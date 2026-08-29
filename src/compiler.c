@@ -855,15 +855,25 @@ static void namedVariable(Token name, bool canAssign) {
         expression();
         emitBytes(setOp, (uint8_t)arg);
     } else if (canAssign && match(TOKEN_PLUS_EQUAL)) {
-        emitBytes(getOp, (uint8_t)arg);
-        expression();
-        emitByte(OP_ADD);
-        emitBytes(setOp, (uint8_t)arg);
+        if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
+            advance();
+            emitBytes(OP_INCR_LOCAL, (uint8_t)arg);
+        } else {
+            emitBytes(getOp, (uint8_t)arg);
+            expression();
+            emitByte(OP_ADD);
+            emitBytes(setOp, (uint8_t)arg);
+        }
     } else if (canAssign && match(TOKEN_MINUS_EQUAL)) {
-        emitBytes(getOp, (uint8_t)arg);
-        expression();
-        emitByte(OP_SUBTRACT);
-        emitBytes(setOp, (uint8_t)arg);
+        if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
+            advance();
+            emitBytes(OP_DECR_LOCAL, (uint8_t)arg);
+        } else {
+            emitBytes(getOp, (uint8_t)arg);
+            expression();
+            emitByte(OP_SUBTRACT);
+            emitBytes(setOp, (uint8_t)arg);
+        }
     } else if (canAssign && match(TOKEN_STAR_EQUAL)) {
         emitBytes(getOp, (uint8_t)arg);
         expression();

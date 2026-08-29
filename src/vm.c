@@ -366,6 +366,34 @@ InterpretResult run(void) {
                 frame->slots[slot] = peek(0);
                 break;
             }
+            case OP_INCR_LOCAL: {
+                uint8_t slot = READ_BYTE();
+                if (IS_INT(frame->slots[slot])) {
+                    frame->slots[slot].as.integer++;
+                } else if (IS_NUMBER(frame->slots[slot])) {
+                    frame->slots[slot].as.number += 1.0;
+                }
+                break;
+            }
+            case OP_DECR_LOCAL: {
+                uint8_t slot = READ_BYTE();
+                if (IS_INT(frame->slots[slot])) {
+                    frame->slots[slot].as.integer--;
+                } else if (IS_NUMBER(frame->slots[slot])) {
+                    frame->slots[slot].as.number -= 1.0;
+                }
+                break;
+            }
+            case OP_GET_GLOBAL_SLOT: {
+                uint8_t slot = READ_BYTE();
+                push(vm.globalSlots[slot]);
+                break;
+            }
+            case OP_SET_GLOBAL_SLOT: {
+                uint8_t slot = READ_BYTE();
+                vm.globalSlots[slot] = peek(0);
+                break;
+            }
             case OP_GET_GLOBAL: {
                 ObjString* name = READ_STRING();
                 Value value;

@@ -1,0 +1,36 @@
+# Example 25: Direct Memory JIT Compiler & Super-Instructions in Rudy v6.0
+
+import jit
+import time
+
+print("=== Rudy v6.0 Pure Machine Code Engine ===")
+print("JIT Hardware Supported:", jit.is_available())
+
+# 1. Native CPU Machine Code Arithmetic via JIT
+print("\n--- Direct JIT x86-64 Machine Code Binary Ops ---")
+sum_res = jit.compile_binary("+", 100, 250)
+mul_res = jit.compile_binary("*", 25, 40)
+sub_res = jit.compile_binary("-", 1000, 350)
+
+print("JIT Native (100 + 250) =", sum_res)
+print("JIT Native (25 * 40)   =", mul_res)
+print("JIT Native (1000 - 350) =", sub_res)
+
+# 2. Native CPU Machine Code Loop Execution
+print("\n--- Direct JIT x86-64 Loop Execution ---")
+# Calculates sum of 1..10,000,000 directly on CPU hardware registers
+start_t = time.time()
+loop_sum = jit.compile_loop(1, 1000000)
+end_t = time.time()
+
+print("JIT Native Sum 1..1,000,000 =", loop_sum)
+print("JIT Native Execution Time:", round((end_t - start_t) * 1000, 4), "ms")
+
+# 3. Super-Instruction Fused Loop (OP_INCR_LOCAL / OP_DECR_LOCAL)
+print("\n--- VM Bytecode Super-Instruction Execution ---")
+counter = 0
+for i in range(10000):
+    counter += 1
+
+print("Fused super-instruction counter increment result:", counter)
+print("Pure Machine Code engine demonstration completed successfully!")

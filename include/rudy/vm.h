@@ -37,6 +37,9 @@ typedef struct {
     Table modules;
     ObjUpvalue* openUpvalues;
 
+    Value globalSlots[1024];
+    int globalSlotCount;
+
     TryHandler tryHandlers[TRY_HANDLERS_MAX];
     int tryHandlerCount;
 

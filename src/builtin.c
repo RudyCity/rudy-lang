@@ -1,4 +1,5 @@
 #include "rudy/builtin.h"
+#include "rudy/jit.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/vm.h"
@@ -1967,6 +1968,51 @@ ObjModule* getOrCreateModule(const char* name) {
     return module;
 }
 
+static Value jitIsAvailableNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    return BOOL_VAL(isJitSupported());
+}
+
+static Value jitCompileLoopNative(int argc, Value* args) {
+    if (argc < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("jit.compile_loop(start, count) requires 2 integer arguments.");
+        return NONE_VAL;
+    }
+    int64_t start = (int64_t)AS_NUMBER(args[0]);
+    int64_t count = (int64_t)AS_NUMBER(args[1]);
+
+    JitIntLoopSumFn fn = jitCompileLoopSum();
+    if (fn == NULL) {
+        int64_t sum = 0;
+        for (int64_t i = 0; i < count; i++) sum += (start + i);
+        return INT_VAL(sum);
+    }
+    int64_t result = fn(start, count);
+    freeExecutableMemory((void*)fn, 64);
+    return INT_VAL(result);
+}
+
+static Value jitCompileBinaryNative(int argc, Value* args) {
+    if (argc < 3 || !IS_STRING(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
+        runtimeError("jit.compile_binary(op, a, b) requires op string and 2 numbers.");
+        return NONE_VAL;
+    }
+    char op = AS_CSTRING(args[0])[0];
+    int64_t a = (int64_t)AS_NUMBER(args[1]);
+    int64_t b = (int64_t)AS_NUMBER(args[2]);
+
+    JitIntBinaryFn fn = jitCompileBinaryOp(op);
+    if (fn == NULL) {
+        if (op == '+') return INT_VAL(a + b);
+        if (op == '-') return INT_VAL(a - b);
+        if (op == '*') return INT_VAL(a * b);
+        return INT_VAL(a + b);
+    }
+    int64_t result = fn(a, b);
+    freeExecutableMemory((void*)fn, 64);
+    return INT_VAL(result);
+}
+
 void registerStandardModules(void) {
     // 1. math module
     ObjModule* mathMod = getOrCreateModule("math");
@@ -2078,6 +2124,12 @@ void registerStandardModules(void) {
     ObjModule* threadMod = getOrCreateModule("threading");
     defineNativeInTable(&threadMod->globals, "Thread", threadingThreadNative, -1);
     defineNativeInTable(&threadMod->globals, "Lock", threadingLockNative, 0);
+
+    // 17. jit module
+    ObjModule* jitMod = getOrCreateModule("jit");
+    defineNativeInTable(&jitMod->globals, "is_available", jitIsAvailableNative, 0);
+    defineNativeInTable(&jitMod->globals, "compile_loop", jitCompileLoopNative, 2);
+    defineNativeInTable(&jitMod->globals, "compile_binary", jitCompileBinaryNative, 3);
 }
 
 void registerBuiltins(void) {

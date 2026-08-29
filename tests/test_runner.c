@@ -445,9 +445,33 @@ static void testMultithreading(void) {
     printf("Passed!\n\n");
 }
 
+static void testJitAndSuperInstructions(void) {
+    printf("Running Direct Memory JIT & Super-Instructions test...\n");
+    const char* code =
+        "import jit\n"
+        "avail = jit.is_available()\n"
+        "print('JIT supported:', avail)\n"
+        "res = jit.compile_binary('+', 50, 75)\n"
+        "print('JIT native 50 + 75 =', res)\n"
+        "lsum = jit.compile_loop(1, 100)\n"
+        "print('JIT native loop sum 1..100 =', lsum)\n"
+        "x = 0\n"
+        "for i in range(10):\n"
+        "    x += 1\n"
+        "print('Super-instruction x =', x)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("JIT Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v5.0.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v6.0.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -469,6 +493,7 @@ int main(void) {
     testRegexEngine();
     testBase64AndCsv();
     testMultithreading();
-    printf("ALL 21 TEST SUITES PASSED SUCCESSFULLY!\n");
+    testJitAndSuperInstructions();
+    printf("ALL 22 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

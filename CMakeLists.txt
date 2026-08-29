@@ -23,6 +23,7 @@ set(SOURCES
     src/builtin.c
     src/vm.c
     src/repl.c
+    src/jit.c
     src/main.c
 )
 
@@ -40,6 +41,7 @@ add_executable(rudy_test
     src/builtin.c
     src/vm.c
     src/repl.c
+    src/jit.c
     tests/test_runner.c
 )
 
