@@ -11,30 +11,47 @@ static void resetStack(void) {
     vm.stackTop = vm.stack;
     vm.frameCount = 0;
     vm.openUpvalues = NULL;
+    vm.tryHandlerCount = 0;
+}
+
+void raiseException(Value exceptionVal) {
+    if (vm.tryHandlerCount > 0) {
+        TryHandler* handler = &vm.tryHandlers[--vm.tryHandlerCount];
+        vm.frameCount = handler->frameIndex;
+        vm.stackTop = handler->stackTop;
+        CallFrame* frame = &vm.frames[vm.frameCount - 1];
+        frame->ip = handler->catchIp;
+        push(exceptionVal);
+    } else {
+        char* errStr = valueToStringAlloc(exceptionVal);
+        fprintf(stderr, "Unhandled Exception: %s\n", errStr);
+        free(errStr);
+
+        for (int i = vm.frameCount - 1; i >= 0; i--) {
+            CallFrame* frame = &vm.frames[i];
+            ObjFunction* function = frame->closure->function;
+            size_t instruction = frame->ip - function->chunk.code - 1;
+            int line = function->chunk.lines[instruction];
+            fprintf(stderr, "  [line %d] in ", line);
+            if (function->name == NULL) {
+                fprintf(stderr, "script\n");
+            } else {
+                fprintf(stderr, "%s()\n", function->name->chars);
+            }
+        }
+        resetStack();
+    }
 }
 
 void runtimeError(const char* format, ...) {
+    char buffer[1024];
     va_list args;
     va_start(args, format);
-    fprintf(stderr, "RuntimeError: ");
-    vfprintf(stderr, format, args);
+    vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
-    fputs("\n", stderr);
 
-    for (int i = vm.frameCount - 1; i >= 0; i--) {
-        CallFrame* frame = &vm.frames[i];
-        ObjFunction* function = frame->closure->function;
-        size_t instruction = frame->ip - function->chunk.code - 1;
-        int line = function->chunk.lines[instruction];
-        fprintf(stderr, "  [line %d] in ", line);
-        if (function->name == NULL) {
-            fprintf(stderr, "script\n");
-        } else {
-            fprintf(stderr, "%s()\n", function->name->chars);
-        }
-    }
-
-    resetStack();
+    Value exVal = OBJ_VAL(copyString(buffer, (int)strlen(buffer)));
+    raiseException(exVal);
 }
 
 void defineNative(const char* name, NativeFn function, int arity) {
@@ -57,6 +74,10 @@ void initVM(void) {
 
     initTable(&vm.globals);
     initTable(&vm.strings);
+    initTable(&vm.modules);
+
+    vm.initString = NULL;
+    vm.initString = copyString("__init__", 8);
 
     registerBuiltins();
 }
@@ -64,6 +85,8 @@ void initVM(void) {
 void freeVM(void) {
     freeTable(&vm.globals);
     freeTable(&vm.strings);
+    freeTable(&vm.modules);
+    vm.initString = NULL;
     freeObjects();
 }
 
@@ -89,7 +112,7 @@ static bool call(ObjClosure* closure, int argCount) {
     }
 
     if (vm.frameCount == FRAMES_MAX) {
-        runtimeError("Stack overflow (maximum call recursion depth reached).");
+        runtimeError("Stack overflow (maximum recursion depth reached).");
         return false;
     }
 
@@ -103,6 +126,24 @@ static bool call(ObjClosure* closure, int argCount) {
 static bool callValue(Value callee, int argCount) {
     if (IS_OBJ(callee)) {
         switch (OBJ_TYPE(callee)) {
+            case OBJ_BOUND_METHOD: {
+                ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
+                vm.stackTop[-argCount - 1] = bound->receiver;
+                return call(bound->method, argCount);
+            }
+            case OBJ_CLASS: {
+                ObjClass* klass = AS_CLASS(callee);
+                vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
+
+                Value initializer;
+                if (tableGet(&klass->methods, vm.initString, &initializer)) {
+                    return call(AS_CLOSURE(initializer), argCount);
+                } else if (argCount != 0) {
+                    runtimeError("Expected 0 arguments but got %d.", argCount);
+                    return false;
+                }
+                return true;
+            }
             case OBJ_CLOSURE:
                 return call(AS_CLOSURE(callee), argCount);
             case OBJ_NATIVE: {
@@ -117,11 +158,80 @@ static bool callValue(Value callee, int argCount) {
                 return true;
             }
             default:
-                break; // Not a callable object
+                break;
         }
     }
 
     runtimeError("Can only call functions and classes.");
+    return false;
+}
+
+static bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
+    Value method;
+    ObjClass* currentClass = klass;
+    while (currentClass != NULL) {
+        if (tableGet(&currentClass->methods, name, &method)) {
+            return call(AS_CLOSURE(method), argCount);
+        }
+        currentClass = currentClass->superclass;
+    }
+
+    runtimeError("Undefined method '%s' on class '%s'.", name->chars, klass->name->chars);
+    return false;
+}
+
+static bool invoke(ObjString* name, int argCount) {
+    Value receiver = peek(argCount);
+
+    if (IS_INSTANCE(receiver)) {
+        ObjInstance* instance = AS_INSTANCE(receiver);
+
+        Value value;
+        if (tableGet(&instance->fields, name, &value)) {
+            vm.stackTop[-argCount - 1] = value;
+            return callValue(value, argCount);
+        }
+
+        return invokeFromClass(instance->klass, name, argCount);
+    } else if (IS_MODULE(receiver)) {
+        ObjModule* module = AS_MODULE(receiver);
+        Value value;
+        if (tableGet(&module->globals, name, &value)) {
+            vm.stackTop[-argCount - 1] = value;
+            return callValue(value, argCount);
+        }
+        runtimeError("Module '%s' has no function '%s'.", module->name->chars, name->chars);
+        return false;
+    } else if (IS_CLASS(receiver)) {
+        ObjClass* klass = AS_CLASS(receiver);
+        return invokeFromClass(klass, name, argCount);
+    }
+
+    Value result;
+    if (callObjectMethod(receiver, name, argCount, vm.stackTop - argCount, &result)) {
+        vm.stackTop -= argCount + 1;
+        push(result);
+        return true;
+    }
+
+    runtimeError("Object has no method '%s'.", name->chars);
+    return false;
+}
+
+static bool bindMethod(ObjClass* klass, ObjString* name) {
+    Value method;
+    ObjClass* currentClass = klass;
+    while (currentClass != NULL) {
+        if (tableGet(&currentClass->methods, name, &method)) {
+            ObjBoundMethod* bound = newBoundMethod(peek(0), AS_CLOSURE(method));
+            pop();
+            push(OBJ_VAL(bound));
+            return true;
+        }
+        currentClass = currentClass->superclass;
+    }
+
+    runtimeError("Undefined property or method '%s'.", name->chars);
     return false;
 }
 
@@ -158,6 +268,13 @@ static void closeUpvalues(Value* last) {
     }
 }
 
+static void defineMethod(ObjString* name) {
+    Value method = peek(0);
+    ObjClass* klass = AS_CLASS(peek(1));
+    tableSet(&klass->methods, name, method);
+    pop();
+}
+
 static void concatenateStrings(ObjString* a, ObjString* b) {
     int length = a->length + b->length;
     char* chars = ALLOCATE(char, length + 1);
@@ -179,17 +296,15 @@ static InterpretResult run(void) {
     (frame->closure->function->chunk.constants.values[READ_BYTE()])
 #define READ_STRING() AS_STRING(READ_CONSTANT())
 
-    for (;;) {
-#ifdef DEBUG_TRACE_EXECUTION
-        printf("          ");
-        for (Value* slot = vm.stack; slot < vm.stackTop; slot++) {
-            printf("[ ");
-            printValue(*slot);
-            printf(" ]");
-        }
-        printf("\n");
-#endif
+#define RUNTIME_ERROR(...) do { \
+    runtimeError(__VA_ARGS__); \
+    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; \
+    frame = &vm.frames[vm.frameCount - 1]; \
+    goto loop_start; \
+} while (0)
 
+    for (;;) {
+    loop_start: ;
         uint8_t instruction;
         switch (instruction = READ_BYTE()) {
             case OP_CONSTANT: {
@@ -231,9 +346,7 @@ static InterpretResult run(void) {
             }
             case OP_SET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                if (tableSet(&vm.globals, name, peek(0))) {
-                    // In Python assigning to an undeclared global creates it, so this is valid.
-                }
+                tableSet(&vm.globals, name, peek(0));
                 break;
             }
             case OP_GET_UPVALUE: {
@@ -267,8 +380,7 @@ static InterpretResult run(void) {
                 } else if (IS_STRING(a) && IS_STRING(b)) {
                     push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0));
                 } else {
-                    runtimeError("'>' not supported between instances of '%s' and '%s'.",
-                                 IS_OBJ(a) ? "obj" : "val", IS_OBJ(b) ? "obj" : "val");
+                    runtimeError("'>' not supported.");
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 break;
@@ -324,14 +436,42 @@ static InterpretResult run(void) {
                     pop(); pop();
                     push(FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b)));
                 } else if (IS_STRING(a) && IS_STRING(b)) {
+                    ObjString* strA = AS_STRING(a);
+                    ObjString* strB = AS_STRING(b);
+                    int length = strA->length + strB->length;
+                    char* chars = ALLOCATE(char, length + 1);
+                    memcpy(chars, strA->chars, strA->length);
+                    memcpy(chars + strA->length, strB->chars, strB->length);
+                    chars[length] = '\0';
+                    ObjString* result = takeString(chars, length);
                     pop(); pop();
-                    concatenateStrings(AS_STRING(a), AS_STRING(b));
+                    push(OBJ_VAL(result));
                 } else if (IS_STRING(a)) {
-                    pop(); pop();
                     char* strB = valueToStringAlloc(b);
                     ObjString* objB = copyString(strB, (int)strlen(strB));
                     free(strB);
-                    concatenateStrings(AS_STRING(a), objB);
+                    ObjString* strA = AS_STRING(a);
+                    int length = strA->length + objB->length;
+                    char* chars = ALLOCATE(char, length + 1);
+                    memcpy(chars, strA->chars, strA->length);
+                    memcpy(chars + strA->length, objB->chars, objB->length);
+                    chars[length] = '\0';
+                    ObjString* result = takeString(chars, length);
+                    pop(); pop();
+                    push(OBJ_VAL(result));
+                } else if (IS_STRING(b)) {
+                    char* strA = valueToStringAlloc(a);
+                    ObjString* objA = copyString(strA, (int)strlen(strA));
+                    free(strA);
+                    ObjString* strB = AS_STRING(b);
+                    int length = objA->length + strB->length;
+                    char* chars = ALLOCATE(char, length + 1);
+                    memcpy(chars, objA->chars, objA->length);
+                    memcpy(chars + objA->length, strB->chars, strB->length);
+                    chars[length] = '\0';
+                    ObjString* result = takeString(chars, length);
+                    pop(); pop();
+                    push(OBJ_VAL(result));
                 } else if (IS_LIST(a) && IS_LIST(b)) {
                     pop(); pop();
                     ObjList* listA = AS_LIST(a);
@@ -340,9 +480,13 @@ static InterpretResult run(void) {
                     push(OBJ_VAL(res));
                     for (int i = 0; i < listA->items.count; i++) listAppend(res, listA->items.values[i]);
                     for (int i = 0; i < listB->items.count; i++) listAppend(res, listB->items.values[i]);
+                } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    pop(); pop();
+                    ObjTensor* res = tensorAdd(AS_TENSOR(a), AS_TENSOR(b));
+                    if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
                 } else {
-                    runtimeError("Unsupported operand type(s) for +.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("Unsupported operand type(s) for +.");
                 }
                 break;
             }
@@ -353,9 +497,12 @@ static InterpretResult run(void) {
                     push(INT_VAL(AS_INT(a) - AS_INT(b)));
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     push(FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b)));
+                } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    ObjTensor* res = tensorSubtract(AS_TENSOR(a), AS_TENSOR(b));
+                    if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
                 } else {
-                    runtimeError("Unsupported operand type(s) for -.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("Unsupported operand type(s) for -.");
                 }
                 break;
             }
@@ -367,7 +514,6 @@ static InterpretResult run(void) {
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     push(FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b)));
                 } else if (IS_STRING(a) && IS_INT(b)) {
-                    // String multiplication: 'abc' * 3
                     ObjString* s = AS_STRING(a);
                     int64_t count = AS_INT(b);
                     if (count <= 0) {
@@ -375,27 +521,16 @@ static InterpretResult run(void) {
                     } else {
                         size_t totalLen = s->length * count;
                         char* buf = ALLOCATE(char, totalLen + 1);
-                        for (int64_t i = 0; i < count; i++) {
-                            memcpy(buf + (i * s->length), s->chars, s->length);
-                        }
+                        for (int64_t i = 0; i < count; i++) memcpy(buf + (i * s->length), s->chars, s->length);
                         buf[totalLen] = '\0';
                         push(OBJ_VAL(takeString(buf, (int)totalLen)));
                     }
-                } else if (IS_LIST(a) && IS_INT(b)) {
-                    ObjList* list = AS_LIST(a);
-                    int64_t count = AS_INT(b);
-                    ObjList* res = newList();
+                } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    ObjTensor* res = tensorMultiply(AS_TENSOR(a), AS_TENSOR(b));
+                    if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                     push(OBJ_VAL(res));
-                    if (count > 0) {
-                        for (int64_t c = 0; c < count; c++) {
-                            for (int i = 0; i < list->items.count; i++) {
-                                listAppend(res, list->items.values[i]);
-                            }
-                        }
-                    }
                 } else {
-                    runtimeError("Unsupported operand type(s) for *.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("Unsupported operand type(s) for *.");
                 }
                 break;
             }
@@ -405,13 +540,15 @@ static InterpretResult run(void) {
                 if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     double numB = AS_NUMBER(b);
                     if (numB == 0.0) {
-                        runtimeError("ZeroDivisionError: division by zero.");
-                        return INTERPRET_RUNTIME_ERROR;
+                        RUNTIME_ERROR("ZeroDivisionError: division by zero.");
                     }
                     push(FLOAT_VAL(AS_NUMBER(a) / numB));
+                } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    ObjTensor* res = tensorDivide(AS_TENSOR(a), AS_TENSOR(b));
+                    if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
                 } else {
-                    runtimeError("Unsupported operand type(s) for /.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("Unsupported operand type(s) for /.");
                 }
                 break;
             }
@@ -421,20 +558,17 @@ static InterpretResult run(void) {
                 if (IS_INT(a) && IS_INT(b)) {
                     int64_t intB = AS_INT(b);
                     if (intB == 0) {
-                        runtimeError("ZeroDivisionError: modulo by zero.");
-                        return INTERPRET_RUNTIME_ERROR;
+                        RUNTIME_ERROR("ZeroDivisionError: modulo by zero.");
                     }
                     push(INT_VAL(AS_INT(a) % intB));
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     double numB = AS_NUMBER(b);
                     if (numB == 0.0) {
-                        runtimeError("ZeroDivisionError: modulo by zero.");
-                        return INTERPRET_RUNTIME_ERROR;
+                        RUNTIME_ERROR("ZeroDivisionError: modulo by zero.");
                     }
                     push(FLOAT_VAL(fmod(AS_NUMBER(a), numB)));
                 } else {
-                    runtimeError("Unsupported operand type(s) for %.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("Unsupported operand type(s) for %.");
                 }
                 break;
             }
@@ -455,6 +589,20 @@ static InterpretResult run(void) {
                     push(FLOAT_VAL(pow(AS_NUMBER(a), AS_NUMBER(b))));
                 } else {
                     runtimeError("Unsupported operand type(s) for **.");
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                break;
+            }
+
+            case OP_MATMUL: {
+                Value b = pop();
+                Value a = pop();
+                if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    ObjTensor* res = tensorMatmul(AS_TENSOR(a), AS_TENSOR(b));
+                    if (res == NULL) return INTERPRET_RUNTIME_ERROR;
+                    push(OBJ_VAL(res));
+                } else {
+                    runtimeError("Matrix multiplication '@' requires tensor operands.");
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 break;
@@ -543,6 +691,134 @@ static InterpretResult run(void) {
                 break;
             }
 
+            case OP_CLASS:
+                push(OBJ_VAL(newClass(READ_STRING())));
+                break;
+            case OP_INHERIT: {
+                Value superclass = peek(1);
+                if (!IS_CLASS(superclass)) {
+                    runtimeError("Superclass must be a class.");
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                ObjClass* subclass = AS_CLASS(peek(0));
+                subclass->superclass = AS_CLASS(superclass);
+                tableAddAll(&AS_CLASS(superclass)->methods, &subclass->methods);
+                pop(); // Subclass
+                break;
+            }
+            case OP_METHOD:
+                defineMethod(READ_STRING());
+                break;
+
+            case OP_GET_PROPERTY: {
+                Value receiver = peek(0);
+                ObjString* name = READ_STRING();
+
+                if (IS_INSTANCE(receiver)) {
+                    ObjInstance* instance = AS_INSTANCE(receiver);
+                    Value value;
+                    if (tableGet(&instance->fields, name, &value)) {
+                        pop(); // Instance
+                        push(value);
+                        break;
+                    }
+
+                    if (!bindMethod(instance->klass, name)) {
+                        return INTERPRET_RUNTIME_ERROR;
+                    }
+                    break;
+                } else if (IS_MODULE(receiver)) {
+                    ObjModule* mod = AS_MODULE(receiver);
+                    Value value;
+                    if (tableGet(&mod->globals, name, &value)) {
+                        pop();
+                        push(value);
+                        break;
+                    }
+                    runtimeError("Module '%s' has no attribute '%s'.", mod->name->chars, name->chars);
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+
+                Value result;
+                if (!callObjectMethod(receiver, name, 0, NULL, &result)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                pop();
+                push(result);
+                break;
+            }
+            case OP_SET_PROPERTY: {
+                if (IS_INSTANCE(peek(1))) {
+                    ObjInstance* instance = AS_INSTANCE(peek(1));
+                    tableSet(&instance->fields, READ_STRING(), peek(0));
+                    Value value = pop();
+                    pop();
+                    push(value);
+                    break;
+                } else if (IS_MODULE(peek(1))) {
+                    ObjModule* mod = AS_MODULE(peek(1));
+                    tableSet(&mod->globals, READ_STRING(), peek(0));
+                    Value value = pop();
+                    pop();
+                    push(value);
+                    break;
+                }
+
+                runtimeError("Only instances and modules have fields.");
+                return INTERPRET_RUNTIME_ERROR;
+            }
+            case OP_GET_SUPER: {
+                ObjString* name = READ_STRING();
+                ObjClass* superclass = AS_CLASS(pop());
+                if (!bindMethod(superclass, name)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                break;
+            }
+            case OP_INVOKE: {
+                ObjString* method = READ_STRING();
+                int argCount = READ_BYTE();
+                if (!invoke(method, argCount)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_SUPER_INVOKE: {
+                ObjString* method = READ_STRING();
+                int argCount = READ_BYTE();
+                ObjClass* superclass = AS_CLASS(pop());
+                if (!invokeFromClass(superclass, method, argCount)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+
+            case OP_TRY: {
+                uint16_t offset = READ_SHORT();
+                if (vm.tryHandlerCount == TRY_HANDLERS_MAX) {
+                    runtimeError("Too many nested try blocks.");
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                TryHandler* handler = &vm.tryHandlers[vm.tryHandlerCount++];
+                handler->frameIndex = vm.frameCount;
+                handler->catchIp = frame->ip + offset;
+                handler->stackTop = vm.stackTop;
+                break;
+            }
+            case OP_POP_TRY: {
+                if (vm.tryHandlerCount > 0) vm.tryHandlerCount--;
+                break;
+            }
+            case OP_RAISE: {
+                Value exVal = pop();
+                raiseException(exVal);
+                if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+
             case OP_BUILD_LIST: {
                 int count = READ_BYTE();
                 ObjList* list = newList();
@@ -552,7 +828,6 @@ static InterpretResult run(void) {
                     listAppend(list, peek(i));
                 }
 
-                // Remove elements from stack and leave list
                 Value listVal = pop();
                 vm.stackTop -= count;
                 push(listVal);
@@ -618,6 +893,15 @@ static InterpretResult run(void) {
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     push(outVal);
+                } else if (IS_TENSOR(receiver)) {
+                    ObjTensor* t = AS_TENSOR(receiver);
+                    int64_t idx = AS_INT(indexVal);
+                    if (idx < 0) idx += t->totalElements;
+                    if (idx < 0 || idx >= t->totalElements) {
+                        runtimeError("IndexError: tensor index out of bounds.");
+                        return INTERPRET_RUNTIME_ERROR;
+                    }
+                    push(FLOAT_VAL(t->data[idx]));
                 } else {
                     runtimeError("Object is not subscriptable.");
                     return INTERPRET_RUNTIME_ERROR;
@@ -648,6 +932,12 @@ static InterpretResult run(void) {
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
                     dictSet(dict, indexVal, value);
+                    push(value);
+                } else if (IS_TENSOR(receiver)) {
+                    ObjTensor* t = AS_TENSOR(receiver);
+                    int64_t idx = AS_INT(indexVal);
+                    if (idx < 0) idx += t->totalElements;
+                    t->data[idx] = AS_NUMBER(value);
                     push(value);
                 } else {
                     runtimeError("Object does not support item assignment.");
@@ -698,18 +988,6 @@ static InterpretResult run(void) {
                 break;
             }
 
-            case OP_GET_ATTR: {
-                ObjString* name = READ_STRING();
-                Value receiver = peek(0);
-                Value result;
-                if (!callObjectMethod(receiver, name, 0, NULL, &result)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
-                pop(); // receiver
-                push(result);
-                break;
-            }
-
             case OP_CALL_METHOD: {
                 ObjString* name = READ_STRING();
                 int argCount = READ_BYTE();
@@ -718,7 +996,7 @@ static InterpretResult run(void) {
                 if (!callObjectMethod(receiver, name, argCount, vm.stackTop - argCount, &result)) {
                     return INTERPRET_RUNTIME_ERROR;
                 }
-                vm.stackTop -= argCount + 1; // pop receiver + args
+                vm.stackTop -= argCount + 1;
                 push(result);
                 break;
             }
@@ -760,6 +1038,15 @@ static InterpretResult run(void) {
 
             case OP_IMPORT: {
                 ObjString* modName = READ_STRING();
+
+                // 1. Check if standard module in vm.modules
+                Value modVal;
+                if (tableGet(&vm.modules, modName, &modVal)) {
+                    tableSet(&vm.globals, modName, modVal);
+                    break;
+                }
+
+                // 2. Load file
                 char filename[256];
                 snprintf(filename, sizeof(filename), "%s.rdy", modName->chars);
 

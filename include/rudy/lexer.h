@@ -16,10 +16,12 @@ typedef struct {
     int indentStack[MAX_INDENT_LEVELS];
     int indentCount;
     int pendingDedents;
-    int parenDepth; // Inside (), [], {} newlines are ignored
+    int parenDepth;
     bool atLineStart;
     bool hadNewline;
 } Lexer;
+
+extern Lexer lexer;
 
 void initLexer(const char* source);
 Token scanToken(void);

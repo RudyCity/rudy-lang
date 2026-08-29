@@ -1,0 +1,34 @@
+# ==========================================
+# 07_oop_classes.rdy - Object-Oriented Programming
+# ==========================================
+
+print("=== Class and Instance Definition ===")
+class Animal:
+    def __init__(self, name, sound):
+        self.name = name
+        self.sound = sound
+
+    def speak(self):
+        print(self.name + " says " + self.sound + "!")
+
+cat = Animal("Cat", "Meow")
+cat.speak()
+
+print("\n=== Class Inheritance ===")
+class Dog(Animal):
+    def __init__(self, name):
+        self.name = name
+        self.sound = "Woof"
+
+    def fetch(self, item):
+        print(self.name + " fetched the " + item + "!")
+
+dog = Dog("Buddy")
+dog.speak()
+dog.fetch("ball")
+
+print("\n=== Dynamic Field Attributes ===")
+dog.age = 3
+dog.color = "Golden"
+print("Dog Age:", dog.age)
+print("Dog Color:", dog.color)

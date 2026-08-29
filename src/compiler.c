@@ -20,7 +20,7 @@ typedef enum {
     PREC_EQUALITY,   // == != is
     PREC_COMPARISON, // < > <= >= in
     PREC_TERM,       // + -
-    PREC_FACTOR,     // * / %
+    PREC_FACTOR,     // * / % @
     PREC_UNARY,      // - not
     PREC_POWER,      // **
     PREC_CALL,       // . () []
@@ -48,6 +48,8 @@ typedef struct {
 
 typedef enum {
     TYPE_FUNCTION,
+    TYPE_INITIALIZER,
+    TYPE_METHOD,
     TYPE_SCRIPT
 } FunctionType;
 
@@ -61,6 +63,11 @@ typedef struct Loop {
     struct Loop* enclosing;
 } Loop;
 
+typedef struct ClassCompiler {
+    struct ClassCompiler* enclosing;
+    bool hasSuperclass;
+} ClassCompiler;
+
 typedef struct Compiler {
     struct Compiler* enclosing;
     ObjFunction* function;
@@ -72,10 +79,12 @@ typedef struct Compiler {
     int scopeDepth;
 
     Loop* currentLoop;
+    ClassCompiler* currentClass;
 } Compiler;
 
 static Parser parser;
 static Compiler* current = NULL;
+static ClassCompiler* currentClass = NULL;
 
 static Chunk* currentChunk(void) {
     return &current->function->chunk;
@@ -164,7 +173,6 @@ static int emitJump(uint8_t instruction) {
 }
 
 static void patchJump(int offset) {
-    // -2 to adjust for the bytecode of the jump offset itself.
     int jump = currentChunk()->count - offset - 2;
 
     if (jump > UINT16_MAX) {
@@ -176,7 +184,11 @@ static void patchJump(int offset) {
 }
 
 static void emitReturn(void) {
-    emitByte(OP_NONE);
+    if (current->type == TYPE_INITIALIZER) {
+        emitBytes(OP_GET_LOCAL, 0); // Return 'self'
+    } else {
+        emitByte(OP_NONE);
+    }
     emitByte(OP_RETURN);
 }
 
@@ -201,6 +213,7 @@ static void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->localCount = 0;
     compiler->scopeDepth = 0;
     compiler->currentLoop = NULL;
+    compiler->currentClass = currentClass;
     compiler->function = newFunction();
     current = compiler;
 
@@ -211,8 +224,13 @@ static void initCompiler(Compiler* compiler, FunctionType type) {
     Local* local = &current->locals[current->localCount++];
     local->depth = 0;
     local->isCaptured = false;
-    local->name.start = "";
-    local->name.length = 0;
+    if (type == TYPE_METHOD || type == TYPE_INITIALIZER) {
+        local->name.start = "self";
+        local->name.length = 4;
+    } else {
+        local->name.start = "";
+        local->name.length = 0;
+    }
 }
 
 static ObjFunction* endCompiler(void) {
@@ -337,7 +355,6 @@ static void declareVariable(Token* name) {
         }
 
         if (identifiersEqual(name, &local->name)) {
-            // Already declared in this scope
             return;
         }
     }
@@ -382,7 +399,6 @@ static void binary(bool canAssign) {
     TokenType operatorType = parser.previous.type;
     ParseRule* rule = getRule(operatorType);
 
-    // Power operator is right-associative
     if (operatorType == TOKEN_STAR_STAR) {
         parsePrecedence((Precedence)(rule->precedence));
     } else {
@@ -403,8 +419,9 @@ static void binary(bool canAssign) {
         case TOKEN_SLASH:         emitByte(OP_DIVIDE); break;
         case TOKEN_PERCENT:       emitByte(OP_MODULO); break;
         case TOKEN_STAR_STAR:     emitByte(OP_POWER); break;
+        case TOKEN_AT:            emitByte(OP_MATMUL); break;
         case TOKEN_IN:            emitByte(OP_IN); break;
-        default: return; // Unreachable.
+        default: return;
     }
 }
 
@@ -418,13 +435,15 @@ static void dot(bool canAssign) {
     consume(TOKEN_IDENTIFIER, "Expected property or method name after '.'.");
     uint8_t name = identifierConstant(&parser.previous);
 
-    if (match(TOKEN_LPAREN)) {
-        // Direct method call
+    if (canAssign && match(TOKEN_EQUAL)) {
+        expression();
+        emitBytes(OP_SET_PROPERTY, name);
+    } else if (match(TOKEN_LPAREN)) {
         uint8_t argCount = argumentList();
-        emitBytes(OP_CALL_METHOD, name);
+        emitBytes(OP_INVOKE, name);
         emitByte(argCount);
     } else {
-        emitBytes(OP_GET_ATTR, name);
+        emitBytes(OP_GET_PROPERTY, name);
     }
 }
 
@@ -432,11 +451,10 @@ static void subscript(bool canAssign) {
     bool isSlice = false;
 
     if (match(TOKEN_COLON)) {
-        // [:end]
         isSlice = true;
-        emitConstant(NONE_VAL); // start = None
+        emitConstant(NONE_VAL);
         if (check(TOKEN_RBRACKET)) {
-            emitConstant(NONE_VAL); // stop = None
+            emitConstant(NONE_VAL);
         } else {
             expression();
         }
@@ -445,7 +463,7 @@ static void subscript(bool canAssign) {
         if (match(TOKEN_COLON)) {
             isSlice = true;
             if (check(TOKEN_RBRACKET)) {
-                emitConstant(NONE_VAL); // stop = None
+                emitConstant(NONE_VAL);
             } else {
                 expression();
             }
@@ -470,7 +488,7 @@ static void literal(bool canAssign) {
         case TOKEN_FALSE: emitByte(OP_FALSE); break;
         case TOKEN_NONE:  emitByte(OP_NONE); break;
         case TOKEN_TRUE:  emitByte(OP_TRUE); break;
-        default: return; // Unreachable.
+        default: return;
     }
 }
 
@@ -529,20 +547,269 @@ static void string(bool canAssign) {
     emitConstant(OBJ_VAL(takeString(buffer, outLen)));
 }
 
-static void listLiteral(bool canAssign) {
+// F-String Compiler: f"Hello {name}, 2 + 2 = {2 + 2}"
+static void fstring(bool canAssign) {
     (void)canAssign;
-    int count = 0;
-    if (!check(TOKEN_RBRACKET)) {
-        do {
-            if (check(TOKEN_RBRACKET)) break;
-            expression();
-            count++;
-        } while (match(TOKEN_COMMA));
+    const char* raw = parser.previous.start;
+    int rawLen = parser.previous.length;
+
+    // f"..." starts at raw + 1 + quoteLen
+    int quoteLen = 1;
+    if (rawLen >= 7 && (raw[1] == raw[2] && raw[2] == raw[3])) {
+        quoteLen = 3;
     }
-    consume(TOKEN_RBRACKET, "Expected ']' after list elements.");
-    emitBytes(OP_BUILD_LIST, (uint8_t)count);
+
+    const char* content = raw + 1 + quoteLen;
+    int contentLen = rawLen - 1 - 2 * quoteLen;
+
+    int partCount = 0;
+    int i = 0;
+
+    while (i < contentLen) {
+        if (content[i] == '{' && (i + 1 < contentLen && content[i + 1] != '{')) {
+            // Expression start
+            i++; // skip '{'
+            int exprStart = i;
+            int depth = 1;
+            while (i < contentLen && depth > 0) {
+                if (content[i] == '{') depth++;
+                else if (content[i] == '}') depth--;
+                if (depth > 0) i++;
+            }
+            int exprLen = i - exprStart;
+            if (i < contentLen && content[i] == '}') i++; // skip '}'
+
+            char* exprStr = ALLOCATE(char, exprLen + 1);
+            memcpy(exprStr, content + exprStart, exprLen);
+            exprStr[exprLen] = '\0';
+
+            // Push 'str' function
+            Token strTok = {.start = "str", .length = 3};
+            uint8_t strConst = identifierConstant(&strTok);
+            emitBytes(OP_GET_GLOBAL, strConst);
+
+            // Compile the expression in a sub-compiler context
+            Lexer savedLexer = lexer;
+            Token savedPrev = parser.previous;
+            Token savedCurr = parser.current;
+
+            initLexer(exprStr);
+            parser.current = scanToken();
+            expression();
+
+            lexer = savedLexer;
+            parser.previous = savedPrev;
+            parser.current = savedCurr;
+
+            // Call str(expr) -> returns string value
+            emitBytes(OP_CALL, 1);
+
+            FREE_ARRAY(char, exprStr, exprLen + 1);
+
+            partCount++;
+            if (partCount > 1) {
+                emitByte(OP_ADD);
+            }
+        } else {
+            // Collect literal string chunk
+            int chunkStart = i;
+            while (i < contentLen && content[i] != '{') {
+                if (content[i] == '\\' && i + 1 < contentLen) i++;
+                i++;
+            }
+            int chunkLen = i - chunkStart;
+
+            char* chunk = ALLOCATE(char, chunkLen + 1);
+            int out = 0;
+            for (int k = chunkStart; k < chunkStart + chunkLen; k++) {
+                if (content[k] == '\\' && k + 1 < chunkStart + chunkLen) {
+                    k++;
+                    switch (content[k]) {
+                        case 'n': chunk[out++] = '\n'; break;
+                        case 't': chunk[out++] = '\t'; break;
+                        case 'r': chunk[out++] = '\r'; break;
+                        case '\\': chunk[out++] = '\\'; break;
+                        case '"': chunk[out++] = '"'; break;
+                        case '\'': chunk[out++] = '\''; break;
+                        default: chunk[out++] = content[k]; break;
+                    }
+                } else {
+                    chunk[out++] = content[k];
+                }
+            }
+            chunk[out] = '\0';
+
+            emitConstant(OBJ_VAL(takeString(chunk, out)));
+            partCount++;
+            if (partCount > 1) {
+                emitByte(OP_ADD);
+            }
+        }
+    }
+
+    if (partCount == 0) {
+        emitConstant(OBJ_VAL(copyString("", 0)));
+    }
 }
 
+// List & List Comprehension: [1, 2] or [x * 2 for x in nums]
+static void listLiteral(bool canAssign) {
+    (void)canAssign;
+
+    if (check(TOKEN_RBRACKET)) {
+        advance();
+        emitBytes(OP_BUILD_LIST, 0);
+        return;
+    }
+
+    // Lookahead to check if this is a list comprehension [expr for var in seq]
+    Lexer savedLex = lexer;
+    Token savedCurr = parser.current;
+    Token savedPrev = parser.previous;
+
+    bool isComprehension = false;
+    int depth = 0;
+    Token tok;
+    while ((tok = scanToken()).type != TOKEN_EOF) {
+        if (tok.type == TOKEN_LBRACKET) depth++;
+        else if (tok.type == TOKEN_RBRACKET) {
+            if (depth == 0) break;
+            depth--;
+        } else if (tok.type == TOKEN_FOR && depth == 0) {
+            isComprehension = true;
+            break;
+        }
+    }
+
+    // Restore lexer state
+    lexer = savedLex;
+    parser.current = savedCurr;
+    parser.previous = savedPrev;
+
+    if (!isComprehension) {
+        // Standard list literal: [elem1, elem2, ...]
+        int count = 0;
+        if (!check(TOKEN_RBRACKET)) {
+            do {
+                if (check(TOKEN_RBRACKET)) break;
+                expression();
+                count++;
+            } while (match(TOKEN_COMMA));
+        }
+        consume(TOKEN_RBRACKET, "Expected ']' after list elements.");
+        emitBytes(OP_BUILD_LIST, (uint8_t)count);
+        return;
+    }
+
+    // List Comprehension: [expr for var in seq]
+    const char* exprStart = parser.current.start;
+    while (!check(TOKEN_FOR) && !check(TOKEN_EOF)) {
+        advance();
+    }
+    const char* exprEnd = parser.previous.start + parser.previous.length;
+    int exprLen = (int)(exprEnd - exprStart);
+
+    consume(TOKEN_FOR, "Expected 'for' in list comprehension.");
+    consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
+    Token varName = parser.previous;
+
+    consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
+
+    beginScope();
+
+    // 1. Target list on stack: slot [list]
+    emitBytes(OP_BUILD_LIST, 0);
+    addLocal((Token){.start = "", .length = 0});
+    markInitialized();
+    int listSlot = current->localCount - 1;
+
+    // 2. Evaluate sequence expression -> stored in hidden slot (seq)
+    expression();
+    addLocal((Token){.start = "", .length = 0});
+    markInitialized();
+    int seqSlot = current->localCount - 1;
+
+    // 3. Hidden index counter = 0
+    emitConstant(INT_VAL(0));
+    addLocal((Token){.start = "", .length = 0});
+    markInitialized();
+    int idxSlot = current->localCount - 1;
+
+    // 4. User variable = None
+    emitByte(OP_NONE);
+    addLocal(varName);
+    markInitialized();
+    int varSlot = current->localCount - 1;
+
+    consume(TOKEN_RBRACKET, "Expected ']' after list comprehension.");
+
+    // Loop header
+    int loopStart = currentChunk()->count;
+
+    // Condition: idx < len(seq)
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    Token lenTok = {.start = "len", .length = 3};
+    emitBytes(OP_CALL_METHOD, identifierConstant(&lenTok));
+    emitByte(0);
+    emitByte(OP_LESS);
+
+    int exitJump = emitJump(OP_JUMP_IF_FALSE);
+    emitByte(OP_POP);
+
+    // Assign seq[idx] to var
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitByte(OP_GET_INDEX);
+    emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
+    emitByte(OP_POP);
+
+    // Push list for append
+    emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
+
+    // Sub-lexer compile expression
+    char* exprStr = ALLOCATE(char, exprLen + 1);
+    memcpy(exprStr, exprStart, exprLen);
+    exprStr[exprLen] = '\0';
+
+    Lexer innerLex = lexer;
+    Token innerPrev = parser.previous;
+    Token innerCurr = parser.current;
+
+    initLexer(exprStr);
+    parser.current = scanToken();
+    expression();
+
+    lexer = innerLex;
+    parser.previous = innerPrev;
+    parser.current = innerCurr;
+
+    FREE_ARRAY(char, exprStr, exprLen + 1);
+
+    // Append evaluated expr to list: list.append(expr)
+    Token appendTok = {.start = "append", .length = 6};
+    emitBytes(OP_CALL_METHOD, identifierConstant(&appendTok));
+    emitByte(1);
+    emitByte(OP_POP);
+
+    // Increment index: idx += 1
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitConstant(INT_VAL(1));
+    emitByte(OP_ADD);
+    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
+    emitByte(OP_POP);
+
+    emitLoop(loopStart);
+
+    patchJump(exitJump);
+    emitByte(OP_POP);
+
+    // Result list is left on stack
+    emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
+    endScope();
+}
+
+// Dict & Dict Comprehension: {'a': 1}
 static void dictLiteral(bool canAssign) {
     (void)canAssign;
     int count = 0;
@@ -612,6 +879,36 @@ static void variable(bool canAssign) {
     namedVariable(parser.previous, canAssign);
 }
 
+static void super_(bool canAssign) {
+    (void)canAssign;
+    if (currentClass == NULL) {
+        error("Can't use 'super' outside of a class.");
+    } else if (!currentClass->hasSuperclass) {
+        error("Can't use 'super' in a class with no superclass.");
+    }
+
+    if (match(TOKEN_LPAREN)) {
+        consume(TOKEN_RPAREN, "Expected ')' after 'super'.");
+    }
+
+    consume(TOKEN_DOT, "Expected '.' after 'super'.");
+    consume(TOKEN_IDENTIFIER, "Expected superclass method name.");
+    uint8_t name = identifierConstant(&parser.previous);
+
+    // Push self and superclass
+    namedVariable((Token){.start = "self", .length = 4}, false);
+
+    if (match(TOKEN_LPAREN)) {
+        uint8_t argCount = argumentList();
+        namedVariable((Token){.start = "super", .length = 5}, false);
+        emitBytes(OP_SUPER_INVOKE, name);
+        emitByte(argCount);
+    } else {
+        namedVariable((Token){.start = "super", .length = 5}, false);
+        emitBytes(OP_GET_SUPER, name);
+    }
+}
+
 static void unary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
@@ -663,6 +960,7 @@ ParseRule rules[] = {
     [TOKEN_SLASH]         = {NULL,     binary, PREC_FACTOR},
     [TOKEN_PERCENT]       = {NULL,     binary, PREC_FACTOR},
     [TOKEN_STAR_STAR]     = {NULL,     binary, PREC_POWER},
+    [TOKEN_AT]            = {NULL,     binary, PREC_FACTOR},
     [TOKEN_BANG_EQUAL]    = {NULL,     binary, PREC_EQUALITY},
     [TOKEN_EQUAL]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_EQUAL_EQUAL]   = {NULL,     binary, PREC_EQUALITY},
@@ -677,15 +975,19 @@ ParseRule rules[] = {
     [TOKEN_PERCENT_EQUAL] = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IDENTIFIER]    = {variable, NULL,   PREC_NONE},
     [TOKEN_STRING]        = {string,   NULL,   PREC_NONE},
+    [TOKEN_FSTRING]       = {fstring,  NULL,   PREC_NONE},
     [TOKEN_INT]           = {number,   NULL,   PREC_NONE},
     [TOKEN_FLOAT]         = {number,   NULL,   PREC_NONE},
     [TOKEN_AND]           = {NULL,     and_,   PREC_AND},
     [TOKEN_BREAK]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CONTINUE]      = {NULL,     NULL,   PREC_NONE},
     [TOKEN_DEF]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ELIF]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_EXCEPT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_FALSE]         = {literal,  NULL,   PREC_NONE},
+    [TOKEN_FINALLY]       = {NULL,     NULL,   PREC_NONE},
     [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_GLOBAL]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
@@ -696,8 +998,11 @@ ParseRule rules[] = {
     [TOKEN_NOT]           = {unary,    NULL,   PREC_UNARY},
     [TOKEN_OR]            = {NULL,     or_,    PREC_OR},
     [TOKEN_PASS]          = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_RAISE]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_SUPER]         = {super_,   NULL,   PREC_NONE},
     [TOKEN_TRUE]          = {literal,  NULL,   PREC_NONE},
+    [TOKEN_TRY]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NEWLINE]       = {NULL,     NULL,   PREC_NONE},
     [TOKEN_INDENT]        = {NULL,     NULL,   PREC_NONE},
@@ -755,12 +1060,20 @@ static void function(FunctionType type) {
 
     consume(TOKEN_LPAREN, "Expected '(' after function name.");
     if (!check(TOKEN_RPAREN)) {
+        bool isFirst = true;
         do {
+            consume(TOKEN_IDENTIFIER, "Expected parameter name.");
+            if (isFirst && (type == TYPE_METHOD || type == TYPE_INITIALIZER)) {
+                current->locals[0].name = parser.previous;
+                isFirst = false;
+                continue;
+            }
+            isFirst = false;
+
             current->function->arity++;
             if (current->function->arity > 255) {
                 errorAtCurrent("Can't have more than 255 parameters.");
             }
-            consume(TOKEN_IDENTIFIER, "Expected parameter name.");
             declareVariable(&parser.previous);
             markInitialized();
         } while (match(TOKEN_COMMA));
@@ -779,6 +1092,94 @@ static void function(FunctionType type) {
     }
 }
 
+static void method(void) {
+    consume(TOKEN_IDENTIFIER, "Expected method name.");
+    uint8_t constant = identifierConstant(&parser.previous);
+
+    FunctionType type = TYPE_METHOD;
+    if (parser.previous.length == 8 && memcmp(parser.previous.start, "__init__", 8) == 0) {
+        type = TYPE_INITIALIZER;
+    }
+
+    function(type);
+    emitBytes(OP_METHOD, constant);
+}
+
+static void classDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected class name.");
+    Token className = parser.previous;
+    uint8_t nameConstant = identifierConstant(&className);
+    declareVariable(&className);
+
+    emitBytes(OP_CLASS, nameConstant);
+    if (current->scopeDepth > 0) {
+        markInitialized();
+    } else {
+        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+        namedVariable(className, false);
+    }
+
+    ClassCompiler classCompiler;
+    classCompiler.hasSuperclass = false;
+    classCompiler.enclosing = currentClass;
+    currentClass = &classCompiler;
+
+    // Inheritance: class Dog(Animal):
+    if (match(TOKEN_LPAREN)) {
+        consume(TOKEN_IDENTIFIER, "Expected superclass name.");
+        variable(false);
+
+        if (identifiersEqual(&className, &parser.previous)) {
+            error("A class can't inherit from itself.");
+        }
+
+        beginScope();
+        addLocal((Token){.start = "super", .length = 5});
+        markInitialized();
+
+        namedVariable(className, false);
+        emitByte(OP_INHERIT);
+        classCompiler.hasSuperclass = true;
+
+        consume(TOKEN_RPAREN, "Expected ')' after superclass.");
+    }
+
+    namedVariable(className, false);
+    consume(TOKEN_COLON, "Expected ':' after class declaration.");
+
+    // Class body block
+    if (match(TOKEN_NEWLINE)) {
+        consume(TOKEN_INDENT, "Expected indented block for class body.");
+        while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
+            if (match(TOKEN_DEF)) {
+                method();
+            } else if (match(TOKEN_PASS)) {
+                match(TOKEN_NEWLINE);
+            } else {
+                error("Only method definitions are allowed in class body.");
+                break;
+            }
+        }
+        consume(TOKEN_DEDENT, "Expected unindent after class body.");
+    } else {
+        if (match(TOKEN_PASS)) {
+            // Empty class
+        } else {
+            error("Expected class body.");
+        }
+    }
+
+    emitByte(OP_POP); // Pop the top Dog
+
+    if (classCompiler.hasSuperclass) {
+        endScope();
+    }
+
+    emitByte(OP_POP); // Pop the original Dog
+
+    currentClass = currentClass->enclosing;
+}
+
 static void defDeclaration(void) {
     consume(TOKEN_IDENTIFIER, "Expected function name.");
     Token funcName = parser.previous;
@@ -793,15 +1194,14 @@ static void defDeclaration(void) {
 
     function(TYPE_FUNCTION);
 
-    if (isLocal) {
-        // Local function
-    } else {
+    if (!isLocal) {
         emitBytes(OP_DEFINE_GLOBAL, global);
     }
 }
 
 static void expressionStatement(void) {
     expression();
+
     emitByte(OP_POP);
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
         match(TOKEN_NEWLINE);
@@ -816,21 +1216,21 @@ static void forStatement(void) {
 
     beginScope();
 
-    // 1. Evaluate sequence expression -> stored in hidden local slot (seq)
+    // 1. Evaluate sequence -> stored in hidden slot (seq)
     expression();
     Token hiddenSeq = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
     addLocal(hiddenSeq);
     markInitialized();
     int seqSlot = current->localCount - 1;
 
-    // 2. Initialize hidden index = 0 -> stored in hidden local slot (idx)
+    // 2. Initialize hidden index = 0 -> stored in hidden slot (idx)
     emitConstant(INT_VAL(0));
     Token hiddenIdx = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
     addLocal(hiddenIdx);
     markInitialized();
     int idxSlot = current->localCount - 1;
 
-    // 3. User loop variable -> stored in slot (var) initialized to None
+    // 3. User loop variable = None
     emitByte(OP_NONE);
     addLocal(varName);
     markInitialized();
@@ -853,23 +1253,23 @@ static void forStatement(void) {
     Token lenTok = {.start = "len", .length = 3, .line = varName.line, .column = varName.column};
     uint8_t lenMethod = identifierConstant(&lenTok);
     emitBytes(OP_CALL_METHOD, lenMethod);
-    emitByte(0); // 0 args to .len()
+    emitByte(0);
     emitByte(OP_LESS);
 
     int exitJump = emitJump(OP_JUMP_IF_FALSE);
-    emitByte(OP_POP); // Pop condition bool
+    emitByte(OP_POP);
 
-    // Get seq[idx] and assign to var:
+    // Get seq[idx] and assign to var
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitByte(OP_GET_INDEX);
     emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
-    emitByte(OP_POP); // pop assignment result
+    emitByte(OP_POP);
 
     // Execute body
     block();
 
-    // Patch continue statements to jump here (to increment step)
+    // Patch continue statements
     for (int i = 0; i < loop.continueCount; i++) {
         patchJump(loop.continueJumps[i]);
     }
@@ -884,7 +1284,7 @@ static void forStatement(void) {
     emitLoop(loop.start);
 
     patchJump(exitJump);
-    emitByte(OP_POP); // Pop condition bool
+    emitByte(OP_POP);
 
     // Patch breaks
     for (int i = 0; i < loop.breakCount; i++) {
@@ -892,7 +1292,7 @@ static void forStatement(void) {
     }
 
     current->currentLoop = loop.enclosing;
-    endScope(); // pops var, idx, seq
+    endScope();
 }
 
 static void ifStatement(void) {
@@ -969,6 +1369,83 @@ static void whileStatement(void) {
     current->currentLoop = loop.enclosing;
 }
 
+static void tryStatement(void) {
+    consume(TOKEN_COLON, "Expected ':' after 'try'.");
+
+    // Emit OP_TRY with jump offset to catch block
+    int tryJump = emitJump(OP_TRY);
+
+    beginScope();
+    block();
+    endScope();
+
+    // Normal path pops the try handler
+    emitByte(OP_POP_TRY);
+    int successJump = emitJump(OP_JUMP);
+
+    // Patch the catch target
+    patchJump(tryJump);
+
+    // Except block
+    if (match(TOKEN_EXCEPT)) {
+        beginScope();
+
+        // Check for 'as e'
+        bool hasVar = false;
+        Token exVar = {0};
+        if (check(TOKEN_IDENTIFIER)) {
+            // Optional exception type or 'as var'
+            advance();
+            if (parser.previous.length == 2 && memcmp(parser.previous.start, "as", 2) == 0) {
+                consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
+                exVar = parser.previous;
+                hasVar = true;
+            } else if (match(TOKEN_IDENTIFIER)) { // e.g. except Exception as e
+                if (parser.previous.length == 2 && memcmp(parser.previous.start, "as", 2) == 0) {
+                    consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
+                    exVar = parser.previous;
+                    hasVar = true;
+                }
+            }
+        }
+
+        if (hasVar) {
+            addLocal(exVar);
+            markInitialized();
+            emitBytes(OP_SET_LOCAL, (uint8_t)(current->localCount - 1));
+            emitByte(OP_POP);
+        } else {
+            // Pop the exception value from stack
+            emitByte(OP_POP);
+        }
+
+        consume(TOKEN_COLON, "Expected ':' after 'except'.");
+        block();
+        endScope();
+    }
+
+    patchJump(successJump);
+
+    // Optional finally block
+    if (match(TOKEN_FINALLY)) {
+        consume(TOKEN_COLON, "Expected ':' after 'finally'.");
+        block();
+    }
+}
+
+static void raiseStatement(void) {
+    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF)) {
+        emitConstant(OBJ_VAL(copyString("RuntimeError", 12)));
+    } else {
+        expression();
+    }
+    emitByte(OP_RAISE);
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
 static void breakStatement(void) {
     if (current->currentLoop == NULL) {
         error("Can't use 'break' outside of a loop.");
@@ -1031,6 +1508,9 @@ static void returnStatement(void) {
     if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
         emitReturn();
     } else {
+        if (current->type == TYPE_INITIALIZER) {
+            error("Can't return a value from __init__.");
+        }
         expression();
         emitByte(OP_RETURN);
     }
@@ -1068,12 +1548,14 @@ static void synchronize(void) {
         if (parser.previous.type == TOKEN_NEWLINE || parser.previous.type == TOKEN_DEDENT) return;
 
         switch (parser.current.type) {
+            case TOKEN_CLASS:
             case TOKEN_DEF:
             case TOKEN_IF:
             case TOKEN_WHILE:
             case TOKEN_FOR:
             case TOKEN_RETURN:
             case TOKEN_IMPORT:
+            case TOKEN_TRY:
                 return;
             default:
                 ;
@@ -1088,7 +1570,9 @@ static void statement(void) {
         return;
     }
 
-    if (check(TOKEN_DEF)) {
+    if (match(TOKEN_CLASS)) {
+        classDeclaration();
+    } else if (check(TOKEN_DEF)) {
         advance();
         defDeclaration();
     } else if (match(TOKEN_IF)) {
@@ -1097,6 +1581,10 @@ static void statement(void) {
         whileStatement();
     } else if (match(TOKEN_FOR)) {
         forStatement();
+    } else if (match(TOKEN_TRY)) {
+        tryStatement();
+    } else if (match(TOKEN_RAISE)) {
+        raiseStatement();
     } else if (check(TOKEN_BREAK)) {
         breakStatement();
     } else if (check(TOKEN_CONTINUE)) {

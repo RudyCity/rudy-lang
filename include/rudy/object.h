@@ -3,6 +3,7 @@
 
 #include "rudy/common.h"
 #include "rudy/chunk.h"
+#include "rudy/table.h"
 #include "rudy/value.h"
 
 typedef enum {
@@ -13,7 +14,12 @@ typedef enum {
     OBJ_CLOSURE,
     OBJ_UPVALUE,
     OBJ_NATIVE,
-    OBJ_FILE
+    OBJ_FILE,
+    OBJ_CLASS,
+    OBJ_INSTANCE,
+    OBJ_BOUND_METHOD,
+    OBJ_MODULE,
+    OBJ_TENSOR
 } ObjType;
 
 struct Obj {
@@ -88,30 +94,76 @@ typedef struct {
     char* mode;
 } ObjFile;
 
+typedef struct ObjClass {
+    Obj obj;
+    ObjString* name;
+    Table methods;
+    struct ObjClass* superclass;
+} ObjClass;
+
+typedef struct {
+    Obj obj;
+    ObjClass* klass;
+    Table fields;
+} ObjInstance;
+
+typedef struct {
+    Obj obj;
+    Value receiver;
+    ObjClosure* method;
+} ObjBoundMethod;
+
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    Table globals;
+} ObjModule;
+
+typedef struct {
+    Obj obj;
+    int ndim;
+    int64_t* shape;
+    int64_t* strides;
+    int64_t totalElements;
+    double* data;
+    bool onGpu;
+    void* gpuPointer;
+} ObjTensor;
+
 static inline bool isObjType(Value value, ObjType type) {
     return IS_OBJ(value) && AS_OBJ(value)->type == type;
 }
 
-#define OBJ_TYPE(value)       (AS_OBJ(value)->type)
+#define OBJ_TYPE(value)          (AS_OBJ(value)->type)
 
-#define IS_STRING(value)      isObjType(value, OBJ_STRING)
-#define IS_LIST(value)        isObjType(value, OBJ_LIST)
-#define IS_DICT(value)        isObjType(value, OBJ_DICT)
-#define IS_FUNCTION(value)    isObjType(value, OBJ_FUNCTION)
-#define IS_CLOSURE(value)     isObjType(value, OBJ_CLOSURE)
-#define IS_UPVALUE(value)     isObjType(value, OBJ_UPVALUE)
-#define IS_NATIVE(value)      isObjType(value, OBJ_NATIVE)
-#define IS_FILE(value)        isObjType(value, OBJ_FILE)
+#define IS_STRING(value)         isObjType(value, OBJ_STRING)
+#define IS_LIST(value)           isObjType(value, OBJ_LIST)
+#define IS_DICT(value)           isObjType(value, OBJ_DICT)
+#define IS_FUNCTION(value)       isObjType(value, OBJ_FUNCTION)
+#define IS_CLOSURE(value)        isObjType(value, OBJ_CLOSURE)
+#define IS_UPVALUE(value)        isObjType(value, OBJ_UPVALUE)
+#define IS_NATIVE(value)         isObjType(value, OBJ_NATIVE)
+#define IS_FILE(value)           isObjType(value, OBJ_FILE)
+#define IS_CLASS(value)          isObjType(value, OBJ_CLASS)
+#define IS_INSTANCE(value)       isObjType(value, OBJ_INSTANCE)
+#define IS_BOUND_METHOD(value)   isObjType(value, OBJ_BOUND_METHOD)
+#define IS_MODULE(value)         isObjType(value, OBJ_MODULE)
+#define IS_TENSOR(value)         isObjType(value, OBJ_TENSOR)
 
-#define AS_STRING(value)      ((ObjString*)AS_OBJ(value))
-#define AS_CSTRING(value)     (((ObjString*)AS_OBJ(value))->chars)
-#define AS_LIST(value)        ((ObjList*)AS_OBJ(value))
-#define AS_DICT(value)        ((ObjDict*)AS_OBJ(value))
-#define AS_FUNCTION(value)    ((ObjFunction*)AS_OBJ(value))
-#define AS_CLOSURE(value)     ((ObjClosure*)AS_OBJ(value))
-#define AS_UPVALUE(value)     ((ObjUpvalue*)AS_OBJ(value))
-#define AS_NATIVE(value)      ((ObjNative*)AS_OBJ(value))
-#define AS_FILE(value)        ((ObjFile*)AS_OBJ(value))
+#define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
+#define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
+#define AS_LIST(value)           ((ObjList*)AS_OBJ(value))
+#define AS_DICT(value)           ((ObjDict*)AS_OBJ(value))
+#define AS_FUNCTION(value)       ((ObjFunction*)AS_OBJ(value))
+#define AS_CLOSURE(value)        ((ObjClosure*)AS_OBJ(value))
+#define AS_UPVALUE(value)        ((ObjUpvalue*)AS_OBJ(value))
+#define AS_NATIVE(value)         ((ObjNative*)AS_OBJ(value))
+#define AS_FILE(value)           ((ObjFile*)AS_OBJ(value))
+#define AS_CLASS(value)          ((ObjClass*)AS_OBJ(value))
+#define AS_INSTANCE(value)       ((ObjInstance*)AS_OBJ(value))
+#define AS_BOUND_METHOD(value)   ((ObjBoundMethod*)AS_OBJ(value))
+#define AS_MODULE(value)         ((ObjModule*)AS_OBJ(value))
+#define AS_TENSOR(value)         ((ObjTensor*)AS_OBJ(value))
 
 ObjString* copyString(const char* chars, int length);
 ObjString* takeString(char* chars, int length);
@@ -134,6 +186,28 @@ ObjClosure* newClosure(ObjFunction* function);
 ObjUpvalue* newUpvalue(Value* slot);
 ObjNative* newNative(NativeFn function, const char* name, int arity);
 ObjFile* newFile(FILE* handle, const char* path, const char* mode);
+
+ObjClass* newClass(ObjString* name);
+ObjInstance* newInstance(ObjClass* klass);
+ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method);
+ObjModule* newModule(ObjString* name);
+
+// Tensor Object
+ObjTensor* newTensor(int ndim, const int64_t* shape);
+ObjTensor* tensorZeros(int ndim, const int64_t* shape);
+ObjTensor* tensorOnes(int ndim, const int64_t* shape);
+ObjTensor* tensorRandn(int ndim, const int64_t* shape);
+ObjTensor* tensorFromList(ObjList* list);
+ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorTranspose(ObjTensor* a);
+double tensorSum(ObjTensor* a);
+double tensorMean(ObjTensor* a);
+double tensorMax(ObjTensor* a);
+double tensorMin(ObjTensor* a);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

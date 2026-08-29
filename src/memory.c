@@ -113,6 +113,33 @@ static void blackenObject(Obj* object) {
         }
         case OBJ_FILE:
             break;
+        case OBJ_CLASS: {
+            ObjClass* klass = (ObjClass*)object;
+            markObject((Obj*)klass->name);
+            markObject((Obj*)klass->superclass);
+            markTable(&klass->methods);
+            break;
+        }
+        case OBJ_INSTANCE: {
+            ObjInstance* instance = (ObjInstance*)object;
+            markObject((Obj*)instance->klass);
+            markTable(&instance->fields);
+            break;
+        }
+        case OBJ_BOUND_METHOD: {
+            ObjBoundMethod* bound = (ObjBoundMethod*)object;
+            markValue(bound->receiver);
+            markObject((Obj*)bound->method);
+            break;
+        }
+        case OBJ_MODULE: {
+            ObjModule* module = (ObjModule*)object;
+            markObject((Obj*)module->name);
+            markTable(&module->globals);
+            break;
+        }
+        case OBJ_TENSOR:
+            break;
     }
 }
 
@@ -130,6 +157,8 @@ static void markRoots(void) {
     }
 
     markTable(&vm.globals);
+    markTable(&vm.modules);
+    markObject((Obj*)vm.initString);
     markCompilerRoots();
 }
 
@@ -191,6 +220,35 @@ static void freeObject(Obj* object) {
             if (file->path) free(file->path);
             if (file->mode) free(file->mode);
             FREE(ObjFile, object);
+            break;
+        }
+        case OBJ_CLASS: {
+            ObjClass* klass = (ObjClass*)object;
+            freeTable(&klass->methods);
+            FREE(ObjClass, object);
+            break;
+        }
+        case OBJ_INSTANCE: {
+            ObjInstance* instance = (ObjInstance*)object;
+            freeTable(&instance->fields);
+            FREE(ObjInstance, object);
+            break;
+        }
+        case OBJ_BOUND_METHOD:
+            FREE(ObjBoundMethod, object);
+            break;
+        case OBJ_MODULE: {
+            ObjModule* module = (ObjModule*)object;
+            freeTable(&module->globals);
+            FREE(ObjModule, object);
+            break;
+        }
+        case OBJ_TENSOR: {
+            ObjTensor* tensor = (ObjTensor*)object;
+            FREE_ARRAY(int64_t, tensor->shape, tensor->ndim);
+            FREE_ARRAY(int64_t, tensor->strides, tensor->ndim);
+            FREE_ARRAY(double, tensor->data, tensor->totalElements > 0 ? tensor->totalElements : 1);
+            FREE(ObjTensor, object);
             break;
         }
     }

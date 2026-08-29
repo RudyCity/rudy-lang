@@ -1,7 +1,7 @@
 #include "rudy/lexer.h"
 #include "rudy/token.h"
 
-static Lexer lexer;
+Lexer lexer;
 
 const char* tokenTypeToString(TokenType type) {
     switch (type) {
@@ -21,6 +21,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_SLASH: return "/";
         case TOKEN_PERCENT: return "%";
         case TOKEN_STAR_STAR: return "**";
+        case TOKEN_AT: return "@";
         case TOKEN_EQUAL: return "=";
         case TOKEN_PLUS_EQUAL: return "+=";
         case TOKEN_MINUS_EQUAL: return "-=";
@@ -35,15 +36,19 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_GREATER_EQUAL: return ">=";
         case TOKEN_IDENTIFIER: return "identifier";
         case TOKEN_STRING: return "string";
+        case TOKEN_FSTRING: return "f-string";
         case TOKEN_INT: return "integer";
         case TOKEN_FLOAT: return "float";
         case TOKEN_AND: return "and";
         case TOKEN_BREAK: return "break";
+        case TOKEN_CLASS: return "class";
         case TOKEN_CONTINUE: return "continue";
         case TOKEN_DEF: return "def";
         case TOKEN_ELIF: return "elif";
         case TOKEN_ELSE: return "else";
+        case TOKEN_EXCEPT: return "except";
         case TOKEN_FALSE: return "False";
+        case TOKEN_FINALLY: return "finally";
         case TOKEN_FOR: return "for";
         case TOKEN_GLOBAL: return "global";
         case TOKEN_IF: return "if";
@@ -54,8 +59,11 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_NOT: return "not";
         case TOKEN_OR: return "or";
         case TOKEN_PASS: return "pass";
+        case TOKEN_RAISE: return "raise";
         case TOKEN_RETURN: return "return";
+        case TOKEN_SUPER: return "super";
         case TOKEN_TRUE: return "True";
+        case TOKEN_TRY: return "try";
         case TOKEN_WHILE: return "while";
         case TOKEN_NEWLINE: return "NEWLINE";
         case TOKEN_INDENT: return "INDENT";
@@ -149,7 +157,12 @@ static TokenType identifierType(void) {
     switch (lexer.start[0]) {
         case 'a': return checkKeyword(1, 2, "nd", TOKEN_AND);
         case 'b': return checkKeyword(1, 4, "reak", TOKEN_BREAK);
-        case 'c': return checkKeyword(1, 7, "ontinue", TOKEN_CONTINUE);
+        case 'c':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'l') return checkKeyword(2, 3, "ass", TOKEN_CLASS);
+                if (lexer.start[1] == 'o') return checkKeyword(2, 6, "ntinue", TOKEN_CONTINUE);
+            }
+            break;
         case 'd': return checkKeyword(1, 2, "ef", TOKEN_DEF);
         case 'e':
             if (lexer.current - lexer.start > 1) {
@@ -160,6 +173,7 @@ static TokenType identifierType(void) {
                             if (lexer.start[2] == 's') return checkKeyword(3, 1, "e", TOKEN_ELSE);
                         }
                         break;
+                    case 'x': return checkKeyword(2, 4, "cept", TOKEN_EXCEPT);
                 }
             }
             break;
@@ -167,6 +181,7 @@ static TokenType identifierType(void) {
         case 'f':
             if (lexer.current - lexer.start > 1) {
                 if (lexer.start[1] == 'a') return checkKeyword(2, 3, "lse", TOKEN_FALSE);
+                if (lexer.start[1] == 'i') return checkKeyword(2, 5, "nally", TOKEN_FINALLY);
                 if (lexer.start[1] == 'o') return checkKeyword(2, 1, "r", TOKEN_FOR);
             }
             break;
@@ -190,60 +205,29 @@ static TokenType identifierType(void) {
             break;
         case 'o': return checkKeyword(1, 1, "r", TOKEN_OR);
         case 'p': return checkKeyword(1, 3, "ass", TOKEN_PASS);
-        case 'r': return checkKeyword(1, 5, "eturn", TOKEN_RETURN);
+        case 'r':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'a') return checkKeyword(2, 3, "ise", TOKEN_RAISE);
+                if (lexer.start[1] == 'e') return checkKeyword(2, 4, "turn", TOKEN_RETURN);
+            }
+            break;
+        case 's': return checkKeyword(1, 4, "uper", TOKEN_SUPER);
         case 'T': return checkKeyword(1, 3, "rue", TOKEN_TRUE);
-        case 't': return checkKeyword(1, 3, "rue", TOKEN_TRUE);
+        case 't':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'r') {
+                    if (lexer.current - lexer.start > 2 && lexer.start[2] == 'u') return checkKeyword(3, 1, "e", TOKEN_TRUE);
+                    if (lexer.current - lexer.start > 2 && lexer.start[2] == 'y') return checkKeyword(3, 0, "", TOKEN_TRY);
+                }
+            }
+            break;
         case 'w': return checkKeyword(1, 4, "hile", TOKEN_WHILE);
     }
 
     return TOKEN_IDENTIFIER;
 }
 
-static Token identifier(void) {
-    while (isAlpha(peek()) || isDigit(peek())) advance();
-    return makeToken(identifierType());
-}
-
-static Token number(void) {
-    TokenType type = TOKEN_INT;
-
-    // Hexadecimal support 0x...
-    if (lexer.start[0] == '0' && (peek() == 'x' || peek() == 'X')) {
-        advance();
-        while (isDigit(peek()) || (peek() >= 'a' && peek() <= 'f') || (peek() >= 'A' && peek() <= 'F')) {
-            advance();
-        }
-        return makeToken(TOKEN_INT);
-    }
-
-    // Binary support 0b...
-    if (lexer.start[0] == '0' && (peek() == 'b' || peek() == 'B')) {
-        advance();
-        while (peek() == '0' || peek() == '1') advance();
-        return makeToken(TOKEN_INT);
-    }
-
-    while (isDigit(peek())) advance();
-
-    // Look for fractional part
-    if (peek() == '.' && isDigit(peekNext())) {
-        type = TOKEN_FLOAT;
-        advance(); // consume the '.'
-        while (isDigit(peek())) advance();
-    }
-
-    // Exponent part
-    if (peek() == 'e' || peek() == 'E') {
-        type = TOKEN_FLOAT;
-        advance();
-        if (peek() == '+' || peek() == '-') advance();
-        while (isDigit(peek())) advance();
-    }
-
-    return makeToken(type);
-}
-
-static Token string(char quote) {
+static Token stringToken(char quote, bool isFString) {
     bool isTriple = false;
     if (peek() == quote && peekNext() == quote) {
         isTriple = true;
@@ -258,15 +242,15 @@ static Token string(char quote) {
                     advance();
                     advance();
                     advance();
-                    return makeToken(TOKEN_STRING);
+                    return makeToken(isFString ? TOKEN_FSTRING : TOKEN_STRING);
                 }
             } else {
                 advance();
-                return makeToken(TOKEN_STRING);
+                return makeToken(isFString ? TOKEN_FSTRING : TOKEN_STRING);
             }
         } else if (peek() == '\\' && !isAtEnd()) {
-            advance(); // consume '\'
-            if (!isAtEnd()) advance(); // consume escaped char
+            advance();
+            if (!isAtEnd()) advance();
         } else if (peek() == '\n') {
             if (!isTriple) {
                 return errorToken("Unterminated string literal on single line.");
@@ -282,8 +266,53 @@ static Token string(char quote) {
     return errorToken("Unterminated string literal.");
 }
 
+static Token identifier(void) {
+    // Check if it's f"..." or f'...'
+    if ((lexer.start[0] == 'f' || lexer.start[0] == 'F') && (peek() == '"' || peek() == '\'')) {
+        char quote = advance();
+        return stringToken(quote, true);
+    }
+
+    while (isAlpha(peek()) || isDigit(peek())) advance();
+    return makeToken(identifierType());
+}
+
+static Token number(void) {
+    TokenType type = TOKEN_INT;
+
+    if (lexer.start[0] == '0' && (peek() == 'x' || peek() == 'X')) {
+        advance();
+        while (isDigit(peek()) || (peek() >= 'a' && peek() <= 'f') || (peek() >= 'A' && peek() <= 'F')) {
+            advance();
+        }
+        return makeToken(TOKEN_INT);
+    }
+
+    if (lexer.start[0] == '0' && (peek() == 'b' || peek() == 'B')) {
+        advance();
+        while (peek() == '0' || peek() == '1') advance();
+        return makeToken(TOKEN_INT);
+    }
+
+    while (isDigit(peek())) advance();
+
+    if (peek() == '.' && isDigit(peekNext())) {
+        type = TOKEN_FLOAT;
+        advance();
+        while (isDigit(peek())) advance();
+    }
+
+    if (peek() == 'e' || peek() == 'E') {
+        type = TOKEN_FLOAT;
+        advance();
+        if (peek() == '+' || peek() == '-') advance();
+        while (isDigit(peek())) advance();
+    }
+
+    return makeToken(type);
+}
+
 Token scanToken(void) {
-    // 1. Handle any pending DEDENT tokens
     if (lexer.pendingDedents > 0) {
         lexer.pendingDedents--;
         Token token;
@@ -295,7 +324,6 @@ Token scanToken(void) {
         return token;
     }
 
-    // 2. Handle line start / Indentation
     while (lexer.atLineStart) {
         int indentCol = 0;
         const char* p = lexer.current;
@@ -306,7 +334,6 @@ Token scanToken(void) {
             p++;
         }
 
-        // Empty line or comment line
         if (*p == '\r' || *p == '\n' || *p == '#') {
             lexer.current = p;
             if (*lexer.current == '#') {
@@ -320,11 +347,9 @@ Token scanToken(void) {
                 lexer.line++;
                 lexer.column = 1;
             }
-            // Still at line start, loop to next line
             continue;
         }
 
-        // Reached EOF
         if (*p == '\0') {
             lexer.current = p;
             if (lexer.indentCount > 1) {
@@ -336,7 +361,6 @@ Token scanToken(void) {
             break;
         }
 
-        // Actual content on line
         lexer.current = p;
         lexer.column = indentCol + 1;
         lexer.atLineStart = false;
@@ -356,7 +380,6 @@ Token scanToken(void) {
             token.column = lexer.column;
             return token;
         } else if (indentCol < currentIndent) {
-            // Find target level in stack
             int targetIdx = -1;
             for (int i = lexer.indentCount - 1; i >= 0; i--) {
                 if (lexer.indentStack[i] == indentCol) {
@@ -381,10 +404,8 @@ Token scanToken(void) {
             token.column = lexer.column;
             return token;
         }
-        // If indentCol == currentIndent, continue to scan tokens on this line
     }
 
-    // 3. Normal token scanning
     for (;;) {
         lexer.start = lexer.current;
 
@@ -402,34 +423,29 @@ Token scanToken(void) {
         switch (c) {
             case ' ':
             case '\t':
-                break; // Skip inline whitespace
+                break;
 
             case '\\':
-                // Explicit line continuation
                 if (peek() == '\r') advance();
                 if (peek() == '\n') {
                     advance();
                     lexer.line++;
                     lexer.column = 1;
-                    // continue scanning without treating as newline
                 } else {
                     return errorToken("Unexpected character after line continuation backslash.");
                 }
                 break;
 
             case '#':
-                // Comment until end of line
                 while (peek() != '\n' && !isAtEnd()) advance();
                 break;
 
             case '\r':
                 if (peek() == '\n') advance();
-                // fallthrough to '\n'
             case '\n':
                 lexer.line++;
                 lexer.column = 1;
                 if (lexer.parenDepth > 0) {
-                    // Inside parentheses/brackets, newlines are ignored
                     break;
                 }
                 lexer.atLineStart = true;
@@ -458,6 +474,7 @@ Token scanToken(void) {
             case '.': return makeToken(TOKEN_DOT);
             case ':': return makeToken(TOKEN_COLON);
             case ';': return makeToken(TOKEN_SEMICOLON);
+            case '@': return makeToken(TOKEN_AT);
 
             case '+':
                 return makeToken(match('=') ? TOKEN_PLUS_EQUAL : TOKEN_PLUS);
@@ -483,7 +500,7 @@ Token scanToken(void) {
 
             case '"':
             case '\'':
-                return string(c);
+                return stringToken(c, false);
 
             default:
                 if (isDigit(c)) return number();

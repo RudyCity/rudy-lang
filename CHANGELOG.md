@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-08-30
+
+### Added
+- **Object-Oriented Programming (OOP)**:
+  - Class declarations (`class ClassName:` and `class ClassName(SuperClass):`).
+  - Class constructor `__init__(self, ...)` with automatic instance binding and arity tracking.
+  - Instance methods and dynamic property/field read and write (`obj.field = value`, `obj.method()`).
+  - Single inheritance with method inheritance and method overriding.
+  - Polymorphic method invocation dispatch in VM (`OP_CLASS`, `OP_INHERIT`, `OP_METHOD`, `OP_INVOKE`, `OP_GET_PROPERTY`, `OP_SET_PROPERTY`).
+- **Python-Style F-Strings & Advanced Syntax**:
+  - Python-style string interpolation via `f"..."` and `f'...'` literals.
+  - Sub-expression parsing within `{expr}` placeholders with automatic `str()` stringification.
+  - Matrix multiplication operator `@` (`TOKEN_AT`, `OP_MATMUL`).
+- **List Comprehensions**:
+  - Full list comprehension syntax: `[<expr> for <var> in <sequence>]`.
+  - Nested expressions and transformations evaluated per element.
+- **Exception Handling Engine**:
+  - `try: ... except: ...` structured error handling.
+  - Custom exception raising via `raise <expr>`.
+  - Stack frame unwinding with `TryHandler` tracking across nested function calls.
+- **Standard Library Modules**:
+  - `import <module>` statement with support for built-in modules and user scripts.
+  - `math` module: `math.pi`, `math.e`, `math.tau`, `math.sin`, `math.cos`, `math.tan`, `math.sqrt`, `math.pow`, `math.exp`, `math.log`, `math.log10`, `math.floor`, `math.ceil`, `math.radians`, `math.degrees`.
+  - `json` module: `json.dumps(obj)` (formatting to RFC 8259 JSON) and `json.loads(str)` (recursive descent JSON parser).
+  - `os` module: `os.getcwd()`, `os.system()`, `os.getenv()`, `os.exists()`, `os.remove()`, `os.name`.
+  - `sys` module: `sys.version`, `sys.platform`, `sys.exit()`.
+- **Tensor & GPU Acceleration Engine**:
+  - `ObjTensor` multi-dimensional tensor type with row-major memory layouts and strides.
+  - Cache-blocked matrix multiplication (`A @ B` and `tensor.matmul(A, B)`).
+  - Element-wise operations: `+`, `-`, `*`, `/`.
+  - Fast reductions: `.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()` (`.T`).
+  - Tensor factory helpers: `tensor.zeros()`, `tensor.ones()`, `tensor.randn()`, `tensor.from_list()`.
+- **Examples & Test Suite**:
+  - Added 5 new example scripts:
+    - `examples/07_oop_classes.rdy` (OOP, inheritance, dynamic fields).
+    - `examples/08_fstrings_comprehensions.rdy` (F-strings & list comprehensions).
+    - `examples/09_exceptions.rdy` (try-except & custom raise).
+    - `examples/10_standard_modules.rdy` (math, json, os, sys).
+    - `examples/11_tensor_gpu.rdy` (tensor operations & `@` matrix multiplication).
+  - Updated `tests/test_runner.c` with dedicated test suites covering all v2.0 features.
+
+### Changed
+- Refactored VM runtime error handling to integrate with exception unwinding handlers.
+- Optimized string concatenation in `OP_ADD` to be GC-safe during active garbage collections.
+
+---
+
 ## [1.0.0] - 2026-08-30
 
 ### Added

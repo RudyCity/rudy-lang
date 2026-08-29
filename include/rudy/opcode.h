@@ -33,6 +33,7 @@ typedef enum {
     OP_DIVIDE,
     OP_MODULO,
     OP_POWER,
+    OP_MATMUL, // @
 
     // Logical & Unary
     OP_NOT,
@@ -56,15 +57,29 @@ typedef enum {
     OP_GET_INDEX,
     OP_SET_INDEX,
     OP_SLICE,
+    OP_UNPACK,
+
+    // OOP & Classes
+    OP_CLASS,
+    OP_INHERIT,
+    OP_METHOD,
+    OP_GET_PROPERTY,
+    OP_SET_PROPERTY,
+    OP_GET_SUPER,
+    OP_INVOKE,
+    OP_SUPER_INVOKE,
 
     // Attributes and Methods
     OP_GET_ATTR,
     OP_CALL_METHOD,
 
-    // Operators
-    OP_IN,
+    // Exceptions
+    OP_TRY,
+    OP_POP_TRY,
+    OP_RAISE,
 
-    // Statements
+    // Operators & Statements
+    OP_IN,
     OP_PRINT,
     OP_IMPORT,
 } OpCode;

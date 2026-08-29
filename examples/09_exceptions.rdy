@@ -1,0 +1,24 @@
+# ==========================================
+# 09_exceptions.rdy - Exception Handling
+# ==========================================
+
+print("=== Catching Division by Zero ===")
+try:
+    x = 10 / 0
+    print("This will not execute")
+except:
+    print("Caught division by zero exception!")
+
+print("\n=== Custom Raise with Message ===")
+def validateAge(age):
+    if age < 0:
+        raise "Age cannot be negative"
+    return "Valid age: " + str(age)
+
+try:
+    print(validateAge(20))
+    print(validateAge(-5))
+except:
+    print("Caught negative age exception successfully!")
+
+print("\n=== Try-Except Flow Completed ===")

@@ -13,6 +13,12 @@ typedef struct {
     Value* slots;
 } CallFrame;
 
+typedef struct {
+    int frameIndex;
+    uint8_t* catchIp;
+    Value* stackTop;
+} TryHandler;
+
 typedef enum {
     INTERPRET_OK,
     INTERPRET_COMPILE_ERROR,
@@ -28,7 +34,11 @@ typedef struct {
 
     Table globals;
     Table strings;
+    Table modules;
     ObjUpvalue* openUpvalues;
+
+    TryHandler tryHandlers[TRY_HANDLERS_MAX];
+    int tryHandlerCount;
 
     size_t bytesAllocated;
     size_t nextGC;
@@ -37,6 +47,9 @@ typedef struct {
     int grayCount;
     int grayCapacity;
     Obj** grayStack;
+
+    // Cache common string method names for fast dispatch
+    ObjString* initString;
 
     bool isRepl;
 } VM;
@@ -50,6 +63,8 @@ void push(Value value);
 Value pop(void);
 Value peek(int distance);
 void runtimeError(const char* format, ...);
+void raiseException(Value exceptionVal);
 void defineNative(const char* name, NativeFn function, int arity);
+void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity);
 
 #endif // RUDY_VM_H

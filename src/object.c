@@ -49,7 +49,6 @@ uint32_t hashValue(Value value) {
             if (obj->type == OBJ_STRING) {
                 return ((ObjString*)obj)->hash;
             }
-            // For other objects, hash by address
             uintptr_t ptr = (uintptr_t)obj;
             return (uint32_t)(ptr ^ (ptr >> 16));
         }
@@ -115,7 +114,6 @@ bool listInsert(ObjList* list, int index, Value value) {
     if (index < 0) index = 0;
     if (index > list->items.count) index = list->items.count;
 
-    // Ensure capacity
     writeValueArray(&list->items, NONE_VAL);
     for (int i = list->items.count - 1; i > index; i--) {
         list->items.values[i] = list->items.values[i - 1];
@@ -136,7 +134,6 @@ bool listRemove(ObjList* list, int index, Value* outValue) {
     return true;
 }
 
-// Dictionary Implementation
 #define DICT_MAX_LOAD 0.75
 
 ObjDict* newDict(void) {
@@ -287,6 +284,254 @@ ObjFile* newFile(FILE* handle, const char* path, const char* mode) {
     return file;
 }
 
+ObjClass* newClass(ObjString* name) {
+    ObjClass* klass = ALLOCATE_OBJ(ObjClass, OBJ_CLASS);
+    klass->name = name;
+    klass->superclass = NULL;
+    initTable(&klass->methods);
+    return klass;
+}
+
+ObjInstance* newInstance(ObjClass* klass) {
+    ObjInstance* instance = ALLOCATE_OBJ(ObjInstance, OBJ_INSTANCE);
+    instance->klass = klass;
+    initTable(&instance->fields);
+    return instance;
+}
+
+ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method) {
+    ObjBoundMethod* bound = ALLOCATE_OBJ(ObjBoundMethod, OBJ_BOUND_METHOD);
+    bound->receiver = receiver;
+    bound->method = method;
+    return bound;
+}
+
+ObjModule* newModule(ObjString* name) {
+    ObjModule* module = ALLOCATE_OBJ(ObjModule, OBJ_MODULE);
+    module->name = name;
+    initTable(&module->globals);
+    return module;
+}
+
+// Tensor Implementation
+ObjTensor* newTensor(int ndim, const int64_t* shape) {
+    ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
+    tensor->ndim = ndim;
+    tensor->shape = ALLOCATE(int64_t, ndim);
+    tensor->strides = ALLOCATE(int64_t, ndim);
+    tensor->onGpu = false;
+    tensor->gpuPointer = NULL;
+
+    int64_t total = 1;
+    for (int i = 0; i < ndim; i++) {
+        tensor->shape[i] = shape[i];
+        total *= shape[i];
+    }
+    tensor->totalElements = total;
+
+    // Row-major strides
+    int64_t stride = 1;
+    for (int i = ndim - 1; i >= 0; i--) {
+        tensor->strides[i] = stride;
+        stride *= shape[i];
+    }
+
+    tensor->data = ALLOCATE(double, total > 0 ? total : 1);
+    for (int64_t i = 0; i < total; i++) tensor->data[i] = 0.0;
+
+    return tensor;
+}
+
+ObjTensor* tensorZeros(int ndim, const int64_t* shape) {
+    return newTensor(ndim, shape);
+}
+
+ObjTensor* tensorOnes(int ndim, const int64_t* shape) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) t->data[i] = 1.0;
+    return t;
+}
+
+ObjTensor* tensorRandn(int ndim, const int64_t* shape) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        // Standard normal approximation using Box-Muller
+        double u1 = ((double)rand() + 1.0) / ((double)RAND_MAX + 1.0);
+        double u2 = ((double)rand() + 1.0) / ((double)RAND_MAX + 1.0);
+        t->data[i] = sqrt(-2.0 * log(u1)) * cos(2.0 * 3.14159265358979323846 * u2);
+    }
+    return t;
+}
+
+ObjTensor* tensorFromList(ObjList* list) {
+    if (list->items.count == 0) {
+        int64_t shape[] = {0};
+        return newTensor(1, shape);
+    }
+
+    // Check if 2D list
+    if (IS_LIST(list->items.values[0])) {
+        int rows = list->items.count;
+        ObjList* firstRow = AS_LIST(list->items.values[0]);
+        int cols = firstRow->items.count;
+
+        int64_t shape[] = {rows, cols};
+        ObjTensor* t = newTensor(2, shape);
+
+        for (int r = 0; r < rows; r++) {
+            if (!IS_LIST(list->items.values[r])) continue;
+            ObjList* row = AS_LIST(list->items.values[r]);
+            for (int c = 0; c < cols && c < row->items.count; c++) {
+                t->data[r * cols + c] = AS_NUMBER(row->items.values[c]);
+            }
+        }
+        return t;
+    } else {
+        int64_t shape[] = {list->items.count};
+        ObjTensor* t = newTensor(1, shape);
+        for (int i = 0; i < list->items.count; i++) {
+            t->data[i] = AS_NUMBER(list->items.values[i]);
+        }
+        return t;
+    }
+}
+
+// Matrix multiplication (Cache-blocked 2D matmul)
+ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
+    if (a->ndim != 2 || b->ndim != 2) {
+        runtimeError("Matrix multiplication requires 2D tensors (got %dD and %dD).", a->ndim, b->ndim);
+        return NULL;
+    }
+
+    int64_t M = a->shape[0];
+    int64_t K = a->shape[1];
+    int64_t K2 = b->shape[0];
+    int64_t N = b->shape[1];
+
+    if (K != K2) {
+        runtimeError("Tensor shape mismatch for matmul: (%lld, %lld) @ (%lld, %lld).",
+                     (long long)M, (long long)K, (long long)K2, (long long)N);
+        return NULL;
+    }
+
+    int64_t outShape[] = {M, N};
+    ObjTensor* out = newTensor(2, outShape);
+
+    // Cache-blocked parallel matrix multiply
+    const int BLOCK = 32;
+    for (int64_t i0 = 0; i0 < M; i0 += BLOCK) {
+        int64_t iMax = (i0 + BLOCK < M) ? i0 + BLOCK : M;
+        for (int64_t k0 = 0; k0 < K; k0 += BLOCK) {
+            int64_t kMax = (k0 + BLOCK < K) ? k0 + BLOCK : K;
+            for (int64_t j0 = 0; j0 < N; j0 += BLOCK) {
+                int64_t jMax = (j0 + BLOCK < N) ? j0 + BLOCK : N;
+                for (int64_t i = i0; i < iMax; i++) {
+                    for (int64_t k = k0; k < kMax; k++) {
+                        double a_ik = a->data[i * K + k];
+                        for (int64_t j = j0; j < jMax; j++) {
+                            out->data[i * N + j] += a_ik * b->data[k * N + j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return out;
+}
+
+ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for addition.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] + b->data[i];
+    return out;
+}
+
+ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for subtraction.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] - b->data[i];
+    return out;
+}
+
+ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for element-wise multiplication.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] * b->data[i];
+    return out;
+}
+
+ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for element-wise division.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        if (b->data[i] == 0.0) {
+            runtimeError("Tensor division by zero.");
+            return NULL;
+        }
+        out->data[i] = a->data[i] / b->data[i];
+    }
+    return out;
+}
+
+ObjTensor* tensorTranspose(ObjTensor* a) {
+    if (a->ndim != 2) {
+        runtimeError("Transpose is currently supported for 2D tensors.");
+        return NULL;
+    }
+    int64_t rows = a->shape[0];
+    int64_t cols = a->shape[1];
+    int64_t newShape[] = {cols, rows};
+    ObjTensor* out = newTensor(2, newShape);
+    for (int64_t r = 0; r < rows; r++) {
+        for (int64_t c = 0; c < cols; c++) {
+            out->data[c * rows + r] = a->data[r * cols + c];
+        }
+    }
+    return out;
+}
+
+double tensorSum(ObjTensor* a) {
+    double sum = 0.0;
+    for (int64_t i = 0; i < a->totalElements; i++) sum += a->data[i];
+    return sum;
+}
+
+double tensorMean(ObjTensor* a) {
+    if (a->totalElements == 0) return 0.0;
+    return tensorSum(a) / (double)a->totalElements;
+}
+
+double tensorMax(ObjTensor* a) {
+    if (a->totalElements == 0) return 0.0;
+    double m = a->data[0];
+    for (int64_t i = 1; i < a->totalElements; i++) {
+        if (a->data[i] > m) m = a->data[i];
+    }
+    return m;
+}
+
+double tensorMin(ObjTensor* a) {
+    if (a->totalElements == 0) return 0.0;
+    double m = a->data[0];
+    for (int64_t i = 1; i < a->totalElements; i++) {
+        if (a->data[i] < m) m = a->data[i];
+    }
+    return m;
+}
+
 static void printCollectionValue(Value val) {
     if (IS_STRING(val)) {
         printf("'%s'", AS_CSTRING(val));
@@ -355,6 +600,59 @@ void printObject(Value value) {
         case OBJ_FILE: {
             ObjFile* file = AS_FILE(value);
             printf("<file '%s', mode '%s'>", file->path ? file->path : "", file->mode ? file->mode : "");
+            break;
+        }
+        case OBJ_CLASS: {
+            ObjClass* klass = AS_CLASS(value);
+            printf("<class '%s'>", klass->name->chars);
+            break;
+        }
+        case OBJ_INSTANCE: {
+            ObjInstance* inst = AS_INSTANCE(value);
+            printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            break;
+        }
+        case OBJ_BOUND_METHOD: {
+            ObjBoundMethod* bm = AS_BOUND_METHOD(value);
+            printf("<bound method %s of ", bm->method->function->name->chars);
+            printValue(bm->receiver);
+            printf(">");
+            break;
+        }
+        case OBJ_MODULE: {
+            ObjModule* mod = AS_MODULE(value);
+            printf("<module '%s'>", mod->name->chars);
+            break;
+        }
+        case OBJ_TENSOR: {
+            ObjTensor* t = AS_TENSOR(value);
+            if (t->ndim == 1) {
+                printf("tensor([");
+                for (int64_t i = 0; i < t->shape[0]; i++) {
+                    printf("%.4g", t->data[i]);
+                    if (i < t->shape[0] - 1) printf(", ");
+                }
+                printf("])");
+            } else if (t->ndim == 2) {
+                printf("tensor([\n");
+                for (int64_t r = 0; r < t->shape[0]; r++) {
+                    printf("  [");
+                    for (int64_t c = 0; c < t->shape[1]; c++) {
+                        printf("%.4g", t->data[r * t->shape[1] + c]);
+                        if (c < t->shape[1] - 1) printf(", ");
+                    }
+                    printf("]");
+                    if (r < t->shape[0] - 1) printf(",\n");
+                }
+                printf("\n])");
+            } else {
+                printf("<tensor %lld elements, shape (", (long long)t->totalElements);
+                for (int i = 0; i < t->ndim; i++) {
+                    printf("%lld", (long long)t->shape[i]);
+                    if (i < t->ndim - 1) printf(", ");
+                }
+                printf(")>");
+            }
             break;
         }
     }
@@ -449,15 +747,33 @@ char* objectToStringAlloc(Value value) {
             sprintf(buffer, "<built-in function %s>", name);
             return buffer;
         }
-        case OBJ_FILE: {
-            ObjFile* f = AS_FILE(value);
-            char* buffer = (char*)malloc(strlen(f->path ? f->path : "") + 32);
-            sprintf(buffer, "<file '%s'>", f->path ? f->path : "");
+        case OBJ_CLASS: {
+            ObjClass* k = AS_CLASS(value);
+            char* buffer = (char*)malloc(k->name->length + 32);
+            sprintf(buffer, "<class '%s'>", k->name->chars);
+            return buffer;
+        }
+        case OBJ_INSTANCE: {
+            ObjInstance* inst = AS_INSTANCE(value);
+            char* buffer = (char*)malloc(inst->klass->name->length + 64);
+            sprintf(buffer, "<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            return buffer;
+        }
+        case OBJ_MODULE: {
+            ObjModule* m = AS_MODULE(value);
+            char* buffer = (char*)malloc(m->name->length + 32);
+            sprintf(buffer, "<module '%s'>", m->name->chars);
+            return buffer;
+        }
+        case OBJ_TENSOR: {
+            ObjTensor* t = AS_TENSOR(value);
+            char* buffer = (char*)malloc(128);
+            sprintf(buffer, "<tensor %lld elements>", (long long)t->totalElements);
             return buffer;
         }
         default: {
-            char* buffer = (char*)malloc(16);
-            strcpy(buffer, "<object>");
+            char* buffer = (char*)malloc(32);
+            sprintf(buffer, "<object %d>", OBJ_TYPE(value));
             return buffer;
         }
     }

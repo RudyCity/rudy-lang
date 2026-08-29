@@ -6,6 +6,8 @@
 #include "rudy/object.h"
 
 void registerBuiltins(void);
+void registerStandardModules(void);
 bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args, Value* outResult);
+ObjModule* getOrCreateModule(const char* name);
 
 #endif // RUDY_BUILTIN_H

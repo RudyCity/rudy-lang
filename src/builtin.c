@@ -4,7 +4,22 @@
 #include "rudy/vm.h"
 #include <ctype.h>
 
-// Builtin: print(*args)
+#ifdef _WIN32
+#include <windows.h>
+#include <direct.h>
+#include <io.h>
+#define getcwd _getcwd
+#else
+#include <unistd.h>
+#include <dlfcn.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
+
+// ==========================================
+// 1. Built-in Global Functions
+// ==========================================
+
 static Value builtinPrint(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) {
         printValue(args[i]);
@@ -14,7 +29,6 @@ static Value builtinPrint(int argCount, Value* args) {
     return NONE_VAL;
 }
 
-// Builtin: input([prompt])
 static Value builtinInput(int argCount, Value* args) {
     if (argCount > 0) {
         printValue(args[0]);
@@ -26,7 +40,6 @@ static Value builtinInput(int argCount, Value* args) {
         return OBJ_VAL(copyString("", 0));
     }
 
-    // Strip trailing newline
     size_t len = strlen(buffer);
     while (len > 0 && (buffer[len - 1] == '\r' || buffer[len - 1] == '\n')) {
         buffer[--len] = '\0';
@@ -35,7 +48,6 @@ static Value builtinInput(int argCount, Value* args) {
     return OBJ_VAL(copyString(buffer, (int)len));
 }
 
-// Builtin: len(obj)
 static Value builtinLen(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("len() takes exactly 1 argument (%d given).", argCount);
@@ -43,19 +55,15 @@ static Value builtinLen(int argCount, Value* args) {
     }
 
     Value val = args[0];
-    if (IS_STRING(val)) {
-        return INT_VAL(AS_STRING(val)->length);
-    } else if (IS_LIST(val)) {
-        return INT_VAL(AS_LIST(val)->items.count);
-    } else if (IS_DICT(val)) {
-        return INT_VAL(AS_DICT(val)->count);
-    }
+    if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
+    if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
+    if (IS_DICT(val)) return INT_VAL(AS_DICT(val)->count);
+    if (IS_TENSOR(val)) return INT_VAL(AS_TENSOR(val)->shape[0]);
 
-    runtimeError("Object of type '%s' has no len().", IS_OBJ(val) ? "object" : "primitive");
+    runtimeError("Object of this type has no len().");
     return NONE_VAL;
 }
 
-// Builtin: range(stop) or range(start, stop[, step])
 static Value builtinRange(int argCount, Value* args) {
     int64_t start = 0;
     int64_t stop = 0;
@@ -83,7 +91,7 @@ static Value builtinRange(int argCount, Value* args) {
         stop = AS_INT(args[1]);
         step = AS_INT(args[2]);
         if (step == 0) {
-            runtimeError("range() arg 3 must not be zero.");
+            runtimeError("range() step must not be zero.");
             return NONE_VAL;
         }
     } else {
@@ -108,10 +116,9 @@ static Value builtinRange(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
-// Builtin: type(obj)
 static Value builtinType(int argCount, Value* args) {
     if (argCount != 1) {
-        runtimeError("type() takes exactly 1 argument (%d given).", argCount);
+        runtimeError("type() takes exactly 1 argument.");
         return NONE_VAL;
     }
 
@@ -125,14 +132,19 @@ static Value builtinType(int argCount, Value* args) {
         case VAL_FLOAT: typeName = "float"; break;
         case VAL_OBJ: {
             switch (OBJ_TYPE(val)) {
-                case OBJ_STRING:   typeName = "str"; break;
-                case OBJ_LIST:     typeName = "list"; break;
-                case OBJ_DICT:     typeName = "dict"; break;
+                case OBJ_STRING:       typeName = "str"; break;
+                case OBJ_LIST:         typeName = "list"; break;
+                case OBJ_DICT:         typeName = "dict"; break;
                 case OBJ_FUNCTION:
-                case OBJ_CLOSURE:  typeName = "function"; break;
-                case OBJ_NATIVE:   typeName = "builtin_function"; break;
-                case OBJ_FILE:     typeName = "file"; break;
-                default:           typeName = "object"; break;
+                case OBJ_CLOSURE:      typeName = "function"; break;
+                case OBJ_NATIVE:       typeName = "builtin_function"; break;
+                case OBJ_FILE:         typeName = "file"; break;
+                case OBJ_CLASS:        typeName = "type"; break;
+                case OBJ_INSTANCE:     typeName = AS_INSTANCE(val)->klass->name->chars; break;
+                case OBJ_BOUND_METHOD: typeName = "method"; break;
+                case OBJ_MODULE:       typeName = "module"; break;
+                case OBJ_TENSOR:       typeName = "tensor"; break;
+                default:               typeName = "object"; break;
             }
             break;
         }
@@ -141,60 +153,47 @@ static Value builtinType(int argCount, Value* args) {
     return OBJ_VAL(copyString(typeName, (int)strlen(typeName)));
 }
 
-// Builtin: str(val)
 static Value builtinStr(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("str() takes exactly 1 argument.");
         return NONE_VAL;
     }
-
     char* str = valueToStringAlloc(args[0]);
     ObjString* objStr = copyString(str, (int)strlen(str));
     free(str);
     return OBJ_VAL(objStr);
 }
 
-// Builtin: int(val)
 static Value builtinInt(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("int() takes exactly 1 argument.");
         return NONE_VAL;
     }
-
     Value val = args[0];
     if (IS_INT(val)) return val;
     if (IS_FLOAT(val)) return INT_VAL((int64_t)AS_FLOAT(val));
     if (IS_BOOL(val)) return INT_VAL(AS_BOOL(val) ? 1 : 0);
-    if (IS_STRING(val)) {
-        int64_t num = _strtoi64(AS_CSTRING(val), NULL, 0);
-        return INT_VAL(num);
-    }
+    if (IS_STRING(val)) return INT_VAL(_strtoi64(AS_CSTRING(val), NULL, 0));
 
     runtimeError("Cannot convert object to int.");
     return NONE_VAL;
 }
 
-// Builtin: float(val)
 static Value builtinFloat(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("float() takes exactly 1 argument.");
         return NONE_VAL;
     }
-
     Value val = args[0];
     if (IS_FLOAT(val)) return val;
     if (IS_INT(val)) return FLOAT_VAL((double)AS_INT(val));
     if (IS_BOOL(val)) return FLOAT_VAL(AS_BOOL(val) ? 1.0 : 0.0);
-    if (IS_STRING(val)) {
-        double num = strtod(AS_CSTRING(val), NULL);
-        return FLOAT_VAL(num);
-    }
+    if (IS_STRING(val)) return FLOAT_VAL(strtod(AS_CSTRING(val), NULL));
 
     runtimeError("Cannot convert object to float.");
     return NONE_VAL;
 }
 
-// Builtin: bool(val)
 static Value builtinBool(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("bool() takes exactly 1 argument.");
@@ -203,7 +202,6 @@ static Value builtinBool(int argCount, Value* args) {
     return BOOL_VAL(isTruthy(args[0]));
 }
 
-// Builtin: abs(val)
 static Value builtinAbs(int argCount, Value* args) {
     if (argCount != 1) {
         runtimeError("abs() takes exactly 1 argument.");
@@ -213,83 +211,58 @@ static Value builtinAbs(int argCount, Value* args) {
         int64_t n = AS_INT(args[0]);
         return INT_VAL(n < 0 ? -n : n);
     }
-    if (IS_FLOAT(args[0])) {
-        double n = AS_FLOAT(args[0]);
-        return FLOAT_VAL(fabs(n));
-    }
+    if (IS_FLOAT(args[0])) return FLOAT_VAL(fabs(AS_FLOAT(args[0])));
     runtimeError("abs() argument must be a number.");
     return NONE_VAL;
 }
 
-// Builtin: min(...)
 static Value builtinMin(int argCount, Value* args) {
     if (argCount == 0) {
         runtimeError("min() requires at least 1 argument.");
         return NONE_VAL;
     }
-
     if (argCount == 1 && IS_LIST(args[0])) {
         ObjList* list = AS_LIST(args[0]);
-        if (list->items.count == 0) {
-            runtimeError("min() arg is an empty sequence.");
-            return NONE_VAL;
-        }
+        if (list->items.count == 0) return NONE_VAL;
         Value minVal = list->items.values[0];
         for (int i = 1; i < list->items.count; i++) {
-            if (AS_NUMBER(list->items.values[i]) < AS_NUMBER(minVal)) {
-                minVal = list->items.values[i];
-            }
+            if (AS_NUMBER(list->items.values[i]) < AS_NUMBER(minVal)) minVal = list->items.values[i];
         }
         return minVal;
     }
-
     Value minVal = args[0];
     for (int i = 1; i < argCount; i++) {
-        if (AS_NUMBER(args[i]) < AS_NUMBER(minVal)) {
-            minVal = args[i];
-        }
+        if (AS_NUMBER(args[i]) < AS_NUMBER(minVal)) minVal = args[i];
     }
     return minVal;
 }
 
-// Builtin: max(...)
 static Value builtinMax(int argCount, Value* args) {
     if (argCount == 0) {
         runtimeError("max() requires at least 1 argument.");
         return NONE_VAL;
     }
-
     if (argCount == 1 && IS_LIST(args[0])) {
         ObjList* list = AS_LIST(args[0]);
-        if (list->items.count == 0) {
-            runtimeError("max() arg is an empty sequence.");
-            return NONE_VAL;
-        }
+        if (list->items.count == 0) return NONE_VAL;
         Value maxVal = list->items.values[0];
         for (int i = 1; i < list->items.count; i++) {
-            if (AS_NUMBER(list->items.values[i]) > AS_NUMBER(maxVal)) {
-                maxVal = list->items.values[i];
-            }
+            if (AS_NUMBER(list->items.values[i]) > AS_NUMBER(maxVal)) maxVal = list->items.values[i];
         }
         return maxVal;
     }
-
     Value maxVal = args[0];
     for (int i = 1; i < argCount; i++) {
-        if (AS_NUMBER(args[i]) > AS_NUMBER(maxVal)) {
-            maxVal = args[i];
-        }
+        if (AS_NUMBER(args[i]) > AS_NUMBER(maxVal)) maxVal = args[i];
     }
     return maxVal;
 }
 
-// Builtin: sum(list)
 static Value builtinSum(int argCount, Value* args) {
     if (argCount != 1 || !IS_LIST(args[0])) {
         runtimeError("sum() takes exactly 1 list argument.");
         return NONE_VAL;
     }
-
     ObjList* list = AS_LIST(args[0]);
     bool isFloat = false;
     double sumFloat = 0.0;
@@ -298,45 +271,30 @@ static Value builtinSum(int argCount, Value* args) {
     for (int i = 0; i < list->items.count; i++) {
         Value val = list->items.values[i];
         if (IS_FLOAT(val)) {
-            if (!isFloat) {
-                sumFloat = (double)sumInt;
-                isFloat = true;
-            }
+            if (!isFloat) { sumFloat = (double)sumInt; isFloat = true; }
             sumFloat += AS_FLOAT(val);
         } else if (IS_INT(val)) {
-            if (isFloat) {
-                sumFloat += (double)AS_INT(val);
-            } else {
-                sumInt += AS_INT(val);
-            }
+            if (isFloat) sumFloat += (double)AS_INT(val);
+            else sumInt += AS_INT(val);
         }
     }
-
     return isFloat ? FLOAT_VAL(sumFloat) : INT_VAL(sumInt);
 }
 
-// Builtin: round(num[, digits])
 static Value builtinRound(int argCount, Value* args) {
     if (argCount < 1 || argCount > 2) {
         runtimeError("round() takes 1 or 2 arguments.");
         return NONE_VAL;
     }
-
     double val = AS_NUMBER(args[0]);
     int digits = 0;
-    if (argCount == 2 && IS_INT(args[1])) {
-        digits = (int)AS_INT(args[1]);
-    }
+    if (argCount == 2 && IS_INT(args[1])) digits = (int)AS_INT(args[1]);
 
-    if (digits == 0) {
-        return INT_VAL((int64_t)round(val));
-    }
-
+    if (digits == 0) return INT_VAL((int64_t)round(val));
     double factor = pow(10.0, digits);
     return FLOAT_VAL(round(val * factor) / factor);
 }
 
-// Builtin: clock() / time()
 static Value builtinClock(int argCount, Value* args) {
     (void)argCount; (void)args;
     return FLOAT_VAL((double)clock() / CLOCKS_PER_SEC);
@@ -347,70 +305,53 @@ static Value builtinTime(int argCount, Value* args) {
     return FLOAT_VAL((double)time(NULL));
 }
 
-// Builtin: open(path, mode)
 static Value builtinOpen(int argCount, Value* args) {
     if (argCount < 1 || argCount > 2) {
         runtimeError("open() takes 1 or 2 arguments.");
         return NONE_VAL;
     }
-
     if (!IS_STRING(args[0])) {
         runtimeError("open() path must be a string.");
         return NONE_VAL;
     }
-
     const char* path = AS_CSTRING(args[0]);
-    const char* mode = "r";
-    if (argCount == 2) {
-        if (!IS_STRING(args[1])) {
-            runtimeError("open() mode must be a string.");
-            return NONE_VAL;
-        }
-        mode = AS_CSTRING(args[1]);
-    }
+    const char* mode = (argCount == 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "r";
 
     FILE* file = fopen(path, mode);
     if (file == NULL) {
-        runtimeError("Could not open file '%s' with mode '%s'.", path, mode);
+        runtimeError("Could not open file '%s'.", path);
         return NONE_VAL;
     }
-
     return OBJ_VAL(newFile(file, path, mode));
 }
 
-// Builtin: readFile(path)
 static Value builtinReadFile(int argCount, Value* args) {
     if (argCount != 1 || !IS_STRING(args[0])) {
         runtimeError("readFile() takes 1 string argument.");
         return NONE_VAL;
     }
-
     const char* path = AS_CSTRING(args[0]);
     FILE* file = fopen(path, "rb");
     if (file == NULL) {
         runtimeError("Could not open file '%s'.", path);
         return NONE_VAL;
     }
-
     fseek(file, 0L, SEEK_END);
-    size_t fileSize = ftell(file);
+    size_t size = ftell(file);
     rewind(file);
 
-    char* buffer = ALLOCATE(char, fileSize + 1);
-    size_t bytesRead = fread(buffer, sizeof(char), fileSize, file);
-    buffer[bytesRead] = '\0';
+    char* buffer = ALLOCATE(char, size + 1);
+    size_t bytes = fread(buffer, sizeof(char), size, file);
+    buffer[bytes] = '\0';
     fclose(file);
-
-    return OBJ_VAL(takeString(buffer, (int)bytesRead));
+    return OBJ_VAL(takeString(buffer, (int)bytes));
 }
 
-// Builtin: writeFile(path, content)
 static Value builtinWriteFile(int argCount, Value* args) {
     if (argCount != 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
-        runtimeError("writeFile() takes 2 string arguments (path, content).");
+        runtimeError("writeFile() takes 2 string arguments.");
         return NONE_VAL;
     }
-
     const char* path = AS_CSTRING(args[0]);
     ObjString* content = AS_STRING(args[1]);
 
@@ -419,20 +360,463 @@ static Value builtinWriteFile(int argCount, Value* args) {
         runtimeError("Could not open file '%s' for writing.", path);
         return NONE_VAL;
     }
-
     fwrite(content->chars, sizeof(char), content->length, file);
     fclose(file);
     return BOOL_VAL(true);
 }
 
-// Builtin: exit([code])
 static Value builtinExit(int argCount, Value* args) {
     int code = 0;
-    if (argCount >= 1 && IS_INT(args[0])) {
-        code = (int)AS_INT(args[0]);
-    }
+    if (argCount >= 1 && IS_INT(args[0])) code = (int)AS_INT(args[0]);
     exit(code);
     return NONE_VAL;
+}
+
+// ==========================================
+// 2. Standard Math Module
+// ==========================================
+
+static Value mathSin(int argc, Value* args) { (void)argc; return FLOAT_VAL(sin(AS_NUMBER(args[0]))); }
+static Value mathCos(int argc, Value* args) { (void)argc; return FLOAT_VAL(cos(AS_NUMBER(args[0]))); }
+static Value mathTan(int argc, Value* args) { (void)argc; return FLOAT_VAL(tan(AS_NUMBER(args[0]))); }
+static Value mathSqrt(int argc, Value* args) { (void)argc; return FLOAT_VAL(sqrt(AS_NUMBER(args[0]))); }
+static Value mathPow(int argc, Value* args) { (void)argc; return FLOAT_VAL(pow(AS_NUMBER(args[0]), AS_NUMBER(args[1]))); }
+static Value mathExp(int argc, Value* args) { (void)argc; return FLOAT_VAL(exp(AS_NUMBER(args[0]))); }
+static Value mathLog(int argc, Value* args) { (void)argc; return FLOAT_VAL(log(AS_NUMBER(args[0]))); }
+static Value mathLog10(int argc, Value* args) { (void)argc; return FLOAT_VAL(log10(AS_NUMBER(args[0]))); }
+static Value mathFloor(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)floor(AS_NUMBER(args[0]))); }
+static Value mathCeil(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)ceil(AS_NUMBER(args[0]))); }
+static Value mathRadians(int argc, Value* args) { (void)argc; return FLOAT_VAL(AS_NUMBER(args[0]) * 3.14159265358979323846 / 180.0); }
+static Value mathDegrees(int argc, Value* args) { (void)argc; return FLOAT_VAL(AS_NUMBER(args[0]) * 180.0 / 3.14159265358979323846); }
+
+// ==========================================
+// 3. Standard JSON Module
+// ==========================================
+
+static char* jsonStringifyValueAlloc(Value val) {
+    if (IS_NONE(val)) {
+        return _strdup("null");
+    }
+    if (IS_BOOL(val)) {
+        return _strdup(AS_BOOL(val) ? "true" : "false");
+    }
+    if (IS_INT(val)) {
+        char buf[32];
+        sprintf(buf, "%lld", (long long)AS_INT(val));
+        return _strdup(buf);
+    }
+    if (IS_FLOAT(val)) {
+        char buf[32];
+        sprintf(buf, "%.14g", AS_FLOAT(val));
+        return _strdup(buf);
+    }
+    if (IS_STRING(val)) {
+        ObjString* s = AS_STRING(val);
+        char* buf = (char*)malloc(s->length * 2 + 3);
+        int out = 0;
+        buf[out++] = '"';
+        for (int i = 0; i < s->length; i++) {
+            if (s->chars[i] == '"' || s->chars[i] == '\\') buf[out++] = '\\';
+            buf[out++] = s->chars[i];
+        }
+        buf[out++] = '"';
+        buf[out] = '\0';
+        return buf;
+    }
+    if (IS_LIST(val)) {
+        ObjList* list = AS_LIST(val);
+        size_t cap = 64;
+        char* buf = (char*)malloc(cap);
+        buf[0] = '[';
+        buf[1] = '\0';
+        size_t len = 1;
+        for (int i = 0; i < list->items.count; i++) {
+            char* sub = jsonStringifyValueAlloc(list->items.values[i]);
+            size_t subLen = strlen(sub);
+            size_t needed = len + subLen + 4;
+            if (needed > cap) { cap = needed * 2; buf = (char*)realloc(buf, cap); }
+            if (i > 0) { memcpy(buf + len, ", ", 2); len += 2; }
+            memcpy(buf + len, sub, subLen);
+            len += subLen;
+            buf[len] = '\0';
+            free(sub);
+        }
+        buf[len++] = ']';
+        buf[len] = '\0';
+        return buf;
+    }
+    if (IS_DICT(val)) {
+        ObjDict* dict = AS_DICT(val);
+        size_t cap = 64;
+        char* buf = (char*)malloc(cap);
+        buf[0] = '{';
+        buf[1] = '\0';
+        size_t len = 1;
+        int printed = 0;
+        for (int i = 0; i < dict->capacity; i++) {
+            if (dict->entries[i].isOccupied) {
+                char* k = jsonStringifyValueAlloc(dict->entries[i].key);
+                char* v = jsonStringifyValueAlloc(dict->entries[i].value);
+                size_t kLen = strlen(k);
+                size_t vLen = strlen(v);
+                size_t needed = len + kLen + vLen + 8;
+                if (needed > cap) { cap = needed * 2; buf = (char*)realloc(buf, cap); }
+                if (printed > 0) { memcpy(buf + len, ", ", 2); len += 2; }
+                if (k[0] == '"') {
+                    memcpy(buf + len, k, kLen);
+                    len += kLen;
+                } else {
+                    buf[len++] = '"';
+                    memcpy(buf + len, k, kLen);
+                    len += kLen;
+                    buf[len++] = '"';
+                }
+                memcpy(buf + len, ": ", 2);
+                len += 2;
+                memcpy(buf + len, v, vLen);
+                len += vLen;
+                buf[len] = '\0';
+                printed++;
+                free(k);
+                free(v);
+            }
+        }
+        buf[len++] = '}';
+        buf[len] = '\0';
+        return buf;
+    }
+    return _strdup("null");
+}
+
+static Value jsonDumps(int argc, Value* args) {
+    if (argc < 1) return NONE_VAL;
+    char* str = jsonStringifyValueAlloc(args[0]);
+    ObjString* res = copyString(str, (int)strlen(str));
+    free(str);
+    return OBJ_VAL(res);
+}
+
+// Simple recursive-descent JSON parser
+typedef struct {
+    const char* src;
+    int pos;
+    int len;
+} JsonParser;
+
+static void jsonSkipWhitespace(JsonParser* p) {
+    while (p->pos < p->len && isspace((unsigned char)p->src[p->pos])) p->pos++;
+}
+
+static Value jsonParseValue(JsonParser* p);
+
+static Value jsonParseString(JsonParser* p) {
+    char quote = p->src[p->pos];
+    p->pos++; // skip opening quote
+    int start = p->pos;
+    while (p->pos < p->len && p->src[p->pos] != quote) {
+        if (p->src[p->pos] == '\\' && p->pos + 1 < p->len) p->pos++;
+        p->pos++;
+    }
+    int strLen = p->pos - start;
+    if (p->pos < p->len && p->src[p->pos] == quote) p->pos++; // skip closing quote
+    return OBJ_VAL(copyString(p->src + start, strLen));
+}
+
+static Value jsonParseNumber(JsonParser* p) {
+    int start = p->pos;
+    bool isFloat = false;
+    if (p->src[p->pos] == '-') p->pos++;
+    while (p->pos < p->len && (isdigit((unsigned char)p->src[p->pos]) || p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E')) {
+        if (p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E') isFloat = true;
+        p->pos++;
+    }
+    char buf[64];
+    int len = p->pos - start;
+    if (len >= 63) len = 63;
+    memcpy(buf, p->src + start, len);
+    buf[len] = '\0';
+    if (isFloat) return FLOAT_VAL(strtod(buf, NULL));
+    return INT_VAL(_strtoi64(buf, NULL, 10));
+}
+
+static Value jsonParseList(JsonParser* p) {
+    p->pos++; // skip '['
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+
+    jsonSkipWhitespace(p);
+    if (p->pos < p->len && p->src[p->pos] == ']') {
+        p->pos++;
+        pop();
+        return OBJ_VAL(list);
+    }
+
+    for (;;) {
+        jsonSkipWhitespace(p);
+        Value val = jsonParseValue(p);
+        listAppend(list, val);
+        jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ',') {
+            p->pos++;
+        } else if (p->pos < p->len && p->src[p->pos] == ']') {
+            p->pos++;
+            break;
+        } else {
+            break;
+        }
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value jsonParseDict(JsonParser* p) {
+    p->pos++; // skip '{'
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+
+    jsonSkipWhitespace(p);
+    if (p->pos < p->len && p->src[p->pos] == '}') {
+        p->pos++;
+        pop();
+        return OBJ_VAL(dict);
+    }
+
+    for (;;) {
+        jsonSkipWhitespace(p);
+        if (p->pos >= p->len || (p->src[p->pos] != '"' && p->src[p->pos] != '\'')) break;
+        Value key = jsonParseString(p);
+        jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ':') p->pos++;
+        jsonSkipWhitespace(p);
+        Value val = jsonParseValue(p);
+        dictSet(dict, key, val);
+        jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ',') {
+            p->pos++;
+        } else if (p->pos < p->len && p->src[p->pos] == '}') {
+            p->pos++;
+            break;
+        } else {
+            break;
+        }
+    }
+    pop();
+    return OBJ_VAL(dict);
+}
+
+static Value jsonParseValue(JsonParser* p) {
+    jsonSkipWhitespace(p);
+    if (p->pos >= p->len) return NONE_VAL;
+    char c = p->src[p->pos];
+    if (c == '"' || c == '\'') return jsonParseString(p);
+    if (c == '[') return jsonParseList(p);
+    if (c == '{') return jsonParseDict(p);
+    if (isdigit((unsigned char)c) || c == '-') return jsonParseNumber(p);
+    if (strncmp(p->src + p->pos, "true", 4) == 0 || strncmp(p->src + p->pos, "True", 4) == 0) { p->pos += 4; return BOOL_VAL(true); }
+    if (strncmp(p->src + p->pos, "false", 5) == 0 || strncmp(p->src + p->pos, "False", 5) == 0) { p->pos += 5; return BOOL_VAL(false); }
+    if (strncmp(p->src + p->pos, "null", 4) == 0 || strncmp(p->src + p->pos, "None", 4) == 0) { p->pos += 4; return NONE_VAL; }
+    return NONE_VAL;
+}
+
+static Value jsonLoads(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("json.loads() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    JsonParser parser = { .src = str->chars, .pos = 0, .len = str->length };
+    return jsonParseValue(&parser);
+}
+
+// ==========================================
+// 4. Standard OS Module
+// ==========================================
+
+static Value osGetcwd(int argc, Value* args) {
+    (void)argc; (void)args;
+    char buf[1024];
+    if (getcwd(buf, sizeof(buf)) != NULL) {
+        return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+    }
+    return OBJ_VAL(copyString(".", 1));
+}
+
+static Value osSystem(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return INT_VAL(-1);
+    int res = system(AS_CSTRING(args[0]));
+    return INT_VAL(res);
+}
+
+static Value osGetenv(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    const char* val = getenv(AS_CSTRING(args[0]));
+    if (val == NULL) return NONE_VAL;
+    return OBJ_VAL(copyString(val, (int)strlen(val)));
+}
+
+static Value osExists(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    FILE* f = fopen(AS_CSTRING(args[0]), "r");
+    if (f != NULL) {
+        fclose(f);
+        return BOOL_VAL(true);
+    }
+    return BOOL_VAL(false);
+}
+
+static Value osRemove(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    int res = remove(AS_CSTRING(args[0]));
+    return BOOL_VAL(res == 0);
+}
+
+// ==========================================
+// 5. Standard Sys Module
+// ==========================================
+
+static Value sysExit(int argc, Value* args) {
+    int code = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+    exit(code);
+    return NONE_VAL;
+}
+
+// ==========================================
+// 6. Standard Tensor & GPU Acceleration Module
+// ==========================================
+
+static Value tensorZerosNative(int argc, Value* args) {
+    if (argc < 1 || !IS_LIST(args[0])) {
+        runtimeError("tensor.zeros() requires a list of dimensions.");
+        return NONE_VAL;
+    }
+    ObjList* shapeList = AS_LIST(args[0]);
+    int ndim = shapeList->items.count;
+    int64_t* shape = ALLOCATE(int64_t, ndim);
+    for (int i = 0; i < ndim; i++) shape[i] = AS_INT(shapeList->items.values[i]);
+    ObjTensor* t = tensorZeros(ndim, shape);
+    FREE_ARRAY(int64_t, shape, ndim);
+    return OBJ_VAL(t);
+}
+
+static Value tensorOnesNative(int argc, Value* args) {
+    if (argc < 1 || !IS_LIST(args[0])) {
+        runtimeError("tensor.ones() requires a list of dimensions.");
+        return NONE_VAL;
+    }
+    ObjList* shapeList = AS_LIST(args[0]);
+    int ndim = shapeList->items.count;
+    int64_t* shape = ALLOCATE(int64_t, ndim);
+    for (int i = 0; i < ndim; i++) shape[i] = AS_INT(shapeList->items.values[i]);
+    ObjTensor* t = tensorOnes(ndim, shape);
+    FREE_ARRAY(int64_t, shape, ndim);
+    return OBJ_VAL(t);
+}
+
+static Value tensorRandnNative(int argc, Value* args) {
+    if (argc < 1 || !IS_LIST(args[0])) {
+        runtimeError("tensor.randn() requires a list of dimensions.");
+        return NONE_VAL;
+    }
+    ObjList* shapeList = AS_LIST(args[0]);
+    int ndim = shapeList->items.count;
+    int64_t* shape = ALLOCATE(int64_t, ndim);
+    for (int i = 0; i < ndim; i++) shape[i] = AS_INT(shapeList->items.values[i]);
+    ObjTensor* t = tensorRandn(ndim, shape);
+    FREE_ARRAY(int64_t, shape, ndim);
+    return OBJ_VAL(t);
+}
+
+static Value tensorFromListNative(int argc, Value* args) {
+    if (argc < 1 || !IS_LIST(args[0])) {
+        runtimeError("tensor.from_list() requires a list.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorFromList(AS_LIST(args[0])));
+}
+
+static Value tensorMatmulNative(int argc, Value* args) {
+    if (argc < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("tensor.matmul() requires 2 tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* res = tensorMatmul(AS_TENSOR(args[0]), AS_TENSOR(args[1]));
+    return res != NULL ? OBJ_VAL(res) : NONE_VAL;
+}
+
+// ==========================================
+// 7. Registration & Method Dispatch
+// ==========================================
+
+void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
+    push(OBJ_VAL(copyString(name, (int)strlen(name))));
+    push(OBJ_VAL(newNative(function, name, arity)));
+    tableSet(table, AS_STRING(vm.stackTop[-2]), vm.stackTop[-1]);
+    pop();
+    pop();
+}
+
+ObjModule* getOrCreateModule(const char* name) {
+    ObjString* modName = copyString(name, (int)strlen(name));
+    Value modVal;
+    if (tableGet(&vm.modules, modName, &modVal)) {
+        return AS_MODULE(modVal);
+    }
+    ObjModule* module = newModule(modName);
+    push(OBJ_VAL(module));
+    tableSet(&vm.modules, modName, OBJ_VAL(module));
+    pop();
+    return module;
+}
+
+void registerStandardModules(void) {
+    // 1. math module
+    ObjModule* mathMod = getOrCreateModule("math");
+    defineNativeInTable(&mathMod->globals, "sin", mathSin, 1);
+    defineNativeInTable(&mathMod->globals, "cos", mathCos, 1);
+    defineNativeInTable(&mathMod->globals, "tan", mathTan, 1);
+    defineNativeInTable(&mathMod->globals, "sqrt", mathSqrt, 1);
+    defineNativeInTable(&mathMod->globals, "pow", mathPow, 2);
+    defineNativeInTable(&mathMod->globals, "exp", mathExp, 1);
+    defineNativeInTable(&mathMod->globals, "log", mathLog, 1);
+    defineNativeInTable(&mathMod->globals, "log10", mathLog10, 1);
+    defineNativeInTable(&mathMod->globals, "floor", mathFloor, 1);
+    defineNativeInTable(&mathMod->globals, "ceil", mathCeil, 1);
+    defineNativeInTable(&mathMod->globals, "radians", mathRadians, 1);
+    defineNativeInTable(&mathMod->globals, "degrees", mathDegrees, 1);
+    tableSet(&mathMod->globals, copyString("pi", 2), FLOAT_VAL(3.14159265358979323846));
+    tableSet(&mathMod->globals, copyString("e", 1), FLOAT_VAL(2.71828182845904523536));
+    tableSet(&mathMod->globals, copyString("tau", 3), FLOAT_VAL(6.28318530717958647692));
+
+    // 2. json module
+    ObjModule* jsonMod = getOrCreateModule("json");
+    defineNativeInTable(&jsonMod->globals, "dumps", jsonDumps, 1);
+    defineNativeInTable(&jsonMod->globals, "loads", jsonLoads, 1);
+
+    // 3. os module
+    ObjModule* osMod = getOrCreateModule("os");
+    defineNativeInTable(&osMod->globals, "getcwd", osGetcwd, 0);
+    defineNativeInTable(&osMod->globals, "system", osSystem, 1);
+    defineNativeInTable(&osMod->globals, "getenv", osGetenv, 1);
+    defineNativeInTable(&osMod->globals, "exists", osExists, 1);
+    defineNativeInTable(&osMod->globals, "remove", osRemove, 1);
+    tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("nt", 2)));
+
+    // 4. sys module
+    ObjModule* sysMod = getOrCreateModule("sys");
+    defineNativeInTable(&sysMod->globals, "exit", sysExit, 1);
+    tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("win32", 5)));
+
+    // 5. tensor / gpu module
+    ObjModule* tensorMod = getOrCreateModule("tensor");
+    defineNativeInTable(&tensorMod->globals, "zeros", tensorZerosNative, 1);
+    defineNativeInTable(&tensorMod->globals, "ones", tensorOnesNative, 1);
+    defineNativeInTable(&tensorMod->globals, "randn", tensorRandnNative, 1);
+    defineNativeInTable(&tensorMod->globals, "from_list", tensorFromListNative, 1);
+    defineNativeInTable(&tensorMod->globals, "matmul", tensorMatmulNative, 2);
+
+    ObjModule* gpuMod = getOrCreateModule("gpu");
+    tableAddAll(&tensorMod->globals, &gpuMod->globals);
 }
 
 void registerBuiltins(void) {
@@ -456,13 +840,66 @@ void registerBuiltins(void) {
     defineNative("readFile", builtinReadFile, 1);
     defineNative("writeFile", builtinWriteFile, 2);
     defineNative("exit", builtinExit, -1);
+
+    registerStandardModules();
 }
 
-// Object Method Dispatch
 bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args, Value* outResult) {
     const char* methodName = name->chars;
 
-    // 1. String Methods
+    // 1. Tensor Methods
+    if (IS_TENSOR(receiver)) {
+        ObjTensor* t = AS_TENSOR(receiver);
+
+        if (strcmp(methodName, "matmul") == 0) {
+            if (argCount < 1 || !IS_TENSOR(args[0])) {
+                runtimeError("matmul() requires a tensor argument.");
+                return false;
+            }
+            ObjTensor* res = tensorMatmul(t, AS_TENSOR(args[0]));
+            if (res == NULL) return false;
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "transpose") == 0 || strcmp(methodName, "T") == 0) {
+            ObjTensor* res = tensorTranspose(t);
+            if (res == NULL) return false;
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "sum") == 0) {
+            *outResult = FLOAT_VAL(tensorSum(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "mean") == 0) {
+            *outResult = FLOAT_VAL(tensorMean(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "max") == 0) {
+            *outResult = FLOAT_VAL(tensorMax(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "min") == 0) {
+            *outResult = FLOAT_VAL(tensorMin(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "shape") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+    }
+
+    // 2. String Methods
     if (IS_STRING(receiver)) {
         ObjString* str = AS_STRING(receiver);
 
@@ -509,7 +946,6 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             push(OBJ_VAL(list));
 
             if (delimLen == 0) {
-                // Split each char
                 for (int i = 0; i < str->length; i++) {
                     listAppend(list, OBJ_VAL(copyString(&str->chars[i], 1)));
                 }
@@ -572,7 +1008,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
     }
 
-    // 2. List Methods
+    // 3. List Methods
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
 
@@ -634,12 +1070,8 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
 
         if (strcmp(methodName, "join") == 0) {
-            const char* delim = "";
-            int delimLen = 0;
-            if (argCount >= 1 && IS_STRING(args[0])) {
-                delim = AS_CSTRING(args[0]);
-                delimLen = AS_STRING(args[0])->length;
-            }
+            const char* delim = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+            int delimLen = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->length : 0;
 
             size_t cap = 64;
             char* buffer = ALLOCATE(char, cap);
@@ -669,7 +1101,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
     }
 
-    // 3. Dict Methods
+    // 4. Dict Methods
     if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
 
@@ -744,7 +1176,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
     }
 
-    // 4. File Methods
+    // 5. File Methods
     if (IS_FILE(receiver)) {
         ObjFile* file = AS_FILE(receiver);
 

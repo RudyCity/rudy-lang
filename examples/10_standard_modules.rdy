@@ -1,0 +1,30 @@
+# ==========================================
+# 10_standard_modules.rdy - Standard Modules
+# ==========================================
+
+import math
+import json
+import os
+import sys
+
+print("=== Standard Math Module ===")
+print("PI =", math.pi)
+print("E =", math.e)
+print("sin(pi / 2) =", math.sin(math.pi / 2.0))
+print("sqrt(144) =", math.sqrt(144.0))
+print("pow(2, 8) =", math.pow(2.0, 8.0))
+
+print("\n=== Standard JSON Module ===")
+data = {"language": "Rudy", "version": "2.0.0", "fast": True, "stars": 1000}
+jsonString = json.dumps(data)
+print("JSON Dumps:", jsonString)
+
+parsed = json.loads(jsonString)
+print("JSON Loads parsed language:", parsed["language"])
+print("JSON Loads parsed version:", parsed["version"])
+
+print("\n=== Standard OS & SYS Modules ===")
+print("OS Current Working Dir:", os.getcwd())
+print("OS Name:", os.name)
+print("SYS Version:", sys.version)
+print("SYS Platform:", sys.platform)

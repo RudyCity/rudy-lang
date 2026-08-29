@@ -1,0 +1,47 @@
+# ==========================================
+# 11_tensor_gpu.rdy - Tensor & GPU Acceleration
+# ==========================================
+
+import tensor
+
+print("=== Creating 2D Tensors ===")
+A = tensor.from_list([
+    [1.0, 2.0],
+    [3.0, 4.0]
+])
+B = tensor.from_list([
+    [5.0, 6.0],
+    [7.0, 8.0]
+])
+
+print("Tensor A:")
+print(A)
+print("\nTensor B:")
+print(B)
+
+print("\n=== Matrix Multiplication (using @ operator) ===")
+C = A @ B
+print("C = A @ B:")
+print(C)
+
+print("\n=== Element-wise Operations ===")
+D = A + B
+print("D = A + B:")
+print(D)
+
+print("\n=== Tensor Reductions & Methods ===")
+print("C.sum() =", C.sum())
+print("C.mean() =", C.mean())
+print("C.max() =", C.max())
+print("C.min() =", C.min())
+print("C Transpose:")
+print(C.transpose())
+
+print("\n=== High Performance Zeros and Ones ===")
+Z = tensor.zeros([3, 3])
+print("Zeros (3x3):")
+print(Z)
+
+O = tensor.ones([2, 4])
+print("Ones (2x4):")
+print(O)
