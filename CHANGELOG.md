@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.0.0] - 2026-08-30
+
+### Added
+- **Embedded SQL Database Engine (`sqlite3` module)**:
+  - Pure C embedded relational database engine.
+  - `sqlite3.connect(path)`: Connects to in-memory (`:memory:`) or persistent database files.
+  - `db.execute(sql)`: Executes `CREATE TABLE`, `INSERT INTO`, `UPDATE`, `DELETE`, returning affected rows count.
+  - `db.query(sql)` / `db.fetchall(sql)`: Executes queries returning typed lists of row dictionaries.
+  - `db.close()` and context manager support (`with sqlite3.connect(...) as db:`).
+- **Pure C Regular Expressions Engine (`re` module)**:
+  - Native regex matcher supporting character classes (`\d`, `\w`, `\s`), wildcards (`.`), repetition qualifiers (`*`, `+`, `?`), anchors (`^`, `$`), and word extraction.
+  - `re.match(pattern, string)`: Matches pattern at the beginning of a string.
+  - `re.search(pattern, string)`: Searches for pattern anywhere within a string.
+  - `re.findall(pattern, string)`: Extracts all non-overlapping matches as a list of strings.
+  - `re.sub(pattern, replacement, string)`: Substitutes matched pattern occurrences with replacement text.
+  - Added Raw String syntax (`r"..."` and `r'...'`) in compiler & lexer.
+- **Data Serialization & Formats (`base64` & `csv` modules)**:
+  - `base64` module: `base64.b64encode(data)` and `base64.b64decode(encoded)` RFC 4648 standard codec.
+  - `csv` module: `csv.reader(text)` returning list of row tokens and `csv.writer(rows)` formatting data tables to CSV strings.
+- **Native OS Multi-Threading & Mutex Synchronization (`threading` module)**:
+  - `threading.Thread(target, args)`: Spawns and manages OS-level background worker threads.
+  - `t.start()`, `t.join()`, and `t.is_alive()`.
+  - `threading.Lock()`: Mutex synchronization primitive with `lock.acquire()`, `lock.release()`, and context manager support (`with lock:`).
+- **Interactive Terminal Debugger (`(rdb)`)**:
+  - `breakpoint()` built-in function and CLI flag `rudy --debug <script.rdy>`.
+  - Commands: `c` (continue), `p <var>` (inspect global/local variable), `l` (inspect active call stack frames), `q` (abort execution).
+- **Package Manager CLI (`rudy pkg`)**:
+  - `rudy pkg init [name]`: Generates a `rudy_package.json` package manifest.
+  - `rudy pkg list`: Lists installed modules in `rudy_modules/`.
+  - `rudy pkg install <name>`: Installs dependencies into local `rudy_modules/` repository.
+- **Example Scripts & Automated Test Suites**:
+  - `examples/21_sqlite_database.rdy`
+  - `examples/22_regex_patterns.rdy`
+  - `examples/23_multithreading_locks.rdy`
+  - `examples/24_base64_and_csv.rdy`
+  - Expanded unit test runner in `tests/test_runner.c` to 21 test suites (100% passing).
+
+---
+
 ## [4.0.0] - 2026-08-30
 
 ### Added

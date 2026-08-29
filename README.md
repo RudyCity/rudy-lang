@@ -1,57 +1,97 @@
 # Rudy Programming Language (RudyLang)
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`)**, **Tensor/GPU Acceleration**, and a **Standalone Binary Bundler**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading & Mutex Synchronization (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`)**, **Tensor/GPU Acceleration**, and a **Standalone Binary Bundler**.
 
 ---
 
-## 🚀 Key Features of Rudy v4.0.0
+## 🚀 Key Features of Rudy v5.0.0
 
-### 1. Significant Indentation & Pythonic Syntax
-- Code blocks delimited by indentation (`INDENT`, `DEDENT`, `NEWLINE`).
-- Block headers: `def`, `class`, `if`, `elif`, `else`, `while`, `for`, `try`, `except`, `match`, `case`, `with`.
+### 1. Embedded SQLite3 Relational Database (`sqlite3`)
+- Pure C in-memory and persistent embedded relational database engine.
+- Syntax:
+  ```python
+  import sqlite3
 
-### 2. Context Managers (`with` statement)
-- Syntax: `with open("file.txt", "w") as f:` or `with Lock() as l:`.
-- Automatically calls `__enter__()` on enter and guarantees `__exit__()` on normal exit or runtime exceptions.
+  with sqlite3.connect(":memory:") as db:
+      db.execute("CREATE TABLE users (id, name, role)")
+      db.execute("INSERT INTO users (id, name, role) VALUES (1, 'Alice', 'Engineer')")
+      rows = db.query("SELECT * FROM users")
+      print(rows) # [{'id': 1, 'name': 'Alice', 'role': 'Engineer'}]
+  ```
 
-### 3. Anonymous Lambdas & Function Decorators
+### 2. Regular Expressions Engine (`re`) & Raw Strings
+- Native regex matcher supporting character classes (`\d`, `\w`, `\s`), wildcards (`.`), repetition (`*`, `+`, `?`), anchors (`^`, `$`), and word extraction.
+- Raw string literals syntax: `r"..."` and `r'...'`
+- Functions: `re.match()`, `re.search()`, `re.findall()`, `re.sub()`.
+  ```python
+  import re
+  match = re.search(r"\d+", "Version 2026 for production")
+  cleaned = re.sub(r"\d+", "***", "Card: 5555-1234")
+  ```
+
+### 3. Native OS Multi-Threading & Mutex Synchronization (`threading`)
+- Spawns OS-level threads and provides thread-safe mutex locks:
+  ```python
+  import threading
+
+  lock = threading.Lock()
+
+  def worker_task(worker_id):
+      with lock:
+          print(f"[Thread {worker_id}] Entering critical section.")
+
+  t1 = threading.Thread(worker_task, [1])
+  t2 = threading.Thread(worker_task, [2])
+  t1.start()
+  t2.start()
+  t1.join()
+  t2.join()
+  ```
+
+### 4. Data Serialization & Formats (`base64` & `csv`)
+- `base64`: RFC 4648 standard binary/string encoding and decoding (`base64.b64encode`, `base64.b64decode`).
+- `csv`: High-performance delimiter-aware CSV reader and writer (`csv.reader`, `csv.writer`).
+
+### 5. Interactive Terminal Debugger (`(rdb)` & `breakpoint()`)
+- Insert `breakpoint()` directly inside any script or run with `rudy --debug <file.rdy>`.
+- Debugger commands:
+  - `c` / `continue`: Resume program execution.
+  - `p <var>` / `print <var>`: Inspect global or local variable values.
+  - `l` / `list`: Display the active call stack frames.
+  - `q` / `quit`: Abort program execution.
+
+### 6. Package Manager CLI (`rudy pkg`)
+- `rudy pkg init [name]`: Initializes a new `rudy_package.json` package manifest.
+- `rudy pkg list`: Lists all packages in `rudy_modules/`.
+- `rudy pkg install <name>`: Installs external packages into `rudy_modules/`.
+
+### 7. Context Managers (`with` statement)
+- `with <expr> [as <var>]:` automatically invokes `__enter__()` and guarantees `__exit__()` execution even on unhandled exceptions.
+
+### 8. Anonymous Lambdas & Function Decorators
 - Lambda expressions: `square = lambda x: x * x`
-- Function decorators: `@log_call` directly preceding `def` declarations.
+- Function decorators: `@decorator` directly preceding `def` declarations.
 
-### 4. Multiple Assignment & Sequence Unpacking
-- Tuple/List unpacking: `a, b = 10, 20`, `x, y, z = [1, 2, 3]`, `a, b = b, a`.
+### 9. Multiple Assignment & Sequence Unpacking
+- `a, b = 10, 20`, `x, y, z = [1, 2, 3]`, and variable swapping `a, b = b, a`.
 
-### 5. Generators & Lazy Iterators
-- `yield <expr>` and `next(generator)` built-in function.
-- `ObjGenerator` objects capturing instruction pointers and local frame slots for infinite streams and lazy data pipelines.
-
-### 6. Structural Pattern Matching
-- `match <expr>:` and `case <pattern>:` with integer, float, string, and wildcard fallback (`case _:`).
-
-### 7. Standalone Executable Bundler (`rudy build`)
-- Compile any `.rdy` script into a single, standalone `.exe` binary:
+### 10. Standalone Executable Bundler (`rudy build`)
+- Compile any `.rdy` script into a single, standalone `.exe` native binary with zero runtime dependencies:
   ```powershell
   rudy build my_app.rdy -o my_app.exe
   .\my_app.exe
   ```
 
-### 8. Standard Cryptography, Random & Utility Modules
-- `hashlib`: Pure C SHA-256 (`hashlib.sha256(data)`) and MD5 (`hashlib.md5(data)`).
-- `random`: `random.random()`, `random.randint(a, b)`, `random.choice(seq)`, `random.shuffle(list)`, `random.seed(s)`.
-- `time`: `time.sleep(seconds)`, `time.time()`, `time.clock()`.
-- `math`, `json`, `os`, `sys`.
+### 11. Generators & Lazy Iterators
+- `yield <expr>` and `next(generator)` built-in function for streaming data pipelines.
 
-### 9. C Foreign Function Interface (C-FFI)
-- `import ffi`
-- Load `.dll` (Windows) / `.so` (Linux) / `.dylib` (macOS) via `ffi.open(path)`, `ffi.bind(lib, name, returnType)`, and `ffi.call(func, ...)`.
+### 12. Structural Pattern Matching
+- `match <expr>:` and `case <pattern>:` with integer, float, string, and wildcard fallback (`case _:`).
 
-### 10. Sockets & HTTP Networking Client
-- Cross-platform TCP sockets (`socket` module) and HTTP/1.1 client (`http.get`, `http.post`).
+### 13. C Foreign Function Interface (C-FFI)
+- `import ffi` to dynamically bind and execute native functions from `.dll`, `.so`, or `.dylib` libraries.
 
-### 11. Object-Oriented Programming (OOP)
-- Classes, constructor `__init__(self, ...)`, single inheritance, polymorphic methods, and dynamic instance attributes.
-
-### 12. Tensor & Matrix Acceleration Engine
+### 14. Tensor & Matrix GEMM Acceleration Engine
 - Multi-dimensional tensors (`ObjTensor`), cache-blocked 2D GEMM via `@` operator (`A @ B`), element-wise arithmetic, and fast reductions (`.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()`).
 
 ---
@@ -68,13 +108,13 @@ rudy-lang\
 │   └── vscode-rudy\            # VS Code syntax highlighting extension package
 ├── include\
 │   └── rudy\
-│       ├── common.h            # Global types, memory macros, platform definitions (v4.0.0)
+│       ├── common.h            # Global types, memory macros, platform definitions (v5.0.0)
 │       ├── token.h             # Token definitions and types
-│       ├── lexer.h             # Indentation-aware lexer / tokenizer
+│       ├── lexer.h             # Indentation-aware lexer & raw string scanning
 │       ├── opcode.h            # Virtual machine opcode instructions
 │       ├── chunk.h             # Instruction array, constants pool, .rdyc serialization
 │       ├── value.h             # Dynamic value representation (Tagged Union)
-│       ├── object.h            # Heap objects (String, List, Dict, Function, Class, Tensor, Generator, FFI)
+│       ├── object.h            # Heap objects (String, List, Dict, Function, Class, Tensor, Generator, FFI, SqliteDb, Thread, Lock)
 │       ├── table.h             # Hash table for string interning and global symbols
 │       ├── memory.h            # Mark-and-Sweep Garbage Collector (GC)
 │       ├── compiler.h          # Pratt expression parser & AST bytecode compiler
@@ -113,9 +153,13 @@ rudy-lang\
 │   ├── 17_context_managers_with.rdy   # with statement and resource cleanup
 │   ├── 18_lambdas_and_decorators.rdy  # Anonymous lambdas & @decorator wrappers
 │   ├── 19_random_and_hashlib.rdy      # random PRNG & hashlib SHA256/MD5
-│   └── 20_multi_assignment.rdy        # a, b = 1, 2 unpacking
+│   ├── 20_multi_assignment.rdy        # a, b = 1, 2 unpacking
+│   ├── 21_sqlite_database.rdy         # Embedded SQL database operations
+│   ├── 22_regex_patterns.rdy          # Regular expressions pattern matching & substitution
+│   ├── 23_multithreading_locks.rdy    # Multi-threading & mutex synchronization
+│   └── 24_base64_and_csv.rdy          # Base64 codec & CSV parsing/writing
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (17 test suites)
+    └── test_runner.c                  # Automated unit test suite (21 test suites)
 ```
 
 ---
@@ -132,59 +176,22 @@ cmake -B build ; cmake --build build --config Release
 .\build\Release\rudy.exe
 ```
 
-### 3. Compiling Standalone Executable (.exe)
+### 3. Package Manager CLI
 ```powershell
-.\build\Release\rudy.exe build examples\19_random_and_hashlib.rdy -o my_app.exe
-.\my_app.exe
+.\build\Release\rudy.exe pkg init my_app
+.\build\Release\rudy.exe pkg install requests
+.\build\Release\rudy.exe pkg list
 ```
 
-### 4. Running Bytecode Profiler
+### 4. Compiling Standalone Executable (.exe)
 ```powershell
-.\build\Release\rudy.exe --profile examples\06_algorithms.rdy
+.\build\Release\rudy.exe build examples\21_sqlite_database.rdy -o my_db_app.exe
+.\my_db_app.exe
 ```
 
 ### 5. Running Automated Unit Tests
 ```powershell
 .\build\Release\rudy_test.exe
-```
-
----
-
-## ⚡ Rudy Code Quick Reference
-
-### 1. Context Managers (`with`)
-```python
-with open("data.txt", "w") as f:
-    f.write("Safe I/O in RudyLang!")
-```
-
-### 2. Lambdas & Decorators
-```python
-def logged(fn):
-    def wrapper(x):
-        print("Calling function with:", x)
-        return fn(x)
-    return wrapper
-
-@logged
-def compute(n):
-    return (lambda a: a * 2)(n)
-```
-
-### 3. Multiple Assignment
-```python
-a, b = 10, 20
-a, b = b, a
-print(a, b) # 20, 10
-```
-
-### 4. Cryptography & Random
-```python
-import hashlib
-import random
-
-secret = hashlib.sha256("my_password")
-pin = random.randint(1000, 9999)
 ```
 
 ---

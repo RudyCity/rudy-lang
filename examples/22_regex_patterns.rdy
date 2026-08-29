@@ -1,0 +1,31 @@
+# Example 22: Regular Expressions Engine (re module) in Rudy v5.0
+
+import re
+
+print("=== Regular Expressions (re module) ===")
+
+# 1. Matching at start of string
+pattern = r"Rudy\w+"
+text1 = "RudyLang is extremely fast"
+match_result = re.match(pattern, text1)
+print(f"re.match('{pattern}', '{text1}') -> {match_result}")
+
+# 2. Searching anywhere in string
+text2 = "Version release 2026 for production"
+digit_match = re.search(r"\d+", text2)
+print(f"re.search('\\d+', '{text2}') -> {digit_match}")
+
+# 3. Find all occurrences
+text3 = "Invoice numbers: INV-101, INV-205, INV-999"
+all_invoices = re.findall(r"INV-\d+", text3)
+print(f"re.findall('INV-\\d+', ...) -> {all_invoices}")
+
+# 4. Pattern substitution (re.sub)
+text4 = "Sensitive phone: 555-1234, ID: 987-6543"
+masked = re.sub(r"\d+", "***", text4)
+print(f"re.sub('\\d+', '***', ...) -> {masked}")
+
+# 5. Word boundaries & formatting
+email_text = "Contact: user@domain.com for inquiries"
+email_found = re.search(r"\w+@\w+\.\w+", email_text)
+print("Extracted Email:", email_found)

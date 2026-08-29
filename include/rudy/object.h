@@ -22,7 +22,10 @@ typedef enum {
     OBJ_TENSOR,
     OBJ_GENERATOR,
     OBJ_FFI_LIB,
-    OBJ_FFI_FUNC
+    OBJ_FFI_FUNC,
+    OBJ_SQLITE_DB,
+    OBJ_THREAD,
+    OBJ_LOCK
 } ObjType;
 
 struct Obj {
@@ -157,6 +160,27 @@ typedef struct {
     ObjList* argTypes;
 } ObjFfiFunc;
 
+typedef struct {
+    Obj obj;
+    char* path;
+    bool isOpen;
+    Table tables;
+} ObjSqliteDb;
+
+typedef struct {
+    Obj obj;
+    void* handle;
+    Value target;
+    Value args;
+    bool isAlive;
+} ObjThread;
+
+typedef struct {
+    Obj obj;
+    void* mutex;
+    bool isLocked;
+} ObjLock;
+
 static inline bool isObjType(Value value, ObjType type) {
     return IS_OBJ(value) && AS_OBJ(value)->type == type;
 }
@@ -179,6 +203,9 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_GENERATOR(value)      isObjType(value, OBJ_GENERATOR)
 #define IS_FFI_LIB(value)        isObjType(value, OBJ_FFI_LIB)
 #define IS_FFI_FUNC(value)       isObjType(value, OBJ_FFI_FUNC)
+#define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
+#define IS_THREAD(value)         isObjType(value, OBJ_THREAD)
+#define IS_LOCK(value)           isObjType(value, OBJ_LOCK)
 
 #define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
 #define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
@@ -197,6 +224,9 @@ static inline bool isObjType(Value value, ObjType type) {
 #define AS_GENERATOR(value)      ((ObjGenerator*)AS_OBJ(value))
 #define AS_FFI_LIB(value)        ((ObjFfiLib*)AS_OBJ(value))
 #define AS_FFI_FUNC(value)       ((ObjFfiFunc*)AS_OBJ(value))
+#define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
+#define AS_THREAD(value)         ((ObjThread*)AS_OBJ(value))
+#define AS_LOCK(value)           ((ObjLock*)AS_OBJ(value))
 
 ObjString* copyString(const char* chars, int length);
 ObjString* takeString(char* chars, int length);
@@ -246,6 +276,11 @@ double tensorMin(ObjTensor* a);
 ObjGenerator* newGenerator(ObjClosure* closure);
 ObjFfiLib* newFfiLib(void* handle, const char* path);
 ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
+
+// SQLite, Thread & Lock Objects
+ObjSqliteDb* newSqliteDb(const char* path);
+ObjThread* newThread(Value target, Value args);
+ObjLock* newLock(void);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

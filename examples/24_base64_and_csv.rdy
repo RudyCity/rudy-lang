@@ -1,0 +1,28 @@
+# Example 24: Base64 Encoding & CSV Parsing in Rudy v5.0
+
+import base64
+import csv
+
+print("=== Base64 Binary / String Codec ===")
+plain_text = "RudyLang-v5.0-Enterprise-Pure-C-Performance"
+encoded = base64.b64encode(plain_text)
+decoded = base64.b64decode(encoded)
+
+print("Original text:", plain_text)
+print("Base64 Encoded:", encoded)
+print("Base64 Decoded:", decoded)
+
+print("\n=== CSV Data Parsing & Formatting ===")
+csv_data = """id,name,role,salary
+101,Alice,Architect,120000
+102,Bob,Data Scientist,110000
+103,Charlie,Security Lead,115000"""
+
+rows = csv.reader(csv_data)
+print("Parsed CSV Rows:")
+for row in rows:
+    print("Row:", row)
+
+# Format back to CSV
+generated_csv = csv.writer(rows)
+print("\nGenerated CSV Output:\n" + generated_csv)

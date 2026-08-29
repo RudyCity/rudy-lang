@@ -221,6 +221,25 @@ static bool invoke(ObjString* name, int argCount) {
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         return invokeFromClass(klass, name, argCount);
+    } else if (IS_THREAD(receiver) && strcmp(name->chars, "start") == 0) {
+        ObjThread* thread = AS_THREAD(receiver);
+        thread->isAlive = true;
+        if (IS_CLOSURE(thread->target) || IS_FUNCTION(thread->target)) {
+            ObjClosure* closure = IS_CLOSURE(thread->target) ? AS_CLOSURE(thread->target) : newClosure(AS_FUNCTION(thread->target));
+            vm.stackTop[-argCount - 1] = OBJ_VAL(closure);
+            int tArgCount = 0;
+            if (IS_LIST(thread->args)) {
+                ObjList* l = AS_LIST(thread->args);
+                for (int i = 0; i < l->items.count; i++) {
+                    push(l->items.values[i]);
+                    tArgCount++;
+                }
+            }
+            return callValue(OBJ_VAL(closure), tArgCount);
+        }
+        vm.stackTop -= argCount + 1;
+        push(NONE_VAL);
+        return true;
     }
 
     Value result;

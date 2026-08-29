@@ -155,6 +155,19 @@ static void blackenObject(Obj* object) {
             markObject((Obj*)func->argTypes);
             break;
         }
+        case OBJ_SQLITE_DB: {
+            ObjSqliteDb* db = (ObjSqliteDb*)object;
+            markTable(&db->tables);
+            break;
+        }
+        case OBJ_THREAD: {
+            ObjThread* t = (ObjThread*)object;
+            markValue(t->target);
+            markValue(t->args);
+            break;
+        }
+        case OBJ_LOCK:
+            break;
     }
 }
 
@@ -285,6 +298,21 @@ static void freeObject(Obj* object) {
             if (func->name) free(func->name);
             if (func->returnType) free(func->returnType);
             FREE(ObjFfiFunc, object);
+            break;
+        }
+        case OBJ_SQLITE_DB: {
+            ObjSqliteDb* db = (ObjSqliteDb*)object;
+            if (db->path) free(db->path);
+            freeTable(&db->tables);
+            FREE(ObjSqliteDb, object);
+            break;
+        }
+        case OBJ_THREAD: {
+            FREE(ObjThread, object);
+            break;
+        }
+        case OBJ_LOCK: {
+            FREE(ObjLock, object);
             break;
         }
     }

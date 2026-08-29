@@ -292,6 +292,12 @@ static Token identifier(void) {
         return stringToken(quote, true);
     }
 
+    // Check if it's r"..." or r'...' (raw string)
+    if ((lexer.start[0] == 'r' || lexer.start[0] == 'R') && (peek() == '"' || peek() == '\'')) {
+        char quote = advance();
+        return stringToken(quote, false);
+    }
+
     while (isAlpha(peek()) || isDigit(peek())) advance();
     return makeToken(identifierType());
 }

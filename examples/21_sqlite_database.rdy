@@ -1,0 +1,39 @@
+# Example 21: Embedded SQLite3 Database in Rudy v5.0
+
+import sqlite3
+
+print("=== Embedded SQLite3 Database Engine ===")
+# 1. Connect to database (in-memory or file)
+db = sqlite3.connect(":memory:")
+
+# 2. Create table
+db.execute("CREATE TABLE users (id, name, role, salary)")
+print("Table 'users' created successfully!")
+
+# 3. Insert records
+db.execute("INSERT INTO users (id, name, role, salary) VALUES (1, 'Alice', 'Engineer', 95000)")
+db.execute("INSERT INTO users (id, name, role, salary) VALUES (2, 'Bob', 'Designer', 85000)")
+db.execute("INSERT INTO users (id, name, role, salary) VALUES (3, 'Charlie', 'Product Manager', 105000)")
+print("Inserted 3 employee records.")
+
+# 4. Query all records
+print("\n--- All Users ---")
+all_users = db.query("SELECT * FROM users")
+for user in all_users:
+    print("User:", user)
+
+# 5. Filtered Query
+print("\n--- Filter by Role (Engineer) ---")
+engineers = db.query("SELECT * FROM users WHERE role = 'Engineer'")
+for eng in engineers:
+    print("Engineer found:", eng)
+
+# 6. Context Manager auto-close
+print("\n=== Context Manager Database Session ===")
+with sqlite3.connect(":memory:") as session_db:
+    session_db.execute("CREATE TABLE metrics (key, value)")
+    session_db.execute("INSERT INTO metrics (key, value) VALUES ('cpu_usage', '42%')")
+    metrics = session_db.query("SELECT * FROM metrics")
+    print("Session metrics:", metrics)
+
+print("Database operations completed safely!")

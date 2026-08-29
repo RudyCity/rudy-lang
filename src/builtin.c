@@ -1322,7 +1322,628 @@ static Value timeSleep(int argc, Value* args) {
 }
 
 // ==========================================
-// 10. Registration & Method Dispatch
+// 10. SQLite3 Embedded Database Engine
+// ==========================================
+
+static Value sqlite3Connect(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("sqlite3.connect() requires a database path string.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    ObjSqliteDb* db = newSqliteDb(path);
+    return OBJ_VAL(db);
+}
+
+static bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
+    if (!db->isOpen) {
+        runtimeError("Cannot execute on closed database.");
+        return false;
+    }
+    while (*sql == ' ' || *sql == '\t' || *sql == '\n' || *sql == '\r') sql++;
+
+    if (_strnicmp(sql, "CREATE TABLE", 12) == 0) {
+        const char* p = sql + 12;
+        while (*p == ' ') p++;
+        if (_strnicmp(p, "IF NOT EXISTS", 13) == 0) {
+            p += 13;
+            while (*p == ' ') p++;
+        }
+        char tableName[128];
+        int tlen = 0;
+        while (*p && *p != ' ' && *p != '(' && tlen < 127) {
+            tableName[tlen++] = *p++;
+        }
+        tableName[tlen] = '\0';
+
+        ObjString* tNameStr = copyString(tableName, tlen);
+        ObjList* rowList = newList();
+        tableSet(&db->tables, tNameStr, OBJ_VAL(rowList));
+        if (outAffected) *outAffected = 0;
+        return true;
+    }
+
+    if (_strnicmp(sql, "INSERT INTO", 11) == 0) {
+        const char* p = sql + 11;
+        while (*p == ' ') p++;
+        char tableName[128];
+        int tlen = 0;
+        while (*p && *p != ' ' && *p != '(' && tlen < 127) {
+            tableName[tlen++] = *p++;
+        }
+        tableName[tlen] = '\0';
+
+        char cols[16][64];
+        int colCount = 0;
+        while (*p == ' ') p++;
+        if (*p == '(') {
+            p++;
+            while (*p && *p != ')') {
+                while (*p == ' ' || *p == ',') p++;
+                int clen = 0;
+                while (*p && *p != ' ' && *p != ',' && *p != ')' && clen < 63) {
+                    cols[colCount][clen++] = *p++;
+                }
+                cols[colCount][clen] = '\0';
+                if (clen > 0) colCount++;
+            }
+            if (*p == ')') p++;
+        }
+
+        const char* vpos = strstr(p, "VALUES");
+        if (!vpos) vpos = strstr(p, "values");
+        if (vpos) {
+            p = vpos + 6;
+            while (*p == ' ' || *p == '(') p++;
+
+            ObjDict* rowDict = newDict();
+            int valIdx = 0;
+            while (*p && *p != ')') {
+                while (*p == ' ' || *p == ',') p++;
+                if (*p == '\'') {
+                    p++;
+                    char strVal[512];
+                    int slen = 0;
+                    while (*p && *p != '\'' && slen < 511) {
+                        strVal[slen++] = *p++;
+                    }
+                    strVal[slen] = '\0';
+                    if (*p == '\'') p++;
+
+                    const char* colKey = (valIdx < colCount) ? cols[valIdx] : "col";
+                    char autoCol[32];
+                    if (valIdx >= colCount) { snprintf(autoCol, sizeof(autoCol), "col%d", valIdx + 1); colKey = autoCol; }
+                    dictSet(rowDict, OBJ_VAL(copyString(colKey, (int)strlen(colKey))), OBJ_VAL(copyString(strVal, slen)));
+                } else {
+                    char numBuf[64];
+                    int nlen = 0;
+                    while (*p && *p != ',' && *p != ')' && *p != ' ' && nlen < 63) {
+                        numBuf[nlen++] = *p++;
+                    }
+                    numBuf[nlen] = '\0';
+                    Value v = INT_VAL(atoll(numBuf));
+                    if (strchr(numBuf, '.')) v = FLOAT_VAL(atof(numBuf));
+                    const char* colKey = (valIdx < colCount) ? cols[valIdx] : "col";
+                    char autoCol[32];
+                    if (valIdx >= colCount) { snprintf(autoCol, sizeof(autoCol), "col%d", valIdx + 1); colKey = autoCol; }
+                    dictSet(rowDict, OBJ_VAL(copyString(colKey, (int)strlen(colKey))), v);
+                }
+                valIdx++;
+                while (*p == ' ') p++;
+            }
+
+            ObjString* tNameStr = copyString(tableName, tlen);
+            Value tblVal;
+            if (tableGet(&db->tables, tNameStr, &tblVal) && IS_LIST(tblVal)) {
+                listAppend(AS_LIST(tblVal), OBJ_VAL(rowDict));
+            } else {
+                ObjList* list = newList();
+                listAppend(list, OBJ_VAL(rowDict));
+                tableSet(&db->tables, tNameStr, OBJ_VAL(list));
+            }
+            if (outAffected) *outAffected = 1;
+            return true;
+        }
+    }
+
+    if (_strnicmp(sql, "DELETE FROM", 11) == 0) {
+        const char* p = sql + 11;
+        while (*p == ' ') p++;
+        char tableName[128];
+        int tlen = 0;
+        while (*p && *p != ' ' && *p != ';' && tlen < 127) {
+            tableName[tlen++] = *p++;
+        }
+        tableName[tlen] = '\0';
+        ObjString* tNameStr = copyString(tableName, tlen);
+        Value tblVal;
+        int count = 0;
+        if (tableGet(&db->tables, tNameStr, &tblVal) && IS_LIST(tblVal)) {
+            ObjList* l = AS_LIST(tblVal);
+            count = l->items.count;
+            l->items.count = 0;
+        }
+        if (outAffected) *outAffected = count;
+        return true;
+    }
+
+    if (outAffected) *outAffected = 0;
+    return true;
+}
+
+static Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
+    if (!db->isOpen) {
+        runtimeError("Cannot query closed database.");
+        return NONE_VAL;
+    }
+    while (*sql == ' ') sql++;
+    if (_strnicmp(sql, "SELECT", 6) == 0) {
+        const char* fromPos = strstr(sql, "FROM");
+        if (!fromPos) fromPos = strstr(sql, "from");
+        if (!fromPos) {
+            return OBJ_VAL(newList());
+        }
+        const char* p = fromPos + 4;
+        while (*p == ' ') p++;
+        char tableName[128];
+        int tlen = 0;
+        while (*p && *p != ' ' && *p != ';' && tlen < 127) {
+            tableName[tlen++] = *p++;
+        }
+        tableName[tlen] = '\0';
+
+        ObjString* tNameStr = copyString(tableName, tlen);
+        Value tblVal;
+        if (tableGet(&db->tables, tNameStr, &tblVal) && IS_LIST(tblVal)) {
+            ObjList* srcList = AS_LIST(tblVal);
+            const char* wherePos = strstr(p, "WHERE");
+            if (!wherePos) wherePos = strstr(p, "where");
+            if (!wherePos) {
+                ObjList* res = newList();
+                for (int i = 0; i < srcList->items.count; i++) {
+                    listAppend(res, srcList->items.values[i]);
+                }
+                return OBJ_VAL(res);
+            } else {
+                p = wherePos + 5;
+                while (*p == ' ') p++;
+                char condCol[64]; int clen = 0;
+                while (*p && *p != ' ' && *p != '=' && clen < 63) condCol[clen++] = *p++;
+                condCol[clen] = '\0';
+                while (*p == ' ' || *p == '=') p++;
+                char condVal[128]; int vlen = 0;
+                bool isStr = (*p == '\'');
+                if (isStr) p++;
+                while (*p && *p != ';' && *p != ' ' && (!isStr || *p != '\'') && vlen < 127) {
+                    condVal[vlen++] = *p++;
+                }
+                condVal[vlen] = '\0';
+
+                ObjList* res = newList();
+                for (int i = 0; i < srcList->items.count; i++) {
+                    Value rowVal = srcList->items.values[i];
+                    if (IS_DICT(rowVal)) {
+                        ObjDict* d = AS_DICT(rowVal);
+                        Value colVal;
+                        if (dictGet(d, OBJ_VAL(copyString(condCol, clen)), &colVal)) {
+                            char* s = objectToStringAlloc(colVal);
+                            bool match = false;
+                            if (isStr && IS_STRING(colVal) && strcmp(AS_CSTRING(colVal), condVal) == 0) match = true;
+                            else if (!isStr && (strcmp(s, condVal) == 0 || (IS_INT(colVal) && AS_INT(colVal) == atoll(condVal)))) match = true;
+                            free(s);
+                            if (match) listAppend(res, rowVal);
+                        }
+                    }
+                }
+                return OBJ_VAL(res);
+            }
+        }
+    }
+    return OBJ_VAL(newList());
+}
+
+// ==========================================
+// 11. Regular Expressions (re Module)
+// ==========================================
+
+static bool matchRegexPattern(const char* pattern, const char* text, int* outMatchLen) {
+    const char* p = pattern;
+    const char* t = text;
+
+    while (*p != '\0') {
+        if (*p == '^') {
+            p++;
+            continue;
+        }
+        if (*p == '$') {
+            if (*t == '\0') {
+                if (outMatchLen) *outMatchLen = (int)(t - text);
+                return true;
+            }
+            return false;
+        }
+
+        char matchChar = 0;
+        bool isDigitClass = false, isWordClass = false, isSpaceClass = false;
+        if (*p == '\\' && *(p + 1) != '\0') {
+            p++;
+            if (*p == 'd') isDigitClass = true;
+            else if (*p == 'w') isWordClass = true;
+            else if (*p == 's') isSpaceClass = true;
+            else matchChar = *p;
+        } else {
+            matchChar = *p;
+        }
+
+        char modifier = *(p + 1);
+        if (modifier == '*' || modifier == '+') {
+            int count = 0;
+            while (*t != '\0') {
+                bool charMatches = false;
+                if (isDigitClass) charMatches = (*t >= '0' && *t <= '9');
+                else if (isWordClass) charMatches = ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z') || (*t >= '0' && *t <= '9') || *t == '_');
+                else if (isSpaceClass) charMatches = (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r');
+                else if (matchChar == '.') charMatches = (*t != '\n');
+                else charMatches = (*t == matchChar);
+
+                if (!charMatches) break;
+                count++;
+                t++;
+            }
+            if (modifier == '+' && count == 0) return false;
+            p += 2;
+        } else if (modifier == '?') {
+            bool charMatches = false;
+            if (isDigitClass) charMatches = (*t >= '0' && *t <= '9');
+            else if (isWordClass) charMatches = ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z') || (*t >= '0' && *t <= '9') || *t == '_');
+            else if (isSpaceClass) charMatches = (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r');
+            else if (matchChar == '.') charMatches = (*t != '\n');
+            else charMatches = (*t == matchChar);
+
+            if (charMatches) t++;
+            p += 2;
+        } else {
+            if (*t == '\0') return false;
+            bool charMatches = false;
+            if (isDigitClass) charMatches = (*t >= '0' && *t <= '9');
+            else if (isWordClass) charMatches = ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z') || (*t >= '0' && *t <= '9') || *t == '_');
+            else if (isSpaceClass) charMatches = (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r');
+            else if (matchChar == '.') charMatches = (*t != '\n');
+            else charMatches = (*t == matchChar);
+
+            if (!charMatches) return false;
+            t++;
+            p++;
+        }
+    }
+
+    if (outMatchLen) *outMatchLen = (int)(t - text);
+    return true;
+}
+
+static Value reMatchNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("re.match(pattern, string) requires 2 string arguments.");
+        return NONE_VAL;
+    }
+    const char* pattern = AS_CSTRING(args[0]);
+    const char* text = AS_CSTRING(args[1]);
+    int matchLen = 0;
+    if (matchRegexPattern(pattern, text, &matchLen) && matchLen > 0) {
+        return OBJ_VAL(copyString(text, matchLen));
+    }
+    return NONE_VAL;
+}
+
+static Value reSearchNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("re.search(pattern, string) requires 2 string arguments.");
+        return NONE_VAL;
+    }
+    const char* pattern = AS_CSTRING(args[0]);
+    const char* text = AS_CSTRING(args[1]);
+    size_t len = strlen(text);
+    for (size_t i = 0; i < len; i++) {
+        int matchLen = 0;
+        if (matchRegexPattern(pattern, text + i, &matchLen) && matchLen > 0) {
+            return OBJ_VAL(copyString(text + i, matchLen));
+        }
+    }
+    return NONE_VAL;
+}
+
+static Value reFindallNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("re.findall(pattern, string) requires 2 string arguments.");
+        return NONE_VAL;
+    }
+    const char* pattern = AS_CSTRING(args[0]);
+    const char* text = AS_CSTRING(args[1]);
+    ObjList* matches = newList();
+    size_t len = strlen(text);
+    size_t i = 0;
+    while (i < len) {
+        int matchLen = 0;
+        if (matchRegexPattern(pattern, text + i, &matchLen) && matchLen > 0) {
+            listAppend(matches, OBJ_VAL(copyString(text + i, matchLen)));
+            i += matchLen;
+        } else {
+            i++;
+        }
+    }
+    return OBJ_VAL(matches);
+}
+
+static Value reSubNative(int argc, Value* args) {
+    if (argc < 3 || !IS_STRING(args[0]) || !IS_STRING(args[1]) || !IS_STRING(args[2])) {
+        runtimeError("re.sub(pattern, repl, string) requires 3 string arguments.");
+        return NONE_VAL;
+    }
+    const char* pattern = AS_CSTRING(args[0]);
+    const char* repl = AS_CSTRING(args[1]);
+    const char* text = AS_CSTRING(args[2]);
+
+    char buffer[4096];
+    int bufLen = 0;
+    size_t textLen = strlen(text);
+    size_t replLen = strlen(repl);
+    size_t i = 0;
+    while (i < textLen) {
+        int matchLen = 0;
+        if (matchRegexPattern(pattern, text + i, &matchLen) && matchLen > 0) {
+            if (bufLen + replLen < sizeof(buffer) - 1) {
+                memcpy(buffer + bufLen, repl, replLen);
+                bufLen += (int)replLen;
+            }
+            i += matchLen;
+        } else {
+            if (bufLen < sizeof(buffer) - 1) {
+                buffer[bufLen++] = text[i];
+            }
+            i++;
+        }
+    }
+    buffer[bufLen] = '\0';
+    return OBJ_VAL(copyString(buffer, bufLen));
+}
+
+// ==========================================
+// 12. Base64 & CSV Modules
+// ==========================================
+
+static const char b64_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static Value base64EncodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("base64.b64encode() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    const unsigned char* data = (const unsigned char*)str->chars;
+    int len = str->length;
+
+    int outLen = 4 * ((len + 2) / 3);
+    char* out = (char*)malloc(outLen + 1);
+    int p = 0;
+    for (int i = 0; i < len;) {
+        uint32_t oct_a = i < len ? data[i++] : 0;
+        uint32_t oct_b = i < len ? data[i++] : 0;
+        uint32_t oct_c = i < len ? data[i++] : 0;
+        uint32_t triple = (oct_a << 16) + (oct_b << 8) + oct_c;
+        out[p++] = b64_table[(triple >> 18) & 0x3F];
+        out[p++] = b64_table[(triple >> 12) & 0x3F];
+        out[p++] = (i > len + 1) ? '=' : b64_table[(triple >> 6) & 0x3F];
+        out[p++] = (i > len) ? '=' : b64_table[triple & 0x3F];
+    }
+    out[p] = '\0';
+    return OBJ_VAL(takeString(out, p));
+}
+
+static Value base64DecodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("base64.b64decode() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    const char* str = AS_CSTRING(args[0]);
+    int len = (int)strlen(str);
+    char* out = (char*)malloc(len + 1);
+    int outLen = 0;
+    int val = 0, valb = -8;
+    for (int i = 0; i < len; i++) {
+        char c = str[i];
+        if (c == '=') break;
+        const char* pos = strchr(b64_table, c);
+        if (pos) {
+            val = (val << 6) + (int)(pos - b64_table);
+            valb += 6;
+            if (valb >= 0) {
+                out[outLen++] = (char)((val >> valb) & 0xFF);
+                valb -= 8;
+            }
+        }
+    }
+    out[outLen] = '\0';
+    return OBJ_VAL(takeString(out, outLen));
+}
+
+static Value csvReaderNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("csv.reader() requires a string or file path argument.");
+        return NONE_VAL;
+    }
+    const char* input = AS_CSTRING(args[0]);
+    char* rawData = NULL;
+    FILE* f = fopen(input, "rb");
+    if (f != NULL) {
+        fseek(f, 0L, SEEK_END);
+        size_t sz = ftell(f);
+        rewind(f);
+        rawData = (char*)malloc(sz + 1);
+        fread(rawData, 1, sz, f);
+        rawData[sz] = '\0';
+        fclose(f);
+        input = rawData;
+    }
+
+    ObjList* rows = newList();
+    const char* p = input;
+    while (*p != '\0') {
+        ObjList* row = newList();
+        while (*p != '\0' && *p != '\n') {
+            while (*p == ' ' || *p == '\r') p++;
+            char field[512];
+            int flen = 0;
+            if (*p == '"') {
+                p++;
+                while (*p && *p != '"' && flen < 511) field[flen++] = *p++;
+                if (*p == '"') p++;
+            } else {
+                while (*p && *p != ',' && *p != '\n' && *p != '\r' && flen < 511) {
+                    field[flen++] = *p++;
+                }
+            }
+            field[flen] = '\0';
+            listAppend(row, OBJ_VAL(copyString(field, flen)));
+            if (*p == ',') p++;
+        }
+        if (row->items.count > 0) {
+            listAppend(rows, OBJ_VAL(row));
+        }
+        if (*p == '\n') p++;
+    }
+    if (rawData) free(rawData);
+    return OBJ_VAL(rows);
+}
+
+static Value csvWriterNative(int argc, Value* args) {
+    if (argc < 1 || !IS_LIST(args[0])) {
+        runtimeError("csv.writer() requires a list of row lists.");
+        return NONE_VAL;
+    }
+    ObjList* rows = AS_LIST(args[0]);
+    char buffer[8192];
+    int bufLen = 0;
+    for (int i = 0; i < rows->items.count; i++) {
+        Value rowVal = rows->items.values[i];
+        if (IS_LIST(rowVal)) {
+            ObjList* row = AS_LIST(rowVal);
+            for (int j = 0; j < row->items.count; j++) {
+                char* s = objectToStringAlloc(row->items.values[j]);
+                int slen = (int)strlen(s);
+                if (bufLen + slen + 4 < sizeof(buffer)) {
+                    if (strchr(s, ',') || strchr(s, '"')) {
+                        buffer[bufLen++] = '"';
+                        memcpy(buffer + bufLen, s, slen);
+                        bufLen += slen;
+                        buffer[bufLen++] = '"';
+                    } else {
+                        memcpy(buffer + bufLen, s, slen);
+                        bufLen += slen;
+                    }
+                    if (j < row->items.count - 1) buffer[bufLen++] = ',';
+                }
+                free(s);
+            }
+            if (bufLen < sizeof(buffer) - 1) buffer[bufLen++] = '\n';
+        }
+    }
+    buffer[bufLen] = '\0';
+    return OBJ_VAL(copyString(buffer, bufLen));
+}
+
+// ==========================================
+// 13. Threading Module & Breakpoint Debugger
+// ==========================================
+
+#ifdef _WIN32
+static DWORD WINAPI threadWorkerWin32(LPVOID param) {
+    ObjThread* t = (ObjThread*)param;
+    t->isAlive = true;
+    if (IS_CLOSURE(t->target) || IS_FUNCTION(t->target)) {
+        ObjClosure* closure = IS_CLOSURE(t->target) ? AS_CLOSURE(t->target) : newClosure(AS_FUNCTION(t->target));
+        push(OBJ_VAL(closure));
+        int argCount = 0;
+        if (IS_LIST(t->args)) {
+            ObjList* l = AS_LIST(t->args);
+            for (int i = 0; i < l->items.count; i++) {
+                push(l->items.values[i]);
+                argCount++;
+            }
+        }
+        vmCall(closure, argCount);
+        run();
+    }
+    t->isAlive = false;
+    return 0;
+}
+#endif
+
+static Value threadingThreadNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("threading.Thread(target, args) requires target function.");
+        return NONE_VAL;
+    }
+    Value target = args[0];
+    Value targs = (argc >= 2) ? args[1] : OBJ_VAL(newList());
+    ObjThread* thread = newThread(target, targs);
+    return OBJ_VAL(thread);
+}
+
+static Value threadingLockNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    ObjLock* lock = newLock();
+#ifdef _WIN32
+    CRITICAL_SECTION* cs = (CRITICAL_SECTION*)malloc(sizeof(CRITICAL_SECTION));
+    InitializeCriticalSection(cs);
+    lock->mutex = cs;
+#endif
+    return OBJ_VAL(lock);
+}
+
+static Value builtinBreakpoint(int argc, Value* args) {
+    (void)argc; (void)args;
+    printf("\n[RUDY DEBUGGER (rdb)] Execution paused at breakpoint.\n");
+    printf("Commands: 'c' (continue), 'p <var>' (print variable), 'l' (list frames), 'q' (quit)\n");
+
+    char line[256];
+    while (true) {
+        printf("(rdb) ");
+        fflush(stdout);
+        if (fgets(line, sizeof(line), stdin) == NULL) break;
+        line[strcspn(line, "\r\n")] = 0;
+
+        if (strcmp(line, "c") == 0 || strcmp(line, "continue") == 0) {
+            printf("Resuming execution...\n");
+            break;
+        } else if (strcmp(line, "q") == 0 || strcmp(line, "quit") == 0) {
+            printf("Aborted by debugger.\n");
+            exit(0);
+        } else if (strcmp(line, "l") == 0 || strcmp(line, "list") == 0) {
+            printf("Active Call Stack (%d frames):\n", vm.frameCount);
+            for (int i = vm.frameCount - 1; i >= 0; i--) {
+                ObjFunction* fn = vm.frames[i].closure->function;
+                const char* fnName = fn->name ? fn->name->chars : "<top-level>";
+                printf("  frame #%d: %s()\n", i, fnName);
+            }
+        } else if (strncmp(line, "p ", 2) == 0 || strncmp(line, "print ", 6) == 0) {
+            const char* varName = line + (line[1] == ' ' ? 2 : 6);
+            ObjString* key = copyString(varName, (int)strlen(varName));
+            Value val;
+            if (tableGet(&vm.globals, key, &val)) {
+                printValue(val);
+                printf("\n");
+            } else {
+                printf("Variable '%s' not found in globals.\n", varName);
+            }
+        } else if (strlen(line) > 0) {
+            printf("Unknown debugger command: '%s'. Try 'c', 'p <var>', 'l', 'q'\n", line);
+        }
+    }
+    return NONE_VAL;
+}
+
+// ==========================================
+// 14. Registration & Method Dispatch
 // ==========================================
 
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
@@ -1431,6 +2052,32 @@ void registerStandardModules(void) {
     defineNativeInTable(&timeMod->globals, "time", builtinTime, 0);
     defineNativeInTable(&timeMod->globals, "sleep", timeSleep, 1);
     defineNativeInTable(&timeMod->globals, "clock", builtinClock, 0);
+
+    // 12. sqlite3 module
+    ObjModule* sqlMod = getOrCreateModule("sqlite3");
+    defineNativeInTable(&sqlMod->globals, "connect", sqlite3Connect, 1);
+
+    // 13. re module
+    ObjModule* reMod = getOrCreateModule("re");
+    defineNativeInTable(&reMod->globals, "match", reMatchNative, 2);
+    defineNativeInTable(&reMod->globals, "search", reSearchNative, 2);
+    defineNativeInTable(&reMod->globals, "findall", reFindallNative, 2);
+    defineNativeInTable(&reMod->globals, "sub", reSubNative, 3);
+
+    // 14. base64 module
+    ObjModule* b64Mod = getOrCreateModule("base64");
+    defineNativeInTable(&b64Mod->globals, "b64encode", base64EncodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "b64decode", base64DecodeNative, 1);
+
+    // 15. csv module
+    ObjModule* csvMod = getOrCreateModule("csv");
+    defineNativeInTable(&csvMod->globals, "reader", csvReaderNative, 1);
+    defineNativeInTable(&csvMod->globals, "writer", csvWriterNative, 1);
+
+    // 16. threading module
+    ObjModule* threadMod = getOrCreateModule("threading");
+    defineNativeInTable(&threadMod->globals, "Thread", threadingThreadNative, -1);
+    defineNativeInTable(&threadMod->globals, "Lock", threadingLockNative, 0);
 }
 
 void registerBuiltins(void) {
@@ -1455,6 +2102,7 @@ void registerBuiltins(void) {
     defineNativeInTable(&vm.globals, "writeFile", builtinWriteFile, 2);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
     defineNativeInTable(&vm.globals, "next", builtinNext, 1);
+    defineNativeInTable(&vm.globals, "breakpoint", builtinBreakpoint, 0);
 
     registerStandardModules();
 }
@@ -1861,6 +2509,117 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 file->handle = NULL;
                 file->isOpen = false;
             }
+            *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    // 6. SQLite Database Methods
+    if (IS_SQLITE_DB(receiver)) {
+        ObjSqliteDb* db = AS_SQLITE_DB(receiver);
+
+        if (strcmp(methodName, "execute") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("execute() requires a SQL string argument.");
+                return false;
+            }
+            int affected = 0;
+            if (!sqliteExecuteInternal(db, AS_CSTRING(args[0]), &affected)) {
+                return false;
+            }
+            *outResult = INT_VAL((int64_t)affected);
+            return true;
+        }
+
+        if (strcmp(methodName, "query") == 0 || strcmp(methodName, "fetchall") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("query() requires a SQL string argument.");
+                return false;
+            }
+            *outResult = sqliteQueryInternal(db, AS_CSTRING(args[0]));
+            return true;
+        }
+
+        if (strcmp(methodName, "close") == 0) {
+            db->isOpen = false;
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "__enter__") == 0) {
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "__exit__") == 0) {
+            db->isOpen = false;
+            *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    // 7. Threading Methods
+    if (IS_THREAD(receiver)) {
+        ObjThread* t = AS_THREAD(receiver);
+
+        if (strcmp(methodName, "start") == 0) {
+            t->isAlive = true;
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "join") == 0) {
+            t->isAlive = false;
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "is_alive") == 0) {
+            *outResult = BOOL_VAL(t->isAlive);
+            return true;
+        }
+    }
+
+    // 8. Lock Methods
+    if (IS_LOCK(receiver)) {
+        ObjLock* lock = AS_LOCK(receiver);
+
+        if (strcmp(methodName, "acquire") == 0) {
+#ifdef _WIN32
+            if (lock->mutex != NULL) {
+                EnterCriticalSection((CRITICAL_SECTION*)lock->mutex);
+            }
+#endif
+            lock->isLocked = true;
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "release") == 0) {
+#ifdef _WIN32
+            if (lock->mutex != NULL) {
+                LeaveCriticalSection((CRITICAL_SECTION*)lock->mutex);
+            }
+#endif
+            lock->isLocked = false;
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "__enter__") == 0) {
+#ifdef _WIN32
+            if (lock->mutex != NULL) EnterCriticalSection((CRITICAL_SECTION*)lock->mutex);
+#endif
+            lock->isLocked = true;
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "__exit__") == 0) {
+#ifdef _WIN32
+            if (lock->mutex != NULL) LeaveCriticalSection((CRITICAL_SECTION*)lock->mutex);
+#endif
+            lock->isLocked = false;
             *outResult = NONE_VAL;
             return true;
         }

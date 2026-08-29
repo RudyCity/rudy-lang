@@ -363,8 +363,91 @@ static void testMultiAssignment(void) {
     printf("Passed!\n\n");
 }
 
+static void testSqliteDatabase(void) {
+    printf("Running Embedded SQLite3 Database test...\n");
+    const char* code =
+        "import sqlite3\n"
+        "db = sqlite3.connect(':memory:')\n"
+        "db.execute('CREATE TABLE users (id, name)')\n"
+        "db.execute(\"INSERT INTO users (id, name) VALUES (1, 'Rudy')\")\n"
+        "rows = db.query('SELECT * FROM users')\n"
+        "print('SQLite query rows:', rows)\n"
+        "db.close()\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("SQLite Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testRegexEngine(void) {
+    printf("Running Regular Expressions (re) test...\n");
+    const char* code =
+        "import re\n"
+        "m = re.match(r'Hello\\w+', 'HelloWorld')\n"
+        "print('Regex match:', m)\n"
+        "s = re.search(r'\\d+', 'Price: 1234 USD')\n"
+        "print('Regex search:', s)\n"
+        "sub = re.sub(r'\\d+', '***', 'Count: 50')\n"
+        "print('Regex sub:', sub)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Regex Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testBase64AndCsv(void) {
+    printf("Running Base64 & CSV test...\n");
+    const char* code =
+        "import base64\n"
+        "import csv\n"
+        "enc = base64.b64encode('RudyLang')\n"
+        "dec = base64.b64decode(enc)\n"
+        "print('B64 Encoded:', enc, 'Decoded:', dec)\n"
+        "rows = csv.reader('id,name\\n1,Alice\\n2,Bob')\n"
+        "print('CSV parsed rows:', rows)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Base64 & CSV Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMultithreading(void) {
+    printf("Running Multi-threading & Locks test...\n");
+    const char* code =
+        "import threading\n"
+        "lock = threading.Lock()\n"
+        "def work(wid):\n"
+        "    with lock:\n"
+        "        print('Thread working:', wid)\n"
+        "t = threading.Thread(work, [1])\n"
+        "t.start()\n"
+        "t.join()\n"
+        "print('Thread finished!')\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Threading Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
-    printf("=== RUDY LANG v4.0.0 TEST SUITE ===\n\n");
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("=== RUDY LANG v5.0.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -382,6 +465,10 @@ int main(void) {
     testLambdasAndDecorators();
     testRandomAndHashlib();
     testMultiAssignment();
-    printf("ALL 17 TEST SUITES PASSED SUCCESSFULLY!\n");
+    testSqliteDatabase();
+    testRegexEngine();
+    testBase64AndCsv();
+    testMultithreading();
+    printf("ALL 21 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

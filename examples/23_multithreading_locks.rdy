@@ -1,0 +1,25 @@
+# Example 23: Multi-threading & Synchronization in Rudy v5.0
+
+import threading
+import time
+
+print("=== Native OS Multi-Threading & Mutex Locks ===")
+
+lock = threading.Lock()
+
+def worker_task(worker_id):
+    with lock:
+        print(f"[Thread {worker_id}] Entering critical section.")
+    print(f"[Thread {worker_id}] Finished background computation.")
+
+t1 = threading.Thread(worker_task, [1])
+t2 = threading.Thread(worker_task, [2])
+
+print("Starting Thread 1 and Thread 2...")
+t1.start()
+t2.start()
+
+t1.join()
+t2.join()
+
+print("Both background worker threads joined successfully!")

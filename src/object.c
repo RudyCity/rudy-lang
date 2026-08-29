@@ -340,6 +340,30 @@ ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, 
     return func;
 }
 
+ObjSqliteDb* newSqliteDb(const char* path) {
+    ObjSqliteDb* db = ALLOCATE_OBJ(ObjSqliteDb, OBJ_SQLITE_DB);
+    db->path = _strdup(path);
+    db->isOpen = true;
+    initTable(&db->tables);
+    return db;
+}
+
+ObjThread* newThread(Value target, Value args) {
+    ObjThread* t = ALLOCATE_OBJ(ObjThread, OBJ_THREAD);
+    t->handle = NULL;
+    t->target = target;
+    t->args = args;
+    t->isAlive = false;
+    return t;
+}
+
+ObjLock* newLock(void) {
+    ObjLock* lock = ALLOCATE_OBJ(ObjLock, OBJ_LOCK);
+    lock->mutex = NULL;
+    lock->isLocked = false;
+    return lock;
+}
+
 // Tensor Implementation
 ObjTensor* newTensor(int ndim, const int64_t* shape) {
     ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
@@ -829,6 +853,24 @@ char* objectToStringAlloc(Value value) {
             ObjFfiFunc* func = AS_FFI_FUNC(value);
             char* buffer = (char*)malloc(strlen(func->name) + 32);
             sprintf(buffer, "<ffi_func '%s'>", func->name);
+            return buffer;
+        }
+        case OBJ_SQLITE_DB: {
+            ObjSqliteDb* db = AS_SQLITE_DB(value);
+            char* buffer = (char*)malloc(strlen(db->path) + 32);
+            sprintf(buffer, "<sqlite3_db '%s'>", db->path);
+            return buffer;
+        }
+        case OBJ_THREAD: {
+            ObjThread* t = AS_THREAD(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Thread %s at %p>", t->isAlive ? "running" : "idle", (void*)t);
+            return buffer;
+        }
+        case OBJ_LOCK: {
+            ObjLock* l = AS_LOCK(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Lock %s at %p>", l->isLocked ? "locked" : "unlocked", (void*)l);
             return buffer;
         }
         default: {

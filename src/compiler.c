@@ -432,7 +432,11 @@ static void call(bool canAssign) {
 }
 
 static void dot(bool canAssign) {
-    consume(TOKEN_IDENTIFIER, "Expected property or method name after '.'.");
+    if (parser.current.type == TOKEN_IDENTIFIER || (parser.current.type >= TOKEN_AND && parser.current.type <= TOKEN_YIELD)) {
+        advance();
+    } else {
+        consume(TOKEN_IDENTIFIER, "Expected property or method name after '.'.");
+    }
     uint8_t name = identifierConstant(&parser.previous);
 
     if (canAssign && match(TOKEN_EQUAL)) {
@@ -514,6 +518,11 @@ static void string(bool canAssign) {
     const char* raw = parser.previous.start;
     int rawLen = parser.previous.length;
 
+    bool isRaw = (raw[0] == 'r' || raw[0] == 'R');
+    int offset = isRaw ? 1 : 0;
+    raw += offset;
+    rawLen -= offset;
+
     int quoteLen = 1;
     if (rawLen >= 6 && (raw[0] == raw[1] && raw[1] == raw[2])) {
         quoteLen = 3;
@@ -526,7 +535,7 @@ static void string(bool canAssign) {
     int outLen = 0;
 
     for (int i = 0; i < contentLen; i++) {
-        if (content[i] == '\\' && i + 1 < contentLen) {
+        if (!isRaw && content[i] == '\\' && i + 1 < contentLen) {
             i++;
             switch (content[i]) {
                 case 'n': buffer[outLen++] = '\n'; break;
