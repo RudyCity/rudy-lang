@@ -1,0 +1,2 @@
+Line 1: Written inside context manager block.
+Line 2: Rudy guarantees file closure automatically.

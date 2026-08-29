@@ -79,6 +79,13 @@ const char* tokenTypeToString(TokenType type) {
 }
 
 void initLexer(const char* source) {
+    // Skip UTF-8 BOM if present
+    if ((unsigned char)source[0] == 0xEF &&
+        (unsigned char)source[1] == 0xBB &&
+        (unsigned char)source[2] == 0xBF) {
+        source += 3;
+    }
+
     lexer.start = source;
     lexer.current = source;
     lexer.line = 1;
