@@ -1035,6 +1035,22 @@ InterpretResult run(void) {
                 break;
             }
 
+            case OP_UNPACK: {
+                uint8_t count = READ_BYTE();
+                Value val = pop();
+                if (!IS_LIST(val)) {
+                    RUNTIME_ERROR("TypeError: cannot unpack non-iterable object.");
+                }
+                ObjList* list = AS_LIST(val);
+                if (list->items.count < count) {
+                    RUNTIME_ERROR("ValueError: not enough values to unpack (expected %d, got %d).", (int)count, list->items.count);
+                }
+                for (int i = (int)count - 1; i >= 0; i--) {
+                    push(list->items.values[i]);
+                }
+                break;
+            }
+
             case OP_CALL_METHOD: {
                 ObjString* name = READ_STRING();
                 int argCount = READ_BYTE();

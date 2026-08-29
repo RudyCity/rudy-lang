@@ -1,0 +1,27 @@
+# Example 18: Anonymous Lambdas & Function Decorators in Rudy v4.0
+
+print("=== Anonymous Lambda Expressions ===")
+square = lambda x: x * x
+add = lambda a, b: a + b
+greet = lambda name: f"Hello, {name}!"
+
+print("square(8) =", square(8))
+print("add(25, 75) =", add(25, 75))
+print(greet("Rudy"))
+
+print("\n=== Function Decorators (@decorator) ===")
+
+def announce(func):
+    def wrapper(x):
+        print(f"[LOG] Executing function with argument: {x}")
+        res = func(x)
+        print(f"[LOG] Result produced: {res}")
+        return res
+    return wrapper
+
+@announce
+def cube(n):
+    return n * n * n
+
+result = cube(4)
+print("Final result from decorated function:", result)

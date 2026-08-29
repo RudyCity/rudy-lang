@@ -277,8 +277,94 @@ static void testBytecodeSerialization(void) {
     printf("Passed!\n\n");
 }
 
+static void testContextManagersWith(void) {
+    printf("Running Context Managers (with statement) test...\n");
+    const char* code =
+        "with open('test_with.tmp', 'w') as f:\n"
+        "    f.write('hello with')\n"
+        "\n"
+        "with open('test_with.tmp', 'r') as f:\n"
+        "    content = f.read()\n"
+        "    print('With content:', content)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("With Statement Test failed with error code %d\n", res);
+        exit(1);
+    }
+    remove("test_with.tmp");
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testLambdasAndDecorators(void) {
+    printf("Running Lambdas and Decorators test...\n");
+    const char* code =
+        "sq = lambda x: x * x\n"
+        "print('sq(9) =', sq(9))\n"
+        "\n"
+        "def wrap(f):\n"
+        "    def inner(x):\n"
+        "        return f(x) + 10\n"
+        "    return inner\n"
+        "\n"
+        "@wrap\n"
+        "def double_it(n):\n"
+        "    return n * 2\n"
+        "\n"
+        "print('double_it(5) decorated =', double_it(5))\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Lambdas & Decorators Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testRandomAndHashlib(void) {
+    printf("Running Random and Hashlib test...\n");
+    const char* code =
+        "import random\n"
+        "import hashlib\n"
+        "r = random.randint(1, 10)\n"
+        "print('Random randint:', r)\n"
+        "h = hashlib.sha256('hello')\n"
+        "print('SHA256(hello):', h)\n"
+        "m = hashlib.md5('hello')\n"
+        "print('MD5(hello):', m)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Random & Hashlib Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMultiAssignment(void) {
+    printf("Running Multi-Assignment & Unpacking test...\n");
+    const char* code =
+        "a, b = 10, 20\n"
+        "print('a =', a, 'b =', b)\n"
+        "a, b = b, a\n"
+        "print('after swap: a =', a, 'b =', b)\n"
+        "x, y, z = [1, 2, 3]\n"
+        "print('x, y, z =', x, y, z)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Multi-Assignment Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
-    printf("=== RUDY LANG v3.0.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v4.0.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -292,6 +378,10 @@ int main(void) {
     testPatternMatching();
     testFromImport();
     testBytecodeSerialization();
-    printf("ALL 13 TEST SUITES PASSED SUCCESSFULLY!\n");
+    testContextManagersWith();
+    testLambdasAndDecorators();
+    testRandomAndHashlib();
+    testMultiAssignment();
+    printf("ALL 17 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

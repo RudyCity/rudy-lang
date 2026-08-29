@@ -1,0 +1,34 @@
+# Example 17: Context Managers (with statement) in Rudy v4.0
+
+print("=== Built-in File Context Manager (Auto-Close) ===")
+# Writing file with 'with'
+with open("test_with_output.txt", "w") as f:
+    f.write("Line 1: Written inside context manager block.\n")
+    f.write("Line 2: Rudy guarantees file closure automatically.\n")
+
+print("File written and closed safely via 'with' block!")
+
+# Reading file with 'with'
+with open("test_with_output.txt", "r") as f:
+    content = f.read()
+    print("\nRead from context manager:\n" + content)
+
+class DatabaseSession:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print(f"Opening Database Session: {self.name}")
+        return self
+
+    def __exit__(self):
+        print(f"Closed Database Session: {self.name} safely!")
+
+    def query(self, sql):
+        print(f"Executing query: '{sql}' on session {self.name}")
+
+print("=== Custom Class Context Manager ===")
+with DatabaseSession("Production-DB") as db:
+    db.query("SELECT * FROM users WHERE active = 1")
+
+print("Context manager demonstration complete!")

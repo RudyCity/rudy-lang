@@ -159,7 +159,12 @@ static TokenType checkKeyword(int start, int length, const char* rest, TokenType
 
 static TokenType identifierType(void) {
     switch (lexer.start[0]) {
-        case 'a': return checkKeyword(1, 2, "nd", TOKEN_AND);
+        case 'a':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'n') return checkKeyword(2, 1, "d", TOKEN_AND);
+                if (lexer.start[1] == 's') return checkKeyword(2, 0, "", TOKEN_AS);
+            }
+            break;
         case 'b': return checkKeyword(1, 4, "reak", TOKEN_BREAK);
         case 'c':
             if (lexer.current - lexer.start > 1) {
@@ -202,6 +207,7 @@ static TokenType identifierType(void) {
                 }
             }
             break;
+        case 'l': return checkKeyword(1, 5, "ambda", TOKEN_LAMBDA);
         case 'm': return checkKeyword(1, 4, "atch", TOKEN_MATCH);
         case 'N': return checkKeyword(1, 3, "one", TOKEN_NONE);
         case 'n':
@@ -228,7 +234,12 @@ static TokenType identifierType(void) {
                 }
             }
             break;
-        case 'w': return checkKeyword(1, 4, "hile", TOKEN_WHILE);
+        case 'w':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'h') return checkKeyword(2, 3, "ile", TOKEN_WHILE);
+                if (lexer.start[1] == 'i') return checkKeyword(2, 2, "th", TOKEN_WITH);
+            }
+            break;
         case 'y': return checkKeyword(1, 4, "ield", TOKEN_YIELD);
     }
 

@@ -53,6 +53,67 @@ void runFile(const char* path) {
     if (result == INTERPRET_RUNTIME_ERROR) exit(70);
 }
 
+bool checkAndRunEmbeddedPayload(const char* exePath) {
+    FILE* file = fopen(exePath, "rb");
+    if (file == NULL) return false;
+
+    if (fseek(file, -16, SEEK_END) != 0) {
+        fclose(file);
+        return false;
+    }
+
+    uint64_t payloadSize = 0;
+    char magic[8];
+    if (fread(&payloadSize, sizeof(uint64_t), 1, file) != 1 ||
+        fread(magic, 1, 8, file) != 8) {
+        fclose(file);
+        return false;
+    }
+
+    if (memcmp(magic, "RDYCTAIL", 8) != 0 || payloadSize == 0) {
+        fclose(file);
+        return false;
+    }
+
+    long offset = -(16 + (long)payloadSize);
+    if (fseek(file, offset, SEEK_END) != 0) {
+        fclose(file);
+        return false;
+    }
+
+    char* buffer = (char*)malloc((size_t)payloadSize);
+    if (buffer == NULL || fread(buffer, 1, (size_t)payloadSize, file) != payloadSize) {
+        if (buffer) free(buffer);
+        fclose(file);
+        return false;
+    }
+    fclose(file);
+
+    char tempPath[512];
+    snprintf(tempPath, sizeof(tempPath), "_app_payload.tmp");
+    FILE* tempFile = fopen(tempPath, "wb");
+    if (tempFile != NULL) {
+        fwrite(buffer, 1, (size_t)payloadSize, tempFile);
+        fclose(tempFile);
+    }
+    free(buffer);
+
+    ObjFunction* func = newFunction();
+    if (deserializeChunk(&func->chunk, tempPath)) {
+        remove(tempPath);
+        push(OBJ_VAL(func));
+        ObjClosure* closure = newClosure(func);
+        pop();
+        push(OBJ_VAL(closure));
+        vmCall(closure, 0);
+        InterpretResult result = run();
+        if (result == INTERPRET_RUNTIME_ERROR) exit(70);
+        return true;
+    }
+    remove(tempPath);
+    return false;
+}
+
 void runString(const char* source) {
     InterpretResult result = interpret(source);
     if (result == INTERPRET_COMPILE_ERROR) exit(65);

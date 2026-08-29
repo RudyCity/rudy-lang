@@ -943,6 +943,37 @@ static void or_(bool canAssign) {
     patchJump(elseJump);
 }
 
+static void lambdaExpression(bool canAssign) {
+    (void)canAssign;
+    Compiler compiler;
+    initCompiler(&compiler, TYPE_FUNCTION);
+    beginScope();
+
+    if (!check(TOKEN_COLON)) {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected parameter name in lambda.");
+            current->function->arity++;
+            if (current->function->arity > 255) {
+                errorAtCurrent("Can't have more than 255 parameters.");
+            }
+            declareVariable(&parser.previous);
+            markInitialized();
+        } while (match(TOKEN_COMMA));
+    }
+    consume(TOKEN_COLON, "Expected ':' after lambda parameters.");
+
+    expression();
+    emitByte(OP_RETURN);
+
+    ObjFunction* fn = endCompiler();
+    emitBytes(OP_CLOSURE, makeConstant(OBJ_VAL(fn)));
+
+    for (int i = 0; i < fn->upvalueCount; i++) {
+        emitByte(compiler.upvalues[i].isLocal ? 1 : 0);
+        emitByte(compiler.upvalues[i].index);
+    }
+}
+
 ParseRule rules[] = {
     [TOKEN_LPAREN]        = {grouping, call,   PREC_CALL},
     [TOKEN_RPAREN]        = {NULL,     NULL,   PREC_NONE},
@@ -979,6 +1010,7 @@ ParseRule rules[] = {
     [TOKEN_INT]           = {number,   NULL,   PREC_NONE},
     [TOKEN_FLOAT]         = {number,   NULL,   PREC_NONE},
     [TOKEN_AND]           = {NULL,     and_,   PREC_AND},
+    [TOKEN_AS]            = {NULL,     NULL,   PREC_NONE},
     [TOKEN_BREAK]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CASE]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
@@ -996,6 +1028,7 @@ ParseRule rules[] = {
     [TOKEN_IMPORT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IN]            = {NULL,     binary, PREC_COMPARISON},
     [TOKEN_IS]            = {NULL,     binary, PREC_EQUALITY},
+    [TOKEN_LAMBDA]        = {lambdaExpression, NULL, PREC_NONE},
     [TOKEN_MATCH]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NONE]          = {literal,  NULL,   PREC_NONE},
     [TOKEN_NOT]           = {unary,    NULL,   PREC_UNARY},
@@ -1007,6 +1040,7 @@ ParseRule rules[] = {
     [TOKEN_TRUE]          = {literal,  NULL,   PREC_NONE},
     [TOKEN_TRY]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_WITH]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_YIELD]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NEWLINE]       = {NULL,     NULL,   PREC_NONE},
     [TOKEN_INDENT]        = {NULL,     NULL,   PREC_NONE},
@@ -1666,12 +1700,174 @@ static void synchronize(void) {
     }
 }
 
+static void withStatement(void) {
+    beginScope();
+
+    // 1. Evaluate context manager expression
+    expression();
+    Token hiddenCtx = {.start = "", .length = 0};
+    addLocal(hiddenCtx);
+    markInitialized();
+    int ctxSlot = current->localCount - 1;
+
+    // 2. Call ctx.__enter__()
+    emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
+    Token enterTok = {.start = "__enter__", .length = 9};
+    uint8_t enterMethod = identifierConstant(&enterTok);
+    emitBytes(OP_INVOKE, enterMethod);
+    emitByte(0);
+
+    // 3. Optional 'as var'
+    if (match(TOKEN_AS)) {
+        consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
+        addLocal(parser.previous);
+        markInitialized();
+    } else {
+        emitByte(OP_POP);
+    }
+
+    consume(TOKEN_COLON, "Expected ':' after with statement.");
+
+    // 4. Try block
+    int tryJump = emitJump(OP_TRY);
+
+    beginScope();
+    block();
+    endScope();
+
+    // 5. Normal completion
+    emitByte(OP_POP_TRY);
+    emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
+    Token exitTok = {.start = "__exit__", .length = 8};
+    uint8_t exitMethod = identifierConstant(&exitTok);
+    emitBytes(OP_INVOKE, exitMethod);
+    emitByte(0);
+    emitByte(OP_POP);
+
+    int normalDoneJump = emitJump(OP_JUMP);
+
+    // 6. Exception catch
+    patchJump(tryJump);
+    emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
+    emitBytes(OP_INVOKE, exitMethod);
+    emitByte(0);
+    emitByte(OP_POP);
+    emitByte(OP_RAISE);
+
+    patchJump(normalDoneJump);
+    endScope();
+}
+
+static bool isMultiAssignment(void) {
+    if (parser.current.type != TOKEN_IDENTIFIER && parser.current.type != TOKEN_LBRACKET) return false;
+    Lexer savedLex = lexer;
+    Token savedCurr = parser.current;
+    Token savedPrev = parser.previous;
+
+    bool hasComma = false;
+    bool hasEqual = false;
+    Token tok;
+    while ((tok = scanToken()).type != TOKEN_EOF && tok.type != TOKEN_NEWLINE && tok.type != TOKEN_COLON) {
+        if (tok.type == TOKEN_COMMA) hasComma = true;
+        if (tok.type == TOKEN_EQUAL) {
+            hasEqual = true;
+            break;
+        }
+    }
+
+    lexer = savedLex;
+    parser.current = savedCurr;
+    parser.previous = savedPrev;
+    return hasComma && hasEqual;
+}
+
+static void multiAssignment(void) {
+    Token targets[32];
+    int targetCount = 0;
+
+    bool isBracketed = match(TOKEN_LBRACKET);
+    do {
+        consume(TOKEN_IDENTIFIER, "Expected variable name in assignment target.");
+        targets[targetCount++] = parser.previous;
+        if (targetCount >= 32) {
+            error("Cannot unpack more than 32 variables.");
+            break;
+        }
+    } while (match(TOKEN_COMMA));
+
+    if (isBracketed) {
+        consume(TOKEN_RBRACKET, "Expected ']' after targets.");
+    }
+
+    consume(TOKEN_EQUAL, "Expected '=' in assignment.");
+
+    // Parse RHS expressions
+    int rhsCount = 0;
+    do {
+        expression();
+        rhsCount++;
+    } while (match(TOKEN_COMMA));
+
+    if (rhsCount > 1) {
+        emitBytes(OP_BUILD_LIST, (uint8_t)rhsCount);
+    }
+
+    emitBytes(OP_UNPACK, (uint8_t)targetCount);
+
+    for (int i = 0; i < targetCount; i++) {
+        uint8_t varArg = 0;
+        bool isLocal = false;
+        parseVariable(&targets[i], &varArg, &isLocal);
+        if (isLocal) {
+            markInitialized();
+            emitBytes(OP_SET_LOCAL, varArg);
+        } else {
+            emitBytes(OP_SET_GLOBAL, varArg);
+        }
+        emitByte(OP_POP);
+    }
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
 static void statement(void) {
     if (match(TOKEN_NEWLINE)) {
         return;
     }
 
-    if (match(TOKEN_CLASS)) {
+    if (match(TOKEN_AT)) {
+        // Decorator syntax: @decorator
+        expression();
+        if (match(TOKEN_NEWLINE)) {}
+        consume(TOKEN_DEF, "Expected 'def' after decorator.");
+        consume(TOKEN_IDENTIFIER, "Expected function name.");
+        Token funcName = parser.previous;
+
+        uint8_t global = 0;
+        bool isLocal = false;
+        parseVariable(&funcName, &global, &isLocal);
+
+        if (isLocal) {
+            markInitialized();
+        }
+
+        function(TYPE_FUNCTION);
+
+        emitBytes(OP_CALL, 1);
+
+        if (isLocal) {
+            emitBytes(OP_SET_LOCAL, (uint8_t)(current->localCount - 1));
+            emitByte(OP_POP);
+        } else {
+            emitBytes(OP_DEFINE_GLOBAL, global);
+        }
+    } else if (match(TOKEN_WITH)) {
+        withStatement();
+    } else if (isMultiAssignment()) {
+        multiAssignment();
+    } else if (match(TOKEN_CLASS)) {
         classDeclaration();
     } else if (check(TOKEN_DEF)) {
         advance();

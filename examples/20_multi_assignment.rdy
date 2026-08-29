@@ -1,0 +1,17 @@
+# Example 20: Multiple Assignment & Sequence Unpacking in Rudy v4.0
+
+print("=== Multiple Variable Assignment ===")
+a, b = 100, 200
+print(f"a = {a}, b = {b}")
+
+# Swapping variables
+a, b = b, a
+print(f"After swap: a = {a}, b = {b}")
+
+print("\n=== Sequence / List Unpacking ===")
+coordinates = [12.5, 45.8]
+lat, lon = coordinates
+print(f"Latitude: {lat}, Longitude: {lon}")
+
+first, second, third = [10, 20, 30]
+print(f"first = {first}, second = {second}, third = {third}")

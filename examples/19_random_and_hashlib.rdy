@@ -1,0 +1,27 @@
+# Example 19: Random Number Generation & Cryptographic Hashing in Rudy v4.0
+
+import random
+import hashlib
+
+print("=== Standard Random Module ===")
+random.seed(42)
+
+print("Random float [0, 1):", random.random())
+print("Random integer [10, 50]:", random.randint(10, 50))
+
+fruits = ["Apple", "Banana", "Cherry", "Date", "Elderberry"]
+print("Original fruit list:", fruits)
+print("Random choice from list:", random.choice(fruits))
+
+cards = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+random.shuffle(cards)
+print("Shuffled cards:", cards)
+
+print("\n=== Standard Hashlib Module ===")
+data = "RudyLang-v4.0.0-Fast-Pure-C-Programming-Language"
+sha256_hash = hashlib.sha256(data)
+md5_hash = hashlib.md5(data)
+
+print("Input string:", data)
+print("SHA-256 Digest:", sha256_hash)
+print("MD5 Digest:    ", md5_hash)

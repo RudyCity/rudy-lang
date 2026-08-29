@@ -1,55 +1,58 @@
 # Rudy Programming Language (RudyLang)
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **F-strings**, **List Comprehensions**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules**, and **Tensor/GPU Acceleration**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`)**, **Tensor/GPU Acceleration**, and a **Standalone Binary Bundler**.
 
 ---
 
-## 🚀 Key Features of Rudy v3.0.0
+## 🚀 Key Features of Rudy v4.0.0
 
 ### 1. Significant Indentation & Pythonic Syntax
 - Code blocks delimited by indentation (`INDENT`, `DEDENT`, `NEWLINE`).
-- Colon (`:`) delimiter for block headers (`def`, `class`, `if`, `elif`, `else`, `while`, `for`, `try`, `except`, `match`, `case`).
-- Single-line comments using `#`.
+- Block headers: `def`, `class`, `if`, `elif`, `else`, `while`, `for`, `try`, `except`, `match`, `case`, `with`.
 
-### 2. Generators & Lazy Iterators
+### 2. Context Managers (`with` statement)
+- Syntax: `with open("file.txt", "w") as f:` or `with Lock() as l:`.
+- Automatically calls `__enter__()` on enter and guarantees `__exit__()` on normal exit or runtime exceptions.
+
+### 3. Anonymous Lambdas & Function Decorators
+- Lambda expressions: `square = lambda x: x * x`
+- Function decorators: `@log_call` directly preceding `def` declarations.
+
+### 4. Multiple Assignment & Sequence Unpacking
+- Tuple/List unpacking: `a, b = 10, 20`, `x, y, z = [1, 2, 3]`, `a, b = b, a`.
+
+### 5. Generators & Lazy Iterators
 - `yield <expr>` and `next(generator)` built-in function.
-- `ObjGenerator` objects capturing instruction pointers and local frame slots for infinite streams and data pipelines.
+- `ObjGenerator` objects capturing instruction pointers and local frame slots for infinite streams and lazy data pipelines.
 
-### 3. Structural Pattern Matching
+### 6. Structural Pattern Matching
 - `match <expr>:` and `case <pattern>:` with integer, float, string, and wildcard fallback (`case _:`).
 
-### 4. Advanced Package & Module Imports
-- `from <module> import <sym1>, <sym2> as <alias>` for selective symbol importing.
-- Multi-file resolution, search paths, and module caching.
+### 7. Standalone Executable Bundler (`rudy build`)
+- Compile any `.rdy` script into a single, standalone `.exe` binary:
+  ```powershell
+  rudy build my_app.rdy -o my_app.exe
+  .\my_app.exe
+  ```
 
-### 5. C Foreign Function Interface (C-FFI)
+### 8. Standard Cryptography, Random & Utility Modules
+- `hashlib`: Pure C SHA-256 (`hashlib.sha256(data)`) and MD5 (`hashlib.md5(data)`).
+- `random`: `random.random()`, `random.randint(a, b)`, `random.choice(seq)`, `random.shuffle(list)`, `random.seed(s)`.
+- `time`: `time.sleep(seconds)`, `time.time()`, `time.clock()`.
+- `math`, `json`, `os`, `sys`.
+
+### 9. C Foreign Function Interface (C-FFI)
 - `import ffi`
-- Load native `.dll` (Windows) / `.so` (Linux) / `.dylib` (macOS) dynamically via `ffi.open(path)`.
-- Bind native functions (`ffi.bind(lib, "FuncName", "int")`) and call them (`ffi.call(func, ...)`).
+- Load `.dll` (Windows) / `.so` (Linux) / `.dylib` (macOS) via `ffi.open(path)`, `ffi.bind(lib, name, returnType)`, and `ffi.call(func, ...)`.
 
-### 6. Sockets & HTTP Networking Client
-- Cross-platform TCP sockets (`socket.create_connection`, `socket.send`, `socket.recv`, `socket.close`).
-- Native HTTP client (`http.get(url)`, `http.post(url, body)`) returning response dictionaries (`status`, `body`, `ok`).
+### 10. Sockets & HTTP Networking Client
+- Cross-platform TCP sockets (`socket` module) and HTTP/1.1 client (`http.get`, `http.post`).
 
-### 7. Object-Oriented Programming (OOP)
-- **Class Declarations**: `class Dog(Animal): ...`
-- **Constructor & Methods**: `def __init__(self, name): ...` and `def speak(self): ...`
-- **Single Inheritance & Polymorphism**: Method overriding and automatic base method resolution.
-- **Dynamic Instance Properties**: `dog.age = 3`, `print(dog.color)`.
+### 11. Object-Oriented Programming (OOP)
+- Classes, constructor `__init__(self, ...)`, single inheritance, polymorphic methods, and dynamic instance attributes.
 
-### 8. Bytecode Compiler & Serialization (`.rdyc`)
-- Fast binary chunk compiler (`rudy -c script.rdy` -> `script.rdyc`).
-- Instant script execution directly from binary bytecode chunks (`rudy script.rdyc`) in `< 1 ms`.
-
-### 9. Built-in Bytecode & Memory Profiler
-- CLI flag `rudy --profile <script.rdy>`.
-- Displays opcode execution counts, instruction heatmaps, memory allocations, and GC cycles.
-
-### 10. Tensor & GPU Acceleration Engine
-- **Multi-dimensional Tensors**: `tensor.from_list([[1, 2], [3, 4]])`, `tensor.zeros([3, 3])`, `tensor.ones([2, 4])`, `tensor.randn([4, 4])`.
-- **Fast Matrix Multiplication**: Cache-blocked 2D GEMM via `@` operator (`A @ B`).
-- **Element-wise Arithmetic**: `A + B`, `A - B`, `A * B`, `A / B`.
-- **Reductions & Operations**: `A.sum()`, `A.mean()`, `A.max()`, `A.min()`, `A.transpose()`.
+### 12. Tensor & Matrix Acceleration Engine
+- Multi-dimensional tensors (`ObjTensor`), cache-blocked 2D GEMM via `@` operator (`A @ B`), element-wise arithmetic, and fast reductions (`.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()`).
 
 ---
 
@@ -61,15 +64,17 @@ rudy-lang\
 ├── README.md                   # Full language documentation
 ├── CHANGELOG.md                # Release version history
 ├── AGENTS.md                   # Development standard & workflow
+├── editors\
+│   └── vscode-rudy\            # VS Code syntax highlighting extension package
 ├── include\
 │   └── rudy\
-│       ├── common.h            # Global types, memory macros, platform definitions
+│       ├── common.h            # Global types, memory macros, platform definitions (v4.0.0)
 │       ├── token.h             # Token definitions and types
 │       ├── lexer.h             # Indentation-aware lexer / tokenizer
 │       ├── opcode.h            # Virtual machine opcode instructions
 │       ├── chunk.h             # Instruction array, constants pool, .rdyc serialization
 │       ├── value.h             # Dynamic value representation (Tagged Union)
-│       ├── object.h            # Heap objects (String, List, Dict, Function, Closure, Class, Tensor, Generator, FFI)
+│       ├── object.h            # Heap objects (String, List, Dict, Function, Class, Tensor, Generator, FFI)
 │       ├── table.h             # Hash table for string interning and global symbols
 │       ├── memory.h            # Mark-and-Sweep Garbage Collector (GC)
 │       ├── compiler.h          # Pratt expression parser & AST bytecode compiler
@@ -91,7 +96,7 @@ rudy-lang\
 ├── examples\
 │   ├── 01_hello.rdy                   # Variables, data types, arithmetic operations
 │   ├── 02_control_flow.rdy            # if/elif/else, while, for in range, break/continue
-│   ├── 03_functions.rdy               # def, return, recursion (Fibonacci/Factorial), closures
+│   ├── 03_functions.rdy               # def, return, recursion, closures
 │   ├── 04_data_structures.rdy         # Lists, dictionaries, slicing, methods
 │   ├── 05_file_io.rdy                 # Reading and writing files
 │   ├── 06_algorithms.rdy              # Bubble sort, binary search, prime sieve
@@ -104,9 +109,13 @@ rudy-lang\
 │   ├── 13_pattern_matching.rdy        # Structural pattern matching (match / case)
 │   ├── 14_c_ffi.rdy                   # Dynamic C-FFI library loading and binding
 │   ├── 15_networking_http.rdy         # Socket networking and HTTP client GET requests
-│   └── 16_bytecode_cache.rdy          # from...import and .rdyc binary execution
+│   ├── 16_bytecode_cache.rdy          # from...import and .rdyc binary execution
+│   ├── 17_context_managers_with.rdy   # with statement and resource cleanup
+│   ├── 18_lambdas_and_decorators.rdy  # Anonymous lambdas & @decorator wrappers
+│   ├── 19_random_and_hashlib.rdy      # random PRNG & hashlib SHA256/MD5
+│   └── 20_multi_assignment.rdy        # a, b = 1, 2 unpacking
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (13 test suites)
+    └── test_runner.c                  # Automated unit test suite (17 test suites)
 ```
 
 ---
@@ -122,23 +131,14 @@ cmake -B build ; cmake --build build --config Release
 ```powershell
 .\build\Release\rudy.exe
 ```
-```
-Rudy 3.0.0 (Windows x64)
-Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.
 
->>> name = "Rudy"
->>> print(f"Hello, {name} v3.0!")
-Hello, Rudy v3.0!
->>> exit()
-```
-
-### 3. Compiling to Bytecode (.rdyc)
+### 3. Compiling Standalone Executable (.exe)
 ```powershell
-.\build\Release\rudy.exe -c examples\16_bytecode_cache.rdy
-.\build\Release\rudy.exe examples\16_bytecode_cache.rdyc
+.\build\Release\rudy.exe build examples\19_random_and_hashlib.rdy -o my_app.exe
+.\my_app.exe
 ```
 
-### 4. Running with Profiler Telemetry
+### 4. Running Bytecode Profiler
 ```powershell
 .\build\Release\rudy.exe --profile examples\06_algorithms.rdy
 ```
@@ -150,50 +150,41 @@ Hello, Rudy v3.0!
 
 ---
 
-## ⚡ Rudy Code Examples
+## ⚡ Rudy Code Quick Reference
 
-### 1. Generators (`yield` / `next`)
+### 1. Context Managers (`with`)
 ```python
-def count_up_to(limit):
-    n = 1
-    while n <= limit:
-        yield n
-        n += 1
-
-gen = count_up_to(3)
-print(next(gen))  # 1
-print(next(gen))  # 2
-print(next(gen))  # 3
+with open("data.txt", "w") as f:
+    f.write("Safe I/O in RudyLang!")
 ```
 
-### 2. Structural Pattern Matching
+### 2. Lambdas & Decorators
 ```python
-match status:
-    case 200:
-        print("OK")
-    case 404:
-        print("Not Found")
-    case _:
-        print("Other Status")
+def logged(fn):
+    def wrapper(x):
+        print("Calling function with:", x)
+        return fn(x)
+    return wrapper
+
+@logged
+def compute(n):
+    return (lambda a: a * 2)(n)
 ```
 
-### 3. C Foreign Function Interface (C-FFI)
+### 3. Multiple Assignment
 ```python
-import ffi
-
-kernel32 = ffi.open("kernel32.dll")
-get_ticks = ffi.bind(kernel32, "GetTickCount", "int")
-ticks = ffi.call(get_ticks)
-print("System Uptime (ms):", ticks)
+a, b = 10, 20
+a, b = b, a
+print(a, b) # 20, 10
 ```
 
-### 4. Sockets & HTTP Client
+### 4. Cryptography & Random
 ```python
-import http
+import hashlib
+import random
 
-response = http.get("http://example.com/")
-print("Status:", response["status"])
-print("Body Length:", len(response["body"]))
+secret = hashlib.sha256("my_password")
+pin = random.randint(1000, 9999)
 ```
 
 ---

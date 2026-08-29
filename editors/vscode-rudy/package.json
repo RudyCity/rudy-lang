@@ -1,0 +1,31 @@
+{
+  "name": "vscode-rudy",
+  "displayName": "Rudy Language Support",
+  "description": "Rich syntax highlighting, snippets, and language configuration for RudyLang (.rdy)",
+  "version": "4.0.0",
+  "publisher": "RudyCity",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "rudy",
+        "aliases": ["Rudy", "rudy", "RudyLang"],
+        "extensions": [".rdy", ".rdyc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rudy",
+        "scopeName": "source.rudy",
+        "path": "./syntaxes/rudy.tmLanguage.json"
+      }
+    ]
+  }
+}
