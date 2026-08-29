@@ -42,3 +42,8 @@ add_executable(rudy_test
     src/repl.c
     tests/test_runner.c
 )
+
+if(WIN32)
+    target_link_libraries(rudy ws2_32)
+    target_link_libraries(rudy_test ws2_32)
+endif()

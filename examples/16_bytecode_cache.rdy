@@ -1,0 +1,10 @@
+# Example 16: Bytecode Compilation & Selective Imports in Rudy v3.0
+
+from math import pi, sqrt, pow
+
+print("=== Selective Symbol Import with from...import ===")
+print("PI Constant from math:", pi)
+print("sqrt(256) via selective import:", sqrt(256))
+print("pow(3, 4) via selective import:", pow(3, 4))
+
+print("\n=== Bytecode Execution Complete ===")

@@ -1,0 +1,35 @@
+# Example 13: Structural Pattern Matching (match / case) in Rudy v3.0
+
+def evaluate_status(code):
+    match code:
+        case 200:
+            print("Status 200: OK (Success)")
+        case 301:
+            print("Status 301: Moved Permanently")
+        case 404:
+            print("Status 404: Not Found")
+        case 500:
+            print("Status 500: Internal Server Error")
+        case _:
+            print("Status", code, ": Unrecognized HTTP Status Code")
+
+print("=== Pattern Matching on Numbers ===")
+evaluate_status(200)
+evaluate_status(404)
+evaluate_status(418)
+
+def classify_command(cmd):
+    match cmd:
+        case "start":
+            print("Action: System Started")
+        case "stop":
+            print("Action: System Stopped")
+        case "restart":
+            print("Action: System Restarting")
+        case _:
+            print("Action: Unknown Command")
+
+print("\n=== Pattern Matching on Strings ===")
+classify_command("start")
+classify_command("restart")
+classify_command("pause")

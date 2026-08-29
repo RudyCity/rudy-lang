@@ -41,6 +41,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_FLOAT: return "float";
         case TOKEN_AND: return "and";
         case TOKEN_BREAK: return "break";
+        case TOKEN_CASE: return "case";
         case TOKEN_CLASS: return "class";
         case TOKEN_CONTINUE: return "continue";
         case TOKEN_DEF: return "def";
@@ -50,11 +51,13 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_FALSE: return "False";
         case TOKEN_FINALLY: return "finally";
         case TOKEN_FOR: return "for";
+        case TOKEN_FROM: return "from";
         case TOKEN_GLOBAL: return "global";
         case TOKEN_IF: return "if";
         case TOKEN_IMPORT: return "import";
         case TOKEN_IN: return "in";
         case TOKEN_IS: return "is";
+        case TOKEN_MATCH: return "match";
         case TOKEN_NONE: return "None";
         case TOKEN_NOT: return "not";
         case TOKEN_OR: return "or";
@@ -65,6 +68,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_TRUE: return "True";
         case TOKEN_TRY: return "try";
         case TOKEN_WHILE: return "while";
+        case TOKEN_YIELD: return "yield";
         case TOKEN_NEWLINE: return "NEWLINE";
         case TOKEN_INDENT: return "INDENT";
         case TOKEN_DEDENT: return "DEDENT";
@@ -159,6 +163,7 @@ static TokenType identifierType(void) {
         case 'b': return checkKeyword(1, 4, "reak", TOKEN_BREAK);
         case 'c':
             if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'a') return checkKeyword(2, 2, "se", TOKEN_CASE);
                 if (lexer.start[1] == 'l') return checkKeyword(2, 3, "ass", TOKEN_CLASS);
                 if (lexer.start[1] == 'o') return checkKeyword(2, 6, "ntinue", TOKEN_CONTINUE);
             }
@@ -183,6 +188,7 @@ static TokenType identifierType(void) {
                 if (lexer.start[1] == 'a') return checkKeyword(2, 3, "lse", TOKEN_FALSE);
                 if (lexer.start[1] == 'i') return checkKeyword(2, 5, "nally", TOKEN_FINALLY);
                 if (lexer.start[1] == 'o') return checkKeyword(2, 1, "r", TOKEN_FOR);
+                if (lexer.start[1] == 'r') return checkKeyword(2, 2, "om", TOKEN_FROM);
             }
             break;
         case 'g': return checkKeyword(1, 5, "lobal", TOKEN_GLOBAL);
@@ -196,6 +202,7 @@ static TokenType identifierType(void) {
                 }
             }
             break;
+        case 'm': return checkKeyword(1, 4, "atch", TOKEN_MATCH);
         case 'N': return checkKeyword(1, 3, "one", TOKEN_NONE);
         case 'n':
             if (lexer.current - lexer.start > 1) {
@@ -222,6 +229,7 @@ static TokenType identifierType(void) {
             }
             break;
         case 'w': return checkKeyword(1, 4, "hile", TOKEN_WHILE);
+        case 'y': return checkKeyword(1, 4, "ield", TOKEN_YIELD);
     }
 
     return TOKEN_IDENTIFIER;

@@ -980,6 +980,7 @@ ParseRule rules[] = {
     [TOKEN_FLOAT]         = {number,   NULL,   PREC_NONE},
     [TOKEN_AND]           = {NULL,     and_,   PREC_AND},
     [TOKEN_BREAK]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_CASE]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CONTINUE]      = {NULL,     NULL,   PREC_NONE},
     [TOKEN_DEF]           = {NULL,     NULL,   PREC_NONE},
@@ -989,11 +990,13 @@ ParseRule rules[] = {
     [TOKEN_FALSE]         = {literal,  NULL,   PREC_NONE},
     [TOKEN_FINALLY]       = {NULL,     NULL,   PREC_NONE},
     [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_FROM]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_GLOBAL]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IMPORT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IN]            = {NULL,     binary, PREC_COMPARISON},
     [TOKEN_IS]            = {NULL,     binary, PREC_EQUALITY},
+    [TOKEN_MATCH]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NONE]          = {literal,  NULL,   PREC_NONE},
     [TOKEN_NOT]           = {unary,    NULL,   PREC_UNARY},
     [TOKEN_OR]            = {NULL,     or_,    PREC_OR},
@@ -1004,6 +1007,7 @@ ParseRule rules[] = {
     [TOKEN_TRUE]          = {literal,  NULL,   PREC_NONE},
     [TOKEN_TRY]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_YIELD]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NEWLINE]       = {NULL,     NULL,   PREC_NONE},
     [TOKEN_INDENT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_DEDENT]        = {NULL,     NULL,   PREC_NONE},
@@ -1541,6 +1545,102 @@ static void importStatement(void) {
     }
 }
 
+static void fromStatement(void) {
+    consume(TOKEN_FROM, "Expected 'from'.");
+    consume(TOKEN_IDENTIFIER, "Expected module name after 'from'.");
+    Token modName = parser.previous;
+    uint8_t modConst = identifierConstant(&modName);
+
+    consume(TOKEN_IMPORT, "Expected 'import' after module name.");
+
+    do {
+        consume(TOKEN_IDENTIFIER, "Expected symbol name to import.");
+        Token symName = parser.previous;
+        uint8_t symConst = identifierConstant(&symName);
+
+        Token aliasName = symName;
+        if (check(TOKEN_IDENTIFIER) && parser.current.length == 2 && memcmp(parser.current.start, "as", 2) == 0) {
+            advance(); // 'as'
+            consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
+            aliasName = parser.previous;
+        }
+
+        uint8_t aliasConst = identifierConstant(&aliasName);
+        emitBytes(OP_IMPORT_FROM, modConst);
+        emitBytes(symConst, aliasConst);
+    } while (match(TOKEN_COMMA));
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
+static void yieldStatement(void) {
+    consume(TOKEN_YIELD, "Expected 'yield'.");
+    current->function->isGenerator = true;
+
+    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
+        emitByte(OP_NONE);
+    } else {
+        expression();
+    }
+
+    emitByte(OP_YIELD);
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
+static void matchStatement(void) {
+    consume(TOKEN_MATCH, "Expected 'match'.");
+    expression(); // Target value on stack
+    consume(TOKEN_COLON, "Expected ':' after match expression.");
+    if (match(TOKEN_NEWLINE)) {}
+    consume(TOKEN_INDENT, "Expected indented block after match statement.");
+
+    int exitJumps[128];
+    int exitCount = 0;
+
+    while (match(TOKEN_CASE)) {
+        if (check(TOKEN_IDENTIFIER) && parser.current.length == 1 && parser.current.start[0] == '_') {
+            advance();
+            consume(TOKEN_COLON, "Expected ':' after '_'.");
+            beginScope();
+            block();
+            endScope();
+            exitJumps[exitCount++] = emitJump(OP_JUMP);
+        } else {
+            emitByte(OP_DUP); // Duplicate match target
+            expression();     // Pattern
+            emitByte(OP_EQUAL);
+
+            int nextCaseJump = emitJump(OP_JUMP_IF_FALSE);
+            emitByte(OP_POP); // Pop true condition
+
+            consume(TOKEN_COLON, "Expected ':' after case pattern.");
+            beginScope();
+            block();
+            endScope();
+
+            exitJumps[exitCount++] = emitJump(OP_JUMP);
+
+            patchJump(nextCaseJump);
+            emitByte(OP_POP); // Pop false condition
+        }
+
+        while (match(TOKEN_NEWLINE));
+    }
+
+    consume(TOKEN_DEDENT, "Expected unindent after match block.");
+
+    for (int i = 0; i < exitCount; i++) {
+        patchJump(exitJumps[i]);
+    }
+
+    emitByte(OP_POP); // Pop target value
+}
+
 static void synchronize(void) {
     parser.panicMode = false;
 
@@ -1556,6 +1656,7 @@ static void synchronize(void) {
             case TOKEN_RETURN:
             case TOKEN_IMPORT:
             case TOKEN_TRY:
+            case TOKEN_MATCH:
                 return;
             default:
                 ;
@@ -1585,6 +1686,10 @@ static void statement(void) {
         tryStatement();
     } else if (match(TOKEN_RAISE)) {
         raiseStatement();
+    } else if (check(TOKEN_MATCH)) {
+        matchStatement();
+    } else if (check(TOKEN_YIELD)) {
+        yieldStatement();
     } else if (check(TOKEN_BREAK)) {
         breakStatement();
     } else if (check(TOKEN_CONTINUE)) {
@@ -1593,6 +1698,8 @@ static void statement(void) {
         returnStatement();
     } else if (check(TOKEN_PASS)) {
         passStatement();
+    } else if (check(TOKEN_FROM)) {
+        fromStatement();
     } else if (check(TOKEN_IMPORT)) {
         importStatement();
     } else {

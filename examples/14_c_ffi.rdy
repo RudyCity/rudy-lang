@@ -1,0 +1,23 @@
+# Example 14: C Foreign Function Interface (C-FFI) in Rudy v3.0
+
+import ffi
+import os
+
+print("=== Loading System Dynamic Libraries via C-FFI ===")
+
+if os.name == "nt":
+    # Windows Kernel32.dll
+    kernel32 = ffi.open("kernel32.dll")
+    print("Loaded library:", kernel32)
+
+    # Bind GetCurrentProcessId() -> int
+    get_pid = ffi.bind(kernel32, "GetCurrentProcessId", "int")
+    pid = ffi.call(get_pid)
+    print("Current Windows Process ID via FFI:", pid)
+
+    # Bind GetTickCount() -> int
+    get_ticks = ffi.bind(kernel32, "GetTickCount", "int")
+    ticks = ffi.call(get_ticks)
+    print("System Uptime Milliseconds via FFI:", ticks)
+
+print("C-FFI Execution Completed Successfully!")

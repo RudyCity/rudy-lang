@@ -1,4 +1,5 @@
 #include "rudy/common.h"
+#include "rudy/compiler.h"
 #include "rudy/vm.h"
 
 static void testBasic(void) {
@@ -103,7 +104,7 @@ static void testFStringsAndComprehensions(void) {
     printf("Running F-Strings & Comprehensions test...\n");
     const char* code =
         "name = 'Rudy'\n"
-        "ver = 2\n"
+        "ver = 3\n"
         "msg = f'Language: {name} v{ver}.0'\n"
         "print(msg)\n"
         "nums = [1, 2, 3, 4]\n"
@@ -174,8 +175,110 @@ static void testTensorEngine(void) {
     printf("Passed!\n\n");
 }
 
+static void testGenerators(void) {
+    printf("Running Generators (yield / next) test...\n");
+    const char* code =
+        "def counter():\n"
+        "    yield 10\n"
+        "    yield 20\n"
+        "    yield 30\n"
+        "\n"
+        "g = counter()\n"
+        "print('Yield 1:', next(g))\n"
+        "print('Yield 2:', next(g))\n"
+        "print('Yield 3:', next(g))\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Generators Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPatternMatching(void) {
+    printf("Running Pattern Matching (match / case) test...\n");
+    const char* code =
+        "def test_match(val):\n"
+        "    match val:\n"
+        "        case 100:\n"
+        "            print('Matched 100')\n"
+        "        case 200:\n"
+        "            print('Matched 200')\n"
+        "        case _:\n"
+        "            print('Wildcard match')\n"
+        "\n"
+        "test_match(100)\n"
+        "test_match(200)\n"
+        "test_match(999)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Pattern Matching Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testFromImport(void) {
+    printf("Running Selective Imports (from ... import ...) test...\n");
+    const char* code =
+        "from math import pi, sqrt\n"
+        "print('Imported PI:', pi)\n"
+        "print('Imported sqrt(64):', sqrt(64))\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("From Import Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testBytecodeSerialization(void) {
+    printf("Running Bytecode Serialization (.rdyc) test...\n");
+    initVM();
+    const char* code = "print('Hello from serialized bytecode chunk!')\n";
+    ObjFunction* func = compile(code);
+    if (func == NULL) {
+        printf("Compilation failed\n");
+        exit(1);
+    }
+
+    const char* tempFile = "test_chunk.rdyc";
+    bool serOk = serializeChunk(&func->chunk, tempFile);
+    if (!serOk) {
+        printf("Serialization failed\n");
+        exit(1);
+    }
+
+    ObjFunction* loadedFunc = newFunction();
+    bool deserOk = deserializeChunk(&loadedFunc->chunk, tempFile);
+    if (!deserOk) {
+        printf("Deserialization failed\n");
+        exit(1);
+    }
+
+    push(OBJ_VAL(loadedFunc));
+    ObjClosure* closure = newClosure(loadedFunc);
+    pop();
+    push(OBJ_VAL(closure));
+    vmCall(closure, 0);
+    InterpretResult res = run();
+    if (res != INTERPRET_OK) {
+        printf("Serialized chunk execution failed\n");
+        exit(1);
+    }
+    remove(tempFile);
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
-    printf("=== RUDY LANG TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v3.0.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -185,6 +288,10 @@ int main(void) {
     testExceptions();
     testStandardModules();
     testTensorEngine();
-    printf("ALL TESTS PASSED SUCCESSFULLY!\n");
+    testGenerators();
+    testPatternMatching();
+    testFromImport();
+    testBytecodeSerialization();
+    printf("ALL 13 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

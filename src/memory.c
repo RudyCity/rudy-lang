@@ -140,6 +140,21 @@ static void blackenObject(Obj* object) {
         }
         case OBJ_TENSOR:
             break;
+        case OBJ_GENERATOR: {
+            ObjGenerator* gen = (ObjGenerator*)object;
+            markObject((Obj*)gen->closure);
+            for (int i = 0; i < gen->slotCount; i++) {
+                markValue(gen->frameSlots[i]);
+            }
+            break;
+        }
+        case OBJ_FFI_LIB:
+            break;
+        case OBJ_FFI_FUNC: {
+            ObjFfiFunc* func = (ObjFfiFunc*)object;
+            markObject((Obj*)func->argTypes);
+            break;
+        }
     }
 }
 
@@ -249,6 +264,27 @@ static void freeObject(Obj* object) {
             FREE_ARRAY(int64_t, tensor->strides, tensor->ndim);
             FREE_ARRAY(double, tensor->data, tensor->totalElements > 0 ? tensor->totalElements : 1);
             FREE(ObjTensor, object);
+            break;
+        }
+        case OBJ_GENERATOR: {
+            ObjGenerator* gen = (ObjGenerator*)object;
+            if (gen->frameSlots) {
+                FREE_ARRAY(Value, gen->frameSlots, gen->slotCount);
+            }
+            FREE(ObjGenerator, object);
+            break;
+        }
+        case OBJ_FFI_LIB: {
+            ObjFfiLib* lib = (ObjFfiLib*)object;
+            if (lib->path) free(lib->path);
+            FREE(ObjFfiLib, object);
+            break;
+        }
+        case OBJ_FFI_FUNC: {
+            ObjFfiFunc* func = (ObjFfiFunc*)object;
+            if (func->name) free(func->name);
+            if (func->returnType) free(func->returnType);
+            FREE(ObjFfiFunc, object);
             break;
         }
     }

@@ -17,4 +17,7 @@ void freeChunk(Chunk* chunk);
 void writeChunk(Chunk* chunk, uint8_t byte, int line);
 int addConstant(Chunk* chunk, Value value);
 
+bool serializeChunk(Chunk* chunk, const char* filepath);
+bool deserializeChunk(Chunk* chunk, const char* filepath);
+
 #endif // RUDY_CHUNK_H

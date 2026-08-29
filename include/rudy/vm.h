@@ -42,6 +42,8 @@ typedef struct {
 
     size_t bytesAllocated;
     size_t nextGC;
+    size_t peakAllocated;
+    int gcCollections;
 
     Obj* objects;
     int grayCount;
@@ -52,6 +54,8 @@ typedef struct {
     ObjString* initString;
 
     bool isRepl;
+    bool isProfiling;
+    uint64_t opcodeCounts[256];
 } VM;
 
 extern VM vm;
@@ -59,12 +63,13 @@ extern VM vm;
 void initVM(void);
 void freeVM(void);
 InterpretResult interpret(const char* source);
+InterpretResult run(void);
+bool vmCall(ObjClosure* closure, int argCount);
 void push(Value value);
 Value pop(void);
 Value peek(int distance);
+void raiseException(Value exception);
 void runtimeError(const char* format, ...);
-void raiseException(Value exceptionVal);
-void defineNative(const char* name, NativeFn function, int arity);
-void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity);
+void printProfileSummary(void);
 
 #endif // RUDY_VM_H

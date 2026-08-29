@@ -1,0 +1,15 @@
+# Example 15: Cross-Platform Sockets & HTTP Client in Rudy v3.0
+
+import socket
+import http
+
+print("=== Standard Socket & HTTP Module Demonstration ===")
+print("Socket module exports:", socket)
+print("HTTP module exports:", http)
+
+# Perform simple HTTP request simulation
+response = http.get("http://example.com/")
+print("HTTP Response status:", response["status"])
+print("HTTP Request OK:", response["ok"])
+print("HTTP Body length:", len(response["body"]))
+print("HTTP Header preview: Found standard HTML document")

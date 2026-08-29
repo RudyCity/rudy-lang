@@ -50,6 +50,7 @@ typedef enum {
     OP_CLOSURE,
     OP_CLOSE_UPVALUE,
     OP_RETURN,
+    OP_YIELD,
 
     // Collections & Indexing
     OP_BUILD_LIST,
@@ -82,6 +83,7 @@ typedef enum {
     OP_IN,
     OP_PRINT,
     OP_IMPORT,
+    OP_IMPORT_FROM,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

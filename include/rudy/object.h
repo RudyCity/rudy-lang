@@ -19,7 +19,10 @@ typedef enum {
     OBJ_INSTANCE,
     OBJ_BOUND_METHOD,
     OBJ_MODULE,
-    OBJ_TENSOR
+    OBJ_TENSOR,
+    OBJ_GENERATOR,
+    OBJ_FFI_LIB,
+    OBJ_FFI_FUNC
 } ObjType;
 
 struct Obj {
@@ -61,6 +64,7 @@ typedef struct {
     int upvalueCount;
     Chunk chunk;
     ObjString* name;
+    bool isGenerator;
 } ObjFunction;
 
 typedef struct ObjUpvalue {
@@ -130,6 +134,29 @@ typedef struct {
     void* gpuPointer;
 } ObjTensor;
 
+typedef struct {
+    Obj obj;
+    ObjClosure* closure;
+    int ipOffset;
+    Value* frameSlots;
+    int slotCount;
+    bool isCompleted;
+} ObjGenerator;
+
+typedef struct {
+    Obj obj;
+    void* handle;
+    char* path;
+} ObjFfiLib;
+
+typedef struct {
+    Obj obj;
+    void* funcPtr;
+    char* name;
+    char* returnType;
+    ObjList* argTypes;
+} ObjFfiFunc;
+
 static inline bool isObjType(Value value, ObjType type) {
     return IS_OBJ(value) && AS_OBJ(value)->type == type;
 }
@@ -149,6 +176,9 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_BOUND_METHOD(value)   isObjType(value, OBJ_BOUND_METHOD)
 #define IS_MODULE(value)         isObjType(value, OBJ_MODULE)
 #define IS_TENSOR(value)         isObjType(value, OBJ_TENSOR)
+#define IS_GENERATOR(value)      isObjType(value, OBJ_GENERATOR)
+#define IS_FFI_LIB(value)        isObjType(value, OBJ_FFI_LIB)
+#define IS_FFI_FUNC(value)       isObjType(value, OBJ_FFI_FUNC)
 
 #define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
 #define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
@@ -164,6 +194,9 @@ static inline bool isObjType(Value value, ObjType type) {
 #define AS_BOUND_METHOD(value)   ((ObjBoundMethod*)AS_OBJ(value))
 #define AS_MODULE(value)         ((ObjModule*)AS_OBJ(value))
 #define AS_TENSOR(value)         ((ObjTensor*)AS_OBJ(value))
+#define AS_GENERATOR(value)      ((ObjGenerator*)AS_OBJ(value))
+#define AS_FFI_LIB(value)        ((ObjFfiLib*)AS_OBJ(value))
+#define AS_FFI_FUNC(value)       ((ObjFfiFunc*)AS_OBJ(value))
 
 ObjString* copyString(const char* chars, int length);
 ObjString* takeString(char* chars, int length);
@@ -208,6 +241,11 @@ double tensorSum(ObjTensor* a);
 double tensorMean(ObjTensor* a);
 double tensorMax(ObjTensor* a);
 double tensorMin(ObjTensor* a);
+
+// Generator & FFI Objects
+ObjGenerator* newGenerator(ObjClosure* closure);
+ObjFfiLib* newFfiLib(void* handle, const char* path);
+ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

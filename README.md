@@ -1,65 +1,55 @@
 # Rudy Programming Language (RudyLang)
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **F-strings**, **List Comprehensions**, **Exceptions**, **Standard Modules**, and **GPU/Tensor Acceleration**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **F-strings**, **List Comprehensions**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules**, and **Tensor/GPU Acceleration**.
 
 ---
 
-## 🚀 Key Features of Rudy v2.0.0
+## 🚀 Key Features of Rudy v3.0.0
 
 ### 1. Significant Indentation & Pythonic Syntax
 - Code blocks delimited by indentation (`INDENT`, `DEDENT`, `NEWLINE`).
-- Colon (`:`) delimiter for block headers (`def`, `class`, `if`, `elif`, `else`, `while`, `for`, `try`, `except`).
+- Colon (`:`) delimiter for block headers (`def`, `class`, `if`, `elif`, `else`, `while`, `for`, `try`, `except`, `match`, `case`).
 - Single-line comments using `#`.
 
-### 2. Object-Oriented Programming (OOP)
+### 2. Generators & Lazy Iterators
+- `yield <expr>` and `next(generator)` built-in function.
+- `ObjGenerator` objects capturing instruction pointers and local frame slots for infinite streams and data pipelines.
+
+### 3. Structural Pattern Matching
+- `match <expr>:` and `case <pattern>:` with integer, float, string, and wildcard fallback (`case _:`).
+
+### 4. Advanced Package & Module Imports
+- `from <module> import <sym1>, <sym2> as <alias>` for selective symbol importing.
+- Multi-file resolution, search paths, and module caching.
+
+### 5. C Foreign Function Interface (C-FFI)
+- `import ffi`
+- Load native `.dll` (Windows) / `.so` (Linux) / `.dylib` (macOS) dynamically via `ffi.open(path)`.
+- Bind native functions (`ffi.bind(lib, "FuncName", "int")`) and call them (`ffi.call(func, ...)`).
+
+### 6. Sockets & HTTP Networking Client
+- Cross-platform TCP sockets (`socket.create_connection`, `socket.send`, `socket.recv`, `socket.close`).
+- Native HTTP client (`http.get(url)`, `http.post(url, body)`) returning response dictionaries (`status`, `body`, `ok`).
+
+### 7. Object-Oriented Programming (OOP)
 - **Class Declarations**: `class Dog(Animal): ...`
 - **Constructor & Methods**: `def __init__(self, name): ...` and `def speak(self): ...`
 - **Single Inheritance & Polymorphism**: Method overriding and automatic base method resolution.
 - **Dynamic Instance Properties**: `dog.age = 3`, `print(dog.color)`.
 
-### 3. Advanced Syntax & String Interpolation
-- **Python-Style F-Strings**: `f"Language: {name}, Version: {version}, 2 + 2 = {2 + 2}"`
-- **List Comprehensions**: `squares = [x * x for x in numbers]`
-- **Matrix Multiplication Operator**: `C = A @ B`
+### 8. Bytecode Compiler & Serialization (`.rdyc`)
+- Fast binary chunk compiler (`rudy -c script.rdy` -> `script.rdyc`).
+- Instant script execution directly from binary bytecode chunks (`rudy script.rdyc`) in `< 1 ms`.
 
-### 4. Robust Exception Handling
-- Structured `try: ... except: ...` blocks.
-- Custom exception raising: `raise "Error message"`.
-- Stack frame unwinding with CallFrame and TryHandler recovery.
+### 9. Built-in Bytecode & Memory Profiler
+- CLI flag `rudy --profile <script.rdy>`.
+- Displays opcode execution counts, instruction heatmaps, memory allocations, and GC cycles.
 
-### 5. Standard Library Modules
-- **`import math`**: `math.pi`, `math.e`, `math.sin`, `math.cos`, `math.tan`, `math.sqrt`, `math.pow`, `math.exp`, `math.log`, `math.floor`, `math.ceil`, `math.radians`, `math.degrees`.
-- **`import json`**: `json.dumps(obj)` (RFC 8259 formatter), `json.loads(string)` (recursive descent parser).
-- **`import os`**: `os.getcwd()`, `os.system(cmd)`, `os.getenv(var)`, `os.exists(path)`, `os.remove(path)`, `os.name`.
-- **`import sys`**: `sys.version`, `sys.platform`, `sys.exit([code])`.
-
-### 6. Tensor & GPU Acceleration Engine
+### 10. Tensor & GPU Acceleration Engine
 - **Multi-dimensional Tensors**: `tensor.from_list([[1, 2], [3, 4]])`, `tensor.zeros([3, 3])`, `tensor.ones([2, 4])`, `tensor.randn([4, 4])`.
 - **Fast Matrix Multiplication**: Cache-blocked 2D GEMM via `@` operator (`A @ B`).
 - **Element-wise Arithmetic**: `A + B`, `A - B`, `A * B`, `A / B`.
 - **Reductions & Operations**: `A.sum()`, `A.mean()`, `A.max()`, `A.min()`, `A.transpose()`.
-
-### 7. Rich Dynamic Type System
-- `None` (Nil / Null)
-- `bool` (`True`, `False`)
-- `int` (64-bit signed integer: `42`, `-10`, hex `0xFF`, binary `0b1010`)
-- `float` (64-bit IEEE-754 double precision: `3.14159`)
-- `str` (UTF-8 string with escape sequences, methods: `.upper()`, `.lower()`, `.strip()`, `.split()`, `.find()`, `.startswith()`, `.endswith()`, slicing `s[0:3]`, repetition `'abc' * 3`)
-- `list` (Dynamic arrays: `[1, 2, "three"]`, slicing `lst[1:3]`, negative indexing `lst[-1]`, methods: `.append()`, `.pop()`, `.insert()`, `.remove()`, `.clear()`, `.reverse()`, `.join()`)
-- `dict` (Hash table key-value map: `{"name": "Rudy", "age": 25}`, indexing `d["name"]`, methods: `.keys()`, `.values()`, `.get()`, `.has()`, `.remove()`)
-- `tensor` (Multi-dimensional numerical tensor with vectorization)
-
-### 8. Built-in Standard Library
-- `print(*args)`: Output to stdout with space separation and trailing newline
-- `input([prompt])`: Read user input line from stdin
-- `len(obj)`: Calculate length of string, list, dict, or tensor
-- `range(stop)` / `range(start, stop[, step])`: Generate list range of integers
-- `type(obj)`: Query object type
-- `int(val)`, `float(val)`, `str(val)`, `bool(val)`: Type conversion functions
-- `abs(n)`, `min(...)`, `max(...)`, `sum(list)`, `round(num[, digits])`
-- `clock()` / `time()`: High-precision execution benchmarking
-- `open(filepath, mode)` / `readFile(path)` / `writeFile(path, content)`: File I/O
-- `exit([code])`: Terminate runtime with exit code
 
 ---
 
@@ -67,7 +57,7 @@
 
 ```
 rudy-lang\
-├── CMakeLists.txt              # CMake build configuration
+├── CMakeLists.txt              # CMake build configuration (links ws2_32 on Windows)
 ├── README.md                   # Full language documentation
 ├── CHANGELOG.md                # Release version history
 ├── AGENTS.md                   # Development standard & workflow
@@ -77,13 +67,13 @@ rudy-lang\
 │       ├── token.h             # Token definitions and types
 │       ├── lexer.h             # Indentation-aware lexer / tokenizer
 │       ├── opcode.h            # Virtual machine opcode instructions
-│       ├── chunk.h             # Instruction array and constants pool
+│       ├── chunk.h             # Instruction array, constants pool, .rdyc serialization
 │       ├── value.h             # Dynamic value representation (Tagged Union)
-│       ├── object.h            # Heap objects (String, List, Dict, Function, Closure, Class, Instance, Tensor, Module)
+│       ├── object.h            # Heap objects (String, List, Dict, Function, Closure, Class, Tensor, Generator, FFI)
 │       ├── table.h             # Hash table for string interning and global symbols
 │       ├── memory.h            # Mark-and-Sweep Garbage Collector (GC)
 │       ├── compiler.h          # Pratt expression parser & AST bytecode compiler
-│       ├── vm.h                # Virtual machine runtime execution engine & call frame stack
+│       ├── vm.h                # Virtual machine runtime execution engine & profiler telemetry
 │       ├── builtin.h           # Standard modules, built-in functions, and method dispatch
 │       └── repl.h              # Interactive REPL shell and script runner
 ├── src\
@@ -109,9 +99,14 @@ rudy-lang\
 │   ├── 08_fstrings_comprehensions.rdy # F-strings and list comprehensions
 │   ├── 09_exceptions.rdy              # try-except and custom raise
 │   ├── 10_standard_modules.rdy        # math, json, os, sys modules
-│   └── 11_tensor_gpu.rdy              # Multi-dimensional tensors and @ matrix multiplication
+│   ├── 11_tensor_gpu.rdy              # Multi-dimensional tensors and @ matrix multiplication
+│   ├── 12_generators.rdy              # Generators (yield / next) & stream processing
+│   ├── 13_pattern_matching.rdy        # Structural pattern matching (match / case)
+│   ├── 14_c_ffi.rdy                   # Dynamic C-FFI library loading and binding
+│   ├── 15_networking_http.rdy         # Socket networking and HTTP client GET requests
+│   └── 16_bytecode_cache.rdy          # from...import and .rdyc binary execution
 └── tests\
-    └── test_runner.c                  # Automated unit test suite
+    └── test_runner.c                  # Automated unit test suite (13 test suites)
 ```
 
 ---
@@ -123,34 +118,29 @@ rudy-lang\
 cmake -B build ; cmake --build build --config Release
 ```
 
-The resulting executable will be placed in `build/Release/rudy.exe` (or `build/rudy` on Unix).
-
 ### 2. Interactive REPL
 ```powershell
 .\build\Release\rudy.exe
 ```
 ```
-Rudy 2.0.0 (Windows x64)
+Rudy 3.0.0 (Windows x64)
 Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.
 
 >>> name = "Rudy"
->>> print(f"Hello, {name} v2.0!")
-Hello, Rudy v2.0!
->>> 2 ** 10
-1024
+>>> print(f"Hello, {name} v3.0!")
+Hello, Rudy v3.0!
 >>> exit()
 ```
 
-### 3. Running Script Files
+### 3. Compiling to Bytecode (.rdyc)
 ```powershell
-.\build\Release\rudy.exe examples\07_oop_classes.rdy
-.\build\Release\rudy.exe examples\08_fstrings_comprehensions.rdy
-.\build\Release\rudy.exe examples\11_tensor_gpu.rdy
+.\build\Release\rudy.exe -c examples\16_bytecode_cache.rdy
+.\build\Release\rudy.exe examples\16_bytecode_cache.rdyc
 ```
 
-### 4. Running Inline Code (-e)
+### 4. Running with Profiler Telemetry
 ```powershell
-.\build\Release\rudy.exe -e "import math; print(f'PI is {math.pi}')"
+.\build\Release\rudy.exe --profile examples\06_algorithms.rdy
 ```
 
 ### 5. Running Automated Unit Tests
@@ -162,59 +152,48 @@ Hello, Rudy v2.0!
 
 ## ⚡ Rudy Code Examples
 
-### 1. Object-Oriented Programming (OOP)
+### 1. Generators (`yield` / `next`)
 ```python
-class Animal:
-    def __init__(self, name, sound):
-        self.name = name
-        self.sound = sound
+def count_up_to(limit):
+    n = 1
+    while n <= limit:
+        yield n
+        n += 1
 
-    def speak(self):
-        print(self.name + " says " + self.sound + "!")
-
-class Dog(Animal):
-    def __init__(self, name):
-        self.name = name
-        self.sound = "Woof"
-
-    def fetch(self, item):
-        print(self.name + " fetched the " + item + "!")
-
-dog = Dog("Buddy")
-dog.speak()        # Output: Buddy says Woof!
-dog.fetch("ball")  # Output: Buddy fetched the ball!
+gen = count_up_to(3)
+print(next(gen))  # 1
+print(next(gen))  # 2
+print(next(gen))  # 3
 ```
 
-### 2. F-Strings & List Comprehensions
+### 2. Structural Pattern Matching
 ```python
-name = "Rudy"
-ver = "2.0.0"
-print(f"Welcome to {name} version {ver}!")
-
-numbers = [1, 2, 3, 4, 5]
-squares = [x * x for x in numbers]
-print("Squares:", squares)  # [1, 4, 9, 16, 25]
+match status:
+    case 200:
+        print("OK")
+    case 404:
+        print("Not Found")
+    case _:
+        print("Other Status")
 ```
 
-### 3. Exception Handling
+### 3. C Foreign Function Interface (C-FFI)
 ```python
-try:
-    result = 100 / 0
-except:
-    print("Caught division by zero exception!")
+import ffi
+
+kernel32 = ffi.open("kernel32.dll")
+get_ticks = ffi.bind(kernel32, "GetTickCount", "int")
+ticks = ffi.call(get_ticks)
+print("System Uptime (ms):", ticks)
 ```
 
-### 4. Tensor & Matrix Multiplication
+### 4. Sockets & HTTP Client
 ```python
-import tensor
+import http
 
-A = tensor.from_list([[1.0, 2.0], [3.0, 4.0]])
-B = tensor.from_list([[5.0, 6.0], [7.0, 8.0]])
-
-# Fast matrix multiplication using @
-C = A @ B
-print(C)
-print("Sum:", C.sum())
+response = http.get("http://example.com/")
+print("Status:", response["status"])
+print("Body Length:", len(response["body"]))
 ```
 
 ---

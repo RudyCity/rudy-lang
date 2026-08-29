@@ -71,6 +71,10 @@ void initVM(void) {
     vm.grayCapacity = 0;
     vm.grayStack = NULL;
     vm.isRepl = false;
+    vm.isProfiling = false;
+    vm.peakAllocated = 0;
+    vm.gcCollections = 0;
+    memset(vm.opcodeCounts, 0, sizeof(vm.opcodeCounts));
 
     initTable(&vm.globals);
     initTable(&vm.strings);
@@ -104,11 +108,23 @@ Value peek(int distance) {
     return vm.stackTop[-1 - distance];
 }
 
-static bool call(ObjClosure* closure, int argCount) {
+bool vmCall(ObjClosure* closure, int argCount) {
     if (argCount != closure->function->arity) {
         runtimeError("Expected %d arguments but got %d.",
                      closure->function->arity, argCount);
         return false;
+    }
+
+    if (closure->function->isGenerator) {
+        ObjGenerator* gen = newGenerator(closure);
+        gen->slotCount = argCount + 1;
+        gen->frameSlots = ALLOCATE(Value, gen->slotCount);
+        for (int i = 0; i < gen->slotCount; i++) {
+            gen->frameSlots[i] = vm.stackTop[-gen->slotCount + i];
+        }
+        vm.stackTop -= (argCount + 1);
+        push(OBJ_VAL(gen));
+        return true;
     }
 
     if (vm.frameCount == FRAMES_MAX) {
@@ -129,7 +145,7 @@ static bool callValue(Value callee, int argCount) {
             case OBJ_BOUND_METHOD: {
                 ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
                 vm.stackTop[-argCount - 1] = bound->receiver;
-                return call(bound->method, argCount);
+                return vmCall(bound->method, argCount);
             }
             case OBJ_CLASS: {
                 ObjClass* klass = AS_CLASS(callee);
@@ -137,7 +153,7 @@ static bool callValue(Value callee, int argCount) {
 
                 Value initializer;
                 if (tableGet(&klass->methods, vm.initString, &initializer)) {
-                    return call(AS_CLOSURE(initializer), argCount);
+                    return vmCall(AS_CLOSURE(initializer), argCount);
                 } else if (argCount != 0) {
                     runtimeError("Expected 0 arguments but got %d.", argCount);
                     return false;
@@ -145,7 +161,7 @@ static bool callValue(Value callee, int argCount) {
                 return true;
             }
             case OBJ_CLOSURE:
-                return call(AS_CLOSURE(callee), argCount);
+                return vmCall(AS_CLOSURE(callee), argCount);
             case OBJ_NATIVE: {
                 ObjNative* native = AS_NATIVE(callee);
                 if (native->arity != -1 && argCount != native->arity) {
@@ -171,7 +187,7 @@ static bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
     ObjClass* currentClass = klass;
     while (currentClass != NULL) {
         if (tableGet(&currentClass->methods, name, &method)) {
-            return call(AS_CLOSURE(method), argCount);
+            return vmCall(AS_CLOSURE(method), argCount);
         }
         currentClass = currentClass->superclass;
     }
@@ -286,7 +302,7 @@ static void concatenateStrings(ObjString* a, ObjString* b) {
     push(OBJ_VAL(result));
 }
 
-static InterpretResult run(void) {
+InterpretResult run(void) {
     CallFrame* frame = &vm.frames[vm.frameCount - 1];
 
 #define READ_BYTE() (*frame->ip++)
@@ -305,8 +321,11 @@ static InterpretResult run(void) {
 
     for (;;) {
     loop_start: ;
-        uint8_t instruction;
-        switch (instruction = READ_BYTE()) {
+        uint8_t instruction = READ_BYTE();
+        if (vm.isProfiling) {
+            vm.opcodeCounts[instruction]++;
+        }
+        switch (instruction) {
             case OP_CONSTANT: {
                 Value constant = READ_CONSTANT();
                 push(constant);
@@ -679,9 +698,15 @@ static InterpretResult run(void) {
             case OP_RETURN: {
                 Value result = pop();
                 closeUpvalues(frame->slots);
+                bool isGen = IS_GENERATOR(frame->slots[0]);
+                if (isGen) {
+                    AS_GENERATOR(frame->slots[0])->isCompleted = true;
+                }
+
                 vm.frameCount--;
-                if (vm.frameCount == 0) {
-                    pop();
+                if (vm.frameCount == 0 || isGen) {
+                    vm.stackTop = frame->slots;
+                    push(result);
                     return INTERPRET_OK;
                 }
 
@@ -689,6 +714,28 @@ static InterpretResult run(void) {
                 push(result);
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
+            }
+            case OP_YIELD: {
+                Value yieldVal = pop();
+                Value genReceiver = frame->slots[0];
+                if (IS_GENERATOR(genReceiver)) {
+                    ObjGenerator* gen = AS_GENERATOR(genReceiver);
+                    gen->ipOffset = (int)(frame->ip - frame->closure->function->chunk.code);
+                    int currentSlots = (int)(vm.stackTop - frame->slots);
+                    if (currentSlots > gen->slotCount) {
+                        gen->frameSlots = GROW_ARRAY(Value, gen->frameSlots, gen->slotCount, currentSlots);
+                        gen->slotCount = currentSlots;
+                    }
+                    for (int i = 0; i < currentSlots; i++) {
+                        gen->frameSlots[i] = frame->slots[i];
+                    }
+                }
+
+                closeUpvalues(frame->slots);
+                vm.frameCount--;
+                vm.stackTop = frame->slots;
+                push(yieldVal);
+                return INTERPRET_OK;
             }
 
             case OP_CLASS:
@@ -1081,8 +1128,70 @@ static InterpretResult run(void) {
                 ObjClosure* modClosure = newClosure(modFunc);
                 pop();
                 push(OBJ_VAL(modClosure));
-                call(modClosure, 0);
+                vmCall(modClosure, 0);
                 frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+
+            case OP_IMPORT_FROM: {
+                uint8_t modConst = READ_BYTE();
+                uint8_t symConst = READ_BYTE();
+                uint8_t aliasConst = READ_BYTE();
+
+                ObjString* modName = AS_STRING(frame->closure->function->chunk.constants.values[modConst]);
+                ObjString* symName = AS_STRING(frame->closure->function->chunk.constants.values[symConst]);
+                ObjString* aliasName = AS_STRING(frame->closure->function->chunk.constants.values[aliasConst]);
+
+                Value modVal;
+                if (!tableGet(&vm.modules, modName, &modVal)) {
+                    char filename[256];
+                    snprintf(filename, sizeof(filename), "%s.rdy", modName->chars);
+                    FILE* f = fopen(filename, "rb");
+                    if (f == NULL) {
+                        snprintf(filename, sizeof(filename), "%s.py", modName->chars);
+                        f = fopen(filename, "rb");
+                    }
+
+                    if (f == NULL) {
+                        RUNTIME_ERROR("ModuleNotFoundError: No module named '%s'.", modName->chars);
+                    }
+
+                    fseek(f, 0L, SEEK_END);
+                    size_t fileSize = ftell(f);
+                    rewind(f);
+
+                    char* source = ALLOCATE(char, fileSize + 1);
+                    fread(source, sizeof(char), fileSize, f);
+                    source[fileSize] = '\0';
+                    fclose(f);
+
+                    ObjFunction* modFunc = compile(source);
+                    FREE_ARRAY(char, source, fileSize + 1);
+                    if (modFunc == NULL) return INTERPRET_COMPILE_ERROR;
+
+                    push(OBJ_VAL(modFunc));
+                    ObjClosure* modClosure = newClosure(modFunc);
+                    pop();
+
+                    ObjModule* newMod = newModule(modName);
+                    push(OBJ_VAL(newMod));
+                    tableSet(&vm.modules, modName, OBJ_VAL(newMod));
+
+                    push(OBJ_VAL(modClosure));
+                    vmCall(modClosure, 0);
+                    frame = &vm.frames[vm.frameCount - 1];
+                    modVal = OBJ_VAL(newMod);
+                }
+
+                ObjModule* module = AS_MODULE(modVal);
+                Value symVal;
+                if (!tableGet(&module->globals, symName, &symVal)) {
+                    if (!tableGet(&vm.globals, symName, &symVal)) {
+                        RUNTIME_ERROR("Module '%s' does not export symbol '%s'.", modName->chars, symName->chars);
+                    }
+                }
+
+                tableSet(&vm.globals, aliasName, symVal);
                 break;
             }
         }
@@ -1102,7 +1211,47 @@ InterpretResult interpret(const char* source) {
     ObjClosure* closure = newClosure(function);
     pop();
     push(OBJ_VAL(closure));
-    call(closure, 0);
+    vmCall(closure, 0);
 
     return run();
+}
+
+void printProfileSummary(void) {
+    printf("\n=============================== RUDY PROFILER SUMMARY ===============================\n");
+    printf("%-20s %-15s\n", "Opcode", "Executions");
+    printf("--------------------------------------------------------------------------------------\n");
+
+    uint64_t totalOpcodes = 0;
+    for (int i = 0; i < 256; i++) {
+        totalOpcodes += vm.opcodeCounts[i];
+    }
+
+    static const char* opcodeNames[] = {
+        "OP_CONSTANT", "OP_NONE", "OP_TRUE", "OP_FALSE", "OP_POP", "OP_DUP",
+        "OP_GET_LOCAL", "OP_SET_LOCAL", "OP_GET_GLOBAL", "OP_SET_GLOBAL", "OP_DEFINE_GLOBAL",
+        "OP_GET_UPVALUE", "OP_SET_UPVALUE", "OP_EQUAL", "OP_NOT_EQUAL", "OP_GREATER",
+        "OP_GREATER_EQUAL", "OP_LESS", "OP_LESS_EQUAL", "OP_ADD", "OP_SUBTRACT",
+        "OP_MULTIPLY", "OP_DIVIDE", "OP_MODULO", "OP_POWER", "OP_MATMUL", "OP_NOT",
+        "OP_NEGATE", "OP_JUMP", "OP_JUMP_IF_FALSE", "OP_JUMP_IF_TRUE", "OP_LOOP",
+        "OP_CALL", "OP_CLOSURE", "OP_CLOSE_UPVALUE", "OP_RETURN", "OP_YIELD",
+        "OP_BUILD_LIST", "OP_BUILD_DICT", "OP_GET_INDEX", "OP_SET_INDEX", "OP_SLICE",
+        "OP_UNPACK", "OP_CLASS", "OP_INHERIT", "OP_METHOD", "OP_GET_PROPERTY",
+        "OP_SET_PROPERTY", "OP_GET_SUPER", "OP_INVOKE", "OP_SUPER_INVOKE",
+        "OP_GET_ATTR", "OP_CALL_METHOD", "OP_TRY", "OP_POP_TRY", "OP_RAISE",
+        "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM"
+    };
+
+    for (size_t i = 0; i < sizeof(opcodeNames)/sizeof(opcodeNames[0]); i++) {
+        if (vm.opcodeCounts[i] > 0) {
+            double pct = (double)vm.opcodeCounts[i] * 100.0 / (totalOpcodes > 0 ? totalOpcodes : 1);
+            printf("%-20s %-15llu (%.2f%%)\n", opcodeNames[i], (unsigned long long)vm.opcodeCounts[i], pct);
+        }
+    }
+
+    printf("--------------------------------------------------------------------------------------\n");
+    printf("Total Bytecode Instructions Executed: %llu\n", (unsigned long long)totalOpcodes);
+    printf("Current Memory Allocated:             %zu bytes\n", vm.bytesAllocated);
+    printf("Peak Memory Allocated:                %zu bytes\n", vm.peakAllocated);
+    printf("Garbage Collections Performed:        %d\n", vm.gcCollections);
+    printf("======================================================================================\n\n");
 }

@@ -242,6 +242,7 @@ ObjFunction* newFunction(void) {
     function->arity = 0;
     function->upvalueCount = 0;
     function->name = NULL;
+    function->isGenerator = false;
     initChunk(&function->chunk);
     return function;
 }
@@ -311,6 +312,32 @@ ObjModule* newModule(ObjString* name) {
     module->name = name;
     initTable(&module->globals);
     return module;
+}
+
+ObjGenerator* newGenerator(ObjClosure* closure) {
+    ObjGenerator* gen = ALLOCATE_OBJ(ObjGenerator, OBJ_GENERATOR);
+    gen->closure = closure;
+    gen->ipOffset = 0;
+    gen->slotCount = 0;
+    gen->frameSlots = NULL;
+    gen->isCompleted = false;
+    return gen;
+}
+
+ObjFfiLib* newFfiLib(void* handle, const char* path) {
+    ObjFfiLib* lib = ALLOCATE_OBJ(ObjFfiLib, OBJ_FFI_LIB);
+    lib->handle = handle;
+    lib->path = _strdup(path);
+    return lib;
+}
+
+ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes) {
+    ObjFfiFunc* func = ALLOCATE_OBJ(ObjFfiFunc, OBJ_FFI_FUNC);
+    func->funcPtr = funcPtr;
+    func->name = _strdup(name);
+    func->returnType = _strdup(returnType);
+    func->argTypes = argTypes;
+    return func;
 }
 
 // Tensor Implementation
@@ -655,6 +682,21 @@ void printObject(Value value) {
             }
             break;
         }
+        case OBJ_GENERATOR: {
+            ObjGenerator* gen = AS_GENERATOR(value);
+            printf("<generator object %s at %p>", gen->closure->function->name ? gen->closure->function->name->chars : "gen", (void*)gen);
+            break;
+        }
+        case OBJ_FFI_LIB: {
+            ObjFfiLib* lib = AS_FFI_LIB(value);
+            printf("<ffi_lib '%s'>", lib->path);
+            break;
+        }
+        case OBJ_FFI_FUNC: {
+            ObjFfiFunc* func = AS_FFI_FUNC(value);
+            printf("<ffi_func %s -> %s>", func->name, func->returnType);
+            break;
+        }
     }
 }
 
@@ -769,6 +811,24 @@ char* objectToStringAlloc(Value value) {
             ObjTensor* t = AS_TENSOR(value);
             char* buffer = (char*)malloc(128);
             sprintf(buffer, "<tensor %lld elements>", (long long)t->totalElements);
+            return buffer;
+        }
+        case OBJ_GENERATOR: {
+            ObjGenerator* gen = AS_GENERATOR(value);
+            char* buffer = (char*)malloc(128);
+            sprintf(buffer, "<generator object at %p>", (void*)gen);
+            return buffer;
+        }
+        case OBJ_FFI_LIB: {
+            ObjFfiLib* lib = AS_FFI_LIB(value);
+            char* buffer = (char*)malloc(strlen(lib->path) + 32);
+            sprintf(buffer, "<ffi_lib '%s'>", lib->path);
+            return buffer;
+        }
+        case OBJ_FFI_FUNC: {
+            ObjFfiFunc* func = AS_FFI_FUNC(value);
+            char* buffer = (char*)malloc(strlen(func->name) + 32);
+            sprintf(buffer, "<ffi_func '%s'>", func->name);
             return buffer;
         }
         default: {

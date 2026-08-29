@@ -30,6 +30,21 @@ static char* readFileToString(const char* path) {
 }
 
 void runFile(const char* path) {
+    size_t len = strlen(path);
+    if (len >= 5 && strcmp(path + len - 5, ".rdyc") == 0) {
+        ObjFunction* func = newFunction();
+        if (deserializeChunk(&func->chunk, path)) {
+            push(OBJ_VAL(func));
+            ObjClosure* closure = newClosure(func);
+            pop();
+            push(OBJ_VAL(closure));
+            vmCall(closure, 0);
+            InterpretResult result = run();
+            if (result == INTERPRET_RUNTIME_ERROR) exit(70);
+            return;
+        }
+    }
+
     char* source = readFileToString(path);
     InterpretResult result = interpret(source);
     free(source);

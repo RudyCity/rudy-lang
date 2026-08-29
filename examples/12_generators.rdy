@@ -1,0 +1,39 @@
+# Example 12: Generators & Lazy Iterators in Rudy v3.0
+
+def count_up_to(limit):
+    n = 1
+    while n <= limit:
+        yield n
+        n += 1
+
+print("=== Generator Function Definition ===")
+gen = count_up_to(5)
+print("Generator object:", gen)
+
+print("Yield 1:", next(gen))
+print("Yield 2:", next(gen))
+print("Yield 3:", next(gen))
+print("Yield 4:", next(gen))
+print("Yield 5:", next(gen))
+
+def fibonacci_gen(count):
+    a = 0
+    b = 1
+    i = 0
+    while i < count:
+        yield b
+        temp = a + b
+        a = b
+        b = temp
+        i += 1
+
+print("\n=== Streaming Fibonacci Generator ===")
+fib = fibonacci_gen(7)
+f1 = next(fib)
+f2 = next(fib)
+f3 = next(fib)
+f4 = next(fib)
+f5 = next(fib)
+f6 = next(fib)
+f7 = next(fib)
+print("First 7 Fibonacci numbers:", [f1, f2, f3, f4, f5, f6, f7])

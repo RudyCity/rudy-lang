@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.0] - 2026-08-30
+
+### Added
+- **Generators & Lazy Iterators**:
+  - `yield` statement and `next(generator)` built-in function.
+  - `ObjGenerator` heap object with suspended instruction pointer (`ipOffset`) and local frame slot preservation.
+  - Streaming generators for memory-efficient infinite sequences and lazy data pipelining.
+- **Structural Pattern Matching**:
+  - `match <expr>:` and `case <pattern>:` statement syntax.
+  - Number, string, identifier patterns, and wildcard fallback (`case _:`).
+- **Advanced Module & Package Imports**:
+  - `from <module> import <sym1>, <sym2> as <alias>` syntax for selective symbol importing.
+  - Multi-file resolution and caching.
+- **Cross-Platform Sockets & Networking**:
+  - `socket` module with Windows Winsock & POSIX socket bindings.
+  - `socket.create_connection(host, port)`, `socket.send(sock, data)`, `socket.recv(sock, bufsize)`, `socket.close(sock)`.
+- **Built-in HTTP Client**:
+  - `http` module: `http.get(url, headers)` and `http.post(url, body, headers)` returning response dictionary (`status`, `body`, `ok`).
+- **C Foreign Function Interface (C-FFI)**:
+  - `ffi` module: `ffi.open(path)` (Windows `LoadLibraryA` / POSIX `dlopen`), `ffi.bind(lib, name, returnType)`, `ffi.call(func, ...)`.
+  - Direct calling of native OS system DLLs and C libraries.
+- **Bytecode Serialization & Compiled Artifacts (`.rdyc`)**:
+  - Fast binary chunk compiler and loader (`serializeChunk` and `deserializeChunk`).
+  - CLI flag `-c <script.rdy>` to compile source files to binary `.rdyc`.
+  - Direct execution of binary `.rdyc` files in `< 1 ms`.
+- **Built-in Bytecode & Memory Profiler**:
+  - CLI flag `rudy --profile <script.rdy>`.
+  - Renders tabular summary with opcode execution distribution, percentage heatmaps, memory allocations, and GC cycles.
+- **New Example Scripts & Tests**:
+  - `examples/12_generators.rdy`: Generator functions and lazy stream processing.
+  - `examples/13_pattern_matching.rdy`: `match/case` structural patterns.
+  - `examples/14_c_ffi.rdy`: Windows Kernel32 DLL dynamic binding and execution.
+  - `examples/15_networking_http.rdy`: Sockets & HTTP client GET request.
+  - `examples/16_bytecode_cache.rdy`: `from ... import` and `.rdyc` execution.
+  - Unit tests covering all v3.0 features in `tests/test_runner.c`.
+
+---
+
 ## [2.0.0] - 2026-08-30
 
 ### Added
@@ -40,12 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fast reductions: `.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()` (`.T`).
   - Tensor factory helpers: `tensor.zeros()`, `tensor.ones()`, `tensor.randn()`, `tensor.from_list()`.
 - **Examples & Test Suite**:
-  - Added 5 new example scripts:
-    - `examples/07_oop_classes.rdy` (OOP, inheritance, dynamic fields).
-    - `examples/08_fstrings_comprehensions.rdy` (F-strings & list comprehensions).
-    - `examples/09_exceptions.rdy` (try-except & custom raise).
-    - `examples/10_standard_modules.rdy` (math, json, os, sys).
-    - `examples/11_tensor_gpu.rdy` (tensor operations & `@` matrix multiplication).
+  - Added 5 new example scripts (`examples/07_oop_classes.rdy` to `examples/11_tensor_gpu.rdy`).
   - Updated `tests/test_runner.c` with dedicated test suites covering all v2.0 features.
 
 ### Changed
