@@ -1,0 +1,494 @@
+#include "rudy/lexer.h"
+#include "rudy/token.h"
+
+static Lexer lexer;
+
+const char* tokenTypeToString(TokenType type) {
+    switch (type) {
+        case TOKEN_LPAREN: return "(";
+        case TOKEN_RPAREN: return ")";
+        case TOKEN_LBRACKET: return "[";
+        case TOKEN_RBRACKET: return "]";
+        case TOKEN_LBRACE: return "{";
+        case TOKEN_RBRACE: return "}";
+        case TOKEN_COMMA: return ",";
+        case TOKEN_DOT: return ".";
+        case TOKEN_COLON: return ":";
+        case TOKEN_SEMICOLON: return ";";
+        case TOKEN_PLUS: return "+";
+        case TOKEN_MINUS: return "-";
+        case TOKEN_STAR: return "*";
+        case TOKEN_SLASH: return "/";
+        case TOKEN_PERCENT: return "%";
+        case TOKEN_STAR_STAR: return "**";
+        case TOKEN_EQUAL: return "=";
+        case TOKEN_PLUS_EQUAL: return "+=";
+        case TOKEN_MINUS_EQUAL: return "-=";
+        case TOKEN_STAR_EQUAL: return "*=";
+        case TOKEN_SLASH_EQUAL: return "/=";
+        case TOKEN_PERCENT_EQUAL: return "%=";
+        case TOKEN_EQUAL_EQUAL: return "==";
+        case TOKEN_BANG_EQUAL: return "!=";
+        case TOKEN_LESS: return "<";
+        case TOKEN_LESS_EQUAL: return "<=";
+        case TOKEN_GREATER: return ">";
+        case TOKEN_GREATER_EQUAL: return ">=";
+        case TOKEN_IDENTIFIER: return "identifier";
+        case TOKEN_STRING: return "string";
+        case TOKEN_INT: return "integer";
+        case TOKEN_FLOAT: return "float";
+        case TOKEN_AND: return "and";
+        case TOKEN_BREAK: return "break";
+        case TOKEN_CONTINUE: return "continue";
+        case TOKEN_DEF: return "def";
+        case TOKEN_ELIF: return "elif";
+        case TOKEN_ELSE: return "else";
+        case TOKEN_FALSE: return "False";
+        case TOKEN_FOR: return "for";
+        case TOKEN_GLOBAL: return "global";
+        case TOKEN_IF: return "if";
+        case TOKEN_IMPORT: return "import";
+        case TOKEN_IN: return "in";
+        case TOKEN_IS: return "is";
+        case TOKEN_NONE: return "None";
+        case TOKEN_NOT: return "not";
+        case TOKEN_OR: return "or";
+        case TOKEN_PASS: return "pass";
+        case TOKEN_RETURN: return "return";
+        case TOKEN_TRUE: return "True";
+        case TOKEN_WHILE: return "while";
+        case TOKEN_NEWLINE: return "NEWLINE";
+        case TOKEN_INDENT: return "INDENT";
+        case TOKEN_DEDENT: return "DEDENT";
+        case TOKEN_ERROR: return "error";
+        case TOKEN_EOF: return "EOF";
+        default: return "unknown";
+    }
+}
+
+void initLexer(const char* source) {
+    lexer.start = source;
+    lexer.current = source;
+    lexer.line = 1;
+    lexer.column = 1;
+
+    lexer.indentStack[0] = 0;
+    lexer.indentCount = 1;
+    lexer.pendingDedents = 0;
+    lexer.parenDepth = 0;
+    lexer.atLineStart = true;
+    lexer.hadNewline = false;
+}
+
+static bool isAtEnd(void) {
+    return *lexer.current == '\0';
+}
+
+static char advance(void) {
+    lexer.current++;
+    lexer.column++;
+    return lexer.current[-1];
+}
+
+static char peek(void) {
+    return *lexer.current;
+}
+
+static char peekNext(void) {
+    if (isAtEnd()) return '\0';
+    return lexer.current[1];
+}
+
+static bool match(char expected) {
+    if (isAtEnd()) return false;
+    if (*lexer.current != expected) return false;
+    lexer.current++;
+    lexer.column++;
+    return true;
+}
+
+static Token makeToken(TokenType type) {
+    Token token;
+    token.type = type;
+    token.start = lexer.start;
+    token.length = (int)(lexer.current - lexer.start);
+    token.line = lexer.line;
+    token.column = lexer.column - token.length;
+    return token;
+}
+
+static Token errorToken(const char* message) {
+    Token token;
+    token.type = TOKEN_ERROR;
+    token.start = message;
+    token.length = (int)strlen(message);
+    token.line = lexer.line;
+    token.column = lexer.column;
+    return token;
+}
+
+static bool isAlpha(char c) {
+    return (c >= 'a' && c <= 'z') ||
+           (c >= 'A' && c <= 'Z') ||
+           c == '_';
+}
+
+static bool isDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+static TokenType checkKeyword(int start, int length, const char* rest, TokenType type) {
+    if (lexer.current - lexer.start == start + length &&
+        memcmp(lexer.start + start, rest, length) == 0) {
+        return type;
+    }
+    return TOKEN_IDENTIFIER;
+}
+
+static TokenType identifierType(void) {
+    switch (lexer.start[0]) {
+        case 'a': return checkKeyword(1, 2, "nd", TOKEN_AND);
+        case 'b': return checkKeyword(1, 4, "reak", TOKEN_BREAK);
+        case 'c': return checkKeyword(1, 7, "ontinue", TOKEN_CONTINUE);
+        case 'd': return checkKeyword(1, 2, "ef", TOKEN_DEF);
+        case 'e':
+            if (lexer.current - lexer.start > 1) {
+                switch (lexer.start[1]) {
+                    case 'l':
+                        if (lexer.current - lexer.start > 2) {
+                            if (lexer.start[2] == 'i') return checkKeyword(3, 1, "f", TOKEN_ELIF);
+                            if (lexer.start[2] == 's') return checkKeyword(3, 1, "e", TOKEN_ELSE);
+                        }
+                        break;
+                }
+            }
+            break;
+        case 'F': return checkKeyword(1, 4, "alse", TOKEN_FALSE);
+        case 'f':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'a') return checkKeyword(2, 3, "lse", TOKEN_FALSE);
+                if (lexer.start[1] == 'o') return checkKeyword(2, 1, "r", TOKEN_FOR);
+            }
+            break;
+        case 'g': return checkKeyword(1, 5, "lobal", TOKEN_GLOBAL);
+        case 'i':
+            if (lexer.current - lexer.start > 1) {
+                switch (lexer.start[1]) {
+                    case 'f': return checkKeyword(2, 0, "", TOKEN_IF);
+                    case 'm': return checkKeyword(2, 4, "port", TOKEN_IMPORT);
+                    case 'n': return checkKeyword(2, 0, "", TOKEN_IN);
+                    case 's': return checkKeyword(2, 0, "", TOKEN_IS);
+                }
+            }
+            break;
+        case 'N': return checkKeyword(1, 3, "one", TOKEN_NONE);
+        case 'n':
+            if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'o') return checkKeyword(2, 1, "t", TOKEN_NOT);
+                if (lexer.start[1] == 'o') return checkKeyword(2, 2, "ne", TOKEN_NONE);
+            }
+            break;
+        case 'o': return checkKeyword(1, 1, "r", TOKEN_OR);
+        case 'p': return checkKeyword(1, 3, "ass", TOKEN_PASS);
+        case 'r': return checkKeyword(1, 5, "eturn", TOKEN_RETURN);
+        case 'T': return checkKeyword(1, 3, "rue", TOKEN_TRUE);
+        case 't': return checkKeyword(1, 3, "rue", TOKEN_TRUE);
+        case 'w': return checkKeyword(1, 4, "hile", TOKEN_WHILE);
+    }
+
+    return TOKEN_IDENTIFIER;
+}
+
+static Token identifier(void) {
+    while (isAlpha(peek()) || isDigit(peek())) advance();
+    return makeToken(identifierType());
+}
+
+static Token number(void) {
+    TokenType type = TOKEN_INT;
+
+    // Hexadecimal support 0x...
+    if (lexer.start[0] == '0' && (peek() == 'x' || peek() == 'X')) {
+        advance();
+        while (isDigit(peek()) || (peek() >= 'a' && peek() <= 'f') || (peek() >= 'A' && peek() <= 'F')) {
+            advance();
+        }
+        return makeToken(TOKEN_INT);
+    }
+
+    // Binary support 0b...
+    if (lexer.start[0] == '0' && (peek() == 'b' || peek() == 'B')) {
+        advance();
+        while (peek() == '0' || peek() == '1') advance();
+        return makeToken(TOKEN_INT);
+    }
+
+    while (isDigit(peek())) advance();
+
+    // Look for fractional part
+    if (peek() == '.' && isDigit(peekNext())) {
+        type = TOKEN_FLOAT;
+        advance(); // consume the '.'
+        while (isDigit(peek())) advance();
+    }
+
+    // Exponent part
+    if (peek() == 'e' || peek() == 'E') {
+        type = TOKEN_FLOAT;
+        advance();
+        if (peek() == '+' || peek() == '-') advance();
+        while (isDigit(peek())) advance();
+    }
+
+    return makeToken(type);
+}
+
+static Token string(char quote) {
+    bool isTriple = false;
+    if (peek() == quote && peekNext() == quote) {
+        isTriple = true;
+        advance();
+        advance();
+    }
+
+    while (!isAtEnd()) {
+        if (peek() == quote) {
+            if (isTriple) {
+                if (peekNext() == quote && lexer.current[2] == quote) {
+                    advance();
+                    advance();
+                    advance();
+                    return makeToken(TOKEN_STRING);
+                }
+            } else {
+                advance();
+                return makeToken(TOKEN_STRING);
+            }
+        } else if (peek() == '\\' && !isAtEnd()) {
+            advance(); // consume '\'
+            if (!isAtEnd()) advance(); // consume escaped char
+        } else if (peek() == '\n') {
+            if (!isTriple) {
+                return errorToken("Unterminated string literal on single line.");
+            }
+            lexer.line++;
+            lexer.column = 1;
+            advance();
+        } else {
+            advance();
+        }
+    }
+
+    return errorToken("Unterminated string literal.");
+}
+
+Token scanToken(void) {
+    // 1. Handle any pending DEDENT tokens
+    if (lexer.pendingDedents > 0) {
+        lexer.pendingDedents--;
+        Token token;
+        token.type = TOKEN_DEDENT;
+        token.start = lexer.current;
+        token.length = 0;
+        token.line = lexer.line;
+        token.column = lexer.column;
+        return token;
+    }
+
+    // 2. Handle line start / Indentation
+    while (lexer.atLineStart) {
+        int indentCol = 0;
+        const char* p = lexer.current;
+
+        while (*p == ' ' || *p == '\t') {
+            if (*p == ' ') indentCol += 1;
+            else if (*p == '\t') indentCol += 4 - (indentCol % 4);
+            p++;
+        }
+
+        // Empty line or comment line
+        if (*p == '\r' || *p == '\n' || *p == '#') {
+            lexer.current = p;
+            if (*lexer.current == '#') {
+                while (*lexer.current != '\n' && *lexer.current != '\0') {
+                    lexer.current++;
+                }
+            }
+            if (*lexer.current == '\r') lexer.current++;
+            if (*lexer.current == '\n') {
+                lexer.current++;
+                lexer.line++;
+                lexer.column = 1;
+            }
+            // Still at line start, loop to next line
+            continue;
+        }
+
+        // Reached EOF
+        if (*p == '\0') {
+            lexer.current = p;
+            if (lexer.indentCount > 1) {
+                lexer.pendingDedents = lexer.indentCount - 1;
+                lexer.indentCount = 1;
+                return scanToken();
+            }
+            lexer.atLineStart = false;
+            break;
+        }
+
+        // Actual content on line
+        lexer.current = p;
+        lexer.column = indentCol + 1;
+        lexer.atLineStart = false;
+
+        int currentIndent = lexer.indentStack[lexer.indentCount - 1];
+
+        if (indentCol > currentIndent) {
+            if (lexer.indentCount >= MAX_INDENT_LEVELS) {
+                return errorToken("Too many indentation levels.");
+            }
+            lexer.indentStack[lexer.indentCount++] = indentCol;
+            Token token;
+            token.type = TOKEN_INDENT;
+            token.start = lexer.current;
+            token.length = 0;
+            token.line = lexer.line;
+            token.column = lexer.column;
+            return token;
+        } else if (indentCol < currentIndent) {
+            // Find target level in stack
+            int targetIdx = -1;
+            for (int i = lexer.indentCount - 1; i >= 0; i--) {
+                if (lexer.indentStack[i] == indentCol) {
+                    targetIdx = i;
+                    break;
+                }
+            }
+
+            if (targetIdx == -1) {
+                return errorToken("IndentationError: unindent does not match any outer indentation level.");
+            }
+
+            int dedentCount = (lexer.indentCount - 1) - targetIdx;
+            lexer.indentCount = targetIdx + 1;
+            lexer.pendingDedents = dedentCount - 1;
+
+            Token token;
+            token.type = TOKEN_DEDENT;
+            token.start = lexer.current;
+            token.length = 0;
+            token.line = lexer.line;
+            token.column = lexer.column;
+            return token;
+        }
+        // If indentCol == currentIndent, continue to scan tokens on this line
+    }
+
+    // 3. Normal token scanning
+    for (;;) {
+        lexer.start = lexer.current;
+
+        if (isAtEnd()) {
+            if (lexer.indentCount > 1) {
+                lexer.pendingDedents = lexer.indentCount - 1;
+                lexer.indentCount = 1;
+                return scanToken();
+            }
+            return makeToken(TOKEN_EOF);
+        }
+
+        char c = advance();
+
+        switch (c) {
+            case ' ':
+            case '\t':
+                break; // Skip inline whitespace
+
+            case '\\':
+                // Explicit line continuation
+                if (peek() == '\r') advance();
+                if (peek() == '\n') {
+                    advance();
+                    lexer.line++;
+                    lexer.column = 1;
+                    // continue scanning without treating as newline
+                } else {
+                    return errorToken("Unexpected character after line continuation backslash.");
+                }
+                break;
+
+            case '#':
+                // Comment until end of line
+                while (peek() != '\n' && !isAtEnd()) advance();
+                break;
+
+            case '\r':
+                if (peek() == '\n') advance();
+                // fallthrough to '\n'
+            case '\n':
+                lexer.line++;
+                lexer.column = 1;
+                if (lexer.parenDepth > 0) {
+                    // Inside parentheses/brackets, newlines are ignored
+                    break;
+                }
+                lexer.atLineStart = true;
+                return makeToken(TOKEN_NEWLINE);
+
+            case '(':
+                lexer.parenDepth++;
+                return makeToken(TOKEN_LPAREN);
+            case ')':
+                if (lexer.parenDepth > 0) lexer.parenDepth--;
+                return makeToken(TOKEN_RPAREN);
+            case '[':
+                lexer.parenDepth++;
+                return makeToken(TOKEN_LBRACKET);
+            case ']':
+                if (lexer.parenDepth > 0) lexer.parenDepth--;
+                return makeToken(TOKEN_RBRACKET);
+            case '{':
+                lexer.parenDepth++;
+                return makeToken(TOKEN_LBRACE);
+            case '}':
+                if (lexer.parenDepth > 0) lexer.parenDepth--;
+                return makeToken(TOKEN_RBRACE);
+
+            case ',': return makeToken(TOKEN_COMMA);
+            case '.': return makeToken(TOKEN_DOT);
+            case ':': return makeToken(TOKEN_COLON);
+            case ';': return makeToken(TOKEN_SEMICOLON);
+
+            case '+':
+                return makeToken(match('=') ? TOKEN_PLUS_EQUAL : TOKEN_PLUS);
+            case '-':
+                return makeToken(match('=') ? TOKEN_MINUS_EQUAL : TOKEN_MINUS);
+            case '*':
+                if (match('*')) return makeToken(TOKEN_STAR_STAR);
+                return makeToken(match('=') ? TOKEN_STAR_EQUAL : TOKEN_STAR);
+            case '/':
+                return makeToken(match('=') ? TOKEN_SLASH_EQUAL : TOKEN_SLASH);
+            case '%':
+                return makeToken(match('=') ? TOKEN_PERCENT_EQUAL : TOKEN_PERCENT);
+
+            case '=':
+                return makeToken(match('=') ? TOKEN_EQUAL_EQUAL : TOKEN_EQUAL);
+            case '!':
+                if (match('=')) return makeToken(TOKEN_BANG_EQUAL);
+                return errorToken("Expected '!=' after '!'.");
+            case '<':
+                return makeToken(match('=') ? TOKEN_LESS_EQUAL : TOKEN_LESS);
+            case '>':
+                return makeToken(match('=') ? TOKEN_GREATER_EQUAL : TOKEN_GREATER);
+
+            case '"':
+            case '\'':
+                return string(c);
+
+            default:
+                if (isDigit(c)) return number();
+                if (isAlpha(c)) return identifier();
+                return errorToken("Unexpected character.");
+        }
+    }
+}

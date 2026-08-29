@@ -1,0 +1,60 @@
+# ==========================================
+# 06_algorithms.rdy - Algorithms and Benchmarks
+# ==========================================
+
+print("=== Bubble Sort Algorithm ===")
+def bubble_sort(arr):
+    n = len(arr)
+    for i in range(n):
+        for j in range(0, n - i - 1):
+            if arr[j] > arr[j + 1]:
+                temp = arr[j]
+                arr[j] = arr[j + 1]
+                arr[j + 1] = temp
+    return arr
+
+random_numbers = [64, 34, 25, 12, 22, 11, 90, 88, 45, 1]
+print("Array before sort:", random_numbers)
+sorted_arr = bubble_sort(random_numbers)
+print("Array after sort:", sorted_arr)
+
+print("\n=== Binary Search Algorithm ===")
+def binary_search(arr, target):
+    low = 0
+    high = len(arr) - 1
+    while low <= high:
+        mid = (low + high) / 2
+        mid_int = int(mid)
+        val = arr[mid_int]
+        if val == target:
+            return mid_int
+        elif val < target:
+            low = mid_int + 1
+        else:
+            high = mid_int - 1
+    return -1
+
+target_value = 45
+found_idx = binary_search(sorted_arr, target_value)
+print("Searching for", target_value, "in sorted array:", "Found at index", found_idx)
+
+print("\n=== Sieve of Eratosthenes (Prime Numbers) ===")
+def find_primes(limit):
+    primes = []
+    for num in range(2, limit + 1):
+        is_prime = True
+        for d in range(2, int(num ** 0.5) + 1):
+            if num % d == 0:
+                is_prime = False
+                break
+        if is_prime:
+            primes.append(num)
+    return primes
+
+t_start = clock()
+prime_list = find_primes(50)
+t_end = clock()
+
+print("Primes up to 50:", prime_list)
+print("Count:", len(prime_list))
+print("Execution time:", round((t_end - t_start) * 1000, 4), "ms")

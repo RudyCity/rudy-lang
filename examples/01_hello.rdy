@@ -1,0 +1,35 @@
+# ==========================================
+# 01_hello.rdy - Basic Rudy Language Concepts
+# ==========================================
+
+print("Welcome to the Rudy programming language!")
+
+# Variables and Data Types
+name = "Rudy"
+version = 1.0
+release_year = 2026
+is_active = True
+empty_data = None
+
+print("Language Name:", name)
+print("Version:", version)
+print("Release Year:", release_year)
+print("Is Active:", is_active)
+print("None Value:", empty_data)
+
+# Arithmetic Operations
+a = 25
+b = 4
+print("Addition:", a + b)
+print("Subtraction:", a - b)
+print("Multiplication:", a * b)
+print("Division:", a / b)
+print("Modulo:", a % b)
+print("Power (2 ** 8):", 2 ** 8)
+
+# String Operations
+message = "Hello, " + name + "!"
+print(message)
+print("Uppercase:", message.upper())
+print("Lowercase:", message.lower())
+print("Repetition:", "=" * 30)

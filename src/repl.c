@@ -1,0 +1,107 @@
+#include "rudy/repl.h"
+#include "rudy/vm.h"
+
+static char* readFileToString(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) {
+        fprintf(stderr, "Could not open file \"%s\".\n", path);
+        exit(74);
+    }
+
+    fseek(file, 0L, SEEK_END);
+    size_t fileSize = ftell(file);
+    rewind(file);
+
+    char* buffer = (char*)malloc(fileSize + 1);
+    if (buffer == NULL) {
+        fprintf(stderr, "Not enough memory to read \"%s\".\n", path);
+        exit(74);
+    }
+
+    size_t bytesRead = fread(buffer, sizeof(char), fileSize, file);
+    if (bytesRead < fileSize && !feof(file)) {
+        fprintf(stderr, "Could not read file \"%s\".\n", path);
+        exit(74);
+    }
+
+    buffer[bytesRead] = '\0';
+    fclose(file);
+    return buffer;
+}
+
+void runFile(const char* path) {
+    char* source = readFileToString(path);
+    InterpretResult result = interpret(source);
+    free(source);
+
+    if (result == INTERPRET_COMPILE_ERROR) exit(65);
+    if (result == INTERPRET_RUNTIME_ERROR) exit(70);
+}
+
+void runString(const char* source) {
+    InterpretResult result = interpret(source);
+    if (result == INTERPRET_COMPILE_ERROR) exit(65);
+    if (result == INTERPRET_RUNTIME_ERROR) exit(70);
+}
+
+void repl(void) {
+    printf("Rudy %s (%s)\n", RUDY_VERSION, "Windows x64");
+    printf("Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.\n\n");
+
+    vm.isRepl = true;
+
+    char line[2048];
+    char buffer[16384];
+    buffer[0] = '\0';
+
+    for (;;) {
+        if (buffer[0] == '\0') {
+            printf(">>> ");
+        } else {
+            printf("... ");
+        }
+        fflush(stdout);
+
+        if (!fgets(line, sizeof(line), stdin)) {
+            printf("\n");
+            break;
+        }
+
+        // Check for empty line in multiline block to trigger execution
+        if (buffer[0] != '\0' && (line[0] == '\n' || line[0] == '\r')) {
+            interpret(buffer);
+            buffer[0] = '\0';
+            continue;
+        }
+
+        // Trim leading/trailing whitespace to check for 'exit()'
+        char trimmed[256];
+        int tlen = 0;
+        for (int i = 0; line[i] != '\0' && line[i] != '\n' && line[i] != '\r'; i++) {
+            if (line[i] != ' ' && line[i] != '\t') {
+                trimmed[tlen++] = line[i];
+            }
+        }
+        trimmed[tlen] = '\0';
+
+        if (strcmp(trimmed, "exit()") == 0 || strcmp(trimmed, "quit()") == 0) {
+            break;
+        }
+
+        strcat(buffer, line);
+
+        // Check if ends with colon ':'
+        size_t len = strlen(buffer);
+        bool endsWithColon = false;
+        for (int i = (int)len - 1; i >= 0; i--) {
+            if (buffer[i] == ' ' || buffer[i] == '\t' || buffer[i] == '\r' || buffer[i] == '\n') continue;
+            if (buffer[i] == ':') endsWithColon = true;
+            break;
+        }
+
+        if (!endsWithColon) {
+            interpret(buffer);
+            buffer[0] = '\0';
+        }
+    }
+}

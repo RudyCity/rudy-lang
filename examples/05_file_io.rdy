@@ -1,0 +1,23 @@
+# ==========================================
+# 05_file_io.rdy - File Input and Output
+# ==========================================
+
+filename = "test_output.txt"
+content = "Hello from the Rudy programming language!\nSecond line of experiment.\nRudy is fast, lightweight, and clean."
+
+print("Writing to file:", filename)
+success = writeFile(filename, content)
+print("Write status:", success)
+
+print("\nReading back file with readFile():")
+file_data = readFile(filename)
+print("--- File Content ---")
+print(file_data)
+print("--- End of File ---")
+
+print("\nUsing open() file handle:")
+f = open(filename, "r")
+line1 = f.readline()
+print("Line 1:", line1.strip())
+f.close()
+print("File closed successfully.")

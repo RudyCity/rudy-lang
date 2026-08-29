@@ -1,0 +1,25 @@
+# Build artifacts
+build/
+bin/
+out/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.lib
+*.dll
+*.so
+*.dylib
+
+# Visual Studio / IDE
+.vs/
+*.sln
+*.vcxproj*
+.idea/
+.vscode/
+
+# Temporary and test outputs
+test_output.txt
+*.tmp
+*.log

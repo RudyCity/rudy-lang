@@ -1,0 +1,61 @@
+#ifndef RUDY_VALUE_H
+#define RUDY_VALUE_H
+
+#include "rudy/common.h"
+
+typedef struct Obj Obj;
+typedef struct ObjString ObjString;
+
+typedef enum {
+    VAL_NONE,
+    VAL_BOOL,
+    VAL_INT,
+    VAL_FLOAT,
+    VAL_OBJ
+} ValueType;
+
+typedef struct {
+    ValueType type;
+    union {
+        bool boolean;
+        int64_t integer;
+        double number;
+        Obj* obj;
+    } as;
+} Value;
+
+#define IS_NONE(value)    ((value).type == VAL_NONE)
+#define IS_BOOL(value)    ((value).type == VAL_BOOL)
+#define IS_INT(value)     ((value).type == VAL_INT)
+#define IS_FLOAT(value)   ((value).type == VAL_FLOAT)
+#define IS_NUMBER(value)  (IS_INT(value) || IS_FLOAT(value))
+#define IS_OBJ(value)     ((value).type == VAL_OBJ)
+
+#define AS_BOOL(value)    ((value).as.boolean)
+#define AS_INT(value)     ((value).as.integer)
+#define AS_FLOAT(value)   ((value).as.number)
+#define AS_NUMBER(value)  (IS_INT(value) ? (double)(value).as.integer : (value).as.number)
+#define AS_OBJ(value)     ((value).as.obj)
+
+#define NONE_VAL          ((Value){VAL_NONE, {.integer = 0}})
+#define BOOL_VAL(val)     ((Value){VAL_BOOL, {.boolean = val}})
+#define INT_VAL(val)      ((Value){VAL_INT, {.integer = (int64_t)(val)}})
+#define FLOAT_VAL(val)    ((Value){VAL_FLOAT, {.number = (double)(val)}})
+#define OBJ_VAL(object)   ((Value){VAL_OBJ, {.obj = (Obj*)(object)}})
+
+typedef struct {
+    int capacity;
+    int count;
+    Value* values;
+} ValueArray;
+
+void initValueArray(ValueArray* array);
+void writeValueArray(ValueArray* array, Value value);
+void freeValueArray(ValueArray* array);
+
+bool valuesEqual(Value a, Value b);
+bool isTruthy(Value value);
+void printValue(Value value);
+char* valueToStringAlloc(Value value);
+
+#endif // RUDY_VALUE_H

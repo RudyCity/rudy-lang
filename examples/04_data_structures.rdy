@@ -1,0 +1,54 @@
+# ==========================================
+# 04_data_structures.rdy - Lists and Dictionaries
+# ==========================================
+
+print("=== List Data Structure ===")
+fruits = ["Apple", "Orange", "Mango"]
+print("Initial list:", fruits)
+print("List length:", len(fruits))
+
+# Adding elements
+fruits.append("Banana")
+fruits.append("Durian")
+print("After append:", fruits)
+
+# Indexing & Slicing
+print("First element:", fruits[0])
+print("Last element:", fruits[-1])
+print("Slice [1:3]:", fruits[1:3])
+
+# Iterating over List
+print("\nIterating through fruits:")
+for item in fruits:
+    print("- " + item)
+
+# Pop & Remove
+popped = fruits.pop()
+print("Popped element:", popped)
+print("After pop:", fruits)
+
+print("\n=== Dictionary Data Structure ===")
+student = {
+    "name": "Rudy Programmer",
+    "major": "Computer Science",
+    "semester": 4,
+    "gpa": 3.85
+}
+
+print("Student dict:", student)
+print("Name:", student["name"])
+print("GPA:", student["gpa"])
+
+# Update dictionary
+student["city"] = "San Francisco"
+student["gpa"] = 3.90
+
+print("\nAll Keys:", student.keys())
+print("All Values:", student.values())
+print("Check key 'major':", student.has("major"))
+print("Check key 'age':", student.has("age"))
+print("Get with default:", student.get("hobby", "None"))
+
+print("\nIterating Dictionary Keys:")
+for k in student.keys():
+    print(k, ":", student[k])
