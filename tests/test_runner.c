@@ -1599,9 +1599,107 @@ static void testTypeAnnotations(void) {
     printf("Passed!\n\n");
 }
 
+static void testSafeNavigationAndCoalescing(void) {
+    printf("Running safe navigation and null-coalescing test...\n");
+    const char* code =
+        "record Person(name, age)\n"
+        "p = Person('Bob', 30)\n"
+        "n = None\n"
+        "r1 = p?.name\n"
+        "r2 = n?.name\n"
+        "c1 = r1 ?? 'Default'\n"
+        "c2 = r2 ?? 'Default'\n"
+        "print('Safe nav:', r1, r2, 'Coalesce:', c1, c2)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPipelineOperator(void) {
+    printf("Running pipeline operator (|>) test...\n");
+    const char* code =
+        "def inc(x):\n"
+        "    return x + 5\n"
+        "def mul(x):\n"
+        "    return x * 3\n"
+        "res = 10 |> inc |> mul\n"
+        "print('Pipeline 10 |> inc |> mul =', res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNativeEnums(void) {
+    printf("Running native enums test...\n");
+    const char* code =
+        "enum Color:\n"
+        "    RED\n"
+        "    GREEN\n"
+        "    BLUE\n"
+        "print('Color.RED =', Color.RED, 'Color.GREEN =', Color.GREEN, 'Color.BLUE =', Color.BLUE)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testSupervisorAndRingBuffer(void) {
+    printf("Running actor Supervisor and RingBuffer test...\n");
+    const char* code =
+        "import actor\n"
+        "sup = actor.Supervisor('one_for_one')\n"
+        "rb = actor.RingBuffer(3)\n"
+        "rb.push(100)\n"
+        "rb.push(200)\n"
+        "p1 = rb.pop()\n"
+        "p2 = rb.pop()\n"
+        "p3 = rb.pop()\n"
+        "print('RingBuffer popped:', p1, p2, p3)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testDataFrameModule(void) {
+    printf("Running DataFrame module test...\n");
+    const char* code =
+        "import dataframe\n"
+        "df = dataframe.DataFrame({'a': [1, 2, 3], 'b': [10.0, 20.0, 30.0]})\n"
+        "print('DataFrame count:', df.count(), 'cols:', df.columns())\n"
+        "sub = df.filter('a', '>', 1)\n"
+        "print('Filtered rows:', sub.count(), 'dict:', sub.to_dict())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.9.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.10.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -1643,7 +1741,12 @@ int main(void) {
     testActorPoolAndChannel();
     testCompactRecords();
     testTypeAnnotations();
+    testSafeNavigationAndCoalescing();
+    testPipelineOperator();
+    testNativeEnums();
+    testSupervisorAndRingBuffer();
+    testDataFrameModule();
     testVersionSync();
-    printf("ALL 42 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 47 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

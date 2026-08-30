@@ -47,6 +47,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_DEF: return "def";
         case TOKEN_ELIF: return "elif";
         case TOKEN_ELSE: return "else";
+        case TOKEN_ENUM: return "enum";
         case TOKEN_EXCEPT: return "except";
         case TOKEN_FALSE: return "False";
         case TOKEN_FINALLY: return "finally";
@@ -74,6 +75,9 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_INDENT: return "INDENT";
         case TOKEN_DEDENT: return "DEDENT";
         case TOKEN_ARROW: return "->";
+        case TOKEN_QUESTION_DOT: return "?.";
+        case TOKEN_QUESTION_QUESTION: return "??";
+        case TOKEN_PIPE_GREATER: return "|>";
         case TOKEN_ERROR: return "error";
         case TOKEN_EOF: return "EOF";
         default: return "unknown";
@@ -198,6 +202,7 @@ static TokenType identifierType(void) {
                             if (lexer.start[2] == 's') return checkKeyword(3, 1, "e", TOKEN_ELSE);
                         }
                         break;
+                    case 'n': return checkKeyword(2, 2, "um", TOKEN_ENUM);
                     case 'x': return checkKeyword(2, 4, "cept", TOKEN_EXCEPT);
                 }
             }
@@ -635,6 +640,15 @@ Token scanToken(void) {
                 return makeToken(match('=') ? TOKEN_LESS_EQUAL : TOKEN_LESS);
             case '>':
                 return makeToken(match('=') ? TOKEN_GREATER_EQUAL : TOKEN_GREATER);
+
+            case '?':
+                if (match('?')) return makeToken(TOKEN_QUESTION_QUESTION);
+                if (match('.')) return makeToken(TOKEN_QUESTION_DOT);
+                return errorToken("Unexpected '?' (expected '??' or '?.').");
+
+            case '|':
+                if (match('>')) return makeToken(TOKEN_PIPE_GREATER);
+                return errorToken("Unexpected '|' (expected '|>').");
 
             case '"':
             case '\'':

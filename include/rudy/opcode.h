@@ -8,6 +8,7 @@ typedef enum {
     OP_FALSE,
     OP_POP,
     OP_DUP,
+    OP_SWAP,
 
     // Variables
     OP_GET_LOCAL,
@@ -89,6 +90,8 @@ typedef enum {
     OP_IMPORT,
     OP_IMPORT_FROM,
     OP_RECORD_DEF,
+    OP_SAFE_GET_PROPERTY,
+    OP_ENUM_DEF,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

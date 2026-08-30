@@ -31,7 +31,11 @@ typedef enum {
     OBJ_RECORD_DEF,
     OBJ_RECORD,
     OBJ_CHANNEL,
-    OBJ_ACTOR_POOL
+    OBJ_ACTOR_POOL,
+    OBJ_ENUM,
+    OBJ_SUPERVISOR,
+    OBJ_RING_BUFFER,
+    OBJ_DATAFRAME
 } ObjType;
 
 struct Obj {
@@ -335,18 +339,56 @@ typedef struct {
     bool isClosed;
 } ObjActorPool;
 
-#define IS_ACTOR(value)      isObjType(value, OBJ_ACTOR)
-#define AS_ACTOR(value)      ((ObjActor*)AS_OBJ(value))
-#define IS_TASK(value)       isObjType(value, OBJ_TASK)
-#define AS_TASK(value)       ((ObjTask*)AS_OBJ(value))
-#define IS_RECORD_DEF(value) isObjType(value, OBJ_RECORD_DEF)
-#define AS_RECORD_DEF(value) ((ObjRecordDef*)AS_OBJ(value))
-#define IS_RECORD(value)     isObjType(value, OBJ_RECORD)
-#define AS_RECORD(value)     ((ObjRecord*)AS_OBJ(value))
-#define IS_CHANNEL(value)    isObjType(value, OBJ_CHANNEL)
-#define AS_CHANNEL(value)    ((ObjChannel*)AS_OBJ(value))
-#define IS_ACTOR_POOL(value) isObjType(value, OBJ_ACTOR_POOL)
-#define AS_ACTOR_POOL(value) ((ObjActorPool*)AS_OBJ(value))
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    Table values;
+} ObjEnum;
+
+typedef struct {
+    Obj obj;
+    ObjString* strategy;
+    ValueArray supervisedActors;
+    ValueArray restartCounts;
+} ObjSupervisor;
+
+typedef struct {
+    Obj obj;
+    int capacity;
+    int head;
+    int tail;
+    int count;
+    Value* buffer;
+} ObjRingBuffer;
+
+typedef struct {
+    Obj obj;
+    int numRows;
+    int numCols;
+    ObjString** colNames;
+    ValueArray* columns;
+} ObjDataFrame;
+
+#define IS_ACTOR(value)       isObjType(value, OBJ_ACTOR)
+#define AS_ACTOR(value)       ((ObjActor*)AS_OBJ(value))
+#define IS_TASK(value)        isObjType(value, OBJ_TASK)
+#define AS_TASK(value)        ((ObjTask*)AS_OBJ(value))
+#define IS_RECORD_DEF(value)  isObjType(value, OBJ_RECORD_DEF)
+#define AS_RECORD_DEF(value)  ((ObjRecordDef*)AS_OBJ(value))
+#define IS_RECORD(value)      isObjType(value, OBJ_RECORD)
+#define AS_RECORD(value)      ((ObjRecord*)AS_OBJ(value))
+#define IS_CHANNEL(value)     isObjType(value, OBJ_CHANNEL)
+#define AS_CHANNEL(value)     ((ObjChannel*)AS_OBJ(value))
+#define IS_ACTOR_POOL(value)  isObjType(value, OBJ_ACTOR_POOL)
+#define AS_ACTOR_POOL(value)  ((ObjActorPool*)AS_OBJ(value))
+#define IS_ENUM(value)        isObjType(value, OBJ_ENUM)
+#define AS_ENUM(value)        ((ObjEnum*)AS_OBJ(value))
+#define IS_SUPERVISOR(value)  isObjType(value, OBJ_SUPERVISOR)
+#define AS_SUPERVISOR(value)  ((ObjSupervisor*)AS_OBJ(value))
+#define IS_RING_BUFFER(value) isObjType(value, OBJ_RING_BUFFER)
+#define AS_RING_BUFFER(value) ((ObjRingBuffer*)AS_OBJ(value))
+#define IS_DATAFRAME(value)   isObjType(value, OBJ_DATAFRAME)
+#define AS_DATAFRAME(value)   ((ObjDataFrame*)AS_OBJ(value))
 
 ObjSqliteDb* newSqliteDb(const char* path);
 ObjThread* newThread(Value target, Value args);
@@ -357,6 +399,10 @@ ObjRecordDef* newRecordDef(ObjString* name, int fieldCount, ObjString** fieldNam
 ObjRecord* newRecord(ObjRecordDef* def);
 ObjChannel* newChannel(int capacity);
 ObjActorPool* newActorPool(int size, Value workerFn);
+ObjEnum* newEnum(ObjString* name);
+ObjSupervisor* newSupervisor(ObjString* strategy);
+ObjRingBuffer* newRingBuffer(int capacity);
+ObjDataFrame* newDataFrame(int numRows, int numCols, ObjString** colNames, ValueArray* columns);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

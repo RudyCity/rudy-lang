@@ -412,6 +412,12 @@ InterpretResult run(void) {
             case OP_FALSE: push(BOOL_VAL(false)); break;
             case OP_POP:   pop(); break;
             case OP_DUP:   push(peek(0)); break;
+            case OP_SWAP: {
+                Value a = vm.stackTop[-1];
+                vm.stackTop[-1] = vm.stackTop[-2];
+                vm.stackTop[-2] = a;
+                break;
+            }
 
             case OP_GET_LOCAL: {
                 uint8_t slot = READ_BYTE();
@@ -923,6 +929,16 @@ InterpretResult run(void) {
                     }
                     if (found) break;
                     runtimeError("Record '%s' has no field '%s'.", rec->def->name->chars, name->chars);
+                    return INTERPRET_RUNTIME_ERROR;
+                } else if (IS_ENUM(receiver)) {
+                    ObjEnum* e = AS_ENUM(receiver);
+                    Value val;
+                    if (tableGet(&e->values, name, &val)) {
+                        pop();
+                        push(val);
+                        break;
+                    }
+                    runtimeError("Enum '%s' has no member '%s'.", e->name->chars, name->chars);
                     return INTERPRET_RUNTIME_ERROR;
                 } else if (IS_MODULE(receiver)) {
                     ObjModule* mod = AS_MODULE(receiver);
@@ -1504,6 +1520,85 @@ InterpretResult run(void) {
                 push(OBJ_VAL(def));
                 break;
             }
+
+            case OP_SAFE_GET_PROPERTY: {
+                Value receiver = peek(0);
+                ObjString* name = READ_STRING();
+                if (IS_NONE(receiver)) {
+                    break;
+                }
+                if (IS_INSTANCE(receiver)) {
+                    ObjInstance* instance = AS_INSTANCE(receiver);
+                    Value value;
+                    if (tableGet(&instance->fields, name, &value)) {
+                        pop();
+                        push(value);
+                        break;
+                    }
+                    if (!bindMethod(instance->klass, name)) {
+                        return INTERPRET_RUNTIME_ERROR;
+                    }
+                    break;
+                } else if (IS_RECORD(receiver)) {
+                    ObjRecord* rec = AS_RECORD(receiver);
+                    bool found = false;
+                    for (int i = 0; i < rec->def->fieldCount; i++) {
+                        if (rec->def->fieldNames[i] == name) {
+                            pop();
+                            push(rec->fields[i]);
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) break;
+                    pop();
+                    push(NONE_VAL);
+                    break;
+                } else if (IS_ENUM(receiver)) {
+                    ObjEnum* e = AS_ENUM(receiver);
+                    Value val;
+                    if (tableGet(&e->values, name, &val)) {
+                        pop();
+                        push(val);
+                        break;
+                    }
+                    pop();
+                    push(NONE_VAL);
+                    break;
+                } else if (IS_MODULE(receiver)) {
+                    ObjModule* mod = AS_MODULE(receiver);
+                    Value value;
+                    if (tableGet(&mod->globals, name, &value)) {
+                        pop();
+                        push(value);
+                        break;
+                    }
+                    pop();
+                    push(NONE_VAL);
+                    break;
+                }
+                Value result;
+                if (callObjectMethod(receiver, name, 0, NULL, &result)) {
+                    pop();
+                    push(result);
+                    break;
+                }
+                pop();
+                push(NONE_VAL);
+                break;
+            }
+
+            case OP_ENUM_DEF: {
+                ObjString* name = READ_STRING();
+                uint8_t count = READ_BYTE();
+                ObjEnum* e = newEnum(name);
+                for (int i = 0; i < count; i++) {
+                    ObjString* member = READ_STRING();
+                    tableSet(&e->values, member, INT_VAL(i));
+                }
+                push(OBJ_VAL(e));
+                break;
+            }
         }
     }
 
@@ -1538,30 +1633,26 @@ void printProfileSummary(void) {
 
     // M1 fix: array indices must match OpCode enum values exactly.
     // Enum order from opcode.h:
-    //   OP_CONSTANT(0), OP_NONE, OP_TRUE, OP_FALSE, OP_POP, OP_DUP,
-    //   OP_GET_LOCAL, OP_SET_LOCAL, OP_INCR_LOCAL, OP_DECR_LOCAL,
-    //   OP_GET_GLOBAL, OP_SET_GLOBAL, OP_GET_GLOBAL_SLOT, OP_SET_GLOBAL_SLOT,
-    //   OP_DEFINE_GLOBAL, OP_GET_UPVALUE, OP_SET_UPVALUE, ...
     static const char* opcodeNames[] = {
-        /* 0 */ "OP_CONSTANT", "OP_NONE", "OP_TRUE", "OP_FALSE", "OP_POP", "OP_DUP",
-        /* 6 */ "OP_GET_LOCAL", "OP_SET_LOCAL", "OP_INCR_LOCAL", "OP_DECR_LOCAL",
-        /* 10 */ "OP_GET_GLOBAL", "OP_SET_GLOBAL", "OP_GET_GLOBAL_SLOT", "OP_SET_GLOBAL_SLOT",
-        /* 14 */ "OP_DEFINE_GLOBAL", "OP_GET_UPVALUE", "OP_SET_UPVALUE",
-        /* 17 */ "OP_EQUAL", "OP_NOT_EQUAL", "OP_GREATER",
-        /* 20 */ "OP_GREATER_EQUAL", "OP_LESS", "OP_LESS_EQUAL",
-        /* 23 */ "OP_ADD", "OP_SUBTRACT", "OP_MULTIPLY", "OP_DIVIDE",
-        /* 27 */ "OP_MODULO", "OP_POWER", "OP_MATMUL",
-        /* 30 */ "OP_NOT", "OP_NEGATE",
-        /* 32 */ "OP_JUMP", "OP_JUMP_IF_FALSE", "OP_JUMP_IF_TRUE", "OP_LOOP",
-        /* 36 */ "OP_CALL", "OP_CLOSURE", "OP_CLOSE_UPVALUE", "OP_RETURN", "OP_YIELD",
-        /* 41 */ "OP_BUILD_LIST", "OP_BUILD_DICT", "OP_GET_INDEX", "OP_SET_INDEX",
-        /* 45 */ "OP_SLICE", "OP_UNPACK",
-        /* 47 */ "OP_CLASS", "OP_INHERIT", "OP_METHOD", "OP_GET_PROPERTY",
-        /* 51 */ "OP_SET_PROPERTY", "OP_GET_SUPER", "OP_INVOKE", "OP_SUPER_INVOKE",
-        /* 55 */ "OP_GET_ATTR", "OP_CALL_METHOD",
-        /* 57 */ "OP_TRY", "OP_POP_TRY", "OP_RAISE",
-        /* 60 */ "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM",
-        /* 64 */ "OP_RECORD_DEF"
+        /* 0 */ "OP_CONSTANT", "OP_NONE", "OP_TRUE", "OP_FALSE", "OP_POP", "OP_DUP", "OP_SWAP",
+        /* 7 */ "OP_GET_LOCAL", "OP_SET_LOCAL", "OP_INCR_LOCAL", "OP_DECR_LOCAL",
+        /* 11 */ "OP_GET_GLOBAL", "OP_SET_GLOBAL", "OP_GET_GLOBAL_SLOT", "OP_SET_GLOBAL_SLOT",
+        /* 15 */ "OP_DEFINE_GLOBAL", "OP_GET_UPVALUE", "OP_SET_UPVALUE",
+        /* 18 */ "OP_EQUAL", "OP_NOT_EQUAL", "OP_GREATER",
+        /* 21 */ "OP_GREATER_EQUAL", "OP_LESS", "OP_LESS_EQUAL",
+        /* 24 */ "OP_ADD", "OP_SUBTRACT", "OP_MULTIPLY", "OP_DIVIDE",
+        /* 28 */ "OP_MODULO", "OP_POWER", "OP_MATMUL",
+        /* 31 */ "OP_NOT", "OP_NEGATE",
+        /* 33 */ "OP_JUMP", "OP_JUMP_IF_FALSE", "OP_JUMP_IF_TRUE", "OP_LOOP",
+        /* 37 */ "OP_CALL", "OP_CLOSURE", "OP_CLOSE_UPVALUE", "OP_RETURN", "OP_YIELD",
+        /* 42 */ "OP_BUILD_LIST", "OP_BUILD_DICT", "OP_GET_INDEX", "OP_SET_INDEX",
+        /* 46 */ "OP_SLICE", "OP_UNPACK",
+        /* 48 */ "OP_CLASS", "OP_INHERIT", "OP_METHOD", "OP_GET_PROPERTY",
+        /* 52 */ "OP_SET_PROPERTY", "OP_GET_SUPER", "OP_INVOKE", "OP_SUPER_INVOKE",
+        /* 56 */ "OP_GET_ATTR", "OP_CALL_METHOD",
+        /* 58 */ "OP_TRY", "OP_POP_TRY", "OP_RAISE",
+        /* 61 */ "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM",
+        /* 65 */ "OP_RECORD_DEF", "OP_SAFE_GET_PROPERTY", "OP_ENUM_DEF"
     };
 
     for (size_t i = 0; i < sizeof(opcodeNames)/sizeof(opcodeNames[0]); i++) {

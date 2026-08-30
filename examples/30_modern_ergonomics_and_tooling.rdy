@@ -1,0 +1,106 @@
+# ==============================================================================
+# Example 30: Modern Syntactic Ergonomics, Advanced Actors & DataFrame
+# ==============================================================================
+# RudyLang v7.10.0 introduces:
+# 1. Safe Navigation (`?.`) & Null-Coalescing (`??`)
+# 2. Pipeline Operator (`|>`)
+# 3. Native Enums (`enum Status: PENDING, ...`)
+# 4. Resilient Actor Supervision (`actor.Supervisor`) & `actor.RingBuffer`
+# 5. Fast Columnar DataFrames (`import dataframe`)
+# ==============================================================================
+
+import actor
+import dataframe
+
+print("=== 1. Safe Navigation (?.) and Null-Coalescing (??) ===")
+
+record User(id, name, email)
+u1 = User(101, "Alice", "alice@example.com")
+u2 = None
+
+# Accessing properties safely on None does not crash!
+print("u1 safe name:", u1?.name)
+print("u2 safe name:", u2?.name)
+
+# Fallback values with Null-Coalescing
+displayName1 = u1?.name ?? "Anonymous"
+displayName2 = u2?.name ?? "Anonymous"
+print("Resolved Name 1:", displayName1)
+print("Resolved Name 2:", displayName2)
+print()
+
+print("=== 2. Pipeline Operator (|>) ===")
+
+def increment(n):
+    return n + 10
+
+def double_val(n):
+    return n * 2
+
+def format_score(n):
+    return "Score: " + str(n)
+
+# Pipeline data flow: 5 -> increment (15) -> double_val (30) -> format_score
+final_output = 5 |> increment |> double_val |> format_score
+print("Pipelined Result:", final_output)
+print()
+
+print("=== 3. Native Fast Enums ===")
+
+enum Status:
+    PENDING
+    PROCESSING
+    SUCCESS
+    FAILED
+
+print("Enum Status:", Status)
+print("Status.PENDING    =", Status.PENDING)
+print("Status.PROCESSING =", Status.PROCESSING)
+print("Status.SUCCESS    =", Status.SUCCESS)
+print("Status.FAILED     =", Status.FAILED)
+print()
+
+print("=== 4. Actor Supervisor & RingBuffer ===")
+
+# Create Erlang-style Actor Supervisor
+supervisor = actor.Supervisor("one_for_one")
+print("Supervisor created:", supervisor, "Strategy:", supervisor.strategy())
+
+# Ring Buffer for zero-copy high-throughput streaming
+rb = actor.RingBuffer(4)
+print("RingBuffer created:", rb, "Capacity:", rb.capacity())
+
+rb.push("Packet-1")
+rb.push("Packet-2")
+rb.push("Packet-3")
+print("RingBuffer count:", rb.count(), "Is full:", rb.is_full())
+
+print("Popped item 1:", rb.pop())
+print("Popped item 2:", rb.pop())
+print("Popped item 3:", rb.pop())
+print("Popped when empty:", rb.pop())
+print()
+
+print("=== 5. Columnar DataFrame Analytics ===")
+
+raw_data = {
+    'product': ["Laptop", "Mouse", "Keyboard", "Monitor", "Headset"],
+    'price': [1200.0, 25.0, 75.0, 300.0, 80.0],
+    'stock': [15, 120, 50, 30, 85]
+}
+
+df = dataframe.DataFrame(raw_data)
+print("Created DataFrame:", df)
+print("Row count:", df.count(), "Columns:", df.columns())
+
+# Filter products with price > 100
+expensive = df.filter('price', '>', 100.0)
+print("Filtered expensive products count:", expensive.count())
+print("Expensive dict:", expensive.to_dict())
+
+# Select subset of columns
+sub_df = df.select(['product', 'price'])
+print("Selected columns preview:", sub_df.to_dict())
+print()
+
+print("=== Example 30 Completed Successfully! ===")

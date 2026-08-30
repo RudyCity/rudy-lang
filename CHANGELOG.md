@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.10.0] - 2026-08-31
+
+### Added
+- **Modern Syntactic Ergonomics** — Safe navigation operator (`?.`), null-coalescing operator (`??`), pipeline operator (`|>`), and native `enum` declarations (`enum Status: PENDING, RUNNING, SUCCESS`).
+- **Resilient Actor Concurrency (`actor.Supervisor` & `actor.RingBuffer`)** — Erlang-style actor supervision tree with auto-recovery and zero-copy circular ring buffer for streaming data between actors.
+- **Columnar DataFrame Module (`dataframe`)** — High-performance columnar tabular data processing with `df.filter()`, `df.select()`, `df.head()`, and dictionary conversions in pure ANSI C.
+- **Built-in Developer Tooling (`rudy test` & `rudy doc`)** — Native zero-dependency unit test runner and automated Markdown docstring documentation generator.
+
 ## [7.9.0] - 2026-08-31
 
 ### Added

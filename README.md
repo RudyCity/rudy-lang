@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.9.0
+## 🚀 Key Features of Rudy v7.10.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.

@@ -270,6 +270,7 @@ static void expression(void);
 static void statement(void);
 static void declaration(void);
 static void block(void);
+static void namedVariable(Token name, bool canAssign);
 static ParseRule* getRule(TokenType type);
 static void parsePrecedence(Precedence precedence);
 
@@ -449,6 +450,41 @@ static void dot(bool canAssign) {
     } else {
         emitBytes(OP_GET_PROPERTY, name);
     }
+}
+
+static void safeDot(bool canAssign) {
+    (void)canAssign;
+    if (parser.current.type == TOKEN_IDENTIFIER || (parser.current.type >= TOKEN_AND && parser.current.type <= TOKEN_YIELD)) {
+        advance();
+    } else {
+        consume(TOKEN_IDENTIFIER, "Expected property name after '?.'.");
+    }
+    uint8_t name = identifierConstant(&parser.previous);
+    emitBytes(OP_SAFE_GET_PROPERTY, name);
+}
+
+static void nullCoalesce(bool canAssign) {
+    (void)canAssign;
+    emitByte(OP_DUP);
+    emitByte(OP_NONE);
+    emitByte(OP_EQUAL); // true if left is None
+    int elseJump = emitJump(OP_JUMP_IF_FALSE); // if not None, jump to keep left
+    emitByte(OP_POP); // pop true
+    emitByte(OP_POP); // pop None
+    parsePrecedence(PREC_OR);
+    int endJump = emitJump(OP_JUMP);
+    patchJump(elseJump);
+    emitByte(OP_POP); // pop false
+    patchJump(endJump);
+}
+
+static void pipeOp(bool canAssign) {
+    (void)canAssign;
+    consume(TOKEN_IDENTIFIER, "Expected function name after '|>'.");
+    Token funcTok = parser.previous;
+    namedVariable(funcTok, false);
+    emitByte(OP_SWAP);
+    emitBytes(OP_CALL, 1);
 }
 
 static void subscript(bool canAssign) {
@@ -1090,6 +1126,7 @@ ParseRule rules[] = {
     [TOKEN_DEF]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ELIF]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_ENUM]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_EXCEPT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_FALSE]         = {literal,  NULL,   PREC_NONE},
     [TOKEN_FINALLY]       = {NULL,     NULL,   PREC_NONE},
@@ -1119,6 +1156,9 @@ ParseRule rules[] = {
     [TOKEN_INDENT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_DEDENT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ARROW]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_QUESTION_DOT]  = {NULL,     safeDot, PREC_CALL},
+    [TOKEN_QUESTION_QUESTION] = {NULL, nullCoalesce, PREC_OR},
+    [TOKEN_PIPE_GREATER]  = {NULL,     pipeOp, PREC_ASSIGNMENT},
     [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_COMMENT]       = {NULL,     NULL,   PREC_NONE},  // v7.7.0: never seen by compiler (emitComments=false)
@@ -1375,6 +1415,53 @@ static void recordDeclaration(void) {
     emitByte((uint8_t)fieldCount);
     for (int i = 0; i < fieldCount; i++) {
         emitByte(fieldConstants[i]);
+    }
+
+    if (current->scopeDepth > 0) {
+        markInitialized();
+    } else {
+        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+    }
+}
+
+static void enumDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected enum name.");
+    Token enumName = parser.previous;
+    uint8_t nameConstant = identifierConstant(&enumName);
+    declareVariable(&enumName);
+
+    consume(TOKEN_COLON, "Expected ':' after enum name.");
+
+    int memberCount = 0;
+    uint8_t memberConstants[256];
+
+    if (match(TOKEN_NEWLINE)) {
+        consume(TOKEN_INDENT, "Expected indented block for enum body.");
+        while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
+            consume(TOKEN_IDENTIFIER, "Expected enum member name.");
+            if (memberCount >= 255) {
+                error("Cannot have more than 255 members in an enum.");
+            }
+            memberConstants[memberCount++] = identifierConstant(&parser.previous);
+            match(TOKEN_COMMA);
+            while (match(TOKEN_NEWLINE));
+        }
+        consume(TOKEN_DEDENT, "Expected unindent after enum body.");
+    } else {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected enum member name.");
+            if (memberCount >= 255) {
+                error("Cannot have more than 255 members in an enum.");
+            }
+            memberConstants[memberCount++] = identifierConstant(&parser.previous);
+        } while (match(TOKEN_COMMA));
+        if (match(TOKEN_NEWLINE)) {}
+    }
+
+    emitBytes(OP_ENUM_DEF, nameConstant);
+    emitByte((uint8_t)memberCount);
+    for (int i = 0; i < memberCount; i++) {
+        emitByte(memberConstants[i]);
     }
 
     if (current->scopeDepth > 0) {
@@ -2061,6 +2148,8 @@ static void statement(void) {
         classDeclaration();
     } else if (match(TOKEN_RECORD)) {
         recordDeclaration();
+    } else if (match(TOKEN_ENUM)) {
+        enumDeclaration();
     } else if (check(TOKEN_DEF)) {
         advance();
         defDeclaration();

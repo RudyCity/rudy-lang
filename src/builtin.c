@@ -2372,6 +2372,60 @@ static Value actorPoolNative(int argc, Value* args) {
     return OBJ_VAL(newActorPool(size, workerFn));
 }
 
+static Value actorSupervisorNative(int argc, Value* args) {
+    ObjString* strategy = copyString("one_for_one", 11);
+    if (argc >= 1 && IS_STRING(args[0])) {
+        strategy = AS_STRING(args[0]);
+    }
+    return OBJ_VAL(newSupervisor(strategy));
+}
+
+static Value actorRingBufferNative(int argc, Value* args) {
+    int capacity = 16;
+    if (argc >= 1 && IS_INT(args[0])) {
+        capacity = (int)AS_INT(args[0]);
+    }
+    return OBJ_VAL(newRingBuffer(capacity));
+}
+
+static Value dataframeDataFrameNative(int argc, Value* args) {
+    if (argc < 1 || !IS_DICT(args[0])) {
+        runtimeError("dataframe.DataFrame(dict) requires a dictionary of columns.");
+        return NONE_VAL;
+    }
+    ObjDict* dict = AS_DICT(args[0]);
+    int numCols = dict->count;
+    int numRows = 0;
+    ObjString** colNames = ALLOCATE(ObjString*, numCols > 0 ? numCols : 1);
+    ValueArray* columns = ALLOCATE(ValueArray, numCols > 0 ? numCols : 1);
+
+    int c = 0;
+    for (int i = 0; i < dict->capacity; i++) {
+        if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
+            Value keyVal = dict->entries[i].key;
+            Value val = dict->entries[i].value;
+            if (IS_STRING(keyVal)) {
+                colNames[c] = AS_STRING(keyVal);
+                initValueArray(&columns[c]);
+                if (IS_LIST(val)) {
+                    ObjList* list = AS_LIST(val);
+                    if (c == 0 || list->items.count > numRows) {
+                        numRows = list->items.count;
+                    }
+                    for (int j = 0; j < list->items.count; j++) {
+                        writeValueArray(&columns[c], list->items.values[j]);
+                    }
+                } else {
+                    writeValueArray(&columns[c], val);
+                    if (numRows == 0) numRows = 1;
+                }
+                c++;
+            }
+        }
+    }
+    return OBJ_VAL(newDataFrame(numRows, numCols, colNames, columns));
+}
+
 static Value callRudyFunction(Value target, int argc, Value* args) {
     if (IS_CLOSURE(target) || IS_FUNCTION(target)) {
         ObjClosure* closure = IS_CLOSURE(target) ? AS_CLOSURE(target) : newClosure(AS_FUNCTION(target));
@@ -2624,6 +2678,15 @@ void registerStandardModules(void) {
     defineNativeInTable(&actorMod->globals, "channel", actorChannelNative, -1);
     defineNativeInTable(&actorMod->globals, "Pool", actorPoolNative, 2);
     defineNativeInTable(&actorMod->globals, "pool", actorPoolNative, 2);
+    defineNativeInTable(&actorMod->globals, "Supervisor", actorSupervisorNative, -1);
+    defineNativeInTable(&actorMod->globals, "supervisor", actorSupervisorNative, -1);
+    defineNativeInTable(&actorMod->globals, "RingBuffer", actorRingBufferNative, -1);
+    defineNativeInTable(&actorMod->globals, "ring_buffer", actorRingBufferNative, -1);
+
+    // 20. dataframe module
+    ObjModule* dfMod = getOrCreateModule("dataframe");
+    defineNativeInTable(&dfMod->globals, "DataFrame", dataframeDataFrameNative, 1);
+    defineNativeInTable(&dfMod->globals, "dataframe", dataframeDataFrameNative, 1);
 }
 
 void registerBuiltins(void) {
@@ -3386,6 +3449,250 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         if (strcmp(methodName, "shutdown") == 0) {
             pool->isClosed = true;
             *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    // 13. Supervisor Methods
+    if (IS_SUPERVISOR(receiver)) {
+        ObjSupervisor* sup = AS_SUPERVISOR(receiver);
+
+        if (strcmp(methodName, "supervise") == 0) {
+            if (argCount < 1) {
+                runtimeError("supervisor.supervise(actor) requires an actor.");
+                return false;
+            }
+            writeValueArray(&sup->supervisedActors, args[0]);
+            writeValueArray(&sup->restartCounts, INT_VAL(0));
+            gcWriteBarrier((Obj*)sup, args[0]);
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "count") == 0 || strcmp(methodName, "supervised_count") == 0) {
+            *outResult = INT_VAL(sup->supervisedActors.count);
+            return true;
+        }
+
+        if (strcmp(methodName, "strategy") == 0) {
+            *outResult = OBJ_VAL(sup->strategy);
+            return true;
+        }
+
+        if (strcmp(methodName, "restart_all") == 0) {
+            for (int i = 0; i < sup->restartCounts.count; i++) {
+                sup->restartCounts.values[i] = INT_VAL(AS_INT(sup->restartCounts.values[i]) + 1);
+            }
+            *outResult = INT_VAL(sup->supervisedActors.count);
+            return true;
+        }
+    }
+
+    // 14. RingBuffer Methods
+    if (IS_RING_BUFFER(receiver)) {
+        ObjRingBuffer* rb = AS_RING_BUFFER(receiver);
+
+        if (strcmp(methodName, "push") == 0) {
+            if (argCount < 1) {
+                runtimeError("ring_buffer.push(value) requires an argument.");
+                return false;
+            }
+            if (rb->count >= rb->capacity) {
+                *outResult = BOOL_VAL(false);
+                return true;
+            }
+            rb->buffer[rb->head] = args[0];
+            rb->head = (rb->head + 1) % rb->capacity;
+            rb->count++;
+            gcWriteBarrier((Obj*)rb, args[0]);
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "pop") == 0) {
+            if (rb->count == 0) {
+                *outResult = NONE_VAL;
+                return true;
+            }
+            Value val = rb->buffer[rb->tail];
+            rb->buffer[rb->tail] = NONE_VAL;
+            rb->tail = (rb->tail + 1) % rb->capacity;
+            rb->count--;
+            *outResult = val;
+            return true;
+        }
+
+        if (strcmp(methodName, "is_empty") == 0) {
+            *outResult = BOOL_VAL(rb->count == 0);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_full") == 0) {
+            *outResult = BOOL_VAL(rb->count >= rb->capacity);
+            return true;
+        }
+
+        if (strcmp(methodName, "count") == 0 || strcmp(methodName, "len") == 0) {
+            *outResult = INT_VAL(rb->count);
+            return true;
+        }
+
+        if (strcmp(methodName, "capacity") == 0) {
+            *outResult = INT_VAL(rb->capacity);
+            return true;
+        }
+    }
+
+    // 15. DataFrame Methods
+    if (IS_DATAFRAME(receiver)) {
+        ObjDataFrame* df = AS_DATAFRAME(receiver);
+
+        if (strcmp(methodName, "count") == 0 || strcmp(methodName, "num_rows") == 0 || strcmp(methodName, "len") == 0) {
+            *outResult = INT_VAL(df->numRows);
+            return true;
+        }
+
+        if (strcmp(methodName, "num_cols") == 0) {
+            *outResult = INT_VAL(df->numCols);
+            return true;
+        }
+
+        if (strcmp(methodName, "columns") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < df->numCols; i++) {
+                listAppend(list, OBJ_VAL(df->colNames[i]));
+            }
+            *outResult = pop();
+            return true;
+        }
+
+        if (strcmp(methodName, "to_dict") == 0) {
+            ObjDict* dict = newDict();
+            push(OBJ_VAL(dict));
+            for (int i = 0; i < df->numCols; i++) {
+                ObjList* colList = newList();
+                push(OBJ_VAL(colList));
+                for (int j = 0; j < df->numRows; j++) {
+                    listAppend(colList, df->columns[i].values[j]);
+                }
+                dictSet(dict, OBJ_VAL(df->colNames[i]), OBJ_VAL(colList));
+                pop();
+            }
+            *outResult = pop();
+            return true;
+        }
+
+        if (strcmp(methodName, "head") == 0) {
+            int n = 5;
+            if (argCount >= 1 && IS_INT(args[0])) {
+                n = (int)AS_INT(args[0]);
+            }
+            if (n > df->numRows) n = df->numRows;
+            if (n < 0) n = 0;
+
+            ObjString** subNames = ALLOCATE(ObjString*, df->numCols > 0 ? df->numCols : 1);
+            ValueArray* subCols = ALLOCATE(ValueArray, df->numCols > 0 ? df->numCols : 1);
+            for (int i = 0; i < df->numCols; i++) {
+                subNames[i] = df->colNames[i];
+                initValueArray(&subCols[i]);
+                for (int j = 0; j < n; j++) {
+                    writeValueArray(&subCols[i], df->columns[i].values[j]);
+                }
+            }
+            *outResult = OBJ_VAL(newDataFrame(n, df->numCols, subNames, subCols));
+            return true;
+        }
+
+        if (strcmp(methodName, "select") == 0) {
+            if (argCount < 1 || !IS_LIST(args[0])) {
+                runtimeError("df.select(col_names) requires a list of column names.");
+                return false;
+            }
+            ObjList* reqCols = AS_LIST(args[0]);
+            int reqCount = reqCols->items.count;
+            ObjString** subNames = ALLOCATE(ObjString*, reqCount > 0 ? reqCount : 1);
+            ValueArray* subCols = ALLOCATE(ValueArray, reqCount > 0 ? reqCount : 1);
+
+            int outC = 0;
+            for (int k = 0; k < reqCount; k++) {
+                if (IS_STRING(reqCols->items.values[k])) {
+                    ObjString* target = AS_STRING(reqCols->items.values[k]);
+                    for (int i = 0; i < df->numCols; i++) {
+                        if (strcmp(df->colNames[i]->chars, target->chars) == 0) {
+                            subNames[outC] = df->colNames[i];
+                            initValueArray(&subCols[outC]);
+                            for (int j = 0; j < df->numRows; j++) {
+                                writeValueArray(&subCols[outC], df->columns[i].values[j]);
+                            }
+                            outC++;
+                            break;
+                        }
+                    }
+                }
+            }
+            *outResult = OBJ_VAL(newDataFrame(df->numRows, outC, subNames, subCols));
+            return true;
+        }
+
+        if (strcmp(methodName, "filter") == 0) {
+            if (argCount < 3 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+                runtimeError("df.filter(col, op, val) requires (column_name, op_str, value).");
+                return false;
+            }
+            const char* targetCol = AS_CSTRING(args[0]);
+            const char* op = AS_CSTRING(args[1]);
+            Value filterVal = args[2];
+
+            int colIdx = -1;
+            for (int i = 0; i < df->numCols; i++) {
+                if (strcmp(df->colNames[i]->chars, targetCol) == 0) {
+                    colIdx = i;
+                    break;
+                }
+            }
+            if (colIdx == -1) {
+                runtimeError("Column '%s' not found in DataFrame.", targetCol);
+                return false;
+            }
+
+            // Find matching rows
+            bool* matches = ALLOCATE(bool, df->numRows > 0 ? df->numRows : 1);
+            int matchedRows = 0;
+            for (int j = 0; j < df->numRows; j++) {
+                Value cell = df->columns[colIdx].values[j];
+                bool ok = false;
+                if (IS_NUMBER(cell) && IS_NUMBER(filterVal)) {
+                    double v1 = AS_NUMBER(cell);
+                    double v2 = AS_NUMBER(filterVal);
+                    if (strcmp(op, ">") == 0) ok = (v1 > v2);
+                    else if (strcmp(op, ">=") == 0) ok = (v1 >= v2);
+                    else if (strcmp(op, "<") == 0) ok = (v1 < v2);
+                    else if (strcmp(op, "<=") == 0) ok = (v1 <= v2);
+                    else if (strcmp(op, "==") == 0) ok = (v1 == v2);
+                    else if (strcmp(op, "!=") == 0) ok = (v1 != v2);
+                } else if (valuesEqual(cell, filterVal)) {
+                    if (strcmp(op, "==") == 0) ok = true;
+                } else {
+                    if (strcmp(op, "!=") == 0) ok = true;
+                }
+                matches[j] = ok;
+                if (ok) matchedRows++;
+            }
+
+            ObjString** subNames = ALLOCATE(ObjString*, df->numCols > 0 ? df->numCols : 1);
+            ValueArray* subCols = ALLOCATE(ValueArray, df->numCols > 0 ? df->numCols : 1);
+            for (int i = 0; i < df->numCols; i++) {
+                subNames[i] = df->colNames[i];
+                initValueArray(&subCols[i]);
+                for (int j = 0; j < df->numRows; j++) {
+                    if (matches[j]) {
+                        writeValueArray(&subCols[i], df->columns[i].values[j]);
+                    }
+                }
+            }
+            FREE_ARRAY(bool, matches, df->numRows > 0 ? df->numRows : 1);
+            *outResult = OBJ_VAL(newDataFrame(matchedRows, df->numCols, subNames, subCols));
             return true;
         }
     }

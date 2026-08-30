@@ -215,6 +215,34 @@ static void blackenObject(Obj* object) {
             markValue(pool->workerFn);
             break;
         }
+        case OBJ_ENUM: {
+            ObjEnum* e = (ObjEnum*)object;
+            markObject((Obj*)e->name);
+            markTable(&e->values);
+            break;
+        }
+        case OBJ_SUPERVISOR: {
+            ObjSupervisor* sup = (ObjSupervisor*)object;
+            markObject((Obj*)sup->strategy);
+            markArray(&sup->supervisedActors);
+            markArray(&sup->restartCounts);
+            break;
+        }
+        case OBJ_RING_BUFFER: {
+            ObjRingBuffer* rb = (ObjRingBuffer*)object;
+            for (int i = 0; i < rb->capacity; i++) {
+                markValue(rb->buffer[i]);
+            }
+            break;
+        }
+        case OBJ_DATAFRAME: {
+            ObjDataFrame* df = (ObjDataFrame*)object;
+            for (int i = 0; i < df->numCols; i++) {
+                markObject((Obj*)df->colNames[i]);
+                markArray(&df->columns[i]);
+            }
+            break;
+        }
     }
 }
 
@@ -425,6 +453,35 @@ static void freeObject(Obj* object) {
         }
         case OBJ_ACTOR_POOL: {
             FREE(ObjActorPool, object);
+            break;
+        }
+        case OBJ_ENUM: {
+            ObjEnum* e = (ObjEnum*)object;
+            freeTable(&e->values);
+            FREE(ObjEnum, object);
+            break;
+        }
+        case OBJ_SUPERVISOR: {
+            ObjSupervisor* sup = (ObjSupervisor*)object;
+            freeValueArray(&sup->supervisedActors);
+            freeValueArray(&sup->restartCounts);
+            FREE(ObjSupervisor, object);
+            break;
+        }
+        case OBJ_RING_BUFFER: {
+            ObjRingBuffer* rb = (ObjRingBuffer*)object;
+            FREE_ARRAY(Value, rb->buffer, rb->capacity);
+            FREE(ObjRingBuffer, object);
+            break;
+        }
+        case OBJ_DATAFRAME: {
+            ObjDataFrame* df = (ObjDataFrame*)object;
+            for (int i = 0; i < df->numCols; i++) {
+                freeValueArray(&df->columns[i]);
+            }
+            FREE_ARRAY(ObjString*, df->colNames, df->numCols);
+            FREE_ARRAY(ValueArray, df->columns, df->numCols);
+            FREE(ObjDataFrame, object);
             break;
         }
     }

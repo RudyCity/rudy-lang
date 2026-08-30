@@ -427,6 +427,41 @@ ObjActorPool* newActorPool(int size, Value workerFn) {
     return pool;
 }
 
+ObjEnum* newEnum(ObjString* name) {
+    ObjEnum* e = ALLOCATE_OBJ(ObjEnum, OBJ_ENUM);
+    e->name = name;
+    initTable(&e->values);
+    return e;
+}
+
+ObjSupervisor* newSupervisor(ObjString* strategy) {
+    ObjSupervisor* sup = ALLOCATE_OBJ(ObjSupervisor, OBJ_SUPERVISOR);
+    sup->strategy = strategy;
+    initValueArray(&sup->supervisedActors);
+    initValueArray(&sup->restartCounts);
+    return sup;
+}
+
+ObjRingBuffer* newRingBuffer(int capacity) {
+    ObjRingBuffer* rb = ALLOCATE_OBJ(ObjRingBuffer, OBJ_RING_BUFFER);
+    rb->capacity = capacity > 0 ? capacity : 16;
+    rb->head = 0;
+    rb->tail = 0;
+    rb->count = 0;
+    rb->buffer = ALLOCATE(Value, rb->capacity);
+    for (int i = 0; i < rb->capacity; i++) rb->buffer[i] = NONE_VAL;
+    return rb;
+}
+
+ObjDataFrame* newDataFrame(int numRows, int numCols, ObjString** colNames, ValueArray* columns) {
+    ObjDataFrame* df = ALLOCATE_OBJ(ObjDataFrame, OBJ_DATAFRAME);
+    df->numRows = numRows;
+    df->numCols = numCols;
+    df->colNames = colNames;
+    df->columns = columns;
+    return df;
+}
+
 // Tensor Implementation
 ObjTensor* newTensor(int ndim, const int64_t* shape) {
     ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
@@ -857,6 +892,26 @@ void printObject(Value value) {
             printf("<ActorPool size=%d>", pool->size);
             break;
         }
+        case OBJ_ENUM: {
+            ObjEnum* e = AS_ENUM(value);
+            printf("<enum %s>", e->name->chars);
+            break;
+        }
+        case OBJ_SUPERVISOR: {
+            ObjSupervisor* sup = AS_SUPERVISOR(value);
+            printf("<Supervisor strategy='%s' count=%d>", sup->strategy->chars, sup->supervisedActors.count);
+            break;
+        }
+        case OBJ_RING_BUFFER: {
+            ObjRingBuffer* rb = AS_RING_BUFFER(value);
+            printf("<RingBuffer capacity=%d count=%d>", rb->capacity, rb->count);
+            break;
+        }
+        case OBJ_DATAFRAME: {
+            ObjDataFrame* df = AS_DATAFRAME(value);
+            printf("<DataFrame rows=%d cols=%d>", df->numRows, df->numCols);
+            break;
+        }
     }
 }
 
@@ -1057,6 +1112,30 @@ char* objectToStringAlloc(Value value) {
             ObjActorPool* pool = AS_ACTOR_POOL(value);
             char* buffer = (char*)malloc(64);
             sprintf(buffer, "<ActorPool size=%d>", pool->size);
+            return buffer;
+        }
+        case OBJ_ENUM: {
+            ObjEnum* e = AS_ENUM(value);
+            char* buffer = (char*)malloc(e->name->length + 32);
+            sprintf(buffer, "<enum %s>", e->name->chars);
+            return buffer;
+        }
+        case OBJ_SUPERVISOR: {
+            ObjSupervisor* sup = AS_SUPERVISOR(value);
+            char* buffer = (char*)malloc(sup->strategy->length + 64);
+            sprintf(buffer, "<Supervisor strategy='%s' count=%d>", sup->strategy->chars, sup->supervisedActors.count);
+            return buffer;
+        }
+        case OBJ_RING_BUFFER: {
+            ObjRingBuffer* rb = AS_RING_BUFFER(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<RingBuffer capacity=%d count=%d>", rb->capacity, rb->count);
+            return buffer;
+        }
+        case OBJ_DATAFRAME: {
+            ObjDataFrame* df = AS_DATAFRAME(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<DataFrame rows=%d cols=%d>", df->numRows, df->numCols);
             return buffer;
         }
         case OBJ_BOUND_METHOD: {
