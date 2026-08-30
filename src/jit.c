@@ -19,34 +19,38 @@
 #define JIT_EXEC_MAX 64
 #ifdef _WIN32
 static LPVOID  jitExecPages[JIT_EXEC_MAX];
-static size_t  jitExecPageCount = 0;
+static size_t  g_jitExecPageCount = 0;
 #else
 typedef struct { void* addr; size_t size; } JitExecPage;
 static JitExecPage jitExecPages[JIT_EXEC_MAX];
-static size_t      jitExecPageCount = 0;
+static size_t      g_jitExecPageCount = 0;
 #endif
 
 void initJit(void) {
-    jitExecPageCount = 0;
+    g_jitExecPageCount = 0;
 }
 
 void freeJit(void) {
 #ifdef _WIN32
-    for (size_t i = 0; i < jitExecPageCount; i++) {
+    for (size_t i = 0; i < g_jitExecPageCount; i++) {
         if (jitExecPages[i] != NULL) {
             VirtualFree(jitExecPages[i], 0, MEM_RELEASE);
             jitExecPages[i] = NULL;
         }
     }
 #else
-    for (size_t i = 0; i < jitExecPageCount; i++) {
+    for (size_t i = 0; i < g_jitExecPageCount; i++) {
         if (jitExecPages[i].addr != NULL) {
             munmap(jitExecPages[i].addr, jitExecPages[i].size);
             jitExecPages[i].addr = NULL;
         }
     }
 #endif
-    jitExecPageCount = 0;
+    g_jitExecPageCount = 0;
+}
+
+size_t jitExecPageCount(void) {
+    return g_jitExecPageCount;
 }
 
 bool isJitSupported(void) {
@@ -63,17 +67,17 @@ void* allocateExecutableMemory(size_t size) {
     /* W^X: allocate read+write, then narrow to read+exec after the bytes
      * are written. The page is recorded so freeJit() can release it. */
     ptr = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (ptr != NULL && jitExecPageCount < JIT_EXEC_MAX) {
-        jitExecPages[jitExecPageCount++] = (LPVOID)ptr;
+    if (ptr != NULL && g_jitExecPageCount < JIT_EXEC_MAX) {
+        jitExecPages[g_jitExecPageCount++] = (LPVOID)ptr;
     }
 #else
     ptr = mmap(NULL, size, PROT_READ | PROT_WRITE,
                MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
     if (ptr == MAP_FAILED) return NULL;
-    if (jitExecPageCount < JIT_EXEC_MAX) {
-        jitExecPages[jitExecPageCount].addr = ptr;
-        jitExecPages[jitExecPageCount].size = size;
-        jitExecPageCount++;
+    if (g_jitExecPageCount < JIT_EXEC_MAX) {
+        jitExecPages[g_jitExecPageCount].addr = ptr;
+        jitExecPages[g_jitExecPageCount].size = size;
+        g_jitExecPageCount++;
     }
 #endif
     return ptr;

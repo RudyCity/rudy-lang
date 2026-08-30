@@ -241,7 +241,18 @@ int main(int argc, const char* argv[]) {
             size_t size = ftell(f);
             rewind(f);
             char* src = (char*)malloc(size + 1);
-            fread(src, 1, size, f);
+            /* BUG #3 (v7.2.1 follow-up): Check the third fread site in
+             * the standalone-build path. Without this check, a truncated
+             * or racing file (e.g. another process overwrites the source
+             * between ftell and fread) silently reads uninitialized heap
+             * memory and the compiler then sees a corrupted source. */
+            size_t got = fread(src, 1, size, f);
+            if (got != size) {
+                fprintf(stderr, "Short read: expected %zu bytes, got %zu\n", size, got);
+                free(src);
+                fclose(f);
+                return 1;
+            }
             src[size] = '\0';
             fclose(f);
 

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.2.2] - 2025
+
+### Fixed
+- **BUG #1 (v7.2.1 follow-up): `initJit()` and `freeJit()` were orphaned.** Both functions existed in `src/jit.c` but were never called, so the C-4 "tracked exec page" leak was still leaking pages until process exit. `initVM()` now calls `initJit()` and `freeVM()` calls `freeJit()` immediately after `freeObjects()`, so every executable page allocated by `jitCompile*` is released at the end of each VM lifetime. A new `jitExecPageCount()` query API is exposed for tests.
+- **BUG #2 (v7.2.1 follow-up): `vm.rememberedSetCount` was not reset on `initVM()`.** Because `vm` is a global static, the C-1 remembered set carried stale container pointers across test runs and REPL reloads, causing the GC to iterate slots that no longer belonged to the current VM. `initVM()` now zeroes `vm.rememberedSetCount` and `vm.rememberedSet[]`.
+- **BUG #3 (v7.2.1 follow-up): The third `fread()` site in `main.c` (standalone-build path) was still unchecked.** A racing source file could trigger a silent uninitialized-heap read into the compiler. The check is now applied to all three sites, with a clean error message and resource cleanup.
+- **Name clash: `jitExecPageCount` global variable vs. function.** The static counter was renamed to `g_jitExecPageCount` so the new public `jitExecPageCount()` getter no longer shadows the global (which broke the build under MSVC).
+
+### Added
+- `jitExecPageCount()` public function in `rudy/jit.h` for testing the leak fix.
+- `testJitPageLeak` regression test in `tests/test_runner.c` that asserts the tracked page count is 0 after every `initVM()` and after every `freeVM()`, and that two consecutive VM lifetimes each succeed in allocating and releasing JIT pages.
+
+### Changed
+- Bumped `RUDY_VERSION` to `7.2.2` (patch release).
+- Test suite now includes 27 suites (was 26).
+
+---
+
 ## [7.2.1] - 2025
 
 ### Fixed

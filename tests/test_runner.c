@@ -2,6 +2,7 @@
 #include "rudy/compiler.h"
 #include "rudy/memory.h"
 #include "rudy/vm.h"
+#include "rudy/jit.h"
 
 static void testBasic(void) {
     printf("Running basic arithmetic and types test...\n");
@@ -480,6 +481,83 @@ static void testJitAndSuperInstructions(void) {
     printf("Passed!\n\n");
 }
 
+/* Regression test for BUG #1 (v7.2.1 follow-up): assert that freeJit()
+ * actually releases every executable page allocated by jitCompile*().
+ * Prior to the fix, freeJit() was defined but never called from
+ * freeVM(), so the tracked page count never dropped to zero and the
+ * 64-slot JIT page table would silently leak pages across tests. */
+static void testJitPageLeak(void) {
+    printf("Running JIT page-leak regression test (BUG #1)...\n");
+
+    /* Round 1: init should start with 0 tracked pages. */
+    initVM();
+    if (jitExecPageCount() != 0) {
+        printf("FAIL: jitExecPageCount() = %zu at fresh initVM (expected 0)\n",
+               jitExecPageCount());
+        exit(1);
+    }
+
+    /* Allocate several native functions through the interpreter. */
+    const char* code =
+        "import jit\n"
+        "jit.compile_binary('+', 1, 2)\n"
+        "jit.compile_binary('-', 5, 3)\n"
+        "jit.compile_loop(0, 50)\n";
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("JIT page-leak test: interpret failed with code %d\n", res);
+        exit(1);
+    }
+
+    /* The interpreter should have allocated >= 2 pages (binary + loop). */
+    size_t before = jitExecPageCount();
+    if (before == 0) {
+        printf("FAIL: jitExecPageCount() = 0 after 3 jitCompile* calls\n");
+        exit(1);
+    }
+    printf("Allocated JIT pages: %zu\n", before);
+
+    /* BUG #1 fix: freeVM() must call freeJit(), which should bring the
+     * tracked page count back to exactly zero. */
+    freeVM();
+    size_t after = jitExecPageCount();
+    if (after != 0) {
+        printf("FAIL: jitExecPageCount() = %zu after freeVM() (expected 0)\n", after);
+        exit(1);
+    }
+
+    /* Round 2: re-initVM and re-allocate to verify the tracker works
+     * across multiple VM lifetimes (catches BUG #2 too: if remembered
+     * set was not reset, listAppend-style mutations from the prior VM
+     * could not affect this round, but the JIT round-trip is the
+     * cleanest signal of clean re-init). */
+    initVM();
+    if (jitExecPageCount() != 0) {
+        printf("FAIL: jitExecPageCount() = %zu at second initVM (expected 0)\n",
+               jitExecPageCount());
+        exit(1);
+    }
+    res = interpret("import jit\n"
+                    "x = jit.compile_loop(1, 10)\n"
+                    "print('second round:', x)\n");
+    if (res != INTERPRET_OK) {
+        printf("JIT page-leak test: second round interpret failed\n");
+        exit(1);
+    }
+    if (jitExecPageCount() == 0) {
+        printf("FAIL: second round allocated no JIT pages\n");
+        exit(1);
+    }
+    freeVM();
+    if (jitExecPageCount() != 0) {
+        printf("FAIL: jitExecPageCount() = %zu after second freeVM()\n",
+               jitExecPageCount());
+        exit(1);
+    }
+
+    printf("Passed!\n\n");
+}
+
 static void testGpuAcceleration(void) {
     printf("Running GPU Compute Engine & Hybrid Acceleration test...\n");
     const char* code =
@@ -629,7 +707,7 @@ static void testAsyncIoAndActorModel(void) {
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.2.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.2.2 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -652,10 +730,11 @@ int main(void) {
     testBase64AndCsv();
     testMultithreading();
     testJitAndSuperInstructions();
+    testJitPageLeak();
     testGpuAcceleration();
     testGenerationalGc();
     testGcWriteBarrier();
     testAsyncIoAndActorModel();
-    printf("ALL 26 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 27 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

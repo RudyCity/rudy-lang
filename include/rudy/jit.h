@@ -23,6 +23,11 @@ typedef struct {
 void initJit(void);
 void freeJit(void);
 
+/* BUG #1 regression (v7.2.2): Number of executable pages currently
+ * tracked by the JIT. Used by tests to assert that freeJit() actually
+ * releases every page allocated by jitCompile*(). */
+size_t jitExecPageCount(void);
+
 bool isJitSupported(void);
 void* allocateExecutableMemory(size_t size);
 void freeExecutableMemory(void* ptr, size_t size);

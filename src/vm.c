@@ -3,6 +3,7 @@
 #include "rudy/compiler.h"
 #include "rudy/memory.h"
 #include "rudy/opcode.h"
+#include "rudy/jit.h"
 #include <stdarg.h>
 
 #ifdef _WIN32
@@ -109,6 +110,14 @@ void initVM(void) {
     vm.majorGCCollections = 0;
     vm.nurseryAllocated = 0;
     vm.nextMinorGC = 256 * 1024;
+    /* BUG #2 (v7.2.1 follow-up): Reset the GC remembered set on every
+     * initVM() so test runs and REPL reloads do not carry over stale
+     * container pointers from a previous VM lifetime. */
+    vm.rememberedSetCount = 0;
+    memset(vm.rememberedSet, 0, sizeof(vm.rememberedSet));
+    /* BUG #1 (v7.2.1 follow-up): Initialize the JIT exec-page tracker so
+     * freeJit() releases only the pages allocated under this VM. */
+    initJit();
     memset(vm.opcodeCounts, 0, sizeof(vm.opcodeCounts));
 
 #ifdef _WIN32
@@ -133,6 +142,10 @@ void freeVM(void) {
     freeTable(&vm.modules);
     vm.initString = NULL;
     freeObjects();
+    /* BUG #1 (v7.2.1 follow-up): Release every executable page we ever
+     * allocated. Must run AFTER freeObjects() so no live object holds a
+     * pointer into JIT-emitted code. */
+    freeJit();
 #ifdef _WIN32
     LeaveCriticalSection(VM_GIL);
     DeleteCriticalSection(VM_GIL); // B3: cleanup GIL
