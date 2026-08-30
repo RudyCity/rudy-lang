@@ -21,6 +21,8 @@ out/
 
 # Temporary and test outputs
 test_output.txt
+test_with_output.txt
+rudy_test_bundle_input.rdy
 *.tmp
 *.log
 *.rdyc
