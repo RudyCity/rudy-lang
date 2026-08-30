@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.17.0
+## 🚀 Key Features of Rudy v7.18.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -296,6 +296,24 @@
   item = q.get()
   ```
 
+### 24. Structured Logging, Platform Introspection, Bisect & Reflection
+- Production logging, OS platform metadata, sorted binary search, and introspection:
+  ```python
+  import logging
+  import platform
+  import bisect
+
+  # Logging
+  logging.info("Server initialized")
+
+  # Platform Introspection
+  print("System:", platform.system(), "Arch:", platform.arch())
+
+  # Binary Search & Sorted Insertion
+  arr = [10, 20, 30, 40]
+  idx = bisect.bisect_left(arr, 25) # 2
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -374,9 +392,10 @@ rudy-lang\
 │   ├── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
 │   ├── 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
 │   ├── 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
-│   └── 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
+│   ├── 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
+│   └── 38_logging_platform_bisect_and_introspection.rdy # Logging, Platform, Bisect & Introspection
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (80 test suites)
+    └── test_runner.c                  # Automated unit test suite (85 test suites)
 ```
 
 ---

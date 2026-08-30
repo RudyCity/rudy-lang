@@ -2305,9 +2305,90 @@ static void testLifoQueueDataStructure(void) {
     printf("Passed!\n\n");
 }
 
+static void testLoggingModule(void) {
+    printf("Running Structured Logging Module test...\n");
+    const char* code =
+        "import logging\n"
+        "logging.info('Test log info message')\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPlatformModule(void) {
+    printf("Running Platform & System Introspection test...\n");
+    const char* code =
+        "import platform\n"
+        "print('Host System:', platform.system(), 'Arch:', platform.arch(), 'Version:', platform.version())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testBisectModule(void) {
+    printf("Running Bisect Sorted Binary Search test...\n");
+    const char* code =
+        "import bisect\n"
+        "lst = [10, 20, 30, 40]\n"
+        "idx = bisect.bisect_left(lst, 25)\n"
+        "bisect.insort(lst, 25)\n"
+        "print('Bisect idx for 25:', idx, 'List after insort:', lst)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testTempfileModule(void) {
+    printf("Running Tempfile Module test...\n");
+    const char* code =
+        "import tempfile\n"
+        "tmp = tempfile.NamedTemporaryFile()\n"
+        "print('Tempfile object type:', type(tmp))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testIntrospectionBuiltins(void) {
+    printf("Running Introspection Builtins test...\n");
+    const char* code =
+        "d = {'alpha': 1, 'beta': 2}\n"
+        "keys = dir(d)\n"
+        "glob = globals()\n"
+        "print('Dir count:', len(keys), 'Globals count > 0:', len(glob) > 0)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.17.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.18.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2387,7 +2468,12 @@ int main(void) {
     testDecimalFinancialMath();
     testFifoQueueDataStructure();
     testLifoQueueDataStructure();
+    testLoggingModule();
+    testPlatformModule();
+    testBisectModule();
+    testTempfileModule();
+    testIntrospectionBuiltins();
     testVersionSync();
-    printf("ALL 80 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 85 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

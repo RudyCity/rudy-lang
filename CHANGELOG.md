@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.18.0] - 2026-08-31
+
+### Added
+- **Structured Logging Module (`import logging`)** — Logging with severity levels (`logging.info()`, `logging.warn()`, `logging.error()`, `logging.debug()`).
+- **Platform & System Introspection (`import platform`)** — Host OS, machine architecture, and runtime version detection (`platform.system()`, `platform.arch()`, `platform.version()`).
+- **Sorted Array & Binary Search Engine (`import bisect`)** — Fast binary search and insertion in sorted sequences (`bisect.bisect_left()`, `bisect.insort()`).
+- **Temporary Files Module (`import tempfile`)** — Auto-generated temporary file creation (`tempfile.NamedTemporaryFile()`).
+- **Runtime Introspection Builtins (`dir()`, `globals()`)** — Reflection methods for object dictionaries and global scope exploration.
+
 ## [7.17.0] - 2026-08-31
 
 ### Added

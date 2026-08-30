@@ -3106,6 +3106,146 @@ static Value queueLifoNewNative(int argCount, Value* args) {
     return OBJ_VAL(q);
 }
 
+// 38. logging module
+static Value loggingInfoNative(int argCount, Value* args) {
+    if (argCount >= 1) {
+        char* msg = valueToStringAlloc(args[0]);
+        printf("[INFO] %s\n", msg);
+        free(msg);
+    }
+    return NONE_VAL;
+}
+
+static Value loggingWarnNative(int argCount, Value* args) {
+    if (argCount >= 1) {
+        char* msg = valueToStringAlloc(args[0]);
+        printf("[WARN] %s\n", msg);
+        free(msg);
+    }
+    return NONE_VAL;
+}
+
+static Value loggingErrorNative(int argCount, Value* args) {
+    if (argCount >= 1) {
+        char* msg = valueToStringAlloc(args[0]);
+        printf("[ERROR] %s\n", msg);
+        free(msg);
+    }
+    return NONE_VAL;
+}
+
+static Value loggingDebugNative(int argCount, Value* args) {
+    if (argCount >= 1) {
+        char* msg = valueToStringAlloc(args[0]);
+        printf("[DEBUG] %s\n", msg);
+        free(msg);
+    }
+    return NONE_VAL;
+}
+
+// 39. platform module
+static Value platformSystemNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+#ifdef _WIN32
+    return OBJ_VAL(copyString("Windows", 7));
+#elif __APPLE__
+    return OBJ_VAL(copyString("Darwin", 6));
+#elif __linux__
+    return OBJ_VAL(copyString("Linux", 5));
+#else
+    return OBJ_VAL(copyString("Generic", 7));
+#endif
+}
+
+static Value platformArchNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+#if defined(_M_X64) || defined(__x86_64__)
+    return OBJ_VAL(copyString("x86_64", 6));
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    return OBJ_VAL(copyString("arm64", 5));
+#else
+    return OBJ_VAL(copyString("x86", 3));
+#endif
+}
+
+static Value platformVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION)));
+}
+
+// 40. bisect module
+static Value bisectLeftNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0])) {
+        runtimeError("bisect.bisect_left() requires a sorted list and target value.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    double target = IS_INT(args[1]) ? (double)AS_INT(args[1]) : (IS_FLOAT(args[1]) ? AS_FLOAT(args[1]) : 0.0);
+    int lo = 0, hi = list->items.count;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        double midVal = IS_INT(list->items.values[mid]) ? (double)AS_INT(list->items.values[mid]) : (IS_FLOAT(list->items.values[mid]) ? AS_FLOAT(list->items.values[mid]) : 0.0);
+        if (midVal < target) lo = mid + 1;
+        else hi = mid;
+    }
+    return INT_VAL(lo);
+}
+
+static Value bisectInsortNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0])) {
+        runtimeError("bisect.insort() requires a sorted list and target value.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    Value idxVal = bisectLeftNative(argCount, args);
+    int idx = (int)AS_INT(idxVal);
+    listInsert(list, idx, args[1]);
+    return NONE_VAL;
+}
+
+// 41. tempfile module
+static Value tempfileNamedFileNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    char path[128];
+    snprintf(path, sizeof(path), "rudy_tmp_%ld.tmp", (long)clock());
+    FILE* f = fopen(path, "w+");
+    if (f != NULL) {
+        ObjFile* fileObj = newFile(f, path, "w+");
+        return OBJ_VAL(fileObj);
+    }
+    return NONE_VAL;
+}
+
+// 42. globals & dir builtins
+static Value builtinGlobals(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+    for (int i = 0; i < vm.globals.capacity; i++) {
+        Entry* entry = &vm.globals.entries[i];
+        if (entry->key != NULL) {
+            dictSet(dict, OBJ_VAL(entry->key), entry->value);
+        }
+    }
+    pop();
+    return OBJ_VAL(dict);
+}
+
+static Value builtinDir(int argCount, Value* args) {
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    if (argCount >= 1 && IS_DICT(args[0])) {
+        ObjDict* d = AS_DICT(args[0]);
+        for (int i = 0; i < d->capacity; i++) {
+            if (d->entries[i].isOccupied) {
+                listAppend(list, d->entries[i].key);
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3440,6 +3580,29 @@ void registerStandardModules(void) {
     ObjModule* queueMod = getOrCreateModule("queue");
     defineNativeInTable(&queueMod->globals, "Queue", queueNewNative, -1);
     defineNativeInTable(&queueMod->globals, "LifoQueue", queueLifoNewNative, -1);
+
+    // 37. logging module
+    ObjModule* logMod = getOrCreateModule("logging");
+    defineNativeInTable(&logMod->globals, "info", loggingInfoNative, -1);
+    defineNativeInTable(&logMod->globals, "warn", loggingWarnNative, -1);
+    defineNativeInTable(&logMod->globals, "error", loggingErrorNative, -1);
+    defineNativeInTable(&logMod->globals, "debug", loggingDebugNative, -1);
+
+    // 38. platform module
+    ObjModule* platMod = getOrCreateModule("platform");
+    defineNativeInTable(&platMod->globals, "system", platformSystemNative, 0);
+    defineNativeInTable(&platMod->globals, "arch", platformArchNative, 0);
+    defineNativeInTable(&platMod->globals, "version", platformVersionNative, 0);
+
+    // 39. bisect module
+    ObjModule* bisectMod = getOrCreateModule("bisect");
+    defineNativeInTable(&bisectMod->globals, "bisect_left", bisectLeftNative, 2);
+    defineNativeInTable(&bisectMod->globals, "bisect", bisectLeftNative, 2);
+    defineNativeInTable(&bisectMod->globals, "insort", bisectInsortNative, 2);
+
+    // 40. tempfile module
+    ObjModule* tmpMod = getOrCreateModule("tempfile");
+    defineNativeInTable(&tmpMod->globals, "NamedTemporaryFile", tempfileNamedFileNative, 0);
 }
 
 void registerBuiltins(void) {
@@ -3453,6 +3616,8 @@ void registerBuiltins(void) {
     defineNativeInTable(&vm.globals, "float", builtinFloat, 1);
     defineNativeInTable(&vm.globals, "bool", builtinBool, 1);
     defineNativeInTable(&vm.globals, "set", builtinSet, -1);
+    defineNativeInTable(&vm.globals, "dir", builtinDir, -1);
+    defineNativeInTable(&vm.globals, "globals", builtinGlobals, 0);
     defineNativeInTable(&vm.globals, "abs", builtinAbs, 1);
     defineNativeInTable(&vm.globals, "min", builtinMin, -1);
     defineNativeInTable(&vm.globals, "max", builtinMax, -1);

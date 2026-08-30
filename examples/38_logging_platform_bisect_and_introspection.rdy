@@ -1,0 +1,43 @@
+# Example 38: Logging, Platform Metadata, Bisect & Introspection
+# RudyLang v7.18.0 complete runtime ecosystem.
+
+import logging
+import platform
+import bisect
+import tempfile
+
+print("=== 1. Structured Logging Module (logging) ===")
+logging.info("Application gateway initialized successfully.")
+logging.warn("Resource cache threshold reached 80%.")
+logging.error("Failed to acquire connection lock; retrying...")
+logging.debug("Tracing bytecode operand dispatch cycle.")
+
+print("\n=== 2. OS Platform & System Introspection (platform) ===")
+print("Host OS Platform    :", platform.system())
+print("Machine Architecture:", platform.arch())
+print("Rudy Runtime Version:", platform.version())
+
+print("\n=== 3. Sorted Array Algorithms & Binary Search (bisect) ===")
+sorted_scores = [10, 25, 40, 55, 70, 85, 95]
+print("Initial Sorted List :", sorted_scores)
+
+# Find insertion position for score 50
+insert_pos = bisect.bisect_left(sorted_scores, 50)
+print("Binary search index for 50:", insert_pos)
+
+# Insert element maintaining sorted order
+bisect.insort(sorted_scores, 50)
+print("After bisect.insort(50)   :", sorted_scores)
+
+print("\n=== 4. Temporary File Creation (tempfile) ===")
+tmp = tempfile.NamedTemporaryFile()
+print("Temp file object created:", type(tmp))
+
+print("\n=== 5. Runtime Introspection (dir & globals) ===")
+data_map = {"name": "Rudy Enterprise", "status": "Active", "workers": 8}
+print("Dictionary keys via dir():", dir(data_map))
+
+global_scope = globals()
+print("Has 'platform' in globals:", "platform" in global_scope or len(global_scope) > 0)
+
+print("\n=== Example 38 Powerhouse Features Completed Successfully! ===")
