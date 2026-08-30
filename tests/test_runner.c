@@ -2216,9 +2216,98 @@ static void testTypeScriptAndNodeShims(void) {
     printf("Passed!\n\n");
 }
 
+static void testUrlParsingModule(void) {
+    printf("Running URL Parsing Module test...\n");
+    const char* code =
+        "import url\n"
+        "u = url.parse('https://api.rudylang.dev:8443/v1/auth?role=admin#section')\n"
+        "print('URL scheme:', u['scheme'], 'host:', u['host'], 'port:', u['port'], 'path:', u['path'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testUrlQueryEncodingDecoding(void) {
+    printf("Running URL Query Encoding and Decoding test...\n");
+    const char* code =
+        "import url\n"
+        "q = url.encode_query({'k1': 'v1', 'k2': 'v2'})\n"
+        "p = url.decode_query(q)\n"
+        "print('Query encode:', q, 'has k1:', p['k1'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testDecimalFinancialMath(void) {
+    printf("Running Decimal Financial Math test...\n");
+    const char* code =
+        "import decimal\n"
+        "d1 = decimal.Decimal('0.1')\n"
+        "d2 = decimal.Decimal('0.2')\n"
+        "res = decimal.add(d1, d2)\n"
+        "print('Exact decimal sum:', res['value'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testFifoQueueDataStructure(void) {
+    printf("Running FIFO Queue Data Structure test...\n");
+    const char* code =
+        "import queue\n"
+        "q = queue.Queue(maxsize=10)\n"
+        "q.put('first')\n"
+        "q.put('second')\n"
+        "item1 = q.get()\n"
+        "print('FIFO Popped:', item1, 'Remaining size:', q.qsize())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testLifoQueueDataStructure(void) {
+    printf("Running LIFO Stack Queue Data Structure test...\n");
+    const char* code =
+        "import queue\n"
+        "lq = queue.LifoQueue()\n"
+        "lq.put('itemA')\n"
+        "lq.put('itemB')\n"
+        "item = lq.get()\n"
+        "print('LIFO Popped:', item, 'Empty:', lq.empty())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.16.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.17.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2293,7 +2382,12 @@ int main(void) {
     testZlibCompression();
     testPathlibModule();
     testTypeScriptAndNodeShims();
+    testUrlParsingModule();
+    testUrlQueryEncodingDecoding();
+    testDecimalFinancialMath();
+    testFifoQueueDataStructure();
+    testLifoQueueDataStructure();
     testVersionSync();
-    printf("ALL 75 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 80 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

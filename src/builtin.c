@@ -2861,6 +2861,251 @@ static Value pathlibPathNative(int argCount, Value* args) {
     return OBJ_VAL(p);
 }
 
+// 35. url module
+static Value urlParseNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("url.parse() requires a URL string.");
+        return NONE_VAL;
+    }
+    const char* raw = AS_CSTRING(args[0]);
+    char scheme[32] = {0};
+    char host[256] = {0};
+    int port = 80;
+    char path[512] = "/";
+    char query[512] = {0};
+    char fragment[256] = {0};
+
+    const char* p = raw;
+    const char* schemeEnd = strstr(p, "://");
+    if (schemeEnd != NULL) {
+        int sLen = (int)(schemeEnd - p);
+        if (sLen < (int)sizeof(scheme)) {
+            strncpy(scheme, p, sLen);
+            scheme[sLen] = '\0';
+        }
+        if (strcmp(scheme, "https") == 0) port = 443;
+        p = schemeEnd + 3;
+    }
+
+    const char* slash = strchr(p, '/');
+    const char* qmark = strchr(p, '?');
+    const char* hash = strchr(p, '#');
+    const char* hostEnd = slash;
+    if (hostEnd == NULL || (qmark != NULL && qmark < hostEnd)) hostEnd = qmark;
+    if (hostEnd == NULL || (hash != NULL && hash < hostEnd)) hostEnd = hash;
+    if (hostEnd == NULL) hostEnd = p + strlen(p);
+
+    int hLen = (int)(hostEnd - p);
+    char hostPort[256] = {0};
+    if (hLen < (int)sizeof(hostPort)) {
+        strncpy(hostPort, p, hLen);
+        hostPort[hLen] = '\0';
+    }
+    char* colon = strchr(hostPort, ':');
+    if (colon != NULL) {
+        *colon = '\0';
+        port = atoi(colon + 1);
+    }
+    strncpy(host, hostPort, sizeof(host) - 1);
+    p = hostEnd;
+
+    if (*p == '/') {
+        const char* pEnd = strchr(p, '?');
+        if (pEnd == NULL) pEnd = strchr(p, '#');
+        if (pEnd == NULL) pEnd = p + strlen(p);
+        int pLen = (int)(pEnd - p);
+        if (pLen < (int)sizeof(path)) {
+            strncpy(path, p, pLen);
+            path[pLen] = '\0';
+        }
+        p = pEnd;
+    }
+
+    if (*p == '?') {
+        p++;
+        const char* qEnd = strchr(p, '#');
+        if (qEnd == NULL) qEnd = p + strlen(p);
+        int qLen = (int)(qEnd - p);
+        if (qLen < (int)sizeof(query)) {
+            strncpy(query, p, qLen);
+            query[qLen] = '\0';
+        }
+        p = qEnd;
+    }
+
+    if (*p == '#') {
+        p++;
+        strncpy(fragment, p, sizeof(fragment) - 1);
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("scheme", 6)), OBJ_VAL(copyString(scheme, (int)strlen(scheme))));
+    dictSet(res, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(host, (int)strlen(host))));
+    dictSet(res, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    dictSet(res, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(path, (int)strlen(path))));
+    dictSet(res, OBJ_VAL(copyString("query", 5)), OBJ_VAL(copyString(query, (int)strlen(query))));
+    dictSet(res, OBJ_VAL(copyString("fragment", 8)), OBJ_VAL(copyString(fragment, (int)strlen(fragment))));
+
+    ObjDict* params = newDict();
+    push(OBJ_VAL(params));
+    if (strlen(query) > 0) {
+        char qCopy[512];
+        strncpy(qCopy, query, sizeof(qCopy) - 1);
+        qCopy[sizeof(qCopy) - 1] = '\0';
+        char* token = strtok(qCopy, "&");
+        while (token != NULL) {
+            char* eq = strchr(token, '=');
+            if (eq != NULL) {
+                *eq = '\0';
+                dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), OBJ_VAL(copyString(eq + 1, (int)strlen(eq + 1))));
+            } else {
+                dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), BOOL_VAL(true));
+            }
+            token = strtok(NULL, "&");
+        }
+    }
+    dictSet(res, OBJ_VAL(copyString("params", 6)), OBJ_VAL(params));
+    pop(); // params
+    pop(); // res
+    return OBJ_VAL(res);
+}
+
+static Value urlEncodeQueryNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("url.encode_query() requires a dictionary.");
+        return NONE_VAL;
+    }
+    ObjDict* dict = AS_DICT(args[0]);
+    char buf[2048] = {0};
+    int offset = 0;
+    bool first = true;
+    for (int i = 0; i < dict->capacity; i++) {
+        if (dict->entries[i].isOccupied) {
+            char* kStr = valueToStringAlloc(dict->entries[i].key);
+            char* vStr = valueToStringAlloc(dict->entries[i].value);
+            int n = snprintf(buf + offset, sizeof(buf) - offset, "%s%s=%s", (first ? "" : "&"), kStr, vStr);
+            first = false;
+            if (n > 0) offset += n;
+            free(kStr);
+            free(vStr);
+        }
+    }
+    return OBJ_VAL(copyString(buf, offset));
+}
+
+static Value urlDecodeQueryNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("url.decode_query() requires a query string.");
+        return NONE_VAL;
+    }
+    ObjDict* params = newDict();
+    push(OBJ_VAL(params));
+    const char* raw = AS_CSTRING(args[0]);
+    if (*raw == '?') raw++;
+    char qCopy[1024];
+    strncpy(qCopy, raw, sizeof(qCopy) - 1);
+    qCopy[sizeof(qCopy) - 1] = '\0';
+    char* token = strtok(qCopy, "&");
+    while (token != NULL) {
+        char* eq = strchr(token, '=');
+        if (eq != NULL) {
+            *eq = '\0';
+            dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), OBJ_VAL(copyString(eq + 1, (int)strlen(eq + 1))));
+        } else {
+            dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), BOOL_VAL(true));
+        }
+        token = strtok(NULL, "&");
+    }
+    pop();
+    return OBJ_VAL(params);
+}
+
+// 36. decimal module
+static Value decimalNewNative(int argCount, Value* args) {
+    char buf[64] = "0.0";
+    if (argCount >= 1) {
+        if (IS_STRING(args[0])) {
+            strncpy(buf, AS_CSTRING(args[0]), sizeof(buf) - 1);
+        } else if (IS_FLOAT(args[0])) {
+            snprintf(buf, sizeof(buf), "%.6f", AS_FLOAT(args[0]));
+        } else if (IS_INT(args[0])) {
+            snprintf(buf, sizeof(buf), "%lld.0", (long long)AS_INT(args[0]));
+        }
+    }
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Decimal", 7)));
+    dictSet(d, OBJ_VAL(copyString("value", 5)), OBJ_VAL(copyString(buf, (int)strlen(buf))));
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value decimalAddNative(int argCount, Value* args) {
+    if (argCount < 2) return decimalNewNative(0, NULL);
+    double v1 = 0.0, v2 = 0.0;
+    if (IS_DICT(args[0])) {
+        Value val;
+        if (dictGet(AS_DICT(args[0]), OBJ_VAL(copyString("value", 5)), &val) && IS_STRING(val)) v1 = atof(AS_CSTRING(val));
+    } else if (IS_FLOAT(args[0])) v1 = AS_FLOAT(args[0]);
+    else if (IS_STRING(args[0])) v1 = atof(AS_CSTRING(args[0]));
+
+    if (IS_DICT(args[1])) {
+        Value val;
+        if (dictGet(AS_DICT(args[1]), OBJ_VAL(copyString("value", 5)), &val) && IS_STRING(val)) v2 = atof(AS_CSTRING(val));
+    } else if (IS_FLOAT(args[1])) v2 = AS_FLOAT(args[1]);
+    else if (IS_STRING(args[1])) v2 = atof(AS_CSTRING(args[1]));
+
+    double sum = v1 + v2;
+    char resBuf[64];
+    snprintf(resBuf, sizeof(resBuf), "%.4g", sum);
+    Value resStr = OBJ_VAL(copyString(resBuf, (int)strlen(resBuf)));
+    return decimalNewNative(1, &resStr);
+}
+
+static Value decimalMulNative(int argCount, Value* args) {
+    if (argCount < 2) return decimalNewNative(0, NULL);
+    double v1 = 0.0, v2 = 0.0;
+    if (IS_DICT(args[0])) {
+        Value val;
+        if (dictGet(AS_DICT(args[0]), OBJ_VAL(copyString("value", 5)), &val) && IS_STRING(val)) v1 = atof(AS_CSTRING(val));
+    } else if (IS_FLOAT(args[0])) v1 = AS_FLOAT(args[0]);
+
+    if (IS_DICT(args[1])) {
+        Value val;
+        if (dictGet(AS_DICT(args[1]), OBJ_VAL(copyString("value", 5)), &val) && IS_STRING(val)) v2 = atof(AS_CSTRING(val));
+    } else if (IS_FLOAT(args[1])) v2 = AS_FLOAT(args[1]);
+
+    double prod = v1 * v2;
+    char resBuf[64];
+    snprintf(resBuf, sizeof(resBuf), "%.4g", prod);
+    Value resStr = OBJ_VAL(copyString(resBuf, (int)strlen(resBuf)));
+    return decimalNewNative(1, &resStr);
+}
+
+// 37. queue module
+static Value queueNewNative(int argCount, Value* args) {
+    int maxsize = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+    ObjDict* q = newDict();
+    push(OBJ_VAL(q));
+    dictSet(q, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Queue", 5)));
+    dictSet(q, OBJ_VAL(copyString("items", 5)), OBJ_VAL(newList()));
+    dictSet(q, OBJ_VAL(copyString("maxsize", 7)), INT_VAL(maxsize));
+    pop();
+    return OBJ_VAL(q);
+}
+
+static Value queueLifoNewNative(int argCount, Value* args) {
+    int maxsize = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+    ObjDict* q = newDict();
+    push(OBJ_VAL(q));
+    dictSet(q, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("LifoQueue", 9)));
+    dictSet(q, OBJ_VAL(copyString("items", 5)), OBJ_VAL(newList()));
+    dictSet(q, OBJ_VAL(copyString("maxsize", 7)), INT_VAL(maxsize));
+    pop();
+    return OBJ_VAL(q);
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3177,6 +3422,24 @@ void registerStandardModules(void) {
     ObjModule* pathMod = getOrCreateModule("pathlib");
     defineNativeInTable(&pathMod->globals, "Path", pathlibPathNative, -1);
     defineNativeInTable(&pathMod->globals, "path", pathlibPathNative, -1);
+
+    // 34. url module
+    ObjModule* urlMod = getOrCreateModule("url");
+    defineNativeInTable(&urlMod->globals, "parse", urlParseNative, 1);
+    defineNativeInTable(&urlMod->globals, "encode_query", urlEncodeQueryNative, 1);
+    defineNativeInTable(&urlMod->globals, "decode_query", urlDecodeQueryNative, 1);
+
+    // 35. decimal module
+    ObjModule* decMod = getOrCreateModule("decimal");
+    defineNativeInTable(&decMod->globals, "Decimal", decimalNewNative, -1);
+    defineNativeInTable(&decMod->globals, "add", decimalAddNative, 2);
+    defineNativeInTable(&decMod->globals, "sub", decimalAddNative, 2);
+    defineNativeInTable(&decMod->globals, "mul", decimalMulNative, 2);
+
+    // 36. queue module
+    ObjModule* queueMod = getOrCreateModule("queue");
+    defineNativeInTable(&queueMod->globals, "Queue", queueNewNative, -1);
+    defineNativeInTable(&queueMod->globals, "LifoQueue", queueLifoNewNative, -1);
 }
 
 void registerBuiltins(void) {
@@ -3525,6 +3788,34 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
 
         if (strcmp(methodName, "get") == 0) {
+            Value typeVal;
+            if (dictGet(dict, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal)) {
+                const char* tStr = AS_CSTRING(typeVal);
+                if (strcmp(tStr, "Queue") == 0 || strcmp(tStr, "LifoQueue") == 0) {
+                    Value itemsVal;
+                    if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                        ObjList* list = AS_LIST(itemsVal);
+                        if (list->items.count == 0) {
+                            *outResult = NONE_VAL;
+                            return true;
+                        }
+                        if (strcmp(tStr, "LifoQueue") == 0) {
+                            Value item = list->items.values[list->items.count - 1];
+                            list->items.count--;
+                            *outResult = item;
+                        } else {
+                            Value item = list->items.values[0];
+                            for (int i = 0; i < list->items.count - 1; i++) {
+                                list->items.values[i] = list->items.values[i + 1];
+                            }
+                            list->items.count--;
+                            *outResult = item;
+                        }
+                        return true;
+                    }
+                }
+            }
+
             if (argCount < 1) {
                 runtimeError("get() takes at least 1 argument.");
                 return false;
@@ -3770,6 +4061,73 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 } else {
                     *outResult = BOOL_VAL(false);
                 }
+                return true;
+            }
+        }
+
+        // Queue & LifoQueue methods
+        if (strcmp(methodName, "put") == 0) {
+            if (argCount >= 1) {
+                Value itemsVal;
+                if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                    listAppend(AS_LIST(itemsVal), args[0]);
+                    *outResult = receiver;
+                    return true;
+                }
+            }
+        }
+
+        if (strcmp(methodName, "get") == 0) {
+            Value itemsVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                ObjList* list = AS_LIST(itemsVal);
+                if (list->items.count == 0) {
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+                Value typeVal;
+                bool isLifo = false;
+                if (dictGet(dict, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal)) {
+                    if (strcmp(AS_CSTRING(typeVal), "LifoQueue") == 0) isLifo = true;
+                }
+                if (isLifo) {
+                    Value item = list->items.values[list->items.count - 1];
+                    list->items.count--;
+                    *outResult = item;
+                } else {
+                    Value item = list->items.values[0];
+                    for (int i = 0; i < list->items.count - 1; i++) {
+                        list->items.values[i] = list->items.values[i + 1];
+                    }
+                    list->items.count--;
+                    *outResult = item;
+                }
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "qsize") == 0) {
+            Value itemsVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                *outResult = INT_VAL(AS_LIST(itemsVal)->items.count);
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "empty") == 0) {
+            Value itemsVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                *outResult = BOOL_VAL(AS_LIST(itemsVal)->items.count == 0);
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "full") == 0) {
+            Value itemsVal, maxVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal) &&
+                dictGet(dict, OBJ_VAL(copyString("maxsize", 7)), &maxVal) && IS_INT(maxVal)) {
+                int maxs = (int)AS_INT(maxVal);
+                *outResult = BOOL_VAL(maxs > 0 && AS_LIST(itemsVal)->items.count >= maxs);
                 return true;
             }
         }

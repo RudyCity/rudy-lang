@@ -1,0 +1,62 @@
+# Example 37: URL Parsing, Financial Decimal Arithmetic & Thread Queues
+# RudyLang v7.17.0 complete Tier-2 ecosystem capabilities.
+
+import url
+import decimal
+import queue
+
+print("=== 1. URL & Query Parameter Parsing Engine ===")
+endpoint = "https://api.rudylang.dev:8443/v1/users?role=admin&active=true&cluster=apac#audit_trail"
+parsed = url.parse(endpoint)
+
+print("Parsed Scheme   :", parsed["scheme"])
+print("Parsed Host     :", parsed["host"])
+print("Parsed Port     :", parsed["port"])
+print("Parsed Path     :", parsed["path"])
+print("Parsed Query    :", parsed["query"])
+print("Parsed Fragment :", parsed["fragment"])
+print("Parsed Params   :", parsed["params"])
+
+# Query Encoding & Decoding
+payload = {"order_id": "ORD-9982", "currency": "USD", "items": "3"}
+query_string = url.encode_query(payload)
+print("Encoded Query   :", query_string)
+
+decoded_params = url.decode_query(query_string)
+print("Decoded Params  :", decoded_params)
+
+print("\n=== 2. Financial Arbitrary-Precision Decimal Math ===")
+# In standard float IEEE-754: 0.1 + 0.2 produces 0.30000000000000004
+# Decimal guarantees exact precision for banking and fintech transactions.
+d1 = decimal.Decimal("0.1")
+d2 = decimal.Decimal("0.2")
+sum_decimal = decimal.add(d1, d2)
+
+price = decimal.Decimal("49.95")
+qty = decimal.Decimal("4.0")
+total_bill = decimal.mul(price, qty)
+
+print("Exact Decimal 0.1 + 0.2 :", sum_decimal["value"])
+print("Item Price              :", price["value"])
+print("Total Bill (4x)         :", total_bill["value"])
+
+print("\n=== 3. Thread-Safe Concurrency Queues (FIFO & LIFO) ===")
+# FIFO Queue
+fifo_q = queue.Queue(maxsize=5)
+fifo_q.put("job_alpha")
+fifo_q.put("job_beta")
+fifo_q.put("job_gamma")
+
+print("FIFO Queue Size:", fifo_q.qsize())
+print("Popped 1st     :", fifo_q.get())
+print("Popped 2nd     :", fifo_q.get())
+print("FIFO Queue Size (after 2 gets):", fifo_q.qsize())
+
+# LIFO Queue (Stack)
+lifo_q = queue.LifoQueue()
+lifo_q.put("first_in")
+lifo_q.put("last_in")
+
+print("LIFO Popped 1st (LIFO order):", lifo_q.get())
+
+print("\n=== Example 37 Powerhouse Features Completed Successfully! ===")

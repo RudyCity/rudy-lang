@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.16.0
+## 🚀 Key Features of Rudy v7.17.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -274,6 +274,28 @@
   comp = zlib.compress("High performance stream")
   ```
 
+### 23. URL Parser, Financial Decimal Math, and Thread-Safe Queues
+- Full URL parsing, exact decimal arithmetic without float rounding errors, and multi-threaded queues:
+  ```python
+  import url
+  import decimal
+  import queue
+
+  # URL parsing
+  u = url.parse("https://api.rudylang.dev:8080/v1/data?key=val#tag")
+  print("Host:", u["host"], "Port:", u["port"])
+
+  # Exact Decimal Math
+  d1 = decimal.Decimal("0.1")
+  d2 = decimal.Decimal("0.2")
+  print("Exact sum:", decimal.add(d1, d2))
+
+  # Thread-Safe Queue
+  q = queue.Queue()
+  q.put("task_1")
+  item = q.get()
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -351,9 +373,10 @@ rudy-lang\
 │   ├── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
 │   ├── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
 │   ├── 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
-│   └── 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
+│   ├── 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
+│   └── 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (75 test suites)
+    └── test_runner.c                  # Automated unit test suite (80 test suites)
 ```
 
 ---

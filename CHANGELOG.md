@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.17.0] - 2026-08-31
+
+### Added
+- **URL & Query String Engine (`import url`)** — Parsing full URL structures (`url.parse()`) and encoding/decoding query parameter maps (`url.encode_query()`, `url.decode_query()`).
+- **Arbitrary-Precision Financial Decimal Module (`import decimal`)** — Fixed-precision exact decimal math (`decimal.Decimal()`, `decimal.add()`, `decimal.mul()`) eliminating float rounding artifacts.
+- **Thread-Safe Concurrency Queues (`import queue`)** — Multi-threading synchronization primitives (`queue.Queue()`, `queue.LifoQueue()`, `put()`, `get()`, `qsize()`, `empty()`).
+
 ## [7.16.0] - 2026-08-31
 
 ### Added
