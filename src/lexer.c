@@ -40,6 +40,9 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_INT: return "integer";
         case TOKEN_FLOAT: return "float";
         case TOKEN_AND: return "and";
+        case TOKEN_AS: return "as";
+        case TOKEN_ASYNC: return "async";
+        case TOKEN_AWAIT: return "await";
         case TOKEN_BREAK: return "break";
         case TOKEN_CASE: return "case";
         case TOKEN_CLASS: return "class";
@@ -181,7 +184,11 @@ static TokenType identifierType(void) {
         case 'a':
             if (lexer.current - lexer.start > 1) {
                 if (lexer.start[1] == 'n') return checkKeyword(2, 1, "d", TOKEN_AND);
-                if (lexer.start[1] == 's') return checkKeyword(2, 0, "", TOKEN_AS);
+                if (lexer.start[1] == 's') {
+                    if (lexer.current - lexer.start > 2) return checkKeyword(2, 3, "ync", TOKEN_ASYNC);
+                    return TOKEN_AS;
+                }
+                if (lexer.start[1] == 'w') return checkKeyword(2, 3, "ait", TOKEN_AWAIT);
             }
             break;
         case 'b': return checkKeyword(1, 4, "reak", TOKEN_BREAK);

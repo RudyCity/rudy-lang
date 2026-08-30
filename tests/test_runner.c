@@ -1837,9 +1837,108 @@ static void testFullstackIntegration(void) {
     printf("Passed!\n\n");
 }
 
+static void testNativeAsyncDefAndAwait(void) {
+    printf("Running Native async def & await test...\n");
+    const char* code =
+        "async def get_val():\n"
+        "    return 42\n"
+        "res = await get_val()\n"
+        "print('Awaited value:', res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testAsyncCoroutineChaining(void) {
+    printf("Running async coroutine chaining test...\n");
+    const char* code =
+        "async def step1(x):\n"
+        "    return x * 2\n"
+        "async def step2(y):\n"
+        "    return await step1(y) + 10\n"
+        "final_res = await step2(25)\n"
+        "print('Chained coroutine result:', final_res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMonomorphicInlineCaching(void) {
+    printf("Running Monomorphic Inline Caching (MIC) test...\n");
+    const char* code =
+        "class Calculator:\n"
+        "    def __init__(self, base):\n"
+        "        self.base = base\n"
+        "    def add(self, n):\n"
+        "        return self.base + n\n"
+        "calc = Calculator(100)\n"
+        "s = 0\n"
+        "for i in range(100):\n"
+        "    s = s + calc.add(i)\n"
+        "print('MIC calculated sum:', s)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNurseryArenaBumpAllocator(void) {
+    printf("Running Gen-0 Nursery Fast Bump Allocator test...\n");
+    const char* code =
+        "items = []\n"
+        "for i in range(200):\n"
+        "    items.append({'id': i, 'name': 'bump'})\n"
+        "print('Allocated items in nursery arena:', len(items))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testDeepPerformanceIntegration(void) {
+    printf("Running Deep Performance Engine Integration test...\n");
+    const char* code =
+        "async def compute_all():\n"
+        "    class Item:\n"
+        "        def __init__(self, val):\n"
+        "            self.val = val\n"
+        "        def double(self):\n"
+        "            return self.val * 2\n"
+        "    it = Item(50)\n"
+        "    return it.double()\n"
+        "res = await compute_all()\n"
+        "print('Integrated Deep Performance Result:', res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.12.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.13.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -1894,7 +1993,12 @@ int main(void) {
     testNativeGuiWindow();
     testPkgScaffolding();
     testFullstackIntegration();
+    testNativeAsyncDefAndAwait();
+    testAsyncCoroutineChaining();
+    testMonomorphicInlineCaching();
+    testNurseryArenaBumpAllocator();
+    testDeepPerformanceIntegration();
     testVersionSync();
-    printf("ALL 55 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 60 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

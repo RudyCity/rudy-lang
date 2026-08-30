@@ -135,6 +135,14 @@ void initVM(void) {
     vm.initString = NULL;
     vm.initString = copyString("__init__", 8);
 
+    vm.lastGetPropClass = NULL;
+    vm.lastGetPropName = NULL;
+    vm.lastGetPropValue = NONE_VAL;
+
+    vm.nurseryCap = 1024 * 1024;
+    vm.nurseryArena = (uint8_t*)malloc(vm.nurseryCap);
+    vm.nurseryUsed = 0;
+
     initJsEngine();
     initFlutterBridge();
 
@@ -149,6 +157,10 @@ void freeVM(void) {
     freeTable(&vm.modules);
     vm.initString = NULL;
     freeObjects();
+    if (vm.nurseryArena != NULL) {
+        free(vm.nurseryArena);
+        vm.nurseryArena = NULL;
+    }
     /* BUG #1 (v7.2.1 follow-up): Release every executable page we ever
      * allocated. Must run AFTER freeObjects() so no live object holds a
      * pointer into JIT-emitted code. */
@@ -886,6 +898,21 @@ InterpretResult run(void) {
                 push(yieldVal);
                 return INTERPRET_OK;
             }
+            case OP_AWAIT: {
+                Value target = peek(0);
+                if (IS_CLOSURE(target)) {
+                    ObjClosure* cl = AS_CLOSURE(target);
+                    if (cl->function->arity == 0) {
+                        if (!vmCall(cl, 0)) return INTERPRET_RUNTIME_ERROR;
+                        frame = &vm.frames[vm.frameCount - 1];
+                    }
+                } else if (IS_TASK(target)) {
+                    pop();
+                    ObjTask* t = AS_TASK(target);
+                    push(t->result);
+                }
+                break;
+            }
 
             case OP_CLASS:
                 push(OBJ_VAL(newClass(READ_STRING())));
@@ -912,6 +939,17 @@ InterpretResult run(void) {
 
                 if (IS_INSTANCE(receiver)) {
                     ObjInstance* instance = AS_INSTANCE(receiver);
+                    // Fast Path: Monomorphic Inline Cache (MIC) hit
+                    if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name) {
+                        Value cachedMethod;
+                        if (tableGet(&instance->klass->methods, name, &cachedMethod)) {
+                            pop();
+                            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(cachedMethod));
+                            push(OBJ_VAL(bound));
+                            break;
+                        }
+                    }
+
                     Value value;
                     if (tableGet(&instance->fields, name, &value)) {
                         pop(); // Instance
@@ -919,10 +957,18 @@ InterpretResult run(void) {
                         break;
                     }
 
-                    if (!bindMethod(instance->klass, name)) {
-                        return INTERPRET_RUNTIME_ERROR;
+                    if (tableGet(&instance->klass->methods, name, &value)) {
+                        vm.lastGetPropClass = instance->klass;
+                        vm.lastGetPropName = name;
+                        vm.lastGetPropValue = value;
+                        pop();
+                        ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(value));
+                        push(OBJ_VAL(bound));
+                        break;
                     }
-                    break;
+
+                    runtimeError("Undefined property '%s'.", name->chars);
+                    return INTERPRET_RUNTIME_ERROR;
                 } else if (IS_RECORD(receiver)) {
                     ObjRecord* rec = AS_RECORD(receiver);
                     bool found = false;

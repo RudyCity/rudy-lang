@@ -1082,6 +1082,12 @@ static void lambdaExpression(bool canAssign) {
     }
 }
 
+static void awaitExpression(bool canAssign) {
+    (void)canAssign;
+    parsePrecedence(PREC_UNARY);
+    emitByte(OP_AWAIT);
+}
+
 ParseRule rules[] = {
     [TOKEN_LPAREN]        = {grouping, call,   PREC_CALL},
     [TOKEN_RPAREN]        = {NULL,     NULL,   PREC_NONE},
@@ -1119,6 +1125,8 @@ ParseRule rules[] = {
     [TOKEN_FLOAT]         = {number,   NULL,   PREC_NONE},
     [TOKEN_AND]           = {NULL,     and_,   PREC_AND},
     [TOKEN_AS]            = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_ASYNC]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_AWAIT]         = {awaitExpression, NULL, PREC_UNARY},
     [TOKEN_BREAK]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CASE]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
@@ -2150,6 +2158,9 @@ static void statement(void) {
         recordDeclaration();
     } else if (match(TOKEN_ENUM)) {
         enumDeclaration();
+    } else if (match(TOKEN_ASYNC)) {
+        consume(TOKEN_DEF, "Expected 'def' after 'async'.");
+        defDeclaration();
     } else if (check(TOKEN_DEF)) {
         advance();
         defDeclaration();

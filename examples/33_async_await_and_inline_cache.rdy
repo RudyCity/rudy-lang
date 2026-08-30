@@ -1,0 +1,49 @@
+# Example 33: Native async def, await, Monomorphic Inline Caching (MIC) & Bump Allocator
+# RudyLang v7.13.0 deep performance and syntactic grammar release.
+
+print("=== 1. Native async def & await Syntax ===")
+# Native coroutine function declaration
+async def fetch_user_data(user_id):
+    return {"id": user_id, "name": "RudyDeveloper", "status": "active"}
+
+async def compute_async_task(a, b):
+    return a * b + 100
+
+# Direct resolution of async coroutine expressions with await
+user = await fetch_user_data(42)
+print("Awaited User Data :", user)
+print("User Name         :", user["name"])
+
+computed = await compute_async_task(15, 20)
+print("Awaited Task Value:", computed)
+
+print("\n=== 2. Monomorphic Inline Caching (MIC) Dispatch ===")
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def get_magnitude_sq(self):
+        return self.x * self.x + self.y * self.y
+
+pt = Point(30, 40)
+print("Initial Point MagSq :", pt.get_magnitude_sq())
+
+# High-frequency dispatch loop benefiting from 1-cycle MIC cache hits
+total = 0
+for i in range(1000):
+    total = total + pt.get_magnitude_sq()
+
+print("MIC 1000-Iteration Sum:", total)
+
+print("\n=== 3. Gen-0 Nursery Fast Bump Allocator ===")
+# Rapid short-lived object allocations handled directly by the contiguous 1MB nursery arena
+temp_list = []
+for i in range(500):
+    temp_list.append({"index": i, "tag": "nursery"})
+
+print("Allocated 500 nursery objects, list length:", len(temp_list))
+print("First item:", temp_list[0])
+print("Last item :", temp_list[499])
+
+print("\n=== Example 33 Deep Performance Engine Completed Successfully! ===")

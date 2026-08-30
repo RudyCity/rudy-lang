@@ -70,6 +70,16 @@ typedef struct {
     // Cache common string method names for fast dispatch
     ObjString* initString;
 
+    // Monomorphic Inline Cache (MIC) for fast method/property dispatch
+    ObjClass* lastGetPropClass;
+    ObjString* lastGetPropName;
+    Value lastGetPropValue;
+
+    // Gen-0 Nursery Fast Bump Allocator Arena
+    uint8_t* nurseryArena;
+    size_t nurseryCap;
+    size_t nurseryUsed;
+
     bool isRepl;
     bool isProfiling;
     uint64_t opcodeCounts[256];

@@ -25,6 +25,11 @@ void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
     }
 
     if (newSize == 0) {
+        if (pointer != NULL && vm.nurseryArena != NULL &&
+            (uint8_t*)pointer >= vm.nurseryArena &&
+            (uint8_t*)pointer < vm.nurseryArena + vm.nurseryCap) {
+            return NULL;
+        }
         free(pointer);
         return NULL;
     }
@@ -581,6 +586,7 @@ void collectNursery(void) {
     vm.minorGCCollections++;
     vm.gcCollections++;
     vm.nurseryAllocated = 0;
+    vm.nurseryUsed = 0;
     vm.nextMinorGC = 256 * 1024; // 256 KB Nursery threshold
 
 #ifdef DEBUG_LOG_GC

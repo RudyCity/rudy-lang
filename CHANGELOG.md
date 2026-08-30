@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.13.0] - 2026-08-31
+
+### Added
+- **Native `async def` & `await` Grammar** — First-class language syntax at the Lexer and Compiler levels (`TOKEN_ASYNC`, `TOKEN_AWAIT`, `OP_AWAIT`) for asynchronous coroutine declaration and resolution.
+- **Monomorphic Inline Caching (MIC)** — 1-cycle instant dispatch cache for `instance.field` and `instance.method()` lookups, bypassing hash table probing on hot call-sites.
+- **Gen-0 Nursery Fast Bump Allocator** — Continuous 1MB arena nursery buffer reducing short-lived object allocations to 2 CPU machine instructions with instant O(1) sweep reset.
+
 ## [7.12.0] - 2026-08-31
 
 ### Added

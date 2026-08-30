@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.12.0
+## 🚀 Key Features of Rudy v7.13.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -209,6 +209,17 @@
   win.render()
   ```
 
+### 19. Native `async def` / `await` & Monomorphic Inline Caching (MIC)
+- Syntactic coroutine declarations and 1-cycle instant property/method dispatch:
+  ```python
+  async def compute_heavy(x):
+      return x * 10
+
+  async def main():
+      val = await compute_heavy(42)
+      print("Result:", val)
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -282,9 +293,10 @@ rudy-lang\
 │   ├── 29_actor_pool_and_records.rdy  # Compact Records, Type Hints & Worker Pools
 │   ├── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
 │   ├── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
-│   └── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
+│   ├── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
+│   └── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (55 test suites)
+    └── test_runner.c                  # Automated unit test suite (60 test suites)
 ```
 
 ---

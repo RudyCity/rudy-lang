@@ -56,6 +56,7 @@ typedef enum {
     OP_CLOSE_UPVALUE,
     OP_RETURN,
     OP_YIELD,
+    OP_AWAIT,
 
     // Collections & Indexing
     OP_BUILD_LIST,

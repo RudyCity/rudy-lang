@@ -9,7 +9,16 @@
     (type*)allocateObject(sizeof(type), objectType)
 
 static Obj* allocateObject(size_t size, ObjType type) {
-    Obj* object = (Obj*)reallocate(NULL, 0, size);
+    Obj* object = NULL;
+    size_t alignedSize = (size + 7) & ~7;
+    if (vm.nurseryArena != NULL && vm.nurseryUsed + alignedSize <= vm.nurseryCap) {
+        object = (Obj*)(vm.nurseryArena + vm.nurseryUsed);
+        vm.nurseryUsed += alignedSize;
+        vm.nurseryAllocated += alignedSize;
+        vm.bytesAllocated += alignedSize;
+    } else {
+        object = (Obj*)reallocate(NULL, 0, size);
+    }
     object->type = type;
     object->isMarked = false;
     object->generation = 0; // Gen 0 (Nursery)
