@@ -89,15 +89,40 @@ Value jsEvalJsx(const char* jsxSource) {
         p += 2;
     } else if (*p == '>') {
         p++;
-        p = skipWs(p);
-        if (*p != '<') {
-            // Text content child
-            const char* textStart = p;
-            while (*p && *p != '<' && *p != '{') p++;
-            int textLen = (int)(p - textStart);
-            while (textLen > 0 && isspace((unsigned char)textStart[textLen - 1])) textLen--;
-            if (textLen > 0) {
-                listAppend(childrenList, OBJ_VAL(copyString(textStart, textLen)));
+        while (*p) {
+            p = skipWs(p);
+            if (*p == '<' && *(p + 1) == '/') {
+                // Closing tag: </tag>
+                while (*p && *p != '>') p++;
+                if (*p == '>') p++;
+                break;
+            } else if (*p == '<') {
+                // Nested child element
+                const char* childStart = p;
+                Value childVNode = jsEvalJsx(childStart);
+                listAppend(childrenList, childVNode);
+                // Advance p past this child element
+                int tagDepth = 1;
+                p++;
+                while (*p && tagDepth > 0) {
+                    if (*p == '<' && *(p + 1) != '/') {
+                        tagDepth++;
+                    } else if (*p == '<' && *(p + 1) == '/') {
+                        tagDepth--;
+                    }
+                    p++;
+                }
+                while (*p && *p != '>') p++;
+                if (*p == '>') p++;
+            } else if (*p) {
+                // Text content child
+                const char* textStart = p;
+                while (*p && *p != '<' && *p != '{') p++;
+                int textLen = (int)(p - textStart);
+                while (textLen > 0 && isspace((unsigned char)textStart[textLen - 1])) textLen--;
+                if (textLen > 0) {
+                    listAppend(childrenList, OBJ_VAL(copyString(textStart, textLen)));
+                }
             }
         }
     }
@@ -113,6 +138,80 @@ Value jsEvalJsx(const char* jsxSource) {
     pop(); // childrenList
     pop(); // propsDict
     return OBJ_VAL(vnode);
+}
+
+static void renderVNodeToBuffer(Value val, char** buf, size_t* len, size_t* cap) {
+    if (IS_DICT(val)) {
+        ObjDict* dict = AS_DICT(val);
+        Value tagVal;
+        if (!dictGet(dict, OBJ_VAL(copyString("tag", 3)), &tagVal) || !IS_STRING(tagVal)) {
+            return;
+        }
+        ObjString* tag = AS_STRING(tagVal);
+
+        // Append <tag
+        size_t needed = strlen(tag->chars) + 16;
+        while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
+        *len += sprintf(*buf + *len, "<%s", tag->chars);
+
+        // Props
+        Value propsVal;
+        if (dictGet(dict, OBJ_VAL(copyString("props", 5)), &propsVal) && IS_DICT(propsVal)) {
+            ObjDict* props = AS_DICT(propsVal);
+            for (int i = 0; i < props->capacity; i++) {
+                if (props->entries[i].isOccupied && !props->entries[i].isTombstone) {
+                    Value k = props->entries[i].key;
+                    Value v = props->entries[i].value;
+                    if (IS_STRING(k)) {
+                        ObjString* kStr = AS_STRING(k);
+                        const char* propName = (strcmp(kStr->chars, "className") == 0) ? "class" : kStr->chars;
+                        char* vStr = valueToStringAlloc(v);
+                        needed = strlen(propName) + strlen(vStr) + 8;
+                        while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
+                        *len += sprintf(*buf + *len, " %s=\"%s\"", propName, vStr);
+                        free(vStr);
+                    }
+                }
+            }
+        }
+        while (*len + 2 >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
+        *len += sprintf(*buf + *len, ">");
+
+        // Children
+        Value childrenVal;
+        if (dictGet(dict, OBJ_VAL(copyString("children", 8)), &childrenVal) && IS_LIST(childrenVal)) {
+            ObjList* children = AS_LIST(childrenVal);
+            for (int i = 0; i < children->items.count; i++) {
+                renderVNodeToBuffer(children->items.values[i], buf, len, cap);
+            }
+        }
+
+        // </tag>
+        needed = strlen(tag->chars) + 8;
+        while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
+        *len += sprintf(*buf + *len, "</%s>", tag->chars);
+    } else {
+        char* text = valueToStringAlloc(val);
+        size_t needed = strlen(text) + 2;
+        while (*len + needed >= *cap) { *cap *= 2; *buf = (char*)realloc(*buf, *cap); }
+        *len += sprintf(*buf + *len, "%s", text);
+        free(text);
+    }
+}
+
+Value jsRenderToString(Value vnodeVal) {
+    size_t cap = 256;
+    size_t len = 0;
+    char* buf = (char*)malloc(cap);
+    buf[0] = '\0';
+    renderVNodeToBuffer(vnodeVal, &buf, &len, &cap);
+    ObjString* htmlStr = takeString(buf, (int)len);
+    return OBJ_VAL(htmlStr);
+}
+
+Value jsSsr(const char* jsxSource) {
+    Value vnode = jsEvalJsx(jsxSource);
+    return jsRenderToString(vnode);
 }
 
 static Value evalSimpleExpr(const char* s) {

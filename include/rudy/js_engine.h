@@ -12,6 +12,8 @@ void freeJsEngine(void);
 bool isJsEngineAvailable(void);
 Value jsEvalCode(const char* jsSource);
 Value jsEvalJsx(const char* jsxSource);
+Value jsRenderToString(Value vnodeVal);
+Value jsSsr(const char* jsxSource);
 Value jsCallFunction(const char* funcName, int argc, Value* args);
 Value jsRequireModule(const char* moduleName);
 

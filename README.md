@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.11.0
+## 🚀 Key Features of Rudy v7.12.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -184,6 +184,31 @@
   engine.send_message("channel_1", {'user': 'Rudy', 'status': 'connected'})
   ```
 
+### 17. Fullstack React JSX SSR & Native WebSockets (`websocket`)
+- Server-Side Rendering (`js.ssr`, `js.render_to_string`) and real-time RFC 6455 WebSockets:
+  ```python
+  import js
+  import websocket
+
+  # SSR HTML Generation
+  html = js.ssr("<main class='p-4'><h1>Server Side Rendered</h1></main>")
+
+  # Real-time WebSocket Server
+  ws = websocket.Server("127.0.0.1", 8080)
+  ws.broadcast("Live update to all connected clients")
+  ```
+
+### 18. Standalone Native 2D Canvas GUI (`gui`) & Hot-Reload (`rudy dev`)
+- Zero-dependency native windowing canvas and live hot-reloading file watcher:
+  ```python
+  import gui
+
+  win = gui.Window("Rudy Native Canvas", 800, 600)
+  win.draw_rect(50, 50, 200, 100, color="#3B82F6")
+  win.draw_text("Hello Native GUI", 60, 90, size=16, color="#FFFFFF")
+  win.render()
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -256,9 +281,10 @@ rudy-lang\
 │   ├── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
 │   ├── 29_actor_pool_and_records.rdy  # Compact Records, Type Hints & Worker Pools
 │   ├── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
-│   └── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
+│   ├── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
+│   └── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (50 test suites)
+    └── test_runner.c                  # Automated unit test suite (55 test suites)
 ```
 
 ---

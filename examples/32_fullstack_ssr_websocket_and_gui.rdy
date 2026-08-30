@@ -1,0 +1,47 @@
+# Example 32: Fullstack React JSX SSR, WebSockets & Native 2D Canvas GUI
+# RudyLang v7.12.0 completes the all-in-one universal platform ecosystem.
+
+import js
+import websocket
+import gui
+
+print("=== 1. React JSX Server-Side Rendering (SSR) ===")
+# Parse JSX and recursively generate production-ready HTML markup
+jsx_component = "<div class='hero-card'><h1 class='title'>Fullstack Rudy</h1><p>SSR Ready in 0.1ms</p></div>"
+vdom = js.eval_jsx(jsx_component)
+html_output = js.render_to_string(vdom)
+print("VNode Parsed:", vdom)
+print("Generated HTML:", html_output)
+
+# Direct one-line SSR helper
+quick_html = js.ssr("<header class='navbar'><nav><a href='/'>Beranda</a></nav></header>")
+print("Quick SSR Output:", quick_html)
+
+print("\n=== 2. Native RFC 6455 Real-time WebSocket Server ===")
+ws_server = websocket.Server("127.0.0.1", 9000)
+print("Spawned WebSocket Server:", ws_server)
+print("Is Running:", ws_server.is_running())
+
+# Broadcast messages to all connected web & mobile clients
+ws_server.broadcast("Hello to all Web and Mobile Flutter clients!")
+print("Broadcasted real-time event")
+
+# Receiving queued client messages
+client_msg = ws_server.recv()
+print("Received Client Message:", client_msg)
+
+print("\n=== 3. Standalone Native 2D Canvas GUI (Zero-Dependency) ===")
+# Create a native window and draw 2D vector primitives
+win = gui.Window("Rudy Native Fullstack Dashboard", 1024, 768)
+print("Created Window:", win)
+print("Window Open   :", win.is_open())
+
+# Draw UI elements
+win.draw_rect(50, 50, 400, 200, "#1E293B")
+win.draw_text("Rudy Native GUI (60 FPS)", 80, 100, 22, "#38BDF8")
+win.draw_rect(80, 140, 120, 40, "#22C55E")
+win.draw_text("Login", 120, 165, 16, "#FFFFFF")
+win.render()
+print("Rendered 2D canvas frame buffer successfully")
+
+print("\n=== Example 32 Fullstack Ecosystem Completed Successfully! ===")

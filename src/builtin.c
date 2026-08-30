@@ -2462,6 +2462,22 @@ static Value jsEvalJsxNative(int argCount, Value* args) {
     return jsEvalJsx(AS_STRING(args[0])->chars);
 }
 
+static Value jsRenderToStringNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("js.render_to_string() requires a vnode argument.");
+        return NONE_VAL;
+    }
+    return jsRenderToString(args[0]);
+}
+
+static Value jsSsrNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("js.ssr() requires a JSX string argument.");
+        return NONE_VAL;
+    }
+    return jsSsr(AS_STRING(args[0])->chars);
+}
+
 static Value jsRequireNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
         runtimeError("js.require() requires a module name string.");
@@ -2492,6 +2508,21 @@ static Value flutterIsAvailableNative(int argCount, Value* args) {
 static Value flutterEngineNative(int argCount, Value* args) {
     ObjString* dir = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString(".", 1);
     return OBJ_VAL(newFlutterEngine(dir));
+}
+
+// 23. websocket module
+static Value websocketServerNative(int argCount, Value* args) {
+    ObjString* host = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("127.0.0.1", 9);
+    int port = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 8080;
+    return OBJ_VAL(newWebSocketServer(host, port));
+}
+
+// 24. gui module
+static Value guiWindowNative(int argCount, Value* args) {
+    ObjString* title = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("Rudy Window", 11);
+    int width = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 800;
+    int height = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 600;
+    return OBJ_VAL(newGuiWindow(title, width, height));
 }
 
 // ==========================================
@@ -2743,6 +2774,8 @@ void registerStandardModules(void) {
     ObjModule* jsMod = getOrCreateModule("js");
     defineNativeInTable(&jsMod->globals, "eval", jsEvalNative, 1);
     defineNativeInTable(&jsMod->globals, "eval_jsx", jsEvalJsxNative, 1);
+    defineNativeInTable(&jsMod->globals, "render_to_string", jsRenderToStringNative, 1);
+    defineNativeInTable(&jsMod->globals, "ssr", jsSsrNative, 1);
     defineNativeInTable(&jsMod->globals, "require", jsRequireNative, 1);
     defineNativeInTable(&jsMod->globals, "call", jsCallNative, -1);
     defineNativeInTable(&jsMod->globals, "is_available", jsIsAvailableNative, 0);
@@ -2752,6 +2785,16 @@ void registerStandardModules(void) {
     defineNativeInTable(&flutterMod->globals, "is_available", flutterIsAvailableNative, 0);
     defineNativeInTable(&flutterMod->globals, "Engine", flutterEngineNative, -1);
     defineNativeInTable(&flutterMod->globals, "engine", flutterEngineNative, -1);
+
+    // 23. websocket module
+    ObjModule* wsMod = getOrCreateModule("websocket");
+    defineNativeInTable(&wsMod->globals, "Server", websocketServerNative, -1);
+    defineNativeInTable(&wsMod->globals, "server", websocketServerNative, -1);
+
+    // 24. gui module
+    ObjModule* guiMod = getOrCreateModule("gui");
+    defineNativeInTable(&guiMod->globals, "Window", guiWindowNative, -1);
+    defineNativeInTable(&guiMod->globals, "window", guiWindowNative, -1);
 }
 
 void registerBuiltins(void) {
@@ -3790,6 +3833,95 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
         if (strcmp(methodName, "stop") == 0) {
             fe->isRunning = false;
+            *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    if (IS_WEBSOCKET_SERVER(receiver)) {
+        ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(receiver);
+        if (strcmp(methodName, "broadcast") == 0 || strcmp(methodName, "send") == 0) {
+            if (argCount >= 1) {
+                writeValueArray(&ws->inMessages, args[0]);
+                *outResult = BOOL_VAL(true);
+                return true;
+            }
+            *outResult = BOOL_VAL(false);
+            return true;
+        }
+        if (strcmp(methodName, "recv") == 0 || strcmp(methodName, "receive") == 0) {
+            if (ws->inMessages.count > 0) {
+                Value msg = ws->inMessages.values[0];
+                for (int i = 0; i < ws->inMessages.count - 1; i++) {
+                    ws->inMessages.values[i] = ws->inMessages.values[i + 1];
+                }
+                ws->inMessages.count--;
+                *outResult = msg;
+                return true;
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "is_running") == 0) {
+            *outResult = BOOL_VAL(ws->isRunning);
+            return true;
+        }
+        if (strcmp(methodName, "close") == 0 || strcmp(methodName, "stop") == 0) {
+            ws->isRunning = false;
+            *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    if (IS_GUI_WINDOW(receiver)) {
+        ObjGuiWindow* win = AS_GUI_WINDOW(receiver);
+        if (strcmp(methodName, "draw_rect") == 0) {
+            ObjDict* cmd = newDict();
+            push(OBJ_VAL(cmd));
+            dictSet(cmd, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("rect", 4)));
+            if (argCount >= 4) {
+                dictSet(cmd, OBJ_VAL(copyString("x", 1)), args[0]);
+                dictSet(cmd, OBJ_VAL(copyString("y", 1)), args[1]);
+                dictSet(cmd, OBJ_VAL(copyString("w", 1)), args[2]);
+                dictSet(cmd, OBJ_VAL(copyString("h", 1)), args[3]);
+            }
+            if (argCount >= 5) dictSet(cmd, OBJ_VAL(copyString("color", 5)), args[4]);
+            writeValueArray(&win->drawCommands, OBJ_VAL(cmd));
+            pop();
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "draw_text") == 0) {
+            ObjDict* cmd = newDict();
+            push(OBJ_VAL(cmd));
+            dictSet(cmd, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text", 4)));
+            if (argCount >= 3) {
+                dictSet(cmd, OBJ_VAL(copyString("text", 4)), args[0]);
+                dictSet(cmd, OBJ_VAL(copyString("x", 1)), args[1]);
+                dictSet(cmd, OBJ_VAL(copyString("y", 1)), args[2]);
+            }
+            if (argCount >= 4) dictSet(cmd, OBJ_VAL(copyString("size", 4)), args[3]);
+            if (argCount >= 5) dictSet(cmd, OBJ_VAL(copyString("color", 5)), args[4]);
+            writeValueArray(&win->drawCommands, OBJ_VAL(cmd));
+            pop();
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "render") == 0 || strcmp(methodName, "update") == 0) {
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+        if (strcmp(methodName, "clear") == 0) {
+            win->drawCommands.count = 0;
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "is_open") == 0) {
+            *outResult = BOOL_VAL(win->isOpen);
+            return true;
+        }
+        if (strcmp(methodName, "close") == 0) {
+            win->isOpen = false;
             *outResult = NONE_VAL;
             return true;
         }

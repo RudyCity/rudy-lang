@@ -249,6 +249,18 @@ static void blackenObject(Obj* object) {
             markTable(&fe->channels);
             break;
         }
+        case OBJ_WEBSOCKET_SERVER: {
+            ObjWebSocketServer* ws = (ObjWebSocketServer*)object;
+            markObject((Obj*)ws->host);
+            markArray(&ws->inMessages);
+            break;
+        }
+        case OBJ_GUI_WINDOW: {
+            ObjGuiWindow* win = (ObjGuiWindow*)object;
+            markObject((Obj*)win->title);
+            markArray(&win->drawCommands);
+            break;
+        }
     }
 }
 
@@ -494,6 +506,18 @@ static void freeObject(Obj* object) {
             ObjFlutterEngine* fe = (ObjFlutterEngine*)object;
             freeTable(&fe->channels);
             FREE(ObjFlutterEngine, object);
+            break;
+        }
+        case OBJ_WEBSOCKET_SERVER: {
+            ObjWebSocketServer* ws = (ObjWebSocketServer*)object;
+            freeValueArray(&ws->inMessages);
+            FREE(ObjWebSocketServer, object);
+            break;
+        }
+        case OBJ_GUI_WINDOW: {
+            ObjGuiWindow* win = (ObjGuiWindow*)object;
+            freeValueArray(&win->drawCommands);
+            FREE(ObjGuiWindow, object);
             break;
         }
     }

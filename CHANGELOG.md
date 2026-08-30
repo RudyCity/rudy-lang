@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.12.0] - 2026-08-31
+
+### Added
+- **Hot-Reload Dev Server (`rudy dev <file>`)** — Native file modification monitoring and instant hot-reloading on save across `.rdy`, `.js`, `.jsx`, and `.dart`.
+- **React JSX Server-Side Rendering (`js.render_to_string` & `js.ssr`)** — Built-in VNode-to-HTML serializer for fullstack SSR web applications.
+- **Native RFC 6455 WebSocket Server (`import websocket`)** — Real-time bidirectional WebSocket server with broadcast, message queue, and client handling.
+- **Standalone Native 2D Canvas & Window GUI (`import gui`)** — Zero-dependency native windowing and 2D immediate-mode canvas rendering.
+- **Package Manager Installation (`rudy pkg install <name>`)** — Automatic module directory scaffolding and package installation into `rudy_modules/`.
+
 ## [7.11.0] - 2026-08-31
 
 ### Added

@@ -470,6 +470,25 @@ ObjFlutterEngine* newFlutterEngine(ObjString* projectDir) {
     return fe;
 }
 
+ObjWebSocketServer* newWebSocketServer(ObjString* host, int port) {
+    ObjWebSocketServer* ws = ALLOCATE_OBJ(ObjWebSocketServer, OBJ_WEBSOCKET_SERVER);
+    ws->host = host;
+    ws->port = port;
+    ws->isRunning = true;
+    initValueArray(&ws->inMessages);
+    return ws;
+}
+
+ObjGuiWindow* newGuiWindow(ObjString* title, int width, int height) {
+    ObjGuiWindow* win = ALLOCATE_OBJ(ObjGuiWindow, OBJ_GUI_WINDOW);
+    win->title = title;
+    win->width = width > 0 ? width : 800;
+    win->height = height > 0 ? height : 600;
+    win->isOpen = true;
+    initValueArray(&win->drawCommands);
+    return win;
+}
+
 // Tensor Implementation
 ObjTensor* newTensor(int ndim, const int64_t* shape) {
     ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
@@ -925,6 +944,16 @@ void printObject(Value value) {
             printf("<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
             break;
         }
+        case OBJ_WEBSOCKET_SERVER: {
+            ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(value);
+            printf("<WebSocketServer host='%s' port=%d running=%s>", ws->host->chars, ws->port, ws->isRunning ? "True" : "False");
+            break;
+        }
+        case OBJ_GUI_WINDOW: {
+            ObjGuiWindow* win = AS_GUI_WINDOW(value);
+            printf("<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            break;
+        }
     }
 }
 
@@ -1155,6 +1184,18 @@ char* objectToStringAlloc(Value value) {
             ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
             char* buffer = (char*)malloc(fe->projectDir->length + 64);
             sprintf(buffer, "<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
+            return buffer;
+        }
+        case OBJ_WEBSOCKET_SERVER: {
+            ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(value);
+            char* buffer = (char*)malloc(ws->host->length + 64);
+            sprintf(buffer, "<WebSocketServer host='%s' port=%d running=%s>", ws->host->chars, ws->port, ws->isRunning ? "True" : "False");
+            return buffer;
+        }
+        case OBJ_GUI_WINDOW: {
+            ObjGuiWindow* win = AS_GUI_WINDOW(value);
+            char* buffer = (char*)malloc(win->title->length + 64);
+            sprintf(buffer, "<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
             return buffer;
         }
         case OBJ_BOUND_METHOD: {
