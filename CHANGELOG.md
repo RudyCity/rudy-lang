@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [6.1.0] - 2026-08-30
+
+### Fixed
+- **B1** — Lexer: dead `none` keyword branch. The second `'n'` sub-branch had an identical condition to the first (`start[1] == 'o'`), making lowercase `none` keyword unreachable. Fixed by checking `start[2] == 'n'` to distinguish `none` from `not`.
+- **B3 (partial)** — Threading: removed the duplicate `thread.start()` special-case from `invoke()` in `vm.c`. Thread dispatch is now consolidated exclusively in `callObjectMethod()` in `builtin.c`, eliminating divergent implementations (I5).
+- **B4** — REPL: replaced unsafe `strcat(buffer, line)` with bounds-checked `strncat` that emits a clear error instead of overflowing the 16 KB multiline buffer.
+- **B5** — `objectToStringAlloc()`: added explicit cases for `OBJ_BOUND_METHOD`, `OBJ_UPVALUE`, and `OBJ_FILE` that previously fell through to a generic `<object N>` default.
+- **B6** — VM: added `case OP_GET_ATTR:` handler in `run()`. This opcode was declared in `opcode.h` but had no dispatch entry, causing silent VM fall-through if ever emitted.
+- **B7** — FFI: expanded `ffi.call()` argument limit from 4 to 8. Added `FfiFn5`–`FfiFn8` typedefs and a clear `runtimeError` for calls with more than `MAX_FFI_ARGS` arguments.
+- **B8** — `re.sub()`: replaced fixed `char buffer[4096]` with a dynamically-growing heap buffer to prevent silent output truncation on large strings.
+- **B9** — `csv.writer()`: replaced fixed `char buffer[8192]` with a dynamically-growing heap buffer to prevent silent row truncation.
+- **B10** — `deserializeChunk()`: all `fread()` return values are now checked; malformed/truncated `.rdyc` files are rejected with `false` instead of loading garbage data.
+
+### Added
+- **M6** — `__str__` dunder protocol: `str(obj)` and `print(obj)` now look up and call `__str__()` on class instances before falling back to the default `<ClassName object at 0x...>` representation.
+
+### Changed
+- **M2/P1** — For-loop performance: `len(seq)` is now evaluated once and cached in a hidden local slot before the loop starts, eliminating the per-iteration `OP_CALL_METHOD` dispatch overhead.
+- **M7** — `rudy pkg install` now prints a clear `[NOT IMPLEMENTED]` message instead of silently creating a fake stub `.rdy` file.
+- **M8** — `os.name` and `sys.platform` now use compile-time `#ifdef` guards to report the correct values on Windows (`nt` / `win32`), Linux (`posix` / `linux`), and macOS (`posix` / `darwin`).
+- **M1** — Profiler `opcodeNames[]` table now matches the full `OpCode` enum in correct index order, including the previously missing `OP_INCR_LOCAL`, `OP_DECR_LOCAL`, `OP_GET_GLOBAL_SLOT`, and `OP_SET_GLOBAL_SLOT`.
+
+### Performance
+- **P1** — For-loop: O(N) `len()` method dispatch per iteration eliminated by hoisting len evaluation before the loop.
+
+### Refactored
+- **I1** — GC allocation macros (`ALLOCATE`, `FREE`, `GROW_CAPACITY`, `GROW_ARRAY`, `FREE_ARRAY`) are now defined exclusively in `memory.h`. Duplicate definitions removed from `common.h`.
+- **I2** — Cross-platform `_strdup` shim added to `common.h`: maps to `strdup` on GCC/Clang, preserves `_strdup` on MSVC.
+- **I3** — Replaced MSVC-only `_strtoi64` with portable `strtoll` (C99) in JSON parser and `int()` builtin.
+- **I4** — Cross-platform `strncasecmp` / `_strnicmp` shim added to `common.h`, used throughout SQLite stub.
+- **I5** — Removed duplicate `thread.start()` logic from `vm.c` `invoke()`. Thread method dispatch is now a single canonical implementation in `builtin.c` `callObjectMethod()`.
+
+---
+
 ## [6.0.0] - 2026-08-30
 
 ### Added

@@ -1293,6 +1293,18 @@ static void forStatement(void) {
     markInitialized();
     int varSlot = current->localCount - 1;
 
+    // M2/P1 fix: cache len(seq) ONCE before the loop starts, not on every iteration.
+    // Emit: hidden_len = len(seq)
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    Token lenTokPre = {.start = "len", .length = 3, .line = varName.line, .column = varName.column};
+    uint8_t lenMethodPre = identifierConstant(&lenTokPre);
+    emitBytes(OP_CALL_METHOD, lenMethodPre);
+    emitByte(0);
+    Token hiddenLen = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
+    addLocal(hiddenLen);
+    markInitialized();
+    int lenSlot = current->localCount - 1;
+
     consume(TOKEN_COLON, "Expected ':' after for clause.");
 
     // Loop Start
@@ -1304,13 +1316,9 @@ static void forStatement(void) {
     loop.enclosing = current->currentLoop;
     current->currentLoop = &loop;
 
-    // Check condition: idx < len(seq)
+    // Check condition: idx < cached_len  (no method call here)
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    Token lenTok = {.start = "len", .length = 3, .line = varName.line, .column = varName.column};
-    uint8_t lenMethod = identifierConstant(&lenTok);
-    emitBytes(OP_CALL_METHOD, lenMethod);
-    emitByte(0);
+    emitBytes(OP_GET_LOCAL, (uint8_t)lenSlot);
     emitByte(OP_LESS);
 
     int exitJump = emitJump(OP_JUMP_IF_FALSE);

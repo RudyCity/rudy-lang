@@ -166,6 +166,24 @@ static Value builtinStr(int argCount, Value* args) {
         runtimeError("str() takes exactly 1 argument.");
         return NONE_VAL;
     }
+    // M6: check for __str__ dunder method on class instances
+    if (IS_INSTANCE(args[0])) {
+        ObjInstance* inst = AS_INSTANCE(args[0]);
+        ObjString* strName = copyString("__str__", 7);
+        Value method;
+        ObjClass* klass = inst->klass;
+        while (klass != NULL) {
+            if (tableGet(&klass->methods, strName, &method)) {
+                // Call __str__(self) via callObjectMethod
+                Value result;
+                if (callObjectMethod(args[0], strName, 0, NULL, &result)) {
+                    return result;
+                }
+                break;
+            }
+            klass = klass->superclass;
+        }
+    }
     char* str = valueToStringAlloc(args[0]);
     ObjString* objStr = copyString(str, (int)strlen(str));
     free(str);
@@ -181,7 +199,7 @@ static Value builtinInt(int argCount, Value* args) {
     if (IS_INT(val)) return val;
     if (IS_FLOAT(val)) return INT_VAL((int64_t)AS_FLOAT(val));
     if (IS_BOOL(val)) return INT_VAL(AS_BOOL(val) ? 1 : 0);
-    if (IS_STRING(val)) return INT_VAL(_strtoi64(AS_CSTRING(val), NULL, 0));
+    if (IS_STRING(val)) return INT_VAL(strtoll(AS_CSTRING(val), NULL, 0)); // I3 fix
 
     runtimeError("Cannot convert object to int.");
     return NONE_VAL;
@@ -546,7 +564,7 @@ static Value jsonParseNumber(JsonParser* p) {
     memcpy(buf, p->src + start, len);
     buf[len] = '\0';
     if (isFloat) return FLOAT_VAL(strtod(buf, NULL));
-    return INT_VAL(_strtoi64(buf, NULL, 10));
+    return INT_VAL(strtoll(buf, NULL, 10));
 }
 
 static Value jsonParseList(JsonParser* p) {
@@ -965,6 +983,12 @@ typedef intptr_t (*FfiFn1)(intptr_t);
 typedef intptr_t (*FfiFn2)(intptr_t, intptr_t);
 typedef intptr_t (*FfiFn3)(intptr_t, intptr_t, intptr_t);
 typedef intptr_t (*FfiFn4)(intptr_t, intptr_t, intptr_t, intptr_t);
+typedef intptr_t (*FfiFn5)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t);
+typedef intptr_t (*FfiFn6)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t);
+typedef intptr_t (*FfiFn7)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t);
+typedef intptr_t (*FfiFn8)(intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t);
+
+#define MAX_FFI_ARGS 8
 
 static Value ffiOpenNative(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) {
@@ -1016,8 +1040,15 @@ static Value ffiCallNative(int argc, Value* args) {
     int ffiArgc = argc - 1;
     Value* ffiArgs = args + 1;
 
-    intptr_t cArgs[4] = {0, 0, 0, 0};
-    for (int i = 0; i < ffiArgc && i < 4; i++) {
+    // B7 fix: support up to MAX_FFI_ARGS arguments (was silently limited to 4)
+    if (ffiArgc > MAX_FFI_ARGS) {
+        runtimeError("ffi.call() supports at most %d arguments (got %d).", MAX_FFI_ARGS, ffiArgc);
+        return NONE_VAL;
+    }
+
+    intptr_t cArgs[MAX_FFI_ARGS];
+    memset(cArgs, 0, sizeof(cArgs));
+    for (int i = 0; i < ffiArgc; i++) {
         if (IS_INT(ffiArgs[i])) cArgs[i] = (intptr_t)AS_INT(ffiArgs[i]);
         else if (IS_FLOAT(ffiArgs[i])) cArgs[i] = (intptr_t)(int64_t)AS_FLOAT(ffiArgs[i]);
         else if (IS_STRING(ffiArgs[i])) cArgs[i] = (intptr_t)AS_CSTRING(ffiArgs[i]);
@@ -1031,7 +1062,11 @@ static Value ffiCallNative(int argc, Value* args) {
         case 1: res = ((FfiFn1)func->funcPtr)(cArgs[0]); break;
         case 2: res = ((FfiFn2)func->funcPtr)(cArgs[0], cArgs[1]); break;
         case 3: res = ((FfiFn3)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2]); break;
-        case 4: default: res = ((FfiFn4)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3]); break;
+        case 4: res = ((FfiFn4)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3]); break;
+        case 5: res = ((FfiFn5)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4]); break;
+        case 6: res = ((FfiFn6)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5]); break;
+        case 7: res = ((FfiFn7)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6]); break;
+        case 8: default: res = ((FfiFn8)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6], cArgs[7]); break;
     }
 
     if (func->returnType && strcmp(func->returnType, "string") == 0) {
@@ -1684,28 +1719,43 @@ static Value reSubNative(int argc, Value* args) {
     const char* repl = AS_CSTRING(args[1]);
     const char* text = AS_CSTRING(args[2]);
 
-    char buffer[4096];
-    int bufLen = 0;
+    // B8 fix: use a dynamically-growing buffer to prevent silent truncation
+    size_t bufCap = 256;
+    char* buffer = (char*)malloc(bufCap);
+    if (!buffer) { runtimeError("Out of memory in re.sub."); return NONE_VAL; }
+    size_t bufLen = 0;
+
     size_t textLen = strlen(text);
     size_t replLen = strlen(repl);
     size_t i = 0;
     while (i < textLen) {
         int matchLen = 0;
         if (matchRegexPattern(pattern, text + i, &matchLen) && matchLen > 0) {
-            if (bufLen + replLen < sizeof(buffer) - 1) {
-                memcpy(buffer + bufLen, repl, replLen);
-                bufLen += (int)replLen;
+            // Ensure space for replacement
+            if (bufLen + replLen + 1 > bufCap) {
+                bufCap = (bufLen + replLen + 1) * 2;
+                char* tmp = (char*)realloc(buffer, bufCap);
+                if (!tmp) { free(buffer); runtimeError("Out of memory in re.sub."); return NONE_VAL; }
+                buffer = tmp;
             }
+            memcpy(buffer + bufLen, repl, replLen);
+            bufLen += replLen;
             i += matchLen;
         } else {
-            if (bufLen < sizeof(buffer) - 1) {
-                buffer[bufLen++] = text[i];
+            // Ensure space for one character
+            if (bufLen + 1 >= bufCap) {
+                bufCap = bufCap * 2;
+                char* tmp = (char*)realloc(buffer, bufCap);
+                if (!tmp) { free(buffer); runtimeError("Out of memory in re.sub."); return NONE_VAL; }
+                buffer = tmp;
             }
-            i++;
+            buffer[bufLen++] = text[i++];
         }
     }
     buffer[bufLen] = '\0';
-    return OBJ_VAL(copyString(buffer, bufLen));
+    Value result = OBJ_VAL(copyString(buffer, (int)bufLen));
+    free(buffer);
+    return result;
 }
 
 // ==========================================
@@ -1822,34 +1872,51 @@ static Value csvWriterNative(int argc, Value* args) {
         return NONE_VAL;
     }
     ObjList* rows = AS_LIST(args[0]);
-    char buffer[8192];
-    int bufLen = 0;
+
+    // B9 fix: dynamically-growing buffer to prevent silent truncation
+    size_t bufCap = 512;
+    char* buffer = (char*)malloc(bufCap);
+    if (!buffer) { runtimeError("Out of memory in csv.writer."); return NONE_VAL; }
+    size_t bufLen = 0;
+
+#define CSV_ENSURE(n) do { \
+    if (bufLen + (n) + 2 > bufCap) { \
+        bufCap = (bufLen + (n) + 2) * 2; \
+        char* tmp = (char*)realloc(buffer, bufCap); \
+        if (!tmp) { free(buffer); runtimeError("Out of memory in csv.writer."); return NONE_VAL; } \
+        buffer = tmp; \
+    } \
+} while (0)
+
     for (int i = 0; i < rows->items.count; i++) {
         Value rowVal = rows->items.values[i];
         if (IS_LIST(rowVal)) {
             ObjList* row = AS_LIST(rowVal);
             for (int j = 0; j < row->items.count; j++) {
                 char* s = objectToStringAlloc(row->items.values[j]);
-                int slen = (int)strlen(s);
-                if (bufLen + slen + 4 < sizeof(buffer)) {
-                    if (strchr(s, ',') || strchr(s, '"')) {
-                        buffer[bufLen++] = '"';
-                        memcpy(buffer + bufLen, s, slen);
-                        bufLen += slen;
-                        buffer[bufLen++] = '"';
-                    } else {
-                        memcpy(buffer + bufLen, s, slen);
-                        bufLen += slen;
-                    }
-                    if (j < row->items.count - 1) buffer[bufLen++] = ',';
+                size_t slen = strlen(s);
+                CSV_ENSURE(slen + 4);
+                if (strchr(s, ',') || strchr(s, '"')) {
+                    buffer[bufLen++] = '"';
+                    memcpy(buffer + bufLen, s, slen);
+                    bufLen += slen;
+                    buffer[bufLen++] = '"';
+                } else {
+                    memcpy(buffer + bufLen, s, slen);
+                    bufLen += slen;
                 }
+                if (j < row->items.count - 1) buffer[bufLen++] = ',';
                 free(s);
             }
-            if (bufLen < sizeof(buffer) - 1) buffer[bufLen++] = '\n';
+            CSV_ENSURE(1);
+            buffer[bufLen++] = '\n';
         }
     }
+#undef CSV_ENSURE
     buffer[bufLen] = '\0';
-    return OBJ_VAL(copyString(buffer, bufLen));
+    Value result = OBJ_VAL(copyString(buffer, (int)bufLen));
+    free(buffer);
+    return result;
 }
 
 // ==========================================
@@ -2044,13 +2111,30 @@ void registerStandardModules(void) {
     defineNativeInTable(&osMod->globals, "getenv", osGetenv, 1);
     defineNativeInTable(&osMod->globals, "exists", osExists, 1);
     defineNativeInTable(&osMod->globals, "remove", osRemove, 1);
+    // M8 fix: use compile-time guards for accurate OS identification
+#if defined(_WIN32) || defined(_WIN64)
     tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("nt", 2)));
+#elif defined(__APPLE__) && defined(__MACH__)
+    tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("posix", 5)));
+#elif defined(__linux__)
+    tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("posix", 5)));
+#else
+    tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("posix", 5)));
+#endif
 
     // 4. sys module
     ObjModule* sysMod = getOrCreateModule("sys");
     defineNativeInTable(&sysMod->globals, "exit", sysExit, 1);
     tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+#if defined(_WIN32) || defined(_WIN64)
     tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("win32", 5)));
+#elif defined(__APPLE__) && defined(__MACH__)
+    tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("darwin", 6)));
+#elif defined(__linux__)
+    tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("linux", 5)));
+#else
+    tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("unknown", 7)));
+#endif
 
     // 5. tensor / gpu module
     ObjModule* tensorMod = getOrCreateModule("tensor");

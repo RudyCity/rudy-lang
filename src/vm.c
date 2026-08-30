@@ -221,25 +221,6 @@ static bool invoke(ObjString* name, int argCount) {
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         return invokeFromClass(klass, name, argCount);
-    } else if (IS_THREAD(receiver) && strcmp(name->chars, "start") == 0) {
-        ObjThread* thread = AS_THREAD(receiver);
-        thread->isAlive = true;
-        if (IS_CLOSURE(thread->target) || IS_FUNCTION(thread->target)) {
-            ObjClosure* closure = IS_CLOSURE(thread->target) ? AS_CLOSURE(thread->target) : newClosure(AS_FUNCTION(thread->target));
-            vm.stackTop[-argCount - 1] = OBJ_VAL(closure);
-            int tArgCount = 0;
-            if (IS_LIST(thread->args)) {
-                ObjList* l = AS_LIST(thread->args);
-                for (int i = 0; i < l->items.count; i++) {
-                    push(l->items.values[i]);
-                    tArgCount++;
-                }
-            }
-            return callValue(OBJ_VAL(closure), tArgCount);
-        }
-        vm.stackTop -= argCount + 1;
-        push(NONE_VAL);
-        return true;
     }
 
     Value result;
@@ -1111,6 +1092,30 @@ InterpretResult run(void) {
                 break;
             }
 
+            // B6 fix: OP_GET_ATTR was declared in opcode.h but had no VM handler.
+            // Emit a clear runtime error rather than silently falling through.
+            case OP_GET_ATTR: {
+                ObjString* attrName = READ_STRING();
+                Value receiver = peek(0);
+                // Delegate to callObjectMethod with 0 args (getter semantics)
+                Value result;
+                if (callObjectMethod(receiver, attrName, 0, vm.stackTop, &result)) {
+                    pop(); // receiver
+                    push(result);
+                } else if (IS_INSTANCE(receiver)) {
+                    ObjInstance* inst = AS_INSTANCE(receiver);
+                    if (!tableGet(&inst->fields, attrName, &result)) {
+                        RUNTIME_ERROR("AttributeError: '%s' object has no attribute '%s'.",
+                                      inst->klass->name->chars, attrName->chars);
+                    }
+                    pop();
+                    push(result);
+                } else {
+                    RUNTIME_ERROR("AttributeError: object has no attribute '%s'.", attrName->chars);
+                }
+                break;
+            }
+
             case OP_IN: {
                 Value container = pop();
                 Value item = pop();
@@ -1141,7 +1146,29 @@ InterpretResult run(void) {
             }
 
             case OP_PRINT: {
-                printValue(pop());
+                Value val = pop();
+                // M6: support __str__ dunder protocol on class instances
+                if (IS_INSTANCE(val)) {
+                    ObjInstance* inst = AS_INSTANCE(val);
+                    ObjString* strName = copyString("__str__", 7);
+                    Value strMethod;
+                    ObjClass* klass = inst->klass;
+                    bool printed = false;
+                    while (klass != NULL) {
+                        if (tableGet(&klass->methods, strName, &strMethod)) {
+                            Value result;
+                            if (callObjectMethod(val, strName, 0, NULL, &result)) {
+                                printValue(result);
+                                printed = true;
+                            }
+                            break;
+                        }
+                        klass = klass->superclass;
+                    }
+                    if (!printed) printValue(val);
+                } else {
+                    printValue(val);
+                }
                 printf("\n");
                 break;
             }
@@ -1289,19 +1316,31 @@ void printProfileSummary(void) {
         totalOpcodes += vm.opcodeCounts[i];
     }
 
+    // M1 fix: array indices must match OpCode enum values exactly.
+    // Enum order from opcode.h:
+    //   OP_CONSTANT(0), OP_NONE, OP_TRUE, OP_FALSE, OP_POP, OP_DUP,
+    //   OP_GET_LOCAL, OP_SET_LOCAL, OP_INCR_LOCAL, OP_DECR_LOCAL,
+    //   OP_GET_GLOBAL, OP_SET_GLOBAL, OP_GET_GLOBAL_SLOT, OP_SET_GLOBAL_SLOT,
+    //   OP_DEFINE_GLOBAL, OP_GET_UPVALUE, OP_SET_UPVALUE, ...
     static const char* opcodeNames[] = {
-        "OP_CONSTANT", "OP_NONE", "OP_TRUE", "OP_FALSE", "OP_POP", "OP_DUP",
-        "OP_GET_LOCAL", "OP_SET_LOCAL", "OP_GET_GLOBAL", "OP_SET_GLOBAL", "OP_DEFINE_GLOBAL",
-        "OP_GET_UPVALUE", "OP_SET_UPVALUE", "OP_EQUAL", "OP_NOT_EQUAL", "OP_GREATER",
-        "OP_GREATER_EQUAL", "OP_LESS", "OP_LESS_EQUAL", "OP_ADD", "OP_SUBTRACT",
-        "OP_MULTIPLY", "OP_DIVIDE", "OP_MODULO", "OP_POWER", "OP_MATMUL", "OP_NOT",
-        "OP_NEGATE", "OP_JUMP", "OP_JUMP_IF_FALSE", "OP_JUMP_IF_TRUE", "OP_LOOP",
-        "OP_CALL", "OP_CLOSURE", "OP_CLOSE_UPVALUE", "OP_RETURN", "OP_YIELD",
-        "OP_BUILD_LIST", "OP_BUILD_DICT", "OP_GET_INDEX", "OP_SET_INDEX", "OP_SLICE",
-        "OP_UNPACK", "OP_CLASS", "OP_INHERIT", "OP_METHOD", "OP_GET_PROPERTY",
-        "OP_SET_PROPERTY", "OP_GET_SUPER", "OP_INVOKE", "OP_SUPER_INVOKE",
-        "OP_GET_ATTR", "OP_CALL_METHOD", "OP_TRY", "OP_POP_TRY", "OP_RAISE",
-        "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM"
+        /* 0 */ "OP_CONSTANT", "OP_NONE", "OP_TRUE", "OP_FALSE", "OP_POP", "OP_DUP",
+        /* 6 */ "OP_GET_LOCAL", "OP_SET_LOCAL", "OP_INCR_LOCAL", "OP_DECR_LOCAL",
+        /* 10 */ "OP_GET_GLOBAL", "OP_SET_GLOBAL", "OP_GET_GLOBAL_SLOT", "OP_SET_GLOBAL_SLOT",
+        /* 14 */ "OP_DEFINE_GLOBAL", "OP_GET_UPVALUE", "OP_SET_UPVALUE",
+        /* 17 */ "OP_EQUAL", "OP_NOT_EQUAL", "OP_GREATER",
+        /* 20 */ "OP_GREATER_EQUAL", "OP_LESS", "OP_LESS_EQUAL",
+        /* 23 */ "OP_ADD", "OP_SUBTRACT", "OP_MULTIPLY", "OP_DIVIDE",
+        /* 27 */ "OP_MODULO", "OP_POWER", "OP_MATMUL",
+        /* 30 */ "OP_NOT", "OP_NEGATE",
+        /* 32 */ "OP_JUMP", "OP_JUMP_IF_FALSE", "OP_JUMP_IF_TRUE", "OP_LOOP",
+        /* 36 */ "OP_CALL", "OP_CLOSURE", "OP_CLOSE_UPVALUE", "OP_RETURN", "OP_YIELD",
+        /* 41 */ "OP_BUILD_LIST", "OP_BUILD_DICT", "OP_GET_INDEX", "OP_SET_INDEX",
+        /* 45 */ "OP_SLICE", "OP_UNPACK",
+        /* 47 */ "OP_CLASS", "OP_INHERIT", "OP_METHOD", "OP_GET_PROPERTY",
+        /* 51 */ "OP_SET_PROPERTY", "OP_GET_SUPER", "OP_INVOKE", "OP_SUPER_INVOKE",
+        /* 55 */ "OP_GET_ATTR", "OP_CALL_METHOD",
+        /* 57 */ "OP_TRY", "OP_POP_TRY", "OP_RAISE",
+        /* 60 */ "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM"
     };
 
     for (size_t i = 0; i < sizeof(opcodeNames)/sizeof(opcodeNames[0]); i++) {

@@ -164,7 +164,16 @@ void repl(void) {
             break;
         }
 
-        strcat(buffer, line);
+        // B4 fix: bounds-checked append to prevent stack buffer overflow
+        size_t bufUsed = strlen(buffer);
+        size_t lineLen = strlen(line);
+        if (bufUsed + lineLen >= sizeof(buffer) - 1) {
+            fprintf(stderr, "Error: input too long (max %zu bytes per block).\n",
+                    sizeof(buffer) - 1);
+            buffer[0] = '\0';
+            continue;
+        }
+        strncat(buffer, line, sizeof(buffer) - bufUsed - 1);
 
         // Check if ends with colon ':'
         size_t len = strlen(buffer);

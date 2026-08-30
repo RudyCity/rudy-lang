@@ -60,18 +60,11 @@ static int handlePkgCommand(int argc, const char* argv[]) {
 #else
         system("mkdir -p rudy_modules");
 #endif
-        char pkgFile[256];
-        snprintf(pkgFile, sizeof(pkgFile), "rudy_modules/%s.rdy", pkgName);
-        FILE* f = fopen(pkgFile, "w");
-        if (f != NULL) {
-            fprintf(f, "# Package: %s\nprint('Loaded package %s successfully!')\n", pkgName, pkgName);
-            fclose(f);
-            printf("Successfully installed package '%s' -> '%s'\n", pkgName, pkgFile);
-            return 0;
-        } else {
-            fprintf(stderr, "Failed to write package file: %s\n", pkgFile);
-            return 1;
-        }
+        // M7 fix: pkg install is not yet implemented — be transparent about it.
+        printf("[NOT IMPLEMENTED] rudy pkg install '%s'\n", pkgName);
+        printf("  Package registry and download support is planned for a future release.\n");
+        printf("  To use third-party packages, copy their .rdy files into 'rudy_modules/'.\n");
+        return 1;
     } else {
         printf("Unknown pkg subcommand: '%s'. Try 'init', 'list', 'install'.\n", sub);
         return 1;

@@ -10,7 +10,7 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "6.0.0"
+#define RUDY_VERSION "6.1.0"
 #define RUDY_NAME    "Rudy"
 
 #define UINT8_COUNT (UINT8_MAX + 1)
@@ -18,21 +18,31 @@
 #define STACK_MAX (FRAMES_MAX * UINT8_COUNT)
 #define TRY_HANDLERS_MAX 64
 
-// Memory allocation tracking & GC macros
-#define ALLOCATE(type, count) \
-    (type*)reallocate(NULL, 0, sizeof(type) * (count))
+// ---------------------------------------------------------------------------
+// Portability shims — unify MSVC vs GCC/Clang APIs (fixes I2, I4)
+// ---------------------------------------------------------------------------
 
-#define FREE(type, pointer) \
-    reallocate(pointer, sizeof(type), 0)
+// _strdup: MSVC built-in; map to POSIX strdup on GCC/Clang
+#ifndef _MSC_VER
+#  ifndef _strdup
+#    define _strdup strdup
+#  endif
+#endif
 
-#define GROW_CAPACITY(capacity) \
-    ((capacity) < 8 ? 8 : (capacity) * 2)
+// strncasecmp / _strnicmp: provide both names on all platforms
+#ifdef _MSC_VER
+#  ifndef strncasecmp
+#    define strncasecmp _strnicmp
+#  endif
+#else
+#  include <strings.h>   /* strncasecmp is POSIX, in <strings.h> */
+#  ifndef _strnicmp
+#    define _strnicmp strncasecmp
+#  endif
+#endif
 
-#define GROW_ARRAY(type, pointer, oldCount, newCount) \
-    (type*)reallocate(pointer, sizeof(type) * (oldCount), \
-        sizeof(type) * (newCount))
-
-#define FREE_ARRAY(type, pointer, oldCount) \
-    reallocate(pointer, sizeof(type) * (oldCount), 0)
+// Note: GC allocation macros (ALLOCATE, FREE, GROW_CAPACITY, GROW_ARRAY,
+// FREE_ARRAY) are defined ONLY in memory.h — the single authoritative
+// source. Do NOT redefine them here. (fixes I1)
 
 #endif // RUDY_COMMON_H

@@ -873,6 +873,28 @@ char* objectToStringAlloc(Value value) {
             sprintf(buffer, "<Lock %s at %p>", l->isLocked ? "locked" : "unlocked", (void*)l);
             return buffer;
         }
+        case OBJ_BOUND_METHOD: {
+            ObjBoundMethod* bm = AS_BOUND_METHOD(value);
+            const char* name = bm->method->function->name
+                               ? bm->method->function->name->chars
+                               : "?";
+            char* buffer = (char*)malloc(strlen(name) + 32);
+            sprintf(buffer, "<bound method %s>", name);
+            return buffer;
+        }
+        case OBJ_UPVALUE: {
+            char* buffer = (char*)malloc(16);
+            sprintf(buffer, "<upvalue>");
+            return buffer;
+        }
+        case OBJ_FILE: {
+            ObjFile* file = AS_FILE(value);
+            const char* path = file->path ? file->path : "";
+            const char* mode = file->mode ? file->mode : "";
+            char* buffer = (char*)malloc(strlen(path) + strlen(mode) + 32);
+            sprintf(buffer, "<file '%s', mode '%s'>", path, mode);
+            return buffer;
+        }
         default: {
             char* buffer = (char*)malloc(32);
             sprintf(buffer, "<object %d>", OBJ_TYPE(value));

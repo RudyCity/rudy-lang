@@ -219,8 +219,9 @@ static TokenType identifierType(void) {
         case 'N': return checkKeyword(1, 3, "one", TOKEN_NONE);
         case 'n':
             if (lexer.current - lexer.start > 1) {
+                if (lexer.start[1] == 'o' && lexer.current - lexer.start > 2 &&
+                    lexer.start[2] == 'n') return checkKeyword(2, 2, "ne", TOKEN_NONE);
                 if (lexer.start[1] == 'o') return checkKeyword(2, 1, "t", TOKEN_NOT);
-                if (lexer.start[1] == 'o') return checkKeyword(2, 2, "ne", TOKEN_NONE);
             }
             break;
         case 'o': return checkKeyword(1, 1, "r", TOKEN_OR);

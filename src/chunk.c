@@ -227,11 +227,20 @@ bool deserializeChunk(Chunk* chunk, const char* filepath) {
     chunk->capacity = (int)count;
     chunk->code = ALLOCATE(uint8_t, count);
     chunk->lines = ALLOCATE(int, count);
-    fread(chunk->code, sizeof(uint8_t), count, f);
-    fread(chunk->lines, sizeof(int), count, f);
+    if (fread(chunk->code, sizeof(uint8_t), count, f) != count) {
+        fclose(f);
+        return false;
+    }
+    if (fread(chunk->lines, sizeof(int), count, f) != count) {
+        fclose(f);
+        return false;
+    }
 
     uint32_t constCount;
-    fread(&constCount, sizeof(uint32_t), 1, f);
+    if (fread(&constCount, sizeof(uint32_t), 1, f) != 1) {
+        fclose(f);
+        return false;
+    }
     for (uint32_t i = 0; i < constCount; i++) {
         Value cval = deserializeValue(f);
         writeValueArray(&chunk->constants, cval);
