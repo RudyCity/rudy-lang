@@ -393,6 +393,40 @@ ObjTask* newTask(Value target, Value args) {
     return task;
 }
 
+ObjRecordDef* newRecordDef(ObjString* name, int fieldCount, ObjString** fieldNames) {
+    ObjRecordDef* def = ALLOCATE_OBJ(ObjRecordDef, OBJ_RECORD_DEF);
+    def->name = name;
+    def->fieldCount = fieldCount;
+    def->fieldNames = fieldNames;
+    return def;
+}
+
+ObjRecord* newRecord(ObjRecordDef* def) {
+    ObjRecord* rec = ALLOCATE_OBJ(ObjRecord, OBJ_RECORD);
+    rec->def = def;
+    rec->fields = ALLOCATE(Value, def->fieldCount);
+    for (int i = 0; i < def->fieldCount; i++) {
+        rec->fields[i] = NONE_VAL;
+    }
+    return rec;
+}
+
+ObjChannel* newChannel(int capacity) {
+    ObjChannel* chan = ALLOCATE_OBJ(ObjChannel, OBJ_CHANNEL);
+    chan->capacity = capacity;
+    chan->isClosed = false;
+    initValueArray(&chan->items);
+    return chan;
+}
+
+ObjActorPool* newActorPool(int size, Value workerFn) {
+    ObjActorPool* pool = ALLOCATE_OBJ(ObjActorPool, OBJ_ACTOR_POOL);
+    pool->size = size > 0 ? size : 1;
+    pool->workerFn = workerFn;
+    pool->isClosed = false;
+    return pool;
+}
+
 // Tensor Implementation
 ObjTensor* newTensor(int ndim, const int64_t* shape) {
     ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
@@ -797,6 +831,32 @@ void printObject(Value value) {
             printf("<Task %s>", task->isDone ? "finished" : "pending");
             break;
         }
+        case OBJ_RECORD_DEF: {
+            ObjRecordDef* def = AS_RECORD_DEF(value);
+            printf("<record %s>", def->name->chars);
+            break;
+        }
+        case OBJ_RECORD: {
+            ObjRecord* rec = AS_RECORD(value);
+            printf("%s(", rec->def->name->chars);
+            for (int i = 0; i < rec->def->fieldCount; i++) {
+                printf("%s=", rec->def->fieldNames[i]->chars);
+                printValue(rec->fields[i]);
+                if (i < rec->def->fieldCount - 1) printf(", ");
+            }
+            printf(")");
+            break;
+        }
+        case OBJ_CHANNEL: {
+            ObjChannel* chan = AS_CHANNEL(value);
+            printf("<Channel capacity=%d items=%d>", chan->capacity, chan->items.count);
+            break;
+        }
+        case OBJ_ACTOR_POOL: {
+            ObjActorPool* pool = AS_ACTOR_POOL(value);
+            printf("<ActorPool size=%d>", pool->size);
+            break;
+        }
     }
 }
 
@@ -959,6 +1019,44 @@ char* objectToStringAlloc(Value value) {
             ObjTask* task = AS_TASK(value);
             char* buffer = (char*)malloc(64);
             sprintf(buffer, "<Task %s>", task->isDone ? "finished" : "pending");
+            return buffer;
+        }
+        case OBJ_RECORD_DEF: {
+            ObjRecordDef* def = AS_RECORD_DEF(value);
+            char* buffer = (char*)malloc(def->name->length + 32);
+            sprintf(buffer, "<record %s>", def->name->chars);
+            return buffer;
+        }
+        case OBJ_RECORD: {
+            ObjRecord* rec = AS_RECORD(value);
+            size_t cap = 128;
+            char* buffer = (char*)malloc(cap);
+            sprintf(buffer, "%s(", rec->def->name->chars);
+            size_t len = strlen(buffer);
+            for (int i = 0; i < rec->def->fieldCount; i++) {
+                char* fieldStr = objectToStringAlloc(rec->fields[i]);
+                size_t needed = len + strlen(rec->def->fieldNames[i]->chars) + strlen(fieldStr) + 8;
+                if (needed >= cap) {
+                    cap = needed * 2;
+                    buffer = (char*)realloc(buffer, cap);
+                }
+                sprintf(buffer + len, "%s=%s%s", rec->def->fieldNames[i]->chars, fieldStr, (i < rec->def->fieldCount - 1) ? ", " : "");
+                len = strlen(buffer);
+                free(fieldStr);
+            }
+            strcat(buffer, ")");
+            return buffer;
+        }
+        case OBJ_CHANNEL: {
+            ObjChannel* chan = AS_CHANNEL(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Channel capacity=%d items=%d>", chan->capacity, chan->items.count);
+            return buffer;
+        }
+        case OBJ_ACTOR_POOL: {
+            ObjActorPool* pool = AS_ACTOR_POOL(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<ActorPool size=%d>", pool->size);
             return buffer;
         }
         case OBJ_BOUND_METHOD: {

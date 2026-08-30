@@ -1529,9 +1529,79 @@ static void testFormat(void) {
     printf("Passed!\n\n");
 }
 
+static void testActorPoolAndChannel(void) {
+    printf("Running actor Pool and Channel test...\n");
+    const char* code =
+        "import actor\n"
+        "chan = actor.Channel(5)\n"
+        "chan.send('msg1')\n"
+        "chan.send('msg2')\n"
+        "c1 = chan.recv()\n"
+        "c2 = chan.recv()\n"
+        "c3 = chan.recv()\n"
+        "print('Chan recv:', c1, c2, c3)\n"
+        "def sq(x):\n"
+        "    return x * 2\n"
+        "pool = actor.Pool(2, sq)\n"
+        "res = pool.map([10, 20, 30])\n"
+        "sub = pool.submit(50)\n"
+        "print('Pool map:', res, 'submit:', sub)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testCompactRecords(void) {
+    printf("Running compact record types test...\n");
+    const char* code =
+        "record Point(x, y, z)\n"
+        "p = Point(1, 2, 3)\n"
+        "print('Point record:', p, 'x:', p.x, 'y:', p.y, 'z:', p.z)\n"
+        "p.x = 99\n"
+        "print('Mutated Point:', p, 'x:', p.x)\n"
+        "record User(id, name)\n"
+        "u = User(42, 'Rudy')\n"
+        "print('User record:', u)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testTypeAnnotations(void) {
+    printf("Running gradual type annotations test...\n");
+    const char* code =
+        "def add(a: int, b: int) -> int:\n"
+        "    return a + b\n"
+        "def greet(name: str) -> str:\n"
+        "    return 'Hello ' + name\n"
+        "def parse_items(items: list[int]) -> dict[str, int]:\n"
+        "    return {'count': len(items)}\n"
+        "print('add(15, 25):', add(15, 25))\n"
+        "print('greet:', greet('World'))\n"
+        "print('parse_items:', parse_items([1, 2, 3]))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.2.4 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.9.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -1570,7 +1640,10 @@ int main(void) {
     testV724Hardening();
     testStandaloneBundler();
     testFormat();
+    testActorPoolAndChannel();
+    testCompactRecords();
+    testTypeAnnotations();
     testVersionSync();
-    printf("ALL 39 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 42 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

@@ -1,0 +1,81 @@
+# ==============================================================================
+# Example 29: Compact Records, Gradual Type Hints & Actor Worker Pools
+# ==============================================================================
+# RudyLang v7.9.0 introduces:
+# 1. Compact Record Types (`record Point(x, y, z)`) — Lightweight, flat C-array
+#    memory layout bypassing dynamic dictionary overhead.
+# 2. Gradual Type Hints (`def fn(x: int) -> int:`) in Pratt compiler.
+# 3. Message Channels (`actor.Channel`) & Worker Pools (`actor.Pool`).
+# ==============================================================================
+
+import actor
+
+print("=== 1. Compact Memory-Efficient Record Types ===")
+
+# Define a compact 3D Point record
+record Point(x, y, z)
+
+p1 = Point(10, 20, 30)
+print("Created Record Point:", p1)
+print("p1.x =", p1.x, "p1.y =", p1.y, "p1.z =", p1.z)
+
+# Mutate record field in place
+p1.x = 100
+print("Mutated p1.x =", p1.x, "Full Record:", p1)
+
+# Define a User record with type annotations
+record User(id: int, name: str, active: bool)
+u = User(1, "Alice", True)
+print("User Record:", u)
+print("User name:", u.name, "Active:", u.active)
+print()
+
+print("=== 2. Gradual Type-Annotated Functions ===")
+
+def calculate_distance(p: Point) -> int:
+    return p.x + p.y + p.z
+
+dist = calculate_distance(p1)
+print("Calculated distance:", dist)
+
+def multiply(a: int, b: int) -> int:
+    return a * b
+
+print("multiply(6, 7) =", multiply(6, 7))
+print()
+
+print("=== 3. Message Channels (actor.Channel) ===")
+
+chan = actor.Channel(10)
+print("Created Channel:", chan)
+print("Channel is empty:", chan.is_empty())
+
+chan.send("Message Alpha")
+chan.send("Message Beta")
+chan.send("Message Gamma")
+
+print("Channel items count:", chan.count())
+print("Recv 1:", chan.recv())
+print("Recv 2:", chan.recv())
+print("Recv 3:", chan.recv())
+print("Recv when empty:", chan.recv())
+print()
+
+print("=== 4. Actor Worker Pool Parallel Mapping ===")
+
+def square_worker(n):
+    return n * n
+
+pool = actor.Pool(4, square_worker)
+print("Created Actor Pool:", pool, "Size:", pool.size())
+
+input_numbers = [1, 2, 3, 4, 5, 6, 7, 8]
+mapped_results = pool.map(input_numbers)
+print("Input numbers :", input_numbers)
+print("Mapped results:", mapped_results)
+
+single_result = pool.submit(12)
+print("Single submit (12^2):", single_result)
+print()
+
+print("=== Example 29 Completed Successfully! ===")

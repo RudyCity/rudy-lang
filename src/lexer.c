@@ -63,6 +63,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_OR: return "or";
         case TOKEN_PASS: return "pass";
         case TOKEN_RAISE: return "raise";
+        case TOKEN_RECORD: return "record";
         case TOKEN_RETURN: return "return";
         case TOKEN_SUPER: return "super";
         case TOKEN_TRUE: return "True";
@@ -72,6 +73,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_NEWLINE: return "NEWLINE";
         case TOKEN_INDENT: return "INDENT";
         case TOKEN_DEDENT: return "DEDENT";
+        case TOKEN_ARROW: return "->";
         case TOKEN_ERROR: return "error";
         case TOKEN_EOF: return "EOF";
         default: return "unknown";
@@ -235,7 +237,12 @@ static TokenType identifierType(void) {
         case 'r':
             if (lexer.current - lexer.start > 1) {
                 if (lexer.start[1] == 'a') return checkKeyword(2, 3, "ise", TOKEN_RAISE);
-                if (lexer.start[1] == 'e') return checkKeyword(2, 4, "turn", TOKEN_RETURN);
+                if (lexer.start[1] == 'e') {
+                    if (lexer.current - lexer.start > 2) {
+                        if (lexer.start[2] == 'c') return checkKeyword(3, 3, "ord", TOKEN_RECORD);
+                        if (lexer.start[2] == 't') return checkKeyword(3, 3, "urn", TOKEN_RETURN);
+                    }
+                }
             }
             break;
         case 's': return checkKeyword(1, 4, "uper", TOKEN_SUPER);
@@ -609,6 +616,7 @@ Token scanToken(void) {
             case '+':
                 return makeToken(match('=') ? TOKEN_PLUS_EQUAL : TOKEN_PLUS);
             case '-':
+                if (match('>')) return makeToken(TOKEN_ARROW);
                 return makeToken(match('=') ? TOKEN_MINUS_EQUAL : TOKEN_MINUS);
             case '*':
                 if (match('*')) return makeToken(TOKEN_STAR_STAR);

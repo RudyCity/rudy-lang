@@ -27,7 +27,11 @@ typedef enum {
     OBJ_THREAD,
     OBJ_LOCK,
     OBJ_ACTOR,
-    OBJ_TASK
+    OBJ_TASK,
+    OBJ_RECORD_DEF,
+    OBJ_RECORD,
+    OBJ_CHANNEL,
+    OBJ_ACTOR_POOL
 } ObjType;
 
 struct Obj {
@@ -304,16 +308,55 @@ typedef struct {
     bool isDone;
 } ObjTask;
 
-#define IS_ACTOR(value)   isObjType(value, OBJ_ACTOR)
-#define AS_ACTOR(value)   ((ObjActor*)AS_OBJ(value))
-#define IS_TASK(value)    isObjType(value, OBJ_TASK)
-#define AS_TASK(value)    ((ObjTask*)AS_OBJ(value))
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    int fieldCount;
+    ObjString** fieldNames;
+} ObjRecordDef;
+
+typedef struct {
+    Obj obj;
+    ObjRecordDef* def;
+    Value* fields;
+} ObjRecord;
+
+typedef struct {
+    Obj obj;
+    int capacity;
+    ValueArray items;
+    bool isClosed;
+} ObjChannel;
+
+typedef struct {
+    Obj obj;
+    int size;
+    Value workerFn;
+    bool isClosed;
+} ObjActorPool;
+
+#define IS_ACTOR(value)      isObjType(value, OBJ_ACTOR)
+#define AS_ACTOR(value)      ((ObjActor*)AS_OBJ(value))
+#define IS_TASK(value)       isObjType(value, OBJ_TASK)
+#define AS_TASK(value)       ((ObjTask*)AS_OBJ(value))
+#define IS_RECORD_DEF(value) isObjType(value, OBJ_RECORD_DEF)
+#define AS_RECORD_DEF(value) ((ObjRecordDef*)AS_OBJ(value))
+#define IS_RECORD(value)     isObjType(value, OBJ_RECORD)
+#define AS_RECORD(value)     ((ObjRecord*)AS_OBJ(value))
+#define IS_CHANNEL(value)    isObjType(value, OBJ_CHANNEL)
+#define AS_CHANNEL(value)    ((ObjChannel*)AS_OBJ(value))
+#define IS_ACTOR_POOL(value) isObjType(value, OBJ_ACTOR_POOL)
+#define AS_ACTOR_POOL(value) ((ObjActorPool*)AS_OBJ(value))
 
 ObjSqliteDb* newSqliteDb(const char* path);
 ObjThread* newThread(Value target, Value args);
 ObjLock* newLock(void);
 ObjActor* newActor(int actorId, Value target, Value args);
 ObjTask* newTask(Value target, Value args);
+ObjRecordDef* newRecordDef(ObjString* name, int fieldCount, ObjString** fieldNames);
+ObjRecord* newRecord(ObjRecordDef* def);
+ObjChannel* newChannel(int capacity);
+ObjActorPool* newActorPool(int size, Value workerFn);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

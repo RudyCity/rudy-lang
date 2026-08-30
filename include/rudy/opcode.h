@@ -88,6 +88,7 @@ typedef enum {
     OP_PRINT,
     OP_IMPORT,
     OP_IMPORT_FROM,
+    OP_RECORD_DEF,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

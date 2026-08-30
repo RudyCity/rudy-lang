@@ -176,6 +176,50 @@ static int cmdFormat(int argc, char** argv) {
     return 0;
 }
 
+static int cmdBench(int argc, char** argv) {
+    if (argc < 3) {
+        printf("Usage: rudy bench <file.rdy> [runs]\n");
+        return 1;
+    }
+    const char* scriptPath = argv[2];
+    int runs = 1;
+    if (argc >= 4) {
+        runs = atoi(argv[3]);
+        if (runs <= 0) runs = 1;
+    }
+    printf("=== RUDY BENCHMARK RUNNER ===\n");
+    printf("Target  : %s\n", scriptPath);
+    printf("Runs    : %d\n", runs);
+    printf("--------------------------------------------------\n");
+
+    clock_t start = clock();
+    size_t memBefore = vm.bytesAllocated;
+    int minorBefore = vm.minorGCCollections;
+    int majorBefore = vm.majorGCCollections;
+
+    for (int r = 0; r < runs; r++) {
+        runFile(scriptPath);
+    }
+
+    clock_t end = clock();
+    double elapsedSec = (double)(end - start) / CLOCKS_PER_SEC;
+    double avgSec = elapsedSec / runs;
+    double opsPerSec = (elapsedSec > 0.00001) ? ((double)runs / elapsedSec) : 0.0;
+
+    printf("--------------------------------------------------\n");
+    printf("Total Elapsed Time : %.4f s\n", elapsedSec);
+    printf("Average Time/Run   : %.6f s\n", avgSec);
+    if (opsPerSec > 0.0) {
+        printf("Throughput         : %.2f runs/sec\n", opsPerSec);
+    }
+    printf("Allocated Heap     : %zu bytes (Peak Delta: %zu bytes)\n",
+           vm.bytesAllocated, (vm.bytesAllocated > memBefore ? vm.bytesAllocated - memBefore : 0));
+    printf("Gen 0 Nursery GCs  : %d\n", vm.minorGCCollections - minorBefore);
+    printf("Gen 1 Major GCs    : %d\n", vm.majorGCCollections - majorBefore);
+    printf("==================================================\n");
+    return 0;
+}
+
 static void printHelp(void) {
     printf("Usage: rudy [options] [script [args]]\n\n");
     printf("Options:\n");
@@ -185,6 +229,7 @@ static void printHelp(void) {
     printf("  -c <file.rdy>                 Compile script to bytecode file (.rdyc)\n");
     printf("  build <file.rdy> -o <app.exe> Build self-contained standalone executable (.exe)\n");
     printf("  transpile <file.rdy> -o <out.c> Transpile Rudy to standalone ANSI C / WASM\n");
+    printf("  bench <file.rdy> [runs]       Benchmark script execution time, throughput & GC\n");
     printf("  pkg init [name]               Initialize a new rudy_package.json manifest\n");
     printf("  pkg list                      List installed packages in rudy_modules/\n");
     printf("  pkg install <name>            Install a package into rudy_modules/\n");
@@ -456,6 +501,10 @@ int main(int argc, const char* argv[]) {
      * to runFile. */
     if (argc >= 2 && strcmp(argv[1], "format") == 0) {
         return cmdFormat(argc, (char**)argv);
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "bench") == 0) {
+        return cmdBench(argc, (char**)argv);
     }
 
     if (argc == 1) {

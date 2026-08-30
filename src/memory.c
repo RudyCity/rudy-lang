@@ -189,6 +189,32 @@ static void blackenObject(Obj* object) {
             markValue(task->result);
             break;
         }
+        case OBJ_RECORD_DEF: {
+            ObjRecordDef* def = (ObjRecordDef*)object;
+            markObject((Obj*)def->name);
+            for (int i = 0; i < def->fieldCount; i++) {
+                markObject((Obj*)def->fieldNames[i]);
+            }
+            break;
+        }
+        case OBJ_RECORD: {
+            ObjRecord* rec = (ObjRecord*)object;
+            markObject((Obj*)rec->def);
+            for (int i = 0; i < rec->def->fieldCount; i++) {
+                markValue(rec->fields[i]);
+            }
+            break;
+        }
+        case OBJ_CHANNEL: {
+            ObjChannel* chan = (ObjChannel*)object;
+            markArray(&chan->items);
+            break;
+        }
+        case OBJ_ACTOR_POOL: {
+            ObjActorPool* pool = (ObjActorPool*)object;
+            markValue(pool->workerFn);
+            break;
+        }
     }
 }
 
@@ -377,6 +403,28 @@ static void freeObject(Obj* object) {
         }
         case OBJ_TASK: {
             FREE(ObjTask, object);
+            break;
+        }
+        case OBJ_RECORD_DEF: {
+            ObjRecordDef* def = (ObjRecordDef*)object;
+            FREE_ARRAY(ObjString*, def->fieldNames, def->fieldCount);
+            FREE(ObjRecordDef, object);
+            break;
+        }
+        case OBJ_RECORD: {
+            ObjRecord* rec = (ObjRecord*)object;
+            FREE_ARRAY(Value, rec->fields, rec->def->fieldCount);
+            FREE(ObjRecord, object);
+            break;
+        }
+        case OBJ_CHANNEL: {
+            ObjChannel* chan = (ObjChannel*)object;
+            freeValueArray(&chan->items);
+            FREE(ObjChannel, object);
+            break;
+        }
+        case OBJ_ACTOR_POOL: {
+            FREE(ObjActorPool, object);
             break;
         }
     }

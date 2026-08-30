@@ -2351,6 +2351,44 @@ static Value actorIsAliveNative(int argc, Value* args) {
     return BOOL_VAL(AS_ACTOR(args[0])->isRunning);
 }
 
+static Value actorChannelNative(int argc, Value* args) {
+    int capacity = 0;
+    if (argc >= 1 && IS_INT(args[0])) {
+        capacity = (int)AS_INT(args[0]);
+    }
+    return OBJ_VAL(newChannel(capacity));
+}
+
+static Value actorPoolNative(int argc, Value* args) {
+    if (argc < 2) {
+        runtimeError("actor.Pool(size, worker_fn) requires size and worker function.");
+        return NONE_VAL;
+    }
+    int size = 1;
+    if (IS_INT(args[0])) {
+        size = (int)AS_INT(args[0]);
+    }
+    Value workerFn = args[1];
+    return OBJ_VAL(newActorPool(size, workerFn));
+}
+
+static Value callRudyFunction(Value target, int argc, Value* args) {
+    if (IS_CLOSURE(target) || IS_FUNCTION(target)) {
+        ObjClosure* closure = IS_CLOSURE(target) ? AS_CLOSURE(target) : newClosure(AS_FUNCTION(target));
+        push(OBJ_VAL(closure));
+        for (int i = 0; i < argc; i++) {
+            push(args[i]);
+        }
+        vmCall(closure, argc);
+        run();
+        return pop();
+    } else if (IS_NATIVE(target)) {
+        ObjNative* native = AS_NATIVE(target);
+        return native->function(argc, args);
+    }
+    return NONE_VAL;
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -2582,6 +2620,10 @@ void registerStandardModules(void) {
     defineNativeInTable(&actorMod->globals, "recv", actorRecvNative, -1);
     defineNativeInTable(&actorMod->globals, "self", actorSelfNative, 0);
     defineNativeInTable(&actorMod->globals, "is_alive", actorIsAliveNative, 1);
+    defineNativeInTable(&actorMod->globals, "Channel", actorChannelNative, -1);
+    defineNativeInTable(&actorMod->globals, "channel", actorChannelNative, -1);
+    defineNativeInTable(&actorMod->globals, "Pool", actorPoolNative, 2);
+    defineNativeInTable(&actorMod->globals, "pool", actorPoolNative, 2);
 }
 
 void registerBuiltins(void) {
@@ -3238,6 +3280,112 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
 
         if (strcmp(methodName, "is_done") == 0) {
             *outResult = BOOL_VAL(task->isDone);
+            return true;
+        }
+    }
+
+    // 11. Channel Methods
+    if (IS_CHANNEL(receiver)) {
+        ObjChannel* chan = AS_CHANNEL(receiver);
+
+        if (strcmp(methodName, "send") == 0) {
+            if (argCount < 1) {
+                runtimeError("channel.send(msg) requires 1 argument.");
+                return false;
+            }
+            if (chan->isClosed) {
+                runtimeError("Cannot send to a closed channel.");
+                return false;
+            }
+            if (chan->capacity > 0 && chan->items.count >= chan->capacity) {
+                *outResult = BOOL_VAL(false);
+                return true;
+            }
+            writeValueArray(&chan->items, args[0]);
+            gcWriteBarrier((Obj*)chan, args[0]);
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "recv") == 0) {
+            if (chan->items.count == 0) {
+                *outResult = NONE_VAL;
+                return true;
+            }
+            Value msg = chan->items.values[0];
+            for (int i = 0; i < chan->items.count - 1; i++) {
+                chan->items.values[i] = chan->items.values[i + 1];
+            }
+            chan->items.count--;
+            *outResult = msg;
+            return true;
+        }
+
+        if (strcmp(methodName, "close") == 0) {
+            chan->isClosed = true;
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "is_closed") == 0) {
+            *outResult = BOOL_VAL(chan->isClosed);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_empty") == 0) {
+            *outResult = BOOL_VAL(chan->items.count == 0);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_full") == 0) {
+            *outResult = BOOL_VAL(chan->capacity > 0 && chan->items.count >= chan->capacity);
+            return true;
+        }
+
+        if (strcmp(methodName, "count") == 0 || strcmp(methodName, "len") == 0) {
+            *outResult = INT_VAL(chan->items.count);
+            return true;
+        }
+    }
+
+    // 12. ActorPool Methods
+    if (IS_ACTOR_POOL(receiver)) {
+        ObjActorPool* pool = AS_ACTOR_POOL(receiver);
+
+        if (strcmp(methodName, "map") == 0) {
+            if (argCount < 1 || !IS_LIST(args[0])) {
+                runtimeError("pool.map(items) requires a list of items.");
+                return false;
+            }
+            ObjList* inList = AS_LIST(args[0]);
+            ObjList* outList = newList();
+            push(OBJ_VAL(outList));
+            for (int i = 0; i < inList->items.count; i++) {
+                Value item = inList->items.values[i];
+                Value res = callRudyFunction(pool->workerFn, 1, &item);
+                listAppend(outList, res);
+            }
+            *outResult = pop();
+            return true;
+        }
+
+        if (strcmp(methodName, "submit") == 0 || strcmp(methodName, "apply") == 0) {
+            if (argCount < 1) {
+                runtimeError("pool.submit(item) requires an argument.");
+                return false;
+            }
+            *outResult = callRudyFunction(pool->workerFn, argCount, args);
+            return true;
+        }
+
+        if (strcmp(methodName, "size") == 0) {
+            *outResult = INT_VAL(pool->size);
+            return true;
+        }
+
+        if (strcmp(methodName, "shutdown") == 0) {
+            pool->isClosed = true;
+            *outResult = NONE_VAL;
             return true;
         }
     }

@@ -1107,6 +1107,7 @@ ParseRule rules[] = {
     [TOKEN_OR]            = {NULL,     or_,    PREC_OR},
     [TOKEN_PASS]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_RAISE]         = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_RECORD]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_SUPER]         = {super_,   NULL,   PREC_NONE},
     [TOKEN_TRUE]          = {literal,  NULL,   PREC_NONE},
@@ -1117,6 +1118,7 @@ ParseRule rules[] = {
     [TOKEN_NEWLINE]       = {NULL,     NULL,   PREC_NONE},
     [TOKEN_INDENT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_DEDENT]        = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_ARROW]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_COMMENT]       = {NULL,     NULL,   PREC_NONE},  // v7.7.0: never seen by compiler (emitComments=false)
@@ -1174,8 +1176,21 @@ static void function(FunctionType type) {
         bool isFirst = true;
         do {
             consume(TOKEN_IDENTIFIER, "Expected parameter name.");
+            Token paramName = parser.previous;
+
+            // Optional type hint: param: type or param: list[int]
+            if (match(TOKEN_COLON)) {
+                consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
+                if (match(TOKEN_LBRACKET)) {
+                    while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                        advance();
+                    }
+                    consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
+                }
+            }
+
             if (isFirst && (type == TYPE_METHOD || type == TYPE_INITIALIZER)) {
-                current->locals[0].name = parser.previous;
+                current->locals[0].name = paramName;
                 isFirst = false;
                 continue;
             }
@@ -1185,11 +1200,23 @@ static void function(FunctionType type) {
             if (current->function->arity > 255) {
                 errorAtCurrent("Can't have more than 255 parameters.");
             }
-            declareVariable(&parser.previous);
+            declareVariable(&paramName);
             markInitialized();
         } while (match(TOKEN_COMMA));
     }
     consume(TOKEN_RPAREN, "Expected ')' after parameters.");
+
+    // Optional return type annotation: -> int or -> list[str]
+    if (match(TOKEN_ARROW)) {
+        consume(TOKEN_IDENTIFIER, "Expected return type after '->'.");
+        if (match(TOKEN_LBRACKET)) {
+            while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                advance();
+            }
+            consume(TOKEN_RBRACKET, "Expected ']' after generic return type.");
+        }
+    }
+
     consume(TOKEN_COLON, "Expected ':' before function body.");
 
     block();
@@ -1307,6 +1334,53 @@ static void defDeclaration(void) {
 
     if (!isLocal) {
         emitBytes(OP_DEFINE_GLOBAL, global);
+    }
+}
+
+static void recordDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected record name.");
+    Token recordName = parser.previous;
+    uint8_t nameConstant = identifierConstant(&recordName);
+    declareVariable(&recordName);
+
+    consume(TOKEN_LPAREN, "Expected '(' after record name.");
+
+    int fieldCount = 0;
+    uint8_t fieldConstants[256];
+
+    if (!check(TOKEN_RPAREN)) {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected field name.");
+            Token fieldTok = parser.previous;
+            if (fieldCount >= 255) {
+                error("Cannot have more than 255 fields in a record.");
+            }
+            // Optional type hint on record field: x: int
+            if (match(TOKEN_COLON)) {
+                consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
+                if (match(TOKEN_LBRACKET)) {
+                    while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                        advance();
+                    }
+                    consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
+                }
+            }
+            fieldConstants[fieldCount++] = identifierConstant(&fieldTok);
+        } while (match(TOKEN_COMMA));
+    }
+    consume(TOKEN_RPAREN, "Expected ')' after record fields.");
+    if (match(TOKEN_NEWLINE)) {}
+
+    emitBytes(OP_RECORD_DEF, nameConstant);
+    emitByte((uint8_t)fieldCount);
+    for (int i = 0; i < fieldCount; i++) {
+        emitByte(fieldConstants[i]);
+    }
+
+    if (current->scopeDepth > 0) {
+        markInitialized();
+    } else {
+        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
     }
 }
 
@@ -1985,6 +2059,8 @@ static void statement(void) {
         multiAssignment();
     } else if (match(TOKEN_CLASS)) {
         classDeclaration();
+    } else if (match(TOKEN_RECORD)) {
+        recordDeclaration();
     } else if (check(TOKEN_DEF)) {
         advance();
         defDeclaration();

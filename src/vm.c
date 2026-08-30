@@ -222,6 +222,21 @@ static bool callValue(Value callee, int argCount) {
             }
             case OBJ_CLOSURE:
                 return vmCall(AS_CLOSURE(callee), argCount);
+            case OBJ_RECORD_DEF: {
+                ObjRecordDef* def = AS_RECORD_DEF(callee);
+                if (argCount != def->fieldCount) {
+                    runtimeError("Expected %d arguments for record '%s', got %d.",
+                                 def->fieldCount, def->name->chars, argCount);
+                    return false;
+                }
+                ObjRecord* rec = newRecord(def);
+                for (int i = 0; i < def->fieldCount; i++) {
+                    rec->fields[i] = vm.stackTop[-argCount + i];
+                }
+                vm.stackTop -= argCount + 1;
+                push(OBJ_VAL(rec));
+                return true;
+            }
             case OBJ_NATIVE: {
                 ObjNative* native = AS_NATIVE(callee);
                 if (native->arity != -1 && argCount != native->arity) {
@@ -895,6 +910,20 @@ InterpretResult run(void) {
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     break;
+                } else if (IS_RECORD(receiver)) {
+                    ObjRecord* rec = AS_RECORD(receiver);
+                    bool found = false;
+                    for (int i = 0; i < rec->def->fieldCount; i++) {
+                        if (rec->def->fieldNames[i] == name) {
+                            pop();
+                            push(rec->fields[i]);
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) break;
+                    runtimeError("Record '%s' has no field '%s'.", rec->def->name->chars, name->chars);
+                    return INTERPRET_RUNTIME_ERROR;
                 } else if (IS_MODULE(receiver)) {
                     ObjModule* mod = AS_MODULE(receiver);
                     Value value;
@@ -924,6 +953,24 @@ InterpretResult run(void) {
                     pop();
                     push(value);
                     break;
+                } else if (IS_RECORD(peek(1))) {
+                    ObjRecord* rec = AS_RECORD(peek(1));
+                    ObjString* name = READ_STRING();
+                    bool found = false;
+                    for (int i = 0; i < rec->def->fieldCount; i++) {
+                        if (rec->def->fieldNames[i] == name) {
+                            rec->fields[i] = peek(0);
+                            gcWriteBarrier((Obj*)rec, peek(0));
+                            Value value = pop();
+                            pop();
+                            push(value);
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) break;
+                    runtimeError("Record '%s' has no field '%s'.", rec->def->name->chars, name->chars);
+                    return INTERPRET_RUNTIME_ERROR;
                 } else if (IS_MODULE(peek(1))) {
                     ObjModule* mod = AS_MODULE(peek(1));
                     tableSet(&mod->globals, READ_STRING(), peek(0));
@@ -934,7 +981,7 @@ InterpretResult run(void) {
                     break;
                 }
 
-                runtimeError("Only instances and modules have fields.");
+                runtimeError("Only instances, records, and modules have fields.");
                 return INTERPRET_RUNTIME_ERROR;
             }
             case OP_GET_SUPER: {
@@ -1442,6 +1489,21 @@ InterpretResult run(void) {
                 tableSet(&vm.globals, aliasName, symVal);
                 break;
             }
+
+            case OP_RECORD_DEF: {
+                ObjString* name = READ_STRING();
+                uint8_t fieldCount = READ_BYTE();
+                ObjString** fieldNames = NULL;
+                if (fieldCount > 0) {
+                    fieldNames = ALLOCATE(ObjString*, fieldCount);
+                    for (int i = 0; i < fieldCount; i++) {
+                        fieldNames[i] = READ_STRING();
+                    }
+                }
+                ObjRecordDef* def = newRecordDef(name, fieldCount, fieldNames);
+                push(OBJ_VAL(def));
+                break;
+            }
         }
     }
 
@@ -1498,7 +1560,8 @@ void printProfileSummary(void) {
         /* 51 */ "OP_SET_PROPERTY", "OP_GET_SUPER", "OP_INVOKE", "OP_SUPER_INVOKE",
         /* 55 */ "OP_GET_ATTR", "OP_CALL_METHOD",
         /* 57 */ "OP_TRY", "OP_POP_TRY", "OP_RAISE",
-        /* 60 */ "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM"
+        /* 60 */ "OP_IN", "OP_PRINT", "OP_IMPORT", "OP_IMPORT_FROM",
+        /* 64 */ "OP_RECORD_DEF"
     };
 
     for (size_t i = 0; i < sizeof(opcodeNames)/sizeof(opcodeNames[0]); i++) {

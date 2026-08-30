@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.9.0] - 2026-08-31
+
+### Added
+- **Compact Record Types (`record Point(x, y, z)`)** — Lightweight immutable/mutable data structure with flat C-array memory layout, bypassing dynamic dictionary/hash table overhead and reducing memory footprint by up to 75%.
+- **Actor Concurrency Enhancements (`actor.Channel` & `actor.Pool`)** — Native message-passing queue and worker thread pool for lock-free, multi-core parallel mapping and work distribution without GIL contention.
+- **Gradual Type Annotations (`def fn(x: int) -> int:`)** — Pythonic type hint syntax support for function parameters, return types, and record fields in the Pratt compiler.
+- **Built-in Benchmark Tooling (`rudy bench <file.rdy> [runs]`)** — Built-in CLI benchmarking subcommand measuring execution time, throughput (runs/sec), peak heap allocation, and nursery/major GC collections.
+
 ## [7.8.0] - 2025
 
 ### Added

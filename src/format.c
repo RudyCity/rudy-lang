@@ -151,6 +151,7 @@ static bool isBinaryOp(TokenType t) {
         case TOKEN_PERCENT_EQUAL:
         case TOKEN_AND: case TOKEN_OR:
         case TOKEN_AT:  /* matrix multiplication */
+        case TOKEN_ARROW: /* -> return type annotation */
             return true;
         default:
             return false;
