@@ -1,0 +1,44 @@
+# Example 29: Safe C-FFI usage with argcount / validate / close.
+# Companion to docs/ffi.md.
+
+import ffi
+import os
+
+print("=== Safe FFI: argcount / validate / close ===")
+
+# Pick a library that exists on every supported platform.
+if os.name == "nt":
+    lib = ffi.open("kernel32.dll")
+else:
+    lib = ffi.open("libc.so.6")  # Linux; macOS users: change to "libSystem.dylib"
+
+# Bind a function with a known zero-arg signature.
+if os.name == "nt":
+    get_pid = ffi.bind(lib, "GetCurrentProcessId", "int")
+else:
+    get_pid = ffi.bind(lib, "getpid", "int")
+
+# 1. argcount: verify the function was bound with the expected arity.
+ok = ffi.argcount(get_pid, 0)
+print("argcount(get_pid, 0) =", ok)
+if not ok:
+    raise "unexpected arity for getpid / GetCurrentProcessId"
+
+# 2. validate: confirm the symbol is still resolvable.
+print("validate(get_pid) =", ffi.validate(get_pid))
+
+# 3. call it.
+pid = ffi.call(get_pid)
+print("PID =", pid)
+
+# 4. close the library. After this, get_pid is unsafe to call.
+ffi.close(lib)
+print("Library closed. validate(get_pid) after close =", ffi.validate(get_pid))
+
+# 5. Defensive pattern: wrap any FFI call site in validate.
+def safe_get_pid():
+    if not ffi.validate(get_pid):
+        raise "library has been unloaded"
+    return ffi.call(get_pid)
+
+print("=== Done. ===")
