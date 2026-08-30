@@ -1,5 +1,6 @@
 #include "rudy/memory.h"
 #include "rudy/compiler.h"
+#include "rudy/gpu.h"
 #include "rudy/table.h"
 #include "rudy/vm.h"
 
@@ -273,6 +274,11 @@ static void freeObject(Obj* object) {
         }
         case OBJ_TENSOR: {
             ObjTensor* tensor = (ObjTensor*)object;
+            if (tensor->onGpu && tensor->gpuPointer != NULL) {
+                gpuFree(tensor->gpuPointer);
+                tensor->gpuPointer = NULL;
+                tensor->onGpu = false;
+            }
             FREE_ARRAY(int64_t, tensor->shape, tensor->ndim);
             FREE_ARRAY(int64_t, tensor->strides, tensor->ndim);
             FREE_ARRAY(double, tensor->data, tensor->totalElements > 0 ? tensor->totalElements : 1);

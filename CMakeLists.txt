@@ -24,6 +24,7 @@ set(SOURCES
     src/vm.c
     src/repl.c
     src/jit.c
+    src/gpu.c
     src/main.c
 )
 
@@ -42,6 +43,7 @@ add_executable(rudy_test
     src/vm.c
     src/repl.c
     src/jit.c
+    src/gpu.c
     tests/test_runner.c
 )
 

@@ -1,4 +1,5 @@
 #include "rudy/object.h"
+#include "rudy/gpu.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
 #include "rudy/value.h"
@@ -447,7 +448,7 @@ ObjTensor* tensorFromList(ObjList* list) {
     }
 }
 
-// Matrix multiplication (Cache-blocked 2D matmul)
+// Matrix multiplication (Accelerated Tile GEMM via GPU Compute Engine)
 ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
     if (a->ndim != 2 || b->ndim != 2) {
         runtimeError("Matrix multiplication requires 2D tensors (got %dD and %dD).", a->ndim, b->ndim);
@@ -468,24 +469,12 @@ ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
 
-    // Cache-blocked parallel matrix multiply
-    const int BLOCK = 32;
-    for (int64_t i0 = 0; i0 < M; i0 += BLOCK) {
-        int64_t iMax = (i0 + BLOCK < M) ? i0 + BLOCK : M;
-        for (int64_t k0 = 0; k0 < K; k0 += BLOCK) {
-            int64_t kMax = (k0 + BLOCK < K) ? k0 + BLOCK : K;
-            for (int64_t j0 = 0; j0 < N; j0 += BLOCK) {
-                int64_t jMax = (j0 + BLOCK < N) ? j0 + BLOCK : N;
-                for (int64_t i = i0; i < iMax; i++) {
-                    for (int64_t k = k0; k < kMax; k++) {
-                        double a_ik = a->data[i * K + k];
-                        for (int64_t j = j0; j < jMax; j++) {
-                            out->data[i * N + j] += a_ik * b->data[k * N + j];
-                        }
-                    }
-                }
-            }
-        }
+    // Offload to GPU parallel compute kernel
+    gpuMatMul(a->data, b->data, out->data, M, K, N);
+
+    // If inputs were on GPU, keep result on GPU
+    if (a->onGpu || b->onGpu) {
+        tensorToGpu(out);
     }
 
     return out;
@@ -497,7 +486,8 @@ ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] + b->data[i];
+    gpuVectorOp(GPU_OP_ADD, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
 
@@ -507,7 +497,8 @@ ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] - b->data[i];
+    gpuVectorOp(GPU_OP_SUB, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
 
@@ -517,7 +508,8 @@ ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] * b->data[i];
+    gpuVectorOp(GPU_OP_MUL, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
 
@@ -532,8 +524,9 @@ ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b) {
             runtimeError("Tensor division by zero.");
             return NULL;
         }
-        out->data[i] = a->data[i] / b->data[i];
     }
+    gpuVectorOp(GPU_OP_DIV, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
 
@@ -551,13 +544,58 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
             out->data[c * rows + r] = a->data[r * cols + c];
         }
     }
+    if (a->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorToGpu(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    if (t->onGpu) return t; // Already on GPU
+
+    size_t bytes = (size_t)(t->totalElements * sizeof(double));
+    if (bytes == 0) bytes = sizeof(double);
+
+    t->gpuPointer = gpuAlloc(bytes);
+    if (t->gpuPointer != NULL) {
+        gpuCopyToDevice(t->gpuPointer, t->data, bytes);
+        t->onGpu = true;
+    }
+    return t;
+}
+
+ObjTensor* tensorToCpu(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    if (!t->onGpu) return t; // Already on CPU
+
+    size_t bytes = (size_t)(t->totalElements * sizeof(double));
+    if (t->gpuPointer != NULL && bytes > 0) {
+        gpuCopyFromDevice(t->data, t->gpuPointer, bytes);
+        gpuFree(t->gpuPointer);
+        t->gpuPointer = NULL;
+    }
+    t->onGpu = false;
+    return t;
+}
+
+ObjTensor* tensorRelu(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    gpuUnaryOp(GPU_OP_RELU, t->data, out->data, t->totalElements);
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorSigmoid(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    gpuUnaryOp(GPU_OP_SIGMOID, t->data, out->data, t->totalElements);
+    if (t->onGpu) tensorToGpu(out);
     return out;
 }
 
 double tensorSum(ObjTensor* a) {
-    double sum = 0.0;
-    for (int64_t i = 0; i < a->totalElements; i++) sum += a->data[i];
-    return sum;
+    if (a == NULL || a->totalElements == 0) return 0.0;
+    return gpuReduction(GPU_RED_SUM, a->data, a->totalElements);
 }
 
 double tensorMean(ObjTensor* a) {

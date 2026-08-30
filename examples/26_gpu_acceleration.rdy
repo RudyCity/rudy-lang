@@ -1,0 +1,88 @@
+﻿# ==============================================================================
+# Example 26: Native GPU Compute Engine & Hybrid Acceleration
+# ==============================================================================
+# RudyLang v6.3.0 implements the Industry Best Practice "Host-Device Hybrid
+# Architecture":
+#   - CPU Host: Handles control flow, AST evaluation, lexical scopes, and I/O
+#   - GPU Device: Executes massive parallel GEMM (A @ B) and vector compute
+# ==============================================================================
+
+import gpu
+import tensor
+import time
+
+print("=== 1. GPU Hardware Discovery & Environment ===")
+is_avail = gpu.is_available()
+print("GPU Compute Available :", is_avail)
+print("Active GPU Device Name:", gpu.device_name())
+print("Compute Devices Count :", gpu.device_count())
+
+mem = gpu.memory_info()
+total_gb = round(mem['total'] / (1024 * 1024 * 1024), 2)
+free_gb = round(mem['free'] / (1024 * 1024 * 1024), 2)
+print(f"Device Memory Metrics : Total {total_gb} GB, Available {free_gb} GB")
+print()
+
+print("=== 2. Tensor Memory Management (Host <-> Device) ===")
+# Create a 2D Tensor on CPU Host RAM
+host_tensor = tensor.from_list([
+    [1.0, 2.0, 3.0],
+    [4.0, 5.0, 6.0]
+])
+print("Initial Host Tensor:")
+print(host_tensor)
+print("Residency on GPU:", host_tensor.is_gpu())
+
+# Transfer to GPU Device VRAM
+gpu_tensor = host_tensor.to_gpu()
+print("After .to_gpu() transfer:")
+print("Residency on GPU:", gpu_tensor.is_gpu())
+
+# Transfer back to CPU Host
+cpu_tensor = gpu_tensor.to_cpu()
+print("After .to_cpu() transfer:")
+print("Residency on GPU:", cpu_tensor.is_gpu())
+print()
+
+print("=== 3. GPU Accelerated Matrix Multiplication (A @ B) ===")
+dim = 128
+print(f"Creating ({dim}x{dim}) dense matrices on GPU Device...")
+
+# Allocate matrices and transfer to GPU
+A = tensor.ones([dim, dim]).to_gpu()
+B = tensor.ones([dim, dim]).to_gpu()
+
+t_start = clock()
+# Matrix multiply executes via GPU Parallel Compute GEMM kernel
+C = A @ B
+t_end = clock()
+
+print("Computation C = A @ B finished on GPU!")
+print("Result Tensor Shape  :", C.shape())
+print("Result Tensor is_gpu :", C.is_gpu())
+print("Sum of all elements  :", C.sum())
+print("Mean element value   :", C.mean())
+print("Max element value    :", C.max())
+print(f"GPU MatMul Execution Time: {round((t_end - t_start) * 1000.0, 2)} ms")
+print()
+
+print("=== 4. GPU Element-wise Activation Functions ===")
+test_vec = tensor.from_list([
+    [-2.0, -1.0, 0.0, 1.0, 2.0],
+    [ 3.0, -4.0, 5.0, -6.0, 7.0]
+]).to_gpu()
+
+print("Input Tensor (GPU):")
+print(test_vec)
+
+# GPU ReLU: max(0, x)
+relu_out = test_vec.relu()
+print("GPU ReLU Output:")
+print(relu_out)
+
+# GPU Sigmoid: 1 / (1 + e^-x)
+sigmoid_out = test_vec.sigmoid()
+print("GPU Sigmoid Output:")
+print(sigmoid_out)
+print()
+print("=== GPU Compute Acceleration Demo Completed Successfully! ===")

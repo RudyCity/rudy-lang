@@ -1,4 +1,5 @@
 #include "rudy/builtin.h"
+#include "rudy/gpu.h"
 #include "rudy/jit.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
@@ -773,6 +774,34 @@ static Value tensorMatmulNative(int argc, Value* args) {
     }
     ObjTensor* res = tensorMatmul(AS_TENSOR(args[0]), AS_TENSOR(args[1]));
     return res != NULL ? OBJ_VAL(res) : NONE_VAL;
+}
+
+// 7. GPU Hardware Compute Engine Module
+static Value gpuIsAvailableNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    return BOOL_VAL(gpuIsAvailable());
+}
+
+static Value gpuDeviceNameNative(int argc, Value* args) {
+    int idx = (argc > 0 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+    return OBJ_VAL(copyString(gpuGetDeviceName(idx), (int)strlen(gpuGetDeviceName(idx))));
+}
+
+static Value gpuDeviceCountNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    return INT_VAL((int64_t)gpuGetDeviceCount());
+}
+
+static Value gpuMemoryInfoNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    size_t total = 0, freeMem = 0;
+    gpuGetMemoryInfo(&total, &freeMem);
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("total", 5)), INT_VAL((int64_t)total));
+    dictSet(d, OBJ_VAL(copyString("free", 4)), INT_VAL((int64_t)freeMem));
+    pop();
+    return OBJ_VAL(d);
 }
 
 // ==========================================
@@ -2179,7 +2208,15 @@ void registerStandardModules(void) {
     defineNativeInTable(&tensorMod->globals, "matmul", tensorMatmulNative, 2);
 
     ObjModule* gpuMod = getOrCreateModule("gpu");
-    tableAddAll(&tensorMod->globals, &gpuMod->globals);
+    defineNativeInTable(&gpuMod->globals, "is_available", gpuIsAvailableNative, 0);
+    defineNativeInTable(&gpuMod->globals, "device_name", gpuDeviceNameNative, -1);
+    defineNativeInTable(&gpuMod->globals, "device_count", gpuDeviceCountNative, 0);
+    defineNativeInTable(&gpuMod->globals, "memory_info", gpuMemoryInfoNative, 0);
+    defineNativeInTable(&gpuMod->globals, "matmul", tensorMatmulNative, 2);
+    defineNativeInTable(&gpuMod->globals, "zeros", tensorZerosNative, 1);
+    defineNativeInTable(&gpuMod->globals, "ones", tensorOnesNative, 1);
+    defineNativeInTable(&gpuMod->globals, "randn", tensorRandnNative, 1);
+    defineNativeInTable(&gpuMod->globals, "from_list", tensorFromListNative, 1);
 
     // 6. socket module
     ObjModule* sockMod = getOrCreateModule("socket");
@@ -2328,6 +2365,31 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
             pop();
             *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "to_gpu") == 0 || strcmp(methodName, "cuda") == 0) {
+            *outResult = OBJ_VAL(tensorToGpu(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "to_cpu") == 0 || strcmp(methodName, "cpu") == 0) {
+            *outResult = OBJ_VAL(tensorToCpu(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "is_gpu") == 0 || strcmp(methodName, "is_cuda") == 0) {
+            *outResult = BOOL_VAL(t->onGpu);
+            return true;
+        }
+
+        if (strcmp(methodName, "relu") == 0) {
+            *outResult = OBJ_VAL(tensorRelu(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "sigmoid") == 0) {
+            *outResult = OBJ_VAL(tensorSigmoid(t));
             return true;
         }
     }

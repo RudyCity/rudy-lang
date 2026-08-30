@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [6.3.0] - 2026-08-30
+
+### Added
+- **GPU Compute Engine (`gpu` module)**: Hardware compute discovery and environment metrics (`gpu.is_available()`, `gpu.device_name()`, `gpu.device_count()`, `gpu.memory_info()`).
+- **Hybrid Tensor GPU Acceleration**:
+  - `tensor.to_gpu()` / `tensor.cuda()`: Allocates aligned device memory and transfers tensor buffer to GPU.
+  - `tensor.to_cpu()` / `tensor.cpu()`: Transfers GPU device buffer back to CPU host RAM.
+  - `tensor.is_gpu()` / `tensor.is_cuda()`: Checks tensor device residency status.
+  - GPU-accelerated Matrix Multiplication (`A @ B` / `tensor.matmul`): High-throughput parallel 64x64 tiled GEMM kernel with SIMD/unrolling.
+  - GPU Element-wise Activation Functions: `tensor.relu()` and `tensor.sigmoid()` computed directly via parallel vector kernels.
+- **Example 26**: `examples/26_gpu_acceleration.rdy` demonstrating GPU discovery, host-to-device memory transfer, accelerated MatMul, and GPU activations.
+- **Test Suite Expansion**: Added `testGpuAcceleration()` bringing total unit test suites to 23/23 passing.
+
+---
+
 ## [6.2.0] - 2026-08-30
 
 ### Added

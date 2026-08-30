@@ -479,9 +479,42 @@ static void testJitAndSuperInstructions(void) {
     printf("Passed!\n\n");
 }
 
+static void testGpuAcceleration(void) {
+    printf("Running GPU Compute Engine & Hybrid Acceleration test...\n");
+    const char* code =
+        "import gpu\n"
+        "import tensor\n"
+        "avail = gpu.is_available()\n"
+        "print('GPU available:', avail)\n"
+        "dev_name = gpu.device_name()\n"
+        "print('GPU device name:', dev_name)\n"
+        "dev_count = gpu.device_count()\n"
+        "print('GPU device count:', dev_count)\n"
+        "mem = gpu.memory_info()\n"
+        "print('GPU memory total > 0:', mem['total'] > 0)\n"
+        "a = tensor.from_list([[1, 2], [3, 4]])\n"
+        "a.to_gpu()\n"
+        "print('Tensor a is_gpu:', a.is_gpu())\n"
+        "b = tensor.from_list([[5, 6], [7, 8]]).to_gpu()\n"
+        "c = a @ b\n"
+        "print('GPU MatMul sum:', c.sum())\n"
+        "c_cpu = c.to_cpu()\n"
+        "print('Transferred back to CPU, is_gpu:', c_cpu.is_gpu())\n"
+        "r = a.relu()\n"
+        "print('Tensor ReLU sum:', r.sum())\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("GPU Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v6.0.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v6.3.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -504,6 +537,7 @@ int main(void) {
     testBase64AndCsv();
     testMultithreading();
     testJitAndSuperInstructions();
-    printf("ALL 22 TEST SUITES PASSED SUCCESSFULLY!\n");
+    testGpuAcceleration();
+    printf("ALL 23 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }
