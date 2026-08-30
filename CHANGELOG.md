@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.2.0] - 2026-08-30
+
+### Performance
+- **Multi-Core CPU Parallelism for GPU Engine**: Automatically detects CPU logical core count and parallelizes dense GEMM matrix multiplication (`A @ B`) across all available hardware threads.
+- **8x SIMD Loop Unrolling**: Vectorized element-wise binary operations (`gpuVectorOp`) and reduction operations (`gpuReduction`) with pipelined 4-accumulator and 8-wide register blocking.
+- **64-Byte Cache-Line Aligned Memory**: All GPU/tensor device memory buffers allocated via `_aligned_malloc` on 64-byte boundaries, eliminating CPU cache-line crossing penalties.
+
+---
+
 ## [7.1.0] - 2026-08-30
 
 ### Performance
