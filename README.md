@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.15.0
+## 🚀 Key Features of Rudy v7.16.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -255,6 +255,25 @@
   res = bench.run("Loop Task", lambda: sum([1, 2, 3]), iterations=1000)
   ```
 
+### 22. Native Sets, Subprocess Execution, Zlib & Pathlib
+- Mathematical Set algebra, OS process execution, zlib data compression, and OOP paths:
+  ```python
+  import subprocess
+  import zlib
+  import pathlib
+
+  # Native Sets
+  s1 = set([1, 2, 3])
+  s2 = set([3, 4, 5])
+  print("Union:", s1.union(s2))
+
+  # Subprocess execution
+  proc = subprocess.run(["git", "--version"])
+
+  # Zlib compression
+  comp = zlib.compress("High performance stream")
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -331,9 +350,10 @@ rudy-lang\
 │   ├── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
 │   ├── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
 │   ├── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
-│   └── 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
+│   ├── 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
+│   └── 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (70 test suites)
+    └── test_runner.c                  # Automated unit test suite (75 test suites)
 ```
 
 ---

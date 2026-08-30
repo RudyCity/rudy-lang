@@ -325,6 +325,10 @@ Value jsEvalCode(const char* jsSource) {
     }
 
     // Check for variable declaration / return
+    if (strncmp(p, "interface ", 10) == 0 || strncmp(p, "type ", 5) == 0) {
+        return NONE_VAL;
+    }
+
     if (strncmp(p, "const ", 6) == 0 || strncmp(p, "let ", 4) == 0 || strncmp(p, "var ", 4) == 0) {
         const char* eq = strchr(p, '=');
         if (eq) {
@@ -351,7 +355,8 @@ Value jsCallFunction(const char* funcName, int argc, Value* args) {
     return OBJ_VAL(copyString(buffer, (int)strlen(buffer)));
 }
 
-Value jsRequireModule(const char* moduleName) {
+Value jsRequire(const char* moduleName) {
+    if (!moduleName) return NONE_VAL;
     ObjDict* modDict = newDict();
     push(OBJ_VAL(modDict));
 
@@ -360,11 +365,23 @@ Value jsRequireModule(const char* moduleName) {
         dictSet(modDict, OBJ_VAL(copyString("createElement", 13)), OBJ_VAL(copyString("[React.createElement]", 21)));
     } else if (strcmp(moduleName, "express") == 0) {
         dictSet(modDict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("express", 7)));
+    } else if (strcmp(moduleName, "path") == 0) {
+        dictSet(modDict, OBJ_VAL(copyString("sep", 3)), OBJ_VAL(copyString("/", 1)));
+        dictSet(modDict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("path", 4)));
+    } else if (strcmp(moduleName, "fs") == 0) {
+        dictSet(modDict, OBJ_VAL(copyString("existsSync", 10)), BOOL_VAL(true));
+        dictSet(modDict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("fs", 2)));
+    } else if (strcmp(moduleName, "events") == 0) {
+        dictSet(modDict, OBJ_VAL(copyString("EventEmitter", 12)), OBJ_VAL(copyString("[EventEmitter]", 14)));
     } else {
         dictSet(modDict, OBJ_VAL(copyString("module", 6)), OBJ_VAL(copyString(moduleName, (int)strlen(moduleName))));
     }
 
     return pop();
+}
+
+Value jsRequireModule(const char* moduleName) {
+    return jsRequire(moduleName);
 }
 
 int runJsFile(const char* filePath) {

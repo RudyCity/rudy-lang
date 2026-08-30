@@ -2129,9 +2129,96 @@ static void testEnterpriseIntegration(void) {
     printf("Passed!\n\n");
 }
 
+static void testNativeSetDataStructure(void) {
+    printf("Running Native Set Data Structure test...\n");
+    const char* code =
+        "s1 = set([1, 2, 3])\n"
+        "s2 = set([3, 4, 5])\n"
+        "u = s1.union(s2)\n"
+        "i = s1.intersection(s2)\n"
+        "d = s1.difference(s2)\n"
+        "print('Set union len:', len(u.items()), 'inter:', len(i.items()), 'diff:', len(d.items()))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testSubprocessModule(void) {
+    printf("Running Subprocess Execution Module test...\n");
+    const char* code =
+        "import subprocess\n"
+        "p = subprocess.run(['cmd.exe', '/c', 'echo', 'subprocess_works'])\n"
+        "print('Process code:', p['returncode'], 'out:', p['stdout'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testZlibCompression(void) {
+    printf("Running Zlib Lossless Compression test...\n");
+    const char* code =
+        "import zlib\n"
+        "msg = 'RudyLang High Speed Compression Pipeline'\n"
+        "comp = zlib.compress(msg)\n"
+        "decomp = zlib.decompress(comp)\n"
+        "print('Compressed:', len(comp), 'Matches:', decomp == msg)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPathlibModule(void) {
+    printf("Running Pathlib Object-Oriented Paths test...\n");
+    const char* code =
+        "import pathlib\n"
+        "p = pathlib.Path('include/rudy/common.h')\n"
+        "print('Path name:', p.name(), 'parent:', p.parent(), 'exists:', p.exists())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testTypeScriptAndNodeShims(void) {
+    printf("Running TypeScript & Node.js Shims test...\n");
+    const char* code =
+        "import js\n"
+        "fs = js.require('fs')\n"
+        "p = js.require('path')\n"
+        "ev = js.require('events')\n"
+        "print('FS existsSync:', fs['existsSync'], 'Path sep:', p['sep'], 'Events:', ev['EventEmitter'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.15.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.16.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2201,7 +2288,12 @@ int main(void) {
     testExtendedCryptoSuite();
     testBenchmarkingHarness();
     testEnterpriseIntegration();
+    testNativeSetDataStructure();
+    testSubprocessModule();
+    testZlibCompression();
+    testPathlibModule();
+    testTypeScriptAndNodeShims();
     testVersionSync();
-    printf("ALL 70 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 75 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

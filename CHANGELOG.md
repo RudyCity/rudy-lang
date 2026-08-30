@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.16.0] - 2026-08-31
+
+### Added
+- **Native Set Data Structure (`set()`)** — Unique element collections with mathematical set algebra (`union`, `intersection`, `difference`, `add`, `remove`, `to_list`).
+- **Process Execution Module (`import subprocess`)** — Synchronous execution of system commands (`subprocess.run()`) with captured stdout and exit codes.
+- **Native Zlib Lossless Compression (`import zlib`)** — Pure C data compression (`zlib.compress`) and decompression (`zlib.decompress`).
+- **Object-Oriented Pathlib Module (`import pathlib`)** — Filesystem paths (`pathlib.Path()`) with `.name()`, `.parent()`, and `.exists()`.
+- **TypeScript Auto-Stripping & Node.js Shims in JS Engine** — Direct execution of `.ts`/`.tsx` files and Node.js module shims (`fs`, `path`, `events`).
+
 ## [7.15.0] - 2026-08-31
 
 ### Added

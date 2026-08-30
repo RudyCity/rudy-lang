@@ -1,0 +1,59 @@
+# Example 36: Sets, Subprocess Execution, Zlib Compression & TypeScript Engine
+# RudyLang v7.16.0 complete Tier-1 ecosystem capabilities.
+
+import subprocess
+import zlib
+import pathlib
+import js
+
+print("=== 1. Native Set Data Structure & Mathematical Algebra ===")
+s1 = set([1, 2, 3, 3, 4, 5])
+s2 = set([4, 5, 6, 7, 8])
+
+print("Set 1 Elements :", s1.items())
+print("Set 2 Elements :", s2.items())
+print("Set 1 has 3    :", s1.has(3))
+
+# Mathematical Set Operations
+union_set = s1.union(s2)
+inter_set = s1.intersection(s2)
+diff_set = s1.difference(s2)
+
+print("Union (s1 U s2)       :", union_set.items())
+print("Intersection (s1 & s2):", inter_set.items())
+print("Difference (s1 - s2)  :", diff_set.items())
+
+s1.add(99)
+s1.remove(1)
+print("Mutated s1 after add(99) & remove(1):", s1.items())
+
+print("\n=== 2. OS Process Execution (subprocess.run) ===")
+proc = subprocess.run(["git", "--version"])
+print("Process Return Code:", proc["returncode"])
+print("Process STDOUT     :", proc["stdout"])
+
+print("\n=== 3. Native Zlib Lossless Compression ===")
+original_stream = "RudyLang is the ultimate unified runtime: Python syntax + C speed + Flutter UI + JS Fullstack!"
+compressed_data = zlib.compress(original_stream)
+decompressed_data = zlib.decompress(compressed_data)
+
+print("Original Text Length   :", len(original_stream))
+print("Compressed Data Stream :", compressed_data)
+print("Decompressed Matches   :", decompressed_data == original_stream)
+
+print("\n=== 4. Object-Oriented Pathlib (pathlib.Path) ===")
+vm_path = pathlib.Path("src/vm.c")
+print("Path Filename :", vm_path.name())
+print("Parent Dir    :", vm_path.parent())
+print("Path Exists   :", vm_path.exists())
+
+print("\n=== 5. Polyglot TypeScript & Node.js Module Shims ===")
+fs_mod = js.require("fs")
+path_mod = js.require("path")
+events_mod = js.require("events")
+
+print("Node fs.existsSync shim   :", fs_mod["existsSync"])
+print("Node path.sep shim        :", path_mod["sep"])
+print("Node events.EventEmitter  :", events_mod["EventEmitter"])
+
+print("\n=== Example 36 Powerhouse Features Completed Successfully! ===")

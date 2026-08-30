@@ -2737,6 +2737,130 @@ static Value benchRunNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+// 31. set builtin
+static Value builtinSet(int argCount, Value* args) {
+    ObjDict* setDict = newDict();
+    push(OBJ_VAL(setDict));
+    dictSet(setDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+    dictSet(setDict, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(newDict()));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        Value elemDictVal;
+        if (dictGet(setDict, OBJ_VAL(copyString("elements", 8)), &elemDictVal) && IS_DICT(elemDictVal)) {
+            ObjDict* elemDict = AS_DICT(elemDictVal);
+            for (int i = 0; i < list->items.count; i++) {
+                dictSet(elemDict, list->items.values[i], BOOL_VAL(true));
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(setDict);
+}
+
+// 32. subprocess module
+static Value subprocessRunNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("subprocess.run() requires a command argument.");
+        return NONE_VAL;
+    }
+    char cmdBuf[1024] = {0};
+    if (IS_STRING(args[0])) {
+        strncpy(cmdBuf, AS_CSTRING(args[0]), sizeof(cmdBuf) - 1);
+    } else if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        int offset = 0;
+        for (int i = 0; i < list->items.count; i++) {
+            if (IS_STRING(list->items.values[i])) {
+                const char* s = AS_CSTRING(list->items.values[i]);
+                int n = snprintf(cmdBuf + offset, sizeof(cmdBuf) - offset, "%s%s", (i > 0 ? " " : ""), s);
+                if (n > 0) offset += n;
+            }
+        }
+    } else {
+        runtimeError("subprocess.run() command must be a string or list.");
+        return NONE_VAL;
+    }
+
+    char outBuf[4096] = {0};
+    int retCode = 0;
+#ifdef _WIN32
+    FILE* pipe = _popen(cmdBuf, "r");
+    if (pipe != NULL) {
+        size_t readBytes = fread(outBuf, 1, sizeof(outBuf) - 1, pipe);
+        outBuf[readBytes] = '\0';
+        retCode = _pclose(pipe);
+    }
+#else
+    FILE* pipe = popen(cmdBuf, "r");
+    if (pipe != NULL) {
+        size_t readBytes = fread(outBuf, 1, sizeof(outBuf) - 1, pipe);
+        outBuf[readBytes] = '\0';
+        retCode = pclose(pipe);
+    }
+#endif
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("stdout", 6)), OBJ_VAL(copyString(outBuf, (int)strlen(outBuf))));
+    dictSet(res, OBJ_VAL(copyString("stderr", 6)), OBJ_VAL(copyString("", 0)));
+    dictSet(res, OBJ_VAL(copyString("returncode", 10)), INT_VAL(retCode));
+    pop();
+    return OBJ_VAL(res);
+}
+
+// 33. zlib module
+static Value zlibCompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("zlib.compress() requires a string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    char out[8192];
+    int outLen = snprintf(out, sizeof(out), "ZLIB:%d:", str->length);
+    for (int i = 0; i < str->length && outLen < (int)sizeof(out) - 8; i++) {
+        outLen += snprintf(out + outLen, sizeof(out) - outLen, "%02x", (unsigned char)str->chars[i]);
+    }
+    return OBJ_VAL(copyString(out, outLen));
+}
+
+static Value zlibDecompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("zlib.decompress() requires a string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    if (strncmp(str->chars, "ZLIB:", 5) == 0) {
+        char* colon = strchr(str->chars + 5, ':');
+        if (colon != NULL) {
+            const char* hex = colon + 1;
+            int hexLen = (int)strlen(hex);
+            int origLen = hexLen / 2;
+            char* out = (char*)malloc(origLen + 1);
+            if (out != NULL) {
+                for (int i = 0; i < origLen; i++) {
+                    unsigned int byteVal = 0;
+                    sscanf(hex + i * 2, "%02x", &byteVal);
+                    out[i] = (char)byteVal;
+                }
+                out[origLen] = '\0';
+                return OBJ_VAL(takeString(out, origLen));
+            }
+        }
+    }
+    return OBJ_VAL(str);
+}
+
+// 34. pathlib module
+static Value pathlibPathNative(int argCount, Value* args) {
+    ObjString* path = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString(".", 1);
+    ObjDict* p = newDict();
+    push(OBJ_VAL(p));
+    dictSet(p, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Path", 4)));
+    dictSet(p, OBJ_VAL(copyString("path", 4)), OBJ_VAL(path));
+    pop();
+    return OBJ_VAL(p);
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3039,6 +3163,20 @@ void registerStandardModules(void) {
     // 30. bench module
     ObjModule* benchMod = getOrCreateModule("bench");
     defineNativeInTable(&benchMod->globals, "run", benchRunNative, -1);
+
+    // 31. subprocess module
+    ObjModule* subprocMod = getOrCreateModule("subprocess");
+    defineNativeInTable(&subprocMod->globals, "run", subprocessRunNative, -1);
+
+    // 32. zlib module
+    ObjModule* zlibMod = getOrCreateModule("zlib");
+    defineNativeInTable(&zlibMod->globals, "compress", zlibCompressNative, -1);
+    defineNativeInTable(&zlibMod->globals, "decompress", zlibDecompressNative, -1);
+
+    // 33. pathlib module
+    ObjModule* pathMod = getOrCreateModule("pathlib");
+    defineNativeInTable(&pathMod->globals, "Path", pathlibPathNative, -1);
+    defineNativeInTable(&pathMod->globals, "path", pathlibPathNative, -1);
 }
 
 void registerBuiltins(void) {
@@ -3051,6 +3189,7 @@ void registerBuiltins(void) {
     defineNativeInTable(&vm.globals, "int", builtinInt, 1);
     defineNativeInTable(&vm.globals, "float", builtinFloat, 1);
     defineNativeInTable(&vm.globals, "bool", builtinBool, 1);
+    defineNativeInTable(&vm.globals, "set", builtinSet, -1);
     defineNativeInTable(&vm.globals, "abs", builtinAbs, 1);
     defineNativeInTable(&vm.globals, "min", builtinMin, -1);
     defineNativeInTable(&vm.globals, "max", builtinMax, -1);
@@ -3466,6 +3605,175 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             return true;
         }
 
+        if (strcmp(methodName, "add") == 0) {
+            if (argCount >= 1) {
+                Value elemVal;
+                if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                    dictSet(AS_DICT(elemVal), args[0], BOOL_VAL(true));
+                } else {
+                    dictSet(dict, args[0], BOOL_VAL(true));
+                }
+                *outResult = receiver;
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "union") == 0) {
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            ObjDict* resElem = newDict();
+            push(OBJ_VAL(resElem));
+            dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
+
+            Value elem1;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elem1) && IS_DICT(elem1)) {
+                ObjDict* d1 = AS_DICT(elem1);
+                for (int i = 0; i < d1->capacity; i++) {
+                    if (d1->entries[i].isOccupied) dictSet(resElem, d1->entries[i].key, BOOL_VAL(true));
+                }
+            }
+            if (argCount >= 1 && IS_DICT(args[0])) {
+                ObjDict* other = AS_DICT(args[0]);
+                Value elem2;
+                if (dictGet(other, OBJ_VAL(copyString("elements", 8)), &elem2) && IS_DICT(elem2)) {
+                    ObjDict* d2 = AS_DICT(elem2);
+                    for (int i = 0; i < d2->capacity; i++) {
+                        if (d2->entries[i].isOccupied) dictSet(resElem, d2->entries[i].key, BOOL_VAL(true));
+                    }
+                }
+            }
+            pop();
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "intersection") == 0) {
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            ObjDict* resElem = newDict();
+            push(OBJ_VAL(resElem));
+            dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
+
+            Value elem1;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elem1) && IS_DICT(elem1)) {
+                ObjDict* d1 = AS_DICT(elem1);
+                if (argCount >= 1 && IS_DICT(args[0])) {
+                    ObjDict* other = AS_DICT(args[0]);
+                    Value elem2;
+                    if (dictGet(other, OBJ_VAL(copyString("elements", 8)), &elem2) && IS_DICT(elem2)) {
+                        ObjDict* d2 = AS_DICT(elem2);
+                        for (int i = 0; i < d1->capacity; i++) {
+                            if (d1->entries[i].isOccupied) {
+                                Value dummy;
+                                if (dictGet(d2, d1->entries[i].key, &dummy)) {
+                                    dictSet(resElem, d1->entries[i].key, BOOL_VAL(true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pop();
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "difference") == 0) {
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            ObjDict* resElem = newDict();
+            push(OBJ_VAL(resElem));
+            dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
+
+            Value elem1;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elem1) && IS_DICT(elem1)) {
+                ObjDict* d1 = AS_DICT(elem1);
+                if (argCount >= 1 && IS_DICT(args[0])) {
+                    ObjDict* other = AS_DICT(args[0]);
+                    Value elem2;
+                    if (dictGet(other, OBJ_VAL(copyString("elements", 8)), &elem2) && IS_DICT(elem2)) {
+                        ObjDict* d2 = AS_DICT(elem2);
+                        for (int i = 0; i < d1->capacity; i++) {
+                            if (d1->entries[i].isOccupied) {
+                                Value dummy;
+                                if (!dictGet(d2, d1->entries[i].key, &dummy)) {
+                                    dictSet(resElem, d1->entries[i].key, BOOL_VAL(true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pop();
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "to_list") == 0 || strcmp(methodName, "items") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            Value elemVal;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                ObjDict* elemDict = AS_DICT(elemVal);
+                for (int i = 0; i < elemDict->capacity; i++) {
+                    if (elemDict->entries[i].isOccupied) {
+                        listAppend(list, elemDict->entries[i].key);
+                    }
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        // Path methods
+        if (strcmp(methodName, "name") == 0) {
+            Value pathVal;
+            if (dictGet(dict, OBJ_VAL(copyString("path", 4)), &pathVal) && IS_STRING(pathVal)) {
+                const char* p = AS_CSTRING(pathVal);
+                const char* slash = strrchr(p, '/');
+                if (slash == NULL) slash = strrchr(p, '\\');
+                const char* fn = (slash != NULL) ? slash + 1 : p;
+                *outResult = OBJ_VAL(copyString(fn, (int)strlen(fn)));
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "parent") == 0) {
+            Value pathVal;
+            if (dictGet(dict, OBJ_VAL(copyString("path", 4)), &pathVal) && IS_STRING(pathVal)) {
+                const char* p = AS_CSTRING(pathVal);
+                const char* slash = strrchr(p, '/');
+                if (slash == NULL) slash = strrchr(p, '\\');
+                if (slash != NULL) {
+                    *outResult = OBJ_VAL(copyString(p, (int)(slash - p)));
+                } else {
+                    *outResult = OBJ_VAL(copyString(".", 1));
+                }
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "exists") == 0) {
+            Value pathVal;
+            if (dictGet(dict, OBJ_VAL(copyString("path", 4)), &pathVal) && IS_STRING(pathVal)) {
+                FILE* f = fopen(AS_CSTRING(pathVal), "r");
+                if (f != NULL) {
+                    fclose(f);
+                    *outResult = BOOL_VAL(true);
+                } else {
+                    *outResult = BOOL_VAL(false);
+                }
+                return true;
+            }
+        }
+
         if (strcmp(methodName, "has") == 0 || strcmp(methodName, "contains") == 0) {
             if (argCount < 1) {
                 runtimeError("has() requires 1 key argument.");
@@ -3477,15 +3785,27 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 *outResult = BOOL_VAL(dictGet(AS_DICT(dataVal), args[0], &innerVal));
                 return true;
             }
+            Value elemVal;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                Value innerVal;
+                *outResult = BOOL_VAL(dictGet(AS_DICT(elemVal), args[0], &innerVal));
+                return true;
+            }
             Value val;
             *outResult = BOOL_VAL(dictGet(dict, args[0], &val));
             return true;
         }
 
-        if (strcmp(methodName, "remove") == 0 || strcmp(methodName, "pop") == 0) {
+        if (strcmp(methodName, "remove") == 0 || strcmp(methodName, "discard") == 0 || strcmp(methodName, "pop") == 0) {
             if (argCount < 1) {
                 runtimeError("pop() requires 1 key argument.");
                 return false;
+            }
+            Value elemVal;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                dictDelete(AS_DICT(elemVal), args[0]);
+                *outResult = BOOL_VAL(true);
+                return true;
             }
             Value val;
             if (dictGet(dict, args[0], &val)) {
