@@ -1697,9 +1697,60 @@ static void testDataFrameModule(void) {
     printf("Passed!\n\n");
 }
 
+static void testJsEngineAndJsx(void) {
+    printf("Running JavaScript & React JSX Engine test...\n");
+    const char* code =
+        "import js\n"
+        "val = js.eval('10 + 20 * 2')\n"
+        "vdom = js.eval_jsx('<div className=\"card\"><p>Hello React</p></div>')\n"
+        "print('JS math:', val, 'tag:', vdom['tag'], 'props:', vdom['props'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testFlutterBridge(void) {
+    printf("Running Flutter Embedder Bridge test...\n");
+    const char* code =
+        "import flutter\n"
+        "eng = flutter.Engine('./my_app')\n"
+        "eng.send_message('channel_x', {'key': 'val'})\n"
+        "msg = eng.recv_message('channel_x')\n"
+        "print('Flutter engine running:', eng.is_running(), 'msg:', msg)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPolyglotExecution(void) {
+    printf("Running Polyglot JS module require test...\n");
+    const char* code =
+        "import js\n"
+        "react = js.require('react')\n"
+        "print('React version:', react['version'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.10.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.11.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -1746,7 +1797,10 @@ int main(void) {
     testNativeEnums();
     testSupervisorAndRingBuffer();
     testDataFrameModule();
+    testJsEngineAndJsx();
+    testFlutterBridge();
+    testPolyglotExecution();
     testVersionSync();
-    printf("ALL 47 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 50 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

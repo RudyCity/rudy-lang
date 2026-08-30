@@ -243,6 +243,12 @@ static void blackenObject(Obj* object) {
             }
             break;
         }
+        case OBJ_FLUTTER_ENGINE: {
+            ObjFlutterEngine* fe = (ObjFlutterEngine*)object;
+            markObject((Obj*)fe->projectDir);
+            markTable(&fe->channels);
+            break;
+        }
     }
 }
 
@@ -482,6 +488,12 @@ static void freeObject(Obj* object) {
             FREE_ARRAY(ObjString*, df->colNames, df->numCols);
             FREE_ARRAY(ValueArray, df->columns, df->numCols);
             FREE(ObjDataFrame, object);
+            break;
+        }
+        case OBJ_FLUTTER_ENGINE: {
+            ObjFlutterEngine* fe = (ObjFlutterEngine*)object;
+            freeTable(&fe->channels);
+            FREE(ObjFlutterEngine, object);
             break;
         }
     }

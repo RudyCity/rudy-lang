@@ -4,6 +4,8 @@
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/vm.h"
+#include "rudy/js_engine.h"
+#include "rudy/flutter_engine.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -2443,6 +2445,55 @@ static Value callRudyFunction(Value target, int argc, Value* args) {
     return NONE_VAL;
 }
 
+// 21. js module
+static Value jsEvalNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("js.eval() requires a string argument.");
+        return NONE_VAL;
+    }
+    return jsEvalCode(AS_STRING(args[0])->chars);
+}
+
+static Value jsEvalJsxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("js.eval_jsx() requires a string argument.");
+        return NONE_VAL;
+    }
+    return jsEvalJsx(AS_STRING(args[0])->chars);
+}
+
+static Value jsRequireNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("js.require() requires a module name string.");
+        return NONE_VAL;
+    }
+    return jsRequireModule(AS_STRING(args[0])->chars);
+}
+
+static Value jsCallNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("js.call() requires a function name string.");
+        return NONE_VAL;
+    }
+    return jsCallFunction(AS_STRING(args[0])->chars, argCount - 1, args + 1);
+}
+
+static Value jsIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isJsEngineAvailable());
+}
+
+// 22. flutter module
+static Value flutterIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isFlutterAvailable());
+}
+
+static Value flutterEngineNative(int argCount, Value* args) {
+    ObjString* dir = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString(".", 1);
+    return OBJ_VAL(newFlutterEngine(dir));
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -2687,6 +2738,20 @@ void registerStandardModules(void) {
     ObjModule* dfMod = getOrCreateModule("dataframe");
     defineNativeInTable(&dfMod->globals, "DataFrame", dataframeDataFrameNative, 1);
     defineNativeInTable(&dfMod->globals, "dataframe", dataframeDataFrameNative, 1);
+
+    // 21. js module
+    ObjModule* jsMod = getOrCreateModule("js");
+    defineNativeInTable(&jsMod->globals, "eval", jsEvalNative, 1);
+    defineNativeInTable(&jsMod->globals, "eval_jsx", jsEvalJsxNative, 1);
+    defineNativeInTable(&jsMod->globals, "require", jsRequireNative, 1);
+    defineNativeInTable(&jsMod->globals, "call", jsCallNative, -1);
+    defineNativeInTable(&jsMod->globals, "is_available", jsIsAvailableNative, 0);
+
+    // 22. flutter module
+    ObjModule* flutterMod = getOrCreateModule("flutter");
+    defineNativeInTable(&flutterMod->globals, "is_available", flutterIsAvailableNative, 0);
+    defineNativeInTable(&flutterMod->globals, "Engine", flutterEngineNative, -1);
+    defineNativeInTable(&flutterMod->globals, "engine", flutterEngineNative, -1);
 }
 
 void registerBuiltins(void) {
@@ -3693,6 +3758,39 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             }
             FREE_ARRAY(bool, matches, df->numRows > 0 ? df->numRows : 1);
             *outResult = OBJ_VAL(newDataFrame(matchedRows, df->numCols, subNames, subCols));
+            return true;
+        }
+    }
+
+    if (IS_FLUTTER_ENGINE(receiver)) {
+        ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(receiver);
+        if (strcmp(methodName, "send_message") == 0 || strcmp(methodName, "send") == 0) {
+            if (argCount >= 2 && IS_STRING(args[0])) {
+                tableSet(&fe->channels, AS_STRING(args[0]), args[1]);
+                *outResult = BOOL_VAL(true);
+                return true;
+            }
+            *outResult = BOOL_VAL(false);
+            return true;
+        }
+        if (strcmp(methodName, "recv_message") == 0 || strcmp(methodName, "recv") == 0) {
+            if (argCount >= 1 && IS_STRING(args[0])) {
+                Value val;
+                if (tableGet(&fe->channels, AS_STRING(args[0]), &val)) {
+                    *outResult = val;
+                    return true;
+                }
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "is_running") == 0) {
+            *outResult = BOOL_VAL(fe->isRunning);
+            return true;
+        }
+        if (strcmp(methodName, "stop") == 0) {
+            fe->isRunning = false;
+            *outResult = NONE_VAL;
             return true;
         }
     }

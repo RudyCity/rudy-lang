@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.11.0] - 2026-08-31
+
+### Added
+- **Universal Polyglot Runtime** — Direct execution and zero-copy interoperability for **JavaScript/React JSX (`.js`, `.jsx`, `.ts`, `.tsx`)**, **Flutter/Dart (`.dart`)**, and **Python/Rudy (`.py`, `.rdy`)** in a single binary runtime.
+- **Embedded JavaScript & React JSX Engine (`src/js_engine.c`)** — Native C11 JS evaluator, JSX parser to Virtual DOM (`VNode`), `console.log`, `React.createElement`, `import js` module with `js.eval()`, `js.eval_jsx()`, `js.require()`, and `js.call()`.
+- **Flutter Engine C-Embedder Bridge (`src/flutter_engine.c`)** — Native C-API integration with Flutter Engine Embedder and bidirectional platform channels via `import flutter` and `flutter.Engine()`.
+- **Multi-Extension CLI Dispatcher** — Automatic CLI routing for `.rdy`, `.py`, `.js`, `.jsx`, `.ts`, `.dart` files plus dedicated `rudy js` and `rudy flutter` subcommands.
+
 ## [7.10.0] - 2026-08-31
 
 ### Added

@@ -35,7 +35,8 @@ typedef enum {
     OBJ_ENUM,
     OBJ_SUPERVISOR,
     OBJ_RING_BUFFER,
-    OBJ_DATAFRAME
+    OBJ_DATAFRAME,
+    OBJ_FLUTTER_ENGINE
 } ObjType;
 
 struct Obj {
@@ -369,26 +370,35 @@ typedef struct {
     ValueArray* columns;
 } ObjDataFrame;
 
-#define IS_ACTOR(value)       isObjType(value, OBJ_ACTOR)
-#define AS_ACTOR(value)       ((ObjActor*)AS_OBJ(value))
-#define IS_TASK(value)        isObjType(value, OBJ_TASK)
-#define AS_TASK(value)        ((ObjTask*)AS_OBJ(value))
-#define IS_RECORD_DEF(value)  isObjType(value, OBJ_RECORD_DEF)
-#define AS_RECORD_DEF(value)  ((ObjRecordDef*)AS_OBJ(value))
-#define IS_RECORD(value)      isObjType(value, OBJ_RECORD)
-#define AS_RECORD(value)      ((ObjRecord*)AS_OBJ(value))
-#define IS_CHANNEL(value)     isObjType(value, OBJ_CHANNEL)
-#define AS_CHANNEL(value)     ((ObjChannel*)AS_OBJ(value))
-#define IS_ACTOR_POOL(value)  isObjType(value, OBJ_ACTOR_POOL)
-#define AS_ACTOR_POOL(value)  ((ObjActorPool*)AS_OBJ(value))
-#define IS_ENUM(value)        isObjType(value, OBJ_ENUM)
-#define AS_ENUM(value)        ((ObjEnum*)AS_OBJ(value))
-#define IS_SUPERVISOR(value)  isObjType(value, OBJ_SUPERVISOR)
-#define AS_SUPERVISOR(value)  ((ObjSupervisor*)AS_OBJ(value))
-#define IS_RING_BUFFER(value) isObjType(value, OBJ_RING_BUFFER)
-#define AS_RING_BUFFER(value) ((ObjRingBuffer*)AS_OBJ(value))
-#define IS_DATAFRAME(value)   isObjType(value, OBJ_DATAFRAME)
-#define AS_DATAFRAME(value)   ((ObjDataFrame*)AS_OBJ(value))
+typedef struct {
+    Obj obj;
+    ObjString* projectDir;
+    bool isRunning;
+    Table channels;
+} ObjFlutterEngine;
+
+#define IS_ACTOR(value)          isObjType(value, OBJ_ACTOR)
+#define AS_ACTOR(value)          ((ObjActor*)AS_OBJ(value))
+#define IS_TASK(value)           isObjType(value, OBJ_TASK)
+#define AS_TASK(value)           ((ObjTask*)AS_OBJ(value))
+#define IS_RECORD_DEF(value)     isObjType(value, OBJ_RECORD_DEF)
+#define AS_RECORD_DEF(value)     ((ObjRecordDef*)AS_OBJ(value))
+#define IS_RECORD(value)         isObjType(value, OBJ_RECORD)
+#define AS_RECORD(value)         ((ObjRecord*)AS_OBJ(value))
+#define IS_CHANNEL(value)        isObjType(value, OBJ_CHANNEL)
+#define AS_CHANNEL(value)        ((ObjChannel*)AS_OBJ(value))
+#define IS_ACTOR_POOL(value)     isObjType(value, OBJ_ACTOR_POOL)
+#define AS_ACTOR_POOL(value)     ((ObjActorPool*)AS_OBJ(value))
+#define IS_ENUM(value)           isObjType(value, OBJ_ENUM)
+#define AS_ENUM(value)           ((ObjEnum*)AS_OBJ(value))
+#define IS_SUPERVISOR(value)     isObjType(value, OBJ_SUPERVISOR)
+#define AS_SUPERVISOR(value)     ((ObjSupervisor*)AS_OBJ(value))
+#define IS_RING_BUFFER(value)    isObjType(value, OBJ_RING_BUFFER)
+#define AS_RING_BUFFER(value)    ((ObjRingBuffer*)AS_OBJ(value))
+#define IS_DATAFRAME(value)      isObjType(value, OBJ_DATAFRAME)
+#define AS_DATAFRAME(value)      ((ObjDataFrame*)AS_OBJ(value))
+#define IS_FLUTTER_ENGINE(value) isObjType(value, OBJ_FLUTTER_ENGINE)
+#define AS_FLUTTER_ENGINE(value) ((ObjFlutterEngine*)AS_OBJ(value))
 
 ObjSqliteDb* newSqliteDb(const char* path);
 ObjThread* newThread(Value target, Value args);
@@ -403,6 +413,7 @@ ObjEnum* newEnum(ObjString* name);
 ObjSupervisor* newSupervisor(ObjString* strategy);
 ObjRingBuffer* newRingBuffer(int capacity);
 ObjDataFrame* newDataFrame(int numRows, int numCols, ObjString** colNames, ValueArray* columns);
+ObjFlutterEngine* newFlutterEngine(ObjString* projectDir);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

@@ -1,0 +1,47 @@
+# Example 31: Universal Polyglot Runtime (JavaScript, React JSX & Flutter Interop)
+# RudyLang v7.11.0 enables single-binary polyglot execution across web, mobile, and server ecosystems.
+
+import js
+import flutter
+
+print("=== 1. JavaScript Engine Direct Evaluation (Bun-Style) ===")
+print("JS Engine Available:", js.is_available())
+
+# Direct JS math and expression execution
+res1 = js.eval("10 + 25 * 2")
+print("JS 10 + 25 * 2 =", res1)
+
+# JS Array and Object literal evaluation
+js_arr = js.eval("[10, 20, 30, 40]")
+print("JS Array:", js_arr)
+
+js_obj = js.eval("{name: 'Rudy', version: '7.11.0'}")
+print("JS Object:", js_obj)
+
+print("\n=== 2. React JSX to Virtual DOM (VNode) Transformation ===")
+vdom = js.eval_jsx("<button class='btn-primary' onClick={handleClick}>Beli Sekarang</button>")
+print("VNode Object:", vdom)
+print("Tag         :", vdom['tag'])
+print("Props       :", vdom['props'])
+print("Children    :", vdom['children'])
+
+# Module require interop
+react_mod = js.require("react")
+print("React Module:", react_mod)
+
+print("\n=== 3. Flutter Engine Embedder & Platform Channel ===")
+print("Flutter Engine Available:", flutter.is_available())
+
+# Instantiate Flutter Engine
+engine = flutter.Engine("./flutter_app")
+print("Spawned Engine:", engine)
+print("Engine Running:", engine.is_running())
+
+# Two-Way Platform Channel Message Passing
+engine.send_message("user_sync", {'user': 'RudyCoder', 'coins': 9999})
+print("Sent message to Flutter platform channel 'user_sync'")
+
+received_data = engine.recv_message("user_sync")
+print("Received back from Flutter:", received_data)
+
+print("\n=== Example 31 Polyglot Runtime Completed Successfully! ===")

@@ -1,5 +1,7 @@
 #include "rudy/repl.h"
 #include "rudy/vm.h"
+#include "rudy/js_engine.h"
+#include "rudy/flutter_engine.h"
 
 static char* readFileToString(const char* path) {
     FILE* file = fopen(path, "rb");
@@ -31,6 +33,25 @@ static char* readFileToString(const char* path) {
 
 void runFile(const char* path) {
     size_t len = strlen(path);
+
+    // 1. JavaScript / React JSX / TypeScript Execution (.js, .jsx, .ts, .tsx)
+    if ((len >= 3 && strcmp(path + len - 3, ".js") == 0) ||
+        (len >= 4 && strcmp(path + len - 4, ".jsx") == 0) ||
+        (len >= 3 && strcmp(path + len - 3, ".ts") == 0) ||
+        (len >= 4 && strcmp(path + len - 4, ".tsx") == 0)) {
+        int r = runJsFile(path);
+        if (r != 0) exit(70);
+        return;
+    }
+
+    // 2. Flutter / Dart Execution (.dart)
+    if (len >= 5 && strcmp(path + len - 5, ".dart") == 0) {
+        int r = runDartFile(path);
+        if (r != 0) exit(70);
+        return;
+    }
+
+    // 3. Serialized Rudy Bytecode (.rdyc)
     if (len >= 5 && strcmp(path + len - 5, ".rdyc") == 0) {
         ObjFunction* func = newFunction();
         if (deserializeChunk(&func->chunk, path)) {
@@ -45,6 +66,7 @@ void runFile(const char* path) {
         }
     }
 
+    // 4. Rudy / Python Source (.rdy, .py)
     char* source = readFileToString(path);
     InterpretResult result = interpret(source);
     free(source);

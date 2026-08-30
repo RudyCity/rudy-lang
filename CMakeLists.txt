@@ -36,6 +36,8 @@ set(RUDY_CORE_SOURCES
     src/builtin.c
     src/format.c
     src/repl.c
+    src/js_engine.c
+    src/flutter_engine.c
 )
 
 # Main CLI executable.

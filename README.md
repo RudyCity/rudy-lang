@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.10.0
+## 🚀 Key Features of Rudy v7.11.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -169,6 +169,21 @@
 ### 15. Zero-Dependency Developer Tooling (`rudy test`, `rudy doc`, `rudy bench`)
 - Built-in test runner, docstring-to-Markdown generator, and microsecond benchmark profiler.
 
+### 16. Universal Polyglot Runtime (`js`, `flutter`, Multi-Extension CLI)
+- Run **JavaScript / React JSX (`.js`, `.jsx`, `.ts`, `.tsx`)**, **Flutter/Dart (`.dart`)**, and **Rudy/Python (`.rdy`, `.py`)** in one unified binary runtime:
+  ```python
+  import js
+  import flutter
+
+  # Direct JS & React JSX evaluation
+  res = js.eval("const add = (a, b) => a + b; add(10, 25);")
+  vdom = js.eval_jsx("<div class='card'><h1>React in Rudy</h1></div>")
+
+  # Flutter Engine Embedder platform channel
+  engine = flutter.Engine("./flutter_app")
+  engine.send_message("channel_1", {'user': 'Rudy', 'status': 'connected'})
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -191,7 +206,9 @@ rudy-lang\
 │   ├── vm.h
 │   ├── repl.h
 │   ├── jit.h
-│   └── gpu.h
+│   ├── gpu.h
+│   ├── js_engine.h
+│   └── flutter_engine.h
 ├── src\
 │   ├── chunk.c
 │   ├── memory.c
@@ -205,6 +222,8 @@ rudy-lang\
 │   ├── repl.c
 │   ├── jit.c
 │   ├── gpu.c
+│   ├── js_engine.c
+│   ├── flutter_engine.c
 │   └── main.c
 ├── examples\
 │   ├── 01_hello.rdy                   # Variables, data types, arithmetic operations
@@ -236,9 +255,10 @@ rudy-lang\
 │   ├── 27_asyncio_coroutines.rdy      # Async / Await Coroutines & Event Loop
 │   ├── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
 │   ├── 29_actor_pool_and_records.rdy  # Compact Records, Type Hints & Worker Pools
-│   └── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
+│   ├── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
+│   └── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (47 test suites)
+    └── test_runner.c                  # Automated unit test suite (50 test suites)
 ```
 
 ---
@@ -327,6 +347,7 @@ Full reference docs live in [`docs/`](docs/):
 
 * [`docs/grammar.ebnf`](docs/grammar.ebnf) — canonical EBNF grammar.
 * [`docs/grammar.md`](docs/grammar.md) — plain-English walkthrough of the grammar.
+* [`docs/polyglot.md`](docs/polyglot.md) — universal polyglot runtime (JS, React JSX, Flutter).
 * [`docs/records.md`](docs/records.md) — compact record types and flat memory layout.
 * [`docs/dataframe.md`](docs/dataframe.md) — columnar DataFrame engine reference.
 * [`docs/tooling.md`](docs/tooling.md) — CLI tooling (`test`, `doc`, `bench`, `format`, `build`).

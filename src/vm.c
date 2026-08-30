@@ -4,6 +4,8 @@
 #include "rudy/memory.h"
 #include "rudy/opcode.h"
 #include "rudy/jit.h"
+#include "rudy/js_engine.h"
+#include "rudy/flutter_engine.h"
 #include <stdarg.h>
 
 #ifdef _WIN32
@@ -133,10 +135,15 @@ void initVM(void) {
     vm.initString = NULL;
     vm.initString = copyString("__init__", 8);
 
+    initJsEngine();
+    initFlutterBridge();
+
     registerBuiltins();
 }
 
 void freeVM(void) {
+    freeJsEngine();
+    freeFlutterBridge();
     freeTable(&vm.globals);
     freeTable(&vm.strings);
     freeTable(&vm.modules);

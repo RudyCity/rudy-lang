@@ -462,6 +462,14 @@ ObjDataFrame* newDataFrame(int numRows, int numCols, ObjString** colNames, Value
     return df;
 }
 
+ObjFlutterEngine* newFlutterEngine(ObjString* projectDir) {
+    ObjFlutterEngine* fe = ALLOCATE_OBJ(ObjFlutterEngine, OBJ_FLUTTER_ENGINE);
+    fe->projectDir = projectDir;
+    fe->isRunning = true;
+    initTable(&fe->channels);
+    return fe;
+}
+
 // Tensor Implementation
 ObjTensor* newTensor(int ndim, const int64_t* shape) {
     ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
@@ -912,6 +920,11 @@ void printObject(Value value) {
             printf("<DataFrame rows=%d cols=%d>", df->numRows, df->numCols);
             break;
         }
+        case OBJ_FLUTTER_ENGINE: {
+            ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
+            printf("<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
+            break;
+        }
     }
 }
 
@@ -1136,6 +1149,12 @@ char* objectToStringAlloc(Value value) {
             ObjDataFrame* df = AS_DATAFRAME(value);
             char* buffer = (char*)malloc(64);
             sprintf(buffer, "<DataFrame rows=%d cols=%d>", df->numRows, df->numCols);
+            return buffer;
+        }
+        case OBJ_FLUTTER_ENGINE: {
+            ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
+            char* buffer = (char*)malloc(fe->projectDir->length + 64);
+            sprintf(buffer, "<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
             return buffer;
         }
         case OBJ_BOUND_METHOD: {

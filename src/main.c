@@ -3,6 +3,8 @@
 #include "rudy/format.h"
 #include "rudy/repl.h"
 #include "rudy/vm.h"
+#include "rudy/js_engine.h"
+#include "rudy/flutter_engine.h"
 
 static int cmdFormat(int argc, char** argv);
 
@@ -320,12 +322,14 @@ static void printHelp(void) {
     printf("  bench <file.rdy> [runs]       Benchmark script execution time, throughput & GC\n");
     printf("  test <file.rdy>               Run test script and verify assertions\n");
     printf("  doc <file.rdy>                Generate Markdown documentation from source file\n");
+    printf("  js <file.js>                  Execute JavaScript / React JSX file (Bun-style)\n");
+    printf("  flutter <file.dart>           Execute Flutter / Dart application\n");
     printf("  pkg init [name]               Initialize a new rudy_package.json manifest\n");
     printf("  pkg list                      List installed packages in rudy_modules/\n");
     printf("  pkg install <name>            Install a package into rudy_modules/\n");
     printf("  -v, --version                 Display Rudy version\n");
     printf("  -h, --help                    Display this help message\n");
-    printf("  <script.rdy>                  Execute script file\n");
+    printf("  <script.rdy|js|jsx|dart>      Execute script directly by extension\n");
     printf("  (no args)                     Start interactive REPL\n");
 }
 
@@ -603,6 +607,22 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && strcmp(argv[1], "doc") == 0) {
         return cmdDoc(argc, (char**)argv);
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "js") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: rudy js <file.js | file.jsx | file.ts>\n");
+            return 1;
+        }
+        return runJsFile(argv[2]);
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "flutter") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: rudy flutter <file.dart>\n");
+            return 1;
+        }
+        return runDartFile(argv[2]);
     }
 
     if (argc == 1) {
