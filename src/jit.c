@@ -1,6 +1,7 @@
 #include "rudy/jit.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -9,12 +10,43 @@
 #include <unistd.h>
 #endif
 
+/* Track every executable page we allocate so freeJit() can release it.
+ * Without this, every jitCompile* call leaks a page (4 KiB Linux / 64 KiB
+ * Windows by default) until the process exits. We also use the table to
+ * VirtualProtect / mprotect the page to EXEC only (W^X) after the bytes
+ * are written, and to call FlushInstructionCache / __clear_cache before
+ * the page is executed. */
+#define JIT_EXEC_MAX 64
+#ifdef _WIN32
+static LPVOID  jitExecPages[JIT_EXEC_MAX];
+static size_t  jitExecPageCount = 0;
+#else
+typedef struct { void* addr; size_t size; } JitExecPage;
+static JitExecPage jitExecPages[JIT_EXEC_MAX];
+static size_t      jitExecPageCount = 0;
+#endif
+
 void initJit(void) {
-    // Initialization if needed
+    jitExecPageCount = 0;
 }
 
 void freeJit(void) {
-    // Cleanup if needed
+#ifdef _WIN32
+    for (size_t i = 0; i < jitExecPageCount; i++) {
+        if (jitExecPages[i] != NULL) {
+            VirtualFree(jitExecPages[i], 0, MEM_RELEASE);
+            jitExecPages[i] = NULL;
+        }
+    }
+#else
+    for (size_t i = 0; i < jitExecPageCount; i++) {
+        if (jitExecPages[i].addr != NULL) {
+            munmap(jitExecPages[i].addr, jitExecPages[i].size);
+            jitExecPages[i].addr = NULL;
+        }
+    }
+#endif
+    jitExecPageCount = 0;
 }
 
 bool isJitSupported(void) {
@@ -26,15 +58,25 @@ bool isJitSupported(void) {
 }
 
 void* allocateExecutableMemory(size_t size) {
+    void* ptr = NULL;
 #ifdef _WIN32
-    void* ptr = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    return ptr;
+    /* W^X: allocate read+write, then narrow to read+exec after the bytes
+     * are written. The page is recorded so freeJit() can release it. */
+    ptr = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (ptr != NULL && jitExecPageCount < JIT_EXEC_MAX) {
+        jitExecPages[jitExecPageCount++] = (LPVOID)ptr;
+    }
 #else
-    void* ptr = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC,
-                     MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    ptr = mmap(NULL, size, PROT_READ | PROT_WRITE,
+               MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
     if (ptr == MAP_FAILED) return NULL;
-    return ptr;
+    if (jitExecPageCount < JIT_EXEC_MAX) {
+        jitExecPages[jitExecPageCount].addr = ptr;
+        jitExecPages[jitExecPageCount].size = size;
+        jitExecPageCount++;
+    }
 #endif
+    return ptr;
 }
 
 void freeExecutableMemory(void* ptr, size_t size) {
@@ -44,6 +86,28 @@ void freeExecutableMemory(void* ptr, size_t size) {
     VirtualFree(ptr, 0, MEM_RELEASE);
 #else
     munmap(ptr, size);
+#endif
+}
+
+/* Narrow the most recently allocated page from RW to RX and flush the
+ * instruction cache so the CPU sees the new code. Must be called after
+ * the bytes are written and before the function is jumped to. */
+static void finalizeExecutablePage(void* ptr, size_t size) {
+    if (ptr == NULL) return;
+#ifdef _WIN32
+    DWORD oldProt = 0;
+    VirtualProtect(ptr, size, PAGE_EXECUTE_READ, &oldProt);
+    FlushInstructionCache(GetCurrentProcess(), ptr, size);
+#else
+    /* Round up to page boundary for mprotect. */
+    size_t pageSize = (size_t)sysconf(_SC_PAGESIZE);
+    if (pageSize == 0) pageSize = 4096;
+    size_t aligned = (size + pageSize - 1) & ~(pageSize - 1);
+    mprotect(ptr, aligned, PROT_READ | PROT_EXEC);
+    /* __builtin___clear_cache is the GCC/Clang portable instruction-cache
+     * flush; on x86 it is a no-op (coherent I-cache) but is required for
+     * correctness on ARM and other weakly-ordered architectures. */
+    __builtin___clear_cache((char*)ptr, (char*)ptr + size);
 #endif
 }
 
@@ -95,6 +159,7 @@ JitIntBinaryFn jitCompileBinaryOp(char op) {
     code[idx++] = 0xC3;
 #endif
 
+    finalizeExecutablePage(code, size);
     return (JitIntBinaryFn)code;
 #else
     (void)op;
@@ -108,52 +173,83 @@ JitIntLoopSumFn jitCompileLoopSum(void) {
     uint8_t* code = (uint8_t*)allocateExecutableMemory(size);
     if (code == NULL) return NULL;
 
+    /* Compute sum_{i=0..count-1}(start + i) in RAX.
+     * rax = sum accumulator
+     * rcx = i (loop counter, 0..count-1)
+     * r9  = running value, starts at `start`, incremented each iter
+     * r8  = count
+     */
     int idx = 0;
 #ifdef _WIN32
-    // Windows x64: RCX = start, RDX = count, returns RAX = sum
-    // xor rax, rax (rax = 0)
+    /* Windows x64: start=RCX, count=RDX */
+    /* xor rax, rax   sum = 0 */
     code[idx++] = 0x48; code[idx++] = 0x31; code[idx++] = 0xC0;
-    // test rdx, rdx
-    code[idx++] = 0x48; code[idx++] = 0x85; code[idx++] = 0xD2;
-    // jle end (+11 bytes)
-    code[idx++] = 0x7E; code[idx++] = 0x0B;
-
-    // loop: (idx = 8)
-    // add rax, rcx
-    code[idx++] = 0x48; code[idx++] = 0x01; code[idx++] = 0xC8;
-    // inc rcx
+    /* xor rcx, rcx   i = 0 */
+    code[idx++] = 0x48; code[idx++] = 0x31; code[idx++] = 0xC9;
+    /* mov r9, rcx   (BUG: this would zero r9, we want r9=rcx which is 0!) */
+    /* correct: r9 already = old rcx, but we just zeroed rcx. Reload from saved start. */
+    /* Instead: stash start in r9 BEFORE zeroing rcx. Reorder. */
+    /* Rewrite: do mov r9, rcx first, then zero rcx. */
+    idx = 0;
+    /* mov r9, rcx   (r9 = start) */
+    code[idx++] = 0x49; code[idx++] = 0x89; code[idx++] = 0xC9;
+    /* mov r8, rdx   (r8 = count) */
+    code[idx++] = 0x49; code[idx++] = 0x89; code[idx++] = 0xD0;
+    /* xor rax, rax  (sum = 0) */
+    code[idx++] = 0x48; code[idx++] = 0x31; code[idx++] = 0xC0;
+    /* xor rcx, rcx  (i = 0) */
+    code[idx++] = 0x48; code[idx++] = 0x31; code[idx++] = 0xC9;
+    int loopStart = idx;
+    /* cmp rcx, r8   */
+    code[idx++] = 0x4C; code[idx++] = 0x39; code[idx++] = 0xC1;
+    int jgePos = idx;
+    /* jge end (placeholder) */
+    code[idx++] = 0x7D; code[idx++] = 0x00;
+    /* add rax, r9   (sum += r9) */
+    code[idx++] = 0x4C; code[idx++] = 0x01; code[idx++] = 0xC8;
+    /* inc r9 */
+    code[idx++] = 0x49; code[idx++] = 0xFF; code[idx++] = 0xC1;
+    /* inc rcx */
     code[idx++] = 0x48; code[idx++] = 0xFF; code[idx++] = 0xC1;
-    // dec rdx
-    code[idx++] = 0x48; code[idx++] = 0xFF; code[idx++] = 0xCA;
-    // jnz loop (-11 bytes offset)
-    code[idx++] = 0x75; code[idx++] = 0xF5;
-
-    // end:
-    // ret
+    /* jmp loopStart  (rel8 = loopStart - (idx+2)) */
+    int relJmp = (int)(loopStart - (idx + 2));
+    code[idx++] = 0xEB; code[idx++] = (uint8_t)(relJmp & 0xFF);
+    /* end: patch jge */
+    int relEnd = (int)(idx - jgePos - 2);
+    code[jgePos + 1] = (uint8_t)(relEnd & 0xFF);
+    /* ret */
     code[idx++] = 0xC3;
 #else
-    // System V x64: RDI = start, RSI = count, returns RAX = sum
-    // xor rax, rax
+    /* System V x64: start=RDI, count=RSI */
+    /* mov r9, rdi  (r9 = start) */
+    code[idx++] = 0x49; code[idx++] = 0x89; code[idx++] = 0xF9;
+    /* mov r8, rsi  (r8 = count) */
+    code[idx++] = 0x49; code[idx++] = 0x89; code[idx++] = 0xF0;
+    /* xor rax, rax */
     code[idx++] = 0x48; code[idx++] = 0x31; code[idx++] = 0xC0;
-    // test rsi, rsi
-    code[idx++] = 0x48; code[idx++] = 0x85; code[idx++] = 0xF6;
-    // jle end
-    code[idx++] = 0x7E; code[idx++] = 0x0B;
-
-    // loop:
-    // add rax, rdi
-    code[idx++] = 0x48; code[idx++] = 0x01; code[idx++] = 0xF8;
-    // inc rdi
-    code[idx++] = 0x48; code[idx++] = 0xFF; code[idx++] = 0xC7;
-    // dec rsi
-    code[idx++] = 0x48; code[idx++] = 0xFF; code[idx++] = 0xCE;
-    // jnz loop
-    code[idx++] = 0x75; code[idx++] = 0xF5;
-
-    // ret
+    /* xor rcx, rcx */
+    code[idx++] = 0x48; code[idx++] = 0x31; code[idx++] = 0xC9;
+    int loopStart = idx;
+    /* cmp rcx, r8 */
+    code[idx++] = 0x4C; code[idx++] = 0x39; code[idx++] = 0xC1;
+    int jgePos = idx;
+    /* jge end */
+    code[idx++] = 0x7D; code[idx++] = 0x00;
+    /* add rax, r9 */
+    code[idx++] = 0x4C; code[idx++] = 0x01; code[idx++] = 0xC8;
+    /* inc r9 */
+    code[idx++] = 0x49; code[idx++] = 0xFF; code[idx++] = 0xC1;
+    /* inc rcx */
+    code[idx++] = 0x48; code[idx++] = 0xFF; code[idx++] = 0xC1;
+    int relJmp = (int)(loopStart - (idx + 2));
+    code[idx++] = 0xEB; code[idx++] = (uint8_t)(relJmp & 0xFF);
+    int relEnd = (int)(idx - jgePos - 2);
+    code[jgePos + 1] = (uint8_t)(relEnd & 0xFF);
+    /* ret */
     code[idx++] = 0xC3;
 #endif
 
+    finalizeExecutablePage(code, size);
     return (JitIntLoopSumFn)code;
 #else
     return NULL;

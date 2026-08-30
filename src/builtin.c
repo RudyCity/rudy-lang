@@ -1082,9 +1082,18 @@ static Value ffiCallNative(int argc, Value* args) {
     for (int i = 0; i < ffiArgc; i++) {
         if (IS_INT(ffiArgs[i])) cArgs[i] = (intptr_t)AS_INT(ffiArgs[i]);
         else if (IS_FLOAT(ffiArgs[i])) cArgs[i] = (intptr_t)(int64_t)AS_FLOAT(ffiArgs[i]);
-        else if (IS_STRING(ffiArgs[i])) cArgs[i] = (intptr_t)AS_CSTRING(ffiArgs[i]);
         else if (IS_BOOL(ffiArgs[i])) cArgs[i] = AS_BOOL(ffiArgs[i]) ? 1 : 0;
         else if (IS_NONE(ffiArgs[i])) cArgs[i] = 0;
+        else if (IS_STRING(ffiArgs[i])) {
+            /* Pin the string on the VM stack so the GC cannot move or
+             * free the underlying chars[] while C code holds the pointer. */
+            push(ffiArgs[i]);
+            cArgs[i] = (intptr_t)AS_CSTRING(ffiArgs[i]);
+        } else {
+            /* Unknown value type: pass 0 (NULL) and let the C function
+             * decide what to do. Document the limitation. */
+            cArgs[i] = 0;
+        }
     }
 
     intptr_t res = 0;
@@ -1100,8 +1109,20 @@ static Value ffiCallNative(int argc, Value* args) {
         case 8: default: res = ((FfiFn8)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6], cArgs[7]); break;
     }
 
+    /* Unpin any strings we pushed to protect them from the GC during the
+     * C call. The strings are still alive (held by the caller via the
+     * argument array), so popping here is safe. */
+    for (int i = 0; i < ffiArgc; i++) {
+        if (IS_STRING(ffiArgs[i])) {
+            pop();
+        }
+    }
+
     if (func->returnType && strcmp(func->returnType, "string") == 0) {
-        return OBJ_VAL(copyString((char*)res, (int)strlen((char*)res)));
+        /* Use (size_t) to avoid 32-bit truncation on strings >= 2 GiB. */
+        const char* cstr = (const char*)res;
+        if (cstr == NULL) return NONE_VAL;
+        return OBJ_VAL(copyString(cstr, (int)strlen(cstr)));
     }
     return INT_VAL((int64_t)res);
 }

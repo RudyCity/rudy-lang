@@ -101,6 +101,8 @@ ObjList* newList(void) {
 
 void listAppend(ObjList* list, Value value) {
     writeValueArray(&list->items, value);
+    /* C-1: barrier — record the list if old and the value is young. */
+    gcWriteBarrier((Obj*)list, value);
 }
 
 bool listPop(ObjList* list, Value* outValue) {
@@ -121,6 +123,7 @@ bool listInsert(ObjList* list, int index, Value value) {
         list->items.values[i] = list->items.values[i - 1];
     }
     list->items.values[index] = value;
+    gcWriteBarrier((Obj*)list, value);
     return true;
 }
 
@@ -211,6 +214,9 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
     entry->hash = hash;
     entry->isOccupied = true;
     entry->isTombstone = false;
+    /* C-1: barrier — dict is a container, key+value may be young. */
+    gcWriteBarrier((Obj*)dict, key);
+    gcWriteBarrier((Obj*)dict, value);
     return isNewKey;
 }
 

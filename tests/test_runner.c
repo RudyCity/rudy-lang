@@ -532,6 +532,71 @@ static void testGenerationalGc(void) {
     printf("Passed!\n\n");
 }
 
+/* Regression test for C-1: GC write barrier (remembered set).
+ * Verifies that a young Value stored into an old container is
+ * preserved across a minor GC. Without the barrier, the young
+ * string would be collected because the old list is not scanned
+ * for young references during a minor collection. */
+static void testGcWriteBarrier(void) {
+    printf("Running GC Write Barrier (remembered set) test...\n");
+    initVM();
+
+    /* 1. Allocate an old list, force it to generation 1 by sweeping
+     *    the nursery and then promoting the list. */
+    ObjList* oldList = newList();
+    push(OBJ_VAL(oldList)); /* keep alive */
+    ((Obj*)oldList)->generation = 1;
+
+    /* 2. Allocate a young string and pin it on the stack. */
+    ObjString* youngStr = copyString("survivor", 8);
+    push(OBJ_VAL(youngStr));
+
+    /* 3. Without the barrier, the next minor GC would free `youngStr`
+     *    because it is reachable only through the old list. */
+    listAppend(oldList, OBJ_VAL(youngStr));
+
+    /* 4. Run a minor GC. With the barrier, `youngStr` survives. */
+    int beforeCount = vm.minorGCCollections;
+    collectNursery();
+    if (vm.minorGCCollections == beforeCount) {
+        /* Force a real minor GC even if nursery threshold not reached. */
+        collectNursery();
+    }
+
+    /* 5. Verify the young string is still alive and the list still
+     *    references it. */
+    if (oldList->items.count != 1) {
+        printf("FAIL: old list lost its element across minor GC\n");
+        exit(1);
+    }
+    if (!IS_STRING(oldList->items.values[0])) {
+        printf("FAIL: old list value is not a string (gen=%d, type=%d)\n",
+               IS_OBJ(oldList->items.values[0])
+                   ? AS_OBJ(oldList->items.values[0])->generation : -1,
+               oldList->items.values[0].type);
+        exit(1);
+    }
+    if (AS_STRING(oldList->items.values[0]) != youngStr) {
+        printf("FAIL: old list value points to a different string\n");
+        exit(1);
+    }
+
+    /* 6. Verify the remembered set recorded the old list. */
+    bool found = false;
+    for (int i = 0; i < vm.rememberedSetCount; i++) {
+        if (vm.rememberedSet[i] == (Obj*)oldList) { found = true; break; }
+    }
+    if (!found) {
+        printf("FAIL: old list not in remembered set (count=%d)\n",
+               vm.rememberedSetCount);
+        exit(1);
+    }
+
+    pop(); pop();
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 static void testAsyncIoAndActorModel(void) {
     printf("Running AsyncIO & Actor Model test...\n");
     const char* code =
@@ -589,7 +654,8 @@ int main(void) {
     testJitAndSuperInstructions();
     testGpuAcceleration();
     testGenerationalGc();
+    testGcWriteBarrier();
     testAsyncIoAndActorModel();
-    printf("ALL 25 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 26 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

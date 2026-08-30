@@ -452,6 +452,8 @@ InterpretResult run(void) {
             case OP_SET_UPVALUE: {
                 uint8_t slot = READ_BYTE();
                 *frame->closure->upvalues[slot]->location = peek(0);
+                /* C-1: barrier — upvalue is a slot in a closure, may be young. */
+                gcWriteBarrier((Obj*)frame->closure, peek(0));
                 break;
             }
 
@@ -904,6 +906,7 @@ InterpretResult run(void) {
                 if (IS_INSTANCE(peek(1))) {
                     ObjInstance* instance = AS_INSTANCE(peek(1));
                     tableSet(&instance->fields, READ_STRING(), peek(0));
+                    gcWriteBarrier((Obj*)instance, peek(0));
                     Value value = pop();
                     pop();
                     push(value);
@@ -911,6 +914,7 @@ InterpretResult run(void) {
                 } else if (IS_MODULE(peek(1))) {
                     ObjModule* mod = AS_MODULE(peek(1));
                     tableSet(&mod->globals, READ_STRING(), peek(0));
+                    gcWriteBarrier((Obj*)mod, peek(0));
                     Value value = pop();
                     pop();
                     push(value);
@@ -1110,6 +1114,7 @@ InterpretResult run(void) {
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     list->items.values[idx] = value;
+                    gcWriteBarrier((Obj*)list, value);
                     push(value);
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
@@ -1117,8 +1122,21 @@ InterpretResult run(void) {
                     push(value);
                 } else if (IS_TENSOR(receiver)) {
                     ObjTensor* t = AS_TENSOR(receiver);
+                    if (!IS_INT(indexVal)) {
+                        runtimeError("Tensor indices must be integers.");
+                        return INTERPRET_RUNTIME_ERROR;
+                    }
+                    if (!IS_NUMBER(value)) {
+                        runtimeError("Only numbers can be assigned to tensor elements.");
+                        return INTERPRET_RUNTIME_ERROR;
+                    }
                     int64_t idx = AS_INT(indexVal);
                     if (idx < 0) idx += t->totalElements;
+                    if (idx < 0 || idx >= t->totalElements) {
+                        runtimeError("IndexError: tensor index %lld out of range [0, %lld).",
+                                     (long long)idx, (long long)t->totalElements);
+                        return INTERPRET_RUNTIME_ERROR;
+                    }
                     t->data[idx] = AS_NUMBER(value);
                     push(value);
                 } else {

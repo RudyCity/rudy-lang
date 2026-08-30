@@ -83,7 +83,11 @@ static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath
     size_t size = ftell(f);
     rewind(f);
     char* src = (char*)malloc(size + 1);
-    fread(src, 1, size, f);
+    size_t got = fread(src, 1, size, f);
+    if (got != size) {
+        fprintf(stderr, "Short read: expected %zu bytes, got %zu\n", size, got);
+        free(src); fclose(f); return 1;
+    }
     src[size] = '\0';
     fclose(f);
 
@@ -159,7 +163,11 @@ static int transpileSourceToC(const char* scriptPath, const char* outPath) {
     size_t size = ftell(f);
     rewind(f);
     char* src = (char*)malloc(size + 1);
-    fread(src, 1, size, f);
+    size_t got = fread(src, 1, size, f);
+    if (got != size) {
+        fprintf(stderr, "Short read: expected %zu bytes, got %zu\n", size, got);
+        free(src); fclose(f); return 1;
+    }
     src[size] = '\0';
     fclose(f);
 

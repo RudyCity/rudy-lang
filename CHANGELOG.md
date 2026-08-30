@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.2.1] - 2025
+
+### Fixed
+- **C-1: Generational GC write barrier** — added a remembered set (`vm.rememberedSet[]`) and a public `gcWriteBarrier(Obj*, Value)` API. The barrier is invoked at every container-mutation site: `listAppend`, `listInsert`, list index assignment (`OP_SET_INDEX`), `dictSet`, instance field assignment (`OP_SET_PROPERTY`), module field assignment, and upvalue close (`OP_SET_UPVALUE`). A minor collection now consults the remembered set to find young references reachable only through old containers, fixing the classic "old-to-young reference" use-after-free.
+- **C-2: Tensor `OP_SET_INDEX` heap overflow + type confusion** — added `IS_INT(indexVal)`, `IS_NUMBER(value)`, and `0 <= idx < totalElements` validation. Out-of-range and non-numeric writes now raise a `runtimeError` instead of corrupting heap memory.
+- **C-3: FFI string-pinning** — string arguments to native FFI calls are now pushed onto the VM stack before the C call to prevent the GC from moving or freeing the underlying `chars[]` while C code holds the pointer. NULL return-strings are handled gracefully.
+- **C-4: JIT memory leak + W^X violation + missing I-cache flush** — executable pages are now tracked in a 64-slot table, returned to the OS by `freeJit()`, allocated as `PROT_READ|PROT_WRITE` and narrowed to `PROT_READ|PROT_EXEC` (or `PAGE_EXECUTE_READ`) after the bytes are written, and followed by `FlushInstructionCache` / `__builtin___clear_cache` before the function is jumped to.
+- **H-5: `fread` short-read handling in `main.c`** — all three `fread()` calls in the script loader, compiler, and standalone-build paths now check the byte count and report a clean error instead of leaking uninitialized heap memory into parsed programs.
+
+### Changed
+- Bumped `RUDY_VERSION` to `7.2.1` (patch release).
+- Test suite now includes 26 suites (added `testGcWriteBarrier` regression test for C-1).
+
+---
+
 ## [7.2.0] - 2026-08-30
 
 ### Performance

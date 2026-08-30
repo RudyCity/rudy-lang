@@ -55,6 +55,13 @@ typedef struct {
     size_t nurseryAllocated;
     size_t nextMinorGC;
 
+    /* C-1: Remembered set for the generational GC. When an old-gen
+     * container (list, dict, instance) is mutated to point at a young
+     * object, the container is recorded here. A minor GC consults this
+     * set so it can find young references held by old containers. */
+    Obj* rememberedSet[256];
+    int  rememberedSetCount;
+
     Obj* objects;
     int grayCount;
     int grayCapacity;
@@ -85,5 +92,11 @@ Value peek(int distance);
 void raiseException(Value exception);
 void runtimeError(const char* format, ...);
 void printProfileSummary(void);
+
+/* C-1: Write barrier. Call after storing a young Value into a heap-allocated
+ * container so the generational GC can find the young reference from the
+ * old container during a minor collection. Safe to call with NULL or with
+ * a young container (no-op). */
+void gcWriteBarrier(Obj* container, Value stored);
 
 #endif // RUDY_VM_H
