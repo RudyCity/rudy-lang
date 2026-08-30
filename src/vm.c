@@ -1031,6 +1031,15 @@ InterpretResult run(void) {
             case OP_GET_INDEX: {
                 Value indexVal = pop();
                 Value receiver = pop();
+                /* v7.2.4 (C-2): re-push the receiver so the GC sees it as
+                 * a root. The indexing loop or `dictGet` can allocate
+                 * (e.g. copyString for string slicing, dictGet hashing)
+                 * which may trigger a minor collection. Without this, the
+                 * receiver (a dict in particular) is not on the VM stack
+                 * and could be reclaimed while we're still walking its
+                 * entries. We replace this with the index result at the
+                 * end (single-push contract). */
+                push(receiver);
 
                 if (IS_LIST(receiver)) {
                     if (!IS_INT(indexVal)) {
@@ -1046,7 +1055,7 @@ InterpretResult run(void) {
                                      (long long)idx, list->items.count);
                         return INTERPRET_RUNTIME_ERROR;
                     }
-                    push(list->items.values[idx]);
+                    *(vm.stackTop - 1) = list->items.values[idx];
                 } else if (IS_STRING(receiver)) {
                     if (!IS_INT(indexVal)) {
                         runtimeError("String indices must be integers.");
@@ -1060,7 +1069,7 @@ InterpretResult run(void) {
                         runtimeError("IndexError: string index out of range.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
-                    push(OBJ_VAL(copyString(&str->chars[idx], 1)));
+                    *(vm.stackTop - 1) = OBJ_VAL(copyString(&str->chars[idx], 1));
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
                     Value outVal;
@@ -1073,7 +1082,7 @@ InterpretResult run(void) {
                         for (int di = 0; di < dict->capacity; di++) {
                             if (!IS_NONE(dict->entries[di].key)) {
                                 if (pos == nth) {
-                                    push(dict->entries[di].key);
+                                    *(vm.stackTop - 1) = dict->entries[di].key;
                                     found = true;
                                     break;
                                 }
@@ -1090,7 +1099,7 @@ InterpretResult run(void) {
                         free(kStr);
                         return INTERPRET_RUNTIME_ERROR;
                     } else {
-                        push(outVal);
+                        *(vm.stackTop - 1) = outVal;
                     }
                 } else if (IS_TENSOR(receiver)) {
                     ObjTensor* t = AS_TENSOR(receiver);
@@ -1100,7 +1109,7 @@ InterpretResult run(void) {
                         runtimeError("IndexError: tensor index out of bounds.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
-                    push(FLOAT_VAL(t->data[idx]));
+                    *(vm.stackTop - 1) = FLOAT_VAL(t->data[idx]);
                 } else {
                     runtimeError("Object is not subscriptable.");
                     return INTERPRET_RUNTIME_ERROR;
@@ -1112,6 +1121,17 @@ InterpretResult run(void) {
                 Value value = pop();
                 Value indexVal = pop();
                 Value receiver = pop();
+                /* v7.2.4 (C-2): re-push both the value and the receiver
+                 * to GC-root them before list-element write or dictSet.
+                 * Both ops can allocate and trigger a minor collection.
+                 * After the mutation, the receiver is dropped and the
+                 * value stays on top, preserving the pre-fix contract
+                 * (3 pops, 1 push → net -2). Pushing value first means
+                 * it ends up below the receiver on the stack, so the
+                 * trailing `pop()` removes the receiver and leaves the
+                 * value at the top. */
+                push(value);
+                push(receiver);
 
                 if (IS_LIST(receiver)) {
                     if (!IS_INT(indexVal)) {
@@ -1128,11 +1148,9 @@ InterpretResult run(void) {
                     }
                     list->items.values[idx] = value;
                     gcWriteBarrier((Obj*)list, value);
-                    push(value);
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
                     dictSet(dict, indexVal, value);
-                    push(value);
                 } else if (IS_TENSOR(receiver)) {
                     ObjTensor* t = AS_TENSOR(receiver);
                     if (!IS_INT(indexVal)) {
@@ -1151,11 +1169,13 @@ InterpretResult run(void) {
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     t->data[idx] = AS_NUMBER(value);
-                    push(value);
                 } else {
                     runtimeError("Object does not support item assignment.");
                     return INTERPRET_RUNTIME_ERROR;
                 }
+                /* v7.2.4 (C-2): drop the receiver. The value, just
+                 * below it, is now the stack top. */
+                (void)pop();
                 break;
             }
 

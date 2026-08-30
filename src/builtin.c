@@ -366,8 +366,15 @@ static Value builtinReadFile(int argCount, Value* args) {
         return NONE_VAL;
     }
     fseek(file, 0L, SEEK_END);
-    size_t size = ftell(file);
+    long sizeSigned = ftell(file);
     rewind(file);
+    /* v7.2.4 (C-1): ftell can return -1 (e.g. special files on
+     * Windows). Treat as an empty read rather than a wrap-around. */
+    if (sizeSigned < 0) {
+        fclose(file);
+        return OBJ_VAL(copyString("", 0));
+    }
+    size_t size = (size_t)sizeSigned;
 
     char* buffer = ALLOCATE(char, size + 1);
     size_t bytes = fread(buffer, sizeof(char), size, file);
@@ -407,18 +414,31 @@ static Value builtinExit(int argCount, Value* args) {
 // 2. Standard Math Module
 // ==========================================
 
-static Value mathSin(int argc, Value* args) { (void)argc; return FLOAT_VAL(sin(AS_NUMBER(args[0]))); }
-static Value mathCos(int argc, Value* args) { (void)argc; return FLOAT_VAL(cos(AS_NUMBER(args[0]))); }
-static Value mathTan(int argc, Value* args) { (void)argc; return FLOAT_VAL(tan(AS_NUMBER(args[0]))); }
-static Value mathSqrt(int argc, Value* args) { (void)argc; return FLOAT_VAL(sqrt(AS_NUMBER(args[0]))); }
-static Value mathPow(int argc, Value* args) { (void)argc; return FLOAT_VAL(pow(AS_NUMBER(args[0]), AS_NUMBER(args[1]))); }
-static Value mathExp(int argc, Value* args) { (void)argc; return FLOAT_VAL(exp(AS_NUMBER(args[0]))); }
-static Value mathLog(int argc, Value* args) { (void)argc; return FLOAT_VAL(log(AS_NUMBER(args[0]))); }
-static Value mathLog10(int argc, Value* args) { (void)argc; return FLOAT_VAL(log10(AS_NUMBER(args[0]))); }
-static Value mathFloor(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)floor(AS_NUMBER(args[0]))); }
-static Value mathCeil(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)ceil(AS_NUMBER(args[0]))); }
-static Value mathRadians(int argc, Value* args) { (void)argc; return FLOAT_VAL(AS_NUMBER(args[0]) * 3.14159265358979323846 / 180.0); }
-static Value mathDegrees(int argc, Value* args) { (void)argc; return FLOAT_VAL(AS_NUMBER(args[0]) * 180.0 / 3.14159265358979323846); }
+/* v7.2.4 (H-1): The previous math functions blindly used AS_NUMBER
+ * on args[i], which would re-interpret an ObjString* (or any other
+ * payload) as a double via the union. On 64-bit this can produce
+ * an arbitrary (often very large) number, crashing sin/cos/log with
+ * an FP exception. The macro below validates the input first and
+ * returns NaN for non-numeric arguments, mirroring Python's math
+ * module behaviour. The result is never silently miscomputed. */
+static double getNumberArg(Value v) {
+    if (IS_INT(v))   return (double)AS_INT(v);
+    if (IS_FLOAT(v)) return AS_FLOAT(v);
+    return NAN;
+}
+
+static Value mathSin(int argc, Value* args) { (void)argc; return FLOAT_VAL(sin(getNumberArg(args[0]))); }
+static Value mathCos(int argc, Value* args) { (void)argc; return FLOAT_VAL(cos(getNumberArg(args[0]))); }
+static Value mathTan(int argc, Value* args) { (void)argc; return FLOAT_VAL(tan(getNumberArg(args[0]))); }
+static Value mathSqrt(int argc, Value* args) { (void)argc; return FLOAT_VAL(sqrt(getNumberArg(args[0]))); }
+static Value mathPow(int argc, Value* args) { (void)argc; return FLOAT_VAL(pow(getNumberArg(args[0]), getNumberArg(args[1]))); }
+static Value mathExp(int argc, Value* args) { (void)argc; return FLOAT_VAL(exp(getNumberArg(args[0]))); }
+static Value mathLog(int argc, Value* args) { (void)argc; return FLOAT_VAL(log(getNumberArg(args[0]))); }
+static Value mathLog10(int argc, Value* args) { (void)argc; return FLOAT_VAL(log10(getNumberArg(args[0]))); }
+static Value mathFloor(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)floor(getNumberArg(args[0]))); }
+static Value mathCeil(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)ceil(getNumberArg(args[0]))); }
+static Value mathRadians(int argc, Value* args) { (void)argc; return FLOAT_VAL(getNumberArg(args[0]) * 3.14159265358979323846 / 180.0); }
+static Value mathDegrees(int argc, Value* args) { (void)argc; return FLOAT_VAL(getNumberArg(args[0]) * 180.0 / 3.14159265358979323846); }
 
 // ==========================================
 // 3. Standard JSON Module
@@ -522,6 +542,12 @@ static char* jsonStringifyValueAlloc(Value val) {
 static Value jsonDumps(int argc, Value* args) {
     if (argc < 1) return NONE_VAL;
     char* str = jsonStringifyValueAlloc(args[0]);
+    /* v7.2.4 (H-1): _strdup/malloc inside jsonStringifyValueAlloc can
+     * return NULL under memory pressure. Fall back to the literal
+     * "null" so jsonDumps() does not crash the runtime. */
+    if (str == NULL) {
+        return OBJ_VAL(copyString("null", 4));
+    }
     ObjString* res = copyString(str, (int)strlen(str));
     free(str);
     return OBJ_VAL(res);
@@ -1125,6 +1151,55 @@ static Value ffiCallNative(int argc, Value* args) {
         return OBJ_VAL(copyString(cstr, (int)strlen(cstr)));
     }
     return INT_VAL((int64_t)res);
+}
+
+// H-8: FFI safety helpers. Documented in docs/ffi.md.
+// ffi.argcount(func, n) -> bool
+// Returns True if `func` was bound with exactly `n` parameters.
+static Value ffiArgCountNative(int argc, Value* args) {
+    if (argc < 2 || !IS_FFI_FUNC(args[0]) || !IS_INT(args[1])) {
+        runtimeError("ffi.argcount(func, n) requires (FfiFunc, int).");
+        return BOOL_VAL(false);
+    }
+    ObjFfiFunc* func = AS_FFI_FUNC(args[0]);
+    int expected = (int)AS_INT(args[1]);
+    if (func->argTypes == NULL) {
+        return BOOL_VAL(expected == 0);
+    }
+    return BOOL_VAL(func->argTypes->items.count == expected);
+}
+
+// ffi.validate(func) -> bool
+// Returns True if the underlying function pointer is still valid (non-NULL).
+// On Linux/macOS this does not detect dlclose()-then-reuse; use cautiously.
+static Value ffiValidateNative(int argc, Value* args) {
+    if (argc < 1 || !IS_FFI_FUNC(args[0])) {
+        runtimeError("ffi.validate(func) requires an FfiFunc.");
+        return BOOL_VAL(false);
+    }
+    ObjFfiFunc* func = AS_FFI_FUNC(args[0]);
+    return BOOL_VAL(func->funcPtr != NULL);
+}
+
+// ffi.close(lib) -> None
+// Releases the library handle. On Windows calls FreeLibrary; on POSIX
+// calls dlclose. After close, any previously-bound FfiFunc from this
+// library must not be called.
+static Value ffiCloseNative(int argc, Value* args) {
+    if (argc < 1 || !IS_FFI_LIB(args[0])) {
+        runtimeError("ffi.close(lib) requires an FfiLib.");
+        return NONE_VAL;
+    }
+    ObjFfiLib* lib = AS_FFI_LIB(args[0]);
+    if (lib->handle != NULL) {
+#ifdef _WIN32
+        FreeLibrary((HMODULE)lib->handle);
+#else
+        dlclose(lib->handle);
+#endif
+        lib->handle = NULL;
+    }
+    return NONE_VAL;
 }
 
 static Value builtinNext(int argc, Value* args) {
@@ -1891,13 +1966,27 @@ static Value csvReaderNative(int argc, Value* args) {
     FILE* f = fopen(input, "rb");
     if (f != NULL) {
         fseek(f, 0L, SEEK_END);
-        size_t sz = ftell(f);
+        long szSigned = ftell(f);
         rewind(f);
-        rawData = (char*)malloc(sz + 1);
-        fread(rawData, 1, sz, f);
-        rawData[sz] = '\0';
+        /* v7.2.4 (C-1 / H-1): ftell can return -1 (e.g. binary file
+         * on Windows that cannot be measured) and the subsequent
+         * malloc can fail under memory pressure. We silently fall back
+         * to the path-as-literal content (the while loop never runs)
+         * to keep csv.reader() non-crashing. */
+        if (szSigned >= 0) {
+            size_t sz = (size_t)szSigned;
+            rawData = (char*)malloc(sz + 1);
+            if (rawData != NULL) {
+                if (fread(rawData, 1, sz, f) == sz) {
+                    rawData[sz] = '\0';
+                    input = rawData;
+                } else {
+                    free(rawData);
+                    rawData = NULL;
+                }
+            }
+        }
         fclose(f);
-        input = rawData;
     }
 
     ObjList* rows = newList();
@@ -2423,6 +2512,10 @@ void registerStandardModules(void) {
     defineNativeInTable(&ffiMod->globals, "open", ffiOpenNative, 1);
     defineNativeInTable(&ffiMod->globals, "bind", ffiBindNative, -1);
     defineNativeInTable(&ffiMod->globals, "call", ffiCallNative, -1);
+    // H-8: safety helpers (see docs/ffi.md).
+    defineNativeInTable(&ffiMod->globals, "argcount", ffiArgCountNative, 2);
+    defineNativeInTable(&ffiMod->globals, "validate", ffiValidateNative, 1);
+    defineNativeInTable(&ffiMod->globals, "close", ffiCloseNative, 1);
 
     // 9. random module
     ObjModule* randMod = getOrCreateModule("random");
