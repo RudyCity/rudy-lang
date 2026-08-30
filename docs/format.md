@@ -64,6 +64,36 @@ The formatter enforces the following style:
 * **100-character soft cap.** Lines longer than 100 characters are
   left as-is. Future versions may add line-wrapping.
 
+## Comments
+
+Line comments (`# ...`) are preserved verbatim. The formatter does
+not reflow, rewrap, or otherwise modify the text inside a comment.
+A `#` comment line is treated as a complete logical line and is
+re-emitted at the current indent level:
+
+```rudy
+# Top-level comment
+def f(x):
+    # inside the body — preserved with the correct indent
+    return x + 1  # trailing comment on the same line
+```
+
+Trailing comments on a code line are also preserved. The
+formatter always inserts exactly one space between the previous
+token and the `#`, so the surrounding code remains
+single-spaced even if the source had extra spaces:
+
+| Source | Formatted |
+|--------|-----------|
+| `x=1  # foo` | `x = 1 # foo` |
+| `def g(x):  # docstring-ish`<br>`    return x` | `def g(x): # docstring-ish`<br>`    return x` |
+
+**Idempotence.** Running the formatter on a file that already
+contains comments is a no-op for the comment text:
+`rudyFormat(rudyFormat(x))` is byte-identical to `rudyFormat(x)`
+for any well-formed Rudy source, including files that contain
+comments. The test suite asserts this property explicitly.
+
 ## Idempotency
 
 The formatter is **idempotent**: `rudyFormat(rudyFormat(x))` is
@@ -74,11 +104,6 @@ fail.
 
 ## Limitations
 
-* **Comments are not preserved.** The current lexer silently skips
-  comments, so the formatter cannot re-emit them. A future version
-  of the lexer will emit `TOKEN_COMMENT`, and the formatter will be
-  updated to preserve comments. See `CHANGELOG.md` for the
-  tracking entry.
 * **No line wrapping.** Long lines stay long. The 100-character cap
   is informational only.
 * **No reflow.** The formatter preserves the user's line breaks.

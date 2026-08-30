@@ -252,6 +252,12 @@ if the install directory isn't already on PATH.
 .\build\Release\rudy.exe format -i examples\30_unformatted.rdy       # in place
 .\build\Release\rudy.exe format --check src/main.rdy                # CI-friendly
 ```
+
+The formatter preserves `#` line comments verbatim (top-level,
+indented, and inline trailing) and is idempotent:
+`rudyFormat(rudyFormat(x)) == rudyFormat(x)` for any well-formed
+Rudy source.
+
 See [`docs/format.md`](docs/format.md) for the full reference.
 
 ### 7. Running Automated Unit Tests

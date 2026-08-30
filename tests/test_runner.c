@@ -1472,6 +1472,53 @@ static void testFormat(void) {
     ASSERT_FORMATS_TO("if x>0:", "if x > 0:\n");
     ASSERT_FORMATS_TO("if x<0 and y>0:", "if x < 0 and y > 0:\n");
 
+    /* === v7.7.0: comment preservation === */
+    /* 11. Top-level line comment is preserved verbatim. */
+    ASSERT_FORMATS_TO(
+        "# hello\nx = 1\n",
+        "# hello\nx = 1\n");
+
+    /* 12. Inline trailing comment is preserved with exactly one
+     *     space between the previous token and the `#`. */
+    ASSERT_FORMATS_TO(
+        "x=1  # foo\ny=2\n",
+        "x = 1 # foo\ny = 2\n");
+
+    /* 13. Comment inside a function body is indented at the
+     *     same level as the surrounding code. */
+    ASSERT_FORMATS_TO(
+        "def f():\n    # impl\n    return 1\n",
+        "def f():\n    # impl\n    return 1\n");
+
+    /* 14. Inline comment after a def header is preserved. */
+    ASSERT_FORMATS_TO(
+        "def g(x):  # docstring-ish\n    return x\n",
+        "def g(x): # docstring-ish\n    return x\n");
+
+    /* 15. Multiple consecutive comment lines are preserved
+     *     without being merged. Idempotence check: formatting
+     *     a comment-only file twice should yield the same
+     *     result as formatting it once. */
+    ASSERT_FORMATS_TO(
+        "# a\n# b\n# c\nx=1\n",
+        "# a\n# b\n# c\nx = 1\n");
+    {
+        const char* input = "# a\n# b\n# c\nx = 1\n";
+        char* out1 = rudyFormat(input);
+        char* out2 = rudyFormat(out1);
+        if (out1 == NULL || out2 == NULL) {
+            printf("FAIL: rudyFormat returned NULL during idempotence check\n");
+            exit(1);
+        }
+        if (strcmp(out1, out2) != 0) {
+            printf("FAIL: comment format is not idempotent\n  pass 1: <<<%s>>>\n  pass 2: <<<%s>>>\n",
+                   out1, out2);
+            exit(1);
+        }
+        free(out1);
+        free(out2);
+    }
+
     #undef ASSERT_FORMATS_TO
     printf("Passed!\n\n");
 }

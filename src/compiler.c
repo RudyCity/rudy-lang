@@ -1119,6 +1119,7 @@ ParseRule rules[] = {
     [TOKEN_DEDENT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_COMMENT]       = {NULL,     NULL,   PREC_NONE},  // v7.7.0: never seen by compiler (emitComments=false)
 };
 
 static ParseRule* getRule(TokenType type) {

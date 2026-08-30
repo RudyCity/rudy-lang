@@ -290,14 +290,53 @@ static void emitToken(FmtState* s, const Token* t) {
     s->hasPrev = true;
 }
 
+/* v7.7.0: re-emit a `#` line comment at the current cursor.
+ *
+ * Comments are passed through verbatim: we copy the original
+ * bytes (start[0..length]) from the source into the output
+ * buffer. No rewrapping, no reflow. Trailing whitespace inside
+ * the comment is preserved so that reformatting is idempotent
+ * (format(format(x)) == format(x)) for any input that already
+ * had its comments collapsed to no trailing whitespace.
+ *
+ * If the comment is followed by a NEWLINE token (the normal
+ * case for a `# ... \n` line comment), we treat the comment as
+ * a complete logical line and let the main loop emit the
+ * newline as part of its line-end normalization. If, however,
+ * the next token is something other than NEWLINE (e.g. an
+ * inline comment like `x = 1  # foo` followed immediately by
+ * another token on the same source line), we emit a single
+ * space so the next token does not visually fuse with the
+ * comment text. The main loop's "needs a space" predicate
+ * (which inspects prev/next token pairs) already handles this
+ * case correctly, so we only need to write the comment bytes
+ * themselves here. */
 static void emitComment(FmtState* s, const Token* t) {
-    /* Reserved for future use. The current lexer does not emit
-     * comment tokens, so this function is unreachable. Kept
-     * here so a future change to the lexer (to emit
-     * TOKEN_COMMENT) only needs a one-line hook in the main
-     * loop. */
-    (void)s;
-    (void)t;
+    if (t->length <= 0) return;
+    /* If we are at the start of a line, indent first so the
+     * comment aligns with the surrounding code. Otherwise
+     * (inline trailing comment) we are guaranteed to need a
+     * single space between the previous token and the `#`
+     * because the caller (main loop) only routes an inline
+     * comment to emitComment when it is separated by at
+     * least one whitespace character in the source — and the
+     * caller has already collapsed any multi-space run into
+     * a single space (see needSpaceBefore handling for
+     * emitToken). */
+    if (s->atLineStart) {
+        for (int i = 0; i < s->indentLevel; i++) {
+            outPutN(&s->out, "    ", 4);
+        }
+    } else {
+        outPut(&s->out, ' ');
+    }
+    /* Copy the comment bytes verbatim. */
+    outPutN(&s->out, t->start, (size_t)t->length);
+    /* A comment always ends a logical line in Rudy. Mark the
+     * formatter as no longer at-line-start so the next token
+     * (which will be NEWLINE, or EOF) is treated normally by
+     * the line-end normalizer. */
+    s->atLineStart = false;
 }
 
 /* === Main entry point === */
@@ -305,7 +344,7 @@ static void emitComment(FmtState* s, const Token* t) {
 char* rudyFormat(const char* source) {
     if (source == NULL) return NULL;
 
-    initLexer(source);
+    initLexerForFormat(source);  // v7.7.0: emit TOKEN_COMMENT
 
     FmtState s;
     outInit(&s.out);
@@ -361,12 +400,37 @@ char* rudyFormat(const char* source) {
             if (s.parenDepth > 0) s.parenDepth--;
         }
 
-        /* Comments.
-         * NOTE: The current lexer silently skips comments, so
-         * the formatter cannot preserve them. v1 of the
-         * formatter DROPS comments. This is a known limitation
-         * documented in docs/format.md and will be fixed in a
-         * future version. */
+        /* v7.7.0: Comments are now preserved. The lexer emits
+         * a TOKEN_COMMENT (because we called
+         * initLexerForFormat above) and we re-emit the comment
+         * bytes verbatim. emitComment() handles indentation
+         * (if we are at the start of a line) and copies the
+         * original text. We do NOT call emitToken() because
+         * that would re-emit the comment using its literal
+         * form, which is wrong (a comment is not a string
+         * literal).
+         *
+         * Line comments are always line-terminated in Rudy, so
+         * after re-emitting the comment we also re-emit a
+         * newline. The lexer does NOT emit a separate
+         * TOKEN_NEWLINE for a comment-only line (it would be
+         * swallowed by the atLineStart loop), so we have to
+         * do it here. */
+        if (t.type == TOKEN_COMMENT) {
+            emitComment(&s, &t);
+            s.hasPrev = true;
+            s.prev = t;
+            /* Always terminate with a newline. This matches
+             * the v1 behavior where a comment's trailing
+             * newline was implicit. The main loop's
+             * "lastWasNewline" flag will be set so the next
+             * token starts cleanly at column 1 of the next
+             * line. */
+            if (!s.atLineStart) {
+                emitNewline(&s);
+            }
+            continue;
+        }
 
         /* Regular token. */
         emitToken(&s, &t);

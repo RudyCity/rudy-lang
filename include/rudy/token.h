@@ -38,7 +38,8 @@ typedef enum {
 
     // Special tokens
     TOKEN_ERROR,
-    TOKEN_EOF
+    TOKEN_EOF,
+    TOKEN_COMMENT  // `# ... \n` (v7.7.0; emitted only when lexer.emitComments is true)
 } TokenType;
 
 typedef struct {

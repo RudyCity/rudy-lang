@@ -19,11 +19,20 @@ typedef struct {
     int parenDepth;
     bool atLineStart;
     bool hadNewline;
+
+    // v7.7.0: when true, `# ... \n` line comments are emitted
+    // as TOKEN_COMMENT instead of being silently skipped. The
+    // default is false (compiler/VM behavior unchanged).
+    bool emitComments;
 } Lexer;
 
 extern Lexer lexer;
 
 void initLexer(const char* source);
+// v7.7.0: identical to initLexer but turns on comment emission.
+// Used only by `rudy format`; the compiler and VM still use
+// initLexer() and see no behavioral change.
+void initLexerForFormat(const char* source);
 Token scanToken(void);
 
 #endif // RUDY_LEXER_H

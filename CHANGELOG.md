@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.7.0] - 2025
+
+### Added
+- **`rudy format` now preserves comments** (`src/format.c`,
+  `src/lexer.c`, `include/rudy/lexer.h`, `include/rudy/token.h`).
+  - New `TOKEN_COMMENT` token type in `include/rudy/token.h`.
+  - New `bool emitComments` field on the `Lexer` struct in
+    `include/rudy/lexer.h`. When `true`, the lexer's two
+    `case '#':` sites (the atLineStart loop and the main
+    switch) emit a `TOKEN_COMMENT` whose `start`/`length`
+    fields span the original `# ...` bytes. When `false` (the
+    default), the lexer skips comments exactly as before —
+    every other subsystem (compiler, REPL, script runner) is
+    unaffected.
+  - New `initLexerForFormat()` entry point in
+    `include/rudy/lexer.h` that initializes the lexer with
+    `emitComments = true`. The original `initLexer()` keeps
+    its previous behavior (`emitComments = false`).
+  - The formatter (`src/format.c::rudyFormat`) now calls
+    `initLexerForFormat()` instead of `initLexer()`, so its
+    scanner sees comment tokens. The main dispatch loop
+    recognizes `TOKEN_COMMENT` and routes it to a new
+    `emitComment()` helper that copies the original bytes
+    verbatim into the output buffer at the current indent
+    level. Line comments are still always line-terminated, so
+    `emitComment()` is followed by an `emitNewline()`.
+  - The lexer also emits `TOKEN_INDENT` / `TOKEN_DEDENT`
+    before a `TOKEN_COMMENT` whose line is indented
+    differently from the surrounding code, so the formatter
+    can preserve the correct column for comments inside
+    indented blocks (e.g. comments inside a function body).
+
+### Fixed
+- **`rudy format` no longer drops comments.** This was the
+  most-requested follow-up from v7.6.0 (the original release
+  notes explicitly flagged it as a known limitation). The
+  formatter now passes the comment text through unchanged,
+  including:
+  - top-level `#`-comments at column 0,
+  - indented `#`-comments inside function/class bodies,
+  - inline trailing comments after code tokens
+    (`x = 1 # foo`).
+  The comment text itself is never modified — no reflow, no
+  rewrap, no trailing-whitespace trimming. The formatter
+  inserts exactly one space between the preceding token and
+  the `#` on a trailing comment, matching the surrounding
+  style.
+
+### Tests
+- `tests/test_runner.c::testFormat` extended with five new
+  cases (11–15) that exercise comment preservation:
+  - top-level comment (`# hello\nx = 1\n`),
+  - inline trailing comment (`x=1  # foo\ny=2\n`),
+  - comment inside a def body, with correct indentation,
+  - inline comment after a def header
+    (`def g(x):  # docstring-ish\n...`),
+  - multiple consecutive `#` lines plus an explicit
+    idempotence check
+    (`rudyFormat(rudyFormat(input)) == rudyFormat(input)`).
+  The full 38-suite regression suite plus the new comment
+  tests all pass.
+
+### Documentation
+- `docs/format.md` updated: removed the "Comments are not
+  preserved" limitation entry, added a new "Comments" section
+  that documents the new behavior, the idempotence guarantee,
+  and shows before/after examples for top-level, indented,
+  and trailing comments.
+
+---
+
 ## [7.6.0] - 2025
 
 ### Added

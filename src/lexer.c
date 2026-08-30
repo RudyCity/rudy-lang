@@ -97,6 +97,12 @@ void initLexer(const char* source) {
     lexer.parenDepth = 0;
     lexer.atLineStart = true;
     lexer.hadNewline = false;
+    lexer.emitComments = false;  // v7.7.0: default off
+}
+
+void initLexerForFormat(const char* source) {
+    initLexer(source);
+    lexer.emitComments = true;  // v7.7.0: rudy format only
 }
 
 static bool isAtEnd(void) {
@@ -370,6 +376,80 @@ Token scanToken(void) {
         if (*p == '\r' || *p == '\n' || *p == '#') {
             lexer.current = p;
             if (*lexer.current == '#') {
+                // v7.7.0: optionally emit a TOKEN_COMMENT instead of skipping.
+                if (lexer.emitComments) {
+                    /* We are about to emit a single token for
+                     * the line (either INDENT, DEDENT, or
+                     * COMMENT). Mark `atLineStart = false` so
+                     * the next call to scanToken() does NOT
+                     * re-enter this `while (atLineStart)` block
+                     * — otherwise it would see the same `#`
+                     * byte and re-emit a DEDENT (because
+                     * `indentCol` would be 0 on the second
+                     * pass, smaller than the level we just
+                     * pushed). */
+                    lexer.atLineStart = false;
+                    /* For a comment-only line we still want
+                     * the formatter to see the right indent
+                     * level. Compute the indent column and,
+                     * if it differs from the current stack
+                     * top, emit an INDENT or DEDENT token
+                     * first. This mirrors the code-path for
+                     * non-comment lines below (line ~435+).
+                     *
+                     * Note: `indentCol` was already computed
+                     * in the surrounding `while (lexer.atLineStart)`
+                     * loop. We re-use it here. */
+                    int currentIndent = lexer.indentStack[lexer.indentCount - 1];
+                    if (indentCol > currentIndent) {
+                        if (lexer.indentCount >= MAX_INDENT_LEVELS) {
+                            return errorToken("Too many indentation levels.");
+                        }
+                        lexer.indentStack[lexer.indentCount++] = indentCol;
+                        Token tok;
+                        tok.type = TOKEN_INDENT;
+                        tok.start = lexer.current;
+                        tok.length = 0;
+                        tok.line = lexer.line;
+                        tok.column = lexer.column;
+                        return tok;
+                    } else if (indentCol < currentIndent) {
+                        int targetIdx = -1;
+                        for (int i = lexer.indentCount - 1; i >= 0; i--) {
+                            if (lexer.indentStack[i] == indentCol) {
+                                targetIdx = i;
+                                break;
+                            }
+                        }
+                        if (targetIdx == -1) {
+                            return errorToken("IndentationError: unindent does not match any outer indentation level.");
+                        }
+                        int dedentCount = (lexer.indentCount - 1) - targetIdx;
+                        lexer.indentCount = targetIdx + 1;
+                        lexer.pendingDedents = dedentCount - 1;
+                        Token tok;
+                        tok.type = TOKEN_DEDENT;
+                        tok.start = lexer.current;
+                        tok.length = 0;
+                        tok.line = lexer.line;
+                        tok.column = lexer.column;
+                        return tok;
+                    }
+                    /* indentCol == currentIndent: no indent
+                     * change needed; fall through and emit
+                     * the COMMENT token below. */
+                    const char* commentStart = p;
+                    while (*lexer.current != '\n' && *lexer.current != '\0') {
+                        lexer.current++;
+                    }
+                    Token t;
+                    t.type = TOKEN_COMMENT;
+                    t.start = commentStart;
+                    t.length = (int)(lexer.current - commentStart);
+                    t.line = lexer.line;
+                    t.column = lexer.column;
+                    return t;
+                }
                 while (*lexer.current != '\n' && *lexer.current != '\0') {
                     lexer.current++;
                 }
@@ -470,6 +550,23 @@ Token scanToken(void) {
                 break;
 
             case '#':
+                // v7.7.0: optionally emit a TOKEN_COMMENT instead of skipping.
+                if (lexer.emitComments) {
+                    /* advance() already consumed the `#`, so
+                     * `lexer.current` points one past it. The
+                     * comment range is [lexer.current, end-of-line).
+                     * We rewind `t.start` by 1 to include the
+                     * `#` itself. */
+                    Token t;
+                    t.type = TOKEN_COMMENT;
+                    t.start = lexer.current - 1;  // points at the `#`
+                    /* advance until we see the newline (or EOF) */
+                    while (peek() != '\n' && !isAtEnd()) advance();
+                    t.length = (int)(lexer.current - t.start);
+                    t.line = lexer.line;
+                    t.column = lexer.column - t.length;
+                    return t;
+                }
                 while (peek() != '\n' && !isAtEnd()) advance();
                 break;
 
