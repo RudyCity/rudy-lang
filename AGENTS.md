@@ -4,6 +4,28 @@ This document establishes the mandatory architectural standards, engineering bes
 
 ---
 
+## 📚 0. Rudy Skills (auto-loadable references)
+
+Six specialized skills cover Rudy from end to end. Load them with
+`get_skills(query)` (or `use_skill(name)`) before writing or
+reviewing Rudy code. Each skill's `description:` field tells the
+agent system when to route to it.
+
+| Skill | When to use |
+|---|---|
+| `rudy-syntax-fundamentals` | Core syntax, types, control flow, OOP, comprehensions, match/case, lambdas, decorators, with-statements, multi-assignment. |
+| `rudy-concurrency` | `asyncio` coroutines, lock-free isolated `actor` model, OS-level `threading`, sockets, HTTP. |
+| `rudy-perf-engineering` | JIT, GPU, tensor, super-instructions, generational GC, `--profile` output. |
+| `rudy-stdlib` | Module-by-module API for math, json, os, sys, time, random, hashlib, sqlite3, re, base64, csv, socket, http, plus built-in functions. |
+| `rudy-tooling` | `rudy run` / `build` / `transpile` / `format` / `pkg` / `rdb --debug` / `--profile` / REPL / project layout / CMake. |
+| `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
+
+All six skills live under `.agents/skills/<name>/SKILL.md`. They
+are validated against `examples/*.rdy` so any code block in a
+skill is real, runnable Rudy v7.7.0.
+
+---
+
 ## 🎯 1. Core Engineering Principles
 
 Every contribution to RudyLang must adhere to these four foundational pillars:

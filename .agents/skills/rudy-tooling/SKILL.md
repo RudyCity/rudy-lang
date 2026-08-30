@@ -1,0 +1,347 @@
+---
+name: rudy-tooling
+description: Rudy (RudyLang) build, packaging, and developer tooling reference - rudy run, build (standalone executable bundler), transpile (AOT to C11 / WASM), format (auto-formatter with v7.7.0 comment preservation), pkg (package manager: init, install, list), rdb-style --debug (interactive debugger with breakpoints, step, inspect), --profile (GC + perf stats), -c bytecode cache (.rdyc), interactive REPL, and the rudy_modules/ + rudy_packages/ layout. Use when invoking the rudy CLI, setting up a new project, bundling a release, transpiling to native/WASM, debugging, or profiling Rudy code. Do NOT use for: core syntax (use rudy-syntax-fundamentals), async/threading/actor (use rudy-concurrency), stdlib APIs (use rudy-stdlib), performance/JIT/GPU tuning (use rudy-perf-engineering), or compiler/VM internals (use rudy-internals).
+---
+
+# Rudy Tooling
+
+Reference for the Rudy (RudyLang v7.7.0) command-line interface, build
+system, package manager, debugger, profiler, and REPL. This skill is
+about *running* Rudy — not writing it. For language syntax, see
+`rudy-syntax-fundamentals`. For module APIs, see `rudy-stdlib`.
+
+## 1. The `rudy` CLI at a glance
+
+The `rudy` binary is the single entry point. Every operation is a
+subcommand or flag. Run `rudy --help` to print this list (also in
+`src/main.c::printHelp`):
+
+```
+Usage: rudy [options] [script [args]]
+
+  -e <code>                     Execute the given code directly
+  --profile <file.rdy>          Run script and print execution profile summary
+  --debug <file.rdy>            Run script in interactive debugger mode
+  -c <file.rdy>                 Compile script to bytecode file (.rdyc)
+  build <file.rdy> -o <app.exe> Build self-contained standalone executable (.exe)
+  transpile <file.rdy> -o <out.c>  Transpile Rudy to standalone ANSI C / WASM
+  format <file.rdy>             Auto-format file to stdout (v7.6.0+)
+  format -i <file.rdy>          Auto-format in place
+  format <file.rdy> -o <out>    Write to a different file
+  format --check <file.rdy>     Exit 0 if already formatted, 1 otherwise
+  format -                      Read from stdin, write to stdout
+  pkg init [name]               Initialize a new rudy_package.json manifest
+  pkg list                      List installed packages in rudy_modules/
+  pkg install <name>            Install a package into rudy_modules/
+  -v, --version                 Display Rudy version
+  -h, --help                    Display this help message
+  <script.rdy>                  Execute script file
+  (no args)                     Start interactive REPL
+```
+
+## 2. Running a script
+
+```powershell
+# run a .rdy file
+.\build\Release\rudy.exe examples\01_hello.rdy
+
+# pass CLI args to the script (accessible via sys.argv)
+.\build\Release\rudy.exe my_app.rdy arg1 arg2
+
+# inline code
+.\build\Release\rudy.exe -e "print(2 + 2)"
+
+# REPL (interactive shell)
+.\build\Release\rudy.exe
+```
+
+The REPL has readline-like history and works the same on Windows
+(builtin consolehandler) and POSIX (readline). Multi-line input is
+detected from the indentation level.
+
+## 3. `rudy format` (v7.6.0+, comment-preserving v7.7.0+)
+
+```powershell
+# to stdout
+.\build\Release\rudy.exe format src\main.rdy
+
+# in place
+.\build\Release\rudy.exe format -i src\main.rdy
+
+# write to different file
+.\build\Release\rudy.exe format src\main.rdy -o formatted.rdy
+
+# CI-friendly idempotence check
+.\build\Release\rudy.exe format --check src\main.rdy
+if ($LASTEXITCODE -ne 0) { exit 1 }
+
+# stdin/stdout
+type my.rdy | .\build\Release\rudy.exe format -
+```
+
+**What the formatter does:**
+- Normalizes indentation to 4 spaces.
+- Inserts a single space around binary ops, comparisons, assignments.
+- Preserves `#` line comments verbatim (v7.7.0+).
+- Strips trailing whitespace on otherwise-empty lines.
+- Converts `\` line continuations to physical newlines.
+- Normalizes `else` to the same line as `}` — but does not reflow
+  unrelated lines.
+
+**What the formatter does NOT do** (per `docs/format.md`):
+- No line wrapping (100-char cap is informational).
+- No reflow of user line breaks.
+- No configuration — there is no `.rudy_format.toml`.
+
+**Idempotence guarantee:** `rudyFormat(rudyFormat(x)) == rudyFormat(x)`
+for any well-formed Rudy source, including files with comments. This
+is asserted by `tests/test_runner.c::testFormat` case 15.
+
+## 4. `rudy build` — Standalone executable bundler
+
+```powershell
+.\build\Release\rudy.exe build examples\01_hello.rdy -o dist\hello.exe
+```
+
+Produces a single-file `.exe` (or platform-native binary) that
+embeds:
+- The `rudy` VM/interpreter
+- The user's script
+- All `rudy_modules/` content (third-party packages)
+- The runtime standard library
+
+The resulting binary has **no runtime dependency on Rudy**; you can
+ship it to a machine without the toolchain installed. The current
+implementation is a self-extracting archive that unpacks to a temp
+dir on first run and re-execs itself.
+
+## 5. `rudy transpile` — AOT to C11 / WASM
+
+```powershell
+# C output (compile with gcc/clang)
+.\build\Release\rudy.exe transpile my_app.rdy -o my_app.c
+gcc -O2 my_app.c -o my_app
+
+# WASM output (compile with emcc)
+.\build\Release\rudy.exe transpile my_app.rdy -o my_app.c
+emcc -O2 my_app.c -s WASM=1 -o my_app.html
+```
+
+The transpiler emits ANSI C11 that uses the same runtime as the
+interpreted mode. Constraints:
+- The `actor` module is unavailable in transpiled output (no GIL
+  bypass in single-process native code).
+- The `gpu` module is unavailable unless you link against a CUDA /
+  OpenCL driver.
+- `threading` maps to pthreads (POSIX) or native threads (Win32).
+
+## 6. `rudy -c` — Bytecode cache
+
+```powershell
+# compile to .rdyc
+.\build\Release\rudy.exe -c examples\01_hello.rdy
+# produces examples\01_hello.rdyc (binary)
+# the next run is a fast path: load cached bytecode, skip lex+parse
+.\build\Release\rudy.exe examples\01_hello.rdy
+```
+
+`.rdyc` files are not portable across versions — the bytecode format
+is tied to the interpreter that produced it. Delete the cache to
+force a re-parse.
+
+## 7. `rudy pkg` — Package manager
+
+```powershell
+# initialize a new project (creates rudy_package.json)
+.\build\Release\rudy.exe pkg init my_app
+
+# install a package from the registry
+.\build\Release\rudy.exe pkg install requestor
+
+# list installed packages
+.\build\Release\rudy.exe pkg list
+```
+
+`rudy_modules/` is the local install directory (analogous to
+`node_modules/` or `site-packages/`). The `rudy_package.json` is
+the manifest (analogous to `package.json`):
+
+```json
+{
+  "name": "my_app",
+  "version": "0.1.0",
+  "dependencies": {
+    "requestor": "^1.2.0"
+  }
+}
+```
+
+Use `import requestor` in a script to load a package. The runtime
+searches `cwd`, `rudy_modules/`, and `$RUDY_PATH` in that order.
+
+## 8. `rudy --profile` — Profiler
+
+```powershell
+.\build\Release\rudy.exe --profile examples\06_algorithms.rdy
+```
+
+Output (abbreviated):
+
+```
+=== Rudy Profile Summary ===
+Total wall time:        0.084 s
+GC pause time (total):  0.012 s
+GC pause count:         18
+  Gen 0 collections:    16  (avg 0.4 ms)
+  Gen 1 collections:    2   (avg 3.1 ms)
+Heap high-water mark:   4.2 MB
+Allocation rate:        3.4 M allocs/sec
+Hot functions (top 3):
+  bubblesort  : 0.041 s  (49%)
+  comparison  : 0.022 s  (26%)
+  swap        : 0.011 s  (13%)
+```
+
+Pair with `rudy --profile -- json` (planned) to machine-parse.
+For deep dives, write your own instrumentation: `time.time()` deltas
+around suspect blocks.
+
+## 9. `rudy --debug` — Interactive debugger
+
+```powershell
+.\build\Release\rudy.exe --debug examples\02_control_flow.rdy
+```
+
+The debugger (sometimes called `rdb`, named after `gdb`/`pdb`) is an
+embedded REPL. It pauses at the first executable line and accepts:
+
+```
+(rudy-dbg) help              # show commands
+(rudy-dbg) step              # execute one line
+(rudy-dbg) next              # execute one line, skip into function calls
+(rudy-dbg) continue          # run until next breakpoint
+(rudy-dbg) break 25          # set breakpoint at line 25
+(rudy-dbg) break foo         # set breakpoint at function entry
+(rudy-dbg) print x           # show value of `x`
+(rudy-dbg) inspect obj       # show fields and dunder methods
+(rudy-dgb) list              # show 5 lines around current line
+(rudy-dbg) quit              # abort
+```
+
+The debugger does **not** currently support:
+- Watchpoints (use `print` after `step` instead).
+- Conditional breakpoints (use `if cond: break` in source).
+- Postmortem (core-dump-style) analysis.
+
+## 10. Project layout
+
+A typical Rudy project:
+
+```
+my_app/
+├── rudy_package.json
+├── main.rdy
+├── lib/
+│   ├── helpers.rdy
+│   └── parser.rdy
+├── tests/
+│   ├── test_main.rdy
+│   └── test_parser.rdy
+├── examples/
+│   └── demo.rdy
+├── rudy_modules/                 # pkg install target
+│   └── requestor/
+└── build/                        # CMake build dir (gitignored)
+    └── Release/
+        └── rudy.exe
+```
+
+`import` searches `cwd/` and `rudy_modules/` and `$RUDY_PATH`.
+
+## 11. Build system
+
+The project uses CMake. From the repo root:
+
+```powershell
+# configure
+cmake -B build
+
+# build (Release)
+cmake --build build --config Release
+
+# build with benchmarks enabled
+cmake -B build -DRUDY_BUILD_BENCH=ON
+cmake --build build --config Release
+
+# clean rebuild
+rm -rf build
+cmake -B build
+cmake --build build --config Release
+```
+
+Resulting binaries (in `build/Release/` on Windows, `build/` on
+POSIX):
+
+| Binary                       | Purpose                                |
+|------------------------------|----------------------------------------|
+| `rudy.exe` / `rudy`          | Main CLI: run, format, build, etc.     |
+| `rudy_test.exe`              | 38 test suites (5+ for format)         |
+| `rudy_test_threads.exe`      | Multi-threading regression suite       |
+| `rudy_test_socket_win.exe`   | Winsock regression suite               |
+| `rudy_test_socket_posix`     | POSIX socket regression suite          |
+
+## 12. Editor support
+
+There is no first-party LSP yet. The community-maintained
+[`rudy-lang/vscode-rudy`](https://github.com/rudy-lang/vscode-rudy)
+extension provides:
+- Syntax highlighting (TextMate grammar)
+- Bracket matching for `()`, `[]`, `{}`
+- Indent rules (4 spaces, Python-style)
+- Run-on-save (`rudy %file`)
+
+For Vim/Neovim, use `tree-sitter-rudy` (planned).
+
+## 13. CI / pre-commit
+
+A common pre-commit setup (`.pre-commit-config.yaml` or equivalent):
+
+```yaml
+- repo: local
+  hooks:
+    - id: rudy-format
+      name: rudy format --check
+      entry: rudy format --check
+      language: system
+      pass_filenames: true
+      types: [rudy]
+```
+
+And on CI:
+
+```powershell
+rudy format --check (Get-ChildItem -Recurse -Filter *.rdy)
+if ($LASTEXITCODE -ne 0) { exit 1 }
+```
+
+This fails the build on any unformatted file, so PRs that touch
+`.rdy` files must run `rudy format -i` first.
+
+## 14. Common workflows
+
+| Goal                                              | Command                                                                       |
+|---------------------------------------------------|-------------------------------------------------------------------------------|
+| Run a script                                      | `rudy my.rdy`                                                                  |
+| Inline expression                                 | `rudy -e "print(2+2)"`                                                         |
+| Format and write back                             | `rudy format -i my.rdy`                                                        |
+| Check formatting in CI                            | `rudy format --check my.rdy`                                                   |
+| Ship a single-file binary                         | `rudy build my.rdy -o dist\my.exe`                                             |
+| AOT compile to C                                  | `rudy transpile my.rdy -o my.c && gcc my.c -o my`                             |
+| AOT compile to WASM                               | `rudy transpile my.rdy -o my.c && emcc my.c -s WASM=1 -o my.html`              |
+| Install a third-party package                     | `rudy pkg install requestor`                                                   |
+| Debug a crash                                     | `rudy --debug my.rdy` → step / next / break 42 / print x                       |
+| Profile a hot loop                                | `rudy --profile hot.rdy`                                                      |
+| Cache bytecode for faster startup                 | `rudy -c my.rdy` (produces `.rdyc`)                                            |
+| Run the test suite                                | `rudy_test`                                                                    |
+
+For deeper coverage of the language, see the other `rudy-*` skills.

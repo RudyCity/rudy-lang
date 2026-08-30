@@ -1,0 +1,386 @@
+---
+name: rudy-stdlib
+description: Rudy (RudyLang) standard library reference - module-by-module API for math, json, os, sys, time, random, hashlib, sqlite3, re, base64, csv, socket, http, threading, asyncio, actor, jit, gpu, tensor. Use when choosing a stdlib module, looking up a function signature, or writing idiomatic Rudy code that uses built-in facilities. Do NOT use for: core syntax/types (use rudy-syntax-fundamentals), async/threading/actor deep dive (use rudy-concurrency), performance/JIT/GPU tuning (use rudy-perf-engineering), CLI/build (use rudy-tooling), or compiler/VM internals (use rudy-internals).
+---
+
+# Rudy Standard Library Reference (v7.7.0)
+
+Reference for the Rudy standard library: pure-C implemented modules shipped with the interpreter. All modules are imported with `import <name>` unless marked built-in.
+
+## math
+
+Numerical and trigonometric primitives backed by libm.
+
+Function | Description
+---|---
+`math.sqrt(x)` | Square root of x
+`math.pow(x, y)` | x raised to power y
+`math.sin(x)` / `cos` / `tan` | Trigonometric (radians)
+`math.asin` / `acos` / `atan` / `atan2` | Inverse trig
+`math.floor` / `ceil` / `round` | Rounding helpers
+`math.log` / `log2` / `log10` / `exp` | Logarithms / exponent
+`math.abs(x)` | Absolute value
+`math.pi` / `math.e` / `math.inf` / `math.nan` | Constants
+
+```rudy
+import math
+print(math.sqrt(144.0))
+print(math.sin(math.pi / 2.0))
+```
+
+Gotcha: all trig functions take/return radians, not degrees.
+
+## json
+
+Encode/decode JSON to and from Rudy dicts and lists.
+
+Function | Description
+---|---
+`json.dumps(obj)` | Serialize Rudy object to JSON string
+`json.loads(s)` | Parse JSON string into Rudy object
+`json.parse(s)` | Alias for `loads`
+`json.stringify(obj)` | Alias for `dumps`
+
+```rudy
+import json
+data = {"language": "Rudy", "version": "7.7.0", "fast": True}
+jsonString = json.dumps(data)
+parsed = json.loads(jsonString)
+print(parsed["language"])
+```
+
+Gotcha: `loads` returns Rudy primitives (dict, list, str, int, float, bool, None), not Python types. Bare JSON `null` becomes Rudy `None`.
+
+## os
+
+Filesystem, process, and environment access.
+
+Function | Description
+---|---
+`os.getcwd()` | Current working directory
+`os.chdir(path)` | Change working directory
+`os.listdir(path)` | List directory entries
+`os.mkdir(path)` | Create one directory
+`os.makedirs(path)` | Create directories recursively
+`os.remove(path)` | Delete a file
+`os.rmdir(path)` | Remove empty directory
+`os.rename(a, b)` | Rename or move path
+`os.path.join(*parts)` | Join path segments with separator
+`os.path.exists(p)` | True if path exists
+`os.path.isfile(p)` / `os.path.isdir(p)` | Path type test
+`os.path.basename(p)` / `os.path.dirname(p)` | Path component
+`os.environ` | Dict of process environment variables
+`os.getenv(k, default)` | Look up env var with default
+`os.system(cmd)` | Run shell command (returns exit status)
+`os.name` | OS name string ("nt", "posix", ...)
+
+```rudy
+import os
+print(os.getcwd())
+print(os.listdir("."))
+os.makedirs("out/logs", exist_ok=True)
+```
+
+Gotcha: `mkdir` and `makedirs` raise on existing paths unless wrapped; `os.environ` is a live dict - mutating it changes the process environment.
+
+## sys
+
+Interpreter and runtime introspection.
+
+Function | Description
+---|---
+`sys.argv` | List of CLI args (`sys.argv[0]` is script path)
+`sys.exit(code)` | Terminate with status code
+`sys.path` | List of module search paths
+`sys.stdin` / `sys.stdout` / `sys.stderr` | Standard streams
+`sys.version` | Rudy interpreter version string
+`sys.platform` | Platform identifier ("win32", "linux", "darwin")
+
+```rudy
+import sys
+print(sys.version)
+print(sys.argv)
+sys.exit(0)
+```
+
+Gotcha: `sys.exit` raises `SystemExit`-style termination; cleanup hooks (finalizers) still run, but the call does not return.
+
+## time
+
+Wall-clock and monotonic time plus formatting.
+
+Function | Description
+---|---
+`time.time()` | Unix timestamp in seconds (float)
+`time.sleep(s)` | Block the current task for s seconds
+`time.clock()` | Monotonic clock value (seconds, for measuring intervals)
+`time.mktime(struct)` | Convert local time struct to unix timestamp
+`time.localtime(t)` | Local time as struct (`tm_year`, `tm_mon`, ...)
+`time.gmtime(t)` | UTC time as struct
+`time.strftime(fmt, t)` | Format struct using strftime codes
+
+```rudy
+import time
+now = time.time()
+struct = time.localtime(now)
+print(time.strftime("%Y-%m-%d %H:%M:%S", struct))
+```
+
+Gotcha: `time.sleep` blocks the calling thread/task; in async code prefer `asyncio.sleep`. `time.clock` is monotonic, not wall-clock.
+
+## random
+
+Pseudo-random number generation (seedable, deterministic).
+
+Function | Description
+---|---
+`random.seed(n)` | Seed the PRNG
+`random.random()` | Float in [0, 1)
+`random.randint(a, b)` | Integer in [a, b] inclusive
+`random.uniform(a, b)` | Float in [a, b]
+`random.choice(seq)` | Single random element
+`random.shuffle(list)` | In-place shuffle (mutates list)
+`random.sample(seq, k)` | k unique elements (list)
+
+```rudy
+import random
+random.seed(42)
+cards = [1, 2, 3, 4, 5]
+random.shuffle(cards)
+print(random.choice(cards))
+```
+
+Gotcha: `random.shuffle` mutates in place and returns `None`. `random` is not cryptographically secure - use a crypto library for security-sensitive code.
+
+## hashlib
+
+Cryptographic and non-cryptographic hash digests.
+
+Function | Description
+---|---
+`hashlib.sha256(data)` | SHA-256 digest object
+`hashlib.md5(data)` | MD5 digest object
+`hashlib.sha1(data)` | SHA-1 digest object
+
+Each digest object supports:
+Method | Description
+---|---
+`.hexdigest()` | Hex string of the digest
+`.digest()` | Raw bytes of the digest
+
+```rudy
+import hashlib
+h = hashlib.sha256("RudyLang-v7.7.0")
+print(h.hexdigest())
+```
+
+Gotcha: digest objects print directly in Rudy's representation (you can `print(h)`); call `.hexdigest()` only when you need the explicit hex form.
+
+## sqlite3
+
+Embedded SQL database engine.
+
+Function | Description
+---|---
+`sqlite3.connect(path)` | Open database (use `":memory:"` for in-memory DB)
+`conn.execute(sql, [params])` | Execute a statement (no rows)
+`conn.query(sql, [params])` | Run query, return list of row dicts
+`conn.close()` | Close the connection
+`with sqlite3.connect(path) as conn:` | Context manager auto-close
+
+```rudy
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE users (id, name, role)")
+db.execute("INSERT INTO users (id, name, role) VALUES (?, ?, ?)", [1, "Alice", "Engineer"])
+for u in db.query("SELECT * FROM users WHERE role = ?", ["Engineer"]):
+    print(u)
+```
+
+Gotcha: parameters use `?` placeholders and are passed as a Rudy list - do not interpolate values into the SQL string (SQL-injection risk).
+
+## re
+
+Regular expression engine (PCRE-style).
+
+Function | Description
+---|---
+`re.match(pattern, string)` | Match at start; returns Match or None
+`re.search(pattern, string)` | Search anywhere; returns Match or None
+`re.findall(pattern, string)` | List of all matches (or groups)
+`re.finditer(pattern, string)` | Iterator of matches
+`re.sub(pattern, repl, string, count=0)` | Replace occurrences
+`re.split(pattern, string)` | Split by pattern
+
+Pattern syntax: `\d` `\w` `\s` `.` `*` `+` `?` `{n,m}` `^` `$` `[abc]` `[^abc]` `(group)` `(?P<name>...)`. Use raw strings `r"..."` to avoid escape doubling.
+
+```rudy
+import re
+for m in re.findall(r"\d+", "INV-101, INV-205, INV-999"):
+    print(m)
+```
+
+Gotcha: use `r"..."` raw strings for patterns so backslashes are not double-escaped by Rudy.
+
+## base64
+
+Binary-to-text encoding.
+
+Function | Description
+---|---
+`base64.b64encode(s)` | Standard Base64 encode
+`base64.b64decode(s)` | Standard Base64 decode
+`base64.urlsafe_b64encode(s)` | URL-safe variant (`-` and `_`)
+`base64.urlsafe_b64decode(s)` | URL-safe decode
+
+```rudy
+import base64
+encoded = base64.b64encode("RudyLang-v7.7.0")
+print(base64.b64decode(encoded))
+```
+
+Gotcha: inputs may be str or bytes; outputs are str unless raw bytes are requested. URLs and filenames need `urlsafe_*` to avoid `+` and `/`.
+
+## csv
+
+Comma-separated values reader and writer.
+
+Function | Description
+---|---
+`csv.reader(iterable)` | Iterate rows (list of strings) from iterable of strings
+`csv.writer(rows)` | Serialize an iterable of rows back to CSV text
+`csv.DictReader(iterable)` | Iterate rows as dicts (first row = header)
+`csv.DictWriter(file, fieldnames)` | Write dicts as rows
+
+```rudy
+import csv
+csv_data = "id,name\n101,Alice\n102,Bob"
+for row in csv.reader(csv_data):
+    print(row)
+```
+
+Gotcha: `csv.reader` returns strings only - cast with `int()`/`float()` if columns are numeric. `writer` returns a CSV string you can `print` or `writeFile`.
+
+## socket (concurrency: see also rudy-concurrency)
+
+TCP and UDP sockets. For event-loop / async usage see the `rudy-concurrency` skill.
+
+Function | Description
+---|---
+`socket.tcp_connect(host, port)` | Open TCP connection, return sock
+`socket.tcp_listen(host, port)` | Bind and listen, return server sock
+`socket.accept(server)` | Accept client, return (sock, addr)
+`socket.send(sock, bytes)` | Send data
+`socket.recv(sock, n)` | Receive up to n bytes
+`socket.close(sock)` | Close socket
+`socket.udp_send(host, port, data)` | One-shot UDP send
+`socket.udp_recv(host, port, bufsize)` | One-shot UDP recv
+
+```rudy
+import socket
+s = socket.tcp_connect("example.com", 80)
+socket.send(s, "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n")
+print(socket.recv(s, 4096))
+socket.close(s)
+```
+
+Gotcha: `recv` may return fewer bytes than requested; loop until you have the full payload. `tcp_listen` does not auto-bind to a wildcard - pass a host explicitly (e.g., `"0.0.0.0"`).
+
+## http
+
+HTTP client built on the socket layer.
+
+Function | Description
+---|---
+`http.get(url)` | GET request; returns dict with `status`, `ok`, `headers`, `body`
+`http.get_headers(url)` | GET request; returns dict of response headers
+
+```rudy
+import http
+response = http.get("http://example.com/")
+print(response["status"], response["ok"])
+print(len(response["body"]))
+```
+
+Gotcha: `http.get` returns a dict - not a bytes object. Inspect `response["body"]` (a string) for content. HTTPS support depends on the build; falls back to plaintext TCP for unverified certs.
+
+## threading / asyncio / actor
+
+For the full concurrency reference, see the `rudy-concurrency` skill. One-line summary:
+
+- `threading` - OS threads with `Lock`, `Thread(fn, [args])`, `.start()` / `.join()`.
+- `asyncio` - coroutines, `create_task(fn, args)`, `asyncio.run(task)`, `asyncio.sleep(s)`.
+- `actor` - message-passing isolation: `actor.spawn(handler)`, `actor.send(msg)`, `actor.recv()`, `actor.is_alive()`.
+
+## jit / gpu / tensor
+
+For the full performance and accelerator reference, see the `rudy-perf-engineering` skill. One-line summary:
+
+- `jit` - function-level JIT compilation (`@jit` decorator) for hot loops.
+- `gpu` - device query, transfer, kernel launch helpers.
+- `tensor` - N-D array with `tensor.from_list`, `+`/`-`/`*`/`/` element-wise, `@` matmul, `.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()`.
+
+## Built-in functions (no import needed)
+
+Always available in every scope.
+
+Function | Description
+---|---
+`print(*args)` | Write to stdout (default `sep=' '`, `end='\n'`)
+`len(x)` | Length of sequence or mapping
+`range([start,] stop[, step])` | Integer iterator
+`type(x)` | Runtime type object
+`isinstance(x, T)` | Type check
+`str(x)` / `int(x)` / `float(x)` / `bool(x)` | Conversions
+`list(x)` / `tuple(x)` / `dict(x)` | Container constructors
+`min(*args)` / `max(*args)` / `sum(iter)` | Reductions
+`abs(x)` / `round(x)` | Numerics
+`open(path, mode='r')` | Open file handle (use `with` for auto-close)
+`input(prompt='')` | Read line from stdin
+`id(x)` / `hash(x)` / `repr(x)` | Introspection
+`globals()` / `locals()` | Scope dicts
+`callable(x)` | Is x callable
+`hasattr(obj, name)` / `getattr(obj, name, default)` / `setattr(obj, name, value)` / `delattr(obj, name)` | Attribute protocol
+
+**Not yet built-in (workarounds below)**:
+- `set(...)` — no set literal/constructor; use a list + dedup loop.
+- `sorted(...)` — write your own, or use `xs.sort()` for in-place.
+- `reversed(seq)` — slice with `[::-1]`.
+- `enumerate(iter)`, `zip(...)` — for-header tuple unpacking is not yet supported; use a counter loop.
+- `map(fn, iter)`, `filter(fn, iter)` — use a list comprehension.
+- `any(...)`, `all(...)` — write a one-line loop.
+- Keyword arguments are not supported in calls (`f(x=1)` fails).
+
+```rudy
+nums = [3, 1, 4, 1, 5, 9]
+print(sum(nums))
+print(min(nums), max(nums))
+# Note: `sorted()` and `set()` are not yet built-in. To get a
+# sorted copy, write a sort function or use `nums.sort()` (in place).
+# To deduplicate, use a list-in-list-out approach or a dict.
+i = 0
+for v in nums:
+    print(i, v)
+    i = i + 1
+```
+
+Gotcha: there is no `sorted` / `set` / `enumerate` / `zip` / `map` /
+`filter` in the current built-in set. Use comprehensions and
+counter loops instead.
+
+## Module path resolution
+
+When you write `import x`, Rudy looks up `x` in this order:
+
+1. The current working directory of the script.
+2. Every directory listed in the `RUDY_PATH` environment variable (colon-separated, like `PATH`).
+3. `./rudy_packages/` in the workspace.
+4. The interpreter's bundled `./stdlib/` directory.
+
+Third-party modules are added with the package manager:
+
+```powershell
+rudy pkg install <name>
+```
+
+Gotcha: relative imports (`from . import x`) are resolved against the importing file's directory - place helper modules next to the entry script, or add the directory to `RUDY_PATH` before running.
