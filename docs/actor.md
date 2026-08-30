@@ -103,21 +103,38 @@ for the handler to return a special sentinel or raise a
 * The **target function** is a `Value` pointing to an `ObjClosure`
   or an `ObjFunction`. Marked accordingly.
 
-## Limitations
+## Concurrency Primitives (v7.9.0 & v7.10.0)
 
-* **No backpressure.** A sender can fill the mailbox arbitrarily
-  large. The mailbox grows by `ValueArray` growth (doubling
-  strategy); there is no high-water mark.
-* **No priorities.** All messages are FIFO. A "later but more
-  important" message waits its turn.
-* **No remote actors.** All actors live in the same process. There
-  is no "actor at host:port". Distributed actors are a roadmap
-  item.
-* **No supervision tree.** An actor that throws an exception
-  propagates it to the runtime; there is no parent-actor restart
-  semantics.
-* **No selective receive.** There is no way to "wait for a message
-  matching pattern P". You can only recv the head or nothing.
+### 1. Channels (`actor.Channel`)
+Thread-safe message queues for bounded communication between tasks:
+```python
+chan = actor.Channel(10)
+chan.send("Message")
+msg = chan.recv()
+```
+
+### 2. Worker Pool (`actor.Pool`)
+Multi-worker parallel mapping over data arrays:
+```python
+pool = actor.Pool(4, worker_fn)
+results = pool.map([1, 2, 3, 4, 5])
+```
+
+### 3. Actor Supervisor (`actor.Supervisor`)
+Erlang-style lifecycle supervision and fault tolerance:
+```python
+supervisor = actor.Supervisor("one_for_one")
+supervisor.supervise(my_actor)
+supervisor.restart_all()
+```
+
+### 4. Ring Buffer (`actor.RingBuffer`)
+Zero-copy circular buffer for high-throughput stream ingestion:
+```python
+rb = actor.RingBuffer(16)
+rb.push("Packet")
+item = rb.pop()
+```
 
 ## Debugging
 
@@ -137,9 +154,10 @@ causes are:
 
 ## See also
 
-* `src/builtin.c:2300-2370` — the actor module's C implementation.
-* `include/rudy/object.h:ObjActor` — the struct.
-* `examples/28_actor_model_concurrency.rdy` — a working example
-  with two actors exchanging messages.
+* `src/builtin.c` — the actor module's C implementation.
+* `include/rudy/object.h` — `ObjActor`, `ObjChannel`, `ObjActorPool`, `ObjSupervisor`, `ObjRingBuffer`.
+* `examples/28_actor_model_concurrency.rdy` — basic actor message passing.
+* `examples/29_actor_pool_and_records.rdy` — actor channels and worker pools.
+* `examples/30_modern_ergonomics_and_tooling.rdy` — actor supervisor and ring buffer.
 * `docs/profiler.md` — actor-related sections in the profile output.
 * `docs/gc.md` — actor objects are GC-managed.

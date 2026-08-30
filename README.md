@@ -131,6 +131,44 @@
   t2.join()
   ```
 
+### 11. Compact Record Data Types (`record`)
+- Lightweight, flat C-array memory layout bypassing dynamic dictionary overhead (~75% less RAM):
+  ```python
+  record Point(x, y, z)
+  p = Point(10, 20, 30)
+  p.x = 99
+  print(p) # Point(x=99, y=20, z=30)
+  ```
+
+### 12. Modern Syntactic Ergonomics (`?.`, `??`, `|>`, `enum`)
+- **Safe Navigation (`?.`) & Null-Coalescing (`??`)**:
+  ```python
+  city = user?.profile?.address?.city ?? "Jakarta"
+  ```
+- **Pipeline Operator (`|>`)**:
+  ```python
+  result = data |> filter_fn |> transform_fn |> output_fn
+  ```
+- **Native Enums (`enum`)**:
+  ```python
+  enum Status: PENDING, PROCESSING, SUCCESS, FAILED
+  ```
+
+### 13. Advanced Actor Concurrency (`actor.Supervisor`, `actor.RingBuffer`, `actor.Channel`, `actor.Pool`)
+- Fault-tolerant Erlang-style actor supervision, lock-free bounded channels, multi-worker parallel mapping pools, and zero-copy ring buffers.
+
+### 14. High-Performance Columnar DataFrames (`dataframe`)
+- Native C-array columnar storage for blazing-fast tabular data analytics:
+  ```python
+  import dataframe
+
+  df = dataframe.DataFrame({'product': ["A", "B"], 'price': [100.0, 20.0]})
+  filtered = df.filter('price', '>', 50.0)
+  ```
+
+### 15. Zero-Dependency Developer Tooling (`rudy test`, `rudy doc`, `rudy bench`)
+- Built-in test runner, docstring-to-Markdown generator, and microsecond benchmark profiler.
+
 ---
 
 ## 📁 Repository Structure
@@ -196,9 +234,11 @@ rudy-lang\
 │   ├── 25_jit_and_super_instructions.rdy # Direct Memory JIT x86-64 Machine Code & Super-Instructions
 │   ├── 26_gpu_acceleration.rdy        # GPU Compute Engine & Hybrid Tensor Acceleration
 │   ├── 27_asyncio_coroutines.rdy      # Async / Await Coroutines & Event Loop
-│   └── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
+│   ├── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
+│   ├── 29_actor_pool_and_records.rdy  # Compact Records, Type Hints & Worker Pools
+│   └── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (35 test suites)
+    └── test_runner.c                  # Automated unit test suite (47 test suites)
 ```
 
 ---
@@ -265,18 +305,18 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy_test.exe
 ```
 
-### 8. Cross-Platform & Threading Regression Tests
+### 8. Built-in Test Runner & Doc Generator CLI
+```powershell
+.\build\Release\rudy.exe test examples\30_modern_ergonomics_and_tooling.rdy
+.\build\Release\rudy.exe doc examples\30_modern_ergonomics_and_tooling.rdy
+.\build\Release\rudy.exe bench examples\06_algorithms.rdy 5
+```
+
+### 9. Cross-Platform & Threading Regression Tests
 ```powershell
 .\build\Release\rudy_test_socket_win.exe    # Windows only
 .\build\Release\rudy_test_socket_posix       # Linux / macOS
 .\build\Release\rudy_test_threads.exe
-```
-
-### 9. Running the Benchmark Suite
-```powershell
-cmake -B build -DRUDY_BUILD_BENCH=ON
-cmake --build build --config Release
-.\build\Release\rudy_bench_runner.exe benchmarks\02_matmul.rdy
 ```
 
 ---
@@ -287,6 +327,9 @@ Full reference docs live in [`docs/`](docs/):
 
 * [`docs/grammar.ebnf`](docs/grammar.ebnf) — canonical EBNF grammar.
 * [`docs/grammar.md`](docs/grammar.md) — plain-English walkthrough of the grammar.
+* [`docs/records.md`](docs/records.md) — compact record types and flat memory layout.
+* [`docs/dataframe.md`](docs/dataframe.md) — columnar DataFrame engine reference.
+* [`docs/tooling.md`](docs/tooling.md) — CLI tooling (`test`, `doc`, `bench`, `format`, `build`).
 * [`docs/build.md`](docs/build.md) — `rudy build` standalone bundler.
 * [`docs/opcodes.md`](docs/opcodes.md) — per-opcode reference.
 * [`docs/gc.md`](docs/gc.md) — generational GC tuning guide.
