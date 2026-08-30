@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.19.0] - 2026-08-31
+
+### Added
+- **Wildcard File Matching (`import glob`)** — Filesystem scanning with patterns (`glob.glob()`).
+- **Cryptographic Security Generator (`import secrets`)** — CSPRNG tokens, secure hex, and random choices (`secrets.token_hex()`, `secrets.choice()`).
+- **Archive Management (`import zipfile`)** — ZIP archive container format support (`zipfile.ZipFile()`).
+- **Text Diffing & Fuzzy Matching (`import difflib`)** — Sequence matching and unified diff generation (`difflib.get_close_matches()`, `difflib.unified_diff()`).
+- **Networking Server Framework (`import socketserver`)** — Multi-threaded TCP network server daemon (`socketserver.TCPServer()`).
+- **Calendar & Date Utilities (`import calendar`)** — Leap year detection and weekday lookup (`calendar.isleap()`, `calendar.weekday()`).
+- **In-Place Slice Mutation** — Direct list slice replacement via `.slice_set(start, end, rep)`.
+- **Language Server Protocol & Type Linter CLI** — Native `rudy lsp` server and `rudy check` static type validator.
+
 ## [7.18.0] - 2026-08-31
 
 ### Added

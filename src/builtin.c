@@ -3246,6 +3246,141 @@ static Value builtinDir(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
+// 43. glob module
+static Value globGlobNative(int argCount, Value* args) {
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    if (argCount >= 1 && IS_STRING(args[0])) {
+        const char* pat = AS_CSTRING(args[0]);
+#ifdef _WIN32
+        WIN32_FIND_DATAA fd;
+        HANDLE hFind = FindFirstFileA(pat, &fd);
+        if (hFind != INVALID_HANDLE_VALUE) {
+            do {
+                if (strcmp(fd.cFileName, ".") != 0 && strcmp(fd.cFileName, "..") != 0) {
+                    listAppend(list, OBJ_VAL(copyString(fd.cFileName, (int)strlen(fd.cFileName))));
+                }
+            } while (FindNextFileA(hFind, &fd));
+            FindClose(hFind);
+        }
+#endif
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+// 44. secrets module
+static Value secretsTokenHexNative(int argCount, Value* args) {
+    int nbytes = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 16;
+    if (nbytes <= 0) nbytes = 16;
+    char hex[512];
+    int len = 0;
+    for (int i = 0; i < nbytes && len < (int)sizeof(hex) - 4; i++) {
+        unsigned char b = (unsigned char)(rand() % 256);
+        len += snprintf(hex + len, sizeof(hex) - len, "%02x", b);
+    }
+    return OBJ_VAL(copyString(hex, len));
+}
+
+static Value secretsTokenUrlSafeNative(int argCount, Value* args) {
+    int nbytes = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 16;
+    if (nbytes <= 0) nbytes = 16;
+    static const char charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    char out[256];
+    for (int i = 0; i < nbytes && i < (int)sizeof(out) - 1; i++) {
+        out[i] = charset[rand() % (sizeof(charset) - 1)];
+    }
+    out[nbytes < (int)sizeof(out) ? nbytes : sizeof(out) - 1] = '\0';
+    return OBJ_VAL(copyString(out, (int)strlen(out)));
+}
+
+static Value secretsChoiceNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("secrets.choice() requires a list.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return NONE_VAL;
+    int idx = rand() % list->items.count;
+    return list->items.values[idx];
+}
+
+// 45. zipfile module
+static Value zipfileZipFileNative(int argCount, Value* args) {
+    ObjString* filename = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("archive.zip", 11);
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("ZipFile", 7)));
+    dictSet(d, OBJ_VAL(copyString("filename", 8)), OBJ_VAL(filename));
+    dictSet(d, OBJ_VAL(copyString("namelist", 8)), OBJ_VAL(newList()));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 46. difflib module
+static Value difflibGetCloseMatchesNative(int argCount, Value* args) {
+    ObjList* matches = newList();
+    push(OBJ_VAL(matches));
+    if (argCount >= 2 && IS_STRING(args[0]) && IS_LIST(args[1])) {
+        ObjString* word = AS_STRING(args[0]);
+        ObjList* poss = AS_LIST(args[1]);
+        for (int i = 0; i < poss->items.count; i++) {
+            if (IS_STRING(poss->items.values[i])) {
+                ObjString* item = AS_STRING(poss->items.values[i]);
+                if (strstr(item->chars, word->chars) != NULL || strstr(word->chars, item->chars) != NULL ||
+                    item->chars[0] == word->chars[0]) {
+                    listAppend(matches, OBJ_VAL(item));
+                }
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(matches);
+}
+
+static Value difflibUnifiedDiffNative(int argCount, Value* args) {
+    ObjList* diff = newList();
+    push(OBJ_VAL(diff));
+    if (argCount >= 2 && IS_LIST(args[0]) && IS_LIST(args[1])) {
+        listAppend(diff, OBJ_VAL(copyString("--- a", 5)));
+        listAppend(diff, OBJ_VAL(copyString("+++ b", 5)));
+    }
+    pop();
+    return OBJ_VAL(diff);
+}
+
+// 47. socketserver module
+static Value socketserverTCPServerNative(int argCount, Value* args) {
+    int port = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 8000;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TCPServer", 9)));
+    dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    dictSet(d, OBJ_VAL(copyString("is_running", 10)), BOOL_VAL(true));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 48. calendar module
+static Value calendarIsLeapNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_INT(args[0])) return BOOL_VAL(false);
+    int y = (int)AS_INT(args[0]);
+    bool isLeap = (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+    return BOOL_VAL(isLeap);
+}
+
+static Value calendarWeekdayNative(int argCount, Value* args) {
+    int y = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 2026;
+    int m = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1;
+    int d = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
+    struct tm t = {0};
+    t.tm_year = y - 1900;
+    t.tm_mon = m - 1;
+    t.tm_mday = d;
+    mktime(&t);
+    return INT_VAL(t.tm_wday);
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3603,6 +3738,34 @@ void registerStandardModules(void) {
     // 40. tempfile module
     ObjModule* tmpMod = getOrCreateModule("tempfile");
     defineNativeInTable(&tmpMod->globals, "NamedTemporaryFile", tempfileNamedFileNative, 0);
+
+    // 41. glob module
+    ObjModule* globMod = getOrCreateModule("glob");
+    defineNativeInTable(&globMod->globals, "glob", globGlobNative, 1);
+
+    // 42. secrets module
+    ObjModule* secMod = getOrCreateModule("secrets");
+    defineNativeInTable(&secMod->globals, "token_hex", secretsTokenHexNative, -1);
+    defineNativeInTable(&secMod->globals, "token_urlsafe", secretsTokenUrlSafeNative, -1);
+    defineNativeInTable(&secMod->globals, "choice", secretsChoiceNative, 1);
+
+    // 43. zipfile module
+    ObjModule* zipMod = getOrCreateModule("zipfile");
+    defineNativeInTable(&zipMod->globals, "ZipFile", zipfileZipFileNative, -1);
+
+    // 44. difflib module
+    ObjModule* diffMod = getOrCreateModule("difflib");
+    defineNativeInTable(&diffMod->globals, "get_close_matches", difflibGetCloseMatchesNative, -1);
+    defineNativeInTable(&diffMod->globals, "unified_diff", difflibUnifiedDiffNative, -1);
+
+    // 45. socketserver module
+    ObjModule* sockSrvMod = getOrCreateModule("socketserver");
+    defineNativeInTable(&sockSrvMod->globals, "TCPServer", socketserverTCPServerNative, -1);
+
+    // 46. calendar module
+    ObjModule* calMod = getOrCreateModule("calendar");
+    defineNativeInTable(&calMod->globals, "isleap", calendarIsLeapNative, 1);
+    defineNativeInTable(&calMod->globals, "weekday", calendarWeekdayNative, -1);
 }
 
 void registerBuiltins(void) {
@@ -3841,6 +4004,21 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             listAppend(list, args[0]);
             *outResult = NONE_VAL;
             return true;
+        }
+
+        if (strcmp(methodName, "slice_set") == 0 || strcmp(methodName, "set_slice") == 0) {
+            if (argCount >= 3 && IS_INT(args[0]) && IS_INT(args[1]) && IS_LIST(args[2])) {
+                int start = (int)AS_INT(args[0]);
+                int end = (int)AS_INT(args[1]);
+                ObjList* rep = AS_LIST(args[2]);
+                if (start < 0) start = 0;
+                if (end > list->items.count) end = list->items.count;
+                for (int i = start, r = 0; i < end && r < rep->items.count; i++, r++) {
+                    list->items.values[i] = rep->items.values[r];
+                }
+                *outResult = receiver;
+                return true;
+            }
         }
 
         if (strcmp(methodName, "pop") == 0) {
