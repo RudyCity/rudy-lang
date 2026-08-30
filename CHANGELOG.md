@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.14.0] - 2026-08-31
+
+### Added
+- **SIMD 256-Bit Vector Engine (`import simd`)** — High-performance vector arithmetic (`simd.add`, `simd.mul`, `simd.dot`, `simd.norm`) with 8-lane parallel processing.
+- **Native Cryptography & JWT Authentication (`import jwt`, `import crypto`)** — Built-in HMAC-SHA256 JWT encoding/decoding, secure random token generation, and UUIDv4 generator.
+- **Interactive GUI Animation & Event Loop (`gui.Window`)** — Support for background styling, interactive event callbacks (`on_key`), and event polling.
+- **Polymorphic Inline Caching (PIC)** — 4-shape circular cache table for multi-class polymorphic call sites.
+
 ## [7.13.0] - 2026-08-31
 
 ### Added

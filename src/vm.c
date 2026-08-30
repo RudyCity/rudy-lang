@@ -138,6 +138,8 @@ void initVM(void) {
     vm.lastGetPropClass = NULL;
     vm.lastGetPropName = NULL;
     vm.lastGetPropValue = NONE_VAL;
+    memset(vm.picTable, 0, sizeof(vm.picTable));
+    vm.picHead = 0;
 
     vm.nurseryCap = 1024 * 1024;
     vm.nurseryArena = (uint8_t*)malloc(vm.nurseryCap);
@@ -939,7 +941,7 @@ InterpretResult run(void) {
 
                 if (IS_INSTANCE(receiver)) {
                     ObjInstance* instance = AS_INSTANCE(receiver);
-                    // Fast Path: Monomorphic Inline Cache (MIC) hit
+                    // Fast Path 1: Monomorphic Inline Cache (MIC) hit
                     if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name) {
                         Value cachedMethod;
                         if (tableGet(&instance->klass->methods, name, &cachedMethod)) {
@@ -949,6 +951,19 @@ InterpretResult run(void) {
                             break;
                         }
                     }
+
+                    // Fast Path 2: Polymorphic Inline Cache (PIC) 4-shape check
+                    bool picHit = false;
+                    for (int pi = 0; pi < PIC_CAPACITY; pi++) {
+                        if (vm.picTable[pi].klass == instance->klass && vm.picTable[pi].name == name) {
+                            pop();
+                            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(vm.picTable[pi].value));
+                            push(OBJ_VAL(bound));
+                            picHit = true;
+                            break;
+                        }
+                    }
+                    if (picHit) break;
 
                     Value value;
                     if (tableGet(&instance->fields, name, &value)) {
@@ -961,6 +976,13 @@ InterpretResult run(void) {
                         vm.lastGetPropClass = instance->klass;
                         vm.lastGetPropName = name;
                         vm.lastGetPropValue = value;
+
+                        // Insert into PIC circular cache table
+                        vm.picTable[vm.picHead].klass = instance->klass;
+                        vm.picTable[vm.picHead].name = name;
+                        vm.picTable[vm.picHead].value = value;
+                        vm.picHead = (vm.picHead + 1) % PIC_CAPACITY;
+
                         pop();
                         ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(value));
                         push(OBJ_VAL(bound));

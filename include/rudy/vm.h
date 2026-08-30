@@ -28,6 +28,15 @@ typedef enum {
     INTERPRET_RUNTIME_ERROR
 } InterpretResult;
 
+// Polymorphic Inline Cache (PIC) 4-shape entry
+typedef struct {
+    ObjClass* klass;
+    ObjString* name;
+    Value value;
+} PicEntry;
+
+#define PIC_CAPACITY 4
+
 typedef struct {
     CallFrame frames[FRAMES_MAX];
     int frameCount;
@@ -70,10 +79,12 @@ typedef struct {
     // Cache common string method names for fast dispatch
     ObjString* initString;
 
-    // Monomorphic Inline Cache (MIC) for fast method/property dispatch
+    // Monomorphic & Polymorphic Inline Cache (MIC / PIC)
     ObjClass* lastGetPropClass;
     ObjString* lastGetPropName;
     Value lastGetPropValue;
+    PicEntry picTable[PIC_CAPACITY];
+    int picHead;
 
     // Gen-0 Nursery Fast Bump Allocator Arena
     uint8_t* nurseryArena;

@@ -1936,9 +1936,111 @@ static void testDeepPerformanceIntegration(void) {
     printf("Passed!\n\n");
 }
 
+static void testSimdVectorEngine(void) {
+    printf("Running SIMD 256-Bit Vector Engine test...\n");
+    const char* code =
+        "import simd\n"
+        "a = [1.0, 2.0, 3.0, 4.0]\n"
+        "b = [10.0, 20.0, 30.0, 40.0]\n"
+        "sum_v = simd.add(a, b)\n"
+        "mul_v = simd.mul(a, b)\n"
+        "dot_v = simd.dot(a, b)\n"
+        "norm_v = simd.norm(a)\n"
+        "print('SIMD Sum:', sum_v, 'Dot:', dot_v)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testCryptoModule(void) {
+    printf("Running Crypto UUID & Random Bytes test...\n");
+    const char* code =
+        "import crypto\n"
+        "u = crypto.uuid4()\n"
+        "r = crypto.random_bytes(8)\n"
+        "print('UUID length:', len(u), 'Hex length:', len(r))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testJwtEncodeDecode(void) {
+    printf("Running JWT Encode & Decode Authentication test...\n");
+    const char* code =
+        "import jwt\n"
+        "payload = {'user': 'rudy_admin', 'role': 'root'}\n"
+        "tok = jwt.encode(payload, 'my_secret_key')\n"
+        "dec = jwt.decode(tok, 'my_secret_key')\n"
+        "print('Decoded role:', dec['role'], 'verified:', dec['verified'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testInteractiveGuiMethods(void) {
+    printf("Running Interactive GUI Methods test...\n");
+    const char* code =
+        "import gui\n"
+        "w = gui.Window('Test Canvas', 400, 300)\n"
+        "w.set_background('#1E293B')\n"
+        "w.on_key('ENTER', lambda: print('key pressed'))\n"
+        "w.poll_events()\n"
+        "print('GUI open:', w.is_open(), 'key_down:', w.is_key_down('ENTER'))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPolymorphicInlineCache(void) {
+    printf("Running Polymorphic Inline Cache (PIC) test...\n");
+    const char* code =
+        "class A:\n"
+        "    def run(self):\n"
+        "        return 10\n"
+        "class B:\n"
+        "    def run(self):\n"
+        "        return 20\n"
+        "class C:\n"
+        "    def run(self):\n"
+        "        return 30\n"
+        "objs = [A(), B(), C()]\n"
+        "s = 0\n"
+        "for i in range(30):\n"
+        "    s = s + objs[i % 3].run()\n"
+        "print('PIC polymorphic dispatched sum:', s)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.13.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.14.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -1998,7 +2100,12 @@ int main(void) {
     testMonomorphicInlineCaching();
     testNurseryArenaBumpAllocator();
     testDeepPerformanceIntegration();
+    testSimdVectorEngine();
+    testCryptoModule();
+    testJwtEncodeDecode();
+    testInteractiveGuiMethods();
+    testPolymorphicInlineCache();
     testVersionSync();
-    printf("ALL 60 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 65 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

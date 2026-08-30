@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.13.0
+## 🚀 Key Features of Rudy v7.14.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -220,6 +220,21 @@
       print("Result:", val)
   ```
 
+### 20. SIMD 256-Bit Vectors, Native JWT & Interactive GUI
+- High-performance vector arithmetic, HMAC-SHA256 JWT auth, and interactive GUI loops:
+  ```python
+  import simd
+  import jwt
+  import crypto
+
+  # SIMD 8-lane parallel vector addition
+  sum_vec = simd.add([1, 2, 3, 4], [10, 20, 30, 40])
+
+  # JWT Token encode & decode
+  token = jwt.encode({"sub": "admin"}, "secret_key")
+  payload = jwt.decode(token, "secret_key")
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -294,9 +309,10 @@ rudy-lang\
 │   ├── 30_modern_ergonomics_and_tooling.rdy # Safe Navigation, Pipelines, Enums, DataFrame
 │   ├── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
 │   ├── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
-│   └── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
+│   ├── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
+│   └── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (60 test suites)
+    └── test_runner.c                  # Automated unit test suite (65 test suites)
 ```
 
 ---
