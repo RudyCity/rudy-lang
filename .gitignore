@@ -24,3 +24,4 @@ test_output.txt
 *.tmp
 *.log
 *.rdyc
+build_stress/
