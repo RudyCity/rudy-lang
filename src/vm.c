@@ -456,80 +456,98 @@ InterpretResult run(void) {
             }
 
             case OP_EQUAL: {
-                Value b = pop();
-                Value a = pop();
-                push(BOOL_VAL(valuesEqual(a, b)));
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                vm.stackTop--;
+                vm.stackTop[-1] = BOOL_VAL(valuesEqual(a, b));
                 break;
             }
             case OP_NOT_EQUAL: {
-                Value b = pop();
-                Value a = pop();
-                push(BOOL_VAL(!valuesEqual(a, b)));
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                vm.stackTop--;
+                vm.stackTop[-1] = BOOL_VAL(!valuesEqual(a, b));
                 break;
             }
             case OP_GREATER: {
-                Value b = pop();
-                Value a = pop();
-                if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(BOOL_VAL(AS_NUMBER(a) > AS_NUMBER(b)));
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(a.as.integer > b.as.integer);
+                } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(a) > AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_STRING(b)) {
-                    push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0);
                 } else {
-                    runtimeError("'>' not supported.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("'>' not supported.");
                 }
                 break;
             }
             case OP_GREATER_EQUAL: {
-                Value b = pop();
-                Value a = pop();
-                if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(BOOL_VAL(AS_NUMBER(a) >= AS_NUMBER(b)));
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(a.as.integer >= b.as.integer);
+                } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(a) >= AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_STRING(b)) {
-                    push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) >= 0));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) >= 0);
                 } else {
-                    runtimeError("'>=' not supported.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("'>=' not supported.");
                 }
                 break;
             }
             case OP_LESS: {
-                Value b = pop();
-                Value a = pop();
-                if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(BOOL_VAL(AS_NUMBER(a) < AS_NUMBER(b)));
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(a.as.integer < b.as.integer);
+                } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(a) < AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_STRING(b)) {
-                    push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) < 0));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) < 0);
                 } else {
-                    runtimeError("'<' not supported.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("'<' not supported.");
                 }
                 break;
             }
             case OP_LESS_EQUAL: {
-                Value b = pop();
-                Value a = pop();
-                if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(BOOL_VAL(AS_NUMBER(a) <= AS_NUMBER(b)));
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(a.as.integer <= b.as.integer);
+                } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(a) <= AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_STRING(b)) {
-                    push(BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) <= 0));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = BOOL_VAL(strcmp(AS_CSTRING(a), AS_CSTRING(b)) <= 0);
                 } else {
-                    runtimeError("'<=' not supported.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("'<=' not supported.");
                 }
                 break;
             }
 
             case OP_ADD: {
-                Value b = peek(0);
-                Value a = peek(1);
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
 
                 if (IS_INT(a) && IS_INT(b)) {
-                    pop(); pop();
-                    push(INT_VAL(AS_INT(a) + AS_INT(b)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    pop(); pop();
-                    push(FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_STRING(b)) {
                     ObjString* strA = AS_STRING(a);
                     ObjString* strB = AS_STRING(b);
@@ -586,13 +604,16 @@ InterpretResult run(void) {
                 break;
             }
             case OP_SUBTRACT: {
-                Value b = pop();
-                Value a = pop();
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
                 if (IS_INT(a) && IS_INT(b)) {
-                    push(INT_VAL(AS_INT(a) - AS_INT(b)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b));
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    pop(); pop();
                     ObjTensor* res = tensorSubtract(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                     push(OBJ_VAL(res));
@@ -602,13 +623,16 @@ InterpretResult run(void) {
                 break;
             }
             case OP_MULTIPLY: {
-                Value b = pop();
-                Value a = pop();
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
                 if (IS_INT(a) && IS_INT(b)) {
-                    push(INT_VAL(AS_INT(a) * AS_INT(b)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = INT_VAL(a.as.integer * b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_INT(b)) {
+                    pop(); pop();
                     ObjString* s = AS_STRING(a);
                     int64_t count = AS_INT(b);
                     if (count <= 0) {
@@ -621,6 +645,7 @@ InterpretResult run(void) {
                         push(OBJ_VAL(takeString(buf, (int)totalLen)));
                     }
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    pop(); pop();
                     ObjTensor* res = tensorMultiply(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                     push(OBJ_VAL(res));
@@ -630,15 +655,17 @@ InterpretResult run(void) {
                 break;
             }
             case OP_DIVIDE: {
-                Value b = pop();
-                Value a = pop();
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
                 if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     double numB = AS_NUMBER(b);
                     if (numB == 0.0) {
                         RUNTIME_ERROR("ZeroDivisionError: division by zero.");
                     }
-                    push(FLOAT_VAL(AS_NUMBER(a) / numB));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) / numB);
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+                    pop(); pop();
                     ObjTensor* res = tensorDivide(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                     push(OBJ_VAL(res));
@@ -648,20 +675,23 @@ InterpretResult run(void) {
                 break;
             }
             case OP_MODULO: {
-                Value b = pop();
-                Value a = pop();
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
                 if (IS_INT(a) && IS_INT(b)) {
-                    int64_t intB = AS_INT(b);
-                    if (intB == 0) {
+                    int64_t intB = a.as.integer;
+                    int64_t divB = b.as.integer;
+                    if (divB == 0) {
                         RUNTIME_ERROR("ZeroDivisionError: modulo by zero.");
                     }
-                    push(INT_VAL(AS_INT(a) % intB));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = INT_VAL(intB % divB);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     double numB = AS_NUMBER(b);
                     if (numB == 0.0) {
                         RUNTIME_ERROR("ZeroDivisionError: modulo by zero.");
                     }
-                    push(FLOAT_VAL(fmod(AS_NUMBER(a), numB)));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = FLOAT_VAL(fmod(AS_NUMBER(a), numB));
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for %.");
                 }

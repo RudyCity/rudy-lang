@@ -46,8 +46,9 @@ bool valuesEqual(Value a, Value b) {
             if (objA->type == OBJ_STRING) {
                 ObjString* strA = (ObjString*)objA;
                 ObjString* strB = (ObjString*)objB;
-                return strA->length == strB->length &&
-                       memcmp(strA->chars, strB->chars, strA->length) == 0;
+                if (strA == strB) return true;
+                if (strA->length != strB->length || strA->hash != strB->hash) return false;
+                return memcmp(strA->chars, strB->chars, strA->length) == 0;
             }
 
             if (objA->type == OBJ_LIST) {

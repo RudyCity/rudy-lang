@@ -564,7 +564,7 @@ static void testAsyncIoAndActorModel(void) {
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.0.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.1.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
