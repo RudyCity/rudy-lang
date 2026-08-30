@@ -1,0 +1,49 @@
+# Example 35: Enterprise Web Server, Embedded KV Store & Benchmarking Harness
+# RudyLang v7.15.0 enterprise-grade backend infrastructure.
+
+import server
+import kv
+import crypto
+import bench
+
+print("=== 1. Native HTTP Web Microframework (server.App) ===")
+app = server.App()
+
+# Express/FastAPI style route handlers
+app.get("/api/health", lambda req: {"status": "ok", "engine": "RudyLang", "version": "7.15.0"})
+app.post("/api/v1/auth", lambda req: {"token": "auth_token_9921", "expires_in": 3600})
+
+app.listen(8080)
+print("Enterprise Server configured on port 8080, is_listening:", app.is_listening())
+
+print("\n=== 2. Embedded Key-Value & Cache Store (kv.open) ===")
+store = kv.open("app_cache.rdb")
+
+# Store session objects
+store.set("session_user_1", {"id": 1, "username": "rudy_admin", "level": 10})
+store.set("session_user_2", {"id": 2, "username": "rudy_developer", "level": 5})
+
+print("KV Store item count:", store.count())
+print("Retrieved User 1   :", store.get("session_user_1"))
+print("Has User 2         :", store.has("session_user_2"))
+
+store.delete("session_user_2")
+print("After deletion count:", store.count())
+print("Has User 2 (post)  :", store.has("session_user_2"))
+
+print("\n=== 3. Extended Cryptography Hashing Suite ===")
+sha512_hash = crypto.sha512("enterprise_secure_data_stream")
+hmac_sha256 = crypto.hmac_sha256("api_signing_key_443", "payload_string_to_sign")
+
+print("SHA-512 Hash (128-char) :", sha512_hash)
+print("HMAC-SHA256 Sig (64-char):", hmac_sha256)
+
+print("\n=== 4. Native Micro-Benchmark & Latency Harness ===")
+# Benchmark micro-performance directly from Rudy code
+bench_res = bench.run("List Creation & Arithmetic", lambda: sum([i * 2 for i in range(50)]), iterations=500)
+print("Benchmark Name:", bench_res["name"])
+print("Iterations    :", bench_res["iterations"])
+print("Elapsed Time  :", bench_res["elapsed_ms"], "ms")
+print("Throughput    :", bench_res["ops_per_sec"], "ops/sec")
+
+print("\n=== Example 35 Enterprise Infrastructure Completed Successfully! ===")

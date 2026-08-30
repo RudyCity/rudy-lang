@@ -251,6 +251,7 @@ bool dictDelete(ObjDict* dict, Value key) {
     entry->value = NONE_VAL;
     entry->isOccupied = false;
     entry->isTombstone = true;
+    dict->count--;
     return true;
 }
 

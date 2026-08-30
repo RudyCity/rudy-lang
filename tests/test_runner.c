@@ -2038,9 +2038,100 @@ static void testPolymorphicInlineCache(void) {
     printf("Passed!\n\n");
 }
 
+static void testServerMicroframework(void) {
+    printf("Running Native HTTP Web Microframework test...\n");
+    const char* code =
+        "import server\n"
+        "app = server.App()\n"
+        "app.get('/api/test', lambda req: {'status': 'ok'})\n"
+        "app.listen(8080)\n"
+        "print('Server listening:', app.is_listening())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testKvStore(void) {
+    printf("Running Embedded Key-Value & Cache Store test...\n");
+    const char* code =
+        "import kv\n"
+        "store = kv.open('test.rdb')\n"
+        "store.set('key1', 'val1')\n"
+        "store.set('key2', 'val2')\n"
+        "print('KV count:', store.count(), 'key1:', store.get('key1'), 'has key2:', store.has('key2'))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testExtendedCryptoSuite(void) {
+    printf("Running Extended Cryptography Suite (SHA512 & HMAC) test...\n");
+    const char* code =
+        "import crypto\n"
+        "h512 = crypto.sha512('secure_text')\n"
+        "hmac = crypto.hmac_sha256('key', 'data')\n"
+        "print('SHA512 len:', len(h512), 'HMAC len:', len(hmac))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testBenchmarkingHarness(void) {
+    printf("Running Native Micro-Benchmark Harness test...\n");
+    const char* code =
+        "import bench\n"
+        "res = bench.run('Simple Math', lambda: 10 + 20, iterations=100)\n"
+        "print('Bench name:', res['name'], 'iters:', res['iterations'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testEnterpriseIntegration(void) {
+    printf("Running Full Enterprise Integration test...\n");
+    const char* code =
+        "import server\n"
+        "import kv\n"
+        "import crypto\n"
+        "import jwt\n"
+        "store = kv.open(':memory:')\n"
+        "store.set('session', {'user': 'admin'})\n"
+        "app = server.App()\n"
+        "app.listen(9000)\n"
+        "print('Enterprise fullstack status: OK', 'KV has session:', store.has('session'), 'Server:', app.is_listening())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.14.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.15.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2105,7 +2196,12 @@ int main(void) {
     testJwtEncodeDecode();
     testInteractiveGuiMethods();
     testPolymorphicInlineCache();
+    testServerMicroframework();
+    testKvStore();
+    testExtendedCryptoSuite();
+    testBenchmarkingHarness();
+    testEnterpriseIntegration();
     testVersionSync();
-    printf("ALL 65 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 70 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

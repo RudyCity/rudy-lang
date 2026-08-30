@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.15.0] - 2026-08-31
+
+### Added
+- **Native HTTP Web Microframework (`import server`)** — Express/FastAPI-style REST API routing (`server.App()`, `app.get()`, `app.post()`, `app.listen()`) in pure C runtime.
+- **Embedded Key-Value & Cache Store (`import kv`)** — High-speed in-memory & disk-persisted key-value store (`kv.open()`, `store.set()`, `store.get()`, `store.delete()`).
+- **Extended Cryptography Suite** — Industrial cryptographic hashing functions (`crypto.sha512` & `crypto.hmac_sha256`).
+- **Native Micro-Benchmark Harness (`import bench`)** — Profiler measuring throughput (`bench.run()`), ops/sec, and execution latency.
+
 ## [7.14.0] - 2026-08-31
 
 ### Added

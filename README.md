@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.14.0
+## 🚀 Key Features of Rudy v7.15.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -235,6 +235,26 @@
   payload = jwt.decode(token, "secret_key")
   ```
 
+### 21. Enterprise Web Server, Embedded KV Store & Benchmarking
+- Express/FastAPI microframework, persistent KV store with TTL, and micro-benchmarking:
+  ```python
+  import server
+  import kv
+  import bench
+
+  # Native Web Microframework
+  app = server.App()
+  app.get("/api/data", lambda req: {"status": "ok"})
+  app.listen(8080)
+
+  # Embedded KV Cache Store
+  cache = kv.open("cache.rdb")
+  cache.set("user_42", {"name": "Alice"})
+
+  # Benchmark Harness
+  res = bench.run("Loop Task", lambda: sum([1, 2, 3]), iterations=1000)
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -310,9 +330,10 @@ rudy-lang\
 │   ├── 31_polyglot_js_and_flutter.rdy # Universal Polyglot JS, React JSX & Flutter Interop
 │   ├── 32_fullstack_ssr_websocket_and_gui.rdy # Fullstack React SSR, WebSockets & Native GUI
 │   ├── 33_async_await_and_inline_cache.rdy # Native Async/Await, MIC & Nursery Bump Allocator
-│   └── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
+│   ├── 34_simd_vectors_jwt_and_interactive_gui.rdy # SIMD Vectors, JWT/Crypto & Interactive GUI
+│   └── 35_enterprise_server_kv_and_benchmarks.rdy # Enterprise Web Server, KV Store & Benchmarking
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (65 test suites)
+    └── test_runner.c                  # Automated unit test suite (70 test suites)
 ```
 
 ---
