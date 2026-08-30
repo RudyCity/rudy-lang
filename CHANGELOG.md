@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.8.0] - 2025
+
+### Added
+- **Agent skills library (`.agents/skills/`)** — Six
+  comprehensive, cross-linked skill references for RudyLang
+  v7.7.0: `rudy-syntax-fundamentals`, `rudy-concurrency`,
+  `rudy-perf-engineering`, `rudy-stdlib`, `rudy-tooling`,
+  `rudy-internals`. Every code block in every skill is validated
+  against the actual interpreter (see commit `4d94bb1`).
+  - `rudy-syntax-fundamentals` (15 KB, 17 sections, 15 code
+    blocks) — core syntax, types, OOP, comprehensions, lambdas,
+    decorators, with-statements, match/case, multi-assignment,
+    error handling, imports, idioms.
+  - `rudy-concurrency` (13 KB, 9 sections, 6 code blocks) —
+    `asyncio` coroutines, lock-free `actor` model, OS-level
+    `threading`, sockets, HTTP, decision matrix.
+  - `rudy-perf-engineering` (14 KB, 10 sections, 4 code
+    blocks) — JIT, GPU, tensor, super-instructions,
+    generational GC, `--profile` output.
+  - `rudy-stdlib` (14 KB, 17 sections, 15 code blocks) —
+    module-by-module API for math, json, os, sys, time, random,
+    hashlib, sqlite3, re, base64, csv, socket, http, plus
+    built-in functions.
+  - `rudy-tooling` (13 KB, 14 sections, 16 code blocks) — full
+    `rudy` CLI: `run`, `format`, `build`, `transpile`, `pkg`,
+    `--debug`, `--profile`, REPL, project layout, CMake, CI.
+  - `rudy-internals` (24 KB, 20 sections, 12 code blocks) —
+    compiler, VM, GC, opcodes, object model, JIT page, GPU
+    dispatch, worked example ("how to add `math.prod()`"),
+    lookup tables.
+- **`AGENTS.md` "Rudy Skills" section** — every agent working
+  in this repo is now instructed to call `get_skills(query)`
+  before writing or reviewing Rudy code (see commit `4d94bb1`).
+
+### Changed
+- **CI: `actions/checkout@v4` → `@v5`** — Node.js 20 is
+  deprecated on GitHub-hosted runners as of 2025-09-19;
+  `actions/checkout@v5` ships with Node 24. All 5 `checkout`
+  sites in `ci.yml` upgraded.
+- **Auto-bump workflow: `git-cliff` v1.4.2 → v2.13.1** —
+  v1.4.2 was never released (404 on download). v2.13.1 is the
+  current stable release.
+- **Auto-bump workflow: `--bumped-at` → `--bumped-version`** —
+  the flag was renamed in `git-cliff` v2.x. The new flag
+  auto-detects the last git tag, so the explicit `--tag`
+  argument was also dropped from the "Suggest next version"
+  step. The CHANGELOG-regeneration step still uses `--tag` (now
+  with the v2.x "tag for the new release" semantics).
+- **Auto-bump workflow: `actions/checkout@v4` → `@v5`** — same
+  Node 24 reason as CI.
+- **Git tags aligned with `RUDY_VERSION`** — `v7.7.0` git tag
+  retroactively created at the v7.7.0 release commit
+  (`c49c1d5`) so `git cliff --bumped-version` has a baseline
+  to compute the next version from. Going forward, every
+  release must create a matching git tag.
+
+### Notes
+- The `4d94bb1 docs(skills)` commit is logically part of the
+  v7.7.0 release (it documents the v7.7.0 `rudy format`
+  feature) but landed in master after `c49c1d5` and therefore
+  appears in v7.8.0's changelog. This is intentional: the
+  agent skills were generated as a follow-up to validate the
+  v7.7.0 surface against the real interpreter.
+
 ## [7.7.0] - 2025
 
 ### Added
