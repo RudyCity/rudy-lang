@@ -1,10 +1,12 @@
 # Rudy Programming Language (RudyLang)
 
+[![codecov](https://codecov.io/gh/rudy-lang/rudy-lang/graph/badge.svg)](https://codecov.io/gh/rudy-lang/rudy-lang)
+
 **Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
 
 ---
 
-## 🚀 Key Features of Rudy v7.2.0
+## 🚀 Key Features of Rudy v7.6.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -208,19 +210,32 @@ rudy-lang\
 cmake -B build ; cmake --build build --config Release
 ```
 
-### 2. Interactive REPL
+### 2. Installing to PATH (optional)
+```sh
+# Linux / macOS
+./scripts/install.sh
+
+# Windows (PowerShell)
+.\scripts\install.ps1
+```
+
+The PowerShell script auto-adds the install directory to your user
+PATH. The bash script prints a snippet to add to your shell config
+if the install directory isn't already on PATH.
+
+### 3. Interactive REPL
 ```powershell
 .\build\Release\rudy.exe
 ```
 
-### 3. Package Manager CLI
+### 4. Package Manager CLI
 ```powershell
 .\build\Release\rudy.exe pkg init my_app
 .\build\Release\rudy.exe pkg install requests
 .\build\Release\rudy.exe pkg list
 ```
 
-### 4. Compiling Standalone Executable (.exe)
+### 5. Compiling Standalone Executable (.exe)
 ```powershell
 .\build\Release\rudy.exe build examples\28_actor_model_concurrency.rdy -o my_actor_app.exe
 .\my_actor_app.exe
@@ -231,12 +246,73 @@ cmake -B build ; cmake --build build --config Release
 .\build\Release\rudy.exe transpile examples\01_hello.rdy -o hello_transpiled.c
 ```
 
-### 6. Running Automated Unit Tests
+### 6. Auto-Formatting Rudy Source (`rudy format`)
+```powershell
+.\build\Release\rudy.exe format examples\30_unformatted.rdy          # to stdout
+.\build\Release\rudy.exe format -i examples\30_unformatted.rdy       # in place
+.\build\Release\rudy.exe format --check src/main.rdy                # CI-friendly
+```
+See [`docs/format.md`](docs/format.md) for the full reference.
+
+### 7. Running Automated Unit Tests
 ```powershell
 .\build\Release\rudy_test.exe
 ```
 
+### 8. Cross-Platform & Threading Regression Tests
+```powershell
+.\build\Release\rudy_test_socket_win.exe    # Windows only
+.\build\Release\rudy_test_socket_posix       # Linux / macOS
+.\build\Release\rudy_test_threads.exe
+```
+
+### 9. Running the Benchmark Suite
+```powershell
+cmake -B build -DRUDY_BUILD_BENCH=ON
+cmake --build build --config Release
+.\build\Release\rudy_bench_runner.exe benchmarks\02_matmul.rdy
+```
+
 ---
+
+## 📚 Documentation
+
+Full reference docs live in [`docs/`](docs/):
+
+* [`docs/grammar.ebnf`](docs/grammar.ebnf) — canonical EBNF grammar.
+* [`docs/grammar.md`](docs/grammar.md) — plain-English walkthrough of the grammar.
+* [`docs/build.md`](docs/build.md) — `rudy build` standalone bundler.
+* [`docs/opcodes.md`](docs/opcodes.md) — per-opcode reference.
+* [`docs/gc.md`](docs/gc.md) — generational GC tuning guide.
+* [`docs/jit.md`](docs/jit.md) — JIT API and thresholds.
+* [`docs/gpu.md`](docs/gpu.md) — tensor engine and GPU dispatch.
+* [`docs/actor.md`](docs/actor.md) — actor model semantics.
+* [`docs/debugger.md`](docs/debugger.md) — `rudy --debug` and the `(rdb)` prompt.
+* [`docs/profiler.md`](docs/profiler.md) — `rudy --profile` output format.
+* [`docs/package-manager.md`](docs/package-manager.md) — `rudy pkg` and `rudy_package.json`.
+* [`docs/types.md`](docs/types.md) — type system, coercions, overflow semantics.
+* [`docs/ffi.md`](docs/ffi.md) — C foreign function interface and safety model.
+* [`docs/format.md`](docs/format.md) — `rudy format` auto-formatter.
+
+Benchmarking methodology and results templates: [`benchmarks/README.md`](benchmarks/README.md).
+
+---
+
+## 🤝 Contributing
+
+We welcome PRs! See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
+60-second guide and [`AGENTS.md`](AGENTS.md) for the full engineering
+rules. Before opening a PR, please:
+
+* Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) (it walks
+  you through the mandatory pre-PR checks from `AGENTS.md` §2).
+* Use the right [issue template](.github/ISSUE_TEMPLATE/) for bugs,
+  feature requests, and doc typos.
+* Run `rudy_test` locally — the suite must report "ALL 37 TEST
+  SUITES PASSED SUCCESSFULLY!" before you push.
+* The CI pipeline will additionally run your PR under
+  **AddressSanitizer + UndefinedBehaviorSanitizer** on Linux; make
+  sure your change doesn't trigger a new sanitiser report.
 
 ## 📜 License
 RudyLang is released under the **MIT License**.

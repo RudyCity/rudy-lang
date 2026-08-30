@@ -1,0 +1,25 @@
+# ==========================================
+# 30_unformatted.rdy - Demo of `rudy format`
+# ==========================================
+#
+# This file is intentionally formatted in a
+# non-canonical style. Run:
+#
+#   rudy format -i examples/30_unformatted.rdy
+#
+# ...to see the canonical output.
+
+def   greet( name,time ):
+    return  "Hello, " +name+ "!"
+def  add(a,b):
+    return a+b
+class   Animal:
+    def __init__(self,name):
+        self.name = name
+    def speak(self):
+        return self.name +" makes a sound"
+greeting=greet("Rudy","morning")
+print(greeting)
+print(add(2,3))
+a=Animal("Rex")
+print(a.speak())

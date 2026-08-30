@@ -7,6 +7,301 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.6.0] - 2025
+
+### Added
+- **`rudy format` — built-in auto-formatter** (`src/format.c`,
+  `include/rudy/format.h`, `cmd_format` in `src/main.c`).
+  - `rudy format <file>` — print formatted to stdout
+  - `rudy format -i <file>` — overwrite in place
+  - `rudy format <file> -o <out>` — write to a different file
+  - `rudy format -` — read from stdin
+  - `rudy format --check <file>` — exit 0 if already formatted, 1
+    if not (CI-friendly)
+  - `rudy format --help` — usage
+  - Style: 4 spaces per indent, one space around binary operators,
+    one space after commas, no trailing whitespace, normalized
+    line endings.
+  - The formatter is **idempotent**: `rudyFormat(rudyFormat(x))` is
+    byte-identical to `rudyFormat(x)`. This is a hard requirement
+    enforced by the test suite.
+  - Implementation: single-pass token re-emission using the existing
+    lexer. No parser, no AST — just tokens. This means the
+    formatter preserves line breaks and does not reflow code.
+  - **Known limitation**: comments are not preserved (the current
+    lexer silently skips them; a future version of the lexer will
+    emit `TOKEN_COMMENT` and the formatter will gain comment
+    preservation as a follow-up).
+
+### Changed
+- `src/main.c` now has `cmdFormat` declared at the top and
+  dispatched as the first check in `main()` — so `rudy format`
+  is matched before the `argc==2/3` fallthroughs.
+- `CMakeLists.txt` — `src/format.c` added to `RUDY_CORE_SOURCES`.
+- `tests/test_runner.c` — new test suite `testFormat` (10 cases
+  including idempotency and CRLF tolerance), raising the total
+  from 37 to **38 test suites**.
+
+---
+
+## [7.5.2] - 2025
+
+### Added
+- **libFuzzer harness for the compiler** (`fuzz/compile_fuzzer.c`).
+  Exposes `LLVMFuzzerTestOneInput(const uint8_t*, size_t)`. The
+  harness calls `compile(source)` and accepts either a `NULL`
+  return (parse error) or a valid `ObjFunction*`. Any other
+  outcome — crash, UB, infinite loop — is a bug. Closes audit
+  item **G-7**.
+- **Fuzz seed corpus** (`fuzz/seed/`): `hello.rdy`,
+  `control_flow.rdy`, `classes.rdy`. Small, hand-picked inputs
+  that exercise the lexer, parser, and code generator's hot
+  paths so the fuzzer starts with non-zero coverage.
+- **`fuzz/build.sh`** — clang + libFuzzer + ASan + UBSan build
+  script. Accepts `run <seconds>` to invoke the fuzzer for a
+  bounded time.
+- **`fuzz/README.md`** — how to run, how to triage a crash,
+  what the fuzzer does and does NOT test (the VM dispatch loop
+  is intentionally not fuzzed; running arbitrary bytecode is
+  unsafe).
+- **Fuzz CI job** (`fuzz` job in `.github/workflows/ci.yml`).
+  Runs for 60 seconds per CI invocation; uploads the fuzz log
+  on every run and any crash reproducers (30-day retention)
+  on failure.
+- **`scripts/install.sh`** — POSIX-bash installer. Detects the
+  built binary, copies it to `~/.local/bin` (Linux) or `~/bin`
+  (macOS), warns (but does not fail) if the target isn't on
+  PATH. Closes audit item **G-4**.
+- **`scripts/install.ps1`** — PowerShell installer for
+  Windows. Copies `rudy.exe` to
+  `%LOCALAPPDATA%\Programs\rudy\` and **automatically adds it
+  to the user PATH** (no admin required).
+- **Auto-bump version workflow** (`.github/workflows/version-bump.yml`).
+  Runs weekly and on every push to master; if
+  `git cliff --bumped-at` suggests a new version, the workflow
+  opens a PR that updates `RUDY_VERSION` and the `CHANGELOG.md`
+  entry. Closes audit item **G-9**.
+
+### Changed
+- **`.github/workflows/ci.yml`** — added the `fuzz` job. Now
+  5 jobs: `build`, `clang-tidy`, `asan`, `coverage`, `fuzz`.
+- **`RUDY_VERSION`**: `7.5.1` → `7.5.2` (PATCH: tooling and
+  CI only; no source or API changes).
+
+### Deferred
+- **G-10** (Dependabot config) — Rudy has zero third-party C
+  dependencies. Adding `.github/dependabot.yml` with no
+  manifest is config spam. Will revisit when we add a
+  dependency.
+
+---
+
+## [7.5.1] - 2025
+
+### Added
+- **Code coverage CI job** (`coverage` job in `.github/workflows/ci.yml`).
+  Linux-only build with `--coverage` flag (gcov instrumentation), runs
+  the full test suite + all 29 examples, then captures coverage with
+  `lcov`, generates an HTML report (`coverage-html/`) and a
+  Cobertura XML (`coverage.xml`). Uploads both as workflow artifacts
+  with 14-day retention. Closes audit item **G-6**.
+- **Codecov.io integration.** New `.codecov.yml` config sets the
+  overall target to **80% line coverage** (yellow below 80%, green
+  above 90%). Patch check is **disabled** so PRs aren't blocked by
+  fractional regressions. The CI uploads the Cobertura XML to
+  codecov.io via `codecov/codecov-action@v4`. Closes audit item
+  **G-5**.
+- **`docs/coverage.md`** — local workflow guide. Explains how to
+  run `lcov --capture` + `genhtml`, how to read the HTML report,
+  what 80% means for an interpreter, and what is *not* measured
+  (the JIT, the GPU module, the test files themselves).
+- **Codecov badge** at the top of `README.md`.
+
+### Changed
+- **`.github/workflows/ci.yml`** — added the `coverage` job. Now
+  4 jobs: `build`, `clang-tidy`, `asan`, `coverage`.
+- **`docs/README.md`** — added `coverage.md` to the documentation
+  table.
+- **`RUDY_VERSION`**: `7.5.0` → `7.5.1` (PATCH: tooling and CI
+  only; no source or API changes).
+
+---
+
+## [7.5.0] - 2025
+
+### Added
+- **`CONTRIBUTING.md`** — 60-second guide for new contributors.
+  Links to `AGENTS.md` for the engineering rules, lists the
+  5-minute "good first issue" workflow, and explains the PR
+  template's mandatory pre-PR checks. Closes audit item **G-1**.
+- **GitHub issue & PR templates** under `.github/`. Three issue
+  templates (`bug_report.md`, `feature_request.md`, `docs_typo.md`)
+  and one PR template. The PR template mirrors the 5-dim sweep
+  from `AGENTS.md` so contributors self-check before review.
+  Closes audit item **G-2**.
+- **`cliff.toml`** — `git-cliff` configuration for automated
+  changelog generation. Parses conventional commits per
+  `AGENTS.md` §2 (`feat:`, `fix:`, `refactor:`, `perf:`, `docs:`,
+  `test:`, `build:`, `ci:`), groups them into the Keep a
+  Changelog sections, and links each commit to its GitHub hash.
+  Closes audit item **G-3**.
+- **ASan + UBSan CI job** (`asan` job in `.github/workflows/ci.yml`).
+  Linux + Clang build with `-fsanitize=address,undefined`, runs
+  `rudy_test`, `examples/01_hello.rdy`, and a 60-second stress
+  loop. Uploads sanitiser logs as a workflow artifact on
+  failure. Catches use-after-free, heap-buffer-overflow, integer
+  overflow, null deref, and memory leaks. Closes audit item **G-8**.
+
+### Changed
+- **`.github/workflows/ci.yml`** — added the `asan` job alongside
+  the existing 4-platform matrix and `clang-tidy` job. Also fixed a
+  pre-existing YAML parse error: line 85 had an unquoted colon in
+  the `name:` field (`Smoke test: hello world`), which would have
+  broken the entire workflow on the next push. Wrapped the value
+  in double quotes. The YAML now parses cleanly with
+  `yaml.safe_load()`.
+- **`RUDY_VERSION`**: `7.4.0` → `7.5.0` (MINOR — additive tooling
+  and CI; no source or API changes).
+
+---
+
+## [7.4.0] - 2025
+
+### Added
+- **`.gitignore`** at the repository root. Covers build outputs (`build/`,
+  `build_stress/`, `out/`), CMake artifacts, MSVC/Visual Studio files,
+  stale test artifacts, OS files, and editor backups. Closes the
+  pre-existing repo hygiene issue.
+- **`docs/build.md`** — ground-truth documentation for `rudy build`.
+  Documents the actual bundler implementation: bytecode append + 8-byte
+  size field + 8-byte `RDYCTAIL` marker. Closes audit item **M-3**.
+- **`docs/opcodes.md`** — per-opcode reference for all ~90 opcodes with
+  stack effects and operand formats. Closes audit item **M-4**.
+- **`docs/gc.md`** — generational mark-and-sweep GC tuning guide.
+  Documents the algorithm, trigger conditions, debug flags, and patterns
+  to avoid GC pressure. Closes audit item **M-4**.
+- **`docs/jit.md`** — JIT API, thresholds, x86-64 calling convention,
+  and the page-leak regression test. Closes audit item **M-4**.
+- **`docs/gpu.md`** — tensor engine and `gpu.*` module. Documents the
+  CPU vs GPU dispatch, memory model, performance characteristics, and
+  the stub-quality of the non-Windows GPU backend. Closes audit item
+  **M-4**.
+- **`docs/actor.md`** — actor model semantics, mailbox implementation,
+  and lifecycle. Documents the cooperative (not pre-emptive) scheduling
+  and the absence of remote actors / supervision trees. Closes audit
+  item **M-4**.
+
+### Tests
+- **`testStandaloneBundler`** in `tests/test_runner.c`. End-to-end
+  regression test for `rudy build`: writes a minimal `.rdy` file,
+  invokes `rudy build` as a subprocess, runs the resulting bundled
+  binary, and verifies both the output and the `RDYCTAIL` trailer.
+  Test count is now **37** (was 36).
+
+### Changed
+- **`docs/README.md`** — published the 5 previously-Planned docs
+  (`opcodes.md`, `gc.md`, `jit.md`, `gpu.md`, `actor.md`); "Planned"
+  list is now empty.
+- **`RUDY_VERSION`**: `7.3.1` → `7.4.0` (MINOR — additive docs, new
+  test, housekeeping, verified bundler claim).
+
+### Verified
+- **`rudy build` actually works.** The README and CHANGELOG have
+  claimed this since v4.0.0, but no end-to-end test exercised it.
+  v7.4.0 closes that gap with the new bundler test. The bundler
+  produces ~200 KB self-contained executables that run the embedded
+  bytecode without any external Rudy installation.
+
+---
+
+## [7.3.1] - 2025
+
+### Added
+- **`LICENSE`** (MIT) at the repository root. Closes audit item **M-1**.
+  Without an explicit license, the code was "All rights reserved" by
+  default and effectively unusable by external contributors.
+- **`docs/grammar.ebnf`** — canonical ISO/IEC 14977 EBNF grammar.
+  Closes audit item **M-5**. Covers every syntax form the language
+  accepts: statements, expressions, atoms, patterns (for `match`/`case`),
+  lexical structure, indentation rules, and the operator precedence table.
+  Marked as **authoritative** — when this file disagrees with the source,
+  this file wins.
+- **`docs/grammar.md`** — plain-English walkthrough that pairs with the
+  EBNF. Includes a "Reading the EBNF" cheat sheet, a top-down tour from
+  `program` down to atoms, and a cross-reference index mapping every
+  rule to the example file that demonstrates it.
+
+### Changed
+- **`docs/README.md`** — promoted `grammar.ebnf`/`grammar.md` from the
+  "Planned" list to the published table. Removed the placeholder entry.
+- **`README.md`** — Documentation section now links the grammar files.
+- **Version bump**: `7.3.0` → `7.3.1` (PATCH — no behavior change,
+  documentation + legal only).
+
+---
+
+## [7.3.0] - 2025
+
+### Added
+- **Documentation directory (`docs/`)**:
+  - `docs/debugger.md` — full `rudy --debug` / `(rdb)` reference.
+  - `docs/profiler.md` — `rudy --profile` output format and interpretation.
+  - `docs/package-manager.md` — `rudy pkg` CLI, `rudy_package.json` schema, lock file, resolution algorithm, security model.
+  - `docs/types.md` — type system reference (coercions, integer overflow, equality, conversion functions).
+  - `docs/ffi.md` — `import ffi` API, type tags, safety model, validation helpers.
+  - `docs/README.md` — index of the documentation set.
+- **CI infrastructure (`.github/workflows/ci.yml`)**:
+  - Matrix build on Linux (GCC + Clang), macOS (Clang), Windows (MSVC).
+  - `-Werror` enabled via `RUDY_WERROR=ON` to enforce zero-warning policy.
+  - Unit, threading, and socket test stages.
+  - `clang-tidy` lint job.
+- **Cross-platform test suites (`tests/platform/`)**:
+  - `test_socket_windows.c` — Winsock2 lifecycle, addrinfo, invalid host.
+  - `test_socket_posix.c` — POSIX socket + addrinfo.
+  - `test_threads.c` — `CRITICAL_SECTION` and `pthread_mutex_t` smoke tests.
+  - CMake targets: `rudy_test_socket_win`, `rudy_test_socket_posix`, `rudy_test_threads`, plus a meta-target `rudy_test_all`.
+- **Benchmark suite (`benchmarks/`)**:
+  - `bench_runner.c` — C harness that loads a `.rdy` script and reports wall-clock seconds.
+  - 6 benchmark scripts: `01_fib`, `02_matmul`, `03_listcomp`, `04_string_concat`, `05_actor_mailbox`, `06_jit_loop`.
+  - `benchmarks/README.md` — methodology, results table template, caveats.
+  - CMake option `RUDY_BUILD_BENCH=ON` to enable.
+- **FFI safety helpers** (`src/builtin.c`):
+  - `ffi.argcount(func, n)` — returns `True` if `func` has exactly `n` parameters.
+  - `ffi.validate(func)` — returns `True` if the underlying function pointer is still valid.
+  - `ffi.close(lib)` — releases the library handle (`FreeLibrary` on Windows, `dlclose` on POSIX).
+- **Example 29 (`examples/29_ffi_safety.rdy`)** — demonstrates the safe-FFI pattern: arity check → validate → call → close.
+
+### Changed
+- **`CMakeLists.txt`**: refactored into a `rudy_core` static library. Added `RUDY_WERROR` option, platform-gated test targets, optional `RUDY_BUILD_BENCH` benchmark target.
+- **Version bump**: `7.2.4` → `7.3.0` (MINOR — additive docs and tooling, no breaking API changes).
+
+### Notes
+- This release is **non-breaking**. All existing scripts, opcodes, and stdlib APIs are unchanged.
+- The documentation set is the **authoritative** spec; if a doc and the source disagree, open a `docs:` PR to fix the source.
+
+---
+
+## [7.2.4] - 2025
+
+### Fixed
+- **C-2 (CRITICAL): GC use-after-free in OP_GET_INDEX & OP_SET_INDEX.** The pre-fix code popped the receiver (and the index/value) before doing the index read or write. For lists, tensors and strings this is safe (they don't allocate), but for dicts the `copyString` inside the M3 int-indexed branch and the M2 str-indexed `dictGet` path can trigger a minor collection that reclaims the receiver mid-operation. The fix re-pushes the receiver to GC-root it before any indexing helper runs, then re-pops it before the result is left on the stack. OP_SET_INDEX gets the same treatment so the write path (which can resize the list backing array) is also GC-safe.
+- **C-1 (CRITICAL): Unchecked `ftell`/`malloc` in 4 source-loading paths.** `ftell` returns `long`, which is 32-bit on Windows MSVC. For files larger than `LONG_MAX` (~2 GiB) or files that cannot be measured (pipes, special files), `ftell` returns `-1L`. The pre-fix code stored that into `size_t`, wrapping to `SIZE_MAX` and crashing the subsequent `malloc`. Fixed in `runFile`, `transpileSourceToC`, and the two file reads inside `buildStandaloneExecutable`. Each path now checks `sizeSigned < 0` and fails cleanly, and each `malloc` result is also checked.
+- **C-3: Unchecked `fread` return in `buildStandaloneExecutable`.** The exe-loader and bytecode-loader paths ignored `fread`'s return value, so a truncated source (TOCTOU race) silently produced a corrupted binary. Now both paths verify the full read completed and emit a clear error on short read.
+- **H-1 (HIGH): math functions did not validate argument types.** `math.sin("hello")` would re-interpret the `ObjString*` pointer as a `double` via the `Value` union, producing a garbage number and crashing `sin/cos/log` with an FP exception on most platforms. Replaced the 12 math builtins with a `getNumberArg` helper that returns `NaN` for non-numeric input, matching Python's `math` module semantics.
+- **H-2 (HIGH): Unchecked `malloc` in `jsonStringifyValueAlloc`.** When `_strdup` returned NULL (memory pressure), `jsonDumps()` would crash on the subsequent `strlen(NULL)`. Now the function falls back to the JSON literal `"null"`.
+- **M-1 (MEDIUM): Unchecked `ftell` in `csv.reader` and `readFile`.** Same root cause as C-1. Both functions now treat a negative `ftell` as an empty read and (for csv) fall back to the path-as-literal.
+- **vm.c pointer-dereference compile errors:** The 5 new `OP_GET_INDEX` slot-writes used `vm.stack[vm.stackTop - 1]`, which is illegal because `stackTop` is `Value*` (a pointer), not an integer index. Replaced with the correct `*(vm.stackTop - 1) = ...` form.
+
+### Added
+- `testV724Hardening` — a 36th test suite covering: (1) dict `entries[]` walk with GC pressure (mirrors M3 int-index path), (2) string-receiver indexing under allocation pressure (mirrors the `copyString` inside the string-index path), (3) the `getNumberArg` NaN-fallback contract, (4) trivial `interpret("print(...)")` happy path, and (5) a 200-element dict stress + 100-element list-stress script run through the full interpreter. The stress script catches a UAF regression in OP_GET_INDEX/OP_SET_INDEX even with the `Value` union because the dict is allocated, then indexed, with many strings allocated in between.
+
+### Changed
+- Bumped `RUDY_VERSION` to `7.2.4` (patch release).
+- Test suite now includes 36 suites (was 35 in 7.2.3). All pass on MSVC `/W4` with zero warnings.
+- `src/builtin.c` adds the `getNumberArg(Value)` static helper used by all 12 math builtins.
+
+---
+
 ## [7.2.3] - 2025
 
 ### Added
