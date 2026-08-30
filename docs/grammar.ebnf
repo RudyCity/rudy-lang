@@ -1,0 +1,356 @@
+(*
+ * RudyLang Grammar - ISO/IEC 14977 EBNF
+ *
+ * This is the canonical, authoritative syntax specification for the Rudy
+ * programming language. When this file disagrees with the lexer or
+ * compiler, this file wins - open a `docs:` PR to fix the source.
+ *
+ * Conventions:
+ *   - lowercase  = non-terminal (rule)
+ *   - UPPERCASE  = terminal (literal token, exact spelling)
+ *   - "..."      = literal string terminal
+ *   - (*...*)    = comment
+ *
+ * Notes on Rudy-specific quirks:
+ *   - The lexer uses Python-style INDENT/DEDENT tokens, derived from
+ *     leading whitespace, NOT expressed here as terminal characters.
+ *   - NEWLINE is a significant token. A logical line is one statement
+ *     followed by a NEWLINE.
+ *   - Multiple statements on one physical line are separated by ";".
+ *   - Pattern matching is exhaustive and uses `match`/`case`.
+ *
+ * Authoritative source files (for cross-reference):
+ *   - src/lexer.c      - lexical analysis
+ *   - src/compiler.c   - Pratt parser and statement parser
+ *   - include/rudy/token.h - terminal token enum
+ *)
+
+(* ============================================================ *)
+(*  Top level                                                    *)
+(* ============================================================ *)
+
+program             = { statement | NEWLINE } ;
+
+(* ============================================================ *)
+(*  Statements                                                   *)
+(* ============================================================ *)
+
+statement           = simple_statement
+                    | compound_statement
+                    ;
+
+simple_statement    = expression_statement
+                    | assignment_statement
+                    | import_statement
+                    | return_statement
+                    | break_statement
+                    | continue_statement
+                    | pass_statement
+                    | del_statement
+                    | global_statement
+                    | nonlocal_statement
+                    | raise_statement
+                    | yield_statement
+                    ;
+
+compound_statement  = if_statement
+                    | while_statement
+                    | for_statement
+                    | def_statement
+                    | class_statement
+                    | try_statement
+                    | with_statement
+                    | match_statement
+                    ;
+
+(* ---- simple statements ---- *)
+
+expression_statement = expression NEWLINE ;
+
+assignment_statement = target "=" expression NEWLINE
+                    | target "+=" expression NEWLINE
+                    | target "-=" expression NEWLINE
+                    | target "*=" expression NEWLINE
+                    | target "/=" expression NEWLINE
+                    | target "%=" expression NEWLINE
+                    | target_list "=" expression NEWLINE
+                    ;
+
+target_list          = target { "," target } ;
+
+import_statement     = "import" dotted_name { "," dotted_name } NEWLINE
+                    | "from" dotted_name "import" identifier { "," identifier } NEWLINE
+                    ;
+
+return_statement     = "return" [ expression ] NEWLINE ;
+
+break_statement      = "break" NEWLINE ;
+
+continue_statement   = "continue" NEWLINE ;
+
+pass_statement       = "pass" NEWLINE ;
+
+del_statement        = "del" target { "," target } NEWLINE ;
+
+global_statement     = "global" identifier { "," identifier } NEWLINE ;
+
+nonlocal_statement   = "nonlocal" identifier { "," identifier } NEWLINE ;
+
+raise_statement      = "raise" [ expression ] NEWLINE ;
+
+yield_statement      = "yield" [ expression ] NEWLINE ;
+
+(* ---- compound statements ---- *)
+
+if_statement         = "if" expression ":" block
+                        { "elif" expression ":" block }
+                        [ "else" ":" block ]
+                      ;
+
+while_statement      = "while" expression ":" block
+                        [ "else" ":" block ]
+                      ;
+
+for_statement        = "for" target_list "in" expression ":" block
+                        [ "else" ":" block ]
+                      ;
+
+def_statement        = [ "@" expression NEWLINE ]
+                        "def" identifier "(" [ parameters ] ")" ":" block
+                      ;
+
+parameters           = parameter { "," parameter } [ "," "*" identifier ] ;
+
+parameter            = identifier [ ":" type_hint ] ;
+
+class_statement      = [ decorator NEWLINE ] "class" identifier
+                        [ "(" expression_list ")" ] ":" block
+                      ;
+
+try_statement        = "try" ":" block
+                        { except_clause } [ "else" ":" block ] [ "finally" ":" block ]
+                      ;
+
+except_clause         = "except" [ expression [ "as" identifier ] ] ":" block ;
+
+with_statement       = "with" with_item { "," with_item } ":" block ;
+
+with_item            = expression "as" target ;
+
+match_statement      = "match" expression ":" NEWLINE
+                        INDENT case_clause { case_clause } DEDENT
+                      ;
+
+case_clause          = "case" pattern [ guard ] ":" block ;
+
+guard                = "if" expression ;
+
+block                = NEWLINE INDENT { statement | NEWLINE } DEDENT ;
+
+(* ---- decorators ---- *)
+
+decorator            = "@" expression NEWLINE ;
+
+(* ============================================================ *)
+(*  Patterns (for match/case)                                    *)
+(* ============================================================ *)
+
+pattern              = literal_pattern
+                      | capture_pattern
+                      | wildcard_pattern
+                      | sequence_pattern
+                      | mapping_pattern
+                      | class_pattern
+                      | or_pattern
+                      | "(" pattern ")"
+                      ;
+
+literal_pattern      = "None" | "True" | "False"
+                      | integer | float | string ;
+
+capture_pattern      = identifier ;
+
+wildcard_pattern     = "_" ;
+
+sequence_pattern     = "[" [ pattern { "," pattern } [ "," ] ] "]"
+                      | "(" [ pattern { "," pattern } ] ")"
+                      ;
+
+mapping_pattern      = "{" [ mapping_entry { "," mapping_entry } [ "," ] ] "}" ;
+
+mapping_entry        = ( string | integer | identifier ) ":" pattern
+                      | "**" capture_pattern
+                      ;
+
+class_pattern        = identifier "(" [ pattern { "," pattern } [ "," keyword_pattern ] ] ")" ;
+
+keyword_pattern      = identifier "=" pattern ;
+
+or_pattern           = pattern { "|" pattern } ;
+
+(* ============================================================ *)
+(*  Expressions                                                   *)
+(* ============================================================ *)
+
+expression           = ternary_expression
+                      | lambda_expression
+                      | yield_expression
+                      ;
+
+ternary_expression   = expression "if" expression "else" expression
+                      | disjunction
+                      ;
+
+lambda_expression    = "lambda" [ parameters ] ":" expression ;
+
+yield_expression     = "yield" [ expression ] ;
+
+disjunction         = conjunction { "or" conjunction } ;
+conjunction         = inversion { "and" inversion } ;
+inversion          = [ "not" ] comparison ;
+comparison         = bitwise_or { ( "<" | ">" | "<=" | ">=" | "==" | "!=" | "is" [ "not" ] | "not" "in" | "in" ) bitwise_or } ;
+
+bitwise_or          = bitwise_xor { "|" bitwise_xor } ;
+bitwise_xor         = bitwise_and { "^" bitwise_and } ;
+bitwise_and         = shift { "&" shift } ;
+shift               = additive { ( "<<" | ">>" ) additive } ;
+additive            = multiplicative { ( "+" | "-" ) multiplicative } ;
+multiplicative      = unary { ( "*" | "/" | "//" | "%" | "@" ) unary } ;
+
+unary                = ( "-" | "+" | "~" ) unary | power ;
+
+power                = await_primary [ "**" unary ] ;
+
+await_primary       = "await" primary | primary ;
+
+primary              = atom { trailer } ;
+
+trailer              = "(" [ arguments ] ")"              (* call *)
+                      | "[" [ subscript ] "]"            (* indexing/slice *)
+                      | "." identifier                  (* attribute access *)
+                      ;
+
+arguments            = argument { "," argument } [ "," ] ;
+
+argument             = expression
+                      | identifier "=" expression
+                      | "*" expression
+                      | "**" expression
+                      ;
+
+subscript            = expression
+                      | [ expression ] ":" [ expression ] [ ":" [ expression ] ]
+                      | [ expression ] ":" [ expression ]
+                      ;
+
+(* ============================================================ *)
+(*  Atoms - the most tightly binding expression forms             *)
+(* ============================================================ *)
+
+atom                 = identifier
+                      | literal
+                      | parenthesized_form
+                      | list_display
+                      | dict_or_set_display
+                      | fstring
+                      | "..."
+                      ;
+
+identifier           = ID ;  (* ID is a lexer token, see token.h *)
+
+literal              = integer
+                      | float_literal
+                      | string_literal
+                      | "None"
+                      | "True"
+                      | "False"
+                      ;
+
+parenthesized_form   = "(" [ expression | yield_expression | comprehension ] ")" ;
+
+list_display         = "[" [ expression | comprehension ] "]" ;
+
+dict_or_set_display  = "{" [ dict_entry | comprehension ] "}" ;
+
+dict_entry           = expression ":" expression
+                      | "**" expression
+                      ;
+
+comprehension        = expression "for" target_list "in" expression
+                        { "for" target_list "in" expression }
+                        { "if" expression }
+                      ;
+
+fstring              = FSTRING_START fstring_part { fstring_part } FSTRING_END ;
+
+fstring_part         = fstring_text
+                      | "{" expression [ "!" conversion ] [ ":" format_spec ] "}"
+                      ;
+
+conversion           = "s" | "r" | "a" ;
+
+format_spec          = ( ":" | "{" expression "}" ) { format_spec_char } ;
+
+(* ============================================================ *)
+(*  Lexical tokens (handled by the lexer; shown here for context)*)
+(* ============================================================ *)
+
+(* These are produced by src/lexer.c. Listed for completeness only;
+   do not reference them as if they could appear in hand-written
+   source. *)
+
+integer              = DIGIT { DIGIT } ;                    (* TOKEN_INT *)
+float_literal        = DIGIT { DIGIT } "." DIGIT { DIGIT }   (* TOKEN_FLOAT *)
+                      | DIGIT { DIGIT } ( "e" | "E" ) [ "+" | "-" ] DIGIT { DIGIT }
+                      ;
+string_literal       = STRING ;                             (* TOKEN_STRING, TOKEN_FSTRING *)
+
+(* ============================================================ *)
+(*  Reserved keywords (full list from include/rudy/token.h)       *)
+(* ============================================================ *)
+
+(* The following identifiers are reserved and cannot be used as names:
+   and, as, break, case, class, continue, def, elif, else, except,
+   False, finally, for, from, global, if, import, in, is, lambda,
+   match, None, not, or, pass, raise, return, super, True, try,
+   while, with, yield *)
+
+(* ============================================================ *)
+(*  Indentation and line structure                                *)
+(* ============================================================ *)
+
+(* Rudy uses Python-style significant whitespace. The lexer emits:
+     NEWLINE  at the end of every logical line
+     INDENT   when indentation increases
+     DEDENT   when indentation decreases
+   A block is a NEWLINE followed by an INDENT, the body, then a DEDENT.
+   Tab/space mixing is not allowed: tabs expand to the next multiple of 8
+   and a tab/space inconsistency is a syntax error. *)
+
+(* ============================================================ *)
+(*  Comments                                                      *)
+(* ============================================================ *)
+
+(* Line comment:    starts with "#" and runs to end of line.
+   The lexer strips the comment; comments do not appear in the token
+   stream. Block comments are not supported. *)
+
+(* ============================================================ *)
+(*  Operator precedence (highest to lowest)                       *)
+(* ============================================================ *)
+
+(*  1. ()  []  .  f(...)  x[i]  x.a          (primary, trailers)
+    2. **                              (power, right-associative)
+    3. +x  -x  ~x  await x             (unary)
+    4. *  /  //  %  @                  (multiplicative)
+    5. +  -                            (additive)
+    6. <<  >>                          (shift)
+    7. &                               (bitwise and)
+    8. ^                               (bitwise xor)
+    9. |                               (bitwise or)
+   10. ==  !=  <  >  <=  >=  is  in     (comparison)
+   11. not x                           (logical not)
+   12. and                             (logical and)
+   13. or                              (logical or)
+   14. x if c else y                   (conditional)
+   15. lambda                          (lambda expression) *)
