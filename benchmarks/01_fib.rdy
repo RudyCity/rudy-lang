@@ -1,0 +1,12 @@
+# Benchmark 01: Recursive Fibonacci(30) — exercises function calls and
+# arithmetic but not the JIT. Useful baseline for interpreter overhead.
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print("=== START ===")
+r = fib(30)
+print("fib(30) =", r)
+print("=== END ===")

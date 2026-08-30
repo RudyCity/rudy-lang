@@ -1,0 +1,10 @@
+# Benchmark 04: String builder via list+join (the "right way" in dynamic langs).
+# Contrast with naive s = s + "..." which is O(n^2) and will explode at 100k.
+
+parts = []
+print("=== START ===")
+for i in range(0, 10000):
+    parts.append("item-" + str(i))
+s = "".join(parts)
+print("len =", len(s))
+print("=== END ===")

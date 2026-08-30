@@ -1,0 +1,18 @@
+# Benchmark 05: Actor model message throughput.
+# Sends 10_000 messages to an actor; the actor increments a counter.
+# Exercises the lock-free isolated actor model.
+
+import actor
+
+counter = 0
+
+def inc(msg):
+    global counter
+    counter = counter + 1
+
+a = actor.spawn(inc)
+print("=== START ===")
+for i in range(0, 10000):
+    a.send(i)
+print("counter =", counter)
+print("=== END ===")

@@ -1,0 +1,32 @@
+# Benchmark 02: 64x64 matrix multiplication (naive triple loop).
+# Stresses the in-place arithmetic engine, list indexing, and tight loops.
+
+def matmul(a, b, n):
+    out = []
+    for i in range(0, n):
+        row = []
+        for j in range(0, n):
+            s = 0
+            for k in range(0, n):
+                s = s + a[i][k] * b[k][j]
+            row.append(s)
+        out.append(row)
+    return out
+
+n = 64
+a = []
+b = []
+for i in range(0, n):
+    ra = []
+    rb = []
+    for j in range(0, n):
+        ra.append(i + j)
+        rb.append(i - j)
+    a.append(ra)
+    b.append(rb)
+
+print("=== START ===")
+c = matmul(a, b, n)
+print("c[0][0] =", c[0][0])
+print("c[n-1][n-1] =", c[n-1][n-1])
+print("=== END ===")

@@ -1,0 +1,16 @@
+# Benchmark 06: Tight numeric loop designed to trigger the JIT compiler
+# and the in-place arithmetic engine. After ~thousands of iterations the
+# hot loop should be promoted to native x86-64 machine code.
+
+import jit
+
+def hot(n):
+    s = 0
+    for i in range(0, n):
+        s = s + i * i
+    return s
+
+print("=== START ===")
+r = hot(2000000)
+print("sum =", r)
+print("=== END ===")

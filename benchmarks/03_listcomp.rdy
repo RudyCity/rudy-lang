@@ -1,0 +1,11 @@
+# Benchmark 03: List comprehension over 200_000 elements.
+# Exercises OP_FOR_ITER, the in-place arithmetic engine, and string/list ops.
+
+print("=== START ===")
+n = 200000
+s = 0
+for i in range(0, n):
+    if i % 3 == 0 or i % 5 == 0:
+        s = s + i
+print("sum =", s)
+print("=== END ===")
