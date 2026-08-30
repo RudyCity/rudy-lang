@@ -107,6 +107,17 @@ jobs:
           sed -i "s/RUDY_VERSION \"${{ steps.current.outputs.version }}\"/RUDY_VERSION \"${{ steps.next.outputs.version }}\"/" \
             include/rudy/common.h
 
+      - name: Update README.md banner
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          # Keep README.md's "Key Features of Rudy vX.Y.Z" banner in sync
+          # with RUDY_VERSION. This is one of two mutable version
+          # locations (the other is CHANGELOG.md, regenerated below).
+          # Per-feature skill docs that mention "v7.7.0 introduced X"
+          # are intentionally NOT auto-updated - they document history.
+          sed -i "s/Key Features of Rudy v${{ steps.current.outputs.version }}/Key Features of Rudy v${{ steps.next.outputs.version }}/" \
+            README.md
+
       - name: Regenerate CHANGELOG
         if: steps.check.outputs.changed == 'true'
         run: |

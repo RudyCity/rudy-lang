@@ -314,11 +314,35 @@ rules. Before opening a PR, please:
   you through the mandatory pre-PR checks from `AGENTS.md` §2).
 * Use the right [issue template](.github/ISSUE_TEMPLATE/) for bugs,
   feature requests, and doc typos.
-* Run `rudy_test` locally — the suite must report "ALL 37 TEST
+* Run `rudy_test` locally — the suite must report "ALL 39 TEST
   SUITES PASSED SUCCESSFULLY!" before you push.
 * The CI pipeline will additionally run your PR under
   **AddressSanitizer + UndefinedBehaviorSanitizer** on Linux; make
   sure your change doesn't trigger a new sanitiser report.
+
+## 🏷️ Versioning & Releases
+
+RudyLang follows strict [Semantic Versioning](https://semver.org/).
+The `RUDY_VERSION` macro in [`include/rudy/common.h`](include/rudy/common.h)
+is the **single source of truth** — `rudy --version`, `sys.version`,
+and the HTTP `User-Agent` header all read from it. The `README.md`
+banner, `CHANGELOG.md` top entry, and `version-bump` workflow all
+derive from it.
+
+To release a new version:
+
+1. Bump `RUDY_VERSION` in `include/rudy/common.h` and commit.
+2. Run `./tools/sync-version.sh` (POSIX) or
+   `.\tools\sync-version.ps1` (Windows) to update the README banner.
+3. Run `./build/Release/rudy_version_check` to confirm everything is
+   in sync (also runs as test #39 in `rudy_test`).
+4. Tag the release commit: `git tag -a vX.Y.Z -m "Release X.Y.Z"`.
+5. Push the tag: `git push origin vX.Y.Z`.
+
+The GitHub Actions `version-bump` workflow automates steps 1–2 for
+weekly scheduled runs and on every push to `master`. See
+[`AGENTS.md`](AGENTS.md) §0.1 for the full single-source-of-truth
+rules.
 
 ## 📜 License
 RudyLang is released under the **MIT License**.

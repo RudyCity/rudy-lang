@@ -108,6 +108,31 @@ jobs:
             clang-tidy "$f" -- -Iinclude $(pkg-config --cflags 2>/dev/null || true) || true
           done
 
+  # Single Source of Truth guard: RUDY_VERSION in include/rudy/common.h
+  # must match the README.md banner and the CHANGELOG.md top entry.
+  # This catches drift the version-bump workflow might miss. The test
+  # is a tiny standalone C binary (rudy_version_check) so this job
+  # is sub-second and runs in parallel with the heavy `build` job.
+  version-sync:
+    name: version-sync (single source of truth)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build rudy_version_check
+        run: |
+          gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -pedantic \
+              -Iinclude tests/test_version_sync.c \
+              tests/test_version_sync_runner.c \
+              -o rudy_version_check
+      - name: Run version-sync check
+        run: ./rudy_version_check
+      - name: Cross-check with tools/sync-version.sh
+        # Belt-and-suspenders: the shell script is the manual
+        # escape hatch, so it must also report "in sync".
+        run: |
+          chmod +x tools/sync-version.sh
+          tools/sync-version.sh --check
+
   # G-8: AddressSanitizer + UndefinedBehaviorSanitizer on Linux.
   # Catches:
   #   - use-after-free, heap-buffer-overflow, stack-buffer-overflow

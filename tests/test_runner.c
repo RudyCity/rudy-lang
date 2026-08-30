@@ -13,6 +13,12 @@
 #include <io.h>
 #endif
 
+/* Forward declaration for the version-sync test (defined in
+ * tests/test_version_sync.c). Keeps the single-source-of-truth
+ * check in its own file.
+ */
+int testVersionSync(void);
+
 static void testBasic(void) {
     printf("Running basic arithmetic and types test...\n");
     const char* code =
@@ -1564,6 +1570,7 @@ int main(void) {
     testV724Hardening();
     testStandaloneBundler();
     testFormat();
-    printf("ALL 38 TEST SUITES PASSED SUCCESSFULLY!\n");
+    testVersionSync();
+    printf("ALL 39 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

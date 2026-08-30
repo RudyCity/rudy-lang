@@ -42,7 +42,10 @@ set(RUDY_CORE_SOURCES
 add_executable(rudy ${RUDY_CORE_SOURCES} src/main.c)
 
 # Core unit test runner (covers lexer/compiler/VM/GC/JIT/builtins).
-add_executable(rudy_test ${RUDY_CORE_SOURCES} tests/test_runner.c)
+add_executable(rudy_test
+    ${RUDY_CORE_SOURCES}
+    tests/test_runner.c
+    tests/test_version_sync.c)
 
 if(WIN32)
     target_link_libraries(rudy ws2_32)
@@ -75,3 +78,16 @@ if(RUDY_BUILD_BENCH)
         target_link_libraries(rudy_bench_runner ws2_32)
     endif()
 endif()
+
+# Single Source of Truth: keep README.md and CHANGELOG.md in sync
+# with RUDY_VERSION in include/rudy/common.h. The full rudy_test
+# binary also calls testVersionSync(), so the heavy build implicitly
+# covers this. The `version-check` target exists for a fast standalone
+# guard that does not need the full interpreter sources (it only
+# depends on the version macro), so the `make version-check` loop
+# is sub-second.
+#
+# See tools/sync-version.sh / .ps1 for the manual escape hatch.
+add_executable(rudy_version_check
+    tests/test_version_sync.c
+    tests/test_version_sync_runner.c)
