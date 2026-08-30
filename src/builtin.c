@@ -2074,7 +2074,175 @@ static Value builtinBreakpoint(int argc, Value* args) {
 }
 
 // ==========================================
-// 14. Registration & Method Dispatch
+// 14. AsyncIO & Coroutines Module
+// ==========================================
+
+static Value asyncioSleepNative(int argc, Value* args) {
+    double sec = (argc > 0 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+    if (sec > 0.0) {
+#ifdef _WIN32
+        Sleep((DWORD)(sec * 1000.0));
+#else
+        usleep((useconds_t)(sec * 1000000.0));
+#endif
+    }
+    return NONE_VAL;
+}
+
+static Value asyncioCreateTaskNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("asyncio.create_task(coroutine, [args]) requires target function.");
+        return NONE_VAL;
+    }
+    Value target = args[0];
+    Value targs = (argc >= 2) ? args[1] : OBJ_VAL(newList());
+    ObjTask* task = newTask(target, targs);
+    return OBJ_VAL(task);
+}
+
+static Value asyncioRunNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("asyncio.run(coroutine) requires a task or coroutine function.");
+        return NONE_VAL;
+    }
+    Value target = args[0];
+    if (IS_TASK(target)) {
+        ObjTask* task = AS_TASK(target);
+        if (task->isDone) return task->result;
+        if (IS_CLOSURE(task->target) || IS_FUNCTION(task->target)) {
+            ObjClosure* closure = IS_CLOSURE(task->target) ? AS_CLOSURE(task->target) : newClosure(AS_FUNCTION(task->target));
+            push(OBJ_VAL(closure));
+            int argCount = 0;
+            if (IS_LIST(task->args)) {
+                ObjList* l = AS_LIST(task->args);
+                for (int i = 0; i < l->items.count; i++) {
+                    push(l->items.values[i]);
+                    argCount++;
+                }
+            }
+            vmCall(closure, argCount);
+            run();
+            task->result = pop();
+            task->isDone = true;
+            return task->result;
+        }
+        return NONE_VAL;
+    } else if (IS_CLOSURE(target) || IS_FUNCTION(target)) {
+        ObjClosure* closure = IS_CLOSURE(target) ? AS_CLOSURE(target) : newClosure(AS_FUNCTION(target));
+        push(OBJ_VAL(closure));
+        int argCount = 0;
+        if (argc >= 2 && IS_LIST(args[1])) {
+            ObjList* l = AS_LIST(args[1]);
+            for (int i = 0; i < l->items.count; i++) {
+                push(l->items.values[i]);
+                argCount++;
+            }
+        }
+        vmCall(closure, argCount);
+        run();
+        return pop();
+    }
+    return target;
+}
+
+static Value asyncioGatherNative(int argc, Value* args) {
+    ObjList* resultList = newList();
+    push(OBJ_VAL(resultList));
+
+    for (int i = 0; i < argc; i++) {
+        Value item = args[i];
+        if (IS_TASK(item)) {
+            ObjTask* task = AS_TASK(item);
+            if (!task->isDone && (IS_CLOSURE(task->target) || IS_FUNCTION(task->target))) {
+                ObjClosure* closure = IS_CLOSURE(task->target) ? AS_CLOSURE(task->target) : newClosure(AS_FUNCTION(task->target));
+                push(OBJ_VAL(closure));
+                int argCount = 0;
+                if (IS_LIST(task->args)) {
+                    ObjList* l = AS_LIST(task->args);
+                    for (int j = 0; j < l->items.count; j++) {
+                        push(l->items.values[j]);
+                        argCount++;
+                    }
+                }
+                vmCall(closure, argCount);
+                run();
+                task->result = pop();
+                task->isDone = true;
+            }
+            listAppend(resultList, task->result);
+        } else if (IS_CLOSURE(item) || IS_FUNCTION(item)) {
+            ObjClosure* closure = IS_CLOSURE(item) ? AS_CLOSURE(item) : newClosure(AS_FUNCTION(item));
+            push(OBJ_VAL(closure));
+            vmCall(closure, 0);
+            run();
+            listAppend(resultList, pop());
+        } else {
+            listAppend(resultList, item);
+        }
+    }
+
+    pop(); // resultList
+    return OBJ_VAL(resultList);
+}
+
+// ==========================================
+// 15. Lock-Free Isolated Actor Model Module
+// ==========================================
+
+static int nextActorId = 1;
+
+static Value actorSpawnNative(int argc, Value* args) {
+    if (argc < 1) {
+        runtimeError("actor.spawn(fn, [args]) requires target function.");
+        return NONE_VAL;
+    }
+    Value target = args[0];
+    Value aargs = (argc >= 2) ? args[1] : OBJ_VAL(newList());
+    ObjActor* actor = newActor(nextActorId++, target, aargs);
+    actor->isRunning = true;
+    return OBJ_VAL(actor);
+}
+
+static Value actorSendNative(int argc, Value* args) {
+    if (argc < 2 || !IS_ACTOR(args[0])) {
+        runtimeError("actor.send(actor, msg) requires actor and message.");
+        return NONE_VAL;
+    }
+    ObjActor* actor = AS_ACTOR(args[0]);
+    writeValueArray(&actor->inbox, args[1]);
+    return BOOL_VAL(true);
+}
+
+static Value actorRecvNative(int argc, Value* args) {
+    if (argc < 1 || !IS_ACTOR(args[0])) {
+        runtimeError("actor.recv(actor) requires actor instance.");
+        return NONE_VAL;
+    }
+    ObjActor* actor = AS_ACTOR(args[0]);
+    if (actor->inbox.count == 0) {
+        return NONE_VAL;
+    }
+    Value msg = actor->inbox.values[0];
+    // Shift inbox
+    for (int i = 0; i < actor->inbox.count - 1; i++) {
+        actor->inbox.values[i] = actor->inbox.values[i + 1];
+    }
+    actor->inbox.count--;
+    return msg;
+}
+
+static Value actorSelfNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    return INT_VAL(1);
+}
+
+static Value actorIsAliveNative(int argc, Value* args) {
+    if (argc < 1 || !IS_ACTOR(args[0])) return BOOL_VAL(false);
+    return BOOL_VAL(AS_ACTOR(args[0])->isRunning);
+}
+
+// ==========================================
+// 16. Registration & Method Dispatch
 // ==========================================
 
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
@@ -2285,6 +2453,21 @@ void registerStandardModules(void) {
     defineNativeInTable(&jitMod->globals, "is_available", jitIsAvailableNative, 0);
     defineNativeInTable(&jitMod->globals, "compile_loop", jitCompileLoopNative, 2);
     defineNativeInTable(&jitMod->globals, "compile_binary", jitCompileBinaryNative, 3);
+
+    // 18. asyncio module
+    ObjModule* asyncMod = getOrCreateModule("asyncio");
+    defineNativeInTable(&asyncMod->globals, "sleep", asyncioSleepNative, 1);
+    defineNativeInTable(&asyncMod->globals, "create_task", asyncioCreateTaskNative, -1);
+    defineNativeInTable(&asyncMod->globals, "run", asyncioRunNative, -1);
+    defineNativeInTable(&asyncMod->globals, "gather", asyncioGatherNative, -1);
+
+    // 19. actor module
+    ObjModule* actorMod = getOrCreateModule("actor");
+    defineNativeInTable(&actorMod->globals, "spawn", actorSpawnNative, -1);
+    defineNativeInTable(&actorMod->globals, "send", actorSendNative, 2);
+    defineNativeInTable(&actorMod->globals, "recv", actorRecvNative, -1);
+    defineNativeInTable(&actorMod->globals, "self", actorSelfNative, 0);
+    defineNativeInTable(&actorMod->globals, "is_alive", actorIsAliveNative, 1);
 }
 
 void registerBuiltins(void) {
@@ -2892,6 +3075,55 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
 #endif
             lock->isLocked = false;
             *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    // 9. Actor Methods
+    if (IS_ACTOR(receiver)) {
+        ObjActor* actor = AS_ACTOR(receiver);
+
+        if (strcmp(methodName, "send") == 0) {
+            if (argCount < 1) {
+                runtimeError("actor.send(msg) requires 1 argument.");
+                return false;
+            }
+            writeValueArray(&actor->inbox, args[0]);
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "recv") == 0) {
+            if (actor->inbox.count == 0) {
+                *outResult = NONE_VAL;
+                return true;
+            }
+            Value msg = actor->inbox.values[0];
+            for (int i = 0; i < actor->inbox.count - 1; i++) {
+                actor->inbox.values[i] = actor->inbox.values[i + 1];
+            }
+            actor->inbox.count--;
+            *outResult = msg;
+            return true;
+        }
+
+        if (strcmp(methodName, "is_alive") == 0) {
+            *outResult = BOOL_VAL(actor->isRunning);
+            return true;
+        }
+    }
+
+    // 10. Task Methods (AsyncIO)
+    if (IS_TASK(receiver)) {
+        ObjTask* task = AS_TASK(receiver);
+
+        if (strcmp(methodName, "result") == 0) {
+            *outResult = task->result;
+            return true;
+        }
+
+        if (strcmp(methodName, "is_done") == 0) {
+            *outResult = BOOL_VAL(task->isDone);
             return true;
         }
     }

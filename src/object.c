@@ -12,6 +12,7 @@ static Obj* allocateObject(size_t size, ObjType type) {
     Obj* object = (Obj*)reallocate(NULL, 0, size);
     object->type = type;
     object->isMarked = false;
+    object->generation = 0; // Gen 0 (Nursery)
 
     object->next = vm.objects;
     vm.objects = object;
@@ -363,6 +364,27 @@ ObjLock* newLock(void) {
     lock->mutex = NULL;
     lock->isLocked = false;
     return lock;
+}
+
+ObjActor* newActor(int actorId, Value target, Value args) {
+    ObjActor* actor = ALLOCATE_OBJ(ObjActor, OBJ_ACTOR);
+    actor->actorId = actorId;
+    actor->target = target;
+    actor->args = args;
+    initValueArray(&actor->inbox);
+    actor->isRunning = false;
+    actor->handle = NULL;
+    actor->mutex = NULL;
+    return actor;
+}
+
+ObjTask* newTask(Value target, Value args) {
+    ObjTask* task = ALLOCATE_OBJ(ObjTask, OBJ_TASK);
+    task->target = target;
+    task->args = args;
+    task->result = NONE_VAL;
+    task->isDone = false;
+    return task;
 }
 
 // Tensor Implementation
@@ -759,6 +781,16 @@ void printObject(Value value) {
             printf("<ffi_func %s -> %s>", func->name, func->returnType);
             break;
         }
+        case OBJ_ACTOR: {
+            ObjActor* a = AS_ACTOR(value);
+            printf("<Actor #%d, %s>", a->actorId, a->isRunning ? "running" : "idle");
+            break;
+        }
+        case OBJ_TASK: {
+            ObjTask* task = AS_TASK(value);
+            printf("<Task %s>", task->isDone ? "finished" : "pending");
+            break;
+        }
     }
 }
 
@@ -909,6 +941,18 @@ char* objectToStringAlloc(Value value) {
             ObjLock* l = AS_LOCK(value);
             char* buffer = (char*)malloc(64);
             sprintf(buffer, "<Lock %s at %p>", l->isLocked ? "locked" : "unlocked", (void*)l);
+            return buffer;
+        }
+        case OBJ_ACTOR: {
+            ObjActor* a = AS_ACTOR(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Actor #%d, %s>", a->actorId, a->isRunning ? "running" : "idle");
+            return buffer;
+        }
+        case OBJ_TASK: {
+            ObjTask* task = AS_TASK(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Task %s>", task->isDone ? "finished" : "pending");
             return buffer;
         }
         case OBJ_BOUND_METHOD: {

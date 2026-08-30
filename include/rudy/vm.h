@@ -50,6 +50,10 @@ typedef struct {
     size_t nextGC;
     size_t peakAllocated;
     int gcCollections;
+    int minorGCCollections;
+    int majorGCCollections;
+    size_t nurseryAllocated;
+    size_t nextMinorGC;
 
     Obj* objects;
     int grayCount;

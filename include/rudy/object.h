@@ -25,12 +25,15 @@ typedef enum {
     OBJ_FFI_FUNC,
     OBJ_SQLITE_DB,
     OBJ_THREAD,
-    OBJ_LOCK
+    OBJ_LOCK,
+    OBJ_ACTOR,
+    OBJ_TASK
 } ObjType;
 
 struct Obj {
     ObjType type;
     bool isMarked;
+    uint8_t generation; // 0 = Gen 0 (Nursery/Young), 1 = Gen 1 (Old)
     struct Obj* next;
 };
 
@@ -281,10 +284,36 @@ ObjGenerator* newGenerator(ObjClosure* closure);
 ObjFfiLib* newFfiLib(void* handle, const char* path);
 ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
 
-// SQLite, Thread & Lock Objects
+// SQLite, Thread, Lock, Actor & Task Objects
+typedef struct {
+    Obj obj;
+    int actorId;
+    Value target;
+    Value args;
+    ValueArray inbox;
+    bool isRunning;
+    void* handle;
+    void* mutex;
+} ObjActor;
+
+typedef struct {
+    Obj obj;
+    Value target;
+    Value args;
+    Value result;
+    bool isDone;
+} ObjTask;
+
+#define IS_ACTOR(value)   isObjType(value, OBJ_ACTOR)
+#define AS_ACTOR(value)   ((ObjActor*)AS_OBJ(value))
+#define IS_TASK(value)    isObjType(value, OBJ_TASK)
+#define AS_TASK(value)    ((ObjTask*)AS_OBJ(value))
+
 ObjSqliteDb* newSqliteDb(const char* path);
 ObjThread* newThread(Value target, Value args);
 ObjLock* newLock(void);
+ObjActor* newActor(int actorId, Value target, Value args);
+ObjTask* newTask(Value target, Value args);
 
 void printObject(Value value);
 char* objectToStringAlloc(Value value);

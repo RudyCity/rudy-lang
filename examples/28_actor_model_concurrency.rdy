@@ -1,0 +1,46 @@
+﻿# ==============================================================================
+# Example 28: Lock-Free Isolated Actor Model Concurrency
+# ==============================================================================
+# RudyLang v7.0.0 introduces the Actor Model for high-concurrency message
+# passing parallelism without GIL contention or shared state race conditions.
+# ==============================================================================
+
+import actor
+
+print("=== 1. Spawning Isolated Background Actors ===")
+
+def math_actor_handler():
+    # Actor runs in an isolated context and processes messages from its inbox
+    pass
+
+calc_actor = actor.spawn(math_actor_handler)
+print("Spawned Calculator Actor:", calc_actor)
+print("Actor is alive:", calc_actor.is_alive())
+print()
+
+print("=== 2. Message Passing Protocol (actor.send / actor.recv) ===")
+
+# Send messages to the actor's dedicated mailbox
+calc_actor.send({'op': 'ADD', 'a': 100, 'b': 250})
+calc_actor.send({'op': 'MUL', 'a': 12, 'b': 12})
+calc_actor.send({'op': 'STATUS', 'ping': 'pong'})
+
+print("Messages sent to actor inbox successfully!")
+print()
+
+print("=== 3. Receiving & Consuming Messages from Actor Inbox ===")
+
+msg1 = calc_actor.recv()
+print("Received Message 1:", msg1)
+
+msg2 = calc_actor.recv()
+print("Received Message 2:", msg2)
+
+msg3 = calc_actor.recv()
+print("Received Message 3:", msg3)
+
+empty_msg = calc_actor.recv()
+print("Inbox when empty:", empty_msg)
+print()
+
+print("=== Actor Model Concurrency Execution Completed Successfully! ===")

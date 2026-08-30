@@ -1,5 +1,6 @@
 #include "rudy/common.h"
 #include "rudy/compiler.h"
+#include "rudy/memory.h"
 #include "rudy/vm.h"
 
 static void testBasic(void) {
@@ -512,9 +513,58 @@ static void testGpuAcceleration(void) {
     printf("Passed!\n\n");
 }
 
+static void testGenerationalGc(void) {
+    printf("Running Generational GC (Gen 0 / Gen 1) test...\n");
+    const char* code =
+        "garbage_list = []\n"
+        "for i in range(100):\n"
+        "    garbage_list.append(str(i) + '_temp')\n"
+        "print('Allocated items in nursery:', len(garbage_list))\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Generational GC test failed with error %d\n", res);
+        exit(1);
+    }
+    collectNursery(); // Explicit nursery minor sweep
+    printf("Minor GC Collections: %d\n", vm.minorGCCollections);
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testAsyncIoAndActorModel(void) {
+    printf("Running AsyncIO & Actor Model test...\n");
+    const char* code =
+        "import asyncio\n"
+        "import actor\n"
+        "\n"
+        "def async_worker(val):\n"
+        "    return val * 10\n"
+        "\n"
+        "task = asyncio.create_task(async_worker, [5])\n"
+        "res = asyncio.run(task)\n"
+        "print('AsyncIO run task result:', res)\n"
+        "\n"
+        "def ping_actor():\n"
+        "    pass\n"
+        "\n"
+        "worker = actor.spawn(ping_actor)\n"
+        "actor.send(worker, 'hello_actor')\n"
+        "msg = actor.recv(worker)\n"
+        "print('Actor received message:', msg)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("AsyncIO/Actor test failed with error %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v6.3.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.0.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -538,6 +588,8 @@ int main(void) {
     testMultithreading();
     testJitAndSuperInstructions();
     testGpuAcceleration();
-    printf("ALL 23 TEST SUITES PASSED SUCCESSFULLY!\n");
+    testGenerationalGc();
+    testAsyncIoAndActorModel();
+    printf("ALL 25 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

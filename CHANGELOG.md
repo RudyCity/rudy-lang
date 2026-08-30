@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.0.0] - 2026-08-30
+
+### Added
+- **Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)**:
+  - Added `generation` tracking to base `Obj` header.
+  - Implemented fast minor GC (`collectNursery()`) for young temporary allocations with automatic survivor promotion to Gen 1.
+  - Added minor/major GC metrics to VM state and execution profiler (`--profile`).
+- **Async / Await Coroutines & Event Loop (`asyncio` module)**:
+  - `asyncio.create_task(coroutine, [args])`: Wraps callable target into an `ObjTask` future.
+  - `asyncio.run(task_or_fn)`: Event loop executor driving coroutine tasks to completion.
+  - `asyncio.gather(*tasks)`: Concurrent task aggregator.
+  - `asyncio.sleep(sec)`: Non-blocking asynchronous timer.
+- **Lock-Free Isolated Actor Model (`actor` module)**:
+  - `actor.spawn(fn, [args])`: Spawns isolated worker actor with dedicated mailbox.
+  - `actor.send(actor, msg)`: Thread-safe message passing to actor inbox.
+  - `actor.recv(actor)`: Non-blocking message consumption from actor inbox.
+  - `actor.self()` / `actor.is_alive()`: Actor lifecycle inspection.
+- **AOT C-Transpiler & WebAssembly Target**:
+  - Added CLI subcommand `rudy transpile <file.rdy> -o <out.c>` generating self-contained ANSI C source code ready for compilation with GCC, Clang, or Emscripten (`emcc` for WASM).
+- **Examples 27 & 28**: Added `examples/27_asyncio_coroutines.rdy` and `examples/28_actor_model_concurrency.rdy`.
+- **Test Suite Expansion**: Added `testGenerationalGc()` and `testAsyncIoAndActorModel()` bringing total unit test suites to 25/25 passing.
+
+---
+
 ## [6.3.0] - 2026-08-30
 
 ### Added

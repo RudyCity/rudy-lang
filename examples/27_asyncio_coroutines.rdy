@@ -1,0 +1,61 @@
+﻿# ==============================================================================
+# Example 27: Async / Await Coroutines & Event Loop
+# ==============================================================================
+# RudyLang v7.0.0 provides non-blocking asynchronous coroutine execution
+# via the native syncio standard module.
+# ==============================================================================
+
+import asyncio
+import time
+
+print("=== 1. Creating Asynchronous Tasks ===")
+
+def async_fetch_user(user_id):
+    print(f"Fetching user record #{user_id}...")
+    # Simulate non-blocking asynchronous I/O delay
+    asyncio.sleep(0.01)
+    return {'id': user_id, 'name': f'User_{user_id}', 'status': 'active'}
+
+def async_process_payment(order_id, amount):
+    print(f"Processing payment for order #{order_id} (USD {amount})...")
+    asyncio.sleep(0.01)
+    return {'order': order_id, 'paid': True, 'tx': '0xABC123'}
+
+# Create tasks
+task1 = asyncio.create_task(async_fetch_user, [42])
+task2 = asyncio.create_task(async_process_payment, [1001, 250.0])
+
+print("Task 1 created:", task1)
+print("Task 2 created:", task2)
+print()
+
+print("=== 2. Running Coroutines via Event Loop ===")
+res1 = asyncio.run(task1)
+print("Task 1 Result:", res1)
+print("Task 1 is_done:", task1.is_done())
+
+res2 = asyncio.run(task2)
+print("Task 2 Result:", res2)
+print("Task 2 is_done:", task2.is_done())
+print()
+
+print("=== 3. Gathering Multiple Concurrent Tasks (asyncio.gather) ===")
+def fetch_item_1():
+    asyncio.sleep(0.005)
+    return "Product: Laptop"
+
+def fetch_item_2():
+    asyncio.sleep(0.005)
+    return "Product: Wireless Mouse"
+
+def fetch_item_3():
+    asyncio.sleep(0.005)
+    return "Product: Mechanical Keyboard"
+
+results = asyncio.gather(fetch_item_1, fetch_item_2, fetch_item_3)
+print("All Gathered Results:")
+for item in results:
+    print(" -", item)
+
+print()
+print("=== AsyncIO Coroutine Execution Finished Successfully! ===")

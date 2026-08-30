@@ -105,6 +105,10 @@ void initVM(void) {
     vm.isProfiling = false;
     vm.peakAllocated = 0;
     vm.gcCollections = 0;
+    vm.minorGCCollections = 0;
+    vm.majorGCCollections = 0;
+    vm.nurseryAllocated = 0;
+    vm.nextMinorGC = 256 * 1024;
     memset(vm.opcodeCounts, 0, sizeof(vm.opcodeCounts));
 
 #ifdef _WIN32
@@ -1427,6 +1431,7 @@ void printProfileSummary(void) {
     printf("Total Bytecode Instructions Executed: %llu\n", (unsigned long long)totalOpcodes);
     printf("Current Memory Allocated:             %zu bytes\n", vm.bytesAllocated);
     printf("Peak Memory Allocated:                %zu bytes\n", vm.peakAllocated);
-    printf("Garbage Collections Performed:        %d\n", vm.gcCollections);
+    printf("Garbage Collections Performed:        %d (Minor Gen0: %d, Major Gen1: %d)\n",
+           vm.gcCollections, vm.minorGCCollections, vm.majorGCCollections);
     printf("======================================================================================\n\n");
 }

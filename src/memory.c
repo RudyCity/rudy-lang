@@ -8,11 +8,17 @@
 
 void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
     vm.bytesAllocated += newSize - oldSize;
+    if (newSize > oldSize) {
+        vm.nurseryAllocated += (newSize - oldSize);
+    }
 
     if (newSize > oldSize) {
 #ifdef DEBUG_STRESS_GC
         collectGarbage();
 #endif
+        if (vm.nurseryAllocated > vm.nextMinorGC && vm.nextMinorGC > 0) {
+            collectNursery();
+        }
         if (vm.bytesAllocated > vm.nextGC) {
             collectGarbage();
         }
@@ -169,6 +175,20 @@ static void blackenObject(Obj* object) {
         }
         case OBJ_LOCK:
             break;
+        case OBJ_ACTOR: {
+            ObjActor* a = (ObjActor*)object;
+            markValue(a->target);
+            markValue(a->args);
+            markArray(&a->inbox);
+            break;
+        }
+        case OBJ_TASK: {
+            ObjTask* task = (ObjTask*)object;
+            markValue(task->target);
+            markValue(task->args);
+            markValue(task->result);
+            break;
+        }
     }
 }
 
@@ -321,7 +341,70 @@ static void freeObject(Obj* object) {
             FREE(ObjLock, object);
             break;
         }
+        case OBJ_ACTOR: {
+            ObjActor* a = (ObjActor*)object;
+            freeValueArray(&a->inbox);
+            FREE(ObjActor, object);
+            break;
+        }
+        case OBJ_TASK: {
+            FREE(ObjTask, object);
+            break;
+        }
     }
+}
+
+static void sweepNursery(void) {
+    Obj* previous = NULL;
+    Obj* object = vm.objects;
+
+    while (object != NULL) {
+        if (object->generation == 0) {
+            if (object->isMarked) {
+                object->isMarked = false;
+                object->generation = 1; // Promote survivor to Gen 1 Old Gen!
+                previous = object;
+                object = object->next;
+            } else {
+                Obj* unreached = object;
+                object = object->next;
+                if (previous != NULL) {
+                    previous->next = object;
+                } else {
+                    vm.objects = object;
+                }
+                freeObject(unreached);
+            }
+        } else {
+            // Gen 1 (Old Gen) object: clear mark bit if marked
+            if (object->isMarked) {
+                object->isMarked = false;
+            }
+            previous = object;
+            object = object->next;
+        }
+    }
+}
+
+void collectNursery(void) {
+#ifdef DEBUG_LOG_GC
+    printf("-- minor gc (nursery) begin\n");
+    size_t before = vm.bytesAllocated;
+#endif
+
+    markRoots();
+    traceReferences();
+    tableRemoveWhite(&vm.strings);
+    sweepNursery();
+
+    vm.minorGCCollections++;
+    vm.gcCollections++;
+    vm.nurseryAllocated = 0;
+    vm.nextMinorGC = 256 * 1024; // 256 KB Nursery threshold
+
+#ifdef DEBUG_LOG_GC
+    printf("-- minor gc end, collected %zu bytes\n", before - vm.bytesAllocated);
+#endif
 }
 
 static void sweep(void) {
@@ -331,6 +414,7 @@ static void sweep(void) {
     while (object != NULL) {
         if (object->isMarked) {
             object->isMarked = false;
+            object->generation = 1; // Promote to Old Gen
             previous = object;
             object = object->next;
         } else {
@@ -348,7 +432,7 @@ static void sweep(void) {
 
 void collectGarbage(void) {
 #ifdef DEBUG_LOG_GC
-    printf("-- gc begin\n");
+    printf("-- major gc begin\n");
     size_t before = vm.bytesAllocated;
 #endif
 
@@ -357,13 +441,18 @@ void collectGarbage(void) {
     tableRemoveWhite(&vm.strings);
     sweep();
 
+    vm.majorGCCollections++;
+    vm.gcCollections++;
+    vm.nurseryAllocated = 0;
+    vm.nextMinorGC = 256 * 1024;
+
     vm.nextGC = vm.bytesAllocated * GC_HEAP_GROW_FACTOR;
     if (vm.nextGC < 1024 * 1024) {
         vm.nextGC = 1024 * 1024;
     }
 
 #ifdef DEBUG_LOG_GC
-    printf("-- gc end\n");
+    printf("-- major gc end\n");
     printf("   collected %zu bytes (from %zu to %zu) next at %zu\n",
            before - vm.bytesAllocated, before, vm.bytesAllocated, vm.nextGC);
 #endif

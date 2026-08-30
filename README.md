@@ -1,15 +1,59 @@
 ﻿# Rudy Programming Language (RudyLang)
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (gpu)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (e)**, **OS Multi-Threading & Mutex Synchronization (	hreading)**, **Data Codecs (ase64, csv)**, **Interactive Terminal Debugger (db)**, **CLI Package Manager (udy pkg)**, **Context Managers (with)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (gpu, 	ensor, andom, hashlib, math, json, os, sys, 	ime, jit)**, and a **Standalone Binary Bundler**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
 
 ---
 
-## 🚀 Key Features of Rudy v6.3.0
+## 🚀 Key Features of Rudy v7.0.0
 
-### 1. GPU Compute Engine & Hybrid Tensor Acceleration (gpu, 	ensor)
-- Implements the **Industry Best Practice Host-Device Hybrid Architecture**: CPU VM orchestrates logic and control flow while massive data-parallel Matrix Multiplication (A @ B) and activation vectors are offloaded to the GPU Compute Engine.
-- Syntax:
-  `python
+### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
+- Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
+- Major GC sweeps (`collectGarbage()`) run only when the global heap threshold is reached.
+- Metrics are tracked and displayed in the execution profiler (`--profile`).
+
+### 2. Asynchronous Coroutines & Event Loop (`asyncio`)
+- Non-blocking asynchronous task orchestration:
+  ```python
+  import asyncio
+
+  def fetch_data(item_id):
+      asyncio.sleep(0.01) # Non-blocking async timer
+      return {'id': item_id, 'data': 'payload'}
+
+  task = asyncio.create_task(fetch_data, [42])
+  result = asyncio.run(task)
+  print(result)
+
+  # Concurrently gather multiple tasks
+  all_results = asyncio.gather(task1, task2, task3)
+  ```
+
+### 3. Lock-Free Isolated Actor Model Concurrency (`actor`)
+- Actor-based message passing parallelism without GIL contention or shared state race conditions:
+  ```python
+  import actor
+
+  def worker_actor():
+      pass
+
+  my_actor = actor.spawn(worker_actor)
+  my_actor.send({'op': 'PROCESS', 'value': 100})
+
+  # Consume next message from inbox
+  msg = my_actor.recv()
+  print(msg)
+  ```
+
+### 4. AOT C-Transpiler & WebAssembly (WASM) Target (`rudy transpile`)
+- Transpiles any Rudy script into standalone, self-contained ANSI C11 source code ready for compilation with GCC, Clang, or Emscripten (`emcc` for WASM):
+  ```powershell
+  .\build\Release\rudy.exe transpile examples\01_hello.rdy -o hello.c
+  gcc -O3 hello.c -o hello.exe
+  ```
+
+### 5. GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`, `tensor`)
+- Implements the **Industry Best Practice Host-Device Hybrid Architecture**: CPU VM orchestrates logic and control flow while massive data-parallel Matrix Multiplication (`A @ B`) and activation vectors are offloaded to the GPU Compute Engine.
+  ```python
   import gpu
   import tensor
 
@@ -30,13 +74,11 @@
 
   # Transfer back to CPU host
   C_cpu = C.to_cpu()
-  `
+  ```
 
-### 2. Direct Memory JIT (Just-In-Time) Native Machine Code Engine (jit)
-- Dynamically generates and executes **raw binary x86-64 CPU assembly instructions directly in memory** (PAGE_EXECUTE_READWRITE / mmap) with zero interpreter loop overhead.
-- Direct execution on CPU hardware ALU registers (ax, cx, dx, sp, bp) achieving **100% Pure C Machine Code Speed**.
-- Syntax:
-  `python
+### 6. Direct Memory JIT (Just-In-Time) Native Machine Code Engine (`jit`)
+- Dynamically generates and executes **raw binary x86-64 CPU assembly instructions directly in memory** (`PAGE_EXECUTE_READWRITE` / `mmap`) with zero interpreter loop overhead.
+  ```python
   import jit
 
   # Execute native x86-64 CPU machine code loop
@@ -44,19 +86,17 @@
 
   # Native x86-64 binary operations
   result = jit.compile_binary("+", 100, 250) # 350
-  `
+  ```
 
-### 3. Bytecode Fusion & Super-Instructions
+### 7. Bytecode Fusion & Super-Instructions
 - **In-place Super-Opcodes**:
-  - OP_INCR_LOCAL: In-place integer variable increment (1 cycle, replacing 4 distinct opcodes: GET_LOCAL + CONSTANT + ADD + SET_LOCAL).
-  - OP_DECR_LOCAL: In-place integer variable decrement.
-  - OP_GET_GLOBAL_SLOT & OP_SET_GLOBAL_SLOT: Direct flat array indexed access for global variables.
-- Automatic peephole optimization in compiler.c detecting common loop counters and arithmetic patterns (+= 1, -= 1).
+  - `OP_INCR_LOCAL`: In-place integer variable increment (1 cycle, replacing 4 distinct opcodes: `GET_LOCAL` + `CONSTANT` + `ADD` + `SET_LOCAL`).
+  - `OP_DECR_LOCAL`: In-place integer variable decrement.
+  - `OP_GET_GLOBAL_SLOT` & `OP_SET_GLOBAL_SLOT`: Direct flat array indexed access for global variables.
 
-### 4. Embedded SQLite3 Relational Database (sqlite3)
-- Pure C in-memory and persistent embedded relational database engine.
-- Syntax:
-  `python
+### 8. Embedded SQLite3 Relational Database (`sqlite3`)
+- Pure C in-memory and persistent embedded relational database engine:
+  ```python
   import sqlite3
 
   with sqlite3.connect(":memory:") as db:
@@ -64,21 +104,15 @@
       db.execute("INSERT INTO users (id, name, role) VALUES (1, 'Alice', 'Engineer')")
       rows = db.query("SELECT * FROM users")
       print(rows) # [{'id': 1, 'name': 'Alice', 'role': 'Engineer'}]
-  `
+  ```
 
-### 5. Regular Expressions Engine (e) & Raw Strings
-- Native regex matcher supporting character classes (\d, \w, \s), wildcards (.), repetition (*, +, ?), anchors (^, $), and word extraction.
-- Raw string literals syntax: "..." and '...'
-- Functions: e.match(), e.search(), e.findall(), e.sub().
-  `python
-  import re
-  match = re.search(r"\d+", "Version 2026 for production")
-  cleaned = re.sub(r"\d+", "***", "Card: 5555-1234")
-  `
+### 9. Regular Expressions Engine (`re`) & Raw Strings
+- Native regex matcher supporting character classes (`\d`, `\w`, `\s`), wildcards (`.`), repetition (`*`, `+`, `?`), anchors (`^`, `$`), and word extraction.
+- Raw string literals syntax: `r"..."` and `r'...'`
 
-### 6. Native OS Multi-Threading & Mutex Synchronization (	hreading)
+### 10. Native OS Multi-Threading & Mutex Synchronization (`threading`)
 - Spawns OS-level threads and provides thread-safe mutex locks:
-  `python
+  ```python
   import threading
 
   lock = threading.Lock()
@@ -93,21 +127,13 @@
   t2.start()
   t1.join()
   t2.join()
-  `
-
-### 7. Base64 & CSV Data Codecs (ase64, csv)
-- **Base64**: ase64.b64encode(str) and ase64.b64decode(str).
-- **CSV**: csv.reader(csv_str) and csv.writer(row_list).
-
-### 8. Interactive Terminal Debugger (db) & Profiler
-- CLI flag --debug <file.rdy> initiates an interactive terminal debugger with breakpoints, step-over (s), continue (c), locals inspection (l), and quit (q).
-- CLI flag --profile <file.rdy> provides an execution frequency and timing summary for every bytecode opcode.
+  ```
 
 ---
 
 ## 📁 Repository Structure
 
-`
+```
 rudy-lang\
 ├── CMakeLists.txt
 ├── include\rudy\
@@ -166,42 +192,49 @@ rudy-lang\
 │   ├── 23_multithreading_locks.rdy    # Multi-threading & mutex synchronization
 │   ├── 24_base64_and_csv.rdy          # Base64 codec & CSV parsing/writing
 │   ├── 25_jit_and_super_instructions.rdy # Direct Memory JIT x86-64 Machine Code & Super-Instructions
-│   └── 26_gpu_acceleration.rdy        # GPU Compute Engine & Hybrid Tensor Acceleration
+│   ├── 26_gpu_acceleration.rdy        # GPU Compute Engine & Hybrid Tensor Acceleration
+│   ├── 27_asyncio_coroutines.rdy      # Async / Await Coroutines & Event Loop
+│   └── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (23 test suites)
-`
+    └── test_runner.c                  # Automated unit test suite (25 test suites)
+```
 
 ---
 
 ## 🛠️ Build & Execution Guide
 
 ### 1. Building with CMake (Windows / Linux / macOS)
-`powershell
+```powershell
 cmake -B build ; cmake --build build --config Release
-`
+```
 
 ### 2. Interactive REPL
-`powershell
+```powershell
 .\build\Release\rudy.exe
-`
+```
 
 ### 3. Package Manager CLI
-`powershell
+```powershell
 .\build\Release\rudy.exe pkg init my_app
 .\build\Release\rudy.exe pkg install requests
 .\build\Release\rudy.exe pkg list
-`
+```
 
 ### 4. Compiling Standalone Executable (.exe)
-`powershell
-.\build\Release\rudy.exe build examples\26_gpu_acceleration.rdy -o my_gpu_app.exe
-.\my_gpu_app.exe
-`
+```powershell
+.\build\Release\rudy.exe build examples\28_actor_model_concurrency.rdy -o my_actor_app.exe
+.\my_actor_app.exe
+```
 
-### 5. Running Automated Unit Tests
-`powershell
+### 5. Transpiling to ANSI C / WebAssembly (WASM)
+```powershell
+.\build\Release\rudy.exe transpile examples\01_hello.rdy -o hello_transpiled.c
+```
+
+### 6. Running Automated Unit Tests
+```powershell
 .\build\Release\rudy_test.exe
-`
+```
 
 ---
 
