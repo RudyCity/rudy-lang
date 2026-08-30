@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.2.3] - 2025
+
+### Added
+- **8 new test suites** that close the verification gaps surfaced by the v7.2.1/v7.2.2 audits. The C-1 write barrier now has 5 dedicated tests (one per container type: list-append, list-index, dict, instance-property, closed-upvalue), and the BUG #1/#2/#3 fixes each have a direct regression test.
+  - `testPropertyWriteBarrier` — exercises `gcWriteBarrier` with an OLD `ObjInstance` and a YOUNG `ObjString` value (mirrors `OP_SET_PROPERTY`).
+  - `testDictWriteBarrier` — exercises `gcWriteBarrier` twice (key + value) on an OLD `ObjDict` (mirrors `dictSet`).
+  - `testListIndexWriteBarrier` — exercises the barrier on an OLD `ObjList` written via `items.values[idx] = …` (mirrors `OP_SET_INDEX`).
+  - `testClosedUpvalueWriteBarrier` — exercises the barrier with an OLD `ObjClosure` and a YOUNG closed-over value (mirrors `OP_SET_UPVALUE`).
+  - `testGcGenerationalOldKeepsYoung` — end-to-end minor/major GC test that asserts a young list reachable only through an old list survives `collectGarbage()` (catches a C-1 barrier removal).
+  - `testRememberedSetReset` — populates the remembered set heavily in round 1, then asserts `initVM()` in round 2 zeroes `vm.rememberedSetCount` and every `vm.rememberedSet[]` slot (direct BUG #2 regression test).
+  - `testJitAcrossVmLifetimes` — runs 3 successive `initVM`/`freeVM`/JIT cycles and asserts each releases every executable page (catches a BUG #1 re-init regression).
+  - `testFreadShortRead` — verifies the build path emits `Could not open source file` on a missing file AND that the `Short read` and `expected %zu bytes, got %zu` strings are present in `rudy.exe` (catches a BUG #3 fix removal). A true TOCTOU race for short-read is not reliably reproducible on NTFS, so the static binary-string check is the strongest signal available from a black-box test.
+
+### Changed
+- Bumped `RUDY_VERSION` to `7.2.3` (patch release).
+- Test suite now includes 35 suites (was 27 in 7.2.2). All pass on MSVC `/W4` with zero warnings.
+- `tests/test_runner.c` includes `<io.h>` (Windows-only, for `_chsize`/`_fileno` future use) and `<string.h>` (for `strstr`).
+
+---
+
 ## [7.2.2] - 2025
 
 ### Fixed

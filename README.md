@@ -196,7 +196,7 @@ rudy-lang\
 │   ├── 27_asyncio_coroutines.rdy      # Async / Await Coroutines & Event Loop
 │   └── 28_actor_model_concurrency.rdy # Lock-Free Isolated Actor Model Concurrency
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (25 test suites)
+    └── test_runner.c                  # Automated unit test suite (35 test suites)
 ```
 
 ---
