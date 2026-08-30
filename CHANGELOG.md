@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [6.2.0] - 2026-08-30
+
+### Added
+- **M3** — Dictionary Direct For-Loop Iteration: `for k in mydict:` now iterates over dictionary keys directly without requiring an explicit `.keys()` call.
+- **M4** — List Comprehension `if` Filter: `[expr for var in seq if cond]` is now supported natively in the compiler and bytecode emitter.
+- **M5** — Typed Exception Handling: `try ... except TypeName as e:` now filters exceptions by type prefix matching, and binds the exception value to the target identifier.
+- **B3** — True OS Multithreading with GIL: `threading.Thread` now executes worker closures on native OS worker threads (`CreateThread` on Windows) synchronized via a Global Interpreter Lock (GIL) and `targetFrameCount` nested frame evaluation.
+- **I8** — SQLite3 Embedded Documentation: added clear documentation describing the in-memory SQL subset simulation and how to link with real `libsqlite3`.
+
+### Fixed
+- **VM** — Nested `run()` dispatch: `run()` now evaluates relative to `targetFrameCount`, allowing re-entrant execution for generators and background worker threads.
+- **Compiler** — `OP_TRY` bytecode encoding: properly accounts for 3-byte payload when calculating jump targets and patching exception type constant indices.
+
+---
+
 ## [6.1.0] - 2026-08-30
 
 ### Fixed

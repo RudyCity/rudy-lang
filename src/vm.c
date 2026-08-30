@@ -5,6 +5,15 @@
 #include "rudy/opcode.h"
 #include <stdarg.h>
 
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+// Helper: access the heap-allocated CRITICAL_SECTION via the void* field
+#  define VM_GIL ((CRITICAL_SECTION*)vm.vmGIL)
+#endif
+
 VM vm;
 
 static void resetStack(void) {
@@ -15,32 +24,54 @@ static void resetStack(void) {
 }
 
 void raiseException(Value exceptionVal) {
-    if (vm.tryHandlerCount > 0) {
-        TryHandler* handler = &vm.tryHandlers[--vm.tryHandlerCount];
-        vm.frameCount = handler->frameIndex;
-        vm.stackTop = handler->stackTop;
-        CallFrame* frame = &vm.frames[vm.frameCount - 1];
-        frame->ip = handler->catchIp;
-        push(exceptionVal);
-    } else {
-        char* errStr = valueToStringAlloc(exceptionVal);
-        fprintf(stderr, "Unhandled Exception: %s\n", errStr);
-        free(errStr);
+    // M5: convert exception to string once for type-prefix matching
+    char* errStr = valueToStringAlloc(exceptionVal);
 
-        for (int i = vm.frameCount - 1; i >= 0; i--) {
-            CallFrame* frame = &vm.frames[i];
-            ObjFunction* function = frame->closure->function;
-            size_t instruction = frame->ip - function->chunk.code - 1;
-            int line = function->chunk.lines[instruction];
-            fprintf(stderr, "  [line %d] in ", line);
-            if (function->name == NULL) {
-                fprintf(stderr, "script\n");
-            } else {
-                fprintf(stderr, "%s()\n", function->name->chars);
-            }
+    // Walk the try-handler stack from innermost to outermost
+    while (vm.tryHandlerCount > 0) {
+        TryHandler* handler = &vm.tryHandlers[vm.tryHandlerCount - 1];
+
+        // If handler has a type filter, check if exception starts with "TypeName:"
+        bool matches = true;
+        if (handler->exType != NULL) {
+            const char* typeName = handler->exType->chars;
+            size_t typeLen = (size_t)handler->exType->length;
+            // Match: exception string starts with "TypeName" or "TypeName:"
+            matches = (strncmp(errStr, typeName, typeLen) == 0 &&
+                       (errStr[typeLen] == ':' || errStr[typeLen] == '\0' || errStr[typeLen] == ' '));
         }
-        resetStack();
+
+        vm.tryHandlerCount--;
+
+        if (matches) {
+            vm.frameCount = handler->frameIndex;
+            vm.stackTop = handler->stackTop;
+            CallFrame* frame = &vm.frames[vm.frameCount - 1];
+            frame->ip = handler->catchIp;
+            push(exceptionVal);
+            free(errStr);
+            return;
+        }
+        // Type didn't match — pop handler and try the next one
     }
+
+    // No matching handler found — unhandled exception
+    fprintf(stderr, "Unhandled Exception: %s\n", errStr);
+    free(errStr);
+
+    for (int i = vm.frameCount - 1; i >= 0; i--) {
+        CallFrame* frame = &vm.frames[i];
+        ObjFunction* function = frame->closure->function;
+        size_t instruction = frame->ip - function->chunk.code - 1;
+        int line = function->chunk.lines[instruction];
+        fprintf(stderr, "  [line %d] in ", line);
+        if (function->name == NULL) {
+            fprintf(stderr, "script\n");
+        } else {
+            fprintf(stderr, "%s()\n", function->name->chars);
+        }
+    }
+    resetStack();
 }
 
 void runtimeError(const char* format, ...) {
@@ -76,6 +107,12 @@ void initVM(void) {
     vm.gcCollections = 0;
     memset(vm.opcodeCounts, 0, sizeof(vm.opcodeCounts));
 
+#ifdef _WIN32
+    vm.vmGIL = malloc(sizeof(CRITICAL_SECTION)); // B3: heap-alloc GIL
+    InitializeCriticalSection(VM_GIL);
+    EnterCriticalSection(VM_GIL);  // main thread holds GIL initially
+#endif
+
     initTable(&vm.globals);
     initTable(&vm.strings);
     initTable(&vm.modules);
@@ -92,6 +129,12 @@ void freeVM(void) {
     freeTable(&vm.modules);
     vm.initString = NULL;
     freeObjects();
+#ifdef _WIN32
+    LeaveCriticalSection(VM_GIL);
+    DeleteCriticalSection(VM_GIL); // B3: cleanup GIL
+    free(vm.vmGIL);
+    vm.vmGIL = NULL;
+#endif
 }
 
 void push(Value value) {
@@ -303,6 +346,7 @@ static void concatenateStrings(ObjString* a, ObjString* b) {
 }
 
 InterpretResult run(void) {
+    int targetFrameCount = vm.frameCount - 1;
     CallFrame* frame = &vm.frames[vm.frameCount - 1];
 
 #define READ_BYTE() (*frame->ip++)
@@ -732,7 +776,7 @@ InterpretResult run(void) {
                 }
 
                 vm.frameCount--;
-                if (vm.frameCount == 0 || isGen) {
+                if (vm.frameCount <= targetFrameCount || isGen) {
                     vm.stackTop = frame->slots;
                     push(result);
                     return INTERPRET_OK;
@@ -872,6 +916,7 @@ InterpretResult run(void) {
 
             case OP_TRY: {
                 uint16_t offset = READ_SHORT();
+                uint8_t typeIdx = READ_BYTE(); // M5: type constant index (0xFF = catch-all)
                 if (vm.tryHandlerCount == TRY_HANDLERS_MAX) {
                     runtimeError("Too many nested try blocks.");
                     return INTERPRET_RUNTIME_ERROR;
@@ -880,6 +925,13 @@ InterpretResult run(void) {
                 handler->frameIndex = vm.frameCount;
                 handler->catchIp = frame->ip + offset;
                 handler->stackTop = vm.stackTop;
+                // M5: resolve type name from constant pool, or NULL for catch-all
+                if (typeIdx != 0xFF) {
+                    Value typeVal = frame->closure->function->chunk.constants.values[typeIdx];
+                    handler->exType = IS_STRING(typeVal) ? AS_STRING(typeVal) : NULL;
+                } else {
+                    handler->exType = NULL;
+                }
                 break;
             }
             case OP_POP_TRY: {
@@ -889,7 +941,7 @@ InterpretResult run(void) {
             case OP_RAISE: {
                 Value exVal = pop();
                 raiseException(exVal);
-                if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -961,13 +1013,34 @@ InterpretResult run(void) {
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
                     Value outVal;
-                    if (!dictGet(dict, indexVal, &outVal)) {
+                    // M3 fix: dict[INT] returns the Nth key — enables `for k in mydict:`
+                    // Non-integer indices still perform normal key lookup.
+                    if (IS_INT(indexVal)) {
+                        int64_t nth = AS_INT(indexVal);
+                        int64_t pos = 0;
+                        bool found = false;
+                        for (int di = 0; di < dict->capacity; di++) {
+                            if (!IS_NONE(dict->entries[di].key)) {
+                                if (pos == nth) {
+                                    push(dict->entries[di].key);
+                                    found = true;
+                                    break;
+                                }
+                                pos++;
+                            }
+                        }
+                        if (!found) {
+                            runtimeError("IndexError: dict index %lld out of range.", (long long)nth);
+                            return INTERPRET_RUNTIME_ERROR;
+                        }
+                    } else if (!dictGet(dict, indexVal, &outVal)) {
                         char* kStr = valueToStringAlloc(indexVal);
                         runtimeError("KeyError: '%s'.", kStr);
                         free(kStr);
                         return INTERPRET_RUNTIME_ERROR;
+                    } else {
+                        push(outVal);
                     }
-                    push(outVal);
                 } else if (IS_TENSOR(receiver)) {
                     ObjTensor* t = AS_TENSOR(receiver);
                     int64_t idx = AS_INT(indexVal);

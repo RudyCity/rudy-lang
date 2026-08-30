@@ -47,7 +47,11 @@ static void testListsAndDicts(void) {
         "print('List:', nums, 'length:', len(nums))\n"
         "user = {'nama': 'Rudy', 'umur': 25}\n"
         "user['pekerjaan'] = 'Programmer'\n"
-        "print('User dict:', user, 'keys:', user.keys())\n";
+        "print('User dict:', user, 'keys:', user.keys())\n"
+        "dict_keys = []\n"
+        "for k in user:\n"
+        "    dict_keys.append(k)\n"
+        "print('Iterated dict keys:', dict_keys)\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
@@ -109,7 +113,9 @@ static void testFStringsAndComprehensions(void) {
         "print(msg)\n"
         "nums = [1, 2, 3, 4]\n"
         "squares = [x * x for x in nums]\n"
-        "print('Squares:', squares)\n";
+        "print('Squares:', squares)\n"
+        "evens = [x for x in nums if x % 2 == 0]\n"
+        "print('Filtered evens:', evens)\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
@@ -126,7 +132,11 @@ static void testExceptions(void) {
         "try:\n"
         "    x = 100 / 0\n"
         "except:\n"
-        "    print('Caught div by zero!')\n";
+        "    print('Caught div by zero!')\n"
+        "try:\n"
+        "    y = 50 / 0\n"
+        "except ZeroDivisionError as e:\n"
+        "    print('Caught typed exception!')\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

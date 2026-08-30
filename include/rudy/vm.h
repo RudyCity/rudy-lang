@@ -6,6 +6,8 @@
 #include "rudy/object.h"
 #include "rudy/table.h"
 #include "rudy/value.h"
+// Note: do NOT include <windows.h> here — it pollutes all includers with macros.
+// The vmGIL field uses void* and is cast to CRITICAL_SECTION* in vm.c/builtin.c.
 
 typedef struct {
     ObjClosure* closure;
@@ -17,6 +19,7 @@ typedef struct {
     int frameIndex;
     uint8_t* catchIp;
     Value* stackTop;
+    ObjString* exType;   // M5: expected exception type name (NULL = catch-all)
 } TryHandler;
 
 typedef enum {
@@ -59,6 +62,10 @@ typedef struct {
     bool isRepl;
     bool isProfiling;
     uint64_t opcodeCounts[256];
+
+#ifdef _WIN32
+    void* vmGIL; // B3: GIL — heap-allocated CRITICAL_SECTION*, cast in vm.c/builtin.c
+#endif
 } VM;
 
 extern VM vm;

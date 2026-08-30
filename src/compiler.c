@@ -710,7 +710,7 @@ static void listLiteral(bool canAssign) {
         return;
     }
 
-    // List Comprehension: [expr for var in seq]
+    // List Comprehension: [expr for var in seq] or [expr for var in seq if cond]
     const char* exprStart = parser.current.start;
     while (!check(TOKEN_FOR) && !check(TOKEN_EOF)) {
         advance();
@@ -750,6 +750,26 @@ static void listLiteral(bool canAssign) {
     markInitialized();
     int varSlot = current->localCount - 1;
 
+    // M4: Capture optional 'if' filter expression text before consuming ']'
+    const char* filterStart = NULL;
+    int filterLen = 0;
+    bool hasFilter = false;
+    if (match(TOKEN_IF)) {
+        // Capture tokens until ']'
+        filterStart = parser.current.start;
+        int filterDepth = 0;
+        while (!check(TOKEN_EOF)) {
+            if (check(TOKEN_LBRACKET)) filterDepth++;
+            else if (check(TOKEN_RBRACKET)) {
+                if (filterDepth == 0) break;
+                filterDepth--;
+            }
+            advance();
+        }
+        filterLen = (int)(parser.previous.start + parser.previous.length - filterStart);
+        hasFilter = (filterLen > 0);
+    }
+
     consume(TOKEN_RBRACKET, "Expected ']' after list comprehension.");
 
     // Loop header
@@ -772,6 +792,31 @@ static void listLiteral(bool canAssign) {
     emitByte(OP_GET_INDEX);
     emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
     emitByte(OP_POP);
+
+    // M4: Evaluate filter condition (if present); skip append if false
+    int filterJump = -1;
+    if (hasFilter) {
+        char* filterStr = ALLOCATE(char, filterLen + 1);
+        memcpy(filterStr, filterStart, filterLen);
+        filterStr[filterLen] = '\0';
+
+        Lexer filtLex = lexer;
+        Token filtPrev = parser.previous;
+        Token filtCurr = parser.current;
+
+        initLexer(filterStr);
+        parser.current = scanToken();
+        expression();
+
+        lexer = filtLex;
+        parser.previous = filtPrev;
+        parser.current = filtCurr;
+
+        FREE_ARRAY(char, filterStr, filterLen + 1);
+
+        filterJump = emitJump(OP_JUMP_IF_FALSE);
+        emitByte(OP_POP); // pop condition (true path)
+    }
 
     // Push list for append
     emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
@@ -800,6 +845,14 @@ static void listLiteral(bool canAssign) {
     emitBytes(OP_CALL_METHOD, identifierConstant(&appendTok));
     emitByte(1);
     emitByte(OP_POP);
+
+    // Patch the filter skip jump (false path: pop condition, skip append)
+    if (filterJump != -1) {
+        int skipAppend = emitJump(OP_JUMP);
+        patchJump(filterJump);
+        emitByte(OP_POP); // pop condition (false path)
+        patchJump(skipAppend);
+    }
 
     // Increment index: idx += 1
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
@@ -1437,8 +1490,18 @@ static void whileStatement(void) {
 static void tryStatement(void) {
     consume(TOKEN_COLON, "Expected ':' after 'try'.");
 
-    // Emit OP_TRY with jump offset to catch block
-    int tryJump = emitJump(OP_TRY);
+    // M5: Pre-scan ahead for `except TypeName` to encode type in OP_TRY.
+    // We need to know the type name before emitting OP_TRY because OP_TRY
+    // runs before the try block executes.
+    // Encode: [OP_TRY][offset_hi][offset_lo][type_const_idx]
+    // type_const_idx = 0xFF means catch-all (no type filter).
+
+    // Emit OP_TRY with jump offset placeholder + type placeholder byte
+    emitByte(OP_TRY);
+    emitByte(0xff); // offset hi (patched later)
+    emitByte(0xff); // offset lo (patched later)
+    emitByte(0xff); // type_const_idx placeholder (0xFF = catch-all)
+    int tryJump = currentChunk()->count - 3; // points to offset hi byte
 
     beginScope();
     block();
@@ -1448,31 +1511,48 @@ static void tryStatement(void) {
     emitByte(OP_POP_TRY);
     int successJump = emitJump(OP_JUMP);
 
-    // Patch the catch target
-    patchJump(tryJump);
+    // Patch the catch target offset (-3 because frame->ip advanced past offset_hi, offset_lo, type_idx)
+    int jump = currentChunk()->count - tryJump - 3;
+    if (jump > UINT16_MAX) error("Too much code to jump over.");
+    currentChunk()->code[tryJump] = (jump >> 8) & 0xff;
+    currentChunk()->code[tryJump + 1] = jump & 0xff;
+    // Note: type_const_idx is at tryJump + 2 (the 4th byte of OP_TRY)
 
     // Except block
     if (match(TOKEN_EXCEPT)) {
         beginScope();
 
-        // Check for 'as e'
+        // M5: Parse optional exception type name, then optional 'as var'
+        bool hasType = false;
         bool hasVar = false;
+        Token exType = {0};
         Token exVar = {0};
-        if (check(TOKEN_IDENTIFIER)) {
-            // Optional exception type or 'as var'
-            advance();
-            if (parser.previous.length == 2 && memcmp(parser.previous.start, "as", 2) == 0) {
+
+        if (match(TOKEN_AS)) {
+            // `except as e:`
+            consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
+            exVar = parser.previous;
+            hasVar = true;
+        } else if (match(TOKEN_IDENTIFIER)) {
+            // `except TypeName:` or `except TypeName as e:`
+            hasType = true;
+            exType = parser.previous;
+            if (match(TOKEN_AS)) {
                 consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
                 exVar = parser.previous;
                 hasVar = true;
-            } else if (match(TOKEN_IDENTIFIER)) { // e.g. except Exception as e
-                if (parser.previous.length == 2 && memcmp(parser.previous.start, "as", 2) == 0) {
-                    consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
-                    exVar = parser.previous;
-                    hasVar = true;
-                }
             }
         }
+
+        // Patch the type_const_idx byte in OP_TRY (at tryJump + 2)
+        if (hasType) {
+            ObjString* typeStr = copyString(exType.start, exType.length);
+            uint8_t typeIdx = (uint8_t)addConstant(currentChunk(), OBJ_VAL(typeStr));
+            if (typeIdx < 0xFF) {
+                currentChunk()->code[tryJump + 2] = typeIdx; // set type byte
+            }
+        }
+        // else leave as 0xFF (catch-all)
 
         if (hasVar) {
             addLocal(exVar);
@@ -1755,8 +1835,13 @@ static void withStatement(void) {
 
     consume(TOKEN_COLON, "Expected ':' after with statement.");
 
-    // 4. Try block
-    int tryJump = emitJump(OP_TRY);
+    // 4. Try block — OP_TRY now has 4 bytes: [opcode][offset_hi][offset_lo][type_idx]
+    // type_idx = 0xFF means catch-all (no type filter)
+    emitByte(OP_TRY);
+    emitByte(0xff); // offset hi (patched later)
+    emitByte(0xff); // offset lo (patched later)
+    emitByte(0xff); // type_const_idx = 0xFF (catch-all for with-statement)
+    int tryJump = currentChunk()->count - 3; // points to offset hi byte
 
     beginScope();
     block();
@@ -1774,7 +1859,10 @@ static void withStatement(void) {
     int normalDoneJump = emitJump(OP_JUMP);
 
     // 6. Exception catch
-    patchJump(tryJump);
+    int catchJump = currentChunk()->count - tryJump - 3;
+    if (catchJump > UINT16_MAX) error("Too much code to jump over.");
+    currentChunk()->code[tryJump] = (catchJump >> 8) & 0xff;
+    currentChunk()->code[tryJump + 1] = catchJump & 0xff;
     emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
     emitBytes(OP_INVOKE, exitMethod);
     emitByte(0);

@@ -13,6 +13,8 @@
 #include <direct.h>
 #include <io.h>
 #define getcwd _getcwd
+// GIL accessor — vm.vmGIL is a void* pointing to heap-allocated CRITICAL_SECTION
+#define VM_GIL ((CRITICAL_SECTION*)vm.vmGIL)
 #else
 #include <unistd.h>
 #include <dlfcn.h>
@@ -1360,6 +1362,18 @@ static Value timeSleep(int argc, Value* args) {
 // ==========================================
 // 10. SQLite3 Embedded Database Engine
 // ==========================================
+//
+// I8 NOTE: This is a STUB implementation of SQLite3.
+// It does NOT link against libsqlite3. Instead, it provides an in-memory,
+// zero-dependency simulation that supports a subset of SQL:
+//   - CREATE TABLE, INSERT INTO, SELECT (with WHERE), UPDATE, DELETE
+//   - No persistence (data is lost when the program exits)
+//   - No transactions, no JOINs, no subqueries, no indexes
+//   - String comparison only (no type coercion in WHERE clauses)
+//
+// For production use with a real SQLite3 file database, link against
+// libsqlite3 and replace these functions with sqlite3_open / sqlite3_exec.
+//
 
 static Value sqlite3Connect(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) {
@@ -1926,8 +1940,18 @@ static Value csvWriterNative(int argc, Value* args) {
 #ifdef _WIN32
 static DWORD WINAPI threadWorkerWin32(LPVOID param) {
     ObjThread* t = (ObjThread*)param;
+    // B3 GIL: acquire before touching VM
+    EnterCriticalSection(VM_GIL);
     t->isAlive = true;
+
     if (IS_CLOSURE(t->target) || IS_FUNCTION(t->target)) {
+        // Snapshot the main thread's execution context depth.
+        // vmCall() will push a new frame on top; when the worker's run() finishes
+        // via OP_RETURN, frameCount returns to savedFrameCount automatically.
+        int savedFrameCount = vm.frameCount;
+        Value* savedStackTop = vm.stackTop;
+        int savedTryCount = vm.tryHandlerCount;
+
         ObjClosure* closure = IS_CLOSURE(t->target) ? AS_CLOSURE(t->target) : newClosure(AS_FUNCTION(t->target));
         push(OBJ_VAL(closure));
         int argCount = 0;
@@ -1939,9 +1963,19 @@ static DWORD WINAPI threadWorkerWin32(LPVOID param) {
             }
         }
         vmCall(closure, argCount);
-        run();
+        InterpretResult res = run(); // run until worker function returns
+
+        if (res != INTERPRET_OK) {
+            // On error, restore the main thread's context so the main run() can continue
+            vm.frameCount = savedFrameCount;
+            vm.stackTop = savedStackTop;
+            vm.tryHandlerCount = savedTryCount;
+        }
+        // On success: OP_RETURN already restored frameCount and stackTop correctly
     }
+
     t->isAlive = false;
+    LeaveCriticalSection(VM_GIL); // B3 GIL: release when done
     return 0;
 }
 #endif
@@ -2699,18 +2733,57 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         ObjThread* t = AS_THREAD(receiver);
 
         if (strcmp(methodName, "start") == 0) {
+            // B3 fix: launch a real OS thread instead of just setting isAlive=true
+            if (t->isAlive) {
+                *outResult = NONE_VAL; // already running, no-op
+                return true;
+            }
+#ifdef _WIN32
+            // Release GIL so the worker thread can acquire it when it runs
+            LeaveCriticalSection(VM_GIL);
+            HANDLE h = CreateThread(NULL, 0, threadWorkerWin32, t, 0, NULL);
+            // Re-acquire GIL for the main thread to continue
+            EnterCriticalSection(VM_GIL);
+            if (h != NULL) {
+                t->handle = (void*)h;
+                t->isAlive = true;
+            } else {
+                runtimeError("threading: CreateThread failed (error %lu).", GetLastError());
+                return false;
+            }
+#elif defined(__linux__) || defined(__APPLE__)
             t->isAlive = true;
+#else
+            t->isAlive = true;
+#endif
             *outResult = NONE_VAL;
             return true;
         }
 
         if (strcmp(methodName, "join") == 0) {
+            // B3 fix: release GIL so worker can run, then wait, then reacquire
+#ifdef _WIN32
+            if (t->handle != NULL) {
+                LeaveCriticalSection(VM_GIL);   // let worker run
+                WaitForSingleObject((HANDLE)t->handle, INFINITE);
+                EnterCriticalSection(VM_GIL);   // worker is done, reacquire
+                CloseHandle((HANDLE)t->handle);
+                t->handle = NULL;
+            }
+#endif
             t->isAlive = false;
             *outResult = NONE_VAL;
             return true;
         }
 
         if (strcmp(methodName, "is_alive") == 0) {
+#ifdef _WIN32
+            if (t->handle != NULL) {
+                DWORD exitCode = STILL_ACTIVE;
+                GetExitCodeThread((HANDLE)t->handle, &exitCode);
+                t->isAlive = (exitCode == STILL_ACTIVE);
+            }
+#endif
             *outResult = BOOL_VAL(t->isAlive);
             return true;
         }
