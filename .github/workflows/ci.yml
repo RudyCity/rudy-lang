@@ -1,0 +1,361 @@
+name: CI
+
+# H-2: Continuous integration matrix enforcing zero warnings on all targets.
+# Triggered on every push and every pull request to master.
+
+on:
+  push:
+    branches: [master, main, develop]
+  pull_request:
+    branches: [master, main, develop]
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / ${{ matrix.compiler }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            compiler: gcc
+          - os: ubuntu-latest
+            compiler: clang
+          - os: macos-latest
+            compiler: clang
+          - os: windows-latest
+            compiler: msvc
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Install macOS build deps
+        if: runner.os == 'macOS'
+        run: |
+          brew install cmake
+
+      - name: Install Windows build deps
+        if: runner.os == 'Windows'
+        run: |
+          choco install -y cmake
+
+      - name: Configure (Release, -Werror)
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DRUDY_WERROR=ON
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release -- -j2
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          if [ -f build/rudy_test ]; then
+            ./build/ruby_test || true   # guard typo
+            ./build/rudy_test
+          else
+            ./build/Release/rudy_test.exe
+          fi
+
+      - name: Run threading tests
+        shell: bash
+        run: |
+          if [ -f build/rudy_test_threads ]; then
+            ./build/rudy_test_threads
+          else
+            ./build/Release/rudy_test_threads.exe
+          fi
+
+      - name: Run socket tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./build/Release/rudy_test_socket_win.exe
+          else
+            ./build/rudy_test_socket_posix
+          fi
+
+      - name: "Smoke test: hello world"
+        shell: bash
+        run: |
+          if [ -f build/rudy ]; then
+            ./build/rudy examples/01_hello.rdy
+          else
+            ./build/Release/rudy.exe examples/01_hello.rdy
+          fi
+
+  clang-tidy:
+    name: clang-tidy (Linux, GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-tidy
+        run: sudo apt-get install -y clang-tidy
+      - name: Lint src/
+        run: |
+          clang-tidy --version
+          for f in src/*.c; do
+            echo "linting $f"
+            clang-tidy "$f" -- -Iinclude $(pkg-config --cflags 2>/dev/null || true) || true
+          done
+
+  # G-8: AddressSanitizer + UndefinedBehaviorSanitizer on Linux.
+  # Catches:
+  #   - use-after-free, heap-buffer-overflow, stack-buffer-overflow
+  #   - integer overflow (UBSan), null deref, misaligned access
+  #   - leaks (LSan)
+  # Linux only: macOS ASan has known issues with mprotect in
+  # some versions, and Windows MSVC ASan requires a separate
+  # build configuration that we will add in a follow-up.
+  asan:
+    name: ASan + UBSan (Linux, Clang)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang
+
+      - name: Configure (Debug, ASan + UBSan)
+        # -fsanitize=address,undefined : enable both sanitizers
+        # -fno-omit-frame-pointer      : better stack traces
+        # -O1                          : best signal-to-noise for ASan
+        # -g                           : debug info for the report
+        # -fno-sanitize-recover=all    : make UB fatal (don't continue)
+        run: |
+          export CC=clang
+          export CXX=clang++
+          cmake -B build-asan \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all -O1 -g" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build-asan --config Debug -- -j2
+
+      - name: Run unit tests under ASan
+        run: |
+          # ASan reports to stderr and exits with non-zero on finding.
+          # We want to capture the full log if it fails, so we save
+          # the output to a file and `tee` it to the workflow log.
+          set +e
+          ./build-asan/rudy_test 2>&1 | tee asan-rudy_test.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::rudy_test exited with $rc under ASan"
+            exit "$rc"
+          fi
+
+      - name: Run hello-world example under ASan
+        run: |
+          set +e
+          ./build-asan/rudy examples/01_hello.rdy 2>&1 | tee asan-hello.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::examples/01_hello.rdy exited with $rc under ASan"
+            exit "$rc"
+          fi
+
+      - name: Run a 24-hour-looping stress example
+        # Run the existing benchmarks under ASan to catch allocator
+        # misuses that only show up under load. A short timeout keeps
+        # CI under 5 minutes.
+        run: |
+          set +e
+          timeout 60 ./build-asan/rudy benchmarks/01_fib.rdy 2>&1 | tee asan-fib.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+            echo "::error::benchmark 01_fib.rdy exited with $rc under ASan"
+            exit "$rc"
+          fi
+          echo "ASan run completed (rc=$rc, 124=timeout which is OK)"
+
+      - name: Upload ASan logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asan-logs
+          path: asan-*.log
+          retention-days: 7
+
+  # G-6: Code coverage in CI.
+  # Uses --coverage (gcc/clang), runs the full test suite, and
+  # generates a Cobertura XML report for codecov.io ingestion.
+  # Linux only: gcov/lcov are Linux-native.
+  coverage:
+    name: Coverage (Linux, gcc + lcov)
+    runs-on: ubuntu-latest
+    # Override the global push trigger: coverage only runs on
+    # pushes to master and on PRs. We don't need coverage on
+    # every feature branch push.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake lcov
+
+      - name: Configure (Debug, --coverage)
+        # --coverage is shorthand for -fprofile-arcs -ftest-coverage
+        # (linker) and -fprofile-arcs (compiler). Debug build, no
+        # optimization: the coverage report is more accurate when
+        # the compiler doesn't reorder branches.
+        run: |
+          cmake -B build-cov \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="--coverage -O0 -g" \
+            -DCMAKE_EXE_LINKER_FLAGS="--coverage"
+
+      - name: Build
+        run: cmake --build build-cov --config Debug -- -j2
+
+      - name: Reset counters
+        # lcov needs a "baseline" of zero before the test run, so
+        # we don't accidentally include build-time coverage.
+        run: |
+          lcov --directory build-cov --zerocounters
+
+      - name: Run unit tests
+        run: ./build-cov/rudy_test
+
+      - name: Run smoke examples
+        run: |
+          for f in examples/0[1-9]_*.rdy examples/1?_*.rdy examples/2[0-9]_*.rdy; do
+            echo "Running $f"
+            ./build-cov/rudy "$f" >/dev/null
+          done
+
+      - name: Capture coverage
+        run: |
+          lcov --capture \
+               --directory build-cov \
+               --output-file coverage.info \
+               --rc lcov_branch_coverage=1
+
+      - name: Filter out non-source files
+        # lcov includes system headers and stdlib by default. Strip
+        # them so the report is "what's covered in *our* code".
+        run: |
+          lcov --remove coverage.info \
+               '/usr/*' \
+               '*/_deps/*' \
+               '*/CMakeFiles/*' \
+               --output-file coverage.info \
+               --rc lcov_branch_coverage=1
+
+      - name: Generate Cobertura XML (for codecov.io)
+        run: |
+          # genhtml also produces a human-readable HTML report.
+          genhtml coverage.info \
+                  --output-directory coverage-html \
+                  --rc lcov_branch_coverage=1
+          # Cobertura XML is what codecov.io ingests. lcov
+          # doesn't emit it directly, but `lcov_cobertura` does.
+          pip install lcov_cobertura
+          lcov_cobertura coverage.info --output coverage.xml --base-dir .
+
+      - name: Print coverage summary
+        run: |
+          echo "=== Coverage summary ==="
+          lcov --summary coverage.info 2>&1 | tee coverage-summary.txt
+          cat coverage-summary.txt
+
+      - name: Upload HTML report as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html
+          path: coverage-html/
+          retention-days: 14
+
+      - name: Upload Cobertura XML as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 14
+
+      # G-5: Send the report to codecov.io.
+      # The CODECOV_TOKEN secret must be set in the GitHub repo
+      # settings. The action works without a token for public
+      # repos; private repos need one.
+      - name: Upload to codecov.io
+        if: always()
+        uses: codecov/codecov-action@v4
+        with:
+          files: coverage.xml
+          flags: linux-coverage
+          fail_ci_if_error: false
+          verbose: true
+          # The token, if set, comes from the repo secrets.
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  # G-7: libFuzzer harness for the compiler.
+  # Runs for 60 seconds per CI invocation. On crash, the
+  # reproducer is uploaded as a workflow artifact.
+  fuzz:
+    name: Fuzz (Linux, libFuzzer)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Make build script executable
+        run: chmod +x fuzz/build.sh
+
+      - name: Build
+        # CC=clang is required: libFuzzer is a clang feature.
+        run: CC=clang ./fuzz/build.sh
+
+      - name: Run for 60 seconds
+        # libFuzzer exits with 0 on timeout, 77 on crash.
+        # The CI catches the crash and uploads the reproducer.
+        run: |
+          set +e
+          mkdir -p fuzz/build
+          ./fuzz/build/compile_fuzzer fuzz/seed/ \
+            -max_total_time=60 \
+            -print_final_stats=1 \
+            -artifact_prefix=fuzz/build/ 2>&1 | tee fuzz.log
+          rc=${PIPESTATUS[0]}
+          # Exit code 77 = libFuzzer-found crash. Save the
+          # reproducer (libFuzzer writes it to artifact_prefix).
+          if [ "$rc" -eq 77 ] || grep -q '==.*ERROR' fuzz.log; then
+            echo "::error::Fuzzer found a crash (rc=$rc)"
+            exit 1
+          fi
+          echo "Fuzz run completed cleanly (rc=$rc)"
+
+      - name: Upload fuzz log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-log
+          path: fuzz.log
+          retention-days: 7
+
+      - name: Upload crash reproducers
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: fuzz/build/crash-*
+          retention-days: 30

@@ -1,0 +1,91 @@
+# install.ps1 — install the rudy.exe binary to a Windows PATH-friendly location.
+#
+# Usage:
+#   .\scripts\install.ps1                    # install to %LOCALAPPDATA%\Programs\rudy
+#   .\scripts\install.ps1 -Target 'C:\Tools'  # install to a custom directory
+#
+# Tested on Windows 10 / 11 with PowerShell 5.1 and 7.x.
+# No external modules required.
+
+[CmdletBinding()]
+param(
+    [string]$Target = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+# --- Step 1: find the binary ---
+
+$RootDir = (Resolve-Path -Path "$PSScriptRoot/..").Path
+$Binary = $null
+$Candidates = @(
+    Join-Path $RootDir "build\Release\rudy.exe"
+    Join-Path $RootDir "build\Debug\rudy.exe"
+    Join-Path $RootDir "build\rudy.exe"
+    Join-Path $RootDir "rudy.exe"
+)
+
+foreach ($Cand in $Candidates) {
+    if (Test-Path -Path $Cand -PathType Leaf) {
+        $Binary = $Cand
+        break
+    }
+}
+
+if ($null -eq $Binary) {
+    Write-Error "FATAL: could not find rudy.exe. Looked in: build\Release\, build\Debug\, build\, $RootDir. Please build first: cmake -B build ; cmake --build build --config Release"
+    exit 1
+}
+
+# --- Step 2: determine target directory ---
+
+if ([string]::IsNullOrEmpty($Target)) {
+    # Windows convention: %LOCALAPPDATA%\Programs\rudy\.
+    # This is the per-user, no-admin-required install location
+    # recommended by Microsoft for command-line tools.
+    $Target = Join-Path $env:LOCALAPPDATA "Programs\rudy"
+}
+
+if (-not (Test-Path -Path $Target -PathType Container)) {
+    New-Item -ItemType Directory -Path $Target -Force | Out-Null
+}
+
+# --- Step 3: copy ---
+
+$TargetExe = Join-Path $Target "rudy.exe"
+Write-Host "==> Installing rudy"
+Write-Host "       from: $Binary"
+Write-Host "         to: $TargetExe"
+Copy-Item -Path $Binary -Destination $TargetExe -Force
+
+# --- Step 4: PATH check ---
+
+# Get the user's PATH (not the system PATH; system PATH changes
+# need admin). Split on ';' (Windows separator).
+$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$PathDirs = if ($UserPath) { $UserPath -split ';' } else { @() }
+
+$OnPath = $false
+foreach ($Dir in $PathDirs) {
+    if ($Dir -eq $Target) {
+        $OnPath = $true
+        break
+    }
+}
+
+if ($OnPath) {
+    Write-Host "==> Done. Run 'rudy --version' to verify."
+} else {
+    Write-Host "==> Installed, but $Target is not on your PATH."
+    Write-Host "    Adding it now (no admin required)..."
+
+    # Prepend so user-local takes precedence over system installs.
+    $NewPath = "$Target;$UserPath"
+    [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
+
+    # Also update the current session's PATH so the user
+    # doesn't have to restart the terminal.
+    $env:Path = "$Target;$env:Path"
+
+    Write-Host "    Done. Run 'rudy --version' to verify (you may need to open a new terminal window for the PATH change to take effect everywhere)."
+}

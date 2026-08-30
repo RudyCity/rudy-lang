@@ -1,0 +1,132 @@
+# G-9: Auto-bump the version on conventional-commit-driven PRs.
+#
+# This workflow runs:
+#   - weekly (Mondays at 09:00 UTC) — catches drift
+#   - on every push to master — catches missed bumps
+#
+# When conventional commits have been merged since the last
+# release, the workflow opens a PR that updates RUDY_VERSION
+# and the CHANGELOG.md entry. A human reviews and merges.
+#
+# Requires:
+#   - The `gh` CLI (preinstalled on GitHub-hosted runners)
+#   - `cargo install git-cliff` (or pre-built binary on PATH)
+#
+# The workflow uses `--bumped-at` to suggest the next version
+# based on the commit types since the last tag. So if all
+# commits since v7.5.2 are `fix:`, it suggests v7.5.3. If any
+# is `feat:`, it suggests v7.6.0. If any has a
+# `BREAKING CHANGE:` footer, it suggests v8.0.0.
+
+name: Auto-bump version
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"   # Mondays at 09:00 UTC
+  push:
+    branches: [master]
+  workflow_dispatch:        # manual trigger for ad-hoc bumps
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    name: Suggest next version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history for git-cliff
+
+      - name: Install git-cliff
+        # Pre-built binary is faster than `cargo install` (5 min vs 1 min).
+        run: |
+          CLIFF_VERSION="1.4.2"
+          curl -fsSL "https://github.com/orhun/git-cliff/releases/download/v${CLIFF_VERSION}/git-cliff-${CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C /usr/local/bin git-cliff
+          git cliff --version
+
+      - name: Read current version
+        id: current
+        run: |
+          VERSION=$(grep -oP 'RUDY_VERSION "\K[^"]+' include/rudy/common.h)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Current version: $VERSION"
+
+      - name: Suggest next version
+        id: next
+        run: |
+          NEXT=$(git cliff --bumped-at --tag "v${{ steps.current.outputs.version }}" 2>/dev/null || true)
+          # Strip the leading "v" if present.
+          NEXT="${NEXT#v}"
+          if [ -z "$NEXT" ]; then
+            echo "No new version suggested (no unreleased commits)."
+            exit 0
+          fi
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "Suggested next version: $NEXT"
+
+      - name: Check if bump is needed
+        id: check
+        run: |
+          if [ -z "${{ steps.next.outputs.version }}" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No version bump needed."
+            exit 0
+          fi
+          if [ "${{ steps.next.outputs.version }}" = "${{ steps.current.outputs.version }}" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Version unchanged."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Update RUDY_VERSION
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          sed -i "s/RUDY_VERSION \"${{ steps.current.outputs.version }}\"/RUDY_VERSION \"${{ steps.next.outputs.version }}\"/" \
+            include/rudy/common.h
+
+      - name: Regenerate CHANGELOG
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          # Generate the new section for the next version.
+          git cliff --tag "v${{ steps.next.outputs.version }}" --unreleased --strip all \
+            --output CHANGELOG.new
+          # Prepend it to the existing CHANGELOG.md.
+          { cat CHANGELOG.new; echo; cat CHANGELOG.md; } > CHANGELOG.tmp
+          mv CHANGELOG.tmp CHANGELOG.md
+          rm CHANGELOG.new
+
+      - name: Open PR
+        if: steps.check.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          title: "chore: bump version to ${{ steps.next.outputs.version }}"
+          body: |
+            ## Auto-bumped version
+
+            This PR was created automatically by the `version-bump` workflow.
+
+            - **From:** `${{ steps.current.outputs.version }}`
+            - **To:**   `${{ steps.next.outputs.version }}`
+
+            The bump was suggested by `git cliff --bumped-at` based on
+            the conventional commits since the last tag. Please review
+            the version choice (PATCH vs MINOR vs MAJOR) and merge.
+
+            The `CHANGELOG.md` was regenerated from the same commits.
+
+            ---
+
+            :robot: Beep boop. I am a bot. Please do not edit this PR
+            manually — if the version is wrong, push a follow-up
+            `fix:` commit and re-run this workflow.
+          branch: "auto-bump-v${{ steps.next.outputs.version }}"
+          commit-message: "chore: bump version to ${{ steps.next.outputs.version }}"
+          labels: |
+            automated
+            version-bump
