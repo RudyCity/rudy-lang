@@ -8,6 +8,7 @@
 #include "rudy/node_compat.h"
 #include "rudy/bun_bridge.h"
 #include "rudy/flutter_engine.h"
+#include "rudy/react_native.h"
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -406,6 +407,7 @@ static void printHelp(void) {
     printf("  doc <file.rdy>                Generate Markdown documentation from source file\n");
     printf("  js <file.js>                  Execute JavaScript / React JSX file (Bun-style)\n");
     printf("  flutter <file.dart>           Execute Flutter / Dart application\n");
+    printf("  rn, react-native <file>       Execute React Native mobile application\n");
     printf("  pkg init [name]               Initialize a new rudy_package.json manifest\n");
     printf("  pkg list                      List installed packages in rudy_modules/\n");
     printf("  pkg install <name>            Install a package into rudy_modules/\n");
@@ -791,6 +793,14 @@ int main(int argc, const char* argv[]) {
             return 1;
         }
         return runDartFile(argv[2]);
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "react-native") == 0 || strcmp(argv[1], "rn") == 0)) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: rudy rn <app_file>\n");
+            return 1;
+        }
+        return runReactNativeApp(argv[2]);
     }
 
     if (argc == 1) {

@@ -20,6 +20,7 @@
 #include "rudy/torch.h"
 #include "rudy/nn_extra.h"
 #include "rudy/psutil.h"
+#include "rudy/react_native.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -2802,6 +2803,105 @@ static Value flutterEngineNative(int argCount, Value* args) {
     return OBJ_VAL(newFlutterEngine(dir));
 }
 
+// 22b. react_native module
+static Value rnIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isReactNativeAvailable());
+}
+
+static Value rnVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* v = getReactNativeVersion();
+    return OBJ_VAL(copyString(v, (int)strlen(v)));
+}
+
+static Value rnRunNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("react_native.run(path) requires a string file path.");
+        return NONE_VAL;
+    }
+    int code = runReactNativeApp(AS_CSTRING(args[0]));
+    return INT_VAL(code);
+}
+
+static Value rnViewNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    Value children = (argCount >= 2) ? args[1] : NONE_VAL;
+    return rnCreateView(props, children);
+}
+
+static Value rnTextNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    Value children = (argCount >= 2) ? args[1] : NONE_VAL;
+    return rnCreateText(props, children);
+}
+
+static Value rnButtonNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    return rnCreateButton(props);
+}
+
+static Value rnTextInputNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    return rnCreateTextInput(props);
+}
+
+static Value rnImageNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    return rnCreateImage(props);
+}
+
+static Value rnScrollViewNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    Value children = (argCount >= 2) ? args[1] : NONE_VAL;
+    return rnCreateScrollView(props, children);
+}
+
+static Value rnTouchableOpacityNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    Value children = (argCount >= 2) ? args[1] : NONE_VAL;
+    return rnCreateTouchableOpacity(props, children);
+}
+
+static Value rnFlatListNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    return rnCreateFlatList(props);
+}
+
+static Value rnActivityIndicatorNative(int argCount, Value* args) {
+    Value props = (argCount >= 1) ? args[0] : NONE_VAL;
+    return rnCreateActivityIndicator(props);
+}
+
+static Value rnStyleSheetCreateNative(int argCount, Value* args) {
+    Value styles = (argCount >= 1) ? args[0] : NONE_VAL;
+    return rnCreateStyleSheet(styles);
+}
+
+static Value rnPlatformNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return rnCreatePlatform();
+}
+
+static Value rnDimensionsNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return rnCreateDimensions();
+}
+
+static Value rnAlertNative(int argCount, Value* args) {
+    if (argCount >= 2 && IS_STRING(args[0]) && IS_STRING(args[1])) {
+        printf("[React Native Alert: %s]: %s\n", AS_CSTRING(args[0]), AS_CSTRING(args[1]));
+    } else if (argCount >= 1 && IS_STRING(args[0])) {
+        printf("[React Native Alert]: %s\n", AS_CSTRING(args[0]));
+    }
+    return BOOL_VAL(true);
+}
+
+static Value rnAppRegistryNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return rnCreateAppRegistry();
+}
+
 // 23. websocket module
 static Value websocketServerNative(int argCount, Value* args) {
     ObjString* host = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("127.0.0.1", 9);
@@ -4611,6 +4711,29 @@ void registerStandardModules(void) {
     defineNativeInTable(&flutterMod->globals, "run", flutterRunNative, 1);
     defineNativeInTable(&flutterMod->globals, "Engine", flutterEngineNative, -1);
     defineNativeInTable(&flutterMod->globals, "engine", flutterEngineNative, -1);
+
+    // 22b. react_native and reactnative module
+    const char* rnModNames[] = {"react_native", "reactnative", "rn", NULL};
+    for (int i = 0; rnModNames[i] != NULL; i++) {
+        ObjModule* rnMod = getOrCreateModule(rnModNames[i]);
+        defineNativeInTable(&rnMod->globals, "is_available", rnIsAvailableNative, 0);
+        defineNativeInTable(&rnMod->globals, "version", rnVersionNative, 0);
+        defineNativeInTable(&rnMod->globals, "run", rnRunNative, 1);
+        defineNativeInTable(&rnMod->globals, "View", rnViewNative, -1);
+        defineNativeInTable(&rnMod->globals, "Text", rnTextNative, -1);
+        defineNativeInTable(&rnMod->globals, "Button", rnButtonNative, -1);
+        defineNativeInTable(&rnMod->globals, "TextInput", rnTextInputNative, -1);
+        defineNativeInTable(&rnMod->globals, "Image", rnImageNative, -1);
+        defineNativeInTable(&rnMod->globals, "ScrollView", rnScrollViewNative, -1);
+        defineNativeInTable(&rnMod->globals, "TouchableOpacity", rnTouchableOpacityNative, -1);
+        defineNativeInTable(&rnMod->globals, "FlatList", rnFlatListNative, -1);
+        defineNativeInTable(&rnMod->globals, "ActivityIndicator", rnActivityIndicatorNative, -1);
+        defineNativeInTable(&rnMod->globals, "StyleSheet", rnStyleSheetCreateNative, -1);
+        defineNativeInTable(&rnMod->globals, "Platform", rnPlatformNative, 0);
+        defineNativeInTable(&rnMod->globals, "Dimensions", rnDimensionsNative, 0);
+        defineNativeInTable(&rnMod->globals, "Alert", rnAlertNative, -1);
+        defineNativeInTable(&rnMod->globals, "AppRegistry", rnAppRegistryNative, 0);
+    }
 
     // 23. websocket module
     ObjModule* wsMod = getOrCreateModule("websocket");

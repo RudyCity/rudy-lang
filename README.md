@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.33.0
+## 🚀 Key Features of Rudy v7.34.0
 
 ### 0. Native PyTorch Deep Learning & Advanced Architecture Suite (`import torch`, `torch.nn`, `torch.optim`, `safetensors`, `plot`)
 - **Transformer & NLP Suite**: Native `nn.Embedding(vocab, dim)`, `nn.RMSNorm(dim)`, `nn.LayerNorm(dim)`, and `nn.MultiheadAttention(dim, heads)` with complete autograd reverse-mode differentiation.

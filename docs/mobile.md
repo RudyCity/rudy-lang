@@ -1,4 +1,4 @@
-﻿# Mobile & Flutter Cross-Platform Runtime in RudyLang
+# Mobile & Flutter Cross-Platform Runtime in RudyLang
 
 RudyLang includes a native **`mobile`** and **`flutter`** bridge written in ANSI C (C11) that enables developers to build and run cross-platform applications targeting **Android, iOS, and Flutter UI** using Rudy scripts and direct platform channels.
 
@@ -68,19 +68,55 @@ if flutter.is_available():
 
 ---
 
-### 3. CLI Execution Dispatch
+### 3. Real React Native Mobile Framework (`import react_native` / `js.require("react-native")`)
 
-RudyLang automatically recognizes `.dart` files and routes them through the embedded Flutter / Dart embedder:
+```python
+import react_native as rn
+import js
+
+# 1. Environment & Framework Telemetry
+print("React Native Available:", rn.is_available())
+print("React Native Version  :", rn.version()) # "0.76.0"
+
+# 2. Dimensions & Platform
+platform = rn.Platform()
+print("Target OS:", platform['OS']) # "android" / "ios" / "windows" / "macos" / "linux"
+
+# 3. Create Styles using StyleSheet
+styles = rn.StyleSheet({
+    "container": {"flex": 1, "backgroundColor": "#0f172a", "padding": 20},
+    "title": {"fontSize": 24, "color": "#38bdf8"}
+})
+
+# 4. Construct Component Layout Tree
+header = rn.Text({"style": styles['styles']['title']}, "Rudy Mobile")
+button = rn.Button({"title": "Click Me", "color": "#2563eb"})
+app_view = rn.View({"style": styles['styles']['container']}, [header, button])
+
+# 5. Polyglot JavaScript require('react-native')
+js_rn = js.require("react-native")
+print("JS React Native Version:", js_rn['version'])
+```
+
+---
+
+### 4. CLI Execution Dispatch
+
+RudyLang automatically recognizes `.dart`, React Native (`.jsx`, `.tsx`), and mobile scripts:
 
 ```powershell
 # Run a Dart/Flutter application
 .\build\Release\rudy.exe main.dart
 .\build\Release\rudy.exe flutter main.dart
+
+# Run a React Native mobile application
+.\build\Release\rudy.exe rn App.jsx
+.\build\Release\rudy.exe react-native App.tsx
 ```
 
 ---
 
 ## 🔗 See Also
 
-* [`polyglot.md`](polyglot.md) — JavaScript, React JSX, and Flutter polyglot execution.
+* [`polyglot.md`](polyglot.md) — JavaScript, React JSX, React Native, and Flutter polyglot execution.
 * [`wasm.md`](wasm.md) — WebAssembly runtime for web-based applications.

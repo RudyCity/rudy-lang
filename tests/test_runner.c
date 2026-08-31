@@ -1788,6 +1788,35 @@ static void testFlutterBridge(void) {
     printf("Passed!\n\n");
 }
 
+static void testReactNativeBridge(void) {
+    printf("Running React Native Components & Bridge test...\n");
+    const char* code =
+        "import rn\n"
+        "import react_native\n"
+        "import js\n"
+        "avail = rn.is_available()\n"
+        "v = rn.version()\n"
+        "platform = rn.Platform()\n"
+        "dims = rn.Dimensions()\n"
+        "styles = rn.StyleSheet({'box': {'width': 100}})\n"
+        "txt = rn.Text({'style': styles['styles']['box']}, 'Hello RN')\n"
+        "btn = rn.Button({'title': 'Click Me'})\n"
+        "view = rn.View({'style': styles['styles']['box']}, [txt, btn])\n"
+        "print('RN Available:', avail, '| Version:', v, '| OS:', platform['OS'])\n"
+        "print('RN Tree:', view['tag'], 'children:', len(view['children']))\n"
+        "rn.Alert('Test', 'Alert message')\n"
+        "js_rn = js.require('react-native')\n"
+        "print('JS require(react-native) ver:', js_rn['version'], 'Platform:', js_rn['Platform']['OS'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 static void testPolyglotExecution(void) {
     printf("Running Polyglot JS module require test...\n");
     const char* code =
@@ -3521,6 +3550,7 @@ int main(void) {
     testDataFrameModule();
     testJsEngineAndJsx();
     testFlutterBridge();
+    testReactNativeBridge();
     testPolyglotExecution();
     testJsSsrAndRenderToString();
     testWebSocketServer();

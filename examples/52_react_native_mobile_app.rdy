@@ -1,0 +1,82 @@
+# Example 52: Real React Native Cross-Platform Mobile App in RudyLang
+# RudyLang v7.34.0 enables seamless React Native components, StyleSheet, and platform APIs.
+
+import rn
+import js
+
+print("==================================================================")
+print("     RudyLang React Native Mobile Cross-Platform Pipeline        ")
+print("==================================================================")
+
+# 1. Inspect React Native Environment & Versions
+print("\n[1] React Native Environment Telemetry:")
+print("  - React Native Available :", rn.is_available())
+print("  - React Native Version   :", rn.version())
+
+# 2. Native Device & Platform Metrics
+platform = rn.Platform()
+print("\n[2] Platform & Display Metrics:")
+print("  - Target OS              :", platform['OS'])
+print("  - Is Android / iOS TV    :", platform['isTV'])
+
+dims = rn.Dimensions()
+win = dims['window']
+print("  - Window Dimensions      :", win['width'], "x", win['height'], "(Scale:", win['scale'], ")")
+
+# 3. Create Styles using StyleSheet API
+styles = rn.StyleSheet({
+    "container": {
+        "flex": 1,
+        "backgroundColor": "#0f172a",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "padding": 20
+    },
+    "title": {
+        "fontSize": 24,
+        "fontWeight": "bold",
+        "color": "#38bdf8",
+        "marginBottom": 10
+    },
+    "subtitle": {
+        "fontSize": 16,
+        "color": "#94a3b8",
+        "marginBottom": 20
+    },
+    "button": {
+        "backgroundColor": "#2563eb",
+        "paddingHorizontal": 20,
+        "paddingVertical": 12,
+        "borderRadius": 8
+    }
+})
+print("\n[3] Created Native StyleSheet:", styles)
+
+# 4. Construct React Native Component Tree Hierarchy
+header_text = rn.Text({"style": styles['styles']['title']}, "Rudy Mobile App")
+desc_text = rn.Text({"style": styles['styles']['subtitle']}, "Built with RudyLang v7.34.0 & React Native")
+submit_btn = rn.Button({"title": "Sync with Cloud", "color": "#38bdf8"})
+
+# Nest elements inside View
+app_view = rn.View({"style": styles['styles']['container']}, [header_text, desc_text, submit_btn])
+
+print("\n[4] Constructed React Native Layout Node Tree:")
+print("  - Root Node Tag :", app_view['tag'])
+print("  - Root Children :", len(app_view['children']), "components")
+print("  - Child [0] Tag :", app_view['children'][0]['tag'], "->", app_view['children'][0]['children'])
+print("  - Child [1] Tag :", app_view['children'][1]['tag'], "->", app_view['children'][1]['children'])
+print("  - Child [2] Tag :", app_view['children'][2]['tag'], "-> Props:", app_view['children'][2]['props'])
+
+# 5. JavaScript / JSX Polyglot `require('react-native')` Interop
+print("\n[5] Polyglot JS/JSX require('react-native') Interop:")
+js_rn = js.require("react-native")
+print("  - JS require('react-native') version:", js_rn['version'])
+print("  - Platform.OS from JS               :", js_rn['Platform']['OS'])
+print("  - View Component from JS            :", js_rn['View'])
+
+# 6. Trigger Native Alert
+rn.Alert("Success", "React Native Mobile Pipeline configured successfully!")
+
+print("\n==================================================================")
+print("     React Native Mobile App Pipeline Completed Successfully!     ")
+print("==================================================================")

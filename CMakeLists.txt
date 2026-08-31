@@ -91,6 +91,7 @@ set(RUDY_CORE_SOURCES
     src/torch.c
     src/nn_extra.c
     src/psutil.c
+    src/react_native.c
 )
 
 # Main CLI executable.

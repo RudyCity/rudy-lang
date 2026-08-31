@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.34.0] - 2026-08-31
+
+### Added
+- **Real React Native Mobile Framework (`import react_native`, `import reactnative`, `import rn`)** — Added dedicated C-native React Native module providing mobile component primitives (`View`, `Text`, `Image`, `ScrollView`, `TouchableOpacity`, `TextInput`, `Button`, `FlatList`, `ActivityIndicator`), native APIs (`StyleSheet.create`, `Platform.OS`, `Dimensions.get`, `Alert.alert`, `AppRegistry`), and layout tree compilation.
+- **Polyglot JavaScript/JSX `require('react-native')` Support** — Embedded full React Native module dictionary resolution in QuickJS and `node_compat.c` enabling zero-setup execution of `const { View, Text, StyleSheet, Platform } = require('react-native')`.
+- **React Native CLI Runner (`rudy rn <file>`, `rudy react-native <file>`)** — Added CLI subcommands and runtime detection for `npx react-native` / `npx expo` bundling and local JSX layout execution.
+
 ## [7.33.0] - 2026-08-31
 
 ### Added

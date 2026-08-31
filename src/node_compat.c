@@ -1,4 +1,5 @@
 #include "rudy/node_compat.h"
+#include "rudy/react_native.h"
 #include "rudy/v8_engine.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
@@ -473,6 +474,10 @@ Value nodeRequire(const char* moduleName) {
     if (strcmp(rawName, "buffer") == 0 || strcmp(rawName, "Buffer") == 0) return nodeCreateBufferModule();
     if (strcmp(rawName, "console") == 0) return nodeCreateConsoleModule();
     if (strcmp(rawName, "process") == 0) return nodeCreateProcessModule();
+
+    if (strcmp(moduleName, "react-native") == 0 || strcmp(moduleName, "reactnative") == 0) {
+        return createReactNativeModule();
+    }
 
     // Fallback module dictionary for user/npm modules (e.g. react, express)
     ObjDict* modDict = newDict();

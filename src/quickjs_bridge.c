@@ -384,7 +384,8 @@ static JSValue jsNodeRequire(JSContext* ctx, JSValueConst this_val, int argc, JS
     JS_FreeValue(ctx, globalObj);
 
     if (nodeIsBuiltinModule(moduleName) || strncmp(moduleName, "node:", 5) == 0 ||
-        strcmp(moduleName, "react") == 0 || strcmp(moduleName, "express") == 0) {
+        strcmp(moduleName, "react") == 0 || strcmp(moduleName, "react-native") == 0 ||
+        strcmp(moduleName, "reactnative") == 0 || strcmp(moduleName, "express") == 0) {
         Value modVal = nodeRequire(moduleName);
         JS_FreeCString(ctx, moduleName);
         return rudyValueToQjs(ctx, modVal);
