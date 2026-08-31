@@ -3447,6 +3447,14 @@ static void testLargeScale100kDataset(void) {
     printf("Passed!\n\n");
 }
 
+static void testQwen100kLoRAFineTuning(void) {
+    printf("Running Qwen 2.5 LoRA 100,000 Dataset Fine-Tuning test...\n");
+    initVM();
+    runFile("examples/50_qwen_lora_100k_finetune.rdy");
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -3592,7 +3600,8 @@ int main(void) {
     testAdvancedDeepLearningSuite();
     testQwenLoRAIntegration();
     testLargeScale100kDataset();
+    testQwen100kLoRAFineTuning();
     testVersionSync();
-    printf("ALL 143 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 144 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

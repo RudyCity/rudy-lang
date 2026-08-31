@@ -101,6 +101,30 @@ Value torchRandNative(int argCount, Value* args) {
     return OBJ_VAL(tensorRand(ndim, shape));
 }
 
+Value torchRandintNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("torch.randint(low, high, size) requires at least 3 arguments.");
+        return NONE_VAL;
+    }
+    int64_t low = (int64_t)AS_NUMBER(args[0]);
+    int64_t high = (int64_t)AS_NUMBER(args[1]);
+    int64_t range = high - low;
+    if (range <= 0) range = 1;
+
+    int ndim = 0;
+    int64_t shape[8];
+    if (!extractShape(argCount - 2, args + 2, &ndim, shape)) {
+        runtimeError("torch.randint() invalid shape arguments.");
+        return NONE_VAL;
+    }
+
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        t->data[i] = (double)(low + (rand() % range));
+    }
+    return OBJ_VAL(t);
+}
+
 Value torchArangeNative(int argCount, Value* args) {
     if (argCount < 1) {
         runtimeError("torch.arange(end) or torch.arange(start, end, step) requires arguments.");
@@ -532,9 +556,10 @@ Value torchDataDataLoaderNative(int argCount, Value* args) {
         int64_t curBatch = (i + batchSize <= total) ? batchSize : (total - i);
         int64_t bxShape[] = {curBatch, featureDim};
         int64_t byShape[] = {curBatch, targetDim};
-
         ObjTensor* bx = newTensor(2, bxShape);
+        push(OBJ_VAL(bx));
         ObjTensor* by = newTensor(2, byShape);
+        push(OBJ_VAL(by));
 
         memcpy(bx->data, x->data + (i * featureDim), sizeof(double) * (size_t)(curBatch * featureDim));
         memcpy(by->data, y->data + (i * targetDim), sizeof(double) * (size_t)(curBatch * targetDim));
@@ -544,10 +569,12 @@ Value torchDataDataLoaderNative(int argCount, Value* args) {
         listAppend(pair, OBJ_VAL(bx));
         listAppend(pair, OBJ_VAL(by));
         listAppend(batches, OBJ_VAL(pair));
-        pop();
+        pop(); // pair
+        pop(); // by
+        pop(); // bx
     }
 
-    return pop();
+    return pop(); // batches
 }
 
 void registerTorchModule(void) {
@@ -559,6 +586,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "ones", torchOnesNative, -1);
     defineNativeInTable(&torchMod->globals, "randn", torchRandnNative, -1);
     defineNativeInTable(&torchMod->globals, "rand", torchRandNative, -1);
+    defineNativeInTable(&torchMod->globals, "randint", torchRandintNative, -1);
     defineNativeInTable(&torchMod->globals, "arange", torchArangeNative, -1);
     defineNativeInTable(&torchMod->globals, "linspace", torchLinspaceNative, -1);
     defineNativeInTable(&torchMod->globals, "eye", torchEyeNative, 1);

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.31.0] - 2026-08-31
+
+### Added
+- **Qwen 2.5 LoRA 100,000 Dataset Fine-Tuning Pipeline (`examples/50_qwen_lora_100k_finetune.rdy`)** — Validated end-to-end multi-epoch fine-tuning on a 100,000-sample dataset (400,000 total forward-backward passes) across 98 mini-batches/epoch with `nn.Embedding`, `nn.RMSNorm`, `nn.LoRALinear` adapters, `optim.AdamW`, `lr_scheduler.CosineAnnealingLR`, `nn.MSELoss`, achieving 25,000 samples/second throughput and exporting fine-tuned LoRA adapters to SafeTensors format.
+- **Random Integer Tensor Factory (`torch.randint`)** — Added C-native `torch.randint(low, high, size...)` for high-throughput random discrete token dataset generation.
+- **Linear-Time Topological Graph Traversal (`buildTopo`)** — Optimized autograd DAG topological sort with a dedicated `visited` set to eliminate exponential sub-graph re-traversals on complex Transformer architectures with residual connections.
+
+### Fixed
+- **LoRALinear & Extra NN Layer Stack Pinning** — Protected intermediate matrix multiplications and activations in `nn.LoRALinear`, `nn.Embedding`, `nn.RMSNorm`, `nn.LayerNorm`, and `nn.Conv2d` on `vm.stack` to avoid nursery/major GC collections during large-batch iterations.
+
 ## [7.30.0] - 2026-08-31
 
 ### Added

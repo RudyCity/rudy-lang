@@ -325,7 +325,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 
     if (strcmp(typeName, "Embedding") == 0) {
         Value wVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
         int64_t V = W->shape[0];
         int64_t D = W->shape[1];
@@ -352,10 +352,10 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 
     if (strcmp(typeName, "LayerNorm") == 0) {
         Value wVal, bVal, epsVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* gamma = AS_TENSOR(wVal);
-        ObjTensor* beta = (dictGet(dict, OBJ_VAL(keyStr("bias")), &bVal) && IS_TENSOR(bVal)) ? AS_TENSOR(bVal) : NULL;
-        double eps = (dictGet(dict, OBJ_VAL(keyStr("eps")), &epsVal) && IS_NUMBER(epsVal)) ? AS_NUMBER(epsVal) : 1e-5;
+        ObjTensor* beta = (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) ? AS_TENSOR(bVal) : NULL;
+        double eps = (dictGetByCString(dict, "eps", &epsVal) && IS_NUMBER(epsVal)) ? AS_NUMBER(epsVal) : 1e-5;
         int64_t D = gamma->totalElements;
         int64_t total = x->totalElements;
         int64_t batches = total / D;
@@ -396,9 +396,9 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 
     if (strcmp(typeName, "RMSNorm") == 0) {
         Value wVal, epsVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* gamma = AS_TENSOR(wVal);
-        double eps = (dictGet(dict, OBJ_VAL(keyStr("eps")), &epsVal) && IS_NUMBER(epsVal)) ? AS_NUMBER(epsVal) : 1e-6;
+        double eps = (dictGetByCString(dict, "eps", &epsVal) && IS_NUMBER(epsVal)) ? AS_NUMBER(epsVal) : 1e-6;
         int64_t D = gamma->totalElements;
         int64_t total = x->totalElements;
         int64_t batches = total / D;
@@ -428,11 +428,11 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 
     if (strcmp(typeName, "Conv2d") == 0) {
         Value wVal, bVal, sVal, pVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
-        ObjTensor* bias = (dictGet(dict, OBJ_VAL(keyStr("bias")), &bVal) && IS_TENSOR(bVal)) ? AS_TENSOR(bVal) : NULL;
-        int64_t stride = (dictGet(dict, OBJ_VAL(keyStr("stride")), &sVal) && IS_NUMBER(sVal)) ? (int64_t)AS_NUMBER(sVal) : 1;
-        int64_t padding = (dictGet(dict, OBJ_VAL(keyStr("padding")), &pVal) && IS_NUMBER(pVal)) ? (int64_t)AS_NUMBER(pVal) : 0;
+        ObjTensor* bias = (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) ? AS_TENSOR(bVal) : NULL;
+        int64_t stride = (dictGetByCString(dict, "stride", &sVal) && IS_NUMBER(sVal)) ? (int64_t)AS_NUMBER(sVal) : 1;
+        int64_t padding = (dictGetByCString(dict, "padding", &pVal) && IS_NUMBER(pVal)) ? (int64_t)AS_NUMBER(pVal) : 0;
 
         int64_t N = (x->ndim == 4) ? x->shape[0] : 1;
         int64_t C_in = (x->ndim == 4) ? x->shape[1] : ((x->ndim == 3) ? x->shape[0] : 1);
@@ -493,9 +493,9 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
     if (strcmp(typeName, "MaxPool2d") == 0 || strcmp(typeName, "AvgPool2d") == 0) {
         bool isMax = strcmp(typeName, "MaxPool2d") == 0;
         Value kVal, sVal, pVal;
-        int64_t K = (dictGet(dict, OBJ_VAL(keyStr("kernel_size")), &kVal) && IS_NUMBER(kVal)) ? (int64_t)AS_NUMBER(kVal) : 2;
-        int64_t stride = (dictGet(dict, OBJ_VAL(keyStr("stride")), &sVal) && IS_NUMBER(sVal)) ? (int64_t)AS_NUMBER(sVal) : K;
-        int64_t padding = (dictGet(dict, OBJ_VAL(keyStr("padding")), &pVal) && IS_NUMBER(pVal)) ? (int64_t)AS_NUMBER(pVal) : 0;
+        int64_t K = (dictGetByCString(dict, "kernel_size", &kVal) && IS_NUMBER(kVal)) ? (int64_t)AS_NUMBER(kVal) : 2;
+        int64_t stride = (dictGetByCString(dict, "stride", &sVal) && IS_NUMBER(sVal)) ? (int64_t)AS_NUMBER(sVal) : K;
+        int64_t padding = (dictGetByCString(dict, "padding", &pVal) && IS_NUMBER(pVal)) ? (int64_t)AS_NUMBER(pVal) : 0;
 
         int64_t N = (x->ndim == 4) ? x->shape[0] : 1;
         int64_t C = (x->ndim == 4) ? x->shape[1] : ((x->ndim == 3) ? x->shape[0] : 1);
@@ -568,21 +568,31 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 
     if (strcmp(typeName, "LoRALinear") == 0) {
         Value wVal, aVal, bVal, sVal, biasVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
-        ObjTensor* A = AS_TENSOR(dictGet(dict, OBJ_VAL(keyStr("lora_A")), &aVal) ? aVal : wVal);
-        ObjTensor* B = AS_TENSOR(dictGet(dict, OBJ_VAL(keyStr("lora_B")), &bVal) ? bVal : wVal);
-        double scaling = (dictGet(dict, OBJ_VAL(keyStr("scaling")), &sVal) && IS_NUMBER(sVal)) ? AS_NUMBER(sVal) : 2.0;
+        ObjTensor* A = AS_TENSOR(dictGetByCString(dict, "lora_A", &aVal) ? aVal : wVal);
+        ObjTensor* B = AS_TENSOR(dictGetByCString(dict, "lora_B", &bVal) ? bVal : wVal);
+        double scaling = (dictGetByCString(dict, "scaling", &sVal) && IS_NUMBER(sVal)) ? AS_NUMBER(sVal) : 2.0;
 
         ObjTensor* h_base = autogradMatMul(x, W);
+        push(OBJ_VAL(h_base));
         ObjTensor* h_a = autogradMatMul(x, A);
+        push(OBJ_VAL(h_a));
         ObjTensor* h_ba = autogradMatMul(h_a, B);
+        push(OBJ_VAL(h_ba));
         ObjTensor* h_lora = autogradScalarMul(h_ba, scaling);
+        push(OBJ_VAL(h_lora));
         ObjTensor* out = autogradAdd(h_base, h_lora);
+        push(OBJ_VAL(out));
 
-        if (dictGet(dict, OBJ_VAL(keyStr("bias")), &biasVal) && IS_TENSOR(biasVal)) {
+        if (dictGetByCString(dict, "bias", &biasVal) && IS_TENSOR(biasVal)) {
             out = autogradAdd(out, AS_TENSOR(biasVal));
         }
+        pop(); // out
+        pop(); // h_lora
+        pop(); // h_ba
+        pop(); // h_a
+        pop(); // h_base
         *outResult = OBJ_VAL(out);
         return true;
     }

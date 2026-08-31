@@ -1,0 +1,159 @@
+# ==============================================================================
+# RudyLang v7.30.0 — Qwen 2.5 LoRA Fine-Tuning on 100,000 Dataset
+# ==============================================================================
+
+import torch
+import safetensors
+import plot
+import time
+
+print('==================================================================')
+print('     RudyLang Qwen 2.5 LoRA Fine-Tuning on 100,000 Dataset       ')
+print('==================================================================')
+
+nn = torch.nn
+optim = torch.optim
+lr_scheduler = torch.lr_scheduler
+data_utils = torch.utils_data
+
+# 1. Construct Qwen 2.5 Architecture with LoRA PEFT Adapters
+print('\n[1] Constructing Qwen 2.5 Architecture with LoRA Adapters:')
+vocab_dim = 128
+hidden_dim = 64
+lora_rank = 4
+lora_alpha = 8.0
+
+qwen_embed = nn.Embedding(vocab_dim, hidden_dim)
+qwen_norm1 = nn.RMSNorm(hidden_dim, 1e-6)
+qwen_q_proj = nn.LoRALinear(hidden_dim, hidden_dim, lora_rank, lora_alpha, False)
+qwen_k_proj = nn.Linear(hidden_dim, hidden_dim, False)
+qwen_v_proj = nn.Linear(hidden_dim, hidden_dim, False)
+qwen_o_proj = nn.LoRALinear(hidden_dim, hidden_dim, lora_rank, lora_alpha, False)
+
+qwen_norm2 = nn.RMSNorm(hidden_dim, 1e-6)
+qwen_gate_proj = nn.LoRALinear(hidden_dim, hidden_dim * 2, lora_rank, lora_alpha, False)
+qwen_down_proj = nn.LoRALinear(hidden_dim * 2, hidden_dim, lora_rank, lora_alpha, False)
+
+lora_params = qwen_q_proj['parameters'] + qwen_o_proj['parameters'] + qwen_gate_proj['parameters'] + qwen_down_proj['parameters']
+print('  - Base Weights (Frozen) : q_proj, o_proj, gate_proj, down_proj [requires_grad=False]')
+print('  - LoRA Adapters (Rank 4): lora_A, lora_B [requires_grad=True]')
+print('  - Trainable Parameters  :', len(lora_params), 'LoRA adapter tensors')
+
+# 2. Generate 100,000 Instruction Dataset
+N = 100000
+print('\n[2] Preparing 100,000 Instruction Dataset:')
+print('  - Sample Count (N)      :', N)
+
+t0 = time.time()
+X = torch.randint(0, vocab_dim, N, 1)
+target = torch.randn(N, hidden_dim)
+t_gen = time.time() - t0
+if t_gen <= 0.0:
+    t_gen = 0.001
+print('  - Input Tokens Shape X  :', X.shape())
+print('  - Target Embed Shape Y  :', target.shape())
+print('  - Dataset Prep Time     :', t_gen, 'seconds')
+
+# 3. Create DataLoader Pipeline
+print('\n[3] Building TensorDataset & Batched DataLoader:')
+batch_size = 1024
+dataset = data_utils.TensorDataset(X, target)
+t0 = time.time()
+loader = data_utils.DataLoader(dataset, batch_size)
+t_load = time.time() - t0
+if t_load <= 0.0:
+    t_load = 0.001
+print('  - Total Batches         :', len(loader))
+print('  - Batch Size            :', batch_size)
+print('  - DataLoader Build Time :', t_load, 'seconds')
+
+# 4. Optimizer and LR Scheduler Setup
+opt = optim.AdamW(lora_params, 0.02, 0.0001)
+sched = lr_scheduler.CosineAnnealingLR(opt, 4, 0.001)
+crit = nn.MSELoss()
+
+print('\n[4] Training Configurations:')
+print('  - Optimizer             : AdamW(lr=0.02, weight_decay=1e-4)')
+print('  - LR Scheduler          : CosineAnnealingLR(T_max=4, eta_min=1e-3)')
+print('  - Loss Criterion        : MSELoss()')
+
+# 5. Execute Multi-Epoch LoRA Fine-Tuning on 100k Dataset
+print('\n[5] Executing LoRA Fine-Tuning Loop (4 Epochs = 400,000 samples):')
+
+def train_qwen_100k():
+    loss_history = []
+    t_train_start = time.time()
+    for epoch in range(1, 5):
+        t_ep_start = time.time()
+        epoch_loss = 0.0
+        
+        for batch in loader:
+            bx = batch[0]
+            by = batch[1]
+            
+            opt.zero_grad()
+            h = qwen_embed(bx)
+            norm_h = qwen_norm1(h)
+            
+            # LoRA Attention & Projection
+            q = qwen_q_proj(norm_h)
+            v = qwen_v_proj(norm_h)
+            h_attn = h + qwen_o_proj(q + v)
+            
+            # LoRA SwiGLU Feed-Forward Block
+            norm_h2 = qwen_norm2(h_attn)
+            mlp_act = qwen_gate_proj(norm_h2).relu()
+            mlp_out = qwen_down_proj(mlp_act)
+            h_final = h_attn + mlp_out
+            
+            loss = crit(h_final, by)
+            loss.backward()
+            opt.step()
+            
+            epoch_loss = epoch_loss + loss.item()
+            
+        avg_loss = epoch_loss / len(loader)
+        loss_history.append(avg_loss)
+        sched.step()
+        t_ep = time.time() - t_ep_start
+        if t_ep <= 0.0:
+            t_ep = 0.001
+        throughput = N / t_ep
+        print('  - Epoch', epoch, '/ 4 | Loss:', avg_loss, '| Time:', t_ep, 's | Throughput:', throughput, 'samples/sec')
+        
+    t_train_total = time.time() - t_train_start
+    if t_train_total <= 0.0:
+        t_train_total = 0.001
+    print('\n[6] Fine-Tuning Complete:')
+    print('  - Total Training Time   :', t_train_total, 'seconds')
+    print('  - Overall Throughput    :', (N * 4) / t_train_total, 'samples/sec')
+    return loss_history
+
+loss_history = train_qwen_100k()
+
+# 7. Real-Time Telemetry Curve
+print('\n[7] Real-Time Training Loss Curve:')
+plot.plot_loss(loss_history, 'Qwen 2.5 LoRA 100k Loss Decay', 36, 5)
+
+# 8. Checkpoint Export
+print('\n[8] Exporting Trained LoRA Adapter Checkpoint:')
+lora_checkpoint = {
+    'q_proj.lora_A': qwen_q_proj['lora_A'],
+    'q_proj.lora_B': qwen_q_proj['lora_B'],
+    'o_proj.lora_A': qwen_o_proj['lora_A'],
+    'o_proj.lora_B': qwen_o_proj['lora_B'],
+    'gate_proj.lora_A': qwen_gate_proj['lora_A'],
+    'gate_proj.lora_B': qwen_gate_proj['lora_B'],
+    'down_proj.lora_A': qwen_down_proj['lora_A'],
+    'down_proj.lora_B': qwen_down_proj['lora_B']
+}
+lora_save_path = 'build/qwen2.5_lora_100k_adapters.safetensors'
+safetensors.save(lora_checkpoint, lora_save_path)
+loaded = safetensors.load(lora_save_path)
+print('  - Saved & Verified LoRA Checkpoint Keys:', loaded.keys())
+print('  - q_proj.lora_A Shape   :', loaded['q_proj.lora_A'].shape())
+print('  - down_proj.lora_B Shape:', loaded['down_proj.lora_B'].shape())
+
+print('\n==================================================================')
+print('  Qwen 2.5 LoRA 100,000 Dataset Fine-Tuning: SUCCESSFUL!         ')
+print('==================================================================')

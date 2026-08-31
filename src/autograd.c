@@ -536,13 +536,31 @@ typedef struct {
     ObjTensor** items;
     int count;
     int capacity;
+    ObjTensor** visited;
+    int visitedCount;
+    int visitedCapacity;
 } TensorList;
 
-static void buildTopo(ObjTensor* node, TensorList* list) {
-    if (node == NULL) return;
-    for (int i = 0; i < list->count; i++) {
-        if (list->items[i] == node) return;
+static bool isVisited(ObjTensor* node, TensorList* list) {
+    for (int i = 0; i < list->visitedCount; i++) {
+        if (list->visited[i] == node) return true;
     }
+    return false;
+}
+
+static void markVisited(ObjTensor* node, TensorList* list) {
+    if (list->visitedCount >= list->visitedCapacity) {
+        int oldCap = list->visitedCapacity;
+        list->visitedCapacity = oldCap < 8 ? 8 : oldCap * 2;
+        list->visited = (ObjTensor**)realloc(list->visited, sizeof(ObjTensor*) * list->visitedCapacity);
+    }
+    list->visited[list->visitedCount++] = node;
+}
+
+static void buildTopo(ObjTensor* node, TensorList* list) {
+    if (node == NULL || isVisited(node, list)) return;
+    markVisited(node, list);
+
     if (node->prev1) buildTopo(node->prev1, list);
     if (node->prev2) buildTopo(node->prev2, list);
     if (node->prev3) buildTopo(node->prev3, list);
@@ -563,8 +581,12 @@ void autogradBackward(ObjTensor* root) {
         root->grad->data[i] = 1.0;
     }
 
-    TensorList list = {NULL, 0, 0};
+    TensorList list = {NULL, 0, 0, NULL, 0, 0};
     buildTopo(root, &list);
+
+    for (int i = 0; i < list.count; i++) {
+        push(OBJ_VAL(list.items[i]));
+    }
 
     for (int i = list.count - 1; i >= 0; i--) {
         ObjTensor* node = list.items[i];
@@ -1019,5 +1041,10 @@ void autogradBackward(ObjTensor* root) {
         }
     }
 
+    for (int k = 0; k < list.count; k++) {
+        pop();
+    }
+
     if (list.items) free(list.items);
+    if (list.visited) free(list.visited);
 }
