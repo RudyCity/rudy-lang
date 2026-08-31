@@ -1,0 +1,18 @@
+#ifndef RUDY_PYTHON_BRIDGE_H
+#define RUDY_PYTHON_BRIDGE_H
+
+#include "rudy/common.h"
+#include "rudy/value.h"
+
+// Python / CPython Bridge for RudyLang
+Value pythonIsAvailableNative(int argCount, Value* args);
+Value pythonVersionNative(int argCount, Value* args);
+Value pythonEvalNative(int argCount, Value* args);
+Value pythonExecNative(int argCount, Value* args);
+Value pythonImportModuleNative(int argCount, Value* args);
+Value pythonCallNative(int argCount, Value* args);
+Value pythonGetAttrNative(int argCount, Value* args);
+Value pythonSetAttrNative(int argCount, Value* args);
+Value pythonRuntimeNative(int argCount, Value* args);
+
+#endif // RUDY_PYTHON_BRIDGE_H

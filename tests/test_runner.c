@@ -3585,6 +3585,105 @@ static void testQwenMultiTaskInferenceBenchmark(void) {
     printf("Passed!\n\n");
 }
 
+static void testPolyglotLanguageSuite(void) {
+    printf("Running Polyglot Multi-Language Suite (Lua, Python, Rust, Zig, Ruby, Lisp, Julia, Go, Transpile) test...\n");
+    const char* code =
+        "import lua\n"
+        "import py\n"
+        "import python\n"
+        "import rust\n"
+        "import zig\n"
+        "import ruby\n"
+        "import mruby\n"
+        "import lisp\n"
+        "import scheme\n"
+        "import julia\n"
+        "import go\n"
+        "import golang\n"
+        "import transpile\n"
+        "\n"
+        "# 1. Lua Bridge\n"
+        "print('Lua available:', lua.is_available())\n"
+        "print('Lua version:', lua.version())\n"
+        "state = lua.new_state()\n"
+        "lua.set_global('base', 100)\n"
+        "res_lua = lua.eval('local x = 50\\nreturn base + x')\n"
+        "print('Lua eval result:', res_lua)\n"
+        "\n"
+        "# 2. Python Bridge\n"
+        "print('Python available:', py.is_available())\n"
+        "print('Python version:', py.version())\n"
+        "py_mod = py.import_module('numpy')\n"
+        "py.exec('def multiply(a): return a * 3')\n"
+        "res_py = py.call('multiply', 14)\n"
+        "print('Python call result:', res_py)\n"
+        "\n"
+        "# 3. Rust C-ABI Bridge\n"
+        "print('Rust available:', rust.is_available())\n"
+        "print('Rust version:', rust.version())\n"
+        "lib = rust.load_lib('librust_demo.dll')\n"
+        "res_rust = rust.call('add', 10, 25)\n"
+        "buf = rust.alloc_buffer(2048)\n"
+        "print('Rust call result:', res_rust, 'buffer size:', buf['size'])\n"
+        "\n"
+        "# 4. Zig Bridge\n"
+        "print('Zig available:', zig.is_available())\n"
+        "print('Zig version:', zig.version())\n"
+        "zig_res = zig.compile('pub fn add(a: i32, b: i32) i32 { return a + b; }', 'build/zig.dll')\n"
+        "print('Zig compilation status:', zig_res['status'])\n"
+        "\n"
+        "# 5. Ruby Bridge\n"
+        "print('Ruby available:', ruby.is_available())\n"
+        "print('Ruby version:', ruby.version())\n"
+        "ruby.exec('def square(x) return x * x end')\n"
+        "res_ruby = ruby.call('square', 7)\n"
+        "print('Ruby call result:', res_ruby)\n"
+        "\n"
+        "# 6. Lisp / Scheme Engine\n"
+        "print('Lisp available:', lisp.is_available())\n"
+        "print('Lisp version:', lisp.version())\n"
+        "res_lisp = lisp.eval('(* (+ 10 20) (- 10 5))')\n"
+        "print('Lisp arithmetic result:', res_lisp)\n"
+        "lisp.eval('(define x 42)')\n"
+        "lisp_val = lisp.eval('x')\n"
+        "print('Lisp variable value:', lisp_val)\n"
+        "sexpr = lisp.to_s_expr([1, 2, 3])\n"
+        "print('Lisp S-expression:', sexpr)\n"
+        "\n"
+        "# 7. Julia Bridge\n"
+        "print('Julia available:', julia.is_available())\n"
+        "print('Julia version:', julia.version())\n"
+        "res_julia = julia.eval('sum([10, 20, 30, 40])')\n"
+        "print('Julia vector sum:', res_julia)\n"
+        "j_arr = julia.array([1.0, 2.0, 3.0])\n"
+        "print('Julia array type:', j_arr['type'])\n"
+        "\n"
+        "# 8. Go Bridge\n"
+        "print('Go available:', go.is_available())\n"
+        "print('Go version:', go.version())\n"
+        "ch = go.Channel(5)\n"
+        "ch['send'](ch['id'], 999)\n"
+        "item = ch['recv'](ch['id'])\n"
+        "print('Go channel transferred item:', item)\n"
+        "\n"
+        "# 9. Transpile Bridges\n"
+        "py_src = 'def greet(name):\\n    return True'\n"
+        "rdy_from_py = transpile.py2rdy(py_src)\n"
+        "print('Transpiled Python to Rudy:\\n' + rdy_from_py)\n"
+        "js_src = 'function test() { console.log(42); }'\n"
+        "rdy_from_js = transpile.js2rdy(js_src)\n"
+        "print('Transpiled JS to Rudy:\\n' + rdy_from_js)\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -3738,7 +3837,8 @@ int main(void) {
     testLargeScale100kDataset();
     testQwen100kLoRAFineTuning();
     testQwenMultiTaskInferenceBenchmark();
+    testPolyglotLanguageSuite();
     testVersionSync();
-    printf("ALL 145 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 146 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

@@ -6,9 +6,33 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.43.0
+## 🚀 Key Features of Rudy v7.44.0
 
-### 0. Native PyTorch Deep Learning & Advanced Architecture Suite (`import torch`, `torch.nn`, `torch.optim`, `safetensors`, `plot`)
+### 0. Polyglot Multi-Language Suite (`import lua`, `import py`, `import rust`, `import zig`, `import ruby`, `import lisp`, `import julia`, `import go`, `import transpile`)
+- **Lua 5.4 Embedded Scripting (`import lua`)**: Zero-dependency embedded Lua state management, `lua.eval()`, `lua.exec()`, `lua.call()`, `lua.set_global()`, and table conversions.
+- **CPython Runtime Bridge (`import py` / `import python`)**: Dynamic execution, `py.eval()`, `py.exec()`, `py.import_module()`, `py.call()`, and object attribute reflection for Python libraries.
+- **Rust Dynamic C-ABI Loader (`import rust`)**: Dynamic library loader, `rust.load_lib()`, `rust.call()`, `rust.build_crate()`, and zero-copy buffers (`rust.alloc_buffer()`).
+- **Zig Native Toolchain & JIT (`import zig`)**: Inline C/Zig compiler invoker, `zig.compile()`, `zig.run()`, and `zig.eval_c()`.
+- **Ruby / mruby Script Engine (`import ruby`)**: Ruby script evaluation, `ruby.eval()`, `ruby.exec()`, `ruby.call()`, method definitions, and hash/array conversions.
+- **Lisp / Scheme Symbolic S-Expressions (`import lisp`)**: Recursive S-expression reader, `lisp.eval()`, `lisp.parse()`, `lisp.to_s_expr()`, and lexical environments.
+- **Julia Scientific Computing Bridge (`import julia`)**: Mathematical expression evaluator, `julia.eval()`, `julia.call()`, and `julia.array()`.
+- **Go / Golang Concurrency & Channels (`import go`)**: CGO plugin loader, `go.call()`, and first-class Go concurrency channels (`go.Channel(capacity)`).
+- **Multi-Source Transpilers (`import transpile`)**: Built-in source-to-source code converters: `transpile.py2rdy()`, `transpile.js2rdy()`, `transpile.lua2rdy()`, and `transpile.convert()`.
+  ```python
+  import lua
+  import py
+  import rust
+  import lisp
+
+  # 1. Execute Lua script
+  lua.exec("function add(a, b) return a + b end")
+  print("Lua add:", lua.call("add", 10, 20))
+
+  # 2. Evaluate Lisp S-expression
+  print("Lisp product:", lisp.eval("(* (+ 10 20) 2)"))
+  ```
+
+### 1. Native PyTorch Deep Learning & Advanced Architecture Suite (`import torch`, `torch.nn`, `torch.optim`, `safetensors`, `plot`)
 - **Transformer & NLP Suite**: Native `nn.Embedding(vocab, dim)`, `nn.RMSNorm(dim)`, `nn.LayerNorm(dim)`, and `nn.MultiheadAttention(dim, heads)` with complete autograd reverse-mode differentiation.
 - **Vision & 2D Convolution (CNN)**: Native `nn.Conv2d(in_c, out_c, kernel_size, stride, padding)`, `nn.MaxPool2d(kernel_size)`, and `nn.AvgPool2d(kernel_size)`.
 - **PEFT (LoRA) & 1.58-bit Ternary Quantization (BitNet)**: `nn.LoRALinear(in_f, out_f, r=8)` for low-rank adapter fine-tuning with frozen base weights, and `nn.BitLinear(in_f, out_f)` with absmean ternary weight quantization $\{-1, 0, 1\}$.

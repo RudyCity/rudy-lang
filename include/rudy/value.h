@@ -38,9 +38,13 @@ typedef struct {
 #define AS_OBJ(value)     ((value).as.obj)
 
 #define NONE_VAL          ((Value){VAL_NONE, {.integer = 0}})
+#define NIL_VAL           NONE_VAL
 #define BOOL_VAL(val)     ((Value){VAL_BOOL, {.boolean = val}})
+#define TRUE_VAL          BOOL_VAL(true)
+#define FALSE_VAL         BOOL_VAL(false)
 #define INT_VAL(val)      ((Value){VAL_INT, {.integer = (int64_t)(val)}})
 #define FLOAT_VAL(val)    ((Value){VAL_FLOAT, {.number = (double)(val)}})
+#define NUMBER_VAL(val)   FLOAT_VAL(val)
 #define OBJ_VAL(object)   ((Value){VAL_OBJ, {.obj = (Obj*)(object)}})
 
 typedef struct {

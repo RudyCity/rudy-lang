@@ -28,6 +28,15 @@
 #include "rudy/onnx_engine.h"
 #include "rudy/hermes_bridge.h"
 #include "rudy/hot_reload.h"
+#include "rudy/lua_bridge.h"
+#include "rudy/python_bridge.h"
+#include "rudy/rust_bridge.h"
+#include "rudy/zig_bridge.h"
+#include "rudy/ruby_bridge.h"
+#include "rudy/lisp_bridge.h"
+#include "rudy/julia_bridge.h"
+#include "rudy/go_bridge.h"
+#include "rudy/transpile_bridges.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -5325,6 +5334,107 @@ void registerBuiltins(void) {
     // 78. hot_reload module
     ObjModule* hotReloadMod = getOrCreateModule("hot_reload");
     defineNativeInTable(&hotReloadMod->globals, "run", hotReloadRunNative, -1);
+
+    // 79. lua module
+    ObjModule* luaMod = getOrCreateModule("lua");
+    defineNativeInTable(&luaMod->globals, "is_available", luaIsAvailableNative, 0);
+    defineNativeInTable(&luaMod->globals, "version", luaVersionNative, 0);
+    defineNativeInTable(&luaMod->globals, "new_state", luaNewStateNative, 0);
+    defineNativeInTable(&luaMod->globals, "eval", luaEvalNative, 1);
+    defineNativeInTable(&luaMod->globals, "exec", luaExecNative, 1);
+    defineNativeInTable(&luaMod->globals, "call", luaCallNative, -1);
+    defineNativeInTable(&luaMod->globals, "set_global", luaSetGlobalNative, 2);
+    defineNativeInTable(&luaMod->globals, "get_global", luaGetGlobalNative, 1);
+    defineNativeInTable(&luaMod->globals, "table_to_dict", luaTableToDictNative, 1);
+
+    // 80. py and python module
+    const char* pyModNames[] = {"py", "python", NULL};
+    for (int i = 0; pyModNames[i] != NULL; i++) {
+        ObjModule* pyMod = getOrCreateModule(pyModNames[i]);
+        defineNativeInTable(&pyMod->globals, "is_available", pythonIsAvailableNative, 0);
+        defineNativeInTable(&pyMod->globals, "version", pythonVersionNative, 0);
+        defineNativeInTable(&pyMod->globals, "eval", pythonEvalNative, 1);
+        defineNativeInTable(&pyMod->globals, "exec", pythonExecNative, 1);
+        defineNativeInTable(&pyMod->globals, "import_module", pythonImportModuleNative, 1);
+        defineNativeInTable(&pyMod->globals, "call", pythonCallNative, -1);
+        defineNativeInTable(&pyMod->globals, "getattr", pythonGetAttrNative, 2);
+        defineNativeInTable(&pyMod->globals, "setattr", pythonSetAttrNative, 3);
+        defineNativeInTable(&pyMod->globals, "Runtime", pythonRuntimeNative, 0);
+        defineNativeInTable(&pyMod->globals, "runtime", pythonRuntimeNative, 0);
+    }
+
+    // 81. rust module
+    ObjModule* rustMod = getOrCreateModule("rust");
+    defineNativeInTable(&rustMod->globals, "is_available", rustIsAvailableNative, 0);
+    defineNativeInTable(&rustMod->globals, "version", rustVersionNative, 0);
+    defineNativeInTable(&rustMod->globals, "load_lib", rustLoadLibNative, 1);
+    defineNativeInTable(&rustMod->globals, "load_crate", rustLoadLibNative, 1);
+    defineNativeInTable(&rustMod->globals, "call", rustCallNative, -1);
+    defineNativeInTable(&rustMod->globals, "build_crate", rustBuildCrateNative, -1);
+    defineNativeInTable(&rustMod->globals, "alloc_buffer", rustAllocBufferNative, -1);
+    defineNativeInTable(&rustMod->globals, "free_buffer", rustFreeBufferNative, 1);
+
+    // 82. zig module
+    ObjModule* zigMod = getOrCreateModule("zig");
+    defineNativeInTable(&zigMod->globals, "is_available", zigIsAvailableNative, 0);
+    defineNativeInTable(&zigMod->globals, "version", zigVersionNative, 0);
+    defineNativeInTable(&zigMod->globals, "compile", zigCompileNative, -1);
+    defineNativeInTable(&zigMod->globals, "run", zigRunNative, 1);
+    defineNativeInTable(&zigMod->globals, "eval_c", zigEvalCNative, 1);
+    defineNativeInTable(&zigMod->globals, "build_lib", zigBuildLibNative, -1);
+
+    // 83. ruby and mruby module
+    const char* rubyModNames[] = {"ruby", "mruby", NULL};
+    for (int i = 0; rubyModNames[i] != NULL; i++) {
+        ObjModule* rubyMod = getOrCreateModule(rubyModNames[i]);
+        defineNativeInTable(&rubyMod->globals, "is_available", rubyIsAvailableNative, 0);
+        defineNativeInTable(&rubyMod->globals, "version", rubyVersionNative, 0);
+        defineNativeInTable(&rubyMod->globals, "eval", rubyEvalNative, 1);
+        defineNativeInTable(&rubyMod->globals, "exec", rubyExecNative, 1);
+        defineNativeInTable(&rubyMod->globals, "call", rubyCallNative, -1);
+        defineNativeInTable(&rubyMod->globals, "set_global", rubySetGlobalNative, 2);
+        defineNativeInTable(&rubyMod->globals, "get_global", rubyGetGlobalNative, 1);
+    }
+
+    // 84. lisp and scheme module
+    const char* lispModNames[] = {"lisp", "scheme", NULL};
+    for (int i = 0; lispModNames[i] != NULL; i++) {
+        ObjModule* lispMod = getOrCreateModule(lispModNames[i]);
+        defineNativeInTable(&lispMod->globals, "is_available", lispIsAvailableNative, 0);
+        defineNativeInTable(&lispMod->globals, "version", lispVersionNative, 0);
+        defineNativeInTable(&lispMod->globals, "eval", lispEvalNative, 1);
+        defineNativeInTable(&lispMod->globals, "parse", lispParseNative, 1);
+        defineNativeInTable(&lispMod->globals, "to_s_expr", lispToSExprNative, 1);
+        defineNativeInTable(&lispMod->globals, "define", lispDefineNative, 2);
+    }
+
+    // 85. julia module
+    ObjModule* juliaMod = getOrCreateModule("julia");
+    defineNativeInTable(&juliaMod->globals, "is_available", juliaIsAvailableNative, 0);
+    defineNativeInTable(&juliaMod->globals, "version", juliaVersionNative, 0);
+    defineNativeInTable(&juliaMod->globals, "eval", juliaEvalNative, 1);
+    defineNativeInTable(&juliaMod->globals, "exec", juliaExecNative, 1);
+    defineNativeInTable(&juliaMod->globals, "call", juliaCallNative, -1);
+    defineNativeInTable(&juliaMod->globals, "array", juliaArrayNative, 1);
+
+    // 86. go and golang module
+    const char* goModNames[] = {"go", "golang", NULL};
+    for (int i = 0; goModNames[i] != NULL; i++) {
+        ObjModule* goMod = getOrCreateModule(goModNames[i]);
+        defineNativeInTable(&goMod->globals, "is_available", goIsAvailableNative, 0);
+        defineNativeInTable(&goMod->globals, "version", goVersionNative, 0);
+        defineNativeInTable(&goMod->globals, "load_plugin", goLoadPluginNative, 1);
+        defineNativeInTable(&goMod->globals, "call", goCallNative, -1);
+        defineNativeInTable(&goMod->globals, "Channel", goChannelNative, -1);
+        defineNativeInTable(&goMod->globals, "channel", goChannelNative, -1);
+    }
+
+    // 87. transpile module
+    ObjModule* transMod = getOrCreateModule("transpile");
+    defineNativeInTable(&transMod->globals, "py2rdy", transpilePy2RdyNative, 1);
+    defineNativeInTable(&transMod->globals, "js2rdy", transpileJs2RdyNative, 1);
+    defineNativeInTable(&transMod->globals, "lua2rdy", transpileLua2RdyNative, 1);
+    defineNativeInTable(&transMod->globals, "convert", transpileConvertNative, 2);
 
     registerStandardModules();
 }

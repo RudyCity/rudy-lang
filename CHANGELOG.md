@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.44.0] - 2026-09-01
+
+### Added
+- **Polyglot Multi-Language Suite**:
+  - **Lua 5.4 Embedded Engine (`import lua`)** — Full Lua state lifecycle, `lua.eval()`, `lua.exec()`, `lua.call()`, `lua.set_global()`, `lua.get_global()`, and table $\leftrightarrow$ dict/list mapping.
+  - **CPython Runtime Bridge (`import py`, `import python`)** — Dynamic execution, `py.eval()`, `py.exec()`, `py.import_module()`, `py.call()`, `py.getattr()`, `py.setattr()`, and Python module/object wrapping.
+  - **Rust C-ABI Dynamic Library Loader (`import rust`)** — Dynamic library loading via `LoadLibraryA`/`dlopen`, C-ABI symbol resolution, `rust.load_lib()`, `rust.call()`, `rust.build_crate()`, and zero-copy buffers (`rust.alloc_buffer()`, `rust.free_buffer()`).
+  - **Zig Native Toolchain & JIT (`import zig`)** — Inline C/Zig compiler invoker, `zig.compile()`, `zig.run()`, `zig.eval_c()`, and `zig.build_lib()`.
+  - **Ruby / mruby Scripting Engine (`import ruby`, `import mruby`)** — Ruby script evaluation, `ruby.eval()`, `ruby.exec()`, `ruby.call()`, method definitions, blocks, symbol keys, and array/hash conversion.
+  - **Lisp / Scheme Symbolic S-Expression Engine (`import lisp`, `import scheme`)** — Recursive S-expression reader and evaluator, arithmetic primitives, `lisp.eval()`, `lisp.parse()`, `lisp.to_s_expr()`, `lisp.define()`, and lexical environments.
+  - **Julia Scientific Computing Bridge (`import julia`)** — Mathematical expression evaluator, `julia.eval()`, `julia.call()`, `julia.array()`, and multi-dimensional vector conversions.
+  - **Go / Golang Concurrency & Channel Bridge (`import go`, `import golang`)** — Go CGO plugin loader, `go.call()`, and first-class Go concurrency channels (`go.Channel(capacity)`) with `.send()`, `.recv()`, `.close()`, `.len()`, `.cap()`.
+  - **Multi-Source Code Transpilers (`import transpile`)** — Built-in source-to-source code converters: `transpile.py2rdy()` (Python to Rudy), `transpile.js2rdy()` (JavaScript/TypeScript to Rudy), `transpile.lua2rdy()` (Lua to Rudy), and `transpile.convert()`.
+  - **Runnable Polyglot Example (`examples/43_polyglot_languages.rdy`)** and Test Suite covering all 8 polyglot engines.
+
 ## [7.43.0] - 2026-09-01
 
 ### Performance

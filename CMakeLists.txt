@@ -103,6 +103,15 @@ set(RUDY_CORE_SOURCES
     src/onnx_engine.c
     src/hermes_bridge.c
     src/hot_reload.c
+    src/lua_bridge.c
+    src/python_bridge.c
+    src/rust_bridge.c
+    src/zig_bridge.c
+    src/ruby_bridge.c
+    src/lisp_bridge.c
+    src/julia_bridge.c
+    src/go_bridge.c
+    src/transpile_bridges.c
 )
 
 # Main CLI executable.
