@@ -207,17 +207,37 @@ static Value builtinStr(int argCount, Value* args) {
         runtimeError("str() takes exactly 1 argument.");
         return NONE_VAL;
     }
-    // M6: check for __str__ dunder method on class instances
-    if (IS_INSTANCE(args[0])) {
-        ObjInstance* inst = AS_INSTANCE(args[0]);
+    Value val = args[0];
+    if (IS_INT(val)) {
+        char buf[32];
+        int len = fastIntToStr(AS_INT(val), buf);
+        return OBJ_VAL(copyDynamicString(buf, len));
+    }
+    if (IS_STRING(val)) {
+        return val;
+    }
+    if (IS_BOOL(val)) {
+        return AS_BOOL(val) ? OBJ_VAL(copyString("True", 4)) : OBJ_VAL(copyString("False", 5));
+    }
+    if (IS_FLOAT(val)) {
+        char buf[64];
+        int len = snprintf(buf, sizeof(buf), "%g", AS_FLOAT(val));
+        return OBJ_VAL(copyDynamicString(buf, len));
+    }
+    if (IS_NONE(val)) {
+        return OBJ_VAL(copyString("None", 4));
+    }
+
+    // Check for __str__ dunder method on class instances
+    if (IS_INSTANCE(val)) {
+        ObjInstance* inst = AS_INSTANCE(val);
         ObjString* strName = copyString("__str__", 7);
         Value method;
         ObjClass* klass = inst->klass;
         while (klass != NULL) {
             if (tableGet(&klass->methods, strName, &method)) {
-                // Call __str__(self) via callObjectMethod
                 Value result;
-                if (callObjectMethod(args[0], strName, 0, NULL, &result)) {
+                if (callObjectMethod(val, strName, 0, NULL, &result)) {
                     return result;
                 }
                 break;
@@ -226,22 +246,7 @@ static Value builtinStr(int argCount, Value* args) {
         }
     }
 
-    if (IS_INT(args[0])) {
-        char buf[32];
-        int len = snprintf(buf, sizeof(buf), "%lld", (long long)AS_INT(args[0]));
-        return OBJ_VAL(copyDynamicString(buf, len));
-    }
-    if (IS_STRING(args[0])) {
-        return args[0];
-    }
-    if (IS_BOOL(args[0])) {
-        return AS_BOOL(args[0]) ? OBJ_VAL(copyString("True", 4)) : OBJ_VAL(copyString("False", 5));
-    }
-    if (IS_NONE(args[0])) {
-        return OBJ_VAL(copyString("None", 4));
-    }
-
-    char* str = valueToStringAlloc(args[0]);
+    char* str = valueToStringAlloc(val);
     ObjString* objStr = copyDynamicString(str, (int)strlen(str));
     free(str);
     return OBJ_VAL(objStr);

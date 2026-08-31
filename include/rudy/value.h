@@ -58,4 +58,27 @@ bool isTruthy(Value value);
 void printValue(Value value);
 char* valueToStringAlloc(Value value);
 
+static inline int fastIntToStr(int64_t val, char* buf) {
+    if (val == 0) {
+        buf[0] = '0';
+        buf[1] = '\0';
+        return 1;
+    }
+    char temp[32];
+    int p = 0;
+    bool neg = val < 0;
+    uint64_t u = neg ? (uint64_t)(-val) : (uint64_t)val;
+    while (u > 0) {
+        temp[p++] = (char)('0' + (u % 10));
+        u /= 10;
+    }
+    int len = 0;
+    if (neg) buf[len++] = '-';
+    while (p > 0) {
+        buf[len++] = temp[--p];
+    }
+    buf[len] = '\0';
+    return len;
+}
+
 #endif // RUDY_VALUE_H

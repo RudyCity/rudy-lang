@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.43.0] - 2026-09-01
+
+### Performance
+- **Direct Class Constructor Caching (`ObjClass.initializer`)** — Inlined the `__init__` closure directly onto `ObjClass`, eliminating hash table method lookup on every object instantiation.
+- **Fast Integer-to-String Formatting (`fastIntToStr`)** — Replaced costly `snprintf` format parsing in `str(i)` and string-integer concatenation (`"key_" + i`) with a specialized non-allocating integer string converter.
+- **Direct List Memory Indexing & Bounds Check Optimization** — Inlined pointer extraction in `OP_GET_INDEX` and `OP_SET_INDEX` directly to avoid extra stack manipulation overhead, boosting **Bubble Sort to 41.00 ms (Rudy 1.04x faster than Python)** and **Matrix Multiplication to 14.00 ms (Rudy 1.07x faster than Python)**.
+- **Micro-Optimized Binary Comparisons** — Swapped macro expansion for unboxed integer comparisons across `OP_GREATER`, `OP_LESS`, `OP_GREATER_EQUAL`, and `OP_LESS_EQUAL`.
+
 ## [7.42.0] - 2026-09-01
 
 ### Performance

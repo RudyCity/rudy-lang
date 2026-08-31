@@ -123,6 +123,7 @@ typedef struct ObjClass {
     ObjString* name;
     Table methods;
     struct ObjClass* superclass;
+    ObjClosure* initializer;
 } ObjClass;
 
 typedef struct {

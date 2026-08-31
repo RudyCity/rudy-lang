@@ -239,8 +239,13 @@ static bool callValue(Value callee, int argCount) {
                 ObjClass* klass = AS_CLASS(callee);
                 vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
 
+                if (klass->initializer != NULL) {
+                    return vmCall(klass->initializer, argCount);
+                }
+
                 Value initializer;
                 if (tableGet(&klass->methods, vm.initString, &initializer)) {
+                    klass->initializer = AS_CLOSURE(initializer);
                     return vmCall(AS_CLOSURE(initializer), argCount);
                 } else if (argCount != 0) {
                     runtimeError("Expected 0 arguments but got %d.", argCount);
@@ -426,6 +431,9 @@ static void defineMethod(ObjString* name) {
     Value method = peek(0);
     ObjClass* klass = AS_CLASS(peek(1));
     tableSet(&klass->methods, name, method);
+    if (name == vm.initString && IS_CLOSURE(method)) {
+        klass->initializer = AS_CLOSURE(method);
+    }
     pop();
 }
 
@@ -667,7 +675,7 @@ InterpretResult run(void) {
             case OP_GREATER: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
+                if (a.type == VAL_INT && b.type == VAL_INT) {
                     vm.stackTop--;
                     vm.stackTop[-1] = BOOL_VAL(a.as.integer > b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -684,7 +692,7 @@ InterpretResult run(void) {
             case OP_GREATER_EQUAL: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
+                if (a.type == VAL_INT && b.type == VAL_INT) {
                     vm.stackTop--;
                     vm.stackTop[-1] = BOOL_VAL(a.as.integer >= b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -701,7 +709,7 @@ InterpretResult run(void) {
             case OP_LESS: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
+                if (a.type == VAL_INT && b.type == VAL_INT) {
                     vm.stackTop--;
                     vm.stackTop[-1] = BOOL_VAL(a.as.integer < b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -718,7 +726,7 @@ InterpretResult run(void) {
             case OP_LESS_EQUAL: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
+                if (a.type == VAL_INT && b.type == VAL_INT) {
                     vm.stackTop--;
                     vm.stackTop[-1] = BOOL_VAL(a.as.integer <= b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -757,7 +765,7 @@ InterpretResult run(void) {
                 } else if (IS_STRING(a) && IS_INT(b)) {
                     ObjString* strA = AS_STRING(a);
                     char buf[32];
-                    int bLen = snprintf(buf, sizeof(buf), "%lld", (long long)AS_INT(b));
+                    int bLen = fastIntToStr(AS_INT(b), buf);
                     int length = strA->length + bLen;
                     char* chars = ALLOCATE(char, length + 1);
                     memcpy(chars, strA->chars, strA->length);
@@ -1492,20 +1500,23 @@ InterpretResult run(void) {
                 Value indexVal = vm.stackTop[-1];
                 Value receiver = vm.stackTop[-2];
 
-                if (IS_LIST(receiver) && IS_INT(indexVal)) {
-                    ObjList* list = AS_LIST(receiver);
-                    int64_t idx = AS_INT(indexVal);
-                    if ((uint64_t)idx < (uint64_t)list->items.count) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = list->items.values[idx];
-                        break;
+                if (receiver.type == VAL_OBJ && indexVal.type == VAL_INT) {
+                    Obj* obj = receiver.as.obj;
+                    if (obj != NULL && obj->type == OBJ_LIST) {
+                        ObjList* list = (ObjList*)obj;
+                        int64_t idx = indexVal.as.integer;
+                        if ((uint64_t)idx < (uint64_t)list->items.count) {
+                            vm.stackTop[-2] = list->items.values[idx];
+                            vm.stackTop--;
+                            break;
+                        }
                     }
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
                     Value outVal;
                     if (dictGet(dict, indexVal, &outVal)) {
+                        vm.stackTop[-2] = outVal;
                         vm.stackTop--;
-                        vm.stackTop[-1] = outVal;
                         break;
                     }
                 }
@@ -1614,15 +1625,18 @@ InterpretResult run(void) {
                 Value indexVal = vm.stackTop[-2];
                 Value receiver = vm.stackTop[-3];
 
-                if (IS_LIST(receiver) && IS_INT(indexVal)) {
-                    ObjList* list = AS_LIST(receiver);
-                    int64_t idx = AS_INT(indexVal);
-                    if ((uint64_t)idx < (uint64_t)list->items.count) {
-                        list->items.values[idx] = value;
-                        if (IS_OBJ(value)) gcWriteBarrier((Obj*)list, value);
-                        vm.stackTop -= 2;
-                        vm.stackTop[-1] = value;
-                        break;
+                if (receiver.type == VAL_OBJ && indexVal.type == VAL_INT) {
+                    Obj* obj = receiver.as.obj;
+                    if (obj != NULL && obj->type == OBJ_LIST) {
+                        ObjList* list = (ObjList*)obj;
+                        int64_t idx = indexVal.as.integer;
+                        if ((uint64_t)idx < (uint64_t)list->items.count) {
+                            list->items.values[idx] = value;
+                            if (value.type == VAL_OBJ) gcWriteBarrier((Obj*)list, value);
+                            vm.stackTop -= 2;
+                            vm.stackTop[-1] = value;
+                            break;
+                        }
                     }
                 } else if (IS_DICT(receiver)) {
                     ObjDict* dict = AS_DICT(receiver);
