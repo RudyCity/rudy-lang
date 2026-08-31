@@ -541,7 +541,7 @@ static void grouping(bool canAssign) {
 static void number(bool canAssign) {
     (void)canAssign;
     if (parser.previous.type == TOKEN_INT) {
-        int64_t value = _strtoi64(parser.previous.start, NULL, 0);
+        int64_t value = (int64_t)strtoll(parser.previous.start, NULL, 0);
         emitConstant(INT_VAL(value));
     } else {
         double value = strtod(parser.previous.start, NULL);

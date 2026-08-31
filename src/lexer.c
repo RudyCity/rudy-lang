@@ -651,7 +651,7 @@ Token scanToken(void) {
             case '?':
                 if (match('?')) return makeToken(TOKEN_QUESTION_QUESTION);
                 if (match('.')) return makeToken(TOKEN_QUESTION_DOT);
-                return errorToken("Unexpected '?' (expected '??' or '?.').");
+                return errorToken("Unexpected '?' (expected '?\\?' or '?.').");
 
             case '|':
                 if (match('>')) return makeToken(TOKEN_PIPE_GREATER);

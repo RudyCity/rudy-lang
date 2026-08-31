@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.22.2] - 2026-08-31
+
+### Fixed
+- **GitHub Actions CI Cross-Platform Build** — Switched `cmake --build` to cross-platform `--parallel 2` instead of `-- -j2`, resolving MSBuild fatal syntax errors on Windows runners.
+- **Auto-Bump Workflow `git-cliff` Extraction** — Fixed archive extraction with `--strip-components=1` for nested binary structure in `git-cliff` tarballs.
+- **Portability `strtoll` (C99/C11)** — Replaced non-standard `_strtoi64` with `(int64_t)strtoll` in `src/compiler.c`, restoring compilation on GCC and Clang.
+- **Clang `-Wtrigraphs` Prevention** — Escaped question mark sequences (`?\?`) in `src/lexer.c` error tokens to prevent trigraph warnings under `-Werror`.
+- **Clang `-Wswitch` Enum Coverage** — Added explicit handlers for `OBJ_SQLITE_DB`, `OBJ_THREAD`, and `OBJ_LOCK` in `printObject()` switch dispatch (`src/object.c`).
+- **Compiler Warning Zero-Tolerance** — Fixed unreferenced `args` parameter in `msgpackPackb()` (`src/builtin.c`) and handled all `fread` return values in `src/chunk.c` and `src/vm.c`.
+
 ## [7.22.1] - 2026-08-31
 
 ### Fixed

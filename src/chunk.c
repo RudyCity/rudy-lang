@@ -113,61 +113,71 @@ static Value deserializeValue(FILE* f) {
         case VAL_NONE: return NONE_VAL;
         case VAL_BOOL: {
             uint8_t b;
-            fread(&b, sizeof(uint8_t), 1, f);
+            if (fread(&b, sizeof(uint8_t), 1, f) != 1) return NONE_VAL;
             return BOOL_VAL(b != 0);
         }
         case VAL_INT: {
             int64_t v;
-            fread(&v, sizeof(int64_t), 1, f);
+            if (fread(&v, sizeof(int64_t), 1, f) != 1) return NONE_VAL;
             return INT_VAL(v);
         }
         case VAL_FLOAT: {
             double v;
-            fread(&v, sizeof(double), 1, f);
+            if (fread(&v, sizeof(double), 1, f) != 1) return NONE_VAL;
             return FLOAT_VAL(v);
         }
         case VAL_OBJ: {
             uint8_t objType;
-            fread(&objType, sizeof(uint8_t), 1, f);
+            if (fread(&objType, sizeof(uint8_t), 1, f) != 1) return NONE_VAL;
 
             if (objType == OBJ_STRING) {
                 uint32_t len;
-                fread(&len, sizeof(uint32_t), 1, f);
+                if (fread(&len, sizeof(uint32_t), 1, f) != 1) return NONE_VAL;
                 char* buf = ALLOCATE(char, len + 1);
-                fread(buf, sizeof(char), len, f);
+                if (fread(buf, sizeof(char), len, f) != len) {
+                    FREE_ARRAY(char, buf, len + 1);
+                    return NONE_VAL;
+                }
                 buf[len] = '\0';
                 return OBJ_VAL(takeString(buf, (int)len));
             } else if (objType == OBJ_FUNCTION) {
                 ObjFunction* fn = newFunction();
                 uint32_t arity, upvalues;
                 uint8_t isGen;
-                fread(&arity, sizeof(uint32_t), 1, f);
-                fread(&upvalues, sizeof(uint32_t), 1, f);
-                fread(&isGen, sizeof(uint8_t), 1, f);
+                if (fread(&arity, sizeof(uint32_t), 1, f) != 1 ||
+                    fread(&upvalues, sizeof(uint32_t), 1, f) != 1 ||
+                    fread(&isGen, sizeof(uint8_t), 1, f) != 1) {
+                    return NONE_VAL;
+                }
                 fn->arity = (int)arity;
                 fn->upvalueCount = (int)upvalues;
                 fn->isGenerator = (isGen != 0);
 
                 uint32_t nlen;
-                fread(&nlen, sizeof(uint32_t), 1, f);
+                if (fread(&nlen, sizeof(uint32_t), 1, f) != 1) return NONE_VAL;
                 if (nlen > 0) {
                     char* nbuf = ALLOCATE(char, nlen + 1);
-                    fread(nbuf, sizeof(char), nlen, f);
+                    if (fread(nbuf, sizeof(char), nlen, f) != nlen) {
+                        FREE_ARRAY(char, nbuf, nlen + 1);
+                        return NONE_VAL;
+                    }
                     nbuf[nlen] = '\0';
                     fn->name = takeString(nbuf, (int)nlen);
                 }
 
                 uint32_t codeCount;
-                fread(&codeCount, sizeof(uint32_t), 1, f);
+                if (fread(&codeCount, sizeof(uint32_t), 1, f) != 1) return NONE_VAL;
                 fn->chunk.count = (int)codeCount;
                 fn->chunk.capacity = (int)codeCount;
                 fn->chunk.code = ALLOCATE(uint8_t, codeCount);
                 fn->chunk.lines = ALLOCATE(int, codeCount);
-                fread(fn->chunk.code, sizeof(uint8_t), codeCount, f);
-                fread(fn->chunk.lines, sizeof(int), codeCount, f);
+                if (fread(fn->chunk.code, sizeof(uint8_t), codeCount, f) != codeCount ||
+                    fread(fn->chunk.lines, sizeof(int), codeCount, f) != codeCount) {
+                    return NONE_VAL;
+                }
 
                 uint32_t constCount;
-                fread(&constCount, sizeof(uint32_t), 1, f);
+                if (fread(&constCount, sizeof(uint32_t), 1, f) != 1) return NONE_VAL;
                 for (uint32_t i = 0; i < constCount; i++) {
                     Value cval = deserializeValue(f);
                     writeValueArray(&fn->chunk.constants, cval);

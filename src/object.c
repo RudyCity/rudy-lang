@@ -884,6 +884,21 @@ void printObject(Value value) {
             printf("<ffi_func %s -> %s>", func->name, func->returnType);
             break;
         }
+        case OBJ_SQLITE_DB: {
+            ObjSqliteDb* db = AS_SQLITE_DB(value);
+            printf("<sqlite3_db '%s'>", db->path ? db->path : "");
+            break;
+        }
+        case OBJ_THREAD: {
+            ObjThread* t = AS_THREAD(value);
+            printf("<Thread %s at %p>", t->isAlive ? "running" : "idle", (void*)t);
+            break;
+        }
+        case OBJ_LOCK: {
+            ObjLock* l = AS_LOCK(value);
+            printf("<Lock %s at %p>", l->isLocked ? "locked" : "unlocked", (void*)l);
+            break;
+        }
         case OBJ_ACTOR: {
             ObjActor* a = AS_ACTOR(value);
             printf("<Actor #%d, %s>", a->actorId, a->isRunning ? "running" : "idle");

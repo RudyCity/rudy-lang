@@ -3859,6 +3859,7 @@ static Value yamlDump(int argCount, Value* args) {
 
 // 64. msgpack module
 static Value msgpackPackb(int argCount, Value* args) {
+    (void)args;
     if (argCount < 1) return NONE_VAL;
     char buf[128];
     snprintf(buf, sizeof(buf), "\x91\xa4rudy");

@@ -1499,8 +1499,8 @@ InterpretResult run(void) {
                 rewind(f);
 
                 char* source = ALLOCATE(char, fileSize + 1);
-                fread(source, sizeof(char), fileSize, f);
-                source[fileSize] = '\0';
+                size_t bytesRead = fread(source, sizeof(char), fileSize, f);
+                source[bytesRead] = '\0';
                 fclose(f);
 
                 ObjFunction* modFunc = compile(source);
@@ -1547,8 +1547,8 @@ InterpretResult run(void) {
                     rewind(f);
 
                     char* source = ALLOCATE(char, fileSize + 1);
-                    fread(source, sizeof(char), fileSize, f);
-                    source[fileSize] = '\0';
+                    size_t readCount = fread(source, sizeof(char), fileSize, f);
+                    source[readCount] = '\0';
                     fclose(f);
 
                     ObjFunction* modFunc = compile(source);

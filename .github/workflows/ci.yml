@@ -54,7 +54,7 @@ jobs:
 
       - name: Build
         shell: bash
-        run: cmake --build build --config Release -- -j2
+        run: cmake --build build --config Release --parallel 2
 
       - name: Run unit tests
         shell: bash
@@ -168,7 +168,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
       - name: Build
-        run: cmake --build build-asan --config Debug -- -j2
+        run: cmake --build build-asan --config Debug --parallel 2
 
       - name: Run unit tests under ASan
         run: |
@@ -247,7 +247,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="--coverage"
 
       - name: Build
-        run: cmake --build build-cov --config Debug -- -j2
+        run: cmake --build build-cov --config Debug --parallel 2
 
       - name: Reset counters
         # lcov needs a "baseline" of zero before the test run, so
