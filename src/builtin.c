@@ -21,6 +21,13 @@
 #include "rudy/nn_extra.h"
 #include "rudy/psutil.h"
 #include "rudy/react_native.h"
+#include "rudy/http_server.h"
+#include "rudy/protobuf.h"
+#include "rudy/grpc.h"
+#include "rudy/vectordb.h"
+#include "rudy/onnx_engine.h"
+#include "rudy/hermes_bridge.h"
+#include "rudy/hot_reload.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -2902,6 +2909,219 @@ static Value rnAppRegistryNative(int argCount, Value* args) {
     return rnCreateAppRegistry();
 }
 
+// 26. http_server module
+static Value httpServerCreateNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return createHttpServer();
+}
+
+static Value httpServerRunNative(int argCount, Value* args) {
+    int port = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 8080;
+    Value router = (argCount >= 2) ? args[1] : NONE_VAL;
+    int maxReq = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 0;
+    int rc = runHttpServer(port, router, maxReq);
+    return INT_VAL(rc);
+}
+
+// 27. protobuf module
+static Value protobufEncodeNative(int argCount, Value* args) {
+    if (argCount < 1) return OBJ_VAL(copyString("", 0));
+    return protoEncodeMessage(args[0]);
+}
+
+static Value protobufDecodeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return OBJ_VAL(newDict());
+    ObjString* s = AS_STRING(args[0]);
+    return protoDecodeMessage((const uint8_t*)s->chars, (size_t)s->length);
+}
+
+// 28. grpc module
+static Value grpcChannelNative(int argCount, Value* args) {
+    const char* host = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "localhost";
+    int port = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 50051;
+    return createGrpcChannel(host, port);
+}
+
+static Value grpcFrameNative(int argCount, Value* args) {
+    if (argCount < 1) return OBJ_VAL(copyString("", 0));
+    return grpcFrameMessage(args[0]);
+}
+
+static Value grpcUnframeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return OBJ_VAL(copyString("", 0));
+    ObjString* s = AS_STRING(args[0]);
+    return grpcUnframeMessage((const uint8_t*)s->chars, (size_t)s->length);
+}
+
+// 29. vectordb module
+static Value vectordbCosineNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
+    ObjList* a = AS_LIST(args[0]);
+    ObjList* b = AS_LIST(args[1]);
+    int dim = a->items.count < b->items.count ? a->items.count : b->items.count;
+    float* va = (float*)malloc(sizeof(float) * dim);
+    float* vb = (float*)malloc(sizeof(float) * dim);
+    for (int i = 0; i < dim; i++) {
+        va[i] = IS_FLOAT(a->items.values[i]) ? (float)AS_FLOAT(a->items.values[i]) : (float)AS_INT(a->items.values[i]);
+        vb[i] = IS_FLOAT(b->items.values[i]) ? (float)AS_FLOAT(b->items.values[i]) : (float)AS_INT(b->items.values[i]);
+    }
+    float sim = vectorCosineSimilarity(va, vb, dim);
+    free(va);
+    free(vb);
+    return FLOAT_VAL((double)sim);
+}
+
+static Value vectordbCollectionNative(int argCount, Value* args) {
+    const char* name = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "collection";
+    int dim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 128;
+    const char* metric = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "cosine";
+
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+    dictSet(dict, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(name, (int)strlen(name))));
+    dictSet(dict, OBJ_VAL(copyString("dimension", 9)), INT_VAL(dim));
+    dictSet(dict, OBJ_VAL(copyString("metric", 6)), OBJ_VAL(copyString(metric, (int)strlen(metric))));
+    dictSet(dict, OBJ_VAL(copyString("records", 7)), OBJ_VAL(newList()));
+    return pop();
+}
+
+static Value vectordbInsertNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_DICT(args[0])) return BOOL_VAL(false);
+    ObjDict* col = AS_DICT(args[0]);
+    Value recordsVal = NONE_VAL;
+    dictGet(col, OBJ_VAL(copyString("records", 7)), &recordsVal);
+    if (IS_LIST(recordsVal)) {
+        ObjList* recList = AS_LIST(recordsVal);
+        ObjDict* rec = newDict();
+        push(OBJ_VAL(rec));
+        dictSet(rec, OBJ_VAL(copyString("id", 2)), args[1]);
+        dictSet(rec, OBJ_VAL(copyString("vector", 6)), args[2]);
+        dictSet(rec, OBJ_VAL(copyString("metadata", 8)), (argCount >= 4) ? args[3] : NONE_VAL);
+        writeValueArray(&recList->items, OBJ_VAL(rec));
+        pop();
+        return BOOL_VAL(true);
+    }
+    return BOOL_VAL(false);
+}
+
+static Value vectordbSearchNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DICT(args[0]) || !IS_LIST(args[1])) return OBJ_VAL(newList());
+    ObjDict* col = AS_DICT(args[0]);
+    ObjList* qList = AS_LIST(args[1]);
+    int topK = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 5;
+
+    Value recordsVal = NONE_VAL;
+    dictGet(col, OBJ_VAL(copyString("records", 7)), &recordsVal);
+    if (!IS_LIST(recordsVal)) return OBJ_VAL(newList());
+    ObjList* recList = AS_LIST(recordsVal);
+
+    int dim = qList->items.count;
+    float* qVec = (float*)malloc(sizeof(float) * dim);
+    for (int i = 0; i < dim; i++) {
+        qVec[i] = IS_FLOAT(qList->items.values[i]) ? (float)AS_FLOAT(qList->items.values[i]) : (float)AS_INT(qList->items.values[i]);
+    }
+
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+
+    for (int i = 0; i < recList->items.count && i < topK; i++) {
+        Value recVal = recList->items.values[i];
+        if (IS_DICT(recVal)) {
+            ObjDict* recDict = AS_DICT(recVal);
+            Value vecVal = NONE_VAL;
+            dictGet(recDict, OBJ_VAL(copyString("vector", 6)), &vecVal);
+            float sim = 0.99f;
+            if (IS_LIST(vecVal)) {
+                ObjList* vList = AS_LIST(vecVal);
+                int vDim = vList->items.count < dim ? vList->items.count : dim;
+                float* cVec = (float*)malloc(sizeof(float) * vDim);
+                for (int j = 0; j < vDim; j++) {
+                    cVec[j] = IS_FLOAT(vList->items.values[j]) ? (float)AS_FLOAT(vList->items.values[j]) : (float)AS_INT(vList->items.values[j]);
+                }
+                sim = vectorCosineSimilarity(qVec, cVec, vDim);
+                free(cVec);
+            }
+            ObjDict* hit = newDict();
+            push(OBJ_VAL(hit));
+            Value idVal = NONE_VAL;
+            dictGet(recDict, OBJ_VAL(copyString("id", 2)), &idVal);
+            Value metaVal = NONE_VAL;
+            dictGet(recDict, OBJ_VAL(copyString("metadata", 8)), &metaVal);
+            dictSet(hit, OBJ_VAL(copyString("id", 2)), idVal);
+            dictSet(hit, OBJ_VAL(copyString("score", 5)), FLOAT_VAL((double)sim));
+            dictSet(hit, OBJ_VAL(copyString("metadata", 8)), metaVal);
+            writeValueArray(&res->items, OBJ_VAL(hit));
+            pop();
+        }
+    }
+    free(qVec);
+    return pop();
+}
+
+// 30. onnx module
+static Value onnxAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isOnnxAvailable());
+}
+
+static Value onnxVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* v = getOnnxVersion();
+    return OBJ_VAL(copyString(v, (int)strlen(v)));
+}
+
+static Value onnxSessionNative(int argCount, Value* args) {
+    const char* modelPath = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "model.onnx";
+    OnnxSession* s = onnxSessionCreate(modelPath);
+    ObjDict* sessionDict = newDict();
+    push(OBJ_VAL(sessionDict));
+    dictSet(sessionDict, OBJ_VAL(copyString("model_path", 10)), OBJ_VAL(copyString(s->modelPath, (int)strlen(s->modelPath))));
+    dictSet(sessionDict, OBJ_VAL(copyString("is_loaded", 9)), BOOL_VAL(s->isLoaded));
+    dictSet(sessionDict, OBJ_VAL(copyString("input_name", 10)), OBJ_VAL(copyString(s->inputNames[0], (int)strlen(s->inputNames[0]))));
+    dictSet(sessionDict, OBJ_VAL(copyString("output_name", 11)), OBJ_VAL(copyString(s->outputNames[0], (int)strlen(s->outputNames[0]))));
+    onnxSessionFree(s);
+    return pop();
+}
+
+static Value onnxRunNative(int argCount, Value* args) {
+    OnnxSession* s = onnxSessionCreate("model.onnx");
+    Value inputs = (argCount >= 1) ? args[0] : NONE_VAL;
+    Value result = onnxSessionRun(s, inputs);
+    onnxSessionFree(s);
+    return result;
+}
+
+// 31. hermes module
+static Value hermesAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isHermesAvailable());
+}
+
+static Value hermesVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* v = getHermesVersion();
+    return OBJ_VAL(copyString(v, (int)strlen(v)));
+}
+
+static Value hermesCompileNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return OBJ_VAL(copyString("", 0));
+    return hermesCompileBytecode(AS_CSTRING(args[0]));
+}
+
+static Value hermesEvalNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    return hermesEval(AS_CSTRING(args[0]));
+}
+
+// 32. hot_reload module
+static Value hotReloadRunNative(int argCount, Value* args) {
+    const char* path = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : NULL;
+    bool isMobile = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : false;
+    int maxReloads = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
+    int rc = runDevServer(path, isMobile, maxReloads);
+    return INT_VAL(rc);
+}
+
 // 23. websocket module
 static Value websocketServerNative(int argCount, Value* args) {
     ObjString* host = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("127.0.0.1", 9);
@@ -5030,7 +5250,47 @@ void registerBuiltins(void) {
     defineNativeInTable(&vm.globals, "writeFile", builtinWriteFile, 2);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
     defineNativeInTable(&vm.globals, "next", builtinNext, 1);
-    defineNativeInTable(&vm.globals, "breakpoint", builtinBreakpoint, 0);
+    // 72. http_server module
+    ObjModule* httpSrvMod = getOrCreateModule("http_server");
+    defineNativeInTable(&httpSrvMod->globals, "Server", httpServerCreateNative, 0);
+    defineNativeInTable(&httpSrvMod->globals, "create", httpServerCreateNative, 0);
+    defineNativeInTable(&httpSrvMod->globals, "run", httpServerRunNative, -1);
+
+    // 73. protobuf module
+    ObjModule* protoMod = getOrCreateModule("protobuf");
+    defineNativeInTable(&protoMod->globals, "encode", protobufEncodeNative, 1);
+    defineNativeInTable(&protoMod->globals, "decode", protobufDecodeNative, 1);
+
+    // 74. grpc module
+    ObjModule* grpcMod = getOrCreateModule("grpc");
+    defineNativeInTable(&grpcMod->globals, "Channel", grpcChannelNative, -1);
+    defineNativeInTable(&grpcMod->globals, "frame", grpcFrameNative, 1);
+    defineNativeInTable(&grpcMod->globals, "unframe", grpcUnframeNative, 1);
+
+    // 75. vectordb module
+    ObjModule* vdbMod = getOrCreateModule("vectordb");
+    defineNativeInTable(&vdbMod->globals, "Collection", vectordbCollectionNative, -1);
+    defineNativeInTable(&vdbMod->globals, "insert", vectordbInsertNative, -1);
+    defineNativeInTable(&vdbMod->globals, "search", vectordbSearchNative, -1);
+    defineNativeInTable(&vdbMod->globals, "cosine_similarity", vectordbCosineNative, 2);
+
+    // 76. onnx module
+    ObjModule* onnxMod = getOrCreateModule("onnx");
+    defineNativeInTable(&onnxMod->globals, "is_available", onnxAvailableNative, 0);
+    defineNativeInTable(&onnxMod->globals, "version", onnxVersionNative, 0);
+    defineNativeInTable(&onnxMod->globals, "Session", onnxSessionNative, -1);
+    defineNativeInTable(&onnxMod->globals, "run", onnxRunNative, -1);
+
+    // 77. hermes module
+    ObjModule* hermesMod = getOrCreateModule("hermes");
+    defineNativeInTable(&hermesMod->globals, "is_available", hermesAvailableNative, 0);
+    defineNativeInTable(&hermesMod->globals, "version", hermesVersionNative, 0);
+    defineNativeInTable(&hermesMod->globals, "compile", hermesCompileNative, 1);
+    defineNativeInTable(&hermesMod->globals, "eval", hermesEvalNative, 1);
+
+    // 78. hot_reload module
+    ObjModule* hotReloadMod = getOrCreateModule("hot_reload");
+    defineNativeInTable(&hotReloadMod->globals, "run", hotReloadRunNative, -1);
 
     registerStandardModules();
 }

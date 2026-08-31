@@ -92,6 +92,13 @@ set(RUDY_CORE_SOURCES
     src/nn_extra.c
     src/psutil.c
     src/react_native.c
+    src/http_server.c
+    src/protobuf.c
+    src/grpc.c
+    src/vectordb.c
+    src/onnx_engine.c
+    src/hermes_bridge.c
+    src/hot_reload.c
 )
 
 # Main CLI executable.

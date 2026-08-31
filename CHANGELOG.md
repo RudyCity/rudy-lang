@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.35.0] - 2026-08-31
+
+### Added
+- **Ultra-Fast C-Native HTTP Server (`import http_server`)** — High-performance asynchronous non-blocking HTTP/1.1 socket server and request/response parser supporting custom routes, parameter extraction, JSON formatting, and keep-alive connections.
+- **Protocol Buffers & gRPC Subsystem (`import protobuf`, `import grpc`)** — C11 binary Protobuf encoder/decoder (varints, wire types, length-delimited payloads) and gRPC HTTP/2 client framing channel (`grpc.Channel`, `grpc.frame`, `grpc.unframe`).
+- **Embedded Vector Database (`import vectordb`)** — In-memory vector database with Cosine Similarity, Euclidean distance, Dot Product scoring, top-K nearest neighbor search, metadata filtering, and binary disk snapshot serialization/deserialization.
+- **ONNX Runtime AI Engine (`import onnx`)** — Dynamic C-API loader and session engine for ONNX models (`onnxruntime.dll` / `libonnxruntime.so`) with zero-copy tensor binding and inference execution.
+- **Hermes JavaScript Engine Bridge (`import hermes`)** — Hermes bytecode (HBC) compiler and runtime evaluator with direct React Native JSI memory interoperability.
+- **Live Fast Refresh & Hot-Reloading (`rudy dev`, `rudy dev --mobile`)** — Real-time file change monitoring, bytecode hot re-compilation, and live global state preservation without VM restarts.
+
 ## [7.34.0] - 2026-08-31
 
 ### Added

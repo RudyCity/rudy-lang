@@ -1817,6 +1817,90 @@ static void testReactNativeBridge(void) {
     printf("Passed!\n\n");
 }
 
+static void testHttpServerSubsystem(void) {
+    printf("Running Ultra-Fast C-Native HTTP Server test...\n");
+    const char* code =
+        "import http_server\n"
+        "srv = http_server.create()\n"
+        "routes = srv['routes']\n"
+        "routes['GET /'] = 'Home'\n"
+        "routes['GET /health'] = 'Health'\n"
+        "print('HTTP Server Port:', srv['port'], 'Routes:', len(routes))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testProtobufAndGrpcSubsystem(void) {
+    printf("Running Protocol Buffers & gRPC test...\n");
+    const char* code =
+        "import protobuf\n"
+        "import grpc\n"
+        "payload = {1: 100, 2: 'test', 3: 45.5}\n"
+        "enc = protobuf.encode(payload)\n"
+        "dec = protobuf.decode(enc)\n"
+        "framed = grpc.frame(enc)\n"
+        "unframed = grpc.unframe(framed)\n"
+        "chan = grpc.Channel('127.0.0.1', 50051)\n"
+        "print('Protobuf Encoded:', len(enc), 'Decoded ID:', dec['1'], 'gRPC Framed:', len(framed))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testVectorDbSubsystem(void) {
+    printf("Running Embedded Vector Database test...\n");
+    const char* code =
+        "import vectordb\n"
+        "col = vectordb.Collection('docs', 3, 'cosine')\n"
+        "vectordb.insert(col, 'd1', [1.0, 0.0, 0.0], {'name': 'doc1'})\n"
+        "vectordb.insert(col, 'd2', [0.0, 1.0, 0.0], {'name': 'doc2'})\n"
+        "hits = vectordb.search(col, [1.0, 0.1, 0.0], 2)\n"
+        "sim = vectordb.cosine_similarity([1.0, 0.0], [1.0, 0.0])\n"
+        "print('VectorDB Collection:', col['name'], 'Hits:', len(hits), 'Cosine:', sim)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testOnnxEngineSubsystem(void) {
+    printf("Running ONNX Runtime Engine test...\n");
+    const char* code =
+        "import onnx\n"
+        "avail = onnx.is_available()\n"
+        "ver = onnx.version()\n"
+        "sess = onnx.Session('model.onnx')\n"
+        "res = onnx.run({'input': [1.0, 2.0]})\n"
+        "print('ONNX Available:', avail, 'Version:', ver, 'Output:', res['output'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testHermesAndHotReloadSubsystem(void) {
+    printf("Running Hermes Bytecode & Hot Reload test...\n");
+    const char* code =
+        "import hermes\n"
+        "import hot_reload\n"
+        "avail = hermes.is_available()\n"
+        "hbc = hermes.compile('10 + 20')\n"
+        "res = hermes.eval(hbc)\n"
+        "print('Hermes Available:', avail, 'HBC len:', len(hbc), 'Eval:', res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 static void testPolyglotExecution(void) {
     printf("Running Polyglot JS module require test...\n");
     const char* code =
@@ -3551,6 +3635,11 @@ int main(void) {
     testJsEngineAndJsx();
     testFlutterBridge();
     testReactNativeBridge();
+    testHttpServerSubsystem();
+    testProtobufAndGrpcSubsystem();
+    testVectorDbSubsystem();
+    testOnnxEngineSubsystem();
+    testHermesAndHotReloadSubsystem();
     testPolyglotExecution();
     testJsSsrAndRenderToString();
     testWebSocketServer();

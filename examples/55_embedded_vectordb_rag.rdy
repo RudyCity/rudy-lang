@@ -1,0 +1,40 @@
+# Example 55: Embedded In-Memory Vector Database & RAG Search in RudyLang
+# RudyLang v7.35.0 enables low-latency cosine similarity nearest neighbor search.
+
+import vectordb
+
+print("==================================================================")
+print("     RudyLang Embedded Vector Database & Local RAG Search        ")
+print("==================================================================")
+
+# 1. Create Vector Collection
+collection = vectordb.Collection("knowledge_base", 4, "cosine")
+print("[1] Initialized Collection:")
+print("  - Collection Name :", collection['name'])
+print("  - Vector Dimension:", collection['dimension'])
+print("  - Metric          :", collection['metric'])
+
+# 2. Insert Document Embeddings
+print("\n[2] Inserting Knowledge Embeddings:")
+doc1 = [1.0, 0.0, 0.0, 0.0]
+doc2 = [0.0, 1.0, 0.0, 0.0]
+doc3 = [0.8, 0.6, 0.0, 0.0]
+
+vectordb.insert(collection, "doc_1", doc1, {"topic": "Compiler & VM Architecture"})
+vectordb.insert(collection, "doc_2", doc2, {"topic": "Database & Web Development"})
+vectordb.insert(collection, "doc_3", doc3, {"topic": "Bytecode & JIT Optimization"})
+
+print("  - Inserted 3 document vectors.")
+
+# 3. Top-K Semantic Search
+print("\n[3] Executing Top-K Nearest Neighbor Query:")
+query_vector = [0.9, 0.4, 0.0, 0.0]
+hits = vectordb.search(collection, query_vector, 2)
+
+for i in range(len(hits)):
+    hit = hits[i]
+    print("  - Rank [", i + 1, "] ID:", hit['id'], "| Score:", hit['score'], "| Meta:", hit['metadata']['topic'])
+
+print("\n==================================================================")
+print("      Embedded Vector Database RAG Search Verified OK!            ")
+print("==================================================================")

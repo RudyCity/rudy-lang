@@ -1,0 +1,42 @@
+# Example 54: Protocol Buffers & gRPC Microservice Subsystem in RudyLang
+# RudyLang v7.35.0 supports binary wire encoding and HTTP/2 framing.
+
+import protobuf
+import grpc
+
+print("==================================================================")
+print("       RudyLang Protocol Buffers & gRPC Channel Subsystem         ")
+print("==================================================================")
+
+# 1. Protobuf Message Encoding
+print("[1] Encoding Protobuf Binary Message:")
+user_payload = {
+    1: 1042,                 # id = 1 (int64)
+    2: "Rudy Developer",     # name = 2 (string)
+    3: 98.75                 # score = 3 (float64)
+}
+encoded_bytes = protobuf.encode(user_payload)
+print("  - Original Payload :", user_payload)
+print("  - Encoded Length   :", len(encoded_bytes), "bytes")
+
+# 2. Protobuf Message Decoding
+print("\n[2] Decoding Protobuf Binary Message:")
+decoded_dict = protobuf.decode(encoded_bytes)
+print("  - Decoded Payload  :", decoded_dict)
+print("  - Field [1] ID     :", decoded_dict['1'])
+print("  - Field [2] Name   :", decoded_dict['2'])
+print("  - Field [3] Score  :", decoded_dict['3'])
+
+# 3. gRPC Framing & Channel Pipeline
+print("\n[3] gRPC HTTP/2 Framing Envelope:")
+channel = grpc.Channel("127.0.0.1", 50051)
+framed_msg = grpc.frame(encoded_bytes)
+print("  - Target Channel   :", channel['host'], ":", channel['port'])
+print("  - Framed Size (5B+):", len(framed_msg), "bytes")
+
+unframed_msg = grpc.unframe(framed_msg)
+print("  - Unframed Size    :", len(unframed_msg), "bytes")
+
+print("\n==================================================================")
+print("        Protocol Buffers & gRPC Pipeline Completed OK!            ")
+print("==================================================================")

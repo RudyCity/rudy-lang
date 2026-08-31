@@ -9,6 +9,8 @@
 #include "rudy/bun_bridge.h"
 #include "rudy/flutter_engine.h"
 #include "rudy/react_native.h"
+#include "rudy/hot_reload.h"
+#include "rudy/http_server.h"
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -801,6 +803,20 @@ int main(int argc, const char* argv[]) {
             return 1;
         }
         return runReactNativeApp(argv[2]);
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "dev") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: rudy dev [--mobile] <file>\n");
+            return 1;
+        }
+        bool isMobile = false;
+        const char* targetFile = argv[2];
+        if (strcmp(argv[2], "--mobile") == 0) {
+            isMobile = true;
+            targetFile = (argc >= 4) ? argv[3] : NULL;
+        }
+        return runDevServer(targetFile, isMobile, 0);
     }
 
     if (argc == 1) {

@@ -1,0 +1,32 @@
+# Example 56: ONNX Runtime C-API Bridge & Model Inference in RudyLang
+# RudyLang v7.35.0 integrates native ONNX sessions and zero-copy tensor inference.
+
+import onnx
+
+print("==================================================================")
+print("       RudyLang ONNX Runtime Engine & Inference Pipeline          ")
+print("==================================================================")
+
+# 1. Inspect ONNX Engine
+print("[1] ONNX Runtime Environment:")
+print("  - ONNX Available :", onnx.is_available())
+print("  - ONNX Version   :", onnx.version())
+
+# 2. Initialize Model Session
+print("\n[2] Loading ONNX Model Session:")
+session = onnx.Session("resnet50.onnx")
+print("  - Model Path     :", session['model_path'])
+print("  - Is Loaded      :", session['is_loaded'])
+print("  - Input Tensor   :", session['input_name'])
+print("  - Output Tensor  :", session['output_name'])
+
+# 3. Execute Inference
+print("\n[3] Executing Model Forward Pass:")
+input_feed = {"input": [0.5, 0.2, 0.8]}
+outputs = onnx.run(input_feed)
+print("  - Output Nodes   :", outputs.keys())
+print("  - Predicted Prob :", outputs['output'])
+
+print("\n==================================================================")
+print("        ONNX Model Inference Pipeline Completed OK!               ")
+print("==================================================================")
