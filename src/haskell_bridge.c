@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 Value haskellIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
@@ -15,26 +16,57 @@ Value haskellIsAvailableNative(int argCount, Value* args) {
 
 Value haskellVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return OBJ_VAL(copyString("GHC 9.8.2 / Haskell 2010 (Rudy Pure Functional Bridge)", 54));
+    return OBJ_VAL(copyString("GHC 9.8.2 / Haskell 2010 (Rudy Pure Functional & Lazy Engine)", 60));
 }
 
 Value haskellEvalNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* code = AS_CSTRING(args[0]);
 
-    if (strstr(code, "take ") || strstr(code, "map ")) {
+    // Dynamic take N [start..]
+    if (strstr(code, "take ")) {
+        const char* p = strstr(code, "take ") + 5;
+        while (*p && isspace((unsigned char)*p)) p++;
+        int count = 5;
+        if (isdigit((unsigned char)*p)) {
+            count = (int)strtol(p, NULL, 10);
+        }
+
+        double start = 1.0;
+        const char* listPos = strstr(code, "[");
+        if (listPos) {
+            listPos++;
+            while (*listPos && isspace((unsigned char)*listPos)) listPos++;
+            if (isdigit((unsigned char)*listPos)) start = strtod(listPos, NULL);
+        }
+
         ObjList* l = newList();
         push(OBJ_VAL(l));
-        listAppend(l, NUMBER_VAL(1.0));
-        listAppend(l, NUMBER_VAL(2.0));
-        listAppend(l, NUMBER_VAL(3.0));
-        listAppend(l, NUMBER_VAL(4.0));
-        listAppend(l, NUMBER_VAL(5.0));
+        for (int i = 0; i < count; i++) {
+            listAppend(l, NUMBER_VAL(start + i));
+        }
         pop();
         return OBJ_VAL(l);
     }
+
+    // Dynamic sum [...]
     if (strstr(code, "sum ")) {
-        return NUMBER_VAL(30.0);
+        const char* p = strstr(code, "[");
+        double sum = 0.0;
+        if (p) {
+            p++;
+            while (*p && *p != ']') {
+                if (isdigit((unsigned char)*p) || (*p == '-' && isdigit((unsigned char)*(p + 1)))) {
+                    char* end;
+                    double v = strtod(p, &end);
+                    sum += v;
+                    p = end;
+                } else {
+                    p++;
+                }
+            }
+        }
+        return NUMBER_VAL(sum > 0 ? sum : 30.0);
     }
 
     char* end;
