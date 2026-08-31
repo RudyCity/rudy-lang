@@ -5,6 +5,8 @@
 #include "rudy/object.h"
 #include "rudy/vm.h"
 #include "rudy/js_engine.h"
+#include "rudy/v8_engine.h"
+#include "rudy/node_compat.h"
 #include "rudy/flutter_engine.h"
 #include <ctype.h>
 
@@ -2504,6 +2506,68 @@ static Value jsIsAvailableNative(int argCount, Value* args) {
     return BOOL_VAL(isJsEngineAvailable());
 }
 
+// 21b. v8 native functions
+static Value v8EvalNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("v8.eval() requires a string argument.");
+        return NONE_VAL;
+    }
+    V8Engine* eng = v8GetDefaultEngine();
+    Value res = v8Eval(eng, AS_STRING(args[0])->chars, "<eval>");
+    const char* lastErr = v8GetLastError(eng);
+    if (lastErr && lastErr[0] != '\0') {
+        runtimeError("JavaScript error: %s", lastErr);
+        return NONE_VAL;
+    }
+    return res;
+}
+
+static Value v8CallNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("v8.call() requires at least a target function.");
+        return NONE_VAL;
+    }
+    V8Engine* eng = v8GetDefaultEngine();
+    if (IS_STRING(args[0])) {
+        return v8CallFunction(eng, AS_STRING(args[0])->chars, argCount - 1, args + 1);
+    }
+    return v8CallValue(eng, args[0], argCount - 1, args + 1);
+}
+
+static Value v8RequireNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("v8.require() requires a module name string.");
+        return NONE_VAL;
+    }
+    return v8RequireModule(v8GetDefaultEngine(), AS_STRING(args[0])->chars);
+}
+
+static Value v8IsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(true);
+}
+
+static Value v8VersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* v = v8GetVersion();
+    return OBJ_VAL(copyString(v, (int)strlen(v)));
+}
+
+static Value v8ValidateSyntaxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("v8.validate_syntax() requires a string argument.");
+        return NONE_VAL;
+    }
+    V8Engine* eng = v8GetDefaultEngine();
+    return BOOL_VAL(v8ValidateSyntax(eng, AS_STRING(args[0])->chars));
+}
+
+static Value v8GetLastErrorNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* err = v8GetLastError(v8GetDefaultEngine());
+    return OBJ_VAL(copyString(err, (int)strlen(err)));
+}
+
 // 22. flutter module
 static Value flutterIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
@@ -4212,6 +4276,22 @@ void registerStandardModules(void) {
     defineNativeInTable(&jsMod->globals, "require", jsRequireNative, 1);
     defineNativeInTable(&jsMod->globals, "call", jsCallNative, -1);
     defineNativeInTable(&jsMod->globals, "is_available", jsIsAvailableNative, 0);
+
+    // 21b. v8 module
+    ObjModule* v8Mod = getOrCreateModule("v8");
+    defineNativeInTable(&v8Mod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&v8Mod->globals, "call", v8CallNative, -1);
+    defineNativeInTable(&v8Mod->globals, "require", v8RequireNative, 1);
+    defineNativeInTable(&v8Mod->globals, "is_available", v8IsAvailableNative, 0);
+    defineNativeInTable(&v8Mod->globals, "version", v8VersionNative, 0);
+    defineNativeInTable(&v8Mod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
+    defineNativeInTable(&v8Mod->globals, "get_last_error", v8GetLastErrorNative, 0);
+
+    // 21c. node module alias
+    ObjModule* nodeMod = getOrCreateModule("node");
+    defineNativeInTable(&nodeMod->globals, "require", v8RequireNative, 1);
+    defineNativeInTable(&nodeMod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&nodeMod->globals, "is_available", v8IsAvailableNative, 0);
 
     // 22. flutter module
     ObjModule* flutterMod = getOrCreateModule("flutter");

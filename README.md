@@ -6,7 +6,29 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.22.2
+## 🚀 Key Features of Rudy v7.23.0
+
+### 0. Embedded V8 Engine & Node.js Replacement Runtime (`import v8`, `import node`, `rudy run`)
+- **Single-Binary Node.js Drop-in Compatibility**: Statically linked ANSI C11 execution for JavaScript and TypeScript scripts without external runtime dependencies.
+- **Node.js Built-in Standard Modules**: `process`, `console`, `Buffer`, `fs`, `path`, `os`, `util`, `events`, `http`, `stream`, `net`, `dns`, `crypto`, `url`, `querystring`, `assert`.
+- **CommonJS & ESM Interop**: Support for `require()` module resolution with caching and directory package manifests.
+  ```python
+  import v8
+  import node
+
+  # Evaluate JavaScript code directly
+  result = v8.eval("10 + 20 * 2")
+  print("V8 Result:", result)
+
+  # Use Node.js built-ins from Rudy
+  fs = node.require("fs")
+  print("File exists:", fs["existsSync"]("include/rudy/common.h"))
+  ```
+- **Direct CLI Execution**:
+  ```powershell
+  rudy run server.js
+  rudy run -e "console.log('Hello from Rudy Node.js runtime!')"
+  ```
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.

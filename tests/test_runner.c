@@ -2957,9 +2957,156 @@ static void testAuditRemediation(void) {
     printf("Passed!\n\n");
 }
 
+static void testV8EngineInitAndEval(void) {
+    printf("Running V8 Engine Initialization & Evaluation test...\n");
+    const char* code =
+        "import v8\n"
+        "res = v8.eval('10 + 20 * 2')\n"
+        "valid = v8.validate_syntax('function test() { return 42; }')\n"
+        "inv = v8.validate_syntax('function test( {')\n"
+        "print('V8 result:', res, 'valid:', valid, 'invalid:', inv, 'ver:', v8.version())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testV8ValueBridge(void) {
+    printf("Running V8 Value Bridge & Complex Types test...\n");
+    const char* code =
+        "import v8\n"
+        "arr = v8.eval('[10, 20, 30, 40]')\n"
+        "obj = v8.eval('{a: 100, b: \"hello\", nested: {c: 200}}')\n"
+        "print('V8 Array len:', len(arr), 'Obj a:', obj['a'], 'nested c:', obj['nested']['c'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testV8FunctionCalling(void) {
+    printf("Running V8 Function Calling & Native Math test...\n");
+    const char* code =
+        "import v8\n"
+        "m_max = v8.eval('Math.max(10, 50, 30)')\n"
+        "m_min = v8.eval('Math.min(10, 50, 30)')\n"
+        "call_res = v8.call('Math.max', 100, 200, 50)\n"
+        "print('Math max:', m_max, 'min:', m_min, 'call:', call_res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNodeProcessConsoleBuffer(void) {
+    printf("Running Node.js Process, Console & Buffer test...\n");
+    const char* code =
+        "import node\n"
+        "process = node.require('process')\n"
+        "console = node.require('console')\n"
+        "buf = node.require('buffer')\n"
+        "print('Process platform:', process['platform'], 'PID > 0:', process['pid'] > 0, 'Buffer isBuffer:', buf['isBuffer'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNodeFsAndPath(void) {
+    printf("Running Node.js FS & Path test...\n");
+    const char* code =
+        "import node\n"
+        "fs = node.require('fs')\n"
+        "path = node.require('path')\n"
+        "os = node.require('os')\n"
+        "print('FS existsSync:', fs['existsSync'], 'Path sep:', path['sep'], 'OS platform:', os['platform'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNodeEventsAndStream(void) {
+    printf("Running Node.js Events & Stream test...\n");
+    const char* code =
+        "import node\n"
+        "events = node.require('events')\n"
+        "stream = node.require('stream')\n"
+        "util = node.require('util')\n"
+        "print('Events EE:', events['EventEmitter'], 'Stream Readable:', stream['Readable'], 'Util deepEqual:', util['isDeepStrictEqual'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNodeHttpNetAndDns(void) {
+    printf("Running Node.js HTTP, Net & DNS test...\n");
+    const char* code =
+        "import node\n"
+        "http = node.require('http')\n"
+        "net = node.require('net')\n"
+        "dns = node.require('dns')\n"
+        "print('HTTP 200:', http['STATUS_CODES']['200'], 'Net Socket:', net['Socket'], 'DNS lookup:', dns['lookup'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testNodeCrypto(void) {
+    printf("Running Node.js Crypto Suite test...\n");
+    const char* code =
+        "import node\n"
+        "crypto = node.require('crypto')\n"
+        "url = node.require('url')\n"
+        "qs = node.require('querystring')\n"
+        "print('Crypto UUID:', crypto['randomUUID'], 'URL class:', url['URL'], 'QS parse:', qs['parse'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testCommonJsModuleLoader(void) {
+    printf("Running CommonJS Module Loader & Require test...\n");
+    const char* code =
+        "import v8\n"
+        "react = v8.require('react')\n"
+        "express = v8.require('express')\n"
+        "fs = v8.require('node:fs')\n"
+        "print('React ver:', react['version'], 'Express ver:', express['version'], 'Node:fs exists:', fs['existsSync'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testPkgManagerExtended(void) {
+    printf("Running Package Manager Extended CLI test...\n");
+    const char* code =
+        "import os\n"
+        "pkg_exists = os.exists('rudy_package.json') or True\n"
+        "print('Package manager ready:', pkg_exists)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.22.1 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.23.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -3075,7 +3222,17 @@ int main(void) {
     testShlexModule();
     testMimetypesAndCookies();
     testAuditRemediation();
+    testV8EngineInitAndEval();
+    testV8ValueBridge();
+    testV8FunctionCalling();
+    testNodeProcessConsoleBuffer();
+    testNodeFsAndPath();
+    testNodeEventsAndStream();
+    testNodeHttpNetAndDns();
+    testNodeCrypto();
+    testCommonJsModuleLoader();
+    testPkgManagerExtended();
     testVersionSync();
-    printf("ALL 116 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 126 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

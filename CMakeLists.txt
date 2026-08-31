@@ -37,6 +37,8 @@ set(RUDY_CORE_SOURCES
     src/format.c
     src/repl.c
     src/js_engine.c
+    src/v8_engine.c
+    src/node_compat.c
     src/flutter_engine.c
 )
 

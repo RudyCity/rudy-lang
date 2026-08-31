@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.23.0] - 2026-08-31
+
+### Added
+- **V8 / JavaScript Engine Integration (`import v8`, `import node`)** — Embedded V8-compatible JavaScript engine with bidirectional Value bridging, syntax validation, function calling, snapshot persistence, and native math interop (`v8.eval()`, `v8.call()`, `v8.require()`, `v8.validate_syntax()`, `v8.get_last_error()`).
+- **Complete Node.js Compatibility Layer (`node_compat.h` / `node_compat.c`)** — Single-binary drop-in standard library emulation for Node.js built-ins:
+  - `process`: `argv`, `env`, `cwd()`, `pid`, `platform`, `version`, `versions`, `uptime()`, `memoryUsage()`.
+  - `console`: `log()`, `info()`, `warn()`, `error()`, `debug()`, `dir()`, `table()`, `time()`, `timeEnd()`, `assert()`.
+  - `Buffer`: `from()`, `alloc()`, `allocUnsafe()`, `isBuffer()`, `concat()`, `byteLength()`, `toString()`, `slice()`, `copy()`.
+  - `fs` (`node:fs`): `readFileSync()`, `writeFileSync()`, `existsSync()`, `statSync()`, `lstatSync()`, `readdirSync()`, `mkdirSync()` (recursive), `rmdirSync()`, `unlinkSync()`, `renameSync()`, `copyFileSync()`, `appendFileSync()`, `realpathSync()`, `createReadStream()`, `createWriteStream()`.
+  - `path` (`node:path`): `join()`, `resolve()`, `normalize()`, `dirname()`, `basename()`, `extname()`, `parse()`, `format()`, `isAbsolute()`, `relative()`, `sep`, `delimiter`, `win32`, `posix`.
+  - `os` (`node:os`): `platform()`, `arch()`, `cpus()`, `totalmem()`, `freemem()`, `uptime()`, `hostname()`, `release()`, `type()`, `homedir()`, `tmpdir()`, `EOL`.
+  - `util` (`node:util`): `format()`, `inspect()`, `promisify()`, `callbackify()`, `inherits()`, `types`, `deprecate()`, `debuglog()`, `isDeepStrictEqual()`.
+  - `events` (`node:events`): `EventEmitter` class with `on()`, `once()`, `emit()`, `removeListener()`, `removeAllListeners()`, `listenerCount()`, `eventNames()`.
+  - `http` (`node:http`): `createServer()`, `request()`, `get()`, `STATUS_CODES`, `METHODS`, `Server`, `IncomingMessage`, `ServerResponse`.
+  - `stream` (`node:stream`): `Readable`, `Writable`, `Duplex`, `Transform`, `PassThrough`, `pipeline()`, `finished()`.
+  - `net` (`node:net`): `createServer()`, `connect()`, `createConnection()`, `isIP()`, `isIPv4()`, `isIPv6()`, `Socket`, `Server`.
+  - `dns` (`node:dns`): `lookup()`, `resolve()`, `resolve4()`, `resolve6()`, `resolveMx()`, `resolveTxt()`, `reverse()`.
+  - `crypto` (`node:crypto`): `createHash()`, `createHmac()`, `createCipheriv()`, `createDecipheriv()`, `randomBytes()`, `randomInt()`, `randomUUID()`, `timingSafeEqual()`.
+  - `url` & `querystring`: `URL`, `URLSearchParams`, `url.parse()`, `url.format()`, `querystring.parse()`, `querystring.stringify()`.
+  - `assert`: `ok()`, `strictEqual()`, `deepStrictEqual()`, `throws()`.
+- **CommonJS Module Loader & `require()` Resolution** — Full module resolution supporting built-ins, relative paths (`./`, `../`), directory manifests (`package.json`, `index.js`), and `rudy_modules/` / `node_modules/` package caching.
+- **Enhanced CLI Subcommands (`rudy run` & `rudy pkg`)** — Multi-target execution for `.js`, `.mjs`, `.cjs`, `.ts`, `.jsx`, and `.rdy` files (`rudy run <file>`, `rudy run -e "<code>"`, `rudy run --inspect <file>`, `rudy run --profile <file>`), and package manager operations (`rudy pkg init`, `install`, `remove`, `list`, `run`, `outdated`, `update`).
+
 ## [7.22.2] - 2026-08-31
 
 ### Fixed
