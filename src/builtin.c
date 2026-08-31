@@ -1127,15 +1127,15 @@ static Value ffiCallNative(int argc, Value* args) {
 
     intptr_t res = 0;
     switch (ffiArgc) {
-        case 0: res = ((FfiFn0)func->funcPtr)(); break;
-        case 1: res = ((FfiFn1)func->funcPtr)(cArgs[0]); break;
-        case 2: res = ((FfiFn2)func->funcPtr)(cArgs[0], cArgs[1]); break;
-        case 3: res = ((FfiFn3)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2]); break;
-        case 4: res = ((FfiFn4)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3]); break;
-        case 5: res = ((FfiFn5)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4]); break;
-        case 6: res = ((FfiFn6)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5]); break;
-        case 7: res = ((FfiFn7)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6]); break;
-        case 8: default: res = ((FfiFn8)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6], cArgs[7]); break;
+        case 0: res = ((FfiFn0)(uintptr_t)func->funcPtr)(); break;
+        case 1: res = ((FfiFn1)(uintptr_t)func->funcPtr)(cArgs[0]); break;
+        case 2: res = ((FfiFn2)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1]); break;
+        case 3: res = ((FfiFn3)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2]); break;
+        case 4: res = ((FfiFn4)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3]); break;
+        case 5: res = ((FfiFn5)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4]); break;
+        case 6: res = ((FfiFn6)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5]); break;
+        case 7: res = ((FfiFn7)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6]); break;
+        case 8: default: res = ((FfiFn8)(uintptr_t)func->funcPtr)(cArgs[0], cArgs[1], cArgs[2], cArgs[3], cArgs[4], cArgs[5], cArgs[6], cArgs[7]); break;
     }
 
     /* Unpin any strings we pushed to protect them from the GC during the
@@ -3306,7 +3306,7 @@ static Value secretsTokenUrlSafeNative(int argCount, Value* args) {
     for (int i = 0; i < nbytes && i < (int)sizeof(out) - 1; i++) {
         out[i] = charset[rand() % (sizeof(charset) - 1)];
     }
-    out[nbytes < (int)sizeof(out) ? nbytes : sizeof(out) - 1] = '\0';
+    out[nbytes < (int)sizeof(out) ? nbytes : (int)sizeof(out) - 1] = '\0';
     return OBJ_VAL(copyString(out, (int)strlen(out)));
 }
 

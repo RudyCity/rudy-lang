@@ -504,6 +504,12 @@ static void testJitAndSuperInstructions(void) {
 static void testJitPageLeak(void) {
     printf("Running JIT page-leak regression test (BUG #1)...\n");
 
+    if (!isJitSupported()) {
+        printf("  [SKIP] JIT not supported on this architecture; skipping leak test.\n");
+        printf("Passed!\n\n");
+        return;
+    }
+
     /* Round 1: init should start with 0 tracked pages. */
     initVM();
     if (jitExecPageCount() != 0) {
@@ -867,6 +873,12 @@ static void testRememberedSetReset(void) {
  * subsequent cycles (e.g. due to a static array not being re-zeroed). */
 static void testJitAcrossVmLifetimes(void) {
     printf("Running JIT across multiple VM lifetimes test (BUG #1)...\n");
+
+    if (!isJitSupported()) {
+        printf("  [SKIP] JIT not supported on this architecture; skipping test.\n");
+        printf("Passed!\n\n");
+        return;
+    }
 
     for (int cycle = 0; cycle < 3; cycle++) {
         initVM();
