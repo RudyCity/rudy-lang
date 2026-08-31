@@ -52,6 +52,9 @@ add_executable(rudy_test
 if(WIN32)
     target_link_libraries(rudy ws2_32)
     target_link_libraries(rudy_test ws2_32)
+else()
+    target_link_libraries(rudy m pthread dl)
+    target_link_libraries(rudy_test m pthread dl)
 endif()
 
 # H-1: Cross-platform test binaries.
@@ -78,6 +81,8 @@ if(RUDY_BUILD_BENCH)
     add_executable(rudy_bench_runner ${RUDY_CORE_SOURCES} benchmarks/bench_runner.c)
     if(WIN32)
         target_link_libraries(rudy_bench_runner ws2_32)
+    else()
+        target_link_libraries(rudy_bench_runner m pthread dl)
     endif()
 endif()
 
