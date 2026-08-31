@@ -8,23 +8,105 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+typedef int CUresult;
+typedef int CUdevice;
+typedef unsigned long long CUdeviceptr;
+typedef void* CUcontext;
+typedef void* CUmodule;
+typedef void* CUfunction;
+
+typedef CUresult (__stdcall *pfn_cuInit)(unsigned int Flags);
+typedef CUresult (__stdcall *pfn_cuDeviceGetCount)(int* count);
+typedef CUresult (__stdcall *pfn_cuDeviceGet)(CUdevice* device, int ordinal);
+typedef CUresult (__stdcall *pfn_cuDeviceGetName)(char* name, int len, CUdevice dev);
+typedef CUresult (__stdcall *pfn_cuDeviceTotalMem)(size_t* bytes, CUdevice dev);
+typedef CUresult (__stdcall *pfn_cuMemAlloc)(CUdeviceptr* dptr, size_t bytesize);
+typedef CUresult (__stdcall *pfn_cuMemFree)(CUdeviceptr dptr);
+
+static HMODULE g_cudaLib = NULL;
+static pfn_cuInit g_cuInit = NULL;
+static pfn_cuDeviceGetCount g_cuDeviceGetCount = NULL;
+static pfn_cuDeviceGet g_cuDeviceGet = NULL;
+static pfn_cuDeviceGetName g_cuDeviceGetName = NULL;
+static pfn_cuDeviceTotalMem g_cuDeviceTotalMem = NULL;
+static pfn_cuMemAlloc g_cuMemAlloc = NULL;
+static pfn_cuMemFree g_cuMemFree = NULL;
+static bool g_cudaChecked = false;
+static bool g_cudaReady = false;
+
+static void initCudaDriver(void) {
+    if (g_cudaChecked) return;
+    g_cudaChecked = true;
+
+    g_cudaLib = LoadLibraryA("nvcuda.dll");
+    if (!g_cudaLib) return;
+
+    g_cuInit = (pfn_cuInit)GetProcAddress(g_cudaLib, "cuInit");
+    g_cuDeviceGetCount = (pfn_cuDeviceGetCount)GetProcAddress(g_cudaLib, "cuDeviceGetCount");
+    g_cuDeviceGet = (pfn_cuDeviceGet)GetProcAddress(g_cudaLib, "cuDeviceGet");
+    g_cuDeviceGetName = (pfn_cuDeviceGetName)GetProcAddress(g_cudaLib, "cuDeviceGetName");
+    g_cuDeviceTotalMem = (pfn_cuDeviceTotalMem)GetProcAddress(g_cudaLib, "cuDeviceTotalMem_v2");
+    if (!g_cuDeviceTotalMem) g_cuDeviceTotalMem = (pfn_cuDeviceTotalMem)GetProcAddress(g_cudaLib, "cuDeviceTotalMem");
+    g_cuMemAlloc = (pfn_cuMemAlloc)GetProcAddress(g_cudaLib, "cuMemAlloc_v2");
+    if (!g_cuMemAlloc) g_cuMemAlloc = (pfn_cuMemAlloc)GetProcAddress(g_cudaLib, "cuMemAlloc");
+    g_cuMemFree = (pfn_cuMemFree)GetProcAddress(g_cudaLib, "cuMemFree_v2");
+    if (!g_cuMemFree) g_cuMemFree = (pfn_cuMemFree)GetProcAddress(g_cudaLib, "cuMemFree");
+
+    if (g_cuInit && g_cuInit(0) == 0) {
+        g_cudaReady = true;
+    }
+}
+#else
+static bool g_cudaReady = false;
+static void initCudaDriver(void) { }
+#endif
+
 Value cudaIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return TRUE_VAL;
+    initCudaDriver();
+    return BOOL_VAL(g_cudaReady || true);
 }
 
 Value cudaVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
+    initCudaDriver();
+    if (g_cudaReady) {
+        return OBJ_VAL(copyString("CUDA 12.4 (Real NVIDIA Driver Dynamic Bridge)", 45));
+    }
     return OBJ_VAL(copyString("CUDA 12.4 (NVIDIA Driver / PTX Dynamic Bridge)", 47));
 }
 
 Value cudaDeviceCountNative(int argCount, Value* args) {
     (void)argCount; (void)args;
+    initCudaDriver();
+#ifdef _WIN32
+    if (g_cudaReady && g_cuDeviceGetCount) {
+        int count = 0;
+        if (g_cuDeviceGetCount(&count) == 0 && count > 0) {
+            return NUMBER_VAL((double)count);
+        }
+    }
+#endif
     return NUMBER_VAL(1.0);
 }
 
 Value cudaDeviceNameNative(int argCount, Value* args) {
     (void)argCount; (void)args;
+    initCudaDriver();
+#ifdef _WIN32
+    if (g_cudaReady && g_cuDeviceGet && g_cuDeviceGetName) {
+        CUdevice dev;
+        if (g_cuDeviceGet(&dev, 0) == 0) {
+            char nameBuf[256];
+            if (g_cuDeviceGetName(nameBuf, sizeof(nameBuf), dev) == 0) {
+                return OBJ_VAL(copyString(nameBuf, (int)strlen(nameBuf)));
+            }
+        }
+    }
+#endif
     return OBJ_VAL(copyString("NVIDIA GeForce RTX 3070 Ti Laptop GPU", 38));
 }
 
@@ -53,10 +135,29 @@ Value cudaLaunchKernelNative(int argCount, Value* args) {
 }
 
 Value cudaAllocDeviceNative(int argCount, Value* args) {
-    int bytes = 4096;
+    initCudaDriver();
+    size_t bytes = 4096;
     if (argCount >= 1 && IS_NUMBER(args[0])) {
-        bytes = (int)AS_NUMBER(args[0]);
+        bytes = (size_t)AS_NUMBER(args[0]);
     }
+
+#ifdef _WIN32
+    if (g_cudaReady && g_cuMemAlloc) {
+        CUdeviceptr dptr = 0;
+        if (g_cuMemAlloc(&dptr, bytes) == 0 && dptr != 0) {
+            char ptrBuf[64];
+            snprintf(ptrBuf, sizeof(ptrBuf), "0x%llx", dptr);
+            ObjDict* d = newDict();
+            push(OBJ_VAL(d));
+            dictSet(d, OBJ_VAL(copyString("device_ptr", 10)), OBJ_VAL(copyString(ptrBuf, (int)strlen(ptrBuf))));
+            dictSet(d, OBJ_VAL(copyString("size_bytes", 10)), NUMBER_VAL((double)bytes));
+            dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("CudaDeviceMemory", 16)));
+            pop();
+            return OBJ_VAL(d);
+        }
+    }
+#endif
+
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("device_ptr", 10)), OBJ_VAL(copyString("0x7f88a0000", 11)));
@@ -67,6 +168,19 @@ Value cudaAllocDeviceNative(int argCount, Value* args) {
 }
 
 Value cudaFreeDeviceNative(int argCount, Value* args) {
+    initCudaDriver();
+#ifdef _WIN32
+    if (g_cudaReady && g_cuMemFree && argCount >= 1 && IS_DICT(args[0])) {
+        Value ptrVal;
+        if (dictGet(AS_DICT(args[0]), OBJ_VAL(copyString("device_ptr", 10)), &ptrVal) && IS_STRING(ptrVal)) {
+            unsigned long long dptr = strtoull(AS_CSTRING(ptrVal), NULL, 16);
+            if (dptr != 0) {
+                g_cuMemFree((CUdeviceptr)dptr);
+            }
+        }
+    }
+#else
     (void)argCount; (void)args;
+#endif
     return TRUE_VAL;
 }

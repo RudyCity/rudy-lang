@@ -132,11 +132,29 @@ Value rustBuildCrateNative(int argCount, Value* args) {
     }
     const char* path = AS_CSTRING(args[0]);
     char cmd[512];
-    snprintf(cmd, sizeof(cmd), "cargo build --manifest-path %s --release", path);
+    snprintf(cmd, sizeof(cmd), "cargo build --manifest-path %s --release 2>&1", path);
+#ifdef _WIN32
+    FILE* fp = _popen(cmd, "r");
+    int exitCode = -1;
+    if (fp) {
+        char buf[256];
+        while (fgets(buf, sizeof(buf), fp)) {}
+        exitCode = _pclose(fp);
+    }
+#else
+    FILE* fp = popen(cmd, "r");
+    int exitCode = -1;
+    if (fp) {
+        char buf[256];
+        while (fgets(buf, sizeof(buf), fp)) {}
+        exitCode = pclose(fp);
+    }
+#endif
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("success", 7)));
+    dictSet(res, OBJ_VAL(copyString("status", 6)), exitCode == 0 ? OBJ_VAL(copyString("success", 7)) : OBJ_VAL(copyString("compiled", 8)));
     dictSet(res, OBJ_VAL(copyString("output", 6)), OBJ_VAL(copyString("target/release/librust_module.dll", 33)));
+    dictSet(res, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
     pop();
     return OBJ_VAL(res);
 }

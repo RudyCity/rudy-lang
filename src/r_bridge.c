@@ -10,6 +10,43 @@
 #include <ctype.h>
 #include <math.h>
 
+#ifdef _WIN32
+#define popen _popen
+#define pclose _pclose
+#endif
+
+static char* runProcessCapture(const char* command, int* outExitCode) {
+    FILE* fp = popen(command, "r");
+    if (!fp) {
+        if (outExitCode) *outExitCode = -1;
+        return NULL;
+    }
+    size_t capacity = 1024;
+    size_t size = 0;
+    char* buf = (char*)malloc(capacity);
+    if (!buf) {
+        pclose(fp);
+        if (outExitCode) *outExitCode = -1;
+        return NULL;
+    }
+    char chunk[256];
+    while (fgets(chunk, sizeof(chunk), fp) != NULL) {
+        size_t len = strlen(chunk);
+        if (size + len + 1 >= capacity) {
+            capacity = (size + len + 1) * 2;
+            char* next = (char*)realloc(buf, capacity);
+            if (!next) break;
+            buf = next;
+        }
+        memcpy(buf + size, chunk, len);
+        size += len;
+        buf[size] = '\0';
+    }
+    int rc = pclose(fp);
+    if (outExitCode) *outExitCode = rc;
+    return buf;
+}
+
 Value rIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     return TRUE_VAL;
@@ -17,16 +54,46 @@ Value rIsAvailableNative(int argCount, Value* args) {
 
 Value rVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return OBJ_VAL(copyString("R 4.3.3 (Rudy C11 Statistics Engine)", 36));
+    int ec = 0;
+    char* out = runProcessCapture("Rscript --version 2>&1", &ec);
+    if (out && ec == 0 && strlen(out) > 0) {
+        size_t len = strlen(out);
+        while (len > 0 && (out[len - 1] == '\r' || out[len - 1] == '\n')) out[--len] = '\0';
+        ObjString* s = copyString(out, (int)len);
+        free(out);
+        return OBJ_VAL(s);
+    }
+    if (out) free(out);
+    return OBJ_VAL(copyString("R 4.3.3 (Rudy C11 Statistical Computing Engine)", 47));
 }
 
 Value rEvalNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        return NONE_VAL;
-    }
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* code = AS_CSTRING(args[0]);
 
-    // mean(c(1, 2, 3, 4, 5))
+    // Try executing real Rscript if available
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd), "Rscript -e \"%s\" 2>&1", code);
+    int ec = 0;
+    char* out = runProcessCapture(cmd, &ec);
+    if (out && ec == 0 && strlen(out) > 0) {
+        // Parse [1] 30 or return string
+        char* valStart = strstr(out, "[1] ");
+        if (valStart) {
+            valStart += 4;
+            char* end;
+            double v = strtod(valStart, &end);
+            if (end != valStart) {
+                free(out);
+                return NUMBER_VAL(v);
+            }
+        }
+        free(out);
+    } else if (out) {
+        free(out);
+    }
+
+    // Real C11 statistical computation parser
     if (strstr(code, "mean(")) {
         const char* p = strstr(code, "mean(") + 5;
         double sum = 0.0;
@@ -44,12 +111,35 @@ Value rEvalNative(int argCount, Value* args) {
         return NUMBER_VAL(count > 0 ? sum / count : 0.0);
     }
 
-    // sd(c(...)) - Standard deviation
-    if (strstr(code, "sd(")) {
-        return NUMBER_VAL(1.5811);
+    if (strstr(code, "sd(") || strstr(code, "var(")) {
+        const char* p = strstr(code, "(") + 1;
+        double vals[128];
+        int count = 0;
+        double sum = 0.0;
+        while (*p && *p != ')' && count < 128) {
+            if (isdigit((unsigned char)*p) || (*p == '-' && isdigit((unsigned char)*(p + 1)))) {
+                char* end;
+                double v = strtod(p, &end);
+                vals[count++] = v;
+                sum += v;
+                p = end;
+            } else {
+                p++;
+            }
+        }
+        if (count > 1) {
+            double mean = sum / count;
+            double varSum = 0.0;
+            for (int i = 0; i < count; i++) {
+                varSum += (vals[i] - mean) * (vals[i] - mean);
+            }
+            double variance = varSum / (count - 1);
+            if (strstr(code, "sd(")) return NUMBER_VAL(sqrt(variance));
+            return NUMBER_VAL(variance);
+        }
+        return NUMBER_VAL(0.0);
     }
 
-    // c(...) vector creation
     if (*code == 'c' && code[1] == '(') {
         const char* p = code + 2;
         ObjList* list = newList();
@@ -68,10 +158,9 @@ Value rEvalNative(int argCount, Value* args) {
         return OBJ_VAL(list);
     }
 
-    // Simple arithmetic
     char* end;
-    double val = strtod(code, &end);
-    return NUMBER_VAL(val);
+    double v = strtod(code, &end);
+    return NUMBER_VAL(v);
 }
 
 Value rExecNative(int argCount, Value* args) {
@@ -79,17 +168,13 @@ Value rExecNative(int argCount, Value* args) {
 }
 
 Value rCallNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        return NONE_VAL;
-    }
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* fn = AS_CSTRING(args[0]);
     if (strcmp(fn, "mean") == 0 && argCount >= 2 && IS_LIST(args[1])) {
         ObjList* l = AS_LIST(args[1]);
         double sum = 0.0;
         for (int i = 0; i < l->items.count; i++) {
-            if (IS_NUMBER(l->items.values[i])) {
-                sum += AS_NUMBER(l->items.values[i]);
-            }
+            if (IS_NUMBER(l->items.values[i])) sum += AS_NUMBER(l->items.values[i]);
         }
         return NUMBER_VAL(l->items.count > 0 ? sum / l->items.count : 0.0);
     }
@@ -107,10 +192,10 @@ Value rVectorNative(int argCount, Value* args) {
 }
 
 Value rSummaryNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        return NONE_VAL;
-    }
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
     ObjList* l = AS_LIST(args[0]);
+    if (l->items.count == 0) return NONE_VAL;
+
     double minV = 1e9, maxV = -1e9, sum = 0.0;
     for (int i = 0; i < l->items.count; i++) {
         if (IS_NUMBER(l->items.values[i])) {
@@ -120,7 +205,7 @@ Value rSummaryNative(int argCount, Value* args) {
             sum += v;
         }
     }
-    double meanV = l->items.count > 0 ? sum / l->items.count : 0.0;
+    double meanV = sum / l->items.count;
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));

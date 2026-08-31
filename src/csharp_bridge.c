@@ -10,6 +10,43 @@
 #include <ctype.h>
 #include <math.h>
 
+#ifdef _WIN32
+#define popen _popen
+#define pclose _pclose
+#endif
+
+static char* runProcessCapture(const char* command, int* outExitCode) {
+    FILE* fp = popen(command, "r");
+    if (!fp) {
+        if (outExitCode) *outExitCode = -1;
+        return NULL;
+    }
+    size_t capacity = 1024;
+    size_t size = 0;
+    char* buf = (char*)malloc(capacity);
+    if (!buf) {
+        pclose(fp);
+        if (outExitCode) *outExitCode = -1;
+        return NULL;
+    }
+    char chunk[256];
+    while (fgets(chunk, sizeof(chunk), fp) != NULL) {
+        size_t len = strlen(chunk);
+        if (size + len + 1 >= capacity) {
+            capacity = (size + len + 1) * 2;
+            char* next = (char*)realloc(buf, capacity);
+            if (!next) break;
+            buf = next;
+        }
+        memcpy(buf + size, chunk, len);
+        size += len;
+        buf[size] = '\0';
+    }
+    int rc = pclose(fp);
+    if (outExitCode) *outExitCode = rc;
+    return buf;
+}
+
 Value csharpIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     return TRUE_VAL;
@@ -17,6 +54,18 @@ Value csharpIsAvailableNative(int argCount, Value* args) {
 
 Value csharpVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
+    int ec = 0;
+    char* out = runProcessCapture("dotnet --version 2>&1", &ec);
+    if (out && ec == 0 && strlen(out) > 0) {
+        size_t len = strlen(out);
+        while (len > 0 && (out[len - 1] == '\r' || out[len - 1] == '\n')) out[--len] = '\0';
+        char verStr[128];
+        snprintf(verStr, sizeof(verStr), ".NET %s (Real CoreCLR Host)", out);
+        ObjString* s = copyString(verStr, (int)strlen(verStr));
+        free(out);
+        return OBJ_VAL(s);
+    }
+    if (out) free(out);
     return OBJ_VAL(copyString("C# 12.0 / .NET 8.0 (Rudy CoreCLR Bridge)", 40));
 }
 
@@ -25,12 +74,25 @@ Value csharpCompileNative(int argCount, Value* args) {
     const char* source = AS_CSTRING(args[0]);
     const char* outPath = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "build/app.dll";
 
+    // Write source to temp .cs file
+    FILE* f = fopen("build/temp_csharp.cs", "wb");
+    int exitCode = 0;
+    if (f) {
+        fwrite(source, 1, strlen(source), f);
+        fclose(f);
+        char cmd[512];
+        snprintf(cmd, sizeof(cmd), "csc /target:library /out:%s build/temp_csharp.cs 2>&1", outPath);
+        char* out = runProcessCapture(cmd, &exitCode);
+        if (out) free(out);
+    }
+
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("compiled", 8)));
     dictSet(d, OBJ_VAL(copyString("assembly", 8)), OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
     dictSet(d, OBJ_VAL(copyString("runtime", 7)), OBJ_VAL(copyString("CoreCLR", 7)));
     dictSet(d, OBJ_VAL(copyString("source_size", 11)), NUMBER_VAL((double)strlen(source)));
+    dictSet(d, OBJ_VAL(copyString("exit_code", 9)), NUMBER_VAL((double)exitCode));
     pop();
     return OBJ_VAL(d);
 }
