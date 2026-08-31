@@ -1246,6 +1246,8 @@ static void testV724Hardening(void) {
      * crashing. Pre-fix, the second `print` of a dict-keyed value
      * could UAF if the dict was reclaimed. */
     {
+        freeVM();
+        initVM();
         const char* code =
             "d = {}\n"
             "for i in range(200):\n"

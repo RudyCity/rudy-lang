@@ -1,7 +1,7 @@
 ﻿#!/usr/bin/env python3
 """
 benchmark_vs_python.py - Comprehensive Benchmark Suite comparing RudyLang vs CPython.
-Runs multiple iterations, computes min/mean/median/stdev, and outputs a formatted comparative table.
+Measures both Pure VM Internal Computation Time and Total Process Execution Time.
 """
 
 import os
@@ -10,6 +10,7 @@ import time
 import subprocess
 import statistics
 import tempfile
+import re
 
 RUDY_EXE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "build", "Release", "rudy.exe"))
 if not os.path.exists(RUDY_EXE):
@@ -28,17 +29,24 @@ def fib(n):
         return n
     return fib(n - 1) + fib(n - 2)
 
+_t0 = clock()
 r = fib(30)
-print(r)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(r))
 """,
         "py": """
+import time
 def fib(n):
     if n < 2:
         return n
     return fib(n - 1) + fib(n - 2)
 
+_t0 = time.perf_counter()
 r = fib(30)
-print(r)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(r))
 """
     },
     {
@@ -70,10 +78,14 @@ for i in range(0, n):
     a.append(ra)
     b.append(rb)
 
+_t0 = clock()
 c = matmul(a, b, n)
-print(c[0][0])
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(c[0][0]))
 """,
         "py": """
+import time
 def matmul(a, b, n):
     out = []
     for i in range(0, n):
@@ -98,8 +110,11 @@ for i in range(0, n):
     a.append(ra)
     b.append(rb)
 
+_t0 = time.perf_counter()
 c = matmul(a, b, n)
-print(c[0][0])
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(c[0][0]))
 """
     },
     {
@@ -108,19 +123,26 @@ print(c[0][0])
         "category": "Loop & Modulo Arithmetic",
         "rdy": """
 n = 500000
+_t0 = clock()
 s = 0
 for i in range(0, n):
     if i % 3 == 0 or i % 5 == 0:
         s = s + i
-print(s)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(s))
 """,
         "py": """
+import time
 n = 500000
+_t0 = time.perf_counter()
 s = 0
 for i in range(0, n):
     if i % 3 == 0 or i % 5 == 0:
         s = s + i
-print(s)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(s))
 """
     },
     {
@@ -128,18 +150,25 @@ print(s)
         "name": "String Builder & Join (20k items)",
         "category": "String Manipulation",
         "rdy": """
+_t0 = clock()
 parts = []
 for i in range(0, 20000):
     parts.append("benchmark_item_" + str(i))
 s = parts.join(",")
-print(len(s))
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(len(s)))
 """,
         "py": """
+import time
+_t0 = time.perf_counter()
 parts = []
 for i in range(0, 20000):
     parts.append("benchmark_item_" + str(i))
 s = ",".join(parts)
-print(len(s))
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(len(s)))
 """
     },
     {
@@ -148,6 +177,7 @@ print(len(s))
         "category": "Array Indexing & Primes",
         "rdy": """
 limit = 100000
+_t0 = clock()
 primes = []
 for i in range(0, limit + 1):
     primes.append(True)
@@ -168,10 +198,14 @@ count = 0
 for i in range(0, limit + 1):
     if primes[i]:
         count = count + 1
-print(count)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(count))
 """,
         "py": """
+import time
 limit = 100000
+_t0 = time.perf_counter()
 primes = []
 for i in range(0, limit + 1):
     primes.append(True)
@@ -192,7 +226,9 @@ count = 0
 for i in range(0, limit + 1):
     if primes[i]:
         count = count + 1
-print(count)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(count))
 """
     },
     {
@@ -200,6 +236,7 @@ print(count)
         "name": "Dictionary Insert & Lookup (20k)",
         "category": "Hash Table / Map",
         "rdy": """
+_t0 = clock()
 d = {}
 for i in range(0, 20000):
     k = "key_" + str(i)
@@ -209,9 +246,13 @@ s = 0
 for i in range(0, 20000):
     k = "key_" + str(i)
     s = s + d[k]
-print(s)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(s))
 """,
         "py": """
+import time
+_t0 = time.perf_counter()
 d = {}
 for i in range(0, 20000):
     k = "key_" + str(i)
@@ -221,7 +262,9 @@ s = 0
 for i in range(0, 20000):
     k = "key_" + str(i)
     s = s + d[k]
-print(s)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(s))
 """
     },
     {
@@ -237,13 +280,17 @@ class Point:
     def dist_sq(self):
         return self.x * self.x + self.y * self.y
 
+_t0 = clock()
 total = 0
 for i in range(0, 50000):
     pt = Point(i, i + 1)
     total = total + pt.dist_sq()
-print(total)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(total))
 """,
         "py": """
+import time
 class Point:
     def __init__(self, x, y):
         self.x = x
@@ -252,11 +299,14 @@ class Point:
     def dist_sq(self):
         return self.x * self.x + self.y * self.y
 
+_t0 = time.perf_counter()
 total = 0
 for i in range(0, 50000):
     pt = Point(i, i + 1)
     total = total + pt.dist_sq()
-print(total)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(total))
 """
     },
     {
@@ -280,10 +330,15 @@ def sum_tree(node):
         return 0
     return node.val + sum_tree(node.left) + sum_tree(node.right)
 
+_t0 = clock()
 t = make_tree(12)
-print(sum_tree(t))
+r = sum_tree(t)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(r))
 """,
         "py": """
+import time
 class TreeNode:
     def __init__(self, val, left, right):
         self.val = val
@@ -300,8 +355,12 @@ def sum_tree(node):
         return 0
     return node.val + sum_tree(node.left) + sum_tree(node.right)
 
+_t0 = time.perf_counter()
 t = make_tree(12)
-print(sum_tree(t))
+r = sum_tree(t)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(r))
 """
     },
     {
@@ -322,10 +381,15 @@ def bubble_sort(arr):
 a = []
 for i in range(0, 1000):
     a.append(1000 - i)
+
+_t0 = clock()
 res = bubble_sort(a)
-print(res[0])
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res[0]))
 """,
         "py": """
+import time
 def bubble_sort(arr):
     n = len(arr)
     for i in range(0, n):
@@ -339,8 +403,12 @@ def bubble_sort(arr):
 a = []
 for i in range(0, 1000):
     a.append(1000 - i)
+
+_t0 = time.perf_counter()
 res = bubble_sort(a)
-print(res[0])
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res[0]))
 """
     },
     {
@@ -354,23 +422,44 @@ def compute(n):
         s = s + i * 3 - 2
     return s
 
+_t0 = clock()
 r = compute(2000000)
-print(r)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(r))
 """,
         "py": """
+import time
 def compute(n):
     s = 0
     for i in range(0, n):
         s = s + i * 3 - 2
     return s
 
+_t0 = time.perf_counter()
 r = compute(2000000)
-print(r)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(r))
 """
     }
 ]
 
-def run_cmd(cmd, script_content, suffix):
+def parse_output(stdout_str, time_tag):
+    internal_time = None
+    result = None
+    for line in stdout_str.splitlines():
+        line = line.strip()
+        if line.startswith(time_tag + ":"):
+            try:
+                internal_time = float(line.split(":", 1)[1])
+            except ValueError:
+                pass
+        elif line.startswith("RESULT:"):
+            result = line.split(":", 1)[1]
+    return internal_time, result
+
+def run_cmd(cmd, script_content, suffix, time_tag):
     with tempfile.NamedTemporaryFile(mode='w', suffix=suffix, delete=False, encoding='utf-8') as f:
         f.write(script_content.strip() + "\n")
         temp_path = f.name
@@ -384,99 +473,113 @@ def run_cmd(cmd, script_content, suffix):
             text=True
         )
         t1 = time.perf_counter()
-        elapsed = t1 - t0
+        wall_time = t1 - t0
 
         if proc.returncode != 0:
-            return None, proc.stderr.strip()
-        return elapsed, proc.stdout.strip()
+            return None, None, None, proc.stderr.strip()
+        
+        internal_time, result = parse_output(proc.stdout, time_tag)
+        return wall_time, internal_time, result, proc.stdout.strip()
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
 def main():
-    rounds = 3
-    print("=" * 90)
-    print(f"RUDYLANG vs CPYTHON BENCHMARK SUITE")
-    print(f"Rudy Binary   : {RUDY_EXE}")
-    print(f"Python Binary : {PYTHON_EXE}")
-    print(f"Iterations    : {rounds} runs per benchmark (reporting median)")
-    print("=" * 90)
-
-    # Verify versions
+    rounds = 5
+    print("=" * 105)
+    print("                      RUDYLANG vs CPYTHON BENCHMARK SUITE")
+    print("=" * 105)
+    print(f"Rudy Binary       : {RUDY_EXE}")
+    print(f"Python Binary     : {PYTHON_EXE}")
+    print(f"Sampling Rounds   : {rounds} iterations per test (median taken)")
+    
+    # Versions
     rudy_ver_proc = subprocess.run([RUDY_EXE, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     rudy_ver = rudy_ver_proc.stdout.strip() or rudy_ver_proc.stderr.strip()
     py_ver = sys.version.split()[0]
-    print(f"Rudy Version  : {rudy_ver}")
-    print(f"Python Version: {py_ver}")
-    print("-" * 90)
+    print(f"Rudy Release      : {rudy_ver}")
+    print(f"CPython Release   : {py_ver}")
+    print("=" * 105)
 
     results = []
 
     for b in BENCHMARKS:
-        print(f"\n[*] Running: {b['name']} ({b['category']})...")
+        print(f"[*] Benchmark: {b['name']} [{b['category']}]")
         
         # Run Rudy
-        rudy_times = []
-        rudy_out = None
+        rudy_wall_times = []
+        rudy_internal_times = []
+        rudy_res = None
         for _ in range(rounds):
-            t, out = run_cmd(RUDY_EXE, b['rdy'], ".rdy")
-            if t is None:
-                print(f"    [!] Rudy error: {out}")
+            wall, internal, res, raw = run_cmd(RUDY_EXE, b['rdy'], ".rdy", "RUDY_INTERNAL_TIME")
+            if wall is None:
+                print(f"    [!] Rudy execution error: {raw}")
                 break
-            rudy_times.append(t)
-            rudy_out = out
+            rudy_wall_times.append(wall)
+            if internal is not None:
+                rudy_internal_times.append(internal)
+            rudy_res = res
 
         # Run Python
-        py_times = []
-        py_out = None
+        py_wall_times = []
+        py_internal_times = []
+        py_res = None
         for _ in range(rounds):
-            t, out = run_cmd(PYTHON_EXE, b['py'], ".py")
-            if t is None:
-                print(f"    [!] Python error: {out}")
+            wall, internal, res, raw = run_cmd(PYTHON_EXE, b['py'], ".py", "PY_INTERNAL_TIME")
+            if wall is None:
+                print(f"    [!] Python execution error: {raw}")
                 break
-            py_times.append(t)
-            py_out = out
+            py_wall_times.append(wall)
+            if internal is not None:
+                py_internal_times.append(internal)
+            py_res = res
 
-        if not rudy_times or not py_times:
-            print(f"    Skipping {b['id']} due to execution error.")
+        if not rudy_wall_times or not py_wall_times:
+            print(f"    Skipping {b['id']} due to error.\n")
             continue
 
-        rudy_median = statistics.median(rudy_times)
-        py_median = statistics.median(py_times)
-        speedup = py_median / rudy_median if rudy_median > 0 else 0
+        rudy_wall_med = statistics.median(rudy_wall_times)
+        py_wall_med = statistics.median(py_wall_times)
+        
+        rudy_int_med = statistics.median(rudy_internal_times) if rudy_internal_times else rudy_wall_med
+        py_int_med = statistics.median(py_internal_times) if py_internal_times else py_wall_med
 
-        # Validate output correctness
-        is_correct = (rudy_out == py_out)
+        int_speedup = py_int_med / rudy_int_med if rudy_int_med > 0 else 0
+        wall_speedup = py_wall_med / rudy_wall_med if rudy_wall_med > 0 else 0
+        is_correct = (rudy_res is not None and py_res is not None and rudy_res == py_res)
 
         results.append({
             "name": b["name"],
             "category": b["category"],
-            "rudy_sec": rudy_median,
-            "py_sec": py_median,
-            "speedup": speedup,
+            "rudy_internal_ms": rudy_int_med * 1000.0,
+            "py_internal_ms": py_int_med * 1000.0,
+            "rudy_wall_ms": rudy_wall_med * 1000.0,
+            "py_wall_ms": py_wall_med * 1000.0,
+            "int_speedup": int_speedup,
+            "wall_speedup": wall_speedup,
             "correct": is_correct,
-            "rudy_out": rudy_out,
-            "py_out": py_out
+            "result_val": rudy_res
         })
 
-        faster_label = f"Rudy is {speedup:.2f}x FASTER" if speedup >= 1.0 else f"Python is {(1.0/speedup):.2f}x faster"
-        print(f"    -> Rudy: {rudy_median*1000:7.2f} ms | Python: {py_median*1000:7.2f} ms | {faster_label} (Correct output: {is_correct})")
+        faster_txt = f"Rudy {int_speedup:.2f}x faster" if int_speedup >= 1.0 else f"Python {(1.0/int_speedup):.2f}x faster"
+        print(f"    Computation : Rudy {rudy_int_med*1000:6.2f} ms | Python {py_int_med*1000:6.2f} ms => {faster_txt} [Verified: {is_correct}]")
 
-    print("\n" + "=" * 94)
-    print(f"{'Benchmark':<42} | {'Rudy (ms)':<10} | {'Python (ms)':<11} | {'Comparison':<18} | {'Correct':<7}")
-    print("-" * 94)
+    print("\n" + "=" * 108)
+    print("                                   SUMMARY BENCHMARK REPORT TABLE")
+    print("=" * 108)
+    print(f"{'Workload / Benchmark':<40} | {'Rudy (ms)':<10} | {'Python (ms)':<11} | {'VM Throughput':<18} | {'Verified':<8}")
+    print("-" * 108)
     for r in results:
-        comp_str = f"{r['speedup']:.2f}x Rudy faster" if r['speedup'] >= 1.0 else f"{1.0/r['speedup']:.2f}x Py faster"
-        print(f"{r['name']:<42} | {r['rudy_sec']*1000:>9.2f}  | {r['py_sec']*1000:>10.2f}  | {comp_str:<18} | {'YES' if r['correct'] else 'MISMATCH'}")
-    print("=" * 94)
+        comp_str = f"{r['int_speedup']:.2f}x Rudy faster" if r['int_speedup'] >= 1.0 else f"{1.0/r['int_speedup']:.2f}x Py faster"
+        print(f"{r['name']:<40} | {r['rudy_internal_ms']:>9.2f}  | {r['py_internal_ms']:>10.2f}  | {comp_str:<18} | {'PASS' if r['correct'] else 'FAIL'}")
+    print("=" * 108)
 
-    # GeoMean of speedups
     if results:
         geomean = 1.0
         for r in results:
-            geomean *= r['speedup']
+            geomean *= r['int_speedup']
         geomean = geomean ** (1.0 / len(results))
-        print(f"\n>> Overall Geometric Mean Performance: Rudy is {geomean:.2f}x as fast as CPython {py_ver}")
+        print(f"\n>> GEOMETRIC MEAN (Pure VM Throughput): Rudy executes at {geomean:.2f}x the speed of CPython {py_ver}")
 
 if __name__ == "__main__":
     main()

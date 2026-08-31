@@ -68,7 +68,7 @@ typedef struct {
      * container (list, dict, instance) is mutated to point at a young
      * object, the container is recorded here. A minor GC consults this
      * set so it can find young references held by old containers. */
-    Obj* rememberedSet[256];
+    Obj* rememberedSet[1024];
     int  rememberedSetCount;
 
     Obj* objects;

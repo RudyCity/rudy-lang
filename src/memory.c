@@ -291,7 +291,7 @@ void gcWriteBarrier(Obj* container, Value stored) {
     if (!IS_OBJ(stored)) return;
     Obj* young = AS_OBJ(stored);
     if (young->generation == 1) return; /* not a young->old reference */
-    if (vm.rememberedSetCount >= 256) return; /* set full — fall back to full GC */
+    if (vm.rememberedSetCount >= 1024) return; /* set full — fall back to full GC */
     /* De-duplicate: only add if not already present. */
     for (int i = 0; i < vm.rememberedSetCount; i++) {
         if (vm.rememberedSet[i] == container) return;
@@ -562,6 +562,9 @@ static void sweepNursery(void) {
                     previous->next = object;
                 } else {
                     vm.objects = object;
+                }
+                if (unreached->type == OBJ_STRING) {
+                    tableDelete(&vm.strings, (ObjString*)unreached);
                 }
                 freeObject(unreached);
             }
