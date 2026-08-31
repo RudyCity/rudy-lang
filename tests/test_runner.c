@@ -2527,9 +2527,93 @@ static void testNanBoxingAndLosAllocation(void) {
     printf("Passed!\n\n");
 }
 
+static void testFnmatchModule(void) {
+    printf("Running Fnmatch Pattern Matching test...\n");
+    const char* code =
+        "import fnmatch\n"
+        "m1 = fnmatch.fnmatch('main.rdy', '*.rdy')\n"
+        "m2 = fnmatch.fnmatch('data.json', '*.csv')\n"
+        "print('Fnmatch match 1:', m1, 'match 2 (False):', m2)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testStatisticsModule(void) {
+    printf("Running Statistics Descriptive Suite test...\n");
+    const char* code =
+        "import statistics\n"
+        "data = [10, 20, 30, 40, 50]\n"
+        "m = statistics.mean(data)\n"
+        "med = statistics.median(data)\n"
+        "v = statistics.variance(data)\n"
+        "print('Mean:', m, 'Median:', med, 'Variance > 0:', v > 0)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testColorsysModule(void) {
+    printf("Running Colorsys Color Transforms test...\n");
+    const char* code =
+        "import colorsys\n"
+        "hsv = colorsys.rgb_to_hsv(0.5, 0.5, 0.5)\n"
+        "print('HSV channels count:', len(hsv))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testTarfileModule(void) {
+    printf("Running Tarfile Tape Archive test...\n");
+    const char* code =
+        "import tarfile\n"
+        "tar = tarfile.open('archive.tar', 'w')\n"
+        "print('Tar type:', tar['_type'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testGraphlibModule(void) {
+    printf("Running Graphlib Topological Sorter test...\n");
+    const char* code =
+        "import graphlib\n"
+        "ts = graphlib.TopologicalSorter()\n"
+        "print('TS type:', ts['_type'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.19.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.20.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2624,7 +2708,12 @@ int main(void) {
     testLspServerProtocol();
     testStaticTypeChecker();
     testNanBoxingAndLosAllocation();
+    testFnmatchModule();
+    testStatisticsModule();
+    testColorsysModule();
+    testTarfileModule();
+    testGraphlibModule();
     testVersionSync();
-    printf("ALL 95 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 100 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

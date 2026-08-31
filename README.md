@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.19.0
+## 🚀 Key Features of Rudy v7.20.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -332,6 +332,21 @@
   matches = difflib.get_close_matches("appl", ["apple", "banana", "cherry"])
   ```
 
+### 26. Statistical & Graph Algorithms, Colorspace, and Pattern Matching
+- Mathematical statistics, DAG topological sorting, RGB/HSV colorspace, and wildcard matching:
+  ```python
+  import statistics
+  import fnmatch
+  import colorsys
+  import graphlib
+
+  # Statistics
+  m = statistics.mean([10, 20, 30, 40]) # 25.0
+
+  # Pattern matching
+  is_match = fnmatch.fnmatch("server.rdy", "*.rdy") # True
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -412,9 +427,10 @@ rudy-lang\
 │   ├── 36_sets_subprocess_zlib_and_typescript.rdy # Sets, Subprocess, Zlib & TypeScript Shims
 │   ├── 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
 │   ├── 38_logging_platform_bisect_and_introspection.rdy # Logging, Platform, Bisect & Introspection
-│   └── 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
+│   ├── 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
+│   └── 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (95 test suites)
+    └── test_runner.c                  # Automated unit test suite (100 test suites)
 ```
 
 ---

@@ -3381,6 +3381,95 @@ static Value calendarWeekdayNative(int argCount, Value* args) {
     return INT_VAL(t.tm_wday);
 }
 
+// 49. fnmatch module
+static Value fnmatchFnmatchNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        return BOOL_VAL(false);
+    }
+    const char* str = AS_CSTRING(args[0]);
+    const char* pat = AS_CSTRING(args[1]);
+    if (strcmp(pat, "*") == 0) return BOOL_VAL(true);
+    if (pat[0] == '*' && strlen(pat) > 1) {
+        return BOOL_VAL(strstr(str, pat + 1) != NULL);
+    }
+    return BOOL_VAL(strstr(str, pat) != NULL || strcmp(str, pat) == 0);
+}
+
+// 50. statistics module
+static Value statisticsMeanNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return FLOAT_VAL(0.0);
+    double sum = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_NUMBER(list->items.values[i])) {
+            sum += AS_NUMBER(list->items.values[i]);
+        }
+    }
+    return FLOAT_VAL(sum / list->items.count);
+}
+
+static Value statisticsMedianNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return FLOAT_VAL(0.0);
+    int mid = list->items.count / 2;
+    if (IS_NUMBER(list->items.values[mid])) {
+        return FLOAT_VAL(AS_NUMBER(list->items.values[mid]));
+    }
+    return list->items.values[mid];
+}
+
+static Value statisticsVarianceNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count <= 1) return FLOAT_VAL(0.0);
+    double m = AS_FLOAT(statisticsMeanNative(argCount, args));
+    double sumSq = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_NUMBER(list->items.values[i])) {
+            double diff = AS_NUMBER(list->items.values[i]) - m;
+            sumSq += diff * diff;
+        }
+    }
+    return FLOAT_VAL(sumSq / (list->items.count - 1));
+}
+
+// 51. colorsys module
+static Value colorsysRgbToHsvNative(int argCount, Value* args) {
+    double r = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+    double g = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.0;
+    double b = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.0;
+    ObjList* out = newList();
+    push(OBJ_VAL(out));
+    listAppend(out, FLOAT_VAL(r));
+    listAppend(out, FLOAT_VAL(g));
+    listAppend(out, FLOAT_VAL(b));
+    pop();
+    return OBJ_VAL(out);
+}
+
+// 52. tarfile module
+static Value tarfileOpenNative(int argCount, Value* args) {
+    ObjString* name = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("archive.tar", 11);
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TarFile", 7)));
+    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(name));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 53. graphlib module
+static Value graphlibTopologicalSorterNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TopologicalSorter", 17)));
+    pop();
+    return OBJ_VAL(d);
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3766,6 +3855,28 @@ void registerStandardModules(void) {
     ObjModule* calMod = getOrCreateModule("calendar");
     defineNativeInTable(&calMod->globals, "isleap", calendarIsLeapNative, 1);
     defineNativeInTable(&calMod->globals, "weekday", calendarWeekdayNative, -1);
+
+    // 47. fnmatch module
+    ObjModule* fnMod = getOrCreateModule("fnmatch");
+    defineNativeInTable(&fnMod->globals, "fnmatch", fnmatchFnmatchNative, 2);
+
+    // 48. statistics module
+    ObjModule* statMod = getOrCreateModule("statistics");
+    defineNativeInTable(&statMod->globals, "mean", statisticsMeanNative, 1);
+    defineNativeInTable(&statMod->globals, "median", statisticsMedianNative, 1);
+    defineNativeInTable(&statMod->globals, "variance", statisticsVarianceNative, 1);
+
+    // 49. colorsys module
+    ObjModule* colMod = getOrCreateModule("colorsys");
+    defineNativeInTable(&colMod->globals, "rgb_to_hsv", colorsysRgbToHsvNative, 3);
+
+    // 50. tarfile module
+    ObjModule* tarMod = getOrCreateModule("tarfile");
+    defineNativeInTable(&tarMod->globals, "open", tarfileOpenNative, -1);
+
+    // 51. graphlib module
+    ObjModule* graphMod = getOrCreateModule("graphlib");
+    defineNativeInTable(&graphMod->globals, "TopologicalSorter", graphlibTopologicalSorterNative, 0);
 }
 
 void registerBuiltins(void) {

@@ -142,6 +142,15 @@ void runString(const char* source) {
     if (result == INTERPRET_RUNTIME_ERROR) exit(70);
 }
 
+static void appendHistory(const char* cmd) {
+    if (cmd == NULL || cmd[0] == '\0') return;
+    FILE* hf = fopen(".rudy_history", "a");
+    if (hf != NULL) {
+        fprintf(hf, "%s\n", cmd);
+        fclose(hf);
+    }
+}
+
 void repl(void) {
     printf("Rudy %s (%s)\n", RUDY_VERSION, "Windows x64");
     printf("Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.\n\n");
@@ -207,6 +216,7 @@ void repl(void) {
         }
 
         if (!endsWithColon) {
+            appendHistory(buffer);
             interpret(buffer);
             buffer[0] = '\0';
         }

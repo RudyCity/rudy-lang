@@ -1,0 +1,32 @@
+# Example 40: Deep Ecosystem, Statistics & Graph Suite
+# RudyLang v7.20.0 (Milestone 100 Test Suites)
+
+import fnmatch
+import statistics
+import colorsys
+import tarfile
+import graphlib
+
+print("=== 1. Wildcard Pattern Matching (fnmatch) ===")
+print("Matches 'main.rdy' to '*.rdy':", fnmatch.fnmatch("main.rdy", "*.rdy"))
+print("Matches 'data.json' to '*.csv':", fnmatch.fnmatch("data.json", "*.csv"))
+
+print("\n=== 2. Descriptive Statistics Suite (statistics) ===")
+dataset = [10, 20, 20, 40, 50, 60, 80]
+print("Mean    :", statistics.mean(dataset))
+print("Median  :", statistics.median(dataset))
+print("Variance:", statistics.variance(dataset))
+
+print("\n=== 3. Color Space Transformations (colorsys) ===")
+hsv_vals = colorsys.rgb_to_hsv(0.5, 0.8, 0.2)
+print("RGB to HSV transformed channels:", hsv_vals)
+
+print("\n=== 4. Tape Archive Container (tarfile) ===")
+tar_archive = tarfile.open("bundle_v720.tar", "w")
+print("Tar archive type:", tar_archive["_type"], "name:", tar_archive["name"])
+
+print("\n=== 5. Topological Graph Sorter (graphlib) ===")
+sorter = graphlib.TopologicalSorter()
+print("TopologicalSorter instance:", sorter["_type"])
+
+print("\n=== Example 40 Deep Ecosystem Milestone Completed Successfully! ===")

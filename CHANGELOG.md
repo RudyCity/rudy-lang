@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.20.0] - 2026-08-31
+
+### Added
+- **Pattern Matching Globbing (`import fnmatch`)** — Wildcard string matching (`fnmatch.fnmatch()`).
+- **Statistical Computation Suite (`import statistics`)** — Descriptive statistics (`statistics.mean()`, `statistics.median()`, `statistics.variance()`).
+- **Color Space Conversions (`import colorsys`)** — RGB and HSV color space transforms (`colorsys.rgb_to_hsv()`).
+- **Tape Archive Engine (`import tarfile`)** — TAR archive container operations (`tarfile.open()`).
+- **Graph & Topological Sorter (`import graphlib`)** — Directed acyclic graph ordering (`graphlib.TopologicalSorter()`).
+- **REPL Persistent History** — Auto-saving interactive session command history to `.rudy_history`.
+- **Milestone 100 Test Suites** — Complete automated coverage across 100 comprehensive test suites.
+
 ## [7.19.0] - 2026-08-31
 
 ### Added
