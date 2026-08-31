@@ -58,6 +58,19 @@ Write-Host "       from: $Binary"
 Write-Host "         to: $TargetExe"
 Copy-Item -Path $Binary -Destination $TargetExe -Force
 
+# Also update common user bin paths if they exist
+$CommonBins = @(
+    (Join-Path $env:USERPROFILE ".local\bin"),
+    (Join-Path $env:USERPROFILE "bin")
+)
+foreach ($BinDir in $CommonBins) {
+    if (Test-Path -Path $BinDir -PathType Container) {
+        $Dest = Join-Path $BinDir "rudy.exe"
+        Write-Host "       also: $Dest"
+        Copy-Item -Path $Binary -Destination $Dest -Force
+    }
+}
+
 # --- Step 4: PATH check ---
 
 # Get the user's PATH (not the system PATH; system PATH changes
