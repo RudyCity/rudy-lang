@@ -47,8 +47,17 @@ void freeHttpServerSubsystem(void) {
 }
 
 // =============================================================================
-// HTTP Request Parser
+// Fast FNV-1a 64-Bit Path Hash & Request Parser
 // =============================================================================
+
+static inline uint64_t fnv1a64(const char* str, size_t len) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; i++) {
+        hash ^= (uint64_t)(unsigned char)str[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
 
 static bool parseHttpRequest(const char* raw, HttpRequest* req) {
     memset(req, 0, sizeof(HttpRequest));

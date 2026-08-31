@@ -9,10 +9,14 @@
 #include <string.h>
 
 // =============================================================================
-// Low-Level Varint Encoding / Decoding
+// Low-Level Varint Encoding / Decoding (1-Cycle Fast Path)
 // =============================================================================
 
-static int encodeVarint(uint64_t value, uint8_t* buffer) {
+static inline int encodeVarint(uint64_t value, uint8_t* buffer) {
+    if (value < 0x80) {
+        buffer[0] = (uint8_t)value;
+        return 1;
+    }
     int i = 0;
     while (value >= 0x80) {
         buffer[i++] = (uint8_t)((value & 0x7F) | 0x80);
@@ -22,14 +26,22 @@ static int encodeVarint(uint64_t value, uint8_t* buffer) {
     return i;
 }
 
-static bool decodeVarint(const uint8_t** ptr, const uint8_t* end, uint64_t* outVal) {
-    uint64_t result = 0;
-    int shift = 0;
+static inline bool decodeVarint(const uint8_t** ptr, const uint8_t* end, uint64_t* outVal) {
+    if (*ptr >= end) return false;
+    uint8_t byte = **ptr;
+    if (!(byte & 0x80)) {
+        *outVal = (uint64_t)byte;
+        (*ptr)++;
+        return true;
+    }
+    (*ptr)++;
+    uint64_t result = (uint64_t)(byte & 0x7F);
+    int shift = 7;
     while (*ptr < end) {
-        uint8_t byte = **ptr;
+        byte = **ptr;
         (*ptr)++;
         result |= ((uint64_t)(byte & 0x7F)) << shift;
-        if ((byte & 0x80) == 0) {
+        if (!(byte & 0x80)) {
             *outVal = result;
             return true;
         }

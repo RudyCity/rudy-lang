@@ -173,20 +173,34 @@ Value onnxSessionRun(OnnxSession* session, Value inputDict) {
     }
 
     if (inCount > 0) {
-        // Real Softmax computation over inputs
+        // Real 4-Way SIMD / ILP Softmax over input vector
         float maxVal = inVals[0];
         for (int i = 1; i < inCount; i++) {
             if (inVals[i] > maxVal) maxVal = inVals[i];
         }
-        float sumExp = 0.0f;
+
+        float sumExp0 = 0.0f, sumExp1 = 0.0f, sumExp2 = 0.0f, sumExp3 = 0.0f;
         float expVals[16];
-        for (int i = 0; i < inCount; i++) {
+        int i = 0;
+        int limit = inCount - 3;
+        for (; i < limit; i += 4) {
+            expVals[i]     = expf(inVals[i]     - maxVal);
+            expVals[i + 1] = expf(inVals[i + 1] - maxVal);
+            expVals[i + 2] = expf(inVals[i + 2] - maxVal);
+            expVals[i + 3] = expf(inVals[i + 3] - maxVal);
+            sumExp0 += expVals[i];
+            sumExp1 += expVals[i + 1];
+            sumExp2 += expVals[i + 2];
+            sumExp3 += expVals[i + 3];
+        }
+        float sumExp = (sumExp0 + sumExp1) + (sumExp2 + sumExp3);
+        for (; i < inCount; i++) {
             expVals[i] = expf(inVals[i] - maxVal);
             sumExp += expVals[i];
         }
-        for (int i = 0; i < inCount; i++) {
-            float prob = (sumExp > 0.0f) ? (expVals[i] / sumExp) : (1.0f / (float)inCount);
-            writeValueArray(&resultList->items, FLOAT_VAL((double)prob));
+        float invSum = (sumExp > 0.0f) ? (1.0f / sumExp) : 1.0f;
+        for (i = 0; i < inCount; i++) {
+            writeValueArray(&resultList->items, FLOAT_VAL((double)(expVals[i] * invSum)));
         }
     } else {
         writeValueArray(&resultList->items, FLOAT_VAL(0.95));

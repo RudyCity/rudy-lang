@@ -18,35 +18,74 @@ void freeVectorDbSubsystem(void) {
 }
 
 // =============================================================================
-// Math & Distance Metrics
+// Optimized Math & Distance Metrics (4-Way SIMD / ILP Unrolled)
 // =============================================================================
 
 float vectorDotProduct(const float* a, const float* b, int dim) {
-    float dot = 0.0f;
-    for (int i = 0; i < dim; i++) {
+    float dot0 = 0.0f, dot1 = 0.0f, dot2 = 0.0f, dot3 = 0.0f;
+    int i = 0;
+    int limit = dim - 3;
+    for (; i < limit; i += 4) {
+        dot0 += a[i]     * b[i];
+        dot1 += a[i + 1] * b[i + 1];
+        dot2 += a[i + 2] * b[i + 2];
+        dot3 += a[i + 3] * b[i + 3];
+    }
+    float dot = (dot0 + dot1) + (dot2 + dot3);
+    for (; i < dim; i++) {
         dot += a[i] * b[i];
     }
     return dot;
 }
 
 float vectorCosineSimilarity(const float* a, const float* b, int dim) {
-    float dot = 0.0f;
-    float normA = 0.0f;
-    float normB = 0.0f;
-    for (int i = 0; i < dim; i++) {
-        dot += a[i] * b[i];
-        normA += a[i] * a[i];
-        normB += b[i] * b[i];
+    float dot0 = 0.0f, dot1 = 0.0f, dot2 = 0.0f, dot3 = 0.0f;
+    float normA0 = 0.0f, normA1 = 0.0f, normA2 = 0.0f, normA3 = 0.0f;
+    float normB0 = 0.0f, normB1 = 0.0f, normB2 = 0.0f, normB3 = 0.0f;
+    int i = 0;
+    int limit = dim - 3;
+    for (; i < limit; i += 4) {
+        float a0 = a[i],     b0 = b[i];
+        float a1 = a[i + 1], b1 = b[i + 1];
+        float a2 = a[i + 2], b2 = b[i + 2];
+        float a3 = a[i + 3], b3 = b[i + 3];
+
+        dot0 += a0 * b0;   normA0 += a0 * a0;   normB0 += b0 * b0;
+        dot1 += a1 * b1;   normA1 += a1 * a1;   normB1 += b1 * b1;
+        dot2 += a2 * b2;   normA2 += a2 * a2;   normB2 += b2 * b2;
+        dot3 += a3 * b3;   normA3 += a3 * a3;   normB3 += b3 * b3;
+    }
+    float dot = (dot0 + dot1) + (dot2 + dot3);
+    float normA = (normA0 + normA1) + (normA2 + normA3);
+    float normB = (normB0 + normB1) + (normB2 + normB3);
+    for (; i < dim; i++) {
+        float ai = a[i], bi = b[i];
+        dot += ai * bi;
+        normA += ai * ai;
+        normB += bi * bi;
     }
     if (normA == 0.0f || normB == 0.0f) return 0.0f;
     return dot / (sqrtf(normA) * sqrtf(normB));
 }
 
 float vectorEuclideanDistance(const float* a, const float* b, int dim) {
-    float sumSq = 0.0f;
-    for (int i = 0; i < dim; i++) {
-        float diff = a[i] - b[i];
-        sumSq += diff * diff;
+    float diff0 = 0.0f, diff1 = 0.0f, diff2 = 0.0f, diff3 = 0.0f;
+    int i = 0;
+    int limit = dim - 3;
+    for (; i < limit; i += 4) {
+        float d0 = a[i]     - b[i];
+        float d1 = a[i + 1] - b[i + 1];
+        float d2 = a[i + 2] - b[i + 2];
+        float d3 = a[i + 3] - b[i + 3];
+        diff0 += d0 * d0;
+        diff1 += d1 * d1;
+        diff2 += d2 * d2;
+        diff3 += d3 * d3;
+    }
+    float sumSq = (diff0 + diff1) + (diff2 + diff3);
+    for (; i < dim; i++) {
+        float d = a[i] - b[i];
+        sumSq += d * d;
     }
     return sqrtf(sumSq);
 }
@@ -115,21 +154,46 @@ bool vectorCollectionInsert(VectorCollection* col, const char* id, const float* 
 }
 
 // =============================================================================
-// Top-K Nearest Neighbor Search
+// Top-K Nearest Neighbor Search (Heap-Based O(N log K))
 // =============================================================================
 
 typedef struct {
     int index;
     float score;
-} SearchHit;
+} HeapNode;
+
+static void heapSiftDown(HeapNode* heap, int count, int i, bool isMinHeap) {
+    while (true) {
+        int left = 2 * i + 1;
+        int right = 2 * i + 2;
+        int target = i;
+
+        if (isMinHeap) {
+            if (left < count && heap[left].score < heap[target].score) target = left;
+            if (right < count && heap[right].score < heap[target].score) target = right;
+        } else {
+            if (left < count && heap[left].score > heap[target].score) target = left;
+            if (right < count && heap[right].score > heap[target].score) target = right;
+        }
+
+        if (target != i) {
+            HeapNode temp = heap[i];
+            heap[i] = heap[target];
+            heap[target] = temp;
+            i = target;
+        } else {
+            break;
+        }
+    }
+}
 
 static int compareHitsDesc(const void* a, const void* b) {
-    float diff = ((const SearchHit*)b)->score - ((const SearchHit*)a)->score;
+    float diff = ((const HeapNode*)b)->score - ((const HeapNode*)a)->score;
     return (diff > 0.0f) ? 1 : ((diff < 0.0f) ? -1 : 0);
 }
 
 static int compareHitsAsc(const void* a, const void* b) {
-    float diff = ((const SearchHit*)a)->score - ((const SearchHit*)b)->score;
+    float diff = ((const HeapNode*)a)->score - ((const HeapNode*)b)->score;
     return (diff > 0.0f) ? 1 : ((diff < 0.0f) ? -1 : 0);
 }
 
@@ -140,45 +204,73 @@ Value vectorCollectionSearch(VectorCollection* col, const float* query, int topK
 
     bool isEuclidean = (strcmp(col->metric, "euclidean") == 0);
     bool isDot = (strcmp(col->metric, "dot") == 0);
+    int k = topK < col->count ? topK : col->count;
 
-    SearchHit* hits = (SearchHit*)malloc(sizeof(SearchHit) * col->count);
-    if (!hits) return OBJ_VAL(newList());
+    HeapNode* heap = (HeapNode*)malloc(sizeof(HeapNode) * k);
+    if (!heap) return OBJ_VAL(newList());
+
+    int heapCount = 0;
+    bool isMinHeap = !isEuclidean; // For Cosine/Dot we maintain Min-Heap so root has lowest score of Top-K
 
     for (int i = 0; i < col->count; i++) {
-        hits[i].index = i;
+        float score = 0.0f;
         if (isEuclidean) {
-            hits[i].score = vectorEuclideanDistance(query, col->records[i].vector, col->dimension);
+            score = vectorEuclideanDistance(query, col->records[i].vector, col->dimension);
         } else if (isDot) {
-            hits[i].score = vectorDotProduct(query, col->records[i].vector, col->dimension);
+            score = vectorDotProduct(query, col->records[i].vector, col->dimension);
         } else {
-            hits[i].score = vectorCosineSimilarity(query, col->records[i].vector, col->dimension);
+            score = vectorCosineSimilarity(query, col->records[i].vector, col->dimension);
+        }
+
+        if (heapCount < k) {
+            heap[heapCount].index = i;
+            heap[heapCount].score = score;
+            heapCount++;
+            if (heapCount == k) {
+                for (int p = (k / 2) - 1; p >= 0; p--) {
+                    heapSiftDown(heap, k, p, isMinHeap);
+                }
+            }
+        } else {
+            if (isMinHeap) {
+                if (score > heap[0].score) {
+                    heap[0].index = i;
+                    heap[0].score = score;
+                    heapSiftDown(heap, k, 0, true);
+                }
+            } else {
+                if (score < heap[0].score) {
+                    heap[0].index = i;
+                    heap[0].score = score;
+                    heapSiftDown(heap, k, 0, false);
+                }
+            }
         }
     }
 
     if (isEuclidean) {
-        qsort(hits, col->count, sizeof(SearchHit), compareHitsAsc);
+        qsort(heap, heapCount, sizeof(HeapNode), compareHitsAsc);
     } else {
-        qsort(hits, col->count, sizeof(SearchHit), compareHitsDesc);
+        qsort(heap, heapCount, sizeof(HeapNode), compareHitsDesc);
     }
 
-    int resultCount = topK < col->count ? topK : col->count;
     ObjList* resultList = newList();
     push(OBJ_VAL(resultList));
 
-    for (int i = 0; i < resultCount; i++) {
-        int idx = hits[i].index;
+    for (int i = 0; i < heapCount; i++) {
+        int idx = heap[i].index;
         ObjDict* hitDict = newDict();
         push(OBJ_VAL(hitDict));
 
         dictSet(hitDict, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(col->records[idx].id, (int)strlen(col->records[idx].id))));
-        dictSet(hitDict, OBJ_VAL(copyString("score", 5)), FLOAT_VAL((double)hits[i].score));
+        dictSet(hitDict, OBJ_VAL(copyString("score", 5)), FLOAT_VAL((double)heap[i].score));
         dictSet(hitDict, OBJ_VAL(copyString("metadata", 8)), col->records[idx].metadata);
 
         writeValueArray(&resultList->items, OBJ_VAL(hitDict));
         pop(); // hitDict
     }
 
-    free(hits);
+    free(heap);
     return pop(); // resultList
 }
 
