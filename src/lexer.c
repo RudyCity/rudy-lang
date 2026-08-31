@@ -290,12 +290,13 @@ static Token stringToken(char quote, bool isFString) {
     while (!isAtEnd()) {
         if (peek() == quote) {
             if (isTriple) {
-                if (peekNext() == quote && lexer.current[2] == quote) {
+                if (peekNext() == quote && lexer.current[1] != '\0' && lexer.current[2] == quote) {
                     advance();
                     advance();
                     advance();
                     return makeToken(isFString ? TOKEN_FSTRING : TOKEN_STRING);
                 }
+                advance();
             } else {
                 advance();
                 return makeToken(isFString ? TOKEN_FSTRING : TOKEN_STRING);
@@ -591,6 +592,7 @@ Token scanToken(void) {
 
             case '\r':
                 if (peek() == '\n') advance();
+                /* fallthrough */
             case '\n':
                 lexer.line++;
                 lexer.column = 1;

@@ -1940,13 +1940,14 @@ static Value base64DecodeNative(int argc, Value* args) {
     int len = (int)strlen(str);
     char* out = (char*)malloc(len + 1);
     int outLen = 0;
-    int val = 0, valb = -8;
+    uint32_t val = 0;
+    int valb = -8;
     for (int i = 0; i < len; i++) {
         char c = str[i];
         if (c == '=') break;
         const char* pos = strchr(b64_table, c);
         if (pos) {
-            val = (val << 6) + (int)(pos - b64_table);
+            val = (val << 6) | (uint32_t)(pos - b64_table);
             valb += 6;
             if (valb >= 0) {
                 out[outLen++] = (char)((val >> valb) & 0xFF);
