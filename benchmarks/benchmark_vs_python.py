@@ -673,6 +673,163 @@ _t1 = time.perf_counter()
 print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
 print("RESULT:" + str(res))
 """
+    },
+    {
+        "id": "radix_sort_1000",
+        "name": "Radix Sort (1000 numbers)",
+        "category": "Linear-Time Sorting",
+        "rdy": """
+def counting_sort_digit(arr, exp):
+    n = len(arr)
+    output = []
+    count = []
+    for i in range(0, 10):
+        count.append(0)
+    for i in range(0, n):
+        output.append(0)
+
+    for i in range(0, n):
+        digit = int((arr[i] / exp)) % 10
+        count[digit] = count[digit] + 1
+
+    for i in range(1, 10):
+        count[i] = count[i] + count[i - 1]
+
+    i = n - 1
+    while i >= 0:
+        digit = int((arr[i] / exp)) % 10
+        output[count[digit] - 1] = arr[i]
+        count[digit] = count[digit] - 1
+        i = i - 1
+
+    for i in range(0, n):
+        arr[i] = output[i]
+
+def radix_sort(arr):
+    if len(arr) <= 1:
+        return arr
+    max_val = arr[0]
+    for x in arr:
+        if x > max_val:
+            max_val = x
+    exp = 1
+    while int(max_val / exp) > 0:
+        counting_sort_digit(arr, exp)
+        exp = exp * 10
+    return arr
+
+nums = []
+for i in range(0, 1000):
+    nums.append((i * 104729) % 1000000)
+
+_t0 = clock()
+res = radix_sort(nums)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res[0]))
+""",
+        "py": """
+import time
+def counting_sort_digit(arr, exp):
+    n = len(arr)
+    output = [0] * n
+    count = [0] * 10
+
+    for i in range(0, n):
+        digit = (arr[i] // exp) % 10
+        count[digit] += 1
+
+    for i in range(1, 10):
+        count[i] += count[i - 1]
+
+    i = n - 1
+    while i >= 0:
+        digit = (arr[i] // exp) % 10
+        output[count[digit] - 1] = arr[i]
+        count[digit] -= 1
+        i -= 1
+
+    for i in range(0, n):
+        arr[i] = output[i]
+
+def radix_sort(arr):
+    if len(arr) <= 1:
+        return arr
+    max_val = max(arr)
+    exp = 1
+    while max_val // exp > 0:
+        counting_sort_digit(arr, exp)
+        exp *= 10
+    return arr
+
+nums = []
+for i in range(0, 1000):
+    nums.append((i * 104729) % 1000000)
+
+_t0 = time.perf_counter()
+res = radix_sort(nums)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res[0]))
+"""
+    },
+    {
+        "id": "kadane_max_sum",
+        "name": "Kadane's Max Subarray (500k items)",
+        "category": "Linear Scan DP",
+        "rdy": """
+def max_subarray(arr):
+    if len(arr) == 0:
+        return 0
+    max_so_far = arr[0]
+    curr_max = arr[0]
+    for i in range(1, len(arr)):
+        x = arr[i]
+        if x > curr_max + x:
+            curr_max = x
+        else:
+            curr_max = curr_max + x
+        if curr_max > max_so_far:
+            max_so_far = curr_max
+    return max_so_far
+
+data = []
+for i in range(0, 500000):
+    data.append((i * 17 % 101) - 50)
+
+_t0 = clock()
+res = max_subarray(data)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res))
+""",
+        "py": """
+import time
+def max_subarray(arr):
+    if len(arr) == 0:
+        return 0
+    max_so_far = arr[0]
+    curr_max = arr[0]
+    for i in range(1, len(arr)):
+        x = arr[i]
+        if x > curr_max + x:
+            curr_max = x
+        else:
+            curr_max = curr_max + x
+        if curr_max > max_so_far:
+            max_so_far = curr_max
+    return max_so_far
+
+data = []
+for i in range(0, 500000):
+    data.append((i * 17 % 101) - 50)
+
+_t0 = time.perf_counter()
+res = max_subarray(data)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res))
+"""
     }
 ]
 

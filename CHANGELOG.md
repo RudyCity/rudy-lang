@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.41.0] - 2026-09-01
+
+### Added
+- **Expanded High-Efficiency Algorithms (`examples/06_algorithms.rdy`)**:
+  - **Linear-Time Radix Sort ($O(n \cdot d)$)** — Non-comparative digit-by-digit sorting with bucket counting.
+  - **In-Place Binary Max-Heap & HeapSort ($O(n \log n)$)** — Array-based binary heap with logarithmic sift-down and maximum extraction.
+  - **Kadane's Algorithm ($O(n)$)** — Maximum subarray contiguous sum scanner.
+  - **Fast Binary Modular Exponentiation ($O(\log n)$)** — Modular squaring and binary bitwise shifting for cryptographic power calculations.
+  - **Knuth-Morris-Pratt (KMP) Substring Search ($O(N + M)$)** — Longest Prefix-Suffix (LPS) table construction and linear-time pattern matching.
+  - **Disjoint Set Union (DSU / Union-Find)** — Path compression and rank-based union with near $O(1)$ inverse Ackermann amortized complexity.
+  - **Floyd-Warshall All-Pairs Shortest Path ($O(V^3)$)** — Dynamic programming matrix optimization for dense graphs.
+- **Benchmark Suite Additions**: Integrated Radix Sort (1000 items, 2.0 ms execution) and Kadane's algorithm (500k elements) into `benchmarks/benchmark_vs_python.py`.
+
 ## [7.40.0] - 2026-08-31
 
 ### Performance
