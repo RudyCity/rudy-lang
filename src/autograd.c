@@ -11,6 +11,7 @@ static void ensureGrad(ObjTensor* t) {
         push(OBJ_VAL(t));
         t->grad = tensorZeros(t->ndim, t->shape);
         pop();
+        gcWriteBarrier((Obj*)t, OBJ_VAL(t->grad));
     }
 }
 
@@ -726,7 +727,7 @@ void autogradBackward(ObjTensor* root) {
                     double g = node->grad->data[0];
                     double factor = 2.0 * g / (double)(count > 0 ? count : 1);
                     for (int64_t k = 0; k < count; k++) {
-                        double t = target ? target->data[k] : 0.0;
+                        double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
                         pred->grad->data[k] += factor * (pred->data[k] - t);
                     }
                 }
@@ -744,7 +745,7 @@ void autogradBackward(ObjTensor* root) {
                         double p = pred->data[k];
                         if (p < 1e-12) p = 1e-12;
                         if (p > 1.0 - 1e-12) p = 1.0 - 1e-12;
-                        double t = target ? target->data[k] : 0.0;
+                        double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
                         pred->grad->data[k] += g * (p - t) / (double)(count > 0 ? count : 1);
                     }
                 }
@@ -885,7 +886,8 @@ void autogradBackward(ObjTensor* root) {
                     double g = node->grad->data[0];
                     double scale = g / (double)(count > 0 ? count : 1);
                     for (int64_t k = 0; k < count; k++) {
-                        double diff = pred->data[k] - (target ? target->data[k] : 0.0);
+                        double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
+                        double diff = pred->data[k] - t;
                         double sign = diff > 0.0 ? 1.0 : (diff < 0.0 ? -1.0 : 0.0);
                         pred->grad->data[k] += scale * sign;
                     }
@@ -995,6 +997,18 @@ void autogradBackward(ObjTensor* root) {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_TRANSPOSE: {
+                if (node->prev1 && node->prev1->requiresGrad && node->grad) {
+                    ensureGrad(node->prev1);
+                    int64_t rows = node->shape[0], cols = node->shape[1];
+                    for (int64_t r = 0; r < rows; r++) {
+                        for (int64_t c = 0; c < cols; c++) {
+                            node->prev1->grad->data[c * rows + r] += node->grad->data[r * cols + c];
                         }
                     }
                 }

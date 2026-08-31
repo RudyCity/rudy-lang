@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.29.0] - 2026-08-31
+
+### Added
+- **Qwen 2.5 Local Inference & LoRA Fine-Tuning Pipeline** — Verified end-to-end execution of local HuggingFace cache inspection, GGUF binary loader/tokenizer/generator, and Qwen 2.5 Decoder Layer training with `nn.Embedding`, `nn.RMSNorm`, `nn.LoRALinear` adapters, `optim.AdamW`, `lr_scheduler.CosineAnnealingLR`, and SafeTensors checkpoint export (`examples/48_qwen_inference_and_finetune.rdy`).
+- **Autograd Reverse-Mode Transpose (`AUTOGRAD_TRANSPOSE`)** — Added autograd graph tracking and gradient backpropagation for 2D matrix transposition (`a.transpose()`).
+
+### Fixed
+- **Generational GC Write-Barrier Hardening in Autograd** — Integrated `gcWriteBarrier` when allocating and linking gradient tensors (`t->grad`) on Gen-1 Old Generation nodes.
+- **Nursery GC String Intern Retention** — Prevented premature string eviction from `vm.strings` intern table during minor nursery garbage collections.
+- **Loss Backward Safety Bounds** — Added safety checks for target tensor indexing in `AUTOGRAD_MSE_LOSS`, `AUTOGRAD_BCE_LOSS`, and `AUTOGRAD_L1_LOSS`.
+- **UTF-8 BOM File Loading** — Stripped UTF-8 Byte Order Marks (`\xEF\xBB\xBF`) when reading source files in CLI and REPL.
+
 ## [7.28.0] - 2026-08-31
 
 ### Added

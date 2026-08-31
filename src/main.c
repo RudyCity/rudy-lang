@@ -735,6 +735,8 @@ static int transpileSourceToC(const char* scriptPath, const char* outPath) {
 }
 
 int main(int argc, const char* argv[]) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
     initVM();
 
     /* v7.6.0: `rudy format` is a first-class subcommand. It must

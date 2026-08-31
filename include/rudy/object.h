@@ -176,7 +176,8 @@ typedef enum {
     AUTOGRAD_RMSNORM,
     AUTOGRAD_CONV2D,
     AUTOGRAD_MAXPOOL2D,
-    AUTOGRAD_ATTENTION
+    AUTOGRAD_ATTENTION,
+    AUTOGRAD_TRANSPOSE
 } AutogradOp;
 
 typedef struct ObjTensor {

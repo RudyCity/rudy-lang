@@ -5086,10 +5086,20 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             return true;
         }
 
-        if (strcmp(methodName, "t") == 0) {
+        if (strcmp(methodName, "t") == 0 || strcmp(methodName, "transpose") == 0) {
             *outResult = OBJ_VAL(tensorTranspose(t));
             return true;
         }
+
+        if (strcmp(methodName, "softmax") == 0) {
+            int dim = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : -1;
+            *outResult = OBJ_VAL(autogradSoftmax(t, dim));
+            return true;
+        }
+
+        if (strcmp(methodName, "relu") == 0) { *outResult = OBJ_VAL(autogradReLU(t)); return true; }
+        if (strcmp(methodName, "sigmoid") == 0) { *outResult = OBJ_VAL(autogradSigmoid(t)); return true; }
+        if (strcmp(methodName, "gelu") == 0) { *outResult = OBJ_VAL(autogradGELU(t)); return true; }
 
         if (strcmp(methodName, "to") == 0) {
             if (argCount >= 1 && IS_STRING(args[0])) {
@@ -6629,6 +6639,14 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
         if (strcmp(methodName, "vocab_size") == 0) {
             *outResult = INT_VAL((int64_t)m->vocabSize);
+            return true;
+        }
+        if (strcmp(methodName, "version") == 0) {
+            *outResult = INT_VAL((int64_t)m->version);
+            return true;
+        }
+        if (strcmp(methodName, "head_count") == 0 || strcmp(methodName, "heads") == 0) {
+            *outResult = INT_VAL((int64_t)m->headCount);
             return true;
         }
         if (strcmp(methodName, "layer_count") == 0) {

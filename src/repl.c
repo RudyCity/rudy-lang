@@ -29,6 +29,12 @@ static char* readFileToString(const char* path) {
 
     buffer[bytesRead] = '\0';
     fclose(file);
+
+    /* Strip UTF-8 BOM if present */
+    if (bytesRead >= 3 && (unsigned char)buffer[0] == 0xEF && (unsigned char)buffer[1] == 0xBB && (unsigned char)buffer[2] == 0xBF) {
+        memmove(buffer, buffer + 3, bytesRead - 3 + 1);
+    }
+
     return buffer;
 }
 

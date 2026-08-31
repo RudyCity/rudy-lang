@@ -686,6 +686,11 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
             out->data[c * rows + r] = a->data[r * cols + c];
         }
     }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_TRANSPOSE;
+        out->prev1 = a;
+    }
     if (a->onGpu) tensorToGpu(out);
     return out;
 }

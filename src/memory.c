@@ -584,7 +584,10 @@ void collectNursery(void) {
 
     markRoots();
     traceReferences();
-    tableRemoveWhite(&vm.strings);
+    /* Note: Do NOT call tableRemoveWhite on vm.strings during minor GC,
+     * because Old Generation objects are not fully traversed and their
+     * interned string keys would be prematurely dropped. Full string table
+     * pruning is performed during major GC (collectGarbage). */
     sweepNursery();
 
     /* C-1: Compact the remembered set. Any container that is now in
