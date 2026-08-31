@@ -756,8 +756,9 @@ static Value tensorZerosNative(int argc, Value* args) {
     int64_t* shape = ALLOCATE(int64_t, ndim);
     for (int i = 0; i < ndim; i++) shape[i] = AS_INT(shapeList->items.values[i]);
     ObjTensor* t = tensorZeros(ndim, shape);
+    push(OBJ_VAL(t));
     FREE_ARRAY(int64_t, shape, ndim);
-    return OBJ_VAL(t);
+    return pop();
 }
 
 static Value tensorOnesNative(int argc, Value* args) {
@@ -770,8 +771,9 @@ static Value tensorOnesNative(int argc, Value* args) {
     int64_t* shape = ALLOCATE(int64_t, ndim);
     for (int i = 0; i < ndim; i++) shape[i] = AS_INT(shapeList->items.values[i]);
     ObjTensor* t = tensorOnes(ndim, shape);
+    push(OBJ_VAL(t));
     FREE_ARRAY(int64_t, shape, ndim);
-    return OBJ_VAL(t);
+    return pop();
 }
 
 static Value tensorRandnNative(int argc, Value* args) {
@@ -784,8 +786,9 @@ static Value tensorRandnNative(int argc, Value* args) {
     int64_t* shape = ALLOCATE(int64_t, ndim);
     for (int i = 0; i < ndim; i++) shape[i] = AS_INT(shapeList->items.values[i]);
     ObjTensor* t = tensorRandn(ndim, shape);
+    push(OBJ_VAL(t));
     FREE_ARRAY(int64_t, shape, ndim);
-    return OBJ_VAL(t);
+    return pop();
 }
 
 static Value tensorFromListNative(int argc, Value* args) {

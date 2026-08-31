@@ -494,10 +494,17 @@ ObjGuiWindow* newGuiWindow(ObjString* title, int width, int height) {
 ObjTensor* newTensor(int ndim, const int64_t* shape) {
     ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
     tensor->ndim = ndim;
-    tensor->shape = ALLOCATE(int64_t, ndim);
-    tensor->strides = ALLOCATE(int64_t, ndim);
+    tensor->shape = NULL;
+    tensor->strides = NULL;
+    tensor->data = NULL;
+    tensor->totalElements = 0;
     tensor->onGpu = false;
     tensor->gpuPointer = NULL;
+
+    push(OBJ_VAL(tensor));
+
+    tensor->shape = ALLOCATE(int64_t, ndim);
+    tensor->strides = ALLOCATE(int64_t, ndim);
 
     int64_t total = 1;
     for (int i = 0; i < ndim; i++) {
@@ -516,6 +523,7 @@ ObjTensor* newTensor(int ndim, const int64_t* shape) {
     tensor->data = ALLOCATE(double, total > 0 ? total : 1);
     for (int64_t i = 0; i < total; i++) tensor->data[i] = 0.0;
 
+    pop();
     return tensor;
 }
 
@@ -593,6 +601,7 @@ ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
 
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
+    push(OBJ_VAL(out));
 
     // Offload to GPU parallel compute kernel
     gpuMatMul(a->data, b->data, out->data, M, K, N);
@@ -602,6 +611,7 @@ ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
         tensorToGpu(out);
     }
 
+    pop();
     return out;
 }
 
