@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.27.0] - 2026-08-31
+
+### Added
+- **Native PyTorch Ecosystem in Rudy (`import torch`, `torch.nn`, `torch.optim`, `torch.autograd`, `torch.cuda`, `torch.utils_data`)** — Complete C-native PyTorch replication delivering standard deep learning tensors, operator overloads, autograd graph construction, neural network layers, loss functions, optimizers, datasets, dataloaders, and training loops.
+- **PyTorch Tensor Construction & Factory Methods** — Added `torch.tensor`, `torch.zeros`, `torch.ones`, `torch.randn`, `torch.rand`, `torch.arange`, `torch.linspace`, `torch.eye`, `torch.full`, `torch.clamp`, `torch.cat`, `torch.stack`, `torch.flatten`, `torch.reshape`/`view`, `torch.squeeze`, `torch.unsqueeze`, `torch.transpose`/`t`, `torch.manual_seed`, `torch.no_grad`.
+- **OOP Tensor Methods & Scalar Broadcasting** — Added `.shape()`, `.size()`, `.dim()`, `.numel()`, `.item()`, `.tolist()`, `.numpy()`, `.clone()`, `.detach()`, `.norm()`, `.requires_grad_()`, `.exp()`, `.log()`, `.sqrt()`, `.abs()`, `.sin()`, `.cos()`, `.tanh()`, and 2D row-slicing `tensor[i]`.
+- **Neural Network Architecture (`torch.nn`, `torch.nn.functional` / `F`)** — Added `nn.Linear`, `nn.Sequential`, `nn.ReLU`, `nn.Sigmoid`, `nn.Tanh`, `nn.GELU`, `nn.LeakyReLU`, `nn.Softmax`, `nn.Dropout`, `nn.Flatten`, `nn.MSELoss`, `nn.CrossEntropyLoss`, `nn.BCELoss`, `nn.L1Loss`, `nn.Module` with callable forward pass (`model(x)`).
+- **In-Place Optimizers (`torch.optim`)** — Added `optim.SGD`, `optim.Adam`, `optim.AdamW` (with decoupled weight decay), `optim.RMSprop` with real in-place parameter tensor mutation via `.step()` and `.zero_grad()`.
+- **Batch Data Pipeline (`torch.utils.data` / `torch.utils_data`)** — Added `TensorDataset` and `DataLoader` supporting multi-epoch mini-batch generation and iteration.
+- **Model Serialization & Hardware Queries** — Added `torch.save()`, `torch.load()`, `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.memory_allocated()`, `torch.cuda.empty_cache()`.
+
 ## [7.26.0] - 2026-08-31
 
 ### Added

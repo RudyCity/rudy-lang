@@ -1,0 +1,136 @@
+# ==============================================================================
+# Float32 Baseline Neural Network Training Engine in Pure Rudy
+# Model Perbandingan: Full Precision Linear Layer vs 1-Bit BitLinear
+# ==============================================================================
+import tensor
+import math
+import random
+
+# 1. Kelas Linear Full Precision Float32
+class LinearFloat32:
+    def __init__(self, in_features, out_features, batch_size):
+        self.in_features = in_features
+        self.out_features = out_features
+        self.batch_size = batch_size
+        
+        # Inisialisasi bobot He/Xavier Normal
+        init_scale = math.sqrt(2.0 / in_features)
+        w_rows = []
+        for r in range(in_features):
+            row = []
+            for c in range(out_features):
+                row.append((random.random() * 2.0 - 1.0) * init_scale)
+            w_rows.append(row)
+            
+        self.weight = tensor.from_list(w_rows)
+        self.bias = tensor.zeros([batch_size, out_features])
+        
+        # Momentum buffer (Float32)
+        self.m_w = tensor.zeros([in_features, out_features])
+        self.m_b = tensor.zeros([batch_size, out_features])
+        
+    def forward(self, x):
+        # Forward pass kontinu langsung: Y = X @ W + Bias
+        out = (x @ self.weight) + self.bias
+        return out
+        
+    def update_parameters(self, w_grad, out_grad, lr, momentum):
+        # Update gradien SGD with Momentum kontinu standar
+        total_w = self.in_features * self.out_features
+        for i in range(total_w):
+            g = w_grad[i]
+            v = momentum * self.m_w[i] + lr * g
+            self.m_w[i] = v
+            self.weight[i] = self.weight[i] - v
+            
+        total_b = self.batch_size * self.out_features
+        for i in range(total_b):
+            g = out_grad[i]
+            v = momentum * self.m_b[i] + lr * g
+            self.m_b[i] = v
+            self.bias[i] = self.bias[i] - v
+
+def train_and_evaluate_float32():
+    print("=================================================================")
+    print("  FLOAT32 BASELINE NEURAL NETWORK TRAINING ENGINE (PURE RUDY)")
+    print("  Arsitektur: Full Precision Linear Layer (FP32 Continous)")
+    print("=================================================================\n")
+
+    # Dataset Sintetis yang Identik
+    print("[1] Dataset Pelatihan (Identik dengan 1-Bit):")
+    X_train = tensor.from_list([
+        [1.0, 0.5, -0.2, 0.8],
+        [-0.5, 1.2, 0.4, -0.9],
+        [0.2, -0.8, 1.5, 0.1],
+        [-1.0, -0.4, 0.7, 1.1]
+    ])
+
+    Y_target = tensor.from_list([
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 0.0],
+        [0.0, 1.0]
+    ])
+    print("Input Tensor X Shape :", X_train.shape())
+    print("Target Tensor Y Shape:", Y_target.shape())
+
+    print("\n[2] Inisialisasi Layer Linear Float32 (4 -> 2, Batch=4):")
+    layer = LinearFloat32(4, 2, 4)
+    print("Float32 Weights Shape:", layer.weight.shape())
+    print("Bias Tensor Shape    :", layer.bias.shape())
+
+    print("\n[3] Training Loop (Float32 Standard Backpropagation)...")
+    epochs = 40
+    lr = 0.08
+    momentum = 0.8
+
+    for epoch in range(1, epochs + 1):
+        # 1. Forward Pass
+        preds = layer.forward(X_train)
+        
+        # 2. MSE Loss
+        diff = preds - Y_target
+        loss = (diff * diff).mean()
+        
+        # 3. Analytic Gradient: dL/dY = (preds - Y_target) * 0.25
+        grad_list = []
+        for r in range(4):
+            row_g = []
+            for c in range(2):
+                idx = r * 2 + c
+                row_g.append((preds[idx] - Y_target[idx]) * 0.25)
+            grad_list.append(row_g)
+        out_grad = tensor.from_list(grad_list)
+        
+        # 4. dL/dW = X^T @ out_grad
+        w_grad = X_train.transpose() @ out_grad
+        
+        # 5. Parameter Update
+        layer.update_parameters(w_grad, out_grad, lr, momentum)
+        
+        if epoch == 1 or epoch % 5 == 0:
+            # Hitung statistik bobot float32
+            total_w = 4 * 2
+            sum_val = 0.0
+            for i in range(total_w):
+                sum_val = sum_val + abs(layer.weight[i])
+            mean_w = sum_val / total_w
+            print("Epoch", epoch, "| Loss:", round(loss, 6), "| Mean Abs Weight:", round(mean_w, 4), "| Precision: FP32")
+
+    print("\n[4] Evaluasi Prediksi Pasca Pelatihan (Float32):")
+    final_preds = layer.forward(X_train)
+    for s in range(4):
+        p0 = final_preds[s * 2 + 0]
+        p1 = final_preds[s * 2 + 1]
+        t0 = Y_target[s * 2 + 0]
+        t1 = Y_target[s * 2 + 1]
+        print("Sample", s + 1, "| Pred:", [round(p0, 3), round(p1, 3)], "| Target:", [t0, t1])
+
+    print("\n[5] Ringkasan Profil Bobot Float32:")
+    total_w = 4 * 2
+    fp_bytes = total_w * 4
+    print("Full-Precision Float32 Memory:", fp_bytes, "bytes")
+    print("Sparsity Nilai Bobot (0s)    : 0.0 % (Semua bobot kontinu kontinyu)")
+    print("\nPelatihan Baseline Float32 di Pure Rudy Berhasil 100%!")
+
+train_and_evaluate_float32()

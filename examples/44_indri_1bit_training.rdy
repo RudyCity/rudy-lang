@@ -1,0 +1,177 @@
+# ==============================================================================
+# Indri 1-Bit LLM Neural Training Engine in Pure Rudy (Approach C)
+# Implementasi Quantization-Aware Training (QAT) dengan STE (Straight-Through Estimator)
+# ==============================================================================
+import tensor
+import math
+import random
+
+# 1. Helper Fungsi Kuantisasi 1-Bit Ternary
+def quantize_ternary_1bit(w_tensor):
+    shape = w_tensor.shape()
+    rows = shape[0]
+    cols = shape[1]
+    total = rows * cols
+    
+    sum_abs = 0.0
+    for i in range(total):
+        sum_abs = sum_abs + abs(w_tensor[i])
+    gamma = (sum_abs / total) + 0.000001
+    
+    w_q_list = []
+    neg_ones = 0
+    zeros = 0
+    pos_ones = 0
+    
+    for r in range(rows):
+        row_vals = []
+        for c in range(cols):
+            idx = r * cols + c
+            scaled = w_tensor[idx] / gamma
+            if scaled > 1.0:
+                scaled = 1.0
+            if scaled < -1.0:
+                scaled = -1.0
+                
+            q_val = round(scaled)
+            if q_val < -0.5:
+                neg_ones = neg_ones + 1
+            elif q_val > 0.5:
+                pos_ones = pos_ones + 1
+            else:
+                zeros = zeros + 1
+                
+            row_vals.append(q_val * gamma)
+        w_q_list.append(row_vals)
+        
+    w_q_tensor = tensor.from_list(w_q_list)
+    stats = {
+        "gamma": gamma,
+        "neg_ones": neg_ones,
+        "zeros": zeros,
+        "pos_ones": pos_ones,
+        "total": total,
+        "sparsity": (zeros * 100.0) / total
+    }
+    return [w_q_tensor, stats]
+
+# 2. Kelas BitLinear 1-Bit di Rudy
+class BitLinear1Bit:
+    def __init__(self, in_features, out_features, batch_size):
+        self.in_features = in_features
+        self.out_features = out_features
+        self.batch_size = batch_size
+        
+        init_scale = math.sqrt(2.0 / in_features)
+        w_rows = []
+        for r in range(in_features):
+            row = []
+            for c in range(out_features):
+                row.append((random.random() * 2.0 - 1.0) * init_scale)
+            w_rows.append(row)
+            
+        self.weight = tensor.from_list(w_rows)
+        self.bias = tensor.zeros([batch_size, out_features])
+        
+        self.m_w = tensor.zeros([in_features, out_features])
+        self.m_b = tensor.zeros([batch_size, out_features])
+        self.last_stats = None
+        
+    def forward(self, x):
+        q_res = quantize_ternary_1bit(self.weight)
+        w_quant = q_res[0]
+        self.last_stats = q_res[1]
+        out = (x @ w_quant) + self.bias
+        return out
+        
+    def update_parameters(self, w_grad, out_grad, lr, momentum):
+        total_w = self.in_features * self.out_features
+        for i in range(total_w):
+            g = w_grad[i]
+            v = momentum * self.m_w[i] + lr * g
+            self.m_w[i] = v
+            self.weight[i] = self.weight[i] - v
+            
+        total_b = self.batch_size * self.out_features
+        for i in range(total_b):
+            g = out_grad[i]
+            v = momentum * self.m_b[i] + lr * g
+            self.m_b[i] = v
+            self.bias[i] = self.bias[i] - v
+
+def train_and_evaluate():
+    print("=== Indri 1-Bit Neural Network Training Engine in Pure Rudy ===")
+    print("Arsitektur: BitLinear Ternary {-1, 0, +1} (BitNet b1.58 Style)\n")
+
+    # Dataset Sintetis (4 sampel, 4 fitur, 2 target kelas)
+    print("[1] Dataset Pelatihan:")
+    X_train = tensor.from_list([
+        [1.0, 0.5, -0.2, 0.8],
+        [-0.5, 1.2, 0.4, -0.9],
+        [0.2, -0.8, 1.5, 0.1],
+        [-1.0, -0.4, 0.7, 1.1]
+    ])
+
+    Y_target = tensor.from_list([
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 0.0],
+        [0.0, 1.0]
+    ])
+    print("Input Tensor X Shape:", X_train.shape())
+    print("Target Tensor Y Shape:", Y_target.shape())
+
+    print("\n[2] Inisialisasi Layer BitLinear 1-Bit (4 -> 2, Batch=4):")
+    layer = BitLinear1Bit(4, 2, 4)
+    print("Master Latent Weights:", layer.weight.shape())
+    print("Bias Tensor          :", layer.bias.shape())
+
+    print("\n[3] Training Loop (QAT + STE)...")
+    epochs = 40
+    lr = 0.08
+    momentum = 0.8
+
+    for epoch in range(1, epochs + 1):
+        preds = layer.forward(X_train)
+        diff = preds - Y_target
+        loss = (diff * diff).mean()
+        
+        # STE Backward Gradient: dL/dY = (preds - Y_target) * 0.5
+        grad_list = []
+        for r in range(4):
+            row_g = []
+            for c in range(2):
+                idx = r * 2 + c
+                row_g.append((preds[idx] - Y_target[idx]) * 0.25)
+            grad_list.append(row_g)
+        out_grad = tensor.from_list(grad_list)
+        
+        # dL/dW = X^T @ out_grad (Straight-Through Estimator ke Master Latent Weight)
+        w_grad = X_train.transpose() @ out_grad
+        
+        layer.update_parameters(w_grad, out_grad, lr, momentum)
+        
+        if epoch == 1 or epoch % 5 == 0:
+            st = layer.last_stats
+            print("Epoch", epoch, "| Loss:", round(loss, 6), "| Gamma:", round(st["gamma"], 4), "| Sparsity:", round(st["sparsity"], 1), "%")
+
+    print("\n[4] Evaluasi Prediksi Pasca Pelatihan:")
+    final_preds = layer.forward(X_train)
+    for s in range(4):
+        p0 = final_preds[s * 2 + 0]
+        p1 = final_preds[s * 2 + 1]
+        t0 = Y_target[s * 2 + 0]
+        t1 = Y_target[s * 2 + 1]
+        print("Sample", s + 1, "| Pred:", [round(p0, 3), round(p1, 3)], "| Target:", [t0, t1])
+
+    print("\n[5] Ringkasan Efisiensi 1-Bit:")
+    st = layer.last_stats
+    total_w = st["total"]
+    fp_bytes = total_w * 4
+    b1_bytes = math.ceil((total_w * 2) / 8.0)
+    print("Full-Precision Float32 :", fp_bytes, "bytes")
+    print("Packed 1-Bit Ternary   :", b1_bytes, "bytes")
+    print("Memory Reduction Factor:", (fp_bytes / b1_bytes), "x lebih hemat")
+    print("\nPelatihan Indri 1-Bit QAT di Pure Rudy Berhasil!")
+
+train_and_evaluate()

@@ -6,6 +6,8 @@
 #include "rudy/jit.h"
 #include "rudy/js_engine.h"
 #include "rudy/flutter_engine.h"
+#include "rudy/autograd.h"
+#include "rudy/nn.h"
 #include <stdarg.h>
 
 #ifdef _WIN32
@@ -268,6 +270,34 @@ static bool callValue(Value callee, int argCount) {
                 vm.stackTop -= argCount + 1;
                 push(result);
                 return true;
+            }
+            case OBJ_DICT: {
+                ObjDict* d = AS_DICT(callee);
+                Value typeVal;
+                if (dictGet(d, OBJ_VAL(copyString("type", 4)), &typeVal) && IS_STRING(typeVal)) {
+                    Value result = nnForwardDict(d, argCount, vm.stackTop - argCount);
+                    vm.stackTop -= argCount + 1;
+                    push(result);
+                    return true;
+                }
+                Value forwardVal;
+                if (dictGet(d, OBJ_VAL(copyString("forward", 7)), &forwardVal)) {
+                    return callValue(forwardVal, argCount);
+                }
+                break;
+            }
+            case OBJ_INSTANCE: {
+                ObjInstance* inst = AS_INSTANCE(callee);
+                Value callMethod;
+                if (tableGet(&inst->klass->methods, copyString("__call__", 8), &callMethod)) {
+                    vm.stackTop[-argCount - 1] = callee;
+                    return vmCall(AS_CLOSURE(callMethod), argCount);
+                }
+                if (tableGet(&inst->klass->methods, copyString("forward", 7), &callMethod)) {
+                    vm.stackTop[-argCount - 1] = callee;
+                    return vmCall(AS_CLOSURE(callMethod), argCount);
+                }
+                break;
             }
             default:
                 break;
@@ -641,8 +671,16 @@ InterpretResult run(void) {
                     for (int i = 0; i < listB->items.count; i++) listAppend(res, listB->items.values[i]);
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
                     pop(); pop();
-                    ObjTensor* res = tensorAdd(AS_TENSOR(a), AS_TENSOR(b));
+                    ObjTensor* res = autogradAdd(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
+                } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarAdd(AS_TENSOR(a), AS_NUMBER(b), false);
+                    push(OBJ_VAL(res));
+                } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarAdd(AS_TENSOR(b), AS_NUMBER(a), true);
                     push(OBJ_VAL(res));
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for +.");
@@ -660,8 +698,16 @@ InterpretResult run(void) {
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b));
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
                     pop(); pop();
-                    ObjTensor* res = tensorSubtract(AS_TENSOR(a), AS_TENSOR(b));
+                    ObjTensor* res = autogradSub(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
+                } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarSub(AS_TENSOR(a), AS_NUMBER(b), false);
+                    push(OBJ_VAL(res));
+                } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarSub(AS_TENSOR(b), AS_NUMBER(a), true);
                     push(OBJ_VAL(res));
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for -.");
@@ -692,8 +738,16 @@ InterpretResult run(void) {
                     }
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
                     pop(); pop();
-                    ObjTensor* res = tensorMultiply(AS_TENSOR(a), AS_TENSOR(b));
+                    ObjTensor* res = autogradMul(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
+                } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarMul(AS_TENSOR(a), AS_NUMBER(b));
+                    push(OBJ_VAL(res));
+                } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarMul(AS_TENSOR(b), AS_NUMBER(a));
                     push(OBJ_VAL(res));
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for *.");
@@ -712,8 +766,16 @@ InterpretResult run(void) {
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) / numB);
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
                     pop(); pop();
-                    ObjTensor* res = tensorDivide(AS_TENSOR(a), AS_TENSOR(b));
+                    ObjTensor* res = autogradDiv(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    push(OBJ_VAL(res));
+                } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarDiv(AS_TENSOR(a), AS_NUMBER(b), false);
+                    push(OBJ_VAL(res));
+                } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+                    pop(); pop();
+                    ObjTensor* res = autogradScalarDiv(AS_TENSOR(b), AS_NUMBER(a), true);
                     push(OBJ_VAL(res));
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for /.");
@@ -758,6 +820,9 @@ InterpretResult run(void) {
                     push(INT_VAL(res));
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
                     push(FLOAT_VAL(pow(AS_NUMBER(a), AS_NUMBER(b))));
+                } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+                    ObjTensor* res = autogradPow(AS_TENSOR(a), AS_NUMBER(b));
+                    push(OBJ_VAL(res));
                 } else {
                     runtimeError("Unsupported operand type(s) for **.");
                     return INTERPRET_RUNTIME_ERROR;
@@ -769,7 +834,7 @@ InterpretResult run(void) {
                 Value b = pop();
                 Value a = pop();
                 if (IS_TENSOR(a) && IS_TENSOR(b)) {
-                    ObjTensor* res = tensorMatmul(AS_TENSOR(a), AS_TENSOR(b));
+                    ObjTensor* res = autogradMatMul(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) return INTERPRET_RUNTIME_ERROR;
                     push(OBJ_VAL(res));
                 } else {
@@ -791,8 +856,11 @@ InterpretResult run(void) {
                 } else if (IS_FLOAT(val)) {
                     pop();
                     push(FLOAT_VAL(-AS_FLOAT(val)));
+                } else if (IS_TENSOR(val)) {
+                    pop();
+                    push(OBJ_VAL(autogradNeg(AS_TENSOR(val))));
                 } else {
-                    runtimeError("Operand must be a number.");
+                    runtimeError("Operand must be a number or tensor.");
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 break;
@@ -1169,12 +1237,12 @@ InterpretResult run(void) {
                 push(receiver);
 
                 if (IS_LIST(receiver)) {
-                    if (!IS_INT(indexVal)) {
+                    if (!IS_NUMBER(indexVal)) {
                         runtimeError("List indices must be integers.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     ObjList* list = AS_LIST(receiver);
-                    int64_t idx = AS_INT(indexVal);
+                    int64_t idx = (int64_t)AS_NUMBER(indexVal);
                     if (idx < 0) idx += list->items.count;
 
                     if (idx < 0 || idx >= list->items.count) {
@@ -1184,12 +1252,12 @@ InterpretResult run(void) {
                     }
                     *(vm.stackTop - 1) = list->items.values[idx];
                 } else if (IS_STRING(receiver)) {
-                    if (!IS_INT(indexVal)) {
+                    if (!IS_NUMBER(indexVal)) {
                         runtimeError("String indices must be integers.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     ObjString* str = AS_STRING(receiver);
-                    int64_t idx = AS_INT(indexVal);
+                    int64_t idx = (int64_t)AS_NUMBER(indexVal);
                     if (idx < 0) idx += str->length;
 
                     if (idx < 0 || idx >= str->length) {
@@ -1202,8 +1270,8 @@ InterpretResult run(void) {
                     Value outVal;
                     // M3 fix: dict[INT] returns the Nth key — enables `for k in mydict:`
                     // Non-integer indices still perform normal key lookup.
-                    if (IS_INT(indexVal)) {
-                        int64_t nth = AS_INT(indexVal);
+                    if (IS_NUMBER(indexVal)) {
+                        int64_t nth = (int64_t)AS_NUMBER(indexVal);
                         int64_t pos = 0;
                         bool found = false;
                         for (int di = 0; di < dict->capacity; di++) {
@@ -1230,13 +1298,33 @@ InterpretResult run(void) {
                     }
                 } else if (IS_TENSOR(receiver)) {
                     ObjTensor* t = AS_TENSOR(receiver);
-                    int64_t idx = AS_INT(indexVal);
-                    if (idx < 0) idx += t->totalElements;
-                    if (idx < 0 || idx >= t->totalElements) {
-                        runtimeError("IndexError: tensor index out of bounds.");
+                    if (!IS_NUMBER(indexVal)) {
+                        runtimeError("Tensor indices must be integers.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
-                    *(vm.stackTop - 1) = FLOAT_VAL(t->data[idx]);
+                    int64_t idx = (int64_t)AS_NUMBER(indexVal);
+                    if (t->ndim == 2) {
+                        int64_t rows = t->shape[0];
+                        int64_t cols = t->shape[1];
+                        if (idx < 0) idx += rows;
+                        if (idx < 0 || idx >= rows) {
+                            runtimeError("IndexError: tensor row index %lld out of range [0, %lld).",
+                                         (long long)idx, (long long)rows);
+                            return INTERPRET_RUNTIME_ERROR;
+                        }
+                        int64_t rowShape[] = {cols};
+                        ObjTensor* rowT = newTensor(1, rowShape);
+                        memcpy(rowT->data, t->data + (idx * cols), sizeof(double) * (size_t)cols);
+                        rowT->requiresGrad = t->requiresGrad;
+                        *(vm.stackTop - 1) = OBJ_VAL(rowT);
+                    } else {
+                        if (idx < 0) idx += t->totalElements;
+                        if (idx < 0 || idx >= t->totalElements) {
+                            runtimeError("IndexError: tensor index out of bounds.");
+                            return INTERPRET_RUNTIME_ERROR;
+                        }
+                        *(vm.stackTop - 1) = FLOAT_VAL(t->data[idx]);
+                    }
                 } else {
                     runtimeError("Object is not subscriptable.");
                     return INTERPRET_RUNTIME_ERROR;
@@ -1261,12 +1349,12 @@ InterpretResult run(void) {
                 push(receiver);
 
                 if (IS_LIST(receiver)) {
-                    if (!IS_INT(indexVal)) {
+                    if (!IS_NUMBER(indexVal)) {
                         runtimeError("List indices must be integers.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
                     ObjList* list = AS_LIST(receiver);
-                    int64_t idx = AS_INT(indexVal);
+                    int64_t idx = (int64_t)AS_NUMBER(indexVal);
                     if (idx < 0) idx += list->items.count;
 
                     if (idx < 0 || idx >= list->items.count) {
@@ -1280,7 +1368,7 @@ InterpretResult run(void) {
                     dictSet(dict, indexVal, value);
                 } else if (IS_TENSOR(receiver)) {
                     ObjTensor* t = AS_TENSOR(receiver);
-                    if (!IS_INT(indexVal)) {
+                    if (!IS_NUMBER(indexVal)) {
                         runtimeError("Tensor indices must be integers.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
@@ -1288,7 +1376,7 @@ InterpretResult run(void) {
                         runtimeError("Only numbers can be assigned to tensor elements.");
                         return INTERPRET_RUNTIME_ERROR;
                     }
-                    int64_t idx = AS_INT(indexVal);
+                    int64_t idx = (int64_t)AS_NUMBER(indexVal);
                     if (idx < 0) idx += t->totalElements;
                     if (idx < 0 || idx >= t->totalElements) {
                         runtimeError("IndexError: tensor index %lld out of range [0, %lld).",

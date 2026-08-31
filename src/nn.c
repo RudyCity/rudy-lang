@@ -55,11 +55,22 @@ Value nnLinearNative(int argCount, Value* args) {
 }
 
 Value nnSequentialNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        runtimeError("nn.Sequential(layers_list) requires a list of layers.");
+    if (argCount < 1) {
+        runtimeError("nn.Sequential requires at least one layer.");
         return NONE_VAL;
     }
-    ObjList* layers = AS_LIST(args[0]);
+    ObjList* layers = NULL;
+    if (argCount == 1 && IS_LIST(args[0])) {
+        layers = AS_LIST(args[0]);
+    } else {
+        layers = newList();
+        push(OBJ_VAL(layers));
+        for (int i = 0; i < argCount; i++) {
+            listAppend(layers, args[i]);
+        }
+        pop();
+    }
+
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sequential")));
@@ -141,8 +152,70 @@ Value nnSoftmaxNative(int argCount, Value* args) {
     return args[0];
 }
 
+Value nnGELUNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("GELU")));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        return OBJ_VAL(autogradGELU(AS_TENSOR(args[0])));
+    }
+    double x = AS_NUMBER(args[0]);
+    return FLOAT_VAL(0.5 * x * (1.0 + tanh(0.7978845608 * (x + 0.044715 * x * x * x))));
+}
+
+Value nnLeReLUNative(int argCount, Value* args) {
+    double slope = 0.01;
+    if (argCount >= 1 && IS_NUMBER(args[0])) slope = AS_NUMBER(args[0]);
+    if (argCount == 0 || (argCount == 1 && IS_NUMBER(args[0]))) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("LeakyReLU")));
+        dictSet(d, OBJ_VAL(keyStr("slope")), FLOAT_VAL(slope));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        if (argCount >= 2 && IS_NUMBER(args[1])) slope = AS_NUMBER(args[1]);
+        return OBJ_VAL(autogradLeakyReLU(AS_TENSOR(args[0]), slope));
+    }
+    double x = AS_NUMBER(args[0]);
+    return FLOAT_VAL(x > 0.0 ? x : x * slope);
+}
+
+Value nnDropoutNative(int argCount, Value* args) {
+    double p = 0.5;
+    if (argCount >= 1 && IS_NUMBER(args[0])) p = AS_NUMBER(args[0]);
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Dropout")));
+    dictSet(d, OBJ_VAL(keyStr("p")), FLOAT_VAL(p));
+    return pop();
+}
+
+Value nnFlattenNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Flatten")));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        int startDim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1;
+        return OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), startDim));
+    }
+    return args[0];
+}
+
 Value nnMSELossNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+    if (argCount < 2) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MSELoss")));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
         runtimeError("nn.mse_loss(pred, target) requires 2 tensors.");
         return NONE_VAL;
     }
@@ -150,11 +223,54 @@ Value nnMSELossNative(int argCount, Value* args) {
 }
 
 Value nnCrossEntropyLossNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+    if (argCount < 2) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CrossEntropyLoss")));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
         runtimeError("nn.cross_entropy(pred, target) requires 2 tensors.");
         return NONE_VAL;
     }
     return OBJ_VAL(autogradCrossEntropyLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+}
+
+Value nnBCELossNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("BCELoss")));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("nn.bce_loss(pred, target) requires 2 tensors.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(autogradBCELoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+}
+
+Value nnL1LossNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("L1Loss")));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("nn.l1_loss(pred, target) requires 2 tensors.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(autogradL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+}
+
+Value nnModuleNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Module")));
+    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(newList()));
+    return pop();
 }
 
 Value optimSGDNative(int argCount, Value* args) {
@@ -165,6 +281,7 @@ Value optimSGDNative(int argCount, Value* args) {
     ObjList* params = AS_LIST(args[0]);
     double lr = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.01;
     double momentum = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.0;
+    double weight_decay = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
@@ -172,6 +289,7 @@ Value optimSGDNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(params));
     dictSet(d, OBJ_VAL(keyStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(keyStr("momentum")), FLOAT_VAL(momentum));
+    dictSet(d, OBJ_VAL(keyStr("weight_decay")), FLOAT_VAL(weight_decay));
     return pop();
 }
 
@@ -185,6 +303,7 @@ Value optimAdamNative(int argCount, Value* args) {
     double b1 = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.9;
     double b2 = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.999;
     double eps = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 1e-8;
+    double weight_decay = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) : 0.0;
 
     ObjList* mList = newList();
     push(OBJ_VAL(mList));
@@ -207,6 +326,7 @@ Value optimAdamNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("beta1")), FLOAT_VAL(b1));
     dictSet(d, OBJ_VAL(keyStr("beta2")), FLOAT_VAL(b2));
     dictSet(d, OBJ_VAL(keyStr("eps")), FLOAT_VAL(eps));
+    dictSet(d, OBJ_VAL(keyStr("weight_decay")), FLOAT_VAL(weight_decay));
     dictSet(d, OBJ_VAL(keyStr("step_count")), INT_VAL(0));
     dictSet(d, OBJ_VAL(keyStr("m")), OBJ_VAL(mList));
     dictSet(d, OBJ_VAL(keyStr("v")), OBJ_VAL(vList));
@@ -215,4 +335,268 @@ Value optimAdamNative(int argCount, Value* args) {
     pop();
     pop();
     return OBJ_VAL(d);
+}
+
+Value optimAdamWNative(int argCount, Value* args) {
+    Value res = optimAdamNative(argCount, args);
+    if (IS_DICT(res)) {
+        ObjDict* d = AS_DICT(res);
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("AdamW")));
+        if (argCount < 6) {
+            dictSet(d, OBJ_VAL(keyStr("weight_decay")), FLOAT_VAL(0.01));
+        }
+    }
+    return res;
+}
+
+Value optimRMSpropNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("optim.RMSprop(params, lr) requires a list of parameters.");
+        return NONE_VAL;
+    }
+    ObjList* params = AS_LIST(args[0]);
+    double lr = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.01;
+    double alpha = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.99;
+    double eps = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 1e-8;
+
+    ObjList* vList = newList();
+    push(OBJ_VAL(vList));
+
+    for (int i = 0; i < params->items.count; i++) {
+        if (IS_TENSOR(params->items.values[i])) {
+            ObjTensor* p = AS_TENSOR(params->items.values[i]);
+            listAppend(vList, OBJ_VAL(tensorZeros(p->ndim, p->shape)));
+        }
+    }
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("RMSprop")));
+    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(params));
+    dictSet(d, OBJ_VAL(keyStr("lr")), FLOAT_VAL(lr));
+    dictSet(d, OBJ_VAL(keyStr("alpha")), FLOAT_VAL(alpha));
+    dictSet(d, OBJ_VAL(keyStr("eps")), FLOAT_VAL(eps));
+    dictSet(d, OBJ_VAL(keyStr("v")), OBJ_VAL(vList));
+
+    pop();
+    pop();
+    return OBJ_VAL(d);
+}
+
+Value optimStepNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("optimizer.step() requires an optimizer dictionary.");
+        return NONE_VAL;
+    }
+    ObjDict* opt = AS_DICT(args[0]);
+    Value typeVal;
+    if (!dictGet(opt, OBJ_VAL(keyStr("type")), &typeVal) || !IS_STRING(typeVal)) {
+        return NONE_VAL;
+    }
+    const char* typeStr = AS_CSTRING(typeVal);
+
+    Value paramsVal;
+    if (!dictGet(opt, OBJ_VAL(keyStr("parameters")), &paramsVal) || !IS_LIST(paramsVal)) {
+        return NONE_VAL;
+    }
+    ObjList* params = AS_LIST(paramsVal);
+
+    Value lrVal;
+    double lr = dictGet(opt, OBJ_VAL(keyStr("lr")), &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : 0.001;
+
+    if (strcmp(typeStr, "SGD") == 0) {
+        Value momVal;
+        double momentum = dictGet(opt, OBJ_VAL(keyStr("momentum")), &momVal) && IS_NUMBER(momVal) ? AS_NUMBER(momVal) : 0.0;
+        (void)momentum;
+        for (int i = 0; i < params->items.count; i++) {
+            if (IS_TENSOR(params->items.values[i])) {
+                ObjTensor* p = AS_TENSOR(params->items.values[i]);
+                if (p->grad != NULL) {
+                    for (int64_t k = 0; k < p->totalElements; k++) {
+                        p->data[k] -= lr * p->grad->data[k];
+                    }
+                }
+            }
+        }
+    } else if (strcmp(typeStr, "Adam") == 0 || strcmp(typeStr, "AdamW") == 0) {
+        bool isAdamW = strcmp(typeStr, "AdamW") == 0;
+        Value b1Val, b2Val, epsVal, wdVal, stepVal, mVal, vVal;
+        double b1 = dictGet(opt, OBJ_VAL(keyStr("beta1")), &b1Val) && IS_NUMBER(b1Val) ? AS_NUMBER(b1Val) : 0.9;
+        double b2 = dictGet(opt, OBJ_VAL(keyStr("beta2")), &b2Val) && IS_NUMBER(b2Val) ? AS_NUMBER(b2Val) : 0.999;
+        double eps = dictGet(opt, OBJ_VAL(keyStr("eps")), &epsVal) && IS_NUMBER(epsVal) ? AS_NUMBER(epsVal) : 1e-8;
+        double weight_decay = dictGet(opt, OBJ_VAL(keyStr("weight_decay")), &wdVal) && IS_NUMBER(wdVal) ? AS_NUMBER(wdVal) : 0.0;
+        int64_t stepCount = dictGet(opt, OBJ_VAL(keyStr("step_count")), &stepVal) && IS_INT(stepVal) ? AS_INT(stepVal) : 0;
+        stepCount += 1;
+        dictSet(opt, OBJ_VAL(keyStr("step_count")), INT_VAL(stepCount));
+
+        if (dictGet(opt, OBJ_VAL(keyStr("m")), &mVal) && IS_LIST(mVal) &&
+            dictGet(opt, OBJ_VAL(keyStr("v")), &vVal) && IS_LIST(vVal)) {
+            ObjList* mList = AS_LIST(mVal);
+            ObjList* vList = AS_LIST(vVal);
+
+            double corr1 = 1.0 - pow(b1, (double)stepCount);
+            double corr2 = 1.0 - pow(b2, (double)stepCount);
+            if (corr1 < 1e-12) corr1 = 1e-12;
+            if (corr2 < 1e-12) corr2 = 1e-12;
+
+            for (int i = 0; i < params->items.count; i++) {
+                if (IS_TENSOR(params->items.values[i]) && i < mList->items.count && i < vList->items.count) {
+                    ObjTensor* p = AS_TENSOR(params->items.values[i]);
+                    ObjTensor* m = AS_TENSOR(mList->items.values[i]);
+                    ObjTensor* v = AS_TENSOR(vList->items.values[i]);
+
+                    if (p->grad != NULL) {
+                        for (int64_t k = 0; k < p->totalElements; k++) {
+                            double g = p->grad->data[k];
+                            if (isAdamW && weight_decay > 0.0) {
+                                p->data[k] -= lr * weight_decay * p->data[k];
+                            }
+                            m->data[k] = b1 * m->data[k] + (1.0 - b1) * g;
+                            v->data[k] = b2 * v->data[k] + (1.0 - b2) * g * g;
+                            double m_hat = m->data[k] / corr1;
+                            double v_hat = v->data[k] / corr2;
+                            p->data[k] -= lr * m_hat / (sqrt(v_hat) + eps);
+                        }
+                    }
+                }
+            }
+        }
+    } else if (strcmp(typeStr, "RMSprop") == 0) {
+        Value aVal, epsVal, vVal;
+        double alpha = dictGet(opt, OBJ_VAL(keyStr("alpha")), &aVal) && IS_NUMBER(aVal) ? AS_NUMBER(aVal) : 0.99;
+        double eps = dictGet(opt, OBJ_VAL(keyStr("eps")), &epsVal) && IS_NUMBER(epsVal) ? AS_NUMBER(epsVal) : 1e-8;
+        if (dictGet(opt, OBJ_VAL(keyStr("v")), &vVal) && IS_LIST(vVal)) {
+            ObjList* vList = AS_LIST(vVal);
+            for (int i = 0; i < params->items.count; i++) {
+                if (IS_TENSOR(params->items.values[i]) && i < vList->items.count) {
+                    ObjTensor* p = AS_TENSOR(params->items.values[i]);
+                    ObjTensor* v = AS_TENSOR(vList->items.values[i]);
+                    if (p->grad != NULL) {
+                        for (int64_t k = 0; k < p->totalElements; k++) {
+                            double g = p->grad->data[k];
+                            v->data[k] = alpha * v->data[k] + (1.0 - alpha) * g * g;
+                            p->data[k] -= lr * g / (sqrt(v->data[k]) + eps);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return NONE_VAL;
+}
+
+Value optimZeroGradNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("optimizer.zero_grad() requires an optimizer dictionary.");
+        return NONE_VAL;
+    }
+    ObjDict* opt = AS_DICT(args[0]);
+    Value paramsVal;
+    if (dictGet(opt, OBJ_VAL(keyStr("parameters")), &paramsVal) && IS_LIST(paramsVal)) {
+        ObjList* params = AS_LIST(paramsVal);
+        for (int i = 0; i < params->items.count; i++) {
+            if (IS_TENSOR(params->items.values[i])) {
+                autogradZeroGrad(AS_TENSOR(params->items.values[i]));
+            }
+        }
+    }
+    return NONE_VAL;
+}
+
+Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
+    if (dict == NULL || argCount < 1) return NONE_VAL;
+    Value typeVal;
+    if (!dictGet(dict, OBJ_VAL(keyStr("type")), &typeVal) || !IS_STRING(typeVal)) {
+        return NONE_VAL;
+    }
+    const char* typeName = AS_CSTRING(typeVal);
+    if (strcmp(typeName, "Linear") == 0) {
+        if (!IS_TENSOR(args[0])) {
+            runtimeError("Linear layer expects a Tensor input.");
+            return NONE_VAL;
+        }
+        ObjTensor* x = AS_TENSOR(args[0]);
+        Value wVal, bVal;
+        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) {
+            runtimeError("Linear layer missing weights.");
+            return NONE_VAL;
+        }
+        ObjTensor* w = AS_TENSOR(wVal);
+        ObjTensor* out = autogradMatMul(x, w);
+        if (out == NULL) return NONE_VAL;
+        if (dictGet(dict, OBJ_VAL(keyStr("bias")), &bVal) && IS_TENSOR(bVal)) {
+            ObjTensor* b = AS_TENSOR(bVal);
+            if (out->ndim == 2 && b->ndim == 2 && b->shape[0] == 1 && out->shape[1] == b->shape[1]) {
+                ObjTensor* biased = newTensor(out->ndim, out->shape);
+                int64_t rows = out->shape[0];
+                int64_t cols = out->shape[1];
+                for (int64_t r = 0; r < rows; r++) {
+                    for (int64_t c = 0; c < cols; c++) {
+                        biased->data[r * cols + c] = out->data[r * cols + c] + b->data[c];
+                    }
+                }
+                if (out->requiresGrad || b->requiresGrad) {
+                    biased->requiresGrad = true;
+                    biased->op = AUTOGRAD_ADD;
+                    biased->prev1 = out;
+                    biased->prev2 = b;
+                }
+                out = biased;
+            } else {
+                out = autogradAdd(out, b);
+            }
+        }
+        return OBJ_VAL(out);
+    }
+    if (strcmp(typeName, "Sequential") == 0) {
+        Value layersVal;
+        if (!dictGet(dict, OBJ_VAL(keyStr("layers")), &layersVal) || !IS_LIST(layersVal)) {
+            return args[0];
+        }
+        ObjList* layers = AS_LIST(layersVal);
+        Value cur = args[0];
+        for (int i = 0; i < layers->items.count; i++) {
+            Value layerVal = layers->items.values[i];
+            if (IS_DICT(layerVal)) {
+                cur = nnForwardDict(AS_DICT(layerVal), 1, &cur);
+            }
+        }
+        return cur;
+    }
+    if (strcmp(typeName, "ReLU") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(autogradReLU(AS_TENSOR(args[0]))) : args[0];
+    }
+    if (strcmp(typeName, "Sigmoid") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(autogradSigmoid(AS_TENSOR(args[0]))) : args[0];
+    }
+    if (strcmp(typeName, "Tanh") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(autogradTanh(AS_TENSOR(args[0]))) : args[0];
+    }
+    if (strcmp(typeName, "GELU") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(autogradGELU(AS_TENSOR(args[0]))) : args[0];
+    }
+    if (strcmp(typeName, "Softmax") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(autogradSoftmax(AS_TENSOR(args[0]), -1)) : args[0];
+    }
+    if (strcmp(typeName, "LeakyReLU") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(autogradLeakyReLU(AS_TENSOR(args[0]), 0.01)) : args[0];
+    }
+    if (strcmp(typeName, "Dropout") == 0) {
+        return args[0];
+    }
+    if (strcmp(typeName, "Flatten") == 0) {
+        return IS_TENSOR(args[0]) ? OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), 1)) : args[0];
+    }
+    if (strcmp(typeName, "MSELoss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradMSELoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if ((strcmp(typeName, "CrossEntropyLoss") == 0 || strcmp(typeName, "BCELoss") == 0) && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradCrossEntropyLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (strcmp(typeName, "L1Loss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+
+    return args[0];
 }

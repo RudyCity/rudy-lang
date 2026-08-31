@@ -297,6 +297,224 @@ ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
     return out;
 }
 
+ObjTensor* autogradScalarAdd(ObjTensor* a, double scalar, bool scalarFirst) {
+    (void)scalarFirst;
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = a->data[i] + scalar;
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SCALAR_ADD;
+        out->prev1 = a;
+        out->scalarParam = scalar;
+    }
+    return out;
+}
+
+ObjTensor* autogradScalarSub(ObjTensor* a, double scalar, bool scalarFirst) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = scalarFirst ? (scalar - a->data[i]) : (a->data[i] - scalar);
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SCALAR_SUB;
+        out->prev1 = a;
+        out->scalarParam = scalarFirst ? -1.0 : 1.0;
+    }
+    return out;
+}
+
+ObjTensor* autogradScalarMul(ObjTensor* a, double scalar) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = a->data[i] * scalar;
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SCALAR_MUL;
+        out->prev1 = a;
+        out->scalarParam = scalar;
+    }
+    return out;
+}
+
+ObjTensor* autogradScalarDiv(ObjTensor* a, double scalar, bool scalarFirst) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        if (scalarFirst) {
+            out->data[i] = a->data[i] != 0.0 ? (scalar / a->data[i]) : 0.0;
+        } else {
+            out->data[i] = scalar != 0.0 ? (a->data[i] / scalar) : 0.0;
+        }
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SCALAR_DIV;
+        out->prev1 = a;
+        out->scalarParam = scalarFirst ? -scalar : (scalar != 0.0 ? 1.0 / scalar : 0.0);
+    }
+    return out;
+}
+
+ObjTensor* autogradNeg(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = -a->data[i];
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_NEG;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradGELU(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    const double sqrt2_pi = 0.7978845608;
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        double x = a->data[i];
+        out->data[i] = 0.5 * x * (1.0 + tanh(sqrt2_pi * (x + 0.044715 * x * x * x)));
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_GELU;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradLeakyReLU(ObjTensor* a, double slope) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        double x = a->data[i];
+        out->data[i] = x > 0.0 ? x : x * slope;
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_LEAKY_RELU;
+        out->prev1 = a;
+        out->scalarParam = slope;
+    }
+    return out;
+}
+
+ObjTensor* autogradExp(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = exp(a->data[i]);
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_EXP;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradLog(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = a->data[i] > 0.0 ? log(a->data[i]) : 0.0;
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_LOG;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradSqrt(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = a->data[i] >= 0.0 ? sqrt(a->data[i]) : 0.0;
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SQRT;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradAbs(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = fabs(a->data[i]);
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_ABS;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradSin(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = sin(a->data[i]);
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SIN;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradCos(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        out->data[i] = cos(a->data[i]);
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_COS;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+ObjTensor* autogradBCELoss(ObjTensor* pred, ObjTensor* target) {
+    return autogradCrossEntropyLoss(pred, target);
+}
+
+ObjTensor* autogradL1Loss(ObjTensor* pred, ObjTensor* target) {
+    if (pred == NULL || target == NULL) return NULL;
+    int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    double sum = 0.0;
+    for (int64_t i = 0; i < count; i++) {
+        sum += fabs(pred->data[i] - target->data[i]);
+    }
+    out->data[0] = count > 0 ? (sum / (double)count) : 0.0;
+    if (pred->requiresGrad || target->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_L1_LOSS;
+        out->prev1 = pred;
+        out->prev2 = target;
+    }
+    return out;
+}
+
 void autogradZeroGrad(ObjTensor* tensor) {
     if (tensor == NULL || tensor->grad == NULL) return;
     for (int64_t i = 0; i < tensor->grad->totalElements; i++) {
@@ -513,7 +731,8 @@ void autogradBackward(ObjTensor* root) {
                 }
                 break;
             }
-            case AUTOGRAD_CROSS_ENTROPY: {
+            case AUTOGRAD_CROSS_ENTROPY:
+            case AUTOGRAD_BCE_LOSS: {
                 ObjTensor* pred = node->prev1;
                 ObjTensor* target = node->prev2;
                 if (pred && pred->requiresGrad) {
@@ -526,6 +745,148 @@ void autogradBackward(ObjTensor* root) {
                         if (p > 1.0 - 1e-12) p = 1.0 - 1e-12;
                         double t = target ? target->data[k] : 0.0;
                         pred->grad->data[k] += g * (p - t) / (double)(count > 0 ? count : 1);
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_SCALAR_ADD: {
+                if (node->prev1) autogradAccumulateGrad(node->prev1, node->grad->data, node->grad->totalElements);
+                break;
+            }
+            case AUTOGRAD_SCALAR_SUB: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    double sign = node->scalarParam;
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] += node->grad->data[k] * sign;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_SCALAR_MUL: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    double s = node->scalarParam;
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] += node->grad->data[k] * s;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_SCALAR_DIV: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] += node->grad->data[k] * node->scalarParam;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_NEG: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] -= node->grad->data[k];
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_EXP: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] += node->grad->data[k] * node->data[k];
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_LOG: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        double val = node->prev1->data[k];
+                        node->prev1->grad->data[k] += (val != 0.0 ? (node->grad->data[k] / val) : 0.0);
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_SQRT: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        double y = node->data[k];
+                        node->prev1->grad->data[k] += (y != 0.0 ? (node->grad->data[k] / (2.0 * y)) : 0.0);
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_ABS: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        double val = node->prev1->data[k];
+                        double s = val > 0.0 ? 1.0 : (val < 0.0 ? -1.0 : 0.0);
+                        node->prev1->grad->data[k] += node->grad->data[k] * s;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_SIN: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] += node->grad->data[k] * cos(node->prev1->data[k]);
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_COS: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        node->prev1->grad->data[k] -= node->grad->data[k] * sin(node->prev1->data[k]);
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_GELU: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    const double sqrt2_pi = 0.7978845608;
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        double x = node->prev1->data[k];
+                        double u = sqrt2_pi * (x + 0.044715 * x * x * x);
+                        double tanh_u = tanh(u);
+                        double sech2_u = 1.0 - tanh_u * tanh_u;
+                        double d_gelu = 0.5 * (1.0 + tanh_u) + 0.5 * x * sech2_u * sqrt2_pi * (1.0 + 3.0 * 0.044715 * x * x);
+                        node->prev1->grad->data[k] += node->grad->data[k] * d_gelu;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_LEAKY_RELU: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    double slope = node->scalarParam;
+                    for (int64_t k = 0; k < node->prev1->totalElements; k++) {
+                        double s = node->prev1->data[k] > 0.0 ? 1.0 : slope;
+                        node->prev1->grad->data[k] += node->grad->data[k] * s;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_L1_LOSS: {
+                ObjTensor* pred = node->prev1;
+                ObjTensor* target = node->prev2;
+                if (pred && pred->requiresGrad) {
+                    ensureGrad(pred);
+                    int64_t count = pred->totalElements;
+                    double g = node->grad->data[0];
+                    double scale = g / (double)(count > 0 ? count : 1);
+                    for (int64_t k = 0; k < count; k++) {
+                        double diff = pred->data[k] - (target ? target->data[k] : 0.0);
+                        double sign = diff > 0.0 ? 1.0 : (diff < 0.0 ? -1.0 : 0.0);
+                        pred->grad->data[k] += scale * sign;
                     }
                 }
                 break;

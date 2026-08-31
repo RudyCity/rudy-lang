@@ -88,6 +88,7 @@ set(RUDY_CORE_SOURCES
     src/gguf.c
     src/mobile.c
     src/webgpu.c
+    src/torch.c
 )
 
 # Main CLI executable.

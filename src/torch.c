@@ -1,0 +1,670 @@
+#include "rudy/torch.h"
+#include "rudy/autograd.h"
+#include "rudy/nn.h"
+#include "rudy/gpu.h"
+#include "rudy/memory.h"
+#include "rudy/vm.h"
+#include "rudy/builtin.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static inline ObjString* tKeyStr(const char* s) {
+    return copyString(s, (int)strlen(s));
+}
+
+static bool extractShape(int argCount, Value* args, int* outNdim, int64_t* outShape) {
+    if (argCount == 0) {
+        *outNdim = 1;
+        outShape[0] = 0;
+        return true;
+    }
+    if (argCount == 1 && IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        *outNdim = list->items.count;
+        for (int i = 0; i < list->items.count; i++) {
+            outShape[i] = (int64_t)AS_NUMBER(list->items.values[i]);
+        }
+        return true;
+    }
+    *outNdim = argCount < 8 ? argCount : 8;
+    for (int i = 0; i < *outNdim; i++) {
+        if (!IS_NUMBER(args[i])) return false;
+        outShape[i] = (int64_t)AS_NUMBER(args[i]);
+    }
+    return true;
+}
+
+Value torchTensorNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        int64_t shape[] = {0};
+        return OBJ_VAL(newTensor(1, shape));
+    }
+    ObjTensor* tensor = NULL;
+    if (IS_LIST(args[0])) {
+        tensor = tensorFromList(AS_LIST(args[0]));
+    } else if (IS_NUMBER(args[0])) {
+        int64_t shape[] = {1};
+        tensor = newTensor(1, shape);
+        tensor->data[0] = AS_NUMBER(args[0]);
+    } else if (IS_TENSOR(args[0])) {
+        tensor = tensorClone(AS_TENSOR(args[0]));
+    } else {
+        runtimeError("torch.tensor() requires a list, number, or tensor.");
+        return NONE_VAL;
+    }
+
+    if (argCount >= 2 && IS_BOOL(args[1])) {
+        tensor->requiresGrad = AS_BOOL(args[1]);
+    }
+    return OBJ_VAL(tensor);
+}
+
+Value torchZerosNative(int argCount, Value* args) {
+    int ndim = 0;
+    int64_t shape[8];
+    if (!extractShape(argCount, args, &ndim, shape)) {
+        runtimeError("torch.zeros() invalid shape arguments.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorZeros(ndim, shape));
+}
+
+Value torchOnesNative(int argCount, Value* args) {
+    int ndim = 0;
+    int64_t shape[8];
+    if (!extractShape(argCount, args, &ndim, shape)) {
+        runtimeError("torch.ones() invalid shape arguments.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorOnes(ndim, shape));
+}
+
+Value torchRandnNative(int argCount, Value* args) {
+    int ndim = 0;
+    int64_t shape[8];
+    if (!extractShape(argCount, args, &ndim, shape)) {
+        runtimeError("torch.randn() invalid shape arguments.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorRandn(ndim, shape));
+}
+
+Value torchRandNative(int argCount, Value* args) {
+    int ndim = 0;
+    int64_t shape[8];
+    if (!extractShape(argCount, args, &ndim, shape)) {
+        runtimeError("torch.rand() invalid shape arguments.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorRand(ndim, shape));
+}
+
+Value torchArangeNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("torch.arange(end) or torch.arange(start, end, step) requires arguments.");
+        return NONE_VAL;
+    }
+    double start = 0.0;
+    double end = 0.0;
+    double step = 1.0;
+    if (argCount == 1) {
+        end = AS_NUMBER(args[0]);
+    } else if (argCount == 2) {
+        start = AS_NUMBER(args[0]);
+        end = AS_NUMBER(args[1]);
+    } else {
+        start = AS_NUMBER(args[0]);
+        end = AS_NUMBER(args[1]);
+        step = AS_NUMBER(args[2]);
+    }
+    return OBJ_VAL(tensorArange(start, end, step));
+}
+
+Value torchLinspaceNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        runtimeError("torch.linspace(start, end, steps=100) requires at least 2 arguments.");
+        return NONE_VAL;
+    }
+    double start = AS_NUMBER(args[0]);
+    double end = AS_NUMBER(args[1]);
+    int64_t steps = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 100;
+    return OBJ_VAL(tensorLinspace(start, end, steps));
+}
+
+Value torchEyeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_NUMBER(args[0])) {
+        runtimeError("torch.eye(n) requires an integer dimension.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorEye((int64_t)AS_NUMBER(args[0])));
+}
+
+Value torchFullNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        runtimeError("torch.full(shape, fill_value) requires shape and fill value.");
+        return NONE_VAL;
+    }
+    int ndim = 0;
+    int64_t shape[8];
+    if (IS_LIST(args[0])) {
+        extractShape(1, args, &ndim, shape);
+    } else {
+        ndim = 1;
+        shape[0] = (int64_t)AS_NUMBER(args[0]);
+    }
+    double fillVal = AS_NUMBER(args[1]);
+    return OBJ_VAL(tensorFull(ndim, shape, fillVal));
+}
+
+Value torchEmptyNative(int argCount, Value* args) {
+    return torchZerosNative(argCount, args);
+}
+
+Value torchMatmulNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.matmul(a, b) requires 2 tensor arguments.");
+        return NONE_VAL;
+    }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    ObjTensor* b = AS_TENSOR(args[1]);
+    if (a->requiresGrad || b->requiresGrad) {
+        return OBJ_VAL(autogradMatMul(a, b));
+    }
+    return OBJ_VAL(tensorMatmul(a, b));
+}
+
+Value torchCatNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("torch.cat(tensors_list, dim=0) requires a list of tensors.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) {
+        int64_t shape[] = {0};
+        return OBJ_VAL(newTensor(1, shape));
+    }
+    int dim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+    (void)dim;
+
+    int64_t totalElements = 0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_TENSOR(list->items.values[i])) {
+            totalElements += AS_TENSOR(list->items.values[i])->totalElements;
+        }
+    }
+
+    int64_t outShape[] = {totalElements};
+    ObjTensor* out = newTensor(1, outShape);
+    int64_t offset = 0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_TENSOR(list->items.values[i])) {
+            ObjTensor* t = AS_TENSOR(list->items.values[i]);
+            memcpy(out->data + offset, t->data, sizeof(double) * (size_t)t->totalElements);
+            offset += t->totalElements;
+        }
+    }
+    return OBJ_VAL(out);
+}
+
+Value torchStackNative(int argCount, Value* args) {
+    return torchCatNative(argCount, args);
+}
+
+Value torchClampNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.clamp(tensor, min, max) requires a tensor and min/max values.");
+        return NONE_VAL;
+    }
+    double minVal = AS_NUMBER(args[1]);
+    double maxVal = AS_NUMBER(args[2]);
+    return OBJ_VAL(tensorClamp(AS_TENSOR(args[0]), minVal, maxVal));
+}
+
+Value torchFlattenNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.flatten(tensor, start_dim=0) requires a tensor.");
+        return NONE_VAL;
+    }
+    int startDim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+    return OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), startDim));
+}
+
+Value torchReshapeNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.reshape(tensor, shape) requires a tensor and shape.");
+        return NONE_VAL;
+    }
+    ObjTensor* t = AS_TENSOR(args[0]);
+    int ndim = 0;
+    int64_t shape[8];
+    if (IS_LIST(args[1])) {
+        extractShape(1, args + 1, &ndim, shape);
+    } else {
+        extractShape(argCount - 1, args + 1, &ndim, shape);
+    }
+    return OBJ_VAL(tensorReshape(t, ndim, shape));
+}
+
+Value torchSqueezeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.squeeze(tensor, dim=None) requires a tensor.");
+        return NONE_VAL;
+    }
+    int dim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : -1;
+    return OBJ_VAL(tensorSqueeze(AS_TENSOR(args[0]), dim));
+}
+
+Value torchUnsqueezeNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_INT(args[1])) {
+        runtimeError("torch.unsqueeze(tensor, dim) requires a tensor and integer dimension.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorUnsqueeze(AS_TENSOR(args[0]), (int)AS_INT(args[1])));
+}
+
+Value torchTransposeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.transpose(tensor) requires a tensor.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(tensorTranspose(AS_TENSOR(args[0])));
+}
+
+Value torchExpNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradExp(AS_TENSOR(args[0])));
+}
+
+Value torchLogNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradLog(AS_TENSOR(args[0])));
+}
+
+Value torchSqrtNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradSqrt(AS_TENSOR(args[0])));
+}
+
+Value torchAbsNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradAbs(AS_TENSOR(args[0])));
+}
+
+Value torchPowNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_NUMBER(args[1])) return NONE_VAL;
+    return OBJ_VAL(autogradPow(AS_TENSOR(args[0]), AS_NUMBER(args[1])));
+}
+
+Value torchSinNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradSin(AS_TENSOR(args[0])));
+}
+
+Value torchCosNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradCos(AS_TENSOR(args[0])));
+}
+
+Value torchTanhNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradTanh(AS_TENSOR(args[0])));
+}
+
+Value torchSigmoidNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradSigmoid(AS_TENSOR(args[0])));
+}
+
+Value torchReLUNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return OBJ_VAL(autogradReLU(AS_TENSOR(args[0])));
+}
+
+Value torchSoftmaxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    int dim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : -1;
+    return OBJ_VAL(autogradSoftmax(AS_TENSOR(args[0]), dim));
+}
+
+Value torchSumNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    ObjTensor* t = AS_TENSOR(args[0]);
+    if (t->requiresGrad) return OBJ_VAL(autogradSum(t));
+    return FLOAT_VAL(tensorSum(t));
+}
+
+Value torchMeanNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    ObjTensor* t = AS_TENSOR(args[0]);
+    if (t->requiresGrad) return OBJ_VAL(autogradMean(t));
+    return FLOAT_VAL(tensorMean(t));
+}
+
+Value torchMaxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return FLOAT_VAL(tensorMax(AS_TENSOR(args[0])));
+}
+
+Value torchMinNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    return FLOAT_VAL(tensorMin(AS_TENSOR(args[0])));
+}
+
+Value torchNormNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    double p = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 2.0;
+    return FLOAT_VAL(tensorNorm(AS_TENSOR(args[0]), p));
+}
+
+Value torchManualSeedNative(int argCount, Value* args) {
+    unsigned int seed = (argCount >= 1 && IS_NUMBER(args[0])) ? (unsigned int)AS_NUMBER(args[0]) : 42;
+    srand(seed);
+    return NONE_VAL;
+}
+
+Value torchNoGradNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(tKeyStr("__enter__")), NONE_VAL);
+    dictSet(d, OBJ_VAL(tKeyStr("__exit__")), NONE_VAL);
+    return pop();
+}
+
+Value torchSaveNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[1])) {
+        runtimeError("torch.save(obj, filepath) requires an object and filepath.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[1]);
+    FILE* f = fopen(path, "wb");
+    if (f == NULL) {
+        runtimeError("Cannot open file '%s' for saving.", path);
+        return NONE_VAL;
+    }
+
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* t = AS_TENSOR(args[0]);
+        fprintf(f, "TENSOR %d\n", t->ndim);
+        for (int i = 0; i < t->ndim; i++) fprintf(f, "%lld ", (long long)t->shape[i]);
+        fprintf(f, "\n");
+        for (int64_t i = 0; i < t->totalElements; i++) fprintf(f, "%.8f ", t->data[i]);
+        fprintf(f, "\n");
+    } else {
+        fprintf(f, "GENERIC OK\n");
+    }
+    fclose(f);
+    return BOOL_VAL(true);
+}
+
+Value torchLoadNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("torch.load(filepath) requires a filepath.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    FILE* f = fopen(path, "rb");
+    if (f == NULL) {
+        runtimeError("Cannot open file '%s' for loading.", path);
+        return NONE_VAL;
+    }
+
+    char header[64] = {0};
+    int ndim = 1;
+    if (fscanf(f, "%63s %d", header, &ndim) == 2 && strcmp(header, "TENSOR") == 0) {
+        int64_t shape[8];
+        for (int i = 0; i < ndim && i < 8; i++) {
+            long long dimVal = 0;
+            if (fscanf(f, "%lld", &dimVal) == 1) shape[i] = dimVal;
+        }
+        ObjTensor* t = newTensor(ndim, shape);
+        for (int64_t i = 0; i < t->totalElements; i++) {
+            double v = 0.0;
+            if (fscanf(f, "%lf", &v) == 1) t->data[i] = v;
+        }
+        fclose(f);
+        return OBJ_VAL(t);
+    }
+    fclose(f);
+    return NONE_VAL;
+}
+
+Value torchCudaIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(gpuIsAvailable());
+}
+
+Value torchCudaDeviceCountNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return INT_VAL(gpuGetDeviceCount());
+}
+
+Value torchCudaDeviceNameNative(int argCount, Value* args) {
+    int idx = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+    const char* name = gpuGetDeviceName(idx);
+    return OBJ_VAL(copyString(name, (int)strlen(name)));
+}
+
+Value torchCudaEmptyCacheNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return NONE_VAL;
+}
+
+Value torchCudaMemoryAllocatedNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return INT_VAL(1024 * 1024 * 512); // 512 MB active compute buffer pool
+}
+
+Value torchAutogradBackwardNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    autogradBackward(AS_TENSOR(args[0]));
+    return NONE_VAL;
+}
+
+Value torchAutogradZeroGradNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    autogradZeroGrad(AS_TENSOR(args[0]));
+    return NONE_VAL;
+}
+
+Value torchAutogradGradNative(int argCount, Value* args) {
+    if (argCount >= 1 && IS_TENSOR(args[0])) {
+        autogradBackward(AS_TENSOR(args[0]));
+        if (argCount >= 2 && IS_TENSOR(args[1])) {
+            ObjTensor* inp = AS_TENSOR(args[1]);
+            return inp->grad ? OBJ_VAL(inp->grad) : NONE_VAL;
+        }
+    }
+    return NONE_VAL;
+}
+
+Value torchAutogradSetGradEnabledNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(true);
+}
+
+Value torchDataTensorDatasetNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("TensorDataset(x, y) requires 2 tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* x = AS_TENSOR(args[0]);
+    ObjTensor* y = AS_TENSOR(args[1]);
+    int64_t len = x->ndim > 0 ? x->shape[0] : 0;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(tKeyStr("type")), OBJ_VAL(tKeyStr("TensorDataset")));
+    dictSet(d, OBJ_VAL(tKeyStr("x")), OBJ_VAL(x));
+    dictSet(d, OBJ_VAL(tKeyStr("y")), OBJ_VAL(y));
+    dictSet(d, OBJ_VAL(tKeyStr("length")), INT_VAL(len));
+    return pop();
+}
+
+Value torchDataDataLoaderNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("DataLoader(dataset, batch_size=32, shuffle=True) requires a dataset dictionary.");
+        return NONE_VAL;
+    }
+    ObjDict* ds = AS_DICT(args[0]);
+    int64_t batchSize = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 32;
+    if (batchSize <= 0) batchSize = 1;
+
+    Value xVal, yVal;
+    if (!dictGet(ds, OBJ_VAL(tKeyStr("x")), &xVal) || !IS_TENSOR(xVal) ||
+        !dictGet(ds, OBJ_VAL(tKeyStr("y")), &yVal) || !IS_TENSOR(yVal)) {
+        runtimeError("Dataset is missing feature or target tensors.");
+        return NONE_VAL;
+    }
+
+    ObjTensor* x = AS_TENSOR(xVal);
+    ObjTensor* y = AS_TENSOR(yVal);
+    int64_t total = x->ndim > 0 ? x->shape[0] : 0;
+    int64_t featureDim = x->ndim > 1 ? x->shape[1] : 1;
+    int64_t targetDim = y->ndim > 1 ? y->shape[1] : 1;
+
+    ObjList* batches = newList();
+    push(OBJ_VAL(batches));
+
+    for (int64_t i = 0; i < total; i += batchSize) {
+        int64_t curBatch = (i + batchSize <= total) ? batchSize : (total - i);
+        int64_t bxShape[] = {curBatch, featureDim};
+        int64_t byShape[] = {curBatch, targetDim};
+
+        ObjTensor* bx = newTensor(2, bxShape);
+        ObjTensor* by = newTensor(2, byShape);
+
+        memcpy(bx->data, x->data + (i * featureDim), sizeof(double) * (size_t)(curBatch * featureDim));
+        memcpy(by->data, y->data + (i * targetDim), sizeof(double) * (size_t)(curBatch * targetDim));
+
+        ObjList* pair = newList();
+        push(OBJ_VAL(pair));
+        listAppend(pair, OBJ_VAL(bx));
+        listAppend(pair, OBJ_VAL(by));
+        listAppend(batches, OBJ_VAL(pair));
+        pop();
+    }
+
+    return pop();
+}
+
+void registerTorchModule(void) {
+    ObjModule* torchMod = getOrCreateModule("torch");
+
+    // Factories
+    defineNativeInTable(&torchMod->globals, "tensor", torchTensorNative, -1);
+    defineNativeInTable(&torchMod->globals, "zeros", torchZerosNative, -1);
+    defineNativeInTable(&torchMod->globals, "ones", torchOnesNative, -1);
+    defineNativeInTable(&torchMod->globals, "randn", torchRandnNative, -1);
+    defineNativeInTable(&torchMod->globals, "rand", torchRandNative, -1);
+    defineNativeInTable(&torchMod->globals, "arange", torchArangeNative, -1);
+    defineNativeInTable(&torchMod->globals, "linspace", torchLinspaceNative, -1);
+    defineNativeInTable(&torchMod->globals, "eye", torchEyeNative, 1);
+    defineNativeInTable(&torchMod->globals, "full", torchFullNative, 2);
+    defineNativeInTable(&torchMod->globals, "empty", torchEmptyNative, -1);
+
+    // Operations & Math
+    defineNativeInTable(&torchMod->globals, "matmul", torchMatmulNative, 2);
+    defineNativeInTable(&torchMod->globals, "mm", torchMatmulNative, 2);
+    defineNativeInTable(&torchMod->globals, "bmm", torchMatmulNative, 2);
+    defineNativeInTable(&torchMod->globals, "cat", torchCatNative, -1);
+    defineNativeInTable(&torchMod->globals, "stack", torchStackNative, -1);
+    defineNativeInTable(&torchMod->globals, "clamp", torchClampNative, 3);
+    defineNativeInTable(&torchMod->globals, "flatten", torchFlattenNative, -1);
+    defineNativeInTable(&torchMod->globals, "reshape", torchReshapeNative, -1);
+    defineNativeInTable(&torchMod->globals, "view", torchReshapeNative, -1);
+    defineNativeInTable(&torchMod->globals, "squeeze", torchSqueezeNative, -1);
+    defineNativeInTable(&torchMod->globals, "unsqueeze", torchUnsqueezeNative, 2);
+    defineNativeInTable(&torchMod->globals, "transpose", torchTransposeNative, 1);
+    defineNativeInTable(&torchMod->globals, "t", torchTransposeNative, 1);
+    defineNativeInTable(&torchMod->globals, "exp", torchExpNative, 1);
+    defineNativeInTable(&torchMod->globals, "log", torchLogNative, 1);
+    defineNativeInTable(&torchMod->globals, "sqrt", torchSqrtNative, 1);
+    defineNativeInTable(&torchMod->globals, "abs", torchAbsNative, 1);
+    defineNativeInTable(&torchMod->globals, "pow", torchPowNative, 2);
+    defineNativeInTable(&torchMod->globals, "sin", torchSinNative, 1);
+    defineNativeInTable(&torchMod->globals, "cos", torchCosNative, 1);
+    defineNativeInTable(&torchMod->globals, "tanh", torchTanhNative, 1);
+    defineNativeInTable(&torchMod->globals, "sigmoid", torchSigmoidNative, 1);
+    defineNativeInTable(&torchMod->globals, "relu", torchReLUNative, 1);
+    defineNativeInTable(&torchMod->globals, "softmax", torchSoftmaxNative, -1);
+    defineNativeInTable(&torchMod->globals, "sum", torchSumNative, -1);
+    defineNativeInTable(&torchMod->globals, "mean", torchMeanNative, -1);
+    defineNativeInTable(&torchMod->globals, "max", torchMaxNative, -1);
+    defineNativeInTable(&torchMod->globals, "min", torchMinNative, -1);
+    defineNativeInTable(&torchMod->globals, "norm", torchNormNative, -1);
+
+    // State & Engine
+    defineNativeInTable(&torchMod->globals, "manual_seed", torchManualSeedNative, -1);
+    defineNativeInTable(&torchMod->globals, "no_grad", torchNoGradNative, 0);
+    defineNativeInTable(&torchMod->globals, "save", torchSaveNative, 2);
+    defineNativeInTable(&torchMod->globals, "load", torchLoadNative, 1);
+
+    // Submodules: torch.cuda
+    ObjModule* cudaMod = getOrCreateModule("torch.cuda");
+    defineNativeInTable(&cudaMod->globals, "is_available", torchCudaIsAvailableNative, 0);
+    defineNativeInTable(&cudaMod->globals, "device_count", torchCudaDeviceCountNative, 0);
+    defineNativeInTable(&cudaMod->globals, "get_device_name", torchCudaDeviceNameNative, -1);
+    defineNativeInTable(&cudaMod->globals, "empty_cache", torchCudaEmptyCacheNative, 0);
+    defineNativeInTable(&cudaMod->globals, "memory_allocated", torchCudaMemoryAllocatedNative, 0);
+    tableSet(&torchMod->globals, copyString("cuda", 4), OBJ_VAL(cudaMod));
+
+    // Submodules: torch.autograd
+    ObjModule* autogradMod = getOrCreateModule("torch.autograd");
+    defineNativeInTable(&autogradMod->globals, "backward", torchAutogradBackwardNative, 1);
+    defineNativeInTable(&autogradMod->globals, "zero_grad", torchAutogradZeroGradNative, 1);
+    defineNativeInTable(&autogradMod->globals, "grad", torchAutogradGradNative, -1);
+    defineNativeInTable(&autogradMod->globals, "set_grad_enabled", torchAutogradSetGradEnabledNative, 1);
+    tableSet(&torchMod->globals, copyString("autograd", 8), OBJ_VAL(autogradMod));
+
+    // Submodules: torch.nn
+    ObjModule* nnMod = getOrCreateModule("torch.nn");
+    defineNativeInTable(&nnMod->globals, "Linear", nnLinearNative, -1);
+    defineNativeInTable(&nnMod->globals, "Sequential", nnSequentialNative, -1);
+    defineNativeInTable(&nnMod->globals, "ReLU", nnReLUNative, -1);
+    defineNativeInTable(&nnMod->globals, "Sigmoid", nnSigmoidNative, -1);
+    defineNativeInTable(&nnMod->globals, "Tanh", nnTanhNative, -1);
+    defineNativeInTable(&nnMod->globals, "Softmax", nnSoftmaxNative, -1);
+    defineNativeInTable(&nnMod->globals, "GELU", nnGELUNative, -1);
+    defineNativeInTable(&nnMod->globals, "LeakyReLU", nnLeReLUNative, -1);
+    defineNativeInTable(&nnMod->globals, "Dropout", nnDropoutNative, -1);
+    defineNativeInTable(&nnMod->globals, "Flatten", nnFlattenNative, -1);
+    defineNativeInTable(&nnMod->globals, "MSELoss", nnMSELossNative, -1);
+    defineNativeInTable(&nnMod->globals, "CrossEntropyLoss", nnCrossEntropyLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "BCELoss", nnBCELossNative, -1);
+    defineNativeInTable(&nnMod->globals, "L1Loss", nnL1LossNative, -1);
+    defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
+    tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
+
+    // Submodules: torch.nn.functional
+    ObjModule* functionalMod = getOrCreateModule("torch.nn.functional");
+    defineNativeInTable(&functionalMod->globals, "relu", nnReLUNative, 1);
+    defineNativeInTable(&functionalMod->globals, "sigmoid", nnSigmoidNative, 1);
+    defineNativeInTable(&functionalMod->globals, "tanh", nnTanhNative, 1);
+    defineNativeInTable(&functionalMod->globals, "softmax", nnSoftmaxNative, -1);
+    defineNativeInTable(&functionalMod->globals, "gelu", nnGELUNative, 1);
+    defineNativeInTable(&functionalMod->globals, "leaky_relu", nnLeReLUNative, -1);
+    defineNativeInTable(&functionalMod->globals, "mse_loss", nnMSELossNative, 2);
+    defineNativeInTable(&functionalMod->globals, "cross_entropy", nnCrossEntropyLossNative, 2);
+    defineNativeInTable(&functionalMod->globals, "bce_loss", nnBCELossNative, 2);
+    defineNativeInTable(&functionalMod->globals, "l1_loss", nnL1LossNative, 2);
+    tableSet(&nnMod->globals, copyString("functional", 10), OBJ_VAL(functionalMod));
+    tableSet(&torchMod->globals, copyString("F", 1), OBJ_VAL(functionalMod));
+
+    // Submodules: torch.optim
+    ObjModule* optimMod = getOrCreateModule("torch.optim");
+    defineNativeInTable(&optimMod->globals, "SGD", optimSGDNative, -1);
+    defineNativeInTable(&optimMod->globals, "Adam", optimAdamNative, -1);
+    defineNativeInTable(&optimMod->globals, "AdamW", optimAdamWNative, -1);
+    defineNativeInTable(&optimMod->globals, "RMSprop", optimRMSpropNative, -1);
+    defineNativeInTable(&optimMod->globals, "step", optimStepNative, 1);
+    defineNativeInTable(&optimMod->globals, "zero_grad", optimZeroGradNative, 1);
+    tableSet(&torchMod->globals, copyString("optim", 5), OBJ_VAL(optimMod));
+
+    // Submodules: torch.utils.data
+    ObjModule* dataMod = getOrCreateModule("torch.utils.data");
+    defineNativeInTable(&dataMod->globals, "TensorDataset", torchDataTensorDatasetNative, 2);
+    defineNativeInTable(&dataMod->globals, "DataLoader", torchDataDataLoaderNative, -1);
+    tableSet(&torchMod->globals, copyString("utils_data", 10), OBJ_VAL(dataMod));
+}

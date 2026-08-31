@@ -6,9 +6,48 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.26.0
+## 🚀 Key Features of Rudy v7.27.0
 
-### 0. C-Native Autograd Engine, Neural Network Layers & GGUF Local LLM (`import autograd`, `import nn`, `import optim`, `import gguf`, `import mobile`, `import webgpu`)
+### 0. Native PyTorch Deep Learning Ecosystem (`import torch`, `torch.nn`, `torch.optim`, `torch.autograd`, `torch.cuda`, `torch.utils.data`)
+- **First-Class PyTorch API & Tensor Operators**: Native `torch.tensor`, `torch.zeros`, `torch.ones`, `torch.randn`, `torch.arange`, `torch.linspace`, `torch.eye`, `torch.clamp`, `torch.cat`, `torch.save`, `torch.load`, with scalar broadcasting (`t * 2.0 + 5.0`), matrix multiplication (`@`), and 2D row slicing (`tensor[0]`).
+- **Autograd Reverse-Mode Differentiation Graph**: Automatic chain-rule backward pass on dynamically constructed computational graphs (`loss.backward()`, `tensor.grad()`, `tensor.zero_grad()`).
+- **Neural Network Architecture (`torch.nn`, `torch.nn.functional` / `F`)**: `nn.Sequential`, `nn.Linear`, `nn.ReLU`, `nn.Sigmoid`, `nn.Tanh`, `nn.GELU`, `nn.LeakyReLU`, `nn.Softmax`, `nn.Dropout`, `nn.MSELoss`, `nn.CrossEntropyLoss`, `nn.BCELoss`, `nn.L1Loss`, with callable forward execution (`model(x)`).
+- **In-Place Optimizers (`torch.optim`)**: `optim.SGD`, `optim.Adam`, `optim.AdamW` (with weight decay), `optim.RMSprop` with real in-place parameter mutation via `optimizer.step()` and `optimizer.zero_grad()`.
+- **Dataset & DataLoader Mini-Batch Pipeline (`torch.utils.data` / `torch.utils_data`)**: `TensorDataset` and `DataLoader` for efficient batch iterations and complete end-to-end training loops.
+- **Hardware Acceleration (`torch.cuda`)**: `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.empty_cache()`.
+  ```python
+  import torch
+  nn = torch.nn
+  optim = torch.optim
+  data_utils = torch.utils_data
+
+  # 1. Build Multi-Layer Perceptron (torch.nn)
+  model = nn.Sequential([
+      nn.Linear(2, 4),
+      nn.ReLU(),
+      nn.Linear(4, 1)
+  ])
+
+  # 2. Setup Loss Criterion and Optimizer (torch.optim)
+  criterion = nn.MSELoss()
+  optimizer = optim.Adam(model["parameters"], lr=0.05)
+
+  # 3. Create Dataset & DataLoader (torch.utils.data)
+  X = torch.tensor([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+  Y = torch.tensor([[0.0], [1.0], [1.0], [0.0]])
+  loader = data_utils.DataLoader(data_utils.TensorDataset(X, Y), batch_size=2)
+
+  # 4. Standard PyTorch Training Loop
+  for epoch in range(20):
+      for batch in loader:
+          optimizer.zero_grad()
+          predictions = model(batch[0])
+          loss = criterion(predictions, batch[1])
+          loss.backward()
+          optimizer.step()
+  ```
+
+### 1. C-Native Autograd Engine, Neural Network Layers & GGUF Local LLM (`import autograd`, `import nn`, `import optim`, `import gguf`, `import mobile`, `import webgpu`)
 - **Reverse-Mode Automatic Differentiation**: Analytical backward tape gradient accumulation directly in ANSI C11 (`tensor.backward()`, `tensor.zero_grad()`, `tensor.grad()`).
 - **Neural Network Layers & Optimizers**: `nn.Linear()`, `nn.Sequential()`, `nn.ReLU()`, `nn.Sigmoid()`, `nn.Tanh()`, `nn.Softmax()`, `nn.mse_loss()`, `nn.cross_entropy()`, `optim.Adam()`, `optim.SGD()`.
 - **GGUF Local Model Inference Engine**: Binary parser for GGUF v2/v3 models, SIMD-accelerated quantized block dot-products (`Q4_0`, `Q4_K_M`, `Q8_0`, `F16`, `F32`), RMSNorm, RoPE, and Transformer attention with KV cache.

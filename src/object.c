@@ -759,6 +759,195 @@ double tensorMin(ObjTensor* a) {
     return m;
 }
 
+ObjTensor* tensorRand(int ndim, const int64_t* shape) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        t->data[i] = (double)rand() / ((double)RAND_MAX + 1.0);
+    }
+    return t;
+}
+
+ObjTensor* tensorArange(double start, double end, double step) {
+    if (step == 0.0) step = 1.0;
+    int64_t count = 0;
+    if (step > 0 && end > start) {
+        count = (int64_t)ceil((end - start) / step);
+    } else if (step < 0 && start > end) {
+        count = (int64_t)ceil((start - end) / (-step));
+    }
+    if (count <= 0) count = 0;
+    int64_t shape[] = {count};
+    ObjTensor* t = newTensor(1, shape);
+    double cur = start;
+    for (int64_t i = 0; i < count; i++) {
+        t->data[i] = cur;
+        cur += step;
+    }
+    return t;
+}
+
+ObjTensor* tensorLinspace(double start, double end, int64_t steps) {
+    if (steps <= 0) steps = 1;
+    int64_t shape[] = {steps};
+    ObjTensor* t = newTensor(1, shape);
+    if (steps == 1) {
+        t->data[0] = start;
+        return t;
+    }
+    double step = (end - start) / (double)(steps - 1);
+    for (int64_t i = 0; i < steps; i++) {
+        t->data[i] = start + (double)i * step;
+    }
+    return t;
+}
+
+ObjTensor* tensorEye(int64_t n) {
+    if (n <= 0) n = 1;
+    int64_t shape[] = {n, n};
+    ObjTensor* t = newTensor(2, shape);
+    for (int64_t i = 0; i < n; i++) {
+        t->data[i * n + i] = 1.0;
+    }
+    return t;
+}
+
+ObjTensor* tensorFull(int ndim, const int64_t* shape, double fillVal) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        t->data[i] = fillVal;
+    }
+    return t;
+}
+
+ObjTensor* tensorClone(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    memcpy(out->data, t->data, sizeof(double) * (size_t)t->totalElements);
+    out->requiresGrad = t->requiresGrad;
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorDetach(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    memcpy(out->data, t->data, sizeof(double) * (size_t)t->totalElements);
+    out->requiresGrad = false;
+    out->op = AUTOGRAD_NONE;
+    out->prev1 = NULL;
+    out->prev2 = NULL;
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorClamp(ObjTensor* t, double minVal, double maxVal) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        double v = t->data[i];
+        if (v < minVal) v = minVal;
+        if (v > maxVal) v = maxVal;
+        out->data[i] = v;
+    }
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorReshape(ObjTensor* t, int ndim, const int64_t* shape) {
+    if (t == NULL) return NULL;
+    int64_t total = 1;
+    int inferIdx = -1;
+    for (int i = 0; i < ndim; i++) {
+        if (shape[i] == -1) {
+            inferIdx = i;
+        } else {
+            total *= shape[i];
+        }
+    }
+    int64_t* newShape = (int64_t*)malloc(sizeof(int64_t) * (size_t)(ndim > 0 ? ndim : 1));
+    if (newShape == NULL) return NULL;
+    for (int i = 0; i < ndim; i++) newShape[i] = shape[i];
+    if (inferIdx >= 0) {
+        if (total > 0 && t->totalElements % total == 0) {
+            newShape[inferIdx] = t->totalElements / total;
+        } else {
+            newShape[inferIdx] = 1;
+        }
+    }
+    ObjTensor* out = newTensor(ndim, newShape);
+    int64_t count = t->totalElements < out->totalElements ? t->totalElements : out->totalElements;
+    memcpy(out->data, t->data, sizeof(double) * (size_t)count);
+    out->requiresGrad = t->requiresGrad;
+    free(newShape);
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorFlatten(ObjTensor* t, int startDim) {
+    if (t == NULL) return NULL;
+    if (startDim <= 0 || t->ndim <= 1) {
+        int64_t shape[] = {t->totalElements};
+        return tensorReshape(t, 1, shape);
+    }
+    int newNdim = startDim + 1;
+    int64_t* newShape = (int64_t*)malloc(sizeof(int64_t) * (size_t)newNdim);
+    if (newShape == NULL) return NULL;
+    int64_t flatTotal = 1;
+    for (int i = 0; i < startDim; i++) newShape[i] = t->shape[i];
+    for (int i = startDim; i < t->ndim; i++) flatTotal *= t->shape[i];
+    newShape[startDim] = flatTotal;
+    ObjTensor* out = tensorReshape(t, newNdim, newShape);
+    free(newShape);
+    return out;
+}
+
+ObjTensor* tensorSqueeze(ObjTensor* t, int dim) {
+    if (t == NULL) return NULL;
+    int newNdim = 0;
+    int64_t newShape[8];
+    for (int i = 0; i < t->ndim && newNdim < 8; i++) {
+        if (dim == -1 || dim == i) {
+            if (t->shape[i] == 1) continue;
+        }
+        newShape[newNdim++] = t->shape[i];
+    }
+    if (newNdim == 0) {
+        newShape[0] = 1;
+        newNdim = 1;
+    }
+    return tensorReshape(t, newNdim, newShape);
+}
+
+ObjTensor* tensorUnsqueeze(ObjTensor* t, int dim) {
+    if (t == NULL) return NULL;
+    if (dim < 0) dim = t->ndim + 1 + dim;
+    if (dim < 0) dim = 0;
+    if (dim > t->ndim) dim = t->ndim;
+    int newNdim = t->ndim + 1;
+    int64_t newShape[8];
+    int cur = 0;
+    for (int i = 0; i < newNdim && i < 8; i++) {
+        if (i == dim) {
+            newShape[i] = 1;
+        } else {
+            newShape[i] = t->shape[cur++];
+        }
+    }
+    return tensorReshape(t, newNdim, newShape);
+}
+
+double tensorNorm(ObjTensor* a, double p) {
+    if (a == NULL || a->totalElements == 0) return 0.0;
+    if (p == 1.0) {
+        double sum = 0.0;
+        for (int64_t i = 0; i < a->totalElements; i++) sum += fabs(a->data[i]);
+        return sum;
+    }
+    double sumSq = 0.0;
+    for (int64_t i = 0; i < a->totalElements; i++) sumSq += a->data[i] * a->data[i];
+    return sqrt(sumSq);
+}
+
 static void printCollectionValue(Value val) {
     if (IS_STRING(val)) {
         printf("'%s'", AS_CSTRING(val));

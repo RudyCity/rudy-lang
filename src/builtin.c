@@ -17,6 +17,7 @@
 #include "rudy/gguf.h"
 #include "rudy/mobile.h"
 #include "rudy/webgpu.h"
+#include "rudy/torch.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -95,26 +96,26 @@ static Value builtinRange(int argCount, Value* args) {
     int64_t step = 1;
 
     if (argCount == 1) {
-        if (!IS_INT(args[0])) {
+        if (!IS_NUMBER(args[0])) {
             runtimeError("range() stop argument must be an integer.");
             return NONE_VAL;
         }
-        stop = AS_INT(args[0]);
+        stop = (int64_t)AS_NUMBER(args[0]);
     } else if (argCount == 2) {
-        if (!IS_INT(args[0]) || !IS_INT(args[1])) {
+        if (!IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
             runtimeError("range() arguments must be integers.");
             return NONE_VAL;
         }
-        start = AS_INT(args[0]);
-        stop = AS_INT(args[1]);
+        start = (int64_t)AS_NUMBER(args[0]);
+        stop = (int64_t)AS_NUMBER(args[1]);
     } else if (argCount == 3) {
-        if (!IS_INT(args[0]) || !IS_INT(args[1]) || !IS_INT(args[2])) {
+        if (!IS_NUMBER(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
             runtimeError("range() arguments must be integers.");
             return NONE_VAL;
         }
-        start = AS_INT(args[0]);
-        stop = AS_INT(args[1]);
-        step = AS_INT(args[2]);
+        start = (int64_t)AS_NUMBER(args[0]);
+        stop = (int64_t)AS_NUMBER(args[1]);
+        step = (int64_t)AS_NUMBER(args[2]);
         if (step == 0) {
             runtimeError("range() step must not be zero.");
             return NONE_VAL;
@@ -4834,6 +4835,9 @@ void registerStandardModules(void) {
     defineNativeInTable(&webgpuMod->globals, "create_shader_module", webgpuCreateShaderNative, 1);
     defineNativeInTable(&webgpuMod->globals, "dispatch_compute", webgpuDispatchComputeNative, -1);
     defineNativeInTable(&webgpuMod->globals, "read_buffer", webgpuReadBufferNative, 1);
+
+    // 70. torch module (PyTorch ecosystem)
+    registerTorchModule();
 }
 
 void registerBuiltins(void) {
@@ -4892,12 +4896,12 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
 
         if (strcmp(methodName, "sum") == 0) {
-            *outResult = FLOAT_VAL(tensorSum(t));
+            *outResult = OBJ_VAL(autogradSum(t));
             return true;
         }
 
         if (strcmp(methodName, "mean") == 0) {
-            *outResult = FLOAT_VAL(tensorMean(t));
+            *outResult = OBJ_VAL(autogradMean(t));
             return true;
         }
 
@@ -4959,6 +4963,159 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
 
         if (strcmp(methodName, "grad") == 0) {
             *outResult = t->grad != NULL ? OBJ_VAL(t->grad) : NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "item") == 0) {
+            if (t->totalElements != 1) {
+                runtimeError("only one element tensors can be converted to Python/Rudy scalars.");
+                return false;
+            }
+            *outResult = FLOAT_VAL(t->data[0]);
+            return true;
+        }
+
+        if (strcmp(methodName, "tolist") == 0 || strcmp(methodName, "numpy") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            if (t->ndim == 2) {
+                int64_t rows = t->shape[0];
+                int64_t cols = t->shape[1];
+                for (int64_t r = 0; r < rows; r++) {
+                    ObjList* row = newList();
+                    push(OBJ_VAL(row));
+                    for (int64_t c = 0; c < cols; c++) {
+                        listAppend(row, FLOAT_VAL(t->data[r * cols + c]));
+                    }
+                    pop();
+                    listAppend(list, OBJ_VAL(row));
+                }
+            } else {
+                for (int64_t i = 0; i < t->totalElements; i++) {
+                    listAppend(list, FLOAT_VAL(t->data[i]));
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "numel") == 0) {
+            *outResult = INT_VAL(t->totalElements);
+            return true;
+        }
+
+        if (strcmp(methodName, "dim") == 0 || strcmp(methodName, "ndim") == 0) {
+            *outResult = INT_VAL(t->ndim);
+            return true;
+        }
+
+        if (strcmp(methodName, "size") == 0) {
+            if (argCount >= 1 && IS_INT(args[0])) {
+                int d = (int)AS_INT(args[0]);
+                if (d < 0) d = t->ndim + d;
+                if (d >= 0 && d < t->ndim) {
+                    *outResult = INT_VAL(t->shape[d]);
+                    return true;
+                }
+                runtimeError("Dimension out of range.");
+                return false;
+            }
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "clone") == 0) {
+            *outResult = OBJ_VAL(tensorClone(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "detach") == 0) {
+            *outResult = OBJ_VAL(tensorDetach(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "clamp") == 0) {
+            double minV = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : -1e9;
+            double maxV = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e9;
+            *outResult = OBJ_VAL(tensorClamp(t, minV, maxV));
+            return true;
+        }
+
+        if (strcmp(methodName, "view") == 0 || strcmp(methodName, "reshape") == 0) {
+            int ndim = 0;
+            int64_t shape[8];
+            if (argCount == 1 && IS_LIST(args[0])) {
+                ObjList* l = AS_LIST(args[0]);
+                ndim = l->items.count;
+                for (int i = 0; i < ndim && i < 8; i++) shape[i] = (int64_t)AS_NUMBER(l->items.values[i]);
+            } else {
+                ndim = argCount < 8 ? argCount : 8;
+                for (int i = 0; i < ndim; i++) shape[i] = (int64_t)AS_NUMBER(args[i]);
+            }
+            *outResult = OBJ_VAL(tensorReshape(t, ndim, shape));
+            return true;
+        }
+
+        if (strcmp(methodName, "flatten") == 0) {
+            int startDim = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+            *outResult = OBJ_VAL(tensorFlatten(t, startDim));
+            return true;
+        }
+
+        if (strcmp(methodName, "squeeze") == 0) {
+            int dim = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : -1;
+            *outResult = OBJ_VAL(tensorSqueeze(t, dim));
+            return true;
+        }
+
+        if (strcmp(methodName, "unsqueeze") == 0) {
+            int dim = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+            *outResult = OBJ_VAL(tensorUnsqueeze(t, dim));
+            return true;
+        }
+
+        if (strcmp(methodName, "norm") == 0) {
+            double p = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 2.0;
+            *outResult = FLOAT_VAL(tensorNorm(t, p));
+            return true;
+        }
+
+        if (strcmp(methodName, "t") == 0) {
+            *outResult = OBJ_VAL(tensorTranspose(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "to") == 0) {
+            if (argCount >= 1 && IS_STRING(args[0])) {
+                const char* target = AS_CSTRING(args[0]);
+                if (strstr(target, "cuda") || strstr(target, "gpu")) {
+                    *outResult = OBJ_VAL(tensorToGpu(t));
+                    return true;
+                } else if (strstr(target, "cpu")) {
+                    *outResult = OBJ_VAL(tensorToCpu(t));
+                    return true;
+                }
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "exp") == 0) { *outResult = OBJ_VAL(autogradExp(t)); return true; }
+        if (strcmp(methodName, "log") == 0) { *outResult = OBJ_VAL(autogradLog(t)); return true; }
+        if (strcmp(methodName, "sqrt") == 0) { *outResult = OBJ_VAL(autogradSqrt(t)); return true; }
+        if (strcmp(methodName, "abs") == 0) { *outResult = OBJ_VAL(autogradAbs(t)); return true; }
+        if (strcmp(methodName, "sin") == 0) { *outResult = OBJ_VAL(autogradSin(t)); return true; }
+        if (strcmp(methodName, "cos") == 0) { *outResult = OBJ_VAL(autogradCos(t)); return true; }
+        if (strcmp(methodName, "tanh") == 0) { *outResult = OBJ_VAL(autogradTanh(t)); return true; }
+
+        if (strcmp(methodName, "requires_grad_") == 0) {
+            t->requiresGrad = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : true;
+            *outResult = receiver;
             return true;
         }
 
@@ -5191,6 +5348,60 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
     // 4. Dict Methods
     if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
+
+        Value tVal;
+        if (dictGet(dict, OBJ_VAL(copyString("type", 4)), &tVal) && IS_STRING(tVal)) {
+            const char* typeStr = AS_CSTRING(tVal);
+            if (strcmp(typeStr, "SGD") == 0 || strcmp(typeStr, "Adam") == 0 ||
+                strcmp(typeStr, "AdamW") == 0 || strcmp(typeStr, "RMSprop") == 0) {
+                if (strcmp(methodName, "step") == 0) {
+                    *outResult = optimStepNative(1, &receiver);
+                    return true;
+                }
+                if (strcmp(methodName, "zero_grad") == 0) {
+                    *outResult = optimZeroGradNative(1, &receiver);
+                    return true;
+                }
+            }
+            if (strcmp(typeStr, "Linear") == 0 || strcmp(typeStr, "Sequential") == 0 ||
+                strcmp(typeStr, "ReLU") == 0 || strcmp(typeStr, "Sigmoid") == 0 ||
+                strcmp(typeStr, "Tanh") == 0 || strcmp(typeStr, "GELU") == 0 ||
+                strcmp(typeStr, "Softmax") == 0 || strcmp(typeStr, "LeakyReLU") == 0 ||
+                strcmp(typeStr, "Dropout") == 0 || strcmp(typeStr, "Flatten") == 0 ||
+                strcmp(typeStr, "MSELoss") == 0 || strcmp(typeStr, "CrossEntropyLoss") == 0 ||
+                strcmp(typeStr, "BCELoss") == 0 || strcmp(typeStr, "L1Loss") == 0 ||
+                strcmp(typeStr, "Module") == 0) {
+                if (strcmp(methodName, "forward") == 0) {
+                    *outResult = nnForwardDict(dict, argCount, args);
+                    return true;
+                }
+                if (strcmp(methodName, "zero_grad") == 0) {
+                    Value pVal;
+                    if (dictGet(dict, OBJ_VAL(copyString("parameters", 10)), &pVal) && IS_LIST(pVal)) {
+                        ObjList* pList = AS_LIST(pVal);
+                        for (int pi = 0; pi < pList->items.count; pi++) {
+                            if (IS_TENSOR(pList->items.values[pi])) {
+                                autogradZeroGrad(AS_TENSOR(pList->items.values[pi]));
+                            }
+                        }
+                    }
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+                if (strcmp(methodName, "parameters") == 0) {
+                    Value pVal;
+                    if (dictGet(dict, OBJ_VAL(copyString("parameters", 10)), &pVal)) {
+                        *outResult = pVal;
+                        return true;
+                    }
+                }
+                if (strcmp(methodName, "train") == 0 || strcmp(methodName, "eval") == 0) {
+                    dictSet(dict, OBJ_VAL(copyString("training", 8)), BOOL_VAL(strcmp(methodName, "train") == 0));
+                    *outResult = receiver;
+                    return true;
+                }
+            }
+        }
 
         if (strcmp(methodName, "len") == 0) {
             *outResult = INT_VAL(dict->count);

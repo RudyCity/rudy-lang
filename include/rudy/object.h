@@ -155,7 +155,22 @@ typedef enum {
     AUTOGRAD_SUM,
     AUTOGRAD_MEAN,
     AUTOGRAD_MSE_LOSS,
-    AUTOGRAD_CROSS_ENTROPY
+    AUTOGRAD_CROSS_ENTROPY,
+    AUTOGRAD_EXP,
+    AUTOGRAD_LOG,
+    AUTOGRAD_SQRT,
+    AUTOGRAD_ABS,
+    AUTOGRAD_SIN,
+    AUTOGRAD_COS,
+    AUTOGRAD_NEG,
+    AUTOGRAD_SCALAR_ADD,
+    AUTOGRAD_SCALAR_SUB,
+    AUTOGRAD_SCALAR_MUL,
+    AUTOGRAD_SCALAR_DIV,
+    AUTOGRAD_GELU,
+    AUTOGRAD_LEAKY_RELU,
+    AUTOGRAD_BCE_LOSS,
+    AUTOGRAD_L1_LOSS
 } AutogradOp;
 
 typedef struct ObjTensor {
@@ -304,6 +319,11 @@ ObjTensor* newTensor(int ndim, const int64_t* shape);
 ObjTensor* tensorZeros(int ndim, const int64_t* shape);
 ObjTensor* tensorOnes(int ndim, const int64_t* shape);
 ObjTensor* tensorRandn(int ndim, const int64_t* shape);
+ObjTensor* tensorRand(int ndim, const int64_t* shape);
+ObjTensor* tensorArange(double start, double end, double step);
+ObjTensor* tensorLinspace(double start, double end, int64_t steps);
+ObjTensor* tensorEye(int64_t n);
+ObjTensor* tensorFull(int ndim, const int64_t* shape, double fillVal);
 ObjTensor* tensorFromList(ObjList* list);
 ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b);
 ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b);
@@ -311,6 +331,13 @@ ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b);
 ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b);
 ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b);
 ObjTensor* tensorTranspose(ObjTensor* a);
+ObjTensor* tensorClone(ObjTensor* t);
+ObjTensor* tensorDetach(ObjTensor* t);
+ObjTensor* tensorClamp(ObjTensor* t, double minVal, double maxVal);
+ObjTensor* tensorReshape(ObjTensor* t, int ndim, const int64_t* shape);
+ObjTensor* tensorFlatten(ObjTensor* t, int startDim);
+ObjTensor* tensorSqueeze(ObjTensor* t, int dim);
+ObjTensor* tensorUnsqueeze(ObjTensor* t, int dim);
 ObjTensor* tensorToGpu(ObjTensor* t);
 ObjTensor* tensorToCpu(ObjTensor* t);
 ObjTensor* tensorRelu(ObjTensor* t);
@@ -319,6 +346,7 @@ double tensorSum(ObjTensor* a);
 double tensorMean(ObjTensor* a);
 double tensorMax(ObjTensor* a);
 double tensorMin(ObjTensor* a);
+double tensorNorm(ObjTensor* a, double p);
 
 // Generator & FFI Objects
 ObjGenerator* newGenerator(ObjClosure* closure);

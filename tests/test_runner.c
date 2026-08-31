@@ -3337,6 +3337,49 @@ static void testWebGPUComputeEngine(void) {
     freeVM();
     printf("Passed!\n\n");
 }
+static void testPyTorchEcosystem(void) {
+    printf("Running PyTorch Native Ecosystem (torch, torch.nn, torch.optim, torch.autograd, torch.cuda, torch.utils.data) test...\n");
+    const char* code =
+        "import torch\n"
+        "nn = torch.nn\n"
+        "optim = torch.optim\n"
+        "data_utils = torch.utils_data\n"
+        "x = torch.tensor([[1.0, 2.0], [3.0, 4.0]], True)\n"
+        "zeros = torch.zeros(2, 2)\n"
+        "ones = torch.ones(2, 2)\n"
+        "eye = torch.eye(2)\n"
+        "ar = torch.arange(0.0, 4.0, 1.0)\n"
+        "lin = torch.linspace(0.0, 1.0, 4)\n"
+        "y = (x * 2.0 + 1.0).sum()\n"
+        "y.backward()\n"
+        "grad_ok = x.grad() != None\n"
+        "model = nn.Sequential([\n"
+        "    nn.Linear(2, 4),\n"
+        "    nn.ReLU(),\n"
+        "    nn.Linear(4, 1)\n"
+        "])\n"
+        "criterion = nn.MSELoss()\n"
+        "optimizer = optim.Adam(model['parameters'], 0.01)\n"
+        "X = torch.tensor([[1.0, 2.0], [3.0, 4.0]])\n"
+        "Y = torch.tensor([[1.0], [0.0]])\n"
+        "ds = data_utils.TensorDataset(X, Y)\n"
+        "dl = data_utils.DataLoader(ds, 1)\n"
+        "for b in dl:\n"
+        "    optimizer.zero_grad()\n"
+        "    pred = model(b[0])\n"
+        "    loss = criterion(pred, b[1])\n"
+        "    loss.backward()\n"
+        "    optimizer.step()\n"
+        "cuda_avail = torch.cuda.is_available()\n"
+        "torch.save(x, 'build/test_torch_unit.pt')\n"
+        "loaded = torch.load('build/test_torch_unit.pt')\n"
+        "print('Torch tensors:', x.shape(), 'Grad:', grad_ok, 'Model params:', len(model['parameters']), 'Batches:', len(dl), 'Loaded:', loaded.shape(), 'CUDA:', cuda_avail)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -3479,7 +3522,8 @@ int main(void) {
     testGGUFInferenceEngine();
     testMobileCBridgeAndEmbedding();
     testWebGPUComputeEngine();
+    testPyTorchEcosystem();
     testVersionSync();
-    printf("ALL 139 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 140 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }
