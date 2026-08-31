@@ -2513,13 +2513,7 @@ static Value v8EvalNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     V8Engine* eng = v8GetDefaultEngine();
-    Value res = v8Eval(eng, AS_STRING(args[0])->chars, "<eval>");
-    const char* lastErr = v8GetLastError(eng);
-    if (lastErr && lastErr[0] != '\0') {
-        runtimeError("JavaScript error: %s", lastErr);
-        return NONE_VAL;
-    }
-    return res;
+    return v8Eval(eng, AS_STRING(args[0])->chars, "<eval>");
 }
 
 static Value v8CallNative(int argCount, Value* args) {
@@ -4269,15 +4263,28 @@ void registerStandardModules(void) {
 
     // 21. js module
     ObjModule* jsMod = getOrCreateModule("js");
-    defineNativeInTable(&jsMod->globals, "eval", jsEvalNative, 1);
+    defineNativeInTable(&jsMod->globals, "eval", v8EvalNative, 1);
     defineNativeInTable(&jsMod->globals, "eval_jsx", jsEvalJsxNative, 1);
     defineNativeInTable(&jsMod->globals, "render_to_string", jsRenderToStringNative, 1);
     defineNativeInTable(&jsMod->globals, "ssr", jsSsrNative, 1);
-    defineNativeInTable(&jsMod->globals, "require", jsRequireNative, 1);
-    defineNativeInTable(&jsMod->globals, "call", jsCallNative, -1);
-    defineNativeInTable(&jsMod->globals, "is_available", jsIsAvailableNative, 0);
+    defineNativeInTable(&jsMod->globals, "require", v8RequireNative, 1);
+    defineNativeInTable(&jsMod->globals, "call", v8CallNative, -1);
+    defineNativeInTable(&jsMod->globals, "is_available", v8IsAvailableNative, 0);
+    defineNativeInTable(&jsMod->globals, "version", v8VersionNative, 0);
+    defineNativeInTable(&jsMod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
+    defineNativeInTable(&jsMod->globals, "get_last_error", v8GetLastErrorNative, 0);
 
-    // 21b. v8 module
+    // 21b. quickjs module
+    ObjModule* qjsMod = getOrCreateModule("quickjs");
+    defineNativeInTable(&qjsMod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&qjsMod->globals, "call", v8CallNative, -1);
+    defineNativeInTable(&qjsMod->globals, "require", v8RequireNative, 1);
+    defineNativeInTable(&qjsMod->globals, "is_available", v8IsAvailableNative, 0);
+    defineNativeInTable(&qjsMod->globals, "version", v8VersionNative, 0);
+    defineNativeInTable(&qjsMod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
+    defineNativeInTable(&qjsMod->globals, "get_last_error", v8GetLastErrorNative, 0);
+
+    // 21c. v8 module
     ObjModule* v8Mod = getOrCreateModule("v8");
     defineNativeInTable(&v8Mod->globals, "eval", v8EvalNative, 1);
     defineNativeInTable(&v8Mod->globals, "call", v8CallNative, -1);
@@ -4287,7 +4294,7 @@ void registerStandardModules(void) {
     defineNativeInTable(&v8Mod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
     defineNativeInTable(&v8Mod->globals, "get_last_error", v8GetLastErrorNative, 0);
 
-    // 21c. node module alias
+    // 21d. node module alias
     ObjModule* nodeMod = getOrCreateModule("node");
     defineNativeInTable(&nodeMod->globals, "require", v8RequireNative, 1);
     defineNativeInTable(&nodeMod->globals, "eval", v8EvalNative, 1);

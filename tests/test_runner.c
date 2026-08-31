@@ -3104,9 +3104,61 @@ static void testPkgManagerExtended(void) {
     printf("Passed!\n\n");
 }
 
+static void testQuickJSEvalAndIntrinsics(void) {
+    printf("Running QuickJS-NG Evaluation & Modern ES Intrinsics test...\n");
+    const char* code =
+        "import quickjs\n"
+        "res = quickjs.eval('(() => { const arr = [1, 2, 3]; return arr.map(x => x * 10).reduce((a, b) => a + b, 0); })()')\n"
+        "map_set = quickjs.eval('(() => { const s = new Set([1, 2, 2, 3]); const m = new Map(); m.set(\"size\", s.size); return m.get(\"size\"); })()')\n"
+        "json_res = quickjs.eval('JSON.parse(JSON.stringify({msg: \"hello\", count: 42}))')\n"
+        "regex_res = quickjs.eval('\"hello world 2026\".match(/\\\\d+/)[0]')\n"
+        "print('QuickJS res:', res, 'MapSet:', map_set, 'JSON msg:', json_res['msg'], 'Regex:', regex_res, 'Ver:', quickjs.version())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testQuickJSFunctionAndInterop(void) {
+    printf("Running QuickJS-NG Function Calling & Interop test...\n");
+    const char* code =
+        "import js\n"
+        "max_val = js.call('Math.max', 10, 88, 42)\n"
+        "min_val = js.call('Math.min', 10, 88, 42)\n"
+        "js.eval('function customAdd(a, b, c) { return a + b + c; }')\n"
+        "add_val = js.call('customAdd', 100, 200, 300)\n"
+        "valid = js.validate_syntax('const [a, ...rest] = [1, 2, 3];')\n"
+        "invalid = js.validate_syntax('const [a, ...rest = [1, 2, 3];')\n"
+        "print('Math max:', max_val, 'min:', min_val, 'customAdd:', add_val, 'valid:', valid, 'invalid:', invalid)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testQuickJSNodeGlobalsAndRequire(void) {
+    printf("Running QuickJS-NG Node.js Globals & Require test...\n");
+    const char* code =
+        "import js\n"
+        "has_process = js.eval('typeof process === \"object\" && typeof process.cwd === \"function\"')\n"
+        "has_console = js.eval('typeof console === \"object\" && typeof console.log === \"function\"')\n"
+        "has_buffer = js.eval('typeof Buffer === \"object\" || typeof Buffer === \"function\"')\n"
+        "has_require = js.eval('typeof require === \"function\"')\n"
+        "fs = js.require('node:fs')\n"
+        "path = js.require('path')\n"
+        "print('JS process:', has_process, 'console:', has_console, 'Buffer:', has_buffer, 'require:', has_require, 'fs exists:', fs['existsSync'], 'path sep:', path['sep'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.23.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.24.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -3232,7 +3284,10 @@ int main(void) {
     testNodeCrypto();
     testCommonJsModuleLoader();
     testPkgManagerExtended();
+    testQuickJSEvalAndIntrinsics();
+    testQuickJSFunctionAndInterop();
+    testQuickJSNodeGlobalsAndRequire();
     testVersionSync();
-    printf("ALL 126 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 129 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

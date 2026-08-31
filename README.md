@@ -6,19 +6,25 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.23.0
+## 🚀 Key Features of Rudy v7.24.0
 
-### 0. Embedded V8 Engine & Node.js Replacement Runtime (`import v8`, `import node`, `rudy run`)
-- **Single-Binary Node.js Drop-in Compatibility**: Statically linked ANSI C11 execution for JavaScript and TypeScript scripts without external runtime dependencies.
+### 0. QuickJS-NG Modern ECMAScript Engine & Node.js Replacement Runtime (`import quickjs`, `import js`, `import node`, `rudy run`)
+- **Embedded QuickJS-NG (ES2023+)**: Statically linked, high-performance C11 JavaScript engine supporting full ES2020/ES2023+ specifications (arrow functions, async/await, closures, classes, Map/Set, RegExp, TypedArrays, JSON).
+- **Two-Way Rudy ↔ JavaScript Interoperability**: Direct cross-boundary value conversion (primitives, nested lists/arrays, dicts/objects) and function invocation (`js.call('Math.max', 10, 20)`).
 - **Node.js Built-in Standard Modules**: `process`, `console`, `Buffer`, `fs`, `path`, `os`, `util`, `events`, `http`, `stream`, `net`, `dns`, `crypto`, `url`, `querystring`, `assert`.
 - **CommonJS & ESM Interop**: Support for `require()` module resolution with caching and directory package manifests.
   ```python
-  import v8
+  import quickjs
+  import js
   import node
 
-  # Evaluate JavaScript code directly
-  result = v8.eval("10 + 20 * 2")
-  print("V8 Result:", result)
+  # Evaluate JavaScript code directly via QuickJS-NG
+  result = quickjs.eval("[1, 2, 3].map(x => x * 10).reduce((a, b) => a + b, 0)")
+  print("QuickJS Result:", result)
+
+  # Call JavaScript standard or custom functions
+  max_val = js.call("Math.max", 10, 50, 30)
+  print("Max Val:", max_val)
 
   # Use Node.js built-ins from Rudy
   fs = node.require("fs")
@@ -27,7 +33,7 @@
 - **Direct CLI Execution**:
   ```powershell
   rudy run server.js
-  rudy run -e "console.log('Hello from Rudy Node.js runtime!')"
+  rudy run -e "console.log('Hello from Rudy QuickJS-NG runtime!')"
   ```
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)

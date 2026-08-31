@@ -40,7 +40,7 @@ bool nodeIsBuiltinModule(const char* name) {
     const char* builtins[] = {
         "fs", "path", "os", "util", "events", "http", "https",
         "stream", "net", "dns", "crypto", "url", "querystring",
-        "assert", "buffer", "process", "zlib", "child_process",
+        "assert", "buffer", "Buffer", "console", "process", "zlib", "child_process",
         "timers", "readline", "tls", "string_decoder", NULL
     };
     for (int i = 0; builtins[i]; i++) {
@@ -470,7 +470,8 @@ Value nodeRequire(const char* moduleName) {
     if (strcmp(rawName, "url") == 0) return nodeCreateUrlModule();
     if (strcmp(rawName, "querystring") == 0) return nodeCreateQueryStringModule();
     if (strcmp(rawName, "assert") == 0) return nodeCreateAssertModule();
-    if (strcmp(rawName, "buffer") == 0) return nodeCreateBufferModule();
+    if (strcmp(rawName, "buffer") == 0 || strcmp(rawName, "Buffer") == 0) return nodeCreateBufferModule();
+    if (strcmp(rawName, "console") == 0) return nodeCreateConsoleModule();
     if (strcmp(rawName, "process") == 0) return nodeCreateProcessModule();
 
     // Fallback module dictionary for user/npm modules (e.g. react, express)

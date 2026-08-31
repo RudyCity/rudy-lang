@@ -21,6 +21,45 @@ endif()
 
 include_directories(include)
 
+# QuickJS-NG — modern ECMAScript engine (vendored in third_party/quickjs/).
+option(RUDY_QUICKJS "Build with QuickJS-NG (modern JavaScript engine)" ON)
+if(RUDY_QUICKJS AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/quickjs.c")
+    include_directories(third_party/quickjs)
+    set(QUICKJS_SOURCES
+        third_party/quickjs/quickjs.c
+        third_party/quickjs/quickjs-libc.c
+        third_party/quickjs/libregexp.c
+        third_party/quickjs/libunicode.c
+        third_party/quickjs/dtoa.c)
+    add_library(quickjs STATIC ${QUICKJS_SOURCES})
+    target_compile_definitions(quickjs PRIVATE
+        _CRT_SECURE_NO_WARNINGS
+        _CRT_SECURE_NO_DEPRECATE
+        QUICKJS_NG_BUILD
+        _GNU_SOURCE
+        CONFIG_VERSION="0.8.0")
+    if(WIN32)
+        target_compile_definitions(quickjs PRIVATE
+            WIN32_LEAN_AND_MEAN
+            _WIN32_WINNT=0x0601)
+    endif()
+    if(MSVC)
+        target_compile_options(quickjs PRIVATE
+            /std:c11
+            /experimental:c11atomics
+            /w /wd4018 /wd4061 /wd4100 /wd4101 /wd4102 /wd4189 /wd4200 /wd4242 /wd4244 /wd4245 /wd4267 /wd4388 /wd4389 /wd4456 /wd4457 /wd4710 /wd4711 /wd4820 /wd4996 /wd5045)
+    else()
+        target_compile_options(quickjs PRIVATE
+            -Wno-unused-parameter -Wno-unused-but-set-variable
+            -Wno-unused-variable -Wno-sign-compare
+            -Wno-missing-field-initializers -Wno-implicit-fallthrough
+            -Wno-stringop-truncation -Wno-stringop-overread)
+    endif()
+    message(STATUS "QuickJS-NG: enabled (vendored source)")
+else()
+    message(WARNING "QuickJS-NG: disabled (RUDY_QUICKJS=OFF or third_party/quickjs/quickjs.c not found)")
+endif()
+
 # Core interpreter source files. Used by every executable that needs the VM.
 set(RUDY_CORE_SOURCES
     src/chunk.c
@@ -38,6 +77,7 @@ set(RUDY_CORE_SOURCES
     src/repl.c
     src/js_engine.c
     src/v8_engine.c
+    src/quickjs_bridge.c
     src/node_compat.c
     src/flutter_engine.c
 )
@@ -57,6 +97,11 @@ if(WIN32)
 else()
     target_link_libraries(rudy m pthread dl)
     target_link_libraries(rudy_test m pthread dl)
+endif()
+
+if(TARGET quickjs)
+    target_link_libraries(rudy quickjs)
+    target_link_libraries(rudy_test quickjs)
 endif()
 
 # H-1: Cross-platform test binaries.
