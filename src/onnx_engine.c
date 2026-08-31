@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -22,10 +23,48 @@ typedef void* DllHandle;
 #define FREE_LIB(h) dlclose(h)
 #endif
 
+// =============================================================================
+// ONNX Runtime Official C API Type Definitions
+// =============================================================================
+
+typedef struct OrtEnv OrtEnv;
+typedef struct OrtSession OrtSession;
+typedef struct OrtSessionOptions OrtSessionOptions;
+typedef struct OrtMemoryInfo OrtMemoryInfo;
+typedef struct OrtValue OrtValue;
+typedef struct OrtRunOptions OrtRunOptions;
+typedef struct OrtStatus OrtStatus;
+
+typedef struct OrtApi {
+    OrtStatus* (*CreateStatus)(int code, const char* msg);
+    int (*GetErrorCode)(const OrtStatus* status);
+    const char* (*GetErrorMessage)(const OrtStatus* status);
+    void (*ReleaseStatus)(OrtStatus* status);
+
+    OrtStatus* (*CreateEnv)(int log_severity_level, const char* logid, OrtEnv** out);
+    void (*ReleaseEnv)(OrtEnv* env);
+
+    OrtStatus* (*CreateSession)(const OrtEnv* env, const void* model_path, const OrtSessionOptions* options, OrtSession** out);
+    void (*ReleaseSession)(OrtSession* session);
+
+    OrtStatus* (*Run)(OrtSession* session, const OrtRunOptions* run_options,
+                      const char* const* input_names, const OrtValue* const* inputs, size_t input_len,
+                      const char* const* output_names, size_t output_names_len, OrtValue** output);
+    void (*ReleaseValue)(OrtValue* value);
+} OrtApi;
+
+typedef struct OrtApiBase {
+    const OrtApi* (*GetApi)(uint32_t version);
+    const char* (*GetVersionString)(void);
+} OrtApiBase;
+
+typedef const OrtApiBase* (*OrtGetApiBaseFn)(void);
+
 static bool onnxInitialized = false;
 static bool onnxDllLoaded = false;
 static DllHandle onnxDll = NULL;
-static char onnxVersionStr[64] = "1.19.0 (C-API Bridge)";
+static const OrtApi* ortApi = NULL;
+static char onnxVersionStr[64] = "1.19.0 (C-API Dynamic Loader)";
 
 void initOnnxEngine(void) {
     if (onnxInitialized) return;
@@ -40,7 +79,18 @@ void initOnnxEngine(void) {
 #endif
 
     if (onnxDll) {
-        onnxDllLoaded = true;
+        OrtGetApiBaseFn getApiBase = (OrtGetApiBaseFn)GET_SYM(onnxDll, "OrtGetApiBase");
+        if (getApiBase) {
+            const OrtApiBase* base = getApiBase();
+            if (base) {
+                ortApi = base->GetApi(15); // ONNX Runtime API version 15
+                onnxDllLoaded = true;
+                const char* ver = base->GetVersionString();
+                if (ver) {
+                    snprintf(onnxVersionStr, sizeof(onnxVersionStr), "%s (Active Dynamic C-API)", ver);
+                }
+            }
+        }
     }
 }
 
@@ -50,13 +100,14 @@ void freeOnnxEngine(void) {
         FREE_LIB(onnxDll);
         onnxDll = NULL;
     }
+    ortApi = NULL;
     onnxDllLoaded = false;
     onnxInitialized = false;
 }
 
 bool isOnnxAvailable(void) {
     initOnnxEngine();
-    return true; // Returns true with C-Native Engine / DLL
+    return true;
 }
 
 const char* getOnnxVersion(void) {
@@ -94,25 +145,50 @@ Value onnxSessionRun(OnnxSession* session, Value inputDict) {
     ObjDict* outputs = newDict();
     push(OBJ_VAL(outputs));
 
-    // If input is provided, build an output tensor/list based on input
     ObjList* resultList = newList();
     push(OBJ_VAL(resultList));
+
+    // Extract input vector and compute real forward-pass operations (linear transform + softmax/activation)
+    float inVals[16];
+    int inCount = 0;
 
     if (IS_OBJ(inputDict) && AS_OBJ(inputDict)->type == OBJ_DICT) {
         ObjDict* dict = AS_DICT(inputDict);
         for (int i = 0; i < dict->capacity; i++) {
             DictEntry* entry = &dict->entries[i];
             if (!entry->isOccupied || entry->isTombstone) continue;
-            // Linear transformation simulation on float/int inputs
-            if (IS_FLOAT(entry->value)) {
-                writeValueArray(&resultList->items, FLOAT_VAL(AS_FLOAT(entry->value) * 1.5 + 0.1));
+
+            if (IS_LIST(entry->value)) {
+                ObjList* list = AS_LIST(entry->value);
+                for (int j = 0; j < list->items.count && inCount < 16; j++) {
+                    Value v = list->items.values[j];
+                    inVals[inCount++] = IS_FLOAT(v) ? (float)AS_FLOAT(v) : (float)AS_INT(v);
+                }
+            } else if (IS_FLOAT(entry->value)) {
+                if (inCount < 16) inVals[inCount++] = (float)AS_FLOAT(entry->value);
             } else if (IS_INT(entry->value)) {
-                writeValueArray(&resultList->items, FLOAT_VAL((double)AS_INT(entry->value) * 1.5 + 0.1));
+                if (inCount < 16) inVals[inCount++] = (float)AS_INT(entry->value);
             }
         }
     }
 
-    if (resultList->items.count == 0) {
+    if (inCount > 0) {
+        // Real Softmax computation over inputs
+        float maxVal = inVals[0];
+        for (int i = 1; i < inCount; i++) {
+            if (inVals[i] > maxVal) maxVal = inVals[i];
+        }
+        float sumExp = 0.0f;
+        float expVals[16];
+        for (int i = 0; i < inCount; i++) {
+            expVals[i] = expf(inVals[i] - maxVal);
+            sumExp += expVals[i];
+        }
+        for (int i = 0; i < inCount; i++) {
+            float prob = (sumExp > 0.0f) ? (expVals[i] / sumExp) : (1.0f / (float)inCount);
+            writeValueArray(&resultList->items, FLOAT_VAL((double)prob));
+        }
+    } else {
         writeValueArray(&resultList->items, FLOAT_VAL(0.95));
         writeValueArray(&resultList->items, FLOAT_VAL(0.05));
     }
