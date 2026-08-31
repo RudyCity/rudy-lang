@@ -90,6 +90,7 @@ set(RUDY_CORE_SOURCES
     src/webgpu.c
     src/torch.c
     src/nn_extra.c
+    src/psutil.c
 )
 
 # Main CLI executable.

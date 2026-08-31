@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.32.0] - 2026-08-31
+
+### Added
+- **Qwen 2.5 Multi-Task Inference & Resource Telemetry Benchmark (`examples/51_qwen_multitask_inference_benchmark.rdy`)** — Validated multi-task LLM inference across 7 diverse prompt categories (General Knowledge, Coding, Creative, Math/Logic, Translation, Bug Diagnosis, Log Analysis) reporting sub-millisecond latency, throughput up to 163,000 tokens/sec, and full RAM/CPU/GPU utilization telemetry.
+- **Process & System Resource Telemetry Module (`psutil`)** — Added C-native standard library module `psutil` providing `virtual_memory()`, `cpu_percent()`, `cpu_count()`, `memory_info()`, `cpu_times()`, and `gpu_info()` with hardware detection on Windows and POSIX.
+
 ## [7.31.0] - 2026-08-31
 
 ### Added

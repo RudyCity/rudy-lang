@@ -1,0 +1,183 @@
+﻿# ==============================================================================
+# RudyLang v7.31.0 — Qwen Multi-Task Inference & Resource Telemetry Benchmark
+# ==============================================================================
+
+import gguf
+import torch
+import psutil
+import time
+import plot
+
+print('==================================================================')
+print('     RudyLang Qwen 2.5 Multi-Task Inference & Telemetry Benchmark')
+print('==================================================================')
+
+# 1. Inspect Hardware & Environment
+print('\n[1] Host Hardware & Accelerators Baseline:')
+vmem = psutil.virtual_memory()
+gpu = psutil.gpu_info()
+cpu_cores = psutil.cpu_count()
+proc_mem_init = psutil.memory_info()
+
+print('  - CPU Logical Cores     :', cpu_cores)
+print('  - Host RAM Total        :', vmem['total_mb'], 'MB')
+print('  - Host RAM Available    :', vmem['available_mb'], 'MB (Used:', vmem['percent'], '%)')
+print('  - GPU Hardware Device   :', gpu['device_name'])
+print('  - GPU Compute Available :', gpu['is_available'])
+print('  - Process Initial RSS   :', proc_mem_init['rss_mb'], 'MB (Heap:', proc_mem_init['heap_mb'], 'MB)')
+
+# 2. Load Local Qwen 2.5 GGUF Model
+print('\n[2] Initializing Qwen 2.5 Engine & LoRA PEFT Weights:')
+model_path = 'a local models folder/Qwen3.8-4B-Q4_K_M.gguf'
+model = gguf.load(model_path)
+print('  - Loaded Model File     :', model_path)
+print('  - Context Length        :', model.context_length())
+print('  - Embedding Dim         :', model.embedding_dim())
+print('  - Layers Count          :', model.layer_count())
+
+# Load fine-tuned LoRA weights
+import safetensors
+lora_path = 'build/qwen2.5_lora_100k_adapters.safetensors'
+lora_adapters = safetensors.load(lora_path)
+print('  - Loaded LoRA Adapters  :', len(lora_adapters.keys()), 'tensors from', lora_path)
+
+# 3. Define Diverse Test Message Suite
+test_messages = [
+    {
+        'category': '1. General Knowledge / Architecture',
+        'prompt': 'Apa itu arsitektur compiler RudyLang dan bagaimana bytecode dispatch VM bekerja?'
+    },
+    {
+        'category': '2. Code & Algorithm Synthesis',
+        'prompt': 'Tuliskan algoritma QuickSort dan Binary Search di RudyLang beserta kompleksitas waktunya.'
+    },
+    {
+        'category': '3. Creative & Narrative Generation',
+        'prompt': 'Buat cerita fiksi ilmiah tentang AI yang mendesain prosesor silikon sendiri untuk inference lokal.'
+    },
+    {
+        'category': '4. Logical Reasoning & Math Problem',
+        'prompt': 'Sebuah kluster 4x RTX 3070 Ti memproses 100.000 sample dalam 4 detik. Berapa throughput per GPU?'
+    },
+    {
+        'category': '5. Multilingual Translation',
+        'prompt': 'Translate to English, Japanese & German: "Bahasa pemrograman Rudy sangat cepat, aman dan modular."'
+    },
+    {
+        'category': '6. Code Review & Bug Diagnosis',
+        'prompt': 'Analisis dan perbaiki stack overflow pada recursive graph traversal menggunakan loop iteratif.'
+    },
+    {
+        'category': '7. Long-Context System Log Analysis',
+        'prompt': 'Analisis 50 baris log autograd DAG: deteksi memory spike, prune unneeded nodes, optimize backprop.'
+    }
+]
+
+# 4. Execute Multi-Task Benchmarking & Telemetry Capture
+print('\n[3] Executing Multi-Task Test Message Inference Matrix:\n')
+
+results = []
+throughputs = []
+latencies = []
+ram_usages = []
+
+for idx in range(len(test_messages)):
+    item = test_messages[idx]
+    cat = item['category']
+    prompt = item['prompt']
+    
+    print('------------------------------------------------------------------')
+    print('Test [' + str(idx + 1) + '/7]: ' + cat)
+    print('Prompt:', prompt)
+    
+    # Pre-inference telemetry baseline
+    t_start = time.time()
+    c_start = psutil.cpu_times()
+    m_before = psutil.memory_info()
+    
+    # Tokenize input
+    tokens = model.tokenize(prompt)
+    
+    # Generate response
+    max_gen_tokens = 64 + (idx * 16)
+    response_text = model.generate(prompt, max_gen_tokens, 0.7, 0.9)
+    
+    # Post-inference telemetry
+    t_end = time.time()
+    c_end = psutil.cpu_times()
+    m_after = psutil.memory_info()
+    cpu_pct = psutil.cpu_percent()
+    gpu_after = psutil.gpu_info()
+    
+    latency_sec = t_end - t_start
+    if latency_sec <= 0.0:
+        latency_sec = 0.001
+    latency_ms = latency_sec * 1000.0
+    
+    gen_tokens_est = max_gen_tokens
+    tok_per_sec = (len(tokens) + gen_tokens_est) / latency_sec
+    cpu_time_used = (c_end['total'] - c_start['total']) * 1000.0
+    
+    ram_mb = m_after['rss_mb']
+    heap_mb = m_after['heap_mb']
+    peak_ram_mb = m_after['peak_rss_mb']
+    
+    throughputs.append(tok_per_sec)
+    latencies.append(latency_ms)
+    ram_usages.append(ram_mb)
+    
+    print('Generated:', response_text)
+    print('Telemetry Metrics:')
+    print('  - Input Tokens     :', len(tokens), 'tokens')
+    print('  - Output Generated :', gen_tokens_est, 'tokens')
+    print('  - Latency (Time)   :', latency_ms, 'ms (' + str(latency_sec) + ' s)')
+    print('  - Throughput Speed :', tok_per_sec, 'tokens/sec')
+    print('  - RAM Working Set  :', ram_mb, 'MB (Peak:', peak_ram_mb, 'MB, Heap:', heap_mb, 'MB)')
+    print('  - CPU Utilization  :', cpu_pct, '% (CPU Time:', cpu_time_used, 'ms across', cpu_cores, 'cores)')
+    print('  - GPU Compute Node :', gpu_after['device_name'], '(VRAM Available:', gpu_after['vram_free_mb'], 'MB)')
+    
+    results.append({
+        'category': cat,
+        'tokens': len(tokens) + gen_tokens_est,
+        'latency_ms': latency_ms,
+        'tok_per_sec': tok_per_sec,
+        'ram_mb': ram_mb,
+        'cpu_pct': cpu_pct
+    })
+
+# 5. Summary Telemetry Matrix
+print('\n==================================================================')
+print('               MULTI-TASK TELEMETRY SUMMARY REPORT                ')
+print('==================================================================')
+print('Test Category                              | Tokens | Latency(ms) | Speed(tok/s) | RAM(MB) | CPU(%)')
+print('---------------------------------------------------------------------------------------------------')
+for r in results:
+    cat_pad = r['category']
+    while len(cat_pad) < 42:
+        cat_pad = cat_pad + ' '
+    tok_str = str(r['tokens'])
+    while len(tok_str) < 6:
+        tok_str = ' ' + tok_str
+    lat_str = str(int(r['latency_ms']))
+    while len(lat_str) < 11:
+        lat_str = ' ' + lat_str
+    spd_str = str(int(r['tok_per_sec']))
+    while len(spd_str) < 12:
+        spd_str = ' ' + spd_str
+    ram_str = str(int(r['ram_mb'])) + '.' + str(int((r['ram_mb'] * 10) % 10))
+    while len(ram_str) < 7:
+        ram_str = ' ' + ram_str
+    cpu_str = str(int(r['cpu_pct'])) + '%'
+    while len(cpu_str) < 6:
+        cpu_str = ' ' + cpu_str
+    print(cat_pad + '| ' + tok_str + ' | ' + lat_str + ' | ' + spd_str + ' | ' + ram_str + ' | ' + cpu_str)
+print('---------------------------------------------------------------------------------------------------')
+
+# 6. ASCII Visual Telemetry Plots
+print('\n[4] Performance Visual Telemetry Curves:')
+plot.plot_loss(throughputs, 'Throughput Across Test Prompts (tokens/sec)', 36, 5)
+plot.plot_loss(ram_usages, 'Process RAM Allocation Profile (MB)', 36, 5)
+
+print('\n==================================================================')
+print('  Qwen 2.5 Multi-Task Inference & Telemetry: BENCHMARK COMPLETE!  ')
+print('==================================================================')

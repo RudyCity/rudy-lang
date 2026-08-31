@@ -19,6 +19,7 @@
 #include "rudy/webgpu.h"
 #include "rudy/torch.h"
 #include "rudy/nn_extra.h"
+#include "rudy/psutil.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -4839,6 +4840,9 @@ void registerStandardModules(void) {
 
     // 70. torch module (PyTorch ecosystem)
     registerTorchModule();
+
+    // 71. psutil module (Process & System Telemetry)
+    initPsutilModule();
 }
 
 void registerBuiltins(void) {

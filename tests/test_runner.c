@@ -3455,6 +3455,14 @@ static void testQwen100kLoRAFineTuning(void) {
     printf("Passed!\n\n");
 }
 
+static void testQwenMultiTaskInferenceBenchmark(void) {
+    printf("Running Qwen 2.5 Multi-Task Inference & Telemetry Benchmark test...\n");
+    initVM();
+    runFile("examples/51_qwen_multitask_inference_benchmark.rdy");
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -3601,7 +3609,8 @@ int main(void) {
     testQwenLoRAIntegration();
     testLargeScale100kDataset();
     testQwen100kLoRAFineTuning();
+    testQwenMultiTaskInferenceBenchmark();
     testVersionSync();
-    printf("ALL 144 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 145 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }
