@@ -60,6 +60,13 @@ void qjsSetGlobal(QuickJSRuntime* rt, const char* name, Value value);
 Value qjsGetGlobal(QuickJSRuntime* rt, const char* name);
 void qjsBootstrapNodeEnv(QuickJSRuntime* rt);
 
+// JSON Operations via native QuickJS engine
+Value qjsStringify(QuickJSRuntime* rt, Value value, int indent);
+Value qjsParse(QuickJSRuntime* rt, const char* jsonStr);
+
+// Run pending microtasks / event loop jobs until completion
+int qjsRunEventLoop(QuickJSRuntime* rt);
+
 #ifdef __cplusplus
 }
 #endif

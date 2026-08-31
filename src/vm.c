@@ -1734,3 +1734,58 @@ void printProfileSummary(void) {
            vm.gcCollections, vm.minorGCCollections, vm.majorGCCollections);
     printf("======================================================================================\n\n");
 }
+
+Value vmInvokeCallable(Value callee, int argCount, Value* args) {
+    if (IS_NATIVE(callee)) {
+        NativeFn native = AS_NATIVE(callee)->function;
+        push(callee);
+        for (int i = 0; i < argCount; i++) {
+            push(args[i]);
+        }
+        Value result = native(argCount, vm.stackTop - argCount);
+        vm.stackTop -= (argCount + 1);
+        return result;
+    }
+    if (IS_CLOSURE(callee) || IS_FUNCTION(callee)) {
+        ObjClosure* closure = IS_CLOSURE(callee) ? AS_CLOSURE(callee) : newClosure(AS_FUNCTION(callee));
+        int arity = closure->function->arity;
+        int passCount = (argCount > arity && arity >= 0) ? arity : argCount;
+        push(OBJ_VAL(closure));
+        for (int i = 0; i < passCount; i++) {
+            push(args[i]);
+        }
+        for (int i = passCount; i < arity; i++) {
+            push(NONE_VAL);
+        }
+        int effectiveArgs = (arity >= 0) ? arity : passCount;
+        if (!vmCall(closure, effectiveArgs)) {
+            return NONE_VAL;
+        }
+        if (run() != INTERPRET_OK) {
+            return NONE_VAL;
+        }
+        return pop();
+    }
+    if (IS_BOUND_METHOD(callee)) {
+        ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
+        int arity = bound->method->function->arity;
+        int passCount = (argCount > arity && arity >= 0) ? arity : argCount;
+        push(bound->receiver);
+        for (int i = 0; i < passCount; i++) {
+            push(args[i]);
+        }
+        for (int i = passCount; i < arity; i++) {
+            push(NONE_VAL);
+        }
+        int effectiveArgs = (arity >= 0) ? arity : passCount;
+        if (!vmCall(bound->method, effectiveArgs)) {
+            return NONE_VAL;
+        }
+        if (run() != INTERPRET_OK) {
+            return NONE_VAL;
+        }
+        return pop();
+    }
+    runtimeError("Value is not a callable function.");
+    return NONE_VAL;
+}

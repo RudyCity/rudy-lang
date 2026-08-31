@@ -3156,6 +3156,27 @@ static void testQuickJSNodeGlobalsAndRequire(void) {
     printf("Passed!\n\n");
 }
 
+static void testQuickJSPolyglotCallbacksAndJson(void) {
+    printf("Running QuickJS-NG Polyglot Callbacks & Fast JSON test...\n");
+    const char* code =
+        "import quickjs\n"
+        "import js\n"
+        "def double_num(x):\n"
+        "    return x * 2\n"
+        "js.eval('function applyMapper(fn, arr) { return arr.map(fn); }')\n"
+        "mapped = js.call('applyMapper', double_num, [5, 10, 15])\n"
+        "json_str = quickjs.stringify({'app': 'Rudy', 'status': 200, 'items': mapped})\n"
+        "parsed_obj = quickjs.parse(json_str)\n"
+        "quickjs.set_global('PORT', 9000)\n"
+        "got_port = quickjs.get_global('PORT')\n"
+        "print('JS mapped:', mapped, 'JSON app:', parsed_obj['app'], 'items:', parsed_obj['items'], 'Global port:', got_port)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v7.24.0 TEST SUITE ===\n\n");
@@ -3287,7 +3308,8 @@ int main(void) {
     testQuickJSEvalAndIntrinsics();
     testQuickJSFunctionAndInterop();
     testQuickJSNodeGlobalsAndRequire();
+    testQuickJSPolyglotCallbacksAndJson();
     testVersionSync();
-    printf("ALL 129 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 130 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

@@ -11,9 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **QuickJS-NG Embedded Engine Integration (`import quickjs`, `import js`)** — Vendored and statically linked QuickJS Next Generation (ES2023+) supporting modern ECMAScript standard features (classes, arrow functions, async/await, generator functions, RegExp, Map/Set, TypedArrays, JSON, BigInt, DOMException, btoa/atob).
-- **Two-Way Rudy ↔ JavaScript Value & Function Bridge (`quickjs_bridge.h` / `quickjs_bridge.c`)** — Seamless bidirectional conversion between Rudy `Value` tagged unions and QuickJS `JSValue`, with support for nested Lists/Arrays, Dicts/Objects, dot-path function dispatch (`js.call('Math.max', ...)`), and Rudy native callback execution.
+- **Two-Way Rudy ↔ JavaScript Value & Function Bridge (`quickjs_bridge.h` / `quickjs_bridge.c`)** — Seamless bidirectional conversion between Rudy `Value` tagged unions and QuickJS `JSValue`, with support for nested Lists/Arrays, Dicts/Objects, dot-path function dispatch (`js.call('Math.max', ...)`), and Rudy native callback execution from within JavaScript Higher-Order Functions (`arr.map`, `filter`, `forEach`).
 - **Node.js Environment Bootstrap & Module Loader** — Global injection of `process`, `console`, `Buffer`, and CommonJS `require()` resolving both native Node.js compatible built-ins (`node:fs`, `node:path`, `node:os`, `node:events`, `node:http`, etc.) and relative local `.js`/`.json` files with automatic caching.
-- **QuickJS Native Modules in Rudy** — Added `quickjs` and `js` standard modules with `eval`, `call`, `require`, `validate_syntax`, `version`, `get_last_error`, `set_global`, and `get_global`.
+- **QuickJS Native Modules in Rudy** — Added `quickjs` and `js` standard modules with `eval`, `eval_file`, `call`, `require`, `stringify`, `parse`, `validate_syntax`, `version`, `get_last_error`, `set_global`, `get_global`, and `run_event_loop`.
 
 ## [7.23.0] - 2026-08-31
 

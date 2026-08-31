@@ -6,6 +6,7 @@
 #include "rudy/vm.h"
 #include "rudy/js_engine.h"
 #include "rudy/v8_engine.h"
+#include "rudy/quickjs_bridge.h"
 #include "rudy/node_compat.h"
 #include "rudy/flutter_engine.h"
 #include <ctype.h>
@@ -2562,6 +2563,54 @@ static Value v8GetLastErrorNative(int argCount, Value* args) {
     return OBJ_VAL(copyString(err, (int)strlen(err)));
 }
 
+static Value qjsStringifyNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("stringify() requires at least 1 argument.");
+        return NONE_VAL;
+    }
+    int indent = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+    return qjsStringify(qjsGetDefaultRuntime(), args[0], indent);
+}
+
+static Value qjsParseNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("parse() requires a JSON string argument.");
+        return NONE_VAL;
+    }
+    return qjsParse(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars);
+}
+
+static Value qjsEvalFileNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("eval_file() requires a file path string.");
+        return NONE_VAL;
+    }
+    return qjsEvalFile(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars);
+}
+
+static Value qjsSetGlobalNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0])) {
+        runtimeError("set_global() requires a variable name string and a value.");
+        return NONE_VAL;
+    }
+    qjsSetGlobal(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars, args[1]);
+    return NONE_VAL;
+}
+
+static Value qjsGetGlobalNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("get_global() requires a variable name string.");
+        return NONE_VAL;
+    }
+    return qjsGetGlobal(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars);
+}
+
+static Value qjsRunEventLoopNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    int pending = qjsRunEventLoop(qjsGetDefaultRuntime());
+    return INT_VAL(pending);
+}
+
 // 22. flutter module
 static Value flutterIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
@@ -4264,11 +4313,17 @@ void registerStandardModules(void) {
     // 21. js module
     ObjModule* jsMod = getOrCreateModule("js");
     defineNativeInTable(&jsMod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&jsMod->globals, "eval_file", qjsEvalFileNative, 1);
     defineNativeInTable(&jsMod->globals, "eval_jsx", jsEvalJsxNative, 1);
     defineNativeInTable(&jsMod->globals, "render_to_string", jsRenderToStringNative, 1);
     defineNativeInTable(&jsMod->globals, "ssr", jsSsrNative, 1);
     defineNativeInTable(&jsMod->globals, "require", v8RequireNative, 1);
     defineNativeInTable(&jsMod->globals, "call", v8CallNative, -1);
+    defineNativeInTable(&jsMod->globals, "stringify", qjsStringifyNative, -1);
+    defineNativeInTable(&jsMod->globals, "parse", qjsParseNative, 1);
+    defineNativeInTable(&jsMod->globals, "set_global", qjsSetGlobalNative, 2);
+    defineNativeInTable(&jsMod->globals, "get_global", qjsGetGlobalNative, 1);
+    defineNativeInTable(&jsMod->globals, "run_event_loop", qjsRunEventLoopNative, 0);
     defineNativeInTable(&jsMod->globals, "is_available", v8IsAvailableNative, 0);
     defineNativeInTable(&jsMod->globals, "version", v8VersionNative, 0);
     defineNativeInTable(&jsMod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
@@ -4277,8 +4332,14 @@ void registerStandardModules(void) {
     // 21b. quickjs module
     ObjModule* qjsMod = getOrCreateModule("quickjs");
     defineNativeInTable(&qjsMod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&qjsMod->globals, "eval_file", qjsEvalFileNative, 1);
     defineNativeInTable(&qjsMod->globals, "call", v8CallNative, -1);
     defineNativeInTable(&qjsMod->globals, "require", v8RequireNative, 1);
+    defineNativeInTable(&qjsMod->globals, "stringify", qjsStringifyNative, -1);
+    defineNativeInTable(&qjsMod->globals, "parse", qjsParseNative, 1);
+    defineNativeInTable(&qjsMod->globals, "set_global", qjsSetGlobalNative, 2);
+    defineNativeInTable(&qjsMod->globals, "get_global", qjsGetGlobalNative, 1);
+    defineNativeInTable(&qjsMod->globals, "run_event_loop", qjsRunEventLoopNative, 0);
     defineNativeInTable(&qjsMod->globals, "is_available", v8IsAvailableNative, 0);
     defineNativeInTable(&qjsMod->globals, "version", v8VersionNative, 0);
     defineNativeInTable(&qjsMod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
@@ -4287,8 +4348,11 @@ void registerStandardModules(void) {
     // 21c. v8 module
     ObjModule* v8Mod = getOrCreateModule("v8");
     defineNativeInTable(&v8Mod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&v8Mod->globals, "eval_file", qjsEvalFileNative, 1);
     defineNativeInTable(&v8Mod->globals, "call", v8CallNative, -1);
     defineNativeInTable(&v8Mod->globals, "require", v8RequireNative, 1);
+    defineNativeInTable(&v8Mod->globals, "stringify", qjsStringifyNative, -1);
+    defineNativeInTable(&v8Mod->globals, "parse", qjsParseNative, 1);
     defineNativeInTable(&v8Mod->globals, "is_available", v8IsAvailableNative, 0);
     defineNativeInTable(&v8Mod->globals, "version", v8VersionNative, 0);
     defineNativeInTable(&v8Mod->globals, "validate_syntax", v8ValidateSyntaxNative, 1);
@@ -4298,6 +4362,9 @@ void registerStandardModules(void) {
     ObjModule* nodeMod = getOrCreateModule("node");
     defineNativeInTable(&nodeMod->globals, "require", v8RequireNative, 1);
     defineNativeInTable(&nodeMod->globals, "eval", v8EvalNative, 1);
+    defineNativeInTable(&nodeMod->globals, "eval_file", qjsEvalFileNative, 1);
+    defineNativeInTable(&nodeMod->globals, "stringify", qjsStringifyNative, -1);
+    defineNativeInTable(&nodeMod->globals, "parse", qjsParseNative, 1);
     defineNativeInTable(&nodeMod->globals, "is_available", v8IsAvailableNative, 0);
 
     // 22. flutter module

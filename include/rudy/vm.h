@@ -107,6 +107,7 @@ void freeVM(void);
 InterpretResult interpret(const char* source);
 InterpretResult run(void);
 bool vmCall(ObjClosure* closure, int argCount);
+Value vmInvokeCallable(Value callee, int argCount, Value* args);
 void push(Value value);
 Value pop(void);
 Value peek(int distance);

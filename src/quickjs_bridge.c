@@ -256,6 +256,36 @@ static Value qjsValueToRudy(JSContext* ctx, JSValue val) {
     return NONE_VAL;
 }
 
+typedef struct {
+    Value rudyVal;
+} RudyCallbackOpaque;
+
+static void jsRudyCallbackFinalize(void* opaque) {
+    if (opaque) free(opaque);
+}
+
+static JSValue jsRudyCallback(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic, void* opaque) {
+    (void)this_val;
+    (void)magic;
+    if (!opaque) return JS_UNDEFINED;
+    RudyCallbackOpaque* box = (RudyCallbackOpaque*)opaque;
+    Value callee = box->rudyVal;
+
+    Value* rudyArgs = NULL;
+    if (argc > 0) {
+        rudyArgs = (Value*)malloc(sizeof(Value) * argc);
+        for (int i = 0; i < argc; i++) {
+            rudyArgs[i] = qjsValueToRudy(ctx, argv[i]);
+        }
+    }
+
+    Value result = vmInvokeCallable(callee, argc, rudyArgs);
+
+    if (rudyArgs) free(rudyArgs);
+
+    return rudyValueToQjs(ctx, result);
+}
+
 static JSValue rudyValueToQjs(JSContext* ctx, Value val) {
     if (IS_NONE(val)) return JS_NULL;
     if (IS_BOOL(val)) return JS_NewBool(ctx, AS_BOOL(val));
@@ -291,6 +321,21 @@ static JSValue rudyValueToQjs(JSContext* ctx, Value val) {
                     }
                 }
                 return obj;
+            }
+            case OBJ_CLOSURE:
+            case OBJ_FUNCTION:
+            case OBJ_NATIVE:
+            case OBJ_BOUND_METHOD: {
+                RudyCallbackOpaque* box = (RudyCallbackOpaque*)malloc(sizeof(RudyCallbackOpaque));
+                if (!box) return JS_NULL;
+                box->rudyVal = val;
+                const char* fnName = "rudyCallback";
+                if (IS_CLOSURE(val) && AS_CLOSURE(val)->function->name) {
+                    fnName = AS_CLOSURE(val)->function->name->chars;
+                } else if (IS_FUNCTION(val) && AS_FUNCTION(val)->name) {
+                    fnName = AS_FUNCTION(val)->name->chars;
+                }
+                return JS_NewCClosure(ctx, jsRudyCallback, fnName, jsRudyCallbackFinalize, 0, 0, box);
             }
             default:
                 return JS_NULL;
@@ -717,4 +762,65 @@ Value qjsEvalFile(QuickJSRuntime* qrt, const char* filePath) {
     free(src);
     return result;
 }
+
+// -----------------------------------------------------------------------------
+// Native JSON Operations
+// -----------------------------------------------------------------------------
+
+Value qjsStringify(QuickJSRuntime* qrt, Value value, int indent) {
+    if (!qrt) qrt = qjsGetDefaultRuntime();
+    if (!qrt || !qrt->ctx) return NONE_VAL;
+
+    JSValue jsVal = rudyValueToQjs(qrt->ctx, value);
+    JSValue replacer = JS_UNDEFINED;
+    JSValue space = indent > 0 ? JS_NewInt32(qrt->ctx, indent) : JS_UNDEFINED;
+
+    JSValue jsonStrVal = JS_JSONStringify(qrt->ctx, jsVal, replacer, space);
+    JS_FreeValue(qrt->ctx, jsVal);
+    if (indent > 0) JS_FreeValue(qrt->ctx, space);
+
+    if (JS_IsException(jsonStrVal)) {
+        JS_FreeValue(qrt->ctx, JS_GetException(qrt->ctx));
+        return NONE_VAL;
+    }
+
+    const char* cstr = JS_ToCString(qrt->ctx, jsonStrVal);
+    if (!cstr) {
+        JS_FreeValue(qrt->ctx, jsonStrVal);
+        return NONE_VAL;
+    }
+    Value result = OBJ_VAL(copyString(cstr, (int)strlen(cstr)));
+    JS_FreeCString(qrt->ctx, cstr);
+    JS_FreeValue(qrt->ctx, jsonStrVal);
+    return result;
+}
+
+Value qjsParse(QuickJSRuntime* qrt, const char* jsonStr) {
+    if (!qrt) qrt = qjsGetDefaultRuntime();
+    if (!qrt || !qrt->ctx || !jsonStr) return NONE_VAL;
+
+    JSValue parsed = JS_ParseJSON(qrt->ctx, jsonStr, strlen(jsonStr), "<json>");
+    if (JS_IsException(parsed)) {
+        JSValue ex = JS_GetException(qrt->ctx);
+        qjsFormatError(qrt->ctx, ex, qrt->lastError, sizeof(qrt->lastError));
+        JS_FreeValue(qrt->ctx, ex);
+        runtimeError("JSON parse error: %s", qrt->lastError);
+        return NONE_VAL;
+    }
+
+    Value result = qjsValueToRudy(qrt->ctx, parsed);
+    JS_FreeValue(qrt->ctx, parsed);
+    return result;
+}
+
+// -----------------------------------------------------------------------------
+// Event Loop Job Execution
+// -----------------------------------------------------------------------------
+
+int qjsRunEventLoop(QuickJSRuntime* qrt) {
+    if (!qrt) qrt = qjsGetDefaultRuntime();
+    if (!qrt || !qrt->ctx) return 0;
+    return js_std_loop_once(qrt->ctx);
+}
+
 
