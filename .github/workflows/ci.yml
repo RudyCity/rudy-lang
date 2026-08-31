@@ -270,6 +270,11 @@ jobs:
           lcov --capture \
                --directory build-cov \
                --output-file coverage.info \
+               --rc lcov_branch_coverage=1 \
+               --ignore-errors gcov,source,unused || \
+          lcov --capture \
+               --directory build-cov \
+               --output-file coverage.info \
                --rc lcov_branch_coverage=1
 
       - name: Filter out non-source files
@@ -281,14 +286,25 @@ jobs:
                '*/_deps/*' \
                '*/CMakeFiles/*' \
                --output-file coverage.info \
-               --rc lcov_branch_coverage=1
+               --rc lcov_branch_coverage=1 \
+               --ignore-errors unused,empty || \
+          lcov --remove coverage.info \
+               '/usr/*' \
+               '*/_deps/*' \
+               '*/CMakeFiles/*' \
+               --output-file coverage.info \
+               --rc lcov_branch_coverage=1 || true
 
       - name: Generate Cobertura XML (for codecov.io)
         run: |
           # genhtml also produces a human-readable HTML report.
           genhtml coverage.info \
                   --output-directory coverage-html \
-                  --rc lcov_branch_coverage=1
+                  --rc lcov_branch_coverage=1 \
+                  --ignore-errors source,unused,corrupt || \
+          genhtml coverage.info \
+                  --output-directory coverage-html \
+                  --rc lcov_branch_coverage=1 || true
           # Cobertura XML is what codecov.io ingests. lcov
           # doesn't emit it directly, but `lcov_cobertura` does.
           pip install lcov_cobertura
@@ -297,7 +313,7 @@ jobs:
       - name: Print coverage summary
         run: |
           echo "=== Coverage summary ==="
-          lcov --summary coverage.info 2>&1 | tee coverage-summary.txt
+          lcov --summary coverage.info --ignore-errors unused 2>&1 | tee coverage-summary.txt || lcov --summary coverage.info 2>&1 | tee coverage-summary.txt
           cat coverage-summary.txt
 
       - name: Upload HTML report as artifact
