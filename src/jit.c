@@ -177,7 +177,7 @@ JitIntBinaryFn jitCompileBinaryOp(char op) {
 #endif
 
     finalizeExecutablePage(code, size);
-    return (JitIntBinaryFn)code;
+    return (JitIntBinaryFn)(uintptr_t)code;
 #else
     (void)op;
     return NULL;
@@ -267,7 +267,7 @@ JitIntLoopSumFn jitCompileLoopSum(void) {
 #endif
 
     finalizeExecutablePage(code, size);
-    return (JitIntLoopSumFn)code;
+    return (JitIntLoopSumFn)(uintptr_t)code;
 #else
     return NULL;
 #endif
