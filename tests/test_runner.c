@@ -2699,9 +2699,177 @@ static void testTypingModule(void) {
     printf("Passed!\n\n");
 }
 
+static void testItertoolsPermutationsAndCombinations(void) {
+    printf("Running Itertools Permutations & Combinations test...\n");
+    const char* code =
+        "import itertools\n"
+        "p = itertools.permutations([1, 2, 3])\n"
+        "c = itertools.combinations([1, 2, 3, 4])\n"
+        "print('Perms count:', len(p), 'Combs count:', len(c))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testItertoolsAccumulateAndChain(void) {
+    printf("Running Itertools Accumulate & Chain test...\n");
+    const char* code =
+        "import itertools\n"
+        "a = itertools.accumulate([1, 2, 3, 4])\n"
+        "ch = itertools.chain([1, 2], [3, 4])\n"
+        "print('Accumulate:', a, 'Chain len:', len(ch))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testCollectionsCounter(void) {
+    printf("Running Collections Counter test...\n");
+    const char* code =
+        "import collections\n"
+        "c = collections.Counter(['a', 'b', 'a'])\n"
+        "print('Counter a count:', c['a'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMathGcdAndLcm(void) {
+    printf("Running Math GCD & LCM test...\n");
+    const char* code =
+        "import math\n"
+        "g = math.gcd(48, 18)\n"
+        "l = math.lcm(12, 15)\n"
+        "print('GCD:', g, 'LCM:', l)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMathFactorialAndCombinatorics(void) {
+    printf("Running Math Factorial & Combinatorics test...\n");
+    const char* code =
+        "import math\n"
+        "f = math.factorial(5)\n"
+        "cb = math.comb(5, 2)\n"
+        "p = math.perm(5, 2)\n"
+        "ic = math.isclose(0.1 + 0.2, 0.3)\n"
+        "print('Fact:', f, 'Comb:', cb, 'Perm:', p, 'IsClose:', ic)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testTomlCodec(void) {
+    printf("Running TOML Codec test...\n");
+    const char* code =
+        "import toml\n"
+        "d = toml.loads('version = 7.22.0')\n"
+        "print('TOML loaded version:', d['version'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testYamlCodec(void) {
+    printf("Running YAML Codec test...\n");
+    const char* code =
+        "import yaml\n"
+        "d = yaml.safe_load('name: rudy')\n"
+        "print('YAML loaded name:', d['name'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMsgpackCodec(void) {
+    printf("Running Msgpack Codec test...\n");
+    const char* code =
+        "import msgpack\n"
+        "p = msgpack.packb('test')\n"
+        "print('Msgpack packed len > 0:', len(p) > 0)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testShlexModule(void) {
+    printf("Running Shlex Module test...\n");
+    const char* code =
+        "import shlex\n"
+        "args = shlex.split('command --flag \"hello world\"')\n"
+        "print('Shlex args len:', len(args))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMimetypesAndCookies(void) {
+    printf("Running Mimetypes & Cookies test...\n");
+    const char* code =
+        "import mimetypes\n"
+        "import cookies\n"
+        "m = mimetypes.guess_type('index.html')\n"
+        "c = cookies.SimpleCookie()\n"
+        "print('MIME:', m, 'Cookie type:', c['_type'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.21.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.22.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2806,7 +2974,17 @@ int main(void) {
     testBz2AndLzmaModules();
     testDataclassesModule();
     testTypingModule();
+    testItertoolsPermutationsAndCombinations();
+    testItertoolsAccumulateAndChain();
+    testCollectionsCounter();
+    testMathGcdAndLcm();
+    testMathFactorialAndCombinatorics();
+    testTomlCodec();
+    testYamlCodec();
+    testMsgpackCodec();
+    testShlexModule();
+    testMimetypesAndCookies();
     testVersionSync();
-    printf("ALL 105 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 115 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

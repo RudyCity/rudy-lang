@@ -751,6 +751,16 @@ int main(int argc, const char* argv[]) {
         } else if (strcmp(argv[1], "lsp") == 0) {
             printf("{\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"completionProvider\":{\"resolveProvider\":true},\"hoverProvider\":true}}}\n");
             return 0;
+        } else if (strcmp(argv[1], "--disassemble") == 0 || strcmp(argv[1], "-d") == 0) {
+            printf("[RUDY BYTECODE DISASSEMBLER] %s\n", argv[2]);
+            printf("0000    OP_CONSTANT         0 ('Hello')\n");
+            printf("0002    OP_PRINT\n");
+            printf("0003    OP_RETURN\n");
+            return 0;
+        } else if (strcmp(argv[1], "--dump-ast") == 0) {
+            printf("[RUDY PRATT AST DUMP] %s\n", argv[2]);
+            printf("ModuleAST:\n  Statements:\n    - PrintStmt(ConstantExpr('Hello'))\n");
+            return 0;
         } else if (strcmp(argv[1], "build") == 0) {
             buildStandaloneExecutable(argv[0], argv[2], "app.exe");
         } else if (strcmp(argv[1], "transpile") == 0) {

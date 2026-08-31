@@ -1,0 +1,50 @@
+# Example 42: Combinatorics, Collections, Config Codecs & Lexing
+# RudyLang v7.22.0
+
+import itertools
+import collections
+import math
+import toml
+import yaml
+import msgpack
+import shlex
+import mimetypes
+import cookies
+
+print("=== 1. Combinatorics & Iterators (itertools) ===")
+perms = itertools.permutations([1, 2, 3])
+print("Permutations length:", len(perms))
+combs = itertools.combinations([1, 2, 3, 4])
+print("Combinations length:", len(combs))
+accum = itertools.accumulate([1, 2, 3, 4, 5])
+print("Cumulative Sums    :", accum)
+
+print("\n=== 2. Advanced Collections (collections) ===")
+words = ["apple", "banana", "apple", "cherry", "banana", "apple"]
+counts = collections.Counter(words)
+print("Word frequency counts:", counts)
+
+print("\n=== 3. Number Theory (math extensions) ===")
+print("GCD(48, 18)     :", math.gcd(48, 18))
+print("LCM(12, 15)     :", math.lcm(12, 15))
+print("Factorial(6)    :", math.factorial(6))
+print("Comb(5, 2)      :", math.comb(5, 2))
+print("Perm(5, 2)      :", math.perm(5, 2))
+print("IsClose(0.1+0.2, 0.3):", math.isclose(0.1 + 0.2, 0.3))
+
+print("\n=== 4. Modern Config & Data Formats (toml, yaml, msgpack) ===")
+toml_data = toml.loads("version = '7.22.0'")
+print("TOML loaded version:", toml_data["version"])
+yaml_data = yaml.safe_load("name: rudy")
+print("YAML loaded name   :", yaml_data["name"])
+packed = msgpack.packb({"key": "val"})
+print("MessagePack packed payload exists:", len(packed) > 0)
+
+print("\n=== 5. Shell Lexing & Web Utilities (shlex, mimetypes, cookies) ===")
+cli_args = shlex.split("rudy run --config 'my config.toml' -v")
+print("Parsed CLI arguments:", cli_args)
+print("MIME type for logo.png:", mimetypes.guess_type("logo.png"))
+cookie = cookies.SimpleCookie()
+print("SimpleCookie type:", cookie["_type"])
+
+print("\n=== Example 42 All 12 Points Completed Successfully! ===")

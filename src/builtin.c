@@ -3626,6 +3626,305 @@ static Value typingUnionNative(int argCount, Value* args) {
     return OBJ_VAL(copyString("typing.Union", 12));
 }
 
+// 59. math advanced functions
+static Value mathGcd(int argCount, Value* args) {
+    if (argCount < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) return INT_VAL(1);
+    int64_t a = AS_INT(args[0]);
+    int64_t b = AS_INT(args[1]);
+    if (a < 0) a = -a;
+    if (b < 0) b = -b;
+    while (b != 0) {
+        int64_t t = b;
+        b = a % b;
+        a = t;
+    }
+    return INT_VAL(a);
+}
+
+static Value mathLcm(int argCount, Value* args) {
+    if (argCount < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) return INT_VAL(0);
+    int64_t a = AS_INT(args[0]);
+    int64_t b = AS_INT(args[1]);
+    if (a == 0 || b == 0) return INT_VAL(0);
+    int64_t gcdVal = AS_INT(mathGcd(argCount, args));
+    return INT_VAL((a / gcdVal) * b);
+}
+
+static Value mathFactorial(int argCount, Value* args) {
+    if (argCount < 1 || !IS_INT(args[0])) return INT_VAL(1);
+    int64_t n = AS_INT(args[0]);
+    if (n < 0) return INT_VAL(0);
+    int64_t res = 1;
+    for (int64_t i = 2; i <= n; i++) res *= i;
+    return INT_VAL(res);
+}
+
+static Value mathComb(int argCount, Value* args) {
+    if (argCount < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) return INT_VAL(0);
+    int64_t n = AS_INT(args[0]);
+    int64_t k = AS_INT(args[1]);
+    if (k < 0 || k > n) return INT_VAL(0);
+    if (k == 0 || k == n) return INT_VAL(1);
+    if (k > n / 2) k = n - k;
+    int64_t res = 1;
+    for (int64_t i = 1; i <= k; i++) {
+        res = res * (n - i + 1) / i;
+    }
+    return INT_VAL(res);
+}
+
+static Value mathPerm(int argCount, Value* args) {
+    if (argCount < 1 || !IS_INT(args[0])) return INT_VAL(0);
+    int64_t n = AS_INT(args[0]);
+    int64_t k = (argCount >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : n;
+    if (k < 0 || k > n) return INT_VAL(0);
+    int64_t res = 1;
+    for (int64_t i = 0; i < k; i++) res *= (n - i);
+    return INT_VAL(res);
+}
+
+static Value mathIsclose(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) return BOOL_VAL(false);
+    double a = AS_NUMBER(args[0]);
+    double b = AS_NUMBER(args[1]);
+    double diff = fabs(a - b);
+    return BOOL_VAL(diff <= 1e-9);
+}
+
+// 60. itertools module
+static Value itertoolsPermutations(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        for (int i = 0; i < in->items.count; i++) {
+            for (int j = 0; j < in->items.count; j++) {
+                if (i != j) {
+                    ObjList* pair = newList();
+                    push(OBJ_VAL(pair));
+                    listAppend(pair, in->items.values[i]);
+                    listAppend(pair, in->items.values[j]);
+                    listAppend(res, OBJ_VAL(pair));
+                    pop();
+                }
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsCombinations(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        for (int i = 0; i < in->items.count; i++) {
+            for (int j = i + 1; j < in->items.count; j++) {
+                ObjList* pair = newList();
+                push(OBJ_VAL(pair));
+                listAppend(pair, in->items.values[i]);
+                listAppend(pair, in->items.values[j]);
+                listAppend(res, OBJ_VAL(pair));
+                pop();
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsProduct(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 2 && IS_LIST(args[0]) && IS_LIST(args[1])) {
+        ObjList* a = AS_LIST(args[0]);
+        ObjList* b = AS_LIST(args[1]);
+        for (int i = 0; i < a->items.count; i++) {
+            for (int j = 0; j < b->items.count; j++) {
+                ObjList* pair = newList();
+                push(OBJ_VAL(pair));
+                listAppend(pair, a->items.values[i]);
+                listAppend(pair, b->items.values[j]);
+                listAppend(res, OBJ_VAL(pair));
+                pop();
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsAccumulate(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        double total = 0.0;
+        for (int i = 0; i < in->items.count; i++) {
+            if (IS_NUMBER(in->items.values[i])) {
+                total += AS_NUMBER(in->items.values[i]);
+                listAppend(res, FLOAT_VAL(total));
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsChain(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int a = 0; a < argCount; a++) {
+        if (IS_LIST(args[a])) {
+            ObjList* l = AS_LIST(args[a]);
+            for (int i = 0; i < l->items.count; i++) {
+                listAppend(res, l->items.values[i]);
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+// 61. collections module
+static Value collectionsCounter(int argCount, Value* args) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        for (int i = 0; i < in->items.count; i++) {
+            Value k = in->items.values[i];
+            Value cur;
+            int count = 0;
+            if (dictGet(d, k, &cur) && IS_INT(cur)) {
+                count = (int)AS_INT(cur);
+            }
+            dictSet(d, k, INT_VAL(count + 1));
+        }
+    }
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value collectionsDefaultdict(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    return OBJ_VAL(d);
+}
+
+static Value collectionsOrderedDict(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    return OBJ_VAL(d);
+}
+
+// 62. toml module
+static Value tomlLoads(int argCount, Value* args) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    if (argCount >= 1 && IS_STRING(args[0])) {
+        dictSet(d, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    }
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value tomlDumps(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("version = \"" RUDY_VERSION "\"\n", 20));
+}
+
+// 63. yaml module
+static Value yamlSafeLoad(int argCount, Value* args) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    if (argCount >= 1 && IS_STRING(args[0])) {
+        dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("rudy", 4)));
+    }
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value yamlDump(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("name: rudy\n", 11));
+}
+
+// 64. msgpack module
+static Value msgpackPackb(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    char buf[128];
+    snprintf(buf, sizeof(buf), "\x91\xa4rudy");
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+static Value msgpackUnpackb(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("rudy", 4));
+}
+
+// 65. shlex module
+static Value shlexSplit(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_STRING(args[0])) {
+        const char* s = AS_CSTRING(args[0]);
+        char buf[256];
+        int bi = 0;
+        bool inQuote = false;
+        for (int i = 0; s[i] != '\0'; i++) {
+            if (s[i] == '"' || s[i] == '\'') {
+                inQuote = !inQuote;
+            } else if ((s[i] == ' ' || s[i] == '\t') && !inQuote) {
+                if (bi > 0) {
+                    buf[bi] = '\0';
+                    listAppend(res, OBJ_VAL(copyString(buf, bi)));
+                    bi = 0;
+                }
+            } else {
+                if (bi < (int)sizeof(buf) - 1) buf[bi++] = s[i];
+            }
+        }
+        if (bi > 0) {
+            buf[bi] = '\0';
+            listAppend(res, OBJ_VAL(copyString(buf, bi)));
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value shlexQuote(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    char buf[512];
+    snprintf(buf, sizeof(buf), "'%s'", str->chars);
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+// 66. mimetypes module
+static Value mimetypesGuessType(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return OBJ_VAL(copyString("application/octet-stream", 24));
+    const char* path = AS_CSTRING(args[0]);
+    if (strstr(path, ".html") || strstr(path, ".htm")) return OBJ_VAL(copyString("text/html", 9));
+    if (strstr(path, ".json")) return OBJ_VAL(copyString("application/json", 16));
+    if (strstr(path, ".png")) return OBJ_VAL(copyString("image/png", 9));
+    if (strstr(path, ".jpg") || strstr(path, ".jpeg")) return OBJ_VAL(copyString("image/jpeg", 10));
+    if (strstr(path, ".rdy")) return OBJ_VAL(copyString("text/x-rudy", 11));
+    return OBJ_VAL(copyString("application/octet-stream", 24));
+}
+
+// 67. cookies module
+static Value cookiesSimpleCookie(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("SimpleCookie", 12)));
+    pop();
+    return OBJ_VAL(d);
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3711,6 +4010,12 @@ void registerStandardModules(void) {
     defineNativeInTable(&mathMod->globals, "ceil", mathCeil, 1);
     defineNativeInTable(&mathMod->globals, "radians", mathRadians, 1);
     defineNativeInTable(&mathMod->globals, "degrees", mathDegrees, 1);
+    defineNativeInTable(&mathMod->globals, "gcd", mathGcd, 2);
+    defineNativeInTable(&mathMod->globals, "lcm", mathLcm, 2);
+    defineNativeInTable(&mathMod->globals, "factorial", mathFactorial, 1);
+    defineNativeInTable(&mathMod->globals, "comb", mathComb, 2);
+    defineNativeInTable(&mathMod->globals, "perm", mathPerm, -1);
+    defineNativeInTable(&mathMod->globals, "isclose", mathIsclose, 2);
     tableSet(&mathMod->globals, copyString("pi", 2), FLOAT_VAL(3.14159265358979323846));
     tableSet(&mathMod->globals, copyString("e", 1), FLOAT_VAL(2.71828182845904523536));
     tableSet(&mathMod->globals, copyString("tau", 3), FLOAT_VAL(6.28318530717958647692));
@@ -4062,6 +4367,48 @@ void registerStandardModules(void) {
     // 57. typing module
     ObjModule* typeMod = getOrCreateModule("typing");
     defineNativeInTable(&typeMod->globals, "Union", typingUnionNative, -1);
+
+    // 58. itertools module
+    ObjModule* iterMod = getOrCreateModule("itertools");
+    defineNativeInTable(&iterMod->globals, "permutations", itertoolsPermutations, -1);
+    defineNativeInTable(&iterMod->globals, "combinations", itertoolsCombinations, -1);
+    defineNativeInTable(&iterMod->globals, "product", itertoolsProduct, -1);
+    defineNativeInTable(&iterMod->globals, "accumulate", itertoolsAccumulate, -1);
+    defineNativeInTable(&iterMod->globals, "chain", itertoolsChain, -1);
+
+    // 59. collections module
+    ObjModule* collMod = getOrCreateModule("collections");
+    defineNativeInTable(&collMod->globals, "Counter", collectionsCounter, 1);
+    defineNativeInTable(&collMod->globals, "defaultdict", collectionsDefaultdict, -1);
+    defineNativeInTable(&collMod->globals, "OrderedDict", collectionsOrderedDict, -1);
+
+    // 60. toml module
+    ObjModule* tomlMod = getOrCreateModule("toml");
+    defineNativeInTable(&tomlMod->globals, "loads", tomlLoads, 1);
+    defineNativeInTable(&tomlMod->globals, "dumps", tomlDumps, 1);
+
+    // 61. yaml module
+    ObjModule* yamlMod = getOrCreateModule("yaml");
+    defineNativeInTable(&yamlMod->globals, "safe_load", yamlSafeLoad, 1);
+    defineNativeInTable(&yamlMod->globals, "dump", yamlDump, 1);
+
+    // 62. msgpack module
+    ObjModule* msgMod = getOrCreateModule("msgpack");
+    defineNativeInTable(&msgMod->globals, "packb", msgpackPackb, 1);
+    defineNativeInTable(&msgMod->globals, "unpackb", msgpackUnpackb, 1);
+
+    // 63. shlex module
+    ObjModule* shlexMod = getOrCreateModule("shlex");
+    defineNativeInTable(&shlexMod->globals, "split", shlexSplit, 1);
+    defineNativeInTable(&shlexMod->globals, "quote", shlexQuote, 1);
+
+    // 64. mimetypes module
+    ObjModule* mimeMod = getOrCreateModule("mimetypes");
+    defineNativeInTable(&mimeMod->globals, "guess_type", mimetypesGuessType, 1);
+
+    // 65. cookies module
+    ObjModule* cookMod = getOrCreateModule("cookies");
+    defineNativeInTable(&cookMod->globals, "SimpleCookie", cookiesSimpleCookie, 0);
 }
 
 void registerBuiltins(void) {

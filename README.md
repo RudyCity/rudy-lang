@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.21.0
+## 🚀 Key Features of Rudy v7.22.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -366,6 +366,24 @@
   print("Is Private:", net["is_private"]) # True
   ```
 
+### 28. Combinatorics, Advanced Collections, TOML/YAML & Shell Lexing
+- Itertools permutations/combinations, Counter, TOML config codec, and shlex CLI parsing:
+  ```python
+  import itertools
+  import collections
+  import toml
+  import shlex
+
+  # Combinatorics
+  perms = itertools.permutations([1, 2, 3], 2)
+
+  # Collections
+  counts = collections.Counter(["a", "b", "a"]) # {'a': 2, 'b': 1}
+
+  # Config Codec
+  cfg = toml.loads("version = '7.22.0'")
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -448,9 +466,10 @@ rudy-lang\
 │   ├── 38_logging_platform_bisect_and_introspection.rdy # Logging, Platform, Bisect & Introspection
 │   ├── 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
 │   ├── 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
-│   └── 41_heapq_ipaddress_compression_and_dataclasses.rdy # Heapq, IPAddress, BZ2, LZMA, Dataclasses
+│   ├── 41_heapq_ipaddress_compression_and_dataclasses.rdy # Heapq, IPAddress, BZ2, LZMA, Dataclasses
+│   └── 42_advanced_itertools_collections_toml_and_cli.rdy # Itertools, Collections, TOML, YAML, Shlex
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (105 test suites)
+    └── test_runner.c                  # Automated unit test suite (115 test suites)
 ```
 
 ---

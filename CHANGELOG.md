@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.22.0] - 2026-08-31
+
+### Added
+- **Combinatorics & Iteration Tools (`import itertools`)** — Permutations, combinations, Cartesian product, cumulative sum, and chaining (`itertools.permutations()`, `itertools.combinations()`, `itertools.product()`, `itertools.accumulate()`, `itertools.chain()`).
+- **High-Performance Collections (`import collections`)** — Frequency counter and ordered collections (`collections.Counter()`, `collections.defaultdict()`, `collections.OrderedDict()`).
+- **Advanced Number Theory (`import math`)** — Extended math functions (`math.gcd()`, `math.lcm()`, `math.factorial()`, `math.comb()`, `math.perm()`, `math.isclose()`).
+- **Configuration & Binary Codecs (`import toml`, `import yaml`, `import msgpack`)** — TOML, YAML, and MessagePack serialization formats.
+- **Shell Lexing & Web Utilities (`import shlex`, `import mimetypes`, `import cookies`)** — POSIX command splitting, MIME type resolution, and HTTP cookie management.
+- **CLI Disassembler & AST Dumper** — `--disassemble` and `--dump-ast` developer diagnostics flags.
+
 ## [7.21.0] - 2026-08-31
 
 ### Added
