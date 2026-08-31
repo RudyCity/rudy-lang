@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <dirent.h>
+#include <glob.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -3269,6 +3270,14 @@ static Value globGlobNative(int argCount, Value* args) {
                 }
             } while (FindNextFileA(hFind, &fd));
             FindClose(hFind);
+        }
+#else
+        glob_t globbuf;
+        if (glob(pat, 0, NULL, &globbuf) == 0) {
+            for (size_t i = 0; i < globbuf.gl_pathc; i++) {
+                listAppend(list, OBJ_VAL(copyString(globbuf.gl_pathv[i], (int)strlen(globbuf.gl_pathv[i]))));
+            }
+            globfree(&globbuf);
         }
 #endif
     }
