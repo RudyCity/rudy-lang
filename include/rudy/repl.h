@@ -4,6 +4,7 @@
 #include "rudy/common.h"
 
 void repl(void);
+void jsRepl(void);
 void runFile(const char* path);
 void runString(const char* source);
 bool checkAndRunEmbeddedPayload(const char* exePath);

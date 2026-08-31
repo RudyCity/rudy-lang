@@ -1,6 +1,7 @@
 #include "rudy/repl.h"
 #include "rudy/vm.h"
 #include "rudy/js_engine.h"
+#include "rudy/quickjs_bridge.h"
 #include "rudy/flutter_engine.h"
 
 static char* readFileToString(const char* path) {
@@ -221,6 +222,42 @@ void repl(void) {
             appendHistory(buffer);
             interpret(buffer);
             buffer[0] = '\0';
+        }
+    }
+}
+
+void jsRepl(void) {
+    printf("Rudy JavaScript REPL (QuickJS-NG ES2023+) [Rudy v%s]\n", RUDY_VERSION);
+    printf("Type expressions or statements. Press Ctrl+C or enter '.exit' to quit.\n\n");
+
+    QuickJSRuntime* qrt = qjsGetDefaultRuntime();
+    qjsBootstrapNodeEnv(qrt);
+
+    char line[4096];
+    for (;;) {
+        printf("js> ");
+        fflush(stdout);
+
+        if (!fgets(line, sizeof(line), stdin)) {
+            printf("\n");
+            break;
+        }
+
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
+            line[--len] = '\0';
+        }
+
+        if (len == 0) continue;
+        if (strcmp(line, ".exit") == 0 || strcmp(line, "exit()") == 0 || strcmp(line, "quit()") == 0) {
+            break;
+        }
+
+        appendHistory(line);
+        Value result = qjsEval(qrt, line, "<repl>");
+        if (!IS_NONE(result)) {
+            printValue(result);
+            printf("\n");
         }
     }
 }

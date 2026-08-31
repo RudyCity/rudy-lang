@@ -14,6 +14,7 @@
 
 #include "rudy/quickjs_bridge.h"
 #include "rudy/node_compat.h"
+#include "rudy/compiler.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/value.h"
@@ -626,6 +627,11 @@ void qjsBootstrapNodeEnv(QuickJSRuntime* qrt) {
         "})();\n";
     JSValue polyRes = JS_Eval(ctx, nodePolyfill, strlen(nodePolyfill), "<bootstrap>", JS_EVAL_TYPE_GLOBAL);
     JS_FreeValue(ctx, polyRes);
+
+    // 5. globalThis.rudy object for symmetric JS -> Rudy execution
+    JSValue rudyObj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, rudyObj, "version", JS_NewString(ctx, RUDY_VERSION));
+    JS_SetPropertyStr(ctx, globalObj, "rudy", rudyObj);
 
     JS_FreeValue(ctx, globalObj);
     qrt->nodeEnvBootstrapped = true;

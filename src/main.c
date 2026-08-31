@@ -763,11 +763,16 @@ int main(int argc, const char* argv[]) {
     }
 
     if (argc >= 2 && strcmp(argv[1], "js") == 0) {
-        if (argc < 3) {
-            fprintf(stderr, "Usage: rudy js <file.js | file.jsx | file.ts>\n");
-            return 1;
+        if (argc == 2) {
+            jsRepl();
+            return 0;
         }
         return runJsFile(argv[2]);
+    }
+
+    if (argc == 2 && strcmp(argv[1], "--js") == 0) {
+        jsRepl();
+        return 0;
     }
 
     if (argc >= 2 && strcmp(argv[1], "flutter") == 0) {
