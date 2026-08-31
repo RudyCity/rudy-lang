@@ -387,17 +387,6 @@ static void defineMethod(ObjString* name) {
     pop();
 }
 
-static void concatenateStrings(ObjString* a, ObjString* b) {
-    int length = a->length + b->length;
-    char* chars = ALLOCATE(char, length + 1);
-    memcpy(chars, a->chars, a->length);
-    memcpy(chars + a->length, b->chars, b->length);
-    chars[length] = '\0';
-
-    ObjString* result = takeString(chars, length);
-    push(OBJ_VAL(result));
-}
-
 InterpretResult run(void) {
     int targetFrameCount = vm.frameCount - 1;
     CallFrame* frame = &vm.frames[vm.frameCount - 1];
