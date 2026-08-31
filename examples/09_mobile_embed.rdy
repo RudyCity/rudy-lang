@@ -1,0 +1,33 @@
+# ==============================================================================
+# RudyLang Universal Mobile SDK & WebGPU Shader Pipeline Example
+# ==============================================================================
+import mobile
+import webgpu
+
+print("=== Rudy Mobile SDK Demo ===")
+print("Target Platform    :", mobile.platform())
+print("Is Mobile Device   :", mobile.is_mobile())
+print("Battery Percentage :", mobile.battery_level())
+
+screen = mobile.screen_size()
+print("Screen Resolution  :", screen["width"], "x", screen["height"])
+
+# Native mobile toast
+mobile.show_toast("RudyLang Pure C Mobile Engine Loaded")
+
+# Native camera tensor capture
+camera_frame = mobile.camera_capture(128, 128)
+print("Camera Frame Tensor:", camera_frame.shape())
+
+print("=== Rudy WebGPU Compute Shader Pipeline Demo ===")
+print("WebGPU Available:", webgpu.is_available())
+adapter = webgpu.request_adapter()
+print("Adapter Device  :", adapter["name"])
+
+buf = webgpu.create_buffer(4096, "STORAGE | COPY_SRC")
+print("Allocated GPU Buffer:", buf["type"], "size:", buf["size"], "bytes")
+
+shader = webgpu.create_shader_module("compute_shader_main")
+dispatched = webgpu.dispatch_compute(shader, 2, 1, 1)
+print("Compute Shader Dispatch:", dispatched)
+print("Universal Mobile & WebGPU: OK!")

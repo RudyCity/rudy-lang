@@ -5,10 +5,7 @@
 #include "rudy/value.h"
 #include "rudy/vm.h"
 
-#define ALLOCATE_OBJ(type, objectType) \
-    (type*)allocateObject(sizeof(type), objectType)
-
-static Obj* allocateObject(size_t size, ObjType type) {
+Obj* allocateObject(size_t size, ObjType type) {
     Obj* object = (Obj*)reallocate(NULL, 0, size);
     object->type = type;
     object->isMarked = false;
@@ -500,6 +497,12 @@ ObjTensor* newTensor(int ndim, const int64_t* shape) {
     tensor->totalElements = 0;
     tensor->onGpu = false;
     tensor->gpuPointer = NULL;
+    tensor->requiresGrad = false;
+    tensor->grad = NULL;
+    tensor->op = AUTOGRAD_NONE;
+    tensor->prev1 = NULL;
+    tensor->prev2 = NULL;
+    tensor->scalarParam = 0.0;
 
     push(OBJ_VAL(tensor));
 

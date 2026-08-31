@@ -91,6 +91,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
   - `vm.h` / `vm.c`: Virtual machine instruction dispatch and call frame stack.
   - `builtin.h` / `builtin.c`: Standard library functions and object method dispatch.
   - `repl.h` / `repl.c` / `main.c`: CLI entrypoint and interactive shell.
+- **Maximum File Length (1,000 Lines Ceiling)**: Strictly enforce a maximum limit of **1,000 lines of code per file** (`<= 1000 LOC`) for logic, functions, and implementations. *Exception*: Dedicated constant definition files, lookup tables, and static data arrays (e.g., Unicode tables, static opcode mapping tables, or precomputed data tables) are permitted to exceed 1,000 lines.
 
 ### C. Scalability & High Performance
 - Design data structures with cache efficiency in mind.
@@ -100,6 +101,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
 ### D. Maintainability & Code Quality
 - Self-documenting, concise naming conventions (`camelCase` for functions/variables in C, `PascalCase` for structs/types, `UPPER_SNAKE_CASE` for macros/enums).
 - Provide informative runtime error messages that pinpoint line numbers, file names, and stack traces.
+- **Strict 1,000-Line Limit (with Constants Exception)**: Keep all source and header files below 1,000 lines of code to maximize readability, maintainability, and clean architecture. Files containing purely static constants, lookup tables, or large constant datasets are exempt.
 
 ---
 
@@ -172,6 +174,7 @@ git add -A ; git commit -m "feat(compiler): add list comprehension support v1.1.
 
 Before completing any task, verify:
 - [ ] No unhandled compiler warnings.
+- [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] All test cases in `tests/test_runner.c` pass.
 - [ ] All example files in `examples/` execute properly.
 - [ ] Version number in `include/rudy/common.h` was updated.

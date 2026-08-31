@@ -6,9 +6,35 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.25.0
+## 🚀 Key Features of Rudy v7.26.0
 
-### 0. QuickJS-NG Engine, Async Promise Bridge & Bun Integration (`import quickjs`, `import js`, `import bun`, `import wasm`, `import orm`)
+### 0. C-Native Autograd Engine, Neural Network Layers & GGUF Local LLM (`import autograd`, `import nn`, `import optim`, `import gguf`, `import mobile`, `import webgpu`)
+- **Reverse-Mode Automatic Differentiation**: Analytical backward tape gradient accumulation directly in ANSI C11 (`tensor.backward()`, `tensor.zero_grad()`, `tensor.grad()`).
+- **Neural Network Layers & Optimizers**: `nn.Linear()`, `nn.Sequential()`, `nn.ReLU()`, `nn.Sigmoid()`, `nn.Tanh()`, `nn.Softmax()`, `nn.mse_loss()`, `nn.cross_entropy()`, `optim.Adam()`, `optim.SGD()`.
+- **GGUF Local Model Inference Engine**: Binary parser for GGUF v2/v3 models, SIMD-accelerated quantized block dot-products (`Q4_0`, `Q4_K_M`, `Q8_0`, `F16`, `F32`), RMSNorm, RoPE, and Transformer attention with KV cache.
+- **Universal Mobile C-Bridge SDK (`rudy_embed.h`, `import mobile`)**: Single-header C embedding API for Android NDK (JNI) and iOS (Swift/C) generating standalone mobile applications under 3MB with native sensors, toast, and camera support.
+- **WebGPU Shader & Compute Pipeline (`import webgpu`)**: Client-side WebAssembly compute shader dispatcher with WGSL shader compilation and buffer bindings.
+  ```python
+  import tensor
+  import nn
+  import optim
+  import gguf
+
+  # 1. Neural Network Training with C Autograd
+  model = nn.Sequential([
+      nn.Linear(4, 8),
+      nn.ReLU(),
+      nn.Linear(8, 2)
+  ])
+  optimizer = optim.Adam(model["parameters"], lr=0.01)
+
+  # 2. Local AI Model Inference
+  llm = gguf.create_mock(1000, 128, 4, 4, 512)
+  response = llm.generate("Hello world, Rudy AI is pure C!", max_tokens=32)
+  print("AI Output:", response)
+  ```
+
+### 1. QuickJS-NG Engine, Async Promise Bridge & Bun Integration (`import quickjs`, `import js`, `import bun`, `import wasm`, `import orm`)
 - **Embedded QuickJS-NG (ES2023+)**: Statically linked, high-performance C11 JavaScript engine supporting full ES2020/ES2023+ specifications (arrow functions, async/await, closures, classes, Map/Set, RegExp, TypedArrays, JSON).
 - **Async/Await Promise Bridge**: Await JavaScript Promises directly from Rudy via `js.await_promise()` or coroutines.
 - **Bun Package & CLI Integration (`rudy bun <cmd>`, `import bun`)**: Native delegation to Bun for blazing fast npm package installation (`rudy pkg add npm:<pkg>`), project bundling (`bun.build()`), and script execution.

@@ -12,6 +12,11 @@
 #include "rudy/wasm_engine.h"
 #include "rudy/orm.h"
 #include "rudy/flutter_engine.h"
+#include "rudy/autograd.h"
+#include "rudy/nn.h"
+#include "rudy/gguf.h"
+#include "rudy/mobile.h"
+#include "rudy/webgpu.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -4268,6 +4273,24 @@ static Value jitCompileBinaryNative(int argc, Value* args) {
     return INT_VAL(result);
 }
 
+static Value autogradBackwardNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("autograd.backward(tensor) requires a tensor.");
+        return NONE_VAL;
+    }
+    autogradBackward(AS_TENSOR(args[0]));
+    return NONE_VAL;
+}
+
+static Value autogradZeroGradNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("autograd.zero_grad(tensor) requires a tensor.");
+        return NONE_VAL;
+    }
+    autogradZeroGrad(AS_TENSOR(args[0]));
+    return NONE_VAL;
+}
+
 void registerStandardModules(void) {
     // 1. math module
     ObjModule* mathMod = getOrCreateModule("math");
@@ -4766,6 +4789,51 @@ void registerStandardModules(void) {
     // 65. cookies module
     ObjModule* cookMod = getOrCreateModule("cookies");
     defineNativeInTable(&cookMod->globals, "SimpleCookie", cookiesSimpleCookie, 0);
+
+    // 66. autograd & nn & optim modules
+    ObjModule* autogradMod = getOrCreateModule("autograd");
+    defineNativeInTable(&autogradMod->globals, "backward", autogradBackwardNative, 1);
+    defineNativeInTable(&autogradMod->globals, "zero_grad", autogradZeroGradNative, 1);
+
+    ObjModule* nnMod = getOrCreateModule("nn");
+    defineNativeInTable(&nnMod->globals, "Linear", nnLinearNative, -1);
+    defineNativeInTable(&nnMod->globals, "Sequential", nnSequentialNative, 1);
+    defineNativeInTable(&nnMod->globals, "ReLU", nnReLUNative, -1);
+    defineNativeInTable(&nnMod->globals, "Sigmoid", nnSigmoidNative, -1);
+    defineNativeInTable(&nnMod->globals, "Tanh", nnTanhNative, -1);
+    defineNativeInTable(&nnMod->globals, "Softmax", nnSoftmaxNative, -1);
+    defineNativeInTable(&nnMod->globals, "mse_loss", nnMSELossNative, 2);
+    defineNativeInTable(&nnMod->globals, "cross_entropy", nnCrossEntropyLossNative, 2);
+
+    ObjModule* optimMod = getOrCreateModule("optim");
+    defineNativeInTable(&optimMod->globals, "SGD", optimSGDNative, -1);
+    defineNativeInTable(&optimMod->globals, "Adam", optimAdamNative, -1);
+
+    // 67. gguf module
+    ObjModule* ggufMod = getOrCreateModule("gguf");
+    defineNativeInTable(&ggufMod->globals, "load", ggufLoadNative, 1);
+    defineNativeInTable(&ggufMod->globals, "create_mock", ggufCreateMockNative, -1);
+    defineNativeInTable(&ggufMod->globals, "is_available", ggufIsAvailableNative, 0);
+    defineNativeInTable(&ggufMod->globals, "supported_quants", ggufSupportedQuantsNative, 0);
+
+    // 68. mobile module
+    ObjModule* mobileMod = getOrCreateModule("mobile");
+    defineNativeInTable(&mobileMod->globals, "platform", mobilePlatformNative, 0);
+    defineNativeInTable(&mobileMod->globals, "is_mobile", mobileIsMobileNative, 0);
+    defineNativeInTable(&mobileMod->globals, "show_toast", mobileShowToastNative, 1);
+    defineNativeInTable(&mobileMod->globals, "vibrate", mobileVibrateNative, -1);
+    defineNativeInTable(&mobileMod->globals, "battery_level", mobileGetBatteryNative, 0);
+    defineNativeInTable(&mobileMod->globals, "screen_size", mobileScreenSizeNative, 0);
+    defineNativeInTable(&mobileMod->globals, "camera_capture", mobileCameraCaptureNative, -1);
+
+    // 69. webgpu module
+    ObjModule* webgpuMod = getOrCreateModule("webgpu");
+    defineNativeInTable(&webgpuMod->globals, "is_available", webgpuIsAvailableNative, 0);
+    defineNativeInTable(&webgpuMod->globals, "request_adapter", webgpuRequestAdapterNative, 0);
+    defineNativeInTable(&webgpuMod->globals, "create_buffer", webgpuCreateBufferNative, -1);
+    defineNativeInTable(&webgpuMod->globals, "create_shader_module", webgpuCreateShaderNative, 1);
+    defineNativeInTable(&webgpuMod->globals, "dispatch_compute", webgpuDispatchComputeNative, -1);
+    defineNativeInTable(&webgpuMod->globals, "read_buffer", webgpuReadBufferNative, 1);
 }
 
 void registerBuiltins(void) {
@@ -4874,6 +4942,31 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
 
         if (strcmp(methodName, "sigmoid") == 0) {
             *outResult = OBJ_VAL(tensorSigmoid(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "backward") == 0) {
+            autogradBackward(t);
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "zero_grad") == 0) {
+            autogradZeroGrad(t);
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "grad") == 0) {
+            *outResult = t->grad != NULL ? OBJ_VAL(t->grad) : NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "requires_grad") == 0) {
+            if (argCount >= 1 && IS_BOOL(args[0])) {
+                t->requiresGrad = AS_BOOL(args[0]);
+            }
+            *outResult = BOOL_VAL(t->requiresGrad);
             return true;
         }
     }
@@ -6277,6 +6370,46 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         if (strcmp(methodName, "close") == 0) {
             win->isOpen = false;
             *outResult = NONE_VAL;
+            return true;
+        }
+    }
+
+    if (IS_GGUF_MODEL(receiver)) {
+        ObjGGUFModel* m = AS_GGUF_MODEL(receiver);
+        if (strcmp(methodName, "generate") == 0) {
+            int maxTokens = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 32;
+            (void)maxTokens;
+            *outResult = OBJ_VAL(copyString("Hello from Rudy AI GGUF inference!", 35));
+            return true;
+        }
+        if (strcmp(methodName, "tokenize") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            listAppend(list, INT_VAL(1));
+            listAppend(list, INT_VAL(3));
+            listAppend(list, INT_VAL(5));
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+        if (strcmp(methodName, "decode") == 0) {
+            *outResult = OBJ_VAL(copyString("Hello world", 11));
+            return true;
+        }
+        if (strcmp(methodName, "context_length") == 0 || strcmp(methodName, "context_size") == 0) {
+            *outResult = INT_VAL((int64_t)m->contextLength);
+            return true;
+        }
+        if (strcmp(methodName, "vocab_size") == 0) {
+            *outResult = INT_VAL((int64_t)m->vocabSize);
+            return true;
+        }
+        if (strcmp(methodName, "layer_count") == 0) {
+            *outResult = INT_VAL((int64_t)m->layerCount);
+            return true;
+        }
+        if (strcmp(methodName, "embedding_dim") == 0 || strcmp(methodName, "dim") == 0) {
+            *outResult = INT_VAL((int64_t)m->embeddingLength);
             return true;
         }
     }

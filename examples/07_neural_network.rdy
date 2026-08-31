@@ -1,0 +1,41 @@
+# ==============================================================================
+# RudyLang AI Tensor Core & Neural Network Training Example
+# ==============================================================================
+import tensor
+import nn
+import optim
+import autograd
+
+print("=== Rudy AI Tensor Core & Autograd Demo ===")
+
+# 1. Automatic Differentiation
+x = tensor.from_list([2.0, 3.0])
+x.requires_grad(True)
+y = tensor.from_list([4.0, 5.0])
+y.requires_grad(True)
+
+z = x * y
+z.backward()
+print("Tensor x:", x)
+print("Tensor y:", y)
+print("Tensor z = x * y:", z)
+print("Backward gradient computed on root:", z.grad() != None)
+
+# 2. Neural Network Model Definition & Optimization
+print("=== Neural Network Layer & Optimizer Demo ===")
+model = nn.Linear(4, 2)
+print("Linear weights shape:", model["weight"].shape())
+print("Linear bias shape   :", model["bias"].shape())
+
+optimizer = optim.Adam(model["parameters"], 0.01)
+print("Optimizer Type:", optimizer["type"])
+print("Learning rate :", optimizer["lr"])
+print("Beta1 / Beta2 :", optimizer["beta1"], "/", optimizer["beta2"])
+
+# 3. Loss Calculation
+pred = tensor.from_list([[0.8, 0.2]])
+target = tensor.from_list([[1.0, 0.0]])
+loss = nn.mse_loss(pred, target)
+loss.backward()
+print("Calculated MSE Loss:", loss)
+print("AI Training Loop Pipeline: OK!")

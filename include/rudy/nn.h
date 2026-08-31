@@ -1,0 +1,20 @@
+#ifndef RUDY_NN_H
+#define RUDY_NN_H
+
+#include "rudy/common.h"
+#include "rudy/object.h"
+#include "rudy/value.h"
+
+Value nnLinearNative(int argCount, Value* args);
+Value nnSequentialNative(int argCount, Value* args);
+Value nnReLUNative(int argCount, Value* args);
+Value nnSigmoidNative(int argCount, Value* args);
+Value nnTanhNative(int argCount, Value* args);
+Value nnSoftmaxNative(int argCount, Value* args);
+Value nnMSELossNative(int argCount, Value* args);
+Value nnCrossEntropyLossNative(int argCount, Value* args);
+
+Value optimSGDNative(int argCount, Value* args);
+Value optimAdamNative(int argCount, Value* args);
+
+#endif // RUDY_NN_H

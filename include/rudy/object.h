@@ -38,7 +38,8 @@ typedef enum {
     OBJ_DATAFRAME,
     OBJ_FLUTTER_ENGINE,
     OBJ_WEBSOCKET_SERVER,
-    OBJ_GUI_WINDOW
+    OBJ_GUI_WINDOW,
+    OBJ_GGUF_MODEL
 } ObjType;
 
 struct Obj {
@@ -140,7 +141,24 @@ typedef struct {
     Table globals;
 } ObjModule;
 
-typedef struct {
+typedef enum {
+    AUTOGRAD_NONE,
+    AUTOGRAD_ADD,
+    AUTOGRAD_SUB,
+    AUTOGRAD_MUL,
+    AUTOGRAD_DIV,
+    AUTOGRAD_MATMUL,
+    AUTOGRAD_RELU,
+    AUTOGRAD_SIGMOID,
+    AUTOGRAD_TANH,
+    AUTOGRAD_POW,
+    AUTOGRAD_SUM,
+    AUTOGRAD_MEAN,
+    AUTOGRAD_MSE_LOSS,
+    AUTOGRAD_CROSS_ENTROPY
+} AutogradOp;
+
+typedef struct ObjTensor {
     Obj obj;
     int ndim;
     int64_t* shape;
@@ -149,6 +167,12 @@ typedef struct {
     double* data;
     bool onGpu;
     void* gpuPointer;
+    bool requiresGrad;
+    struct ObjTensor* grad;
+    AutogradOp op;
+    struct ObjTensor* prev1;
+    struct ObjTensor* prev2;
+    double scalarParam;
 } ObjTensor;
 
 typedef struct {
@@ -220,6 +244,7 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
 #define IS_THREAD(value)         isObjType(value, OBJ_THREAD)
 #define IS_LOCK(value)           isObjType(value, OBJ_LOCK)
+#define IS_GGUF_MODEL(value)     isObjType(value, OBJ_GGUF_MODEL)
 
 #define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
 #define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
@@ -241,6 +266,11 @@ static inline bool isObjType(Value value, ObjType type) {
 #define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
 #define AS_THREAD(value)         ((ObjThread*)AS_OBJ(value))
 #define AS_LOCK(value)           ((ObjLock*)AS_OBJ(value))
+#define AS_GGUF_MODEL(value)     ((struct ObjGGUFModel*)AS_OBJ(value))
+
+Obj* allocateObject(size_t size, ObjType type);
+#define ALLOCATE_OBJ(type, objectType) \
+    ((type*)allocateObject(sizeof(type), objectType))
 
 ObjString* copyString(const char* chars, int length);
 ObjString* takeString(char* chars, int length);

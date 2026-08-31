@@ -1,0 +1,25 @@
+# ==============================================================================
+# RudyLang Local AI & GGUF Transformer Inference Example
+# ==============================================================================
+import gguf
+
+print("=== Rudy Local AI GGUF Inference Engine Demo ===")
+print("GGUF Engine Available :", gguf.is_available())
+print("Supported Quantizations:", gguf.supported_quants())
+
+# Create / Load a Transformer Model
+model = gguf.create_mock(1000, 128, 4, 4, 512)
+print("Model Context Length   :", model.context_length())
+print("Model Vocabulary Size  :", model.vocab_size())
+print("Model Transformer Layers:", model.layer_count())
+print("Model Embedding Dim    :", model.embedding_dim())
+
+# Tokenize prompt
+prompt = "Hello world, Rudy AI is pure C"
+tokens = model.tokenize(prompt)
+print("Tokenized prompt IDs:", tokens)
+
+# Generate response
+response = model.generate(prompt, 16)
+print("Generated Response  :", response)
+print("GGUF Local Inference: OK!")

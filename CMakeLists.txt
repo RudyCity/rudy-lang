@@ -83,6 +83,11 @@ set(RUDY_CORE_SOURCES
     src/bun_bridge.c
     src/wasm_engine.c
     src/orm.c
+    src/autograd.c
+    src/nn.c
+    src/gguf.c
+    src/mobile.c
+    src/webgpu.c
 )
 
 # Main CLI executable.

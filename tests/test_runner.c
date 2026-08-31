@@ -3260,6 +3260,84 @@ static void testOrmAndQueryBuilder(void) {
     printf("Passed!\n\n");
 }
 
+static void testAutogradAndNeuralNetwork(void) {
+    printf("Running C-Native Autograd & Neural Network Engine test...\n");
+    const char* code =
+        "import tensor\n"
+        "import nn\n"
+        "import optim\n"
+        "import autograd\n"
+        "x = tensor.from_list([2.0, 3.0])\n"
+        "x.requires_grad(True)\n"
+        "y = tensor.from_list([4.0, 5.0])\n"
+        "y.requires_grad(True)\n"
+        "z = x * y\n"
+        "z.backward()\n"
+        "linear = nn.Linear(4, 2)\n"
+        "opt = optim.Adam(linear['parameters'], 0.001)\n"
+        "print('Autograd backward computed:', z.grad() != None, 'Linear in:', linear['in_features'], 'out:', linear['out_features'], 'Opt type:', opt['type'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testGGUFInferenceEngine(void) {
+    printf("Running GGUF Local Model Inference Engine test...\n");
+    const char* code =
+        "import gguf\n"
+        "avail = gguf.is_available()\n"
+        "quants = gguf.supported_quants()\n"
+        "model = gguf.create_mock(1000, 128, 4, 4, 512)\n"
+        "ctx = model.context_length()\n"
+        "vocab = model.vocab_size()\n"
+        "toks = model.tokenize('Hello world')\n"
+        "resp = model.generate('Hello', 16)\n"
+        "print('GGUF avail:', avail, 'Ctx:', ctx, 'Vocab:', vocab, 'Toks len:', len(toks), 'Resp len > 0:', len(resp) > 0)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testMobileCBridgeAndEmbedding(void) {
+    printf("Running Mobile C-Bridge SDK & Embedding test...\n");
+    const char* code =
+        "import mobile\n"
+        "plat = mobile.platform()\n"
+        "is_mob = mobile.is_mobile()\n"
+        "battery = mobile.battery_level()\n"
+        "screen = mobile.screen_size()\n"
+        "toast_ok = mobile.show_toast('Hello Mobile Rudy!')\n"
+        "cam = mobile.camera_capture(64, 64)\n"
+        "print('Mobile plat:', plat, 'is_mob:', is_mob, 'battery:', battery, 'width:', screen['width'], 'toast:', toast_ok, 'cam shape:', cam.shape())\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testWebGPUComputeEngine(void) {
+    printf("Running WebGPU Compute & Shader Pipeline test...\n");
+    const char* code =
+        "import webgpu\n"
+        "avail = webgpu.is_available()\n"
+        "adapter = webgpu.request_adapter()\n"
+        "buf = webgpu.create_buffer(2048, 'STORAGE | COPY_SRC')\n"
+        "shader = webgpu.create_shader_module('@compute @workgroup_size(64) fn main() {}')\n"
+        "dispatched = webgpu.dispatch_compute(shader, 1, 1, 1)\n"
+        "read_res = webgpu.read_buffer(buf)\n"
+        "print('WebGPU avail:', avail, 'backend:', adapter['backend'], 'buf size:', buf['size'], 'dispatched:', dispatched, 'read len:', len(read_res))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v7.24.0 TEST SUITE ===\n\n");
@@ -3397,7 +3475,11 @@ int main(void) {
     testBunBridgeIntegration();
     testWasmEngineAndModule();
     testOrmAndQueryBuilder();
+    testAutogradAndNeuralNetwork();
+    testGGUFInferenceEngine();
+    testMobileCBridgeAndEmbedding();
+    testWebGPUComputeEngine();
     testVersionSync();
-    printf("ALL 135 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 139 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

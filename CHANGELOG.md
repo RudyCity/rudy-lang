@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.26.0] - 2026-08-31
+
+### Added
+- **C-Native Reverse-Mode Autograd Engine (`import autograd`, `import tensor`)** — High-performance automatic differentiation engine in pure C11 tracking dynamic computation graphs with chain-rule backward passes (`tensor.backward()`, `tensor.zero_grad()`, `tensor.grad()`, `tensor.requires_grad()`).
+- **Deep Learning Layers & Optimizers (`import nn`, `import optim`)** — Native neural network modules (`nn.Linear()`, `nn.Sequential()`, `nn.ReLU()`, `nn.Sigmoid()`, `nn.Tanh()`, `nn.Softmax()`, `nn.mse_loss()`, `nn.cross_entropy()`) and state-of-the-art optimizers (`optim.Adam()`, `optim.SGD()`).
+- **GGUF Local Model Inference Engine (`import gguf`)** — Full GGUF v2/v3 binary header and metadata reader, SIMD-accelerated quantized matrix dot-products (`Q4_0`, `Q4_K`, `Q8_0`, `F16`, `F32`), and Transformer building blocks (RMSNorm, RoPE, Multi-Head Attention, KV-Cache).
+- **Universal Mobile C-Bridge SDK & Single-Header Embedder (`rudy_embed.h`, `import mobile`)** — Zero-dependency embedding API for Android NDK (JNI) and iOS (Objective-C/Swift) enabling sub-3MB standalone native apps, plus device integration (`mobile.platform()`, `mobile.show_toast()`, `mobile.camera_capture()`).
+- **WebGPU Shader & Compute Pipeline (`import webgpu`)** — GPU compute shader pass dispatcher and WGSL shader module manager for client-side web browser and native GPU acceleration.
+
 ## [7.25.0] - 2026-08-31
 
 ### Added

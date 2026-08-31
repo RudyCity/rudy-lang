@@ -1,6 +1,7 @@
 #include "rudy/memory.h"
 #include "rudy/compiler.h"
 #include "rudy/gpu.h"
+#include "rudy/gguf.h"
 #include "rudy/table.h"
 #include "rudy/vm.h"
 
@@ -150,8 +151,18 @@ static void blackenObject(Obj* object) {
             markTable(&module->globals);
             break;
         }
-        case OBJ_TENSOR:
+        case OBJ_TENSOR: {
+            ObjTensor* tensor = (ObjTensor*)object;
+            if (tensor->grad != NULL) markObject((Obj*)tensor->grad);
+            if (tensor->prev1 != NULL) markObject((Obj*)tensor->prev1);
+            if (tensor->prev2 != NULL) markObject((Obj*)tensor->prev2);
             break;
+        }
+        case OBJ_GGUF_MODEL: {
+            ObjGGUFModel* model = (ObjGGUFModel*)object;
+            if (model->vocabulary != NULL) markObject((Obj*)model->vocabulary);
+            break;
+        }
         case OBJ_GENERATOR: {
             ObjGenerator* gen = (ObjGenerator*)object;
             markObject((Obj*)gen->closure);
@@ -523,6 +534,10 @@ static void freeObject(Obj* object) {
             ObjGuiWindow* win = (ObjGuiWindow*)object;
             freeValueArray(&win->drawCommands);
             FREE(ObjGuiWindow, object);
+            break;
+        }
+        case OBJ_GGUF_MODEL: {
+            freeGGUFModel((ObjGGUFModel*)object);
             break;
         }
     }
