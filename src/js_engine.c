@@ -20,7 +20,7 @@ void freeJsEngine(void) {
 }
 
 bool isJsEngineAvailable(void) {
-    return true;
+    return jsEngineInitialized;
 }
 
 // Forward declarations

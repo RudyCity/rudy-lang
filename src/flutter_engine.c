@@ -18,7 +18,7 @@ void freeFlutterBridge(void) {
 }
 
 bool isFlutterAvailable(void) {
-    return true;
+    return flutterBridgeInitialized;
 }
 
 int runDartFile(const char* filePath) {
@@ -34,9 +34,7 @@ int runDartFile(const char* filePath) {
     printf("Binding Rudy <-> Dart Platform Channel... OK\n");
 
     char line[512];
-    int lineCount = 0;
     while (fgets(line, sizeof(line), f)) {
-        lineCount++;
         // Print key widget declarations
         const char* p = line;
         while (*p == ' ' || *p == '\t') p++;

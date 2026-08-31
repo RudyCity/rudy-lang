@@ -6,8 +6,6 @@
 #include "rudy/js_engine.h"
 #include "rudy/flutter_engine.h"
 
-static int cmdFormat(int argc, char** argv);
-
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
      *   rudy format <file>          -> print formatted to stdout
