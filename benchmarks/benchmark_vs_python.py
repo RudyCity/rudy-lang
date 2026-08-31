@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 benchmark_vs_python.py - Comprehensive Benchmark Suite comparing RudyLang vs CPython.
 Measures both Pure VM Internal Computation Time and Total Process Execution Time.
@@ -441,6 +441,237 @@ r = compute(2000000)
 _t1 = time.perf_counter()
 print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
 print("RESULT:" + str(r))
+"""
+    },
+    {
+        "id": "quicksort_500",
+        "name": "In-Place QuickSort (500 reversed items)",
+        "category": "Divide & Conquer Sorting",
+        "rdy": """
+def partition(arr, low, high):
+    pivot = arr[high]
+    i = low - 1
+    for j in range(low, high):
+        if arr[j] <= pivot:
+            i = i + 1
+            temp = arr[i]
+            arr[i] = arr[j]
+            arr[j] = temp
+    temp = arr[i + 1]
+    arr[i + 1] = arr[high]
+    arr[high] = temp
+    return i + 1
+
+def quicksort_range(arr, low, high):
+    if low < high:
+        pi = partition(arr, low, high)
+        quicksort_range(arr, low, pi - 1)
+        quicksort_range(arr, pi + 1, high)
+
+def quicksort(arr):
+    quicksort_range(arr, 0, len(arr) - 1)
+    return arr
+
+a = []
+for i in range(0, 500):
+    a.append(500 - i)
+
+_t0 = clock()
+res = quicksort(a)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res[0]))
+""",
+        "py": """
+import time
+import sys
+sys.setrecursionlimit(50000)
+
+def partition(arr, low, high):
+    pivot = arr[high]
+    i = low - 1
+    for j in range(low, high):
+        if arr[j] <= pivot:
+            i = i + 1
+            temp = arr[i]
+            arr[i] = arr[j]
+            arr[j] = temp
+    temp = arr[i + 1]
+    arr[i + 1] = arr[high]
+    arr[high] = temp
+    return i + 1
+
+def quicksort_range(arr, low, high):
+    if low < high:
+        pi = partition(arr, low, high)
+        quicksort_range(arr, low, pi - 1)
+        quicksort_range(arr, pi + 1, high)
+
+def quicksort(arr):
+    quicksort_range(arr, 0, len(arr) - 1)
+    return arr
+
+a = []
+for i in range(0, 500):
+    a.append(500 - i)
+
+_t0 = time.perf_counter()
+res = quicksort(a)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res[0]))
+"""
+    },
+    {
+        "id": "knapsack_dp",
+        "name": "0/1 Knapsack DP (50 items, cap 500)",
+        "category": "Dynamic Programming",
+        "rdy": """
+def knapsack(weights, values, capacity):
+    n = len(weights)
+    dp = []
+    for i in range(0, n + 1):
+        row = []
+        for w in range(0, capacity + 1):
+            row.append(0)
+        dp.append(row)
+
+    for i in range(1, n + 1):
+        wt = weights[i - 1]
+        val = values[i - 1]
+        for w in range(1, capacity + 1):
+            if wt <= w:
+                incl = val + dp[i - 1][w - wt]
+                excl = dp[i - 1][w]
+                if incl > excl:
+                    dp[i][w] = incl
+                else:
+                    dp[i][w] = excl
+            else:
+                dp[i][w] = dp[i - 1][w]
+    return dp[n][capacity]
+
+weights = []
+values = []
+for i in range(0, 50):
+    weights.append((i % 15) + 1)
+    values.append((i * 7 % 50) + 5)
+
+_t0 = clock()
+res = knapsack(weights, values, 500)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res))
+""",
+        "py": """
+import time
+def knapsack(weights, values, capacity):
+    n = len(weights)
+    dp = []
+    for i in range(0, n + 1):
+        row = []
+        for w in range(0, capacity + 1):
+            row.append(0)
+        dp.append(row)
+
+    for i in range(1, n + 1):
+        wt = weights[i - 1]
+        val = values[i - 1]
+        for w in range(1, capacity + 1):
+            if wt <= w:
+                incl = val + dp[i - 1][w - wt]
+                excl = dp[i - 1][w]
+                if incl > excl:
+                    dp[i][w] = incl
+                else:
+                    dp[i][w] = excl
+            else:
+                dp[i][w] = dp[i - 1][w]
+    return dp[n][capacity]
+
+weights = []
+values = []
+for i in range(0, 50):
+    weights.append((i % 15) + 1)
+    values.append((i * 7 % 50) + 5)
+
+_t0 = time.perf_counter()
+res = knapsack(weights, values, 500)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res))
+"""
+    },
+    {
+        "id": "lcs_dp",
+        "name": "Longest Common Subsequence (200x200)",
+        "category": "2D Matrix DP",
+        "rdy": """
+def lcs(s1, s2):
+    m = len(s1)
+    n = len(s2)
+    dp = []
+    for i in range(0, m + 1):
+        row = []
+        for j in range(0, n + 1):
+            row.append(0)
+        dp.append(row)
+
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            if s1[i - 1] == s2[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                v1 = dp[i - 1][j]
+                v2 = dp[i][j - 1]
+                if v1 > v2:
+                    dp[i][j] = v1
+                else:
+                    dp[i][j] = v2
+    return dp[m][n]
+
+str1 = "BACGTCAGTCAGTCAGTCAGTACGTACGTACGTACGTCAGTCAGTCAGT" * 4
+str2 = "TACGTCAGTCAGTCAGTCAGTACGTTACGTACGTACAGTCAGTCAGTCG" * 4
+
+_t0 = clock()
+res = lcs(str1, str2)
+_t1 = clock()
+print("RUDY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res))
+""",
+        "py": """
+import time
+def lcs(s1, s2):
+    m = len(s1)
+    n = len(s2)
+    dp = []
+    for i in range(0, m + 1):
+        row = []
+        for j in range(0, n + 1):
+            row.append(0)
+        dp.append(row)
+
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            if s1[i - 1] == s2[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                v1 = dp[i - 1][j]
+                v2 = dp[i][j - 1]
+                if v1 > v2:
+                    dp[i][j] = v1
+                else:
+                    dp[i][j] = v2
+    return dp[m][n]
+
+str1 = "BACGTCAGTCAGTCAGTCAGTACGTACGTACGTACGTCAGTCAGTCAGT" * 4
+str2 = "TACGTCAGTCAGTCAGTCAGTACGTTACGTACGTACAGTCAGTCAGTCG" * 4
+
+_t0 = time.perf_counter()
+res = lcs(str1, str2)
+_t1 = time.perf_counter()
+print("PY_INTERNAL_TIME:" + str(_t1 - _t0))
+print("RESULT:" + str(res))
 """
     }
 ]

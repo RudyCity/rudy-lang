@@ -752,13 +752,15 @@ InterpretResult run(void) {
                     vm.stackTop--;
                     vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_LIST(a) && IS_LIST(b)) {
-                    pop(); pop();
                     ObjList* listA = AS_LIST(a);
                     ObjList* listB = AS_LIST(b);
                     ObjList* res = newList();
                     push(OBJ_VAL(res));
                     for (int i = 0; i < listA->items.count; i++) listAppend(res, listA->items.values[i]);
                     for (int i = 0; i < listB->items.count; i++) listAppend(res, listB->items.values[i]);
+                    pop();
+                    vm.stackTop -= 2;
+                    *vm.stackTop++ = OBJ_VAL(res);
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
                     pop(); pop();
                     ObjTensor* res = autogradAdd(AS_TENSOR(a), AS_TENSOR(b));

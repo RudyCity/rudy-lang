@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.39.0] - 2026-08-31
+
+### Added
+- **Comprehensive Classic & Advanced Algorithm Suite (`examples/06_algorithms.rdy`)**:
+  - **Sorting**: Bubble Sort, High-Performance In-Place Partition QuickSort ($O(n \log n)$), and Buffer-Assisted MergeSort.
+  - **Search**: Binary Search on sorted sequences ($O(\log n)$).
+  - **Number Theory**: Sieve of Eratosthenes prime generation.
+  - **Dynamic Programming (DP)**: 0/1 Knapsack optimization problem and Longest Common Subsequence (LCS) string alignment.
+  - **Graph Theory**: Dijkstra's Shortest Path on weighted graphs, Breadth-First Search (BFS), and Depth-First Search (DFS) graph traversals.
+  - **String Algorithms**: Levenshtein edit distance computation with matrix dynamic programming.
+  - **Artificial Intelligence / Robotics**: A* 2D Grid Pathfinding with Manhattan heuristic.
+  - **Machine Learning**: K-Means clustering algorithm with centroid recalculation and convergence loops.
+- **Algorithm Benchmark Suite Expansion**: Added QuickSort, Knapsack DP, and Longest Common Subsequence workloads to `benchmarks/benchmark_vs_python.py`.
+
+### Fixed
+- **List Concatenation GC Root Safety (`src/vm.c`)** — Retained operand lists on the VM stack during allocation and append loops in `OP_ADD` (`list + list`), preventing GC sweeps during high-throughput list merges.
+
 ## [7.38.0] - 2026-08-31
 
 ### Performance
