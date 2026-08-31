@@ -386,9 +386,11 @@ static int handlePkgCommand(int argc, const char* argv[]) {
     } else if (strcmp(sub, "list") == 0) {
         printf("=== Installed Rudy Packages (rudy_modules/) ===\n");
 #ifdef _WIN32
-        system("if exist rudy_modules dir /b rudy_modules 2>nul || echo (No packages installed)");
+        int r = system("if exist rudy_modules dir /b rudy_modules 2>nul || echo (No packages installed)");
+        (void)r;
 #else
-        system("ls -1 rudy_modules 2>/dev/null || echo '(No packages installed)'");
+        int r = system("ls -1 rudy_modules 2>/dev/null || echo '(No packages installed)'");
+        (void)r;
 #endif
         return 0;
     } else if (strcmp(sub, "install") == 0) {
@@ -398,15 +400,19 @@ static int handlePkgCommand(int argc, const char* argv[]) {
         }
         const char* pkgName = argv[3];
 #ifdef _WIN32
-        system("if not exist rudy_modules mkdir rudy_modules");
+        int r1 = system("if not exist rudy_modules mkdir rudy_modules");
+        (void)r1;
         char cmd[1024];
         snprintf(cmd, sizeof(cmd), "if not exist \"rudy_modules\\%s\" mkdir \"rudy_modules\\%s\"", pkgName, pkgName);
-        system(cmd);
+        int r2 = system(cmd);
+        (void)r2;
 #else
-        system("mkdir -p rudy_modules");
+        int r1 = system("mkdir -p rudy_modules");
+        (void)r1;
         char cmd[1024];
         snprintf(cmd, sizeof(cmd), "mkdir -p \"rudy_modules/%s\"", pkgName);
-        system(cmd);
+        int r2 = system(cmd);
+        (void)r2;
 #endif
         char indexFile[512];
         snprintf(indexFile, sizeof(indexFile), "rudy_modules/%s/index.rdy", pkgName);

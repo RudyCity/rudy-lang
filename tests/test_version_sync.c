@@ -123,7 +123,7 @@ int testVersionSync(void) {
     int rc = findRepoRoot(root, sizeof(root));
     ASSERT_TRUE(rc,
         "could not find repo root (include/rudy/common.h) from CWD");
-    char path[1024];
+    char path[2048];
 
     /* 3. README.md banner must contain v<truth>. */
     snprintf(path, sizeof(path), "%s/README.md", root);

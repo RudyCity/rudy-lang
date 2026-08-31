@@ -973,10 +973,15 @@ static void testFreadShortRead(void) {
 #else
         snprintf(cmd, sizeof(cmd), "\"%s\" build __nonexistent__.tmp __nonexistent__.rdyc > __short_read_a__.out 2>&1", binaryPath);
 #endif
-        system(cmd);
+        int sysRes = system(cmd);
+        (void)sysRes;
         FILE* out = fopen("__short_read_a__.out", "rb");
         char buf[1024] = {0};
-        if (out) { fread(buf, 1, sizeof(buf) - 1, out); fclose(out); }
+        if (out) {
+            size_t nread = fread(buf, 1, sizeof(buf) - 1, out);
+            (void)nread;
+            fclose(out);
+        }
         if (strstr(buf, "Could not open source file") == NULL) {
             printf("FAIL: build path did not report 'Could not open source file'\n");
             printf("  output: %s\n", buf);
