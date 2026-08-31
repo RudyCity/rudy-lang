@@ -3585,6 +3585,14 @@ static void testQwenMultiTaskInferenceBenchmark(void) {
     printf("Passed!\n\n");
 }
 
+static void testPolyglotMultiLanguageBenchmark(void) {
+    printf("Running Polyglot Multi-Language Performance Benchmark test...\n");
+    initVM();
+    runFile("examples/52_polyglot_multilanguage_benchmark.rdy");
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 static void testPolyglotLanguageSuite(void) {
     printf("Running Polyglot Multi-Language Suite (Lua, Python, Rust, Zig, Ruby, Lisp, Julia, Go, Transpile) test...\n");
     const char* code =
@@ -3838,7 +3846,8 @@ int main(void) {
     testQwen100kLoRAFineTuning();
     testQwenMultiTaskInferenceBenchmark();
     testPolyglotLanguageSuite();
+    testPolyglotMultiLanguageBenchmark();
     testVersionSync();
-    printf("ALL 146 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 147 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }
