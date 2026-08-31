@@ -119,23 +119,6 @@ static bool noSpaceBefore(TokenType t) {
     }
 }
 
-/* Tokens that take a space on the RIGHT (and not on the left).
- * Example: `,` after `a` -- `a,` followed by ` b`. */
-static bool noSpaceAfter(TokenType t) {
-    switch (t) {
-        /* Punctuation that hugs the next token */
-        case TOKEN_DOT:         /* .b */
-        case TOKEN_LPAREN:      /* (x */
-        case TOKEN_LBRACKET:    /* [i */
-        case TOKEN_RPAREN:      /* ) is followed by , ) or newline */
-        case TOKEN_RBRACKET:
-        case TOKEN_COMMA:       /* , b not ,b */
-            return true;
-        default:
-            return false;
-    }
-}
-
 /* Binary operators that should be wrapped in spaces.
  * Excludes tokens like `=` (which is assignment, not comparison). */
 static bool isBinaryOp(TokenType t) {
@@ -178,17 +161,6 @@ typedef struct {
     bool hasPrev;           /* is prev set? */
 } FmtState;
 
-static const char* tokenLiteral(const Token* t) {
-    /* The Token struct stores (start, length) into the source.
-     * For literals, this points to the original text. We don't
-     * modify it; we just memcpy it into the output. */
-    static char buf[64];
-    size_t n = t->length < 63 ? t->length : 63;
-    memcpy(buf, t->start, n);
-    buf[n] = '\0';
-    return buf;
-}
-
 static void emitIndent(FmtState* s) {
     for (int i = 0; i < s->indentLevel; i++) {
         outPuts(&s->out, "    ");
@@ -199,22 +171,6 @@ static void emitNewline(FmtState* s) {
     outPut(&s->out, '\n');
     s->atLineStart = true;
     s->lastWasNewline = true;
-}
-
-static void emitBlankLines(FmtState* s) {
-    /* If we already have a trailing blank, skip. Otherwise emit
-     * exactly one. We don't allow 2+ consecutive blank lines. */
-    if (s->lastWasNewline) {
-        /* Already at a blank position; nothing to do. */
-        return;
-    }
-    emitNewline(s);
-}
-
-static void emitSpace(FmtState* s) {
-    if (s->atLineStart) return;  /* indentation goes before spaces */
-    outPut(&s->out, ' ');
-    s->lastWasNewline = false;
 }
 
 static void emitToken(FmtState* s, const Token* t) {

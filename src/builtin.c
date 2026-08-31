@@ -2907,7 +2907,7 @@ static Value urlParseNative(int argCount, Value* args) {
         *colon = '\0';
         port = atoi(colon + 1);
     }
-    strncpy(host, hostPort, sizeof(host) - 1);
+    snprintf(host, sizeof(host), "%s", hostPort);
     p = hostEnd;
 
     if (*p == '/') {
@@ -3985,7 +3985,7 @@ static Value jitCompileLoopNative(int argc, Value* args) {
         return INT_VAL(sum);
     }
     int64_t result = fn(start, count);
-    freeExecutableMemory((void*)fn, 64);
+    freeExecutableMemory((void*)(uintptr_t)fn, 64);
     return INT_VAL(result);
 }
 
@@ -4006,7 +4006,7 @@ static Value jitCompileBinaryNative(int argc, Value* args) {
         return INT_VAL(a + b);
     }
     int64_t result = fn(a, b);
-    freeExecutableMemory((void*)fn, 64);
+    freeExecutableMemory((void*)(uintptr_t)fn, 64);
     return INT_VAL(result);
 }
 

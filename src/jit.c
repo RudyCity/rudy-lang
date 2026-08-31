@@ -106,6 +106,7 @@ void freeExecutableMemory(void* ptr, size_t size) {
 #endif
 }
 
+#if RUDY_JIT_X86_64
 /* Narrow the most recently allocated page from RW to RX and flush the
  * instruction cache so the CPU sees the new code. Must be called after
  * the bytes are written and before the function is jumped to. */
@@ -127,6 +128,7 @@ static void finalizeExecutablePage(void* ptr, size_t size) {
     __builtin___clear_cache((char*)ptr, (char*)ptr + size);
 #endif
 }
+#endif
 
 JitIntBinaryFn jitCompileBinaryOp(char op) {
 #if RUDY_JIT_X86_64
