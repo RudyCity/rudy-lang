@@ -150,6 +150,9 @@ if(RUDY_BUILD_BENCH)
     else()
         target_link_libraries(rudy_bench_runner m pthread dl)
     endif()
+    if(TARGET quickjs)
+        target_link_libraries(rudy_bench_runner quickjs)
+    endif()
 endif()
 
 # Single Source of Truth: keep README.md and CHANGELOG.md in sync

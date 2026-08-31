@@ -20,7 +20,7 @@ static Entry* findEntry(Entry* entries, int capacity, ObjString* key) {
     uint32_t index = key->hash & (capacity - 1);
     Entry* tombstone = NULL;
 
-    for (int step = 0; step < capacity; step++) {
+    for (;;) {
         Entry* entry = &entries[index];
         if (entry->key == NULL) {
             if (IS_NONE(entry->value)) {
@@ -31,13 +31,12 @@ static Entry* findEntry(Entry* entries, int capacity, ObjString* key) {
                 if (tombstone == NULL) tombstone = entry;
             }
         } else if (entry->key == key) {
-            // We found the key
+            // Pointer equality match (interned string)
             return entry;
         }
 
         index = (index + 1) & (capacity - 1);
     }
-    return tombstone;
 }
 
 static void adjustCapacity(Table* table, int capacity) {
@@ -113,20 +112,19 @@ ObjString* tableFindString(Table* table, const char* chars, int length, uint32_t
     if (table->count == 0 || table->capacity == 0) return NULL;
 
     uint32_t index = hash & (table->capacity - 1);
-    for (int step = 0; step < table->capacity; step++) {
+    for (;;) {
         Entry* entry = &table->entries[index];
         if (entry->key == NULL) {
             // Stop if we find an empty non-tombstone entry
             if (IS_NONE(entry->value)) return NULL;
-        } else if (entry->key->length == length &&
-                   entry->key->hash == hash &&
+        } else if (entry->key->hash == hash &&
+                   entry->key->length == length &&
                    memcmp(entry->key->chars, chars, length) == 0) {
             return entry->key;
         }
 
         index = (index + 1) & (table->capacity - 1);
     }
-    return NULL;
 }
 
 void tableRemoveWhite(Table* table) {
