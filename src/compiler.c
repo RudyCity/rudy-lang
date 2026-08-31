@@ -942,44 +942,92 @@ static void namedVariable(Token name, bool canAssign) {
 
     if (canAssign && match(TOKEN_EQUAL)) {
         expression();
-        emitBytes(setOp, (uint8_t)arg);
+        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_SET_LOCAL_0 + arg);
+        } else {
+            emitBytes(setOp, (uint8_t)arg);
+        }
     } else if (canAssign && match(TOKEN_PLUS_EQUAL)) {
         if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
             emitBytes(OP_INCR_LOCAL, (uint8_t)arg);
         } else {
-            emitBytes(getOp, (uint8_t)arg);
+            if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 3) {
+                emitByte(OP_GET_LOCAL_0 + arg);
+            } else {
+                emitBytes(getOp, (uint8_t)arg);
+            }
             expression();
             emitByte(OP_ADD);
-            emitBytes(setOp, (uint8_t)arg);
+            if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 3) {
+                emitByte(OP_SET_LOCAL_0 + arg);
+            } else {
+                emitBytes(setOp, (uint8_t)arg);
+            }
         }
     } else if (canAssign && match(TOKEN_MINUS_EQUAL)) {
         if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
             emitBytes(OP_DECR_LOCAL, (uint8_t)arg);
         } else {
-            emitBytes(getOp, (uint8_t)arg);
+            if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 3) {
+                emitByte(OP_GET_LOCAL_0 + arg);
+            } else {
+                emitBytes(getOp, (uint8_t)arg);
+            }
             expression();
             emitByte(OP_SUBTRACT);
-            emitBytes(setOp, (uint8_t)arg);
+            if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 3) {
+                emitByte(OP_SET_LOCAL_0 + arg);
+            } else {
+                emitBytes(setOp, (uint8_t)arg);
+            }
         }
     } else if (canAssign && match(TOKEN_STAR_EQUAL)) {
-        emitBytes(getOp, (uint8_t)arg);
+        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_GET_LOCAL_0 + arg);
+        } else {
+            emitBytes(getOp, (uint8_t)arg);
+        }
         expression();
         emitByte(OP_MULTIPLY);
-        emitBytes(setOp, (uint8_t)arg);
+        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_SET_LOCAL_0 + arg);
+        } else {
+            emitBytes(setOp, (uint8_t)arg);
+        }
     } else if (canAssign && match(TOKEN_SLASH_EQUAL)) {
-        emitBytes(getOp, (uint8_t)arg);
+        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_GET_LOCAL_0 + arg);
+        } else {
+            emitBytes(getOp, (uint8_t)arg);
+        }
         expression();
         emitByte(OP_DIVIDE);
-        emitBytes(setOp, (uint8_t)arg);
+        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_SET_LOCAL_0 + arg);
+        } else {
+            emitBytes(setOp, (uint8_t)arg);
+        }
     } else if (canAssign && match(TOKEN_PERCENT_EQUAL)) {
-        emitBytes(getOp, (uint8_t)arg);
+        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_GET_LOCAL_0 + arg);
+        } else {
+            emitBytes(getOp, (uint8_t)arg);
+        }
         expression();
         emitByte(OP_MODULO);
-        emitBytes(setOp, (uint8_t)arg);
+        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_SET_LOCAL_0 + arg);
+        } else {
+            emitBytes(setOp, (uint8_t)arg);
+        }
     } else {
-        emitBytes(getOp, (uint8_t)arg);
+        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 3) {
+            emitByte(OP_GET_LOCAL_0 + arg);
+        } else {
+            emitBytes(getOp, (uint8_t)arg);
+        }
     }
 }
 

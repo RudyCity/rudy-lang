@@ -300,6 +300,8 @@ Obj* allocateObject(size_t size, ObjType type);
 
 ObjString* copyString(const char* chars, int length);
 ObjString* takeString(char* chars, int length);
+ObjString* copyDynamicString(const char* chars, int length);
+ObjString* takeDynamicString(char* chars, int length);
 uint32_t hashString(const char* key, int length);
 uint32_t hashValue(Value value);
 

@@ -31,24 +31,23 @@ uint32_t hashString(const char* key, int length) {
 }
 
 uint32_t hashValue(Value value) {
+    if (value.type == VAL_OBJ && value.as.obj != NULL && value.as.obj->type == OBJ_STRING) {
+        return ((ObjString*)value.as.obj)->hash;
+    }
+    if (value.type == VAL_INT) {
+        uint64_t v = (uint64_t)value.as.integer;
+        return (uint32_t)(v ^ (v >> 32));
+    }
     switch (value.type) {
         case VAL_NONE: return 0;
-        case VAL_BOOL: return AS_BOOL(value) ? 1 : 0;
-        case VAL_INT: {
-            uint64_t v = (uint64_t)AS_INT(value);
-            return (uint32_t)(v ^ (v >> 32));
-        }
+        case VAL_BOOL: return value.as.boolean ? 1 : 0;
         case VAL_FLOAT: {
             union { double d; uint64_t u; } u;
-            u.d = AS_FLOAT(value);
+            u.d = value.as.number;
             return (uint32_t)(u.u ^ (u.u >> 32));
         }
         case VAL_OBJ: {
-            Obj* obj = AS_OBJ(value);
-            if (obj->type == OBJ_STRING) {
-                return ((ObjString*)obj)->hash;
-            }
-            uintptr_t ptr = (uintptr_t)obj;
+            uintptr_t ptr = (uintptr_t)value.as.obj;
             return (uint32_t)(ptr ^ (ptr >> 16));
         }
         default: return 0;
@@ -65,6 +64,14 @@ static ObjString* allocateString(char* chars, int length, uint32_t hash) {
     tableSet(&vm.strings, string, NONE_VAL);
     pop();
 
+    return string;
+}
+
+static ObjString* allocateDynamicString(char* chars, int length, uint32_t hash) {
+    ObjString* string = ALLOCATE_OBJ(ObjString, OBJ_STRING);
+    string->length = length;
+    string->chars = chars;
+    string->hash = hash;
     return string;
 }
 
@@ -88,6 +95,19 @@ ObjString* takeString(char* chars, int length) {
     }
 
     return allocateString(chars, length, hash);
+}
+
+ObjString* copyDynamicString(const char* chars, int length) {
+    uint32_t hash = hashString(chars, length);
+    char* heapChars = ALLOCATE(char, length + 1);
+    memcpy(heapChars, chars, length);
+    heapChars[length] = '\0';
+    return allocateDynamicString(heapChars, length, hash);
+}
+
+ObjString* takeDynamicString(char* chars, int length) {
+    uint32_t hash = hashString(chars, length);
+    return allocateDynamicString(chars, length, hash);
 }
 
 ObjList* newList(void) {
@@ -165,7 +185,13 @@ static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value k
                     if (entry->key.as.integer == key.as.integer) return entry;
                 } else if (IS_OBJ(key)) {
                     if (entry->key.as.obj == key.as.obj) return entry;
-                    if (valuesEqual(entry->key, key)) return entry;
+                    if (entry->key.as.obj->type == OBJ_STRING && key.as.obj->type == OBJ_STRING) {
+                        ObjString* s1 = (ObjString*)entry->key.as.obj;
+                        ObjString* s2 = (ObjString*)key.as.obj;
+                        if (s1->length == s2->length && memcmp(s1->chars, s2->chars, (size_t)s1->length) == 0) return entry;
+                    } else if (valuesEqual(entry->key, key)) {
+                        return entry;
+                    }
                 } else if (valuesEqual(entry->key, key)) {
                     return entry;
                 }

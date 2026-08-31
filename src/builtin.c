@@ -229,7 +229,7 @@ static Value builtinStr(int argCount, Value* args) {
     if (IS_INT(args[0])) {
         char buf[32];
         int len = snprintf(buf, sizeof(buf), "%lld", (long long)AS_INT(args[0]));
-        return OBJ_VAL(copyString(buf, len));
+        return OBJ_VAL(copyDynamicString(buf, len));
     }
     if (IS_STRING(args[0])) {
         return args[0];
@@ -242,7 +242,7 @@ static Value builtinStr(int argCount, Value* args) {
     }
 
     char* str = valueToStringAlloc(args[0]);
-    ObjString* objStr = copyString(str, (int)strlen(str));
+    ObjString* objStr = copyDynamicString(str, (int)strlen(str));
     free(str);
     return OBJ_VAL(objStr);
 }
@@ -5814,7 +5814,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                     }
                 }
                 buffer[offset] = '\0';
-                *outResult = OBJ_VAL(takeString(buffer, (int)offset));
+                *outResult = OBJ_VAL(takeDynamicString(buffer, (int)offset));
                 return true;
             }
 

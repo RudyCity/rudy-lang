@@ -12,7 +12,15 @@ typedef enum {
 
     // Variables
     OP_GET_LOCAL,
+    OP_GET_LOCAL_0,
+    OP_GET_LOCAL_1,
+    OP_GET_LOCAL_2,
+    OP_GET_LOCAL_3,
     OP_SET_LOCAL,
+    OP_SET_LOCAL_0,
+    OP_SET_LOCAL_1,
+    OP_SET_LOCAL_2,
+    OP_SET_LOCAL_3,
     OP_INCR_LOCAL,
     OP_DECR_LOCAL,
     OP_GET_GLOBAL,

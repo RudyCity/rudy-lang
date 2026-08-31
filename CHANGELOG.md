@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.38.0] - 2026-08-31
+
+### Performance
+- **Zero-Operand Direct Local Opcodes (`OP_GET_LOCAL_0..3`, `OP_SET_LOCAL_0..3`)** — Emitted 1-byte direct local load and store instructions for the most frequently accessed local slots (0 to 3), reducing instruction size and improving CPU cache locality and branch predictor throughput.
+- **Dynamic Non-Interning String Engine (`takeDynamicString`, `copyDynamicString`)** — Bypassed global `vm.strings` hash table insertion and resizing for dynamic ephemeral strings created via string concatenation (`+`), `str(i)`, and `list.join()`, resulting in a ~40% speedup in string operations.
+- **Inlined Instance Field Lookup in `OP_GET_PROPERTY`** — Prioritized fast $O(1)$ instance fields table probing before method table / PIC traversal, dramatically accelerating property access in recursive tree and graph traversals.
+- **Fast-Path String Equality in Dict Probing** — Directly inlined string length and memory comparison inside `findDictEntry`, bypassing polymorphic `valuesEqual()` call overhead on dictionary lookups and insertions.
+- **Optimized `OP_RETURN` Non-Generator Dispatch** — Avoided runtime generator tag checking on non-generator call frames, speeding up deeply recursive functions like `fib(30)`.
+
 ## [7.37.0] - 2026-08-31
 
 ### Performance

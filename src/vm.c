@@ -470,11 +470,35 @@ InterpretResult run(void) {
                 *vm.stackTop++ = frame->slots[slot];
                 break;
             }
+            case OP_GET_LOCAL_0:
+                *vm.stackTop++ = frame->slots[0];
+                break;
+            case OP_GET_LOCAL_1:
+                *vm.stackTop++ = frame->slots[1];
+                break;
+            case OP_GET_LOCAL_2:
+                *vm.stackTop++ = frame->slots[2];
+                break;
+            case OP_GET_LOCAL_3:
+                *vm.stackTop++ = frame->slots[3];
+                break;
             case OP_SET_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 frame->slots[slot] = *(vm.stackTop - 1);
                 break;
             }
+            case OP_SET_LOCAL_0:
+                frame->slots[0] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_1:
+                frame->slots[1] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_2:
+                frame->slots[2] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_3:
+                frame->slots[3] = *(vm.stackTop - 1);
+                break;
             case OP_INCR_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 if (IS_INT(frame->slots[slot])) {
@@ -686,33 +710,45 @@ InterpretResult run(void) {
                     memcpy(chars, strA->chars, strA->length);
                     memcpy(chars + strA->length, strB->chars, strB->length);
                     chars[length] = '\0';
-                    ObjString* result = takeString(chars, length);
+                    ObjString* result = takeDynamicString(chars, length);
+                    vm.stackTop--;
+                    vm.stackTop[-1] = OBJ_VAL(result);
+                } else if (IS_STRING(a) && IS_INT(b)) {
+                    ObjString* strA = AS_STRING(a);
+                    char buf[32];
+                    int bLen = snprintf(buf, sizeof(buf), "%lld", (long long)AS_INT(b));
+                    int length = strA->length + bLen;
+                    char* chars = ALLOCATE(char, length + 1);
+                    memcpy(chars, strA->chars, strA->length);
+                    memcpy(chars + strA->length, buf, bLen);
+                    chars[length] = '\0';
+                    ObjString* result = takeDynamicString(chars, length);
                     vm.stackTop--;
                     vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_STRING(a)) {
                     char* strB = valueToStringAlloc(b);
-                    ObjString* objB = copyString(strB, (int)strlen(strB));
-                    free(strB);
+                    int bLen = (int)strlen(strB);
                     ObjString* strA = AS_STRING(a);
-                    int length = strA->length + objB->length;
+                    int length = strA->length + bLen;
                     char* chars = ALLOCATE(char, length + 1);
                     memcpy(chars, strA->chars, strA->length);
-                    memcpy(chars + strA->length, objB->chars, objB->length);
+                    memcpy(chars + strA->length, strB, bLen);
                     chars[length] = '\0';
-                    ObjString* result = takeString(chars, length);
+                    free(strB);
+                    ObjString* result = takeDynamicString(chars, length);
                     vm.stackTop--;
                     vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_STRING(b)) {
                     char* strA = valueToStringAlloc(a);
-                    ObjString* objA = copyString(strA, (int)strlen(strA));
-                    free(strA);
+                    int aLen = (int)strlen(strA);
                     ObjString* strB = AS_STRING(b);
-                    int length = objA->length + strB->length;
+                    int length = aLen + strB->length;
                     char* chars = ALLOCATE(char, length + 1);
-                    memcpy(chars, objA->chars, objA->length);
-                    memcpy(chars + objA->length, strB->chars, strB->length);
+                    memcpy(chars, strA, aLen);
+                    memcpy(chars + aLen, strB->chars, strB->length);
                     chars[length] = '\0';
-                    ObjString* result = takeString(chars, length);
+                    free(strA);
+                    ObjString* result = takeDynamicString(chars, length);
                     vm.stackTop--;
                     vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_LIST(a) && IS_LIST(b)) {
@@ -1001,13 +1037,18 @@ InterpretResult run(void) {
                 if (vm.openUpvalues != NULL) {
                     closeUpvalues(frame->slots);
                 }
-                bool isGen = IS_GENERATOR(frame->slots[0]);
-                if (isGen) {
-                    AS_GENERATOR(frame->slots[0])->isCompleted = true;
+                if (frame->closure->function->isGenerator) {
+                    if (IS_GENERATOR(frame->slots[0])) {
+                        AS_GENERATOR(frame->slots[0])->isCompleted = true;
+                    }
+                    vm.frameCount--;
+                    vm.stackTop = frame->slots;
+                    *vm.stackTop++ = result;
+                    return INTERPRET_OK;
                 }
 
                 vm.frameCount--;
-                if (vm.frameCount <= targetFrameCount || isGen) {
+                if (vm.frameCount <= targetFrameCount) {
                     vm.stackTop = frame->slots;
                     *vm.stackTop++ = result;
                     return INTERPRET_OK;
@@ -1081,6 +1122,17 @@ InterpretResult run(void) {
 
                 if (IS_INSTANCE(receiver)) {
                     ObjInstance* instance = AS_INSTANCE(receiver);
+
+                    // Fast Path: Check instance fields first
+                    if (instance->fields.count > 0) {
+                        Value value;
+                        if (tableGet(&instance->fields, name, &value)) {
+                            pop();
+                            push(value);
+                            break;
+                        }
+                    }
+
                     // Fast Path 1: Monomorphic Inline Cache (MIC) hit
                     if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name) {
                         Value cachedMethod;
@@ -1106,18 +1158,9 @@ InterpretResult run(void) {
                     if (picHit) break;
 
                     Value value;
-                    if (tableGet(&instance->fields, name, &value)) {
-                        pop(); // Instance
-                        push(value);
-                        break;
-                    }
-
                     if (tableGet(&instance->klass->methods, name, &value)) {
                         vm.lastGetPropClass = instance->klass;
                         vm.lastGetPropName = name;
-                        vm.lastGetPropValue = value;
-
-                        // Insert into PIC circular cache table
                         vm.picTable[vm.picHead].klass = instance->klass;
                         vm.picTable[vm.picHead].name = name;
                         vm.picTable[vm.picHead].value = value;
