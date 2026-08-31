@@ -59,6 +59,8 @@ static ObjString* allocateString(char* chars, int length, uint32_t hash) {
     string->length = length;
     string->chars = chars;
     string->hash = hash;
+    string->cachedGlobalEntry = NULL;
+    string->cachedGlobalVersion = 0;
 
     push(OBJ_VAL(string));
     tableSet(&vm.strings, string, NONE_VAL);
@@ -72,6 +74,8 @@ static ObjString* allocateDynamicString(char* chars, int length, uint32_t hash) 
     string->length = length;
     string->chars = chars;
     string->hash = hash;
+    string->cachedGlobalEntry = NULL;
+    string->cachedGlobalVersion = 0;
     return string;
 }
 
@@ -390,6 +394,8 @@ ObjInstance* newInstance(ObjClass* klass) {
     ObjInstance* instance = ALLOCATE_OBJ(ObjInstance, OBJ_INSTANCE);
     instance->klass = klass;
     initTable(&instance->fields);
+    instance->lastFieldName = NULL;
+    instance->lastFieldValue = NONE_VAL;
     return instance;
 }
 

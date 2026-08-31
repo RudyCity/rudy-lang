@@ -54,6 +54,8 @@ struct ObjString {
     int length;
     uint32_t hash;
     char* chars;
+    void* cachedGlobalEntry;
+    uint32_t cachedGlobalVersion;
 };
 
 typedef struct {
@@ -127,6 +129,8 @@ typedef struct {
     Obj obj;
     ObjClass* klass;
     Table fields;
+    ObjString* lastFieldName;
+    Value lastFieldValue;
 } ObjInstance;
 
 typedef struct {

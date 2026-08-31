@@ -94,6 +94,7 @@ void defineNative(const char* name, NativeFn function, int arity) {
     push(OBJ_VAL(copyString(name, (int)strlen(name))));
     push(OBJ_VAL(newNative(function, name, arity)));
     tableSet(&vm.globals, AS_STRING(vm.stack[0]), vm.stack[1]);
+    vm.globalsVersion++;
     pop();
     pop();
 }
@@ -133,6 +134,7 @@ void initVM(void) {
     initTable(&vm.globals);
     initTable(&vm.strings);
     initTable(&vm.modules);
+    vm.globalsVersion = 1;
 
     vm.initString = NULL;
     vm.initString = copyString("__init__", 8);
@@ -312,10 +314,17 @@ static bool callValue(Value callee, int argCount) {
 }
 
 static bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
+    if (vm.lastGetPropClass == klass && vm.lastGetPropName == name && !IS_NONE(vm.lastGetPropValue)) {
+        return vmCall(AS_CLOSURE(vm.lastGetPropValue), argCount);
+    }
+
     Value method;
     ObjClass* currentClass = klass;
     while (currentClass != NULL) {
         if (tableGet(&currentClass->methods, name, &method)) {
+            vm.lastGetPropClass = klass;
+            vm.lastGetPropName = name;
+            vm.lastGetPropValue = method;
             return vmCall(AS_CLOSURE(method), argCount);
         }
         currentClass = currentClass->superclass;
@@ -482,6 +491,18 @@ InterpretResult run(void) {
             case OP_GET_LOCAL_3:
                 *vm.stackTop++ = frame->slots[3];
                 break;
+            case OP_GET_LOCAL_4:
+                *vm.stackTop++ = frame->slots[4];
+                break;
+            case OP_GET_LOCAL_5:
+                *vm.stackTop++ = frame->slots[5];
+                break;
+            case OP_GET_LOCAL_6:
+                *vm.stackTop++ = frame->slots[6];
+                break;
+            case OP_GET_LOCAL_7:
+                *vm.stackTop++ = frame->slots[7];
+                break;
             case OP_SET_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 frame->slots[slot] = *(vm.stackTop - 1);
@@ -498,6 +519,18 @@ InterpretResult run(void) {
                 break;
             case OP_SET_LOCAL_3:
                 frame->slots[3] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_4:
+                frame->slots[4] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_5:
+                frame->slots[5] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_6:
+                frame->slots[6] = *(vm.stackTop - 1);
+                break;
+            case OP_SET_LOCAL_7:
+                frame->slots[7] = *(vm.stackTop - 1);
                 break;
             case OP_INCR_LOCAL: {
                 uint8_t slot = READ_BYTE();
@@ -529,37 +562,45 @@ InterpretResult run(void) {
             }
             case OP_GET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                if (vm.lastGlobalName == name && vm.lastGlobalEntry != NULL && vm.lastGlobalEntry->key == name) {
-                    *vm.stackTop++ = vm.lastGlobalEntry->value;
-                    break;
+                if (name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
+                    Entry* entry = (Entry*)name->cachedGlobalEntry;
+                    if (entry->key == name) {
+                        *vm.stackTop++ = entry->value;
+                        break;
+                    }
                 }
                 Entry* entry = tableFindEntry(&vm.globals, name);
                 if (entry == NULL || entry->key == NULL) {
                     runtimeError("Undefined variable '%s'.", name->chars);
                     return INTERPRET_RUNTIME_ERROR;
                 }
-                vm.lastGlobalName = name;
-                vm.lastGlobalEntry = entry;
+                name->cachedGlobalEntry = entry;
+                name->cachedGlobalVersion = vm.globalsVersion;
                 *vm.stackTop++ = entry->value;
                 break;
             }
             case OP_DEFINE_GLOBAL: {
                 ObjString* name = READ_STRING();
                 tableSet(&vm.globals, name, peek(0));
-                vm.lastGlobalName = NULL;
-                vm.lastGlobalEntry = NULL;
+                vm.globalsVersion++;
+                name->cachedGlobalEntry = tableFindEntry(&vm.globals, name);
+                name->cachedGlobalVersion = vm.globalsVersion;
                 pop();
                 break;
             }
             case OP_SET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                if (vm.lastGlobalName == name && vm.lastGlobalEntry != NULL && vm.lastGlobalEntry->key == name) {
-                    vm.lastGlobalEntry->value = *(vm.stackTop - 1);
-                    break;
+                if (name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
+                    Entry* entry = (Entry*)name->cachedGlobalEntry;
+                    if (entry->key == name) {
+                        entry->value = *(vm.stackTop - 1);
+                        break;
+                    }
                 }
                 tableSet(&vm.globals, name, *(vm.stackTop - 1));
-                vm.lastGlobalName = name;
-                vm.lastGlobalEntry = tableFindEntry(&vm.globals, name);
+                vm.globalsVersion++;
+                name->cachedGlobalEntry = tableFindEntry(&vm.globals, name);
+                name->cachedGlobalVersion = vm.globalsVersion;
                 break;
             }
             case OP_GET_UPVALUE: {
@@ -1207,10 +1248,19 @@ InterpretResult run(void) {
                 if (IS_INSTANCE(receiver)) {
                     ObjInstance* instance = AS_INSTANCE(receiver);
 
+                    // Fast Path 0: Direct Instance Field Inline Cache
+                    if (instance->lastFieldName == name) {
+                        pop();
+                        push(instance->lastFieldValue);
+                        break;
+                    }
+
                     // Fast Path: Check instance fields first
                     if (instance->fields.count > 0) {
                         Value value;
                         if (tableGet(&instance->fields, name, &value)) {
+                            instance->lastFieldName = name;
+                            instance->lastFieldValue = value;
                             pop();
                             push(value);
                             break;
@@ -1245,6 +1295,7 @@ InterpretResult run(void) {
                     if (tableGet(&instance->klass->methods, name, &value)) {
                         vm.lastGetPropClass = instance->klass;
                         vm.lastGetPropName = name;
+                        vm.lastGetPropValue = value;
                         vm.picTable[vm.picHead].klass = instance->klass;
                         vm.picTable[vm.picHead].name = name;
                         vm.picTable[vm.picHead].value = value;
@@ -1305,9 +1356,13 @@ InterpretResult run(void) {
             case OP_SET_PROPERTY: {
                 if (IS_INSTANCE(peek(1))) {
                     ObjInstance* instance = AS_INSTANCE(peek(1));
-                    tableSet(&instance->fields, READ_STRING(), peek(0));
-                    gcWriteBarrier((Obj*)instance, peek(0));
-                    Value value = pop();
+                    ObjString* name = READ_STRING();
+                    Value value = peek(0);
+                    tableSet(&instance->fields, name, value);
+                    instance->lastFieldName = name;
+                    instance->lastFieldValue = value;
+                    if (IS_OBJ(value)) gcWriteBarrier((Obj*)instance, value);
+                    pop();
                     pop();
                     push(value);
                     break;

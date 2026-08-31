@@ -80,6 +80,7 @@ typedef struct {
     ObjString* initString;
 
     // Global Variable Inline Cache
+    uint32_t globalsVersion;
     ObjString* lastGlobalName;
     Entry* lastGlobalEntry;
 

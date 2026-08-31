@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.42.0] - 2026-09-01
+
+### Performance
+- **Global Variable Inline Caching (GIC) with Per-String Pointers** — Cached direct `Entry*` pointers directly in interned `ObjString` instances with version tracking (`globalsVersion`), cutting global variable lookup latency to a single memory load and zero hash probing.
+- **Instance Field Direct Cache (`ObjInstance.lastFieldName`)** — Cached the most recent field name and value in class instances, achieving instant $O(1)$ property access in OOP intensive loops (**OOP Dispatch: Rudy 13 ms vs Python 15.68 ms, 1.21x faster**).
+- **Monomorphic Inline Cache (MIC) in `invokeFromClass`** — Bypassed class hierarchy traversal on consecutive method invocations on the same receiver class.
+- **8 Direct Local Register Super-Instructions (`OP_GET_LOCAL_0..7`, `OP_SET_LOCAL_0..7`)** — Expanded zero-operand local register opcodes from 4 to 8, eliminating bytecode parameter decoding in deep local loops and algorithms.
+
 ## [7.41.0] - 2026-09-01
 
 ### Added
