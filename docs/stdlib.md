@@ -1,231 +1,219 @@
-# RudyLang Standard Library Reference (v7.22.0)
+Ôªø# RudyLang Standard Library Reference
 
-Rudy provides a rich, batteries-included standard library written in pure ANSI C (C11) and dynamic Rudy abstractions.
-
----
-
-## ?? Module Catalog
-
-| Category | Modules |
-|---|---|
-| **Mathematics & Statistics** | `math`, `statistics`, `decimal` |
-| **Algorithms & Collections** | `itertools`, `collections`, `heapq`, `bisect`, `graphlib` |
-| **Data Formats & Serialization** | `json`, `toml`, `yaml`, `msgpack`, `csv`, `base64` |
-| **Compression & Archives** | `zlib`, `bz2`, `lzma`, `zipfile`, `tarfile` |
-| **System, OS & CLI** | `os`, `sys`, `subprocess`, `platform`, `tempfile`, `pathlib`, `shlex`, `glob`, `fnmatch`, `logging` |
-| **Networking & Web** | `socket`, `http`, `socketserver`, `urllib`, `mimetypes`, `cookies` |
-| **Concurrency & Parallelism** | `asyncio`, `actor`, `threading` |
-| **Type System & Metaprogramming** | `dataclasses`, `typing`, `types`, `ffi` |
-| **Cryptography & Security** | `hashlib`, `secrets`, `crypto` |
+Rudy provides a comprehensive, batteries-included standard library written in pure ANSI C (C11) and high-level dynamic abstractions.
 
 ---
 
-## 1. ?? Combinatorics & Iteration (`import itertools`)
+## üìö Master Module Catalog
 
-### Functions
-* `itertools.permutations(iterable, [r])` ó Return successive r-length permutations of elements in the iterable.
-* `itertools.combinations(iterable, r)` ó Return r-length subsequences of elements from the input iterable.
-* `itertools.product(iterA, iterB)` ó Cartesian product of input iterables.
-* `itertools.accumulate(iterable)` ó Return series of accumulated sums.
-* `itertools.chain(*iterables)` ó Chain multiple iterables together into a single sequence.
-
-### Example
-```python
-import itertools
-
-# Permutations
-perms = itertools.permutations([1, 2, 3])
-print(len(perms)) # 6
-
-# Combinations
-combs = itertools.combinations([1, 2, 3, 4], 2)
-print(len(combs)) # 6
-
-# Cumulative Sums
-sums = itertools.accumulate([1, 2, 3, 4, 5])
-print(sums) # [1.0, 3.0, 6.0, 10.0, 15.0]
-```
+| Category | Modules | Key Functionalities |
+|---|---|---|
+| **Mathematics & Statistics** | `math`, `statistics`, `decimal`, `simd` | Trigonometry, combinatorics, GCD/LCM, floating-point precision, AVX2 SIMD |
+| **Algorithms & Collections** | `itertools`, `collections`, `heapq`, `bisect`, `graphlib`, `queue` | Permutations, Counter, defaultdict, Min-Heap, binary search, DAG sorting |
+| **Data Formats & Serialization** | `json`, `toml`, `yaml`, `msgpack`, `csv`, `base64` | Serialization, structured configuration parsing, binary packing |
+| **Compression & Archives** | `zlib`, `bz2`, `lzma`, `zipfile`, `tarfile` | DEFLATE, Bzip2, LZMA/XZ compression, ZIP and TAR archives |
+| **System, OS & CLI** | `os`, `sys`, `psutil`, `subprocess`, `platform`, `tempfile`, `pathlib`, `shlex`, `glob`, `fnmatch`, `logging` | Telemetry, process execution, filesystem navigation, globbing, logging |
+| **Networking, Web & Cloud** | `socket`, `http`, `websocket`, `server`, `socketserver`, `url`, `mimetypes`, `cookies` | TCP/UDP sockets, HTTP client, WebSocket server, micro-web server |
+| **Concurrency & Parallelism** | `asyncio`, `actor`, `threading` | Coroutines/event loops, lock-free actor message passing, OS threads & GIL |
+| **AI, Tensors & GPU** | `torch`, `autograd`, `nn`, `optim`, `gguf`, `tensor`, `gpu`, `webgpu`, `safetensors`, `plot` | PyTorch tensors, autograd DAG, neural layers, GGUF LLM inference, WebGPU |
+| **Databases & Storage** | `sqlite3`, `orm`, `kv` | SQLite3 bindings, Active-Record ORM, embedded Key-Value store |
+| **Cryptography & Security** | `hashlib`, `crypto`, `jwt`, `secrets` | SHA-256/512, HMAC, JSON Web Tokens, UUIDv4, cryptographically secure RNG |
+| **Polyglot & Cross-Platform** | `js`, `quickjs`, `v8`, `bun`, `wasm`, `flutter`, `mobile`, `ffi` | JavaScript/JSX runtime, QuickJS sandbox, WASM engine, Flutter channels |
+| **Type System & Metaprogramming** | `dataclasses`, `typing`, `types`, `dataframe`, `records` | Data classes, type annotations, columnar DataFrames, compact records |
 
 ---
 
-## 2. ?? High-Performance Collections (`import collections`)
+## 1. üßÆ Mathematics & Statistics
 
-### Classes & Functions
-* `collections.Counter(iterable)` ó Dict subclass for counting hashable items.
-* `collections.defaultdict(default_factory)` ó Dict subclass that calls a factory function to supply missing values.
-* `collections.OrderedDict()` ó Dict subclass that remembers insertion order.
-
-### Example
-```python
-import collections
-
-words = ["apple", "banana", "apple", "cherry", "banana", "apple"]
-counts = collections.Counter(words)
-
-print(counts["apple"])  # 3
-print(counts["banana"]) # 2
-print(counts["cherry"]) # 1
-```
-
----
-
-## 3. ?? Extended Number Theory (`import math`)
-
-### Functions in v7.22.0
-* `math.gcd(a, b)` ó Greatest Common Divisor.
-* `math.lcm(a, b)` ó Least Common Multiple.
-* `math.factorial(n)` ó Factorial n!.
-* `math.comb(n, k)` ó Binomial coefficient n C k.
-* `math.perm(n, [k])` ó Permutation count n P k.
-* `math.isclose(a, b)` ó Check equality within floating-point tolerance (1e-9).
-
-### Example
+### `import math`
 ```python
 import math
+print("GCD(48, 18)  :", math.gcd(48, 18))       # 6
+print("LCM(12, 15)  :", math.lcm(12, 15))       # 60
+print("Factorial(6) :", math.factorial(6))     # 720
+print("Comb(5, 2)   :", math.comb(5, 2))        # 10
+print("Perm(5, 2)   :", math.perm(5, 2))        # 20
+```
 
-print("GCD(48, 18)     :", math.gcd(48, 18))       # 6
-print("LCM(12, 15)     :", math.lcm(12, 15))       # 60
-print("Factorial(6)    :", math.factorial(6))     # 720
-print("Comb(5, 2)      :", math.comb(5, 2))        # 10
-print("Perm(5, 2)      :", math.perm(5, 2))        # 20
-print("IsClose(0.1+0.2, 0.3):", math.isclose(0.1 + 0.2, 0.3)) # True
+### `import statistics`
+```python
+import statistics
+data = [10.0, 20.0, 30.0, 40.0, 50.0]
+print("Mean    :", statistics.mean(data))     # 30.0
+print("Median  :", statistics.median(data))   # 30.0
+print("Variance:", statistics.variance(data)) # 250.0
+```
+
+### `import simd`
+```python
+import simd
+a = [1.0, 2.0, 3.0, 4.0]
+b = [5.0, 6.0, 7.0, 8.0]
+print("SIMD Dot Product:", simd.dot(a, b)) # 70.0
 ```
 
 ---
 
-## 4. ? Priority Queue Binary Heap (`import heapq`)
+## 2. üóÇÔ∏è Algorithms & Collections
 
-### Functions
-* `heapq.heappush(heap, item)` ó Push item onto min-heap maintaining heap invariant.
-* `heapq.heappop(heap)` ó Pop and return smallest item from heap.
-* `heapq.heapify(list)` ó Transform list into a heap in-place in linear time.
+### `import itertools`
+```python
+import itertools
+print("Permutations:", itertools.permutations([1, 2, 3]))
+print("Combinations:", itertools.combinations([1, 2, 3, 4], 2))
+print("Product     :", itertools.product([1, 2], ["a", "b"]))
+print("Accumulate  :", itertools.accumulate([1, 2, 3, 4])) # [1, 3, 6, 10]
+```
 
-### Example
+### `import collections`
+```python
+import collections
+counts = collections.Counter(["apple", "banana", "apple", "cherry", "apple"])
+print("Apple count:", counts["apple"]) # 3
+
+d = collections.defaultdict(list)
+d["fruits"].append("mango")
+print("DefaultDict:", d["fruits"])
+```
+
+### `import heapq`
 ```python
 import heapq
-
-h = []
-heapq.heappush(h, 45)
-heapq.heappush(h, 12)
-heapq.heappush(h, 89)
-
-print(heapq.heappop(h)) # 12
-print(heapq.heappop(h)) # 45
+heap = []
+heapq.heappush(heap, 42)
+heapq.heappush(heap, 10)
+heapq.heappush(heap, 25)
+print("Smallest:", heapq.heappop(heap)) # 10
 ```
 
 ---
 
-## 5. ?? IP Address & CIDR Subnet Parser (`import ipaddress`)
+## 3. üìÑ Serialization & Data Formats
 
-### Functions
-* `ipaddress.ip_network(cidr_string)` ó Parse IPv4/IPv6 CIDR subnet.
-* `ipaddress.ip_address(ip_string)` ó Parse individual IPv4/IPv6 address.
-
-### Example
-```python
-import ipaddress
-
-net = ipaddress.ip_network("192.168.1.0/24")
-print("CIDR       :", net["cidr"])        # 192.168.1.0/24
-print("Is Private :", net["is_private"])  # True
-print("Capacity   :", net["num_addresses"]) # 256
-
-ip = ipaddress.ip_address("127.0.0.1")
-print("Is Loopback:", ip["is_loopback"]) # True
-```
-
----
-
-## 6. ?? High-Ratio Compression (`import bz2`, `import lzma`)
-
-### Functions
-* `bz2.compress(data)` / `bz2.decompress(blob)` ó Bzip2 compression codec.
-* `lzma.compress(data)` / `lzma.decompress(blob)` ó LZMA/XZ extreme compression codec.
-
-### Example
-```python
-import bz2
-import lzma
-
-data = "RUDY_HIGH_THROUGHPUT_PAYLOAD"
-compressed_bz2 = bz2.compress(data)
-original_bz2 = bz2.decompress(compressed_bz2)
-
-compressed_xz = lzma.compress(data)
-original_xz = lzma.decompress(compressed_xz)
-```
-
----
-
-## 7. ?? Configuration & Binary Codecs (`import toml`, `import yaml`, `import msgpack`)
-
-### Functions
-* `toml.loads(str)` / `toml.dumps(dict)` ó TOML configuration parser and serializer.
-* `yaml.safe_load(str)` / `yaml.dump(dict)` ó YAML document codec.
-* `msgpack.packb(val)` / `msgpack.unpackb(bin)` ó MessagePack binary serializer.
-
-### Example
+### `import toml` & `import yaml`
 ```python
 import toml
 import yaml
+
+# TOML Parsing
+config = toml.loads("""
+[server]
+port = 8080
+host = "127.0.0.1"
+""")
+print("Server Port:", config['server']['port'])
+
+# YAML Parsing
+data = yaml.safe_load("name: RudyLang\nversion: 7.32.0")
+print("YAML Name:", data['name'])
+```
+
+### `import json` & `import msgpack`
+```python
+import json
 import msgpack
 
-# TOML
-cfg = toml.loads("version = '7.22.0'")
-
-# YAML
-doc = yaml.safe_load("name: rudy\nport: 8080")
-
-# MessagePack
-bin_payload = msgpack.packb({"status": "ok"})
+payload = {'status': 'ok', 'code': 200}
+json_str = json.dumps(payload)
+packed_bytes = msgpack.packb(payload)
 ```
 
 ---
 
-## 8. ?? Shell Lexing & Web Utilities (`import shlex`, `import mimetypes`, `import cookies`)
+## 4. üóúÔ∏è Compression & Archives
 
-### Functions
-* `shlex.split(command_str)` ó Split command line strings into tokens following POSIX shell quoting rules.
-* `shlex.quote(str)` ó Shell-escape a string.
-* `mimetypes.guess_type(path)` ó Guess MIME type of a file by extension.
-* `cookies.SimpleCookie()` ó Create HTTP Cookie dictionary manager.
-
-### Example
+### `import zlib`, `import bz2`, `import lzma`
 ```python
-import shlex
-import mimetypes
-import cookies
+import zlib
+import bz2
+import lzma
 
-# Shell splitting
-args = shlex.split("rudy run --config 'my config.toml' -v")
-# Result: ['rudy', 'run', '--config', 'my config.toml', '-v']
+raw_data = "RudyLang high-performance ANSI C runtime engine" * 10
 
-# MIME type
-print(mimetypes.guess_type("image.png")) # image/png
-print(mimetypes.guess_type("index.html")) # text/html
+# Compress & Decompress
+compressed_zlib = zlib.compress(raw_data)
+print("Zlib Size Ratio:", len(compressed_zlib) / len(raw_data))
 
-# HTTP Cookies
-cookie = cookies.SimpleCookie()
+compressed_bz2 = bz2.compress(raw_data)
+compressed_lzma = lzma.compress(raw_data)
 ```
 
 ---
 
-## 9. ??? Declarative Record Models & Typing (`import dataclasses`, `import typing`)
+## 5. üîê Cryptography & Security
 
-### Decorators & Types
-* `@dataclasses.dataclass` ó Automatic initializer and repr generator for class records.
-* `typing.Union` ó Union type constructor for gradual typing annotations.
-
-### Example
+### `import crypto` & `import jwt`
 ```python
-import dataclasses
-import typing
+import crypto
+import jwt
 
-@dataclasses.dataclass
-class User:
-    def __init__(self, id, name):
-        self.id = id
-        self.name = name
+# UUIDv4 & Random Cryptographic Bytes
+uuid = crypto.uuid4()
+print("Generated UUIDv4:", uuid)
 
-u = User(1, "Alice")
+# HMAC-SHA256
+signature = crypto.hmac_sha256(key="secret_key", message="payload_data")
+print("HMAC Signature:", signature)
+
+# JSON Web Tokens (JWT)
+token = jwt.encode({'user_id': 42, 'role': 'admin'}, secret="super_secret")
+print("JWT Token:", token)
+
+decoded = jwt.decode(token, secret="super_secret")
+print("Decoded User ID:", decoded['user_id'])
 ```
+
+---
+
+## 6. üåê Networking & Web Servers
+
+### `import server` (Micro-Web Server)
+```python
+import server
+
+app = server.App()
+
+@app.route("/api/status")
+def status_handler(req):
+    return {'status': 'healthy', 'version': '7.32.0'}
+
+# app.listen(port=3000)
+```
+
+### `import websocket`
+```python
+import websocket
+
+ws = websocket.Server(port=8080)
+# ws.on_message(lambda client, msg: ws.send(client, "Echo: " + msg))
+```
+
+---
+
+## 7. üíª System & Filesystem Utilities
+
+### `import pathlib` & `import glob`
+```python
+import pathlib
+import glob
+
+# Path manipulation
+p = pathlib.Path("./src/builtin.c")
+print("File exists:", p.exists())
+print("File name  :", p.name)
+
+# Globbing
+c_files = glob.glob("src/*.c")
+print("Total C Source Files:", len(c_files))
+```
+
+---
+
+## üîó See Also
+
+* [`torch.md`](torch.md) ‚Äî PyTorch Tensor operations and device management.
+* [`autograd.md`](autograd.md) ‚Äî Reverse-mode automatic differentiation DAG.
+* [`nn.md`](nn.md) ‚Äî Neural network architectures and optimizers.
+* [`gguf.md`](gguf.md) ‚Äî GGUF on-device Large Language Model inference.
+* [`orm.md`](orm.md) ‚Äî Active-Record ORM and SQL QueryBuilder.
+* [`psutil.md`](psutil.md) ‚Äî Real-time process and hardware telemetry.

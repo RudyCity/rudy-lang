@@ -156,3 +156,7 @@ endif()
 add_executable(rudy_version_check
     tests/test_version_sync.c
     tests/test_version_sync_runner.c)
+
+# Installation rules
+install(TARGETS rudy DESTINATION bin)
+

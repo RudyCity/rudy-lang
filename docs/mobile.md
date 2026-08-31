@@ -1,0 +1,86 @@
+﻿# Mobile & Flutter Cross-Platform Runtime in RudyLang
+
+RudyLang includes a native **`mobile`** and **`flutter`** bridge written in ANSI C (C11) that enables developers to build and run cross-platform applications targeting **Android, iOS, and Flutter UI** using Rudy scripts and direct platform channels.
+
+---
+
+## ⚡ Key Highlights
+
+* **Cross-Platform Device APIs**: Native device capabilities (Haptics, Battery, Toasts, Screen Metrics, Camera) abstracted into unified Rudy APIs.
+* **Embedded Flutter Engine Bridge**: Run Flutter UI components alongside the Rudy bytecode VM with two-way binary message channels.
+* **Direct CLI Launch**: Run `.dart` and mobile scripts directly using `rudy main.dart`.
+
+---
+
+## 📦 API Reference & Guide
+
+### 1. Device Environment & Hardware APIs (`import mobile`)
+
+```python
+import mobile
+
+# 1. Environment Detection
+print("Platform Name :", mobile.platform())   # "android" / "ios" / "windows" / "linux" / "darwin"
+print("Is Mobile     :", mobile.is_mobile())  # True / False
+
+# 2. Battery & Power Telemetry
+battery = mobile.battery_level()
+print("Battery Level :", battery, "%")
+
+# 3. Screen Metrics
+screen = mobile.screen_size()
+print("Screen Dimensions:", screen['width'], "x", screen['height'], "| DPI:", screen['dpi'])
+
+# 4. Native UI & Haptic Feedback
+mobile.show_toast("Operation completed successfully!")
+mobile.vibrate(duration_ms=100) # Trigger haptic feedback
+
+# 5. Camera Capture
+# photo = mobile.camera_capture()
+```
+
+---
+
+### 2. Embedded Flutter Engine Bridge (`import flutter`)
+
+```python
+import flutter
+
+# 1. Verify Flutter embedder availability
+if flutter.is_available():
+    # 2. Initialize embedded Flutter engine instance
+    engine = flutter.Engine("./flutter_bundle")
+    print("Flutter Engine Running:", engine.is_running()) # True
+
+    # 3. Send structured data across Platform Channel to Flutter UI
+    payload = {
+        'action': 'UPDATE_USER_STATE',
+        'user_id': 1042,
+        'balance': 1500000.0,
+        'theme': 'dark'
+    }
+    engine.send_message("rudy_state_channel", payload)
+
+    # 4. Receive events or user gestures from Flutter UI
+    event = engine.recv_message("rudy_state_channel")
+    print("Received Gesture from Flutter UI:", event)
+```
+
+---
+
+### 3. CLI Execution Dispatch
+
+RudyLang automatically recognizes `.dart` files and routes them through the embedded Flutter / Dart embedder:
+
+```powershell
+# Run a Dart/Flutter application
+.\build\Release\rudy.exe main.dart
+.\build\Release\rudy.exe flutter main.dart
+```
+
+---
+
+## 🔗 See Also
+
+* [`polyglot.md`](polyglot.md) — JavaScript, React JSX, and Flutter polyglot execution.
+* [`wasm.md`](wasm.md) — WebAssembly runtime for web-based applications.

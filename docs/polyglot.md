@@ -1,30 +1,30 @@
-# Universal Polyglot Runtime in RudyLang
+ï»¿# Universal Polyglot Runtime in RudyLang
 
-RudyLang v7.11.0 introduces the **Universal Polyglot Runtime** — direct execution, seamless interoperability, and zero-copy data bridging across **JavaScript/React JSX (`.js`, `.jsx`, `.ts`, `.tsx`)**, **Flutter/Dart (`.dart`)**, and **Rudy/Python (`.rdy`, `.py`)** in a single binary executable.
+RudyLang introduces the **Universal Polyglot Runtime** â€” direct execution, seamless interoperability, and zero-copy data bridging across **JavaScript/React JSX (`.js`, `.jsx`, `.ts`, `.tsx`)**, **Flutter/Dart (`.dart`)**, **WebAssembly (`.wasm`)**, and **Rudy/Python (`.rdy`, `.py`)** in a single unified binary executable.
 
 ---
 
-## ??? Polyglot Architecture
+## ğŸ—ï¸ Polyglot Architecture
 
 ```
                        +------------------------+
-                       ¦     rudy (C11 CLI)     ¦
+                       Â¦     rudy (C11 CLI)     Â¦
                        +------------------------+
-                                   ¦
+                                   Â¦
                     Multi-Extension Dispatcher
-          +------------------------+------------------------+
-          ¦                        ¦                        ¦
-    .rdy / .py               .js / .jsx / .ts             .dart
-          ¦                        ¦                        ¦
-+---------?---------+    +---------?---------+    +---------?---------+
-¦  Rudy Bytecode VM ¦?--?¦ Embedded JS / JSX ¦?--?¦  Flutter Embedder ¦
-¦  + Generational GC¦    ¦      Engine       ¦    ¦     C-Bridge      ¦
-+-------------------+    +-------------------+    +-------------------+
+     +-------------------+-------------------+-------------------+
+     Â¦                   Â¦                   Â¦                   Â¦
+.rdy / .py         .js / .jsx / .ts        .dart               .wasm
+     Â¦                   Â¦                   Â¦                   Â¦
++----+----+         +----+----+         +----+----+         +----+----+
+Â¦ Rudy VM Â¦<------->Â¦ EmbeddedÂ¦<------->Â¦ Flutter Â¦<------->Â¦  WASM   Â¦
+Â¦ BytecodeÂ¦         Â¦JS EngineÂ¦         Â¦Embedder Â¦         Â¦ Engine  Â¦
++---------+         +---------+         +---------+         +---------+
 ```
 
 ---
 
-## ? 1. JavaScript & React JSX Execution (Bun-Style)
+## âš¡ 1. JavaScript & React JSX Execution (Bun-Style)
 
 ### Running JavaScript Files Directly
 ```powershell
@@ -46,14 +46,38 @@ vdom = js.eval_jsx("<button class='primary' onClick={handleClick}>Submit</button
 print("VNode Tag  :", vdom['tag'])      # "button"
 print("VNode Props:", vdom['props'])    # {'class': 'primary'}
 
-# 3. Require JavaScript modules
+# 3. Server-Side Rendering (SSR) of JSX Components
+html_output = js.render_to_string("<div class='hero'><h1>Hello Rudy Polyglot</h1></div>")
+print("SSR HTML Output:", html_output)
+
+# 4. Require JavaScript & Node.js modules
 react = js.require("react")
-print("React Version:", react['version']) # "18.3.1"
+print("React Version:", react['version'])
 ```
 
 ---
 
-## ?? 2. Flutter & Dart Engine Integration
+## âš¡ 2. QuickJS Isolated Runtimes (`import quickjs`)
+
+For scenarios requiring sandboxed, multi-tenant JavaScript execution:
+
+```python
+import quickjs
+
+# Initialize an isolated JS runtime sandbox
+runtime = quickjs.Runtime(memory_limit_mb=64)
+
+# Set variables into JS runtime from Rudy
+runtime.set_global("max_retries", 5)
+
+# Execute sandboxed code
+res = runtime.eval("let total = 0; for (let i=0; i<max_retries; i++) total += i; total;")
+print("Sandboxed JS Result:", res) # 10
+```
+
+---
+
+## âš¡ 3. Flutter & Dart Engine Integration (`import flutter`)
 
 ### Launching Dart Files Directly
 ```powershell
@@ -61,7 +85,7 @@ print("React Version:", react['version']) # "18.3.1"
 .\build\Release\rudy.exe flutter main.dart
 ```
 
-### Two-Way Platform Channel in Rudy (`import flutter`)
+### Two-Way Platform Channel in Rudy
 ```python
 import flutter
 
@@ -81,12 +105,21 @@ print("Received from Flutter:", msg)
 
 ---
 
-## ?? CLI File Extension Dispatch Matrix
+## âš¡ 4. CLI File Extension Dispatch Matrix
 
 | Extension | Target Engine | Execution Mechanism |
 |---|---|---|
 | `.rdy`, `.py` | Rudy Bytecode VM | Native AST & Pratt Compiler |
 | `.js`, `.ts` | Embedded JS Engine | C11 Lexical Evaluator & Runtime |
-| `.jsx`, `.tsx` | React JSX Transformer | Native Virtual DOM compiler |
+| `.jsx`, `.tsx` | React JSX Transformer | Native Virtual DOM compiler & SSR |
 | `.dart` | Flutter C-Embedder | Metal / Vulkan / OpenGL Canvas |
+| `.wasm` | WebAssembly Runtime | MVP WASM Bytecode Execution |
 | `.rdyc` | Serialized Bytecode | Instant Deserialization & VM Call |
+
+---
+
+## ğŸ”— See Also
+
+* [`wasm.md`](wasm.md) â€” WebAssembly runtime engine.
+* [`mobile.md`](mobile.md) â€” Mobile and Flutter device APIs.
+* [`ffi.md`](ffi.md) â€” Native C Foreign Function Interface.
