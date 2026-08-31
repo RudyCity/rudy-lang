@@ -137,6 +137,9 @@ void initVM(void) {
     vm.initString = NULL;
     vm.initString = copyString("__init__", 8);
 
+    vm.lastGlobalName = NULL;
+    vm.lastGlobalEntry = NULL;
+
     vm.lastGetPropClass = NULL;
     vm.lastGetPropName = NULL;
     vm.lastGetPropValue = NONE_VAL;
@@ -502,23 +505,37 @@ InterpretResult run(void) {
             }
             case OP_GET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                Value value;
-                if (!tableGet(&vm.globals, name, &value)) {
+                if (vm.lastGlobalName == name && vm.lastGlobalEntry != NULL && vm.lastGlobalEntry->key == name) {
+                    *vm.stackTop++ = vm.lastGlobalEntry->value;
+                    break;
+                }
+                Entry* entry = tableFindEntry(&vm.globals, name);
+                if (entry == NULL || entry->key == NULL) {
                     runtimeError("Undefined variable '%s'.", name->chars);
                     return INTERPRET_RUNTIME_ERROR;
                 }
-                push(value);
+                vm.lastGlobalName = name;
+                vm.lastGlobalEntry = entry;
+                *vm.stackTop++ = entry->value;
                 break;
             }
             case OP_DEFINE_GLOBAL: {
                 ObjString* name = READ_STRING();
                 tableSet(&vm.globals, name, peek(0));
+                vm.lastGlobalName = NULL;
+                vm.lastGlobalEntry = NULL;
                 pop();
                 break;
             }
             case OP_SET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                tableSet(&vm.globals, name, peek(0));
+                if (vm.lastGlobalName == name && vm.lastGlobalEntry != NULL && vm.lastGlobalEntry->key == name) {
+                    vm.lastGlobalEntry->value = *(vm.stackTop - 1);
+                    break;
+                }
+                tableSet(&vm.globals, name, *(vm.stackTop - 1));
+                vm.lastGlobalName = name;
+                vm.lastGlobalEntry = tableFindEntry(&vm.globals, name);
                 break;
             }
             case OP_GET_UPVALUE: {
@@ -537,6 +554,23 @@ InterpretResult run(void) {
             case OP_EQUAL: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
+                if (a.type == b.type) {
+                    if (a.type == VAL_INT) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(a.as.integer == b.as.integer);
+                        break;
+                    }
+                    if (a.type == VAL_BOOL) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(a.as.boolean == b.as.boolean);
+                        break;
+                    }
+                    if (a.type == VAL_NONE) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(true);
+                        break;
+                    }
+                }
                 vm.stackTop--;
                 vm.stackTop[-1] = BOOL_VAL(valuesEqual(a, b));
                 break;
@@ -544,6 +578,23 @@ InterpretResult run(void) {
             case OP_NOT_EQUAL: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
+                if (a.type == b.type) {
+                    if (a.type == VAL_INT) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(a.as.integer != b.as.integer);
+                        break;
+                    }
+                    if (a.type == VAL_BOOL) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(a.as.boolean != b.as.boolean);
+                        break;
+                    }
+                    if (a.type == VAL_NONE) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(false);
+                        break;
+                    }
+                }
                 vm.stackTop--;
                 vm.stackTop[-1] = BOOL_VAL(!valuesEqual(a, b));
                 break;
@@ -886,6 +937,22 @@ InterpretResult run(void) {
             }
             case OP_LOOP: {
                 uint16_t offset = READ_SHORT();
+                frame->ip -= offset;
+                break;
+            }
+            case OP_FOR_RANGE_NEXT: {
+                uint8_t varSlot = READ_BYTE();
+                uint8_t stopSlot = READ_BYTE();
+                uint16_t offset = READ_SHORT();
+                if (frame->slots[varSlot].as.integer >= frame->slots[stopSlot].as.integer) {
+                    frame->ip += offset;
+                }
+                break;
+            }
+            case OP_INCR_LOOP: {
+                uint8_t varSlot = READ_BYTE();
+                uint16_t offset = READ_SHORT();
+                frame->slots[varSlot].as.integer++;
                 frame->ip -= offset;
                 break;
             }
@@ -1251,6 +1318,14 @@ InterpretResult run(void) {
                         vm.stackTop[-1] = list->items.values[idx];
                         break;
                     }
+                } else if (IS_DICT(receiver)) {
+                    ObjDict* dict = AS_DICT(receiver);
+                    Value outVal;
+                    if (dictGet(dict, indexVal, &outVal)) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = outVal;
+                        break;
+                    }
                 }
 
                 pop(); pop();
@@ -1367,6 +1442,12 @@ InterpretResult run(void) {
                         vm.stackTop[-1] = value;
                         break;
                     }
+                } else if (IS_DICT(receiver)) {
+                    ObjDict* dict = AS_DICT(receiver);
+                    dictSet(dict, indexVal, value);
+                    vm.stackTop -= 2;
+                    vm.stackTop[-1] = value;
+                    break;
                 }
 
                 pop(); pop(); pop();
@@ -1480,7 +1561,26 @@ InterpretResult run(void) {
             case OP_CALL_METHOD: {
                 ObjString* name = READ_STRING();
                 int argCount = READ_BYTE();
-                Value receiver = peek(argCount);
+                Value receiver = vm.stackTop[-argCount - 1];
+
+                // Fast-path: list.append(x)
+                if (IS_LIST(receiver) && argCount == 1 && name->length == 6 && memcmp(name->chars, "append", 6) == 0) {
+                    listAppend(AS_LIST(receiver), vm.stackTop[-1]);
+                    vm.stackTop -= 2;
+                    *vm.stackTop++ = NONE_VAL;
+                    break;
+                }
+                // Fast-path: list.len() / string.len()
+                if (argCount == 0 && name->length == 3 && memcmp(name->chars, "len", 3) == 0) {
+                    if (IS_LIST(receiver)) {
+                        vm.stackTop[-1] = INT_VAL(AS_LIST(receiver)->items.count);
+                        break;
+                    } else if (IS_STRING(receiver)) {
+                        vm.stackTop[-1] = INT_VAL(AS_STRING(receiver)->length);
+                        break;
+                    }
+                }
+
                 Value result;
                 if (!callObjectMethod(receiver, name, argCount, vm.stackTop - argCount, &result)) {
                     return INTERPRET_RUNTIME_ERROR;

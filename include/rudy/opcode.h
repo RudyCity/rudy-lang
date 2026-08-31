@@ -49,6 +49,8 @@ typedef enum {
     OP_JUMP_IF_FALSE,
     OP_JUMP_IF_TRUE,
     OP_LOOP,
+    OP_FOR_RANGE_NEXT,
+    OP_INCR_LOOP,
 
     // Functions & Closures
     OP_CALL,

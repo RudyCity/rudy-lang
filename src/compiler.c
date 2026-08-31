@@ -1494,6 +1494,132 @@ static void forStatement(void) {
 
     consume(TOKEN_IN, "Expected 'in' after for loop variable.");
 
+    // Fast-path: optimize `for var in range(...)` into pure in-place numeric loop without allocating list
+    if (check(TOKEN_IDENTIFIER) && parser.current.length == 5 &&
+        memcmp(parser.current.start, "range", 5) == 0) {
+        advance(); // consume 'range'
+        consume(TOKEN_LPAREN, "Expected '(' after 'range'.");
+
+        beginScope();
+
+        expression(); // evaluate first argument
+        int argCount = 1;
+        int startSlot = -1;
+        int stopSlot = -1;
+        int stepSlot = -1;
+
+        if (match(TOKEN_COMMA)) {
+            // First argument was `start`
+            Token hiddenStart = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
+            addLocal(hiddenStart);
+            markInitialized();
+            startSlot = current->localCount - 1;
+
+            expression(); // evaluate second argument: `stop`
+            argCount = 2;
+
+            if (match(TOKEN_COMMA)) {
+                // Second argument was `stop`
+                Token hiddenStop = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
+                addLocal(hiddenStop);
+                markInitialized();
+                stopSlot = current->localCount - 1;
+
+                expression(); // evaluate third argument: `step`
+                argCount = 3;
+
+                Token hiddenStep = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
+                addLocal(hiddenStep);
+                markInitialized();
+                stepSlot = current->localCount - 1;
+            } else {
+                Token hiddenStop = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
+                addLocal(hiddenStop);
+                markInitialized();
+                stopSlot = current->localCount - 1;
+            }
+        } else {
+            // 1 argument: range(stop)
+            Token hiddenStop = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
+            addLocal(hiddenStop);
+            markInitialized();
+            stopSlot = current->localCount - 1;
+        }
+
+        consume(TOKEN_RPAREN, "Expected ')' after range arguments.");
+        consume(TOKEN_COLON, "Expected ':' after for clause.");
+
+        // Initialize user loop variable
+        if (argCount == 1) {
+            emitConstant(INT_VAL(0));
+        } else {
+            emitBytes(OP_GET_LOCAL, (uint8_t)startSlot);
+        }
+        addLocal(varName);
+        markInitialized();
+        int varSlot = current->localCount - 1;
+
+        // Loop Start
+        Loop loop;
+        loop.start = currentChunk()->count;
+        loop.scopeDepth = current->scopeDepth;
+        loop.breakCount = 0;
+        loop.continueCount = 0;
+        loop.enclosing = current->currentLoop;
+        current->currentLoop = &loop;
+
+        int exitJump = -1;
+        if (argCount <= 2) {
+            emitBytes(OP_FOR_RANGE_NEXT, (uint8_t)varSlot);
+            emitByte((uint8_t)stopSlot);
+            emitByte(0xff);
+            emitByte(0xff);
+            exitJump = currentChunk()->count - 2;
+        } else {
+            // Condition: var < stop
+            emitBytes(OP_GET_LOCAL, (uint8_t)varSlot);
+            emitBytes(OP_GET_LOCAL, (uint8_t)stopSlot);
+            emitByte(OP_LESS);
+            exitJump = emitJump(OP_JUMP_IF_FALSE);
+            emitByte(OP_POP);
+        }
+
+        // Body
+        block();
+
+        // Patch continues
+        for (int i = 0; i < loop.continueCount; i++) {
+            patchJump(loop.continueJumps[i]);
+        }
+
+        if (argCount <= 2) {
+            emitBytes(OP_INCR_LOOP, (uint8_t)varSlot);
+            int offset = currentChunk()->count - loop.start + 2;
+            if (offset > UINT16_MAX) error("Loop body too large.");
+            emitByte((offset >> 8) & 0xff);
+            emitByte(offset & 0xff);
+            patchJump(exitJump);
+        } else {
+            // Increment: var += step
+            emitBytes(OP_GET_LOCAL, (uint8_t)varSlot);
+            emitBytes(OP_GET_LOCAL, (uint8_t)stepSlot);
+            emitByte(OP_ADD);
+            emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
+            emitByte(OP_POP);
+            emitLoop(loop.start);
+            patchJump(exitJump);
+            emitByte(OP_POP);
+        }
+
+        for (int i = 0; i < loop.breakCount; i++) {
+            patchJump(loop.breakJumps[i]);
+        }
+
+        current->currentLoop = loop.enclosing;
+        endScope();
+        return;
+    }
+
     beginScope();
 
     // 1. Evaluate sequence -> stored in hidden slot (seq)

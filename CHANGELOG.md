@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.37.0] - 2026-08-31
+
+### Performance
+- **Numeric Range Super-Instructions (`OP_FOR_RANGE_NEXT`, `OP_INCR_LOOP`)** — Replaced multi-instruction condition branching and loop jumps in `forStatement` with dedicated super-instructions, cutting bytecode dispatch cycles from 7 instructions down to 2 per iteration.
+- **Global Variable Inline Cache (Global IC)** — Added 1-entry inline cache (`lastGlobalName`, `lastGlobalEntry`) to VM dispatch for `OP_GET_GLOBAL` and `OP_SET_GLOBAL`, replacing repetitive hash table lookups with single pointer comparisons.
+- **Whole-Program Link-Time Optimization (`/LTCG`, `/Ox`, `/Ot`, `/Oi`, `/Oy`)** — Enabled full LTCG and intrinsic function codegen in CMake Release builds, allowing cross-module inlining of critical path functions.
+- **Fast-Path Dictionary Indexing** — Inlined `dictGet` and `dictSet` directly inside `OP_GET_INDEX` and `OP_SET_INDEX`, eliminating intermediate stack pops and iterations.
+- **Inlined List & String Method Fast-Paths** — Bypassed generic method dispatch for common operations (`list.append`, `list.len`, `str.len`), executing operations directly on underlying C structs.
+
 ## [7.36.0] - 2026-08-31
 
 ### Performance

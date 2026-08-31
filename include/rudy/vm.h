@@ -79,6 +79,10 @@ typedef struct {
     // Cache common string method names for fast dispatch
     ObjString* initString;
 
+    // Global Variable Inline Cache
+    ObjString* lastGlobalName;
+    Entry* lastGlobalEntry;
+
     // Monomorphic & Polymorphic Inline Cache (MIC / PIC)
     ObjClass* lastGetPropClass;
     ObjString* lastGetPropName;
