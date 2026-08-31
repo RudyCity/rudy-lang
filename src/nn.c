@@ -393,23 +393,23 @@ Value optimStepNative(int argCount, Value* args) {
     }
     ObjDict* opt = AS_DICT(args[0]);
     Value typeVal;
-    if (!dictGet(opt, OBJ_VAL(keyStr("type")), &typeVal) || !IS_STRING(typeVal)) {
+    if (!dictGetByCString(opt, "type", &typeVal) || !IS_STRING(typeVal)) {
         return NONE_VAL;
     }
     const char* typeStr = AS_CSTRING(typeVal);
 
     Value paramsVal;
-    if (!dictGet(opt, OBJ_VAL(keyStr("parameters")), &paramsVal) || !IS_LIST(paramsVal)) {
+    if (!dictGetByCString(opt, "parameters", &paramsVal) || !IS_LIST(paramsVal)) {
         return NONE_VAL;
     }
     ObjList* params = AS_LIST(paramsVal);
 
     Value lrVal;
-    double lr = dictGet(opt, OBJ_VAL(keyStr("lr")), &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : 0.001;
+    double lr = dictGetByCString(opt, "lr", &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : 0.001;
 
     if (strcmp(typeStr, "SGD") == 0) {
         Value momVal;
-        double momentum = dictGet(opt, OBJ_VAL(keyStr("momentum")), &momVal) && IS_NUMBER(momVal) ? AS_NUMBER(momVal) : 0.0;
+        double momentum = dictGetByCString(opt, "momentum", &momVal) && IS_NUMBER(momVal) ? AS_NUMBER(momVal) : 0.0;
         (void)momentum;
         for (int i = 0; i < params->items.count; i++) {
             if (IS_TENSOR(params->items.values[i])) {
@@ -424,16 +424,16 @@ Value optimStepNative(int argCount, Value* args) {
     } else if (strcmp(typeStr, "Adam") == 0 || strcmp(typeStr, "AdamW") == 0) {
         bool isAdamW = strcmp(typeStr, "AdamW") == 0;
         Value b1Val, b2Val, epsVal, wdVal, stepVal, mVal, vVal;
-        double b1 = dictGet(opt, OBJ_VAL(keyStr("beta1")), &b1Val) && IS_NUMBER(b1Val) ? AS_NUMBER(b1Val) : 0.9;
-        double b2 = dictGet(opt, OBJ_VAL(keyStr("beta2")), &b2Val) && IS_NUMBER(b2Val) ? AS_NUMBER(b2Val) : 0.999;
-        double eps = dictGet(opt, OBJ_VAL(keyStr("eps")), &epsVal) && IS_NUMBER(epsVal) ? AS_NUMBER(epsVal) : 1e-8;
-        double weight_decay = dictGet(opt, OBJ_VAL(keyStr("weight_decay")), &wdVal) && IS_NUMBER(wdVal) ? AS_NUMBER(wdVal) : 0.0;
-        int64_t stepCount = dictGet(opt, OBJ_VAL(keyStr("step_count")), &stepVal) && IS_INT(stepVal) ? AS_INT(stepVal) : 0;
+        double b1 = dictGetByCString(opt, "beta1", &b1Val) && IS_NUMBER(b1Val) ? AS_NUMBER(b1Val) : 0.9;
+        double b2 = dictGetByCString(opt, "beta2", &b2Val) && IS_NUMBER(b2Val) ? AS_NUMBER(b2Val) : 0.999;
+        double eps = dictGetByCString(opt, "eps", &epsVal) && IS_NUMBER(epsVal) ? AS_NUMBER(epsVal) : 1e-8;
+        double weight_decay = dictGetByCString(opt, "weight_decay", &wdVal) && IS_NUMBER(wdVal) ? AS_NUMBER(wdVal) : 0.0;
+        int64_t stepCount = dictGetByCString(opt, "step_count", &stepVal) && IS_INT(stepVal) ? AS_INT(stepVal) : 0;
         stepCount += 1;
-        dictSet(opt, OBJ_VAL(keyStr("step_count")), INT_VAL(stepCount));
+        dictSetByCString(opt, "step_count", INT_VAL(stepCount));
 
-        if (dictGet(opt, OBJ_VAL(keyStr("m")), &mVal) && IS_LIST(mVal) &&
-            dictGet(opt, OBJ_VAL(keyStr("v")), &vVal) && IS_LIST(vVal)) {
+        if (dictGetByCString(opt, "m", &mVal) && IS_LIST(mVal) &&
+            dictGetByCString(opt, "v", &vVal) && IS_LIST(vVal)) {
             ObjList* mList = AS_LIST(mVal);
             ObjList* vList = AS_LIST(vVal);
 
@@ -466,9 +466,9 @@ Value optimStepNative(int argCount, Value* args) {
         }
     } else if (strcmp(typeStr, "RMSprop") == 0) {
         Value aVal, epsVal, vVal;
-        double alpha = dictGet(opt, OBJ_VAL(keyStr("alpha")), &aVal) && IS_NUMBER(aVal) ? AS_NUMBER(aVal) : 0.99;
-        double eps = dictGet(opt, OBJ_VAL(keyStr("eps")), &epsVal) && IS_NUMBER(epsVal) ? AS_NUMBER(epsVal) : 1e-8;
-        if (dictGet(opt, OBJ_VAL(keyStr("v")), &vVal) && IS_LIST(vVal)) {
+        double alpha = dictGetByCString(opt, "alpha", &aVal) && IS_NUMBER(aVal) ? AS_NUMBER(aVal) : 0.99;
+        double eps = dictGetByCString(opt, "eps", &epsVal) && IS_NUMBER(epsVal) ? AS_NUMBER(epsVal) : 1e-8;
+        if (dictGetByCString(opt, "v", &vVal) && IS_LIST(vVal)) {
             ObjList* vList = AS_LIST(vVal);
             for (int i = 0; i < params->items.count; i++) {
                 if (IS_TENSOR(params->items.values[i]) && i < vList->items.count) {
@@ -496,7 +496,7 @@ Value optimZeroGradNative(int argCount, Value* args) {
     }
     ObjDict* opt = AS_DICT(args[0]);
     Value paramsVal;
-    if (dictGet(opt, OBJ_VAL(keyStr("parameters")), &paramsVal) && IS_LIST(paramsVal)) {
+    if (dictGetByCString(opt, "parameters", &paramsVal) && IS_LIST(paramsVal)) {
         ObjList* params = AS_LIST(paramsVal);
         for (int i = 0; i < params->items.count; i++) {
             if (IS_TENSOR(params->items.values[i])) {
@@ -510,7 +510,7 @@ Value optimZeroGradNative(int argCount, Value* args) {
 Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     if (dict == NULL || argCount < 1) return NONE_VAL;
     Value typeVal;
-    if (!dictGet(dict, OBJ_VAL(keyStr("type")), &typeVal) || !IS_STRING(typeVal)) {
+    if (!dictGetByCString(dict, "type", &typeVal) || !IS_STRING(typeVal)) {
         return NONE_VAL;
     }
     const char* typeName = AS_CSTRING(typeVal);
@@ -521,14 +521,15 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
         }
         ObjTensor* x = AS_TENSOR(args[0]);
         Value wVal, bVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) {
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) {
             runtimeError("Linear layer missing weights.");
             return NONE_VAL;
         }
         ObjTensor* w = AS_TENSOR(wVal);
         ObjTensor* out = autogradMatMul(x, w);
         if (out == NULL) return NONE_VAL;
-        if (dictGet(dict, OBJ_VAL(keyStr("bias")), &bVal) && IS_TENSOR(bVal)) {
+        push(OBJ_VAL(out));
+        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
             ObjTensor* b = AS_TENSOR(bVal);
             if (out->ndim == 2 && b->ndim == 2 && b->shape[0] == 1 && out->shape[1] == b->shape[1]) {
                 ObjTensor* biased = newTensor(out->ndim, out->shape);
@@ -545,27 +546,33 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
                     biased->prev1 = out;
                     biased->prev2 = b;
                 }
-                out = biased;
+                pop();
+                return OBJ_VAL(biased);
             } else {
-                out = autogradAdd(out, b);
+                ObjTensor* res = autogradAdd(out, b);
+                pop();
+                return OBJ_VAL(res);
             }
         }
+        pop();
         return OBJ_VAL(out);
     }
     if (strcmp(typeName, "Sequential") == 0) {
         Value layersVal;
-        if (!dictGet(dict, OBJ_VAL(keyStr("layers")), &layersVal) || !IS_LIST(layersVal)) {
+        if (!dictGetByCString(dict, "layers", &layersVal) || !IS_LIST(layersVal)) {
             return args[0];
         }
         ObjList* layers = AS_LIST(layersVal);
         Value cur = args[0];
+        push(cur);
         for (int i = 0; i < layers->items.count; i++) {
             Value layerVal = layers->items.values[i];
             if (IS_DICT(layerVal)) {
                 cur = nnForwardDict(AS_DICT(layerVal), 1, &cur);
+                vm.stackTop[-1] = cur;
             }
         }
-        return cur;
+        return pop();
     }
     if (strcmp(typeName, "ReLU") == 0) {
         return IS_TENSOR(args[0]) ? OBJ_VAL(autogradReLU(AS_TENSOR(args[0]))) : args[0];
@@ -591,7 +598,7 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     if (strcmp(typeName, "Flatten") == 0) {
         if (!IS_TENSOR(args[0])) return args[0];
         Value sdVal;
-        int startDim = (dictGet(dict, OBJ_VAL(keyStr("start_dim")), &sdVal) && IS_NUMBER(sdVal)) ? (int)AS_NUMBER(sdVal) : 1;
+        int startDim = (dictGetByCString(dict, "start_dim", &sdVal) && IS_NUMBER(sdVal)) ? (int)AS_NUMBER(sdVal) : 1;
         return OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), startDim));
     }
     if (strcmp(typeName, "MSELoss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {

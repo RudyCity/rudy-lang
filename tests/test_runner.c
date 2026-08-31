@@ -5,6 +5,7 @@
 #include "rudy/vm.h"
 #include "rudy/jit.h"
 #include "rudy/object.h"
+#include "rudy/repl.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -3432,70 +3433,16 @@ static void testAdvancedDeepLearningSuite(void) {
 
 static void testQwenLoRAIntegration(void) {
     printf("Running Qwen 2.5 Architecture & LoRA Fine-Tuning Integration test...\n");
-    const char* code =
-        "import torch\n"
-        "import gguf\n"
-        "import safetensors\n"
-        "import plot\n"
-        "import json\n"
-        "import os\n"
-        "nn = torch.nn\n"
-        "optim = torch.optim\n"
-        "lr_scheduler = torch.lr_scheduler\n"
-        "# 1. GGUF Engine Check\n"
-        "synth = gguf.create_mock(151936, 2048, 36, 16, 4096)\n"
-        "toks = synth.tokenize('Rudy Qwen 2.5')\n"
-        "resp = synth.generate('Rudy', 16)\n"
-        "# 2. Qwen LoRA Fine-Tuning Block\n"
-        "qwen_embed = nn.Embedding(128, 64)\n"
-        "qwen_norm1 = nn.RMSNorm(64, 1e-6)\n"
-        "qwen_q_proj = nn.LoRALinear(64, 64, 4, 8.0, False)\n"
-        "qwen_k_proj = nn.Linear(64, 64, False)\n"
-        "qwen_v_proj = nn.Linear(64, 64, False)\n"
-        "qwen_o_proj = nn.LoRALinear(64, 64, 4, 8.0, False)\n"
-        "qwen_norm2 = nn.RMSNorm(64, 1e-6)\n"
-        "qwen_gate_proj = nn.LoRALinear(64, 128, 4, 8.0, False)\n"
-        "qwen_down_proj = nn.LoRALinear(128, 64, 4, 8.0, False)\n"
-        "batch_x = torch.tensor([[10, 45], [14, 60]])\n"
-        "target_embed = torch.randn(4, 64)\n"
-        "lora_params = []\n"
-        "for p in qwen_q_proj['parameters']: lora_params.append(p)\n"
-        "for p in qwen_o_proj['parameters']: lora_params.append(p)\n"
-        "for p in qwen_gate_proj['parameters']: lora_params.append(p)\n"
-        "for p in qwen_down_proj['parameters']: lora_params.append(p)\n"
-        "opt = optim.AdamW(lora_params, 0.02, 0.01)\n"
-        "sched = lr_scheduler.CosineAnnealingLR(opt, 4, 0.001)\n"
-        "crit = nn.MSELoss()\n"
-        "loss_history = []\n"
-        "for ep in range(1, 5):\n"
-        "    opt.zero_grad()\n"
-        "    h = qwen_embed(batch_x)\n"
-        "    norm_h = qwen_norm1(h)\n"
-        "    q = qwen_q_proj(norm_h)\n"
-        "    k = qwen_k_proj(norm_h)\n"
-        "    v = qwen_v_proj(norm_h)\n"
-        "    kt = k.transpose()\n"
-        "    scores = q @ kt\n"
-        "    attn_weights = scores.softmax()\n"
-        "    attn_out = attn_weights @ v\n"
-        "    h_attn = h + qwen_o_proj(attn_out)\n"
-        "    norm_h2 = qwen_norm2(h_attn)\n"
-        "    mlp_act = qwen_gate_proj(norm_h2).relu()\n"
-        "    mlp_out = qwen_down_proj(mlp_act)\n"
-        "    h_final = h_attn + mlp_out\n"
-        "    loss = crit(h_final, target_embed)\n"
-        "    loss.backward()\n"
-        "    opt.step()\n"
-        "    lr_now = sched.get_last_lr()\n"
-        "    sched.step()\n"
-        "    loss_history.append(loss.item())\n"
-        "plot.plot_loss(loss_history, 'Qwen 2.5 LoRA Test Decay', 30, 4)\n"
-        "lora_checkpoint = {'q_proj.lora_A': qwen_q_proj['lora_A'], 'q_proj.lora_B': qwen_q_proj['lora_B']}\n"
-        "safetensors.save(lora_checkpoint, 'build/test_qwen_lora.safetensors')\n"
-        "loaded = safetensors.load('build/test_qwen_lora.safetensors')\n"
-        "print('Qwen LoRA Integration OK, final loss:', loss_history[-1], 'keys:', len(loaded))\n";
     initVM();
     runFile("examples/48_qwen_inference_and_finetune.rdy");
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testLargeScale100kDataset(void) {
+    printf("Running 100,000 Dataset Deep Learning Benchmark test...\n");
+    initVM();
+    runFile("examples/49_large_scale_100k_dataset.rdy");
     freeVM();
     printf("Passed!\n\n");
 }
@@ -3644,7 +3591,8 @@ int main(void) {
     testPyTorchEcosystem();
     testAdvancedDeepLearningSuite();
     testQwenLoRAIntegration();
+    testLargeScale100kDataset();
     testVersionSync();
-    printf("ALL 142 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 143 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

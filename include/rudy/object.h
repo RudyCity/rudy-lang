@@ -312,6 +312,8 @@ bool listRemove(ObjList* list, int index, Value* outValue);
 ObjDict* newDict(void);
 bool dictSet(ObjDict* dict, Value key, Value value);
 bool dictGet(ObjDict* dict, Value key, Value* outValue);
+bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue);
+bool dictSetByCString(ObjDict* dict, const char* strKey, Value value);
 bool dictDelete(ObjDict* dict, Value key);
 
 ObjFunction* newFunction(void);

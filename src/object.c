@@ -228,6 +228,35 @@ bool dictGet(ObjDict* dict, Value key, Value* outValue) {
     return true;
 }
 
+bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue) {
+    if (dict == NULL || dict->count == 0 || strKey == NULL) return false;
+    for (int i = 0; i < dict->capacity; i++) {
+        if (dict->entries[i].isOccupied && IS_STRING(dict->entries[i].key)) {
+            ObjString* s = AS_STRING(dict->entries[i].key);
+            if (strcmp(s->chars, strKey) == 0) {
+                if (outValue) *outValue = dict->entries[i].value;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
+    if (dict == NULL || strKey == NULL) return false;
+    for (int i = 0; i < dict->capacity; i++) {
+        if (dict->entries[i].isOccupied && IS_STRING(dict->entries[i].key)) {
+            ObjString* s = AS_STRING(dict->entries[i].key);
+            if (strcmp(s->chars, strKey) == 0) {
+                dict->entries[i].value = value;
+                gcWriteBarrier((Obj*)dict, value);
+                return true;
+            }
+        }
+    }
+    return dictSet(dict, OBJ_VAL(copyString(strKey, (int)strlen(strKey))), value);
+}
+
 bool dictDelete(ObjDict* dict, Value key) {
     if (dict->count == 0) return false;
 

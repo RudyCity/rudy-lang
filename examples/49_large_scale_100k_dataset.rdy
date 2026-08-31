@@ -1,0 +1,133 @@
+﻿# ==============================================================================
+# RudyLang v7.29.0 — Large-Scale 100,000 Dataset Deep Learning Benchmark
+# ==============================================================================
+
+import torch
+import safetensors
+import plot
+import time
+
+print('==================================================================')
+print('     RudyLang 100,000 Dataset Deep Learning Training Pipeline    ')
+print('==================================================================')
+
+nn = torch.nn
+optim = torch.optim
+lr_scheduler = torch.lr_scheduler
+data_utils = torch.utils_data
+
+# 1. Generate 100,000 Synthetic Samples (16 features -> 1 target)
+N = 100000
+features = 16
+print('\n[1] Generating Large-Scale Dataset:')
+print('  - Sample Count (N)  :', N)
+print('  - Feature Dim (D)   :', features)
+
+t0 = time.time()
+X = torch.randn(N, features)
+W_target = torch.randn(features, 1)
+Y = X @ W_target + torch.randn(N, 1) * 0.05
+t_gen = time.time() - t0
+if t_gen <= 0.0:
+    t_gen = 0.001
+print('  - Dataset Shape X   :', X.shape())
+print('  - Dataset Shape Y   :', Y.shape())
+print('  - Generation Time   :', t_gen, 'seconds')
+
+# 2. Package into TensorDataset and DataLoader
+print('\n[2] Building TensorDataset & Batched DataLoader:')
+batch_size = 1024
+dataset = data_utils.TensorDataset(X, Y)
+t0 = time.time()
+loader = data_utils.DataLoader(dataset, batch_size)
+t_load = time.time() - t0
+if t_load <= 0.0:
+    t_load = 0.001
+print('  - Total Batches     :', len(loader))
+print('  - Batch Size        :', batch_size)
+print('  - DataLoader Time   :', t_load, 'seconds')
+
+# 3. Construct Deep Neural Network
+print('\n[3] Building Deep Neural Network Architecture:')
+model = nn.Sequential([
+    nn.Linear(features, 64),
+    nn.ReLU(),
+    nn.Linear(64, 32),
+    nn.ReLU(),
+    nn.Linear(32, 1)
+])
+
+optimizer = optim.AdamW(model['parameters'], 0.01, 0.0001)
+scheduler = lr_scheduler.CosineAnnealingLR(optimizer, 5, 0.0005)
+criterion = nn.MSELoss()
+
+print('  - Architecture      : Linear(16->64) -> ReLU -> Linear(64->32) -> ReLU -> Linear(32->1)')
+print('  - Trainable Tensors :', len(model['parameters']))
+print('  - Optimizer         : AdamW(lr=0.01, weight_decay=1e-4)')
+print('  - Scheduler         : CosineAnnealingLR(T_max=5)')
+
+# 4. Execute Multi-Epoch Training Loop (100,000 samples per epoch)
+print('\n[4] Training on 100,000 Dataset (5 Epochs = 500,000 samples total):')
+
+def train_100k():
+    loss_history = []
+    t_train_start = time.time()
+    for epoch in range(1, 6):
+        t_ep_start = time.time()
+        epoch_loss = 0.0
+        
+        for i in range(len(loader)):
+            batch = loader[i]
+            bx = batch[0]
+            by = batch[1]
+            
+            optimizer.zero_grad()
+            pred = model(bx)
+            loss = criterion(pred, by)
+            loss.backward()
+            optimizer.step()
+            
+            epoch_loss = epoch_loss + loss.item()
+            
+        avg_loss = epoch_loss / len(loader)
+        loss_history.append(avg_loss)
+        scheduler.step()
+        t_ep = time.time() - t_ep_start
+        if t_ep <= 0.0:
+            t_ep = 0.001
+        throughput = N / t_ep
+        print('  - Epoch', epoch, '/ 5 | Loss:', avg_loss, '| Time:', t_ep, 's | Throughput:', throughput, 'samples/sec')
+        
+    t_train_total = time.time() - t_train_start
+    if t_train_total <= 0.0:
+        t_train_total = 0.001
+    print('\n[5] Training Complete:')
+    print('  - Total Training Time :', t_train_total, 'seconds')
+    print('  - Overall Throughput  :', (N * 5) / t_train_total, 'samples/sec')
+    return loss_history
+
+loss_history = train_100k()
+
+# 6. Real-Time Telemetry Curve
+print('\n[6] Real-Time Training Loss Curve:')
+plot.plot_loss(loss_history, '100k Dataset Loss Decay', 36, 5)
+
+# 7. Checkpoint Export
+print('\n[7] Exporting Trained Model Checkpoint:')
+checkpoint = {
+    'fc1.weight': model['parameters'][0],
+    'fc1.bias': model['parameters'][1],
+    'fc2.weight': model['parameters'][2],
+    'fc2.bias': model['parameters'][3],
+    'fc3.weight': model['parameters'][4],
+    'fc3.bias': model['parameters'][5]
+}
+safetensors.save(checkpoint, 'build/model_100k.safetensors')
+loaded = safetensors.load('build/model_100k.safetensors')
+print('  - Saved & Loaded SafeTensors Checkpoint Keys:', loaded.keys())
+print('  - fc1.weight Shape    :', loaded['fc1.weight'].shape())
+print('  - fc3.bias Shape      :', loaded['fc3.bias'].shape())
+
+print('\n==================================================================')
+print('  100,000 Dataset Deep Learning Benchmark: COMPLETED SUCCESSFULLY!')
+print('==================================================================')

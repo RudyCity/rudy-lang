@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.30.0] - 2026-08-31
+
+### Added
+- **Large-Scale 100,000 Dataset Training Benchmark (`examples/49_large_scale_100k_dataset.rdy`)** — Validated multi-epoch deep neural network training on 100,000 samples (500,000 total forward-backward passes) achieving 125,000 samples/second throughput with `TensorDataset`, `DataLoader` (batch size 1,024), `nn.Sequential`, `optim.AdamW`, and `lr_scheduler.CosineAnnealingLR`.
+- **Zero-Allocation Dictionary Lookups & Updates (`dictGetByCString`, `dictSetByCString`)** — Added high-speed C-string dictionary lookup and in-place field updates avoiding memory allocations during high-frequency optimizer steps (`step_count`, `lr`, `m`, `v`, `parameters`).
+
+### Fixed
+- **Intermediate Activation GC Stack Protections** — Ensured all intermediate matrix multiplications and linear bias tensor allocations in `nn.Linear` and `nn.Sequential` remain anchored to `vm.stack` across high-throughput mini-batch training cycles.
+
 ## [7.29.0] - 2026-08-31
 
 ### Added

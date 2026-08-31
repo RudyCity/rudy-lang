@@ -322,7 +322,7 @@ static void markRoots(void) {
      * will then walk its children. */
     for (int i = 0; i < vm.rememberedSetCount; i++) {
         Obj* o = vm.rememberedSet[i];
-        if (o->generation == 1 && !o->isMarked) {
+        if (o != NULL && o->generation == 1 && !o->isMarked) {
             markObject(o);
         }
     }
@@ -646,6 +646,7 @@ void collectGarbage(void) {
     traceReferences();
     tableRemoveWhite(&vm.strings);
     sweep();
+    vm.rememberedSetCount = 0; // All live objects are promoted to Gen 1; clear stale pointers
 
     vm.majorGCCollections++;
     vm.gcCollections++;
