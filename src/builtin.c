@@ -3003,19 +3003,25 @@ static Value urlDecodeQueryNative(int argCount, Value* args) {
     push(OBJ_VAL(params));
     const char* raw = AS_CSTRING(args[0]);
     if (*raw == '?') raw++;
-    char qCopy[1024];
-    strncpy(qCopy, raw, sizeof(qCopy) - 1);
-    qCopy[sizeof(qCopy) - 1] = '\0';
-    char* token = strtok(qCopy, "&");
-    while (token != NULL) {
-        char* eq = strchr(token, '=');
-        if (eq != NULL) {
-            *eq = '\0';
-            dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), OBJ_VAL(copyString(eq + 1, (int)strlen(eq + 1))));
-        } else {
-            dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), BOOL_VAL(true));
+
+    const char* p = raw;
+    while (*p != '\0') {
+        const char* pairStart = p;
+        while (*p != '\0' && *p != '&') p++;
+        int pairLen = (int)(p - pairStart);
+
+        if (pairLen > 0) {
+            const char* eq = memchr(pairStart, '=', pairLen);
+            if (eq != NULL) {
+                int kLen = (int)(eq - pairStart);
+                int vLen = (int)(pairStart + pairLen - (eq + 1));
+                dictSet(params, OBJ_VAL(copyString(pairStart, kLen)),
+                                OBJ_VAL(copyString(eq + 1, vLen)));
+            } else {
+                dictSet(params, OBJ_VAL(copyString(pairStart, pairLen)), BOOL_VAL(true));
+            }
         }
-        token = strtok(NULL, "&");
+        if (*p == '&') p++;
     }
     pop();
     return OBJ_VAL(params);
@@ -3898,9 +3904,16 @@ static Value shlexSplit(int argCount, Value* args) {
 static Value shlexQuote(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     ObjString* str = AS_STRING(args[0]);
-    char buf[512];
-    snprintf(buf, sizeof(buf), "'%s'", str->chars);
-    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+    int len = str->length;
+    char* buf = (char*)malloc(len + 3);
+    if (buf == NULL) return NONE_VAL;
+    buf[0] = '\'';
+    memcpy(buf + 1, str->chars, len);
+    buf[len + 1] = '\'';
+    buf[len + 2] = '\0';
+    ObjString* quoted = copyString(buf, len + 2);
+    free(buf);
+    return OBJ_VAL(quoted);
 }
 
 // 66. mimetypes module

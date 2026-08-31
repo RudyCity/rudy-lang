@@ -20,4 +20,7 @@ int addConstant(Chunk* chunk, Value value);
 bool serializeChunk(Chunk* chunk, const char* filepath);
 bool deserializeChunk(Chunk* chunk, const char* filepath);
 
+void disassembleChunk(Chunk* chunk, const char* name);
+int disassembleInstruction(Chunk* chunk, int offset);
+
 #endif // RUDY_CHUNK_H

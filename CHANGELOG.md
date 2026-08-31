@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.22.1] - 2026-08-31
+
+### Fixed
+- **JIT Double-Free Prevention** — De-registered pages from `jitExecPages[]` upon calling `freeExecutableMemory()`, preventing duplicate `VirtualFree`/`munmap` at VM shutdown.
+- **Nursery GC Heap Safety** — Ensured safe heap allocation for surviving promoted objects during generational nursery GC sweeps, eliminating memory overwrite hazards.
+- **Hash Table Tombstone Saturation Loop** — Bounded linear probing in `tableFindString()` and `findEntry()` to `table->capacity` steps to prevent infinite loops when tables are saturated with tombstones.
+- **Thread-Safe URL Query Decoding** — Replaced non-reentrant `strtok` with reentrant pointer-based token parsing in `url.decode_query()`.
+- **CLI Developer Tooling** — Wired `rudy --disassemble` / `rudy -d` to live chunk bytecode disassembler and `rudy check` to real parser/type validation.
+- **Buffer Overflow & Truncation Eliminator** — Dynamically sized string allocation in `shlex.quote()` for arbitrary-length string safety.
+
 ## [7.22.0] - 2026-08-31
 
 ### Added

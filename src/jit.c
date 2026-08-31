@@ -85,6 +85,19 @@ void* allocateExecutableMemory(size_t size) {
 
 void freeExecutableMemory(void* ptr, size_t size) {
     if (ptr == NULL) return;
+    for (size_t i = 0; i < g_jitExecPageCount; i++) {
+#ifdef _WIN32
+        if (jitExecPages[i] == (LPVOID)ptr) {
+            jitExecPages[i] = NULL;
+            break;
+        }
+#else
+        if (jitExecPages[i].addr == ptr) {
+            jitExecPages[i].addr = NULL;
+            break;
+        }
+#endif
+    }
 #ifdef _WIN32
     (void)size;
     VirtualFree(ptr, 0, MEM_RELEASE);

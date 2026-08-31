@@ -2867,9 +2867,51 @@ static void testMimetypesAndCookies(void) {
     printf("Passed!\n\n");
 }
 
+static void testAuditRemediation(void) {
+    printf("Running Audit Hardening & Remediation test...\n");
+    const char* code =
+        "import url\n"
+        "import shlex\n"
+        "query = 'key1=hello&key2=world&key3=extra_param&special=123_abc'\n"
+        "params = url.decode_query(query)\n"
+        "long_str = 'a' * 600\n"
+        "quoted = shlex.quote(long_str)\n"
+        "print('Decoded query params:', len(params), 'has key2:', 'key2' in params)\n"
+        "print('Quoted len > 600:', len(quoted) > 600)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+
+    // Direct hash table tombstone lookup safety check
+    Table t;
+    initTable(&t);
+    for (int i = 0; i < 20; i++) {
+        char kbuf[32];
+        snprintf(kbuf, sizeof(kbuf), "key_%d", i);
+        tableSet(&t, copyString(kbuf, (int)strlen(kbuf)), INT_VAL(i));
+    }
+    for (int i = 0; i < 20; i++) {
+        char kbuf[32];
+        snprintf(kbuf, sizeof(kbuf), "key_%d", i);
+        tableDelete(&t, copyString(kbuf, (int)strlen(kbuf)));
+    }
+    // Searching for non-existent key on tombstone-filled table must terminate immediately
+    ObjString* nonExistent = tableFindString(&t, "missing_key", 11, hashString("missing_key", 11));
+    if (nonExistent != NULL) {
+        printf("Tombstone lookup failed!\n");
+        exit(1);
+    }
+    freeTable(&t);
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.22.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.22.1 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2984,7 +3026,8 @@ int main(void) {
     testMsgpackCodec();
     testShlexModule();
     testMimetypesAndCookies();
+    testAuditRemediation();
     testVersionSync();
-    printf("ALL 115 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 116 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

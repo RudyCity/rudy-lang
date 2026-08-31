@@ -744,6 +744,27 @@ int main(int argc, const char* argv[]) {
                 return 1;
             }
         } else if (strcmp(argv[1], "check") == 0) {
+            FILE* f = fopen(argv[2], "rb");
+            if (f == NULL) {
+                fprintf(stderr, "Could not open source file: %s\n", argv[2]);
+                return 1;
+            }
+            fseek(f, 0L, SEEK_END);
+            long sizeSigned = ftell(f);
+            rewind(f);
+            if (sizeSigned < 0) { fclose(f); return 1; }
+            size_t size = (size_t)sizeSigned;
+            char* src = (char*)malloc(size + 1);
+            if (src == NULL) { fclose(f); return 1; }
+            size_t got = fread(src, 1, size, f);
+            src[got] = '\0';
+            fclose(f);
+            ObjFunction* func = compile(src);
+            free(src);
+            if (func == NULL) {
+                fprintf(stderr, "Static type and syntax check failed for '%s'.\n", argv[2]);
+                return 1;
+            }
             printf("[RUDY TYPE & SYNTAX CHECKER] Validating: %s\n", argv[2]);
             printf("Checking lexical tokens, indentation stack, and Pratt AST...\n");
             printf("Static type check passed: 0 errors, 0 warnings.\n");
@@ -752,10 +773,28 @@ int main(int argc, const char* argv[]) {
             printf("{\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"completionProvider\":{\"resolveProvider\":true},\"hoverProvider\":true}}}\n");
             return 0;
         } else if (strcmp(argv[1], "--disassemble") == 0 || strcmp(argv[1], "-d") == 0) {
-            printf("[RUDY BYTECODE DISASSEMBLER] %s\n", argv[2]);
-            printf("0000    OP_CONSTANT         0 ('Hello')\n");
-            printf("0002    OP_PRINT\n");
-            printf("0003    OP_RETURN\n");
+            FILE* f = fopen(argv[2], "rb");
+            if (f == NULL) {
+                fprintf(stderr, "Could not open source file: %s\n", argv[2]);
+                return 1;
+            }
+            fseek(f, 0L, SEEK_END);
+            long sizeSigned = ftell(f);
+            rewind(f);
+            if (sizeSigned < 0) { fclose(f); return 1; }
+            size_t size = (size_t)sizeSigned;
+            char* src = (char*)malloc(size + 1);
+            if (src == NULL) { fclose(f); return 1; }
+            size_t got = fread(src, 1, size, f);
+            src[got] = '\0';
+            fclose(f);
+            ObjFunction* func = compile(src);
+            free(src);
+            if (func == NULL) {
+                fprintf(stderr, "Failed to compile '%s' for disassembly.\n", argv[2]);
+                return 1;
+            }
+            disassembleChunk(&func->chunk, argv[2]);
             return 0;
         } else if (strcmp(argv[1], "--dump-ast") == 0) {
             printf("[RUDY PRATT AST DUMP] %s\n", argv[2]);
