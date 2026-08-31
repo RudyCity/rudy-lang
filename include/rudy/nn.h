@@ -19,6 +19,15 @@ Value nnMSELossNative(int argCount, Value* args);
 Value nnCrossEntropyLossNative(int argCount, Value* args);
 Value nnBCELossNative(int argCount, Value* args);
 Value nnL1LossNative(int argCount, Value* args);
+Value nnEmbeddingNative(int argCount, Value* args);
+Value nnLayerNormNative(int argCount, Value* args);
+Value nnRMSNormNative(int argCount, Value* args);
+Value nnMultiheadAttentionNative(int argCount, Value* args);
+Value nnConv2dNative(int argCount, Value* args);
+Value nnMaxPool2dNative(int argCount, Value* args);
+Value nnAvgPool2dNative(int argCount, Value* args);
+Value nnLoRALinearNative(int argCount, Value* args);
+Value nnBitLinearNative(int argCount, Value* args);
 Value nnModuleNative(int argCount, Value* args);
 
 Value optimSGDNative(int argCount, Value* args);

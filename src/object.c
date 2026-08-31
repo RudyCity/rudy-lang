@@ -502,7 +502,11 @@ ObjTensor* newTensor(int ndim, const int64_t* shape) {
     tensor->op = AUTOGRAD_NONE;
     tensor->prev1 = NULL;
     tensor->prev2 = NULL;
+    tensor->prev3 = NULL;
     tensor->scalarParam = 0.0;
+    tensor->intParam1 = 0;
+    tensor->intParam2 = 0;
+    tensor->intParam3 = 0;
 
     push(OBJ_VAL(tensor));
 

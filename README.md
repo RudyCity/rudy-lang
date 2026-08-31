@@ -6,9 +6,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.27.0
+## 🚀 Key Features of Rudy v7.28.0
 
-### 0. Native PyTorch Deep Learning Ecosystem (`import torch`, `torch.nn`, `torch.optim`, `torch.autograd`, `torch.cuda`, `torch.utils.data`)
+### 0. Native PyTorch Deep Learning & Advanced Architecture Suite (`import torch`, `torch.nn`, `torch.optim`, `safetensors`, `plot`)
+- **Transformer & NLP Suite**: Native `nn.Embedding(vocab, dim)`, `nn.RMSNorm(dim)`, `nn.LayerNorm(dim)`, and `nn.MultiheadAttention(dim, heads)` with complete autograd reverse-mode differentiation.
+- **Vision & 2D Convolution (CNN)**: Native `nn.Conv2d(in_c, out_c, kernel_size, stride, padding)`, `nn.MaxPool2d(kernel_size)`, and `nn.AvgPool2d(kernel_size)`.
+- **PEFT (LoRA) & 1.58-bit Ternary Quantization (BitNet)**: `nn.LoRALinear(in_f, out_f, r=8)` for low-rank adapter fine-tuning with frozen base weights, and `nn.BitLinear(in_f, out_f)` with absmean ternary weight quantization $\{-1, 0, 1\}$.
+- **Learning Rate Schedulers (`torch.lr_scheduler`)**: `CosineAnnealingLR(optimizer, T_max)`, `StepLR(optimizer, step_size)`, `LinearLR(optimizer)` with `.step()` and `.get_last_lr()`.
+- **SafeTensors & ONNX Serialization**: Zero-copy binary tensor dictionary persistence via `safetensors.save()` and `safetensors.load()`, plus `torch.onnx.export()`.
+- **Real-Time Terminal Loss Plotter (`plot.plot_loss`)**: Real-time ASCII/Unicode curve visualizer for tracking training loss decay directly in the console.
 - **First-Class PyTorch API & Tensor Operators**: Native `torch.tensor`, `torch.zeros`, `torch.ones`, `torch.randn`, `torch.arange`, `torch.linspace`, `torch.eye`, `torch.clamp`, `torch.cat`, `torch.save`, `torch.load`, with scalar broadcasting (`t * 2.0 + 5.0`), matrix multiplication (`@`), and 2D row slicing (`tensor[0]`).
 - **Autograd Reverse-Mode Differentiation Graph**: Automatic chain-rule backward pass on dynamically constructed computational graphs (`loss.backward()`, `tensor.grad()`, `tensor.zero_grad()`).
 - **Neural Network Architecture (`torch.nn`, `torch.nn.functional` / `F`)**: `nn.Sequential`, `nn.Linear`, `nn.ReLU`, `nn.Sigmoid`, `nn.Tanh`, `nn.GELU`, `nn.LeakyReLU`, `nn.Softmax`, `nn.Dropout`, `nn.MSELoss`, `nn.CrossEntropyLoss`, `nn.BCELoss`, `nn.L1Loss`, with callable forward execution (`model(x)`).

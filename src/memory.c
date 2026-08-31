@@ -156,6 +156,7 @@ static void blackenObject(Obj* object) {
             if (tensor->grad != NULL) markObject((Obj*)tensor->grad);
             if (tensor->prev1 != NULL) markObject((Obj*)tensor->prev1);
             if (tensor->prev2 != NULL) markObject((Obj*)tensor->prev2);
+            if (tensor->prev3 != NULL) markObject((Obj*)tensor->prev3);
             break;
         }
         case OBJ_GGUF_MODEL: {

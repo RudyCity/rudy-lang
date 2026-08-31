@@ -1,4 +1,5 @@
 #include "rudy/nn.h"
+#include "rudy/nn_extra.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
 #include "rudy/vm.h"
@@ -195,14 +196,16 @@ Value nnDropoutNative(int argCount, Value* args) {
 }
 
 Value nnFlattenNative(int argCount, Value* args) {
-    if (argCount < 1) {
+    if (argCount == 0 || (argCount >= 1 && IS_NUMBER(args[0]))) {
+        int startDim = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : 1;
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
         dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Flatten")));
+        dictSet(d, OBJ_VAL(keyStr("start_dim")), INT_VAL(startDim));
         return pop();
     }
     if (IS_TENSOR(args[0])) {
-        int startDim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1;
+        int startDim = (argCount >= 2 && IS_NUMBER(args[1])) ? (int)AS_NUMBER(args[1]) : 1;
         return OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), startDim));
     }
     return args[0];
@@ -586,7 +589,10 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
         return args[0];
     }
     if (strcmp(typeName, "Flatten") == 0) {
-        return IS_TENSOR(args[0]) ? OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), 1)) : args[0];
+        if (!IS_TENSOR(args[0])) return args[0];
+        Value sdVal;
+        int startDim = (dictGet(dict, OBJ_VAL(keyStr("start_dim")), &sdVal) && IS_NUMBER(sdVal)) ? (int)AS_NUMBER(sdVal) : 1;
+        return OBJ_VAL(tensorFlatten(AS_TENSOR(args[0]), startDim));
     }
     if (strcmp(typeName, "MSELoss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
         return OBJ_VAL(autogradMSELoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
@@ -596,6 +602,11 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     }
     if (strcmp(typeName, "L1Loss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
         return OBJ_VAL(autogradL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+
+    Value extraResult;
+    if (nnForwardExtra(typeName, dict, argCount, args, &extraResult)) {
+        return extraResult;
     }
 
     return args[0];

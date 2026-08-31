@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.28.0] - 2026-08-31
+
+### Added
+- **Transformer Architecture Suite (`torch.nn`, `torch.F`)** — Added `nn.Embedding(num_embeddings, embedding_dim)`, `nn.RMSNorm(dim, eps)`, `nn.LayerNorm(normalized_shape, eps)`, and `nn.MultiheadAttention(embed_dim, num_heads)` with full autograd reverse-mode backpropagation.
+- **Vision & 2D Convolutional Layers (`torch.nn`)** — Added `nn.Conv2d(in_channels, out_channels, kernel_size, stride, padding, bias)`, `nn.MaxPool2d(kernel_size, stride, padding)`, and `nn.AvgPool2d(kernel_size, stride, padding)`.
+- **Parameter-Efficient Fine-Tuning & Quantized Layers** — Added `nn.LoRALinear(in_features, out_features, r, lora_alpha, bias)` for frozen weight low-rank fine-tuning and `nn.BitLinear(in_features, out_features)` for BitNet 1.58-bit ternary quantization $(\{-1, 0, 1\})$.
+- **Learning Rate Schedulers (`torch.optim.lr_scheduler`, `torch.lr_scheduler`)** — Added `lr_scheduler.CosineAnnealingLR(optimizer, T_max, eta_min)`, `lr_scheduler.StepLR(optimizer, step_size, gamma)`, and `lr_scheduler.LinearLR(optimizer, start_factor, end_factor, total_iters)` with `.step()` and `.get_last_lr()`.
+- **SafeTensors Model Persistence (`import safetensors`)** — High-speed zero-copy tensor dictionary binary serialization and deserialization (`safetensors.save()`, `safetensors.load()`).
+- **ONNX Model Export (`torch.onnx.export`)** — Export model graphs and dummy tensors to ONNX format.
+- **Terminal Training Loss Curve Visualizer (`import plot`, `plot.plot_loss`)** — Real-time ASCII/Unicode sparkline and curve plotter for tracking loss decay and training telemetry in terminal console.
+
 ## [7.27.0] - 2026-08-31
 
 ### Added

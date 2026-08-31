@@ -34,6 +34,13 @@ ObjTensor* autogradMSELoss(ObjTensor* pred, ObjTensor* target);
 ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target);
 ObjTensor* autogradBCELoss(ObjTensor* pred, ObjTensor* target);
 ObjTensor* autogradL1Loss(ObjTensor* pred, ObjTensor* target);
+ObjTensor* autogradEmbedding(ObjTensor* weight, ObjTensor* indices);
+ObjTensor* autogradLayerNorm(ObjTensor* input, ObjTensor* weight, ObjTensor* bias, double eps);
+ObjTensor* autogradRMSNorm(ObjTensor* input, ObjTensor* weight, double eps);
+ObjTensor* autogradConv2d(ObjTensor* input, ObjTensor* weight, ObjTensor* bias, int stride, int padding);
+ObjTensor* autogradMaxPool2d(ObjTensor* input, int kernel_size, int stride, int padding);
+ObjTensor* autogradAvgPool2d(ObjTensor* input, int kernel_size, int stride, int padding);
+ObjTensor* autogradAttention(ObjTensor* Q, ObjTensor* K, ObjTensor* V, ObjTensor* mask, bool is_causal);
 
 // Backward pass: executes reverse topological traversal & gradient propagation
 void autogradBackward(ObjTensor* root);

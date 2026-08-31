@@ -18,6 +18,7 @@
 #include "rudy/mobile.h"
 #include "rudy/webgpu.h"
 #include "rudy/torch.h"
+#include "rudy/nn_extra.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -5119,7 +5120,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             return true;
         }
 
-        if (strcmp(methodName, "requires_grad") == 0) {
+        if (strcmp(methodName, "requires_grad") == 0 || strcmp(methodName, "requiresGrad") == 0) {
             if (argCount >= 1 && IS_BOOL(args[0])) {
                 t->requiresGrad = AS_BOOL(args[0]);
             }
@@ -5363,6 +5364,17 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                     return true;
                 }
             }
+            if (strcmp(typeStr, "StepLR") == 0 || strcmp(typeStr, "CosineAnnealingLR") == 0 ||
+                strcmp(typeStr, "LinearLR") == 0) {
+                if (strcmp(methodName, "step") == 0) {
+                    *outResult = schedulerStepNative(1, &receiver);
+                    return true;
+                }
+                if (strcmp(methodName, "get_last_lr") == 0) {
+                    *outResult = schedulerGetLastLRNative(1, &receiver);
+                    return true;
+                }
+            }
             if (strcmp(typeStr, "Linear") == 0 || strcmp(typeStr, "Sequential") == 0 ||
                 strcmp(typeStr, "ReLU") == 0 || strcmp(typeStr, "Sigmoid") == 0 ||
                 strcmp(typeStr, "Tanh") == 0 || strcmp(typeStr, "GELU") == 0 ||
@@ -5370,7 +5382,11 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 strcmp(typeStr, "Dropout") == 0 || strcmp(typeStr, "Flatten") == 0 ||
                 strcmp(typeStr, "MSELoss") == 0 || strcmp(typeStr, "CrossEntropyLoss") == 0 ||
                 strcmp(typeStr, "BCELoss") == 0 || strcmp(typeStr, "L1Loss") == 0 ||
-                strcmp(typeStr, "Module") == 0) {
+                strcmp(typeStr, "Embedding") == 0 || strcmp(typeStr, "LayerNorm") == 0 ||
+                strcmp(typeStr, "RMSNorm") == 0 || strcmp(typeStr, "MultiheadAttention") == 0 ||
+                strcmp(typeStr, "Conv2d") == 0 || strcmp(typeStr, "MaxPool2d") == 0 ||
+                strcmp(typeStr, "AvgPool2d") == 0 || strcmp(typeStr, "LoRALinear") == 0 ||
+                strcmp(typeStr, "BitLinear") == 0 || strcmp(typeStr, "Module") == 0) {
                 if (strcmp(methodName, "forward") == 0) {
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;

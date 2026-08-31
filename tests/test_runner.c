@@ -3381,9 +3381,58 @@ static void testPyTorchEcosystem(void) {
     printf("Passed!\n\n");
 }
 
+static void testAdvancedDeepLearningSuite(void) {
+    printf("Running Advanced Deep Learning Suite (Transformers, CNNs, LoRA, BitNet, Schedulers, SafeTensors, Plot) test...\n");
+    const char* code =
+        "import torch\n"
+        "import safetensors\n"
+        "import plot\n"
+        "nn = torch.nn\n"
+        "optim = torch.optim\n"
+        "lr_scheduler = torch.lr_scheduler\n"
+        "# 1. Transformer components\n"
+        "emb = nn.Embedding(20, 8)\n"
+        "rmsnorm = nn.RMSNorm(8)\n"
+        "ln = nn.LayerNorm(8)\n"
+        "mha = nn.MultiheadAttention(8, 2)\n"
+        "tokens = torch.tensor([1, 4, 9])\n"
+        "emb_out = emb(tokens)\n"
+        "norm_out = rmsnorm(emb_out)\n"
+        "attn_out = mha(norm_out)\n"
+        "# 2. Vision / CNN components\n"
+        "conv = nn.Conv2d(1, 4, 3, 1, 1)\n"
+        "pool = nn.MaxPool2d(2, 2)\n"
+        "img = torch.randn(1, 1, 6, 6)\n"
+        "c_out = conv(img)\n"
+        "p_out = pool(c_out)\n"
+        "# 3. LoRA & BitNet\n"
+        "lora = nn.LoRALinear(16, 16, 4)\n"
+        "bit = nn.BitLinear(16, 8)\n"
+        "feat = torch.randn(2, 16)\n"
+        "l_out = lora(feat)\n"
+        "b_out = bit(feat)\n"
+        "# 4. LR Scheduler & Training\n"
+        "model = nn.Sequential([nn.Linear(8, 4), nn.ReLU(), nn.Linear(4, 1)])\n"
+        "opt = optim.Adam(model['parameters'], 0.1)\n"
+        "sched = lr_scheduler.CosineAnnealingLR(opt, 5, 0.01)\n"
+        "sched.step()\n"
+        "lr_now = sched.get_last_lr()\n"
+        "# 5. SafeTensors & Plot\n"
+        "t_dict = {'w1': emb['weight'], 'w2': conv['weight']}\n"
+        "safetensors.save(t_dict, 'build/test_layers.safetensors')\n"
+        "loaded = safetensors.load('build/test_layers.safetensors')\n"
+        "plot.plot_loss([5.0, 3.2, 1.8, 0.9, 0.4], 'Test Loss', 20, 4)\n"
+        "print('Advanced DL Suite: Emb', emb_out.shape(), 'MHA', attn_out.shape(), 'Conv', c_out.shape(), 'Pool', p_out.shape(), 'LoRA', l_out.shape(), 'Bit', b_out.shape(), 'LR', lr_now, 'Loaded SafeTensors:', len(loaded))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.24.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.28.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -3523,7 +3572,8 @@ int main(void) {
     testMobileCBridgeAndEmbedding();
     testWebGPUComputeEngine();
     testPyTorchEcosystem();
+    testAdvancedDeepLearningSuite();
     testVersionSync();
-    printf("ALL 140 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 141 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

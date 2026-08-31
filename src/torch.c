@@ -1,6 +1,7 @@
 #include "rudy/torch.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
+#include "rudy/nn_extra.h"
 #include "rudy/gpu.h"
 #include "rudy/memory.h"
 #include "rudy/vm.h"
@@ -634,6 +635,15 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "CrossEntropyLoss", nnCrossEntropyLossNative, -1);
     defineNativeInTable(&nnMod->globals, "BCELoss", nnBCELossNative, -1);
     defineNativeInTable(&nnMod->globals, "L1Loss", nnL1LossNative, -1);
+    defineNativeInTable(&nnMod->globals, "Embedding", nnEmbeddingNative, -1);
+    defineNativeInTable(&nnMod->globals, "LayerNorm", nnLayerNormNative, -1);
+    defineNativeInTable(&nnMod->globals, "RMSNorm", nnRMSNormNative, -1);
+    defineNativeInTable(&nnMod->globals, "MultiheadAttention", nnMultiheadAttentionNative, -1);
+    defineNativeInTable(&nnMod->globals, "Conv2d", nnConv2dNative, -1);
+    defineNativeInTable(&nnMod->globals, "MaxPool2d", nnMaxPool2dNative, -1);
+    defineNativeInTable(&nnMod->globals, "AvgPool2d", nnAvgPool2dNative, -1);
+    defineNativeInTable(&nnMod->globals, "LoRALinear", nnLoRALinearNative, -1);
+    defineNativeInTable(&nnMod->globals, "BitLinear", nnBitLinearNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
     tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
 
@@ -660,6 +670,16 @@ void registerTorchModule(void) {
     defineNativeInTable(&optimMod->globals, "RMSprop", optimRMSpropNative, -1);
     defineNativeInTable(&optimMod->globals, "step", optimStepNative, 1);
     defineNativeInTable(&optimMod->globals, "zero_grad", optimZeroGradNative, 1);
+
+    // Submodule: torch.optim.lr_scheduler
+    ObjModule* schedMod = getOrCreateModule("torch.optim.lr_scheduler");
+    defineNativeInTable(&schedMod->globals, "StepLR", schedulerStepLRNative, -1);
+    defineNativeInTable(&schedMod->globals, "CosineAnnealingLR", schedulerCosineAnnealingLRNative, -1);
+    defineNativeInTable(&schedMod->globals, "LinearLR", schedulerLinearLRNative, -1);
+    defineNativeInTable(&schedMod->globals, "step", schedulerStepNative, 1);
+    defineNativeInTable(&schedMod->globals, "get_last_lr", schedulerGetLastLRNative, 1);
+    tableSet(&optimMod->globals, copyString("lr_scheduler", 12), OBJ_VAL(schedMod));
+    tableSet(&torchMod->globals, copyString("lr_scheduler", 12), OBJ_VAL(schedMod));
     tableSet(&torchMod->globals, copyString("optim", 5), OBJ_VAL(optimMod));
 
     // Submodules: torch.utils.data
@@ -667,4 +687,18 @@ void registerTorchModule(void) {
     defineNativeInTable(&dataMod->globals, "TensorDataset", torchDataTensorDatasetNative, 2);
     defineNativeInTable(&dataMod->globals, "DataLoader", torchDataDataLoaderNative, -1);
     tableSet(&torchMod->globals, copyString("utils_data", 10), OBJ_VAL(dataMod));
+
+    // Submodules: torch.onnx
+    ObjModule* onnxMod = getOrCreateModule("torch.onnx");
+    defineNativeInTable(&onnxMod->globals, "export", torchOnnxExportNative, 3);
+    tableSet(&torchMod->globals, copyString("onnx", 4), OBJ_VAL(onnxMod));
+
+    // Module: safetensors
+    ObjModule* safeMod = getOrCreateModule("safetensors");
+    defineNativeInTable(&safeMod->globals, "save", safetensorsSaveNative, 2);
+    defineNativeInTable(&safeMod->globals, "load", safetensorsLoadNative, 1);
+
+    // Module: plot
+    ObjModule* plotMod = getOrCreateModule("plot");
+    defineNativeInTable(&plotMod->globals, "plot_loss", plotLossNative, -1);
 }

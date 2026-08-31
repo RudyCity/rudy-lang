@@ -170,7 +170,13 @@ typedef enum {
     AUTOGRAD_GELU,
     AUTOGRAD_LEAKY_RELU,
     AUTOGRAD_BCE_LOSS,
-    AUTOGRAD_L1_LOSS
+    AUTOGRAD_L1_LOSS,
+    AUTOGRAD_EMBEDDING,
+    AUTOGRAD_LAYERNORM,
+    AUTOGRAD_RMSNORM,
+    AUTOGRAD_CONV2D,
+    AUTOGRAD_MAXPOOL2D,
+    AUTOGRAD_ATTENTION
 } AutogradOp;
 
 typedef struct ObjTensor {
@@ -187,7 +193,11 @@ typedef struct ObjTensor {
     AutogradOp op;
     struct ObjTensor* prev1;
     struct ObjTensor* prev2;
+    struct ObjTensor* prev3;
     double scalarParam;
+    int intParam1;
+    int intParam2;
+    int intParam3;
 } ObjTensor;
 
 typedef struct {

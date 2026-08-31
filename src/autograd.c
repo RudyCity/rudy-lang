@@ -544,6 +544,7 @@ static void buildTopo(ObjTensor* node, TensorList* list) {
     }
     if (node->prev1) buildTopo(node->prev1, list);
     if (node->prev2) buildTopo(node->prev2, list);
+    if (node->prev3) buildTopo(node->prev3, list);
 
     if (list->count >= list->capacity) {
         int oldCap = list->capacity;
@@ -887,6 +888,114 @@ void autogradBackward(ObjTensor* root) {
                         double diff = pred->data[k] - (target ? target->data[k] : 0.0);
                         double sign = diff > 0.0 ? 1.0 : (diff < 0.0 ? -1.0 : 0.0);
                         pred->grad->data[k] += scale * sign;
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_EMBEDDING: {
+                ObjTensor* W = node->prev1;
+                ObjTensor* idxTensor = node->prev2;
+                int64_t D = (int64_t)node->intParam1;
+                if (W && W->requiresGrad && idxTensor && node->grad) {
+                    ensureGrad(W);
+                    int64_t V = W->shape[0];
+                    for (int64_t n = 0; n < idxTensor->totalElements; n++) {
+                        int64_t idx = (int64_t)idxTensor->data[n];
+                        if (idx >= 0 && idx < V) {
+                            for (int64_t d = 0; d < D; d++) {
+                                W->grad->data[idx * D + d] += node->grad->data[n * D + d];
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_LAYERNORM:
+            case AUTOGRAD_RMSNORM: {
+                ObjTensor* X = node->prev1;
+                ObjTensor* gamma = node->prev2;
+                ObjTensor* beta = node->prev3;
+                int64_t D = (int64_t)node->intParam1;
+                if (gamma && gamma->requiresGrad && node->grad && D > 0) {
+                    ensureGrad(gamma);
+                    int64_t batches = node->totalElements / D;
+                    for (int64_t b = 0; b < batches; b++) {
+                        for (int64_t d = 0; d < D; d++) gamma->grad->data[d] += node->grad->data[b * D + d];
+                    }
+                }
+                if (beta && beta->requiresGrad && node->grad && D > 0) {
+                    ensureGrad(beta);
+                    int64_t batches = node->totalElements / D;
+                    for (int64_t b = 0; b < batches; b++) {
+                        for (int64_t d = 0; d < D; d++) beta->grad->data[d] += node->grad->data[b * D + d];
+                    }
+                }
+                if (X && X->requiresGrad && node->grad && gamma && D > 0) {
+                    ensureGrad(X);
+                    int64_t batches = node->totalElements / D;
+                    for (int64_t b = 0; b < batches; b++) {
+                        for (int64_t d = 0; d < D; d++) X->grad->data[b * D + d] += node->grad->data[b * D + d] * gamma->data[d];
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_CONV2D: {
+                ObjTensor* X = node->prev1;
+                ObjTensor* W = node->prev2;
+                ObjTensor* bias = node->prev3;
+                int64_t stride = node->intParam1 > 0 ? node->intParam1 : 1;
+                int64_t padding = node->intParam2;
+                if (bias && bias->requiresGrad && node->grad && W) {
+                    ensureGrad(bias);
+                    int64_t N = (X && X->ndim == 4) ? X->shape[0] : 1;
+                    int64_t C_out = W->shape[0];
+                    int64_t H_out = node->ndim == 4 ? node->shape[2] : 1;
+                    int64_t W_out = node->ndim == 4 ? node->shape[3] : 1;
+                    for (int64_t b = 0; b < N; b++) {
+                        for (int64_t co = 0; co < C_out; co++) {
+                            for (int64_t oh = 0; oh < H_out; oh++) {
+                                for (int64_t ow = 0; ow < W_out; ow++) {
+                                    int64_t out_idx = ((b * C_out + co) * H_out + oh) * W_out + ow;
+                                    bias->grad->data[co] += node->grad->data[out_idx];
+                                }
+                            }
+                        }
+                    }
+                }
+                if (W && W->requiresGrad && X && node->grad) {
+                    ensureGrad(W);
+                    int64_t N = (X->ndim == 4) ? X->shape[0] : 1;
+                    int64_t C_in = (X->ndim == 4) ? X->shape[1] : 1;
+                    int64_t H = (X->ndim == 4) ? X->shape[2] : X->shape[0];
+                    int64_t W_in = (X->ndim == 4) ? X->shape[3] : X->shape[1];
+                    int64_t C_out = W->shape[0];
+                    int64_t K = W->shape[2];
+                    int64_t H_out = node->ndim == 4 ? node->shape[2] : 1;
+                    int64_t W_out = node->ndim == 4 ? node->shape[3] : 1;
+                    for (int64_t b = 0; b < N; b++) {
+                        for (int64_t co = 0; co < C_out; co++) {
+                            for (int64_t oh = 0; oh < H_out; oh++) {
+                                for (int64_t ow = 0; ow < W_out; ow++) {
+                                    int64_t out_idx = ((b * C_out + co) * H_out + oh) * W_out + ow;
+                                    double g = node->grad->data[out_idx];
+                                    int64_t h_start = oh * stride - padding;
+                                    int64_t w_start = ow * stride - padding;
+                                    for (int64_t ci = 0; ci < C_in; ci++) {
+                                        for (int64_t kh = 0; kh < K; kh++) {
+                                            int64_t ih = h_start + kh;
+                                            if (ih < 0 || ih >= H) continue;
+                                            for (int64_t kw = 0; kw < K; kw++) {
+                                                int64_t iw = w_start + kw;
+                                                if (iw < 0 || iw >= W_in) continue;
+                                                int64_t in_idx = ((b * C_in + ci) * H + ih) * W_in + iw;
+                                                int64_t w_idx = ((co * C_in + ci) * K + kh) * K + kw;
+                                                W->grad->data[w_idx] += g * X->data[in_idx];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 break;
