@@ -37,6 +37,16 @@
 #include "rudy/julia_bridge.h"
 #include "rudy/go_bridge.h"
 #include "rudy/transpile_bridges.h"
+#include "rudy/r_bridge.h"
+#include "rudy/prolog_bridge.h"
+#include "rudy/csharp_bridge.h"
+#include "rudy/php_bridge.h"
+#include "rudy/elixir_bridge.h"
+#include "rudy/haskell_bridge.h"
+#include "rudy/clojure_bridge.h"
+#include "rudy/graph_bridges.h"
+#include "rudy/cuda_bridge.h"
+#include "rudy/shell_bridge.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -5435,6 +5445,131 @@ void registerBuiltins(void) {
     defineNativeInTable(&transMod->globals, "js2rdy", transpileJs2RdyNative, 1);
     defineNativeInTable(&transMod->globals, "lua2rdy", transpileLua2RdyNative, 1);
     defineNativeInTable(&transMod->globals, "convert", transpileConvertNative, 2);
+
+    // 88. r and rlang module
+    const char* rModNames[] = {"r", "rlang", NULL};
+    for (int i = 0; rModNames[i] != NULL; i++) {
+        ObjModule* rMod = getOrCreateModule(rModNames[i]);
+        defineNativeInTable(&rMod->globals, "is_available", rIsAvailableNative, 0);
+        defineNativeInTable(&rMod->globals, "version", rVersionNative, 0);
+        defineNativeInTable(&rMod->globals, "eval", rEvalNative, 1);
+        defineNativeInTable(&rMod->globals, "exec", rExecNative, 1);
+        defineNativeInTable(&rMod->globals, "call", rCallNative, -1);
+        defineNativeInTable(&rMod->globals, "vector", rVectorNative, -1);
+        defineNativeInTable(&rMod->globals, "summary", rSummaryNative, 1);
+    }
+
+    // 89. prolog and datalog module
+    const char* plModNames[] = {"prolog", "datalog", NULL};
+    for (int i = 0; plModNames[i] != NULL; i++) {
+        ObjModule* plMod = getOrCreateModule(plModNames[i]);
+        defineNativeInTable(&plMod->globals, "is_available", prologIsAvailableNative, 0);
+        defineNativeInTable(&plMod->globals, "version", prologVersionNative, 0);
+        defineNativeInTable(&plMod->globals, "assertz", prologAssertzNative, 1);
+        defineNativeInTable(&plMod->globals, "rule", prologRuleNative, 1);
+        defineNativeInTable(&plMod->globals, "query", prologQueryNative, 1);
+        defineNativeInTable(&plMod->globals, "retract", prologRetractNative, -1);
+        defineNativeInTable(&plMod->globals, "clear", prologClearNative, 0);
+    }
+
+    // 90. csharp and dotnet module
+    const char* csModNames[] = {"csharp", "dotnet", NULL};
+    for (int i = 0; csModNames[i] != NULL; i++) {
+        ObjModule* csMod = getOrCreateModule(csModNames[i]);
+        defineNativeInTable(&csMod->globals, "is_available", csharpIsAvailableNative, 0);
+        defineNativeInTable(&csMod->globals, "version", csharpVersionNative, 0);
+        defineNativeInTable(&csMod->globals, "compile", csharpCompileNative, -1);
+        defineNativeInTable(&csMod->globals, "eval", csharpEvalNative, 1);
+        defineNativeInTable(&csMod->globals, "load_assembly", csharpLoadAssemblyNative, 1);
+        defineNativeInTable(&csMod->globals, "call", csharpCallNative, -1);
+    }
+
+    // 91. php module
+    ObjModule* phpMod = getOrCreateModule("php");
+    defineNativeInTable(&phpMod->globals, "is_available", phpIsAvailableNative, 0);
+    defineNativeInTable(&phpMod->globals, "version", phpVersionNative, 0);
+    defineNativeInTable(&phpMod->globals, "eval", phpEvalNative, 1);
+    defineNativeInTable(&phpMod->globals, "exec", phpExecNative, 1);
+    defineNativeInTable(&phpMod->globals, "render", phpRenderNative, -1);
+    defineNativeInTable(&phpMod->globals, "call", phpCallNative, -1);
+
+    // 92. elixir and erlang module
+    const char* exModNames[] = {"elixir", "erlang", NULL};
+    for (int i = 0; exModNames[i] != NULL; i++) {
+        ObjModule* exMod = getOrCreateModule(exModNames[i]);
+        defineNativeInTable(&exMod->globals, "is_available", elixirIsAvailableNative, 0);
+        defineNativeInTable(&exMod->globals, "version", elixirVersionNative, 0);
+        defineNativeInTable(&exMod->globals, "eval", elixirEvalNative, 1);
+        defineNativeInTable(&exMod->globals, "spawn", elixirSpawnNative, 1);
+        defineNativeInTable(&exMod->globals, "send", elixirSendNative, 2);
+        defineNativeInTable(&exMod->globals, "pattern_match", elixirPatternMatchNative, 2);
+    }
+
+    // 93. haskell module
+    const char* hsModNames[] = {"haskell", "hs", NULL};
+    for (int i = 0; hsModNames[i] != NULL; i++) {
+        ObjModule* hsMod = getOrCreateModule(hsModNames[i]);
+        defineNativeInTable(&hsMod->globals, "is_available", haskellIsAvailableNative, 0);
+        defineNativeInTable(&hsMod->globals, "version", haskellVersionNative, 0);
+        defineNativeInTable(&hsMod->globals, "eval", haskellEvalNative, 1);
+        defineNativeInTable(&hsMod->globals, "lazy", haskellLazyNative, 1);
+        defineNativeInTable(&hsMod->globals, "curry", haskellCurryNative, 2);
+    }
+
+    // 94. clojure module
+    ObjModule* cljMod = getOrCreateModule("clojure");
+    defineNativeInTable(&cljMod->globals, "is_available", clojureIsAvailableNative, 0);
+    defineNativeInTable(&cljMod->globals, "version", clojureVersionNative, 0);
+    defineNativeInTable(&cljMod->globals, "eval", clojureEvalNative, 1);
+    defineNativeInTable(&cljMod->globals, "atom", clojureAtomNative, -1);
+    defineNativeInTable(&cljMod->globals, "deref", clojureDerefNative, 1);
+    defineNativeInTable(&cljMod->globals, "reset", clojureResetNative, 2);
+    defineNativeInTable(&cljMod->globals, "assoc", clojureAssocNative, 3);
+
+    // 95. cypher module
+    ObjModule* cypMod = getOrCreateModule("cypher");
+    defineNativeInTable(&cypMod->globals, "is_available", cypherIsAvailableNative, 0);
+    defineNativeInTable(&cypMod->globals, "version", cypherVersionNative, 0);
+    defineNativeInTable(&cypMod->globals, "query", cypherQueryNative, 1);
+    defineNativeInTable(&cypMod->globals, "match", cypherMatchNative, 1);
+
+    // 96. graphql module
+    ObjModule* gqlMod = getOrCreateModule("graphql");
+    defineNativeInTable(&gqlMod->globals, "is_available", graphqlIsAvailableNative, 0);
+    defineNativeInTable(&gqlMod->globals, "version", graphqlVersionNative, 0);
+    defineNativeInTable(&gqlMod->globals, "schema", graphqlSchemaNative, 1);
+    defineNativeInTable(&gqlMod->globals, "query", graphqlQueryNative, -1);
+    defineNativeInTable(&gqlMod->globals, "mutate", graphqlMutateNative, -1);
+
+    // 97. cuda module
+    ObjModule* cudaMod = getOrCreateModule("cuda");
+    defineNativeInTable(&cudaMod->globals, "is_available", cudaIsAvailableNative, 0);
+    defineNativeInTable(&cudaMod->globals, "version", cudaVersionNative, 0);
+    defineNativeInTable(&cudaMod->globals, "device_count", cudaDeviceCountNative, 0);
+    defineNativeInTable(&cudaMod->globals, "device_name", cudaDeviceNameNative, 0);
+    defineNativeInTable(&cudaMod->globals, "compile_ptx", cudaCompilePtxNative, 1);
+    defineNativeInTable(&cudaMod->globals, "launch_kernel", cudaLaunchKernelNative, -1);
+    defineNativeInTable(&cudaMod->globals, "alloc_device", cudaAllocDeviceNative, -1);
+    defineNativeInTable(&cudaMod->globals, "free_device", cudaFreeDeviceNative, 1);
+
+    // 98. sh, shell, bash module
+    const char* shModNames[] = {"sh", "shell", "bash", NULL};
+    for (int i = 0; shModNames[i] != NULL; i++) {
+        ObjModule* shMod = getOrCreateModule(shModNames[i]);
+        defineNativeInTable(&shMod->globals, "is_available", shellIsAvailableNative, 0);
+        defineNativeInTable(&shMod->globals, "version", shellVersionNative, 0);
+        defineNativeInTable(&shMod->globals, "run", shellRunNative, 1);
+        defineNativeInTable(&shMod->globals, "pipe", shellPipeNative, 2);
+        defineNativeInTable(&shMod->globals, "which", shellWhichNative, 1);
+    }
+
+    // 99. nim module
+    ObjModule* nimMod = getOrCreateModule("nim");
+    defineNativeInTable(&nimMod->globals, "is_available", nimIsAvailableNative, 0);
+    defineNativeInTable(&nimMod->globals, "version", nimVersionNative, 0);
+    defineNativeInTable(&nimMod->globals, "compile", nimCompileNative, -1);
+    defineNativeInTable(&nimMod->globals, "run", nimRunNative, 1);
+    defineNativeInTable(&nimMod->globals, "eval_c", nimEvalCNative, 1);
 
     registerStandardModules();
 }

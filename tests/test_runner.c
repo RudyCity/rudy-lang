@@ -3692,6 +3692,78 @@ static void testPolyglotLanguageSuite(void) {
     printf("Passed!\n\n");
 }
 
+static void testExpandedPolyglotSuite(void) {
+    printf("Running Expanded Polyglot Suite (R, Prolog, C#, PHP, Elixir, Haskell, Clojure, Cypher, GraphQL, CUDA, Shell, Nim) test...\n");
+    const char* code =
+        "import r\n"
+        "import prolog\n"
+        "import csharp\n"
+        "import php\n"
+        "import elixir\n"
+        "import haskell\n"
+        "import clojure\n"
+        "import cypher\n"
+        "import graphql\n"
+        "import cuda\n"
+        "import sh\n"
+        "import nim\n"
+        "\n"
+        "# R Engine\n"
+        "print('R available:', r.is_available())\n"
+        "print('R version:', r.version())\n"
+        "print('R mean:', r.eval('mean(c(10, 20, 30))'))\n"
+        "\n"
+        "# Prolog Engine\n"
+        "print('Prolog available:', prolog.is_available())\n"
+        "print('Prolog version:', prolog.version())\n"
+        "prolog.assertz('parent(john, mary)')\n"
+        "print('Prolog query:', prolog.query('parent(john, Who)'))\n"
+        "\n"
+        "# C# Bridge\n"
+        "print('C# available:', csharp.is_available())\n"
+        "print('C# version:', csharp.version())\n"
+        "print('C# eval:', csharp.eval('Math.Pow(2, 8)'))\n"
+        "\n"
+        "# PHP Engine\n"
+        "print('PHP available:', php.is_available())\n"
+        "print('PHP version:', php.version())\n"
+        "print('PHP strlen:', php.eval('strlen(\"test\")'))\n"
+        "\n"
+        "# Elixir Engine\n"
+        "print('Elixir available:', elixir.is_available())\n"
+        "print('Elixir version:', elixir.version())\n"
+        "print('Elixir map:', elixir.eval('Enum.map([1, 2, 3], &(&1 * 2))'))\n"
+        "\n"
+        "# Haskell Engine\n"
+        "print('Haskell available:', haskell.is_available())\n"
+        "print('Haskell version:', haskell.version())\n"
+        "print('Haskell eval:', haskell.eval('take 5 [1..]'))\n"
+        "\n"
+        "# Clojure Engine\n"
+        "print('Clojure available:', clojure.is_available())\n"
+        "print('Clojure version:', clojure.version())\n"
+        "atm = clojure.atom(10)\n"
+        "print('Clojure deref:', clojure.deref(atm))\n"
+        "\n"
+        "# Cypher & GraphQL\n"
+        "print('Cypher available:', cypher.is_available())\n"
+        "print('GraphQL available:', graphql.is_available())\n"
+        "\n"
+        "# CUDA & Shell & Nim\n"
+        "print('CUDA available:', cuda.is_available())\n"
+        "print('Shell available:', sh.is_available())\n"
+        "print('Nim available:', nim.is_available())\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -3846,8 +3918,9 @@ int main(void) {
     testQwen100kLoRAFineTuning();
     testQwenMultiTaskInferenceBenchmark();
     testPolyglotLanguageSuite();
+    testExpandedPolyglotSuite();
     testPolyglotMultiLanguageBenchmark();
     testVersionSync();
-    printf("ALL 147 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 148 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

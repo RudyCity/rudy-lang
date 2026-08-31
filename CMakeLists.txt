@@ -112,6 +112,16 @@ set(RUDY_CORE_SOURCES
     src/julia_bridge.c
     src/go_bridge.c
     src/transpile_bridges.c
+    src/r_bridge.c
+    src/prolog_bridge.c
+    src/csharp_bridge.c
+    src/php_bridge.c
+    src/elixir_bridge.c
+    src/haskell_bridge.c
+    src/clojure_bridge.c
+    src/graph_bridges.c
+    src/cuda_bridge.c
+    src/shell_bridge.c
 )
 
 # Main CLI executable.
