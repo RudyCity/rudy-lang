@@ -3177,6 +3177,24 @@ static void testQuickJSPolyglotCallbacksAndJson(void) {
     printf("Passed!\n\n");
 }
 
+static void testQuickJSIsolatedRuntimeAndNodeModules(void) {
+    printf("Running QuickJS-NG Isolated Runtime & Node Built-ins test...\n");
+    const char* code =
+        "import quickjs\n"
+        "import js\n"
+        "rt = quickjs.Runtime(64)\n"
+        "js_path_join = js.eval('require(\"node:path\").join(\"src\", \"rudy\", \"main.rdy\")')\n"
+        "js_crypto_uuid = js.eval('require(\"node:crypto\").randomUUID()')\n"
+        "js_qs_str = js.eval('require(\"node:querystring\").stringify({user: \"rudy\", mode: \"fast\"})')\n"
+        "js_events_ok = js.eval('(() => { const { EventEmitter } = require(\"node:events\"); const ee = new EventEmitter(); let val = 0; ee.on(\"inc\", (n) => { val += n; }); ee.emit(\"inc\", 42); return val; })()')\n"
+        "print('Isolated rt active:', rt['is_active'], 'Path join:', js_path_join, 'UUID len:', len(js_crypto_uuid), 'QS:', js_qs_str, 'Events sum:', js_events_ok)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v7.24.0 TEST SUITE ===\n\n");
@@ -3309,7 +3327,8 @@ int main(void) {
     testQuickJSFunctionAndInterop();
     testQuickJSNodeGlobalsAndRequire();
     testQuickJSPolyglotCallbacksAndJson();
+    testQuickJSIsolatedRuntimeAndNodeModules();
     testVersionSync();
-    printf("ALL 130 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 131 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

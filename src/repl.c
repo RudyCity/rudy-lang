@@ -34,11 +34,13 @@ static char* readFileToString(const char* path) {
 void runFile(const char* path) {
     size_t len = strlen(path);
 
-    // 1. JavaScript / React JSX / TypeScript Execution (.js, .jsx, .ts, .tsx)
+    // 1. JavaScript / React JSX / TypeScript Execution (.js, .jsx, .ts, .tsx, .cjs, .mjs)
     if ((len >= 3 && strcmp(path + len - 3, ".js") == 0) ||
         (len >= 4 && strcmp(path + len - 4, ".jsx") == 0) ||
         (len >= 3 && strcmp(path + len - 3, ".ts") == 0) ||
-        (len >= 4 && strcmp(path + len - 4, ".tsx") == 0)) {
+        (len >= 4 && strcmp(path + len - 4, ".tsx") == 0) ||
+        (len >= 4 && strcmp(path + len - 4, ".cjs") == 0) ||
+        (len >= 4 && strcmp(path + len - 4, ".mjs") == 0)) {
         int r = runJsFile(path);
         if (r != 0) exit(70);
         return;

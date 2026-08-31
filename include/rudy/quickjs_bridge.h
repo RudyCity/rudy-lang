@@ -20,6 +20,7 @@ QuickJSRuntime* qjsRuntimeNew(void);
 void qjsRuntimeFree(QuickJSRuntime* rt);
 QuickJSRuntime* qjsGetDefaultRuntime(void);
 void qjsReset(QuickJSRuntime* rt);
+void qjsSetMemoryLimit(QuickJSRuntime* rt, size_t limit);
 
 // Eval: parse + execute JS source, return result as Rudy Value.
 // Throws runtime error (via vm.c) on syntax/runtime error.
