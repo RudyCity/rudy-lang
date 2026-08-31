@@ -126,7 +126,7 @@ Value shellWhichNative(int argCount, Value* args) {
     const char* bin = AS_CSTRING(args[0]);
 
 #ifdef _WIN32
-    char foundPath[MAX_PATH];
+    char foundPath[1024];
     _searchenv(bin, "PATH", foundPath);
     if (foundPath[0] != '\0') {
         return OBJ_VAL(copyString(foundPath, (int)strlen(foundPath)));

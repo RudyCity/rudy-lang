@@ -1,4 +1,5 @@
 #include "rudy/common.h"
+#include "rudy/cli.h"
 #include "rudy/compiler.h"
 #include "rudy/format.h"
 #include "rudy/memory.h"
@@ -3764,6 +3765,115 @@ static void testExpandedPolyglotSuite(void) {
     printf("Passed!\n\n");
 }
 
+static void testPythonCliFlags(void) {
+    printf("Running complete Python CLI flags and options test...\n");
+
+    /* 1. Test initCliOptions */
+    RudyCliOptions opts;
+    initCliOptions(&opts);
+    if (opts.optimize != 0 || opts.dontWriteBytecode != false || opts.interactive != false) {
+        printf("initCliOptions failed default checks\n");
+        exit(1);
+    }
+
+    /* 2. Test single flags parsing */
+    const char* args1[] = {"rudy", "-b", "-B", "-d", "-E", "-i", "-q", "-s", "-S", "-u", "-v", "-x", "-O", "-OO"};
+    int r1 = parseCliOptions((int)(sizeof(args1) / sizeof(args1[0])), args1, &opts);
+    if (r1 != 0 || !opts.dontWriteBytecode || !opts.ignoreEnvironment || !opts.interactive ||
+        !opts.quiet || !opts.noUserSite || !opts.noSite || !opts.unbuffered ||
+        opts.verbose != 1 || !opts.skipFirstLine || !opts.debug || opts.optimize != 2) {
+        printf("Single flags parsing failed\n");
+        exit(1);
+    }
+
+    /* 3. Test bundled flags parsing (-uB, -Oq, -iv, -bb) */
+    initCliOptions(&opts);
+    const char* args2[] = {"rudy", "-uB", "-Oq", "-iv", "-bb"};
+    int r2 = parseCliOptions((int)(sizeof(args2) / sizeof(args2[0])), args2, &opts);
+    if (r2 != 0 || !opts.unbuffered || !opts.dontWriteBytecode || opts.optimize != 1 ||
+        !opts.quiet || !opts.interactive || opts.verbose != 1 || opts.bytesWarning != 2) {
+        printf("Bundled flags parsing failed\n");
+        exit(1);
+    }
+
+    /* 4. Test argument options (-c, -m, -W, -X) */
+    initCliOptions(&opts);
+    const char* args3[] = {"rudy", "-W", "ignore", "-X", "dev", "-X", "utf8", "-X", "showrefcount", "-c", "print(100)", "arg1", "arg2"};
+    int r3 = parseCliOptions((int)(sizeof(args3) / sizeof(args3[0])), args3, &opts);
+    if (r3 != 0 || opts.warnOptionCount != 1 || strcmp(opts.warnOptions[0], "ignore") != 0 ||
+        !opts.xDev || !opts.xUtf8 || !opts.xShowRefCount ||
+        opts.commandStr == NULL || strcmp(opts.commandStr, "print(100)") != 0 ||
+        opts.scriptArgc != 3 || strcmp(opts.scriptArgv[0], "-c") != 0 ||
+        strcmp(opts.scriptArgv[1], "arg1") != 0 || strcmp(opts.scriptArgv[2], "arg2") != 0) {
+        printf("Argument options parsing failed\n");
+        exit(1);
+    }
+
+    /* 5. Test -m module execution args */
+    initCliOptions(&opts);
+    const char* args4[] = {"rudy", "-m", "http.server", "8080"};
+    int r4 = parseCliOptions((int)(sizeof(args4) / sizeof(args4[0])), args4, &opts);
+    if (r4 != 0 || opts.moduleName == NULL || strcmp(opts.moduleName, "http.server") != 0 ||
+        opts.scriptArgc != 2 || strcmp(opts.scriptArgv[1], "8080") != 0) {
+        printf("-m parsing failed\n");
+        exit(1);
+    }
+
+    /* 6. Test stdin '-' and positional script args */
+    initCliOptions(&opts);
+    const char* args5[] = {"rudy", "-", "alpha", "beta"};
+    int r5 = parseCliOptions((int)(sizeof(args5) / sizeof(args5[0])), args5, &opts);
+    if (r5 != 0 || !opts.readStdin || opts.scriptArgc != 3 || strcmp(opts.scriptArgv[0], "-") != 0 ||
+        strcmp(opts.scriptArgv[1], "alpha") != 0) {
+        printf("Stdin flag parsing failed\n");
+        exit(1);
+    }
+
+    /* 7. Test sys module setup with sys.argv, sys.flags, sys.path, sys.warnoptions, sys.dont_write_bytecode, sys.version_info */
+    initVM();
+    initCliOptions(&opts);
+    const char* runArgs[] = {"rudy", "-O", "-B", "-W", "default", "test_app.rdy", "hello", "world"};
+    parseCliOptions((int)(sizeof(runArgs) / sizeof(runArgs[0])), runArgs, &opts);
+    setupSysModule(&opts);
+
+    const char* code =
+        "import sys\n"
+        "if sys.argv[0] != 'test_app.rdy': raise 'argv[0] mismatch'\n"
+        "if sys.argv[1] != 'hello': raise 'argv[1] mismatch'\n"
+        "if sys.argv[2] != 'world': raise 'argv[2] mismatch'\n"
+        "if len(sys.argv) != 3: raise 'len(argv) mismatch'\n"
+        "if sys.flags['optimize'] != 1: raise 'optimize flag mismatch'\n"
+        "if sys.flags['dont_write_bytecode'] != 1: raise 'dont_write_bytecode flag mismatch'\n"
+        "if sys.dont_write_bytecode != True: raise 'dont_write_bytecode mismatch'\n"
+        "if len(sys.warnoptions) != 1: raise 'warnoptions mismatch'\n"
+        "if sys.warnoptions[0] != 'default': raise 'warnoptions[0] mismatch'\n"
+        "if sys.version_info[0] != 7: raise 'version_info mismatch'\n"
+        "if sys.implementation['name'] != 'rudy': raise 'impl name mismatch'\n"
+        "if __debug__ != False: raise '__debug__ mismatch'\n"
+        "if __name__ != '__main__': raise '__name__ mismatch'\n";
+
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("sys module Python CLI verification failed with error %d\n", res);
+        exit(1);
+    }
+    freeVM();
+
+    /* 8. Test executeCli with inline -c execution */
+    initVM();
+    initCliOptions(&opts);
+    const char* cArgs[] = {"rudy", "-c", "import sys\nres = 10 * 4\nif res != 40: raise 'failed'"};
+    parseCliOptions((int)(sizeof(cArgs) / sizeof(cArgs[0])), cArgs, &opts);
+    int exitCode = executeCli(&opts);
+    if (exitCode != 0) {
+        printf("executeCli -c failed with exit code %d\n", exitCode);
+        exit(1);
+    }
+    freeVM();
+
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -3920,7 +4030,8 @@ int main(void) {
     testPolyglotLanguageSuite();
     testExpandedPolyglotSuite();
     testPolyglotMultiLanguageBenchmark();
+    testPythonCliFlags();
     testVersionSync();
-    printf("ALL 148 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 149 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

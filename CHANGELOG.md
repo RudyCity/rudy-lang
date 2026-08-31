@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.46.0] - 2026-09-01
+
+### Added
+- **Full Python CLI Flags & Options Implementation**:
+  - Supported all standard Python CLI switches: `-b`, `-bb` (bytes warnings/errors), `-B` (suppress bytecode caching), `-c <cmd>` (inline command execution), `-d` (debug output), `-E` (ignore environment variables), `-h` / `-?` / `--help` (help text), `--help-env`, `--help-xoptions`, `--help-all`, `-i` (interactive inspection mode), `-I` (isolated mode), `-m <mod>` (module script execution, including `http.server`, `json.tool`, `timeit`, `unittest`), `-O` / `-OO` (optimization levels 1 and 2, `__debug__ = False`), `-q` (quiet startup, suppress banner), `-s` (no user site), `-S` (no site import), `-u` (unbuffered binary streams), `-v` / `-vv` (verbose import and GC traces), `-V` / `--version` (version output), `-VV` (detailed compiler & architecture build info), `-W <arg>` (warning filters), `-x` (skip first line), `-X <option>` (`dev`, `utf8`, `showrefcount`, `tracemalloc`, `importtime`, `faulthandler`, `profile`, `jit`, `no-jit`), `--check-hash-based-pycs <mode>`, `--` (end of options marker), and `-` (stdin execution).
+  - Chained short flags parsing (e.g. `-iv`, `-uB`, `-Oq`, `-Es`, `-bb`, `-Wignore`, `-Xdev`).
+  - Script and argument forwarding to `sys.argv` (`[script, arg1, arg2, ...]`).
+  - Complete `sys` module introspection globals: `sys.argv`, `sys.flags` (dict with active flags), `sys.path`, `sys.warnoptions`, `sys.dont_write_bytecode`, `sys.version_info`, `sys.version`, `sys.executable`, `sys.orig_argv`, and `sys.implementation`.
+  - Modularized CLI parsing into `include/rudy/cli.h` and `src/cli.c` with 149 comprehensive unit test suites passing.
+
 ## [7.45.0] - 2026-09-01
 
 ### Added

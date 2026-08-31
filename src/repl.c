@@ -38,7 +38,7 @@ static char* readFileToString(const char* path) {
     return buffer;
 }
 
-void runFile(const char* path) {
+void runFileWithOptions(const char* path, bool skipFirstLine) {
     size_t len = strlen(path);
 
     // 1. JavaScript / React JSX / TypeScript Execution (.js, .jsx, .ts, .tsx, .cjs, .mjs)
@@ -77,8 +77,52 @@ void runFile(const char* path) {
 
     // 4. Rudy / Python Source (.rdy, .py)
     char* source = readFileToString(path);
-    InterpretResult result = interpret(source);
+    char* srcToRun = source;
+    if (skipFirstLine) {
+        while (*srcToRun != '\0' && *srcToRun != '\n') srcToRun++;
+        if (*srcToRun == '\n') srcToRun++;
+    }
+    InterpretResult result = interpret(srcToRun);
     free(source);
+
+    if (result == INTERPRET_COMPILE_ERROR) exit(65);
+    if (result == INTERPRET_RUNTIME_ERROR) exit(70);
+}
+
+void runFile(const char* path) {
+    runFileWithOptions(path, false);
+}
+
+void runStdin(bool skipFirstLine) {
+    size_t cap = 4096, len = 0;
+    char* buffer = (char*)malloc(cap);
+    if (buffer == NULL) {
+        fprintf(stderr, "Out of memory reading stdin.\n");
+        exit(74);
+    }
+    int c;
+    while ((c = getchar()) != EOF) {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            char* p = (char*)realloc(buffer, cap);
+            if (p == NULL) {
+                free(buffer);
+                fprintf(stderr, "Out of memory reading stdin.\n");
+                exit(74);
+            }
+            buffer = p;
+        }
+        buffer[len++] = (char)c;
+    }
+    buffer[len] = '\0';
+
+    char* srcToRun = buffer;
+    if (skipFirstLine) {
+        while (*srcToRun != '\0' && *srcToRun != '\n') srcToRun++;
+        if (*srcToRun == '\n') srcToRun++;
+    }
+    InterpretResult result = interpret(srcToRun);
+    free(buffer);
 
     if (result == INTERPRET_COMPILE_ERROR) exit(65);
     if (result == INTERPRET_RUNTIME_ERROR) exit(70);
@@ -161,8 +205,14 @@ static void appendHistory(const char* cmd) {
 }
 
 void repl(void) {
-    printf("Rudy %s (%s)\n", RUDY_VERSION, "Windows x64");
-    printf("Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.\n\n");
+    replWithOptions(false);
+}
+
+void replWithOptions(bool quiet) {
+    if (!quiet) {
+        printf("Rudy %s (%s)\n", RUDY_VERSION, "Windows x64");
+        printf("Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.\n\n");
+    }
 
     vm.isRepl = true;
 

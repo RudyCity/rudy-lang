@@ -77,6 +77,7 @@ set(RUDY_CORE_SOURCES
     src/jit.c
     src/gpu.c
     src/builtin.c
+    src/cli.c
     src/format.c
     src/repl.c
     src/js_engine.c

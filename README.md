@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.45.0
+## 🚀 Key Features of Rudy v7.46.0
 
 ### 0. Complete 20+ Language Polyglot & Interop Ecosystem
 Rudy provides first-class native modules, JIT compilers, runtime bridges, and AST transpilers for over 20 programming languages and DSLs:

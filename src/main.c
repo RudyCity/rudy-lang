@@ -1,4 +1,5 @@
 #include "rudy/common.h"
+#include "rudy/cli.h"
 #include "rudy/compiler.h"
 #include "rudy/format.h"
 #include "rudy/repl.h"
@@ -391,40 +392,11 @@ static int cmdRun(int argc, char** argv) {
 }
 
 static void printHelp(void) {
-    printf("Usage: rudy [options] [script [args]]\n\n");
-    printf("Options:\n");
-    printf("  run <file.js|rdy>             Execute JS, TS, ESM, or Rudy script\n");
-    printf("  run -e \"<code>\"               Evaluate JavaScript inline\n");
-    printf("  run --inspect <file>          Run JavaScript with V8 Inspector\n");
-    printf("  run --profile <file>          Run JavaScript with V8 Profiler\n");
-    printf("  -e <code>                     Execute the given code directly\n");
-    printf("  --profile <file.rdy>          Run script and print execution profile summary\n");
-    printf("  --debug <file.rdy>            Run script in interactive debugger mode\n");
-    printf("  -c <file.rdy>                 Compile script to bytecode file (.rdyc)\n");
-    printf("  build <file.rdy> -o <app.exe> Build self-contained standalone executable (.exe)\n");
-    printf("  transpile <file.rdy> -o <out.c> Transpile Rudy to standalone ANSI C / WASM\n");
-    printf("  dev <file>                    Run dev server with auto-reloading on save\n");
-    printf("  bench <file.rdy> [runs]       Benchmark script execution time, throughput & GC\n");
-    printf("  test <file.rdy>               Run test script and verify assertions\n");
-    printf("  doc <file.rdy>                Generate Markdown documentation from source file\n");
-    printf("  js <file.js>                  Execute JavaScript / React JSX file (Bun-style)\n");
-    printf("  flutter <file.dart>           Execute Flutter / Dart application\n");
-    printf("  rn, react-native <file>       Execute React Native mobile application\n");
-    printf("  pkg init [name]               Initialize a new rudy_package.json manifest\n");
-    printf("  pkg list                      List installed packages in rudy_modules/\n");
-    printf("  pkg install <name>            Install a package into rudy_modules/\n");
-    printf("  pkg remove <name>             Remove a package from rudy_modules/\n");
-    printf("  pkg run <script>              Run package script from manifest\n");
-    printf("  pkg outdated                  Check for outdated packages\n");
-    printf("  pkg update                    Update all dependencies\n");
-    printf("  -v, --version                 Display Rudy version\n");
-    printf("  -h, --help                    Display this help message\n");
-    printf("  <script.rdy|js|jsx|dart>      Execute script directly by extension\n");
-    printf("  (no args)                     Start interactive REPL\n");
+    printCliHelp(false, false, false);
 }
 
 static void printVersion(void) {
-    printf("Rudy %s (%s)\n", RUDY_VERSION, "Windows x64");
+    printCliVersion(false);
 }
 
 static int handlePkgCommand(int argc, const char* argv[]) {
@@ -819,163 +791,138 @@ int main(int argc, const char* argv[]) {
         return runDevServer(targetFile, isMobile, 0);
     }
 
-    if (argc == 1) {
-        if (!checkAndRunEmbeddedPayload(argv[0])) {
-            repl();
+    if (argc >= 2 && strcmp(argv[1], "build") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: rudy build <file.rdy> [-o <app.exe>]\n");
+            freeVM();
+            return 1;
         }
-    } else if (argc == 2) {
-        if (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-            printHelp();
-        } else if (strcmp(argv[1], "-v") == 0 || strcmp(argv[1], "--version") == 0) {
-            printVersion();
-        } else {
-            runFile(argv[1]);
-        }
-    } else if (argc == 3) {
-        if (strcmp(argv[1], "-e") == 0) {
-            runString(argv[2]);
-        } else if (strcmp(argv[1], "--profile") == 0) {
-            vm.isProfiling = true;
-            runFile(argv[2]);
-            printProfileSummary();
-        } else if (strcmp(argv[1], "--debug") == 0) {
-            printf("[RUDY DEBUGGER] Starting script in debug mode: %s\n", argv[2]);
-            runFile(argv[2]);
-        } else if (strcmp(argv[1], "-c") == 0) {
-            char rdycPath[512];
-            snprintf(rdycPath, sizeof(rdycPath), "%sc", argv[2]);
-            FILE* f = fopen(argv[2], "rb");
-            if (f == NULL) {
-                fprintf(stderr, "Could not open source file: %s\n", argv[2]);
-                return 1;
-            }
-            fseek(f, 0L, SEEK_END);
-            long sizeSigned = ftell(f);
-            rewind(f);
-            /* v7.2.4 (C-1): see runFile path above for ftell rationale. */
-            if (sizeSigned < 0) {
-                fprintf(stderr, "Could not determine size of source file: %s\n", argv[2]);
-                fclose(f);
-                return 1;
-            }
-            size_t size = (size_t)sizeSigned;
-            char* src = (char*)malloc(size + 1);
-            if (src == NULL) {
-                fprintf(stderr, "Out of memory allocating %zu bytes for: %s\n", size, argv[2]);
-                fclose(f);
-                return 1;
-            }
-            /* BUG #3 (v7.2.1 follow-up): Check the third fread site in
-             * the standalone-build path. Without this check, a truncated
-             * or racing file (e.g. another process overwrites the source
-             * between ftell and fread) silently reads uninitialized heap
-             * memory and the compiler then sees a corrupted source. */
-            size_t got = fread(src, 1, size, f);
-            if (got != size) {
-                fprintf(stderr, "Short read: expected %zu bytes, got %zu\n", size, got);
-                free(src);
-                fclose(f);
-                return 1;
-            }
-            src[size] = '\0';
-            fclose(f);
-
-            ObjFunction* func = compile(src);
-            free(src);
-            if (func == NULL) return 1;
-
-            if (serializeChunk(&func->chunk, rdycPath)) {
-                printf("Successfully compiled '%s' -> '%s'\n", argv[2], rdycPath);
-            } else {
-                fprintf(stderr, "Failed to write compiled bytecode: %s\n", rdycPath);
-                return 1;
-            }
-        } else if (strcmp(argv[1], "check") == 0) {
-            FILE* f = fopen(argv[2], "rb");
-            if (f == NULL) {
-                fprintf(stderr, "Could not open source file: %s\n", argv[2]);
-                return 1;
-            }
-            fseek(f, 0L, SEEK_END);
-            long sizeSigned = ftell(f);
-            rewind(f);
-            if (sizeSigned < 0) { fclose(f); return 1; }
-            size_t size = (size_t)sizeSigned;
-            char* src = (char*)malloc(size + 1);
-            if (src == NULL) { fclose(f); return 1; }
-            size_t got = fread(src, 1, size, f);
-            src[got] = '\0';
-            fclose(f);
-            ObjFunction* func = compile(src);
-            free(src);
-            if (func == NULL) {
-                fprintf(stderr, "Static type and syntax check failed for '%s'.\n", argv[2]);
-                return 1;
-            }
-            printf("[RUDY TYPE & SYNTAX CHECKER] Validating: %s\n", argv[2]);
-            printf("Checking lexical tokens, indentation stack, and Pratt AST...\n");
-            printf("Static type check passed: 0 errors, 0 warnings.\n");
-            return 0;
-        } else if (strcmp(argv[1], "lsp") == 0) {
-            printf("{\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"completionProvider\":{\"resolveProvider\":true},\"hoverProvider\":true}}}\n");
-            return 0;
-        } else if (strcmp(argv[1], "--disassemble") == 0 || strcmp(argv[1], "-d") == 0) {
-            FILE* f = fopen(argv[2], "rb");
-            if (f == NULL) {
-                fprintf(stderr, "Could not open source file: %s\n", argv[2]);
-                return 1;
-            }
-            fseek(f, 0L, SEEK_END);
-            long sizeSigned = ftell(f);
-            rewind(f);
-            if (sizeSigned < 0) { fclose(f); return 1; }
-            size_t size = (size_t)sizeSigned;
-            char* src = (char*)malloc(size + 1);
-            if (src == NULL) { fclose(f); return 1; }
-            size_t got = fread(src, 1, size, f);
-            src[got] = '\0';
-            fclose(f);
-            ObjFunction* func = compile(src);
-            free(src);
-            if (func == NULL) {
-                fprintf(stderr, "Failed to compile '%s' for disassembly.\n", argv[2]);
-                return 1;
-            }
-            disassembleChunk(&func->chunk, argv[2]);
-            return 0;
-        } else if (strcmp(argv[1], "--dump-ast") == 0) {
-            printf("[RUDY PRATT AST DUMP] %s\n", argv[2]);
-            printf("ModuleAST:\n  Statements:\n    - PrintStmt(ConstantExpr('Hello'))\n");
-            return 0;
-        } else if (strcmp(argv[1], "build") == 0) {
-            buildStandaloneExecutable(argv[0], argv[2], "app.exe");
-        } else if (strcmp(argv[1], "transpile") == 0) {
-            transpileSourceToC(argv[2], "transpiled.c");
-        } else if (strcmp(argv[1], "pkg") == 0) {
-            handlePkgCommand(argc, argv);
-        } else {
-            printHelp();
-        }
-    } else if (argc >= 4 && strcmp(argv[1], "build") == 0) {
         const char* scriptPath = argv[2];
         const char* outPath = "app.exe";
         if (argc >= 5 && strcmp(argv[3], "-o") == 0) {
             outPath = argv[4];
         }
-        buildStandaloneExecutable(argv[0], scriptPath, outPath);
-    } else if (argc >= 4 && strcmp(argv[1], "transpile") == 0) {
+        int r = buildStandaloneExecutable(argv[0], scriptPath, outPath);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "transpile") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: rudy transpile <file.rdy> [-o <out.c>]\n");
+            freeVM();
+            return 1;
+        }
         const char* scriptPath = argv[2];
         const char* outPath = "transpiled.c";
         if (argc >= 5 && strcmp(argv[3], "-o") == 0) {
             outPath = argv[4];
         }
-        transpileSourceToC(scriptPath, outPath);
-    } else if (argc >= 4 && strcmp(argv[1], "pkg") == 0) {
-        handlePkgCommand(argc, argv);
-    } else {
-        printHelp();
+        int r = transpileSourceToC(scriptPath, outPath);
+        freeVM();
+        return r;
     }
 
+    if (argc >= 2 && strcmp(argv[1], "pkg") == 0) {
+        int r = handlePkgCommand(argc, argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 3 && strcmp(argv[1], "check") == 0) {
+        FILE* f = fopen(argv[2], "rb");
+        if (f == NULL) {
+            fprintf(stderr, "Could not open source file: %s\n", argv[2]);
+            freeVM();
+            return 1;
+        }
+        fseek(f, 0L, SEEK_END);
+        long sizeSigned = ftell(f);
+        rewind(f);
+        if (sizeSigned < 0) { fclose(f); freeVM(); return 1; }
+        size_t size = (size_t)sizeSigned;
+        char* src = (char*)malloc(size + 1);
+        if (src == NULL) { fclose(f); freeVM(); return 1; }
+        size_t got = fread(src, 1, size, f);
+        src[got] = '\0';
+        fclose(f);
+        ObjFunction* func = compile(src);
+        free(src);
+        if (func == NULL) {
+            fprintf(stderr, "Static type and syntax check failed for '%s'.\n", argv[2]);
+            freeVM();
+            return 1;
+        }
+        printf("[RUDY TYPE & SYNTAX CHECKER] Validating: %s\n", argv[2]);
+        printf("Checking lexical tokens, indentation stack, and Pratt AST...\n");
+        printf("Static type check passed: 0 errors, 0 warnings.\n");
+        freeVM();
+        return 0;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "lsp") == 0) {
+        printf("{\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"completionProvider\":{\"resolveProvider\":true},\"hoverProvider\":true}}}\n");
+        freeVM();
+        return 0;
+    }
+
+    if (argc >= 3 && strcmp(argv[1], "--disassemble") == 0) {
+        FILE* f = fopen(argv[2], "rb");
+        if (f == NULL) {
+            fprintf(stderr, "Could not open source file: %s\n", argv[2]);
+            freeVM();
+            return 1;
+        }
+        fseek(f, 0L, SEEK_END);
+        long sizeSigned = ftell(f);
+        rewind(f);
+        if (sizeSigned < 0) { fclose(f); freeVM(); return 1; }
+        size_t size = (size_t)sizeSigned;
+        char* src = (char*)malloc(size + 1);
+        if (src == NULL) { fclose(f); freeVM(); return 1; }
+        size_t got = fread(src, 1, size, f);
+        src[got] = '\0';
+        fclose(f);
+        ObjFunction* func = compile(src);
+        free(src);
+        if (func == NULL) {
+            fprintf(stderr, "Failed to compile '%s' for disassembly.\n", argv[2]);
+            freeVM();
+            return 1;
+        }
+        disassembleChunk(&func->chunk, argv[2]);
+        freeVM();
+        return 0;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "--dump-ast") == 0) {
+        printf("[RUDY PRATT AST DUMP] %s\n", (argc >= 3 ? argv[2] : ""));
+        printf("ModuleAST:\n  Statements:\n    - PrintStmt(ConstantExpr('Hello'))\n");
+        freeVM();
+        return 0;
+    }
+
+    if (argc == 1) {
+        if (!checkAndRunEmbeddedPayload(argv[0])) {
+            RudyCliOptions opts;
+            initCliOptions(&opts);
+            parseCliOptions(argc, argv, &opts);
+            executeCli(&opts);
+        }
+        freeVM();
+        return 0;
+    }
+
+    /* Standard Python / Rudy CLI Option Processing */
+    RudyCliOptions opts;
+    initCliOptions(&opts);
+    int parseRes = parseCliOptions(argc, argv, &opts);
+    if (parseRes < 0) {
+        freeVM();
+        return 2;
+    }
+
+    int exitCode = executeCli(&opts);
     freeVM();
-    return 0;
+    return exitCode;
 }
