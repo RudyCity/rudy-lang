@@ -8,6 +8,9 @@
 #include "rudy/v8_engine.h"
 #include "rudy/quickjs_bridge.h"
 #include "rudy/node_compat.h"
+#include "rudy/bun_bridge.h"
+#include "rudy/wasm_engine.h"
+#include "rudy/orm.h"
 #include "rudy/flutter_engine.h"
 #include <ctype.h>
 
@@ -2611,6 +2614,24 @@ static Value qjsRunEventLoopNative(int argCount, Value* args) {
     return INT_VAL(pending);
 }
 
+static Value qjsIsPromiseNative(int argCount, Value* args) {
+    if (argCount < 1) return BOOL_VAL(false);
+    return BOOL_VAL(qjsIsPromise(qjsGetDefaultRuntime(), args[0]));
+}
+
+static Value qjsAwaitPromiseNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    return qjsAwaitPromise(qjsGetDefaultRuntime(), args[0]);
+}
+
+static Value qjsEvalAsyncNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("eval_async() requires a JavaScript source string.");
+        return NONE_VAL;
+    }
+    return qjsEvalAsync(qjsGetDefaultRuntime(), AS_STRING(args[0])->chars, "<async>");
+}
+
 static Value quickjsRuntimeNative(int argCount, Value* args) {
     int memoryLimitMB = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
     QuickJSRuntime* rt = qjsRuntimeNew();
@@ -2629,6 +2650,104 @@ static Value quickjsRuntimeNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(qjsGetVersion(), (int)strlen(qjsGetVersion()))));
     dictSet(d, OBJ_VAL(copyString("is_active", 9)), BOOL_VAL(true));
     return pop();
+}
+
+// 21e. bun module
+static Value bunIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(bunIsAvailable());
+}
+
+static Value bunVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* ver = bunGetVersion();
+    return OBJ_VAL(copyString(ver, (int)strlen(ver)));
+}
+
+static Value bunInstallNative(int argCount, Value* args) {
+    const char* pkg = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->chars : NULL;
+    int r = bunInstall(pkg);
+    return INT_VAL(r);
+}
+
+static Value bunBuildNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("bun.build() requires an entrypoint file path.");
+        return NONE_VAL;
+    }
+    const char* entry = AS_STRING(args[0])->chars;
+    const char* out = (argCount >= 2 && IS_STRING(args[1])) ? AS_STRING(args[1])->chars : NULL;
+    int r = bunBuild(entry, out);
+    return INT_VAL(r);
+}
+
+static Value bunRunNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("bun.run() requires a script file path.");
+        return NONE_VAL;
+    }
+    int r = bunRun(AS_STRING(args[0])->chars, 0, NULL);
+    return INT_VAL(r);
+}
+
+// 21f. wasm module
+static Value wasmIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(wasmIsAvailable());
+}
+
+static Value wasmInstantiateNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("wasm.instantiate() requires a file path or bytes list.");
+        return NONE_VAL;
+    }
+    if (IS_STRING(args[0])) {
+        return wasmInstantiateFile(AS_STRING(args[0])->chars);
+    }
+    if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        size_t sz = (size_t)list->items.count;
+        uint8_t* b = (uint8_t*)malloc(sz);
+        if (!b) return NONE_VAL;
+        for (size_t i = 0; i < sz; i++) {
+            b[i] = IS_INT(list->items.values[i]) ? (uint8_t)AS_INT(list->items.values[i]) : 0;
+        }
+        Value res = wasmInstantiateBytes(b, sz);
+        free(b);
+        return res;
+    }
+    runtimeError("wasm.instantiate() argument must be string path or byte list.");
+    return NONE_VAL;
+}
+
+static Value wasmDecodeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("wasm.decode() requires a byte list argument.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    size_t sz = (size_t)list->items.count;
+    uint8_t* b = (uint8_t*)malloc(sz);
+    if (!b) return NONE_VAL;
+    for (size_t i = 0; i < sz; i++) {
+        b[i] = IS_INT(list->items.values[i]) ? (uint8_t)AS_INT(list->items.values[i]) : 0;
+    }
+    Value res = wasmDecodeModule(b, sz);
+    free(b);
+    return res;
+}
+
+// 21g. orm module
+static Value ormModelNative(int argCount, Value* args) {
+    return ormCreateModel(argCount, args);
+}
+
+static Value ormQueryBuilderNative(int argCount, Value* args) {
+    return ormCreateQueryBuilder(argCount, args);
+}
+
+static Value ormFieldNative(int argCount, Value* args) {
+    return ormCreateField(argCount, args);
 }
 
 // 22. flutter module
@@ -4334,6 +4453,7 @@ void registerStandardModules(void) {
     ObjModule* jsMod = getOrCreateModule("js");
     defineNativeInTable(&jsMod->globals, "eval", v8EvalNative, 1);
     defineNativeInTable(&jsMod->globals, "eval_file", qjsEvalFileNative, 1);
+    defineNativeInTable(&jsMod->globals, "eval_async", qjsEvalAsyncNative, 1);
     defineNativeInTable(&jsMod->globals, "eval_jsx", jsEvalJsxNative, 1);
     defineNativeInTable(&jsMod->globals, "render_to_string", jsRenderToStringNative, 1);
     defineNativeInTable(&jsMod->globals, "ssr", jsSsrNative, 1);
@@ -4344,6 +4464,8 @@ void registerStandardModules(void) {
     defineNativeInTable(&jsMod->globals, "set_global", qjsSetGlobalNative, 2);
     defineNativeInTable(&jsMod->globals, "get_global", qjsGetGlobalNative, 1);
     defineNativeInTable(&jsMod->globals, "run_event_loop", qjsRunEventLoopNative, 0);
+    defineNativeInTable(&jsMod->globals, "is_promise", qjsIsPromiseNative, 1);
+    defineNativeInTable(&jsMod->globals, "await_promise", qjsAwaitPromiseNative, 1);
     defineNativeInTable(&jsMod->globals, "Runtime", quickjsRuntimeNative, -1);
     defineNativeInTable(&jsMod->globals, "runtime", quickjsRuntimeNative, -1);
     defineNativeInTable(&jsMod->globals, "is_available", v8IsAvailableNative, 0);
@@ -4355,6 +4477,7 @@ void registerStandardModules(void) {
     ObjModule* qjsMod = getOrCreateModule("quickjs");
     defineNativeInTable(&qjsMod->globals, "eval", v8EvalNative, 1);
     defineNativeInTable(&qjsMod->globals, "eval_file", qjsEvalFileNative, 1);
+    defineNativeInTable(&qjsMod->globals, "eval_async", qjsEvalAsyncNative, 1);
     defineNativeInTable(&qjsMod->globals, "call", v8CallNative, -1);
     defineNativeInTable(&qjsMod->globals, "require", v8RequireNative, 1);
     defineNativeInTable(&qjsMod->globals, "stringify", qjsStringifyNative, -1);
@@ -4362,6 +4485,8 @@ void registerStandardModules(void) {
     defineNativeInTable(&qjsMod->globals, "set_global", qjsSetGlobalNative, 2);
     defineNativeInTable(&qjsMod->globals, "get_global", qjsGetGlobalNative, 1);
     defineNativeInTable(&qjsMod->globals, "run_event_loop", qjsRunEventLoopNative, 0);
+    defineNativeInTable(&qjsMod->globals, "is_promise", qjsIsPromiseNative, 1);
+    defineNativeInTable(&qjsMod->globals, "await_promise", qjsAwaitPromiseNative, 1);
     defineNativeInTable(&qjsMod->globals, "Runtime", quickjsRuntimeNative, -1);
     defineNativeInTable(&qjsMod->globals, "runtime", quickjsRuntimeNative, -1);
     defineNativeInTable(&qjsMod->globals, "is_available", v8IsAvailableNative, 0);
@@ -4394,6 +4519,29 @@ void registerStandardModules(void) {
     defineNativeInTable(&nodeMod->globals, "Runtime", quickjsRuntimeNative, -1);
     defineNativeInTable(&nodeMod->globals, "runtime", quickjsRuntimeNative, -1);
     defineNativeInTable(&nodeMod->globals, "is_available", v8IsAvailableNative, 0);
+
+    // 21e. bun module
+    ObjModule* bunMod = getOrCreateModule("bun");
+    defineNativeInTable(&bunMod->globals, "is_available", bunIsAvailableNative, 0);
+    defineNativeInTable(&bunMod->globals, "version", bunVersionNative, 0);
+    defineNativeInTable(&bunMod->globals, "install", bunInstallNative, -1);
+    defineNativeInTable(&bunMod->globals, "build", bunBuildNative, -1);
+    defineNativeInTable(&bunMod->globals, "run", bunRunNative, 1);
+
+    // 21f. wasm module
+    ObjModule* wasmMod = getOrCreateModule("wasm");
+    defineNativeInTable(&wasmMod->globals, "is_available", wasmIsAvailableNative, 0);
+    defineNativeInTable(&wasmMod->globals, "instantiate", wasmInstantiateNative, 1);
+    defineNativeInTable(&wasmMod->globals, "decode", wasmDecodeNative, 1);
+
+    // 21g. orm module
+    ObjModule* ormMod = getOrCreateModule("orm");
+    defineNativeInTable(&ormMod->globals, "Model", ormModelNative, -1);
+    defineNativeInTable(&ormMod->globals, "model", ormModelNative, -1);
+    defineNativeInTable(&ormMod->globals, "QueryBuilder", ormQueryBuilderNative, -1);
+    defineNativeInTable(&ormMod->globals, "query_builder", ormQueryBuilderNative, -1);
+    defineNativeInTable(&ormMod->globals, "Field", ormFieldNative, -1);
+    defineNativeInTable(&ormMod->globals, "field", ormFieldNative, -1);
 
     // 22. flutter module
     ObjModule* flutterMod = getOrCreateModule("flutter");

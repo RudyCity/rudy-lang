@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.25.0] - 2026-08-31
+
+### Added
+- **Async/Await JavaScript Promise & Coroutine Bridge** — Seamless resolution of JavaScript Promises via `js.await_promise()` / `quickjs.await_promise()` integrating with Rudy's asynchronous microtask event loop.
+- **Bun Package Resolver & CLI Integration (`import bun`, `rudy bun`)** — Native Bun package installation delegation (`rudy bun add <pkg>`, `rudy pkg add npm:<pkg>`), high-speed script execution (`bun.run()`), and single-file bundling (`bun.build()`).
+- **WebAssembly (WASM) Engine & Module (`import wasm`)** — Native WebAssembly binary decoder, validation, section extractor, and exported function executor (`wasm.instantiate()`, `wasm.decode()`, `wasm.is_available()`).
+- **Database ORM & Active-Record Query Builder (`import orm`)** — Fluent chainable SQL query builder and model definition on top of SQLite3 (`orm.Model()`, `orm.QueryBuilder()`, `orm.Field()`).
+
 ## [7.24.0] - 2026-08-31
 
 ### Added

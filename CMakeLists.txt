@@ -80,6 +80,9 @@ set(RUDY_CORE_SOURCES
     src/quickjs_bridge.c
     src/node_compat.c
     src/flutter_engine.c
+    src/bun_bridge.c
+    src/wasm_engine.c
+    src/orm.c
 )
 
 # Main CLI executable.

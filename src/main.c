@@ -6,6 +6,7 @@
 #include "rudy/js_engine.h"
 #include "rudy/v8_engine.h"
 #include "rudy/node_compat.h"
+#include "rudy/bun_bridge.h"
 #include "rudy/flutter_engine.h"
 
 static int cmdFormat(int argc, char** argv) {
@@ -449,12 +450,15 @@ static int handlePkgCommand(int argc, const char* argv[]) {
         (void)r;
 #endif
         return 0;
-    } else if (strcmp(sub, "install") == 0) {
+    } else if (strcmp(sub, "install") == 0 || strcmp(sub, "add") == 0) {
         if (argc < 4) {
             printf("Installed all dependencies from rudy_package.json\n");
             return 0;
         }
         const char* pkgName = argv[3];
+        if (strncmp(pkgName, "npm:", 4) == 0) {
+            return bunInstall(pkgName + 4);
+        }
 #ifdef _WIN32
         int r1 = system("if not exist rudy_modules mkdir rudy_modules");
         (void)r1;
@@ -773,6 +777,10 @@ int main(int argc, const char* argv[]) {
     if (argc == 2 && strcmp(argv[1], "--js") == 0) {
         jsRepl();
         return 0;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "bun") == 0) {
+        return handleBunCommand(argc, argv);
     }
 
     if (argc >= 2 && strcmp(argv[1], "flutter") == 0) {

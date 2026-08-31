@@ -6,34 +6,42 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.24.0
+## 🚀 Key Features of Rudy v7.25.0
 
-### 0. QuickJS-NG Modern ECMAScript Engine & Node.js Replacement Runtime (`import quickjs`, `import js`, `import node`, `rudy run`)
+### 0. QuickJS-NG Engine, Async Promise Bridge & Bun Integration (`import quickjs`, `import js`, `import bun`, `import wasm`, `import orm`)
 - **Embedded QuickJS-NG (ES2023+)**: Statically linked, high-performance C11 JavaScript engine supporting full ES2020/ES2023+ specifications (arrow functions, async/await, closures, classes, Map/Set, RegExp, TypedArrays, JSON).
-- **Two-Way Rudy ↔ JavaScript Interoperability**: Direct cross-boundary value conversion (primitives, nested lists/arrays, dicts/objects) and function invocation (`js.call('Math.max', 10, 20)`).
+- **Async/Await Promise Bridge**: Await JavaScript Promises directly from Rudy via `js.await_promise()` or coroutines.
+- **Bun Package & CLI Integration (`rudy bun <cmd>`, `import bun`)**: Native delegation to Bun for blazing fast npm package installation (`rudy pkg add npm:<pkg>`), project bundling (`bun.build()`), and script execution.
+- **WebAssembly Module & Runtime (`import wasm`)**: Instant `.wasm` binary decoding, validation, and exported function execution (`wasm.instantiate()`, `wasm.decode()`).
+- **Database ORM & Query Builder (`import orm`)**: Active-Record style query builder and model definition on top of SQLite3 (`orm.Model()`, `orm.QueryBuilder()`, `orm.Field()`).
+- **Two-Way Rudy ↔ JavaScript Interoperability**: Direct cross-boundary value conversion (primitives, nested lists/arrays, dicts/objects), Rudy callbacks in JS (`arr.map(rudy_fn)`), and function invocation (`js.call('Math.max', 10, 20)`).
 - **Node.js Built-in Standard Modules**: `process`, `console`, `Buffer`, `fs`, `path`, `os`, `util`, `events`, `http`, `stream`, `net`, `dns`, `crypto`, `url`, `querystring`, `assert`.
 - **CommonJS & ESM Interop**: Support for `require()` module resolution with caching and directory package manifests.
   ```python
   import quickjs
   import js
-  import node
+  import bun
+  import wasm
+  import orm
 
   # Evaluate JavaScript code directly via QuickJS-NG
   result = quickjs.eval("[1, 2, 3].map(x => x * 10).reduce((a, b) => a + b, 0)")
   print("QuickJS Result:", result)
 
-  # Call JavaScript standard or custom functions
-  max_val = js.call("Math.max", 10, 50, 30)
-  print("Max Val:", max_val)
+  # Await JavaScript Promise
+  resolved = js.await_promise(js.eval("Promise.resolve(42)"))
+  print("Resolved Promise:", resolved)
 
-  # Use Node.js built-ins from Rudy
-  fs = node.require("fs")
-  print("File exists:", fs["existsSync"]("include/rudy/common.h"))
+  # Database ORM Query Builder
+  qb = orm.QueryBuilder("users")
+  qb["where"]("age >= 18")["limit"](10)
+  print("SQL:", qb["to_sql"]())
   ```
-- **Direct CLI Execution**:
+- **Direct CLI Execution & Interactive REPL**:
   ```powershell
-  rudy run server.js
-  rudy run -e "console.log('Hello from Rudy QuickJS-NG runtime!')"
+  rudy js                    # Interactive JavaScript REPL
+  rudy bun add lodash        # Install npm packages with Bun
+  rudy run server.js         # Run JS scripts directly
   ```
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)

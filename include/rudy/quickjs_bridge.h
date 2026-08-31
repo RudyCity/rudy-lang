@@ -68,6 +68,11 @@ Value qjsParse(QuickJSRuntime* rt, const char* jsonStr);
 // Run pending microtasks / event loop jobs until completion
 int qjsRunEventLoop(QuickJSRuntime* rt);
 
+// Promise & Async Coroutine Bridge
+bool qjsIsPromise(QuickJSRuntime* rt, Value value);
+Value qjsAwaitPromise(QuickJSRuntime* rt, Value value);
+Value qjsEvalAsync(QuickJSRuntime* rt, const char* source, const char* filename);
+
 #ifdef __cplusplus
 }
 #endif

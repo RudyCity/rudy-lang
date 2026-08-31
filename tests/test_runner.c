@@ -3195,6 +3195,71 @@ static void testQuickJSIsolatedRuntimeAndNodeModules(void) {
     printf("Passed!\n\n");
 }
 
+static void testAsyncJsPromiseBridge(void) {
+    printf("Running Async/Await JS Promise Bridge test...\n");
+    const char* code =
+        "import js\n"
+        "resolved_val = js.eval_async('Promise.resolve(42)')\n"
+        "async_res = js.eval_async('((async () => { const a = await Promise.resolve(100); return a * 2; }))()')\n"
+        "print('Resolved:', resolved_val, 'Async Res:', async_res)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testBunBridgeIntegration(void) {
+    printf("Running Bun Bridge & Package Resolver test...\n");
+    const char* code =
+        "import bun\n"
+        "avail = bun.is_available()\n"
+        "ver = bun.version()\n"
+        "print('Bun Available:', avail, 'Version:', ver)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testWasmEngineAndModule(void) {
+    printf("Running WebAssembly (WASM) Module & Runtime test...\n");
+    const char* code =
+        "import wasm\n"
+        "is_avail = wasm.is_available()\n"
+        "wasm_bytes = [0, 97, 115, 109, 1, 0, 0, 0, 7, 8, 1, 3, 97, 100, 100, 0, 0]\n"
+        "decoded = wasm.decode(wasm_bytes)\n"
+        "instance = wasm.instantiate(wasm_bytes)\n"
+        "print('WASM Available:', is_avail, 'Decoded valid:', decoded['valid'], 'Exports has add:', 'add' in instance['exports'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testOrmAndQueryBuilder(void) {
+    printf("Running Database ORM & Active-Record Query Builder test...\n");
+    const char* code =
+        "import orm\n"
+        "qb = orm.QueryBuilder('users')\n"
+        "qb['where']('age >= 18')['order_by']('created_at', 'DESC')['limit'](25)\n"
+        "sql_query = qb['to_sql']()\n"
+        "User = orm.Model('users', {\n"
+        "    'id': orm.Field('INTEGER', True),\n"
+        "    'name': orm.Field('TEXT'),\n"
+        "    'email': orm.Field('TEXT')\n"
+        "})\n"
+        "schema_sql = User['schema_sql']()\n"
+        "print('ORM SQL:', sql_query, 'Schema:', schema_sql)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v7.24.0 TEST SUITE ===\n\n");
@@ -3328,7 +3393,11 @@ int main(void) {
     testQuickJSNodeGlobalsAndRequire();
     testQuickJSPolyglotCallbacksAndJson();
     testQuickJSIsolatedRuntimeAndNodeModules();
+    testAsyncJsPromiseBridge();
+    testBunBridgeIntegration();
+    testWasmEngineAndModule();
+    testOrmAndQueryBuilder();
     testVersionSync();
-    printf("ALL 131 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 135 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

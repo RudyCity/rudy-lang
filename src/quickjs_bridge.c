@@ -965,4 +965,131 @@ int qjsRunEventLoop(QuickJSRuntime* qrt) {
     return js_std_loop_once(qrt->ctx);
 }
 
+// -----------------------------------------------------------------------------
+// Promise & Async Coroutine Bridge
+// -----------------------------------------------------------------------------
+
+bool qjsIsPromise(QuickJSRuntime* qrt, Value value) {
+    if (!qrt) qrt = qjsGetDefaultRuntime();
+    if (!qrt || !qrt->ctx) return false;
+    if (IS_DICT(value)) {
+        ObjDict* dict = AS_DICT(value);
+        Value thenVal;
+        if (dictGet(dict, OBJ_VAL(copyString("then", 4)), &thenVal)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Value qjsAwaitPromise(QuickJSRuntime* qrt, Value value) {
+    if (!qrt) qrt = qjsGetDefaultRuntime();
+    if (!qrt || !qrt->ctx) return value;
+
+    JSValue jsVal = rudyValueToQjs(qrt->ctx, value);
+    if (!JS_IsObject(jsVal)) {
+        JS_FreeValue(qrt->ctx, jsVal);
+        return value;
+    }
+
+    JSValue globalObj = JS_GetGlobalObject(qrt->ctx);
+    JS_SetPropertyStr(qrt->ctx, globalObj, "__promise_target", jsVal);
+
+    const char* awaitCode =
+        "(function() {\n"
+        "    globalThis.__promise_resolved = false;\n"
+        "    globalThis.__promise_rejected = false;\n"
+        "    globalThis.__promise_val = undefined;\n"
+        "    if (globalThis.__promise_target && typeof globalThis.__promise_target.then === 'function') {\n"
+        "        globalThis.__promise_target.then(\n"
+        "            function(res) { globalThis.__promise_val = res; globalThis.__promise_resolved = true; },\n"
+        "            function(err) { globalThis.__promise_val = err; globalThis.__promise_rejected = true; }\n"
+        "        );\n"
+        "    } else {\n"
+        "        globalThis.__promise_val = globalThis.__promise_target;\n"
+        "        globalThis.__promise_resolved = true;\n"
+        "    }\n"
+        "})();\n";
+
+    JSValue hookRes = JS_Eval(qrt->ctx, awaitCode, strlen(awaitCode), "<await>", JS_EVAL_TYPE_GLOBAL);
+    JS_FreeValue(qrt->ctx, hookRes);
+
+    for (int it = 0; it < 10000; it++) {
+        JSValue resolvedVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__promise_resolved");
+        JSValue rejectedVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__promise_rejected");
+        bool resolved = JS_ToBool(qrt->ctx, resolvedVal);
+        bool rejected = JS_ToBool(qrt->ctx, rejectedVal);
+        JS_FreeValue(qrt->ctx, resolvedVal);
+        JS_FreeValue(qrt->ctx, rejectedVal);
+
+        if (resolved || rejected) {
+            JSValue finalVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__promise_val");
+            Value result = qjsValueToRudy(qrt->ctx, finalVal);
+            JS_FreeValue(qrt->ctx, finalVal);
+            JS_FreeValue(qrt->ctx, globalObj);
+            return result;
+        }
+
+        int pending = js_std_loop_once(qrt->ctx);
+        if (pending <= 0) break;
+    }
+
+    JSValue fallbackVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__promise_val");
+    Value result = qjsValueToRudy(qrt->ctx, fallbackVal);
+    JS_FreeValue(qrt->ctx, fallbackVal);
+    JS_FreeValue(qrt->ctx, globalObj);
+    return result;
+}
+
+Value qjsEvalAsync(QuickJSRuntime* qrt, const char* source, const char* filename) {
+    if (!qrt) qrt = qjsGetDefaultRuntime();
+    if (!qrt || !qrt->ctx || !source) return NONE_VAL;
+
+    char asyncWrapper[8192];
+    snprintf(asyncWrapper, sizeof(asyncWrapper),
+        "globalThis.__async_resolved = false;\n"
+        "globalThis.__async_rejected = false;\n"
+        "globalThis.__async_result = undefined;\n"
+        "(async () => {\n"
+        "    try {\n"
+        "        const res = await (%s);\n"
+        "        globalThis.__async_result = res;\n"
+        "        globalThis.__async_resolved = true;\n"
+        "    } catch (err) {\n"
+        "        globalThis.__async_result = err;\n"
+        "        globalThis.__async_rejected = true;\n"
+        "    }\n"
+        "})();\n", source);
+
+    JSValue evalRes = JS_Eval(qrt->ctx, asyncWrapper, strlen(asyncWrapper), filename ? filename : "<async>", JS_EVAL_TYPE_GLOBAL);
+    JS_FreeValue(qrt->ctx, evalRes);
+
+    JSValue globalObj = JS_GetGlobalObject(qrt->ctx);
+    for (int it = 0; it < 10000; it++) {
+        JSValue resolvedVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__async_resolved");
+        JSValue rejectedVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__async_rejected");
+        bool resolved = JS_ToBool(qrt->ctx, resolvedVal);
+        bool rejected = JS_ToBool(qrt->ctx, rejectedVal);
+        JS_FreeValue(qrt->ctx, resolvedVal);
+        JS_FreeValue(qrt->ctx, rejectedVal);
+
+        if (resolved || rejected) {
+            JSValue finalVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__async_result");
+            Value result = qjsValueToRudy(qrt->ctx, finalVal);
+            JS_FreeValue(qrt->ctx, finalVal);
+            JS_FreeValue(qrt->ctx, globalObj);
+            return result;
+        }
+
+        int pending = js_std_loop_once(qrt->ctx);
+        if (pending <= 0) break;
+    }
+
+    JSValue fallbackVal = JS_GetPropertyStr(qrt->ctx, globalObj, "__async_result");
+    Value result = qjsValueToRudy(qrt->ctx, fallbackVal);
+    JS_FreeValue(qrt->ctx, fallbackVal);
+    JS_FreeValue(qrt->ctx, globalObj);
+    return result;
+}
+
 
