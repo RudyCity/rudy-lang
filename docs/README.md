@@ -19,6 +19,8 @@ Reference documentation for Rudy v7.5+.
 | [`types.md`](types.md)               | Type system, coercions, integer overflow, equality. |
 | [`ffi.md`](ffi.md)                   | `import ffi` C foreign-function interface and safety model. |
 | [`format.md`](format.md)             | `rudy format` built-in auto-formatter. |
+| [`stdlib.md`](stdlib.md)             | Comprehensive Standard Library reference (`itertools`, `collections`, `math`, `toml`, `heapq`, `ipaddress`, `bz2`, `lzma`, `shlex`, `mimetypes`, `cookies`). |
+| [`tooling.md`](tooling.md)           | CLI tooling, test runner, doc generator, benchmarks, `--disassemble`, and `--dump-ast`. |
 
 ## Conventions
 

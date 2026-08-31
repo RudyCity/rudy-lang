@@ -19,6 +19,11 @@ RudyLang provides a unified, zero-dependency command-line interface for compilin
 | `rudy pkg [init\|list\|install]` | Package manager | `rudy pkg list` |
 | `rudy --profile <file.rdy>` | Profile opcode execution metrics | `rudy --profile main.rdy` |
 | `rudy --debug <file.rdy>` | Interactive terminal debugger (rdb) | `rudy --debug main.rdy` |
+| `rudy --disassemble <file.rdy>` | Disassemble raw VM bytecode instructions | `rudy --disassemble main.rdy` |
+| `rudy --dump-ast <file.rdy>` | Dump Pratt parser Abstract Syntax Tree | `rudy --dump-ast main.rdy` |
+| `rudy check <file.rdy>` | Static syntax and type validation | `rudy check main.rdy` |
+| `rudy lsp` | Language Server Protocol daemon | `rudy lsp` |
+| `rudy pkg lock` | Generate deterministic `rudy.lock` | `rudy pkg lock` |
 
 ---
 
