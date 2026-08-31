@@ -62,11 +62,20 @@ typedef enum {
 
     // Functions & Closures
     OP_CALL,
+    OP_CALL_0,
+    OP_CALL_1,
+    OP_CALL_2,
     OP_CLOSURE,
     OP_CLOSE_UPVALUE,
     OP_RETURN,
     OP_YIELD,
     OP_AWAIT,
+
+    // Universal In-Place Stack Super-Instructions
+    OP_SUB_INT_1,
+    OP_SUB_INT_2,
+    OP_ADD_INT_1,
+    OP_LESS_INT_2,
 
     // Collections & Indexing
     OP_BUILD_LIST,

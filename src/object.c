@@ -168,7 +168,8 @@ ObjDict* newDict(void) {
 
 static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value key, uint32_t hash) {
     if (capacity == 0) return NULL;
-    uint32_t index = hash & (capacity - 1);
+    uint32_t mask = (uint32_t)(capacity - 1);
+    uint32_t index = hash & mask;
     DictEntry* tombstone = NULL;
 
     for (;;) {
@@ -188,7 +189,7 @@ static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value k
                     if (entry->key.as.obj->type == OBJ_STRING && key.as.obj->type == OBJ_STRING) {
                         ObjString* s1 = (ObjString*)entry->key.as.obj;
                         ObjString* s2 = (ObjString*)key.as.obj;
-                        if (s1->length == s2->length && memcmp(s1->chars, s2->chars, (size_t)s1->length) == 0) return entry;
+                        if (s1->length == s2->length && (s1->length == 0 || (s1->chars[0] == s2->chars[0] && memcmp(s1->chars, s2->chars, (size_t)s1->length) == 0))) return entry;
                     } else if (valuesEqual(entry->key, key)) {
                         return entry;
                     }
@@ -200,16 +201,17 @@ static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value k
             }
         }
 
-        index = (index + 1) & (capacity - 1);
+        index = (index + 1) & mask;
     }
 }
 
 static inline DictEntry* findDictEntryForResize(DictEntry* entries, int capacity, uint32_t hash) {
-    uint32_t index = hash & (capacity - 1);
+    uint32_t mask = (uint32_t)(capacity - 1);
+    uint32_t index = hash & mask;
     for (;;) {
         DictEntry* entry = &entries[index];
         if (!entry->isOccupied) return entry;
-        index = (index + 1) & (capacity - 1);
+        index = (index + 1) & mask;
     }
 }
 
@@ -253,8 +255,8 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
     entry->isOccupied = true;
     entry->isTombstone = false;
     /* C-1: barrier — dict is a container, key+value may be young. */
-    gcWriteBarrier((Obj*)dict, key);
-    gcWriteBarrier((Obj*)dict, value);
+    if (IS_OBJ(key)) gcWriteBarrier((Obj*)dict, key);
+    if (IS_OBJ(value)) gcWriteBarrier((Obj*)dict, value);
     return isNewKey;
 }
 

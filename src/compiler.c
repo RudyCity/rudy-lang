@@ -412,10 +412,55 @@ static void binary(bool canAssign) {
         case TOKEN_IS:            emitByte(OP_EQUAL); break;
         case TOKEN_GREATER:       emitByte(OP_GREATER); break;
         case TOKEN_GREATER_EQUAL: emitByte(OP_GREATER_EQUAL); break;
-        case TOKEN_LESS:          emitByte(OP_LESS); break;
+        case TOKEN_LESS: {
+            Chunk* chunk = currentChunk();
+            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
+                uint8_t cIdx = chunk->code[chunk->count - 1];
+                Value cVal = chunk->constants.values[cIdx];
+                if (IS_INT(cVal) && cVal.as.integer == 2) {
+                    chunk->count -= 2;
+                    emitByte(OP_LESS_INT_2);
+                    break;
+                }
+            }
+            emitByte(OP_LESS);
+            break;
+        }
         case TOKEN_LESS_EQUAL:    emitByte(OP_LESS_EQUAL); break;
-        case TOKEN_PLUS:          emitByte(OP_ADD); break;
-        case TOKEN_MINUS:         emitByte(OP_SUBTRACT); break;
+        case TOKEN_PLUS: {
+            Chunk* chunk = currentChunk();
+            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
+                uint8_t cIdx = chunk->code[chunk->count - 1];
+                Value cVal = chunk->constants.values[cIdx];
+                if (IS_INT(cVal) && cVal.as.integer == 1) {
+                    chunk->count -= 2;
+                    emitByte(OP_ADD_INT_1);
+                    break;
+                }
+            }
+            emitByte(OP_ADD);
+            break;
+        }
+        case TOKEN_MINUS: {
+            Chunk* chunk = currentChunk();
+            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
+                uint8_t cIdx = chunk->code[chunk->count - 1];
+                Value cVal = chunk->constants.values[cIdx];
+                if (IS_INT(cVal)) {
+                    if (cVal.as.integer == 1) {
+                        chunk->count -= 2;
+                        emitByte(OP_SUB_INT_1);
+                        break;
+                    } else if (cVal.as.integer == 2) {
+                        chunk->count -= 2;
+                        emitByte(OP_SUB_INT_2);
+                        break;
+                    }
+                }
+            }
+            emitByte(OP_SUBTRACT);
+            break;
+        }
         case TOKEN_STAR:          emitByte(OP_MULTIPLY); break;
         case TOKEN_SLASH:         emitByte(OP_DIVIDE); break;
         case TOKEN_PERCENT:       emitByte(OP_MODULO); break;
@@ -429,7 +474,15 @@ static void binary(bool canAssign) {
 static void call(bool canAssign) {
     (void)canAssign;
     uint8_t argCount = argumentList();
-    emitBytes(OP_CALL, argCount);
+    if (argCount == 0) {
+        emitByte(OP_CALL_0);
+    } else if (argCount == 1) {
+        emitByte(OP_CALL_1);
+    } else if (argCount == 2) {
+        emitByte(OP_CALL_2);
+    } else {
+        emitBytes(OP_CALL, argCount);
+    }
 }
 
 static void dot(bool canAssign) {

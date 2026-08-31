@@ -1014,6 +1014,60 @@ InterpretResult run(void) {
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
+            case OP_CALL_0: {
+                Value callee = vm.stackTop[-1];
+                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
+                    ObjClosure* cl = AS_CLOSURE(callee);
+                    if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                        frame = &vm.frames[vm.frameCount++];
+                        frame->closure = cl;
+                        frame->ip = cl->function->chunk.code;
+                        frame->slots = vm.stackTop - 1;
+                        break;
+                    }
+                }
+                if (!callValue(callee, 0)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_CALL_1: {
+                Value callee = vm.stackTop[-2];
+                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
+                    ObjClosure* cl = AS_CLOSURE(callee);
+                    if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                        frame = &vm.frames[vm.frameCount++];
+                        frame->closure = cl;
+                        frame->ip = cl->function->chunk.code;
+                        frame->slots = vm.stackTop - 2;
+                        break;
+                    }
+                }
+                if (!callValue(callee, 1)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_CALL_2: {
+                Value callee = vm.stackTop[-3];
+                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
+                    ObjClosure* cl = AS_CLOSURE(callee);
+                    if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                        frame = &vm.frames[vm.frameCount++];
+                        frame->closure = cl;
+                        frame->ip = cl->function->chunk.code;
+                        frame->slots = vm.stackTop - 3;
+                        break;
+                    }
+                }
+                if (!callValue(callee, 2)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
             case OP_CLOSURE: {
                 ObjFunction* function = AS_FUNCTION(READ_CONSTANT());
                 ObjClosure* closure = newClosure(function);
@@ -1098,6 +1152,34 @@ InterpretResult run(void) {
                 }
                 break;
             }
+            case OP_SUB_INT_1:
+                if (IS_INT(vm.stackTop[-1])) {
+                    vm.stackTop[-1].as.integer--;
+                } else {
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
+                }
+                break;
+            case OP_SUB_INT_2:
+                if (IS_INT(vm.stackTop[-1])) {
+                    vm.stackTop[-1].as.integer -= 2;
+                } else {
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
+                }
+                break;
+            case OP_ADD_INT_1:
+                if (IS_INT(vm.stackTop[-1])) {
+                    vm.stackTop[-1].as.integer++;
+                } else {
+                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) + 1.0);
+                }
+                break;
+            case OP_LESS_INT_2:
+                if (IS_INT(vm.stackTop[-1])) {
+                    vm.stackTop[-1] = BOOL_VAL(vm.stackTop[-1].as.integer < 2);
+                } else {
+                    vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(vm.stackTop[-1]) < 2.0);
+                }
+                break;
 
             case OP_CLASS:
                 push(OBJ_VAL(newClass(READ_STRING())));
@@ -1482,7 +1564,7 @@ InterpretResult run(void) {
                     int64_t idx = AS_INT(indexVal);
                     if ((uint64_t)idx < (uint64_t)list->items.count) {
                         list->items.values[idx] = value;
-                        gcWriteBarrier((Obj*)list, value);
+                        if (IS_OBJ(value)) gcWriteBarrier((Obj*)list, value);
                         vm.stackTop -= 2;
                         vm.stackTop[-1] = value;
                         break;
