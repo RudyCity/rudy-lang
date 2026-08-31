@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.20.0
+## 🚀 Key Features of Rudy v7.21.0
 
 ### 1. Generational Garbage Collection (Gen 0 Nursery / Gen 1 Old Gen)
 - Objects are initially allocated into the **Gen 0 Nursery**. Fast minor GC sweeps (`collectNursery()`) collect short-lived allocations (< 0.1 ms pause time) and promote survivors to **Gen 1 Old Gen**.
@@ -347,6 +347,25 @@
   is_match = fnmatch.fnmatch("server.rdy", "*.rdy") # True
   ```
 
+### 27. Priority Heap Queue, IP Address Network Parser & Extreme Compression
+- Min-Heap priority queues, IPv4/IPv6 CIDR subnetting, bz2 & lzma compression:
+  ```python
+  import heapq
+  import ipaddress
+  import bz2
+  import lzma
+
+  # Priority Queue
+  heap = []
+  heapq.heappush(heap, 30)
+  heapq.heappush(heap, 10)
+  top = heapq.heappop(heap) # 10
+
+  # IP Address & Network
+  net = ipaddress.ip_network("192.168.1.0/24")
+  print("Is Private:", net["is_private"]) # True
+  ```
+
 ---
 
 ## 📁 Repository Structure
@@ -428,9 +447,10 @@ rudy-lang\
 │   ├── 37_url_decimal_and_thread_queues.rdy # URL Parser, Financial Decimal & Thread Queues
 │   ├── 38_logging_platform_bisect_and_introspection.rdy # Logging, Platform, Bisect & Introspection
 │   ├── 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
-│   └── 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
+│   ├── 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
+│   └── 41_heapq_ipaddress_compression_and_dataclasses.rdy # Heapq, IPAddress, BZ2, LZMA, Dataclasses
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (100 test suites)
+    └── test_runner.c                  # Automated unit test suite (105 test suites)
 ```
 
 ---

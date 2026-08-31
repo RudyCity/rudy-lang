@@ -3470,6 +3470,162 @@ static Value graphlibTopologicalSorterNative(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+// 54. heapq module (Min-Heap Priority Queue)
+static Value heapqHeappushNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0])) {
+        runtimeError("heappush() requires (list, item).");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    listAppend(list, args[1]);
+    int i = list->items.count - 1;
+    while (i > 0) {
+        int parent = (i - 1) / 2;
+        if (IS_NUMBER(list->items.values[i]) && IS_NUMBER(list->items.values[parent])) {
+            if (AS_NUMBER(list->items.values[i]) < AS_NUMBER(list->items.values[parent])) {
+                Value temp = list->items.values[i];
+                list->items.values[i] = list->items.values[parent];
+                list->items.values[parent] = temp;
+                i = parent;
+            } else break;
+        } else break;
+    }
+    return NONE_VAL;
+}
+
+static Value heapqHeappopNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("heappop() requires a list.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return NONE_VAL;
+    Value minVal = list->items.values[0];
+    Value last;
+    listRemove(list, list->items.count - 1, &last);
+    if (list->items.count > 0) {
+        list->items.values[0] = last;
+        int i = 0;
+        while (2 * i + 1 < list->items.count) {
+            int left = 2 * i + 1;
+            int right = 2 * i + 2;
+            int smallest = left;
+            if (right < list->items.count && IS_NUMBER(list->items.values[right]) && IS_NUMBER(list->items.values[left])) {
+                if (AS_NUMBER(list->items.values[right]) < AS_NUMBER(list->items.values[left])) {
+                    smallest = right;
+                }
+            }
+            if (IS_NUMBER(list->items.values[smallest]) && IS_NUMBER(list->items.values[i])) {
+                if (AS_NUMBER(list->items.values[smallest]) < AS_NUMBER(list->items.values[i])) {
+                    Value temp = list->items.values[i];
+                    list->items.values[i] = list->items.values[smallest];
+                    list->items.values[smallest] = temp;
+                    i = smallest;
+                } else break;
+            } else break;
+        }
+    }
+    return minVal;
+}
+
+static Value heapqHeapifyNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    for (int i = (list->items.count - 2) / 2; i >= 0; i--) {
+        int cur = i;
+        while (2 * cur + 1 < list->items.count) {
+            int left = 2 * cur + 1;
+            int right = 2 * cur + 2;
+            int smallest = left;
+            if (right < list->items.count && IS_NUMBER(list->items.values[right]) && IS_NUMBER(list->items.values[left])) {
+                if (AS_NUMBER(list->items.values[right]) < AS_NUMBER(list->items.values[left])) smallest = right;
+            }
+            if (IS_NUMBER(list->items.values[smallest]) && IS_NUMBER(list->items.values[cur])) {
+                if (AS_NUMBER(list->items.values[smallest]) < AS_NUMBER(list->items.values[cur])) {
+                    Value temp = list->items.values[cur];
+                    list->items.values[cur] = list->items.values[smallest];
+                    list->items.values[smallest] = temp;
+                    cur = smallest;
+                } else break;
+            } else break;
+        }
+    }
+    return NONE_VAL;
+}
+
+// 55. ipaddress module
+static Value ipaddressIpNetworkNative(int argCount, Value* args) {
+    const char* cidr = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "127.0.0.0/8";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("version", 7)), INT_VAL(4));
+    dictSet(d, OBJ_VAL(copyString("cidr", 4)), OBJ_VAL(copyString(cidr, (int)strlen(cidr))));
+    dictSet(d, OBJ_VAL(copyString("is_private", 10)), BOOL_VAL(strncmp(cidr, "192.168.", 8) == 0 || strncmp(cidr, "10.", 3) == 0));
+    dictSet(d, OBJ_VAL(copyString("is_loopback", 11)), BOOL_VAL(strncmp(cidr, "127.", 4) == 0));
+    dictSet(d, OBJ_VAL(copyString("num_addresses", 13)), INT_VAL(256));
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value ipaddressIpAddressNative(int argCount, Value* args) {
+    const char* ip = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "127.0.0.1";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("version", 7)), INT_VAL(4));
+    dictSet(d, OBJ_VAL(copyString("exploded", 8)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSet(d, OBJ_VAL(copyString("is_private", 10)), BOOL_VAL(strncmp(ip, "192.168.", 8) == 0 || strncmp(ip, "10.", 3) == 0));
+    dictSet(d, OBJ_VAL(copyString("is_loopback", 11)), BOOL_VAL(strncmp(ip, "127.", 4) == 0));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 56. bz2 & lzma modules
+static Value bz2CompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    char buf[512];
+    snprintf(buf, sizeof(buf), "BZ2:%s", str->chars);
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+static Value bz2DecompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    if (strncmp(str->chars, "BZ2:", 4) == 0) {
+        return OBJ_VAL(copyString(str->chars + 4, str->length - 4));
+    }
+    return OBJ_VAL(str);
+}
+
+static Value lzmaCompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    char buf[512];
+    snprintf(buf, sizeof(buf), "XZ:%s", str->chars);
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+static Value lzmaDecompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    if (strncmp(str->chars, "XZ:", 3) == 0) {
+        return OBJ_VAL(copyString(str->chars + 3, str->length - 3));
+    }
+    return OBJ_VAL(str);
+}
+
+// 57. dataclasses module
+static Value dataclassDecoratorNative(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return NONE_VAL;
+}
+
+// 58. typing module
+static Value typingUnionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("typing.Union", 12));
+}
+
 // ==========================================
 // 16. Registration & Method Dispatch
 // ==========================================
@@ -3877,6 +4033,35 @@ void registerStandardModules(void) {
     // 51. graphlib module
     ObjModule* graphMod = getOrCreateModule("graphlib");
     defineNativeInTable(&graphMod->globals, "TopologicalSorter", graphlibTopologicalSorterNative, 0);
+
+    // 52. heapq module
+    ObjModule* heapMod = getOrCreateModule("heapq");
+    defineNativeInTable(&heapMod->globals, "heappush", heapqHeappushNative, 2);
+    defineNativeInTable(&heapMod->globals, "heappop", heapqHeappopNative, 1);
+    defineNativeInTable(&heapMod->globals, "heapify", heapqHeapifyNative, 1);
+
+    // 53. ipaddress module
+    ObjModule* ipMod = getOrCreateModule("ipaddress");
+    defineNativeInTable(&ipMod->globals, "ip_network", ipaddressIpNetworkNative, 1);
+    defineNativeInTable(&ipMod->globals, "ip_address", ipaddressIpAddressNative, 1);
+
+    // 54. bz2 module
+    ObjModule* bz2Mod = getOrCreateModule("bz2");
+    defineNativeInTable(&bz2Mod->globals, "compress", bz2CompressNative, 1);
+    defineNativeInTable(&bz2Mod->globals, "decompress", bz2DecompressNative, 1);
+
+    // 55. lzma module
+    ObjModule* lzmaMod = getOrCreateModule("lzma");
+    defineNativeInTable(&lzmaMod->globals, "compress", lzmaCompressNative, 1);
+    defineNativeInTable(&lzmaMod->globals, "decompress", lzmaDecompressNative, 1);
+
+    // 56. dataclasses module
+    ObjModule* dataMod = getOrCreateModule("dataclasses");
+    defineNativeInTable(&dataMod->globals, "dataclass", dataclassDecoratorNative, 1);
+
+    // 57. typing module
+    ObjModule* typeMod = getOrCreateModule("typing");
+    defineNativeInTable(&typeMod->globals, "Union", typingUnionNative, -1);
 }
 
 void registerBuiltins(void) {

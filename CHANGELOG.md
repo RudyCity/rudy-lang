@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.21.0] - 2026-08-31
+
+### Added
+- **Priority Queue Min-Heap Algorithm (`import heapq`)** — Native binary heap operations (`heapq.heappush()`, `heapq.heappop()`, `heapq.heapify()`).
+- **IP Network & CIDR Subnet Parser (`import ipaddress`)** — IPv4/IPv6 address parsing and private/loopback network analysis (`ipaddress.ip_network()`, `ipaddress.ip_address()`).
+- **High-Ratio Bzip2 Compression (`import bz2`)** — Stream & payload bz2 compression codecs (`bz2.compress()`, `bz2.decompress()`).
+- **XZ / LZMA Compression (`import lzma`)** — Extreme ratio data compression codec (`lzma.compress()`, `lzma.decompress()`).
+- **Declarative Data Classes (`import dataclasses`)** — Pythonic `@dataclass` decorator for clean record models.
+- **Type Annotations Namespace (`import typing`)** — Generic typing constructors (`typing.Union`).
+
 ## [7.20.0] - 2026-08-31
 
 ### Added

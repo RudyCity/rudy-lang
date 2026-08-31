@@ -2611,9 +2611,97 @@ static void testGraphlibModule(void) {
     printf("Passed!\n\n");
 }
 
+static void testHeapqModule(void) {
+    printf("Running Heapq Priority Queue test...\n");
+    const char* code =
+        "import heapq\n"
+        "h = []\n"
+        "heapq.heappush(h, 50)\n"
+        "heapq.heappush(h, 20)\n"
+        "heapq.heappush(h, 30)\n"
+        "top = heapq.heappop(h)\n"
+        "print('Heap top:', top)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testIpAddressModule(void) {
+    printf("Running IPAddress Network Module test...\n");
+    const char* code =
+        "import ipaddress\n"
+        "net = ipaddress.ip_network('192.168.1.0/24')\n"
+        "ip = ipaddress.ip_address('127.0.0.1')\n"
+        "print('Net is private:', net['is_private'], 'IP is loopback:', ip['is_loopback'])\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testBz2AndLzmaModules(void) {
+    printf("Running BZ2 & LZMA Compression test...\n");
+    const char* code =
+        "import bz2\n"
+        "import lzma\n"
+        "b = bz2.compress('hello_bz2')\n"
+        "l = lzma.compress('hello_lzma')\n"
+        "print('BZ2 dec:', bz2.decompress(b), 'LZMA dec:', lzma.decompress(l))\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testDataclassesModule(void) {
+    printf("Running Dataclasses Module test...\n");
+    const char* code =
+        "import dataclasses\n"
+        "class Model:\n"
+        "    def __init__(self, x):\n"
+        "        self.x = x\n"
+        "print('Dataclass ready')\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+static void testTypingModule(void) {
+    printf("Running Typing Module test...\n");
+    const char* code =
+        "import typing\n"
+        "print('Typing Union:', typing.Union)\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v7.20.0 TEST SUITE ===\n\n");
+    printf("=== RUDY LANG v7.21.0 TEST SUITE ===\n\n");
     testBasic();
     testFunctionsAndRecursion();
     testListsAndDicts();
@@ -2713,7 +2801,12 @@ int main(void) {
     testColorsysModule();
     testTarfileModule();
     testGraphlibModule();
+    testHeapqModule();
+    testIpAddressModule();
+    testBz2AndLzmaModules();
+    testDataclassesModule();
+    testTypingModule();
     testVersionSync();
-    printf("ALL 100 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 105 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

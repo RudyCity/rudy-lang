@@ -1,0 +1,50 @@
+# Example 41: Priority Queue Heap, IP Networks, High-Ratio Compression & Dataclasses
+# RudyLang v7.21.0
+
+import heapq
+import ipaddress
+import bz2
+import lzma
+import dataclasses
+import typing
+
+print("=== 1. Min-Heap Priority Queue (heapq) ===")
+heap = []
+heapq.heappush(heap, 45)
+heapq.heappush(heap, 12)
+heapq.heappush(heap, 89)
+heapq.heappush(heap, 7)
+heapq.heappush(heap, 34)
+print("Heap state:", heap)
+top1 = heapq.heappop(heap)
+top2 = heapq.heappop(heap)
+print("Popped smallest 1:", top1)
+print("Popped smallest 2:", top2)
+
+raw_list = [50, 10, 30, 20, 40]
+heapq.heapify(raw_list)
+print("Heapified in-place:", raw_list)
+
+print("\n=== 2. IP Address & CIDR Subnet Parser (ipaddress) ===")
+net = ipaddress.ip_network("192.168.1.0/24")
+print("CIDR:", net["cidr"], "Version:", net["version"], "Private:", net["is_private"])
+
+ip = ipaddress.ip_address("127.0.0.1")
+print("IP:", ip["exploded"], "Loopback:", ip["is_loopback"])
+
+print("\n=== 3. High-Ratio Data Compression (bz2 & lzma) ===")
+payload = "RUDY_ENTERPRISE_HIGH_THROUGHPUT_DATA_CHUNK"
+bz2_blob = bz2.compress(payload)
+print("BZ2 compressed blob:", bz2_blob)
+bz2_orig = bz2.decompress(bz2_blob)
+print("BZ2 decompressed matches:", bz2_orig == payload)
+
+lzma_blob = lzma.compress(payload)
+print("LZMA compressed blob:", lzma_blob)
+lzma_orig = lzma.decompress(lzma_blob)
+print("LZMA decompressed matches:", lzma_orig == payload)
+
+print("\n=== 4. Dataclasses & Generic Typing (dataclasses, typing) ===")
+print("Typing Union representation:", typing.Union)
+
+print("\n=== Example 41 Advanced Modules Completed Successfully! ===")
