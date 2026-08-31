@@ -138,13 +138,26 @@ static Value builtinRange(int argCount, Value* args) {
     ObjList* list = newList();
     push(OBJ_VAL(list));
 
-    if (step > 0) {
-        for (int64_t i = start; i < stop; i += step) {
-            listAppend(list, INT_VAL(i));
-        }
-    } else {
-        for (int64_t i = start; i > stop; i += step) {
-            listAppend(list, INT_VAL(i));
+    int64_t numElements = 0;
+    if (step > 0 && start < stop) {
+        numElements = (stop - start + step - 1) / step;
+    } else if (step < 0 && start > stop) {
+        numElements = (start - stop - step - 1) / (-step);
+    }
+
+    if (numElements > 0) {
+        if (numElements > 100000000) numElements = 100000000;
+        list->items.capacity = (int)numElements;
+        list->items.values = ALLOCATE(Value, list->items.capacity);
+        list->items.count = 0;
+        if (step > 0) {
+            for (int64_t i = start; i < stop; i += step) {
+                list->items.values[list->items.count++] = INT_VAL(i);
+            }
+        } else {
+            for (int64_t i = start; i > stop; i += step) {
+                list->items.values[list->items.count++] = INT_VAL(i);
+            }
         }
     }
 
@@ -212,6 +225,22 @@ static Value builtinStr(int argCount, Value* args) {
             klass = klass->superclass;
         }
     }
+
+    if (IS_INT(args[0])) {
+        char buf[32];
+        int len = snprintf(buf, sizeof(buf), "%lld", (long long)AS_INT(args[0]));
+        return OBJ_VAL(copyString(buf, len));
+    }
+    if (IS_STRING(args[0])) {
+        return args[0];
+    }
+    if (IS_BOOL(args[0])) {
+        return AS_BOOL(args[0]) ? OBJ_VAL(copyString("True", 4)) : OBJ_VAL(copyString("False", 5));
+    }
+    if (IS_NONE(args[0])) {
+        return OBJ_VAL(copyString("None", 4));
+    }
+
     char* str = valueToStringAlloc(args[0]);
     ObjString* objStr = copyString(str, (int)strlen(str));
     free(str);
@@ -5752,27 +5781,79 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             const char* delim = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
             int delimLen = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0])->length : 0;
 
-            size_t cap = 64;
+            if (list->items.count == 0) {
+                *outResult = OBJ_VAL(copyString("", 0));
+                return true;
+            }
+
+            // Pre-calculate total length in a fast pass
+            size_t totalLen = (size_t)delimLen * (size_t)(list->items.count - 1);
+            bool allStrings = true;
+            for (int i = 0; i < list->items.count; i++) {
+                Value val = list->items.values[i];
+                if (IS_STRING(val)) {
+                    totalLen += (size_t)AS_STRING(val)->length;
+                } else {
+                    allStrings = false;
+                    break;
+                }
+            }
+
+            if (allStrings) {
+                char* buffer = ALLOCATE(char, totalLen + 1);
+                size_t offset = 0;
+                for (int i = 0; i < list->items.count; i++) {
+                    ObjString* str = AS_STRING(list->items.values[i]);
+                    if (str->length > 0) {
+                        memcpy(buffer + offset, str->chars, (size_t)str->length);
+                        offset += (size_t)str->length;
+                    }
+                    if (i < list->items.count - 1 && delimLen > 0) {
+                        memcpy(buffer + offset, delim, (size_t)delimLen);
+                        offset += (size_t)delimLen;
+                    }
+                }
+                buffer[offset] = '\0';
+                *outResult = OBJ_VAL(takeString(buffer, (int)offset));
+                return true;
+            }
+
+            // Fallback for non-string or mixed elements
+            size_t cap = 256;
             char* buffer = ALLOCATE(char, cap);
             size_t len = 0;
             buffer[0] = '\0';
 
             for (int i = 0; i < list->items.count; i++) {
-                char* elemStr = valueToStringAlloc(list->items.values[i]);
-                size_t elemLen = strlen(elemStr);
+                Value val = list->items.values[i];
+                const char* elemChars;
+                size_t elemLen;
+                char* elemAlloc = NULL;
+
+                if (IS_STRING(val)) {
+                    ObjString* s = AS_STRING(val);
+                    elemChars = s->chars;
+                    elemLen = (size_t)s->length;
+                } else {
+                    elemAlloc = valueToStringAlloc(val);
+                    elemChars = elemAlloc;
+                    elemLen = strlen(elemAlloc);
+                }
+
                 size_t needed = len + elemLen + delimLen + 1;
                 if (needed > cap) {
-                    cap = needed * 2;
-                    buffer = (char*)realloc(buffer, cap);
+                    size_t newCap = needed * 2;
+                    buffer = (char*)realloc(buffer, newCap);
+                    cap = newCap;
                 }
-                memcpy(buffer + len, elemStr, elemLen);
+                memcpy(buffer + len, elemChars, elemLen);
                 len += elemLen;
                 if (i < list->items.count - 1 && delimLen > 0) {
                     memcpy(buffer + len, delim, delimLen);
                     len += delimLen;
                 }
                 buffer[len] = '\0';
-                free(elemStr);
+                if (elemAlloc != NULL) free(elemAlloc);
             }
 
             *outResult = OBJ_VAL(takeString(buffer, (int)len));

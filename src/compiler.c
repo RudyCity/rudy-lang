@@ -1562,12 +1562,8 @@ static void forStatement(void) {
         patchJump(loop.continueJumps[i]);
     }
 
-    // Increment index: idx += 1
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitConstant(INT_VAL(1));
-    emitByte(OP_ADD);
-    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_POP);
+    // Increment index: idx += 1 (fast in-place local increment)
+    emitBytes(OP_INCR_LOCAL, (uint8_t)idxSlot);
 
     emitLoop(loop.start);
 

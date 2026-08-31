@@ -146,7 +146,8 @@ ObjDict* newDict(void) {
     return dict;
 }
 
-static DictEntry* findDictEntry(DictEntry* entries, int capacity, Value key, uint32_t hash) {
+static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value key, uint32_t hash) {
+    if (capacity == 0) return NULL;
     uint32_t index = hash & (capacity - 1);
     DictEntry* tombstone = NULL;
 
@@ -158,30 +159,44 @@ static DictEntry* findDictEntry(DictEntry* entries, int capacity, Value key, uin
             } else {
                 if (tombstone == NULL) tombstone = entry;
             }
-        } else if (entry->hash == hash && valuesEqual(entry->key, key)) {
-            return entry;
+        } else if (entry->hash == hash) {
+            if (entry->key.type == key.type) {
+                if (IS_INT(key)) {
+                    if (entry->key.as.integer == key.as.integer) return entry;
+                } else if (IS_OBJ(key)) {
+                    if (entry->key.as.obj == key.as.obj) return entry;
+                    if (valuesEqual(entry->key, key)) return entry;
+                } else if (valuesEqual(entry->key, key)) {
+                    return entry;
+                }
+            } else if (valuesEqual(entry->key, key)) {
+                return entry;
+            }
         }
 
         index = (index + 1) & (capacity - 1);
     }
 }
 
+static inline DictEntry* findDictEntryForResize(DictEntry* entries, int capacity, uint32_t hash) {
+    uint32_t index = hash & (capacity - 1);
+    for (;;) {
+        DictEntry* entry = &entries[index];
+        if (!entry->isOccupied) return entry;
+        index = (index + 1) & (capacity - 1);
+    }
+}
+
 static void adjustDictCapacity(ObjDict* dict, int capacity) {
     DictEntry* entries = ALLOCATE(DictEntry, capacity);
-    for (int i = 0; i < capacity; i++) {
-        entries[i].key = NONE_VAL;
-        entries[i].value = NONE_VAL;
-        entries[i].hash = 0;
-        entries[i].isOccupied = false;
-        entries[i].isTombstone = false;
-    }
+    memset(entries, 0, sizeof(DictEntry) * (size_t)capacity);
 
     dict->count = 0;
     for (int i = 0; i < dict->capacity; i++) {
         DictEntry* entry = &dict->entries[i];
         if (!entry->isOccupied) continue;
 
-        DictEntry* dest = findDictEntry(entries, capacity, entry->key, entry->hash);
+        DictEntry* dest = findDictEntryForResize(entries, capacity, entry->hash);
         dest->key = entry->key;
         dest->value = entry->value;
         dest->hash = entry->hash;
@@ -196,7 +211,7 @@ static void adjustDictCapacity(ObjDict* dict, int capacity) {
 }
 
 bool dictSet(ObjDict* dict, Value key, Value value) {
-    if (dict->count + 1 > dict->capacity * DICT_MAX_LOAD) {
+    if (dict->count + 1 > (dict->capacity * 3) / 4) {
         int capacity = GROW_CAPACITY(dict->capacity);
         adjustDictCapacity(dict, capacity);
     }
@@ -218,40 +233,55 @@ bool dictSet(ObjDict* dict, Value key, Value value) {
 }
 
 bool dictGet(ObjDict* dict, Value key, Value* outValue) {
-    if (dict->count == 0) return false;
+    if (dict->count == 0 || dict->capacity == 0) return false;
 
     uint32_t hash = hashValue(key);
     DictEntry* entry = findDictEntry(dict->entries, dict->capacity, key, hash);
-    if (!entry->isOccupied) return false;
+    if (entry == NULL || !entry->isOccupied) return false;
 
     *outValue = entry->value;
     return true;
 }
 
 bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue) {
-    if (dict == NULL || dict->count == 0 || strKey == NULL) return false;
-    for (int i = 0; i < dict->capacity; i++) {
-        if (dict->entries[i].isOccupied && IS_STRING(dict->entries[i].key)) {
-            ObjString* s = AS_STRING(dict->entries[i].key);
-            if (strcmp(s->chars, strKey) == 0) {
-                if (outValue) *outValue = dict->entries[i].value;
+    if (dict == NULL || dict->count == 0 || dict->capacity == 0 || strKey == NULL) return false;
+    int len = (int)strlen(strKey);
+    uint32_t hash = hashString(strKey, len);
+    uint32_t index = hash & (dict->capacity - 1);
+    for (;;) {
+        DictEntry* entry = &dict->entries[index];
+        if (!entry->isOccupied) {
+            if (!entry->isTombstone) return false;
+        } else if (entry->hash == hash && IS_STRING(entry->key)) {
+            ObjString* s = AS_STRING(entry->key);
+            if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
+                if (outValue) *outValue = entry->value;
                 return true;
             }
         }
+        index = (index + 1) & (dict->capacity - 1);
     }
-    return false;
 }
 
 bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
     if (dict == NULL || strKey == NULL) return false;
-    for (int i = 0; i < dict->capacity; i++) {
-        if (dict->entries[i].isOccupied && IS_STRING(dict->entries[i].key)) {
-            ObjString* s = AS_STRING(dict->entries[i].key);
-            if (strcmp(s->chars, strKey) == 0) {
-                dict->entries[i].value = value;
-                gcWriteBarrier((Obj*)dict, value);
-                return true;
+    if (dict->capacity > 0) {
+        int len = (int)strlen(strKey);
+        uint32_t hash = hashString(strKey, len);
+        uint32_t index = hash & (dict->capacity - 1);
+        for (;;) {
+            DictEntry* entry = &dict->entries[index];
+            if (!entry->isOccupied) {
+                if (!entry->isTombstone) break;
+            } else if (entry->hash == hash && IS_STRING(entry->key)) {
+                ObjString* s = AS_STRING(entry->key);
+                if (s->length == len && memcmp(s->chars, strKey, (size_t)len) == 0) {
+                    entry->value = value;
+                    gcWriteBarrier((Obj*)dict, value);
+                    return true;
+                }
             }
+            index = (index + 1) & (dict->capacity - 1);
         }
     }
     return dictSet(dict, OBJ_VAL(copyString(strKey, (int)strlen(strKey))), value);

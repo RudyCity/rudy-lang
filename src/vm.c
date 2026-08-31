@@ -443,15 +443,18 @@ InterpretResult run(void) {
         }
         switch (instruction) {
             case OP_CONSTANT: {
-                Value constant = READ_CONSTANT();
-                push(constant);
+                *vm.stackTop++ = READ_CONSTANT();
                 break;
             }
-            case OP_NONE:  push(NONE_VAL); break;
-            case OP_TRUE:  push(BOOL_VAL(true)); break;
-            case OP_FALSE: push(BOOL_VAL(false)); break;
-            case OP_POP:   pop(); break;
-            case OP_DUP:   push(peek(0)); break;
+            case OP_NONE:  *vm.stackTop++ = NONE_VAL; break;
+            case OP_TRUE:  *vm.stackTop++ = BOOL_VAL(true); break;
+            case OP_FALSE: *vm.stackTop++ = BOOL_VAL(false); break;
+            case OP_POP:   --vm.stackTop; break;
+            case OP_DUP: {
+                *vm.stackTop = *(vm.stackTop - 1);
+                vm.stackTop++;
+                break;
+            }
             case OP_SWAP: {
                 Value a = vm.stackTop[-1];
                 vm.stackTop[-1] = vm.stackTop[-2];
@@ -461,12 +464,12 @@ InterpretResult run(void) {
 
             case OP_GET_LOCAL: {
                 uint8_t slot = READ_BYTE();
-                push(frame->slots[slot]);
+                *vm.stackTop++ = frame->slots[slot];
                 break;
             }
             case OP_SET_LOCAL: {
                 uint8_t slot = READ_BYTE();
-                frame->slots[slot] = peek(0);
+                frame->slots[slot] = *(vm.stackTop - 1);
                 break;
             }
             case OP_INCR_LOCAL: {
@@ -633,8 +636,8 @@ InterpretResult run(void) {
                     memcpy(chars + strA->length, strB->chars, strB->length);
                     chars[length] = '\0';
                     ObjString* result = takeString(chars, length);
-                    pop(); pop();
-                    push(OBJ_VAL(result));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_STRING(a)) {
                     char* strB = valueToStringAlloc(b);
                     ObjString* objB = copyString(strB, (int)strlen(strB));
@@ -646,8 +649,8 @@ InterpretResult run(void) {
                     memcpy(chars + strA->length, objB->chars, objB->length);
                     chars[length] = '\0';
                     ObjString* result = takeString(chars, length);
-                    pop(); pop();
-                    push(OBJ_VAL(result));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_STRING(b)) {
                     char* strA = valueToStringAlloc(a);
                     ObjString* objA = copyString(strA, (int)strlen(strA));
@@ -659,8 +662,8 @@ InterpretResult run(void) {
                     memcpy(chars + objA->length, strB->chars, strB->length);
                     chars[length] = '\0';
                     ObjString* result = takeString(chars, length);
-                    pop(); pop();
-                    push(OBJ_VAL(result));
+                    vm.stackTop--;
+                    vm.stackTop[-1] = OBJ_VAL(result);
                 } else if (IS_LIST(a) && IS_LIST(b)) {
                     pop(); pop();
                     ObjList* listA = AS_LIST(a);
@@ -889,7 +892,18 @@ InterpretResult run(void) {
 
             case OP_CALL: {
                 int argCount = READ_BYTE();
-                if (!callValue(peek(argCount), argCount)) {
+                Value callee = vm.stackTop[-argCount - 1];
+                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
+                    ObjClosure* cl = AS_CLOSURE(callee);
+                    if (argCount == cl->function->arity && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                        frame = &vm.frames[vm.frameCount++];
+                        frame->closure = cl;
+                        frame->ip = cl->function->chunk.code;
+                        frame->slots = vm.stackTop - argCount - 1;
+                        break;
+                    }
+                }
+                if (!callValue(callee, argCount)) {
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 frame = &vm.frames[vm.frameCount - 1];
@@ -916,8 +930,10 @@ InterpretResult run(void) {
                 pop();
                 break;
             case OP_RETURN: {
-                Value result = pop();
-                closeUpvalues(frame->slots);
+                Value result = *(--vm.stackTop);
+                if (vm.openUpvalues != NULL) {
+                    closeUpvalues(frame->slots);
+                }
                 bool isGen = IS_GENERATOR(frame->slots[0]);
                 if (isGen) {
                     AS_GENERATOR(frame->slots[0])->isCompleted = true;
@@ -926,12 +942,12 @@ InterpretResult run(void) {
                 vm.frameCount--;
                 if (vm.frameCount <= targetFrameCount || isGen) {
                     vm.stackTop = frame->slots;
-                    push(result);
+                    *vm.stackTop++ = result;
                     return INTERPRET_OK;
                 }
 
                 vm.stackTop = frame->slots;
-                push(result);
+                *vm.stackTop++ = result;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -1224,16 +1240,20 @@ InterpretResult run(void) {
             }
 
             case OP_GET_INDEX: {
-                Value indexVal = pop();
-                Value receiver = pop();
-                /* v7.2.4 (C-2): re-push the receiver so the GC sees it as
-                 * a root. The indexing loop or `dictGet` can allocate
-                 * (e.g. copyString for string slicing, dictGet hashing)
-                 * which may trigger a minor collection. Without this, the
-                 * receiver (a dict in particular) is not on the VM stack
-                 * and could be reclaimed while we're still walking its
-                 * entries. We replace this with the index result at the
-                 * end (single-push contract). */
+                Value indexVal = vm.stackTop[-1];
+                Value receiver = vm.stackTop[-2];
+
+                if (IS_LIST(receiver) && IS_INT(indexVal)) {
+                    ObjList* list = AS_LIST(receiver);
+                    int64_t idx = AS_INT(indexVal);
+                    if ((uint64_t)idx < (uint64_t)list->items.count) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = list->items.values[idx];
+                        break;
+                    }
+                }
+
+                pop(); pop();
                 push(receiver);
 
                 if (IS_LIST(receiver)) {
@@ -1333,18 +1353,23 @@ InterpretResult run(void) {
             }
 
             case OP_SET_INDEX: {
-                Value value = pop();
-                Value indexVal = pop();
-                Value receiver = pop();
-                /* v7.2.4 (C-2): re-push both the value and the receiver
-                 * to GC-root them before list-element write or dictSet.
-                 * Both ops can allocate and trigger a minor collection.
-                 * After the mutation, the receiver is dropped and the
-                 * value stays on top, preserving the pre-fix contract
-                 * (3 pops, 1 push → net -2). Pushing value first means
-                 * it ends up below the receiver on the stack, so the
-                 * trailing `pop()` removes the receiver and leaves the
-                 * value at the top. */
+                Value value = vm.stackTop[-1];
+                Value indexVal = vm.stackTop[-2];
+                Value receiver = vm.stackTop[-3];
+
+                if (IS_LIST(receiver) && IS_INT(indexVal)) {
+                    ObjList* list = AS_LIST(receiver);
+                    int64_t idx = AS_INT(indexVal);
+                    if ((uint64_t)idx < (uint64_t)list->items.count) {
+                        list->items.values[idx] = value;
+                        gcWriteBarrier((Obj*)list, value);
+                        vm.stackTop -= 2;
+                        vm.stackTop[-1] = value;
+                        break;
+                    }
+                }
+
+                pop(); pop(); pop();
                 push(value);
                 push(receiver);
 

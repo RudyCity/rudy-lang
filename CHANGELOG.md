@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.36.0] - 2026-08-31
+
+### Performance
+- **Zero-Allocation String Join (`list.join()`)** — Optimized `list.join()` with a fast pre-calculation pass and direct buffer copy for string elements, completely eliminating temporary intermediate `malloc`/`free` calls.
+- **Preallocated `range()` Engine** — Pre-calculates exact slice and list capacity in `builtinRange()`, avoiding incremental heap reallocations.
+- **Fast-Path Inlined `for` Loop Counter (`OP_INCR_LOCAL`)** — Emitted single-instruction `OP_INCR_LOCAL` in `forStatement`, replacing 5 redundant bytecode instructions per iteration.
+- **High-Throughput Hash Table & Dict Probing** — Replaced floating-point load factor calculation with integer bit-shifts `(capacity * 3) / 4`, optimized `adjustDictCapacity` with `memset` and specialized resize probing, added fast pointer equality checks in `findDictEntry`, and upgraded `dictGetByCString` to $O(1)$ hash lookup.
+- **VM Opcode Dispatch & Indexing Fast-Paths** — Implemented single-branch list indexing bounds check in `OP_GET_INDEX` / `OP_SET_INDEX`, direct stack pointer manipulation in `OP_GET_LOCAL` / `OP_SET_LOCAL` / `OP_ADD`, inlined non-generator closure dispatch in `OP_CALL`, and guarded `closeUpvalues()` in `OP_RETURN`.
+
 ## [7.35.0] - 2026-08-31
 
 ### Added

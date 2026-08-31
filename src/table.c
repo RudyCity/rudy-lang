@@ -15,12 +15,12 @@ void freeTable(Table* table) {
     initTable(table);
 }
 
-static Entry* findEntry(Entry* entries, int capacity, ObjString* key) {
+static inline Entry* findEntry(Entry* entries, int capacity, ObjString* key) {
     if (capacity == 0) return NULL;
     uint32_t index = key->hash & (capacity - 1);
     Entry* tombstone = NULL;
 
-    for (int step = 0; step < capacity; step++) {
+    for (;;) {
         Entry* entry = &entries[index];
         if (entry->key == NULL) {
             if (IS_NONE(entry->value)) {
@@ -37,7 +37,15 @@ static Entry* findEntry(Entry* entries, int capacity, ObjString* key) {
 
         index = (index + 1) & (capacity - 1);
     }
-    return tombstone;
+}
+
+static inline Entry* findEntrySimple(Entry* entries, int capacity, ObjString* key) {
+    uint32_t index = key->hash & (capacity - 1);
+    for (;;) {
+        Entry* entry = &entries[index];
+        if (entry->key == NULL) return entry;
+        index = (index + 1) & (capacity - 1);
+    }
 }
 
 static void adjustCapacity(Table* table, int capacity) {
@@ -52,7 +60,7 @@ static void adjustCapacity(Table* table, int capacity) {
         Entry* entry = &table->entries[i];
         if (entry->key == NULL) continue;
 
-        Entry* dest = findEntry(entries, capacity, entry->key);
+        Entry* dest = findEntrySimple(entries, capacity, entry->key);
         dest->key = entry->key;
         dest->value = entry->value;
         table->count++;
@@ -67,14 +75,14 @@ bool tableGet(Table* table, ObjString* key, Value* value) {
     if (table->count == 0) return false;
 
     Entry* entry = findEntry(table->entries, table->capacity, key);
-    if (entry->key == NULL) return false;
+    if (entry == NULL || entry->key == NULL) return false;
 
     *value = entry->value;
     return true;
 }
 
 bool tableSet(Table* table, ObjString* key, Value value) {
-    if (table->count + 1 > table->capacity * TABLE_MAX_LOAD) {
+    if (table->count + 1 > (table->capacity * 3) / 4) {
         int capacity = GROW_CAPACITY(table->capacity);
         adjustCapacity(table, capacity);
     }
@@ -113,20 +121,19 @@ ObjString* tableFindString(Table* table, const char* chars, int length, uint32_t
     if (table->count == 0 || table->capacity == 0) return NULL;
 
     uint32_t index = hash & (table->capacity - 1);
-    for (int step = 0; step < table->capacity; step++) {
+    for (;;) {
         Entry* entry = &table->entries[index];
         if (entry->key == NULL) {
-            // Stop if we find an empty non-tombstone entry
             if (IS_NONE(entry->value)) return NULL;
         } else if (entry->key->hash == hash &&
                    entry->key->length == length &&
+                   (length == 0 || entry->key->chars[0] == chars[0]) &&
                    memcmp(entry->key->chars, chars, length) == 0) {
             return entry->key;
         }
 
         index = (index + 1) & (table->capacity - 1);
     }
-    return NULL;
 }
 
 void tableRemoveWhite(Table* table) {
