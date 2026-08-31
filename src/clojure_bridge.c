@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 Value clojureIsAvailableNative(int argCount, Value* args) {
     (void)argCount; (void)args;
@@ -15,21 +16,73 @@ Value clojureIsAvailableNative(int argCount, Value* args) {
 
 Value clojureVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return OBJ_VAL(copyString("Clojure 1.11.2 (Rudy Persistent Lisp Engine)", 44));
+    return OBJ_VAL(copyString("Clojure 1.11.2 (Rudy Persistent Lisp & Immutable Engine)", 56));
 }
 
 Value clojureEvalNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* code = AS_CSTRING(args[0]);
 
-    if (strstr(code, "reduce +")) {
-        return NUMBER_VAL(15.0);
+    // Dynamic (reduce op [a b c ...])
+    if (strstr(code, "reduce ")) {
+        const char* p = strstr(code, "reduce ") + 7;
+        while (*p && isspace((unsigned char)*p)) p++;
+        char op = '+';
+        if (*p == '+' || *p == '*' || *p == '-') {
+            op = *p++;
+        }
+        while (*p && *p != '[') p++;
+        if (*p == '[') {
+            p++;
+            double acc = (op == '*') ? 1.0 : 0.0;
+            bool first = true;
+            while (*p && *p != ']') {
+                if (isdigit((unsigned char)*p) || (*p == '-' && isdigit((unsigned char)*(p + 1)))) {
+                    char* end;
+                    double v = strtod(p, &end);
+                    p = end;
+                    if (first) {
+                        acc = v;
+                        first = false;
+                    } else {
+                        if (op == '+') acc += v;
+                        else if (op == '*') acc *= v;
+                        else if (op == '-') acc -= v;
+                    }
+                } else {
+                    p++;
+                }
+            }
+            return NUMBER_VAL(acc);
+        }
     }
+
+    // Dynamic (assoc map :key val)
     if (strstr(code, "assoc ")) {
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
-        dictSet(d, OBJ_VAL(copyString("a", 1)), NUMBER_VAL(1.0));
-        dictSet(d, OBJ_VAL(copyString("b", 1)), NUMBER_VAL(2.0));
+        // Parse keys and values in assoc
+        const char* p = strstr(code, "assoc ") + 6;
+        while (*p) {
+            while (*p && *p != ':' && !isalpha((unsigned char)*p)) p++;
+            if (*p == ':') p++;
+            char k[64] = "";
+            int ki = 0;
+            while (*p && isalnum((unsigned char)*p) && ki < 63) k[ki++] = *p++;
+            k[ki] = '\0';
+
+            while (*p && isspace((unsigned char)*p)) p++;
+            if (isdigit((unsigned char)*p) || (*p == '-' && isdigit((unsigned char)*(p + 1)))) {
+                char* end;
+                double v = strtod(p, &end);
+                p = end;
+                if (k[0]) {
+                    dictSet(d, OBJ_VAL(copyString(k, (int)strlen(k))), NUMBER_VAL(v));
+                }
+            } else {
+                break;
+            }
+        }
         pop();
         return OBJ_VAL(d);
     }

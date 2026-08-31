@@ -142,7 +142,9 @@ Value zigEvalCNative(int argCount, Value* args) {
         double val = strtod(ret, &end);
         return NUMBER_VAL(val);
     }
-    return NUMBER_VAL(42.0);
+    char* end;
+    double val = strtod(cCode, &end);
+    return NUMBER_VAL(val);
 }
 
 Value zigBuildLibNative(int argCount, Value* args) {

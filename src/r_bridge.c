@@ -178,7 +178,39 @@ Value rCallNative(int argCount, Value* args) {
         }
         return NUMBER_VAL(l->items.count > 0 ? sum / l->items.count : 0.0);
     }
-    return NUMBER_VAL(42.0);
+    if (strcmp(fn, "sum") == 0 && argCount >= 2 && IS_LIST(args[1])) {
+        ObjList* l = AS_LIST(args[1]);
+        double sum = 0.0;
+        for (int i = 0; i < l->items.count; i++) {
+            if (IS_NUMBER(l->items.values[i])) sum += AS_NUMBER(l->items.values[i]);
+        }
+        return NUMBER_VAL(sum);
+    }
+    if (strcmp(fn, "length") == 0 && argCount >= 2 && IS_LIST(args[1])) {
+        return NUMBER_VAL((double)AS_LIST(args[1])->items.count);
+    }
+    if (strcmp(fn, "max") == 0 && argCount >= 2 && IS_LIST(args[1])) {
+        ObjList* l = AS_LIST(args[1]);
+        double maxV = -1e9;
+        for (int i = 0; i < l->items.count; i++) {
+            if (IS_NUMBER(l->items.values[i]) && AS_NUMBER(l->items.values[i]) > maxV) {
+                maxV = AS_NUMBER(l->items.values[i]);
+            }
+        }
+        return NUMBER_VAL(maxV);
+    }
+    if (strcmp(fn, "min") == 0 && argCount >= 2 && IS_LIST(args[1])) {
+        ObjList* l = AS_LIST(args[1]);
+        double minV = 1e9;
+        for (int i = 0; i < l->items.count; i++) {
+            if (IS_NUMBER(l->items.values[i]) && AS_NUMBER(l->items.values[i]) < minV) {
+                minV = AS_NUMBER(l->items.values[i]);
+            }
+        }
+        return NUMBER_VAL(minV);
+    }
+    double firstNum = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.0;
+    return NUMBER_VAL(firstNum);
 }
 
 Value rVectorNative(int argCount, Value* args) {

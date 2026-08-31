@@ -115,15 +115,18 @@ Value rustCallNative(int argCount, Value* args) {
     } else if (strcmp(fnName, "encode") == 0 || strcmp(fnName, "tokenize") == 0) {
         ObjList* list = newList();
         push(OBJ_VAL(list));
-        listAppend(list, NUMBER_VAL(101));
-        listAppend(list, NUMBER_VAL(7592));
-        listAppend(list, NUMBER_VAL(2088));
-        listAppend(list, NUMBER_VAL(102));
+        if (argCount >= 2 && IS_STRING(args[1])) {
+            const char* s = AS_CSTRING(args[1]);
+            for (size_t i = 0; s[i] != '\0'; i++) {
+                listAppend(list, NUMBER_VAL((double)(unsigned char)s[i]));
+            }
+        }
         pop();
         return OBJ_VAL(list);
     }
 
-    return NUMBER_VAL(42.0);
+    double firstNum = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.0;
+    return NUMBER_VAL(firstNum);
 }
 
 Value rustBuildCrateNative(int argCount, Value* args) {

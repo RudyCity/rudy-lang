@@ -216,5 +216,15 @@ Value nimRunNative(int argCount, Value* args) {
 
 Value nimEvalCNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    return NUMBER_VAL(100.0);
+    const char* cCode = AS_CSTRING(args[0]);
+    const char* ret = strstr(cCode, "return ");
+    if (ret) {
+        ret += 7;
+        char* end;
+        double val = strtod(ret, &end);
+        return NUMBER_VAL(val);
+    }
+    char* end;
+    double val = strtod(cCode, &end);
+    return NUMBER_VAL(val);
 }

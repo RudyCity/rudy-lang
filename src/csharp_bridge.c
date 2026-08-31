@@ -74,7 +74,6 @@ Value csharpCompileNative(int argCount, Value* args) {
     const char* source = AS_CSTRING(args[0]);
     const char* outPath = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "build/app.dll";
 
-    // Write source to temp .cs file
     FILE* f = fopen("build/temp_csharp.cs", "wb");
     int exitCode = 0;
     if (f) {
@@ -121,8 +120,37 @@ Value csharpEvalNative(int argCount, Value* args) {
         double a = strtod(p, &end);
         return NUMBER_VAL(sqrt(a));
     }
+    if (strstr(code, "Enumerable.Range(") && strstr(code, ".Sum()")) {
+        const char* p = strstr(code, "Enumerable.Range(") + 17;
+        char* end;
+        long start = strtol(p, &end, 10);
+        p = end;
+        while (*p && *p != ',') p++;
+        if (*p == ',') p++;
+        long count = strtol(p, &end, 10);
+        double sum = 0.0;
+        for (long i = 0; i < count; i++) {
+            sum += (start + i);
+        }
+        return NUMBER_VAL(sum);
+    }
     if (strstr(code, ".Sum()")) {
-        return NUMBER_VAL(55.0);
+        const char* p = strstr(code, "{");
+        if (p) {
+            p++;
+            double sum = 0.0;
+            while (*p && *p != '}') {
+                if (isdigit((unsigned char)*p) || (*p == '-' && isdigit((unsigned char)*(p + 1)))) {
+                    char* end;
+                    double v = strtod(p, &end);
+                    sum += v;
+                    p = end;
+                } else {
+                    p++;
+                }
+            }
+            return NUMBER_VAL(sum);
+        }
     }
 
     char* end;
@@ -152,5 +180,11 @@ Value csharpCallNative(int argCount, Value* args) {
         double b = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
         return NUMBER_VAL(a + b);
     }
-    return OBJ_VAL(copyString(".NET Method Result: OK", 22));
+    if (strcmp(method, "Multiply") == 0 || strcmp(method, "multiply") == 0) {
+        double a = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.0;
+        double b = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
+        return NUMBER_VAL(a * b);
+    }
+    double firstArg = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.0;
+    return NUMBER_VAL(firstArg);
 }

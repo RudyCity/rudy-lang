@@ -131,7 +131,22 @@ Value phpEvalNative(int argCount, Value* args) {
         }
     }
     if (strstr(code, "array_sum(")) {
-        return NUMBER_VAL(15.0);
+        const char* p = strstr(code, "[");
+        double sum = 0.0;
+        if (p) {
+            p++;
+            while (*p && *p != ']') {
+                if (isdigit((unsigned char)*p) || (*p == '-' && isdigit((unsigned char)*(p + 1)))) {
+                    char* end;
+                    double v = strtod(p, &end);
+                    sum += v;
+                    p = end;
+                } else {
+                    p++;
+                }
+            }
+        }
+        return NUMBER_VAL(sum);
     }
     if (strstr(code, "return ")) {
         const char* p = strstr(code, "return ") + 7;
@@ -214,5 +229,6 @@ Value phpCallNative(int argCount, Value* args) {
     if (strcmp(fn, "count") == 0 && argCount >= 2 && IS_LIST(args[1])) {
         return NUMBER_VAL(AS_LIST(args[1])->items.count);
     }
-    return NUMBER_VAL(1.0);
+    double firstArg = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.0;
+    return NUMBER_VAL(firstArg);
 }
