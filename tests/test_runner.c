@@ -1764,13 +1764,20 @@ static void testJsEngineAndJsx(void) {
 }
 
 static void testFlutterBridge(void) {
-    printf("Running Flutter Embedder Bridge test...\n");
+    printf("Running Flutter Embedder Bridge & Dart Integration test...\n");
     const char* code =
         "import flutter\n"
+        "avail = flutter.is_available()\n"
+        "v = flutter.version()\n"
+        "dv = flutter.dart_version()\n"
+        "embedder_loaded = flutter.is_embedder_loaded()\n"
+        "print('Flutter Available:', avail, '| Version:', v, '| Dart:', dv, '| Embedder:', embedder_loaded)\n"
         "eng = flutter.Engine('./my_app')\n"
         "eng.send_message('channel_x', {'key': 'val'})\n"
         "msg = eng.recv_message('channel_x')\n"
-        "print('Flutter engine running:', eng.is_running(), 'msg:', msg)\n";
+        "print('Flutter engine dir:', eng.dir(), 'running:', eng.is_running(), 'msg:', msg)\n"
+        "eng.stop()\n"
+        "print('Flutter engine stopped:', not eng.is_running())\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) {

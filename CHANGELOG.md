@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.33.0] - 2026-08-31
+
+### Added
+- **Real Flutter & Dart Execution Pipeline (`runDartFile`, `runFlutterProject`)** — Replaced mock string scanner with real execution of Dart and Flutter files via system `dart run` / `flutter run` with live I/O streaming, diagnostic instructions, and proper exit code handling.
+- **Dynamic Flutter Engine C-Embedder ABI (`flutter_embedder.h`)** — Added dynamic loading of `flutter_engine.dll` (Windows), `libflutter_engine.so` (Linux), and `FlutterEmbedder.framework` (macOS) with C Embedder structs (`FlutterRendererConfig`, `FlutterProjectArgs`, `FlutterPlatformMessage`) and function pointers (`FlutterEngineRun`, `FlutterEngineShutdown`, `FlutterEngineSendPlatformMessage`).
+- **Flutter & Dart Host Environment Discovery** — Added `flutter.version()`, `flutter.dart_version()`, `flutter.is_embedder_loaded()`, `flutter.run()`, and updated `flutter.is_available()` to dynamically inspect the host environment for Dart/Flutter SDK and C Embedder libraries.
+- **Enhanced `ObjFlutterEngine` Object Model** — Added `engine.pid()`, `engine.dir()`, `engine.stop()`, and real platform message dispatching via `flutterSendPlatformMessage()`.
+
 ## [7.32.0] - 2026-08-31
 
 ### Added

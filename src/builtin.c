@@ -2764,6 +2764,39 @@ static Value flutterIsAvailableNative(int argCount, Value* args) {
     return BOOL_VAL(isFlutterAvailable());
 }
 
+static Value flutterVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* v = getFlutterVersion();
+    return OBJ_VAL(copyString(v, (int)strlen(v)));
+}
+
+static Value flutterDartVersionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    const char* v = getDartVersion();
+    return OBJ_VAL(copyString(v, (int)strlen(v)));
+}
+
+static Value flutterIsEmbedderLoadedNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isFlutterEmbedderLoaded());
+}
+
+static Value flutterRunNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("flutter.run(path) requires a string file or directory path.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    size_t len = strlen(path);
+    if (len >= 5 && strcmp(path + len - 5, ".dart") == 0) {
+        int code = runDartFile(path);
+        return INT_VAL(code);
+    } else {
+        int code = runFlutterProject(path);
+        return INT_VAL(code);
+    }
+}
+
 static Value flutterEngineNative(int argCount, Value* args) {
     ObjString* dir = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString(".", 1);
     return OBJ_VAL(newFlutterEngine(dir));
@@ -4572,6 +4605,10 @@ void registerStandardModules(void) {
     // 22. flutter module
     ObjModule* flutterMod = getOrCreateModule("flutter");
     defineNativeInTable(&flutterMod->globals, "is_available", flutterIsAvailableNative, 0);
+    defineNativeInTable(&flutterMod->globals, "version", flutterVersionNative, 0);
+    defineNativeInTable(&flutterMod->globals, "dart_version", flutterDartVersionNative, 0);
+    defineNativeInTable(&flutterMod->globals, "is_embedder_loaded", flutterIsEmbedderLoadedNative, 0);
+    defineNativeInTable(&flutterMod->globals, "run", flutterRunNative, 1);
     defineNativeInTable(&flutterMod->globals, "Engine", flutterEngineNative, -1);
     defineNativeInTable(&flutterMod->globals, "engine", flutterEngineNative, -1);
 
@@ -6482,6 +6519,10 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         if (strcmp(methodName, "send_message") == 0 || strcmp(methodName, "send") == 0) {
             if (argCount >= 2 && IS_STRING(args[0])) {
                 tableSet(&fe->channels, AS_STRING(args[0]), args[1]);
+                if (IS_STRING(args[1])) {
+                    ObjString* s = AS_STRING(args[1]);
+                    flutterSendPlatformMessage(AS_CSTRING(args[0]), (const uint8_t*)s->chars, (size_t)s->length);
+                }
                 *outResult = BOOL_VAL(true);
                 return true;
             }
@@ -6506,6 +6547,14 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         if (strcmp(methodName, "stop") == 0) {
             fe->isRunning = false;
             *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "pid") == 0) {
+            *outResult = INT_VAL(fe->pid);
+            return true;
+        }
+        if (strcmp(methodName, "project_dir") == 0 || strcmp(methodName, "dir") == 0) {
+            *outResult = OBJ_VAL(fe->projectDir);
             return true;
         }
     }

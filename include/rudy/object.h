@@ -447,7 +447,9 @@ typedef struct {
     Obj obj;
     ObjString* projectDir;
     bool isRunning;
+    int pid;
     Table channels;
+    void* embedderHandle;
 } ObjFlutterEngine;
 
 typedef struct {

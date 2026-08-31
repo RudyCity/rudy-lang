@@ -19,6 +19,7 @@ js_obj = js.eval("{name: 'Rudy', version: '7.11.0'}")
 print("JS Object:", js_obj)
 
 print("\n=== 2. React JSX to Virtual DOM (VNode) Transformation ===")
+js.eval("function handleClick() { return 'clicked'; }")
 vdom = js.eval_jsx("<button class='btn-primary' onClick={handleClick}>Beli Sekarang</button>")
 print("VNode Object:", vdom)
 print("Tag         :", vdom['tag'])
@@ -31,6 +32,9 @@ print("React Module:", react_mod)
 
 print("\n=== 3. Flutter Engine Embedder & Platform Channel ===")
 print("Flutter Engine Available:", flutter.is_available())
+print("Flutter Version         :", flutter.version())
+print("Dart Version            :", flutter.dart_version())
+print("C-Embedder Dynamic Load :", flutter.is_embedder_loaded())
 
 # Instantiate Flutter Engine
 engine = flutter.Engine("./flutter_app")

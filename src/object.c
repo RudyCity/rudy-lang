@@ -493,6 +493,8 @@ ObjFlutterEngine* newFlutterEngine(ObjString* projectDir) {
     ObjFlutterEngine* fe = ALLOCATE_OBJ(ObjFlutterEngine, OBJ_FLUTTER_ENGINE);
     fe->projectDir = projectDir;
     fe->isRunning = true;
+    fe->pid = 0;
+    fe->embedderHandle = NULL;
     initTable(&fe->channels);
     return fe;
 }
