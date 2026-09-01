@@ -5,6 +5,14 @@
 #include "rudy/value.h"
 #include <stdbool.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+typedef SOCKET SocketHandle;
+#else
+typedef int SocketHandle;
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -21,7 +29,7 @@ typedef struct {
     char queryString[512];
     char body[4096];
     int bodyLength;
-    int clientSocket;
+    SocketHandle clientSocket;
 } HttpRequest;
 
 typedef struct {
@@ -31,7 +39,7 @@ typedef struct {
     char body[8192];
     int bodyLength;
     bool isClosed;
-    int clientSocket;
+    SocketHandle clientSocket;
 } HttpResponse;
 
 void initHttpServerSubsystem(void);
@@ -42,6 +50,10 @@ Value createHttpServer(void);
 
 // Core HTTP server execution loop (can be run synchronously or non-blocking)
 int runHttpServer(int port, Value routerDict, int maxRequests);
+
+// Response and JSON utility helpers
+void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body);
+bool extractJsonStringField(const char* json, const char* field, char* outVal, size_t maxLen);
 
 #ifdef __cplusplus
 }

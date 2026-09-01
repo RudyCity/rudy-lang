@@ -111,7 +111,44 @@ export const api = {
     return res.json();
   },
 
-  // 6. JWT Authentication
+  async getDbSchema() {
+    const res = await fetch(`${API_BASE}/api/db/schema`);
+    if (!res.ok) throw new Error('Failed to load DB schema');
+    return res.json();
+  },
+
+  async getDbMigrations() {
+    const res = await fetch(`${API_BASE}/api/db/migrations`);
+    if (!res.ok) throw new Error('Failed to load migrations');
+    return res.json();
+  },
+
+  async runDbMigrations() {
+    const res = await fetch(`${API_BASE}/api/db/migrations/run`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to run migrations');
+    return res.json();
+  },
+
+  async seedDatabase() {
+    const res = await fetch(`${API_BASE}/api/db/seed`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to seed database');
+    return res.json();
+  },
+
+  // 6. Blob Storage & Media
+  async getStorageFiles() {
+    const res = await fetch(`${API_BASE}/api/storage/files`);
+    if (!res.ok) throw new Error('Failed to load files');
+    return res.json();
+  },
+
+  // 7. JWT Authentication
   async login(username, password) {
     const res = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST',
@@ -133,7 +170,7 @@ export const api = {
     return res.json();
   },
 
-  // 7. Live In-Browser Rudy Code Execution (with STDOUT capture)
+  // 8. Live In-Browser Rudy Code Execution (with STDOUT capture)
   async evalCode(code) {
     const res = await fetch(`${API_BASE}/api/eval`, {
       method: 'POST',
@@ -157,6 +194,11 @@ export const {
   querySql,
   executeNoSql,
   getDbStats,
+  getDbSchema,
+  getDbMigrations,
+  runDbMigrations,
+  seedDatabase,
+  getStorageFiles,
   login,
   getMe,
   evalCode,

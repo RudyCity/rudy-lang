@@ -3875,13 +3875,15 @@ static void testPythonCliFlags(void) {
 }
 
 static void testDatabaseSuite(void) {
-    printf("Running SQL & NoSQL Database Engine Suite (PostgreSQL, MySQL, Redis, MongoDB) test...\n");
+    printf("Running SQL & NoSQL Database Engine Suite (PostgreSQL, MySQL, Redis, MongoDB, Cassandra, Neo4j) test...\n");
     const char* code =
         "import postgres\n"
         "import pg\n"
         "import mysql\n"
         "import redis\n"
         "import mongo\n"
+        "import cassandra\n"
+        "import neo4j\n"
         "\n"
         "# 1. PostgreSQL\n"
         "pg_conn = postgres.connect('postgresql://localhost:5432/appdb')\n"
@@ -3907,7 +3909,17 @@ static void testDatabaseSuite(void) {
         "db = client.get_database('main_db')\n"
         "col = db.get_collection('users')\n"
         "docs = col.find()\n"
-        "print('Mongo Docs Count:', len(docs))\n";
+        "print('Mongo Docs Count:', len(docs))\n"
+        "\n"
+        "# 5. Cassandra CQL\n"
+        "cass = cassandra.connect()\n"
+        "cql_res = cass.execute_cql('SELECT * FROM events')\n"
+        "print('Cassandra Status:', cql_res['status'])\n"
+        "\n"
+        "# 6. Neo4j Graph Database\n"
+        "graph = neo4j.connect()\n"
+        "cypher_res = graph.run_cypher('MATCH (n) RETURN n')\n"
+        "print('Neo4j Status:', cypher_res['status'])\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

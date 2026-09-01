@@ -5,6 +5,7 @@ import Dashboard from './components/Dashboard';
 import TaskManager from './components/TaskManager';
 import WorkerPool from './components/WorkerPool';
 import DatabaseStudio from './components/DatabaseStudio';
+import StorageManager from './components/StorageManager';
 import CodePlayground from './components/CodePlayground';
 import ApiExplorer from './components/ApiExplorer';
 import ArchitectureView from './components/ArchitectureView';
@@ -51,6 +52,7 @@ function MainApp() {
         {activeTab === 'dashboard' && <Dashboard metrics={metrics} health={health} />}
         {activeTab === 'tasks' && <TaskManager />}
         {activeTab === 'database' && <DatabaseStudio />}
+        {activeTab === 'storage' && <StorageManager />}
         {activeTab === 'workers' && <WorkerPool />}
         {activeTab === 'playground' && <CodePlayground />}
         {activeTab === 'api' && <ApiExplorer />}

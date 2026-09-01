@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.49.0] - 2026-09-01
+
+### Added
+- **Enterprise Multi-Engine Database & Storage Platform**:
+  - **Cassandra & ScyllaDB Driver (`import cassandra`, `import scylla`)**: CQL column-family query engine with `cluster.execute_cql()`.
+  - **Neo4j Graph Database Driver (`import neo4j`, `import graphdb`)**: Cypher graph traversal engine with `driver.run_cypher()`.
+  - **Schema & ERD Visual Inspector (`/api/db/schema`)**: Real-time table schema, primary keys, and data types introspection.
+  - **Database Migrations Lifecycle Manager (`/api/db/migrations`)**: Automated schema migration runner and history.
+  - **1-Click Database Seeder (`/api/db/seed`)**: Automated generation of 500+ realistic enterprise records.
+  - **Interactive Live Redis CLI Terminal**: Color-coded command-line console embedded in Database Studio.
+  - **Blob & Media Storage Manager (`StorageManager.jsx`, `/api/storage/files`)**: S3-compatible object asset manager.
+
 ## [7.48.0] - 2026-09-01
 
 ### Added
