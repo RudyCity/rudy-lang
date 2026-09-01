@@ -29,6 +29,12 @@ InterpretResult run(void) {
                 *vm.stackTop++ = READ_CONSTANT();
                 break;
             }
+            case OP_CONSTANT_16: {
+                uint16_t constIdx = (uint16_t)(READ_BYTE() << 8);
+                constIdx |= READ_BYTE();
+                *vm.stackTop++ = frame->closure->function->chunk.constants.values[constIdx];
+                break;
+            }
             case OP_NONE:  *vm.stackTop++ = NONE_VAL; break;
             case OP_TRUE:  *vm.stackTop++ = BOOL_VAL(true); break;
             case OP_FALSE: *vm.stackTop++ = BOOL_VAL(false); break;

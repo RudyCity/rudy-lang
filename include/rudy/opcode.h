@@ -138,6 +138,7 @@ typedef enum {
     OP_SAFE_GET_PROPERTY,
     OP_ENUM_DEF,
     OP_NOP,
+    OP_CONSTANT_16,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

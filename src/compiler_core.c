@@ -113,7 +113,7 @@ void emitReturn(void) {
 uint8_t makeConstant(Value value) {
     int constant = addConstant(currentChunk(), value);
     if (constant > UINT8_MAX) {
-        error("Too many constants in one chunk.");
+        error("Too many constants in one chunk for 8-bit instruction.");
         return 0;
     }
 
@@ -121,7 +121,16 @@ uint8_t makeConstant(Value value) {
 }
 
 void emitConstant(Value value) {
-    emitBytes(OP_CONSTANT, makeConstant(value));
+    int constant = addConstant(currentChunk(), value);
+    if (constant <= UINT8_MAX) {
+        emitBytes(OP_CONSTANT, (uint8_t)constant);
+    } else if (constant <= UINT16_MAX) {
+        emitByte(OP_CONSTANT_16);
+        emitByte((uint8_t)((constant >> 8) & 0xff));
+        emitByte((uint8_t)(constant & 0xff));
+    } else {
+        error("Too many constants in one chunk (exceeded 65535 limit).");
+    }
 }
 
 void initCompiler(Compiler* compiler, FunctionType type) {
