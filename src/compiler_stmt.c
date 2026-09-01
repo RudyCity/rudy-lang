@@ -9,6 +9,8 @@ static void expressionStatement(void) {
         currentChunk()->code[currentChunk()->count - 2] = OP_SET_LOCAL_POP;
     } else if (current->lastOp == OP_SET_INDEX && currentChunk()->count > 0 && currentChunk()->code[currentChunk()->count - 1] == OP_SET_INDEX) {
         currentChunk()->code[currentChunk()->count - 1] = OP_SET_INDEX_POP;
+    } else if (current->lastOp == OP_INCR_LOCAL || current->lastOp == OP_DECR_LOCAL) {
+        // In-place local operation: no value on stack
     } else {
         emitByte(OP_POP);
     }
@@ -240,11 +242,47 @@ static void forStatement(void) {
     endScope();
 }
 
+static int emitConditionJump(void) {
+    if (!current->hasLogicalOp && currentChunk()->count > 0) {
+        uint8_t lastByte = currentChunk()->code[currentChunk()->count - 1];
+        if (lastByte == OP_GREATER) {
+            currentChunk()->code[currentChunk()->count - 1] = OP_JUMP_IF_NOT_GREATER;
+            emitByte(0xff);
+            emitByte(0xff);
+            return currentChunk()->count - 2;
+        } else if (lastByte == OP_LESS) {
+            currentChunk()->code[currentChunk()->count - 1] = OP_JUMP_IF_NOT_LESS;
+            emitByte(0xff);
+            emitByte(0xff);
+            return currentChunk()->count - 2;
+        } else if (lastByte == OP_EQUAL) {
+            currentChunk()->code[currentChunk()->count - 1] = OP_JUMP_IF_NOT_EQUAL;
+            emitByte(0xff);
+            emitByte(0xff);
+            return currentChunk()->count - 2;
+        } else if (lastByte == OP_GREATER_EQUAL) {
+            currentChunk()->code[currentChunk()->count - 1] = OP_JUMP_IF_NOT_GREATER_EQUAL;
+            emitByte(0xff);
+            emitByte(0xff);
+            return currentChunk()->count - 2;
+        } else if (lastByte == OP_LESS_EQUAL) {
+            currentChunk()->code[currentChunk()->count - 1] = OP_JUMP_IF_NOT_LESS_EQUAL;
+            emitByte(0xff);
+            emitByte(0xff);
+            return currentChunk()->count - 2;
+        }
+    }
+    return emitJump(OP_POP_JUMP_IF_FALSE);
+}
+
 static void ifStatement(void) {
+    bool prevLogical = current->hasLogicalOp;
+    current->hasLogicalOp = false;
     expression();
     consume(TOKEN_COLON, "Expected ':' after if condition.");
 
-    int thenJump = emitJump(OP_POP_JUMP_IF_FALSE);
+    int thenJump = emitConditionJump();
+    current->hasLogicalOp = prevLogical;
 
     block();
 
@@ -255,10 +293,13 @@ static void ifStatement(void) {
     patchJump(thenJump);
 
     while (match(TOKEN_ELIF)) {
+        prevLogical = current->hasLogicalOp;
+        current->hasLogicalOp = false;
         expression();
         consume(TOKEN_COLON, "Expected ':' after elif condition.");
 
-        int elifJump = emitJump(OP_POP_JUMP_IF_FALSE);
+        int elifJump = emitConditionJump();
+        current->hasLogicalOp = prevLogical;
 
         block();
 

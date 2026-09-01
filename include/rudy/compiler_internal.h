@@ -91,6 +91,7 @@ typedef struct Compiler {
     Loop* currentLoop;
     ClassCompiler* currentClass;
     uint8_t lastOp;
+    bool hasLogicalOp;
 } Compiler;
 
 extern Parser parser;

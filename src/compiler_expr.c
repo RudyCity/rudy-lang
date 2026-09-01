@@ -637,6 +637,27 @@ void namedVariable(Token name, bool canAssign) {
 
     if (canAssign && match(TOKEN_EQUAL)) {
         expression();
+        Chunk* chunk = currentChunk();
+        if (getOp == OP_GET_LOCAL && chunk->count >= 2 &&
+            chunk->code[chunk->count - 1] == OP_ADD_INT_1 &&
+            ((arg <= 7 && chunk->code[chunk->count - 2] == OP_GET_LOCAL_0 + arg) ||
+             (chunk->count >= 3 && chunk->code[chunk->count - 3] == OP_GET_LOCAL && chunk->code[chunk->count - 2] == (uint8_t)arg))) {
+            if (arg <= 7) chunk->count -= 2;
+            else chunk->count -= 3;
+            emitBytes(OP_INCR_LOCAL, (uint8_t)arg);
+            current->lastOp = OP_INCR_LOCAL;
+            return;
+        }
+        if (getOp == OP_GET_LOCAL && chunk->count >= 2 &&
+            chunk->code[chunk->count - 1] == OP_SUB_INT_1 &&
+            ((arg <= 7 && chunk->code[chunk->count - 2] == OP_GET_LOCAL_0 + arg) ||
+             (chunk->count >= 3 && chunk->code[chunk->count - 3] == OP_GET_LOCAL && chunk->code[chunk->count - 2] == (uint8_t)arg))) {
+            if (arg <= 7) chunk->count -= 2;
+            else chunk->count -= 3;
+            emitBytes(OP_DECR_LOCAL, (uint8_t)arg);
+            current->lastOp = OP_DECR_LOCAL;
+            return;
+        }
         if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
             current->lastOp = (uint8_t)(OP_SET_LOCAL_0 + arg);
@@ -648,6 +669,7 @@ void namedVariable(Token name, bool canAssign) {
         if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
             emitBytes(OP_INCR_LOCAL, (uint8_t)arg);
+            current->lastOp = OP_INCR_LOCAL;
         } else {
             if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
                 emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
@@ -666,6 +688,7 @@ void namedVariable(Token name, bool canAssign) {
         if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
             emitBytes(OP_DECR_LOCAL, (uint8_t)arg);
+            current->lastOp = OP_DECR_LOCAL;
         } else {
             if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
                 emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
@@ -778,6 +801,7 @@ static void unary(bool canAssign) {
 
 static void and_(bool canAssign) {
     (void)canAssign;
+    current->hasLogicalOp = true;
     int endJump = emitJump(OP_JUMP_IF_FALSE);
 
     emitByte(OP_POP);
@@ -788,6 +812,7 @@ static void and_(bool canAssign) {
 
 static void or_(bool canAssign) {
     (void)canAssign;
+    current->hasLogicalOp = true;
     int elseJump = emitJump(OP_JUMP_IF_TRUE);
 
     emitByte(OP_POP);

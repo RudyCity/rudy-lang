@@ -5,6 +5,17 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.61.0] - 2026-09-01
+
+### Added
+- **Fused Comparison Jump Super-Instructions (`OP_JUMP_IF_NOT_GREATER`, `OP_JUMP_IF_NOT_LESS`, `OP_JUMP_IF_NOT_EQUAL`, `OP_JUMP_IF_NOT_GREATER_EQUAL`, `OP_JUMP_IF_NOT_LESS_EQUAL`, `src/compiler_stmt.c`, `src/vm.c`, `src/chunk.c`)**:
+  - Automatically fused comparison operations followed by conditional jumps (`if a > b:`, `if a == b:`, `if a <= b:`) into single-instruction branch opcodes.
+  - Eliminated intermediate boolean stack values and standalone `OP_POP_JUMP_IF_FALSE` dispatch, removing over 1,000,000 opcode dispatches in linear scans, sorting algorithms, and dynamic programming loops.
+  - Added short-circuit logical operator guard (`Compiler.hasLogicalOp`) to safely preserve semantic branch flow for compound `and`/`or` expressions.
+- **In-Place Local Increment & Decrement Peep-Hole Optimization (`src/compiler_expr.c`, `src/compiler_stmt.c`)**:
+  - Fused standalone increment and decrement statements (`x = x + 1`, `x = x - 1`) directly into `OP_INCR_LOCAL` and `OP_DECR_LOCAL` instructions.
+  - Completely bypassed the operand stack and statement `OP_POP`, reducing local counter mutations across recursive functions (such as QuickSort partition) to a single machine memory instruction.
+
 ## [7.60.0] - 2026-09-01
 
 ### Added

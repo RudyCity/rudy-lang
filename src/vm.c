@@ -403,6 +403,38 @@ InterpretResult run(void) {
                 }
                 break;
             }
+#define FUSED_JUMP_OP(op, cond, numCond) \
+            case op: { \
+                uint16_t offset = READ_SHORT(); \
+                Value b = *(--vm.stackTop); \
+                Value a = *(--vm.stackTop); \
+                if (a.type == VAL_INT && b.type == VAL_INT) { \
+                    if (cond) frame->ip += offset; \
+                } else if (IS_NUMBER(a) && IS_NUMBER(b)) { \
+                    if (numCond) frame->ip += offset; \
+                } else if (!valuesEqual(a, b)) { \
+                    frame->ip += offset; \
+                } \
+                break; \
+            }
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_GREATER, a.as.integer <= b.as.integer, AS_NUMBER(a) <= AS_NUMBER(b))
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_LESS, a.as.integer >= b.as.integer, AS_NUMBER(a) >= AS_NUMBER(b))
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_GREATER_EQUAL, a.as.integer < b.as.integer, AS_NUMBER(a) < AS_NUMBER(b))
+            FUSED_JUMP_OP(OP_JUMP_IF_NOT_LESS_EQUAL, a.as.integer > b.as.integer, AS_NUMBER(a) > AS_NUMBER(b))
+#undef FUSED_JUMP_OP
+            case OP_JUMP_IF_NOT_EQUAL: {
+                uint16_t offset = READ_SHORT();
+                Value b = *(--vm.stackTop);
+                Value a = *(--vm.stackTop);
+                if (a.type == VAL_INT && b.type == VAL_INT) {
+                    if (a.as.integer != b.as.integer) frame->ip += offset;
+                } else if (a.type == VAL_BOOL && b.type == VAL_BOOL) {
+                    if (a.as.boolean != b.as.boolean) frame->ip += offset;
+                } else if (!(a.type == VAL_OBJ && b.type == VAL_OBJ && a.as.obj == b.as.obj) && !valuesEqual(a, b)) {
+                    frame->ip += offset;
+                }
+                break;
+            }
             case OP_JUMP_IF_TRUE: {
                 uint16_t offset = READ_SHORT();
                 Value top = vm.stackTop[-1];

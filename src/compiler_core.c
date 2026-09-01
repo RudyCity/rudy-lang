@@ -133,6 +133,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->currentLoop = NULL;
     compiler->currentClass = currentClass;
     compiler->lastOp = 0;
+    compiler->hasLogicalOp = false;
     compiler->function = newFunction();
     current = compiler;
 
