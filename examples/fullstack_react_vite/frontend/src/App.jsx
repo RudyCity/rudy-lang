@@ -40,7 +40,7 @@ function MainApp() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-cyan-500 selection:text-white">
+    <div className="min-h-[100dvh] bg-zinc-950 text-zinc-100 flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
       {/* Top Navigation */}
       <Navbar
         activeTab={activeTab}
@@ -67,10 +67,10 @@ function MainApp() {
       <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
 
       {/* Footer */}
-      <footer className="border-t border-slate-850 bg-slate-950 py-6 text-center text-xs text-slate-500 font-mono">
+      <footer className="border-t border-zinc-900 bg-zinc-950 py-6 text-center text-xs text-zinc-500 font-mono">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>RudyLang Universal Platform — Native ANSI C11 Runtime</span>
-          <span>React 18 + Vite 6 + Tailwind CSS SPA</span>
+          <span>React 18 + Vite 6 + Tailwind CSS</span>
         </div>
       </footer>
     </div>
