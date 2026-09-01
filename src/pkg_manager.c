@@ -43,8 +43,60 @@ int pkgInstall(const char* pkgName) {
         return 0;
     }
 
-    if (strncmp(pkgName, "npm:", 4) == 0) {
-        return bunInstall(pkgName + 4);
+    // 1. Node.js / NPM Packages
+    if (strncmp(pkgName, "npm:", 4) == 0 || strncmp(pkgName, "js:", 3) == 0) {
+        const char* actual = (strncmp(pkgName, "npm:", 4) == 0) ? (pkgName + 4) : (pkgName + 3);
+        printf("[RUDY PKG] Installing Node.js / NPM package '%s'...\n", actual);
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "npm install %s", actual);
+        int r = system(cmd);
+        if (r != 0) return bunInstall(actual);
+        return r;
+    }
+
+    // 2. Python Packages (pip)
+    if (strncmp(pkgName, "pip:", 4) == 0 || strncmp(pkgName, "py:", 3) == 0 || strncmp(pkgName, "python:", 7) == 0) {
+        const char* actual = strchr(pkgName, ':') + 1;
+        printf("[RUDY PKG] Installing Python package '%s' via pip...\n", actual);
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "pip install %s", actual);
+        return system(cmd);
+    }
+
+    // 3. Go Modules
+    if (strncmp(pkgName, "go:", 3) == 0) {
+        const char* actual = pkgName + 3;
+        printf("[RUDY PKG] Fetching Go module '%s' via go get...\n", actual);
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "go get %s", actual);
+        return system(cmd);
+    }
+
+    // 4. Rust Crates (Cargo)
+    if (strncmp(pkgName, "cargo:", 6) == 0 || strncmp(pkgName, "rust:", 5) == 0) {
+        const char* actual = strchr(pkgName, ':') + 1;
+        printf("[RUDY PKG] Adding Rust crate '%s' via cargo...\n", actual);
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "cargo add %s", actual);
+        return system(cmd);
+    }
+
+    // 5. PHP Composer Packages
+    if (strncmp(pkgName, "composer:", 9) == 0 || strncmp(pkgName, "php:", 4) == 0) {
+        const char* actual = strchr(pkgName, ':') + 1;
+        printf("[RUDY PKG] Requiring PHP package '%s' via composer...\n", actual);
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "composer require %s", actual);
+        return system(cmd);
+    }
+
+    // 6. Ruby Gems
+    if (strncmp(pkgName, "gem:", 4) == 0 || strncmp(pkgName, "ruby:", 5) == 0) {
+        const char* actual = strchr(pkgName, ':') + 1;
+        printf("[RUDY PKG] Installing Ruby gem '%s' via gem...\n", actual);
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "gem install %s", actual);
+        return system(cmd);
     }
 
 #ifdef _WIN32
