@@ -236,7 +236,15 @@ void printObject(Value value) {
     }
 }
 
+#define MAX_PRINT_DEPTH 64
+
 char* objectToStringAlloc(Value value) {
+    static int printDepth = 0;
+    if (printDepth > MAX_PRINT_DEPTH) {
+        char* str = (char*)malloc(16);
+        if (str) strcpy(str, "[...]");
+        return str;
+    }
     switch (OBJ_TYPE(value)) {
         case OBJ_STRING: {
             ObjString* s = AS_STRING(value);
@@ -253,6 +261,7 @@ char* objectToStringAlloc(Value value) {
             buffer[1] = '\0';
             size_t len = 1;
 
+            printDepth++;
             for (int i = 0; i < list->items.count; i++) {
                 char* elemStr = valueToStringAlloc(list->items.values[i]);
                 bool isStr = IS_STRING(list->items.values[i]);
@@ -271,6 +280,7 @@ char* objectToStringAlloc(Value value) {
                 }
                 free(elemStr);
             }
+            printDepth--;
             sprintf(buffer + len, "]");
             return buffer;
         }
@@ -283,6 +293,7 @@ char* objectToStringAlloc(Value value) {
             size_t len = 1;
             int printed = 0;
 
+            printDepth++;
             for (int i = 0; i < dict->capacity; i++) {
                 if (dict->entries[i].isOccupied) {
                     char* kStr = valueToStringAlloc(dict->entries[i].key);
@@ -307,6 +318,7 @@ char* objectToStringAlloc(Value value) {
                     free(vStr);
                 }
             }
+            printDepth--;
             sprintf(buffer + len, "}");
             return buffer;
         }

@@ -10,8 +10,14 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 return false;
             }
             fseek(file->handle, 0L, SEEK_END);
-            size_t size = ftell(file->handle);
+            long rawSize = ftell(file->handle);
             rewind(file->handle);
+
+            if (rawSize < 0) {
+                runtimeError("Cannot determine file size for read.");
+                return false;
+            }
+            size_t size = (size_t)rawSize;
 
             char* buffer = ALLOCATE(char, size + 1);
             size_t readCount = fread(buffer, sizeof(char), size, file->handle);

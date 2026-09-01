@@ -163,6 +163,7 @@ bool vmExecuteSetIndex(void) {
         int64_t index = AS_INT(indexVal);
         if ((uint64_t)index < (uint64_t)list->items.count) {
             list->items.values[index] = value;
+            gcWriteBarrier((Obj*)list, value);
             vm.stackTop -= 3;
             push(value);
             return true;
@@ -173,6 +174,7 @@ bool vmExecuteSetIndex(void) {
             return false;
         }
         list->items.values[index] = value;
+        gcWriteBarrier((Obj*)list, value);
         vm.stackTop -= 3;
         push(value);
         return true;

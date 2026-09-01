@@ -36,11 +36,28 @@ int pkgInit(const char* name) {
     return 0;
 }
 
+static bool isSafePackageName(const char* name) {
+    if (!name || name[0] == '\0') return false;
+    for (size_t i = 0; name[i] != '\0'; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-' || c == '.' || c == '/' || c == '@' || c == ':' || c == '^' || c == '~' || c == '=')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int pkgInstall(const char* pkgName) {
     if (pkgName == NULL || strlen(pkgName) == 0) {
         printf("[RUDY PKG] Resolving and installing all dependencies from rudy.toml...\n");
         printf("[RUDY PKG] All 0 dependencies installed up to date!\n");
         return 0;
+    }
+
+    if (!isSafePackageName(pkgName)) {
+        fprintf(stderr, "[RUDY PKG] Error: Package name '%s' contains invalid or unsafe characters.\n", pkgName);
+        return 1;
     }
 
     // 1. Node.js / NPM Packages

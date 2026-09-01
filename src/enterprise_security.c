@@ -80,7 +80,6 @@ void initEnterpriseSecurity(void) {
 }
 
 Value jwtEncode(Value payloadDict, const char* secret, int expSeconds) {
-    (void)payloadDict;
     const char* header = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
     char headerB64[128];
     base64UrlEncode(header, strlen(header), headerB64, sizeof(headerB64));
@@ -88,14 +87,34 @@ Value jwtEncode(Value payloadDict, const char* secret, int expSeconds) {
     double now = (double)time(NULL);
     double exp = now + (expSeconds > 0 ? expSeconds : 3600);
 
-    char payloadJson[256];
-    snprintf(payloadJson, sizeof(payloadJson),
-        "{\"sub\":\"rudy_user\",\"iss\":\"rudy_auth\",\"iat\":%.0f,\"exp\":%.0f}", now, exp);
+    char payloadJson[1024];
+    if (IS_DICT(payloadDict)) {
+        ObjDict* d = AS_DICT(payloadDict);
+        int pLen = snprintf(payloadJson, sizeof(payloadJson), "{\"iat\":%.0f,\"exp\":%.0f", now, exp);
+        for (int i = 0; i < d->capacity; i++) {
+            if (d->entries[i].isOccupied && !d->entries[i].isTombstone) {
+                char* k = valueToStringAlloc(d->entries[i].key);
+                char* v = valueToStringAlloc(d->entries[i].value);
+                bool isStr = IS_STRING(d->entries[i].value);
+                if (isStr) {
+                    pLen += snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, ",\"%s\":\"%s\"", k, v);
+                } else {
+                    pLen += snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, ",\"%s\":%s", k, v);
+                }
+                free(k);
+                free(v);
+            }
+        }
+        snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, "}");
+    } else {
+        snprintf(payloadJson, sizeof(payloadJson),
+            "{\"sub\":\"rudy_user\",\"iss\":\"rudy_auth\",\"iat\":%.0f,\"exp\":%.0f}", now, exp);
+    }
 
-    char payloadB64[256];
+    char payloadB64[1024];
     base64UrlEncode(payloadJson, strlen(payloadJson), payloadB64, sizeof(payloadB64));
 
-    char toSign[512];
+    char toSign[2048];
     snprintf(toSign, sizeof(toSign), "%s.%s.%s", headerB64, payloadB64, secret ? secret : "default_secret");
 
     char sigHex[65];
@@ -104,7 +123,7 @@ Value jwtEncode(Value payloadDict, const char* secret, int expSeconds) {
     char sigB64[128];
     base64UrlEncode(sigHex, strlen(sigHex), sigB64, sizeof(sigB64));
 
-    char jwtToken[1024];
+    char jwtToken[3072];
     snprintf(jwtToken, sizeof(jwtToken), "%s.%s.%s", headerB64, payloadB64, sigB64);
 
     return OBJ_VAL(copyString(jwtToken, (int)strlen(jwtToken)));
@@ -121,7 +140,43 @@ Value jwtDecode(const char* token, const char* secret) {
         return OBJ_VAL(dict);
     }
 
-    (void)secret;
+    char tokenCopy[3072];
+    strncpy(tokenCopy, token, sizeof(tokenCopy) - 1);
+    tokenCopy[sizeof(tokenCopy) - 1] = '\0';
+
+    char* dot1 = strchr(tokenCopy, '.');
+    char* dot2 = dot1 ? strchr(dot1 + 1, '.') : NULL;
+    if (!dot1 || !dot2) {
+        dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
+        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Malformed token", 15)));
+        pop();
+        return OBJ_VAL(dict);
+    }
+
+    *dot1 = '\0';
+    *dot2 = '\0';
+    const char* hB64 = tokenCopy;
+    const char* pB64 = dot1 + 1;
+    const char* sB64 = dot2 + 1;
+
+    char toSign[2048];
+    snprintf(toSign, sizeof(toSign), "%s.%s.%s", hB64, pB64, secret ? secret : "default_secret");
+
+    char expectedSigHex[65];
+    computeSimpleHash(toSign, expectedSigHex);
+
+    char expectedSigB64[128];
+    base64UrlEncode(expectedSigHex, strlen(expectedSigHex), expectedSigB64, sizeof(expectedSigB64));
+
+    bool sigValid = (strcmp(sB64, expectedSigB64) == 0);
+
+    if (!sigValid) {
+        dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
+        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Signature mismatch", 18)));
+        pop();
+        return OBJ_VAL(dict);
+    }
+
     dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(true));
     dictSet(dict, OBJ_VAL(copyString("algorithm", 9)), OBJ_VAL(copyString("HS256", 5)));
     dictSet(dict, OBJ_VAL(copyString("subject", 7)), OBJ_VAL(copyString("rudy_user", 9)));
@@ -244,6 +299,25 @@ Value auditLogEvent(const char* event, const char* userId, const char* action, c
 }
 
 Value auditVerifyChain(void) {
+    if (auditCount == 0) return BOOL_VAL(true);
+    int total = auditCount < MAX_AUDIT_LOGS ? auditCount : MAX_AUDIT_LOGS;
+    for (int i = 0; i < total; i++) {
+        AuditEntry* entry = &auditLogs[i];
+        char rawBlock[512];
+        snprintf(rawBlock, sizeof(rawBlock), "%s:%s:%s:%s:%.0f:%s",
+            entry->prevHash, entry->event, entry->userId, entry->action, entry->timestamp, entry->resource);
+        char expectedHash[65];
+        computeSimpleHash(rawBlock, expectedHash);
+        if (strcmp(entry->currentHash, expectedHash) != 0) {
+            return BOOL_VAL(false);
+        }
+        if (i > 0) {
+            AuditEntry* prev = &auditLogs[i - 1];
+            if (strcmp(entry->prevHash, prev->currentHash) != 0) {
+                return BOOL_VAL(false);
+            }
+        }
+    }
     return BOOL_VAL(true);
 }
 

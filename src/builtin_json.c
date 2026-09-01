@@ -41,7 +41,13 @@ static void fastJsonAppendChar(FastJsonBuffer* b, char c) {
     }
 }
 
-static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
+#define MAX_JSON_DEPTH 64
+
+static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
+    if (depth > MAX_JSON_DEPTH) {
+        fastJsonAppend(b, "\"[Truncated]\"", 13);
+        return;
+    }
     if (IS_NONE(val)) {
         fastJsonAppend(b, "null", 4);
     } else if (IS_BOOL(val)) {
@@ -91,7 +97,7 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
         fastJsonAppendChar(b, '[');
         for (int i = 0; i < list->items.count; i++) {
             if (i > 0) fastJsonAppend(b, ", ", 2);
-            jsonStringifyRecursive(b, list->items.values[i]);
+            jsonStringifyRecursive(b, list->items.values[i], depth + 1);
         }
         fastJsonAppendChar(b, ']');
     } else if (IS_DICT(val)) {
@@ -103,7 +109,7 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
                 if (printed > 0) fastJsonAppend(b, ", ", 2);
                 Value k = dict->entries[i].key;
                 if (IS_STRING(k)) {
-                    jsonStringifyRecursive(b, k);
+                    jsonStringifyRecursive(b, k, depth + 1);
                 } else {
                     fastJsonAppendChar(b, '"');
                     char* kStr = valueToStringAlloc(k);
@@ -114,7 +120,7 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
                     fastJsonAppendChar(b, '"');
                 }
                 fastJsonAppend(b, ": ", 2);
-                jsonStringifyRecursive(b, dict->entries[i].value);
+                jsonStringifyRecursive(b, dict->entries[i].value, depth + 1);
                 printed++;
             }
         }
@@ -127,7 +133,7 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
 static char* jsonStringifyValueAlloc(Value val) {
     FastJsonBuffer b;
     fastJsonInit(&b, 256);
-    jsonStringifyRecursive(&b, val);
+    jsonStringifyRecursive(&b, val, 0);
     return b.data;
 }
 
@@ -135,7 +141,7 @@ static Value jsonDumps(int argc, Value* args) {
     if (argc < 1) return NONE_VAL;
     FastJsonBuffer b;
     fastJsonInit(&b, 256);
-    jsonStringifyRecursive(&b, args[0]);
+    jsonStringifyRecursive(&b, args[0], 0);
     if (b.data == NULL) {
         return OBJ_VAL(copyString("null", 4));
     }

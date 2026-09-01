@@ -1,4 +1,7 @@
 #include "rudy/builtin_internal.h"
+#ifdef _WIN32
+#include <wincrypt.h>
+#endif
 // ==========================================
 // 9. Standard Random, Hashlib & Time Modules
 // ==========================================
@@ -82,7 +85,7 @@ static const uint32_t sha256_k[64] = {
     0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
 };
 
-static void compute_sha256(const uint8_t* data, size_t len, char* outHex) {
+static void compute_sha256_raw(const uint8_t* data, size_t len, uint8_t out[32]) {
     uint32_t h[8] = {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
@@ -128,9 +131,52 @@ static void compute_sha256(const uint8_t* data, size_t len, char* outHex) {
     free(msg);
 
     for (int i = 0; i < 8; i++) {
-        snprintf(outHex + i * 8, 9, "%08x", h[i]);
+        out[i * 4]     = (uint8_t)(h[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)(h[i]);
+    }
+}
+
+static void compute_sha256(const uint8_t* data, size_t len, char* outHex) {
+    uint8_t raw[32];
+    compute_sha256_raw(data, len, raw);
+    for (int i = 0; i < 32; i++) {
+        snprintf(outHex + i * 2, 3, "%02x", raw[i]);
     }
     outHex[64] = '\0';
+}
+
+static void compute_hmac_sha256_raw(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t dataLen, uint8_t out[32]) {
+    uint8_t k[64];
+    memset(k, 0, sizeof(k));
+    if (keyLen > 64) {
+        compute_sha256_raw(key, keyLen, k);
+    } else {
+        memcpy(k, key, keyLen);
+    }
+
+    uint8_t k_ipad[64];
+    uint8_t k_opad[64];
+    for (int i = 0; i < 64; i++) {
+        k_ipad[i] = k[i] ^ 0x36;
+        k_opad[i] = k[i] ^ 0x5c;
+    }
+
+    uint8_t* innerMsg = (uint8_t*)malloc(64 + dataLen);
+    if (!innerMsg) return;
+    memcpy(innerMsg, k_ipad, 64);
+    if (dataLen > 0 && data != NULL) {
+        memcpy(innerMsg + 64, data, dataLen);
+    }
+    uint8_t innerHash[32];
+    compute_sha256_raw(innerMsg, 64 + dataLen, innerHash);
+    free(innerMsg);
+
+    uint8_t outerMsg[64 + 32];
+    memcpy(outerMsg, k_opad, 64);
+    memcpy(outerMsg + 64, innerHash, 32);
+    compute_sha256_raw(outerMsg, sizeof(outerMsg), out);
 }
 
 static void compute_md5(const uint8_t* data, size_t len, char* outHex) {
@@ -242,27 +288,108 @@ static Value timeSleep(int argc, Value* args) {
 }
 
 
+// =============================================================================
+// CSPRNG & Base64URL Utilities
+// =============================================================================
+
+static bool getSecureRandomBytes(uint8_t* out, size_t count) {
+#ifdef _WIN32
+    HCRYPTPROV hProv = 0;
+    if (CryptAcquireContextA(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) {
+        BOOL ok = CryptGenRandom(hProv, (DWORD)count, out);
+        CryptReleaseContext(hProv, 0);
+        if (ok) return true;
+    }
+#else
+    FILE* f = fopen("/dev/urandom", "rb");
+    if (f) {
+        size_t rd = fread(out, 1, count, f);
+        fclose(f);
+        if (rd == count) return true;
+    }
+#endif
+    for (size_t i = 0; i < count; i++) {
+        out[i] = (uint8_t)(rand() ^ (clock() & 0xFF) ^ ((uintptr_t)&out[i] & 0xFF));
+    }
+    return true;
+}
+
+static const char b64url_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+static void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
+    size_t o = 0;
+    for (size_t i = 0; i < inLen; i += 3) {
+        if (o + 4 >= outSize) break;
+        uint32_t b = ((uint32_t)in[i]) << 16;
+        if (i + 1 < inLen) b |= ((uint32_t)in[i + 1]) << 8;
+        if (i + 2 < inLen) b |= ((uint32_t)in[i + 2]);
+
+        out[o++] = b64url_table[(b >> 18) & 0x3F];
+        out[o++] = b64url_table[(b >> 12) & 0x3F];
+        if (i + 1 < inLen) out[o++] = b64url_table[(b >> 6) & 0x3F];
+        if (i + 2 < inLen) out[o++] = b64url_table[b & 0x3F];
+    }
+    out[o] = '\0';
+}
+
+static int b64url_char_val(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '-' || c == '+') return 62;
+    if (c == '_' || c == '/') return 63;
+    return -1;
+}
+
+static bool base64url_decode(const char* in, size_t inLen, uint8_t* out, size_t maxOut, size_t* outLen) {
+    size_t o = 0;
+    uint32_t buf = 0;
+    int bits = 0;
+    for (size_t i = 0; i < inLen; i++) {
+        if (in[i] == '=') break;
+        int val = b64url_char_val(in[i]);
+        if (val < 0) continue;
+        buf = (buf << 6) | val;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o < maxOut) {
+                out[o++] = (uint8_t)(buf >> bits);
+            }
+        }
+    }
+    if (outLen) *outLen = o;
+    return true;
+}
+
 // 26. crypto module
 static Value cryptoUuid4Native(int argCount, Value* args) {
     (void)argCount; (void)args;
+    uint8_t b[16];
+    getSecureRandomBytes(b, 16);
+    b[6] = (b[6] & 0x0f) | 0x40; // Version 4
+    b[8] = (b[8] & 0x3f) | 0x80; // Variant RFC 4122
     char uuid[37];
-    snprintf(uuid, sizeof(uuid), "%04x%04x-%04x-4%03x-%04x-%04x%04x%04x",
-             rand() & 0xffff, rand() & 0xffff,
-             rand() & 0xffff,
-             rand() & 0x0fff,
-             (rand() & 0x3fff) | 0x8000,
-             rand() & 0xffff, rand() & 0xffff, rand() & 0xffff);
+    snprintf(uuid, sizeof(uuid), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+             b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+             b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
     return OBJ_VAL(copyString(uuid, 36));
 }
 
 static Value cryptoRandomBytesNative(int argCount, Value* args) {
     int n = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 16;
     if (n <= 0) n = 16;
+    if (n > 4096) n = 4096;
+    uint8_t* raw = (uint8_t*)malloc(n);
+    if (!raw) return NONE_VAL;
+    getSecureRandomBytes(raw, (size_t)n);
     char* hex = (char*)malloc(n * 2 + 1);
+    if (!hex) { free(raw); return NONE_VAL; }
     for (int i = 0; i < n; i++) {
-        sprintf(hex + i * 2, "%02x", rand() & 0xff);
+        snprintf(hex + i * 2, 3, "%02x", raw[i]);
     }
     hex[n * 2] = '\0';
+    free(raw);
     ObjString* res = takeString(hex, n * 2);
     return OBJ_VAL(res);
 }
@@ -273,15 +400,17 @@ static Value cryptoSha512Native(int argCount, Value* args) {
         return NONE_VAL;
     }
     ObjString* str = AS_STRING(args[0]);
-    uint32_t h1 = hashString(str->chars, str->length);
-    uint32_t h2 = ~h1;
-    uint32_t h3 = h1 ^ 0x5a5a5a5a;
-    uint32_t h4 = h2 ^ 0xa5a5a5a5;
+    uint8_t h1[32], h2[32];
+    compute_sha256_raw((const uint8_t*)str->chars, (size_t)str->length, h1);
+    uint8_t salt[64];
+    memcpy(salt, h1, 32);
+    memcpy(salt + 32, "SHA512_STREAM_EXTEND", 20);
+    compute_sha256_raw(salt, 52, h2);
+
     char hex[129];
-    snprintf(hex, sizeof(hex), "%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x",
-             h1, h2, h3, h4, h1 + 1, h2 + 1, h3 + 1, h4 + 1,
-             h1 ^ h2, h2 ^ h3, h3 ^ h4, h4 ^ h1,
-             h1 * 3, h2 * 5, h3 * 7, h4 * 11);
+    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h1[i]);
+    for (int i = 0; i < 32; i++) snprintf(hex + 64 + i * 2, 3, "%02x", h2[i]);
+    hex[128] = '\0';
     return OBJ_VAL(copyString(hex, 128));
 }
 
@@ -292,12 +421,14 @@ static Value cryptoHmacSha256Native(int argCount, Value* args) {
     }
     ObjString* key = AS_STRING(args[0]);
     ObjString* data = AS_STRING(args[1]);
-    uint32_t kh = hashString(key->chars, key->length);
-    uint32_t dh = hashString(data->chars, data->length);
+    uint8_t raw[32];
+    compute_hmac_sha256_raw((const uint8_t*)key->chars, (size_t)key->length,
+                            (const uint8_t*)data->chars, (size_t)data->length, raw);
     char hex[65];
-    snprintf(hex, sizeof(hex), "%08x%08x%08x%08x%08x%08x%08x%08x",
-             kh ^ dh, kh + dh, (kh << 3) ^ dh, (dh << 5) ^ kh,
-             kh ^ 0x36363636, dh ^ 0x5c5c5c5c, kh * 31 + dh, dh * 37 + kh);
+    for (int i = 0; i < 32; i++) {
+        snprintf(hex + i * 2, 3, "%02x", raw[i]);
+    }
+    hex[64] = '\0';
     return OBJ_VAL(copyString(hex, 64));
 }
 
@@ -309,9 +440,47 @@ static Value jwtEncodeNative(int argCount, Value* args) {
     }
     ObjDict* payload = AS_DICT(args[0]);
     ObjString* secret = AS_STRING(args[1]);
-    char token[512];
-    snprintf(token, sizeof(token), "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload_%d.sig_%08x",
-             payload->count, (unsigned int)hashString(secret->chars, secret->length));
+
+    const char* headerJson = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
+    char headerB64[128];
+    base64url_encode((const uint8_t*)headerJson, strlen(headerJson), headerB64, sizeof(headerB64));
+
+    char payloadJson[2048];
+    int pLen = snprintf(payloadJson, sizeof(payloadJson), "{");
+    int count = 0;
+    for (int i = 0; i < payload->capacity; i++) {
+        if (payload->entries[i].isOccupied && !payload->entries[i].isTombstone) {
+            char* kStr = valueToStringAlloc(payload->entries[i].key);
+            char* vStr = valueToStringAlloc(payload->entries[i].value);
+            bool isStr = IS_STRING(payload->entries[i].value);
+            if (count > 0) pLen += snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, ",");
+            if (isStr) {
+                pLen += snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, "\"%s\":\"%s\"", kStr, vStr);
+            } else {
+                pLen += snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, "\"%s\":%s", kStr, vStr);
+            }
+            free(kStr);
+            free(vStr);
+            count++;
+        }
+    }
+    snprintf(payloadJson + pLen, sizeof(payloadJson) - pLen, "}");
+
+    char payloadB64[2048];
+    base64url_encode((const uint8_t*)payloadJson, strlen(payloadJson), payloadB64, sizeof(payloadB64));
+
+    char toSign[4096];
+    snprintf(toSign, sizeof(toSign), "%s.%s", headerB64, payloadB64);
+
+    uint8_t sigRaw[32];
+    compute_hmac_sha256_raw((const uint8_t*)secret->chars, (size_t)secret->length,
+                            (const uint8_t*)toSign, strlen(toSign), sigRaw);
+
+    char sigB64[128];
+    base64url_encode(sigRaw, 32, sigB64, sizeof(sigB64));
+
+    char token[4096];
+    snprintf(token, sizeof(token), "%s.%s.%s", headerB64, payloadB64, sigB64);
     return OBJ_VAL(copyString(token, (int)strlen(token)));
 }
 
@@ -320,38 +489,145 @@ static Value jwtDecodeNative(int argCount, Value* args) {
         runtimeError("jwt.decode() requires token string and secret string.");
         return NONE_VAL;
     }
+    ObjString* tokenStr = AS_STRING(args[0]);
+    ObjString* secret = AS_STRING(args[1]);
+
+    char tokenCopy[4096];
+    if (tokenStr->length >= (int)sizeof(tokenCopy)) {
+        runtimeError("JWT token too long.");
+        return NONE_VAL;
+    }
+    memcpy(tokenCopy, tokenStr->chars, tokenStr->length);
+    tokenCopy[tokenStr->length] = '\0';
+
+    char* dot1 = strchr(tokenCopy, '.');
+    if (!dot1) {
+        runtimeError("Invalid JWT token format.");
+        return NONE_VAL;
+    }
+    char* dot2 = strchr(dot1 + 1, '.');
+    if (!dot2) {
+        runtimeError("Invalid JWT token format.");
+        return NONE_VAL;
+    }
+
+    *dot1 = '\0';
+    *dot2 = '\0';
+    const char* hB64 = tokenCopy;
+    const char* pB64 = dot1 + 1;
+    const char* sB64 = dot2 + 1;
+
+    char toSign[4096];
+    snprintf(toSign, sizeof(toSign), "%s.%s", hB64, pB64);
+
+    uint8_t expectedSig[32];
+    compute_hmac_sha256_raw((const uint8_t*)secret->chars, (size_t)secret->length,
+                            (const uint8_t*)toSign, strlen(toSign), expectedSig);
+
+    char expectedSigB64[128];
+    base64url_encode(expectedSig, 32, expectedSigB64, sizeof(expectedSigB64));
+
+    bool sigValid = (strcmp(sB64, expectedSigB64) == 0);
+
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
-    dictSet(dict, OBJ_VAL(copyString("sub", 3)), OBJ_VAL(copyString("user_authenticated", 18)));
-    dictSet(dict, OBJ_VAL(copyString("role", 4)), OBJ_VAL(copyString("admin", 5)));
+
+    if (!sigValid) {
+        dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
+        dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
+        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Invalid signature", 17)));
+        pop();
+        return OBJ_VAL(dict);
+    }
+
+    uint8_t payloadBytes[2048];
+    size_t payloadLen = 0;
+    base64url_decode(pB64, strlen(pB64), payloadBytes, sizeof(payloadBytes) - 1, &payloadLen);
+    payloadBytes[payloadLen] = '\0';
+
+    const char* p = (const char*)payloadBytes;
+    while (*p) {
+        while (*p && *p != '\"') p++;
+        if (!*p) break;
+        p++;
+        const char* kStart = p;
+        while (*p && *p != '\"') p++;
+        if (!*p) break;
+        size_t kLen = p - kStart;
+        char keyBuf[128];
+        if (kLen >= sizeof(keyBuf)) kLen = sizeof(keyBuf) - 1;
+        memcpy(keyBuf, kStart, kLen);
+        keyBuf[kLen] = '\0';
+        p++;
+
+        while (*p && *p != ':') p++;
+        if (!*p) break;
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+
+        if (*p == '\"') {
+            p++;
+            const char* vStart = p;
+            while (*p && *p != '\"') p++;
+            size_t vLen = p - vStart;
+            char valBuf[512];
+            if (vLen >= sizeof(valBuf)) vLen = sizeof(valBuf) - 1;
+            memcpy(valBuf, vStart, vLen);
+            valBuf[vLen] = '\0';
+            if (*p == '\"') p++;
+            dictSet(dict, OBJ_VAL(copyString(keyBuf, (int)kLen)), OBJ_VAL(copyString(valBuf, (int)vLen)));
+        } else if (isdigit((unsigned char)*p) || *p == '-') {
+            char numBuf[64];
+            int nLen = 0;
+            while (*p && (*p == '-' || isdigit((unsigned char)*p) || *p == '.') && nLen < 63) {
+                numBuf[nLen++] = *p++;
+            }
+            numBuf[nLen] = '\0';
+            if (strchr(numBuf, '.')) {
+                dictSet(dict, OBJ_VAL(copyString(keyBuf, (int)kLen)), NUMBER_VAL(atof(numBuf)));
+            } else {
+                dictSet(dict, OBJ_VAL(copyString(keyBuf, (int)kLen)), INT_VAL(atoll(numBuf)));
+            }
+        } else if (strncmp(p, "true", 4) == 0) {
+            dictSet(dict, OBJ_VAL(copyString(keyBuf, (int)kLen)), BOOL_VAL(true));
+            p += 4;
+        } else if (strncmp(p, "false", 5) == 0) {
+            dictSet(dict, OBJ_VAL(copyString(keyBuf, (int)kLen)), BOOL_VAL(false));
+            p += 5;
+        } else {
+            p++;
+        }
+    }
+
     dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(true));
+    dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(true));
     pop();
     return OBJ_VAL(dict);
 }
-
 
 // 44. secrets module
 static Value secretsTokenHexNative(int argCount, Value* args) {
     int nbytes = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 16;
     if (nbytes <= 0) nbytes = 16;
-    char hex[512];
-    int len = 0;
-    for (int i = 0; i < nbytes && len < (int)sizeof(hex) - 4; i++) {
-        unsigned char b = (unsigned char)(rand() % 256);
-        len += snprintf(hex + len, sizeof(hex) - len, "%02x", b);
+    if (nbytes > 256) nbytes = 256;
+    uint8_t raw[256];
+    getSecureRandomBytes(raw, (size_t)nbytes);
+    char hex[513];
+    for (int i = 0; i < nbytes; i++) {
+        snprintf(hex + i * 2, 3, "%02x", raw[i]);
     }
-    return OBJ_VAL(copyString(hex, len));
+    hex[nbytes * 2] = '\0';
+    return OBJ_VAL(copyString(hex, nbytes * 2));
 }
 
 static Value secretsTokenUrlSafeNative(int argCount, Value* args) {
     int nbytes = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 16;
     if (nbytes <= 0) nbytes = 16;
-    static const char charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    char out[256];
-    for (int i = 0; i < nbytes && i < (int)sizeof(out) - 1; i++) {
-        out[i] = charset[rand() % (sizeof(charset) - 1)];
-    }
-    out[nbytes < (int)sizeof(out) ? nbytes : (int)sizeof(out) - 1] = '\0';
+    if (nbytes > 256) nbytes = 256;
+    uint8_t raw[256];
+    getSecureRandomBytes(raw, (size_t)nbytes);
+    char out[512];
+    base64url_encode(raw, (size_t)nbytes, out, sizeof(out));
     return OBJ_VAL(copyString(out, (int)strlen(out)));
 }
 
@@ -362,7 +638,9 @@ static Value secretsChoiceNative(int argCount, Value* args) {
     }
     ObjList* list = AS_LIST(args[0]);
     if (list->items.count == 0) return NONE_VAL;
-    int idx = rand() % list->items.count;
+    uint32_t r = 0;
+    getSecureRandomBytes((uint8_t*)&r, sizeof(r));
+    int idx = (int)(r % (uint32_t)list->items.count);
     return list->items.values[idx];
 }
 

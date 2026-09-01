@@ -58,9 +58,20 @@ const char* bunGetVersion(void) {
     return bunVersionStr;
 }
 
+static bool isSafeBunArg(const char* s) {
+    if (!s) return false;
+    for (size_t i = 0; s[i] != '\0'; i++) {
+        char c = s[i];
+        if (c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '>' || c == '<' || c == '\n' || c == '\r') {
+            return false;
+        }
+    }
+    return true;
+}
+
 int bunRun(const char* scriptPath, int argc, const char* argv[]) {
     (void)argc; (void)argv;
-    if (!scriptPath) return 1;
+    if (!scriptPath || !isSafeBunArg(scriptPath)) return 1;
     char cmd[2048];
     snprintf(cmd, sizeof(cmd), "bun run \"%s\"", scriptPath);
     return system(cmd);
@@ -69,6 +80,10 @@ int bunRun(const char* scriptPath, int argc, const char* argv[]) {
 int bunInstall(const char* packageName) {
     char cmd[1024];
     if (packageName && strlen(packageName) > 0) {
+        if (!isSafeBunArg(packageName)) {
+            fprintf(stderr, "[RUDY BUN] Error: Unsafe package name '%s'.\n", packageName);
+            return 1;
+        }
         printf("[RUDY BUN] Installing npm package: %s\n", packageName);
         snprintf(cmd, sizeof(cmd), "bun add %s", packageName);
     } else {
@@ -79,7 +94,8 @@ int bunInstall(const char* packageName) {
 }
 
 int bunBuild(const char* entryPoint, const char* outputPath) {
-    if (!entryPoint) return 1;
+    if (!entryPoint || !isSafeBunArg(entryPoint)) return 1;
+    if (outputPath && !isSafeBunArg(outputPath)) return 1;
     char cmd[2048];
     if (outputPath) {
         snprintf(cmd, sizeof(cmd), "bun build \"%s\" --outfile \"%s\"", entryPoint, outputPath);

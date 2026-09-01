@@ -413,6 +413,13 @@ static const char* guessContentType(const char* path) {
 }
 
 static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
+    if (!relPath) return false;
+
+    // Security: Block path traversal attacks
+    if (strstr(relPath, "..") != NULL || strchr(relPath, '\\') != NULL || strchr(relPath, ':') != NULL) {
+        return false;
+    }
+
     const char* searchDirs[] = {
         "examples/fullstack_react_vite/frontend/dist",
         "frontend/dist",
@@ -524,8 +531,7 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
         extractJsonStringField(req->body, "password", password, sizeof(password));
 
         if ((strcmp(username, "admin") == 0 && strcmp(password, "rudy123") == 0) ||
-            (strcmp(username, "developer") == 0 && strcmp(password, "rudy") == 0) ||
-            (strlen(username) > 0 && strlen(password) >= 4)) {
+            (strcmp(username, "developer") == 0 && strcmp(password, "rudy") == 0)) {
             
             char token[256];
             snprintf(token, sizeof(token),

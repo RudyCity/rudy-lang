@@ -246,9 +246,23 @@ void testJwtEncodeDecode(void) {
     printf("Running JWT Encode & Decode Authentication test...\n");
     const char* code =
         "import jwt\n"
+        "import crypto\n"
+        "import secrets\n"
         "payload = {'user': 'rudy_admin', 'role': 'root'}\n"
         "tok = jwt.encode(payload, 'my_secret_key')\n"
         "dec = jwt.decode(tok, 'my_secret_key')\n"
+        "if dec['role'] != 'root' or dec['verified'] != True:\n"
+        "    exit(1)\n"
+        "bad_dec = jwt.decode(tok, 'wrong_key')\n"
+        "if bad_dec['verified'] != False:\n"
+        "    exit(1)\n"
+        "hmac_sig = crypto.hmac_sha256('key', 'data')\n"
+        "if len(hmac_sig) != 64:\n"
+        "    exit(1)\n"
+        "t_hex = secrets.token_hex(16)\n"
+        "t_url = secrets.token_urlsafe(16)\n"
+        "if len(t_hex) != 32 or len(t_url) < 16:\n"
+        "    exit(1)\n"
         "print('Decoded role:', dec['role'], 'verified:', dec['verified'])\n";
     initVM();
     InterpretResult r = interpret(code);

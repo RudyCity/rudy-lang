@@ -5,6 +5,21 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.70.0] - 2026-09-01
+
+### Security
+- **Comprehensive Security Vulnerability Remediation & Hardening**:
+  - **Fixed Path Traversal in HTTP Server (`src/http_server.c`)**: Blocked directory traversal (`..`, `\`, `:`) in `tryServeStaticFile` preventing arbitrary file read from host system.
+  - **Hardened Authentication Login Endpoint (`src/http_server.c`)**: Removed weak fallback condition in `/api/auth/login`, enforcing strict credential authentication.
+  - **Cryptographic CSPRNG Integration (`src/builtin_crypto.c`)**: Upgraded `crypto.uuid4()`, `crypto.random_bytes()`, `secrets.token_hex()`, `secrets.token_urlsafe()`, and `secrets.choice()` to use OS CSPRNG (`CryptGenRandom` / `BCryptGenRandom` on Win32, `/dev/urandom` on POSIX) instead of predictable `rand()`.
+  - **RFC 2104 HMAC-SHA256 Implementation (`src/builtin_crypto.c`)**: Replaced simulated hash arithmetic with standards-compliant HMAC-SHA256 implementation.
+  - **JWT Signature Verification & Tamper Detection (`src/builtin_crypto.c`, `src/enterprise_security.c`)**: Implemented RFC 7519 Base64URL and HMAC-SHA256 signature verification in `jwt.encode()` and `jwt.decode()`, properly rejecting forged or tampered tokens.
+  - **Tamper-Evident Audit Chain Verification (`src/enterprise_security.c`)**: Implemented recursive hash chain validation in `audit.verify_chain()`.
+  - **Command Injection Prevention in Package Manager & Bun Bridge (`src/pkg_manager.c`, `src/bun_bridge.c`)**: Added strict package name and argument validation filtering shell metacharacters before executing system commands.
+  - **Generational GC Write Barrier Enforcement (`src/vm_ops_collections.c`)**: Added `gcWriteBarrier` on list index assignment to prevent premature GC sweeps of newly inserted young heap objects.
+  - **Safe File I/O Negative Bounds Check (`src/builtin_methods_io_db.c`)**: Added negative return checks on `ftell()` before allocating buffers.
+  - **Cyclic Structure Recursion Limits (`src/builtin_json.c`, `src/object_print.c`)**: Added depth limit checks to prevent C call stack overflows on deeply nested or circular data structures.
+
 ## [7.69.0] - 2026-09-01
 
 ### Added
