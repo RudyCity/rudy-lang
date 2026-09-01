@@ -5,7 +5,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
----
+## [7.54.2] - 2026-09-01
+
+### Fixed
+- **Custom Port Resolution in Native HTTP Client (`http.get`)**:
+  - Added port string parsing (`:port`) in `httpGetNative` host header resolution, allowing seamless HTTP requests to custom ports (e.g. `http://127.0.0.1:8080`).
+
+### Added
+- **100,000 Concurrency & Connection Stress Test Suite (`examples/51_stress_test_100k_concurrency.rdy`)**:
+  - Benchmarks 100k actor messages, 100k CSP Go channels, 100k coroutine tasks, 100k KV store transactions, and high-concurrency socket connection pipeline.
 
 ## [7.54.1] - 2026-09-01
 

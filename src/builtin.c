@@ -1118,12 +1118,19 @@ static Value httpGet(int argc, Value* args) {
         strncpy(host, hostStart, sizeof(host) - 1);
     }
 
+    char portStr[16] = "80";
+    char* colon = strchr(host, ':');
+    if (colon != NULL) {
+        *colon = '\0';
+        strncpy(portStr, colon + 1, sizeof(portStr) - 1);
+    }
+
     struct addrinfo hints, *res;
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
-    if (getaddrinfo(host, "80", &hints, &res) != 0) {
+    if (getaddrinfo(host, portStr, &hints, &res) != 0) {
         runtimeError("http.get: Could not resolve host '%s'.", host);
         return NONE_VAL;
     }
