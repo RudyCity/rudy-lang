@@ -856,7 +856,6 @@ Value createWebModule(void) {
     tableSet(&m->globals, copyString("name", 4), OBJ_VAL(copyString("web", 3)));
     tableSet(&m->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
     defineNativeInTable(&m->globals, "App", webAppNative, 0);
-    defineNativeInTable(&m->globals, "Hono", webAppNative, 0);
     defineNativeInTable(&m->globals, "json", webJsonNative, -1);
     defineNativeInTable(&m->globals, "html", webHtmlNative, -1);
     defineNativeInTable(&m->globals, "text", webTextNative, -1);

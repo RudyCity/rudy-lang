@@ -4,15 +4,15 @@ The `web` module provides an ultra-fast, C11-backed HTTP micro-framework and edg
 
 ---
 
-## 1. Quick Start (Hono & Express Style)
+## 1. Quick Start (Declarative Web Routing)
 
-Rudy provides `web.App()` and its alias `web.Hono()` for declarative routing:
+Rudy provides `web.App()` for declarative routing and middleware management:
 
 ```python
 import web
 
-# Initialize app instance (web.Hono is an alias to web.App)
-app = web.Hono()
+# Initialize app instance
+app = web.App()
 
 # Global middlewares
 app.use(web.cors())
@@ -44,7 +44,7 @@ app.get("/health", lambda c: c.text("OK", 200))
 
 ## 2. Cloudflare Workers & Serverless Edge Dispatch (`app.fetch`)
 
-Similar to Hono on Cloudflare Workers, Rudy's `app.fetch(request)` evaluates incoming requests directly against the middleware pipeline and route table without requiring a socket listener:
+For Cloudflare Workers and serverless environments, Rudy's `app.fetch(request)` evaluates incoming requests directly against the middleware pipeline and route table without requiring a socket listener:
 
 ```python
 # Dispatching standard request dict (Cloudflare Worker event)

@@ -1,8 +1,8 @@
 # ==============================================================================
-# Example 55: Hono-Style Declarative Web Routing & Cloudflare Worker Edge Dispatch
+# Example 55: Declarative Web Routing & Cloudflare Worker Edge Dispatch
 # ==============================================================================
 # Demonstrating:
-# 1. Hono / Express Style App Declaration (web.Hono / web.App)
+# 1. Declarative Microservice App Declaration (web.App)
 # 2. REST Route Declarations (app.get, app.post, app.put, app.delete)
 # 3. Dynamic Path Parameters (:id) & Query String Parsing (?filter=active)
 # 4. Composable Middlewares (web.cors, web.logger, custom auth middleware)
@@ -13,15 +13,15 @@ import web
 import time
 
 print("==================================================================")
-print("   RUDY HONO-STYLE DECLARATIVE ROUTER & CLOUDFLARE WORKER ENGINE  ")
+print("     RUDY DECLARATIVE ROUTER & CLOUDFLARE WORKER EDGE ENGINE      ")
 print("==================================================================")
 
-# 1. Initialize Hono Application & Middlewares
-app = web.Hono()
+# 1. Initialize Application & Middlewares
+app = web.App()
 app.use(web.cors())
 app.use(web.logger())
 
-print("\n[1] App Initialized (Hono-compatible):")
+print("\n[1] App Initialized (Edge-ready):")
 print(f"  - App Name      : {app['name']}")
 print(f"  - Default Port  : {app['port']}")
 print(f"  - CORS Enabled  : True")
@@ -29,7 +29,7 @@ print(f"  - CORS Enabled  : True")
 # 2. Register REST Routes with Context (c)
 def index_handler(c):
     return c.json({
-        "message": "Welcome to Rudy Hono Edge Engine",
+        "message": "Welcome to Rudy Declarative Edge Engine",
         "runtime": "ANSI C11 / Cloudflare Worker WASM",
         "docs": "https://rudy.dev/docs/web-framework"
     }, 200)
@@ -119,5 +119,5 @@ print(f"    - Status Code   : {res4['status']}")
 print(f"    - Error Body    : {res4['body']}")
 
 print("\n==================================================================")
-print("   HONO-STYLE EDGE ROUTING IN RUDY COMPLETED SUCCESSFULLY (100%)  ")
+print("  DECLARATIVE EDGE ROUTING IN RUDY COMPLETED SUCCESSFULLY (100%)  ")
 print("==================================================================")
