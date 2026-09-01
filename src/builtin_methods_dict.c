@@ -2,6 +2,7 @@
 #include "rudy/nn_extra.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
+#include "rudy/web_handlers.h"
 #include "rudy/edge_worker.h"
 #include "rudy/edge_services.h"
 

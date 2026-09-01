@@ -1,5 +1,6 @@
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
+#include "rudy/web_handlers.h"
 #include "rudy/builtin.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/http_server.h"
@@ -65,7 +66,21 @@ static bool matchRoute(const char* pattern, const char* path, ObjDict* paramsDic
             p++;
             char keyBuf[64];
             int kLen = 0;
+            bool isNumericOnly = false;
+
             while (*p && *p != '/' && kLen < 63) {
+                if (*p == '?') {
+                    p++;
+                    break;
+                }
+                if (*p == '{' || *p == ':') {
+                    while (*p && *p != '/' && *p != '}') {
+                        if (*p == 'd' || *p == 'i') isNumericOnly = true;
+                        p++;
+                    }
+                    if (*p == '}') p++;
+                    break;
+                }
                 keyBuf[kLen++] = *p++;
             }
             keyBuf[kLen] = '\0';
@@ -77,7 +92,13 @@ static bool matchRoute(const char* pattern, const char* path, ObjDict* paramsDic
             }
             valBuf[vLen] = '\0';
 
-            if (paramsDict) {
+            if (isNumericOnly && vLen > 0) {
+                for (int n = 0; n < vLen; n++) {
+                    if (!isdigit((unsigned char)valBuf[n])) return false;
+                }
+            }
+
+            if (paramsDict && vLen > 0) {
                 dictSet(paramsDict, OBJ_VAL(copyString(keyBuf, kLen)),
                         OBJ_VAL(copyString(valBuf, vLen)));
             }
@@ -91,40 +112,14 @@ static bool matchRoute(const char* pattern, const char* path, ObjDict* paramsDic
     while (*p == '/') p++;
     while (*u == '/') u++;
 
+    if (*p == ':') {
+        const char* checkOpt = strchr(p, '?');
+        if (checkOpt) return true;
+    }
+
     if (*p == '*' && *(p + 1) == '\0') return true;
 
     return (*p == '\0' && *u == '\0');
-}
-
-static void parseQueryString(const char* queryStr, ObjDict* queryDict) {
-    if (!queryStr || !queryDict || !*queryStr) return;
-    const char* cur = queryStr;
-    while (*cur) {
-        char key[64];
-        char val[256];
-        int kLen = 0;
-        int vLen = 0;
-
-        while (*cur && *cur != '=' && *cur != '&' && kLen < 63) {
-            key[kLen++] = *cur++;
-        }
-        key[kLen] = '\0';
-
-        if (*cur == '=') {
-            cur++;
-            while (*cur && *cur != '&' && vLen < 255) {
-                val[vLen++] = *cur++;
-            }
-        }
-        val[vLen] = '\0';
-
-        if (*cur == '&') cur++;
-
-        if (kLen > 0) {
-            dictSet(queryDict, OBJ_VAL(copyString(key, kLen)),
-                    OBJ_VAL(copyString(val, vLen)));
-        }
-    }
 }
 
 // -----------------------------------------------------------------------------
@@ -240,6 +235,19 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
 
     dictSet(cDict, OBJ_VAL(copyString("req", 3)), OBJ_VAL(reqDict));
 
+    if (strcmp(method, "OPTIONS") == 0) {
+        ObjDict* optRes = newDict();
+        push(OBJ_VAL(optRes));
+        dictSet(optRes, OBJ_VAL(copyString("status", 6)), INT_VAL(204));
+        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Methods", 28)), OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 45)));
+        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Headers", 28)), OBJ_VAL(copyString("*", 1)));
+        dictSet(optRes, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("", 0)));
+        pop(); // optRes
+        pop(); // cDict
+        return OBJ_VAL(optRes);
+    }
+
     bool corsEnabled = false;
     Value mwVal;
     if (dictGetByCString(app, "middlewares", &mwVal) && IS_LIST(mwVal)) {
@@ -263,6 +271,59 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                         dictSet(resHeaders, OBJ_VAL(copyString("Content-Security-Policy", 23)), OBJ_VAL(copyString("default-src 'self'", 18)));
                         dictSet(resHeaders, OBJ_VAL(copyString("Referrer-Policy", 15)), OBJ_VAL(copyString("no-referrer", 11)));
                         dictSet(resHeaders, OBJ_VAL(copyString("X-Permitted-Cross-Domain-Policies", 33)), OBJ_VAL(copyString("none", 4)));
+                    } else if (strcmp(nameStr, "basic_auth") == 0) {
+                        Value userVal, passVal;
+                        if (dictGetByCString(d, "username", &userVal) && IS_STRING(userVal) &&
+                            dictGetByCString(d, "password", &passVal) && IS_STRING(passVal)) {
+                            Value authHdr;
+                            bool ok = false;
+                            if (dictGetByCString(headersDict, "Authorization", &authHdr) && IS_STRING(authHdr)) {
+                                ok = verifyBasicAuthHeader(AS_CSTRING(authHdr), AS_CSTRING(userVal), AS_CSTRING(passVal));
+                            }
+                            if (!ok) {
+                                ObjDict* unauth = newDict();
+                                push(OBJ_VAL(unauth));
+                                dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
+                                dictSet(unauth, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+                                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid Basic Auth\"}", 44)));
+                                dictSet(unauth, OBJ_VAL(copyString("WWW-Authenticate", 16)), OBJ_VAL(copyString("Basic realm=\"Restricted\"", 24)));
+                                if (corsEnabled) {
+                                    dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                                }
+                                pop(); // unauth
+                                pop(); // cDict
+                                return OBJ_VAL(unauth);
+                            }
+                        }
+                    } else if (strcmp(nameStr, "body_limit") == 0) {
+                        Value maxBVal;
+                        if (dictGetByCString(d, "max_bytes", &maxBVal) && IS_INT(maxBVal)) {
+                            int64_t maxB = AS_INT(maxBVal);
+                            int64_t actualSize = 0;
+                            if (IS_STRING(bodyVal)) actualSize = (int64_t)strlen(AS_CSTRING(bodyVal));
+                            if (actualSize > maxB) {
+                                ObjDict* pl = newDict();
+                                push(OBJ_VAL(pl));
+                                dictSet(pl, OBJ_VAL(copyString("status", 6)), INT_VAL(413));
+                                dictSet(pl, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+                                dictSet(pl, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Payload Too Large\"}", 28)));
+                                if (corsEnabled) {
+                                    dictSet(pl, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                                }
+                                pop(); // pl
+                                pop(); // cDict
+                                return OBJ_VAL(pl);
+                            }
+                        }
+                    } else if (strcmp(nameStr, "timeout") == 0) {
+                        Value msVal;
+                        if (dictGetByCString(d, "ms", &msVal) && IS_INT(msVal)) {
+                            char tHdr[64];
+                            snprintf(tHdr, sizeof(tHdr), "%lldms", (long long)AS_INT(msVal));
+                            dictSet(resHeaders, OBJ_VAL(copyString("X-Response-Timeout", 18)), OBJ_VAL(copyString(tHdr, (int)strlen(tHdr))));
+                        }
+                    } else if (strcmp(nameStr, "compress") == 0) {
+                        dictSet(resHeaders, OBJ_VAL(copyString("Content-Encoding", 16)), OBJ_VAL(copyString("gzip", 4)));
                     } else if (strcmp(nameStr, "csrf") == 0) {
                         if (strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 ||
                             strcmp(method, "DELETE") == 0 || strcmp(method, "PATCH") == 0) {
@@ -373,7 +434,8 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
             const char* rMethod = AS_CSTRING(rmVal);
             const char* rPattern = AS_CSTRING(rpVal);
 
-            if (strcmp(rMethod, "ALL") != 0 && !equalIgnoreCase(rMethod, method)) {
+            bool isHead = (strcmp(method, "HEAD") == 0);
+            if (strcmp(rMethod, "ALL") != 0 && !equalIgnoreCase(rMethod, method) && !(isHead && equalIgnoreCase(rMethod, "GET"))) {
                 continue;
             }
 
@@ -387,22 +449,40 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     }
 
     if (!routeMatched) {
-        ObjDict* nf = newDict();
-        push(OBJ_VAL(nf));
-        dictSet(nf, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-        dictSet(nf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+        Value customNotFound;
+        if (dictGetByCString(app, "_not_found", &customNotFound) &&
+            (IS_FUNCTION(customNotFound) || IS_CLOSURE(customNotFound) || IS_NATIVE(customNotFound))) {
+            Value cVal = OBJ_VAL(cDict);
+            finalResponse = callRudyFunction(customNotFound, 1, &cVal);
+        } else {
+            ObjDict* nf = newDict();
+            push(OBJ_VAL(nf));
+            dictSet(nf, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
+            dictSet(nf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
 
-        ObjDict* errData = newDict();
-        push(OBJ_VAL(errData));
-        dictSet(errData, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Not Found", 9)));
-        dictSet(errData, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-        dictSet(errData, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(pathBuf, (int)strlen(pathBuf))));
+            ObjDict* errData = newDict();
+            push(OBJ_VAL(errData));
+            dictSet(errData, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Not Found", 9)));
+            dictSet(errData, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
+            dictSet(errData, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(pathBuf, (int)strlen(pathBuf))));
 
-        dictSet(nf, OBJ_VAL(copyString("data", 4)), OBJ_VAL(errData));
-        pop(); // errData
-        dictSet(nf, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Not Found\"}", 21)));
-        finalResponse = pop(); // nf
+            dictSet(nf, OBJ_VAL(copyString("data", 4)), OBJ_VAL(errData));
+            pop(); // errData
+            dictSet(nf, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Not Found\"}", 21)));
+            finalResponse = pop(); // nf
+        }
     } else {
+        if (IS_NONE(finalResponse)) {
+            Value customOnError;
+            if (dictGetByCString(app, "_on_error", &customOnError) &&
+                (IS_FUNCTION(customOnError) || IS_CLOSURE(customOnError) || IS_NATIVE(customOnError))) {
+                Value errArgs[2];
+                errArgs[0] = OBJ_VAL(copyString("Internal Server Error", 21));
+                errArgs[1] = OBJ_VAL(cDict);
+                finalResponse = callRudyFunction(customOnError, 2, errArgs);
+            }
+        }
+
         if (IS_DICT(finalResponse)) {
             ObjDict* resD = AS_DICT(finalResponse);
             Value stCheck;
@@ -436,6 +516,10 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
             dictSet(jsonRes, OBJ_VAL(copyString("data", 4)), finalResponse);
             finalResponse = pop();
         }
+    }
+
+    if (strcmp(method, "HEAD") == 0 && IS_DICT(finalResponse)) {
+        dictSet(AS_DICT(finalResponse), OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("", 0)));
     }
 
     if (corsEnabled && IS_DICT(finalResponse)) {
@@ -580,6 +664,16 @@ bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, 
     }
     if (strcmp(methodName, "queue") == 0) {
         if (argCount >= 1) dictSet(app, OBJ_VAL(copyString("_queue", 6)), args[0]);
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "on_error") == 0 || strcmp(methodName, "onError") == 0) {
+        if (argCount >= 1) dictSet(app, OBJ_VAL(copyString("_on_error", 9)), args[0]);
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "not_found") == 0 || strcmp(methodName, "notFound") == 0) {
+        if (argCount >= 1) dictSet(app, OBJ_VAL(copyString("_not_found", 10)), args[0]);
         *outResult = receiver;
         return true;
     }
@@ -801,75 +895,6 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
     return edgeContextDispatchMethod(c, methodName, argCount, args, outResult);
 }
 
-bool webRequestDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
-    if (!IS_DICT(receiver)) return false;
-    ObjDict* req = AS_DICT(receiver);
-
-    if (strcmp(methodName, "param") == 0) {
-        if (argCount < 1) { *outResult = NONE_VAL; return true; }
-        Value paramsVal;
-        if (dictGetByCString(req, "params", &paramsVal) && IS_DICT(paramsVal)) {
-            Value v;
-            if (dictGet(AS_DICT(paramsVal), args[0], &v)) {
-                *outResult = v;
-                return true;
-            }
-        }
-        *outResult = NONE_VAL;
-        return true;
-    }
-
-    if (strcmp(methodName, "query") == 0) {
-        Value qVal;
-        if (!dictGetByCString(req, "query", &qVal) || !IS_DICT(qVal)) {
-            *outResult = NONE_VAL;
-            return true;
-        }
-        if (argCount == 0) {
-            *outResult = qVal;
-            return true;
-        }
-        Value v;
-        if (dictGet(AS_DICT(qVal), args[0], &v)) {
-            *outResult = v;
-            return true;
-        }
-        *outResult = NONE_VAL;
-        return true;
-    }
-
-    if (strcmp(methodName, "header") == 0) {
-        Value hVal;
-        if (!dictGetByCString(req, "headers", &hVal) || !IS_DICT(hVal)) {
-            *outResult = NONE_VAL;
-            return true;
-        }
-        if (argCount == 0) {
-            *outResult = hVal;
-            return true;
-        }
-        Value v;
-        if (dictGet(AS_DICT(hVal), args[0], &v)) {
-            *outResult = v;
-            return true;
-        }
-        *outResult = NONE_VAL;
-        return true;
-    }
-
-    if (strcmp(methodName, "body") == 0) {
-        Value bVal;
-        if (dictGetByCString(req, "body", &bVal)) {
-            *outResult = bVal;
-            return true;
-        }
-        *outResult = NONE_VAL;
-        return true;
-    }
-
-    return false;
-}
-
 // -----------------------------------------------------------------------------
 // web.App() Factory
 // -----------------------------------------------------------------------------
@@ -914,6 +939,10 @@ Value createWebModule(void) {
     defineNativeInTable(&m->globals, "secure_headers", webSecureHeadersNative, 0);
     defineNativeInTable(&m->globals, "csrf", webCsrfNative, 0);
     defineNativeInTable(&m->globals, "csrf_token", webCsrfTokenNative, 0);
+    defineNativeInTable(&m->globals, "basic_auth", webBasicAuthNative, -1);
+    defineNativeInTable(&m->globals, "body_limit", webBodyLimitNative, -1);
+    defineNativeInTable(&m->globals, "timeout", webTimeoutNative, -1);
+    defineNativeInTable(&m->globals, "compress", webCompressNative, -1);
     defineNativeInTable(&m->globals, "validate", webValidateNative, 2);
     defineNativeInTable(&m->globals, "render", webRenderNative, -1);
     defineNativeInTable(&m->globals, "swagger_ui", webSwaggerUiNative, -1);

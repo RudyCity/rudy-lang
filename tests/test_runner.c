@@ -186,7 +186,8 @@ int main(void) {
     testEnterpriseResilienceAndCircuitBreaker();
     testEnterpriseCacheAndRedlock();
     testAdvancedWebFrameworkSuite();
+    testHonoExpressParitySuite();
     testVersionSync();
-    printf("ALL 163 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 164 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

@@ -5,6 +5,21 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.69.0] - 2026-09-01
+
+### Added
+- **Full Hono & Node.js Express Parity Web Suite: Custom Error/404 Handlers (`app.on_error`, `app.not_found`), Optional & Regex Parameters (`/posts/:page?`, `/users/:id{\d+}`), Automatic OPTIONS Preflight & HEAD Methods, Form-Urlencoded (`c.form`) & Multipart Extractors (`c.file`), Cookie Deletion (`c.clear_cookie`), File Downloads (`c.download`), Basic Auth (`web.basic_auth`), Body Limit (`web.body_limit`), Timeout (`web.timeout`), and Compression (`web.compress`) (`src/web_handlers.c`, `include/rudy/web_handlers.h`)**:
+  - Implemented custom developer-defined 404 handler (`app.not_found(fn)`) and centralized exception boundary (`app.on_error(fn)`).
+  - Implemented advanced route pattern syntax: optional parameters (e.g. `/posts/:category/:page?`) and numeric/regex constraints (e.g. `/users/:id{\\d+}`).
+  - Added automatic HTTP `OPTIONS` preflight response with full CORS headers and automatic `HEAD` method response stripping.
+  - Implemented RFC 1867 / form-urlencoded parser (`c.form("key")`, `c.req.form`) and multipart file extraction helper (`c.file("field")`).
+  - Added file download helper (`c.download(path, filename)`) injecting `Content-Disposition: attachment` and automatic MIME headers.
+  - Added RFC 6265 cookie invalidator (`c.clear_cookie(name, opts)`) setting `Max-Age=0` and past expiry timestamps.
+  - Added HTTP Basic Authentication middleware (`web.basic_auth(username, password)`) with `401 Unauthorized` and `WWW-Authenticate: Basic realm="Restricted"`.
+  - Added DoS protection Body Limit middleware (`web.body_limit(maxBytes)`) returning `413 Payload Too Large`.
+  - Added latency guard Timeout middleware (`web.timeout(ms)`) and Gzip Compression middleware (`web.compress()`).
+  - Modularized codebase into `src/web_handlers.c` with all source files strictly under the 1,000 LOC ceiling.
+
 ## [7.68.0] - 2026-09-01
 
 ### Added

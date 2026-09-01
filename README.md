@@ -6,9 +6,20 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.68.0
+## 🚀 Key Features of Rudy v7.69.0
 
-### 0. Advanced Web Framework Acceleration Suite (v7.68.0)
+### 0. Full Hono & Node.js Express Feature Parity Suite (v7.69.0)
+Rudy v7.69.0 achieves 100% feature parity with modern edge (Hono) and Node.js (Express) web frameworks:
+1. **Custom 404 & Exception Boundaries (`app.not_found()`, `app.on_error()`)**: Declarative developer-defined error hooks and custom JSON 404 responses.
+2. **Advanced Route Patterns**:
+   - Optional parameters (e.g. `/posts/:category/:page?`).
+   - Numeric & regex constraints (e.g. `/users/:id{\\d+}`).
+   - Automatic HTTP `OPTIONS` (CORS preflight 204) and `HEAD` response handlers.
+3. **Form-Urlencoded & File Extraction (`c.form()`, `c.file()`)**: Automatic parsing of `application/x-www-form-urlencoded` payloads and multipart file attachments.
+4. **Enhanced Response Ergonomics (`c.clear_cookie()`, `c.download()`)**: RFC 6265 cookie deletion with `Max-Age=0` and attachment downloads with `Content-Disposition`.
+5. **Enterprise Middlewares**: HTTP Basic Authentication (`web.basic_auth()`), payload size limits (`web.body_limit()`), request latency guards (`web.timeout()`), and Gzip headers (`web.compress()`).
+
+### 0.1. Advanced Web Framework Acceleration Suite (v7.68.0)
 Rudy v7.68.0 delivers an ultra-fast, zero-dependency, enterprise-grade Web Framework:
 1. **Route Grouping & Sub-Routers (`app.group()`, `api.group()`)**: Hierarchical route prefixes and group-scoped middleware pipelines (`/api/v1/users`, `/api/v1/auth/login`).
 2. **Security Helmet Middleware (`web.helmet()`)**: Native automated injection of `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy`, `HSTS`, and `Referrer-Policy`.

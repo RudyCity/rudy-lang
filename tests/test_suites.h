@@ -173,5 +173,6 @@ void testEnterpriseMessageQueueAndDLQ(void);
 void testEnterpriseResilienceAndCircuitBreaker(void);
 void testEnterpriseCacheAndRedlock(void);
 void testAdvancedWebFrameworkSuite(void);
+void testHonoExpressParitySuite(void);
 
 #endif // RUDY_TEST_SUITES_H

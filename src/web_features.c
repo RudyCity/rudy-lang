@@ -1,4 +1,5 @@
 #include "rudy/web_features.h"
+#include "rudy/web_handlers.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_async.h"
 #include "rudy/memory.h"
@@ -823,6 +824,15 @@ bool webTestClientDispatchMethod(Value receiver, const char* methodName, int arg
         return false;
     }
 
+    if (strcmp(methodName, "fetch") == 0 || strcmp(methodName, "request") == 0) {
+        Value fetchRes;
+        if (webAppDispatchMethod(appVal, "fetch", argCount, args, &fetchRes)) {
+            *outResult = fetchRes;
+            return true;
+        }
+        return false;
+    }
+
     return false;
 }
 
@@ -833,6 +843,18 @@ bool webTestClientDispatchMethod(Value receiver, const char* methodName, int arg
 bool webContextFeatureDispatch(ObjDict* c, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (webContextCookieDispatch(c, methodName, argCount, args, outResult)) {
         return true;
+    }
+
+    if (webContextFormDispatch(c, methodName, argCount, args, outResult)) {
+        return true;
+    }
+
+    if (strcmp(methodName, "download") == 0) {
+        return webContextDownloadDispatch(c, argCount, args, outResult);
+    }
+
+    if (strcmp(methodName, "clear_cookie") == 0) {
+        return webContextClearCookieDispatch(c, argCount, args, outResult);
     }
 
     if (strcmp(methodName, "validate") == 0) {
@@ -856,101 +878,5 @@ bool webContextFeatureDispatch(ObjDict* c, const char* methodName, int argCount,
     }
 
     return false;
-}
-
-// -----------------------------------------------------------------------------
-// Additional Web Helpers (Static File, OpenAPI, SSE, Route Matcher, Auth)
-// -----------------------------------------------------------------------------
-
-Value webStaticFileNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        return NONE_VAL;
-    }
-    const char* filePath = AS_CSTRING(args[0]);
-    FILE* f = fopen(filePath, "rb");
-    if (!f) {
-        ObjDict* nf = newDict();
-        push(OBJ_VAL(nf));
-        dictSet(nf, OBJ_VAL(copyString("status", 6)), INT_VAL(404));
-        dictSet(nf, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
-        dictSet(nf, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("404 Not Found", 13)));
-        return pop();
-    }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char* buf = (char*)malloc(sz + 1);
-    if (!buf) {
-        fclose(f);
-        return NONE_VAL;
-    }
-    size_t rd = fread(buf, 1, sz, f);
-    buf[rd] = '\0';
-    fclose(f);
-
-    const char* mime = getMimeTypeForPath(filePath);
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL(200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString(mime, (int)strlen(mime))));
-    dictSet(res, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(buf, (int)rd)));
-    free(buf);
-    return pop();
-}
-
-Value webOpenApiSpecNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    AsyncWebApp* app = createAsyncApp("RudyAPI", 8080);
-    asyncAppAddRoute(app, "GET", "/api/users", NONE_VAL);
-    asyncAppAddRoute(app, "POST", "/api/users", NONE_VAL);
-    asyncAppAddRoute(app, "GET", "/api/users/:id", NONE_VAL);
-    return generateOpenApiSpec(app);
-}
-
-Value webMatchRouteNative(int argc, Value* args) {
-    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
-        return BOOL_VAL(false);
-    }
-    char keys[8][64], vals[8][64];
-    int count = 0;
-    bool ok = matchRoutePattern(AS_CSTRING(args[0]), AS_CSTRING(args[1]), keys, vals, &count);
-    if (!ok) return NONE_VAL;
-
-    ObjDict* d = newDict();
-    push(OBJ_VAL(d));
-    for (int i = 0; i < count; i++) {
-        dictSet(d, OBJ_VAL(copyString(keys[i], (int)strlen(keys[i]))),
-                OBJ_VAL(copyString(vals[i], (int)strlen(vals[i]))));
-    }
-    return pop();
-}
-
-Value webSseEventNative(int argc, Value* args) {
-    const char* evt = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "message";
-    const char* data = (argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "{}";
-    int id = (argc >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
-    return createSseEvent(evt, data, id);
-}
-
-Value webSecureHeadersNative(int argc, Value* args) {
-    return webHelmetNative(argc, args);
-}
-
-Value webTimingNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjDict* mw = newDict();
-    push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("timing", 6)));
-    dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    return pop();
-}
-
-Value webBearerAuthNative(int argc, Value* args) {
-    ObjDict* mw = newDict();
-    push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("bearer_auth", 11)));
-    if (argc >= 1 && IS_STRING(args[0])) dictSet(mw, OBJ_VAL(copyString("token", 5)), args[0]);
-    dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    return pop();
 }
 
