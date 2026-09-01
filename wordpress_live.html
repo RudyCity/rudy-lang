@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rudy Powered Tech Blog - WordPress on C11</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0F172A; color: #E2E8F0; margin: 0; padding: 24px; }
+    .site-header { background: #1E293B; padding: 24px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 24px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); }
+    .site-title { margin: 0; color: #38BDF8; font-size: 28px; font-weight: 800; }
+    .site-desc { color: #94A3B8; margin-top: 6px; font-size: 15px; }
+    .layout { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; }
+    .wp-post { background: #1E293B; padding: 24px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 20px; }
+    .entry-title { margin: 0 0 8px 0; }
+    .entry-title a { color: #F8FAFC; text-decoration: none; font-size: 20px; font-weight: bold; }
+    .entry-meta { font-size: 13px; color: #64748B; margin-bottom: 14px; }
+    .entry-meta .author { color: #38BDF8; font-weight: 600; }
+    .entry-content { color: #CBD5E1; line-height: 1.6; font-size: 15px; }
+    .sidebar { background: #1E293B; padding: 24px; border-radius: 12px; border: 1px solid #334155; height: fit-content; }
+    .widget-title { font-size: 16px; color: #38BDF8; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-top: 0; }
+    .badge { display: inline-block; background: #0284C7; color: white; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <h1 class="site-title">Rudy Powered Tech Blog</h1>
+        <p class="site-desc">WordPress Theme & Database Engine disajikan oleh Rudy C11 Native</p>
+      </div>
+      <span class="badge">Rudy v7.53 CMS</span>
+    </div>
+  </header>
+  <div class="layout">
+    <main class="content-area">
+<article id='post-1' class='wp-post'>
+  <header class='entry-header'>
+    <h2 class='entry-title'><a href='/posts/halo-dunia-rudy'>Halo Dunia Rudy!</a></h2>
+    <div class='entry-meta'>Diposting pada 2026-09-01 08:00:00 oleh <span class='author'>admin</span></div>
+  </header>
+  <div class='entry-content'>
+    <p>Selamat datang di WordPress versi engine Rudy C11. Ini artikel pertama Anda.</p>
+  </div>
+</article>
+<article id='post-2' class='wp-post'>
+  <header class='entry-header'>
+    <h2 class='entry-title'><a href='/posts/mengapa-rudy-lebih-cepat'>Mengapa Rudy Lebih Cepat dari Node.js dan PHP</a></h2>
+    <div class='entry-meta'>Diposting pada 2026-09-01 08:30:00 oleh <span class='author'>rudy_expert</span></div>
+  </header>
+  <div class='entry-content'>
+    <p>Dengan startup 11ms dan memori hanya 13MB, Rudy merevolusi performa web CMS.</p>
+  </div>
+</article>
+<article id='post-4' class='wp-post'>
+  <header class='entry-header'>
+    <h2 class='entry-title'><a href='/posts/panduan-concurrency-1-juta-actor-di-rudy'>Panduan Concurrency 1 Juta Actor di Rudy</a></h2>
+    <div class='entry-meta'>Diposting pada 2026-09-01 10:00:00 oleh <span class='author'>rudy_expert</span></div>
+  </header>
+  <div class='entry-content'>
+    <p>Actor model lock-free di Rudy mampu menangani 1.000.000 actor dengan RAM 460MB.</p>
+  </div>
+</article>
+    </main>
+    <aside class="sidebar">
+      <div class="widget">
+        <h3 class="widget-title">Tentang CMS Ini</h3>
+        <p style="font-size: 14px; color: #94A3B8; line-height: 1.5;">Situs blog WordPress modern yang dirender secara Server-Side (SSR) langsung dari engine Rudy C11.</p>
+      </div>
+      <div class="widget" style="margin-top: 24px;">
+        <h3 class="widget-title">Performa Server</h3>
+        <p style="font-size: 13px; color: #22C55E; line-height: 1.7;">
+          Latensi Render: &lt; 0.001 detik<br>
+          Memori RAM: 13.8 MB<br>
+          Kecepatan: 35x Lebih Cepat dari PHP/Node
+        </p>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>

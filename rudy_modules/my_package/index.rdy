@@ -1,0 +1,8 @@
+# Package: my_package
+# Managed by Rudy Package Registry v7.54.0
+
+def get_info():
+    return {'package': 'my_package', 'version': '1.0.0', 'installed': True}
+
+def init():
+    return True

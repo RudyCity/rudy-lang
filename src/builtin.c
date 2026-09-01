@@ -48,6 +48,9 @@
 #include "rudy/cuda_bridge.h"
 #include "rudy/shell_bridge.h"
 #include "rudy/database.h"
+#include "rudy/pkg_manager.h"
+#include "rudy/web_framework.h"
+#include "rudy/lsp_server.h"
 #include "rudy/llm_pipeline.h"
 #include <ctype.h>
 
@@ -5662,6 +5665,18 @@ void registerBuiltins(void) {
 
     // 101. Native LLM Inference & RAG AI Pipeline (llm, ai, rag)
     initLlmPipelineModules();
+
+    // 102. Rudy Package Manager module
+    createPkgModule();
+
+    // 103. Rudy Web Framework module
+    createWebModule();
+
+    // 104. Language Server Protocol module
+    createLspModule();
+
+    // 105. SSL & Native TLS module
+    createSslModule();
 
     registerStandardModules();
 }

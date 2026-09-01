@@ -1,0 +1,32 @@
+﻿{
+  "name": "rudy-language-support",
+  "displayName": "Rudy Language Support",
+  "description": "Rich language support, syntax highlighting, and LSP integration for Rudy (RudyLang).",
+  "version": "7.53.0",
+  "publisher": "rudylang",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "rudy",
+        "aliases": ["Rudy", "rudy"],
+        "extensions": [".rdy", ".rudy"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rudy",
+        "scopeName": "source.rudy",
+        "path": "./syntaxes/rudy.tmLanguage.json"
+      }
+    ]
+  }
+}

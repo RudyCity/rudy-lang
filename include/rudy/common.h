@@ -10,7 +10,7 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "7.53.0"
+#define RUDY_VERSION "7.54.0"
 #define RUDY_NAME    "Rudy"
 
 #define UINT8_COUNT (UINT8_MAX + 1)

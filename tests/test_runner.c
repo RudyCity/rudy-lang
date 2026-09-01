@@ -3965,6 +3965,47 @@ static void testLlmAndRagSuite(void) {
     printf("Passed!\n\n");
 }
 
+static void testMustHaveEcosystemSuite(void) {
+    printf("Running Must-Have Ecosystem Suite (Pkg, Web, LSP, SSL, PM)...\n");
+    const char* code =
+        "import pkg\n"
+        "import web\n"
+        "import lsp\n"
+        "import ssl\n"
+        "\n"
+        "# 1. Package Manager\n"
+        "print('Pkg module loaded:', pkg.version)\n"
+        "\n"
+        "# 2. Web Framework\n"
+        "app = web.App()\n"
+        "res_json = web.json({'status': 'ok', 'count': 42})\n"
+        "res_html = web.html('<h1>Rudy Web Framework</h1>')\n"
+        "cors_mw = web.cors()\n"
+        "log_mw = web.logger()\n"
+        "print('Web App Port:', app['port'])\n"
+        "print('Web JSON Type:', res_json['type'])\n"
+        "print('Web CORS Enabled:', cors_mw['enabled'])\n"
+        "\n"
+        "# 3. Language Server Protocol (LSP)\n"
+        "valid_code = lsp.check('def hello():\\n    return 42\\n')\n"
+        "print('LSP Syntax Check Valid:', valid_code)\n"
+        "\n"
+        "# 4. SSL & TLS\n"
+        "print('SSL Available:', ssl.is_available())\n"
+        "cert = ssl.create_cert('rudy.dev')\n"
+        "print('SSL Cert Domain:', cert['domain'])\n"
+        "print('SSL Cert TLS:', cert['tls_version'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Must-Have Ecosystem Suite failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -4123,7 +4164,8 @@ int main(void) {
     testPythonCliFlags();
     testDatabaseSuite();
     testLlmAndRagSuite();
+    testMustHaveEcosystemSuite();
     testVersionSync();
-    printf("ALL 151 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 152 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

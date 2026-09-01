@@ -18,6 +18,7 @@ void freeHotReload(void);
 
 // Run live development watcher on target script
 int runDevServer(const char* filePath, bool isMobile, int maxReloads);
+int handlePmCommand(int argc, const char* argv[]);
 
 // Factory function returning hot_reload module dictionary
 Value createHotReloadModule(void);

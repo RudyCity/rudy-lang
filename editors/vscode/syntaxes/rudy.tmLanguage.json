@@ -1,0 +1,49 @@
+﻿{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Rudy",
+  "scopeName": "source.rudy",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.rudy",
+      "match": "#.*$"
+    },
+    {
+      "name": "string.quoted.double.rudy",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.rudy",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.rudy",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape.rudy",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "keyword.control.rudy",
+      "match": "\\b(def|class|if|elif|else|for|while|return|break|continue|pass|import|from|as|try|except|finally|raise|with|async|await|actor|spawn|send|recv|yield|match|case)\\b"
+    },
+    {
+      "name": "constant.language.rudy",
+      "match": "\\b(True|False|None|true|false|nil|null)\\b"
+    },
+    {
+      "name": "constant.numeric.rudy",
+      "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+    },
+    {
+      "name": "support.function.builtin.rudy",
+      "match": "\\b(print|len|range|type|str|int|float|list|dict|set|open|readFile|writeFile|clock|time|assert)\\b"
+    }
+  ]
+}

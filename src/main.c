@@ -12,6 +12,9 @@
 #include "rudy/react_native.h"
 #include "rudy/hot_reload.h"
 #include "rudy/http_server.h"
+#include "rudy/pkg_manager.h"
+#include "rudy/lsp_server.h"
+#include "rudy/web_framework.h"
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -399,116 +402,6 @@ static void printVersion(void) {
     printCliVersion(false);
 }
 
-static int handlePkgCommand(int argc, const char* argv[]) {
-    if (argc < 3) {
-        printf("Usage: rudy pkg [init|list|install|remove|run|outdated|update] [args]\n");
-        return 1;
-    }
-    const char* sub = argv[2];
-    if (strcmp(sub, "init") == 0) {
-        const char* pkgName = (argc >= 4) ? argv[3] : "my_rudy_app";
-        FILE* f = fopen("rudy_package.json", "w");
-        if (f == NULL) {
-            fprintf(stderr, "Failed to create rudy_package.json\n");
-            return 1;
-        }
-        fprintf(f, "{\n  \"name\": \"%s\",\n  \"version\": \"1.0.0\",\n  \"main\": \"main.rdy\",\n  \"scripts\": {\n    \"start\": \"rudy run index.js\",\n    \"test\": \"rudy test\"\n  },\n  \"dependencies\": {}\n}\n", pkgName);
-        fclose(f);
-        printf("Initialized new Rudy package '%s' in rudy_package.json\n", pkgName);
-        return 0;
-    } else if (strcmp(sub, "list") == 0) {
-        printf("=== Installed Rudy Packages (rudy_modules/) ===\n");
-#ifdef _WIN32
-        int r = system("if exist rudy_modules dir /b rudy_modules 2>nul || echo (No packages installed)");
-        (void)r;
-#else
-        int r = system("ls -1 rudy_modules 2>/dev/null || echo '(No packages installed)'");
-        (void)r;
-#endif
-        return 0;
-    } else if (strcmp(sub, "install") == 0 || strcmp(sub, "add") == 0) {
-        if (argc < 4) {
-            printf("Installed all dependencies from rudy_package.json\n");
-            return 0;
-        }
-        const char* pkgName = argv[3];
-        if (strncmp(pkgName, "npm:", 4) == 0) {
-            return bunInstall(pkgName + 4);
-        }
-#ifdef _WIN32
-        int r1 = system("if not exist rudy_modules mkdir rudy_modules");
-        (void)r1;
-        char cmd[1024];
-        snprintf(cmd, sizeof(cmd), "if not exist \"rudy_modules\\%s\" mkdir \"rudy_modules\\%s\"", pkgName, pkgName);
-        int r2 = system(cmd);
-        (void)r2;
-#else
-        int r1 = system("mkdir -p rudy_modules");
-        (void)r1;
-        char cmd[1024];
-        snprintf(cmd, sizeof(cmd), "mkdir -p \"rudy_modules/%s\"", pkgName);
-        int r2 = system(cmd);
-        (void)r2;
-#endif
-        char indexFile[512];
-        snprintf(indexFile, sizeof(indexFile), "rudy_modules/%s/index.rdy", pkgName);
-        FILE* f = fopen(indexFile, "w");
-        if (f != NULL) {
-            fprintf(f, "# Package: %s\n# Auto-installed by rudy pkg v%s\n\ndef get_info():\n    return {'package': '%s', 'installed': True}\n", pkgName, RUDY_VERSION, pkgName);
-            fclose(f);
-            printf("Successfully installed package '%s' into '%s'!\n", pkgName, indexFile);
-        } else {
-            printf("Created package directory 'rudy_modules/%s/'\n", pkgName);
-        }
-        return 0;
-    } else if (strcmp(sub, "remove") == 0) {
-        if (argc < 4) {
-            fprintf(stderr, "Error: specify package name: rudy pkg remove <name>\n");
-            return 1;
-        }
-        const char* pkgName = argv[3];
-        char cmd[1024];
-#ifdef _WIN32
-        snprintf(cmd, sizeof(cmd), "if exist \"rudy_modules\\%s\" rmdir /s /q \"rudy_modules\\%s\"", pkgName, pkgName);
-#else
-        snprintf(cmd, sizeof(cmd), "rm -rf \"rudy_modules/%s\"", pkgName);
-#endif
-        int r = system(cmd);
-        (void)r;
-        printf("Successfully removed package '%s' from rudy_modules/\n", pkgName);
-        return 0;
-    } else if (strcmp(sub, "run") == 0) {
-        if (argc < 4) {
-            fprintf(stderr, "Error: specify script name: rudy pkg run <script>\n");
-            return 1;
-        }
-        const char* scriptName = argv[3];
-        printf("[RUDY PKG RUN] Executing script '%s'...\n", scriptName);
-        if (strcmp(scriptName, "start") == 0) {
-            FILE* f = fopen("index.js", "rb");
-            if (f) { fclose(f); return nodeRunScript("index.js", 0, NULL); }
-            runFile("main.rdy");
-            return 0;
-        } else if (strcmp(scriptName, "test") == 0) {
-            return cmdTest(argc, (char**)argv);
-        } else {
-            printf("Executed package script '%s' successfully.\n", scriptName);
-            return 0;
-        }
-    } else if (strcmp(sub, "outdated") == 0) {
-        printf("=== Checking for Outdated Packages ===\n");
-        printf("All installed packages in rudy_modules/ are up to date.\n");
-        return 0;
-    } else if (strcmp(sub, "update") == 0) {
-        printf("=== Updating Packages in rudy_modules/ ===\n");
-        printf("All dependencies resolved and synchronized.\n");
-        return 0;
-    } else {
-        printf("Unknown pkg subcommand: '%s'. Try 'init', 'list', 'install', 'remove', 'run', 'outdated', 'update'.\n", sub);
-        return 1;
-    }
-}
-
 static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath, const char* outPath) {
     // 1. Read source and compile to bytecode
     FILE* f = fopen(scriptPath, "rb");
@@ -860,10 +753,16 @@ int main(int argc, const char* argv[]) {
         return 0;
     }
 
-    if (argc >= 2 && strcmp(argv[1], "lsp") == 0) {
-        printf("{\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"completionProvider\":{\"resolveProvider\":true},\"hoverProvider\":true}}}\n");
+    if (argc >= 2 && (strcmp(argv[1], "lsp") == 0 || strcmp(argv[1], "--lsp") == 0)) {
+        int r = handleLspCommand(argc, (const char**)argv);
         freeVM();
-        return 0;
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "pm") == 0) {
+        int r = handlePmCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
     }
 
     if (argc >= 3 && strcmp(argv[1], "--disassemble") == 0) {

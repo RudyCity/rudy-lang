@@ -50,6 +50,8 @@ Value createHttpServer(void);
 
 // Core HTTP server execution loop (can be run synchronously or non-blocking)
 int runHttpServer(int port, Value routerDict, int maxRequests);
+int runHttpsServer(int port, Value routerDict, const char* certFile, const char* keyFile, int maxRequests);
+Value createSslModule(void);
 
 // Response and JSON utility helpers
 void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body);

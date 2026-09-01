@@ -125,6 +125,9 @@ set(RUDY_CORE_SOURCES
     src/shell_bridge.c
     src/database.c
     src/llm_pipeline.c
+    src/pkg_manager.c
+    src/web_framework.c
+    src/lsp_server.c
 )
 
 # Main CLI executable.
