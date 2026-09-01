@@ -1873,6 +1873,8 @@ typedef const char* (*fn_cuda_get_name)(void);
 typedef int (*fn_cuda_matmul)(const float*, const float*, float*, int, int, int);
 typedef int (*fn_cuda_rmsnorm)(const float*, float*, int, float);
 typedef int (*fn_cuda_swiglu)(const float*, const float*, float*, int);
+typedef int (*fn_cuda_gelu)(const float*, float*, int);
+typedef int (*fn_cuda_rope)(const float*, float*, int, int, float);
 typedef int (*fn_cuda_adam)(float*, const float*, float*, float*, int, float, float, float, float, int);
 
 static HMODULE g_cuda_dll = NULL;
@@ -1881,6 +1883,8 @@ static fn_cuda_get_name g_cuda_get_name = NULL;
 static fn_cuda_matmul g_cuda_matmul = NULL;
 static fn_cuda_rmsnorm g_cuda_rmsnorm = NULL;
 static fn_cuda_swiglu g_cuda_swiglu = NULL;
+static fn_cuda_gelu g_cuda_gelu = NULL;
+static fn_cuda_rope g_cuda_rope = NULL;
 static fn_cuda_adam g_cuda_adam = NULL;
 
 static void ensureCudaLoaded(void) {
@@ -1894,6 +1898,8 @@ static void ensureCudaLoaded(void) {
         g_cuda_matmul = (fn_cuda_matmul)GetProcAddress(g_cuda_dll, "rudy_cuda_matmul_f32");
         g_cuda_rmsnorm = (fn_cuda_rmsnorm)GetProcAddress(g_cuda_dll, "rudy_cuda_rmsnorm_f32");
         g_cuda_swiglu = (fn_cuda_swiglu)GetProcAddress(g_cuda_dll, "rudy_cuda_swiglu_f32");
+        g_cuda_gelu = (fn_cuda_gelu)GetProcAddress(g_cuda_dll, "rudy_cuda_gelu_f32");
+        g_cuda_rope = (fn_cuda_rope)GetProcAddress(g_cuda_dll, "rudy_cuda_rope_f32");
         g_cuda_adam = (fn_cuda_adam)GetProcAddress(g_cuda_dll, "rudy_cuda_adam_step_f32");
     }
 }
@@ -2014,6 +2020,58 @@ static Value cudaSwigluNative(int argCount, Value* args) {
     return simdMulNative(2, mulArgs);
 }
 
+static Value cudaGeluNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* x = AS_LIST(args[0]);
+    int N = x->items.count;
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_gelu) {
+        float* h_in = (float*)malloc(N * sizeof(float));
+        float* h_out = (float*)malloc(N * sizeof(float));
+        for (int i = 0; i < N; i++) h_in[i] = (float)(IS_NUMBER(x->items.values[i]) ? AS_NUMBER(x->items.values[i]) : 0.0);
+        if (g_cuda_gelu(h_in, h_out, N)) {
+            ObjList* res = newListWithCapacity(N);
+            push(OBJ_VAL(res));
+            for (int i = 0; i < N; i++) res->items.values[i] = FLOAT_VAL(h_out[i]);
+            pop();
+            free(h_in); free(h_out);
+            return OBJ_VAL(res);
+        }
+        free(h_in); free(h_out);
+    }
+#endif
+    return simdGeluNative(argCount, args);
+}
+
+static Value cudaRopeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* x = AS_LIST(args[0]);
+    int dim = x->items.count;
+    int pos = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+    if (argCount >= 3 && IS_INT(args[2])) dim = (int)AS_INT(args[2]);
+    double theta = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 10000.0;
+
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_rope) {
+        float* h_in = (float*)malloc(dim * sizeof(float));
+        float* h_out = (float*)malloc(dim * sizeof(float));
+        for (int i = 0; i < dim; i++) h_in[i] = (float)(IS_NUMBER(x->items.values[i]) ? AS_NUMBER(x->items.values[i]) : 0.0);
+        if (g_cuda_rope(h_in, h_out, pos, dim, (float)theta)) {
+            ObjList* res = newListWithCapacity(dim);
+            push(OBJ_VAL(res));
+            for (int i = 0; i < dim; i++) res->items.values[i] = FLOAT_VAL(h_out[i]);
+            pop();
+            free(h_in); free(h_out);
+            return OBJ_VAL(res);
+        }
+        free(h_in); free(h_out);
+    }
+#endif
+    return simdRoPENative(argCount, args);
+}
+
 static Value cudaAdamStepNative(int argCount, Value* args) {
 #ifdef _WIN32
     ensureCudaLoaded();
@@ -2114,6 +2172,8 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&cudaMod->globals, "matmul", cudaMatmulNative, -1);
     defineNativeInTable(&cudaMod->globals, "rms_norm", cudaRmsNormNative, -1);
     defineNativeInTable(&cudaMod->globals, "swiglu", cudaSwigluNative, 2);
+    defineNativeInTable(&cudaMod->globals, "gelu", cudaGeluNative, 1);
+    defineNativeInTable(&cudaMod->globals, "rope", cudaRopeNative, -1);
     defineNativeInTable(&cudaMod->globals, "adam_step", cudaAdamStepNative, -1);
 
     ObjModule* shutilMod = getOrCreateModule("shutil");

@@ -197,4 +197,74 @@ RUDY_CUDA_EXPORT int rudy_cuda_adam_step_f32(float* h_p, const float* h_g, float
     return 1;
 }
 
+__global__ void gelu_f32_kernel(const float* x, float* out, int N) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        float val = x[idx];
+        float val3 = val * val * val;
+        float inner = 0.7978845608f * (val + 0.044715f * val3);
+        out[idx] = 0.5f * val * (1.0f + tanhf(inner));
+    }
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_gelu_f32(const float* h_in, float* h_out, int N) {
+    size_t size = N * sizeof(float);
+    float *d_in, *d_out;
+    if (cudaMalloc(&d_in, size) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_out, size) != cudaSuccess) { cudaFree(d_in); return 0; }
+
+    cudaMemcpy(d_in, h_in, size, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+
+    gelu_f32_kernel<<<blocks, threads>>>(d_in, d_out, N);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_out, d_out, size, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_in);
+    cudaFree(d_out);
+    return 1;
+}
+
+__global__ void rope_f32_kernel(const float* x, float* out, int pos, int dim, float theta) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int half_dim = dim / 2;
+    if (idx < half_dim) {
+        float freq = 1.0f / powf(theta, (float)(2 * idx) / (float)dim);
+        float angle = (float)pos * freq;
+        float cos_a = cosf(angle);
+        float sin_a = sinf(angle);
+
+        float x0 = x[2 * idx];
+        float x1 = x[2 * idx + 1];
+
+        out[2 * idx]     = x0 * cos_a - x1 * sin_a;
+        out[2 * idx + 1] = x0 * sin_a + x1 * cos_a;
+    }
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_rope_f32(const float* h_in, float* h_out, int pos, int dim, float theta) {
+    size_t size = dim * sizeof(float);
+    float *d_in, *d_out;
+    if (cudaMalloc(&d_in, size) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_out, size) != cudaSuccess) { cudaFree(d_in); return 0; }
+
+    cudaMemcpy(d_in, h_in, size, cudaMemcpyHostToDevice);
+
+    int threads = 128;
+    int blocks = (dim / 2 + threads - 1) / threads;
+
+    rope_f32_kernel<<<blocks, threads>>>(d_in, d_out, pos, dim, theta);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_out, d_out, size, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_in);
+    cudaFree(d_out);
+    return 1;
+}
+
 } // extern "C"
+
