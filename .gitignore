@@ -27,8 +27,11 @@ rudy_test_bundle_input.rdy
 *.log
 *.rdyc
 *.safetensors
-*.onnx
+*.gguf
 rudy.lock
+__pycache__/
+*.pyc
+*.onnx
 *.pt
 build_stress/
 node_modules/

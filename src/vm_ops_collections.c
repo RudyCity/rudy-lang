@@ -88,6 +88,7 @@ bool vmExecuteGetIndex(void) {
             runtimeError("String index out of range.");
             return false;
         }
+        vm.stackTop -= 2;
         push(OBJ_VAL(copyString(&str->chars[index], 1)));
         return true;
     } else if (IS_TENSOR(receiver)) {
@@ -103,6 +104,7 @@ bool vmExecuteGetIndex(void) {
             return false;
         }
         if (t->ndim == 1) {
+            vm.stackTop -= 2;
             push(FLOAT_VAL(t->data[index]));
             return true;
         } else if (t->ndim == 2) {
@@ -112,6 +114,7 @@ bool vmExecuteGetIndex(void) {
             for (int64_t c = 0; c < cols; c++) {
                 sub->data[c] = t->data[index * cols + c];
             }
+            vm.stackTop -= 2;
             push(OBJ_VAL(sub));
             return true;
         }
