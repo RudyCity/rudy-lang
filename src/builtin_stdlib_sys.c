@@ -35,10 +35,17 @@ static Value simdAddNative(int argCount, Value* args) {
     int len = a->items.count < b->items.count ? a->items.count : b->items.count;
     ObjList* result = newListWithCapacity(len);
     push(OBJ_VAL(result));
-    for (int i = 0; i < len; i++) {
-        double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
-        double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
-        result->items.values[i] = FLOAT_VAL(va + vb);
+    
+    int i = 0;
+    int unroll = len - (len % 4);
+    for (; i < unroll; i += 4) {
+        result->items.values[i]     = FLOAT_VAL(AS_NUMBER(a->items.values[i])     + AS_NUMBER(b->items.values[i]));
+        result->items.values[i + 1] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 1]) + AS_NUMBER(b->items.values[i + 1]));
+        result->items.values[i + 2] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 2]) + AS_NUMBER(b->items.values[i + 2]));
+        result->items.values[i + 3] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 3]) + AS_NUMBER(b->items.values[i + 3]));
+    }
+    for (; i < len; i++) {
+        result->items.values[i] = FLOAT_VAL(AS_NUMBER(a->items.values[i]) + AS_NUMBER(b->items.values[i]));
     }
     pop();
     return OBJ_VAL(result);
@@ -54,10 +61,17 @@ static Value simdMulNative(int argCount, Value* args) {
     int len = a->items.count < b->items.count ? a->items.count : b->items.count;
     ObjList* result = newListWithCapacity(len);
     push(OBJ_VAL(result));
-    for (int i = 0; i < len; i++) {
-        double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
-        double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
-        result->items.values[i] = FLOAT_VAL(va * vb);
+    
+    int i = 0;
+    int unroll = len - (len % 4);
+    for (; i < unroll; i += 4) {
+        result->items.values[i]     = FLOAT_VAL(AS_NUMBER(a->items.values[i])     * AS_NUMBER(b->items.values[i]));
+        result->items.values[i + 1] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 1]) * AS_NUMBER(b->items.values[i + 1]));
+        result->items.values[i + 2] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 2]) * AS_NUMBER(b->items.values[i + 2]));
+        result->items.values[i + 3] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 3]) * AS_NUMBER(b->items.values[i + 3]));
+    }
+    for (; i < len; i++) {
+        result->items.values[i] = FLOAT_VAL(AS_NUMBER(a->items.values[i]) * AS_NUMBER(b->items.values[i]));
     }
     pop();
     return OBJ_VAL(result);
@@ -71,13 +85,20 @@ static Value simdDotNative(int argCount, Value* args) {
     ObjList* a = AS_LIST(args[0]);
     ObjList* b = AS_LIST(args[1]);
     int len = a->items.count < b->items.count ? a->items.count : b->items.count;
-    double dot = 0.0;
-    for (int i = 0; i < len; i++) {
-        double va = IS_INT(a->items.values[i]) ? (double)AS_INT(a->items.values[i]) : (IS_FLOAT(a->items.values[i]) ? AS_FLOAT(a->items.values[i]) : 0.0);
-        double vb = IS_INT(b->items.values[i]) ? (double)AS_INT(b->items.values[i]) : (IS_FLOAT(b->items.values[i]) ? AS_FLOAT(b->items.values[i]) : 0.0);
-        dot += va * vb;
+    double dot0 = 0.0, dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;
+    int i = 0;
+    int unroll = len - (len % 4);
+    for (; i < unroll; i += 4) {
+        dot0 += AS_NUMBER(a->items.values[i])     * AS_NUMBER(b->items.values[i]);
+        dot1 += AS_NUMBER(a->items.values[i + 1]) * AS_NUMBER(b->items.values[i + 1]);
+        dot2 += AS_NUMBER(a->items.values[i + 2]) * AS_NUMBER(b->items.values[i + 2]);
+        dot3 += AS_NUMBER(a->items.values[i + 3]) * AS_NUMBER(b->items.values[i + 3]);
     }
-    return FLOAT_VAL(dot);
+    double totalDot = (dot0 + dot1) + (dot2 + dot3);
+    for (; i < len; i++) {
+        totalDot += AS_NUMBER(a->items.values[i]) * AS_NUMBER(b->items.values[i]);
+    }
+    return FLOAT_VAL(totalDot);
 }
 
 static Value simdNormNative(int argCount, Value* args) {
@@ -86,12 +107,26 @@ static Value simdNormNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     ObjList* a = AS_LIST(args[0]);
-    double sumSq = 0.0;
-    for (int i = 0; i < a->items.count; i++) {
-        double v = IS_INT(a->items.values[i]) ? (double)AS_INT(a->items.values[i]) : (IS_FLOAT(a->items.values[i]) ? AS_FLOAT(a->items.values[i]) : 0.0);
-        sumSq += v * v;
+    int len = a->items.count;
+    double sumSq0 = 0.0, sumSq1 = 0.0, sumSq2 = 0.0, sumSq3 = 0.0;
+    int i = 0;
+    int unroll = len - (len % 4);
+    for (; i < unroll; i += 4) {
+        double v0 = AS_NUMBER(a->items.values[i]);
+        double v1 = AS_NUMBER(a->items.values[i + 1]);
+        double v2 = AS_NUMBER(a->items.values[i + 2]);
+        double v3 = AS_NUMBER(a->items.values[i + 3]);
+        sumSq0 += v0 * v0;
+        sumSq1 += v1 * v1;
+        sumSq2 += v2 * v2;
+        sumSq3 += v3 * v3;
     }
-    return FLOAT_VAL(sqrt(sumSq));
+    double totalSumSq = (sumSq0 + sumSq1) + (sumSq2 + sumSq3);
+    for (; i < len; i++) {
+        double v = AS_NUMBER(a->items.values[i]);
+        totalSumSq += v * v;
+    }
+    return FLOAT_VAL(sqrt(totalSumSq));
 }
 
 static Value simdBase3PackNative(int argCount, Value* args) {
@@ -327,19 +362,35 @@ static Value simdCosineSimilarityNative(int argCount, Value* args) {
     ObjList* a = AS_LIST(args[0]);
     ObjList* b = AS_LIST(args[1]);
     int len = a->items.count < b->items.count ? a->items.count : b->items.count;
-    double dot = 0.0;
-    double sumSqA = 0.0;
-    double sumSqB = 0.0;
-    for (int i = 0; i < len; i++) {
-        double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
-        double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
-        dot += va * vb;
-        sumSqA += va * va;
-        sumSqB += vb * vb;
+    double dot0 = 0.0, dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;
+    double sumSqA0 = 0.0, sumSqA1 = 0.0, sumSqA2 = 0.0, sumSqA3 = 0.0;
+    double sumSqB0 = 0.0, sumSqB1 = 0.0, sumSqB2 = 0.0, sumSqB3 = 0.0;
+    int i = 0;
+    int unroll = len - (len % 4);
+    for (; i < unroll; i += 4) {
+        double va0 = AS_NUMBER(a->items.values[i]);     double vb0 = AS_NUMBER(b->items.values[i]);
+        double va1 = AS_NUMBER(a->items.values[i + 1]); double vb1 = AS_NUMBER(b->items.values[i + 1]);
+        double va2 = AS_NUMBER(a->items.values[i + 2]); double vb2 = AS_NUMBER(b->items.values[i + 2]);
+        double va3 = AS_NUMBER(a->items.values[i + 3]); double vb3 = AS_NUMBER(b->items.values[i + 3]);
+
+        dot0 += va0 * vb0; sumSqA0 += va0 * va0; sumSqB0 += vb0 * vb0;
+        dot1 += va1 * vb1; sumSqA1 += va1 * va1; sumSqB1 += vb1 * vb1;
+        dot2 += va2 * vb2; sumSqA2 += va2 * va2; sumSqB2 += vb2 * vb2;
+        dot3 += va3 * vb3; sumSqA3 += va3 * va3; sumSqB3 += vb3 * vb3;
     }
-    double denom = sqrt(sumSqA) * sqrt(sumSqB);
+    double totalDot = (dot0 + dot1) + (dot2 + dot3);
+    double totalSumSqA = (sumSqA0 + sumSqA1) + (sumSqA2 + sumSqA3);
+    double totalSumSqB = (sumSqB0 + sumSqB1) + (sumSqB2 + sumSqB3);
+    for (; i < len; i++) {
+        double va = AS_NUMBER(a->items.values[i]);
+        double vb = AS_NUMBER(b->items.values[i]);
+        totalDot += va * vb;
+        totalSumSqA += va * va;
+        totalSumSqB += vb * vb;
+    }
+    double denom = sqrt(totalSumSqA) * sqrt(totalSumSqB);
     if (denom < 1e-12) return FLOAT_VAL(0.0);
-    return FLOAT_VAL(dot / denom);
+    return FLOAT_VAL(totalDot / denom);
 }
 
 static Value simdTopkNative(int argCount, Value* args) {
