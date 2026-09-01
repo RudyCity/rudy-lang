@@ -1,4 +1,4 @@
-﻿# RudyLang Standard Library Reference
+# RudyLang Standard Library Reference
 
 Rudy provides a comprehensive, batteries-included standard library written in pure ANSI C (C11) and high-level dynamic abstractions.
 
@@ -13,7 +13,7 @@ Rudy provides a comprehensive, batteries-included standard library written in pu
 | **Data Formats & Serialization** | `json`, `toml`, `yaml`, `msgpack`, `csv`, `base64` | Serialization, structured configuration parsing, binary packing |
 | **Compression & Archives** | `zlib`, `bz2`, `lzma`, `zipfile`, `tarfile` | DEFLATE, Bzip2, LZMA/XZ compression, ZIP and TAR archives |
 | **System, OS & CLI** | `os`, `sys`, `psutil`, `subprocess`, `platform`, `tempfile`, `pathlib`, `shlex`, `glob`, `fnmatch`, `logging` | Telemetry, process execution, filesystem navigation, globbing, logging |
-| **Networking, Web & Cloud** | `socket`, `http`, `websocket`, `server`, `socketserver`, `url`, `mimetypes`, `cookies` | TCP/UDP sockets, HTTP client, WebSocket server, micro-web server |
+| **Networking, Web & Cloud** | `socket`, `http`, `websocket`, `server`, `web`, `edge`, `url`, `mimetypes`, `cookies` | TCP/UDP sockets, HTTP client, Declarative Web, Cloudflare Edge (KV, D1, R2, Vectorize, AI, Queues, Cron, CDN Cache, Durable Objects) |
 | **Concurrency & Parallelism** | `asyncio`, `actor`, `threading` | Coroutines/event loops, lock-free actor message passing, OS threads & GIL |
 | **AI, Tensors & GPU** | `torch`, `autograd`, `nn`, `optim`, `gguf`, `tensor`, `gpu`, `webgpu`, `safetensors`, `plot` | PyTorch tensors, autograd DAG, neural layers, GGUF LLM inference, WebGPU |
 | **Databases & Storage** | `sqlite3`, `orm`, `kv` | SQLite3 bindings, Active-Record ORM, embedded Key-Value store |
@@ -217,3 +217,4 @@ print("Total C Source Files:", len(c_files))
 * [`gguf.md`](gguf.md) — GGUF on-device Large Language Model inference.
 * [`orm.md`](orm.md) — Active-Record ORM and SQL QueryBuilder.
 * [`psutil.md`](psutil.md) — Real-time process and hardware telemetry.
+* [`cloudflare-workers.md`](cloudflare-workers.md) — Cloudflare Workers & Serverless Edge architecture and storage suite.

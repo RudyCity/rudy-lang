@@ -20,8 +20,9 @@ agent system when to route to it.
 | `rudy-tooling` | `rudy run` / `build` / `transpile` / `format` / `pkg` / `rdb --debug` / `--profile` / REPL / project layout / CMake. |
 | `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
 | `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
+| `rudy-edge` | Cloudflare Workers, Serverless Edge computing, KV, D1, R2, Vectorize, Workers AI, Queues, Cron, CDN Cache, Geolocation, Streaming SSE, Durable Objects, Hyperdrive, Analytics, Service Bindings, and Browser Rendering. |
 
-All seven skills live under `.agents/skills/<name>/SKILL.md`. They
+All eight skills live under `.agents/skills/<name>/SKILL.md`. They
 are validated against `examples/*.rdy` so any code block in a
 skill is real, runnable Rudy v7.7.0+.
 

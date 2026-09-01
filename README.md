@@ -8,7 +8,35 @@
 
 ## 🚀 Key Features of Rudy v7.67.0
 
-### 0. Ultra-High-Performance Runtime Engine (v7.59.0)
+### 0. Complete Cloudflare Workers & Serverless Edge Suite (v7.67.0)
+Rudy v7.67.0 delivers a complete, production-grade Cloudflare Workers and Serverless Edge execution platform:
+1. **Declarative Routing & Sub-Millisecond Dispatch (`import web`, `app.fetch()`)**:
+   - Zero-overhead in-memory request router with dynamic parameters (`/users/:id`), JSON responses (`c.json`), query parsing (`c.query`), headers, and status code setters with sub-0.03ms dispatch latency.
+2. **Serverless Edge Storage & Database Engines (`import edge`)**:
+   - **Cloudflare KV (`edge.KV`)**: Global distributed key-value storage (`.put()`, `.get()`, `.delete()`, `.list()`).
+   - **Cloudflare D1 (`edge.D1`)**: Serverless relational SQLite database (`.exec()`, `.query()`).
+   - **Cloudflare R2 (`edge.R2`)**: S3-compatible Object Blob storage (`.put()`, `.get()`, `.delete()`, `.list()`).
+   - **Cloudflare Vectorize (`edge.Vectorize`)**: High-dimensional vector database for AI embeddings and similarity search.
+3. **Serverless AI Inference & Streaming Real-Time Responses**:
+   - **Workers AI (`edge.AI`)**: Serverless LLM and neural network inference directly in V8 isolates (`ai.run()`).
+   - **AI Token Chunk Streaming (`c.stream()`)**: Live streaming response for generative AI tokens without buffering.
+   - **Server-Sent Events (`c.stream_sse()`)**: Real-time event feeds and pub/sub notifications.
+4. **Enterprise Edge Coordination & Acceleration**:
+   - **Durable Objects (`edge.DurableObject`)**: Strongly consistent, stateful single-location actor coordination.
+   - **Hyperdrive (`edge.Hyperdrive`)**: Global connection pooling and query acceleration for PostgreSQL & MySQL.
+   - **Analytics Engine (`edge.Analytics`)**: High-throughput time-series data point ingestion without external DBs.
+   - **Service Bindings & RPC (`edge.Service`)**: Direct zero-latency inter-worker communication.
+   - **Browser Rendering (`edge.Browser`)**: Headless browser automation (screenshots, PDF generation, web scraping).
+5. **Distributed Streaming, Scheduled Tasks & Edge CDN Cache**:
+   - **Cloudflare Queues (`edge.Queue`, `app.queue`)**: Distributed asynchronous producer and batch consumer.
+   - **Serverless Scheduled Triggers (`app.scheduled`)**: Automated background cron tasks running at the edge.
+   - **Global CDN Caching (`c.cache()`)**: Declarative edge cache control (`s-maxage`, `stale-while-revalidate`, `Cache-Tag`).
+6. **Edge CLI Toolchain**:
+   - `rudy edge init <project>`: Scaffolds complete Worker project with `wrangler.json`, `worker.js`, and `app.rdy`.
+   - `rudy edge build`: Compiles Rudy application into WebAssembly isolate binary (`app.wasm`).
+   - `rudy edge dev`: Launches local Edge simulator server on `http://127.0.0.1:8787`.
+
+### 0.1. Ultra-High-Performance Runtime Engine (v7.59.0)
 Rudy v7.59.0 features an ultra-optimized runtime engine matching and beating modern dynamic languages:
 1. **ASCII Singleton Character Cache**: $O(1)$ zero-allocation string indexing via pre-allocated 256-character table.
 2. **Fast Unsigned Bounds Checking**: Single-instruction CPU range check for list reads and writes in numeric loops.

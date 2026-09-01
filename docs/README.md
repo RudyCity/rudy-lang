@@ -1,4 +1,4 @@
-﻿# RudyLang Official Documentation
+# RudyLang Official Documentation
 
 Authoritative reference manual, architectural specifications, and module guides for **RudyLang**.
 
@@ -51,6 +51,7 @@ Authoritative reference manual, architectural specifications, and module guides 
 | [`polyglot.md`](polyglot.md) | Multi-language runtime across JavaScript/JSX Virtual DOM, Node/Bun, and Dart. |
 | [`wasm.md`](wasm.md) | Native WebAssembly (`.wasm`) binary loader, decoder, and function execution engine. |
 | [`mobile.md`](mobile.md) | Mobile device capabilities (Haptics, Battery, Camera) and embedded Flutter UI bridge. |
+| [`cloudflare-workers.md`](cloudflare-workers.md) | Cloudflare Workers & Serverless Edge runtime, KV, D1, R2, Vectorize, AI, Queues, Cron, CDN Cache, Durable Objects. |
 
 ### 6. Systems, Databases & Embedder SDK
 | Document | Topic & Scope |
