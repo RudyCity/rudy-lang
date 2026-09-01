@@ -716,6 +716,13 @@ int main(int argc, const char* argv[]) {
         return r;
     }
 
+    if (argc >= 2 && strcmp(argv[1], "help") == 0) {
+        const char* sub = (argc >= 3) ? argv[2] : NULL;
+        printSubcommandHelp(sub);
+        freeVM();
+        return 0;
+    }
+
     if (argc >= 2 && strcmp(argv[1], "pkg") == 0) {
         int r = handlePkgCommand(argc, argv);
         freeVM();

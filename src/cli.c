@@ -785,3 +785,83 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
         printCliHelp(false, true, false);
     }
 }
+
+void printSubcommandHelp(const char* sub) {
+    if (sub == NULL || strlen(sub) == 0) {
+        printCliHelp(false, false, false);
+        return;
+    }
+
+    if (strcmp(sub, "pkg") == 0) {
+        printf("Rudy Package Manager (`rudy pkg`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy pkg init [name]          : Initialize rudy.toml and rudy_package.json\n");
+        printf("  rudy pkg add <package>        : Install package into rudy_modules/\n");
+        printf("  rudy pkg install              : Install all dependencies in manifest\n");
+        printf("  rudy pkg remove <name>        : Remove an installed package\n");
+        printf("  rudy pkg list                 : List locally installed packages\n");
+        printf("  rudy pkg run <script>         : Execute a defined package script\n");
+        printf("  rudy pkg publish              : Bundle and publish to Rudy Global Registry\n\n");
+        printf("Polyglot Ecosystem Prefixes:\n");
+        printf("  - Node.js / NPM   : rudy pkg add npm:<package>     (e.g. npm:express)\n");
+        printf("  - Python (pip)    : rudy pkg add pip:<package>     (e.g. pip:requests)\n");
+        printf("  - Go Modules      : rudy pkg add go:<module>       (e.g. go:github.com/gin-gonic/gin)\n");
+        printf("  - Rust Crates     : rudy pkg add cargo:<crate>     (e.g. cargo:serde)\n");
+        printf("  - PHP Composer    : rudy pkg add composer:<pkg>    (e.g. composer:guzzlehttp/guzzle)\n");
+        printf("  - Ruby Gems       : rudy pkg add gem:<gem>         (e.g. gem:rails)\n");
+    } else if (strcmp(sub, "pm") == 0) {
+        printf("Rudy Process Supervisor (`rudy pm`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy pm start <file.rdy>      : Start a script under high-availability supervisor\n");
+        printf("  rudy pm list                  : Show all active worker cluster processes\n");
+        printf("  rudy pm restart <id/all>      : Zero-downtime rolling reload\n");
+        printf("  rudy pm stop <id/all>         : Send graceful SIGTERM shutdown\n");
+        printf("  rudy pm logs <id>             : Stream stdout/stderr aggregated logs\n");
+    } else if (strcmp(sub, "web") == 0) {
+        printf("Rudy Micro-Web Framework (`import web`):\n\n");
+        printf("Usage in Rudy:\n");
+        printf("  import web\n");
+        printf("  app = web.App()               : Create high-performance web app\n");
+        printf("  cors = web.cors()             : Attach CORS middleware\n");
+        printf("  logger = web.logger()         : Attach HTTP request logger\n");
+        printf("  web.json(data, 200)           : Send JSON API response\n");
+        printf("  web.html(html, 200)           : Send HTML SSR template response\n");
+        printf("  web.redirect(url, 302)        : Send HTTP redirect\n");
+    } else if (strcmp(sub, "lsp") == 0) {
+        printf("Rudy Language Server Protocol (`rudy lsp` / `rudy --lsp`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy lsp                      : Start JSON-RPC 2.0 language server on stdio\n");
+        printf("  rudy check <file.rdy>         : Perform offline static syntax check\n\n");
+        printf("VS Code Extension:\n");
+        printf("  Copy 'editors/vscode' into '~/.vscode/extensions/rudy-language-support'\n");
+    } else if (strcmp(sub, "build") == 0) {
+        printf("Rudy Standalone Binary Bundler (`rudy build`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy build <file.rdy> -o <out.exe> : Compile script to self-contained native executable\n");
+    } else if (strcmp(sub, "transpile") == 0) {
+        printf("Rudy C / WASM Transpiler (`rudy transpile`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy transpile <file.rdy> -o <out.c> : Transpile Rudy source to standalone ANSI C11\n");
+    } else if (strcmp(sub, "dev") == 0) {
+        printf("Rudy Fast Refresh Dev Server (`rudy dev`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy dev <file.rdy>           : Run script with live auto-reloading on file change\n");
+    } else if (strcmp(sub, "format") == 0) {
+        printf("Rudy Code Formatter (`rudy format`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy format <file.rdy>        : Print formatted code to stdout\n");
+        printf("  rudy format -i <file.rdy>     : Overwrite and format file in-place\n");
+        printf("  rudy format --check <file.rdy>: Exit 0 if formatted, 1 if not\n");
+    } else if (strcmp(sub, "bench") == 0) {
+        printf("Rudy Benchmark Runner (`rudy bench`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy bench <file.rdy> [runs]  : Profile script execution time, throughput, and GC\n");
+    } else if (strcmp(sub, "test") == 0) {
+        printf("Rudy Test Runner (`rudy test`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy test <file.rdy>          : Run test assertions and report failure traces\n");
+    } else {
+        printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
+    }
+}
+

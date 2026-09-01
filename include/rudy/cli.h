@@ -83,6 +83,7 @@ int executeCli(const RudyCliOptions* opts);
 
 /* Print help text to stdout. */
 void printCliHelp(bool showEnv, bool showX, bool showAll);
+void printSubcommandHelp(const char* subcommand);
 
 /* Print version text to stdout. */
 void printCliVersion(bool verbose);
