@@ -83,7 +83,22 @@ void testEnterpriseSecurityAndJWT(void) {
         "# 4. Sensitive PII / Secret Masking\n"
         "raw_json = '{\"username\": \"alice\", \"password\": \"SuperSecretPass123\", \"apikey\": \"key_999888\"}'\n"
         "masked = security.mask(raw_json)\n"
-        "print('Password Masked:', not ('SuperSecretPass123' in masked))\n";
+        "print('Password Masked:', not ('SuperSecretPass123' in masked))\n"
+        "\n"
+        "# 5. Base64 URL-Safe & Crypto Standard Suite\n"
+        "import base64\n"
+        "import hashlib\n"
+        "import crypto\n"
+        "import secrets\n"
+        "b64u = base64.urlsafe_b64encode('hello world 2026')\n"
+        "b64dec = base64.urlsafe_b64decode(b64u)\n"
+        "if b64dec != 'hello world 2026': exit(1)\n"
+        "s512 = hashlib.sha512('test')\n"
+        "if len(s512) != 128: exit(1)\n"
+        "kdf = crypto.pbkdf2_hmac('sha256', 'pass', 'salt', 100, 32)\n"
+        "if len(kdf) != 64: exit(1)\n"
+        "rb = secrets.randbelow(100)\n"
+        "if rb < 0 or rb >= 100: exit(1)\n";
 
     initVM();
     InterpretResult res = interpret(code);

@@ -211,14 +211,15 @@ static Value base64EncodeNative(int argc, Value* args) {
     char* out = (char*)malloc(outLen + 1);
     int p = 0;
     for (int i = 0; i < len;) {
-        uint32_t oct_a = i < len ? data[i++] : 0;
-        uint32_t oct_b = i < len ? data[i++] : 0;
-        uint32_t oct_c = i < len ? data[i++] : 0;
+        int rem = len - i;
+        uint32_t oct_a = rem > 0 ? data[i++] : 0;
+        uint32_t oct_b = rem > 1 ? data[i++] : 0;
+        uint32_t oct_c = rem > 2 ? data[i++] : 0;
         uint32_t triple = (oct_a << 16) + (oct_b << 8) + oct_c;
         out[p++] = b64_table[(triple >> 18) & 0x3F];
         out[p++] = b64_table[(triple >> 12) & 0x3F];
-        out[p++] = (i > len + 1) ? '=' : b64_table[(triple >> 6) & 0x3F];
-        out[p++] = (i > len) ? '=' : b64_table[triple & 0x3F];
+        out[p++] = (rem > 1) ? b64_table[(triple >> 6) & 0x3F] : '=';
+        out[p++] = (rem > 2) ? b64_table[triple & 0x3F] : '=';
     }
     out[p] = '\0';
     return OBJ_VAL(takeString(out, p));
@@ -247,6 +248,99 @@ static Value base64DecodeNative(int argc, Value* args) {
                 valb -= 8;
             }
         }
+    }
+    out[outLen] = '\0';
+    return OBJ_VAL(takeString(out, outLen));
+}
+
+static const char b64url_std_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+static Value base64UrlSafeEncodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("base64.urlsafe_b64encode() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    const unsigned char* data = (const unsigned char*)str->chars;
+    int len = str->length;
+
+    int outLen = 4 * ((len + 2) / 3);
+    char* out = (char*)malloc(outLen + 1);
+    int p = 0;
+    for (int i = 0; i < len;) {
+        int rem = len - i;
+        uint32_t oct_a = rem > 0 ? data[i++] : 0;
+        uint32_t oct_b = rem > 1 ? data[i++] : 0;
+        uint32_t oct_c = rem > 2 ? data[i++] : 0;
+        uint32_t triple = (oct_a << 16) + (oct_b << 8) + oct_c;
+        out[p++] = b64url_std_table[(triple >> 18) & 0x3F];
+        out[p++] = b64url_std_table[(triple >> 12) & 0x3F];
+        out[p++] = (rem > 1) ? b64url_std_table[(triple >> 6) & 0x3F] : '=';
+        out[p++] = (rem > 2) ? b64url_std_table[triple & 0x3F] : '=';
+    }
+    out[p] = '\0';
+    return OBJ_VAL(takeString(out, p));
+}
+
+static Value base64UrlSafeDecodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("base64.urlsafe_b64decode() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    const char* str = AS_CSTRING(args[0]);
+    int len = (int)strlen(str);
+    char* out = (char*)malloc(len + 1);
+    int outLen = 0;
+    uint32_t val = 0;
+    int valb = -8;
+    for (int i = 0; i < len; i++) {
+        char c = str[i];
+        if (c == '=') break;
+        int v = -1;
+        if (c >= 'A' && c <= 'Z') v = c - 'A';
+        else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52;
+        else if (c == '-' || c == '+') v = 62;
+        else if (c == '_' || c == '/') v = 63;
+        if (v >= 0) {
+            val = (val << 6) | (uint32_t)v;
+            valb += 6;
+            if (valb >= 0) {
+                out[outLen++] = (char)((val >> valb) & 0xFF);
+                valb -= 8;
+            }
+        }
+    }
+    out[outLen] = '\0';
+    return OBJ_VAL(takeString(out, outLen));
+}
+
+static Value base64B16EncodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("base64.b16encode() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    char* hex = (char*)malloc(str->length * 2 + 1);
+    for (int i = 0; i < str->length; i++) {
+        snprintf(hex + i * 2, 3, "%02X", (unsigned char)str->chars[i]);
+    }
+    hex[str->length * 2] = '\0';
+    return OBJ_VAL(takeString(hex, str->length * 2));
+}
+
+static Value base64B16DecodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("base64.b16decode() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    const char* str = AS_CSTRING(args[0]);
+    int len = (int)strlen(str);
+    char* out = (char*)malloc(len / 2 + 1);
+    int outLen = 0;
+    for (int i = 0; i + 1 < len; i += 2) {
+        char byteStr[3] = { str[i], str[i + 1], '\0' };
+        out[outLen++] = (char)strtol(byteStr, NULL, 16);
     }
     out[outLen] = '\0';
     return OBJ_VAL(takeString(out, outLen));
@@ -514,6 +608,10 @@ void registerBuiltinText(void) {
     ObjModule* b64Mod = getOrCreateModule("base64");
     defineNativeInTable(&b64Mod->globals, "b64encode", base64EncodeNative, 1);
     defineNativeInTable(&b64Mod->globals, "b64decode", base64DecodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "urlsafe_b64encode", base64UrlSafeEncodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "urlsafe_b64decode", base64UrlSafeDecodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "b16encode", base64B16EncodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "b16decode", base64B16DecodeNative, 1);
 
     ObjModule* csvMod = getOrCreateModule("csv");
     defineNativeInTable(&csvMod->globals, "reader", csvReaderNative, 1);

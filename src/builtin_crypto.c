@@ -845,6 +845,7 @@ void registerBuiltinCrypto(void) {
     ObjModule* hashMod = getOrCreateModule("hashlib");
     defineNativeInTable(&hashMod->globals, "sha256", hashlibSha256, 1);
     defineNativeInTable(&hashMod->globals, "sha1", hashlibSha1, 1);
+    defineNativeInTable(&hashMod->globals, "sha512", cryptoSha512Native, 1);
     defineNativeInTable(&hashMod->globals, "md5", hashlibMd5, 1);
 
     ObjModule* timeMod = getOrCreateModule("time");
