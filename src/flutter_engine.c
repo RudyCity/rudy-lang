@@ -236,8 +236,19 @@ const char* getDartVersion(void) {
 // Real Dart / Flutter File & Project Execution
 // =============================================================================
 
+static bool isSafePath(const char* s) {
+    if (!s) return false;
+    for (size_t i = 0; s[i] != '\0'; i++) {
+        char c = s[i];
+        if (c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '>' || c == '<' || c == '\n' || c == '\r') {
+            return false;
+        }
+    }
+    return true;
+}
+
 int runDartFile(const char* filePath) {
-    if (!filePath) return 1;
+    if (!filePath || !isSafePath(filePath)) return 1;
 
     // Check if source file exists
     FILE* f = fopen(filePath, "r");
@@ -292,7 +303,7 @@ int runDartFile(const char* filePath) {
 }
 
 int runFlutterProject(const char* projectDir) {
-    if (!projectDir) return 1;
+    if (!projectDir || !isSafePath(projectDir)) return 1;
 
     checkFlutterDartEnvironment();
 

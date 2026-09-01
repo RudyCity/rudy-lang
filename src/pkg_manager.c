@@ -150,6 +150,10 @@ int pkgRemove(const char* pkgName) {
         fprintf(stderr, "[RUDY PKG] Error: Specify package name: rudy pkg remove <name>\n");
         return 1;
     }
+    if (!isSafePackageName(pkgName)) {
+        fprintf(stderr, "[RUDY PKG] Error: Package name '%s' contains invalid or unsafe characters.\n", pkgName);
+        return 1;
+    }
     char cmd[1024];
 #ifdef _WIN32
     snprintf(cmd, sizeof(cmd), "if exist \"rudy_modules\\%s\" rmdir /s /q \"rudy_modules\\%s\" >nul 2>&1", pkgName, pkgName);
@@ -180,6 +184,10 @@ int pkgList(void) {
 int pkgRun(const char* scriptName) {
     if (scriptName == NULL || strlen(scriptName) == 0) {
         fprintf(stderr, "[RUDY PKG] Error: Specify script name: rudy pkg run <script>\n");
+        return 1;
+    }
+    if (!isSafePackageName(scriptName)) {
+        fprintf(stderr, "[RUDY PKG] Error: Script name '%s' contains invalid or unsafe characters.\n", scriptName);
         return 1;
     }
     printf("[RUDY PKG] Executing task '%s'...\n", scriptName);

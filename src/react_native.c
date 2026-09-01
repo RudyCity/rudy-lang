@@ -242,8 +242,19 @@ Value createReactNativeModule(void) {
 // Real Execution Pipeline
 // =============================================================================
 
+static bool isSafePath(const char* s) {
+    if (!s) return false;
+    for (size_t i = 0; s[i] != '\0'; i++) {
+        char c = s[i];
+        if (c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '>' || c == '<' || c == '\n' || c == '\r') {
+            return false;
+        }
+    }
+    return true;
+}
+
 int runReactNativeApp(const char* filePath) {
-    if (!filePath) return 1;
+    if (!filePath || !isSafePath(filePath)) return 1;
 
     FILE* f = fopen(filePath, "r");
     if (f == NULL) {
