@@ -39,7 +39,17 @@ static Value builtinLen(int argCount, Value* args) {
     Value val = args[0];
     if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
-    if (IS_DICT(val)) return INT_VAL(AS_DICT(val)->count);
+    if (IS_DICT(val)) {
+        ObjDict* d = AS_DICT(val);
+        Value typeVal;
+        if (dictGet(d, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "Set") == 0) {
+            Value elemVal;
+            if (dictGet(d, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                return INT_VAL(AS_DICT(elemVal)->count);
+            }
+        }
+        return INT_VAL(d->count);
+    }
     if (IS_TENSOR(val)) return INT_VAL(AS_TENSOR(val)->shape[0]);
 
     runtimeError("Object of this type has no len().");
@@ -505,6 +515,230 @@ Value builtinNext(int argc, Value* args) {
     return NONE_VAL;
 }
 
+static Value builtinList(int argCount, Value* args) {
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    if (argCount >= 1) {
+        Value v = args[0];
+        if (IS_LIST(v)) {
+            ObjList* src = AS_LIST(v);
+            for (int i = 0; i < src->items.count; i++) {
+                listAppend(list, src->items.values[i]);
+            }
+        } else if (IS_STRING(v)) {
+            ObjString* s = AS_STRING(v);
+            for (int i = 0; i < s->length; i++) {
+                listAppend(list, OBJ_VAL(copyString(&s->chars[i], 1)));
+            }
+        } else if (IS_DICT(v)) {
+            ObjDict* d = AS_DICT(v);
+            for (int i = 0; i < d->capacity; i++) {
+                if (d->entries[i].isOccupied && !d->entries[i].isTombstone) {
+                    listAppend(list, d->entries[i].key);
+                }
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value builtinDict(int argCount, Value* args) {
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+    if (argCount >= 1) {
+        Value v = args[0];
+        if (IS_DICT(v)) {
+            ObjDict* src = AS_DICT(v);
+            for (int i = 0; i < src->capacity; i++) {
+                if (src->entries[i].isOccupied && !src->entries[i].isTombstone) {
+                    dictSet(dict, src->entries[i].key, src->entries[i].value);
+                }
+            }
+        } else if (IS_LIST(v)) {
+            ObjList* src = AS_LIST(v);
+            for (int i = 0; i < src->items.count; i++) {
+                if (IS_LIST(src->items.values[i])) {
+                    ObjList* pair = AS_LIST(src->items.values[i]);
+                    if (pair->items.count >= 2) {
+                        dictSet(dict, pair->items.values[0], pair->items.values[1]);
+                    }
+                }
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(dict);
+}
+
+static Value builtinSet(int argCount, Value* args) {
+    ObjDict* setDict = newDict();
+    push(OBJ_VAL(setDict));
+    dictSet(setDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+    ObjDict* elements = newDict();
+    push(OBJ_VAL(elements));
+    dictSet(setDict, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(elements));
+
+    if (argCount >= 1) {
+        if (IS_LIST(args[0])) {
+            ObjList* list = AS_LIST(args[0]);
+            for (int i = 0; i < list->items.count; i++) {
+                dictSet(elements, list->items.values[i], BOOL_VAL(true));
+            }
+        } else if (IS_STRING(args[0])) {
+            ObjString* str = AS_STRING(args[0]);
+            for (int i = 0; i < str->length; i++) {
+                dictSet(elements, OBJ_VAL(copyString(&str->chars[i], 1)), BOOL_VAL(true));
+            }
+        } else if (IS_DICT(args[0])) {
+            ObjDict* src = AS_DICT(args[0]);
+            Value elemVal;
+            if (dictGet(src, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                ObjDict* srcElem = AS_DICT(elemVal);
+                for (int i = 0; i < srcElem->capacity; i++) {
+                    if (srcElem->entries[i].isOccupied && !srcElem->entries[i].isTombstone) {
+                        dictSet(elements, srcElem->entries[i].key, BOOL_VAL(true));
+                    }
+                }
+            } else {
+                for (int i = 0; i < src->capacity; i++) {
+                    if (src->entries[i].isOccupied && !src->entries[i].isTombstone) {
+                        dictSet(elements, src->entries[i].key, BOOL_VAL(true));
+                    }
+                }
+            }
+        }
+    }
+    pop(); // elements
+    pop(); // setDict
+    return OBJ_VAL(setDict);
+}
+
+static Value builtinEnumerate(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* src = AS_LIST(args[0]);
+    int start = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < src->items.count; i++) {
+        ObjList* pair = newList();
+        push(OBJ_VAL(pair));
+        listAppend(pair, INT_VAL(start + i));
+        listAppend(pair, src->items.values[i]);
+        listAppend(res, OBJ_VAL(pair));
+        pop(); // pair
+    }
+    pop(); // res
+    return OBJ_VAL(res);
+}
+
+static Value builtinZip(int argCount, Value* args) {
+    if (argCount < 1) return OBJ_VAL(newList());
+    int minLen = 1000000;
+    for (int i = 0; i < argCount; i++) {
+        if (IS_LIST(args[i])) {
+            int c = AS_LIST(args[i])->items.count;
+            if (c < minLen) minLen = c;
+        } else {
+            minLen = 0;
+            break;
+        }
+    }
+    if (minLen == 1000000) minLen = 0;
+
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int r = 0; r < minLen; r++) {
+        ObjList* row = newList();
+        push(OBJ_VAL(row));
+        for (int c = 0; c < argCount; c++) {
+            listAppend(row, AS_LIST(args[c])->items.values[r]);
+        }
+        listAppend(res, OBJ_VAL(row));
+        pop(); // row
+    }
+    pop(); // res
+    return OBJ_VAL(res);
+}
+
+static Value builtinAny(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return BOOL_VAL(false);
+    ObjList* list = AS_LIST(args[0]);
+    for (int i = 0; i < list->items.count; i++) {
+        if (isTruthy(list->items.values[i])) return BOOL_VAL(true);
+    }
+    return BOOL_VAL(false);
+}
+
+static Value builtinAll(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return BOOL_VAL(true);
+    ObjList* list = AS_LIST(args[0]);
+    for (int i = 0; i < list->items.count; i++) {
+        if (!isTruthy(list->items.values[i])) return BOOL_VAL(false);
+    }
+    return BOOL_VAL(true);
+}
+
+static Value builtinIsinstance(int argCount, Value* args) {
+    if (argCount < 2) return BOOL_VAL(false);
+    Value val = args[0];
+    Value typeVal = args[1];
+
+    if (IS_STRING(typeVal)) {
+        const char* t = AS_CSTRING(typeVal);
+        if (strcmp(t, "int") == 0) return BOOL_VAL(IS_INT(val));
+        if (strcmp(t, "float") == 0) return BOOL_VAL(IS_FLOAT(val));
+        if (strcmp(t, "number") == 0) return BOOL_VAL(IS_INT(val) || IS_FLOAT(val));
+        if (strcmp(t, "str") == 0 || strcmp(t, "string") == 0) return BOOL_VAL(IS_STRING(val));
+        if (strcmp(t, "bool") == 0) return BOOL_VAL(IS_BOOL(val));
+        if (strcmp(t, "list") == 0) return BOOL_VAL(IS_LIST(val));
+        if (strcmp(t, "dict") == 0) return BOOL_VAL(IS_DICT(val));
+        if (strcmp(t, "tensor") == 0) return BOOL_VAL(IS_TENSOR(val));
+        if (strcmp(t, "none") == 0 || strcmp(t, "NoneType") == 0) return BOOL_VAL(IS_NONE(val));
+    } else if (IS_CLASS(typeVal) && IS_INSTANCE(val)) {
+        ObjClass* targetClass = AS_CLASS(typeVal);
+        ObjClass* k = AS_INSTANCE(val)->klass;
+        while (k != NULL) {
+            if (k == targetClass) return BOOL_VAL(true);
+            k = k->superclass;
+        }
+    }
+    return BOOL_VAL(false);
+}
+
+static Value builtinSorted(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* src = AS_LIST(args[0]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < src->items.count; i++) {
+        listAppend(res, src->items.values[i]);
+    }
+    // Sort
+    int n = res->items.count;
+    for (int i = 0; i < n - 1; i++) {
+        for (int j = 0; j < n - i - 1; j++) {
+            Value a = res->items.values[j];
+            Value b = res->items.values[j + 1];
+            bool swap = false;
+            if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                swap = AS_NUMBER(a) > AS_NUMBER(b);
+            } else if (IS_STRING(a) && IS_STRING(b)) {
+                swap = strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0;
+            }
+            if (swap) {
+                Value tmp = res->items.values[j];
+                res->items.values[j] = res->items.values[j + 1];
+                res->items.values[j + 1] = tmp;
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
 void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "print", builtinPrint, -1);
     defineNativeInTable(&vm.globals, "input", builtinInput, -1);
@@ -527,4 +761,15 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "writeFile", builtinWriteFile, 2);
     defineNativeInTable(&vm.globals, "next", builtinNext, 1);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
+
+    // Added standard builtins
+    defineNativeInTable(&vm.globals, "list", builtinList, -1);
+    defineNativeInTable(&vm.globals, "dict", builtinDict, -1);
+    defineNativeInTable(&vm.globals, "set", builtinSet, -1);
+    defineNativeInTable(&vm.globals, "enumerate", builtinEnumerate, -1);
+    defineNativeInTable(&vm.globals, "zip", builtinZip, -1);
+    defineNativeInTable(&vm.globals, "any", builtinAny, 1);
+    defineNativeInTable(&vm.globals, "all", builtinAll, 1);
+    defineNativeInTable(&vm.globals, "isinstance", builtinIsinstance, 2);
+    defineNativeInTable(&vm.globals, "sorted", builtinSorted, -1);
 }

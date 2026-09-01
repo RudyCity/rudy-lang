@@ -67,6 +67,89 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
             return true;
         }
 
+        if (strcmp(methodName, "extend") == 0) {
+            if (argCount < 1) {
+                runtimeError("extend() takes 1 argument.");
+                return false;
+            }
+            if (IS_LIST(args[0])) {
+                ObjList* other = AS_LIST(args[0]);
+                for (int i = 0; i < other->items.count; i++) {
+                    listAppend(list, other->items.values[i]);
+                }
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "index") == 0) {
+            if (argCount < 1) {
+                runtimeError("index() requires 1 argument.");
+                return false;
+            }
+            for (int i = 0; i < list->items.count; i++) {
+                if (valuesEqual(list->items.values[i], args[0])) {
+                    *outResult = INT_VAL(i);
+                    return true;
+                }
+            }
+            runtimeError("ValueError: item is not in list.");
+            return false;
+        }
+
+        if (strcmp(methodName, "remove") == 0) {
+            if (argCount < 1) {
+                runtimeError("remove() requires 1 argument.");
+                return false;
+            }
+            for (int i = 0; i < list->items.count; i++) {
+                if (valuesEqual(list->items.values[i], args[0])) {
+                    Value dummy;
+                    listRemove(list, i, &dummy);
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+            }
+            runtimeError("ValueError: list.remove(x): x not in list.");
+            return false;
+        }
+
+        if (strcmp(methodName, "copy") == 0) {
+            ObjList* copyL = newList();
+            push(OBJ_VAL(copyL));
+            for (int i = 0; i < list->items.count; i++) {
+                listAppend(copyL, list->items.values[i]);
+            }
+            pop();
+            *outResult = OBJ_VAL(copyL);
+            return true;
+        }
+
+        if (strcmp(methodName, "sort") == 0) {
+            bool reverse = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : false;
+            int n = list->items.count;
+            for (int i = 0; i < n - 1; i++) {
+                for (int j = 0; j < n - i - 1; j++) {
+                    Value a = list->items.values[j];
+                    Value b = list->items.values[j + 1];
+                    bool swap = false;
+                    if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                        swap = reverse ? (AS_NUMBER(a) < AS_NUMBER(b)) : (AS_NUMBER(a) > AS_NUMBER(b));
+                    } else if (IS_STRING(a) && IS_STRING(b)) {
+                        int cmp = strcmp(AS_CSTRING(a), AS_CSTRING(b));
+                        swap = reverse ? (cmp < 0) : (cmp > 0);
+                    }
+                    if (swap) {
+                        Value tmp = list->items.values[j];
+                        list->items.values[j] = list->items.values[j + 1];
+                        list->items.values[j + 1] = tmp;
+                    }
+                }
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+
         if (strcmp(methodName, "reverse") == 0) {
             for (int i = 0; i < list->items.count / 2; i++) {
                 Value temp = list->items.values[i];

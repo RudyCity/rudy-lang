@@ -361,6 +361,52 @@ static Value itertoolsChain(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+static Value itertoolsRepeatNative(int argCount, Value* args) {
+    if (argCount < 1) return OBJ_VAL(newList());
+    Value item = args[0];
+    int times = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1;
+    if (times < 0) times = 0;
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    for (int i = 0; i < times; i++) {
+        listAppend(list, item);
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value functoolsReduceNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[1])) {
+        runtimeError("functools.reduce() requires a function and a list.");
+        return NONE_VAL;
+    }
+    Value func = args[0];
+    ObjList* list = AS_LIST(args[1]);
+    if (list->items.count == 0) {
+        if (argCount >= 3) return args[2];
+        runtimeError("reduce() of empty sequence with no initial value.");
+        return NONE_VAL;
+    }
+
+    Value acc;
+    int startIdx = 0;
+    if (argCount >= 3) {
+        acc = args[2];
+        startIdx = 0;
+    } else {
+        acc = list->items.values[0];
+        startIdx = 1;
+    }
+
+    for (int i = startIdx; i < list->items.count; i++) {
+        Value callArgs[2] = { acc, list->items.values[i] };
+        if (IS_NATIVE(func)) {
+            acc = AS_NATIVE(func)->function(2, callArgs);
+        }
+    }
+    return acc;
+}
+
 // 61. collections module
 static Value collectionsCounter(int argCount, Value* args) {
     ObjDict* d = newDict();
@@ -503,6 +549,10 @@ void registerBuiltinStdlibData(void) {
     defineNativeInTable(&iterMod->globals, "product", itertoolsProduct, -1);
     defineNativeInTable(&iterMod->globals, "accumulate", itertoolsAccumulate, -1);
     defineNativeInTable(&iterMod->globals, "chain", itertoolsChain, -1);
+    defineNativeInTable(&iterMod->globals, "repeat", itertoolsRepeatNative, -1);
+
+    ObjModule* funcMod = getOrCreateModule("functools");
+    defineNativeInTable(&funcMod->globals, "reduce", functoolsReduceNative, -1);
 
     ObjModule* collMod = getOrCreateModule("collections");
     defineNativeInTable(&collMod->globals, "Counter", collectionsCounter, 1);

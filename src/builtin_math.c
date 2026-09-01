@@ -87,6 +87,33 @@ static Value mathPerm(int argCount, Value* args) {
     return INT_VAL(res);
 }
 
+static Value mathClamp(int argc, Value* args) {
+    if (argc < 3) return NONE_VAL;
+    double x = getNumberArg(args[0]);
+    double minV = getNumberArg(args[1]);
+    double maxV = getNumberArg(args[2]);
+    if (x < minV) return FLOAT_VAL(minV);
+    if (x > maxV) return FLOAT_VAL(maxV);
+    return FLOAT_VAL(x);
+}
+
+static Value mathTrunc(int argc, Value* args) { (void)argc; return INT_VAL((int64_t)trunc(getNumberArg(args[0]))); }
+static Value mathHypot(int argc, Value* args) { (void)argc; return FLOAT_VAL(hypot(getNumberArg(args[0]), getNumberArg(args[1]))); }
+static Value mathErf(int argc, Value* args) { (void)argc; return FLOAT_VAL(erf(getNumberArg(args[0]))); }
+static Value mathAsin(int argc, Value* args) { (void)argc; return FLOAT_VAL(asin(getNumberArg(args[0]))); }
+static Value mathAcos(int argc, Value* args) { (void)argc; return FLOAT_VAL(acos(getNumberArg(args[0]))); }
+static Value mathAtan(int argc, Value* args) { (void)argc; return FLOAT_VAL(atan(getNumberArg(args[0]))); }
+static Value mathAtan2(int argc, Value* args) { (void)argc; return FLOAT_VAL(atan2(getNumberArg(args[0]), getNumberArg(args[1]))); }
+static Value mathSinh(int argc, Value* args) { (void)argc; return FLOAT_VAL(sinh(getNumberArg(args[0]))); }
+static Value mathCosh(int argc, Value* args) { (void)argc; return FLOAT_VAL(cosh(getNumberArg(args[0]))); }
+static Value mathTanh(int argc, Value* args) { (void)argc; return FLOAT_VAL(tanh(getNumberArg(args[0]))); }
+static Value mathAsinh(int argc, Value* args) { (void)argc; return FLOAT_VAL(asinh(getNumberArg(args[0]))); }
+static Value mathAcosh(int argc, Value* args) { (void)argc; return FLOAT_VAL(acosh(getNumberArg(args[0]))); }
+static Value mathAtanh(int argc, Value* args) { (void)argc; return FLOAT_VAL(atanh(getNumberArg(args[0]))); }
+static Value mathIsnan(int argc, Value* args) { (void)argc; return BOOL_VAL(isnan(getNumberArg(args[0]))); }
+static Value mathIsinf(int argc, Value* args) { (void)argc; return BOOL_VAL(isinf(getNumberArg(args[0]))); }
+static Value mathIsfinite(int argc, Value* args) { (void)argc; return BOOL_VAL(isfinite(getNumberArg(args[0]))); }
+
 static Value mathIsclose(int argCount, Value* args) {
     if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) return BOOL_VAL(false);
     double a = AS_NUMBER(args[0]);
@@ -94,7 +121,6 @@ static Value mathIsclose(int argCount, Value* args) {
     double diff = fabs(a - b);
     return BOOL_VAL(diff <= 1e-9);
 }
-
 
 void registerBuiltinMath(void) {
     ObjModule* mathMod = getOrCreateModule("math");
@@ -116,7 +142,27 @@ void registerBuiltinMath(void) {
     defineNativeInTable(&mathMod->globals, "comb", mathComb, 2);
     defineNativeInTable(&mathMod->globals, "perm", mathPerm, -1);
     defineNativeInTable(&mathMod->globals, "isclose", mathIsclose, 2);
+    defineNativeInTable(&mathMod->globals, "clamp", mathClamp, 3);
+    defineNativeInTable(&mathMod->globals, "trunc", mathTrunc, 1);
+    defineNativeInTable(&mathMod->globals, "hypot", mathHypot, 2);
+    defineNativeInTable(&mathMod->globals, "erf", mathErf, 1);
+    defineNativeInTable(&mathMod->globals, "asin", mathAsin, 1);
+    defineNativeInTable(&mathMod->globals, "acos", mathAcos, 1);
+    defineNativeInTable(&mathMod->globals, "atan", mathAtan, 1);
+    defineNativeInTable(&mathMod->globals, "atan2", mathAtan2, 2);
+    defineNativeInTable(&mathMod->globals, "sinh", mathSinh, 1);
+    defineNativeInTable(&mathMod->globals, "cosh", mathCosh, 1);
+    defineNativeInTable(&mathMod->globals, "tanh", mathTanh, 1);
+    defineNativeInTable(&mathMod->globals, "asinh", mathAsinh, 1);
+    defineNativeInTable(&mathMod->globals, "acosh", mathAcosh, 1);
+    defineNativeInTable(&mathMod->globals, "atanh", mathAtanh, 1);
+    defineNativeInTable(&mathMod->globals, "isnan", mathIsnan, 1);
+    defineNativeInTable(&mathMod->globals, "isinf", mathIsinf, 1);
+    defineNativeInTable(&mathMod->globals, "isfinite", mathIsfinite, 1);
+
     tableSet(&mathMod->globals, copyString("pi", 2), FLOAT_VAL(3.14159265358979323846));
     tableSet(&mathMod->globals, copyString("e", 1), FLOAT_VAL(2.71828182845904523536));
     tableSet(&mathMod->globals, copyString("tau", 3), FLOAT_VAL(6.28318530717958647692));
+    tableSet(&mathMod->globals, copyString("inf", 3), FLOAT_VAL(INFINITY));
+    tableSet(&mathMod->globals, copyString("nan", 3), FLOAT_VAL(NAN));
 }

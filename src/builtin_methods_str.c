@@ -177,8 +177,251 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             *outResult = OBJ_VAL(takeDynamicString(buffer, (int)offset));
             return true;
         }
-    }
 
+        if (strcmp(methodName, "replace") == 0) {
+            if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+                runtimeError("replace(old, new) requires 2 string arguments.");
+                return false;
+            }
+            const char* oldSub = AS_CSTRING(args[0]);
+            int oldLen = AS_STRING(args[0])->length;
+            const char* newSub = AS_CSTRING(args[1]);
+            int newLen = AS_STRING(args[1])->length;
+            int maxCount = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : -1;
+
+            if (oldLen == 0) {
+                *outResult = receiver;
+                return true;
+            }
+
+            int matches = 0;
+            const char* p = str->chars;
+            const char* end = str->chars + str->length;
+            while (p <= end - oldLen && (maxCount < 0 || matches < maxCount)) {
+                const char* found = strstr(p, oldSub);
+                if (found == NULL || found > end - oldLen) break;
+                matches++;
+                p = found + oldLen;
+            }
+
+            if (matches == 0) {
+                *outResult = receiver;
+                return true;
+            }
+
+            int newTotalLen = str->length + matches * (newLen - oldLen);
+            char* buffer = ALLOCATE(char, newTotalLen + 1);
+            int bufOffset = 0;
+            p = str->chars;
+            int replaced = 0;
+            while (p <= end - oldLen && (maxCount < 0 || replaced < maxCount)) {
+                const char* found = strstr(p, oldSub);
+                if (found == NULL || found > end - oldLen) break;
+                int prefixLen = (int)(found - p);
+                if (prefixLen > 0) {
+                    memcpy(buffer + bufOffset, p, prefixLen);
+                    bufOffset += prefixLen;
+                }
+                if (newLen > 0) {
+                    memcpy(buffer + bufOffset, newSub, newLen);
+                    bufOffset += newLen;
+                }
+                p = found + oldLen;
+                replaced++;
+            }
+            int remaining = (int)(end - p);
+            if (remaining > 0) {
+                memcpy(buffer + bufOffset, p, remaining);
+                bufOffset += remaining;
+            }
+            buffer[bufOffset] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, bufOffset));
+            return true;
+        }
+
+        if (strcmp(methodName, "count") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                *outResult = INT_VAL(str->length);
+                return true;
+            }
+            const char* sub = AS_CSTRING(args[0]);
+            int subLen = AS_STRING(args[0])->length;
+            if (subLen == 0) {
+                *outResult = INT_VAL(str->length + 1);
+                return true;
+            }
+            int cnt = 0;
+            const char* p = str->chars;
+            while ((p = strstr(p, sub)) != NULL) {
+                cnt++;
+                p += subLen;
+            }
+            *outResult = INT_VAL(cnt);
+            return true;
+        }
+
+        if (strcmp(methodName, "isdigit") == 0) {
+            if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
+            for (int i = 0; i < str->length; i++) {
+                if (!isdigit((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+            }
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "isalpha") == 0) {
+            if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
+            for (int i = 0; i < str->length; i++) {
+                if (!isalpha((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+            }
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "isalnum") == 0) {
+            if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
+            for (int i = 0; i < str->length; i++) {
+                if (!isalnum((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+            }
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "isspace") == 0) {
+            if (str->length == 0) { *outResult = BOOL_VAL(false); return true; }
+            for (int i = 0; i < str->length; i++) {
+                if (!isspace((unsigned char)str->chars[i])) { *outResult = BOOL_VAL(false); return true; }
+            }
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "zfill") == 0) {
+            int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
+            if (width <= str->length) { *outResult = receiver; return true; }
+            int pad = width - str->length;
+            char* buffer = ALLOCATE(char, width + 1);
+            memset(buffer, '0', pad);
+            memcpy(buffer + pad, str->chars, str->length);
+            buffer[width] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, width));
+            return true;
+        }
+
+        if (strcmp(methodName, "ljust") == 0) {
+            int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
+            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? AS_STRING(args[1])->chars[0] : ' ';
+            if (width <= str->length) { *outResult = receiver; return true; }
+            char* buffer = ALLOCATE(char, width + 1);
+            memcpy(buffer, str->chars, str->length);
+            memset(buffer + str->length, fill, width - str->length);
+            buffer[width] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, width));
+            return true;
+        }
+
+        if (strcmp(methodName, "rjust") == 0) {
+            int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
+            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? AS_STRING(args[1])->chars[0] : ' ';
+            if (width <= str->length) { *outResult = receiver; return true; }
+            int pad = width - str->length;
+            char* buffer = ALLOCATE(char, width + 1);
+            memset(buffer, fill, pad);
+            memcpy(buffer + pad, str->chars, str->length);
+            buffer[width] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, width));
+            return true;
+        }
+
+        if (strcmp(methodName, "capitalize") == 0) {
+            if (str->length == 0) { *outResult = receiver; return true; }
+            char* buffer = ALLOCATE(char, str->length + 1);
+            buffer[0] = (char)toupper((unsigned char)str->chars[0]);
+            for (int i = 1; i < str->length; i++) buffer[i] = (char)tolower((unsigned char)str->chars[i]);
+            buffer[str->length] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, str->length));
+            return true;
+        }
+
+        if (strcmp(methodName, "center") == 0) {
+            int width = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : str->length;
+            char fill = (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0) ? AS_STRING(args[1])->chars[0] : ' ';
+            if (width <= str->length) { *outResult = receiver; return true; }
+            int padTotal = width - str->length;
+            int padLeft = padTotal / 2;
+            int padRight = padTotal - padLeft;
+            char* buffer = ALLOCATE(char, width + 1);
+            memset(buffer, fill, padLeft);
+            memcpy(buffer + padLeft, str->chars, str->length);
+            memset(buffer + padLeft + str->length, fill, padRight);
+            buffer[width] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, width));
+            return true;
+        }
+
+        if (strcmp(methodName, "swapcase") == 0) {
+            if (str->length == 0) { *outResult = receiver; return true; }
+            char* buffer = ALLOCATE(char, str->length + 1);
+            for (int i = 0; i < str->length; i++) {
+                char c = str->chars[i];
+                if (isupper((unsigned char)c)) buffer[i] = (char)tolower((unsigned char)c);
+                else if (islower((unsigned char)c)) buffer[i] = (char)toupper((unsigned char)c);
+                else buffer[i] = c;
+            }
+            buffer[str->length] = '\0';
+            *outResult = OBJ_VAL(takeString(buffer, str->length));
+            return true;
+        }
+
+        if (strcmp(methodName, "removeprefix") == 0) {
+            if (argCount >= 1 && IS_STRING(args[0])) {
+                ObjString* pre = AS_STRING(args[0]);
+                if (pre->length > 0 && str->length >= pre->length && strncmp(str->chars, pre->chars, pre->length) == 0) {
+                    *outResult = OBJ_VAL(copyString(str->chars + pre->length, str->length - pre->length));
+                    return true;
+                }
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "removesuffix") == 0) {
+            if (argCount >= 1 && IS_STRING(args[0])) {
+                ObjString* suf = AS_STRING(args[0]);
+                if (suf->length > 0 && str->length >= suf->length && strncmp(str->chars + str->length - suf->length, suf->chars, suf->length) == 0) {
+                    *outResult = OBJ_VAL(copyString(str->chars, str->length - suf->length));
+                    return true;
+                }
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "partition") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("partition() requires a separator string.");
+                return false;
+            }
+            ObjString* sep = AS_STRING(args[0]);
+            ObjList* res = newList();
+            push(OBJ_VAL(res));
+            const char* found = (sep->length > 0) ? strstr(str->chars, sep->chars) : NULL;
+            if (found != NULL) {
+                int prefixLen = (int)(found - str->chars);
+                listAppend(res, OBJ_VAL(copyString(str->chars, prefixLen)));
+                listAppend(res, args[0]);
+                int suffixOffset = prefixLen + sep->length;
+                listAppend(res, OBJ_VAL(copyString(str->chars + suffixOffset, str->length - suffixOffset)));
+            } else {
+                listAppend(res, receiver);
+                listAppend(res, OBJ_VAL(copyString("", 0)));
+                listAppend(res, OBJ_VAL(copyString("", 0)));
+            }
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+    }
 
     return false;
 }

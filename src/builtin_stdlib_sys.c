@@ -84,6 +84,508 @@ static Value simdNormNative(int argCount, Value* args) {
     return FLOAT_VAL(sqrt(sumSq));
 }
 
+static Value simdBase3PackNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.base3_pack() requires a list of trits {-1, 0, 1}.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    int count = list->items.count;
+    int numChunks = (count + 9) / 10;
+    char* buffer = (char*)malloc((size_t)numChunks * 4 + 1);
+    if (!buffer) return NONE_VAL;
+
+    int offset = 0;
+    for (int c = 0; c < numChunks; c++) {
+        uint16_t acc = 0;
+        uint16_t p3 = 1;
+        for (int i = 0; i < 10; i++) {
+            int idx = c * 10 + i;
+            int trit = 0;
+            if (idx < count) {
+                Value v = list->items.values[idx];
+                double num = IS_INT(v) ? (double)AS_INT(v) : (IS_FLOAT(v) ? AS_FLOAT(v) : 0.0);
+                if (num > 0.3) trit = 1;
+                else if (num < -0.3) trit = -1;
+                else trit = 0;
+            }
+            uint16_t digit = (uint16_t)(trit + 1); // 0, 1, 2
+            acc += digit * p3;
+            p3 *= 3;
+        }
+        offset += snprintf(buffer + offset, 5, "%04x", acc);
+    }
+    buffer[offset] = '\0';
+    return OBJ_VAL(takeString(buffer, offset));
+}
+
+static Value simdBase3UnpackNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
+        runtimeError("simd.base3_unpack() requires (hex_str, count).");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    int64_t targetCount = AS_INT(args[1]);
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+
+    int numChunks = str->length / 4;
+    int produced = 0;
+    for (int c = 0; c < numChunks && produced < targetCount; c++) {
+        char chunkHex[5] = {0};
+        memcpy(chunkHex, str->chars + c * 4, 4);
+        uint32_t val = (uint32_t)strtoul(chunkHex, NULL, 16);
+        for (int i = 0; i < 10 && produced < targetCount; i++) {
+            int digit = (int)(val % 3);
+            int trit = digit - 1; // -1, 0, 1
+            listAppend(list, INT_VAL(trit));
+            val /= 3;
+            produced++;
+        }
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value simdQuantizeTernaryNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.quantize_ternary() requires a list of numbers.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    double gamma = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    if (gamma <= 1e-8) gamma = 1.0;
+
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        Value v = list->items.values[i];
+        double num = IS_INT(v) ? (double)AS_INT(v) : (IS_FLOAT(v) ? AS_FLOAT(v) : 0.0);
+        double scaled = num / gamma;
+        int trit = 0;
+        if (scaled > 0.5) trit = 1;
+        else if (scaled < -0.5) trit = -1;
+        listAppend(res, INT_VAL(trit));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdSoftmaxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.softmax() requires a list of numbers.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return OBJ_VAL(newList());
+
+    double temp = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    if (temp <= 1e-8) temp = 1.0;
+
+    double maxVal = -1e30;
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        if (v > maxVal) maxVal = v;
+    }
+
+    double sumExp = 0.0;
+    double* exps = (double*)malloc(sizeof(double) * list->items.count);
+    if (!exps) return NONE_VAL;
+
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        exps[i] = exp((v - maxVal) / temp);
+        sumExp += exps[i];
+    }
+
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        listAppend(res, FLOAT_VAL(exps[i] / sumExp));
+    }
+    free(exps);
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdRmsNormNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.rms_norm() requires a list of numbers.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return OBJ_VAL(newList());
+    double eps = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-6;
+
+    double sumSq = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        sumSq += v * v;
+    }
+    double rms = sqrt(sumSq / list->items.count + eps);
+
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        listAppend(res, FLOAT_VAL(v / rms));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdLayerNormNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.layer_norm() requires a list of numbers.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return OBJ_VAL(newList());
+    double eps = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-6;
+
+    double sum = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        sum += v;
+    }
+    double mean = sum / list->items.count;
+
+    double varSum = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        double diff = v - mean;
+        varSum += diff * diff;
+    }
+    double stddev = sqrt(varSum / list->items.count + eps);
+
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        listAppend(res, FLOAT_VAL((v - mean) / stddev));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdSiluNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.silu() requires a list of numbers.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        double sig = 1.0 / (1.0 + exp(-v));
+        listAppend(res, FLOAT_VAL(v * sig));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdGeluNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("simd.gelu() requires a list of numbers.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    const double sqrt_2_over_pi = 0.7978845608028654;
+    for (int i = 0; i < list->items.count; i++) {
+        double x = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        double cdf = 0.5 * (1.0 + tanh(sqrt_2_over_pi * (x + 0.044715 * x * x * x)));
+        listAppend(res, FLOAT_VAL(x * cdf));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdCosineSimilarityNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("simd.cosine_similarity() requires two lists.");
+        return FLOAT_VAL(0.0);
+    }
+    ObjList* a = AS_LIST(args[0]);
+    ObjList* b = AS_LIST(args[1]);
+    int len = a->items.count < b->items.count ? a->items.count : b->items.count;
+    double dot = 0.0;
+    double sumSqA = 0.0;
+    double sumSqB = 0.0;
+    for (int i = 0; i < len; i++) {
+        double va = IS_INT(a->items.values[i]) ? (double)AS_INT(a->items.values[i]) : (IS_FLOAT(a->items.values[i]) ? AS_FLOAT(a->items.values[i]) : 0.0);
+        double vb = IS_INT(b->items.values[i]) ? (double)AS_INT(b->items.values[i]) : (IS_FLOAT(b->items.values[i]) ? AS_FLOAT(b->items.values[i]) : 0.0);
+        dot += va * vb;
+        sumSqA += va * va;
+        sumSqB += vb * vb;
+    }
+    double denom = sqrt(sumSqA) * sqrt(sumSqB);
+    if (denom < 1e-12) return FLOAT_VAL(0.0);
+    return FLOAT_VAL(dot / denom);
+}
+
+static Value simdTopkNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
+        runtimeError("simd.topk() requires (list, k).");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    int k = (int)AS_INT(args[1]);
+    if (k > list->items.count) k = list->items.count;
+    if (k <= 0) k = 0;
+
+    int* idxs = (int*)malloc(sizeof(int) * (list->items.count > 0 ? list->items.count : 1));
+    double* vals = (double*)malloc(sizeof(double) * (list->items.count > 0 ? list->items.count : 1));
+    if (!idxs || !vals) return NONE_VAL;
+
+    for (int i = 0; i < list->items.count; i++) {
+        idxs[i] = i;
+        vals[i] = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+    }
+
+    for (int i = 0; i < k; i++) {
+        int maxIdx = i;
+        for (int j = i + 1; j < list->items.count; j++) {
+            if (vals[j] > vals[maxIdx]) maxIdx = j;
+        }
+        double tempV = vals[i]; vals[i] = vals[maxIdx]; vals[maxIdx] = tempV;
+        int tempI = idxs[i]; idxs[i] = idxs[maxIdx]; idxs[maxIdx] = tempI;
+    }
+
+    ObjList* outVals = newList(); push(OBJ_VAL(outVals));
+    ObjList* outIdxs = newList(); push(OBJ_VAL(outIdxs));
+    for (int i = 0; i < k; i++) {
+        listAppend(outVals, FLOAT_VAL(vals[i]));
+        listAppend(outIdxs, INT_VAL(idxs[i]));
+    }
+    free(idxs); free(vals);
+
+    ObjDict* res = newDict(); push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("values", 6)), OBJ_VAL(outVals));
+    dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(outIdxs));
+    pop(); pop(); pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdSampleMultinomialNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return INT_VAL(0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return INT_VAL(0);
+
+    double sum = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        sum += v > 0.0 ? v : 0.0;
+    }
+    if (sum <= 0.0) return INT_VAL(rand() % list->items.count);
+
+    double r = ((double)rand() / ((double)RAND_MAX + 1.0)) * sum;
+    double cum = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_INT(list->items.values[i]) ? (double)AS_INT(list->items.values[i]) : (IS_FLOAT(list->items.values[i]) ? AS_FLOAT(list->items.values[i]) : 0.0);
+        cum += v > 0.0 ? v : 0.0;
+        if (r <= cum) return INT_VAL(i);
+    }
+    return INT_VAL(list->items.count - 1);
+}
+
+static Value simdMatmul2dNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("simd.matmul_2d() requires two 2D lists.");
+        return NONE_VAL;
+    }
+    ObjList* a = AS_LIST(args[0]);
+    ObjList* b = AS_LIST(args[1]);
+    int m = a->items.count;
+    if (m == 0 || !IS_LIST(a->items.values[0])) return OBJ_VAL(newList());
+    int k = AS_LIST(a->items.values[0])->items.count;
+    if (b->items.count < k || !IS_LIST(b->items.values[0])) return OBJ_VAL(newList());
+    int n = AS_LIST(b->items.values[0])->items.count;
+
+    ObjList* outMat = newList();
+    push(OBJ_VAL(outMat));
+    for (int r = 0; r < m; r++) {
+        ObjList* rowA = AS_LIST(a->items.values[r]);
+        ObjList* outRow = newList();
+        push(OBJ_VAL(outRow));
+        for (int c = 0; c < n; c++) {
+            double sum = 0.0;
+            for (int p = 0; p < k; p++) {
+                double va = IS_NUMBER(rowA->items.values[p]) ? AS_NUMBER(rowA->items.values[p]) : 0.0;
+                ObjList* rowB = AS_LIST(b->items.values[p]);
+                double vb = (c < rowB->items.count && IS_NUMBER(rowB->items.values[c])) ? AS_NUMBER(rowB->items.values[c]) : 0.0;
+                sum += va * vb;
+            }
+            listAppend(outRow, FLOAT_VAL(sum));
+        }
+        listAppend(outMat, OBJ_VAL(outRow));
+        pop(); // outRow
+    }
+    pop(); // outMat
+    return OBJ_VAL(outMat);
+}
+
+static Value simdSigmoidNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+        double sig = 1.0 / (1.0 + exp(-v));
+        listAppend(res, FLOAT_VAL(sig));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdReluNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+        listAppend(res, FLOAT_VAL(v > 0.0 ? v : 0.0));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdLeakyReluNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    double alpha = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.01;
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < list->items.count; i++) {
+        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+        listAppend(res, FLOAT_VAL(v > 0.0 ? v : (v * alpha)));
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdCrossEntropyNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) return FLOAT_VAL(0.0);
+    ObjList* logits = AS_LIST(args[0]);
+    int target = (int)AS_INT(args[1]);
+    if (logits->items.count == 0 || target < 0 || target >= logits->items.count) return FLOAT_VAL(0.0);
+
+    double maxVal = -1e30;
+    for (int i = 0; i < logits->items.count; i++) {
+        double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
+        if (v > maxVal) maxVal = v;
+    }
+    double sumExp = 0.0;
+    for (int i = 0; i < logits->items.count; i++) {
+        double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
+        sumExp += exp(v - maxVal);
+    }
+    double targetVal = IS_NUMBER(logits->items.values[target]) ? AS_NUMBER(logits->items.values[target]) : 0.0;
+    double logProb = (targetVal - maxVal) - log(sumExp);
+    return FLOAT_VAL(-logProb);
+}
+
+static Value simdMseLossNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
+    ObjList* a = AS_LIST(args[0]);
+    ObjList* b = AS_LIST(args[1]);
+    int n = a->items.count < b->items.count ? a->items.count : b->items.count;
+    if (n == 0) return FLOAT_VAL(0.0);
+    double sumSq = 0.0;
+    for (int i = 0; i < n; i++) {
+        double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
+        double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
+        double diff = va - vb;
+        sumSq += diff * diff;
+    }
+    return FLOAT_VAL(sumSq / (double)n);
+}
+
+static Value simdAdamStepNative(int argCount, Value* args) {
+    // args: [params_list, grads_list, m_list, v_list, lr, beta1, beta2, eps, step]
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_LIST(args[2]) || !IS_LIST(args[3])) return NONE_VAL;
+    ObjList* params = AS_LIST(args[0]);
+    ObjList* grads = AS_LIST(args[1]);
+    ObjList* m = AS_LIST(args[2]);
+    ObjList* v = AS_LIST(args[3]);
+    double lr = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 0.001;
+    double beta1 = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) : 0.9;
+    double beta2 = (argCount >= 7 && IS_NUMBER(args[6])) ? AS_NUMBER(args[6]) : 0.999;
+    double eps = (argCount >= 8 && IS_NUMBER(args[7])) ? AS_NUMBER(args[7]) : 1e-8;
+    int step = (argCount >= 9 && IS_INT(args[8])) ? (int)AS_INT(args[8]) : 1;
+
+    double bias1 = 1.0 - pow(beta1, (double)step);
+    double bias2 = 1.0 - pow(beta2, (double)step);
+    int n = params->items.count;
+    for (int i = 0; i < n; i++) {
+        double p = IS_NUMBER(params->items.values[i]) ? AS_NUMBER(params->items.values[i]) : 0.0;
+        double g = (i < grads->items.count && IS_NUMBER(grads->items.values[i])) ? AS_NUMBER(grads->items.values[i]) : 0.0;
+        double mi = (i < m->items.count && IS_NUMBER(m->items.values[i])) ? AS_NUMBER(m->items.values[i]) : 0.0;
+        double vi = (i < v->items.count && IS_NUMBER(v->items.values[i])) ? AS_NUMBER(v->items.values[i]) : 0.0;
+
+        mi = beta1 * mi + (1.0 - beta1) * g;
+        vi = beta2 * vi + (1.0 - beta2) * g * g;
+
+        if (i < m->items.count) m->items.values[i] = FLOAT_VAL(mi);
+        if (i < v->items.count) v->items.values[i] = FLOAT_VAL(vi);
+
+        double mHat = mi / (bias1 > 1e-12 ? bias1 : 1.0);
+        double vHat = vi / (bias2 > 1e-12 ? bias2 : 1.0);
+
+        params->items.values[i] = FLOAT_VAL(p - lr * mHat / (sqrt(vHat) + eps));
+    }
+    return NONE_VAL;
+}
+
+// 27b. shutil module
+static Value shutilCopyNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    FILE* src = fopen(AS_CSTRING(args[0]), "rb");
+    if (!src) return BOOL_VAL(false);
+    FILE* dst = fopen(AS_CSTRING(args[1]), "wb");
+    if (!dst) { fclose(src); return BOOL_VAL(false); }
+
+    char buf[8192];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
+        fwrite(buf, 1, n, dst);
+    }
+    fclose(src);
+    fclose(dst);
+    return BOOL_VAL(true);
+}
+
+static Value shutilMoveNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    int res = rename(AS_CSTRING(args[0]), AS_CSTRING(args[1]));
+    if (res == 0) return BOOL_VAL(true);
+    // Fallback to copy + remove
+    Value copyRes = shutilCopyNative(argCount, args);
+    if (AS_BOOL(copyRes)) {
+        remove(AS_CSTRING(args[0]));
+        return BOOL_VAL(true);
+    }
+    return BOOL_VAL(false);
+}
+
+static Value shutilRmtreeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+#if defined(_WIN32) || defined(_WIN64)
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd), "rmdir /S /Q \"%s\"", AS_CSTRING(args[0]));
+    system(cmd);
+#else
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd), "rm -rf \"%s\"", AS_CSTRING(args[0]));
+    system(cmd);
+#endif
+    return BOOL_VAL(true);
+}
+
 
 // 28. server module
 static Value serverAppNative(int argCount, Value* args) {
@@ -695,6 +1197,29 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "mul", simdMulNative, 2);
     defineNativeInTable(&simdMod->globals, "dot", simdDotNative, 2);
     defineNativeInTable(&simdMod->globals, "norm", simdNormNative, 1);
+    defineNativeInTable(&simdMod->globals, "base3_pack", simdBase3PackNative, 1);
+    defineNativeInTable(&simdMod->globals, "base3_unpack", simdBase3UnpackNative, 2);
+    defineNativeInTable(&simdMod->globals, "quantize_ternary", simdQuantizeTernaryNative, -1);
+    defineNativeInTable(&simdMod->globals, "softmax", simdSoftmaxNative, -1);
+    defineNativeInTable(&simdMod->globals, "rms_norm", simdRmsNormNative, -1);
+    defineNativeInTable(&simdMod->globals, "layer_norm", simdLayerNormNative, -1);
+    defineNativeInTable(&simdMod->globals, "gelu", simdGeluNative, 1);
+    defineNativeInTable(&simdMod->globals, "silu", simdSiluNative, 1);
+    defineNativeInTable(&simdMod->globals, "sigmoid", simdSigmoidNative, 1);
+    defineNativeInTable(&simdMod->globals, "relu", simdReluNative, 1);
+    defineNativeInTable(&simdMod->globals, "leaky_relu", simdLeakyReluNative, -1);
+    defineNativeInTable(&simdMod->globals, "cosine_similarity", simdCosineSimilarityNative, 2);
+    defineNativeInTable(&simdMod->globals, "topk", simdTopkNative, 2);
+    defineNativeInTable(&simdMod->globals, "sample_multinomial", simdSampleMultinomialNative, 1);
+    defineNativeInTable(&simdMod->globals, "matmul_2d", simdMatmul2dNative, 2);
+    defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
+    defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
+    defineNativeInTable(&simdMod->globals, "adam_step", simdAdamStepNative, -1);
+
+    ObjModule* shutilMod = getOrCreateModule("shutil");
+    defineNativeInTable(&shutilMod->globals, "copy", shutilCopyNative, 2);
+    defineNativeInTable(&shutilMod->globals, "move", shutilMoveNative, 2);
+    defineNativeInTable(&shutilMod->globals, "rmtree", shutilRmtreeNative, 1);
 
     ObjModule* serverMod = getOrCreateModule("server");
     defineNativeInTable(&serverMod->globals, "App", serverAppNative, -1);

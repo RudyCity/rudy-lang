@@ -375,13 +375,47 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
                 ObjDict* elemDict = AS_DICT(elemVal);
                 for (int i = 0; i < elemDict->capacity; i++) {
-                    if (elemDict->entries[i].isOccupied) {
+                    if (elemDict->entries[i].isOccupied && !elemDict->entries[i].isTombstone) {
                         listAppend(list, elemDict->entries[i].key);
                     }
                 }
+            } else {
+                for (int i = 0; i < dict->capacity; i++) {
+                    if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
+                        ObjList* pair = newList();
+                        push(OBJ_VAL(pair));
+                        listAppend(pair, dict->entries[i].key);
+                        listAppend(pair, dict->entries[i].value);
+                        listAppend(list, OBJ_VAL(pair));
+                        pop(); // pair
+                    }
+                }
             }
-            pop();
+            pop(); // list
             *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "update") == 0) {
+            if (argCount >= 1 && IS_DICT(args[0])) {
+                ObjDict* other = AS_DICT(args[0]);
+                for (int i = 0; i < other->capacity; i++) {
+                    if (other->entries[i].isOccupied && !other->entries[i].isTombstone) {
+                        dictSet(dict, other->entries[i].key, other->entries[i].value);
+                    }
+                }
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "clear") == 0) {
+            for (int i = 0; i < dict->capacity; i++) {
+                dict->entries[i].isOccupied = false;
+                dict->entries[i].isTombstone = false;
+            }
+            dict->count = 0;
+            *outResult = NONE_VAL;
             return true;
         }
 

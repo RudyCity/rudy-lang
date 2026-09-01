@@ -65,6 +65,73 @@ static Value randomSeed(int argc, Value* args) {
     return NONE_VAL;
 }
 
+static Value randomUniform(int argc, Value* args) {
+    double a = (argc >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+    double b = (argc >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    double r = (double)rand() / ((double)RAND_MAX + 1.0);
+    return FLOAT_VAL(a + r * (b - a));
+}
+
+static Value randomGauss(int argc, Value* args) {
+    double mu = (argc >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+    double sigma = (argc >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    double u1 = ((double)rand() + 1.0) / ((double)RAND_MAX + 2.0);
+    double u2 = ((double)rand() + 1.0) / ((double)RAND_MAX + 2.0);
+    double z = sqrt(-2.0 * log(u1)) * cos(2.0 * 3.14159265358979323846 * u2);
+    return FLOAT_VAL(mu + z * sigma);
+}
+
+static Value randomSample(int argc, Value* args) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
+        runtimeError("sample(population, k) requires list and integer k.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    int64_t k = AS_INT(args[1]);
+    if (k < 0 || k > list->items.count) {
+        runtimeError("Sample larger than population or negative.");
+        return NONE_VAL;
+    }
+    ObjList* result = newList();
+    push(OBJ_VAL(result));
+
+    int* indices = (int*)malloc(sizeof(int) * (list->items.count > 0 ? list->items.count : 1));
+    if (!indices) { pop(); return OBJ_VAL(result); }
+    for (int i = 0; i < list->items.count; i++) indices[i] = i;
+    for (int i = 0; i < (int)k; i++) {
+        int j = i + rand() % (list->items.count - i);
+        int temp = indices[i];
+        indices[i] = indices[j];
+        indices[j] = temp;
+        listAppend(result, list->items.values[indices[i]]);
+    }
+    free(indices);
+    pop();
+    return OBJ_VAL(result);
+}
+
+static Value randomRandrange(int argc, Value* args) {
+    if (argc < 1 || !IS_INT(args[0])) return NONE_VAL;
+    int64_t start = 0, stop = 0, step = 1;
+    if (argc == 1) {
+        stop = AS_INT(args[0]);
+    } else if (argc == 2 && IS_INT(args[1])) {
+        start = AS_INT(args[0]);
+        stop = AS_INT(args[1]);
+    } else if (argc >= 3 && IS_INT(args[1]) && IS_INT(args[2])) {
+        start = AS_INT(args[0]);
+        stop = AS_INT(args[1]);
+        step = AS_INT(args[2]);
+    }
+    if (step == 0) return NONE_VAL;
+    int64_t n = 0;
+    if (step > 0 && start < stop) n = (stop - start + step - 1) / step;
+    else if (step < 0 && start > stop) n = (start - stop - step - 1) / (-step);
+    if (n <= 0) return NONE_VAL;
+    int64_t idx = rand() % n;
+    return INT_VAL(start + idx * step);
+}
+
 // SHA-256 implementation
 #define SHA256_ROTR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 #define SHA256_CH(x, y, z) (((x) & (y)) ^ (~(x) & (z)))
@@ -398,6 +465,72 @@ static bool getSecureRandomBytes(uint8_t* out, size_t count) {
     return true;
 }
 
+static const char b64_std_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static void base64_std_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
+    size_t o = 0;
+    for (size_t i = 0; i < inLen; i += 3) {
+        if (o + 4 >= outSize) break;
+        uint32_t b = ((uint32_t)in[i]) << 16;
+        if (i + 1 < inLen) b |= ((uint32_t)in[i + 1]) << 8;
+        if (i + 2 < inLen) b |= ((uint32_t)in[i + 2]);
+
+        out[o++] = b64_std_table[(b >> 18) & 0x3F];
+        out[o++] = b64_std_table[(b >> 12) & 0x3F];
+        out[o++] = (i + 1 < inLen) ? b64_std_table[(b >> 6) & 0x3F] : '=';
+        out[o++] = (i + 2 < inLen) ? b64_std_table[b & 0x3F] : '=';
+    }
+    out[o] = '\0';
+}
+
+static int b64_char_value(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+' || c == '-') return 62;
+    if (c == '/' || c == '_') return 63;
+    return -1;
+}
+
+static size_t base64_decode(const char* in, size_t inLen, uint8_t* out, size_t outSize) {
+    size_t o = 0;
+    uint32_t buf = 0;
+    int bits = 0;
+    for (size_t i = 0; i < inLen; i++) {
+        if (in[i] == '=' || in[i] <= ' ') continue;
+        int val = b64_char_value(in[i]);
+        if (val < 0) continue;
+        buf = (buf << 6) | (uint32_t)val;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o < outSize) out[o++] = (uint8_t)((buf >> bits) & 0xFF);
+        }
+    }
+    return o;
+}
+
+static Value base64B64encodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    size_t outCap = (size_t)(str->length / 3 + 2) * 4 + 1;
+    char* buf = (char*)malloc(outCap);
+    if (!buf) return NONE_VAL;
+    base64_std_encode((const uint8_t*)str->chars, (size_t)str->length, buf, outCap);
+    return OBJ_VAL(takeString(buf, (int)strlen(buf)));
+}
+
+static Value base64B64decodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    size_t outCap = (size_t)str->length + 1;
+    uint8_t* buf = (uint8_t*)malloc(outCap);
+    if (!buf) return NONE_VAL;
+    size_t decodedLen = base64_decode(str->chars, (size_t)str->length, buf, outCap);
+    buf[decodedLen] = '\0';
+    return OBJ_VAL(takeString((char*)buf, (int)decodedLen));
+}
+
 static const char b64url_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 static void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
@@ -414,6 +547,46 @@ static void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t 
         if (i + 2 < inLen) out[o++] = b64url_table[b & 0x3F];
     }
     out[o] = '\0';
+}
+
+static Value base64UrlsafeB64encodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    size_t outCap = (size_t)(str->length / 3 + 2) * 4 + 1;
+    char* buf = (char*)malloc(outCap);
+    if (!buf) return NONE_VAL;
+    base64url_encode((const uint8_t*)str->chars, (size_t)str->length, buf, outCap);
+    return OBJ_VAL(takeString(buf, (int)strlen(buf)));
+}
+
+static Value base64UrlsafeB64decodeNative(int argc, Value* args) {
+    return base64B64decodeNative(argc, args);
+}
+
+static Value base64B16encodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    char* hex = (char*)malloc((size_t)str->length * 2 + 1);
+    if (!hex) return NONE_VAL;
+    for (int i = 0; i < str->length; i++) {
+        snprintf(hex + i * 2, 3, "%02X", (unsigned char)str->chars[i]);
+    }
+    hex[str->length * 2] = '\0';
+    return OBJ_VAL(takeString(hex, str->length * 2));
+}
+
+static Value base64B16decodeNative(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    int outLen = str->length / 2;
+    char* out = (char*)malloc(outLen + 1);
+    if (!out) return NONE_VAL;
+    for (int i = 0; i < outLen; i++) {
+        char byteHex[3] = { str->chars[i * 2], str->chars[i * 2 + 1], '\0' };
+        out[i] = (char)strtoul(byteHex, NULL, 16);
+    }
+    out[outLen] = '\0';
+    return OBJ_VAL(takeString(out, outLen));
 }
 
 static int b64url_char_val(char c) {
@@ -841,6 +1014,10 @@ void registerBuiltinCrypto(void) {
     defineNativeInTable(&randMod->globals, "choice", randomChoice, 1);
     defineNativeInTable(&randMod->globals, "shuffle", randomShuffle, 1);
     defineNativeInTable(&randMod->globals, "seed", randomSeed, -1);
+    defineNativeInTable(&randMod->globals, "uniform", randomUniform, -1);
+    defineNativeInTable(&randMod->globals, "gauss", randomGauss, -1);
+    defineNativeInTable(&randMod->globals, "sample", randomSample, 2);
+    defineNativeInTable(&randMod->globals, "randrange", randomRandrange, -1);
 
     ObjModule* hashMod = getOrCreateModule("hashlib");
     defineNativeInTable(&hashMod->globals, "sha256", hashlibSha256, 1);
@@ -871,4 +1048,12 @@ void registerBuiltinCrypto(void) {
     defineNativeInTable(&secMod->globals, "choice", secretsChoiceNative, 1);
     defineNativeInTable(&secMod->globals, "randbelow", secretsRandbelowNative, 1);
     defineNativeInTable(&secMod->globals, "compare_digest", secretsCompareDigestNative, 2);
+
+    ObjModule* b64Mod = getOrCreateModule("base64");
+    defineNativeInTable(&b64Mod->globals, "b64encode", base64B64encodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "b64decode", base64B64decodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "urlsafe_b64encode", base64UrlsafeB64encodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "urlsafe_b64decode", base64UrlsafeB64decodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "b16encode", base64B16encodeNative, 1);
+    defineNativeInTable(&b64Mod->globals, "b16decode", base64B16decodeNative, 1);
 }

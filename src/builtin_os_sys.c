@@ -1,4 +1,18 @@
 #include "rudy/builtin_internal.h"
+#include <sys/stat.h>
+
+#if defined(_WIN32) || defined(_WIN64)
+#include <direct.h>
+#include <io.h>
+#include <windows.h>
+#define MKDIR_ONE(p) _mkdir(p)
+#else
+#include <sys/types.h>
+#include <dirent.h>
+#include <unistd.h>
+#define MKDIR_ONE(p) mkdir(p, 0755)
+#endif
+
 // ==========================================
 // 4. Standard OS Module
 // ==========================================
@@ -21,15 +35,18 @@ static Value osSystem(int argc, Value* args) {
 static Value osGetenv(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* val = getenv(AS_CSTRING(args[0]));
-    if (val == NULL) return NONE_VAL;
+    if (val == NULL) {
+        if (argc >= 2) return args[1];
+        return NONE_VAL;
+    }
     return OBJ_VAL(copyString(val, (int)strlen(val)));
 }
 
 static Value osExists(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
-    FILE* f = fopen(AS_CSTRING(args[0]), "r");
-    if (f != NULL) {
-        fclose(f);
+    const char* path = AS_CSTRING(args[0]);
+    struct stat st;
+    if (stat(path, &st) == 0) {
         return BOOL_VAL(true);
     }
     return BOOL_VAL(false);
@@ -39,6 +56,185 @@ static Value osRemove(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
     int res = remove(AS_CSTRING(args[0]));
     return BOOL_VAL(res == 0);
+}
+
+static Value osRename(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    int res = rename(AS_CSTRING(args[0]), AS_CSTRING(args[1]));
+    return BOOL_VAL(res == 0);
+}
+
+static Value osMkdir(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    const char* path = AS_CSTRING(args[0]);
+    int res = MKDIR_ONE(path);
+    return BOOL_VAL(res == 0);
+}
+
+static int makePathRecursive(char* path) {
+    char* p = path;
+    if (*p == '/' || *p == '\\') p++;
+    if (*(p+1) == ':' && (*(p+2) == '/' || *(p+2) == '\\')) p += 3;
+
+    while (*p != '\0') {
+        if (*p == '/' || *p == '\\') {
+            char orig = *p;
+            *p = '\0';
+            MKDIR_ONE(path);
+            *p = orig;
+        }
+        p++;
+    }
+    return MKDIR_ONE(path);
+}
+
+static Value osMakedirs(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    char buf[1024];
+    strncpy(buf, AS_CSTRING(args[0]), sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    makePathRecursive(buf);
+    return BOOL_VAL(true);
+}
+
+static Value osListdir(int argc, Value* args) {
+    const char* dirPath = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : ".";
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+
+#if defined(_WIN32) || defined(_WIN64)
+    char searchPath[1024];
+    snprintf(searchPath, sizeof(searchPath), "%s\\*.*", dirPath);
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA(searchPath, &fd);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        do {
+            if (strcmp(fd.cFileName, ".") != 0 && strcmp(fd.cFileName, "..") != 0) {
+                listAppend(list, OBJ_VAL(copyString(fd.cFileName, (int)strlen(fd.cFileName))));
+            }
+        } while (FindNextFileA(hFind, &fd));
+        FindClose(hFind);
+    }
+#else
+    DIR* d = opendir(dirPath);
+    if (d != NULL) {
+        struct dirent* dir;
+        while ((dir = readdir(d)) != NULL) {
+            if (strcmp(dir->d_name, ".") != 0 && strcmp(dir->d_name, "..") != 0) {
+                listAppend(list, OBJ_VAL(copyString(dir->d_name, (int)strlen(dir->d_name))));
+            }
+        }
+        closedir(d);
+    }
+#endif
+
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value osStat(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    const char* path = AS_CSTRING(args[0]);
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return NONE_VAL;
+    }
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+    dictSet(dict, OBJ_VAL(copyString("size", 4)), INT_VAL((int64_t)st.st_size));
+    dictSet(dict, OBJ_VAL(copyString("mtime", 5)), FLOAT_VAL((double)st.st_mtime));
+    dictSet(dict, OBJ_VAL(copyString("is_dir", 6)), BOOL_VAL((st.st_mode & S_IFDIR) != 0));
+    dictSet(dict, OBJ_VAL(copyString("is_file", 7)), BOOL_VAL((st.st_mode & S_IFREG) != 0));
+    pop();
+    return OBJ_VAL(dict);
+}
+
+// ------------------------------------------
+// os.path sub-functions
+// ------------------------------------------
+
+static Value osPathJoin(int argc, Value* args) {
+    if (argc == 0) return OBJ_VAL(copyString("", 0));
+    char buf[2048] = {0};
+    int offset = 0;
+    for (int i = 0; i < argc; i++) {
+        if (IS_STRING(args[i])) {
+            const char* s = AS_CSTRING(args[i]);
+            int len = (int)strlen(s);
+            if (offset > 0 && buf[offset - 1] != '/' && buf[offset - 1] != '\\' && len > 0 && s[0] != '/' && s[0] != '\\') {
+                buf[offset++] = '/';
+            }
+            if (offset + len < (int)sizeof(buf) - 1) {
+                memcpy(buf + offset, s, len);
+                offset += len;
+                buf[offset] = '\0';
+            }
+        }
+    }
+    return OBJ_VAL(copyString(buf, offset));
+}
+
+static Value osPathDirname(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return OBJ_VAL(copyString("", 0));
+    const char* path = AS_CSTRING(args[0]);
+    const char* lastSlash = strrchr(path, '/');
+    const char* lastBackslash = strrchr(path, '\\');
+    const char* sep = lastSlash > lastBackslash ? lastSlash : lastBackslash;
+    if (sep == NULL) return OBJ_VAL(copyString(".", 1));
+    if (sep == path) return OBJ_VAL(copyString("/", 1));
+    int len = (int)(sep - path);
+    return OBJ_VAL(copyString(path, len));
+}
+
+static Value osPathBasename(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return OBJ_VAL(copyString("", 0));
+    const char* path = AS_CSTRING(args[0]);
+    const char* lastSlash = strrchr(path, '/');
+    const char* lastBackslash = strrchr(path, '\\');
+    const char* sep = lastSlash > lastBackslash ? lastSlash : lastBackslash;
+    if (sep == NULL) return args[0];
+    return OBJ_VAL(copyString(sep + 1, (int)strlen(sep + 1)));
+}
+
+static Value osPathSplitext(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    const char* path = AS_CSTRING(args[0]);
+    const char* dot = strrchr(path, '.');
+    const char* lastSlash = strrchr(path, '/');
+    const char* lastBackslash = strrchr(path, '\\');
+    const char* sep = lastSlash > lastBackslash ? lastSlash : lastBackslash;
+
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+
+    if (dot == NULL || (sep != NULL && dot < sep)) {
+        listAppend(list, args[0]);
+        listAppend(list, OBJ_VAL(copyString("", 0)));
+    } else {
+        int rootLen = (int)(dot - path);
+        listAppend(list, OBJ_VAL(copyString(path, rootLen)));
+        listAppend(list, OBJ_VAL(copyString(dot, (int)strlen(dot))));
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value osPathIsdir(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    struct stat st;
+    if (stat(AS_CSTRING(args[0]), &st) == 0) {
+        return BOOL_VAL((st.st_mode & S_IFDIR) != 0);
+    }
+    return BOOL_VAL(false);
+}
+
+static Value osPathIsfile(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    struct stat st;
+    if (stat(AS_CSTRING(args[0]), &st) == 0) {
+        return BOOL_VAL((st.st_mode & S_IFREG) != 0);
+    }
+    return BOOL_VAL(false);
 }
 
 // ==========================================
@@ -53,26 +249,49 @@ static Value sysExit(int argc, Value* args) {
 #endif
 }
 
-
 void registerBuiltinOsSys(void) {
     ObjModule* osMod = getOrCreateModule("os");
     defineNativeInTable(&osMod->globals, "getcwd", osGetcwd, 0);
     defineNativeInTable(&osMod->globals, "system", osSystem, 1);
-    defineNativeInTable(&osMod->globals, "getenv", osGetenv, 1);
+    defineNativeInTable(&osMod->globals, "getenv", osGetenv, -1);
     defineNativeInTable(&osMod->globals, "exists", osExists, 1);
     defineNativeInTable(&osMod->globals, "remove", osRemove, 1);
+    defineNativeInTable(&osMod->globals, "rename", osRename, 2);
+    defineNativeInTable(&osMod->globals, "mkdir", osMkdir, 1);
+    defineNativeInTable(&osMod->globals, "makedirs", osMakedirs, 1);
+    defineNativeInTable(&osMod->globals, "listdir", osListdir, -1);
+    defineNativeInTable(&osMod->globals, "stat", osStat, 1);
+
 #if defined(_WIN32) || defined(_WIN64)
     tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("nt", 2)));
+    tableSet(&osMod->globals, copyString("sep", 3), OBJ_VAL(copyString("\\", 1)));
 #elif defined(__APPLE__) && defined(__MACH__)
     tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("posix", 5)));
+    tableSet(&osMod->globals, copyString("sep", 3), OBJ_VAL(copyString("/", 1)));
 #elif defined(__linux__)
     tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("posix", 5)));
+    tableSet(&osMod->globals, copyString("sep", 3), OBJ_VAL(copyString("/", 1)));
 #else
     tableSet(&osMod->globals, copyString("name", 4), OBJ_VAL(copyString("posix", 5)));
+    tableSet(&osMod->globals, copyString("sep", 3), OBJ_VAL(copyString("/", 1)));
 #endif
 
+    // os.path sub-module
+    ObjModule* osPathMod = getOrCreateModule("os.path");
+    defineNativeInTable(&osPathMod->globals, "exists", osExists, 1);
+    defineNativeInTable(&osPathMod->globals, "join", osPathJoin, -1);
+    defineNativeInTable(&osPathMod->globals, "dirname", osPathDirname, 1);
+    defineNativeInTable(&osPathMod->globals, "basename", osPathBasename, 1);
+    defineNativeInTable(&osPathMod->globals, "splitext", osPathSplitext, 1);
+    defineNativeInTable(&osPathMod->globals, "isdir", osPathIsdir, 1);
+    defineNativeInTable(&osPathMod->globals, "isfile", osPathIsfile, 1);
+    defineNativeInTable(&osPathMod->globals, "abspath", osPathDirname, 1);
+
+    // Also attach os.path object into os module globals
+    tableSet(&osMod->globals, copyString("path", 4), OBJ_VAL(osPathMod));
+
     ObjModule* sysMod = getOrCreateModule("sys");
-    defineNativeInTable(&sysMod->globals, "exit", sysExit, 1);
+    defineNativeInTable(&sysMod->globals, "exit", sysExit, -1);
     tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
 #if defined(_WIN32) || defined(_WIN64)
     tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("win32", 5)));
