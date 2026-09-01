@@ -766,15 +766,17 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  format [options] <f>: Format Rudy source code to canonical style\n");
     printf("  build <file> -o <e> : Build self-contained standalone binary (.exe)\n");
     printf("  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n");
-    printf("  dev <file>          : Run dev server with auto-reloading on save\n");
+    printf("  dev <file>          : Run dev server with live auto-reloading on save\n");
+    printf("  pm [start|list|stop]: Zero-downtime process supervisor & daemon manager\n");
+    printf("  pkg [init|add|list] : Universal polyglot package manager (Rudy, npm, pip, go, cargo, composer, gem)\n");
+    printf("  lsp / --lsp         : Launch Language Server Protocol (JSON-RPC 2.0) daemon\n");
     printf("  bench <file> [runs] : Benchmark script execution throughput & GC\n");
     printf("  test <file>         : Run test script and verify assertions\n");
     printf("  doc <file>          : Generate Markdown documentation from source\n");
-    printf("  pkg <subcommand>    : Rudy package manager (init, list, install, remove, run)\n");
+    printf("  check <file>        : Validate static syntax and types\n");
     printf("  js <file.js>        : Execute JavaScript ES2023+ (QuickJS-NG engine)\n");
     printf("  flutter <file.dart> : Execute Flutter / Dart application\n");
     printf("  rn <file>           : Execute React Native mobile application\n");
-    printf("  check <file>        : Validate static syntax and types\n");
 
     if (showAll) {
         printf("\n--------------------------------------------------\n\n");
