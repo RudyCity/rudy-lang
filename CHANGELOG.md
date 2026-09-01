@@ -5,6 +5,38 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.60.0] - 2026-09-01
+
+### Added
+- **Loop-Rotated For-Range Optimization (`OP_INCR_LOOP`, `src/compiler_stmt.c`, `src/vm.c`, `src/chunk.c`)**:
+  - Transformed numeric `for var in range(...)` loops into single-instruction back-edges that combine increment and conditional jump at loop exit.
+  - Eliminated redundant `OP_FOR_RANGE_NEXT` evaluation during loop iterations, halving per-iteration loop instruction overhead across all numeric benchmarks.
+- **Combined Statement Opcodes (`OP_SET_LOCAL_POP`, `OP_SET_LOCAL_POP_0..7`, `OP_SET_INDEX_POP`, `src/compiler_stmt.c`, `src/vm.c`)**:
+  - Automatically fused variable assignments and subscript mutations (`x = expr`, `arr[i] = expr`) to pop the assigned value in a single instruction, eliminating millions of standalone `OP_POP` opcodes in hot loops.
+- **Fast 3-Argument Function Call Opcode (`OP_CALL_3`, `src/compiler_expr.c`, `src/vm.c`, `src/chunk.c`)**:
+  - Added dedicated dispatch for 3-argument function invocations, avoiding generic `callValue` argument decoding for recursive algorithms like In-Place QuickSort.
+- **Inlined Fast-Path Native Dispatch & String Subscripts (`src/vm.c`)**:
+  - Directly dispatched native built-in calls (`len`, `str`, `int`, etc.) in `OP_CALL_0` and `OP_CALL_1` without call frame allocations.
+  - Inlined direct string indexing (`s[i]`) and `list.append` in-place storage within `OP_GET_INDEX` and `OP_INVOKE`.
+- **Small Integer String Cache (`vm.smallIntStrs[256]`, `src/vm_core.c`, `src/builtin_core.c`, `src/memory.c`)**:
+  - Pre-allocated immortal string representations for integers 0 through 255 in Old Gen (`generation = 1`), reducing heap string allocations and nursery GC pressure to zero for small integer string conversions.
+- **Inlined Write Barrier Fast Path (`include/rudy/memory.h`, `src/memory.c`)**:
+  - Inlined `gcWriteBarrier` nursery checks so young containers bypass cross-module function calls entirely on every container mutation.
+
+## [7.59.0] - 2026-09-01
+
+### Added
+- **ASCII Character Singleton Cache (`include/rudy/vm.h`, `src/vm_core.c`, `src/memory.c`, `src/vm_ops_collections.c`)**:
+  - Pre-allocated static table of all 256 ASCII 1-character interned strings in `vm.asciiChars`.
+  - Converted string indexing (`s[i]`) into an instantaneous $O(1)$ array lookup, eliminating up to 80,000 allocations in text processing and DP algorithms.
+- **Fast Unsigned Bounds Checking for List Indexing (`src/vm_ops_collections.c`)**:
+  - Implemented single CPU branch `(uint64_t)index < (uint64_t)count` for list subscript access and assignment, optimizing inner loops in Matrix Multiplication, Kadane's Max Subarray, and Sorting.
+- **Zero-Alloc Stack Buffer for SSO String Concatenation (`src/vm_ops_arith.c`)**:
+  - Assembled short string concatenations ($\le 15$ bytes) directly on a stack buffer before copying into SSO storage, removing temporary heap allocations in tight string builder loops.
+- **Streamlined Hash Table Probing & Priority Dispatch (`src/object_core.c`, `src/builtin_methods_list.c`)**:
+  - Extracted string type checking outside the collision probing loop in `findDictEntry`.
+  - Added initial character fast check for `list.append` method invocation.
+
 ## [7.58.0] - 2026-09-01
 
 ### Added

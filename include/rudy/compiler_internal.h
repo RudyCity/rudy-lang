@@ -90,6 +90,7 @@ typedef struct Compiler {
 
     Loop* currentLoop;
     ClassCompiler* currentClass;
+    uint8_t lastOp;
 } Compiler;
 
 extern Parser parser;

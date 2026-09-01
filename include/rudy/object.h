@@ -133,8 +133,9 @@ typedef struct {
     Obj obj;
     ObjClass* klass;
     Table fields;
-    ObjString* lastFieldName;
-    Value lastFieldValue;
+    ObjString* fieldKeys[4];
+    Value fieldVals[4];
+    int fieldCount;
 } ObjInstance;
 
 typedef struct {

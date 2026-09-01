@@ -78,6 +78,8 @@ typedef struct {
 
     // Cache common string method names for fast dispatch
     ObjString* initString;
+    ObjString* asciiChars[256];
+    ObjString* smallIntStrs[256];
 
     // Global Variable Inline Cache
     uint32_t globalsVersion;
@@ -124,6 +126,5 @@ void printProfileSummary(void);
  * container so the generational GC can find the young reference from the
  * old container during a minor collection. Safe to call with NULL or with
  * a young container (no-op). */
-void gcWriteBarrier(Obj* container, Value stored);
 
 #endif // RUDY_VM_H

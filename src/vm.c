@@ -103,6 +103,19 @@ InterpretResult run(void) {
             case OP_SET_LOCAL_7:
                 frame->slots[7] = *(vm.stackTop - 1);
                 break;
+            case OP_SET_LOCAL_POP_0: frame->slots[0] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_1: frame->slots[1] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_2: frame->slots[2] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_3: frame->slots[3] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_4: frame->slots[4] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_5: frame->slots[5] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_6: frame->slots[6] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_7: frame->slots[7] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP: {
+                uint8_t slot = READ_BYTE();
+                frame->slots[slot] = *(--vm.stackTop);
+                break;
+            }
             case OP_INCR_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 if (IS_INT(frame->slots[slot])) {
@@ -206,6 +219,11 @@ InterpretResult run(void) {
                         vm.stackTop[-1] = BOOL_VAL(true);
                         break;
                     }
+                    if (a.type == VAL_OBJ && a.as.obj == b.as.obj) {
+                        vm.stackTop--;
+                        vm.stackTop[-1] = BOOL_VAL(true);
+                        break;
+                    }
                 }
                 vm.stackTop--;
                 vm.stackTop[-1] = BOOL_VAL(valuesEqual(a, b));
@@ -236,38 +254,101 @@ InterpretResult run(void) {
                 break;
             }
             case OP_GREATER: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = BOOL_VAL(a.as.integer > b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteGreater()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_GREATER_EQUAL: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = BOOL_VAL(a.as.integer >= b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteGreaterEqual()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_LESS: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = BOOL_VAL(a.as.integer < b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteLess()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_LESS_EQUAL: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = BOOL_VAL(a.as.integer <= b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteLessEqual()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_ADD: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = INT_VAL(a.as.integer + b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteAdd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SUBTRACT: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = INT_VAL(a.as.integer - b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteSubtract()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_MULTIPLY: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) {
+                    vm.stackTop[-2] = INT_VAL(a.as.integer * b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteMultiply()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_DIVIDE: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
+                    vm.stackTop[-2] = FLOAT_VAL((double)a.as.integer / (double)b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteDivide()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_MODULO: {
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
+                    vm.stackTop[-2] = INT_VAL(a.as.integer % b.as.integer);
+                    vm.stackTop--;
+                    break;
+                }
                 if (!vmExecuteModulo()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -314,6 +395,14 @@ InterpretResult run(void) {
                 }
                 break;
             }
+            case OP_POP_JUMP_IF_FALSE: {
+                uint16_t offset = READ_SHORT();
+                Value top = *(--vm.stackTop);
+                if (top.type == VAL_BOOL ? !top.as.boolean : !isTruthy(top)) {
+                    frame->ip += offset;
+                }
+                break;
+            }
             case OP_JUMP_IF_TRUE: {
                 uint16_t offset = READ_SHORT();
                 Value top = vm.stackTop[-1];
@@ -338,9 +427,11 @@ InterpretResult run(void) {
             }
             case OP_INCR_LOOP: {
                 uint8_t varSlot = READ_BYTE();
+                uint8_t stopSlot = READ_BYTE();
                 uint16_t offset = READ_SHORT();
-                frame->slots[varSlot].as.integer++;
-                frame->ip -= offset;
+                if (++frame->slots[varSlot].as.integer < frame->slots[stopSlot].as.integer) {
+                    frame->ip -= offset;
+                }
                 break;
             }
 
@@ -365,14 +456,24 @@ InterpretResult run(void) {
             }
             case OP_CALL_0: {
                 Value callee = vm.stackTop[-1];
-                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
-                    ObjClosure* cl = AS_CLOSURE(callee);
-                    if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                        frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl;
-                        frame->ip = cl->function->chunk.code;
-                        frame->slots = vm.stackTop - 1;
-                        break;
+                if (IS_OBJ(callee)) {
+                    ObjType type = OBJ_TYPE(callee);
+                    if (type == OBJ_CLOSURE) {
+                        ObjClosure* cl = AS_CLOSURE(callee);
+                        if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                            frame = &vm.frames[vm.frameCount++];
+                            frame->closure = cl;
+                            frame->ip = cl->function->chunk.code;
+                            frame->slots = vm.stackTop - 1;
+                            break;
+                        }
+                    } else if (type == OBJ_NATIVE) {
+                        ObjNative* nat = AS_NATIVE(callee);
+                        if (nat->arity == 0 || nat->arity == -1) {
+                            Value res = nat->function(0, vm.stackTop);
+                            vm.stackTop[-1] = res;
+                            break;
+                        }
                     }
                 }
                 if (!callValue(callee, 0)) {
@@ -383,14 +484,25 @@ InterpretResult run(void) {
             }
             case OP_CALL_1: {
                 Value callee = vm.stackTop[-2];
-                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
-                    ObjClosure* cl = AS_CLOSURE(callee);
-                    if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                        frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl;
-                        frame->ip = cl->function->chunk.code;
-                        frame->slots = vm.stackTop - 2;
-                        break;
+                if (IS_OBJ(callee)) {
+                    ObjType type = OBJ_TYPE(callee);
+                    if (type == OBJ_CLOSURE) {
+                        ObjClosure* cl = AS_CLOSURE(callee);
+                        if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                            frame = &vm.frames[vm.frameCount++];
+                            frame->closure = cl;
+                            frame->ip = cl->function->chunk.code;
+                            frame->slots = vm.stackTop - 2;
+                            break;
+                        }
+                    } else if (type == OBJ_NATIVE) {
+                        ObjNative* nat = AS_NATIVE(callee);
+                        if (nat->arity == 1 || nat->arity == -1) {
+                            Value res = nat->function(1, vm.stackTop - 1);
+                            vm.stackTop[-2] = res;
+                            vm.stackTop--;
+                            break;
+                        }
                     }
                 }
                 if (!callValue(callee, 1)) {
@@ -412,6 +524,35 @@ InterpretResult run(void) {
                     }
                 }
                 if (!callValue(callee, 2)) {
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_CALL_3: {
+                Value callee = vm.stackTop[-4];
+                if (IS_OBJ(callee)) {
+                    ObjType type = OBJ_TYPE(callee);
+                    if (type == OBJ_CLOSURE) {
+                        ObjClosure* cl = AS_CLOSURE(callee);
+                        if (cl->function->arity == 3 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                            frame = &vm.frames[vm.frameCount++];
+                            frame->closure = cl;
+                            frame->ip = cl->function->chunk.code;
+                            frame->slots = vm.stackTop - 4;
+                            break;
+                        }
+                    } else if (type == OBJ_NATIVE) {
+                        ObjNative* nat = AS_NATIVE(callee);
+                        if (nat->arity == 3 || nat->arity == -1) {
+                            Value res = nat->function(3, vm.stackTop - 3);
+                            vm.stackTop[-4] = res;
+                            vm.stackTop -= 3;
+                            break;
+                        }
+                    }
+                }
+                if (!callValue(callee, 3)) {
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 frame = &vm.frames[vm.frameCount - 1];
@@ -570,6 +711,20 @@ InterpretResult run(void) {
             case OP_INVOKE: {
                 ObjString* method = READ_STRING();
                 int argCount = READ_BYTE();
+                Value receiver = vm.stackTop[-argCount - 1];
+                if (IS_LIST(receiver) && argCount == 1 && method->length == 6 && memcmp(method->chars, "append", 6) == 0) {
+                    ObjList* list = AS_LIST(receiver);
+                    Value val = vm.stackTop[-1];
+                    if (list->items.count < list->items.capacity) {
+                        list->items.values[list->items.count++] = val;
+                        gcWriteBarrier((Obj*)list, val);
+                    } else {
+                        listAppend(list, val);
+                    }
+                    vm.stackTop[-2] = NONE_VAL;
+                    vm.stackTop--;
+                    break;
+                }
                 if (!invoke(method, argCount)) {
                     return INTERPRET_RUNTIME_ERROR;
                 }
@@ -630,11 +785,80 @@ InterpretResult run(void) {
                 break;
             }
             case OP_GET_INDEX: {
+                Value indexVal = vm.stackTop[-1];
+                Value receiver = vm.stackTop[-2];
+                if (IS_LIST(receiver) && IS_INT(indexVal)) {
+                    ObjList* list = AS_LIST(receiver);
+                    uint64_t idx = (uint64_t)AS_INT(indexVal);
+                    if (idx < (uint64_t)list->items.count) {
+                        vm.stackTop[-2] = list->items.values[idx];
+                        vm.stackTop--;
+                        break;
+                    }
+                } else if (IS_DICT(receiver)) {
+                    ObjDict* dict = AS_DICT(receiver);
+                    Value res;
+                    if (dictGet(dict, indexVal, &res)) {
+                        vm.stackTop[-2] = res;
+                        vm.stackTop--;
+                        break;
+                    }
+                } else if (IS_STRING(receiver) && IS_INT(indexVal)) {
+                    ObjString* str = AS_STRING(receiver);
+                    uint64_t idx = (uint64_t)AS_INT(indexVal);
+                    if (idx < (uint64_t)str->length) {
+                        uint8_t c = (uint8_t)str->chars[idx];
+                        vm.stackTop[-2] = OBJ_VAL(vm.asciiChars[c]);
+                        vm.stackTop--;
+                        break;
+                    }
+                }
                 if (!vmExecuteGetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SET_INDEX: {
+                Value value = vm.stackTop[-1];
+                Value indexVal = vm.stackTop[-2];
+                Value receiver = vm.stackTop[-3];
+                if (IS_LIST(receiver) && IS_INT(indexVal)) {
+                    ObjList* list = AS_LIST(receiver);
+                    uint64_t idx = (uint64_t)AS_INT(indexVal);
+                    if (idx < (uint64_t)list->items.count) {
+                        list->items.values[idx] = value;
+                        vm.stackTop[-3] = value;
+                        vm.stackTop -= 2;
+                        break;
+                    }
+                } else if (IS_DICT(receiver)) {
+                    ObjDict* dict = AS_DICT(receiver);
+                    dictSet(dict, indexVal, value);
+                    vm.stackTop[-3] = value;
+                    vm.stackTop -= 2;
+                    break;
+                }
                 if (!vmExecuteSetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_SET_INDEX_POP: {
+                Value value = vm.stackTop[-1];
+                Value indexVal = vm.stackTop[-2];
+                Value receiver = vm.stackTop[-3];
+                if (IS_LIST(receiver) && IS_INT(indexVal)) {
+                    ObjList* list = AS_LIST(receiver);
+                    uint64_t idx = (uint64_t)AS_INT(indexVal);
+                    if (idx < (uint64_t)list->items.count) {
+                        list->items.values[idx] = value;
+                        vm.stackTop -= 3;
+                        break;
+                    }
+                } else if (IS_DICT(receiver)) {
+                    ObjDict* dict = AS_DICT(receiver);
+                    dictSet(dict, indexVal, value);
+                    vm.stackTop -= 3;
+                    break;
+                }
+                if (!vmExecuteSetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                vm.stackTop--;
                 break;
             }
             case OP_SLICE: {

@@ -4,18 +4,19 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
 
-        if (strcmp(methodName, "len") == 0 || strcmp(methodName, "count") == 0) {
-            *outResult = INT_VAL(list->items.count);
-            return true;
-        }
-
-        if (strcmp(methodName, "append") == 0) {
+        if (methodName[0] == 'a' && strcmp(methodName, "append") == 0) {
             if (argCount < 1) {
                 runtimeError("append() takes 1 argument.");
                 return false;
             }
             listAppend(list, args[0]);
             *outResult = NONE_VAL;
+            return true;
+        }
+
+        if ((methodName[0] == 'l' && strcmp(methodName, "len") == 0) ||
+            (methodName[0] == 'c' && strcmp(methodName, "count") == 0)) {
+            *outResult = INT_VAL(list->items.count);
             return true;
         }
 

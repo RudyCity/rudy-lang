@@ -3,7 +3,16 @@
 static void expressionStatement(void) {
     expression();
 
-    emitByte(OP_POP);
+    if (current->lastOp >= OP_SET_LOCAL_0 && current->lastOp <= OP_SET_LOCAL_7 && currentChunk()->count > 0) {
+        currentChunk()->code[currentChunk()->count - 1] += (OP_SET_LOCAL_POP_0 - OP_SET_LOCAL_0);
+    } else if (current->lastOp == OP_SET_LOCAL && currentChunk()->count >= 2) {
+        currentChunk()->code[currentChunk()->count - 2] = OP_SET_LOCAL_POP;
+    } else if (current->lastOp == OP_SET_INDEX && currentChunk()->count > 0 && currentChunk()->code[currentChunk()->count - 1] == OP_SET_INDEX) {
+        currentChunk()->code[currentChunk()->count - 1] = OP_SET_INDEX_POP;
+    } else {
+        emitByte(OP_POP);
+    }
+    current->lastOp = 0;
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
         match(TOKEN_NEWLINE);
     }
@@ -117,7 +126,8 @@ static void forStatement(void) {
 
         if (argCount <= 2) {
             emitBytes(OP_INCR_LOOP, (uint8_t)varSlot);
-            int offset = currentChunk()->count - loop.start + 2;
+            emitByte((uint8_t)stopSlot);
+            int offset = currentChunk()->count - (loop.start + 5) + 2;
             if (offset > UINT16_MAX) error("Loop body too large.");
             emitByte((offset >> 8) & 0xff);
             emitByte(offset & 0xff);
@@ -234,8 +244,7 @@ static void ifStatement(void) {
     expression();
     consume(TOKEN_COLON, "Expected ':' after if condition.");
 
-    int thenJump = emitJump(OP_JUMP_IF_FALSE);
-    emitByte(OP_POP);
+    int thenJump = emitJump(OP_POP_JUMP_IF_FALSE);
 
     block();
 
@@ -244,21 +253,18 @@ static void ifStatement(void) {
     elseJumps[elseCount++] = emitJump(OP_JUMP);
 
     patchJump(thenJump);
-    emitByte(OP_POP);
 
     while (match(TOKEN_ELIF)) {
         expression();
         consume(TOKEN_COLON, "Expected ':' after elif condition.");
 
-        int elifJump = emitJump(OP_JUMP_IF_FALSE);
-        emitByte(OP_POP);
+        int elifJump = emitJump(OP_POP_JUMP_IF_FALSE);
 
         block();
 
         elseJumps[elseCount++] = emitJump(OP_JUMP);
 
         patchJump(elifJump);
-        emitByte(OP_POP);
     }
 
     if (match(TOKEN_ELSE)) {

@@ -6,13 +6,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.58.0
+## 🚀 Key Features of Rudy v7.60.0
 
-### 0. High-Performance Runtime & Memory Optimizations (v7.58.0)
-Rudy v7.58.0 introduces core memory and speed optimizations:
-1. **Small String Optimization (SSO)**: 16-byte inline `ssoBuffer` inside `ObjString` eliminating heap allocations for strings $\le 15$ bytes (identifiers, tokens, JSON keys).
-2. **Compile-Time Constant Folding**: Automated evaluation of arithmetic and comparison expressions in the peephole optimizer.
-3. **Global Variable Inline Caching (IC)**: Direct cached entry verification bypassing hash lookups during loop iterations.
+### 0. Ultra-High-Performance Runtime Engine (v7.59.0)
+Rudy v7.59.0 features an ultra-optimized runtime engine matching and beating modern dynamic languages:
+1. **ASCII Singleton Character Cache**: $O(1)$ zero-allocation string indexing via pre-allocated 256-character table.
+2. **Fast Unsigned Bounds Checking**: Single-instruction CPU range check for list reads and writes in numeric loops.
+3. **Zero-Alloc Stack Buffer SSO Concatenation**: Heap-free string assembly for short strings $\le 15$ bytes.
+4. **Streamlined Hash Table Probing & Priority Dispatch**: Fast string key lookup and optimized method dispatch for `append` and `pop`.
+5. **Small String Optimization (SSO) & Constant Folding**: 16-byte inline storage and compile-time arithmetic evaluation.
 
 ### 0.1. Enterprise Distributed Architecture (v7.57.0)
 Rudy v7.57.0 introduces full 100% Enterprise-Ready cloud and distributed systems capabilities:

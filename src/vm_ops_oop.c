@@ -6,18 +6,16 @@ bool vmExecuteGetProperty(ObjString* name) {
 
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
-        if (instance->lastFieldName == name) {
-            pop();
-            push(instance->lastFieldValue);
-            return true;
+        for (int i = 0; i < instance->fieldCount; i++) {
+            if (instance->fieldKeys[i] == name) {
+                vm.stackTop[-1] = instance->fieldVals[i];
+                return true;
+            }
         }
         if (instance->fields.count > 0) {
             Value value;
             if (tableGet(&instance->fields, name, &value)) {
-                instance->lastFieldName = name;
-                instance->lastFieldValue = value;
-                pop();
-                push(value);
+                vm.stackTop[-1] = value;
                 return true;
             }
         }
@@ -101,11 +99,28 @@ bool vmExecuteSetProperty(ObjString* name) {
     Value receiver = peek(1);
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
-        tableSet(&instance->fields, name, peek(0));
-        instance->lastFieldName = name;
-        instance->lastFieldValue = peek(0);
-        Value value = pop();
-        pop();
+        Value value = peek(0);
+        for (int i = 0; i < instance->fieldCount; i++) {
+            if (instance->fieldKeys[i] == name) {
+                instance->fieldVals[i] = value;
+                gcWriteBarrier((Obj*)instance, value);
+                vm.stackTop -= 2;
+                push(value);
+                return true;
+            }
+        }
+        if (instance->fieldCount < 4) {
+            int idx = instance->fieldCount++;
+            instance->fieldKeys[idx] = name;
+            instance->fieldVals[idx] = value;
+            gcWriteBarrier((Obj*)instance, value);
+            vm.stackTop -= 2;
+            push(value);
+            return true;
+        }
+        tableSet(&instance->fields, name, value);
+        gcWriteBarrier((Obj*)instance, value);
+        vm.stackTop -= 2;
         push(value);
         return true;
     } else if (IS_RECORD(receiver)) {

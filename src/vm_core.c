@@ -120,6 +120,19 @@ void initVM(void) {
     vm.initString = NULL;
     vm.initString = copyString("__init__", 8);
 
+    for (int i = 0; i < 256; i++) {
+        char c = (char)i;
+        vm.asciiChars[i] = copyString(&c, 1);
+        ((Obj*)vm.asciiChars[i])->generation = 1; // Immortal ASCII singletons
+    }
+    for (int i = 0; i < 256; i++) {
+        char buf[8];
+        int len = snprintf(buf, sizeof(buf), "%d", i);
+        vm.smallIntStrs[i] = copyString(buf, len);
+        ((Obj*)vm.smallIntStrs[i])->generation = 1; // Immortal small integer strings
+    }
+    vm.nurseryAllocated = 0;
+
     vm.lastGlobalName = NULL;
     vm.lastGlobalEntry = NULL;
 
@@ -146,6 +159,10 @@ void freeVM(void) {
     freeTable(&vm.strings);
     freeTable(&vm.modules);
     vm.initString = NULL;
+    for (int i = 0; i < 256; i++) {
+        vm.asciiChars[i] = NULL;
+        vm.smallIntStrs[i] = NULL;
+    }
     freeObjects();
     if (vm.nurseryArena != NULL) {
         free(vm.nurseryArena);

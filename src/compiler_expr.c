@@ -98,6 +98,8 @@ static void call(bool canAssign) {
         emitByte(OP_CALL_1);
     } else if (argCount == 2) {
         emitByte(OP_CALL_2);
+    } else if (argCount == 3) {
+        emitByte(OP_CALL_3);
     } else {
         emitBytes(OP_CALL, argCount);
     }
@@ -208,8 +210,10 @@ static void subscript(bool canAssign) {
     } else if (canAssign && match(TOKEN_EQUAL)) {
         expression();
         emitByte(OP_SET_INDEX);
+        current->lastOp = OP_SET_INDEX;
     } else {
         emitByte(OP_GET_INDEX);
+        current->lastOp = OP_GET_INDEX;
     }
 }
 
@@ -635,8 +639,10 @@ void namedVariable(Token name, bool canAssign) {
         expression();
         if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
+            current->lastOp = (uint8_t)(OP_SET_LOCAL_0 + arg);
         } else {
             emitBytes(setOp, (uint8_t)arg);
+            current->lastOp = setOp;
         }
     } else if (canAssign && match(TOKEN_PLUS_EQUAL)) {
         if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {

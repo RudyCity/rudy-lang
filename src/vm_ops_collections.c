@@ -32,24 +32,41 @@ bool vmExecuteGetIndex(void) {
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
         if (IS_INT(indexVal)) {
-            // ok
+            int64_t index = AS_INT(indexVal);
+            if ((uint64_t)index < (uint64_t)list->items.count) {
+                vm.stackTop -= 2;
+                push(list->items.values[index]);
+                return true;
+            }
+            if (index < 0) index += list->items.count;
+            if ((uint64_t)index >= (uint64_t)list->items.count) {
+                runtimeError("List index out of range (index %lld, len %d).", (long long)index, list->items.count);
+                return false;
+            }
+            vm.stackTop -= 2;
+            push(list->items.values[index]);
+            return true;
         } else if (IS_FLOAT(indexVal) && floor(AS_FLOAT(indexVal)) == AS_FLOAT(indexVal)) {
-            indexVal = INT_VAL((int64_t)AS_FLOAT(indexVal));
+            int64_t index = (int64_t)AS_FLOAT(indexVal);
+            if ((uint64_t)index < (uint64_t)list->items.count) {
+                vm.stackTop -= 2;
+                push(list->items.values[index]);
+                return true;
+            }
+            if (index < 0) index += list->items.count;
+            if ((uint64_t)index >= (uint64_t)list->items.count) {
+                runtimeError("List index out of range (index %lld, len %d).", (long long)index, list->items.count);
+                return false;
+            }
+            vm.stackTop -= 2;
+            push(list->items.values[index]);
+            return true;
         } else {
             char* s = valueToStringAlloc(indexVal);
             runtimeError("List index must be an integer, got %s (type %d).", s ? s : "null", indexVal.type);
             if (s) free(s);
             return false;
         }
-        int64_t index = AS_INT(indexVal);
-        if (index < 0) index = list->items.count + index;
-        if (index < 0 || index >= list->items.count) {
-            runtimeError("List index out of range (index %lld, len %d).", (long long)index, list->items.count);
-            return false;
-        }
-        vm.stackTop -= 2;
-        push(list->items.values[index]);
-        return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         Value result;
@@ -83,13 +100,20 @@ bool vmExecuteGetIndex(void) {
             return false;
         }
         int64_t index = AS_INT(indexVal);
-        if (index < 0) index = str->length + index;
-        if (index < 0 || index >= str->length) {
+        if ((uint64_t)index < (uint64_t)str->length) {
+            vm.stackTop -= 2;
+            uint8_t c = (uint8_t)str->chars[index];
+            push(OBJ_VAL(vm.asciiChars[c]));
+            return true;
+        }
+        if (index < 0) index += str->length;
+        if ((uint64_t)index >= (uint64_t)str->length) {
             runtimeError("String index out of range.");
             return false;
         }
         vm.stackTop -= 2;
-        push(OBJ_VAL(copyString(&str->chars[index], 1)));
+        uint8_t c = (uint8_t)str->chars[index];
+        push(OBJ_VAL(vm.asciiChars[c]));
         return true;
     } else if (IS_TENSOR(receiver)) {
         ObjTensor* t = AS_TENSOR(receiver);
@@ -137,8 +161,14 @@ bool vmExecuteSetIndex(void) {
             return false;
         }
         int64_t index = AS_INT(indexVal);
-        if (index < 0) index = list->items.count + index;
-        if (index < 0 || index >= list->items.count) {
+        if ((uint64_t)index < (uint64_t)list->items.count) {
+            list->items.values[index] = value;
+            vm.stackTop -= 3;
+            push(value);
+            return true;
+        }
+        if (index < 0) index += list->items.count;
+        if ((uint64_t)index >= (uint64_t)list->items.count) {
             runtimeError("List assignment index out of range.");
             return false;
         }

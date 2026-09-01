@@ -132,6 +132,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->scopeDepth = 0;
     compiler->currentLoop = NULL;
     compiler->currentClass = currentClass;
+    compiler->lastOp = 0;
     compiler->function = newFunction();
     current = compiler;
 

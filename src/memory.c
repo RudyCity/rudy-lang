@@ -137,6 +137,10 @@ static void blackenObject(Obj* object) {
             ObjInstance* instance = (ObjInstance*)object;
             markObject((Obj*)instance->klass);
             markTable(&instance->fields);
+            for (int i = 0; i < instance->fieldCount; i++) {
+                if (instance->fieldKeys[i] != NULL) markObject((Obj*)instance->fieldKeys[i]);
+                markValue(instance->fieldVals[i]);
+            }
             break;
         }
         case OBJ_BOUND_METHOD: {
@@ -285,7 +289,7 @@ static void blackenObject(Obj* object) {
  * `stored` is a young heap object, record the container so the next
  * minor GC can rescan it. Without this, a young value reachable only
  * from an old container would be collected prematurely. */
-void gcWriteBarrier(Obj* container, Value stored) {
+void gcWriteBarrierSlow(Obj* container, Value stored) {
     if (container == NULL) return;
     if (container->generation == 0) return; /* young container — no barrier needed */
     if (!IS_OBJ(stored)) return;
@@ -315,6 +319,14 @@ static void markRoots(void) {
     markTable(&vm.globals);
     markTable(&vm.modules);
     markObject((Obj*)vm.initString);
+    for (int i = 0; i < 256; i++) {
+        if (vm.asciiChars[i] != NULL) {
+            markObject((Obj*)vm.asciiChars[i]);
+        }
+        if (vm.smallIntStrs[i] != NULL) {
+            markObject((Obj*)vm.smallIntStrs[i]);
+        }
+    }
     markCompilerRoots();
 
     /* C-1: Re-mark containers in the remembered set so their young

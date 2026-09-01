@@ -232,31 +232,30 @@ static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value k
     uint32_t mask = (uint32_t)(capacity - 1);
     uint32_t index = hash & mask;
     DictEntry* tombstone = NULL;
+    bool isStr = (key.type == VAL_OBJ && key.as.obj != NULL && key.as.obj->type == OBJ_STRING);
+    ObjString* keyStr = isStr ? (ObjString*)key.as.obj : NULL;
+    bool isInt = (key.type == VAL_INT);
+    int64_t keyInt = isInt ? key.as.integer : 0;
 
     for (;;) {
         DictEntry* entry = &entries[index];
         if (!entry->isOccupied) {
             if (!entry->isTombstone) {
                 return tombstone != NULL ? tombstone : entry;
-            } else {
-                if (tombstone == NULL) tombstone = entry;
+            } else if (tombstone == NULL) {
+                tombstone = entry;
             }
         } else if (entry->hash == hash) {
-            if (entry->key.type == key.type) {
-                if (IS_INT(key)) {
-                    if (entry->key.as.integer == key.as.integer) return entry;
-                } else if (IS_OBJ(key)) {
-                    if (entry->key.as.obj == key.as.obj) return entry;
-                    if (entry->key.as.obj->type == OBJ_STRING && key.as.obj->type == OBJ_STRING) {
-                        ObjString* s1 = (ObjString*)entry->key.as.obj;
-                        ObjString* s2 = (ObjString*)key.as.obj;
-                        if (s1->length == s2->length && (s1->length == 0 || (s1->chars[0] == s2->chars[0] && memcmp(s1->chars, s2->chars, (size_t)s1->length) == 0))) return entry;
-                    } else if (valuesEqual(entry->key, key)) {
+            if (isStr) {
+                if (entry->key.type == VAL_OBJ && entry->key.as.obj != NULL && entry->key.as.obj->type == OBJ_STRING) {
+                    ObjString* s1 = (ObjString*)entry->key.as.obj;
+                    if (s1 == keyStr) return entry;
+                    if (s1->length == keyStr->length && (s1->length == 0 || (s1->chars[0] == keyStr->chars[0] && memcmp(s1->chars, keyStr->chars, (size_t)s1->length) == 0))) {
                         return entry;
                     }
-                } else if (valuesEqual(entry->key, key)) {
-                    return entry;
                 }
+            } else if (isInt) {
+                if (entry->key.type == VAL_INT && entry->key.as.integer == keyInt) return entry;
             } else if (valuesEqual(entry->key, key)) {
                 return entry;
             }
@@ -452,8 +451,11 @@ ObjInstance* newInstance(ObjClass* klass) {
     ObjInstance* instance = ALLOCATE_OBJ(ObjInstance, OBJ_INSTANCE);
     instance->klass = klass;
     initTable(&instance->fields);
-    instance->lastFieldName = NULL;
-    instance->lastFieldValue = NONE_VAL;
+    instance->fieldCount = 0;
+    for (int i = 0; i < 4; i++) {
+        instance->fieldKeys[i] = NULL;
+        instance->fieldVals[i] = NONE_VAL;
+    }
     return instance;
 }
 

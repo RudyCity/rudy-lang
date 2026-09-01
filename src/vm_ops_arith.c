@@ -89,25 +89,45 @@ bool vmExecuteAdd(void) {
         ObjString* strA = AS_STRING(a);
         ObjString* strB = AS_STRING(b);
         int length = strA->length + strB->length;
-        char* chars = ALLOCATE(char, length + 1);
-        memcpy(chars, strA->chars, strA->length);
-        memcpy(chars + strA->length, strB->chars, strB->length);
-        chars[length] = '\0';
-        ObjString* result = takeDynamicString(chars, length);
-        vm.stackTop--;
-        vm.stackTop[-1] = OBJ_VAL(result);
+        if (length <= RUDY_SSO_MAX) {
+            char ssoBuf[16];
+            if (strA->length > 0) memcpy(ssoBuf, strA->chars, strA->length);
+            if (strB->length > 0) memcpy(ssoBuf + strA->length, strB->chars, strB->length);
+            ssoBuf[length] = '\0';
+            ObjString* result = copyDynamicString(ssoBuf, length);
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(result);
+        } else {
+            char* chars = ALLOCATE(char, length + 1);
+            memcpy(chars, strA->chars, strA->length);
+            memcpy(chars + strA->length, strB->chars, strB->length);
+            chars[length] = '\0';
+            ObjString* result = takeDynamicString(chars, length);
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(result);
+        }
     } else if (IS_STRING(a) && IS_INT(b)) {
         ObjString* strA = AS_STRING(a);
         char buf[32];
         int bLen = fastIntToStr(AS_INT(b), buf);
         int length = strA->length + bLen;
-        char* chars = ALLOCATE(char, length + 1);
-        memcpy(chars, strA->chars, strA->length);
-        memcpy(chars + strA->length, buf, bLen);
-        chars[length] = '\0';
-        ObjString* result = takeDynamicString(chars, length);
-        vm.stackTop--;
-        vm.stackTop[-1] = OBJ_VAL(result);
+        if (length <= RUDY_SSO_MAX) {
+            char ssoBuf[16];
+            if (strA->length > 0) memcpy(ssoBuf, strA->chars, strA->length);
+            if (bLen > 0) memcpy(ssoBuf + strA->length, buf, bLen);
+            ssoBuf[length] = '\0';
+            ObjString* result = copyDynamicString(ssoBuf, length);
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(result);
+        } else {
+            char* chars = ALLOCATE(char, length + 1);
+            memcpy(chars, strA->chars, strA->length);
+            memcpy(chars + strA->length, buf, bLen);
+            chars[length] = '\0';
+            ObjString* result = takeDynamicString(chars, length);
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(result);
+        }
     } else if (IS_STRING(a)) {
         char* strB = valueToStringAlloc(b);
         int bLen = (int)strlen(strB);

@@ -155,8 +155,12 @@ static Value builtinStr(int argCount, Value* args) {
     }
     Value val = args[0];
     if (IS_INT(val)) {
+        int64_t num = AS_INT(val);
+        if (num >= 0 && num < 256) {
+            return OBJ_VAL(vm.smallIntStrs[num]);
+        }
         char buf[32];
-        int len = fastIntToStr(AS_INT(val), buf);
+        int len = fastIntToStr(num, buf);
         return OBJ_VAL(copyDynamicString(buf, len));
     }
     if (IS_STRING(val)) {
@@ -331,7 +335,23 @@ static Value builtinRound(int argCount, Value* args) {
 
 Value builtinClock(int argCount, Value* args) {
     (void)argCount; (void)args;
+#ifdef _WIN32
+    static LARGE_INTEGER freq;
+    static int initialized = 0;
+    if (!initialized) {
+        QueryPerformanceFrequency(&freq);
+        initialized = 1;
+    }
+    LARGE_INTEGER count;
+    QueryPerformanceCounter(&count);
+    return FLOAT_VAL((double)count.QuadPart / (double)freq.QuadPart);
+#elif defined(__APPLE__) || defined(__linux__)
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return FLOAT_VAL((double)ts.tv_sec + (double)ts.tv_nsec * 1e-9);
+#else
     return FLOAT_VAL((double)clock() / CLOCKS_PER_SEC);
+#endif
 }
 
 Value builtinTime(int argCount, Value* args) {

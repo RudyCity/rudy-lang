@@ -221,7 +221,9 @@ void testRememberedSetReset(void) {
     for (int i = 0; i < 5; i++) {
         ObjList* l = newList();
         push(OBJ_VAL(l));
-        ObjString* young = copyString("x", 1);
+        char kBuf[16];
+        snprintf(kBuf, sizeof(kBuf), "young_%d", i);
+        ObjString* young = copyString(kBuf, (int)strlen(kBuf));
         push(OBJ_VAL(young));
         ((Obj*)l)->generation = 1; /* force old */
         gcWriteBarrier((Obj*)l, OBJ_VAL(young));

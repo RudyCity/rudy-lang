@@ -332,6 +332,16 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_SWAP: return simpleInstruction("OP_SWAP", offset);
         case OP_GET_LOCAL: return byteInstruction("OP_GET_LOCAL", chunk, offset);
         case OP_SET_LOCAL: return byteInstruction("OP_SET_LOCAL", chunk, offset);
+        case OP_SET_LOCAL_POP: return byteInstruction("OP_SET_LOCAL_POP", chunk, offset);
+        case OP_SET_LOCAL_POP_0:
+        case OP_SET_LOCAL_POP_1:
+        case OP_SET_LOCAL_POP_2:
+        case OP_SET_LOCAL_POP_3:
+        case OP_SET_LOCAL_POP_4:
+        case OP_SET_LOCAL_POP_5:
+        case OP_SET_LOCAL_POP_6:
+        case OP_SET_LOCAL_POP_7:
+            return simpleInstruction("OP_SET_LOCAL_POP_N", offset);
         case OP_INCR_LOCAL: return byteInstruction("OP_INCR_LOCAL", chunk, offset);
         case OP_DECR_LOCAL: return byteInstruction("OP_DECR_LOCAL", chunk, offset);
         case OP_GET_GLOBAL: return constantInstruction("OP_GET_GLOBAL", chunk, offset);
@@ -356,9 +366,14 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_NEGATE: return simpleInstruction("OP_NEGATE", offset);
         case OP_JUMP: return jumpInstruction("OP_JUMP", 1, chunk, offset);
         case OP_JUMP_IF_FALSE: return jumpInstruction("OP_JUMP_IF_FALSE", 1, chunk, offset);
+        case OP_POP_JUMP_IF_FALSE: return jumpInstruction("OP_POP_JUMP_IF_FALSE", 1, chunk, offset);
         case OP_JUMP_IF_TRUE: return jumpInstruction("OP_JUMP_IF_TRUE", 1, chunk, offset);
         case OP_LOOP: return jumpInstruction("OP_LOOP", -1, chunk, offset);
         case OP_CALL: return byteInstruction("OP_CALL", chunk, offset);
+        case OP_CALL_0: return simpleInstruction("OP_CALL_0", offset);
+        case OP_CALL_1: return simpleInstruction("OP_CALL_1", offset);
+        case OP_CALL_2: return simpleInstruction("OP_CALL_2", offset);
+        case OP_CALL_3: return simpleInstruction("OP_CALL_3", offset);
         case OP_CLOSURE: {
             offset++;
             uint8_t constant = chunk->code[offset++];
@@ -391,6 +406,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         }
         case OP_GET_INDEX: return simpleInstruction("OP_GET_INDEX", offset);
         case OP_SET_INDEX: return simpleInstruction("OP_SET_INDEX", offset);
+        case OP_SET_INDEX_POP: return simpleInstruction("OP_SET_INDEX_POP", offset);
         case OP_SLICE: return simpleInstruction("OP_SLICE", offset);
         case OP_UNPACK: return byteInstruction("OP_UNPACK", chunk, offset);
         case OP_CLASS: return constantInstruction("OP_CLASS", chunk, offset);
@@ -417,6 +433,20 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_SAFE_GET_PROPERTY: return constantInstruction("OP_SAFE_GET_PROPERTY", chunk, offset);
         case OP_ENUM_DEF: return constantInstruction("OP_ENUM_DEF", chunk, offset);
         case OP_NOP: return simpleInstruction("OP_NOP", offset);
+        case OP_FOR_RANGE_NEXT: {
+            uint8_t varSlot = chunk->code[offset + 1];
+            uint8_t stopSlot = chunk->code[offset + 2];
+            uint16_t jump = (uint16_t)(chunk->code[offset + 3] << 8) | chunk->code[offset + 4];
+            printf("%-16s var:%d stop:%d -> %d\n", "OP_FOR_RANGE_NEXT", varSlot, stopSlot, offset + 5 + jump);
+            return offset + 5;
+        }
+        case OP_INCR_LOOP: {
+            uint8_t varSlot = chunk->code[offset + 1];
+            uint8_t stopSlot = chunk->code[offset + 2];
+            uint16_t jump = (uint16_t)(chunk->code[offset + 3] << 8) | chunk->code[offset + 4];
+            printf("%-16s var:%d stop:%d -> %d\n", "OP_INCR_LOOP", varSlot, stopSlot, offset + 5 - jump);
+            return offset + 5;
+        }
         default:
             printf("Unknown opcode %d\n", instruction);
             return offset + 1;

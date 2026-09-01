@@ -25,7 +25,11 @@ void markObject(Obj* object);
 void markValue(Value value);
 void collectGarbage(void);
 void collectNursery(void);
-void gcWriteBarrier(Obj* container, Value stored);
+void gcWriteBarrierSlow(Obj* container, Value stored);
+static inline void gcWriteBarrier(Obj* container, Value stored) {
+    if (container == NULL || container->generation == 0 || !IS_OBJ(stored)) return;
+    gcWriteBarrierSlow(container, stored);
+}
 void freeObjects(void);
 
 #endif // RUDY_MEMORY_H

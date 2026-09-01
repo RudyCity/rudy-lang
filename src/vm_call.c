@@ -159,6 +159,13 @@ bool invoke(ObjString* name, int argCount) {
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
 
+        for (int i = 0; i < instance->fieldCount; i++) {
+            if (instance->fieldKeys[i] == name) {
+                vm.stackTop[-argCount - 1] = instance->fieldVals[i];
+                return callValue(instance->fieldVals[i], argCount);
+            }
+        }
+
         Value value;
         if (tableGet(&instance->fields, name, &value)) {
             vm.stackTop[-argCount - 1] = value;
@@ -166,6 +173,12 @@ bool invoke(ObjString* name, int argCount) {
         }
 
         return invokeFromClass(instance->klass, name, argCount);
+    } else if (IS_LIST(receiver) && argCount == 1 && name->length == 6 && memcmp(name->chars, "append", 6) == 0) {
+        ObjList* list = AS_LIST(receiver);
+        listAppend(list, vm.stackTop[-1]);
+        vm.stackTop -= 2;
+        push(NONE_VAL);
+        return true;
     } else if (IS_MODULE(receiver)) {
         ObjModule* module = AS_MODULE(receiver);
         Value value;
