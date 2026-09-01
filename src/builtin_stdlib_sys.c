@@ -868,6 +868,95 @@ static Value simdFlashAttentionNative(int argCount, Value* args) {
     return OBJ_VAL(out);
 }
 
+static Value simdTernaryGemmNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    ObjList* packed = AS_LIST(args[1]);
+    int out_feat = (int)AS_INT(args[2]);
+    int in_feat = (int)AS_INT(args[3]);
+    double gamma = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 1.0;
+
+    if (x->items.count < in_feat) return OBJ_VAL(newList());
+
+    ObjList* res = newListWithCapacity(out_feat);
+    push(OBJ_VAL(res));
+
+    int trit_idx = 0;
+    int byte_idx = 0;
+    int cur_val = 0;
+
+    for (int c = 0; c < out_feat; c++) {
+        double acc = 0.0;
+        for (int k = 0; k < in_feat; k++) {
+            if (trit_idx % 5 == 0) {
+                if (byte_idx < packed->items.count && IS_INT(packed->items.values[byte_idx])) {
+                    cur_val = (int)AS_INT(packed->items.values[byte_idx]);
+                } else {
+                    cur_val = 0;
+                }
+                byte_idx++;
+            }
+            int rem = cur_val % 3;
+            cur_val /= 3;
+            double trit = (rem == 0) ? 0.0 : ((rem == 1) ? 1.0 : -1.0);
+            double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
+            acc += xk * trit;
+            trit_idx++;
+        }
+        res->items.values[c] = FLOAT_VAL(acc * gamma);
+    }
+
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdSpeculativeVerifyNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return NONE_VAL;
+    ObjList* draft = AS_LIST(args[0]);
+    ObjList* target_logits = AS_LIST(args[1]);
+
+    int K = draft->items.count;
+    ObjList* accepted = newList();
+    push(OBJ_VAL(accepted));
+
+    int num_acc = 0;
+    int bonus_tok = -1;
+
+    for (int i = 0; i < K; i++) {
+        int dt = (int)AS_INT(draft->items.values[i]);
+        if (i < target_logits->items.count && IS_LIST(target_logits->items.values[i])) {
+            ObjList* logits = AS_LIST(target_logits->items.values[i]);
+            int best_target = 0;
+            double max_logit = -1e30;
+            for (int v = 0; v < logits->items.count; v++) {
+                double val = IS_NUMBER(logits->items.values[v]) ? AS_NUMBER(logits->items.values[v]) : 0.0;
+                if (val > max_logit) {
+                    max_logit = val;
+                    best_target = v;
+                }
+            }
+            if (dt == best_target) {
+                listAppend(accepted, INT_VAL(dt));
+                num_acc++;
+            } else {
+                bonus_tok = best_target;
+                break;
+            }
+        }
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("accepted", 8)), OBJ_VAL(accepted));
+    dictSet(res, OBJ_VAL(copyString("num_accepted", 12)), INT_VAL(num_acc));
+    dictSet(res, OBJ_VAL(copyString("bonus_token", 11)), INT_VAL(bonus_tok));
+    pop();
+    pop();
+    return OBJ_VAL(res);
+}
+
 static Value simdMseLossNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
     ObjList* a = AS_LIST(args[0]);
@@ -1785,6 +1874,8 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "attention_context", simdAttentionContextNative, 3);
     defineNativeInTable(&simdMod->globals, "rope", simdRoPENative, -1);
     defineNativeInTable(&simdMod->globals, "flash_attention", simdFlashAttentionNative, -1);
+    defineNativeInTable(&simdMod->globals, "ternary_gemm", simdTernaryGemmNative, -1);
+    defineNativeInTable(&simdMod->globals, "speculative_verify", simdSpeculativeVerifyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
