@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.67.0
+## 🚀 Key Features of Rudy v7.67.1
 
 ### 0. Complete Cloudflare Workers & Serverless Edge Suite (v7.67.0)
 Rudy v7.67.0 delivers a complete, production-grade Cloudflare Workers and Serverless Edge execution platform:

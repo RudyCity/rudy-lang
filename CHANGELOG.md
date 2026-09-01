@@ -5,6 +5,12 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.67.1] - 2026-09-01
+
+### Fixed
+- **Cleaned up MSVC C4013 compiler warnings in `src/vm_core.c`**:
+  - Included `rudy/jit.h`, `rudy/js_engine.h`, and `rudy/flutter_engine.h` in `include/rudy/vm_internal.h` to supply complete function prototypes for `initJit()`, `freeJit()`, `initJsEngine()`, `freeJsEngine()`, `initFlutterBridge()`, and `freeFlutterBridge()`.
+
 ## [7.67.0] - 2026-09-01
 
 ### Added

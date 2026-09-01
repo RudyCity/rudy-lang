@@ -13,6 +13,9 @@
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/gpu.h"
+#include "rudy/jit.h"
+#include "rudy/js_engine.h"
+#include "rudy/flutter_engine.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
