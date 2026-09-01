@@ -65,6 +65,26 @@ static ObjString* allocateString(char* chars, int length, uint32_t hash) {
     string->hash = hash;
     string->cachedGlobalEntry = NULL;
     string->cachedGlobalVersion = 0;
+    string->ssoBuffer[0] = '\0';
+
+    push(OBJ_VAL(string));
+    tableSet(&vm.strings, string, NONE_VAL);
+    pop();
+
+    return string;
+}
+
+static ObjString* allocateStringSSO(const char* chars, int length, uint32_t hash) {
+    ObjString* string = ALLOCATE_OBJ(ObjString, OBJ_STRING);
+    string->length = length;
+    string->hash = hash;
+    string->cachedGlobalEntry = NULL;
+    string->cachedGlobalVersion = 0;
+    if (length > 0 && chars != NULL) {
+        memcpy(string->ssoBuffer, chars, length);
+    }
+    string->ssoBuffer[length] = '\0';
+    string->chars = string->ssoBuffer;
 
     push(OBJ_VAL(string));
     tableSet(&vm.strings, string, NONE_VAL);
@@ -80,6 +100,21 @@ static ObjString* allocateDynamicString(char* chars, int length, uint32_t hash) 
     string->hash = hash;
     string->cachedGlobalEntry = NULL;
     string->cachedGlobalVersion = 0;
+    string->ssoBuffer[0] = '\0';
+    return string;
+}
+
+static ObjString* allocateDynamicStringSSO(const char* chars, int length, uint32_t hash) {
+    ObjString* string = ALLOCATE_OBJ(ObjString, OBJ_STRING);
+    string->length = length;
+    string->hash = hash;
+    string->cachedGlobalEntry = NULL;
+    string->cachedGlobalVersion = 0;
+    if (length > 0 && chars != NULL) {
+        memcpy(string->ssoBuffer, chars, length);
+    }
+    string->ssoBuffer[length] = '\0';
+    string->chars = string->ssoBuffer;
     return string;
 }
 
@@ -87,6 +122,10 @@ ObjString* copyString(const char* chars, int length) {
     uint32_t hash = hashString(chars, length);
     ObjString* interned = tableFindString(&vm.strings, chars, length, hash);
     if (interned != NULL) return interned;
+
+    if (length <= RUDY_SSO_MAX) {
+        return allocateStringSSO(chars, length, hash);
+    }
 
     char* heapChars = ALLOCATE(char, length + 1);
     memcpy(heapChars, chars, length);
@@ -102,11 +141,20 @@ ObjString* takeString(char* chars, int length) {
         return interned;
     }
 
+    if (length <= RUDY_SSO_MAX) {
+        ObjString* res = allocateStringSSO(chars, length, hash);
+        FREE_ARRAY(char, chars, length + 1);
+        return res;
+    }
+
     return allocateString(chars, length, hash);
 }
 
 ObjString* copyDynamicString(const char* chars, int length) {
     uint32_t hash = hashString(chars, length);
+    if (length <= RUDY_SSO_MAX) {
+        return allocateDynamicStringSSO(chars, length, hash);
+    }
     char* heapChars = ALLOCATE(char, length + 1);
     memcpy(heapChars, chars, length);
     heapChars[length] = '\0';
@@ -115,6 +163,11 @@ ObjString* copyDynamicString(const char* chars, int length) {
 
 ObjString* takeDynamicString(char* chars, int length) {
     uint32_t hash = hashString(chars, length);
+    if (length <= RUDY_SSO_MAX) {
+        ObjString* res = allocateDynamicStringSSO(chars, length, hash);
+        FREE_ARRAY(char, chars, length + 1);
+        return res;
+    }
     return allocateDynamicString(chars, length, hash);
 }
 

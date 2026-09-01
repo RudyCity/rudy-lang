@@ -6,9 +6,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.57.0
+## 🚀 Key Features of Rudy v7.58.0
 
-### 0. Enterprise Distributed Architecture (v7.57.0)
+### 0. High-Performance Runtime & Memory Optimizations (v7.58.0)
+Rudy v7.58.0 introduces core memory and speed optimizations:
+1. **Small String Optimization (SSO)**: 16-byte inline `ssoBuffer` inside `ObjString` eliminating heap allocations for strings $\le 15$ bytes (identifiers, tokens, JSON keys).
+2. **Compile-Time Constant Folding**: Automated evaluation of arithmetic and comparison expressions in the peephole optimizer.
+3. **Global Variable Inline Caching (IC)**: Direct cached entry verification bypassing hash lookups during loop iterations.
+
+### 0.1. Enterprise Distributed Architecture (v7.57.0)
 Rudy v7.57.0 introduces full 100% Enterprise-Ready cloud and distributed systems capabilities:
 1. **OpenTelemetry & Prometheus Distributed Observability (`import telemetry`, `import otel`, `import prometheus`)**:
    - Native W3C `traceparent` distributed context propagation, span lifecycle tracking, and Prometheus `/metrics` exposition exporter.

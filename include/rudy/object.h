@@ -49,6 +49,8 @@ struct Obj {
     struct Obj* next;
 };
 
+#define RUDY_SSO_MAX 15
+
 struct ObjString {
     Obj obj;
     int length;
@@ -56,6 +58,7 @@ struct ObjString {
     char* chars;
     void* cachedGlobalEntry;
     uint32_t cachedGlobalVersion;
+    char ssoBuffer[16];
 };
 
 typedef struct {

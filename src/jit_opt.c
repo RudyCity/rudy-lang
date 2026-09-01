@@ -44,25 +44,80 @@ void jitOptimizeChunk(Chunk* chunk) {
             }
         }
 
-        // Constant folding: OP_CONSTANT c1, OP_CONSTANT c2, OP_ADD
-        if (op == OP_CONSTANT && (i + 5 < count)) {
-            if (code[i + 2] == OP_CONSTANT && code[i + 4] == OP_ADD) {
+        // Constant folding: OP_CONSTANT c1, OP_CONSTANT c2, OP_ADD/SUB/MUL/DIV/EQUAL/LESS/GREATER
+        if (op == OP_CONSTANT && (i + 4 < count)) {
+            if (code[i + 2] == OP_CONSTANT) {
                 uint8_t c1Idx = code[i + 1];
                 uint8_t c2Idx = code[i + 3];
+                uint8_t binOp = code[i + 4];
                 if (c1Idx < chunk->constants.count && c2Idx < chunk->constants.count) {
                     Value v1 = chunk->constants.values[c1Idx];
                     Value v2 = chunk->constants.values[c2Idx];
+                    bool canFold = false;
+                    Value foldedVal = NONE_VAL;
+
                     if (IS_INT(v1) && IS_INT(v2)) {
-                        int64_t folded = AS_INT(v1) + AS_INT(v2);
-                        int newConst = addConstant(chunk, INT_VAL(folded));
+                        int64_t a = AS_INT(v1);
+                        int64_t b = AS_INT(v2);
+                        if (binOp == OP_ADD) {
+                            foldedVal = INT_VAL(a + b);
+                            canFold = true;
+                        } else if (binOp == OP_SUBTRACT) {
+                            foldedVal = INT_VAL(a - b);
+                            canFold = true;
+                        } else if (binOp == OP_MULTIPLY) {
+                            foldedVal = INT_VAL(a * b);
+                            canFold = true;
+                        } else if (binOp == OP_DIVIDE && b != 0) {
+                            foldedVal = (a % b == 0) ? INT_VAL(a / b) : FLOAT_VAL((double)a / (double)b);
+                            canFold = true;
+                        } else if (binOp == OP_EQUAL) {
+                            foldedVal = BOOL_VAL(a == b);
+                            canFold = true;
+                        } else if (binOp == OP_GREATER) {
+                            foldedVal = BOOL_VAL(a > b);
+                            canFold = true;
+                        } else if (binOp == OP_LESS) {
+                            foldedVal = BOOL_VAL(a < b);
+                            canFold = true;
+                        }
+                    } else if (IS_NUMBER(v1) && IS_NUMBER(v2)) {
+                        double a = AS_NUMBER(v1);
+                        double b = AS_NUMBER(v2);
+                        if (binOp == OP_ADD) {
+                            foldedVal = FLOAT_VAL(a + b);
+                            canFold = true;
+                        } else if (binOp == OP_SUBTRACT) {
+                            foldedVal = FLOAT_VAL(a - b);
+                            canFold = true;
+                        } else if (binOp == OP_MULTIPLY) {
+                            foldedVal = FLOAT_VAL(a * b);
+                            canFold = true;
+                        } else if (binOp == OP_DIVIDE && b != 0.0) {
+                            foldedVal = FLOAT_VAL(a / b);
+                            canFold = true;
+                        } else if (binOp == OP_EQUAL) {
+                            foldedVal = BOOL_VAL(a == b);
+                            canFold = true;
+                        } else if (binOp == OP_GREATER) {
+                            foldedVal = BOOL_VAL(a > b);
+                            canFold = true;
+                        } else if (binOp == OP_LESS) {
+                            foldedVal = BOOL_VAL(a < b);
+                            canFold = true;
+                        }
+                    }
+
+                    if (canFold) {
+                        int newConst = addConstant(chunk, foldedVal);
                         if (newConst <= UINT8_MAX) {
                             code[i] = OP_CONSTANT;
                             code[i + 1] = (uint8_t)newConst;
-                            // NOP remaining 3 bytes
                             code[i + 2] = (uint8_t)OP_NOP;
                             code[i + 3] = (uint8_t)OP_NOP;
                             code[i + 4] = (uint8_t)OP_NOP;
                             g_jitOptStats.constantsFolded++;
+                            i += 4;
                         }
                     }
                 }

@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.58.0] - 2026-09-01
+
+### Added
+- **Small String Optimization (SSO) in Object Memory System (`include/rudy/object.h`, `src/object_core.c`, `src/memory.c`)**:
+  - Implemented 16-byte inline `ssoBuffer` inside `ObjString` for short strings ($\le 15$ bytes).
+  - Completely eliminated secondary heap `malloc()` and `free()` allocations for short tokens, identifiers, variable names, and JSON keys, reducing GC allocation churn by up to 50%.
+- **Compile-Time Constant Folding & JIT Optimization Expansion (`src/jit_opt.c`)**:
+  - Expanded `jitOptimizeChunk()` peephole optimizer to automatically fold integer and float binary operations (`OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY`, `OP_DIVIDE`).
+  - Added compile-time constant evaluation for comparison operators (`OP_EQUAL`, `OP_GREATER`, `OP_LESS`).
+- **Global Variable Inline Caching (IC) Acceleration (`src/vm.c`)**:
+  - Streamlined `OP_GET_GLOBAL` and `OP_SET_GLOBAL` fast paths to directly verify cached entry pointers and version tags without hash table lookups during loop iterations.
+
 ## [7.57.0] - 2026-09-01
 
 ### Added

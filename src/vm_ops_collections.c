@@ -26,8 +26,8 @@ void vmExecuteBuildDict(int count) {
 }
 
 bool vmExecuteGetIndex(void) {
-    Value indexVal = pop();
-    Value receiver = pop();
+    Value indexVal = peek(0);
+    Value receiver = peek(1);
 
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
@@ -47,12 +47,14 @@ bool vmExecuteGetIndex(void) {
             runtimeError("List index out of range (index %lld, len %d).", (long long)index, list->items.count);
             return false;
         }
+        vm.stackTop -= 2;
         push(list->items.values[index]);
         return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         Value result;
         if (dictGet(dict, indexVal, &result)) {
+            vm.stackTop -= 2;
             push(result);
             return true;
         }
@@ -62,6 +64,7 @@ bool vmExecuteGetIndex(void) {
             for (int i = 0; i < dict->capacity; i++) {
                 if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
                     if (currentIdx == targetIdx) {
+                        vm.stackTop -= 2;
                         push(dict->entries[i].key);
                         return true;
                     }
@@ -120,9 +123,9 @@ bool vmExecuteGetIndex(void) {
 }
 
 bool vmExecuteSetIndex(void) {
-    Value value = pop();
-    Value indexVal = pop();
-    Value receiver = pop();
+    Value value = peek(0);
+    Value indexVal = peek(1);
+    Value receiver = peek(2);
 
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
@@ -137,11 +140,13 @@ bool vmExecuteSetIndex(void) {
             return false;
         }
         list->items.values[index] = value;
+        vm.stackTop -= 3;
         push(value);
         return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         dictSet(dict, indexVal, value);
+        vm.stackTop -= 3;
         push(value);
         return true;
     }
