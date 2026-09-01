@@ -470,6 +470,8 @@ ObjActor* newActor(int actorId, Value target, Value args) {
     actor->target = target;
     actor->args = args;
     initValueArray(&actor->inbox);
+    actor->head = 0;
+    actor->tail = 0;
     actor->isRunning = false;
     actor->handle = NULL;
     actor->mutex = NULL;

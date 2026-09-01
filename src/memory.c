@@ -609,7 +609,10 @@ void collectNursery(void) {
     vm.gcCollections++;
     vm.nurseryAllocated = 0;
     vm.nurseryUsed = 0;
-    vm.nextMinorGC = 256 * 1024; // 256 KB Nursery threshold
+    size_t adaptiveMinor = vm.bytesAllocated / 4;
+    if (adaptiveMinor < 1024 * 1024) adaptiveMinor = 1024 * 1024;
+    if (adaptiveMinor > 32 * 1024 * 1024) adaptiveMinor = 32 * 1024 * 1024;
+    vm.nextMinorGC = adaptiveMinor;
 
 #ifdef DEBUG_LOG_GC
     printf("-- minor gc end, collected %zu bytes\n", before - vm.bytesAllocated);
@@ -654,11 +657,15 @@ void collectGarbage(void) {
     vm.majorGCCollections++;
     vm.gcCollections++;
     vm.nurseryAllocated = 0;
-    vm.nextMinorGC = 256 * 1024;
+    
+    size_t adaptiveMinor = vm.bytesAllocated / 4;
+    if (adaptiveMinor < 1024 * 1024) adaptiveMinor = 1024 * 1024;
+    if (adaptiveMinor > 32 * 1024 * 1024) adaptiveMinor = 32 * 1024 * 1024;
+    vm.nextMinorGC = adaptiveMinor;
 
     vm.nextGC = vm.bytesAllocated * GC_HEAP_GROW_FACTOR;
-    if (vm.nextGC < 1024 * 1024) {
-        vm.nextGC = 1024 * 1024;
+    if (vm.nextGC < 4 * 1024 * 1024) {
+        vm.nextGC = 4 * 1024 * 1024;
     }
 
 #ifdef DEBUG_LOG_GC

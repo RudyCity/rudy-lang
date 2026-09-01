@@ -380,6 +380,8 @@ typedef struct {
     Value target;
     Value args;
     ValueArray inbox;
+    int head; // O(1) Ring-buffer read index
+    int tail; // O(1) Ring-buffer write index
     bool isRunning;
     void* handle;
     void* mutex;

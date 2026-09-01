@@ -2413,15 +2413,14 @@ static Value actorRecvNative(int argc, Value* args) {
         return NONE_VAL;
     }
     ObjActor* actor = AS_ACTOR(args[0]);
-    if (actor->inbox.count == 0) {
+    if (actor->head >= actor->inbox.count) {
         return NONE_VAL;
     }
-    Value msg = actor->inbox.values[0];
-    // Shift inbox
-    for (int i = 0; i < actor->inbox.count - 1; i++) {
-        actor->inbox.values[i] = actor->inbox.values[i + 1];
+    Value msg = actor->inbox.values[actor->head++];
+    if (actor->head >= actor->inbox.count) {
+        actor->head = 0;
+        actor->inbox.count = 0;
     }
-    actor->inbox.count--;
     return msg;
 }
 
