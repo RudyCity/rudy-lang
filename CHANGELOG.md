@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.47.0] - 2026-09-01
+
+### Added
+- **Universal Fullstack Web Platform with React + Vite Integration**:
+  - **C-Native REST API & HTTP Engine (`src/http_server.c`)**:
+    - Universal CORS preflight handling (`OPTIONS 204 No-Content`) and automatic `Access-Control-Allow-Origin: *` headers for modern SPA frontend clients.
+    - Endpoints: `GET /api/health` (uptime, server metadata), `GET /api/metrics` (heap bytes, GC cycles, CPU cores), `GET / POST / PUT / DELETE /api/tasks` (persistent task tracker), and `POST /api/eval` (frame-safe in-browser live code execution sandbox).
+    - Single-binary static Single Page Application (SPA) asset serving directly from `frontend/dist/` or `dist/` with automated MIME type mapping.
+  - **Complete React 18 + Vite 6 Frontend (`examples/fullstack_react_vite/frontend/`)**:
+    - Dark-tech UI with Tailwind CSS and Lucide icons.
+    - Live Telemetry Dashboard, Fullstack CRUD Task Manager, In-Browser Rudy Code Playground with presets, REST API Explorer, and System Architecture viewer.
+  - **One-Click Automated Fullstack Launchers**:
+    - `start_fullstack.ps1`, `start_fullstack.bat`, `run_backend.bat`, `run_frontend.bat`.
+  - **Comprehensive Fullstack Guide (`examples/fullstack_react_vite/README.md`)**.
+
 ## [7.46.0] - 2026-09-01
 
 ### Added

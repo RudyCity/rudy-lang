@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.46.0
+## 🚀 Key Features of Rudy v7.47.0
 
 ### 0. Complete 20+ Language Polyglot & Interop Ecosystem
 Rudy provides first-class native modules, JIT compilers, runtime bridges, and AST transpilers for over 20 programming languages and DSLs:
@@ -318,7 +318,16 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
   engine.send_message("channel_1", {'user': 'Rudy', 'status': 'connected'})
   ```
 
-### 17. Fullstack React JSX SSR & Native WebSockets (`websocket`)
+### 17. Fullstack React + Vite Web Platform & Native WebSockets (`http_server`, `websocket`)
+- High-performance C11 Native REST API server with full CORS support and React 18 + Vite 6 Single Page Application (SPA) integration (`examples/fullstack_react_vite/`):
+  ```python
+  import http_server
+  import json
+
+  # C-Native REST API & Static SPA Server
+  # Endpoints: /api/health, /api/metrics, /api/tasks, /api/eval, and /*
+  http_server.run(8080, None, 0)
+  ```
 - Server-Side Rendering (`js.ssr`, `js.render_to_string`) and real-time RFC 6455 WebSockets:
   ```python
   import js

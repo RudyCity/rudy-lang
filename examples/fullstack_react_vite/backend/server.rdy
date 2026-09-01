@@ -1,0 +1,41 @@
+# ==============================================================================
+# RudyLang Fullstack Backend Server (C11 Native Engine)
+# ==============================================================================
+# Architecture:
+# - C-Native HTTP Async Non-blocking Server on port 8080
+# - Endpoints: /api/health, /api/metrics, /api/tasks, /api/eval
+# - Full CORS support for React + Vite Frontend (http://localhost:5173)
+# - Single-binary static file serving for React production build (dist/)
+# ==============================================================================
+
+import http_server
+import json
+import time
+import os
+import sys
+
+print("==================================================================")
+print("     RudyLang Fullstack Universal Web Platform (v" + sys.version + ")")
+print("==================================================================")
+print("[1] Initializing Rudy REST API Server Engine...")
+print("[2] Mounting REST API Endpoints:")
+print("    - GET    /api/health       -> Server health & uptime telemetry")
+print("    - GET    /api/metrics      -> Heap memory, GC & CPU core stats")
+print("    - GET    /api/tasks        -> List all stored tasks")
+print("    - POST   /api/tasks        -> Create a new persistent task")
+print("    - PUT    /api/tasks/toggle -> Toggle task completed status")
+print("    - DELETE /api/tasks        -> Delete task by ID")
+print("    - POST   /api/eval         -> Live in-browser Rudy code execution")
+print("    - GET    /*                -> Single Page Application (SPA) Static Files")
+print("------------------------------------------------------------------")
+print("[3] Ready to receive connections from React Vite frontend.")
+print("    Frontend Dev URL: http://localhost:5173")
+print("    Backend API URL : http://127.0.0.1:8080")
+print("==================================================================\n")
+
+# Start listening on port 8080 (0 = infinite request loop)
+port = 8080
+if len(sys.argv) > 1:
+    port = int(sys.argv[1])
+
+http_server.run(port, None, 0)

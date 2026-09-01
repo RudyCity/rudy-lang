@@ -30,3 +30,6 @@ rudy_test_bundle_input.rdy
 *.onnx
 *.pt
 build_stress/
+node_modules/
+dist/
+.vite/
