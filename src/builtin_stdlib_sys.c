@@ -1323,6 +1323,125 @@ static Value simdFlexibleGemmNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+static inline uint16_t float_to_bf16(float f) {
+    uint32_t x;
+    memcpy(&x, &f, sizeof(float));
+    uint32_t lsb = (x >> 16) & 1;
+    uint32_t rounding_bias = 0x7FFF + lsb;
+    x += rounding_bias;
+    return (uint16_t)(x >> 16);
+}
+
+static inline float bf16_to_float(uint16_t bf) {
+    uint32_t x = ((uint32_t)bf) << 16;
+    float f;
+    memcpy(&f, &x, sizeof(float));
+    return f;
+}
+
+static Value simdFp32ToBf16Native(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* in = AS_LIST(args[0]);
+    int count = in->items.count;
+
+    ObjList* out = newListWithCapacity(count);
+    push(OBJ_VAL(out));
+    for (int i = 0; i < count; i++) {
+        float f = (float)(IS_NUMBER(in->items.values[i]) ? AS_NUMBER(in->items.values[i]) : 0.0);
+        uint16_t bf = float_to_bf16(f);
+        out->items.values[i] = INT_VAL((int)bf);
+    }
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value simdBf16ToFp32Native(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* in = AS_LIST(args[0]);
+    int count = in->items.count;
+
+    ObjList* out = newListWithCapacity(count);
+    push(OBJ_VAL(out));
+    for (int i = 0; i < count; i++) {
+        uint16_t bf = (uint16_t)(IS_INT(in->items.values[i]) ? AS_INT(in->items.values[i]) : 0);
+        float f = bf16_to_float(bf);
+        out->items.values[i] = FLOAT_VAL((double)f);
+    }
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value simdBf16GemmNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    ObjList* w = AS_LIST(args[1]);
+    int out_feat = (int)AS_INT(args[2]);
+    int in_feat = (int)AS_INT(args[3]);
+
+    if (x->items.count < in_feat || w->items.count < out_feat * in_feat) return OBJ_VAL(newList());
+
+    ObjList* res = newListWithCapacity(out_feat);
+    push(OBJ_VAL(res));
+
+    for (int c = 0; c < out_feat; c++) {
+        int w_offset = c * in_feat;
+        double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+        int k = 0;
+        for (; k + 4 <= in_feat; k += 4) {
+            double x0 = IS_NUMBER(x->items.values[k+0]) ? AS_NUMBER(x->items.values[k+0]) : 0.0;
+            uint16_t bf0 = (uint16_t)(IS_INT(w->items.values[w_offset+k+0]) ? AS_INT(w->items.values[w_offset+k+0]) : 0);
+            sum0 += x0 * (double)bf16_to_float(bf0);
+
+            double x1 = IS_NUMBER(x->items.values[k+1]) ? AS_NUMBER(x->items.values[k+1]) : 0.0;
+            uint16_t bf1 = (uint16_t)(IS_INT(w->items.values[w_offset+k+1]) ? AS_INT(w->items.values[w_offset+k+1]) : 0);
+            sum1 += x1 * (double)bf16_to_float(bf1);
+
+            double x2 = IS_NUMBER(x->items.values[k+2]) ? AS_NUMBER(x->items.values[k+2]) : 0.0;
+            uint16_t bf2 = (uint16_t)(IS_INT(w->items.values[w_offset+k+2]) ? AS_INT(w->items.values[w_offset+k+2]) : 0);
+            sum2 += x2 * (double)bf16_to_float(bf2);
+
+            double x3 = IS_NUMBER(x->items.values[k+3]) ? AS_NUMBER(x->items.values[k+3]) : 0.0;
+            uint16_t bf3 = (uint16_t)(IS_INT(w->items.values[w_offset+k+3]) ? AS_INT(w->items.values[w_offset+k+3]) : 0);
+            sum3 += x3 * (double)bf16_to_float(bf3);
+        }
+        double dot_val = sum0 + sum1 + sum2 + sum3;
+        for (; k < in_feat; k++) {
+            double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
+            uint16_t bfk = (uint16_t)(IS_INT(w->items.values[w_offset+k]) ? AS_INT(w->items.values[w_offset+k]) : 0);
+            dot_val += xk * (double)bf16_to_float(bfk);
+        }
+        res->items.values[c] = FLOAT_VAL(dot_val);
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdRingBufferKvNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_LIST(args[2]) || !IS_LIST(args[3])) return NONE_VAL;
+    ObjList* k_list = AS_LIST(args[0]);
+    ObjList* v_list = AS_LIST(args[1]);
+    Value new_k = args[2];
+    Value new_v = args[3];
+    int max_len = (argCount >= 5 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : 2048;
+    int sinks = (argCount >= 6 && IS_INT(args[5])) ? (int)AS_INT(args[5]) : 4;
+
+    listAppend(k_list, new_k);
+    listAppend(v_list, new_v);
+
+    if (k_list->items.count > max_len && max_len > sinks + 1) {
+        int evict_idx = sinks;
+        for (int i = evict_idx; i < k_list->items.count - 1; i++) {
+            k_list->items.values[i] = k_list->items.values[i + 1];
+            v_list->items.values[i] = v_list->items.values[i + 1];
+        }
+        k_list->items.count--;
+        v_list->items.count--;
+    }
+    return INT_VAL(k_list->items.count);
+}
+
 static Value simdMseLossNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
     ObjList* a = AS_LIST(args[0]);
@@ -2305,6 +2424,10 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "quantize_any_bit", simdQuantizeAnyBitNative, -1);
     defineNativeInTable(&simdMod->globals, "dequantize_any_bit", simdDequantizeAnyBitNative, -1);
     defineNativeInTable(&simdMod->globals, "flexible_gemm", simdFlexibleGemmNative, 6);
+    defineNativeInTable(&simdMod->globals, "fp32_to_bf16", simdFp32ToBf16Native, 1);
+    defineNativeInTable(&simdMod->globals, "bf16_to_fp32", simdBf16ToFp32Native, 1);
+    defineNativeInTable(&simdMod->globals, "bf16_gemm", simdBf16GemmNative, 4);
+    defineNativeInTable(&simdMod->globals, "ring_buffer_kv", simdRingBufferKvNative, -1);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
