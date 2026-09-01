@@ -128,26 +128,41 @@ Two ways:
 * **At runtime.** Don't `import jit`. Calls to
   `jit.compile_native` raise an `ImportError`-equivalent.
 
-## Limitations
+## Tier-2 Bytecode Peephole Optimizer & SIMD Vectorization
 
-* **x86-64 only.** ARM64 support is on the roadmap. Until then, the
-  JIT is a no-op on Apple Silicon and AWS Graviton.
-* **No SSE/AVX vectorization.** The emitted code uses scalar x86-64
-  instructions only.
-* **No deoptimization.** A hot loop that becomes cold is not
-  recompiled back to bytecode; it stays native until the chunk
-  itself is freed.
-* **No cross-chunk inlining.** A hot loop that calls a function in
-  another chunk falls back to the VM for the call.
-* **Tensors are not JIT-compiled.** The `@` (matmul) opcode is
-  handled by the GPU module, not the JIT. See `docs/gpu.md`.
+Rudy v7.56.0 introduces a dedicated **Tier-2 Bytecode Peephole Optimizer** (`src/jit_opt.c`) and **256-bit SIMD Vector Engine** (`src/simd_vector.c`):
+
+### Features:
+1. **Super-Instruction Fusion**: Fuses generic `OP_GET_LOCAL` / `OP_SET_LOCAL` into specialized single-byte instructions (`OP_GET_LOCAL_0..7`, `OP_SET_LOCAL_0..7`).
+2. **Constant Folding**: Precomputes constant arithmetic operations at bytecode compilation time.
+3. **Dead Bytecode Elimination**: Strips unreachable bytecode sequences following `OP_RETURN`.
+4. **256-Bit SIMD Math Vectorization**: Unrolled vector routines for tensor addition, subtraction, elementwise multiplication, dot product, ReLU, Sigmoid, and MatMul.
+
+### Rudy API:
+```python
+import jit
+
+# 1. Trigger Tier-2 optimization passes
+opt_info = jit.optimize()
+print("Optimization Tier  :", opt_info["tier"])       # 2
+print("AVX2 SIMD Supported:", opt_info["simd_avx2"]) # True
+
+# 2. Inspect JIT optimizer telemetry
+stats = jit.stats()
+print("Super-instructions fused :", stats["super_instructions_fused"])
+print("Constants folded         :", stats["constants_folded"])
+print("Dead bytecodes eliminated:", stats["dead_bytecodes_eliminated"])
+
+# 3. Query SIMD vector width
+simd_info = jit.simd_info()
+print("SIMD Vector Width (Bits):", simd_info["vector_width_bits"]) # 256
+```
 
 ## See also
 
-* `src/jit.c` — the entire JIT, ~260 lines.
-* `include/rudy/jit.h` — the public API.
-* `tests/test_runner.c:testJitPageLeakRegression` — the regression
-  test.
-* `examples/25_jit_and_super_instructions.rdy` — a working example.
+* `src/jit.c` & `src/jit_opt.c` — JIT compiler and Tier-2 optimizer.
+* `src/simd_vector.c` — 256-bit SIMD vectorized routines.
+* `include/rudy/jit_opt.h` & `include/rudy/simd_vector.h` — JIT/SIMD C headers.
+* `tests/test_suite_7.c:testJitOptimizerAndSIMD` — JIT & SIMD test suite.
 * `docs/opcodes.md` — opcodes that the JIT can compile.
 * `docs/gpu.md` — what happens to tensor opcodes.

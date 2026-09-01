@@ -1,4 +1,4 @@
-﻿# Rudy Micro-Web Framework (`import web`)
+# Rudy Micro-Web Framework (`import web`)
 
 The `web` module provides an ultra-fast, C11-backed HTTP micro-framework for building REST APIs, SSR web applications, and microservices in RudyLang.
 

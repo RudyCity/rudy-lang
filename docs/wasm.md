@@ -1,4 +1,4 @@
-﻿# WebAssembly Engine & Runtime (wasm) in RudyLang
+# WebAssembly Engine & Runtime (wasm) in RudyLang
 
 RudyLang features a native **`wasm`** runtime engine written in ANSI C (C11). It allows Rudy applications to load, validate, decode, and execute compiled **WebAssembly (`.wasm`)** binary modules directly within the Rudy VM.
 
@@ -73,12 +73,31 @@ processed = memory.read_bytes(offset=1024, length=19)
 print("Processed Memory String:", processed)
 ```
 
+### 4. Compiling Rudy/Expressions to WebAssembly & Web Playground
+
+```python
+import wasm
+
+# 1. Compile source code to WASM module
+compiled = wasm.compile("def add(a, b): return a + b")
+print("WASM Format :", compiled['format'])  # 'wasm32'
+print("WASM Size   :", compiled['size'])    # 41 bytes
+print("WASM Valid  :", compiled['is_valid'])# True
+```
+
+### 5. Interactive Browser Playground (`web/playground/`)
+
+Rudy includes a standalone client-side web playground powered by WebAssembly (`wasm32-wasi`):
+- **Location**: `web/playground/index.html`
+- **Assets**: `playground.js`, `playground.css`
+- **Building WASM Binary**: Run `bash tools/build_wasm.sh` using Emscripten (`emcc`) to generate `rudy.wasm` and `rudy.js`.
+
 ---
 
 ## 🔒 Safety Model
 
 * **Sandboxed Execution**: WASM binaries execute within isolated linear memory spaces. Out-of-bounds memory accesses raise standard Rudy runtime exceptions without crashing the host process.
-* **Stack Validation**: Parameter counts and type signatures are verified during function calls.
+* **Deterministic Resource Limits**: Stack depth and memory growth limits prevent uncontrolled consumption.
 
 ---
 

@@ -14,6 +14,9 @@ layout**, and the **resolution algorithm** the tool uses.
 | `rudy pkg add <package>` | Install package (with auto polyglot ecosystem delegation). | `rudy pkg add npm:express`<br>`rudy pkg add pip:requests` |
 | `rudy pkg install` | Install all dependencies listed in project manifest. | `rudy pkg install` |
 | `rudy pkg list` | List all locally installed packages under `rudy_modules/`. | `rudy pkg list` |
+| `rudy pkg search <query>`| Search the central package registry for matching packages. | `rudy pkg search torch` |
+| `rudy pkg lock` | Resolve dependencies with PubGrub solver and write `rudy.lock`. | `rudy pkg lock` |
+| `rudy pkg verify` | Verify SHA-256 integrity checksums in `rudy.lock`. | `rudy pkg verify` |
 | `rudy pkg remove <name>` | Delete `rudy_modules/<name>/`. | `rudy pkg remove my_pkg` |
 | `rudy pkg run <script>` | Run a defined task or script in package manifest. | `rudy pkg run start` |
 | `rudy pkg publish` | Bundle and publish package to the Rudy Global Registry. | `rudy pkg publish` |

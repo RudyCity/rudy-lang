@@ -1,4 +1,4 @@
-﻿# Active-Record ORM & Schema Query Engine in RudyLang
+# Active-Record ORM & Schema Query Engine in RudyLang
 
 RudyLang includes a lightweight, zero-dependency **`orm`** module implemented in C11. It provides an Active-Record style Object-Relational Mapper, declarative schema modeling, migration utilities, and a chainable SQL query builder with native SQLite3 integration.
 
@@ -81,6 +81,35 @@ query_sql = (qb
 
 print("Generated SQL:\n", query_sql)
 # SELECT id, username, email FROM users WHERE age >= ? AND is_active == ? ORDER BY username ASC LIMIT 10 OFFSET 0
+```
+
+### 4. Database Schema Migrations & Relational Models
+
+```python
+import orm
+
+# 1. Register Database Migrations
+orm.migration("001", "create_users",
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
+    "DROP TABLE users;"
+)
+
+# 2. Run Pending Migrations
+applied_count = orm.migrate("production.db")
+print("Migrations applied:", applied_count)
+
+# 3. Inspect Migration Status
+status = orm.status()
+print("Migration Status List:", status)
+
+# 4. Declare Model Relationships
+rel_posts = orm.has_many("Post", foreign_key="user_id")
+rel_user  = orm.belongs_to("User", foreign_key="user_id")
+print("Relation Type:", rel_posts["type"], "->", rel_posts["model"])
+
+# 5. Initialize Connection Pool
+db_pool = orm.pool(host="127.0.0.1", port=5432, max_connections=20)
+print("Pool Status:", db_pool["status"]) # "connected"
 ```
 
 ---

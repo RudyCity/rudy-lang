@@ -149,35 +149,45 @@ interpreted mode. Constraints:
 is tied to the interpreter that produced it. Delete the cache to
 force a re-parse.
 
-## 7. `rudy pkg` — Package manager
+## 7. `rudy pkg` — Package manager & PubGrub Solver
 
 ```powershell
-# initialize a new project (creates rudy_package.json)
+# initialize a new project (creates rudy.toml and rudy_package.json)
 .\build\Release\rudy.exe pkg init my_app
 
-# install a package from the registry
-.\build\Release\rudy.exe pkg install requestor
+# search for packages in the central registry
+.\build\Release\rudy.exe pkg search torch
+
+# resolve dependencies with PubGrub and generate rudy.lock
+.\build\Release\rudy.exe pkg lock
+
+# verify SHA256 integrity checksums in rudy.lock
+.\build\Release\rudy.exe pkg verify
+
+# install all dependencies
+.\build\Release\rudy.exe pkg install
 
 # list installed packages
 .\build\Release\rudy.exe pkg list
 ```
 
 `rudy_modules/` is the local install directory (analogous to
-`node_modules/` or `site-packages/`). The `rudy_package.json` is
-the manifest (analogous to `package.json`):
+`node_modules/` or `site-packages/`). The `rudy.lock` pins exact versions
+and SHA-256 hashes for deterministic installs.
 
-```json
-{
-  "name": "my_app",
-  "version": "0.1.0",
-  "dependencies": {
-    "requestor": "^1.2.0"
-  }
-}
+## 7.1. `rudy mobile` — Mobile Toolchain
+
+```powershell
+# initialize a new mobile project (flutter / android / ios)
+.\build\Release\rudy.exe mobile init my_mobile_app flutter
+
+# build release mobile package (APK/AAR or XCFramework)
+.\build\Release\rudy.exe mobile build android --release
+.\build\Release\rudy.exe mobile build ios --release
+
+# generate cross-platform FFI bridge files
+.\build\Release\rudy.exe mobile generate-bridges src/mobile_bridges
 ```
-
-Use `import requestor` in a script to load a package. The runtime
-searches `cwd`, `rudy_modules/`, and `$RUDY_PATH` in that order.
 
 ## 8. `rudy --profile` — Profiler
 

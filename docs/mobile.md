@@ -100,19 +100,26 @@ print("JS React Native Version:", js_rn['version'])
 
 ---
 
-### 4. CLI Execution Dispatch
+### 4. Rudy Mobile CLI Toolchain (`rudy mobile`)
 
-RudyLang automatically recognizes `.dart`, React Native (`.jsx`, `.tsx`), and mobile scripts:
+Rudy v7.56.0 includes a full mobile CLI toolchain:
 
 ```powershell
-# Run a Dart/Flutter application
-.\build\Release\rudy.exe main.dart
-.\build\Release\rudy.exe flutter main.dart
+# 1. Initialize a new cross-platform mobile project
+rudy mobile init my_mobile_app flutter
 
-# Run a React Native mobile application
-.\build\Release\rudy.exe rn App.jsx
-.\build\Release\rudy.exe react-native App.tsx
+# 2. Compile and package native mobile binaries
+rudy mobile build android --release
+rudy mobile build ios --release
+
+# 3. Generate cross-platform FFI bridge files
+rudy mobile generate-bridges src/mobile_bridges
 ```
+
+Generated Bridge Artifacts:
+- **Android**: `RudyEngine.java` & `rudy_jni.c` (JNI C-Bridge)
+- **iOS**: `RudyBridge.swift` & `RudyCBridge.h` (CocoaPods/SPM Framework)
+- **Flutter**: `rudy_flutter_plugin.dart` (MethodChannels & BinaryMessenger)
 
 ---
 
