@@ -122,15 +122,79 @@ export default {
 
 ---
 
-## 4. Building & Deploying to Cloudflare Workers
+## 4. Edge Storage: KV & D1 SQLite Database
+
+Rudy provides first-class native bindings for Cloudflare's serverless data layer:
+
+### Edge Key-Value (KV) Storage
+```python
+import edge
+
+# Initialize KV namespace
+kv = edge.KV("USER_SESSIONS")
+
+# Store and retrieve
+kv.put("user:101", "Alice Vance")
+user = kv.get("user:101")
+keys = kv.list("user:")
+kv.delete("user:101")
+```
+
+### Edge D1 Relational SQLite Database
+```python
+import edge
+
+# Initialize D1 database binding
+db = edge.D1("PROD_DB")
+
+# Execute schema mutations
+db.exec("CREATE TABLE IF NOT EXISTS users (id INT, name TEXT)")
+
+# Query records
+rows = db.query("SELECT * FROM users WHERE id = ?", [1])
+```
+
+---
+
+## 5. Built-in Edge Middlewares & Context Helpers
+
+Rudy comes with zero-dependency edge middlewares:
+
+```python
+import web
+
+app = web.App()
+app.use(web.cors())
+app.use(web.secure_headers()) # Adds nosniff, DENY, HSTS
+app.use(web.timing())         # Injects Server-Timing: edge;dur=...
+app.use(web.bearer_auth("secret_edge_token")) # Protects routes
+
+def protected_route(c):
+    region = c.env("CF_REGION", "default-region")
+    c.var("request_id", "req-123")
+    return c.json({"region": region, "id": c.var("request_id")}, 200)
+
+app.get("/api/secure", protected_route)
+```
+
+---
+
+## 6. Local Development & Simulator (`rudy edge dev`)
+
+Test your Cloudflare Worker locally without installing Node.js or Wrangler:
+
+```powershell
+# Start local edge simulator on port 8787
+rudy edge dev app.rdy --port 8787
+```
+
+---
+
+## 7. Building & Deploying with Wrangler
 
 ### 1. Build WebAssembly Module
 ```powershell
-# Using the Edge CLI
 rudy edge build app.rdy -o app.wasm
-
-# Or via build script
-.\build.ps1
 ```
 
 ### 2. Test Locally with Wrangler
@@ -138,7 +202,7 @@ rudy edge build app.rdy -o app.wasm
 wrangler dev
 ```
 
-### 3. Deploy to 275+ Global Edge Locations
+### 3. Deploy Globally
 ```powershell
 wrangler deploy
 ```

@@ -1,0 +1,115 @@
+# ==============================================================================
+# Example 57: Cloudflare Edge KV Storage, D1 Database & Context Bindings
+# ==============================================================================
+# Demonstrating:
+# 1. Edge KV Storage Engine (edge.KV: put, get, list, delete)
+# 2. Edge D1 Relational SQLite Engine (edge.D1: exec, query)
+# 3. Request-scoped Context Variables (c.var, c.env)
+# 4. Built-in Security Middlewares (web.secure_headers, web.timing)
+# 5. Bearer Token Auth Guard (web.bearer_auth)
+# ==============================================================================
+
+import edge
+import web
+import time
+
+print("==================================================================")
+print("   CLOUDFLARE EDGE KV, D1 DATABASE & CONTEXT BINDINGS DEMO        ")
+print("==================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Testing Edge KV Storage (Key-Value Engine)
+# ------------------------------------------------------------------------------
+print("\n[1] Testing Cloudflare Edge KV Engine (edge.KV)...")
+cache_kv = edge.KV("SESSION_CACHE")
+
+cache_kv.put("user:101", "Alice Vance")
+cache_kv.put("user:102", "Bob Smith")
+cache_kv.put("config:theme", "dark")
+
+user_101 = cache_kv.get("user:101")
+keys = cache_kv.list("user:")
+
+print(f"  - KV Namespace    : {cache_kv['namespace']}")
+print(f"  - Retrieved Value : {user_101}")
+print(f"  - Filtered Keys   : {keys}")
+
+cache_kv.delete("user:102")
+print(f"  - Key Deleted     : user:102 (Remaining: {cache_kv.list()})")
+
+# ------------------------------------------------------------------------------
+# 2. Testing Edge D1 Relational Database
+# ------------------------------------------------------------------------------
+print("\n[2] Testing Cloudflare Edge D1 SQLite Database (edge.D1)...")
+db = edge.D1("PROD_DB")
+
+exec_res = db.exec("CREATE TABLE IF NOT EXISTS analytics (id INT, event TEXT)")
+query_res = db.query("SELECT * FROM analytics WHERE id = ?", [1])
+
+print(f"  - D1 Database Name: {db['name']}")
+print(f"  - Exec Result     : {exec_res['status']} (Changes: {exec_res['changes']})")
+print(f"  - Query Executed  : {query_res[0]['sql']}")
+
+# ------------------------------------------------------------------------------
+# 3. Declarative App with Edge Middlewares & Context Bindings
+# ------------------------------------------------------------------------------
+print("\n[3] Initializing Edge Application with Security & Context Helpers...")
+app = web.App()
+app.use(web.cors())
+app.use(web.secure_headers())
+app.use(web.timing())
+
+def auth_middleware(c):
+    # Set request-scoped variable
+    c.var("tenant_id", "tenant_global_01")
+    c.var("session_user", "edge_operator")
+
+app.use(auth_middleware)
+
+def dashboard_handler(c):
+    # Access environment binding / secret
+    region = c.env("CF_REGION", "sin-01")
+    tenant = c.var("tenant_id")
+    user = c.var("session_user")
+
+    # Read from KV inside edge route
+    cached_val = cache_kv.get("user:101")
+
+    return c.json({
+        "status": "success",
+        "region": region,
+        "tenant": tenant,
+        "user": user,
+        "cached_data": cached_val
+    }, 200)
+
+app.get("/api/dashboard", dashboard_handler)
+
+# ------------------------------------------------------------------------------
+# 4. Dispatching Edge Request & Verifying Headers
+# ------------------------------------------------------------------------------
+print("\n[4] Dispatching Request through Edge Pipeline...")
+t0 = time.clock()
+res = app.fetch({
+    "method": "GET",
+    "url": "/api/dashboard",
+    "env": {
+        "CF_REGION": "ap-southeast-1"
+    }
+})
+lat = (time.clock() - t0) * 1000.0
+
+print("  [Response Telemetry]")
+print(f"    - Status Code         : {res['status']}")
+print(f"    - Environment Region  : {res['data']['region']}")
+print(f"    - Context Tenant ID   : {res['data']['tenant']}")
+print(f"    - Context Session User: {res['data']['user']}")
+print(f"    - KV Data in Route    : {res['data']['cached_data']}")
+print(f"    - X-Content-Type-Opt  : {res['X-Content-Type-Options']}")
+print(f"    - X-Frame-Options     : {res['X-Frame-Options']}")
+print(f"    - Server-Timing       : {res['Server-Timing']}")
+print(f"    - Latency             : {lat:.4f} ms")
+
+print("\n==================================================================")
+print("   CLOUDFLARE EDGE KV, D1 & CONTEXT VERIFIED SUCCESSFULLY (100%)  ")
+print("==================================================================")

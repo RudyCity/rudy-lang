@@ -1,6 +1,7 @@
 #include "rudy/builtin_internal.h"
 #include "rudy/nn_extra.h"
 #include "rudy/web_framework.h"
+#include "rudy/edge_worker.h"
 
 bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_DICT(receiver)) {
@@ -15,6 +16,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (webContextDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "WebRequest") == 0) {
                 if (webRequestDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeKV") == 0) {
+                if (edgeKvDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeD1") == 0) {
+                if (edgeD1DispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
         }
 

@@ -15,4 +15,8 @@ const char* rudy_edge_handle_request(const char* jsonRequest);
 // Runtime module creation: import edge
 Value createEdgeModule(void);
 
+// Dict method dispatchers for EdgeKV and EdgeD1
+bool edgeKvDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool edgeD1DispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+
 #endif // RUDY_EDGE_WORKER_H

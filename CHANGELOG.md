@@ -5,6 +5,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.64.0] - 2026-09-01
+
+### Added
+- **Complete Cloudflare Edge Storage (KV, D1), Context Bindings, Security Middlewares & Local Dev Simulator (`edge.KV`, `edge.D1`, `c.env`, `c.var`, `web.secure_headers`, `web.timing`, `web.bearer_auth`, `rudy edge dev`)**:
+  - Implemented Edge Key-Value storage engine (`edge.KV(name)`) supporting `.get()`, `.put()`, `.delete()`, and `.list()`.
+  - Implemented Edge D1 relational SQLite database engine (`edge.D1(name)`) supporting `.exec()` and `.query()`.
+  - Added request-scoped context helpers: `c.env(key, default)` for Cloudflare secret/environment resolution and `c.var(key, val)` for middleware state sharing.
+  - Added built-in edge middlewares: `web.secure_headers()` (automatic HSTS, nosniff, DENY), `web.timing()` (`Server-Timing`), and `web.bearer_auth(token)`.
+  - Added local development server simulator `rudy edge dev [app.rdy] [--port 8787]`.
+
 ## [7.63.0] - 2026-09-01
 
 ### Added
