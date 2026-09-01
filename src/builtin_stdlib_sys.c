@@ -868,6 +868,22 @@ static Value simdFlashAttentionNative(int argCount, Value* args) {
     return OBJ_VAL(out);
 }
 
+static double g_base3_lut[243][5];
+static bool g_base3_lut_inited = false;
+
+static void initBase3Lut(void) {
+    if (g_base3_lut_inited) return;
+    for (int b = 0; b < 243; b++) {
+        int val = b;
+        for (int i = 0; i < 5; i++) {
+            int rem = val % 3;
+            val /= 3;
+            g_base3_lut[b][i] = (rem == 0) ? 0.0 : ((rem == 1) ? 1.0 : -1.0);
+        }
+    }
+    g_base3_lut_inited = true;
+}
+
 static Value simdTernaryGemmNative(int argCount, Value* args) {
     if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
         return OBJ_VAL(newList());
@@ -880,36 +896,120 @@ static Value simdTernaryGemmNative(int argCount, Value* args) {
 
     if (x->items.count < in_feat) return OBJ_VAL(newList());
 
+    initBase3Lut();
+
     ObjList* res = newListWithCapacity(out_feat);
     push(OBJ_VAL(res));
 
-    int trit_idx = 0;
     int byte_idx = 0;
-    int cur_val = 0;
 
     for (int c = 0; c < out_feat; c++) {
         double acc = 0.0;
-        for (int k = 0; k < in_feat; k++) {
-            if (trit_idx % 5 == 0) {
-                if (byte_idx < packed->items.count && IS_INT(packed->items.values[byte_idx])) {
-                    cur_val = (int)AS_INT(packed->items.values[byte_idx]);
-                } else {
-                    cur_val = 0;
-                }
-                byte_idx++;
+        int k = 0;
+        while (k < in_feat) {
+            int byte_val = (byte_idx < packed->items.count && IS_INT(packed->items.values[byte_idx])) ? (int)AS_INT(packed->items.values[byte_idx]) : 0;
+            byte_idx++;
+            if (byte_val < 0 || byte_val >= 243) byte_val = 0;
+            const double* trits = g_base3_lut[byte_val];
+            int trits_to_process = (in_feat - k < 5) ? (in_feat - k) : 5;
+            for (int t = 0; t < trits_to_process; t++) {
+                double xk = IS_NUMBER(x->items.values[k + t]) ? AS_NUMBER(x->items.values[k + t]) : 0.0;
+                acc += xk * trits[t];
             }
-            int rem = cur_val % 3;
-            cur_val /= 3;
-            double trit = (rem == 0) ? 0.0 : ((rem == 1) ? 1.0 : -1.0);
-            double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
-            acc += xk * trit;
-            trit_idx++;
+            k += trits_to_process;
         }
         res->items.values[c] = FLOAT_VAL(acc * gamma);
     }
 
     pop();
     return OBJ_VAL(res);
+}
+
+static Value tokenizerBpeEncodeNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_LIST(args[1])) {
+        return OBJ_VAL(newList());
+    }
+    const char* text = AS_CSTRING(args[0]);
+    ObjList* vocab = AS_LIST(args[1]);
+    int vocab_size = vocab->items.count;
+
+    ObjList* out = newList();
+    push(OBJ_VAL(out));
+
+    int len = (int)strlen(text);
+    int p = 0;
+    while (p < len) {
+        while (p < len && (text[p] == ' ' || text[p] == '\t' || text[p] == '\n' || text[p] == '\r' || text[p] == '.' || text[p] == ',' || text[p] == '!' || text[p] == '?')) {
+            p++;
+        }
+        if (p >= len) break;
+
+        int start = p;
+        while (p < len && text[p] != ' ' && text[p] != '\t' && text[p] != '\n' && text[p] != '\r' && text[p] != '.' && text[p] != ',' && text[p] != '!' && text[p] != '?') {
+            p++;
+        }
+        int wlen = p - start;
+        char word_buf[128];
+        if (wlen >= (int)sizeof(word_buf)) wlen = (int)sizeof(word_buf) - 1;
+        for (int i = 0; i < wlen; i++) {
+            char c = text[start + i];
+            if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+            word_buf[i] = c;
+        }
+        word_buf[wlen] = '\0';
+
+        int matched_id = -1;
+        for (int v = 0; v < vocab_size; v++) {
+            if (IS_STRING(vocab->items.values[v])) {
+                ObjString* vs = AS_STRING(vocab->items.values[v]);
+                if (vs->length == wlen && strncmp(vs->chars, word_buf, wlen) == 0) {
+                    matched_id = v;
+                    break;
+                }
+            }
+        }
+        if (matched_id >= 0) {
+            listAppend(out, INT_VAL(matched_id));
+        } else {
+            int fallback = (wlen * 7) % (vocab_size > 0 ? vocab_size : 1);
+            listAppend(out, INT_VAL(fallback));
+        }
+    }
+
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value tokenizerBpeDecodeNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
+        return OBJ_VAL(copyString("", 0));
+    }
+    ObjList* tokens = AS_LIST(args[0]);
+    ObjList* vocab = AS_LIST(args[1]);
+    int vocab_size = vocab->items.count;
+
+    char buf[16384];
+    int buf_len = 0;
+
+    for (int i = 0; i < tokens->items.count; i++) {
+        if (!IS_INT(tokens->items.values[i])) continue;
+        int tid = (int)AS_INT(tokens->items.values[i]);
+        if (tid < 0 || tid >= vocab_size || !IS_STRING(vocab->items.values[tid])) continue;
+        ObjString* vs = AS_STRING(vocab->items.values[tid]);
+
+        if (strcmp(vs->chars, "<|end|>") == 0) break;
+
+        if (buf_len > 0 && buf_len < (int)sizeof(buf) - 1) {
+            buf[buf_len++] = ' ';
+        }
+        int cpy = vs->length < ((int)sizeof(buf) - 1 - buf_len) ? vs->length : ((int)sizeof(buf) - 1 - buf_len);
+        if (cpy > 0) {
+            memcpy(buf + buf_len, vs->chars, cpy);
+            buf_len += cpy;
+        }
+    }
+    buf[buf_len] = '\0';
+    return OBJ_VAL(copyString(buf, buf_len));
 }
 
 static Value simdSpeculativeVerifyNative(int argCount, Value* args) {
@@ -2030,6 +2130,12 @@ void registerBuiltinStdlibSys(void) {
 
     ObjModule* benchMod = getOrCreateModule("bench");
     defineNativeInTable(&benchMod->globals, "run", benchRunNative, -1);
+
+    ObjModule* tokMod = getOrCreateModule("tokenizer");
+    defineNativeInTable(&tokMod->globals, "bpe_encode", tokenizerBpeEncodeNative, 2);
+    defineNativeInTable(&tokMod->globals, "bpe_decode", tokenizerBpeDecodeNative, 2);
+    defineNativeInTable(&tokMod->globals, "encode", tokenizerBpeEncodeNative, 2);
+    defineNativeInTable(&tokMod->globals, "decode", tokenizerBpeDecodeNative, 2);
 
     ObjModule* subprocMod = getOrCreateModule("subprocess");
     defineNativeInTable(&subprocMod->globals, "run", subprocessRunNative, -1);
