@@ -957,6 +957,131 @@ static Value simdSpeculativeVerifyNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+static Value simdPagedAttentionNative(int argCount, Value* args) {
+    if (argCount < 6 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_LIST(args[2]) || !IS_LIST(args[3]) || !IS_INT(args[4]) || !IS_INT(args[5])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* q = AS_LIST(args[0]);
+    ObjList* block_table = AS_LIST(args[1]);
+    ObjList* k_pool = AS_LIST(args[2]);
+    ObjList* v_pool = AS_LIST(args[3]);
+    int page_size = (int)AS_INT(args[4]);
+    int dim = (int)AS_INT(args[5]);
+    double scale = (argCount >= 7 && IS_NUMBER(args[6])) ? AS_NUMBER(args[6]) : (1.0 / sqrt((double)dim));
+
+    int num_blocks = block_table->items.count;
+    if (num_blocks == 0 || page_size <= 0 || dim <= 0 || q->items.count < dim) return OBJ_VAL(newList());
+
+    ObjList* out = newListWithCapacity(dim);
+    push(OBJ_VAL(out));
+
+    double* acc = (double*)calloc(dim, sizeof(double));
+    if (!acc) {
+        pop();
+        return OBJ_VAL(newList());
+    }
+
+    double m = -1e30;
+    double l = 0.0;
+
+    for (int b = 0; b < num_blocks; b++) {
+        int blk_idx = (int)AS_INT(block_table->items.values[b]);
+        if (blk_idx < 0 || blk_idx >= k_pool->items.count || blk_idx >= v_pool->items.count) continue;
+        if (!IS_LIST(k_pool->items.values[blk_idx]) || !IS_LIST(v_pool->items.values[blk_idx])) continue;
+
+        ObjList* k_block = AS_LIST(k_pool->items.values[blk_idx]);
+        ObjList* v_block = AS_LIST(v_pool->items.values[blk_idx]);
+        int tokens_in_block = k_block->items.count < page_size ? k_block->items.count : page_size;
+
+        for (int p = 0; p < tokens_in_block; p++) {
+            if (!IS_LIST(k_block->items.values[p]) || !IS_LIST(v_block->items.values[p])) continue;
+            ObjList* kt = AS_LIST(k_block->items.values[p]);
+            ObjList* vt = AS_LIST(v_block->items.values[p]);
+            int n = kt->items.count < dim ? kt->items.count : dim;
+
+            double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+            int k = 0;
+            for (; k + 4 <= n; k += 4) {
+                double q0 = IS_NUMBER(q->items.values[k+0]) ? AS_NUMBER(q->items.values[k+0]) : 0.0;
+                double k0 = IS_NUMBER(kt->items.values[k+0]) ? AS_NUMBER(kt->items.values[k+0]) : 0.0;
+                sum0 += q0 * k0;
+
+                double q1 = IS_NUMBER(q->items.values[k+1]) ? AS_NUMBER(q->items.values[k+1]) : 0.0;
+                double k1 = IS_NUMBER(kt->items.values[k+1]) ? AS_NUMBER(kt->items.values[k+1]) : 0.0;
+                sum1 += q1 * k1;
+
+                double q2 = IS_NUMBER(q->items.values[k+2]) ? AS_NUMBER(q->items.values[k+2]) : 0.0;
+                double k2 = IS_NUMBER(kt->items.values[k+2]) ? AS_NUMBER(kt->items.values[k+2]) : 0.0;
+                sum2 += q2 * k2;
+
+                double q3 = IS_NUMBER(q->items.values[k+3]) ? AS_NUMBER(q->items.values[k+3]) : 0.0;
+                double k3 = IS_NUMBER(kt->items.values[k+3]) ? AS_NUMBER(kt->items.values[k+3]) : 0.0;
+                sum3 += q3 * k3;
+            }
+            double dot_val = sum0 + sum1 + sum2 + sum3;
+            for (; k < n; k++) {
+                double qk = IS_NUMBER(q->items.values[k]) ? AS_NUMBER(q->items.values[k]) : 0.0;
+                double kk = IS_NUMBER(kt->items.values[k]) ? AS_NUMBER(kt->items.values[k]) : 0.0;
+                dot_val += qk * kk;
+            }
+            double s = dot_val * scale;
+
+            double m_new = s > m ? s : m;
+            double alpha = exp(m - m_new);
+            double beta = exp(s - m_new);
+            l = l * alpha + beta;
+
+            int vn = vt->items.count < dim ? vt->items.count : dim;
+            for (int d = 0; d < vn; d++) {
+                double vd = IS_NUMBER(vt->items.values[d]) ? AS_NUMBER(vt->items.values[d]) : 0.0;
+                acc[d] = acc[d] * alpha + beta * vd;
+            }
+            m = m_new;
+        }
+    }
+
+    double inv_l = l > 1e-12 ? (1.0 / l) : 1.0;
+    for (int d = 0; d < dim; d++) {
+        out->items.values[d] = FLOAT_VAL(acc[d] * inv_l);
+    }
+    free(acc);
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value simdQuantizeKvNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    int count = list->items.count;
+    if (count == 0) return NONE_VAL;
+
+    double max_abs = 0.0;
+    for (int i = 0; i < count; i++) {
+        double v = IS_NUMBER(list->items.values[i]) ? fabs(AS_NUMBER(list->items.values[i])) : 0.0;
+        if (v > max_abs) max_abs = v;
+    }
+    double scale = max_abs > 1e-8 ? (max_abs / 127.0) : 1.0;
+    double inv_scale = 1.0 / scale;
+
+    ObjList* int8_list = newListWithCapacity(count);
+    push(OBJ_VAL(int8_list));
+    for (int i = 0; i < count; i++) {
+        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+        int q = (int)round(v * inv_scale);
+        if (q > 127) q = 127;
+        if (q < -128) q = -128;
+        int8_list->items.values[i] = INT_VAL(q);
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("int8", 4)), OBJ_VAL(int8_list));
+    dictSet(res, OBJ_VAL(copyString("scale", 5)), FLOAT_VAL(scale));
+    pop();
+    pop();
+    return OBJ_VAL(res);
+}
+
 static Value simdMseLossNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
     ObjList* a = AS_LIST(args[0]);
@@ -1876,6 +2001,8 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "flash_attention", simdFlashAttentionNative, -1);
     defineNativeInTable(&simdMod->globals, "ternary_gemm", simdTernaryGemmNative, -1);
     defineNativeInTable(&simdMod->globals, "speculative_verify", simdSpeculativeVerifyNative, 2);
+    defineNativeInTable(&simdMod->globals, "paged_attention", simdPagedAttentionNative, -1);
+    defineNativeInTable(&simdMod->globals, "quantize_kv", simdQuantizeKvNative, 1);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
