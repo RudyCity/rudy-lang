@@ -1,5 +1,6 @@
 #include "rudy/edge_worker.h"
 #include "rudy/builtin.h"
+#include "rudy/builtin_internal.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/table.h"
@@ -120,6 +121,14 @@ static const char* TEMPLATE_WORKER_JS =
 "        \"Access-Control-Allow-Origin\": \"*\"\n"
 "      }\n"
 "    });\n"
+"  },\n"
+"  async scheduled(event, env, ctx) {\n"
+"    // Cloudflare Cron Scheduled Trigger\n"
+"    console.log(\"Scheduled cron event:\", event.cron, event.scheduledTime);\n"
+"  },\n"
+"  async queue(batch, env, ctx) {\n"
+"    // Cloudflare Queue Batch Consumer\n"
+"    console.log(\"Processing queue batch:\", batch.queue, batch.messages.length);\n"
 "  }\n"
 "};\n";
 
@@ -137,7 +146,14 @@ static const char* TEMPLATE_WRANGLER_JSON =
 "  ],\n"
 "  \"d1_databases\": [\n"
 "    { \"binding\": \"DB\", \"database_name\": \"prod_db\", \"database_id\": \"sample_db_id\" }\n"
-"  ]\n"
+"  ],\n"
+"  \"triggers\": {\n"
+"    \"crons\": [\"*/15 * * * *\"]\n"
+"  },\n"
+"  \"queues\": {\n"
+"    \"producers\": [{ \"queue\": \"order_events\", \"binding\": \"ORDER_QUEUE\" }],\n"
+"    \"consumers\": [{ \"queue\": \"order_events\", \"max_batch_size\": 10 }]\n"
+"  }\n"
 "}\n";
 
 static const char* TEMPLATE_PACKAGE_JSON =
@@ -495,6 +511,191 @@ bool edgeD1DispatchMethod(Value receiver, const char* methodName, int argCount, 
     return false;
 }
 
+Value webContextSetCache(ObjDict* c, int argc, Value* args) {
+    Value rhVal;
+    if (!dictGetByCString(c, "res_headers", &rhVal) || !IS_DICT(rhVal)) {
+        return OBJ_VAL(c);
+    }
+    ObjDict* resHeaders = AS_DICT(rhVal);
+
+    if (argc < 1) {
+        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
+                OBJ_VAL(copyString("public, max-age=3600, s-maxage=86400", 35)));
+        return OBJ_VAL(c);
+    }
+
+    if (IS_INT(args[0])) {
+        int maxAge = (int)AS_INT(args[0]);
+        int sMaxAge = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : maxAge;
+        char buf[128];
+        snprintf(buf, sizeof(buf), "public, max-age=%d, s-maxage=%d", maxAge, sMaxAge);
+        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
+                OBJ_VAL(copyString(buf, (int)strlen(buf))));
+        return OBJ_VAL(c);
+    }
+
+    if (IS_STRING(args[0])) {
+        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)), args[0]);
+        return OBJ_VAL(c);
+    }
+
+    if (IS_DICT(args[0])) {
+        ObjDict* opts = AS_DICT(args[0]);
+        int maxAge = 3600;
+        int sMaxAge = 86400;
+        int swr = 0;
+        Value v;
+        if (dictGetByCString(opts, "max_age", &v) && IS_INT(v)) maxAge = (int)AS_INT(v);
+        if (dictGetByCString(opts, "s_maxage", &v) && IS_INT(v)) sMaxAge = (int)AS_INT(v);
+        if (dictGetByCString(opts, "swr", &v) && IS_INT(v)) swr = (int)AS_INT(v);
+
+        char buf[256];
+        if (swr > 0) {
+            snprintf(buf, sizeof(buf), "public, max-age=%d, s-maxage=%d, stale-while-revalidate=%d", maxAge, sMaxAge, swr);
+        } else {
+            snprintf(buf, sizeof(buf), "public, max-age=%d, s-maxage=%d", maxAge, sMaxAge);
+        }
+        dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
+                OBJ_VAL(copyString(buf, (int)strlen(buf))));
+
+        if (dictGetByCString(opts, "tags", &v) && IS_LIST(v)) {
+            ObjList* tagsList = AS_LIST(v);
+            char tagBuf[256] = {0};
+            for (int i = 0; i < tagsList->items.count; i++) {
+                if (IS_STRING(tagsList->items.values[i])) {
+                    if (i > 0) strncat(tagBuf, ",", sizeof(tagBuf) - strlen(tagBuf) - 1);
+                    strncat(tagBuf, AS_CSTRING(tagsList->items.values[i]), sizeof(tagBuf) - strlen(tagBuf) - 1);
+                }
+            }
+            if (strlen(tagBuf) > 0) {
+                dictSet(resHeaders, OBJ_VAL(copyString("Cache-Tag", 9)),
+                        OBJ_VAL(copyString(tagBuf, (int)strlen(tagBuf))));
+            }
+        }
+        return OBJ_VAL(c);
+    }
+
+    return OBJ_VAL(c);
+}
+
+static Value edgeQueueNative(int argc, Value* args) {
+    const char* qName = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "DEFAULT_QUEUE";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("EdgeQueue", 9)));
+    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(qName, (int)strlen(qName))));
+    ObjList* msgs = newList();
+    push(OBJ_VAL(msgs));
+    dictSet(d, OBJ_VAL(copyString("_messages", 9)), OBJ_VAL(msgs));
+    pop(); // msgs
+    return pop(); // d
+}
+
+bool edgeQueueDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (!IS_DICT(receiver)) return false;
+    ObjDict* q = AS_DICT(receiver);
+    Value msgsVal;
+    if (!dictGetByCString(q, "_messages", &msgsVal) || !IS_LIST(msgsVal)) return false;
+    ObjList* msgs = AS_LIST(msgsVal);
+
+    if (strcmp(methodName, "send") == 0) {
+        if (argCount < 1) { *outResult = BOOL_VAL(false); return true; }
+        listAppend(msgs, args[0]);
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("queued", 6)));
+        dictSet(res, OBJ_VAL(copyString("queue_size", 10)), INT_VAL(msgs->items.count));
+        *outResult = pop();
+        return true;
+    }
+
+    if (strcmp(methodName, "send_batch") == 0) {
+        if (argCount >= 1 && IS_LIST(args[0])) {
+            ObjList* inBatch = AS_LIST(args[0]);
+            for (int i = 0; i < inBatch->items.count; i++) {
+                listAppend(msgs, inBatch->items.values[i]);
+            }
+        }
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("queued_batch", 12)));
+        dictSet(res, OBJ_VAL(copyString("queue_size", 10)), INT_VAL(msgs->items.count));
+        *outResult = pop();
+        return true;
+    }
+
+    if (strcmp(methodName, "messages") == 0) {
+        *outResult = OBJ_VAL(msgs);
+        return true;
+    }
+
+    if (strcmp(methodName, "size") == 0) {
+        *outResult = INT_VAL(msgs->items.count);
+        return true;
+    }
+
+    if (strcmp(methodName, "ack") == 0) {
+        *outResult = BOOL_VAL(true);
+        return true;
+    }
+
+    return false;
+}
+
+Value edgeTriggerScheduled(Value appVal, Value eventVal) {
+    if (!IS_DICT(appVal)) return NONE_VAL;
+    ObjDict* app = AS_DICT(appVal);
+    Value schedHandler;
+    if (dictGetByCString(app, "_scheduled", &schedHandler)) {
+        Value evt = eventVal;
+        if (!IS_DICT(evt)) {
+            ObjDict* defEvt = newDict();
+            push(OBJ_VAL(defEvt));
+            dictSet(defEvt, OBJ_VAL(copyString("cron", 4)), OBJ_VAL(copyString("*/15 * * * *", 12)));
+            dictSet(defEvt, OBJ_VAL(copyString("scheduledTime", 13)), INT_VAL(1725177600));
+            evt = pop();
+        }
+        return callRudyFunction(schedHandler, 1, &evt);
+    }
+    ObjDict* fallback = newDict();
+    push(OBJ_VAL(fallback));
+    dictSet(fallback, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("no_handler", 10)));
+    return pop();
+}
+
+static Value edgeTriggerScheduledNative(int argc, Value* args) {
+    if (argc < 1) return NONE_VAL;
+    Value evt = (argc >= 2) ? args[1] : NONE_VAL;
+    return edgeTriggerScheduled(args[0], evt);
+}
+
+Value edgeTriggerQueue(Value appVal, Value batchVal) {
+    if (!IS_DICT(appVal)) return NONE_VAL;
+    ObjDict* app = AS_DICT(appVal);
+    Value qHandler;
+    if (dictGetByCString(app, "_queue", &qHandler)) {
+        Value batch = batchVal;
+        if (!IS_DICT(batch)) {
+            ObjDict* defBatch = newDict();
+            push(OBJ_VAL(defBatch));
+            dictSet(defBatch, OBJ_VAL(copyString("queue", 5)), OBJ_VAL(copyString("DEFAULT", 7)));
+            dictSet(defBatch, OBJ_VAL(copyString("messages", 8)), OBJ_VAL(newList()));
+            batch = pop();
+        }
+        return callRudyFunction(qHandler, 1, &batch);
+    }
+    ObjDict* fallback = newDict();
+    push(OBJ_VAL(fallback));
+    dictSet(fallback, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("no_handler", 10)));
+    return pop();
+}
+
+static Value edgeTriggerQueueNative(int argc, Value* args) {
+    if (argc < 1) return NONE_VAL;
+    Value batch = (argc >= 2) ? args[1] : NONE_VAL;
+    return edgeTriggerQueue(args[0], batch);
+}
+
 Value createEdgeModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
@@ -511,6 +712,9 @@ Value createEdgeModule(void) {
     defineNativeInTable(&m->globals, "handle", edgeHandleNative, -1);
     defineNativeInTable(&m->globals, "KV", edgeKvNative, -1);
     defineNativeInTable(&m->globals, "D1", edgeD1Native, -1);
+    defineNativeInTable(&m->globals, "Queue", edgeQueueNative, -1);
+    defineNativeInTable(&m->globals, "trigger_scheduled", edgeTriggerScheduledNative, -1);
+    defineNativeInTable(&m->globals, "trigger_queue", edgeTriggerQueueNative, -1);
 
     return pop();
 }

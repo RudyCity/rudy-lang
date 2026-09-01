@@ -7,6 +7,7 @@
 #include "rudy/value.h"
 #include "rudy/vm.h"
 #include "rudy/web_async.h"
+#include "rudy/edge_worker.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -586,6 +587,16 @@ bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, 
         *outResult = receiver;
         return true;
     }
+    if (strcmp(methodName, "scheduled") == 0) {
+        if (argCount >= 1) dictSet(app, OBJ_VAL(copyString("_scheduled", 10)), args[0]);
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "queue") == 0) {
+        if (argCount >= 1) dictSet(app, OBJ_VAL(copyString("_queue", 6)), args[0]);
+        *outResult = receiver;
+        return true;
+    }
 
     return false;
 }
@@ -794,6 +805,11 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
             return true;
         }
         *outResult = NONE_VAL;
+        return true;
+    }
+
+    if (strcmp(methodName, "cache") == 0) {
+        *outResult = webContextSetCache(c, argCount, args);
         return true;
     }
 

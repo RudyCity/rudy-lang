@@ -206,3 +206,77 @@ wrangler dev
 ```powershell
 wrangler deploy
 ```
+
+---
+
+## 8. Cloudflare Edge CDN Cache API (`c.cache`)
+
+Fine-tune global edge and browser caching with granular controls:
+
+```python
+def catalog_handler(c):
+    # Set multi-tier CDN caching:
+    # - Browser max-age: 300s
+    # - Cloudflare CDN s-maxage: 86400s
+    # - Stale-while-revalidate: 60s
+    # - Cache-Tags for instant cache purging via Cloudflare API
+    c.cache({
+        "max_age": 300,
+        "s_maxage": 86400,
+        "swr": 60,
+        "tags": ["products", "catalog"]
+    })
+    return c.json({"catalog": "online"}, 200)
+
+app.get("/api/catalog", catalog_handler)
+```
+
+---
+
+## 9. Background Scheduled & Cron Triggers (`app.scheduled`)
+
+Execute automated background cron jobs at the edge without dedicated servers:
+
+```python
+def cleanup_task(event):
+    print("Executing scheduled cron:", event["cron"])
+    return {"status": "success", "jobs_cleared": 15}
+
+# Register scheduled cron handler
+app.scheduled(cleanup_task)
+
+# Test/simulate locally via edge runner
+edge.trigger_scheduled(app, {"cron": "*/15 * * * *", "scheduledTime": 1725177600})
+```
+
+---
+
+## 10. Distributed Message Queues (`edge.Queue` & `app.queue`)
+
+Decouple asynchronous workflows using Cloudflare Queues:
+
+```python
+import edge
+import web
+
+# Producer
+queue = edge.Queue("ORDER_STREAM")
+queue.send({"order_id": "ORD-1", "total": 99.0})
+queue.send_batch([
+    {"order_id": "ORD-2", "total": 150.0},
+    {"order_id": "ORD-3", "total": 220.0}
+])
+
+# Batch Consumer
+app = web.App()
+
+def batch_processor(batch):
+    for msg in batch["messages"]:
+        print("Processing order:", msg["order_id"])
+    return {"status": "acked", "count": len(batch["messages"])}
+
+app.queue(batch_processor)
+
+# Dispatch batch locally or from edge trigger
+edge.trigger_queue(app, {"queue": "ORDER_STREAM", "messages": queue.messages()})
+```

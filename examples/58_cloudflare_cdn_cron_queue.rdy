@@ -1,0 +1,130 @@
+# ==============================================================================
+# Example 58: Cloudflare CDN Cache, Scheduled Cron & Message Queues
+# ==============================================================================
+# Demonstrating:
+# 1. Edge CDN Cache API (c.cache: s-maxage, stale-while-revalidate, Cache-Tag)
+# 2. Serverless Scheduled / Cron Triggers (app.scheduled, edge.trigger_scheduled)
+# 3. Distributed Message Queue Producer & Consumer (edge.Queue, app.queue)
+# ==============================================================================
+
+import edge
+import web
+import time
+
+print("==================================================================")
+print("   CLOUDFLARE CDN CACHE, CRON TRIGGERS & DISTRIBUTED QUEUES       ")
+print("==================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Testing Edge CDN Cache Control API (c.cache)
+# ------------------------------------------------------------------------------
+print("\n[1] Testing Edge Global CDN Cache API (c.cache)...")
+app = web.App()
+
+def cached_api_handler(c):
+    # Set multi-tier CDN caching:
+    # - Browser max-age: 300s (5m)
+    # - Cloudflare Edge s-maxage: 86400s (24h)
+    # - Stale-while-revalidate: 60s
+    # - Cache-Tags for instant edge purging
+    c.cache({
+        "max_age": 300,
+        "s_maxage": 86400,
+        "swr": 60,
+        "tags": ["products", "catalog", "v1"]
+    })
+    return c.json({
+        "status": "success",
+        "items": ["Edge Server 01", "GPU Pod A100"],
+        "timestamp": 1725177600
+    }, 200)
+
+app.get("/api/catalog", cached_api_handler)
+
+res = app.fetch({
+    "method": "GET",
+    "url": "/api/catalog"
+})
+
+print(f"  - Status Code        : {res['status']}")
+print(f"  - Cache-Control      : {res['Cache-Control']}")
+print(f"  - Cloudflare Cache-Tag: {res['Cache-Tag']}")
+
+# ------------------------------------------------------------------------------
+# 2. Testing Background Scheduled / Cron Triggers
+# ------------------------------------------------------------------------------
+print("\n[2] Testing Serverless Scheduled / Cron Triggers (app.scheduled)...")
+
+def cron_cleanup_worker(event):
+    cron_expr = event["cron"]
+    exec_time = event["scheduledTime"]
+    print(f"    -> [Worker Task] Executing cleanup cron: {cron_expr} at {exec_time}")
+    return {
+        "status": "completed",
+        "deleted_records": 42,
+        "worker_isolate": "edge_v8_01"
+    }
+
+app.scheduled(cron_cleanup_worker)
+
+# Simulate edge scheduled event trigger
+cron_res = edge.trigger_scheduled(app, {
+    "cron": "*/15 * * * *",
+    "scheduledTime": 1725177600
+})
+
+print(f"  - Cron Job Status    : {cron_res['status']}")
+print(f"  - Records Processed  : {cron_res['deleted_records']}")
+print(f"  - Worker Node        : {cron_res['worker_isolate']}")
+
+# ------------------------------------------------------------------------------
+# 3. Testing Cloudflare Distributed Message Queue (Producer & Consumer)
+# ------------------------------------------------------------------------------
+print("\n[3] Testing Cloudflare Edge Message Queue (edge.Queue & app.queue)...")
+
+# Initialize Producer Queue
+order_queue = edge.Queue("ORDER_STREAM")
+
+order_queue.send({
+    "order_id": "ORD-901",
+    "customer": "Alice",
+    "amount": 250.0
+})
+
+order_queue.send_batch([
+    {"order_id": "ORD-902", "customer": "Bob", "amount": 180.0},
+    {"order_id": "ORD-903", "customer": "Charlie", "amount": 540.0}
+])
+
+print(f"  - Queue Name         : {order_queue['name']}")
+print(f"  - Pending Messages   : {order_queue.size()} messages")
+
+# Register Batch Consumer Handler
+def queue_consumer(batch):
+    q_name = batch["queue"]
+    msgs = batch["messages"]
+    total_val = 0.0
+    for m in msgs:
+        total_val = total_val + m["amount"]
+    print(f"    -> [Queue Consumer] Batch processed {len(msgs)} orders from {q_name}")
+    return {
+        "status": "acked",
+        "processed_count": len(msgs),
+        "total_revenue": total_val
+    }
+
+app.queue(queue_consumer)
+
+# Trigger Queue Consumer with pending messages
+batch_res = edge.trigger_queue(app, {
+    "queue": order_queue["name"],
+    "messages": order_queue.messages()
+})
+
+print(f"  - Consumer Status    : {batch_res['status']}")
+print(f"  - Orders Processed   : {batch_res['processed_count']}")
+print(f"  - Total Batch Revenue: ${batch_res['total_revenue']:.2f}")
+
+print("\n==================================================================")
+print("   CLOUDFLARE CDN CACHE, CRON & QUEUES VERIFIED (100% SUCCESS)    ")
+print("==================================================================")

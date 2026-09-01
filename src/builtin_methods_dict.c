@@ -20,6 +20,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (edgeKvDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "EdgeD1") == 0) {
                 if (edgeD1DispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeQueue") == 0) {
+                if (edgeQueueDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
         }
 

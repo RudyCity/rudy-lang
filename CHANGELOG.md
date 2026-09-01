@@ -5,6 +5,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.65.0] - 2026-09-01
+
+### Added
+- **Edge CDN Cache Control API (`c.cache`), Serverless Scheduled/Cron Triggers (`app.scheduled`, `edge.trigger_scheduled`), and Cloudflare Distributed Queues (`edge.Queue`, `app.queue`, `edge.trigger_queue`)**:
+  - Implemented multi-tier Edge CDN cache control API (`c.cache()`) supporting `max_age`, `s_maxage`, `stale-while-revalidate`, and `Cache-Tag` injection.
+  - Implemented serverless background cron triggers (`app.scheduled(handler)`) and edge dispatcher `edge.trigger_scheduled(app, event)`.
+  - Implemented Cloudflare distributed message queue producer (`edge.Queue(name)`) supporting `.send()`, `.send_batch()`, `.messages()`, `.size()`, and batch consumer (`app.queue(handler)` & `edge.trigger_queue()`).
+  - Updated scaffolding templates `worker.js` and `wrangler.json` to include native `scheduled` and `queue` exports.
+
 ## [7.64.0] - 2026-09-01
 
 ### Added

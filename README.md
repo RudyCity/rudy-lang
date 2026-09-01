@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.64.0
+## 🚀 Key Features of Rudy v7.65.0
 
 ### 0. Ultra-High-Performance Runtime Engine (v7.59.0)
 Rudy v7.59.0 features an ultra-optimized runtime engine matching and beating modern dynamic languages:
