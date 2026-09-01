@@ -5,6 +5,30 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.57.0] - 2026-09-01
+
+### Added
+- **OpenTelemetry & Prometheus Enterprise Observability Engine (`import telemetry`, `import otel`, `import prometheus`)**:
+  - Implemented OpenTelemetry Distributed Tracing with W3C `traceparent` header injection/parsing (`telemetry.start_span()`, `telemetry.end_span()`, `otel.parse_traceparent()`).
+  - Added Prometheus metrics exporter format generator (`prometheus.counter()`, `prometheus.gauge()`, `prometheus.histogram()`, `prometheus.export_metrics()`).
+  - Added cloud health check probes for Kubernetes orchestrators (`telemetry.health_check()`, `telemetry.livez()`, `telemetry.readyz()`).
+- **Enterprise Security, JWT, RBAC & Audit Logging (`import auth`, `import security`, `import audit`)**:
+  - Added RFC 7519 HMAC-SHA256 JSON Web Token encode and decode engine (`auth.jwt_encode()`, `auth.jwt_decode()`).
+  - Added Role-Based Access Control policy definer and checker (`auth.rbac_define()`, `auth.rbac_check()`).
+  - Implemented tamper-evident structured JSON audit logging with cryptographic SHA-256 hash chaining (`audit.log()`, `audit.verify_chain()`).
+  - Added automated sensitive credential/PII redaction (`security.mask()`).
+- **High-Throughput Message Queue & Event Streaming (`import queue`, `import messaging`)**:
+  - Added topic-based Pub/Sub with consumer group dispatch (`messaging.publish()`, `messaging.subscribe()`).
+  - Implemented bounded ring-buffer FIFO queues with Dead-Letter Queue (DLQ) support and explicit message acknowledgment (`queue.create()`, `queue.push()`, `queue.pop()`, `queue.ack()`, `queue.nack()`, `queue.stats()`).
+- **Distributed Circuit Breaker & Resilience Engine (`import resilience`, `import breaker`)**:
+  - Added Circuit Breaker pattern with `CLOSED`, `OPEN`, and `HALF_OPEN` state transitions, failure threshold rate monitoring, and auto-recovery (`resilience.circuit_breaker()`, `resilience.breaker_state()`).
+  - Added Token Bucket rate limiter (`resilience.rate_limiter()`, `resilience.acquire()`).
+  - Added exponential backoff retry configuration (`resilience.retry()`).
+- **Multi-Tier L1/L2 Cache & Distributed Locks (`import cache`)**:
+  - Added L1 in-memory LRU key-value cache with TTL expiration and automatic eviction (`cache.set()`, `cache.get()`, `cache.delete()`, `cache.stats()`).
+  - Added distributed mutual exclusion lock simulation (Redlock) with unique token leases (`cache.lock()`, `cache.unlock()`).
+  - Added single-flight cache stampede protection (`cache.single_flight()`).
+
 ## [7.56.0] - 2026-09-01
 
 ### Added

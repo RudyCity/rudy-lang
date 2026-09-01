@@ -28,6 +28,7 @@ rudy_test_bundle_input.rdy
 *.rdyc
 *.safetensors
 *.onnx
+rudy.lock
 *.pt
 build_stress/
 node_modules/

@@ -175,6 +175,12 @@ set(RUDY_CORE_SOURCES
     src/simd_vector.c
     src/jit_opt.c
     src/lsp_server.c
+    src/enterprise_telemetry.c
+    src/enterprise_security.c
+    src/enterprise_queue.c
+    src/enterprise_resilience.c
+    src/enterprise_cache.c
+    src/builtin_enterprise.c
 )
 
 # Main CLI executable.
@@ -191,6 +197,7 @@ add_executable(rudy_test
     tests/test_suite_5.c
     tests/test_suite_6.c
     tests/test_suite_7.c
+    tests/test_suite_8.c
     tests/test_version_sync.c)
 
 if(WIN32)

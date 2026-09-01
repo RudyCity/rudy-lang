@@ -180,7 +180,12 @@ int main(void) {
     testPackageManagerAndPubGrub();
     testAsyncWebFrameworkAndORM();
     testMobileToolchainSuite();
+    testEnterpriseTelemetryAndPrometheus();
+    testEnterpriseSecurityAndJWT();
+    testEnterpriseMessageQueueAndDLQ();
+    testEnterpriseResilienceAndCircuitBreaker();
+    testEnterpriseCacheAndRedlock();
     testVersionSync();
-    printf("ALL 157 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 162 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

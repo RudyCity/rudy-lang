@@ -76,6 +76,7 @@ void registerBuiltinBridges(void);
 void registerBuiltinPolyglot(void);
 void registerBuiltinStdlibSys(void);
 void registerBuiltinStdlibData(void);
+void registerBuiltinEnterprise(void);
 void registerBuiltinExtra(void);
 
 // Method dispatchers

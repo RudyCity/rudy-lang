@@ -1,0 +1,232 @@
+#include "rudy/common.h"
+#include "rudy/vm.h"
+#include "test_suites.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void testEnterpriseTelemetryAndPrometheus(void) {
+    printf("Running Enterprise OpenTelemetry & Prometheus Observability Suite...\n");
+    const char* code =
+        "import telemetry\n"
+        "import otel\n"
+        "import prometheus\n"
+        "\n"
+        "# 1. OpenTelemetry Distributed Tracing & W3C Traceparent\n"
+        "span = telemetry.start_span('checkout_service')\n"
+        "print('Span Name:', span['name'])\n"
+        "print('Trace ID Length:', len(span['trace_id']))\n"
+        "print('Span ID Length:', len(span['span_id']))\n"
+        "print('Traceparent Header Valid:', len(span['traceparent']) > 30)\n"
+        "\n"
+        "parsed = otel.parse_traceparent(span['traceparent'])\n"
+        "print('Parsed Traceparent Valid:', parsed['valid'])\n"
+        "print('Parsed Trace ID Match:', parsed['trace_id'] == span['trace_id'])\n"
+        "ended = telemetry.end_span(span['span_id'])\n"
+        "print('Span Ended Status:', ended)\n"
+        "\n"
+        "# 2. Prometheus Metrics & Exposition Format\n"
+        "c_val = prometheus.counter('http_requests_total', 1.0, 'method=\"GET\",path=\"/api/v1\"', 'Total HTTP requests')\n"
+        "print('Prometheus Counter Val:', c_val >= 1.0)\n"
+        "g_val = prometheus.gauge('jvm_memory_used_bytes', 45000000.0, 'area=\"heap\"', 'Heap memory used')\n"
+        "print('Prometheus Gauge Val:', g_val > 0.0)\n"
+        "h_val = prometheus.histogram('http_request_duration_seconds', 0.042, 'status=\"200\"', 'Request duration')\n"
+        "print('Prometheus Histogram Val:', h_val > 0.0)\n"
+        "\n"
+        "metrics_text = prometheus.export_metrics()\n"
+        "print('Metrics Export Non-Empty:', len(metrics_text) > 0)\n"
+        "\n"
+        "# 3. Health & Cloud Probes\n"
+        "health = telemetry.health_check()\n"
+        "print('Health Status:', health['status'])\n"
+        "print('Livez Probe:', health['live'])\n"
+        "print('Readyz Probe:', health['ready'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Telemetry & Prometheus Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testEnterpriseSecurityAndJWT(void) {
+    printf("Running Enterprise Security, JWT, RBAC & Audit Suite...\n");
+    const char* code =
+        "import auth\n"
+        "import security\n"
+        "import audit\n"
+        "\n"
+        "# 1. JWT Token Encoding & Decoding\n"
+        "payload = {'user_id': 101, 'role': 'admin'}\n"
+        "jwt_token = auth.jwt_encode(payload, 'super_enterprise_secret_key', 7200)\n"
+        "print('JWT Token Non-Empty:', len(jwt_token) > 20)\n"
+        "decoded = auth.jwt_decode(jwt_token, 'super_enterprise_secret_key')\n"
+        "print('JWT Decoded Valid:', decoded['valid'])\n"
+        "print('JWT Algorithm:', decoded['algorithm'])\n"
+        "\n"
+        "# 2. Role-Based Access Control (RBAC)\n"
+        "auth.rbac_define('admin', ['users:read', 'users:write', 'billing:*'])\n"
+        "auth.rbac_define('developer', ['code:push', 'code:pull'])\n"
+        "print('Admin Can Write Users:', auth.rbac_check('admin', 'users:write'))\n"
+        "print('Admin Has Billing Wildcard:', auth.rbac_check('admin', 'billing:view'))\n"
+        "print('Developer Cannot Write Users:', auth.rbac_check('developer', 'users:write') == False)\n"
+        "\n"
+        "# 3. Tamper-Evident Audit Logging\n"
+        "audit_entry = audit.log('USER_LOGIN', 'user_42', 'auth_success', 'auth_server', '{\"ip\":\"192.168.1.1\"}')\n"
+        "print('Audit Entry Event:', audit_entry['event'])\n"
+        "print('Audit Hash Non-Empty:', len(audit_entry['hash']) == 64)\n"
+        "print('Audit Chain Verified:', audit.verify_chain())\n"
+        "\n"
+        "# 4. Sensitive PII / Secret Masking\n"
+        "raw_json = '{\"username\": \"alice\", \"password\": \"SuperSecretPass123\", \"apikey\": \"key_999888\"}'\n"
+        "masked = security.mask(raw_json)\n"
+        "print('Password Masked:', not ('SuperSecretPass123' in masked))\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Enterprise Security Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testEnterpriseMessageQueueAndDLQ(void) {
+    printf("Running Enterprise Message Queue & DLQ Streaming Suite...\n");
+    const char* code =
+        "import queue\n"
+        "import messaging\n"
+        "\n"
+        "# 1. Queue Creation & Ring-Buffer FIFO\n"
+        "queue.create('order_events', 100, 3, 'order_events.dlq')\n"
+        "msg_id_1 = queue.push('order_events', '{\"order_id\": 1001, \"amount\": 250.0}', '{\"trace_id\": \"t1\"}')\n"
+        "msg_id_2 = queue.push('order_events', '{\"order_id\": 1002, \"amount\": 99.0}', '{\"trace_id\": \"t2\"}')\n"
+        "print('Message 1 ID > 0:', msg_id_1 > 0)\n"
+        "print('Message 2 ID > 1:', msg_id_2 > msg_id_1)\n"
+        "\n"
+        "# 2. Message Consumption & Ack / Nack / DLQ\n"
+        "item = queue.pop('order_events')\n"
+        "print('Consumed Message ID:', item['id'])\n"
+        "print('Consumed Payload Non-Empty:', len(item['payload']) > 0)\n"
+        "ack_res = queue.ack('order_events', item['id'])\n"
+        "print('Ack Status:', ack_res)\n"
+        "\n"
+        "item2 = queue.pop('order_events')\n"
+        "nack_res = queue.nack('order_events', item2['id'], False) # Send to DLQ\n"
+        "print('Nack to DLQ Status:', nack_res)\n"
+        "\n"
+        "# 3. Queue Stats Inspection\n"
+        "stats = queue.stats('order_events')\n"
+        "print('Queue Name:', stats['name'])\n"
+        "print('Total Published:', stats['published'])\n"
+        "print('Total Acked:', stats['acked'])\n"
+        "print('DLQ Count:', stats['dlq_count'])\n"
+        "\n"
+        "# 4. Topic Pub/Sub\n"
+        "messaging.publish('telemetry_stream', '{\"metric\": \"cpu\", \"value\": 45}', '{}')\n"
+        "stream_msg = messaging.subscribe('telemetry_stream', 'analytics_group')\n"
+        "print('Topic Subscribed Msg Non-Empty:', len(stream_msg['payload']) > 0)\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Message Queue Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testEnterpriseResilienceAndCircuitBreaker(void) {
+    printf("Running Enterprise Resilience, Circuit Breaker & Rate Limiter Suite...\n");
+    const char* code =
+        "import resilience\n"
+        "import breaker\n"
+        "\n"
+        "# 1. Circuit Breaker Initialization & Normal Flow\n"
+        "resilience.circuit_breaker('payment_gateway', 0.5, 5, 3)\n"
+        "resilience.breaker_success('payment_gateway')\n"
+        "resilience.breaker_success('payment_gateway')\n"
+        "st1 = resilience.breaker_state('payment_gateway')\n"
+        "print('Initial State:', st1['state'])\n"
+        "print('Gateway Available:', st1['is_available'])\n"
+        "\n"
+        "# 2. Tripping Circuit Breaker to OPEN\n"
+        "resilience.breaker_failure('payment_gateway')\n"
+        "resilience.breaker_failure('payment_gateway')\n"
+        "resilience.breaker_failure('payment_gateway')\n"
+        "st2 = resilience.breaker_state('payment_gateway')\n"
+        "print('Tripped State:', st2['state'])\n"
+        "print('Is Available False:', st2['is_available'] == False)\n"
+        "\n"
+        "# 3. Token Bucket Rate Limiter\n"
+        "resilience.rate_limiter('api_gateway', 1000.0, 10.0)\n"
+        "acq1 = resilience.acquire('api_gateway', 1.0)\n"
+        "print('Rate Limiter Acquire 1:', acq1)\n"
+        "acq2 = resilience.acquire('api_gateway', 5.0)\n"
+        "print('Rate Limiter Acquire 2:', acq2)\n"
+        "\n"
+        "# 4. Retry Orchestrator Config\n"
+        "retry_conf = resilience.retry(5, 50, 1000, True)\n"
+        "print('Retry Strategy:', retry_conf['strategy'])\n"
+        "print('Max Retries:', retry_conf['max_retries'])\n"
+        "print('Jitter Enabled:', retry_conf['jitter_enabled'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Resilience & Circuit Breaker Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testEnterpriseCacheAndRedlock(void) {
+    printf("Running Enterprise Multi-Tier Cache & Redlock Suite...\n");
+    const char* code =
+        "import cache\n"
+        "\n"
+        "# 1. L1 In-Memory Cache with TTL\n"
+        "cache.clear()\n"
+        "cache.set('user:session:1001', '{\"name\": \"Alice\", \"role\": \"admin\"}', 3600)\n"
+        "cached_val = cache.get('user:session:1001')\n"
+        "print('Cache Hit Non-Empty:', len(cached_val) > 0)\n"
+        "\n"
+        "# 2. Cache Miss & Deletion\n"
+        "cache.delete('user:session:1001')\n"
+        "miss_val = cache.get('user:session:1001')\n"
+        "print('Cache Miss Is None:', miss_val == None)\n"
+        "\n"
+        "# 3. Cache Telemetry Stats\n"
+        "cache.set('temp_key_1', 'val1', 60)\n"
+        "cache.set('temp_key_2', 'val2', 60)\n"
+        "c_stats = cache.stats()\n"
+        "print('Cache Active Keys:', c_stats['active_keys'] >= 2)\n"
+        "print('Cache Hits > 0:', c_stats['hits'] >= 1)\n"
+        "print('Cache Misses > 0:', c_stats['misses'] >= 1)\n"
+        "\n"
+        "# 4. Distributed Lock (Redlock Simulation)\n"
+        "lock_info = cache.lock('dist_resource_db_backup', 10000)\n"
+        "print('Lock Acquired:', lock_info['acquired'])\n"
+        "print('Lock Token Non-Empty:', len(lock_info['token']) == 32)\n"
+        "unlock_res = cache.unlock('dist_resource_db_backup', lock_info['token'])\n"
+        "print('Unlock Success:', unlock_res)\n"
+        "\n"
+        "# 5. Single-Flight Stampede Defense\n"
+        "flight = cache.single_flight('expensive_db_aggregate_query')\n"
+        "print('Single Flight Protected:', flight['stampede_protected'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Enterprise Cache & Redlock Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}

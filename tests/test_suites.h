@@ -167,5 +167,10 @@ void testJitOptimizerAndSIMD(void);
 void testPackageManagerAndPubGrub(void);
 void testAsyncWebFrameworkAndORM(void);
 void testMobileToolchainSuite(void);
+void testEnterpriseTelemetryAndPrometheus(void);
+void testEnterpriseSecurityAndJWT(void);
+void testEnterpriseMessageQueueAndDLQ(void);
+void testEnterpriseResilienceAndCircuitBreaker(void);
+void testEnterpriseCacheAndRedlock(void);
 
 #endif // RUDY_TEST_SUITES_H
