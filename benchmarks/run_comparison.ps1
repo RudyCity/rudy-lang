@@ -64,7 +64,7 @@ if (Test-Path "bench_tmp_node.txt") { Remove-Item "bench_tmp_node.txt" -Force }
 Write-Host "`n==========================================================================================" -ForegroundColor Cyan
 Write-Host "                EMPIRICAL BENCHMARK MATRIX: RUDY VS NODE.JS (V24.13.0)                    " -ForegroundColor Cyan
 Write-Host "==========================================================================================" -ForegroundColor Cyan
-Write-Host ("{0,-32} | {1,-14} | {2,-14} | {3,-18}" -f "Benchmark Category", "Rudy (v7.51.0)", "Node.js (v24)", "Performance Ratio")
+Write-Host ("{0,-32} | {1,-14} | {2,-14} | {3,-18}" -f "Benchmark Category", "Rudy (v7.52.0)", "Node.js (v24)", "Performance Ratio")
 Write-Host "------------------------------------------------------------------------------------------"
 
 function Format-Row($name, $rudy_val, $node_val, $unit, $lowerIsBetter = $true) {

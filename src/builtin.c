@@ -461,7 +461,7 @@ static Value builtinReadFile(int argCount, Value* args) {
     size_t bytes = fread(buffer, sizeof(char), size, file);
     buffer[bytes] = '\0';
     fclose(file);
-    return OBJ_VAL(takeString(buffer, (int)bytes));
+    return OBJ_VAL(takeDynamicString(buffer, (int)bytes));
 }
 
 static Value builtinWriteFile(int argCount, Value* args) {
@@ -477,6 +477,7 @@ static Value builtinWriteFile(int argCount, Value* args) {
         runtimeError("Could not open file '%s' for writing.", path);
         return NONE_VAL;
     }
+    setvbuf(file, NULL, _IOFBF, 65536);
     fwrite(content->chars, sizeof(char), content->length, file);
     fclose(file);
     return BOOL_VAL(true);
@@ -5933,7 +5934,20 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
 
             if (delimLen == 0) {
                 for (int i = 0; i < str->length; i++) {
-                    listAppend(list, OBJ_VAL(copyString(&str->chars[i], 1)));
+                    listAppend(list, OBJ_VAL(copyDynamicString(&str->chars[i], 1)));
+                }
+            } else if (delimLen == 1) {
+                char ch = delim[0];
+                const char* cur = str->chars;
+                const char* end = str->chars + str->length;
+                while (cur < end) {
+                    const char* found = (const char*)memchr(cur, ch, (size_t)(end - cur));
+                    if (found == NULL) {
+                        listAppend(list, OBJ_VAL(copyDynamicString(cur, (int)(end - cur))));
+                        break;
+                    }
+                    listAppend(list, OBJ_VAL(copyDynamicString(cur, (int)(found - cur))));
+                    cur = found + 1;
                 }
             } else {
                 const char* cur = str->chars;
@@ -5941,10 +5955,10 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 while (cur < end) {
                     const char* found = strstr(cur, delim);
                     if (found == NULL || found >= end) {
-                        listAppend(list, OBJ_VAL(copyString(cur, (int)(end - cur))));
+                        listAppend(list, OBJ_VAL(copyDynamicString(cur, (int)(end - cur))));
                         break;
                     }
-                    listAppend(list, OBJ_VAL(copyString(cur, (int)(found - cur))));
+                    listAppend(list, OBJ_VAL(copyDynamicString(cur, (int)(found - cur))));
                     cur = found + delimLen;
                 }
             }

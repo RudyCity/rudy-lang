@@ -1022,12 +1022,18 @@ InterpretResult run(void) {
             }
             case OP_JUMP_IF_FALSE: {
                 uint16_t offset = READ_SHORT();
-                if (!isTruthy(peek(0))) frame->ip += offset;
+                Value top = vm.stackTop[-1];
+                if (top.type == VAL_BOOL ? !top.as.boolean : !isTruthy(top)) {
+                    frame->ip += offset;
+                }
                 break;
             }
             case OP_JUMP_IF_TRUE: {
                 uint16_t offset = READ_SHORT();
-                if (isTruthy(peek(0))) frame->ip += offset;
+                Value top = vm.stackTop[-1];
+                if (top.type == VAL_BOOL ? top.as.boolean : isTruthy(top)) {
+                    frame->ip += offset;
+                }
                 break;
             }
             case OP_LOOP: {
@@ -1210,28 +1216,28 @@ InterpretResult run(void) {
                 break;
             }
             case OP_SUB_INT_1:
-                if (IS_INT(vm.stackTop[-1])) {
+                if (vm.stackTop[-1].type == VAL_INT) {
                     vm.stackTop[-1].as.integer--;
                 } else {
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
                 }
                 break;
             case OP_SUB_INT_2:
-                if (IS_INT(vm.stackTop[-1])) {
+                if (vm.stackTop[-1].type == VAL_INT) {
                     vm.stackTop[-1].as.integer -= 2;
                 } else {
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
                 }
                 break;
             case OP_ADD_INT_1:
-                if (IS_INT(vm.stackTop[-1])) {
+                if (vm.stackTop[-1].type == VAL_INT) {
                     vm.stackTop[-1].as.integer++;
                 } else {
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) + 1.0);
                 }
                 break;
             case OP_LESS_INT_2:
-                if (IS_INT(vm.stackTop[-1])) {
+                if (vm.stackTop[-1].type == VAL_INT) {
                     vm.stackTop[-1] = BOOL_VAL(vm.stackTop[-1].as.integer < 2);
                 } else {
                     vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(vm.stackTop[-1]) < 2.0);
