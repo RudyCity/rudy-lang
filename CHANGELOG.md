@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.53.0] - 2026-09-01
+
+### Performance
+- **Ultra-Efficient Direct I/O & Memory Optimization**:
+  - **Win32 Direct Sequential I/O**: Direct kernel calls with `FILE_FLAG_SEQUENTIAL_SCAN` for `readFile()` and `writeFile()`.
+  - **Zero-Copy JSON & Fast String Encoder**: Bypassed character loop during unescaped JSON serialization and integer `sprintf` overhead.
+  - **Hoisted Regex Character Classifier**: Optimized `re.match()` and `re.sub()` modifier loops.
+  - **Super-Instruction Type Dispatch**: Direct struct field comparisons in `OP_SUB_INT_1`, `OP_SUB_INT_2`, and `OP_LESS_INT_2`.
+
 ## [7.52.0] - 2026-09-01
 
 ### Performance

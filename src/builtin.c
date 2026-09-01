@@ -441,6 +441,26 @@ static Value builtinReadFile(int argCount, Value* args) {
         return NONE_VAL;
     }
     const char* path = AS_CSTRING(args[0]);
+
+#ifdef _WIN32
+    HANDLE hFile = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (hFile != INVALID_HANDLE_VALUE) {
+        LARGE_INTEGER liSize;
+        if (GetFileSizeEx(hFile, &liSize) && liSize.QuadPart >= 0) {
+            DWORD size = (DWORD)liSize.QuadPart;
+            char* buffer = ALLOCATE(char, size + 1);
+            DWORD bytesRead = 0;
+            if (ReadFile(hFile, buffer, size, &bytesRead, NULL)) {
+                buffer[bytesRead] = '\0';
+                CloseHandle(hFile);
+                return OBJ_VAL(takeDynamicString(buffer, (int)bytesRead));
+            }
+            FREE_ARRAY(char, buffer, size + 1);
+        }
+        CloseHandle(hFile);
+    }
+#endif
+
     FILE* file = fopen(path, "rb");
     if (file == NULL) {
         runtimeError("Could not open file '%s'.", path);
@@ -449,8 +469,6 @@ static Value builtinReadFile(int argCount, Value* args) {
     fseek(file, 0L, SEEK_END);
     long sizeSigned = ftell(file);
     rewind(file);
-    /* v7.2.4 (C-1): ftell can return -1 (e.g. special files on
-     * Windows). Treat as an empty read rather than a wrap-around. */
     if (sizeSigned < 0) {
         fclose(file);
         return OBJ_VAL(copyString("", 0));
@@ -471,6 +489,16 @@ static Value builtinWriteFile(int argCount, Value* args) {
     }
     const char* path = AS_CSTRING(args[0]);
     ObjString* content = AS_STRING(args[1]);
+
+#ifdef _WIN32
+    HANDLE hFile = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile != INVALID_HANDLE_VALUE) {
+        DWORD bytesWritten = 0;
+        WriteFile(hFile, content->chars, (DWORD)content->length, &bytesWritten, NULL);
+        CloseHandle(hFile);
+        return BOOL_VAL(true);
+    }
+#endif
 
     FILE* file = fopen(path, "wb");
     if (file == NULL) {
@@ -572,8 +600,25 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
         else fastJsonAppend(b, "false", 5);
     } else if (IS_INT(val)) {
         char buf[32];
-        int len = sprintf(buf, "%lld", (long long)AS_INT(val));
-        fastJsonAppend(b, buf, len);
+        int64_t v = AS_INT(val);
+        if (v == 0) {
+            fastJsonAppendChar(b, '0');
+        } else {
+            int len = 0;
+            bool neg = false;
+            if (v < 0) { neg = true; v = -v; }
+            char temp[32];
+            int tlen = 0;
+            while (v > 0) {
+                temp[tlen++] = '0' + (v % 10);
+                v /= 10;
+            }
+            if (neg) buf[len++] = '-';
+            while (tlen > 0) {
+                buf[len++] = temp[--tlen];
+            }
+            fastJsonAppend(b, buf, len);
+        }
     } else if (IS_FLOAT(val)) {
         char buf[32];
         int len = sprintf(buf, "%.14g", AS_FLOAT(val));
@@ -581,11 +626,15 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
     } else if (IS_STRING(val)) {
         ObjString* s = AS_STRING(val);
         fastJsonAppendChar(b, '"');
-        for (int i = 0; i < s->length; i++) {
-            if (s->chars[i] == '"' || s->chars[i] == '\\') {
-                fastJsonAppendChar(b, '\\');
+        if (memchr(s->chars, '"', (size_t)s->length) == NULL && memchr(s->chars, '\\', (size_t)s->length) == NULL) {
+            fastJsonAppend(b, s->chars, s->length);
+        } else {
+            for (int i = 0; i < s->length; i++) {
+                if (s->chars[i] == '"' || s->chars[i] == '\\') {
+                    fastJsonAppendChar(b, '\\');
+                }
+                fastJsonAppendChar(b, s->chars[i]);
             }
-            fastJsonAppendChar(b, s->chars[i]);
         }
         fastJsonAppendChar(b, '"');
     } else if (IS_LIST(val)) {
@@ -1859,17 +1908,16 @@ static bool matchRegexPattern(const char* pattern, const char* text, int* outMat
         char modifier = *(p + 1);
         if (modifier == '*' || modifier == '+') {
             int count = 0;
-            while (*t != '\0') {
-                bool charMatches = false;
-                if (isDigitClass) charMatches = (*t >= '0' && *t <= '9');
-                else if (isWordClass) charMatches = ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z') || (*t >= '0' && *t <= '9') || *t == '_');
-                else if (isSpaceClass) charMatches = (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r');
-                else if (matchChar == '.') charMatches = (*t != '\n');
-                else charMatches = (*t == matchChar);
-
-                if (!charMatches) break;
-                count++;
-                t++;
+            if (isDigitClass) {
+                while (*t >= '0' && *t <= '9') { count++; t++; }
+            } else if (isWordClass) {
+                while ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z') || (*t >= '0' && *t <= '9') || *t == '_') { count++; t++; }
+            } else if (isSpaceClass) {
+                while (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r') { count++; t++; }
+            } else if (matchChar == '.') {
+                while (*t != '\0' && *t != '\n') { count++; t++; }
+            } else {
+                while (*t == matchChar) { count++; t++; }
             }
             if (modifier == '+' && count == 0) return false;
             p += 2;
