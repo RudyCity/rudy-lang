@@ -466,6 +466,36 @@ static Value builtinWriteFile(int argCount, Value* args) {
     return BOOL_VAL(true);
 }
 
+static Value builtinAppendFile(int argCount, Value* args) {
+    if (argCount != 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("appendFile() takes 2 string arguments.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    ObjString* content = AS_STRING(args[1]);
+
+#ifdef _WIN32
+    HANDLE hFile = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile != INVALID_HANDLE_VALUE) {
+        SetFilePointer(hFile, 0, NULL, FILE_END);
+        DWORD bytesWritten = 0;
+        WriteFile(hFile, content->chars, (DWORD)content->length, &bytesWritten, NULL);
+        CloseHandle(hFile);
+        return BOOL_VAL(true);
+    }
+#endif
+
+    FILE* file = fopen(path, "ab");
+    if (file == NULL) {
+        runtimeError("Could not open file '%s' for appending.", path);
+        return NONE_VAL;
+    }
+    setvbuf(file, NULL, _IOFBF, 65536);
+    fwrite(content->chars, sizeof(char), content->length, file);
+    fclose(file);
+    return BOOL_VAL(true);
+}
+
 static Value builtinExit(int argCount, Value* args) {
     int code = 0;
     if (argCount >= 1 && IS_INT(args[0])) code = (int)AS_INT(args[0]);
@@ -759,6 +789,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "open", builtinOpen, -1);
     defineNativeInTable(&vm.globals, "readFile", builtinReadFile, 1);
     defineNativeInTable(&vm.globals, "writeFile", builtinWriteFile, 2);
+    defineNativeInTable(&vm.globals, "appendFile", builtinAppendFile, 2);
     defineNativeInTable(&vm.globals, "next", builtinNext, 1);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
 
