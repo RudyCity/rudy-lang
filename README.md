@@ -777,8 +777,11 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 
 ## 📚 Documentation
 
-Full reference docs live in [`docs/`](docs/):
-
+* [`docs/enterprise.md`](docs/enterprise.md) — OpenTelemetry tracing, Prometheus metrics, JWT/RBAC, DLQ message queues, resilience, cache & Redlock.
+* [`docs/wasm.md`](docs/wasm.md) — WebAssembly compiler & browser playground.
+* [`docs/web-framework.md`](docs/web-framework.md) — async HTTP micro-framework, SSE, OpenAPI.
+* [`docs/orm.md`](docs/orm.md) — ORM migrations, query builder & connection pooler.
+* [`docs/mobile.md`](docs/mobile.md) — Android NDK, iOS Swift & Flutter mobile CLI toolchain.
 * [`docs/grammar.ebnf`](docs/grammar.ebnf) — canonical EBNF grammar.
 * [`docs/grammar.md`](docs/grammar.md) — plain-English walkthrough of the grammar.
 * [`docs/polyglot.md`](docs/polyglot.md) — universal polyglot runtime (JS, React JSX, Flutter).
@@ -788,12 +791,12 @@ Full reference docs live in [`docs/`](docs/):
 * [`docs/build.md`](docs/build.md) — `rudy build` standalone bundler.
 * [`docs/opcodes.md`](docs/opcodes.md) — per-opcode reference.
 * [`docs/gc.md`](docs/gc.md) — generational GC tuning guide.
-* [`docs/jit.md`](docs/jit.md) — JIT API and thresholds.
+* [`docs/jit.md`](docs/jit.md) — JIT API, peephole optimizer and SIMD vectorization.
 * [`docs/gpu.md`](docs/gpu.md) — tensor engine and GPU dispatch.
 * [`docs/actor.md`](docs/actor.md) — actor model semantics.
 * [`docs/debugger.md`](docs/debugger.md) — `rudy --debug` and the `(rdb)` prompt.
 * [`docs/profiler.md`](docs/profiler.md) — `rudy --profile` output format.
-* [`docs/package-manager.md`](docs/package-manager.md) — `rudy pkg` and `rudy_package.json`.
+* [`docs/package-manager.md`](docs/package-manager.md) — `rudy pkg`, PubGrub SAT solver & lockfiles.
 * [`docs/types.md`](docs/types.md) — type system, coercions, overflow semantics.
 * [`docs/ffi.md`](docs/ffi.md) — C foreign function interface and safety model.
 * [`docs/format.md`](docs/format.md) — `rudy format` auto-formatter.

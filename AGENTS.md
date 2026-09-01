@@ -6,7 +6,7 @@ This document establishes the mandatory architectural standards, engineering bes
 
 ## 📚 0. Rudy Skills (auto-loadable references)
 
-Six specialized skills cover Rudy from end to end. Load them with
+Seven specialized skills cover Rudy from end to end. Load them with
 `get_skills(query)` (or `use_skill(name)`) before writing or
 reviewing Rudy code. Each skill's `description:` field tells the
 agent system when to route to it.
@@ -19,10 +19,11 @@ agent system when to route to it.
 | `rudy-stdlib` | Module-by-module API for math, json, os, sys, time, random, hashlib, sqlite3, re, base64, csv, socket, http, plus built-in functions. |
 | `rudy-tooling` | `rudy run` / `build` / `transpile` / `format` / `pkg` / `rdb --debug` / `--profile` / REPL / project layout / CMake. |
 | `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
+| `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
 
-All six skills live under `.agents/skills/<name>/SKILL.md`. They
+All seven skills live under `.agents/skills/<name>/SKILL.md`. They
 are validated against `examples/*.rdy` so any code block in a
-skill is real, runnable Rudy v7.7.0.
+skill is real, runnable Rudy v7.7.0+.
 
 ---
 
