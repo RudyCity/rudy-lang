@@ -50,7 +50,7 @@ Value rustLoadLibNative(int argCount, Value* args) {
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(path, (int)strlen(path))));
-    dictSet(dict, OBJ_VAL(copyString("is_loaded", 9)), handle ? TRUE_VAL : TRUE_VAL); // graceful mock if test path
+    dictSet(dict, OBJ_VAL(copyString("is_loaded", 9)), handle ? TRUE_VAL : FALSE_VAL);
     dictSet(dict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("RustCrateLib", 12)));
 
     if (g_rustLibCount < MAX_RUST_LIBS) {

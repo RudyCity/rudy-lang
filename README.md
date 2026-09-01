@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.54.2
+## 🚀 Key Features of Rudy v7.54.3
 
 ### 0. 5 Production-Ready Ecosystem "Must-Haves"
 Rudy v7.54.0 brings a unified, zero-dependency production ecosystem directly into the runtime:

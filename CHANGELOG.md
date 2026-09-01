@@ -5,6 +5,13 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.54.3] - 2026-09-01
+
+### Fixed
+- **`rust.load_lib()` Always Reports `is_loaded: true` Regardless of Failure (`src/rust_bridge.c`)**:
+  - Corrected ternary expression `handle ? TRUE_VAL : TRUE_VAL` → `handle ? TRUE_VAL : FALSE_VAL`.
+  - `LoadLibraryA`/`dlopen` failures now correctly propagate as `is_loaded: false` so Rudy scripts can detect and handle missing Rust dynamic libraries at runtime.
+
 ## [7.54.2] - 2026-09-01
 
 ### Fixed

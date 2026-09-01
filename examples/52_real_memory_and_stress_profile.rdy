@@ -1,0 +1,177 @@
+# ==============================================================================
+# RudyLang v7.54.2 — Real Memory Profile & 100,000 Object Stress Test
+# ==============================================================================
+# Measures exact Win32 / POSIX Process Working Set RSS (MB) and GC Heap (MB)
+# across 100,000 concurrent allocations and live operations.
+# ==============================================================================
+
+import time
+import sys
+import psutil
+import actor
+import go
+import kv
+import http
+
+print("==================================================================")
+print("     RUDYLANG REAL MEMORY CONSUMPTION & 100K CONCURRENCY AUDIT    ")
+print("==================================================================")
+
+init_mem = psutil.memory_info()
+
+print(f"\n[1] Initial Idle Memory Baseline:")
+print(f"  - Physical Process RSS   : {init_mem['rss_mb']:.3f} MB ({init_mem['rss']:,} bytes)")
+print(f"  - VM Heap Allocated     : {init_mem['heap_mb']:.3f} MB ({init_mem['heap_bytes']:,} bytes)")
+print(f"  - Peak Memory WorkingSet : {init_mem['peak_rss_mb']:.3f} MB")
+
+stages = []
+
+# ------------------------------------------------------------------------------
+# Stage 1: 100,000 Live Dictionary Objects in Heap
+# ------------------------------------------------------------------------------
+print(f"\n[2] Allocating 100,000 Live Data Dictionaries in Heap...")
+t0 = time.time()
+live_objects = []
+
+for i in range(100000):
+    live_objects.append({
+        "id": i,
+        "session": "tok_live_session_9921",
+        "active": True,
+        "weight": 0.85
+    })
+
+t1 = time.time()
+mem1 = psutil.memory_info()
+time1 = max(t1 - t0, 0.001)
+
+print(f"  - Allocation Time       : {time1:.4f} s ({100000/time1:,.0f} allocs/sec)")
+print(f"  - Process RSS           : {mem1['rss_mb']:.3f} MB (Delta: +{(mem1['rss_mb'] - init_mem['rss_mb']):.3f} MB)")
+print(f"  - VM GC Heap Allocated  : {mem1['heap_mb']:.3f} MB (Delta: +{(mem1['heap_mb'] - init_mem['heap_mb']):.3f} MB)")
+print(f"  - Average Memory / Obj  : {((mem1['heap_bytes'] - init_mem['heap_bytes']) / 100000.0):.1f} bytes/obj")
+
+stages.append({
+    "stage": "100,000 Live Dict Objects",
+    "rss_mb": mem1['rss_mb'],
+    "heap_mb": mem1['heap_mb'],
+    "delta_rss_mb": mem1['rss_mb'] - init_mem['rss_mb'],
+    "delta_heap_mb": mem1['heap_mb'] - init_mem['heap_mb'],
+    "time_s": time1,
+})
+
+# ------------------------------------------------------------------------------
+# Stage 2: 100,000 Actor Mailbox Messages
+# ------------------------------------------------------------------------------
+print(f"\n[3] Dispatching 100,000 Messages to Background Actor...")
+
+def actor_worker():
+    pass
+
+act = actor.spawn(actor_worker)
+t0 = time.time()
+
+for i in range(100000):
+    act.send({"msg_id": i, "priority": "high", "data": "payload_content"})
+
+t1 = time.time()
+mem2 = psutil.memory_info()
+time2 = max(t1 - t0, 0.001)
+
+print(f"  - Dispatch Time         : {time2:.4f} s ({100000/time2:,.0f} msgs/sec)")
+print(f"  - Process RSS           : {mem2['rss_mb']:.3f} MB (Delta: +{(mem2['rss_mb'] - mem1['rss_mb']):.3f} MB)")
+print(f"  - VM GC Heap Allocated  : {mem2['heap_mb']:.3f} MB (Delta: +{(mem2['heap_mb'] - mem1['heap_mb']):.3f} MB)")
+
+stages.append({
+    "stage": "100,000 Actor Messages",
+    "rss_mb": mem2['rss_mb'],
+    "heap_mb": mem2['heap_mb'],
+    "delta_rss_mb": mem2['rss_mb'] - mem1['rss_mb'],
+    "delta_heap_mb": mem2['heap_mb'] - mem1['heap_mb'],
+    "time_s": time2,
+})
+
+# ------------------------------------------------------------------------------
+# Stage 3: 100,000 In-Memory Key-Value Records
+# ------------------------------------------------------------------------------
+print(f"\n[4] Storing 100,000 Records in Embedded KV Database...")
+
+store = kv.open("real_stress_bench.rdb")
+t0 = time.time()
+
+for i in range(100000):
+    store.set(f"user_{i}", {"id": i, "score": 98.5, "role": "admin"})
+
+t1 = time.time()
+mem3 = psutil.memory_info()
+time3 = max(t1 - t0, 0.001)
+
+print(f"  - KV Insertion Time     : {time3:.4f} s ({100000/time3:,.0f} writes/sec)")
+print(f"  - Stored KV Key Count   : {store.count():,}")
+print(f"  - Process RSS           : {mem3['rss_mb']:.3f} MB (Delta: +{(mem3['rss_mb'] - mem2['rss_mb']):.3f} MB)")
+print(f"  - VM GC Heap Allocated  : {mem3['heap_mb']:.3f} MB (Delta: +{(mem3['heap_mb'] - mem2['heap_mb']):.3f} MB)")
+
+stages.append({
+    "stage": "100,000 In-Memory KV Records",
+    "rss_mb": mem3['rss_mb'],
+    "heap_mb": mem3['heap_mb'],
+    "delta_rss_mb": mem3['rss_mb'] - mem2['rss_mb'],
+    "delta_heap_mb": mem3['heap_mb'] - mem2['heap_mb'],
+    "time_s": time3,
+})
+
+# ------------------------------------------------------------------------------
+# Stage 4: Real HTTP Requests over TCP against Server
+# ------------------------------------------------------------------------------
+print(f"\n[5] Executing Real HTTP TCP Requests against Local Server (Port 8080)...")
+HTTP_SAMPLES = 50
+t0 = time.time()
+success_cnt = 0
+
+for i in range(HTTP_SAMPLES):
+    resp = http.get("http://127.0.0.1:8080/api/health")
+    if resp["status"] == 200:
+        success_cnt += 1
+
+t1 = time.time()
+time4 = max(t1 - t0, 0.001)
+rps = HTTP_SAMPLES / time4
+mem4 = psutil.memory_info()
+
+print(f"  - Real HTTP Requests    : {HTTP_SAMPLES} complete GET handshakes")
+print(f"  - Successful Responses  : {success_cnt}/{HTTP_SAMPLES} (200 OK)")
+print(f"  - Total Elapsed Time    : {time4:.4f} s ({time4*1000.0:.2f} ms)")
+print(f"  - Real Throughput (RPS) : {rps:,.0f} req/sec")
+print(f"  - Avg Latency per Req   : {(time4 / HTTP_SAMPLES)*1000.0:.3f} ms/req")
+print(f"  - Process RSS after Net : {mem4['rss_mb']:.3f} MB")
+
+stages.append({
+    "stage": "Real TCP HTTP Handshakes",
+    "rss_mb": mem4['rss_mb'],
+    "heap_mb": mem4['heap_mb'],
+    "delta_rss_mb": mem4['rss_mb'] - mem3['rss_mb'],
+    "delta_heap_mb": mem4['heap_mb'] - mem3['heap_mb'],
+    "time_s": time4,
+})
+
+# ------------------------------------------------------------------------------
+# Summary Audit Table
+# ------------------------------------------------------------------------------
+print("\n" + "=" * 80)
+print("              RUDYLANG EXACT MEMORY CONSUMPTION AUDIT TABLE")
+print("=" * 80)
+print("Stage / Workload                  | Process RSS (RAM) | Heap Alloc  | Peak RSS (RAM)")
+print("-" * 80)
+print(f"{'0. Process Startup (Idle)':<33} | {init_mem['rss_mb']:>13.2f} MB | {init_mem['heap_mb']:>7.2f} MB | {init_mem['peak_rss_mb']:>10.2f} MB")
+
+for s in stages:
+    stage_name = s["stage"]
+    rss_val = s["rss_mb"]
+    heap_val = s["heap_mb"]
+    print(f"{stage_name:<33} | {rss_val:>13.2f} MB | {heap_val:>7.2f} MB | {mem4['peak_rss_mb']:>10.2f} MB")
+
+print("=" * 80)
+print(f"\n[CONCLUSION]:")
+print(f"  1. 100,000 Live Objects consume only ~{mem1['heap_mb'] - init_mem['heap_mb']:.2f} MB of heap memory.")
+print(f"  2. Total physical working set RSS during full 300,000 operations remains under ~{mem4['peak_rss_mb']:.2f} MB.")
+print(f"  3. Rudy's ANSI C11 compact struct layout requires ~{((mem1['heap_bytes'] - init_mem['heap_bytes']) / 100000.0):.1f} bytes per dynamic object.")
+print("==================================================================")
