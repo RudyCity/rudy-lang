@@ -345,3 +345,114 @@ app = web.App()
 app.use(edge.rate_limit(100, 60)) # 100 requests per 60 seconds
 app.use(edge.etag())              # Automatic ETag hashing & 304 Not Modified
 ```
+
+---
+
+## 15. Edge Geolocation, Bot Detection & Threat Telemetry
+
+Access visitor geographic metadata, ASN, and bot score directly:
+
+```python
+def localized_route(c):
+    country = c.geo("country")        # "ID", "SG", "US"
+    city = c.geo("city")              # "Jakarta"
+    datacenter = c.colo()             # "CGK", "SIN", "IAD"
+    is_bot = c.is_bot()               # True/False
+    return c.json({"country": country, "city": city, "colo": datacenter}, 200)
+
+app.get("/api/geo", localized_route)
+```
+
+---
+
+## 16. AI Token Streaming & Server-Sent Events (SSE)
+
+Stream live LLM tokens or real-time event feeds without buffering:
+
+```python
+# Live AI Token Stream
+app.get("/api/ai/stream", lambda c: c.stream([
+    "Token 1: ", "Hello ", "from ", "Rudy ", "Edge!"
+]))
+
+# Server-Sent Events (SSE)
+app.get("/api/events", lambda c: c.stream_sse([
+    {"event": "ping", "data": "heartbeat"},
+    {"event": "update", "data": "Order completed"}
+]))
+```
+
+---
+
+## 17. Cloudflare Durable Objects (`edge.DurableObject`)
+
+Coordinate global state with single-point-of-truth storage:
+
+```python
+import edge
+
+do_ns = edge.DurableObject("ROOM_STATE")
+do_id = do_ns.id_from_name("room_alpha")
+stub = do_ns.get(do_id)
+response = stub.fetch({"method": "GET", "url": "/state"})
+```
+
+---
+
+## 18. Cloudflare Hyperdrive DB Acceleration (`edge.Hyperdrive`)
+
+Global connection pooling and query caching for PostgreSQL/MySQL:
+
+```python
+import edge
+
+hyperdrive = edge.Hyperdrive("MAIN_POSTGRES")
+conn = hyperdrive.connect()
+rows = hyperdrive.query("SELECT * FROM users WHERE active = true")
+```
+
+---
+
+## 19. Workers Analytics Engine (`edge.Analytics`)
+
+High-throughput, write-optimized time-series data point ingestion:
+
+```python
+import edge
+
+analytics = edge.Analytics("API_EVENTS")
+analytics.write_data_point({
+    "blobs": ["api_v1", "user_login"],
+    "doubles": [0.015, 256.0],
+    "indexes": ["tenant_01"]
+})
+```
+
+---
+
+## 20. Worker Service Bindings & Edge RPC (`edge.Service`)
+
+Zero-latency, zero-overhead direct communication between workers:
+
+```python
+import edge
+
+auth_service = edge.Service("AUTH_WORKER")
+res = auth_service.fetch("/verify-session")
+rpc_res = auth_service.rpc("checkPermission", ["user_101", "admin"])
+```
+
+---
+
+## 21. Workers Headless Browser Rendering (`edge.Browser`)
+
+Headless browser automation directly inside Cloudflare Workers:
+
+```python
+import edge
+
+browser = edge.Browser()
+screenshot = browser.screenshot("https://example.com")
+pdf = browser.pdf("https://example.com")
+dom = browser.scrape("https://example.com")
+```

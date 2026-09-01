@@ -21,4 +21,27 @@ bool edgeAiDispatchMethod(Value receiver, const char* methodName, int argCount, 
 Value edgeRateLimitNative(int argc, Value* args);
 Value edgeEtagNative(int argc, Value* args);
 
+// Edge Context Dispatch (Geo, Bot, Colo, Stream, SSE, WaitUntil, WebSocket)
+bool edgeContextDispatchMethod(ObjDict* c, const char* methodName, int argCount, Value* args, Value* outResult);
+
+// Cloudflare Durable Objects
+Value edgeDurableObjectNative(int argc, Value* args);
+bool edgeDurableObjectDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+
+// Cloudflare Hyperdrive
+Value edgeHyperdriveNative(int argc, Value* args);
+bool edgeHyperdriveDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+
+// Workers Analytics Engine
+Value edgeAnalyticsNative(int argc, Value* args);
+bool edgeAnalyticsDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+
+// Worker Service Bindings & RPC
+Value edgeServiceNative(int argc, Value* args);
+bool edgeServiceDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+
+// Workers Browser Rendering
+Value edgeBrowserNative(int argc, Value* args);
+bool edgeBrowserDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+
 #endif // RUDY_EDGE_SERVICES_H

@@ -717,6 +717,11 @@ Value createEdgeModule(void) {
     defineNativeInTable(&m->globals, "R2", edgeR2Native, -1);
     defineNativeInTable(&m->globals, "Vectorize", edgeVectorizeNative, -1);
     defineNativeInTable(&m->globals, "AI", edgeAiNative, -1);
+    defineNativeInTable(&m->globals, "DurableObject", edgeDurableObjectNative, -1);
+    defineNativeInTable(&m->globals, "Hyperdrive", edgeHyperdriveNative, -1);
+    defineNativeInTable(&m->globals, "Analytics", edgeAnalyticsNative, -1);
+    defineNativeInTable(&m->globals, "Service", edgeServiceNative, -1);
+    defineNativeInTable(&m->globals, "Browser", edgeBrowserNative, -1);
     defineNativeInTable(&m->globals, "rate_limit", edgeRateLimitNative, -1);
     defineNativeInTable(&m->globals, "etag", edgeEtagNative, -1);
     defineNativeInTable(&m->globals, "trigger_scheduled", edgeTriggerScheduledNative, -1);

@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.67.0] - 2026-09-01
+
+### Added
+- **Complete Enterprise Cloudflare Edge Suite: Geolocation & Bot Telemetry (`c.geo`, `c.is_bot`, `c.colo`), Streaming & SSE (`c.stream`, `c.stream_sse`), Durable Objects (`edge.DurableObject`), Hyperdrive (`edge.Hyperdrive`), Analytics Engine (`edge.Analytics`), Service Bindings RPC (`edge.Service`), and Headless Browser (`edge.Browser`)**:
+  - Implemented visitor geolocation metadata extraction, datacenter airport code (`c.colo()`), and automated bot verification (`c.is_bot()`).
+  - Implemented AI token chunk streaming (`c.stream()`) and live Server-Sent Events (`c.stream_sse()`).
+  - Implemented Cloudflare Durable Objects stateful actor storage and coordination (`edge.DurableObject(name)`).
+  - Implemented Cloudflare Hyperdrive global database connection pooling and accelerated query cache (`edge.Hyperdrive(name)`).
+  - Implemented Workers Analytics Engine high-throughput time-series data point ingestion (`edge.Analytics(dataset)`).
+  - Implemented Worker Service Bindings and zero-latency inter-worker RPC (`edge.Service(name)`).
+  - Implemented Workers Headless Browser Rendering for screenshot, PDF, and web scraping automation (`edge.Browser()`).
+
 ## [7.66.0] - 2026-09-01
 
 ### Added

@@ -29,6 +29,16 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (edgeVectorizeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "EdgeAI") == 0) {
                 if (edgeAiDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeDurableObject") == 0) {
+                if (edgeDurableObjectDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeHyperdrive") == 0) {
+                if (edgeHyperdriveDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeAnalytics") == 0) {
+                if (edgeAnalyticsDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeService") == 0) {
+                if (edgeServiceDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeBrowser") == 0) {
+                if (edgeBrowserDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
         }
 

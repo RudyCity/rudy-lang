@@ -8,6 +8,7 @@
 #include "rudy/vm.h"
 #include "rudy/web_async.h"
 #include "rudy/edge_worker.h"
+#include "rudy/edge_services.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -808,12 +809,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
         return true;
     }
 
-    if (strcmp(methodName, "cache") == 0) {
-        *outResult = webContextSetCache(c, argCount, args);
-        return true;
-    }
-
-    return false;
+    return edgeContextDispatchMethod(c, methodName, argCount, args, outResult);
 }
 
 bool webRequestDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
