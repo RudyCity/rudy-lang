@@ -1182,6 +1182,147 @@ static Value simdQuantizeKvNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+static Value simdQuantizeAnyBitNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    int bits = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 8;
+    int count = list->items.count;
+    if (count == 0) return NONE_VAL;
+
+    if (bits <= 1) {
+        double sum_abs = 0.0;
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? fabs(AS_NUMBER(list->items.values[i])) : 0.0;
+            sum_abs += v;
+        }
+        double gamma = count > 0 ? (sum_abs / (double)count) : 1.0;
+        if (gamma < 1e-8) gamma = 1.0;
+        double threshold = 0.5 * gamma;
+
+        ObjList* qlist = newListWithCapacity(count);
+        push(OBJ_VAL(qlist));
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+            int q = (v > threshold) ? 1 : ((v < -threshold) ? -1 : 0);
+            qlist->items.values[i] = INT_VAL(q);
+        }
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("quantized", 9)), OBJ_VAL(qlist));
+        dictSet(res, OBJ_VAL(copyString("scale", 5)), FLOAT_VAL(gamma));
+        dictSet(res, OBJ_VAL(copyString("bits", 4)), INT_VAL(1));
+        pop(); pop();
+        return OBJ_VAL(res);
+    } else if (bits >= 32) {
+        ObjList* qlist = newListWithCapacity(count);
+        push(OBJ_VAL(qlist));
+        for (int i = 0; i < count; i++) {
+            qlist->items.values[i] = list->items.values[i];
+        }
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("quantized", 9)), OBJ_VAL(qlist));
+        dictSet(res, OBJ_VAL(copyString("scale", 5)), FLOAT_VAL(1.0));
+        dictSet(res, OBJ_VAL(copyString("bits", 4)), INT_VAL(32));
+        pop(); pop();
+        return OBJ_VAL(res);
+    } else {
+        int max_val = (1 << (bits - 1)) - 1;
+        int min_val = -(1 << (bits - 1));
+
+        double max_abs = 0.0;
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? fabs(AS_NUMBER(list->items.values[i])) : 0.0;
+            if (v > max_abs) max_abs = v;
+        }
+        double scale = max_abs > 1e-8 ? (max_abs / (double)max_val) : 1.0;
+        double inv_scale = 1.0 / scale;
+
+        ObjList* qlist = newListWithCapacity(count);
+        push(OBJ_VAL(qlist));
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+            int q = (int)round(v * inv_scale);
+            if (q > max_val) q = max_val;
+            if (q < min_val) q = min_val;
+            qlist->items.values[i] = INT_VAL(q);
+        }
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("quantized", 9)), OBJ_VAL(qlist));
+        dictSet(res, OBJ_VAL(copyString("scale", 5)), FLOAT_VAL(scale));
+        dictSet(res, OBJ_VAL(copyString("bits", 4)), INT_VAL(bits));
+        pop(); pop();
+        return OBJ_VAL(res);
+    }
+}
+
+static Value simdDequantizeAnyBitNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* qlist = AS_LIST(args[0]);
+    double scale = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    int count = qlist->items.count;
+
+    ObjList* out = newListWithCapacity(count);
+    push(OBJ_VAL(out));
+    for (int i = 0; i < count; i++) {
+        double v = IS_NUMBER(qlist->items.values[i]) ? AS_NUMBER(qlist->items.values[i]) : 0.0;
+        out->items.values[i] = FLOAT_VAL(v * scale);
+    }
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value simdFlexibleGemmNative(int argCount, Value* args) {
+    if (argCount < 6 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[4]) || !IS_INT(args[5])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    ObjList* w = AS_LIST(args[1]);
+    double scale = IS_NUMBER(args[2]) ? AS_NUMBER(args[2]) : 1.0;
+    int bits = IS_INT(args[3]) ? (int)AS_INT(args[3]) : 8;
+    (void)bits;
+    int out_feat = (int)AS_INT(args[4]);
+    int in_feat = (int)AS_INT(args[5]);
+
+    if (x->items.count < in_feat || w->items.count < out_feat * in_feat) return OBJ_VAL(newList());
+
+    ObjList* res = newListWithCapacity(out_feat);
+    push(OBJ_VAL(res));
+
+    for (int c = 0; c < out_feat; c++) {
+        int w_offset = c * in_feat;
+        double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+        int k = 0;
+        for (; k + 4 <= in_feat; k += 4) {
+            double x0 = IS_NUMBER(x->items.values[k+0]) ? AS_NUMBER(x->items.values[k+0]) : 0.0;
+            double w0 = IS_NUMBER(w->items.values[w_offset+k+0]) ? AS_NUMBER(w->items.values[w_offset+k+0]) : 0.0;
+            sum0 += x0 * w0;
+
+            double x1 = IS_NUMBER(x->items.values[k+1]) ? AS_NUMBER(x->items.values[k+1]) : 0.0;
+            double w1 = IS_NUMBER(w->items.values[w_offset+k+1]) ? AS_NUMBER(w->items.values[w_offset+k+1]) : 0.0;
+            sum1 += x1 * w1;
+
+            double x2 = IS_NUMBER(x->items.values[k+2]) ? AS_NUMBER(x->items.values[k+2]) : 0.0;
+            double w2 = IS_NUMBER(w->items.values[w_offset+k+2]) ? AS_NUMBER(w->items.values[w_offset+k+2]) : 0.0;
+            sum2 += x2 * w2;
+
+            double x3 = IS_NUMBER(x->items.values[k+3]) ? AS_NUMBER(x->items.values[k+3]) : 0.0;
+            double w3 = IS_NUMBER(w->items.values[w_offset+k+3]) ? AS_NUMBER(w->items.values[w_offset+k+3]) : 0.0;
+            sum3 += x3 * w3;
+        }
+        double dot_val = sum0 + sum1 + sum2 + sum3;
+        for (; k < in_feat; k++) {
+            double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
+            double wk = IS_NUMBER(w->items.values[w_offset+k]) ? AS_NUMBER(w->items.values[w_offset+k]) : 0.0;
+            dot_val += xk * wk;
+        }
+        res->items.values[c] = FLOAT_VAL(dot_val * scale);
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
 static Value simdMseLossNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
     ObjList* a = AS_LIST(args[0]);
@@ -2161,6 +2302,9 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "speculative_verify", simdSpeculativeVerifyNative, 2);
     defineNativeInTable(&simdMod->globals, "paged_attention", simdPagedAttentionNative, -1);
     defineNativeInTable(&simdMod->globals, "quantize_kv", simdQuantizeKvNative, 1);
+    defineNativeInTable(&simdMod->globals, "quantize_any_bit", simdQuantizeAnyBitNative, -1);
+    defineNativeInTable(&simdMod->globals, "dequantize_any_bit", simdDequantizeAnyBitNative, -1);
+    defineNativeInTable(&simdMod->globals, "flexible_gemm", simdFlexibleGemmNative, 6);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
