@@ -1,8 +1,8 @@
-﻿{
+{
   "name": "rudy-language-support",
   "displayName": "Rudy Language Support",
   "description": "Rich language support, syntax highlighting, and LSP integration for Rudy (RudyLang).",
-  "version": "7.53.0",
+  "version": "7.54.0",
   "publisher": "rudylang",
   "engines": {
     "vscode": "^1.75.0"
@@ -26,6 +26,12 @@
         "language": "rudy",
         "scopeName": "source.rudy",
         "path": "./syntaxes/rudy.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "rudy",
+        "path": "./snippets/rudy.json"
       }
     ]
   }

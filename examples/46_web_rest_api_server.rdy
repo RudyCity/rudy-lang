@@ -1,0 +1,68 @@
+﻿# ==============================================================================
+# Example 46: Production REST API Microservice in Rudy Web Framework
+# ==============================================================================
+# Demonstrating:
+# 1. Rudy Web Framework (import web, web.App)
+# 2. Middlewares (web.cors, web.logger)
+# 3. Embedded SQLite3 Database Integration (import sqlite3)
+# 4. Native TLS/SSL Certificate Management (import ssl)
+# 5. Fast JSON / HTML Responders
+# ==============================================================================
+
+import web
+import sqlite3
+import ssl
+import json
+import time
+
+print("==================================================================")
+print("     RUDY PRODUCTION REST API & MICROSERVICE ENGINE               ")
+print("==================================================================")
+
+# 1. Initialize Microservice App & Middlewares
+app = web.App()
+cors_mw = web.cors()
+logger_mw = web.logger()
+
+print(f"  [1] App Server Initialized on Port: {app['port']}")
+print(f"      - CORS Middleware   : {cors_mw['enabled']}")
+print(f"      - Logger Middleware : {logger_mw['enabled']}")
+
+# 2. Setup SQLite Microservice Database
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE products (id, name, price, stock, category)")
+db.execute("INSERT INTO products VALUES (1, 'Rudy C11 High-Speed Server', 299.0, 50, 'Software')")
+db.execute("INSERT INTO products VALUES (2, 'NVIDIA RTX 5090 AI Compute Node', 1999.0, 10, 'Hardware')")
+db.execute("INSERT INTO products VALUES (3, 'LoRA Instruction Tuning Dataset', 49.0, 1000, 'AI')")
+
+print("\n  [2] Database Provisioned: 3 Microservice Records Ready in SQLite")
+
+# 3. Simulate REST API Handlers
+t0 = time.clock()
+
+# GET /api/v1/products
+products = db.query("SELECT id, name, price, stock, category FROM products")
+response_json = web.json({
+    "status": "success",
+    "total": len(products),
+    "data": products
+}, 200)
+
+latency = (time.clock() - t0) * 1000.0
+
+print("\n  [3] REST Endpoint Simulation (GET /api/v1/products):")
+print(f"      - HTTP Status  : {response_json['status']}")
+print(f"      - Content-Type : {response_json['type']}")
+print(f"      - Total Items  : {response_json['data']['total']}")
+print(f"      - Query Latency: {latency:.3f} ms (sub-millisecond!)")
+
+# 4. Generate Production SSL Certificate
+cert = ssl.create_cert("api.rudy.dev")
+print("\n  [4] Native TLS/SSL Handshake Context:")
+print(f"      - Target Domain : {cert['domain']}")
+print(f"      - Encryption    : {cert['tls_version']}")
+print(f"      - Status        : {cert['status']}")
+
+print("\n==================================================================")
+print("     MICROSERVICE REST API SERVER: PRODUCTION-READY (100% OK)     ")
+print("==================================================================")

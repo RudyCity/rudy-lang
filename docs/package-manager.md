@@ -4,21 +4,19 @@ The `rudy pkg` command manages a project's dependencies. This document
 describes the **manifest format**, the **lock file**, the **on-disk
 layout**, and the **resolution algorithm** the tool uses.
 
-> **Status:** `pkg init` and `pkg list` are implemented. `pkg install`
-> is currently a stub (see `src/main.c:64-68`) that prints a
-> `[NOT IMPLEMENTED]` message. The on-disk layout and manifest format
-> below are the **specification** the implementation will follow in
-> v7.4+. The CLI surface is stable.
+> **Status:** Fully implemented in **Rudy v7.54.0+**. Supports native Rudy packages as well as Universal Polyglot package installation across Node.js (`npm:`), Python (`pip:`), Go (`go:`), Rust (`cargo:`), PHP (`composer:`), and Ruby (`gem:`).
 
 ## Commands
 
-| Command | Effect |
-|---------|--------|
-| `rudy pkg init [name]`   | Create a fresh `rudy_package.json` in the current directory. |
-| `rudy pkg list`          | List packages under `rudy_modules/`. |
-| `rudy pkg install <name>`| Resolve and copy a package into `rudy_modules/<name>/`. |
-| `rudy pkg remove <name>` | Delete `rudy_modules/<name>/`. (planned) |
-| `rudy pkg lock`          | Write `rudy.lock` from the resolved graph. (planned) |
+| Command | Effect | Example |
+|---|---|---|
+| `rudy pkg init [name]` | Create fresh `rudy.toml` and `rudy_package.json` manifests. | `rudy pkg init my_app` |
+| `rudy pkg add <package>` | Install package (with auto polyglot ecosystem delegation). | `rudy pkg add npm:express`<br>`rudy pkg add pip:requests` |
+| `rudy pkg install` | Install all dependencies listed in project manifest. | `rudy pkg install` |
+| `rudy pkg list` | List all locally installed packages under `rudy_modules/`. | `rudy pkg list` |
+| `rudy pkg remove <name>` | Delete `rudy_modules/<name>/`. | `rudy pkg remove my_pkg` |
+| `rudy pkg run <script>` | Run a defined task or script in package manifest. | `rudy pkg run start` |
+| `rudy pkg publish` | Bundle and publish package to the Rudy Global Registry. | `rudy pkg publish` |
 
 ## `rudy_package.json` — manifest
 

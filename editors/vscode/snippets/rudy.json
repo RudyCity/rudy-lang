@@ -1,0 +1,71 @@
+﻿{
+  "Function Definition": {
+    "prefix": "def",
+    "body": [
+      "def ${1:function_name}(${2:params}):",
+      "    ${0:pass}"
+    ],
+    "description": "Define a function in Rudy"
+  },
+  "Class Definition": {
+    "prefix": "class",
+    "body": [
+      "class ${1:ClassName}:",
+      "    def __init__(self, ${2:args}):",
+      "        ${0:pass}"
+    ],
+    "description": "Define a class in Rudy"
+  },
+  "Web Application": {
+    "prefix": "webapp",
+    "body": [
+      "import web",
+      "",
+      "app = web.App()",
+      "cors = web.cors()",
+      "logger = web.logger()",
+      "",
+      "def handler():",
+      "    return web.json({\"status\": \"ok\", \"message\": \"Hello from Rudy Web\"}, 200)",
+      "",
+      "print(\"Rudy Web App listening on port:\", app[\"port\"])"
+    ],
+    "description": "Scaffold a Rudy Web REST application"
+  },
+  "Actor Concurrency": {
+    "prefix": "actor",
+    "body": [
+      "import actor",
+      "",
+      "def worker_loop():",
+      "    while True:",
+      "        msg = actor.recv()",
+      "        if msg == \"stop\":",
+      "            break",
+      "        print(\"Received:\", msg)",
+      "",
+      "pid = actor.spawn(worker_loop)",
+      "actor.send(pid, \"hello\")",
+      "actor.send(pid, \"stop\")"
+    ],
+    "description": "Scaffold an Actor Model concurrency worker"
+  },
+  "PyTorch Deep Learning Model": {
+    "prefix": "torchmodel",
+    "body": [
+      "import torch",
+      "nn = torch.nn",
+      "optim = torch.optim",
+      "",
+      "model = nn.Sequential([",
+      "    nn.Linear(${1:in_features}, ${2:hidden_features}),",
+      "    nn.ReLU(),",
+      "    nn.Linear(${2:hidden_features}, ${3:out_features})",
+      "])",
+      "",
+      "criterion = nn.MSELoss()",
+      "optimizer = optim.Adam(model[\"parameters\"], lr=0.01)"
+    ],
+    "description": "Scaffold a PyTorch Neural Network in Rudy"
+  }
+}
