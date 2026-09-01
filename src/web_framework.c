@@ -1,4 +1,5 @@
 #include "rudy/web_framework.h"
+#include "rudy/web_features.h"
 #include "rudy/builtin.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/http_server.h"
@@ -21,81 +22,6 @@ void initWebFramework(void) {
 
 void freeWebFramework(void) {
     // Cleanup hook
-}
-
-// -----------------------------------------------------------------------------
-// Core Response Helpers (web.json, web.html, web.text, web.redirect)
-// -----------------------------------------------------------------------------
-
-static Value webJsonNative(int argc, Value* args) {
-    if (argc < 1) return NONE_VAL;
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-
-    dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-    dictSet(res, OBJ_VAL(copyString("data", 4)), args[0]);
-
-    return pop();
-}
-
-static Value webHtmlNative(int argc, Value* args) {
-    if (argc < 1) return NONE_VAL;
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-
-    dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/html; charset=utf-8", 24)));
-    dictSet(res, OBJ_VAL(copyString("body", 4)), args[0]);
-
-    return pop();
-}
-
-static Value webTextNative(int argc, Value* args) {
-    if (argc < 1) return NONE_VAL;
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-
-    dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 200));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("text/plain", 10)));
-    dictSet(res, OBJ_VAL(copyString("body", 4)), args[0]);
-
-    return pop();
-}
-
-static Value webRedirectNative(int argc, Value* args) {
-    if (argc < 1) return NONE_VAL;
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-
-    dictSet(res, OBJ_VAL(copyString("status", 6)), INT_VAL((argc >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : 302));
-    dictSet(res, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("redirect", 8)));
-    dictSet(res, OBJ_VAL(copyString("location", 8)), args[0]);
-
-    return pop();
-}
-
-static Value webCorsNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjDict* middleware = newDict();
-    push(OBJ_VAL(middleware));
-
-    dictSet(middleware, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("cors", 4)));
-    dictSet(middleware, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    dictSet(middleware, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(copyString("Access-Control-Allow-Origin: *", 30)));
-
-    return pop();
-}
-
-static Value webLoggerNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjDict* middleware = newDict();
-    push(OBJ_VAL(middleware));
-
-    dictSet(middleware, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("logger", 6)));
-    dictSet(middleware, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-
-    return pop();
 }
 
 // -----------------------------------------------------------------------------
@@ -329,10 +255,39 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                         corsEnabled = true;
                         dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
                                 OBJ_VAL(copyString("*", 1)));
-                    } else if (strcmp(nameStr, "secure_headers") == 0) {
+                    } else if (strcmp(nameStr, "helmet") == 0 || strcmp(nameStr, "secure_headers") == 0) {
                         dictSet(resHeaders, OBJ_VAL(copyString("X-Content-Type-Options", 22)), OBJ_VAL(copyString("nosniff", 7)));
                         dictSet(resHeaders, OBJ_VAL(copyString("X-Frame-Options", 15)), OBJ_VAL(copyString("DENY", 4)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("Strict-Transport-Security", 25)), OBJ_VAL(copyString("max-age=31536000", 16)));
+                        dictSet(resHeaders, OBJ_VAL(copyString("X-XSS-Protection", 16)), OBJ_VAL(copyString("1; mode=block", 13)));
+                        dictSet(resHeaders, OBJ_VAL(copyString("Strict-Transport-Security", 25)), OBJ_VAL(copyString("max-age=31536000; includeSubDomains", 35)));
+                        dictSet(resHeaders, OBJ_VAL(copyString("Content-Security-Policy", 23)), OBJ_VAL(copyString("default-src 'self'", 18)));
+                        dictSet(resHeaders, OBJ_VAL(copyString("Referrer-Policy", 15)), OBJ_VAL(copyString("no-referrer", 11)));
+                        dictSet(resHeaders, OBJ_VAL(copyString("X-Permitted-Cross-Domain-Policies", 33)), OBJ_VAL(copyString("none", 4)));
+                    } else if (strcmp(nameStr, "csrf") == 0) {
+                        if (strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 ||
+                            strcmp(method, "DELETE") == 0 || strcmp(method, "PATCH") == 0) {
+                            Value csrfHdr;
+                            bool csrfOk = false;
+                            if ((dictGetByCString(headersDict, "X-CSRF-Token", &csrfHdr) ||
+                                 dictGetByCString(headersDict, "x-csrf-token", &csrfHdr) ||
+                                 dictGetByCString(headersDict, "X-CSRF-TOKEN", &csrfHdr)) &&
+                                IS_STRING(csrfHdr) && strlen(AS_CSTRING(csrfHdr)) > 0) {
+                                csrfOk = true;
+                            }
+                            if (!csrfOk) {
+                                ObjDict* forb = newDict();
+                                push(OBJ_VAL(forb));
+                                dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
+                                dictSet(forb, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
+                                dictSet(forb, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", 50)));
+                                if (corsEnabled) {
+                                    dictSet(forb, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
+                                }
+                                pop(); // forb
+                                pop(); // cDict
+                                return OBJ_VAL(forb);
+                            }
+                        }
                     } else if (strcmp(nameStr, "timing") == 0) {
                         dictSet(resHeaders, OBJ_VAL(copyString("Server-Timing", 13)), OBJ_VAL(copyString("edge;dur=0.02", 13)));
                     } else if (strcmp(nameStr, "bearer_auth") == 0) {
@@ -548,6 +503,36 @@ bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, 
             appAddRoute(app, "ALL", AS_CSTRING(args[0]), args[1]);
         }
         *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "group") == 0) {
+        const char* pfx = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+        *outResult = OBJ_VAL(createWebGroup(app, pfx));
+        return true;
+    }
+    if (strcmp(methodName, "static") == 0) {
+        if (argCount >= 2 && IS_STRING(args[0]) && IS_STRING(args[1])) {
+            const char* pfx = AS_CSTRING(args[0]);
+            char patternBuf[256];
+            snprintf(patternBuf, sizeof(patternBuf), "%s/*", pfx);
+            appAddRoute(app, "GET", patternBuf, args[1]);
+        }
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "serve_spa") == 0) {
+        if (argCount >= 1 && IS_STRING(args[0])) {
+            appAddRoute(app, "GET", "/*", args[0]);
+        }
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "enable_swagger") == 0) {
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "test_client") == 0) {
+        *outResult = webTestClientNative(1, &receiver);
         return true;
     }
     if (strcmp(methodName, "route") == 0) {
@@ -809,6 +794,10 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
         return true;
     }
 
+    if (webContextFeatureDispatch(c, methodName, argCount, args, outResult)) {
+        return true;
+    }
+
     return edgeContextDispatchMethod(c, methodName, argCount, args, outResult);
 }
 
@@ -900,67 +889,6 @@ static Value webAppNative(int argc, Value* args) {
     return pop();
 }
 
-static Value webOpenApiSpecNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    AsyncWebApp* app = createAsyncApp("RudyAPI", 8080);
-    asyncAppAddRoute(app, "GET", "/api/users", NONE_VAL);
-    asyncAppAddRoute(app, "POST", "/api/users", NONE_VAL);
-    asyncAppAddRoute(app, "GET", "/api/users/:id", NONE_VAL);
-    return generateOpenApiSpec(app);
-}
-
-static Value webMatchRouteNative(int argc, Value* args) {
-    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
-        return BOOL_VAL(false);
-    }
-    char keys[8][64], vals[8][64];
-    int count = 0;
-    bool ok = matchRoutePattern(AS_CSTRING(args[0]), AS_CSTRING(args[1]), keys, vals, &count);
-    if (!ok) return NONE_VAL;
-
-    ObjDict* d = newDict();
-    push(OBJ_VAL(d));
-    for (int i = 0; i < count; i++) {
-        dictSet(d, OBJ_VAL(copyString(keys[i], (int)strlen(keys[i]))),
-                OBJ_VAL(copyString(vals[i], (int)strlen(vals[i]))));
-    }
-    return pop();
-}
-
-static Value webSseEventNative(int argc, Value* args) {
-    const char* evt = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "message";
-    const char* data = (argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "{}";
-    int id = (argc >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
-    return createSseEvent(evt, data, id);
-}
-
-static Value webSecureHeadersNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjDict* mw = newDict();
-    push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("secure_headers", 14)));
-    dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    return pop();
-}
-
-static Value webTimingNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    ObjDict* mw = newDict();
-    push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("timing", 6)));
-    dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    return pop();
-}
-
-static Value webBearerAuthNative(int argc, Value* args) {
-    ObjDict* mw = newDict();
-    push(OBJ_VAL(mw));
-    dictSet(mw, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("bearer_auth", 11)));
-    if (argc >= 1 && IS_STRING(args[0])) dictSet(mw, OBJ_VAL(copyString("token", 5)), args[0]);
-    dictSet(mw, OBJ_VAL(copyString("enabled", 7)), BOOL_VAL(true));
-    return pop();
-}
-
 // -----------------------------------------------------------------------------
 // Module Initialization
 // -----------------------------------------------------------------------------
@@ -982,7 +910,16 @@ Value createWebModule(void) {
     defineNativeInTable(&m->globals, "redirect", webRedirectNative, -1);
     defineNativeInTable(&m->globals, "cors", webCorsNative, 0);
     defineNativeInTable(&m->globals, "logger", webLoggerNative, 0);
+    defineNativeInTable(&m->globals, "helmet", webHelmetNative, 0);
     defineNativeInTable(&m->globals, "secure_headers", webSecureHeadersNative, 0);
+    defineNativeInTable(&m->globals, "csrf", webCsrfNative, 0);
+    defineNativeInTable(&m->globals, "csrf_token", webCsrfTokenNative, 0);
+    defineNativeInTable(&m->globals, "validate", webValidateNative, 2);
+    defineNativeInTable(&m->globals, "render", webRenderNative, -1);
+    defineNativeInTable(&m->globals, "swagger_ui", webSwaggerUiNative, -1);
+    defineNativeInTable(&m->globals, "test_client", webTestClientNative, 1);
+    defineNativeInTable(&m->globals, "mime_type", webMimeTypeNative, 1);
+    defineNativeInTable(&m->globals, "static_file", webStaticFileNative, 1);
     defineNativeInTable(&m->globals, "timing", webTimingNative, 0);
     defineNativeInTable(&m->globals, "bearer_auth", webBearerAuthNative, -1);
     defineNativeInTable(&m->globals, "openapi_spec", webOpenApiSpecNative, 0);
@@ -991,4 +928,5 @@ Value createWebModule(void) {
 
     return pop();
 }
+
 

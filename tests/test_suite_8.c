@@ -230,3 +230,92 @@ void testEnterpriseCacheAndRedlock(void) {
     freeVM();
     printf("Passed!\n\n");
 }
+
+void testAdvancedWebFrameworkSuite(void) {
+    printf("Running Advanced Web Framework Suite (Sub-Routers, Security Headers, Cookies, Validation, TestClient)...\n");
+    const char* code =
+        "import web\n"
+        "\n"
+        "# 1. Initialize App & Middleware Pipeline\n"
+        "app = web.App()\n"
+        "app.use(web.helmet())\n"
+        "app.use(web.cors())\n"
+        "app.use(web.logger())\n"
+        "\n"
+        "# 2. Route Grouping (Sub-Routers)\n"
+        "api = app.group('/api/v1')\n"
+        "\n"
+        "def get_users(c):\n"
+        "    c.set_cookie('session_id', 'token_xyz123', {'http_only': True, 'max_age': 3600})\n"
+        "    return c.json({'users': ['Alice', 'Bob', 'Charlie'], 'version': '1.0'}, 200)\n"
+        "\n"
+        "api.get('/users', get_users)\n"
+        "\n"
+        "# Nested Group\n"
+        "auth = api.group('/auth')\n"
+        "\n"
+        "def login_handler(c):\n"
+        "    schema = {'username': 'string', 'password': {'type': 'string', 'required': True, 'min': 4}}\n"
+        "    validation = c.validate(schema)\n"
+        "    if validation['valid'] == False:\n"
+        "        return c.json({'error': 'Bad Request', 'details': validation['errors']}, 400)\n"
+        "    return c.json({'status': 'authenticated', 'token': 'jwt_mock_token'}, 200)\n"
+        "\n"
+        "auth.post('/login', login_handler)\n"
+        "\n"
+        "# 3. Standalone Schema Validation Engine\n"
+        "val_schema = {'product': 'string', 'price': 'float', 'stock': 'int'}\n"
+        "val_ok = web.validate(val_schema, {'product': 'Rudy Server', 'price': 99.5, 'stock': 50})\n"
+        "print('Validation Success:', val_ok['valid'] == True)\n"
+        "\n"
+        "val_fail = web.validate(val_schema, {'product': 'Rudy Server', 'stock': 50})\n"
+        "print('Validation Fail Missing Field:', val_fail['valid'] == False)\n"
+        "\n"
+        "# 4. Micro Template Engine\n"
+        "tmpl = '<div class=\"user-card\"><h2>{{ name }}</h2><p>Role: {{ role }}</p></div>'\n"
+        "rendered = web.render(tmpl, {'name': 'Rudy Developer', 'role': 'Admin'})\n"
+        "print('Rendered Template:', rendered)\n"
+        "\n"
+        "# 5. MIME Type Resolver\n"
+        "css_mime = web.mime_type('styles.css')\n"
+        "js_mime = web.mime_type('bundle.js')\n"
+        "json_mime = web.mime_type('data.json')\n"
+        "print('CSS MIME:', css_mime)\n"
+        "print('JS MIME:', js_mime)\n"
+        "\n"
+        "# 6. CSRF Token Generation\n"
+        "csrf_tok = web.csrf_token()\n"
+        "print('CSRF Token Length == 32:', len(csrf_tok) == 32)\n"
+        "\n"
+        "# 7. In-Memory Web Test Client\n"
+        "client = web.test_client(app)\n"
+        "\n"
+        "# Test GET /api/v1/users\n"
+        "res1 = client.get('/api/v1/users')\n"
+        "print('TestClient GET Status == 200:', res1['status'] == 200)\n"
+        "print('TestClient Users Count:', len(res1['raw']['data']['users']) == 3)\n"
+        "print('TestClient Set-Cookie Exists:', 'Set-Cookie' in res1['raw'])\n"
+        "print('TestClient Helmet Header Exists:', 'X-Frame-Options' in res1['raw'])\n"
+        "\n"
+        "# Test POST /api/v1/auth/login with valid body\n"
+        "res2 = client.post('/api/v1/auth/login', {'username': 'admin', 'password': 'secretpassword'})\n"
+        "print('TestClient Login Status == 200:', res2['status'] == 200)\n"
+        "\n"
+        "# Test POST /api/v1/auth/login with invalid body (short password)\n"
+        "res3 = client.post('/api/v1/auth/login', {'username': 'admin', 'password': '12'})\n"
+        "print('TestClient Bad Request Status == 400:', res3['status'] == 400)\n"
+        "\n"
+        "# 8. Swagger UI HTML Generator\n"
+        "swagger_html = web.swagger_ui('My API Docs', '/openapi.json')\n"
+        "print('Swagger HTML Non-Empty:', len(swagger_html) > 100)\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Advanced Web Framework Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+

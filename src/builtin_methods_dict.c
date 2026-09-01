@@ -1,6 +1,7 @@
 #include "rudy/builtin_internal.h"
 #include "rudy/nn_extra.h"
 #include "rudy/web_framework.h"
+#include "rudy/web_features.h"
 #include "rudy/edge_worker.h"
 #include "rudy/edge_services.h"
 
@@ -13,6 +14,12 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             const char* typeStr = AS_CSTRING(tVal);
             if (strcmp(typeStr, "WebApp") == 0) {
                 if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "WebGroup") == 0) {
+                if (webGroupDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "WebTestClient") == 0) {
+                if (webTestClientDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "WebTestResponse") == 0) {
+                if (webTestResponseDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "WebContext") == 0) {
                 if (webContextDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "WebRequest") == 0) {

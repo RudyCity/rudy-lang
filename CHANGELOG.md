@@ -5,6 +5,21 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.68.0] - 2026-09-01
+
+### Added
+- **Advanced Web Framework Acceleration Suite: Route Groups (`app.group`), Security Helmet (`web.helmet`), Cookie Management (`c.cookie`, `c.set_cookie`), Declarative Schema Validation (`web.validate`, `c.validate`), Static & SPA Fallback (`app.static`, `app.serve_spa`), Micro-Template Engine (`web.render`), CSRF Protection (`web.csrf`, `web.csrf_token`), Swagger UI (`web.swagger_ui`), In-Memory Test Client (`web.test_client`), and MIME Detection (`web.mime_type`) (`src/web_features.c`, `include/rudy/web_features.h`)**:
+  - Implemented hierarchical route grouping and sub-routers with prefix inheritance and group-scoped middlewares (`app.group("/api/v1")`, `api.group("/auth")`).
+  - Added Security Helmet middleware (`web.helmet()`) automatically enforcing `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Strict-Transport-Security`, `Content-Security-Policy`, `Referrer-Policy`, and `X-Permitted-Cross-Domain-Policies`.
+  - Added RFC 6265 compliant cookie management (`c.cookie()`, `c.cookies()`, `c.set_cookie()`) with `HttpOnly`, `Secure`, `SameSite`, `Max-Age`, and `Path` controls.
+  - Added declarative schema validation engine (`web.validate()`, `c.validate()`) verifying presence, types (`string`, `int`, `float`, `bool`, `list`, `dict`, `email`), length, and range constraints with detailed structured error reports.
+  - Added static asset streaming with automated MIME-type table lookup (`web.mime_type()`, `web.static_file()`, `app.static()`) and single-page application fallback routing (`app.serve_spa()`).
+  - Added lightweight micro-template engine (`web.render()`) for fast SSR interpolation of `{{ variable }}` tags.
+  - Added CSRF token generator (`web.csrf_token()`) and middleware (`web.csrf()`) protecting against cross-site request forgery.
+  - Added interactive OpenAPI / Swagger UI generator (`web.swagger_ui()`).
+  - Added zero-network overhead in-memory Web Test Client (`web.test_client(app)`) supporting `.get()`, `.post()`, `.put()`, `.delete()`, `.patch()`, and `.assert_status()`.
+  - Enforced clean modular separation with `src/web_features.c` and `src/web_framework.c` strictly below the 1,000 LOC ceiling.
+
 ## [7.67.1] - 2026-09-01
 
 ### Fixed

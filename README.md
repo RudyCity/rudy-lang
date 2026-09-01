@@ -6,9 +6,21 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.67.1
+## 🚀 Key Features of Rudy v7.68.0
 
-### 0. Complete Cloudflare Workers & Serverless Edge Suite (v7.67.0)
+### 0. Advanced Web Framework Acceleration Suite (v7.68.0)
+Rudy v7.68.0 delivers an ultra-fast, zero-dependency, enterprise-grade Web Framework:
+1. **Route Grouping & Sub-Routers (`app.group()`, `api.group()`)**: Hierarchical route prefixes and group-scoped middleware pipelines (`/api/v1/users`, `/api/v1/auth/login`).
+2. **Security Helmet Middleware (`web.helmet()`)**: Native automated injection of `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy`, `HSTS`, and `Referrer-Policy`.
+3. **Cookie & Session Management (`c.cookie()`, `c.cookies()`, `c.set_cookie()`)**: RFC 6265 cookie handling with `HttpOnly`, `Secure`, `SameSite`, `Max-Age`, and `Path` support.
+4. **Declarative Schema Validation (`web.validate()`, `c.validate()`)**: Type checking (`string`, `int`, `float`, `bool`, `list`, `dict`, `email`), length, and constraint validator with structured 400 Bad Request responses.
+5. **Static Asset Streaming & SPA Fallback (`app.static()`, `app.serve_spa()`, `web.mime_type()`)**: Disk and memory static file streaming with automated MIME detection and client-side SPA routing fallback.
+6. **Micro-Template Engine (`web.render()`)**: Zero-dependency HTML template interpolator with `{{ var }}` tags.
+7. **CSRF Protection & Token Generator (`web.csrf()`, `web.csrf_token()`)**: Cryptographic anti-CSRF token verification.
+8. **Interactive Swagger / OpenAPI UI (`web.swagger_ui()`)**: Instant Swagger UI documentation generator.
+9. **In-Memory Web Test Client (`web.test_client(app)`)**: Zero-network test harness (`client.get()`, `client.post()`, `assert_status()`).
+
+### 0.1. Complete Cloudflare Workers & Serverless Edge Suite (v7.67.0)
 Rudy v7.67.0 delivers a complete, production-grade Cloudflare Workers and Serverless Edge execution platform:
 1. **Declarative Routing & Sub-Millisecond Dispatch (`import web`, `app.fetch()`)**:
    - Zero-overhead in-memory request router with dynamic parameters (`/users/:id`), JSON responses (`c.json`), query parsing (`c.query`), headers, and status code setters with sub-0.03ms dispatch latency.

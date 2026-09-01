@@ -169,6 +169,7 @@ set(RUDY_CORE_SOURCES
     src/pkg_manager.c
     src/pkg_registry.c
     src/web_framework.c
+    src/web_features.c
     src/web_async.c
     src/orm_migrations.c
     src/mobile_toolchain.c
