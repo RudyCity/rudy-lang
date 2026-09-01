@@ -81,14 +81,20 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
     } else if (IS_STRING(val)) {
         ObjString* s = AS_STRING(val);
         fastJsonAppendChar(b, '"');
-        if (memchr(s->chars, '"', (size_t)s->length) == NULL && memchr(s->chars, '\\', (size_t)s->length) == NULL) {
-            fastJsonAppend(b, s->chars, s->length);
-        } else {
-            for (int i = 0; i < s->length; i++) {
-                if (s->chars[i] == '"' || s->chars[i] == '\\') {
-                    fastJsonAppendChar(b, '\\');
-                }
-                fastJsonAppendChar(b, s->chars[i]);
+        for (int i = 0; i < s->length; i++) {
+            char c = s->chars[i];
+            if (c == '"') {
+                fastJsonAppend(b, "\\\"", 2);
+            } else if (c == '\\') {
+                fastJsonAppend(b, "\\\\", 2);
+            } else if (c == '\n') {
+                fastJsonAppend(b, "\\n", 2);
+            } else if (c == '\r') {
+                fastJsonAppend(b, "\\r", 2);
+            } else if (c == '\t') {
+                fastJsonAppend(b, "\\t", 2);
+            } else {
+                fastJsonAppendChar(b, c);
             }
         }
         fastJsonAppendChar(b, '"');
