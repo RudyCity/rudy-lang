@@ -495,6 +495,55 @@ static Value simdMatmul2dNative(int argCount, Value* args) {
     return OBJ_VAL(outMat);
 }
 
+static Value simdLinearNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    ObjList* w = AS_LIST(args[1]);
+    int out_feat = (int)AS_INT(args[2]);
+    int in_feat = (int)AS_INT(args[3]);
+
+    if (x->items.count < in_feat || w->items.count < out_feat * in_feat) {
+        return OBJ_VAL(newList());
+    }
+
+    ObjList* res = newListWithCapacity(out_feat);
+    push(OBJ_VAL(res));
+
+    for (int c = 0; c < out_feat; c++) {
+        int offset = c * in_feat;
+        double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+        int k = 0;
+        for (; k + 4 <= in_feat; k += 4) {
+            double x0 = IS_NUMBER(x->items.values[k + 0]) ? AS_NUMBER(x->items.values[k + 0]) : 0.0;
+            double w0 = IS_NUMBER(w->items.values[offset + k + 0]) ? AS_NUMBER(w->items.values[offset + k + 0]) : 0.0;
+            sum0 += x0 * w0;
+
+            double x1 = IS_NUMBER(x->items.values[k + 1]) ? AS_NUMBER(x->items.values[k + 1]) : 0.0;
+            double w1 = IS_NUMBER(w->items.values[offset + k + 1]) ? AS_NUMBER(w->items.values[offset + k + 1]) : 0.0;
+            sum1 += x1 * w1;
+
+            double x2 = IS_NUMBER(x->items.values[k + 2]) ? AS_NUMBER(x->items.values[k + 2]) : 0.0;
+            double w2 = IS_NUMBER(w->items.values[offset + k + 2]) ? AS_NUMBER(w->items.values[offset + k + 2]) : 0.0;
+            sum2 += x2 * w2;
+
+            double x3 = IS_NUMBER(x->items.values[k + 3]) ? AS_NUMBER(x->items.values[k + 3]) : 0.0;
+            double w3 = IS_NUMBER(w->items.values[offset + k + 3]) ? AS_NUMBER(w->items.values[offset + k + 3]) : 0.0;
+            sum3 += x3 * w3;
+        }
+        double total = sum0 + sum1 + sum2 + sum3;
+        for (; k < in_feat; k++) {
+            double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
+            double wk = IS_NUMBER(w->items.values[offset + k]) ? AS_NUMBER(w->items.values[offset + k]) : 0.0;
+            total += xk * wk;
+        }
+        res->items.values[c] = FLOAT_VAL(total);
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
 static Value simdSigmoidNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
     ObjList* list = AS_LIST(args[0]);
@@ -1472,6 +1521,7 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "topk", simdTopkNative, 2);
     defineNativeInTable(&simdMod->globals, "sample_multinomial", simdSampleMultinomialNative, 1);
     defineNativeInTable(&simdMod->globals, "matmul_2d", simdMatmul2dNative, 2);
+    defineNativeInTable(&simdMod->globals, "linear", simdLinearNative, 4);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
     defineNativeInTable(&simdMod->globals, "adam_step", simdAdamStepNative, -1);
