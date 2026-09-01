@@ -1,0 +1,352 @@
+#include "rudy/vm_internal.h"
+
+
+bool vmExecuteEqual(void) {
+    Value b = pop();
+    Value a = pop();
+    push(BOOL_VAL(valuesEqual(a, b)));
+    return true;
+}
+
+bool vmExecuteNotEqual(void) {
+    Value b = pop();
+    Value a = pop();
+    push(BOOL_VAL(!valuesEqual(a, b)));
+    return true;
+}
+
+bool vmExecuteGreater(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(BOOL_VAL(AS_INT(a) > AS_INT(b)));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        push(BOOL_VAL(AS_NUMBER(a) > AS_NUMBER(b)));
+    } else {
+        runtimeError("Operands must be numbers.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteGreaterEqual(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(BOOL_VAL(AS_INT(a) >= AS_INT(b)));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        push(BOOL_VAL(AS_NUMBER(a) >= AS_NUMBER(b)));
+    } else {
+        runtimeError("Operands must be numbers.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteLess(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(BOOL_VAL(AS_INT(a) < AS_INT(b)));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        push(BOOL_VAL(AS_NUMBER(a) < AS_NUMBER(b)));
+    } else {
+        runtimeError("Operands must be numbers.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteLessEqual(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(BOOL_VAL(AS_INT(a) <= AS_INT(b)));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        push(BOOL_VAL(AS_NUMBER(a) <= AS_NUMBER(b)));
+    } else {
+        runtimeError("Operands must be numbers.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteAdd(void) {
+    Value b = vm.stackTop[-1];
+    Value a = vm.stackTop[-2];
+
+    if (a.type == VAL_INT && b.type == VAL_INT) {
+        vm.stackTop--;
+        vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
+        return true;
+    } else if (IS_INT(a) && IS_INT(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b));
+    } else if (IS_STRING(a) && IS_STRING(b)) {
+        ObjString* strA = AS_STRING(a);
+        ObjString* strB = AS_STRING(b);
+        int length = strA->length + strB->length;
+        char* chars = ALLOCATE(char, length + 1);
+        memcpy(chars, strA->chars, strA->length);
+        memcpy(chars + strA->length, strB->chars, strB->length);
+        chars[length] = '\0';
+        ObjString* result = takeDynamicString(chars, length);
+        vm.stackTop--;
+        vm.stackTop[-1] = OBJ_VAL(result);
+    } else if (IS_STRING(a) && IS_INT(b)) {
+        ObjString* strA = AS_STRING(a);
+        char buf[32];
+        int bLen = fastIntToStr(AS_INT(b), buf);
+        int length = strA->length + bLen;
+        char* chars = ALLOCATE(char, length + 1);
+        memcpy(chars, strA->chars, strA->length);
+        memcpy(chars + strA->length, buf, bLen);
+        chars[length] = '\0';
+        ObjString* result = takeDynamicString(chars, length);
+        vm.stackTop--;
+        vm.stackTop[-1] = OBJ_VAL(result);
+    } else if (IS_STRING(a)) {
+        char* strB = valueToStringAlloc(b);
+        int bLen = (int)strlen(strB);
+        ObjString* strA = AS_STRING(a);
+        int length = strA->length + bLen;
+        char* chars = ALLOCATE(char, length + 1);
+        memcpy(chars, strA->chars, strA->length);
+        memcpy(chars + strA->length, strB, bLen);
+        chars[length] = '\0';
+        free(strB);
+        ObjString* result = takeDynamicString(chars, length);
+        vm.stackTop--;
+        vm.stackTop[-1] = OBJ_VAL(result);
+    } else if (IS_STRING(b)) {
+        char* strA = valueToStringAlloc(a);
+        int aLen = (int)strlen(strA);
+        ObjString* strB = AS_STRING(b);
+        int length = aLen + strB->length;
+        char* chars = ALLOCATE(char, length + 1);
+        memcpy(chars, strA, aLen);
+        memcpy(chars + aLen, strB->chars, strB->length);
+        chars[length] = '\0';
+        free(strA);
+        ObjString* result = takeDynamicString(chars, length);
+        vm.stackTop--;
+        vm.stackTop[-1] = OBJ_VAL(result);
+    } else if (IS_LIST(a) && IS_LIST(b)) {
+        ObjList* listA = AS_LIST(a);
+        ObjList* listB = AS_LIST(b);
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < listA->items.count; i++) listAppend(res, listA->items.values[i]);
+        for (int i = 0; i < listB->items.count; i++) listAppend(res, listB->items.values[i]);
+        pop();
+        vm.stackTop -= 2;
+        *vm.stackTop++ = OBJ_VAL(res);
+    } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradAdd(AS_TENSOR(a), AS_TENSOR(b));
+        if (res == NULL) return false;
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+        ObjTensor* res = autogradScalarAdd(AS_TENSOR(a), AS_NUMBER(b), false);
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradScalarAdd(AS_TENSOR(b), AS_NUMBER(a), true);
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else {
+        runtimeError("Unsupported operand type(s) for +.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteSubtract(void) {
+    Value b = vm.stackTop[-1];
+    Value a = vm.stackTop[-2];
+
+    if (a.type == VAL_INT && b.type == VAL_INT) {
+        vm.stackTop--;
+        vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
+        return true;
+    } else if (IS_INT(a) && IS_INT(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b));
+    } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradSub(AS_TENSOR(a), AS_TENSOR(b));
+        if (res == NULL) return false;
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+        ObjTensor* res = autogradScalarSub(AS_TENSOR(a), AS_NUMBER(b), false);
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradScalarSub(AS_TENSOR(b), AS_NUMBER(a), true);
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else {
+        runtimeError("Operands must be numbers or tensors for -.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteMultiply(void) {
+    Value b = vm.stackTop[-1];
+    Value a = vm.stackTop[-2];
+
+    if (a.type == VAL_INT && b.type == VAL_INT) {
+        vm.stackTop--;
+        vm.stackTop[-1] = INT_VAL(a.as.integer * b.as.integer);
+        return true;
+    } else if (IS_INT(a) && IS_INT(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = INT_VAL(a.as.integer * b.as.integer);
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b));
+    } else if (IS_STRING(a) && IS_INT(b)) {
+        ObjString* str = AS_STRING(a);
+        int64_t count = AS_INT(b);
+        if (count <= 0) {
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(copyString("", 0));
+        } else {
+            int length = (int)(str->length * count);
+            char* chars = ALLOCATE(char, length + 1);
+            for (int64_t i = 0; i < count; i++) {
+                memcpy(chars + (i * str->length), str->chars, str->length);
+            }
+            chars[length] = '\0';
+            ObjString* result = takeDynamicString(chars, length);
+            vm.stackTop--;
+            vm.stackTop[-1] = OBJ_VAL(result);
+        }
+    } else if (IS_LIST(a) && IS_INT(b)) {
+        ObjList* list = AS_LIST(a);
+        int64_t count = AS_INT(b);
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        for (int64_t c = 0; c < count; c++) {
+            for (int i = 0; i < list->items.count; i++) {
+                listAppend(res, list->items.values[i]);
+            }
+        }
+        pop();
+        vm.stackTop -= 2;
+        *vm.stackTop++ = OBJ_VAL(res);
+    } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradMul(AS_TENSOR(a), AS_TENSOR(b));
+        if (res == NULL) return false;
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+        ObjTensor* res = autogradScalarMul(AS_TENSOR(a), AS_NUMBER(b));
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradScalarMul(AS_TENSOR(b), AS_NUMBER(a));
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else {
+        runtimeError("Operands must be numbers, strings, or tensors.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteDivide(void) {
+    Value b = vm.stackTop[-1];
+    Value a = vm.stackTop[-2];
+
+    if (IS_NUMBER(b) && AS_NUMBER(b) == 0) {
+        runtimeError("ZeroDivisionError: division by zero");
+        return false;
+    }
+
+    if (IS_INT(a) && IS_INT(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = FLOAT_VAL((double)AS_INT(a) / (double)AS_INT(b));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        vm.stackTop--;
+        vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) / AS_NUMBER(b));
+    } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradDiv(AS_TENSOR(a), AS_TENSOR(b));
+        if (res == NULL) return false;
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
+        ObjTensor* res = autogradScalarDiv(AS_TENSOR(a), AS_NUMBER(b), false);
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+    } else {
+        runtimeError("Operands must be numbers or tensors for /.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteModulo(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        if (AS_INT(b) == 0) {
+            runtimeError("ZeroDivisionError: modulo by zero");
+            return false;
+        }
+        push(INT_VAL(AS_INT(a) % AS_INT(b)));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        if (AS_NUMBER(b) == 0) {
+            runtimeError("ZeroDivisionError: modulo by zero");
+            return false;
+        }
+        push(FLOAT_VAL(fmod(AS_NUMBER(a), AS_NUMBER(b))));
+    } else {
+        runtimeError("Operands must be numbers for %%.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecutePower(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b) && AS_INT(b) >= 0) {
+        int64_t base = AS_INT(a);
+        int64_t exp = AS_INT(b);
+        int64_t res = 1;
+        while (exp > 0) {
+            if (exp % 2 == 1) res *= base;
+            base *= base;
+            exp /= 2;
+        }
+        push(INT_VAL(res));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        push(FLOAT_VAL(pow(AS_NUMBER(a), AS_NUMBER(b))));
+    } else {
+        runtimeError("Operands must be numbers for **.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteMatmul(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_TENSOR(a) && IS_TENSOR(b)) {
+        ObjTensor* res = autogradMatMul(AS_TENSOR(a), AS_TENSOR(b));
+        if (res == NULL) return false;
+        push(OBJ_VAL(res));
+    } else {
+        runtimeError("Operands for @ must be tensors.");
+        return false;
+    }
+    return true;
+}

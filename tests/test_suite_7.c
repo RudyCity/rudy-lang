@@ -1,0 +1,267 @@
+#include "rudy/common.h"
+#include "rudy/cli.h"
+#include "rudy/compiler.h"
+#include "rudy/format.h"
+#include "rudy/memory.h"
+#include "rudy/vm.h"
+#include "rudy/jit.h"
+#include "rudy/object.h"
+#include "rudy/repl.h"
+#include "rudy/autograd.h"
+#include "rudy/nn.h"
+#include "rudy/nn_extra.h"
+#include "test_suites.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
+
+void testPythonCliFlags(void) {
+    printf("Running complete Python CLI flags and options test...\n");
+
+    /* 1. Test initCliOptions */
+    RudyCliOptions opts;
+    initCliOptions(&opts);
+    if (opts.optimize != 0 || opts.dontWriteBytecode != false || opts.interactive != false) {
+        printf("initCliOptions failed default checks\n");
+        exit(1);
+    }
+
+    /* 2. Test single flags parsing */
+    const char* args1[] = {"rudy", "-b", "-B", "-d", "-E", "-i", "-q", "-s", "-S", "-u", "-v", "-x", "-O", "-OO"};
+    int r1 = parseCliOptions((int)(sizeof(args1) / sizeof(args1[0])), args1, &opts);
+    if (r1 != 0 || !opts.dontWriteBytecode || !opts.ignoreEnvironment || !opts.interactive ||
+        !opts.quiet || !opts.noUserSite || !opts.noSite || !opts.unbuffered ||
+        opts.verbose != 1 || !opts.skipFirstLine || !opts.debug || opts.optimize != 2) {
+        printf("Single flags parsing failed\n");
+        exit(1);
+    }
+
+    /* 3. Test bundled flags parsing (-uB, -Oq, -iv, -bb) */
+    initCliOptions(&opts);
+    const char* args2[] = {"rudy", "-uB", "-Oq", "-iv", "-bb"};
+    int r2 = parseCliOptions((int)(sizeof(args2) / sizeof(args2[0])), args2, &opts);
+    if (r2 != 0 || !opts.unbuffered || !opts.dontWriteBytecode || opts.optimize != 1 ||
+        !opts.quiet || !opts.interactive || opts.verbose != 1 || opts.bytesWarning != 2) {
+        printf("Bundled flags parsing failed\n");
+        exit(1);
+    }
+
+    /* 4. Test argument options (-c, -m, -W, -X) */
+    initCliOptions(&opts);
+    const char* args3[] = {"rudy", "-W", "ignore", "-X", "dev", "-X", "utf8", "-X", "showrefcount", "-c", "print(100)", "arg1", "arg2"};
+    int r3 = parseCliOptions((int)(sizeof(args3) / sizeof(args3[0])), args3, &opts);
+    if (r3 != 0 || opts.warnOptionCount != 1 || strcmp(opts.warnOptions[0], "ignore") != 0 ||
+        !opts.xDev || !opts.xUtf8 || !opts.xShowRefCount ||
+        opts.commandStr == NULL || strcmp(opts.commandStr, "print(100)") != 0 ||
+        opts.scriptArgc != 3 || strcmp(opts.scriptArgv[0], "-c") != 0 ||
+        strcmp(opts.scriptArgv[1], "arg1") != 0 || strcmp(opts.scriptArgv[2], "arg2") != 0) {
+        printf("Argument options parsing failed\n");
+        exit(1);
+    }
+
+    /* 5. Test -m module execution args */
+    initCliOptions(&opts);
+    const char* args4[] = {"rudy", "-m", "http.server", "8080"};
+    int r4 = parseCliOptions((int)(sizeof(args4) / sizeof(args4[0])), args4, &opts);
+    if (r4 != 0 || opts.moduleName == NULL || strcmp(opts.moduleName, "http.server") != 0 ||
+        opts.scriptArgc != 2 || strcmp(opts.scriptArgv[1], "8080") != 0) {
+        printf("-m parsing failed\n");
+        exit(1);
+    }
+
+    /* 6. Test stdin '-' and positional script args */
+    initCliOptions(&opts);
+    const char* args5[] = {"rudy", "-", "alpha", "beta"};
+    int r5 = parseCliOptions((int)(sizeof(args5) / sizeof(args5[0])), args5, &opts);
+    if (r5 != 0 || !opts.readStdin || opts.scriptArgc != 3 || strcmp(opts.scriptArgv[0], "-") != 0 ||
+        strcmp(opts.scriptArgv[1], "alpha") != 0) {
+        printf("Stdin flag parsing failed\n");
+        exit(1);
+    }
+
+    /* 7. Test sys module setup with sys.argv, sys.flags, sys.path, sys.warnoptions, sys.dont_write_bytecode, sys.version_info */
+    initVM();
+    initCliOptions(&opts);
+    const char* runArgs[] = {"rudy", "-O", "-B", "-W", "default", "test_app.rdy", "hello", "world"};
+    parseCliOptions((int)(sizeof(runArgs) / sizeof(runArgs[0])), runArgs, &opts);
+    setupSysModule(&opts);
+
+    const char* code =
+        "import sys\n"
+        "if sys.argv[0] != 'test_app.rdy': raise 'argv[0] mismatch'\n"
+        "if sys.argv[1] != 'hello': raise 'argv[1] mismatch'\n"
+        "if sys.argv[2] != 'world': raise 'argv[2] mismatch'\n"
+        "if len(sys.argv) != 3: raise 'len(argv) mismatch'\n"
+        "if sys.flags['optimize'] != 1: raise 'optimize flag mismatch'\n"
+        "if sys.flags['dont_write_bytecode'] != 1: raise 'dont_write_bytecode flag mismatch'\n"
+        "if sys.dont_write_bytecode != True: raise 'dont_write_bytecode mismatch'\n"
+        "if len(sys.warnoptions) != 1: raise 'warnoptions mismatch'\n"
+        "if sys.warnoptions[0] != 'default': raise 'warnoptions[0] mismatch'\n"
+        "if sys.version_info[0] != 7: raise 'version_info mismatch'\n"
+        "if sys.implementation['name'] != 'rudy': raise 'impl name mismatch'\n"
+        "if __debug__ != False: raise '__debug__ mismatch'\n"
+        "if __name__ != '__main__': raise '__name__ mismatch'\n";
+
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("sys module Python CLI verification failed with error %d\n", res);
+        exit(1);
+    }
+    freeVM();
+
+    /* 8. Test executeCli with inline -c execution */
+    initVM();
+    initCliOptions(&opts);
+    const char* cArgs[] = {"rudy", "-c", "import sys\nres = 10 * 4\nif res != 40: raise 'failed'"};
+    parseCliOptions((int)(sizeof(cArgs) / sizeof(cArgs[0])), cArgs, &opts);
+    int exitCode = executeCli(&opts);
+    if (exitCode != 0) {
+        printf("executeCli -c failed with exit code %d\n", exitCode);
+        exit(1);
+    }
+    freeVM();
+
+    printf("Passed!\n\n");
+}
+
+
+void testDatabaseSuite(void) {
+    printf("Running SQL & NoSQL Database Engine Suite (PostgreSQL, MySQL, Redis, MongoDB, Cassandra, Neo4j) test...\n");
+    const char* code =
+        "import postgres\n"
+        "import pg\n"
+        "import mysql\n"
+        "import redis\n"
+        "import mongo\n"
+        "import cassandra\n"
+        "import neo4j\n"
+        "\n"
+        "# 1. PostgreSQL\n"
+        "pg_conn = postgres.connect('postgresql://localhost:5432/appdb')\n"
+        "pg_res = pg_conn.execute('SELECT * FROM cluster_nodes')\n"
+        "print('Postgres Dialect:', pg_conn['dialect'])\n"
+        "print('Postgres Rows:', len(pg_res['rows']))\n"
+        "\n"
+        "# 2. MySQL\n"
+        "my_conn = mysql.connect('mysql://localhost:3306/shop')\n"
+        "my_res = my_conn.query('SELECT * FROM accounts')\n"
+        "print('MySQL Engine:', my_conn['engine'])\n"
+        "\n"
+        "# 3. Redis NoSQL\n"
+        "r = redis.Redis()\n"
+        "r.set('rudy_key', 'blazing_fast_c11', 3600)\n"
+        "val = r.get('rudy_key')\n"
+        "print('Redis Retrieved:', val)\n"
+        "info = r.info()\n"
+        "print('Redis Engine:', info['engine'])\n"
+        "\n"
+        "# 4. MongoDB Document Store\n"
+        "client = mongo.MongoClient()\n"
+        "db = client.get_database('main_db')\n"
+        "col = db.get_collection('users')\n"
+        "docs = col.find()\n"
+        "print('Mongo Docs Count:', len(docs))\n"
+        "\n"
+        "# 5. Cassandra CQL\n"
+        "cass = cassandra.connect()\n"
+        "cql_res = cass.execute_cql('SELECT * FROM events')\n"
+        "print('Cassandra Status:', cql_res['status'])\n"
+        "\n"
+        "# 6. Neo4j Graph Database\n"
+        "graph = neo4j.connect()\n"
+        "cypher_res = graph.run_cypher('MATCH (n) RETURN n')\n"
+        "print('Neo4j Status:', cypher_res['status'])\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Database Test Suite failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+
+void testLlmAndRagSuite(void) {
+    printf("Running Native LLM Inference & RAG AI Pipeline (llm, rag, ai) test...\n");
+    const char* code =
+        "import llm\n"
+        "import rag\n"
+        "import ai\n"
+        "\n"
+        "# 1. LLM Chat\n"
+        "chat_res = llm.chat('Jelaskan keunggulan Rudy dibanding Node.js')\n"
+        "print('LLM Model:', chat_res['model'])\n"
+        "print('Tokens:', chat_res['tokens_generated'])\n"
+        "\n"
+        "# 2. Vector Embedding\n"
+        "vec = llm.embed('Rudy ANSI C11 Virtual Machine')\n"
+        "print('Vector Dim:', len(vec))\n"
+        "\n"
+        "# 3. Models list\n"
+        "models = llm.models()\n"
+        "print('Models count > 0:', len(models) > 0)\n"
+        "\n"
+        "# 4. RAG Search & Question Answering\n"
+        "hits = rag.search('memory architecture')\n"
+        "print('RAG Hits Count:', len(hits))\n"
+        "ans = rag.ask('Bagaimana garbage collector bekerja?')\n"
+        "print('RAG Sources:', ans['sources_count'])\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("LLM & RAG Test Suite failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+
+void testMustHaveEcosystemSuite(void) {
+    printf("Running Must-Have Ecosystem Suite (Pkg, Web, LSP, SSL, PM)...\n");
+    const char* code =
+        "import pkg\n"
+        "import web\n"
+        "import lsp\n"
+        "import ssl\n"
+        "\n"
+        "# 1. Package Manager\n"
+        "print('Pkg module loaded:', pkg.version)\n"
+        "\n"
+        "# 2. Web Framework\n"
+        "app = web.App()\n"
+        "res_json = web.json({'status': 'ok', 'count': 42})\n"
+        "res_html = web.html('<h1>Rudy Web Framework</h1>')\n"
+        "cors_mw = web.cors()\n"
+        "log_mw = web.logger()\n"
+        "print('Web App Port:', app['port'])\n"
+        "print('Web JSON Type:', res_json['type'])\n"
+        "print('Web CORS Enabled:', cors_mw['enabled'])\n"
+        "\n"
+        "# 3. Language Server Protocol (LSP)\n"
+        "valid_code = lsp.check('def hello():\\n    return 42\\n')\n"
+        "print('LSP Syntax Check Valid:', valid_code)\n"
+        "\n"
+        "# 4. SSL & TLS\n"
+        "print('SSL Available:', ssl.is_available())\n"
+        "cert = ssl.create_cert('rudy.dev')\n"
+        "print('SSL Cert Domain:', cert['domain'])\n"
+        "print('SSL Cert TLS:', cert['tls_version'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Must-Have Ecosystem Suite failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+

@@ -217,7 +217,7 @@ static void blackenObject(Obj* object) {
         case OBJ_RECORD: {
             ObjRecord* rec = (ObjRecord*)object;
             markObject((Obj*)rec->def);
-            for (int i = 0; i < rec->def->fieldCount; i++) {
+            for (int i = 0; i < rec->fieldCount; i++) {
                 markValue(rec->fields[i]);
             }
             break;
@@ -476,7 +476,7 @@ static void freeObject(Obj* object) {
         }
         case OBJ_RECORD: {
             ObjRecord* rec = (ObjRecord*)object;
-            FREE_ARRAY(Value, rec->fields, rec->def->fieldCount);
+            FREE_ARRAY(Value, rec->fields, rec->fieldCount);
             FREE(ObjRecord, object);
             break;
         }

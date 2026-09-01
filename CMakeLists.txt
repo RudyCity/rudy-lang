@@ -71,24 +71,65 @@ set(RUDY_CORE_SOURCES
     src/value.c
     src/table.c
     src/object.c
+    src/object_core.c
+    src/object_tensor.c
+    src/object_print.c
     src/lexer.c
     src/compiler.c
+    src/compiler_core.c
+    src/compiler_expr.c
+    src/compiler_decl.c
+    src/compiler_stmt.c
     src/vm.c
+    src/vm_core.c
+    src/vm_call.c
+    src/vm_ops_arith.c
+    src/vm_ops_collections.c
+    src/vm_ops_oop.c
+    src/vm_ops_import.c
     src/jit.c
     src/gpu.c
     src/builtin.c
+    src/builtin_core.c
+    src/builtin_math.c
+    src/builtin_json.c
+    src/builtin_os_sys.c
+    src/builtin_tensor_gpu.c
+    src/builtin_net.c
+    src/builtin_ffi.c
+    src/builtin_crypto.c
+    src/builtin_sqlite.c
+    src/builtin_text.c
+    src/builtin_concurrency.c
+    src/builtin_bridges.c
+    src/builtin_polyglot.c
+    src/builtin_stdlib_sys.c
+    src/builtin_stdlib_data.c
+    src/builtin_methods.c
+    src/builtin_methods_str.c
+    src/builtin_methods_list.c
+    src/builtin_methods_dict.c
+    src/builtin_methods_tensor.c
+    src/builtin_methods_io_db.c
+    src/builtin_methods_concurrency.c
+    src/builtin_methods_extra.c
     src/cli.c
     src/format.c
     src/repl.c
     src/js_engine.c
     src/v8_engine.c
     src/quickjs_bridge.c
+    src/quickjs_bridge_core.c
+    src/quickjs_bridge_node.c
+    src/quickjs_bridge_eval.c
     src/node_compat.c
     src/flutter_engine.c
     src/bun_bridge.c
     src/wasm_engine.c
     src/orm.c
     src/autograd.c
+    src/autograd_ops.c
+    src/autograd_engine.c
     src/nn.c
     src/gguf.c
     src/mobile.c
@@ -137,6 +178,13 @@ add_executable(rudy ${RUDY_CORE_SOURCES} src/main.c)
 add_executable(rudy_test
     ${RUDY_CORE_SOURCES}
     tests/test_runner.c
+    tests/test_suite_1.c
+    tests/test_suite_2.c
+    tests/test_suite_3.c
+    tests/test_suite_4.c
+    tests/test_suite_5.c
+    tests/test_suite_6.c
+    tests/test_suite_7.c
     tests/test_version_sync.c)
 
 if(WIN32)

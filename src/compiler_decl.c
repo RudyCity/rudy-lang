@@ -1,0 +1,279 @@
+#include "rudy/compiler_internal.h"
+
+void block(void) {
+    if (match(TOKEN_NEWLINE)) {
+        consume(TOKEN_INDENT, "Expected indented block after ':'.");
+        while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
+            declaration();
+        }
+        consume(TOKEN_DEDENT, "Expected unindent after block.");
+    } else {
+        statement();
+    }
+}
+
+void function(FunctionType type) {
+    Compiler compiler;
+    initCompiler(&compiler, type);
+    beginScope();
+
+    consume(TOKEN_LPAREN, "Expected '(' after function name.");
+    if (!check(TOKEN_RPAREN)) {
+        bool isFirst = true;
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected parameter name.");
+            Token paramName = parser.previous;
+
+            // Optional type hint: param: type or param: list[int]
+            if (match(TOKEN_COLON)) {
+                consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
+                if (match(TOKEN_LBRACKET)) {
+                    while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                        advance();
+                    }
+                    consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
+                }
+            }
+
+            if (isFirst && (type == TYPE_METHOD || type == TYPE_INITIALIZER)) {
+                current->locals[0].name = paramName;
+                isFirst = false;
+                continue;
+            }
+            isFirst = false;
+
+            current->function->arity++;
+            if (current->function->arity > 255) {
+                errorAtCurrent("Can't have more than 255 parameters.");
+            }
+            declareVariable(&paramName);
+            markInitialized();
+        } while (match(TOKEN_COMMA));
+    }
+    consume(TOKEN_RPAREN, "Expected ')' after parameters.");
+
+    // Optional return type annotation: -> int or -> list[str]
+    if (match(TOKEN_ARROW)) {
+        consume(TOKEN_IDENTIFIER, "Expected return type after '->'.");
+        if (match(TOKEN_LBRACKET)) {
+            while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                advance();
+            }
+            consume(TOKEN_RBRACKET, "Expected ']' after generic return type.");
+        }
+    }
+
+    consume(TOKEN_COLON, "Expected ':' before function body.");
+
+    block();
+
+    ObjFunction* function = endCompiler();
+    emitBytes(OP_CLOSURE, makeConstant(OBJ_VAL(function)));
+
+    for (int i = 0; i < function->upvalueCount; i++) {
+        emitByte(compiler.upvalues[i].isLocal ? 1 : 0);
+        emitByte(compiler.upvalues[i].index);
+    }
+}
+
+void method(void) {
+    consume(TOKEN_IDENTIFIER, "Expected method name.");
+    uint8_t constant = identifierConstant(&parser.previous);
+
+    FunctionType type = TYPE_METHOD;
+    if (parser.previous.length == 8 && memcmp(parser.previous.start, "__init__", 8) == 0) {
+        type = TYPE_INITIALIZER;
+    }
+
+    function(type);
+    emitBytes(OP_METHOD, constant);
+}
+
+void classDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected class name.");
+    Token className = parser.previous;
+    uint8_t nameConstant = identifierConstant(&className);
+    declareVariable(&className);
+
+    emitBytes(OP_CLASS, nameConstant);
+    if (current->scopeDepth > 0) {
+        markInitialized();
+    } else {
+        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+        namedVariable(className, false);
+    }
+
+    ClassCompiler classCompiler;
+    classCompiler.hasSuperclass = false;
+    classCompiler.enclosing = currentClass;
+    currentClass = &classCompiler;
+
+    // Inheritance: class Dog(Animal):
+    if (match(TOKEN_LPAREN)) {
+        consume(TOKEN_IDENTIFIER, "Expected superclass name.");
+        variable(false);
+
+        if (identifiersEqual(&className, &parser.previous)) {
+            error("A class can't inherit from itself.");
+        }
+
+        beginScope();
+        addLocal((Token){.start = "super", .length = 5});
+        markInitialized();
+
+        namedVariable(className, false);
+        emitByte(OP_INHERIT);
+        classCompiler.hasSuperclass = true;
+
+        consume(TOKEN_RPAREN, "Expected ')' after superclass.");
+    }
+
+    namedVariable(className, false);
+    consume(TOKEN_COLON, "Expected ':' after class declaration.");
+
+    // Class body block
+    if (match(TOKEN_NEWLINE)) {
+        consume(TOKEN_INDENT, "Expected indented block for class body.");
+        while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
+            if (match(TOKEN_DEF)) {
+                method();
+            } else if (match(TOKEN_PASS)) {
+                match(TOKEN_NEWLINE);
+            } else {
+                error("Only method definitions are allowed in class body.");
+                break;
+            }
+        }
+        consume(TOKEN_DEDENT, "Expected unindent after class body.");
+    } else {
+        if (match(TOKEN_PASS)) {
+            // Empty class
+        } else {
+            error("Expected class body.");
+        }
+    }
+
+    emitByte(OP_POP); // Pop the top Dog
+
+    if (classCompiler.hasSuperclass) {
+        endScope();
+    }
+
+    emitByte(OP_POP); // Pop the original Dog
+
+    currentClass = currentClass->enclosing;
+}
+
+void defDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected function name.");
+    Token funcName = parser.previous;
+
+    uint8_t global = 0;
+    bool isLocal = false;
+    parseVariable(&funcName, &global, &isLocal);
+
+    if (isLocal) {
+        markInitialized();
+    }
+
+    function(TYPE_FUNCTION);
+
+    if (!isLocal) {
+        emitBytes(OP_DEFINE_GLOBAL, global);
+    }
+}
+
+void recordDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected record name.");
+    Token recordName = parser.previous;
+    uint8_t nameConstant = identifierConstant(&recordName);
+    declareVariable(&recordName);
+
+    consume(TOKEN_LPAREN, "Expected '(' after record name.");
+
+    int fieldCount = 0;
+    uint8_t fieldConstants[256];
+
+    if (!check(TOKEN_RPAREN)) {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected field name.");
+            Token fieldTok = parser.previous;
+            if (fieldCount >= 255) {
+                error("Cannot have more than 255 fields in a record.");
+            }
+            // Optional type hint on record field: x: int
+            if (match(TOKEN_COLON)) {
+                consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
+                if (match(TOKEN_LBRACKET)) {
+                    while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                        advance();
+                    }
+                    consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
+                }
+            }
+            fieldConstants[fieldCount++] = identifierConstant(&fieldTok);
+        } while (match(TOKEN_COMMA));
+    }
+    consume(TOKEN_RPAREN, "Expected ')' after record fields.");
+    if (match(TOKEN_NEWLINE)) {}
+
+    emitBytes(OP_RECORD_DEF, nameConstant);
+    emitByte((uint8_t)fieldCount);
+    for (int i = 0; i < fieldCount; i++) {
+        emitByte(fieldConstants[i]);
+    }
+
+    if (current->scopeDepth > 0) {
+        markInitialized();
+    } else {
+        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+    }
+}
+
+void enumDeclaration(void) {
+    consume(TOKEN_IDENTIFIER, "Expected enum name.");
+    Token enumName = parser.previous;
+    uint8_t nameConstant = identifierConstant(&enumName);
+    declareVariable(&enumName);
+
+    consume(TOKEN_COLON, "Expected ':' after enum name.");
+
+    int memberCount = 0;
+    uint8_t memberConstants[256];
+
+    if (match(TOKEN_NEWLINE)) {
+        consume(TOKEN_INDENT, "Expected indented block for enum body.");
+        while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
+            consume(TOKEN_IDENTIFIER, "Expected enum member name.");
+            if (memberCount >= 255) {
+                error("Cannot have more than 255 members in an enum.");
+            }
+            memberConstants[memberCount++] = identifierConstant(&parser.previous);
+            match(TOKEN_COMMA);
+            while (match(TOKEN_NEWLINE));
+        }
+        consume(TOKEN_DEDENT, "Expected unindent after enum body.");
+    } else {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected enum member name.");
+            if (memberCount >= 255) {
+                error("Cannot have more than 255 members in an enum.");
+            }
+            memberConstants[memberCount++] = identifierConstant(&parser.previous);
+        } while (match(TOKEN_COMMA));
+        if (match(TOKEN_NEWLINE)) {}
+    }
+
+    emitBytes(OP_ENUM_DEF, nameConstant);
+    emitByte((uint8_t)memberCount);
+    for (int i = 0; i < memberCount; i++) {
+        emitByte(memberConstants[i]);
+    }
+
+    if (current->scopeDepth > 0) {
+        markInitialized();
+    } else {
+        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+    }
+}
+

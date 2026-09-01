@@ -5,6 +5,23 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.55.0] - 2026-09-01
+
+### Changed
+- **Full Modular Architecture Refactor (1,000 LOC Ceiling Enforcement)**:
+  - Decomposed all monolithic C files exceeding 1,000 lines into clean, domain-separated submodules across the runtime, compiler, VM, and test suites in compliance with `AGENTS.md`:
+    - `src/builtin.c` (7,637 LOC) → 22 submodules (`builtin_core.c`, `builtin_math.c`, `builtin_json.c`, `builtin_os_sys.c`, `builtin_tensor_gpu.c`, `builtin_net.c`, `builtin_ffi.c`, `builtin_crypto.c`, `builtin_sqlite.c`, `builtin_text.c`, `builtin_concurrency.c`, `builtin_bridges.c`, `builtin_polyglot.c`, `builtin_stdlib_sys.c`, `builtin_stdlib_data.c`, `builtin_methods.c`, `builtin_methods_str.c`, `builtin_methods_list.c`, `builtin_methods_dict.c`, `builtin_methods_tensor.c`, `builtin_methods_io_db.c`, `builtin_methods_concurrency.c`, `builtin_methods_extra.c`, and coordinator `builtin.c`).
+    - `src/compiler.c` (2,464 LOC) → 5 submodules (`compiler_core.c`, `compiler_expr.c`, `compiler_decl.c`, `compiler_stmt.c`, `compiler.c`).
+    - `src/vm.c` (2,219 LOC) → 7 submodules (`vm_core.c`, `vm_call.c`, `vm_ops_arith.c`, `vm_ops_collections.c`, `vm_ops_oop.c`, `vm_ops_import.c`, `vm.c`).
+    - `src/object.c` (1,554 LOC) → 4 submodules (`object_core.c`, `object_tensor.c`, `object_print.c`, `object.c`).
+    - `src/quickjs_bridge.c` (1,096 LOC) → 4 submodules (`quickjs_bridge_core.c`, `quickjs_bridge_node.c`, `quickjs_bridge_eval.c`, `quickjs_bridge.c`).
+    - `src/autograd.c` (1,050 LOC) → 3 submodules (`autograd_ops.c`, `autograd_engine.c`, `autograd.c`).
+    - `tests/test_runner.c` (4,171 LOC) → 8 test suite units (`test_suite_1.c` through `test_suite_7.c`, `test_runner.c`).
+  - Added internal headers `include/rudy/builtin_internal.h`, `include/rudy/compiler_internal.h`, `include/rudy/vm_internal.h`, `include/rudy/quickjs_internal.h`, and `tests/test_suites.h`.
+  - Enforced exact type equality in constant pool deduplication (`addConstant` in `src/chunk.c`).
+  - Corrected loop body lexical block scoping in `src/compiler_stmt.c` and 3-operand slice parameter emission in `src/compiler_expr.c`.
+  - Cleaned up root directory temporary files and verified 100% test pass rate across all 152 test suites.
+
 ## [7.54.3] - 2026-09-01
 
 ### Fixed

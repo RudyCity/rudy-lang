@@ -34,9 +34,21 @@ void writeChunk(Chunk* chunk, uint8_t byte, int line) {
     chunk->count++;
 }
 
+static bool valuesExactEqual(Value a, Value b) {
+    if (a.type != b.type) return false;
+    switch (a.type) {
+        case VAL_NONE: return true;
+        case VAL_BOOL: return AS_BOOL(a) == AS_BOOL(b);
+        case VAL_INT: return AS_INT(a) == AS_INT(b);
+        case VAL_FLOAT: return AS_FLOAT(a) == AS_FLOAT(b);
+        case VAL_OBJ: return valuesEqual(a, b);
+    }
+    return false;
+}
+
 int addConstant(Chunk* chunk, Value value) {
     for (int i = 0; i < chunk->constants.count; i++) {
-        if (valuesEqual(chunk->constants.values[i], value)) {
+        if (valuesExactEqual(chunk->constants.values[i], value)) {
             return i;
         }
     }

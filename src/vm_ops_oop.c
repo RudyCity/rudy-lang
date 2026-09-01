@@ -1,0 +1,158 @@
+#include "rudy/vm_internal.h"
+
+
+bool vmExecuteGetProperty(ObjString* name) {
+    Value receiver = peek(0);
+
+    if (IS_INSTANCE(receiver)) {
+        ObjInstance* instance = AS_INSTANCE(receiver);
+        if (instance->lastFieldName == name) {
+            pop();
+            push(instance->lastFieldValue);
+            return true;
+        }
+        if (instance->fields.count > 0) {
+            Value value;
+            if (tableGet(&instance->fields, name, &value)) {
+                instance->lastFieldName = name;
+                instance->lastFieldValue = value;
+                pop();
+                push(value);
+                return true;
+            }
+        }
+        if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name) {
+            Value cachedMethod;
+            if (tableGet(&instance->klass->methods, name, &cachedMethod)) {
+                pop();
+                ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(cachedMethod));
+                push(OBJ_VAL(bound));
+                return true;
+            }
+        }
+        for (int pi = 0; pi < PIC_CAPACITY; pi++) {
+            if (vm.picTable[pi].klass == instance->klass && vm.picTable[pi].name == name) {
+                pop();
+                ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(vm.picTable[pi].value));
+                push(OBJ_VAL(bound));
+                return true;
+            }
+        }
+        Value value;
+        if (tableGet(&instance->klass->methods, name, &value)) {
+            vm.lastGetPropClass = instance->klass;
+            vm.lastGetPropName = name;
+            vm.lastGetPropValue = value;
+            vm.picTable[vm.picHead].klass = instance->klass;
+            vm.picTable[vm.picHead].name = name;
+            vm.picTable[vm.picHead].value = value;
+            vm.picHead = (vm.picHead + 1) % PIC_CAPACITY;
+
+            pop();
+            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(value));
+            push(OBJ_VAL(bound));
+            return true;
+        }
+        runtimeError("Undefined property '%s'.", name->chars);
+        return false;
+    } else if (IS_RECORD(receiver)) {
+        ObjRecord* rec = AS_RECORD(receiver);
+        for (int i = 0; i < rec->def->fieldCount; i++) {
+            if (rec->def->fieldNames[i] == name) {
+                pop();
+                push(rec->fields[i]);
+                return true;
+            }
+        }
+        runtimeError("Undefined record field '%s'.", name->chars);
+        return false;
+    } else if (IS_MODULE(receiver)) {
+        ObjModule* module = AS_MODULE(receiver);
+        Value value;
+        if (tableGet(&module->globals, name, &value)) {
+            pop();
+            push(value);
+            return true;
+        }
+        runtimeError("Module has no attribute '%s'.", name->chars);
+        return false;
+    } else if (IS_ENUM(receiver)) {
+        ObjEnum* ed = AS_ENUM(receiver);
+        Value val;
+        if (tableGet(&ed->values, name, &val)) {
+            pop();
+            push(val);
+            return true;
+        }
+        runtimeError("Enum '%s' has no member '%s'.", ed->name->chars, name->chars);
+        return false;
+    }
+
+    Value result;
+    if (callObjectMethod(receiver, name, 0, NULL, &result)) {
+        pop();
+        push(result);
+        return true;
+    }
+    return false;
+}
+
+bool vmExecuteSetProperty(ObjString* name) {
+    Value receiver = peek(1);
+    if (IS_INSTANCE(receiver)) {
+        ObjInstance* instance = AS_INSTANCE(receiver);
+        tableSet(&instance->fields, name, peek(0));
+        instance->lastFieldName = name;
+        instance->lastFieldValue = peek(0);
+        Value value = pop();
+        pop();
+        push(value);
+        return true;
+    } else if (IS_RECORD(receiver)) {
+        ObjRecord* rec = AS_RECORD(receiver);
+        for (int i = 0; i < rec->def->fieldCount; i++) {
+            if (rec->def->fieldNames[i] == name) {
+                rec->fields[i] = peek(0);
+                Value value = pop();
+                pop();
+                push(value);
+                return true;
+            }
+        }
+        runtimeError("Undefined record field '%s'.", name->chars);
+        return false;
+    }
+    runtimeError("Only instances have fields.");
+    return false;
+}
+
+bool vmExecuteSafeGetProperty(ObjString* name) {
+    Value receiver = peek(0);
+    if (IS_NONE(receiver)) {
+        return true;
+    }
+    return vmExecuteGetProperty(name);
+}
+
+bool vmExecuteCallMethod(ObjString* name, int argCount) {
+    Value receiver = peek(argCount);
+    Value result;
+    if (callObjectMethod(receiver, name, argCount, vm.stackTop - argCount, &result)) {
+        vm.stackTop -= (argCount + 1);
+        push(result);
+        return true;
+    }
+    return false;
+}
+
+bool vmExecuteGetAttr(void) {
+    Value nameVal = pop();
+    Value receiver = pop();
+    if (!IS_STRING(nameVal)) {
+        runtimeError("getattr attribute name must be a string.");
+        return false;
+    }
+    ObjString* name = AS_STRING(nameVal);
+    push(receiver);
+    return vmExecuteGetProperty(name);
+}

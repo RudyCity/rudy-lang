@@ -1,0 +1,511 @@
+#include "rudy/builtin_internal.h"
+#include "rudy/nn_extra.h"
+
+bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+
+        Value tVal;
+        if (dictGet(dict, OBJ_VAL(copyString("type", 4)), &tVal) && IS_STRING(tVal)) {
+            const char* typeStr = AS_CSTRING(tVal);
+            if (strcmp(typeStr, "SGD") == 0 || strcmp(typeStr, "Adam") == 0 ||
+                strcmp(typeStr, "AdamW") == 0 || strcmp(typeStr, "RMSprop") == 0) {
+                if (strcmp(methodName, "step") == 0) {
+                    *outResult = optimStepNative(1, &receiver);
+                    return true;
+                }
+                if (strcmp(methodName, "zero_grad") == 0) {
+                    *outResult = optimZeroGradNative(1, &receiver);
+                    return true;
+                }
+            }
+            if (strcmp(typeStr, "StepLR") == 0 || strcmp(typeStr, "CosineAnnealingLR") == 0 ||
+                strcmp(typeStr, "LinearLR") == 0) {
+                if (strcmp(methodName, "step") == 0) {
+                    *outResult = schedulerStepNative(1, &receiver);
+                    return true;
+                }
+                if (strcmp(methodName, "get_last_lr") == 0) {
+                    *outResult = schedulerGetLastLRNative(1, &receiver);
+                    return true;
+                }
+            }
+            if (strcmp(typeStr, "Linear") == 0 || strcmp(typeStr, "Sequential") == 0 ||
+                strcmp(typeStr, "ReLU") == 0 || strcmp(typeStr, "Sigmoid") == 0 ||
+                strcmp(typeStr, "Tanh") == 0 || strcmp(typeStr, "GELU") == 0 ||
+                strcmp(typeStr, "Softmax") == 0 || strcmp(typeStr, "LeakyReLU") == 0 ||
+                strcmp(typeStr, "Dropout") == 0 || strcmp(typeStr, "Flatten") == 0 ||
+                strcmp(typeStr, "MSELoss") == 0 || strcmp(typeStr, "CrossEntropyLoss") == 0 ||
+                strcmp(typeStr, "BCELoss") == 0 || strcmp(typeStr, "L1Loss") == 0 ||
+                strcmp(typeStr, "Embedding") == 0 || strcmp(typeStr, "LayerNorm") == 0 ||
+                strcmp(typeStr, "RMSNorm") == 0 || strcmp(typeStr, "MultiheadAttention") == 0 ||
+                strcmp(typeStr, "Conv2d") == 0 || strcmp(typeStr, "MaxPool2d") == 0 ||
+                strcmp(typeStr, "AvgPool2d") == 0 || strcmp(typeStr, "LoRALinear") == 0 ||
+                strcmp(typeStr, "BitLinear") == 0 || strcmp(typeStr, "Module") == 0) {
+                if (strcmp(methodName, "forward") == 0) {
+                    *outResult = nnForwardDict(dict, argCount, args);
+                    return true;
+                }
+                if (strcmp(methodName, "zero_grad") == 0) {
+                    Value pVal;
+                    if (dictGet(dict, OBJ_VAL(copyString("parameters", 10)), &pVal) && IS_LIST(pVal)) {
+                        ObjList* pList = AS_LIST(pVal);
+                        for (int pi = 0; pi < pList->items.count; pi++) {
+                            if (IS_TENSOR(pList->items.values[pi])) {
+                                autogradZeroGrad(AS_TENSOR(pList->items.values[pi]));
+                            }
+                        }
+                    }
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+                if (strcmp(methodName, "parameters") == 0) {
+                    Value pVal;
+                    if (dictGet(dict, OBJ_VAL(copyString("parameters", 10)), &pVal)) {
+                        *outResult = pVal;
+                        return true;
+                    }
+                }
+                if (strcmp(methodName, "train") == 0 || strcmp(methodName, "eval") == 0) {
+                    dictSet(dict, OBJ_VAL(copyString("training", 8)), BOOL_VAL(strcmp(methodName, "train") == 0));
+                    *outResult = receiver;
+                    return true;
+                }
+            }
+        }
+
+        if (strcmp(methodName, "len") == 0) {
+            *outResult = INT_VAL(dict->count);
+            return true;
+        }
+
+        if (strcmp(methodName, "keys") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied) {
+                    listAppend(list, dict->entries[i].key);
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "values") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied) {
+                    listAppend(list, dict->entries[i].value);
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "get") == 0) {
+            Value typeVal;
+            if (dictGet(dict, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal)) {
+                const char* tStr = AS_CSTRING(typeVal);
+                if (strcmp(tStr, "Queue") == 0 || strcmp(tStr, "LifoQueue") == 0) {
+                    Value itemsVal;
+                    if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                        ObjList* list = AS_LIST(itemsVal);
+                        if (list->items.count == 0) {
+                            *outResult = NONE_VAL;
+                            return true;
+                        }
+                        if (strcmp(tStr, "LifoQueue") == 0) {
+                            Value item = list->items.values[list->items.count - 1];
+                            list->items.count--;
+                            *outResult = item;
+                        } else {
+                            Value item = list->items.values[0];
+                            for (int i = 0; i < list->items.count - 1; i++) {
+                                list->items.values[i] = list->items.values[i + 1];
+                            }
+                            list->items.count--;
+                            *outResult = item;
+                        }
+                        return true;
+                    }
+                }
+            }
+
+            if (argCount < 1) {
+                runtimeError("get() takes at least 1 argument.");
+                return false;
+            }
+            Value dataVal;
+            if (dictGet(dict, OBJ_VAL(copyString("data", 4)), &dataVal) && IS_DICT(dataVal)) {
+                Value innerVal;
+                if (dictGet(AS_DICT(dataVal), args[0], &innerVal)) {
+                    *outResult = innerVal;
+                    return true;
+                }
+            }
+            Value val;
+            if (dictGet(dict, args[0], &val)) {
+                *outResult = val;
+            } else {
+                *outResult = (argCount >= 2) ? args[1] : NONE_VAL;
+            }
+            return true;
+        }
+
+        if (strcmp(methodName, "set") == 0) {
+            if (argCount >= 2) {
+                Value dataVal;
+                if (dictGet(dict, OBJ_VAL(copyString("data", 4)), &dataVal) && IS_DICT(dataVal)) {
+                    dictSet(AS_DICT(dataVal), args[0], args[1]);
+                } else {
+                    dictSet(dict, args[0], args[1]);
+                }
+                *outResult = args[1];
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "delete") == 0) {
+            if (argCount >= 1) {
+                Value dataVal;
+                if (dictGet(dict, OBJ_VAL(copyString("data", 4)), &dataVal) && IS_DICT(dataVal)) {
+                    dictDelete(AS_DICT(dataVal), args[0]);
+                } else {
+                    dictDelete(dict, args[0]);
+                }
+                *outResult = BOOL_VAL(true);
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "count") == 0) {
+            Value dataVal;
+            if (dictGet(dict, OBJ_VAL(copyString("data", 4)), &dataVal) && IS_DICT(dataVal)) {
+                *outResult = INT_VAL(AS_DICT(dataVal)->count);
+            } else {
+                *outResult = INT_VAL(dict->count);
+            }
+            return true;
+        }
+
+        if (strcmp(methodName, "listen") == 0) {
+            int port = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 8080;
+            dictSet(dict, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+            dictSet(dict, OBJ_VAL(copyString("is_running", 10)), BOOL_VAL(true));
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_listening") == 0) {
+            Value isRunning;
+            if (dictGet(dict, OBJ_VAL(copyString("is_running", 10)), &isRunning)) {
+                *outResult = isRunning;
+            } else {
+                *outResult = BOOL_VAL(false);
+            }
+            return true;
+        }
+
+        if (strcmp(methodName, "post") == 0 || strcmp(methodName, "use") == 0) {
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "add") == 0) {
+            if (argCount >= 1) {
+                Value elemVal;
+                if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                    dictSet(AS_DICT(elemVal), args[0], BOOL_VAL(true));
+                } else {
+                    dictSet(dict, args[0], BOOL_VAL(true));
+                }
+                *outResult = receiver;
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "union") == 0) {
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            ObjDict* resElem = newDict();
+            push(OBJ_VAL(resElem));
+            dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
+
+            Value elem1;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elem1) && IS_DICT(elem1)) {
+                ObjDict* d1 = AS_DICT(elem1);
+                for (int i = 0; i < d1->capacity; i++) {
+                    if (d1->entries[i].isOccupied) dictSet(resElem, d1->entries[i].key, BOOL_VAL(true));
+                }
+            }
+            if (argCount >= 1 && IS_DICT(args[0])) {
+                ObjDict* other = AS_DICT(args[0]);
+                Value elem2;
+                if (dictGet(other, OBJ_VAL(copyString("elements", 8)), &elem2) && IS_DICT(elem2)) {
+                    ObjDict* d2 = AS_DICT(elem2);
+                    for (int i = 0; i < d2->capacity; i++) {
+                        if (d2->entries[i].isOccupied) dictSet(resElem, d2->entries[i].key, BOOL_VAL(true));
+                    }
+                }
+            }
+            pop();
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "intersection") == 0) {
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            ObjDict* resElem = newDict();
+            push(OBJ_VAL(resElem));
+            dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
+
+            Value elem1;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elem1) && IS_DICT(elem1)) {
+                ObjDict* d1 = AS_DICT(elem1);
+                if (argCount >= 1 && IS_DICT(args[0])) {
+                    ObjDict* other = AS_DICT(args[0]);
+                    Value elem2;
+                    if (dictGet(other, OBJ_VAL(copyString("elements", 8)), &elem2) && IS_DICT(elem2)) {
+                        ObjDict* d2 = AS_DICT(elem2);
+                        for (int i = 0; i < d1->capacity; i++) {
+                            if (d1->entries[i].isOccupied) {
+                                Value dummy;
+                                if (dictGet(d2, d1->entries[i].key, &dummy)) {
+                                    dictSet(resElem, d1->entries[i].key, BOOL_VAL(true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pop();
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "difference") == 0) {
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
+            ObjDict* resElem = newDict();
+            push(OBJ_VAL(resElem));
+            dictSet(res, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(resElem));
+
+            Value elem1;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elem1) && IS_DICT(elem1)) {
+                ObjDict* d1 = AS_DICT(elem1);
+                if (argCount >= 1 && IS_DICT(args[0])) {
+                    ObjDict* other = AS_DICT(args[0]);
+                    Value elem2;
+                    if (dictGet(other, OBJ_VAL(copyString("elements", 8)), &elem2) && IS_DICT(elem2)) {
+                        ObjDict* d2 = AS_DICT(elem2);
+                        for (int i = 0; i < d1->capacity; i++) {
+                            if (d1->entries[i].isOccupied) {
+                                Value dummy;
+                                if (!dictGet(d2, d1->entries[i].key, &dummy)) {
+                                    dictSet(resElem, d1->entries[i].key, BOOL_VAL(true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pop();
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "to_list") == 0 || strcmp(methodName, "items") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            Value elemVal;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                ObjDict* elemDict = AS_DICT(elemVal);
+                for (int i = 0; i < elemDict->capacity; i++) {
+                    if (elemDict->entries[i].isOccupied) {
+                        listAppend(list, elemDict->entries[i].key);
+                    }
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        // Path methods
+        if (strcmp(methodName, "name") == 0) {
+            Value pathVal;
+            if (dictGet(dict, OBJ_VAL(copyString("path", 4)), &pathVal) && IS_STRING(pathVal)) {
+                const char* p = AS_CSTRING(pathVal);
+                const char* slash = strrchr(p, '/');
+                if (slash == NULL) slash = strrchr(p, '\\');
+                const char* fn = (slash != NULL) ? slash + 1 : p;
+                *outResult = OBJ_VAL(copyString(fn, (int)strlen(fn)));
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "parent") == 0) {
+            Value pathVal;
+            if (dictGet(dict, OBJ_VAL(copyString("path", 4)), &pathVal) && IS_STRING(pathVal)) {
+                const char* p = AS_CSTRING(pathVal);
+                const char* slash = strrchr(p, '/');
+                if (slash == NULL) slash = strrchr(p, '\\');
+                if (slash != NULL) {
+                    *outResult = OBJ_VAL(copyString(p, (int)(slash - p)));
+                } else {
+                    *outResult = OBJ_VAL(copyString(".", 1));
+                }
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "exists") == 0) {
+            Value pathVal;
+            if (dictGet(dict, OBJ_VAL(copyString("path", 4)), &pathVal) && IS_STRING(pathVal)) {
+                FILE* f = fopen(AS_CSTRING(pathVal), "r");
+                if (f != NULL) {
+                    fclose(f);
+                    *outResult = BOOL_VAL(true);
+                } else {
+                    *outResult = BOOL_VAL(false);
+                }
+                return true;
+            }
+        }
+
+        // Queue & LifoQueue methods
+        if (strcmp(methodName, "put") == 0) {
+            if (argCount >= 1) {
+                Value itemsVal;
+                if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                    listAppend(AS_LIST(itemsVal), args[0]);
+                    *outResult = receiver;
+                    return true;
+                }
+            }
+        }
+
+        if (strcmp(methodName, "get") == 0) {
+            Value itemsVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                ObjList* list = AS_LIST(itemsVal);
+                if (list->items.count == 0) {
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+                Value typeVal;
+                bool isLifo = false;
+                if (dictGet(dict, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal)) {
+                    if (strcmp(AS_CSTRING(typeVal), "LifoQueue") == 0) isLifo = true;
+                }
+                if (isLifo) {
+                    Value item = list->items.values[list->items.count - 1];
+                    list->items.count--;
+                    *outResult = item;
+                } else {
+                    Value item = list->items.values[0];
+                    for (int i = 0; i < list->items.count - 1; i++) {
+                        list->items.values[i] = list->items.values[i + 1];
+                    }
+                    list->items.count--;
+                    *outResult = item;
+                }
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "qsize") == 0) {
+            Value itemsVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                *outResult = INT_VAL(AS_LIST(itemsVal)->items.count);
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "empty") == 0) {
+            Value itemsVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal)) {
+                *outResult = BOOL_VAL(AS_LIST(itemsVal)->items.count == 0);
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "full") == 0) {
+            Value itemsVal, maxVal;
+            if (dictGet(dict, OBJ_VAL(copyString("items", 5)), &itemsVal) && IS_LIST(itemsVal) &&
+                dictGet(dict, OBJ_VAL(copyString("maxsize", 7)), &maxVal) && IS_INT(maxVal)) {
+                int maxs = (int)AS_INT(maxVal);
+                *outResult = BOOL_VAL(maxs > 0 && AS_LIST(itemsVal)->items.count >= maxs);
+                return true;
+            }
+        }
+
+        if (strcmp(methodName, "has") == 0 || strcmp(methodName, "contains") == 0) {
+            if (argCount < 1) {
+                runtimeError("has() requires 1 key argument.");
+                return false;
+            }
+            Value dataVal;
+            if (dictGet(dict, OBJ_VAL(copyString("data", 4)), &dataVal) && IS_DICT(dataVal)) {
+                Value innerVal;
+                *outResult = BOOL_VAL(dictGet(AS_DICT(dataVal), args[0], &innerVal));
+                return true;
+            }
+            Value elemVal;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                Value innerVal;
+                *outResult = BOOL_VAL(dictGet(AS_DICT(elemVal), args[0], &innerVal));
+                return true;
+            }
+            Value val;
+            *outResult = BOOL_VAL(dictGet(dict, args[0], &val));
+            return true;
+        }
+
+        if (strcmp(methodName, "remove") == 0 || strcmp(methodName, "discard") == 0 || strcmp(methodName, "pop") == 0) {
+            if (argCount < 1) {
+                runtimeError("pop() requires 1 key argument.");
+                return false;
+            }
+            Value elemVal;
+            if (dictGet(dict, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
+                dictDelete(AS_DICT(elemVal), args[0]);
+                *outResult = BOOL_VAL(true);
+                return true;
+            }
+            Value val;
+            if (dictGet(dict, args[0], &val)) {
+                dictDelete(dict, args[0]);
+                *outResult = val;
+            } else {
+                *outResult = (argCount >= 2) ? args[1] : NONE_VAL;
+            }
+            return true;
+        }
+
+        Value storedMethod;
+        if (dictGetByCString(dict, methodName, &storedMethod)) {
+            if (IS_NATIVE(storedMethod)) {
+                *outResult = AS_NATIVE(storedMethod)->function(argCount, args);
+                return true;
+            }
+            if (argCount == 0) {
+                *outResult = storedMethod;
+                return true;
+            }
+        }
+    }
+
+
+    return false;
+}

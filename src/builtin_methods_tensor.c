@@ -1,0 +1,270 @@
+#include "rudy/builtin_internal.h"
+
+bool callTensorMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (IS_TENSOR(receiver)) {
+        ObjTensor* t = AS_TENSOR(receiver);
+
+        if (strcmp(methodName, "matmul") == 0) {
+            if (argCount < 1 || !IS_TENSOR(args[0])) {
+                runtimeError("matmul() requires a tensor argument.");
+                return false;
+            }
+            ObjTensor* res = tensorMatmul(t, AS_TENSOR(args[0]));
+            if (res == NULL) return false;
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "transpose") == 0 || strcmp(methodName, "T") == 0) {
+            ObjTensor* res = tensorTranspose(t);
+            if (res == NULL) return false;
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "sum") == 0) {
+            *outResult = OBJ_VAL(autogradSum(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "mean") == 0) {
+            *outResult = OBJ_VAL(autogradMean(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "max") == 0) {
+            *outResult = FLOAT_VAL(tensorMax(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "min") == 0) {
+            *outResult = FLOAT_VAL(tensorMin(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "shape") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "to_gpu") == 0 || strcmp(methodName, "cuda") == 0) {
+            *outResult = OBJ_VAL(tensorToGpu(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "to_cpu") == 0 || strcmp(methodName, "cpu") == 0) {
+            *outResult = OBJ_VAL(tensorToCpu(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "is_gpu") == 0 || strcmp(methodName, "is_cuda") == 0) {
+            *outResult = BOOL_VAL(t->onGpu);
+            return true;
+        }
+
+        if (strcmp(methodName, "relu") == 0) {
+            *outResult = OBJ_VAL(tensorRelu(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "sigmoid") == 0) {
+            *outResult = OBJ_VAL(tensorSigmoid(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "backward") == 0) {
+            autogradBackward(t);
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "zero_grad") == 0) {
+            autogradZeroGrad(t);
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "grad") == 0) {
+            *outResult = t->grad != NULL ? OBJ_VAL(t->grad) : NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "item") == 0) {
+            if (t->totalElements != 1) {
+                runtimeError("only one element tensors can be converted to Python/Rudy scalars.");
+                return false;
+            }
+            *outResult = FLOAT_VAL(t->data[0]);
+            return true;
+        }
+
+        if (strcmp(methodName, "tolist") == 0 || strcmp(methodName, "numpy") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            if (t->ndim == 2) {
+                int64_t rows = t->shape[0];
+                int64_t cols = t->shape[1];
+                for (int64_t r = 0; r < rows; r++) {
+                    ObjList* row = newList();
+                    push(OBJ_VAL(row));
+                    for (int64_t c = 0; c < cols; c++) {
+                        listAppend(row, FLOAT_VAL(t->data[r * cols + c]));
+                    }
+                    pop();
+                    listAppend(list, OBJ_VAL(row));
+                }
+            } else {
+                for (int64_t i = 0; i < t->totalElements; i++) {
+                    listAppend(list, FLOAT_VAL(t->data[i]));
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "numel") == 0) {
+            *outResult = INT_VAL(t->totalElements);
+            return true;
+        }
+
+        if (strcmp(methodName, "dim") == 0 || strcmp(methodName, "ndim") == 0) {
+            *outResult = INT_VAL(t->ndim);
+            return true;
+        }
+
+        if (strcmp(methodName, "size") == 0) {
+            if (argCount >= 1 && IS_INT(args[0])) {
+                int d = (int)AS_INT(args[0]);
+                if (d < 0) d = t->ndim + d;
+                if (d >= 0 && d < t->ndim) {
+                    *outResult = INT_VAL(t->shape[d]);
+                    return true;
+                }
+                runtimeError("Dimension out of range.");
+                return false;
+            }
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
+            pop();
+            *outResult = OBJ_VAL(list);
+            return true;
+        }
+
+        if (strcmp(methodName, "clone") == 0) {
+            *outResult = OBJ_VAL(tensorClone(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "detach") == 0) {
+            *outResult = OBJ_VAL(tensorDetach(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "clamp") == 0) {
+            double minV = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : -1e9;
+            double maxV = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e9;
+            *outResult = OBJ_VAL(tensorClamp(t, minV, maxV));
+            return true;
+        }
+
+        if (strcmp(methodName, "view") == 0 || strcmp(methodName, "reshape") == 0) {
+            int ndim = 0;
+            int64_t shape[8];
+            if (argCount == 1 && IS_LIST(args[0])) {
+                ObjList* l = AS_LIST(args[0]);
+                ndim = l->items.count;
+                for (int i = 0; i < ndim && i < 8; i++) shape[i] = (int64_t)AS_NUMBER(l->items.values[i]);
+            } else {
+                ndim = argCount < 8 ? argCount : 8;
+                for (int i = 0; i < ndim; i++) shape[i] = (int64_t)AS_NUMBER(args[i]);
+            }
+            *outResult = OBJ_VAL(tensorReshape(t, ndim, shape));
+            return true;
+        }
+
+        if (strcmp(methodName, "flatten") == 0) {
+            int startDim = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+            *outResult = OBJ_VAL(tensorFlatten(t, startDim));
+            return true;
+        }
+
+        if (strcmp(methodName, "squeeze") == 0) {
+            int dim = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : -1;
+            *outResult = OBJ_VAL(tensorSqueeze(t, dim));
+            return true;
+        }
+
+        if (strcmp(methodName, "unsqueeze") == 0) {
+            int dim = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 0;
+            *outResult = OBJ_VAL(tensorUnsqueeze(t, dim));
+            return true;
+        }
+
+        if (strcmp(methodName, "norm") == 0) {
+            double p = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 2.0;
+            *outResult = FLOAT_VAL(tensorNorm(t, p));
+            return true;
+        }
+
+        if (strcmp(methodName, "t") == 0 || strcmp(methodName, "transpose") == 0) {
+            *outResult = OBJ_VAL(tensorTranspose(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "softmax") == 0) {
+            int dim = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : -1;
+            *outResult = OBJ_VAL(autogradSoftmax(t, dim));
+            return true;
+        }
+
+        if (strcmp(methodName, "relu") == 0) { *outResult = OBJ_VAL(autogradReLU(t)); return true; }
+        if (strcmp(methodName, "sigmoid") == 0) { *outResult = OBJ_VAL(autogradSigmoid(t)); return true; }
+        if (strcmp(methodName, "gelu") == 0) { *outResult = OBJ_VAL(autogradGELU(t)); return true; }
+
+        if (strcmp(methodName, "to") == 0) {
+            if (argCount >= 1 && IS_STRING(args[0])) {
+                const char* target = AS_CSTRING(args[0]);
+                if (strstr(target, "cuda") || strstr(target, "gpu")) {
+                    *outResult = OBJ_VAL(tensorToGpu(t));
+                    return true;
+                } else if (strstr(target, "cpu")) {
+                    *outResult = OBJ_VAL(tensorToCpu(t));
+                    return true;
+                }
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "exp") == 0) { *outResult = OBJ_VAL(autogradExp(t)); return true; }
+        if (strcmp(methodName, "log") == 0) { *outResult = OBJ_VAL(autogradLog(t)); return true; }
+        if (strcmp(methodName, "sqrt") == 0) { *outResult = OBJ_VAL(autogradSqrt(t)); return true; }
+        if (strcmp(methodName, "abs") == 0) { *outResult = OBJ_VAL(autogradAbs(t)); return true; }
+        if (strcmp(methodName, "sin") == 0) { *outResult = OBJ_VAL(autogradSin(t)); return true; }
+        if (strcmp(methodName, "cos") == 0) { *outResult = OBJ_VAL(autogradCos(t)); return true; }
+        if (strcmp(methodName, "tanh") == 0) { *outResult = OBJ_VAL(autogradTanh(t)); return true; }
+
+        if (strcmp(methodName, "requires_grad_") == 0) {
+            t->requiresGrad = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : true;
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "requires_grad") == 0 || strcmp(methodName, "requiresGrad") == 0) {
+            if (argCount >= 1 && IS_BOOL(args[0])) {
+                t->requiresGrad = AS_BOOL(args[0]);
+            }
+            *outResult = BOOL_VAL(t->requiresGrad);
+            return true;
+        }
+    }
+
+
+    return false;
+}

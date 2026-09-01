@@ -1,0 +1,508 @@
+#include "rudy/object.h"
+#include "rudy/gpu.h"
+#include "rudy/memory.h"
+#include "rudy/table.h"
+#include "rudy/value.h"
+#include "rudy/vm.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void printCollectionValue(Value val) {
+    if (IS_STRING(val)) {
+        printf("'%s'", AS_CSTRING(val));
+    } else {
+        printValue(val);
+    }
+}
+
+void printObject(Value value) {
+    switch (OBJ_TYPE(value)) {
+        case OBJ_STRING:
+            printf("%s", AS_CSTRING(value));
+            break;
+        case OBJ_LIST: {
+            ObjList* list = AS_LIST(value);
+            printf("[");
+            for (int i = 0; i < list->items.count; i++) {
+                printCollectionValue(list->items.values[i]);
+                if (i < list->items.count - 1) printf(", ");
+            }
+            printf("]");
+            break;
+        }
+        case OBJ_DICT: {
+            ObjDict* dict = AS_DICT(value);
+            printf("{");
+            int printed = 0;
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied) {
+                    if (printed > 0) printf(", ");
+                    printCollectionValue(dict->entries[i].key);
+                    printf(": ");
+                    printCollectionValue(dict->entries[i].value);
+                    printed++;
+                }
+            }
+            printf("}");
+            break;
+        }
+        case OBJ_FUNCTION: {
+            ObjFunction* func = AS_FUNCTION(value);
+            if (func->name == NULL) {
+                printf("<script>");
+            } else {
+                printf("<function %s>", func->name->chars);
+            }
+            break;
+        }
+        case OBJ_CLOSURE: {
+            ObjFunction* func = AS_CLOSURE(value)->function;
+            if (func->name == NULL) {
+                printf("<script>");
+            } else {
+                printf("<function %s>", func->name->chars);
+            }
+            break;
+        }
+        case OBJ_UPVALUE:
+            printf("<upvalue>");
+            break;
+        case OBJ_NATIVE: {
+            ObjNative* native = AS_NATIVE(value);
+            printf("<built-in function %s>", native->name ? native->name->chars : "native");
+            break;
+        }
+        case OBJ_FILE: {
+            ObjFile* file = AS_FILE(value);
+            printf("<file '%s', mode '%s'>", file->path ? file->path : "", file->mode ? file->mode : "");
+            break;
+        }
+        case OBJ_CLASS: {
+            ObjClass* klass = AS_CLASS(value);
+            printf("<class '%s'>", klass->name->chars);
+            break;
+        }
+        case OBJ_INSTANCE: {
+            ObjInstance* inst = AS_INSTANCE(value);
+            printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            break;
+        }
+        case OBJ_BOUND_METHOD: {
+            ObjBoundMethod* bm = AS_BOUND_METHOD(value);
+            printf("<bound method %s of ", bm->method->function->name->chars);
+            printValue(bm->receiver);
+            printf(">");
+            break;
+        }
+        case OBJ_MODULE: {
+            ObjModule* mod = AS_MODULE(value);
+            printf("<module '%s'>", mod->name->chars);
+            break;
+        }
+        case OBJ_TENSOR: {
+            ObjTensor* t = AS_TENSOR(value);
+            if (t->ndim == 1) {
+                printf("tensor([");
+                for (int64_t i = 0; i < t->shape[0]; i++) {
+                    printf("%.4g", t->data[i]);
+                    if (i < t->shape[0] - 1) printf(", ");
+                }
+                printf("])");
+            } else if (t->ndim == 2) {
+                printf("tensor([\n");
+                for (int64_t r = 0; r < t->shape[0]; r++) {
+                    printf("  [");
+                    for (int64_t c = 0; c < t->shape[1]; c++) {
+                        printf("%.4g", t->data[r * t->shape[1] + c]);
+                        if (c < t->shape[1] - 1) printf(", ");
+                    }
+                    printf("]");
+                    if (r < t->shape[0] - 1) printf(",\n");
+                }
+                printf("\n])");
+            } else {
+                printf("<tensor %lld elements, shape (", (long long)t->totalElements);
+                for (int i = 0; i < t->ndim; i++) {
+                    printf("%lld", (long long)t->shape[i]);
+                    if (i < t->ndim - 1) printf(", ");
+                }
+                printf(")>");
+            }
+            break;
+        }
+        case OBJ_GENERATOR: {
+            ObjGenerator* gen = AS_GENERATOR(value);
+            printf("<generator object %s at %p>", gen->closure->function->name ? gen->closure->function->name->chars : "gen", (void*)gen);
+            break;
+        }
+        case OBJ_FFI_LIB: {
+            ObjFfiLib* lib = AS_FFI_LIB(value);
+            printf("<ffi_lib '%s'>", lib->path);
+            break;
+        }
+        case OBJ_FFI_FUNC: {
+            ObjFfiFunc* func = AS_FFI_FUNC(value);
+            printf("<ffi_func %s -> %s>", func->name, func->returnType);
+            break;
+        }
+        case OBJ_SQLITE_DB: {
+            ObjSqliteDb* db = AS_SQLITE_DB(value);
+            printf("<sqlite3_db '%s'>", db->path ? db->path : "");
+            break;
+        }
+        case OBJ_THREAD: {
+            ObjThread* t = AS_THREAD(value);
+            printf("<Thread %s at %p>", t->isAlive ? "running" : "idle", (void*)t);
+            break;
+        }
+        case OBJ_LOCK: {
+            ObjLock* l = AS_LOCK(value);
+            printf("<Lock %s at %p>", l->isLocked ? "locked" : "unlocked", (void*)l);
+            break;
+        }
+        case OBJ_ACTOR: {
+            ObjActor* a = AS_ACTOR(value);
+            printf("<Actor #%d, %s>", a->actorId, a->isRunning ? "running" : "idle");
+            break;
+        }
+        case OBJ_TASK: {
+            ObjTask* task = AS_TASK(value);
+            printf("<Task %s>", task->isDone ? "finished" : "pending");
+            break;
+        }
+        case OBJ_RECORD_DEF: {
+            ObjRecordDef* def = AS_RECORD_DEF(value);
+            printf("<record %s>", def->name->chars);
+            break;
+        }
+        case OBJ_RECORD: {
+            ObjRecord* rec = AS_RECORD(value);
+            printf("%s(", rec->def->name->chars);
+            for (int i = 0; i < rec->def->fieldCount; i++) {
+                printf("%s=", rec->def->fieldNames[i]->chars);
+                printValue(rec->fields[i]);
+                if (i < rec->def->fieldCount - 1) printf(", ");
+            }
+            printf(")");
+            break;
+        }
+        case OBJ_CHANNEL: {
+            ObjChannel* chan = AS_CHANNEL(value);
+            printf("<Channel capacity=%d items=%d>", chan->capacity, chan->items.count);
+            break;
+        }
+        case OBJ_ACTOR_POOL: {
+            ObjActorPool* pool = AS_ACTOR_POOL(value);
+            printf("<ActorPool size=%d>", pool->size);
+            break;
+        }
+        case OBJ_ENUM: {
+            ObjEnum* e = AS_ENUM(value);
+            printf("<enum %s>", e->name->chars);
+            break;
+        }
+        case OBJ_SUPERVISOR: {
+            ObjSupervisor* sup = AS_SUPERVISOR(value);
+            printf("<Supervisor strategy='%s' count=%d>", sup->strategy->chars, sup->supervisedActors.count);
+            break;
+        }
+        case OBJ_RING_BUFFER: {
+            ObjRingBuffer* rb = AS_RING_BUFFER(value);
+            printf("<RingBuffer capacity=%d count=%d>", rb->capacity, rb->count);
+            break;
+        }
+        case OBJ_DATAFRAME: {
+            ObjDataFrame* df = AS_DATAFRAME(value);
+            printf("<DataFrame rows=%d cols=%d>", df->numRows, df->numCols);
+            break;
+        }
+        case OBJ_FLUTTER_ENGINE: {
+            ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
+            printf("<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
+            break;
+        }
+        case OBJ_WEBSOCKET_SERVER: {
+            ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(value);
+            printf("<WebSocketServer host='%s' port=%d running=%s>", ws->host->chars, ws->port, ws->isRunning ? "True" : "False");
+            break;
+        }
+        case OBJ_GUI_WINDOW: {
+            ObjGuiWindow* win = AS_GUI_WINDOW(value);
+            printf("<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            break;
+        }
+    }
+}
+
+char* objectToStringAlloc(Value value) {
+    switch (OBJ_TYPE(value)) {
+        case OBJ_STRING: {
+            ObjString* s = AS_STRING(value);
+            char* str = (char*)malloc(s->length + 1);
+            memcpy(str, s->chars, s->length);
+            str[s->length] = '\0';
+            return str;
+        }
+        case OBJ_LIST: {
+            ObjList* list = AS_LIST(value);
+            size_t cap = 64;
+            char* buffer = (char*)malloc(cap);
+            buffer[0] = '[';
+            buffer[1] = '\0';
+            size_t len = 1;
+
+            for (int i = 0; i < list->items.count; i++) {
+                char* elemStr = valueToStringAlloc(list->items.values[i]);
+                bool isStr = IS_STRING(list->items.values[i]);
+                size_t needed = len + strlen(elemStr) + (isStr ? 2 : 0) + (i < list->items.count - 1 ? 2 : 1) + 1;
+                if (needed > cap) {
+                    cap = needed * 2;
+                    buffer = (char*)realloc(buffer, cap);
+                }
+                if (isStr) {
+                    len += sprintf(buffer + len, "'%s'", elemStr);
+                } else {
+                    len += sprintf(buffer + len, "%s", elemStr);
+                }
+                if (i < list->items.count - 1) {
+                    len += sprintf(buffer + len, ", ");
+                }
+                free(elemStr);
+            }
+            sprintf(buffer + len, "]");
+            return buffer;
+        }
+        case OBJ_DICT: {
+            ObjDict* dict = AS_DICT(value);
+            size_t cap = 64;
+            char* buffer = (char*)malloc(cap);
+            buffer[0] = '{';
+            buffer[1] = '\0';
+            size_t len = 1;
+            int printed = 0;
+
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied) {
+                    char* kStr = valueToStringAlloc(dict->entries[i].key);
+                    char* vStr = valueToStringAlloc(dict->entries[i].value);
+                    bool kIsStr = IS_STRING(dict->entries[i].key);
+                    bool vIsStr = IS_STRING(dict->entries[i].value);
+
+                    size_t needed = len + strlen(kStr) + strlen(vStr) + 16;
+                    if (needed > cap) {
+                        cap = needed * 2;
+                        buffer = (char*)realloc(buffer, cap);
+                    }
+                    if (printed > 0) len += sprintf(buffer + len, ", ");
+                    if (kIsStr) len += sprintf(buffer + len, "'%s': ", kStr);
+                    else len += sprintf(buffer + len, "%s: ", kStr);
+
+                    if (vIsStr) len += sprintf(buffer + len, "'%s'", vStr);
+                    else len += sprintf(buffer + len, "%s", vStr);
+
+                    printed++;
+                    free(kStr);
+                    free(vStr);
+                }
+            }
+            sprintf(buffer + len, "}");
+            return buffer;
+        }
+        case OBJ_FUNCTION:
+        case OBJ_CLOSURE: {
+            ObjFunction* func = OBJ_TYPE(value) == OBJ_FUNCTION ? AS_FUNCTION(value) : AS_CLOSURE(value)->function;
+            const char* name = func->name ? func->name->chars : "script";
+            char* buffer = (char*)malloc(strlen(name) + 32);
+            sprintf(buffer, "<function %s>", name);
+            return buffer;
+        }
+        case OBJ_NATIVE: {
+            ObjNative* nat = AS_NATIVE(value);
+            const char* name = nat->name ? nat->name->chars : "native";
+            char* buffer = (char*)malloc(strlen(name) + 32);
+            sprintf(buffer, "<built-in function %s>", name);
+            return buffer;
+        }
+        case OBJ_CLASS: {
+            ObjClass* k = AS_CLASS(value);
+            char* buffer = (char*)malloc(k->name->length + 32);
+            sprintf(buffer, "<class '%s'>", k->name->chars);
+            return buffer;
+        }
+        case OBJ_INSTANCE: {
+            ObjInstance* inst = AS_INSTANCE(value);
+            char* buffer = (char*)malloc(inst->klass->name->length + 64);
+            sprintf(buffer, "<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            return buffer;
+        }
+        case OBJ_MODULE: {
+            ObjModule* m = AS_MODULE(value);
+            char* buffer = (char*)malloc(m->name->length + 32);
+            sprintf(buffer, "<module '%s'>", m->name->chars);
+            return buffer;
+        }
+        case OBJ_TENSOR: {
+            ObjTensor* t = AS_TENSOR(value);
+            char* buffer = (char*)malloc(128);
+            sprintf(buffer, "<tensor %lld elements>", (long long)t->totalElements);
+            return buffer;
+        }
+        case OBJ_GENERATOR: {
+            ObjGenerator* gen = AS_GENERATOR(value);
+            char* buffer = (char*)malloc(128);
+            sprintf(buffer, "<generator object at %p>", (void*)gen);
+            return buffer;
+        }
+        case OBJ_FFI_LIB: {
+            ObjFfiLib* lib = AS_FFI_LIB(value);
+            char* buffer = (char*)malloc(strlen(lib->path) + 32);
+            sprintf(buffer, "<ffi_lib '%s'>", lib->path);
+            return buffer;
+        }
+        case OBJ_FFI_FUNC: {
+            ObjFfiFunc* func = AS_FFI_FUNC(value);
+            char* buffer = (char*)malloc(strlen(func->name) + 32);
+            sprintf(buffer, "<ffi_func '%s'>", func->name);
+            return buffer;
+        }
+        case OBJ_SQLITE_DB: {
+            ObjSqliteDb* db = AS_SQLITE_DB(value);
+            char* buffer = (char*)malloc(strlen(db->path) + 32);
+            sprintf(buffer, "<sqlite3_db '%s'>", db->path);
+            return buffer;
+        }
+        case OBJ_THREAD: {
+            ObjThread* t = AS_THREAD(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Thread %s at %p>", t->isAlive ? "running" : "idle", (void*)t);
+            return buffer;
+        }
+        case OBJ_LOCK: {
+            ObjLock* l = AS_LOCK(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Lock %s at %p>", l->isLocked ? "locked" : "unlocked", (void*)l);
+            return buffer;
+        }
+        case OBJ_ACTOR: {
+            ObjActor* a = AS_ACTOR(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Actor #%d, %s>", a->actorId, a->isRunning ? "running" : "idle");
+            return buffer;
+        }
+        case OBJ_TASK: {
+            ObjTask* task = AS_TASK(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Task %s>", task->isDone ? "finished" : "pending");
+            return buffer;
+        }
+        case OBJ_RECORD_DEF: {
+            ObjRecordDef* def = AS_RECORD_DEF(value);
+            char* buffer = (char*)malloc(def->name->length + 32);
+            sprintf(buffer, "<record %s>", def->name->chars);
+            return buffer;
+        }
+        case OBJ_RECORD: {
+            ObjRecord* rec = AS_RECORD(value);
+            size_t cap = 128;
+            char* buffer = (char*)malloc(cap);
+            sprintf(buffer, "%s(", rec->def->name->chars);
+            size_t len = strlen(buffer);
+            for (int i = 0; i < rec->def->fieldCount; i++) {
+                char* fieldStr = valueToStringAlloc(rec->fields[i]);
+                size_t needed = len + strlen(rec->def->fieldNames[i]->chars) + strlen(fieldStr) + 8;
+                if (needed >= cap) {
+                    cap = needed * 2;
+                    buffer = (char*)realloc(buffer, cap);
+                }
+                sprintf(buffer + len, "%s=%s%s", rec->def->fieldNames[i]->chars, fieldStr, (i < rec->def->fieldCount - 1) ? ", " : "");
+                len = strlen(buffer);
+                free(fieldStr);
+            }
+            strcat(buffer, ")");
+            return buffer;
+        }
+        case OBJ_CHANNEL: {
+            ObjChannel* chan = AS_CHANNEL(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<Channel capacity=%d items=%d>", chan->capacity, chan->items.count);
+            return buffer;
+        }
+        case OBJ_ACTOR_POOL: {
+            ObjActorPool* pool = AS_ACTOR_POOL(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<ActorPool size=%d>", pool->size);
+            return buffer;
+        }
+        case OBJ_ENUM: {
+            ObjEnum* e = AS_ENUM(value);
+            char* buffer = (char*)malloc(e->name->length + 32);
+            sprintf(buffer, "<enum %s>", e->name->chars);
+            return buffer;
+        }
+        case OBJ_SUPERVISOR: {
+            ObjSupervisor* sup = AS_SUPERVISOR(value);
+            char* buffer = (char*)malloc(sup->strategy->length + 64);
+            sprintf(buffer, "<Supervisor strategy='%s' count=%d>", sup->strategy->chars, sup->supervisedActors.count);
+            return buffer;
+        }
+        case OBJ_RING_BUFFER: {
+            ObjRingBuffer* rb = AS_RING_BUFFER(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<RingBuffer capacity=%d count=%d>", rb->capacity, rb->count);
+            return buffer;
+        }
+        case OBJ_DATAFRAME: {
+            ObjDataFrame* df = AS_DATAFRAME(value);
+            char* buffer = (char*)malloc(64);
+            sprintf(buffer, "<DataFrame rows=%d cols=%d>", df->numRows, df->numCols);
+            return buffer;
+        }
+        case OBJ_FLUTTER_ENGINE: {
+            ObjFlutterEngine* fe = AS_FLUTTER_ENGINE(value);
+            char* buffer = (char*)malloc(fe->projectDir->length + 64);
+            sprintf(buffer, "<FlutterEngine dir='%s' running=%s>", fe->projectDir->chars, fe->isRunning ? "True" : "False");
+            return buffer;
+        }
+        case OBJ_WEBSOCKET_SERVER: {
+            ObjWebSocketServer* ws = AS_WEBSOCKET_SERVER(value);
+            char* buffer = (char*)malloc(ws->host->length + 64);
+            sprintf(buffer, "<WebSocketServer host='%s' port=%d running=%s>", ws->host->chars, ws->port, ws->isRunning ? "True" : "False");
+            return buffer;
+        }
+        case OBJ_GUI_WINDOW: {
+            ObjGuiWindow* win = AS_GUI_WINDOW(value);
+            char* buffer = (char*)malloc(win->title->length + 64);
+            sprintf(buffer, "<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            return buffer;
+        }
+        case OBJ_BOUND_METHOD: {
+            ObjBoundMethod* bm = AS_BOUND_METHOD(value);
+            const char* name = bm->method->function->name
+                               ? bm->method->function->name->chars
+                               : "?";
+            char* buffer = (char*)malloc(strlen(name) + 32);
+            sprintf(buffer, "<bound method %s>", name);
+            return buffer;
+        }
+        case OBJ_UPVALUE: {
+            char* buffer = (char*)malloc(16);
+            sprintf(buffer, "<upvalue>");
+            return buffer;
+        }
+        case OBJ_FILE: {
+            ObjFile* file = AS_FILE(value);
+            const char* path = file->path ? file->path : "";
+            const char* mode = file->mode ? file->mode : "";
+            char* buffer = (char*)malloc(strlen(path) + strlen(mode) + 32);
+            sprintf(buffer, "<file '%s', mode '%s'>", path, mode);
+            return buffer;
+        }
+        default: {
+            char* buffer = (char*)malloc(32);
+            sprintf(buffer, "<object %d>", OBJ_TYPE(value));
+            return buffer;
+        }
+    }
+}

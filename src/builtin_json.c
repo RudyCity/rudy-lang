@@ -1,0 +1,294 @@
+#include "rudy/builtin_internal.h"
+// ==========================================
+// 3. Standard JSON Module
+// ==========================================
+
+typedef struct {
+    char* data;
+    size_t len;
+    size_t cap;
+} FastJsonBuffer;
+
+static void fastJsonInit(FastJsonBuffer* b, size_t initialCap) {
+    b->data = (char*)malloc(initialCap);
+    b->len = 0;
+    b->cap = initialCap;
+    if (b->data) b->data[0] = '\0';
+}
+
+static void fastJsonAppend(FastJsonBuffer* b, const char* str, size_t len) {
+    if (b->len + len + 1 > b->cap) {
+        b->cap = (b->len + len + 1) * 2 + 128;
+        char* tmp = (char*)realloc(b->data, b->cap);
+        if (tmp) b->data = tmp;
+    }
+    if (b->data) {
+        memcpy(b->data + b->len, str, len);
+        b->len += len;
+        b->data[b->len] = '\0';
+    }
+}
+
+static void fastJsonAppendChar(FastJsonBuffer* b, char c) {
+    if (b->len + 2 > b->cap) {
+        b->cap = (b->len + 2) * 2 + 128;
+        char* tmp = (char*)realloc(b->data, b->cap);
+        if (tmp) b->data = tmp;
+    }
+    if (b->data) {
+        b->data[b->len++] = c;
+        b->data[b->len] = '\0';
+    }
+}
+
+static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
+    if (IS_NONE(val)) {
+        fastJsonAppend(b, "null", 4);
+    } else if (IS_BOOL(val)) {
+        if (AS_BOOL(val)) fastJsonAppend(b, "true", 4);
+        else fastJsonAppend(b, "false", 5);
+    } else if (IS_INT(val)) {
+        char buf[32];
+        int64_t v = AS_INT(val);
+        if (v == 0) {
+            fastJsonAppendChar(b, '0');
+        } else {
+            int len = 0;
+            bool neg = false;
+            if (v < 0) { neg = true; v = -v; }
+            char temp[32];
+            int tlen = 0;
+            while (v > 0) {
+                temp[tlen++] = '0' + (v % 10);
+                v /= 10;
+            }
+            if (neg) buf[len++] = '-';
+            while (tlen > 0) {
+                buf[len++] = temp[--tlen];
+            }
+            fastJsonAppend(b, buf, len);
+        }
+    } else if (IS_FLOAT(val)) {
+        char buf[32];
+        int len = sprintf(buf, "%.14g", AS_FLOAT(val));
+        fastJsonAppend(b, buf, len);
+    } else if (IS_STRING(val)) {
+        ObjString* s = AS_STRING(val);
+        fastJsonAppendChar(b, '"');
+        if (memchr(s->chars, '"', (size_t)s->length) == NULL && memchr(s->chars, '\\', (size_t)s->length) == NULL) {
+            fastJsonAppend(b, s->chars, s->length);
+        } else {
+            for (int i = 0; i < s->length; i++) {
+                if (s->chars[i] == '"' || s->chars[i] == '\\') {
+                    fastJsonAppendChar(b, '\\');
+                }
+                fastJsonAppendChar(b, s->chars[i]);
+            }
+        }
+        fastJsonAppendChar(b, '"');
+    } else if (IS_LIST(val)) {
+        ObjList* list = AS_LIST(val);
+        fastJsonAppendChar(b, '[');
+        for (int i = 0; i < list->items.count; i++) {
+            if (i > 0) fastJsonAppend(b, ", ", 2);
+            jsonStringifyRecursive(b, list->items.values[i]);
+        }
+        fastJsonAppendChar(b, ']');
+    } else if (IS_DICT(val)) {
+        ObjDict* dict = AS_DICT(val);
+        fastJsonAppendChar(b, '{');
+        int printed = 0;
+        for (int i = 0; i < dict->capacity; i++) {
+            if (dict->entries[i].isOccupied) {
+                if (printed > 0) fastJsonAppend(b, ", ", 2);
+                Value k = dict->entries[i].key;
+                if (IS_STRING(k)) {
+                    jsonStringifyRecursive(b, k);
+                } else {
+                    fastJsonAppendChar(b, '"');
+                    char* kStr = valueToStringAlloc(k);
+                    if (kStr) {
+                        fastJsonAppend(b, kStr, strlen(kStr));
+                        free(kStr);
+                    }
+                    fastJsonAppendChar(b, '"');
+                }
+                fastJsonAppend(b, ": ", 2);
+                jsonStringifyRecursive(b, dict->entries[i].value);
+                printed++;
+            }
+        }
+        fastJsonAppendChar(b, '}');
+    } else {
+        fastJsonAppend(b, "null", 4);
+    }
+}
+
+static char* jsonStringifyValueAlloc(Value val) {
+    FastJsonBuffer b;
+    fastJsonInit(&b, 256);
+    jsonStringifyRecursive(&b, val);
+    return b.data;
+}
+
+static Value jsonDumps(int argc, Value* args) {
+    if (argc < 1) return NONE_VAL;
+    FastJsonBuffer b;
+    fastJsonInit(&b, 256);
+    jsonStringifyRecursive(&b, args[0]);
+    if (b.data == NULL) {
+        return OBJ_VAL(copyString("null", 4));
+    }
+    ObjString* res = copyString(b.data, (int)b.len);
+    free(b.data);
+    return OBJ_VAL(res);
+}
+
+// Simple recursive-descent JSON parser
+typedef struct {
+    const char* src;
+    int pos;
+    int len;
+} JsonParser;
+
+static inline void jsonSkipWhitespace(JsonParser* p) {
+    while (p->pos < p->len && (unsigned char)p->src[p->pos] <= ' ') p->pos++;
+}
+
+static Value jsonParseValue(JsonParser* p);
+
+static Value jsonParseString(JsonParser* p) {
+    char quote = p->src[p->pos];
+    p->pos++; // skip opening quote
+    int start = p->pos;
+    while (p->pos < p->len && p->src[p->pos] != quote) {
+        if (p->src[p->pos] == '\\' && p->pos + 1 < p->len) p->pos++;
+        p->pos++;
+    }
+    int strLen = p->pos - start;
+    if (p->pos < p->len && p->src[p->pos] == quote) p->pos++; // skip closing quote
+    return OBJ_VAL(copyString(p->src + start, strLen));
+}
+
+static Value jsonParseNumber(JsonParser* p) {
+    int start = p->pos;
+    bool isFloat = false;
+    if (p->src[p->pos] == '-') p->pos++;
+    while (p->pos < p->len && (isdigit((unsigned char)p->src[p->pos]) || p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E')) {
+        if (p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E') isFloat = true;
+        p->pos++;
+    }
+    int len = p->pos - start;
+    if (!isFloat && len < 18) {
+        int64_t val = 0;
+        int i = start;
+        bool neg = false;
+        if (p->src[i] == '-') { neg = true; i++; }
+        for (; i < p->pos; i++) {
+            val = val * 10 + (p->src[i] - '0');
+        }
+        return INT_VAL(neg ? -val : val);
+    }
+    char buf[64];
+    if (len >= 63) len = 63;
+    memcpy(buf, p->src + start, len);
+    buf[len] = '\0';
+    if (isFloat) return FLOAT_VAL(strtod(buf, NULL));
+    return INT_VAL(strtoll(buf, NULL, 10));
+}
+
+static Value jsonParseList(JsonParser* p) {
+    p->pos++; // skip '['
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+
+    jsonSkipWhitespace(p);
+    if (p->pos < p->len && p->src[p->pos] == ']') {
+        p->pos++;
+        pop();
+        return OBJ_VAL(list);
+    }
+
+    for (;;) {
+        jsonSkipWhitespace(p);
+        Value val = jsonParseValue(p);
+        listAppend(list, val);
+        jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ',') {
+            p->pos++;
+        } else if (p->pos < p->len && p->src[p->pos] == ']') {
+            p->pos++;
+            break;
+        } else {
+            break;
+        }
+    }
+    pop();
+    return OBJ_VAL(list);
+}
+
+static Value jsonParseDict(JsonParser* p) {
+    p->pos++; // skip '{'
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+
+    jsonSkipWhitespace(p);
+    if (p->pos < p->len && p->src[p->pos] == '}') {
+        p->pos++;
+        pop();
+        return OBJ_VAL(dict);
+    }
+
+    for (;;) {
+        jsonSkipWhitespace(p);
+        if (p->pos >= p->len || (p->src[p->pos] != '"' && p->src[p->pos] != '\'')) break;
+        Value key = jsonParseString(p);
+        jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ':') p->pos++;
+        jsonSkipWhitespace(p);
+        Value val = jsonParseValue(p);
+        dictSet(dict, key, val);
+        jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ',') {
+            p->pos++;
+        } else if (p->pos < p->len && p->src[p->pos] == '}') {
+            p->pos++;
+            break;
+        } else {
+            break;
+        }
+    }
+    pop();
+    return OBJ_VAL(dict);
+}
+
+static Value jsonParseValue(JsonParser* p) {
+    jsonSkipWhitespace(p);
+    if (p->pos >= p->len) return NONE_VAL;
+    char c = p->src[p->pos];
+    if (c == '"' || c == '\'') return jsonParseString(p);
+    if (c == '[') return jsonParseList(p);
+    if (c == '{') return jsonParseDict(p);
+    if (isdigit((unsigned char)c) || c == '-') return jsonParseNumber(p);
+    if (strncmp(p->src + p->pos, "true", 4) == 0 || strncmp(p->src + p->pos, "True", 4) == 0) { p->pos += 4; return BOOL_VAL(true); }
+    if (strncmp(p->src + p->pos, "false", 5) == 0 || strncmp(p->src + p->pos, "False", 5) == 0) { p->pos += 5; return BOOL_VAL(false); }
+    if (strncmp(p->src + p->pos, "null", 4) == 0 || strncmp(p->src + p->pos, "None", 4) == 0) { p->pos += 4; return NONE_VAL; }
+    return NONE_VAL;
+}
+
+static Value jsonLoads(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("json.loads() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    JsonParser parser = { .src = str->chars, .pos = 0, .len = str->length };
+    return jsonParseValue(&parser);
+}
+
+
+void registerBuiltinJson(void) {
+    ObjModule* jsonMod = getOrCreateModule("json");
+    defineNativeInTable(&jsonMod->globals, "dumps", jsonDumps, 1);
+    defineNativeInTable(&jsonMod->globals, "loads", jsonLoads, 1);
+}

@@ -1,0 +1,480 @@
+#include "rudy/object.h"
+#include "rudy/gpu.h"
+#include "rudy/memory.h"
+#include "rudy/table.h"
+#include "rudy/value.h"
+#include "rudy/vm.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+ObjTensor* newTensor(int ndim, const int64_t* shape) {
+    ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
+    tensor->ndim = ndim;
+    tensor->shape = NULL;
+    tensor->strides = NULL;
+    tensor->data = NULL;
+    tensor->totalElements = 0;
+    tensor->onGpu = false;
+    tensor->gpuPointer = NULL;
+    tensor->requiresGrad = false;
+    tensor->grad = NULL;
+    tensor->op = AUTOGRAD_NONE;
+    tensor->prev1 = NULL;
+    tensor->prev2 = NULL;
+    tensor->prev3 = NULL;
+    tensor->scalarParam = 0.0;
+    tensor->intParam1 = 0;
+    tensor->intParam2 = 0;
+    tensor->intParam3 = 0;
+
+    push(OBJ_VAL(tensor));
+
+    tensor->shape = ALLOCATE(int64_t, ndim);
+    tensor->strides = ALLOCATE(int64_t, ndim);
+
+    int64_t total = 1;
+    for (int i = 0; i < ndim; i++) {
+        tensor->shape[i] = shape[i];
+        total *= shape[i];
+    }
+    tensor->totalElements = total;
+
+    // Row-major strides
+    int64_t stride = 1;
+    for (int i = ndim - 1; i >= 0; i--) {
+        tensor->strides[i] = stride;
+        stride *= shape[i];
+    }
+
+    tensor->data = ALLOCATE(double, total > 0 ? total : 1);
+    for (int64_t i = 0; i < total; i++) tensor->data[i] = 0.0;
+
+    pop();
+    return tensor;
+}
+
+ObjTensor* tensorZeros(int ndim, const int64_t* shape) {
+    return newTensor(ndim, shape);
+}
+
+ObjTensor* tensorOnes(int ndim, const int64_t* shape) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) t->data[i] = 1.0;
+    return t;
+}
+
+ObjTensor* tensorRandn(int ndim, const int64_t* shape) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        // Standard normal approximation using Box-Muller
+        double u1 = ((double)rand() + 1.0) / ((double)RAND_MAX + 1.0);
+        double u2 = ((double)rand() + 1.0) / ((double)RAND_MAX + 1.0);
+        t->data[i] = sqrt(-2.0 * log(u1)) * cos(2.0 * 3.14159265358979323846 * u2);
+    }
+    return t;
+}
+
+ObjTensor* tensorFromList(ObjList* list) {
+    if (list->items.count == 0) {
+        int64_t shape[] = {0};
+        return newTensor(1, shape);
+    }
+
+    // Check if 2D list
+    if (IS_LIST(list->items.values[0])) {
+        int rows = list->items.count;
+        ObjList* firstRow = AS_LIST(list->items.values[0]);
+        int cols = firstRow->items.count;
+
+        int64_t shape[] = {rows, cols};
+        ObjTensor* t = newTensor(2, shape);
+
+        for (int r = 0; r < rows; r++) {
+            if (!IS_LIST(list->items.values[r])) continue;
+            ObjList* row = AS_LIST(list->items.values[r]);
+            for (int c = 0; c < cols && c < row->items.count; c++) {
+                t->data[r * cols + c] = AS_NUMBER(row->items.values[c]);
+            }
+        }
+        return t;
+    } else {
+        int64_t shape[] = {list->items.count};
+        ObjTensor* t = newTensor(1, shape);
+        for (int i = 0; i < list->items.count; i++) {
+            t->data[i] = AS_NUMBER(list->items.values[i]);
+        }
+        return t;
+    }
+}
+
+// Matrix multiplication (Accelerated Tile GEMM via GPU Compute Engine)
+ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
+    if (a->ndim != 2 || b->ndim != 2) {
+        runtimeError("Matrix multiplication requires 2D tensors (got %dD and %dD).", a->ndim, b->ndim);
+        return NULL;
+    }
+
+    int64_t M = a->shape[0];
+    int64_t K = a->shape[1];
+    int64_t K2 = b->shape[0];
+    int64_t N = b->shape[1];
+
+    if (K != K2) {
+        runtimeError("Tensor shape mismatch for matmul: (%lld, %lld) @ (%lld, %lld).",
+                     (long long)M, (long long)K, (long long)K2, (long long)N);
+        return NULL;
+    }
+
+    int64_t outShape[] = {M, N};
+    ObjTensor* out = newTensor(2, outShape);
+    push(OBJ_VAL(out));
+
+    // Offload to GPU parallel compute kernel
+    gpuMatMul(a->data, b->data, out->data, M, K, N);
+
+    // If inputs were on GPU, keep result on GPU
+    if (a->onGpu || b->onGpu) {
+        tensorToGpu(out);
+    }
+
+    pop();
+    return out;
+}
+
+ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for addition.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    gpuVectorOp(GPU_OP_ADD, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for subtraction.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    gpuVectorOp(GPU_OP_SUB, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for element-wise multiplication.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    gpuVectorOp(GPU_OP_MUL, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b) {
+    if (a->totalElements != b->totalElements) {
+        runtimeError("Tensor sizes must match for element-wise division.");
+        return NULL;
+    }
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    for (int64_t i = 0; i < a->totalElements; i++) {
+        if (b->data[i] == 0.0) {
+            runtimeError("Tensor division by zero.");
+            return NULL;
+        }
+    }
+    gpuVectorOp(GPU_OP_DIV, a->data, b->data, out->data, a->totalElements);
+    if (a->onGpu || b->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorTranspose(ObjTensor* a) {
+    if (a->ndim != 2) {
+        runtimeError("Transpose is currently supported for 2D tensors.");
+        return NULL;
+    }
+    int64_t rows = a->shape[0];
+    int64_t cols = a->shape[1];
+    int64_t newShape[] = {cols, rows};
+    ObjTensor* out = newTensor(2, newShape);
+    for (int64_t r = 0; r < rows; r++) {
+        for (int64_t c = 0; c < cols; c++) {
+            out->data[c * rows + r] = a->data[r * cols + c];
+        }
+    }
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_TRANSPOSE;
+        out->prev1 = a;
+    }
+    if (a->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorToGpu(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    if (t->onGpu) return t; // Already on GPU
+
+    size_t bytes = (size_t)(t->totalElements * sizeof(double));
+    if (bytes == 0) bytes = sizeof(double);
+
+    t->gpuPointer = gpuAlloc(bytes);
+    if (t->gpuPointer != NULL) {
+        gpuCopyToDevice(t->gpuPointer, t->data, bytes);
+        t->onGpu = true;
+    }
+    return t;
+}
+
+ObjTensor* tensorToCpu(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    if (!t->onGpu) return t; // Already on CPU
+
+    size_t bytes = (size_t)(t->totalElements * sizeof(double));
+    if (t->gpuPointer != NULL && bytes > 0) {
+        gpuCopyFromDevice(t->data, t->gpuPointer, bytes);
+        gpuFree(t->gpuPointer);
+        t->gpuPointer = NULL;
+    }
+    t->onGpu = false;
+    return t;
+}
+
+ObjTensor* tensorRelu(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    gpuUnaryOp(GPU_OP_RELU, t->data, out->data, t->totalElements);
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorSigmoid(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    gpuUnaryOp(GPU_OP_SIGMOID, t->data, out->data, t->totalElements);
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+double tensorSum(ObjTensor* a) {
+    if (a == NULL || a->totalElements == 0) return 0.0;
+    return gpuReduction(GPU_RED_SUM, a->data, a->totalElements);
+}
+
+double tensorMean(ObjTensor* a) {
+    if (a->totalElements == 0) return 0.0;
+    return tensorSum(a) / (double)a->totalElements;
+}
+
+double tensorMax(ObjTensor* a) {
+    if (a->totalElements == 0) return 0.0;
+    double m = a->data[0];
+    for (int64_t i = 1; i < a->totalElements; i++) {
+        if (a->data[i] > m) m = a->data[i];
+    }
+    return m;
+}
+
+double tensorMin(ObjTensor* a) {
+    if (a->totalElements == 0) return 0.0;
+    double m = a->data[0];
+    for (int64_t i = 1; i < a->totalElements; i++) {
+        if (a->data[i] < m) m = a->data[i];
+    }
+    return m;
+}
+
+ObjTensor* tensorRand(int ndim, const int64_t* shape) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        t->data[i] = (double)rand() / ((double)RAND_MAX + 1.0);
+    }
+    return t;
+}
+
+ObjTensor* tensorArange(double start, double end, double step) {
+    if (step == 0.0) step = 1.0;
+    int64_t count = 0;
+    if (step > 0 && end > start) {
+        count = (int64_t)ceil((end - start) / step);
+    } else if (step < 0 && start > end) {
+        count = (int64_t)ceil((start - end) / (-step));
+    }
+    if (count <= 0) count = 0;
+    int64_t shape[] = {count};
+    ObjTensor* t = newTensor(1, shape);
+    double cur = start;
+    for (int64_t i = 0; i < count; i++) {
+        t->data[i] = cur;
+        cur += step;
+    }
+    return t;
+}
+
+ObjTensor* tensorLinspace(double start, double end, int64_t steps) {
+    if (steps <= 0) steps = 1;
+    int64_t shape[] = {steps};
+    ObjTensor* t = newTensor(1, shape);
+    if (steps == 1) {
+        t->data[0] = start;
+        return t;
+    }
+    double step = (end - start) / (double)(steps - 1);
+    for (int64_t i = 0; i < steps; i++) {
+        t->data[i] = start + (double)i * step;
+    }
+    return t;
+}
+
+ObjTensor* tensorEye(int64_t n) {
+    if (n <= 0) n = 1;
+    int64_t shape[] = {n, n};
+    ObjTensor* t = newTensor(2, shape);
+    for (int64_t i = 0; i < n; i++) {
+        t->data[i * n + i] = 1.0;
+    }
+    return t;
+}
+
+ObjTensor* tensorFull(int ndim, const int64_t* shape, double fillVal) {
+    ObjTensor* t = newTensor(ndim, shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        t->data[i] = fillVal;
+    }
+    return t;
+}
+
+ObjTensor* tensorClone(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    memcpy(out->data, t->data, sizeof(double) * (size_t)t->totalElements);
+    out->requiresGrad = t->requiresGrad;
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorDetach(ObjTensor* t) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    memcpy(out->data, t->data, sizeof(double) * (size_t)t->totalElements);
+    out->requiresGrad = false;
+    out->op = AUTOGRAD_NONE;
+    out->prev1 = NULL;
+    out->prev2 = NULL;
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorClamp(ObjTensor* t, double minVal, double maxVal) {
+    if (t == NULL) return NULL;
+    ObjTensor* out = newTensor(t->ndim, t->shape);
+    for (int64_t i = 0; i < t->totalElements; i++) {
+        double v = t->data[i];
+        if (v < minVal) v = minVal;
+        if (v > maxVal) v = maxVal;
+        out->data[i] = v;
+    }
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorReshape(ObjTensor* t, int ndim, const int64_t* shape) {
+    if (t == NULL) return NULL;
+    int64_t total = 1;
+    int inferIdx = -1;
+    for (int i = 0; i < ndim; i++) {
+        if (shape[i] == -1) {
+            inferIdx = i;
+        } else {
+            total *= shape[i];
+        }
+    }
+    int64_t* newShape = (int64_t*)malloc(sizeof(int64_t) * (size_t)(ndim > 0 ? ndim : 1));
+    if (newShape == NULL) return NULL;
+    for (int i = 0; i < ndim; i++) newShape[i] = shape[i];
+    if (inferIdx >= 0) {
+        if (total > 0 && t->totalElements % total == 0) {
+            newShape[inferIdx] = t->totalElements / total;
+        } else {
+            newShape[inferIdx] = 1;
+        }
+    }
+    ObjTensor* out = newTensor(ndim, newShape);
+    int64_t count = t->totalElements < out->totalElements ? t->totalElements : out->totalElements;
+    memcpy(out->data, t->data, sizeof(double) * (size_t)count);
+    out->requiresGrad = t->requiresGrad;
+    free(newShape);
+    if (t->onGpu) tensorToGpu(out);
+    return out;
+}
+
+ObjTensor* tensorFlatten(ObjTensor* t, int startDim) {
+    if (t == NULL) return NULL;
+    if (startDim <= 0 || t->ndim <= 1) {
+        int64_t shape[] = {t->totalElements};
+        return tensorReshape(t, 1, shape);
+    }
+    int newNdim = startDim + 1;
+    int64_t* newShape = (int64_t*)malloc(sizeof(int64_t) * (size_t)newNdim);
+    if (newShape == NULL) return NULL;
+    int64_t flatTotal = 1;
+    for (int i = 0; i < startDim; i++) newShape[i] = t->shape[i];
+    for (int i = startDim; i < t->ndim; i++) flatTotal *= t->shape[i];
+    newShape[startDim] = flatTotal;
+    ObjTensor* out = tensorReshape(t, newNdim, newShape);
+    free(newShape);
+    return out;
+}
+
+ObjTensor* tensorSqueeze(ObjTensor* t, int dim) {
+    if (t == NULL) return NULL;
+    int newNdim = 0;
+    int64_t newShape[8];
+    for (int i = 0; i < t->ndim && newNdim < 8; i++) {
+        if (dim == -1 || dim == i) {
+            if (t->shape[i] == 1) continue;
+        }
+        newShape[newNdim++] = t->shape[i];
+    }
+    if (newNdim == 0) {
+        newShape[0] = 1;
+        newNdim = 1;
+    }
+    return tensorReshape(t, newNdim, newShape);
+}
+
+ObjTensor* tensorUnsqueeze(ObjTensor* t, int dim) {
+    if (t == NULL) return NULL;
+    if (dim < 0) dim = t->ndim + 1 + dim;
+    if (dim < 0) dim = 0;
+    if (dim > t->ndim) dim = t->ndim;
+    int newNdim = t->ndim + 1;
+    int64_t newShape[8];
+    int cur = 0;
+    for (int i = 0; i < newNdim && i < 8; i++) {
+        if (i == dim) {
+            newShape[i] = 1;
+        } else {
+            newShape[i] = t->shape[cur++];
+        }
+    }
+    return tensorReshape(t, newNdim, newShape);
+}
+
+double tensorNorm(ObjTensor* a, double p) {
+    if (a == NULL || a->totalElements == 0) return 0.0;
+    if (p == 1.0) {
+        double sum = 0.0;
+        for (int64_t i = 0; i < a->totalElements; i++) sum += fabs(a->data[i]);
+        return sum;
+    }
+    double sumSq = 0.0;
+    for (int64_t i = 0; i < a->totalElements; i++) sumSq += a->data[i] * a->data[i];
+    return sqrt(sumSq);
+}
+

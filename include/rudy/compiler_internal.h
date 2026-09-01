@@ -1,0 +1,155 @@
+#ifndef RUDY_COMPILER_INTERNAL_H
+#define RUDY_COMPILER_INTERNAL_H
+
+#include "rudy/compiler.h"
+#include "rudy/lexer.h"
+#include "rudy/memory.h"
+#include "rudy/opcode.h"
+#include "rudy/table.h"
+#include "rudy/value.h"
+#include "rudy/object.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    Token current;
+    Token previous;
+    bool hadError;
+    bool panicMode;
+} Parser;
+
+typedef enum {
+    PREC_NONE,
+    PREC_ASSIGNMENT, // = += -= *= /= %=
+    PREC_OR,         // or
+    PREC_AND,        // and
+    PREC_NOT,        // not
+    PREC_EQUALITY,   // == != is
+    PREC_COMPARISON, // < > <= >= in
+    PREC_TERM,       // + -
+    PREC_FACTOR,     // * / % @
+    PREC_UNARY,      // - not
+    PREC_POWER,      // **
+    PREC_CALL,       // . () []
+    PREC_PRIMARY
+} Precedence;
+
+typedef void (*ParseFn)(bool canAssign);
+
+typedef struct {
+    ParseFn prefix;
+    ParseFn infix;
+    Precedence precedence;
+} ParseRule;
+
+typedef struct {
+    Token name;
+    int depth;
+    bool isCaptured;
+} Local;
+
+typedef struct {
+    uint8_t index;
+    bool isLocal;
+} Upvalue;
+
+typedef enum {
+    TYPE_FUNCTION,
+    TYPE_INITIALIZER,
+    TYPE_METHOD,
+    TYPE_SCRIPT
+} FunctionType;
+
+typedef struct Loop {
+    int start;
+    int scopeDepth;
+    int breakJumps[64];
+    int breakCount;
+    int continueJumps[64];
+    int continueCount;
+    struct Loop* enclosing;
+} Loop;
+
+typedef struct ClassCompiler {
+    struct ClassCompiler* enclosing;
+    bool hasSuperclass;
+} ClassCompiler;
+
+typedef struct Compiler {
+    struct Compiler* enclosing;
+    ObjFunction* function;
+    FunctionType type;
+
+    Local locals[UINT8_COUNT];
+    int localCount;
+    Upvalue upvalues[UINT8_COUNT];
+    int scopeDepth;
+
+    Loop* currentLoop;
+    ClassCompiler* currentClass;
+} Compiler;
+
+extern Parser parser;
+extern Compiler* current;
+extern ClassCompiler* currentClass;
+
+// Core parser & error functions
+Chunk* currentChunk(void);
+void errorAt(Token* token, const char* message);
+void error(const char* message);
+void errorAtCurrent(const char* message);
+void advance(void);
+void consume(TokenType type, const char* message);
+bool check(TokenType type);
+bool match(TokenType type);
+
+// Bytecode emission
+void emitByte(uint8_t byte);
+void emitBytes(uint8_t byte1, uint8_t byte2);
+void emitLoop(int loopStart);
+int emitJump(uint8_t instruction);
+void patchJump(int offset);
+void emitReturn(void);
+uint8_t makeConstant(Value value);
+void emitConstant(Value value);
+
+// Scopes & symbol resolution
+void initCompiler(Compiler* compiler, FunctionType type);
+void beginScope(void);
+void endScope(void);
+uint8_t identifierConstant(Token* name);
+bool identifiersEqual(Token* a, Token* b);
+int resolveLocal(Compiler* compiler, Token* name);
+int addUpvalue(Compiler* compiler, uint8_t index, bool isLocal);
+int resolveUpvalue(Compiler* compiler, Token* name);
+void addLocal(Token name);
+void declareVariable(Token* name);
+void markInitialized(void);
+void parseVariable(Token* name, uint8_t* arg, bool* isLocal);
+uint8_t argumentList(void);
+void namedVariable(Token name, bool canAssign);
+
+ObjFunction* endCompiler(void);
+
+// Expression parsing
+void parsePrecedence(Precedence precedence);
+void expression(void);
+void variable(bool canAssign);
+ParseRule* getRule(TokenType type);
+
+// Declarations & statements
+void block(void);
+void function(FunctionType type);
+void method(void);
+void classDeclaration(void);
+void defDeclaration(void);
+void recordDeclaration(void);
+void enumDeclaration(void);
+void statement(void);
+void declaration(void);
+void synchronize(void);
+
+#endif // RUDY_COMPILER_INTERNAL_H

@@ -275,6 +275,7 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
 #define IS_THREAD(value)         isObjType(value, OBJ_THREAD)
 #define IS_LOCK(value)           isObjType(value, OBJ_LOCK)
+#define IS_ENUM(value)           isObjType(value, OBJ_ENUM)
 #define IS_GGUF_MODEL(value)     isObjType(value, OBJ_GGUF_MODEL)
 
 #define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
@@ -297,6 +298,7 @@ static inline bool isObjType(Value value, ObjType type) {
 #define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
 #define AS_THREAD(value)         ((ObjThread*)AS_OBJ(value))
 #define AS_LOCK(value)           ((ObjLock*)AS_OBJ(value))
+#define AS_ENUM(value)           ((ObjEnum*)AS_OBJ(value))
 #define AS_GGUF_MODEL(value)     ((struct ObjGGUFModel*)AS_OBJ(value))
 
 Obj* allocateObject(size_t size, ObjType type);
@@ -405,6 +407,7 @@ typedef struct {
 typedef struct {
     Obj obj;
     ObjRecordDef* def;
+    int fieldCount;
     Value* fields;
 } ObjRecord;
 

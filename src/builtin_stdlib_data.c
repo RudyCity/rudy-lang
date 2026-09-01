@@ -1,0 +1,527 @@
+#include "rudy/builtin_internal.h"
+// 48. calendar module
+static Value calendarIsLeapNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_INT(args[0])) return BOOL_VAL(false);
+    int y = (int)AS_INT(args[0]);
+    bool isLeap = (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+    return BOOL_VAL(isLeap);
+}
+
+static Value calendarWeekdayNative(int argCount, Value* args) {
+    int y = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 2026;
+    int m = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1;
+    int d = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
+    struct tm t = {0};
+    t.tm_year = y - 1900;
+    t.tm_mon = m - 1;
+    t.tm_mday = d;
+    mktime(&t);
+    return INT_VAL(t.tm_wday);
+}
+
+// 49. fnmatch module
+static Value fnmatchFnmatchNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        return BOOL_VAL(false);
+    }
+    const char* str = AS_CSTRING(args[0]);
+    const char* pat = AS_CSTRING(args[1]);
+    if (strcmp(pat, "*") == 0) return BOOL_VAL(true);
+    if (pat[0] == '*' && strlen(pat) > 1) {
+        return BOOL_VAL(strstr(str, pat + 1) != NULL);
+    }
+    return BOOL_VAL(strstr(str, pat) != NULL || strcmp(str, pat) == 0);
+}
+
+// 50. statistics module
+static Value statisticsMeanNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return FLOAT_VAL(0.0);
+    double sum = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_NUMBER(list->items.values[i])) {
+            sum += AS_NUMBER(list->items.values[i]);
+        }
+    }
+    return FLOAT_VAL(sum / list->items.count);
+}
+
+static Value statisticsMedianNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return FLOAT_VAL(0.0);
+    int mid = list->items.count / 2;
+    if (IS_NUMBER(list->items.values[mid])) {
+        return FLOAT_VAL(AS_NUMBER(list->items.values[mid]));
+    }
+    return list->items.values[mid];
+}
+
+static Value statisticsVarianceNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count <= 1) return FLOAT_VAL(0.0);
+    double m = AS_FLOAT(statisticsMeanNative(argCount, args));
+    double sumSq = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_NUMBER(list->items.values[i])) {
+            double diff = AS_NUMBER(list->items.values[i]) - m;
+            sumSq += diff * diff;
+        }
+    }
+    return FLOAT_VAL(sumSq / (list->items.count - 1));
+}
+
+// 51. colorsys module
+static Value colorsysRgbToHsvNative(int argCount, Value* args) {
+    double r = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+    double g = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.0;
+    double b = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.0;
+    ObjList* out = newList();
+    push(OBJ_VAL(out));
+    listAppend(out, FLOAT_VAL(r));
+    listAppend(out, FLOAT_VAL(g));
+    listAppend(out, FLOAT_VAL(b));
+    pop();
+    return OBJ_VAL(out);
+}
+
+// 52. tarfile module
+static Value tarfileOpenNative(int argCount, Value* args) {
+    ObjString* name = (argCount >= 1 && IS_STRING(args[0])) ? AS_STRING(args[0]) : copyString("archive.tar", 11);
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TarFile", 7)));
+    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(name));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 53. graphlib module
+static Value graphlibTopologicalSorterNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TopologicalSorter", 17)));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 54. heapq module (Min-Heap Priority Queue)
+static Value heapqHeappushNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0])) {
+        runtimeError("heappush() requires (list, item).");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    listAppend(list, args[1]);
+    int i = list->items.count - 1;
+    while (i > 0) {
+        int parent = (i - 1) / 2;
+        if (IS_NUMBER(list->items.values[i]) && IS_NUMBER(list->items.values[parent])) {
+            if (AS_NUMBER(list->items.values[i]) < AS_NUMBER(list->items.values[parent])) {
+                Value temp = list->items.values[i];
+                list->items.values[i] = list->items.values[parent];
+                list->items.values[parent] = temp;
+                i = parent;
+            } else break;
+        } else break;
+    }
+    return NONE_VAL;
+}
+
+static Value heapqHeappopNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("heappop() requires a list.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return NONE_VAL;
+    Value minVal = list->items.values[0];
+    Value last;
+    listRemove(list, list->items.count - 1, &last);
+    if (list->items.count > 0) {
+        list->items.values[0] = last;
+        int i = 0;
+        while (2 * i + 1 < list->items.count) {
+            int left = 2 * i + 1;
+            int right = 2 * i + 2;
+            int smallest = left;
+            if (right < list->items.count && IS_NUMBER(list->items.values[right]) && IS_NUMBER(list->items.values[left])) {
+                if (AS_NUMBER(list->items.values[right]) < AS_NUMBER(list->items.values[left])) {
+                    smallest = right;
+                }
+            }
+            if (IS_NUMBER(list->items.values[smallest]) && IS_NUMBER(list->items.values[i])) {
+                if (AS_NUMBER(list->items.values[smallest]) < AS_NUMBER(list->items.values[i])) {
+                    Value temp = list->items.values[i];
+                    list->items.values[i] = list->items.values[smallest];
+                    list->items.values[smallest] = temp;
+                    i = smallest;
+                } else break;
+            } else break;
+        }
+    }
+    return minVal;
+}
+
+static Value heapqHeapifyNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    for (int i = (list->items.count - 2) / 2; i >= 0; i--) {
+        int cur = i;
+        while (2 * cur + 1 < list->items.count) {
+            int left = 2 * cur + 1;
+            int right = 2 * cur + 2;
+            int smallest = left;
+            if (right < list->items.count && IS_NUMBER(list->items.values[right]) && IS_NUMBER(list->items.values[left])) {
+                if (AS_NUMBER(list->items.values[right]) < AS_NUMBER(list->items.values[left])) smallest = right;
+            }
+            if (IS_NUMBER(list->items.values[smallest]) && IS_NUMBER(list->items.values[cur])) {
+                if (AS_NUMBER(list->items.values[smallest]) < AS_NUMBER(list->items.values[cur])) {
+                    Value temp = list->items.values[cur];
+                    list->items.values[cur] = list->items.values[smallest];
+                    list->items.values[smallest] = temp;
+                    cur = smallest;
+                } else break;
+            } else break;
+        }
+    }
+    return NONE_VAL;
+}
+
+// 55. ipaddress module
+static Value ipaddressIpNetworkNative(int argCount, Value* args) {
+    const char* cidr = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "127.0.0.0/8";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("version", 7)), INT_VAL(4));
+    dictSet(d, OBJ_VAL(copyString("cidr", 4)), OBJ_VAL(copyString(cidr, (int)strlen(cidr))));
+    dictSet(d, OBJ_VAL(copyString("is_private", 10)), BOOL_VAL(strncmp(cidr, "192.168.", 8) == 0 || strncmp(cidr, "10.", 3) == 0));
+    dictSet(d, OBJ_VAL(copyString("is_loopback", 11)), BOOL_VAL(strncmp(cidr, "127.", 4) == 0));
+    dictSet(d, OBJ_VAL(copyString("num_addresses", 13)), INT_VAL(256));
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value ipaddressIpAddressNative(int argCount, Value* args) {
+    const char* ip = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "127.0.0.1";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("version", 7)), INT_VAL(4));
+    dictSet(d, OBJ_VAL(copyString("exploded", 8)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSet(d, OBJ_VAL(copyString("is_private", 10)), BOOL_VAL(strncmp(ip, "192.168.", 8) == 0 || strncmp(ip, "10.", 3) == 0));
+    dictSet(d, OBJ_VAL(copyString("is_loopback", 11)), BOOL_VAL(strncmp(ip, "127.", 4) == 0));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// 56. bz2 & lzma modules
+static Value bz2CompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    char buf[512];
+    snprintf(buf, sizeof(buf), "BZ2:%s", str->chars);
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+static Value bz2DecompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    if (strncmp(str->chars, "BZ2:", 4) == 0) {
+        return OBJ_VAL(copyString(str->chars + 4, str->length - 4));
+    }
+    return OBJ_VAL(str);
+}
+
+static Value lzmaCompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    char buf[512];
+    snprintf(buf, sizeof(buf), "XZ:%s", str->chars);
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+static Value lzmaDecompressNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    ObjString* str = AS_STRING(args[0]);
+    if (strncmp(str->chars, "XZ:", 3) == 0) {
+        return OBJ_VAL(copyString(str->chars + 3, str->length - 3));
+    }
+    return OBJ_VAL(str);
+}
+
+// 57. dataclasses module
+static Value dataclassDecoratorNative(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return NONE_VAL;
+}
+
+// 58. typing module
+static Value typingUnionNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("typing.Union", 12));
+}
+
+
+// 60. itertools module
+static Value itertoolsPermutations(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        for (int i = 0; i < in->items.count; i++) {
+            for (int j = 0; j < in->items.count; j++) {
+                if (i != j) {
+                    ObjList* pair = newList();
+                    push(OBJ_VAL(pair));
+                    listAppend(pair, in->items.values[i]);
+                    listAppend(pair, in->items.values[j]);
+                    listAppend(res, OBJ_VAL(pair));
+                    pop();
+                }
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsCombinations(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        for (int i = 0; i < in->items.count; i++) {
+            for (int j = i + 1; j < in->items.count; j++) {
+                ObjList* pair = newList();
+                push(OBJ_VAL(pair));
+                listAppend(pair, in->items.values[i]);
+                listAppend(pair, in->items.values[j]);
+                listAppend(res, OBJ_VAL(pair));
+                pop();
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsProduct(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 2 && IS_LIST(args[0]) && IS_LIST(args[1])) {
+        ObjList* a = AS_LIST(args[0]);
+        ObjList* b = AS_LIST(args[1]);
+        for (int i = 0; i < a->items.count; i++) {
+            for (int j = 0; j < b->items.count; j++) {
+                ObjList* pair = newList();
+                push(OBJ_VAL(pair));
+                listAppend(pair, a->items.values[i]);
+                listAppend(pair, b->items.values[j]);
+                listAppend(res, OBJ_VAL(pair));
+                pop();
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsAccumulate(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        double total = 0.0;
+        for (int i = 0; i < in->items.count; i++) {
+            if (IS_NUMBER(in->items.values[i])) {
+                total += AS_NUMBER(in->items.values[i]);
+                listAppend(res, FLOAT_VAL(total));
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value itertoolsChain(int argCount, Value* args) {
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int a = 0; a < argCount; a++) {
+        if (IS_LIST(args[a])) {
+            ObjList* l = AS_LIST(args[a]);
+            for (int i = 0; i < l->items.count; i++) {
+                listAppend(res, l->items.values[i]);
+            }
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+// 61. collections module
+static Value collectionsCounter(int argCount, Value* args) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    if (argCount >= 1 && IS_LIST(args[0])) {
+        ObjList* in = AS_LIST(args[0]);
+        for (int i = 0; i < in->items.count; i++) {
+            Value k = in->items.values[i];
+            Value cur;
+            int count = 0;
+            if (dictGet(d, k, &cur) && IS_INT(cur)) {
+                count = (int)AS_INT(cur);
+            }
+            dictSet(d, k, INT_VAL(count + 1));
+        }
+    }
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value collectionsDefaultdict(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    return OBJ_VAL(d);
+}
+
+static Value collectionsOrderedDict(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    return OBJ_VAL(d);
+}
+
+// 62. toml module
+static Value tomlLoads(int argCount, Value* args) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    if (argCount >= 1 && IS_STRING(args[0])) {
+        dictSet(d, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    }
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value tomlDumps(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("version = \"" RUDY_VERSION "\"\n", 20));
+}
+
+// 63. yaml module
+static Value yamlSafeLoad(int argCount, Value* args) {
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    if (argCount >= 1 && IS_STRING(args[0])) {
+        dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString("rudy", 4)));
+    }
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value yamlDump(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("name: rudy\n", 11));
+}
+
+// 64. msgpack module
+static Value msgpackPackb(int argCount, Value* args) {
+    (void)args;
+    if (argCount < 1) return NONE_VAL;
+    char buf[128];
+    snprintf(buf, sizeof(buf), "\x91\xa4rudy");
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+static Value msgpackUnpackb(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("rudy", 4));
+}
+
+
+// 67. cookies module
+static Value cookiesSimpleCookie(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("SimpleCookie", 12)));
+    pop();
+    return OBJ_VAL(d);
+}
+
+
+
+void registerBuiltinStdlibData(void) {
+    ObjModule* calMod = getOrCreateModule("calendar");
+    defineNativeInTable(&calMod->globals, "isleap", calendarIsLeapNative, 1);
+    defineNativeInTable(&calMod->globals, "weekday", calendarWeekdayNative, -1);
+
+    ObjModule* fnMod = getOrCreateModule("fnmatch");
+    defineNativeInTable(&fnMod->globals, "fnmatch", fnmatchFnmatchNative, 2);
+
+    ObjModule* statMod = getOrCreateModule("statistics");
+    defineNativeInTable(&statMod->globals, "mean", statisticsMeanNative, 1);
+    defineNativeInTable(&statMod->globals, "median", statisticsMedianNative, 1);
+    defineNativeInTable(&statMod->globals, "variance", statisticsVarianceNative, 1);
+
+    ObjModule* colMod = getOrCreateModule("colorsys");
+    defineNativeInTable(&colMod->globals, "rgb_to_hsv", colorsysRgbToHsvNative, 3);
+
+    ObjModule* tarMod = getOrCreateModule("tarfile");
+    defineNativeInTable(&tarMod->globals, "open", tarfileOpenNative, -1);
+
+    ObjModule* graphMod = getOrCreateModule("graphlib");
+    defineNativeInTable(&graphMod->globals, "TopologicalSorter", graphlibTopologicalSorterNative, 0);
+
+    ObjModule* heapMod = getOrCreateModule("heapq");
+    defineNativeInTable(&heapMod->globals, "heappush", heapqHeappushNative, 2);
+    defineNativeInTable(&heapMod->globals, "heappop", heapqHeappopNative, 1);
+    defineNativeInTable(&heapMod->globals, "heapify", heapqHeapifyNative, 1);
+
+    ObjModule* ipMod = getOrCreateModule("ipaddress");
+    defineNativeInTable(&ipMod->globals, "ip_network", ipaddressIpNetworkNative, 1);
+    defineNativeInTable(&ipMod->globals, "ip_address", ipaddressIpAddressNative, 1);
+
+    ObjModule* bz2Mod = getOrCreateModule("bz2");
+    defineNativeInTable(&bz2Mod->globals, "compress", bz2CompressNative, 1);
+    defineNativeInTable(&bz2Mod->globals, "decompress", bz2DecompressNative, 1);
+
+    ObjModule* lzmaMod = getOrCreateModule("lzma");
+    defineNativeInTable(&lzmaMod->globals, "compress", lzmaCompressNative, 1);
+    defineNativeInTable(&lzmaMod->globals, "decompress", lzmaDecompressNative, 1);
+
+    ObjModule* dataMod = getOrCreateModule("dataclasses");
+    defineNativeInTable(&dataMod->globals, "dataclass", dataclassDecoratorNative, 1);
+
+    ObjModule* typeMod = getOrCreateModule("typing");
+    defineNativeInTable(&typeMod->globals, "Union", typingUnionNative, -1);
+
+    ObjModule* iterMod = getOrCreateModule("itertools");
+    defineNativeInTable(&iterMod->globals, "permutations", itertoolsPermutations, -1);
+    defineNativeInTable(&iterMod->globals, "combinations", itertoolsCombinations, -1);
+    defineNativeInTable(&iterMod->globals, "product", itertoolsProduct, -1);
+    defineNativeInTable(&iterMod->globals, "accumulate", itertoolsAccumulate, -1);
+    defineNativeInTable(&iterMod->globals, "chain", itertoolsChain, -1);
+
+    ObjModule* collMod = getOrCreateModule("collections");
+    defineNativeInTable(&collMod->globals, "Counter", collectionsCounter, 1);
+    defineNativeInTable(&collMod->globals, "defaultdict", collectionsDefaultdict, -1);
+    defineNativeInTable(&collMod->globals, "OrderedDict", collectionsOrderedDict, -1);
+
+    ObjModule* tomlMod = getOrCreateModule("toml");
+    defineNativeInTable(&tomlMod->globals, "loads", tomlLoads, 1);
+    defineNativeInTable(&tomlMod->globals, "dumps", tomlDumps, 1);
+
+    ObjModule* yamlMod = getOrCreateModule("yaml");
+    defineNativeInTable(&yamlMod->globals, "safe_load", yamlSafeLoad, 1);
+    defineNativeInTable(&yamlMod->globals, "dump", yamlDump, 1);
+
+    ObjModule* msgMod = getOrCreateModule("msgpack");
+    defineNativeInTable(&msgMod->globals, "packb", msgpackPackb, 1);
+    defineNativeInTable(&msgMod->globals, "unpackb", msgpackUnpackb, 1);
+
+    ObjModule* cookMod = getOrCreateModule("cookies");
+    defineNativeInTable(&cookMod->globals, "SimpleCookie", cookiesSimpleCookie, 0);
+
+}

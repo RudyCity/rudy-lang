@@ -1,0 +1,281 @@
+#include "rudy/vm_internal.h"
+
+
+void vmExecuteBuildList(int count) {
+    ObjList* list = newList();
+    push(OBJ_VAL(list));
+    for (int i = count; i > 0; i--) {
+        listAppend(list, vm.stackTop[-1 - i]);
+    }
+    pop();
+    vm.stackTop -= count;
+    *vm.stackTop++ = OBJ_VAL(list);
+}
+
+void vmExecuteBuildDict(int count) {
+    ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
+    for (int i = count; i > 0; i--) {
+        Value val = vm.stackTop[-1 - (i * 2 - 1)];
+        Value key = vm.stackTop[-1 - (i * 2)];
+        dictSet(dict, key, val);
+    }
+    pop();
+    vm.stackTop -= count * 2;
+    *vm.stackTop++ = OBJ_VAL(dict);
+}
+
+bool vmExecuteGetIndex(void) {
+    Value indexVal = pop();
+    Value receiver = pop();
+
+    if (IS_LIST(receiver)) {
+        ObjList* list = AS_LIST(receiver);
+        if (IS_INT(indexVal)) {
+            // ok
+        } else if (IS_FLOAT(indexVal) && floor(AS_FLOAT(indexVal)) == AS_FLOAT(indexVal)) {
+            indexVal = INT_VAL((int64_t)AS_FLOAT(indexVal));
+        } else {
+            char* s = valueToStringAlloc(indexVal);
+            runtimeError("List index must be an integer, got %s (type %d).", s ? s : "null", indexVal.type);
+            if (s) free(s);
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index = list->items.count + index;
+        if (index < 0 || index >= list->items.count) {
+            runtimeError("List index out of range (index %lld, len %d).", (long long)index, list->items.count);
+            return false;
+        }
+        push(list->items.values[index]);
+        return true;
+    } else if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        Value result;
+        if (dictGet(dict, indexVal, &result)) {
+            push(result);
+            return true;
+        }
+        if (IS_INT(indexVal)) {
+            int64_t targetIdx = AS_INT(indexVal);
+            int currentIdx = 0;
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
+                    if (currentIdx == targetIdx) {
+                        push(dict->entries[i].key);
+                        return true;
+                    }
+                    currentIdx++;
+                }
+            }
+        }
+        char* kStr = valueToStringAlloc(indexVal);
+        runtimeError("KeyError: %s", kStr ? kStr : "unknown");
+        if (kStr) free(kStr);
+        return false;
+    } else if (IS_STRING(receiver)) {
+        ObjString* str = AS_STRING(receiver);
+        if (!IS_INT(indexVal)) {
+            runtimeError("String index must be an integer.");
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index = str->length + index;
+        if (index < 0 || index >= str->length) {
+            runtimeError("String index out of range.");
+            return false;
+        }
+        push(OBJ_VAL(copyString(&str->chars[index], 1)));
+        return true;
+    } else if (IS_TENSOR(receiver)) {
+        ObjTensor* t = AS_TENSOR(receiver);
+        if (!IS_INT(indexVal)) {
+            runtimeError("Tensor index must be an integer.");
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index = t->shape[0] + index;
+        if (index < 0 || index >= t->shape[0]) {
+            runtimeError("Tensor index out of range.");
+            return false;
+        }
+        if (t->ndim == 1) {
+            push(FLOAT_VAL(t->data[index]));
+            return true;
+        } else if (t->ndim == 2) {
+            int64_t cols = t->shape[1];
+            int64_t subShape[1] = { cols };
+            ObjTensor* sub = newTensor(1, subShape);
+            for (int64_t c = 0; c < cols; c++) {
+                sub->data[c] = t->data[index * cols + c];
+            }
+            push(OBJ_VAL(sub));
+            return true;
+        }
+        runtimeError("Unsupported tensor indexing dimension.");
+        return false;
+    }
+    runtimeError("Subscript get not supported for this type.");
+    return false;
+}
+
+bool vmExecuteSetIndex(void) {
+    Value value = pop();
+    Value indexVal = pop();
+    Value receiver = pop();
+
+    if (IS_LIST(receiver)) {
+        ObjList* list = AS_LIST(receiver);
+        if (!IS_INT(indexVal)) {
+            runtimeError("List index must be an integer.");
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index = list->items.count + index;
+        if (index < 0 || index >= list->items.count) {
+            runtimeError("List assignment index out of range.");
+            return false;
+        }
+        list->items.values[index] = value;
+        push(value);
+        return true;
+    } else if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        dictSet(dict, indexVal, value);
+        push(value);
+        return true;
+    }
+    runtimeError("Subscript assignment not supported for this type.");
+    return false;
+}
+
+bool vmExecuteSlice(void) {
+    Value stepVal = pop();
+    Value stopVal = pop();
+    Value startVal = pop();
+    Value receiver = pop();
+
+    if (IS_LIST(receiver)) {
+        ObjList* list = AS_LIST(receiver);
+        int64_t len = list->items.count;
+        int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
+        if (step == 0) { runtimeError("slice step cannot be zero"); return false; }
+        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
+        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1 - len);
+
+        if (start < 0) start += len;
+        if (stop < 0 && !IS_NONE(stopVal)) stop += len;
+        if (step > 0) {
+            if (start < 0) start = 0;
+            if (stop > len) stop = len;
+        }
+
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        if (step > 0) {
+            for (int64_t i = start; i < stop; i += step) {
+                if (i >= 0 && i < len) listAppend(res, list->items.values[i]);
+            }
+        } else {
+            for (int64_t i = start; i > stop; i += step) {
+                if (i >= 0 && i < len) listAppend(res, list->items.values[i]);
+            }
+        }
+        pop();
+        push(OBJ_VAL(res));
+        return true;
+    } else if (IS_STRING(receiver)) {
+        ObjString* str = AS_STRING(receiver);
+        int64_t len = str->length;
+        int64_t step = IS_INT(stepVal) ? AS_INT(stepVal) : 1;
+        if (step == 0) { runtimeError("slice step cannot be zero"); return false; }
+        int64_t start = IS_INT(startVal) ? AS_INT(startVal) : (step > 0 ? 0 : len - 1);
+        int64_t stop = IS_INT(stopVal) ? AS_INT(stopVal) : (step > 0 ? len : -1 - len);
+
+        if (start < 0) start += len;
+        if (stop < 0 && !IS_NONE(stopVal)) stop += len;
+        if (step > 0) {
+            if (start < 0) start = 0;
+            if (stop > len) stop = len;
+        }
+
+        int capacity = 16;
+        int count = 0;
+        char* buf = ALLOCATE(char, capacity);
+        if (step > 0) {
+            for (int64_t i = start; i < stop; i += step) {
+                if (i >= 0 && i < len) {
+                    if (count + 1 >= capacity) {
+                        int oldCap = capacity;
+                        capacity = GROW_CAPACITY(oldCap);
+                        buf = GROW_ARRAY(char, buf, oldCap, capacity);
+                    }
+                    buf[count++] = str->chars[i];
+                }
+            }
+        } else {
+            for (int64_t i = start; i > stop; i += step) {
+                if (i >= 0 && i < len) {
+                    if (count + 1 >= capacity) {
+                        int oldCap = capacity;
+                        capacity = GROW_CAPACITY(oldCap);
+                        buf = GROW_ARRAY(char, buf, oldCap, capacity);
+                    }
+                    buf[count++] = str->chars[i];
+                }
+            }
+        }
+        buf[count] = '\0';
+        push(OBJ_VAL(takeDynamicString(buf, count)));
+        return true;
+    }
+    runtimeError("Slice not supported for this type.");
+    return false;
+}
+
+bool vmExecuteUnpack(uint8_t count) {
+    Value val = pop();
+    if (IS_LIST(val)) {
+        ObjList* list = AS_LIST(val);
+        if (list->items.count < count) {
+            runtimeError("not enough values to unpack (expected %d, got %d)", count, list->items.count);
+            return false;
+        }
+        for (int i = count - 1; i >= 0; i--) {
+            push(list->items.values[i]);
+        }
+        return true;
+    }
+    runtimeError("cannot unpack non-iterable object");
+    return false;
+}
+
+bool vmExecuteIn(void) {
+    Value container = pop();
+    Value elem = pop();
+
+    if (IS_LIST(container)) {
+        ObjList* list = AS_LIST(container);
+        bool found = false;
+        for (int i = 0; i < list->items.count; i++) {
+            if (valuesEqual(list->items.values[i], elem)) {
+                found = true;
+                break;
+            }
+        }
+        push(BOOL_VAL(found));
+        return true;
+    } else if (IS_DICT(container)) {
+        ObjDict* dict = AS_DICT(container);
+        Value val;
+        push(BOOL_VAL(dictGet(dict, elem, &val)));
+        return true;
+    } else if (IS_STRING(container) && IS_STRING(elem)) {
+        ObjString* haystack = AS_STRING(container);
+        ObjString* needle = AS_STRING(elem);
+        push(BOOL_VAL(strstr(haystack->chars, needle->chars) != NULL));
+        return true;
+    }
+    runtimeError("Type is not iterable for 'in' operator.");
+    return false;
+}
