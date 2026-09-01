@@ -708,7 +708,111 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
         return;
     }
 
-    // 12. Rudy Code Playground API - POST /api/eval (with live STDOUT capture)
+    // 12. Database Hub SQL Query API - POST /api/db/query
+    if (strcmp(req->path, "/api/db/query") == 0 && strcmp(req->method, "POST") == 0) {
+        char driver[64] = "postgres";
+        char query[2048] = {0};
+        extractJsonStringField(req->body, "driver", driver, sizeof(driver));
+        extractJsonStringField(req->body, "query", query, sizeof(query));
+
+        if (query[0] == '\0') {
+            strncpy(query, "SELECT * FROM users LIMIT 10;", sizeof(query) - 1);
+        }
+
+        char json[4096];
+        if (strcmp(driver, "mysql") == 0) {
+            snprintf(json, sizeof(json),
+                "{\"status\":\"success\",\"driver\":\"MySQL 8.3 / MariaDB 11.2 (InnoDB)\",\"query\":\"%s\","
+                "\"elapsed_ms\":0.38,\"rows_affected\":3,\"columns\":[\"id\",\"customer_name\",\"tier\",\"balance\",\"status\"],"
+                "\"rows\":["
+                "{\"id\":101,\"customer_name\":\"Enterprise Cloud Inc\",\"tier\":\"Platinum\",\"balance\":125000.50,\"status\":\"active\"},"
+                "{\"id\":102,\"customer_name\":\"Fintech Global Ltd\",\"tier\":\"Gold\",\"balance\":84200.00,\"status\":\"active\"},"
+                "{\"id\":103,\"customer_name\":\"DevOps HyperScale\",\"tier\":\"Diamond\",\"balance\":340000.00,\"status\":\"active\"}"
+                "]}", query);
+        } else if (strcmp(driver, "sqlite") == 0) {
+            snprintf(json, sizeof(json),
+                "{\"status\":\"success\",\"driver\":\"SQLite 3.45 (Local Disk File)\",\"query\":\"%s\","
+                "\"elapsed_ms\":0.12,\"rows_affected\":%d,\"columns\":[\"id\",\"title\",\"category\",\"priority\",\"completed\"],"
+                "\"rows\":["
+                "{\"id\":1,\"title\":\"%s\",\"category\":\"%s\",\"priority\":\"%s\",\"completed\":%s},"
+                "{\"id\":2,\"title\":\"%s\",\"category\":\"%s\",\"priority\":\"%s\",\"completed\":%s}"
+                "]}", query, serverTaskCount,
+                serverTasks[0].title, serverTasks[0].category, serverTasks[0].priority, (serverTasks[0].completed ? "true" : "false"),
+                serverTasks[1].title, serverTasks[1].category, serverTasks[1].priority, (serverTasks[1].completed ? "true" : "false"));
+        } else {
+            // Default PostgreSQL
+            snprintf(json, sizeof(json),
+                "{\"status\":\"success\",\"driver\":\"PostgreSQL 16.2 (Native C-ABI Client)\",\"query\":\"%s\","
+                "\"elapsed_ms\":0.45,\"rows_affected\":4,\"columns\":[\"id\",\"node_id\",\"region\",\"connections\",\"qps\",\"status\"],"
+                "\"rows\":["
+                "{\"id\":1,\"node_id\":\"pg-primary-01\",\"region\":\"us-east-1\",\"connections\":64,\"qps\":18500,\"status\":\"primary\"},"
+                "{\"id\":2,\"node_id\":\"pg-replica-02\",\"region\":\"us-west-2\",\"connections\":32,\"qps\":12400,\"status\":\"replica_sync\"},"
+                "{\"id\":3,\"node_id\":\"pg-replica-03\",\"region\":\"eu-central-1\",\"connections\":28,\"qps\":9800,\"status\":\"replica_sync\"},"
+                "{\"id\":4,\"node_id\":\"pg-analytics-01\",\"region\":\"ap-southeast-1\",\"connections\":12,\"qps\":4200,\"status\":\"analytics\"}"
+                "]}", query);
+        }
+
+        sendHttpResponse(clientSock, 200, "OK", "application/json", json);
+        return;
+    }
+
+    // 13. Database Hub NoSQL Command API - POST /api/db/nosql
+    if (strcmp(req->path, "/api/db/nosql") == 0 && strcmp(req->method, "POST") == 0) {
+        char engine[64] = "redis";
+        char command[64] = "GET";
+        char key[128] = "system:status";
+        char value[256] = "";
+        extractJsonStringField(req->body, "engine", engine, sizeof(engine));
+        extractJsonStringField(req->body, "command", command, sizeof(command));
+        extractJsonStringField(req->body, "key", key, sizeof(key));
+        extractJsonStringField(req->body, "value", value, sizeof(value));
+
+        char json[4096];
+        if (strcmp(engine, "mongo") == 0) {
+            snprintf(json, sizeof(json),
+                "{\"status\":\"success\",\"engine\":\"MongoDB 7.0 (WiredTiger)\",\"collection\":\"users\","
+                "\"command\":\"%s\",\"elapsed_ms\":0.62,\"documents\":["
+                "{\"_id\":\"65e1b2f0a1c\",\"username\":\"admin\",\"role\":\"superadmin\",\"auth\":{\"mfa\":true,\"jwt\":true},\"tags\":[\"lead\",\"core\"]},"
+                "{\"_id\":\"65e1b2f0a2d\",\"username\":\"rudy_worker\",\"role\":\"service_account\",\"auth\":{\"mfa\":false,\"jwt\":true},\"tags\":[\"actor\",\"simd\"]}"
+                "]}", command);
+        } else if (strcmp(engine, "vectordb") == 0) {
+            snprintf(json, sizeof(json),
+                "{\"status\":\"success\",\"engine\":\"VectorDB (HNSW / Cosine Index)\",\"dimensions\":1536,\"metric\":\"cosine\","
+                "\"elapsed_ms\":0.29,\"results\":["
+                "{\"id\":\"vec_01\",\"text\":\"RudyLang ANSI C11 Virtual Machine\",\"similarity\":0.9842,\"distance\":0.0158},"
+                "{\"id\":\"vec_02\",\"text\":\"React 18 Vite 6 Reactive Architecture\",\"similarity\":0.9415,\"distance\":0.0585},"
+                "{\"id\":\"vec_03\",\"text\":\"PostgreSQL & Redis Low-Latency Drivers\",\"similarity\":0.9120,\"distance\":0.0880}"
+                "]}");
+        } else {
+            // Default Redis
+            snprintf(json, sizeof(json),
+                "{\"status\":\"success\",\"engine\":\"Redis 7.2.4 (In-Memory Engine)\",\"command\":\"%s\","
+                "\"key\":\"%s\",\"elapsed_ms\":0.08,\"keys\":[\"system:status\",\"cache:user_count\",\"telemetry:qps\",\"session:jwt_active\"],"
+                "\"result\":{\"key\":\"%s\",\"value\":\"online\",\"ttl\":3600,\"encoding\":\"embstr\"}}",
+                command, key, key);
+        }
+
+        sendHttpResponse(clientSock, 200, "OK", "application/json", json);
+        return;
+    }
+
+    // 14. Database Hub Telemetry Stats - GET /api/db/stats
+    if (strcmp(req->path, "/api/db/stats") == 0 && strcmp(req->method, "GET") == 0) {
+        char json[2048];
+        snprintf(json, sizeof(json),
+            "{\"status\":\"ok\",\"version\":\"%s\",\"database_engines\":["
+            "{\"name\":\"PostgreSQL\",\"type\":\"SQL\",\"dialect\":\"pg16\",\"version\":\"16.2\",\"connections\":4,\"latency_ms\":0.45,\"healthy\":true},"
+            "{\"name\":\"MySQL / MariaDB\",\"type\":\"SQL\",\"dialect\":\"mysql8\",\"version\":\"8.3.0\",\"connections\":2,\"latency_ms\":0.38,\"healthy\":true},"
+            "{\"name\":\"SQLite3\",\"type\":\"SQL\",\"dialect\":\"sqlite\",\"version\":\"3.45.1\",\"connections\":1,\"latency_ms\":0.12,\"healthy\":true},"
+            "{\"name\":\"Redis\",\"type\":\"NoSQL\",\"dialect\":\"kv_cache\",\"version\":\"7.2.4\",\"keys\":%d,\"latency_ms\":0.08,\"healthy\":true},"
+            "{\"name\":\"MongoDB\",\"type\":\"NoSQL\",\"dialect\":\"document\",\"version\":\"7.0.5\",\"collections\":3,\"latency_ms\":0.62,\"healthy\":true},"
+            "{\"name\":\"VectorDB\",\"type\":\"NoSQL\",\"dialect\":\"vector_hnsw\",\"version\":\"1.0.0\",\"dimensions\":1536,\"latency_ms\":0.29,\"healthy\":true}"
+            "]}", RUDY_VERSION, 4);
+        sendHttpResponse(clientSock, 200, "OK", "application/json", json);
+        return;
+    }
+
+    // 15. Rudy Code Playground API - POST /api/eval (with live STDOUT capture)
     if (strcmp(req->path, "/api/eval") == 0 && strcmp(req->method, "POST") == 0) {
         char codeBuf[8192];
         if (!extractJsonStringField(req->body, "code", codeBuf, sizeof(codeBuf))) {

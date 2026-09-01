@@ -8,9 +8,10 @@ export default function Navbar({ activeTab, setActiveTab, health, onOpenLogin })
   const tabs = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'tasks', label: 'Task Store (SQLite)', icon: CheckSquare },
+    { id: 'database', label: 'Database Hub', icon: Database },
     { id: 'workers', label: 'Actor Pool', icon: Cpu },
     { id: 'playground', label: 'Code Playground', icon: Terminal },
-    { id: 'api', label: 'REST Explorer', icon: Database },
+    { id: 'api', label: 'REST Explorer', icon: Server },
     { id: 'architecture', label: 'Architecture', icon: Activity },
   ];
 

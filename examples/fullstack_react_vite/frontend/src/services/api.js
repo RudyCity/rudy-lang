@@ -84,7 +84,34 @@ export const api = {
     return res.json();
   },
 
-  // 5. JWT Authentication
+  // 5. Database Hub (SQL & NoSQL API)
+  async querySql(driver, query) {
+    const res = await fetch(`${API_BASE}/api/db/query`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ driver, query }),
+    });
+    if (!res.ok) throw new Error('SQL Query failed');
+    return res.json();
+  },
+
+  async executeNoSql(engine, command, key, value) {
+    const res = await fetch(`${API_BASE}/api/db/nosql`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ engine, command, key, value }),
+    });
+    if (!res.ok) throw new Error('NoSQL Command failed');
+    return res.json();
+  },
+
+  async getDbStats() {
+    const res = await fetch(`${API_BASE}/api/db/stats`);
+    if (!res.ok) throw new Error('Failed to load DB stats');
+    return res.json();
+  },
+
+  // 6. JWT Authentication
   async login(username, password) {
     const res = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST',
@@ -106,7 +133,7 @@ export const api = {
     return res.json();
   },
 
-  // 6. Live In-Browser Rudy Code Execution (with STDOUT capture)
+  // 7. Live In-Browser Rudy Code Execution (with STDOUT capture)
   async evalCode(code) {
     const res = await fetch(`${API_BASE}/api/eval`, {
       method: 'POST',
@@ -127,6 +154,9 @@ export const {
   deleteTask,
   getJobs,
   spawnJob,
+  querySql,
+  executeNoSql,
+  getDbStats,
   login,
   getMe,
   evalCode,

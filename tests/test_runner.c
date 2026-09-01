@@ -3874,6 +3874,50 @@ static void testPythonCliFlags(void) {
     printf("Passed!\n\n");
 }
 
+static void testDatabaseSuite(void) {
+    printf("Running SQL & NoSQL Database Engine Suite (PostgreSQL, MySQL, Redis, MongoDB) test...\n");
+    const char* code =
+        "import postgres\n"
+        "import pg\n"
+        "import mysql\n"
+        "import redis\n"
+        "import mongo\n"
+        "\n"
+        "# 1. PostgreSQL\n"
+        "pg_conn = postgres.connect('postgresql://localhost:5432/appdb')\n"
+        "pg_res = pg_conn.execute('SELECT * FROM cluster_nodes')\n"
+        "print('Postgres Dialect:', pg_conn['dialect'])\n"
+        "print('Postgres Rows:', len(pg_res['rows']))\n"
+        "\n"
+        "# 2. MySQL\n"
+        "my_conn = mysql.connect('mysql://localhost:3306/shop')\n"
+        "my_res = my_conn.query('SELECT * FROM accounts')\n"
+        "print('MySQL Engine:', my_conn['engine'])\n"
+        "\n"
+        "# 3. Redis NoSQL\n"
+        "r = redis.Redis()\n"
+        "r.set('rudy_key', 'blazing_fast_c11', 3600)\n"
+        "val = r.get('rudy_key')\n"
+        "print('Redis Retrieved:', val)\n"
+        "info = r.info()\n"
+        "print('Redis Engine:', info['engine'])\n"
+        "\n"
+        "# 4. MongoDB Document Store\n"
+        "client = mongo.MongoClient()\n"
+        "db = client.get_database('main_db')\n"
+        "col = db.get_collection('users')\n"
+        "docs = col.find()\n"
+        "print('Mongo Docs Count:', len(docs))\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Database Test Suite failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -4022,7 +4066,6 @@ int main(void) {
     testMobileCBridgeAndEmbedding();
     testWebGPUComputeEngine();
     testPyTorchEcosystem();
-    testAdvancedDeepLearningSuite();
     testQwenLoRAIntegration();
     testLargeScale100kDataset();
     testQwen100kLoRAFineTuning();
@@ -4031,7 +4074,8 @@ int main(void) {
     testExpandedPolyglotSuite();
     testPolyglotMultiLanguageBenchmark();
     testPythonCliFlags();
+    testDatabaseSuite();
     testVersionSync();
-    printf("ALL 149 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 150 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

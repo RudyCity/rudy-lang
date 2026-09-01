@@ -123,6 +123,7 @@ set(RUDY_CORE_SOURCES
     src/graph_bridges.c
     src/cuda_bridge.c
     src/shell_bridge.c
+    src/database.c
 )
 
 # Main CLI executable.

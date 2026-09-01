@@ -47,6 +47,7 @@
 #include "rudy/graph_bridges.h"
 #include "rudy/cuda_bridge.h"
 #include "rudy/shell_bridge.h"
+#include "rudy/database.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -5571,6 +5572,9 @@ void registerBuiltins(void) {
     defineNativeInTable(&nimMod->globals, "run", nimRunNative, 1);
     defineNativeInTable(&nimMod->globals, "eval_c", nimEvalCNative, 1);
 
+    // 100. SQL & NoSQL Database Engine Suite (postgres, mysql, redis, mongo)
+    initDatabaseModules();
+
     registerStandardModules();
 }
 
@@ -6601,6 +6605,18 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
                 *outResult = (argCount >= 2) ? args[1] : NONE_VAL;
             }
             return true;
+        }
+
+        Value storedMethod;
+        if (dictGet(dict, OBJ_VAL(name), &storedMethod)) {
+            if (IS_NATIVE(storedMethod)) {
+                *outResult = AS_NATIVE(storedMethod)->function(argCount, args);
+                return true;
+            }
+            if (argCount == 0) {
+                *outResult = storedMethod;
+                return true;
+            }
         }
     }
 

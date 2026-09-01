@@ -4,6 +4,7 @@ import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import TaskManager from './components/TaskManager';
 import WorkerPool from './components/WorkerPool';
+import DatabaseStudio from './components/DatabaseStudio';
 import CodePlayground from './components/CodePlayground';
 import ApiExplorer from './components/ApiExplorer';
 import ArchitectureView from './components/ArchitectureView';
@@ -49,6 +50,7 @@ function MainApp() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {activeTab === 'dashboard' && <Dashboard metrics={metrics} health={health} />}
         {activeTab === 'tasks' && <TaskManager />}
+        {activeTab === 'database' && <DatabaseStudio />}
         {activeTab === 'workers' && <WorkerPool />}
         {activeTab === 'playground' && <CodePlayground />}
         {activeTab === 'api' && <ApiExplorer />}
