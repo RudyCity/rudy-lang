@@ -260,6 +260,81 @@ static Value hashlibSha256(int argc, Value* args) {
     return OBJ_VAL(copyString(outHex, 64));
 }
 
+#define SHA1_ROTL(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
+
+static void compute_sha1(const uint8_t* data, size_t len, char* outHex) {
+    uint32_t h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
+    size_t new_len = len + 1;
+    while (new_len % 64 != 56) new_len++;
+    size_t total_len = new_len + 8;
+
+    uint8_t* msg = (uint8_t*)calloc(total_len, 1);
+    if (!msg) return;
+    memcpy(msg, data, len);
+    msg[len] = 0x80;
+    uint64_t bits = (uint64_t)len * 8;
+    for (int i = 0; i < 8; i++) {
+        msg[total_len - 1 - i] = (uint8_t)(bits >> (i * 8));
+    }
+
+    for (size_t chunk = 0; chunk < total_len; chunk += 64) {
+        uint32_t w[80];
+        for (int i = 0; i < 16; i++) {
+            w[i] = ((uint32_t)msg[chunk + i * 4] << 24) |
+                   ((uint32_t)msg[chunk + i * 4 + 1] << 16) |
+                   ((uint32_t)msg[chunk + i * 4 + 2] << 8) |
+                   ((uint32_t)msg[chunk + i * 4 + 3]);
+        }
+        for (int i = 16; i < 80; i++) {
+            w[i] = SHA1_ROTL(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        }
+
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+
+        for (int i = 0; i < 80; i++) {
+            uint32_t f, k;
+            if (i < 20) {
+                f = (b & c) | ((~b) & d);
+                k = 0x5A827999;
+            } else if (i < 40) {
+                f = b ^ c ^ d;
+                k = 0x6ED9EBA1;
+            } else if (i < 60) {
+                f = (b & c) | (b & d) | (c & d);
+                k = 0x8F1BBCDC;
+            } else {
+                f = b ^ c ^ d;
+                k = 0xCA62C1D6;
+            }
+            uint32_t temp = SHA1_ROTL(a, 5) + f + e + k + w[i];
+            e = d;
+            d = c;
+            c = SHA1_ROTL(b, 30);
+            b = a;
+            a = temp;
+        }
+
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+    }
+    free(msg);
+
+    for (int i = 0; i < 5; i++) {
+        snprintf(outHex + i * 8, 9, "%08x", h[i]);
+    }
+    outHex[40] = '\0';
+}
+
+static Value hashlibSha1(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("sha1() requires 1 string argument.");
+        return NONE_VAL;
+    }
+    ObjString* str = AS_STRING(args[0]);
+    char outHex[41];
+    compute_sha1((const uint8_t*)str->chars, (size_t)str->length, outHex);
+    return OBJ_VAL(copyString(outHex, 40));
+}
+
 static Value hashlibMd5(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) {
         runtimeError("md5() requires 1 string argument.");
@@ -269,6 +344,15 @@ static Value hashlibMd5(int argc, Value* args) {
     char outHex[33];
     compute_md5((const uint8_t*)str->chars, (size_t)str->length, outHex);
     return OBJ_VAL(copyString(outHex, 32));
+}
+
+static bool timing_safe_compare(const char* a, size_t aLen, const char* b, size_t bLen) {
+    if (aLen != bLen) return false;
+    unsigned char result = 0;
+    for (size_t i = 0; i < aLen; i++) {
+        result |= (unsigned char)(a[i] ^ b[i]);
+    }
+    return result == 0;
 }
 
 static Value timeSleep(int argc, Value* args) {
@@ -605,6 +689,111 @@ static Value jwtDecodeNative(int argCount, Value* args) {
     return OBJ_VAL(dict);
 }
 
+static void pbkdf2_hmac_sha256(const uint8_t* pass, size_t passLen,
+                               const uint8_t* salt, size_t saltLen,
+                               uint32_t iterations, uint8_t* outKey, size_t keyLen) {
+    uint32_t blockCount = (uint32_t)((keyLen + 31) / 32);
+    uint8_t* asalt = (uint8_t*)malloc(saltLen + 4);
+    if (!asalt) return;
+    memcpy(asalt, salt, saltLen);
+
+    for (uint32_t block = 1; block <= blockCount; block++) {
+        asalt[saltLen]     = (uint8_t)(block >> 24);
+        asalt[saltLen + 1] = (uint8_t)(block >> 16);
+        asalt[saltLen + 2] = (uint8_t)(block >> 8);
+        asalt[saltLen + 3] = (uint8_t)(block);
+
+        uint8_t u[32];
+        uint8_t t[32];
+        compute_hmac_sha256_raw(pass, passLen, asalt, saltLen + 4, u);
+        memcpy(t, u, 32);
+
+        for (uint32_t iter = 1; iter < iterations; iter++) {
+            compute_hmac_sha256_raw(pass, passLen, u, 32, u);
+            for (int k = 0; k < 32; k++) {
+                t[k] ^= u[k];
+            }
+        }
+
+        size_t offset = (block - 1) * 32;
+        size_t copyBytes = (keyLen - offset < 32) ? (keyLen - offset) : 32;
+        memcpy(outKey + offset, t, copyBytes);
+    }
+    free(asalt);
+}
+
+static Value cryptoPbkdf2HmacNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_STRING(args[0]) || !IS_STRING(args[1]) || !IS_STRING(args[2]) || !IS_INT(args[3])) {
+        runtimeError("crypto.pbkdf2_hmac() requires hash_name, password, salt, and iterations.");
+        return NONE_VAL;
+    }
+    ObjString* pass = AS_STRING(args[1]);
+    ObjString* salt = AS_STRING(args[2]);
+    int64_t iters = AS_INT(args[3]);
+    if (iters <= 0) iters = 1000;
+    int64_t dklen = (argCount >= 5 && IS_INT(args[4])) ? AS_INT(args[4]) : 32;
+    if (dklen <= 0) dklen = 32;
+    if (dklen > 512) dklen = 512;
+
+    uint8_t* outKey = (uint8_t*)malloc((size_t)dklen);
+    if (!outKey) return NONE_VAL;
+    pbkdf2_hmac_sha256((const uint8_t*)pass->chars, (size_t)pass->length,
+                       (const uint8_t*)salt->chars, (size_t)salt->length,
+                       (uint32_t)iters, outKey, (size_t)dklen);
+
+    char* hex = (char*)malloc((size_t)dklen * 2 + 1);
+    if (!hex) { free(outKey); return NONE_VAL; }
+    for (int i = 0; i < (int)dklen; i++) {
+        snprintf(hex + i * 2, 3, "%02x", outKey[i]);
+    }
+    hex[dklen * 2] = '\0';
+    free(outKey);
+    return OBJ_VAL(takeString(hex, (int)dklen * 2));
+}
+
+static Value cryptoTimingSafeEqualNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("crypto.timing_safe_equal(a, b) requires 2 strings.");
+        return NONE_VAL;
+    }
+    ObjString* a = AS_STRING(args[0]);
+    ObjString* b = AS_STRING(args[1]);
+    return BOOL_VAL(timing_safe_compare(a->chars, (size_t)a->length, b->chars, (size_t)b->length));
+}
+
+static Value secretsCompareDigestNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("secrets.compare_digest(a, b) requires 2 strings.");
+        return NONE_VAL;
+    }
+    ObjString* a = AS_STRING(args[0]);
+    ObjString* b = AS_STRING(args[1]);
+    return BOOL_VAL(timing_safe_compare(a->chars, (size_t)a->length, b->chars, (size_t)b->length));
+}
+
+static Value secretsRandbelowNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_INT(args[0])) {
+        runtimeError("secrets.randbelow(n) requires an integer upper bound.");
+        return NONE_VAL;
+    }
+    int64_t n = AS_INT(args[0]);
+    if (n <= 0) {
+        runtimeError("secrets.randbelow(n) upper bound must be positive.");
+        return NONE_VAL;
+    }
+    uint64_t limit = (uint64_t)n;
+    uint64_t mask = 1;
+    while (mask < limit) mask = (mask << 1) | 1;
+
+    uint64_t val = 0;
+    do {
+        getSecureRandomBytes((uint8_t*)&val, sizeof(val));
+        val &= mask;
+    } while (val >= limit);
+
+    return INT_VAL((int64_t)val);
+}
+
 // 44. secrets module
 static Value secretsTokenHexNative(int argCount, Value* args) {
     int nbytes = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 16;
@@ -655,6 +844,7 @@ void registerBuiltinCrypto(void) {
 
     ObjModule* hashMod = getOrCreateModule("hashlib");
     defineNativeInTable(&hashMod->globals, "sha256", hashlibSha256, 1);
+    defineNativeInTable(&hashMod->globals, "sha1", hashlibSha1, 1);
     defineNativeInTable(&hashMod->globals, "md5", hashlibMd5, 1);
 
     ObjModule* timeMod = getOrCreateModule("time");
@@ -667,6 +857,8 @@ void registerBuiltinCrypto(void) {
     defineNativeInTable(&cryptoMod->globals, "random_bytes", cryptoRandomBytesNative, -1);
     defineNativeInTable(&cryptoMod->globals, "sha512", cryptoSha512Native, 1);
     defineNativeInTable(&cryptoMod->globals, "hmac_sha256", cryptoHmacSha256Native, 2);
+    defineNativeInTable(&cryptoMod->globals, "pbkdf2_hmac", cryptoPbkdf2HmacNative, -1);
+    defineNativeInTable(&cryptoMod->globals, "timing_safe_equal", cryptoTimingSafeEqualNative, 2);
 
     ObjModule* jwtMod = getOrCreateModule("jwt");
     defineNativeInTable(&jwtMod->globals, "encode", jwtEncodeNative, 2);
@@ -676,4 +868,6 @@ void registerBuiltinCrypto(void) {
     defineNativeInTable(&secMod->globals, "token_hex", secretsTokenHexNative, -1);
     defineNativeInTable(&secMod->globals, "token_urlsafe", secretsTokenUrlSafeNative, -1);
     defineNativeInTable(&secMod->globals, "choice", secretsChoiceNative, 1);
+    defineNativeInTable(&secMod->globals, "randbelow", secretsRandbelowNative, 1);
+    defineNativeInTable(&secMod->globals, "compare_digest", secretsCompareDigestNative, 2);
 }

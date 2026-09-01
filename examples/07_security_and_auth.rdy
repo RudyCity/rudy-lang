@@ -1,0 +1,99 @@
+﻿# ==============================================================================
+# RudyLang — Security, Cryptography & Authentication Suite
+# ==============================================================================
+
+import hashlib
+import crypto
+import secrets
+import jwt
+import auth
+import audit
+
+print("==================================================================")
+print("   RudyLang v7.70.0 Security & Cryptography Suite                ")
+print("==================================================================")
+
+# 1. Cryptographic Hashing (SHA-256, SHA-1, MD5)
+print("\n--- 1. Cryptographic Hashes ---")
+message = "Rudy Secure Enclave 2026"
+print("Input String   :", message)
+print("SHA-256 Digest :", hashlib.sha256(message))
+print("SHA-1 Digest   :", hashlib.sha1(message))
+print("MD5 Digest     :", hashlib.md5(message))
+
+# 2. Key Derivation (PBKDF2-HMAC-SHA256)
+print("\n--- 2. PBKDF2 Key Derivation Function (RFC 2898) ---")
+password = "SuperSecretMasterKey!@#"
+salt = "random_salt_123456"
+derived_key = crypto.pbkdf2_hmac("sha256", password, salt, 2000, 32)
+print("Derived 256-bit Key :", derived_key)
+
+# 3. Message Authentication Codes (HMAC-SHA256)
+print("\n--- 3. HMAC-SHA256 Message Authentication (RFC 2104) ---")
+api_secret = "k3y_998877_production_secret"
+payload = "GET /api/v1/account/balance?timestamp=1700000000"
+hmac_sig = crypto.hmac_sha256(api_secret, payload)
+print("HMAC Signature :", hmac_sig)
+
+# 4. CSPRNG Random Tokens & UUIDv4
+print("\n--- 4. Cryptographically Secure PRNG (CSPRNG) ---")
+hex_token = secrets.token_hex(16)
+url_token = secrets.token_urlsafe(24)
+uuid_val = crypto.uuid4()
+secure_rand = secrets.randbelow(1000)
+print("CSPRNG Token Hex (16b) :", hex_token)
+print("CSPRNG URL-Safe Token  :", url_token)
+print("CSPRNG RFC 4122 UUIDv4 :", uuid_val)
+print("CSPRNG Integer (0-999) :", secure_rand)
+
+# 5. Constant-Time Timing Attack Defense
+print("\n--- 5. Timing Attack Safe Comparison ---")
+sig_a = "abcdef0123456789"
+sig_b = "abcdef0123456789"
+sig_c = "abcdef0123456780"
+print("Match Exact (sig_a == sig_b) :", secrets.compare_digest(sig_a, sig_b))
+print("Match Bad   (sig_a == sig_c) :", secrets.compare_digest(sig_a, sig_c))
+
+# 6. JSON Web Tokens (JWT) Encode, Decode & Tamper Detection
+print("\n--- 6. RFC 7519 JWT Authentication & Tamper Detection ---")
+jwt_secret = "enterprise_production_jwt_signing_key_2026"
+claims = {
+    "sub": "user_developer_99",
+    "name": "Rudy Architect",
+    "role": "SuperAdmin",
+    "tier": "Enterprise"
+}
+
+# Encode JWT
+token = jwt.encode(claims, jwt_secret)
+print("Generated JWT Token :", token)
+
+# Decode Valid JWT
+decoded = jwt.decode(token, jwt_secret)
+print("Decoded Claims      : Name =", decoded["name"], "| Role =", decoded["role"])
+print("Signature Verified  :", decoded["verified"])
+
+# Attempt Decode with Wrong Secret (Tampered)
+tampered_decode = jwt.decode(token, "invalid_attacker_key")
+print("Tampered Rejection  : Verified =", tampered_decode["verified"], "| Error =", tampered_decode["error"])
+
+# 7. Enterprise RBAC & Tamper-Evident Audit Logging
+print("\n--- 7. Enterprise RBAC & Hash-Chained Audit Logs ---")
+auth.rbac_define("engineer", ["code:read", "code:write", "deploy:staging"])
+auth.rbac_define("lead", ["code:*", "deploy:*", "billing:read"])
+
+print("Engineer Can Write Code :", auth.rbac_check("engineer", "code:write"))
+print("Engineer Can Deploy Prod :", auth.rbac_check("engineer", "deploy:production"))
+print("Lead Can Deploy Prod    :", auth.rbac_check("lead", "deploy:production"))
+
+# Audit Log Hash Chain
+entry1 = audit.log("SYSTEM_INIT", "sys_daemon", "initialize", "security_subsystem", "{}")
+entry2 = audit.log("USER_AUTH", "user_99", "login_success", "auth_controller", "{}")
+entry3 = audit.log("CONFIG_UPDATE", "user_99", "update_keys", "kms_service", "{}")
+print("Audit Entry 1 Hash :", entry1["hash"])
+print("Audit Entry 3 Hash :", entry3["hash"])
+print("Audit Chain Valid  :", audit.verify_chain())
+
+print("\n==================================================================")
+print("   All Security Subsystems Verified & Hardened!                   ")
+print("==================================================================")
