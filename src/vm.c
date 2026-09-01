@@ -664,6 +664,9 @@ InterpretResult run(void) {
                 if (!vmExecuteIn()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
+            case OP_NOP: {
+                break;
+            }
             case OP_PRINT: {
                 uint8_t count = READ_BYTE();
                 vmExecutePrint(count);

@@ -416,6 +416,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_RECORD_DEF: return constantInstruction("OP_RECORD_DEF", chunk, offset);
         case OP_SAFE_GET_PROPERTY: return constantInstruction("OP_SAFE_GET_PROPERTY", chunk, offset);
         case OP_ENUM_DEF: return constantInstruction("OP_ENUM_DEF", chunk, offset);
+        case OP_NOP: return simpleInstruction("OP_NOP", offset);
         default:
             printf("Unknown opcode %d\n", instruction);
             return offset + 1;

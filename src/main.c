@@ -15,6 +15,7 @@
 #include "rudy/pkg_manager.h"
 #include "rudy/lsp_server.h"
 #include "rudy/web_framework.h"
+#include "rudy/mobile_toolchain.h"
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -727,6 +728,31 @@ int main(int argc, const char* argv[]) {
         int r = handlePkgCommand(argc, argv);
         freeVM();
         return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "mobile") == 0) {
+        if (argc >= 3 && strcmp(argv[2], "init") == 0) {
+            const char* name = (argc >= 4) ? argv[3] : "my_rudy_app";
+            const char* tpl = (argc >= 5) ? argv[4] : "flutter";
+            int r = mobileInitProject(name, tpl);
+            freeVM();
+            return r;
+        } else if (argc >= 3 && strcmp(argv[2], "build") == 0) {
+            const char* plat = (argc >= 4) ? argv[3] : "android";
+            bool isRel = (argc >= 5 && strcmp(argv[4], "--release") == 0);
+            int r = mobileBuildApp(plat, isRel);
+            freeVM();
+            return r;
+        } else if (argc >= 3 && (strcmp(argv[2], "generate-bridges") == 0 || strcmp(argv[2], "bridges") == 0)) {
+            const char* dir = (argc >= 4) ? argv[3] : "src/mobile_generated";
+            int r = mobileGenerateBridges(dir);
+            freeVM();
+            return r;
+        } else {
+            printf("Usage: rudy mobile [init|build|generate-bridges] [args]\n");
+            freeVM();
+            return 0;
+        }
     }
 
     if (argc >= 3 && strcmp(argv[1], "check") == 0) {

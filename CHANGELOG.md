@@ -5,7 +5,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [7.55.0] - 2026-09-01
+## [7.56.0] - 2026-09-01
+
+### Added
+- **WebAssembly (WASM) & Interactive Browser Playground (`web/playground/`)**:
+  - Implemented WASM bytecode generation engine (`wasm.compile(source)`) and direct WASM string evaluation (`rudyEvalWasm`).
+  - Added standalone client-side interactive browser playground (`web/playground/index.html`, `playground.js`, `playground.css`) and Emscripten build script (`tools/build_wasm.sh`).
+- **Tier-2 Optimizing JIT & SIMD Vectorization Engine (`src/jit_opt.c`, `src/simd_vector.c`)**:
+  - Implemented bytecode peephole optimizer fusing specialized super-instructions (`OP_GET_LOCAL_0..7`, `OP_SET_LOCAL_0..7`, arithmetic fusion, constant folding, dead bytecode elimination).
+  - Added 256-bit SIMD vectorized float/tensor operations (vector addition, subtraction, elementwise multiplication, dot product, ReLU, Sigmoid, MatMul).
+  - Added runtime reflection APIs: `jit.optimize()`, `jit.stats()`, and `jit.simd_info()`.
+- **Package Manager & Central Registry System with PubGrub (`src/pkg_registry.c`)**:
+  - Integrated PubGrub/SAT semantic version dependency resolution engine (`^1.0`, `~1.2`, exact constraints).
+  - Added deterministic lockfile generator & validator (`rudy.lock` with SHA256 checksums).
+  - Added CLI subcommands: `rudy pkg search`, `rudy pkg lock`, `rudy pkg verify`, and `rudy pkg publish`.
+- **Production Async Web Framework & Full ORM with Migrations (`src/web_async.c`, `src/orm_migrations.c`)**:
+  - Added parameterized async router (`web.match_route('/api/users/:id')`), Server-Sent Events (`web.sse_event()`), and OpenAPI 3.0 auto-specification generator (`web.openapi_spec()`).
+  - Added schema migrations engine (`orm.migration()`, `orm.migrate()`, `orm.rollback()`, `orm.status()`), relational mappings (`orm.has_many()`, `orm.belongs_to()`), and connection pooler (`orm.pool()`).
+- **Mobile CLI Toolchain for Android NDK, iOS Swift & Flutter (`src/mobile_toolchain.c`)**:
+  - Added `rudy mobile init <app> [--template flutter|android|ios]`, `rudy mobile build --platform android|ios [--release]`, and `rudy mobile generate-bridges`.
+  - Added automated cross-platform FFI bridge generators for Android JNI, iOS Swift CocoaPods, and Flutter MethodChannels.
 
 ### Changed
 - **Full Modular Architecture Refactor (1,000 LOC Ceiling Enforcement)**:

@@ -102,6 +102,42 @@ static Value webAppNative(int argc, Value* args) {
     return pop();
 }
 
+#include "rudy/web_async.h"
+
+static Value webOpenApiSpecNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    AsyncWebApp* app = createAsyncApp("RudyAPI", 8080);
+    asyncAppAddRoute(app, "GET", "/api/users", NONE_VAL);
+    asyncAppAddRoute(app, "POST", "/api/users", NONE_VAL);
+    asyncAppAddRoute(app, "GET", "/api/users/:id", NONE_VAL);
+    return generateOpenApiSpec(app);
+}
+
+static Value webMatchRouteNative(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        return BOOL_VAL(false);
+    }
+    char keys[8][64], vals[8][64];
+    int count = 0;
+    bool ok = matchRoutePattern(AS_CSTRING(args[0]), AS_CSTRING(args[1]), keys, vals, &count);
+    if (!ok) return NONE_VAL;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    for (int i = 0; i < count; i++) {
+        dictSet(d, OBJ_VAL(copyString(keys[i], (int)strlen(keys[i]))),
+                OBJ_VAL(copyString(vals[i], (int)strlen(vals[i]))));
+    }
+    return pop();
+}
+
+static Value webSseEventNative(int argc, Value* args) {
+    const char* evt = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "message";
+    const char* data = (argc >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "{}";
+    int id = (argc >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
+    return createSseEvent(evt, data, id);
+}
+
 Value createWebModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
@@ -119,6 +155,9 @@ Value createWebModule(void) {
     defineNativeInTable(&m->globals, "redirect", webRedirectNative, -1);
     defineNativeInTable(&m->globals, "cors", webCorsNative, 0);
     defineNativeInTable(&m->globals, "logger", webLoggerNative, 0);
+    defineNativeInTable(&m->globals, "openapi_spec", webOpenApiSpecNative, 0);
+    defineNativeInTable(&m->globals, "match_route", webMatchRouteNative, 2);
+    defineNativeInTable(&m->globals, "sse_event", webSseEventNative, -1);
 
     return pop();
 }

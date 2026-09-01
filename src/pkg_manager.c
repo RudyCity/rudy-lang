@@ -182,17 +182,22 @@ int pkgPublish(const char* pkgDir) {
     return 0;
 }
 
+#include "rudy/pkg_registry.h"
+
 int handlePkgCommand(int argc, const char* argv[]) {
     if (argc < 3) {
-        printf("Usage: rudy pkg [init|list|add|install|remove|run|publish] [args]\n\n");
+        printf("Usage: rudy pkg [init|list|add|install|remove|run|publish|search|lock|verify] [args]\n\n");
         printf("Commands:\n");
         printf("  init [name]        Initialize a new rudy.toml and package layout\n");
         printf("  add <pkg>          Install and add a dependency to rudy_modules/\n");
         printf("  install            Install all dependencies listed in manifest\n");
         printf("  remove <pkg>       Remove an installed package\n");
         printf("  list               List all locally installed packages\n");
-        printf("  run <script>       Run a package task or script\n");
+        printf("  search <query>     Search for packages in the central registry\n");
         printf("  publish            Bundle and publish package to registry\n");
+        printf("  lock               Resolve dependencies with PubGrub and generate rudy.lock\n");
+        printf("  verify             Verify integrity hashes in rudy.lock\n");
+        printf("  run <script>       Run a package task or script\n");
         return 0;
     }
 
@@ -208,6 +213,17 @@ int handlePkgCommand(int argc, const char* argv[]) {
     } else if (strcmp(sub, "remove") == 0 || strcmp(sub, "rm") == 0) {
         const char* name = (argc >= 4) ? argv[3] : NULL;
         return pkgRemove(name);
+    } else if (strcmp(sub, "search") == 0) {
+        const char* q = (argc >= 4) ? argv[3] : "rudy";
+        return pkgSearchRegistry(q, NULL);
+    } else if (strcmp(sub, "lock") == 0) {
+        PkgManifest m = {"my_app", "1.0.0", {{"rudy_json", "^1.0.0", {1, 0, 0, ""}, ""}}, 1};
+        pkgResolvePubGrub(&m, "rudy.lock");
+        return 0;
+    } else if (strcmp(sub, "verify") == 0) {
+        bool ok = pkgVerifyLockfile("rudy.lock");
+        printf("[RUDY PKG] Lockfile verification: %s\n", ok ? "PASSED (all SHA256 hashes valid)" : "FAILED (missing or corrupted)");
+        return ok ? 0 : 1;
     } else if (strcmp(sub, "run") == 0) {
         const char* script = (argc >= 4) ? argv[3] : NULL;
         return pkgRun(script);
@@ -238,6 +254,19 @@ static Value pkgListNative(int argc, Value* args) {
     return BOOL_VAL(r == 0);
 }
 
+static Value pkgSearchNative(int argc, Value* args) {
+    const char* q = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "rudy";
+    int r = pkgSearchRegistry(q, NULL);
+    return BOOL_VAL(r == 0);
+}
+
+static Value pkgLockNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    PkgManifest m = {"my_app", "1.0.0", {{"rudy_json", "^1.0.0", {1, 0, 0, ""}, ""}}, 1};
+    bool ok = pkgResolvePubGrub(&m, "rudy.lock");
+    return BOOL_VAL(ok);
+}
+
 Value createPkgModule(void) {
     ObjDict* mod = newDict();
     push(OBJ_VAL(mod));
@@ -252,6 +281,8 @@ Value createPkgModule(void) {
     defineNativeInTable(&m->globals, "install", pkgInstallNative, -1);
     defineNativeInTable(&m->globals, "add", pkgInstallNative, 1);
     defineNativeInTable(&m->globals, "list", pkgListNative, 0);
+    defineNativeInTable(&m->globals, "search", pkgSearchNative, 1);
+    defineNativeInTable(&m->globals, "lock", pkgLockNative, 0);
 
     return pop();
 }

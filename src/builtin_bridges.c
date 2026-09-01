@@ -296,6 +296,19 @@ static Value wasmDecodeNative(int argCount, Value* args) {
     return res;
 }
 
+static Value wasmCompileNative(int argCount, Value* args) {
+    const char* src = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "def main(): pass";
+    return wasmCompileSource(src);
+}
+
+static Value wasmEvalNative(int argCount, Value* args) {
+    const char* code = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+    const char* out = rudyEvalWasm(code);
+    return OBJ_VAL(copyString(out, (int)strlen(out)));
+}
+
+#include "rudy/orm_migrations.h"
+
 // 21g. orm module
 static Value ormModelNative(int argCount, Value* args) {
     return ormCreateModel(argCount, args);
@@ -307,6 +320,51 @@ static Value ormQueryBuilderNative(int argCount, Value* args) {
 
 static Value ormFieldNative(int argCount, Value* args) {
     return ormCreateField(argCount, args);
+}
+
+static Value ormMigrationNative(int argCount, Value* args) {
+    const char* id = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "001";
+    const char* name = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "init";
+    const char* up = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "";
+    const char* down = (argCount >= 4 && IS_STRING(args[3])) ? AS_CSTRING(args[3]) : "";
+    bool ok = ormRegisterMigration(id, name, up, down);
+    return BOOL_VAL(ok);
+}
+
+static Value ormMigrateNative(int argCount, Value* args) {
+    const char* path = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "db.sqlite3";
+    int applied = ormRunMigrations(path);
+    return INT_VAL(applied);
+}
+
+static Value ormRollbackNative(int argCount, Value* args) {
+    const char* path = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "db.sqlite3";
+    int r = ormRollbackMigration(path);
+    return BOOL_VAL(r > 0);
+}
+
+static Value ormStatusNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return ormGetMigrationStatus();
+}
+
+static Value ormHasManyNative(int argCount, Value* args) {
+    const char* model = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "Item";
+    const char* fk = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "user_id";
+    return ormDeclareRelation("has_many", model, fk);
+}
+
+static Value ormBelongsToNative(int argCount, Value* args) {
+    const char* model = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "User";
+    const char* fk = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "user_id";
+    return ormDeclareRelation("belongs_to", model, fk);
+}
+
+static Value ormPoolNative(int argCount, Value* args) {
+    const char* host = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "localhost";
+    int port = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 5432;
+    int maxConn = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 10;
+    return ormInitConnectionPool(host, port, maxConn);
 }
 
 // 22. flutter module
@@ -747,6 +805,8 @@ void registerBuiltinBridges(void) {
     REG_NAT(wasmMod, "is_available", wasmIsAvailableNative, 0);
     REG_NAT(wasmMod, "instantiate", wasmInstantiateNative, 1);
     REG_NAT(wasmMod, "decode", wasmDecodeNative, 1);
+    REG_NAT(wasmMod, "compile", wasmCompileNative, 1);
+    REG_NAT(wasmMod, "eval", wasmEvalNative, 1);
 
     ObjModule* ormMod = getOrCreateModule("orm");
     REG_NAT(ormMod, "Model", ormModelNative, -1);
@@ -755,6 +815,13 @@ void registerBuiltinBridges(void) {
     REG_NAT(ormMod, "query_builder", ormQueryBuilderNative, -1);
     REG_NAT(ormMod, "Field", ormFieldNative, -1);
     REG_NAT(ormMod, "field", ormFieldNative, -1);
+    REG_NAT(ormMod, "migration", ormMigrationNative, -1);
+    REG_NAT(ormMod, "migrate", ormMigrateNative, -1);
+    REG_NAT(ormMod, "rollback", ormRollbackNative, -1);
+    REG_NAT(ormMod, "status", ormStatusNative, 0);
+    REG_NAT(ormMod, "has_many", ormHasManyNative, 2);
+    REG_NAT(ormMod, "belongs_to", ormBelongsToNative, 2);
+    REG_NAT(ormMod, "pool", ormPoolNative, -1);
 
     ObjModule* flutterMod = getOrCreateModule("flutter");
     REG_NAT(flutterMod, "is_available", flutterIsAvailableNative, 0);

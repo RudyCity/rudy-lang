@@ -162,5 +162,10 @@ void testPythonCliFlags(void);
 void testDatabaseSuite(void);
 void testLlmAndRagSuite(void);
 void testMustHaveEcosystemSuite(void);
+void testWasmCompilerAndPlayground(void);
+void testJitOptimizerAndSIMD(void);
+void testPackageManagerAndPubGrub(void);
+void testAsyncWebFrameworkAndORM(void);
+void testMobileToolchainSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

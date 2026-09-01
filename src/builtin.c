@@ -5,6 +5,7 @@
 #include "rudy/nn.h"
 #include "rudy/gguf.h"
 #include "rudy/mobile.h"
+#include "rudy/mobile_toolchain.h"
 #include "rudy/webgpu.h"
 #include "rudy/torch.h"
 #include "rudy/psutil.h"
@@ -108,6 +109,9 @@ void registerStandardModules(void) {
     defineNativeInTable(&mobileMod->globals, "battery_level", mobileGetBatteryNative, 0);
     defineNativeInTable(&mobileMod->globals, "screen_size", mobileScreenSizeNative, 0);
     defineNativeInTable(&mobileMod->globals, "camera_capture", mobileCameraCaptureNative, -1);
+    defineNativeInTable(&mobileMod->globals, "init", mobileToolchainInitNative, -1);
+    defineNativeInTable(&mobileMod->globals, "build", mobileToolchainBuildNative, -1);
+    defineNativeInTable(&mobileMod->globals, "generate_bridges", mobileToolchainGenBridgesNative, -1);
 
     // 69. webgpu module
     ObjModule* webgpuMod = getOrCreateModule("webgpu");

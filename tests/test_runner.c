@@ -175,7 +175,12 @@ int main(void) {
     testDatabaseSuite();
     testLlmAndRagSuite();
     testMustHaveEcosystemSuite();
+    testWasmCompilerAndPlayground();
+    testJitOptimizerAndSIMD();
+    testPackageManagerAndPubGrub();
+    testAsyncWebFrameworkAndORM();
+    testMobileToolchainSuite();
     testVersionSync();
-    printf("ALL 152 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 157 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

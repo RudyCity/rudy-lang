@@ -1,0 +1,53 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RudyLang Web Playground (WASM / WebAssembly REPL)</title>
+    <link rel="stylesheet" href="playground.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+</head>
+<body>
+    <header class="navbar">
+        <div class="logo">
+            <span class="ruby-gem">💎</span>
+            <span class="brand">RudyLang</span>
+            <span class="version-badge">v7.56.0 (WASM)</span>
+        </div>
+        <div class="nav-controls">
+            <select id="exampleSelector">
+                <option value="hello">01. Hello World & Math</option>
+                <option value="concurrency">02. Async Coroutines & Tasks</option>
+                <option value="tensor">03. Tensor Math & Autograd</option>
+                <option value="polyglot">04. Polyglot Lua/JS Bridge</option>
+                <option value="algorithms">05. Algorithms & Sorting</option>
+            </select>
+            <button id="btnRun" class="btn-run">▶ Run Code (Ctrl+Enter)</button>
+            <button id="btnClear" class="btn-clear">🗑 Clear Terminal</button>
+        </div>
+    </header>
+
+    <main class="playground-layout">
+        <section class="editor-pane">
+            <div class="pane-header">
+                <span>main.rdy</span>
+                <span class="badge">Rudy Mode</span>
+            </div>
+            <textarea id="codeEditor"></textarea>
+        </section>
+
+        <section class="terminal-pane">
+            <div class="pane-header">
+                <span>Interactive Terminal & Telemetry</span>
+                <span id="wasmStatus" class="status-indicator">WASM Ready</span>
+            </div>
+            <pre id="terminalOutput" class="terminal-body">> Ready. Press 'Run Code' or Ctrl+Enter to execute.</pre>
+        </section>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+    <script src="playground.js"></script>
+</body>
+</html>

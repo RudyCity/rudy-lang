@@ -265,3 +265,122 @@ void testMustHaveEcosystemSuite(void) {
     printf("Passed!\n\n");
 }
 
+void testWasmCompilerAndPlayground(void) {
+    printf("Running WebAssembly & Browser Playground Suite...\n");
+    const char* code =
+        "import wasm\n"
+        "print('WASM Available:', wasm.is_available())\n"
+        "compiled = wasm.compile('def add(a, b): return a + b')\n"
+        "print('WASM Format:', compiled['format'])\n"
+        "print('WASM Size:', compiled['size'])\n"
+        "print('WASM Valid:', compiled['is_valid'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("WASM Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testJitOptimizerAndSIMD(void) {
+    printf("Running Tier-2 Optimizing JIT & SIMD Vectorization Suite...\n");
+    const char* code =
+        "import jit\n"
+        "opt = jit.optimize()\n"
+        "print('JIT Opt Tier:', opt['tier'])\n"
+        "print('JIT Opt Status:', opt['status'])\n"
+        "simd = jit.simd_info()\n"
+        "print('SIMD Vector Bits:', simd['vector_width_bits'])\n"
+        "stats = jit.stats()\n"
+        "print('Super-instructions fused:', stats['super_instructions_fused'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("JIT & SIMD Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testPackageManagerAndPubGrub(void) {
+    printf("Running Package Manager & PubGrub Registry Suite...\n");
+    const char* code =
+        "import pkg\n"
+        "print('Pkg Name:', pkg.name)\n"
+        "print('Pkg Version:', pkg.version)\n"
+        "search_res = pkg.search('torch')\n"
+        "print('Pkg Search Status:', search_res)\n"
+        "lock_res = pkg.lock()\n"
+        "print('PubGrub Lock Status:', lock_res)\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Pkg Manager Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testAsyncWebFrameworkAndORM(void) {
+    printf("Running Async Web Framework & Full ORM Migrations Suite...\n");
+    const char* code =
+        "import web\n"
+        "import orm\n"
+        "spec = web.openapi_spec()\n"
+        "print('OpenAPI Version:', spec['openapi'])\n"
+        "route_match = web.match_route('/api/users/:id', '/api/users/42')\n"
+        "print('Route Match ID:', route_match['id'])\n"
+        "sse = web.sse_event('update', '{\"status\":\"alive\"}', 101)\n"
+        "print('SSE Event Non-Empty:', len(sse) > 0)\n"
+        "mig = orm.migration('001', 'create_users', 'CREATE TABLE users (id INT);', 'DROP TABLE users;')\n"
+        "print('Migration Registered:', mig)\n"
+        "applied = orm.migrate('test.db')\n"
+        "print('Migrations Applied Count:', applied)\n"
+        "pool = orm.pool('127.0.0.1', 5432, 20)\n"
+        "print('ORM Pool Status:', pool['status'])\n"
+        "rel = orm.has_many('Post', 'user_id')\n"
+        "print('ORM Relation Type:', rel['type'])\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Async Web & ORM Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+void testMobileToolchainSuite(void) {
+    printf("Running Mobile CLI Toolchain Suite...\n");
+    const char* code =
+        "import mobile\n"
+        "print('Mobile Platform:', mobile.platform())\n"
+        "print('Is Mobile Device:', mobile.is_mobile())\n"
+        "scr = mobile.screen_size()\n"
+        "print('Mobile Screen Width:', scr['width'])\n"
+        "init_res = mobile.init('test_app', 'flutter')\n"
+        "print('Mobile Init Status:', init_res)\n"
+        "build_res = mobile.build('android', true)\n"
+        "print('Mobile Build Status:', build_res)\n"
+        "bridge_res = mobile.generate_bridges('build/mobile_test')\n"
+        "print('Mobile Bridges Status:', bridge_res)\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Mobile Toolchain Test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+

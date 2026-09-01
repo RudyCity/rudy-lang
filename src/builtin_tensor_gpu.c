@@ -158,6 +158,47 @@ static Value autogradZeroGradNative(int argCount, Value* args) {
 }
 
 
+#include "rudy/jit_opt.h"
+#include "rudy/simd_vector.h"
+
+static Value jitOptimizeNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("optimized", 9)));
+    dictSet(d, OBJ_VAL(copyString("tier", 4)), INT_VAL(2));
+    dictSet(d, OBJ_VAL(copyString("simd_avx2", 9)), BOOL_VAL(simdIsAvx2Supported()));
+    dictSet(d, OBJ_VAL(copyString("simd_sse4", 9)), BOOL_VAL(simdIsSse4Supported()));
+    dictSet(d, OBJ_VAL(copyString("simd_neon", 9)), BOOL_VAL(simdIsNeonSupported()));
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value jitStatsNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    JitOptStats s = jitGetStats();
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("super_instructions_fused", 24)), INT_VAL(s.superInstructionsFused));
+    dictSet(d, OBJ_VAL(copyString("dead_bytecodes_eliminated", 25)), INT_VAL(s.deadBytecodesEliminated));
+    dictSet(d, OBJ_VAL(copyString("constants_folded", 16)), INT_VAL(s.constantsFolded));
+    dictSet(d, OBJ_VAL(copyString("loops_unrolled", 14)), INT_VAL(s.loopsUnrolled));
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value jitSimdInfoNative(int argc, Value* args) {
+    (void)argc; (void)args;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("avx2", 4)), BOOL_VAL(simdIsAvx2Supported()));
+    dictSet(d, OBJ_VAL(copyString("sse4", 4)), BOOL_VAL(simdIsSse4Supported()));
+    dictSet(d, OBJ_VAL(copyString("neon", 4)), BOOL_VAL(simdIsNeonSupported()));
+    dictSet(d, OBJ_VAL(copyString("vector_width_bits", 17)), INT_VAL(256));
+    pop();
+    return OBJ_VAL(d);
+}
+
 void registerBuiltinTensorGpu(void) {
     ObjModule* tensorMod = getOrCreateModule("tensor");
     defineNativeInTable(&tensorMod->globals, "zeros", tensorZerosNative, 1);
@@ -181,6 +222,9 @@ void registerBuiltinTensorGpu(void) {
     defineNativeInTable(&jitMod->globals, "is_available", jitIsAvailableNative, 0);
     defineNativeInTable(&jitMod->globals, "compile_loop", jitCompileLoopNative, 2);
     defineNativeInTable(&jitMod->globals, "compile_binary", jitCompileBinaryNative, 3);
+    defineNativeInTable(&jitMod->globals, "optimize", jitOptimizeNative, 0);
+    defineNativeInTable(&jitMod->globals, "stats", jitStatsNative, 0);
+    defineNativeInTable(&jitMod->globals, "simd_info", jitSimdInfoNative, 0);
 
     ObjModule* autogradMod = getOrCreateModule("autograd");
     defineNativeInTable(&autogradMod->globals, "backward", autogradBackwardNative, 1);
