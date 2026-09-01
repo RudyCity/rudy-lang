@@ -5,6 +5,17 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.62.0] - 2026-09-01
+
+### Added
+- **Hono-Style Declarative Web Framework & Cloudflare Worker Edge Dispatcher (`web.App`, `web.Hono`, `app.fetch`, `include/rudy/web_framework.h`, `src/web_framework.c`, `src/builtin_methods_dict.c`)**:
+  - Implemented declarative HTTP method routing methods on web applications: `app.get()`, `app.post()`, `app.put()`, `app.delete()`, `app.patch()`, `app.all()`, and `app.route()`.
+  - Added Cloudflare Workers / Serverless Edge request dispatcher `app.fetch(request)` and `app.handle(request)`, enabling direct in-memory HTTP evaluation without a socket listener.
+  - Implemented dynamic route matching supporting named path parameters (`:param`), wildcard segments (`*`), and query string parameter parsing (`?key=val`).
+  - Added Web Context (`c`) and Web Request (`req`) helper dispatchers: `c.param(key)`, `c.query(key)`, `c.header(key)`, `c.json(data, status)`, `c.text(str, status)`, `c.html(html, status)`, `c.redirect(url, status)`, `c.set(key, val)`, and `c.status(code)`.
+  - Added middleware chain pipeline with automatic short-circuit evaluation, built-in CORS header injection (`web.cors()`), and request logging (`web.logger()`).
+  - Added `web.Hono()` alias for instant familiarity with Hono / Cloudflare Workers ecosystem developers.
+
 ## [7.61.0] - 2026-09-01
 
 ### Added

@@ -867,7 +867,18 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
 #else
         SocketHandle clientSock = accept(listenSock, (struct sockaddr*)&clientAddr, (socklen_t*)&clientLen);
 #endif
-        if (clientSock == INVALID_SOCKET) break;
+        if (clientSock == INVALID_SOCKET) {
+#ifdef _WIN32
+            int err = WSAGetLastError();
+            if (err == WSAENOTSOCK || err == WSAEINVAL) break;
+            Sleep(5);
+            continue;
+#else
+            if (errno == EBADF || errno == EINVAL) break;
+            usleep(5000);
+            continue;
+#endif
+        }
 
         char buf[8192];
         int bytesRead = recv(clientSock, buf, sizeof(buf) - 1, 0);

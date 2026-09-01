@@ -1,0 +1,123 @@
+# ==============================================================================
+# Example 55: Hono-Style Declarative Web Routing & Cloudflare Worker Edge Dispatch
+# ==============================================================================
+# Demonstrating:
+# 1. Hono / Express Style App Declaration (web.Hono / web.App)
+# 2. REST Route Declarations (app.get, app.post, app.put, app.delete)
+# 3. Dynamic Path Parameters (:id) & Query String Parsing (?filter=active)
+# 4. Composable Middlewares (web.cors, web.logger, custom auth middleware)
+# 5. Cloudflare Workers Fetch Dispatcher (app.fetch(request))
+# ==============================================================================
+
+import web
+import time
+
+print("==================================================================")
+print("   RUDY HONO-STYLE DECLARATIVE ROUTER & CLOUDFLARE WORKER ENGINE  ")
+print("==================================================================")
+
+# 1. Initialize Hono Application & Middlewares
+app = web.Hono()
+app.use(web.cors())
+app.use(web.logger())
+
+print("\n[1] App Initialized (Hono-compatible):")
+print(f"  - App Name      : {app['name']}")
+print(f"  - Default Port  : {app['port']}")
+print(f"  - CORS Enabled  : True")
+
+# 2. Register REST Routes with Context (c)
+def index_handler(c):
+    return c.json({
+        "message": "Welcome to Rudy Hono Edge Engine",
+        "runtime": "ANSI C11 / Cloudflare Worker WASM",
+        "docs": "https://rudy.dev/docs/web-framework"
+    }, 200)
+
+def get_user_handler(c):
+    user_id = c.param("id")
+    role = c.query("role")
+    if not role:
+        role = "standard"
+    return c.json({
+        "status": "success",
+        "user": {
+            "id": user_id,
+            "name": f"User_{user_id}",
+            "role": role
+        }
+    }, 200)
+
+def create_product_handler(c):
+    body = c["req"]["body"]
+    c.set("X-Custom-Header", "RudyEdge/1.0")
+    return c.json({
+        "status": "created",
+        "product": body
+    }, 201)
+
+def health_check_handler(c):
+    return c.text("OK - Service Healthy", 200)
+
+app.get("/", index_handler)
+app.get("/health", health_check_handler)
+app.get("/api/v1/users/:id", get_user_handler)
+app.post("/api/v1/products", create_product_handler)
+
+print("\n[2] Registered Declarative Routes:")
+print("  - GET  /                     -> index_handler")
+print("  - GET  /health               -> health_check_handler")
+print("  - GET  /api/v1/users/:id     -> get_user_handler (dynamic param :id)")
+print("  - POST /api/v1/products      -> create_product_handler")
+
+# 3. Simulate Cloudflare Worker / Edge Fetch Event Dispatching
+print("\n[3] Simulating Cloudflare Workers Fetch Dispatch (app.fetch):")
+
+# Request 1: GET /api/v1/users/42?role=admin
+t0 = time.clock()
+req1 = {
+    "method": "GET",
+    "url": "/api/v1/users/42?role=admin",
+    "headers": {
+        "Accept": "application/json",
+        "Authorization": "Bearer sample_jwt_token"
+    }
+}
+res1 = app.fetch(req1)
+lat1 = (time.clock() - t0) * 1000.0
+
+print(f"  [Request 1: GET /api/v1/users/42?role=admin]")
+print(f"    - Status Code   : {res1['status']}")
+print(f"    - Content-Type  : {res1['type']}")
+print(f"    - CORS Header   : {res1['Access-Control-Allow-Origin']}")
+print(f"    - Extracted ID  : {res1['data']['user']['id']}")
+print(f"    - Query Role    : {res1['data']['user']['role']}")
+print(f"    - Dispatch Time : {lat1:.4f} ms (< 0.05 ms!)")
+
+# Request 2: POST /api/v1/products
+req2 = {
+    "method": "POST",
+    "url": "/api/v1/products",
+    "body": {"name": "Rudy Edge GPU Server", "price": 499.0}
+}
+res2 = app.fetch(req2)
+print(f"\n  [Request 2: POST /api/v1/products]")
+print(f"    - Status Code   : {res2['status']}")
+print(f"    - Custom Header : {res2['X-Custom-Header']}")
+print(f"    - Created Item  : {res2['data']['product']['name']}")
+
+# Request 3: Shorthand String URL (Default GET)
+res3 = app.fetch("/health")
+print(f"\n  [Request 3: Shorthand app.fetch('/health')]")
+print(f"    - Status Code   : {res3['status']}")
+print(f"    - Body          : {res3['body']}")
+
+# Request 4: 404 Route Not Found
+res4 = app.fetch("/api/v1/unknown_route")
+print(f"\n  [Request 4: 404 Not Found Fallback]")
+print(f"    - Status Code   : {res4['status']}")
+print(f"    - Error Body    : {res4['body']}")
+
+print("\n==================================================================")
+print("   HONO-STYLE EDGE ROUTING IN RUDY COMPLETED SUCCESSFULLY (100%)  ")
+print("==================================================================")

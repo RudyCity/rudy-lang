@@ -1,11 +1,23 @@
 #include "rudy/builtin_internal.h"
 #include "rudy/nn_extra.h"
+#include "rudy/web_framework.h"
 
 bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
 
         Value tVal;
+        if (dictGetByCString(dict, "_type", &tVal) && IS_STRING(tVal)) {
+            const char* typeStr = AS_CSTRING(tVal);
+            if (strcmp(typeStr, "WebApp") == 0) {
+                if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "WebContext") == 0) {
+                if (webContextDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "WebRequest") == 0) {
+                if (webRequestDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            }
+        }
+
         if (dictGet(dict, OBJ_VAL(copyString("type", 4)), &tVal) && IS_STRING(tVal)) {
             const char* typeStr = AS_CSTRING(tVal);
             if (strcmp(typeStr, "SGD") == 0 || strcmp(typeStr, "Adam") == 0 ||
