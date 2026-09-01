@@ -2,6 +2,7 @@
 #include "rudy/nn_extra.h"
 #include "rudy/web_framework.h"
 #include "rudy/edge_worker.h"
+#include "rudy/edge_services.h"
 
 bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_DICT(receiver)) {
@@ -22,6 +23,12 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (edgeD1DispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "EdgeQueue") == 0) {
                 if (edgeQueueDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeR2") == 0) {
+                if (edgeR2DispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeVectorize") == 0) {
+                if (edgeVectorizeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "EdgeAI") == 0) {
+                if (edgeAiDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
         }
 

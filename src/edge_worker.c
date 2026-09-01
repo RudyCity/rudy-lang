@@ -1,4 +1,5 @@
 #include "rudy/edge_worker.h"
+#include "rudy/edge_services.h"
 #include "rudy/builtin.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/memory.h"
@@ -713,6 +714,11 @@ Value createEdgeModule(void) {
     defineNativeInTable(&m->globals, "KV", edgeKvNative, -1);
     defineNativeInTable(&m->globals, "D1", edgeD1Native, -1);
     defineNativeInTable(&m->globals, "Queue", edgeQueueNative, -1);
+    defineNativeInTable(&m->globals, "R2", edgeR2Native, -1);
+    defineNativeInTable(&m->globals, "Vectorize", edgeVectorizeNative, -1);
+    defineNativeInTable(&m->globals, "AI", edgeAiNative, -1);
+    defineNativeInTable(&m->globals, "rate_limit", edgeRateLimitNative, -1);
+    defineNativeInTable(&m->globals, "etag", edgeEtagNative, -1);
     defineNativeInTable(&m->globals, "trigger_scheduled", edgeTriggerScheduledNative, -1);
     defineNativeInTable(&m->globals, "trigger_queue", edgeTriggerQueueNative, -1);
 

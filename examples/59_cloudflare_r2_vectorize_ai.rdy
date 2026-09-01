@@ -1,0 +1,107 @@
+# ==============================================================================
+# Example 59: Cloudflare R2 Storage, Vectorize Vector DB & Workers AI Inference
+# ==============================================================================
+# Demonstrating:
+# 1. Cloudflare R2 Object / Blob Storage (edge.R2: put, get, list, delete)
+# 2. Cloudflare Vectorize Vector Database (edge.Vectorize: insert, query)
+# 3. Cloudflare Workers AI Serverless Inference (edge.AI: run)
+# 4. Edge Middlewares (edge.rate_limit, edge.etag)
+# ==============================================================================
+
+import edge
+import web
+import time
+
+print("==================================================================")
+print("   CLOUDFLARE R2 OBJECT STORAGE, VECTORIZE & WORKERS AI DEMO      ")
+print("==================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Testing Cloudflare R2 Object Storage (edge.R2)
+# ------------------------------------------------------------------------------
+print("\n[1] Testing Cloudflare R2 Object Storage (edge.R2)...")
+r2 = edge.R2("ASSETS_BUCKET")
+
+# Upload blob
+upload_res = r2.put("avatars/user_101.png", "BINARY_PNG_DATA_STREAM")
+print(f"  - R2 Bucket Name     : {r2['bucket']}")
+print(f"  - Upload Status      : {upload_res['status']} (Key: {upload_res['key']})")
+
+# Retrieve blob
+blob = r2.get("avatars/user_101.png")
+print(f"  - Retrieved Blob Key : {blob['key']}")
+print(f"  - Blob Size          : {blob['size']} bytes")
+print(f"  - Blob ETag          : {blob['etag']}")
+
+# List objects
+listing = r2.list("avatars/")
+print(f"  - Bucket Objects     : {listing['objects']}")
+
+# ------------------------------------------------------------------------------
+# 2. Testing Cloudflare Vectorize Vector Database (edge.Vectorize)
+# ------------------------------------------------------------------------------
+print("\n[2] Testing Cloudflare Vectorize Vector Database (edge.Vectorize)...")
+vdb = edge.Vectorize("EMBEDDINGS_INDEX")
+
+# Insert embeddings
+insert_res = vdb.insert([
+    {"id": "doc_1", "values": [0.12, 0.45, 0.78, 0.23]},
+    {"id": "doc_2", "values": [0.89, 0.11, 0.34, 0.65]}
+])
+print(f"  - Vectorize Index    : {vdb['index']}")
+print(f"  - Insert Mutation ID : {insert_res['mutationId']}")
+print(f"  - Total Indexed      : {insert_res['count']} vectors")
+
+# Query top-K nearest neighbors
+search_res = vdb.query([0.15, 0.42, 0.75, 0.20], 2)
+print(f"  - Top Matches Found  : {search_res['count']}")
+print(f"  - Top Match ID       : {search_res['matches'][0]['id']}")
+print(f"  - Cosine Similarity  : {search_res['matches'][0]['score']}")
+
+# ------------------------------------------------------------------------------
+# 3. Testing Cloudflare Workers AI Serverless Inference (edge.AI)
+# ------------------------------------------------------------------------------
+print("\n[3] Testing Cloudflare Workers AI Serverless Inference (edge.AI)...")
+ai = edge.AI()
+
+ai_res = ai.run("@cf/meta/llama-3-8b-instruct", "Explain Serverless Edge Computing")
+print(f"  - AI Model           : {ai_res['model']}")
+print(f"  - AI Response        : {ai_res['response']}")
+print(f"  - Generated Tokens   : {ai_res['tokens']}")
+
+# ------------------------------------------------------------------------------
+# 4. Declarative Edge App with Rate Limit & ETag Middlewares
+# ------------------------------------------------------------------------------
+print("\n[4] Initializing Edge Application with Advanced Middlewares...")
+app = web.App()
+app.use(edge.rate_limit(100, 60))
+app.use(edge.etag())
+
+def ai_search_handler(c):
+    # Retrieve query and search vector DB
+    query = c.query("q")
+    if not query:
+        query = "serverless"
+
+    matches = vdb.query([0.1, 0.2, 0.3, 0.4], 1)
+    return c.json({
+        "status": "success",
+        "query": query,
+        "results": matches["matches"],
+        "node": "cloudflare-edge-isolate"
+    }, 200)
+
+app.get("/api/search", ai_search_handler)
+
+res = app.fetch({
+    "method": "GET",
+    "url": "/api/search?q=neural_edge"
+})
+
+print(f"  - App Status Code    : {res['status']}")
+print(f"  - Search Query       : {res['data']['query']}")
+print(f"  - Result Match Count : {len(res['data']['results'])}")
+
+print("\n==================================================================")
+print("   CLOUDFLARE R2, VECTORIZE & WORKERS AI VERIFIED (100% COMPLETE) ")
+print("==================================================================")

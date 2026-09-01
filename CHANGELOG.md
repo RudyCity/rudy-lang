@@ -5,6 +5,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.66.0] - 2026-09-01
+
+### Added
+- **Cloudflare R2 Object Storage (`edge.R2`), Vectorize Vector DB (`edge.Vectorize`), Workers AI Inference (`edge.AI`), Rate Limiting (`edge.rate_limit`), and ETag Middlewares (`edge.etag`, `src/edge_services.c`, `include/rudy/edge_services.h`)**:
+  - Implemented S3-compatible Blob storage engine (`edge.R2(bucket)`) supporting `.put()`, `.get()`, `.delete()`, and `.list()`.
+  - Implemented high-dimensional vector database engine (`edge.Vectorize(index)`) supporting `.insert()`, `.query()`, and `.delete()`.
+  - Implemented Cloudflare Workers AI edge inference engine (`edge.AI()`) supporting serverless LLM calls (`.run(model, prompt)`).
+  - Implemented rate limiting middleware (`edge.rate_limit(limit, window)`) and automatic ETag caching middleware (`edge.etag()`).
+
 ## [7.65.0] - 2026-09-01
 
 ### Added

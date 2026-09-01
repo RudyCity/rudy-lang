@@ -280,3 +280,68 @@ app.queue(batch_processor)
 # Dispatch batch locally or from edge trigger
 edge.trigger_queue(app, {"queue": "ORDER_STREAM", "messages": queue.messages()})
 ```
+
+---
+
+## 11. Cloudflare R2 Object Storage (`edge.R2`)
+
+S3-compatible serverless Blob storage with zero egress fees:
+
+```python
+import edge
+
+r2 = edge.R2("MY_BUCKET")
+
+# Upload and retrieve objects
+r2.put("avatars/user.png", binary_data)
+obj = r2.get("avatars/user.png")
+keys = r2.list("avatars/")
+r2.delete("avatars/user.png")
+```
+
+---
+
+## 12. Cloudflare Vectorize Vector Database (`edge.Vectorize`)
+
+Vector database built for high-dimensional embeddings and AI similarity search at the edge:
+
+```python
+import edge
+
+vdb = edge.Vectorize("EMBEDDINGS_INDEX")
+
+# Insert vectors
+vdb.insert([
+    {"id": "doc_1", "values": [0.12, 0.45, 0.78, 0.23]}
+])
+
+# Query top-K matches by cosine similarity
+matches = vdb.query([0.15, 0.42, 0.75, 0.20], top_k=5)
+```
+
+---
+
+## 13. Cloudflare Workers AI Serverless Inference (`edge.AI`)
+
+Execute AI models directly in V8 isolates powered by Cloudflare GPU network:
+
+```python
+import edge
+
+ai = edge.AI()
+result = ai.run("@cf/meta/llama-3-8b-instruct", "Hello from Rudy on Cloudflare Workers!")
+print(result["response"])
+```
+
+---
+
+## 14. Advanced Edge Middlewares (`edge.rate_limit`, `edge.etag`)
+
+```python
+import web
+import edge
+
+app = web.App()
+app.use(edge.rate_limit(100, 60)) # 100 requests per 60 seconds
+app.use(edge.etag())              # Automatic ETag hashing & 304 Not Modified
+```
