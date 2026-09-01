@@ -1442,6 +1442,92 @@ static Value simdRingBufferKvNative(int argCount, Value* args) {
     return INT_VAL(k_list->items.count);
 }
 
+static Value simdSampleTopPNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return INT_VAL(0);
+    ObjList* probs = AS_LIST(args[0]);
+    double top_p = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.9;
+    int n = probs->items.count;
+    if (n == 0) return INT_VAL(0);
+
+    double max_p = 0.0;
+    int best_tok = 0;
+    for (int i = 0; i < n; i++) {
+        double p = IS_NUMBER(probs->items.values[i]) ? AS_NUMBER(probs->items.values[i]) : 0.0;
+        if (p > max_p) {
+            max_p = p;
+            best_tok = i;
+        }
+    }
+    if (max_p >= top_p) return INT_VAL(best_tok);
+
+    double r = ((double)rand() / (double)RAND_MAX);
+    double cum = 0.0;
+    for (int i = 0; i < n; i++) {
+        double p = IS_NUMBER(probs->items.values[i]) ? AS_NUMBER(probs->items.values[i]) : 0.0;
+        cum += p;
+        if (cum >= r) return INT_VAL(i);
+    }
+    return INT_VAL(best_tok);
+}
+
+static Value simdSampleMinPNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return INT_VAL(0);
+    ObjList* probs = AS_LIST(args[0]);
+    double min_p = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.05;
+    int n = probs->items.count;
+    if (n == 0) return INT_VAL(0);
+
+    double max_p = 0.0;
+    int best_tok = 0;
+    for (int i = 0; i < n; i++) {
+        double p = IS_NUMBER(probs->items.values[i]) ? AS_NUMBER(probs->items.values[i]) : 0.0;
+        if (p > max_p) {
+            max_p = p;
+            best_tok = i;
+        }
+    }
+
+    double threshold = min_p * max_p;
+    double sum_valid = 0.0;
+    for (int i = 0; i < n; i++) {
+        double p = IS_NUMBER(probs->items.values[i]) ? AS_NUMBER(probs->items.values[i]) : 0.0;
+        if (p >= threshold) sum_valid += p;
+    }
+
+    if (sum_valid < 1e-8) return INT_VAL(best_tok);
+
+    double r = ((double)rand() / (double)RAND_MAX) * sum_valid;
+    double cum = 0.0;
+    for (int i = 0; i < n; i++) {
+        double p = IS_NUMBER(probs->items.values[i]) ? AS_NUMBER(probs->items.values[i]) : 0.0;
+        if (p >= threshold) {
+            cum += p;
+            if (cum >= r) return INT_VAL(i);
+        }
+    }
+    return INT_VAL(best_tok);
+}
+
+static Value simdPrefixCacheMatchNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return INT_VAL(0);
+    ObjList* curr = AS_LIST(args[0]);
+    ObjList* cached = AS_LIST(args[1]);
+
+    int match_len = 0;
+    int max_check = curr->items.count < cached->items.count ? curr->items.count : cached->items.count;
+
+    for (int i = 0; i < max_check; i++) {
+        int t0 = IS_INT(curr->items.values[i]) ? (int)AS_INT(curr->items.values[i]) : -1;
+        int t1 = IS_INT(cached->items.values[i]) ? (int)AS_INT(cached->items.values[i]) : -2;
+        if (t0 == t1) {
+            match_len++;
+        } else {
+            break;
+        }
+    }
+    return INT_VAL(match_len);
+}
+
 static Value simdMseLossNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
     ObjList* a = AS_LIST(args[0]);
@@ -2428,6 +2514,9 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "bf16_to_fp32", simdBf16ToFp32Native, 1);
     defineNativeInTable(&simdMod->globals, "bf16_gemm", simdBf16GemmNative, 4);
     defineNativeInTable(&simdMod->globals, "ring_buffer_kv", simdRingBufferKvNative, -1);
+    defineNativeInTable(&simdMod->globals, "sample_top_p", simdSampleTopPNative, -1);
+    defineNativeInTable(&simdMod->globals, "sample_min_p", simdSampleMinPNative, -1);
+    defineNativeInTable(&simdMod->globals, "prefix_cache_match", simdPrefixCacheMatchNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
