@@ -609,6 +609,95 @@ static Value simdCrossEntropyNative(int argCount, Value* args) {
     return FLOAT_VAL(-logProb);
 }
 
+static Value simdCrossEntropyGradNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) return NONE_VAL;
+    ObjList* logits = AS_LIST(args[0]);
+    int target = (int)AS_INT(args[1]);
+    int count = logits->items.count;
+    if (count == 0 || target < 0 || target >= count) return NONE_VAL;
+
+    double maxVal = -1e30;
+    for (int i = 0; i < count; i++) {
+        double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
+        if (v > maxVal) maxVal = v;
+    }
+    double sumExp = 0.0;
+    for (int i = 0; i < count; i++) {
+        double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
+        sumExp += exp(v - maxVal);
+    }
+    double targetVal = IS_NUMBER(logits->items.values[target]) ? AS_NUMBER(logits->items.values[target]) : 0.0;
+    double loss = -((targetVal - maxVal) - log(sumExp));
+
+    ObjList* grads = newListWithCapacity(count);
+    push(OBJ_VAL(grads));
+    for (int i = 0; i < count; i++) {
+        double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
+        double prob = exp(v - maxVal) / sumExp;
+        double g = (i == target) ? (prob - 1.0) : prob;
+        grads->items.values[i] = FLOAT_VAL(g);
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("loss", 4)), FLOAT_VAL(loss));
+    dictSet(res, OBJ_VAL(copyString("grads", 5)), OBJ_VAL(grads));
+    pop();
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value simdAttentionContextNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* weights = AS_LIST(args[0]);
+    ObjList* v_list = AS_LIST(args[1]);
+    int dim = (int)AS_INT(args[2]);
+    int seq_len = weights->items.count < v_list->items.count ? weights->items.count : v_list->items.count;
+
+    if (seq_len == 0 || dim == 0) return OBJ_VAL(newList());
+
+    ObjList* out = newListWithCapacity(dim);
+    push(OBJ_VAL(out));
+
+    double* acc = (double*)calloc(dim, sizeof(double));
+    if (!acc) {
+        pop();
+        return OBJ_VAL(newList());
+    }
+
+    for (int t = 0; t < seq_len; t++) {
+        double w = IS_NUMBER(weights->items.values[t]) ? AS_NUMBER(weights->items.values[t]) : 0.0;
+        if (fabs(w) < 1e-9 || !IS_LIST(v_list->items.values[t])) continue;
+        ObjList* vt = AS_LIST(v_list->items.values[t]);
+        int n = vt->items.count < dim ? vt->items.count : dim;
+
+        int k = 0;
+        for (; k + 4 <= n; k += 4) {
+            double v0 = IS_NUMBER(vt->items.values[k+0]) ? AS_NUMBER(vt->items.values[k+0]) : 0.0;
+            double v1 = IS_NUMBER(vt->items.values[k+1]) ? AS_NUMBER(vt->items.values[k+1]) : 0.0;
+            double v2 = IS_NUMBER(vt->items.values[k+2]) ? AS_NUMBER(vt->items.values[k+2]) : 0.0;
+            double v3 = IS_NUMBER(vt->items.values[k+3]) ? AS_NUMBER(vt->items.values[k+3]) : 0.0;
+            acc[k+0] += w * v0;
+            acc[k+1] += w * v1;
+            acc[k+2] += w * v2;
+            acc[k+3] += w * v3;
+        }
+        for (; k < n; k++) {
+            double vk = IS_NUMBER(vt->items.values[k]) ? AS_NUMBER(vt->items.values[k]) : 0.0;
+            acc[k] += w * vk;
+        }
+    }
+
+    for (int d = 0; d < dim; d++) {
+        out->items.values[d] = FLOAT_VAL(acc[d]);
+    }
+    free(acc);
+    pop();
+    return OBJ_VAL(out);
+}
+
 static Value simdMseLossNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
     ObjList* a = AS_LIST(args[0]);
@@ -1522,7 +1611,9 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "sample_multinomial", simdSampleMultinomialNative, 1);
     defineNativeInTable(&simdMod->globals, "matmul_2d", simdMatmul2dNative, 2);
     defineNativeInTable(&simdMod->globals, "linear", simdLinearNative, 4);
+    defineNativeInTable(&simdMod->globals, "attention_context", simdAttentionContextNative, 3);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
+    defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
     defineNativeInTable(&simdMod->globals, "adam_step", simdAdamStepNative, -1);
 
