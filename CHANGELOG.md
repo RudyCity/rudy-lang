@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.54.1] - 2026-09-01
+
+### Fixed
+- **Garbage Collection Stack Protection in VM Tensor Arithmetic**:
+  - Maintained operands on VM stack during `autogradAdd`, `autogradSub`, `autogradMul`, `autogradDiv`, `autogradPow`, and `autogradMatMul` to prevent premature collection by nursery/major GC during large tensor graph allocations.
+  - Eliminated zero-allocation string interning churn in `callValue` for `OBJ_DICT` callable models by using `dictGetByCString`.
+
 ## [7.54.0] - 2026-09-01
 
 ### Added

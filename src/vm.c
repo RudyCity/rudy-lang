@@ -284,14 +284,14 @@ static bool callValue(Value callee, int argCount) {
             case OBJ_DICT: {
                 ObjDict* d = AS_DICT(callee);
                 Value typeVal;
-                if (dictGet(d, OBJ_VAL(copyString("type", 4)), &typeVal) && IS_STRING(typeVal)) {
+                if (dictGetByCString(d, "type", &typeVal) && IS_STRING(typeVal)) {
                     Value result = nnForwardDict(d, argCount, vm.stackTop - argCount);
                     vm.stackTop -= argCount + 1;
                     push(result);
                     return true;
                 }
                 Value forwardVal;
-                if (dictGet(d, OBJ_VAL(copyString("forward", 7)), &forwardVal)) {
+                if (dictGetByCString(d, "forward", &forwardVal)) {
                     return callValue(forwardVal, argCount);
                 }
                 break;
@@ -815,18 +815,18 @@ InterpretResult run(void) {
                     vm.stackTop -= 2;
                     *vm.stackTop++ = OBJ_VAL(res);
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradAdd(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarAdd(AS_TENSOR(a), AS_NUMBER(b), false);
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarAdd(AS_TENSOR(b), AS_NUMBER(a), true);
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for +.");
                 }
@@ -846,18 +846,18 @@ InterpretResult run(void) {
                     vm.stackTop--;
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b));
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradSub(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarSub(AS_TENSOR(a), AS_NUMBER(b), false);
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarSub(AS_TENSOR(b), AS_NUMBER(a), true);
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for -.");
                 }
@@ -873,31 +873,32 @@ InterpretResult run(void) {
                     vm.stackTop--;
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b));
                 } else if (IS_STRING(a) && IS_INT(b)) {
-                    pop(); pop();
                     ObjString* s = AS_STRING(a);
                     int64_t count = AS_INT(b);
                     if (count <= 0) {
-                        push(OBJ_VAL(copyString("", 0)));
+                        vm.stackTop[-2] = OBJ_VAL(copyString("", 0));
+                        vm.stackTop--;
                     } else {
                         size_t totalLen = s->length * count;
                         char* buf = ALLOCATE(char, totalLen + 1);
                         for (int64_t i = 0; i < count; i++) memcpy(buf + (i * s->length), s->chars, s->length);
                         buf[totalLen] = '\0';
-                        push(OBJ_VAL(takeString(buf, (int)totalLen)));
+                        vm.stackTop[-2] = OBJ_VAL(takeString(buf, (int)totalLen));
+                        vm.stackTop--;
                     }
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradMul(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarMul(AS_TENSOR(a), AS_NUMBER(b));
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarMul(AS_TENSOR(b), AS_NUMBER(a));
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for *.");
                 }
@@ -914,18 +915,18 @@ InterpretResult run(void) {
                     vm.stackTop--;
                     vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) / numB);
                 } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradDiv(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarDiv(AS_TENSOR(a), AS_NUMBER(b), false);
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
-                    pop(); pop();
                     ObjTensor* res = autogradScalarDiv(AS_TENSOR(b), AS_NUMBER(a), true);
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else {
                     RUNTIME_ERROR("Unsupported operand type(s) for /.");
                 }
@@ -955,8 +956,8 @@ InterpretResult run(void) {
                 break;
             }
             case OP_POWER: {
-                Value b = pop();
-                Value a = pop();
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
                 if (IS_INT(a) && IS_INT(b) && AS_INT(b) >= 0) {
                     int64_t base = AS_INT(a);
                     int64_t exp = AS_INT(b);
@@ -966,12 +967,15 @@ InterpretResult run(void) {
                         base *= base;
                         exp /= 2;
                     }
-                    push(INT_VAL(res));
+                    vm.stackTop[-2] = INT_VAL(res);
+                    vm.stackTop--;
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                    push(FLOAT_VAL(pow(AS_NUMBER(a), AS_NUMBER(b))));
+                    vm.stackTop[-2] = FLOAT_VAL(pow(AS_NUMBER(a), AS_NUMBER(b)));
+                    vm.stackTop--;
                 } else if (IS_TENSOR(a) && IS_NUMBER(b)) {
                     ObjTensor* res = autogradPow(AS_TENSOR(a), AS_NUMBER(b));
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else {
                     runtimeError("Unsupported operand type(s) for **.");
                     return INTERPRET_RUNTIME_ERROR;
@@ -980,12 +984,13 @@ InterpretResult run(void) {
             }
 
             case OP_MATMUL: {
-                Value b = pop();
-                Value a = pop();
+                Value b = vm.stackTop[-1];
+                Value a = vm.stackTop[-2];
                 if (IS_TENSOR(a) && IS_TENSOR(b)) {
                     ObjTensor* res = autogradMatMul(AS_TENSOR(a), AS_TENSOR(b));
                     if (res == NULL) return INTERPRET_RUNTIME_ERROR;
-                    push(OBJ_VAL(res));
+                    vm.stackTop[-2] = OBJ_VAL(res);
+                    vm.stackTop--;
                 } else {
                     runtimeError("Matrix multiplication '@' requires tensor operands.");
                     return INTERPRET_RUNTIME_ERROR;
