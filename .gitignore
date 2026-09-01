@@ -33,3 +33,5 @@ build_stress/
 node_modules/
 dist/
 .vite/
+tasks_store.json
+*.db

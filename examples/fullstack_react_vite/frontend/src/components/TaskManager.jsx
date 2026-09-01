@@ -1,16 +1,31 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CheckCircle2, Circle, Plus, Trash2, Tag, Calendar, AlertCircle, Sparkles, Filter } from 'lucide-react';
-import { createTask, toggleTask, deleteTask } from '../services/api';
+import { getTasks, createTask, toggleTask, deleteTask } from '../services/api';
 
-export default function TaskManager({ tasks, onRefresh }) {
+export default function TaskManager({ tasks: propTasks, onRefresh }) {
+  const [internalTasks, setInternalTasks] = useState([]);
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('Frontend');
   const [newPriority, setNewPriority] = useState('Medium');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [filterCategory, setFilterCategory] = useState('ALL');
 
-  const categories = ['Frontend', 'Backend', 'Fullstack', 'DevOps', 'Database'];
-  const priorities = ['Low', 'Medium', 'High'];
+  const loadTasks = async () => {
+    try {
+      const res = await getTasks();
+      setInternalTasks(res.tasks || []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    if (!propTasks) {
+      loadTasks();
+    }
+  }, [propTasks]);
+
+  const tasks = propTasks || internalTasks;
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -24,7 +39,8 @@ export default function TaskManager({ tasks, onRefresh }) {
         priority: newPriority,
       });
       setNewTitle('');
-      onRefresh();
+      if (onRefresh) onRefresh();
+      else loadTasks();
     } catch (err) {
       console.error('Failed to create task:', err);
     } finally {
@@ -35,7 +51,8 @@ export default function TaskManager({ tasks, onRefresh }) {
   const handleToggle = async (id) => {
     try {
       await toggleTask(id);
-      onRefresh();
+      if (onRefresh) onRefresh();
+      else loadTasks();
     } catch (err) {
       console.error('Failed to toggle task:', err);
     }
@@ -44,7 +61,8 @@ export default function TaskManager({ tasks, onRefresh }) {
   const handleDelete = async (id) => {
     try {
       await deleteTask(id);
-      onRefresh();
+      if (onRefresh) onRefresh();
+      else loadTasks();
     } catch (err) {
       console.error('Failed to delete task:', err);
     }

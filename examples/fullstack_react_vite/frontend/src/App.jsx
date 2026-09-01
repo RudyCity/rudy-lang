@@ -1,83 +1,78 @@
 import React, { useState, useEffect } from 'react';
+import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import TaskManager from './components/TaskManager';
+import WorkerPool from './components/WorkerPool';
 import CodePlayground from './components/CodePlayground';
 import ApiExplorer from './components/ApiExplorer';
 import ArchitectureView from './components/ArchitectureView';
-import { fetchHealth, fetchMetrics, fetchTasks } from './services/api';
+import LoginModal from './components/LoginModal';
+import { api } from './services/api';
 
-export default function App() {
+function MainApp() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [health, setHealth] = useState(null);
   const [metrics, setMetrics] = useState(null);
-  const [tasks, setTasks] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
 
-  const loadData = async () => {
-    setIsRefreshing(true);
+  const fetchServerStatus = async () => {
     try {
-      const [h, m, t] = await Promise.all([
-        fetchHealth().catch(() => ({ status: 'offline', version: '7.46.0', uptime_seconds: 0 })),
-        fetchMetrics().catch(() => ({ bytes_allocated: 430592, heap_kb: 420.5, gc_count: 18, total_requests: 1 })),
-        fetchTasks().catch(() => ({ tasks: [] })),
-      ]);
+      const [h, m] = await Promise.all([api.getHealth(), api.getMetrics()]);
       setHealth(h);
       setMetrics(m);
-      setTasks(t.tasks || []);
     } catch (err) {
-      console.error('Failed to load server data:', err);
+      console.warn('Backend connection issue:', err.message);
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 5000);
+    fetchServerStatus();
+    const interval = setInterval(fetchServerStatus, 5000);
     return () => clearInterval(interval);
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col selection:bg-cyan-500 selection:text-white">
-      {/* Top Navigation Bar */}
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-cyan-500 selection:text-white">
+      {/* Top Navigation */}
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        serverStatus={{
-          healthy: health?.status === 'healthy',
-          version: health?.version,
-        }}
-        onRefresh={loadData}
-        isRefreshing={isRefreshing}
+        health={health}
+        onOpenLogin={() => setIsLoginOpen(true)}
       />
 
-      {/* Main Content Area */}
+      {/* Main View Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {activeTab === 'dashboard' && <Dashboard health={health} metrics={metrics} isLoading={isLoading} />}
-        {activeTab === 'tasks' && <TaskManager tasks={tasks} onRefresh={loadData} />}
+        {activeTab === 'dashboard' && <Dashboard metrics={metrics} health={health} />}
+        {activeTab === 'tasks' && <TaskManager />}
+        {activeTab === 'workers' && <WorkerPool />}
         {activeTab === 'playground' && <CodePlayground />}
-        {activeTab === 'explorer' && <ApiExplorer />}
+        {activeTab === 'api' && <ApiExplorer />}
         {activeTab === 'architecture' && <ArchitectureView />}
       </main>
 
+      {/* Login Modal */}
+      <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
+
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/60 py-6 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-          <div className="flex items-center space-x-2">
-            <span className="font-bold text-slate-300">RudyLang Universal Platform</span>
-            <span>•</span>
-            <span>Version {health?.version || '7.46.0'}</span>
-            <span>•</span>
-            <span>ANSI C11 Native Backend + React Vite SPA</span>
-          </div>
-          <div>
-            Built for High Performance, Clean Architecture &amp; Zero Latency
-          </div>
+      <footer className="border-t border-slate-850 bg-slate-950 py-6 text-center text-xs text-slate-500 font-mono">
+        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>RudyLang Universal Platform — Native ANSI C11 Runtime</span>
+          <span>React 18 + Vite 6 + Tailwind CSS SPA</span>
         </div>
       </footer>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <MainApp />
+    </AuthProvider>
   );
 }

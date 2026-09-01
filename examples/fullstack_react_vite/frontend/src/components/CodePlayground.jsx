@@ -1,90 +1,93 @@
 import React, { useState } from 'react';
-import { Terminal, Play, RotateCcw, Copy, Check, Sparkles, Clock, Zap } from 'lucide-react';
-import { evalRudyCode } from '../services/api';
+import { api } from '../services/api';
+import { Play, Code2, Sparkles, Terminal, Copy, Check, Clock, AlertTriangle, CheckCircle } from 'lucide-react';
 
-const SNIPPETS = [
+const CODE_PRESETS = [
   {
-    name: '1. Hello & Control Flow',
-    code: `# Basic Syntax & Control Flow in RudyLang
-name = "Rudy Developer"
-print("Halo dari Rudy runtime:", name)
+    name: '1. Hello & Indentation',
+    code: `name = "Rudy Universal Web Platform"
+version = "7.47.0"
+print("========================================")
+print("Welcome to:", name)
+print("Engine Version:", version)
+print("========================================")
 
-numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-evens = [x * 2 for x in numbers if x % 2 == 0]
-print("Genap kuadrat:", evens)
-print("Total sum:", sum(evens))
+items = ["Fast C11", "React Vite", "WebSockets", "SQLite"]
+for i in range(len(items)):
+    print(f"[{i+1}] {items[i]}")
 `,
   },
   {
-    name: '2. Recursive Fibonacci & Math',
-    code: `import math
-
-def fib(n):
+    name: '2. Recursive Fibonacci & Memoization',
+    code: `def fib(n):
     if n <= 1:
         return n
     return fib(n - 1) + fib(n - 2)
 
-print("fib(10) =", fib(10))
-print("fib(15) =", fib(15))
-print("math.sqrt(256) =", math.sqrt(256))
-print("math.pow(2, 8)  =", math.pow(2, 8))
+print("Calculating Fibonacci sequence:")
+for i in range(1, 12):
+    print(f"Fib({i}) = {fib(i)}")
 `,
   },
   {
-    name: '3. SQLite Database Query',
-    code: `import sqlite3
+    name: '3. Data Structures & Math Module',
+    code: `import math
 
-with sqlite3.connect(":memory:") as db:
-    db.execute("CREATE TABLE users (id INT, name TEXT, role TEXT)")
-    db.execute("INSERT INTO users VALUES (1, 'Alice', 'Engineer')")
-    db.execute("INSERT INTO users VALUES (2, 'Bob', 'Designer')")
-    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'Architect')")
-    
-    rows = db.query("SELECT * FROM users")
-    for r in rows:
-        print("User:", r["name"], "| Role:", r["role"])
+points = [
+    {"x": 10, "y": 20},
+    {"x": 30, "y": 40},
+    {"x": 50, "y": 60}
+]
+
+print("Calculating Euclidean Distances:")
+for p in points:
+    dist = math.sqrt(p["x"] ** 2 + p["y"] ** 2)
+    print(f"Point ({p['x']}, {p['y']}) -> Distance: {dist:.2f}")
 `,
   },
   {
-    name: '4. JSON & Hashlib Crypto',
-    code: `import json
-import hashlib
+    name: '4. OOP & Custom Classes',
+    code: `class ServerMetric:
+    def __init__(self, name, value, unit):
+        self.name = name
+        self.value = value
+        self.unit = unit
 
-data = {
-    "framework": "RudyLang",
-    "version": "7.46.0",
-    "architecture": "C11 Native",
-    "is_production": True
-}
+    def display(self):
+        print(f"Telemetry Metric -> {self.name}: {self.value} {self.unit}")
 
-json_str = json.dumps(data)
-print("Serialized JSON:", json_str)
+m1 = ServerMetric("Heap Memory", 142.5, "KB")
+m2 = ServerMetric("Active Threads", 16, "Cores")
+m3 = ServerMetric("Throughput", 45000, "req/sec")
 
-sha = hashlib.sha256(json_str)
-print("SHA-256 Digest :", sha.hexdigest())
+m1.display()
+m2.display()
+m3.display()
 `,
   },
 ];
 
 export default function CodePlayground() {
-  const [code, setCode] = useState(SNIPPETS[0].code);
-  const [output, setOutput] = useState(null);
-  const [isRunning, setIsRunning] = useState(false);
+  const [code, setCode] = useState(CODE_PRESETS[0].code);
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const handleRun = async () => {
-    setIsRunning(true);
+  const handleRunCode = async () => {
+    setLoading(true);
+    setResult(null);
     try {
-      const res = await evalRudyCode(code);
-      setOutput(res);
+      const res = await api.evalCode(code);
+      setResult(res);
     } catch (err) {
-      setOutput({
+      setResult({
         status: 'error',
         message: err.message,
         exit_code: 1,
+        elapsed_ms: 0,
       });
     } finally {
-      setIsRunning(false);
+      setLoading(false);
     }
   };
 
@@ -96,145 +99,142 @@ export default function CodePlayground() {
 
   return (
     <div className="space-y-6">
-      {/* Header & Snippet Selector */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
+      {/* Header & Preset Switcher */}
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-slate-900/60 border border-slate-800 p-6 rounded-2xl backdrop-blur-md">
         <div>
-          <div className="flex items-center space-x-2">
-            <Terminal className="w-5 h-5 text-cyan-400" />
-            <h2 className="text-xl font-bold text-white">Live Rudy Code Playground</h2>
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+              <Code2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-white tracking-tight">Interactive Rudy Code Playground</h2>
+              <p className="text-xs text-slate-400 mt-0.5">Live in-browser dynamic execution with STDOUT stream capture</p>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-slate-400">
-            Write RudyLang code and execute it in real-time against the live C11 backend VM.
-          </p>
         </div>
 
-        {/* Quick Snippet Selector */}
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none">
-          <span className="text-xs font-semibold text-slate-500 mr-1 whitespace-nowrap">Load Preset:</span>
-          {SNIPPETS.map((s, idx) => (
+        {/* Presets */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-slate-500 flex items-center gap-1 font-medium">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Presets:
+          </span>
+          {CODE_PRESETS.map((preset, idx) => (
             <button
               key={idx}
-              onClick={() => {
-                setCode(s.code);
-                setOutput(null);
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-950 border border-slate-800 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/50 whitespace-nowrap transition-all"
+              onClick={() => setCode(preset.code)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors border border-slate-700/50 cursor-pointer"
             >
-              {s.name}
+              {preset.name}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Code Editor & Execution Terminal Grid */}
+      {/* Editor & Output Split Screen */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Editor Box */}
-        <div className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden flex flex-col h-[520px]">
-          {/* Editor Header Toolbar */}
-          <div className="flex items-center justify-between px-4 py-2.5 bg-slate-950 border-b border-slate-800">
-            <div className="flex items-center space-x-2">
-              <div className="flex space-x-1.5">
-                <div className="w-3 h-3 rounded-full bg-rose-500/80" />
-                <div className="w-3 h-3 rounded-full bg-amber-500/80" />
-                <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
+        {/* Code Editor Box */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 bg-slate-950 border-b border-slate-800 text-xs font-mono text-slate-400">
+            <div className="flex items-center gap-2">
+              <div className="flex gap-1.5">
+                <div className="w-3 h-3 rounded-full bg-red-500/80" />
+                <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
+                <div className="w-3 h-3 rounded-full bg-green-500/80" />
               </div>
-              <span className="text-xs font-mono text-slate-400 font-medium ml-2">script.rdy</span>
+              <span className="ml-2 text-slate-300 font-semibold">script.rdy</span>
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center gap-3">
               <button
                 onClick={handleCopy}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
-                title="Copy code"
+                className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors cursor-pointer"
               >
-                {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-              </button>
-
-              <button
-                onClick={() => setCode('')}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
-                title="Clear code"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-
-              <button
-                onClick={handleRun}
-                disabled={isRunning || !code.trim()}
-                className="flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white text-xs font-semibold shadow-md shadow-emerald-600/20 disabled:opacity-50 transition-all"
-              >
-                <Play className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin' : 'fill-white'}`} />
-                <span>{isRunning ? 'Running...' : 'Run Code (Ctrl+Enter)'}</span>
+                {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
           </div>
 
-          {/* Textarea Code Input */}
-          <div className="flex-1 p-4 bg-slate-950 font-mono text-sm">
-            <textarea
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                  e.preventDefault();
-                  handleRun();
-                }
-              }}
-              spellCheck="false"
-              className="w-full h-full bg-transparent text-cyan-200 font-mono text-xs md:text-sm leading-relaxed resize-none focus:outline-none placeholder:text-slate-700"
-              placeholder="# Write RudyLang code here..."
-            />
+          <textarea
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            spellCheck="false"
+            className="w-full flex-1 p-4 bg-slate-950 font-mono text-sm text-cyan-300 focus:outline-none resize-none leading-relaxed min-h-[360px]"
+            placeholder="Write Rudy code here..."
+          />
+
+          <div className="p-4 bg-slate-900 border-t border-slate-800 flex items-center justify-between">
+            <span className="text-xs text-slate-500 font-mono">ANSI C11 JIT / Bytecode VM</span>
+            <button
+              onClick={handleRunCode}
+              disabled={loading}
+              className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {loading ? <span className="animate-spin">🌀</span> : <Play className="w-4 h-4 fill-slate-950" />}
+              <span>{loading ? 'Interpreting...' : 'Execute Script'}</span>
+            </button>
           </div>
         </div>
 
-        {/* Terminal Output Box */}
-        <div className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden flex flex-col h-[520px]">
-          {/* Terminal Header */}
-          <div className="flex items-center justify-between px-4 py-2.5 bg-slate-950 border-b border-slate-800">
-            <div className="flex items-center space-x-2">
-              <Zap className="w-4 h-4 text-amber-400" />
-              <span className="text-xs font-mono text-slate-300 font-semibold">Execution Output &amp; Telemetry</span>
+        {/* Live Output Terminal */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 bg-slate-950 border-b border-slate-800 text-xs font-mono text-slate-400">
+            <div className="flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-emerald-400" />
+              <span className="text-slate-300 font-semibold">Live Captured STDOUT Output</span>
             </div>
-
-            {output && (
-              <div className="flex items-center space-x-3 text-xs font-mono">
-                <span className="text-slate-400 flex items-center">
-                  <Clock className="w-3 h-3 mr-1 text-slate-500" />
-                  {output.elapsed_ms || 0.05} ms
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                    output.status === 'success'
-                      ? 'bg-emerald-950 text-emerald-300 border border-emerald-800/50'
-                      : 'bg-rose-950 text-rose-300 border border-rose-800/50'
-                  }`}
-                >
-                  {output.status === 'success' ? 'EXIT 0 (OK)' : 'ERROR'}
-                </span>
-              </div>
+            {result && (
+              <span className="flex items-center gap-1 text-slate-400 font-mono">
+                <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                {result.elapsed_ms.toFixed(2)} ms
+              </span>
             )}
           </div>
 
-          {/* Terminal Body */}
-          <div className="flex-1 p-4 bg-slate-950 font-mono text-xs overflow-y-auto space-y-3">
-            {output ? (
-              <div>
-                <div className="text-slate-500 mb-2">=== Rudy C11 VM Result ===</div>
-                <div className="text-emerald-400 font-semibold mb-2">
-                  ✓ {output.message}
+          <div className="flex-1 p-4 bg-slate-950 font-mono text-xs overflow-auto min-h-[360px] text-slate-300 leading-relaxed">
+            {loading ? (
+              <div className="flex items-center gap-2 text-cyan-400 py-4">
+                <span className="animate-spin">🌀</span>
+                <span>Compiling AST & executing bytecode in isolated VM frame...</span>
+              </div>
+            ) : result ? (
+              <div className="space-y-3">
+                <div
+                  className={`p-3 rounded-lg border flex items-center justify-between ${
+                    result.status === 'success'
+                      ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-300'
+                      : 'bg-red-950/20 border-red-500/30 text-red-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {result.status === 'success' ? (
+                      <CheckCircle className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-red-400" />
+                    )}
+                    <span className="font-semibold">{result.message}</span>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
+                    Exit Code: {result.exit_code}
+                  </span>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-300 whitespace-pre-wrap leading-relaxed">
-                  {output.output || 'Code executed cleanly with return code 0.'}
-                </div>
-                <div className="mt-4 pt-3 border-t border-slate-800 text-[11px] text-slate-500 flex justify-between">
-                  <span>Engine: {output.engine || 'Rudy v7.46.0'}</span>
-                  <span>Execution: C-Native Interpreted</span>
-                </div>
+
+                {result.output ? (
+                  <div>
+                    <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Standard Output:</div>
+                    <pre className="p-3.5 rounded-lg bg-slate-900/90 border border-slate-800 text-cyan-300 whitespace-pre-wrap font-mono text-xs leading-relaxed">
+                      {result.output}
+                    </pre>
+                  </div>
+                ) : (
+                  <div className="text-slate-500 italic">No output was printed to stdout.</div>
+                )}
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-slate-600 space-y-2">
-                <Terminal className="w-10 h-10 stroke-1" />
-                <p className="text-xs">Click "Run Code" to compile and execute on the Rudy backend.</p>
+              <div className="h-full flex flex-col items-center justify-center text-slate-600 py-16 text-center">
+                <Terminal className="w-10 h-10 mb-2 opacity-40" />
+                <p>Click "Execute Script" to run RudyLang code live.</p>
+                <p className="text-[11px] mt-1 text-slate-600">STDOUT prints and return values will stream here in realtime.</p>
               </div>
             )}
           </div>

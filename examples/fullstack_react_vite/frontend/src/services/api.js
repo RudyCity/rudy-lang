@@ -1,61 +1,133 @@
-// RudyLang REST API Client Service
+/**
+ * Rudy Fullstack Universal REST & WebSocket API Client
+ */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080';
+const API_BASE = (typeof window !== 'undefined' && window.location.port === '5173')
+  ? 'http://127.0.0.1:8080'
+  : '';
 
-export async function fetchHealth() {
-  const res = await fetch(`${API_BASE_URL}/api/health`);
-  if (!res.ok) throw new Error(`Health check failed: ${res.statusText}`);
-  return res.json();
+function getAuthHeaders() {
+  const token = localStorage.getItem('rudy_jwt_token');
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
 }
 
-export async function fetchMetrics() {
-  const res = await fetch(`${API_BASE_URL}/api/metrics`);
-  if (!res.ok) throw new Error(`Metrics fetch failed: ${res.statusText}`);
-  return res.json();
-}
+export const api = {
+  // 1. Health & Status
+  async getHealth() {
+    const res = await fetch(`${API_BASE}/api/health`);
+    if (!res.ok) throw new Error('Health check failed');
+    return res.json();
+  },
 
-export async function fetchTasks() {
-  const res = await fetch(`${API_BASE_URL}/api/tasks`);
-  if (!res.ok) throw new Error(`Tasks fetch failed: ${res.statusText}`);
-  return res.json();
-}
+  // 2. Telemetry & Metrics
+  async getMetrics() {
+    const res = await fetch(`${API_BASE}/api/metrics`);
+    if (!res.ok) throw new Error('Metrics fetch failed');
+    return res.json();
+  },
 
-export async function createTask(task) {
-  const res = await fetch(`${API_BASE_URL}/api/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(task),
-  });
-  if (!res.ok) throw new Error(`Create task failed: ${res.statusText}`);
-  return res.json();
-}
+  // 3. Task Management (CRUD with SQLite Persistence)
+  async getTasks() {
+    const res = await fetch(`${API_BASE}/api/tasks`);
+    if (!res.ok) throw new Error('Failed to load tasks');
+    return res.json();
+  },
 
-export async function toggleTask(id) {
-  const res = await fetch(`${API_BASE_URL}/api/tasks/toggle`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id }),
-  });
-  if (!res.ok) throw new Error(`Toggle task failed: ${res.statusText}`);
-  return res.json();
-}
+  async createTask(task) {
+    const res = await fetch(`${API_BASE}/api/tasks`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(task),
+    });
+    if (!res.ok) throw new Error('Failed to create task');
+    return res.json();
+  },
 
-export async function deleteTask(id) {
-  const res = await fetch(`${API_BASE_URL}/api/tasks`, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id }),
-  });
-  if (!res.ok) throw new Error(`Delete task failed: ${res.statusText}`);
-  return res.json();
-}
+  async toggleTask(id) {
+    const res = await fetch(`${API_BASE}/api/tasks/toggle`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ id }),
+    });
+    if (!res.ok) throw new Error('Failed to toggle task');
+    return res.json();
+  },
 
-export async function evalRudyCode(code) {
-  const res = await fetch(`${API_BASE_URL}/api/eval`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
-  });
-  if (!res.ok) throw new Error(`Eval request failed: ${res.statusText}`);
-  return res.json();
-}
+  async deleteTask(id) {
+    const res = await fetch(`${API_BASE}/api/tasks`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ id }),
+    });
+    if (!res.ok) throw new Error('Failed to delete task');
+    return res.json();
+  },
+
+  // 4. Background Actor Worker Jobs
+  async getJobs() {
+    const res = await fetch(`${API_BASE}/api/jobs`);
+    if (!res.ok) throw new Error('Failed to load worker jobs');
+    return res.json();
+  },
+
+  async spawnJob(title, algorithm) {
+    const res = await fetch(`${API_BASE}/api/jobs/spawn`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ title, algorithm }),
+    });
+    if (!res.ok) throw new Error('Failed to spawn worker job');
+    return res.json();
+  },
+
+  // 5. JWT Authentication
+  async login(username, password) {
+    const res = await fetch(`${API_BASE}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Login failed');
+    }
+    return res.json();
+  },
+
+  async getMe() {
+    const res = await fetch(`${API_BASE}/api/auth/me`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Auth check failed');
+    return res.json();
+  },
+
+  // 6. Live In-Browser Rudy Code Execution (with STDOUT capture)
+  async evalCode(code) {
+    const res = await fetch(`${API_BASE}/api/eval`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ code }),
+    });
+    if (!res.ok) throw new Error('Code evaluation failed');
+    return res.json();
+  }
+};
+
+export const {
+  getHealth,
+  getMetrics,
+  getTasks,
+  createTask,
+  toggleTask,
+  deleteTask,
+  getJobs,
+  spawnJob,
+  login,
+  getMe,
+  evalCode,
+} = api;

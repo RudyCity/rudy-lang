@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  rudy-fullstack:
+    build:
+      context: ../..
+      dockerfile: examples/fullstack_react_vite/Dockerfile
+    container_name: rudy_fullstack_app
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    environment:
+      - RUDY_ENV=production
+      - PORT=8080
+    volumes:
+      - task_data:/rudy-app/data
+
+volumes:
+  task_data:
