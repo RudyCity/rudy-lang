@@ -431,6 +431,7 @@ static Value builtinOpen(int argCount, Value* args) {
         runtimeError("Could not open file '%s'.", path);
         return NONE_VAL;
     }
+    setvbuf(file, NULL, _IOFBF, 65536);
     return OBJ_VAL(newFile(file, path, mode));
 }
 
@@ -524,112 +525,123 @@ static Value mathDegrees(int argc, Value* args) { (void)argc; return FLOAT_VAL(g
 // 3. Standard JSON Module
 // ==========================================
 
-static char* jsonStringifyValueAlloc(Value val) {
+typedef struct {
+    char* data;
+    size_t len;
+    size_t cap;
+} FastJsonBuffer;
+
+static void fastJsonInit(FastJsonBuffer* b, size_t initialCap) {
+    b->data = (char*)malloc(initialCap);
+    b->len = 0;
+    b->cap = initialCap;
+    if (b->data) b->data[0] = '\0';
+}
+
+static void fastJsonAppend(FastJsonBuffer* b, const char* str, size_t len) {
+    if (b->len + len + 1 > b->cap) {
+        b->cap = (b->len + len + 1) * 2 + 128;
+        char* tmp = (char*)realloc(b->data, b->cap);
+        if (tmp) b->data = tmp;
+    }
+    if (b->data) {
+        memcpy(b->data + b->len, str, len);
+        b->len += len;
+        b->data[b->len] = '\0';
+    }
+}
+
+static void fastJsonAppendChar(FastJsonBuffer* b, char c) {
+    if (b->len + 2 > b->cap) {
+        b->cap = (b->len + 2) * 2 + 128;
+        char* tmp = (char*)realloc(b->data, b->cap);
+        if (tmp) b->data = tmp;
+    }
+    if (b->data) {
+        b->data[b->len++] = c;
+        b->data[b->len] = '\0';
+    }
+}
+
+static void jsonStringifyRecursive(FastJsonBuffer* b, Value val) {
     if (IS_NONE(val)) {
-        return _strdup("null");
-    }
-    if (IS_BOOL(val)) {
-        return _strdup(AS_BOOL(val) ? "true" : "false");
-    }
-    if (IS_INT(val)) {
+        fastJsonAppend(b, "null", 4);
+    } else if (IS_BOOL(val)) {
+        if (AS_BOOL(val)) fastJsonAppend(b, "true", 4);
+        else fastJsonAppend(b, "false", 5);
+    } else if (IS_INT(val)) {
         char buf[32];
-        sprintf(buf, "%lld", (long long)AS_INT(val));
-        return _strdup(buf);
-    }
-    if (IS_FLOAT(val)) {
+        int len = sprintf(buf, "%lld", (long long)AS_INT(val));
+        fastJsonAppend(b, buf, len);
+    } else if (IS_FLOAT(val)) {
         char buf[32];
-        sprintf(buf, "%.14g", AS_FLOAT(val));
-        return _strdup(buf);
-    }
-    if (IS_STRING(val)) {
+        int len = sprintf(buf, "%.14g", AS_FLOAT(val));
+        fastJsonAppend(b, buf, len);
+    } else if (IS_STRING(val)) {
         ObjString* s = AS_STRING(val);
-        char* buf = (char*)malloc(s->length * 2 + 3);
-        int out = 0;
-        buf[out++] = '"';
+        fastJsonAppendChar(b, '"');
         for (int i = 0; i < s->length; i++) {
-            if (s->chars[i] == '"' || s->chars[i] == '\\') buf[out++] = '\\';
-            buf[out++] = s->chars[i];
+            if (s->chars[i] == '"' || s->chars[i] == '\\') {
+                fastJsonAppendChar(b, '\\');
+            }
+            fastJsonAppendChar(b, s->chars[i]);
         }
-        buf[out++] = '"';
-        buf[out] = '\0';
-        return buf;
-    }
-    if (IS_LIST(val)) {
+        fastJsonAppendChar(b, '"');
+    } else if (IS_LIST(val)) {
         ObjList* list = AS_LIST(val);
-        size_t cap = 64;
-        char* buf = (char*)malloc(cap);
-        buf[0] = '[';
-        buf[1] = '\0';
-        size_t len = 1;
+        fastJsonAppendChar(b, '[');
         for (int i = 0; i < list->items.count; i++) {
-            char* sub = jsonStringifyValueAlloc(list->items.values[i]);
-            size_t subLen = strlen(sub);
-            size_t needed = len + subLen + 4;
-            if (needed > cap) { cap = needed * 2; buf = (char*)realloc(buf, cap); }
-            if (i > 0) { memcpy(buf + len, ", ", 2); len += 2; }
-            memcpy(buf + len, sub, subLen);
-            len += subLen;
-            buf[len] = '\0';
-            free(sub);
+            if (i > 0) fastJsonAppend(b, ", ", 2);
+            jsonStringifyRecursive(b, list->items.values[i]);
         }
-        buf[len++] = ']';
-        buf[len] = '\0';
-        return buf;
-    }
-    if (IS_DICT(val)) {
+        fastJsonAppendChar(b, ']');
+    } else if (IS_DICT(val)) {
         ObjDict* dict = AS_DICT(val);
-        size_t cap = 64;
-        char* buf = (char*)malloc(cap);
-        buf[0] = '{';
-        buf[1] = '\0';
-        size_t len = 1;
+        fastJsonAppendChar(b, '{');
         int printed = 0;
         for (int i = 0; i < dict->capacity; i++) {
             if (dict->entries[i].isOccupied) {
-                char* k = jsonStringifyValueAlloc(dict->entries[i].key);
-                char* v = jsonStringifyValueAlloc(dict->entries[i].value);
-                size_t kLen = strlen(k);
-                size_t vLen = strlen(v);
-                size_t needed = len + kLen + vLen + 8;
-                if (needed > cap) { cap = needed * 2; buf = (char*)realloc(buf, cap); }
-                if (printed > 0) { memcpy(buf + len, ", ", 2); len += 2; }
-                if (k[0] == '"') {
-                    memcpy(buf + len, k, kLen);
-                    len += kLen;
+                if (printed > 0) fastJsonAppend(b, ", ", 2);
+                Value k = dict->entries[i].key;
+                if (IS_STRING(k)) {
+                    jsonStringifyRecursive(b, k);
                 } else {
-                    buf[len++] = '"';
-                    memcpy(buf + len, k, kLen);
-                    len += kLen;
-                    buf[len++] = '"';
+                    fastJsonAppendChar(b, '"');
+                    char* kStr = valueToStringAlloc(k);
+                    if (kStr) {
+                        fastJsonAppend(b, kStr, strlen(kStr));
+                        free(kStr);
+                    }
+                    fastJsonAppendChar(b, '"');
                 }
-                memcpy(buf + len, ": ", 2);
-                len += 2;
-                memcpy(buf + len, v, vLen);
-                len += vLen;
-                buf[len] = '\0';
+                fastJsonAppend(b, ": ", 2);
+                jsonStringifyRecursive(b, dict->entries[i].value);
                 printed++;
-                free(k);
-                free(v);
             }
         }
-        buf[len++] = '}';
-        buf[len] = '\0';
-        return buf;
+        fastJsonAppendChar(b, '}');
+    } else {
+        fastJsonAppend(b, "null", 4);
     }
-    return _strdup("null");
+}
+
+static char* jsonStringifyValueAlloc(Value val) {
+    FastJsonBuffer b;
+    fastJsonInit(&b, 256);
+    jsonStringifyRecursive(&b, val);
+    return b.data;
 }
 
 static Value jsonDumps(int argc, Value* args) {
     if (argc < 1) return NONE_VAL;
-    char* str = jsonStringifyValueAlloc(args[0]);
-    /* v7.2.4 (H-1): _strdup/malloc inside jsonStringifyValueAlloc can
-     * return NULL under memory pressure. Fall back to the literal
-     * "null" so jsonDumps() does not crash the runtime. */
-    if (str == NULL) {
+    FastJsonBuffer b;
+    fastJsonInit(&b, 256);
+    jsonStringifyRecursive(&b, args[0]);
+    if (b.data == NULL) {
         return OBJ_VAL(copyString("null", 4));
     }
-    ObjString* res = copyString(str, (int)strlen(str));
-    free(str);
+    ObjString* res = copyString(b.data, (int)b.len);
+    free(b.data);
     return OBJ_VAL(res);
 }
 
@@ -640,8 +652,8 @@ typedef struct {
     int len;
 } JsonParser;
 
-static void jsonSkipWhitespace(JsonParser* p) {
-    while (p->pos < p->len && isspace((unsigned char)p->src[p->pos])) p->pos++;
+static inline void jsonSkipWhitespace(JsonParser* p) {
+    while (p->pos < p->len && (unsigned char)p->src[p->pos] <= ' ') p->pos++;
 }
 
 static Value jsonParseValue(JsonParser* p);
@@ -667,8 +679,18 @@ static Value jsonParseNumber(JsonParser* p) {
         if (p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E') isFloat = true;
         p->pos++;
     }
-    char buf[64];
     int len = p->pos - start;
+    if (!isFloat && len < 18) {
+        int64_t val = 0;
+        int i = start;
+        bool neg = false;
+        if (p->src[i] == '-') { neg = true; i++; }
+        for (; i < p->pos; i++) {
+            val = val * 10 + (p->src[i] - '0');
+        }
+        return INT_VAL(neg ? -val : val);
+    }
+    char buf[64];
     if (len >= 63) len = 63;
     memcpy(buf, p->src + start, len);
     buf[len] = '\0';
@@ -1901,7 +1923,15 @@ static Value reSearchNative(int argc, Value* args) {
     const char* pattern = AS_CSTRING(args[0]);
     const char* text = AS_CSTRING(args[1]);
     size_t len = strlen(text);
+    char firstChar = pattern[0];
+    bool isLiteralFirst = (firstChar != '\\' && firstChar != '.' && firstChar != '^' && firstChar != '$' && firstChar != '[' && firstChar != '(');
+
     for (size_t i = 0; i < len; i++) {
+        if (isLiteralFirst && text[i] != firstChar) {
+            const char* nextPos = (const char*)memchr(text + i, firstChar, len - i);
+            if (!nextPos) break;
+            i = (size_t)(nextPos - text);
+        }
         int matchLen = 0;
         if (matchRegexPattern(pattern, text + i, &matchLen) && matchLen > 0) {
             return OBJ_VAL(copyString(text + i, matchLen));
@@ -1941,42 +1971,48 @@ static Value reSubNative(int argc, Value* args) {
     const char* repl = AS_CSTRING(args[1]);
     const char* text = AS_CSTRING(args[2]);
 
-    // B8 fix: use a dynamically-growing buffer to prevent silent truncation
-    size_t bufCap = 256;
-    char* buffer = (char*)malloc(bufCap);
+    char stackBuf[512];
+    size_t textLen = strlen(text);
+    size_t replLen = strlen(repl);
+    size_t bufCap = (textLen + replLen + 64 > 512) ? (textLen + replLen + 64) * 2 : 512;
+    char* buffer = (bufCap > 512) ? (char*)malloc(bufCap) : stackBuf;
     if (!buffer) { runtimeError("Out of memory in re.sub."); return NONE_VAL; }
     size_t bufLen = 0;
 
-    size_t textLen = strlen(text);
-    size_t replLen = strlen(repl);
     size_t i = 0;
     while (i < textLen) {
         int matchLen = 0;
         if (matchRegexPattern(pattern, text + i, &matchLen) && matchLen > 0) {
-            // Ensure space for replacement
             if (bufLen + replLen + 1 > bufCap) {
                 bufCap = (bufLen + replLen + 1) * 2;
-                char* tmp = (char*)realloc(buffer, bufCap);
-                if (!tmp) { free(buffer); runtimeError("Out of memory in re.sub."); return NONE_VAL; }
-                buffer = tmp;
+                if (buffer == stackBuf) {
+                    char* tmp = (char*)malloc(bufCap);
+                    if (tmp) { memcpy(tmp, stackBuf, bufLen); buffer = tmp; }
+                } else {
+                    char* tmp = (char*)realloc(buffer, bufCap);
+                    if (tmp) buffer = tmp;
+                }
             }
             memcpy(buffer + bufLen, repl, replLen);
             bufLen += replLen;
             i += matchLen;
         } else {
-            // Ensure space for one character
             if (bufLen + 1 >= bufCap) {
                 bufCap = bufCap * 2;
-                char* tmp = (char*)realloc(buffer, bufCap);
-                if (!tmp) { free(buffer); runtimeError("Out of memory in re.sub."); return NONE_VAL; }
-                buffer = tmp;
+                if (buffer == stackBuf) {
+                    char* tmp = (char*)malloc(bufCap);
+                    if (tmp) { memcpy(tmp, stackBuf, bufLen); buffer = tmp; }
+                } else {
+                    char* tmp = (char*)realloc(buffer, bufCap);
+                    if (tmp) buffer = tmp;
+                }
             }
             buffer[bufLen++] = text[i++];
         }
     }
     buffer[bufLen] = '\0';
     Value result = OBJ_VAL(copyString(buffer, (int)bufLen));
-    free(buffer);
+    if (buffer != stackBuf) free(buffer);
     return result;
 }
 
@@ -5954,6 +5990,63 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
             } else {
                 *outResult = BOOL_VAL(memcmp(str->chars + str->length - suffix->length, suffix->chars, suffix->length) == 0);
             }
+            return true;
+        }
+
+        if (strcmp(methodName, "join") == 0) {
+            if (argCount < 1 || !IS_LIST(args[0])) {
+                runtimeError("join() requires 1 list argument.");
+                return false;
+            }
+            ObjList* list = AS_LIST(args[0]);
+            const char* delim = str->chars;
+            int delimLen = str->length;
+
+            if (list->items.count == 0) {
+                *outResult = OBJ_VAL(copyString("", 0));
+                return true;
+            }
+
+            size_t totalLen = (size_t)delimLen * (size_t)(list->items.count - 1);
+            for (int i = 0; i < list->items.count; i++) {
+                Value val = list->items.values[i];
+                if (IS_STRING(val)) {
+                    totalLen += (size_t)AS_STRING(val)->length;
+                } else {
+                    char* valStr = valueToStringAlloc(val);
+                    if (valStr) {
+                        totalLen += strlen(valStr);
+                        free(valStr);
+                    }
+                }
+            }
+
+            char* buffer = ALLOCATE(char, totalLen + 1);
+            size_t offset = 0;
+            for (int i = 0; i < list->items.count; i++) {
+                Value val = list->items.values[i];
+                if (IS_STRING(val)) {
+                    ObjString* s = AS_STRING(val);
+                    if (s->length > 0) {
+                        memcpy(buffer + offset, s->chars, (size_t)s->length);
+                        offset += (size_t)s->length;
+                    }
+                } else {
+                    char* valStr = valueToStringAlloc(val);
+                    if (valStr) {
+                        size_t sLen = strlen(valStr);
+                        memcpy(buffer + offset, valStr, sLen);
+                        offset += sLen;
+                        free(valStr);
+                    }
+                }
+                if (i < list->items.count - 1 && delimLen > 0) {
+                    memcpy(buffer + offset, delim, (size_t)delimLen);
+                    offset += (size_t)delimLen;
+                }
+            }
+            buffer[offset] = '\0';
+            *outResult = OBJ_VAL(takeDynamicString(buffer, (int)offset));
             return true;
         }
     }

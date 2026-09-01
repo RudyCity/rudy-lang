@@ -745,7 +745,11 @@ InterpretResult run(void) {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
 
-                if (IS_INT(a) && IS_INT(b)) {
+                if (a.type == VAL_INT && b.type == VAL_INT) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
+                    break;
+                } else if (IS_INT(a) && IS_INT(b)) {
                     vm.stackTop--;
                     vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -831,7 +835,11 @@ InterpretResult run(void) {
             case OP_SUBTRACT: {
                 Value b = vm.stackTop[-1];
                 Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
+                if (a.type == VAL_INT && b.type == VAL_INT) {
+                    vm.stackTop--;
+                    vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
+                    break;
+                } else if (IS_INT(a) && IS_INT(b)) {
                     vm.stackTop--;
                     vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
                 } else if (IS_NUMBER(a) && IS_NUMBER(b)) {

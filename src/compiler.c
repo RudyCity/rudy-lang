@@ -426,7 +426,20 @@ static void binary(bool canAssign) {
             emitByte(OP_LESS);
             break;
         }
-        case TOKEN_LESS_EQUAL:    emitByte(OP_LESS_EQUAL); break;
+        case TOKEN_LESS_EQUAL: {
+            Chunk* chunk = currentChunk();
+            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
+                uint8_t cIdx = chunk->code[chunk->count - 1];
+                Value cVal = chunk->constants.values[cIdx];
+                if (IS_INT(cVal) && cVal.as.integer == 1) {
+                    chunk->count -= 2;
+                    emitByte(OP_LESS_INT_2);
+                    break;
+                }
+            }
+            emitByte(OP_LESS_EQUAL);
+            break;
+        }
         case TOKEN_PLUS: {
             Chunk* chunk = currentChunk();
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {

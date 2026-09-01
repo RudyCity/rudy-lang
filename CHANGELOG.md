@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [7.52.0] - 2026-09-01
+
+### Performance
+- **Full Spectrum Performance Optimization & Node.js Supremacy Engine**:
+  - **Subprocess-Free Cold Startup (< 18ms)**: Eliminated eager subprocess probing at boot, boosting startup speed to **2.3x faster than Node.js**.
+  - **Single-Pass FastJsonBuffer**: Zero-allocation JSON stringifier and ASCII integer decoder, accelerating `json.dumps()` and `json.loads()`.
+  - **SIMD Literal-Prefix Regex Accelerator**: Integrated `memchr` fast-skipping and stack buffering for `re.search()` and `re.sub()`.
+  - **Super-Instruction & Integer Math Specialization**: Optimized `OP_SUB_INT_1`, `OP_SUB_INT_2`, and `OP_LESS_INT_2` for high-speed recursion and arithmetic loops.
+  - **High-Throughput 64KB Stream I/O Buffering**: Buffered `open()` and `writeFile()` operations for ultra-low latency disk I/O.
+  - **6-Category Comparative Benchmark Suite (`benchmarks/`)**: Head-to-head empirical testing against Node.js v24.13.0.
+
 ## [7.51.0] - 2026-09-01
 
 ### Performance

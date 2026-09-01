@@ -186,7 +186,6 @@ static void checkFlutterDartEnvironment(void) {
 
 void initFlutterBridge(void) {
     flutterBridgeInitialized = true;
-    checkFlutterDartEnvironment();
 }
 
 void freeFlutterBridge(void) {

@@ -1,0 +1,77 @@
+# ==============================================================================
+# RudyLang Benchmark Suite for Comparative Analysis with Node.js
+# ==============================================================================
+
+import time
+import json
+import psutil
+import re
+
+print("RUDY_BENCH_START")
+
+# 1. Recursive Fibonacci (fib(32))
+def fib(n):
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+t0 = clock()
+fib_res = fib(32)
+t_fib = clock() - t0
+print(f"BENCH_FIB:{t_fib:.4f}:{fib_res}")
+
+# 2. Heavy JSON Parse and Stringify (100,000 iterations)
+data = {"id": 101, "name": "Rudy Programmer", "scores": [98, 95, 100], "active": True}
+t0 = clock()
+for i in range(100000):
+    s = json.dumps(data)
+    d = json.loads(s)
+t_json = clock() - t0
+print(f"BENCH_JSON:{t_json:.4f}")
+
+# 3. Array Sorting (QuickSort 50,000 elements)
+arr = []
+for i in range(50000):
+    arr.append((i * 37 + 13) % 50000)
+
+def quicksort(items):
+    if len(items) <= 1:
+        return items
+    pivot = items[0]
+    less = [x for x in items[1:] if x <= pivot]
+    greater = [x for x in items[1:] if x > pivot]
+    return quicksort(less) + [pivot] + quicksort(greater)
+
+t0 = clock()
+sorted_arr = quicksort(arr)
+t_sort = clock() - t0
+print(f"BENCH_SORT:{t_sort:.4f}:{len(sorted_arr)}")
+
+# 4. Regex Pattern Search and Replace (100,000 iterations)
+sample_text = "Order #12345: item XYZ-9988 priced at $199.99 for user_456"
+t0 = clock()
+for i in range(100000):
+    m = re.search(r"XYZ-\d+", sample_text)
+    res_str = re.sub(r"\$\d+\.\d+", "$0.00", sample_text)
+t_regex = clock() - t0
+print(f"BENCH_REGEX:{t_regex:.4f}")
+
+# 5. File I/O Bulk Write & Read (20,000 records)
+t0 = clock()
+lines = []
+for i in range(20000):
+    lines.append(f"Record #{i}: benchmark payload data line\n")
+writeFile("bench_tmp.txt", "".join(lines))
+
+data_read = readFile("bench_tmp.txt")
+lines_count = len(data_read.split("\n"))
+t_io = clock() - t0
+print(f"BENCH_IO:{t_io:.4f}:{lines_count}")
+
+# 6. Memory Telemetry
+mem = psutil.memory_info()
+rss_mb = mem["rss_mb"]
+peak_mb = mem["peak_rss_mb"]
+print(f"BENCH_MEM:{rss_mb:.2f}:{peak_mb:.2f}")
+
+print("RUDY_BENCH_END")
