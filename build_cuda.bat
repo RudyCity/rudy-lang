@@ -1,0 +1,20 @@
+@echo off
+call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+if not exist "build\Release" mkdir "build\Release"
+echo Compiling rudy_cuda.dll with NVCC CUDA 12.6...
+nvcc -shared -O3 src\cuda\rudy_cuda.cu -o build\Release\rudy_cuda.dll
+if %ERRORLEVEL% equ 0 (
+    echo [SUCCESS] rudy_cuda.dll successfully compiled!
+    copy /Y build\Release\rudy_cuda.dll a user-local bin\rudy_cuda.dll
+    copy /Y build\Release\rudy_cuda.dll a sibling project folder\rudy_cuda.dll
+) else (
+    echo [ERROR] CUDA Compilation failed!
+)
+
+echo Building rudy.exe with CMake...
+cmake --build build --config Release
+if %ERRORLEVEL% equ 0 (
+    echo [SUCCESS] rudy.exe successfully built!
+    copy /Y build\Release\rudy.exe a user-local bin\rudy.exe
+)
+

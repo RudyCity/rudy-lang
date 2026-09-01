@@ -1,0 +1,200 @@
+// ==============================================================================
+// RudyLang — Native CUDA GPU Acceleration Engine (NVIDIA RTX 3070 Ti)
+// Exposes High-Performance CUDA Kernels for Neural Network Tensor Operations
+// ==============================================================================
+
+#include <cuda_runtime.h>
+#include <device_launch_parameters.h>
+#include <stdio.h>
+#include <math.h>
+
+#ifdef _WIN32
+#define RUDY_CUDA_EXPORT __declspec(dllexport)
+#else
+#define RUDY_CUDA_EXPORT
+#endif
+
+// ------------------------------------------------------------------------------
+// CUDA Kernels
+// ------------------------------------------------------------------------------
+
+__global__ void matmul_f32_kernel(const float* A, const float* B, float* C, int M, int N, int K) {
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (row < M && col < N) {
+        float sum = 0.0f;
+        for (int i = 0; i < K; i++) {
+            sum += A[row * K + i] * B[i * N + col];
+        }
+        C[row * N + col] = sum;
+    }
+}
+
+__global__ void rmsnorm_f32_kernel(const float* x, float* out, int N, float rms) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        out[idx] = x[idx] / rms;
+    }
+}
+
+__global__ void swiglu_f32_kernel(const float* gate, const float* up, float* out, int N) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        float g = gate[idx];
+        float silu_g = g / (1.0f + expf(-g));
+        out[idx] = silu_g * up[idx];
+    }
+}
+
+__global__ void adam_step_f32_kernel(float* p, const float* g, float* m, float* v, int N,
+                                     float lr, float beta1, float beta2, float eps, int step) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        float grad = g[idx];
+        m[idx] = beta1 * m[idx] + (1.0f - beta1) * grad;
+        v[idx] = beta2 * v[idx] + (1.0f - beta2) * (grad * grad);
+
+        float m_hat = m[idx] / (1.0f - powf(beta1, (float)step));
+        float v_hat = v[idx] / (1.0f - powf(beta2, (float)step));
+
+        p[idx] -= (lr * m_hat) / (sqrtf(v_hat) + eps);
+    }
+}
+
+// ------------------------------------------------------------------------------
+// C API Functions Exported to Rudy
+// ------------------------------------------------------------------------------
+
+extern "C" {
+
+static char g_device_name[256] = "No CUDA Device";
+
+RUDY_CUDA_EXPORT int rudy_cuda_is_available() {
+    int count = 0;
+    cudaError_t err = cudaGetDeviceCount(&count);
+    return (err == cudaSuccess && count > 0) ? 1 : 0;
+}
+
+RUDY_CUDA_EXPORT const char* rudy_cuda_get_device_name() {
+    int count = 0;
+    if (cudaGetDeviceCount(&count) == cudaSuccess && count > 0) {
+        cudaDeviceProp prop;
+        if (cudaGetDeviceProperties(&prop, 0) == cudaSuccess) {
+            snprintf(g_device_name, sizeof(g_device_name), "%s", prop.name);
+            return g_device_name;
+        }
+    }
+    return g_device_name;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_matmul_f32(const float* h_A, const float* h_B, float* h_C, int M, int N, int K) {
+    size_t size_A = M * K * sizeof(float);
+    size_t size_B = K * N * sizeof(float);
+    size_t size_C = M * N * sizeof(float);
+
+    float *d_A, *d_B, *d_C;
+    if (cudaMalloc(&d_A, size_A) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_B, size_B) != cudaSuccess) { cudaFree(d_A); return 0; }
+    if (cudaMalloc(&d_C, size_C) != cudaSuccess) { cudaFree(d_A); cudaFree(d_B); return 0; }
+
+    cudaMemcpy(d_A, h_A, size_A, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_B, h_B, size_B, cudaMemcpyHostToDevice);
+
+    dim3 threads(16, 16);
+    dim3 blocks((N + threads.x - 1) / threads.x, (M + threads.y - 1) / threads.y);
+
+    matmul_f32_kernel<<<blocks, threads>>>(d_A, d_B, d_C, M, N, K);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_C, d_C, size_C, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_A);
+    cudaFree(d_B);
+    cudaFree(d_C);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_rmsnorm_f32(const float* h_x, float* h_out, int N, float eps) {
+    double sum_sq = 0.0;
+    for (int i = 0; i < N; i++) {
+        sum_sq += (double)h_x[i] * (double)h_x[i];
+    }
+    float rms = (float)sqrt(sum_sq / (double)N + (double)eps);
+
+    size_t size = N * sizeof(float);
+    float *d_x, *d_out;
+    if (cudaMalloc(&d_x, size) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_out, size) != cudaSuccess) { cudaFree(d_x); return 0; }
+
+    cudaMemcpy(d_x, h_x, size, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+
+    rmsnorm_f32_kernel<<<blocks, threads>>>(d_x, d_out, N, rms);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_out, d_out, size, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_x);
+    cudaFree(d_out);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_swiglu_f32(const float* h_gate, const float* h_up, float* h_out, int N) {
+    size_t size = N * sizeof(float);
+    float *d_gate, *d_up, *d_out;
+    if (cudaMalloc(&d_gate, size) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_up, size) != cudaSuccess) { cudaFree(d_gate); return 0; }
+    if (cudaMalloc(&d_out, size) != cudaSuccess) { cudaFree(d_gate); cudaFree(d_up); return 0; }
+
+    cudaMemcpy(d_gate, h_gate, size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_up, h_up, size, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+
+    swiglu_f32_kernel<<<blocks, threads>>>(d_gate, d_up, d_out, N);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_out, d_out, size, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_gate);
+    cudaFree(d_up);
+    cudaFree(d_out);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_adam_step_f32(float* h_p, const float* h_g, float* h_m, float* h_v, int N,
+                                            float lr, float beta1, float beta2, float eps, int step) {
+    size_t size = N * sizeof(float);
+    float *d_p, *d_g, *d_m, *d_v;
+    if (cudaMalloc(&d_p, size) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_g, size) != cudaSuccess) { cudaFree(d_p); return 0; }
+    if (cudaMalloc(&d_m, size) != cudaSuccess) { cudaFree(d_p); cudaFree(d_g); return 0; }
+    if (cudaMalloc(&d_v, size) != cudaSuccess) { cudaFree(d_p); cudaFree(d_g); cudaFree(d_m); return 0; }
+
+    cudaMemcpy(d_p, h_p, size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_g, h_g, size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_m, h_m, size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_v, h_v, size, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+
+    adam_step_f32_kernel<<<blocks, threads>>>(d_p, d_g, d_m, d_v, N, lr, beta1, beta2, eps, step);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_p, d_p, size, cudaMemcpyDeviceToHost);
+    cudaMemcpy(h_m, d_m, size, cudaMemcpyDeviceToHost);
+    cudaMemcpy(h_v, d_v, size, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_p);
+    cudaFree(d_g);
+    cudaFree(d_m);
+    cudaFree(d_v);
+    return 1;
+}
+
+} // extern "C"

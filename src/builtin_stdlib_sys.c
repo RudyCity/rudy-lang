@@ -1244,6 +1244,195 @@ static Value socketserverTCPServerNative(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+// 48. cuda GPU module
+#ifdef _WIN32
+typedef int (*fn_cuda_is_avail)(void);
+typedef const char* (*fn_cuda_get_name)(void);
+typedef int (*fn_cuda_matmul)(const float*, const float*, float*, int, int, int);
+typedef int (*fn_cuda_rmsnorm)(const float*, float*, int, float);
+typedef int (*fn_cuda_swiglu)(const float*, const float*, float*, int);
+typedef int (*fn_cuda_adam)(float*, const float*, float*, float*, int, float, float, float, float, int);
+
+static HMODULE g_cuda_dll = NULL;
+static fn_cuda_is_avail g_cuda_is_avail = NULL;
+static fn_cuda_get_name g_cuda_get_name = NULL;
+static fn_cuda_matmul g_cuda_matmul = NULL;
+static fn_cuda_rmsnorm g_cuda_rmsnorm = NULL;
+static fn_cuda_swiglu g_cuda_swiglu = NULL;
+static fn_cuda_adam g_cuda_adam = NULL;
+
+static void ensureCudaLoaded(void) {
+    if (g_cuda_dll != NULL) return;
+    g_cuda_dll = LoadLibraryA("rudy_cuda.dll");
+    if (!g_cuda_dll) g_cuda_dll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
+    if (!g_cuda_dll) g_cuda_dll = LoadLibraryA("C:\\Users\\<user>\\.local\\bin\\rudy_cuda.dll");
+    if (g_cuda_dll) {
+        g_cuda_is_avail = (fn_cuda_is_avail)GetProcAddress(g_cuda_dll, "rudy_cuda_is_available");
+        g_cuda_get_name = (fn_cuda_get_name)GetProcAddress(g_cuda_dll, "rudy_cuda_get_device_name");
+        g_cuda_matmul = (fn_cuda_matmul)GetProcAddress(g_cuda_dll, "rudy_cuda_matmul_f32");
+        g_cuda_rmsnorm = (fn_cuda_rmsnorm)GetProcAddress(g_cuda_dll, "rudy_cuda_rmsnorm_f32");
+        g_cuda_swiglu = (fn_cuda_swiglu)GetProcAddress(g_cuda_dll, "rudy_cuda_swiglu_f32");
+        g_cuda_adam = (fn_cuda_adam)GetProcAddress(g_cuda_dll, "rudy_cuda_adam_step_f32");
+    }
+}
+#endif
+
+static Value cudaIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_is_avail) {
+        return BOOL_VAL(g_cuda_is_avail() != 0);
+    }
+#endif
+    return BOOL_VAL(false);
+}
+
+static Value cudaDeviceNameNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_get_name) {
+        const char* name = g_cuda_get_name();
+        return OBJ_VAL(copyString(name, (int)strlen(name)));
+    }
+#endif
+    return OBJ_VAL(copyString("CPU Fallback (No CUDA)", 23));
+}
+
+static Value cudaMatmulNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return OBJ_VAL(newList());
+    ObjList* a = AS_LIST(args[0]);
+    ObjList* b = AS_LIST(args[1]);
+    int M = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
+    int N = (argCount >= 4 && IS_INT(args[3])) ? (int)AS_INT(args[3]) : b->items.count;
+    int K = (argCount >= 5 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : a->items.count;
+
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_matmul && a->items.count == M * K && b->items.count == K * N) {
+        float* h_A = (float*)malloc(M * K * sizeof(float));
+        float* h_B = (float*)malloc(K * N * sizeof(float));
+        float* h_C = (float*)malloc(M * N * sizeof(float));
+        for (int i = 0; i < M * K; i++) h_A[i] = (float)(IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0);
+        for (int i = 0; i < K * N; i++) h_B[i] = (float)(IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0);
+
+        if (g_cuda_matmul(h_A, h_B, h_C, M, N, K)) {
+            ObjList* res = newListWithCapacity(M * N);
+            push(OBJ_VAL(res));
+            for (int i = 0; i < M * N; i++) res->items.values[i] = FLOAT_VAL(h_C[i]);
+            pop();
+            free(h_A); free(h_B); free(h_C);
+            return OBJ_VAL(res);
+        }
+        free(h_A); free(h_B); free(h_C);
+    }
+#endif
+    return simdMatmul2dNative(argCount, args);
+}
+
+static Value cudaRmsNormNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    int count = list->items.count;
+    if (count == 0) return OBJ_VAL(newList());
+    double eps = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-6;
+
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_rmsnorm) {
+        float* h_x = (float*)malloc(count * sizeof(float));
+        float* h_out = (float*)malloc(count * sizeof(float));
+        for (int i = 0; i < count; i++) h_x[i] = (float)(IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0);
+
+        if (g_cuda_rmsnorm(h_x, h_out, count, (float)eps)) {
+            ObjList* res = newListWithCapacity(count);
+            push(OBJ_VAL(res));
+            for (int i = 0; i < count; i++) res->items.values[i] = FLOAT_VAL(h_out[i]);
+            pop();
+            free(h_x); free(h_out);
+            return OBJ_VAL(res);
+        }
+        free(h_x); free(h_out);
+    }
+#endif
+    return simdRmsNormNative(argCount, args);
+}
+
+static Value cudaSwigluNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return NONE_VAL;
+    ObjList* gate = AS_LIST(args[0]);
+    ObjList* up = AS_LIST(args[1]);
+    int count = gate->items.count < up->items.count ? gate->items.count : up->items.count;
+
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_swiglu) {
+        float* h_gate = (float*)malloc(count * sizeof(float));
+        float* h_up = (float*)malloc(count * sizeof(float));
+        float* h_out = (float*)malloc(count * sizeof(float));
+        for (int i = 0; i < count; i++) {
+            h_gate[i] = (float)(IS_NUMBER(gate->items.values[i]) ? AS_NUMBER(gate->items.values[i]) : 0.0);
+            h_up[i] = (float)(IS_NUMBER(up->items.values[i]) ? AS_NUMBER(up->items.values[i]) : 0.0);
+        }
+
+        if (g_cuda_swiglu(h_gate, h_up, h_out, count)) {
+            ObjList* res = newListWithCapacity(count);
+            push(OBJ_VAL(res));
+            for (int i = 0; i < count; i++) res->items.values[i] = FLOAT_VAL(h_out[i]);
+            pop();
+            free(h_gate); free(h_up); free(h_out);
+            return OBJ_VAL(res);
+        }
+        free(h_gate); free(h_up); free(h_out);
+    }
+#endif
+    Value siluGate = simdSiluNative(1, args);
+    Value mulArgs[2] = { siluGate, args[1] };
+    return simdMulNative(2, mulArgs);
+}
+
+static Value cudaAdamStepNative(int argCount, Value* args) {
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_adam && argCount >= 9 && IS_LIST(args[0]) && IS_LIST(args[1]) && IS_LIST(args[2]) && IS_LIST(args[3])) {
+        ObjList* params = AS_LIST(args[0]);
+        ObjList* grads = AS_LIST(args[1]);
+        ObjList* m_list = AS_LIST(args[2]);
+        ObjList* v_list = AS_LIST(args[3]);
+        int count = params->items.count;
+        double lr = IS_NUMBER(args[4]) ? AS_NUMBER(args[4]) : 0.001;
+        double beta1 = IS_NUMBER(args[5]) ? AS_NUMBER(args[5]) : 0.9;
+        double beta2 = IS_NUMBER(args[6]) ? AS_NUMBER(args[6]) : 0.999;
+        double eps = IS_NUMBER(args[7]) ? AS_NUMBER(args[7]) : 1e-8;
+        int step = (argCount >= 9 && IS_INT(args[8])) ? (int)AS_INT(args[8]) : 1;
+
+        float* h_p = (float*)malloc(count * sizeof(float));
+        float* h_g = (float*)malloc(count * sizeof(float));
+        float* h_m = (float*)malloc(count * sizeof(float));
+        float* h_v = (float*)malloc(count * sizeof(float));
+        for (int i = 0; i < count; i++) {
+            h_p[i] = (float)(IS_NUMBER(params->items.values[i]) ? AS_NUMBER(params->items.values[i]) : 0.0);
+            h_g[i] = (float)(IS_NUMBER(grads->items.values[i]) ? AS_NUMBER(grads->items.values[i]) : 0.0);
+            h_m[i] = (float)(IS_NUMBER(m_list->items.values[i]) ? AS_NUMBER(m_list->items.values[i]) : 0.0);
+            h_v[i] = (float)(IS_NUMBER(v_list->items.values[i]) ? AS_NUMBER(v_list->items.values[i]) : 0.0);
+        }
+
+        if (g_cuda_adam(h_p, h_g, h_m, h_v, count, (float)lr, (float)beta1, (float)beta2, (float)eps, step)) {
+            for (int i = 0; i < count; i++) {
+                params->items.values[i] = FLOAT_VAL(h_p[i]);
+                m_list->items.values[i] = FLOAT_VAL(h_m[i]);
+                v_list->items.values[i] = FLOAT_VAL(h_v[i]);
+            }
+            free(h_p); free(h_g); free(h_m); free(h_v);
+            return BOOL_VAL(true);
+        }
+        free(h_p); free(h_g); free(h_m); free(h_v);
+    }
+#endif
+    return simdAdamStepNative(argCount, args);
+}
+
 
 void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&vm.globals, "dir", builtinDir, -1);
@@ -1286,6 +1475,14 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
     defineNativeInTable(&simdMod->globals, "adam_step", simdAdamStepNative, -1);
+
+    ObjModule* cudaMod = getOrCreateModule("cuda");
+    defineNativeInTable(&cudaMod->globals, "is_available", cudaIsAvailableNative, 0);
+    defineNativeInTable(&cudaMod->globals, "device_name", cudaDeviceNameNative, 0);
+    defineNativeInTable(&cudaMod->globals, "matmul", cudaMatmulNative, -1);
+    defineNativeInTable(&cudaMod->globals, "rms_norm", cudaRmsNormNative, -1);
+    defineNativeInTable(&cudaMod->globals, "swiglu", cudaSwigluNative, 2);
+    defineNativeInTable(&cudaMod->globals, "adam_step", cudaAdamStepNative, -1);
 
     ObjModule* shutilMod = getOrCreateModule("shutil");
     defineNativeInTable(&shutilMod->globals, "copy", shutilCopyNative, 2);
