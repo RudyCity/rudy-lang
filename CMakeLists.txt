@@ -124,6 +124,7 @@ set(RUDY_CORE_SOURCES
     src/cuda_bridge.c
     src/shell_bridge.c
     src/database.c
+    src/llm_pipeline.c
 )
 
 # Main CLI executable.

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Activity, CheckSquare, Terminal, LayoutDashboard, Database, Cpu, Lock, LogOut, UserCheck, Server, HardDrive } from 'lucide-react';
+import { Activity, CheckSquare, Terminal, LayoutDashboard, Database, Cpu, Lock, LogOut, UserCheck, Server, HardDrive, Bot, Zap } from 'lucide-react';
 
 export default function Navbar({ activeTab, setActiveTab, health, onOpenLogin }) {
   const { user, isAuthenticated, logout } = useAuth();
@@ -9,6 +9,8 @@ export default function Navbar({ activeTab, setActiveTab, health, onOpenLogin })
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'tasks', label: 'Task Store (SQLite)', icon: CheckSquare },
     { id: 'database', label: 'Database Hub', icon: Database },
+    { id: 'ai', label: 'AI & RAG', icon: Bot },
+    { id: 'benchmark', label: 'Node vs Rudy', icon: Zap },
     { id: 'storage', label: 'Blob Storage', icon: HardDrive },
     { id: 'workers', label: 'Actor Pool', icon: Cpu },
     { id: 'playground', label: 'Code Playground', icon: Terminal },

@@ -1,5 +1,6 @@
 #include "rudy/http_server.h"
 #include "rudy/database.h"
+#include "rudy/llm_pipeline.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/value.h"
@@ -714,7 +715,12 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
         return;
     }
 
-    // 13. Rudy Code Playground API - POST /api/eval (with live STDOUT capture)
+    // 13. Forward Native AI Assistant, RAG & Node.js Benchmark APIs
+    if (handleAiHttpApi(clientSock, req)) {
+        return;
+    }
+
+    // 14. Rudy Code Playground API - POST /api/eval (with live STDOUT capture)
     if (strcmp(req->path, "/api/eval") == 0 && strcmp(req->method, "POST") == 0) {
         char codeBuf[8192];
         if (!extractJsonStringField(req->body, "code", codeBuf, sizeof(codeBuf))) {

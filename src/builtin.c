@@ -48,6 +48,7 @@
 #include "rudy/cuda_bridge.h"
 #include "rudy/shell_bridge.h"
 #include "rudy/database.h"
+#include "rudy/llm_pipeline.h"
 #include <ctype.h>
 
 #ifdef _WIN32
@@ -5572,8 +5573,11 @@ void registerBuiltins(void) {
     defineNativeInTable(&nimMod->globals, "run", nimRunNative, 1);
     defineNativeInTable(&nimMod->globals, "eval_c", nimEvalCNative, 1);
 
-    // 100. SQL & NoSQL Database Engine Suite (postgres, mysql, redis, mongo)
+    // 100. SQL & NoSQL Database Engine Suite (postgres, mysql, redis, mongo, cassandra, neo4j)
     initDatabaseModules();
+
+    // 101. Native LLM Inference & RAG AI Pipeline (llm, ai, rag)
+    initLlmPipelineModules();
 
     registerStandardModules();
 }

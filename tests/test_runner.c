@@ -3930,6 +3930,41 @@ static void testDatabaseSuite(void) {
     printf("Passed!\n\n");
 }
 
+static void testLlmAndRagSuite(void) {
+    printf("Running Native LLM Inference & RAG AI Pipeline (llm, rag, ai) test...\n");
+    const char* code =
+        "import llm\n"
+        "import rag\n"
+        "import ai\n"
+        "\n"
+        "# 1. LLM Chat\n"
+        "chat_res = llm.chat('Jelaskan keunggulan Rudy dibanding Node.js')\n"
+        "print('LLM Model:', chat_res['model'])\n"
+        "print('Tokens:', chat_res['tokens_generated'])\n"
+        "\n"
+        "# 2. Vector Embedding\n"
+        "vec = llm.embed('Rudy ANSI C11 Virtual Machine')\n"
+        "print('Vector Dim:', len(vec))\n"
+        "\n"
+        "# 3. Models list\n"
+        "models = llm.models()\n"
+        "print('Models count > 0:', len(models) > 0)\n"
+        "\n"
+        "# 4. RAG Search & Question Answering\n"
+        "hits = rag.search('memory architecture')\n"
+        "print('RAG Hits Count:', len(hits))\n"
+        "ans = rag.ask('Bagaimana garbage collector bekerja?')\n"
+        "print('RAG Sources:', ans['sources_count'])\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("LLM & RAG Test Suite failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
@@ -4087,7 +4122,8 @@ int main(void) {
     testPolyglotMultiLanguageBenchmark();
     testPythonCliFlags();
     testDatabaseSuite();
+    testLlmAndRagSuite();
     testVersionSync();
-    printf("ALL 150 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 151 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

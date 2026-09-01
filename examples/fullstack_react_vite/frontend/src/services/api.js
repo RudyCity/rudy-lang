@@ -148,7 +148,41 @@ export const api = {
     return res.json();
   },
 
-  // 7. JWT Authentication
+  // 7. Native AI Assistant & RAG Pipeline
+  async chatAi(prompt, model = 'qwen2.5-3b-instruct') {
+    const res = await fetch(`${API_BASE}/api/ai/chat`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ prompt, model }),
+    });
+    if (!res.ok) throw new Error('AI Chat completion failed');
+    return res.json();
+  },
+
+  async queryRag(query) {
+    const res = await fetch(`${API_BASE}/api/ai/rag`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ query }),
+    });
+    if (!res.ok) throw new Error('RAG query failed');
+    return res.json();
+  },
+
+  async getAiModels() {
+    const res = await fetch(`${API_BASE}/api/ai/models`);
+    if (!res.ok) throw new Error('Failed to load AI models');
+    return res.json();
+  },
+
+  // 8. Live Rudy vs Node.js Benchmarks
+  async getNodeJsBenchmarks() {
+    const res = await fetch(`${API_BASE}/api/benchmark/nodejs`);
+    if (!res.ok) throw new Error('Failed to load benchmark metrics');
+    return res.json();
+  },
+
+  // 9. JWT Authentication
   async login(username, password) {
     const res = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST',
@@ -170,7 +204,7 @@ export const api = {
     return res.json();
   },
 
-  // 8. Live In-Browser Rudy Code Execution (with STDOUT capture)
+  // 10. Live In-Browser Rudy Code Execution (with STDOUT capture)
   async evalCode(code) {
     const res = await fetch(`${API_BASE}/api/eval`, {
       method: 'POST',
@@ -199,6 +233,10 @@ export const {
   runDbMigrations,
   seedDatabase,
   getStorageFiles,
+  chatAi,
+  queryRag,
+  getAiModels,
+  getNodeJsBenchmarks,
   login,
   getMe,
   evalCode,
