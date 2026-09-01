@@ -172,6 +172,7 @@ set(RUDY_CORE_SOURCES
     src/web_async.c
     src/orm_migrations.c
     src/mobile_toolchain.c
+    src/edge_worker.c
     src/simd_vector.c
     src/jit_opt.c
     src/lsp_server.c

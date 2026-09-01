@@ -16,6 +16,7 @@
 #include "rudy/lsp_server.h"
 #include "rudy/web_framework.h"
 #include "rudy/mobile_toolchain.h"
+#include "rudy/edge_worker.h"
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -753,6 +754,12 @@ int main(int argc, const char* argv[]) {
             freeVM();
             return 0;
         }
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "edge") == 0) {
+        int r = handleEdgeCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
     }
 
     if (argc >= 3 && strcmp(argv[1], "check") == 0) {

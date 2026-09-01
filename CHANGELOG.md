@@ -5,6 +5,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.63.0] - 2026-09-01
+
+### Added
+- **Complete Cloudflare Workers & Serverless Edge Toolchain (`rudy edge`, `import edge`, `include/rudy/edge_worker.h`, `src/edge_worker.c`)**:
+  - Implemented CLI project scaffolding command `rudy edge init <project_name>` that automatically generates complete, production-ready Cloudflare Workers projects (`app.rdy`, `worker.js`, `wrangler.json`, `package.json`, `build.ps1`, `build.sh`, and `README.md`).
+  - Added CLI compilation pipeline command `rudy edge build [app.rdy] [-o app.wasm]` for automated WebAssembly compilation.
+  - Added runtime module `import edge` with `edge.init()`, `edge.build()`, `edge.handle(app, request)`, and `edge.version`.
+  - Added direct C-WASM bridge API `rudy_edge_handle_request(json_request)` for zero-copy in-memory request evaluation within V8 isolates.
+  - Added comprehensive guide in `docs/cloudflare-workers.md` and runnable example in `examples/56_cloudflare_worker_edge.rdy`.
+
 ## [7.62.0] - 2026-09-01
 
 ### Added

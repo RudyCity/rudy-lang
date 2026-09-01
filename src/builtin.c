@@ -40,6 +40,7 @@
 #include "rudy/web_framework.h"
 #include "rudy/lsp_server.h"
 #include "rudy/llm_pipeline.h"
+#include "rudy/edge_worker.h"
 
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
     push(OBJ_VAL(copyString(name, (int)strlen(name))));
@@ -146,6 +147,9 @@ void registerStandardModules(void) {
 
     // 105. SSL & Native TLS module
     createSslModule();
+
+    // 106. Cloudflare Workers & Serverless Edge module
+    createEdgeModule();
 }
 
 void registerBuiltins(void) {

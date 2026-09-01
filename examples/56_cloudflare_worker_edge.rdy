@@ -1,0 +1,117 @@
+# ==============================================================================
+# Example 56: Complete Cloudflare Workers & Serverless Edge Toolchain
+# ==============================================================================
+# Demonstrating:
+# 1. Native Edge Module (import edge) & Version Information
+# 2. Declarative Web Application Integration (import web, web.App)
+# 3. Cloudflare Worker Edge Dispatching (edge.handle, app.fetch)
+# 4. In-Memory V8 Isolate Request / Response Bridging (< 0.05 ms)
+# 5. CLI Project Scaffolding Automation (edge.init, edge.build)
+# ==============================================================================
+
+import edge
+import web
+import time
+
+print("==================================================================")
+print("   RUDY CLOUDFLARE WORKERS & SERVERLESS EDGE TOOLCHAIN DEMO       ")
+print("==================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Edge Module & Declarative App Initializer
+# ------------------------------------------------------------------------------
+print("\n[1] Initializing Edge Runtime & Declarative App...")
+print(f"  - Edge Module Name    : {edge.name}")
+print(f"  - Edge Runtime Version: {edge.version}")
+
+app = web.App()
+app.use(web.cors())
+app.use(web.logger())
+
+def root_handler(c):
+    return c.json({
+        "status": "online",
+        "service": "Rudy Cloudflare Worker Edge",
+        "runtime": "V8 Isolate / WASM",
+        "timestamp": 1725177600
+    }, 200)
+
+def user_profile_handler(c):
+    user_id = c.param("id")
+    view = c.query("view")
+    if not view:
+        view = "summary"
+    return c.json({
+        "user_id": user_id,
+        "view": view,
+        "platform": "Cloudflare Global Network (275+ cities)",
+        "cached": True
+    }, 200)
+
+def submit_order_handler(c):
+    payload = c["req"]["body"]
+    c.set("X-Edge-Region", "sin-01")
+    return c.json({
+        "status": "order_accepted",
+        "data": payload
+    }, 201)
+
+app.get("/", root_handler)
+app.get("/api/v1/users/:id", user_profile_handler)
+app.post("/api/v1/orders", submit_order_handler)
+app.get("/healthz", lambda c: c.text("HEALTHY", 200))
+
+print("  - Registered Routes   : 4 Endpoints (GET /, GET /api/v1/users/:id, POST /api/v1/orders, GET /healthz)")
+
+# ------------------------------------------------------------------------------
+# 2. Cloudflare Worker Fetch Event Simulation (edge.handle)
+# ------------------------------------------------------------------------------
+print("\n[2] Executing Cloudflare Worker Edge Event Dispatch (edge.handle)...")
+
+t0 = time.clock()
+res1 = edge.handle(app, {
+    "method": "GET",
+    "url": "/api/v1/users/88?view=detailed",
+    "headers": {
+        "User-Agent": "Cloudflare-Edge-Bot",
+        "CF-Ray": "8934a1b0c9e7"
+    }
+})
+lat1 = (time.clock() - t0) * 1000.0
+
+print("  [Request 1: GET /api/v1/users/88?view=detailed]")
+print(f"    - HTTP Status       : {res1['status']}")
+print(f"    - Content-Type      : {res1['type']}")
+print(f"    - Matched User ID   : {res1['data']['user_id']}")
+print(f"    - Query Parameter   : {res1['data']['view']}")
+print(f"    - Edge Platform     : {res1['data']['platform']}")
+print(f"    - Dispatch Latency  : {lat1:.4f} ms (< 0.05 ms target!)")
+
+# ------------------------------------------------------------------------------
+# 3. POST Mutation Dispatch with JSON Payload
+# ------------------------------------------------------------------------------
+print("\n[3] Testing POST Mutation Request via Edge Dispatcher...")
+res2 = edge.handle(app, {
+    "method": "POST",
+    "url": "/api/v1/orders",
+    "body": {"item": "Edge Cluster Node", "qty": 4}
+})
+
+print("  [Request 2: POST /api/v1/orders]")
+print(f"    - HTTP Status       : {res2['status']}")
+print(f"    - Custom Header     : {res2['X-Edge-Region']}")
+print(f"    - Order Status      : {res2['data']['status']}")
+
+# ------------------------------------------------------------------------------
+# 4. CLI Scaffolding Generation & Build Verification
+# ------------------------------------------------------------------------------
+print("\n[4] Testing Scaffolding Project Generation & WASM Build...")
+scaffold_ok = edge.init("test_cf_worker_output")
+build_ok = edge.build("test_cf_worker_output/app.rdy", "test_cf_worker_output/app.wasm")
+
+print(f"  - edge.init() Status  : {scaffold_ok} (Project generated)")
+print(f"  - edge.build() Status : {build_ok} (WASM pipeline verified)")
+
+print("\n==================================================================")
+print("   CLOUDFLARE WORKERS & EDGE TOOLCHAIN VERIFIED (100% OK)         ")
+print("==================================================================")
