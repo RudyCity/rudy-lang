@@ -544,6 +544,62 @@ static Value simdLinearNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+static Value simdBatchLinearNative(int argCount, Value* args) {
+    if (argCount < 5 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3]) || !IS_INT(args[4])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x_batch = AS_LIST(args[0]);
+    ObjList* w = AS_LIST(args[1]);
+    int batch_size = (int)AS_INT(args[2]);
+    int out_feat = (int)AS_INT(args[3]);
+    int in_feat = (int)AS_INT(args[4]);
+
+    if (x_batch->items.count < batch_size * in_feat || w->items.count < out_feat * in_feat) {
+        return OBJ_VAL(newList());
+    }
+
+    int total_out = batch_size * out_feat;
+    ObjList* res = newListWithCapacity(total_out);
+    push(OBJ_VAL(res));
+
+    for (int b = 0; b < batch_size; b++) {
+        int b_offset = b * in_feat;
+        int out_b_offset = b * out_feat;
+
+        for (int c = 0; c < out_feat; c++) {
+            int w_offset = c * in_feat;
+            double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+            int k = 0;
+            for (; k + 4 <= in_feat; k += 4) {
+                double x0 = IS_NUMBER(x_batch->items.values[b_offset + k + 0]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 0]) : 0.0;
+                double w0 = IS_NUMBER(w->items.values[w_offset + k + 0]) ? AS_NUMBER(w->items.values[w_offset + k + 0]) : 0.0;
+                sum0 += x0 * w0;
+
+                double x1 = IS_NUMBER(x_batch->items.values[b_offset + k + 1]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 1]) : 0.0;
+                double w1 = IS_NUMBER(w->items.values[w_offset + k + 1]) ? AS_NUMBER(w->items.values[w_offset + k + 1]) : 0.0;
+                sum1 += x1 * w1;
+
+                double x2 = IS_NUMBER(x_batch->items.values[b_offset + k + 2]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 2]) : 0.0;
+                double w2 = IS_NUMBER(w->items.values[w_offset + k + 2]) ? AS_NUMBER(w->items.values[w_offset + k + 2]) : 0.0;
+                sum2 += x2 * w2;
+
+                double x3 = IS_NUMBER(x_batch->items.values[b_offset + k + 3]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 3]) : 0.0;
+                double w3 = IS_NUMBER(w->items.values[w_offset + k + 3]) ? AS_NUMBER(w->items.values[w_offset + k + 3]) : 0.0;
+                sum3 += x3 * w3;
+            }
+            double total = sum0 + sum1 + sum2 + sum3;
+            for (; k < in_feat; k++) {
+                double xk = IS_NUMBER(x_batch->items.values[b_offset + k]) ? AS_NUMBER(x_batch->items.values[b_offset + k]) : 0.0;
+                double wk = IS_NUMBER(w->items.values[w_offset + k]) ? AS_NUMBER(w->items.values[w_offset + k]) : 0.0;
+                total += xk * wk;
+            }
+            res->items.values[out_b_offset + c] = FLOAT_VAL(total);
+        }
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
 static Value simdSigmoidNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
     ObjList* list = AS_LIST(args[0]);
@@ -692,6 +748,120 @@ static Value simdAttentionContextNative(int argCount, Value* args) {
 
     for (int d = 0; d < dim; d++) {
         out->items.values[d] = FLOAT_VAL(acc[d]);
+    }
+    free(acc);
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value simdRoPENative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_LIST(args[0]) || !IS_INT(args[1]) || !IS_INT(args[2])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    int pos = (int)AS_INT(args[1]);
+    int dim = (int)AS_INT(args[2]);
+    double theta = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 10000.0;
+
+    if (x->items.count < dim || dim % 2 != 0) {
+        return OBJ_VAL(x);
+    }
+
+    ObjList* out = newListWithCapacity(dim);
+    push(OBJ_VAL(out));
+
+    int half = dim / 2;
+    for (int i = 0; i < half; i++) {
+        double freq = 1.0 / pow(theta, (2.0 * (double)i) / (double)dim);
+        double angle = (double)pos * freq;
+        double cos_a = cos(angle);
+        double sin_a = sin(angle);
+
+        double x0 = IS_NUMBER(x->items.values[2 * i + 0]) ? AS_NUMBER(x->items.values[2 * i + 0]) : 0.0;
+        double x1 = IS_NUMBER(x->items.values[2 * i + 1]) ? AS_NUMBER(x->items.values[2 * i + 1]) : 0.0;
+
+        out->items.values[2 * i + 0] = FLOAT_VAL(x0 * cos_a - x1 * sin_a);
+        out->items.values[2 * i + 1] = FLOAT_VAL(x0 * sin_a + x1 * cos_a);
+    }
+
+    pop();
+    return OBJ_VAL(out);
+}
+
+static Value simdFlashAttentionNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_LIST(args[2]) || !IS_INT(args[3])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* q = AS_LIST(args[0]);
+    ObjList* k_list = AS_LIST(args[1]);
+    ObjList* v_list = AS_LIST(args[2]);
+    int dim = (int)AS_INT(args[3]);
+    double scale = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : (1.0 / sqrt((double)dim));
+
+    int seq_len = k_list->items.count < v_list->items.count ? k_list->items.count : v_list->items.count;
+    if (seq_len == 0 || dim == 0 || q->items.count < dim) return OBJ_VAL(newList());
+
+    ObjList* out = newListWithCapacity(dim);
+    push(OBJ_VAL(out));
+
+    double* acc = (double*)calloc(dim, sizeof(double));
+    if (!acc) {
+        pop();
+        return OBJ_VAL(newList());
+    }
+
+    double m = -1e30;
+    double l = 0.0;
+
+    for (int t = 0; t < seq_len; t++) {
+        if (!IS_LIST(k_list->items.values[t]) || !IS_LIST(v_list->items.values[t])) continue;
+        ObjList* kt = AS_LIST(k_list->items.values[t]);
+        ObjList* vt = AS_LIST(v_list->items.values[t]);
+        int n = kt->items.count < dim ? kt->items.count : dim;
+
+        double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+        int k = 0;
+        for (; k + 4 <= n; k += 4) {
+            double q0 = IS_NUMBER(q->items.values[k+0]) ? AS_NUMBER(q->items.values[k+0]) : 0.0;
+            double k0 = IS_NUMBER(kt->items.values[k+0]) ? AS_NUMBER(kt->items.values[k+0]) : 0.0;
+            sum0 += q0 * k0;
+
+            double q1 = IS_NUMBER(q->items.values[k+1]) ? AS_NUMBER(q->items.values[k+1]) : 0.0;
+            double k1 = IS_NUMBER(kt->items.values[k+1]) ? AS_NUMBER(kt->items.values[k+1]) : 0.0;
+            sum1 += q1 * k1;
+
+            double q2 = IS_NUMBER(q->items.values[k+2]) ? AS_NUMBER(q->items.values[k+2]) : 0.0;
+            double k2 = IS_NUMBER(kt->items.values[k+2]) ? AS_NUMBER(kt->items.values[k+2]) : 0.0;
+            sum2 += q2 * k2;
+
+            double q3 = IS_NUMBER(q->items.values[k+3]) ? AS_NUMBER(q->items.values[k+3]) : 0.0;
+            double k3 = IS_NUMBER(kt->items.values[k+3]) ? AS_NUMBER(kt->items.values[k+3]) : 0.0;
+            sum3 += q3 * k3;
+        }
+        double dot_val = sum0 + sum1 + sum2 + sum3;
+        for (; k < n; k++) {
+            double qk = IS_NUMBER(q->items.values[k]) ? AS_NUMBER(q->items.values[k]) : 0.0;
+            double kk = IS_NUMBER(kt->items.values[k]) ? AS_NUMBER(kt->items.values[k]) : 0.0;
+            dot_val += qk * kk;
+        }
+        double s = dot_val * scale;
+
+        double m_new = s > m ? s : m;
+        double alpha = exp(m - m_new);
+        double beta = exp(s - m_new);
+        l = l * alpha + beta;
+
+        int vn = vt->items.count < dim ? vt->items.count : dim;
+        for (int d = 0; d < vn; d++) {
+            double vd = IS_NUMBER(vt->items.values[d]) ? AS_NUMBER(vt->items.values[d]) : 0.0;
+            acc[d] = acc[d] * alpha + beta * vd;
+        }
+        m = m_new;
+    }
+
+    double inv_l = l > 1e-12 ? (1.0 / l) : 1.0;
+    for (int d = 0; d < dim; d++) {
+        out->items.values[d] = FLOAT_VAL(acc[d] * inv_l);
     }
     free(acc);
     pop();
@@ -1611,7 +1781,10 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&simdMod->globals, "sample_multinomial", simdSampleMultinomialNative, 1);
     defineNativeInTable(&simdMod->globals, "matmul_2d", simdMatmul2dNative, 2);
     defineNativeInTable(&simdMod->globals, "linear", simdLinearNative, 4);
+    defineNativeInTable(&simdMod->globals, "batch_linear", simdBatchLinearNative, 5);
     defineNativeInTable(&simdMod->globals, "attention_context", simdAttentionContextNative, 3);
+    defineNativeInTable(&simdMod->globals, "rope", simdRoPENative, -1);
+    defineNativeInTable(&simdMod->globals, "flash_attention", simdFlashAttentionNative, -1);
     defineNativeInTable(&simdMod->globals, "cross_entropy", simdCrossEntropyNative, 2);
     defineNativeInTable(&simdMod->globals, "cross_entropy_grad", simdCrossEntropyGradNative, 2);
     defineNativeInTable(&simdMod->globals, "mse_loss", simdMseLossNative, 2);
