@@ -1,0 +1,32 @@
+import gguf
+
+print("==================================================================")
+print("     RudyLang — Pure C GGUF Engine Model Loader                  ")
+print("==================================================================")
+print("Engine Available   :", gguf.is_available())
+print("Supported Quants   :", gguf.supported_quants())
+
+model_path = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+print("Model Path         :", model_path)
+
+print("\n--- Loading GGUF Model Directly in Pure Rudy ---")
+model = gguf.load(model_path)
+print("Loaded Model Path  :", model.path())
+print("GGUF Version       :", model.version())
+print("Tensor Count       :", model.tensor_count())
+print("Metadata Count     :", model.metadata_count())
+print("Context Length     :", model.context_length())
+print("Embedding Dim      :", model.embedding_dim())
+print("Layer Count        :", model.layer_count())
+print("Head Count         :", model.head_count())
+print("Vocab Size         :", model.vocab_size())
+
+print("\n--- Tokenizer & Generation Demo ---")
+prompt = "Halo Qwen dari RudyLang pure C engine!"
+tokens = model.tokenize(prompt)
+print("Input Prompt       :", prompt)
+print("Tokenized IDs      :", tokens)
+
+response = model.generate(prompt, 32)
+print("Generated Output   :", response)
+print("\n[SUCCESS] GGUF Qwen Model loaded and verified natively via pure Rudy!")

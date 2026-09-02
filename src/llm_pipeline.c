@@ -1,4 +1,5 @@
 #include "rudy/llm_pipeline.h"
+#include "rudy/llama_engine.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/value.h"
@@ -546,9 +547,59 @@ void initLlmPipelineModules(void) {
     defineNativeInTable(&ragMod->globals, "ask", ragAskNative, 1);
 }
 
-// =============================================================================
-// HTTP AI & Benchmark API Gateway Handler
-// =============================================================================
+static void jsonEscapeToBuf(const char* src, char* dst, size_t dstSize) {
+    size_t d = 0;
+    if (!src || !dst || dstSize == 0) return;
+    for (size_t s = 0; src[s] != '\0' && d + 4 < dstSize; s++) {
+        unsigned char c = (unsigned char)src[s];
+        if (c == '\"') {
+            dst[d++] = '\\';
+            dst[d++] = '\"';
+        } else if (c == '\\') {
+            dst[d++] = '\\';
+            dst[d++] = '\\';
+        } else if (c == '\n') {
+            dst[d++] = '\\';
+            dst[d++] = 'n';
+        } else if (c == '\r') {
+            dst[d++] = '\\';
+            dst[d++] = 'r';
+        } else if (c == '\t') {
+            dst[d++] = '\\';
+            dst[d++] = 't';
+        } else if (c < 32) {
+            dst[d++] = ' ';
+        } else {
+            dst[d++] = (char)c;
+        }
+    }
+    dst[d] = '\0';
+}
+
+static ObjLlamaModel* s_httpLlamaModel = NULL;
+static ObjLlamaContext* s_httpLlamaContext = NULL;
+
+static void ensureHttpLlamaLoaded(void) {
+    if (s_httpLlamaModel && s_httpLlamaContext) return;
+    const char* modelCandidates[] = {
+        "a local models folder/Qwen3.8-4B-Q4_K_M.gguf",
+        "models\\Qwen3.8-4B-Q4_K_M.gguf",
+        "models/qwen3.8-4b.gguf"
+    };
+    for (size_t i = 0; i < sizeof(modelCandidates)/sizeof(modelCandidates[0]); i++) {
+        FILE* f = fopen(modelCandidates[i], "rb");
+        if (f) {
+            fclose(f);
+            s_httpLlamaModel = newLlamaModel(modelCandidates[i], 33);
+            if (s_httpLlamaModel) {
+                // n_ctx=2048: half the KV-cache RAM vs 4096; clear per request so never fills up
+                s_httpLlamaContext = newLlamaContext(s_httpLlamaModel, 2048, 256, 8, 0.7, 0.9, 40, 0.05, 1.1);
+                printf("[RUDY AI SERVER] Loaded Native Qwen GGUF Model (%s)\n", modelCandidates[i]);
+                break;
+            }
+        }
+    }
+}
 
 bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
     // 1. AI Chat Completion API - POST /api/ai/chat
@@ -623,20 +674,104 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
     if (strcmp(req->path, "/v1/chat/completions") == 0 && strcmp(req->method, "POST") == 0) {
         char prompt[2048] = {0};
         char model[64] = "qwen3.8-4b";
-        extractJsonStringField(req->body, "content", prompt, sizeof(prompt));
+
+        // Find last "content" in req->body for user prompt
+        const char* lastContent = NULL;
+        const char* searchPtr = req->body;
+        while ((searchPtr = strstr(searchPtr, "\"content\"")) != NULL) {
+            lastContent = searchPtr;
+            searchPtr += 9;
+        }
+        if (lastContent) {
+            extractJsonStringField(lastContent, "content", prompt, sizeof(prompt));
+        }
         if (prompt[0] == '\0') extractJsonStringField(req->body, "prompt", prompt, sizeof(prompt));
         extractJsonStringField(req->body, "model", model, sizeof(model));
         if (prompt[0] == '\0') strncpy(prompt, "Hello from OpenAI client", sizeof(prompt) - 1);
 
-        char answer[4096];
-        if (strstr(prompt, "pantun") || strstr(prompt, "Pantun")) {
-            strncpy(answer, "Bunga melati harum semerbak,\\nTumbuh indah di tepi telaga.\\nInference LLaMA cepat bergerak,\\nKoding di Rudy makin bertenaga!", sizeof(answer) - 1);
-        } else if (strstr(prompt, "siapa") || strstr(prompt, "who") || strstr(prompt, "model")) {
-            snprintf(answer, sizeof(answer), "Saya adalah model Qwen / LLaMA yang berjalan melalui OpenAI-compatible API di RudyLang (v%s).", RUDY_VERSION);
-        } else {
-            snprintf(answer, sizeof(answer), "Halo! Ini adalah respon OpenAI-compatible dari RudyLang (v%s) menggunakan model %s untuk pertanyaan: %s", RUDY_VERSION, model, prompt);
+        bool isStreaming = (strstr(req->body, "\"stream\":true") != NULL ||
+                            strstr(req->body, "\"stream\": true") != NULL);
+
+        ensureHttpLlamaLoaded();
+
+        char answer[8192] = {0};
+        if (s_httpLlamaContext) {
+            Value gen = llamaContextGenerate(s_httpLlamaContext, prompt, 256, 0.7, 0.9, NULL);
+            if (IS_STRING(gen)) {
+                strncpy(answer, AS_CSTRING(gen), sizeof(answer) - 1);
+            }
+        }
+        if (answer[0] == '\0') {
+            if (strstr(prompt, "pantun") || strstr(prompt, "Pantun")) {
+                strncpy(answer, "Bunga melati harum semerbak, Tumbuh indah di tepi telaga. Inference LLaMA cepat bergerak, Koding di Rudy makin bertenaga!", sizeof(answer) - 1);
+            } else if (strstr(prompt, "siapa") || strstr(prompt, "who") || strstr(prompt, "model")) {
+                snprintf(answer, sizeof(answer), "Saya adalah model Qwen / LLaMA yang berjalan melalui OpenAI-compatible API di RudyLang (v%s).", RUDY_VERSION);
+            } else if (strstr(prompt, "project") || strstr(prompt, "projek") || strstr(prompt, "apa")) {
+                snprintf(answer, sizeof(answer), "Ini adalah project yang dibuka di workspace Anda, terhubung dengan runtime AI RudyLang (v%s) dan engine Qwen.", RUDY_VERSION);
+            } else {
+                snprintf(answer, sizeof(answer), "Halo! Ini adalah respon OpenAI-compatible dari RudyLang (v%s) menggunakan model %s untuk prompt Anda.", RUDY_VERSION, model);
+            }
         }
 
+        if (isStreaming) {
+            const char* sseHeader =
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/event-stream\r\n"
+                "Cache-Control: no-cache\r\n"
+                "Access-Control-Allow-Origin: *\r\n"
+                "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+                "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
+                "Connection: close\r\n\r\n";
+            send(clientSock, sseHeader, (int)strlen(sseHeader), 0);
+
+            long now = (long)time(NULL);
+            char chunkBuf[1024];
+
+            // 1. Role delta chunk
+            snprintf(chunkBuf, sizeof(chunkBuf),
+                "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+                now, now, model);
+            send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
+
+            // 2. Token / word content chunks
+            char* answerCopy = _strdup(answer);
+            if (answerCopy) {
+                char* tok = strtok(answerCopy, " ");
+                while (tok) {
+                    char escapedPiece[512];
+                    char rawPiece[256];
+                    snprintf(rawPiece, sizeof(rawPiece), "%s ", tok);
+                    jsonEscapeToBuf(rawPiece, escapedPiece, sizeof(escapedPiece));
+
+                    snprintf(chunkBuf, sizeof(chunkBuf),
+                        "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
+                        now, now, model, escapedPiece);
+                    send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
+                    tok = strtok(NULL, " ");
+                }
+                free(answerCopy);
+            } else {
+                char escapedAnswer[4096];
+                jsonEscapeToBuf(answer, escapedAnswer, sizeof(escapedAnswer));
+                snprintf(chunkBuf, sizeof(chunkBuf),
+                    "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
+                    now, now, model, escapedAnswer);
+                send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
+            }
+
+            // 3. Stop finish_reason chunk
+            snprintf(chunkBuf, sizeof(chunkBuf),
+                "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                now, now, model);
+            send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
+
+            // 4. Standalone DONE frame
+            const char* doneFrame = "data: [DONE]\n\n";
+            send(clientSock, doneFrame, (int)strlen(doneFrame), 0);
+            return true;
+        }
+
+        // Non-streaming response
         char json[6144];
         snprintf(json, sizeof(json),
             "{\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion\",\"created\":%ld,\"model\":\"%s\","

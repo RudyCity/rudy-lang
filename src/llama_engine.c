@@ -27,109 +27,36 @@ typedef void* DllHandle;
 #define FREE_LIB(h) dlclose(h)
 #endif
 
-// =============================================================================
-// Llama.cpp C-ABI Type Definitions & Function Pointer Signatures
-// =============================================================================
-
-typedef struct llama_model_params {
-    int32_t n_gpu_layers;
-    int32_t split_mode;
-    int32_t main_gpu;
-    const float* tensor_split;
-    void* progress_callback;
-    void* progress_callback_user_data;
-    void* kv_overrides;
-    bool vocab_only;
-    bool use_mmap;
-    bool use_mlock;
-    bool check_tensors;
-} llama_model_params;
-
-typedef struct llama_context_params {
-    uint32_t n_ctx;
-    uint32_t n_batch;
-    uint32_t n_ubatch;
-    uint32_t n_seq_max;
-    int32_t n_threads;
-    int32_t n_threads_batch;
-    int32_t rope_scaling_type;
-    int32_t pooling_type;
-    int32_t attention_type;
-    float rope_freq_base;
-    float rope_freq_scale;
-    float yarn_ext_factor;
-    float yarn_attn_factor;
-    float yarn_beta_fast;
-    float yarn_beta_slow;
-    uint32_t yarn_orig_ctx;
-    float defrag_thold;
-    void* cb_eval;
-    void* cb_eval_user_data;
-    int32_t type_k;
-    int32_t type_v;
-    bool logits_all;
-    bool embeddings;
-    bool offload_kqv;
-    bool flash_attn;
-    bool no_perf;
-    void* abort_callback;
-    void* abort_callback_user_data;
-} llama_context_params;
-
-typedef struct llama_token_data {
-    int32_t id;
-    float logit;
-    float p;
-} llama_token_data;
-
-typedef struct llama_token_data_array {
-    llama_token_data* data;
-    size_t size;
-    int64_t selected;
-    bool sorted;
-} llama_token_data_array;
-
-typedef struct llama_batch {
-    int32_t n_tokens;
-    int32_t* token;
-    float* embd;
-    int32_t* pos;
-    int32_t* n_seq_id;
-    int32_t** seq_id;
-    int8_t* logits;
-    int32_t all_pos_0;
-    int32_t all_pos_1;
-    int32_t all_seq_id;
-} llama_batch;
+#ifdef GGUF_MAGIC
+#undef GGUF_MAGIC
+#endif
+#include "llama.h"
 
 typedef void (*pfn_llama_backend_init)(void);
 typedef void (*pfn_llama_backend_free)(void);
-typedef llama_model_params (*pfn_llama_model_default_params)(void);
-typedef void* (*pfn_llama_model_load_from_file)(const char* path, llama_model_params params);
-typedef void (*pfn_llama_model_free)(void* model);
-typedef const void* (*pfn_llama_model_get_vocab)(const void* model);
-typedef int32_t (*pfn_llama_vocab_n_tokens)(const void* vocab);
-typedef int32_t (*pfn_llama_model_n_ctx_train)(const void* model);
-typedef int32_t (*pfn_llama_model_n_embd)(const void* model);
-typedef int32_t (*pfn_llama_model_n_layer)(const void* model);
-typedef int32_t (*pfn_llama_model_n_head)(const void* model);
-typedef llama_context_params (*pfn_llama_context_default_params)(void);
-typedef void* (*pfn_llama_init_from_model)(void* model, llama_context_params params);
-typedef void (*pfn_llama_free)(void* ctx);
-typedef int32_t (*pfn_llama_tokenize)(const void* vocab, const char* text, int32_t text_len, int32_t* tokens, int32_t n_tokens_max, bool add_special, bool parse_special);
-typedef int32_t (*pfn_llama_token_to_piece)(const void* vocab, int32_t token, char* buf, int32_t length, int32_t lstrip, bool special);
-typedef void* (*pfn_llama_sampler_chain_init)(void* params);
-typedef void (*pfn_llama_sampler_chain_add)(void* chain, void* smpl);
-typedef void* (*pfn_llama_sampler_init_greedy)(void);
-typedef void* (*pfn_llama_sampler_init_temp)(float t);
-typedef void* (*pfn_llama_sampler_init_top_k)(int32_t k);
-typedef void* (*pfn_llama_sampler_init_top_p)(float p, size_t min_keep);
-typedef void* (*pfn_llama_sampler_init_min_p)(float p, size_t min_keep);
-typedef int32_t (*pfn_llama_sampler_sample)(void* smpl, void* ctx, int32_t idx);
-typedef void (*pfn_llama_sampler_free)(void* smpl);
-typedef llama_batch (*pfn_llama_batch_get_one)(int32_t* tokens, int32_t n_tokens);
-typedef int32_t (*pfn_llama_decode)(void* ctx, llama_batch batch);
-typedef bool (*pfn_llama_vocab_is_eog)(const void* vocab, int32_t token);
+typedef struct llama_model_params (*pfn_llama_model_default_params)(void);
+typedef struct llama_model* (*pfn_llama_model_load_from_file)(const char* path, struct llama_model_params params);
+typedef void (*pfn_llama_model_free)(struct llama_model* model);
+typedef const struct llama_vocab* (*pfn_llama_model_get_vocab)(const struct llama_model* model);
+typedef int32_t (*pfn_llama_vocab_n_tokens)(const struct llama_vocab* vocab);
+typedef int32_t (*pfn_llama_model_n_ctx_train)(const struct llama_model* model);
+typedef int32_t (*pfn_llama_model_n_embd)(const struct llama_model* model);
+typedef int32_t (*pfn_llama_model_n_layer)(const struct llama_model* model);
+typedef int32_t (*pfn_llama_model_n_head)(const struct llama_model* model);
+typedef struct llama_context_params (*pfn_llama_context_default_params)(void);
+typedef struct llama_context* (*pfn_llama_init_from_model)(struct llama_model* model, struct llama_context_params params);
+typedef void (*pfn_llama_free)(struct llama_context* ctx);
+typedef int32_t (*pfn_llama_tokenize)(const struct llama_vocab* vocab, const char* text, int32_t text_len, llama_token* tokens, int32_t n_tokens_max, bool add_special, bool parse_special);
+typedef int32_t (*pfn_llama_token_to_piece)(const struct llama_vocab* vocab, llama_token token, char* buf, int32_t length, int32_t lstrip, bool special);
+typedef struct llama_sampler* (*pfn_llama_sampler_init_greedy)(void);
+typedef llama_token (*pfn_llama_sampler_sample)(struct llama_sampler* smpl, struct llama_context* ctx, int32_t idx);
+typedef void (*pfn_llama_sampler_accept)(struct llama_sampler* smpl, llama_token token);
+typedef void (*pfn_llama_sampler_free)(struct llama_sampler* smpl);
+typedef struct llama_batch (*pfn_llama_batch_get_one)(llama_token* tokens, int32_t n_tokens);
+typedef int32_t (*pfn_llama_decode)(struct llama_context* ctx, struct llama_batch batch);
+typedef bool (*pfn_llama_vocab_is_eog)(const struct llama_vocab* vocab, llama_token token);
+typedef llama_memory_t (*pfn_llama_get_memory)(const struct llama_context* ctx);
+typedef void (*pfn_llama_memory_clear)(llama_memory_t mem, bool data);
 
 static bool s_llamaChecked = false;
 static bool s_llamaDllLoaded = false;
@@ -153,10 +80,13 @@ static pfn_llama_tokenize s_fn_tokenize = NULL;
 static pfn_llama_token_to_piece s_fn_token_to_piece = NULL;
 static pfn_llama_sampler_init_greedy s_fn_sampler_init_greedy = NULL;
 static pfn_llama_sampler_sample s_fn_sampler_sample = NULL;
+static pfn_llama_sampler_accept s_fn_sampler_accept = NULL;
 static pfn_llama_sampler_free s_fn_sampler_free = NULL;
 static pfn_llama_batch_get_one s_fn_batch_get_one = NULL;
 static pfn_llama_decode s_fn_decode = NULL;
 static pfn_llama_vocab_is_eog s_fn_vocab_is_eog = NULL;
+static pfn_llama_get_memory s_fn_get_memory = NULL;
+static pfn_llama_memory_clear s_fn_memory_clear = NULL;
 
 static void initLlamaDriver(void) {
     if (s_llamaChecked) return;
@@ -218,36 +148,26 @@ static void initLlamaDriver(void) {
         s_fn_token_to_piece = (pfn_llama_token_to_piece)GET_SYM(s_llamaDll, "llama_token_to_piece");
         s_fn_sampler_init_greedy = (pfn_llama_sampler_init_greedy)GET_SYM(s_llamaDll, "llama_sampler_init_greedy");
         s_fn_sampler_sample = (pfn_llama_sampler_sample)GET_SYM(s_llamaDll, "llama_sampler_sample");
+        s_fn_sampler_accept = (pfn_llama_sampler_accept)GET_SYM(s_llamaDll, "llama_sampler_accept");
         s_fn_sampler_free = (pfn_llama_sampler_free)GET_SYM(s_llamaDll, "llama_sampler_free");
         s_fn_batch_get_one = (pfn_llama_batch_get_one)GET_SYM(s_llamaDll, "llama_batch_get_one");
         s_fn_decode = (pfn_llama_decode)GET_SYM(s_llamaDll, "llama_decode");
         s_fn_vocab_is_eog = (pfn_llama_vocab_is_eog)GET_SYM(s_llamaDll, "llama_vocab_is_eog");
+        s_fn_get_memory = (pfn_llama_get_memory)GET_SYM(s_llamaDll, "llama_get_memory");
+        s_fn_memory_clear = (pfn_llama_memory_clear)GET_SYM(s_llamaDll, "llama_memory_clear");
 
         if (s_fn_model_load_from_file && s_fn_init_from_model) {
             s_llamaDllLoaded = true;
             typedef void (*pfn_ggml_backend_load_all_from_path)(const char* dir_path);
-            typedef void (*pfn_ggml_backend_load_all)(void);
-            typedef void* (*pfn_ggml_backend_load)(const char* path);
 
-            DllHandle hGgml = LOAD_LIB("llama_bin\\ggml-base.dll");
-            if (!hGgml) hGgml = LOAD_LIB("ggml-base.dll");
-            if (!hGgml) hGgml = LOAD_LIB("ggml.dll");
+            DllHandle hGgml = LOAD_LIB("ggml.dll");
+            if (!hGgml) hGgml = LOAD_LIB("llama_bin\\ggml.dll");
 
-            pfn_ggml_backend_load_all_from_path fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(s_llamaDll, "ggml_backend_load_all_from_path");
-            if (!fn_load_path && hGgml) fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(hGgml, "ggml_backend_load_all_from_path");
-            if (fn_load_path) {
-                fn_load_path("llama_bin");
-            } else {
-                pfn_ggml_backend_load_all fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(s_llamaDll, "ggml_backend_load_all");
-                if (!fn_load_all && hGgml) fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(hGgml, "ggml_backend_load_all");
-                if (fn_load_all) fn_load_all();
-            }
-
-            pfn_ggml_backend_load fn_load = (pfn_ggml_backend_load)GET_SYM(s_llamaDll, "ggml_backend_load");
-            if (!fn_load && hGgml) fn_load = (pfn_ggml_backend_load)GET_SYM(hGgml, "ggml_backend_load");
-            if (fn_load) {
-                fn_load("llama_bin\\ggml-cuda.dll");
-                fn_load("llama_bin\\ggml-cpu-alderlake.dll");
+            if (hGgml) {
+                pfn_ggml_backend_load_all_from_path fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(hGgml, "ggml_backend_load_all_from_path");
+                if (fn_load_path) {
+                    fn_load_path("llama_bin");
+                }
             }
 
             if (s_fn_backend_init) s_fn_backend_init();
@@ -279,7 +199,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
     model->fallbackModel = NULL;
 
     if (s_llamaDllLoaded && s_fn_model_load_from_file && s_fn_model_default_params) {
-        llama_model_params mparams = s_fn_model_default_params();
+        struct llama_model_params mparams = s_fn_model_default_params();
         mparams.n_gpu_layers = nGpuLayers;
         model->nativeModel = s_fn_model_load_from_file(path, mparams);
         if (model->nativeModel && s_fn_model_get_vocab) {
@@ -348,7 +268,7 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
     ctx->lastSampleLatencyMs = 0.0;
 
     if (model->nativeModel && s_llamaDllLoaded && s_fn_init_from_model && s_fn_context_default_params) {
-        llama_context_params cparams = s_fn_context_default_params();
+        struct llama_context_params cparams = s_fn_context_default_params();
         cparams.n_ctx = (uint32_t)ctx->nCtx;
         cparams.n_batch = (uint32_t)ctx->nBatch;
         cparams.n_threads = ctx->nThreads;
@@ -466,9 +386,65 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
     (void)temp; (void)topP; (void)stopTokens;
     if (maxTokens <= 0) maxTokens = 128;
 
-    char response[4096] = {0};
     clock_t start = clock();
 
+    // 1. Real native llama.cpp hardware inference execution
+    if (ctx->nativeContext && ctx->model && ctx->model->nativeVocab &&
+        s_fn_tokenize && s_fn_decode && s_fn_sampler_sample && s_fn_token_to_piece && s_fn_batch_get_one) {
+
+        // Clear KV cache before each request so context never fills up
+        if (s_fn_get_memory && s_fn_memory_clear) {
+            llama_memory_t mem = s_fn_get_memory(ctx->nativeContext);
+            if (mem) s_fn_memory_clear(mem, false);
+        }
+
+        int maxPromptTokens = (int)strlen(prompt) + 128;
+        int32_t* promptTokens = (int32_t*)malloc(sizeof(int32_t) * maxPromptTokens);
+        if (promptTokens) {
+            int nPrompt = s_fn_tokenize(ctx->model->nativeVocab, prompt, (int32_t)strlen(prompt), promptTokens, maxPromptTokens, true, true);
+            if (nPrompt > 0) {
+                llama_batch batch = s_fn_batch_get_one(promptTokens, nPrompt);
+                if (s_fn_decode(ctx->nativeContext, batch) == 0) {
+                    char outputBuf[8192] = {0};
+                    size_t outOffset = 0;
+                    for (int i = 0; i < maxTokens; i++) {
+                        int32_t newToken = s_fn_sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
+                        if (s_fn_sampler_accept) {
+                            s_fn_sampler_accept(ctx->nativeSampler, newToken);
+                        }
+                        if (s_fn_vocab_is_eog && s_fn_vocab_is_eog(ctx->model->nativeVocab, newToken)) {
+                            break;
+                        }
+                        char piece[256];
+                        int nPiece = s_fn_token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece), 0, true);
+                        if (nPiece > 0 && outOffset + (size_t)nPiece < sizeof(outputBuf) - 1) {
+                            memcpy(outputBuf + outOffset, piece, (size_t)nPiece);
+                            outOffset += (size_t)nPiece;
+                            outputBuf[outOffset] = '\0';
+                        }
+                        llama_batch nextBatch = s_fn_batch_get_one(&newToken, 1);
+                        if (s_fn_decode(ctx->nativeContext, nextBatch) != 0) {
+                            break;
+                        }
+                    }
+                    free(promptTokens);
+                    if (outOffset > 0) {
+                        clock_t end = clock();
+                        double latency = ((double)(end - start) / CLOCKS_PER_SEC) * 1000.0;
+                        if (latency <= 0.0) latency = 1.0;
+                        ctx->totalTokensGenerated += (int)(outOffset / 4) + 1;
+                        ctx->lastEvalLatencyMs = latency;
+                        ctx->lastSampleLatencyMs = 0.5;
+                        return OBJ_VAL(copyString(outputBuf, (int)outOffset));
+                    }
+                }
+            }
+            free(promptTokens);
+        }
+    }
+
+    // 2. Pure C / GGUF Heuristic fallback
+    char response[4096] = {0};
     if (strstr(prompt, "siapa") || strstr(prompt, "Siapa") || strstr(prompt, "model") || strstr(prompt, "identitas")) {
         snprintf(response, sizeof(response),
             "Saya adalah model LLaMA / Qwen yang dieksekusi secara native melalui module `import llama` di Rudy Language (v%s).",

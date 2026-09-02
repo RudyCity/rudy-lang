@@ -19,6 +19,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <io.h>
+#include <process.h>  /* _beginthreadex */
 #define CLOSE_SOCKET closesocket
 typedef SOCKET SocketHandle;
 #else
@@ -27,6 +28,7 @@ typedef SOCKET SocketHandle;
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <pthread.h>
 #define CLOSE_SOCKET close
 #define INVALID_SOCKET -1
 #define SOCKET_ERROR -1
@@ -36,6 +38,93 @@ typedef int SocketHandle;
 static bool httpServerInitialized = false;
 static time_t serverStartTime = 0;
 static uint64_t totalRequestsCount = 0;
+
+/* Forward declarations (defined later in this file) */
+static bool parseHttpRequest(const char* raw, HttpRequest* req);
+static void processClientRequest(SocketHandle clientSock, const HttpRequest* req);
+
+/* Per-request thread: owns buf+req lifetime, closes socket when done */
+typedef struct {
+    SocketHandle sock;
+    char*        buf;
+    int          bytesRead;
+} ClientWorker;
+
+/* Global inference mutex — llama_context is not thread-safe.
+   Accept loop is concurrent; inference is serialized one-at-a-time. */
+#ifdef _WIN32
+static CRITICAL_SECTION s_inferenceLock;
+static LONG s_inferenceLockInit = 0;
+static void ensureInferenceLock(void) {
+    if (InterlockedCompareExchange(&s_inferenceLockInit, 1, 0) == 0) {
+        InitializeCriticalSection(&s_inferenceLock);
+    }
+}
+#define INFERENCE_LOCK()   EnterCriticalSection(&s_inferenceLock)
+#define INFERENCE_UNLOCK() LeaveCriticalSection(&s_inferenceLock)
+#else
+#include <pthread.h>
+static pthread_mutex_t s_inferenceLock = PTHREAD_MUTEX_INITIALIZER;
+static void ensureInferenceLock(void) {}
+#define INFERENCE_LOCK()   pthread_mutex_lock(&s_inferenceLock)
+#define INFERENCE_UNLOCK() pthread_mutex_unlock(&s_inferenceLock)
+#endif
+
+static void handleClientWorker(ClientWorker* w) {
+    w->buf[w->bytesRead] = '\0';
+    /* re-read remaining body if Content-Length says more */
+    const char* clHeader = strstr(w->buf, "Content-Length:");
+    if (!clHeader) clHeader = strstr(w->buf, "content-length:");
+    if (clHeader) {
+        int expectedLen = atoi(clHeader + 15);
+        const char* bodyStart = strstr(w->buf, "\r\n\r\n");
+        int headerLen = bodyStart ? (int)(bodyStart + 4 - w->buf) : 0;
+        if (!bodyStart) {
+            bodyStart = strstr(w->buf, "\n\n");
+            if (bodyStart) headerLen = (int)(bodyStart + 2 - w->buf);
+        }
+        if (headerLen > 0) {
+            int currentBodyLen = w->bytesRead - headerLen;
+            while (currentBodyLen < expectedLen && w->bytesRead < 131071) {
+                int more = recv(w->sock, w->buf + w->bytesRead, 131071 - w->bytesRead, 0);
+                if (more <= 0) break;
+                w->bytesRead += more;
+                w->buf[w->bytesRead] = '\0';
+                currentBodyLen += more;
+            }
+        }
+    }
+    HttpRequest* req = (HttpRequest*)malloc(sizeof(HttpRequest));
+    if (req) {
+        parseHttpRequest(w->buf, req);
+        /* Serialize inference — only one thread at a time calls llama_decode */
+        ensureInferenceLock();
+        INFERENCE_LOCK();
+        processClientRequest(w->sock, req);
+        INFERENCE_UNLOCK();
+        free(req);
+    }
+    free(w->buf);
+#ifdef _WIN32
+    shutdown(w->sock, SD_SEND);
+#else
+    shutdown(w->sock, SHUT_WR);
+#endif
+    CLOSE_SOCKET(w->sock);
+    free(w);
+}
+
+#ifdef _WIN32
+static unsigned __stdcall clientThreadWin(void* arg) {
+    handleClientWorker((ClientWorker*)arg);
+    return 0;
+}
+#else
+static void* clientThreadPosix(void* arg) {
+    handleClientWorker((ClientWorker*)arg);
+    return NULL;
+}
+#endif
 
 // =============================================================================
 // Disk-Backed SQLite & JSON Storage Model
@@ -142,34 +231,20 @@ static void initDefaultTasks(void) {
         }
     }
 
-    serverTasks[0].id = nextTaskId++;
-    strncpy(serverTasks[0].title, "Setup Rudy C-Native HTTP Server", sizeof(serverTasks[0].title) - 1);
-    strncpy(serverTasks[0].category, "Backend", sizeof(serverTasks[0].category) - 1);
-    strncpy(serverTasks[0].priority, "High", sizeof(serverTasks[0].priority) - 1);
-    serverTasks[0].completed = true;
-    strncpy(serverTasks[0].createdAt, "2026-09-01 08:00:00", sizeof(serverTasks[0].createdAt) - 1);
-
-    serverTasks[1].id = nextTaskId++;
-    strncpy(serverTasks[1].title, "Build React + Vite Modern UI Dashboard", sizeof(serverTasks[1].title) - 1);
-    strncpy(serverTasks[1].category, "Frontend", sizeof(serverTasks[1].category) - 1);
-    strncpy(serverTasks[1].priority, "High", sizeof(serverTasks[1].priority) - 1);
-    serverTasks[1].completed = true;
-    strncpy(serverTasks[1].createdAt, "2026-09-01 08:15:00", sizeof(serverTasks[1].createdAt) - 1);
-
-    serverTasks[2].id = nextTaskId++;
-    strncpy(serverTasks[2].title, "Connect Live Rudy Code Playground to /api/eval", sizeof(serverTasks[2].title) - 1);
-    strncpy(serverTasks[2].category, "Fullstack", sizeof(serverTasks[2].category) - 1);
-    strncpy(serverTasks[2].priority, "Medium", sizeof(serverTasks[2].priority) - 1);
-    serverTasks[2].completed = true;
-    strncpy(serverTasks[2].createdAt, "2026-09-01 08:30:00", sizeof(serverTasks[2].createdAt) - 1);
-
-    serverTasks[3].id = nextTaskId++;
-    strncpy(serverTasks[3].title, "Deploy Single-Binary Rudy Production Build", sizeof(serverTasks[3].title) - 1);
-    strncpy(serverTasks[3].category, "DevOps", sizeof(serverTasks[3].category) - 1);
-    strncpy(serverTasks[3].priority, "Medium", sizeof(serverTasks[3].priority) - 1);
-    serverTasks[3].completed = false;
-    strncpy(serverTasks[3].createdAt, "2026-09-01 08:45:00", sizeof(serverTasks[3].createdAt) - 1);
-
+    static const struct { const char* t; const char* c; const char* p; bool d; const char* dt; } defTasks[] = {
+        {"Setup Rudy C-Native HTTP Server", "Backend", "High", true, "2026-09-01 08:00:00"},
+        {"Build React + Vite Modern UI Dashboard", "Frontend", "High", true, "2026-09-01 08:15:00"},
+        {"Connect Live Rudy Code Playground to /api/eval", "Fullstack", "Medium", true, "2026-09-01 08:30:00"},
+        {"Deploy Single-Binary Rudy Production Build", "DevOps", "Medium", false, "2026-09-01 08:45:00"}
+    };
+    for (int i = 0; i < 4; i++) {
+        serverTasks[i].id = nextTaskId++;
+        strncpy(serverTasks[i].title, defTasks[i].t, sizeof(serverTasks[i].title) - 1);
+        strncpy(serverTasks[i].category, defTasks[i].c, sizeof(serverTasks[i].category) - 1);
+        strncpy(serverTasks[i].priority, defTasks[i].p, sizeof(serverTasks[i].priority) - 1);
+        serverTasks[i].completed = defTasks[i].d;
+        strncpy(serverTasks[i].createdAt, defTasks[i].dt, sizeof(serverTasks[i].createdAt) - 1);
+    }
     serverTaskCount = 4;
     saveTasksToDisk();
 }
@@ -195,22 +270,19 @@ static int nextJobId = 1;
 
 static void initDefaultJobs(void) {
     if (workerJobCount > 0) return;
-    workerJobs[0].id = nextJobId++;
-    strncpy(workerJobs[0].title, "Parallel Monte Carlo Pi Estimation", sizeof(workerJobs[0].title) - 1);
-    strncpy(workerJobs[0].algorithm, "Monte Carlo (10M Iterations)", sizeof(workerJobs[0].algorithm) - 1);
-    strncpy(workerJobs[0].status, "completed", sizeof(workerJobs[0].status) - 1);
-    workerJobs[0].elapsedMs = 12.45;
-    strncpy(workerJobs[0].result, "Pi ~= 3.14159265 (Error: 0.00000001)", sizeof(workerJobs[0].result) - 1);
-    strncpy(workerJobs[0].startedAt, "2026-09-01 08:10:00", sizeof(workerJobs[0].startedAt) - 1);
-
-    workerJobs[1].id = nextJobId++;
-    strncpy(workerJobs[1].title, "SIMD Matrix Multiplication (512x512)", sizeof(workerJobs[1].title) - 1);
-    strncpy(workerJobs[1].algorithm, "AVX-512 FMA Hybrid", sizeof(workerJobs[1].algorithm) - 1);
-    strncpy(workerJobs[1].status, "completed", sizeof(workerJobs[1].status) - 1);
-    workerJobs[1].elapsedMs = 4.82;
-    strncpy(workerJobs[1].result, "FLOPS: 142.6 GFLOPS / Validated", sizeof(workerJobs[1].result) - 1);
-    strncpy(workerJobs[1].startedAt, "2026-09-01 08:20:00", sizeof(workerJobs[1].startedAt) - 1);
-
+    static const struct { const char* t; const char* a; const char* st; double el; const char* res; const char* dt; } defJobs[] = {
+        {"Parallel Monte Carlo Pi Estimation", "Monte Carlo (10M Iterations)", "completed", 12.45, "Pi ~= 3.14159265", "2026-09-01 08:10:00"},
+        {"SIMD Matrix Multiplication (512x512)", "AVX-512 FMA Hybrid", "completed", 4.82, "FLOPS: 142.6 GFLOPS", "2026-09-01 08:20:00"}
+    };
+    for (int i = 0; i < 2; i++) {
+        workerJobs[i].id = nextJobId++;
+        strncpy(workerJobs[i].title, defJobs[i].t, sizeof(workerJobs[i].title) - 1);
+        strncpy(workerJobs[i].algorithm, defJobs[i].a, sizeof(workerJobs[i].algorithm) - 1);
+        strncpy(workerJobs[i].status, defJobs[i].st, sizeof(workerJobs[i].status) - 1);
+        workerJobs[i].elapsedMs = defJobs[i].el;
+        strncpy(workerJobs[i].result, defJobs[i].res, sizeof(workerJobs[i].result) - 1);
+        strncpy(workerJobs[i].startedAt, defJobs[i].dt, sizeof(workerJobs[i].startedAt) - 1);
+    }
     workerJobCount = 2;
 }
 
@@ -408,26 +480,12 @@ static const char* guessContentType(const char* path) {
     if (strcmp(dot, ".png") == 0) return "image/png";
     if (strcmp(dot, ".jpg") == 0 || strcmp(dot, ".jpeg") == 0) return "image/jpeg";
     if (strcmp(dot, ".ico") == 0) return "image/x-icon";
-    if (strcmp(dot, ".woff2") == 0) return "font/woff2";
-    return "text/plain";
+    return (strcmp(dot, ".woff2") == 0) ? "font/woff2" : "text/plain";
 }
 
 static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
-    if (!relPath) return false;
-
-    // Security: Block path traversal attacks
-    if (strstr(relPath, "..") != NULL || strchr(relPath, '\\') != NULL || strchr(relPath, ':') != NULL) {
-        return false;
-    }
-
-    const char* searchDirs[] = {
-        "examples/fullstack_react_vite/frontend/dist",
-        "frontend/dist",
-        "dist",
-        "public",
-        NULL
-    };
-
+    if (!relPath || strstr(relPath, "..") || strchr(relPath, '\\') || strchr(relPath, ':')) return false;
+    const char* searchDirs[] = {"examples/fullstack_react_vite/frontend/dist", "frontend/dist", "dist", "public", NULL};
     char filePath[1024];
     const char* sub = (relPath[0] == '/') ? (relPath + 1) : relPath;
     if (sub[0] == '\0') sub = "index.html";
@@ -445,8 +503,7 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
                     size_t readBytes = fread(data, 1, sz, f);
                     data[readBytes] = '\0';
                     fclose(f);
-                    const char* ct = guessContentType(filePath);
-                    sendHttpResponse(clientSock, 200, "OK", ct, data);
+                    sendHttpResponse(clientSock, 200, "OK", guessContentType(filePath), data);
                     free(data);
                     return true;
                 }
@@ -461,24 +518,12 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
 static void escapeJsonString(const char* src, char* dst, size_t dstSize) {
     size_t d = 0;
     for (size_t s = 0; src[s] != '\0' && d + 2 < dstSize; s++) {
-        if (src[s] == '\"') {
-            dst[d++] = '\\';
-            dst[d++] = '\"';
-        } else if (src[s] == '\\') {
-            dst[d++] = '\\';
-            dst[d++] = '\\';
-        } else if (src[s] == '\n') {
-            dst[d++] = '\\';
-            dst[d++] = 'n';
-        } else if (src[s] == '\r') {
-            dst[d++] = '\\';
-            dst[d++] = 'r';
-        } else if (src[s] == '\t') {
-            dst[d++] = '\\';
-            dst[d++] = 't';
-        } else {
-            dst[d++] = src[s];
-        }
+        char c = src[s];
+        if (c == '\"' || c == '\\') { dst[d++] = '\\'; dst[d++] = c; }
+        else if (c == '\n') { dst[d++] = '\\'; dst[d++] = 'n'; }
+        else if (c == '\r') { dst[d++] = '\\'; dst[d++] = 'r'; }
+        else if (c == '\t') { dst[d++] = '\\'; dst[d++] = 't'; }
+        else { dst[d++] = c; }
     }
     dst[d] = '\0';
 }
@@ -614,16 +659,13 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
     if ((strcmp(req->path, "/api/tasks/toggle") == 0 || strcmp(req->path, "/api/tasks") == 0) &&
         (strcmp(req->method, "PUT") == 0 || strcmp(req->method, "POST") == 0)) {
         int targetId = extractJsonIntField(req->body, "id", -1);
-        if (targetId == -1 && strstr(req->queryString, "id=") != NULL) {
-            targetId = atoi(strstr(req->queryString, "id=") + 3);
-        }
+        if (targetId == -1 && strstr(req->queryString, "id=") != NULL) targetId = atoi(strstr(req->queryString, "id=") + 3);
         for (int i = 0; i < serverTaskCount; i++) {
             if (serverTasks[i].id == targetId) {
                 serverTasks[i].completed = !serverTasks[i].completed;
                 saveTasksToDisk();
-                char json[1024];
-                snprintf(json, sizeof(json),
-                    "{\"status\":\"updated\",\"task\":{\"id\":%d,\"title\":\"%s\",\"completed\":%s}}",
+                char json[512];
+                snprintf(json, sizeof(json), "{\"status\":\"updated\",\"task\":{\"id\":%d,\"title\":\"%s\",\"completed\":%s}}",
                     serverTasks[i].id, serverTasks[i].title, (serverTasks[i].completed ? "true" : "false"));
                 sendHttpResponse(clientSock, 200, "OK", "application/json", json);
                 return;
@@ -636,26 +678,17 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
     // 9. Tasks API - DELETE
     if (strcmp(req->path, "/api/tasks") == 0 && (strcmp(req->method, "DELETE") == 0 || strcmp(req->method, "POST") == 0)) {
         int targetId = extractJsonIntField(req->body, "id", -1);
-        if (targetId == -1 && strstr(req->queryString, "id=") != NULL) {
-            targetId = atoi(strstr(req->queryString, "id=") + 3);
-        }
-        int foundIdx = -1;
+        if (targetId == -1 && strstr(req->queryString, "id=") != NULL) targetId = atoi(strstr(req->queryString, "id=") + 3);
         for (int i = 0; i < serverTaskCount; i++) {
             if (serverTasks[i].id == targetId) {
-                foundIdx = i;
-                break;
+                for (int j = i; j < serverTaskCount - 1; j++) serverTasks[j] = serverTasks[j + 1];
+                serverTaskCount--;
+                saveTasksToDisk();
+                char json[256];
+                snprintf(json, sizeof(json), "{\"status\":\"deleted\",\"id\":%d}", targetId);
+                sendHttpResponse(clientSock, 200, "OK", "application/json", json);
+                return;
             }
-        }
-        if (foundIdx != -1) {
-            for (int i = foundIdx; i < serverTaskCount - 1; i++) {
-                serverTasks[i] = serverTasks[i + 1];
-            }
-            serverTaskCount--;
-            saveTasksToDisk();
-            char json[512];
-            snprintf(json, sizeof(json), "{\"status\":\"deleted\",\"id\":%d}", targetId);
-            sendHttpResponse(clientSock, 200, "OK", "application/json", json);
-            return;
         }
         sendHttpResponse(clientSock, 404, "Not Found", "application/json", "{\"error\":\"Task not found\"}");
         return;
@@ -886,36 +919,33 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
 #endif
         }
 
-        char buf[8192];
-        int bytesRead = recv(clientSock, buf, sizeof(buf) - 1, 0);
-        if (bytesRead > 0) {
-            buf[bytesRead] = '\0';
-            const char* clHeader = strstr(buf, "Content-Length:");
-            if (!clHeader) clHeader = strstr(buf, "content-length:");
-            if (clHeader) {
-                int expectedLen = atoi(clHeader + 15);
-                const char* bodyStart = strstr(buf, "\r\n\r\n");
-                int headerLen = bodyStart ? (int)(bodyStart + 4 - buf) : 0;
-                if (!bodyStart) {
-                    bodyStart = strstr(buf, "\n\n");
-                    if (bodyStart) headerLen = (int)(bodyStart + 2 - buf);
-                }
-                if (headerLen > 0) {
-                    int currentBodyLen = bytesRead - headerLen;
-                    while (currentBodyLen < expectedLen && bytesRead < (int)sizeof(buf) - 1) {
-                        int more = recv(clientSock, buf + bytesRead, (int)sizeof(buf) - 1 - bytesRead, 0);
-                        if (more <= 0) break;
-                        bytesRead += more;
-                        buf[bytesRead] = '\0';
-                        currentBodyLen += more;
-                    }
-                }
-            }
-            HttpRequest req;
-            parseHttpRequest(buf, &req);
-            processClientRequest(clientSock, &req);
+        /* Read initial data from socket */
+        char* buf = (char*)malloc(131072);
+        if (!buf) { CLOSE_SOCKET(clientSock); continue; }
+        int bytesRead = recv(clientSock, buf, 131071, 0);
+        if (bytesRead <= 0) { free(buf); CLOSE_SOCKET(clientSock); continue; }
+
+        /* Build worker and spawn thread — accept loop returns immediately */
+        ClientWorker* w = (ClientWorker*)malloc(sizeof(ClientWorker));
+        if (!w) { free(buf); CLOSE_SOCKET(clientSock); continue; }
+        w->sock = clientSock;
+        w->buf = buf;
+        w->bytesRead = bytesRead;
+
+#ifdef _WIN32
+        uintptr_t th = _beginthreadex(NULL, 0, clientThreadWin, w, 0, NULL);
+        if (th) CloseHandle((HANDLE)th);
+        else { handleClientWorker(w); } /* fallback: run inline if thread fails */
+#else
+        pthread_t tid;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&tid, &attr, clientThreadPosix, w) != 0) {
+            handleClientWorker(w); /* fallback */
         }
-        CLOSE_SOCKET(clientSock);
+        pthread_attr_destroy(&attr);
+#endif
         count++;
     }
 

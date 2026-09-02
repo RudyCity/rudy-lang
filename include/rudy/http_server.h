@@ -27,7 +27,7 @@ typedef struct {
     char method[16];
     char path[512];
     char queryString[512];
-    char body[4096];
+    char body[65536];
     int bodyLength;
     SocketHandle clientSocket;
 } HttpRequest;

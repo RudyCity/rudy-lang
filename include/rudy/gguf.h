@@ -5,7 +5,9 @@
 #include "rudy/object.h"
 #include "rudy/value.h"
 
+#ifndef GGUF_MAGIC
 #define GGUF_MAGIC 0x46554747
+#endif
 
 typedef enum {
     GGUF_TYPE_F32 = 0,

@@ -25,7 +25,7 @@ else()
     endif()
 endif()
 
-include_directories(include)
+include_directories(include third_party/llama.cpp/include third_party/llama.cpp/ggml/include)
 
 # QuickJS-NG — modern ECMAScript engine (vendored in third_party/quickjs/).
 option(RUDY_QUICKJS "Build with QuickJS-NG (modern JavaScript engine)" ON)
@@ -73,12 +73,12 @@ if(RUDY_BUILD_LLAMA_CPP AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/llama.cpp/CM
     set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "Do not build llama.cpp examples" FORCE)
     set(LLAMA_BUILD_TESTS OFF CACHE BOOL "Do not build llama.cpp tests" FORCE)
     set(LLAMA_BUILD_SERVER OFF CACHE BOOL "Do not build llama.cpp server" FORCE)
-    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared llama library" FORCE)
+    set(GGML_BACKEND_DL OFF CACHE BOOL "Disable dynamic backend loading" FORCE)
     add_subdirectory(third_party/llama.cpp EXCLUDE_FROM_ALL)
-    include_directories(third_party/llama.cpp/include)
+    include_directories(third_party/llama.cpp/include third_party/llama.cpp/ggml/include)
 else()
     if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/llama.cpp/include")
-        include_directories(third_party/llama.cpp/include)
+        include_directories(third_party/llama.cpp/include third_party/llama.cpp/ggml/include)
     endif()
 endif()
 
@@ -234,6 +234,11 @@ endif()
 if(TARGET quickjs)
     target_link_libraries(rudy quickjs)
     target_link_libraries(rudy_test quickjs)
+endif()
+
+if(TARGET llama)
+    target_link_libraries(rudy llama ggml)
+    target_link_libraries(rudy_test llama ggml)
 endif()
 
 # H-1: Cross-platform test binaries.
