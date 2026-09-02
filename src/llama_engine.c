@@ -403,8 +403,18 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
         if (promptTokens) {
             int nPrompt = s_fn_tokenize(ctx->model->nativeVocab, prompt, (int32_t)strlen(prompt), promptTokens, maxPromptTokens, true, true);
             if (nPrompt > 0) {
-                llama_batch batch = s_fn_batch_get_one(promptTokens, nPrompt);
-                if (s_fn_decode(ctx->nativeContext, batch) == 0) {
+                int batchSize = ctx->nBatch > 0 ? ctx->nBatch : 512;
+                bool decodeOk = true;
+                for (int p = 0; p < nPrompt; p += batchSize) {
+                    int curBatch = nPrompt - p;
+                    if (curBatch > batchSize) curBatch = batchSize;
+                    llama_batch batch = s_fn_batch_get_one(promptTokens + p, curBatch);
+                    if (s_fn_decode(ctx->nativeContext, batch) != 0) {
+                        decodeOk = false;
+                        break;
+                    }
+                }
+                if (decodeOk) {
                     char outputBuf[8192] = {0};
                     size_t outOffset = 0;
                     for (int i = 0; i < maxTokens; i++) {

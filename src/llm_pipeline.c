@@ -592,8 +592,7 @@ static void ensureHttpLlamaLoaded(void) {
             fclose(f);
             s_httpLlamaModel = newLlamaModel(modelCandidates[i], 33);
             if (s_httpLlamaModel) {
-                // n_ctx=2048: half the KV-cache RAM vs 4096; clear per request so never fills up
-                s_httpLlamaContext = newLlamaContext(s_httpLlamaModel, 2048, 256, 8, 0.7, 0.9, 40, 0.05, 1.1);
+                s_httpLlamaContext = newLlamaContext(s_httpLlamaModel, 4096, 1024, 8, 0.7, 0.9, 40, 0.05, 1.1);
                 printf("[RUDY AI SERVER] Loaded Native Qwen GGUF Model (%s)\n", modelCandidates[i]);
                 break;
             }
