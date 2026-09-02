@@ -56,9 +56,7 @@ typedef struct {
 static CRITICAL_SECTION s_inferenceLock;
 static LONG s_inferenceLockInit = 0;
 static void ensureInferenceLock(void) {
-    if (InterlockedCompareExchange(&s_inferenceLockInit, 1, 0) == 0) {
-        InitializeCriticalSection(&s_inferenceLock);
-    }
+    if (InterlockedCompareExchange(&s_inferenceLockInit, 1, 0) == 0) InitializeCriticalSection(&s_inferenceLock);
 }
 #define INFERENCE_LOCK()   EnterCriticalSection(&s_inferenceLock)
 #define INFERENCE_UNLOCK() LeaveCriticalSection(&s_inferenceLock)
@@ -106,8 +104,10 @@ static void handleClientWorker(ClientWorker* w) {
     }
     free(w->buf);
 #ifdef _WIN32
+    Sleep(15);
     shutdown(w->sock, SD_SEND);
 #else
+    usleep(15000);
     shutdown(w->sock, SHUT_WR);
 #endif
     CLOSE_SOCKET(w->sock);

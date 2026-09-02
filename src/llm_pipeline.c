@@ -689,6 +689,16 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
         extractJsonStringField(req->body, "model", model, sizeof(model));
         if (prompt[0] == '\0') strncpy(prompt, "Hello from OpenAI client", sizeof(prompt) - 1);
 
+        char formattedPrompt[4096];
+        if (strstr(prompt, "<|im_start|>") == NULL) {
+            snprintf(formattedPrompt, sizeof(formattedPrompt),
+                "<|im_start|>system\nYou are a helpful, knowledgeable AI assistant. Answer clearly and concisely.<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n",
+                prompt);
+        } else {
+            strncpy(formattedPrompt, prompt, sizeof(formattedPrompt) - 1);
+            formattedPrompt[sizeof(formattedPrompt) - 1] = '\0';
+        }
+
         bool isStreaming = (strstr(req->body, "\"stream\":true") != NULL ||
                             strstr(req->body, "\"stream\": true") != NULL);
 
@@ -696,7 +706,7 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
 
         char answer[8192] = {0};
         if (s_httpLlamaContext) {
-            Value gen = llamaContextGenerate(s_httpLlamaContext, prompt, 256, 0.7, 0.9, NULL);
+            Value gen = llamaContextGenerate(s_httpLlamaContext, formattedPrompt, 384, 0.7, 0.9, NULL);
             if (IS_STRING(gen)) {
                 strncpy(answer, AS_CSTRING(gen), sizeof(answer) - 1);
             }
@@ -716,50 +726,51 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
         if (isStreaming) {
             const char* sseHeader =
                 "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/event-stream\r\n"
-                "Cache-Control: no-cache\r\n"
+                "Content-Type: text/event-stream; charset=utf-8\r\n"
+                "Cache-Control: no-cache, no-transform\r\n"
+                "Connection: keep-alive\r\n"
                 "Access-Control-Allow-Origin: *\r\n"
                 "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-                "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
-                "Connection: close\r\n\r\n";
+                "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n\r\n";
             send(clientSock, sseHeader, (int)strlen(sseHeader), 0);
 
             long now = (long)time(NULL);
             char chunkBuf[1024];
 
-            // 1. Role delta chunk
+            // 1. Initial role chunk
             snprintf(chunkBuf, sizeof(chunkBuf),
                 "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
                 now, now, model);
             send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
 
-            // 2. Token / word content chunks
-            char* answerCopy = _strdup(answer);
-            if (answerCopy) {
-                char* tok = strtok(answerCopy, " ");
-                while (tok) {
-                    char escapedPiece[512];
-                    char rawPiece[256];
-                    snprintf(rawPiece, sizeof(rawPiece), "%s ", tok);
-                    jsonEscapeToBuf(rawPiece, escapedPiece, sizeof(escapedPiece));
-
-                    snprintf(chunkBuf, sizeof(chunkBuf),
-                        "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
-                        now, now, model, escapedPiece);
-                    send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
-                    tok = strtok(NULL, " ");
+            // 2. Token-by-token piece stream preserving spaces and newlines
+            size_t ansLen = strlen(answer);
+            size_t pos = 0;
+            while (pos < ansLen) {
+                size_t end = pos;
+                while (end < ansLen && end - pos < 12 && answer[end] != ' ' && answer[end] != '\n') {
+                    end++;
                 }
-                free(answerCopy);
-            } else {
-                char escapedAnswer[4096];
-                jsonEscapeToBuf(answer, escapedAnswer, sizeof(escapedAnswer));
+                if (end < ansLen && (answer[end] == ' ' || answer[end] == '\n')) {
+                    end++;
+                }
+                size_t pieceLen = end - pos;
+                char rawPiece[64];
+                if (pieceLen >= sizeof(rawPiece)) pieceLen = sizeof(rawPiece) - 1;
+                memcpy(rawPiece, answer + pos, pieceLen);
+                rawPiece[pieceLen] = '\0';
+                pos = end;
+
+                char escapedPiece[256];
+                jsonEscapeToBuf(rawPiece, escapedPiece, sizeof(escapedPiece));
+
                 snprintf(chunkBuf, sizeof(chunkBuf),
                     "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
-                    now, now, model, escapedAnswer);
+                    now, now, model, escapedPiece);
                 send(clientSock, chunkBuf, (int)strlen(chunkBuf), 0);
             }
 
-            // 3. Stop finish_reason chunk
+            // 3. Finish chunk
             snprintf(chunkBuf, sizeof(chunkBuf),
                 "data: {\"id\":\"chatcmpl-rudy-%ld\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
                 now, now, model);
