@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.10)
-project(rudy C)
+project(rudy C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED OFF)
 
 # H-2: Allow CI to enable -Werror via -DRUDY_WERROR=ON without breaking local builds.
 option(RUDY_WERROR "Treat all compiler warnings as errors (used by CI)" OFF)
@@ -62,6 +64,22 @@ if(RUDY_QUICKJS AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/quickjs.c")
     message(STATUS "QuickJS-NG: enabled (vendored source)")
 else()
     message(WARNING "QuickJS-NG: disabled (RUDY_QUICKJS=OFF or third_party/quickjs/quickjs.c not found)")
+endif()
+
+# Optional in-tree llama.cpp build from third_party/llama.cpp
+option(RUDY_BUILD_LLAMA_CPP "Build bundled llama.cpp from third_party/llama.cpp" OFF)
+if(RUDY_BUILD_LLAMA_CPP AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/llama.cpp/CMakeLists.txt")
+    message(STATUS "llama.cpp: enabled in-tree build from third_party/llama.cpp")
+    set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "Do not build llama.cpp examples" FORCE)
+    set(LLAMA_BUILD_TESTS OFF CACHE BOOL "Do not build llama.cpp tests" FORCE)
+    set(LLAMA_BUILD_SERVER OFF CACHE BOOL "Do not build llama.cpp server" FORCE)
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared llama library" FORCE)
+    add_subdirectory(third_party/llama.cpp EXCLUDE_FROM_ALL)
+    include_directories(third_party/llama.cpp/include)
+else()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/llama.cpp/include")
+        include_directories(third_party/llama.cpp/include)
+    endif()
 endif()
 
 # Core interpreter source files. Used by every executable that needs the VM.

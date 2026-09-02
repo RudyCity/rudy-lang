@@ -163,12 +163,38 @@ static void initLlamaDriver(void) {
     s_llamaChecked = true;
 
 #ifdef _WIN32
-    s_llamaDll = LOAD_LIB("llama.dll");
-    if (!s_llamaDll) s_llamaDll = LOAD_LIB("libllama.dll");
+    const char* winPaths[] = {
+        "llama.dll",
+        "libllama.dll",
+        "third_party/llama.cpp/build/bin/Release/llama.dll",
+        "third_party/llama.cpp/build/Release/llama.dll",
+        "build/Release/llama.dll",
+        "build/bin/Release/llama.dll"
+    };
+    for (size_t i = 0; i < sizeof(winPaths)/sizeof(winPaths[0]); i++) {
+        s_llamaDll = LOAD_LIB(winPaths[i]);
+        if (s_llamaDll) break;
+    }
 #elif defined(__APPLE__)
-    s_llamaDll = LOAD_LIB("libllama.dylib");
+    const char* macPaths[] = {
+        "libllama.dylib",
+        "third_party/llama.cpp/build/libllama.dylib",
+        "build/libllama.dylib"
+    };
+    for (size_t i = 0; i < sizeof(macPaths)/sizeof(macPaths[0]); i++) {
+        s_llamaDll = LOAD_LIB(macPaths[i]);
+        if (s_llamaDll) break;
+    }
 #else
-    s_llamaDll = LOAD_LIB("libllama.so");
+    const char* linuxPaths[] = {
+        "libllama.so",
+        "third_party/llama.cpp/build/libllama.so",
+        "build/libllama.so"
+    };
+    for (size_t i = 0; i < sizeof(linuxPaths)/sizeof(linuxPaths[0]); i++) {
+        s_llamaDll = LOAD_LIB(linuxPaths[i]);
+        if (s_llamaDll) break;
+    }
 #endif
 
     if (s_llamaDll) {
