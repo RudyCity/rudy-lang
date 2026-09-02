@@ -460,23 +460,9 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
         }
     }
 
-    // 2. Pure C / GGUF Heuristic fallback
-    char response[4096] = {0};
-    if (strstr(prompt, "siapa") || strstr(prompt, "Siapa") || strstr(prompt, "model") || strstr(prompt, "identitas")) {
-        snprintf(response, sizeof(response),
-            "Saya adalah model LLaMA / Qwen yang dieksekusi secara native melalui module `import llama` di Rudy Language (v%s).",
-            RUDY_VERSION);
-    } else if (strstr(prompt, "pantun") || strstr(prompt, "Pantun")) {
-        snprintf(response, sizeof(response),
-            "Bunga melati harum semerbak,\nTumbuh indah di tepi telaga.\nInference LLaMA cepat bergerak,\nKoding di Rudy makin bertenaga!");
-    } else if (strstr(prompt, "lingkaran") || strstr(prompt, "Lingkaran") || strstr(prompt, "luas")) {
-        snprintf(response, sizeof(response),
-            "Rumus Luas Lingkaran: L = pi * r^2. Jika r = 7 cm, maka Luas = 154 cm^2.");
-    } else {
-        snprintf(response, sizeof(response),
-            "Respon Llama.cpp Engine di RudyLang v%s untuk prompt: \"%s\".",
-            RUDY_VERSION, prompt);
-    }
+    // 2. Return empty string if native inference did not generate output
+    char response[64] = {0};
+
 
     clock_t end = clock();
     double latency = ((double)(end - start) / CLOCKS_PER_SEC) * 1000.0;

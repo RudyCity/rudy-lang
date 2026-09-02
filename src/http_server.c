@@ -83,8 +83,8 @@ static void handleClientWorker(ClientWorker* w) {
         }
         if (headerLen > 0) {
             int currentBodyLen = w->bytesRead - headerLen;
-            while (currentBodyLen < expectedLen && w->bytesRead < 131071) {
-                int more = recv(w->sock, w->buf + w->bytesRead, 131071 - w->bytesRead, 0);
+            while (currentBodyLen < expectedLen && w->bytesRead < 262143) {
+                int more = recv(w->sock, w->buf + w->bytesRead, 262143 - w->bytesRead, 0);
                 if (more <= 0) break;
                 w->bytesRead += more;
                 w->buf[w->bytesRead] = '\0';
@@ -920,9 +920,9 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         }
 
         /* Read initial data from socket */
-        char* buf = (char*)malloc(131072);
+        char* buf = (char*)malloc(262144);
         if (!buf) { CLOSE_SOCKET(clientSock); continue; }
-        int bytesRead = recv(clientSock, buf, 131071, 0);
+        int bytesRead = recv(clientSock, buf, 262143, 0);
         if (bytesRead <= 0) { free(buf); CLOSE_SOCKET(clientSock); continue; }
 
         /* Build worker and spawn thread — accept loop returns immediately */

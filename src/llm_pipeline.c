@@ -685,23 +685,41 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
         const char* msgPtr = strstr(req->body, "\"messages\"");
         if (msgPtr) {
             const char* cur = msgPtr;
-            while ((cur = strstr(cur, "\"role\"")) != NULL && promptOffset + 2048 < 130000) {
+            while (cur && *cur && promptOffset + 2048 < 130000) {
+                const char* roleKey = strstr(cur, "\"role\"");
+                if (!roleKey) break;
                 char role[32] = "user";
-                extractJsonStringField(cur, "role", role, sizeof(role));
-                const char* contentP = strstr(cur, "\"content\"");
-                if (contentP) {
+                extractJsonStringField(roleKey, "role", role, sizeof(role));
+
+                const char* contentKey = strstr(roleKey, "\"content\"");
+                if (contentKey) {
                     char* msgContent = (char*)malloc(65536);
                     if (msgContent) {
                         msgContent[0] = '\0';
-                        extractJsonStringField(contentP, "content", msgContent, 65535);
-                        if (msgContent[0] != '\0') {
-                            promptOffset += snprintf(formattedPrompt + promptOffset, 131072 - promptOffset,
-                                "<|im_start|>%s\n%s<|im_end|>\n", role, msgContent);
+                        if (extractJsonStringField(contentKey, "content", msgContent, 65535)) {
+                            if (msgContent[0] != '\0') {
+                                promptOffset += snprintf(formattedPrompt + promptOffset, 131072 - promptOffset,
+                                    "<|im_start|>%s\n%s<|im_end|>\n", role, msgContent);
+                            }
                         }
                         free(msgContent);
                     }
+                    // Advance cur past content string closing quote
+                    const char* valStart = strchr(contentKey + 9, '\"');
+                    if (valStart) {
+                        valStart++;
+                        while (*valStart) {
+                            if (*valStart == '\\' && *(valStart + 1)) { valStart += 2; }
+                            else if (*valStart == '\"') { valStart++; break; }
+                            else { valStart++; }
+                        }
+                        cur = valStart;
+                    } else {
+                        cur = contentKey + 10;
+                    }
+                } else {
+                    cur = roleKey + 7;
                 }
-                cur += 7;
             }
         }
 
