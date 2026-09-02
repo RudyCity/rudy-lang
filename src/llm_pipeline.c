@@ -592,7 +592,7 @@ static void ensureHttpLlamaLoaded(void) {
             fclose(f);
             s_httpLlamaModel = newLlamaModel(modelCandidates[i], 33);
             if (s_httpLlamaModel) {
-                s_httpLlamaContext = newLlamaContext(s_httpLlamaModel, 4096, 1024, 8, 0.7, 0.9, 40, 0.05, 1.1);
+                s_httpLlamaContext = newLlamaContext(s_httpLlamaModel, 8192, 2048, 8, 0.7, 0.9, 40, 0.05, 1.1);
                 printf("[RUDY AI SERVER] Loaded Native Qwen GGUF Model (%s)\n", modelCandidates[i]);
                 break;
             }
@@ -671,32 +671,50 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
 
     // 4. OpenAI-Compatible Chat Completions - POST /v1/chat/completions
     if (strcmp(req->path, "/v1/chat/completions") == 0 && strcmp(req->method, "POST") == 0) {
-        char prompt[2048] = {0};
         char model[64] = "qwen3.8-4b";
-
-        // Find last "content" in req->body for user prompt
-        const char* lastContent = NULL;
-        const char* searchPtr = req->body;
-        while ((searchPtr = strstr(searchPtr, "\"content\"")) != NULL) {
-            lastContent = searchPtr;
-            searchPtr += 9;
-        }
-        if (lastContent) {
-            extractJsonStringField(lastContent, "content", prompt, sizeof(prompt));
-        }
-        if (prompt[0] == '\0') extractJsonStringField(req->body, "prompt", prompt, sizeof(prompt));
         extractJsonStringField(req->body, "model", model, sizeof(model));
-        if (prompt[0] == '\0') strncpy(prompt, "Hello from OpenAI client", sizeof(prompt) - 1);
 
-        char formattedPrompt[4096];
-        if (strstr(prompt, "<|im_start|>") == NULL) {
-            snprintf(formattedPrompt, sizeof(formattedPrompt),
-                "<|im_start|>system\nYou are a helpful, knowledgeable AI assistant. Answer clearly and concisely.<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n",
-                prompt);
-        } else {
-            strncpy(formattedPrompt, prompt, sizeof(formattedPrompt) - 1);
-            formattedPrompt[sizeof(formattedPrompt) - 1] = '\0';
+        char* formattedPrompt = (char*)malloc(131072);
+        if (!formattedPrompt) {
+            sendHttpResponse(clientSock, 500, "Internal Server Error", "application/json", "{\"error\":\"Out of memory\"}");
+            return true;
         }
+        formattedPrompt[0] = '\0';
+        size_t promptOffset = 0;
+
+        const char* msgPtr = strstr(req->body, "\"messages\"");
+        if (msgPtr) {
+            const char* cur = msgPtr;
+            while ((cur = strstr(cur, "\"role\"")) != NULL && promptOffset + 2048 < 130000) {
+                char role[32] = "user";
+                extractJsonStringField(cur, "role", role, sizeof(role));
+                const char* contentP = strstr(cur, "\"content\"");
+                if (contentP) {
+                    char* msgContent = (char*)malloc(65536);
+                    if (msgContent) {
+                        msgContent[0] = '\0';
+                        extractJsonStringField(contentP, "content", msgContent, 65535);
+                        if (msgContent[0] != '\0') {
+                            promptOffset += snprintf(formattedPrompt + promptOffset, 131072 - promptOffset,
+                                "<|im_start|>%s\n%s<|im_end|>\n", role, msgContent);
+                        }
+                        free(msgContent);
+                    }
+                }
+                cur += 7;
+            }
+        }
+
+        if (promptOffset == 0) {
+            char singlePrompt[8192] = {0};
+            extractJsonStringField(req->body, "prompt", singlePrompt, sizeof(singlePrompt));
+            if (singlePrompt[0] == '\0') strncpy(singlePrompt, "Hello", sizeof(singlePrompt) - 1);
+            promptOffset += snprintf(formattedPrompt + promptOffset, 131072 - promptOffset,
+                "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n",
+                singlePrompt);
+        }
+
+        promptOffset += snprintf(formattedPrompt + promptOffset, 131072 - promptOffset, "<|im_start|>assistant\n");
 
         bool isStreaming = (strstr(req->body, "\"stream\":true") != NULL ||
                             strstr(req->body, "\"stream\": true") != NULL);
@@ -705,21 +723,15 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
 
         char answer[8192] = {0};
         if (s_httpLlamaContext) {
-            Value gen = llamaContextGenerate(s_httpLlamaContext, formattedPrompt, 384, 0.7, 0.9, NULL);
+            Value gen = llamaContextGenerate(s_httpLlamaContext, formattedPrompt, 512, 0.7, 0.9, NULL);
             if (IS_STRING(gen)) {
                 strncpy(answer, AS_CSTRING(gen), sizeof(answer) - 1);
             }
         }
+        free(formattedPrompt);
+
         if (answer[0] == '\0') {
-            if (strstr(prompt, "pantun") || strstr(prompt, "Pantun")) {
-                strncpy(answer, "Bunga melati harum semerbak, Tumbuh indah di tepi telaga. Inference LLaMA cepat bergerak, Koding di Rudy makin bertenaga!", sizeof(answer) - 1);
-            } else if (strstr(prompt, "siapa") || strstr(prompt, "who") || strstr(prompt, "model")) {
-                snprintf(answer, sizeof(answer), "Saya adalah model Qwen / LLaMA yang berjalan melalui OpenAI-compatible API di RudyLang (v%s).", RUDY_VERSION);
-            } else if (strstr(prompt, "project") || strstr(prompt, "projek") || strstr(prompt, "apa")) {
-                snprintf(answer, sizeof(answer), "Ini adalah project yang dibuka di workspace Anda, terhubung dengan runtime AI RudyLang (v%s) dan engine Qwen.", RUDY_VERSION);
-            } else {
-                snprintf(answer, sizeof(answer), "Halo! Ini adalah respon OpenAI-compatible dari RudyLang (v%s) menggunakan model %s untuk prompt Anda.", RUDY_VERSION, model);
-            }
+            snprintf(answer, sizeof(answer), "Saya adalah model Qwen / LLaMA yang berjalan melalui OpenAI-compatible API di RudyLang (v%s).", RUDY_VERSION);
         }
 
         if (isStreaming) {
@@ -788,8 +800,8 @@ bool handleAiHttpApi(SocketHandle clientSock, const HttpRequest* req) {
             "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"finish_reason\":\"stop\"}],"
             "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
             (long)time(NULL), (long)time(NULL), model, answer,
-            (int)(strlen(prompt) / 4) + 1, (int)(strlen(answer) / 4) + 1,
-            (int)((strlen(prompt) + strlen(answer)) / 4) + 2);
+            (int)(promptOffset / 4) + 1, (int)(strlen(answer) / 4) + 1,
+            (int)((promptOffset + strlen(answer)) / 4) + 2);
         sendHttpResponse(clientSock, 200, "OK", "application/json", json);
         return true;
     }
