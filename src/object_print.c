@@ -233,6 +233,17 @@ void printObject(Value value) {
             printf("<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
             break;
         }
+        case OBJ_LLAMA_MODEL: {
+            ObjLlamaModel* lm = AS_LLAMA_MODEL(value);
+            printf("<LlamaModel path='%s' vocab_size=%lld ctx=%lld layers=%lld>",
+                   lm->path ? lm->path->chars : "", (long long)lm->vocabSize, (long long)lm->contextLength, (long long)lm->layerCount);
+            break;
+        }
+        case OBJ_LLAMA_CONTEXT: {
+            ObjLlamaContext* lc = AS_LLAMA_CONTEXT(value);
+            printf("<LlamaContext ctx_size=%d batch=%d threads=%d>", lc->nCtx, lc->nBatch, lc->nThreads);
+            break;
+        }
     }
 }
 
@@ -487,6 +498,20 @@ char* objectToStringAlloc(Value value) {
             ObjGuiWindow* win = AS_GUI_WINDOW(value);
             char* buffer = (char*)malloc(win->title->length + 64);
             sprintf(buffer, "<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            return buffer;
+        }
+        case OBJ_LLAMA_MODEL: {
+            ObjLlamaModel* lm = AS_LLAMA_MODEL(value);
+            const char* p = lm->path ? lm->path->chars : "";
+            char* buffer = (char*)malloc(strlen(p) + 128);
+            sprintf(buffer, "<LlamaModel path='%s' vocab_size=%lld ctx=%lld layers=%lld>",
+                    p, (long long)lm->vocabSize, (long long)lm->contextLength, (long long)lm->layerCount);
+            return buffer;
+        }
+        case OBJ_LLAMA_CONTEXT: {
+            ObjLlamaContext* lc = AS_LLAMA_CONTEXT(value);
+            char* buffer = (char*)malloc(128);
+            sprintf(buffer, "<LlamaContext ctx_size=%d batch=%d threads=%d>", lc->nCtx, lc->nBatch, lc->nThreads);
             return buffer;
         }
         case OBJ_BOUND_METHOD: {

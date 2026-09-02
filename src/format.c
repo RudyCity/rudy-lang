@@ -133,6 +133,8 @@ static bool isBinaryOp(TokenType t) {
         case TOKEN_STAR_EQUAL: case TOKEN_SLASH_EQUAL:
         case TOKEN_PERCENT_EQUAL:
         case TOKEN_AND: case TOKEN_OR:
+        case TOKEN_IS: case TOKEN_IS_NOT:
+        case TOKEN_IN: case TOKEN_NOT_IN:
         case TOKEN_AT:  /* matrix multiplication */
         case TOKEN_ARROW: /* -> return type annotation */
         case TOKEN_QUESTION_QUESTION: /* ?? null-coalescing */

@@ -529,7 +529,7 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
 
     if (IS_DICT(finalResponse)) {
         for (int i = 0; i < resHeaders->capacity; i++) {
-            if (!IS_NONE(resHeaders->entries[i].key)) {
+            if (resHeaders->entries[i].isOccupied && !resHeaders->entries[i].isTombstone) {
                 dictSet(AS_DICT(finalResponse), resHeaders->entries[i].key, resHeaders->entries[i].value);
             }
         }
@@ -757,7 +757,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
             if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
                 ObjDict* rh = AS_DICT(rhVal);
                 for (int i = 0; i < rh->capacity; i++) {
-                    if (!IS_NONE(rh->entries[i].key)) {
+                    if (rh->entries[i].isOccupied && !rh->entries[i].isTombstone) {
                         dictSet(AS_DICT(res), rh->entries[i].key, rh->entries[i].value);
                     }
                 }
@@ -774,7 +774,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
             if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
                 ObjDict* rh = AS_DICT(rhVal);
                 for (int i = 0; i < rh->capacity; i++) {
-                    if (!IS_NONE(rh->entries[i].key)) {
+                    if (rh->entries[i].isOccupied && !rh->entries[i].isTombstone) {
                         dictSet(AS_DICT(res), rh->entries[i].key, rh->entries[i].value);
                     }
                 }
@@ -791,7 +791,7 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
             if (dictGetByCString(c, "res_headers", &rhVal) && IS_DICT(rhVal)) {
                 ObjDict* rh = AS_DICT(rhVal);
                 for (int i = 0; i < rh->capacity; i++) {
-                    if (!IS_NONE(rh->entries[i].key)) {
+                    if (rh->entries[i].isOccupied && !rh->entries[i].isTombstone) {
                         dictSet(AS_DICT(res), rh->entries[i].key, rh->entries[i].value);
                     }
                 }

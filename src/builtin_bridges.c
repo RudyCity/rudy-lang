@@ -15,6 +15,7 @@
 #include "rudy/onnx_engine.h"
 #include "rudy/hermes_bridge.h"
 #include "rudy/hot_reload.h"
+#include "rudy/llama_engine.h"
 // 21. js module
 static Value jsEvalNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
@@ -889,4 +890,6 @@ void registerBuiltinBridges(void) {
 
     ObjModule* hrMod = getOrCreateModule("hot_reload");
     REG_NAT(hrMod, "run", hotReloadRunNative, -1);
+
+    initLlamaEngineModules();
 }

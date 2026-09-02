@@ -1,0 +1,36 @@
+#ifndef RUDY_LLAMA_ENGINE_H
+#define RUDY_LLAMA_ENGINE_H
+
+#include "rudy/common.h"
+#include "rudy/object.h"
+#include "rudy/value.h"
+
+// Public Constructor / Destructors
+ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers);
+void freeLlamaModel(ObjLlamaModel* model);
+
+ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int nThreads,
+                                 double temp, double topP, int topK, double minP, double repeatPenalty);
+void freeLlamaContext(ObjLlamaContext* ctx);
+
+// Module Initialization
+void initLlamaEngineModules(void);
+
+// Native API functions for 'llama' module
+Value llamaIsAvailableNative(int argc, Value* args);
+Value llamaVersionNative(int argc, Value* args);
+Value llamaLoadNative(int argc, Value* args);
+Value llamaBackendsNative(int argc, Value* args);
+
+// Operations on Model & Context
+Value llamaModelTokenize(ObjLlamaModel* model, const char* text, bool addSpecial);
+Value llamaModelDetokenize(ObjLlamaModel* model, ObjList* tokens);
+Value llamaModelInfo(ObjLlamaModel* model);
+
+Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens);
+Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP);
+Value llamaContextEmbeddings(ObjLlamaContext* ctx, const char* text);
+Value llamaContextStats(ObjLlamaContext* ctx);
+Value llamaContextClearKV(ObjLlamaContext* ctx);
+
+#endif // RUDY_LLAMA_ENGINE_H

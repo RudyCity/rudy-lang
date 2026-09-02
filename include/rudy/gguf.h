@@ -48,6 +48,12 @@ typedef struct ObjGGUFModel {
     size_t weightsSize;
     float* kvCacheK;
     float* kvCacheV;
+    char** vocabStrings;       // actual token strings from GGUF tokenizer
+    size_t vocabStringsCount;  // number of stored vocab strings
+    char** mergeStrings;       // BPE merge rules from GGUF metadata
+    size_t mergeStringsCount;  // number of stored merge rules
+    void*  vocabHash;          // fast string -> id hash table
+    void*  bpeRankHash;        // fast (piece1, piece2) -> rank hash table
 } ObjGGUFModel;
 
 Value ggufLoadNative(int argCount, Value* args);
@@ -58,11 +64,19 @@ Value ggufSupportedQuantsNative(int argCount, Value* args);
 ObjGGUFModel* newGGUFModel(const char* path, uint64_t vocabSize, uint64_t dim, uint64_t layers, uint64_t heads, uint64_t ctx);
 void freeGGUFModel(ObjGGUFModel* model);
 
+int ggufModelTokenize(ObjGGUFModel* model, const char* text, int* outIds, int maxOut);
+int ggufModelDetokenize(ObjGGUFModel* model, const int* ids, int numIds, char* out, int outSize);
+
 void ggufDequantizeQ4_0(const void* src, float* dst, int64_t k);
 void ggufDequantizeQ8_0(const void* src, float* dst, int64_t k);
 float ggufDotProductQ4_0(const void* q4, const float* f32, int64_t k);
 void ggufRMSNorm(const float* x, const float* weight, float* out, int64_t dim, float eps);
 void ggufRoPE(float* q, float* k, int64_t pos, int64_t headDim, int64_t numHeads, float theta);
 void ggufSoftmax(float* x, int64_t n);
+void ggufFlashAttention2(const float* q, const float* kCache, const float* vCache, float* out, int64_t seqLen, int64_t headDim, int64_t numHeads);
+void ggufQuantizeKVCacheFP8(const float* src, uint8_t* dst, int64_t count);
+void ggufDequantizeKVCacheFP8(const uint8_t* src, float* dst, int64_t count);
+float ggufDotProductQ4_0_AVX2(const void* q4, const float* f32, int64_t k);
+char* ggufModelGeneratePureC(ObjGGUFModel* model, const char* prompt, int maxTokens);
 
 #endif // RUDY_GGUF_H

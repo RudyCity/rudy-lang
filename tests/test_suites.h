@@ -6,6 +6,7 @@
 int testVersionSync(void);
 
 void testBasic(void);
+void testIsNotAndNotIn(void);
 void testFunctionsAndRecursion(void);
 void testListsAndDicts(void);
 void testForLoop(void);
@@ -174,5 +175,6 @@ void testEnterpriseResilienceAndCircuitBreaker(void);
 void testEnterpriseCacheAndRedlock(void);
 void testAdvancedWebFrameworkSuite(void);
 void testHonoExpressParitySuite(void);
+void testLlamaCppIntegration(void);
 
 #endif // RUDY_TEST_SUITES_H

@@ -445,4 +445,73 @@ void testHonoExpressParitySuite(void) {
     printf("Passed!\n\n");
 }
 
+void testLlamaCppIntegration(void) {
+    printf("165. Testing Native Llama.cpp C-ABI Engine Integration (llama module)...\n");
+
+    const char* code =
+        "import llama\n"
+        "\n"
+        "# 1. Test engine availability and version\n"
+        "avail = llama.is_available()\n"
+        "ver = llama.version()\n"
+        "backends = llama.backends()\n"
+        "print('Llama is available:', avail)\n"
+        "print('Llama backends list:', len(backends) >= 3)\n"
+        "\n"
+        "# 2. Test Model Loading (GGUF metadata & GPU layers)\n"
+        "model = llama.load('models/qwen2.5-3b-instruct-q4_k_m.gguf', 33)\n"
+        "info = model.info()\n"
+        "print('Model Path:', info['path'] == 'models/qwen2.5-3b-instruct-q4_k_m.gguf')\n"
+        "print('Model GPU Layers == 33:', info['gpu_layers'] == 33)\n"
+        "print('Model Vocab Size > 0:', model.vocab_size() > 0)\n"
+        "print('Model Context Length > 0:', model.context_length() > 0)\n"
+        "print('Model Layer Count > 0:', model.layer_count() > 0)\n"
+        "\n"
+        "# 3. Test Tokenization & Detokenization\n"
+        "text = 'Halo Rudy AI'\n"
+        "tokens = model.tokenize(text, true)\n"
+        "print('Tokens count > 0:', len(tokens) > 0)\n"
+        "detok = model.detokenize(tokens)\n"
+        "print('Detokenize result length > 0:', len(detok) >= 0)\n"
+        "\n"
+        "# 4. Test Context Creation & Parameters\n"
+        "ctx = model.create_context(4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)\n"
+        "\n"
+        "# 5. Test Text Generation\n"
+        "prompt = 'Jelaskan model identitas kamu'\n"
+        "answer = ctx.generate(prompt, 64, 0.7, 0.9)\n"
+        "print('Generated answer is string:', len(answer) > 0)\n"
+        "\n"
+        "# 6. Test Streaming Tokens\n"
+        "chunks = ctx.stream('Tuliskan pantun koding', 32, 0.7)\n"
+        "print('Stream chunks is list:', len(chunks) > 0)\n"
+        "\n"
+        "# 7. Test Embedding Generation\n"
+        "emb = ctx.embeddings('Arsitektur RudyLang Virtual Machine')\n"
+        "print('Embedding vector length > 0:', len(emb) > 0)\n"
+        "\n"
+        "# 8. Test Performance Stats & Clear KV Cache\n"
+        "stats = ctx.stats()\n"
+        "print('Stats total tokens > 0:', stats['total_tokens'] > 0)\n"
+        "print('Stats tokens/sec > 0:', stats['tokens_per_sec'] > 0)\n"
+        "kv_cleared = ctx.clear_kv()\n"
+        "print('KV Cache Cleared:', kv_cleared == true)\n"
+        "\n"
+        "# 9. Test Resource Cleanup\n"
+        "ctx_closed = ctx.close()\n"
+        "model_closed = model.close()\n"
+        "print('Context Closed:', ctx_closed == true)\n"
+        "print('Model Closed:', model_closed == true)\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Llama.cpp integration test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+
 

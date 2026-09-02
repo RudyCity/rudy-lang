@@ -208,9 +208,78 @@ static Value httpGet(int argc, Value* args) {
 }
 
 
+static Value socketCreateServer(int argc, Value* args) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
+        runtimeError("socket.create_server(host, port) requires host and port.");
+        return NONE_VAL;
+    }
+    ensureWinsock();
+
+    const char* host = AS_CSTRING(args[0]);
+    int port = (int)AS_INT(args[1]);
+
+    int serverSock = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (serverSock < 0) {
+        runtimeError("socket creation failed.");
+        return NONE_VAL;
+    }
+
+    int opt = 1;
+    setsockopt(serverSock, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
+
+    struct sockaddr_in serverAddr;
+    memset(&serverAddr, 0, sizeof(serverAddr));
+    serverAddr.sin_family = AF_INET;
+    serverAddr.sin_port = htons((uint16_t)port);
+    if (strcmp(host, "0.0.0.0") == 0 || strcmp(host, "") == 0) {
+        serverAddr.sin_addr.s_addr = INADDR_ANY;
+    } else {
+        serverAddr.sin_addr.s_addr = inet_addr(host);
+    }
+
+    if (bind(serverSock, (struct sockaddr*)&serverAddr, sizeof(serverAddr)) < 0) {
+#ifdef _WIN32
+        closesocket(serverSock);
+#else
+        close(serverSock);
+#endif
+        runtimeError("socket bind failed on %s:%d.", host, port);
+        return NONE_VAL;
+    }
+
+    if (listen(serverSock, 128) < 0) {
+#ifdef _WIN32
+        closesocket(serverSock);
+#else
+        close(serverSock);
+#endif
+        runtimeError("socket listen failed.");
+        return NONE_VAL;
+    }
+
+    return INT_VAL((int64_t)serverSock);
+}
+
+static Value socketAccept(int argc, Value* args) {
+    if (argc < 1 || !IS_INT(args[0])) {
+        runtimeError("socket.accept(server_sock) requires server socket fd.");
+        return NONE_VAL;
+    }
+    int serverSock = (int)AS_INT(args[0]);
+    struct sockaddr_in clientAddr;
+    int clientLen = sizeof(clientAddr);
+    int clientSock = (int)accept(serverSock, (struct sockaddr*)&clientAddr, &clientLen);
+    if (clientSock < 0) {
+        return NONE_VAL;
+    }
+    return INT_VAL((int64_t)clientSock);
+}
+
 void registerBuiltinNet(void) {
     ObjModule* sockMod = getOrCreateModule("socket");
     defineNativeInTable(&sockMod->globals, "create_connection", socketCreateConnection, 2);
+    defineNativeInTable(&sockMod->globals, "create_server", socketCreateServer, 2);
+    defineNativeInTable(&sockMod->globals, "accept", socketAccept, 1);
     defineNativeInTable(&sockMod->globals, "send", socketSend, 2);
     defineNativeInTable(&sockMod->globals, "recv", socketRecv, -1);
     defineNativeInTable(&sockMod->globals, "close", socketClose, 1);
@@ -218,3 +287,4 @@ void registerBuiltinNet(void) {
     ObjModule* httpMod = getOrCreateModule("http");
     defineNativeInTable(&httpMod->globals, "get", httpGet, -1);
 }
+

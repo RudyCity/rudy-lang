@@ -657,6 +657,54 @@ void testGenerationalGc(void) {
     printf("Passed!\n\n");
 }
 
+void testIsNotAndNotIn(void) {
+    printf("Running 'is not' and 'not in' operators test...\n");
+    const char* code =
+        "ssm = 'SSM'\n"
+        "typ = '?'\n"
+        "if ssm is not None:\n"
+        "    typ = 'SSM'\n"
+        "if typ != 'SSM': raise 'FAIL: ssm is not None did not evaluate to true'\n"
+        "\n"
+        "ssm2 = None\n"
+        "typ2 = '?'\n"
+        "if ssm2 is not None:\n"
+        "    typ2 = 'NOT_NONE'\n"
+        "else:\n"
+        "    typ2 = 'IS_NONE'\n"
+        "if typ2 != 'IS_NONE': raise 'FAIL: None is not None evaluated to true'\n"
+        "\n"
+        "if not (10 is not 20): raise 'FAIL: 10 is not 20'\n"
+        "if 10 is not 10: raise 'FAIL: 10 is not 10'\n"
+        "if not (None is None): raise 'FAIL: None is None'\n"
+        "if None is not None: raise 'FAIL: None is not None'\n"
+        "if not ('abc' is 'abc'): raise 'FAIL: abc is abc'\n"
+        "if not ('abc' is not 'xyz'): raise 'FAIL: abc is not xyz'\n"
+        "\n"
+        "items = [1, 2, 3]\n"
+        "if not (4 not in items): raise 'FAIL: 4 not in items'\n"
+        "if 2 not in items: raise 'FAIL: 2 not in items'\n"
+        "if not (2 in items): raise 'FAIL: 2 in items'\n"
+        "if 5 in items: raise 'FAIL: 5 in items'\n"
+        "\n"
+        "found = True\n"
+        "if 99 not in items:\n"
+        "    found = False\n"
+        "if found != False: raise 'FAIL: 99 not in items branch'\n"
+        "\n"
+        "if not (5 not in items): raise 'FAIL: not (5 not in items)'\n"
+        "if not (not 1 == 2): raise 'FAIL: not 1 == 2'\n"
+        "print('is not and not in operators verified successfully!')\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("testIsNotAndNotIn failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
 /* Regression test for C-1: GC write barrier (remembered set).
  * Verifies that a young Value stored into an old container is
  * preserved across a minor GC. Without the barrier, the young

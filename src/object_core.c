@@ -372,7 +372,13 @@ bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
             index = (index + 1) & (dict->capacity - 1);
         }
     }
-    return dictSet(dict, OBJ_VAL(copyString(strKey, (int)strlen(strKey))), value);
+    push(value);
+    ObjString* k = copyString(strKey, (int)strlen(strKey));
+    push(OBJ_VAL(k));
+    bool res = dictSet(dict, OBJ_VAL(k), value);
+    pop();
+    pop();
+    return res;
 }
 
 bool dictDelete(ObjDict* dict, Value key) {

@@ -14,7 +14,7 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         return callConcurrencyMethod(receiver, methodName, argCount, args, outResult);
     }
     if (IS_DATAFRAME(receiver) || IS_FLUTTER_ENGINE(receiver) || IS_WEBSOCKET_SERVER(receiver) ||
-        IS_GUI_WINDOW(receiver) || IS_GGUF_MODEL(receiver)) {
+        IS_GUI_WINDOW(receiver) || IS_GGUF_MODEL(receiver) || IS_LLAMA_MODEL(receiver) || IS_LLAMA_CONTEXT(receiver)) {
         return callExtraMethods(receiver, methodName, argCount, args, outResult);
     }
     if (IS_GENERATOR(receiver)) {

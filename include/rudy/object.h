@@ -39,7 +39,9 @@ typedef enum {
     OBJ_FLUTTER_ENGINE,
     OBJ_WEBSOCKET_SERVER,
     OBJ_GUI_WINDOW,
-    OBJ_GGUF_MODEL
+    OBJ_GGUF_MODEL,
+    OBJ_LLAMA_MODEL,
+    OBJ_LLAMA_CONTEXT
 } ObjType;
 
 struct Obj {
@@ -485,6 +487,41 @@ typedef struct {
     ValueArray drawCommands;
 } ObjGuiWindow;
 
+typedef struct ObjLlamaModel {
+    Obj obj;
+    ObjString* path;
+    int nGpuLayers;
+    int64_t vocabSize;
+    int64_t contextLength;
+    int64_t embeddingLength;
+    int64_t layerCount;
+    int64_t headCount;
+    void* nativeModel;
+    void* nativeVocab;
+    bool isClosed;
+    ObjList* vocabulary;
+    void* fallbackModel;
+} ObjLlamaModel;
+
+typedef struct ObjLlamaContext {
+    Obj obj;
+    ObjLlamaModel* model;
+    int nCtx;
+    int nBatch;
+    int nThreads;
+    double temperature;
+    double topP;
+    int topK;
+    double minP;
+    double repeatPenalty;
+    void* nativeContext;
+    void* nativeSampler;
+    bool isClosed;
+    int totalTokensGenerated;
+    double lastEvalLatencyMs;
+    double lastSampleLatencyMs;
+} ObjLlamaContext;
+
 #define IS_ACTOR(value)            isObjType(value, OBJ_ACTOR)
 #define AS_ACTOR(value)            ((ObjActor*)AS_OBJ(value))
 #define IS_TASK(value)             isObjType(value, OBJ_TASK)
@@ -511,6 +548,10 @@ typedef struct {
 #define AS_WEBSOCKET_SERVER(value) ((ObjWebSocketServer*)AS_OBJ(value))
 #define IS_GUI_WINDOW(value)       isObjType(value, OBJ_GUI_WINDOW)
 #define AS_GUI_WINDOW(value)       ((ObjGuiWindow*)AS_OBJ(value))
+#define IS_LLAMA_MODEL(value)      isObjType(value, OBJ_LLAMA_MODEL)
+#define AS_LLAMA_MODEL(value)      ((ObjLlamaModel*)AS_OBJ(value))
+#define IS_LLAMA_CONTEXT(value)    isObjType(value, OBJ_LLAMA_CONTEXT)
+#define AS_LLAMA_CONTEXT(value)    ((ObjLlamaContext*)AS_OBJ(value))
 
 ObjSqliteDb* newSqliteDb(const char* path);
 ObjThread* newThread(Value target, Value args);

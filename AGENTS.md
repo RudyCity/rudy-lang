@@ -6,7 +6,7 @@ This document establishes the mandatory architectural standards, engineering bes
 
 ## 📚 0. Rudy Skills (auto-loadable references)
 
-Seven specialized skills cover Rudy from end to end. Load them with
+Eight specialized skills cover Rudy from end to end. Load them with
 `get_skills(query)` (or `use_skill(name)`) before writing or
 reviewing Rudy code. Each skill's `description:` field tells the
 agent system when to route to it.
@@ -105,9 +105,60 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
 - Provide informative runtime error messages that pinpoint line numbers, file names, and stack traces.
 - **Strict 1,000-Line Limit (with Constants Exception)**: Keep all source and header files below 1,000 lines of code to maximize readability, maintainability, and clean architecture. Files containing purely static constants, lookup tables, or large constant datasets are exempt.
 
+### E. Shell & Build Environment Standards
+- **PowerShell Command Chaining**: Always use semicolon (`;`) instead of `&&` when separating or chaining commands in Windows PowerShell environments.
+- **Standard CMake Configurations & Build Commands**:
+  - **Full Release Build**:
+    ```powershell
+    cmake -B build ; cmake --build build --config Release
+    ```
+  - **Build & Run Full Test Suite (165 test suites)**:
+    ```powershell
+    cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
+    ```
+  - **Fast Version Consistency Guard Target**:
+    ```powershell
+    cmake --build build --target rudy_version_check --config Release ; .\build\Release\rudy_version_check.exe
+    ```
+  - **Debug Build (with Full Assertions & Symbols)**:
+    ```powershell
+    cmake -B build-debug -DCMAKE_BUILD_TYPE=Debug ; cmake --build build-debug --config Debug
+    ```
+  - **CI Strict Build (Warnings as Errors)**:
+    ```powershell
+    cmake -B build -DRUDY_WERROR=ON ; cmake --build build --config Release
+    ```
+  - **Benchmark Suite Build & Run**:
+    ```powershell
+    cmake -B build -DRUDY_BUILD_BENCH=ON ; cmake --build build --config Release ; .\build\Release\rudy_bench_runner.exe
+    ```
+  - **Clean Build Directory**:
+    ```powershell
+    cmake --build build --target clean ; if (Test-Path build) { Remove-Item -Recurse -Force build }
+    ```
+
 ---
 
-## 🔄 2. Mandatory Workflow for EVERY Code Change
+## 🧰 2. Rudy CLI Tooling Reference
+
+Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational modes:
+
+| Command / Flag | Purpose | Example Invocations |
+|---|---|---|
+| `rudy <file.rdy>` / `rudy run <file.rdy>` | Run script or project entrypoint | `.\build\Release\rudy.exe examples\01_hello.rdy` |
+| `rudy build <file.rdy> -o <bin>` | Standalone AOT binary bundler | `.\build\Release\rudy.exe build app.rdy -o dist/app.exe` |
+| `rudy transpile <file.rdy>` | Transpile Rudy code to portable ANSI C11 | `.\build\Release\rudy.exe transpile main.rdy -o main.c` |
+| `rudy format <file.rdy>` | Format Rudy source code cleanly | `.\build\Release\rudy.exe format src/` |
+| `rudy repl` | Interactive REPL with autocompletion | `.\build\Release\rudy.exe repl` |
+| `rudy pkg <install\|init\|publish>` | PubGrub dependency & package manager | `.\build\Release\rudy.exe pkg install express` |
+| `rudy --profile <file.rdy>` | VM opcode & memory performance profiling | `.\build\Release\rudy.exe --profile bench.rdy` |
+| `rudy --debug <file.rdy>` / `rdb` | Interactive step debugger | `.\build\Release\rudy.exe --debug script.rdy` |
+| `rudy lsp` | Language Server Protocol daemon for IDEs | `.\build\Release\rudy.exe lsp` |
+| `rudy edge <init\|dev\|deploy>` | Cloudflare Workers & Serverless Edge runtime | `.\build\Release\rudy.exe edge dev` |
+
+---
+
+## 🔄 3. Mandatory Workflow for EVERY Code Change
 
 Whenever an agent or contributor makes ANY modification (adding a feature, fixing a bug, refactoring, or optimizing), the following sequence of steps **MUST ALWAYS** be executed:
 
@@ -121,14 +172,18 @@ graph TD
 ```
 
 ### Step 1: Implement Code
-Follow best practices, maintain modular separation in `src/` and `include/rudy/`.
+Follow best practices, maintain modular separation in `src/` and `include/rudy/`. Ensure all new and modified source files respect the strict **1,000 LOC ceiling**.
 
 ### Step 2: Build & Automated Verification
-Rebuild the project and execute all unit tests and example scripts:
+Rebuild the project and execute all unit tests (165 suites) and example scripts:
 ```powershell
 cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
 ```
-Ensure all examples run without regressions:
+Verify the single-source-of-truth version consistency guard:
+```powershell
+cmake --build build --target rudy_version_check --config Release ; .\build\Release\rudy_version_check.exe
+```
+Ensure example scripts run without regressions:
 ```powershell
 .\build\Release\rudy.exe examples\01_hello.rdy
 .\build\Release\rudy.exe examples\02_control_flow.rdy
@@ -172,14 +227,17 @@ git add -A ; git commit -m "feat(compiler): add list comprehension support v1.1.
 
 ---
 
-## 🛡️ 3. Rules & Quality Checklist for Agents
+## 🛡️ 4. Rules & Quality Checklist for Agents
 
 Before completing any task, verify:
-- [ ] No unhandled compiler warnings.
+- [ ] No unhandled compiler warnings (`/W4` on MSVC, `-Wall -Wextra -pedantic` on GCC/Clang).
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
-- [ ] All test cases in `tests/test_runner.c` pass.
-- [ ] All example files in `examples/` execute properly.
-- [ ] Version number in `include/rudy/common.h` was updated.
+- [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
+- [ ] All GC write barriers (`gcWriteBarrier()`) are invoked when mutating heap object references.
+- [ ] All 165 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
+- [ ] Single source of truth version guard passes (`.\build\Release\rudy_version_check.exe`).
+- [ ] Example files in `examples/` execute properly.
+- [ ] Version number in `include/rudy/common.h` was updated according to SemVer.
 - [ ] `CHANGELOG.md` reflects all changes accurately.
 - [ ] `README.md` is updated if syntax or CLI options changed.
-- [ ] Git commit has been made with a clear, descriptive message.
+- [ ] Git commit has been made with a clear, descriptive conventional commit message.

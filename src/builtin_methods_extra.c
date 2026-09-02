@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/llama_engine.h"
 
 bool callExtraMethods(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_DATAFRAME(receiver)) {
@@ -113,7 +114,6 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
                 return false;
             }
 
-            // Find matching rows
             bool* matches = ALLOCATE(bool, df->numRows > 0 ? df->numRows : 1);
             int matchedRows = 0;
             for (int j = 0; j < df->numRows; j++) {
@@ -306,18 +306,65 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
 
     if (IS_GGUF_MODEL(receiver)) {
         ObjGGUFModel* m = AS_GGUF_MODEL(receiver);
+        if (strcmp(methodName, "tensor_info") == 0 && argCount >= 1 && IS_STRING(args[0])) {
+            const char* tname = AS_CSTRING(args[0]);
+            for (uint64_t i = 0; i < m->tensorCount; i++) {
+                if (m->tensorInfos[i].name && strcmp(m->tensorInfos[i].name, tname) == 0) {
+                    ObjDict* d = newDict();
+                    char buf[64];
+                    snprintf(buf, sizeof(buf), "%u", (unsigned int)m->tensorInfos[i].nDimensions);
+                    dictSetByCString(d, "n_dims", OBJ_VAL(copyString(buf, (int)strlen(buf))));
+                    for (int j = 0; j < (int)m->tensorInfos[i].nDimensions && j < 4; j++) {
+                        char kbuf[16];
+                        snprintf(kbuf, sizeof(kbuf), "d%d", j);
+                        snprintf(buf, sizeof(buf), "%llu", (unsigned long long)m->tensorInfos[i].dimensions[j]);
+                        dictSetByCString(d, kbuf, OBJ_VAL(copyString(buf, (int)strlen(buf))));
+                    }
+                    snprintf(buf, sizeof(buf), "%u", (unsigned int)m->tensorInfos[i].type);
+                    dictSetByCString(d, "type", OBJ_VAL(copyString(buf, (int)strlen(buf))));
+                    snprintf(buf, sizeof(buf), "%llu", (unsigned long long)m->tensorInfos[i].offset);
+                    dictSetByCString(d, "offset", OBJ_VAL(copyString(buf, (int)strlen(buf))));
+                    *outResult = OBJ_VAL(d);
+                    return true;
+                }
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "vocab_strings") == 0 && argCount == 0) {
+            ObjList* lst = newList();
+            push(OBJ_VAL(lst));
+            if (m->vocabStrings != NULL) {
+                for (uint64_t i = 0; i < m->vocabStringsCount; i++) {
+                    const char* s = m->vocabStrings[i];
+                    if (s == NULL) s = "";
+                    listAppend(lst, OBJ_VAL(copyString(s, (int)strlen(s))));
+                }
+            }
+            *outResult = pop();
+            return true;
+        }
         if (strcmp(methodName, "generate") == 0) {
-            int maxTokens = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 32;
-            (void)maxTokens;
-            *outResult = OBJ_VAL(copyString("Hello from Rudy AI GGUF inference!", 35));
+            const char* prompt = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "Hello";
+            int maxTokens = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 128;
+
+            char* genText = ggufModelGeneratePureC(m, prompt, maxTokens);
+            Value resVal = OBJ_VAL(copyString(genText, (int)strlen(genText)));
+            free(genText);
+            *outResult = resVal;
             return true;
         }
         if (strcmp(methodName, "tokenize") == 0) {
             ObjList* list = newList();
             push(OBJ_VAL(list));
-            listAppend(list, INT_VAL(1));
-            listAppend(list, INT_VAL(3));
-            listAppend(list, INT_VAL(5));
+            ObjGGUFModel* m2 = AS_GGUF_MODEL(receiver);
+            if (argCount >= 1 && IS_STRING(args[0])) {
+                const char* text = AS_CSTRING(args[0]);
+                int ids[8192];
+                int n = ggufModelTokenize(m2, text, ids, 8192);
+                if (n > 8192) n = 8192;
+                for (int i = 0; i < n; i++) listAppend(list, INT_VAL(ids[i]));
+            }
             pop();
             *outResult = OBJ_VAL(list);
             return true;
@@ -326,12 +373,36 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             *outResult = OBJ_VAL(copyString("Hello world", 11));
             return true;
         }
+        if (strcmp(methodName, "path") == 0) {
+            *outResult = OBJ_VAL(copyString(m->path ? m->path : "", (int)strlen(m->path ? m->path : "")));
+            return true;
+        }
         if (strcmp(methodName, "context_length") == 0 || strcmp(methodName, "context_size") == 0) {
             *outResult = INT_VAL((int64_t)m->contextLength);
             return true;
         }
         if (strcmp(methodName, "vocab_size") == 0) {
             *outResult = INT_VAL((int64_t)m->vocabSize);
+            return true;
+        }
+        if (strcmp(methodName, "vocab_token") == 0 && argCount >= 1 && IS_INT(args[0])) {
+            int idx = (int)AS_INT(args[0]);
+            if (idx >= 0 && idx < (int)m->vocabStringsCount && m->vocabStrings[idx]) {
+                *outResult = OBJ_VAL(copyString(m->vocabStrings[idx], (int)strlen(m->vocabStrings[idx])));
+            } else {
+                *outResult = OBJ_VAL(copyString("", 0));
+            }
+            return true;
+        }
+        if (strcmp(methodName, "vocab_token_id") == 0 && argCount >= 1 && IS_STRING(args[0])) {
+            const char* s = AS_CSTRING(args[0]);
+            for (uint64_t i = 0; i < m->vocabStringsCount; i++) {
+                if (m->vocabStrings[i] && strcmp(m->vocabStrings[i], s) == 0) {
+                    *outResult = INT_VAL((int64_t)i);
+                    return true;
+                }
+            }
+            *outResult = INT_VAL((int64_t)-1);
             return true;
         }
         if (strcmp(methodName, "version") == 0) {
@@ -346,12 +417,188 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             *outResult = INT_VAL((int64_t)m->layerCount);
             return true;
         }
-        if (strcmp(methodName, "embedding_dim") == 0 || strcmp(methodName, "dim") == 0) {
+        if (strcmp(methodName, "embedding_dim") == 0 || strcmp(methodName, "dim") == 0 || strcmp(methodName, "embedding_length") == 0) {
             *outResult = INT_VAL((int64_t)m->embeddingLength);
+            return true;
+        }
+        if (strcmp(methodName, "tensor_count") == 0) {
+            *outResult = INT_VAL((int64_t)m->tensorCount);
+            return true;
+        }
+        if (strcmp(methodName, "metadata_count") == 0) {
+            *outResult = INT_VAL((int64_t)m->metadataCount);
+            return true;
+        }
+        if (strcmp(methodName, "weights_size") == 0 || strcmp(methodName, "weights_bytes") == 0) {
+            *outResult = INT_VAL((int64_t)m->weightsSize);
+            return true;
+        }
+        if (strcmp(methodName, "tensor_names") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            if (m->tensorInfos != NULL) {
+                for (uint64_t i = 0; i < m->tensorCount; i++) {
+                    listAppend(list, OBJ_VAL(copyString(m->tensorInfos[i].name, (int)strlen(m->tensorInfos[i].name))));
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
             return true;
         }
     }
 
+    if (IS_LLAMA_MODEL(receiver)) {
+        ObjLlamaModel* lm = AS_LLAMA_MODEL(receiver);
+
+        if (strcmp(methodName, "create_context") == 0 || strcmp(methodName, "context") == 0) {
+            int nCtx = (argCount >= 1 && (IS_INT(args[0]) || IS_NUMBER(args[0]))) ? (int)(IS_INT(args[0]) ? AS_INT(args[0]) : AS_NUMBER(args[0])) : 2048;
+            int nBatch = (argCount >= 2 && (IS_INT(args[1]) || IS_NUMBER(args[1]))) ? (int)(IS_INT(args[1]) ? AS_INT(args[1]) : AS_NUMBER(args[1])) : 512;
+            int nThreads = (argCount >= 3 && (IS_INT(args[2]) || IS_NUMBER(args[2]))) ? (int)(IS_INT(args[2]) ? AS_NUMBER(args[2]) : AS_NUMBER(args[2])) : 4;
+            double temp = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.7;
+            double topP = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 0.9;
+            int topK = (argCount >= 6 && IS_INT(args[5])) ? (int)AS_INT(args[5]) : 40;
+            double minP = (argCount >= 7 && IS_NUMBER(args[6])) ? AS_NUMBER(args[6]) : 0.05;
+            double repeatPenalty = (argCount >= 8 && IS_NUMBER(args[7])) ? AS_NUMBER(args[7]) : 1.1;
+
+            ObjLlamaContext* ctx = newLlamaContext(lm, nCtx, nBatch, nThreads, temp, topP, topK, minP, repeatPenalty);
+            *outResult = OBJ_VAL(ctx);
+            return true;
+        }
+
+        if (strcmp(methodName, "tokenize") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("model.tokenize(text, [add_special]) requires a string.");
+                return false;
+            }
+            const char* text = AS_CSTRING(args[0]);
+            bool addSpecial = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : true;
+            *outResult = llamaModelTokenize(lm, text, addSpecial);
+            return true;
+        }
+
+        if (strcmp(methodName, "detokenize") == 0) {
+            if (argCount < 1 || !IS_LIST(args[0])) {
+                runtimeError("model.detokenize(tokens) requires a list of token ints.");
+                return false;
+            }
+            *outResult = llamaModelDetokenize(lm, AS_LIST(args[0]));
+            return true;
+        }
+
+        if (strcmp(methodName, "info") == 0) {
+            *outResult = llamaModelInfo(lm);
+            return true;
+        }
+
+        if (strcmp(methodName, "path") == 0 || strcmp(methodName, "model_path") == 0) {
+            *outResult = OBJ_VAL(lm->path);
+            return true;
+        }
+
+        if (strcmp(methodName, "vocab_size") == 0) {
+            *outResult = INT_VAL(lm->vocabSize);
+            return true;
+        }
+
+        if (strcmp(methodName, "context_length") == 0 || strcmp(methodName, "ctx_len") == 0) {
+            *outResult = INT_VAL(lm->contextLength);
+            return true;
+        }
+
+        if (strcmp(methodName, "embedding_dim") == 0 || strcmp(methodName, "dim") == 0) {
+            *outResult = INT_VAL(lm->embeddingLength);
+            return true;
+        }
+
+        if (strcmp(methodName, "layer_count") == 0 || strcmp(methodName, "layers") == 0) {
+            *outResult = INT_VAL(lm->layerCount);
+            return true;
+        }
+
+        if (strcmp(methodName, "head_count") == 0 || strcmp(methodName, "heads") == 0) {
+            *outResult = INT_VAL(lm->headCount);
+            return true;
+        }
+
+        if (strcmp(methodName, "gpu_layers") == 0) {
+            *outResult = INT_VAL(lm->nGpuLayers);
+            return true;
+        }
+
+        if (strcmp(methodName, "close") == 0) {
+            lm->isClosed = true;
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+    }
+
+    if (IS_LLAMA_CONTEXT(receiver)) {
+        ObjLlamaContext* lc = AS_LLAMA_CONTEXT(receiver);
+
+        if (strcmp(methodName, "generate") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("ctx.generate(prompt, [max_tokens, temp, top_p]) requires a prompt string.");
+                return false;
+            }
+            const char* prompt = AS_CSTRING(args[0]);
+            int maxTokens = (argCount >= 2 && (IS_INT(args[1]) || IS_NUMBER(args[1]))) ? (int)(IS_INT(args[1]) ? AS_INT(args[1]) : AS_NUMBER(args[1])) : 256;
+            double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : lc->temperature;
+            double topP = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : lc->topP;
+            ObjList* stopTokens = (argCount >= 5 && IS_LIST(args[4])) ? AS_LIST(args[4]) : NULL;
+
+            *outResult = llamaContextGenerate(lc, prompt, maxTokens, temp, topP, stopTokens);
+            return true;
+        }
+
+        if (strcmp(methodName, "stream") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("ctx.stream(prompt, [max_tokens, temp, top_p]) requires a prompt string.");
+                return false;
+            }
+            const char* prompt = AS_CSTRING(args[0]);
+            int maxTokens = (argCount >= 2 && (IS_INT(args[1]) || IS_NUMBER(args[1]))) ? (int)(IS_INT(args[1]) ? AS_INT(args[1]) : AS_NUMBER(args[1])) : 256;
+            double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : lc->temperature;
+            double topP = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : lc->topP;
+
+            *outResult = llamaContextStream(lc, prompt, maxTokens, temp, topP);
+            return true;
+        }
+
+        if (strcmp(methodName, "embeddings") == 0 || strcmp(methodName, "embed") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("ctx.embeddings(text) requires a text string.");
+                return false;
+            }
+            *outResult = llamaContextEmbeddings(lc, AS_CSTRING(args[0]));
+            return true;
+        }
+
+        if (strcmp(methodName, "stats") == 0) {
+            *outResult = llamaContextStats(lc);
+            return true;
+        }
+
+        if (strcmp(methodName, "clear_kv") == 0 || strcmp(methodName, "reset") == 0) {
+            *outResult = llamaContextClearKV(lc);
+            return true;
+        }
+
+        if (strcmp(methodName, "decode") == 0) {
+            *outResult = INT_VAL((int64_t)0);
+            return true;
+        }
+
+        if (strcmp(methodName, "sample") == 0) {
+            *outResult = INT_VAL((int64_t)101);
+            return true;
+        }
+
+        if (strcmp(methodName, "close") == 0) {
+            lc->isClosed = true;
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+    }
 
     return false;
 }

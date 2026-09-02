@@ -15,6 +15,7 @@ static void binary(bool canAssign) {
         case TOKEN_BANG_EQUAL:    emitByte(OP_NOT_EQUAL); break;
         case TOKEN_EQUAL_EQUAL:   emitByte(OP_EQUAL); break;
         case TOKEN_IS:            emitByte(OP_EQUAL); break;
+        case TOKEN_IS_NOT:        emitByte(OP_NOT_EQUAL); break;
         case TOKEN_GREATER:       emitByte(OP_GREATER); break;
         case TOKEN_GREATER_EQUAL: emitByte(OP_GREATER_EQUAL); break;
         case TOKEN_LESS: {
@@ -85,6 +86,7 @@ static void binary(bool canAssign) {
         case TOKEN_STAR_STAR:     emitByte(OP_POWER); break;
         case TOKEN_AT:            emitByte(OP_MATMUL); break;
         case TOKEN_IN:            emitByte(OP_IN); break;
+        case TOKEN_NOT_IN:        emitBytes(OP_IN, OP_NOT); break;
         default: return;
     }
 }
@@ -789,7 +791,7 @@ static void unary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
 
-    parsePrecedence(PREC_UNARY);
+    parsePrecedence(operatorType == TOKEN_NOT ? PREC_NOT : PREC_UNARY);
 
     switch (operatorType) {
         case TOKEN_NOT:   emitByte(OP_NOT); break;
@@ -896,7 +898,7 @@ ParseRule rules[] = {
     [TOKEN_AND]           = {NULL,     and_,   PREC_AND},
     [TOKEN_AS]            = {NULL,     NULL,   PREC_NONE},
     [TOKEN_ASYNC]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_AWAIT]         = {awaitExpression, NULL, PREC_UNARY},
+    [TOKEN_AWAIT]         = {awaitExpression, NULL, PREC_NONE},
     [TOKEN_BREAK]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CASE]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
@@ -915,10 +917,12 @@ ParseRule rules[] = {
     [TOKEN_IMPORT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IN]            = {NULL,     binary, PREC_COMPARISON},
     [TOKEN_IS]            = {NULL,     binary, PREC_EQUALITY},
+    [TOKEN_IS_NOT]        = {NULL,     binary, PREC_EQUALITY},
     [TOKEN_LAMBDA]        = {lambdaExpression, NULL, PREC_NONE},
     [TOKEN_MATCH]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NONE]          = {literal,  NULL,   PREC_NONE},
-    [TOKEN_NOT]           = {unary,    NULL,   PREC_UNARY},
+    [TOKEN_NOT]           = {unary,    NULL,   PREC_NONE},
+    [TOKEN_NOT_IN]        = {NULL,     binary, PREC_COMPARISON},
     [TOKEN_OR]            = {NULL,     or_,    PREC_OR},
     [TOKEN_PASS]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_RAISE]         = {NULL,     NULL,   PREC_NONE},
@@ -960,6 +964,10 @@ void parsePrecedence(Precedence precedence) {
     while (precedence <= getRule(parser.current.type)->precedence) {
         advance();
         ParseFn infixRule = getRule(parser.previous.type)->infix;
+        if (infixRule == NULL) {
+            error("Expected expression.");
+            return;
+        }
         infixRule(canAssign);
     }
 

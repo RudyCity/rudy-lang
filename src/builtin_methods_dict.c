@@ -11,7 +11,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
         ObjDict* dict = AS_DICT(receiver);
 
         Value tVal;
-        if (dictGetByCString(dict, "_type", &tVal) && IS_STRING(tVal)) {
+        if ((dictGetByCString(dict, "_type", &tVal) || dictGetByCString(dict, "type", &tVal)) && IS_STRING(tVal)) {
             const char* typeStr = AS_CSTRING(tVal);
             if (strcmp(typeStr, "WebApp") == 0) {
                 if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
@@ -48,6 +48,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             } else if (strcmp(typeStr, "EdgeBrowser") == 0) {
                 if (edgeBrowserDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
+        }
+
+        if (dictGetByCString(dict, "routes", &tVal)) {
+            if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
         }
 
         if (dictGet(dict, OBJ_VAL(copyString("type", 4)), &tVal) && IS_STRING(tVal)) {

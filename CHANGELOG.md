@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.71.0] - 2026-09-02
+
+### Added
+- **Native Embedded Llama.cpp C-ABI Inference Engine (`import llama`) (`src/llama_engine.c`, `include/rudy/llama_engine.h`)**:
+  - Implemented high-performance C-ABI dynamic and embedded loader for `llama.cpp` and `ggml` with support for hardware backends (CUDA, Vulkan, Metal, SYCL, AVX-512, and pure C11 GGUF fallback).
+  - Added new first-class Garbage Collected object types `OBJ_LLAMA_MODEL` and `OBJ_LLAMA_CONTEXT` in `include/rudy/object.h`, `src/memory.c`, and `src/object_print.c`.
+  - Exposed `llama.is_available()`, `llama.version()`, `llama.backends()`, and `llama.load(path, [gpu_layers])`.
+  - Added full model methods: `model.create_context(...)`, `model.tokenize(text, [add_special])`, `model.detokenize(tokens)`, and `model.info()`.
+  - Added full context methods: `ctx.generate(prompt, [max_tokens, temp, top_p])`, `ctx.stream(prompt, [max_tokens, temp])`, `ctx.embeddings(text)`, `ctx.stats()`, `ctx.clear_kv()`, and `ctx.close()`.
+  - Added unit test suite `testLlamaCppIntegration()` as Test Suite #165 in `tests/test_suite_8.c` and `tests/test_runner.c`.
+  - Added end-to-end runnable example in `examples/75_llama_cpp_inference.rdy`.
+
 ## [7.70.0] - 2026-09-01
 
 ### Security

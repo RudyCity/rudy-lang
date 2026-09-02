@@ -2,6 +2,7 @@
 #include "rudy/compiler.h"
 #include "rudy/gpu.h"
 #include "rudy/gguf.h"
+#include "rudy/llama_engine.h"
 #include "rudy/table.h"
 #include "rudy/vm.h"
 
@@ -166,6 +167,17 @@ static void blackenObject(Obj* object) {
         case OBJ_GGUF_MODEL: {
             ObjGGUFModel* model = (ObjGGUFModel*)object;
             if (model->vocabulary != NULL) markObject((Obj*)model->vocabulary);
+            break;
+        }
+        case OBJ_LLAMA_MODEL: {
+            ObjLlamaModel* lm = (ObjLlamaModel*)object;
+            if (lm->path != NULL) markObject((Obj*)lm->path);
+            if (lm->vocabulary != NULL) markObject((Obj*)lm->vocabulary);
+            break;
+        }
+        case OBJ_LLAMA_CONTEXT: {
+            ObjLlamaContext* lc = (ObjLlamaContext*)object;
+            if (lc->model != NULL) markObject((Obj*)lc->model);
             break;
         }
         case OBJ_GENERATOR: {
@@ -553,6 +565,14 @@ static void freeObject(Obj* object) {
         }
         case OBJ_GGUF_MODEL: {
             freeGGUFModel((ObjGGUFModel*)object);
+            break;
+        }
+        case OBJ_LLAMA_MODEL: {
+            freeLlamaModel((ObjLlamaModel*)object);
+            break;
+        }
+        case OBJ_LLAMA_CONTEXT: {
+            freeLlamaContext((ObjLlamaContext*)object);
             break;
         }
     }

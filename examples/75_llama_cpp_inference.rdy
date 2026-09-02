@@ -1,0 +1,73 @@
+# ==============================================================================
+# RudyLang v7.71.0 — Native Embedded Llama.cpp Inference Engine
+# ==============================================================================
+# Demonstrates:
+#   1. Checking Llama backend & hardware acceleration (CUDA/Metal/Vulkan/AVX512)
+#   2. Loading GGUF Model & offloading layers to GPU
+#   3. Tokenization & Detokenization
+#   4. Creating Context & Autoregressive Text Generation
+#   5. Real-time Token Streaming
+#   6. Extracting Semantic Vector Embeddings
+# ==============================================================================
+
+import llama
+
+print("=== RudyLang Native Llama.cpp Inference Engine ===")
+print("Engine Status    :", llama.is_available())
+print("Engine Version   :", llama.version())
+print("Hardware Backends:", llama.backends())
+print()
+
+# 1. Load Model (GGUF Format)
+model_path = "models/qwen2.5-3b-instruct-q4_k_m.gguf"
+print("Loading model from:", model_path)
+model = llama.load(model_path, gpu_layers=33)
+
+info = model.info()
+print("Model Info:")
+print("  - Vocab Size    :", info["vocab_size"])
+print("  - Context Length:", info["context_length"])
+print("  - Embedding Dim :", info["embedding_dim"])
+print("  - Layer Count   :", info["layer_count"])
+print("  - Head Count    :", info["head_count"])
+print("  - Backend Engine:", info["backend"])
+print()
+
+# 2. Tokenize prompt
+prompt = "Tuliskan pantun tentang bahasa pemrograman Rudy"
+tokens = model.tokenize(prompt, true)
+print("Tokenized prompt:", tokens)
+print("Detokenized text:", model.detokenize(tokens))
+print()
+
+# 3. Create context & generate text
+ctx = model.create_context(4096, 512, 8, 0.7, 0.9)
+
+print("--- Generated Text Completion ---")
+response = ctx.generate(prompt, 128)
+print(response)
+print()
+
+# 4. Stream response token by token
+print("--- Streaming Tokens Real-Time ---")
+stream_chunks = ctx.stream(prompt, 64)
+for chunk in stream_chunks:
+    print("  Chunk:", chunk)
+print()
+
+# 5. Semantic Vector Embeddings
+emb = ctx.embeddings("Rudy Virtual Machine C11 High Performance")
+print("Generated Embeddings Dimension:", len(emb))
+print("Embedding Vector Snippet:", emb[0:5], "...")
+print()
+
+# 6. Performance Telemetry & Cleanup
+stats = ctx.stats()
+print("Performance Stats:")
+print("  - Total Tokens Generated:", stats["total_tokens"])
+print("  - Evaluation Latency (ms):", stats["eval_latency_ms"])
+print("  - Throughput (tokens/sec):", stats["tokens_per_sec"])
+
+ctx.close()
+model.close()
+print("Inference Session Closed Cleanly.")

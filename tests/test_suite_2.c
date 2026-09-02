@@ -612,7 +612,7 @@ void testV724Hardening(void) {
         if (IS_INT(noneVal))   v = (double)AS_INT(noneVal);
         else if (IS_FLOAT(noneVal)) v = AS_FLOAT(noneVal);
         else v = NAN;
-        if (v != v) { /* NaN != NaN */
+        if (isnan(v)) { /* NaN */
             /* expected: NaN */
         } else {
             printf("FAIL (H-1): getNumberArg on NONE returned non-NaN\n");

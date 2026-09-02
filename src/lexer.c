@@ -61,9 +61,11 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_IMPORT: return "import";
         case TOKEN_IN: return "in";
         case TOKEN_IS: return "is";
+        case TOKEN_IS_NOT: return "is not";
         case TOKEN_MATCH: return "match";
         case TOKEN_NONE: return "None";
         case TOKEN_NOT: return "not";
+        case TOKEN_NOT_IN: return "not in";
         case TOKEN_OR: return "or";
         case TOKEN_PASS: return "pass";
         case TOKEN_RAISE: return "raise";
@@ -333,7 +335,30 @@ static Token identifier(void) {
     }
 
     while (isAlpha(peek()) || isDigit(peek())) advance();
-    return makeToken(identifierType());
+    TokenType type = identifierType();
+
+    // Check for 2-word compound keywords: "is not" and "not in"
+    if (type == TOKEN_IS) {
+        const char* p = lexer.current;
+        int col = lexer.column;
+        while (*p == ' ' || *p == '\t') { p++; col++; }
+        if (p[0] == 'n' && p[1] == 'o' && p[2] == 't' && !isAlpha(p[3]) && !isDigit(p[3]) && p[3] != '_') {
+            lexer.current = p + 3;
+            lexer.column = col + 3;
+            return makeToken(TOKEN_IS_NOT);
+        }
+    } else if (type == TOKEN_NOT) {
+        const char* p = lexer.current;
+        int col = lexer.column;
+        while (*p == ' ' || *p == '\t') { p++; col++; }
+        if (p[0] == 'i' && p[1] == 'n' && !isAlpha(p[2]) && !isDigit(p[2]) && p[2] != '_') {
+            lexer.current = p + 2;
+            lexer.column = col + 2;
+            return makeToken(TOKEN_NOT_IN);
+        }
+    }
+
+    return makeToken(type);
 }
 
 static Token number(void) {

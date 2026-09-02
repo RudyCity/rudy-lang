@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.70.0
+## 🚀 Key Features of Rudy v7.71.0
 
 ### 0. Full Hono & Node.js Express Feature Parity Suite (v7.69.0)
 Rudy v7.69.0 achieves 100% feature parity with modern edge (Hono) and Node.js (Express) web frameworks:
@@ -203,30 +203,23 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
           optimizer.step()
   ```
 
-### 1. C-Native Autograd Engine, Neural Network Layers & GGUF Local LLM (`import autograd`, `import nn`, `import optim`, `import gguf`, `import mobile`, `import webgpu`)
+### 1. C-Native Autograd Engine, Neural Network Layers, GGUF & Llama.cpp Local LLM (`import autograd`, `import nn`, `import optim`, `import llama`, `import gguf`, `import mobile`, `import webgpu`)
+- **Native Embedded Llama.cpp C-ABI Engine (`import llama`)**: High-performance local LLM execution loading GGUF models directly to GPU/VRAM (CUDA, Metal, Vulkan, SYCL) or AVX-512 SIMD with streaming token piece generation, KV cache management, and semantic vector embeddings.
 - **Reverse-Mode Automatic Differentiation**: Analytical backward tape gradient accumulation directly in ANSI C11 (`tensor.backward()`, `tensor.zero_grad()`, `tensor.grad()`).
 - **Neural Network Layers & Optimizers**: `nn.Linear()`, `nn.Sequential()`, `nn.ReLU()`, `nn.Sigmoid()`, `nn.Tanh()`, `nn.Softmax()`, `nn.mse_loss()`, `nn.cross_entropy()`, `optim.Adam()`, `optim.SGD()`.
 - **GGUF Local Model Inference Engine**: Binary parser for GGUF v2/v3 models, SIMD-accelerated quantized block dot-products (`Q4_0`, `Q4_K_M`, `Q8_0`, `F16`, `F32`), RMSNorm, RoPE, and Transformer attention with KV cache.
 - **Universal Mobile C-Bridge SDK (`rudy_embed.h`, `import mobile`)**: Single-header C embedding API for Android NDK (JNI) and iOS (Swift/C) generating standalone mobile applications under 3MB with native sensors, toast, and camera support.
 - **WebGPU Shader & Compute Pipeline (`import webgpu`)**: Client-side WebAssembly compute shader dispatcher with WGSL shader compilation and buffer bindings.
   ```python
+  import llama
   import tensor
   import nn
-  import optim
-  import gguf
 
-  # 1. Neural Network Training with C Autograd
-  model = nn.Sequential([
-      nn.Linear(4, 8),
-      nn.ReLU(),
-      nn.Linear(8, 2)
-  ])
-  optimizer = optim.Adam(model["parameters"], lr=0.01)
-
-  # 2. Local AI Model Inference
-  llm = gguf.create_mock(1000, 128, 4, 4, 512)
-  response = llm.generate("Hello world, Rudy AI is pure C!", max_tokens=32)
-  print("AI Output:", response)
+  # 1. High-Performance Llama.cpp GGUF Model Inference
+  model = llama.load("models/qwen2.5-3b-instruct-q4_k_m.gguf", gpu_layers=33)
+  ctx = model.create_context(ctx_size=4096, temp=0.7, top_p=0.9)
+  for token in ctx.stream("Halo! Jelaskan keunggulan bahasa Rudy."):
+      print(token, end="")
   ```
 
 ### 1. QuickJS-NG Engine, Async Promise Bridge & Bun Integration (`import quickjs`, `import js`, `import bun`, `import wasm`, `import orm`)

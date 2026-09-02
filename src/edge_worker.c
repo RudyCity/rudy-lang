@@ -383,14 +383,10 @@ static Value edgeHandleNative(int argc, Value* args) {
 
     // If first argument is an App dict with .fetch()
     if (IS_DICT(args[0])) {
-        ObjDict* app = AS_DICT(args[0]);
-        Value fetchMethod;
-        if (dictGetByCString(app, "fetch", &fetchMethod) || dictGetByCString(app, "_type", &fetchMethod)) {
-            // Forward to app.fetch(request)
-            Value reqArg = (argc >= 2) ? args[1] : OBJ_VAL(copyString("/", 1));
-            Value outRes;
-            bool ok = callDictMethod(args[0], "fetch", 1, &reqArg, &outRes);
-            if (ok) return outRes;
+        Value reqArg = (argc >= 2) ? args[1] : OBJ_VAL(copyString("/", 1));
+        Value outRes;
+        if (callDictMethod(args[0], "fetch", 1, &reqArg, &outRes)) {
+            return outRes;
         }
     }
 

@@ -20,6 +20,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
     testBasic();
+    testIsNotAndNotIn();
     testFunctionsAndRecursion();
     testListsAndDicts();
     testForLoop();
@@ -187,7 +188,8 @@ int main(void) {
     testEnterpriseCacheAndRedlock();
     testAdvancedWebFrameworkSuite();
     testHonoExpressParitySuite();
+    testLlamaCppIntegration();
     testVersionSync();
-    printf("ALL 164 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 165 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }
