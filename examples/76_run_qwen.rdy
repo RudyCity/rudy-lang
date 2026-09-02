@@ -1,0 +1,60 @@
+﻿import llama
+
+print("==================================================================")
+print("     RudyLang — Running Qwen 3.8-4B LLM Model (GGUF)             ")
+print("==================================================================")
+print("Engine Status    :", llama.is_available())
+print("Engine Version   :", llama.version())
+print("Hardware Backends:", llama.backends())
+print()
+
+model_path = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+print("Loading model from:", model_path)
+model = llama.load(model_path, 33)
+
+info = model.info()
+print("Model Information:")
+print("  - Path          :", info["path"])
+print("  - Vocab Size    :", info["vocab_size"])
+print("  - Context Length:", info["context_length"])
+print("  - Embedding Dim :", info["embedding_dim"])
+print("  - Layer Count   :", info["layer_count"])
+print("  - Head Count    :", info["head_count"])
+print("  - Backend Engine:", info["backend"])
+print()
+
+ctx = model.create_context(4096, 512, 8, 0.7, 0.9)
+
+prompts = [
+    "Siapa model yang sedang berjalan?",
+    "Buatkan pantun tentang RudyLang dan AI",
+    "Hitung luas lingkaran dengan radius r = 7 cm"
+]
+
+for p in prompts:
+    print("------------------------------------------------------------------")
+    print("USER PROMPT:", p)
+    print("------------------------------------------------------------------")
+    ans = ctx.generate(p, 128)
+    print("AI RESPONSE:\n", ans)
+    print()
+
+print("------------------------------------------------------------------")
+print("STREAMING DEMO:")
+print("------------------------------------------------------------------")
+chunks = ctx.stream("Buatkan pantun tentang RudyLang dan AI", 64)
+for ch in chunks:
+    print("  [token]", ch)
+print()
+
+stats = ctx.stats()
+print("==================================================================")
+print("INFERENCE TELEMETRY & STATS:")
+print("==================================================================")
+print("  - Total Tokens Generated :", stats["total_tokens"])
+print("  - Evaluation Latency     :", stats["eval_latency_ms"], "ms")
+print("  - Throughput             :", stats["tokens_per_sec"], "tokens/sec")
+
+ctx.close()
+model.close()
+print("Qwen 3.8-4B session completed cleanly.")

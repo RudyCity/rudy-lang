@@ -163,7 +163,9 @@ static void initLlamaDriver(void) {
     s_llamaChecked = true;
 
 #ifdef _WIN32
+    SetDllDirectoryA("llama_bin");
     const char* winPaths[] = {
+        "llama_bin\\llama.dll",
         "llama.dll",
         "libllama.dll",
         "third_party/llama.cpp/build/bin/Release/llama.dll",
@@ -223,6 +225,31 @@ static void initLlamaDriver(void) {
 
         if (s_fn_model_load_from_file && s_fn_init_from_model) {
             s_llamaDllLoaded = true;
+            typedef void (*pfn_ggml_backend_load_all_from_path)(const char* dir_path);
+            typedef void (*pfn_ggml_backend_load_all)(void);
+            typedef void* (*pfn_ggml_backend_load)(const char* path);
+
+            DllHandle hGgml = LOAD_LIB("llama_bin\\ggml-base.dll");
+            if (!hGgml) hGgml = LOAD_LIB("ggml-base.dll");
+            if (!hGgml) hGgml = LOAD_LIB("ggml.dll");
+
+            pfn_ggml_backend_load_all_from_path fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(s_llamaDll, "ggml_backend_load_all_from_path");
+            if (!fn_load_path && hGgml) fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(hGgml, "ggml_backend_load_all_from_path");
+            if (fn_load_path) {
+                fn_load_path("llama_bin");
+            } else {
+                pfn_ggml_backend_load_all fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(s_llamaDll, "ggml_backend_load_all");
+                if (!fn_load_all && hGgml) fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(hGgml, "ggml_backend_load_all");
+                if (fn_load_all) fn_load_all();
+            }
+
+            pfn_ggml_backend_load fn_load = (pfn_ggml_backend_load)GET_SYM(s_llamaDll, "ggml_backend_load");
+            if (!fn_load && hGgml) fn_load = (pfn_ggml_backend_load)GET_SYM(hGgml, "ggml_backend_load");
+            if (fn_load) {
+                fn_load("llama_bin\\ggml-cuda.dll");
+                fn_load("llama_bin\\ggml-cpu-alderlake.dll");
+            }
+
             if (s_fn_backend_init) s_fn_backend_init();
         }
     }
