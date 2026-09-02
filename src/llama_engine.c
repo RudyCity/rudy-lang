@@ -409,6 +409,11 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                     int curBatch = nPrompt - p;
                     if (curBatch > batchSize) curBatch = batchSize;
                     llama_batch batch = s_fn_batch_get_one(promptTokens + p, curBatch);
+                    if (batch.pos) {
+                        for (int bi = 0; bi < curBatch; bi++) {
+                            batch.pos[bi] = (llama_pos)(p + bi);
+                        }
+                    }
                     if (s_fn_decode(ctx->nativeContext, batch) != 0) {
                         decodeOk = false;
                         break;
@@ -417,6 +422,7 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                 if (decodeOk) {
                     char outputBuf[8192] = {0};
                     size_t outOffset = 0;
+                    llama_pos curPos = (llama_pos)nPrompt;
                     for (int i = 0; i < maxTokens; i++) {
                         int32_t newToken = s_fn_sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
                         if (s_fn_sampler_accept) {
@@ -433,6 +439,7 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                             outputBuf[outOffset] = '\0';
                         }
                         llama_batch nextBatch = s_fn_batch_get_one(&newToken, 1);
+                        if (nextBatch.pos) nextBatch.pos[0] = curPos++;
                         if (s_fn_decode(ctx->nativeContext, nextBatch) != 0) {
                             break;
                         }
