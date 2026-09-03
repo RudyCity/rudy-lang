@@ -56,7 +56,17 @@ $TargetExe = Join-Path $Target "rudy.exe"
 Write-Host "==> Installing rudy"
 Write-Host "       from: $Binary"
 Write-Host "         to: $TargetExe"
+Get-Process -Name rudy -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $TargetExe } | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 200
 Copy-Item -Path $Binary -Destination $TargetExe -Force
+
+# Copy .agents skills tree if present
+$SkillsSrc = Join-Path $RootDir ".agents"
+if (Test-Path -Path $SkillsSrc -PathType Container) {
+    $SkillsDest = Join-Path $Target ".agents"
+    Write-Host "       skills: $SkillsDest"
+    Copy-Item -Path $SkillsSrc -Destination $Target -Recurse -Force
+}
 
 # Also update common user bin paths if they exist
 $CommonBins = @(

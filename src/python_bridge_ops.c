@@ -260,3 +260,201 @@ Value pythonGcCollectNative(int argCount, Value* args) {
     }
     return INT_VAL(0);
 }
+
+// ---------------------------------------------------------------------------
+// Indexing & Slicing Protocol: obj[key], obj[key] = val, len(obj)
+// ---------------------------------------------------------------------------
+Value pythonGetItemNative(Value receiver, Value indexVal) {
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt->isInitialized || !rt->PyObject_GetItem) return NONE_VAL;
+
+    PyObjectPtr pyTarget = NULL;
+    if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            pyTarget = getPyHandle((int)AS_INT(handleVal));
+        }
+    }
+    if (!pyTarget) return NONE_VAL;
+
+    PyObjectPtr pyKey = rudyValueToPyObject(rt, indexVal);
+    if (!pyKey) return NONE_VAL;
+
+    PyObjectPtr res = rt->PyObject_GetItem(pyTarget, pyKey);
+    rt->Py_DecRef(pyKey);
+
+    if (!res) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        return NONE_VAL;
+    }
+
+    Value out = pyObjectToRudyValue(rt, res);
+    rt->Py_DecRef(res);
+    return out;
+}
+
+bool pythonSetItemNative(Value receiver, Value indexVal, Value value) {
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt->isInitialized || !rt->PyObject_SetItem) return false;
+
+    PyObjectPtr pyTarget = NULL;
+    if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            pyTarget = getPyHandle((int)AS_INT(handleVal));
+        }
+    }
+    if (!pyTarget) return false;
+
+    PyObjectPtr pyKey = rudyValueToPyObject(rt, indexVal);
+    PyObjectPtr pyVal = rudyValueToPyObject(rt, value);
+    if (!pyKey || !pyVal) {
+        if (pyKey) rt->Py_DecRef(pyKey);
+        if (pyVal) rt->Py_DecRef(pyVal);
+        return false;
+    }
+
+    int err = rt->PyObject_SetItem(pyTarget, pyKey, pyVal);
+    rt->Py_DecRef(pyKey);
+    rt->Py_DecRef(pyVal);
+
+    if (err != 0) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        return false;
+    }
+    return true;
+}
+
+int64_t pythonSizeNative(Value receiver) {
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt->isInitialized || !rt->PyObject_Size) return -1;
+
+    PyObjectPtr pyTarget = NULL;
+    if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            pyTarget = getPyHandle((int)AS_INT(handleVal));
+        }
+    }
+    if (!pyTarget) return -1;
+
+    Py_ssize_t_shim sz = rt->PyObject_Size(pyTarget);
+    if (sz < 0) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        return -1;
+    }
+    return (int64_t)sz;
+}
+
+// ---------------------------------------------------------------------------
+// Kwargs Call & Reflection: py.call_kw(fn, args, kwargs) & py.dir(obj)
+// ---------------------------------------------------------------------------
+Value pythonCallKwNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        runtimeError("py.call_kw() requires at least target and kwargs dict.");
+        return NONE_VAL;
+    }
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt->isInitialized || !rt->PyObject_Call) {
+        runtimeError("CPython runtime or PyObject_Call not available.");
+        return NONE_VAL;
+    }
+
+    PyObjectPtr target = NULL;
+    if (IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        Value hVal;
+        if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+            target = getPyHandle((int)AS_INT(hVal));
+            if (target && rt->Py_IncRef) rt->Py_IncRef(target);
+        }
+    } else if (IS_STRING(args[0])) {
+        const char* fnName = AS_CSTRING(args[0]);
+        PyObjectPtr mainMod = rt->PyImport_AddModule ? rt->PyImport_AddModule("__main__") : NULL;
+        if (mainMod && rt->PyObject_GetAttrString) target = rt->PyObject_GetAttrString(mainMod, fnName);
+        if (!target && rt->PyImport_ImportModule && rt->PyObject_GetAttrString) {
+            if (rt->PyErr_Clear) rt->PyErr_Clear();
+            PyObjectPtr builtins = rt->PyImport_ImportModule("builtins");
+            if (builtins) {
+                target = rt->PyObject_GetAttrString(builtins, fnName);
+                rt->Py_DecRef(builtins);
+            }
+        }
+    }
+    if (!target) {
+        runtimeError("py.call_kw(): invalid target callable.");
+        return NONE_VAL;
+    }
+
+    PyObjectPtr pyArgsTuple = NULL;
+    PyObjectPtr pyKwDict = NULL;
+
+    if (argCount == 2 && IS_DICT(args[1])) {
+        pyArgsTuple = rt->PyTuple_New ? rt->PyTuple_New(0) : NULL;
+        pyKwDict = rudyValueToPyObject(rt, args[1]);
+    } else if (argCount >= 3) {
+        if (IS_LIST(args[1])) {
+            ObjList* l = AS_LIST(args[1]);
+            pyArgsTuple = rt->PyTuple_New ? rt->PyTuple_New(l->items.count) : NULL;
+            for (int i = 0; i < l->items.count; i++) {
+                PyObjectPtr item = rudyValueToPyObject(rt, l->items.values[i]);
+                if (rt->PyTuple_SetItem) rt->PyTuple_SetItem(pyArgsTuple, i, item);
+            }
+        } else {
+            pyArgsTuple = rt->PyTuple_New ? rt->PyTuple_New(1) : NULL;
+            if (pyArgsTuple && rt->PyTuple_SetItem) {
+                rt->PyTuple_SetItem(pyArgsTuple, 0, rudyValueToPyObject(rt, args[1]));
+            }
+        }
+        if (IS_DICT(args[2])) {
+            pyKwDict = rudyValueToPyObject(rt, args[2]);
+        }
+    }
+
+    if (!pyArgsTuple) pyArgsTuple = rt->PyTuple_New ? rt->PyTuple_New(0) : NULL;
+    if (!pyKwDict) pyKwDict = rt->PyDict_New ? rt->PyDict_New() : NULL;
+
+    PyObjectPtr res = rt->PyObject_Call(target, pyArgsTuple, pyKwDict);
+    if (pyArgsTuple) rt->Py_DecRef(pyArgsTuple);
+    if (pyKwDict) rt->Py_DecRef(pyKwDict);
+    rt->Py_DecRef(target);
+
+    if (!res) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        runtimeError("Python call_kw raised an exception.");
+        return NONE_VAL;
+    }
+
+    Value out = pyObjectToRudyValue(rt, res);
+    rt->Py_DecRef(res);
+    return out;
+}
+
+Value pythonDirNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt->isInitialized || !rt->PyObject_Dir) return NONE_VAL;
+
+    PyObjectPtr target = NULL;
+    if (IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        Value hVal;
+        if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+            target = getPyHandle((int)AS_INT(hVal));
+        }
+    }
+    if (!target) return NONE_VAL;
+
+    PyObjectPtr dirList = rt->PyObject_Dir(target);
+    if (!dirList) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        return NONE_VAL;
+    }
+
+    Value out = pyObjectToRudyValue(rt, dirList);
+    rt->Py_DecRef(dirList);
+    return out;
+}

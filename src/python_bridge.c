@@ -111,6 +111,12 @@ static bool bindAllSymbols(CPythonRuntime* rt) {
     BIND_OPT(PyUnicode_InternFromString);
     BIND_OPT(PyGILState_Ensure);
     BIND_OPT(PyGILState_Release);
+    BIND_OPT(PyObject_Size);
+    BIND_OPT(PyObject_GetItem);
+    BIND_OPT(PyObject_SetItem);
+    BIND_OPT(PyObject_DelItem);
+    BIND_OPT(PyObject_Dir);
+    BIND_OPT(PyErr_Fetch);
 
     return true;
 }
@@ -609,6 +615,26 @@ Value pythonImportModuleNative(int argCount, Value* args) {
     return resVal;
 }
 
+static void extractPyException(CPythonRuntime* rt, char* buffer, size_t bufSize) {
+    snprintf(buffer, bufSize, "unknown exception");
+    if (rt->PyErr_Fetch && rt->PyErr_Occurred && rt->PyErr_Occurred()) {
+        PyObjectPtr pType = NULL, pVal = NULL, pTb = NULL;
+        rt->PyErr_Fetch(&pType, &pVal, &pTb);
+        if (pVal && rt->PyObject_Str) {
+            PyObjectPtr s = rt->PyObject_Str(pVal);
+            if (s && rt->PyUnicode_AsUTF8) {
+                const char* str = rt->PyUnicode_AsUTF8(s);
+                if (str && str[0]) snprintf(buffer, bufSize, "%s", str);
+                rt->Py_DecRef(s);
+            }
+        }
+        if (pType) rt->Py_DecRef(pType);
+        if (pVal) rt->Py_DecRef(pVal);
+        if (pTb) rt->Py_DecRef(pTb);
+    }
+    if (rt->PyErr_Clear) rt->PyErr_Clear();
+}
+
 Value pythonCallNative(int argCount, Value* args) {
     if (argCount < 1) {
         runtimeError("py.call() requires at least a target function name or handle.");
@@ -673,8 +699,9 @@ Value pythonCallNative(int argCount, Value* args) {
     rt->Py_DecRef(target);
 
     if (!res) {
-        if (rt->PyErr_Clear) rt->PyErr_Clear();
-        runtimeError("Python function call raised an exception.");
+        char errBuf[256];
+        extractPyException(rt, errBuf, sizeof(errBuf));
+        runtimeError("Python function call failed: %s", errBuf);
         return NONE_VAL;
     }
 
@@ -733,8 +760,9 @@ Value pythonCallMethodNative(int argCount, Value* args) {
     rt->Py_DecRef(method);
 
     if (!res) {
-        if (rt->PyErr_Clear) rt->PyErr_Clear();
-        runtimeError("Python method '%s' raised an exception.", methodName);
+        char errBuf[256];
+        extractPyException(rt, errBuf, sizeof(errBuf));
+        runtimeError("Python method '%s' failed: %s", methodName, errBuf);
         return NONE_VAL;
     }
 

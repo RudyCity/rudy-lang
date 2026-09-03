@@ -78,6 +78,12 @@ typedef PyObjectPtr (*fn_PyNumber_Long)(PyObjectPtr);
 typedef PyObjectPtr (*fn_PyNumber_Float)(PyObjectPtr);
 typedef int (*fn_PyGILState_Ensure)(void);
 typedef void (*fn_PyGILState_Release)(int);
+typedef Py_ssize_t_shim (*fn_PyObject_Size)(PyObjectPtr);
+typedef PyObjectPtr (*fn_PyObject_GetItem)(PyObjectPtr, PyObjectPtr);
+typedef int (*fn_PyObject_SetItem)(PyObjectPtr, PyObjectPtr, PyObjectPtr);
+typedef int (*fn_PyObject_DelItem)(PyObjectPtr, PyObjectPtr);
+typedef PyObjectPtr (*fn_PyObject_Dir)(PyObjectPtr);
+typedef void (*fn_PyErr_Fetch)(PyObjectPtr*, PyObjectPtr*, PyObjectPtr*);
 
 typedef struct {
     bool isLoaded;
@@ -134,6 +140,12 @@ typedef struct {
     fn_PyNumber_Float PyNumber_Float;
     fn_PyGILState_Ensure PyGILState_Ensure;
     fn_PyGILState_Release PyGILState_Release;
+    fn_PyObject_Size PyObject_Size;
+    fn_PyObject_GetItem PyObject_GetItem;
+    fn_PyObject_SetItem PyObject_SetItem;
+    fn_PyObject_DelItem PyObject_DelItem;
+    fn_PyObject_Dir PyObject_Dir;
+    fn_PyErr_Fetch PyErr_Fetch;
 
     PyObjectPtr pyNone;
     PyObjectPtr pyBoolType;
@@ -156,5 +168,11 @@ Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj);
 PyObjectPtr rudyValueToPyObject(CPythonRuntime* rt, Value val);
 bool pyLookupModuleCache(const char* name, Value* outVal);
 void pyInsertModuleCache(const char* name, Value val);
+
+Value pythonGetItemNative(Value receiver, Value indexVal);
+bool pythonSetItemNative(Value receiver, Value indexVal, Value value);
+int64_t pythonSizeNative(Value receiver);
+Value pythonCallKwNative(int argCount, Value* args);
+Value pythonDirNative(int argCount, Value* args);
 
 #endif // RUDY_PYTHON_BRIDGE_INTERNAL_H

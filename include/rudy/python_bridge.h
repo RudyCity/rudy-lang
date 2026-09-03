@@ -19,5 +19,10 @@ Value pythonToTensorNative(int argCount, Value* args);
 Value pythonFromTensorNative(int argCount, Value* args);
 Value pythonReleaseHandleNative(int argCount, Value* args);
 Value pythonGcCollectNative(int argCount, Value* args);
+Value pythonCallKwNative(int argCount, Value* args);
+Value pythonDirNative(int argCount, Value* args);
+Value pythonGetItemNative(Value receiver, Value indexVal);
+bool pythonSetItemNative(Value receiver, Value indexVal, Value value);
+int64_t pythonSizeNative(Value receiver);
 
 #endif // RUDY_PYTHON_BRIDGE_H
