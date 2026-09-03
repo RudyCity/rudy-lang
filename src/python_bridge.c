@@ -313,40 +313,70 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
     if (g_cpyAttempted) return;
     g_cpyAttempted = true;
 
+    // Discover system python home if available (for standard library and pip packages)
+    char sysPrefix[512] = {0};
     const char* pyHome = getenv("PYTHONHOME");
     if (pyHome && pyHome[0]) {
+        strncpy(sysPrefix, pyHome, sizeof(sysPrefix) - 1);
+    } else {
+        FILE* p = PY_POPEN("python -c \"import sys; print(sys.prefix)\"", "r");
+        if (p) {
+            if (fgets(sysPrefix, sizeof(sysPrefix), p)) {
+                size_t l = strlen(sysPrefix);
+                while (l > 0 && (sysPrefix[l - 1] == '\r' || sysPrefix[l - 1] == '\n')) sysPrefix[--l] = '\0';
+            }
+            PY_PCLOSE(p);
+        }
+    }
+
+    // Priority 1: Check vendored third_party/python folder
+#ifdef _WIN32
+    const char* tpWin[] = {
+        "third_party\\python\\windows\\python312.dll",
+        "third_party\\python\\windows\\python3.dll",
+        "third_party\\python\\python312.dll",
+        "..\\third_party\\python\\windows\\python312.dll",
+        "..\\third_party\\python\\windows\\python3.dll",
+        "..\\..\\third_party\\python\\windows\\python312.dll",
+        NULL
+    };
+    for (int i = 0; tpWin[i]; i++) {
+        if (tryLoadDll(rt, tpWin[i], sysPrefix[0] ? sysPrefix : NULL)) return;
+    }
+#else
+    const char* tpPosix[] = {
+        "third_party/python/linux/libpython3.12.so",
+        "third_party/python/linux/libpython3.so",
+        "third_party/python/darwin/libpython3.12.dylib",
+        "third_party/python/darwin/libpython3.dylib",
+        "third_party/python/libpython3.12.so",
+        "../third_party/python/linux/libpython3.12.so",
+        "../third_party/python/darwin/libpython3.dylib",
+        NULL
+    };
+    for (int i = 0; tpPosix[i]; i++) {
+        if (tryLoadDll(rt, tpPosix[i], sysPrefix[0] ? sysPrefix : NULL)) return;
+    }
+#endif
+
+    // Priority 2: Client system environment (PATH, pyenv, LOCALAPPDATA, PYTHONHOME)
+    if (sysPrefix[0]) {
         char buf[512];
 #ifdef _WIN32
         const char* winDlls[] = {"python314.dll", "python313.dll", "python312.dll", "python311.dll", "python310.dll", "python3.dll", NULL};
         for (int i = 0; winDlls[i]; i++) {
-            snprintf(buf, sizeof(buf), "%s\\%s", pyHome, winDlls[i]);
-            if (tryLoadDll(rt, buf, pyHome)) return;
+            snprintf(buf, sizeof(buf), "%s\\%s", sysPrefix, winDlls[i]);
+            if (tryLoadDll(rt, buf, sysPrefix)) return;
         }
 #else
         const char* posixLibs[] = {"libpython3.12.so", "libpython3.11.so", "libpython3.10.so", "libpython3.so", "libpython3.dylib", NULL};
         for (int i = 0; posixLibs[i]; i++) {
-            snprintf(buf, sizeof(buf), "%s/lib/%s", pyHome, posixLibs[i]);
-            if (tryLoadDll(rt, buf, pyHome)) return;
-            snprintf(buf, sizeof(buf), "%s/%s", pyHome, posixLibs[i]);
-            if (tryLoadDll(rt, buf, pyHome)) return;
+            snprintf(buf, sizeof(buf), "%s/lib/%s", sysPrefix, posixLibs[i]);
+            if (tryLoadDll(rt, buf, sysPrefix)) return;
+            snprintf(buf, sizeof(buf), "%s/%s", sysPrefix, posixLibs[i]);
+            if (tryLoadDll(rt, buf, sysPrefix)) return;
         }
 #endif
-    }
-
-    FILE* p = PY_POPEN("python -c \"import sys, os; print(sys.prefix); print(os.path.join(sys.prefix, f'python{sys.version_info.major}{sys.version_info.minor}.dll'))\"", "r");
-    if (p) {
-        char prefix[512] = {0};
-        char dll[512] = {0};
-        if (fgets(prefix, sizeof(prefix), p)) {
-            size_t l = strlen(prefix);
-            while (l > 0 && (prefix[l - 1] == '\r' || prefix[l - 1] == '\n')) prefix[--l] = '\0';
-        }
-        if (fgets(dll, sizeof(dll), p)) {
-            size_t l = strlen(dll);
-            while (l > 0 && (dll[l - 1] == '\r' || dll[l - 1] == '\n')) dll[--l] = '\0';
-        }
-        PY_PCLOSE(p);
-        if (dll[0] != '\0' && tryLoadDll(rt, dll, prefix)) return;
     }
 
 #ifdef _WIN32
@@ -377,6 +407,7 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
         if (tryLoadDll(rt, posixLibs[i], NULL)) return;
     }
 #endif
+    // Priority 3: Fallback simulator (active if rt->isInitialized remains false)
 }
 
 static CPythonRuntime* getCPythonRuntime(void) {

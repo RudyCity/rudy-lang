@@ -11,6 +11,7 @@ out/
 *.dll
 *.so
 *.dylib
+!third_party/python/**
 
 # Visual Studio / IDE
 .vs/
