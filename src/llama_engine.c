@@ -419,7 +419,10 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         struct llama_context_params cparams = s_fn_context_default_params();
         cparams.n_ctx = (uint32_t)ctx->nCtx;
         cparams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 2048;
-        cparams.n_ubatch = 1024;
+        cparams.n_ubatch = 512;
+        if (cparams.n_ubatch > cparams.n_batch) {
+            cparams.n_ubatch = cparams.n_batch;
+        }
         cparams.n_threads = ctx->nThreads;
         if (cparams.n_threads == 0 || cparams.n_threads > 8) {
             cparams.n_threads = (uint32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
@@ -429,8 +432,6 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.op_offload = true;
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cparams.kv_unified = true;
-        cparams.type_k = 8; // GGML_TYPE_Q8_0: 50% KV VRAM reduction
-        cparams.type_v = 8; // GGML_TYPE_Q8_0: 50% KV VRAM reduction
         ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
 
         // Step 5: replace the default greedy sampler with a proper
@@ -596,6 +597,14 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
         if (promptTokens) {
             int nPrompt = s_fn_tokenize(ctx->model->nativeVocab, wrapped, wrappedLen, promptTokens, maxPromptTokens, true, true);
             if (nPrompt > 0) {
+                // Prevent context overflow: clamp prompt length so it always fits in KV cache
+                if (ctx->nCtx > 128 && nPrompt > (ctx->nCtx - 64)) {
+                    int excess = nPrompt - (ctx->nCtx - 64);
+                    memmove(promptTokens, promptTokens + excess, sizeof(int32_t) * (ctx->nCtx - 64));
+                    nPrompt = ctx->nCtx - 64;
+                    ctx->nPrevPrompt = 0; // invalidate prefix cache if truncated
+                }
+
                 // Prefix Caching: reuse already evaluated prompt tokens in KV cache
                 int nMatch = 0;
                 if (mem && s_fn_memory_seq_rm && ctx->nPrevPrompt > 0 && ctx->prevPromptTokens != NULL) {

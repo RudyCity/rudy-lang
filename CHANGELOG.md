@@ -5,6 +5,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.77.0] - 2026-09-03
+
+### Fixed
+- **Attention Ubatches Invariant & Large Context Guard (`src/llama_engine.c`)**:
+  - Enforced `n_ubatch <= n_batch` constraint, eliminating `init_batch: failed to prepare attention ubatches` error on multi-token batching.
+  - Implemented automatic context window sliding/clamping guard, preventing `decode: failed to find a memory slot` crashes when requests exceed available KV cache capacity.
+- **Robust 32K Context in OpenAI Server (`examples/78_openai_server.rdy`)**:
+  - Expanded server context to 32,768 (32K) tokens with `nBatch = 2048`, successfully processing huge payloads (>60 KB, 15,380+ tokens) with full CUDA acceleration.
+
 ## [7.76.0] - 2026-09-03
 
 ### Performance
