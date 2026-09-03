@@ -1,5 +1,5 @@
 #include "rudy/vm_internal.h"
-
+#include "rudy/python_bridge.h"
 
 void vmExecuteBuildList(int count) {
     ObjList* list = newList();
@@ -69,6 +69,15 @@ bool vmExecuteGetIndex(void) {
         }
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            Value itemVal = pythonGetItemNative(receiver, indexVal);
+            if (!IS_NONE(itemVal)) {
+                vm.stackTop -= 2;
+                push(itemVal);
+                return true;
+            }
+        }
         Value result;
         if (dictGet(dict, indexVal, &result)) {
             vm.stackTop -= 2;
@@ -180,6 +189,10 @@ bool vmExecuteSetIndex(void) {
         return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            pythonSetItemNative(receiver, indexVal, value);
+        }
         dictSet(dict, indexVal, value);
         vm.stackTop -= 3;
         push(value);

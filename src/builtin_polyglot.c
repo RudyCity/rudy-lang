@@ -53,6 +53,8 @@ void registerBuiltinPolyglot(void) {
         REG_NAT(pyMod, "from_tensor", pythonFromTensorNative, 1);
         REG_NAT(pyMod, "release", pythonReleaseHandleNative, 1);
         REG_NAT(pyMod, "gc_collect", pythonGcCollectNative, 0);
+        REG_NAT(pyMod, "call_kw", pythonCallKwNative, -1);
+        REG_NAT(pyMod, "dir", pythonDirNative, 1);
     }
 
     ObjModule* rustMod = getOrCreateModule("rust");

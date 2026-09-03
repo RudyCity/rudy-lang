@@ -601,12 +601,16 @@ Value pythonImportModuleNative(int argCount, Value* args) {
             const char* vs = rt->PyUnicode_AsUTF8 ? rt->PyUnicode_AsUTF8(ver) : NULL;
             if (vs) dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString(vs, (int)strlen(vs))));
             rt->Py_DecRef(ver);
+        } else if (rt->PyErr_Clear) {
+            rt->PyErr_Clear();
         }
         PyObjectPtr doc = rt->PyObject_GetAttrString(mod, "__doc__");
         if (doc) {
             const char* ds = rt->PyUnicode_AsUTF8 ? rt->PyUnicode_AsUTF8(doc) : NULL;
             if (ds) dictSet(dict, OBJ_VAL(copyString("__doc__", 7)), OBJ_VAL(copyString(ds, (int)strlen(ds))));
             rt->Py_DecRef(doc);
+        } else if (rt->PyErr_Clear) {
+            rt->PyErr_Clear();
         }
     }
     Value resVal = OBJ_VAL(dict);

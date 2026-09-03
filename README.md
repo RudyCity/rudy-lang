@@ -8,7 +8,18 @@
 
 ## 🚀 Key Features of Rudy v7.85.0
 
-### 0. Complete Python Syntax Parity Suite (v7.78.0)
+### 0. Complete CPython Dynamic Polyglot Bridge & PyPI Interop (v7.85.0)
+Rudy v7.85.0 introduces direct, zero-build-dependency integration with real CPython packages (`numpy`, `pandas`, `requests`, `torch`, `math`, `scipy`):
+1. **Dynamic Host CPython Binding**: Discovers and loads existing system Python shared libraries (`python312.dll`, `libpython3.so`, `libpython3.dylib`) or bundled runtimes with zero external build requirements.
+2. **Direct Dot-Notation Invocation**: Call Python modules and methods directly with natural Rudy syntax (`math.sqrt(144)`, `requests.get("https://example.com")`, `resp.status_code`).
+3. **Native Subscript Indexing & Assignment (`obj[i]`, `obj[i] = v`)**: Access and mutate NumPy ndarrays, Pandas DataFrames, and Python dictionaries in-place using standard Rudy indexing.
+4. **Seamless For-In Loops & `len()`**: Direct iteration over Python sequences (`for x in np.array([1, 2, 3]):`) and native `len()` calculation.
+5. **Keyword Arguments (`kwargs`)**: Full keyword argument support via `py.call_kw(func, args, kwargs)`.
+6. **Object Reflection & Discovery (`py.dir(obj)`)**: Introspect methods, attributes, and docstrings of any Python object returned as a native Rudy list.
+7. **Bi-directional Tensor Acceleration**: Fast conversion between Rudy `tensor` objects and NumPy `ndarray` via `py.to_tensor()` and `py.from_tensor()`.
+8. **Precise Exception Handling**: Exact Python exception types and traceback error messages cleanly propagated into Rudy runtime error diagnostics.
+
+### 0.1. Complete Python Syntax Parity Suite (v7.78.0)
 Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:
 1. **Floor Division (`//`, `//=`)**: Supports integer and float floor division with Python-compatible negative-infinity rounding (`-7 // 2 == -4`) and in-place augmented assignment (`x //= 3`).
 2. **Bitwise Operators (`&`, `|`, `^`, `~`, `<<`, `>>`)**: Complete bitwise operations on integers and augmented operators (`&=`, `|=`, `^=`, `<<=`, `>>=`).

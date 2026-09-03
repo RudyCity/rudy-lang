@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/python_bridge.h"
 // 1. Built-in Global Functions
 // ==========================================
 
@@ -41,6 +42,11 @@ static Value builtinLen(int argCount, Value* args) {
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
     if (IS_DICT(val)) {
         ObjDict* d = AS_DICT(val);
+        Value handleVal;
+        if (dictGetByCString(d, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            int64_t sz = pythonSizeNative(val);
+            if (sz >= 0) return INT_VAL(sz);
+        }
         Value typeVal;
         if (dictGet(d, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "Set") == 0) {
             Value elemVal;

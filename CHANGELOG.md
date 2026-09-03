@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added wildcard import support (`from foo import *`) with private symbol filtering (`_`-prefixed symbols excluded).
   - Added statement chaining with semicolon support (`import math; print(math.pi)`).
   - Added strict module scope isolation (`module->globals`), ensuring module variables do not pollute the global namespace while preserving transparent fallback to built-in functions.
+- **Advanced Python Interop & Polyglot Runtime Optimizations**:
+  - **Direct Dot Notation (`obj.method(...)`, `obj.attr`)**: Objek dan modul Python kini dipanggil langsung menggunakan sintaks titik Rudy (misal `math.sqrt(144)`, `math.pi`, `requests.get(...)`, `resp.status_code`) tanpa `py.call_method`.
+  - **NumPy Scalar Auto-Unwrapping**: Unboxing otomatis scalar numerik (`numpy.int64`, `numpy.float64`) langsung ke nilai primitif Rudy `INT_VAL` dan `NUMBER_VAL`.
+  - **Bi-directional Tensor Bridge**: Konversi dua arah antara Rudy `ObjTensor` dan NumPy `ndarray` via `py.to_tensor` dan `py.from_tensor`.
+  - **Native Subscript Indexing & In-Place Mutation (`obj[key]`, `obj[key] = val`)**: Akses indeks dan mutasi in-place pada array NumPy, DataFrame, dan object Python langsung dari sintaks Rudy.
+  - **Iterasi Native `for-in` & `len()`**: Loop `for item in py_arr:` dan `len(py_obj)` bekerja langsung pada objek Python/NumPy.
+  - **Keyword Arguments (`kwargs`)**: Dukungan pemanggilan argumen bernama via `py.call_kw(func, args, kwargs)`.
+  - **Refleksi Objek (`py.dir`)**: Fungsi `py.dir(obj)` mengekstrak seluruh atribut dan method modul/objek Python ke list Rudy.
+  - **Propagasi Exception CPython Detail**: Error CPython diekstrak via `PyErr_Fetch` menghasilkan pesan presisi (misal `Python method 'sqrt' failed: math domain error`).
+  - **High-Speed Module Caching**: Cache modul $\mathcal{O}(1)$ untuk import berulang.
+  - **Manajemen Memori & Handle**: `py.release()` dan pembersihan siklis GC via `py.gc_collect()`.
 
 ## [7.84.0] - 2026-09-03
 

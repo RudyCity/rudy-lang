@@ -436,7 +436,7 @@ Value pythonCallKwNative(int argCount, Value* args) {
 Value pythonDirNative(int argCount, Value* args) {
     if (argCount < 1) return NONE_VAL;
     CPythonRuntime* rt = getCPythonRuntime();
-    if (!rt->isInitialized || !rt->PyObject_Dir) return NONE_VAL;
+    if (!rt->isInitialized) return NONE_VAL;
 
     PyObjectPtr target = NULL;
     if (IS_DICT(args[0])) {
@@ -445,8 +445,37 @@ Value pythonDirNative(int argCount, Value* args) {
         if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
             target = getPyHandle((int)AS_INT(hVal));
         }
+    } else if (IS_INT(args[0])) {
+        target = getPyHandle((int)AS_INT(args[0]));
+    } else if (IS_STRING(args[0])) {
+        const char* name = AS_CSTRING(args[0]);
+        if (rt->PyImport_ImportModule) target = rt->PyImport_ImportModule(name);
     }
     if (!target) return NONE_VAL;
+
+    if (!rt->PyObject_Dir) {
+        // Fallback: call builtins.dir(target)
+        PyObjectPtr builtins = rt->PyImport_ImportModule ? rt->PyImport_ImportModule("builtins") : NULL;
+        if (builtins) {
+            PyObjectPtr dirFn = rt->PyObject_GetAttrString ? rt->PyObject_GetAttrString(builtins, "dir") : NULL;
+            if (dirFn && rt->PyTuple_New && rt->PyTuple_SetItem && rt->PyObject_CallObject) {
+                PyObjectPtr t = rt->PyTuple_New(1);
+                if (rt->Py_IncRef) rt->Py_IncRef(target);
+                rt->PyTuple_SetItem(t, 0, target);
+                PyObjectPtr res = rt->PyObject_CallObject(dirFn, t);
+                rt->Py_DecRef(t);
+                rt->Py_DecRef(dirFn);
+                rt->Py_DecRef(builtins);
+                if (res) {
+                    Value out = pyObjectToRudyValue(rt, res);
+                    rt->Py_DecRef(res);
+                    return out;
+                }
+            }
+            rt->Py_DecRef(builtins);
+        }
+        return NONE_VAL;
+    }
 
     PyObjectPtr dirList = rt->PyObject_Dir(target);
     if (!dirList) {
