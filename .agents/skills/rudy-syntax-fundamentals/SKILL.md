@@ -147,35 +147,32 @@ Negative step reverses iteration.
 ## 6. Functions
 
 ```rudy
-def greet(name, greeting):         # NOTE: no default args yet
-    return f"{greeting}, {name}!"
+def greet(name, greeting="Hello", count=1):
+    for i in range(count):
+        print(f"{greeting}, {name}!")
 
-# Variadic *args / **kwargs: NOT yet supported in the current
-# parser. Pass a list or dict instead if you need it.
-#   def variadic(*args, **kwargs):     <-- not supported
+# Variadic *args (packed to list) & **kwargs (packed to dict)
+def log_event(event_type, *tags, level="INFO", **metadata):
+    print(f"[{level}] {event_type} tags={tags} meta={metadata}")
+
+# Keyword argument calls and out-of-order passing
+log_event("login", "auth", "security", level="DEBUG", user="alice", ip="127.0.0.1")
+
+# Call-site unpacking (*list, **dict)
+opts = [1, 2, 3]
+extra = {"level": "WARN", "retries": 3}
+log_event("retry", *opts, **extra)
 
 def pure(x):                        # type hints are advisory; ignored at runtime
     return x * 2
 ```
 
-**Closures.** A function captures enclosing locals as upvalues; they
-persist after the enclosing frame returns. See `examples/03_functions.rdy`.
+**Closures & `nonlocal` scoping.** A function captures enclosing locals as upvalues; they
+persist after the enclosing frame returns. Use `nonlocal x, y` to rebind enclosing non-global variables. See `examples/03_functions.rdy`.
 
-**Arguments** are passed by value (objects by reference, primitives
-copied). There is **no** default-argument syntax in the current
-parser, and **no** keyword-argument call syntax. To emulate default
-values, use a sentinel:
+**Arguments** support positional, default values (`def f(x, eps=1e-6)`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`), int, string, bool, and None.
 
-```rudy
-def append(x, items):                # caller must pass a list (or None)
-    if items is None:
-        items = []
-    items.append(x)
-    return items
-```
-
-**Keyword args / `**kwargs`**: not supported. All calls are
-positional.
+**Ternary conditional expressions** (`x if cond else y`) are fully supported with strict short-circuiting semantics.
 
 ## 7. Classes and OOP
 
@@ -225,19 +222,14 @@ and `examples/17_context_managers_with.rdy`.
 # list comprehension (full support)
 squares = [x*x for x in range(10)]
 evens   = [x for x in range(20) if x % 2 == 0]
-# (Nested `for ... for ...` is NOT supported; use a nested loop.)
 
-# Note: dict and set comprehensions are NOT supported in the
-# current parser. Use a loop or a helper instead:
-#   lookup = {}
-#   i = 0
-#   for w in words:
-#       lookup[w] = i
-#       i = i + 1
-# (iterating a dict's keys with `for k in d:` is supported, but
-#  tuple unpacking in the for-header and dict comprehensions are not.)
+# dict comprehension
+sq_dict = {x: x*x for x in range(5)}
 
-# f-strings (v3.0+)
+# set comprehension
+unique_lens = {len(w) for w in ["apple", "banana", "pear"]}
+
+# f-strings
 name = "Rudy"
 print(f"Hello, {name}! 2+2 = {2+2}")
 print(f"pi = {3.14159:.2f}")     # format spec (basic)
@@ -273,24 +265,24 @@ class-pattern matching or guards in current version. See
 square = lambda x: x * x
 add    = lambda a, b: a + b
 
-# decorator (note: no *args/**kwargs in the current parser)
+# decorator (full *args/**kwargs forwarding)
 def announce(func):
-    def wrapper(x):
-        print("calling wrapper")
-        return func(x)
+    def wrapper(*args, **kwargs):
+        print("calling wrapper with:", args, kwargs)
+        return func(*args, **kwargs)
     return wrapper
 
 @announce
 def cube(n): return n * n * n
 
-# context manager (works on files and any class with __enter__/__exit__)
+# synchronous context manager
 with open("out.txt", "w") as f:
     f.write("hello\n")
 
-# user-defined context manager
-class Session:
-    def __enter__(self):  return self
-    def __exit__(self):   pass        # no exception info arg
+# asynchronous context manager (async with)
+class AsyncSession:
+    async def __aenter__(self): return self
+    async def __aexit__(self):  pass
 ```
 
 See `examples/18_lambdas_and_decorators.rdy` and
@@ -387,6 +379,10 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | merge dicts                                  | manual: iterate `a`, then iterate `b`                |
 | remove key from dict                         | `d.pop(k, None)` or `del d[k]`                        |
 | default-on-miss                              | `d.get(k, default)`                                   |
+| ternary conditional                          | `x if cond else y`                                    |
+| default parameter value                      | `def f(x, eps=1e-6):`                                 |
+| variadic parameters                          | `def f(*args, **kwargs):`                             |
+| call unpacking                               | `f(*list_val, **dict_val)`                            |
 | iterate with index                           | `i = 0; for v in xs: ... ; i = i + 1` (or `for i in range(len(xs)): v = xs[i]`) |
 | any/all                                      | one-line loop with a `found = True` flag             |
 | filter                                       | `[x for x in xs if p(x)]`                             |
