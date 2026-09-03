@@ -372,6 +372,118 @@ static void checkEdgeToolchain(RudyDoctorCategory* cat, const RudyDoctorOptions*
     (void)opts;
 }
 
+static void scanScriptsRecursive(const char* dir, int depth, int* scanned, int* errors, const RudyDoctorOptions* opts) {
+    if (depth > 4) return;
+
+#if defined(_WIN32)
+    char searchPattern[1024];
+    snprintf(searchPattern, sizeof(searchPattern), "%s\\*.*", dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA(searchPattern, &fd);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        do {
+            if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+            if (fd.cFileName[0] == '.') continue;
+            if (_stricmp(fd.cFileName, "node_modules") == 0 ||
+                _stricmp(fd.cFileName, "rudy_modules") == 0 ||
+                _stricmp(fd.cFileName, "rudy_packages") == 0 ||
+                _stricmp(fd.cFileName, "build") == 0 ||
+                _stricmp(fd.cFileName, "dist") == 0) continue;
+
+            char subPath[1024];
+            snprintf(subPath, sizeof(subPath), "%s\\%s", dir, fd.cFileName);
+
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                scanScriptsRecursive(subPath, depth + 1, scanned, errors, opts);
+            } else {
+                const char* ext = strrchr(fd.cFileName, '.');
+                if (ext && strcmp(ext, ".rdy") == 0) {
+                    FILE* f = fopen(subPath, "rb");
+                    if (f != NULL) {
+                        fseek(f, 0L, SEEK_END);
+                        long sz = ftell(f);
+                        rewind(f);
+                        if (sz > 0 && sz < 500000) {
+                            char* src = (char*)malloc((size_t)sz + 1);
+                            if (src != NULL) {
+                                size_t got = fread(src, 1, (size_t)sz, f);
+                                src[got] = '\0';
+                                fclose(f);
+                                f = NULL;
+                                (*scanned)++;
+                                ObjFunction* fn = compile(src);
+                                if (fn == NULL) {
+                                    (*errors)++;
+                                    if (opts->verbose) {
+                                        printf("  ! Syntax error in: %s\n", subPath);
+                                    }
+                                }
+                                free(src);
+                            }
+                        }
+                        if (f != NULL) fclose(f);
+                    }
+                }
+            }
+        } while (FindNextFileA(hFind, &fd));
+        FindClose(hFind);
+    }
+#else
+    DIR* d = opendir(dir);
+    if (d != NULL) {
+        struct dirent* ent;
+        while ((ent = readdir(d)) != NULL) {
+            if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+            if (ent->d_name[0] == '.') continue;
+            if (strcasecmp(ent->d_name, "node_modules") == 0 ||
+                strcasecmp(ent->d_name, "rudy_modules") == 0 ||
+                strcasecmp(ent->d_name, "rudy_packages") == 0 ||
+                strcasecmp(ent->d_name, "build") == 0 ||
+                strcasecmp(ent->d_name, "dist") == 0) continue;
+
+            char subPath[1024];
+            snprintf(subPath, sizeof(subPath), "%s/%s", dir, ent->d_name);
+            struct stat st;
+            if (stat(subPath, &st) == 0) {
+                if (S_ISDIR(st.st_mode)) {
+                    scanScriptsRecursive(subPath, depth + 1, scanned, errors, opts);
+                } else {
+                    const char* ext = strrchr(ent->d_name, '.');
+                    if (ext && strcmp(ext, ".rdy") == 0) {
+                        FILE* f = fopen(subPath, "rb");
+                        if (f != NULL) {
+                            fseek(f, 0L, SEEK_END);
+                            long sz = ftell(f);
+                            rewind(f);
+                            if (sz > 0 && sz < 500000) {
+                                char* src = (char*)malloc((size_t)sz + 1);
+                                if (src != NULL) {
+                                    size_t got = fread(src, 1, (size_t)sz, f);
+                                    src[got] = '\0';
+                                    fclose(f);
+                                    f = NULL;
+                                    (*scanned)++;
+                                    ObjFunction* fn = compile(src);
+                                    if (fn == NULL) {
+                                        (*errors)++;
+                                        if (opts->verbose) {
+                                            printf("  ! Syntax error in: %s\n", subPath);
+                                        }
+                                    }
+                                    free(src);
+                                }
+                            }
+                            if (f != NULL) fclose(f);
+                        }
+                    }
+                }
+            }
+        }
+        closedir(d);
+    }
+#endif
+}
+
 static void checkProjectWorkspace(RudyDoctorCategory* cat, const RudyDoctorOptions* opts, RudyDoctorReport* report) {
     snprintf(cat->categoryName, sizeof(cat->categoryName), "Workspace & Project Health");
     cat->itemCount = 0;
@@ -437,7 +549,7 @@ static void checkProjectWorkspace(RudyDoctorCategory* cat, const RudyDoctorOptio
         snprintf(itMod->details, sizeof(itMod->details), "No local packages installed yet");
     }
 
-    /* 3. Static check on .rdy files in directory */
+    /* 3. Recursive static check on .rdy files in directory tree */
     int scanned = 0;
     int errors = 0;
     bool localVmInit = false;
@@ -446,84 +558,8 @@ static void checkProjectWorkspace(RudyDoctorCategory* cat, const RudyDoctorOptio
         localVmInit = true;
     }
 
-#if defined(_WIN32)
-    char searchPattern[512];
-    snprintf(searchPattern, sizeof(searchPattern), "%s\\*.rdy", dir);
-    WIN32_FIND_DATAA fd;
-    HANDLE hFind = FindFirstFileA(searchPattern, &fd);
-    if (hFind != INVALID_HANDLE_VALUE) {
-        do {
-            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                char filePath[1024];
-                snprintf(filePath, sizeof(filePath), "%s\\%s", dir, fd.cFileName);
-                FILE* f = fopen(filePath, "rb");
-                if (f != NULL) {
-                    fseek(f, 0L, SEEK_END);
-                    long sz = ftell(f);
-                    rewind(f);
-                    if (sz > 0 && sz < 500000) {
-                        char* src = (char*)malloc((size_t)sz + 1);
-                        if (src != NULL) {
-                            size_t got = fread(src, 1, (size_t)sz, f);
-                            src[got] = '\0';
-                            fclose(f);
-                            f = NULL;
-                            scanned++;
-                            ObjFunction* fn = compile(src);
-                            if (fn == NULL) {
-                                errors++;
-                                if (opts->verbose) {
-                                    printf("  ! Syntax error in: %s\n", filePath);
-                                }
-                            }
-                            free(src);
-                        }
-                    }
-                    if (f != NULL) fclose(f);
-                }
-            }
-        } while (FindNextFileA(hFind, &fd));
-        FindClose(hFind);
-    }
-#else
-    DIR* d = opendir(dir);
-    if (d != NULL) {
-        struct dirent* ent;
-        while ((ent = readdir(d)) != NULL) {
-            const char* ext = strrchr(ent->d_name, '.');
-            if (ext && strcmp(ext, ".rdy") == 0) {
-                char filePath[1024];
-                snprintf(filePath, sizeof(filePath), "%s/%s", dir, ent->d_name);
-                FILE* f = fopen(filePath, "rb");
-                if (f != NULL) {
-                    fseek(f, 0L, SEEK_END);
-                    long sz = ftell(f);
-                    rewind(f);
-                    if (sz > 0 && sz < 500000) {
-                        char* src = (char*)malloc((size_t)sz + 1);
-                        if (src != NULL) {
-                            size_t got = fread(src, 1, (size_t)sz, f);
-                            src[got] = '\0';
-                            fclose(f);
-                            f = NULL;
-                            scanned++;
-                            ObjFunction* fn = compile(src);
-                            if (fn == NULL) {
-                                errors++;
-                                if (opts->verbose) {
-                                    printf("  ! Syntax error in: %s\n", filePath);
-                                }
-                            }
-                            free(src);
-                        }
-                    }
-                    if (f != NULL) fclose(f);
-                }
-            }
-        }
-        closedir(d);
-    }
-#endif
+    scanScriptsRecursive(dir, 0, &scanned, &errors, opts);
+
     if (localVmInit) {
         freeVM();
     }
