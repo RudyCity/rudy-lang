@@ -242,14 +242,8 @@ void freeGGUFModel(ObjGGUFModel* model) {
     }
     if (model->vocabHash) free(model->vocabHash);
     if (model->bpeRankHash) free(model->bpeRankHash);
-    if (model->nativeHardwareContext) {
-        freeLlamaContext((ObjLlamaContext*)model->nativeHardwareContext);
-        model->nativeHardwareContext = NULL;
-    }
-    if (model->nativeHardwareModel) {
-        freeLlamaModel((ObjLlamaModel*)model->nativeHardwareModel);
-        model->nativeHardwareModel = NULL;
-    }
+    model->nativeHardwareContext = NULL;
+    model->nativeHardwareModel = NULL;
     FREE(ObjGGUFModel, model);
 }
 

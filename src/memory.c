@@ -167,6 +167,8 @@ static void blackenObject(Obj* object) {
         case OBJ_GGUF_MODEL: {
             ObjGGUFModel* model = (ObjGGUFModel*)object;
             if (model->vocabulary != NULL) markObject((Obj*)model->vocabulary);
+            if (model->nativeHardwareModel != NULL) markObject((Obj*)model->nativeHardwareModel);
+            if (model->nativeHardwareContext != NULL) markObject((Obj*)model->nativeHardwareContext);
             break;
         }
         case OBJ_LLAMA_MODEL: {
