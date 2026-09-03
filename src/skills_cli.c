@@ -3,9 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <sys/stat.h>
 
 #ifdef _WIN32
 #include <windows.h>
+#include <direct.h>
+#define MKDIR(path) _mkdir(path)
+#else
+#include <unistd.h>
+#define MKDIR(path) mkdir(path, 0755)
 #endif
 
 static const RudySkillInfo SKILLS[] = {
@@ -176,6 +182,9 @@ void printSkillsList(void) {
     printf("  rudy skill stdlib                 : Read complete standard library APIs\n");
     printf("  rudy skill tooling                : Read CLI commands, build & transpile docs\n");
     printf("  rudy --skill rudy-edge            : Read Cloudflare & serverless edge guide\n");
+    printf("  rudy skills install               : Install all 8 AI skills into current project (.agents/skills/)\n");
+    printf("  rudy skills install ./my-project  : Install all 8 AI skills into target project\n");
+    printf("  rudy skills install syntax        : Install specific skill into current project\n");
     printf("================================================================================\n");
 }
 
@@ -204,6 +213,9 @@ static FILE* openSkillFile(const char* skillName) {
     if (len > 0 && len < sizeof(exePath)) {
         char* lastSlash = strrchr(exePath, '\\');
         if (lastSlash) *lastSlash = '\0';
+        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
         snprintf(path, sizeof(path), "%s/../../.agents/skills/%s/SKILL.md", exePath, skillName);
         f = fopen(path, "rb");
         if (f) return f;
@@ -211,9 +223,209 @@ static FILE* openSkillFile(const char* skillName) {
         f = fopen(path, "rb");
         if (f) return f;
     }
+    const char* localApp = getenv("LOCALAPPDATA");
+    if (localApp) {
+        snprintf(path, sizeof(path), "%s/Programs/rudy/.agents/skills/%s/SKILL.md", localApp, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+    }
+#else
+    const char* home = getenv("HOME");
+    if (home) {
+        snprintf(path, sizeof(path), "%s/.local/share/rudy/.agents/skills/%s/SKILL.md", home, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", home, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+    }
 #endif
 
     return NULL;
+}
+
+static bool makeDirRecursive(const char* dirPath) {
+    if (!dirPath || strlen(dirPath) == 0) return true;
+    char tmp[1024];
+    size_t len = strlen(dirPath);
+    if (len >= sizeof(tmp)) return false;
+    strncpy(tmp, dirPath, sizeof(tmp));
+    tmp[sizeof(tmp) - 1] = '\0';
+
+    for (char* p = tmp + 1; *p; p++) {
+        if (*p == '/' || *p == '\\') {
+            char prev = *p;
+            *p = '\0';
+            MKDIR(tmp);
+            *p = prev;
+        }
+    }
+    MKDIR(tmp);
+    return true;
+}
+
+static bool copyFile(FILE* src, const char* dstPath) {
+    if (!src || !dstPath) return false;
+    FILE* dst = fopen(dstPath, "wb");
+    if (!dst) return false;
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
+        fwrite(buf, 1, n, dst);
+    }
+    fclose(dst);
+    return true;
+}
+
+static bool writeFallbackSkill(const RudySkillInfo* skill, const char* dstPath) {
+    FILE* f = fopen(dstPath, "w");
+    if (!f) return false;
+    fprintf(f, "---\n");
+    fprintf(f, "name: %s\n", skill->name);
+    fprintf(f, "description: %s\n", skill->summary);
+    fprintf(f, "metadata:\n");
+    fprintf(f, "  author: RudyCity\n");
+    fprintf(f, "  version: \"%s\"\n", RUDY_VERSION);
+    fprintf(f, "  alias: %s\n", skill->shortName);
+    fprintf(f, "---\n\n");
+    fprintf(f, "# %s (`%s`)\n\n", skill->title, skill->name);
+    fprintf(f, "## Summary\n%s\n\n", skill->summary);
+    fprintf(f, "## When To Use\n%s\n\n", skill->whenToUse);
+    fprintf(f, "## Language Reference\n");
+    fprintf(f, "For comprehensive language reference, run `rudy skills` or `rudy skill %s`.\n", skill->shortName);
+    fclose(f);
+    return true;
+}
+
+static bool generateAgentsMd(const char* targetDir) {
+    char agentsPath[1024];
+    if (strcmp(targetDir, ".") == 0 || strcmp(targetDir, "./") == 0 || strcmp(targetDir, ".\\") == 0) {
+        snprintf(agentsPath, sizeof(agentsPath), "AGENTS.md");
+    } else {
+        snprintf(agentsPath, sizeof(agentsPath), "%s/AGENTS.md", targetDir);
+    }
+
+    FILE* check = fopen(agentsPath, "r");
+    if (check != NULL) {
+        fclose(check);
+        return false;
+    }
+
+    FILE* f = fopen(agentsPath, "w");
+    if (!f) return false;
+
+    fprintf(f, "# AGENTS.md — RudyLang Development & AI Agent Guidelines\n\n");
+    fprintf(f, "This project is built with **Rudy (RudyLang)**, a high-performance Python-compatible programming language.\n\n");
+    fprintf(f, "---\n\n");
+    fprintf(f, "## 📚 Rudy AI Agent Skills\n\n");
+    fprintf(f, "All 8 specialized Rudy skills are installed under `.agents/skills/`. Load or inspect them anytime:\n\n");
+    fprintf(f, "| Skill | Alias | Focus Area | When to Use |\n");
+    fprintf(f, "|---|---|---|---|\n");
+    for (int i = 0; i < SKILL_COUNT; i++) {
+        const RudySkillInfo* s = &SKILLS[i];
+        fprintf(f, "| `%s` | `%s` | %s | %s |\n", s->name, s->shortName, s->title, s->whenToUse);
+    }
+    fprintf(f, "\nTo read any skill's complete reference from the terminal:\n");
+    fprintf(f, "```bash\n");
+    fprintf(f, "rudy skill <alias>      # e.g. rudy skill syntax\n");
+    fprintf(f, "rudy skills             # list all available skills\n");
+    fprintf(f, "```\n\n");
+    fprintf(f, "---\n\n");
+    fprintf(f, "## 🚀 Key CLI Commands\n\n");
+    fprintf(f, "- **Run script:** `rudy main.rdy`\n");
+    fprintf(f, "- **Format code:** `rudy format src/`\n");
+    fprintf(f, "- **Build standalone executable:** `rudy build main.rdy -o dist/app.exe`\n");
+    fprintf(f, "- **Manage dependencies:** `rudy pkg install <package>`\n");
+    fprintf(f, "- **Run tests:** `rudy test tests/`\n");
+    fprintf(f, "- **Re-sync skills:** `rudy skills install`\n\n");
+    fprintf(f, "---\n\n");
+    fprintf(f, "## 🐍 Python Syntax Compatibility Quick Reference\n\n");
+    fprintf(f, "- **Default arguments:** `def f(x, eps=1e-6):` (100%% supported)\n");
+    fprintf(f, "- **Ternary expressions:** `x if cond else y` (short-circuiting supported)\n");
+    fprintf(f, "- **Variadics:** `def f(*args, **kwargs):` (packed to list/dict)\n");
+    fprintf(f, "- **Keyword calls:** `f(x=10, y=20)` and call unpacking `f(*list_val, **dict_val)`\n");
+    fprintf(f, "- **Comprehensions:** List `[x for x in seq]`, Dict `{k: v for k, v in items}`, Set `{x for x in seq}`\n");
+    fprintf(f, "- **Async compound statements:** `async with ctx as c:` and `async for item in stream:`\n");
+    fprintf(f, "- **Indentation:** 4 spaces, Python block scoping rules.\n");
+    fclose(f);
+    return true;
+}
+
+int installSkillToProject(const char* skillQuery, const char* targetDir) {
+    if (!targetDir || strlen(targetDir) == 0) targetDir = ".";
+
+    const RudySkillInfo* skill = findRudySkill(skillQuery);
+    if (!skill) {
+        fprintf(stderr, "Error: Unknown skill '%s'. Run 'rudy skills' to see available skills.\n", skillQuery);
+        return 1;
+    }
+
+    char skillDir[1024];
+    char dstFile[1024];
+    if (strcmp(targetDir, ".") == 0 || strcmp(targetDir, "./") == 0 || strcmp(targetDir, ".\\") == 0) {
+        snprintf(skillDir, sizeof(skillDir), ".agents/skills/%s", skill->name);
+        snprintf(dstFile, sizeof(dstFile), ".agents/skills/%s/SKILL.md", skill->name);
+    } else {
+        snprintf(skillDir, sizeof(skillDir), "%s/.agents/skills/%s", targetDir, skill->name);
+        snprintf(dstFile, sizeof(dstFile), "%s/.agents/skills/%s/SKILL.md", targetDir, skill->name);
+    }
+
+    if (!makeDirRecursive(skillDir)) {
+        fprintf(stderr, "Error: Failed to create directory '%s'.\n", skillDir);
+        return 1;
+    }
+
+    FILE* src = openSkillFile(skill->name);
+    bool ok = false;
+    if (src != NULL) {
+        ok = copyFile(src, dstFile);
+        fclose(src);
+    } else {
+        ok = writeFallbackSkill(skill, dstFile);
+    }
+
+    if (!ok) {
+        fprintf(stderr, "Error: Failed to write '%s'.\n", dstFile);
+        return 1;
+    }
+
+    printf("  [✓] %-26s -> %s\n", skill->name, dstFile);
+    return 0;
+}
+
+int installAllSkillsToProject(const char* targetDir) {
+    if (!targetDir || strlen(targetDir) == 0) targetDir = ".";
+
+    printf("================================================================================\n");
+    printf("                  Installing Rudy AI Skills to Project                          \n");
+    printf("================================================================================\n");
+    printf("Target project: %s\n\n", targetDir);
+
+    int installed = 0;
+    for (int i = 0; i < SKILL_COUNT; i++) {
+        if (installSkillToProject(SKILLS[i].name, targetDir) == 0) {
+            installed++;
+        }
+    }
+
+    bool createdAgents = generateAgentsMd(targetDir);
+    if (createdAgents) {
+        char agentsPath[1024];
+        if (strcmp(targetDir, ".") == 0 || strcmp(targetDir, "./") == 0 || strcmp(targetDir, ".\\") == 0) {
+            snprintf(agentsPath, sizeof(agentsPath), "AGENTS.md");
+        } else {
+            snprintf(agentsPath, sizeof(agentsPath), "%s/AGENTS.md", targetDir);
+        }
+        printf("\n  [✓] Created AI agent workflow guide -> %s\n", agentsPath);
+    }
+
+    printf("\n--------------------------------------------------------------------------------\n");
+    printf("Successfully installed %d of %d Rudy AI skills into '%s/.agents/skills/'.\n", installed, SKILL_COUNT, targetDir);
+    printf("AI coding assistants (Cursor, Claude, Antigravity, Copilot) will now automatically\n");
+    printf("recognize Rudy syntax, stdlib APIs, concurrency models, and project workflows!\n");
+    printf("================================================================================\n");
+
+    return (installed == SKILL_COUNT) ? 0 : 1;
 }
 
 int printSkillContent(const char* skillQuery) {
@@ -256,6 +468,25 @@ int handleSkillsCommand(int argc, const char* argv[]) {
     if (strcmp(arg, "list") == 0 || strcmp(arg, "--list") == 0 || strcmp(arg, "-l") == 0) {
         printSkillsList();
         return 0;
+    }
+
+    if (strcmp(arg, "install") == 0 || strcmp(arg, "add") == 0 || strcmp(arg, "init") == 0 || strcmp(arg, "setup") == 0) {
+        const char* targetSkill = NULL;
+        const char* targetPath = ".";
+        if (argc >= 4) {
+            const RudySkillInfo* sk = findRudySkill(argv[3]);
+            if (sk != NULL || strcmp(argv[3], "all") == 0) {
+                targetSkill = argv[3];
+                if (argc >= 5) targetPath = argv[4];
+            } else {
+                targetPath = argv[3];
+            }
+        }
+        if (targetSkill == NULL || strcmp(targetSkill, "all") == 0) {
+            return installAllSkillsToProject(targetPath);
+        } else {
+            return installSkillToProject(targetSkill, targetPath);
+        }
     }
 
     if (strcmp(arg, "read") == 0 || strcmp(arg, "show") == 0 || strcmp(arg, "get") == 0) {

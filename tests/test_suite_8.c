@@ -827,5 +827,16 @@ void testAiSkillsCliSuite(void) {
     int subRes3 = handleSkillsCommand(3, sub3);
     printf("Subcommand 'rudy skills unknown' exits 1: %s\n", subRes3 == 1 ? "True" : "False");
 
+    // 5. Test install skills to project directory
+    const char* subInstall[] = { "rudy", "skills", "install", "syntax", "build/test_project" };
+    int subResInstall = handleSkillsCommand(5, subInstall);
+    printf("Subcommand 'rudy skills install syntax build/test_project' exits 0: %s\n", subResInstall == 0 ? "True" : "False");
+    if (subResInstall != 0) exit(1);
+
+    FILE* testSkillFile = fopen("build/test_project/.agents/skills/rudy-syntax-fundamentals/SKILL.md", "r");
+    printf("Installed SKILL.md exists on disk: %s\n", testSkillFile != NULL ? "True" : "False");
+    if (testSkillFile == NULL) exit(1);
+    fclose(testSkillFile);
+
     printf("Passed!\n\n");
 }

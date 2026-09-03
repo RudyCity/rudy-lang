@@ -887,7 +887,13 @@ void printSubcommandHelp(const char* sub) {
         printf("Usage:\n");
         printf("  rudy test <file.rdy>          : Run test assertions and report failure traces\n");
     } else if (strcmp(sub, "skills") == 0 || strcmp(sub, "skill") == 0) {
-        printSkillsList();
+        printf("Rudy AI Skills Reference & Project Setup (`rudy skills`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy skills                       : List all 8 specialized AI skills with aliases\n");
+        printf("  rudy skill <name>                 : Display full documentation for a skill\n");
+        printf("  rudy skills install [path]        : Install all 8 skills + AGENTS.md into a project\n");
+        printf("  rudy skills install <skill> [path]: Install a specific skill into a project\n");
+        printf("  rudy skills init [path]           : Initialize Rudy AI skills in a project\n");
     } else {
         printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
     }

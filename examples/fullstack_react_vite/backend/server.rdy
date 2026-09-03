@@ -33,9 +33,83 @@ print("    Frontend Dev URL: http://localhost:5173")
 print("    Backend API URL : http://127.0.0.1:8080")
 print("==================================================================\n")
 
+# Initialize C-Native HTTP Server Instance with Dynamic Routes
+server = http_server.create()
+routes = server['routes']
+
+# 1. Server Health & Metrics
+routes['GET /api/health'] = json.dumps({
+    'status': 'healthy',
+    'engine': 'RudyLang',
+    'version': sys.version,
+    'platform': 'C11 Native IOCP Dynamic Router',
+    'timestamp': int(time.time()),
+    'websocket_active': True
+})
+
+routes['GET /api/metrics'] = json.dumps({
+    'status': 'ok',
+    'version': sys.version,
+    'uptime_sec': 3600,
+    'scheduler': 'Preemptive-GIL Hybrid',
+    'jit_tier': 'SuperInstruction-Tier2'
+})
+
+# 2. Authentication
+routes['POST /api/auth/login'] = json.dumps({
+    'status': 'ok',
+    'token': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo_token',
+    'user': {'id': 1, 'username': 'admin', 'role': 'Administrator', 'name': 'Rudy Master'}
+})
+
+routes['GET /api/auth/me'] = json.dumps({
+    'status': 'ok',
+    'authenticated': True,
+    'user': {'id': 1, 'username': 'admin', 'role': 'Administrator', 'name': 'Rudy Master'}
+})
+
+# 3. Tasks & Jobs
+routes['GET /api/tasks'] = json.dumps({
+    'status': 'ok',
+    'count': 3,
+    'tasks': [
+        {'id': 1, 'title': 'Implement Dynamic HTTP Server Routing', 'category': 'Architecture', 'priority': 'Urgent', 'completed': True, 'created_at': '2026-09-03 12:00:00'},
+        {'id': 2, 'title': 'Remove Hardcoded /api Endpoints from C Runtime', 'category': 'Core', 'priority': 'High', 'completed': True, 'created_at': '2026-09-03 12:15:00'},
+        {'id': 3, 'title': 'Fullstack React + Vite Dashboard Showcase', 'category': 'Fullstack', 'priority': 'Medium', 'completed': False, 'created_at': '2026-09-03 12:30:00'}
+    ]
+})
+
+routes['GET /api/jobs'] = json.dumps({
+    'status': 'ok',
+    'count': 2,
+    'jobs': [
+        {'id': 1, 'title': 'Parallel Monte Carlo Pi Estimation', 'algorithm': 'Monte Carlo (10M Iterations)', 'status': 'completed', 'elapsed_ms': 12.45, 'result': 'Pi ~= 3.14159265', 'started_at': '2026-09-03 12:00:00'},
+        {'id': 2, 'title': 'SIMD Matrix Multiplication (512x512)', 'algorithm': 'AVX-512 FMA Hybrid', 'status': 'completed', 'elapsed_ms': 4.82, 'result': 'FLOPS: 142.6 GFLOPS', 'started_at': '2026-09-03 12:10:00'}
+    ]
+})
+
+# 4. Database & AI Hub
+routes['GET /api/db/stats'] = json.dumps({
+    'status': 'ok',
+    'version': sys.version,
+    'database_engines': [
+        {'name': 'PostgreSQL', 'type': 'SQL', 'dialect': 'pg16', 'version': '16.2', 'connections': 4, 'latency_ms': 0.45, 'healthy': True},
+        {'name': 'SQLite3', 'type': 'SQL', 'dialect': 'sqlite', 'version': '3.45.1', 'connections': 1, 'latency_ms': 0.12, 'healthy': True},
+        {'name': 'Redis', 'type': 'NoSQL', 'dialect': 'kv_cache', 'version': '7.2.4', 'latency_ms': 0.08, 'healthy': True}
+    ]
+})
+
+routes['GET /api/ai/models'] = json.dumps({
+    'object': 'list',
+    'data': [
+        {'id': 'qwen3.8-4b', 'object': 'model', 'owned_by': 'rudy'},
+        {'id': 'qwen2.5-3b-instruct', 'object': 'model', 'owned_by': 'rudy'}
+    ]
+})
+
 # Start listening on port 8080 (0 = infinite request loop)
 port = 8080
 if len(sys.argv) > 1:
     port = int(sys.argv[1])
 
-http_server.run(port, None, 0)
+http_server.run(port, server, 0)

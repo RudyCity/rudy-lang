@@ -19,6 +19,8 @@ const RudySkillInfo* findRudySkill(const char* query);
 /* CLI actions */
 void printSkillsList(void);
 int printSkillContent(const char* skillQuery);
+int installSkillToProject(const char* skillQuery, const char* targetDir);
+int installAllSkillsToProject(const char* targetDir);
 int handleSkillsCommand(int argc, const char* argv[]);
 
 #endif // RUDY_SKILLS_CLI_H

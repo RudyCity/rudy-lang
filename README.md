@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.81.1
+## 🚀 Key Features of Rudy v7.83.0
 
 ### 0. Complete Python Syntax Parity Suite (v7.78.0)
 Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:
@@ -470,9 +470,10 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
   import http_server
   import json
 
-  # C-Native REST API & Static SPA Server
-  # Endpoints: /api/health, /api/metrics, /api/tasks, /api/eval, and /*
-  http_server.run(8080, None, 0)
+  # Dynamic route registration & Static SPA Server
+  server = http_server.create()
+  server['routes']['GET /api/health'] = json.dumps({"status": "healthy"})
+  http_server.run(8080, server, 0)
   ```
 - Server-Side Rendering (`js.ssr`, `js.render_to_string`) and real-time RFC 6455 WebSockets:
   ```python

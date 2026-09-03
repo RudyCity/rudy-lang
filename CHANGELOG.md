@@ -5,6 +5,30 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.83.0] - 2026-09-03
+
+### Changed
+- **Dynamic HTTP Server Route Dispatching**:
+  - Refactored `http_server.run(port, routerDict)` and `processClientRequest` to dispatch incoming requests dynamically from user-defined route tables (`server['routes']` or dictionary), supporting `"METHOD /path"` (e.g. `"GET /"`) and path lookups with string and callable handler responses.
+  - Standardized unknown route handling to clean HTTP 404 (`{"status":404,"error":"Not Found"}`) instead of mock welcome payloads.
+
+### Removed
+- **Hardcoded `/api/*` Endpoints from C Runtime**:
+  - Removed application-specific mock REST endpoints (`/api/health`, `/api/metrics`, `/api/tasks`, `/api/jobs`, `/api/auth/login`, `/api/auth/me`, `/api/eval`, `/api/db/*`, `/api/ai/*`) from core C source files (`src/http_server.c`, `src/database.c`, `src/llm_pipeline.c`).
+  - Removed mock `TaskItem`, `WorkerJob`, and `tasks_store.json` disk persistence routines from `src/http_server.c`.
+  - Removed `handleDatabaseHttpApi` and `handleAiHttpApi` C gateway signatures from `include/rudy/database.h` and `include/rudy/llm_pipeline.h`.
+
+## [7.82.0] - 2026-09-03
+
+### Added
+- **Rudy AI Skills Project Installer (`rudy skills install [path]`)**:
+  - **Automated Project Skills Setup**: Added `rudy skills install [path]` to copy all 8 specialized AI skills into any project directory under `.agents/skills/<skill>/SKILL.md`.
+  - **Individual Skill Installation**: Added `rudy skills install <skill_name> [path]` (e.g. `rudy skills install syntax ./my-app`) to selectively install specific skills.
+  - **Automatic `AGENTS.md` Generator**: Automatically generates an `AGENTS.md` workflow guide in the project root if not already present, complete with a skill reference table, key CLI commands, and Python syntax compatibility rules.
+  - **Global & Portable Discovery**: Searches local project, relative paths, Windows AppData (`%LOCALAPPDATA%/Programs/rudy/.agents/skills`), and Unix shared paths with automatic embedded markdown fallbacks.
+  - **CLI Subcommand Aliases**: Supports `rudy skills install`, `rudy skill install`, `rudy skills add`, `rudy skills init`, and `rudy skills setup`.
+  - **Test Suite 168 Expansion**: Added unit verification testing for directory creation and `SKILL.md` file deployment.
+
 ## [7.81.1] - 2026-09-03
 
 ### Fixed
