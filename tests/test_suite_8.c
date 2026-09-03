@@ -896,3 +896,57 @@ void testIsinstanceNestedLists(void) {
     printf("Passed!\n\n");
 }
 
+void testPythonBlockersSuite(void) {
+    printf("Running Python Blockers Suite (Class Docstrings, Class Vars, Multi-Returns, Dict.pop, Random.Random)...\n");
+    const char* code =
+        "class Model:\n"
+        "    \"\"\"Model architecture docstring.\"\"\"\n"
+        "    eps = 0.00001\n"
+        "    def __init__(self, dim):\n"
+        "        self.dim = dim\n"
+        "\n"
+        "m = Model(64)\n"
+        "if Model.eps != 0.00001 or m.eps != 0.00001 or m.dim != 64:\n"
+        "    exit(120)\n"
+        "\n"
+        "def unpack_pair():\n"
+        "    a = 10\n"
+        "    b = 20\n"
+        "    return a, b\n"
+        "\n"
+        "p1, p2 = unpack_pair()\n"
+        "if p1 != 10 or p2 != 20:\n"
+        "    exit(121)\n"
+        "\n"
+        "d = {'a': 1, 'b': 2}\n"
+        "val_a = d.pop('a')\n"
+        "if val_a != 1 or 'a' in d:\n"
+        "    exit(122)\n"
+        "val_def = d.pop('missing', 99)\n"
+        "if val_def != 99:\n"
+        "    exit(123)\n"
+        "\n"
+        "import random\n"
+        "rng = random.Random(42)\n"
+        "r1 = rng.random()\n"
+        "n1 = rng.randint(1, 10)\n"
+        "c1 = rng.choice(['x', 'y'])\n"
+        "u1 = rng.uniform(0.0, 5.0)\n"
+        "if r1 < 0.0 or r1 >= 1.0 or n1 < 1 or n1 > 10 or (c1 != 'x' and c1 != 'y') or u1 < 0.0 or u1 > 5.0:\n"
+        "    exit(124)\n"
+        "\n"
+        "rng2 = random.Random(42)\n"
+        "if rng2.random() != r1:\n"
+        "    exit(125)\n"
+        "print('Python Blockers Remediation Suite: ALL PASSED')\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("testPythonBlockersSuite failed with code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+

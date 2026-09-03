@@ -47,11 +47,25 @@ bool vmExecuteGetProperty(ObjString* name) {
             vm.picHead = (vm.picHead + 1) % PIC_CAPACITY;
 
             pop();
-            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(value));
-            push(OBJ_VAL(bound));
+            if (IS_CLOSURE(value)) {
+                ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(value));
+                push(OBJ_VAL(bound));
+            } else {
+                push(value);
+            }
             return true;
         }
         runtimeError("Undefined property '%s'.", name->chars);
+        return false;
+    } else if (IS_CLASS(receiver)) {
+        ObjClass* klass = AS_CLASS(receiver);
+        Value value;
+        if (tableGet(&klass->methods, name, &value)) {
+            pop();
+            push(value);
+            return true;
+        }
+        runtimeError("Class '%s' has no attribute '%s'.", klass->name->chars, name->chars);
         return false;
     } else if (IS_RECORD(receiver)) {
         ObjRecord* rec = AS_RECORD(receiver);
@@ -167,8 +181,16 @@ bool vmExecuteSetProperty(ObjString* name) {
         }
         runtimeError("Undefined record field '%s'.", name->chars);
         return false;
+    } else if (IS_CLASS(receiver)) {
+        ObjClass* klass = AS_CLASS(receiver);
+        Value value = peek(0);
+        tableSet(&klass->methods, name, value);
+        gcWriteBarrier((Obj*)klass, value);
+        vm.stackTop -= 2;
+        push(value);
+        return true;
     }
-    runtimeError("Only instances have fields.");
+    runtimeError("Only instances and classes have fields.");
     return false;
 }
 

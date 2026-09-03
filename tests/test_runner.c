@@ -193,7 +193,8 @@ int main(void) {
     testAiSkillsCliSuite();
     testDoctorDiagnostics();
     testIsinstanceNestedLists();
+    testPythonBlockersSuite();
     testVersionSync();
-    printf("ALL 170 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 171 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

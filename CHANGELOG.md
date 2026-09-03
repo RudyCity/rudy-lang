@@ -5,6 +5,21 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.89.0] - 2026-09-03
+
+### Added
+- **Class Body Docstrings & Class Variables (`src/compiler_decl.c`, `src/vm_ops_oop.c`)**:
+  - Class bodies now accept top-level docstrings (`"""..."""` or string literals) without triggering syntax error `"Only method definitions are allowed in class body."`.
+  - Added support for class-level variable declarations and type hints (`name = expr`, `name: type = expr`) inside class blocks, accessible via `ClassName.attr` and inherited on instance attributes (`instance.attr`).
+- **Unparenthesized Multi-Return Tuple Syntax (`src/compiler_stmt.c`)**:
+  - `return a, b` and `return a, b, c` now automatically compile into a packed tuple/list on return, resolving syntax errors and porting bottlenecks for Python multiple-return functions.
+- **`dict.pop(key[, default])` Method (`src/builtin_methods_dict.c`)**:
+  - Added standard `dict.pop` method to dictionaries, removing and returning the specified key with optional default fallback value.
+- **`random.Random(seed)` PRNG Class & Methods (`src/builtin_stdlib_data.c`, `src/builtin_methods_dict.c`)**:
+  - Implemented the seeded pseudo-random number generator class `random.Random(seed)` with instance methods: `random()`, `randint(a, b)`, `choice(seq)`, `uniform(a, b)`, `seed(n)`, and `shuffle(seq)` for ML and AI simulation reproducibility.
+- **Dedicated Regression Test Suite (`tests/test_suite_8.c`, `tests/test_runner.c`)**:
+  - Added `testPythonBlockersSuite()` covering class docstrings, class attributes, multi-returns, `dict.pop()`, and `random.Random()`. Total test suites increased to 171.
+
 ## [7.88.0] - 2026-09-03
 
 ### Added

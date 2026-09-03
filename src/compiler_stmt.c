@@ -570,25 +570,25 @@ static void continueStatement(void) {
 }
 
 static void returnStatement(void) {
-    if (current->type == TYPE_SCRIPT) {
-        error("Can't return from top-level code.");
-    }
-
+    if (current->type == TYPE_SCRIPT) error("Can't return from top-level code.");
     consume(TOKEN_RETURN, "Expected 'return'.");
-
     if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
         emitReturn();
     } else {
-        if (current->type == TYPE_INITIALIZER) {
-            error("Can't return a value from __init__.");
-        }
+        if (current->type == TYPE_INITIALIZER) error("Can't return a value from __init__.");
         expression();
+        if (match(TOKEN_COMMA)) {
+            int count = 1;
+            while (!check(TOKEN_NEWLINE) && !check(TOKEN_DEDENT) && !check(TOKEN_EOF) && !check(TOKEN_SEMICOLON)) {
+                expression();
+                count++;
+                if (!match(TOKEN_COMMA)) break;
+            }
+            emitBytes(OP_BUILD_LIST, (uint8_t)count);
+        }
         emitByte(OP_RETURN);
     }
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
 }
 
 static void passStatement(void) {

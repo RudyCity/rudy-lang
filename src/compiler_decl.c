@@ -191,9 +191,28 @@ void classDeclaration(void) {
             } else if (match(TOKEN_DEF)) {
                 method();
             } else if (match(TOKEN_PASS)) {
-                match(TOKEN_NEWLINE);
+                while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
+            } else if (match(TOKEN_STRING)) {
+                while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
+            } else if (check(TOKEN_IDENTIFIER)) {
+                advance();
+                Token attrName = parser.previous;
+                if (match(TOKEN_COLON)) {
+                    consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
+                    if (match(TOKEN_LBRACKET)) {
+                        while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) advance();
+                        consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
+                    }
+                }
+                if (match(TOKEN_EQUAL)) {
+                    namedVariable(className, false);
+                    expression();
+                    emitBytes(OP_SET_PROPERTY, identifierConstant(&attrName));
+                    emitByte(OP_POP);
+                }
+                while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
             } else {
-                error("Only method definitions are allowed in class body.");
+                error("Only method definitions, docstrings, and class variables are allowed in class body.");
                 break;
             }
         }

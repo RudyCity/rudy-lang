@@ -496,6 +496,97 @@ static Value cookiesSimpleCookie(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+// 68. random.Random PRNG class
+static Value randomRandomClass(int argCount, Value* args) {
+    int64_t seed = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : 123456789;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Random", 6)));
+    dictSet(d, OBJ_VAL(copyString("_seed", 5)), INT_VAL(seed));
+    pop();
+    return OBJ_VAL(d);
+}
+
+bool callRandomDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (!IS_DICT(receiver)) return false;
+    ObjDict* dict = AS_DICT(receiver);
+    Value randTypeVal;
+    if (!dictGetByCString(dict, "_type", &randTypeVal) || !IS_STRING(randTypeVal) ||
+        strcmp(AS_CSTRING(randTypeVal), "Random") != 0) {
+        return false;
+    }
+
+    uint64_t state = 42;
+    Value stVal;
+    if (dictGetByCString(dict, "_seed", &stVal) && IS_INT(stVal)) {
+        state = (uint64_t)AS_INT(stVal);
+    }
+
+    if (strcmp(methodName, "random") == 0) {
+        state = (state * 6364136223846793005ULL) + 1442695040888963407ULL;
+        dictSet(dict, OBJ_VAL(copyString("_seed", 5)), INT_VAL((int64_t)state));
+        double r = (double)(state >> 11) * (1.0 / 9007199254740992.0);
+        *outResult = FLOAT_VAL(r);
+        return true;
+    }
+    if (strcmp(methodName, "randint") == 0) {
+        int64_t a = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : 0;
+        int64_t b = (argCount >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : a;
+        if (b < a) { int64_t tmp = a; a = b; b = tmp; }
+        state = (state * 6364136223846793005ULL) + 1442695040888963407ULL;
+        dictSet(dict, OBJ_VAL(copyString("_seed", 5)), INT_VAL((int64_t)state));
+        uint64_t range = (uint64_t)(b - a + 1);
+        int64_t res = a + (int64_t)(state % (range > 0 ? range : 1));
+        *outResult = INT_VAL(res);
+        return true;
+    }
+    if (strcmp(methodName, "choice") == 0) {
+        if (argCount >= 1 && IS_LIST(args[0])) {
+            ObjList* list = AS_LIST(args[0]);
+            if (list->items.count > 0) {
+                state = (state * 6364136223846793005ULL) + 1442695040888963407ULL;
+                dictSet(dict, OBJ_VAL(copyString("_seed", 5)), INT_VAL((int64_t)state));
+                int idx = (int)(state % (uint64_t)list->items.count);
+                *outResult = list->items.values[idx];
+                return true;
+            }
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "uniform") == 0) {
+        double a = (argCount >= 1 && (IS_FLOAT(args[0]) || IS_INT(args[0]))) ? (IS_INT(args[0]) ? (double)AS_INT(args[0]) : AS_FLOAT(args[0])) : 0.0;
+        double b = (argCount >= 2 && (IS_FLOAT(args[1]) || IS_INT(args[1]))) ? (IS_INT(args[1]) ? (double)AS_INT(args[1]) : AS_FLOAT(args[1])) : 1.0;
+        state = (state * 6364136223846793005ULL) + 1442695040888963407ULL;
+        dictSet(dict, OBJ_VAL(copyString("_seed", 5)), INT_VAL((int64_t)state));
+        double r = (double)(state >> 11) * (1.0 / 9007199254740992.0);
+        *outResult = FLOAT_VAL(a + r * (b - a));
+        return true;
+    }
+    if (strcmp(methodName, "seed") == 0) {
+        int64_t s = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : 123456789;
+        dictSet(dict, OBJ_VAL(copyString("_seed", 5)), INT_VAL(s));
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "shuffle") == 0) {
+        if (argCount >= 1 && IS_LIST(args[0])) {
+            ObjList* list = AS_LIST(args[0]);
+            for (int i = list->items.count - 1; i > 0; i--) {
+                state = (state * 6364136223846793005ULL) + 1442695040888963407ULL;
+                int j = (int)(state % (uint64_t)(i + 1));
+                Value tmp = list->items.values[i];
+                list->items.values[i] = list->items.values[j];
+                list->items.values[j] = tmp;
+            }
+            dictSet(dict, OBJ_VAL(copyString("_seed", 5)), INT_VAL((int64_t)state));
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    return false;
+}
+
 
 
 void registerBuiltinStdlibData(void) {
@@ -574,4 +665,6 @@ void registerBuiltinStdlibData(void) {
     ObjModule* cookMod = getOrCreateModule("cookies");
     defineNativeInTable(&cookMod->globals, "SimpleCookie", cookiesSimpleCookie, 0);
 
+    ObjModule* randMod = getOrCreateModule("random");
+    defineNativeInTable(&randMod->globals, "Random", randomRandomClass, -1);
 }

@@ -82,6 +82,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             }
         }
 
+        if (callRandomDictMethod(receiver, methodName, argCount, args, outResult)) return true;
+
         if (dictGetByCString(dict, "routes", &tVal)) {
             if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
         }
@@ -259,6 +261,25 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 *outResult = BOOL_VAL(true);
                 return true;
             }
+        }
+
+        if (strcmp(methodName, "pop") == 0) {
+            if (argCount < 1) {
+                runtimeError("pop() requires at least 1 argument (key).");
+                return false;
+            }
+            Value val;
+            if (dictGet(dict, args[0], &val)) {
+                dictDelete(dict, args[0]);
+                *outResult = val;
+                return true;
+            }
+            if (argCount >= 2) {
+                *outResult = args[1];
+                return true;
+            }
+            runtimeError("KeyError in pop()");
+            return false;
         }
 
         if (strcmp(methodName, "count") == 0) {

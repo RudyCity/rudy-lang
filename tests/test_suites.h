@@ -180,5 +180,6 @@ void testPythonAdvancedFeatures(void);
 void testAiSkillsCliSuite(void);
 void testDoctorDiagnostics(void);
 void testIsinstanceNestedLists(void);
+void testPythonBlockersSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
