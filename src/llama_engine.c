@@ -605,7 +605,8 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                     }
                 }
                 if (decodeOk) {
-                    char outputBuf[8192] = {0};
+                    size_t outCap = (size_t)maxTokens * 8 + 65536;
+                    char* outputBuf = (char*)calloc(1, outCap);
                     size_t outOffset = 0;
                     llama_pos curPos = (llama_pos)nPrompt;
                     for (int i = 0; i < maxTokens; i++) {
@@ -618,7 +619,7 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                         }
                         char piece[256];
                         int nPiece = s_fn_token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece), 0, true);
-                        if (nPiece > 0 && outOffset + (size_t)nPiece < sizeof(outputBuf) - 1) {
+                        if (nPiece > 0 && outputBuf && outOffset + (size_t)nPiece < outCap - 1) {
                             memcpy(outputBuf + outOffset, piece, (size_t)nPiece);
                             outOffset += (size_t)nPiece;
                             outputBuf[outOffset] = '\0';
@@ -630,7 +631,7 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                         }
                     }
                     free(promptTokens);
-                    if (outOffset > 0) {
+                    if (outOffset > 0 && outputBuf) {
                         clock_t end = clock();
                         double latency = ((double)(end - start) / CLOCKS_PER_SEC) * 1000.0;
                         if (latency <= 0.0) latency = 1.0;
@@ -638,8 +639,11 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                         ctx->lastEvalLatencyMs = latency;
                         ctx->lastSampleLatencyMs = 0.5;
                         if (chatml) free(chatml);
-                        return OBJ_VAL(copyString(outputBuf, (int)outOffset));
+                        Value result = OBJ_VAL(copyString(outputBuf, (int)outOffset));
+                        free(outputBuf);
+                        return result;
                     }
+                    if (outputBuf) free(outputBuf);
                 }
             }
             free(promptTokens);

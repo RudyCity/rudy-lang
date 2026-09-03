@@ -15,7 +15,7 @@ print("     RudyLang — Interactive Chat with Bonsai 27B (1-Bit LLM)     ")
 print("==================================================================")
 print("Loading model weights into GPU VRAM (RTX 3070 Ti)...")
 model = llama.load(model_path, 99)
-ctx = model.context(4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
+ctx = model.context(65536, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
 info = model.info()
 
 print(".............................................................................................")
