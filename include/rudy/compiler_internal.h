@@ -99,6 +99,8 @@ typedef struct Compiler {
 
     Token explicitGlobals[64];
     int explicitGlobalCount;
+    Token explicitNonlocals[64];
+    int explicitNonlocalCount;
 } Compiler;
 
 extern Parser parser;
@@ -118,12 +120,12 @@ bool match(TokenType type);
 // Bytecode emission
 void emitByte(uint8_t byte);
 void emitBytes(uint8_t byte1, uint8_t byte2);
-void emitLoop(int loopStart);
+void emitReturn(void);
 int emitJump(uint8_t instruction);
 void patchJump(int offset);
-void emitReturn(void);
-uint8_t makeConstant(Value value);
+void emitLoop(int loopStart);
 void emitConstant(Value value);
+uint8_t makeConstant(Value value);
 
 // Scopes & symbol resolution
 void initCompiler(Compiler* compiler, FunctionType type);
@@ -138,7 +140,7 @@ void addLocal(Token name);
 void declareVariable(Token* name);
 void markInitialized(void);
 void parseVariable(Token* name, uint8_t* arg, bool* isLocal);
-uint8_t argumentList(void);
+uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs);
 void namedVariable(Token name, bool canAssign);
 
 ObjFunction* endCompiler(void);
@@ -179,6 +181,9 @@ void recordDeclaration(void);
 void enumDeclaration(void);
 void matchStatement(void);
 void withStatement(void);
+void nonlocalStatement(void);
+void asyncWithStatement(void);
+void asyncForStatement(void);
 void statement(void);
 void declaration(void);
 void synchronize(void);

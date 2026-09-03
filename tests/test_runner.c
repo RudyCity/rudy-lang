@@ -189,7 +189,8 @@ int main(void) {
     testHonoExpressParitySuite();
     testLlamaCppIntegration();
     testPythonSyntaxParity();
+    testPythonAdvancedFeatures();
     testVersionSync();
-    printf("ALL 166 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 167 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

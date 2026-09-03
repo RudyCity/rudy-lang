@@ -77,6 +77,7 @@ ParseRule rules[] = {
     [TOKEN_LAMBDA]        = {lambdaExpression, NULL, PREC_NONE},
     [TOKEN_MATCH]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NONE]          = {literal,  NULL,   PREC_NONE},
+    [TOKEN_NONLOCAL]      = {NULL,     NULL,   PREC_NONE},
     [TOKEN_NOT]           = {unary,    NULL,   PREC_NONE},
     [TOKEN_NOT_IN]        = {NULL,     binary, PREC_COMPARISON},
     [TOKEN_OR]            = {NULL,     or_,    PREC_OR},

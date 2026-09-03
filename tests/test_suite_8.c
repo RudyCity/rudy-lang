@@ -654,3 +654,76 @@ void testPythonSyntaxParity(void) {
     freeVM();
     printf("Passed!\n\n");
 }
+
+void testPythonAdvancedFeatures(void) {
+    printf("167. Testing Advanced Python Syntax & Semantics Suite...\n");
+    const char* code =
+        "import asyncio\n"
+        "\n"
+        "# 1. nonlocal keyword\n"
+        "def outer(count=10):\n"
+        "    def inner():\n"
+        "        nonlocal count\n"
+        "        count = count + 5\n"
+        "    inner()\n"
+        "    return count\n"
+        "print('Nonlocal mutation:', outer() == 15)\n"
+        "\n"
+        "# 2. Variadic parameters (*args, **kwargs)\n"
+        "def sum_all(*args):\n"
+        "    total = 0\n"
+        "    for x in args:\n"
+        "        total = total + x\n"
+        "    return total\n"
+        "print('Varargs empty:', sum_all() == 0)\n"
+        "print('Varargs values:', sum_all(1, 2, 3, 4, 5) == 15)\n"
+        "\n"
+        "def combine(prefix, *args):\n"
+        "    res = prefix\n"
+        "    for a in args:\n"
+        "        res = res + str(a)\n"
+        "    return res\n"
+        "print('Varargs with fixed:', combine('val:', 10, 20) == 'val:1020')\n"
+        "\n"
+        "# 3. Keyword arguments & Call Unpacking (*args)\n"
+        "def calc(a, b=2, c=3):\n"
+        "    return a * 100 + b * 10 + c\n"
+        "print('Kwargs direct:', calc(a=5, b=4, c=3) == 543)\n"
+        "print('Kwargs out of order:', calc(c=1, a=9, b=8) == 981)\n"
+        "print('Kwargs with defaults:', calc(7) == 723)\n"
+        "print('Call unpacking list:', sum_all(*[10, 20, 30]) == 60)\n"
+        "\n"
+        "# 4. async with statement\n"
+        "class AsyncContext:\n"
+        "    def __init__(self):\n"
+        "        self.entered = false\n"
+        "        self.exited = false\n"
+        "    async def __aenter__(self):\n"
+        "        self.entered = true\n"
+        "        return self\n"
+        "    async def __aexit__(self):\n"
+        "        self.exited = true\n"
+        "\n"
+        "async def test_async_with():\n"
+        "    ctx = AsyncContext()\n"
+        "    async with ctx as c:\n"
+        "        pass\n"
+        "    return ctx.entered and ctx.exited\n"
+        "print('Async with:', asyncio.run(test_async_with()) == true)\n"
+        "\n"
+        "# 5. async for statement\n"
+        "async def test_async_for():\n"
+        "    total = 0\n"
+        "    async for x in [10, 20, 30]:\n"
+        "        total = total + x\n"
+        "    return total\n"
+        "print('Async for:', asyncio.run(test_async_for()) == 60)\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("Python advanced features test failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}

@@ -81,6 +81,10 @@ bool vmExecuteRecordDef(ObjString* name, int fieldCount, ObjString** fieldNames)
 bool vmExecuteEnumDef(ObjString* name, int memberCount, ObjString** memberNames, int64_t* memberValues);
 bool vmExecuteCallMethod(ObjString* name, int argCount);
 bool vmExecuteGetAttr(void);
+bool vmExecuteCallVarargs(int posArgCount);
+bool vmExecuteCallKw(int posArgCount);
+bool vmExecuteInvokeKw(ObjString* method, int argCount);
+bool vmExecuteInvokeVarargs(ObjString* method, int argCount);
 
 bool vmExecuteImport(ObjString* name);
 bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* aliasName);

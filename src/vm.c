@@ -503,23 +503,18 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl;
-                            frame->ip = cl->function->chunk.code;
-                            frame->slots = vm.stackTop - 1;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 1;
                             break;
                         }
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 0 || nat->arity == -1) {
-                            Value res = nat->function(0, vm.stackTop);
-                            vm.stackTop[-1] = res;
+                            vm.stackTop[-1] = nat->function(0, vm.stackTop);
                             break;
                         }
                     }
                 }
-                if (!callValue(callee, 0)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!callValue(callee, 0)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -531,24 +526,19 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl;
-                            frame->ip = cl->function->chunk.code;
-                            frame->slots = vm.stackTop - 2;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 2;
                             break;
                         }
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 1 || nat->arity == -1) {
-                            Value res = nat->function(1, vm.stackTop - 1);
-                            vm.stackTop[-2] = res;
+                            vm.stackTop[-2] = nat->function(1, vm.stackTop - 1);
                             vm.stackTop--;
                             break;
                         }
                     }
                 }
-                if (!callValue(callee, 1)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!callValue(callee, 1)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -558,15 +548,11 @@ InterpretResult run(void) {
                     ObjClosure* cl = AS_CLOSURE(callee);
                     if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                         frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl;
-                        frame->ip = cl->function->chunk.code;
-                        frame->slots = vm.stackTop - 3;
-                        break;
+                        frame->closure = cl; frame->ip = cl->function->chunk.code;
+                        frame->slots = vm.stackTop - 3; break;
                     }
                 }
-                if (!callValue(callee, 2)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!callValue(callee, 2)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -578,27 +564,29 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 3 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl;
-                            frame->ip = cl->function->chunk.code;
-                            frame->slots = vm.stackTop - 4;
-                            break;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code;
+                            frame->slots = vm.stackTop - 4; break;
                         }
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 3 || nat->arity == -1) {
                             Value res = nat->function(3, vm.stackTop - 3);
-                            vm.stackTop[-4] = res;
-                            vm.stackTop -= 3;
-                            break;
+                            vm.stackTop[-4] = res; vm.stackTop -= 3; break;
                         }
                     }
                 }
-                if (!callValue(callee, 3)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!callValue(callee, 3)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
+            case OP_CALL_VARARGS:
+                if (!vmExecuteCallVarargs(READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            case OP_CALL_KW:
+                if (!vmExecuteCallKw(READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
             case OP_CLOSURE: {
                 ObjFunction* function = AS_FUNCTION(READ_CONSTANT());
                 ObjClosure* closure = newClosure(function);
@@ -771,19 +759,26 @@ InterpretResult run(void) {
                     vm.stackTop--;
                     break;
                 }
-                if (!invoke(method, argCount)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!invoke(method, argCount)) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_INVOKE_KW: {
+                ObjString* method = READ_STRING();
+                if (!vmExecuteInvokeKw(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_INVOKE_VARARGS: {
+                ObjString* method = READ_STRING();
+                if (!vmExecuteInvokeVarargs(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
             case OP_SUPER_INVOKE: {
                 ObjString* method = READ_STRING();
                 int argCount = READ_BYTE();
-                ObjClass* superclass = AS_CLASS(pop());
-                if (!invokeFromClass(superclass, method, argCount)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!invokeFromClass(AS_CLASS(pop()), method, argCount)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }

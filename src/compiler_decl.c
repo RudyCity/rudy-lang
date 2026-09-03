@@ -21,6 +21,16 @@ void function(FunctionType type) {
     if (!check(TOKEN_RPAREN)) {
         bool isFirst = true;
         do {
+            bool isVarargs = false;
+            bool isKwargs = false;
+            if (match(TOKEN_STAR_STAR)) {
+                isKwargs = true;
+                current->function->hasKwargs = true;
+            } else if (match(TOKEN_STAR)) {
+                isVarargs = true;
+                current->function->hasVarargs = true;
+            }
+
             consume(TOKEN_IDENTIFIER, "Expected parameter name.");
             Token paramName = parser.previous;
 
@@ -37,13 +47,17 @@ void function(FunctionType type) {
 
             if (isFirst && (type == TYPE_METHOD || type == TYPE_INITIALIZER)) {
                 current->locals[0].name = paramName;
+                if (current->function->paramNameCount < 16) {
+                    current->function->paramNames[current->function->paramNameCount++] =
+                        copyString(paramName.start, paramName.length);
+                }
                 isFirst = false;
                 continue;
             }
             isFirst = false;
 
             // Optional default value: = 10, = "abc", = True, = None
-            if (match(TOKEN_EQUAL)) {
+            if (!isVarargs && !isKwargs && match(TOKEN_EQUAL)) {
                 Value defaultVal = NONE_VAL;
                 bool isNeg = false;
                 if (match(TOKEN_MINUS)) isNeg = true;
@@ -73,6 +87,11 @@ void function(FunctionType type) {
                 }
             }
 
+            if (current->function->paramNameCount < 16) {
+                current->function->paramNames[current->function->paramNameCount++] =
+                    copyString(paramName.start, paramName.length);
+            }
+
             current->function->arity++;
             if (current->function->arity > 255) {
                 errorAtCurrent("Can't have more than 255 parameters.");
@@ -82,7 +101,10 @@ void function(FunctionType type) {
         } while (match(TOKEN_COMMA));
     }
     consume(TOKEN_RPAREN, "Expected ')' after parameters.");
-    current->function->minArity = current->function->arity - current->function->defaultCount;
+    int extraVarCount = (current->function->hasVarargs ? 1 : 0) + (current->function->hasKwargs ? 1 : 0);
+    int posCount = current->function->arity - extraVarCount;
+    current->function->minArity = posCount - current->function->defaultCount;
+    if (current->function->minArity < 0) current->function->minArity = 0;
 
     // Optional return type annotation: -> int or -> list[str]
     if (match(TOKEN_ARROW)) {
@@ -167,7 +189,10 @@ void classDeclaration(void) {
     if (match(TOKEN_NEWLINE)) {
         consume(TOKEN_INDENT, "Expected indented block for class body.");
         while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
-            if (match(TOKEN_DEF)) {
+            if (match(TOKEN_ASYNC)) {
+                consume(TOKEN_DEF, "Expected 'def' after 'async'.");
+                method();
+            } else if (match(TOKEN_DEF)) {
                 method();
             } else if (match(TOKEN_PASS)) {
                 match(TOKEN_NEWLINE);

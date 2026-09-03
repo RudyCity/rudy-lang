@@ -91,8 +91,12 @@ typedef struct {
     Chunk chunk;
     ObjString* name;
     bool isGenerator;
+    bool hasVarargs;
+    bool hasKwargs;
     Value defaults[16];
     int defaultCount;
+    ObjString* paramNames[16];
+    int paramNameCount;
 } ObjFunction;
 
 typedef struct ObjUpvalue {

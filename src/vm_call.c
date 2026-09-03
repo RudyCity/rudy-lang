@@ -11,23 +11,70 @@ Value peek(int distance) {
 }
 
 bool vmCall(ObjClosure* closure, int argCount) {
+    int extraVarCount = (closure->function->hasVarargs ? 1 : 0) + (closure->function->hasKwargs ? 1 : 0);
+    int fixedPosCount = closure->function->arity - extraVarCount;
+
     if (argCount < closure->function->minArity) {
         runtimeError("Expected at least %d arguments but got %d.",
                      closure->function->minArity, argCount);
         return false;
     }
-    if (argCount > closure->function->arity) {
+    if (!closure->function->hasVarargs && argCount > fixedPosCount) {
         runtimeError("Expected at most %d arguments but got %d.",
-                     closure->function->arity, argCount);
+                     fixedPosCount, argCount);
         return false;
     }
-    if (argCount < closure->function->arity) {
-        int missing = closure->function->arity - argCount;
-        int defaultStart = closure->function->defaultCount - missing;
-        for (int i = 0; i < missing; i++) {
-            push(closure->function->defaults[defaultStart + i]);
+
+    if (closure->function->hasVarargs) {
+        if (argCount > fixedPosCount) {
+            int extra = argCount - fixedPosCount;
+            Value* extraStart = vm.stackTop - extra;
+            ObjList* varList = newList();
+            push(OBJ_VAL(varList));
+            for (int i = 0; i < extra; i++) {
+                writeValueArray(&varList->items, extraStart[i]);
+            }
+            pop(); // pop varList
+            vm.stackTop = extraStart;
+            push(OBJ_VAL(varList));
+            argCount = fixedPosCount + 1;
+        } else {
+            if (argCount < fixedPosCount) {
+                int missing = fixedPosCount - argCount;
+                int defaultStart = closure->function->defaultCount - missing;
+                for (int i = 0; i < missing; i++) {
+                    push(closure->function->defaults[defaultStart + i]);
+                }
+            }
+            ObjList* varList = newList();
+            push(OBJ_VAL(varList));
+            argCount = fixedPosCount + 1;
         }
+        if (closure->function->hasKwargs) {
+            ObjDict* kwDict = newDict();
+            push(OBJ_VAL(kwDict));
+            argCount++;
+        }
+    } else if (closure->function->hasKwargs) {
+        if (argCount < fixedPosCount) {
+            int missing = fixedPosCount - argCount;
+            int defaultStart = closure->function->defaultCount - missing;
+            for (int i = 0; i < missing; i++) {
+                push(closure->function->defaults[defaultStart + i]);
+            }
+        }
+        ObjDict* kwDict = newDict();
+        push(OBJ_VAL(kwDict));
         argCount = closure->function->arity;
+    } else {
+        if (argCount < closure->function->arity) {
+            int missing = closure->function->arity - argCount;
+            int defaultStart = closure->function->defaultCount - missing;
+            for (int i = 0; i < missing; i++) {
+                push(closure->function->defaults[defaultStart + i]);
+            }
+            argCount = closure->function->arity;
+        }
     }
 
     if (closure->function->isGenerator) {
@@ -275,5 +322,197 @@ void defineMethod(ObjString* name) {
         klass->initializer = AS_CLOSURE(method);
     }
     pop();
+}
+
+bool vmExecuteCallVarargs(int posArgCount) {
+    Value varargsVal = pop();
+    if (!IS_LIST(varargsVal)) {
+        runtimeError("Argument after * must be an iterable list.");
+        return false;
+    }
+    ObjList* list = AS_LIST(varargsVal);
+    for (int i = 0; i < list->items.count; i++) {
+        push(list->items.values[i]);
+    }
+    int totalArgs = posArgCount + list->items.count;
+    Value callee = vm.stackTop[-totalArgs - 1];
+    return callValue(callee, totalArgs);
+}
+
+bool vmExecuteCallKw(int posArgCount) {
+    Value kwVal = pop();
+    if (!IS_DICT(kwVal)) {
+        runtimeError("Keyword arguments must be a dictionary.");
+        return false;
+    }
+    ObjDict* kwDict = AS_DICT(kwVal);
+    Value callee = vm.stackTop[-posArgCount - 1];
+    if (!IS_OBJ(callee) || OBJ_TYPE(callee) != OBJ_CLOSURE) {
+        if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_NATIVE) {
+            for (int i = 0; i < kwDict->capacity; i++) {
+                DictEntry* entry = &kwDict->entries[i];
+                if (!entry->isOccupied) continue;
+                push(entry->value);
+                posArgCount++;
+            }
+            return callValue(callee, posArgCount);
+        }
+        runtimeError("Callee does not support keyword arguments.");
+        return false;
+    }
+    ObjClosure* closure = AS_CLOSURE(callee);
+    ObjFunction* fn = closure->function;
+
+    int extraVarCount = (fn->hasVarargs ? 1 : 0) + (fn->hasKwargs ? 1 : 0);
+    int fixedPosCount = fn->arity - extraVarCount;
+
+    Value slots[32];
+    bool slotFilled[32];
+    for (int i = 0; i < 32; i++) slotFilled[i] = false;
+
+    // 1. Fill positional arguments
+    for (int i = 0; i < posArgCount && i < fixedPosCount; i++) {
+        slots[i] = vm.stackTop[-posArgCount + i];
+        slotFilled[i] = true;
+    }
+
+    // 2. Prepare **kwargs dictionary if needed
+    ObjDict* userKwargs = NULL;
+    if (fn->hasKwargs) {
+        userKwargs = newDict();
+        push(OBJ_VAL(userKwargs));
+    }
+
+    // 3. Match keyword arguments
+    for (int i = 0; i < kwDict->capacity; i++) {
+        DictEntry* entry = &kwDict->entries[i];
+        if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
+        ObjString* kStr = AS_STRING(entry->key);
+        int found = -1;
+        for (int p = 0; p < fn->paramNameCount; p++) {
+            if (fn->paramNames[p] &&
+                fn->paramNames[p]->length == kStr->length &&
+                memcmp(fn->paramNames[p]->chars, kStr->chars, kStr->length) == 0) {
+                found = p;
+                break;
+            }
+        }
+        if (found != -1) {
+            slots[found] = entry->value;
+            slotFilled[found] = true;
+        } else if (fn->hasKwargs) {
+            dictSet(userKwargs, entry->key, entry->value);
+        } else {
+            if (fn->hasKwargs) pop();
+            runtimeError("TypeError: unexpected keyword argument '%s'.", kStr->chars);
+            return false;
+        }
+    }
+
+    // 4. Fill defaults or error on missing required
+    for (int i = 0; i < fixedPosCount; i++) {
+        if (!slotFilled[i]) {
+            int missingFromEnd = fixedPosCount - 1 - i;
+            if (missingFromEnd < fn->defaultCount) {
+                int defIdx = fn->defaultCount - 1 - missingFromEnd;
+                slots[i] = fn->defaults[defIdx];
+                slotFilled[i] = true;
+            } else {
+                if (fn->hasKwargs) pop();
+                const char* pname = (i < fn->paramNameCount && fn->paramNames[i]) ? fn->paramNames[i]->chars : "arg";
+                runtimeError("TypeError: missing required argument '%s'.", pname);
+                return false;
+            }
+        }
+    }
+
+    // 5. Fill *args if present
+    if (fn->hasVarargs) {
+        int varargsIdx = fixedPosCount;
+        slots[varargsIdx] = OBJ_VAL(newList());
+        slotFilled[varargsIdx] = true;
+    }
+
+    // 6. Fill **kwargs if present
+    if (fn->hasKwargs) {
+        pop(); // pop userKwargs GC anchor
+        int kwargsIdx = fn->arity - 1;
+        slots[kwargsIdx] = OBJ_VAL(userKwargs);
+        slotFilled[kwargsIdx] = true;
+    }
+
+    // Replace stack arguments
+    vm.stackTop -= posArgCount;
+    for (int i = 0; i < fn->arity; i++) {
+        push(slots[i]);
+    }
+
+    return vmCall(closure, fn->arity);
+}
+
+bool vmExecuteInvokeKw(ObjString* method, int argCount) {
+    Value receiver = vm.stackTop[-argCount - 2];
+    Value fnVal = NONE_VAL;
+
+    if (IS_MODULE(receiver)) {
+        ObjModule* mod = AS_MODULE(receiver);
+        if (!tableGet(&mod->globals, method, &fnVal)) {
+            runtimeError("Module '%s' has no function '%s'.", mod->name->chars, method->chars);
+            return false;
+        }
+    } else if (IS_INSTANCE(receiver)) {
+        ObjInstance* inst = AS_INSTANCE(receiver);
+        if (!tableGet(&inst->fields, method, &fnVal)) {
+            if (!tableGet(&inst->klass->methods, method, &fnVal)) {
+                runtimeError("Undefined property '%s'.", method->chars);
+                return false;
+            }
+        }
+    } else if (IS_CLASS(receiver)) {
+        ObjClass* klass = AS_CLASS(receiver);
+        if (!tableGet(&klass->methods, method, &fnVal)) {
+            runtimeError("Undefined method '%s'.", method->chars);
+            return false;
+        }
+    } else {
+        runtimeError("Cannot invoke keyword method on this type.");
+        return false;
+    }
+
+    vm.stackTop[-argCount - 2] = fnVal;
+    return vmExecuteCallKw(argCount);
+}
+
+bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
+    Value receiver = vm.stackTop[-argCount - 2];
+    Value fnVal = NONE_VAL;
+
+    if (IS_MODULE(receiver)) {
+        ObjModule* mod = AS_MODULE(receiver);
+        if (!tableGet(&mod->globals, method, &fnVal)) {
+            runtimeError("Module '%s' has no function '%s'.", mod->name->chars, method->chars);
+            return false;
+        }
+    } else if (IS_INSTANCE(receiver)) {
+        ObjInstance* inst = AS_INSTANCE(receiver);
+        if (!tableGet(&inst->fields, method, &fnVal)) {
+            if (!tableGet(&inst->klass->methods, method, &fnVal)) {
+                runtimeError("Undefined property '%s'.", method->chars);
+                return false;
+            }
+        }
+    } else if (IS_CLASS(receiver)) {
+        ObjClass* klass = AS_CLASS(receiver);
+        if (!tableGet(&klass->methods, method, &fnVal)) {
+            runtimeError("Undefined method '%s'.", method->chars);
+            return false;
+        }
+    } else {
+        runtimeError("Cannot invoke varargs method on this type.");
+        return false;
+    }
+
+    vm.stackTop[-argCount - 2] = fnVal;
+    return vmExecuteCallVarargs(argCount);
 }
 

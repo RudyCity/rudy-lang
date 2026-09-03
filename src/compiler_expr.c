@@ -99,8 +99,14 @@ void binary(bool canAssign) {
 
 void call(bool canAssign) {
     (void)canAssign;
-    uint8_t argCount = argumentList();
-    if (argCount == 0) {
+    bool hasVarargs = false;
+    bool hasKwargs = false;
+    uint8_t argCount = argumentList(&hasVarargs, &hasKwargs);
+    if (hasKwargs) {
+        emitBytes(OP_CALL_KW, argCount);
+    } else if (hasVarargs) {
+        emitBytes(OP_CALL_VARARGS, argCount);
+    } else if (argCount == 0) {
         emitByte(OP_CALL_0);
     } else if (argCount == 1) {
         emitByte(OP_CALL_1);
@@ -125,9 +131,19 @@ void dot(bool canAssign) {
         expression();
         emitBytes(OP_SET_PROPERTY, name);
     } else if (match(TOKEN_LPAREN)) {
-        uint8_t argCount = argumentList();
-        emitBytes(OP_INVOKE, name);
-        emitByte(argCount);
+        bool hasVarargs = false;
+        bool hasKwargs = false;
+        uint8_t argCount = argumentList(&hasVarargs, &hasKwargs);
+        if (hasKwargs) {
+            emitBytes(OP_INVOKE_KW, name);
+            emitByte(argCount);
+        } else if (hasVarargs) {
+            emitBytes(OP_INVOKE_VARARGS, name);
+            emitByte(argCount);
+        } else {
+            emitBytes(OP_INVOKE, name);
+            emitByte(argCount);
+        }
     } else {
         emitBytes(OP_GET_PROPERTY, name);
     }
@@ -977,7 +993,7 @@ void super_(bool canAssign) {
     namedVariable((Token){.start = "self", .length = 4}, false);
 
     if (match(TOKEN_LPAREN)) {
-        uint8_t argCount = argumentList();
+        uint8_t argCount = argumentList(NULL, NULL);
         namedVariable((Token){.start = "super", .length = 5}, false);
         emitBytes(OP_SUPER_INVOKE, name);
         emitByte(argCount);

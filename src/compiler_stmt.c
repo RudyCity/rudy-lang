@@ -692,12 +692,19 @@ static bool isMultiAssignment(void) {
 
     bool hasComma = false;
     bool hasEqual = false;
+    int depth = 0;
     Token tok;
     while ((tok = scanToken()).type != TOKEN_EOF && tok.type != TOKEN_NEWLINE && tok.type != TOKEN_COLON) {
-        if (tok.type == TOKEN_COMMA) hasComma = true;
-        if (tok.type == TOKEN_EQUAL) {
-            hasEqual = true;
-            break;
+        if (tok.type == TOKEN_LPAREN || tok.type == TOKEN_LBRACKET || tok.type == TOKEN_LBRACE) {
+            depth++;
+        } else if (tok.type == TOKEN_RPAREN || tok.type == TOKEN_RBRACKET || tok.type == TOKEN_RBRACE) {
+            depth--;
+        } else if (depth == 0) {
+            if (tok.type == TOKEN_COMMA) hasComma = true;
+            if (tok.type == TOKEN_EQUAL) {
+                hasEqual = true;
+                break;
+            }
         }
     }
 
@@ -830,6 +837,29 @@ static void globalStatement(void) {
     }
 }
 
+void nonlocalStatement(void) {
+    if (current->enclosing == NULL) {
+        error("nonlocal cannot be used at module level.");
+        return;
+    }
+    do {
+        consume(TOKEN_IDENTIFIER, "Expected variable name after 'nonlocal'.");
+        Token varName = parser.previous;
+        int upvalue = resolveUpvalue(current, &varName);
+        if (upvalue == -1) {
+            error("no binding for nonlocal variable found.");
+            return;
+        }
+        if (current->explicitNonlocalCount < 64) {
+            current->explicitNonlocals[current->explicitNonlocalCount++] = varName;
+        }
+    } while (match(TOKEN_COMMA));
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
 void statement(void) {
     if (match(TOKEN_NEWLINE)) {
         return;
@@ -867,6 +897,8 @@ void statement(void) {
         delStatement();
     } else if (match(TOKEN_GLOBAL)) {
         globalStatement();
+    } else if (match(TOKEN_NONLOCAL)) {
+        nonlocalStatement();
     } else if (match(TOKEN_WITH)) {
         withStatement();
     } else if (isMultiAssignment()) {
@@ -878,8 +910,15 @@ void statement(void) {
     } else if (match(TOKEN_ENUM)) {
         enumDeclaration();
     } else if (match(TOKEN_ASYNC)) {
-        consume(TOKEN_DEF, "Expected 'def' after 'async'.");
-        defDeclaration();
+        if (match(TOKEN_DEF)) {
+            defDeclaration();
+        } else if (match(TOKEN_WITH)) {
+            asyncWithStatement();
+        } else if (match(TOKEN_FOR)) {
+            asyncForStatement();
+        } else {
+            errorAtCurrent("Expected 'def', 'with', or 'for' after 'async'.");
+        }
     } else if (check(TOKEN_DEF)) {
         advance();
         defDeclaration();

@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.79.0] - 2026-09-03
+
+### Added
+- **35/35 Full Python 3 Keyword & Advanced Syntax Parity**:
+  - **`nonlocal` Scoping Directive**: Support for `nonlocal x, y` in nested closures, enabling write operations to mutate enclosing non-global function lexical variables.
+  - **Variadic Parameters (`*args` and `**kwargs`)**: Function definition support for arbitrary positional arguments `def fn(*args):` packed into dynamic `list`, and arbitrary keyword arguments `def fn(**kwargs):` packed into `dict`.
+  - **Keyword Argument Call Passing**: Calling functions with explicit parameter names `fn(x=10, y=20)`, matching parameter slots dynamically and supporting out-of-order passing.
+  - **Call-Site Star Unpacking**: Passing arguments via star unpacking `fn(*list_expr)` and `fn(**dict_expr)`.
+  - **Asynchronous Context Managers (`async with`)**: Asynchronous resource lifecycle management invoking `await ctx.__aenter__()` and `await ctx.__aexit__()` in guarded try/finally blocks.
+  - **Asynchronous For Loops (`async for`)**: Asynchronous iteration `async for item in iterable:` evaluating and awaiting items sequentially with `else:` block and `break`/`continue` support.
+  - **Test Suite 167**: Dedicated unit test suite verifying `nonlocal`, `*args`, `**kwargs`, keyword passing, call unpacking, `async with`, and `async for`.
+
 ## [7.78.0] - 2026-09-03
 
 ### Added

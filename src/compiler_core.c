@@ -144,6 +144,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->lastOp = 0;
     compiler->hasLogicalOp = false;
     compiler->explicitGlobalCount = 0;
+    compiler->explicitNonlocalCount = 0;
     compiler->function = newFunction();
     current = compiler;
 
@@ -209,6 +210,11 @@ bool identifiersEqual(Token* a, Token* b) {
 int resolveLocal(Compiler* compiler, Token* name) {
     for (int i = 0; i < compiler->explicitGlobalCount; i++) {
         if (identifiersEqual(name, &compiler->explicitGlobals[i])) {
+            return -1;
+        }
+    }
+    for (int i = 0; i < compiler->explicitNonlocalCount; i++) {
+        if (identifiersEqual(name, &compiler->explicitNonlocals[i])) {
             return -1;
         }
     }
@@ -289,6 +295,11 @@ void declareVariable(Token* name) {
             return;
         }
     }
+    for (int i = 0; i < current->explicitNonlocalCount; i++) {
+        if (identifiersEqual(name, &current->explicitNonlocals[i])) {
+            return;
+        }
+    }
 
     for (int i = current->localCount - 1; i >= 0; i--) {
         Local* local = &current->locals[i];
@@ -329,18 +340,55 @@ void parseVariable(Token* name, uint8_t* arg, bool* isLocal) {
     }
 }
 
-uint8_t argumentList(void) {
-    uint8_t argCount = 0;
+uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
+    uint8_t posCount = 0;
+    uint8_t kwCount = 0;
+    bool hasVarargs = false;
+    bool hasKwargs = false;
+
     if (!check(TOKEN_RPAREN)) {
         do {
-            expression();
-            if (argCount == 255) {
-                error("Can't have more than 255 arguments.");
+            if (match(TOKEN_STAR)) {
+                hasVarargs = true;
+                expression();
+            } else if (match(TOKEN_STAR_STAR)) {
+                hasKwargs = true;
+                expression();
+            } else {
+                bool isKeyword = false;
+                if (check(TOKEN_IDENTIFIER)) {
+                    const char* p = parser.current.start + parser.current.length;
+                    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+                    if (*p == '=' && *(p + 1) != '=') {
+                        isKeyword = true;
+                    }
+                }
+
+                if (isKeyword) {
+                    hasKwargs = true;
+                    Token kwTok = parser.current;
+                    advance();
+                    consume(TOKEN_EQUAL, "Expected '=' in keyword argument.");
+                    emitConstant(OBJ_VAL(copyString(kwTok.start, kwTok.length)));
+                    expression();
+                    kwCount++;
+                } else {
+                    expression();
+                    if (posCount == 255) {
+                        error("Can't have more than 255 arguments.");
+                    }
+                    posCount++;
+                }
             }
-            argCount++;
         } while (match(TOKEN_COMMA));
     }
     consume(TOKEN_RPAREN, "Expected ')' after arguments.");
-    return argCount;
+
+    if (kwCount > 0) {
+        emitBytes(OP_BUILD_DICT, kwCount);
+    }
+    if (outHasVarargs) *outHasVarargs = hasVarargs;
+    if (outHasKwargs) *outHasKwargs = hasKwargs;
+    return posCount;
 }
 

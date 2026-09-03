@@ -396,6 +396,8 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_CALL_1: return simpleInstruction("OP_CALL_1", offset);
         case OP_CALL_2: return simpleInstruction("OP_CALL_2", offset);
         case OP_CALL_3: return simpleInstruction("OP_CALL_3", offset);
+        case OP_CALL_VARARGS: return byteInstruction("OP_CALL_VARARGS", chunk, offset);
+        case OP_CALL_KW: return byteInstruction("OP_CALL_KW", chunk, offset);
         case OP_CLOSURE: {
             offset++;
             uint8_t constant = chunk->code[offset++];
@@ -441,6 +443,8 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_DELETE_PROPERTY: return constantInstruction("OP_DELETE_PROPERTY", chunk, offset);
         case OP_GET_SUPER: return constantInstruction("OP_GET_SUPER", chunk, offset);
         case OP_INVOKE: return invokeInstruction("OP_INVOKE", chunk, offset);
+        case OP_INVOKE_KW: return invokeInstruction("OP_INVOKE_KW", chunk, offset);
+        case OP_INVOKE_VARARGS: return invokeInstruction("OP_INVOKE_VARARGS", chunk, offset);
         case OP_SUPER_INVOKE: return invokeInstruction("OP_SUPER_INVOKE", chunk, offset);
         case OP_TRY: {
             uint16_t catchOff = (uint16_t)(chunk->code[offset + 1] << 8) | chunk->code[offset + 2];

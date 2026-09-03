@@ -407,6 +407,12 @@ ObjFunction* newFunction(void) {
     function->upvalueCount = 0;
     function->name = NULL;
     function->isGenerator = false;
+    function->hasVarargs = false;
+    function->hasKwargs = false;
+    function->paramNameCount = 0;
+    for (int i = 0; i < 16; i++) {
+        function->paramNames[i] = NULL;
+    }
     initChunk(&function->chunk);
     return function;
 }

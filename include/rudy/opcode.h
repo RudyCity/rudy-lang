@@ -96,6 +96,8 @@ typedef enum {
     OP_CALL_1,
     OP_CALL_2,
     OP_CALL_3,
+    OP_CALL_VARARGS,
+    OP_CALL_KW,
     OP_CLOSURE,
     OP_CLOSE_UPVALUE,
     OP_RETURN,
@@ -128,6 +130,8 @@ typedef enum {
     OP_DELETE_PROPERTY,
     OP_GET_SUPER,
     OP_INVOKE,
+    OP_INVOKE_KW,
+    OP_INVOKE_VARARGS,
     OP_SUPER_INVOKE,
 
     // Attributes and Methods

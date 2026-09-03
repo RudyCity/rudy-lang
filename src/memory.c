@@ -98,6 +98,9 @@ static void blackenObject(Obj* object) {
             for (int i = 0; i < function->defaultCount; i++) {
                 markValue(function->defaults[i]);
             }
+            for (int i = 0; i < function->paramNameCount; i++) {
+                markObject((Obj*)function->paramNames[i]);
+            }
             break;
         }
         case OBJ_CLOSURE: {

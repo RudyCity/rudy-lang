@@ -80,6 +80,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_IS_NOT: return "is not";
         case TOKEN_MATCH: return "match";
         case TOKEN_NONE: return "None";
+        case TOKEN_NONLOCAL: return "nonlocal";
         case TOKEN_NOT: return "not";
         case TOKEN_NOT_IN: return "not in";
         case TOKEN_OR: return "or";
@@ -268,9 +269,15 @@ static TokenType identifierType(void) {
         case 'N': return checkKeyword(1, 3, "one", TOKEN_NONE);
         case 'n':
             if (lexer.current - lexer.start > 1) {
-                if (lexer.start[1] == 'o' && lexer.current - lexer.start > 2 &&
-                    lexer.start[2] == 'n') return checkKeyword(2, 2, "ne", TOKEN_NONE);
-                if (lexer.start[1] == 'o') return checkKeyword(2, 1, "t", TOKEN_NOT);
+                if (lexer.start[1] == 'o') {
+                    if (lexer.current - lexer.start > 2 && lexer.start[2] == 'n') {
+                        if (lexer.current - lexer.start > 4) {
+                            return checkKeyword(2, 6, "nlocal", TOKEN_NONLOCAL);
+                        }
+                        return checkKeyword(2, 2, "ne", TOKEN_NONE);
+                    }
+                    return checkKeyword(2, 1, "t", TOKEN_NOT);
+                }
             }
             break;
         case 'o': return checkKeyword(1, 1, "r", TOKEN_OR);
