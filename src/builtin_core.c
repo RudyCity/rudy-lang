@@ -718,31 +718,104 @@ static Value builtinAll(int argCount, Value* args) {
     return BOOL_VAL(true);
 }
 
-static Value builtinIsinstance(int argCount, Value* args) {
-    if (argCount < 2) return BOOL_VAL(false);
-    Value val = args[0];
-    Value typeVal = args[1];
+static bool checkIsInstance(Value val, Value typeVal) {
+    if (IS_LIST(typeVal)) {
+        ObjList* typeList = AS_LIST(typeVal);
+        // Direct candidate match (tuple / union of types)
+        for (int i = 0; i < typeList->items.count; i++) {
+            if (checkIsInstance(val, typeList->items.values[i])) {
+                return true;
+            }
+        }
+        // If val is a list, check if all elements match element type specification (e.g. [int], [[int]], [list])
+        if (IS_LIST(val) && typeList->items.count > 0) {
+            ObjList* valList = AS_LIST(val);
+            bool allMatch = true;
+            for (int j = 0; j < valList->items.count; j++) {
+                bool itemMatch = false;
+                for (int i = 0; i < typeList->items.count; i++) {
+                    if (checkIsInstance(valList->items.values[j], typeList->items.values[i])) {
+                        itemMatch = true;
+                        break;
+                    }
+                }
+                if (!itemMatch) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) return true;
+        }
+        return false;
+    }
 
     if (IS_STRING(typeVal)) {
         const char* t = AS_CSTRING(typeVal);
-        if (strcmp(t, "int") == 0) return BOOL_VAL(IS_INT(val));
-        if (strcmp(t, "float") == 0) return BOOL_VAL(IS_FLOAT(val));
-        if (strcmp(t, "number") == 0) return BOOL_VAL(IS_INT(val) || IS_FLOAT(val));
-        if (strcmp(t, "str") == 0 || strcmp(t, "string") == 0) return BOOL_VAL(IS_STRING(val));
-        if (strcmp(t, "bool") == 0) return BOOL_VAL(IS_BOOL(val));
-        if (strcmp(t, "list") == 0) return BOOL_VAL(IS_LIST(val));
-        if (strcmp(t, "dict") == 0) return BOOL_VAL(IS_DICT(val));
-        if (strcmp(t, "tensor") == 0) return BOOL_VAL(IS_TENSOR(val));
-        if (strcmp(t, "none") == 0 || strcmp(t, "NoneType") == 0) return BOOL_VAL(IS_NONE(val));
-    } else if (IS_CLASS(typeVal) && IS_INSTANCE(val)) {
+        if (strcmp(t, "int") == 0) return IS_INT(val) || IS_BOOL(val);
+        if (strcmp(t, "float") == 0) return IS_FLOAT(val);
+        if (strcmp(t, "number") == 0) return IS_INT(val) || IS_FLOAT(val) || IS_BOOL(val);
+        if (strcmp(t, "str") == 0 || strcmp(t, "string") == 0) return IS_STRING(val);
+        if (strcmp(t, "bool") == 0) return IS_BOOL(val);
+        if (strcmp(t, "list") == 0 || strcmp(t, "tuple") == 0) return IS_LIST(val);
+        if (strcmp(t, "dict") == 0) return IS_DICT(val);
+        if (strcmp(t, "tensor") == 0) return IS_TENSOR(val);
+        if (strcmp(t, "none") == 0 || strcmp(t, "NoneType") == 0) return IS_NONE(val);
+        if (strcmp(t, "function") == 0) return IS_CLOSURE(val) || IS_NATIVE(val) || IS_FUNCTION(val);
+        if (strcmp(t, "object") == 0) return IS_INSTANCE(val);
+        if (strcmp(t, "set") == 0) {
+            if (IS_DICT(val)) {
+                Value typeKey;
+                ObjString* tk = copyString("_type", 5);
+                push(OBJ_VAL(tk));
+                bool has = dictGet(AS_DICT(val), OBJ_VAL(tk), &typeKey);
+                pop();
+                if (has && IS_STRING(typeKey) && strcmp(AS_CSTRING(typeKey), "Set") == 0) return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    if (IS_NATIVE(typeVal)) {
+        ObjNative* nat = AS_NATIVE(typeVal);
+        const char* name = nat->name ? nat->name->chars : "";
+        if (strcmp(name, "int") == 0) return IS_INT(val) || IS_BOOL(val);
+        if (strcmp(name, "float") == 0) return IS_FLOAT(val);
+        if (strcmp(name, "str") == 0) return IS_STRING(val);
+        if (strcmp(name, "bool") == 0) return IS_BOOL(val);
+        if (strcmp(name, "list") == 0 || strcmp(name, "tuple") == 0) return IS_LIST(val);
+        if (strcmp(name, "dict") == 0) return IS_DICT(val);
+        if (strcmp(name, "tensor") == 0) return IS_TENSOR(val);
+        if (strcmp(name, "set") == 0) {
+            if (IS_DICT(val)) {
+                Value typeKey;
+                ObjString* tk = copyString("_type", 5);
+                push(OBJ_VAL(tk));
+                bool has = dictGet(AS_DICT(val), OBJ_VAL(tk), &typeKey);
+                pop();
+                if (has && IS_STRING(typeKey) && strcmp(AS_CSTRING(typeKey), "Set") == 0) return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    if (IS_CLASS(typeVal) && IS_INSTANCE(val)) {
         ObjClass* targetClass = AS_CLASS(typeVal);
         ObjClass* k = AS_INSTANCE(val)->klass;
         while (k != NULL) {
-            if (k == targetClass) return BOOL_VAL(true);
+            if (k == targetClass) return true;
             k = k->superclass;
         }
+        return false;
     }
-    return BOOL_VAL(false);
+
+    return false;
+}
+
+static Value builtinIsinstance(int argCount, Value* args) {
+    if (argCount < 2) return BOOL_VAL(false);
+    return BOOL_VAL(checkIsInstance(args[0], args[1]));
 }
 
 static Value builtinSorted(int argCount, Value* args) {
@@ -802,6 +875,7 @@ void registerBuiltinCore(void) {
 
     // Added standard builtins
     defineNativeInTable(&vm.globals, "list", builtinList, -1);
+    defineNativeInTable(&vm.globals, "tuple", builtinList, -1);
     defineNativeInTable(&vm.globals, "dict", builtinDict, -1);
     defineNativeInTable(&vm.globals, "set", builtinSet, -1);
     defineNativeInTable(&vm.globals, "enumerate", builtinEnumerate, -1);

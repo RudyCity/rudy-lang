@@ -5,6 +5,23 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.87.0] - 2026-09-03
+
+### Fixed
+- **`isinstance` for Nested Lists and Primitive Type Identifiers (`src/builtin_core.c`)**:
+  - Fixed `builtinIsinstance` to accept native type constructors as second arguments (`isinstance(item, list)`, `isinstance(item, int)`, `str`, `dict`, `float`, `bool`, `tensor`, `set`, `tuple`), resolving failure where nested list elements always evaluated to `False`.
+  - Corrected subtyping conformance to `docs/types.md`: `bool` is recognized as a subtype of `int` (`isinstance(True, int) == True`, `isinstance(1, bool) == False`).
+  - Added recursive validation for typed list specifications (`isinstance(matrix, [list])`, `isinstance(matrix[0], [int])`, `isinstance(matrix, [[int]])`).
+
+### Added
+- **Parenthesized Tuple/List Literal Syntax (`src/compiler_expr.c`)**:
+  - Enhanced Pratt grouping parser `grouping()` to support parenthesized comma-separated expressions (`(a, b)` -> `[a, b]`), empty tuples (`()` -> `[]`), and single-element tuples with trailing comma (`(a,)` -> `[a]`).
+  - Enabled Python-style tuple type checking in `isinstance(x, (int, float))` and `isinstance(x, (list, dict))`.
+- **Global `tuple` Native Constructor Alias (`src/builtin_core.c`)**:
+  - Registered `tuple` in `vm.globals` aliasing `builtinList`, aligning runtime reflection and type checking with language documentation.
+- **Dedicated Regression Test Suite (`tests/test_suite_8.c`, `tests/test_runner.c`)**:
+  - Added `testIsinstanceNestedLists()` covering nested matrix indexing, recursive `flatten()` traversal, tuple of types, subtyping, and typed nested list structures. Total test suites increased to 170.
+
 ## [7.86.1] - 2026-09-03
 
 ### Performance

@@ -840,3 +840,59 @@ void testAiSkillsCliSuite(void) {
 
     printf("Passed!\n\n");
 }
+
+void testIsinstanceNestedLists(void) {
+    printf("Running isinstance nested list elements and types test...\n");
+    const char* code =
+        "matrix = [[1, 2], [3, 4]]\n"
+        "if not isinstance(matrix, list) or not isinstance(matrix[0], list):\n"
+        "    exit(101)\n"
+        "if not isinstance(matrix[0][0], int) or not isinstance(matrix[1][1], int):\n"
+        "    exit(102)\n"
+        "if not isinstance(matrix[0], (list, dict)):\n"
+        "    exit(103)\n"
+        "if not isinstance(matrix[0][0], (int, float)):\n"
+        "    exit(104)\n"
+        "if not isinstance(matrix[0][0], [int, str]):\n"
+        "    exit(105)\n"
+        "bool_grid = [[True, False]]\n"
+        "if not isinstance(bool_grid[0][0], int):\n"
+        "    exit(106)\n"
+        "if not isinstance(bool_grid[0][0], bool):\n"
+        "    exit(107)\n"
+        "if isinstance(1, bool):\n"
+        "    exit(108)\n"
+        "if not isinstance(matrix, [list]):\n"
+        "    exit(109)\n"
+        "if not isinstance(matrix[0], [int]):\n"
+        "    exit(110)\n"
+        "if not isinstance(matrix, [[int]]):\n"
+        "    exit(111)\n"
+        "if isinstance(matrix, [[str]]):\n"
+        "    exit(112)\n"
+        "class Node:\n"
+        "    pass\n"
+        "class SpecialNode(Node):\n"
+        "    pass\n"
+        "tree = [[SpecialNode()]]\n"
+        "if not isinstance(tree[0][0], SpecialNode) or not isinstance(tree[0][0], Node):\n"
+        "    exit(113)\n"
+        "if not isinstance(tree, [[Node]]):\n"
+        "    exit(114)\n"
+        "if not isinstance(matrix[0], 'list') or not isinstance(matrix[0][0], 'int'):\n"
+        "    exit(115)\n"
+        "tup = tuple([10, 20])\n"
+        "if not isinstance(tup, tuple) or not isinstance(tup, 'tuple'):\n"
+        "    exit(116)\n"
+        "print('isinstance nested list elements: ALL PASSED')\n";
+
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("isinstance nested list elements test failed with code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
