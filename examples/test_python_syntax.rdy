@@ -1,0 +1,26 @@
+# Test Direct Dot Syntax on Real Python Packages in Rudy
+import py
+
+math = py.import_module("math")
+print("--- Direct Dot Syntax on Python Modules ---")
+print("math.pi           :", math.pi)
+print("math.sqrt(144)    :", math.sqrt(144))
+print("math.factorial(6) :", math.factorial(6))
+
+np = py.import_module("numpy")
+if np["installed"]:
+    print("\n--- Direct Dot Syntax on NumPy ---")
+    arr = np.array([5, 10, 15, 20])
+    print("arr               :", arr["__repr__"])
+    print("np.sum(arr)       :", np.sum(arr))
+    print("np.mean(arr)      :", np.mean(arr))
+
+requests = py.import_module("requests")
+if requests["installed"]:
+    print("\n--- Direct Dot Syntax on Requests ---")
+    resp = requests.get("https://httpbin.org/get")
+    print("resp              :", resp)
+    print("resp.status_code  :", resp.status_code)
+    print("resp.ok           :", resp.ok)
+
+print("\n--- Direct Dot Notation Succeeded 100%! ---")

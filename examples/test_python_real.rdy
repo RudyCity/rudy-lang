@@ -64,4 +64,12 @@ if requests["installed"]:
     status = py.get_attr(resp, "status_code")
     print("GET status code  :", status)
 
+# 7. Direct Dot Notation (Seamless Python Object & Method Dispatch)
+print("\n--- Testing Direct Dot Notation Syntax ---")
+print("math.pi via dot  :", math.pi)
+print("math.sqrt(100)   :", math.sqrt(100))
+if np["installed"]:
+    arr2 = np.array([1, 2, 3, 4])
+    print("np.sum(arr2)     :", np.sum(arr2))
+
 print("\n--- All Python Bridge Tests Completed! ---")

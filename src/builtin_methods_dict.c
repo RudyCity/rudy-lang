@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/python_bridge.h"
 #include "rudy/nn_extra.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
@@ -9,6 +10,30 @@
 bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
+
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            if (argCount == 0) {
+                Value getArgs[2] = { receiver, OBJ_VAL(copyString(methodName, (int)strlen(methodName))) };
+                Value attr = pythonGetAttrNative(2, getArgs);
+                if (!IS_NONE(attr)) {
+                    *outResult = attr;
+                    return true;
+                }
+            }
+            Value stackBuf[18];
+            Value* callArgs = (argCount + 2 <= 18) ? stackBuf : (Value*)malloc((argCount + 2) * sizeof(Value));
+            if (callArgs) {
+                callArgs[0] = receiver;
+                callArgs[1] = OBJ_VAL(copyString(methodName, (int)strlen(methodName)));
+                for (int i = 0; i < argCount; i++) {
+                    callArgs[2 + i] = args[i];
+                }
+                *outResult = pythonCallMethodNative(argCount + 2, callArgs);
+                if (callArgs != stackBuf) free(callArgs);
+                return true;
+            }
+        }
 
         Value tVal;
         if ((dictGetByCString(dict, "_type", &tVal) || dictGetByCString(dict, "type", &tVal)) && IS_STRING(tVal)) {

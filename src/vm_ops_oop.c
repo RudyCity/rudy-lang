@@ -1,5 +1,5 @@
 #include "rudy/vm_internal.h"
-
+#include "rudy/python_bridge.h"
 
 bool vmExecuteGetProperty(ObjString* name) {
     Value receiver = peek(0);
@@ -84,6 +84,25 @@ bool vmExecuteGetProperty(ObjString* name) {
         }
         runtimeError("Enum '%s' has no member '%s'.", ed->name->chars, name->chars);
         return false;
+    } else if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        Value val;
+        if (dictGetByCString(dict, name->chars, &val)) {
+            pop();
+            push(val);
+            return true;
+        }
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            Value getArgs[2] = { receiver, OBJ_VAL(name) };
+            Value attrVal = pythonGetAttrNative(2, getArgs);
+            if (!IS_NONE(attrVal)) {
+                dictSet(dict, OBJ_VAL(name), attrVal);
+                pop();
+                push(attrVal);
+                return true;
+            }
+        }
     }
 
     Value result;
@@ -120,6 +139,18 @@ bool vmExecuteSetProperty(ObjString* name) {
         }
         tableSet(&instance->fields, name, value);
         gcWriteBarrier((Obj*)instance, value);
+        vm.stackTop -= 2;
+        push(value);
+        return true;
+    } else if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        Value value = peek(0);
+        Value handleVal;
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+            Value setArgs[3] = { receiver, OBJ_VAL(name), value };
+            pythonSetAttrNative(3, setArgs);
+        }
+        dictSet(dict, OBJ_VAL(name), value);
         vm.stackTop -= 2;
         push(value);
         return true;
