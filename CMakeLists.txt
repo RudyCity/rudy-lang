@@ -206,6 +206,7 @@ set(RUDY_CORE_SOURCES
     src/enterprise_resilience.c
     src/enterprise_cache.c
     src/builtin_enterprise.c
+    src/skills_cli.c
 )
 
 # Main CLI executable.

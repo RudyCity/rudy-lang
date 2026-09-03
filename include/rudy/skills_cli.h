@@ -1,0 +1,24 @@
+#ifndef RUDY_SKILLS_CLI_H
+#define RUDY_SKILLS_CLI_H
+
+#include "rudy/common.h"
+
+typedef struct {
+    const char* name;
+    const char* shortName;
+    const char* title;
+    const char* summary;
+    const char* whenToUse;
+} RudySkillInfo;
+
+/* Access registered skills */
+int getRudySkillCount(void);
+const RudySkillInfo* getRudySkill(int index);
+const RudySkillInfo* findRudySkill(const char* query);
+
+/* CLI actions */
+void printSkillsList(void);
+int printSkillContent(const char* skillQuery);
+int handleSkillsCommand(int argc, const char* argv[]);
+
+#endif // RUDY_SKILLS_CLI_H

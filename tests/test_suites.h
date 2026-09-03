@@ -177,5 +177,6 @@ void testHonoExpressParitySuite(void);
 void testLlamaCppIntegration(void);
 void testPythonSyntaxParity(void);
 void testPythonAdvancedFeatures(void);
+void testAiSkillsCliSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

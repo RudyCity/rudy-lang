@@ -190,7 +190,8 @@ int main(void) {
     testLlamaCppIntegration();
     testPythonSyntaxParity();
     testPythonAdvancedFeatures();
+    testAiSkillsCliSuite();
     testVersionSync();
-    printf("ALL 167 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 168 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

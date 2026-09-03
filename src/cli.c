@@ -4,6 +4,7 @@
 #include "rudy/repl.h"
 #include "rudy/vm.h"
 #include "rudy/http_server.h"
+#include "rudy/skills_cli.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,6 +111,19 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
                 return 1;
             } else if (strcmp(arg, "--version") == 0) {
                 opts->printVersion = true;
+                return 1;
+            } else if (strcmp(arg, "--skills") == 0) {
+                opts->printSkills = true;
+                return 1;
+            } else if (strcmp(arg, "--skill") == 0) {
+                if (i + 1 >= argc) {
+                    fprintf(stderr, "Argument expected for the --skill option\n");
+                    return -1;
+                }
+                opts->skillQuery = argv[++i];
+                return 1;
+            } else if (strncmp(arg, "--skill=", 8) == 0) {
+                opts->skillQuery = arg + 8;
                 return 1;
             } else if (strcmp(arg, "--profile") == 0) {
                 opts->xProfile = true;
@@ -580,6 +594,15 @@ int executeCli(const RudyCliOptions* opts) {
         return 0;
     }
 
+    if (opts->printSkills) {
+        printSkillsList();
+        return 0;
+    }
+
+    if (opts->skillQuery != NULL) {
+        return printSkillContent(opts->skillQuery);
+    }
+
     /* Initialize sys module with CLI arguments and flags */
     setupSysModule(opts);
 
@@ -755,6 +778,8 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  -W <arg>            : Warning control (arg is action:message:category:module:lineno)\n");
     printf("  -x                  : Skip first line of source, allowing use of non-Unix #!cmd\n");
     printf("  -X <opt>            : Set implementation-specific option (try -X dev, -X showrefcount)\n");
+    printf("  --skills            : List all available AI agent skills and language references\n");
+    printf("  --skill <name>      : Read full documentation for an AI skill (e.g. --skill syntax)\n");
     printf("  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n");
     printf("  --                  : End of option list; all following arguments are passed as sys.argv\n");
     printf("  -                   : Read program from stdin (terminates option list)\n");
@@ -764,6 +789,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("Rudy Subcommands & Tooling:\n");
     printf("  run <file>          : Execute JS, TS, ESM, or Rudy script\n");
     printf("  format [options] <f>: Format Rudy source code to canonical style\n");
+    printf("  skills [name]       : List or read AI skills reference (e.g. 'rudy skills', 'rudy skill syntax')\n");
     printf("  build <file> -o <e> : Build self-contained standalone binary (.exe)\n");
     printf("  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n");
     printf("  dev <file>          : Run dev server with live auto-reloading on save\n");
@@ -860,6 +886,8 @@ void printSubcommandHelp(const char* sub) {
         printf("Rudy Test Runner (`rudy test`):\n\n");
         printf("Usage:\n");
         printf("  rudy test <file.rdy>          : Run test assertions and report failure traces\n");
+    } else if (strcmp(sub, "skills") == 0 || strcmp(sub, "skill") == 0) {
+        printSkillsList();
     } else {
         printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
     }

@@ -17,6 +17,7 @@
 #include "rudy/web_framework.h"
 #include "rudy/mobile_toolchain.h"
 #include "rudy/edge_worker.h"
+#include "rudy/skills_cli.h"
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -621,6 +622,12 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
         return cmdRun(argc, (char**)argv);
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "skills") == 0 || strcmp(argv[1], "skill") == 0)) {
+        int r = handleSkillsCommand(argc, argv);
+        freeVM();
+        return r;
     }
 
     if (argc >= 2 && strcmp(argv[1], "dev") == 0) {

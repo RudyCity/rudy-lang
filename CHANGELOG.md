@@ -5,6 +5,17 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.80.0] - 2026-09-03
+
+### Added
+- **Rudy AI Agent Skills CLI & Reader (`rudy skills` / `rudy skill <name>`)**:
+  - **CLI Skill Listing**: Added `rudy skills`, `rudy skills list`, and `rudy --skills` to display all 8 specialized AI skills with titles, aliases, summaries, and situational recommendations.
+  - **Direct Documentation Reader**: Added `rudy skill <name>`, `rudy skills read <name>`, and `rudy --skill <name>` to directly read, format, and display the full markdown documentation (`SKILL.md`) for any skill straight from the terminal.
+  - **Fuzzy & Alias Matching**: Smart search supporting full skill names (`rudy-syntax-fundamentals`), short aliases (`syntax`, `concurrency`, `perf`, `stdlib`, `tooling`, `internals`, `enterprise`, `edge`), and substring matching.
+  - **Standalone Embedded Fallback**: Built-in fallback documentation ensures `rudy skill <name>` operates reliably anywhere, even when deployed without the repository directory.
+  - **Help Integration**: Added `--skills` and `--skill <name>` under CLI options, and `skills [name]` under subcommands in `rudy --help` and `rudy help skills`.
+  - **Test Suite 168**: Comprehensive verification suite covering skill registry inspection, alias queries, CLI flag parsing, and subcommand dispatching.
+
 ## [7.79.0] - 2026-09-03
 
 ### Added

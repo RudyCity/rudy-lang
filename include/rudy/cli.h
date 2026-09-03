@@ -24,6 +24,8 @@ typedef struct {
     bool printHelpEnv;              /* --help-env */
     bool printHelpXOptions;         /* --help-xoptions */
     bool printHelpAll;              /* --help-all */
+    bool printSkills;               /* --skills */
+    const char* skillQuery;         /* --skill <name> */
 
     /* Environment & optimization flags */
     int optimize;                   /* -O (level 1), -OO (level 2) */

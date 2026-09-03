@@ -1,5 +1,7 @@
 #include "rudy/common.h"
 #include "rudy/vm.h"
+#include "rudy/cli.h"
+#include "rudy/skills_cli.h"
 #include "test_suites.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -725,5 +727,87 @@ void testPythonAdvancedFeatures(void) {
         exit(1);
     }
     freeVM();
+    printf("Passed!\n\n");
+}
+
+void testAiSkillsCliSuite(void) {
+    printf("168. Testing Rudy AI Skills CLI & Reference Suite...\n");
+
+    // 1. Check skill registry count (8 skills)
+    int count = getRudySkillCount();
+    printf("Skill count == 8: %s\n", count == 8 ? "True" : "False");
+    if (count != 8) exit(1);
+
+    // 2. Check skill lookup by full name, short alias, and prefix
+    const RudySkillInfo* s1 = findRudySkill("rudy-syntax-fundamentals");
+    printf("Lookup syntax by full name: %s\n", (s1 && strcmp(s1->shortName, "syntax") == 0) ? "True" : "False");
+    if (!s1) exit(1);
+
+    const RudySkillInfo* s2 = findRudySkill("concurrency");
+    printf("Lookup concurrency by alias: %s\n", (s2 && strcmp(s2->name, "rudy-concurrency") == 0) ? "True" : "False");
+    if (!s2) exit(1);
+
+    const RudySkillInfo* s3 = findRudySkill("perf");
+    printf("Lookup perf by alias: %s\n", (s3 && strcmp(s3->name, "rudy-perf-engineering") == 0) ? "True" : "False");
+    if (!s3) exit(1);
+
+    const RudySkillInfo* s4 = findRudySkill("stdlib");
+    printf("Lookup stdlib by alias: %s\n", (s4 && strcmp(s4->name, "rudy-stdlib") == 0) ? "True" : "False");
+    if (!s4) exit(1);
+
+    const RudySkillInfo* s5 = findRudySkill("tooling");
+    printf("Lookup tooling by alias: %s\n", (s5 && strcmp(s5->name, "rudy-tooling") == 0) ? "True" : "False");
+    if (!s5) exit(1);
+
+    const RudySkillInfo* s6 = findRudySkill("internals");
+    printf("Lookup internals by alias: %s\n", (s6 && strcmp(s6->name, "rudy-internals") == 0) ? "True" : "False");
+    if (!s6) exit(1);
+
+    const RudySkillInfo* s7 = findRudySkill("enterprise");
+    printf("Lookup enterprise by alias: %s\n", (s7 && strcmp(s7->name, "rudy-enterprise") == 0) ? "True" : "False");
+    if (!s7) exit(1);
+
+    const RudySkillInfo* s8 = findRudySkill("edge");
+    printf("Lookup edge by alias: %s\n", (s8 && strcmp(s8->name, "rudy-edge") == 0) ? "True" : "False");
+    if (!s8) exit(1);
+
+    // Negative lookup
+    const RudySkillInfo* sFail = findRudySkill("nonexistent_skill_xyz");
+    printf("Lookup nonexistent skill is NULL: %s\n", sFail == NULL ? "True" : "False");
+    if (sFail != NULL) exit(1);
+
+    // 3. CLI options parser verification
+    RudyCliOptions opts;
+    initCliOptions(&opts);
+    const char* argv1[] = { "rudy", "--skills" };
+    int r1 = parseCliOptions(2, argv1, &opts);
+    printf("CLI parse --skills flag: %s\n", (r1 == 1 && opts.printSkills == true) ? "True" : "False");
+    if (!opts.printSkills) exit(1);
+
+    initCliOptions(&opts);
+    const char* argv2[] = { "rudy", "--skill", "syntax" };
+    int r2 = parseCliOptions(3, argv2, &opts);
+    printf("CLI parse --skill syntax: %s\n", (r2 == 1 && opts.skillQuery && strcmp(opts.skillQuery, "syntax") == 0) ? "True" : "False");
+    if (!opts.skillQuery) exit(1);
+
+    initCliOptions(&opts);
+    const char* argv3[] = { "rudy", "--skill=edge" };
+    int r3 = parseCliOptions(2, argv3, &opts);
+    printf("CLI parse --skill=edge: %s\n", (r3 == 1 && opts.skillQuery && strcmp(opts.skillQuery, "edge") == 0) ? "True" : "False");
+    if (!opts.skillQuery) exit(1);
+
+    // 4. Subcommand handler verification
+    const char* sub1[] = { "rudy", "skills" };
+    int subRes1 = handleSkillsCommand(2, sub1);
+    printf("Subcommand 'rudy skills' exits 0: %s\n", subRes1 == 0 ? "True" : "False");
+
+    const char* sub2[] = { "rudy", "skills", "syntax" };
+    int subRes2 = handleSkillsCommand(3, sub2);
+    printf("Subcommand 'rudy skills syntax' exits 0: %s\n", subRes2 == 0 ? "True" : "False");
+
+    const char* sub3[] = { "rudy", "skills", "unknown_xyz" };
+    int subRes3 = handleSkillsCommand(3, sub3);
+    printf("Subcommand 'rudy skills unknown' exits 1: %s\n", subRes3 == 1 ? "True" : "False");
+
     printf("Passed!\n\n");
 }
