@@ -6,9 +6,19 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.85.0
+## 🚀 Key Features of Rudy v7.86.0
 
-### 0. Complete CPython Dynamic Polyglot Bridge & PyPI Interop (v7.85.0)
+### 0. Environment & Toolchain Diagnostics (`rudy doctor`) (v7.86.0)
+Rudy v7.86.0 introduces a comprehensive system diagnostic and project health auditor inspired by `flutter doctor` and `npm doctor`:
+1. **Rudy Core Runtime Diagnostics**: Inspects runtime version, host platform, CPU architecture, compilation profile (Release/Debug), embedded QuickJS-NG engine, and Tier-2 JIT acceleration.
+2. **Native C/C++ Toolchain Verification**: Probes system C compilers (MSVC `cl.exe`, GCC, Clang), CMake, and Git required for AOT binary bundling (`rudy build`) and C transpilation (`rudy transpile`).
+3. **JavaScript & Polyglot Runtime Auditing**: Detects Node.js, NPM, Bun bridge, and Python runtimes for cross-ecosystem package management.
+4. **Mobile & Cross-Platform Toolchains**: Probes Flutter SDK, Dart SDK, Android ADB, and Java JDK for `rudy flutter` and mobile builds.
+5. **Serverless Edge Verification**: Validates Cloudflare Wrangler CLI availability for `rudy edge`.
+6. **Project Workspace Audit (`rudy doctor --project [dir]`)**: Scans workspace manifests (`rudy.toml`, `rudy_package.json`), dependencies directory (`rudy_modules/`), and batch-validates syntax across all `.rdy` files using Pratt AST compiler.
+7. **Auto-Repair (`rudy doctor --fix`)**: Automatically scaffolds missing starter manifests and project directories.
+
+### 0.1. Complete CPython Dynamic Polyglot Bridge & PyPI Interop (v7.85.0)
 Rudy v7.85.0 introduces direct, zero-build-dependency integration with real CPython packages (`numpy`, `pandas`, `requests`, `torch`, `math`, `scipy`):
 1. **Dynamic Host CPython Binding**: Discovers and loads existing system Python shared libraries (`python312.dll`, `libpython3.so`, `libpython3.dylib`) or bundled runtimes with zero external build requirements.
 2. **Direct Dot-Notation Invocation**: Call Python modules and methods directly with natural Rudy syntax (`math.sqrt(144)`, `requests.get("https://example.com")`, `resp.status_code`).
@@ -867,6 +877,14 @@ indented, and inline trailing) and is idempotent:
 Rudy source.
 
 See [`docs/format.md`](docs/format.md) for the full reference.
+
+### 6.1. Environment & Toolchain Diagnostics (`rudy doctor`)
+```powershell
+.\build\Release\rudy.exe doctor                                   # Standard diagnostics
+.\build\Release\rudy.exe doctor -v                                # Verbose output with paths & notes
+.\build\Release\rudy.exe doctor --project examples                # Audit workspace & .rdy scripts
+.\build\Release\rudy.exe doctor --fix                             # Repair missing project manifests
+```
 
 ### 7. Running Automated Unit Tests
 ```powershell

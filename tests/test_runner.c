@@ -191,7 +191,8 @@ int main(void) {
     testPythonSyntaxParity();
     testPythonAdvancedFeatures();
     testAiSkillsCliSuite();
+    testDoctorDiagnostics();
     testVersionSync();
-    printf("ALL 168 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 169 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

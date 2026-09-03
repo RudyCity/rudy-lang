@@ -787,6 +787,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  arg ...             : Arguments passed to program in sys.argv[1:]\n\n");
 
     printf("Rudy Subcommands & Tooling:\n");
+    printf("  doctor [options]    : Diagnose development environment, toolchains & project health\n");
     printf("  run <file>          : Execute JS, TS, ESM, or Rudy script\n");
     printf("  format [options] <f>: Format Rudy source code to canonical style\n");
     printf("  skills [name]       : List or read AI skills reference (e.g. 'rudy skills', 'rudy skill syntax')\n");
@@ -894,6 +895,13 @@ void printSubcommandHelp(const char* sub) {
         printf("  rudy skills install [path]        : Install all 8 skills + AGENTS.md into a project\n");
         printf("  rudy skills install <skill> [path]: Install a specific skill into a project\n");
         printf("  rudy skills init [path]           : Initialize Rudy AI skills in a project\n");
+    } else if (strcmp(sub, "doctor") == 0) {
+        printf("Rudy Environment & Toolchain Diagnostics (`rudy doctor`):\n\n");
+        printf("Usage:\n");
+        printf("  rudy doctor                   : Run complete system & toolchain health check\n");
+        printf("  rudy doctor -v, --verbose     : Show detailed system paths, versions, and flags\n");
+        printf("  rudy doctor --project [dir]   : Audit project manifests and validate .rdy files\n");
+        printf("  rudy doctor --fix             : Automatically repair missing project files\n");
     } else {
         printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
     }

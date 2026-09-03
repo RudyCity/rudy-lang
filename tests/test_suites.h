@@ -178,5 +178,6 @@ void testLlamaCppIntegration(void);
 void testPythonSyntaxParity(void);
 void testPythonAdvancedFeatures(void);
 void testAiSkillsCliSuite(void);
+void testDoctorDiagnostics(void);
 
 #endif // RUDY_TEST_SUITES_H

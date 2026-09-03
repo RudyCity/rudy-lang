@@ -5,6 +5,20 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.86.0] - 2026-09-03
+
+### Added
+- **Environment, Toolchain & Workspace Diagnostics Subcommand (`rudy doctor`)**:
+  - Introduced `rudy doctor` subcommand inspired by `flutter doctor` and `npm doctor` for fast, comprehensive developer environment validation.
+  - Implemented `Rudy Core Runtime` diagnostic probe (version, platform, architecture, QuickJS-NG engine, Tier-2 JIT).
+  - Implemented `C/C++ Native Toolchain` probe (MSVC `cl.exe`, GCC, Clang, CMake, Git).
+  - Implemented `JavaScript & Polyglot` probe (Node.js, NPM, Bun bridge, Python).
+  - Implemented `Mobile & Cross-Platform Toolchains` probe (Flutter SDK, Dart, Java JDK, Android ADB).
+  - Implemented `Serverless Edge Toolchain` probe (Cloudflare Wrangler for `rudy edge`).
+  - Added workspace and project health audit (`rudy doctor --project [dir]`), verifying package manifests (`rudy.toml`, `rudy_package.json`), `rudy_modules/`, and batch static syntax validation across all `.rdy` files.
+  - Added auto-fix capability (`rudy doctor --fix`) to scaffold missing project manifests and directories.
+  - Added `-v, --verbose` flag for comprehensive environment notes and system inspection.
+
 ## [7.85.0] - 2026-09-03
 
 ### Added

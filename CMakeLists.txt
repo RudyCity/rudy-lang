@@ -212,6 +212,7 @@ set(RUDY_CORE_SOURCES
     src/enterprise_cache.c
     src/builtin_enterprise.c
     src/skills_cli.c
+    src/doctor.c
 )
 
 # Main CLI executable.
@@ -229,6 +230,7 @@ add_executable(rudy_test
     tests/test_suite_6.c
     tests/test_suite_7.c
     tests/test_suite_8.c
+    tests/test_doctor.c
     tests/test_version_sync.c)
 
 if(WIN32)
