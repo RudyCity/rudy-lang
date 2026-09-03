@@ -356,9 +356,39 @@ static int cmdRun(int argc, char** argv) {
     if (argc < 3) {
         fprintf(stderr, "Usage: rudy run [options] <file.js | file.mjs | file.cjs | file.ts | file.rdy>\n");
         fprintf(stderr, "       rudy run -e \"<code>\"\n");
+        fprintf(stderr, "       rudy run --dry-run <file>\n");
         fprintf(stderr, "       rudy run --inspect <file>\n");
         fprintf(stderr, "       rudy run --profile <file>\n");
         return 1;
+    }
+    if (strcmp(argv[2], "--dry-run") == 0 || strcmp(argv[2], "-n") == 0) {
+        if (argc < 4) {
+            fprintf(stderr, "Error: rudy run %s requires a file.\n", argv[2]);
+            return 1;
+        }
+        const char* fp = argv[3];
+        FILE* f = fopen(fp, "rb");
+        if (f == NULL) {
+            fprintf(stderr, "Could not open source file: %s\n", fp);
+            return 1;
+        }
+        fseek(f, 0L, SEEK_END);
+        long sz = ftell(f);
+        rewind(f);
+        if (sz < 0) { fclose(f); return 1; }
+        char* src = (char*)malloc((size_t)sz + 1);
+        if (src == NULL) { fclose(f); return 1; }
+        size_t got = fread(src, 1, (size_t)sz, f);
+        src[got] = '\0';
+        fclose(f);
+        ObjFunction* func = compile(src);
+        free(src);
+        if (func == NULL) {
+            fprintf(stderr, "Static syntax check failed for '%s'.\n", fp);
+            return 1;
+        }
+        printf("Syntax OK: %s\n", fp);
+        return 0;
     }
     if (strcmp(argv[2], "-e") == 0) {
         if (argc < 4) {

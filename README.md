@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.87.0
+## 🚀 Key Features of Rudy v7.88.0
 
 ### 0. Environment & Toolchain Diagnostics (`rudy doctor`) (v7.86.0)
 Rudy v7.86.0 introduces a comprehensive system diagnostic and project health auditor inspired by `flutter doctor` and `npm doctor`:
@@ -884,6 +884,14 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe doctor -v                                # Verbose output with paths & notes
 .\build\Release\rudy.exe doctor --project examples                # Audit workspace & .rdy scripts
 .\build\Release\rudy.exe doctor --fix                             # Repair missing project manifests
+```
+
+### 6.2. Fast Syntax & Bytecode Verification (`--dry-run`, `-n`, `rudy check`)
+```powershell
+.\build\Release\rudy.exe --dry-run script.rdy                     # Verify syntax & bytecode without executing top-level code
+.\build\Release\rudy.exe -n script.rdy                            # POSIX-style short flag for dry-run verification
+.\build\Release\rudy.exe run --dry-run script.rdy                 # Subcommand dry-run verification
+.\build\Release\rudy.exe check script.rdy                         # Static lexical & Pratt AST checker
 ```
 
 ### 7. Running Automated Unit Tests

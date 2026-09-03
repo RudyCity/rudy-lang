@@ -145,6 +145,10 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
                 opts->checkHashPycs = arg + 24;
                 i++;
                 continue;
+            } else if (strcmp(arg, "--dry-run") == 0) {
+                opts->dryRun = true;
+                i++;
+                continue;
             } else {
                 fprintf(stderr, "Unknown option: %s\nuse -h for help\n", arg);
                 return -1;
@@ -306,6 +310,7 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
                         break;
                     case 'x': opts->skipFirstLine = true; break;
                     case 'd': opts->debug = true; break;
+                    case 'n': opts->dryRun = true; break;
 
                     default:
                         fprintf(stderr, "Unknown option: -%c\nuse -h for help\n", c);
@@ -608,6 +613,15 @@ int executeCli(const RudyCliOptions* opts) {
 
     /* 1. Inline command (-c or -e) */
     if (opts->commandStr != NULL) {
+        if (opts->dryRun) {
+            ObjFunction* func = compile(opts->commandStr);
+            if (func == NULL) {
+                fprintf(stderr, "Static syntax check failed.\n");
+                return 1;
+            }
+            printf("Syntax OK.\n");
+            return 0;
+        }
         /* Dual-compatibility check: if argument to -c is an existing .rdy/.py file, compile it to .rdyc */
         size_t slen = strlen(opts->commandStr);
         if (slen > 4 && (strcmp(opts->commandStr + slen - 4, ".rdy") == 0 || strcmp(opts->commandStr + slen - 3, ".py") == 0)) {
@@ -679,6 +693,34 @@ int executeCli(const RudyCliOptions* opts) {
 
     /* 4. Script execution */
     if (opts->scriptFile != NULL) {
+        if (opts->dryRun) {
+            FILE* f = fopen(opts->scriptFile, "rb");
+            if (f == NULL) {
+                fprintf(stderr, "Could not open source file: %s\n", opts->scriptFile);
+                return 1;
+            }
+            fseek(f, 0L, SEEK_END);
+            long sz = ftell(f);
+            rewind(f);
+            if (sz < 0) { fclose(f); return 1; }
+            char* src = (char*)malloc((size_t)sz + 1);
+            if (src == NULL) { fclose(f); return 1; }
+            size_t got = fread(src, 1, (size_t)sz, f);
+            src[got] = '\0';
+            fclose(f);
+            if (opts->skipFirstLine) {
+                char* nl = strchr(src, '\n');
+                if (nl) memmove(src, nl + 1, strlen(nl + 1) + 1);
+            }
+            ObjFunction* func = compile(src);
+            free(src);
+            if (func == NULL) {
+                fprintf(stderr, "Static syntax check failed for '%s'.\n", opts->scriptFile);
+                return 1;
+            }
+            printf("Syntax OK: %s\n", opts->scriptFile);
+            return 0;
+        }
         runFileWithOptions(opts->scriptFile, opts->skipFirstLine);
         if (opts->interactive) {
             replWithOptions(opts->quiet);
@@ -767,6 +809,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  -i                  : Inspect interactively after running script/command\n");
     printf("  -I                  : Isolate Rudy from the environment (implies -E and -s)\n");
     printf("  -m <mod>            : Run library module as a script (terminates option list)\n");
+    printf("  -n, --dry-run       : Don't execute code; verify syntax and compile bytecode only\n");
     printf("  -O                  : Remove assert and __debug__ dependent code (RUDYOPTIMIZE=1)\n");
     printf("  -OO                 : Do -O and discard docstrings (RUDYOPTIMIZE=2)\n");
     printf("  -q                  : Don't print version and copyright messages on startup\n");

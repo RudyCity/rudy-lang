@@ -127,6 +127,31 @@ void testPythonCliFlags(void) {
     }
     freeVM();
 
+    /* 9. Test dryRun flag (-n and --dry-run) */
+    initCliOptions(&opts);
+    const char* dryArgs1[] = {"rudy", "-n", "examples/01_hello.rdy"};
+    parseCliOptions((int)(sizeof(dryArgs1) / sizeof(dryArgs1[0])), dryArgs1, &opts);
+    if (!opts.dryRun || opts.scriptFile == NULL || strcmp(opts.scriptFile, "examples/01_hello.rdy") != 0) {
+        printf("-n dryRun parsing failed\n");
+        exit(1);
+    }
+
+    initCliOptions(&opts);
+    const char* dryArgs2[] = {"rudy", "--dry-run", "-c", "x = 10 + 20"};
+    parseCliOptions((int)(sizeof(dryArgs2) / sizeof(dryArgs2[0])), dryArgs2, &opts);
+    if (!opts.dryRun || opts.commandStr == NULL || strcmp(opts.commandStr, "x = 10 + 20") != 0) {
+        printf("--dry-run commandStr parsing failed\n");
+        exit(1);
+    }
+
+    initVM();
+    int dryCode = executeCli(&opts);
+    if (dryCode != 0) {
+        printf("executeCli --dry-run -c failed\n");
+        exit(1);
+    }
+    freeVM();
+
     printf("Passed!\n\n");
 }
 

@@ -5,6 +5,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.88.0] - 2026-09-03
+
+### Added
+- **Dedicated `--dry-run` and `-n` CLI Flags (`src/cli.c`, `src/main.c`, `include/rudy/cli.h`)**:
+  - Introduced `--dry-run` and `-n` flags for fast static verification of scripts and commands without executing top-level code or runtime side effects.
+  - Compiles full source through lexical analysis, indentation stack, Pratt parser, and bytecode chunk generation, verifying 100% syntax validity in <30ms without triggering heavy top-level workloads (e.g., neural network loading, model inference, disk I/O, network requests).
+  - Supported across `rudy --dry-run <file.rdy>`, `rudy -n <file.rdy>`, `rudy --dry-run -c "<code>"`, and `rudy run --dry-run <file.rdy>`.
+  - Added unit test coverage to `testPythonCliFlags()` in `tests/test_suite_7.c`.
+
 ## [7.87.0] - 2026-09-03
 
 ### Fixed

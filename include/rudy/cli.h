@@ -38,6 +38,7 @@ typedef struct {
     int bytesWarning;               /* -b (1: warn), -bb (2: error) */
     bool skipFirstLine;             /* -x (skip first line of source file) */
     bool debug;                     /* -d (debug parser/runtime output) */
+    bool dryRun;                    /* -n / --dry-run (syntax & compilation check only, do not execute) */
 
     /* -X implementation options */
     bool xDev;                      /* -X dev (development mode) */
