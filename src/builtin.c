@@ -79,6 +79,7 @@ void registerStandardModules(void) {
     registerBuiltinStdlibSys();
     registerBuiltinStdlibData();
     registerBuiltinEnterprise();
+    registerBuiltinStdlibExt();
 
     // 66b. nn & optim modules
     ObjModule* nnMod = getOrCreateModule("nn");

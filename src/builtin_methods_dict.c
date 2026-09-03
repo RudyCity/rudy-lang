@@ -79,6 +79,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (edgeServiceDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "EdgeBrowser") == 0) {
                 if (edgeBrowserDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "datetime") == 0 || strcmp(typeStr, "date") == 0) {
+                if (datetimeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
         }
 

@@ -451,10 +451,28 @@ static void tryStatement(void) {
         // M5: Parse optional exception type name, then optional 'as var'
         bool hasType = false;
         bool hasVar = false;
-        Token exType = {0};
+        char typeBuf[256];
+        typeBuf[0] = '\0';
         Token exVar = {0};
 
-        if (match(TOKEN_AS)) {
+        if (match(TOKEN_LPAREN)) {
+            hasType = true;
+            do {
+                consume(TOKEN_IDENTIFIER, "Expected exception type name.");
+                if (typeBuf[0] != '\0') strncat(typeBuf, "|", sizeof(typeBuf) - strlen(typeBuf) - 1);
+                int tlen = parser.previous.length;
+                int curlen = (int)strlen(typeBuf);
+                if (curlen + tlen < (int)sizeof(typeBuf) - 1) {
+                    strncat(typeBuf, parser.previous.start, tlen);
+                }
+            } while (match(TOKEN_COMMA));
+            consume(TOKEN_RPAREN, "Expected ')' after exception types.");
+            if (match(TOKEN_AS)) {
+                consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
+                exVar = parser.previous;
+                hasVar = true;
+            }
+        } else if (match(TOKEN_AS)) {
             // `except as e:`
             consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
             exVar = parser.previous;
@@ -462,7 +480,10 @@ static void tryStatement(void) {
         } else if (match(TOKEN_IDENTIFIER)) {
             // `except TypeName:` or `except TypeName as e:`
             hasType = true;
-            exType = parser.previous;
+            int tlen = parser.previous.length;
+            if (tlen > (int)sizeof(typeBuf) - 1) tlen = (int)sizeof(typeBuf) - 1;
+            strncpy(typeBuf, parser.previous.start, tlen);
+            typeBuf[tlen] = '\0';
             if (match(TOKEN_AS)) {
                 consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
                 exVar = parser.previous;
@@ -471,8 +492,8 @@ static void tryStatement(void) {
         }
 
         // Patch the type_const_idx byte in OP_TRY (at tryJump + 2)
-        if (hasType) {
-            ObjString* typeStr = copyString(exType.start, exType.length);
+        if (hasType && typeBuf[0] != '\0') {
+            ObjString* typeStr = copyString(typeBuf, (int)strlen(typeBuf));
             uint8_t typeIdx = (uint8_t)addConstant(currentChunk(), OBJ_VAL(typeStr));
             if (typeIdx < 0xFF) {
                 currentChunk()->code[tryJump + 2] = typeIdx; // set type byte
@@ -483,8 +504,6 @@ static void tryStatement(void) {
         if (hasVar) {
             addLocal(exVar);
             markInitialized();
-            emitBytes(OP_SET_LOCAL, (uint8_t)(current->localCount - 1));
-            emitByte(OP_POP);
         } else {
             // Pop the exception value from stack
             emitByte(OP_POP);
@@ -840,9 +859,14 @@ void statement(void) {
     }
 
     if (match(TOKEN_AT)) {
-        // Decorator syntax: @decorator
-        expression();
-        if (match(TOKEN_NEWLINE)) {}
+        // Decorator syntax: support stacked multiple decorators @d1 \n @d2
+        int decCount = 0;
+        do {
+            expression();
+            decCount++;
+            while (match(TOKEN_NEWLINE));
+        } while (match(TOKEN_AT));
+
         consume(TOKEN_DEF, "Expected 'def' after decorator.");
         consume(TOKEN_IDENTIFIER, "Expected function name.");
         Token funcName = parser.previous;
@@ -852,7 +876,9 @@ void statement(void) {
         if (isLocal) markInitialized();
 
         function(TYPE_FUNCTION);
-        emitBytes(OP_CALL, 1);
+        for (int i = 0; i < decCount; i++) {
+            emitBytes(OP_CALL, 1);
+        }
 
         if (isLocal) {
             emitBytes(OP_SET_LOCAL, (uint8_t)(current->localCount - 1));

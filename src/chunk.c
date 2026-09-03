@@ -341,6 +341,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_DUP: return simpleInstruction("OP_DUP", offset);
         case OP_SWAP: return simpleInstruction("OP_SWAP", offset);
         case OP_DUP_UNDER: return simpleInstruction("OP_DUP_UNDER", offset);
+        case OP_DUP2: return simpleInstruction("OP_DUP2", offset);
         case OP_GET_LOCAL: return byteInstruction("OP_GET_LOCAL", chunk, offset);
         case OP_SET_LOCAL: return byteInstruction("OP_SET_LOCAL", chunk, offset);
         case OP_SET_LOCAL_POP: return byteInstruction("OP_SET_LOCAL_POP", chunk, offset);

@@ -204,11 +204,17 @@ void function(FunctionType type) {
                 bool isNeg = false;
                 if (match(TOKEN_MINUS)) isNeg = true;
                 if (match(TOKEN_INT)) {
-                    int64_t val = (int64_t)strtoll(parser.previous.start, NULL, 0);
+                    char buf[128]; int len = parser.previous.length; if (len >= 127) len = 127; int j = 0;
+                    for (int i = 0; i < len; i++) { if (parser.previous.start[i] != '_') buf[j++] = parser.previous.start[i]; }
+                    buf[j] = '\0';
+                    int64_t val = (buf[0] == '0' && (buf[1] == 'o' || buf[1] == 'O')) ? (int64_t)strtoll(buf + 2, NULL, 8) : (int64_t)strtoll(buf, NULL, 0);
                     if (isNeg) val = -val;
                     defaultVal = INT_VAL(val);
                 } else if (match(TOKEN_FLOAT)) {
-                    double val = strtod(parser.previous.start, NULL);
+                    char buf[128]; int len = parser.previous.length; if (len >= 127) len = 127; int j = 0;
+                    for (int i = 0; i < len; i++) { if (parser.previous.start[i] != '_') buf[j++] = parser.previous.start[i]; }
+                    buf[j] = '\0';
+                    double val = strtod(buf, NULL);
                     if (isNeg) val = -val;
                     defaultVal = FLOAT_VAL(val);
                 } else if (match(TOKEN_STRING)) {

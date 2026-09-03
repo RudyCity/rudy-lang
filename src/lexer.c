@@ -400,31 +400,37 @@ static Token number(void) {
 
     if (lexer.start[0] == '0' && (peek() == 'x' || peek() == 'X')) {
         advance();
-        while (isDigit(peek()) || (peek() >= 'a' && peek() <= 'f') || (peek() >= 'A' && peek() <= 'F')) {
+        while (isDigit(peek()) || (peek() >= 'a' && peek() <= 'f') || (peek() >= 'A' && peek() <= 'F') || peek() == '_') {
             advance();
         }
         return makeToken(TOKEN_INT);
     }
 
-    if (lexer.start[0] == '0' && (peek() == 'b' || peek() == 'B')) {
+    if (lexer.start[0] == '0' && (peek() == 'o' || peek() == 'O')) {
         advance();
-        while (peek() == '0' || peek() == '1') advance();
+        while ((peek() >= '0' && peek() <= '7') || peek() == '_') advance();
         return makeToken(TOKEN_INT);
     }
 
-    while (isDigit(peek())) advance();
+    if (lexer.start[0] == '0' && (peek() == 'b' || peek() == 'B')) {
+        advance();
+        while (peek() == '0' || peek() == '1' || peek() == '_') advance();
+        return makeToken(TOKEN_INT);
+    }
+
+    while (isDigit(peek()) || peek() == '_') advance();
 
     if (peek() == '.' && isDigit(peekNext())) {
         type = TOKEN_FLOAT;
         advance();
-        while (isDigit(peek())) advance();
+        while (isDigit(peek()) || peek() == '_') advance();
     }
 
     if (peek() == 'e' || peek() == 'E') {
         type = TOKEN_FLOAT;
         advance();
         if (peek() == '+' || peek() == '-') advance();
-        while (isDigit(peek())) advance();
+        while (isDigit(peek()) || peek() == '_') advance();
     }
 
     return makeToken(type);

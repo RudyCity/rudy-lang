@@ -131,6 +131,7 @@ set(RUDY_CORE_SOURCES
     src/builtin_polyglot.c
     src/builtin_stdlib_sys.c
     src/builtin_stdlib_data.c
+    src/builtin_stdlib_ext.c
     src/builtin_methods.c
     src/builtin_methods_str.c
     src/builtin_methods_list.c
@@ -233,6 +234,7 @@ add_executable(rudy_test
     tests/test_suite_7.c
     tests/test_suite_8.c
     tests/test_doctor.c
+    tests/test_suite_syntax_ext.c
     tests/test_version_sync.c)
 
 if(WIN32)

@@ -185,5 +185,6 @@ void testIsinstanceNestedLists(void);
 void testPythonBlockersSuite(void);
 void testEnterpriseWebGuardsSuite(void);
 void testSuperagentBlockersRemediationSuite(void);
+void testSyntaxFundamentalsAndStdlibExtSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

@@ -10,6 +10,7 @@ typedef enum {
     OP_DUP,
     OP_SWAP,
     OP_DUP_UNDER,
+    OP_DUP2,
 
     // Variables
     OP_GET_LOCAL,

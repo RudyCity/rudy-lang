@@ -5,6 +5,28 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.93.0] - 2026-09-04
+
+### Added
+- **Compound / Augmented Assignment for Subscripts and Properties (`src/compiler_expr.c`, `include/rudy/opcode.h`, `src/vm.c`, `src/chunk.c`)**:
+  - Implemented augmented assignment on object properties: `obj.prop += val`, `obj.prop *= val`, `obj.prop -= val`, etc.
+  - Implemented augmented assignment on list and dictionary subscripts: `arr[i] += val`, `dict[key] += val`, etc.
+  - Introduced `OP_DUP2` opcode (`[..., a, b] -> [..., a, b, a, b]`) to preserve subscript target container and index without redundant evaluation or temporary allocation.
+- **Multiple Stacked Decorators (`src/compiler_stmt.c`)**:
+  - Added support for multiple stacked decorators (`@dec1 \n @dec2 \n def f(): ...`), correctly evaluating inner decorators first before outer decorators according to Python standard semantics.
+- **Multi-Exception Tuple Catching (`src/compiler_stmt.c`, `src/vm_core.c`)**:
+  - Added support for tuple exception clauses: `except (TypeError, ValueError) as e:`.
+  - Upgraded VM exception handler to match pipe-delimited exception types (`"TypeError|ValueError"`), checking class instance names, inheritance hierarchies (`superclass`), and string error prefixes.
+- **Underscore Separators and Octal Literals in Numeric Constants (`src/lexer.c`, `src/compiler_expr.c`, `src/compiler_decl.c`)**:
+  - Supported numeric literals with underscore separators: `1_000_000`, `10_000.50`.
+  - Supported Python standard octal integer literals: `0o755`, `0o644`.
+- **New Built-in Standard Library Modules (`src/builtin_stdlib_ext.c`, `include/rudy/builtin_internal.h`, `src/builtin_methods_dict.c`)**:
+  - **`uuid` Module**: Implemented RFC 4122 compliant `uuid.uuid4()` (cryptographically secure random UUID) and `uuid.uuid1()` (MAC and timestamp based UUID).
+  - **`shutil` Module**: Implemented high-level filesystem operations `shutil.copy(src, dst)`, `shutil.move(src, dst)`, and `shutil.rmtree(path)`.
+  - **`datetime` Module**: Implemented `datetime.now()`, `datetime.date(y, m, d)`, `datetime.timedelta(...)`, with `.isoformat()` and `.strftime(fmt)` method dispatching.
+- **Dedicated Test Suite (`tests/test_suite_syntax_ext.c`)**:
+  - Added 176th comprehensive unit test suite verifying all new syntax fundamentals and standard library modules.
+
 ## [7.92.1] - 2026-09-04
 
 ### Fixed

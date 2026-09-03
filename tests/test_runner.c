@@ -198,7 +198,8 @@ int main(void) {
     testPythonBlockersSuite();
     testEnterpriseWebGuardsSuite();
     testSuperagentBlockersRemediationSuite();
+    testSyntaxFundamentalsAndStdlibExtSuite();
     testVersionSync();
-    printf("ALL 175 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 176 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

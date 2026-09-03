@@ -49,6 +49,7 @@ InterpretResult run(void) {
                 vm.stackTop[-2] = b; vm.stackTop[-1] = a; *vm.stackTop++ = b;
                 break;
             }
+            case OP_DUP2: vm.stackTop[0] = vm.stackTop[-2]; vm.stackTop[1] = vm.stackTop[-1]; vm.stackTop += 2; break;
 
             case OP_GET_LOCAL: {
                 uint8_t slot = READ_BYTE();

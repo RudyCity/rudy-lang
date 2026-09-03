@@ -17,14 +17,31 @@ void raiseException(Value exceptionVal) {
     while (vm.tryHandlerCount > 0) {
         TryHandler* handler = &vm.tryHandlers[vm.tryHandlerCount - 1];
 
-        // If handler has a type filter, check if exception starts with "TypeName:"
+        // If handler has a type filter, check if exception matches type or class
         bool matches = true;
         if (handler->exType != NULL) {
-            const char* typeName = handler->exType->chars;
-            size_t typeLen = (size_t)handler->exType->length;
-            // Match: exception string starts with "TypeName" or "TypeName:"
-            matches = (strncmp(errStr, typeName, typeLen) == 0 &&
-                       (errStr[typeLen] == ':' || errStr[typeLen] == '\0' || errStr[typeLen] == ' '));
+            matches = false;
+            const char* p = handler->exType->chars;
+            while (*p) {
+                const char* nextPipe = strchr(p, '|');
+                size_t segLen = nextPipe ? (size_t)(nextPipe - p) : strlen(p);
+                if (IS_INSTANCE(exceptionVal)) {
+                    for (ObjClass* k = AS_INSTANCE(exceptionVal)->klass; k != NULL; k = k->superclass) {
+                        if (strncmp(k->name->chars, p, segLen) == 0 && k->name->chars[segLen] == '\0') {
+                            matches = true;
+                            break;
+                        }
+                    }
+                    if (matches) break;
+                }
+                if (strncmp(errStr, p, segLen) == 0 &&
+                    (errStr[segLen] == ':' || errStr[segLen] == '\0' || errStr[segLen] == ' ')) {
+                    matches = true;
+                    break;
+                }
+                if (!nextPipe) break;
+                p = nextPipe + 1;
+            }
         }
 
         vm.tryHandlerCount--;
@@ -218,6 +235,7 @@ void printProfileSummary(void) {
         [OP_DUP] = "OP_DUP",
         [OP_SWAP] = "OP_SWAP",
         [OP_DUP_UNDER] = "OP_DUP_UNDER",
+        [OP_DUP2] = "OP_DUP2",
         [OP_GET_LOCAL] = "OP_GET_LOCAL",
         [OP_GET_LOCAL_0] = "OP_GET_LOCAL_0",
         [OP_GET_LOCAL_1] = "OP_GET_LOCAL_1",

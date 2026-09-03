@@ -66,21 +66,25 @@ void call(bool canAssign) {
     bool hasVarargs = false;
     bool hasKwargs = false;
     uint8_t argCount = argumentList(&hasVarargs, &hasKwargs);
-    if (hasKwargs) {
-        emitBytes(OP_CALL_KW, argCount);
-    } else if (hasVarargs) {
-        emitBytes(OP_CALL_VARARGS, argCount);
-    } else if (argCount == 0) {
-        emitByte(OP_CALL_0);
-    } else if (argCount == 1) {
-        emitByte(OP_CALL_1);
-    } else if (argCount == 2) {
-        emitByte(OP_CALL_2);
-    } else if (argCount == 3) {
-        emitByte(OP_CALL_3);
-    } else {
-        emitBytes(OP_CALL, argCount);
-    }
+    if (hasKwargs) emitBytes(OP_CALL_KW, argCount);
+    else if (hasVarargs) emitBytes(OP_CALL_VARARGS, argCount);
+    else if (argCount <= 3) emitByte((uint8_t)(OP_CALL_0 + argCount));
+    else emitBytes(OP_CALL, argCount);
+}
+
+static uint8_t matchAugmentedOp(void) {
+    if (match(TOKEN_PLUS_EQUAL)) return OP_ADD;
+    if (match(TOKEN_MINUS_EQUAL)) return OP_SUBTRACT;
+    if (match(TOKEN_STAR_EQUAL)) return OP_MULTIPLY;
+    if (match(TOKEN_SLASH_EQUAL)) return OP_DIVIDE;
+    if (match(TOKEN_SLASH_SLASH_EQUAL)) return OP_FLOOR_DIVIDE;
+    if (match(TOKEN_PERCENT_EQUAL)) return OP_MODULO;
+    if (match(TOKEN_AMP_EQUAL)) return OP_BIT_AND;
+    if (match(TOKEN_PIPE_EQUAL)) return OP_BIT_OR;
+    if (match(TOKEN_CARET_EQUAL)) return OP_BIT_XOR;
+    if (match(TOKEN_LEFT_SHIFT_EQUAL)) return OP_SHIFT_LEFT;
+    if (match(TOKEN_RIGHT_SHIFT_EQUAL)) return OP_SHIFT_RIGHT;
+    return 0;
 }
 
 void dot(bool canAssign) {
@@ -94,7 +98,20 @@ void dot(bool canAssign) {
     if (canAssign && match(TOKEN_EQUAL)) {
         expression();
         emitConstOp(OP_SET_PROPERTY, OP_SET_PROPERTY_16, name);
-    } else if (match(TOKEN_LPAREN)) {
+        return;
+    }
+    if (canAssign) {
+        uint8_t augOp = matchAugmentedOp();
+        if (augOp != 0) {
+            emitByte(OP_DUP);
+            emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, name);
+            expression();
+            emitByte(augOp);
+            emitConstOp(OP_SET_PROPERTY, OP_SET_PROPERTY_16, name);
+            return;
+        }
+    }
+    if (match(TOKEN_LPAREN)) {
         bool hasVarargs = false;
         bool hasKwargs = false;
         uint8_t argCount = argumentList(&hasVarargs, &hasKwargs);
@@ -206,6 +223,16 @@ void subscript(bool canAssign) {
         emitByte(OP_SET_INDEX);
         current->lastOp = OP_SET_INDEX;
     } else {
+        uint8_t augOp = canAssign ? matchAugmentedOp() : 0;
+        if (augOp != 0) {
+            emitByte(OP_DUP2);
+            emitByte(OP_GET_INDEX);
+            expression();
+            emitByte(augOp);
+            emitByte(OP_SET_INDEX);
+            current->lastOp = OP_SET_INDEX;
+            return;
+        }
         emitByte(OP_GET_INDEX);
         current->lastOp = OP_GET_INDEX;
     }
@@ -245,11 +272,28 @@ void grouping(bool canAssign) {
 
 void number(bool canAssign) {
     (void)canAssign;
+    char buf[128];
+    int len = parser.previous.length;
+    if (len >= (int)sizeof(buf)) len = (int)sizeof(buf) - 1;
+    int j = 0;
+    for (int i = 0; i < len; i++) {
+        char c = parser.previous.start[i];
+        if (c != '_') buf[j++] = c;
+    }
+    buf[j] = '\0';
+
     if (parser.previous.type == TOKEN_INT) {
-        int64_t value = (int64_t)strtoll(parser.previous.start, NULL, 0);
+        int64_t value = 0;
+        if (buf[0] == '0' && (buf[1] == 'o' || buf[1] == 'O')) {
+            value = (int64_t)strtoll(buf + 2, NULL, 8);
+        } else if (buf[0] == '0' && (buf[1] == 'b' || buf[1] == 'B')) {
+            value = (int64_t)strtoll(buf + 2, NULL, 2);
+        } else {
+            value = (int64_t)strtoll(buf, NULL, 0);
+        }
         emitConstant(INT_VAL(value));
     } else {
-        double value = strtod(parser.previous.start, NULL);
+        double value = strtod(buf, NULL);
         emitConstant(FLOAT_VAL(value));
     }
 }
@@ -757,20 +801,7 @@ void namedVariable(Token name, bool canAssign) {
         return;
     }
 
-    uint8_t augOp = 0;
-    if (canAssign) {
-        if (match(TOKEN_PLUS_EQUAL)) augOp = OP_ADD;
-        else if (match(TOKEN_MINUS_EQUAL)) augOp = OP_SUBTRACT;
-        else if (match(TOKEN_STAR_EQUAL)) augOp = OP_MULTIPLY;
-        else if (match(TOKEN_SLASH_EQUAL)) augOp = OP_DIVIDE;
-        else if (match(TOKEN_SLASH_SLASH_EQUAL)) augOp = OP_FLOOR_DIVIDE;
-        else if (match(TOKEN_PERCENT_EQUAL)) augOp = OP_MODULO;
-        else if (match(TOKEN_AMP_EQUAL)) augOp = OP_BIT_AND;
-        else if (match(TOKEN_PIPE_EQUAL)) augOp = OP_BIT_OR;
-        else if (match(TOKEN_CARET_EQUAL)) augOp = OP_BIT_XOR;
-        else if (match(TOKEN_LEFT_SHIFT_EQUAL)) augOp = OP_SHIFT_LEFT;
-        else if (match(TOKEN_RIGHT_SHIFT_EQUAL)) augOp = OP_SHIFT_RIGHT;
-    }
+    uint8_t augOp = canAssign ? matchAugmentedOp() : 0;
     if (augOp != 0) {
         if (augOp == OP_ADD && getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
