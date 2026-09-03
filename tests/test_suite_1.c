@@ -832,3 +832,64 @@ void testPythonPortingBugFixes(void) {
     freeVM();
     printf("Passed!\n\n");
 }
+
+void testChainedComparisons(void) {
+    printf("Running Chained Comparisons test (0 <= tok < len, a < b < c, short-circuit)...\n");
+    const char* code =
+        "# 1. Basic 3-operand chained comparisons\n"
+        "out = [1, 2, 3, 4, 5]\n"
+        "tok = 2\n"
+        "if not (0 <= tok < len(out)): raise 'FAIL: 0 <= 2 < 5'\n"
+        "tok = 0\n"
+        "if not (0 <= tok < len(out)): raise 'FAIL: 0 <= 0 < 5'\n"
+        "tok = 4\n"
+        "if not (0 <= tok < len(out)): raise 'FAIL: 0 <= 4 < 5'\n"
+        "tok = 5\n"
+        "if (0 <= tok < len(out)): raise 'FAIL: 0 <= 5 < 5'\n"
+        "tok = -1\n"
+        "if (0 <= tok < len(out)): raise 'FAIL: 0 <= -1 < 5'\n"
+        "\n"
+        "# 2. Equality chaining\n"
+        "x = 100\n"
+        "y = 100\n"
+        "z = 100\n"
+        "if not (x == y == z): raise 'FAIL: x == y == z'\n"
+        "if (x == y == 99): raise 'FAIL: x == y == 99'\n"
+        "\n"
+        "# 3. Multi-chain (4 and 5 operands)\n"
+        "if not (1 < 2 < 3 < 4 < 5): raise 'FAIL: 1 < 2 < 3 < 4 < 5'\n"
+        "if (1 < 2 < 10 < 4 < 5): raise 'FAIL: 1 < 2 < 10 < 4 < 5'\n"
+        "\n"
+        "# 4. Short-circuiting evaluation\n"
+        "side_effect_count = 0\n"
+        "def side_effect():\n"
+        "    global side_effect_count\n"
+        "    side_effect_count = side_effect_count + 1\n"
+        "    return 10\n"
+        "res_sc = (5 < 2 < side_effect())\n"
+        "if res_sc != False: raise 'FAIL: short circuit boolean result'\n"
+        "if side_effect_count != 0: raise 'FAIL: short circuit RHS side effect ran'\n"
+        "\n"
+        "# 5. Single evaluation of middle expression\n"
+        "mid_eval_count = 0\n"
+        "def get_mid():\n"
+        "    global mid_eval_count\n"
+        "    mid_eval_count = mid_eval_count + 1\n"
+        "    return 5\n"
+        "res_mid = (1 < get_mid() < 10)\n"
+        "if res_mid != True: raise 'FAIL: middle eval result'\n"
+        "if mid_eval_count != 1: raise 'FAIL: middle evaluated multiple times'\n"
+        "\n"
+        "# 6. Membership and identity chaining\n"
+        "if not (1 < 2 in [2, 3]): raise 'FAIL: 1 < 2 in [2, 3]'\n"
+        "if (1 < 2 in [3, 4]): raise 'FAIL: 1 < 2 in [3, 4]'\n"
+        "print('Chained comparisons verified successfully!')\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("testChainedComparisons failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}

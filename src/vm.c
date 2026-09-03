@@ -42,15 +42,11 @@ InterpretResult run(void) {
             case OP_TRUE:  *vm.stackTop++ = BOOL_VAL(true); break;
             case OP_FALSE: *vm.stackTop++ = BOOL_VAL(false); break;
             case OP_POP:   --vm.stackTop; break;
-            case OP_DUP: {
-                *vm.stackTop = *(vm.stackTop - 1);
-                vm.stackTop++;
-                break;
-            }
-            case OP_SWAP: {
-                Value a = vm.stackTop[-1];
-                vm.stackTop[-1] = vm.stackTop[-2];
-                vm.stackTop[-2] = a;
+            case OP_DUP:   *vm.stackTop = *(vm.stackTop - 1); vm.stackTop++; break;
+            case OP_SWAP: { Value a = vm.stackTop[-1]; vm.stackTop[-1] = vm.stackTop[-2]; vm.stackTop[-2] = a; break; }
+            case OP_DUP_UNDER: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                vm.stackTop[-2] = b; vm.stackTop[-1] = a; *vm.stackTop++ = b;
                 break;
             }
 

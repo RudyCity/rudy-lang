@@ -217,6 +217,7 @@ void printProfileSummary(void) {
         [OP_POP] = "OP_POP",
         [OP_DUP] = "OP_DUP",
         [OP_SWAP] = "OP_SWAP",
+        [OP_DUP_UNDER] = "OP_DUP_UNDER",
         [OP_GET_LOCAL] = "OP_GET_LOCAL",
         [OP_GET_LOCAL_0] = "OP_GET_LOCAL_0",
         [OP_GET_LOCAL_1] = "OP_GET_LOCAL_1",

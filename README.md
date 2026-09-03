@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.91.1
+## 🚀 Key Features of Rudy v7.92.0
 
 ### 0. Complete Sequence, Tuple & Extended Star Unpacking Engine (v7.91.0)
 Rudy v7.91.0 delivers complete sequence and tuple unpacking with 100% Python syntax parity:
@@ -52,6 +52,7 @@ Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:
 9. **For Loop Tuple & Star Unpacking (`for a, b in pairs:`, `for student, *scores in gradebook:`)**: Multi-target and extended starred iteration directly over sequence iterables.
 10. **Loop & Try Else Blocks (`for ... else:`, `while ... else:`, `try ... except ... else:`)**: Post-loop branches that execute upon normal loop exhaustion (bypassed on `break`) and post-try branches on success.
 11. **Function Parameter Default Values (`def fn(a, b=10):`)**: Optional parameters with fallback values populated automatically on call.
+12. **Chained Comparisons (`0 <= tok < len(out)`, `a == b == c`)**: Native short-circuit chaining across all comparison and membership operators.
 
 ### 0. Full Hono & Node.js Express Feature Parity Suite (v7.69.0)
 Rudy v7.69.0 achieves 100% feature parity with modern edge (Hono) and Node.js (Express) web frameworks:
@@ -981,7 +982,6 @@ banner, `CHANGELOG.md` top entry, and `version-bump` workflow all
 derive from it.
 
 To release a new version:
-
 1. Bump `RUDY_VERSION` in `include/rudy/common.h` and commit.
 2. Run `./tools/sync-version.sh` (POSIX) or
    `.\tools\sync-version.ps1` (Windows) to update the README banner.

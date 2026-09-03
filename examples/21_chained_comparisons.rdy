@@ -1,0 +1,36 @@
+﻿# RudyLang v7.92.0 — Chained Comparison Engine Demo
+
+print("=== 1. Range Checking (0 <= tok < len) ===")
+tokens = ["def", "main", "(", ")", ":"]
+for i in [-1, 0, 2, 4, 5]:
+    if 0 <= i < len(tokens):
+        print("  Index", i, "-> valid token:", tokens[i])
+    else:
+        print("  Index", i, "-> out of bounds!")
+
+print("\n=== 2. Mathematical Intervals (min <= x <= max) ===")
+val = 75
+if 0 <= val <= 100:
+    print("  Percentage", val, "is within valid [0, 100] range")
+
+print("\n=== 3. Equality Chaining (a == b == c) ===")
+status_a = "ready"
+status_b = "ready"
+status_c = "ready"
+if status_a == status_b == status_c:
+    print("  All services are in sync:", status_a)
+
+print("\n=== 4. Multi-Operator Chaining (a < b < c < d) ===")
+if 1 < 10 < 100 < 1000:
+    print("  Ascending order verified across 4 operands")
+
+print("\n=== 5. Short-Circuiting Verification ===")
+calls = 0
+def expensive_call():
+    global calls
+    calls = calls + 1
+    return 999
+
+# The first comparison (10 < 5) evaluates to False, so expensive_call() is NEVER invoked!
+result = 10 < 5 < expensive_call()
+print("  Short-circuit result:", result, "| Expensive function calls:", calls)

@@ -162,6 +162,7 @@ void dot(bool canAssign);
 void safeDot(bool canAssign);
 void unary(bool canAssign);
 void binary(bool canAssign);
+void comparison(bool canAssign);
 void number(bool canAssign);
 void string(bool canAssign);
 void fstring(bool canAssign);

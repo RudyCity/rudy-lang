@@ -12,40 +12,6 @@ void binary(bool canAssign) {
     }
 
     switch (operatorType) {
-        case TOKEN_BANG_EQUAL:    emitByte(OP_NOT_EQUAL); break;
-        case TOKEN_EQUAL_EQUAL:   emitByte(OP_EQUAL); break;
-        case TOKEN_IS:            emitByte(OP_EQUAL); break;
-        case TOKEN_IS_NOT:        emitByte(OP_NOT_EQUAL); break;
-        case TOKEN_GREATER:       emitByte(OP_GREATER); break;
-        case TOKEN_GREATER_EQUAL: emitByte(OP_GREATER_EQUAL); break;
-        case TOKEN_LESS: {
-            Chunk* chunk = currentChunk();
-            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
-                uint8_t cIdx = chunk->code[chunk->count - 1];
-                Value cVal = chunk->constants.values[cIdx];
-                if (IS_INT(cVal) && cVal.as.integer == 2) {
-                    chunk->count -= 2;
-                    emitByte(OP_LESS_INT_2);
-                    break;
-                }
-            }
-            emitByte(OP_LESS);
-            break;
-        }
-        case TOKEN_LESS_EQUAL: {
-            Chunk* chunk = currentChunk();
-            if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
-                uint8_t cIdx = chunk->code[chunk->count - 1];
-                Value cVal = chunk->constants.values[cIdx];
-                if (IS_INT(cVal) && cVal.as.integer == 1) {
-                    chunk->count -= 2;
-                    emitByte(OP_LESS_INT_2);
-                    break;
-                }
-            }
-            emitByte(OP_LESS_EQUAL);
-            break;
-        }
         case TOKEN_PLUS: {
             Chunk* chunk = currentChunk();
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
@@ -91,8 +57,6 @@ void binary(bool canAssign) {
         case TOKEN_CARET:         emitByte(OP_BIT_XOR); break;
         case TOKEN_LEFT_SHIFT:    emitByte(OP_SHIFT_LEFT); break;
         case TOKEN_RIGHT_SHIFT:   emitByte(OP_SHIFT_RIGHT); break;
-        case TOKEN_IN:            emitByte(OP_IN); break;
-        case TOKEN_NOT_IN:        emitBytes(OP_IN, OP_NOT); break;
         default: return;
     }
 }

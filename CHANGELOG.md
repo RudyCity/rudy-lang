@@ -5,6 +5,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.92.0] - 2026-09-04
+
+### Added
+- **Native Chained Comparison Engine (`src/compiler_compare.c`, `include/rudy/opcode.h`, `src/vm.c`)**:
+  - Implemented full Python-standard chained comparison syntax: `0 <= tok < len(out)`, `1 < x <= 10`, `a == b == c`, `a < b < c < d`, and arbitrary N-chain expressions.
+  - Added new 1-byte VM stack manipulation opcode `OP_DUP_UNDER` (`[..., a, b] -> [..., b, a, b]`), enabling single evaluation of middle expressions without extra memory allocation or temporary variable clutter.
+  - Implemented true short-circuit evaluation: if the left comparison evaluates to `False`, subsequent expressions (including function calls and side effects) are immediately skipped.
+  - Unified all comparison and membership operators (`<`, `<=`, `>`, `>=`, `==`, `!=`, `is`, `is not`, `in`, `not in`) under `PREC_COMPARISON` to enable mixed chaining (e.g. `1 < 2 in [2, 3]`).
+  - Added modular source file `src/compiler_compare.c` (111 LOC) to maintain strict architectural separation and ensure all files remain below 1,000 LOC.
+
 ## [7.91.1] - 2026-09-04
 
 ### Fixed

@@ -22,6 +22,7 @@ int main(void) {
     testBasic();
     testIsNotAndNotIn();
     testPythonPortingBugFixes();
+    testChainedComparisons();
     testFunctionsAndRecursion();
     testListsAndDicts();
     testForLoop();
@@ -198,6 +199,6 @@ int main(void) {
     testEnterpriseWebGuardsSuite();
     testSuperagentBlockersRemediationSuite();
     testVersionSync();
-    printf("ALL 174 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 175 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

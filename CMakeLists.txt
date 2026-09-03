@@ -105,6 +105,7 @@ set(RUDY_CORE_SOURCES
     src/compiler_stmt.c
     src/compiler_unpack.c
     src/compiler_patterns.c
+    src/compiler_compare.c
     src/vm.c
     src/vm_core.c
     src/vm_call.c

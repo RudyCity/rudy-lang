@@ -8,6 +8,7 @@ int testVersionSync(void);
 void testBasic(void);
 void testIsNotAndNotIn(void);
 void testPythonPortingBugFixes(void);
+void testChainedComparisons(void);
 void testFunctionsAndRecursion(void);
 void testListsAndDicts(void);
 void testForLoop(void);
