@@ -1,4 +1,5 @@
 #include "rudy/object.h"
+#include "rudy/gguf.h"
 #include "rudy/gpu.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
@@ -231,6 +232,13 @@ void printObject(Value value) {
         case OBJ_GUI_WINDOW: {
             ObjGuiWindow* win = AS_GUI_WINDOW(value);
             printf("<GuiWindow title='%s' size=%dx%d open=%s>", win->title->chars, win->width, win->height, win->isOpen ? "True" : "False");
+            break;
+        }
+        case OBJ_GGUF_MODEL: {
+            ObjGGUFModel* gm = AS_GGUF_MODEL(value);
+            printf("<GGUFModel path='%s' vocab=%llu tensors=%llu ctx=%llu>",
+                   gm->path ? gm->path : "", (unsigned long long)gm->vocabSize,
+                   (unsigned long long)gm->tensorCount, (unsigned long long)gm->contextLength);
             break;
         }
         case OBJ_LLAMA_MODEL: {

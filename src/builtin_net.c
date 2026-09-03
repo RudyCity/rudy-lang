@@ -270,7 +270,7 @@ static Value socketAccept(int argc, Value* args) {
     }
     int serverSock = (int)AS_INT(args[0]);
     struct sockaddr_in clientAddr;
-    int clientLen = sizeof(clientAddr);
+    socklen_t clientLen = sizeof(clientAddr);
     int clientSock = (int)accept(serverSock, (struct sockaddr*)&clientAddr, &clientLen);
     if (clientSock < 0) {
         return NONE_VAL;

@@ -51,13 +51,24 @@ echo "    Sources: $(echo "$SRC_FILES" | wc -l) files"
 
 mkdir -p "$BUILD_DIR"
 
+QJS_SOURCES=""
+if [ -f "$ROOT_DIR/third_party/quickjs/quickjs.c" ]; then
+    QJS_SOURCES="$ROOT_DIR/third_party/quickjs/quickjs.c $ROOT_DIR/third_party/quickjs/quickjs-libc.c $ROOT_DIR/third_party/quickjs/libregexp.c $ROOT_DIR/third_party/quickjs/libunicode.c $ROOT_DIR/third_party/quickjs/dtoa.c"
+fi
+
 # shellcheck disable=SC2086
 "$CC" \
     $CFLAGS_COMMON \
     $SANITIZER_FLAGS \
+    -D_GNU_SOURCE -DCONFIG_VERSION=\"0.8.0\" \
     -I"$ROOT_DIR/include" \
+    -I"$ROOT_DIR/third_party/quickjs" \
+    -I"$ROOT_DIR/third_party/llama.cpp/include" \
+    -I"$ROOT_DIR/third_party/llama.cpp/ggml/include" \
     "$FUZZ_DIR/compile_fuzzer.c" \
     $SRC_FILES \
+    $QJS_SOURCES \
+    -lm -lpthread -ldl \
     -o "$FUZZER_BIN"
 
 echo "==> Built $FUZZER_BIN"

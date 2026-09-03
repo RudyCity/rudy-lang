@@ -192,7 +192,7 @@ static const char* TEMPLATE_BUILD_SH =
 "echo '[1] Transpiling app.rdy to C11...'\n"
 "rudy transpile app.rdy -o app.c\n"
 "\n"
-"if command -v emcc \u0026> /dev/null; then\n"
+"if command -v emcc &> /dev/null; then\n"
 "    echo '[2] Compiling to WebAssembly (app.wasm)...'\n"
 "    emcc -O3 app.c -s WASM=1 -o app.wasm\n"
 "    echo '[OK] Generated app.wasm ready for Cloudflare Workers.'\n"

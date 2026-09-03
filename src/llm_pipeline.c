@@ -13,6 +13,12 @@
 #include <math.h>
 #include <time.h>
 
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <sys/socket.h>
+#endif
+
 // =============================================================================
 // 1. Native O(1) High-Performance FNV-1a Hash KV Cache for LLM & AI SDK
 // =============================================================================

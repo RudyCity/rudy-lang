@@ -28,6 +28,7 @@ typedef SOCKET SocketHandle;
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <errno.h>
 #include <pthread.h>
 #define CLOSE_SOCKET close
 #define INVALID_SOCKET -1

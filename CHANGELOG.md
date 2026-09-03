@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.81.1] - 2026-09-03
+
+### Fixed
+- **CI GitHub Actions Multi-Platform Build Pipeline**:
+  - **Git Submodule Tracking**: Added `.gitmodules` mapping `third_party/quickjs` and `third_party/llama.cpp` to resolve git exit code 128 (`fatal: no submodule mapping found in .gitmodules`) and enabled `submodules: recursive` across all CI checkout steps.
+  - **Switch Enumeration Coverage**: Added `OBJ_GGUF_MODEL` handler to `printObject()` switch in `src/object_print.c` to satisfy `-Werror=switch` on GCC and Clang.
+  - **Cross-Architecture SIMD Flags**: Guarded `-mavx2` and `-mfma` compiler flags behind x86/x86_64 architecture detection in `CMakeLists.txt`, preventing build errors on ARM64 macOS (Apple Silicon).
+  - **Clang Universal Character Name (UCN) Compliance**: Replaced `\u0026>` with literal `&>` in `src/edge_worker.c` to adhere to ISO C11 character literal constraints.
+  - **POSIX Socket & System Headers**: Added missing `<errno.h>` in `src/http_server.c` and platform `<sys/socket.h>` in `src/llm_pipeline.c`.
+  - **Fuzz Harness Compatibility**: Updated `fuzz/build.sh` to include QuickJS sources, third-party headers, and standard Linux linkage (`-lm -lpthread -ldl`).
+  - **Compiler Warning Cleanups**: Resolved `-Wpointer-bool-conversion` in `src/builtin_methods_extra.c` and `-Wpointer-sign` in `src/builtin_net.c`.
+
 ## [7.81.0] - 2026-09-03
 
 ### Added

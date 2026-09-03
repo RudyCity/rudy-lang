@@ -309,7 +309,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "tensor_info") == 0 && argCount >= 1 && IS_STRING(args[0])) {
             const char* tname = AS_CSTRING(args[0]);
             for (uint64_t i = 0; i < m->tensorCount; i++) {
-                if (m->tensorInfos[i].name && strcmp(m->tensorInfos[i].name, tname) == 0) {
+                if (m->tensorInfos[i].name[0] && strcmp(m->tensorInfos[i].name, tname) == 0) {
                     ObjDict* d = newDict();
                     char buf[64];
                     snprintf(buf, sizeof(buf), "%u", (unsigned int)m->tensorInfos[i].nDimensions);
