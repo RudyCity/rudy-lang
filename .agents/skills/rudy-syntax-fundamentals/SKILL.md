@@ -65,7 +65,12 @@ falsy. Everything else is truthy. There is no `__bool__` protocol yet
 x = 10               # simple
 x, y = 1, 2          # tuple unpacking
 a, b = b, a          # swap
-first, *rest = [1, 2, 3, 4]   # extended unpacking (where supported)
+(a, b) = (1, 2)      # parenthesized unpacking
+[x, y] = [10, 20]    # bracketed unpacking
+first, *rest = [1, 2, 3, 4]   # extended star unpacking
+*head, last = [1, 2, 3, 4]    # leading star
+user, (role, sal) = ["Alice", ["Admin", 90000]] # nested structural unpacking
+val, = [42]          # single-element trailing comma unpacking
 x = y = z = 0        # chained
 ```
 
@@ -77,7 +82,7 @@ raises `NameError` at runtime.
 | Category    | Operators                                     | Notes                                       |
 |-------------|-----------------------------------------------|---------------------------------------------|
 | Arithmetic  | `+  -  *  /  //  %  **`                       | `//` is floor div, `**` is power            |
-| Comparison  | `==  !=  <  <=  >  >=`                        | chained: `1 < x < 10`                        |
+| Comparison  | `==  !=  <  <=  >  >=`                        | chained: `0 <= tok < len(out)` (short-circuit, middle evaluated once) |
 | Logical     | `and  or  not`                                | short-circuit, return operands (not bool)   |
 | Bitwise     | `&  \|  ^  ~  <<  >>`                         | on ints only                                |
 | Walrus      | `:=`                                          | assignment expression (limited contexts)    |
@@ -172,6 +177,8 @@ def pure(x):                        # type hints are advisory; ignored at runtim
 persist after the enclosing frame returns. Use `nonlocal x, y` to rebind enclosing non-global variables. See `examples/03_functions.rdy`.
 
 **Arguments** support positional, default values (`def f(x, eps=1e-6)`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`), int, string, bool, and None.
+
+**Scope Isolation**: Prescan of local assignments strictly isolates outer function scopes from keyword arguments passed in calls (`f(config=config)`) and nested `def`/`class` blocks. Global and module-level variables are never unintentionally rebound or shadowed.
 
 **Ternary conditional expressions** (`x if cond else y`) are fully supported with strict short-circuiting semantics.
 

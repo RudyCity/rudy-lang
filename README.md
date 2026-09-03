@@ -8,7 +8,13 @@
 
 ## 🚀 Key Features of Rudy v7.92.1
 
-### 0. Complete Sequence, Tuple & Extended Star Unpacking Engine (v7.91.0)
+### 0. Chained Comparisons & Function Scope Isolation (v7.92.1)
+Rudy v7.92.1 delivers native chained comparisons and robust function local scope isolation:
+1. **Native Chained Comparison Engine**: Full Python-standard comparison chaining (`0 <= tok < len(out)`, `1 < x <= 10`, `a == b == c`, `1 < 2 in [2, 3]`) with short-circuit evaluation and single evaluation of intermediate expressions via 1-byte opcode `OP_DUP_UNDER`.
+2. **Function Local Scope Isolation**: Expression bracket depth tracking (`parenDepth`) eliminates keyword argument (`helper(config=config)`) and nested function/class scope leakage into outer call frames.
+3. **Python Runtime Porting Compatibility**: Resolved escaped f-strings `{{ }}`, variadic `os.makedirs(exist_ok=True)`, and parameter validation in `open(encoding="utf-8")`.
+
+### 0.1. Complete Sequence, Tuple & Extended Star Unpacking Engine (v7.91.0)
 Rudy v7.91.0 delivers complete sequence and tuple unpacking with 100% Python syntax parity:
 1. **Extended Iterable Unpacking (`*rest`)**: Leading (`*head, tail`), middle (`start, *mid, finish`), and trailing (`first, *rest`) starred unpack targets with strict arity checking and dynamic slice generation via `OP_UNPACK_EX`.
 2. **Parenthesized & Bracketed Targets**: Fully supports `(a, b) = (1, 2)` and `[x, y] = [10, 20]` across assignments and loop headers.
@@ -57,10 +63,7 @@ Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:
 ### 0. Full Hono & Node.js Express Feature Parity Suite (v7.69.0)
 Rudy v7.69.0 achieves 100% feature parity with modern edge (Hono) and Node.js (Express) web frameworks:
 1. **Custom 404 & Exception Boundaries (`app.not_found()`, `app.on_error()`)**: Declarative developer-defined error hooks and custom JSON 404 responses.
-2. **Advanced Route Patterns**:
-   - Optional parameters (e.g. `/posts/:category/:page?`).
-   - Numeric & regex constraints (e.g. `/users/:id{\\d+}`).
-   - Automatic HTTP `OPTIONS` (CORS preflight 204) and `HEAD` response handlers.
+2. **Advanced Route Patterns**: Optional parameters (`/posts/:category/:page?`), numeric/regex constraints (`/users/:id{\\d+}`), and automatic HTTP `OPTIONS` / `HEAD` handlers.
 3. **Form-Urlencoded & File Extraction (`c.form()`, `c.file()`)**: Automatic parsing of `application/x-www-form-urlencoded` payloads and multipart file attachments.
 4. **Enhanced Response Ergonomics (`c.clear_cookie()`, `c.download()`)**: RFC 6265 cookie deletion with `Max-Age=0` and attachment downloads with `Content-Disposition`.
 5. **Enterprise Middlewares**: HTTP Basic Authentication (`web.basic_auth()`), payload size limits (`web.body_limit()`), request latency guards (`web.timeout()`), and Gzip headers (`web.compress()`).
@@ -100,10 +103,7 @@ Rudy v7.67.0 delivers a complete, production-grade Cloudflare Workers and Server
    - **Cloudflare Queues (`edge.Queue`, `app.queue`)**: Distributed asynchronous producer and batch consumer.
    - **Serverless Scheduled Triggers (`app.scheduled`)**: Automated background cron tasks running at the edge.
    - **Global CDN Caching (`c.cache()`)**: Declarative edge cache control (`s-maxage`, `stale-while-revalidate`, `Cache-Tag`).
-6. **Edge CLI Toolchain**:
-   - `rudy edge init <project>`: Scaffolds complete Worker project with `wrangler.json`, `worker.js`, and `app.rdy`.
-   - `rudy edge build`: Compiles Rudy application into WebAssembly isolate binary (`app.wasm`).
-   - `rudy edge dev`: Launches local Edge simulator server on `http://127.0.0.1:8787`.
+6. **Edge CLI Toolchain**: `rudy edge init <project>` (project scaffolding), `rudy edge build` (WASM isolate compiler), and `rudy edge dev` (local Edge simulator on `http://127.0.0.1:8787`).
 
 ### 0.1. Ultra-High-Performance Runtime Engine (v7.59.0)
 Rudy v7.59.0 features an ultra-optimized runtime engine matching and beating modern dynamic languages:

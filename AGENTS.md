@@ -112,7 +112,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     ```powershell
     cmake -B build ; cmake --build build --config Release
     ```
-  - **Build & Run Full Test Suite (168 test suites)**:
+  - **Build & Run Full Test Suite (175 test suites)**:
     ```powershell
     cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
     ```
@@ -175,7 +175,7 @@ graph TD
 Follow best practices, maintain modular separation in `src/` and `include/rudy/`. Ensure all new and modified source files respect the strict **1,000 LOC ceiling**.
 
 ### Step 2: Build & Automated Verification
-Rebuild the project and execute all unit tests (168 suites) and example scripts:
+Rebuild the project and execute all unit tests (175 suites) and example scripts:
 ```powershell
 cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
 ```
@@ -234,7 +234,7 @@ Before completing any task, verify:
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
 - [ ] All GC write barriers (`gcWriteBarrier()`) are invoked when mutating heap object references.
-- [ ] All 168 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
+- [ ] All 175 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
 - [ ] Single source of truth version guard passes (`.\build\Release\rudy_version_check.exe`).
 - [ ] Example files in `examples/` execute properly.
 - [ ] Version number in `include/rudy/common.h` was updated according to SemVer.
