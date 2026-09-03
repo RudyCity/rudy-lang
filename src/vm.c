@@ -468,15 +468,11 @@ InterpretResult run(void) {
                     ObjClosure* cl = AS_CLOSURE(callee);
                     if (argCount == cl->function->arity && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                         frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl;
-                        frame->ip = cl->function->chunk.code;
-                        frame->slots = vm.stackTop - argCount - 1;
+                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - argCount - 1;
                         break;
                     }
                 }
-                if (!callValue(callee, argCount)) {
-                    return INTERPRET_RUNTIME_ERROR;
-                }
+                if (!callValue(callee, argCount)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -533,8 +529,8 @@ InterpretResult run(void) {
                     ObjClosure* cl = AS_CLOSURE(callee);
                     if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                         frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl; frame->ip = cl->function->chunk.code;
-                        frame->slots = vm.stackTop - 3; break;
+                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3;
+                        break;
                     }
                 }
                 if (!callValue(callee, 2)) return INTERPRET_RUNTIME_ERROR;
@@ -549,8 +545,8 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 3 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl; frame->ip = cl->function->chunk.code;
-                            frame->slots = vm.stackTop - 4; break;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 4;
+                            break;
                         }
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);

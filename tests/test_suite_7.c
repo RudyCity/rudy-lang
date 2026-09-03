@@ -600,4 +600,85 @@ void testEnterpriseWebGuardsSuite(void) {
     printf("Passed!\n\n");
 }
 
+void testSuperagentBlockersRemediationSuite(void) {
+    printf("Running Superagent Blockers Remediation Suite (Nested Comprehensions, Local Scoping, 16-bit Constants)...\n");
+
+    const char* code1 =
+        "# 1. Nested List Comprehensions\n"
+        "expected_tools = ['searchProducts', 'checkOngkir', 'cancelOrder']\n"
+        "tools_counter = {'searchProducts': 3, 'checkOngkir': 1, 'cancelOrder': 0}\n"
+        "nested_single = [[1 for t in expected_tools if tools_counter[t] > 0]]\n"
+        "if len(nested_single) != 1 or nested_single[0] != [1, 1]:\n"
+        "    exit(139)\n"
+        "covered_tools = sum([1 for t in expected_tools if tools_counter[t] > 0])\n"
+        "if covered_tools != 2:\n"
+        "    exit(140)\n"
+        "nested_res = [[x * 2 for x in [1, 2]] for _ in [1, 2]]\n"
+        "if len(nested_res) != 2 or nested_res[0] != [2, 4] or nested_res[1] != [2, 4]:\n"
+        "    exit(141)\n"
+        "\n"
+        "# 2. Local Scope Isolation\n"
+        "class Model:\n"
+        "    def run(self):\n"
+        "        out = [99, 100]\n"
+        "        return out\n"
+        "m = Model()\n"
+        "r = m.run()\n"
+        "if r != [99, 100]:\n"
+        "    exit(142)\n"
+        "if 'out' in globals():\n"
+        "    exit(143)\n"
+        "def isolated_func():\n"
+        "    scoped_val = 'hello_world'\n"
+        "    return scoped_val\n"
+        "if isolated_func() != 'hello_world':\n"
+        "    exit(144)\n"
+        "if 'scoped_val' in globals():\n"
+        "    exit(145)\n"
+        "# Explicit global\n"
+        "shared_state = 1\n"
+        "def mutate():\n"
+        "    global shared_state\n"
+        "    shared_state = 42\n"
+        "mutate()\n"
+        "if shared_state != 42:\n"
+        "    exit(146)\n"
+        "# Function local accumulator loop\n"
+        "def acc_loop():\n"
+        "    arr = []\n"
+        "    for i in range(3):\n"
+        "        arr.append(i)\n"
+        "    return arr\n"
+        "if acc_loop() != [0, 1, 2]:\n"
+        "    exit(147)\n"
+        "if 'arr' in globals():\n"
+        "    exit(148)\n";
+
+    initVM();
+    InterpretResult res1 = interpret(code1);
+    if (res1 != INTERPRET_OK) {
+        printf("Superagent Blockers Test 1 failed with error code %d\n", res1);
+        exit(1);
+    }
+    freeVM();
+
+    char code2[16384];
+    int offset = snprintf(code2, sizeof(code2), "count = 0\n");
+    for (int i = 0; i < 300; i++) {
+        offset += snprintf(code2 + offset, sizeof(code2) - offset, "s%d = 'constant_string_%d'\ncount = count + 1\n", i, i);
+    }
+    offset += snprintf(code2 + offset, sizeof(code2) - offset, "if count != 300:\n    exit(147)\n");
+
+    initVM();
+    InterpretResult res2 = interpret(code2);
+    if (res2 != INTERPRET_OK) {
+        printf("Superagent Blockers 16-bit constants test failed with error code %d\n", res2);
+        exit(1);
+    }
+    freeVM();
+
+    printf("Superagent Blockers Remediation Suite: ALL PASSED\n");
+    printf("Passed!\n\n");
+}
+
 

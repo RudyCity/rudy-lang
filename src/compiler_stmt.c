@@ -198,8 +198,8 @@ static void forStatement(void) {
     // Cache len(seq) ONCE before the loop starts
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     Token lenTokPre = {.start = "len", .length = 3, .line = varName.line, .column = varName.column};
-    uint8_t lenMethodPre = identifierConstant(&lenTokPre);
-    emitBytes(OP_CALL_METHOD, lenMethodPre);
+    int lenMethodPre = identifierConstant(&lenTokPre);
+    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenMethodPre);
     emitByte(0);
     Token hiddenLen = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
     addLocal(hiddenLen);
@@ -657,14 +657,14 @@ static void fromStatement(void) {
 
     if (match(TOKEN_STAR)) {
         ObjString* starStr = copyString("*", 1);
-        uint8_t starConst = makeConstant(OBJ_VAL(starStr));
-        emitBytes(OP_IMPORT_FROM, modConst);
+        uint8_t starConst = (uint8_t)makeConstant(OBJ_VAL(starStr));
+        emitBytes(OP_IMPORT_FROM, (uint8_t)modConst);
         emitBytes(starConst, starConst);
     } else {
         do {
             consume(TOKEN_IDENTIFIER, "Expected symbol name to import.");
             Token symName = parser.previous;
-            uint8_t symConst = identifierConstant(&symName);
+            uint8_t symConst = (uint8_t)identifierConstant(&symName);
 
             Token aliasName = symName;
             if (match(TOKEN_AS)) {
@@ -672,8 +672,8 @@ static void fromStatement(void) {
                 aliasName = parser.previous;
             }
 
-            uint8_t aliasConst = identifierConstant(&aliasName);
-            emitBytes(OP_IMPORT_FROM, modConst);
+            uint8_t aliasConst = (uint8_t)identifierConstant(&aliasName);
+            emitBytes(OP_IMPORT_FROM, (uint8_t)modConst);
             emitBytes(symConst, aliasConst);
         } while (match(TOKEN_COMMA));
     }
@@ -814,7 +814,8 @@ static void assertStatement(void) {
     emitConstant(OBJ_VAL(copyString("AssertionError: ", 16)));
     if (match(TOKEN_COMMA)) {
         Token strTok = {.start = "str", .length = 3};
-        emitBytes(OP_GET_GLOBAL, identifierConstant(&strTok));
+        int strConst = identifierConstant(&strTok);
+        emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, strConst);
         expression();
         emitBytes(OP_CALL, 1);
         emitByte(OP_ADD);
@@ -827,9 +828,7 @@ static void assertStatement(void) {
     patchJump(passJump);
     emitByte(OP_POP);
 
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
 }
 
 static void delStatement(void) {
@@ -844,8 +843,8 @@ static void delStatement(void) {
     } else if (match(TOKEN_DOT)) {
         namedVariable(varName, false);
         consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
-        uint8_t prop = identifierConstant(&parser.previous);
-        emitBytes(OP_DELETE_PROPERTY, prop);
+        int prop = identifierConstant(&parser.previous);
+        emitBytes(OP_DELETE_PROPERTY, (uint8_t)prop);
     } else {
         emitByte(OP_NONE);
         int varArg = 0;

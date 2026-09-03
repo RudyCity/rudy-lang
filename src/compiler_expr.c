@@ -162,8 +162,8 @@ void safeDot(bool canAssign) {
     } else {
         consume(TOKEN_IDENTIFIER, "Expected property name after '?.'.");
     }
-    uint8_t name = identifierConstant(&parser.previous);
-    emitBytes(OP_SAFE_GET_PROPERTY, name);
+    int name = identifierConstant(&parser.previous);
+    emitBytes(OP_SAFE_GET_PROPERTY, (uint8_t)name);
 }
 
 void nullCoalesce(bool canAssign) {
@@ -454,11 +454,11 @@ void listLiteral(bool canAssign) {
     Token savedPrev = parser.previous;
 
     bool isComprehension = false;
-    int depth = 0;
+    int depth = (savedCurr.type == TOKEN_LBRACKET || savedCurr.type == TOKEN_LPAREN || savedCurr.type == TOKEN_LBRACE) ? 1 : 0;
     Token tok;
     while ((tok = scanToken()).type != TOKEN_EOF) {
-        if (tok.type == TOKEN_LBRACKET) depth++;
-        else if (tok.type == TOKEN_RBRACKET) {
+        if (tok.type == TOKEN_LBRACKET || tok.type == TOKEN_LPAREN || tok.type == TOKEN_LBRACE) depth++;
+        else if (tok.type == TOKEN_RBRACKET || tok.type == TOKEN_RPAREN || tok.type == TOKEN_RBRACE) {
             if (depth == 0) break;
             depth--;
         } else if (tok.type == TOKEN_FOR && depth == 0) {
@@ -489,7 +489,13 @@ void listLiteral(bool canAssign) {
 
     // List Comprehension: [expr for var in seq] or [expr for var in seq if cond]
     const char* exprStart = parser.current.start;
-    while (!check(TOKEN_FOR) && !check(TOKEN_EOF)) {
+    int exprDepth = 0;
+    while (!check(TOKEN_EOF)) {
+        if (check(TOKEN_FOR) && exprDepth == 0) break;
+        if (check(TOKEN_LBRACKET) || check(TOKEN_LPAREN) || check(TOKEN_LBRACE)) exprDepth++;
+        else if (check(TOKEN_RBRACKET) || check(TOKEN_RPAREN) || check(TOKEN_RBRACE)) {
+            if (exprDepth > 0) exprDepth--;
+        }
         advance();
     }
     const char* exprEnd = parser.previous.start + parser.previous.length;
@@ -501,6 +507,9 @@ void listLiteral(bool canAssign) {
 
     consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
 
+    Compiler comp;
+    initCompiler(&comp, TYPE_FUNCTION);
+    comp.function->name = copyString("<listcomp>", 10);
     beginScope();
 
     // 1. Target list on stack: slot [list]
@@ -556,7 +565,8 @@ void listLiteral(bool canAssign) {
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     Token lenTok = {.start = "len", .length = 3};
-    emitBytes(OP_CALL_METHOD, identifierConstant(&lenTok));
+    int lenConst = identifierConstant(&lenTok);
+    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, lenConst);
     emitByte(0);
     emitByte(OP_LESS);
 
@@ -619,7 +629,8 @@ void listLiteral(bool canAssign) {
 
     // Append evaluated expr to list: list.append(expr)
     Token appendTok = {.start = "append", .length = 6};
-    emitBytes(OP_CALL_METHOD, identifierConstant(&appendTok));
+    int appendConst = identifierConstant(&appendTok);
+    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, appendConst);
     emitByte(1);
     emitByte(OP_POP);
 
@@ -643,9 +654,18 @@ void listLiteral(bool canAssign) {
     patchJump(exitJump);
     emitByte(OP_POP);
 
-    // Result list is left on stack
+    // Return the list
     emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
-    endScope();
+    emitByte(OP_RETURN);
+
+    ObjFunction* fn = endCompiler();
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, makeConstant(OBJ_VAL(fn)));
+
+    for (int i = 0; i < fn->upvalueCount; i++) {
+        emitByte(comp.upvalues[i].isLocal ? 1 : 0);
+        emitByte(comp.upvalues[i].index);
+    }
+    emitBytes(OP_CALL, 0);
 }
 
 void namedVariable(Token name, bool canAssign) {
@@ -788,18 +808,18 @@ void super_(bool canAssign) {
 
     consume(TOKEN_DOT, "Expected '.' after 'super'.");
     consume(TOKEN_IDENTIFIER, "Expected superclass method name.");
-    uint8_t name = identifierConstant(&parser.previous);
+    int name = identifierConstant(&parser.previous);
 
     namedVariable((Token){.start = "self", .length = 4}, false);
 
     if (match(TOKEN_LPAREN)) {
         uint8_t argCount = argumentList(NULL, NULL);
         namedVariable((Token){.start = "super", .length = 5}, false);
-        emitBytes(OP_SUPER_INVOKE, name);
+        emitBytes(OP_SUPER_INVOKE, (uint8_t)name);
         emitByte(argCount);
     } else {
         namedVariable((Token){.start = "super", .length = 5}, false);
-        emitBytes(OP_GET_SUPER, name);
+        emitBytes(OP_GET_SUPER, (uint8_t)name);
     }
 }
 
@@ -899,7 +919,7 @@ void lambdaExpression(bool canAssign) {
     emitByte(OP_RETURN);
 
     ObjFunction* fn = endCompiler();
-    emitBytes(OP_CLOSURE, makeConstant(OBJ_VAL(fn)));
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, makeConstant(OBJ_VAL(fn)));
 
     for (int i = 0; i < fn->upvalueCount; i++) {
         emitByte(compiler.upvalues[i].isLocal ? 1 : 0);

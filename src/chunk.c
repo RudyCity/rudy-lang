@@ -418,16 +418,8 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_RETURN: return simpleInstruction("OP_RETURN", offset);
         case OP_YIELD: return simpleInstruction("OP_YIELD", offset);
         case OP_AWAIT: return simpleInstruction("OP_AWAIT", offset);
-        case OP_BUILD_LIST: {
-            uint16_t count = (uint16_t)(chunk->code[offset + 1] << 8) | chunk->code[offset + 2];
-            printf("%-16s %4d\n", "OP_BUILD_LIST", count);
-            return offset + 3;
-        }
-        case OP_BUILD_DICT: {
-            uint16_t count = (uint16_t)(chunk->code[offset + 1] << 8) | chunk->code[offset + 2];
-            printf("%-16s %4d\n", "OP_BUILD_DICT", count);
-            return offset + 3;
-        }
+        case OP_BUILD_LIST: return byteInstruction("OP_BUILD_LIST", chunk, offset);
+        case OP_BUILD_DICT: return byteInstruction("OP_BUILD_DICT", chunk, offset);
         case OP_BUILD_SET: return byteInstruction("OP_BUILD_SET", chunk, offset);
         case OP_GET_INDEX: return simpleInstruction("OP_GET_INDEX", offset);
         case OP_SET_INDEX: return simpleInstruction("OP_SET_INDEX", offset);
@@ -477,6 +469,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_DEFINE_GLOBAL_16: return constant16Instruction("OP_DEFINE_GLOBAL_16", chunk, offset);
         case OP_GET_PROPERTY_16: return constant16Instruction("OP_GET_PROPERTY_16", chunk, offset);
         case OP_SET_PROPERTY_16: return constant16Instruction("OP_SET_PROPERTY_16", chunk, offset);
+        case OP_CALL_METHOD: return constantInstruction("OP_CALL_METHOD", chunk, offset);
         case OP_CALL_METHOD_16: return constant16Instruction("OP_CALL_METHOD_16", chunk, offset);
         case OP_INVOKE_16: return constant16Instruction("OP_INVOKE_16", chunk, offset);
         case OP_IMPORT_16: return constant16Instruction("OP_IMPORT_16", chunk, offset);

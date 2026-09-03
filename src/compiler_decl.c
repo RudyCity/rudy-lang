@@ -12,6 +12,113 @@ void block(void) {
     }
 }
 
+#define MAX_PRESCAN_LOCALS 64
+
+static void preScanFunctionLocals(void) {
+    Lexer savedLexer = lexer;
+    Parser savedParser = parser;
+
+    Token candidateNames[MAX_PRESCAN_LOCALS];
+    int candidateCount = 0;
+
+    Token explicitGlobals[32];
+    int explicitGlobalCount = 0;
+
+    int indentDepth = 0;
+    int nestedFuncIndent = 0;
+    bool isSingleLine = (parser.current.type != TOKEN_NEWLINE);
+
+    Token prev2 = {0};
+    Token prev = parser.previous;
+    Token curr = parser.current;
+
+    for (;;) {
+        if (curr.type == TOKEN_EOF) break;
+
+        if (isSingleLine) {
+            if (curr.type == TOKEN_NEWLINE) break;
+        } else {
+            if (curr.type == TOKEN_INDENT) {
+                indentDepth++;
+            } else if (curr.type == TOKEN_DEDENT) {
+                indentDepth--;
+                if (indentDepth <= 0) break;
+            }
+        }
+
+        if (nestedFuncIndent > 0 && indentDepth < nestedFuncIndent) {
+            nestedFuncIndent = 0;
+        }
+
+        if (curr.type == TOKEN_DEF || curr.type == TOKEN_CLASS) {
+            if (nestedFuncIndent == 0) {
+                nestedFuncIndent = indentDepth + 1;
+            }
+        }
+
+        if (nestedFuncIndent == 0 && curr.type == TOKEN_GLOBAL) {
+            for (;;) {
+                curr = scanToken();
+                if (curr.type == TOKEN_IDENTIFIER) {
+                    if (explicitGlobalCount < 32) {
+                        explicitGlobals[explicitGlobalCount++] = curr;
+                    }
+                }
+                if (curr.type == TOKEN_COMMA) continue;
+                break;
+            }
+        }
+
+        if (nestedFuncIndent == 0 &&
+            (curr.type == TOKEN_EQUAL || curr.type == TOKEN_WALRUS) &&
+            prev.type == TOKEN_IDENTIFIER &&
+            prev2.type != TOKEN_DOT && prev2.type != TOKEN_DEF && prev2.type != TOKEN_CLASS) {
+
+            bool isGlobal = false;
+            for (int g = 0; g < explicitGlobalCount; g++) {
+                if (explicitGlobals[g].length == prev.length &&
+                    memcmp(explicitGlobals[g].start, prev.start, prev.length) == 0) {
+                    isGlobal = true;
+                    break;
+                }
+            }
+
+            if (!isGlobal && resolveLocal(current, &prev) == -1) {
+                bool alreadyCandidate = false;
+                for (int c = 0; c < candidateCount; c++) {
+                    if (candidateNames[c].length == prev.length &&
+                        memcmp(candidateNames[c].start, prev.start, prev.length) == 0) {
+                        alreadyCandidate = true;
+                        break;
+                    }
+                }
+                if (!alreadyCandidate && candidateCount < MAX_PRESCAN_LOCALS) {
+                    candidateNames[candidateCount++] = prev;
+                }
+            }
+        }
+
+        prev2 = prev;
+        prev = curr;
+        curr = scanToken();
+    }
+
+    lexer = savedLexer;
+    parser = savedParser;
+
+    for (int g = 0; g < explicitGlobalCount; g++) {
+        if (current->explicitGlobalCount < 32) {
+            current->explicitGlobals[current->explicitGlobalCount++] = explicitGlobals[g];
+        }
+    }
+
+    for (int i = 0; i < candidateCount; i++) {
+        emitByte(OP_NONE);
+        declareVariable(&candidateNames[i]);
+        markInitialized();
+    }
+}
+
 void function(FunctionType type) {
     Compiler compiler;
     initCompiler(&compiler, type);
@@ -114,6 +221,8 @@ void function(FunctionType type) {
     }
 
     consume(TOKEN_COLON, "Expected ':' before function body.");
+
+    preScanFunctionLocals();
 
     block();
 
@@ -240,7 +349,7 @@ void defDeclaration(void) {
     consume(TOKEN_IDENTIFIER, "Expected function name.");
     Token funcName = parser.previous;
 
-    uint8_t global = 0;
+    int global = 0;
     bool isLocal = false;
     parseVariable(&funcName, &global, &isLocal);
 
@@ -251,14 +360,14 @@ void defDeclaration(void) {
     function(TYPE_FUNCTION);
 
     if (!isLocal) {
-        emitBytes(OP_DEFINE_GLOBAL, global);
+        emitConstOp(OP_DEFINE_GLOBAL, OP_DEFINE_GLOBAL_16, global);
     }
 }
 
 void recordDeclaration(void) {
     consume(TOKEN_IDENTIFIER, "Expected record name.");
     Token recordName = parser.previous;
-    uint8_t nameConstant = identifierConstant(&recordName);
+    int nameConstant = identifierConstant(&recordName);
     declareVariable(&recordName);
 
     consume(TOKEN_LPAREN, "Expected '(' after record name.");
@@ -283,13 +392,13 @@ void recordDeclaration(void) {
                     consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
                 }
             }
-            fieldConstants[fieldCount++] = identifierConstant(&fieldTok);
+            fieldConstants[fieldCount++] = (uint8_t)identifierConstant(&fieldTok);
         } while (match(TOKEN_COMMA));
     }
     consume(TOKEN_RPAREN, "Expected ')' after record fields.");
     if (match(TOKEN_NEWLINE)) {}
 
-    emitBytes(OP_RECORD_DEF, nameConstant);
+    emitBytes(OP_RECORD_DEF, (uint8_t)nameConstant);
     emitByte((uint8_t)fieldCount);
     for (int i = 0; i < fieldCount; i++) {
         emitByte(fieldConstants[i]);
@@ -298,14 +407,14 @@ void recordDeclaration(void) {
     if (current->scopeDepth > 0) {
         markInitialized();
     } else {
-        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+        emitConstOp(OP_DEFINE_GLOBAL, OP_DEFINE_GLOBAL_16, nameConstant);
     }
 }
 
 void enumDeclaration(void) {
     consume(TOKEN_IDENTIFIER, "Expected enum name.");
     Token enumName = parser.previous;
-    uint8_t nameConstant = identifierConstant(&enumName);
+    int nameConstant = identifierConstant(&enumName);
     declareVariable(&enumName);
 
     consume(TOKEN_COLON, "Expected ':' after enum name.");
@@ -320,7 +429,7 @@ void enumDeclaration(void) {
             if (memberCount >= 255) {
                 error("Cannot have more than 255 members in an enum.");
             }
-            memberConstants[memberCount++] = identifierConstant(&parser.previous);
+            memberConstants[memberCount++] = (uint8_t)identifierConstant(&parser.previous);
             match(TOKEN_COMMA);
             while (match(TOKEN_NEWLINE));
         }
@@ -331,12 +440,12 @@ void enumDeclaration(void) {
             if (memberCount >= 255) {
                 error("Cannot have more than 255 members in an enum.");
             }
-            memberConstants[memberCount++] = identifierConstant(&parser.previous);
+            memberConstants[memberCount++] = (uint8_t)identifierConstant(&parser.previous);
         } while (match(TOKEN_COMMA));
         if (match(TOKEN_NEWLINE)) {}
     }
 
-    emitBytes(OP_ENUM_DEF, nameConstant);
+    emitBytes(OP_ENUM_DEF, (uint8_t)nameConstant);
     emitByte((uint8_t)memberCount);
     for (int i = 0; i < memberCount; i++) {
         emitByte(memberConstants[i]);
@@ -345,7 +454,7 @@ void enumDeclaration(void) {
     if (current->scopeDepth > 0) {
         markInitialized();
     } else {
-        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+        emitConstOp(OP_DEFINE_GLOBAL, OP_DEFINE_GLOBAL_16, nameConstant);
     }
 }
 
