@@ -22,14 +22,18 @@ static void expressionStatement(void) {
 
 static void forStatement(void) {
     bool isParen = match(TOKEN_LPAREN);
+    bool isBracket = !isParen && match(TOKEN_LBRACKET);
     Token targets[16];
     int targetCount = 0;
     do {
+        if (isParen && check(TOKEN_RPAREN)) break;
+        if (isBracket && check(TOKEN_RBRACKET)) break;
         consume(TOKEN_IDENTIFIER, "Expected loop variable name after 'for'.");
         targets[targetCount++] = parser.previous;
         if (targetCount >= 16) break;
     } while (match(TOKEN_COMMA));
     if (isParen) consume(TOKEN_RPAREN, "Expected ')' after targets.");
+    if (isBracket) consume(TOKEN_RBRACKET, "Expected ']' after targets.");
 
     Token varName = targets[0];
     consume(TOKEN_IN, "Expected 'in' after for loop variable.");
@@ -722,87 +726,6 @@ void synchronize(void) {
         }
 
         advance();
-    }
-}
-
-static bool isMultiAssignment(void) {
-    if (parser.current.type != TOKEN_IDENTIFIER && parser.current.type != TOKEN_LBRACKET) return false;
-    Lexer savedLex = lexer;
-    Token savedCurr = parser.current;
-    Token savedPrev = parser.previous;
-
-    bool hasComma = false;
-    bool hasEqual = false;
-    int depth = 0;
-    Token tok;
-    while ((tok = scanToken()).type != TOKEN_EOF && tok.type != TOKEN_NEWLINE && tok.type != TOKEN_COLON) {
-        if (tok.type == TOKEN_LPAREN || tok.type == TOKEN_LBRACKET || tok.type == TOKEN_LBRACE) {
-            depth++;
-        } else if (tok.type == TOKEN_RPAREN || tok.type == TOKEN_RBRACKET || tok.type == TOKEN_RBRACE) {
-            depth--;
-        } else if (depth == 0) {
-            if (tok.type == TOKEN_COMMA) hasComma = true;
-            if (tok.type == TOKEN_EQUAL) {
-                hasEqual = true;
-                break;
-            }
-        }
-    }
-
-    lexer = savedLex;
-    parser.current = savedCurr;
-    parser.previous = savedPrev;
-    return hasComma && hasEqual;
-}
-
-static void multiAssignment(void) {
-    Token targets[32];
-    int targetCount = 0;
-
-    bool isBracketed = match(TOKEN_LBRACKET);
-    do {
-        consume(TOKEN_IDENTIFIER, "Expected variable name in assignment target.");
-        targets[targetCount++] = parser.previous;
-        if (targetCount >= 32) {
-            error("Cannot unpack more than 32 variables.");
-            break;
-        }
-    } while (match(TOKEN_COMMA));
-
-    if (isBracketed) {
-        consume(TOKEN_RBRACKET, "Expected ']' after targets.");
-    }
-
-    consume(TOKEN_EQUAL, "Expected '=' in assignment.");
-
-    // Parse RHS expressions
-    int rhsCount = 0;
-    do {
-        expression();
-        rhsCount++;
-    } while (match(TOKEN_COMMA));
-
-    if (rhsCount > 1) {
-        emitBytes(OP_BUILD_LIST, (uint8_t)rhsCount);
-    }
-
-    emitBytes(OP_UNPACK, (uint8_t)targetCount);
-
-    for (int i = 0; i < targetCount; i++) {
-        int varArg = 0;
-        bool isLocal = false;
-        parseVariable(&targets[i], &varArg, &isLocal);
-        if (isLocal) {
-            markInitialized();
-            emitBytes(OP_SET_LOCAL, (uint8_t)varArg);
-        } else {
-            emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, varArg);
-        }
-        emitByte(OP_POP);
-    }
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
     }
 }
 

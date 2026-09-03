@@ -103,6 +103,7 @@ set(RUDY_CORE_SOURCES
     src/compiler_rules.c
     src/compiler_decl.c
     src/compiler_stmt.c
+    src/compiler_unpack.c
     src/compiler_patterns.c
     src/vm.c
     src/vm_core.c

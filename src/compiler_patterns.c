@@ -351,13 +351,19 @@ void dictOrSetLiteral(bool canAssign) {
 
     consume(TOKEN_FOR, "Expected 'for' in comprehension.");
 
+    bool isParen = match(TOKEN_LPAREN);
+    bool isBracket = !isParen && match(TOKEN_LBRACKET);
     Token loopTargets[16];
     int targetCount = 0;
     do {
+        if (isParen && check(TOKEN_RPAREN)) break;
+        if (isBracket && check(TOKEN_RBRACKET)) break;
         consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
         loopTargets[targetCount++] = parser.previous;
         if (targetCount >= 16) break;
     } while (match(TOKEN_COMMA));
+    if (isParen) consume(TOKEN_RPAREN, "Expected ')' after targets.");
+    if (isBracket) consume(TOKEN_RBRACKET, "Expected ']' after targets.");
 
     consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
 

@@ -14,6 +14,27 @@ void block(void) {
 
 #define MAX_PRESCAN_LOCALS 64
 
+static void addLocalCandidate(Token* name, Token candidateNames[], int* candidateCount,
+                              Token explicitGlobals[], int explicitGlobalCount) {
+    for (int g = 0; g < explicitGlobalCount; g++) {
+        if (explicitGlobals[g].length == name->length &&
+            memcmp(explicitGlobals[g].start, name->start, name->length) == 0) {
+            return;
+        }
+    }
+    if (resolveLocal(current, name) == -1) {
+        for (int c = 0; c < *candidateCount; c++) {
+            if (candidateNames[c].length == name->length &&
+                memcmp(candidateNames[c].start, name->start, name->length) == 0) {
+                return;
+            }
+        }
+        if (*candidateCount < MAX_PRESCAN_LOCALS) {
+            candidateNames[(*candidateCount)++] = *name;
+        }
+    }
+}
+
 static void preScanFunctionLocals(void) {
     Lexer savedLexer = lexer;
     Parser savedParser = parser;
@@ -27,6 +48,9 @@ static void preScanFunctionLocals(void) {
     int indentDepth = 0;
     int nestedFuncIndent = 0;
     bool isSingleLine = (parser.current.type != TOKEN_NEWLINE);
+
+    Token stmtLhsTokens[64];
+    int stmtLhsCount = 0;
 
     Token prev2 = {0};
     Token prev = parser.previous;
@@ -69,32 +93,40 @@ static void preScanFunctionLocals(void) {
             }
         }
 
-        if (nestedFuncIndent == 0 &&
-            (curr.type == TOKEN_EQUAL || curr.type == TOKEN_WALRUS) &&
-            prev.type == TOKEN_IDENTIFIER &&
-            prev2.type != TOKEN_DOT && prev2.type != TOKEN_DEF && prev2.type != TOKEN_CLASS) {
-
-            bool isGlobal = false;
-            for (int g = 0; g < explicitGlobalCount; g++) {
-                if (explicitGlobals[g].length == prev.length &&
-                    memcmp(explicitGlobals[g].start, prev.start, prev.length) == 0) {
-                    isGlobal = true;
-                    break;
-                }
-            }
-
-            if (!isGlobal && resolveLocal(current, &prev) == -1) {
-                bool alreadyCandidate = false;
-                for (int c = 0; c < candidateCount; c++) {
-                    if (candidateNames[c].length == prev.length &&
-                        memcmp(candidateNames[c].start, prev.start, prev.length) == 0) {
-                        alreadyCandidate = true;
-                        break;
+        if (curr.type == TOKEN_NEWLINE || curr.type == TOKEN_INDENT ||
+            curr.type == TOKEN_DEDENT || curr.type == TOKEN_SEMICOLON) {
+            stmtLhsCount = 0;
+        } else if (nestedFuncIndent == 0 && (curr.type == TOKEN_EQUAL || curr.type == TOKEN_WALRUS)) {
+            // Check collected statement LHS tokens
+            int callIndexDepth = 0;
+            for (int k = 0; k < stmtLhsCount; k++) {
+                if ((stmtLhsTokens[k].type == TOKEN_LPAREN || stmtLhsTokens[k].type == TOKEN_LBRACKET) &&
+                    k > 0 && stmtLhsTokens[k - 1].type == TOKEN_IDENTIFIER) {
+                    callIndexDepth++;
+                } else if (stmtLhsTokens[k].type == TOKEN_RPAREN || stmtLhsTokens[k].type == TOKEN_RBRACKET) {
+                    if (callIndexDepth > 0) callIndexDepth--;
+                } else if (callIndexDepth == 0 && stmtLhsTokens[k].type == TOKEN_IDENTIFIER) {
+                    bool precededByBad = (k > 0 && (stmtLhsTokens[k - 1].type == TOKEN_DOT ||
+                                                    stmtLhsTokens[k - 1].type == TOKEN_DEF ||
+                                                    stmtLhsTokens[k - 1].type == TOKEN_CLASS));
+                    bool followedByBad = (k + 1 < stmtLhsCount && (stmtLhsTokens[k + 1].type == TOKEN_DOT ||
+                                                                  stmtLhsTokens[k + 1].type == TOKEN_LPAREN ||
+                                                                  stmtLhsTokens[k + 1].type == TOKEN_LBRACKET));
+                    if (!precededByBad && !followedByBad) {
+                        addLocalCandidate(&stmtLhsTokens[k], candidateNames, &candidateCount,
+                                          explicitGlobals, explicitGlobalCount);
                     }
                 }
-                if (!alreadyCandidate && candidateCount < MAX_PRESCAN_LOCALS) {
-                    candidateNames[candidateCount++] = prev;
-                }
+            }
+            if (prev.type == TOKEN_IDENTIFIER && prev2.type != TOKEN_DOT &&
+                prev2.type != TOKEN_DEF && prev2.type != TOKEN_CLASS) {
+                addLocalCandidate(&prev, candidateNames, &candidateCount,
+                                  explicitGlobals, explicitGlobalCount);
+            }
+            stmtLhsCount = 0;
+        } else {
+            if (stmtLhsCount < 64) {
+                stmtLhsTokens[stmtLhsCount++] = curr;
             }
         }
 

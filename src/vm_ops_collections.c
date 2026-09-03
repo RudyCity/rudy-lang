@@ -294,8 +294,27 @@ bool vmExecuteUnpack(uint8_t count) {
             runtimeError("not enough values to unpack (expected %d, got %d)", count, list->items.count);
             return false;
         }
+        if (list->items.count > count) {
+            runtimeError("too many values to unpack (expected %d, got %d)", count, list->items.count);
+            return false;
+        }
         for (int i = count - 1; i >= 0; i--) {
             push(list->items.values[i]);
+        }
+        return true;
+    } else if (IS_STRING(val)) {
+        ObjString* str = AS_STRING(val);
+        if (str->length < count) {
+            runtimeError("not enough values to unpack (expected %d, got %d)", count, str->length);
+            return false;
+        }
+        if (str->length > count) {
+            runtimeError("too many values to unpack (expected %d, got %d)", count, str->length);
+            return false;
+        }
+        for (int i = count - 1; i >= 0; i--) {
+            char buf[2] = { str->chars[i], '\0' };
+            push(OBJ_VAL(copyString(buf, 1)));
         }
         return true;
     }

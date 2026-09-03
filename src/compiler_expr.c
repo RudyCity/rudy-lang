@@ -502,8 +502,19 @@ void listLiteral(bool canAssign) {
     int exprLen = (int)(exprEnd - exprStart);
 
     consume(TOKEN_FOR, "Expected 'for' in list comprehension.");
-    consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
-    Token varName = parser.previous;
+    bool isParen = match(TOKEN_LPAREN);
+    bool isBracket = !isParen && match(TOKEN_LBRACKET);
+    Token loopTargets[16];
+    int targetCount = 0;
+    do {
+        if (isParen && check(TOKEN_RPAREN)) break;
+        if (isBracket && check(TOKEN_RBRACKET)) break;
+        consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
+        loopTargets[targetCount++] = parser.previous;
+        if (targetCount >= 16) break;
+    } while (match(TOKEN_COMMA));
+    if (isParen) consume(TOKEN_RPAREN, "Expected ')' after targets.");
+    if (isBracket) consume(TOKEN_RBRACKET, "Expected ']' after targets.");
 
     consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
 
@@ -530,11 +541,14 @@ void listLiteral(bool canAssign) {
     markInitialized();
     int idxSlot = current->localCount - 1;
 
-    // 4. User variable = None
-    emitByte(OP_NONE);
-    addLocal(varName);
-    markInitialized();
-    int varSlot = current->localCount - 1;
+    // 4. User variables = None
+    int varSlots[16];
+    for (int i = 0; i < targetCount; i++) {
+        emitByte(OP_NONE);
+        addLocal(loopTargets[i]);
+        markInitialized();
+        varSlots[i] = current->localCount - 1;
+    }
 
     // M4: Capture optional 'if' filter expression text before consuming ']'
     const char* filterStart = NULL;
@@ -573,12 +587,20 @@ void listLiteral(bool canAssign) {
     int exitJump = emitJump(OP_JUMP_IF_FALSE);
     emitByte(OP_POP);
 
-    // Assign seq[idx] to var
+    // Assign seq[idx] to vars
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitByte(OP_GET_INDEX);
-    emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
-    emitByte(OP_POP);
+    if (targetCount > 1) {
+        emitBytes(OP_UNPACK, (uint8_t)targetCount);
+        for (int i = 0; i < targetCount; i++) {
+            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
+            emitByte(OP_POP);
+        }
+    } else {
+        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
+        emitByte(OP_POP);
+    }
 
     // M4: Evaluate filter condition (if present); skip append if false
     int filterJump = -1;

@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.90.2
+## 🚀 Key Features of Rudy v7.91.0
 
 ### 0. Environment & Toolchain Diagnostics (`rudy doctor`) (v7.86.0)
 Rudy v7.86.0 introduces a comprehensive system diagnostic and project health auditor inspired by `flutter doctor` and `npm doctor`:

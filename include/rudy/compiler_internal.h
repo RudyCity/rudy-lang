@@ -191,6 +191,8 @@ void asyncWithStatement(void);
 void asyncForStatement(void);
 void statement(void);
 void declaration(void);
+bool isMultiAssignment(void);
+void multiAssignment(void);
 void synchronize(void);
 
 #endif // RUDY_COMPILER_INTERNAL_H

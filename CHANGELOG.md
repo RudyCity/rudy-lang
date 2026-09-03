@@ -5,6 +5,31 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.91.0] - 2026-09-04
+
+### Added
+- **Full Sequence & Tuple Unpacking Engine (`src/compiler_unpack.c`)**:
+  - Added dedicated modular compiler component `src/compiler_unpack.c` (< 210 LOC) to manage all forms of tuple and sequence unpacking.
+  - Implemented parenthesized tuple unpacking syntax: `(a, b) = (1, 2)`, `(a, b) = [1, 2]`, `(a, b) = func()`, and `(a, b) = 1, 2`.
+  - Implemented bracketed list unpacking syntax: `[a, b] = [1, 2]`, `[a, b] = (1, 2)`, and `[a, b] = func()`.
+  - Implemented single-element unpacking syntax: `a, = [1]`, `(a,) = (1,)`, and `[a] = [1]`.
+  - Implemented multi-level recursive nested unpacking: `a, (b, c) = [1, [2, 3]]` and `((a, b), (c, d)) = [[1, 2], [3, 4]]`.
+  - Added unparenthesized right-hand-side tuple packing: `point = 10, 20` directly compiling to `[10, 20]`.
+  - Added string sequence unpacking: `a, b, c = "xyz"` unpacking characters into individual string variables.
+- **Comprehension Tuple Unpacking (`src/compiler_expr.c`, `src/compiler_patterns.c`)**:
+  - List comprehensions now fully support multi-variable and parenthesized/bracketed tuple unpacking: `[x + y for x, y in pairs]`, `[x + y for (x, y) in pairs]`, and `[x + y for [x, y] in pairs]`.
+  - Dict and set comprehensions now support parenthesized and bracketed targets: `{k: v for (k, v) in pairs}`, `{k: v for [k, v] in pairs}`.
+- **For Loop Bracketed & Single-Element Unpacking (`src/compiler_stmt.c`)**:
+  - Extended `forStatement()` to support bracketed targets (`for [a, b] in seq:`) and single-element targets (`for (a,) in seq:`).
+
+### Fixed
+- **Function/Method Local Variable Unpacking Stack Corruption (`src/compiler_decl.c`, `src/compiler_unpack.c`)**:
+  - Fixed severe VM call-frame corruption when unpacking into local variables inside functions or methods.
+  - Updated `preScanFunctionLocals()` to prescan and pre-allocate local variable slots on the stack for all identifiers on the LHS of multi-assignment and tuple unpacking statements.
+  - Corrected variable target resolution in unpacking assignments to resolve to existing local stack slots (`resolveLocal`), closures (`resolveUpvalue`), or globals, instead of corrupting the stack depth.
+- **VM Opcode Unpack Strict Arity Validation (`src/vm_ops_collections.c`)**:
+  - Updated `vmExecuteUnpack()` to validate both lower and upper bounds against expected unpacking count, raising `"too many values to unpack"` when collection length exceeds target count.
+
 ## [7.90.2] - 2026-09-03
 
 ### Fixed
