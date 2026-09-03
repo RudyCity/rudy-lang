@@ -106,11 +106,14 @@ typedef struct ObjUpvalue {
     struct ObjUpvalue* next;
 } ObjUpvalue;
 
+typedef struct ObjModule ObjModule;
+
 typedef struct {
     Obj obj;
     ObjFunction* function;
     ObjUpvalue** upvalues;
     int upvalueCount;
+    ObjModule* module;
 } ObjClosure;
 
 typedef Value (*NativeFn)(int argCount, Value* args);
@@ -153,11 +156,11 @@ typedef struct {
     ObjClosure* method;
 } ObjBoundMethod;
 
-typedef struct {
+struct ObjModule {
     Obj obj;
     ObjString* name;
     Table globals;
-} ObjModule;
+};
 
 typedef enum {
     AUTOGRAD_NONE,

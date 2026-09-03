@@ -120,45 +120,42 @@ InterpretResult run(void) {
             }
             case OP_GET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                if (name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
+                Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
+                if (g == &vm.globals && name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
                     Entry* entry = (Entry*)name->cachedGlobalEntry;
-                    if (entry->key == name) {
-                        *vm.stackTop++ = entry->value;
-                        break;
+                    if (entry->key == name) { *vm.stackTop++ = entry->value; break; }
+                }
+                Entry* entry = tableFindEntry(g, name);
+                if (entry == NULL || entry->key == NULL) {
+                    if (g != &vm.globals) entry = tableFindEntry(&vm.globals, name);
+                    if (entry == NULL || entry->key == NULL) {
+                        runtimeError("Undefined variable '%s'.", name->chars);
+                        return INTERPRET_RUNTIME_ERROR;
                     }
                 }
-                Entry* entry = tableFindEntry(&vm.globals, name);
-                if (entry == NULL || entry->key == NULL) {
-                    runtimeError("Undefined variable '%s'.", name->chars);
-                    return INTERPRET_RUNTIME_ERROR;
-                }
-                name->cachedGlobalEntry = entry;
-                name->cachedGlobalVersion = vm.globalsVersion;
+                if (g == &vm.globals) { name->cachedGlobalEntry = entry; name->cachedGlobalVersion = vm.globalsVersion; }
                 *vm.stackTop++ = entry->value;
                 break;
             }
             case OP_DEFINE_GLOBAL: {
                 ObjString* name = READ_STRING();
-                tableSet(&vm.globals, name, peek(0));
+                Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
+                tableSet(g, name, peek(0));
                 vm.globalsVersion++;
-                name->cachedGlobalEntry = tableFindEntry(&vm.globals, name);
-                name->cachedGlobalVersion = vm.globalsVersion;
+                if (g == &vm.globals) { name->cachedGlobalEntry = tableFindEntry(&vm.globals, name); name->cachedGlobalVersion = vm.globalsVersion; }
                 pop();
                 break;
             }
             case OP_SET_GLOBAL: {
                 ObjString* name = READ_STRING();
-                if (name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
+                Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
+                if (g == &vm.globals && name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
                     Entry* entry = (Entry*)name->cachedGlobalEntry;
-                    if (entry->key == name) {
-                        entry->value = *(vm.stackTop - 1);
-                        break;
-                    }
+                    if (entry->key == name) { entry->value = *(vm.stackTop - 1); break; }
                 }
-                tableSet(&vm.globals, name, *(vm.stackTop - 1));
+                tableSet(g, name, *(vm.stackTop - 1));
                 vm.globalsVersion++;
-                name->cachedGlobalEntry = tableFindEntry(&vm.globals, name);
-                name->cachedGlobalVersion = vm.globalsVersion;
+                if (g == &vm.globals) { name->cachedGlobalEntry = tableFindEntry(&vm.globals, name); name->cachedGlobalVersion = vm.globalsVersion; }
                 break;
             }
             case OP_GET_UPVALUE: {
@@ -590,6 +587,7 @@ InterpretResult run(void) {
             case OP_CLOSURE: {
                 ObjFunction* function = AS_FUNCTION(READ_CONSTANT());
                 ObjClosure* closure = newClosure(function);
+                closure->module = frame->closure ? frame->closure->module : NULL;
                 push(OBJ_VAL(closure));
 
                 for (int i = 0; i < closure->upvalueCount; i++) {
@@ -948,7 +946,8 @@ InterpretResult run(void) {
             }
             case OP_IMPORT: {
                 ObjString* name = READ_STRING();
-                if (!vmExecuteImport(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                ObjString* alias = READ_STRING();
+                if (!vmExecuteImport(name, alias)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_IMPORT_FROM: {
@@ -997,4 +996,3 @@ InterpretResult run(void) {
 #undef READ_CONSTANT
 #undef READ_STRING
 }
-

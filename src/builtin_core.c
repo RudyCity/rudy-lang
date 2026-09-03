@@ -525,6 +525,7 @@ Value builtinNext(int argc, Value* args) {
     frame->closure = gen->closure;
     frame->ip = gen->closure->function->chunk.code + gen->ipOffset;
     frame->slots = vm.stackTop;
+    frame->globals = (gen->closure->module != NULL) ? &gen->closure->module->globals : &vm.globals;
 
     push(OBJ_VAL(gen));
 

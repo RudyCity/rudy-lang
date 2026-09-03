@@ -98,6 +98,7 @@ bool vmCall(ObjClosure* closure, int argCount) {
     frame->closure = closure;
     frame->ip = closure->function->chunk.code;
     frame->slots = vm.stackTop - argCount - 1;
+    frame->globals = (closure->module != NULL) ? &closure->module->globals : &vm.globals;
     return true;
 }
 

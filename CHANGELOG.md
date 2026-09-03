@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.85.0] - 2026-09-03
+
+### Added
+- **Full Modular Import System & Package Resolution**:
+  - Implemented modular file import for custom user `.rdy` files and packages, supporting directory search paths (`<scriptDir>`, `.`, `sys.path`, `RUDY_PATH`, `./rudy_packages`, `./stdlib`).
+  - Added package structure resolution: automatically resolves `<pkg>/__init__.rdy`, `<pkg>/<module>.rdy`, and dotted paths (e.g. `import mypkg.utils`, `from mypkg.math_utils import add`).
+  - Added Python-style `as` alias support for all import variants (`import foo as bar`, `from foo import bar as baz`).
+  - Added multi-import support on single statements (`import a as x, b as y`).
+  - Added wildcard import support (`from foo import *`) with private symbol filtering (`_`-prefixed symbols excluded).
+  - Added statement chaining with semicolon support (`import math; print(math.pi)`).
+  - Added strict module scope isolation (`module->globals`), ensuring module variables do not pollute the global namespace while preserving transparent fallback to built-in functions.
+
 ## [7.84.0] - 2026-09-03
 
 ### Added

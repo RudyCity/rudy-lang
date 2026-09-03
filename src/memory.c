@@ -109,6 +109,7 @@ static void blackenObject(Obj* object) {
             for (int i = 0; i < closure->upvalueCount; i++) {
                 markObject((Obj*)closure->upvalues[i]);
             }
+            if (closure->module != NULL) markObject((Obj*)closure->module);
             break;
         }
         case OBJ_NATIVE: {

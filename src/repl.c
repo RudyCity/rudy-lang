@@ -39,6 +39,19 @@ static char* readFileToString(const char* path) {
 }
 
 void runFileWithOptions(const char* path, bool skipFirstLine) {
+    char dirBuf[1024];
+    strncpy(dirBuf, path, sizeof(dirBuf) - 1);
+    dirBuf[sizeof(dirBuf) - 1] = '\0';
+    char* s1 = strrchr(dirBuf, '/');
+    char* s2 = strrchr(dirBuf, '\\');
+    char* s = (s1 > s2) ? s1 : s2;
+    if (s != NULL) {
+        *s = '\0';
+        setVmScriptDir(dirBuf);
+    } else {
+        setVmScriptDir(".");
+    }
+
     size_t len = strlen(path);
 
     // 1. JavaScript / React JSX / TypeScript Execution (.js, .jsx, .ts, .tsx, .cjs, .mjs)

@@ -300,6 +300,14 @@ void registerBuiltinOsSys(void) {
     ObjModule* sysMod = getOrCreateModule("sys");
     defineNativeInTable(&sysMod->globals, "exit", sysExit, -1);
     tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    ObjList* sysPath = newList();
+    push(OBJ_VAL(sysPath));
+    listAppend(sysPath, OBJ_VAL(copyString("", 0)));
+    listAppend(sysPath, OBJ_VAL(copyString(".", 1)));
+    listAppend(sysPath, OBJ_VAL(copyString("rudy_packages", 13)));
+    listAppend(sysPath, OBJ_VAL(copyString("stdlib", 6)));
+    tableSet(&sysMod->globals, copyString("path", 4), OBJ_VAL(sysPath));
+    pop();
 #if defined(_WIN32) || defined(_WIN64)
     tableSet(&sysMod->globals, copyString("platform", 8), OBJ_VAL(copyString("win32", 5)));
 #elif defined(__APPLE__) && defined(__MACH__)

@@ -86,8 +86,9 @@ bool vmExecuteCallKw(int posArgCount);
 bool vmExecuteInvokeKw(ObjString* method, int argCount);
 bool vmExecuteInvokeVarargs(ObjString* method, int argCount);
 
-bool vmExecuteImport(ObjString* name);
+bool vmExecuteImport(ObjString* name, ObjString* alias);
 bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* aliasName);
+ObjModule* vmGetOrLoadModule(ObjString* name);
 void vmExecutePrint(uint8_t count);
 
 #endif // RUDY_VM_INTERNAL_H

@@ -263,11 +263,16 @@ void testPatternMatching(void) {
 
 
 void testFromImport(void) {
-    printf("Running Selective Imports (from ... import ...) test...\n");
+    printf("Running Selective & Modular Imports (import ... as ..., from ... import ...) test...\n");
     const char* code =
         "from math import pi, sqrt\n"
-        "print('Imported PI:', pi)\n"
-        "print('Imported sqrt(64):', sqrt(64))\n";
+        "from math import sqrt as root\n"
+        "import math as m\n"
+        "if root(64) != 8: raise 'FAIL: root alias'\n"
+        "if m.pi != pi: raise 'FAIL: math alias'\n"
+        "from math import *\n"
+        "if floor(3.7) != 3: raise 'FAIL: wildcard import'\n"
+        "print('Imported PI:', pi, 'root:', root(64))\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
@@ -275,6 +280,33 @@ void testFromImport(void) {
         exit(1);
     }
     freeVM();
+
+    FILE* f = fopen("test_dummy_mod.rdy", "w");
+    if (f != NULL) {
+        fputs("mod_var = 42\n"
+              "def add(a, b):\n"
+              "    return a + b\n"
+              "def get_var():\n"
+              "    return mod_var\n", f);
+        fclose(f);
+
+        initVM();
+        const char* modCode =
+            "import test_dummy_mod as tdm\n"
+            "from test_dummy_mod import add, get_var as gv\n"
+            "if tdm.mod_var != 42: raise 'FAIL: tdm.mod_var'\n"
+            "if add(10, 20) != 30: raise 'FAIL: add()'\n"
+            "if gv() != 42: raise 'FAIL: gv()'\n"
+            "mod_var = 999\n"
+            "if gv() != 42: raise 'FAIL: isolation'\n";
+        InterpretResult mres = interpret(modCode);
+        remove("test_dummy_mod.rdy");
+        if (mres != INTERPRET_OK) {
+            printf("Modular file import test failed with error code %d\n", mres);
+            exit(1);
+        }
+        freeVM();
+    }
     printf("Passed!\n\n");
 }
 

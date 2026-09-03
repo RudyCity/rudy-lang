@@ -13,6 +13,7 @@ typedef struct {
     ObjClosure* closure;
     uint8_t* ip;
     Value* slots;
+    Table* globals;
 } CallFrame;
 
 typedef struct {
@@ -121,6 +122,8 @@ Value peek(int distance);
 void raiseException(Value exception);
 void runtimeError(const char* format, ...);
 void printProfileSummary(void);
+void setVmScriptDir(const char* dir);
+const char* getVmScriptDir(void);
 
 /* C-1: Write barrier. Call after storing a young Value into a heap-allocated
  * container so the generational GC can find the young reference from the

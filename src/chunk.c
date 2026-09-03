@@ -456,8 +456,19 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_RAISE: return simpleInstruction("OP_RAISE", offset);
         case OP_IN: return simpleInstruction("OP_IN", offset);
         case OP_PRINT: return simpleInstruction("OP_PRINT", offset);
-        case OP_IMPORT: return constantInstruction("OP_IMPORT", chunk, offset);
-        case OP_IMPORT_FROM: return constantInstruction("OP_IMPORT_FROM", chunk, offset);
+        case OP_IMPORT: {
+            uint8_t nameConst = chunk->code[offset + 1];
+            uint8_t aliasConst = chunk->code[offset + 2];
+            printf("%-16s %4d %4d\n", "OP_IMPORT", nameConst, aliasConst);
+            return offset + 3;
+        }
+        case OP_IMPORT_FROM: {
+            uint8_t modConst = chunk->code[offset + 1];
+            uint8_t symConst = chunk->code[offset + 2];
+            uint8_t aliasConst = chunk->code[offset + 3];
+            printf("%-16s %4d %4d %4d\n", "OP_IMPORT_FROM", modConst, symConst, aliasConst);
+            return offset + 4;
+        }
         case OP_RECORD_DEF: return constantInstruction("OP_RECORD_DEF", chunk, offset);
         case OP_SAFE_GET_PROPERTY: return constantInstruction("OP_SAFE_GET_PROPERTY", chunk, offset);
         case OP_ENUM_DEF: return constantInstruction("OP_ENUM_DEF", chunk, offset);

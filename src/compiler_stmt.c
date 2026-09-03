@@ -16,7 +16,7 @@ static void expressionStatement(void) {
     }
     current->lastOp = 0;
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -598,47 +598,82 @@ static void passStatement(void) {
     }
 }
 
+static uint8_t parseDottedModuleName(void) {
+    char buf[256];
+    int len = 0;
+    while (match(TOKEN_DOT)) {
+        if (len < (int)sizeof(buf) - 1) buf[len++] = '.';
+    }
+    consume(TOKEN_IDENTIFIER, "Expected module name.");
+    int n = parser.previous.length;
+    if (len + n < (int)sizeof(buf)) {
+        memcpy(buf + len, parser.previous.start, n);
+        len += n;
+    }
+    while (match(TOKEN_DOT)) {
+        if (len < (int)sizeof(buf) - 1) buf[len++] = '.';
+        consume(TOKEN_IDENTIFIER, "Expected identifier after '.' in module name.");
+        n = parser.previous.length;
+        if (len + n < (int)sizeof(buf)) {
+            memcpy(buf + len, parser.previous.start, n);
+            len += n;
+        }
+    }
+    buf[len] = '\0';
+    ObjString* str = copyString(buf, len);
+    return makeConstant(OBJ_VAL(str));
+}
+
 static void importStatement(void) {
     consume(TOKEN_IMPORT, "Expected 'import'.");
-    consume(TOKEN_IDENTIFIER, "Expected module name after 'import'.");
-
-    Token modName = parser.previous;
-    uint8_t nameConst = identifierConstant(&modName);
-
-    emitBytes(OP_IMPORT, nameConst);
+    do {
+        uint8_t nameConst = parseDottedModuleName();
+        uint8_t aliasConst = nameConst;
+        if (match(TOKEN_AS)) {
+            consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
+            Token aliasName = parser.previous;
+            aliasConst = identifierConstant(&aliasName);
+        }
+        emitBytes(OP_IMPORT, nameConst);
+        emitByte(aliasConst);
+    } while (match(TOKEN_COMMA));
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
 static void fromStatement(void) {
     consume(TOKEN_FROM, "Expected 'from'.");
-    consume(TOKEN_IDENTIFIER, "Expected module name after 'from'.");
-    Token modName = parser.previous;
-    uint8_t modConst = identifierConstant(&modName);
+    uint8_t modConst = parseDottedModuleName();
 
     consume(TOKEN_IMPORT, "Expected 'import' after module name.");
 
-    do {
-        consume(TOKEN_IDENTIFIER, "Expected symbol name to import.");
-        Token symName = parser.previous;
-        uint8_t symConst = identifierConstant(&symName);
-
-        Token aliasName = symName;
-        if (check(TOKEN_IDENTIFIER) && parser.current.length == 2 && memcmp(parser.current.start, "as", 2) == 0) {
-            advance(); // 'as'
-            consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
-            aliasName = parser.previous;
-        }
-
-        uint8_t aliasConst = identifierConstant(&aliasName);
+    if (match(TOKEN_STAR)) {
+        ObjString* starStr = copyString("*", 1);
+        uint8_t starConst = makeConstant(OBJ_VAL(starStr));
         emitBytes(OP_IMPORT_FROM, modConst);
-        emitBytes(symConst, aliasConst);
-    } while (match(TOKEN_COMMA));
+        emitBytes(starConst, starConst);
+    } else {
+        do {
+            consume(TOKEN_IDENTIFIER, "Expected symbol name to import.");
+            Token symName = parser.previous;
+            uint8_t symConst = identifierConstant(&symName);
+
+            Token aliasName = symName;
+            if (match(TOKEN_AS)) {
+                consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
+                aliasName = parser.previous;
+            }
+
+            uint8_t aliasConst = identifierConstant(&aliasName);
+            emitBytes(OP_IMPORT_FROM, modConst);
+            emitBytes(symConst, aliasConst);
+        } while (match(TOKEN_COMMA));
+    }
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -958,4 +993,3 @@ void declaration(void) {
 
     if (parser.panicMode) synchronize();
 }
-

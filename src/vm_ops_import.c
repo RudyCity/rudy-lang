@@ -1,37 +1,280 @@
 #include "rudy/vm_internal.h"
+#include "rudy/compiler.h"
+#include "rudy/python_bridge.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
 
+static char vmScriptDirBuf[1024] = {0};
 
-bool vmExecuteImport(ObjString* name) {
-    Value modVal;
-    if (!tableGet(&vm.modules, name, &modVal)) {
-        ObjModule* newMod = newModule(name);
-        push(OBJ_VAL(newMod));
-        tableSet(&vm.modules, name, OBJ_VAL(newMod));
-        pop();
-        modVal = OBJ_VAL(newMod);
+void setVmScriptDir(const char* dir) {
+    if (dir != NULL) {
+        strncpy(vmScriptDirBuf, dir, sizeof(vmScriptDirBuf) - 1);
+        vmScriptDirBuf[sizeof(vmScriptDirBuf) - 1] = '\0';
+    } else {
+        vmScriptDirBuf[0] = '\0';
     }
-    tableSet(&vm.globals, name, modVal);
+}
+
+const char* getVmScriptDir(void) {
+    return vmScriptDirBuf;
+}
+
+static bool fileExists(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (f != NULL) {
+        fclose(f);
+        return true;
+    }
+    return false;
+}
+
+static char* readModuleFile(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) return NULL;
+
+    fseek(file, 0L, SEEK_END);
+    size_t fileSize = (size_t)ftell(file);
+    rewind(file);
+
+    char* buffer = (char*)malloc(fileSize + 1);
+    if (buffer == NULL) {
+        fclose(file);
+        return NULL;
+    }
+
+    size_t bytesRead = fread(buffer, sizeof(char), fileSize, file);
+    buffer[bytesRead] = '\0';
+    fclose(file);
+
+    if (bytesRead >= 3 && (unsigned char)buffer[0] == 0xEF &&
+        (unsigned char)buffer[1] == 0xBB && (unsigned char)buffer[2] == 0xBF) {
+        memmove(buffer, buffer + 3, bytesRead - 3 + 1);
+    }
+
+    return buffer;
+}
+
+static bool findModuleFile(const char* modName, char* outPath, size_t outPathSize) {
+    char relPath[512];
+    size_t len = strlen(modName);
+    if (len >= sizeof(relPath)) len = sizeof(relPath) - 1;
+    for (size_t i = 0; i < len; i++) {
+        relPath[i] = (modName[i] == '.') ? '/' : modName[i];
+    }
+    relPath[len] = '\0';
+
+    const char* lastSlash = strrchr(relPath, '/');
+    const char* baseName = (lastSlash != NULL) ? lastSlash + 1 : relPath;
+
+    const char* dirs[32];
+    int dirCount = 0;
+
+    const char* scriptDir = getVmScriptDir();
+    if (scriptDir[0] != '\0' && strcmp(scriptDir, ".") != 0) {
+        dirs[dirCount++] = scriptDir;
+    }
+    dirs[dirCount++] = ".";
+
+    Value sysModVal;
+    if (tableGet(&vm.modules, copyString("sys", 3), &sysModVal) && IS_MODULE(sysModVal)) {
+        ObjModule* sysMod = AS_MODULE(sysModVal);
+        Value pathVal;
+        if (tableGet(&sysMod->globals, copyString("path", 4), &pathVal) && IS_LIST(pathVal)) {
+            ObjList* pathList = AS_LIST(pathVal);
+            for (int i = 0; i < pathList->items.count && dirCount < 26; i++) {
+                if (IS_STRING(pathList->items.values[i])) {
+                    const char* p = AS_CSTRING(pathList->items.values[i]);
+                    if (p[0] != '\0') dirs[dirCount++] = p;
+                }
+            }
+        }
+    }
+
+    const char* envPath = getenv("RUDY_PATH");
+    char envCopy[1024];
+    if (envPath != NULL && strlen(envPath) > 0) {
+        strncpy(envCopy, envPath, sizeof(envCopy) - 1);
+        envCopy[sizeof(envCopy) - 1] = '\0';
+        char* tok = strtok(envCopy, ";:");
+        while (tok != NULL && dirCount < 28) {
+            dirs[dirCount++] = tok;
+            tok = strtok(NULL, ";:");
+        }
+    }
+
+    dirs[dirCount++] = "./rudy_packages";
+    dirs[dirCount++] = "./stdlib";
+
+    for (int i = 0; i < dirCount; i++) {
+        const char* d = dirs[i];
+
+        snprintf(outPath, outPathSize, "%s/%s.rdy", d, relPath);
+        if (fileExists(outPath)) return true;
+
+        snprintf(outPath, outPathSize, "%s/%s/__init__.rdy", d, relPath);
+        if (fileExists(outPath)) return true;
+
+        snprintf(outPath, outPathSize, "%s/%s/%s.rdy", d, relPath, baseName);
+        if (fileExists(outPath)) return true;
+
+        snprintf(outPath, outPathSize, "%s/%s.py", d, relPath);
+        if (fileExists(outPath)) return true;
+    }
+
+    return false;
+}
+
+ObjModule* vmGetOrLoadModule(ObjString* name) {
+    Value modVal;
+    if (tableGet(&vm.modules, name, &modVal)) {
+        if (IS_MODULE(modVal)) return AS_MODULE(modVal);
+    }
+
+    char resolvedPath[1024];
+    if (findModuleFile(name->chars, resolvedPath, sizeof(resolvedPath))) {
+        size_t rLen = strlen(resolvedPath);
+        bool isPython = (rLen >= 3 && strcmp(resolvedPath + rLen - 3, ".py") == 0);
+
+        if (!isPython) {
+            char* source = readModuleFile(resolvedPath);
+            if (source == NULL) {
+                runtimeError("Could not read module file '%s'.", resolvedPath);
+                return NULL;
+            }
+
+            ObjModule* module = newModule(name);
+            push(OBJ_VAL(module));
+            tableSet(&vm.modules, name, OBJ_VAL(module));
+
+            tableSet(&module->globals, copyString("__name__", 8), OBJ_VAL(name));
+            tableSet(&module->globals, copyString("__file__", 8), OBJ_VAL(copyString(resolvedPath, (int)strlen(resolvedPath))));
+
+            ObjFunction* function = compile(source);
+            free(source);
+            if (function == NULL) {
+                pop();
+                tableDelete(&vm.modules, name);
+                runtimeError("Syntax error in module '%s'.", name->chars);
+                return NULL;
+            }
+            push(OBJ_VAL(function));
+
+            ObjClosure* closure = newClosure(function);
+            closure->module = module;
+            pop();
+            push(OBJ_VAL(closure));
+
+            if (!vmCall(closure, 0)) {
+                pop();
+                pop();
+                tableDelete(&vm.modules, name);
+                return NULL;
+            }
+
+            InterpretResult res = run();
+            pop();
+            pop();
+            if (res != INTERPRET_OK) {
+                tableDelete(&vm.modules, name);
+                return NULL;
+            }
+            return module;
+        }
+    }
+
+    Value pyArgs[1] = { OBJ_VAL(name) };
+    Value pyMod = pythonImportModuleNative(1, pyArgs);
+    if (IS_DICT(pyMod)) {
+        ObjDict* dict = AS_DICT(pyMod);
+        Value instVal;
+        if (!dictGetByCString(dict, "installed", &instVal) || AS_BOOL(instVal)) {
+            ObjModule* module = newModule(name);
+            push(OBJ_VAL(module));
+            tableSet(&vm.modules, name, OBJ_VAL(module));
+            tableSet(&module->globals, copyString("__name__", 8), OBJ_VAL(name));
+            tableSet(&module->globals, copyString("__py__", 6), pyMod);
+            for (int i = 0; i < dict->capacity; i++) {
+                if (dict->entries[i].isOccupied && IS_STRING(dict->entries[i].key)) {
+                    tableSet(&module->globals, AS_STRING(dict->entries[i].key), dict->entries[i].value);
+                }
+            }
+            pop();
+            return module;
+        }
+    }
+
+    runtimeError("No module named '%s'.", name->chars);
+    return NULL;
+}
+
+bool vmExecuteImport(ObjString* name, ObjString* alias) {
+    ObjModule* module = vmGetOrLoadModule(name);
+    if (module == NULL) return false;
+
+    Table* curGlobals = (vm.frameCount > 0 && vm.frames[vm.frameCount - 1].globals != NULL)
+                        ? vm.frames[vm.frameCount - 1].globals
+                        : &vm.globals;
+
+    ObjString* targetName = (alias != NULL) ? alias : name;
+
+    const char* dot = strchr(name->chars, '.');
+    if (dot != NULL && alias == NULL) {
+        int prefixLen = (int)(dot - name->chars);
+        ObjString* topName = copyString(name->chars, prefixLen);
+        Value topModVal;
+        if (tableGet(&vm.modules, topName, &topModVal)) {
+            tableSet(curGlobals, topName, topModVal);
+        } else {
+            tableSet(curGlobals, topName, OBJ_VAL(module));
+        }
+        if (tableGet(&vm.modules, topName, &topModVal) && IS_MODULE(topModVal)) {
+            ObjString* subName = copyString(dot + 1, (int)strlen(dot + 1));
+            tableSet(&AS_MODULE(topModVal)->globals, subName, OBJ_VAL(module));
+        }
+    } else {
+        tableSet(curGlobals, targetName, OBJ_VAL(module));
+    }
     vm.globalsVersion++;
     return true;
 }
 
 bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* aliasName) {
-    Value modVal;
-    if (!tableGet(&vm.modules, moduleName, &modVal)) {
-        ObjModule* newMod = newModule(moduleName);
-        push(OBJ_VAL(newMod));
-        tableSet(&vm.modules, moduleName, OBJ_VAL(newMod));
-        pop();
-        modVal = OBJ_VAL(newMod);
+    ObjModule* module = vmGetOrLoadModule(moduleName);
+    if (module == NULL) return false;
+
+    Table* curGlobals = (vm.frameCount > 0 && vm.frames[vm.frameCount - 1].globals != NULL)
+                        ? vm.frames[vm.frameCount - 1].globals
+                        : &vm.globals;
+
+    if (symName->length == 1 && symName->chars[0] == '*') {
+        for (int i = 0; i < module->globals.capacity; i++) {
+            Entry* entry = &module->globals.entries[i];
+            if (entry->key != NULL && entry->key->length > 0 && entry->key->chars[0] != '_') {
+                tableSet(curGlobals, entry->key, entry->value);
+            }
+        }
+        vm.globalsVersion++;
+        return true;
     }
-    ObjModule* module = AS_MODULE(modVal);
+
     Value val;
     if (!tableGet(&module->globals, symName, &val)) {
-        runtimeError("Cannot import name '%s' from '%s'.", symName->chars, moduleName->chars);
-        return false;
+        char subModBuf[256];
+        snprintf(subModBuf, sizeof(subModBuf), "%s.%s", moduleName->chars, symName->chars);
+        ObjString* subModName = copyString(subModBuf, (int)strlen(subModBuf));
+        ObjModule* subMod = vmGetOrLoadModule(subModName);
+        if (subMod != NULL) {
+            val = OBJ_VAL(subMod);
+        } else {
+            runtimeError("Cannot import name '%s' from '%s'.", symName->chars, moduleName->chars);
+            return false;
+        }
     }
-    ObjString* targetName = aliasName ? aliasName : symName;
-    tableSet(&vm.globals, targetName, val);
+
+    ObjString* targetName = (aliasName != NULL) ? aliasName : symName;
+    tableSet(curGlobals, targetName, val);
     vm.globalsVersion++;
     return true;
 }
