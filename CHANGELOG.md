@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.90.1] - 2026-09-03
+
+### Added
+- **AI Agent Skills & CLI Help Documentation (`src/cli.c`, `.agents/skills/`)**:
+  - Updated CLI command help (`rudy help web`, `rudy --help`) documenting the `web` micro-framework, enterprise guards (`jwt_auth`, `request_id`, `ip_filter`), and variadic route guards.
+  - Expanded `rudy-stdlib` (`.agents/skills/rudy-stdlib/SKILL.md`) and user skills with complete API references for `import web`, guards, and middlewares.
+  - Expanded `rudy-enterprise` (`.agents/skills/rudy-enterprise/SKILL.md`) with Section 8 demonstrating enterprise web middlewares and route guards.
+
+### Fixed
+- **Compiler Expression Variable Resolution (`src/compiler_expr.c`)**:
+  - Reverted unintended local variable auto-shadowing in `namedVariable()`, fixing indexed dictionary assignment expressions in loops.
+
 ## [7.90.0] - 2026-09-03
 
 ### Added

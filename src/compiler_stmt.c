@@ -593,12 +593,10 @@ static void returnStatement(void) {
 
 static void passStatement(void) {
     consume(TOKEN_PASS, "Expected 'pass'.");
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
 }
 
-static uint8_t parseDottedModuleName(void) {
+static int parseDottedModuleName(void) {
     char buf[256];
     int len = 0;
     while (match(TOKEN_DOT)) {
@@ -627,15 +625,23 @@ static uint8_t parseDottedModuleName(void) {
 static void importStatement(void) {
     consume(TOKEN_IMPORT, "Expected 'import'.");
     do {
-        uint8_t nameConst = parseDottedModuleName();
-        uint8_t aliasConst = nameConst;
+        int nameConst = parseDottedModuleName();
+        int aliasConst = nameConst;
         if (match(TOKEN_AS)) {
             consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
             Token aliasName = parser.previous;
             aliasConst = identifierConstant(&aliasName);
         }
-        emitBytes(OP_IMPORT, nameConst);
-        emitByte(aliasConst);
+        if (nameConst <= UINT8_MAX && aliasConst <= UINT8_MAX) {
+            emitBytes(OP_IMPORT, (uint8_t)nameConst);
+            emitByte((uint8_t)aliasConst);
+        } else {
+            emitByte(OP_IMPORT_16);
+            emitByte((uint8_t)((nameConst >> 8) & 0xff));
+            emitByte((uint8_t)(nameConst & 0xff));
+            emitByte((uint8_t)((aliasConst >> 8) & 0xff));
+            emitByte((uint8_t)(aliasConst & 0xff));
+        }
     } while (match(TOKEN_COMMA));
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
@@ -645,7 +651,7 @@ static void importStatement(void) {
 
 static void fromStatement(void) {
     consume(TOKEN_FROM, "Expected 'from'.");
-    uint8_t modConst = parseDottedModuleName();
+    int modConst = parseDottedModuleName();
 
     consume(TOKEN_IMPORT, "Expected 'import' after module name.");
 
@@ -783,14 +789,14 @@ static void multiAssignment(void) {
     emitBytes(OP_UNPACK, (uint8_t)targetCount);
 
     for (int i = 0; i < targetCount; i++) {
-        uint8_t varArg = 0;
+        int varArg = 0;
         bool isLocal = false;
         parseVariable(&targets[i], &varArg, &isLocal);
         if (isLocal) {
             markInitialized();
-            emitBytes(OP_SET_LOCAL, varArg);
+            emitBytes(OP_SET_LOCAL, (uint8_t)varArg);
         } else {
-            emitBytes(OP_SET_GLOBAL, varArg);
+            emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, varArg);
         }
         emitByte(OP_POP);
     }
@@ -842,20 +848,18 @@ static void delStatement(void) {
         emitBytes(OP_DELETE_PROPERTY, prop);
     } else {
         emitByte(OP_NONE);
-        uint8_t varArg = 0;
+        int varArg = 0;
         bool isLocal = false;
         parseVariable(&varName, &varArg, &isLocal);
         if (isLocal) {
-            emitBytes(OP_SET_LOCAL, varArg);
+            emitBytes(OP_SET_LOCAL, (uint8_t)varArg);
         } else {
-            emitBytes(OP_SET_GLOBAL, varArg);
+            emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, varArg);
         }
         emitByte(OP_POP);
     }
 
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
 }
 
 static void globalStatement(void) {
@@ -907,24 +911,19 @@ void statement(void) {
         consume(TOKEN_DEF, "Expected 'def' after decorator.");
         consume(TOKEN_IDENTIFIER, "Expected function name.");
         Token funcName = parser.previous;
-
-        uint8_t global = 0;
+        int global = 0;
         bool isLocal = false;
         parseVariable(&funcName, &global, &isLocal);
-
-        if (isLocal) {
-            markInitialized();
-        }
+        if (isLocal) markInitialized();
 
         function(TYPE_FUNCTION);
-
         emitBytes(OP_CALL, 1);
 
         if (isLocal) {
             emitBytes(OP_SET_LOCAL, (uint8_t)(current->localCount - 1));
             emitByte(OP_POP);
         } else {
-            emitBytes(OP_DEFINE_GLOBAL, global);
+            emitConstOp(OP_DEFINE_GLOBAL, OP_DEFINE_GLOBAL_16, global);
         }
     } else if (match(TOKEN_ASSERT)) {
         assertStatement();

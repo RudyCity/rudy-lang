@@ -304,6 +304,56 @@ print(len(response["body"]))
 
 Gotcha: `http.get` returns a dict - not a bytes object. Inspect `response["body"]` (a string) for content. HTTPS support depends on the build; falls back to plaintext TCP for unverified certs.
 
+## web (Micro-Web Framework & Enterprise Guards)
+
+High-performance micro-web framework with Hono & Express parity, composable middlewares, and enterprise security guards.
+
+Function / Factory | Description
+---|---
+`web.App()` | Creates a new web application instance
+`web.Group(prefix)` | Creates a scoped route group
+`web.cors([opts])` | CORS middleware (Origin, Methods, Headers, Credentials)
+`web.logger()` | HTTP access logger middleware with request latency
+`web.timing()` | `Server-Timing` header middleware
+`web.secure_headers()` | HTTP security headers (CSP, HSTS, X-Frame-Options)
+`web.jwt_auth(secret, [alg])` | Built-in RFC 7519 HMAC-SHA256 JWT auth guard (injects `jwt_payload`, `user_id`)
+`web.request_id()` | Monotonic `X-Request-Id` correlation tracing guard (injects `request_id`)
+`web.ip_filter(opts)` | Client IP whitelist/blacklist access guard (`allow`, `deny`)
+`web.bearer_auth(token)` | Static Bearer token authentication guard
+`web.basic_auth(user, pass)` | HTTP Basic authentication guard
+`web.body_limit(max_bytes)` | Request body payload size limit guard
+`web.rate_limit(max, window)` | Rate limiter guard with sliding window
+`web.timeout(ms)` | Request execution timeout guard
+`web.compress()` | Gzip / Deflate compression middleware
+`web.json(data, [status])` | Helper constructing JSON response dictionary
+`web.html(html, [status])` | Helper constructing HTML SSR response dictionary
+`web.redirect(url, [status])` | Helper constructing redirect response dictionary
+
+Route Definition & Variadic Guards:
+```rudy
+import web
+
+app = web.App()
+app.use(web.request_id())
+app.use(web.cors())
+
+# Built-in JWT guard
+jwt_guard = web.jwt_auth("secret_key")
+
+def require_admin(c):
+    payload = c.var("jwt_payload")
+    if not payload or payload.get("role") != "admin":
+        return c.json({"error": "Forbidden"}, 403)
+
+def admin_handler(c):
+    return c.json({"status": "ok", "user": c.var("user_id")})
+
+# Variadic route registration: app.get(path, g1, g2, ..., handler)
+app.get("/admin/dashboard", jwt_guard, require_admin, admin_handler)
+```
+
+Gotcha: Per-route guards execute sequentially before the route handler. Any guard returning an early response dictionary short-circuits execution immediately.
+
 ## threading / asyncio / actor
 
 For the full concurrency reference, see the `rudy-concurrency` skill. One-line summary:

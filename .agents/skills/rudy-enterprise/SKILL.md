@@ -152,3 +152,38 @@ if lock["acquired"]:
 # Single-Flight Cache Stampede Protection
 flight = cache.single_flight("compute_heavy_stats")
 ```
+
+## 8. Enterprise Web Middlewares & Route Guards (v7.90.0+, `import web`)
+
+Provides C-native enterprise security guards, distributed tracing correlation, and IP-level access controls.
+
+```python
+import web
+
+app = web.App()
+
+# 1. Monotonic distributed tracing correlation ID (X-Request-Id header & c.var("request_id"))
+app.use(web.request_id())
+
+# 2. Reverse-proxy aware IP access control (CF-Connecting-IP, X-Forwarded-For, X-Real-IP)
+app.use(web.ip_filter({
+    "deny": ["203.0.113.50"],
+    "allow": ["127.0.0.1", "192.168.1.100"]
+}))
+
+# 3. Built-in RFC 7519 HMAC-SHA256 JWT Authentication Guard
+# Automatically extracts Bearer token, validates signature, exp, and injects c.var("jwt_payload") / c.var("user_id")
+jwt_guard = web.jwt_auth("enterprise_jwt_secret")
+
+# 4. Variadic per-route guards with sequential short-circuiting
+def role_guard(c):
+    payload = c.var("jwt_payload")
+    if not payload or payload.get("role") != "admin":
+        return c.json({"error": "Forbidden: Requires admin role"}, 403)
+
+def secure_handler(c):
+    return c.json({"status": "authorized", "user": c.var("user_id")})
+
+app.get("/api/v1/secure", jwt_guard, role_guard, secure_handler)
+```
+

@@ -847,6 +847,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  js <file.js>        : Execute JavaScript ES2023+ (QuickJS-NG engine)\n");
     printf("  flutter <file.dart> : Execute Flutter / Dart application\n");
     printf("  rn <file>           : Execute React Native mobile application\n");
+    printf("  web                 : Micro-web framework, route guards & middlewares\n");
 
     if (showAll) {
         printf("\n--------------------------------------------------\n\n");
@@ -891,12 +892,15 @@ void printSubcommandHelp(const char* sub) {
         printf("Rudy Micro-Web Framework (`import web`):\n\n");
         printf("Usage in Rudy:\n");
         printf("  import web\n");
-        printf("  app = web.App()               : Create high-performance web app\n");
-        printf("  cors = web.cors()             : Attach CORS middleware\n");
-        printf("  logger = web.logger()         : Attach HTTP request logger\n");
-        printf("  web.json(data, 200)           : Send JSON API response\n");
-        printf("  web.html(html, 200)           : Send HTML SSR template response\n");
-        printf("  web.redirect(url, 302)        : Send HTTP redirect\n");
+        printf("  app = web.App()                   : Create high-performance web app\n");
+        printf("  app.use(web.cors())               : Attach CORS headers middleware\n");
+        printf("  app.use(web.jwt_auth(secret))     : RFC 7519 HMAC-SHA256 JWT Auth Guard\n");
+        printf("  app.use(web.request_id())         : Monotonic X-Request-Id correlation tracing\n");
+        printf("  app.use(web.ip_filter(opts))      : Client IP allow/deny access guard\n");
+        printf("  app.get(path, g1, g2, handler)    : Variadic per-route guards with short-circuit\n");
+        printf("  c.json(data, 200)                 : Send JSON response\n");
+        printf("  c.html(html, 200)                 : Send HTML SSR template response\n");
+        printf("  c.redirect(url, 302)              : Send HTTP redirect\n");
     } else if (strcmp(sub, "lsp") == 0) {
         printf("Rudy Language Server Protocol (`rudy lsp` / `rudy --lsp`):\n\n");
         printf("Usage:\n");

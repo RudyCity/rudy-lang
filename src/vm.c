@@ -10,6 +10,9 @@ InterpretResult run(void) {
 #define READ_CONSTANT() \
     (frame->closure->function->chunk.constants.values[READ_BYTE()])
 #define READ_STRING() AS_STRING(READ_CONSTANT())
+#define READ_SHORT_CONSTANT() \
+    (frame->closure->function->chunk.constants.values[READ_SHORT()])
+#define READ_SHORT_STRING() AS_STRING(READ_SHORT_CONSTANT())
 
 #define RUNTIME_ERROR(...) do { \
     runtimeError(__VA_ARGS__); \
@@ -56,35 +59,17 @@ InterpretResult run(void) {
                 *vm.stackTop++ = frame->slots[slot];
                 break;
             }
-            case OP_GET_LOCAL_0: *vm.stackTop++ = frame->slots[0]; break;
-            case OP_GET_LOCAL_1: *vm.stackTop++ = frame->slots[1]; break;
-            case OP_GET_LOCAL_2: *vm.stackTop++ = frame->slots[2]; break;
-            case OP_GET_LOCAL_3: *vm.stackTop++ = frame->slots[3]; break;
-            case OP_GET_LOCAL_4: *vm.stackTop++ = frame->slots[4]; break;
-            case OP_GET_LOCAL_5: *vm.stackTop++ = frame->slots[5]; break;
-            case OP_GET_LOCAL_6: *vm.stackTop++ = frame->slots[6]; break;
-            case OP_GET_LOCAL_7: *vm.stackTop++ = frame->slots[7]; break;
+            case OP_GET_LOCAL_0: *vm.stackTop++ = frame->slots[0]; break; case OP_GET_LOCAL_1: *vm.stackTop++ = frame->slots[1]; break; case OP_GET_LOCAL_2: *vm.stackTop++ = frame->slots[2]; break; case OP_GET_LOCAL_3: *vm.stackTop++ = frame->slots[3]; break;
+            case OP_GET_LOCAL_4: *vm.stackTop++ = frame->slots[4]; break; case OP_GET_LOCAL_5: *vm.stackTop++ = frame->slots[5]; break; case OP_GET_LOCAL_6: *vm.stackTop++ = frame->slots[6]; break; case OP_GET_LOCAL_7: *vm.stackTop++ = frame->slots[7]; break;
             case OP_SET_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 frame->slots[slot] = *(vm.stackTop - 1);
                 break;
             }
-            case OP_SET_LOCAL_0: frame->slots[0] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_1: frame->slots[1] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_2: frame->slots[2] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_3: frame->slots[3] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_4: frame->slots[4] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_5: frame->slots[5] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_6: frame->slots[6] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_7: frame->slots[7] = *(vm.stackTop - 1); break;
-            case OP_SET_LOCAL_POP_0: frame->slots[0] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_1: frame->slots[1] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_2: frame->slots[2] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_3: frame->slots[3] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_4: frame->slots[4] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_5: frame->slots[5] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_6: frame->slots[6] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP_7: frame->slots[7] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_0: frame->slots[0] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_1: frame->slots[1] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_2: frame->slots[2] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_3: frame->slots[3] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_4: frame->slots[4] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_5: frame->slots[5] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_6: frame->slots[6] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_7: frame->slots[7] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_POP_0: frame->slots[0] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_1: frame->slots[1] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_2: frame->slots[2] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_3: frame->slots[3] = *(--vm.stackTop); break;
+            case OP_SET_LOCAL_POP_4: frame->slots[4] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_5: frame->slots[5] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_6: frame->slots[6] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_7: frame->slots[7] = *(--vm.stackTop); break;
             case OP_SET_LOCAL_POP: {
                 uint8_t slot = READ_BYTE();
                 frame->slots[slot] = *(--vm.stackTop);
@@ -118,8 +103,9 @@ InterpretResult run(void) {
                 vm.globalSlots[slot] = peek(0);
                 break;
             }
-            case OP_GET_GLOBAL: {
-                ObjString* name = READ_STRING();
+            case OP_GET_GLOBAL:
+            case OP_GET_GLOBAL_16: {
+                ObjString* name = (instruction == OP_GET_GLOBAL_16) ? READ_SHORT_STRING() : READ_STRING();
                 Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
                 if (g == &vm.globals && name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
                     Entry* entry = (Entry*)name->cachedGlobalEntry;
@@ -137,8 +123,9 @@ InterpretResult run(void) {
                 *vm.stackTop++ = entry->value;
                 break;
             }
-            case OP_DEFINE_GLOBAL: {
-                ObjString* name = READ_STRING();
+            case OP_DEFINE_GLOBAL:
+            case OP_DEFINE_GLOBAL_16: {
+                ObjString* name = (instruction == OP_DEFINE_GLOBAL_16) ? READ_SHORT_STRING() : READ_STRING();
                 Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
                 tableSet(g, name, peek(0));
                 vm.globalsVersion++;
@@ -146,8 +133,9 @@ InterpretResult run(void) {
                 pop();
                 break;
             }
-            case OP_SET_GLOBAL: {
-                ObjString* name = READ_STRING();
+            case OP_SET_GLOBAL:
+            case OP_SET_GLOBAL_16: {
+                ObjString* name = (instruction == OP_SET_GLOBAL_16) ? READ_SHORT_STRING() : READ_STRING();
                 Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
                 if (g == &vm.globals && name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
                     Entry* entry = (Entry*)name->cachedGlobalEntry;
@@ -584,8 +572,9 @@ InterpretResult run(void) {
                 if (!vmExecuteCallKw(READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
-            case OP_CLOSURE: {
-                ObjFunction* function = AS_FUNCTION(READ_CONSTANT());
+            case OP_CLOSURE:
+            case OP_CLOSURE_16: {
+                ObjFunction* function = AS_FUNCTION((instruction == OP_CLOSURE_16) ? READ_SHORT_CONSTANT() : READ_CONSTANT());
                 ObjClosure* closure = newClosure(function);
                 closure->module = frame->closure ? frame->closure->module : NULL;
                 push(OBJ_VAL(closure));
@@ -699,7 +688,8 @@ InterpretResult run(void) {
                 break;
 
             case OP_CLASS:
-                push(OBJ_VAL(newClass(READ_STRING())));
+            case OP_CLASS_16:
+                push(OBJ_VAL(newClass((instruction == OP_CLASS_16) ? READ_SHORT_STRING() : READ_STRING())));
                 break;
             case OP_INHERIT: {
                 Value superclass = peek(1);
@@ -714,16 +704,19 @@ InterpretResult run(void) {
                 break;
             }
             case OP_METHOD:
-                defineMethod(READ_STRING());
+            case OP_METHOD_16:
+                defineMethod((instruction == OP_METHOD_16) ? READ_SHORT_STRING() : READ_STRING());
                 break;
 
-            case OP_GET_PROPERTY: {
-                ObjString* name = READ_STRING();
+            case OP_GET_PROPERTY:
+            case OP_GET_PROPERTY_16: {
+                ObjString* name = (instruction == OP_GET_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteGetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
-            case OP_SET_PROPERTY: {
-                ObjString* name = READ_STRING();
+            case OP_SET_PROPERTY:
+            case OP_SET_PROPERTY_16: {
+                ObjString* name = (instruction == OP_SET_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteSetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -740,8 +733,9 @@ InterpretResult run(void) {
                 }
                 break;
             }
-            case OP_INVOKE: {
-                ObjString* method = READ_STRING();
+            case OP_INVOKE:
+            case OP_INVOKE_16: {
+                ObjString* method = (instruction == OP_INVOKE_16) ? READ_SHORT_STRING() : READ_STRING();
                 int argCount = READ_BYTE();
                 Value receiver = vm.stackTop[-argCount - 1];
                 if (IS_LIST(receiver) && argCount == 1 && method->length == 6 && memcmp(method->chars, "append", 6) == 0) {
@@ -918,8 +912,9 @@ InterpretResult run(void) {
                 if (!vmExecuteUnpack(count)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
-            case OP_CALL_METHOD: {
-                ObjString* name = READ_STRING();
+            case OP_CALL_METHOD:
+            case OP_CALL_METHOD_16: {
+                ObjString* name = (instruction == OP_CALL_METHOD_16) ? READ_SHORT_STRING() : READ_STRING();
                 int argCount = READ_BYTE();
                 if (!vmExecuteCallMethod(name, argCount)) {
                     if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
@@ -944,9 +939,10 @@ InterpretResult run(void) {
                 vmExecutePrint(count);
                 break;
             }
-            case OP_IMPORT: {
-                ObjString* name = READ_STRING();
-                ObjString* alias = READ_STRING();
+            case OP_IMPORT:
+            case OP_IMPORT_16: {
+                ObjString* name = (instruction == OP_IMPORT_16) ? READ_SHORT_STRING() : READ_STRING();
+                ObjString* alias = (instruction == OP_IMPORT_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteImport(name, alias)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }

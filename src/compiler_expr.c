@@ -660,27 +660,11 @@ void namedVariable(Token name, bool canAssign) {
         getOp = OP_GET_UPVALUE;
         setOp = OP_SET_UPVALUE;
     } else {
-        bool isExplicitGlobal = false;
-        for (int i = 0; i < current->explicitGlobalCount; i++) {
-            if (identifiersEqual(&name, &current->explicitGlobals[i])) {
-                isExplicitGlobal = true;
-                break;
-            }
-        }
-        if (canAssign && current->scopeDepth > 0 && !isExplicitGlobal &&
-            (check(TOKEN_EQUAL) || check(TOKEN_WALRUS))) {
-            addLocal(name);
-            markInitialized();
-            arg = current->localCount - 1;
-            getOp = OP_GET_LOCAL;
-            setOp = OP_SET_LOCAL;
-        } else {
-            arg = identifierConstant(&name);
-            getOp = OP_GET_GLOBAL;
-            getOp16 = OP_GET_GLOBAL_16;
-            setOp = OP_SET_GLOBAL;
-            setOp16 = OP_SET_GLOBAL_16;
-        }
+        arg = identifierConstant(&name);
+        getOp = OP_GET_GLOBAL;
+        getOp16 = OP_GET_GLOBAL_16;
+        setOp = OP_SET_GLOBAL;
+        setOp16 = OP_SET_GLOBAL_16;
     }
 
     if (canAssign && match(TOKEN_WALRUS)) {
