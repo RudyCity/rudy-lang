@@ -145,6 +145,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->hasLogicalOp = false;
     compiler->explicitGlobalCount = 0;
     compiler->explicitNonlocalCount = 0;
+    compiler->exprStartChunkOffset = 0;
     compiler->function = newFunction();
     current = compiler;
 

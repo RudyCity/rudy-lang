@@ -488,7 +488,7 @@ void listLiteral(bool canAssign) {
     int listSlot = current->localCount - 1;
 
     // 2. Evaluate sequence expression -> stored in hidden slot (seq)
-    expression();
+    parsePrecedence(PREC_OR);
     addLocal((Token){.start = "", .length = 0});
     markInitialized();
     int seqSlot = current->localCount - 1;
@@ -623,242 +623,6 @@ void listLiteral(bool canAssign) {
 
     // Result list is left on stack
     emitBytes(OP_GET_LOCAL, (uint8_t)listSlot);
-    endScope();
-}
-
-// Dict, Set, Dict Comprehension, and Set Comprehension
-void dictOrSetLiteral(bool canAssign) {
-    (void)canAssign;
-    if (check(TOKEN_RBRACE)) {
-        advance();
-        emitBytes(OP_BUILD_DICT, 0);
-        return;
-    }
-
-    Lexer savedLex = lexer;
-    Token savedCurr = parser.current;
-    Token savedPrev = parser.previous;
-
-    bool isComprehension = false;
-    bool hasColon = false;
-    int depth = 0;
-    Token tok;
-    while ((tok = scanToken()).type != TOKEN_EOF) {
-        if (tok.type == TOKEN_LBRACE) depth++;
-        else if (tok.type == TOKEN_RBRACE) {
-            if (depth == 0) break;
-            depth--;
-        } else if (tok.type == TOKEN_COLON && depth == 0) {
-            hasColon = true;
-        } else if (tok.type == TOKEN_FOR && depth == 0) {
-            isComprehension = true;
-            break;
-        }
-    }
-
-    lexer = savedLex;
-    parser.current = savedCurr;
-    parser.previous = savedPrev;
-
-    if (!isComprehension) {
-        if (hasColon) {
-            // Dict literal: {'k': v, ...}
-            int count = 0;
-            do {
-                if (check(TOKEN_RBRACE)) break;
-                expression(); // key
-                consume(TOKEN_COLON, "Expected ':' after dictionary key.");
-                expression(); // value
-                count++;
-            } while (match(TOKEN_COMMA));
-            consume(TOKEN_RBRACE, "Expected '}' after dictionary entries.");
-            emitBytes(OP_BUILD_DICT, (uint8_t)count);
-            return;
-        } else {
-            // Set literal: {1, 2, 3}
-            int count = 0;
-            do {
-                if (check(TOKEN_RBRACE)) break;
-                expression();
-                count++;
-            } while (match(TOKEN_COMMA));
-            consume(TOKEN_RBRACE, "Expected '}' after set elements.");
-            emitBytes(OP_BUILD_SET, (uint8_t)count);
-            return;
-        }
-    }
-
-    // Comprehension: Set comprehension {expr for ...} or Dict comprehension {k: v for ...}
-    const char* exprStart = parser.current.start;
-    while (!check(TOKEN_FOR) && !check(TOKEN_EOF)) {
-        advance();
-    }
-    const char* exprEnd = parser.previous.start + parser.previous.length;
-    int exprLen = (int)(exprEnd - exprStart);
-
-    consume(TOKEN_FOR, "Expected 'for' in comprehension.");
-
-    Token loopTargets[16];
-    int targetCount = 0;
-    do {
-        consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
-        loopTargets[targetCount++] = parser.previous;
-        if (targetCount >= 16) break;
-    } while (match(TOKEN_COMMA));
-
-    consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
-
-    beginScope();
-
-    if (hasColon) {
-        emitBytes(OP_BUILD_DICT, 0);
-    } else {
-        emitBytes(OP_BUILD_SET, 0);
-    }
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int collSlot = current->localCount - 1;
-
-    expression(); // sequence
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int seqSlot = current->localCount - 1;
-
-    emitConstant(INT_VAL(0)); // index = 0
-    addLocal((Token){.start = "", .length = 0});
-    markInitialized();
-    int idxSlot = current->localCount - 1;
-
-    int varSlots[16];
-    for (int i = 0; i < targetCount; i++) {
-        emitByte(OP_NONE);
-        addLocal(loopTargets[i]);
-        markInitialized();
-        varSlots[i] = current->localCount - 1;
-    }
-
-    const char* filterStart = NULL;
-    int filterLen = 0;
-    bool hasFilter = false;
-    if (match(TOKEN_IF)) {
-        filterStart = parser.current.start;
-        int filterDepth = 0;
-        while (!check(TOKEN_EOF)) {
-            if (check(TOKEN_LBRACE)) filterDepth++;
-            else if (check(TOKEN_RBRACE)) {
-                if (filterDepth == 0) break;
-                filterDepth--;
-            }
-            advance();
-        }
-        filterLen = (int)(parser.previous.start + parser.previous.length - filterStart);
-        hasFilter = (filterLen > 0);
-    }
-
-    consume(TOKEN_RBRACE, "Expected '}' after comprehension.");
-
-    int loopStart = currentChunk()->count;
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    Token lenTok = {.start = "len", .length = 3};
-    emitBytes(OP_CALL_METHOD, identifierConstant(&lenTok));
-    emitByte(0);
-    emitByte(OP_LESS);
-
-    int exitJump = emitJump(OP_JUMP_IF_FALSE);
-    emitByte(OP_POP);
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_GET_INDEX);
-    if (targetCount > 1) {
-        emitBytes(OP_UNPACK, (uint8_t)targetCount);
-        for (int i = 0; i < targetCount; i++) {
-            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
-            emitByte(OP_POP);
-        }
-    } else {
-        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
-        emitByte(OP_POP);
-    }
-
-    int filterJump = -1;
-    if (hasFilter) {
-        char* filterStr = ALLOCATE(char, filterLen + 1);
-        memcpy(filterStr, filterStart, filterLen);
-        filterStr[filterLen] = '\0';
-
-        Lexer filtLex = lexer;
-        Token filtPrev = parser.previous;
-        Token filtCurr = parser.current;
-
-        initLexer(filterStr);
-        parser.current = scanToken();
-        expression();
-
-        lexer = filtLex;
-        parser.previous = filtPrev;
-        parser.current = filtCurr;
-
-        FREE_ARRAY(char, filterStr, filterLen + 1);
-
-        filterJump = emitJump(OP_JUMP_IF_FALSE);
-        emitByte(OP_POP);
-    }
-
-    char* exprStr = ALLOCATE(char, exprLen + 1);
-    memcpy(exprStr, exprStart, exprLen);
-    exprStr[exprLen] = '\0';
-
-    Lexer innerLex = lexer;
-    Token innerPrev = parser.previous;
-    Token innerCurr = parser.current;
-
-    initLexer(exprStr);
-    parser.current = scanToken();
-
-    if (hasColon) {
-        emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
-        expression(); // key
-        consume(TOKEN_COLON, "Expected ':' in dict comprehension expression.");
-        expression(); // value
-        emitByte(OP_SET_INDEX);
-        emitByte(OP_POP);
-    } else {
-        emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
-        expression(); // element
-        Token addTok = {.start = "add", .length = 3};
-        emitBytes(OP_CALL_METHOD, identifierConstant(&addTok));
-        emitByte(1);
-        emitByte(OP_POP);
-    }
-
-    lexer = innerLex;
-    parser.previous = innerPrev;
-    parser.current = innerCurr;
-
-    FREE_ARRAY(char, exprStr, exprLen + 1);
-
-    if (filterJump != -1) {
-        int skipAppend = emitJump(OP_JUMP);
-        patchJump(filterJump);
-        emitByte(OP_POP);
-        patchJump(skipAppend);
-    }
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
-    emitConstant(INT_VAL(1));
-    emitByte(OP_ADD);
-    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
-    emitByte(OP_POP);
-
-    emitLoop(loopStart);
-
-    patchJump(exitJump);
-    emitByte(OP_POP);
-
-    emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
     endScope();
 }
 
@@ -1036,6 +800,42 @@ void or_(bool canAssign) {
 
     emitByte(OP_POP);
     parsePrecedence(PREC_OR);
+
+    patchJump(elseJump);
+}
+
+void conditional(bool canAssign) {
+    (void)canAssign;
+    int startIdx = current->exprStartChunkOffset;
+    int aLen = currentChunk()->count - startIdx;
+    if (aLen < 0) aLen = 0;
+
+    uint8_t* savedCode = (uint8_t*)malloc(aLen > 0 ? aLen : 1);
+    int* savedLines = (int*)malloc((aLen > 0 ? aLen : 1) * sizeof(int));
+    if (aLen > 0) {
+        memcpy(savedCode, currentChunk()->code + startIdx, aLen);
+        memcpy(savedLines, currentChunk()->lines + startIdx, aLen * sizeof(int));
+        currentChunk()->count = startIdx;
+    }
+
+    parsePrecedence(PREC_CONDITIONAL + 1);
+
+    int thenJump = emitJump(OP_POP_JUMP_IF_FALSE);
+
+    for (int i = 0; i < aLen; i++) {
+        emitByte(savedCode[i]);
+        currentChunk()->lines[currentChunk()->count - 1] = savedLines[i];
+    }
+    free(savedCode);
+    free(savedLines);
+
+    int elseJump = emitJump(OP_JUMP);
+
+    patchJump(thenJump);
+
+    consume(TOKEN_ELSE, "Expected 'else' after conditional expression.");
+
+    parsePrecedence(PREC_CONDITIONAL);
 
     patchJump(elseJump);
 }

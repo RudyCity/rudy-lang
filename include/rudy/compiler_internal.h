@@ -24,6 +24,7 @@ typedef struct {
 typedef enum {
     PREC_NONE,
     PREC_ASSIGNMENT, // = += -= *= /= //= %= &= |= ^= <<= >>= :=
+    PREC_CONDITIONAL, // a if cond else b
     PREC_OR,         // or
     PREC_AND,        // and
     PREC_NOT,        // not
@@ -101,6 +102,8 @@ typedef struct Compiler {
     int explicitGlobalCount;
     Token explicitNonlocals[64];
     int explicitNonlocalCount;
+
+    int exprStartChunkOffset;
 } Compiler;
 
 extern Parser parser;
@@ -163,6 +166,7 @@ void string(bool canAssign);
 void fstring(bool canAssign);
 void and_(bool canAssign);
 void or_(bool canAssign);
+void conditional(bool canAssign);
 void nullCoalesce(bool canAssign);
 void pipeOp(bool canAssign);
 void awaitExpression(bool canAssign);

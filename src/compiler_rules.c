@@ -69,7 +69,7 @@ ParseRule rules[] = {
     [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_FROM]          = {NULL,     NULL,   PREC_NONE},
     [TOKEN_GLOBAL]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
+    [TOKEN_IF]            = {NULL,     conditional, PREC_CONDITIONAL},
     [TOKEN_IMPORT]        = {NULL,     NULL,   PREC_NONE},
     [TOKEN_IN]            = {NULL,     binary, PREC_COMPARISON},
     [TOKEN_IS]            = {NULL,     binary, PREC_EQUALITY},
@@ -108,10 +108,14 @@ ParseRule* getRule(TokenType type) {
 }
 
 void parsePrecedence(Precedence precedence) {
+    int savedExprStart = current->exprStartChunkOffset;
+    current->exprStartChunkOffset = currentChunk()->count;
+
     advance();
     ParseFn prefixRule = getRule(parser.previous.type)->prefix;
     if (prefixRule == NULL) {
         error("Expected expression.");
+        current->exprStartChunkOffset = savedExprStart;
         return;
     }
 
@@ -123,6 +127,7 @@ void parsePrecedence(Precedence precedence) {
         ParseFn infixRule = getRule(parser.previous.type)->infix;
         if (infixRule == NULL) {
             error("Expected expression.");
+            current->exprStartChunkOffset = savedExprStart;
             return;
         }
         infixRule(canAssign);
@@ -131,6 +136,8 @@ void parsePrecedence(Precedence precedence) {
     if (canAssign && (match(TOKEN_EQUAL) || match(TOKEN_PLUS_EQUAL) || match(TOKEN_MINUS_EQUAL))) {
         error("Invalid assignment target.");
     }
+
+    current->exprStartChunkOffset = savedExprStart;
 }
 
 void expression(void) {

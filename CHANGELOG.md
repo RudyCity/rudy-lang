@@ -5,6 +5,17 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.81.0] - 2026-09-03
+
+### Added
+- **Python Ternary Conditional Expression (`x if cond else y`)**:
+  - Implemented expression-level conditional evaluation with full short-circuiting semantics.
+  - Supports chained/nested conditionals (`a if c1 else b if c2 else d`), parenthesized grouping, arithmetic combinations, list literals, and function argument positions.
+  - True branch and false branch are strictly evaluated on-demand without evaluating inactive side-effects or errors.
+- **Enhanced Class Method Default Arguments & Keyword Dispatch**:
+  - Bound method receiver (`self`) is preserved cleanly in slot 0 during keyword arguments and varargs method invocation (`opt.step(eps=1e-5)`).
+  - Cleaned parameter mapping to prevent implicit `self` offset drifting when matching keyword arguments against parameter names.
+
 ## [7.80.0] - 2026-09-03
 
 ### Added

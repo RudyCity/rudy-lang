@@ -729,7 +729,15 @@ void testPythonAdvancedFeatures(void) {
         "        return lr + eps\n"
         "opt = Optimizer('AdamW')\n"
         "print('Method default args:', opt.step() == 0.010001)\n"
-        "print('Method kwarg override:', opt.step(eps=0.00001) == 0.01001)\n";
+        "print('Method kwarg override:', opt.step(eps=0.00001) == 0.01001)\n"
+        "\n"
+        "# 7. Ternary conditional expressions (x if cond else y)\n"
+        "cond_val = 15\n"
+        "cond_res = 'high' if cond_val > 20 else 'medium' if cond_val > 10 else 'low'\n"
+        "print('Ternary chained:', cond_res == 'medium')\n"
+        "short_circ_true = 'ok' if True else 1 / 0\n"
+        "short_circ_false = 1 / 0 if False else 'also_ok'\n"
+        "print('Ternary short circuit:', short_circ_true == 'ok' and short_circ_false == 'also_ok')\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
