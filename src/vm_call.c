@@ -336,6 +336,11 @@ bool vmExecuteCallVarargs(int posArgCount) {
     }
     int totalArgs = posArgCount + list->items.count;
     Value callee = vm.stackTop[-totalArgs - 1];
+    if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_BOUND_METHOD) {
+        ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
+        vm.stackTop[-totalArgs - 1] = bound->receiver;
+        return vmCall(bound->method, totalArgs);
+    }
     return callValue(callee, totalArgs);
 }
 
@@ -347,22 +352,31 @@ bool vmExecuteCallKw(int posArgCount) {
     }
     ObjDict* kwDict = AS_DICT(kwVal);
     Value callee = vm.stackTop[-posArgCount - 1];
-    if (!IS_OBJ(callee) || OBJ_TYPE(callee) != OBJ_CLOSURE) {
-        if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_NATIVE) {
-            for (int i = 0; i < kwDict->capacity; i++) {
-                DictEntry* entry = &kwDict->entries[i];
-                if (!entry->isOccupied) continue;
-                push(entry->value);
-                posArgCount++;
-            }
-            return callValue(callee, posArgCount);
+    bool isBoundMethod = false;
+    Value boundReceiver = NONE_VAL;
+    ObjClosure* closure = NULL;
+
+    if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_BOUND_METHOD) {
+        ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
+        closure = bound->method;
+        isBoundMethod = true;
+        boundReceiver = bound->receiver;
+    } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
+        closure = AS_CLOSURE(callee);
+    } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_NATIVE) {
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied) continue;
+            push(entry->value);
+            posArgCount++;
         }
+        return callValue(callee, posArgCount);
+    } else {
         runtimeError("Callee does not support keyword arguments.");
         return false;
     }
-    ObjClosure* closure = AS_CLOSURE(callee);
-    ObjFunction* fn = closure->function;
 
+    ObjFunction* fn = closure->function;
     int extraVarCount = (fn->hasVarargs ? 1 : 0) + (fn->hasKwargs ? 1 : 0);
     int fixedPosCount = fn->arity - extraVarCount;
 
@@ -442,11 +456,13 @@ bool vmExecuteCallKw(int posArgCount) {
     }
 
     // Replace stack arguments
+    if (isBoundMethod) {
+        vm.stackTop[-posArgCount - 1] = boundReceiver;
+    }
     vm.stackTop -= posArgCount;
     for (int i = 0; i < fn->arity; i++) {
         push(slots[i]);
     }
-
     return vmCall(closure, fn->arity);
 }
 
@@ -460,6 +476,8 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
             runtimeError("Module '%s' has no function '%s'.", mod->name->chars, method->chars);
             return false;
         }
+        vm.stackTop[-argCount - 2] = fnVal;
+        return vmExecuteCallKw(argCount);
     } else if (IS_INSTANCE(receiver)) {
         ObjInstance* inst = AS_INSTANCE(receiver);
         if (!tableGet(&inst->fields, method, &fnVal)) {
@@ -468,19 +486,25 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
                 return false;
             }
         }
+        if (IS_CLOSURE(fnVal)) {
+            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(fnVal));
+            vm.stackTop[-argCount - 2] = OBJ_VAL(bound);
+            return vmExecuteCallKw(argCount);
+        }
+        vm.stackTop[-argCount - 2] = fnVal;
+        return vmExecuteCallKw(argCount);
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         if (!tableGet(&klass->methods, method, &fnVal)) {
             runtimeError("Undefined method '%s'.", method->chars);
             return false;
         }
+        vm.stackTop[-argCount - 2] = fnVal;
+        return vmExecuteCallKw(argCount);
     } else {
         runtimeError("Cannot invoke keyword method on this type.");
         return false;
     }
-
-    vm.stackTop[-argCount - 2] = fnVal;
-    return vmExecuteCallKw(argCount);
 }
 
 bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
@@ -493,6 +517,8 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
             runtimeError("Module '%s' has no function '%s'.", mod->name->chars, method->chars);
             return false;
         }
+        vm.stackTop[-argCount - 2] = fnVal;
+        return vmExecuteCallVarargs(argCount);
     } else if (IS_INSTANCE(receiver)) {
         ObjInstance* inst = AS_INSTANCE(receiver);
         if (!tableGet(&inst->fields, method, &fnVal)) {
@@ -501,18 +527,24 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
                 return false;
             }
         }
+        if (IS_CLOSURE(fnVal)) {
+            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(fnVal));
+            vm.stackTop[-argCount - 2] = OBJ_VAL(bound);
+            return vmExecuteCallVarargs(argCount);
+        }
+        vm.stackTop[-argCount - 2] = fnVal;
+        return vmExecuteCallVarargs(argCount);
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         if (!tableGet(&klass->methods, method, &fnVal)) {
             runtimeError("Undefined method '%s'.", method->chars);
             return false;
         }
+        vm.stackTop[-argCount - 2] = fnVal;
+        return vmExecuteCallVarargs(argCount);
     } else {
         runtimeError("Cannot invoke varargs method on this type.");
         return false;
     }
-
-    vm.stackTop[-argCount - 2] = fnVal;
-    return vmExecuteCallVarargs(argCount);
 }
 

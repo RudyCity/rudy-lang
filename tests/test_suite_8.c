@@ -719,7 +719,17 @@ void testPythonAdvancedFeatures(void) {
         "    async for x in [10, 20, 30]:\n"
         "        total = total + x\n"
         "    return total\n"
-        "print('Async for:', asyncio.run(test_async_for()) == 60)\n";
+        "print('Async for:', asyncio.run(test_async_for()) == 60)\n"
+        "\n"
+        "# 6. Class method default arguments & kwargs override\n"
+        "class Optimizer:\n"
+        "    def __init__(self, name):\n"
+        "        self.name = name\n"
+        "    def step(self, lr=0.01, eps=0.000001):\n"
+        "        return lr + eps\n"
+        "opt = Optimizer('AdamW')\n"
+        "print('Method default args:', opt.step() == 0.010001)\n"
+        "print('Method kwarg override:', opt.step(eps=0.00001) == 0.01001)\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

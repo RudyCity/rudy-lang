@@ -47,10 +47,6 @@ void function(FunctionType type) {
 
             if (isFirst && (type == TYPE_METHOD || type == TYPE_INITIALIZER)) {
                 current->locals[0].name = paramName;
-                if (current->function->paramNameCount < 16) {
-                    current->function->paramNames[current->function->paramNameCount++] =
-                        copyString(paramName.start, paramName.length);
-                }
                 isFirst = false;
                 continue;
             }
