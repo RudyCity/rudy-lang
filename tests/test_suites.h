@@ -175,5 +175,6 @@ void testEnterpriseCacheAndRedlock(void);
 void testAdvancedWebFrameworkSuite(void);
 void testHonoExpressParitySuite(void);
 void testLlamaCppIntegration(void);
+void testPythonSyntaxParity(void);
 
 #endif // RUDY_TEST_SUITES_H

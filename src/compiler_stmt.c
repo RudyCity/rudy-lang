@@ -21,13 +21,21 @@ static void expressionStatement(void) {
 }
 
 static void forStatement(void) {
-    consume(TOKEN_IDENTIFIER, "Expected loop variable name after 'for'.");
-    Token varName = parser.previous;
+    bool isParen = match(TOKEN_LPAREN);
+    Token targets[16];
+    int targetCount = 0;
+    do {
+        consume(TOKEN_IDENTIFIER, "Expected loop variable name after 'for'.");
+        targets[targetCount++] = parser.previous;
+        if (targetCount >= 16) break;
+    } while (match(TOKEN_COMMA));
+    if (isParen) consume(TOKEN_RPAREN, "Expected ')' after targets.");
 
+    Token varName = targets[0];
     consume(TOKEN_IN, "Expected 'in' after for loop variable.");
 
-    // Fast-path: optimize `for var in range(...)` into pure in-place numeric loop without allocating list
-    if (check(TOKEN_IDENTIFIER) && parser.current.length == 5 &&
+    // Fast-path: optimize `for var in range(...)` when single variable
+    if (targetCount == 1 && check(TOKEN_IDENTIFIER) && parser.current.length == 5 &&
         memcmp(parser.current.start, "range", 5) == 0) {
         advance(); // consume 'range'
         consume(TOKEN_LPAREN, "Expected '(' after 'range'.");
@@ -146,6 +154,13 @@ static void forStatement(void) {
             emitByte(OP_POP);
         }
 
+        if (match(TOKEN_ELSE)) {
+            consume(TOKEN_COLON, "Expected ':' after 'else'.");
+            beginScope();
+            block();
+            endScope();
+        }
+
         for (int i = 0; i < loop.breakCount; i++) {
             patchJump(loop.breakJumps[i]);
         }
@@ -171,14 +186,16 @@ static void forStatement(void) {
     markInitialized();
     int idxSlot = current->localCount - 1;
 
-    // 3. User loop variable = None
-    emitByte(OP_NONE);
-    addLocal(varName);
-    markInitialized();
-    int varSlot = current->localCount - 1;
+    // 3. User loop variables = None
+    int varSlots[16];
+    for (int i = 0; i < targetCount; i++) {
+        emitByte(OP_NONE);
+        addLocal(targets[i]);
+        markInitialized();
+        varSlots[i] = current->localCount - 1;
+    }
 
-    // M2/P1 fix: cache len(seq) ONCE before the loop starts, not on every iteration.
-    // Emit: hidden_len = len(seq)
+    // Cache len(seq) ONCE before the loop starts
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     Token lenTokPre = {.start = "len", .length = 3, .line = varName.line, .column = varName.column};
     uint8_t lenMethodPre = identifierConstant(&lenTokPre);
@@ -200,7 +217,7 @@ static void forStatement(void) {
     loop.enclosing = current->currentLoop;
     current->currentLoop = &loop;
 
-    // Check condition: idx < cached_len  (no method call here)
+    // Check condition: idx < cached_len
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)lenSlot);
     emitByte(OP_LESS);
@@ -208,12 +225,20 @@ static void forStatement(void) {
     int exitJump = emitJump(OP_JUMP_IF_FALSE);
     emitByte(OP_POP);
 
-    // Get seq[idx] and assign to var
+    // Get seq[idx] and assign to loop variables
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitByte(OP_GET_INDEX);
-    emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
-    emitByte(OP_POP);
+    if (targetCount > 1) {
+        emitBytes(OP_UNPACK, (uint8_t)targetCount);
+        for (int i = 0; i < targetCount; i++) {
+            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
+            emitByte(OP_POP);
+        }
+    } else {
+        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
+        emitByte(OP_POP);
+    }
 
     // Execute body
     beginScope();
@@ -225,7 +250,7 @@ static void forStatement(void) {
         patchJump(loop.continueJumps[i]);
     }
 
-    // Increment index: idx += 1 (fast in-place local increment)
+    // Increment index: idx += 1
     emitBytes(OP_INCR_LOCAL, (uint8_t)idxSlot);
 
     emitLoop(loop.start);
@@ -233,7 +258,15 @@ static void forStatement(void) {
     patchJump(exitJump);
     emitByte(OP_POP);
 
-    // Patch breaks
+    // Check for optional 'else:' block
+    if (match(TOKEN_ELSE)) {
+        consume(TOKEN_COLON, "Expected ':' after 'else'.");
+        beginScope();
+        block();
+        endScope();
+    }
+
+    // Patch breaks (break skips else)
     for (int i = 0; i < loop.breakCount; i++) {
         patchJump(loop.breakJumps[i]);
     }
@@ -346,6 +379,14 @@ static void whileStatement(void) {
     patchJump(exitJump);
     emitByte(OP_POP);
 
+    // Check for optional 'else:' block
+    if (match(TOKEN_ELSE)) {
+        consume(TOKEN_COLON, "Expected ':' after 'else'.");
+        beginScope();
+        block();
+        endScope();
+    }
+
     for (int i = 0; i < loop.breakCount; i++) {
         patchJump(loop.breakJumps[i]);
     }
@@ -385,7 +426,9 @@ static void tryStatement(void) {
     // Note: type_const_idx is at tryJump + 2 (the 4th byte of OP_TRY)
 
     // Except block
+    bool hasExcept = false;
     if (match(TOKEN_EXCEPT)) {
+        hasExcept = true;
         beginScope();
 
         // M5: Parse optional exception type name, then optional 'as var'
@@ -435,7 +478,24 @@ static void tryStatement(void) {
         endScope();
     }
 
-    patchJump(successJump);
+    if (match(TOKEN_ELSE)) {
+        int exceptSkipElse = -1;
+        if (hasExcept) {
+            exceptSkipElse = emitJump(OP_JUMP);
+        }
+        patchJump(successJump);
+
+        consume(TOKEN_COLON, "Expected ':' after 'else'.");
+        beginScope();
+        block();
+        endScope();
+
+        if (exceptSkipElse != -1) {
+            patchJump(exceptSkipElse);
+        }
+    } else {
+        patchJump(successJump);
+    }
 
     // Optional finally block
     if (match(TOKEN_FINALLY)) {
@@ -599,55 +659,6 @@ static void yieldStatement(void) {
     }
 }
 
-static void matchStatement(void) {
-    consume(TOKEN_MATCH, "Expected 'match'.");
-    expression(); // Target value on stack
-    consume(TOKEN_COLON, "Expected ':' after match expression.");
-    if (match(TOKEN_NEWLINE)) {}
-    consume(TOKEN_INDENT, "Expected indented block after match statement.");
-
-    int exitJumps[128];
-    int exitCount = 0;
-
-    while (match(TOKEN_CASE)) {
-        if (check(TOKEN_IDENTIFIER) && parser.current.length == 1 && parser.current.start[0] == '_') {
-            advance();
-            consume(TOKEN_COLON, "Expected ':' after '_'.");
-            beginScope();
-            block();
-            endScope();
-            exitJumps[exitCount++] = emitJump(OP_JUMP);
-        } else {
-            emitByte(OP_DUP); // Duplicate match target
-            expression();     // Pattern
-            emitByte(OP_EQUAL);
-
-            int nextCaseJump = emitJump(OP_JUMP_IF_FALSE);
-            emitByte(OP_POP); // Pop true condition
-
-            consume(TOKEN_COLON, "Expected ':' after case pattern.");
-            beginScope();
-            block();
-            endScope();
-
-            exitJumps[exitCount++] = emitJump(OP_JUMP);
-
-            patchJump(nextCaseJump);
-            emitByte(OP_POP); // Pop false condition
-        }
-
-        while (match(TOKEN_NEWLINE));
-    }
-
-    consume(TOKEN_DEDENT, "Expected unindent after match block.");
-
-    for (int i = 0; i < exitCount; i++) {
-        patchJump(exitJumps[i]);
-    }
-
-    emitByte(OP_POP); // Pop target value
-}
-
 void synchronize(void) {
     parser.panicMode = false;
 
@@ -671,72 +682,6 @@ void synchronize(void) {
 
         advance();
     }
-}
-
-static void withStatement(void) {
-    beginScope();
-
-    // 1. Evaluate context manager expression
-    expression();
-    Token hiddenCtx = {.start = "", .length = 0};
-    addLocal(hiddenCtx);
-    markInitialized();
-    int ctxSlot = current->localCount - 1;
-
-    // 2. Call ctx.__enter__()
-    emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
-    Token enterTok = {.start = "__enter__", .length = 9};
-    uint8_t enterMethod = identifierConstant(&enterTok);
-    emitBytes(OP_INVOKE, enterMethod);
-    emitByte(0);
-
-    // 3. Optional 'as var'
-    if (match(TOKEN_AS)) {
-        consume(TOKEN_IDENTIFIER, "Expected variable name after 'as'.");
-        addLocal(parser.previous);
-        markInitialized();
-    } else {
-        emitByte(OP_POP);
-    }
-
-    consume(TOKEN_COLON, "Expected ':' after with statement.");
-
-    // 4. Try block — OP_TRY now has 4 bytes: [opcode][offset_hi][offset_lo][type_idx]
-    // type_idx = 0xFF means catch-all (no type filter)
-    emitByte(OP_TRY);
-    emitByte(0xff); // offset hi (patched later)
-    emitByte(0xff); // offset lo (patched later)
-    emitByte(0xff); // type_const_idx = 0xFF (catch-all for with-statement)
-    int tryJump = currentChunk()->count - 3; // points to offset hi byte
-
-    beginScope();
-    block();
-    endScope();
-
-    // 5. Normal completion
-    emitByte(OP_POP_TRY);
-    emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
-    Token exitTok = {.start = "__exit__", .length = 8};
-    uint8_t exitMethod = identifierConstant(&exitTok);
-    emitBytes(OP_INVOKE, exitMethod);
-    emitByte(0);
-    emitByte(OP_POP);
-
-    int normalDoneJump = emitJump(OP_JUMP);
-
-    // 6. Exception catch
-    int catchJump = currentChunk()->count - tryJump - 3;
-    if (catchJump > UINT16_MAX) error("Too much code to jump over.");
-    currentChunk()->code[tryJump] = (catchJump >> 8) & 0xff;
-    currentChunk()->code[tryJump + 1] = catchJump & 0xff;
-    emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
-    emitBytes(OP_INVOKE, exitMethod);
-    emitByte(0);
-    emitByte(OP_POP);
-    emitByte(OP_RAISE);
-
-    patchJump(normalDoneJump);
-    endScope();
 }
 
 static bool isMultiAssignment(void) {
@@ -813,6 +758,78 @@ static void multiAssignment(void) {
     }
 }
 
+static void assertStatement(void) {
+    expression();
+    int passJump = emitJump(OP_JUMP_IF_TRUE);
+    emitByte(OP_POP);
+
+    emitConstant(OBJ_VAL(copyString("AssertionError: ", 16)));
+    if (match(TOKEN_COMMA)) {
+        Token strTok = {.start = "str", .length = 3};
+        emitBytes(OP_GET_GLOBAL, identifierConstant(&strTok));
+        expression();
+        emitBytes(OP_CALL, 1);
+        emitByte(OP_ADD);
+    } else {
+        emitConstant(OBJ_VAL(copyString("Assertion failed", 16)));
+        emitByte(OP_ADD);
+    }
+    emitByte(OP_RAISE);
+
+    patchJump(passJump);
+    emitByte(OP_POP);
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
+static void delStatement(void) {
+    consume(TOKEN_IDENTIFIER, "Expected target after 'del'.");
+    Token varName = parser.previous;
+
+    if (match(TOKEN_LBRACKET)) {
+        namedVariable(varName, false);
+        expression();
+        consume(TOKEN_RBRACKET, "Expected ']' after index in del.");
+        emitByte(OP_DELETE_INDEX);
+    } else if (match(TOKEN_DOT)) {
+        namedVariable(varName, false);
+        consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
+        uint8_t prop = identifierConstant(&parser.previous);
+        emitBytes(OP_DELETE_PROPERTY, prop);
+    } else {
+        emitByte(OP_NONE);
+        uint8_t varArg = 0;
+        bool isLocal = false;
+        parseVariable(&varName, &varArg, &isLocal);
+        if (isLocal) {
+            emitBytes(OP_SET_LOCAL, varArg);
+        } else {
+            emitBytes(OP_SET_GLOBAL, varArg);
+        }
+        emitByte(OP_POP);
+    }
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
+static void globalStatement(void) {
+    do {
+        consume(TOKEN_IDENTIFIER, "Expected variable name after 'global'.");
+        Token varName = parser.previous;
+        if (current->explicitGlobalCount < 64) {
+            current->explicitGlobals[current->explicitGlobalCount++] = varName;
+        }
+    } while (match(TOKEN_COMMA));
+
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        match(TOKEN_NEWLINE);
+    }
+}
+
 void statement(void) {
     if (match(TOKEN_NEWLINE)) {
         return;
@@ -844,6 +861,12 @@ void statement(void) {
         } else {
             emitBytes(OP_DEFINE_GLOBAL, global);
         }
+    } else if (match(TOKEN_ASSERT)) {
+        assertStatement();
+    } else if (match(TOKEN_DEL)) {
+        delStatement();
+    } else if (match(TOKEN_GLOBAL)) {
+        globalStatement();
     } else if (match(TOKEN_WITH)) {
         withStatement();
     } else if (isMultiAssignment()) {

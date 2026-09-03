@@ -42,6 +42,37 @@ void function(FunctionType type) {
             }
             isFirst = false;
 
+            // Optional default value: = 10, = "abc", = True, = None
+            if (match(TOKEN_EQUAL)) {
+                Value defaultVal = NONE_VAL;
+                bool isNeg = false;
+                if (match(TOKEN_MINUS)) isNeg = true;
+                if (match(TOKEN_INT)) {
+                    int64_t val = (int64_t)strtoll(parser.previous.start, NULL, 0);
+                    if (isNeg) val = -val;
+                    defaultVal = INT_VAL(val);
+                } else if (match(TOKEN_FLOAT)) {
+                    double val = strtod(parser.previous.start, NULL);
+                    if (isNeg) val = -val;
+                    defaultVal = FLOAT_VAL(val);
+                } else if (match(TOKEN_STRING)) {
+                    const char* s = parser.previous.start + 1;
+                    int len = parser.previous.length - 2;
+                    defaultVal = OBJ_VAL(copyString(s, len));
+                } else if (match(TOKEN_TRUE)) {
+                    defaultVal = BOOL_VAL(true);
+                } else if (match(TOKEN_FALSE)) {
+                    defaultVal = BOOL_VAL(false);
+                } else if (match(TOKEN_NONE)) {
+                    defaultVal = NONE_VAL;
+                } else {
+                    errorAtCurrent("Only literals supported as default parameter values.");
+                }
+                if (current->function->defaultCount < 16) {
+                    current->function->defaults[current->function->defaultCount++] = defaultVal;
+                }
+            }
+
             current->function->arity++;
             if (current->function->arity > 255) {
                 errorAtCurrent("Can't have more than 255 parameters.");
@@ -51,6 +82,7 @@ void function(FunctionType type) {
         } while (match(TOKEN_COMMA));
     }
     consume(TOKEN_RPAREN, "Expected ')' after parameters.");
+    current->function->minArity = current->function->arity - current->function->defaultCount;
 
     // Optional return type annotation: -> int or -> list[str]
     if (match(TOKEN_ARROW)) {

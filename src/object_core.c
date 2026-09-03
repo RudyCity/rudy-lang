@@ -399,6 +399,11 @@ bool dictDelete(ObjDict* dict, Value key) {
 ObjFunction* newFunction(void) {
     ObjFunction* function = ALLOCATE_OBJ(ObjFunction, OBJ_FUNCTION);
     function->arity = 0;
+    function->minArity = 0;
+    function->defaultCount = 0;
+    for (int i = 0; i < 16; i++) {
+        function->defaults[i] = NONE_VAL;
+    }
     function->upvalueCount = 0;
     function->name = NULL;
     function->isGenerator = false;

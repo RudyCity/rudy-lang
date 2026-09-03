@@ -370,3 +370,145 @@ bool vmExecuteMatmul(void) {
     }
     return true;
 }
+
+bool vmExecuteFloorDivide(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        int64_t bv = AS_INT(b);
+        if (bv == 0) { runtimeError("ZeroDivisionError: floor division by zero"); return false; }
+        int64_t av = AS_INT(a);
+        int64_t res = av / bv;
+        int64_t rem = av % bv;
+        if ((av ^ bv) < 0 && rem != 0) res--;
+        push(INT_VAL(res));
+    } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+        double bv = AS_NUMBER(b);
+        if (bv == 0) { runtimeError("ZeroDivisionError: floor division by zero"); return false; }
+        push(FLOAT_VAL(floor(AS_NUMBER(a) / bv)));
+    } else {
+        runtimeError("Operands must be numbers for //.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteBitAnd(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(INT_VAL(AS_INT(a) & AS_INT(b)));
+    } else if (IS_DICT(a) && IS_DICT(b)) {
+        ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < da->capacity; i++) {
+            if (da->entries[i].isOccupied && !da->entries[i].isTombstone) {
+                Value dummy;
+                if (dictGet(db, da->entries[i].key, &dummy)) {
+                    dictSet(res, da->entries[i].key, BOOL_VAL(true));
+                }
+            }
+        }
+        pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
+    } else {
+        runtimeError("Operands must be integers or sets for &.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteBitOr(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(INT_VAL(AS_INT(a) | AS_INT(b)));
+    } else if (IS_DICT(a) && IS_DICT(b)) {
+        ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < da->capacity; i++) {
+            if (da->entries[i].isOccupied && !da->entries[i].isTombstone)
+                dictSet(res, da->entries[i].key, BOOL_VAL(true));
+        }
+        for (int i = 0; i < db->capacity; i++) {
+            if (db->entries[i].isOccupied && !db->entries[i].isTombstone)
+                dictSet(res, db->entries[i].key, BOOL_VAL(true));
+        }
+        pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
+    } else {
+        runtimeError("Operands must be integers or sets for |.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteBitXor(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        push(INT_VAL(AS_INT(a) ^ AS_INT(b)));
+    } else if (IS_DICT(a) && IS_DICT(b)) {
+        ObjDict* da = AS_DICT(a); ObjDict* db = AS_DICT(b);
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < da->capacity; i++) {
+            if (da->entries[i].isOccupied && !da->entries[i].isTombstone) {
+                Value dummy;
+                if (!dictGet(db, da->entries[i].key, &dummy))
+                    dictSet(res, da->entries[i].key, BOOL_VAL(true));
+            }
+        }
+        for (int i = 0; i < db->capacity; i++) {
+            if (db->entries[i].isOccupied && !db->entries[i].isTombstone) {
+                Value dummy;
+                if (!dictGet(da, db->entries[i].key, &dummy))
+                    dictSet(res, db->entries[i].key, BOOL_VAL(true));
+            }
+        }
+        pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
+    } else {
+        runtimeError("Operands must be integers or sets for ^.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteBitNot(void) {
+    Value a = pop();
+    if (IS_INT(a)) {
+        push(INT_VAL(~AS_INT(a)));
+    } else {
+        runtimeError("Operand must be an integer for ~.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteShiftLeft(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        int64_t shift = AS_INT(b);
+        if (shift < 0) { runtimeError("Negative shift count."); return false; }
+        push(INT_VAL(AS_INT(a) << shift));
+    } else {
+        runtimeError("Operands must be integers for <<.");
+        return false;
+    }
+    return true;
+}
+
+bool vmExecuteShiftRight(void) {
+    Value b = pop();
+    Value a = pop();
+    if (IS_INT(a) && IS_INT(b)) {
+        int64_t shift = AS_INT(b);
+        if (shift < 0) { runtimeError("Negative shift count."); return false; }
+        push(INT_VAL(AS_INT(a) >> shift));
+    } else {
+        runtimeError("Operands must be integers for >>.");
+        return false;
+    }
+    return true;
+}

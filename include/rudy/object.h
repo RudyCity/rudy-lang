@@ -86,10 +86,13 @@ typedef struct {
 typedef struct {
     Obj obj;
     int arity;
+    int minArity;
     int upvalueCount;
     Chunk chunk;
     ObjString* name;
     bool isGenerator;
+    Value defaults[16];
+    int defaultCount;
 } ObjFunction;
 
 typedef struct ObjUpvalue {

@@ -20,14 +20,28 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_STAR: return "*";
         case TOKEN_SLASH: return "/";
         case TOKEN_PERCENT: return "%";
+        case TOKEN_STAR_EQUAL: return "*=";
+        case TOKEN_SLASH_EQUAL: return "/=";
+        case TOKEN_PERCENT_EQUAL: return "%=";
         case TOKEN_STAR_STAR: return "**";
+        case TOKEN_SLASH_SLASH: return "//";
+        case TOKEN_SLASH_SLASH_EQUAL: return "//=";
+        case TOKEN_AMP: return "&";
+        case TOKEN_AMP_EQUAL: return "&=";
+        case TOKEN_PIPE: return "|";
+        case TOKEN_PIPE_EQUAL: return "|=";
+        case TOKEN_CARET: return "^";
+        case TOKEN_CARET_EQUAL: return "^=";
+        case TOKEN_TILDE: return "~";
+        case TOKEN_LEFT_SHIFT: return "<<";
+        case TOKEN_LEFT_SHIFT_EQUAL: return "<<=";
+        case TOKEN_RIGHT_SHIFT: return ">>";
+        case TOKEN_RIGHT_SHIFT_EQUAL: return ">>=";
+        case TOKEN_WALRUS: return ":=";
         case TOKEN_AT: return "@";
         case TOKEN_EQUAL: return "=";
         case TOKEN_PLUS_EQUAL: return "+=";
         case TOKEN_MINUS_EQUAL: return "-=";
-        case TOKEN_STAR_EQUAL: return "*=";
-        case TOKEN_SLASH_EQUAL: return "/=";
-        case TOKEN_PERCENT_EQUAL: return "%=";
         case TOKEN_EQUAL_EQUAL: return "==";
         case TOKEN_BANG_EQUAL: return "!=";
         case TOKEN_LESS: return "<";
@@ -41,6 +55,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_FLOAT: return "float";
         case TOKEN_AND: return "and";
         case TOKEN_AS: return "as";
+        case TOKEN_ASSERT: return "assert";
         case TOKEN_ASYNC: return "async";
         case TOKEN_AWAIT: return "await";
         case TOKEN_BREAK: return "break";
@@ -48,6 +63,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_CLASS: return "class";
         case TOKEN_CONTINUE: return "continue";
         case TOKEN_DEF: return "def";
+        case TOKEN_DEL: return "del";
         case TOKEN_ELIF: return "elif";
         case TOKEN_ELSE: return "else";
         case TOKEN_ENUM: return "enum";
@@ -187,7 +203,11 @@ static TokenType identifierType(void) {
             if (lexer.current - lexer.start > 1) {
                 if (lexer.start[1] == 'n') return checkKeyword(2, 1, "d", TOKEN_AND);
                 if (lexer.start[1] == 's') {
-                    if (lexer.current - lexer.start > 2) return checkKeyword(2, 3, "ync", TOKEN_ASYNC);
+                    if (lexer.current - lexer.start > 2) {
+                        if (lexer.start[2] == 'y') return checkKeyword(3, 2, "nc", TOKEN_ASYNC);
+                        if (lexer.start[2] == 's') return checkKeyword(3, 3, "ert", TOKEN_ASSERT);
+                        break;
+                    }
                     return TOKEN_AS;
                 }
                 if (lexer.start[1] == 'w') return checkKeyword(2, 3, "ait", TOKEN_AWAIT);
@@ -201,7 +221,14 @@ static TokenType identifierType(void) {
                 if (lexer.start[1] == 'o') return checkKeyword(2, 6, "ntinue", TOKEN_CONTINUE);
             }
             break;
-        case 'd': return checkKeyword(1, 2, "ef", TOKEN_DEF);
+        case 'd':
+            if (lexer.current - lexer.start > 1 && lexer.start[1] == 'e') {
+                if (lexer.current - lexer.start == 3) {
+                    if (lexer.start[2] == 'f') return TOKEN_DEF;
+                    if (lexer.start[2] == 'l') return TOKEN_DEL;
+                }
+            }
+            break;
         case 'e':
             if (lexer.current - lexer.start > 1) {
                 switch (lexer.start[1]) {
@@ -648,7 +675,9 @@ Token scanToken(void) {
 
             case ',': return makeToken(TOKEN_COMMA);
             case '.': return makeToken(TOKEN_DOT);
-            case ':': return makeToken(TOKEN_COLON);
+            case ':':
+                if (match('=')) return makeToken(TOKEN_WALRUS);
+                return makeToken(TOKEN_COLON);
             case ';': return makeToken(TOKEN_SEMICOLON);
             case '@': return makeToken(TOKEN_AT);
 
@@ -661,9 +690,19 @@ Token scanToken(void) {
                 if (match('*')) return makeToken(TOKEN_STAR_STAR);
                 return makeToken(match('=') ? TOKEN_STAR_EQUAL : TOKEN_STAR);
             case '/':
+                if (match('/')) {
+                    return makeToken(match('=') ? TOKEN_SLASH_SLASH_EQUAL : TOKEN_SLASH_SLASH);
+                }
                 return makeToken(match('=') ? TOKEN_SLASH_EQUAL : TOKEN_SLASH);
             case '%':
                 return makeToken(match('=') ? TOKEN_PERCENT_EQUAL : TOKEN_PERCENT);
+
+            case '&':
+                return makeToken(match('=') ? TOKEN_AMP_EQUAL : TOKEN_AMP);
+            case '^':
+                return makeToken(match('=') ? TOKEN_CARET_EQUAL : TOKEN_CARET);
+            case '~':
+                return makeToken(TOKEN_TILDE);
 
             case '=':
                 return makeToken(match('=') ? TOKEN_EQUAL_EQUAL : TOKEN_EQUAL);
@@ -671,8 +710,10 @@ Token scanToken(void) {
                 if (match('=')) return makeToken(TOKEN_BANG_EQUAL);
                 return errorToken("Expected '!=' after '!'.");
             case '<':
+                if (match('<')) return makeToken(match('=') ? TOKEN_LEFT_SHIFT_EQUAL : TOKEN_LEFT_SHIFT);
                 return makeToken(match('=') ? TOKEN_LESS_EQUAL : TOKEN_LESS);
             case '>':
+                if (match('>')) return makeToken(match('=') ? TOKEN_RIGHT_SHIFT_EQUAL : TOKEN_RIGHT_SHIFT);
                 return makeToken(match('=') ? TOKEN_GREATER_EQUAL : TOKEN_GREATER);
 
             case '?':
@@ -682,7 +723,8 @@ Token scanToken(void) {
 
             case '|':
                 if (match('>')) return makeToken(TOKEN_PIPE_GREATER);
-                return errorToken("Unexpected '|' (expected '|>').");
+                if (match('=')) return makeToken(TOKEN_PIPE_EQUAL);
+                return makeToken(TOKEN_PIPE);
 
             case '"':
             case '\'':

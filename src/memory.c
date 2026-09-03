@@ -95,6 +95,9 @@ static void blackenObject(Obj* object) {
             ObjFunction* function = (ObjFunction*)object;
             markObject((Obj*)function->name);
             markArray(&function->chunk.constants);
+            for (int i = 0; i < function->defaultCount; i++) {
+                markValue(function->defaults[i]);
+            }
             break;
         }
         case OBJ_CLOSURE: {

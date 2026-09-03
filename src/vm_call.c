@@ -11,10 +11,23 @@ Value peek(int distance) {
 }
 
 bool vmCall(ObjClosure* closure, int argCount) {
-    if (argCount != closure->function->arity) {
-        runtimeError("Expected %d arguments but got %d.",
+    if (argCount < closure->function->minArity) {
+        runtimeError("Expected at least %d arguments but got %d.",
+                     closure->function->minArity, argCount);
+        return false;
+    }
+    if (argCount > closure->function->arity) {
+        runtimeError("Expected at most %d arguments but got %d.",
                      closure->function->arity, argCount);
         return false;
+    }
+    if (argCount < closure->function->arity) {
+        int missing = closure->function->arity - argCount;
+        int defaultStart = closure->function->defaultCount - missing;
+        for (int i = 0; i < missing; i++) {
+            push(closure->function->defaults[defaultStart + i]);
+        }
+        argCount = closure->function->arity;
     }
 
     if (closure->function->isGenerator) {

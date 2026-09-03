@@ -369,9 +369,16 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_SUBTRACT: return simpleInstruction("OP_SUBTRACT", offset);
         case OP_MULTIPLY: return simpleInstruction("OP_MULTIPLY", offset);
         case OP_DIVIDE: return simpleInstruction("OP_DIVIDE", offset);
+        case OP_FLOOR_DIVIDE: return simpleInstruction("OP_FLOOR_DIVIDE", offset);
         case OP_MODULO: return simpleInstruction("OP_MODULO", offset);
         case OP_POWER: return simpleInstruction("OP_POWER", offset);
         case OP_MATMUL: return simpleInstruction("OP_MATMUL", offset);
+        case OP_BIT_AND: return simpleInstruction("OP_BIT_AND", offset);
+        case OP_BIT_OR: return simpleInstruction("OP_BIT_OR", offset);
+        case OP_BIT_XOR: return simpleInstruction("OP_BIT_XOR", offset);
+        case OP_BIT_NOT: return simpleInstruction("OP_BIT_NOT", offset);
+        case OP_SHIFT_LEFT: return simpleInstruction("OP_SHIFT_LEFT", offset);
+        case OP_SHIFT_RIGHT: return simpleInstruction("OP_SHIFT_RIGHT", offset);
         case OP_NOT: return simpleInstruction("OP_NOT", offset);
         case OP_NEGATE: return simpleInstruction("OP_NEGATE", offset);
         case OP_JUMP: return jumpInstruction("OP_JUMP", 1, chunk, offset);
@@ -419,9 +426,11 @@ int disassembleInstruction(Chunk* chunk, int offset) {
             printf("%-16s %4d\n", "OP_BUILD_DICT", count);
             return offset + 3;
         }
+        case OP_BUILD_SET: return byteInstruction("OP_BUILD_SET", chunk, offset);
         case OP_GET_INDEX: return simpleInstruction("OP_GET_INDEX", offset);
         case OP_SET_INDEX: return simpleInstruction("OP_SET_INDEX", offset);
         case OP_SET_INDEX_POP: return simpleInstruction("OP_SET_INDEX_POP", offset);
+        case OP_DELETE_INDEX: return simpleInstruction("OP_DELETE_INDEX", offset);
         case OP_SLICE: return simpleInstruction("OP_SLICE", offset);
         case OP_UNPACK: return byteInstruction("OP_UNPACK", chunk, offset);
         case OP_CLASS: return constantInstruction("OP_CLASS", chunk, offset);
@@ -429,6 +438,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_METHOD: return constantInstruction("OP_METHOD", chunk, offset);
         case OP_GET_PROPERTY: return constantInstruction("OP_GET_PROPERTY", chunk, offset);
         case OP_SET_PROPERTY: return constantInstruction("OP_SET_PROPERTY", chunk, offset);
+        case OP_DELETE_PROPERTY: return constantInstruction("OP_DELETE_PROPERTY", chunk, offset);
         case OP_GET_SUPER: return constantInstruction("OP_GET_SUPER", chunk, offset);
         case OP_INVOKE: return invokeInstruction("OP_INVOKE", chunk, offset);
         case OP_SUPER_INVOKE: return invokeInstruction("OP_SUPER_INVOKE", chunk, offset);

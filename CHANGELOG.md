@@ -5,6 +5,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.78.0] - 2026-09-03
+
+### Added
+- **Comprehensive Python Syntax Parity Support**:
+  - **Floor Division**: Integer and floating-point floor division `//` with Python negative-infinity rounding semantics and augmented assignment `//=`.
+  - **Bitwise Operators**: Binary bitwise `&`, `|`, `^`, `<<`, `>>`, unary bitwise NOT `~`, and augmented assignments `&=`, `|=`, `^=`, `<<=`, `>>=`.
+  - **Walrus Operator**: Assignment expression `:=` for inline value binding in conditions and expressions.
+  - **Set Literals & Set Operations**: Native `{1, 2, 3}` set syntax with union (`|`), intersection (`&`), and symmetric difference (`^`).
+  - **Set & Dict Comprehensions**: Full comprehension expressions `{x for x in seq}` and `{k: v for k, v in seq}`.
+  - **Assert Statement**: `assert condition [, message]` raising `AssertionError` with detailed messages.
+  - **Del Statement**: `del container[key]`, `del list[index]`, and `del object.property` statement support.
+  - **Global Statement**: `global var1, var2` scoping directive routing writes directly to module globals from local scopes.
+  - **For Loop Tuple Unpacking**: `for a, b in items:` unpacking nested collections directly in iterator bindings.
+  - **Loop & Try Else Blocks**: Python-standard `else:` blocks on `for`, `while` (executed unless terminated by `break`), and `try` (executed when no exception occurs).
+  - **Function Parameter Default Values**: Default arguments `def fn(a, b=10):` populated automatically on calls.
+
+### Fixed
+- **Lexer Identifier Triage (`src/lexer.c`)**:
+  - Fixed keyword scanner so identifiers beginning with `as` (e.g. `astar_path`, `asset`, `assign`) are correctly lexed as `TOKEN_IDENTIFIER` instead of `TOKEN_AS`.
+
 ## [7.77.0] - 2026-09-03
 
 ### Fixed

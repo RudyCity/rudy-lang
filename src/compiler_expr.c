@@ -1,6 +1,6 @@
 #include "rudy/compiler_internal.h"
 
-static void binary(bool canAssign) {
+void binary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
     ParseRule* rule = getRule(operatorType);
@@ -82,16 +82,22 @@ static void binary(bool canAssign) {
         }
         case TOKEN_STAR:          emitByte(OP_MULTIPLY); break;
         case TOKEN_SLASH:         emitByte(OP_DIVIDE); break;
+        case TOKEN_SLASH_SLASH:   emitByte(OP_FLOOR_DIVIDE); break;
         case TOKEN_PERCENT:       emitByte(OP_MODULO); break;
         case TOKEN_STAR_STAR:     emitByte(OP_POWER); break;
         case TOKEN_AT:            emitByte(OP_MATMUL); break;
+        case TOKEN_AMP:           emitByte(OP_BIT_AND); break;
+        case TOKEN_PIPE:          emitByte(OP_BIT_OR); break;
+        case TOKEN_CARET:         emitByte(OP_BIT_XOR); break;
+        case TOKEN_LEFT_SHIFT:    emitByte(OP_SHIFT_LEFT); break;
+        case TOKEN_RIGHT_SHIFT:   emitByte(OP_SHIFT_RIGHT); break;
         case TOKEN_IN:            emitByte(OP_IN); break;
         case TOKEN_NOT_IN:        emitBytes(OP_IN, OP_NOT); break;
         default: return;
     }
 }
 
-static void call(bool canAssign) {
+void call(bool canAssign) {
     (void)canAssign;
     uint8_t argCount = argumentList();
     if (argCount == 0) {
@@ -107,7 +113,7 @@ static void call(bool canAssign) {
     }
 }
 
-static void dot(bool canAssign) {
+void dot(bool canAssign) {
     if (parser.current.type == TOKEN_IDENTIFIER || (parser.current.type >= TOKEN_AND && parser.current.type <= TOKEN_YIELD)) {
         advance();
     } else {
@@ -127,7 +133,7 @@ static void dot(bool canAssign) {
     }
 }
 
-static void safeDot(bool canAssign) {
+void safeDot(bool canAssign) {
     (void)canAssign;
     if (parser.current.type == TOKEN_IDENTIFIER || (parser.current.type >= TOKEN_AND && parser.current.type <= TOKEN_YIELD)) {
         advance();
@@ -138,7 +144,7 @@ static void safeDot(bool canAssign) {
     emitBytes(OP_SAFE_GET_PROPERTY, name);
 }
 
-static void nullCoalesce(bool canAssign) {
+void nullCoalesce(bool canAssign) {
     (void)canAssign;
     emitByte(OP_DUP);
     emitByte(OP_NONE);
@@ -153,7 +159,7 @@ static void nullCoalesce(bool canAssign) {
     patchJump(endJump);
 }
 
-static void pipeOp(bool canAssign) {
+void pipeOp(bool canAssign) {
     (void)canAssign;
     consume(TOKEN_IDENTIFIER, "Expected function name after '|>'.");
     Token funcTok = parser.previous;
@@ -162,7 +168,7 @@ static void pipeOp(bool canAssign) {
     emitBytes(OP_CALL, 1);
 }
 
-static void subscript(bool canAssign) {
+void subscript(bool canAssign) {
     bool isSlice = false;
     bool hasStep = false;
 
@@ -219,7 +225,7 @@ static void subscript(bool canAssign) {
     }
 }
 
-static void literal(bool canAssign) {
+void literal(bool canAssign) {
     (void)canAssign;
     switch (parser.previous.type) {
         case TOKEN_FALSE: emitByte(OP_FALSE); break;
@@ -229,13 +235,13 @@ static void literal(bool canAssign) {
     }
 }
 
-static void grouping(bool canAssign) {
+void grouping(bool canAssign) {
     (void)canAssign;
     expression();
     consume(TOKEN_RPAREN, "Expected ')' after expression.");
 }
 
-static void number(bool canAssign) {
+void number(bool canAssign) {
     (void)canAssign;
     if (parser.previous.type == TOKEN_INT) {
         int64_t value = (int64_t)strtoll(parser.previous.start, NULL, 0);
@@ -246,7 +252,7 @@ static void number(bool canAssign) {
     }
 }
 
-static void string(bool canAssign) {
+void string(bool canAssign) {
     (void)canAssign;
     const char* raw = parser.previous.start;
     int rawLen = parser.previous.length;
@@ -290,7 +296,7 @@ static void string(bool canAssign) {
 }
 
 // F-String Compiler: f"Hello {name}, 2 + 2 = {2 + 2}"
-static void fstring(bool canAssign) {
+void fstring(bool canAssign) {
     (void)canAssign;
     const char* raw = parser.previous.start;
     int rawLen = parser.previous.length;
@@ -395,7 +401,7 @@ static void fstring(bool canAssign) {
 }
 
 // List & List Comprehension: [1, 2] or [x * 2 for x in nums]
-static void listLiteral(bool canAssign) {
+void listLiteral(bool canAssign) {
     (void)canAssign;
 
     if (check(TOKEN_RBRACKET)) {
@@ -604,21 +610,240 @@ static void listLiteral(bool canAssign) {
     endScope();
 }
 
-// Dict & Dict Comprehension: {'a': 1}
-static void dictLiteral(bool canAssign) {
+// Dict, Set, Dict Comprehension, and Set Comprehension
+void dictOrSetLiteral(bool canAssign) {
     (void)canAssign;
-    int count = 0;
-    if (!check(TOKEN_RBRACE)) {
-        do {
-            if (check(TOKEN_RBRACE)) break;
-            expression(); // key
-            consume(TOKEN_COLON, "Expected ':' after dictionary key.");
-            expression(); // value
-            count++;
-        } while (match(TOKEN_COMMA));
+    if (check(TOKEN_RBRACE)) {
+        advance();
+        emitBytes(OP_BUILD_DICT, 0);
+        return;
     }
-    consume(TOKEN_RBRACE, "Expected '}' after dictionary entries.");
-    emitBytes(OP_BUILD_DICT, (uint8_t)count);
+
+    Lexer savedLex = lexer;
+    Token savedCurr = parser.current;
+    Token savedPrev = parser.previous;
+
+    bool isComprehension = false;
+    bool hasColon = false;
+    int depth = 0;
+    Token tok;
+    while ((tok = scanToken()).type != TOKEN_EOF) {
+        if (tok.type == TOKEN_LBRACE) depth++;
+        else if (tok.type == TOKEN_RBRACE) {
+            if (depth == 0) break;
+            depth--;
+        } else if (tok.type == TOKEN_COLON && depth == 0) {
+            hasColon = true;
+        } else if (tok.type == TOKEN_FOR && depth == 0) {
+            isComprehension = true;
+            break;
+        }
+    }
+
+    lexer = savedLex;
+    parser.current = savedCurr;
+    parser.previous = savedPrev;
+
+    if (!isComprehension) {
+        if (hasColon) {
+            // Dict literal: {'k': v, ...}
+            int count = 0;
+            do {
+                if (check(TOKEN_RBRACE)) break;
+                expression(); // key
+                consume(TOKEN_COLON, "Expected ':' after dictionary key.");
+                expression(); // value
+                count++;
+            } while (match(TOKEN_COMMA));
+            consume(TOKEN_RBRACE, "Expected '}' after dictionary entries.");
+            emitBytes(OP_BUILD_DICT, (uint8_t)count);
+            return;
+        } else {
+            // Set literal: {1, 2, 3}
+            int count = 0;
+            do {
+                if (check(TOKEN_RBRACE)) break;
+                expression();
+                count++;
+            } while (match(TOKEN_COMMA));
+            consume(TOKEN_RBRACE, "Expected '}' after set elements.");
+            emitBytes(OP_BUILD_SET, (uint8_t)count);
+            return;
+        }
+    }
+
+    // Comprehension: Set comprehension {expr for ...} or Dict comprehension {k: v for ...}
+    const char* exprStart = parser.current.start;
+    while (!check(TOKEN_FOR) && !check(TOKEN_EOF)) {
+        advance();
+    }
+    const char* exprEnd = parser.previous.start + parser.previous.length;
+    int exprLen = (int)(exprEnd - exprStart);
+
+    consume(TOKEN_FOR, "Expected 'for' in comprehension.");
+
+    Token loopTargets[16];
+    int targetCount = 0;
+    do {
+        consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
+        loopTargets[targetCount++] = parser.previous;
+        if (targetCount >= 16) break;
+    } while (match(TOKEN_COMMA));
+
+    consume(TOKEN_IN, "Expected 'in' after comprehension variable.");
+
+    beginScope();
+
+    if (hasColon) {
+        emitBytes(OP_BUILD_DICT, 0);
+    } else {
+        emitBytes(OP_BUILD_SET, 0);
+    }
+    addLocal((Token){.start = "", .length = 0});
+    markInitialized();
+    int collSlot = current->localCount - 1;
+
+    expression(); // sequence
+    addLocal((Token){.start = "", .length = 0});
+    markInitialized();
+    int seqSlot = current->localCount - 1;
+
+    emitConstant(INT_VAL(0)); // index = 0
+    addLocal((Token){.start = "", .length = 0});
+    markInitialized();
+    int idxSlot = current->localCount - 1;
+
+    int varSlots[16];
+    for (int i = 0; i < targetCount; i++) {
+        emitByte(OP_NONE);
+        addLocal(loopTargets[i]);
+        markInitialized();
+        varSlots[i] = current->localCount - 1;
+    }
+
+    const char* filterStart = NULL;
+    int filterLen = 0;
+    bool hasFilter = false;
+    if (match(TOKEN_IF)) {
+        filterStart = parser.current.start;
+        int filterDepth = 0;
+        while (!check(TOKEN_EOF)) {
+            if (check(TOKEN_LBRACE)) filterDepth++;
+            else if (check(TOKEN_RBRACE)) {
+                if (filterDepth == 0) break;
+                filterDepth--;
+            }
+            advance();
+        }
+        filterLen = (int)(parser.previous.start + parser.previous.length - filterStart);
+        hasFilter = (filterLen > 0);
+    }
+
+    consume(TOKEN_RBRACE, "Expected '}' after comprehension.");
+
+    int loopStart = currentChunk()->count;
+
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    Token lenTok = {.start = "len", .length = 3};
+    emitBytes(OP_CALL_METHOD, identifierConstant(&lenTok));
+    emitByte(0);
+    emitByte(OP_LESS);
+
+    int exitJump = emitJump(OP_JUMP_IF_FALSE);
+    emitByte(OP_POP);
+
+    emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitByte(OP_GET_INDEX);
+    if (targetCount > 1) {
+        emitBytes(OP_UNPACK, (uint8_t)targetCount);
+        for (int i = 0; i < targetCount; i++) {
+            emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
+            emitByte(OP_POP);
+        }
+    } else {
+        emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[0]);
+        emitByte(OP_POP);
+    }
+
+    int filterJump = -1;
+    if (hasFilter) {
+        char* filterStr = ALLOCATE(char, filterLen + 1);
+        memcpy(filterStr, filterStart, filterLen);
+        filterStr[filterLen] = '\0';
+
+        Lexer filtLex = lexer;
+        Token filtPrev = parser.previous;
+        Token filtCurr = parser.current;
+
+        initLexer(filterStr);
+        parser.current = scanToken();
+        expression();
+
+        lexer = filtLex;
+        parser.previous = filtPrev;
+        parser.current = filtCurr;
+
+        FREE_ARRAY(char, filterStr, filterLen + 1);
+
+        filterJump = emitJump(OP_JUMP_IF_FALSE);
+        emitByte(OP_POP);
+    }
+
+    char* exprStr = ALLOCATE(char, exprLen + 1);
+    memcpy(exprStr, exprStart, exprLen);
+    exprStr[exprLen] = '\0';
+
+    Lexer innerLex = lexer;
+    Token innerPrev = parser.previous;
+    Token innerCurr = parser.current;
+
+    initLexer(exprStr);
+    parser.current = scanToken();
+
+    if (hasColon) {
+        emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
+        expression(); // key
+        consume(TOKEN_COLON, "Expected ':' in dict comprehension expression.");
+        expression(); // value
+        emitByte(OP_SET_INDEX);
+        emitByte(OP_POP);
+    } else {
+        emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
+        expression(); // element
+        Token addTok = {.start = "add", .length = 3};
+        emitBytes(OP_CALL_METHOD, identifierConstant(&addTok));
+        emitByte(1);
+        emitByte(OP_POP);
+    }
+
+    lexer = innerLex;
+    parser.previous = innerPrev;
+    parser.current = innerCurr;
+
+    FREE_ARRAY(char, exprStr, exprLen + 1);
+
+    if (filterJump != -1) {
+        int skipAppend = emitJump(OP_JUMP);
+        patchJump(filterJump);
+        emitByte(OP_POP);
+        patchJump(skipAppend);
+    }
+
+    emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
+    emitConstant(INT_VAL(1));
+    emitByte(OP_ADD);
+    emitBytes(OP_SET_LOCAL, (uint8_t)idxSlot);
+    emitByte(OP_POP);
+
+    emitLoop(loopStart);
+
+    patchJump(exitJump);
+    emitByte(OP_POP);
+
+    emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
+    endScope();
 }
 
 void namedVariable(Token name, bool canAssign) {
@@ -635,6 +860,16 @@ void namedVariable(Token name, bool canAssign) {
         arg = identifierConstant(&name);
         getOp = OP_GET_GLOBAL;
         setOp = OP_SET_GLOBAL;
+    }
+
+    if (canAssign && match(TOKEN_WALRUS)) {
+        expression();
+        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
+            emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
+        } else {
+            emitBytes(setOp, (uint8_t)arg);
+        }
+        return;
     }
 
     if (canAssign && match(TOKEN_EQUAL)) {
@@ -667,89 +902,55 @@ void namedVariable(Token name, bool canAssign) {
             emitBytes(setOp, (uint8_t)arg);
             current->lastOp = setOp;
         }
-    } else if (canAssign && match(TOKEN_PLUS_EQUAL)) {
-        if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
+        return;
+    }
+
+    uint8_t augOp = 0;
+    if (canAssign) {
+        if (match(TOKEN_PLUS_EQUAL)) augOp = OP_ADD;
+        else if (match(TOKEN_MINUS_EQUAL)) augOp = OP_SUBTRACT;
+        else if (match(TOKEN_STAR_EQUAL)) augOp = OP_MULTIPLY;
+        else if (match(TOKEN_SLASH_EQUAL)) augOp = OP_DIVIDE;
+        else if (match(TOKEN_SLASH_SLASH_EQUAL)) augOp = OP_FLOOR_DIVIDE;
+        else if (match(TOKEN_PERCENT_EQUAL)) augOp = OP_MODULO;
+        else if (match(TOKEN_AMP_EQUAL)) augOp = OP_BIT_AND;
+        else if (match(TOKEN_PIPE_EQUAL)) augOp = OP_BIT_OR;
+        else if (match(TOKEN_CARET_EQUAL)) augOp = OP_BIT_XOR;
+        else if (match(TOKEN_LEFT_SHIFT_EQUAL)) augOp = OP_SHIFT_LEFT;
+        else if (match(TOKEN_RIGHT_SHIFT_EQUAL)) augOp = OP_SHIFT_RIGHT;
+    }
+    if (augOp != 0) {
+        if (augOp == OP_ADD && getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
             emitBytes(OP_INCR_LOCAL, (uint8_t)arg);
             current->lastOp = OP_INCR_LOCAL;
-        } else {
-            if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
-                emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
-            } else {
-                emitBytes(getOp, (uint8_t)arg);
-            }
-            expression();
-            emitByte(OP_ADD);
-            if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
-                emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
-            } else {
-                emitBytes(setOp, (uint8_t)arg);
-            }
+            return;
         }
-    } else if (canAssign && match(TOKEN_MINUS_EQUAL)) {
-        if (getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
+        if (augOp == OP_SUBTRACT && getOp == OP_GET_LOCAL && check(TOKEN_INT) && parser.current.length == 1 && parser.current.start[0] == '1') {
             advance();
             emitBytes(OP_DECR_LOCAL, (uint8_t)arg);
             current->lastOp = OP_DECR_LOCAL;
-        } else {
-            if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
-                emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
-            } else {
-                emitBytes(getOp, (uint8_t)arg);
-            }
-            expression();
-            emitByte(OP_SUBTRACT);
-            if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
-                emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
-            } else {
-                emitBytes(setOp, (uint8_t)arg);
-            }
+            return;
         }
-    } else if (canAssign && match(TOKEN_STAR_EQUAL)) {
         if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
         } else {
             emitBytes(getOp, (uint8_t)arg);
         }
         expression();
-        emitByte(OP_MULTIPLY);
+        emitByte(augOp);
         if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
         } else {
             emitBytes(setOp, (uint8_t)arg);
         }
-    } else if (canAssign && match(TOKEN_SLASH_EQUAL)) {
-        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
-            emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
-        } else {
-            emitBytes(getOp, (uint8_t)arg);
-        }
-        expression();
-        emitByte(OP_DIVIDE);
-        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
-            emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
-        } else {
-            emitBytes(setOp, (uint8_t)arg);
-        }
-    } else if (canAssign && match(TOKEN_PERCENT_EQUAL)) {
-        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
-            emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
-        } else {
-            emitBytes(getOp, (uint8_t)arg);
-        }
-        expression();
-        emitByte(OP_MODULO);
-        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
-            emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
-        } else {
-            emitBytes(setOp, (uint8_t)arg);
-        }
+        return;
+    }
+
+    if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
+        emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
     } else {
-        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
-            emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
-        } else {
-            emitBytes(getOp, (uint8_t)arg);
-        }
+        emitBytes(getOp, (uint8_t)arg);
     }
 }
 
@@ -757,7 +958,7 @@ void variable(bool canAssign) {
     namedVariable(parser.previous, canAssign);
 }
 
-static void super_(bool canAssign) {
+void super_(bool canAssign) {
     (void)canAssign;
     if (currentClass == NULL) {
         error("Can't use 'super' outside of a class.");
@@ -773,7 +974,6 @@ static void super_(bool canAssign) {
     consume(TOKEN_IDENTIFIER, "Expected superclass method name.");
     uint8_t name = identifierConstant(&parser.previous);
 
-    // Push self and superclass
     namedVariable((Token){.start = "self", .length = 4}, false);
 
     if (match(TOKEN_LPAREN)) {
@@ -787,7 +987,7 @@ static void super_(bool canAssign) {
     }
 }
 
-static void unary(bool canAssign) {
+void unary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
 
@@ -796,12 +996,13 @@ static void unary(bool canAssign) {
     switch (operatorType) {
         case TOKEN_NOT:   emitByte(OP_NOT); break;
         case TOKEN_MINUS: emitByte(OP_NEGATE); break;
+        case TOKEN_TILDE: emitByte(OP_BIT_NOT); break;
         case TOKEN_PLUS:  break;
         default: return;
     }
 }
 
-static void and_(bool canAssign) {
+void and_(bool canAssign) {
     (void)canAssign;
     current->hasLogicalOp = true;
     int endJump = emitJump(OP_JUMP_IF_FALSE);
@@ -812,7 +1013,7 @@ static void and_(bool canAssign) {
     patchJump(endJump);
 }
 
-static void or_(bool canAssign) {
+void or_(bool canAssign) {
     (void)canAssign;
     current->hasLogicalOp = true;
     int elseJump = emitJump(OP_JUMP_IF_TRUE);
@@ -823,7 +1024,7 @@ static void or_(bool canAssign) {
     patchJump(elseJump);
 }
 
-static void lambdaExpression(bool canAssign) {
+void lambdaExpression(bool canAssign) {
     (void)canAssign;
     Compiler compiler;
     initCompiler(&compiler, TYPE_FUNCTION);
@@ -854,129 +1055,9 @@ static void lambdaExpression(bool canAssign) {
     }
 }
 
-static void awaitExpression(bool canAssign) {
+void awaitExpression(bool canAssign) {
     (void)canAssign;
     parsePrecedence(PREC_UNARY);
     emitByte(OP_AWAIT);
-}
-
-ParseRule rules[] = {
-    [TOKEN_LPAREN]        = {grouping, call,   PREC_CALL},
-    [TOKEN_RPAREN]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_LBRACKET]      = {listLiteral, subscript, PREC_CALL},
-    [TOKEN_RBRACKET]      = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_LBRACE]        = {dictLiteral, NULL, PREC_NONE},
-    [TOKEN_RBRACE]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_COMMA]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_DOT]           = {NULL,     dot,    PREC_CALL},
-    [TOKEN_COLON]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_SEMICOLON]     = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_PLUS]          = {unary,    binary, PREC_TERM},
-    [TOKEN_MINUS]         = {unary,    binary, PREC_TERM},
-    [TOKEN_STAR]          = {NULL,     binary, PREC_FACTOR},
-    [TOKEN_SLASH]         = {NULL,     binary, PREC_FACTOR},
-    [TOKEN_PERCENT]       = {NULL,     binary, PREC_FACTOR},
-    [TOKEN_STAR_STAR]     = {NULL,     binary, PREC_POWER},
-    [TOKEN_AT]            = {NULL,     binary, PREC_FACTOR},
-    [TOKEN_BANG_EQUAL]    = {NULL,     binary, PREC_EQUALITY},
-    [TOKEN_EQUAL]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_EQUAL_EQUAL]   = {NULL,     binary, PREC_EQUALITY},
-    [TOKEN_GREATER]       = {NULL,     binary, PREC_COMPARISON},
-    [TOKEN_GREATER_EQUAL] = {NULL,     binary, PREC_COMPARISON},
-    [TOKEN_LESS]          = {NULL,     binary, PREC_COMPARISON},
-    [TOKEN_LESS_EQUAL]    = {NULL,     binary, PREC_COMPARISON},
-    [TOKEN_PLUS_EQUAL]    = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_MINUS_EQUAL]   = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_STAR_EQUAL]    = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_SLASH_EQUAL]   = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_PERCENT_EQUAL] = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_IDENTIFIER]    = {variable, NULL,   PREC_NONE},
-    [TOKEN_STRING]        = {string,   NULL,   PREC_NONE},
-    [TOKEN_FSTRING]       = {fstring,  NULL,   PREC_NONE},
-    [TOKEN_INT]           = {number,   NULL,   PREC_NONE},
-    [TOKEN_FLOAT]         = {number,   NULL,   PREC_NONE},
-    [TOKEN_AND]           = {NULL,     and_,   PREC_AND},
-    [TOKEN_AS]            = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_ASYNC]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_AWAIT]         = {awaitExpression, NULL, PREC_NONE},
-    [TOKEN_BREAK]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_CASE]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_CONTINUE]      = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_DEF]           = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_ELIF]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_ENUM]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_EXCEPT]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_FALSE]         = {literal,  NULL,   PREC_NONE},
-    [TOKEN_FINALLY]       = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_FROM]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_GLOBAL]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_IMPORT]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_IN]            = {NULL,     binary, PREC_COMPARISON},
-    [TOKEN_IS]            = {NULL,     binary, PREC_EQUALITY},
-    [TOKEN_IS_NOT]        = {NULL,     binary, PREC_EQUALITY},
-    [TOKEN_LAMBDA]        = {lambdaExpression, NULL, PREC_NONE},
-    [TOKEN_MATCH]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_NONE]          = {literal,  NULL,   PREC_NONE},
-    [TOKEN_NOT]           = {unary,    NULL,   PREC_NONE},
-    [TOKEN_NOT_IN]        = {NULL,     binary, PREC_COMPARISON},
-    [TOKEN_OR]            = {NULL,     or_,    PREC_OR},
-    [TOKEN_PASS]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_RAISE]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_RECORD]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_SUPER]         = {super_,   NULL,   PREC_NONE},
-    [TOKEN_TRUE]          = {literal,  NULL,   PREC_NONE},
-    [TOKEN_TRY]           = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_WITH]          = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_YIELD]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_NEWLINE]       = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_INDENT]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_DEDENT]        = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_ARROW]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_QUESTION_DOT]  = {NULL,     safeDot, PREC_CALL},
-    [TOKEN_QUESTION_QUESTION] = {NULL, nullCoalesce, PREC_OR},
-    [TOKEN_PIPE_GREATER]  = {NULL,     pipeOp, PREC_ASSIGNMENT},
-    [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
-    [TOKEN_COMMENT]       = {NULL,     NULL,   PREC_NONE},  // v7.7.0: never seen by compiler (emitComments=false)
-};
-
-ParseRule* getRule(TokenType type) {
-    return &rules[type];
-}
-
-void parsePrecedence(Precedence precedence) {
-    advance();
-    ParseFn prefixRule = getRule(parser.previous.type)->prefix;
-    if (prefixRule == NULL) {
-        error("Expected expression.");
-        return;
-    }
-
-    bool canAssign = precedence <= PREC_ASSIGNMENT;
-    prefixRule(canAssign);
-
-    while (precedence <= getRule(parser.current.type)->precedence) {
-        advance();
-        ParseFn infixRule = getRule(parser.previous.type)->infix;
-        if (infixRule == NULL) {
-            error("Expected expression.");
-            return;
-        }
-        infixRule(canAssign);
-    }
-
-    if (canAssign && (match(TOKEN_EQUAL) || match(TOKEN_PLUS_EQUAL) || match(TOKEN_MINUS_EQUAL))) {
-        error("Invalid assignment target.");
-    }
-}
-
-void expression(void) {
-    parsePrecedence(PREC_ASSIGNMENT);
 }
 

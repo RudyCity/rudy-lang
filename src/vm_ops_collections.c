@@ -319,3 +319,49 @@ bool vmExecuteIn(void) {
     runtimeError("Type is not iterable for 'in' operator.");
     return false;
 }
+
+void vmExecuteBuildSet(int count) {
+    ObjDict* set = newDict();
+    push(OBJ_VAL(set));
+    for (int i = count; i > 0; i--) {
+        Value key = vm.stackTop[-1 - i];
+        dictSet(set, key, BOOL_VAL(true));
+    }
+    pop();
+    vm.stackTop -= count;
+    *vm.stackTop++ = OBJ_VAL(set);
+}
+
+bool vmExecuteDeleteIndex(void) {
+    Value indexVal = pop();
+    Value receiver = pop();
+    if (IS_DICT(receiver)) {
+        ObjDict* dict = AS_DICT(receiver);
+        if (!dictDelete(dict, indexVal)) {
+            char* kStr = valueToStringAlloc(indexVal);
+            runtimeError("KeyError: %s", kStr ? kStr : "unknown");
+            if (kStr) free(kStr);
+            return false;
+        }
+        return true;
+    } else if (IS_LIST(receiver)) {
+        ObjList* list = AS_LIST(receiver);
+        if (!IS_INT(indexVal)) {
+            runtimeError("List index must be an integer.");
+            return false;
+        }
+        int64_t index = AS_INT(indexVal);
+        if (index < 0) index += list->items.count;
+        if (index < 0 || index >= list->items.count) {
+            runtimeError("IndexError: list index out of range.");
+            return false;
+        }
+        for (int i = (int)index; i < list->items.count - 1; i++) {
+            list->items.values[i] = list->items.values[i + 1];
+        }
+        list->items.count--;
+        return true;
+    }
+    runtimeError("del[] not supported for this type.");
+    return false;
+}

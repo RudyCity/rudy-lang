@@ -96,8 +96,10 @@ set(RUDY_CORE_SOURCES
     src/compiler.c
     src/compiler_core.c
     src/compiler_expr.c
+    src/compiler_rules.c
     src/compiler_decl.c
     src/compiler_stmt.c
+    src/compiler_patterns.c
     src/vm.c
     src/vm_core.c
     src/vm_call.c

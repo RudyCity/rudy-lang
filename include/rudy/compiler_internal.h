@@ -23,15 +23,19 @@ typedef struct {
 
 typedef enum {
     PREC_NONE,
-    PREC_ASSIGNMENT, // = += -= *= /= %=
+    PREC_ASSIGNMENT, // = += -= *= /= //= %= &= |= ^= <<= >>= :=
     PREC_OR,         // or
     PREC_AND,        // and
     PREC_NOT,        // not
-    PREC_EQUALITY,   // == != is
-    PREC_COMPARISON, // < > <= >= in
+    PREC_BIT_OR,     // |
+    PREC_BIT_XOR,    // ^
+    PREC_BIT_AND,    // &
+    PREC_EQUALITY,   // == != is is not
+    PREC_COMPARISON, // < > <= >= in not in
+    PREC_SHIFT,      // << >>
     PREC_TERM,       // + -
-    PREC_FACTOR,     // * / % @
-    PREC_UNARY,      // - not
+    PREC_FACTOR,     // * / // % @
+    PREC_UNARY,      // - not ~
     PREC_POWER,      // **
     PREC_CALL,       // . () []
     PREC_PRIMARY
@@ -92,6 +96,9 @@ typedef struct Compiler {
     ClassCompiler* currentClass;
     uint8_t lastOp;
     bool hasLogicalOp;
+
+    Token explicitGlobals[64];
+    int explicitGlobalCount;
 } Compiler;
 
 extern Parser parser;
@@ -140,6 +147,26 @@ ObjFunction* endCompiler(void);
 void parsePrecedence(Precedence precedence);
 void expression(void);
 void variable(bool canAssign);
+void grouping(bool canAssign);
+void call(bool canAssign);
+void listLiteral(bool canAssign);
+void subscript(bool canAssign);
+void dictOrSetLiteral(bool canAssign);
+void dot(bool canAssign);
+void safeDot(bool canAssign);
+void unary(bool canAssign);
+void binary(bool canAssign);
+void number(bool canAssign);
+void string(bool canAssign);
+void fstring(bool canAssign);
+void and_(bool canAssign);
+void or_(bool canAssign);
+void nullCoalesce(bool canAssign);
+void pipeOp(bool canAssign);
+void awaitExpression(bool canAssign);
+void literal(bool canAssign);
+void lambdaExpression(bool canAssign);
+void super_(bool canAssign);
 ParseRule* getRule(TokenType type);
 
 // Declarations & statements
@@ -150,6 +177,8 @@ void classDeclaration(void);
 void defDeclaration(void);
 void recordDeclaration(void);
 void enumDeclaration(void);
+void matchStatement(void);
+void withStatement(void);
 void statement(void);
 void declaration(void);
 void synchronize(void);

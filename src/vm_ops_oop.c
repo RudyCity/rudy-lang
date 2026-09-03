@@ -171,3 +171,27 @@ bool vmExecuteGetAttr(void) {
     push(receiver);
     return vmExecuteGetProperty(name);
 }
+
+bool vmExecuteDeleteProperty(ObjString* name) {
+    Value receiver = pop();
+    if (IS_INSTANCE(receiver)) {
+        ObjInstance* instance = AS_INSTANCE(receiver);
+        for (int i = 0; i < instance->fieldCount; i++) {
+            if (instance->fieldKeys[i] == name) {
+                for (int j = i; j < instance->fieldCount - 1; j++) {
+                    instance->fieldKeys[j] = instance->fieldKeys[j + 1];
+                    instance->fieldVals[j] = instance->fieldVals[j + 1];
+                }
+                instance->fieldCount--;
+                return true;
+            }
+        }
+        if (!tableDelete(&instance->fields, name)) {
+            runtimeError("Undefined property '%s'.", name->chars);
+            return false;
+        }
+        return true;
+    }
+    runtimeError("Only instances have deletable properties.");
+    return false;
+}

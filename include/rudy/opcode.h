@@ -56,14 +56,21 @@ typedef enum {
     OP_LESS,
     OP_LESS_EQUAL,
 
-    // Arithmetic
+    // Arithmetic & Bitwise
     OP_ADD,
     OP_SUBTRACT,
     OP_MULTIPLY,
     OP_DIVIDE,
+    OP_FLOOR_DIVIDE,
     OP_MODULO,
     OP_POWER,
     OP_MATMUL, // @
+    OP_BIT_AND,
+    OP_BIT_OR,
+    OP_BIT_XOR,
+    OP_BIT_NOT,
+    OP_SHIFT_LEFT,
+    OP_SHIFT_RIGHT,
 
     // Logical & Unary
     OP_NOT,
@@ -104,9 +111,11 @@ typedef enum {
     // Collections & Indexing
     OP_BUILD_LIST,
     OP_BUILD_DICT,
+    OP_BUILD_SET,
     OP_GET_INDEX,
     OP_SET_INDEX,
     OP_SET_INDEX_POP,
+    OP_DELETE_INDEX,
     OP_SLICE,
     OP_UNPACK,
 
@@ -116,6 +125,7 @@ typedef enum {
     OP_METHOD,
     OP_GET_PROPERTY,
     OP_SET_PROPERTY,
+    OP_DELETE_PROPERTY,
     OP_GET_SUPER,
     OP_INVOKE,
     OP_SUPER_INVOKE,

@@ -56,59 +56,27 @@ InterpretResult run(void) {
                 *vm.stackTop++ = frame->slots[slot];
                 break;
             }
-            case OP_GET_LOCAL_0:
-                *vm.stackTop++ = frame->slots[0];
-                break;
-            case OP_GET_LOCAL_1:
-                *vm.stackTop++ = frame->slots[1];
-                break;
-            case OP_GET_LOCAL_2:
-                *vm.stackTop++ = frame->slots[2];
-                break;
-            case OP_GET_LOCAL_3:
-                *vm.stackTop++ = frame->slots[3];
-                break;
-            case OP_GET_LOCAL_4:
-                *vm.stackTop++ = frame->slots[4];
-                break;
-            case OP_GET_LOCAL_5:
-                *vm.stackTop++ = frame->slots[5];
-                break;
-            case OP_GET_LOCAL_6:
-                *vm.stackTop++ = frame->slots[6];
-                break;
-            case OP_GET_LOCAL_7:
-                *vm.stackTop++ = frame->slots[7];
-                break;
+            case OP_GET_LOCAL_0: *vm.stackTop++ = frame->slots[0]; break;
+            case OP_GET_LOCAL_1: *vm.stackTop++ = frame->slots[1]; break;
+            case OP_GET_LOCAL_2: *vm.stackTop++ = frame->slots[2]; break;
+            case OP_GET_LOCAL_3: *vm.stackTop++ = frame->slots[3]; break;
+            case OP_GET_LOCAL_4: *vm.stackTop++ = frame->slots[4]; break;
+            case OP_GET_LOCAL_5: *vm.stackTop++ = frame->slots[5]; break;
+            case OP_GET_LOCAL_6: *vm.stackTop++ = frame->slots[6]; break;
+            case OP_GET_LOCAL_7: *vm.stackTop++ = frame->slots[7]; break;
             case OP_SET_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 frame->slots[slot] = *(vm.stackTop - 1);
                 break;
             }
-            case OP_SET_LOCAL_0:
-                frame->slots[0] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_1:
-                frame->slots[1] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_2:
-                frame->slots[2] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_3:
-                frame->slots[3] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_4:
-                frame->slots[4] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_5:
-                frame->slots[5] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_6:
-                frame->slots[6] = *(vm.stackTop - 1);
-                break;
-            case OP_SET_LOCAL_7:
-                frame->slots[7] = *(vm.stackTop - 1);
-                break;
+            case OP_SET_LOCAL_0: frame->slots[0] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_1: frame->slots[1] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_2: frame->slots[2] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_3: frame->slots[3] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_4: frame->slots[4] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_5: frame->slots[5] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_6: frame->slots[6] = *(vm.stackTop - 1); break;
+            case OP_SET_LOCAL_7: frame->slots[7] = *(vm.stackTop - 1); break;
             case OP_SET_LOCAL_POP_0: frame->slots[0] = *(--vm.stackTop); break;
             case OP_SET_LOCAL_POP_1: frame->slots[1] = *(--vm.stackTop); break;
             case OP_SET_LOCAL_POP_2: frame->slots[2] = *(--vm.stackTop); break;
@@ -364,6 +332,41 @@ InterpretResult run(void) {
             }
             case OP_MATMUL: {
                 if (!vmExecuteMatmul()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_FLOOR_DIVIDE: {
+                Value b = vm.stackTop[-1]; Value a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
+                    int64_t av = a.as.integer, bv = b.as.integer;
+                    int64_t res = av / bv, rem = av % bv;
+                    if ((av ^ bv) < 0 && rem != 0) res--;
+                    vm.stackTop[-2] = INT_VAL(res); vm.stackTop--; break;
+                }
+                if (!vmExecuteFloorDivide()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_BIT_AND: {
+                if (!vmExecuteBitAnd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_BIT_OR: {
+                if (!vmExecuteBitOr()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_BIT_XOR: {
+                if (!vmExecuteBitXor()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_BIT_NOT: {
+                if (!vmExecuteBitNot()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_SHIFT_LEFT: {
+                if (!vmExecuteShiftLeft()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
+            case OP_SHIFT_RIGHT: {
+                if (!vmExecuteShiftRight()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_NOT:
@@ -738,6 +741,11 @@ InterpretResult run(void) {
                 if (!vmExecuteSetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
+            case OP_DELETE_PROPERTY: {
+                ObjString* name = READ_STRING();
+                if (!vmExecuteDeleteProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
             case OP_GET_SUPER: {
                 ObjString* name = READ_STRING();
                 ObjClass* superclass = AS_CLASS(pop());
@@ -822,6 +830,11 @@ InterpretResult run(void) {
                 vmExecuteBuildDict(count);
                 break;
             }
+            case OP_BUILD_SET: {
+                uint8_t count = READ_BYTE();
+                vmExecuteBuildSet(count);
+                break;
+            }
             case OP_GET_INDEX: {
                 Value indexVal = vm.stackTop[-1];
                 Value receiver = vm.stackTop[-2];
@@ -897,6 +910,10 @@ InterpretResult run(void) {
                 }
                 if (!vmExecuteSetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 vm.stackTop--;
+                break;
+            }
+            case OP_DELETE_INDEX: {
+                if (!vmExecuteDeleteIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SLICE: {

@@ -143,6 +143,7 @@ void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->currentClass = currentClass;
     compiler->lastOp = 0;
     compiler->hasLogicalOp = false;
+    compiler->explicitGlobalCount = 0;
     compiler->function = newFunction();
     current = compiler;
 
@@ -206,6 +207,12 @@ bool identifiersEqual(Token* a, Token* b) {
 }
 
 int resolveLocal(Compiler* compiler, Token* name) {
+    for (int i = 0; i < compiler->explicitGlobalCount; i++) {
+        if (identifiersEqual(name, &compiler->explicitGlobals[i])) {
+            return -1;
+        }
+    }
+
     for (int i = compiler->localCount - 1; i >= 0; i--) {
         Local* local = &compiler->locals[i];
         if (identifiersEqual(name, &local->name)) {
@@ -242,6 +249,12 @@ int addUpvalue(Compiler* compiler, uint8_t index, bool isLocal) {
 int resolveUpvalue(Compiler* compiler, Token* name) {
     if (compiler->enclosing == NULL) return -1;
 
+    for (int i = 0; i < compiler->explicitGlobalCount; i++) {
+        if (identifiersEqual(name, &compiler->explicitGlobals[i])) {
+            return -1;
+        }
+    }
+
     int local = resolveLocal(compiler->enclosing, name);
     if (local != -1) {
         compiler->enclosing->locals[local].isCaptured = true;
@@ -271,6 +284,12 @@ void addLocal(Token name) {
 void declareVariable(Token* name) {
     if (current->scopeDepth == 0) return;
 
+    for (int i = 0; i < current->explicitGlobalCount; i++) {
+        if (identifiersEqual(name, &current->explicitGlobals[i])) {
+            return;
+        }
+    }
+
     for (int i = current->localCount - 1; i >= 0; i--) {
         Local* local = &current->locals[i];
         if (local->depth != -1 && local->depth < current->scopeDepth) {
@@ -291,6 +310,14 @@ void markInitialized(void) {
 }
 
 void parseVariable(Token* name, uint8_t* arg, bool* isLocal) {
+    for (int i = 0; i < current->explicitGlobalCount; i++) {
+        if (identifiersEqual(name, &current->explicitGlobals[i])) {
+            *arg = identifierConstant(name);
+            *isLocal = false;
+            return;
+        }
+    }
+
     declareVariable(name);
 
     if (current->scopeDepth > 0) {
