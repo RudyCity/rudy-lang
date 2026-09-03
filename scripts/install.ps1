@@ -87,6 +87,8 @@ $CommonBins = @(
 foreach ($BinDir in $CommonBins) {
     if (Test-Path -Path $BinDir -PathType Container) {
         $Dest = Join-Path $BinDir "rudy.exe"
+        Get-Process -Name rudy -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Dest } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 200
         Write-Host "       also: $Dest"
         Copy-Item -Path $Binary -Destination $Dest -Force
     }
