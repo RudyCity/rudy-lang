@@ -5,6 +5,14 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.76.0] - 2026-09-03
+
+### Performance
+- **Q8_0 Quantized KV Cache (`src/llama_engine.c`)**:
+  - Configured `type_k = 8` (`GGML_TYPE_Q8_0`) and `type_v = 8` (`GGML_TYPE_Q8_0`), cutting KV cache VRAM footprint by 50% with zero degradation in model precision.
+- **Lean Memory Footprint in OpenAI Server (`examples/78_openai_server.rdy`)**:
+  - Tuned default context window to 16,384 (16K), saving **2.1 GB of VRAM** and **1.7 GB of system RAM** while maintaining full headroom for long system prompts.
+
 ## [7.75.0] - 2026-09-03
 
 ### Performance

@@ -429,6 +429,8 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.op_offload = true;
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cparams.kv_unified = true;
+        cparams.type_k = 8; // GGML_TYPE_Q8_0: 50% KV VRAM reduction
+        cparams.type_v = 8; // GGML_TYPE_Q8_0: 50% KV VRAM reduction
         ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
 
         // Step 5: replace the default greedy sampler with a proper
