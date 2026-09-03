@@ -741,7 +741,7 @@ static Value jwtEncodeNative(int argCount, Value* args) {
     return OBJ_VAL(copyString(token, (int)strlen(token)));
 }
 
-static Value jwtDecodeNative(int argCount, Value* args) {
+Value jwtDecodeNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         runtimeError("jwt.decode() requires token string and secret string.");
         return NONE_VAL;

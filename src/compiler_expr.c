@@ -125,27 +125,33 @@ void dot(bool canAssign) {
     } else {
         consume(TOKEN_IDENTIFIER, "Expected property or method name after '.'.");
     }
-    uint8_t name = identifierConstant(&parser.previous);
+    int name = identifierConstant(&parser.previous);
 
     if (canAssign && match(TOKEN_EQUAL)) {
         expression();
-        emitBytes(OP_SET_PROPERTY, name);
+        emitConstOp(OP_SET_PROPERTY, OP_SET_PROPERTY_16, name);
     } else if (match(TOKEN_LPAREN)) {
         bool hasVarargs = false;
         bool hasKwargs = false;
         uint8_t argCount = argumentList(&hasVarargs, &hasKwargs);
         if (hasKwargs) {
-            emitBytes(OP_INVOKE_KW, name);
+            emitBytes(OP_INVOKE_KW, (uint8_t)name);
             emitByte(argCount);
         } else if (hasVarargs) {
-            emitBytes(OP_INVOKE_VARARGS, name);
+            emitBytes(OP_INVOKE_VARARGS, (uint8_t)name);
             emitByte(argCount);
         } else {
-            emitBytes(OP_INVOKE, name);
+            if (name <= UINT8_MAX) {
+                emitBytes(OP_INVOKE, (uint8_t)name);
+            } else {
+                emitByte(OP_INVOKE_16);
+                emitByte((uint8_t)((name >> 8) & 0xff));
+                emitByte((uint8_t)(name & 0xff));
+            }
             emitByte(argCount);
         }
     } else {
-        emitBytes(OP_GET_PROPERTY, name);
+        emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, name);
     }
 }
 
@@ -365,8 +371,8 @@ void fstring(bool canAssign) {
 
             // Push 'str' function
             Token strTok = {.start = "str", .length = 3};
-            uint8_t strConst = identifierConstant(&strTok);
-            emitBytes(OP_GET_GLOBAL, strConst);
+            int strConst = identifierConstant(&strTok);
+            emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, strConst);
 
             // Compile the expression in a sub-compiler context
             Lexer savedLexer = lexer;
@@ -644,6 +650,7 @@ void listLiteral(bool canAssign) {
 
 void namedVariable(Token name, bool canAssign) {
     uint8_t getOp, setOp;
+    uint8_t getOp16 = 0, setOp16 = 0;
     int arg = resolveLocal(current, &name);
 
     if (arg != -1) {
@@ -653,14 +660,34 @@ void namedVariable(Token name, bool canAssign) {
         getOp = OP_GET_UPVALUE;
         setOp = OP_SET_UPVALUE;
     } else {
-        arg = identifierConstant(&name);
-        getOp = OP_GET_GLOBAL;
-        setOp = OP_SET_GLOBAL;
+        bool isExplicitGlobal = false;
+        for (int i = 0; i < current->explicitGlobalCount; i++) {
+            if (identifiersEqual(&name, &current->explicitGlobals[i])) {
+                isExplicitGlobal = true;
+                break;
+            }
+        }
+        if (canAssign && current->scopeDepth > 0 && !isExplicitGlobal &&
+            (check(TOKEN_EQUAL) || check(TOKEN_WALRUS))) {
+            addLocal(name);
+            markInitialized();
+            arg = current->localCount - 1;
+            getOp = OP_GET_LOCAL;
+            setOp = OP_SET_LOCAL;
+        } else {
+            arg = identifierConstant(&name);
+            getOp = OP_GET_GLOBAL;
+            getOp16 = OP_GET_GLOBAL_16;
+            setOp = OP_SET_GLOBAL;
+            setOp16 = OP_SET_GLOBAL_16;
+        }
     }
 
     if (canAssign && match(TOKEN_WALRUS)) {
         expression();
-        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
+        if (setOp16 != 0) {
+            emitConstOp(setOp, setOp16, arg);
+        } else if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
         } else {
             emitBytes(setOp, (uint8_t)arg);
@@ -691,7 +718,10 @@ void namedVariable(Token name, bool canAssign) {
             current->lastOp = OP_DECR_LOCAL;
             return;
         }
-        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
+        if (setOp16 != 0) {
+            emitConstOp(setOp, setOp16, arg);
+            current->lastOp = (arg <= UINT8_MAX) ? setOp : setOp16;
+        } else if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
             current->lastOp = (uint8_t)(OP_SET_LOCAL_0 + arg);
         } else {
@@ -728,14 +758,18 @@ void namedVariable(Token name, bool canAssign) {
             current->lastOp = OP_DECR_LOCAL;
             return;
         }
-        if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
+        if (getOp16 != 0) {
+            emitConstOp(getOp, getOp16, arg);
+        } else if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
         } else {
             emitBytes(getOp, (uint8_t)arg);
         }
         expression();
         emitByte(augOp);
-        if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
+        if (setOp16 != 0) {
+            emitConstOp(setOp, setOp16, arg);
+        } else if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {
             emitByte((uint8_t)(OP_SET_LOCAL_0 + arg));
         } else {
             emitBytes(setOp, (uint8_t)arg);
@@ -743,7 +777,9 @@ void namedVariable(Token name, bool canAssign) {
         return;
     }
 
-    if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
+    if (getOp16 != 0) {
+        emitConstOp(getOp, getOp16, arg);
+    } else if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
         emitByte((uint8_t)(OP_GET_LOCAL_0 + arg));
     } else {
         emitBytes(getOp, (uint8_t)arg);

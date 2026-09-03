@@ -5,6 +5,27 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.90.0] - 2026-09-03
+
+### Added
+- **Built-in JWT Authentication Guard (`web.jwt_auth`, `src/web_handlers.c`)**:
+  - Implemented C-native JWT authentication middleware validating RFC 7519 HMAC-SHA256 signatures and token expiration.
+  - Automatically extracts `Authorization: Bearer <token>`, decodes claims, and populates `c.var("jwt_payload")` and `c.var("user_id")`.
+  - Automatically short-circuits missing, tampered, or invalid tokens with standardized `401 Unauthorized` responses.
+- **Request ID & Distributed Tracing Middleware (`web.request_id`, `src/web_handlers.c`)**:
+  - Automatically generates unique correlation IDs per request (`req_<timestamp>_<seq>`).
+  - Injects `X-Request-Id` into response headers and populates `c.var("request_id")` for upstream and downstream logging.
+- **IP Filter & Geo-Proxy Access Control Guard (`web.ip_filter`, `src/web_handlers.c`)**:
+  - Added client IP access control supporting proxy and edge headers (`CF-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`).
+  - Enforces explicit `deny` (blacklist) and `allow` (whitelist) rules, returning `403 Forbidden` for unauthorized callers.
+- **Variadic Per-Route Guards (`app.get(path, g1, g2, ..., handler)`, `src/web_framework.c`, `src/web_features.c`)**:
+  - Extended route registration on `WebApp` and `WebGroup` (`get`, `post`, `put`, `delete`, `patch`, `all`) to support multiple guard functions before the final route handler.
+  - Route guards evaluate sequentially with short-circuiting on early response dictionaries (e.g. 401/403).
+- **Centralized Built-in Middleware Evaluator (`webEvaluateBuiltinMiddleware`, `src/web_handlers.c`)**:
+  - Decoupled and centralized built-in middleware dispatch (`cors`, `helmet`, `timing`, `compress`, `csrf`, `bearer_auth`, `basic_auth`, `body_limit`, `timeout`, `jwt_auth`, `request_id`, `ip_filter`) to keep `src/web_framework.c` concise (835 LOC).
+- **Dedicated Test Suite & Example Script (`tests/test_suite_7.c`, `examples/58_enterprise_guards_and_middlewares.rdy`)**:
+  - Added `testEnterpriseWebGuardsSuite()` in `tests/test_suite_7.c` expanding test suites to 172.
+
 ## [7.89.0] - 2026-09-03
 
 ### Added

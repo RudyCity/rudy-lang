@@ -128,13 +128,14 @@ int emitJump(uint8_t instruction);
 void patchJump(int offset);
 void emitLoop(int loopStart);
 void emitConstant(Value value);
-uint8_t makeConstant(Value value);
+int makeConstant(Value value);
+void emitConstOp(uint8_t op8, uint8_t op16, int constant);
 
 // Scopes & symbol resolution
 void initCompiler(Compiler* compiler, FunctionType type);
 void beginScope(void);
 void endScope(void);
-uint8_t identifierConstant(Token* name);
+int identifierConstant(Token* name);
 bool identifiersEqual(Token* a, Token* b);
 int resolveLocal(Compiler* compiler, Token* name);
 int addUpvalue(Compiler* compiler, uint8_t index, bool isLocal);
@@ -142,7 +143,7 @@ int resolveUpvalue(Compiler* compiler, Token* name);
 void addLocal(Token name);
 void declareVariable(Token* name);
 void markInitialized(void);
-void parseVariable(Token* name, uint8_t* arg, bool* isLocal);
+void parseVariable(Token* name, int* arg, bool* isLocal);
 uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs);
 void namedVariable(Token name, bool canAssign);
 

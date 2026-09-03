@@ -477,7 +477,7 @@ ObjDict* createWebGroup(ObjDict* app, const char* prefix) {
     return AS_DICT(pop());
 }
 
-static void groupAddRoute(ObjDict* grp, const char* method, const char* pattern, Value handler) {
+static void groupAddRouteWithMiddlewares(ObjDict* grp, const char* method, const char* pattern, int mwCount, Value* mws, Value handler) {
     Value appVal, prefixVal;
     if (!dictGetByCString(grp, "app", &appVal) || !IS_DICT(appVal)) return;
     if (!dictGetByCString(grp, "prefix", &prefixVal) || !IS_STRING(prefixVal)) return;
@@ -502,8 +502,29 @@ static void groupAddRoute(ObjDict* grp, const char* method, const char* pattern,
     dictSet(entry, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
     dictSet(entry, OBJ_VAL(copyString("pattern", 7)), OBJ_VAL(copyString(fullPattern, (int)strlen(fullPattern))));
     dictSet(entry, OBJ_VAL(copyString("handler", 7)), handler);
+
+    if (mwCount > 0 && mws) {
+        ObjList* mwList = newList();
+        push(OBJ_VAL(mwList));
+        for (int i = 0; i < mwCount; i++) {
+            listAppend(mwList, mws[i]);
+        }
+        dictSet(entry, OBJ_VAL(copyString("middlewares", 11)), OBJ_VAL(mwList));
+        pop(); // mwList
+    }
+
     listAppend(rList, OBJ_VAL(entry));
     pop();
+}
+
+static bool registerGroupRouteWithMiddlewares(ObjDict* grp, const char* method, int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0])) return false;
+    const char* pattern = AS_CSTRING(args[0]);
+    Value handler = args[argCount - 1];
+    int mwCount = argCount - 2;
+    Value* mws = (mwCount > 0) ? &args[1] : NULL;
+    groupAddRouteWithMiddlewares(grp, method, pattern, mwCount, mws, handler);
+    return true;
 }
 
 bool webGroupDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
@@ -511,44 +532,32 @@ bool webGroupDispatchMethod(Value receiver, const char* methodName, int argCount
     ObjDict* grp = AS_DICT(receiver);
 
     if (strcmp(methodName, "get") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            groupAddRoute(grp, "GET", AS_CSTRING(args[0]), args[1]);
-        }
+        registerGroupRouteWithMiddlewares(grp, "GET", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "post") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            groupAddRoute(grp, "POST", AS_CSTRING(args[0]), args[1]);
-        }
+        registerGroupRouteWithMiddlewares(grp, "POST", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "put") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            groupAddRoute(grp, "PUT", AS_CSTRING(args[0]), args[1]);
-        }
+        registerGroupRouteWithMiddlewares(grp, "PUT", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "delete") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            groupAddRoute(grp, "DELETE", AS_CSTRING(args[0]), args[1]);
-        }
+        registerGroupRouteWithMiddlewares(grp, "DELETE", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "patch") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            groupAddRoute(grp, "PATCH", AS_CSTRING(args[0]), args[1]);
-        }
+        registerGroupRouteWithMiddlewares(grp, "PATCH", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "all") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            groupAddRoute(grp, "ALL", AS_CSTRING(args[0]), args[1]);
-        }
+        registerGroupRouteWithMiddlewares(grp, "ALL", argCount, args);
         *outResult = receiver;
         return true;
     }

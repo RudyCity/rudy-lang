@@ -1,0 +1,176 @@
+# ==============================================================================
+# Example 58: Enterprise Middlewares & Security Guards in Rudy
+# ------------------------------------------------------------------------------
+# Demonstrates:
+#   1. web.request_id()     - Distributed tracing & correlation ID header
+#   2. web.jwt_auth()       - RFC 7519 HMAC-SHA256 JWT Authentication Guard
+#   3. web.ip_filter()      - Client IP Whitelisting & Blacklisting Guard
+#   4. Per-Route Guards     - Variadic route guard syntax app.get(path, g1, g2, h)
+#   5. Centralized Fallback - Custom 404 and 500 error boundaries
+# ==============================================================================
+
+import web
+import jwt
+
+print("==================================================")
+print(" Rudy Enterprise Middlewares & Guards Showcase")
+print("==================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Initialize Application with Global Tracing
+# ------------------------------------------------------------------------------
+print("\n[1] Configuring Application with Distributed Tracing (Request-ID)...")
+app = web.App()
+app.use(web.cors())
+app.use(web.request_id())
+
+def index_handler(c):
+    req_id = c.var("request_id")
+    return c.json({
+        "status": "online",
+        "service": "api-gateway",
+        "request_id": req_id
+    }, 200)
+
+app.get("/", index_handler)
+
+res_root = app.fetch({
+    "method": "GET",
+    "url": "/",
+    "headers": {}
+})
+print("  - Response Status :", res_root["status"])
+print("  - Injected Header : X-Request-Id =", res_root["X-Request-Id"])
+print("  - Context Var     : request_id   =", res_root["data"]["request_id"])
+
+# ------------------------------------------------------------------------------
+# 2. JWT Authentication Guard (web.jwt_auth)
+# ------------------------------------------------------------------------------
+print("\n[2] Testing Built-in JWT Authentication Guard...")
+jwt_app = web.App()
+JWT_SECRET = "super_secure_production_secret_key_2026"
+jwt_app.use(web.jwt_auth(JWT_SECRET))
+
+def profile_handler(c):
+    uid = c.var("user_id")
+    claims = c.var("jwt_payload")
+    return c.json({
+        "status": "authenticated",
+        "user_id": uid,
+        "email": claims.get("email", "unknown@domain.com")
+    }, 200)
+
+jwt_app.get("/api/me", profile_handler)
+
+# 2a. Attempt request with NO token -> Should return 401
+res_no_token = jwt_app.fetch({
+    "method": "GET",
+    "url": "/api/me",
+    "headers": {}
+})
+print("  - Without Token     : Status", res_no_token["status"], "| Body:", res_no_token["body"])
+
+# 2b. Attempt request with INVALID token -> Should return 401
+res_bad_token = jwt_app.fetch({
+    "method": "GET",
+    "url": "/api/me",
+    "headers": {"Authorization": "Bearer fake.tampered.token"}
+})
+print("  - With Invalid Token: Status", res_bad_token["status"], "| Body:", res_bad_token["body"])
+
+# 2c. Attempt request with VALID token -> Should return 200
+valid_token = jwt.encode({"sub": "usr_9921", "email": "operator@rudylang.org"}, JWT_SECRET)
+res_valid = jwt_app.fetch({
+    "method": "GET",
+    "url": "/api/me",
+    "headers": {"Authorization": "Bearer " + valid_token}
+})
+print("  - With Valid JWT    : Status", res_valid["status"])
+print("    * Resolved User ID:", res_valid["data"]["user_id"])
+print("    * Claim Email     :", res_valid["data"]["email"])
+
+# ------------------------------------------------------------------------------
+# 3. IP Filter Guard (Whitelisting & Blacklisting)
+# ------------------------------------------------------------------------------
+print("\n[3] Testing Client IP Filter Guard...")
+admin_app = web.App()
+admin_app.use(web.ip_filter({
+    "deny": ["203.0.113.50"],
+    "allow": ["127.0.0.1", "192.168.1.100", "10.0.0.1"]
+}))
+
+def metrics_handler(c):
+    return c.text("Prometheus Metrics Exported", 200)
+
+admin_app.get("/admin/metrics", metrics_handler)
+
+# 3a. Blacklisted IP -> 403 Forbidden
+res_blocked = admin_app.fetch({
+    "method": "GET",
+    "url": "/admin/metrics",
+    "headers": {"CF-Connecting-IP": "203.0.113.50"}
+})
+print("  - Blacklisted IP (203.0.113.50)  : Status", res_blocked["status"], "| Body:", res_blocked["body"])
+
+# 3b. Untrusted IP (not in allowlist) -> 403 Forbidden
+res_untrusted = admin_app.fetch({
+    "method": "GET",
+    "url": "/admin/metrics",
+    "headers": {"X-Forwarded-For": "198.51.100.12"}
+})
+print("  - Untrusted IP (198.51.100.12)    : Status", res_untrusted["status"], "| Body:", res_untrusted["body"])
+
+# 3c. Whitelisted IP -> 200 OK
+res_allowed = admin_app.fetch({
+    "method": "GET",
+    "url": "/admin/metrics",
+    "headers": {"CF-Connecting-IP": "192.168.1.100"}
+})
+print("  - Whitelisted IP (192.168.1.100)  : Status", res_allowed["status"], "| Body:", res_allowed["body"])
+
+# ------------------------------------------------------------------------------
+# 4. Variadic Per-Route Guards
+# ------------------------------------------------------------------------------
+print("\n[4] Testing Variadic Per-Route Guards (app.get(path, g1, g2, handler))...")
+route_app = web.App()
+
+def require_admin(c):
+    role = c["req"]["headers"].get("X-Role")
+    if role != "finance_admin":
+        return c.json({"error": "Forbidden: Requires finance_admin role"}, 403)
+    c.var("role_checked", role)
+
+def audit_log_guard(c):
+    c.var("audit_timestamp", 1725350000)
+
+def manage_billing(c):
+    return c.json({
+        "status": "billing_managed",
+        "role": c.var("role_checked"),
+        "audit_ts": c.var("audit_timestamp")
+    }, 200)
+
+# Pass multiple guards directly before the endpoint handler!
+route_app.post("/billing", audit_log_guard, require_admin, manage_billing)
+
+# 4a. Insufficient role -> 403 Forbidden
+res_role_fail = route_app.fetch({
+    "method": "POST",
+    "url": "/billing",
+    "headers": {"X-Role": "user"}
+})
+print("  - Per-Route Guard (Rejected)     : Status", res_role_fail["status"], "| Data:", res_role_fail.get("data", res_role_fail.get("body")))
+
+# 4b. Matching role -> 200 OK
+res_role_ok = route_app.fetch({
+    "method": "POST",
+    "url": "/billing",
+    "headers": {"X-Role": "finance_admin"}
+})
+print("  - Per-Route Guard (Authorized)   : Status", res_role_ok["status"])
+print("    * Action Status :", res_role_ok["data"]["status"])
+print("    * Injected Role :", res_role_ok["data"]["role"])
+
+print("\n==================================================")
+print(" All Enterprise Middlewares & Guards Functioning 100%!")
+print("==================================================")

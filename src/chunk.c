@@ -471,8 +471,18 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         }
         case OP_RECORD_DEF: return constantInstruction("OP_RECORD_DEF", chunk, offset);
         case OP_SAFE_GET_PROPERTY: return constantInstruction("OP_SAFE_GET_PROPERTY", chunk, offset);
-        case OP_ENUM_DEF: return constantInstruction("OP_ENUM_DEF", chunk, offset);
         case OP_NOP: return simpleInstruction("OP_NOP", offset);
+        case OP_GET_GLOBAL_16: return constant16Instruction("OP_GET_GLOBAL_16", chunk, offset);
+        case OP_SET_GLOBAL_16: return constant16Instruction("OP_SET_GLOBAL_16", chunk, offset);
+        case OP_DEFINE_GLOBAL_16: return constant16Instruction("OP_DEFINE_GLOBAL_16", chunk, offset);
+        case OP_GET_PROPERTY_16: return constant16Instruction("OP_GET_PROPERTY_16", chunk, offset);
+        case OP_SET_PROPERTY_16: return constant16Instruction("OP_SET_PROPERTY_16", chunk, offset);
+        case OP_CALL_METHOD_16: return constant16Instruction("OP_CALL_METHOD_16", chunk, offset);
+        case OP_INVOKE_16: return constant16Instruction("OP_INVOKE_16", chunk, offset);
+        case OP_IMPORT_16: return constant16Instruction("OP_IMPORT_16", chunk, offset);
+        case OP_CLOSURE_16: return constant16Instruction("OP_CLOSURE_16", chunk, offset);
+        case OP_CLASS_16: return constant16Instruction("OP_CLASS_16", chunk, offset);
+        case OP_METHOD_16: return constant16Instruction("OP_METHOD_16", chunk, offset);
         case OP_FOR_RANGE_NEXT: {
             uint8_t varSlot = chunk->code[offset + 1];
             uint8_t stopSlot = chunk->code[offset + 2];

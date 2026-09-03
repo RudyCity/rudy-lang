@@ -181,5 +181,6 @@ void testAiSkillsCliSuite(void);
 void testDoctorDiagnostics(void);
 void testIsinstanceNestedLists(void);
 void testPythonBlockersSuite(void);
+void testEnterpriseWebGuardsSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

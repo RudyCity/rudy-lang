@@ -118,7 +118,7 @@ void function(FunctionType type) {
     block();
 
     ObjFunction* function = endCompiler();
-    emitBytes(OP_CLOSURE, makeConstant(OBJ_VAL(function)));
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, makeConstant(OBJ_VAL(function)));
 
     for (int i = 0; i < function->upvalueCount; i++) {
         emitByte(compiler.upvalues[i].isLocal ? 1 : 0);
@@ -128,7 +128,7 @@ void function(FunctionType type) {
 
 void method(void) {
     consume(TOKEN_IDENTIFIER, "Expected method name.");
-    uint8_t constant = identifierConstant(&parser.previous);
+    int constant = identifierConstant(&parser.previous);
 
     FunctionType type = TYPE_METHOD;
     if (parser.previous.length == 8 && memcmp(parser.previous.start, "__init__", 8) == 0) {
@@ -136,20 +136,20 @@ void method(void) {
     }
 
     function(type);
-    emitBytes(OP_METHOD, constant);
+    emitConstOp(OP_METHOD, OP_METHOD_16, constant);
 }
 
 void classDeclaration(void) {
     consume(TOKEN_IDENTIFIER, "Expected class name.");
     Token className = parser.previous;
-    uint8_t nameConstant = identifierConstant(&className);
+    int nameConstant = identifierConstant(&className);
     declareVariable(&className);
 
-    emitBytes(OP_CLASS, nameConstant);
+    emitConstOp(OP_CLASS, OP_CLASS_16, nameConstant);
     if (current->scopeDepth > 0) {
         markInitialized();
     } else {
-        emitBytes(OP_DEFINE_GLOBAL, nameConstant);
+        emitConstOp(OP_DEFINE_GLOBAL, OP_DEFINE_GLOBAL_16, nameConstant);
         namedVariable(className, false);
     }
 
@@ -207,7 +207,7 @@ void classDeclaration(void) {
                 if (match(TOKEN_EQUAL)) {
                     namedVariable(className, false);
                     expression();
-                    emitBytes(OP_SET_PROPERTY, identifierConstant(&attrName));
+                    emitConstOp(OP_SET_PROPERTY, OP_SET_PROPERTY_16, identifierConstant(&attrName));
                     emitByte(OP_POP);
                 }
                 while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));

@@ -56,6 +56,7 @@ Value dataframeDataFrameNative(int argc, Value* args);
 Value callRudyFunction(Value target, int argc, Value* args);
 bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected);
 Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql);
+Value jwtDecodeNative(int argCount, Value* args);
 #ifdef _WIN32
 DWORD WINAPI threadWorkerWin32(LPVOID param);
 #endif

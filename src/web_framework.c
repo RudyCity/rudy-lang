@@ -29,7 +29,7 @@ void freeWebFramework(void) {
 // WebApp Route Registration Helper
 // -----------------------------------------------------------------------------
 
-static void appAddRoute(ObjDict* app, const char* method, const char* pattern, Value handler) {
+static void appAddRouteWithMiddlewares(ObjDict* app, const char* method, const char* pattern, int mwCount, Value* mws, Value handler) {
     Value routesVal;
     if (!dictGetByCString(app, "routes", &routesVal) || !IS_LIST(routesVal)) {
         routesVal = OBJ_VAL(newList());
@@ -41,10 +41,21 @@ static void appAddRoute(ObjDict* app, const char* method, const char* pattern, V
     dictSet(entry, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
     dictSet(entry, OBJ_VAL(copyString("pattern", 7)), OBJ_VAL(copyString(pattern, (int)strlen(pattern))));
     dictSet(entry, OBJ_VAL(copyString("handler", 7)), handler);
-    listAppend(rList, OBJ_VAL(entry));
-    pop();
 
-    if (pattern && !strchr(pattern, ':') && !strchr(pattern, '*') && !strchr(pattern, '?')) {
+    if (mwCount > 0 && mws) {
+        ObjList* mwList = newList();
+        push(OBJ_VAL(mwList));
+        for (int i = 0; i < mwCount; i++) {
+            listAppend(mwList, mws[i]);
+        }
+        dictSet(entry, OBJ_VAL(copyString("middlewares", 11)), OBJ_VAL(mwList));
+        pop(); // mwList
+    }
+
+    listAppend(rList, OBJ_VAL(entry));
+    pop(); // entry
+
+    if (mwCount == 0 && pattern && !strchr(pattern, ':') && !strchr(pattern, '*') && !strchr(pattern, '?')) {
         Value staticRoutesVal;
         if (!dictGetByCString(app, "_static_routes", &staticRoutesVal) || !IS_DICT(staticRoutesVal)) {
             staticRoutesVal = OBJ_VAL(newDict());
@@ -55,6 +66,10 @@ static void appAddRoute(ObjDict* app, const char* method, const char* pattern, V
         snprintf(fastKey, sizeof(fastKey), "%s %s", method ? method : "GET", pattern);
         dictSet(staticDict, OBJ_VAL(copyString(fastKey, (int)strlen(fastKey))), handler);
     }
+}
+
+static void appAddRoute(ObjDict* app, const char* method, const char* pattern, Value handler) {
+    appAddRouteWithMiddlewares(app, method, pattern, 0, NULL, handler);
 }
 
 // -----------------------------------------------------------------------------
@@ -173,123 +188,12 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
                 ObjDict* d = AS_DICT(item);
                 Value nameVal;
                 if (dictGetByCString(d, "name", &nameVal) && IS_STRING(nameVal)) {
-                    const char* nameStr = AS_CSTRING(nameVal);
-                    if (strcmp(nameStr, "cors") == 0) {
-                        corsEnabled = true;
-                        dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
-                                OBJ_VAL(copyString("*", 1)));
-                    } else if (strcmp(nameStr, "helmet") == 0 || strcmp(nameStr, "secure_headers") == 0) {
-                        dictSet(resHeaders, OBJ_VAL(copyString("X-Content-Type-Options", 22)), OBJ_VAL(copyString("nosniff", 7)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("X-Frame-Options", 15)), OBJ_VAL(copyString("DENY", 4)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("X-XSS-Protection", 16)), OBJ_VAL(copyString("1; mode=block", 13)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("Strict-Transport-Security", 25)), OBJ_VAL(copyString("max-age=31536000; includeSubDomains", 35)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("Content-Security-Policy", 23)), OBJ_VAL(copyString("default-src 'self'", 18)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("Referrer-Policy", 15)), OBJ_VAL(copyString("no-referrer", 11)));
-                        dictSet(resHeaders, OBJ_VAL(copyString("X-Permitted-Cross-Domain-Policies", 33)), OBJ_VAL(copyString("none", 4)));
-                    } else if (strcmp(nameStr, "basic_auth") == 0) {
-                        Value userVal, passVal;
-                        if (dictGetByCString(d, "username", &userVal) && IS_STRING(userVal) &&
-                            dictGetByCString(d, "password", &passVal) && IS_STRING(passVal)) {
-                            Value authHdr;
-                            bool ok = false;
-                            if (dictGetByCString(headersDict, "Authorization", &authHdr) && IS_STRING(authHdr)) {
-                                ok = verifyBasicAuthHeader(AS_CSTRING(authHdr), AS_CSTRING(userVal), AS_CSTRING(passVal));
-                            }
-                            if (!ok) {
-                                ObjDict* unauth = newDict();
-                                push(OBJ_VAL(unauth));
-                                dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
-                                dictSet(unauth, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid Basic Auth\"}", 44)));
-                                dictSet(unauth, OBJ_VAL(copyString("WWW-Authenticate", 16)), OBJ_VAL(copyString("Basic realm=\"Restricted\"", 24)));
-                                if (corsEnabled) {
-                                    dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-                                }
-                                pop(); // unauth
-                                pop(); // cDict
-                                return OBJ_VAL(unauth);
-                            }
-                        }
-                    } else if (strcmp(nameStr, "body_limit") == 0) {
-                        Value maxBVal;
-                        if (dictGetByCString(d, "max_bytes", &maxBVal) && IS_INT(maxBVal)) {
-                            int64_t maxB = AS_INT(maxBVal);
-                            int64_t actualSize = 0;
-                            if (IS_STRING(bodyVal)) actualSize = (int64_t)strlen(AS_CSTRING(bodyVal));
-                            if (actualSize > maxB) {
-                                ObjDict* pl = newDict();
-                                push(OBJ_VAL(pl));
-                                dictSet(pl, OBJ_VAL(copyString("status", 6)), INT_VAL(413));
-                                dictSet(pl, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                                dictSet(pl, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Payload Too Large\"}", 28)));
-                                if (corsEnabled) {
-                                    dictSet(pl, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-                                }
-                                pop(); // pl
-                                pop(); // cDict
-                                return OBJ_VAL(pl);
-                            }
-                        }
-                    } else if (strcmp(nameStr, "timeout") == 0) {
-                        Value msVal;
-                        if (dictGetByCString(d, "ms", &msVal) && IS_INT(msVal)) {
-                            char tHdr[64];
-                            snprintf(tHdr, sizeof(tHdr), "%lldms", (long long)AS_INT(msVal));
-                            dictSet(resHeaders, OBJ_VAL(copyString("X-Response-Timeout", 18)), OBJ_VAL(copyString(tHdr, (int)strlen(tHdr))));
-                        }
-                    } else if (strcmp(nameStr, "compress") == 0) {
-                        dictSet(resHeaders, OBJ_VAL(copyString("Content-Encoding", 16)), OBJ_VAL(copyString("gzip", 4)));
-                    } else if (strcmp(nameStr, "csrf") == 0) {
-                        if (strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 ||
-                            strcmp(method, "DELETE") == 0 || strcmp(method, "PATCH") == 0) {
-                            Value csrfHdr;
-                            bool csrfOk = false;
-                            if ((dictGetByCString(headersDict, "X-CSRF-Token", &csrfHdr) ||
-                                 dictGetByCString(headersDict, "x-csrf-token", &csrfHdr) ||
-                                 dictGetByCString(headersDict, "X-CSRF-TOKEN", &csrfHdr)) &&
-                                IS_STRING(csrfHdr) && strlen(AS_CSTRING(csrfHdr)) > 0) {
-                                csrfOk = true;
-                            }
-                            if (!csrfOk) {
-                                ObjDict* forb = newDict();
-                                push(OBJ_VAL(forb));
-                                dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
-                                dictSet(forb, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                                dictSet(forb, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Forbidden: Invalid or missing CSRF token\"}", 50)));
-                                if (corsEnabled) {
-                                    dictSet(forb, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-                                }
-                                pop(); // forb
-                                pop(); // cDict
-                                return OBJ_VAL(forb);
-                            }
-                        }
-                    } else if (strcmp(nameStr, "timing") == 0) {
-                        dictSet(resHeaders, OBJ_VAL(copyString("Server-Timing", 13)), OBJ_VAL(copyString("edge;dur=0.02", 13)));
-                    } else if (strcmp(nameStr, "bearer_auth") == 0) {
-                        Value tokVal;
-                        if (dictGetByCString(d, "token", &tokVal) && IS_STRING(tokVal)) {
-                            const char* expTok = AS_CSTRING(tokVal);
-                            Value authHdr;
-                            bool authOk = false;
-                            if (dictGetByCString(headersDict, "Authorization", &authHdr) && IS_STRING(authHdr)) {
-                                const char* authStr = AS_CSTRING(authHdr);
-                                if (strncmp(authStr, "Bearer ", 7) == 0 && strcmp(authStr + 7, expTok) == 0) {
-                                    authOk = true;
-                                }
-                            }
-                            if (!authOk) {
-                                ObjDict* unauth = newDict();
-                                push(OBJ_VAL(unauth));
-                                dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
-                                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized\"}", 24)));
-                                if (corsEnabled) {
-                                    dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-                                }
-                                pop(); // unauth
-                                pop(); // cDict
-                                return OBJ_VAL(unauth);
-                            }
+                    if (strcmp(AS_CSTRING(nameVal), "cors") == 0) corsEnabled = true;
+                    Value earlyMwResp = NONE_VAL;
+                    if (webEvaluateBuiltinMiddleware(d, method, pathBuf, headersDict, resHeaders, cDict, corsEnabled, &earlyMwResp)) {
+                        if (!IS_NONE(earlyMwResp)) {
+                            pop(); // cDict
+                            return earlyMwResp;
                         }
                     }
                 }
@@ -384,8 +288,34 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
 
             if (matchRoute(rPattern, pathBuf, paramsDict)) {
                 routeMatched = true;
-                Value cVal = OBJ_VAL(cDict);
-                finalResponse = callRudyFunction(rhVal, 1, &cVal);
+                Value routeMwsVal;
+                bool routeGuardsPassed = true;
+                if (dictGetByCString(rd, "middlewares", &routeMwsVal) && IS_LIST(routeMwsVal)) {
+                    ObjList* rmList = AS_LIST(routeMwsVal);
+                    for (int m = 0; m < rmList->items.count; m++) {
+                        Value guardFn = rmList->items.values[m];
+                        if (IS_FUNCTION(guardFn) || IS_CLOSURE(guardFn) || IS_NATIVE(guardFn)) {
+                            Value cVal = OBJ_VAL(cDict);
+                            Value gRes = callRudyFunction(guardFn, 1, &cVal);
+                            if (IS_DICT(gRes)) {
+                                Value stVal;
+                                if (dictGetByCString(AS_DICT(gRes), "status", &stVal)) {
+                                    if (corsEnabled) {
+                                        dictSet(AS_DICT(gRes), OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)),
+                                                OBJ_VAL(copyString("*", 1)));
+                                    }
+                                    finalResponse = gRes;
+                                    routeGuardsPassed = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (routeGuardsPassed) {
+                    Value cVal = OBJ_VAL(cDict);
+                    finalResponse = callRudyFunction(rhVal, 1, &cVal);
+                }
                 break;
             }
         }
@@ -486,49 +416,47 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
 // Method Dispatchers: WebApp, WebContext, WebRequest
 // -----------------------------------------------------------------------------
 
+static bool registerRouteWithMiddlewares(ObjDict* app, const char* method, int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0])) return false;
+    const char* pattern = AS_CSTRING(args[0]);
+    Value handler = args[argCount - 1];
+    int mwCount = argCount - 2;
+    Value* mws = (mwCount > 0) ? &args[1] : NULL;
+    appAddRouteWithMiddlewares(app, method, pattern, mwCount, mws, handler);
+    return true;
+}
+
 bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (!IS_DICT(receiver)) return false;
     ObjDict* app = AS_DICT(receiver);
 
     if (strcmp(methodName, "get") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            appAddRoute(app, "GET", AS_CSTRING(args[0]), args[1]);
-        }
+        registerRouteWithMiddlewares(app, "GET", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "post") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            appAddRoute(app, "POST", AS_CSTRING(args[0]), args[1]);
-        }
+        registerRouteWithMiddlewares(app, "POST", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "put") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            appAddRoute(app, "PUT", AS_CSTRING(args[0]), args[1]);
-        }
+        registerRouteWithMiddlewares(app, "PUT", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "delete") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            appAddRoute(app, "DELETE", AS_CSTRING(args[0]), args[1]);
-        }
+        registerRouteWithMiddlewares(app, "DELETE", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "patch") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            appAddRoute(app, "PATCH", AS_CSTRING(args[0]), args[1]);
-        }
+        registerRouteWithMiddlewares(app, "PATCH", argCount, args);
         *outResult = receiver;
         return true;
     }
     if (strcmp(methodName, "all") == 0) {
-        if (argCount >= 2 && IS_STRING(args[0])) {
-            appAddRoute(app, "ALL", AS_CSTRING(args[0]), args[1]);
-        }
+        registerRouteWithMiddlewares(app, "ALL", argCount, args);
         *outResult = receiver;
         return true;
     }
@@ -894,6 +822,9 @@ Value createWebModule(void) {
     defineNativeInTable(&m->globals, "static_file", webStaticFileNative, 1);
     defineNativeInTable(&m->globals, "timing", webTimingNative, 0);
     defineNativeInTable(&m->globals, "bearer_auth", webBearerAuthNative, -1);
+    defineNativeInTable(&m->globals, "jwt_auth", webJwtAuthNative, -1);
+    defineNativeInTable(&m->globals, "request_id", webRequestIdNative, -1);
+    defineNativeInTable(&m->globals, "ip_filter", webIpFilterNative, 1);
     defineNativeInTable(&m->globals, "openapi_spec", webOpenApiSpecNative, 0);
     defineNativeInTable(&m->globals, "match_route", webMatchRouteNative, 2);
     defineNativeInTable(&m->globals, "sse_event", webSseEventNative, -1);

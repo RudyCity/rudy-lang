@@ -194,7 +194,8 @@ int main(void) {
     testDoctorDiagnostics();
     testIsinstanceNestedLists();
     testPythonBlockersSuite();
+    testEnterpriseWebGuardsSuite();
     testVersionSync();
-    printf("ALL 171 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 172 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

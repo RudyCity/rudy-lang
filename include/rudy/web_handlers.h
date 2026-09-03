@@ -13,6 +13,14 @@ Value webCompressNative(int argc, Value* args);
 Value webSecureHeadersNative(int argc, Value* args);
 Value webTimingNative(int argc, Value* args);
 Value webBearerAuthNative(int argc, Value* args);
+Value webJwtAuthNative(int argc, Value* args);
+Value webRequestIdNative(int argc, Value* args);
+Value webIpFilterNative(int argc, Value* args);
+
+// Built-in Middleware Evaluator (Centralized & Fast)
+bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* path,
+                                  ObjDict* reqHeaders, ObjDict* resHeaders,
+                                  ObjDict* cDict, bool corsEnabled, Value* outEarlyResponse);
 
 // Form & File Helpers
 void parseFormUrlencoded(const char* bodyStr, ObjDict* targetDict);

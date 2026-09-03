@@ -110,14 +110,26 @@ void emitReturn(void) {
     emitByte(OP_RETURN);
 }
 
-uint8_t makeConstant(Value value) {
+int makeConstant(Value value) {
     int constant = addConstant(currentChunk(), value);
-    if (constant > UINT8_MAX) {
-        error("Too many constants in one chunk for 8-bit instruction.");
+    if (constant > UINT16_MAX) {
+        error("Too many constants in one chunk (exceeded 65535 limit).");
         return 0;
     }
 
-    return (uint8_t)constant;
+    return constant;
+}
+
+void emitConstOp(uint8_t op8, uint8_t op16, int constant) {
+    if (constant <= UINT8_MAX) {
+        emitBytes(op8, (uint8_t)constant);
+    } else if (constant <= UINT16_MAX) {
+        emitByte(op16);
+        emitByte((uint8_t)((constant >> 8) & 0xff));
+        emitByte((uint8_t)(constant & 0xff));
+    } else {
+        error("Too many constants in one chunk (exceeded 65535 limit).");
+    }
 }
 
 void emitConstant(Value value) {
@@ -199,7 +211,7 @@ void endScope(void) {
 
 
 
-uint8_t identifierConstant(Token* name) {
+int identifierConstant(Token* name) {
     return makeConstant(OBJ_VAL(copyString(name->start, name->length)));
 }
 
@@ -321,7 +333,7 @@ void markInitialized(void) {
     current->locals[current->localCount - 1].depth = current->scopeDepth;
 }
 
-void parseVariable(Token* name, uint8_t* arg, bool* isLocal) {
+void parseVariable(Token* name, int* arg, bool* isLocal) {
     for (int i = 0; i < current->explicitGlobalCount; i++) {
         if (identifiersEqual(name, &current->explicitGlobals[i])) {
             *arg = identifierConstant(name);
@@ -333,7 +345,7 @@ void parseVariable(Token* name, uint8_t* arg, bool* isLocal) {
     declareVariable(name);
 
     if (current->scopeDepth > 0) {
-        *arg = (uint8_t)(current->localCount - 1);
+        *arg = current->localCount - 1;
         *isLocal = true;
     } else {
         *arg = identifierConstant(name);
