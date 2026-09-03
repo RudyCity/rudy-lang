@@ -420,6 +420,7 @@ static void freeObject(Obj* object) {
             }
             if (file->path) free(file->path);
             if (file->mode) free(file->mode);
+            if (file->encoding) free(file->encoding);
             FREE(ObjFile, object);
             break;
         }

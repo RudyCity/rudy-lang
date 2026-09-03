@@ -96,11 +96,41 @@ static int makePathRecursive(char* path) {
 }
 
 static Value osMakedirs(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("TypeError: os.makedirs() missing required argument 'name'");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    bool existOk = false;
+    if (argc >= 3 && IS_BOOL(args[2])) {
+        existOk = AS_BOOL(args[2]);
+    } else if (argc >= 2 && IS_BOOL(args[1])) {
+        existOk = AS_BOOL(args[1]);
+    }
+
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        if ((st.st_mode & S_IFDIR) != 0) {
+            if (existOk) return BOOL_VAL(true);
+            runtimeError("FileExistsError: [Errno 17] File exists: '%s'", path);
+            return NONE_VAL;
+        } else {
+            runtimeError("FileExistsError: [Errno 17] File exists: '%s'", path);
+            return NONE_VAL;
+        }
+    }
+
     char buf[1024];
-    strncpy(buf, AS_CSTRING(args[0]), sizeof(buf) - 1);
+    strncpy(buf, path, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
     makePathRecursive(buf);
+
+    if (stat(path, &st) != 0) {
+        if (!existOk) {
+            runtimeError("OSError: [Errno 2] No such file or directory: '%s'", path);
+            return NONE_VAL;
+        }
+    }
     return BOOL_VAL(true);
 }
 
@@ -264,8 +294,8 @@ void registerBuiltinOsSys(void) {
     defineNativeInTable(&osMod->globals, "exists", osExists, 1);
     defineNativeInTable(&osMod->globals, "remove", osRemove, 1);
     defineNativeInTable(&osMod->globals, "rename", osRename, 2);
-    defineNativeInTable(&osMod->globals, "mkdir", osMkdir, 1);
-    defineNativeInTable(&osMod->globals, "makedirs", osMakedirs, 1);
+    defineNativeInTable(&osMod->globals, "mkdir", osMkdir, -1);
+    defineNativeInTable(&osMod->globals, "makedirs", osMakedirs, -1);
     defineNativeInTable(&osMod->globals, "listdir", osListdir, -1);
     defineNativeInTable(&osMod->globals, "stat", osStat, 1);
 

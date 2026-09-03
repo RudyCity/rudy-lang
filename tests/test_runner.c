@@ -21,6 +21,7 @@ int main(void) {
     printf("=== RUDY LANG v%s TEST SUITE ===\n\n", RUDY_VERSION);
     testBasic();
     testIsNotAndNotIn();
+    testPythonPortingBugFixes();
     testFunctionsAndRecursion();
     testListsAndDicts();
     testForLoop();
@@ -197,6 +198,6 @@ int main(void) {
     testEnterpriseWebGuardsSuite();
     testSuperagentBlockersRemediationSuite();
     testVersionSync();
-    printf("ALL 173 TEST SUITES PASSED SUCCESSFULLY!\n");
+    printf("ALL 174 TEST SUITES PASSED SUCCESSFULLY!\n");
     return 0;
 }

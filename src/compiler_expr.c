@@ -397,38 +397,61 @@ void fstring(bool canAssign) {
                 emitByte(OP_ADD);
             }
         } else {
-            // Collect literal string chunk
+            // Collect literal string chunk (supporting escaped '{{' and '}}')
             int chunkStart = i;
-            while (i < contentLen && content[i] != '{') {
-                if (content[i] == '\\' && i + 1 < contentLen) i++;
-                i++;
-            }
-            int chunkLen = i - chunkStart;
-
-            char* chunk = ALLOCATE(char, chunkLen + 1);
-            int out = 0;
-            for (int k = chunkStart; k < chunkStart + chunkLen; k++) {
-                if (content[k] == '\\' && k + 1 < chunkStart + chunkLen) {
-                    k++;
-                    switch (content[k]) {
-                        case 'n': chunk[out++] = '\n'; break;
-                        case 't': chunk[out++] = '\t'; break;
-                        case 'r': chunk[out++] = '\r'; break;
-                        case '\\': chunk[out++] = '\\'; break;
-                        case '"': chunk[out++] = '"'; break;
-                        case '\'': chunk[out++] = '\''; break;
-                        default: chunk[out++] = content[k]; break;
+            while (i < contentLen) {
+                if (content[i] == '{') {
+                    if (i + 1 < contentLen && content[i + 1] == '{') {
+                        i += 2;
+                    } else {
+                        break;
                     }
+                } else if (content[i] == '}') {
+                    if (i + 1 < contentLen && content[i + 1] == '}') {
+                        i += 2;
+                    } else {
+                        i++;
+                    }
+                } else if (content[i] == '\\' && i + 1 < contentLen) {
+                    i += 2;
                 } else {
-                    chunk[out++] = content[k];
+                    i++;
                 }
             }
-            chunk[out] = '\0';
+            int chunkLen = i - chunkStart;
+            if (chunkLen > 0) {
+                char* chunk = ALLOCATE(char, chunkLen + 1);
+                int out = 0;
+                for (int k = chunkStart; k < i; ) {
+                    if (content[k] == '{' && k + 1 < i && content[k + 1] == '{') {
+                        chunk[out++] = '{';
+                        k += 2;
+                    } else if (content[k] == '}' && k + 1 < i && content[k + 1] == '}') {
+                        chunk[out++] = '}';
+                        k += 2;
+                    } else if (content[k] == '\\' && k + 1 < i) {
+                        k++;
+                        switch (content[k]) {
+                            case 'n': chunk[out++] = '\n'; break;
+                            case 't': chunk[out++] = '\t'; break;
+                            case 'r': chunk[out++] = '\r'; break;
+                            case '\\': chunk[out++] = '\\'; break;
+                            case '"': chunk[out++] = '"'; break;
+                            case '\'': chunk[out++] = '\''; break;
+                            default: chunk[out++] = content[k]; break;
+                        }
+                        k++;
+                    } else {
+                        chunk[out++] = content[k++];
+                    }
+                }
+                chunk[out] = '\0';
 
-            emitConstant(OBJ_VAL(takeString(chunk, out)));
-            partCount++;
-            if (partCount > 1) {
-                emitByte(OP_ADD);
+                emitConstant(OBJ_VAL(takeString(chunk, out)));
+                partCount++;
+                if (partCount > 1) {
+                    emitByte(OP_ADD);
+                }
             }
         }
     }

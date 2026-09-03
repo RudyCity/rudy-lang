@@ -797,8 +797,38 @@ void testIsNotAndNotIn(void) {
     printf("Passed!\n\n");
 }
 
-/* Regression test for C-1: GC write barrier (remembered set).
- * Verifies that a young Value stored into an old container is
- * preserved across a minor GC. Without the barrier, the young
- * string would be collected because the old list is not scanned
- * for young references during a minor collection. */
+void testPythonPortingBugFixes(void) {
+    printf("Running Python Porting Bug Fixes test (f-string {{ }}, os.makedirs exist_ok, open encoding)...\n");
+    const char* code =
+        "import os\n"
+        "# 1. f-string {{ }} escaping\n"
+        "s1 = f'{{ hello }}'\n"
+        "if s1 != '{ hello }': raise 'FAIL: fstring {{ }}'\n"
+        "s2 = f'val = {{ {10 + 20} }}'\n"
+        "if s2 != 'val = { 30 }': raise 'FAIL: fstring mixed {{ }} and expr'\n"
+        "s3 = f'{{{{ double }}}}'\n"
+        "if s3 != '{{ double }}': raise 'FAIL: fstring {{{{ }}}}'\n"
+        "\n"
+        "# 2. os.makedirs exist_ok=True\n"
+        "p = 'build/test_porting_dirs/nested/sub'\n"
+        "os.makedirs(p, exist_ok=True)\n"
+        "os.makedirs(p, exist_ok=True)\n"
+        "if not os.exists(p): raise 'FAIL: makedirs path does not exist'\n"
+        "\n"
+        "# 3. open with mode and encoding kwargs\n"
+        "fpath = 'build/test_porting_file.txt'\n"
+        "with open(fpath, 'w', encoding='utf-8') as f:\n"
+        "    f.write('porting test utf-8\\n')\n"
+        "with open(fpath, encoding='utf-8') as f:\n"
+        "    content = f.read().strip()\n"
+        "if content != 'porting test utf-8': raise 'FAIL: open read content mismatch'\n"
+        "print('Python porting bug fixes verified successfully!')\n";
+    initVM();
+    InterpretResult res = interpret(code);
+    if (res != INTERPRET_OK) {
+        printf("testPythonPortingBugFixes failed with error code %d\n", res);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}

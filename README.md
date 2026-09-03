@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.91.0
+## 🚀 Key Features of Rudy v7.91.1
 
 ### 0. Complete Sequence, Tuple & Extended Star Unpacking Engine (v7.91.0)
 Rudy v7.91.0 delivers complete sequence and tuple unpacking with 100% Python syntax parity:

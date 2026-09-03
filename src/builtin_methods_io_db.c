@@ -79,6 +79,21 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
             *outResult = NONE_VAL;
             return true;
         }
+
+        if (strcmp(methodName, "encoding") == 0) {
+            *outResult = file->encoding ? OBJ_VAL(copyString(file->encoding, (int)strlen(file->encoding))) : OBJ_VAL(copyString("utf-8", 5));
+            return true;
+        }
+
+        if (strcmp(methodName, "mode") == 0) {
+            *outResult = file->mode ? OBJ_VAL(copyString(file->mode, (int)strlen(file->mode))) : OBJ_VAL(copyString("r", 1));
+            return true;
+        }
+
+        if (strcmp(methodName, "name") == 0) {
+            *outResult = file->path ? OBJ_VAL(copyString(file->path, (int)strlen(file->path))) : OBJ_VAL(copyString("", 0));
+            return true;
+        }
     }
 
 

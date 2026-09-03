@@ -376,8 +376,8 @@ Value builtinTime(int argCount, Value* args) {
 }
 
 static Value builtinOpen(int argCount, Value* args) {
-    if (argCount < 1 || argCount > 2) {
-        runtimeError("open() takes 1 or 2 arguments.");
+    if (argCount < 1) {
+        runtimeError("open() requires at least 1 argument.");
         return NONE_VAL;
     }
     if (!IS_STRING(args[0])) {
@@ -385,7 +385,39 @@ static Value builtinOpen(int argCount, Value* args) {
         return NONE_VAL;
     }
     const char* path = AS_CSTRING(args[0]);
-    const char* mode = (argCount == 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "r";
+    const char* mode = "r";
+    const char* encoding = NULL;
+
+    if (argCount >= 2 && IS_STRING(args[1])) {
+        mode = AS_CSTRING(args[1]);
+    }
+    if (argCount >= 4 && IS_STRING(args[3])) {
+        encoding = AS_CSTRING(args[3]);
+    } else if (argCount >= 3 && IS_STRING(args[2])) {
+        encoding = AS_CSTRING(args[2]);
+    }
+
+    // Validate mode to prevent MSVC CRT invalid parameter crash
+    const char* validModes[] = {
+        "r", "w", "a", "x",
+        "rb", "wb", "ab", "xb",
+        "r+", "w+", "a+", "x+",
+        "rb+", "wb+", "ab+", "xb+", "r+b", "w+b", "a+b", "x+b",
+        "rt", "wt", "at", "xt",
+        "rt+", "wt+", "at+", "xt+", "r+t", "w+t", "a+t", "x+t",
+        NULL
+    };
+    bool valid = false;
+    for (int i = 0; validModes[i] != NULL; i++) {
+        if (strcmp(mode, validModes[i]) == 0) {
+            valid = true;
+            break;
+        }
+    }
+    if (!valid) {
+        runtimeError("ValueError: invalid mode: '%s'", mode);
+        return NONE_VAL;
+    }
 
     FILE* file = fopen(path, mode);
     if (file == NULL) {
@@ -393,7 +425,12 @@ static Value builtinOpen(int argCount, Value* args) {
         return NONE_VAL;
     }
     setvbuf(file, NULL, _IOFBF, 65536);
-    return OBJ_VAL(newFile(file, path, mode));
+    ObjFile* objFile = newFile(file, path, mode);
+    if (encoding != NULL) {
+        if (objFile->encoding) free(objFile->encoding);
+        objFile->encoding = _strdup(encoding);
+    }
+    return OBJ_VAL(objFile);
 }
 
 static Value builtinReadFile(int argCount, Value* args) {

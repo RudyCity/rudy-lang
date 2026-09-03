@@ -361,6 +361,171 @@ bool vmExecuteCallVarargs(int posArgCount) {
     return callValue(callee, totalArgs);
 }
 
+static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount) {
+    const char* fnName = nat->name ? nat->name->chars : "";
+
+    if (strcmp(fnName, "open") == 0) {
+        // open(file, mode='r', buffering=-1, encoding=None)
+        Value slots[4] = {NONE_VAL, OBJ_VAL(copyString("r", 1)), NONE_VAL, NONE_VAL};
+        bool filled[4] = {false, false, false, false};
+        for (int i = 0; i < posArgCount && i < 4; i++) {
+            slots[i] = vm.stackTop[-posArgCount + i];
+            filled[i] = true;
+        }
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
+            ObjString* k = AS_STRING(entry->key);
+            int p = -1;
+            if (strcmp(k->chars, "file") == 0 || strcmp(k->chars, "path") == 0) p = 0;
+            else if (strcmp(k->chars, "mode") == 0) p = 1;
+            else if (strcmp(k->chars, "buffering") == 0) p = 2;
+            else if (strcmp(k->chars, "encoding") == 0) p = 3;
+            else if (strcmp(k->chars, "errors") == 0 || strcmp(k->chars, "newline") == 0 ||
+                     strcmp(k->chars, "closefd") == 0 || strcmp(k->chars, "opener") == 0) {
+                continue;
+            } else {
+                runtimeError("TypeError: open() got an unexpected keyword argument '%s'", k->chars);
+                return false;
+            }
+            if (p >= 0) {
+                if (filled[p]) {
+                    runtimeError("TypeError: open() got multiple values for argument '%s'", k->chars);
+                    return false;
+                }
+                slots[p] = entry->value;
+                filled[p] = true;
+            }
+        }
+        if (!filled[0]) {
+            runtimeError("TypeError: open() missing required argument 'file'");
+            return false;
+        }
+        int total = 1;
+        if (filled[3] || IS_STRING(slots[3])) total = 4;
+        else if (filled[2] || !IS_NONE(slots[2])) total = 3;
+        else if (filled[1] || (IS_STRING(slots[1]) && strcmp(AS_CSTRING(slots[1]), "r") != 0)) total = 2;
+
+        vm.stackTop -= posArgCount;
+        for (int i = 0; i < total; i++) {
+            push(slots[i]);
+        }
+        return callValue(OBJ_VAL(nat), total);
+    } else if (strcmp(fnName, "makedirs") == 0) {
+        // makedirs(name, mode=511, exist_ok=False)
+        Value slots[3] = {NONE_VAL, INT_VAL(511), BOOL_VAL(false)};
+        bool filled[3] = {false, false, false};
+        for (int i = 0; i < posArgCount && i < 3; i++) {
+            slots[i] = vm.stackTop[-posArgCount + i];
+            filled[i] = true;
+        }
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
+            ObjString* k = AS_STRING(entry->key);
+            int p = -1;
+            if (strcmp(k->chars, "name") == 0 || strcmp(k->chars, "path") == 0) p = 0;
+            else if (strcmp(k->chars, "mode") == 0) p = 1;
+            else if (strcmp(k->chars, "exist_ok") == 0) p = 2;
+            else {
+                runtimeError("TypeError: os.makedirs() got an unexpected keyword argument '%s'", k->chars);
+                return false;
+            }
+            if (p >= 0) {
+                if (filled[p]) {
+                    runtimeError("TypeError: os.makedirs() got multiple values for argument '%s'", k->chars);
+                    return false;
+                }
+                slots[p] = entry->value;
+                filled[p] = true;
+            }
+        }
+        if (!filled[0]) {
+            runtimeError("TypeError: os.makedirs() missing required argument 'name'");
+            return false;
+        }
+        int total = filled[2] ? 3 : (filled[1] ? 2 : 1);
+        vm.stackTop -= posArgCount;
+        for (int i = 0; i < total; i++) {
+            push(slots[i]);
+        }
+        return callValue(OBJ_VAL(nat), total);
+    } else if (strcmp(fnName, "mkdir") == 0) {
+        // mkdir(path, mode=511)
+        Value slots[2] = {NONE_VAL, INT_VAL(511)};
+        bool filled[2] = {false, false};
+        for (int i = 0; i < posArgCount && i < 2; i++) {
+            slots[i] = vm.stackTop[-posArgCount + i];
+            filled[i] = true;
+        }
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
+            ObjString* k = AS_STRING(entry->key);
+            int p = -1;
+            if (strcmp(k->chars, "path") == 0 || strcmp(k->chars, "name") == 0) p = 0;
+            else if (strcmp(k->chars, "mode") == 0) p = 1;
+            else {
+                runtimeError("TypeError: os.mkdir() got an unexpected keyword argument '%s'", k->chars);
+                return false;
+            }
+            if (p >= 0) {
+                if (filled[p]) {
+                    runtimeError("TypeError: os.mkdir() got multiple values for argument '%s'", k->chars);
+                    return false;
+                }
+                slots[p] = entry->value;
+                filled[p] = true;
+            }
+        }
+        if (!filled[0]) {
+            runtimeError("TypeError: os.mkdir() missing required argument 'path'");
+            return false;
+        }
+        int total = filled[1] ? 2 : 1;
+        vm.stackTop -= posArgCount;
+        for (int i = 0; i < total; i++) {
+            push(slots[i]);
+        }
+        return callValue(OBJ_VAL(nat), total);
+    } else if (strcmp(fnName, "round") == 0) {
+        Value slots[2] = {NONE_VAL, NONE_VAL};
+        bool filled[2] = {false, false};
+        for (int i = 0; i < posArgCount && i < 2; i++) {
+            slots[i] = vm.stackTop[-posArgCount + i];
+            filled[i] = true;
+        }
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
+            ObjString* k = AS_STRING(entry->key);
+            int p = -1;
+            if (strcmp(k->chars, "number") == 0 || strcmp(k->chars, "x") == 0) p = 0;
+            else if (strcmp(k->chars, "ndigits") == 0) p = 1;
+            else {
+                runtimeError("TypeError: round() got an unexpected keyword argument '%s'", k->chars);
+                return false;
+            }
+            if (p >= 0) {
+                slots[p] = entry->value;
+                filled[p] = true;
+            }
+        }
+        int total = filled[1] ? 2 : 1;
+        vm.stackTop -= posArgCount;
+        for (int i = 0; i < total; i++) push(slots[i]);
+        return callValue(OBJ_VAL(nat), total);
+    } else {
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied) continue;
+            push(entry->value);
+            posArgCount++;
+        }
+        return callValue(OBJ_VAL(nat), posArgCount);
+    }
+}
+
 bool vmExecuteCallKw(int posArgCount) {
     Value kwVal = pop();
     if (!IS_DICT(kwVal)) {
@@ -381,13 +546,7 @@ bool vmExecuteCallKw(int posArgCount) {
     } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
         closure = AS_CLOSURE(callee);
     } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_NATIVE) {
-        for (int i = 0; i < kwDict->capacity; i++) {
-            DictEntry* entry = &kwDict->entries[i];
-            if (!entry->isOccupied) continue;
-            push(entry->value);
-            posArgCount++;
-        }
-        return callValue(callee, posArgCount);
+        return executeNativeCallKw(AS_NATIVE(callee), kwDict, posArgCount);
     } else {
         runtimeError("Callee does not support keyword arguments.");
         return false;

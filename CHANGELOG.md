@@ -5,6 +5,13 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.91.1] - 2026-09-04
+
+### Fixed
+- **f-string `{{` and `}}` Escaping (`src/compiler_expr.c`)**: Fixed infinite compiler hang when f-strings contain escaped curly braces `{{` and `}}`. The literal chunk scanner now properly advances input pointers across double curly brackets and unescapes them to single `{` and `}` without hanging.
+- **`os.makedirs(p, exist_ok=True)` Runtime Exception (`src/builtin_os_sys.c`, `src/vm_call.c`)**: Registered `os.makedirs` with variadic arity `-1`, added native keyword argument binding for `exist_ok`, and added filesystem directory existence checks via `stat()` so repeated or existing directory calls succeed without raising exceptions.
+- **`open(p, "w", encoding="utf-8")` CRT Segfault & Crash (`src/builtin_core.c`, `src/vm_call.c`, `include/rudy/object.h`, `src/memory.c`)**: Fixed fatal crash in Windows MSVC CRT invalid parameter handler caused by keyword argument values being passed out of order as `mode` strings to `fopen()`. Introduced native keyword parameter signature binding in `vmExecuteCallKw()`, validated `mode` strings, enabled up to 4 arguments (`open(path, mode, buffering, encoding)`), and added `char* encoding` to `ObjFile`.
+
 ## [7.91.0] - 2026-09-04
 
 ### Added

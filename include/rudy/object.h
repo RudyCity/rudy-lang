@@ -131,6 +131,7 @@ typedef struct {
     bool isOpen;
     char* path;
     char* mode;
+    char* encoding;
 } ObjFile;
 
 typedef struct ObjClass {

@@ -453,6 +453,7 @@ ObjFile* newFile(FILE* handle, const char* path, const char* mode) {
     file->isOpen = (handle != NULL);
     file->path = _strdup(path);
     file->mode = _strdup(mode);
+    file->encoding = _strdup("utf-8");
     return file;
 }
 
