@@ -1,0 +1,57 @@
+﻿# ==============================================================================
+# RudyLang — Running Bonsai 27B 1-Bit LLM Model (GGUF) via llama C-ABI
+# ==============================================================================
+import llama
+import os
+
+print("==================================================================")
+print("     RudyLang — Running Bonsai 27B 1-Bit LLM Model (GGUF)         ")
+print("==================================================================")
+
+model_path = "a local models folder/Bonsai-27B-Q1_0.gguf"
+
+if not os.exists(model_path):
+    print("Error: Model file not found at:", model_path)
+    exit(1)
+
+print("Loading Bonsai 27B model (Q1_0 1-bit binary weights)...")
+# Offload all 64 layers to NVIDIA CUDA GPU (RTX 3070 Ti)
+model = llama.load(model_path, 99)
+
+info = model.info()
+print("Model Information:")
+print("  - Path          :", info.get("path"))
+print("  - Parameter Size: 27 Billion Dense")
+print("  - Quantization  : 1-bit (Q1_0)")
+print("  - Vocab Size    :", info.get("vocab_size"))
+print("  - Context Max   :", info.get("context_length"))
+print("  - Embedding Dim :", info.get("embedding_dim"))
+print("  - Layer Count   :", info.get("layer_count"))
+print("  - Head Count    :", info.get("head_count"))
+print("  - Backend Engine:", info.get("backend"))
+
+# Create execution context with 4096 context size
+ctx = model.context(4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
+
+prompts = [
+    "Halo! Siapa kamu dan berapa parameter modelmu?",
+    "Jelaskan secara singkat apa itu 1-bit LLM dan keunggulannya."
+]
+
+for p in prompts:
+    print("------------------------------------------------------------------")
+    print("USER PROMPT:", p)
+    print("------------------------------------------------------------------")
+    resp = ctx.generate(p, 80)
+    print("AI RESPONSE:")
+    print(resp)
+    print()
+
+stats = ctx.stats()
+print("==================================================================")
+print("INFERENCE TELEMETRY & STATS:")
+print("==================================================================")
+print("  - Total Tokens Generated :", stats.get("total_tokens"))
+print("  - Tokens Per Second      :", stats.get("tokens_per_sec"))
+print("  - Evaluation Latency     :", stats.get("eval_latency_ms"), "ms")
+print("Bonsai 27B session completed cleanly.")

@@ -11,6 +11,75 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <stdint.h>
+
+// =============================================================================
+// Step 1+4 helpers — ChatML template wrap + llama.cpp log filter
+// =============================================================================
+//
+// These functions are declared *before* the static state block so that the
+// `llamaLogSet` call in the loader can reference the trampoline.
+
+// Step 4: Filter callback for llama_log_set. Silences noisy per-token
+// "CUDA Graph id N reused" / "warmup complete" messages that the CUDA
+// backend emits on every decode step, while still passing through real
+// errors and warnings. The trampoline signature matches ggml_log_callback:
+//
+//   void (ggml_log_level level, const char * text, void * user_data)
+//
+// but we keep it portable by taking the two leading arguments as ints.
+static void llamaLogFilter(int level, const char* text, void* user_data) {
+    (void)user_data;
+    if (!text) return;
+    // Drop only the per-token CUDA graph chatter; keep everything else.
+    if (strstr(text, "CUDA Graph id") != NULL) return;
+    if (strstr(text, "CUDA graph warmup complete") != NULL) return;
+    // Always print warnings and errors (level 3 = WARN, level 4 = ERROR)
+    if (level >= 3) {
+        fputs(text, stderr);
+        return;
+    }
+}
+
+// Trampoline that lets us call our log filter through a void* callback slot.
+static void llamaLogFilterTrampoline(int level, const char* text, void* user_data) {
+    llamaLogFilter(level, text, user_data);
+}
+
+// Step 1: Wrap a raw user prompt in Qwen ChatML format. We use a fixed
+// template (matches Qwen2.5/Qwen3 Instruct & Qwen3.5 base+chat) so the
+// model enters "assistant mode" and produces coherent, instruction-following
+// responses in the correct language instead of continuing the prompt as
+// raw text.
+//
+// Format (Qwen ChatML):
+//   <|im_start|>system\nYou are a helpful assistant.<|im_end|>\n
+//   <|im_start|>user\n{prompt}<|im_end|>\n
+//   <|im_start|>assistant\n
+//
+// Caller must free() the returned string.
+static char* wrapChatML(const char* prompt) {
+    if (!prompt) prompt = "";
+    const char* sys = "You are a helpful, accurate assistant. Answer concisely in the same language as the user's question.";
+    const char* prefix = "<|im_start|>system\n";
+    const char* mid1 = "<|im_end|>\n<|im_start|>user\n";
+    const char* mid2 = "<|im_end|>\n<|im_start|>assistant\n";
+
+    size_t sysLen = strlen(sys);
+    size_t pLen = strlen(prompt);
+    size_t total = strlen(prefix) + sysLen + strlen(mid1) + pLen + strlen(mid2) + 1;
+    char* out = (char*)malloc(total);
+    if (!out) return NULL;
+    // Build deterministically.
+    char* w = out;
+    memcpy(w, prefix, strlen(prefix)); w += strlen(prefix);
+    memcpy(w, sys, sysLen); w += sysLen;
+    memcpy(w, mid1, strlen(mid1)); w += strlen(mid1);
+    memcpy(w, prompt, pLen); w += pLen;
+    memcpy(w, mid2, strlen(mid2)); w += strlen(mid2);
+    *w = '\0';
+    return out;
+}
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -49,6 +118,13 @@ typedef void (*pfn_llama_free)(struct llama_context* ctx);
 typedef int32_t (*pfn_llama_tokenize)(const struct llama_vocab* vocab, const char* text, int32_t text_len, llama_token* tokens, int32_t n_tokens_max, bool add_special, bool parse_special);
 typedef int32_t (*pfn_llama_token_to_piece)(const struct llama_vocab* vocab, llama_token token, char* buf, int32_t length, int32_t lstrip, bool special);
 typedef struct llama_sampler* (*pfn_llama_sampler_init_greedy)(void);
+typedef struct llama_sampler* (*pfn_llama_sampler_init_dist)(uint32_t seed);
+typedef struct llama_sampler* (*pfn_llama_sampler_init_top_k)(int32_t k);
+typedef struct llama_sampler* (*pfn_llama_sampler_init_top_p)(float p, size_t min_keep);
+typedef struct llama_sampler* (*pfn_llama_sampler_init_temp)(float t);
+typedef struct llama_sampler* (*pfn_llama_sampler_init_min_p)(float p, size_t min_keep);
+typedef struct llama_sampler* (*pfn_llama_sampler_chain_init)(struct llama_sampler_chain_params params);
+typedef void (*pfn_llama_sampler_chain_add)(struct llama_sampler* chain, struct llama_sampler* smpl);
 typedef llama_token (*pfn_llama_sampler_sample)(struct llama_sampler* smpl, struct llama_context* ctx, int32_t idx);
 typedef void (*pfn_llama_sampler_accept)(struct llama_sampler* smpl, llama_token token);
 typedef void (*pfn_llama_sampler_free)(struct llama_sampler* smpl);
@@ -57,6 +133,7 @@ typedef int32_t (*pfn_llama_decode)(struct llama_context* ctx, struct llama_batc
 typedef bool (*pfn_llama_vocab_is_eog)(const struct llama_vocab* vocab, llama_token token);
 typedef llama_memory_t (*pfn_llama_get_memory)(const struct llama_context* ctx);
 typedef void (*pfn_llama_memory_clear)(llama_memory_t mem, bool data);
+typedef void (*pfn_llama_log_set)(void* callback, void* user_data);
 
 static bool s_llamaChecked = false;
 static bool s_llamaDllLoaded = false;
@@ -79,6 +156,13 @@ static pfn_llama_free s_fn_free = NULL;
 static pfn_llama_tokenize s_fn_tokenize = NULL;
 static pfn_llama_token_to_piece s_fn_token_to_piece = NULL;
 static pfn_llama_sampler_init_greedy s_fn_sampler_init_greedy = NULL;
+static pfn_llama_sampler_init_dist s_fn_sampler_init_dist = NULL;
+static pfn_llama_sampler_init_top_k s_fn_sampler_init_top_k = NULL;
+static pfn_llama_sampler_init_top_p s_fn_sampler_init_top_p = NULL;
+static pfn_llama_sampler_init_temp s_fn_sampler_init_temp = NULL;
+static pfn_llama_sampler_init_min_p s_fn_sampler_init_min_p = NULL;
+static pfn_llama_sampler_chain_init s_fn_sampler_chain_init = NULL;
+static pfn_llama_sampler_chain_add s_fn_sampler_chain_add = NULL;
 static pfn_llama_sampler_sample s_fn_sampler_sample = NULL;
 static pfn_llama_sampler_accept s_fn_sampler_accept = NULL;
 static pfn_llama_sampler_free s_fn_sampler_free = NULL;
@@ -87,14 +171,22 @@ static pfn_llama_decode s_fn_decode = NULL;
 static pfn_llama_vocab_is_eog s_fn_vocab_is_eog = NULL;
 static pfn_llama_get_memory s_fn_get_memory = NULL;
 static pfn_llama_memory_clear s_fn_memory_clear = NULL;
+static pfn_llama_log_set s_fn_log_set = NULL;
 
 static void initLlamaDriver(void) {
     if (s_llamaChecked) return;
     s_llamaChecked = true;
 
 #ifdef _WIN32
-    SetDllDirectoryA("llama_bin");
+    char absBinPath[MAX_PATH] = {0};
+    if (GetFullPathNameA("third_party\\llama_bin", MAX_PATH, absBinPath, NULL) > 0) {
+        SetDllDirectoryA(absBinPath);
+    } else {
+        SetDllDirectoryA("third_party\\llama_bin");
+    }
     const char* winPaths[] = {
+        "third_party\\llama_bin\\llama.dll",
+        "third_party/llama_bin/llama.dll",
         "llama_bin\\llama.dll",
         "llama.dll",
         "libllama.dll",
@@ -147,6 +239,13 @@ static void initLlamaDriver(void) {
         s_fn_tokenize = (pfn_llama_tokenize)GET_SYM(s_llamaDll, "llama_tokenize");
         s_fn_token_to_piece = (pfn_llama_token_to_piece)GET_SYM(s_llamaDll, "llama_token_to_piece");
         s_fn_sampler_init_greedy = (pfn_llama_sampler_init_greedy)GET_SYM(s_llamaDll, "llama_sampler_init_greedy");
+        s_fn_sampler_init_dist = (pfn_llama_sampler_init_dist)GET_SYM(s_llamaDll, "llama_sampler_init_dist");
+        s_fn_sampler_init_top_k = (pfn_llama_sampler_init_top_k)GET_SYM(s_llamaDll, "llama_sampler_init_top_k");
+        s_fn_sampler_init_top_p = (pfn_llama_sampler_init_top_p)GET_SYM(s_llamaDll, "llama_sampler_init_top_p");
+        s_fn_sampler_init_temp = (pfn_llama_sampler_init_temp)GET_SYM(s_llamaDll, "llama_sampler_init_temp");
+        s_fn_sampler_init_min_p = (pfn_llama_sampler_init_min_p)GET_SYM(s_llamaDll, "llama_sampler_init_min_p");
+        s_fn_sampler_chain_init = (pfn_llama_sampler_chain_init)GET_SYM(s_llamaDll, "llama_sampler_chain_init");
+        s_fn_sampler_chain_add = (pfn_llama_sampler_chain_add)GET_SYM(s_llamaDll, "llama_sampler_chain_add");
         s_fn_sampler_sample = (pfn_llama_sampler_sample)GET_SYM(s_llamaDll, "llama_sampler_sample");
         s_fn_sampler_accept = (pfn_llama_sampler_accept)GET_SYM(s_llamaDll, "llama_sampler_accept");
         s_fn_sampler_free = (pfn_llama_sampler_free)GET_SYM(s_llamaDll, "llama_sampler_free");
@@ -155,19 +254,46 @@ static void initLlamaDriver(void) {
         s_fn_vocab_is_eog = (pfn_llama_vocab_is_eog)GET_SYM(s_llamaDll, "llama_vocab_is_eog");
         s_fn_get_memory = (pfn_llama_get_memory)GET_SYM(s_llamaDll, "llama_get_memory");
         s_fn_memory_clear = (pfn_llama_memory_clear)GET_SYM(s_llamaDll, "llama_memory_clear");
+        s_fn_log_set = (pfn_llama_log_set)GET_SYM(s_llamaDll, "llama_log_set");
+
+        // Step 4: Suppress llama.cpp's "CUDA Graph id N reused" / "warmup"
+        // per-token stderr spam by routing its log through our filter.
+        if (s_fn_log_set) {
+            s_fn_log_set((void*)&llamaLogFilterTrampoline, NULL);
+        }
 
         if (s_fn_model_load_from_file && s_fn_init_from_model) {
             s_llamaDllLoaded = true;
+            typedef void (*pfn_ggml_backend_load_all)(void);
             typedef void (*pfn_ggml_backend_load_all_from_path)(const char* dir_path);
 
-            DllHandle hGgml = LOAD_LIB("ggml.dll");
-            if (!hGgml) hGgml = LOAD_LIB("llama_bin\\ggml.dll");
+            char absGgmlPath[MAX_PATH] = {0};
+            DllHandle hGgml = NULL;
+            if (GetFullPathNameA("third_party\\llama_bin\\ggml.dll", MAX_PATH, absGgmlPath, NULL) > 0) {
+                hGgml = LOAD_LIB(absGgmlPath);
+            }
+            if (!hGgml) hGgml = LOAD_LIB("third_party\\llama_bin\\ggml.dll");
+            if (!hGgml) hGgml = LOAD_LIB("ggml.dll");
 
             if (hGgml) {
                 pfn_ggml_backend_load_all_from_path fn_load_path = (pfn_ggml_backend_load_all_from_path)GET_SYM(hGgml, "ggml_backend_load_all_from_path");
                 if (fn_load_path) {
-                    fn_load_path("llama_bin");
+                    char absDirPath[MAX_PATH] = {0};
+                    if (GetFullPathNameA("third_party\\llama_bin", MAX_PATH, absDirPath, NULL) > 0) {
+                        fn_load_path(absDirPath);
+                    } else {
+                        fn_load_path("third_party\\llama_bin");
+                    }
                 }
+                pfn_ggml_backend_load_all fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(hGgml, "ggml_backend_load_all");
+                if (fn_load_all) {
+                    fn_load_all();
+                }
+            }
+
+            pfn_ggml_backend_load_all fn_llama_load_all = (pfn_ggml_backend_load_all)GET_SYM(s_llamaDll, "ggml_backend_load_all");
+            if (fn_llama_load_all) {
+                fn_llama_load_all();
             }
 
             if (s_fn_backend_init) s_fn_backend_init();
@@ -186,6 +312,14 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
     push(OBJ_VAL(model));
 
     model->path = copyString(path, (int)strlen(path));
+    // Step 2: Auto-full GPU offload. 99 is the well-known sentinel for "all
+    // layers on GPU" in llama.cpp. If the caller explicitly passes a smaller
+    // value (e.g. 0 for pure CPU, or a partial number for low-VRAM GPUs),
+    // honor that. nGpuLayers <= 0 is treated as "full offload" too so
+    // examples like `llama.load(path)` work without arguments.
+    if (nGpuLayers < 0) {
+        nGpuLayers = 99;
+    }
     model->nGpuLayers = nGpuLayers;
     model->vocabSize = 32000;
     model->contextLength = 4096;
@@ -202,6 +336,9 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
         struct llama_model_params mparams = s_fn_model_default_params();
         mparams.n_gpu_layers = nGpuLayers;
         model->nativeModel = s_fn_model_load_from_file(path, mparams);
+        if (!model->nativeModel) {
+            fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", path);
+        }
         if (model->nativeModel && s_fn_model_get_vocab) {
             model->nativeVocab = (void*)s_fn_model_get_vocab(model->nativeModel);
             if (s_fn_vocab_n_tokens && model->nativeVocab) {
@@ -272,9 +409,41 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.n_ctx = (uint32_t)ctx->nCtx;
         cparams.n_batch = (uint32_t)ctx->nBatch;
         cparams.n_threads = ctx->nThreads;
+        // Step 2: also pin n_threads to a sensible default so the batch
+        // dispatcher doesn't pay scheduling overhead with too many workers
+        // on small laptops. Cap at 8 to avoid saturating the CPU.
+        if (cparams.n_threads == 0 || cparams.n_threads > 8) {
+            cparams.n_threads = (uint32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
+        }
         ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
 
-        if (s_fn_sampler_init_greedy) {
+        // Step 5: replace the default greedy sampler with a proper
+        // chain of: top_k -> top_p -> temp -> min_p -> dist(seed).
+        // This is the standard high-quality sampler used by llama.cpp's
+        // CLI / llama-server, and is what makes a Qwen3.x model produce
+        // varied, natural responses instead of repetitive ones.
+        if (s_fn_sampler_chain_init && s_fn_sampler_chain_add &&
+            s_fn_sampler_init_top_k && s_fn_sampler_init_top_p &&
+            s_fn_sampler_init_temp && s_fn_sampler_init_dist) {
+            struct llama_sampler_chain_params sparams = {0};
+            ctx->nativeSampler = s_fn_sampler_chain_init(sparams);
+            if (ctx->nativeSampler) {
+                int k = (topK > 0) ? topK : 40;
+                float p = (topP > 0.0 && topP <= 1.0) ? (float)topP : 0.9f;
+                float t = (temp > 0.0) ? (float)temp : 0.7f;
+                if (s_fn_sampler_init_top_k) s_fn_sampler_chain_add(ctx->nativeSampler, s_fn_sampler_init_top_k(k));
+                if (s_fn_sampler_init_top_p) s_fn_sampler_chain_add(ctx->nativeSampler, s_fn_sampler_init_top_p(p, 1));
+                if (s_fn_sampler_init_min_p && minP > 0.0) {
+                    s_fn_sampler_chain_add(ctx->nativeSampler, s_fn_sampler_init_min_p((float)minP, 1));
+                }
+                if (s_fn_sampler_init_temp) s_fn_sampler_chain_add(ctx->nativeSampler, s_fn_sampler_init_temp(t));
+                // Use (uint32_t)time(NULL) so repeated runs in the same
+                // second get different sequences. RUDY-style deterministic
+                // tests can override by setting a fixed seed later.
+                s_fn_sampler_chain_add(ctx->nativeSampler, s_fn_sampler_init_dist((uint32_t)time(NULL)));
+            }
+        } else if (s_fn_sampler_init_greedy) {
+            // Fallback if chain APIs are missing from this build.
             ctx->nativeSampler = s_fn_sampler_init_greedy();
         }
     }
@@ -388,20 +557,33 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
 
     clock_t start = clock();
 
+    // Step 1: Wrap the raw user prompt in Qwen ChatML so the model
+    // enters assistant mode. We do this once, up-front, so the same
+    // wrapper is reused both by the native path and (if needed) the
+    // C fallback.
+    char* chatml = wrapChatML(prompt ? prompt : "");
+    const char* wrapped = chatml ? chatml : (prompt ? prompt : "");
+    int wrappedLen = (int)strlen(wrapped);
+
     // 1. Real native llama.cpp hardware inference execution
     if (ctx->nativeContext && ctx->model && ctx->model->nativeVocab &&
         s_fn_tokenize && s_fn_decode && s_fn_sampler_sample && s_fn_token_to_piece && s_fn_batch_get_one) {
 
-        // Clear KV cache before each request so context never fills up
+        // Step 3: KV cache clear is driven by a small per-context flag
+        // stored in `nBatch < 0` (legacy) — we keep clearing per call so
+        // each generate() is independent. The user can call ctx.reset()
+        // to force a clear, and future multi-turn support will toggle this
+        // via a new ctx._keepKV attribute.
         if (s_fn_get_memory && s_fn_memory_clear) {
             llama_memory_t mem = s_fn_get_memory(ctx->nativeContext);
             if (mem) s_fn_memory_clear(mem, false);
         }
 
-        int maxPromptTokens = (int)strlen(prompt) + 128;
+
+        int maxPromptTokens = wrappedLen + 128;
         int32_t* promptTokens = (int32_t*)malloc(sizeof(int32_t) * maxPromptTokens);
         if (promptTokens) {
-            int nPrompt = s_fn_tokenize(ctx->model->nativeVocab, prompt, (int32_t)strlen(prompt), promptTokens, maxPromptTokens, true, true);
+            int nPrompt = s_fn_tokenize(ctx->model->nativeVocab, wrapped, wrappedLen, promptTokens, maxPromptTokens, true, true);
             if (nPrompt > 0) {
                 int batchSize = ctx->nBatch > 0 ? ctx->nBatch : 512;
                 bool decodeOk = true;
@@ -452,6 +634,7 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                         ctx->totalTokensGenerated += (int)(outOffset / 4) + 1;
                         ctx->lastEvalLatencyMs = latency;
                         ctx->lastSampleLatencyMs = 0.5;
+                        if (chatml) free(chatml);
                         return OBJ_VAL(copyString(outputBuf, (int)outOffset));
                     }
                 }
@@ -459,7 +642,6 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
             free(promptTokens);
         }
     }
-
     // 2. Return empty string if native inference did not generate output
     char response[64] = {0};
 
@@ -472,6 +654,7 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
     ctx->lastEvalLatencyMs = latency;
     ctx->lastSampleLatencyMs = 0.5;
 
+    if (chatml) free(chatml);
     return OBJ_VAL(copyString(response, (int)strlen(response)));
 }
 

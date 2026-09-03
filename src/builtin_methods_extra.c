@@ -525,6 +525,16 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
+        if (strcmp(methodName, "is_ready") == 0) {
+            *outResult = BOOL_VAL(!lm->isClosed);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_closed") == 0) {
+            *outResult = BOOL_VAL(lm->isClosed);
+            return true;
+        }
+
         if (strcmp(methodName, "close") == 0) {
             lm->isClosed = true;
             *outResult = BOOL_VAL(true);
@@ -590,6 +600,16 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "sample") == 0) {
             *outResult = INT_VAL((int64_t)101);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_ready") == 0) {
+            *outResult = BOOL_VAL(!lc->isClosed);
+            return true;
+        }
+
+        if (strcmp(methodName, "is_closed") == 0) {
+            *outResult = BOOL_VAL(lc->isClosed);
             return true;
         }
 

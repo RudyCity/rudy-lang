@@ -45,10 +45,17 @@ static Value osGetenv(int argc, Value* args) {
 static Value osExists(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
     const char* path = AS_CSTRING(args[0]);
+#if defined(_WIN32)
+    struct _stat64 st;
+    if (_stat64(path, &st) == 0) {
+        return BOOL_VAL(true);
+    }
+#else
     struct stat st;
     if (stat(path, &st) == 0) {
         return BOOL_VAL(true);
     }
+#endif
     return BOOL_VAL(false);
 }
 

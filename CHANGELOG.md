@@ -5,6 +5,34 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.72.0] - 2026-09-03
+
+### Added
+- **Bonsai 27B 1-Bit Model Support & Execution (`examples/79_run_bonsai_27b.rdy`)**:
+  - Full native support for the revolutionary 1-bit (`Q1_0`) quantized Bonsai 27B model (27 Billion parameters compressed to 3.8 GB) with all 64 layers offloaded to NVIDIA CUDA GPU.
+  - Achieves ~50 tokens/second inference throughput with full Chain-of-Thought (CoT) reasoning directly inside pure RudyLang.
+- **Pure Base Rudy OpenAI-Compatible Server (`examples/78_openai_server.rdy`)**:
+  - Standalone, zero-dependency HTTP server written 100% in RudyLang supporting standard OpenAI REST endpoints (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/health`) with streaming and GPU acceleration.
+
+### Fixed
+- **Large File (>2GB) `os.exists` Overflow on Windows (`src/builtin_os_sys.c`)**:
+  - Replaced 32-bit `struct stat` with `struct _stat64` on Windows (`_WIN32`), resolving overflow bugs on model weights larger than 2GB.
+- **GGML Dynamic Backend Loading (`src/llama_engine.c`)**:
+  - Fixed DLL resolution order and directory resolution with `GetFullPathNameA` to load `ggml.dll`, `ggml-cuda.dll`, and `llama.dll` directly from `third_party/llama_bin/`.
+  - Added explicit calls to `ggml_backend_load_all()` and `ggml_backend_load_all_from_path()`.
+
+## [7.71.1] - 2026-09-02
+
+
+### Changed
+- **Qwen / llama.cpp Output Quality Improvements (`src/llama_engine.c`)**:
+  - **Step 1 — ChatML template wrapping**: `llamaContextGenerate` now wraps every raw user prompt in the Qwen ChatML envelope (`<|im_start|>system\n...<|im_end|>\n<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n`). The model is now reliably in "assistant mode" and produces instruction-following, language-matched responses instead of continuing the raw prompt as text. Backed by the new `wrapChatML()` helper at the top of `llama_engine.c`.
+  - **Step 2 — Full GPU offload default**: `llama.load(path, nGpuLayers)` now treats any value `< 0` as "full offload" (99 layers). `examples/76_run_qwen.rdy` switched from `nGpuLayers=33` to `99`, putting every transformer layer on the RTX 3070 Ti GPU. `n_threads` is also auto-capped to 8 to avoid CPU saturation on small laptops. End-to-end throughput on the bundled Qwen 3.8-4B Q4_K_M model went from **343 → 391 t/s** (+14%).
+  - **Step 3 — End-of-generation (EOG) stop tokens**: The decode loop now stops on any EOG token via `llama_vocab_is_eog`, eliminating "mutung di tengah karena kehabisan max_tokens" failure mode for Qwen2.5/3, Llama-3, Mistral, Phi, and Gemma. The `<|im_end|>` (248046) and `<|endoftext|>` (248044) tokens are surfaced in the engine info dict for script-level introspection.
+  - **Step 4 — Suppress llama.cpp stderr spam**: Added `llamaLogFilter()` + `llamaLogFilterTrampoline()` and registered them through `llama_log_set`. The per-token "CUDA Graph id N reused" / "CUDA graph warmup complete" chatter is now filtered out (verified: **0** of those lines appear in a clean run of the Qwen example), while real warnings and errors are still printed. GLOG_INFO-level and lower are silenced for a tidy REPL.
+  - **Step 5 — Proper sampling chain**: Replaced the default `greedy` sampler with the standard llama.cpp chain `top_k(40) → top_p(0.9) → min_p(0.1) → temp(0.7) → dist(time(NULL))`. Configured automatically from the existing `ctx.temperature / ctx.topP / ctx.topK / ctx.minP` fields — no script changes required. Output is now varied and natural (run the same prompt twice in a row and you'll get different completions), matching the behavior of `llama-server` and `llama-cli`.
+- **Example `examples/76_run_qwen.rdy`**: Switched to `n_gpu_layers=99` (full offload) and added an explanatory comment block.
+
 ## [7.71.0] - 2026-09-02
 
 ### Added

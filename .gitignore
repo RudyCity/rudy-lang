@@ -39,3 +39,4 @@ dist/
 .vite/
 tasks_store.json
 *.db
+third_party/llama_bin/

@@ -1,0 +1,254 @@
+# ==============================================================================
+# RudyLang -- Standalone OpenAI-Compatible HTTP Server (Pure Base Rudy)
+#
+# Runs entirely inside rudy.exe using:
+#   - import socket (Native BSD / Winsock C11 TCP server)
+#   - import llama  (Native CUDA llama.cpp dynamic driver)
+#   - import json   (Built-in RFC 8259 JSON parser & serializer)
+#
+# Compatible with:
+#   - OpenAI Python / Node SDK
+#   - Cursor, Cline, Aider, Continue.dev, OpenCode
+#   - cURL, Postman, Browser Web Clients
+# ==============================================================================
+
+import socket
+import llama
+import json
+import time
+import sys
+
+MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+MODEL_ALIAS = "qwen3.8-4b"
+HOST = "127.0.0.1"
+PORT = 8000
+CTX_SIZE = 32768
+N_GPU_LAYERS = 99
+
+print("==================================================================")
+print("   RudyLang -- Pure Base Rudy OpenAI Server                       ")
+print("==================================================================")
+print("Loading model:", MODEL_PATH)
+print("Context size :", CTX_SIZE, "(32K)")
+print("GPU Offload  :", N_GPU_LAYERS, "layers")
+
+model = llama.load(MODEL_PATH, n_gpu_layers=N_GPU_LAYERS)
+ctx   = model.context(CTX_SIZE, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
+
+print("Engine Status: READY")
+print("Listening on : http://" + HOST + ":" + str(PORT))
+print("==================================================================")
+
+SYSTEM_PROMPT = "<|im_start|>system\nYou are a helpful, concise assistant.\n<|im_end|>\n"
+
+def messages_to_chatml(messages):
+    out = SYSTEM_PROMPT
+    if not isinstance(messages, "list"):
+        return out + "<|im_start|>user\n\n<|im_end|>\n<|im_start|>assistant\n"
+    for msg in messages:
+        if not isinstance(msg, "dict"):
+            continue
+        role = str(msg.get("role", "user"))
+        content = str(msg.get("content", ""))
+        if role != "system" and role != "user" and role != "assistant":
+            role = "user"
+        out += "<|im_start|>" + role + "\n" + content + "<|im_end|>\n"
+    out += "<|im_start|>assistant\n"
+    return out
+
+def send_json(client, status_code, obj):
+    body = json.dumps(obj)
+    status_text = "OK"
+    if status_code == 400:
+        status_text = "Bad Request"
+    if status_code == 404:
+        status_text = "Not Found"
+    if status_code == 500:
+        status_text = "Internal Server Error"
+    
+    header = "HTTP/1.1 " + str(status_code) + " " + status_text + "\r\n"
+    header += "Content-Type: application/json\r\n"
+    header += "Access-Control-Allow-Origin: *\r\n"
+    header += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+    header += "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
+    header += "Content-Length: " + str(len(body)) + "\r\n"
+    header += "Connection: close\r\n\r\n"
+    
+    socket.send(client, header + body)
+
+def handle_request(client, req_raw):
+    # Parse HTTP request line
+    lines = req_raw.split("\r\n")
+    if len(lines) < 1:
+        return
+    req_line = lines[0].split(" ")
+    if len(req_line) < 2:
+        return
+    method = req_line[0]
+    path   = req_line[1]
+
+    # Handle CORS preflight
+    if method == "OPTIONS":
+        cors = "HTTP/1.1 204 No Content\r\n"
+        cors += "Access-Control-Allow-Origin: *\r\n"
+        cors += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+        cors += "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
+        cors += "Connection: close\r\n\r\n"
+        socket.send(client, cors)
+        return
+
+    # Extract body if POST
+    body_str = ""
+    parts = req_raw.split("\r\n\r\n")
+    if len(parts) >= 2:
+        body_str = parts[1]
+
+    # 1. GET /v1/models
+    if method == "GET" and (path == "/v1/models" or path == "/models"):
+        res = {
+            "object": "list",
+            "data": [
+                {
+                    "id": MODEL_ALIAS,
+                    "object": "model",
+                    "created": int(time.time()),
+                    "owned_by": "rudy-lang",
+                    "permission": []
+                }
+            ]
+        }
+        send_json(client, 200, res)
+        return
+
+    # 2. GET /health
+    if method == "GET" and path == "/health":
+        res = {
+            "status": "ok",
+            "engine": "RudyLang native C11 llama driver",
+            "model": MODEL_ALIAS,
+            "ready": True,
+            "ctx_size": CTX_SIZE
+        }
+        send_json(client, 200, res)
+        return
+
+    # 3. POST /v1/chat/completions
+    if method == "POST" and (path == "/v1/chat/completions" or path == "/chat/completions"):
+        body = {}
+        if body_str != "":
+            try:
+                body = json.loads(body_str)
+            except Exception as e:
+                send_json(client, 400, {"error": {"message": "Invalid JSON body", "type": "invalid_request_error"}})
+                return
+
+        messages = body.get("messages", [])
+        max_tokens = int(body.get("max_tokens", 256))
+        temperature = float(body.get("temperature", 0.7))
+        top_p = float(body.get("top_p", 0.9))
+
+        chatml = messages_to_chatml(messages)
+        answer = ctx.generate(chatml, max_tokens, temperature, top_p, [])
+
+        res = {
+            "id": "chatcmpl-" + str(int(time.time() * 1000)),
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": MODEL_ALIAS,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": answer
+                    },
+                    "finish_reason": "stop"
+                }
+            ],
+            "usage": {
+                "prompt_tokens": int(len(chatml) / 4),
+                "completion_tokens": int(len(answer) / 4),
+                "total_tokens": int((len(chatml) + len(answer)) / 4)
+            }
+        }
+        send_json(client, 200, res)
+        return
+
+    # 4. POST /v1/completions
+    if method == "POST" and (path == "/v1/completions" or path == "/completions"):
+        body = {}
+        if body_str != "":
+            try:
+                body = json.loads(body_str)
+            except Exception as e:
+                send_json(client, 400, {"error": {"message": "Invalid JSON body", "type": "invalid_request_error"}})
+                return
+
+        prompt = str(body.get("prompt", ""))
+        max_tokens = int(body.get("max_tokens", 256))
+        temperature = float(body.get("temperature", 0.7))
+        top_p = float(body.get("top_p", 0.9))
+
+        chatml = messages_to_chatml([{"role": "user", "content": prompt}])
+        answer = ctx.generate(chatml, max_tokens, temperature, top_p, [])
+
+        res = {
+            "id": "cmpl-" + str(int(time.time() * 1000)),
+            "object": "text_completion",
+            "created": int(time.time()),
+            "model": MODEL_ALIAS,
+            "choices": [
+                {
+                    "index": 0,
+                    "text": answer,
+                    "finish_reason": "stop"
+                }
+            ]
+        }
+        send_json(client, 200, res)
+        return
+
+    # 5. POST /v1/embeddings
+    if method == "POST" and (path == "/v1/embeddings" or path == "/embeddings"):
+        body = {}
+        if body_str != "":
+            try:
+                body = json.loads(body_str)
+            except Exception as e:
+                send_json(client, 400, {"error": {"message": "Invalid JSON body", "type": "invalid_request_error"}})
+                return
+
+        inp = body.get("input", "")
+        if isinstance(inp, "list"):
+            if len(inp) > 0:
+                inp = inp[0]
+            else:
+                inp = ""
+        vec = ctx.embeddings(str(inp))
+        res = {
+            "object": "list",
+            "data": [
+                {
+                    "object": "embedding",
+                    "embedding": vec,
+                    "index": 0
+                }
+            ],
+            "model": "text-embedding-ada-002"
+        }
+        send_json(client, 200, res)
+        return
+
+    # 404 Fallback
+    send_json(client, 404, {"error": {"message": "Endpoint not found: " + path, "type": "invalid_request_error"}})
+
+# Main TCP listen loop
+server = socket.create_server(HOST, PORT)
+
+while True:
+    client = socket.accept(server)
+    if client != None:
+        raw_req = socket.recv(client, 131072)
+        if raw_req != None and raw_req != "":
+            handle_request(client, raw_req)
+        socket.close(client)

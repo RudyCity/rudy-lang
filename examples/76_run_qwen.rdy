@@ -10,7 +10,10 @@ print()
 
 model_path = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
 print("Loading model from:", model_path)
-model = llama.load(model_path, 33)
+# Step 2: n_gpu_layers=99 = full GPU offload. The RTX 3070 Ti 8GB has
+# enough VRAM to host every transformer layer of this 4B Q4_K_M model.
+# The engine also auto-promotes any value < 0 to 99.
+model = llama.load(model_path, 99)
 
 info = model.info()
 print("Model Information:")
