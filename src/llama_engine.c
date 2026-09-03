@@ -60,6 +60,9 @@ static void llamaLogFilterTrampoline(int level, const char* text, void* user_dat
 // Caller must free() the returned string.
 static char* wrapChatML(const char* prompt) {
     if (!prompt) prompt = "";
+    if (strstr(prompt, "<|im_start|>") != NULL) {
+        return _strdup(prompt);
+    }
     const char* sys = "You are a helpful, accurate assistant. Answer concisely in the same language as the user's question.";
     const char* prefix = "<|im_start|>system\n";
     const char* mid1 = "<|im_end|>\n<|im_start|>user\n";

@@ -23,7 +23,9 @@ MODEL_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
 if not os.exists(MODEL_PATH):
     MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
 
-MODEL_ALIAS = "bonsai-27b" if "Bonsai" in MODEL_PATH else "qwen3.8-4b"
+MODEL_ALIAS = "bonsai-27b"
+if not ("Bonsai" in MODEL_PATH):
+    MODEL_ALIAS = "qwen3.8-4b"
 HOST = "127.0.0.1"
 PORT = 8000
 CTX_SIZE = 4096
@@ -43,12 +45,13 @@ print("Engine Status: READY")
 print("Listening on : http://" + HOST + ":" + str(PORT))
 print("==================================================================")
 
-SYSTEM_PROMPT = "<|im_start|>system\nYou are a helpful, concise assistant.\n<|im_end|>\n"
-
 def messages_to_chatml(messages):
-    out = SYSTEM_PROMPT
-    if not isinstance(messages, "list"):
-        return out + "<|im_start|>user\n\n<|im_end|>\n<|im_start|>assistant\n"
+    if not isinstance(messages, "list") or len(messages) == 0:
+        return ""
+    if len(messages) == 1 and isinstance(messages[0], "dict"):
+        return str(messages[0].get("content", ""))
+    
+    out = "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.<|im_end|>\n"
     for msg in messages:
         if not isinstance(msg, "dict"):
             continue
@@ -106,6 +109,7 @@ def handle_request(client, req_raw):
     parts = req_raw.split("\r\n\r\n")
     if len(parts) >= 2:
         body_str = parts[1]
+    print("[HTTP]", method, path, "body_len:", len(body_str))
 
     # 1. GET /v1/models
     if method == "GET" and (path == "/v1/models" or path == "/models"):
@@ -254,5 +258,29 @@ while True:
     if client != None:
         raw_req = socket.recv(client, 131072)
         if raw_req != None and raw_req != "":
+            content_length = 0
+            for header_line in raw_req.split("\r\n"):
+                if header_line.lower().startswith("content-length:"):
+                    parts_hdr = header_line.split(":")
+                    if len(parts_hdr) >= 2:
+                        try:
+                            content_length = int(parts_hdr[1].strip())
+                        except Exception as e:
+                            content_length = 0
+            
+            body_parts = raw_req.split("\r\n\r\n")
+            cur_body_len = 0
+            if len(body_parts) >= 2:
+                cur_body_len = len(body_parts[1])
+            
+            while cur_body_len < content_length:
+                chunk = socket.recv(client, 16384)
+                if chunk == None or chunk == "":
+                    break
+                raw_req += chunk
+                body_parts = raw_req.split("\r\n\r\n")
+                if len(body_parts) >= 2:
+                    cur_body_len = len(body_parts[1])
+
             handle_request(client, raw_req)
         socket.close(client)
