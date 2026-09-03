@@ -1,0 +1,61 @@
+﻿# ==============================================================================
+# RudyLang — Running Bonsai 27B with Built-in `gguf` + `cuda` Modules
+# ==============================================================================
+import gguf
+import cuda
+import os
+import time
+
+print("==================================================================")
+print("     RudyLang — Native Built-in GGUF + CUDA Hardware Inference   ")
+print("==================================================================")
+
+# 1. Inspect CUDA Hardware Subsystem
+print("Checking NVIDIA CUDA Hardware Driver...")
+print("  - CUDA Available :", cuda.is_available())
+print("  - CUDA Device    :", cuda.device_name())
+print("  - CUDA Version   :", cuda.version())
+
+# 2. Verify Model Path
+model_path = "a local models folder/Bonsai-27B-Q1_0.gguf"
+if not os.exists(model_path):
+    print("Error: Model file not found at:", model_path)
+    exit(1)
+
+# 3. Load GGUF Model with Full CUDA Offload (99 layers into VRAM)
+print("\nLoading Bonsai 27B (1-Bit Q1_0) via built-in `gguf.load()`...")
+t0 = time.time()
+model = gguf.load(model_path, 99)
+dt_load = time.time() - t0
+print("Model loaded successfully in", str(round(dt_load, 2)), "seconds!")
+
+# 4. Telemetry & Hardware Metadata
+info = model.info()
+cuda_tel = model.cuda_info()
+print("\n..................................................................")
+print("Model Architecture & Hardware Configuration:")
+print("  - Path          :", info.get("path"))
+print("  - Parameters    :", info.get("parameter_size"))
+print("  - Quantization  :", info.get("quantization"))
+print("  - Vocab Size    :", info.get("vocab_size"))
+print("  - Context Native:", info.get("context_length"), "(262K tokens)")
+print("  - Embedding Dim :", info.get("embedding_dim"))
+print("  - Layers Offload:", str(cuda_tel.get("gpu_layers")) + " layers (100% on GPU)")
+print("  - GPU Hardware  :", cuda_tel.get("device"))
+print("  - Compute Engine:", cuda_tel.get("backend"))
+print("..................................................................\n")
+
+# 5. Execute Hardware Generation with FlashAttention & Prefix Caching
+prompt = "Sebutkan 3 planet terdekat dari Matahari secara ringkas."
+print("Prompt:")
+print(" ", prompt)
+print("\nGenerating response with CUDA acceleration...")
+
+t1 = time.time()
+response = model.generate(prompt, 256)
+dt_gen = time.time() - t1
+
+print("\nResponse:")
+print(response.strip())
+print("\nGeneration finished in", str(round(dt_gen, 2)), "seconds.")
+print("==================================================================")

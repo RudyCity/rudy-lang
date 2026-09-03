@@ -56,6 +56,9 @@ typedef struct ObjGGUFModel {
     size_t mergeStringsCount;  // number of stored merge rules
     void*  vocabHash;          // fast string -> id hash table
     void*  bpeRankHash;        // fast (piece1, piece2) -> rank hash table
+    void*  nativeHardwareModel;
+    void*  nativeHardwareContext;
+    int    nGpuLayers;
 } ObjGGUFModel;
 
 Value ggufLoadNative(int argCount, Value* args);

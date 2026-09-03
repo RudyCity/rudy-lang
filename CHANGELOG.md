@@ -5,6 +5,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.74.0] - 2026-09-03
+
+### Added
+- **Native Built-in GGUF + CUDA Hardware Inference Integration (`src/gguf.c`, `include/rudy/gguf.h`)**:
+  - Connected Rudy's built-in `gguf` module (`gguf.load()`) directly to NVIDIA CUDA hardware driver.
+  - Automatic GPU layer offloading (all 64 layers of Bonsai 27B into VRAM) when `gguf.load(path, 99)` is called.
+  - Native `model.generate(prompt, max_tokens)` on GGUF models with FlashAttention, batched prefill, and Prefix Caching.
+  - Hardware telemetry methods on GGUF models: `model.cuda_info()` and `model.info()`, plus `model.context(ctx_size)`.
+  - Added new example [`examples/81_run_bonsai_gguf_cuda.rdy`](file:///rudy-lang/examples/81_run_bonsai_gguf_cuda.rdy) demonstrating pure `import gguf` + `import cuda` execution of Bonsai 27B.
+
 ## [7.73.0] - 2026-09-03
 
 ### Performance

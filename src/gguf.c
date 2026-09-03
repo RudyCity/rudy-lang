@@ -1,4 +1,5 @@
 #include "rudy/gguf.h"
+#include "rudy/llama_engine.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/value.h"
@@ -197,6 +198,9 @@ ObjGGUFModel* newGGUFModel(const char* path, uint64_t vocabSize, uint64_t dim, u
     model->mergeStringsCount = 0;
     model->vocabHash = NULL;
     model->bpeRankHash = NULL;
+    model->nativeHardwareModel = NULL;
+    model->nativeHardwareContext = NULL;
+    model->nGpuLayers = 0;
 
     push(OBJ_VAL(model));
 
@@ -238,6 +242,14 @@ void freeGGUFModel(ObjGGUFModel* model) {
     }
     if (model->vocabHash) free(model->vocabHash);
     if (model->bpeRankHash) free(model->bpeRankHash);
+    if (model->nativeHardwareContext) {
+        freeLlamaContext((ObjLlamaContext*)model->nativeHardwareContext);
+        model->nativeHardwareContext = NULL;
+    }
+    if (model->nativeHardwareModel) {
+        freeLlamaModel((ObjLlamaModel*)model->nativeHardwareModel);
+        model->nativeHardwareModel = NULL;
+    }
     FREE(ObjGGUFModel, model);
 }
 
@@ -274,10 +286,13 @@ char* ggufModelGeneratePureC(ObjGGUFModel* model, const char* prompt, int maxTok
 
 Value ggufLoadNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("gguf.load(file_path) requires a string path.");
+        runtimeError("gguf.load(file_path, [gpu_layers]) requires a string path.");
         return NONE_VAL;
     }
     const char* path = AS_STRING(args[0])->chars;
+    int nGpuLayers = 99; // Default: 100% offload all layers to CUDA GPU
+    if (argCount >= 2 && IS_INT(args[1])) nGpuLayers = (int)AS_INT(args[1]);
+    if (argCount >= 2 && IS_NUMBER(args[1])) nGpuLayers = (int)AS_NUMBER(args[1]);
 
     FILE* f = fopen(path, "rb");
     uint32_t magic = 0;
@@ -298,6 +313,22 @@ Value ggufLoadNative(int argCount, Value* args) {
     model->version = version;
     model->tensorCount = tensorCount;
     model->metadataCount = metadataCount;
+    model->nGpuLayers = nGpuLayers;
+
+    // Connect to CUDA hardware driver if available
+    ObjLlamaModel* hwModel = newLlamaModel(path, nGpuLayers);
+    if (hwModel && hwModel->nativeModel) {
+        model->nativeHardwareModel = (void*)hwModel;
+        model->vocabSize = (uint64_t)hwModel->vocabSize;
+        model->contextLength = (uint64_t)hwModel->contextLength;
+        model->embeddingLength = (uint64_t)hwModel->embeddingLength;
+        model->layerCount = (uint64_t)hwModel->layerCount;
+        model->headCount = (uint64_t)hwModel->headCount;
+        // Default hardware context (64K context window, 2048 batch, FlashAttention)
+        ObjLlamaContext* hwCtx = newLlamaContext(hwModel, 65536, 2048, 4, 0.7, 0.9, 40, 0.05, 1.1);
+        model->nativeHardwareContext = (void*)hwCtx;
+    }
+
     return OBJ_VAL(model);
 }
 

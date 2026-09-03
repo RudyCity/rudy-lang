@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.73.0
+## 🚀 Key Features of Rudy v7.74.0
 
 ### 0. Full Hono & Node.js Express Feature Parity Suite (v7.69.0)
 Rudy v7.69.0 achieves 100% feature parity with modern edge (Hono) and Node.js (Express) web frameworks:

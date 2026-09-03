@@ -97,7 +97,7 @@ void registerStandardModules(void) {
 
     // 67. gguf module
     ObjModule* ggufMod = getOrCreateModule("gguf");
-    defineNativeInTable(&ggufMod->globals, "load", ggufLoadNative, 1);
+    defineNativeInTable(&ggufMod->globals, "load", ggufLoadNative, -1);
     defineNativeInTable(&ggufMod->globals, "create_mock", ggufCreateMockNative, -1);
     defineNativeInTable(&ggufMod->globals, "is_available", ggufIsAvailableNative, 0);
     defineNativeInTable(&ggufMod->globals, "supported_quants", ggufSupportedQuantsNative, 0);
