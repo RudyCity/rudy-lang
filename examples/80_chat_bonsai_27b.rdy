@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # RudyLang — Interactive CLI Chatbot with Bonsai 27B 1-Bit LLM (CUDA GPU)
 # ==============================================================================
 import llama
@@ -16,7 +16,20 @@ print("==================================================================")
 print("Loading model weights into GPU VRAM (RTX 3070 Ti)...")
 model = llama.load(model_path, 99)
 ctx = model.context(4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
+info = model.info()
 
+print(".............................................................................................")
+print("Model Information:")
+print("  - Path          :", info.get("path"))
+print("  - Parameter Size: 27 Billion Dense")
+print("  - Quantization  : 1-bit (Q1_0)")
+print("  - Vocab Size    :", info.get("vocab_size"))
+print("  - Context Max   :", info.get("context_length"), "(262K context)")
+print("  - Embedding Dim :", info.get("embedding_dim"))
+print("  - Layer Count   :", info.get("layer_count"), "(Semua 64 layer di GPU VRAM)")
+print("  - Head Count    :", info.get("head_count"))
+print("  - Backend Engine: llama.cpp native hardware C-ABI (CUDA 12.6)")
+print("==================================================================")
 print("\nModel ready! Ketik 'exit' atau 'quit' untuk keluar.\n")
 
 while True:

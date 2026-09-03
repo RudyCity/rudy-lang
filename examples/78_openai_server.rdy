@@ -35,12 +35,23 @@ print("==================================================================")
 print("   RudyLang -- Pure Base Rudy OpenAI Server                       ")
 print("==================================================================")
 print("Loading model:", MODEL_PATH)
-print("Context size :", CTX_SIZE, "(32K)")
-print("GPU Offload  :", N_GPU_LAYERS, "layers")
 
 model = llama.load(MODEL_PATH, n_gpu_layers=N_GPU_LAYERS)
 ctx   = model.context(CTX_SIZE, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
+info  = model.info()
 
+print(".............................................................................................")
+print("Model Information:")
+print("  - Path          :", info.get("path"))
+print("  - Parameter Size: 27 Billion Dense")
+print("  - Quantization  : 1-bit (Q1_0)")
+print("  - Vocab Size    :", info.get("vocab_size"))
+print("  - Context Max   :", info.get("context_length"), "(262K context)")
+print("  - Embedding Dim :", info.get("embedding_dim"))
+print("  - Layer Count   :", info.get("layer_count"), "(Semua 64 layer di GPU VRAM)")
+print("  - Head Count    :", info.get("head_count"))
+print("  - Backend Engine: llama.cpp native hardware C-ABI (CUDA 12.6)")
+print("==================================================================")
 print("Engine Status: READY")
 print("Listening on : http://" + HOST + ":" + str(PORT))
 print("==================================================================")
@@ -132,10 +143,21 @@ def handle_request(client, req_raw):
     if method == "GET" and path == "/health":
         res = {
             "status": "ok",
-            "engine": "RudyLang native C11 llama driver",
+            "engine": "llama.cpp native hardware C-ABI (CUDA 12.6)",
             "model": MODEL_ALIAS,
             "ready": True,
-            "ctx_size": CTX_SIZE
+            "ctx_size": CTX_SIZE,
+            "model_information": {
+                "path": info.get("path"),
+                "parameter_size": "27 Billion Dense",
+                "quantization": "1-bit (Q1_0)",
+                "vocab_size": info.get("vocab_size"),
+                "context_max": info.get("context_length"),
+                "embedding_dim": info.get("embedding_dim"),
+                "layer_count": info.get("layer_count"),
+                "head_count": info.get("head_count"),
+                "backend": "llama.cpp native hardware C-ABI (CUDA 12.6)"
+            }
         }
         send_json(client, 200, res)
         return
