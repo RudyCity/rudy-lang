@@ -173,12 +173,36 @@ def handle_request(client, req_raw):
                 return
 
         messages = body.get("messages", [])
-        max_tokens = int(body.get("max_tokens", 256))
+        max_tokens = int(body.get("max_tokens", 2048))
+        if max_tokens < 1024:
+            max_tokens = 2048
         temperature = float(body.get("temperature", 0.7))
         top_p = float(body.get("top_p", 0.9))
 
         chatml = messages_to_chatml(messages)
         answer = ctx.generate(chatml, max_tokens, temperature, top_p, [])
+
+        reasoning_content = ""
+        final_content = answer
+        if "<think>" in answer:
+            p2 = answer.find("</think>")
+            if p2 != -1:
+                p1 = answer.find("<think>")
+                start_idx = 0
+                if p1 != -1:
+                    start_idx = p1 + 7
+                reasoning_content = answer[start_idx:p2].strip()
+                final_content = answer[p2 + 8:].strip()
+            else:
+                reasoning_content = answer.replace("<think>", "").strip()
+                final_content = reasoning_content
+
+        msg_obj = {
+            "role": "assistant",
+            "content": final_content
+        }
+        if reasoning_content != "":
+            msg_obj["reasoning_content"] = reasoning_content
 
         res = {
             "id": "chatcmpl-" + str(int(time.time() * 1000)),
@@ -188,10 +212,7 @@ def handle_request(client, req_raw):
             "choices": [
                 {
                     "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": answer
-                    },
+                    "message": msg_obj,
                     "finish_reason": "stop"
                 }
             ],
