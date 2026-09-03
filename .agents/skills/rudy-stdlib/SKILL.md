@@ -320,6 +320,38 @@ For the full performance and accelerator reference, see the `rudy-perf-engineeri
 - `gpu` - device query, transfer, kernel launch helpers.
 - `tensor` - N-D array with `tensor.from_list`, `+`/`-`/`*`/`/` element-wise, `@` matmul, `.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()`.
 
+## py / python (CPython Dynamic Polyglot Bridge)
+
+Dynamic host CPython runtime loader and PyPI package interop.
+
+Function | Description
+---|---
+`py.is_available()` | True if host CPython DLL / shared library is loaded
+`py.version()` | CPython version string (e.g. "3.12.3")
+`py.import_module(name)` | Import real host Python module (e.g. "numpy", "requests")
+`py.eval(code_str)` | Evaluate Python expression string
+`py.exec(code_str)` | Execute Python statement string
+`py.call_kw(fn, args, kwargs)` | Call Python function with positional and keyword arguments
+`py.dir(obj)` | Reflection: list of attributes and methods as Rudy list
+`py.to_tensor(ndarray)` | Convert NumPy array to native Rudy `ObjTensor`
+`py.from_tensor(tensor)` | Convert Rudy `ObjTensor` to NumPy `ndarray`
+`py.release(handle)` | Explicitly release CPython handle from registry
+`py.gc_collect()` | Trigger CPython cyclic garbage collector
+
+```rudy
+import py
+
+np = py.import_module("numpy")
+arr = np.array([10, 20, 30])
+print(arr.sum())        # Direct method invocation -> 60
+print(arr[0])           # Direct subscript access -> 10
+arr[0] = 999            # In-place subscript assignment
+print(len(arr))         # Direct sequence length -> 3
+
+for x in arr:           # Direct for-in iteration
+    print(x)
+```
+
 ## Built-in functions (no import needed)
 
 Always available in every scope.

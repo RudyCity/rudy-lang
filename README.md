@@ -247,6 +247,42 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
       print(token, end="")
   ```
 
+### 1. Dynamic Host CPython Polyglot Bridge & PyPI Interoperability (`import py`, `import python`)
+- **Real CPython Dynamic Loader**: Automatically discovers and binds to host CPython shared libraries (`python312.dll`, `libpython3.so`, `libpython3.dylib`) or bundled runtimes without build-time linking.
+- **Direct Dot-Notation & Method Dispatch**: Invoke methods and read attributes directly on Python modules and objects (`math.sqrt(144)`, `math.pi`, `requests.get(...)`, `resp.status_code`).
+- **Subscript Indexing & In-Place Mutation**: Native indexing (`arr[0]`, `arr[-1]`) and element assignment (`arr[0] = 999`) on NumPy ndarrays, Pandas DataFrames, and Python collections.
+- **Native For-In Loops & `len()`**: Direct sequence iteration (`for item in arr:`) and sequence length calculation (`len(arr)`).
+- **Keyword Arguments Support**: Invoke Python callables with kwargs via `py.call_kw(func, args, kwargs)`.
+- **Reflection & Introspection (`py.dir`)**: Explore object attributes and methods as a native Rudy list.
+- **Bi-directional Rudy Tensor ↔ NumPy Array**: Instant conversion between `ObjTensor` and `ndarray` via `py.to_tensor()` and `py.from_tensor()`.
+  ```python
+  import py
+
+  # 1. Import real Python libraries directly from host environment
+  np = py.import_module("numpy")
+  requests = py.import_module("requests")
+
+  # 2. Work with NumPy arrays using natural Rudy syntax
+  arr = np.array([10, 20, 30, 40])
+  print("Sum:", arr.sum())         # Direct method call -> 100
+  print("First element:", arr[0])  # Subscript indexing -> 10
+  arr[0] = 999                     # In-place mutation
+  print("Length:", len(arr))       # Native len -> 4
+
+  for val in arr:                  # Native for-in loop iteration
+      print("  item:", val)
+
+  # 3. HTTP requests via PyPI requests library
+  resp = requests.get("https://httpbin.org/get")
+  print("HTTP Status:", resp.status_code) # Direct property access -> 200
+
+  # 4. Keyword arguments and reflection
+  py.exec("def greet(name, title='Dev'): return f'{title} {name}'")
+  msg = py.call_kw("greet", ["Alice"], {"title": "Lead"})
+  print("Message:", msg)           # 'Lead Alice'
+  print("Attrs:", py.dir(arr)[:5]) # List of Python methods
+  ```
+
 ### 1. QuickJS-NG Engine, Async Promise Bridge & Bun Integration (`import quickjs`, `import js`, `import bun`, `import wasm`, `import orm`)
 - **Embedded QuickJS-NG (ES2023+)**: Statically linked, high-performance C11 JavaScript engine supporting full ES2020/ES2023+ specifications (arrow functions, async/await, closures, classes, Map/Set, RegExp, TypedArrays, JSON).
 - **Async/Await Promise Bridge**: Await JavaScript Promises directly from Rudy via `js.await_promise()` or coroutines.
