@@ -1,0 +1,35 @@
+﻿# ==============================================================================
+# RudyLang — Interactive CLI Chatbot with Bonsai 27B 1-Bit LLM (CUDA GPU)
+# ==============================================================================
+import llama
+import os
+
+model_path = "a local models folder/Bonsai-27B-Q1_0.gguf"
+
+if not os.exists(model_path):
+    print("Error: Model file not found at:", model_path)
+    exit(1)
+
+print("==================================================================")
+print("     RudyLang — Interactive Chat with Bonsai 27B (1-Bit LLM)     ")
+print("==================================================================")
+print("Loading model weights into GPU VRAM (RTX 3070 Ti)...")
+model = llama.load(model_path, 99)
+ctx = model.context(4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
+
+print("\nModel ready! Ketik 'exit' atau 'quit' untuk keluar.\n")
+
+while True:
+    user_input = input("You > ")
+    if not user_input or len(user_input.strip()) == 0:
+        continue
+    
+    cmd = user_input.strip().lower()
+    if cmd == "exit" or cmd == "quit":
+        print("Sampai jumpa!")
+        break
+    
+    print("\nBonsai thinking & generating...")
+    response = ctx.generate(user_input, 512)
+    print("\nBonsai >\n" + response + "\n")
+    print("-" * 65)

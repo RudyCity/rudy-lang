@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # RudyLang — Running Bonsai 27B 1-Bit LLM Model (GGUF) via llama C-ABI
 # ==============================================================================
 import llama
@@ -35,14 +35,15 @@ ctx = model.context(4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1)
 
 prompts = [
     "Halo! Siapa kamu dan berapa parameter modelmu?",
-    "Jelaskan secara singkat apa itu 1-bit LLM dan keunggulannya."
+    "Jelaskan secara singkat apa itu 1-bit LLM dan keunggulannya.",
+    "Tuliskan fungsi Fibonacci singkat dan efisien dalam Rudy/Python."
 ]
 
 for p in prompts:
     print("------------------------------------------------------------------")
     print("USER PROMPT:", p)
     print("------------------------------------------------------------------")
-    resp = ctx.generate(p, 80)
+    resp = ctx.generate(p, 512)
     print("AI RESPONSE:")
     print(resp)
     print()

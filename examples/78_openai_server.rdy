@@ -17,12 +17,16 @@ import llama
 import json
 import time
 import sys
+import os
 
-MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
-MODEL_ALIAS = "qwen3.8-4b"
+MODEL_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
+if not os.exists(MODEL_PATH):
+    MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+
+MODEL_ALIAS = "bonsai-27b" if "Bonsai" in MODEL_PATH else "qwen3.8-4b"
 HOST = "127.0.0.1"
 PORT = 8000
-CTX_SIZE = 32768
+CTX_SIZE = 4096
 N_GPU_LAYERS = 99
 
 print("==================================================================")
