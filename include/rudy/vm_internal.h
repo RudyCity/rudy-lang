@@ -68,6 +68,7 @@ bool vmExecuteSetIndex(void);
 bool vmExecuteDeleteIndex(void);
 bool vmExecuteSlice(void);
 bool vmExecuteUnpack(uint8_t count);
+bool vmExecuteUnpackEx(uint8_t before, uint8_t after);
 bool vmExecuteIn(void);
 void vmExecuteBuildList(int count);
 void vmExecuteBuildDict(int count);

@@ -291,6 +291,7 @@ void printProfileSummary(void) {
         [OP_DELETE_INDEX] = "OP_DELETE_INDEX",
         [OP_SLICE] = "OP_SLICE",
         [OP_UNPACK] = "OP_UNPACK",
+        [OP_UNPACK_EX] = "OP_UNPACK_EX",
         [OP_CLASS] = "OP_CLASS",
         [OP_INHERIT] = "OP_INHERIT",
         [OP_METHOD] = "OP_METHOD",

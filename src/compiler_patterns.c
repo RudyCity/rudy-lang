@@ -354,11 +354,17 @@ void dictOrSetLiteral(bool canAssign) {
     bool isParen = match(TOKEN_LPAREN);
     bool isBracket = !isParen && match(TOKEN_LBRACKET);
     Token loopTargets[16];
+    int starIndex = -1;
     int targetCount = 0;
     do {
         if (isParen && check(TOKEN_RPAREN)) break;
         if (isBracket && check(TOKEN_RBRACKET)) break;
+        bool isStar = match(TOKEN_STAR);
         consume(TOKEN_IDENTIFIER, "Expected variable name after 'for'.");
+        if (isStar) {
+            if (starIndex != -1) error("Multiple starred targets in comprehension.");
+            starIndex = targetCount;
+        }
         loopTargets[targetCount++] = parser.previous;
         if (targetCount >= 16) break;
     } while (match(TOKEN_COMMA));
@@ -431,8 +437,15 @@ void dictOrSetLiteral(bool canAssign) {
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitByte(OP_GET_INDEX);
-    if (targetCount > 1) {
-        emitBytes(OP_UNPACK, (uint8_t)targetCount);
+    if (targetCount > 1 || starIndex != -1) {
+        if (starIndex != -1) {
+            uint8_t before = (uint8_t)starIndex;
+            uint8_t after = (uint8_t)(targetCount - 1 - starIndex);
+            emitBytes(OP_UNPACK_EX, before);
+            emitByte(after);
+        } else {
+            emitBytes(OP_UNPACK, (uint8_t)targetCount);
+        }
         for (int i = 0; i < targetCount; i++) {
             emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
             emitByte(OP_POP);

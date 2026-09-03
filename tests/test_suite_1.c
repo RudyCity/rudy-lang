@@ -469,7 +469,27 @@ void testMultiAssignment(void) {
         "s1, s2, s3 = 'xyz'\n"
         "assert s1 == 'x' and s2 == 'y' and s3 == 'z'\n"
         "pk = 10, 20\n"
-        "assert pk == [10, 20]\n";
+        "assert pk == [10, 20]\n"
+        "first, *rest = [1, 2, 3, 4]\n"
+        "assert first == 1 and rest == [2, 3, 4]\n"
+        "*head, tail = [10, 20, 30]\n"
+        "assert head == [10, 20] and tail == 30\n"
+        "start, *mid, finish = [100, 200, 300, 400]\n"
+        "assert start == 100 and mid == [200, 300] and finish == 400\n"
+        "one, *empty_rest = [99]\n"
+        "assert one == 99 and empty_rest == []\n"
+        "[b1, *b_rest] = [1, 2, 3]\n"
+        "assert b1 == 1 and b_rest == [2, 3]\n"
+        "(p1, *p_rest) = (5, 6, 7)\n"
+        "assert p1 == 5 and p_rest == [6, 7]\n"
+        "c_first, *c_rest = 'hello'\n"
+        "assert c_first == 'h' and c_rest == ['e', 'l', 'l', 'o']\n"
+        "comp_star = [t for h, *t in [[1, 2, 3], [4, 5, 6]]]\n"
+        "assert comp_star == [[2, 3], [5, 6]]\n"
+        "for_star_sum = 0\n"
+        "for lead, *trail in [[1, 2, 3], [4, 5, 6]]:\n"
+        "    for_star_sum = for_star_sum + lead + len(trail)\n"
+        "assert for_star_sum == 9\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

@@ -322,6 +322,75 @@ bool vmExecuteUnpack(uint8_t count) {
     return false;
 }
 
+bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
+    Value val = pop();
+    int minNeeded = (int)before + (int)after;
+
+    if (IS_LIST(val)) {
+        ObjList* list = AS_LIST(val);
+        int total = list->items.count;
+        if (total < minNeeded) {
+            runtimeError("not enough values to unpack (expected at least %d, got %d)", minNeeded, total);
+            return false;
+        }
+
+        int starCount = total - minNeeded;
+
+        // 1. Push trailing fixed items in reverse order
+        for (int i = total - 1; i >= total - (int)after; i--) {
+            push(list->items.values[i]);
+        }
+
+        // 2. Build and push star list
+        ObjList* starList = newList();
+        push(OBJ_VAL(starList));
+        for (int i = (int)before; i < (int)before + starCount; i++) {
+            listAppend(starList, list->items.values[i]);
+        }
+
+        // 3. Push leading fixed items in reverse order
+        for (int i = (int)before - 1; i >= 0; i--) {
+            push(list->items.values[i]);
+        }
+
+        return true;
+    } else if (IS_STRING(val)) {
+        ObjString* str = AS_STRING(val);
+        int total = str->length;
+        if (total < minNeeded) {
+            runtimeError("not enough values to unpack (expected at least %d, got %d)", minNeeded, total);
+            return false;
+        }
+
+        int starCount = total - minNeeded;
+
+        // 1. Push trailing fixed characters in reverse order
+        for (int i = total - 1; i >= total - (int)after; i--) {
+            char buf[2] = { str->chars[i], '\0' };
+            push(OBJ_VAL(copyString(buf, 1)));
+        }
+
+        // 2. Build and push star list of character strings
+        ObjList* starList = newList();
+        push(OBJ_VAL(starList));
+        for (int i = (int)before; i < (int)before + starCount; i++) {
+            char buf[2] = { str->chars[i], '\0' };
+            listAppend(starList, OBJ_VAL(copyString(buf, 1)));
+        }
+
+        // 3. Push leading fixed characters in reverse order
+        for (int i = (int)before - 1; i >= 0; i--) {
+            char buf[2] = { str->chars[i], '\0' };
+            push(OBJ_VAL(copyString(buf, 1)));
+        }
+
+        return true;
+    }
+
+    runtimeError("cannot unpack non-iterable object");
+    return false;
+}
+
 bool vmExecuteIn(void) {
     Value container = pop();
     Value elem = pop();

@@ -8,19 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [7.91.0] - 2026-09-04
 
 ### Added
-- **Full Sequence & Tuple Unpacking Engine (`src/compiler_unpack.c`)**:
-  - Added dedicated modular compiler component `src/compiler_unpack.c` (< 210 LOC) to manage all forms of tuple and sequence unpacking.
+- **Full Sequence & Tuple Unpacking Engine (`src/compiler_unpack.c`, `include/rudy/opcode.h`, `src/vm_ops_collections.c`)**:
+  - Added dedicated modular compiler component `src/compiler_unpack.c` (< 240 LOC) to manage all forms of tuple and sequence unpacking.
   - Implemented parenthesized tuple unpacking syntax: `(a, b) = (1, 2)`, `(a, b) = [1, 2]`, `(a, b) = func()`, and `(a, b) = 1, 2`.
   - Implemented bracketed list unpacking syntax: `[a, b] = [1, 2]`, `[a, b] = (1, 2)`, and `[a, b] = func()`.
   - Implemented single-element unpacking syntax: `a, = [1]`, `(a,) = (1,)`, and `[a] = [1]`.
   - Implemented multi-level recursive nested unpacking: `a, (b, c) = [1, [2, 3]]` and `((a, b), (c, d)) = [[1, 2], [3, 4]]`.
+  - Implemented Extended Iterable Unpacking (PEP 3132 style `*rest`):
+    - Added opcode `OP_UNPACK_EX` (`before`, `after`) and VM implementation in `vmExecuteUnpackEx()`.
+    - Supports `first, *rest = [1, 2, 3, 4]`, `*head, tail = [10, 20, 30]`, and `start, *mid, finish = [100, 200, 300, 400]`.
+    - Handles empty rest slices when input length matches minimum bounds (`one, *empty = [99]`).
+    - Supports parenthesized `(p1, *p_rest) = ...` and bracketed `[b1, *b_rest] = ...`.
+    - Supports string character rest unpacking: `c_first, *c_rest = "hello"`.
   - Added unparenthesized right-hand-side tuple packing: `point = 10, 20` directly compiling to `[10, 20]`.
   - Added string sequence unpacking: `a, b, c = "xyz"` unpacking characters into individual string variables.
-- **Comprehension Tuple Unpacking (`src/compiler_expr.c`, `src/compiler_patterns.c`)**:
-  - List comprehensions now fully support multi-variable and parenthesized/bracketed tuple unpacking: `[x + y for x, y in pairs]`, `[x + y for (x, y) in pairs]`, and `[x + y for [x, y] in pairs]`.
-  - Dict and set comprehensions now support parenthesized and bracketed targets: `{k: v for (k, v) in pairs}`, `{k: v for [k, v] in pairs}`.
-- **For Loop Bracketed & Single-Element Unpacking (`src/compiler_stmt.c`)**:
-  - Extended `forStatement()` to support bracketed targets (`for [a, b] in seq:`) and single-element targets (`for (a,) in seq:`).
+- **Comprehension Tuple & Star Unpacking (`src/compiler_expr.c`, `src/compiler_patterns.c`)**:
+  - List comprehensions now fully support multi-variable and parenthesized/bracketed tuple unpacking as well as starred targets: `[scores for name, *scores in records]`, `[x + y for (x, y) in pairs]`, and `[x + y for [x, y] in pairs]`.
+  - Dict and set comprehensions now support parenthesized, bracketed, and starred targets: `{k: v for (k, v) in pairs}`, `{k: v for [k, v] in pairs}`.
+- **For Loop Bracketed & Extended Star Unpacking (`src/compiler_stmt.c`)**:
+  - Extended `forStatement()` to support bracketed targets (`for [a, b] in seq:`), single-element targets (`for (a,) in seq:`), and starred rest targets (`for student, *scores in gradebook:`).
 
 ### Fixed
 - **Function/Method Local Variable Unpacking Stack Corruption (`src/compiler_decl.c`, `src/compiler_unpack.c`)**:

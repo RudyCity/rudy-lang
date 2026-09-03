@@ -908,6 +908,12 @@ InterpretResult run(void) {
                 if (!vmExecuteUnpack(count)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
+            case OP_UNPACK_EX: {
+                uint8_t before = READ_BYTE();
+                uint8_t after = READ_BYTE();
+                if (!vmExecuteUnpackEx(before, after)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                break;
+            }
             case OP_CALL_METHOD:
             case OP_CALL_METHOD_16: {
                 ObjString* name = (instruction == OP_CALL_METHOD_16) ? READ_SHORT_STRING() : READ_STRING();

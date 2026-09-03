@@ -5,6 +5,7 @@
 
 typedef struct TargetNode {
     bool isGroup;
+    bool isStar;
     Token varName;
     int count;
     struct TargetNode* children[MAX_TARGET_CHILDREN];
@@ -20,9 +21,16 @@ static TargetNode* parseTarget(void) {
     }
     TargetNode* node = &s_nodePool[s_nodePoolCount++];
     node->isGroup = false;
+    node->isStar = false;
     node->count = 0;
 
+    bool isStar = match(TOKEN_STAR);
+
     if (match(TOKEN_LPAREN) || match(TOKEN_LBRACKET)) {
+        if (isStar) {
+            error("Starred expression cannot be a group target.");
+            return NULL;
+        }
         bool isParen = (parser.previous.type == TOKEN_LPAREN);
         node->isGroup = true;
         while (!check(TOKEN_EOF) && !check(TOKEN_EQUAL)) {
@@ -42,6 +50,7 @@ static TargetNode* parseTarget(void) {
 
     consume(TOKEN_IDENTIFIER, "Expected variable name in assignment target.");
     node->varName = parser.previous;
+    node->isStar = isStar;
     return node;
 }
 
@@ -49,6 +58,7 @@ static TargetNode* parseTopLevelTargets(bool* outIsBareTuple) {
     s_nodePoolCount = 0;
     TargetNode* root = &s_nodePool[s_nodePoolCount++];
     root->isGroup = true;
+    root->isStar = false;
     root->count = 0;
 
     if (check(TOKEN_LPAREN) || check(TOKEN_LBRACKET)) {
@@ -72,7 +82,26 @@ static TargetNode* parseTopLevelTargets(bool* outIsBareTuple) {
 static void emitAssignTarget(TargetNode* node) {
     if (node == NULL) return;
     if (node->isGroup) {
-        emitBytes(OP_UNPACK, (uint8_t)node->count);
+        int starIndex = -1;
+        for (int i = 0; i < node->count; i++) {
+            if (node->children[i]->isStar) {
+                if (starIndex != -1) {
+                    error("Multiple starred targets in unpacking assignment.");
+                    return;
+                }
+                starIndex = i;
+            }
+        }
+
+        if (starIndex != -1) {
+            uint8_t before = (uint8_t)starIndex;
+            uint8_t after = (uint8_t)(node->count - 1 - starIndex);
+            emitBytes(OP_UNPACK_EX, before);
+            emitByte(after);
+        } else {
+            emitBytes(OP_UNPACK, (uint8_t)node->count);
+        }
+
         for (int i = 0; i < node->count; i++) {
             emitAssignTarget(node->children[i]);
         }
@@ -100,7 +129,8 @@ static void emitAssignTarget(TargetNode* node) {
 bool isMultiAssignment(void) {
     if (parser.current.type != TOKEN_IDENTIFIER &&
         parser.current.type != TOKEN_LPAREN &&
-        parser.current.type != TOKEN_LBRACKET) {
+        parser.current.type != TOKEN_LBRACKET &&
+        parser.current.type != TOKEN_STAR) {
         return false;
     }
 
@@ -111,6 +141,7 @@ bool isMultiAssignment(void) {
     bool hasCommaLhs = false;
     bool hasEqual = false;
     bool hasCommaRhs = false;
+    bool hasStarLhs = (parser.current.type == TOKEN_STAR);
     bool startsBracket = (parser.current.type == TOKEN_LBRACKET);
     bool startsParen = (parser.current.type == TOKEN_LPAREN);
 
@@ -128,6 +159,7 @@ bool isMultiAssignment(void) {
         } else if (depth == 0) {
             if (!hasEqual) {
                 if (tok.type == TOKEN_COMMA) hasCommaLhs = true;
+                if (tok.type == TOKEN_STAR) hasStarLhs = true;
                 if (tok.type == TOKEN_EQUAL) {
                     hasEqual = true;
                 }
@@ -136,6 +168,7 @@ bool isMultiAssignment(void) {
             }
         } else if (depth == 1 && (startsParen || startsBracket) && !hasEqual) {
             if (tok.type == TOKEN_COMMA) hasCommaLhs = true;
+            if (tok.type == TOKEN_STAR) hasStarLhs = true;
         }
     }
 
@@ -145,8 +178,8 @@ bool isMultiAssignment(void) {
 
     if (!hasEqual) return false;
     if (startsBracket) return true;
-    if (startsParen && (hasCommaLhs || hasCommaRhs)) return true;
-    if (hasCommaLhs || hasCommaRhs) return true;
+    if (startsParen && (hasCommaLhs || hasCommaRhs || hasStarLhs)) return true;
+    if (hasCommaLhs || hasCommaRhs || hasStarLhs) return true;
     return false;
 }
 
@@ -168,7 +201,7 @@ void multiAssignment(void) {
     }
 
     // Special case: x = 1, 2 (RHS tuple packing into a single variable without unpacking)
-    if (isBare && targetRoot->count == 1 && rhsCount > 1) {
+    if (isBare && targetRoot->count == 1 && !targetRoot->children[0]->isStar && rhsCount > 1) {
         TargetNode* singleTarget = targetRoot->children[0];
         if (!singleTarget->isGroup) {
             int local = resolveLocal(current, &singleTarget->varName);

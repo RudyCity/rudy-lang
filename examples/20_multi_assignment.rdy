@@ -1,17 +1,65 @@
-# Example 20: Multiple Assignment & Sequence Unpacking in Rudy v4.0
+# Example 20: Comprehensive Tuple & Sequence Unpacking in RudyLang
 
-print("=== Multiple Variable Assignment ===")
+print("=== 1. Multiple Variable Assignment & Swapping ===")
 a, b = 100, 200
 print(f"a = {a}, b = {b}")
 
-# Swapping variables
 a, b = b, a
 print(f"After swap: a = {a}, b = {b}")
 
-print("\n=== Sequence / List Unpacking ===")
-coordinates = [12.5, 45.8]
-lat, lon = coordinates
-print(f"Latitude: {lat}, Longitude: {lon}")
+print("\n=== 2. Parenthesized & Bracketed Unpacking ===")
+(lat, lon) = (12.5, 45.8)
+print(f"Parenthesized: lat = {lat}, lon = {lon}")
 
-first, second, third = [10, 20, 30]
-print(f"first = {first}, second = {second}, third = {third}")
+[width, height] = [1920, 1080]
+print(f"Bracketed: width = {width}, height = {height}")
+
+print("\n=== 3. Extended Iterable Unpacking (*rest) ===")
+first, *rest = [1, 2, 3, 4, 5]
+print(f"first = {first}, rest = {rest}")
+
+*head, tail = [10, 20, 30, 40]
+print(f"head = {head}, tail = {tail}")
+
+start, *mid, finish = [100, 200, 300, 400, 500]
+print(f"start = {start}, mid = {mid}, finish = {finish}")
+
+print("\n=== 4. Recursive Nested Unpacking ===")
+user, (role, salary) = ["Alice", ["Principal Engineer", 185000]]
+print(f"user = {user}, role = {role}, salary = ${salary}")
+
+((x1, y1), (x2, y2)) = [[0, 0], [10, 20]]
+print(f"Line from ({x1}, {y1}) to ({x2}, {y2})")
+
+print("\n=== 5. Single-Element Unpacking ===")
+only_val, = [42]
+print(f"Single-element unpacked: {only_val}")
+
+print("\n=== 6. Function Return & Local Scope Unpacking ===")
+def compute_stats():
+    val1, val2 = 15, 25
+    return val1 + val2, val1 * val2
+
+total, product = compute_stats()
+print(f"Returned: total = {total}, product = {product}")
+
+print("\n=== 7. Comprehension Unpacking ===")
+points = [[1, 2], [3, 4], [5, 6]]
+sums = [x + y for x, y in points]
+print(f"Sums from pairs: {sums}")
+
+records = [["Alice", 90, 95], ["Bob", 80, 85]]
+first_scores = [scores for name, *scores in records]
+print(f"Extracted scores: {first_scores}")
+
+print("\n=== 8. For-Loop Star Unpacking ===")
+gradebook = [
+    ["Alice", 95, 98, 100],
+    ["Bob", 78, 82, 80],
+]
+for student, *scores in gradebook:
+    print(f"Student: {student}, scores: {scores}")
+
+print("\n=== 9. String Character Unpacking ===")
+r, g, b = "RGB"
+print(f"r = '{r}', g = '{g}', b = '{b}'")

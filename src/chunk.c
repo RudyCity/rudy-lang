@@ -427,6 +427,12 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_DELETE_INDEX: return simpleInstruction("OP_DELETE_INDEX", offset);
         case OP_SLICE: return simpleInstruction("OP_SLICE", offset);
         case OP_UNPACK: return byteInstruction("OP_UNPACK", chunk, offset);
+        case OP_UNPACK_EX: {
+            uint8_t before = chunk->code[offset + 1];
+            uint8_t after = chunk->code[offset + 2];
+            printf("%-16s %4d %4d\n", "OP_UNPACK_EX", before, after);
+            return offset + 3;
+        }
         case OP_CLASS: return constantInstruction("OP_CLASS", chunk, offset);
         case OP_INHERIT: return simpleInstruction("OP_INHERIT", offset);
         case OP_METHOD: return constantInstruction("OP_METHOD", chunk, offset);

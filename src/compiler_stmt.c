@@ -24,11 +24,17 @@ static void forStatement(void) {
     bool isParen = match(TOKEN_LPAREN);
     bool isBracket = !isParen && match(TOKEN_LBRACKET);
     Token targets[16];
+    int starIndex = -1;
     int targetCount = 0;
     do {
         if (isParen && check(TOKEN_RPAREN)) break;
         if (isBracket && check(TOKEN_RBRACKET)) break;
+        bool isStar = match(TOKEN_STAR);
         consume(TOKEN_IDENTIFIER, "Expected loop variable name after 'for'.");
+        if (isStar) {
+            if (starIndex != -1) error("Multiple starred targets in for loop.");
+            starIndex = targetCount;
+        }
         targets[targetCount++] = parser.previous;
         if (targetCount >= 16) break;
     } while (match(TOKEN_COMMA));
@@ -39,7 +45,7 @@ static void forStatement(void) {
     consume(TOKEN_IN, "Expected 'in' after for loop variable.");
 
     // Fast-path: optimize `for var in range(...)` when single variable
-    if (targetCount == 1 && check(TOKEN_IDENTIFIER) && parser.current.length == 5 &&
+    if (targetCount == 1 && starIndex == -1 && check(TOKEN_IDENTIFIER) && parser.current.length == 5 &&
         memcmp(parser.current.start, "range", 5) == 0) {
         advance(); // consume 'range'
         consume(TOKEN_LPAREN, "Expected '(' after 'range'.");
@@ -233,8 +239,15 @@ static void forStatement(void) {
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitByte(OP_GET_INDEX);
-    if (targetCount > 1) {
-        emitBytes(OP_UNPACK, (uint8_t)targetCount);
+    if (targetCount > 1 || starIndex != -1) {
+        if (starIndex != -1) {
+            uint8_t before = (uint8_t)starIndex;
+            uint8_t after = (uint8_t)(targetCount - 1 - starIndex);
+            emitBytes(OP_UNPACK_EX, before);
+            emitByte(after);
+        } else {
+            emitBytes(OP_UNPACK, (uint8_t)targetCount);
+        }
         for (int i = 0; i < targetCount; i++) {
             emitBytes(OP_SET_LOCAL, (uint8_t)varSlots[i]);
             emitByte(OP_POP);

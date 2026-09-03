@@ -120,6 +120,7 @@ typedef enum {
     OP_DELETE_INDEX,
     OP_SLICE,
     OP_UNPACK,
+    OP_UNPACK_EX,
 
     // OOP & Classes
     OP_CLASS,
