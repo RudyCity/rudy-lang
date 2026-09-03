@@ -68,6 +68,17 @@ if (Test-Path -Path $SkillsSrc -PathType Container) {
     Copy-Item -Path $SkillsSrc -Destination $Target -Recurse -Force
 }
 
+# Copy third_party\python runtime tree if present
+$PythonSrc = Join-Path $RootDir "third_party\python"
+if (Test-Path -Path $PythonSrc -PathType Container) {
+    $PythonDestParent = Join-Path $Target "third_party"
+    if (-not (Test-Path -Path $PythonDestParent -PathType Container)) {
+        New-Item -ItemType Directory -Path $PythonDestParent -Force | Out-Null
+    }
+    Write-Host "       python runtime: $PythonDestParent\python"
+    Copy-Item -Path $PythonSrc -Destination $PythonDestParent -Recurse -Force
+}
+
 # Also update common user bin paths if they exist
 $CommonBins = @(
     (Join-Path $env:USERPROFILE ".local\bin"),
