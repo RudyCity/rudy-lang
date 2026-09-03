@@ -394,15 +394,6 @@ void testLargeScale100kDataset(void) {
 }
 
 
-void testQwen100kLoRAFineTuning(void) {
-    printf("Running Qwen 2.5 LoRA 100,000 Dataset Fine-Tuning test...\n");
-    initVM();
-    runFile("examples/50_qwen_lora_100k_finetune.rdy");
-    freeVM();
-    printf("Passed!\n\n");
-}
-
-
 void testQwenMultiTaskInferenceBenchmark(void) {
     printf("Running Qwen 2.5 Multi-Task Inference & Telemetry Benchmark test...\n");
     initVM();

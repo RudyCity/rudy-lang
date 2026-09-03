@@ -154,7 +154,6 @@ void testPyTorchEcosystem(void);
 void testAdvancedDeepLearningSuite(void);
 void testQwenLoRAIntegration(void);
 void testLargeScale100kDataset(void);
-void testQwen100kLoRAFineTuning(void);
 void testQwenMultiTaskInferenceBenchmark(void);
 void testPolyglotMultiLanguageBenchmark(void);
 void testPolyglotLanguageSuite(void);

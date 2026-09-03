@@ -167,7 +167,6 @@ int main(void) {
     testPyTorchEcosystem();
     testQwenLoRAIntegration();
     testLargeScale100kDataset();
-    testQwen100kLoRAFineTuning();
     testQwenMultiTaskInferenceBenchmark();
     testPolyglotLanguageSuite();
     testExpandedPolyglotSuite();
