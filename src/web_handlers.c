@@ -50,10 +50,30 @@ bool verifyBasicAuthHeader(const char* authHdr, const char* expectedUser, const 
     if (strncmp(authHdr, "Basic ", 6) != 0) return false;
 
     char expectedPair[256];
-    snprintf(expectedPair, sizeof(expectedPair), "%s:%s", expectedUser, expectedPass);
-    char* expB64 = base64EncodeString(expectedPair, (int)strlen(expectedPair));
-    if (!expB64) return false;
+    int pairLen = snprintf(expectedPair, sizeof(expectedPair), "%s:%s", expectedUser, expectedPass);
+    if (pairLen <= 0 || pairLen >= (int)sizeof(expectedPair)) return false;
 
+    // Fast stack buffer for base64 encoding (zero-heap allocation on authenticated requests)
+    int outLen = 4 * ((pairLen + 2) / 3);
+    char stackB64[512];
+    if (outLen < (int)sizeof(stackB64)) {
+        int i = 0, j = 0;
+        while (i < pairLen) {
+            uint32_t octet_a = (unsigned char)expectedPair[i++];
+            uint32_t octet_b = (i < pairLen) ? (unsigned char)expectedPair[i++] : 0;
+            uint32_t octet_c = (i < pairLen) ? (unsigned char)expectedPair[i++] : 0;
+            uint32_t triple = (octet_a << 16) + (octet_b << 8) + octet_c;
+            stackB64[j++] = g_b64Table[(triple >> 18) & 0x3F];
+            stackB64[j++] = g_b64Table[(triple >> 12) & 0x3F];
+            stackB64[j++] = (i > pairLen + 1) ? '=' : g_b64Table[(triple >> 6) & 0x3F];
+            stackB64[j++] = (i > pairLen) ? '=' : g_b64Table[triple & 0x3F];
+        }
+        stackB64[outLen] = '\0';
+        return (strcmp(authHdr + 6, stackB64) == 0);
+    }
+
+    char* expB64 = base64EncodeString(expectedPair, pairLen);
+    if (!expB64) return false;
     bool match = (strcmp(authHdr + 6, expB64) == 0);
     free(expB64);
     return match;

@@ -5,6 +5,100 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+
+bool equalIgnoreCase(const char* a, const char* b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+bool matchRoute(const char* pattern, const char* path, ObjDict* paramsDict) {
+    if (!pattern || !path) return false;
+    if (strcmp(pattern, "*") == 0 || strcmp(pattern, "/*") == 0) return true;
+    if (strcmp(pattern, path) == 0) return true;
+
+    const char* p = pattern;
+    const char* u = path;
+
+    while (*p && *u) {
+        if (*p == '/' && *u == '/') {
+            p++;
+            u++;
+            continue;
+        }
+
+        if (*p == '*') {
+            if (paramsDict) {
+                dictSet(paramsDict, OBJ_VAL(copyString("wildcard", 8)),
+                        OBJ_VAL(copyString(u, (int)strlen(u))));
+            }
+            return true;
+        }
+
+        if (*p == ':') {
+            p++;
+            char keyBuf[64];
+            int kLen = 0;
+            bool isNumericOnly = false;
+
+            while (*p && *p != '/' && kLen < 63) {
+                if (*p == '?') {
+                    p++;
+                    break;
+                }
+                if (*p == '{' || *p == ':') {
+                    while (*p && *p != '/' && *p != '}') {
+                        if (*p == 'd' || *p == 'i') isNumericOnly = true;
+                        p++;
+                    }
+                    if (*p == '}') p++;
+                    break;
+                }
+                keyBuf[kLen++] = *p++;
+            }
+            keyBuf[kLen] = '\0';
+
+            char valBuf[256];
+            int vLen = 0;
+            while (*u && *u != '/' && vLen < 255) {
+                valBuf[vLen++] = *u++;
+            }
+            valBuf[vLen] = '\0';
+
+            if (isNumericOnly && vLen > 0) {
+                for (int n = 0; n < vLen; n++) {
+                    if (!isdigit((unsigned char)valBuf[n])) return false;
+                }
+            }
+
+            if (paramsDict && vLen > 0) {
+                dictSet(paramsDict, OBJ_VAL(copyString(keyBuf, kLen)),
+                        OBJ_VAL(copyString(valBuf, vLen)));
+            }
+        } else {
+            if (*p != *u) return false;
+            p++;
+            u++;
+        }
+    }
+
+    while (*p == '/') p++;
+    while (*u == '/') u++;
+
+    if (*p == ':') {
+        const char* checkOpt = strchr(p, '?');
+        if (checkOpt) return true;
+    }
+
+    if (*p == '*' && *(p + 1) == '\0') return true;
+
+    return (*p == '\0' && *u == '\0');
+}
 
 static AsyncWebApp g_defaultApp = {"RudyAsyncApp", "/", {{0}}, 0, 8000};
 

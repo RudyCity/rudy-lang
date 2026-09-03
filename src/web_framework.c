@@ -26,103 +26,6 @@ void freeWebFramework(void) {
 }
 
 // -----------------------------------------------------------------------------
-// Routing & String Utilities
-// -----------------------------------------------------------------------------
-
-static bool equalIgnoreCase(const char* a, const char* b) {
-    if (!a || !b) return false;
-    while (*a && *b) {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
-        a++;
-        b++;
-    }
-    return *a == *b;
-}
-
-static bool matchRoute(const char* pattern, const char* path, ObjDict* paramsDict) {
-    if (!pattern || !path) return false;
-    if (strcmp(pattern, "*") == 0 || strcmp(pattern, "/*") == 0) return true;
-    if (strcmp(pattern, path) == 0) return true;
-
-    const char* p = pattern;
-    const char* u = path;
-
-    while (*p && *u) {
-        if (*p == '/' && *u == '/') {
-            p++;
-            u++;
-            continue;
-        }
-
-        if (*p == '*') {
-            if (paramsDict) {
-                dictSet(paramsDict, OBJ_VAL(copyString("wildcard", 8)),
-                        OBJ_VAL(copyString(u, (int)strlen(u))));
-            }
-            return true;
-        }
-
-        if (*p == ':') {
-            p++;
-            char keyBuf[64];
-            int kLen = 0;
-            bool isNumericOnly = false;
-
-            while (*p && *p != '/' && kLen < 63) {
-                if (*p == '?') {
-                    p++;
-                    break;
-                }
-                if (*p == '{' || *p == ':') {
-                    while (*p && *p != '/' && *p != '}') {
-                        if (*p == 'd' || *p == 'i') isNumericOnly = true;
-                        p++;
-                    }
-                    if (*p == '}') p++;
-                    break;
-                }
-                keyBuf[kLen++] = *p++;
-            }
-            keyBuf[kLen] = '\0';
-
-            char valBuf[256];
-            int vLen = 0;
-            while (*u && *u != '/' && vLen < 255) {
-                valBuf[vLen++] = *u++;
-            }
-            valBuf[vLen] = '\0';
-
-            if (isNumericOnly && vLen > 0) {
-                for (int n = 0; n < vLen; n++) {
-                    if (!isdigit((unsigned char)valBuf[n])) return false;
-                }
-            }
-
-            if (paramsDict && vLen > 0) {
-                dictSet(paramsDict, OBJ_VAL(copyString(keyBuf, kLen)),
-                        OBJ_VAL(copyString(valBuf, vLen)));
-            }
-        } else {
-            if (*p != *u) return false;
-            p++;
-            u++;
-        }
-    }
-
-    while (*p == '/') p++;
-    while (*u == '/') u++;
-
-    if (*p == ':') {
-        const char* checkOpt = strchr(p, '?');
-        if (checkOpt) return true;
-    }
-
-    if (*p == '*' && *(p + 1) == '\0') return true;
-
-    return (*p == '\0' && *u == '\0');
-}
-
-// -----------------------------------------------------------------------------
 // WebApp Route Registration Helper
 // -----------------------------------------------------------------------------
 
@@ -140,6 +43,18 @@ static void appAddRoute(ObjDict* app, const char* method, const char* pattern, V
     dictSet(entry, OBJ_VAL(copyString("handler", 7)), handler);
     listAppend(rList, OBJ_VAL(entry));
     pop();
+
+    if (pattern && !strchr(pattern, ':') && !strchr(pattern, '*') && !strchr(pattern, '?')) {
+        Value staticRoutesVal;
+        if (!dictGetByCString(app, "_static_routes", &staticRoutesVal) || !IS_DICT(staticRoutesVal)) {
+            staticRoutesVal = OBJ_VAL(newDict());
+            dictSet(app, OBJ_VAL(copyString("_static_routes", 14)), staticRoutesVal);
+        }
+        ObjDict* staticDict = AS_DICT(staticRoutesVal);
+        char fastKey[300];
+        snprintf(fastKey, sizeof(fastKey), "%s %s", method ? method : "GET", pattern);
+        dictSet(staticDict, OBJ_VAL(copyString(fastKey, (int)strlen(fastKey))), handler);
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -419,7 +334,35 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     Value finalResponse = NONE_VAL;
     bool routeMatched = false;
 
-    if (dictGetByCString(app, "routes", &routesVal) && IS_LIST(routesVal)) {
+    // Fast-path O(1) static route resolution
+    Value staticRoutesVal;
+    if (dictGetByCString(app, "_static_routes", &staticRoutesVal) && IS_DICT(staticRoutesVal)) {
+        ObjDict* srd = AS_DICT(staticRoutesVal);
+        char fastKey[300];
+        snprintf(fastKey, sizeof(fastKey), "%s %s", method, pathBuf);
+        Value fastHandler;
+        if (dictGetByCString(srd, fastKey, &fastHandler)) {
+            routeMatched = true;
+            Value cVal = OBJ_VAL(cDict);
+            finalResponse = callRudyFunction(fastHandler, 1, &cVal);
+        } else {
+            snprintf(fastKey, sizeof(fastKey), "ALL %s", pathBuf);
+            if (dictGetByCString(srd, fastKey, &fastHandler)) {
+                routeMatched = true;
+                Value cVal = OBJ_VAL(cDict);
+                finalResponse = callRudyFunction(fastHandler, 1, &cVal);
+            } else if (strcmp(method, "HEAD") == 0) {
+                snprintf(fastKey, sizeof(fastKey), "GET %s", pathBuf);
+                if (dictGetByCString(srd, fastKey, &fastHandler)) {
+                    routeMatched = true;
+                    Value cVal = OBJ_VAL(cDict);
+                    finalResponse = callRudyFunction(fastHandler, 1, &cVal);
+                }
+            }
+        }
+    }
+
+    if (!routeMatched && dictGetByCString(app, "routes", &routesVal) && IS_LIST(routesVal)) {
         ObjList* rList = AS_LIST(routesVal);
         for (int i = 0; i < rList->items.count; i++) {
             Value rItem = rList->items.values[i];

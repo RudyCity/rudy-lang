@@ -59,13 +59,37 @@ static void ensureInferenceLock(void) {
 }
 #define INFERENCE_LOCK()   EnterCriticalSection(&s_inferenceLock)
 #define INFERENCE_UNLOCK() LeaveCriticalSection(&s_inferenceLock)
+
+static CRITICAL_SECTION s_cacheLock;
+static LONG s_cacheLockInit = 0;
+static void ensureCacheLock(void) {
+    if (InterlockedCompareExchange(&s_cacheLockInit, 1, 0) == 0) InitializeCriticalSection(&s_cacheLock);
+}
+#define CACHE_LOCK()   EnterCriticalSection(&s_cacheLock)
+#define CACHE_UNLOCK() LeaveCriticalSection(&s_cacheLock)
 #else
 #include <pthread.h>
 static pthread_mutex_t s_inferenceLock = PTHREAD_MUTEX_INITIALIZER;
 static void ensureInferenceLock(void) {}
 #define INFERENCE_LOCK()   pthread_mutex_lock(&s_inferenceLock)
 #define INFERENCE_UNLOCK() pthread_mutex_unlock(&s_inferenceLock)
+
+static pthread_mutex_t s_cacheLock = PTHREAD_MUTEX_INITIALIZER;
+static void ensureCacheLock(void) {}
+#define CACHE_LOCK()   pthread_mutex_lock(&s_cacheLock)
+#define CACHE_UNLOCK() pthread_mutex_unlock(&s_cacheLock)
 #endif
+
+typedef struct {
+    char path[256];
+    char* data;
+    size_t size;
+    char contentType[64];
+} StaticCacheItem;
+
+#define STATIC_CACHE_CAP 16
+static StaticCacheItem s_fileCache[STATIC_CACHE_CAP];
+static int s_fileCacheCount = 0;
 
 static void handleClientWorker(ClientWorker* w) {
     w->buf[w->bytesRead] = '\0';
@@ -80,7 +104,13 @@ static void handleClientWorker(ClientWorker* w) {
             bodyStart = strstr(w->buf, "\n\n");
             if (bodyStart) headerLen = (int)(bodyStart + 2 - w->buf);
         }
-        if (headerLen > 0) {
+        if (headerLen > 0 && expectedLen > 0) {
+            int needed = headerLen + expectedLen + 1;
+            if (needed > 262143) needed = 262143;
+            if (needed > 16384) {
+                char* grown = (char*)realloc(w->buf, needed + 1);
+                if (grown) w->buf = grown;
+            }
             int currentBodyLen = w->bytesRead - headerLen;
             while (currentBodyLen < expectedLen && w->bytesRead < 262143) {
                 int more = recv(w->sock, w->buf + w->bytesRead, 262143 - w->bytesRead, 0);
@@ -94,19 +124,14 @@ static void handleClientWorker(ClientWorker* w) {
     HttpRequest* req = (HttpRequest*)malloc(sizeof(HttpRequest));
     if (req) {
         parseHttpRequest(w->buf, req);
-        /* Serialize inference — only one thread at a time calls llama_decode */
-        ensureInferenceLock();
-        INFERENCE_LOCK();
+        /* Process client request; dynamic handlers synchronize VM internally */
         processClientRequest(w->sock, req);
-        INFERENCE_UNLOCK();
         free(req);
     }
     free(w->buf);
 #ifdef _WIN32
-    Sleep(15);
     shutdown(w->sock, SD_SEND);
 #else
-    usleep(15000);
     shutdown(w->sock, SHUT_WR);
 #endif
     CLOSE_SOCKET(w->sock);
@@ -143,6 +168,16 @@ void initHttpServerSubsystem(void) {
 
 void freeHttpServerSubsystem(void) {
     if (!httpServerInitialized) return;
+    ensureCacheLock();
+    CACHE_LOCK();
+    for (int i = 0; i < s_fileCacheCount; i++) {
+        if (s_fileCache[i].data) {
+            free(s_fileCache[i].data);
+            s_fileCache[i].data = NULL;
+        }
+    }
+    s_fileCacheCount = 0;
+    CACHE_UNLOCK();
 #ifdef _WIN32
     WSACleanup();
 #endif
@@ -319,6 +354,18 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
     const char* sub = (relPath[0] == '/') ? (relPath + 1) : relPath;
     if (sub[0] == '\0') sub = "index.html";
 
+    // 1. Check in-memory static cache
+    ensureCacheLock();
+    CACHE_LOCK();
+    for (int i = 0; i < s_fileCacheCount; i++) {
+        if (strcmp(s_fileCache[i].path, sub) == 0) {
+            sendHttpResponse(clientSock, 200, "OK", s_fileCache[i].contentType, s_fileCache[i].data);
+            CACHE_UNLOCK();
+            return true;
+        }
+    }
+    CACHE_UNLOCK();
+
     for (int i = 0; searchDirs[i] != NULL; i++) {
         snprintf(filePath, sizeof(filePath), "%s/%s", searchDirs[i], sub);
         FILE* f = fopen(filePath, "rb");
@@ -332,7 +379,28 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
                     size_t readBytes = fread(data, 1, sz, f);
                     data[readBytes] = '\0';
                     fclose(f);
-                    sendHttpResponse(clientSock, 200, "OK", guessContentType(filePath), data);
+                    const char* ct = guessContentType(filePath);
+                    sendHttpResponse(clientSock, 200, "OK", ct, data);
+
+                    // Cache files <= 1MB
+                    if (sz <= 1024 * 1024) {
+                        ensureCacheLock();
+                        CACHE_LOCK();
+                        if (s_fileCacheCount < STATIC_CACHE_CAP) {
+                            strncpy(s_fileCache[s_fileCacheCount].path, sub, sizeof(s_fileCache[0].path) - 1);
+                            s_fileCache[s_fileCacheCount].path[sizeof(s_fileCache[0].path) - 1] = '\0';
+                            strncpy(s_fileCache[s_fileCacheCount].contentType, ct, sizeof(s_fileCache[0].contentType) - 1);
+                            s_fileCache[s_fileCacheCount].contentType[sizeof(s_fileCache[0].contentType) - 1] = '\0';
+                            s_fileCache[s_fileCacheCount].data = (char*)malloc(sz + 1);
+                            if (s_fileCache[s_fileCacheCount].data) {
+                                memcpy(s_fileCache[s_fileCacheCount].data, data, sz + 1);
+                                s_fileCache[s_fileCacheCount].size = sz;
+                                s_fileCacheCount++;
+                            }
+                        }
+                        CACHE_UNLOCK();
+                    }
+
                     free(data);
                     return true;
                 }
@@ -384,6 +452,8 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
                 return;
             } else if (IS_CLOSURE(handler) || IS_NATIVE(handler)) {
+                ensureInferenceLock();
+                INFERENCE_LOCK();
                 push(handler);
                 ObjDict* reqDict = newDict();
                 push(OBJ_VAL(reqDict));
@@ -410,6 +480,7 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                                     ? "application/json"
                                     : "text/html; charset=utf-8";
                                 sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
+                                INFERENCE_UNLOCK();
                                 return;
                             }
                         }
@@ -428,9 +499,11 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                             ? "application/json"
                             : "text/html; charset=utf-8";
                         sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
+                        INFERENCE_UNLOCK();
                         return;
                     }
                 }
+                INFERENCE_UNLOCK();
             }
         }
     }
@@ -516,10 +589,14 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
 #endif
         }
 
-        /* Read initial data from socket */
-        char* buf = (char*)malloc(262144);
+        int noDelay = 1;
+        setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY, (const char*)&noDelay, sizeof(noDelay));
+
+        /* Read initial data from socket with compact 16KB buffer */
+        int initialCap = 16384;
+        char* buf = (char*)malloc(initialCap);
         if (!buf) { CLOSE_SOCKET(clientSock); continue; }
-        int bytesRead = recv(clientSock, buf, 262143, 0);
+        int bytesRead = recv(clientSock, buf, initialCap - 1, 0);
         if (bytesRead <= 0) { free(buf); CLOSE_SOCKET(clientSock); continue; }
 
         /* Build worker and spawn thread — accept loop returns immediately */
