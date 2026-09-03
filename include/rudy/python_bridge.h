@@ -11,6 +11,7 @@ Value pythonEvalNative(int argCount, Value* args);
 Value pythonExecNative(int argCount, Value* args);
 Value pythonImportModuleNative(int argCount, Value* args);
 Value pythonCallNative(int argCount, Value* args);
+Value pythonCallMethodNative(int argCount, Value* args);
 Value pythonGetAttrNative(int argCount, Value* args);
 Value pythonSetAttrNative(int argCount, Value* args);
 Value pythonRuntimeNative(int argCount, Value* args);

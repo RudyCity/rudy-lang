@@ -1,0 +1,52 @@
+# Test Real CPython Dynamic Bridge in Rudy
+import py
+
+print("--- Python Dynamic Bridge Info ---")
+print("Python Available :", py.is_available())
+print("Python Version   :", py.version())
+
+rt_info = py.runtime()
+print("Runtime Type     :", rt_info["type"])
+print("DLL Path         :", rt_info["dll_path"])
+print("Python Home      :", rt_info["python_home"])
+
+# 1. Standard library: math
+print("\n--- Testing Standard Library: math ---")
+math = py.import_module("math")
+print("Math imported    :", math["installed"])
+sqrt_res = py.call_method(math, "sqrt", 256)
+print("math.sqrt(256)   :", sqrt_res)
+pi_val = py.get_attr(math, "pi")
+print("math.pi          :", pi_val)
+
+# 2. Python eval & exec
+print("\n--- Testing py.eval & py.exec ---")
+eval_res = py.eval("[x * 2 for x in range(5)]")
+print("List comprehension :", eval_res)
+
+py.exec("def greet(name): return 'Hello from CPython, ' + name + '!'")
+greet_res = py.call("greet", "Rudy Developer")
+print("Function call result:", greet_res)
+
+# 3. Third-party package: numpy
+print("\n--- Testing Real Third-Party Package: numpy ---")
+np = py.import_module("numpy")
+print("NumPy imported   :", np["installed"])
+if np["installed"]:
+    arr = py.call_method(np, "array", [10, 20, 30, 40])
+    print("NumPy array      :", arr["__repr__"])
+    arr_sum = py.call_method(np, "sum", arr)
+    print("NumPy sum        :", arr_sum)
+
+# 4. Third-party package: requests
+print("\n--- Testing Real Third-Party Package: requests ---")
+requests = py.import_module("requests")
+print("Requests imported:", requests["installed"])
+if requests["installed"]:
+    if "version" in requests:
+        print("Requests Version :", requests["version"])
+    resp = py.call_method(requests, "get", "https://httpbin.org/get")
+    status = py.get_attr(resp, "status_code")
+    print("GET status code  :", status)
+
+print("\n--- All Python Bridge Tests Completed! ---")

@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.83.0
+## 🚀 Key Features of Rudy v7.84.0
 
 ### 0. Complete Python Syntax Parity Suite (v7.78.0)
 Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:

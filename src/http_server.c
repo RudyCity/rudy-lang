@@ -418,7 +418,7 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                         vm.frameCount--;
                     }
                 } else {
-                    NativeFn native = AS_NATIVE(handler);
+                    NativeFn native = AS_NATIVE(handler)->function;
                     Value res = native(1, &vm.stackTop[-1]);
                     pop(); // reqDict
                     pop(); // handler
