@@ -5,6 +5,14 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.92.1] - 2026-09-04
+
+### Fixed
+- **Function Local Scope Isolation & Module Global Shadowing (`src/compiler_decl.c`)**:
+  - Fixed compiler bug in `preScanFunctionLocals` where keyword arguments in function calls (e.g. `open(mode='w')`, `helper(config=config)`) were erroneously parsed as local variable declarations, rebinding module-level variables as local variables initialized to `None` in the function's call frame.
+  - Added parentheses, bracket, and brace depth tracking (`parenDepth`) during local prescan to ignore identifier-equal pairs within calls and complex expressions.
+  - Fixed nested function and class scope tracking: properly isolated inner `def` and `class` blocks so their parameters and local assignments do not leak into or shadow enclosing function frames.
+
 ## [7.92.0] - 2026-09-04
 
 ### Added

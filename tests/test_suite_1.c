@@ -883,7 +883,21 @@ void testChainedComparisons(void) {
         "# 6. Membership and identity chaining\n"
         "if not (1 < 2 in [2, 3]): raise 'FAIL: 1 < 2 in [2, 3]'\n"
         "if (1 < 2 in [3, 4]): raise 'FAIL: 1 < 2 in [3, 4]'\n"
-        "print('Chained comparisons verified successfully!')\n";
+        "\n"
+        "# 7. Scope isolation (kwargs and nested functions do not shadow module globals)\n"
+        "global_mod_cfg = {'env': 'prod'}\n"
+        "global_mod_log = 'MAIN_LOG'\n"
+        "def helper_kw(global_mod_cfg=None):\n"
+        "    return global_mod_cfg\n"
+        "def test_scope_isolation():\n"
+        "    def inner_nested():\n"
+        "        global_mod_log = 'INNER'\n"
+        "        return global_mod_log\n"
+        "    res_kw = helper_kw(global_mod_cfg=global_mod_cfg)\n"
+        "    if global_mod_cfg is None or global_mod_cfg.get('env') != 'prod': raise 'FAIL: kwarg shadowed global cfg'\n"
+        "    if global_mod_log != 'MAIN_LOG': raise 'FAIL: nested def shadowed global log'\n"
+        "test_scope_isolation()\n"
+        "print('Chained comparisons and scope isolation verified successfully!')\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

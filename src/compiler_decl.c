@@ -46,7 +46,9 @@ static void preScanFunctionLocals(void) {
     int explicitGlobalCount = 0;
 
     int indentDepth = 0;
-    int nestedFuncIndent = 0;
+    int nestedScopeDepth = 0;
+    bool pendingNestedScope = false;
+    int parenDepth = 0;
     bool isSingleLine = (parser.current.type != TOKEN_NEWLINE);
 
     Token stmtLhsTokens[64];
@@ -64,23 +66,34 @@ static void preScanFunctionLocals(void) {
         } else {
             if (curr.type == TOKEN_INDENT) {
                 indentDepth++;
+                if (pendingNestedScope) {
+                    nestedScopeDepth++;
+                    pendingNestedScope = false;
+                }
             } else if (curr.type == TOKEN_DEDENT) {
+                if (nestedScopeDepth > 0) {
+                    nestedScopeDepth--;
+                }
+                pendingNestedScope = false;
                 indentDepth--;
                 if (indentDepth <= 0) break;
             }
         }
 
-        if (nestedFuncIndent > 0 && indentDepth < nestedFuncIndent) {
-            nestedFuncIndent = 0;
+        // Track parentheses, brackets, and braces to ignore keyword arguments in calls
+        if (curr.type == TOKEN_LPAREN || curr.type == TOKEN_LBRACKET || curr.type == TOKEN_LBRACE) {
+            parenDepth++;
+        } else if (curr.type == TOKEN_RPAREN || curr.type == TOKEN_RBRACKET || curr.type == TOKEN_RBRACE) {
+            if (parenDepth > 0) parenDepth--;
         }
 
         if (curr.type == TOKEN_DEF || curr.type == TOKEN_CLASS) {
-            if (nestedFuncIndent == 0) {
-                nestedFuncIndent = indentDepth + 1;
-            }
+            pendingNestedScope = true;
         }
 
-        if (nestedFuncIndent == 0 && curr.type == TOKEN_GLOBAL) {
+        bool inOuterFunction = (nestedScopeDepth == 0 && !pendingNestedScope);
+
+        if (inOuterFunction && curr.type == TOKEN_GLOBAL) {
             for (;;) {
                 curr = scanToken();
                 if (curr.type == TOKEN_IDENTIFIER) {
@@ -93,11 +106,10 @@ static void preScanFunctionLocals(void) {
             }
         }
 
-        if (curr.type == TOKEN_NEWLINE || curr.type == TOKEN_INDENT ||
-            curr.type == TOKEN_DEDENT || curr.type == TOKEN_SEMICOLON) {
+        if (curr.type == TOKEN_NEWLINE || curr.type == TOKEN_SEMICOLON) {
             stmtLhsCount = 0;
-        } else if (nestedFuncIndent == 0 && (curr.type == TOKEN_EQUAL || curr.type == TOKEN_WALRUS)) {
-            // Check collected statement LHS tokens
+        } else if (inOuterFunction && parenDepth == 0 && (curr.type == TOKEN_EQUAL || curr.type == TOKEN_WALRUS)) {
+            // Check collected statement LHS tokens at top statement level
             int callIndexDepth = 0;
             for (int k = 0; k < stmtLhsCount; k++) {
                 if ((stmtLhsTokens[k].type == TOKEN_LPAREN || stmtLhsTokens[k].type == TOKEN_LBRACKET) &&
@@ -117,11 +129,6 @@ static void preScanFunctionLocals(void) {
                                           explicitGlobals, explicitGlobalCount);
                     }
                 }
-            }
-            if (prev.type == TOKEN_IDENTIFIER && prev2.type != TOKEN_DOT &&
-                prev2.type != TOKEN_DEF && prev2.type != TOKEN_CLASS) {
-                addLocalCandidate(&prev, candidateNames, &candidateCount,
-                                  explicitGlobals, explicitGlobalCount);
             }
             stmtLhsCount = 0;
         } else {
