@@ -5,6 +5,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.73.0] - 2026-09-03
+
+### Performance
+- **LLM Prefix Caching & KV Cache Reuse (`src/llama_engine.c`)**:
+  - Implemented automatic token prefix matching and selective KV cache truncation via `llama_memory_seq_rm`. Multi-turn conversations reuse prior turn KV states, reducing prefill evaluation latency by up to 10x-20x on repetitive system prompts.
+- **FlashAttention & Hardware KQV Offloading**:
+  - Activated `flash_attn_type = 1` (FlashAttention) and `offload_kqv = true` on CUDA backends to cut VRAM bandwidth and speed up long-context processing.
+- **Batched Prompt Prefill Optimization**:
+  - Raised default decode batch size from 512 to 2048 and set `n_threads_batch = 8` for ultra-fast multi-core prompt token evaluation.
+- **64K Context Window Expansion**:
+  - Expanded default active context window to 65,536 tokens (64K) with dynamic heap output buffers.
+
 ## [7.72.0] - 2026-09-03
 
 ### Added

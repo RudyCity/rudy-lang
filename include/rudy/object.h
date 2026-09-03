@@ -520,6 +520,9 @@ typedef struct ObjLlamaContext {
     int totalTokensGenerated;
     double lastEvalLatencyMs;
     double lastSampleLatencyMs;
+    int32_t* prevPromptTokens;
+    int nPrevPrompt;
+    int prevPromptCap;
 } ObjLlamaContext;
 
 #define IS_ACTOR(value)            isObjType(value, OBJ_ACTOR)

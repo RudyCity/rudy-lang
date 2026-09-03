@@ -136,6 +136,7 @@ typedef int32_t (*pfn_llama_decode)(struct llama_context* ctx, struct llama_batc
 typedef bool (*pfn_llama_vocab_is_eog)(const struct llama_vocab* vocab, llama_token token);
 typedef llama_memory_t (*pfn_llama_get_memory)(const struct llama_context* ctx);
 typedef void (*pfn_llama_memory_clear)(llama_memory_t mem, bool data);
+typedef bool (*pfn_llama_memory_seq_rm)(llama_memory_t mem, llama_seq_id seq_id, llama_pos p0, llama_pos p1);
 typedef void (*pfn_llama_log_set)(void* callback, void* user_data);
 
 static bool s_llamaChecked = false;
@@ -174,6 +175,7 @@ static pfn_llama_decode s_fn_decode = NULL;
 static pfn_llama_vocab_is_eog s_fn_vocab_is_eog = NULL;
 static pfn_llama_get_memory s_fn_get_memory = NULL;
 static pfn_llama_memory_clear s_fn_memory_clear = NULL;
+static pfn_llama_memory_seq_rm s_fn_memory_seq_rm = NULL;
 static pfn_llama_log_set s_fn_log_set = NULL;
 
 static void initLlamaDriver(void) {
@@ -257,6 +259,7 @@ static void initLlamaDriver(void) {
         s_fn_vocab_is_eog = (pfn_llama_vocab_is_eog)GET_SYM(s_llamaDll, "llama_vocab_is_eog");
         s_fn_get_memory = (pfn_llama_get_memory)GET_SYM(s_llamaDll, "llama_get_memory");
         s_fn_memory_clear = (pfn_llama_memory_clear)GET_SYM(s_llamaDll, "llama_memory_clear");
+        s_fn_memory_seq_rm = (pfn_llama_memory_seq_rm)GET_SYM(s_llamaDll, "llama_memory_seq_rm");
         s_fn_log_set = (pfn_llama_log_set)GET_SYM(s_llamaDll, "llama_log_set");
 
         // Step 4: Suppress llama.cpp's "CUDA Graph id N reused" / "warmup"
@@ -338,6 +341,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
     if (s_llamaDllLoaded && s_fn_model_load_from_file && s_fn_model_default_params) {
         struct llama_model_params mparams = s_fn_model_default_params();
         mparams.n_gpu_layers = nGpuLayers;
+        mparams.check_tensors = false;
         model->nativeModel = s_fn_model_load_from_file(path, mparams);
         if (!model->nativeModel) {
             fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", path);
@@ -406,18 +410,23 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
     ctx->totalTokensGenerated = 0;
     ctx->lastEvalLatencyMs = 0.0;
     ctx->lastSampleLatencyMs = 0.0;
+    ctx->prevPromptTokens = NULL;
+    ctx->nPrevPrompt = 0;
+    ctx->prevPromptCap = 0;
 
     if (model->nativeModel && s_llamaDllLoaded && s_fn_init_from_model && s_fn_context_default_params) {
         struct llama_context_params cparams = s_fn_context_default_params();
         cparams.n_ctx = (uint32_t)ctx->nCtx;
-        cparams.n_batch = (uint32_t)ctx->nBatch;
+        cparams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 2048;
+        cparams.n_ubatch = 512;
         cparams.n_threads = ctx->nThreads;
-        // Step 2: also pin n_threads to a sensible default so the batch
-        // dispatcher doesn't pay scheduling overhead with too many workers
-        // on small laptops. Cap at 8 to avoid saturating the CPU.
         if (cparams.n_threads == 0 || cparams.n_threads > 8) {
             cparams.n_threads = (uint32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
         }
+        cparams.n_threads_batch = 8;
+        cparams.offload_kqv = true;
+        cparams.op_offload = true;
+        cparams.flash_attn_type = 1;
         ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
 
         // Step 5: replace the default greedy sampler with a proper
@@ -464,6 +473,10 @@ void freeLlamaContext(ObjLlamaContext* ctx) {
         if (ctx->nativeContext && s_fn_free) {
             s_fn_free(ctx->nativeContext);
             ctx->nativeContext = NULL;
+        }
+        if (ctx->prevPromptTokens) {
+            free(ctx->prevPromptTokens);
+            ctx->prevPromptTokens = NULL;
         }
         ctx->isClosed = true;
     }
@@ -572,25 +585,32 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
     if (ctx->nativeContext && ctx->model && ctx->model->nativeVocab &&
         s_fn_tokenize && s_fn_decode && s_fn_sampler_sample && s_fn_token_to_piece && s_fn_batch_get_one) {
 
-        // Step 3: KV cache clear is driven by a small per-context flag
-        // stored in `nBatch < 0` (legacy) — we keep clearing per call so
-        // each generate() is independent. The user can call ctx.reset()
-        // to force a clear, and future multi-turn support will toggle this
-        // via a new ctx._keepKV attribute.
-        if (s_fn_get_memory && s_fn_memory_clear) {
-            llama_memory_t mem = s_fn_get_memory(ctx->nativeContext);
-            if (mem) s_fn_memory_clear(mem, false);
-        }
-
+        llama_memory_t mem = (s_fn_get_memory) ? s_fn_get_memory(ctx->nativeContext) : NULL;
 
         int maxPromptTokens = wrappedLen + 128;
         int32_t* promptTokens = (int32_t*)malloc(sizeof(int32_t) * maxPromptTokens);
         if (promptTokens) {
             int nPrompt = s_fn_tokenize(ctx->model->nativeVocab, wrapped, wrappedLen, promptTokens, maxPromptTokens, true, true);
             if (nPrompt > 0) {
-                int batchSize = ctx->nBatch > 0 ? ctx->nBatch : 512;
+                // Prefix Caching: reuse already evaluated prompt tokens in KV cache
+                int nMatch = 0;
+                if (mem && s_fn_memory_seq_rm && ctx->nPrevPrompt > 0 && ctx->prevPromptTokens != NULL) {
+                    int minCount = nPrompt < ctx->nPrevPrompt ? nPrompt : ctx->nPrevPrompt;
+                    while (nMatch < minCount && promptTokens[nMatch] == ctx->prevPromptTokens[nMatch]) {
+                        nMatch++;
+                    }
+                    if (nMatch > 0) {
+                        s_fn_memory_seq_rm(mem, -1, (llama_pos)nMatch, -1);
+                    } else if (s_fn_memory_clear) {
+                        s_fn_memory_clear(mem, false);
+                    }
+                } else if (mem && s_fn_memory_clear) {
+                    s_fn_memory_clear(mem, false);
+                }
+
+                int batchSize = ctx->nBatch > 0 ? ctx->nBatch : 2048;
                 bool decodeOk = true;
-                for (int p = 0; p < nPrompt; p += batchSize) {
+                for (int p = nMatch; p < nPrompt; p += batchSize) {
                     int curBatch = nPrompt - p;
                     if (curBatch > batchSize) curBatch = batchSize;
                     llama_batch batch = s_fn_batch_get_one(promptTokens + p, curBatch);
@@ -630,6 +650,21 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                             break;
                         }
                     }
+
+                    // Save promptTokens into prefix cache for future multi-turn requests
+                    if (nPrompt > ctx->prevPromptCap) {
+                        int newCap = nPrompt + 2048;
+                        int32_t* newBuf = (int32_t*)realloc(ctx->prevPromptTokens, sizeof(int32_t) * newCap);
+                        if (newBuf) {
+                            ctx->prevPromptTokens = newBuf;
+                            ctx->prevPromptCap = newCap;
+                        }
+                    }
+                    if (ctx->prevPromptTokens && nPrompt <= ctx->prevPromptCap) {
+                        memcpy(ctx->prevPromptTokens, promptTokens, sizeof(int32_t) * nPrompt);
+                        ctx->nPrevPrompt = nPrompt;
+                    }
+
                     free(promptTokens);
                     if (outOffset > 0 && outputBuf) {
                         clock_t end = clock();
@@ -724,6 +759,11 @@ Value llamaContextStats(ObjLlamaContext* ctx) {
 }
 
 Value llamaContextClearKV(ObjLlamaContext* ctx) {
+    if (ctx->nativeContext && s_fn_get_memory && s_fn_memory_clear) {
+        llama_memory_t mem = s_fn_get_memory(ctx->nativeContext);
+        if (mem) s_fn_memory_clear(mem, true);
+    }
+    ctx->nPrevPrompt = 0;
     ctx->totalTokensGenerated = 0;
     return BOOL_VAL(true);
 }
