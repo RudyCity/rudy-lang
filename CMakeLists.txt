@@ -172,6 +172,7 @@ set(RUDY_CORE_SOURCES
     src/hot_reload.c
     src/lua_bridge.c
     src/python_bridge.c
+    src/python_bridge_ops.c
     src/rust_bridge.c
     src/zig_bridge.c
     src/ruby_bridge.c

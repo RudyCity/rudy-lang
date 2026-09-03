@@ -15,5 +15,9 @@ Value pythonCallMethodNative(int argCount, Value* args);
 Value pythonGetAttrNative(int argCount, Value* args);
 Value pythonSetAttrNative(int argCount, Value* args);
 Value pythonRuntimeNative(int argCount, Value* args);
+Value pythonToTensorNative(int argCount, Value* args);
+Value pythonFromTensorNative(int argCount, Value* args);
+Value pythonReleaseHandleNative(int argCount, Value* args);
+Value pythonGcCollectNative(int argCount, Value* args);
 
 #endif // RUDY_PYTHON_BRIDGE_H

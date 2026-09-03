@@ -37,8 +37,23 @@ if np["installed"]:
     print("NumPy array      :", arr["__repr__"])
     arr_sum = py.call_method(np, "sum", arr)
     print("NumPy sum        :", arr_sum)
+    print("NumPy sum + 50   :", arr_sum + 50)
 
-# 4. Third-party package: requests
+    # 4. Rudy Tensor <-> NumPy Array Conversion
+    print("\n--- Testing Bi-directional Tensor Bridge ---")
+    t = py.to_tensor(arr)
+    print("Rudy Tensor from NumPy :", t)
+    np_back = py.from_tensor(t)
+    print("NumPy from Rudy Tensor :", np_back["__repr__"])
+
+    # 5. Memory Management & Cache
+    print("\n--- Testing Memory Optimization & Cache ---")
+    released = py.release(arr)
+    print("Handle Released  :", released)
+    collected = py.gc_collect()
+    print("CPython GC Count :", collected)
+
+# 6. Third-party package: requests
 print("\n--- Testing Real Third-Party Package: requests ---")
 requests = py.import_module("requests")
 print("Requests imported:", requests["installed"])

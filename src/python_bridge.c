@@ -1,152 +1,17 @@
-#include "rudy/python_bridge.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
-
+#include "rudy/python_bridge_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <math.h>
 
-#ifdef _WIN32
-#include <windows.h>
-typedef HMODULE PyLibHandle;
-#define PY_LOAD_LIB(path) LoadLibraryA(path)
-#define PY_GET_SYM(lib, sym) GetProcAddress(lib, sym)
-#define PY_FREE_LIB(lib) FreeLibrary(lib)
-#define PY_POPEN _popen
-#define PY_PCLOSE _pclose
-#else
-#include <dlfcn.h>
-typedef void* PyLibHandle;
-#define PY_LOAD_LIB(path) dlopen(path, RTLD_NOW | RTLD_GLOBAL)
-#define PY_GET_SYM(lib, sym) dlsym(lib, sym)
-#define PY_FREE_LIB(lib) dlclose(lib)
-#define PY_POPEN popen
-#define PY_PCLOSE pclose
-#endif
-
-typedef void* PyObjectPtr;
-typedef intptr_t Py_ssize_t_shim;
-
-typedef void (*fn_Py_Initialize)(void);
-typedef int (*fn_Py_IsInitialized)(void);
-typedef void (*fn_Py_Finalize)(void);
-typedef void (*fn_Py_SetPythonHome)(const wchar_t*);
-typedef const char* (*fn_Py_GetVersion)(void);
-
-typedef int (*fn_PyRun_SimpleString)(const char*);
-typedef PyObjectPtr (*fn_PyImport_ImportModule)(const char*);
-typedef PyObjectPtr (*fn_PyImport_AddModule)(const char*);
-typedef PyObjectPtr (*fn_PyModule_GetDict)(PyObjectPtr);
-
-typedef PyObjectPtr (*fn_PyObject_GetAttrString)(PyObjectPtr, const char*);
-typedef int (*fn_PyObject_SetAttrString)(PyObjectPtr, const char*, PyObjectPtr);
-typedef int (*fn_PyObject_HasAttrString)(PyObjectPtr, const char*);
-typedef PyObjectPtr (*fn_PyObject_Call)(PyObjectPtr, PyObjectPtr, PyObjectPtr);
-typedef PyObjectPtr (*fn_PyObject_CallObject)(PyObjectPtr, PyObjectPtr);
-typedef int (*fn_PyCallable_Check)(PyObjectPtr);
-typedef PyObjectPtr (*fn_PyObject_Str)(PyObjectPtr);
-typedef int (*fn_PyObject_IsInstance)(PyObjectPtr, PyObjectPtr);
-
-typedef PyObjectPtr (*fn_PyLong_FromLongLong)(long long);
-typedef long long (*fn_PyLong_AsLongLong)(PyObjectPtr);
-typedef PyObjectPtr (*fn_PyFloat_FromDouble)(double);
-typedef double (*fn_PyFloat_AsDouble)(PyObjectPtr);
-typedef PyObjectPtr (*fn_PyUnicode_FromString)(const char*);
-typedef const char* (*fn_PyUnicode_AsUTF8)(PyObjectPtr);
-typedef PyObjectPtr (*fn_PyBool_FromLong)(long);
-
-typedef PyObjectPtr (*fn_PyList_New)(Py_ssize_t_shim);
-typedef int (*fn_PyList_Append)(PyObjectPtr, PyObjectPtr);
-typedef Py_ssize_t_shim (*fn_PyList_Size)(PyObjectPtr);
-typedef PyObjectPtr (*fn_PyList_GetItem)(PyObjectPtr, Py_ssize_t_shim);
-
-typedef PyObjectPtr (*fn_PyTuple_New)(Py_ssize_t_shim);
-typedef int (*fn_PyTuple_SetItem)(PyObjectPtr, Py_ssize_t_shim, PyObjectPtr);
-typedef Py_ssize_t_shim (*fn_PyTuple_Size)(PyObjectPtr);
-typedef PyObjectPtr (*fn_PyTuple_GetItem)(PyObjectPtr, Py_ssize_t_shim);
-
-typedef PyObjectPtr (*fn_PyDict_New)(void);
-typedef int (*fn_PyDict_SetItemString)(PyObjectPtr, const char*, PyObjectPtr);
-typedef PyObjectPtr (*fn_PyDict_GetItemString)(PyObjectPtr, const char*);
-typedef PyObjectPtr (*fn_PyDict_Keys)(PyObjectPtr);
-
-typedef PyObjectPtr (*fn_PyErr_Occurred)(void);
-typedef void (*fn_PyErr_Clear)(void);
-
-typedef void (*fn_Py_IncRef)(PyObjectPtr);
-typedef void (*fn_Py_DecRef)(PyObjectPtr);
-
-typedef struct {
-    PyLibHandle lib;
-    bool isLoaded;
-    bool isInitialized;
-    char versionStr[256];
-    char dllPath[512];
-    char pythonHome[512];
-
-    fn_Py_Initialize Py_Initialize;
-    fn_Py_IsInitialized Py_IsInitialized;
-    fn_Py_Finalize Py_Finalize;
-    fn_Py_SetPythonHome Py_SetPythonHome;
-    fn_Py_GetVersion Py_GetVersion;
-    fn_PyRun_SimpleString PyRun_SimpleString;
-    fn_PyImport_ImportModule PyImport_ImportModule;
-    fn_PyImport_AddModule PyImport_AddModule;
-    fn_PyModule_GetDict PyModule_GetDict;
-    fn_PyObject_GetAttrString PyObject_GetAttrString;
-    fn_PyObject_SetAttrString PyObject_SetAttrString;
-    fn_PyObject_HasAttrString PyObject_HasAttrString;
-    fn_PyObject_Call PyObject_Call;
-    fn_PyObject_CallObject PyObject_CallObject;
-    fn_PyCallable_Check PyCallable_Check;
-    fn_PyObject_Str PyObject_Str;
-    fn_PyObject_IsInstance PyObject_IsInstance;
-    fn_PyLong_FromLongLong PyLong_FromLongLong;
-    fn_PyLong_AsLongLong PyLong_AsLongLong;
-    fn_PyFloat_FromDouble PyFloat_FromDouble;
-    fn_PyFloat_AsDouble PyFloat_AsDouble;
-    fn_PyUnicode_FromString PyUnicode_FromString;
-    fn_PyUnicode_AsUTF8 PyUnicode_AsUTF8;
-    fn_PyBool_FromLong PyBool_FromLong;
-    fn_PyList_New PyList_New;
-    fn_PyList_Append PyList_Append;
-    fn_PyList_Size PyList_Size;
-    fn_PyList_GetItem PyList_GetItem;
-    fn_PyTuple_New PyTuple_New;
-    fn_PyTuple_SetItem PyTuple_SetItem;
-    fn_PyTuple_Size PyTuple_Size;
-    fn_PyTuple_GetItem PyTuple_GetItem;
-    fn_PyDict_New PyDict_New;
-    fn_PyDict_SetItemString PyDict_SetItemString;
-    fn_PyDict_GetItemString PyDict_GetItemString;
-    fn_PyDict_Keys PyDict_Keys;
-    fn_PyErr_Occurred PyErr_Occurred;
-    fn_PyErr_Clear PyErr_Clear;
-    fn_Py_IncRef Py_IncRef;
-    fn_Py_DecRef Py_DecRef;
-
-    PyObjectPtr pyNone;
-    PyObjectPtr pyBoolType;
-    PyObjectPtr pyIntType;
-    PyObjectPtr pyFloatType;
-    PyObjectPtr pyStrType;
-    PyObjectPtr pyListType;
-    PyObjectPtr pyTupleType;
-    PyObjectPtr pyDictType;
-} CPythonRuntime;
-
 static CPythonRuntime g_cpyRuntime = {0};
 static bool g_cpyAttempted = false;
 
-#define MAX_PY_HANDLES 1024
-static PyObjectPtr g_pyHandles[MAX_PY_HANDLES];
-static int g_pyHandleCount = 0;
+PyObjectPtr g_pyHandles[MAX_PY_HANDLES] = {0};
+int g_pyHandleCount = 0;
 
-static int registerPyHandle(CPythonRuntime* rt, PyObjectPtr obj) {
+int registerPyHandle(CPythonRuntime* rt, PyObjectPtr obj) {
     if (!obj) return -1;
     if (g_pyHandleCount < MAX_PY_HANDLES) {
         int id = g_pyHandleCount++;
@@ -157,7 +22,7 @@ static int registerPyHandle(CPythonRuntime* rt, PyObjectPtr obj) {
     return -1;
 }
 
-static PyObjectPtr getPyHandle(int id) {
+PyObjectPtr getPyHandle(int id) {
     if (id < 0 || id >= g_pyHandleCount) return NULL;
     return g_pyHandles[id];
 }
@@ -240,6 +105,12 @@ static bool bindAllSymbols(CPythonRuntime* rt) {
     BIND_OPT(PyObject_IsInstance);
     BIND_OPT(PyObject_HasAttrString);
     BIND_OPT(PyObject_Call);
+    BIND_OPT(PyNumber_Check);
+    BIND_OPT(PyNumber_Long);
+    BIND_OPT(PyNumber_Float);
+    BIND_OPT(PyUnicode_InternFromString);
+    BIND_OPT(PyGILState_Ensure);
+    BIND_OPT(PyGILState_Release);
 
     return true;
 }
@@ -410,7 +281,7 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
     // Priority 3: Fallback simulator (active if rt->isInitialized remains false)
 }
 
-static CPythonRuntime* getCPythonRuntime(void) {
+CPythonRuntime* getCPythonRuntime(void) {
     if (!g_cpyAttempted) {
         detectAndLoadCPython(&g_cpyRuntime);
     }
@@ -420,7 +291,7 @@ static CPythonRuntime* getCPythonRuntime(void) {
 // ---------------------------------------------------------------------------
 // Marshalling
 // ---------------------------------------------------------------------------
-static Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
+Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
     if (!obj || obj == rt->pyNone) return NONE_VAL;
 
     if (rt->pyBoolType && rt->PyObject_IsInstance && rt->PyObject_IsInstance(obj, rt->pyBoolType)) {
@@ -431,6 +302,28 @@ static Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
     }
     if (rt->pyFloatType && rt->PyObject_IsInstance && rt->PyObject_IsInstance(obj, rt->pyFloatType)) {
         return NUMBER_VAL(rt->PyFloat_AsDouble(obj));
+    }
+    if (rt->PyNumber_Check && rt->PyNumber_Check(obj)) {
+        if (rt->PyNumber_Long) {
+            PyObjectPtr l = rt->PyNumber_Long(obj);
+            if (l) {
+                long long val = rt->PyLong_AsLongLong ? rt->PyLong_AsLongLong(l) : 0;
+                bool ok = (!rt->PyErr_Occurred || !rt->PyErr_Occurred());
+                rt->Py_DecRef(l);
+                if (ok) return INT_VAL(val);
+                if (rt->PyErr_Clear) rt->PyErr_Clear();
+            }
+        }
+        if (rt->PyNumber_Float) {
+            PyObjectPtr f = rt->PyNumber_Float(obj);
+            if (f) {
+                double val = rt->PyFloat_AsDouble ? rt->PyFloat_AsDouble(f) : 0.0;
+                bool ok = (!rt->PyErr_Occurred || !rt->PyErr_Occurred());
+                rt->Py_DecRef(f);
+                if (ok) return NUMBER_VAL(val);
+                if (rt->PyErr_Clear) rt->PyErr_Clear();
+            }
+        }
     }
     if (rt->pyStrType && rt->PyObject_IsInstance && rt->PyObject_IsInstance(obj, rt->pyStrType)) {
         const char* s = rt->PyUnicode_AsUTF8(obj);
@@ -494,7 +387,7 @@ static Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
     return OBJ_VAL(dict);
 }
 
-static PyObjectPtr rudyValueToPyObject(CPythonRuntime* rt, Value val) {
+PyObjectPtr rudyValueToPyObject(CPythonRuntime* rt, Value val) {
     if (IS_NONE(val)) {
         if (rt->pyNone && rt->Py_IncRef) rt->Py_IncRef(rt->pyNone);
         return rt->pyNone;
@@ -656,6 +549,11 @@ Value pythonImportModuleNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     const char* modName = AS_CSTRING(args[0]);
+    Value cachedMod;
+    if (pyLookupModuleCache(modName, &cachedMod)) {
+        return cachedMod;
+    }
+
     CPythonRuntime* rt = getCPythonRuntime();
     if (!rt->isInitialized) {
         ObjDict* dict = newDict();
@@ -664,8 +562,10 @@ Value pythonImportModuleNative(int argCount, Value* args) {
         dictSet(dict, OBJ_VAL(copyString("__doc__", 7)), OBJ_VAL(copyString("CPython dynamic module wrapper (fallback)", 41)));
         dictSet(dict, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("3.12.3", 6)));
         dictSet(dict, OBJ_VAL(copyString("installed", 9)), TRUE_VAL);
+        Value fallbackVal = OBJ_VAL(dict);
+        pyInsertModuleCache(modName, fallbackVal);
         pop();
-        return OBJ_VAL(dict);
+        return fallbackVal;
     }
 
     PyObjectPtr mod = rt->PyImport_ImportModule(modName);
@@ -703,8 +603,10 @@ Value pythonImportModuleNative(int argCount, Value* args) {
             rt->Py_DecRef(doc);
         }
     }
+    Value resVal = OBJ_VAL(dict);
+    pyInsertModuleCache(modName, resVal);
     pop();
-    return OBJ_VAL(dict);
+    return resVal;
 }
 
 Value pythonCallNative(int argCount, Value* args) {
