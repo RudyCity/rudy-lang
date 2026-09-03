@@ -128,12 +128,13 @@ for i in range(10):           # 0..9
     print(i)
 for ch in "hello":            # char-by-char
     print(ch)
-# Note: tuple unpacking in the for-header (e.g. `for k, v in d.items():`)
-# is NOT supported yet. Use index access:
-#   i = 0
-#   for v in xs:
-#       print(i, v); i = i + 1
-# (use a counter variable: `i = 0; for x in xs: ... ; i = i + 1`)
+# for-header tuple unpacking & star rest:
+for k, v in pairs:            # bare tuple unpacking
+    print(k, v)
+for (a, b) in pairs:          # parenthesized tuple
+    print(a, b)
+for student, *scores in gradebook: # extended star unpacking
+    print(student, scores)
 
 # loop control
 break                          # exit innermost loop
@@ -291,14 +292,40 @@ See `examples/18_lambdas_and_decorators.rdy` and
 ## 11. Multi-assignment and unpacking
 
 ```rudy
+# Bare multiple assignment & swapping
 a, b = 1, 2
-x, y, z = [10, 20, 30]
-first, *rest = [1, 2, 3, 4]   # first=1, rest=[2,3,4]
-a, b = b, a                   # swap
+a, b = b, a                   # swap variables
+
+# Parenthesized & bracketed unpacking
+(lat, lon) = (12.5, 45.8)     # parenthesized tuple
+[w, h] = [1920, 1080]         # bracketed list
+
+# Extended iterable unpacking (*rest)
+first, *rest = [1, 2, 3, 4]   # first=1, rest=[2, 3, 4]
+*head, tail = [10, 20, 30]    # head=[10, 20], tail=30
+start, *mid, stop = [10, 20, 30, 40] # mid=[20, 30]
+one, *empty = [42]            # empty=[]
+
+# Recursive nested unpacking
+user, (role, sal) = ["Alice", ["Engineer", 95000]]
+((x1, y1), (x2, y2)) = [[0, 0], [10, 20]]
+
+# Single-element and string unpacking
+only, = [42]                  # single-element (trailing comma)
+r, g, b = "RGB"               # r='R', g='G', b='B'
+
+# Comprehensions & for-loops
+sums = [x + y for x, y in pairs]
+scores = [s for name, *s in records]
+for name, *scores in gradebook:
+    pass
 ```
 
-Unpacking on the LHS requires the RHS to have matching arity (or
-`*rest` to absorb the remainder). See `examples/20_multi_assignment.rdy`.
+Unpacking on the LHS supports bare variables, parenthesized tuples `(a, b)`,
+bracketed lists `[a, b]`, single-element targets `a, = [1]`, arbitrary
+nested targets `a, (b, c) = ...`, and extended iterable unpacking `*rest`.
+Comprehensions and for loops also support tuple unpacking.
+See `examples/20_multi_assignment.rdy`.
 
 ## 12. Slicing
 

@@ -21,7 +21,7 @@ static const RudySkillInfo SKILLS[] = {
         "Rudy Syntax Fundamentals",
         "Core syntax, types (int, float, str, bool, list, dict, set, tuple), control flow, "
         "functions, OOP classes/methods, comprehensions, match/case, lambdas, decorators, "
-        "with-statements, multi-assignment, and nonlocal scoping.",
+        "with-statements, sequence/tuple & extended star unpacking (*rest), and nonlocal scoping.",
         "When writing, reviewing, or refactoring Rudy (.rdy) source code, or when you need "
         "to understand language syntax, semantics, and idioms."
     },

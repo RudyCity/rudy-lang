@@ -8,7 +8,17 @@
 
 ## 🚀 Key Features of Rudy v7.91.0
 
-### 0. Environment & Toolchain Diagnostics (`rudy doctor`) (v7.86.0)
+### 0. Complete Sequence, Tuple & Extended Star Unpacking Engine (v7.91.0)
+Rudy v7.91.0 delivers complete sequence and tuple unpacking with 100% Python syntax parity:
+1. **Extended Iterable Unpacking (`*rest`)**: Leading (`*head, tail`), middle (`start, *mid, finish`), and trailing (`first, *rest`) starred unpack targets with strict arity checking and dynamic slice generation via `OP_UNPACK_EX`.
+2. **Parenthesized & Bracketed Targets**: Fully supports `(a, b) = (1, 2)` and `[x, y] = [10, 20]` across assignments and loop headers.
+3. **Arbitrary Recursive Nested Unpacking**: Deep structural pattern binding such as `user, (role, salary) = ["Alice", ["Principal Engineer", 185000]]` and `((x1, y1), (x2, y2)) = [[0, 0], [10, 20]]`.
+4. **Single-Element Unpacking**: Unpacks 1-element iterables with trailing comma syntax: `val, = [42]`, `(val,) = (42,)`, and `[val] = [42]`.
+5. **String Sequence Unpacking**: Character-by-character string unpacking directly into variables (`r, g, b = "RGB"`).
+6. **Comprehension & Loop Tuple Unpacking**: Direct tuple and star target binding in list/dict comprehensions (`[scores for name, *scores in records]`) and for-loops (`for student, *scores in gradebook:`).
+7. **Local Call-Frame Memory Safety**: Automatic local target pre-scanning eliminates VM stack pointer desynchronization and memory corruption within functions and methods.
+
+### 0.1. Environment & Toolchain Diagnostics (`rudy doctor`) (v7.86.0)
 Rudy v7.86.0 introduces a comprehensive system diagnostic and project health auditor inspired by `flutter doctor` and `npm doctor`:
 1. **Rudy Core Runtime Diagnostics**: Inspects runtime version, host platform, CPU architecture, compilation profile (Release/Debug), embedded QuickJS-NG engine, and Tier-2 JIT acceleration.
 2. **Native C/C++ Toolchain Verification**: Probes system C compilers (MSVC `cl.exe`, GCC, Clang), CMake, and Git required for AOT binary bundling (`rudy build`) and C transpilation (`rudy transpile`).
@@ -39,7 +49,7 @@ Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:
 6. **Assert Statement (`assert cond [, msg]`)**: Standard assertion guards raising `AssertionError` with informative descriptions.
 7. **Del Statement (`del d[k]`, `del lst[i]`, `del obj.attr`)**: Python-standard element and property deletion.
 8. **Global Statement (`global var`)**: Explicit module-level variable binding from local function scopes.
-9. **For Loop Tuple Unpacking (`for a, b in pairs:`)**: Multi-target iteration directly over sequence pairs.
+9. **For Loop Tuple & Star Unpacking (`for a, b in pairs:`, `for student, *scores in gradebook:`)**: Multi-target and extended starred iteration directly over sequence iterables.
 10. **Loop & Try Else Blocks (`for ... else:`, `while ... else:`, `try ... except ... else:`)**: Post-loop branches that execute upon normal loop exhaustion (bypassed on `break`) and post-try branches on success.
 11. **Function Parameter Default Values (`def fn(a, b=10):`)**: Optional parameters with fallback values populated automatically on call.
 

@@ -848,6 +848,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  flutter <file.dart> : Execute Flutter / Dart application\n");
     printf("  rn <file>           : Execute React Native mobile application\n");
     printf("  web                 : Micro-web framework, route guards & middlewares\n");
+    printf("  unpack              : Tuple, sequence & extended star unpacking reference\n");
 
     if (showAll) {
         printf("\n--------------------------------------------------\n\n");
@@ -949,6 +950,20 @@ void printSubcommandHelp(const char* sub) {
         printf("  rudy doctor -v, --verbose     : Show detailed system paths, versions, and flags\n");
         printf("  rudy doctor --project [dir]   : Audit project manifests and validate .rdy files\n");
         printf("  rudy doctor --fix             : Automatically repair missing project files\n");
+    } else if (strcmp(sub, "unpack") == 0 || strcmp(sub, "syntax") == 0) {
+        printf("Rudy Tuple & Sequence Unpacking Reference (`a, *rest = seq`):\n\n");
+        printf("Grammar & Patterns:\n");
+        printf("  a, b = 10, 20                      : Multiple assignment & swap (a, b = b, a)\n");
+        printf("  (lat, lon) = (12.5, 45.8)          : Parenthesized tuple unpacking\n");
+        printf("  [width, height] = [1920, 1080]     : Bracketed list unpacking\n");
+        printf("  first, *rest = [1, 2, 3, 4]        : Extended unpacking (*rest absorbs remainder)\n");
+        printf("  *head, tail = [10, 20, 30]         : Leading starred unpack target\n");
+        printf("  start, *mid, stop = [1..5]         : Middle starred unpack target\n");
+        printf("  user, (role, sal) = ['A', ['D', 1]]: Recursive arbitrary nested unpacking\n");
+        printf("  only_val, = [42]                   : Single-element unpacking (trailing comma)\n");
+        printf("  r, g, b = 'RGB'                    : String character sequence unpacking\n");
+        printf("  [x + y for x, y in pairs]          : List / dict comprehension unpacking\n");
+        printf("  for student, *scores in gradebook: : For-loop unpacking with star targets\n");
     } else {
         printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
     }
