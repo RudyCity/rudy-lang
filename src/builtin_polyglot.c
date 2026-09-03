@@ -191,6 +191,7 @@ void registerBuiltinPolyglot(void) {
     REG_NAT(cudaMod, "launch_kernel", cudaLaunchKernelNative, -1);
     REG_NAT(cudaMod, "alloc_device", cudaAllocDeviceNative, 1);
     REG_NAT(cudaMod, "free_device", cudaFreeDeviceNative, 1);
+    REG_NAT(cudaMod, "mem_info", cudaMemInfoNative, 0);
 
     const char* shNames[] = {"shell", "sh", NULL};
     for (int i = 0; shNames[i] != NULL; i++) {

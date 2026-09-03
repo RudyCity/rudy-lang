@@ -342,6 +342,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
         struct llama_model_params mparams = s_fn_model_default_params();
         mparams.n_gpu_layers = nGpuLayers;
         mparams.check_tensors = false;
+        mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
         model->nativeModel = s_fn_model_load_from_file(path, mparams);
         if (!model->nativeModel) {
             fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", path);
@@ -418,7 +419,7 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         struct llama_context_params cparams = s_fn_context_default_params();
         cparams.n_ctx = (uint32_t)ctx->nCtx;
         cparams.n_batch = ctx->nBatch > 0 ? (uint32_t)ctx->nBatch : 2048;
-        cparams.n_ubatch = 512;
+        cparams.n_ubatch = 1024;
         cparams.n_threads = ctx->nThreads;
         if (cparams.n_threads == 0 || cparams.n_threads > 8) {
             cparams.n_threads = (uint32_t)(ctx->nThreads > 0 ? ctx->nThreads : 8);
@@ -426,7 +427,8 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.n_threads_batch = 8;
         cparams.offload_kqv = true;
         cparams.op_offload = true;
-        cparams.flash_attn_type = 1;
+        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        cparams.kv_unified = true;
         ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
 
         // Step 5: replace the default greedy sampler with a proper

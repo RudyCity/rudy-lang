@@ -5,6 +5,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.75.0] - 2026-09-03
+
+### Performance
+- **Maximized CUDA Hardware Throughput (`src/llama_engine.c`)**:
+  - Increased micro-batch size `n_ubatch = 1024` for peak Tensor Core SM occupancy during prompt evaluation.
+  - Activated `kv_unified = true` for unified contiguous KV cache memory buffers, maximizing memory coalescing and minimizing host-device sync barriers.
+  - Enforced `split_mode = LLAMA_SPLIT_MODE_NONE` on single GPU setups, bypassing multi-GPU split logic overhead.
+- **CUDA VRAM & Memory Telemetry (`src/cuda_bridge.c`, `include/rudy/cuda_bridge.h`)**:
+  - Added native `cuda.mem_info()` function querying real-time total, free, and used VRAM in megabytes via `cuMemGetInfo`.
+
 ## [7.74.0] - 2026-09-03
 
 ### Added

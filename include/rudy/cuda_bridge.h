@@ -13,5 +13,6 @@ Value cudaCompilePtxNative(int argCount, Value* args);
 Value cudaLaunchKernelNative(int argCount, Value* args);
 Value cudaAllocDeviceNative(int argCount, Value* args);
 Value cudaFreeDeviceNative(int argCount, Value* args);
+Value cudaMemInfoNative(int argCount, Value* args);
 
 #endif // RUDY_CUDA_BRIDGE_H
