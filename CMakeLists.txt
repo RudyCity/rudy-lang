@@ -225,6 +225,7 @@ set(RUDY_CORE_SOURCES
     src/builtin_enterprise.c
     src/skills_cli.c
     src/doctor.c
+    src/test_framework.c
 )
 
 # Main CLI executable.

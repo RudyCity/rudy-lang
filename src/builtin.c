@@ -41,6 +41,7 @@
 #include "rudy/lsp_server.h"
 #include "rudy/llm_pipeline.h"
 #include "rudy/edge_worker.h"
+#include "rudy/test_framework.h"
 
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
     push(OBJ_VAL(copyString(name, (int)strlen(name))));
@@ -85,6 +86,7 @@ void registerStandardModules(void) {
     registerBuiltinArgparse();
     registerBuiltinUrl();
     registerBuiltinGlob();
+    registerBuiltinUnittest();
 
     // 66b. nn & optim modules
     ObjModule* nnMod = getOrCreateModule("nn");

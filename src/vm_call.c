@@ -229,8 +229,21 @@ bool callValue(Value callee, int argCount) {
     return false;
 }
 
+static inline bool invokeNativeMethod(ObjNative* native, int argCount) {
+    int totalArgs = argCount + 1;
+    if (native->arity != -1 && argCount != native->arity && totalArgs != native->arity) {
+        runtimeError("Expected %d arguments but got %d.", native->arity, argCount);
+        return false;
+    }
+    Value result = native->function(totalArgs, vm.stackTop - totalArgs);
+    vm.stackTop -= totalArgs;
+    push(result);
+    return true;
+}
+
 bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
     if (vm.lastGetPropClass == klass && vm.lastGetPropName == name && !IS_NONE(vm.lastGetPropValue)) {
+        if (IS_NATIVE(vm.lastGetPropValue)) return invokeNativeMethod(AS_NATIVE(vm.lastGetPropValue), argCount);
         return vmCall(AS_CLOSURE(vm.lastGetPropValue), argCount);
     }
 
@@ -241,6 +254,7 @@ bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
             vm.lastGetPropClass = klass;
             vm.lastGetPropName = name;
             vm.lastGetPropValue = method;
+            if (IS_NATIVE(method)) return invokeNativeMethod(AS_NATIVE(method), argCount);
             return vmCall(AS_CLOSURE(method), argCount);
         }
         currentClass = currentClass->superclass;
@@ -345,9 +359,12 @@ bool bindMethod(ObjClass* klass, ObjString* name) {
     ObjClass* currentClass = klass;
     while (currentClass != NULL) {
         if (tableGet(&currentClass->methods, name, &method)) {
-            ObjBoundMethod* bound = newBoundMethod(peek(0), AS_CLOSURE(method));
-            pop();
-            push(OBJ_VAL(bound));
+            Value receiver = pop();
+            if (IS_CLOSURE(method)) {
+                push(OBJ_VAL(newBoundMethod(receiver, AS_CLOSURE(method))));
+            } else {
+                push(method);
+            }
             return true;
         }
         currentClass = currentClass->superclass;

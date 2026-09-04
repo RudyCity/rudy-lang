@@ -4,6 +4,33 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.104.0] - 2026-09-05
+
+### Added
+- **Built-in `unittest` Module & Testing Subsystem (`include/rudy/test_framework.h`, `src/test_framework.c`)**:
+  - Modularized and implemented an RFC-grade built-in `unittest` standard module adhering strictly to the <1,000 LOC ceiling.
+  - `unittest.TestCase` base class featuring an exhaustive assertion library: `assertEqual`, `assertNotEqual`, `assertTrue`, `assertFalse`, `assertIsNone`, `assertIsNotNone`, `assertIn`, `assertNotIn`, `assertGreater`, `assertLess`, and `assertAlmostEqual`.
+  - Automatic lifecycle execution with `setUp()` and `tearDown()` hooks executed before and after each test method.
+  - Test runner engine `unittest.main()` with automatic class and method discovery across `globals()`, individual test timing, failure isolation, and structured result reporting.
+  - Test skipping support via `unittest.skip(reason)` and `unittest.skipIf(condition, reason)`.
+- **Unified CLI Test Runner (`rudy test [path] [options]` & `rudy -m unittest`)**:
+  - Added native `rudy test` command supporting single file execution or recursive directory test discovery (`test_*.rdy`, `*_test.rdy`).
+  - Added `--filter <pattern>`, `--fail-fast`, `-v`/`--verbose`, and `--json` machine-readable output flags.
+  - Connected Python-compatible `rudy -m unittest` module execution directly to the unified test runner engine.
+  - Injected `__name__ = "__main__"` into global test execution environment for standard script gating.
+- **Modernized C Test Runner Engine (`tests/test_runner.c`)**:
+  - Added high-resolution per-suite millisecond elapsed timing measured via `clock()`.
+  - Added `--list` / `-l` CLI flag listing all registered test suites with index numbers and names.
+  - Added `--filter=<pattern>` flag for targeted test suite execution.
+  - Added `--json[=<file>]` for machine-parsable JSON summary and suite-by-suite status reports.
+  - Added `--junit=<file>` for CI/CD JUnit XML report export.
+  - Added structured summary table displaying registered, executed, passed, failed suite counts and total duration.
+- **Compiler OOP Enhancement (`src/compiler_decl.c`, `src/vm_call.c`)**:
+  - Extended parser to support dotted superclass references in class declarations (e.g., `class MyTest(unittest.TestCase):`).
+  - Added first-class support for `OBJ_NATIVE` methods in class method dispatch tables (`invokeFromClass` and `bindMethod`).
+- **Comprehensive Unit Testing Suite (`tests/test_suite_4.c`, `tests/test_runner.c`)**:
+  - Added `testUnittestAndCliRunnerSuite` (suite #186) covering `TestCase` assertions, `unittest.main()` discovery, skip helpers, and CLI options.
+
 ## [7.103.0] - 2026-09-05
 
 ### Added

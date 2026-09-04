@@ -20,6 +20,7 @@
 #include "rudy/skills_cli.h"
 #include "rudy/doctor.h"
 #include "rudy/diagnostic.h"
+#include "rudy/test_framework.h"
 #include <signal.h>
 
 static void rudyCrashSignalHandler(int sig) {
@@ -257,48 +258,6 @@ static int cmdBench(int argc, char** argv) {
     return 0;
 }
 
-static int cmdTest(int argc, char** argv) {
-    const char* target = (argc >= 3) ? argv[2] : "tests";
-    printf("=== RUDY TEST RUNNER ===\n");
-    printf("Target  : %s\n", target);
-    printf("--------------------------------------------------\n");
-
-    FILE* f = fopen(target, "rb");
-    if (f == NULL) {
-        fprintf(stderr, "Error: Could not open test file '%s'.\n", target);
-        return 1;
-    }
-    fseek(f, 0L, SEEK_END);
-    long sizeSigned = ftell(f);
-    rewind(f);
-    if (sizeSigned < 0) {
-        fclose(f);
-        return 1;
-    }
-    size_t size = (size_t)sizeSigned;
-    char* src = (char*)malloc(size + 1);
-    if (src == NULL) { fclose(f); return 1; }
-    size_t got = fread(src, 1, size, f);
-    src[got] = '\0';
-    fclose(f);
-
-    InterpretResult r = interpret(src);
-    free(src);
-
-    if (r == INTERPRET_OK) {
-        printf("--------------------------------------------------\n");
-        printf("[PASS] %s (All assertions and tests passed)\n", target);
-        printf("Results : 1 passed, 0 failed\n");
-        printf("==================================================\n");
-        return 0;
-    } else {
-        printf("--------------------------------------------------\n");
-        printf("[FAIL] %s (Execution failed with error code %d)\n", target, r);
-        printf("Results : 0 passed, 1 failed\n");
-        printf("==================================================\n");
-        return 1;
-    }
-}
 
 static int cmdDoc(int argc, char** argv) {
     if (argc < 3) {
@@ -712,7 +671,9 @@ int main(int argc, const char* argv[]) {
     }
 
     if (argc >= 2 && strcmp(argv[1], "test") == 0) {
-        return cmdTest(argc, (char**)argv);
+        int r = handleRudyTestCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
     }
 
     if (argc >= 2 && strcmp(argv[1], "doc") == 0) {

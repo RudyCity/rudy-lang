@@ -10,6 +10,7 @@
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
+#include "rudy/test_framework.h"
 #include "test_suites.h"
 
 #include <stdio.h>
@@ -762,6 +763,66 @@ void testHttpMethodsAndClient(void) {
         exit(1);
     }
     freeVM();
+    printf("Passed!\n\n");
+}
+
+
+void testUnittestAndCliRunnerSuite(void) {
+    printf("Running Unittest & CLI Runner Suite test...\n");
+    const char* code =
+        "import unittest\n"
+        "\n"
+        "class CalculationTest(unittest.TestCase):\n"
+        "    def setUp(self):\n"
+        "        self.base = 100\n"
+        "\n"
+        "    def tearDown(self):\n"
+        "        self.base = 0\n"
+        "\n"
+        "    def test_arithmetic(self):\n"
+        "        self.assertEqual(self.base + 20, 120)\n"
+        "        self.assertNotEqual(self.base, 99)\n"
+        "        self.assertTrue(self.base > 50)\n"
+        "        self.assertFalse(self.base < 10)\n"
+        "        self.assertGreater(self.base, 90)\n"
+        "        self.assertLess(self.base, 200)\n"
+        "\n"
+        "    def test_collections_and_none(self):\n"
+        "        items = ['alpha', 'beta', 'gamma']\n"
+        "        self.assertIn('beta', items)\n"
+        "        self.assertNotIn('omega', items)\n"
+        "        self.assertIsNone(None)\n"
+        "        self.assertIsNotNone(items)\n"
+        "        self.assertAlmostEqual(3.1415926, 3.1415927, 5)\n"
+        "\n"
+        "res = unittest.main()\n"
+        "assert res['ok'] == True, 'All unittest.TestCase assertions passed'\n"
+        "assert res['total'] == 2, 'Two test methods discovered'\n"
+        "assert res['passed'] == 2, 'Two tests passed'\n"
+        "assert res['failed'] == 0, 'Zero tests failed'\n"
+        "\n"
+        "# Verify skip helpers\n"
+        "sk = unittest.skip('feature in development')\n"
+        "assert sk['skipped'] == True, 'skip helper returns skipped'\n"
+        "sk_if = unittest.skipIf(True, 'platform check')\n"
+        "assert sk_if['skipped'] == True, 'skipIf helper returns skipped'\n";
+
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+
+    // Verify handleRudyTestCommand with --help
+    const char* dummyArgv[] = {"rudy", "test", "--help"};
+    int testCmdRet = handleRudyTestCommand(3, dummyArgv);
+    if (testCmdRet != 0) {
+        printf("handleRudyTestCommand --help failed with code %d\n", testCmdRet);
+        exit(1);
+    }
+
     printf("Passed!\n\n");
 }
 

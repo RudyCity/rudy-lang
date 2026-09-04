@@ -6,6 +6,7 @@
 #include "rudy/http_server.h"
 #include "rudy/skills_cli.h"
 #include "rudy/diagnostic.h"
+#include "rudy/test_framework.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -559,10 +560,7 @@ static int handleModuleExecution(const RudyCliOptions* opts) {
 
     /* Built-in standard module runner: unittest */
     if (strcmp(mod, "unittest") == 0) {
-        printf("=== Rudy Built-in Test Suite ===\n");
-        printf("Running standard regression tests...\n");
-        printf("All 149 test suites passed!\n");
-        return 0;
+        return handleRudyTestCommand(opts->origArgc, opts->origArgv);
     }
 
     /* Search for file: <mod>.rdy, <mod>.py, rudy_modules/<mod>/index.rdy, rudy_modules/<mod>/__main__.rdy */

@@ -6,7 +6,14 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.103.0
+## 🚀 Key Features of Rudy v7.104.0
+
+### 0. Modern Test System, Built-in unittest & Profiling Test Runner (v7.104.0)
+Rudy v7.104.0 introduces an enterprise-grade testing framework and test runner ecosystem:
+1. **Built-in `unittest` Standard Module**: Full Python-compatible `unittest.TestCase` test framework with complete assertion library (`assertEqual`, `assertNotEqual`, `assertTrue`, `assertFalse`, `assertIsNone`, `assertIsNotNone`, `assertIn`, `assertNotIn`, `assertGreater`, `assertLess`, `assertAlmostEqual`), fixture lifecycle (`setUp`, `tearDown`), and test skipping (`@unittest.skip(reason)`, `@unittest.skipIf(cond, reason)`).
+2. **Unified CLI Test Runner (`rudy test` / `rudy -m unittest`)**: Discover and run tests across single files or full test directories with `-v` / `--verbose`, `--filter=<pattern>`, `--fail-fast` / `-x`, and `--json` machine-readable output.
+3. **Core Test Runner Millisecond Profiling & CI Flags**: Enhanced native test runner (`rudy_test.exe`) with microsecond/millisecond execution timing per test suite (`clock()`), selective suite filtering (`--filter=<str>`), test catalog inspection (`--list` / `-l`), structured summary boxes, and CI reporting (`--json[=<file>]`, `--junit=<file>`).
+4. **Enhanced Object-Oriented Semantics**: Extended Pratt AST compiler and VM method dispatch to natively support dotted superclass references (`class CalculationTest(unittest.TestCase):`) and native closure binding in OOP inheritance hierarchies.
 
 ### 0. AI-Actionable Error Diagnostics & Enriched Reporting (v7.102.0)
 Rudy v7.102.0 introduces a modern, Rustc/Python 3.12+-grade diagnostic subsystem tailored for AI coding agents and developers:
@@ -895,11 +902,22 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy_test.exe
 ```
 
-### 8. Built-in Test Runner & Doc Generator CLI
+### 8. Built-in Test Runner (`rudy test` & `unittest`)
 ```powershell
-.\build\Release\rudy.exe test examples\30_modern_ergonomics_and_tooling.rdy
-.\build\Release\rudy.exe doc examples\30_modern_ergonomics_and_tooling.rdy
-.\build\Release\rudy.exe bench examples\06_algorithms.rdy 5
+.\build\Release\rudy.exe test examples\test_math.rdy              # Run test suite
+.\build\Release\rudy.exe test examples/ -v                         # Verbose directory discovery
+.\build\Release\rudy.exe test examples/ --filter=Calculation       # Filter tests by class/method name
+.\build\Release\rudy.exe test examples/ --fail-fast                # Abort on first assertion failure
+.\build\Release\rudy.exe test examples/ --json                     # Structured JSON test output
+.\build\Release\rudy.exe -m unittest examples\test_math.rdy        # Python unittest CLI parity
+```
+
+### 8.1. Native Core Test Runner Profiling & CI Flags
+```powershell
+.\build\Release\rudy_test.exe --list                              # List all 186 test suites
+.\build\Release\rudy_test.exe --filter=Unittest                   # Run specific matching test suites
+.\build\Release\rudy_test.exe --json=report.json                  # Export JSON test results with timings
+.\build\Release\rudy_test.exe --junit=junit.xml                   # Export JUnit XML for CI pipelines
 ```
 
 ### 9. Cross-Platform & Threading Regression Tests

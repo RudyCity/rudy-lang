@@ -190,5 +190,6 @@ void testSyntaxFundamentalsAndStdlibExtSuite(void);
 void testOopProtocolsAndDxSuite(void);
 void testKwargsAndLargeParamClassSuite(void);
 void testAiErrorDiagnosticsSuite(void);
+void testUnittestAndCliRunnerSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

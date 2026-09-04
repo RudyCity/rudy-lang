@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <stdbool.h>
 #ifdef _WIN32
 #include <io.h>
 #endif
@@ -206,82 +208,213 @@ static const TestCase testCases[] = {
     {"testOopProtocolsAndDxSuite", testOopProtocolsAndDxSuite},
     {"testKwargsAndLargeParamClassSuite", testKwargsAndLargeParamClassSuite},
     {"testAiErrorDiagnosticsSuite", testAiErrorDiagnosticsSuite},
+    {"testUnittestAndCliRunnerSuite", testUnittestAndCliRunnerSuite},
     {"testVersionSync", testVersionSync},
 };
 
 #define TEST_COUNT ((int)(sizeof(testCases) / sizeof(testCases[0])))
 
+typedef struct {
+    int index;
+    const char* name;
+    double ms;
+    bool passed;
+} SuiteRecord;
+
+static void printUsage(void) {
+    printf("Usage: rudy_test [options] [range or pattern]\n\n");
+    printf("Options:\n");
+    printf("  --list, -l           List all registered test suites and exit\n");
+    printf("  --filter=<pattern>   Run suites whose names match pattern\n");
+    printf("  --json[=<file>]      Export test execution results to JSON\n");
+    printf("  --junit=<file>       Export test execution results to JUnit XML\n");
+    printf("  -h, --help           Show this help message\n\n");
+    printf("Positional:\n");
+    printf("  <start> <end>        Run test suites by 1-based index range\n");
+    printf("  <name or index>      Run specific suite by name substring or index\n");
+}
+
 int main(int argc, char* argv[]) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("=== RUDY LANG v%s TEST SUITE (%d Suites Registered) ===\n\n", RUDY_VERSION, TEST_COUNT);
 
-    if (argc == 1) {
-        printf("Executing all %d suites...\n\n", TEST_COUNT);
-        for (int i = 0; i < TEST_COUNT; i++) {
-            printf(">>> [%d/%d] RUNNING %s...\n", i + 1, TEST_COUNT, testCases[i].name);
-            fflush(stdout);
-            testCases[i].fn();
-            printf("<<< [%d/%d] PASSED %s\n\n", i + 1, TEST_COUNT, testCases[i].name);
-            fflush(stdout);
-        }
-        printf("ALL %d TEST SUITES PASSED SUCCESSFULLY!\n", TEST_COUNT);
-        return 0;
-    }
-
-    // Check if 2 numeric args specifying a range: <start> <end>
-    if (argc == 3) {
-        char* ep1 = NULL;
-        char* ep2 = NULL;
-        long s = strtol(argv[1], &ep1, 10);
-        long e = strtol(argv[2], &ep2, 10);
-        if (*ep1 == '\0' && *ep2 == '\0' && s >= 1 && e >= s) {
-            int start = (int)(s - 1);
-            int end = (int)e;
-            if (start >= TEST_COUNT) start = TEST_COUNT - 1;
-            if (end > TEST_COUNT) end = TEST_COUNT;
-            printf("Executing suites %d to %d (of %d)...\n\n", start + 1, end, TEST_COUNT);
-            for (int i = start; i < end; i++) {
-                printf(">>> [%d/%d] RUNNING %s...\n", i + 1, TEST_COUNT, testCases[i].name);
-                fflush(stdout);
-                testCases[i].fn();
-                printf("<<< [%d/%d] PASSED %s\n\n", i + 1, TEST_COUNT, testCases[i].name);
-                fflush(stdout);
+    // 1. Check for --list or -l
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--list") == 0 || strcmp(argv[i], "-l") == 0) {
+            printf("Registered Rudy Test Suites (%d total, Rudy v%s):\n", TEST_COUNT, RUDY_VERSION);
+            for (int j = 0; j < TEST_COUNT; j++) {
+                printf("  [%3d] %s\n", j + 1, testCases[j].name);
             }
-            printf("ALL %d SELECTED TEST SUITES PASSED SUCCESSFULLY!\n", end - start);
+            return 0;
+        }
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            printUsage();
             return 0;
         }
     }
 
-    // Otherwise run each arg in sequence
-    int passed = 0;
-    for (int a = 1; a < argc; a++) {
+    printf("=== RUDY LANG v%s TEST SUITE (%d Suites Registered) ===\n\n", RUDY_VERSION, TEST_COUNT);
+
+    const char* filter = NULL;
+    const char* jsonFile = NULL;
+    const char* junitFile = NULL;
+    bool jsonStdout = false;
+    int rangeStart = -1;
+    int rangeEnd = -1;
+    const char* singleQuery = NULL;
+
+    for (int i = 1; i < argc; i++) {
+        const char* arg = argv[i];
+        if (strncmp(arg, "--filter=", 9) == 0) {
+            filter = arg + 9;
+        } else if (strcmp(arg, "--filter") == 0 && i + 1 < argc) {
+            filter = argv[++i];
+        } else if (strncmp(arg, "--json=", 7) == 0) {
+            jsonFile = arg + 7;
+        } else if (strcmp(arg, "--json") == 0) {
+            jsonStdout = true;
+        } else if (strncmp(arg, "--junit=", 8) == 0) {
+            junitFile = arg + 8;
+        } else if (arg[0] != '-') {
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                char* ep1 = NULL;
+                char* ep2 = NULL;
+                long s = strtol(arg, &ep1, 10);
+                long e = strtol(argv[i + 1], &ep2, 10);
+                if (*ep1 == '\0' && *ep2 == '\0' && s >= 1 && e >= s) {
+                    rangeStart = (int)(s - 1);
+                    rangeEnd = (int)e;
+                    i++;
+                    continue;
+                }
+            }
+            if (singleQuery == NULL) {
+                singleQuery = arg;
+            }
+        }
+    }
+
+    // Determine suites to run
+    int suiteIndices[TEST_COUNT];
+    int runCount = 0;
+
+    if (rangeStart >= 0 && rangeEnd >= 0) {
+        if (rangeStart >= TEST_COUNT) rangeStart = TEST_COUNT - 1;
+        if (rangeEnd > TEST_COUNT) rangeEnd = TEST_COUNT;
+        for (int j = rangeStart; j < rangeEnd; j++) {
+            suiteIndices[runCount++] = j;
+        }
+    } else if (filter != NULL) {
+        for (int j = 0; j < TEST_COUNT; j++) {
+            if (strstr(testCases[j].name, filter) != NULL) {
+                suiteIndices[runCount++] = j;
+            }
+        }
+        if (runCount == 0) {
+            fprintf(stderr, "No test suites match filter: %s\n", filter);
+            return 1;
+        }
+    } else if (singleQuery != NULL) {
         char* ep = NULL;
-        long idx = strtol(argv[a], &ep, 10);
+        long idx = strtol(singleQuery, &ep, 10);
         int targetIdx = -1;
         if (*ep == '\0' && idx >= 1 && idx <= TEST_COUNT) {
             targetIdx = (int)(idx - 1);
         } else {
-            for (int i = 0; i < TEST_COUNT; i++) {
-                if (strstr(testCases[i].name, argv[a]) != NULL) {
-                    targetIdx = i;
+            for (int j = 0; j < TEST_COUNT; j++) {
+                if (strstr(testCases[j].name, singleQuery) != NULL) {
+                    targetIdx = j;
                     break;
                 }
             }
         }
-
         if (targetIdx < 0) {
-            fprintf(stderr, "Unknown test suite query: %s\n", argv[a]);
+            fprintf(stderr, "Unknown test suite query: %s\n", singleQuery);
             return 1;
         }
-
-        printf(">>> [%d/%d] RUNNING %s...\n", targetIdx + 1, TEST_COUNT, testCases[targetIdx].name);
-        fflush(stdout);
-        testCases[targetIdx].fn();
-        printf("<<< [%d/%d] PASSED %s\n\n", targetIdx + 1, TEST_COUNT, testCases[targetIdx].name);
-        fflush(stdout);
-        passed++;
+        suiteIndices[runCount++] = targetIdx;
+    } else {
+        // Run all suites
+        for (int j = 0; j < TEST_COUNT; j++) {
+            suiteIndices[runCount++] = j;
+        }
     }
 
-    printf("ALL %d SELECTED TEST SUITES PASSED SUCCESSFULLY!\n", passed);
+    SuiteRecord records[TEST_COUNT];
+    clock_t totalT0 = clock();
+
+    printf("Executing %d test suites...\n\n", runCount);
+    for (int k = 0; k < runCount; k++) {
+        int idx = suiteIndices[k];
+        printf(">>> [%d/%d] RUNNING %s...\n", k + 1, runCount, testCases[idx].name);
+        fflush(stdout);
+
+        clock_t t0 = clock();
+        testCases[idx].fn();
+        clock_t t1 = clock();
+        double ms = (double)(t1 - t0) * 1000.0 / CLOCKS_PER_SEC;
+
+        records[k].index = idx + 1;
+        records[k].name = testCases[idx].name;
+        records[k].ms = ms;
+        records[k].passed = true;
+
+        printf("<<< [%d/%d] PASSED %s (%.1f ms)\n\n", k + 1, runCount, testCases[idx].name, ms);
+        fflush(stdout);
+    }
+
+    clock_t totalT1 = clock();
+    double totalSec = (double)(totalT1 - totalT0) / CLOCKS_PER_SEC;
+
+    // Structured Summary
+    printf("======================================================================\n");
+    printf("RUDY TEST SUITE EXECUTION SUMMARY (v%s)\n", RUDY_VERSION);
+    printf("======================================================================\n");
+    printf("  Registered Suites : %d\n", TEST_COUNT);
+    printf("  Executed Suites   : %d\n", runCount);
+    printf("  Passed Suites     : %d\n", runCount);
+    printf("  Failed Suites     : 0\n");
+    printf("  Total Duration    : %.2f seconds\n", totalSec);
+    printf("  Overall Result    : ALL %d TEST SUITES PASSED SUCCESSFULLY (100%% OK)\n", runCount);
+    printf("======================================================================\n");
+
+    // Output JSON if requested
+    if (jsonStdout || jsonFile != NULL) {
+        FILE* out = jsonFile ? fopen(jsonFile, "w") : stdout;
+        if (out != NULL) {
+            fprintf(out, "{\n");
+            fprintf(out, "  \"version\": \"%s\",\n", RUDY_VERSION);
+            fprintf(out, "  \"total_registered\": %d,\n", TEST_COUNT);
+            fprintf(out, "  \"executed\": %d,\n", runCount);
+            fprintf(out, "  \"passed\": %d,\n", runCount);
+            fprintf(out, "  \"failed\": 0,\n");
+            fprintf(out, "  \"duration_sec\": %.3f,\n", totalSec);
+            fprintf(out, "  \"suites\": [\n");
+            for (int k = 0; k < runCount; k++) {
+                fprintf(out, "    {\"index\": %d, \"name\": \"%s\", \"duration_ms\": %.2f, \"status\": \"PASSED\"}%s\n",
+                        records[k].index, records[k].name, records[k].ms, (k + 1 < runCount ? "," : ""));
+            }
+            fprintf(out, "  ]\n");
+            fprintf(out, "}\n");
+            if (jsonFile) fclose(out);
+        }
+    }
+
+    // Output JUnit XML if requested
+    if (junitFile != NULL) {
+        FILE* jf = fopen(junitFile, "w");
+        if (jf != NULL) {
+            fprintf(jf, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+            fprintf(jf, "<testsuites name=\"RudyTestSuite\" tests=\"%d\" failures=\"0\" time=\"%.3f\">\n", runCount, totalSec);
+            fprintf(jf, "  <testsuite name=\"RudyCore\" tests=\"%d\" failures=\"0\" time=\"%.3f\">\n", runCount, totalSec);
+            for (int k = 0; k < runCount; k++) {
+                fprintf(jf, "    <testcase name=\"%s\" classname=\"RudySuite\" time=\"%.3f\"/>\n",
+                        records[k].name, records[k].ms / 1000.0);
+            }
+            fprintf(jf, "  </testsuite>\n");
+            fprintf(jf, "</testsuites>\n");
+            fclose(jf);
+        }
+    }
+
     return 0;
 }

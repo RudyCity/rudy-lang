@@ -576,6 +576,12 @@ void classDeclaration(void) {
         consume(TOKEN_IDENTIFIER, "Expected superclass name.");
         variable(false);
 
+        while (match(TOKEN_DOT)) {
+            consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
+            int propName = identifierConstant(&parser.previous);
+            emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, propName);
+        }
+
         if (identifiersEqual(&className, &parser.previous)) {
             error("A class can't inherit from itself.");
         }

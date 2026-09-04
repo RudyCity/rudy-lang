@@ -1,0 +1,32 @@
+﻿# ============================================================================
+# examples/test_math.rdy - Rudy Built-in Unit Testing Framework
+# ============================================================================
+import unittest
+
+class SimpleMathTest(unittest.TestCase):
+    def setUp(self):
+        self.val = 42
+
+    def tearDown(self):
+        self.val = 0
+
+    def test_addition(self):
+        self.assertEqual(self.val + 8, 50)
+        self.assertNotEqual(self.val, 0)
+
+    def test_comparisons(self):
+        self.assertTrue(self.val > 40)
+        self.assertFalse(self.val < 10)
+        self.assertGreater(self.val, 10)
+        self.assertLess(self.val, 100)
+
+    def test_collections(self):
+        primes = [2, 3, 5, 7, 11]
+        self.assertIn(7, primes)
+        self.assertNotIn(9, primes)
+        self.assertIsNone(None)
+        self.assertIsNotNone(primes)
+        self.assertAlmostEqual(3.1415926, 3.1415927, 5)
+
+if __name__ == "__main__":
+    unittest.main()
