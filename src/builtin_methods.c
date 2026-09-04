@@ -49,12 +49,12 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
     }
 
-    if (strcmp(methodName, "__enter__") == 0) {
+    if (strcmp(methodName, "__enter__") == 0 || strcmp(methodName, "__aenter__") == 0) {
         *outResult = receiver;
         return true;
     }
 
-    if (strcmp(methodName, "__exit__") == 0) {
+    if (strcmp(methodName, "__exit__") == 0 || strcmp(methodName, "__aexit__") == 0) {
         *outResult = NONE_VAL;
         return true;
     }

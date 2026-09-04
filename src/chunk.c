@@ -457,6 +457,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         }
         case OP_POP_TRY: return simpleInstruction("OP_POP_TRY", offset);
         case OP_RAISE: return simpleInstruction("OP_RAISE", offset);
+        case OP_RAISE_FROM: return simpleInstruction("OP_RAISE_FROM", offset);
         case OP_IN: return simpleInstruction("OP_IN", offset);
         case OP_PRINT: return simpleInstruction("OP_PRINT", offset);
         case OP_IMPORT: {
@@ -474,6 +475,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         }
         case OP_RECORD_DEF: return constantInstruction("OP_RECORD_DEF", chunk, offset);
         case OP_SAFE_GET_PROPERTY: return constantInstruction("OP_SAFE_GET_PROPERTY", chunk, offset);
+        case OP_ITER: return simpleInstruction("OP_ITER", offset);
         case OP_NOP: return simpleInstruction("OP_NOP", offset);
         case OP_GET_GLOBAL_16: return constant16Instruction("OP_GET_GLOBAL_16", chunk, offset);
         case OP_SET_GLOBAL_16: return constant16Instruction("OP_SET_GLOBAL_16", chunk, offset);

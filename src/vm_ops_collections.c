@@ -1,4 +1,5 @@
 #include "rudy/vm_internal.h"
+#include "rudy/builtin_internal.h"
 #include "rudy/python_bridge.h"
 
 void vmExecuteBuildList(int count) {
@@ -508,6 +509,33 @@ bool vmExecuteIn(void) {
         ObjString* needle = AS_STRING(elem);
         push(BOOL_VAL(strstr(haystack->chars, needle->chars) != NULL));
         return true;
+    } else if (IS_INSTANCE(container)) {
+        ObjInstance* inst = AS_INSTANCE(container);
+        ObjString* containsName = copyString("__contains__", 12);
+        push(OBJ_VAL(containsName));
+        Value method = NONE_VAL;
+        bool hasContains = false;
+        ObjClass* klass = inst->klass;
+        while (klass != NULL) {
+            if (tableGet(&klass->methods, containsName, &method)) {
+                hasContains = true;
+                break;
+            }
+            klass = klass->superclass;
+        }
+        pop();
+        if (hasContains) {
+            push(container);
+            push(elem);
+            if (callValue(method, 1)) {
+                if (run() == INTERPRET_OK) {
+                    Value res = pop();
+                    push(BOOL_VAL(isTruthy(res)));
+                    return true;
+                }
+            }
+            return false;
+        }
     }
     runtimeError("Type is not iterable for 'in' operator.");
     return false;
@@ -557,4 +585,23 @@ bool vmExecuteDeleteIndex(void) {
     }
     runtimeError("del[] not supported for this type.");
     return false;
+}
+
+bool vmExecuteIter(void) {
+    Value v = peek(0);
+    if (IS_GENERATOR(v)) {
+        ObjGenerator* gen = AS_GENERATOR(v);
+        ObjList* list = newList();
+        push(OBJ_VAL(list));
+        while (!gen->isCompleted) {
+            Value item = builtinNext(1, &v);
+            if (!gen->isCompleted) {
+                listAppend(list, item);
+            }
+        }
+        pop(); // list
+        pop(); // generator
+        push(OBJ_VAL(list));
+    }
+    return true;
 }

@@ -172,9 +172,15 @@ static void forStatement(void) {
         } else {
             emitBytes(OP_GET_LOCAL, (uint8_t)startSlot);
         }
-        addLocal(varName);
-        markInitialized();
-        int varSlot = current->localCount - 1;
+        int varSlot = resolveLocal(current, &varName);
+        if (varSlot == -1) {
+            addLocal(varName);
+            markInitialized();
+            varSlot = current->localCount - 1;
+        } else {
+            emitBytes(OP_SET_LOCAL, (uint8_t)varSlot);
+            emitByte(OP_POP);
+        }
 
         // Loop Start
         Loop loop;
@@ -242,6 +248,12 @@ static void forStatement(void) {
             patchJump(loop.breakJumps[i]);
         }
 
+        if (current->scopeDepth == 1) {
+            emitBytes(OP_GET_LOCAL, (uint8_t)varSlot);
+            emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, identifierConstant(&varName));
+            emitByte(OP_POP);
+        }
+
         current->currentLoop = loop.enclosing;
         endScope();
         return;
@@ -251,6 +263,7 @@ static void forStatement(void) {
 
     // 1. Evaluate sequence -> stored in hidden slot (seq)
     expression();
+    emitByte(OP_ITER);
     Token hiddenSeq = {.start = "", .length = 0, .line = varName.line, .column = varName.column};
     addLocal(hiddenSeq);
     markInitialized();
@@ -266,10 +279,15 @@ static void forStatement(void) {
     // 3. User loop variables = None
     int varSlots[16];
     for (int i = 0; i < targetCount; i++) {
-        emitByte(OP_NONE);
-        addLocal(targets[i]);
-        markInitialized();
-        varSlots[i] = current->localCount - 1;
+        int slot = resolveLocal(current, &targets[i]);
+        if (slot == -1) {
+            emitByte(OP_NONE);
+            addLocal(targets[i]);
+            markInitialized();
+            varSlots[i] = current->localCount - 1;
+        } else {
+            varSlots[i] = slot;
+        }
     }
 
     // Cache len(seq) ONCE before the loop starts
@@ -353,6 +371,14 @@ static void forStatement(void) {
     // Patch breaks (break skips else)
     for (int i = 0; i < loop.breakCount; i++) {
         patchJump(loop.breakJumps[i]);
+    }
+
+    if (current->scopeDepth == 1) {
+        for (int i = 0; i < targetCount; i++) {
+            emitBytes(OP_GET_LOCAL, (uint8_t)varSlots[i]);
+            emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, identifierConstant(&targets[i]));
+            emitByte(OP_POP);
+        }
     }
 
     current->currentLoop = loop.enclosing;

@@ -704,6 +704,12 @@ bool vmExecuteCallKw(int posArgCount) {
             }
         }
         if (found != -1) {
+            if (found < fn->posOnlyCount) {
+                if (fn->hasKwargs) pop();
+                runtimeError("TypeError: %s() got some positional-only arguments passed as keyword arguments: '%s'",
+                             fn->name ? fn->name->chars : "function", kStr->chars);
+                return false;
+            }
             slots[found] = entry->value;
             slotFilled[found] = true;
         } else if (fn->hasKwargs) {
@@ -772,11 +778,41 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
         return vmExecuteCallKw(argCount);
     } else if (IS_INSTANCE(receiver)) {
         ObjInstance* inst = AS_INSTANCE(receiver);
-        if (!tableGet(&inst->fields, method, &fnVal)) {
-            if (!tableGet(&inst->klass->methods, method, &fnVal)) {
-                runtimeError("Undefined property '%s'.", method->chars);
-                return false;
+        bool found = tableGet(&inst->fields, method, &fnVal);
+        if (!found) {
+            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+                if (tableGet(&k->methods, method, &fnVal)) {
+                    found = true;
+                    break;
+                }
             }
+        }
+        if (!found) {
+            ObjString* gaName = copyString("__getattr__", 11);
+            push(OBJ_VAL(gaName));
+            Value gaMethod = NONE_VAL;
+            bool hasGa = false;
+            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+                if (tableGet(&k->methods, gaName, &gaMethod)) {
+                    hasGa = true;
+                    break;
+                }
+            }
+            pop();
+            if (hasGa) {
+                push(receiver);
+                push(OBJ_VAL(method));
+                if (callValue(gaMethod, 1)) {
+                    if (run() == INTERPRET_OK) {
+                        fnVal = pop();
+                        found = true;
+                    }
+                }
+            }
+        }
+        if (!found) {
+            runtimeError("Undefined property '%s'.", method->chars);
+            return false;
         }
         if (IS_CLOSURE(fnVal)) {
             ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(fnVal));
@@ -809,7 +845,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
 
         /* The kwargs dict is at stackTop[-1] */
         Value kwDictVal = vm.stackTop[-1];
-        if (IS_ARG_PARSER(receiver)) {
+        if (IS_ARG_PARSER(receiver) || (IS_STRING(receiver) && strcmp(method->chars, "format") == 0)) {
             if (totalArgs < 32) {
                 posArgs[totalArgs++] = kwDictVal;
             }
@@ -848,11 +884,41 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
         return vmExecuteCallVarargs(argCount);
     } else if (IS_INSTANCE(receiver)) {
         ObjInstance* inst = AS_INSTANCE(receiver);
-        if (!tableGet(&inst->fields, method, &fnVal)) {
-            if (!tableGet(&inst->klass->methods, method, &fnVal)) {
-                runtimeError("Undefined property '%s'.", method->chars);
-                return false;
+        bool found = tableGet(&inst->fields, method, &fnVal);
+        if (!found) {
+            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+                if (tableGet(&k->methods, method, &fnVal)) {
+                    found = true;
+                    break;
+                }
             }
+        }
+        if (!found) {
+            ObjString* gaName = copyString("__getattr__", 11);
+            push(OBJ_VAL(gaName));
+            Value gaMethod = NONE_VAL;
+            bool hasGa = false;
+            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+                if (tableGet(&k->methods, gaName, &gaMethod)) {
+                    hasGa = true;
+                    break;
+                }
+            }
+            pop();
+            if (hasGa) {
+                push(receiver);
+                push(OBJ_VAL(method));
+                if (callValue(gaMethod, 1)) {
+                    if (run() == INTERPRET_OK) {
+                        fnVal = pop();
+                        found = true;
+                    }
+                }
+            }
+        }
+        if (!found) {
+            runtimeError("Undefined property '%s'.", method->chars);
+            return false;
         }
         if (IS_CLOSURE(fnVal)) {
             ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(fnVal));

@@ -102,6 +102,7 @@ typedef struct {
     int defaultCount;
     ObjString* paramNames[MAX_FUNCTION_PARAMS];
     int paramNameCount;
+    int posOnlyCount;
 } ObjFunction;
 
 typedef struct ObjUpvalue {

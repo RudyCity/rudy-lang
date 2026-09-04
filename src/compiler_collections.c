@@ -137,6 +137,7 @@ void listLiteral(bool canAssign) {
 
     // 2. Evaluate sequence expression -> stored in hidden slot (seq)
     parsePrecedence(PREC_OR);
+    emitByte(OP_ITER);
     addLocal((Token){.start = "", .length = 0});
     markInitialized();
     int seqSlot = current->localCount - 1;
@@ -481,6 +482,7 @@ void dictOrSetLiteral(bool canAssign) {
 
     // 2. Evaluate sequence expression -> stored in hidden slot (seq)
     parsePrecedence(PREC_OR);
+    emitByte(OP_ITER);
     addLocal((Token){.start = "", .length = 0});
     markInitialized();
     int seqSlot = current->localCount - 1;

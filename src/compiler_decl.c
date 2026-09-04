@@ -12,7 +12,11 @@ void block(void) {
         }
         consume(TOKEN_DEDENT, "Expected unindent after block.");
     } else {
-        statement();
+        for (;;) {
+            statement();
+            while (match(TOKEN_SEMICOLON));
+            if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF)) break;
+        }
     }
 }
 
@@ -107,6 +111,26 @@ static void preScanFunctionLocals(void) {
                 }
                 if (curr.type == TOKEN_COMMA) continue;
                 break;
+            }
+        }
+
+        if (inOuterFunction && curr.type == TOKEN_FOR) {
+            for (;;) {
+                curr = scanToken();
+                if (curr.type == TOKEN_EOF || curr.type == TOKEN_NEWLINE) break;
+                if (curr.type == TOKEN_IN) break;
+                if (curr.type == TOKEN_IDENTIFIER) {
+                    addLocalCandidate(&curr, candidateNames, &candidateCount,
+                                      explicitGlobals, explicitGlobalCount);
+                }
+            }
+            stmtLhsCount = 0;
+        }
+
+        if (inOuterFunction && curr.type == TOKEN_WALRUS) {
+            if (stmtLhsCount > 0 && stmtLhsTokens[stmtLhsCount - 1].type == TOKEN_IDENTIFIER) {
+                addLocalCandidate(&stmtLhsTokens[stmtLhsCount - 1], candidateNames, &candidateCount,
+                                  explicitGlobals, explicitGlobalCount);
             }
         }
 
@@ -390,7 +414,23 @@ void function(FunctionType type) {
 
             bool isVarargs = false;
             bool isKwargs = false;
-            if (match(TOKEN_STAR_STAR)) {
+            if (match(TOKEN_SLASH)) {
+                if (current->function->posOnlyCount > 0) {
+                    errorAtCurrent("Duplicate '/' in parameter list.");
+                    return;
+                }
+                if (current->function->hasVarargs || current->function->hasKwargs || hasBareStar) {
+                    errorAtCurrent("'/' must be ahead of '*' or '**'.");
+                    return;
+                }
+                if (current->function->arity == 0) {
+                    errorAtCurrent("'/' must follow at least one positional parameter.");
+                    return;
+                }
+                current->function->posOnlyCount = current->function->arity;
+                isFirst = false;
+                continue;
+            } else if (match(TOKEN_STAR_STAR)) {
                 if (current->function->hasKwargs) {
                     errorAtCurrent("Duplicate '**' in parameter list.");
                     return;

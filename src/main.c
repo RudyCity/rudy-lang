@@ -19,6 +19,28 @@
 #include "rudy/edge_worker.h"
 #include "rudy/skills_cli.h"
 #include "rudy/doctor.h"
+#include <signal.h>
+
+static void rudyCrashSignalHandler(int sig) {
+    const char* sigName = "UNKNOWN";
+    switch (sig) {
+        case SIGSEGV: sigName = "SIGSEGV (Segmentation Fault / Access Violation)"; break;
+        case SIGABRT: sigName = "SIGABRT (Abnormal Termination)"; break;
+        case SIGFPE:  sigName = "SIGFPE (Floating Point Exception)"; break;
+        case SIGILL:  sigName = "SIGILL (Illegal Instruction)"; break;
+        default: break;
+    }
+    fprintf(stderr, "\n[RUDY FATAL CRASH] Caught signal %d: %s\n", sig, sigName);
+    if (vm.frameCount > 0) {
+        CallFrame* frame = &vm.frames[vm.frameCount - 1];
+        ObjFunction* fn = frame->closure ? frame->closure->function : NULL;
+        fprintf(stderr, "Active Frame: %d | Function: %s\n", vm.frameCount, (fn && fn->name) ? fn->name->chars : "<script/native>");
+    } else {
+        fprintf(stderr, "VM state: idle or pre-initialization\n");
+    }
+    fflush(stderr);
+    exit(128 + sig);
+}
 
 static int cmdFormat(int argc, char** argv) {
     /* `rudy format`:
@@ -638,6 +660,10 @@ static int transpileSourceToC(const char* scriptPath, const char* outPath) {
 }
 
 int main(int argc, const char* argv[]) {
+    signal(SIGSEGV, rudyCrashSignalHandler);
+    signal(SIGABRT, rudyCrashSignalHandler);
+    signal(SIGFPE,  rudyCrashSignalHandler);
+    signal(SIGILL,  rudyCrashSignalHandler);
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     initVM();

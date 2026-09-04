@@ -357,6 +357,36 @@ bool vmExecutePower(void) {
     return true;
 }
 
+static bool callDunderBinary(Value a, Value b, const char* name) {
+    if (IS_INSTANCE(a)) {
+        ObjInstance* inst = AS_INSTANCE(a);
+        ObjString* mName = copyString(name, (int)strlen(name));
+        push(OBJ_VAL(mName));
+        Value method = NONE_VAL;
+        bool found = false;
+        ObjClass* klass = inst->klass;
+        while (klass != NULL) {
+            if (tableGet(&klass->methods, mName, &method)) {
+                found = true;
+                break;
+            }
+            klass = klass->superclass;
+        }
+        pop();
+        if (found) {
+            push(a);
+            push(b);
+            if (callValue(method, 1)) {
+                if (run() == INTERPRET_OK) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
 bool vmExecuteMatmul(void) {
     Value b = pop();
     Value a = pop();
@@ -364,8 +394,10 @@ bool vmExecuteMatmul(void) {
         ObjTensor* res = autogradMatMul(AS_TENSOR(a), AS_TENSOR(b));
         if (res == NULL) return false;
         push(OBJ_VAL(res));
+    } else if (callDunderBinary(a, b, "__matmul__")) {
+        return true;
     } else {
-        runtimeError("Operands for @ must be tensors.");
+        runtimeError("Operands for @ must be tensors or implement __matmul__.");
         return false;
     }
     return true;
@@ -386,6 +418,8 @@ bool vmExecuteFloorDivide(void) {
         double bv = AS_NUMBER(b);
         if (bv == 0) { runtimeError("ZeroDivisionError: floor division by zero"); return false; }
         push(FLOAT_VAL(floor(AS_NUMBER(a) / bv)));
+    } else if (callDunderBinary(a, b, "__floordiv__")) {
+        return true;
     } else {
         runtimeError("Operands must be numbers for //.");
         return false;

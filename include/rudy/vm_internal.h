@@ -75,6 +75,7 @@ bool vmExecuteSlice(void);
 bool vmExecuteUnpack(uint8_t count);
 bool vmExecuteUnpackEx(uint8_t before, uint8_t after);
 bool vmExecuteIn(void);
+bool vmExecuteIter(void);
 void vmExecuteBuildList(int count);
 void vmExecuteBuildDict(int count);
 void vmExecuteBuildSet(int count);
@@ -87,6 +88,7 @@ bool vmExecuteRecordDef(ObjString* name, int fieldCount, ObjString** fieldNames)
 bool vmExecuteEnumDef(ObjString* name, int memberCount, ObjString** memberNames, int64_t* memberValues);
 bool vmExecuteCallMethod(ObjString* name, int argCount);
 bool vmExecuteGetAttr(void);
+bool vmExecuteInherit(void);
 bool vmExecuteCallVarargs(int posArgCount);
 bool vmExecuteCallKw(int posArgCount);
 bool vmExecuteInvokeKw(ObjString* method, int argCount);

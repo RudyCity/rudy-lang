@@ -421,6 +421,103 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             *outResult = OBJ_VAL(res);
             return true;
         }
+
+        if (strcmp(methodName, "format") == 0) {
+            int cap = str->length * 2 + 64;
+            char* out = ALLOCATE(char, cap);
+            int outLen = 0;
+            int argIdx = 0;
+            int i = 0;
+
+            while (i < str->length) {
+                if (str->chars[i] == '{') {
+                    if (i + 1 < str->length && str->chars[i + 1] == '{') {
+                        if (outLen + 1 >= cap) {
+                            out = GROW_ARRAY(char, out, cap, cap * 2);
+                            cap *= 2;
+                        }
+                        out[outLen++] = '{';
+                        i += 2;
+                        continue;
+                    }
+                    i++;
+                    int targetArg = -1;
+                    char keyBuf[64];
+                    bool isNamed = false;
+                    if (i < str->length && isdigit((unsigned char)str->chars[i])) {
+                        targetArg = 0;
+                        while (i < str->length && isdigit((unsigned char)str->chars[i])) {
+                            targetArg = targetArg * 10 + (str->chars[i] - '0');
+                            i++;
+                        }
+                    } else if (i < str->length && str->chars[i] == '}') {
+                        targetArg = argIdx++;
+                    } else {
+                        int klen = 0;
+                        while (i < str->length && str->chars[i] != '}' && klen < 63) {
+                            keyBuf[klen++] = str->chars[i++];
+                        }
+                        keyBuf[klen] = '\0';
+                        isNamed = true;
+                    }
+
+                    while (i < str->length && str->chars[i] != '}') i++;
+                    if (i < str->length && str->chars[i] == '}') i++;
+
+                    Value v = NONE_VAL;
+                    if (isNamed) {
+                        for (int a = 0; a < argCount; a++) {
+                            if (IS_DICT(args[a])) {
+                                if (dictGetByCString(AS_DICT(args[a]), keyBuf, &v)) {
+                                    break;
+                                }
+                            }
+                        }
+                    } else if (targetArg >= 0 && targetArg < argCount) {
+                        v = args[targetArg];
+                    }
+
+                    const char* sPtr = "";
+                    int sLen = 0;
+                    char* dynStr = NULL;
+                    if (IS_STRING(v)) {
+                        ObjString* os = AS_STRING(v);
+                        sPtr = os->chars;
+                        sLen = os->length;
+                    } else {
+                        dynStr = valueToStringAlloc(v);
+                        if (dynStr) {
+                            sPtr = dynStr;
+                            sLen = (int)strlen(dynStr);
+                        }
+                    }
+
+                    while (outLen + sLen + 1 >= cap) {
+                        out = GROW_ARRAY(char, out, cap, cap * 2);
+                        cap *= 2;
+                    }
+                    memcpy(out + outLen, sPtr, (size_t)sLen);
+                    outLen += sLen;
+                    if (dynStr) free(dynStr);
+                } else if (str->chars[i] == '}' && i + 1 < str->length && str->chars[i + 1] == '}') {
+                    if (outLen + 1 >= cap) {
+                        out = GROW_ARRAY(char, out, cap, cap * 2);
+                        cap *= 2;
+                    }
+                    out[outLen++] = '}';
+                    i += 2;
+                } else {
+                    if (outLen + 1 >= cap) {
+                        out = GROW_ARRAY(char, out, cap, cap * 2);
+                        cap *= 2;
+                    }
+                    out[outLen++] = str->chars[i++];
+                }
+            }
+            out[outLen] = '\0';
+            *outResult = OBJ_VAL(takeString(out, outLen));
+            return true;
+        }
     }
 
     return false;

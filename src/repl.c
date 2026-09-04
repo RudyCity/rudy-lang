@@ -232,6 +232,7 @@ void replWithOptions(bool quiet) {
     char line[2048];
     char buffer[16384];
     buffer[0] = '\0';
+    bool inBlock = false;
 
     for (;;) {
         if (buffer[0] == '\0') {
@@ -248,8 +249,10 @@ void replWithOptions(bool quiet) {
 
         // Check for empty line in multiline block to trigger execution
         if (buffer[0] != '\0' && (line[0] == '\n' || line[0] == '\r')) {
+            appendHistory(buffer);
             interpret(buffer);
             buffer[0] = '\0';
+            inBlock = false;
             continue;
         }
 
@@ -263,7 +266,7 @@ void replWithOptions(bool quiet) {
         }
         trimmed[tlen] = '\0';
 
-        if (strcmp(trimmed, "exit()") == 0 || strcmp(trimmed, "quit()") == 0) {
+        if (buffer[0] == '\0' && (strcmp(trimmed, "exit()") == 0 || strcmp(trimmed, "quit()") == 0)) {
             break;
         }
 
@@ -274,20 +277,23 @@ void replWithOptions(bool quiet) {
             fprintf(stderr, "Error: input too long (max %zu bytes per block).\n",
                     sizeof(buffer) - 1);
             buffer[0] = '\0';
+            inBlock = false;
             continue;
         }
         strncat(buffer, line, sizeof(buffer) - bufUsed - 1);
 
-        // Check if ends with colon ':'
-        size_t len = strlen(buffer);
-        bool endsWithColon = false;
-        for (int i = (int)len - 1; i >= 0; i--) {
-            if (buffer[i] == ' ' || buffer[i] == '\t' || buffer[i] == '\r' || buffer[i] == '\n') continue;
-            if (buffer[i] == ':') endsWithColon = true;
+        // Check if current line ends with colon ':' to enter block mode
+        bool lineEndsWithColon = false;
+        for (int i = (int)lineLen - 1; i >= 0; i--) {
+            if (line[i] == ' ' || line[i] == '\t' || line[i] == '\r' || line[i] == '\n') continue;
+            if (line[i] == ':') lineEndsWithColon = true;
             break;
         }
+        if (lineEndsWithColon) {
+            inBlock = true;
+        }
 
-        if (!endsWithColon) {
+        if (!inBlock) {
             appendHistory(buffer);
             interpret(buffer);
             buffer[0] = '\0';

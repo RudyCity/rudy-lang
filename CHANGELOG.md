@@ -4,6 +4,40 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.101.0] - 2026-09-04
+
+### Added
+- **OOP Protocol Expansions (`src/vm_ops_oop.c`, `src/vm_ops_collections.c`, `src/vm_ops_arith.c`)**:
+  - Implemented Python Descriptor Protocol (`__get__`, `__set__`, and `__set_name__`) for property access, mutations, and class definition time attribute binding.
+  - Implemented `__slots__` attribute restriction on class instances, disallowing undeclared dynamic attribute creation.
+  - Implemented `__init_subclass__` hook execution during class inheritance dispatch (`OP_INHERIT`).
+  - Added support for `__contains__` dunder method in membership testing (`item in instance`).
+  - Implemented dunder operator overloading for matrix multiplication `@` (`__matmul__`) and floor division `//` (`__floordiv__`) on class instances.
+  - Added `__name__` and `__base__` attribute access on class objects (`cls.__name__`, `cls.__base__`).
+- **Python Syntax Expansions (`src/compiler_decl.c`, `src/compiler_patterns.c`, `src/compiler_stmt_control.c`, `src/chunk.c`, `include/rudy/opcode.h`, `include/rudy/object.h`)**:
+  - Implemented positional-only parameter syntax (`/`) with strict keyword argument validation in calls.
+  - Implemented `raise X from Y` exception chaining with `OP_RAISE_FROM` and `__cause__` propagation.
+  - Added class pattern matching (`case Point(x, y):` and `case Point(y=b, x=a):`) with case guard expressions.
+  - Enhanced walrus operator (`:=`) identifier prescan across nested parenthesis expressions.
+  - Added `async with` fallback support for `__aenter__` and `__aexit__`.
+- **Standard Library & Builtins Additions (`src/builtin_methods_str.c`, `src/builtin_os_sys.c`, `src/vm_call.c`)**:
+  - Implemented `str.format(*args, **kwargs)` supporting both positional (`{}`, `{0}`) and named (`{key}`) keyword argument interpolation.
+  - Added `os.rmdir()` and `os.unlink()` to the `os` standard module.
+  - Fixed Windows `os.listdir()` to strip trailing slashes and backslashes.
+- **Developer Experience & Diagnostics Tooling (`src/main.c`, `src/cli.c`, `src/repl.c`, `src/vm_core.c`, `include/rudy/cli.h`)**:
+  - Added `--strict` CLI flag for strict syntax, types, and warnings.
+  - Registered fatal crash signal handlers for `SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL` with active call frame diagnostics.
+  - Added chained exception stack traces displaying `[Cause]` chain.
+  - Fixed multiline REPL block buffer retention tracking on trailing colons (`:`).
+- **Comprehensive OOP & DX Unit Test Suite (`tests/test_suite_oop_and_dx.c`)**:
+  - Added full test suite verifying all 22 improvements and registered it in `tests/test_runner.c`.
+
+### Fixed
+- **Exception Handler Matching for Standard Errors (`src/vm_core.c`)**:
+  - Allowed `except Exception:` and `except BaseException:` handlers to catch all standard runtime errors (`TypeError`, `ValueError`, `KeyError`, `IndexError`, etc.).
+- **Stack Balance in OOP Metaclass Hooks & Descriptors (`src/vm_ops_oop.c`)**:
+  - Fixed stack balance when executing `__init_subclass__`, `__set_name__`, and `__set__` so return values from VM sub-executions are cleanly popped without stack drift.
+
 ## [7.100.0] - 2026-09-04
 
 ### Added

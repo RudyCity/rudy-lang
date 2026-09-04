@@ -186,5 +186,6 @@ void testPythonBlockersSuite(void);
 void testEnterpriseWebGuardsSuite(void);
 void testSuperagentBlockersRemediationSuite(void);
 void testSyntaxFundamentalsAndStdlibExtSuite(void);
+void testOopProtocolsAndDxSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

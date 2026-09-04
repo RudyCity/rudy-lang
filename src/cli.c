@@ -133,6 +133,13 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
                 opts->debug = true;
                 i++;
                 continue;
+            } else if (strcmp(arg, "--strict") == 0) {
+                opts->strict = true;
+                if (opts->warnOptionCount < MAX_CLI_WARN_OPTIONS) {
+                    opts->warnOptions[opts->warnOptionCount++] = "error";
+                }
+                i++;
+                continue;
             } else if (strcmp(arg, "--check-hash-based-pycs") == 0) {
                 if (i + 1 >= argc) {
                     fprintf(stderr, "Argument expected for the --check-hash-based-pycs option\n");

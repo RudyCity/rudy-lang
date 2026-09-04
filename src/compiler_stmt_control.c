@@ -3,10 +3,16 @@
 void raiseStatement(void) {
     if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
         emitConstant(OBJ_VAL(copyString("RuntimeError", 12)));
+        emitByte(OP_RAISE);
     } else {
         expression();
+        if (match(TOKEN_FROM)) {
+            expression();
+            emitByte(OP_RAISE_FROM);
+        } else {
+            emitByte(OP_RAISE);
+        }
     }
-    emitByte(OP_RAISE);
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
         if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
@@ -105,6 +111,7 @@ void yieldStatement(void) {
 
         // 1. Evaluate sequence expression -> stored in hidden slot (seq)
         expression();
+        emitByte(OP_ITER);
         Token hiddenSeq = {.start = "", .length = 0};
         addLocal(hiddenSeq);
         markInitialized();

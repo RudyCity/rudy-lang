@@ -981,6 +981,7 @@ void registerBuiltinCore(void) {
     // Added standard builtins
     defineNativeInTable(&vm.globals, "list", builtinList, -1);
     defineNativeInTable(&vm.globals, "tuple", builtinList, -1);
+    defineNativeInTable(&vm.globals, "iter", builtinList, -1);
     defineNativeInTable(&vm.globals, "dict", builtinDict, -1);
     defineNativeInTable(&vm.globals, "set", builtinSet, -1);
     defineNativeInTable(&vm.globals, "enumerate", builtinEnumerate, -1);

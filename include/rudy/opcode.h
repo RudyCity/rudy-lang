@@ -145,6 +145,7 @@ typedef enum {
     OP_TRY,
     OP_POP_TRY,
     OP_RAISE,
+    OP_RAISE_FROM,
 
     // Operators & Statements
     OP_IN,
@@ -154,6 +155,7 @@ typedef enum {
     OP_RECORD_DEF,
     OP_SAFE_GET_PROPERTY,
     OP_ENUM_DEF,
+    OP_ITER,
     OP_NOP,
     OP_CONSTANT_16,
     OP_GET_GLOBAL_16,

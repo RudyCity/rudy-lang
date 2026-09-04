@@ -50,27 +50,15 @@ InterpretResult run(void) {
             }
             case OP_DUP2: vm.stackTop[0] = vm.stackTop[-2]; vm.stackTop[1] = vm.stackTop[-1]; vm.stackTop += 2; break;
 
-            case OP_GET_LOCAL: {
-                uint8_t slot = READ_BYTE();
-                *vm.stackTop++ = frame->slots[slot];
-                break;
-            }
+            case OP_GET_LOCAL: { uint8_t slot = READ_BYTE(); *vm.stackTop++ = frame->slots[slot]; break; }
             case OP_GET_LOCAL_0: *vm.stackTop++ = frame->slots[0]; break; case OP_GET_LOCAL_1: *vm.stackTop++ = frame->slots[1]; break; case OP_GET_LOCAL_2: *vm.stackTop++ = frame->slots[2]; break; case OP_GET_LOCAL_3: *vm.stackTop++ = frame->slots[3]; break;
             case OP_GET_LOCAL_4: *vm.stackTop++ = frame->slots[4]; break; case OP_GET_LOCAL_5: *vm.stackTop++ = frame->slots[5]; break; case OP_GET_LOCAL_6: *vm.stackTop++ = frame->slots[6]; break; case OP_GET_LOCAL_7: *vm.stackTop++ = frame->slots[7]; break;
-            case OP_SET_LOCAL: {
-                uint8_t slot = READ_BYTE();
-                frame->slots[slot] = *(vm.stackTop - 1);
-                break;
-            }
+            case OP_SET_LOCAL: { uint8_t slot = READ_BYTE(); frame->slots[slot] = *(vm.stackTop - 1); break; }
             case OP_SET_LOCAL_0: frame->slots[0] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_1: frame->slots[1] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_2: frame->slots[2] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_3: frame->slots[3] = *(vm.stackTop - 1); break;
             case OP_SET_LOCAL_4: frame->slots[4] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_5: frame->slots[5] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_6: frame->slots[6] = *(vm.stackTop - 1); break; case OP_SET_LOCAL_7: frame->slots[7] = *(vm.stackTop - 1); break;
             case OP_SET_LOCAL_POP_0: frame->slots[0] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_1: frame->slots[1] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_2: frame->slots[2] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_3: frame->slots[3] = *(--vm.stackTop); break;
             case OP_SET_LOCAL_POP_4: frame->slots[4] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_5: frame->slots[5] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_6: frame->slots[6] = *(--vm.stackTop); break; case OP_SET_LOCAL_POP_7: frame->slots[7] = *(--vm.stackTop); break;
-            case OP_SET_LOCAL_POP: {
-                uint8_t slot = READ_BYTE();
-                frame->slots[slot] = *(--vm.stackTop);
-                break;
-            }
+            case OP_SET_LOCAL_POP: { uint8_t slot = READ_BYTE(); frame->slots[slot] = *(--vm.stackTop); break; }
             case OP_INCR_LOCAL: {
                 uint8_t slot = READ_BYTE();
                 if (IS_INT(frame->slots[slot])) {
@@ -89,16 +77,8 @@ InterpretResult run(void) {
                 }
                 break;
             }
-            case OP_GET_GLOBAL_SLOT: {
-                uint8_t slot = READ_BYTE();
-                push(vm.globalSlots[slot]);
-                break;
-            }
-            case OP_SET_GLOBAL_SLOT: {
-                uint8_t slot = READ_BYTE();
-                vm.globalSlots[slot] = peek(0);
-                break;
-            }
+            case OP_GET_GLOBAL_SLOT: { uint8_t slot = READ_BYTE(); push(vm.globalSlots[slot]); break; }
+            case OP_SET_GLOBAL_SLOT: { uint8_t slot = READ_BYTE(); vm.globalSlots[slot] = peek(0); break; }
             case OP_GET_GLOBAL:
             case OP_GET_GLOBAL_16: {
                 ObjString* name = (instruction == OP_GET_GLOBAL_16) ? READ_SHORT_STRING() : READ_STRING();
@@ -557,11 +537,11 @@ InterpretResult run(void) {
                 break;
             }
             case OP_CALL_VARARGS:
-                if (!vmExecuteCallVarargs(READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                if (!vmExecuteCallVarargs(READ_BYTE())) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             case OP_CALL_KW:
-                if (!vmExecuteCallKw(READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                if (!vmExecuteCallKw(READ_BYTE())) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             case OP_CLOSURE:
@@ -684,15 +664,7 @@ InterpretResult run(void) {
                 push(OBJ_VAL(newClass((instruction == OP_CLASS_16) ? READ_SHORT_STRING() : READ_STRING())));
                 break;
             case OP_INHERIT: {
-                Value superclass = peek(1);
-                if (!IS_CLASS(superclass)) {
-                    runtimeError("Superclass must be a class.");
-                    return INTERPRET_RUNTIME_ERROR;
-                }
-                ObjClass* subclass = AS_CLASS(peek(0));
-                subclass->superclass = AS_CLASS(superclass);
-                tableAddAll(&AS_CLASS(superclass)->methods, &subclass->methods);
-                pop(); // Subclass
+                if (!vmExecuteInherit()) return INTERPRET_RUNTIME_ERROR;
                 break;
             }
             case OP_METHOD:
@@ -798,6 +770,17 @@ InterpretResult run(void) {
             }
             case OP_RAISE: {
                 Value exVal = pop();
+                raiseException(exVal);
+                if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_RAISE_FROM: {
+                Value cause = pop();
+                Value exVal = pop();
+                if (IS_INSTANCE(exVal)) {
+                    tableSet(&AS_INSTANCE(exVal)->fields, copyString("__cause__", 9), cause);
+                }
                 raiseException(exVal);
                 if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
@@ -930,13 +913,14 @@ InterpretResult run(void) {
                 if (!vmExecuteGetAttr()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
-            case OP_IN: {
+            case OP_IN:
                 if (!vmExecuteIn()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
-            }
-            case OP_NOP: {
+            case OP_ITER:
+                if (!vmExecuteIter()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
-            }
+            case OP_NOP:
+                break;
             case OP_PRINT: {
                 uint8_t count = READ_BYTE();
                 vmExecutePrint(count);

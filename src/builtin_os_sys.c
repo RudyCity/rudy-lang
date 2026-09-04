@@ -6,11 +6,13 @@
 #include <io.h>
 #include <windows.h>
 #define MKDIR_ONE(p) _mkdir(p)
+#define RMDIR_ONE(p) _rmdir(p)
 #else
 #include <sys/types.h>
 #include <dirent.h>
 #include <unistd.h>
 #define MKDIR_ONE(p) mkdir(p, 0755)
+#define RMDIR_ONE(p) rmdir(p)
 #endif
 
 // ==========================================
@@ -62,6 +64,12 @@ static Value osExists(int argc, Value* args) {
 static Value osRemove(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
     int res = remove(AS_CSTRING(args[0]));
+    return BOOL_VAL(res == 0);
+}
+
+static Value osRmdir(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+    int res = RMDIR_ONE(AS_CSTRING(args[0]));
     return BOOL_VAL(res == 0);
 }
 
@@ -135,7 +143,15 @@ static Value osMakedirs(int argc, Value* args) {
 }
 
 static Value osListdir(int argc, Value* args) {
-    const char* dirPath = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : ".";
+    const char* rawPath = (argc >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : ".";
+    char dirPath[1024];
+    strncpy(dirPath, rawPath, sizeof(dirPath) - 1);
+    dirPath[sizeof(dirPath) - 1] = '\0';
+    int len = (int)strlen(dirPath);
+    while (len > 1 && (dirPath[len - 1] == '/' || dirPath[len - 1] == '\\')) {
+        dirPath[--len] = '\0';
+    }
+
     ObjList* list = newList();
     push(OBJ_VAL(list));
 
@@ -293,6 +309,8 @@ void registerBuiltinOsSys(void) {
     defineNativeInTable(&osMod->globals, "getenv", osGetenv, -1);
     defineNativeInTable(&osMod->globals, "exists", osExists, 1);
     defineNativeInTable(&osMod->globals, "remove", osRemove, 1);
+    defineNativeInTable(&osMod->globals, "unlink", osRemove, 1);
+    defineNativeInTable(&osMod->globals, "rmdir", osRmdir, 1);
     defineNativeInTable(&osMod->globals, "rename", osRename, 2);
     defineNativeInTable(&osMod->globals, "mkdir", osMkdir, -1);
     defineNativeInTable(&osMod->globals, "makedirs", osMakedirs, -1);

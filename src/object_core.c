@@ -410,6 +410,7 @@ ObjFunction* newFunction(void) {
     function->hasVarargs = false;
     function->hasKwargs = false;
     function->paramNameCount = 0;
+    function->posOnlyCount = 0;
     for (int i = 0; i < MAX_FUNCTION_PARAMS; i++) {
         function->paramNames[i] = NULL;
     }

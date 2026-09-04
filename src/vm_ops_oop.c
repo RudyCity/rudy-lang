@@ -18,6 +18,32 @@ bool vmExecuteGetProperty(ObjString* name) {
                     }
                     return callValue(prop->getter, 0);
                 }
+                if (IS_INSTANCE(propVal)) {
+                    ObjInstance* desc = AS_INSTANCE(propVal);
+                    Value getMethod = NONE_VAL;
+                    ObjString* getName = copyString("__get__", 7);
+                    push(OBJ_VAL(getName));
+                    bool hasGet = false;
+                    for (ObjClass* dk = desc->klass; dk != NULL; dk = dk->superclass) {
+                        if (tableGet(&dk->methods, getName, &getMethod)) {
+                            hasGet = true;
+                            break;
+                        }
+                    }
+                    pop();
+                    if (hasGet) {
+                        pop();
+                        push(propVal);
+                        push(receiver);
+                        push(OBJ_VAL(curKlass));
+                        if (callValue(getMethod, 2)) {
+                            if (run() == INTERPRET_OK) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                }
                 break;
             }
             curKlass = curKlass->superclass;
@@ -92,6 +118,16 @@ bool vmExecuteGetProperty(ObjString* name) {
         return false;
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
+        if (strcmp(name->chars, "__name__") == 0) {
+            pop();
+            push(OBJ_VAL(klass->name));
+            return true;
+        }
+        if (strcmp(name->chars, "__base__") == 0) {
+            pop();
+            push(klass->superclass ? OBJ_VAL(klass->superclass) : NONE_VAL);
+            return true;
+        }
         Value value;
         if (tableGet(&klass->methods, name, &value)) {
             pop();
@@ -178,10 +214,72 @@ bool vmExecuteSetProperty(ObjString* name) {
                     }
                     return callValue(prop->setter, 1);
                 }
+                if (IS_INSTANCE(propVal)) {
+                    ObjInstance* desc = AS_INSTANCE(propVal);
+                    Value setMethod = NONE_VAL;
+                    ObjString* setName = copyString("__set__", 7);
+                    push(OBJ_VAL(setName));
+                    bool hasSet = false;
+                    for (ObjClass* dk = desc->klass; dk != NULL; dk = dk->superclass) {
+                        if (tableGet(&dk->methods, setName, &setMethod)) {
+                            hasSet = true;
+                            break;
+                        }
+                    }
+                    pop();
+                    if (hasSet) {
+                        pop(); // value
+                        pop(); // receiver
+                        push(propVal); // descriptor
+                        push(receiver); // instance
+                        push(value); // value
+                        if (callValue(setMethod, 2)) {
+                            if (run() == INTERPRET_OK) {
+                                pop();
+                                push(value);
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                }
                 break;
             }
             curKlass = curKlass->superclass;
         }
+
+        // __slots__ enforcement
+        ObjClass* slotKlass = instance->klass;
+        bool hasSlots = false;
+        bool slotAllowed = false;
+        ObjString* slotsName = copyString("__slots__", 9);
+        push(OBJ_VAL(slotsName));
+        while (slotKlass != NULL) {
+            Value slotsVal;
+            if (tableGet(&slotKlass->methods, slotsName, &slotsVal)) {
+                hasSlots = true;
+                if (IS_LIST(slotsVal)) {
+                    ObjList* sl = AS_LIST(slotsVal);
+                    for (int s = 0; s < sl->items.count; s++) {
+                        if (IS_STRING(sl->items.values[s])) {
+                            ObjString* item = AS_STRING(sl->items.values[s]);
+                            if (item->length == name->length && memcmp(item->chars, name->chars, name->length) == 0) {
+                                slotAllowed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            slotKlass = slotKlass->superclass;
+        }
+        pop();
+        if (hasSlots && !slotAllowed) {
+            runtimeError("'%s' object has no attribute '%s' (not in __slots__).", instance->klass->name->chars, name->chars);
+            return false;
+        }
+
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 instance->fieldVals[i] = value;
@@ -235,12 +333,78 @@ bool vmExecuteSetProperty(ObjString* name) {
         Value value = peek(0);
         tableSet(&klass->methods, name, value);
         gcWriteBarrier((Obj*)klass, value);
+        if (IS_INSTANCE(value)) {
+            ObjInstance* desc = AS_INSTANCE(value);
+            Value setNameMethod = NONE_VAL;
+            ObjString* snName = copyString("__set_name__", 12);
+            push(OBJ_VAL(snName));
+            bool hasSetName = false;
+            for (ObjClass* dk = desc->klass; dk != NULL; dk = dk->superclass) {
+                if (tableGet(&dk->methods, snName, &setNameMethod)) {
+                    hasSetName = true;
+                    break;
+                }
+            }
+            pop();
+            if (hasSetName) {
+                push(value);
+                push(receiver);
+                push(OBJ_VAL(name));
+                if (callValue(setNameMethod, 2)) {
+                    if (run() == INTERPRET_OK) {
+                        pop();
+                    }
+                }
+            }
+        }
         vm.stackTop -= 2;
         push(value);
         return true;
     }
     runtimeError("Only instances and classes have fields.");
     return false;
+}
+
+bool vmExecuteInherit(void) {
+    Value superclass = peek(1);
+    if (!IS_CLASS(superclass)) {
+        runtimeError("Superclass must be a class.");
+        return false;
+    }
+    ObjClass* subclass = AS_CLASS(peek(0));
+    subclass->superclass = AS_CLASS(superclass);
+    tableAddAll(&AS_CLASS(superclass)->methods, &subclass->methods);
+
+    Value initSubclass = NONE_VAL;
+    ObjString* isName = copyString("__init_subclass__", 17);
+    push(OBJ_VAL(isName));
+    bool hasInitSub = false;
+    for (ObjClass* sk = AS_CLASS(superclass); sk != NULL; sk = sk->superclass) {
+        if (tableGet(&sk->methods, isName, &initSubclass)) {
+            hasInitSub = true;
+            break;
+        }
+    }
+    pop();
+    if (hasInitSub) {
+        if (IS_CLOSURE(initSubclass) && AS_CLOSURE(initSubclass)->function->arity == 0) {
+            push(OBJ_VAL(subclass));
+            if (callValue(initSubclass, 0)) {
+                run();
+                pop();
+            }
+        } else {
+            push(superclass);
+            push(OBJ_VAL(subclass));
+            if (callValue(initSubclass, 1)) {
+                run();
+                pop();
+            }
+        }
+    }
+
+    pop(); // Subclass
+    return true;
 }
 
 bool vmExecuteSafeGetProperty(ObjString* name) {

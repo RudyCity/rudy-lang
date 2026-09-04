@@ -35,8 +35,10 @@ void raiseException(Value exceptionVal) {
                     }
                     if (matches) break;
                 }
-                if (strncmp(errStr, p, segLen) == 0 &&
-                    (errStr[segLen] == ':' || errStr[segLen] == '\0' || errStr[segLen] == ' ')) {
+                if ((segLen == 9 && strncmp(p, "Exception", 9) == 0) ||
+                    (segLen == 13 && strncmp(p, "BaseException", 13) == 0) ||
+                    (strncmp(errStr, p, segLen) == 0 &&
+                     (errStr[segLen] == ':' || errStr[segLen] == '\0' || errStr[segLen] == ' '))) {
                     matches = true;
                     break;
                 }
@@ -67,12 +69,25 @@ void raiseException(Value exceptionVal) {
         CallFrame* frame = &vm.frames[i];
         ObjFunction* function = frame->closure->function;
         size_t instruction = frame->ip - function->chunk.code - 1;
-        int line = function->chunk.lines[instruction];
+        int line = (instruction < (size_t)function->chunk.count) ? function->chunk.lines[instruction] : 0;
         fprintf(stderr, "  [line %d] in ", line);
         if (function->name == NULL) {
             fprintf(stderr, "script\n");
         } else {
             fprintf(stderr, "%s()\n", function->name->chars);
+        }
+    }
+
+    if (IS_INSTANCE(exceptionVal)) {
+        ObjInstance* inst = AS_INSTANCE(exceptionVal);
+        Value causeVal;
+        ObjString* causeKey = copyString("__cause__", 9);
+        if (tableGet(&inst->fields, causeKey, &causeVal)) {
+            char* causeStr = valueToStringAlloc(causeVal);
+            if (causeStr) {
+                fprintf(stderr, "\nThe above exception was the direct cause of the following exception:\n  [Cause] %s\n", causeStr);
+                free(causeStr);
+            }
         }
     }
     resetStack();
@@ -332,6 +347,7 @@ void printProfileSummary(void) {
         [OP_TRY] = "OP_TRY",
         [OP_POP_TRY] = "OP_POP_TRY",
         [OP_RAISE] = "OP_RAISE",
+        [OP_RAISE_FROM] = "OP_RAISE_FROM",
         [OP_IN] = "OP_IN",
         [OP_PRINT] = "OP_PRINT",
         [OP_IMPORT] = "OP_IMPORT",
@@ -339,6 +355,7 @@ void printProfileSummary(void) {
         [OP_RECORD_DEF] = "OP_RECORD_DEF",
         [OP_SAFE_GET_PROPERTY] = "OP_SAFE_GET_PROPERTY",
         [OP_ENUM_DEF] = "OP_ENUM_DEF",
+        [OP_ITER] = "OP_ITER",
         [OP_NOP] = "OP_NOP",
         [OP_CONSTANT_16] = "OP_CONSTANT_16",
         [OP_DELETE_PROPERTY_16] = "OP_DELETE_PROPERTY_16",

@@ -7,25 +7,92 @@ void matchStatement(void) {
     if (match(TOKEN_NEWLINE)) {}
     consume(TOKEN_INDENT, "Expected indented block after match statement.");
 
+    beginScope();
+    Token hiddenTarget = {.start = "", .length = 0};
+    addLocal(hiddenTarget);
+    markInitialized();
+    int targetSlot = current->localCount - 1;
+
     int exitJumps[128];
     int exitCount = 0;
 
     while (match(TOKEN_CASE)) {
+        bool isClassPattern = false;
+        Token classTok = {0};
         bool isCapture = false;
         Token captureVar = {0};
         if (check(TOKEN_IDENTIFIER) && !(parser.current.length == 1 && parser.current.start[0] == '_')) {
             const char* p = parser.current.start + parser.current.length;
             while (*p == ' ' || *p == '\t') p++;
-            if (*p == ':' || (p[0] == 'i' && p[1] == 'f' && (p[2] == ' ' || p[2] == '\t' || p[2] == '('))) {
+            if (*p == '(') {
+                isClassPattern = true;
+                classTok = parser.current;
+                advance();
+            } else if (*p == ':' || (p[0] == 'i' && p[1] == 'f' && (p[2] == ' ' || p[2] == '\t'))) {
                 isCapture = true;
                 captureVar = parser.current;
                 advance();
             }
         }
 
-        if (isCapture) {
+        if (isClassPattern) {
+            consume(TOKEN_LPAREN, "Expected '(' after class pattern name.");
+            Token isinstTok = {.start = "isinstance", .length = 10};
+            namedVariable(isinstTok, false);
+            emitBytes(OP_GET_LOCAL, (uint8_t)targetSlot);
+            namedVariable(classTok, false);
+            emitBytes(OP_CALL, 2);
+            int nextCaseJump = emitJump(OP_JUMP_IF_FALSE);
+            emitByte(OP_POP); // Pop true condition
+
             beginScope();
-            emitByte(OP_DUP);
+            if (!check(TOKEN_RPAREN)) {
+                do {
+                    if (check(TOKEN_RPAREN)) break;
+                    Token fieldTok;
+                    Token varTok;
+                    if (check(TOKEN_IDENTIFIER)) {
+                        Token id = parser.current;
+                        advance();
+                        if (match(TOKEN_EQUAL)) {
+                            fieldTok = id;
+                            consume(TOKEN_IDENTIFIER, "Expected variable name after '=' in keyword pattern.");
+                            varTok = parser.previous;
+                        } else {
+                            fieldTok = id;
+                            varTok = id;
+                        }
+                        emitBytes(OP_GET_LOCAL, (uint8_t)targetSlot);
+                        emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, identifierConstant(&fieldTok));
+                        addLocal(varTok);
+                        markInitialized();
+                    }
+                } while (match(TOKEN_COMMA));
+            }
+            consume(TOKEN_RPAREN, "Expected ')' after class pattern arguments.");
+
+            if (match(TOKEN_IF)) {
+                expression();
+                int guardJump = emitJump(OP_JUMP_IF_FALSE);
+                emitByte(OP_POP);
+                consume(TOKEN_COLON, "Expected ':' after case guard.");
+                block();
+                endScope();
+                exitJumps[exitCount++] = emitJump(OP_JUMP);
+                patchJump(guardJump);
+                emitByte(OP_POP);
+            } else {
+                consume(TOKEN_COLON, "Expected ':' after case pattern.");
+                block();
+                endScope();
+                exitJumps[exitCount++] = emitJump(OP_JUMP);
+            }
+
+            patchJump(nextCaseJump);
+            emitByte(OP_POP); // Pop false condition
+        } else if (isCapture) {
+            beginScope();
+            emitBytes(OP_GET_LOCAL, (uint8_t)targetSlot);
             addLocal(captureVar);
             markInitialized();
 
@@ -39,7 +106,6 @@ void matchStatement(void) {
                 exitJumps[exitCount++] = emitJump(OP_JUMP);
                 patchJump(nextCaseJump);
                 emitByte(OP_POP); // Pop false condition
-                emitByte(OP_POP); // Pop duplicate target value
             } else {
                 consume(TOKEN_COLON, "Expected ':' after case variable.");
                 block();
@@ -65,14 +131,14 @@ void matchStatement(void) {
                 exitJumps[exitCount++] = emitJump(OP_JUMP);
             }
         } else {
-            emitByte(OP_DUP); // Duplicate match target
+            emitBytes(OP_GET_LOCAL, (uint8_t)targetSlot);
             parsePrecedence(PREC_BIT_OR + 1); // First pattern (stops before | and if)
             emitByte(OP_EQUAL);
 
             while (match(TOKEN_PIPE)) {
                 int matchJump = emitJump(OP_JUMP_IF_TRUE);
                 emitByte(OP_POP); // Pop false
-                emitByte(OP_DUP); // Duplicate match target again
+                emitBytes(OP_GET_LOCAL, (uint8_t)targetSlot);
                 parsePrecedence(PREC_BIT_OR + 1);
                 emitByte(OP_EQUAL);
                 patchJump(matchJump);
@@ -108,7 +174,7 @@ void matchStatement(void) {
         patchJump(exitJumps[i]);
     }
 
-    emitByte(OP_POP); // Pop target value
+    endScope();
 }
 
 static void withStatementHelper(bool isParen) {
