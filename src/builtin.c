@@ -87,6 +87,7 @@ void registerStandardModules(void) {
     registerBuiltinUrl();
     registerBuiltinGlob();
     registerBuiltinUnittest();
+    registerBuiltinTraceback();
 
     // 66b. nn & optim modules
     ObjModule* nnMod = getOrCreateModule("nn");

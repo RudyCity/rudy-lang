@@ -458,6 +458,10 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_POP_TRY: return simpleInstruction("OP_POP_TRY", offset);
         case OP_RAISE: return simpleInstruction("OP_RAISE", offset);
         case OP_RAISE_FROM: return simpleInstruction("OP_RAISE_FROM", offset);
+        case OP_MATCH_EXCEPTION: return byteInstruction("OP_MATCH_EXCEPTION", chunk, offset);
+        case OP_BEGIN_EXCEPT: return simpleInstruction("OP_BEGIN_EXCEPT", offset);
+        case OP_RERAISE: return simpleInstruction("OP_RERAISE", offset);
+        case OP_END_EXCEPT: return simpleInstruction("OP_END_EXCEPT", offset);
         case OP_IN: return simpleInstruction("OP_IN", offset);
         case OP_PRINT: return simpleInstruction("OP_PRINT", offset);
         case OP_IMPORT: {

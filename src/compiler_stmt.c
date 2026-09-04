@@ -507,17 +507,12 @@ static void whileStatement(void) {
 static void tryStatement(void) {
     consume(TOKEN_COLON, "Expected ':' after 'try'.");
 
-    // M5: Pre-scan ahead for `except TypeName` to encode type in OP_TRY.
-    // We need to know the type name before emitting OP_TRY because OP_TRY
-    // runs before the try block executes.
-    // Encode: [OP_TRY][offset_hi][offset_lo][type_const_idx]
-    // type_const_idx = 0xFF means catch-all (no type filter).
-
     // Emit OP_TRY with jump offset placeholder + type placeholder byte
+    // 0xFF means catch-all at VM handler level: any exception jumps to except dispatch
     emitByte(OP_TRY);
     emitByte(0xff); // offset hi (patched later)
     emitByte(0xff); // offset lo (patched later)
-    emitByte(0xff); // type_const_idx placeholder (0xFF = catch-all)
+    emitByte(0xff); // type placeholder (0xFF = catch-all)
     int tryJump = currentChunk()->count - 3; // points to offset hi byte
 
     beginScope();
@@ -533,15 +528,17 @@ static void tryStatement(void) {
     if (jump > UINT16_MAX) error("Too much code to jump over.");
     currentChunk()->code[tryJump] = (jump >> 8) & 0xff;
     currentChunk()->code[tryJump + 1] = jump & 0xff;
-    // Note: type_const_idx is at tryJump + 2 (the 4th byte of OP_TRY)
+    currentChunk()->code[tryJump + 2] = 0xff;
 
-    // Except block
+    // At catchIp: exceptionVal is on the stack.
+    int endJumps[64];
+    int endJumpCount = 0;
     bool hasExcept = false;
-    if (match(TOKEN_EXCEPT)) {
+
+    while (match(TOKEN_EXCEPT)) {
         hasExcept = true;
         beginScope();
 
-        // M5: Parse optional exception type name, then optional 'as var'
         bool hasType = false;
         bool hasVar = false;
         char typeBuf[256];
@@ -584,15 +581,15 @@ static void tryStatement(void) {
             }
         }
 
-        // Patch the type_const_idx byte in OP_TRY (at tryJump + 2)
+        int nextExceptJump = -1;
         if (hasType && typeBuf[0] != '\0') {
             ObjString* typeStr = copyString(typeBuf, (int)strlen(typeBuf));
             uint8_t typeIdx = (uint8_t)addConstant(currentChunk(), OBJ_VAL(typeStr));
-            if (typeIdx < 0xFF) {
-                currentChunk()->code[tryJump + 2] = typeIdx; // set type byte
-            }
+            emitBytes(OP_MATCH_EXCEPTION, typeIdx);
+            nextExceptJump = emitJump(OP_POP_JUMP_IF_FALSE);
         }
-        // else leave as 0xFF (catch-all)
+
+        emitByte(OP_BEGIN_EXCEPT);
 
         if (hasVar) {
             addLocal(exVar);
@@ -604,40 +601,58 @@ static void tryStatement(void) {
 
         consume(TOKEN_COLON, "Expected ':' after 'except'.");
         block();
+        emitByte(OP_END_EXCEPT);
         endScope();
 
-        if (match(TOKEN_ELSE)) {
-            int exceptSkipElse = emitJump(OP_JUMP);
-            patchJump(successJump);
+        if (endJumpCount < 64) {
+            endJumps[endJumpCount++] = emitJump(OP_JUMP);
+        }
 
-            consume(TOKEN_COLON, "Expected ':' after 'else'.");
-            beginScope();
-            block();
-            endScope();
+        if (nextExceptJump != -1) {
+            patchJump(nextExceptJump);
+        }
+    }
 
-            patchJump(exceptSkipElse);
+    bool hasFinally = check(TOKEN_FINALLY);
+    int unhandledJump = -1;
+
+    if (hasExcept) {
+        if (hasFinally) {
+            emitByte(OP_TRUE);
+            unhandledJump = emitJump(OP_JUMP);
         } else {
-            patchJump(successJump);
+            emitByte(OP_RAISE);
         }
-
-        // Optional finally block
-        if (match(TOKEN_FINALLY)) {
-            consume(TOKEN_COLON, "Expected ':' after 'finally'.");
-            block();
-        }
-    } else if (match(TOKEN_FINALLY)) {
-        // try ... finally without except
-        // At catch target (exception occurred), exceptionVal is on stack.
-        // Push True to indicate exception occurred, then jump to finally.
+    } else if (hasFinally) {
         emitByte(OP_TRUE);
-        int catchJump = emitJump(OP_JUMP);
+        unhandledJump = emitJump(OP_JUMP);
+    } else {
+        error("Expected 'except' or 'finally' after 'try' block.");
+    }
 
-        // On normal path (no exception), successJump lands here.
-        patchJump(successJump);
+    // Success path (no exception occurred)
+    patchJump(successJump);
+
+    if (match(TOKEN_ELSE)) {
+        consume(TOKEN_COLON, "Expected ':' after 'else'.");
+        beginScope();
+        block();
+        endScope();
+    }
+
+    for (int i = 0; i < endJumpCount; i++) {
+        patchJump(endJumps[i]);
+    }
+
+    if (match(TOKEN_FINALLY)) {
         emitByte(OP_NONE);
         emitByte(OP_FALSE);
+        int normalFinallyJump = emitJump(OP_JUMP);
 
-        patchJump(catchJump);
+        if (unhandledJump != -1) {
+            patchJump(unhandledJump);
+        }
+        patchJump(normalFinallyJump);
 
         consume(TOKEN_COLON, "Expected ':' after 'finally'.");
         beginScope();
@@ -654,7 +669,6 @@ static void tryStatement(void) {
 
         block();
 
-        // If hasErr, re-raise the exception
         emitBytes(OP_GET_LOCAL, (uint8_t)hasErrSlot);
         int noRaiseJump = emitJump(OP_POP_JUMP_IF_FALSE);
         emitBytes(OP_GET_LOCAL, (uint8_t)errSlot);
@@ -662,8 +676,6 @@ static void tryStatement(void) {
         patchJump(noRaiseJump);
 
         endScope();
-    } else {
-        error("Expected 'except' or 'finally' after 'try' block.");
     }
 }
 

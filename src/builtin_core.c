@@ -200,16 +200,17 @@ static Value builtinStr(int argCount, Value* args) {
         ObjInstance* inst = AS_INSTANCE(val);
         ObjString* strName = copyString("__str__", 7);
         Value method;
-        ObjClass* klass = inst->klass;
-        while (klass != NULL) {
-            if (tableGet(&klass->methods, strName, &method)) {
-                Value result;
-                if (callObjectMethod(val, strName, 0, NULL, &result)) {
-                    return result;
+        for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+            if (tableGet(&k->methods, strName, &method)) {
+                if (IS_NATIVE(method)) {
+                    Value selfArg = val;
+                    return AS_NATIVE(method)->function(1, &selfArg);
+                } else if (IS_CLOSURE(method)) {
+                    push(val);
+                    if (callValue(method, 0) && run() == INTERPRET_OK) return pop();
                 }
                 break;
             }
-            klass = klass->superclass;
         }
     }
 

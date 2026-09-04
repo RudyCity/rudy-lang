@@ -118,25 +118,28 @@ bool callValue(Value callee, int argCount) {
                 ObjClass* klass = AS_CLASS(callee);
                 vm.stackTop[-argCount - 1] = OBJ_VAL(newInstance(klass));
 
+                Value initVal;
                 if (klass->initializer != NULL) {
                     return vmCall(klass->initializer, argCount);
-                }
-
-                Value initializer;
-                if (tableGet(&klass->methods, vm.initString, &initializer)) {
-                    klass->initializer = AS_CLOSURE(initializer);
-                    return vmCall(AS_CLOSURE(initializer), argCount);
+                } else if (tableGet(&klass->methods, vm.initString, &initVal)) {
+                    if (IS_CLOSURE(initVal)) {
+                        klass->initializer = AS_CLOSURE(initVal);
+                        return vmCall(AS_CLOSURE(initVal), argCount);
+                    } else if (IS_NATIVE(initVal)) {
+                        ObjNative* nat = AS_NATIVE(initVal);
+                        nat->function(argCount + 1, vm.stackTop - argCount - 1);
+                        vm.stackTop -= argCount;
+                        return true;
+                    }
                 } else if (strcmp(klass->name->chars, "Namespace") == 0) {
                     ObjInstance* inst = AS_INSTANCE(vm.stackTop[-argCount - 1]);
                     if (argCount == 1 && IS_DICT(vm.stackTop[-1])) {
                         ObjDict* dict = AS_DICT(vm.stackTop[-1]);
                         for (int i = 0; i < dict->capacity; i++) {
                             DictEntry* e = &dict->entries[i];
-                            if (!e->isOccupied || !IS_STRING(e->key)) continue;
-                            if (inst->fieldCount < 64) {
+                            if (e->isOccupied && IS_STRING(e->key) && inst->fieldCount < 64) {
                                 inst->fieldKeys[inst->fieldCount] = AS_STRING(e->key);
-                                inst->fieldVals[inst->fieldCount] = e->value;
-                                inst->fieldCount++;
+                                inst->fieldVals[inst->fieldCount++] = e->value;
                             }
                         }
                     }
@@ -953,11 +956,9 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
             if (hasGa) {
                 push(receiver);
                 push(OBJ_VAL(method));
-                if (callValue(gaMethod, 1)) {
-                    if (run() == INTERPRET_OK) {
-                        fnVal = pop();
-                        found = true;
-                    }
+                if (callValue(gaMethod, 1) && run() == INTERPRET_OK) {
+                    fnVal = pop();
+                    found = true;
                 }
             }
         }

@@ -226,6 +226,8 @@ set(RUDY_CORE_SOURCES
     src/skills_cli.c
     src/doctor.c
     src/test_framework.c
+    src/exceptions.c
+    src/builtin_traceback.c
 )
 
 # Main CLI executable.
@@ -248,6 +250,7 @@ add_executable(rudy_test
     tests/test_suite_oop_and_dx.c
     tests/test_suite_kwargs_and_params.c
     tests/test_suite_diagnostic.c
+    tests/test_suite_error_handling.c
     tests/test_version_sync.c)
 
 if(WIN32)

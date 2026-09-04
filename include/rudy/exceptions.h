@@ -1,0 +1,28 @@
+﻿#ifndef RUDY_EXCEPTIONS_H
+#define RUDY_EXCEPTIONS_H
+
+#include "rudy/common.h"
+#include "rudy/value.h"
+#include "rudy/object.h"
+
+// Lifecycle
+void initExceptions(void);
+
+// Lookup and Instantiation
+ObjClass* getExceptionClass(const char* name);
+ObjInstance* newExceptionInstance(const char* className, const char* message);
+
+// Matching
+bool vmExceptionMatches(Value exVal, const char* typePattern);
+bool vmExceptionMatchesTypeVal(Value exVal, Value typeVal);
+
+// Active Exception Stack
+void vmPushActiveException(Value exVal);
+void vmPopActiveException(void);
+Value vmGetActiveException(void);
+
+// Traceback
+void vmRecordTraceback(Value exVal);
+Value vmGetLastTraceback(void);
+
+#endif // RUDY_EXCEPTIONS_H

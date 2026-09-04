@@ -706,6 +706,21 @@ void diagnosticReportRuntimeError(const char* rawMsg, Value exVal) {
         fprintf(stderr, "   = AI-Remediation: %s\n", aiRem);
     }
 
+    if (IS_INSTANCE(exVal)) {
+        ObjInstance* inst = AS_INSTANCE(exVal);
+        Value notesVal;
+        if (tableGet(&inst->fields, copyString("__notes__", 9), &notesVal) && IS_LIST(notesVal)) {
+            ObjList* notes = AS_LIST(notesVal);
+            for (int i = 0; i < notes->items.count; i++) {
+                char* noteStr = valueToStringAlloc(notes->items.values[i]);
+                if (noteStr) {
+                    fprintf(stderr, "   = Note: %s\n", noteStr);
+                    free(noteStr);
+                }
+            }
+        }
+    }
+
     /* Print stack frames */
     fprintf(stderr, "\nCall Stack Trace (most recent call first):\n");
     for (int i = vm.frameCount - 1; i >= 0; i--) {

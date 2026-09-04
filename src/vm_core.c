@@ -1,4 +1,6 @@
 #include "rudy/vm_internal.h"
+#include "rudy/exceptions.h"
+#include "rudy/diagnostic.h"
 
 VM vm;
 
@@ -7,12 +9,15 @@ void resetStack(void) {
     vm.frameCount = 0;
     vm.openUpvalues = NULL;
     vm.tryHandlerCount = 0;
+    vm.activeExceptionCount = 0;
+    vm.lastTraceback = NONE_VAL;
+    for (int i = 0; i < 32; i++) vm.activeExceptionStack[i] = NONE_VAL;
     memset(vm.frames, 0, sizeof(vm.frames));
 }
 
 void raiseException(Value exceptionVal) {
-    // M5: convert exception to string once for type-prefix matching
-    char* errStr = valueToStringAlloc(exceptionVal);
+    // Record execution traceback and active exception before handler search
+    vmRecordTraceback(exceptionVal);
 
     // Walk the try-handler stack from innermost to outermost
     while (vm.tryHandlerCount > 0) {
@@ -21,55 +26,41 @@ void raiseException(Value exceptionVal) {
         // If handler has a type filter, check if exception matches type or class
         bool matches = true;
         if (handler->exType != NULL) {
-            matches = false;
-            const char* p = handler->exType->chars;
-            while (*p) {
-                const char* nextPipe = strchr(p, '|');
-                size_t segLen = nextPipe ? (size_t)(nextPipe - p) : strlen(p);
-                if (IS_INSTANCE(exceptionVal)) {
-                    for (ObjClass* k = AS_INSTANCE(exceptionVal)->klass; k != NULL; k = k->superclass) {
-                        if (strncmp(k->name->chars, p, segLen) == 0 && k->name->chars[segLen] == '\0') {
-                            matches = true;
-                            break;
-                        }
-                    }
-                    if (matches) break;
-                }
-                if ((segLen == 9 && strncmp(p, "Exception", 9) == 0) ||
-                    (segLen == 13 && strncmp(p, "BaseException", 13) == 0) ||
-                    (strncmp(errStr, p, segLen) == 0 &&
-                     (errStr[segLen] == ':' || errStr[segLen] == '\0' || errStr[segLen] == ' '))) {
-                    matches = true;
-                    break;
-                }
-                if (!nextPipe) break;
-                p = nextPipe + 1;
-            }
+            matches = vmExceptionMatches(exceptionVal, handler->exType->chars);
         }
 
         vm.tryHandlerCount--;
 
         if (matches) {
+            vm.activeExceptionCount = handler->activeExceptionCount;
             vm.frameCount = handler->frameIndex;
             vm.stackTop = handler->stackTop;
             CallFrame* frame = &vm.frames[vm.frameCount - 1];
             frame->ip = handler->catchIp;
             push(exceptionVal);
-            free(errStr);
             return;
         }
         // Type didn't match — pop handler and try the next one
     }
 
     // No matching handler found — unhandled exception
-    diagnosticReportRuntimeError(errStr, exceptionVal);
-    free(errStr);
+    char* errStr = NULL;
+    if (IS_INSTANCE(exceptionVal)) {
+        ObjInstance* inst = AS_INSTANCE(exceptionVal);
+        Value msgVal;
+        if (tableGet(&inst->fields, copyString("message", 7), &msgVal) && IS_STRING(msgVal) && AS_STRING(msgVal)->length > 0) {
+            errStr = _strdup(AS_CSTRING(msgVal));
+        }
+    }
+    if (!errStr) errStr = valueToStringAlloc(exceptionVal);
+    diagnosticReportRuntimeError(errStr ? errStr : "", exceptionVal);
+    if (errStr) free(errStr);
 
     if (IS_INSTANCE(exceptionVal)) {
         ObjInstance* inst = AS_INSTANCE(exceptionVal);
         Value causeVal;
         ObjString* causeKey = copyString("__cause__", 9);
-        if (tableGet(&inst->fields, causeKey, &causeVal)) {
+        if (tableGet(&inst->fields, causeKey, &causeVal) && !IS_NONE(causeVal)) {
             char* causeStr = valueToStringAlloc(causeVal);
             if (causeStr) {
                 fprintf(stderr, "\nThe above exception was the direct cause of the following exception:\n  [Cause] %s\n", causeStr);
@@ -87,7 +78,10 @@ void runtimeError(const char* format, ...) {
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
 
-    Value exVal = OBJ_VAL(copyString(buffer, (int)strlen(buffer)));
+    DiagnosticCategory cat = diagnosticClassify(buffer);
+    const char* catName = diagnosticCategoryName(cat);
+    ObjInstance* inst = newExceptionInstance(catName, buffer);
+    Value exVal = inst ? OBJ_VAL(inst) : OBJ_VAL(copyString(buffer, (int)strlen(buffer)));
     raiseException(exVal);
 }
 
@@ -170,6 +164,7 @@ void initVM(void) {
     initFlutterBridge();
 
     registerBuiltins();
+    initExceptions();
 }
 
 void freeVM(void) {
@@ -335,6 +330,10 @@ void printProfileSummary(void) {
         [OP_POP_TRY] = "OP_POP_TRY",
         [OP_RAISE] = "OP_RAISE",
         [OP_RAISE_FROM] = "OP_RAISE_FROM",
+        [OP_MATCH_EXCEPTION] = "OP_MATCH_EXCEPTION",
+        [OP_BEGIN_EXCEPT] = "OP_BEGIN_EXCEPT",
+        [OP_RERAISE] = "OP_RERAISE",
+        [OP_END_EXCEPT] = "OP_END_EXCEPT",
         [OP_IN] = "OP_IN",
         [OP_PRINT] = "OP_PRINT",
         [OP_IMPORT] = "OP_IMPORT",

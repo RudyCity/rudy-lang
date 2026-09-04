@@ -21,6 +21,7 @@ typedef struct {
     uint8_t* catchIp;
     Value* stackTop;
     ObjString* exType;   // M5: expected exception type name (NULL = catch-all)
+    int activeExceptionCount;
 } TryHandler;
 
 typedef enum {
@@ -55,6 +56,10 @@ typedef struct {
 
     TryHandler tryHandlers[TRY_HANDLERS_MAX];
     int tryHandlerCount;
+
+    Value activeExceptionStack[32];
+    int activeExceptionCount;
+    Value lastTraceback;
 
     size_t bytesAllocated;
     size_t nextGC;

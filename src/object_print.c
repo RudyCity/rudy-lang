@@ -408,6 +408,10 @@ char* objectToStringAlloc(Value value) {
                 strcat(buffer, ")");
                 return buffer;
             }
+            Value msgVal;
+            if (tableGet(&inst->fields, copyString("message", 7), &msgVal) && IS_STRING(msgVal)) {
+                return _strdup(AS_CSTRING(msgVal));
+            }
             char* buffer = (char*)malloc(inst->klass->name->length + 64);
             sprintf(buffer, "<%s object at %p>", inst->klass->name->chars, (void*)inst);
             return buffer;

@@ -4,6 +4,29 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.105.0] - 2026-09-05
+
+### Added
+- **Complete Standard Exception Hierarchy (`include/rudy/exceptions.h`, `src/exceptions.c`)**:
+  - Implemented standard class inheritance hierarchy: `BaseException` -> `Exception` -> (`TypeError`, `ValueError`, `NameError`, `UnboundLocalError`, `AttributeError`, `ArgumentError`, `LookupError` (`IndexError`, `KeyError`), `ArithmeticError` (`ZeroDivisionError`, `OverflowError`), `RuntimeError` (`NotImplementedError`, `RecursionError`), `AssertionError`, `ImportError` (`ModuleNotFoundError`), `OSError` (`FileNotFoundError`, `PermissionError`, `TimeoutError`), `StopIteration`, `SyntaxError`, `ExceptionGroup`).
+  - Standardized exception instantiation and attributes: `__init__(self, *args)` populates `self.args` and `self.message`.
+  - Implemented PEP 678 Exception Notes: `add_note(note)` method and `__notes__` list attribute.
+  - Subclassing support for user custom exceptions: `class MyCustomError(Exception): pass`.
+- **Modern Multi-Clause `try ... except ... else ... finally` Engine (`src/compiler_stmt.c`, `src/vm.c`, `include/rudy/opcode.h`)**:
+  - Sequential multiple `except` clause handling with `OP_MATCH_EXCEPTION` and `OP_END_EXCEPT`.
+  - Multi-type except tuples: `except (TypeError, ValueError) as err:`.
+  - Optional `else:` block executed when no exception is thrown in the `try:` block.
+  - Guaranteed `finally:` execution across normal completion, caught exceptions, and unhandled propagated exceptions.
+  - Bare `raise` statement with `OP_RERAISE` re-raising the active exception from nested exception handlers.
+- **Built-in `traceback` Module (`src/builtin_traceback.c`, `include/rudy/builtin_internal.h`)**:
+  - Standard module `traceback` providing `format_exc()`, `print_exc()`, `format_stack()`, `print_stack()`, `extract_tb()`, and `extract_stack()`.
+- **Python-Compatible `sys.exc_info()` API (`src/builtin_os_sys.c`)**:
+  - Added `sys.exc_info()` returning `[type, value, traceback]` during active exception handling and `[None, None, None]` outside handlers.
+- **Native Runtime Error Classification**:
+  - Automatically wraps native VM runtime errors (division by zero, undefined names, index out of bounds, key error, type errors) into standard exception instances catchable via standard `try ... except` blocks.
+- **Comprehensive Unit Testing Suite (`tests/test_suite_error_handling.c`, `tests/test_runner.c`)**:
+  - Added `testModernErrorHandlingSuite` (suite #187) with 8 comprehensive integration tests covering exception subclassing, `add_note`, multi-clause try-except-else-finally, guaranteed finally, bare raise, `sys.exc_info`, `traceback`, and runtime error conversion.
+
 ## [7.104.0] - 2026-09-05
 
 ### Added

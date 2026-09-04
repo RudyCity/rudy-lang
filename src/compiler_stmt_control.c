@@ -2,8 +2,7 @@
 
 void raiseStatement(void) {
     if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
-        emitConstant(OBJ_VAL(copyString("RuntimeError", 12)));
-        emitByte(OP_RAISE);
+        emitByte(OP_RERAISE);
     } else {
         expression();
         if (match(TOKEN_FROM)) {

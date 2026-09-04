@@ -1,4 +1,5 @@
 #include "rudy/vm_internal.h"
+#include "rudy/exceptions.h"
 
 InterpretResult run(void) {
     int targetFrameCount = vm.frameCount - 1;
@@ -91,8 +92,7 @@ InterpretResult run(void) {
                 if (entry == NULL || entry->key == NULL) {
                     if (g != &vm.globals) entry = tableFindEntry(&vm.globals, name);
                     if (entry == NULL || entry->key == NULL) {
-                        runtimeError("Undefined variable '%s'.", name->chars);
-                        return INTERPRET_RUNTIME_ERROR;
+                        RUNTIME_ERROR("Undefined variable '%s'.", name->chars);
                     }
                 }
                 if (g == &vm.globals) { name->cachedGlobalEntry = entry; name->cachedGlobalVersion = vm.globalsVersion; }
@@ -346,8 +346,7 @@ InterpretResult run(void) {
                     pop();
                     push(OBJ_VAL(autogradNeg(AS_TENSOR(val))));
                 } else {
-                    runtimeError("Operand must be a number or tensor.");
-                    return INTERPRET_RUNTIME_ERROR;
+                    RUNTIME_ERROR("Operand must be a number or tensor.");
                 }
                 break;
             }
@@ -755,6 +754,7 @@ InterpretResult run(void) {
                 handler->frameIndex = vm.frameCount;
                 handler->catchIp = frame->ip + offset;
                 handler->stackTop = vm.stackTop;
+                handler->activeExceptionCount = vm.activeExceptionCount;
                 // M5: resolve type name from constant pool, or NULL for catch-all
                 if (typeIdx != 0xFF) {
                     Value typeVal = frame->closure->function->chunk.constants.values[typeIdx];
@@ -786,6 +786,33 @@ InterpretResult run(void) {
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
+            case OP_MATCH_EXCEPTION: {
+                uint8_t typeConst = READ_BYTE();
+                Value typeVal = (typeConst != 0xFF) ? frame->closure->function->chunk.constants.values[typeConst] : NONE_VAL;
+                Value exVal = peek(0);
+                bool matched = vmExceptionMatchesTypeVal(exVal, typeVal);
+                push(BOOL_VAL(matched));
+                break;
+            }
+            case OP_BEGIN_EXCEPT: {
+                vmPushActiveException(peek(0));
+                break;
+            }
+            case OP_RERAISE: {
+                Value exVal = vmGetActiveException();
+                if (IS_NONE(exVal)) {
+                    runtimeError("No active exception to reraise.");
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                raiseException(exVal);
+                if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR;
+                frame = &vm.frames[vm.frameCount - 1];
+                break;
+            }
+            case OP_END_EXCEPT: {
+                vmPopActiveException();
+                break;
+            }
 
             case OP_BUILD_LIST: {
                 uint8_t count = READ_BYTE();
@@ -803,34 +830,6 @@ InterpretResult run(void) {
                 break;
             }
             case OP_GET_INDEX: {
-                Value indexVal = vm.stackTop[-1];
-                Value receiver = vm.stackTop[-2];
-                if (IS_LIST(receiver) && IS_INT(indexVal)) {
-                    ObjList* list = AS_LIST(receiver);
-                    uint64_t idx = (uint64_t)AS_INT(indexVal);
-                    if (idx < (uint64_t)list->items.count) {
-                        vm.stackTop[-2] = list->items.values[idx];
-                        vm.stackTop--;
-                        break;
-                    }
-                } else if (IS_DICT(receiver)) {
-                    ObjDict* dict = AS_DICT(receiver);
-                    Value res;
-                    if (dictGet(dict, indexVal, &res)) {
-                        vm.stackTop[-2] = res;
-                        vm.stackTop--;
-                        break;
-                    }
-                } else if (IS_STRING(receiver) && IS_INT(indexVal)) {
-                    ObjString* str = AS_STRING(receiver);
-                    uint64_t idx = (uint64_t)AS_INT(indexVal);
-                    if (idx < (uint64_t)str->length) {
-                        uint8_t c = (uint8_t)str->chars[idx];
-                        vm.stackTop[-2] = OBJ_VAL(vm.asciiChars[c]);
-                        vm.stackTop--;
-                        break;
-                    }
-                }
                 if (!vmExecuteGetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }

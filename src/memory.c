@@ -370,6 +370,10 @@ static void markRoots(void) {
     markTable(&vm.globals);
     markTable(&vm.modules);
     markObject((Obj*)vm.initString);
+    for (int i = 0; i < vm.activeExceptionCount; i++) {
+        markValue(vm.activeExceptionStack[i]);
+    }
+    markValue(vm.lastTraceback);
     for (int i = 0; i < 256; i++) {
         if (vm.asciiChars[i] != NULL) {
             markObject((Obj*)vm.asciiChars[i]);

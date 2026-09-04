@@ -6,7 +6,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.104.0
+## 🚀 Key Features of Rudy v7.105.0
+
+### 0. Modern Exception Hierarchy & Error Handling Subsystem (v7.105.0)
+Rudy v7.105.0 introduces an enterprise-grade, Python-compatible error handling architecture:
+1. **Standard Exception Class Hierarchy**: Built-in inheritance tree rooted at `BaseException` -> `Exception` (`TypeError`, `ValueError`, `NameError`, `LookupError` (`IndexError`, `KeyError`), `ArithmeticError` (`ZeroDivisionError`), `RuntimeError`, `OSError`, etc.).
+2. **Custom Subclassing & PEP 678 Notes**: User exceptions (`class MyError(Exception): pass`), instance attributes (`e.args`, `e.message`), and PEP 678 `add_note(note)` / `__notes__`.
+3. **Multi-Clause `try ... except ... else ... finally`**: Multi-clause matching, tuple matching (`except (TypeError, KeyError) as e:`), optional `else:`, guaranteed `finally:`, and bare `raise`.
+4. **Built-in `traceback` & `sys.exc_info()`**: RFC-grade `traceback` module (`format_exc`, `print_exc`, `format_stack`) and `sys.exc_info()` inspection.
+5. **Native Error Classification**: Automatic conversion of VM runtime errors into standard exception instances catchable via `try ... except`.
 
 ### 0. Modern Test System, Built-in unittest & Profiling Test Runner (v7.104.0)
 Rudy v7.104.0 introduces an enterprise-grade testing framework and test runner ecosystem:
@@ -99,15 +107,7 @@ Rudy v7.86.0 introduces a comprehensive system diagnostic and project health aud
 7. **Auto-Repair (`rudy doctor --fix`)**: Automatically scaffolds missing starter manifests and project directories.
 
 ### 0.1. Complete CPython Dynamic Polyglot Bridge & PyPI Interop (v7.85.0)
-Rudy v7.85.0 introduces direct, zero-build-dependency integration with real CPython packages (`numpy`, `pandas`, `requests`, `torch`, `math`, `scipy`):
-1. **Dynamic Host CPython Binding**: Discovers and loads existing system Python shared libraries (`python312.dll`, `libpython3.so`, `libpython3.dylib`) or bundled runtimes with zero external build requirements.
-2. **Direct Dot-Notation Invocation**: Call Python modules and methods directly with natural Rudy syntax (`math.sqrt(144)`, `requests.get("https://example.com")`, `resp.status_code`).
-3. **Native Subscript Indexing & Assignment (`obj[i]`, `obj[i] = v`)**: Access and mutate NumPy ndarrays, Pandas DataFrames, and Python dictionaries in-place using standard Rudy indexing.
-4. **Seamless For-In Loops & `len()`**: Direct iteration over Python sequences (`for x in np.array([1, 2, 3]):`) and native `len()` calculation.
-5. **Keyword Arguments (`kwargs`)**: Full keyword argument support via `py.call_kw(func, args, kwargs)`.
-6. **Object Reflection & Discovery (`py.dir(obj)`)**: Introspect methods, attributes, and docstrings of any Python object returned as a native Rudy list.
-7. **Bi-directional Tensor Acceleration**: Fast conversion between Rudy `tensor` objects and NumPy `ndarray` via `py.to_tensor()` and `py.from_tensor()`.
-8. **Precise Exception Handling**: Exact Python exception types and traceback error messages cleanly propagated into Rudy runtime error diagnostics.
+Direct integration with host CPython packages (`numpy`, `pandas`, `requests`, `torch`): dynamic host CPython shared library loading, direct dot-notation invocation, native subscript indexing, `len()`, keyword arguments (`kwargs`), reflection (`py.dir`), bi-directional tensor conversion, and clean exception propagation.
 
 ### 0.1. Complete Python Syntax Parity Suite (v7.78.0)
 Rudy v7.78.0 achieves seamless syntax parity with standard Python 3:

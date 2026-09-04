@@ -209,6 +209,7 @@ static const TestCase testCases[] = {
     {"testKwargsAndLargeParamClassSuite", testKwargsAndLargeParamClassSuite},
     {"testAiErrorDiagnosticsSuite", testAiErrorDiagnosticsSuite},
     {"testUnittestAndCliRunnerSuite", testUnittestAndCliRunnerSuite},
+    {"testModernErrorHandlingSuite", testModernErrorHandlingSuite},
     {"testVersionSync", testVersionSync},
 };
 

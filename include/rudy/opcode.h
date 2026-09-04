@@ -146,6 +146,10 @@ typedef enum {
     OP_POP_TRY,
     OP_RAISE,
     OP_RAISE_FROM,
+    OP_MATCH_EXCEPTION,
+    OP_BEGIN_EXCEPT,
+    OP_RERAISE,
+    OP_END_EXCEPT,
 
     // Operators & Statements
     OP_IN,

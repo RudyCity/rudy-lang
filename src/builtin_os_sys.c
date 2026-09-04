@@ -1,4 +1,6 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/exceptions.h"
+#include "rudy/diagnostic.h"
 #include <sys/stat.h>
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -302,6 +304,34 @@ static Value sysExit(int argc, Value* args) {
 #endif
 }
 
+static Value sysExcInfo(int argc, Value* args) {
+    (void)argc; (void)args;
+    Value exVal = vmGetActiveException();
+    ObjList* result = newList();
+    push(OBJ_VAL(result));
+    if (IS_NONE(exVal)) {
+        listAppend(result, NONE_VAL);
+        listAppend(result, NONE_VAL);
+        listAppend(result, NONE_VAL);
+    } else {
+        Value typeVal = NONE_VAL;
+        if (IS_INSTANCE(exVal)) {
+            typeVal = OBJ_VAL(AS_INSTANCE(exVal)->klass);
+        } else {
+            char* s = valueToStringAlloc(exVal);
+            DiagnosticCategory cat = diagnosticClassify(s ? s : "");
+            if (s) free(s);
+            ObjClass* k = getExceptionClass(diagnosticCategoryName(cat));
+            typeVal = k ? OBJ_VAL(k) : OBJ_VAL(copyString("Exception", 9));
+        }
+        listAppend(result, typeVal);
+        listAppend(result, exVal);
+        listAppend(result, vmGetLastTraceback());
+    }
+    pop();
+    return OBJ_VAL(result);
+}
+
 void registerBuiltinOsSys(void) {
     ObjModule* osMod = getOrCreateModule("os");
     defineNativeInTable(&osMod->globals, "getcwd", osGetcwd, 0);
@@ -347,6 +377,7 @@ void registerBuiltinOsSys(void) {
 
     ObjModule* sysMod = getOrCreateModule("sys");
     defineNativeInTable(&sysMod->globals, "exit", sysExit, -1);
+    defineNativeInTable(&sysMod->globals, "exc_info", sysExcInfo, 0);
     tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
     ObjList* sysPath = newList();
     push(OBJ_VAL(sysPath));
