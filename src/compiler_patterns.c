@@ -11,17 +11,79 @@ void matchStatement(void) {
     int exitCount = 0;
 
     while (match(TOKEN_CASE)) {
-        if (check(TOKEN_IDENTIFIER) && parser.current.length == 1 && parser.current.start[0] == '_') {
-            advance();
-            consume(TOKEN_COLON, "Expected ':' after '_'.");
+        bool isCapture = false;
+        Token captureVar = {0};
+        if (check(TOKEN_IDENTIFIER) && !(parser.current.length == 1 && parser.current.start[0] == '_')) {
+            const char* p = parser.current.start + parser.current.length;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == ':' || (p[0] == 'i' && p[1] == 'f' && (p[2] == ' ' || p[2] == '\t' || p[2] == '('))) {
+                isCapture = true;
+                captureVar = parser.current;
+                advance();
+            }
+        }
+
+        if (isCapture) {
             beginScope();
-            block();
-            endScope();
-            exitJumps[exitCount++] = emitJump(OP_JUMP);
+            emitByte(OP_DUP);
+            addLocal(captureVar);
+            markInitialized();
+
+            if (match(TOKEN_IF)) {
+                expression(); // Guard condition using captureVar
+                int nextCaseJump = emitJump(OP_JUMP_IF_FALSE);
+                emitByte(OP_POP); // Pop true condition
+                consume(TOKEN_COLON, "Expected ':' after case guard.");
+                block();
+                endScope();
+                exitJumps[exitCount++] = emitJump(OP_JUMP);
+                patchJump(nextCaseJump);
+                emitByte(OP_POP); // Pop false condition
+                emitByte(OP_POP); // Pop duplicate target value
+            } else {
+                consume(TOKEN_COLON, "Expected ':' after case variable.");
+                block();
+                endScope();
+                exitJumps[exitCount++] = emitJump(OP_JUMP);
+            }
+        } else if (check(TOKEN_IDENTIFIER) && parser.current.length == 1 && parser.current.start[0] == '_') {
+            advance();
+            if (match(TOKEN_IF)) {
+                expression(); // Guard condition
+                int nextCaseJump = emitJump(OP_JUMP_IF_FALSE);
+                emitByte(OP_POP);
+                consume(TOKEN_COLON, "Expected ':' after case guard.");
+                beginScope(); block(); endScope();
+                exitJumps[exitCount++] = emitJump(OP_JUMP);
+                patchJump(nextCaseJump);
+                emitByte(OP_POP);
+            } else {
+                consume(TOKEN_COLON, "Expected ':' after '_'.");
+                beginScope();
+                block();
+                endScope();
+                exitJumps[exitCount++] = emitJump(OP_JUMP);
+            }
         } else {
             emitByte(OP_DUP); // Duplicate match target
-            expression();     // Pattern
+            parsePrecedence(PREC_BIT_OR + 1); // First pattern (stops before | and if)
             emitByte(OP_EQUAL);
+
+            while (match(TOKEN_PIPE)) {
+                int matchJump = emitJump(OP_JUMP_IF_TRUE);
+                emitByte(OP_POP); // Pop false
+                emitByte(OP_DUP); // Duplicate match target again
+                parsePrecedence(PREC_BIT_OR + 1);
+                emitByte(OP_EQUAL);
+                patchJump(matchJump);
+            }
+
+            if (match(TOKEN_IF)) {
+                int falsePatJump = emitJump(OP_JUMP_IF_FALSE);
+                emitByte(OP_POP); // Pop true pattern condition
+                expression();     // Evaluate guard condition
+                patchJump(falsePatJump);
+            }
 
             int nextCaseJump = emitJump(OP_JUMP_IF_FALSE);
             emitByte(OP_POP); // Pop true condition
@@ -49,7 +111,7 @@ void matchStatement(void) {
     emitByte(OP_POP); // Pop target value
 }
 
-void withStatement(void) {
+static void withStatementHelper(bool isParen) {
     beginScope();
 
     // 1. Evaluate context manager expression
@@ -62,7 +124,7 @@ void withStatement(void) {
     // 2. Call ctx.__enter__()
     emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
     Token enterTok = {.start = "__enter__", .length = 9};
-    uint8_t enterMethod = identifierConstant(&enterTok);
+    uint8_t enterMethod = (uint8_t)identifierConstant(&enterTok);
     emitBytes(OP_INVOKE, enterMethod);
     emitByte(0);
 
@@ -75,7 +137,21 @@ void withStatement(void) {
         emitByte(OP_POP);
     }
 
-    consume(TOKEN_COLON, "Expected ':' after with statement.");
+    bool hasNested = false;
+    if (match(TOKEN_COMMA)) {
+        if (isParen && check(TOKEN_RPAREN)) {
+            hasNested = false;
+        } else {
+            hasNested = true;
+        }
+    }
+
+    if (!hasNested) {
+        if (isParen) {
+            consume(TOKEN_RPAREN, "Expected ')' after with items.");
+        }
+        consume(TOKEN_COLON, "Expected ':' after with statement.");
+    }
 
     // 4. Try block — OP_TRY has 4 bytes: [opcode][offset_hi][offset_lo][type_idx]
     emitByte(OP_TRY);
@@ -84,15 +160,19 @@ void withStatement(void) {
     emitByte(0xff); // type_const_idx = 0xFF (catch-all for with-statement)
     int tryJump = currentChunk()->count - 3; // points to offset hi byte
 
-    beginScope();
-    block();
-    endScope();
+    if (hasNested) {
+        withStatementHelper(isParen);
+    } else {
+        beginScope();
+        block();
+        endScope();
+    }
 
     // 5. Normal completion
     emitByte(OP_POP_TRY);
     emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
     Token exitTok = {.start = "__exit__", .length = 8};
-    uint8_t exitMethod = identifierConstant(&exitTok);
+    uint8_t exitMethod = (uint8_t)identifierConstant(&exitTok);
     emitBytes(OP_INVOKE, exitMethod);
     emitByte(0);
     emitByte(OP_POP);
@@ -114,7 +194,12 @@ void withStatement(void) {
     endScope();
 }
 
-void asyncWithStatement(void) {
+void withStatement(void) {
+    bool isParen = match(TOKEN_LPAREN);
+    withStatementHelper(isParen);
+}
+
+static void asyncWithStatementHelper(bool isParen) {
     beginScope();
 
     // 1. Evaluate context manager expression
@@ -127,7 +212,7 @@ void asyncWithStatement(void) {
     // 2. Call await ctx.__aenter__()
     emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
     Token enterTok = {.start = "__aenter__", .length = 10};
-    uint8_t enterMethod = identifierConstant(&enterTok);
+    uint8_t enterMethod = (uint8_t)identifierConstant(&enterTok);
     emitBytes(OP_INVOKE, enterMethod);
     emitByte(0);
     emitByte(OP_AWAIT);
@@ -141,7 +226,21 @@ void asyncWithStatement(void) {
         emitByte(OP_POP);
     }
 
-    consume(TOKEN_COLON, "Expected ':' after async with statement.");
+    bool hasNested = false;
+    if (match(TOKEN_COMMA)) {
+        if (isParen && check(TOKEN_RPAREN)) {
+            hasNested = false;
+        } else {
+            hasNested = true;
+        }
+    }
+
+    if (!hasNested) {
+        if (isParen) {
+            consume(TOKEN_RPAREN, "Expected ')' after async with items.");
+        }
+        consume(TOKEN_COLON, "Expected ':' after async with statement.");
+    }
 
     // 4. Try block
     emitByte(OP_TRY);
@@ -150,15 +249,19 @@ void asyncWithStatement(void) {
     emitByte(0xff);
     int tryJump = currentChunk()->count - 3;
 
-    beginScope();
-    block();
-    endScope();
+    if (hasNested) {
+        asyncWithStatementHelper(isParen);
+    } else {
+        beginScope();
+        block();
+        endScope();
+    }
 
     // 5. Normal completion: await ctx.__aexit__()
     emitByte(OP_POP_TRY);
     emitBytes(OP_GET_LOCAL, (uint8_t)ctxSlot);
     Token exitTok = {.start = "__aexit__", .length = 9};
-    uint8_t exitMethod = identifierConstant(&exitTok);
+    uint8_t exitMethod = (uint8_t)identifierConstant(&exitTok);
     emitBytes(OP_INVOKE, exitMethod);
     emitByte(0);
     emitByte(OP_AWAIT);
@@ -180,6 +283,11 @@ void asyncWithStatement(void) {
 
     patchJump(normalDoneJump);
     endScope();
+}
+
+void asyncWithStatement(void) {
+    bool isParen = match(TOKEN_LPAREN);
+    asyncWithStatementHelper(isParen);
 }
 
 void asyncForStatement(void) {
@@ -231,7 +339,7 @@ void asyncForStatement(void) {
     // Condition: idx < len(seq)
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     Token lenTok = {.start = "len", .length = 3, .line = varName.line, .column = varName.column};
-    emitBytes(OP_GET_GLOBAL, identifierConstant(&lenTok));
+    emitBytes(OP_GET_GLOBAL, (uint8_t)identifierConstant(&lenTok));
     emitBytes(OP_GET_LOCAL, (uint8_t)iterSlot);
     emitBytes(OP_CALL, 1);
     emitByte(OP_LESS);
@@ -427,7 +535,7 @@ void dictOrSetLiteral(bool canAssign) {
     emitBytes(OP_GET_LOCAL, (uint8_t)idxSlot);
     emitBytes(OP_GET_LOCAL, (uint8_t)seqSlot);
     Token lenTok = {.start = "len", .length = 3};
-    emitBytes(OP_CALL_METHOD, identifierConstant(&lenTok));
+    emitBytes(OP_CALL_METHOD, (uint8_t)identifierConstant(&lenTok));
     emitByte(0);
     emitByte(OP_LESS);
 
@@ -501,7 +609,7 @@ void dictOrSetLiteral(bool canAssign) {
         emitBytes(OP_GET_LOCAL, (uint8_t)collSlot);
         expression(); // element
         Token addTok = {.start = "add", .length = 3};
-        emitBytes(OP_CALL_METHOD, identifierConstant(&addTok));
+        emitBytes(OP_CALL_METHOD, (uint8_t)identifierConstant(&addTok));
         emitByte(1);
         emitByte(OP_POP);
     }

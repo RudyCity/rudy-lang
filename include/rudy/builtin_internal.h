@@ -80,6 +80,7 @@ void registerBuiltinStdlibData(void);
 void registerBuiltinEnterprise(void);
 void registerBuiltinExtra(void);
 void registerBuiltinStdlibExt(void);
+void registerBuiltinReflect(void);
 
 // Method dispatchers
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

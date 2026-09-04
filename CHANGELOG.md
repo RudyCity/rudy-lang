@@ -5,6 +5,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.95.0] - 2026-09-04
+
+### Added
+- **Match Case Or-Patterns (`src/compiler_patterns.c`)**: Supported PEP 634 pipe-separated multi-patterns: `case 1 | 2 | 3:` and `case "a" | "b":` with short-circuit evaluation.
+- **Match Case Guards & Variable Capture (`src/compiler_patterns.c`)**: Added `case pattern if condition:`, wildcard guards `case _ if condition:`, and capture patterns `case n:` / `case n if condition:`.
+- **Multiple Context Managers & Parenthesized `with` (`src/compiler_patterns.c`)**: Supported `with A as a, B as b:` and `with (A as a, B as b):` with automatic recursive LIFO cleanup and exception handling, matching Python PEP 343 / PEP 617.
+- **Core Reflection & Introspection Built-ins (`src/builtin_reflect.c`)**:
+  - `getattr(obj, name[, default])`, `setattr(obj, name, val)`, `hasattr(obj, name)`, `delattr(obj, name)`
+  - `callable(obj)`: Identifies closures, natives, classes, bound methods, and instances implementing `__call__`.
+  - `issubclass(sub, sup)`: Checks inheritance hierarchies supporting single classes or lists/tuples of classes.
+  - `id(obj)`: Returns unique integer object identity.
+  - `hash(obj)`: Computes integer hash codes with Python-parity `TypeError: unhashable type` for mutable lists/dicts.
+  - `repr(obj)`: Returns formal string representations with quoted/escaped strings.
+  - `chr(i)` & `ord(c)`: Full ASCII and multi-byte UTF-8 Unicode character/codepoint conversions.
+  - `bin(x)`, `oct(x)`, `hex(x)`: Number base conversions with standard prefixes (`0b`, `0o`, `0x`).
+  - `divmod(a, b)`: Returns pair `[a // b, a % b]` with floor division.
+  - `pow(base, exp[, mod])`: Exponentiation with three-argument modular exponentiation for cryptographic algorithms.
+  - `locals()`: Returns local dictionary of current function scope variables or globals at top level.
+  - Upgraded `dir([obj])`: Complete reflection listing sorted attributes/methods for instances, classes, modules, dicts, lists, strings, and globals.
+
 ## [7.94.0] - 2026-09-04
 
 ### Added

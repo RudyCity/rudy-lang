@@ -6,7 +6,13 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.94.0
+## 🚀 Key Features of Rudy v7.95.0
+
+### 0. Advanced Pattern Matching, Multi-Context Managers & Core Reflection (v7.95.0)
+Rudy v7.95.0 delivers full Python 3 pattern matching and introspection capabilities:
+1. **Pattern Matching Or-Patterns & Guards**: Multi-value matching (`case 1 | 2 | 3:`), condition guards (`case pattern if cond:`), wildcard guards (`case _ if cond:`), and scoped variable capture (`case n if n > 0:`).
+2. **Multiple & Parenthesized Context Managers**: Multi-resource context managers (`with A as a, B as b:`) and parenthesized syntax (`with (A as a, B as b):`) with recursive LIFO unwinding for both `with` and `async with`.
+3. **Core Reflection & Introspection Built-ins**: Native object introspection via `getattr()`, `setattr()`, `hasattr()`, `delattr()`, `callable()`, `issubclass()`, `id()`, `hash()`, `repr()`, `chr()`, `ord()`, `bin()`, `oct()`, `hex()`, `divmod()`, `pow(b, e, m)`, `locals()`, and enhanced `dir()`.
 
 ### 0. Complete Syntax Fundamentals, Built-ins & Standard Modules Expansion (v7.94.0)
 Rudy v7.94.0 delivers full syntax parity, standard library expansion, and seamless keyword argument dispatch:
@@ -142,12 +148,7 @@ Rudy v7.57.0 introduces full 100% Enterprise-Ready cloud and distributed systems
    - L1 in-memory LRU key-value cache with TTL expiration, Redlock distributed locking with unique token leases, and single-flight stampede defense.
 
 ### 0.1. Rudy v7.56.0 Core Expansions
-Rudy v7.56.0 introduced five foundational advancements:
-1. **WASM Playground**: Interactive in-browser REPL and native WASM isolate compiler (`web/playground/`).
-2. **Tier-2 Optimizing JIT & 256-Bit SIMD**: Bytecode peephole optimizer fusing local slots and 256-bit SIMD math routines.
-3. **Universal Package Manager**: PubGrub SAT solver semantic version resolution with deterministic `rudy.lock`.
-4. **Async Web Framework & Full ORM**: Parameterized router, SSE, OpenAPI 3.0, and automated DB migrations engine.
-5. **Mobile CLI Toolchain**: `rudy mobile` supporting Android NDK, iOS Swift, and Flutter bridge generation.
+Rudy v7.56.0 introduced five foundational advancements: 1. WASM Playground (`web/playground/`), 2. Tier-2 Optimizing JIT & 256-Bit SIMD, 3. Universal Package Manager (`rudy pkg`), 4. Async Web Framework & Full ORM, and 5. Mobile CLI Toolchain (`rudy mobile`).
 
 ### 0.1. 5 Production-Ready Ecosystem "Must-Haves"
 Rudy v7.54.0 brings a unified, zero-dependency production ecosystem directly into the runtime:
@@ -155,12 +156,7 @@ Rudy v7.54.0 brings a unified, zero-dependency production ecosystem directly int
    - Single-command package manager supporting multi-language dependencies:
      ```powershell
      rudy pkg init my_app           # Initialize rudy.toml & rudy_package.json
-     rudy pkg add npm:express       # Install Node.js package
-     rudy pkg add pip:requests      # Install Python package via pip/uv
-     rudy pkg add go:github.com/gin # Install Go module
-     rudy pkg add cargo:serde       # Install Rust crate
-     rudy pkg add composer:guzzle   # Install PHP package
-     rudy pkg add gem:rails         # Install Ruby gem
+     rudy pkg add npm:express       # Install Node.js package (pip, cargo, go supported)
      rudy pkg list                  # Show installed packages in rudy_modules/
      ```
 2. **Native TLS/HTTPS & SSL Engine (`import ssl`, `runHttpsServer`)**:

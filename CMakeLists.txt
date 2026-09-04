@@ -132,6 +132,7 @@ set(RUDY_CORE_SOURCES
     src/builtin_stdlib_sys.c
     src/builtin_stdlib_data.c
     src/builtin_stdlib_ext.c
+    src/builtin_reflect.c
     src/builtin_methods.c
     src/builtin_methods_str.c
     src/builtin_methods_list.c

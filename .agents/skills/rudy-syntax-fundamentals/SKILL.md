@@ -259,18 +259,23 @@ String concatenation with `+` is fine; repeated `+` in a loop is O(n²)
 match code:
     case 200:
         print("OK")
-    case 301 | 302:               # OR
+    case 301 | 302:               # OR-pattern
         print("redirect")
     case [a, b]:                  # sequence
         print(f"pair {a} {b}")
     case {"id": x}:               # dict
         print(x)
-    case _:                       # wildcard
+    case n if n >= 400:           # variable capture + guard
+        print(f"error code: {n}")
+    case _ if is_fallback:        # wildcard + guard
+        print("fallback")
+    case _:                       # catch-all wildcard
         print("other")
 ```
 
-`match` works on literals, sequences, dicts, and `_` (wildcard). No
-class-pattern matching or guards in current version. See
+`match` supports literals, sequences, dicts, OR-patterns (`case 1 | 2:`),
+condition guards (`case pattern if cond:`), variable captures
+(`case n if n > 0:`), and `_` (wildcard). See
 `examples/13_pattern_matching.rdy`.
 
 ## 10. Lambdas, decorators, context managers
@@ -295,9 +300,17 @@ def cube(n): return n * n * n
 @dec2
 def my_func(): pass
 
-# synchronous context manager
+# synchronous context manager (single and multi-resource)
 with open("out.txt", "w") as f:
     f.write("hello\n")
+
+# multiple context managers with automatic LIFO cleanup
+with open("src.txt", "r") as src, open("dst.txt", "w") as dst:
+    dst.write(src.read())
+
+# parenthesized context managers (PEP 617)
+with (open("src.txt", "r") as src, open("dst.txt", "w") as dst):
+    dst.write(src.read())
 
 # asynchronous context manager (async with)
 class AsyncSession:
@@ -445,7 +458,9 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | unique preserve order                        | iterate and append to a list only if `not in seen`    |
 | flatten one level                            | `flat = []; for x in xs: for y in x: flat.append(y)` |
 | length / size                                | `len(x)`                                              |
-| string join                                  | `", ".join(parts)`                                    |
 | pad left / right                             | `s.ljust(n)`, `s.rjust(n)`, `s.center(n)`            |
+| attribute reflection                         | `getattr(o, "k", d)`, `setattr(o, "k", v)`, `hasattr(o, "k")`, `delattr(o, "k")` |
+| object inspection                            | `callable(x)`, `issubclass(s, c)`, `id(x)`, `hash(x)`, `repr(x)`, `dir(o)` |
+| numeric / conversions                        | `bin(x)`, `oct(x)`, `hex(x)`, `chr(i)`, `ord(c)`, `divmod(a, b)`, `pow(b, e, m)` |
 
 For deeper coverage, see the other `rudy-*` skills.

@@ -500,6 +500,45 @@ td = datetime.timedelta(seconds=3600)
 print(td.total_seconds())   # 3600.0
 ```
 
+## Reflection & Introspection Built-ins
+
+Global built-in functions available without import for dynamic inspection and manipulation:
+
+Function | Description
+---|---
+`getattr(obj, name[, default])` | Get object attribute value; returns default or raises `AttributeError`
+`setattr(obj, name, val)` | Set attribute or property on instance/class/module/dict
+`hasattr(obj, name)` | Check if attribute exists on object (returns `True` or `False`)
+`delattr(obj, name)` | Delete attribute from instance or dict key
+`callable(obj)` | Return `True` if object is callable (function, native, class, bound method, instance with `__call__`)
+`issubclass(sub, sup)` | Return `True` if `sub` inherits from `sup` (class or tuple/list of classes)
+`id(obj)` | Return unique integer memory identity of object
+`hash(obj)` | Return integer hash value; raises `TypeError` for unhashable collections (list, dict)
+`repr(obj)` | Return canonical string representation (quotes strings, escapes newlines)
+`chr(i)` / `ord(c)` | Convert Unicode codepoint to string and character to codepoint integer
+`bin(x)` / `oct(x)` / `hex(x)` | Format integer to binary (`0b...`), octal (`0o...`), or hex (`0x...`) string
+`divmod(a, b)` | Return pair `[a // b, a % b]` computed together
+`pow(b, e[, m])` | Return base^exp or modular exponentiation (base^exp) % mod
+`locals()` | Return dictionary of local variables in current call frame
+`dir([obj])` | Return sorted list of attributes/methods on object, or global symbols if called without arguments
+
+```rudy
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+p = Point(10, 20)
+print(hasattr(p, "x"))            # True
+print(getattr(p, "x"))            # 10
+setattr(p, "z", 30)
+print(getattr(p, "z"))            # 30
+print(callable(p.__init__))       # True
+print(id(p) > 0)                  # True
+print(hex(255))                   # "0xff"
+print(pow(2, 10, 1000))           # 24
+```
+
 ## Module path resolution
 
 When you write `import x`, Rudy looks up `x` in this order:
