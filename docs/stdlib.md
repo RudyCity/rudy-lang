@@ -180,12 +180,25 @@ def status_handler(req):
 # app.listen(port=3000)
 ```
 
-### `import websocket`
+### `import http` & `import url`
 ```python
-import websocket
+import http
+import url
 
-ws = websocket.Server(port=8080)
-# ws.on_message(lambda client, msg: ws.send(client, "Echo: " + msg))
+# URL Parsing & Manipulation (RFC 3986)
+u = url.parse("https://api.rudylang.dev:8443/v1/users?role=admin&active=true#section")
+print("Host:", u["host"], "Path:", u["path"], "Role:", u["params"]["role"])
+
+# URL Encoding, Joining & Unparsing
+q = url.quote("hello world & search/1")
+print("Quoted URL:", q)
+joined = url.urljoin("https://api.rudylang.dev/v1/users", "create")
+print("Joined URL:", joined)
+
+# Enterprise HTTP/HTTPS Client (WinHTTP / TLS)
+resp = http.get("https://example.com/", {"User-Agent": "RudyLang/7.103.0"})
+print("HTTP Status:", resp["status"], "OK:", resp["ok"])
+print("Response Headers:", resp["headers"])
 ```
 
 ---
@@ -202,9 +215,14 @@ p = pathlib.Path("./src/builtin.c")
 print("File exists:", p.exists())
 print("File name  :", p.name)
 
-# Globbing
+# Cross-platform Wildcard Globbing with Prefix Preservation
 c_files = glob.glob("src/*.c")
 print("Total C Source Files:", len(c_files))
+print("First match:", c_files[0]) # 'src/...' prefix is preserved
+
+# Recursive globbing & escaping
+all_rdy = glob.glob("examples/**/*.rdy", recursive=True)
+escaped = glob.escape("file*.rdy")
 ```
 
 ---

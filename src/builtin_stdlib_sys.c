@@ -1867,171 +1867,7 @@ static Value pathlibPathNative(int argCount, Value* args) {
     return OBJ_VAL(p);
 }
 
-// 35. url module
-static Value urlParseNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("url.parse() requires a URL string.");
-        return NONE_VAL;
-    }
-    const char* raw = AS_CSTRING(args[0]);
-    char scheme[32] = {0};
-    char host[256] = {0};
-    int port = 80;
-    char path[512] = "/";
-    char query[512] = {0};
-    char fragment[256] = {0};
-
-    const char* p = raw;
-    const char* schemeEnd = strstr(p, "://");
-    if (schemeEnd != NULL) {
-        int sLen = (int)(schemeEnd - p);
-        if (sLen < (int)sizeof(scheme)) {
-            strncpy(scheme, p, sLen);
-            scheme[sLen] = '\0';
-        }
-        if (strcmp(scheme, "https") == 0) port = 443;
-        p = schemeEnd + 3;
-    }
-
-    const char* slash = strchr(p, '/');
-    const char* qmark = strchr(p, '?');
-    const char* hash = strchr(p, '#');
-    const char* hostEnd = slash;
-    if (hostEnd == NULL || (qmark != NULL && qmark < hostEnd)) hostEnd = qmark;
-    if (hostEnd == NULL || (hash != NULL && hash < hostEnd)) hostEnd = hash;
-    if (hostEnd == NULL) hostEnd = p + strlen(p);
-
-    int hLen = (int)(hostEnd - p);
-    char hostPort[256] = {0};
-    if (hLen < (int)sizeof(hostPort)) {
-        strncpy(hostPort, p, hLen);
-        hostPort[hLen] = '\0';
-    }
-    char* colon = strchr(hostPort, ':');
-    if (colon != NULL) {
-        *colon = '\0';
-        port = atoi(colon + 1);
-    }
-    snprintf(host, sizeof(host), "%s", hostPort);
-    p = hostEnd;
-
-    if (*p == '/') {
-        const char* pEnd = strchr(p, '?');
-        if (pEnd == NULL) pEnd = strchr(p, '#');
-        if (pEnd == NULL) pEnd = p + strlen(p);
-        int pLen = (int)(pEnd - p);
-        if (pLen < (int)sizeof(path)) {
-            strncpy(path, p, pLen);
-            path[pLen] = '\0';
-        }
-        p = pEnd;
-    }
-
-    if (*p == '?') {
-        p++;
-        const char* qEnd = strchr(p, '#');
-        if (qEnd == NULL) qEnd = p + strlen(p);
-        int qLen = (int)(qEnd - p);
-        if (qLen < (int)sizeof(query)) {
-            strncpy(query, p, qLen);
-            query[qLen] = '\0';
-        }
-        p = qEnd;
-    }
-
-    if (*p == '#') {
-        p++;
-        strncpy(fragment, p, sizeof(fragment) - 1);
-    }
-
-    ObjDict* res = newDict();
-    push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("scheme", 6)), OBJ_VAL(copyString(scheme, (int)strlen(scheme))));
-    dictSet(res, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(host, (int)strlen(host))));
-    dictSet(res, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
-    dictSet(res, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(path, (int)strlen(path))));
-    dictSet(res, OBJ_VAL(copyString("query", 5)), OBJ_VAL(copyString(query, (int)strlen(query))));
-    dictSet(res, OBJ_VAL(copyString("fragment", 8)), OBJ_VAL(copyString(fragment, (int)strlen(fragment))));
-
-    ObjDict* params = newDict();
-    push(OBJ_VAL(params));
-    if (strlen(query) > 0) {
-        char qCopy[512];
-        strncpy(qCopy, query, sizeof(qCopy) - 1);
-        qCopy[sizeof(qCopy) - 1] = '\0';
-        char* token = strtok(qCopy, "&");
-        while (token != NULL) {
-            char* eq = strchr(token, '=');
-            if (eq != NULL) {
-                *eq = '\0';
-                dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), OBJ_VAL(copyString(eq + 1, (int)strlen(eq + 1))));
-            } else {
-                dictSet(params, OBJ_VAL(copyString(token, (int)strlen(token))), BOOL_VAL(true));
-            }
-            token = strtok(NULL, "&");
-        }
-    }
-    dictSet(res, OBJ_VAL(copyString("params", 6)), OBJ_VAL(params));
-    pop(); // params
-    pop(); // res
-    return OBJ_VAL(res);
-}
-
-static Value urlEncodeQueryNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_DICT(args[0])) {
-        runtimeError("url.encode_query() requires a dictionary.");
-        return NONE_VAL;
-    }
-    ObjDict* dict = AS_DICT(args[0]);
-    char buf[2048] = {0};
-    int offset = 0;
-    bool first = true;
-    for (int i = 0; i < dict->capacity; i++) {
-        if (dict->entries[i].isOccupied) {
-            char* kStr = valueToStringAlloc(dict->entries[i].key);
-            char* vStr = valueToStringAlloc(dict->entries[i].value);
-            int n = snprintf(buf + offset, sizeof(buf) - offset, "%s%s=%s", (first ? "" : "&"), kStr, vStr);
-            first = false;
-            if (n > 0) offset += n;
-            free(kStr);
-            free(vStr);
-        }
-    }
-    return OBJ_VAL(copyString(buf, offset));
-}
-
-static Value urlDecodeQueryNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("url.decode_query() requires a query string.");
-        return NONE_VAL;
-    }
-    ObjDict* params = newDict();
-    push(OBJ_VAL(params));
-    const char* raw = AS_CSTRING(args[0]);
-    if (*raw == '?') raw++;
-
-    const char* p = raw;
-    while (*p != '\0') {
-        const char* pairStart = p;
-        while (*p != '\0' && *p != '&') p++;
-        int pairLen = (int)(p - pairStart);
-
-        if (pairLen > 0) {
-            const char* eq = memchr(pairStart, '=', pairLen);
-            if (eq != NULL) {
-                int kLen = (int)(eq - pairStart);
-                int vLen = (int)(pairStart + pairLen - (eq + 1));
-                dictSet(params, OBJ_VAL(copyString(pairStart, kLen)),
-                                OBJ_VAL(copyString(eq + 1, vLen)));
-            } else {
-                dictSet(params, OBJ_VAL(copyString(pairStart, pairLen)), BOOL_VAL(true));
-            }
-        }
-        if (*p == '&') p++;
-    }
-    pop();
-    return OBJ_VAL(params);
-}
+// 35. url module moved to dedicated modular src/builtin_url.c
 
 // 36. decimal module
 static Value decimalNewNative(int argCount, Value* args) {
@@ -2258,36 +2094,7 @@ static Value builtinDir(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
-// 43. glob module
-static Value globGlobNative(int argCount, Value* args) {
-    ObjList* list = newList();
-    push(OBJ_VAL(list));
-    if (argCount >= 1 && IS_STRING(args[0])) {
-        const char* pat = AS_CSTRING(args[0]);
-#ifdef _WIN32
-        WIN32_FIND_DATAA fd;
-        HANDLE hFind = FindFirstFileA(pat, &fd);
-        if (hFind != INVALID_HANDLE_VALUE) {
-            do {
-                if (strcmp(fd.cFileName, ".") != 0 && strcmp(fd.cFileName, "..") != 0) {
-                    listAppend(list, OBJ_VAL(copyString(fd.cFileName, (int)strlen(fd.cFileName))));
-                }
-            } while (FindNextFileA(hFind, &fd));
-            FindClose(hFind);
-        }
-#else
-        glob_t globbuf;
-        if (glob(pat, 0, NULL, &globbuf) == 0) {
-            for (size_t i = 0; i < globbuf.gl_pathc; i++) {
-                listAppend(list, OBJ_VAL(copyString(globbuf.gl_pathv[i], (int)strlen(globbuf.gl_pathv[i]))));
-            }
-            globfree(&globbuf);
-        }
-#endif
-    }
-    pop();
-    return OBJ_VAL(list);
-}
+// 43. glob module moved to dedicated modular src/builtin_glob.c
 
 
 // 45. zipfile module
@@ -2664,11 +2471,6 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&pathMod->globals, "Path", pathlibPathNative, -1);
     defineNativeInTable(&pathMod->globals, "path", pathlibPathNative, -1);
 
-    ObjModule* urlMod = getOrCreateModule("url");
-    defineNativeInTable(&urlMod->globals, "parse", urlParseNative, 1);
-    defineNativeInTable(&urlMod->globals, "encode_query", urlEncodeQueryNative, 1);
-    defineNativeInTable(&urlMod->globals, "decode_query", urlDecodeQueryNative, 1);
-
     ObjModule* decMod = getOrCreateModule("decimal");
     defineNativeInTable(&decMod->globals, "Decimal", decimalNewNative, -1);
     defineNativeInTable(&decMod->globals, "add", decimalAddNative, 2);
@@ -2697,9 +2499,6 @@ void registerBuiltinStdlibSys(void) {
 
     ObjModule* tmpMod = getOrCreateModule("tempfile");
     defineNativeInTable(&tmpMod->globals, "NamedTemporaryFile", tempfileNamedFileNative, 0);
-
-    ObjModule* globMod = getOrCreateModule("glob");
-    defineNativeInTable(&globMod->globals, "glob", globGlobNative, 1);
 
     ObjModule* zipMod = getOrCreateModule("zipfile");
     defineNativeInTable(&zipMod->globals, "ZipFile", zipfileZipFileNative, -1);

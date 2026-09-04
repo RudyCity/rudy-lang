@@ -516,7 +516,20 @@ void testUrlParsingModule(void) {
     const char* code =
         "import url\n"
         "u = url.parse('https://api.rudylang.dev:8443/v1/auth?role=admin#section')\n"
-        "print('URL scheme:', u['scheme'], 'host:', u['host'], 'port:', u['port'], 'path:', u['path'])\n";
+        "assert u['scheme'] == 'https', 'Scheme match'\n"
+        "assert u['host'] == 'api.rudylang.dev', 'Host match'\n"
+        "assert u['port'] == 8443, 'Port match'\n"
+        "assert u['path'] == '/v1/auth', 'Path match'\n"
+        "assert u['params']['role'] == 'admin', 'Params match'\n"
+        "assert u['fragment'] == 'section', 'Fragment match'\n"
+        "# Test urljoin\n"
+        "j1 = url.urljoin('https://api.rudylang.dev/v1/users', 'create')\n"
+        "assert j1 == 'https://api.rudylang.dev/v1/create', 'Urljoin relative'\n"
+        "j2 = url.urljoin('https://api.rudylang.dev/v1/users', '/dashboard')\n"
+        "assert j2 == 'https://api.rudylang.dev/dashboard', 'Urljoin root'\n"
+        "# Test urlunparse\n"
+        "unp = url.urlunparse({'scheme': 'https', 'host': 'api.rudylang.dev', 'port': 8443, 'path': '/v1/test', 'query': 'v=1', 'fragment': 'top'})\n"
+        "assert unp == 'https://api.rudylang.dev:8443/v1/test?v=1#top', 'Urlunparse match'\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) {
@@ -532,9 +545,21 @@ void testUrlQueryEncodingDecoding(void) {
     printf("Running URL Query Encoding and Decoding test...\n");
     const char* code =
         "import url\n"
-        "q = url.encode_query({'k1': 'v1', 'k2': 'v2'})\n"
-        "p = url.decode_query(q)\n"
-        "print('Query encode:', q, 'has k1:', p['k1'])\n";
+        "# Test quote and unquote\n"
+        "q = url.quote('hello world & foo=bar/baz')\n"
+        "assert q == 'hello%20world%20%26%20foo%3Dbar/baz', 'Quote match'\n"
+        "unq = url.unquote(q)\n"
+        "assert unq == 'hello world & foo=bar/baz', 'Unquote match'\n"
+        "# Test quote_plus and unquote_plus\n"
+        "qp = url.quote_plus('hello world & test')\n"
+        "assert qp == 'hello+world+%26+test', 'Quote plus match'\n"
+        "unqp = url.unquote_plus(qp)\n"
+        "assert unqp == 'hello world & test', 'Unquote plus match'\n"
+        "# Test encode_query and decode_query\n"
+        "eq = url.encode_query({'k1': 'v 1', 'k2': 'v&2'})\n"
+        "p = url.decode_query(eq)\n"
+        "assert p['k1'] == 'v 1', 'Decoded k1'\n"
+        "assert p['k2'] == 'v&2', 'Decoded k2'\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) {
@@ -696,7 +721,40 @@ void testGlobModule(void) {
     const char* code =
         "import glob\n"
         "files = glob.glob('examples/*.rdy')\n"
-        "print('Glob matches > 0:', len(files) > 0)\n";
+        "assert len(files) > 0, 'Glob matches > 0'\n"
+        "assert files[0].startswith('examples/'), 'Prefix preserved in glob'\n"
+        "# Escape test\n"
+        "esc = glob.escape('test*.rdy')\n"
+        "assert esc == 'test[*].rdy', 'Glob escape match'\n"
+        "# iglob test\n"
+        "ifiles = glob.iglob('examples/*.rdy')\n"
+        "assert len(ifiles) == len(files), 'iglob length match'\n";
+    initVM();
+    InterpretResult r = interpret(code);
+    if (r != INTERPRET_OK) {
+        printf("Test failed with error code %d\n", r);
+        exit(1);
+    }
+    freeVM();
+    printf("Passed!\n\n");
+}
+
+
+void testHttpMethodsAndClient(void) {
+    printf("Running HTTP Methods & Client Suite test...\n");
+    const char* code =
+        "import http\n"
+        "# HTTPS GET with custom headers\n"
+        "resp = http.get('https://example.com/', {'User-Agent': 'RudyTest/1.0'})\n"
+        "assert resp['status'] == 200, 'HTTP status is 200'\n"
+        "assert resp['ok'] == True, 'HTTP ok is True'\n"
+        "assert len(resp['body']) > 0, 'HTTP body has content'\n"
+        "assert resp['url'] == 'https://example.com/', 'HTTP effective URL match'\n"
+        "# HTTP HEAD\n"
+        "r_head = http.head('https://example.com/')\n"
+        "assert r_head['status'] == 200, 'HEAD status is 200'\n"
+        "assert len(r_head['body']) == 0, 'HEAD body is empty'\n"
+        "print('HTTP Methods & Client verified successfully!')\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) {

@@ -138,6 +138,8 @@ set(RUDY_CORE_SOURCES
     src/builtin_stdlib_sys.c
     src/builtin_stdlib_data.c
     src/builtin_stdlib_ext.c
+    src/builtin_url.c
+    src/builtin_glob.c
     src/builtin_reflect.c
     src/builtin_methods.c
     src/builtin_methods_str.c
@@ -248,8 +250,8 @@ add_executable(rudy_test
     tests/test_version_sync.c)
 
 if(WIN32)
-    target_link_libraries(rudy ws2_32)
-    target_link_libraries(rudy_test ws2_32)
+    target_link_libraries(rudy ws2_32 winhttp)
+    target_link_libraries(rudy_test ws2_32 winhttp)
 else()
     target_link_libraries(rudy m pthread dl)
     target_link_libraries(rudy_test m pthread dl)
@@ -288,7 +290,7 @@ option(RUDY_BUILD_BENCH "Build benchmark programs" OFF)
 if(RUDY_BUILD_BENCH)
     add_executable(rudy_bench_runner ${RUDY_CORE_SOURCES} benchmarks/bench_runner.c)
     if(WIN32)
-        target_link_libraries(rudy_bench_runner ws2_32)
+        target_link_libraries(rudy_bench_runner ws2_32 winhttp)
     else()
         target_link_libraries(rudy_bench_runner m pthread dl)
     endif()

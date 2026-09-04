@@ -83,6 +83,8 @@ void registerBuiltinStdlibExt(void);
 void registerBuiltinReflect(void);
 void registerBuiltinRe(void);
 void registerBuiltinArgparse(void);
+void registerBuiltinUrl(void);
+void registerBuiltinGlob(void);
 
 // Method dispatchers
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

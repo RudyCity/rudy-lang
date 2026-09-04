@@ -4,6 +4,31 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.103.0] - 2026-09-05
+
+### Added
+- **RFC 3986 URL Engine Subsystem (`src/builtin_url.c`, `include/rudy/builtin_internal.h`)**:
+  - Modularized and expanded the built-in `url` module into dedicated ANSI C implementation adhering strictly to the <1,000 LOC ceiling.
+  - Implemented `url.quote(string, [safe])` and `url.quote_plus(string, [safe])` providing RFC 3986 percent-encoding with configurable unreserved character exemptions.
+  - Implemented `url.unquote(string)` and `url.unquote_plus(string)` decoding hexadecimal `%XX` sequences back into UTF-8 strings.
+  - Enhanced `url.encode_query(dict)` and `url.decode_query(string)` with automatic percent-encoding and decoding of query parameters.
+  - Added `url.urljoin(base, relative)` resolving relative URLs against base paths (absolute, scheme-relative, root-relative, directory-relative, query, and fragment references).
+  - Added `url.urlunparse(dict)` reconstructing normalized URL strings from parsed component dictionaries.
+- **Robust Cross-Platform Filesystem Globbing (`src/builtin_glob.c`, `include/rudy/builtin_internal.h`)**:
+  - Fixed Windows path prefix bug where `glob.glob("dir/*.ext")` dropped the directory prefix; directory prefixes are now preserved uniformly across Windows and POSIX.
+  - Added recursive directory globbing supporting double-star wildcards (`**/*`) and optional `recursive=True` flag.
+  - Added `glob.escape(pathname)` escaping wildcard pattern characters (`*`, `?`, `[`).
+  - Added `glob.iglob(pattern, [recursive])` providing Python iterator parity for file loops.
+- **Enterprise HTTP/HTTPS Client Engine (`src/builtin_net.c`)**:
+  - Implemented full REST HTTP method suite: `http.get`, `http.post`, `http.put`, `http.delete`, `http.patch`, `http.head`, and generic `http.request`.
+  - Added native WinHTTP client integration on Windows supporting TLS 1.2/1.3, encrypted HTTPS endpoints, automatic redirect handling, and custom request headers.
+  - Added automatic `Content-Length` computation and automatic JSON header defaults for requests with payload bodies.
+  - Added response header dictionary parsing (`response["headers"]`), status reason phrase (`response["reason"]`), and effective URL (`response["url"]`).
+- **Comprehensive Unit Testing Suite (`tests/test_suite_4.c`, `tests/test_runner.c`)**:
+  - Enhanced `testUrlParsingModule` and `testUrlQueryEncodingDecoding` to verify URL quoting, unquoting, joining, and unparsing.
+  - Enhanced `testGlobModule` to verify path prefix preservation, recursive traversal, and escaping.
+  - Added `testHttpMethodsAndClient` (suite #185) verifying HTTPS TLS requests, response headers, HEAD requests, and status metadata.
+
 ## [7.102.0] - 2026-09-04
 
 ### Added

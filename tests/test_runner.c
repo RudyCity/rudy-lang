@@ -116,6 +116,7 @@ static const TestCase testCases[] = {
     {"testTempfileModule", testTempfileModule},
     {"testIntrospectionBuiltins", testIntrospectionBuiltins},
     {"testGlobModule", testGlobModule},
+    {"testHttpMethodsAndClient", testHttpMethodsAndClient},
     {"testSecretsModule", testSecretsModule},
     {"testZipfileModule", testZipfileModule},
     {"testDifflibModule", testDifflibModule},

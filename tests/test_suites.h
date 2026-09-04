@@ -99,6 +99,7 @@ void testBisectModule(void);
 void testTempfileModule(void);
 void testIntrospectionBuiltins(void);
 void testGlobModule(void);
+void testHttpMethodsAndClient(void);
 void testSecretsModule(void);
 void testZipfileModule(void);
 void testDifflibModule(void);

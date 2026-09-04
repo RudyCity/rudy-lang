@@ -17,13 +17,19 @@ print("Parsed Query    :", parsed["query"])
 print("Parsed Fragment :", parsed["fragment"])
 print("Parsed Params   :", parsed["params"])
 
-# Query Encoding & Decoding
+# Query Encoding & Decoding (with RFC 3986 percent encoding)
 payload = {"order_id": "ORD-9982", "currency": "USD", "items": "3"}
 query_string = url.encode_query(payload)
 print("Encoded Query   :", query_string)
 
 decoded_params = url.decode_query(query_string)
 print("Decoded Params  :", decoded_params)
+
+# URL Joining & Unparsing
+joined = url.urljoin("https://api.rudylang.dev/v1/users", "create")
+print("Joined URL      :", joined)
+unparsed = url.urlunparse({"scheme": "https", "host": "api.rudylang.dev", "port": 8443, "path": "/v1/auth"})
+print("Unparsed URL    :", unparsed)
 
 print("\n=== 2. Financial Arbitrary-Precision Decimal Math ===")
 # In standard float IEEE-754: 0.1 + 0.2 produces 0.30000000000000004

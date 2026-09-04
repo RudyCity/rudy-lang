@@ -1,5 +1,4 @@
-# Example 15: Cross-Platform Sockets & HTTP Client in Rudy v3.0
-
+# Example 15: Cross-Platform Sockets & Comprehensive HTTP/HTTPS Client in Rudy
 import socket
 import http
 
@@ -7,9 +6,22 @@ print("=== Standard Socket & HTTP Module Demonstration ===")
 print("Socket module exports:", socket)
 print("HTTP module exports:", http)
 
-# Perform simple HTTP request simulation
-response = http.get("http://example.com/")
-print("HTTP Response status:", response["status"])
-print("HTTP Request OK:", response["ok"])
-print("HTTP Body length:", len(response["body"]))
-print("HTTP Header preview: Found standard HTML document")
+# 1. Native HTTPS GET with custom headers
+print("\n--- 1. HTTPS GET Request ---")
+response = http.get("https://example.com/", {"User-Agent": "RudyLang/7.103.0"})
+print("Status Code :", response["status"])
+print("Is Success  :", response["ok"])
+print("Target URL  :", response["url"])
+print("Reason      :", response["reason"])
+print("Body length :", len(response["body"]))
+print("Has Headers :", len(response["headers"]) > 0)
+
+# 2. HTTP HEAD request (headers only)
+print("\n--- 2. HTTP HEAD Request ---")
+head_resp = http.head("https://example.com/")
+print("HEAD Status :", head_resp["status"])
+print("HEAD Body   :", len(head_resp["body"]) == 0)
+
+# 3. HTTP Methods Available
+print("\n--- 3. HTTP Methods Available ---")
+print("Supported methods: http.get, http.post, http.put, http.delete, http.patch, http.head, http.request")
