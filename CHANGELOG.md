@@ -4,6 +4,27 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.102.0] - 2026-09-04
+
+### Added
+- **AI-Enriched Diagnostic & Error Reporting Subsystem (`include/rudy/diagnostic.h`, `src/diagnostic.c`)**:
+  - Implemented modern compiler diagnostic engine (Rustc / Python 3.12+ grade) providing visual source code line context with line number gutters and caret pointers (`^^^^^`).
+  - Standardized error classification taxonomy and error codes (`E0001` - `E0901`) covering `SyntaxError`, `NameError`, `AttributeError`, `TypeError`, `ArgumentError`, `IndexError`, `KeyError`, `ZeroDivisionError`, `ValueError`, `ImportError`, and `AssertionError`.
+  - Added Levenshtein distance-based fuzzy typo matching and "Did you mean?" suggestions for undefined variables (`vm.globals`), class methods, instance attributes, dictionary keys, and built-in functions.
+  - Added semantic root cause explanations (`= Note: ...`) and explicit actionable AI remediation steps (`= AI-Remediation: ...`) enabling LLM agents and human developers to perform zero-shot fixes.
+  - Added multi-mode diagnostic rendering:
+    - `FORMAT_RICH` (default): Visual line context, error code, pointer caret, note, suggestion, and AI remediation.
+    - `FORMAT_AI`: Enriched rich diagnostic plus an embedded machine-readable JSON block `<<<AI_DIAGNOSTIC>>> ... <<<END_AI_DIAGNOSTIC>>>` for deterministic parsing by agent frameworks.
+    - `FORMAT_JSON`: Pure JSON diagnostic object emitted to `stderr` for IDEs, LSPs, and tool-calling pipelines.
+    - `FORMAT_PLAIN`: Minimal legacy single-line format.
+  - Added CLI flags `--error-format=<rich|ai|json|plain>` and `--ai-errors`, as well as environment variables `RUDY_ERROR_FORMAT` and `RUDY_AI_ERRORS=1`.
+- **Diagnostic Integration in Compiler, VM & REPL (`src/compiler_core.c`, `src/vm_core.c`, `src/repl.c`, `src/cli.c`, `src/main.c`)**:
+  - Connected `errorAt` compiler error reporting to `diagnosticReportCompileError` with source line tracking.
+  - Connected unhandled exception dispatch in `raiseException` to `diagnosticReportRuntimeError` with stack trace analysis and typo suggestions.
+  - Registered active script paths and in-memory source buffers in `runFileWithOptions`, `runStdin`, and the interactive REPL.
+- **AI Error Diagnostics Test Suite (`tests/test_suite_diagnostic.c`)**:
+  - Added test suite #183 covering Levenshtein distance calculations, candidate ranking, error category classification, format toggling, and JSON diagnostic output generation.
+
 ## [7.101.1] - 2026-09-04
 
 ### Fixed

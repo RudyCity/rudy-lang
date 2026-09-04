@@ -5,6 +5,7 @@
 #include "rudy/vm.h"
 #include "rudy/http_server.h"
 #include "rudy/skills_cli.h"
+#include "rudy/diagnostic.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -125,6 +126,20 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
             } else if (strncmp(arg, "--skill=", 8) == 0) {
                 opts->skillQuery = arg + 8;
                 return 1;
+            } else if (strncmp(arg, "--error-format=", 15) == 0) {
+                diagnosticSetFormatByName(arg + 15);
+                i++;
+                continue;
+            } else if (strcmp(arg, "--error-format") == 0) {
+                if (i + 1 < argc) {
+                    diagnosticSetFormatByName(argv[++i]);
+                }
+                i++;
+                continue;
+            } else if (strcmp(arg, "--ai-errors") == 0) {
+                diagnosticSetFormat(DIAG_FORMAT_AI);
+                i++;
+                continue;
             } else if (strcmp(arg, "--profile") == 0) {
                 opts->xProfile = true;
                 i++;
@@ -830,6 +845,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  -X <opt>            : Set implementation-specific option (try -X dev, -X showrefcount)\n");
     printf("  --skills            : List all available AI agent skills and language references\n");
     printf("  --skill <name>      : Read full documentation for an AI skill (e.g. --skill syntax)\n");
+    printf("  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n");
     printf("  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n");
     printf("  --                  : End of option list; all following arguments are passed as sys.argv\n");
     printf("  -                   : Read program from stdin (terminates option list)\n");

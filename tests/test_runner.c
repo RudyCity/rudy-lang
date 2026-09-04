@@ -204,6 +204,7 @@ static const TestCase testCases[] = {
     {"testSyntaxFundamentalsAndStdlibExtSuite", testSyntaxFundamentalsAndStdlibExtSuite},
     {"testOopProtocolsAndDxSuite", testOopProtocolsAndDxSuite},
     {"testKwargsAndLargeParamClassSuite", testKwargsAndLargeParamClassSuite},
+    {"testAiErrorDiagnosticsSuite", testAiErrorDiagnosticsSuite},
     {"testVersionSync", testVersionSync},
 };
 

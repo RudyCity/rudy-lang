@@ -188,5 +188,6 @@ void testSuperagentBlockersRemediationSuite(void);
 void testSyntaxFundamentalsAndStdlibExtSuite(void);
 void testOopProtocolsAndDxSuite(void);
 void testKwargsAndLargeParamClassSuite(void);
+void testAiErrorDiagnosticsSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

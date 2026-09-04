@@ -97,6 +97,7 @@ set(RUDY_CORE_SOURCES
     src/object_tensor.c
     src/object_print.c
     src/lexer.c
+    src/diagnostic.c
     src/compiler.c
     src/compiler_core.c
     src/compiler_expr.c
@@ -243,6 +244,7 @@ add_executable(rudy_test
     tests/test_suite_syntax_ext.c
     tests/test_suite_oop_and_dx.c
     tests/test_suite_kwargs_and_params.c
+    tests/test_suite_diagnostic.c
     tests/test_version_sync.c)
 
 if(WIN32)

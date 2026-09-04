@@ -1,5 +1,6 @@
 #include "rudy/repl.h"
 #include "rudy/vm.h"
+#include "rudy/diagnostic.h"
 #include "rudy/js_engine.h"
 #include "rudy/quickjs_bridge.h"
 #include "rudy/flutter_engine.h"
@@ -95,7 +96,10 @@ void runFileWithOptions(const char* path, bool skipFirstLine) {
         while (*srcToRun != '\0' && *srcToRun != '\n') srcToRun++;
         if (*srcToRun == '\n') srcToRun++;
     }
+    diagnosticSetCurrentFile(path);
+    diagnosticSetCurrentSource(srcToRun);
     InterpretResult result = interpret(srcToRun);
+    diagnosticSetCurrentSource(NULL);
     free(source);
 
     if (result == INTERPRET_COMPILE_ERROR) exit(65);
@@ -134,7 +138,10 @@ void runStdin(bool skipFirstLine) {
         while (*srcToRun != '\0' && *srcToRun != '\n') srcToRun++;
         if (*srcToRun == '\n') srcToRun++;
     }
+    diagnosticSetCurrentFile("<stdin>");
+    diagnosticSetCurrentSource(srcToRun);
     InterpretResult result = interpret(srcToRun);
+    diagnosticSetCurrentSource(NULL);
     free(buffer);
 
     if (result == INTERPRET_COMPILE_ERROR) exit(65);
@@ -295,7 +302,10 @@ void replWithOptions(bool quiet) {
 
         if (!inBlock) {
             appendHistory(buffer);
+            diagnosticSetCurrentFile("<repl>");
+            diagnosticSetCurrentSource(buffer);
             interpret(buffer);
+            diagnosticSetCurrentSource(NULL);
             buffer[0] = '\0';
         }
     }

@@ -8,6 +8,7 @@
 #include "rudy/table.h"
 #include "rudy/value.h"
 #include "rudy/object.h"
+#include "rudy/diagnostic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

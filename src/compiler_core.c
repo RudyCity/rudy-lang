@@ -12,17 +12,14 @@ void errorAt(Token* token, const char* message) {
     if (parser.panicMode) return;
     parser.panicMode = true;
 
-    fprintf(stderr, "[line %d, col %d] Error", token->line, token->column);
-
-    if (token->type == TOKEN_EOF) {
-        fprintf(stderr, " at end of file");
-    } else if (token->type == TOKEN_ERROR) {
-        // Nothing
-    } else {
-        fprintf(stderr, " at '%.*s'", token->length, token->start);
-    }
-
-    fprintf(stderr, ": %s\n", message);
+    diagnosticReportCompileError(
+        diagnosticGetCurrentFile(),
+        token->line,
+        token->column,
+        (token->type == TOKEN_EOF || token->type == TOKEN_ERROR) ? NULL : token->start,
+        (token->type == TOKEN_EOF || token->type == TOKEN_ERROR) ? 0 : token->length,
+        message
+    );
     parser.hadError = true;
 }
 

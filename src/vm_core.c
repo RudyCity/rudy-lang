@@ -62,21 +62,8 @@ void raiseException(Value exceptionVal) {
     }
 
     // No matching handler found — unhandled exception
-    fprintf(stderr, "Unhandled Exception: %s\n", errStr);
+    diagnosticReportRuntimeError(errStr, exceptionVal);
     free(errStr);
-
-    for (int i = vm.frameCount - 1; i >= 0; i--) {
-        CallFrame* frame = &vm.frames[i];
-        ObjFunction* function = frame->closure->function;
-        size_t instruction = frame->ip - function->chunk.code - 1;
-        int line = (instruction < (size_t)function->chunk.count) ? function->chunk.lines[instruction] : 0;
-        fprintf(stderr, "  [line %d] in ", line);
-        if (function->name == NULL) {
-            fprintf(stderr, "script\n");
-        } else {
-            fprintf(stderr, "%s()\n", function->name->chars);
-        }
-    }
 
     if (IS_INSTANCE(exceptionVal)) {
         ObjInstance* inst = AS_INSTANCE(exceptionVal);

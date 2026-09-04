@@ -6,7 +6,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.101.1
+## 🚀 Key Features of Rudy v7.102.0
+
+### 0. AI-Actionable Error Diagnostics & Enriched Reporting (v7.102.0)
+Rudy v7.102.0 introduces a modern, Rustc/Python 3.12+-grade diagnostic subsystem tailored for AI coding agents and developers:
+1. **Source Code Context & Visual Carets**: Displays the offending source line with line number gutter and column pointer `^^^^^`, eliminating guesswork when fixing code.
+2. **Standardized Error Taxonomy (`E0001`–`E0901`)**: Explicit category codes for `SyntaxError`, `NameError`, `AttributeError`, `TypeError`, `ArgumentError`, `IndexError`, `KeyError`, `ZeroDivisionError`, `ValueError`, `ImportError`, and `AssertionError`.
+3. **Fuzzy Typo Matching (Levenshtein Distance)**: Suggests closest identifiers, methods, dictionary keys, and built-ins when a typo is encountered (`Suggestion: Did you mean 'count' instead of 'coutn'?`).
+4. **Actionable AI Remediation (`= AI-Remediation: ...`)**: Provides concrete, unambiguous instructions that enable AI models and agents to execute zero-shot corrections.
+5. **Multi-Mode Diagnostic Output**: Supports `--error-format=rich|ai|json|plain` and `--ai-errors` CLI flags, plus `RUDY_ERROR_FORMAT` and `RUDY_AI_ERRORS=1` environment variables. In `ai` mode, emits structured `<<<AI_DIAGNOSTIC>>>` JSON blocks for deterministic agent parsing.
 
 ### 0. Large Parameter Functions (128 Params) & Robust Kwargs Dispatch (v7.101.1)
 Rudy v7.101.1 expands compiler and runtime parameter capacity and eliminates kwargs call bottlenecks:

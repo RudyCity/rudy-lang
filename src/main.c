@@ -19,6 +19,7 @@
 #include "rudy/edge_worker.h"
 #include "rudy/skills_cli.h"
 #include "rudy/doctor.h"
+#include "rudy/diagnostic.h"
 #include <signal.h>
 
 static void rudyCrashSignalHandler(int sig) {
@@ -667,6 +668,15 @@ int main(int argc, const char* argv[]) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     initVM();
+    for (int i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "--error-format=", 15) == 0) {
+            diagnosticSetFormatByName(argv[i] + 15);
+        } else if (strcmp(argv[i], "--error-format") == 0 && i + 1 < argc) {
+            diagnosticSetFormatByName(argv[++i]);
+        } else if (strcmp(argv[i], "--ai-errors") == 0) {
+            diagnosticSetFormat(DIAG_FORMAT_AI);
+        }
+    }
 
     /* v7.6.0: `rudy format` is a first-class subcommand. It must
      * be checked BEFORE the argc-based dispatch below, because

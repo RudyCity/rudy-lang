@@ -7,6 +7,7 @@
 #include "rudy/object.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
+#include "rudy/diagnostic.h"
 #include "rudy/opcode.h"
 #include "rudy/compiler.h"
 #include "rudy/builtin.h"
