@@ -486,12 +486,18 @@ void function(FunctionType type) {
                 }
                 if (current->function->defaultCount < MAX_FUNCTION_PARAMS) {
                     current->function->defaults[current->function->defaultCount++] = defaultVal;
+                } else {
+                    errorAtCurrent("Exceeded maximum parameter defaults limit (128).");
+                    return;
                 }
             }
 
             if (current->function->paramNameCount < MAX_FUNCTION_PARAMS) {
                 current->function->paramNames[current->function->paramNameCount++] =
                     copyString(paramName.start, paramName.length);
+            } else {
+                errorAtCurrent("Exceeded maximum parameter limit (128).");
+                return;
             }
 
             current->function->arity++;

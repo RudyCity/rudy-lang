@@ -86,7 +86,7 @@ typedef struct {
     DictEntry* entries;
 } ObjDict;
 
-#define MAX_FUNCTION_PARAMS 16
+#define MAX_FUNCTION_PARAMS 128
 
 typedef struct {
     Obj obj;

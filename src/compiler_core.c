@@ -358,6 +358,7 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
     uint8_t kwCount = 0;
     bool hasVarargs = false;
     bool hasKwargs = false;
+    bool hasDictOnStack = false;
 
     if (!check(TOKEN_RPAREN)) {
         do {
@@ -366,7 +367,31 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
                 expression();
             } else if (match(TOKEN_STAR_STAR)) {
                 hasKwargs = true;
-                expression();
+                if (!hasDictOnStack) {
+                    if (kwCount > 0) {
+                        emitBytes(OP_BUILD_DICT, kwCount);
+                        kwCount = 0;
+                        hasDictOnStack = true;
+                        emitByte(OP_DUP);
+                        expression();
+                        Token upTok = {.start = "update", .length = 6};
+                        int upConst = identifierConstant(&upTok);
+                        emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, upConst);
+                        emitByte(1);
+                        emitByte(OP_POP);
+                    } else {
+                        expression();
+                        hasDictOnStack = true;
+                    }
+                } else {
+                    emitByte(OP_DUP);
+                    expression();
+                    Token upTok = {.start = "update", .length = 6};
+                    int upConst = identifierConstant(&upTok);
+                    emitConstOp(OP_CALL_METHOD, OP_CALL_METHOD_16, upConst);
+                    emitByte(1);
+                    emitByte(OP_POP);
+                }
             } else {
                 bool isKeyword = false;
                 if (check(TOKEN_IDENTIFIER)) {
@@ -382,10 +407,21 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
                     Token kwTok = parser.current;
                     advance();
                     consume(TOKEN_EQUAL, "Expected '=' in keyword argument.");
-                    emitConstant(OBJ_VAL(copyString(kwTok.start, kwTok.length)));
-                    expression();
-                    kwCount++;
+                    if (hasDictOnStack) {
+                        emitByte(OP_DUP);
+                        emitConstant(OBJ_VAL(copyString(kwTok.start, kwTok.length)));
+                        expression();
+                        emitByte(OP_SET_INDEX_POP);
+                    } else {
+                        emitConstant(OBJ_VAL(copyString(kwTok.start, kwTok.length)));
+                        expression();
+                        kwCount++;
+                    }
                 } else {
+                    if (hasKwargs) {
+                        error("Positional argument cannot follow keyword argument.");
+                        return posCount;
+                    }
                     expression();
                     if (posCount == 255) {
                         error("Can't have more than 255 arguments.");

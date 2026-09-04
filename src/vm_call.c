@@ -10,6 +10,32 @@ Value peek(int distance) {
     return vm.stackTop[-1 - distance];
 }
 
+static bool vmSetupCallFrame(ObjClosure* closure, int totalSlots) {
+    if (closure->function->isGenerator) {
+        ObjGenerator* gen = newGenerator(closure);
+        gen->slotCount = totalSlots + 1;
+        gen->frameSlots = ALLOCATE(Value, gen->slotCount);
+        for (int i = 0; i < gen->slotCount; i++) {
+            gen->frameSlots[i] = vm.stackTop[-gen->slotCount + i];
+        }
+        vm.stackTop -= (totalSlots + 1);
+        push(OBJ_VAL(gen));
+        return true;
+    }
+
+    if (vm.frameCount == FRAMES_MAX) {
+        runtimeError("Stack overflow (maximum recursion depth reached).");
+        return false;
+    }
+
+    CallFrame* frame = &vm.frames[vm.frameCount++];
+    frame->closure = closure;
+    frame->ip = closure->function->chunk.code;
+    frame->slots = vm.stackTop - totalSlots - 1;
+    frame->globals = (closure->module != NULL) ? &closure->module->globals : &vm.globals;
+    return true;
+}
+
 bool vmCall(ObjClosure* closure, int argCount) {
     int extraVarCount = (closure->function->hasVarargs ? 1 : 0) + (closure->function->hasKwargs ? 1 : 0);
     int fixedPosCount = closure->function->arity - extraVarCount;
@@ -77,29 +103,7 @@ bool vmCall(ObjClosure* closure, int argCount) {
         }
     }
 
-    if (closure->function->isGenerator) {
-        ObjGenerator* gen = newGenerator(closure);
-        gen->slotCount = argCount + 1;
-        gen->frameSlots = ALLOCATE(Value, gen->slotCount);
-        for (int i = 0; i < gen->slotCount; i++) {
-            gen->frameSlots[i] = vm.stackTop[-gen->slotCount + i];
-        }
-        vm.stackTop -= (argCount + 1);
-        push(OBJ_VAL(gen));
-        return true;
-    }
-
-    if (vm.frameCount == FRAMES_MAX) {
-        runtimeError("Stack overflow (maximum recursion depth reached).");
-        return false;
-    }
-
-    CallFrame* frame = &vm.frames[vm.frameCount++];
-    frame->closure = closure;
-    frame->ip = closure->function->chunk.code;
-    frame->slots = vm.stackTop - argCount - 1;
-    frame->globals = (closure->module != NULL) ? &closure->module->globals : &vm.globals;
-    return true;
+    return vmSetupCallFrame(closure, argCount);
 }
 
 bool callValue(Value callee, int argCount) {
@@ -670,13 +674,21 @@ bool vmExecuteCallKw(int posArgCount) {
     int extraVarCount = (fn->hasVarargs ? 1 : 0) + (fn->hasKwargs ? 1 : 0);
     int fixedPosCount = fn->arity - extraVarCount;
 
-    Value slots[32];
-    bool slotFilled[32];
-    for (int i = 0; i < 32; i++) slotFilled[i] = false;
+    if (!fn->hasVarargs && posArgCount > fixedPosCount) {
+        runtimeError("TypeError: %s() takes %d positional argument%s but %d %s given",
+                     fn->name ? fn->name->chars : "function",
+                     fixedPosCount, fixedPosCount == 1 ? "" : "s",
+                     posArgCount, posArgCount == 1 ? "was" : "were");
+        return false;
+    }
+
+    Value slots[MAX_FUNCTION_PARAMS];
+    bool slotFilled[MAX_FUNCTION_PARAMS];
+    for (int i = 0; i < MAX_FUNCTION_PARAMS; i++) slotFilled[i] = false;
 
     // 1. Fill positional arguments
     for (int i = 0; i < posArgCount && i < fixedPosCount; i++) {
-        if (i < 32) {
+        if (i < MAX_FUNCTION_PARAMS) {
             slots[i] = vm.stackTop[-posArgCount + i];
             slotFilled[i] = true;
         }
@@ -707,6 +719,12 @@ bool vmExecuteCallKw(int posArgCount) {
             if (found < fn->posOnlyCount) {
                 if (fn->hasKwargs) pop();
                 runtimeError("TypeError: %s() got some positional-only arguments passed as keyword arguments: '%s'",
+                             fn->name ? fn->name->chars : "function", kStr->chars);
+                return false;
+            }
+            if (slotFilled[found]) {
+                if (fn->hasKwargs) pop();
+                runtimeError("TypeError: %s() got multiple values for argument '%s'",
                              fn->name ? fn->name->chars : "function", kStr->chars);
                 return false;
             }
@@ -741,7 +759,17 @@ bool vmExecuteCallKw(int posArgCount) {
     // 5. Fill *args if present
     if (fn->hasVarargs) {
         int varargsIdx = fixedPosCount;
-        slots[varargsIdx] = OBJ_VAL(newList());
+        ObjList* varList = newList();
+        push(OBJ_VAL(varList));
+        if (posArgCount > fixedPosCount) {
+            int extra = posArgCount - fixedPosCount;
+            Value* extraStart = vm.stackTop - posArgCount + fixedPosCount;
+            for (int i = 0; i < extra; i++) {
+                writeValueArray(&varList->items, extraStart[i]);
+            }
+        }
+        pop(); // pop varList
+        slots[varargsIdx] = OBJ_VAL(varList);
         slotFilled[varargsIdx] = true;
     }
 
@@ -761,7 +789,7 @@ bool vmExecuteCallKw(int posArgCount) {
     for (int i = 0; i < fn->arity; i++) {
         push(slots[i]);
     }
-    return vmCall(closure, fn->arity);
+    return vmSetupCallFrame(closure, fn->arity);
 }
 
 bool vmExecuteInvokeKw(ObjString* method, int argCount) {
@@ -837,23 +865,23 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
          * We flatten kwargs as extra positional args for callObjectMethod. */
 
         /* Collect positional args (if any) */
-        Value posArgs[32];
+        Value posArgs[MAX_FUNCTION_PARAMS];
         int totalArgs = argCount;
-        for (int i = 0; i < argCount && i < 32; i++) {
+        for (int i = 0; i < argCount && i < MAX_FUNCTION_PARAMS; i++) {
             posArgs[i] = vm.stackTop[-argCount - 1 + i]; /* positional args */
         }
 
         /* The kwargs dict is at stackTop[-1] */
         Value kwDictVal = vm.stackTop[-1];
         if (IS_ARG_PARSER(receiver) || (IS_STRING(receiver) && strcmp(method->chars, "format") == 0)) {
-            if (totalArgs < 32) {
+            if (totalArgs < MAX_FUNCTION_PARAMS) {
                 posArgs[totalArgs++] = kwDictVal;
             }
-        } else if (IS_DICT(kwDictVal) && totalArgs < 32) {
+        } else if (IS_DICT(kwDictVal) && totalArgs < MAX_FUNCTION_PARAMS) {
             ObjDict* kwd = AS_DICT(kwDictVal);
             /* Check for "reverse" keyword — the only kwarg currently dispatched
              * to a built-in method. Extend to others as needed. */
-            for (int i = 0; i < kwd->capacity && totalArgs < 32; i++) {
+            for (int i = 0; i < kwd->capacity && totalArgs < MAX_FUNCTION_PARAMS; i++) {
                 DictEntry* e = &kwd->entries[i];
                 if (!e->isOccupied) continue;
                 posArgs[totalArgs++] = e->value;

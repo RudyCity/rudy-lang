@@ -4,6 +4,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.101.1] - 2026-09-04
+
+### Fixed
+- **Large Parameter Function & Class Limits (`include/rudy/object.h`, `src/compiler_decl.c`, `src/object_core.c`, `src/vm_call.c`)**:
+  - Increased `MAX_FUNCTION_PARAMS` from 16 to 128, allowing functions, methods, and classes to take up to 128 parameters without dropping parameter names or default arguments.
+  - Added explicit compile-time error checks in `compiler_decl.c` if `defaultCount` or `paramNameCount` exceeds `MAX_FUNCTION_PARAMS` instead of silently truncating parameters.
+  - Fixed issue where default values for parameters beyond index 15 were dropped, which falsely inflated `minArity` and caused zero-argument constructor calls (e.g. `ModelConfig()`) inside `Config.__init__` to fail with `Expected at least N arguments but got 0`.
+  - Fixed issue where keyword arguments for parameters beyond index 15 failed with `TypeError: unexpected keyword argument 'top_k'`.
+- **VM Keyword Argument Dispatch on Functions & Classes with `**kwargs` (`src/vm_call.c`)**:
+  - Refactored VM call frame setup into `vmSetupCallFrame` helper to allow direct execution of fully-prepared stack frames.
+  - Fixed `vmExecuteCallKw` to call `vmSetupCallFrame` directly instead of routing through `vmCall`, eliminating false `Expected at most N arguments but got N+1` exceptions when invoking functions, factory functions, or class constructors that accept `**kwargs`.
+  - Added duplicate argument check in `vmExecuteCallKw` to raise `TypeError: <fn>() got multiple values for argument '<name>'` when an argument is supplied both positionally and by keyword.
+  - Added support for extra positional arguments into `*args` list during keyword call dispatch.
+- **Compiler Unpacking Stack Integrity in `argumentList` (`src/compiler_core.c`)**:
+  - Fixed stack operand misalignment when mixing explicit keyword arguments with unpacked dictionary arguments (`**kwargs`), merging dictionary updates in-place without corrupting the operand stack or causing `Callee does not support keyword arguments`.
+
+### Added
+- **Kwargs, Large Parameter Classes & Unpacking Unit Test Suite (`tests/test_suite_kwargs_and_params.c`)**:
+  - Added test suite #183 covering classes with 25+ default parameters, nested class `__init__` kwargs calls, factory functions returning classes with `**kwargs`, mixed explicit and unpacked kwargs, and duplicate argument error checks.
+
 ## [7.101.0] - 2026-09-04
 
 ### Added

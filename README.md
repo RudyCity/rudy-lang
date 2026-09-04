@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.101.0
+## 🚀 Key Features of Rudy v7.101.1
 
 ### 0. @property Decorators, re.Match Engine & Native argparse (v7.98.0)
 Rudy v7.98.0 introduces first-class OOP property descriptors, Pike VM regex, and native argument parsing:
