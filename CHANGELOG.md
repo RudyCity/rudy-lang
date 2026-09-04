@@ -3,6 +3,13 @@
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+## [7.98.1] - 2026-09-04
+
+### Fixed
+- **Skills Installer Self-Overwrite Guard (`src/skills_cli.c`)**:
+  - Fixed a critical bug in `rudy skills install` where running the installer from within an external project (such as RINA) that already contains an existing `.agents/skills/<name>/SKILL.md` (even an empty stub) would cause `openSkillFile()` to read from CWD and copy the file onto itself, wiping out skill files.
+  - Added dedicated `openSkillFileForInstall()` which skips CWD-relative search and reads exclusively from binary executable directories, `%LOCALAPPDATA%`, or parent source repositories.
+
 ## [7.98.0] - 2026-09-04
 
 ### Added

@@ -244,6 +244,76 @@ static FILE* openSkillFile(const char* skillName) {
     return NULL;
 }
 
+/* openSkillFileForInstall: same as openSkillFile but SKIPS the CWD-relative
+   path (#1 above). This avoids the self-overwrite bug where `rudy skills install`
+   is run inside a project that already has a (possibly empty/stub) SKILL.md in
+   .agents/skills/<name>/SKILL.md — without this guard the install would read
+   the empty stub and copy it right back, producing an empty file. */
+static FILE* openSkillFileForInstall(const char* skillName) {
+    char path[1024];
+
+#ifdef _WIN32
+    /* 1. Relative to executable path on Windows (highest priority for install) */
+    char exePath[1024];
+    DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+    if (len > 0 && len < sizeof(exePath)) {
+        char* lastSlash = strrchr(exePath, '\\');
+        if (lastSlash) *lastSlash = '\0';
+        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", exePath, skillName);
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s/../../.agents/skills/%s/SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s/../.agents/skills/%s/SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+    }
+    const char* localApp = getenv("LOCALAPPDATA");
+    if (localApp) {
+        snprintf(path, sizeof(path), "%s/Programs/rudy/.agents/skills/%s/SKILL.md", localApp, skillName);
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+    }
+    /* 2. One level up (parent project may contain the source skill) */
+    snprintf(path, sizeof(path), "../.agents/skills/%s/SKILL.md", skillName);
+    {
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+    }
+    /* 3. Two levels up */
+    snprintf(path, sizeof(path), "../../.agents/skills/%s/SKILL.md", skillName);
+    {
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+    }
+#else
+    const char* home = getenv("HOME");
+    if (home) {
+        FILE* f;
+        snprintf(path, sizeof(path), "%s/.local/share/rudy/.agents/skills/%s/SKILL.md", home, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", home, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+    }
+    /* Parent dirs (but NOT CWD) */
+    snprintf(path, sizeof(path), "../.agents/skills/%s/SKILL.md", skillName);
+    {
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+    }
+    snprintf(path, sizeof(path), "../../.agents/skills/%s/SKILL.md", skillName);
+    {
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+    }
+#endif
+
+    return NULL;
+}
+
 static bool makeDirRecursive(const char* dirPath) {
     if (!dirPath || strlen(dirPath) == 0) return true;
     char tmp[1024];
@@ -375,7 +445,8 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
         return 1;
     }
 
-    FILE* src = openSkillFile(skill->name);
+    /* Use openSkillFileForInstall (skips CWD) to avoid self-overwrite bug */
+    FILE* src = openSkillFileForInstall(skill->name);
     bool ok = false;
     if (src != NULL) {
         ok = copyFile(src, dstFile);
