@@ -103,6 +103,9 @@ set(RUDY_CORE_SOURCES
     src/compiler_rules.c
     src/compiler_decl.c
     src/compiler_stmt.c
+    src/compiler_stmt_import.c
+    src/compiler_stmt_control.c
+    src/compiler_collections.c
     src/compiler_unpack.c
     src/compiler_patterns.c
     src/compiler_compare.c

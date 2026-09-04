@@ -4,6 +4,30 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [7.96.0] - 2026-09-04
+
+### Added
+- **PEP 448 Literal Unpacking (`src/compiler_collections.c`)**:
+  - List literal unpacking: `[*a, 99, *b, 100]` and `[*"xyz"]` unpacking any sequence into a newly constructed list.
+  - Dict literal unpacking: `{**d1, **d2, "key": value}` combining multiple dictionaries into a single dictionary with rightmost precedence.
+  - Set literal unpacking: `{*s1, *s2, 42}` unpacking multiple sets or sequences into a unified set.
+- **Generator Delegation (`yield from`) (`src/compiler_stmt_control.c`)**:
+  - Implemented `yield from iterable` syntax allowing generator functions to delegate iteration directly to another sequence or generator.
+- **Variable Type Annotations (PEP 526) (`src/compiler_stmt.c`)**:
+  - Supported top-level and function-local variable type annotations: `x: int = 10` and declaration-only annotations `y: str`.
+- **`try ... finally` Without `except` (`src/compiler_stmt.c`)**:
+  - Full support for `try: ... finally:` without an intervening `except` clause. Executes `finally:` block on both normal exit and exception exit, re-raising any unhandled exception after the finally block finishes with clean stack unwinding.
+- **Dictionary Structural Equality (`src/value.c`)**:
+  - Implemented `OBJ_DICT` key/value content equality comparison in `valuesEqual()`, enabling Python-standard `dict1 == dict2` comparisons.
+- **`list(generator)` Built-in Support (`src/builtin_core.c`)**:
+  - Extended built-in `list()` to directly consume and collect generator instances into a list until exhausted.
+
+### Changed
+- **Compiler Subsystem Modularization (`src/compiler_collections.c`, `src/compiler_stmt_import.c`, `src/compiler_stmt_control.c`)**:
+  - Extracted collection literals and comprehensions into `src/compiler_collections.c` (641 LOC).
+  - Extracted dotted import and from statements into `src/compiler_stmt_import.c` (89 LOC).
+  - Extracted control statements (`raise`, `break`, `continue`, `return`, `pass`, `yield`, `assert`, `del`, `global`, `nonlocal`) into `src/compiler_stmt_control.c` (268 LOC).
+  - Reduced `src/compiler_stmt.c` from 981 to 751 LOC, `src/compiler_expr.c` to 726 LOC, and `src/compiler_patterns.c` to 388 LOC, strictly maintaining the <= 1000 LOC ceiling across all codebase files.
 
 ## [7.95.0] - 2026-09-04
 

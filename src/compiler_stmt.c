@@ -1,6 +1,54 @@
 #include "rudy/compiler_internal.h"
 
 static void expressionStatement(void) {
+    if (check(TOKEN_IDENTIFIER)) {
+        Lexer savedLex = lexer;
+        Token nextTok = scanToken();
+        lexer = savedLex;
+        if (nextTok.type == TOKEN_COLON) {
+            advance(); // consume identifier
+            Token varName = parser.previous;
+            advance(); // consume ':'
+            consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
+            if (match(TOKEN_LBRACKET)) {
+                int depth = 1;
+                while (depth > 0 && !check(TOKEN_EOF)) {
+                    if (check(TOKEN_LBRACKET)) depth++;
+                    else if (check(TOKEN_RBRACKET)) depth--;
+                    advance();
+                }
+            }
+            if (match(TOKEN_EQUAL)) {
+                expression();
+                int arg = resolveLocal(current, &varName);
+                if (arg != -1) {
+                    if (arg >= 0 && arg <= 7) {
+                        emitByte((uint8_t)(OP_SET_LOCAL_POP_0 + arg));
+                    } else {
+                        emitBytes(OP_SET_LOCAL_POP, (uint8_t)arg);
+                    }
+                } else if (current->scopeDepth > 0) {
+                    declareVariable(&varName);
+                    markInitialized();
+                    arg = resolveLocal(current, &varName);
+                    if (arg >= 0 && arg <= 7) {
+                        emitByte((uint8_t)(OP_SET_LOCAL_POP_0 + arg));
+                    } else {
+                        emitBytes(OP_SET_LOCAL_POP, (uint8_t)arg);
+                    }
+                } else {
+                    int constIdx = identifierConstant(&varName);
+                    emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, constIdx);
+                    emitByte(OP_POP);
+                }
+            }
+            if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+                if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
+            }
+            return;
+        }
+    }
+
     expression();
 
     if (current->lastOp >= OP_SET_LOCAL_0 && current->lastOp <= OP_SET_LOCAL_7 && currentChunk()->count > 0) {
@@ -512,227 +560,65 @@ static void tryStatement(void) {
         consume(TOKEN_COLON, "Expected ':' after 'except'.");
         block();
         endScope();
-    }
 
-    if (match(TOKEN_ELSE)) {
-        int exceptSkipElse = -1;
-        if (hasExcept) {
-            exceptSkipElse = emitJump(OP_JUMP);
-        }
-        patchJump(successJump);
+        if (match(TOKEN_ELSE)) {
+            int exceptSkipElse = emitJump(OP_JUMP);
+            patchJump(successJump);
 
-        consume(TOKEN_COLON, "Expected ':' after 'else'.");
-        beginScope();
-        block();
-        endScope();
+            consume(TOKEN_COLON, "Expected ':' after 'else'.");
+            beginScope();
+            block();
+            endScope();
 
-        if (exceptSkipElse != -1) {
             patchJump(exceptSkipElse);
-        }
-    } else {
-        patchJump(successJump);
-    }
-
-    // Optional finally block
-    if (match(TOKEN_FINALLY)) {
-        consume(TOKEN_COLON, "Expected ':' after 'finally'.");
-        block();
-    }
-}
-
-static void raiseStatement(void) {
-    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF)) {
-        emitConstant(OBJ_VAL(copyString("RuntimeError", 12)));
-    } else {
-        expression();
-    }
-    emitByte(OP_RAISE);
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
-}
-
-static void breakStatement(void) {
-    if (current->currentLoop == NULL) {
-        error("Can't use 'break' outside of a loop.");
-        return;
-    }
-
-    consume(TOKEN_BREAK, "Expected 'break'.");
-
-    for (int i = current->localCount - 1; i >= 0; i--) {
-        if (current->locals[i].depth > current->currentLoop->scopeDepth) {
-            emitByte(OP_POP);
-        }
-    }
-
-    if (current->currentLoop->breakCount >= 64) {
-        error("Too many break statements in loop.");
-        return;
-    }
-
-    current->currentLoop->breakJumps[current->currentLoop->breakCount++] = emitJump(OP_JUMP);
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
-}
-
-static void continueStatement(void) {
-    if (current->currentLoop == NULL) {
-        error("Can't use 'continue' outside of a loop.");
-        return;
-    }
-
-    consume(TOKEN_CONTINUE, "Expected 'continue'.");
-
-    for (int i = current->localCount - 1; i >= 0; i--) {
-        if (current->locals[i].depth > current->currentLoop->scopeDepth) {
-            emitByte(OP_POP);
-        }
-    }
-
-    if (current->currentLoop->continueCount >= 64) {
-        error("Too many continue statements in loop.");
-        return;
-    }
-
-    current->currentLoop->continueJumps[current->currentLoop->continueCount++] = emitJump(OP_JUMP);
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
-}
-
-static void returnStatement(void) {
-    if (current->type == TYPE_SCRIPT) error("Can't return from top-level code.");
-    consume(TOKEN_RETURN, "Expected 'return'.");
-    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
-        emitReturn();
-    } else {
-        if (current->type == TYPE_INITIALIZER) error("Can't return a value from __init__.");
-        expression();
-        if (match(TOKEN_COMMA)) {
-            int count = 1;
-            while (!check(TOKEN_NEWLINE) && !check(TOKEN_DEDENT) && !check(TOKEN_EOF) && !check(TOKEN_SEMICOLON)) {
-                expression();
-                count++;
-                if (!match(TOKEN_COMMA)) break;
-            }
-            emitBytes(OP_BUILD_LIST, (uint8_t)count);
-        }
-        emitByte(OP_RETURN);
-    }
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
-}
-
-static void passStatement(void) {
-    consume(TOKEN_PASS, "Expected 'pass'.");
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
-}
-
-static int parseDottedModuleName(void) {
-    char buf[256];
-    int len = 0;
-    while (match(TOKEN_DOT)) {
-        if (len < (int)sizeof(buf) - 1) buf[len++] = '.';
-    }
-    consume(TOKEN_IDENTIFIER, "Expected module name.");
-    int n = parser.previous.length;
-    if (len + n < (int)sizeof(buf)) {
-        memcpy(buf + len, parser.previous.start, n);
-        len += n;
-    }
-    while (match(TOKEN_DOT)) {
-        if (len < (int)sizeof(buf) - 1) buf[len++] = '.';
-        consume(TOKEN_IDENTIFIER, "Expected identifier after '.' in module name.");
-        n = parser.previous.length;
-        if (len + n < (int)sizeof(buf)) {
-            memcpy(buf + len, parser.previous.start, n);
-            len += n;
-        }
-    }
-    buf[len] = '\0';
-    ObjString* str = copyString(buf, len);
-    return makeConstant(OBJ_VAL(str));
-}
-
-static void importStatement(void) {
-    consume(TOKEN_IMPORT, "Expected 'import'.");
-    do {
-        int nameConst = parseDottedModuleName();
-        int aliasConst = nameConst;
-        if (match(TOKEN_AS)) {
-            consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
-            Token aliasName = parser.previous;
-            aliasConst = identifierConstant(&aliasName);
-        }
-        if (nameConst <= UINT8_MAX && aliasConst <= UINT8_MAX) {
-            emitBytes(OP_IMPORT, (uint8_t)nameConst);
-            emitByte((uint8_t)aliasConst);
         } else {
-            emitByte(OP_IMPORT_16);
-            emitByte((uint8_t)((nameConst >> 8) & 0xff));
-            emitByte((uint8_t)(nameConst & 0xff));
-            emitByte((uint8_t)((aliasConst >> 8) & 0xff));
-            emitByte((uint8_t)(aliasConst & 0xff));
+            patchJump(successJump);
         }
-    } while (match(TOKEN_COMMA));
 
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
-    }
-}
+        // Optional finally block
+        if (match(TOKEN_FINALLY)) {
+            consume(TOKEN_COLON, "Expected ':' after 'finally'.");
+            block();
+        }
+    } else if (match(TOKEN_FINALLY)) {
+        // try ... finally without except
+        // At catch target (exception occurred), exceptionVal is on stack.
+        // Push True to indicate exception occurred, then jump to finally.
+        emitByte(OP_TRUE);
+        int catchJump = emitJump(OP_JUMP);
 
-static void fromStatement(void) {
-    consume(TOKEN_FROM, "Expected 'from'.");
-    int modConst = parseDottedModuleName();
-
-    consume(TOKEN_IMPORT, "Expected 'import' after module name.");
-
-    if (match(TOKEN_STAR)) {
-        ObjString* starStr = copyString("*", 1);
-        uint8_t starConst = (uint8_t)makeConstant(OBJ_VAL(starStr));
-        emitBytes(OP_IMPORT_FROM, (uint8_t)modConst);
-        emitBytes(starConst, starConst);
-    } else {
-        do {
-            consume(TOKEN_IDENTIFIER, "Expected symbol name to import.");
-            Token symName = parser.previous;
-            uint8_t symConst = (uint8_t)identifierConstant(&symName);
-
-            Token aliasName = symName;
-            if (match(TOKEN_AS)) {
-                consume(TOKEN_IDENTIFIER, "Expected alias identifier after 'as'.");
-                aliasName = parser.previous;
-            }
-
-            uint8_t aliasConst = (uint8_t)identifierConstant(&aliasName);
-            emitBytes(OP_IMPORT_FROM, (uint8_t)modConst);
-            emitBytes(symConst, aliasConst);
-        } while (match(TOKEN_COMMA));
-    }
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
-    }
-}
-
-static void yieldStatement(void) {
-    consume(TOKEN_YIELD, "Expected 'yield'.");
-    current->function->isGenerator = true;
-
-    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
+        // On normal path (no exception), successJump lands here.
+        patchJump(successJump);
         emitByte(OP_NONE);
+        emitByte(OP_FALSE);
+
+        patchJump(catchJump);
+
+        consume(TOKEN_COLON, "Expected ':' after 'finally'.");
+        beginScope();
+
+        Token hiddenErr = {.start = "", .length = 0, .line = parser.previous.line, .column = 0};
+        addLocal(hiddenErr);
+        markInitialized();
+        int errSlot = current->localCount - 1;
+
+        Token hiddenHasErr = {.start = "", .length = 0, .line = parser.previous.line, .column = 0};
+        addLocal(hiddenHasErr);
+        markInitialized();
+        int hasErrSlot = current->localCount - 1;
+
+        block();
+
+        // If hasErr, re-raise the exception
+        emitBytes(OP_GET_LOCAL, (uint8_t)hasErrSlot);
+        int noRaiseJump = emitJump(OP_POP_JUMP_IF_FALSE);
+        emitBytes(OP_GET_LOCAL, (uint8_t)errSlot);
+        emitByte(OP_RAISE);
+        patchJump(noRaiseJump);
+
+        endScope();
     } else {
-        expression();
-    }
-
-    emitByte(OP_YIELD);
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        error("Expected 'except' or 'finally' after 'try' block.");
     }
 }
 
@@ -761,97 +647,6 @@ void synchronize(void) {
     }
 }
 
-static void assertStatement(void) {
-    expression();
-    int passJump = emitJump(OP_JUMP_IF_TRUE);
-    emitByte(OP_POP);
-
-    emitConstant(OBJ_VAL(copyString("AssertionError: ", 16)));
-    if (match(TOKEN_COMMA)) {
-        Token strTok = {.start = "str", .length = 3};
-        int strConst = identifierConstant(&strTok);
-        emitConstOp(OP_GET_GLOBAL, OP_GET_GLOBAL_16, strConst);
-        expression();
-        emitBytes(OP_CALL, 1);
-        emitByte(OP_ADD);
-    } else {
-        emitConstant(OBJ_VAL(copyString("Assertion failed", 16)));
-        emitByte(OP_ADD);
-    }
-    emitByte(OP_RAISE);
-
-    patchJump(passJump);
-    emitByte(OP_POP);
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
-}
-
-static void delStatement(void) {
-    consume(TOKEN_IDENTIFIER, "Expected target after 'del'.");
-    Token varName = parser.previous;
-
-    if (match(TOKEN_LBRACKET)) {
-        namedVariable(varName, false);
-        expression();
-        consume(TOKEN_RBRACKET, "Expected ']' after index in del.");
-        emitByte(OP_DELETE_INDEX);
-    } else if (match(TOKEN_DOT)) {
-        namedVariable(varName, false);
-        consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
-        int prop = identifierConstant(&parser.previous);
-        emitBytes(OP_DELETE_PROPERTY, (uint8_t)prop);
-    } else {
-        emitByte(OP_NONE);
-        int varArg = 0;
-        bool isLocal = false;
-        parseVariable(&varName, &varArg, &isLocal);
-        if (isLocal) {
-            emitBytes(OP_SET_LOCAL, (uint8_t)varArg);
-        } else {
-            emitConstOp(OP_SET_GLOBAL, OP_SET_GLOBAL_16, varArg);
-        }
-        emitByte(OP_POP);
-    }
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
-}
-
-static void globalStatement(void) {
-    do {
-        consume(TOKEN_IDENTIFIER, "Expected variable name after 'global'.");
-        Token varName = parser.previous;
-        if (current->explicitGlobalCount < 64) {
-            current->explicitGlobals[current->explicitGlobalCount++] = varName;
-        }
-    } while (match(TOKEN_COMMA));
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
-}
-
-void nonlocalStatement(void) {
-    if (current->enclosing == NULL) {
-        error("nonlocal cannot be used at module level.");
-        return;
-    }
-    do {
-        consume(TOKEN_IDENTIFIER, "Expected variable name after 'nonlocal'.");
-        Token varName = parser.previous;
-        int upvalue = resolveUpvalue(current, &varName);
-        if (upvalue == -1) {
-            error("no binding for nonlocal variable found.");
-            return;
-        }
-        if (current->explicitNonlocalCount < 64) {
-            current->explicitNonlocals[current->explicitNonlocalCount++] = varName;
-        }
-    } while (match(TOKEN_COMMA));
-
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
-    }
-}
 
 void statement(void) {
     if (match(TOKEN_NEWLINE)) {

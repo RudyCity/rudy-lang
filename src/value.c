@@ -63,6 +63,20 @@ bool valuesEqual(Value a, Value b) {
                 return true;
             }
 
+            if (objA->type == OBJ_DICT) {
+                ObjDict* dictA = (ObjDict*)objA;
+                ObjDict* dictB = (ObjDict*)objB;
+                if (dictA->count != dictB->count) return false;
+                for (int i = 0; i < dictA->capacity; i++) {
+                    if (dictA->entries[i].isOccupied && !dictA->entries[i].isTombstone) {
+                        Value valB;
+                        if (!dictGet(dictB, dictA->entries[i].key, &valB)) return false;
+                        if (!valuesEqual(dictA->entries[i].value, valB)) return false;
+                    }
+                }
+                return true;
+            }
+
             return false;
         }
         default: return false;

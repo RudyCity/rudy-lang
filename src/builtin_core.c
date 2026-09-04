@@ -612,6 +612,14 @@ static Value builtinList(int argCount, Value* args) {
                     listAppend(list, d->entries[i].key);
                 }
             }
+        } else if (IS_GENERATOR(v)) {
+            ObjGenerator* gen = AS_GENERATOR(v);
+            while (!gen->isCompleted) {
+                Value item = builtinNext(1, &v);
+                if (!gen->isCompleted) {
+                    listAppend(list, item);
+                }
+            }
         }
     }
     pop();

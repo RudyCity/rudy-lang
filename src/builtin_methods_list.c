@@ -77,6 +77,19 @@ bool callListMethod(Value receiver, const char* methodName, int argCount, Value*
                 for (int i = 0; i < other->items.count; i++) {
                     listAppend(list, other->items.values[i]);
                 }
+            } else if (IS_STRING(args[0])) {
+                ObjString* str = AS_STRING(args[0]);
+                for (int i = 0; i < str->length; i++) {
+                    uint8_t c = (uint8_t)str->chars[i];
+                    listAppend(list, OBJ_VAL(vm.asciiChars[c]));
+                }
+            } else if (IS_DICT(args[0])) {
+                ObjDict* dict = AS_DICT(args[0]);
+                for (int i = 0; i < dict->capacity; i++) {
+                    if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
+                        listAppend(list, dict->entries[i].key);
+                    }
+                }
             }
             *outResult = NONE_VAL;
             return true;

@@ -73,6 +73,11 @@ user, (role, sal) = ["Alice", ["Admin", 90000]] # nested structural unpacking
 val, = [42]          # single-element trailing comma unpacking
 x = y = z = 0        # chained
 
+# Variable type annotations (PEP 526)
+age: int = 30        # annotated initialization
+name: str = "Alice"  # string annotation
+uninit: float        # advisory declaration without value
+
 # Augmented assignment (all six targets)
 x += 1          # local variable
 x -= 1 ; x *= 2 ; x //= 3 ; x **= 2 ; x %= 7
@@ -81,8 +86,8 @@ arr[i] -= 5     # subscript (list or dict)
 data["hits"] += 1  # dict subscript
 ```
 
-Variables are untyped; types follow the value. A name not yet bound
-raises `NameError` at runtime.
+Variables are dynamically typed; annotations (`x: int = 10`) are advisory
+for static analyzers and tooling. A name not yet bound raises `NameError` at runtime.
 
 ## 4. Operators
 
@@ -178,6 +183,17 @@ log_event("retry", *opts, **extra)
 
 def pure(x):                        # type hints are advisory; ignored at runtime
     return x * 2
+
+# Generator delegation (yield from)
+def sub_counter():
+    yield 10
+    yield 20
+
+def main_counter():
+    yield 1
+    yield from sub_counter()        # delegate to generator
+    yield from [30, 40]             # delegate to sequence
+    yield 50
 ```
 
 **Closures & `nonlocal` scoping.** A function captures enclosing locals as upvalues; they
@@ -351,12 +367,19 @@ sums = [x + y for x, y in pairs]
 scores = [s for name, *s in records]
 for name, *scores in gradebook:
     pass
+
+# PEP 448 collection literal unpacking
+combined_list = [*a, 99, *b]     # list unpacking
+chars = [*'hello']               # unpack string to chars
+merged_dict   = {**d1, **d2, "k": v} # dict unpacking
+merged_set    = {*s1, *s2, 42}   # set unpacking
 ```
 
 Unpacking on the LHS supports bare variables, parenthesized tuples `(a, b)`,
 bracketed lists `[a, b]`, single-element targets `a, = [1]`, arbitrary
 nested targets `a, (b, c) = ...`, and extended iterable unpacking `*rest`.
 Comprehensions and for loops also support tuple unpacking.
+Collection literals support PEP 448 unpacking (`*` for lists/sets and `**` for dicts).
 See `examples/20_multi_assignment.rdy`.
 
 ## 12. Slicing
@@ -389,6 +412,13 @@ except Exception as e:
     print("oops:", e)
 finally:
     cleanup()
+
+# try-finally without except (always runs cleanup, then propagates exception)
+try:
+    acquire_resource()
+    process()
+finally:
+    release_resource()
 ```
 
 Rudy has `ValueError`, `TypeError`, `IndexError`, `KeyError`,
@@ -437,7 +467,12 @@ rather than syntax. See `rudy-tooling` for the formatter.
 |----------------------------------------------|-------------------------------------------------------|
 | swap two vars                                | `a, b = b, a`                                         |
 | flat-list-of-pairs to dict                   | `dict(pairs)`                                         |
-| merge dicts                                  | manual: iterate `a`, then iterate `b`                |
+| merge dicts                                  | `{**a, **b}` or `a.update(b)`                         |
+| unpack into list                             | `[*a, *b, 99]` or `[*"abc"]`                          |
+| unpack into set                              | `{*s1, *s2, 42}`                                      |
+| generator delegation                         | `yield from sub_gen()` or `yield from seq`            |
+| list from generator                          | `list(gen)`                                           |
+| variable type annotation                     | `x: int = 42`                                         |
 | remove key from dict                         | `d.pop(k, None)` or `del d[k]`                        |
 | default-on-miss                              | `d.get(k, default)`                                   |
 | ternary conditional                          | `x if cond else y`                                    |

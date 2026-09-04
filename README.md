@@ -6,7 +6,16 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.95.0
+## 🚀 Key Features of Rudy v7.96.0
+
+### 0. PEP 448 Literal Unpacking, Generator Delegation & Type Annotations (v7.96.0)
+Rudy v7.96.0 brings advanced collection unpacking, generator delegation, and type annotations:
+1. **PEP 448 Literal Unpacking**: Full unpacking in list literals (`[*a, *b, 99]`, `[*"xyz"]`), dictionary literals (`{**d1, **d2, "k": v}`), and set literals (`{*s1, *s2, 42}`).
+2. **Generator Delegation (`yield from`)**: Direct generator sub-iteration via `yield from seq` and `list(generator)` consumption.
+3. **Variable Type Annotations (PEP 526)**: Static annotations for module and local variables (`x: int = 10`, `y: str`).
+4. **Clean `try ... finally`**: Seamless `try: ... finally:` execution with automatic exception propagation.
+5. **Structural Dictionary Equality**: Content-based `dict1 == dict2` equality in native runtime.
+6. **Compiler Modularization**: Decoupled `compiler_collections.c`, `compiler_stmt_import.c`, and `compiler_stmt_control.c` preserving the strict <= 1,000 LOC ceiling.
 
 ### 0. Advanced Pattern Matching, Multi-Context Managers & Core Reflection (v7.95.0)
 Rudy v7.95.0 delivers full Python 3 pattern matching and introspection capabilities:
@@ -14,21 +23,14 @@ Rudy v7.95.0 delivers full Python 3 pattern matching and introspection capabilit
 2. **Multiple & Parenthesized Context Managers**: Multi-resource context managers (`with A as a, B as b:`) and parenthesized syntax (`with (A as a, B as b):`) with recursive LIFO unwinding for both `with` and `async with`.
 3. **Core Reflection & Introspection Built-ins**: Native object introspection via `getattr()`, `setattr()`, `hasattr()`, `delattr()`, `callable()`, `issubclass()`, `id()`, `hash()`, `repr()`, `chr()`, `ord()`, `bin()`, `oct()`, `hex()`, `divmod()`, `pow(b, e, m)`, `locals()`, and enhanced `dir()`.
 
-### 0. Complete Syntax Fundamentals, Built-ins & Standard Modules Expansion (v7.94.0)
+### 0. Complete Syntax Fundamentals & Standard Modules (v7.94.0)
 Rudy v7.94.0 delivers full syntax parity, standard library expansion, and seamless keyword argument dispatch:
-1. **New Standard Built-in Functions**:
-   - `reversed(xs)`: Non-mutating sequence reversal returning a fresh list.
-   - `map(fn, xs)`: High-performance element mapping supporting both native C functions and user-defined closures.
-   - `filter(fn, xs)`: Truthiness-based sequence filtration.
-   - `sorted(xs, reverse=True)`: Ascending and descending sort with boolean reverse flag.
-2. **Keyword & Varargs Method Dispatch on Primitives**: Full support for keyword arguments when calling methods on built-in types (`xs.sort(reverse=True)`).
-3. **Compound Assignment on Subscripts & Properties**: Read-modify-write augmented assignment for object properties (`obj.val += 1`), list indices (`arr[i] += 1`), and dictionary keys (`d[k] += 1`) powered by the atomic stack-preserving `OP_DUP2` opcode.
-4. **Stacked Decorators & Multi-Exception Tuple Clauses**: Bottom-up decorator chaining (`@dec1 \n @dec2 \n def f(): ...`) and multi-type exception handling (`except (TypeError, ValueError) as e:`).
-5. **Enhanced Numeric Literals**: Underscore digit separators (`1_000_000`), octal integers (`0o755`), and binary literals (`0b1010`).
-6. **New Built-in Standard Modules**:
-   - **`uuid` Module**: Cryptographically secure RFC 4122 random UUIDs (`uuid.uuid4()`) and time-based UUIDs (`uuid.uuid1()`).
-   - **`shutil` Module**: File and tree operations (`shutil.copy()`, `shutil.move()`, `shutil.rmtree()`).
-   - **`datetime` Module**: Datetime manipulation (`datetime.now()`, `datetime.date()`, `datetime.timedelta()`, `.isoformat()`, `.strftime()`).
+1. **New Standard Built-in Functions**: `reversed(xs)`, `map(fn, xs)`, `filter(fn, xs)`, `sorted(xs, reverse=True)`.
+2. **Keyword & Varargs Method Dispatch**: Keyword argument support on primitive methods (`xs.sort(reverse=True)`).
+3. **Compound Assignment on Subscripts & Properties**: Read-modify-write augmented assignment (`obj.val += 1`, `arr[i] += 1`, `d[k] += 1`) via `OP_DUP2`.
+4. **Decorators & Exceptions**: Bottom-up decorator chaining (`@dec1 \n @dec2`) and multi-type exception handling (`except (TypeError, ValueError) as e:`).
+5. **Enhanced Numeric Literals**: Underscore digit separators (`1_000_000`), octal (`0o755`), and binary (`0b1010`).
+6. **New Built-in Modules**: `uuid` (RFC 4122 v1/v4), `shutil` (file/tree ops), and `datetime` (date/time manipulation).
 
 ### 0.1. Chained Comparisons & Function Scope Isolation (v7.92.1)
 Rudy v7.92.1 delivers native chained comparisons and robust function local scope isolation:
