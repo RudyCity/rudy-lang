@@ -3,6 +3,20 @@
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+
+## [7.99.1] - 2026-09-04
+
+### Fixed
+- **JSON Scientific Notation Parsing (`src/builtin_json.c`)**:
+  - Extended standard library `json.loads` and internal JSON number parser to support scientific notation exponential floating point numbers (e.g. `1.23e-4`, `1e+5`, `-2.5E-2`).
+  - Fixed item loss during serialization / deserialization where scientific-format floats in nested model weight lists and dicts were rejected or truncated.
+- **VM Call Frame Globals Preservation (`src/vm.c`)**:
+  - Ensured inlined VM execution for closures and function calls correctly preserves and restores frame-level globals pointers across nested calls and tail calls.
+- **Web Framework and Compiler GC Stack Protection (`src/web_handlers.c`, `src/web_framework.c`, `src/chunk.c`, `src/compiler_*.c`)**:
+  - Pushed intermediate heap-allocated objects (strings, lists, route contexts) to VM evaluation stack before triggering subsequent allocations or table insertions, preventing premature GC collection under high allocation pressure.
+- **PyTorch Ecosystem Test Stabilization (`tests/test_suite_6.c`)**:
+  - Segmented complex multi-model autograd and state-dict serialization tests to prevent top-level interpreter stack frame pressure and ensure clean garbage collection cycles.
+
 ## [7.99.0] - 2026-09-04
 
 ### Added

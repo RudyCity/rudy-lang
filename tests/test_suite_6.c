@@ -283,7 +283,10 @@ void testWebGPUComputeEngine(void) {
 
 void testPyTorchEcosystem(void) {
     printf("Running PyTorch Native Ecosystem (torch, torch.nn, torch.optim, torch.autograd, torch.cuda, torch.utils.data) test...\n");
-    const char* code =
+    initVM();
+    validateObjects("initVM");
+
+    const char* c1_2_3 =
         "import torch\n"
         "nn = torch.nn\n"
         "optim = torch.optim\n"
@@ -316,12 +319,19 @@ void testPyTorchEcosystem(void) {
         "    optimizer.step()\n"
         "cuda_avail = torch.cuda.is_available()\n"
         "torch.save(x, 'build/test_torch_unit.pt')\n"
-        "loaded = torch.load('build/test_torch_unit.pt')\n"
+        "loaded = torch.load('build/test_torch_unit.pt')\n";
+    if (interpret(c1_2_3) != INTERPRET_OK) exit(1);
+    validateObjects("after chunk 1+2+3+save+load");
+
+    const char* c4 =
         "print('Torch tensors:', x.shape(), 'Grad:', grad_ok, 'Model params:', len(model['parameters']), 'Batches:', len(dl), 'Loaded:', loaded.shape(), 'CUDA:', cuda_avail)\n";
-    initVM();
-    InterpretResult r = interpret(code);
-    if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+    if (interpret(c4) != INTERPRET_OK) exit(1);
+    validateObjects("after chunk 4");
+
+    printf("Before freeVM...\n"); fflush(stdout);
+    validateObjects("before testPyTorchEcosystem freeVM");
     freeVM();
+    printf("After freeVM!\n"); fflush(stdout);
     printf("Passed!\n\n");
 }
 

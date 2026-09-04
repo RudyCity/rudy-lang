@@ -293,12 +293,15 @@ void listLiteral(bool canAssign) {
     emitByte(OP_RETURN);
 
     ObjFunction* fn = endCompiler();
-    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, makeConstant(OBJ_VAL(fn)));
+    push(OBJ_VAL(fn));
+    int constIdx = makeConstant(OBJ_VAL(fn));
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, constIdx);
 
     for (int i = 0; i < fn->upvalueCount; i++) {
         emitByte(comp.upvalues[i].isLocal ? 1 : 0);
         emitByte(comp.upvalues[i].index);
     }
+    pop();
     emitBytes(OP_CALL, 0);
 }
 

@@ -519,7 +519,9 @@ static ObjDict* getOrCreateVarsDict(ObjDict* cDict) {
         return AS_DICT(varsVal);
     }
     ObjDict* vd = newDict();
+    push(OBJ_VAL(vd));
     dictSet(cDict, OBJ_VAL(copyString("_vars", 5)), OBJ_VAL(vd));
+    pop();
     return vd;
 }
 
@@ -606,11 +608,12 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
         char reqIdBuf[64];
         snprintf(reqIdBuf, sizeof(reqIdBuf), "req_%llx_%04llx",
                  (unsigned long long)time(NULL), (unsigned long long)s_reqIdSeq++);
-        dictSet(resHeaders, OBJ_VAL(copyString("X-Request-Id", 12)),
-                OBJ_VAL(copyString(reqIdBuf, (int)strlen(reqIdBuf))));
+        ObjString* reqIdStr = copyString(reqIdBuf, (int)strlen(reqIdBuf));
+        push(OBJ_VAL(reqIdStr));
+        dictSet(resHeaders, OBJ_VAL(copyString("X-Request-Id", 12)), OBJ_VAL(reqIdStr));
         ObjDict* varsDict = getOrCreateVarsDict(cDict);
-        dictSet(varsDict, OBJ_VAL(copyString("request_id", 10)),
-                OBJ_VAL(copyString(reqIdBuf, (int)strlen(reqIdBuf))));
+        dictSet(varsDict, OBJ_VAL(copyString("request_id", 10)), OBJ_VAL(reqIdStr));
+        pop(); // reqIdStr
         return true;
     }
 
@@ -738,7 +741,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                 push(OBJ_VAL(unauth));
                 dictSet(unauth, OBJ_VAL(copyString("status", 6)), INT_VAL(401));
                 dictSet(unauth, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid or expired JWT token\"}", 52)));
+                dictSet(unauth, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Unauthorized: Invalid or expired JWT token\"}", 54)));
                 if (corsEnabled) {
                     dictSet(unauth, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
                 }
@@ -797,7 +800,7 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
                     push(OBJ_VAL(forb));
                     dictSet(forb, OBJ_VAL(copyString("status", 6)), INT_VAL(403));
                     dictSet(forb, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("application/json", 16)));
-                    dictSet(forb, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address not allowed\"}", 44)));
+                    dictSet(forb, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("{\"error\":\"Forbidden: IP address not allowed\"}", 45)));
                     if (corsEnabled) dictSet(forb, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
                     *outEarlyResponse = pop();
                     return true;

@@ -31,5 +31,6 @@ static inline void gcWriteBarrier(Obj* container, Value stored) {
     gcWriteBarrierSlow(container, stored);
 }
 void freeObjects(void);
+void validateObjects(const char* label);
 
 #endif // RUDY_MEMORY_H

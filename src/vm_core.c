@@ -7,6 +7,7 @@ void resetStack(void) {
     vm.frameCount = 0;
     vm.openUpvalues = NULL;
     vm.tryHandlerCount = 0;
+    memset(vm.frames, 0, sizeof(vm.frames));
 }
 
 void raiseException(Value exceptionVal) {
@@ -170,16 +171,20 @@ void initVM(void) {
 }
 
 void freeVM(void) {
+    validateObjects("in freeVM start");
     freeJsEngine();
     freeFlutterBridge();
+    validateObjects("in freeVM before freeTable");
     freeTable(&vm.globals);
     freeTable(&vm.strings);
     freeTable(&vm.modules);
+    validateObjects("in freeVM after freeTable");
     vm.initString = NULL;
     for (int i = 0; i < 256; i++) {
         vm.asciiChars[i] = NULL;
         vm.smallIntStrs[i] = NULL;
     }
+    validateObjects("in freeVM before freeObjects");
     freeObjects();
     if (vm.nurseryArena != NULL) {
         free(vm.nurseryArena);

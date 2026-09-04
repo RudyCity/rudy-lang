@@ -144,15 +144,20 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     dictSet(cDict, OBJ_VAL(copyString("res_status", 10)), INT_VAL(200));
 
     ObjDict* resHeaders = newDict();
+    push(OBJ_VAL(resHeaders));
     dictSet(cDict, OBJ_VAL(copyString("res_headers", 11)), OBJ_VAL(resHeaders));
 
     ObjDict* queryDict = newDict();
+    push(OBJ_VAL(queryDict));
     parseQueryString(queryBuf, queryDict);
 
     ObjDict* paramsDict = newDict();
+    push(OBJ_VAL(paramsDict));
     ObjDict* headersDict = (inHeaders != NULL) ? inHeaders : newDict();
+    push(OBJ_VAL(headersDict));
 
     ObjDict* reqDict = newDict();
+    push(OBJ_VAL(reqDict));
     dictSet(reqDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("WebRequest", 10)));
     dictSet(reqDict, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("WebRequest", 10)));
     dictSet(reqDict, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(method, (int)strlen(method))));
@@ -164,6 +169,11 @@ static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     dictSet(reqDict, OBJ_VAL(copyString("body", 4)), bodyVal);
 
     dictSet(cDict, OBJ_VAL(copyString("req", 3)), OBJ_VAL(reqDict));
+    pop(); // reqDict
+    pop(); // headersDict
+    pop(); // paramsDict
+    pop(); // queryDict
+    pop(); // resHeaders
 
     if (strcmp(method, "OPTIONS") == 0) {
         ObjDict* optRes = newDict();
@@ -743,7 +753,9 @@ bool webContextDispatchMethod(Value receiver, const char* methodName, int argCou
             vars = AS_DICT(varsVal);
         } else {
             vars = newDict();
+            push(OBJ_VAL(vars));
             dictSet(c, OBJ_VAL(copyString("_vars", 5)), OBJ_VAL(vars));
+            pop();
         }
         if (argCount >= 2) {
             dictSet(vars, args[0], args[1]);

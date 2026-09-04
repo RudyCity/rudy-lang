@@ -682,7 +682,9 @@ void collectNursery(void) {
      * because Old Generation objects are not fully traversed and their
      * interned string keys would be prematurely dropped. Full string table
      * pruning is performed during major GC (collectGarbage). */
+    validateObjects("before sweepNursery");
     sweepNursery();
+    validateObjects("after sweepNursery");
 
     /* C-1: Compact the remembered set. Any container that is now in
      * gen-0 (just allocated) or has been freed is removed; survivors
@@ -742,7 +744,9 @@ void collectGarbage(void) {
     markRoots();
     traceReferences();
     tableRemoveWhite(&vm.strings);
+    validateObjects("before sweep (major)");
     sweep();
+    validateObjects("after sweep (major)");
     vm.rememberedSetCount = 0; // All live objects are promoted to Gen 1; clear stale pointers
 
     vm.majorGCCollections++;
@@ -767,11 +771,35 @@ void collectGarbage(void) {
 }
 
 void freeObjects(void) {
+    validateObjects("at start of freeObjects");
     Obj* object = vm.objects;
     while (object != NULL) {
         Obj* next = object->next;
+        int prevType = (int)object->type;
+        void* prevPtr = (void*)object;
         freeObject(object);
+        if (next != NULL && ((int)next->type < 0 || (int)next->type > (int)OBJ_ARG_PARSER)) {
+            printf("CORRUPTED immediately after freeing obj %p (type %d)! next=%p (type %d)\n",
+                   prevPtr, prevType, (void*)next, (int)next->type);
+            fflush(stdout);
+            exit(1);
+        }
         object = next;
     }
     free(vm.grayStack);
+}
+
+void validateObjects(const char* label) {
+    Obj* o = vm.objects;
+    int count = 0;
+    while (o) {
+        if ((int)o->type < 0 || (int)o->type > (int)OBJ_ARG_PARSER) {
+            printf("HEAP CORRUPTED at [%s]! obj=%p idx=%d type=%d next=%p\n",
+                   label, (void*)o, count, (int)o->type, (void*)o->next);
+            fflush(stdout);
+            exit(1);
+        }
+        o = o->next;
+        count++;
+    }
 }

@@ -5,8 +5,7 @@ InterpretResult run(void) {
     CallFrame* frame = &vm.frames[vm.frameCount - 1];
 
 #define READ_BYTE() (*frame->ip++)
-#define READ_SHORT() \
-    (frame->ip += 2, (uint16_t)((frame->ip[-2] << 8) | frame->ip[-1]))
+#define READ_SHORT() vmReadShort(frame)
 #define READ_CONSTANT() \
     (frame->closure->function->chunk.constants.values[READ_BYTE()])
 #define READ_STRING() AS_STRING(READ_CONSTANT())
@@ -465,7 +464,7 @@ InterpretResult run(void) {
                     ObjClosure* cl = AS_CLOSURE(callee);
                     if (argCount == cl->function->arity && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                         frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - argCount - 1;
+                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - argCount - 1; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                         break;
                     }
                 }
@@ -481,7 +480,7 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 1;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 1; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
                     } else if (type == OBJ_NATIVE) {
@@ -504,7 +503,7 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 2;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 2; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
                     } else if (type == OBJ_NATIVE) {
@@ -526,7 +525,7 @@ InterpretResult run(void) {
                     ObjClosure* cl = AS_CLOSURE(callee);
                     if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                         frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3;
+                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                         break;
                     }
                 }
@@ -542,7 +541,7 @@ InterpretResult run(void) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 3 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
                             frame = &vm.frames[vm.frameCount++];
-                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 4;
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 4; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
                     } else if (type == OBJ_NATIVE) {

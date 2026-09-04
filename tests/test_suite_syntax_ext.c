@@ -514,6 +514,17 @@ void testSyntaxFundamentalsAndStdlibExtSuite(void) {
         "if bag.calc(3, 7) != 37:\n"
         "    raise 'FAIL: __getattr__ dynamic method invocation'\n"
         "\n"
+        "# 39. json.loads with scientific notation exponents and trailing comma\n"
+        "import json\n"
+        "jd = '{\"nums\": [1e-5, -2.5e+03, 3.14159e-02, 1e4], \"flag\": true, \"arr\": [1, 2, 3,]}'\n"
+        "pj = json.loads(jd)\n"
+        "if abs(pj['nums'][0] - 0.00001) > 1e-9:\n"
+        "    raise 'FAIL: json.loads 1e-5'\n"
+        "if abs(pj['nums'][1] - (-2500.0)) > 1e-6:\n"
+        "    raise 'FAIL: json.loads -2.5e+03'\n"
+        "if len(pj['arr']) != 3:\n"
+        "    raise 'FAIL: json.loads trailing comma list'\n"
+        "\n"
         "print('All syntax fundamentals and stdlib ext assertions passed!')\n";
 
     initVM();

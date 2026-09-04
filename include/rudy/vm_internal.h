@@ -31,6 +31,11 @@
 #include <unistd.h>
 #endif
 
+static inline uint16_t vmReadShort(CallFrame* frame) {
+    frame->ip += 2;
+    return (uint16_t)((frame->ip[-2] << 8) | frame->ip[-1]);
+}
+
 // Internal VM call functions
 bool callValue(Value callee, int argCount);
 bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount);

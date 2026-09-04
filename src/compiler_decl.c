@@ -477,12 +477,15 @@ void function(FunctionType type) {
     block();
 
     ObjFunction* function = endCompiler();
-    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, makeConstant(OBJ_VAL(function)));
+    push(OBJ_VAL(function));
+    int constIdx = makeConstant(OBJ_VAL(function));
+    emitConstOp(OP_CLOSURE, OP_CLOSURE_16, constIdx);
 
     for (int i = 0; i < function->upvalueCount; i++) {
         emitByte(compiler.upvalues[i].isLocal ? 1 : 0);
         emitByte(compiler.upvalues[i].index);
     }
+    pop();
 }
 
 void method(void) {

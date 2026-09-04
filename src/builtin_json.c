@@ -111,7 +111,7 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
         fastJsonAppendChar(b, '{');
         int printed = 0;
         for (int i = 0; i < dict->capacity; i++) {
-            if (dict->entries[i].isOccupied) {
+            if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
                 if (printed > 0) fastJsonAppend(b, ", ", 2);
                 Value k = dict->entries[i].key;
                 if (IS_STRING(k)) {
@@ -265,22 +265,69 @@ static Value jsonParseString(JsonParser* p) {
     char quote = p->src[p->pos];
     p->pos++; // skip opening quote
     int start = p->pos;
+    bool hasEscape = false;
     while (p->pos < p->len && p->src[p->pos] != quote) {
-        if (p->src[p->pos] == '\\' && p->pos + 1 < p->len) p->pos++;
+        if (p->src[p->pos] == '\\' && p->pos + 1 < p->len) {
+            hasEscape = true;
+            p->pos++;
+        }
         p->pos++;
     }
     int strLen = p->pos - start;
-    if (p->pos < p->len && p->src[p->pos] == quote) p->pos++; // skip closing quote
-    return OBJ_VAL(copyString(p->src + start, strLen));
+    if (!hasEscape) {
+        if (p->pos < p->len && p->src[p->pos] == quote) p->pos++; // skip closing quote
+        return OBJ_VAL(copyString(p->src + start, strLen));
+    }
+    char* buf = (char*)malloc(strLen + 1);
+    if (!buf) {
+        if (p->pos < p->len && p->src[p->pos] == quote) p->pos++;
+        return OBJ_VAL(copyString(p->src + start, strLen));
+    }
+    int outIdx = 0;
+    for (int i = start; i < p->pos; i++) {
+        if (p->src[i] == '\\' && i + 1 < p->pos) {
+            i++;
+            switch (p->src[i]) {
+                case '"': buf[outIdx++] = '"'; break;
+                case '\\': buf[outIdx++] = '\\'; break;
+                case '/': buf[outIdx++] = '/'; break;
+                case 'b': buf[outIdx++] = '\b'; break;
+                case 'f': buf[outIdx++] = '\f'; break;
+                case 'n': buf[outIdx++] = '\n'; break;
+                case 'r': buf[outIdx++] = '\r'; break;
+                case 't': buf[outIdx++] = '\t'; break;
+                default: buf[outIdx++] = p->src[i]; break;
+            }
+        } else {
+            buf[outIdx++] = p->src[i];
+        }
+    }
+    if (p->pos < p->len && p->src[p->pos] == quote) p->pos++;
+    Value res = OBJ_VAL(copyString(buf, outIdx));
+    free(buf);
+    return res;
 }
 
 static Value jsonParseNumber(JsonParser* p) {
     int start = p->pos;
     bool isFloat = false;
-    if (p->src[p->pos] == '-') p->pos++;
-    while (p->pos < p->len && (isdigit((unsigned char)p->src[p->pos]) || p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E')) {
-        if (p->src[p->pos] == '.' || p->src[p->pos] == 'e' || p->src[p->pos] == 'E') isFloat = true;
-        p->pos++;
+    if (p->pos < p->len && (p->src[p->pos] == '-' || p->src[p->pos] == '+')) p->pos++;
+    while (p->pos < p->len) {
+        char ch = p->src[p->pos];
+        if (isdigit((unsigned char)ch)) {
+            p->pos++;
+        } else if (ch == '.') {
+            isFloat = true;
+            p->pos++;
+        } else if (ch == 'e' || ch == 'E') {
+            isFloat = true;
+            p->pos++;
+            if (p->pos < p->len && (p->src[p->pos] == '+' || p->src[p->pos] == '-')) {
+                p->pos++;
+            }
+        } else {
+            break;
+        }
     }
     int len = p->pos - start;
     if (!isFloat && len < 18) {
@@ -288,17 +335,25 @@ static Value jsonParseNumber(JsonParser* p) {
         int i = start;
         bool neg = false;
         if (p->src[i] == '-') { neg = true; i++; }
+        else if (p->src[i] == '+') { i++; }
         for (; i < p->pos; i++) {
             val = val * 10 + (p->src[i] - '0');
         }
         return INT_VAL(neg ? -val : val);
     }
-    char buf[64];
-    if (len >= 63) len = 63;
-    memcpy(buf, p->src + start, len);
-    buf[len] = '\0';
-    if (isFloat) return FLOAT_VAL(strtod(buf, NULL));
-    return INT_VAL(strtoll(buf, NULL, 10));
+    char buf[128];
+    char* b = buf;
+    if (len >= 127) {
+        b = (char*)malloc(len + 1);
+        if (!b) return FLOAT_VAL(0.0);
+    }
+    memcpy(b, p->src + start, len);
+    b[len] = '\0';
+    Value res;
+    if (isFloat) res = FLOAT_VAL(strtod(b, NULL));
+    else res = INT_VAL(strtoll(b, NULL, 10));
+    if (b != buf) free(b);
+    return res;
 }
 
 static Value jsonParseList(JsonParser* p) {
@@ -315,6 +370,10 @@ static Value jsonParseList(JsonParser* p) {
 
     for (;;) {
         jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == ']') {
+            p->pos++;
+            break;
+        }
         Value val = jsonParseValue(p);
         listAppend(list, val);
         jsonSkipWhitespace(p);
@@ -345,6 +404,10 @@ static Value jsonParseDict(JsonParser* p) {
 
     for (;;) {
         jsonSkipWhitespace(p);
+        if (p->pos < p->len && p->src[p->pos] == '}') {
+            p->pos++;
+            break;
+        }
         if (p->pos >= p->len || (p->src[p->pos] != '"' && p->src[p->pos] != '\'')) break;
         Value key = jsonParseString(p);
         jsonSkipWhitespace(p);
@@ -373,7 +436,7 @@ static Value jsonParseValue(JsonParser* p) {
     if (c == '"' || c == '\'') return jsonParseString(p);
     if (c == '[') return jsonParseList(p);
     if (c == '{') return jsonParseDict(p);
-    if (isdigit((unsigned char)c) || c == '-') return jsonParseNumber(p);
+    if (isdigit((unsigned char)c) || c == '-' || c == '+') return jsonParseNumber(p);
     if (strncmp(p->src + p->pos, "true", 4) == 0 || strncmp(p->src + p->pos, "True", 4) == 0) { p->pos += 4; return BOOL_VAL(true); }
     if (strncmp(p->src + p->pos, "false", 5) == 0 || strncmp(p->src + p->pos, "False", 5) == 0) { p->pos += 5; return BOOL_VAL(false); }
     if (strncmp(p->src + p->pos, "null", 4) == 0 || strncmp(p->src + p->pos, "None", 4) == 0) { p->pos += 4; return NONE_VAL; }

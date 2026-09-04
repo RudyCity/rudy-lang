@@ -591,7 +591,9 @@ void testEnterpriseWebGuardsSuite(void) {
         "\n"
         "print('Enterprise Web Guards Suite: ALL PASSED')\n";
     initVM();
-    InterpretResult res = interpret(code);
+    char* c = _strdup(code);
+    InterpretResult res = interpret(c);
+    free(c);
     if (res != INTERPRET_OK) {
         printf("Enterprise Web Guards Test failed with error code %d\n", res);
         exit(1);

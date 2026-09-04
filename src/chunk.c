@@ -2,6 +2,7 @@
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/opcode.h"
+#include "rudy/vm.h"
 
 #define RDYC_MAGIC 0x52445943
 #define RDYC_VERSION 0x00030000
@@ -52,7 +53,9 @@ int addConstant(Chunk* chunk, Value value) {
             return i;
         }
     }
+    push(value);
     writeValueArray(&chunk->constants, value);
+    pop();
     return chunk->constants.count - 1;
 }
 
