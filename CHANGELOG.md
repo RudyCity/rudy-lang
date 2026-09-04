@@ -3,7 +3,28 @@
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [7.98.0] - 2026-09-04
+
+### Added
+- **`@property`, `@<prop>.setter`, and `@<prop>.deleter` Support (`include/rudy/object.h`, `src/compiler_decl.c`, `src/vm_ops_oop.c`)**:
+  - Implemented `OBJ_PROPERTY` heap object and `newProperty()` wrapping getter, setter, and deleter callable values.
+  - Implemented `@property` decorator on methods, generating an `ObjProperty` instance with the method as getter.
+  - Implemented `@<prop>.setter` and `@<prop>.deleter` decorators updating and rebinding the property.
+  - Transparent invocation in VM: reading property invokes getter (0 args), writing invokes setter (1 arg), `del obj.prop` emits `OP_DELETE_PROPERTY` and invokes deleter (0 args).
+  - Subclass property inheritance supported across the OOP hierarchy.
+- **Pike VM Bytecode Regex Engine & Rich `re.Match` Object (`src/builtin_re.c`, `include/rudy/object.h`)**:
+  - Replaced minimal regex implementation with full-featured Pike VM bytecode regex engine.
+  - Supports character classes `[...]`, negated classes `[^...]`, ranges `[a-z]`, shorthand escape classes (`\d`, `\D`, `\w`, `\W`, `\s`, `\S`), greedy/lazy quantifiers (`*`, `+`, `?`, `*?`, `+?`, `??`), capture groups `(...)`, non-capturing `(?:...)`, and alternation `|`.
+  - Implemented rich `re.Match` object (`OBJ_REGEX_MATCH`) with methods `.group([n])`, `.groups()`, `.span([n])`, `.start([n])`, `.end([n])`, `.string`, and formatted `__repr__`.
+  - Implemented `re.match()`, `re.search()`, `re.findall()`, `re.sub()`, `re.split()`, and `re.escape()`.
+  - Fixed compiler string escape parser in `src/compiler_expr.c` to preserve `\w`, `\d`, `\s` in non-raw string literals.
+- **Native `argparse` Standard Library Module (`src/builtin_argparse.c`, `include/rudy/object.h`)**:
+  - Implemented `argparse.ArgumentParser` with `add_argument()`, `parse_args()`, `print_help()`, `format_help()`, and `error()`.
+  - Supported options `--opt=val`, `--opt val`, short flags `-v`, positional arguments, `action="store_true"` / `"store_false"`, `type=int` / `float` / `str`, defaults, and choices.
+  - Implemented `argparse.Namespace` class supporting dictionary initialization `Namespace({'x': 100})` and keyword arguments `Namespace(x=100, y=200)`.
+- **16-bit Constant Opcode Extensions for Methods and Properties (`include/rudy/opcode.h`, `src/compiler_expr.c`, `src/compiler_stmt_control.c`, `src/vm.c`)**:
+  - Added `OP_DELETE_PROPERTY_16`, `OP_INVOKE_KW_16`, and `OP_INVOKE_VARARGS_16` opcodes, eliminating 8-bit index truncation when chunks exceed 256 constants.
+
 ## [7.97.0] - 2026-09-04
 
 ### Added

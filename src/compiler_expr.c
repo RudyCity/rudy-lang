@@ -116,19 +116,13 @@ void dot(bool canAssign) {
         bool hasKwargs = false;
         uint8_t argCount = argumentList(&hasVarargs, &hasKwargs);
         if (hasKwargs) {
-            emitBytes(OP_INVOKE_KW, (uint8_t)name);
+            emitConstOp(OP_INVOKE_KW, OP_INVOKE_KW_16, name);
             emitByte(argCount);
         } else if (hasVarargs) {
-            emitBytes(OP_INVOKE_VARARGS, (uint8_t)name);
+            emitConstOp(OP_INVOKE_VARARGS, OP_INVOKE_VARARGS_16, name);
             emitByte(argCount);
         } else {
-            if (name <= UINT8_MAX) {
-                emitBytes(OP_INVOKE, (uint8_t)name);
-            } else {
-                emitByte(OP_INVOKE_16);
-                emitByte((uint8_t)((name >> 8) & 0xff));
-                emitByte((uint8_t)(name & 0xff));
-            }
+            emitConstOp(OP_INVOKE, OP_INVOKE_16, name);
             emitByte(argCount);
         }
     } else {
@@ -330,7 +324,14 @@ void string(bool canAssign) {
                 case '\'': buffer[outLen++] = '\''; break;
                 case '"': buffer[outLen++] = '"'; break;
                 case '0': buffer[outLen++] = '\0'; break;
-                default: buffer[outLen++] = content[i]; break;
+                case 'a': buffer[outLen++] = '\a'; break;
+                case 'b': buffer[outLen++] = '\b'; break;
+                case 'f': buffer[outLen++] = '\f'; break;
+                case 'v': buffer[outLen++] = '\v'; break;
+                default:
+                    buffer[outLen++] = '\\';
+                    buffer[outLen++] = content[i];
+                    break;
             }
         } else {
             buffer[outLen++] = content[i];

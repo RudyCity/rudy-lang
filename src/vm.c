@@ -705,17 +705,21 @@ InterpretResult run(void) {
             case OP_GET_PROPERTY_16: {
                 ObjString* name = (instruction == OP_GET_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteGetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
             case OP_SET_PROPERTY:
             case OP_SET_PROPERTY_16: {
                 ObjString* name = (instruction == OP_SET_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteSetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
-            case OP_DELETE_PROPERTY: {
-                ObjString* name = READ_STRING();
+            case OP_DELETE_PROPERTY:
+            case OP_DELETE_PROPERTY_16: {
+                ObjString* name = (instruction == OP_DELETE_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteDeleteProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
             case OP_GET_SUPER: {
@@ -748,14 +752,16 @@ InterpretResult run(void) {
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
-            case OP_INVOKE_KW: {
-                ObjString* method = READ_STRING();
+            case OP_INVOKE_KW:
+            case OP_INVOKE_KW_16: {
+                ObjString* method = (instruction == OP_INVOKE_KW_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteInvokeKw(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
-            case OP_INVOKE_VARARGS: {
-                ObjString* method = READ_STRING();
+            case OP_INVOKE_VARARGS:
+            case OP_INVOKE_VARARGS_16: {
+                ObjString* method = (instruction == OP_INVOKE_VARARGS_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteInvokeVarargs(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -767,7 +773,6 @@ InterpretResult run(void) {
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
-
             case OP_TRY: {
                 uint16_t offset = READ_SHORT();
                 uint8_t typeIdx = READ_BYTE(); // M5: type constant index (0xFF = catch-all)

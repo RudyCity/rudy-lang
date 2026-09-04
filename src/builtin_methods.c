@@ -17,6 +17,27 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         IS_GUI_WINDOW(receiver) || IS_GGUF_MODEL(receiver) || IS_LLAMA_MODEL(receiver) || IS_LLAMA_CONTEXT(receiver)) {
         return callExtraMethods(receiver, methodName, argCount, args, outResult);
     }
+    if (IS_REGEX_MATCH(receiver)) {
+        return callRegexMatchMethod(receiver, methodName, argCount, args, outResult);
+    }
+    if (IS_ARG_PARSER(receiver)) {
+        return callArgParserMethod(receiver, methodName, argCount, args, outResult);
+    }
+    if (IS_PROPERTY(receiver)) {
+        ObjProperty* prop = AS_PROPERTY(receiver);
+        if (strcmp(methodName, "setter") == 0 && argCount == 1) {
+            *outResult = OBJ_VAL(newProperty(prop->getter, args[0], prop->deleter));
+            return true;
+        }
+        if (strcmp(methodName, "deleter") == 0 && argCount == 1) {
+            *outResult = OBJ_VAL(newProperty(prop->getter, prop->setter, args[0]));
+            return true;
+        }
+        if (strcmp(methodName, "getter") == 0 && argCount == 1) {
+            *outResult = OBJ_VAL(newProperty(args[0], prop->setter, prop->deleter));
+            return true;
+        }
+    }
     if (IS_GENERATOR(receiver)) {
         if (strcmp(methodName, "__next__") == 0 || strcmp(methodName, "next") == 0) {
             *outResult = builtinNext(1, &receiver);

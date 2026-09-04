@@ -87,7 +87,17 @@ void printObject(Value value) {
         }
         case OBJ_INSTANCE: {
             ObjInstance* inst = AS_INSTANCE(value);
-            printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            if (inst->klass && inst->klass->name && strcmp(inst->klass->name->chars, "Namespace") == 0) {
+                printf("Namespace(");
+                for (int i = 0; i < inst->fieldCount; i++) {
+                    printf("%s=", inst->fieldKeys[i]->chars);
+                    printValue(inst->fieldVals[i]);
+                    if (i < inst->fieldCount - 1) printf(", ");
+                }
+                printf(")");
+            } else {
+                printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            }
             break;
         }
         case OBJ_BOUND_METHOD: {
@@ -95,6 +105,22 @@ void printObject(Value value) {
             printf("<bound method %s of ", bm->method->function->name->chars);
             printValue(bm->receiver);
             printf(">");
+            break;
+        }
+        case OBJ_PROPERTY:
+            printf("<property object>");
+            break;
+        case OBJ_REGEX_MATCH: {
+            ObjRegexMatch* m = AS_REGEX_MATCH(value);
+            int start = (m->groupCount > 0 && m->starts != NULL) ? m->starts[0] : 0;
+            int end = (m->groupCount > 0 && m->ends != NULL) ? m->ends[0] : 0;
+            const char* matchStr = (m->groupCount > 0 && m->groups && m->groups[0]) ? m->groups[0]->chars : "";
+            printf("<re.Match object; span=(%d, %d), match='%s'>", start, end, matchStr);
+            break;
+        }
+        case OBJ_ARG_PARSER: {
+            ObjArgParser* p = AS_ARG_PARSER(value);
+            printf("<ArgumentParser prog='%s'>", p->prog ? p->prog->chars : "");
             break;
         }
         case OBJ_MODULE: {
@@ -364,8 +390,41 @@ char* objectToStringAlloc(Value value) {
         }
         case OBJ_INSTANCE: {
             ObjInstance* inst = AS_INSTANCE(value);
+            if (inst->klass && inst->klass->name && strcmp(inst->klass->name->chars, "Namespace") == 0) {
+                size_t cap = 128;
+                char* buffer = (char*)malloc(cap);
+                strcpy(buffer, "Namespace(");
+                size_t len = 10;
+                for (int i = 0; i < inst->fieldCount; i++) {
+                    char* valStr = valueToStringAlloc(inst->fieldVals[i]);
+                    size_t needed = len + inst->fieldKeys[i]->length + 1 + strlen(valStr) + 3;
+                    if (needed > cap) {
+                        cap = needed * 2;
+                        buffer = (char*)realloc(buffer, cap);
+                    }
+                    len += sprintf(buffer + len, "%s=%s%s", inst->fieldKeys[i]->chars, valStr, (i < inst->fieldCount - 1) ? ", " : "");
+                    free(valStr);
+                }
+                strcat(buffer, ")");
+                return buffer;
+            }
             char* buffer = (char*)malloc(inst->klass->name->length + 64);
             sprintf(buffer, "<%s object at %p>", inst->klass->name->chars, (void*)inst);
+            return buffer;
+        }
+        case OBJ_REGEX_MATCH: {
+            ObjRegexMatch* m = AS_REGEX_MATCH(value);
+            int start = (m->groupCount > 0 && m->starts != NULL) ? m->starts[0] : 0;
+            int end = (m->groupCount > 0 && m->ends != NULL) ? m->ends[0] : 0;
+            const char* matchStr = (m->groupCount > 0 && m->groups && m->groups[0]) ? m->groups[0]->chars : "";
+            char* buffer = (char*)malloc(strlen(matchStr) + 128);
+            sprintf(buffer, "<re.Match object; span=(%d, %d), match='%s'>", start, end, matchStr);
+            return buffer;
+        }
+        case OBJ_ARG_PARSER: {
+            ObjArgParser* p = AS_ARG_PARSER(value);
+            char* buffer = (char*)malloc(128);
+            sprintf(buffer, "<ArgumentParser prog='%s'>", p->prog ? p->prog->chars : "");
             return buffer;
         }
         case OBJ_MODULE: {
@@ -529,6 +588,11 @@ char* objectToStringAlloc(Value value) {
                                : "?";
             char* buffer = (char*)malloc(strlen(name) + 32);
             sprintf(buffer, "<bound method %s>", name);
+            return buffer;
+        }
+        case OBJ_PROPERTY: {
+            char* buffer = (char*)malloc(32);
+            sprintf(buffer, "<property object>");
             return buffer;
         }
         case OBJ_UPVALUE: {

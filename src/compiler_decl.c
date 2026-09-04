@@ -488,6 +488,8 @@ void classDeclaration(void) {
     ClassCompiler classCompiler;
     classCompiler.hasSuperclass = false;
     classCompiler.enclosing = currentClass;
+    classCompiler.name = className;
+    classCompiler.methodCount = 0;
     currentClass = &classCompiler;
 
     // Inheritance: class Dog(Animal):
@@ -517,11 +519,87 @@ void classDeclaration(void) {
     if (match(TOKEN_NEWLINE)) {
         consume(TOKEN_INDENT, "Expected indented block for class body.");
         while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
-            if (match(TOKEN_ASYNC)) {
+            if (match(TOKEN_AT)) {
+                // Method decorators: @property, @radius.setter, etc.
+                int decCount = 0;
+                int propActionConst = -1;
+                do {
+                    bool isClassMember = false;
+                    if (check(TOKEN_IDENTIFIER)) {
+                        Token ident = parser.current;
+                        for (int m = 0; m < classCompiler.methodCount; m++) {
+                            if (identifiersEqual(&ident, &classCompiler.methods[m])) {
+                                isClassMember = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (isClassMember) {
+                        advance();
+                        Token memberToken = parser.previous;
+                        consume(TOKEN_DOT, "Expected '.' after member name in decorator.");
+                        consume(TOKEN_IDENTIFIER, "Expected modifier name (e.g. 'setter', 'deleter') after '.'.");
+                        Token actionToken = parser.previous;
+                        namedVariable(className, false);
+                        emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, identifierConstant(&memberToken));
+                        propActionConst = identifierConstant(&actionToken);
+                    } else {
+                        expression();
+                        decCount++;
+                    }
+                    while (match(TOKEN_NEWLINE));
+                } while (match(TOKEN_AT));
+
+                consume(TOKEN_DEF, "Expected 'def' after decorator.");
+                consume(TOKEN_IDENTIFIER, "Expected method name.");
+                Token methodName = parser.previous;
+                if (classCompiler.methodCount < 64) {
+                    classCompiler.methods[classCompiler.methodCount++] = methodName;
+                }
+                int constant = identifierConstant(&methodName);
+
+                function(TYPE_METHOD);
+                if (propActionConst != -1) {
+                    if (propActionConst <= UINT8_MAX) {
+                        emitBytes(OP_INVOKE, (uint8_t)propActionConst);
+                    } else {
+                        emitByte(OP_INVOKE_16);
+                        emitByte((uint8_t)((propActionConst >> 8) & 0xff));
+                        emitByte((uint8_t)(propActionConst & 0xff));
+                    }
+                    emitByte(1);
+                } else {
+                    for (int i = 0; i < decCount; i++) {
+                        emitBytes(OP_CALL, 1);
+                    }
+                }
+                emitConstOp(OP_METHOD, OP_METHOD_16, constant);
+            } else if (match(TOKEN_ASYNC)) {
                 consume(TOKEN_DEF, "Expected 'def' after 'async'.");
-                method();
+                consume(TOKEN_IDENTIFIER, "Expected method name.");
+                Token methodName = parser.previous;
+                if (classCompiler.methodCount < 64) {
+                    classCompiler.methods[classCompiler.methodCount++] = methodName;
+                }
+                int constant = identifierConstant(&methodName);
+                function(TYPE_METHOD);
+                emitConstOp(OP_METHOD, OP_METHOD_16, constant);
             } else if (match(TOKEN_DEF)) {
-                method();
+                consume(TOKEN_IDENTIFIER, "Expected method name.");
+                Token methodName = parser.previous;
+                if (classCompiler.methodCount < 64) {
+                    classCompiler.methods[classCompiler.methodCount++] = methodName;
+                }
+                int constant = identifierConstant(&methodName);
+
+                FunctionType type = TYPE_METHOD;
+                if (methodName.length == 8 && memcmp(methodName.start, "__init__", 8) == 0) {
+                    type = TYPE_INITIALIZER;
+                }
+
+                function(type);
+                emitConstOp(OP_METHOD, OP_METHOD_16, constant);
             } else if (match(TOKEN_PASS)) {
                 while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
             } else if (match(TOKEN_STRING)) {

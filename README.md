@@ -6,7 +6,14 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.97.0
+## 🚀 Key Features of Rudy v7.98.0
+
+### 0. @property Decorators, re.Match Engine & Native argparse (v7.98.0)
+Rudy v7.98.0 introduces first-class OOP property descriptors, Pike VM regex, and native argument parsing:
+1. **`@property`, `@setter`, `@deleter`**: Managed attributes with getter, setter, deleter, and `del obj.prop`.
+2. **Pike VM Regex & `re.Match`**: Character classes `[...]`, escapes `\w\d\s`, quantifiers, groups, and rich `.group()`, `.span()`.
+3. **Native `argparse` Module**: `ArgumentParser`, flags, positional args, types, actions, defaults, and `Namespace`.
+4. **16-bit Opcode Extensions**: `OP_DELETE_PROPERTY_16`, `OP_INVOKE_KW_16`, `OP_INVOKE_VARARGS_16` for >256 constants.
 
 ### 0. Non-Literal Parameter Defaults, Bare `*` & Constructor Kwargs (v7.97.0)
 Rudy v7.97.0 brings parameter default flexibility and constructor kwarg dispatch:
@@ -14,23 +21,18 @@ Rudy v7.97.0 brings parameter default flexibility and constructor kwarg dispatch
 2. **Bare `*` Keyword-Only Parameter Marker**: Python-standard `def f(a, *, kw=1):` enforcing keyword-only arguments.
 3. **Class Constructor Kwarg Dispatch**: Direct instantiation with keyword arguments (`AdamW([], lr=0.001)`).
 
-### 0. PEP 448 Literal Unpacking, Generator Delegation & Type Annotations (v7.96.0)
-Rudy v7.96.0 brings collection unpacking, generator delegation, and type annotations:
+### 0. PEP 448 Literal Unpacking & Generator Delegation (v7.96.0)
 1. **PEP 448 Literal Unpacking**: Full unpacking in list (`[*a, *b]`), dict (`{**d1, **d2}`), and set (`{*s1, *s2}`) literals.
 2. **Generator Delegation (`yield from`)**: Direct generator sub-iteration via `yield from seq` and `list(generator)` consumption.
 3. **Variable Type Annotations (PEP 526)**: Static annotations for module and local variables (`x: int = 10`, `y: str`).
 4. **Clean `try ... finally`**: Seamless `try: ... finally:` execution with automatic exception propagation.
-5. **Structural Dictionary Equality**: Content-based `dict1 == dict2` equality in native runtime.
-6. **Compiler Modularization**: Decoupled `compiler_collections.c`, `compiler_stmt_import.c`, and `compiler_stmt_control.c` (<= 1,000 LOC).
 
 ### 0. Advanced Pattern Matching, Multi-Context Managers & Core Reflection (v7.95.0)
-Rudy v7.95.0 delivers full Python 3 pattern matching and introspection capabilities:
 1. **Pattern Matching Or-Patterns & Guards**: Multi-value matching (`case 1 | 2 | 3:`), condition guards (`case pattern if cond:`), wildcard guards (`case _ if cond:`), and scoped variable capture (`case n if n > 0:`).
 2. **Multiple & Parenthesized Context Managers**: Multi-resource context managers (`with A as a, B as b:`) and parenthesized syntax (`with (A as a, B as b):`) with recursive LIFO unwinding for both `with` and `async with`.
 3. **Core Reflection & Introspection Built-ins**: Native object introspection via `getattr()`, `setattr()`, `hasattr()`, `delattr()`, `callable()`, `issubclass()`, `id()`, `hash()`, `repr()`, `chr()`, `ord()`, `bin()`, `oct()`, `hex()`, `divmod()`, `pow(b, e, m)`, `locals()`, and enhanced `dir()`.
 
 ### 0. Complete Syntax Fundamentals & Standard Modules (v7.94.0)
-Rudy v7.94.0 delivers full syntax parity, standard library expansion, and seamless keyword argument dispatch:
 1. **New Standard Built-in Functions**: `reversed(xs)`, `map(fn, xs)`, `filter(fn, xs)`, `sorted(xs, reverse=True)`.
 2. **Keyword & Varargs Method Dispatch**: Keyword argument support on primitive methods (`xs.sort(reverse=True)`).
 3. **Compound Assignment on Subscripts & Properties**: Read-modify-write augmented assignment (`obj.val += 1`, `arr[i] += 1`, `d[k] += 1`) via `OP_DUP2`.

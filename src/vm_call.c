@@ -122,6 +122,22 @@ bool callValue(Value callee, int argCount) {
                 if (tableGet(&klass->methods, vm.initString, &initializer)) {
                     klass->initializer = AS_CLOSURE(initializer);
                     return vmCall(AS_CLOSURE(initializer), argCount);
+                } else if (strcmp(klass->name->chars, "Namespace") == 0) {
+                    ObjInstance* inst = AS_INSTANCE(vm.stackTop[-argCount - 1]);
+                    if (argCount == 1 && IS_DICT(vm.stackTop[-1])) {
+                        ObjDict* dict = AS_DICT(vm.stackTop[-1]);
+                        for (int i = 0; i < dict->capacity; i++) {
+                            DictEntry* e = &dict->entries[i];
+                            if (!e->isOccupied || !IS_STRING(e->key)) continue;
+                            if (inst->fieldCount < 64) {
+                                inst->fieldKeys[inst->fieldCount] = AS_STRING(e->key);
+                                inst->fieldVals[inst->fieldCount] = e->value;
+                                inst->fieldCount++;
+                            }
+                        }
+                    }
+                    vm.stackTop -= argCount;
+                    return true;
                 } else if (argCount != 0) {
                     runtimeError("Expected 0 arguments but got %d.", argCount);
                     return false;
@@ -515,6 +531,31 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
         vm.stackTop -= posArgCount;
         for (int i = 0; i < total; i++) push(slots[i]);
         return callValue(OBJ_VAL(nat), total);
+    } else if (strcmp(fnName, "ArgumentParser") == 0) {
+        Value slots[3] = {NONE_VAL, NONE_VAL, NONE_VAL};
+        bool filled[3] = {false, false, false};
+        for (int i = 0; i < posArgCount && i < 3; i++) {
+            slots[i] = vm.stackTop[-posArgCount + i];
+            filled[i] = true;
+        }
+        for (int i = 0; i < kwDict->capacity; i++) {
+            DictEntry* entry = &kwDict->entries[i];
+            if (!entry->isOccupied || !IS_STRING(entry->key)) continue;
+            ObjString* k = AS_STRING(entry->key);
+            int p = -1;
+            if (strcmp(k->chars, "prog") == 0) p = 0;
+            else if (strcmp(k->chars, "description") == 0) p = 1;
+            else if (strcmp(k->chars, "epilog") == 0) p = 2;
+            if (p >= 0) {
+                slots[p] = entry->value;
+                filled[p] = true;
+            }
+        }
+        vm.stackTop -= posArgCount;
+        push(slots[0]);
+        push(slots[1]);
+        push(slots[2]);
+        return callValue(OBJ_VAL(nat), 3);
     } else {
         for (int i = 0; i < kwDict->capacity; i++) {
             DictEntry* entry = &kwDict->entries[i];
@@ -561,6 +602,18 @@ bool vmExecuteCallKw(int posArgCount) {
                 closure = klass->initializer;
             } else {
                 if (posArgCount != 0 || kwDict->count != 0) {
+                    if (strcmp(klass->name->chars, "Namespace") == 0) {
+                        for (int i = 0; i < kwDict->capacity; i++) {
+                            DictEntry* e = &kwDict->entries[i];
+                            if (!e->isOccupied || !IS_STRING(e->key)) continue;
+                            if (instance->fieldCount < 64) {
+                                instance->fieldKeys[instance->fieldCount] = AS_STRING(e->key);
+                                instance->fieldVals[instance->fieldCount] = e->value;
+                                instance->fieldCount++;
+                            }
+                        }
+                        return true;
+                    }
                     runtimeError("Expected 0 arguments for '%s' constructor.", klass->name->chars);
                     return false;
                 }
@@ -717,7 +770,11 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
 
         /* The kwargs dict is at stackTop[-1] */
         Value kwDictVal = vm.stackTop[-1];
-        if (IS_DICT(kwDictVal) && totalArgs < 32) {
+        if (IS_ARG_PARSER(receiver)) {
+            if (totalArgs < 32) {
+                posArgs[totalArgs++] = kwDictVal;
+            }
+        } else if (IS_DICT(kwDictVal) && totalArgs < 32) {
             ObjDict* kwd = AS_DICT(kwDictVal);
             /* Check for "reverse" keyword — the only kwarg currently dispatched
              * to a built-in method. Extend to others as needed. */

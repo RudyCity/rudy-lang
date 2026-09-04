@@ -485,6 +485,14 @@ ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method) {
     return bound;
 }
 
+ObjProperty* newProperty(Value getter, Value setter, Value deleter) {
+    ObjProperty* prop = ALLOCATE_OBJ(ObjProperty, OBJ_PROPERTY);
+    prop->getter = getter;
+    prop->setter = setter;
+    prop->deleter = deleter;
+    return prop;
+}
+
 ObjModule* newModule(ObjString* name) {
     ObjModule* module = ALLOCATE_OBJ(ObjModule, OBJ_MODULE);
     module->name = name;
@@ -667,4 +675,29 @@ ObjGuiWindow* newGuiWindow(ObjString* title, int width, int height) {
     return win;
 }
 
-// Tensor Implementation
+ObjRegexMatch* newRegexMatch(ObjString* string, int groupCount) {
+    ObjRegexMatch* match = ALLOCATE_OBJ(ObjRegexMatch, OBJ_REGEX_MATCH);
+    match->string = string;
+    match->groupCount = groupCount;
+    match->groups = NULL;
+    match->starts = NULL;
+    match->ends = NULL;
+    if (groupCount > 0) {
+        match->groups = ALLOCATE(ObjString*, groupCount);
+        for (int i = 0; i < groupCount; i++) match->groups[i] = NULL;
+        match->starts = ALLOCATE(int, groupCount);
+        match->ends = ALLOCATE(int, groupCount);
+    }
+    return match;
+}
+
+ObjArgParser* newArgParser(ObjString* prog, ObjString* description, ObjString* epilog) {
+    ObjArgParser* parser = ALLOCATE_OBJ(ObjArgParser, OBJ_ARG_PARSER);
+    parser->prog = prog;
+    parser->description = description;
+    parser->epilog = epilog;
+    parser->args = NULL;
+    parser->argCount = 0;
+    parser->argCapacity = 0;
+    return parser;
+}

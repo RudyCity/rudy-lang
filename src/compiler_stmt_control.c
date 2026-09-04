@@ -211,7 +211,8 @@ void delStatement(void) {
         namedVariable(varName, false);
         consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
         int prop = identifierConstant(&parser.previous);
-        emitBytes(OP_DELETE_PROPERTY, (uint8_t)prop);
+        emitConstOp(OP_DELETE_PROPERTY, OP_DELETE_PROPERTY_16, prop);
+        emitByte(OP_POP);
     } else {
         emitByte(OP_NONE);
         int varArg = 0;

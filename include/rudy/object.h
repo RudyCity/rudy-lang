@@ -41,7 +41,10 @@ typedef enum {
     OBJ_GUI_WINDOW,
     OBJ_GGUF_MODEL,
     OBJ_LLAMA_MODEL,
-    OBJ_LLAMA_CONTEXT
+    OBJ_LLAMA_CONTEXT,
+    OBJ_PROPERTY,
+    OBJ_REGEX_MATCH,
+    OBJ_ARG_PARSER
 } ObjType;
 
 struct Obj {
@@ -268,6 +271,13 @@ typedef struct {
     void* mutex;
     bool isLocked;
 } ObjLock;
+
+typedef struct {
+    Obj obj;
+    Value getter;
+    Value setter;
+    Value deleter;
+} ObjProperty;
 
 static inline bool isObjType(Value value, ObjType type) {
     return IS_OBJ(value) && AS_OBJ(value)->type == type;
@@ -568,6 +578,51 @@ typedef struct ObjLlamaContext {
 #define AS_LLAMA_MODEL(value)      ((ObjLlamaModel*)AS_OBJ(value))
 #define IS_LLAMA_CONTEXT(value)    isObjType(value, OBJ_LLAMA_CONTEXT)
 #define AS_LLAMA_CONTEXT(value)    ((ObjLlamaContext*)AS_OBJ(value))
+#define IS_PROPERTY(value)         isObjType(value, OBJ_PROPERTY)
+#define AS_PROPERTY(value)         ((ObjProperty*)AS_OBJ(value))
+
+typedef struct {
+    Obj obj;
+    ObjString* string;
+    int groupCount;
+    ObjString** groups;
+    int* starts;
+    int* ends;
+} ObjRegexMatch;
+
+#define IS_REGEX_MATCH(value)      isObjType(value, OBJ_REGEX_MATCH)
+#define AS_REGEX_MATCH(value)      ((ObjRegexMatch*)AS_OBJ(value))
+
+typedef struct {
+    char name[64];
+    char shortFlag[8];
+    char longFlag[64];
+    char help[128];
+    char action[32];
+    char typeName[16];
+    Value defaultVal;
+    bool required;
+    bool isPositional;
+    ObjList* choices;
+    char nargs[8];
+} ArgDef;
+
+typedef struct {
+    Obj obj;
+    ObjString* prog;
+    ObjString* description;
+    ObjString* epilog;
+    ArgDef* args;
+    int argCount;
+    int argCapacity;
+} ObjArgParser;
+
+#define IS_ARG_PARSER(value)       isObjType(value, OBJ_ARG_PARSER)
+#define AS_ARG_PARSER(value)       ((ObjArgParser*)AS_OBJ(value))
+
+ObjProperty* newProperty(Value getter, Value setter, Value deleter);
+ObjRegexMatch* newRegexMatch(ObjString* string, int groupCount);
+ObjArgParser* newArgParser(ObjString* prog, ObjString* description, ObjString* epilog);
 
 ObjSqliteDb* newSqliteDb(const char* path);
 ObjThread* newThread(Value target, Value args);

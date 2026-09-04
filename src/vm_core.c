@@ -336,6 +336,9 @@ void printProfileSummary(void) {
         [OP_ENUM_DEF] = "OP_ENUM_DEF",
         [OP_NOP] = "OP_NOP",
         [OP_CONSTANT_16] = "OP_CONSTANT_16",
+        [OP_DELETE_PROPERTY_16] = "OP_DELETE_PROPERTY_16",
+        [OP_INVOKE_KW_16] = "OP_INVOKE_KW_16",
+        [OP_INVOKE_VARARGS_16] = "OP_INVOKE_VARARGS_16",
     };
 
     for (size_t i = 0; i < 256; i++) {

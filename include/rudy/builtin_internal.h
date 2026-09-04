@@ -81,6 +81,8 @@ void registerBuiltinEnterprise(void);
 void registerBuiltinExtra(void);
 void registerBuiltinStdlibExt(void);
 void registerBuiltinReflect(void);
+void registerBuiltinRe(void);
+void registerBuiltinArgparse(void);
 
 // Method dispatchers
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
@@ -93,6 +95,8 @@ bool callConcurrencyMethod(Value receiver, const char* methodName, int argCount,
 bool callExtraMethods(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callRandomDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool datetimeDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool callRegexMatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool callArgParserMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 
 #endif // RUDY_BUILTIN_INTERNAL_H
 

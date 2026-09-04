@@ -6,6 +6,22 @@ bool vmExecuteGetProperty(ObjString* name) {
 
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
+        ObjClass* curKlass = instance->klass;
+        while (curKlass != NULL) {
+            Value propVal;
+            if (tableGet(&curKlass->methods, name, &propVal)) {
+                if (IS_PROPERTY(propVal)) {
+                    ObjProperty* prop = AS_PROPERTY(propVal);
+                    if (IS_NONE(prop->getter)) {
+                        runtimeError("Unreadable attribute '%s'.", name->chars);
+                        return false;
+                    }
+                    return callValue(prop->getter, 0);
+                }
+                break;
+            }
+            curKlass = curKlass->superclass;
+        }
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 vm.stackTop[-1] = instance->fieldVals[i];
@@ -133,6 +149,22 @@ bool vmExecuteSetProperty(ObjString* name) {
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
         Value value = peek(0);
+        ObjClass* curKlass = instance->klass;
+        while (curKlass != NULL) {
+            Value propVal;
+            if (tableGet(&curKlass->methods, name, &propVal)) {
+                if (IS_PROPERTY(propVal)) {
+                    ObjProperty* prop = AS_PROPERTY(propVal);
+                    if (IS_NONE(prop->setter)) {
+                        runtimeError("can't set attribute '%s'.", name->chars);
+                        return false;
+                    }
+                    return callValue(prop->setter, 1);
+                }
+                break;
+            }
+            curKlass = curKlass->superclass;
+        }
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 instance->fieldVals[i] = value;
@@ -226,9 +258,25 @@ bool vmExecuteGetAttr(void) {
 }
 
 bool vmExecuteDeleteProperty(ObjString* name) {
-    Value receiver = pop();
+    Value receiver = peek(0);
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
+        ObjClass* curKlass = instance->klass;
+        while (curKlass != NULL) {
+            Value propVal;
+            if (tableGet(&curKlass->methods, name, &propVal)) {
+                if (IS_PROPERTY(propVal)) {
+                    ObjProperty* prop = AS_PROPERTY(propVal);
+                    if (IS_NONE(prop->deleter)) {
+                        runtimeError("can't delete attribute '%s'.", name->chars);
+                        return false;
+                    }
+                    return callValue(prop->deleter, 0);
+                }
+                break;
+            }
+            curKlass = curKlass->superclass;
+        }
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 for (int j = i; j < instance->fieldCount - 1; j++) {
@@ -236,6 +284,7 @@ bool vmExecuteDeleteProperty(ObjString* name) {
                     instance->fieldVals[j] = instance->fieldVals[j + 1];
                 }
                 instance->fieldCount--;
+                vm.stackTop[-1] = NONE_VAL;
                 return true;
             }
         }
@@ -243,6 +292,7 @@ bool vmExecuteDeleteProperty(ObjString* name) {
             runtimeError("Undefined property '%s'.", name->chars);
             return false;
         }
+        vm.stackTop[-1] = NONE_VAL;
         return true;
     }
     runtimeError("Only instances have deletable properties.");

@@ -682,6 +682,13 @@ static Value builtinDirExt(int argCount, Value* args) {
     return OBJ_VAL(list);
 }
 
+static Value builtinProperty(int argCount, Value* args) {
+    Value getter = (argCount > 0) ? args[0] : NONE_VAL;
+    Value setter = (argCount > 1) ? args[1] : NONE_VAL;
+    Value deleter = (argCount > 2) ? args[2] : NONE_VAL;
+    return OBJ_VAL(newProperty(getter, setter, deleter));
+}
+
 // =============================================================================
 // Registration Entrypoint
 // =============================================================================
@@ -705,4 +712,5 @@ void registerBuiltinReflect(void) {
     defineNative("pow", builtinPow, -1);
     defineNative("locals", builtinLocals, 0);
     defineNative("dir", builtinDirExt, -1);
+    defineNative("property", builtinProperty, -1);
 }

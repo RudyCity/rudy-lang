@@ -157,6 +157,36 @@ static void blackenObject(Obj* object) {
             markObject((Obj*)bound->method);
             break;
         }
+        case OBJ_PROPERTY: {
+            ObjProperty* prop = (ObjProperty*)object;
+            markValue(prop->getter);
+            markValue(prop->setter);
+            markValue(prop->deleter);
+            break;
+        }
+        case OBJ_REGEX_MATCH: {
+            ObjRegexMatch* match = (ObjRegexMatch*)object;
+            if (match->string != NULL) markObject((Obj*)match->string);
+            for (int i = 0; i < match->groupCount; i++) {
+                if (match->groups && match->groups[i] != NULL) {
+                    markObject((Obj*)match->groups[i]);
+                }
+            }
+            break;
+        }
+        case OBJ_ARG_PARSER: {
+            ObjArgParser* parser = (ObjArgParser*)object;
+            if (parser->prog != NULL) markObject((Obj*)parser->prog);
+            if (parser->description != NULL) markObject((Obj*)parser->description);
+            if (parser->epilog != NULL) markObject((Obj*)parser->epilog);
+            for (int i = 0; i < parser->argCount; i++) {
+                markValue(parser->args[i].defaultVal);
+                if (parser->args[i].choices != NULL) {
+                    markObject((Obj*)parser->args[i].choices);
+                }
+            }
+            break;
+        }
         case OBJ_MODULE: {
             ObjModule* module = (ObjModule*)object;
             markObject((Obj*)module->name);
@@ -439,6 +469,23 @@ static void freeObject(Obj* object) {
         case OBJ_BOUND_METHOD:
             FREE(ObjBoundMethod, object);
             break;
+        case OBJ_PROPERTY:
+            FREE(ObjProperty, object);
+            break;
+        case OBJ_REGEX_MATCH: {
+            ObjRegexMatch* match = (ObjRegexMatch*)object;
+            if (match->groups != NULL) FREE_ARRAY(ObjString*, match->groups, match->groupCount);
+            if (match->starts != NULL) FREE_ARRAY(int, match->starts, match->groupCount);
+            if (match->ends != NULL) FREE_ARRAY(int, match->ends, match->groupCount);
+            FREE(ObjRegexMatch, object);
+            break;
+        }
+        case OBJ_ARG_PARSER: {
+            ObjArgParser* parser = (ObjArgParser*)object;
+            if (parser->args != NULL) FREE_ARRAY(ArgDef, parser->args, parser->argCapacity);
+            FREE(ObjArgParser, object);
+            break;
+        }
         case OBJ_MODULE: {
             ObjModule* module = (ObjModule*)object;
             freeTable(&module->globals);

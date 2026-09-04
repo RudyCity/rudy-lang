@@ -129,6 +129,8 @@ set(RUDY_CORE_SOURCES
     src/builtin_crypto.c
     src/builtin_sqlite.c
     src/builtin_text.c
+    src/builtin_re.c
+    src/builtin_argparse.c
     src/builtin_concurrency.c
     src/builtin_bridges.c
     src/builtin_polyglot.c

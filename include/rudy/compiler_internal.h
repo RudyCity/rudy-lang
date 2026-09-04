@@ -81,6 +81,9 @@ typedef struct Loop {
 typedef struct ClassCompiler {
     struct ClassCompiler* enclosing;
     bool hasSuperclass;
+    Token name;
+    Token methods[64];
+    int methodCount;
 } ClassCompiler;
 
 typedef struct Compiler {

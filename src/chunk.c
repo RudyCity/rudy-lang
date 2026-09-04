@@ -477,9 +477,12 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_DEFINE_GLOBAL_16: return constant16Instruction("OP_DEFINE_GLOBAL_16", chunk, offset);
         case OP_GET_PROPERTY_16: return constant16Instruction("OP_GET_PROPERTY_16", chunk, offset);
         case OP_SET_PROPERTY_16: return constant16Instruction("OP_SET_PROPERTY_16", chunk, offset);
+        case OP_DELETE_PROPERTY_16: return constant16Instruction("OP_DELETE_PROPERTY_16", chunk, offset);
         case OP_CALL_METHOD: return constantInstruction("OP_CALL_METHOD", chunk, offset);
         case OP_CALL_METHOD_16: return constant16Instruction("OP_CALL_METHOD_16", chunk, offset);
         case OP_INVOKE_16: return constant16Instruction("OP_INVOKE_16", chunk, offset);
+        case OP_INVOKE_KW_16: return constant16Instruction("OP_INVOKE_KW_16", chunk, offset);
+        case OP_INVOKE_VARARGS_16: return constant16Instruction("OP_INVOKE_VARARGS_16", chunk, offset);
         case OP_IMPORT_16: return constant16Instruction("OP_IMPORT_16", chunk, offset);
         case OP_CLOSURE_16: return constant16Instruction("OP_CLOSURE_16", chunk, offset);
         case OP_CLASS_16: return constant16Instruction("OP_CLASS_16", chunk, offset);
