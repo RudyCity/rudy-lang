@@ -93,15 +93,15 @@ for static analyzers and tooling. A name not yet bound raises `NameError` at run
 
 | Category    | Operators                                     | Notes                                       |
 |-------------|-----------------------------------------------|---------------------------------------------|
-| Arithmetic  | `+  -  *  /  //  %  **`                       | `//` is floor div, `**` is power            |
+| Arithmetic  | `+  -  *  /  //  %  **  @`                    | `//` is floor div (`__floordiv__`), `**` power, `@` matmul (`__matmul__`) |
 | Comparison  | `==  !=  <  <=  >  >=`                        | chained: `0 <= tok < len(out)` (short-circuit, middle evaluated once) |
 | Logical     | `and  or  not`                                | short-circuit, return operands (not bool)   |
 | Bitwise     | `&  \|  ^  ~  <<  >>`                         | on ints only                                |
-| Walrus      | `:=`                                          | assignment expression (limited contexts)    |
-| Membership   | `in  not in`                                  | linear in lists, hash in dicts/sets         |
+| Walrus      | `:=`                                          | assignment expression (e.g. `if (n := len(xs)) > 3:`) |
+| Membership   | `in  not in`                                  | lists, dicts, sets, or class `__contains__`  |
 | Identity    | `is  is not`                                  | pointer equality, mostly for `None`         |
 | Subscript   | `a[i]`, `a[i:j]`, `a[i:j:k]`                  | negative indices wrap; slices are copies    |
-| Attribute   | `obj.field`                                   | triggers property getter if defined         |
+| Attribute   | `obj.field`                                   | triggers property getter or descriptor `__get__` |
 | Ternary     | `a if cond else b`                            | expression-level                            |
 | String mult  | `"ab" * 3 == "ababab"`                        | repetition                                  |
 
@@ -208,7 +208,7 @@ def main_counter():
 **Closures & `nonlocal` scoping.** A function captures enclosing locals as upvalues; they
 persist after the enclosing frame returns. Use `nonlocal x, y` to rebind enclosing non-global variables. See `examples/03_functions.rdy`.
 
-**Arguments** support positional, default values (`def f(x, eps=1e-6)`), non-literal defaults (tuples `betas=(0.9, 0.95)`, lists `[1, 2]`, dicts `{}`), bare `*` keyword-only parameter separators (`def f(a, *, kw=1):`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`, `1e-8`), int, string, bool, None, and collection literals. Class constructors (`MyClass(...)`) fully support keyword arguments and non-literal defaults in `__init__`.
+**Arguments** support positional, positional-only parameters with `/` separator (`def f(a, b, /, c=0, d=0):` — calling with `f(a=1)` raises `TypeError`), default values (`def f(x, eps=1e-6)`), non-literal defaults (tuples `betas=(0.9, 0.95)`, lists `[1, 2]`, dicts `{}`), bare `*` keyword-only parameter separators (`def f(a, *, kw=1):`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`, `1e-8`), int, string, bool, None, and collection literals. Class constructors (`MyClass(...)`) fully support keyword arguments and non-literal defaults in `__init__`.
 
 **Scope Isolation**: Prescan of local assignments strictly isolates outer function scopes from keyword arguments passed in calls (`f(config=config)`) and nested `def`/`class` blocks. Global and module-level variables are never unintentionally rebound or shadowed.
 
@@ -296,8 +296,49 @@ print(getattr(p, "port")) # 8080
 print(hasattr(p, "host")) # True
 ```
 
+### Python Descriptor Protocol (`__get__`, `__set__`, `__set_name__`)
+
+Classes support custom descriptors for managed properties and attribute validation:
+
+```rudy
+class BoundedField:
+    def __init__(self):
+        self.name = ""
+        self.store = {}
+    def __set_name__(self, owner, name):
+        self.name = name
+    def __get__(self, instance, owner):
+        if instance is None: return self
+        return self.store.get(self.name, 0)
+    def __set__(self, instance, value):
+        self.store[self.name] = value
+
+class Widget:
+    price = BoundedField()
+    def __init__(self, p):
+        self.price = p
+```
+
+### Restricted Attributes (`__slots__`) & Subclass Hooks (`__init_subclass__`)
+
+```rudy
+# Restrict instance fields to declared slots (prevents arbitrary attribute assignment)
+class Point:
+    __slots__ = ['x', 'y']
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+# Subclass hook called automatically during class inheritance
+class PluginBase:
+    def __init_subclass__(cls):
+        print("Registered subclass:", cls.__name__)
+```
+
 **Dunder methods** recognized by the VM: `__init__`, `__str__`,
-`__repr__`, `__getattr__`, `__enter__`, `__exit__`, `__len__`, `__iter__`, `__next__`,
+`__repr__`, `__getattr__`, `__get__`, `__set__`, `__set_name__`, `__init_subclass__`,
+`__contains__` (`in`), `__matmul__` (`@`), `__floordiv__` (`//`),
+`__enter__`, `__exit__`, `__len__`, `__iter__`, `__next__`,
 `__eq__`, `__lt__`, `__add__`, etc. See `examples/07_oop_classes.rdy`
 and `examples/17_context_managers_with.rdy`.
 
@@ -318,10 +359,14 @@ unique_lens = {len(w) for w in ["apple", "banana", "pear"]}
 name = "Rudy"
 print(f"Hello, {name}! 2+2 = {2+2}")
 print(f"pi = {3.14159:.2f}")     # format spec (basic)
+
+# str.format(*args, **kwargs) string formatting
+msg = "Hello {}, your score is {score}".format("Alice", score=100)
+pos = "{0} + {1} = {0}".format("A", "B")
 ```
 
 String concatenation with `+` is fine; repeated `+` in a loop is O(n²)
-— build a list and `"".join()` it.
+— build a list and `"".join()` it. Alternatively use `str.format()` or f-strings.
 
 ## 9. Pattern matching (v3.0+)
 
@@ -335,6 +380,10 @@ match code:
         print(f"pair {a} {b}")
     case {"id": x}:               # dict
         print(x)
+    case Point(x, y):             # class pattern (positional match via attributes)
+        print(f"Point at {x}, {y}")
+    case Point(x=px, y=py):       # class pattern (keyword attribute match)
+        print(f"Point kw {px}, {py}")
     case n if n >= 400:           # variable capture + guard
         print(f"error code: {n}")
     case _ if is_fallback:        # wildcard + guard
@@ -343,7 +392,8 @@ match code:
         print("other")
 ```
 
-`match` supports literals, sequences, dicts, OR-patterns (`case 1 | 2:`),
+`match` supports literals, sequences, dicts, class patterns (`case Point(x, y):`
+and `case Point(x=px, y=py):`), OR-patterns (`case 1 | 2:`),
 condition guards (`case pattern if cond:`), variable captures
 (`case n if n > 0:`), and `_` (wildcard). See
 `examples/13_pattern_matching.rdy`.
@@ -467,18 +517,19 @@ except Exception as e:
 finally:
     cleanup()
 
-# try-finally without except (always runs cleanup, then propagates exception)
+# exception chaining with raise ... from ... (PEP 3134)
 try:
-    acquire_resource()
-    process()
-finally:
-    release_resource()
+    int("invalid")
+except ValueError as err:
+    raise RuntimeError("database operation failed") from err  # err accessible via e.__cause__
 ```
 
 Rudy has `ValueError`, `TypeError`, `IndexError`, `KeyError`,
 `NameError`, `RuntimeError`, `ZeroDivisionError`, `IOError`, and
 `Exception` as the base. Custom exceptions are user classes that
-inherit `Exception`. See `examples/09_exceptions.rdy`.
+inherit `Exception`. `raise Exc from Cause` sets the `__cause__`
+attribute on the newly raised exception for complete chained backtraces.
+See `examples/09_exceptions.rdy`.
 
 ## 14. Imports
 
@@ -551,6 +602,15 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | attribute reflection                         | `getattr(o, "k", d)`, `setattr(o, "k", v)`, `hasattr(o, "k")`, `delattr(o, "k")` |
 | managed property descriptor                  | `@property`, `@prop.setter`, `@prop.deleter`          |
 | delete managed property                      | `del obj.prop` (invokes deleter)                      |
+| descriptor protocol                          | `__get__(self, obj, objtype)`, `__set__`, `__set_name__` |
+| restricted instance attributes               | `__slots__ = ["x", "y"]`                              |
+| subclass hook initialization                 | `def __init_subclass__(cls, **kwargs):`               |
+| containment check overload                   | `def __contains__(self, item):` (uses `in` / `not in`) |
+| matrix multiply & int division overload      | `def __matmul__(self, other):`, `def __floordiv__:`   |
+| walrus assignment expression                 | `while (chunk := f.read(1024)):`                      |
+| positional-only parameter separator          | `def f(a, b, /, c, *, d):`                            |
+| exception cause chaining                     | `raise CustomError("msg") from original_exc`          |
+| class pattern matching                       | `case Point(x, y):` or `case Point(x=a, y=b):`        |
 | object inspection                            | `callable(x)`, `issubclass(s, c)`, `id(x)`, `hash(x)`, `repr(x)`, `dir(o)` |
 | numeric / conversions                        | `bin(x)`, `oct(x)`, `hex(x)`, `chr(i)`, `ord(c)`, `divmod(a, b)`, `pow(b, e, m)` |
 

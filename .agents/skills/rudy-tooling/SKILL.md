@@ -20,6 +20,7 @@ subcommand or flag. Run `rudy --help` to print this list (also in
 Usage: rudy [options] [script [args]]
 
   -e <code>                     Execute the given code directly
+  --strict                      Enforce runtime type annotations strictly
   --profile <file.rdy>          Run script and print execution profile summary
   --debug <file.rdy>            Run script in interactive debugger mode
   -c <file.rdy>                 Compile script to bytecode file (.rdyc)
@@ -45,6 +46,9 @@ Usage: rudy [options] [script [args]]
 # run a .rdy file
 .\build\Release\rudy.exe examples\01_hello.rdy
 
+# run with strict runtime type verification enabled
+.\build\Release\rudy.exe --strict app.rdy
+
 # pass CLI args to the script (accessible via sys.argv)
 .\build\Release\rudy.exe my_app.rdy arg1 arg2
 
@@ -57,7 +61,8 @@ Usage: rudy [options] [script [args]]
 
 The REPL has readline-like history and works the same on Windows
 (builtin consolehandler) and POSIX (readline). Multi-line input is
-detected from the indentation level.
+automatically detected from open delimiters `()[]{}` , trailing line
+continuations `\`, trailing block colons `:`, and active indentation levels.
 
 ## 3. `rudy format` (v7.6.0+, comment-preserving v7.7.0+)
 

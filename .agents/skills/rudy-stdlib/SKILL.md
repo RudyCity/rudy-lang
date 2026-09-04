@@ -67,7 +67,7 @@ Function | Description
 `os.listdir(path)` | List directory entries
 `os.mkdir(path)` | Create one directory
 `os.makedirs(path)` | Create directories recursively
-`os.remove(path)` | Delete a file
+`os.remove(path)` / `os.unlink(path)` | Delete a file
 `os.rmdir(path)` | Remove empty directory
 `os.rename(a, b)` | Rename or move path
 `os.path.join(*parts)` | Join path segments with separator
