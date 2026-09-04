@@ -173,8 +173,17 @@ def greet(name, greeting="Hello", count=1):
 def log_event(event_type, *tags, level="INFO", **metadata):
     print(f"[{level}] {event_type} tags={tags} meta={metadata}")
 
+# Default parameter values (scalars, scientific notation, and non-literal collections)
+def train_step(data, lr=1e-3, betas=(0.9, 0.95), dims=[64, 64], opts={}):
+    return [lr, betas, dims, opts]
+
+# Bare '*' keyword-only parameter marker
+def configure(host, port=8080, *, timeout=30, ssl=True):
+    return f"{host}:{port} timeout={timeout} ssl={ssl}"
+
 # Keyword argument calls and out-of-order passing
 log_event("login", "auth", "security", level="DEBUG", user="alice", ip="127.0.0.1")
+configure("localhost", timeout=60)
 
 # Call-site unpacking (*list, **dict)
 opts = [1, 2, 3]
@@ -199,7 +208,7 @@ def main_counter():
 **Closures & `nonlocal` scoping.** A function captures enclosing locals as upvalues; they
 persist after the enclosing frame returns. Use `nonlocal x, y` to rebind enclosing non-global variables. See `examples/03_functions.rdy`.
 
-**Arguments** support positional, default values (`def f(x, eps=1e-6)`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`), int, string, bool, and None.
+**Arguments** support positional, default values (`def f(x, eps=1e-6)`), non-literal defaults (tuples `betas=(0.9, 0.95)`, lists `[1, 2]`, dicts `{}`), bare `*` keyword-only parameter separators (`def f(a, *, kw=1):`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`, `1e-8`), int, string, bool, None, and collection literals. Class constructors (`MyClass(...)`) fully support keyword arguments and non-literal defaults in `__init__`.
 
 **Scope Isolation**: Prescan of local assignments strictly isolates outer function scopes from keyword arguments passed in calls (`f(config=config)`) and nested `def`/`class` blocks. Global and module-level variables are never unintentionally rebound or shadowed.
 
@@ -222,6 +231,16 @@ class Dog(Animal):                     # single inheritance
 
     def fetch(self, item):
         return f"{self.name} fetches {item}!"
+
+# Constructor keyword arguments and keyword-only defaults
+class ModelConfig:
+    def __init__(self, d_model=256, n_heads=8, *, dropout=0.1, norm_eps=1e-5):
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.dropout = dropout
+        self.norm_eps = norm_eps
+
+cfg = ModelConfig(512, dropout=0.05)
 ```
 
 **Method dispatch** is dynamic; `self` is the first parameter
