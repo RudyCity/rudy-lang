@@ -8,7 +8,23 @@
 
 ## 🚀 Key Features of Rudy v7.94.0
 
-### 0. Chained Comparisons & Function Scope Isolation (v7.92.1)
+### 0. Complete Syntax Fundamentals, Built-ins & Standard Modules Expansion (v7.94.0)
+Rudy v7.94.0 delivers full syntax parity, standard library expansion, and seamless keyword argument dispatch:
+1. **New Standard Built-in Functions**:
+   - `reversed(xs)`: Non-mutating sequence reversal returning a fresh list.
+   - `map(fn, xs)`: High-performance element mapping supporting both native C functions and user-defined closures.
+   - `filter(fn, xs)`: Truthiness-based sequence filtration.
+   - `sorted(xs, reverse=True)`: Ascending and descending sort with boolean reverse flag.
+2. **Keyword & Varargs Method Dispatch on Primitives**: Full support for keyword arguments when calling methods on built-in types (`xs.sort(reverse=True)`).
+3. **Compound Assignment on Subscripts & Properties**: Read-modify-write augmented assignment for object properties (`obj.val += 1`), list indices (`arr[i] += 1`), and dictionary keys (`d[k] += 1`) powered by the atomic stack-preserving `OP_DUP2` opcode.
+4. **Stacked Decorators & Multi-Exception Tuple Clauses**: Bottom-up decorator chaining (`@dec1 \n @dec2 \n def f(): ...`) and multi-type exception handling (`except (TypeError, ValueError) as e:`).
+5. **Enhanced Numeric Literals**: Underscore digit separators (`1_000_000`), octal integers (`0o755`), and binary literals (`0b1010`).
+6. **New Built-in Standard Modules**:
+   - **`uuid` Module**: Cryptographically secure RFC 4122 random UUIDs (`uuid.uuid4()`) and time-based UUIDs (`uuid.uuid1()`).
+   - **`shutil` Module**: File and tree operations (`shutil.copy()`, `shutil.move()`, `shutil.rmtree()`).
+   - **`datetime` Module**: Datetime manipulation (`datetime.now()`, `datetime.date()`, `datetime.timedelta()`, `.isoformat()`, `.strftime()`).
+
+### 0.1. Chained Comparisons & Function Scope Isolation (v7.92.1)
 Rudy v7.92.1 delivers native chained comparisons and robust function local scope isolation:
 1. **Native Chained Comparison Engine**: Full Python-standard comparison chaining (`0 <= tok < len(out)`, `1 < x <= 10`, `a == b == c`, `1 < 2 in [2, 3]`) with short-circuit evaluation and single evaluation of intermediate expressions via 1-byte opcode `OP_DUP_UNDER`.
 2. **Function Local Scope Isolation**: Expression bracket depth tracking (`parenDepth`) eliminates keyword argument (`helper(config=config)`) and nested function/class scope leakage into outer call frames.
@@ -106,12 +122,7 @@ Rudy v7.67.0 delivers a complete, production-grade Cloudflare Workers and Server
 6. **Edge CLI Toolchain**: `rudy edge init <project>` (project scaffolding), `rudy edge build` (WASM isolate compiler), and `rudy edge dev` (local Edge simulator on `http://127.0.0.1:8787`).
 
 ### 0.1. Ultra-High-Performance Runtime Engine (v7.59.0)
-Rudy v7.59.0 features an ultra-optimized runtime engine matching and beating modern dynamic languages:
-1. **ASCII Singleton Character Cache**: $O(1)$ zero-allocation string indexing via pre-allocated 256-character table.
-2. **Fast Unsigned Bounds Checking**: Single-instruction CPU range check for list reads and writes in numeric loops.
-3. **Zero-Alloc Stack Buffer SSO Concatenation**: Heap-free string assembly for short strings $\le 15$ bytes.
-4. **Streamlined Hash Table Probing & Priority Dispatch**: Fast string key lookup and optimized method dispatch for `append` and `pop`.
-5. **Small String Optimization (SSO) & Constant Folding**: 16-byte inline storage and compile-time arithmetic evaluation.
+Rudy v7.59.0 features an ultra-optimized runtime: ASCII character cache $O(1)$ indexing, unsigned bounds checking, stack SSO string assembly ($\le 15$ bytes), streamlined hash table probing, and compile-time arithmetic constant folding.
 
 ### 0.1. Enterprise Distributed Architecture (v7.57.0)
 Rudy v7.57.0 introduces full 100% Enterprise-Ready cloud and distributed systems capabilities:
@@ -131,23 +142,12 @@ Rudy v7.57.0 introduces full 100% Enterprise-Ready cloud and distributed systems
    - L1 in-memory LRU key-value cache with TTL expiration, Redlock distributed locking with unique token leases, and single-flight stampede defense.
 
 ### 0.1. Rudy v7.56.0 Core Expansions
-Rudy v7.56.0 delivers five foundational advancements:
-1. **Interactive WebAssembly Playground (`web/playground/`)**:
-   - In-browser interactive REPL and editor powered by WebAssembly (`wasm32-wasi`).
-   - Native WASM compiler (`wasm.compile(source)`) and direct evaluation bridge (`rudyEvalWasm`).
-2. **Tier-2 Optimizing JIT & 256-Bit SIMD Vectorization Engine**:
-   - Bytecode peephole optimizer (`src/jit_opt.c`) fusing local slot super-instructions (`OP_GET_LOCAL_0..7`), constant folding, and dead bytecode elimination.
-   - High-throughput 256-bit SIMD math routines (`src/simd_vector.c`) for tensor addition, multiplication, ReLU, Sigmoid, and MatMul.
-   - Introspection APIs: `jit.optimize()`, `jit.stats()`, and `jit.simd_info()`.
-3. **Universal Package Manager with PubGrub SAT Solver**:
-   - Full semantic version constraint satisfaction (`^1.0`, `~1.2`, exact pinning).
-   - Deterministic `rudy.lock` generation & SHA-256 integrity verification (`rudy pkg lock`, `rudy pkg verify`, `rudy pkg search`).
-4. **Production Async Web Framework & Full ORM with Migrations**:
-   - Parameterized async router (`web.match_route('/api/users/:id')`), Server-Sent Events (`web.sse_event()`), and automated OpenAPI 3.0 specification generator (`web.openapi_spec()`).
-   - Schema migrations engine (`orm.migration()`, `orm.migrate()`, `orm.rollback()`, `orm.status()`), relational models (`orm.has_many()`, `orm.belongs_to()`), and connection pooler (`orm.pool()`).
-5. **Mobile CLI Toolchain (Android NDK, iOS Swift & Flutter)**:
-   - Command-line toolchain: `rudy mobile init <app>`, `rudy mobile build --platform android|ios`, and `rudy mobile generate-bridges`.
-   - Automated cross-platform FFI bridge generators for Android JNI, iOS Swift CocoaPods, and Flutter MethodChannels.
+Rudy v7.56.0 introduced five foundational advancements:
+1. **WASM Playground**: Interactive in-browser REPL and native WASM isolate compiler (`web/playground/`).
+2. **Tier-2 Optimizing JIT & 256-Bit SIMD**: Bytecode peephole optimizer fusing local slots and 256-bit SIMD math routines.
+3. **Universal Package Manager**: PubGrub SAT solver semantic version resolution with deterministic `rudy.lock`.
+4. **Async Web Framework & Full ORM**: Parameterized router, SSE, OpenAPI 3.0, and automated DB migrations engine.
+5. **Mobile CLI Toolchain**: `rudy mobile` supporting Android NDK, iOS Swift, and Flutter bridge generation.
 
 ### 0.1. 5 Production-Ready Ecosystem "Must-Haves"
 Rudy v7.54.0 brings a unified, zero-dependency production ecosystem directly into the runtime:
