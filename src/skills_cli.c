@@ -20,8 +20,8 @@ static const RudySkillInfo SKILLS[] = {
         "syntax",
         "Rudy Syntax Fundamentals",
         "Core syntax, types (int, float, str, bool, list, dict, set, tuple), control flow, "
-        "functions, OOP classes/methods, comprehensions, match/case, lambdas, decorators, "
-        "with-statements, sequence/tuple & extended star unpacking (*rest), and nonlocal scoping.",
+        "functions, OOP classes/methods, @property decorators, non-literal defaults, bare '*', "
+        "comprehensions, match/case, lambdas, with-statements, star unpacking, and nonlocal scoping.",
         "When writing, reviewing, or refactoring Rudy (.rdy) source code, or when you need "
         "to understand language syntax, semantics, and idioms."
     },
@@ -46,10 +46,10 @@ static const RudySkillInfo SKILLS[] = {
         "rudy-stdlib",
         "stdlib",
         "Standard Library Reference",
-        "Complete module APIs for math, json, os, sys, time, random, hashlib, sqlite3, re (regex), "
-        "base64, csv, socket, http, plus global built-in functions (len, range, print, str, int, etc.).",
+        "Complete module APIs for math, json, os, sys, time, random, hashlib, sqlite3, re (Pike VM & re.Match), "
+        "argparse (ArgumentParser & Namespace), base64, csv, socket, http, plus global reflection built-ins.",
         "When looking up standard library APIs, file I/O operations, cryptographic functions, "
-        "database persistence, or regular expressions."
+        "database persistence, command-line arguments, or regular expressions."
     },
     {
         "rudy-tooling",

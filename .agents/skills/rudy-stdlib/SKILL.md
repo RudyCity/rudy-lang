@@ -201,26 +201,46 @@ Gotcha: parameters use `?` placeholders and are passed as a Rudy list - do not i
 
 ## re
 
-Regular expression engine (PCRE-style).
+Regular expression engine powered by a Pike VM bytecode engine.
 
 Function | Description
 ---|---
-`re.match(pattern, string)` | Match at start; returns Match or None
-`re.search(pattern, string)` | Search anywhere; returns Match or None
-`re.findall(pattern, string)` | List of all matches (or groups)
-`re.finditer(pattern, string)` | Iterator of matches
-`re.sub(pattern, repl, string, count=0)` | Replace occurrences
-`re.split(pattern, string)` | Split by pattern
+`re.match(pattern, string)` | Match at start; returns `re.Match` or `None`
+`re.search(pattern, string)` | Search anywhere; returns `re.Match` or `None`
+`re.findall(pattern, string)` | List of all matching substrings (or captured groups)
+`re.sub(pattern, repl, string, count=0)` | Replace occurrences of pattern with repl
+`re.split(pattern, string)` | Split string by regex pattern
+`re.escape(string)` | Escape regex special characters in string
 
-Pattern syntax: `\d` `\w` `\s` `.` `*` `+` `?` `{n,m}` `^` `$` `[abc]` `[^abc]` `(group)` `(?P<name>...)`. Use raw strings `r"..."` to avoid escape doubling.
+### `re.Match` Object Methods
+
+Method / Attribute | Description
+---|---
+`m.group([n=0])` | Matched substring for group `n` (`0` is full match)
+`m.groups()` | List of all captured group substrings `['group1', 'group2', ...]`
+`m.span([n=0])` | Two-element list `[start, end]` of group indices
+`m.start([n=0])` | Starting offset index of match/group
+`m.end([n=0])` | Ending offset index of match/group
+`m.string` | Target string passed to match/search
+
+Pattern syntax: `\d` `\D` `\w` `\W` `\s` `\S` `.` `*` `+` `?` `*?` `+?` `??` `^` `$` `[abc]` `[a-z]` `[^abc]` `(group)` `(?:non-capturing)` `|`.
 
 ```rudy
 import re
-for m in re.findall(r"\d+", "INV-101, INV-205, INV-999"):
-    print(m)
+
+m = re.match(r"(\w+)-(\d+)", "order-429")
+if m:
+    print(m.group())     # "order-429"
+    print(m.group(1))    # "order"
+    print(m.group(2))    # "429"
+    print(m.groups())    # ['order', '429']
+    print(m.span())      # [0, 9]
+
+items = re.findall(r"\d+", "INV-101, INV-205, INV-999")
+print(items)             # ['101', '205', '999']
 ```
 
-Gotcha: use `r"..."` raw strings for patterns so backslashes are not double-escaped by Rudy.
+Gotcha: use `r"..."` raw strings for patterns so backslashes (`\w`, `\d`, `\s`) are not double-escaped by Rudy.
 
 ## base64
 
@@ -499,6 +519,44 @@ print(d.isoformat())   # "2026-01-15"
 td = datetime.timedelta(seconds=3600)
 print(td.total_seconds())   # 3600.0
 ```
+
+## argparse
+
+Command-line option and argument parsing (Python stdlib compatible).
+
+Class / Method | Description
+---|---
+`argparse.ArgumentParser(description=...)` | Create a new argument parser
+`parser.add_argument(name_or_flag, ...)` | Define an option or positional argument
+`parser.parse_args([argv])` | Parse command-line args; returns `argparse.Namespace`
+`parser.print_help()` | Print formatted CLI help message to stdout
+`parser.format_help()` | Return help message string
+`parser.error(msg)` | Print error message and exit with status 2
+`argparse.Namespace(**kwargs)` | Object container holding parsed argument values
+
+Supported `add_argument()` parameters:
+- Option flags: `--long`, `-s`, or positional parameter name (`"filename"`)
+- `type`: `str`, `int`, `float`
+- `default`: default value when option is not specified
+- `action`: `"store_true"` / `"store_false"` for boolean flags
+- `choices`: list of permissible values
+- `help`: human-readable description displayed in `--help`
+
+```rudy
+import argparse
+
+parser = argparse.ArgumentParser(description="Process dataset.")
+parser.add_argument("input", help="Path to input file")
+parser.add_argument("--epochs", "-e", type=int, default=10, help="Training epochs")
+parser.add_argument("--verbose", "-v", action="store_true", help="Verbose logs")
+
+args = parser.parse_args(["data.csv", "-e", "25", "-v"])
+print(args.input)      # "data.csv"
+print(args.epochs)     # 25
+print(args.verbose)    # True
+```
+
+Gotcha: `parse_args()` automatically defaults to `sys.argv[1:]` if no argument list is passed explicitly. `Namespace` can be instantiated directly via `Namespace(x=10)` or `Namespace({'x': 10})`.
 
 ## Reflection & Introspection Built-ins
 

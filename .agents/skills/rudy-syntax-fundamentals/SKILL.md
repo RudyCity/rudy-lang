@@ -246,19 +246,34 @@ cfg = ModelConfig(512, dropout=0.05)
 **Method dispatch** is dynamic; `self` is the first parameter
 conventionally. `super()` works for single-inheritance chains.
 
-**Properties** use a decorator-like pattern (no `@property` syntax yet
-— define getter and setter as plain methods and assign):
+**Property descriptors (v7.98.0+)** use Python-standard `@property`,
+`@<prop>.setter`, and `@<prop>.deleter` decorators for managed attributes.
+Reading invokes the getter (0 args), writing invokes the setter (1 arg),
+and `del obj.prop` invokes the deleter (0 args):
 
 ```rudy
 class Circle:
     def __init__(self, r):
         self._r = r
 
-    def get_radius(self): return self._r
-    def set_radius(self, v):
-        if v < 0: raise ValueError("negative radius")
+    @property
+    def radius(self):
+        return self._r
+
+    @radius.setter
+    def radius(self, v):
+        if v < 0:
+            raise ValueError("negative radius")
         self._r = v
-    radius = property(get_radius, set_radius)
+
+    @radius.deleter
+    def radius(self):
+        self._r = 0
+
+c = Circle(10)
+print(c.radius)     # getter -> 10
+c.radius = 25       # setter -> 25
+del c.radius        # deleter -> sets _r to 0
 ```
 
 **Dunder methods** recognized by the VM: `__init__`, `__str__`,
@@ -514,6 +529,8 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | length / size                                | `len(x)`                                              |
 | pad left / right                             | `s.ljust(n)`, `s.rjust(n)`, `s.center(n)`            |
 | attribute reflection                         | `getattr(o, "k", d)`, `setattr(o, "k", v)`, `hasattr(o, "k")`, `delattr(o, "k")` |
+| managed property descriptor                  | `@property`, `@prop.setter`, `@prop.deleter`          |
+| delete managed property                      | `del obj.prop` (invokes deleter)                      |
 | object inspection                            | `callable(x)`, `issubclass(s, c)`, `id(x)`, `hash(x)`, `repr(x)`, `dir(o)` |
 | numeric / conversions                        | `bin(x)`, `oct(x)`, `hex(x)`, `chr(i)`, `ord(c)`, `divmod(a, b)`, `pow(b, e, m)` |
 
