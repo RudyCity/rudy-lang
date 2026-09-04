@@ -100,6 +100,7 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_QUESTION_DOT: return "?.";
         case TOKEN_QUESTION_QUESTION: return "??";
         case TOKEN_PIPE_GREATER: return "|>";
+        case TOKEN_ELLIPSIS: return "...";
         case TOKEN_ERROR: return "error";
         case TOKEN_EOF: return "EOF";
         default: return "unknown";
@@ -687,7 +688,13 @@ Token scanToken(void) {
                 return makeToken(TOKEN_RBRACE);
 
             case ',': return makeToken(TOKEN_COMMA);
-            case '.': return makeToken(TOKEN_DOT);
+            case '.':
+                if (peek() == '.' && peekNext() == '.') {
+                    advance();
+                    advance();
+                    return makeToken(TOKEN_ELLIPSIS);
+                }
+                return makeToken(TOKEN_DOT);
             case ':':
                 if (match('=')) return makeToken(TOKEN_WALRUS);
                 return makeToken(TOKEN_COLON);

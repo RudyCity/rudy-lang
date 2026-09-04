@@ -1,7 +1,7 @@
 #include "rudy/compiler_internal.h"
 
 void raiseStatement(void) {
-    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF)) {
+    if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {
         emitConstant(OBJ_VAL(copyString("RuntimeError", 12)));
     } else {
         expression();
@@ -9,7 +9,7 @@ void raiseStatement(void) {
     emitByte(OP_RAISE);
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -35,7 +35,7 @@ void breakStatement(void) {
     current->currentLoop->breakJumps[current->currentLoop->breakCount++] = emitJump(OP_JUMP);
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -61,7 +61,7 @@ void continueStatement(void) {
     current->currentLoop->continueJumps[current->currentLoop->continueCount++] = emitJump(OP_JUMP);
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -84,12 +84,16 @@ void returnStatement(void) {
         }
         emitByte(OP_RETURN);
     }
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
+    }
 }
 
 void passStatement(void) {
     consume(TOKEN_PASS, "Expected 'pass'.");
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
+    }
 }
 
 void yieldStatement(void) {
@@ -169,7 +173,7 @@ void yieldStatement(void) {
     emitByte(OP_YIELD);
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -195,7 +199,9 @@ void assertStatement(void) {
     patchJump(passJump);
     emitByte(OP_POP);
 
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
+    }
 }
 
 void delStatement(void) {
@@ -226,7 +232,9 @@ void delStatement(void) {
         emitByte(OP_POP);
     }
 
-    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) match(TOKEN_NEWLINE);
+    if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
+    }
 }
 
 void globalStatement(void) {
@@ -239,7 +247,7 @@ void globalStatement(void) {
     } while (match(TOKEN_COMMA));
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 
@@ -262,7 +270,7 @@ void nonlocalStatement(void) {
     } while (match(TOKEN_COMMA));
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
-        match(TOKEN_NEWLINE);
+        if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
     }
 }
 

@@ -1,5 +1,10 @@
 #include "rudy/compiler_internal.h"
 
+static void ellipsisLiteral(bool canAssign) {
+    (void)canAssign;
+    emitConstant(OBJ_VAL(copyString("...", 3)));
+}
+
 ParseRule rules[] = {
     [TOKEN_LPAREN]        = {grouping, call,   PREC_CALL},
     [TOKEN_RPAREN]        = {NULL,     NULL,   PREC_NONE},
@@ -98,6 +103,7 @@ ParseRule rules[] = {
     [TOKEN_QUESTION_DOT]  = {NULL,     safeDot, PREC_CALL},
     [TOKEN_QUESTION_QUESTION] = {NULL, nullCoalesce, PREC_OR},
     [TOKEN_PIPE_GREATER]  = {NULL,     pipeOp, PREC_ASSIGNMENT},
+    [TOKEN_ELLIPSIS]      = {ellipsisLiteral, NULL, PREC_NONE},
     [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
     [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
     [TOKEN_COMMENT]       = {NULL,     NULL,   PREC_NONE},

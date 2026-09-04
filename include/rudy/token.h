@@ -49,6 +49,7 @@ typedef enum {
     TOKEN_QUESTION_DOT,       // ?.
     TOKEN_QUESTION_QUESTION,  // ??
     TOKEN_PIPE_GREATER,       // |>
+    TOKEN_ELLIPSIS,           // ...
     TOKEN_ERROR,
     TOKEN_EOF,
     TOKEN_COMMENT  // `# ... \n` (v7.7.0; emitted only when lexer.emitComments is true)

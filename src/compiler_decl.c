@@ -5,7 +5,10 @@ void block(void) {
     if (match(TOKEN_NEWLINE)) {
         consume(TOKEN_INDENT, "Expected indented block after ':'.");
         while (!check(TOKEN_DEDENT) && !check(TOKEN_EOF)) {
+            while (match(TOKEN_SEMICOLON) || match(TOKEN_NEWLINE));
+            if (check(TOKEN_DEDENT) || check(TOKEN_EOF)) break;
             declaration();
+            while (match(TOKEN_SEMICOLON) || match(TOKEN_NEWLINE));
         }
         consume(TOKEN_DEDENT, "Expected unindent after block.");
     } else {

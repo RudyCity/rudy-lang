@@ -4,6 +4,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.100.0] - 2026-09-04
+
+### Added
+- **Typing Module & Runtime Generic Alias Subscripting (`src/builtin_stdlib_data.c`, `src/vm_ops_collections.c`)**:
+  - Expanded `typing` standard library module with `List`, `Dict`, `Tuple`, `Set`, `Optional`, `Union`, `Callable`, `Any`, `TypeVar`, `Generic`, `Protocol`, `Literal`, `Final`, `Sequence`, `Mapping`, `Iterable`.
+  - Registered core typing constructors in `vm.globals` for direct use without mandatory imports (`List[Dict[str, Any]]`).
+  - Added runtime GenericAlias subscripting in `vmExecuteGetIndex` for native types, classes, and typing objects (`list[int]`, `Dict[str, Any]`, `Tuple[int, ...]`, `Callable[[int, str], bool]`).
+- **Ellipsis Literal Support (`include/rudy/token.h`, `src/lexer.c`, `src/compiler_rules.c`, `src/format.c`)**:
+  - Added `TOKEN_ELLIPSIS` (`...`) scanning, AST representation, and string formatting, enabling `Tuple[int, ...]` expressions.
+- **Attribute Type Annotations (`src/compiler_stmt.c`)**:
+  - Supported class instance attribute annotations with initializers: `self.items: List[Dict[str, Any]] = [{'k': 'v'}]`.
+
+### Fixed
+- **Semicolon Statement Chaining & Top-Level Sequencing (`src/compiler_stmt.c`, `src/compiler_stmt_control.c`, `src/compiler.c`, `src/compiler_decl.c`)**:
+  - Fixed statement parser to consume leading semicolons, enabling chaining between compound and top-level statements (e.g. `def f(x: int) -> int: return x+1; print(f(5))`).
+  - Standardized semicolon termination across all simple control statements (`return`, `pass`, `break`, `continue`, `yield`, `assert`, `del`, `global`, `nonlocal`, `raise`).
+  - Allowed multiple semicolons and empty statements (`;;;`) in scripts and blocks without syntax errors.
+- **Subscript Expression Multi-Index Parsing (`src/compiler_expr.c`)**:
+  - Added comma-separated index parsing to `subscript()`, resolving syntax errors when subscripting with multiple arguments (e.g. `Dict[str, Any]`, `matrix[1, 2]`).
+
 ## [7.99.1] - 2026-09-04
 
 ### Fixed

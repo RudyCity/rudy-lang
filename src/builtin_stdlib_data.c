@@ -261,7 +261,82 @@ static Value dataclassDecoratorNative(int argCount, Value* args) {
 // 58. typing module
 static Value typingUnionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return OBJ_VAL(copyString("typing.Union", 12));
+    return OBJ_VAL(copyString("Union", 5));
+}
+
+static Value typingAnyNative(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return OBJ_VAL(copyString("Any", 3));
+}
+
+static Value typingListNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(newList());
+}
+
+static Value typingDictNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(newDict());
+}
+
+static Value typingTupleNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(newList());
+}
+
+static Value typingSetNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(newDict());
+}
+
+static Value typingOptionalNative(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return OBJ_VAL(copyString("Optional", 8));
+}
+
+static Value typingCallableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Callable", 8));
+}
+
+static Value typingTypeVarNative(int argCount, Value* args) {
+    if (argCount >= 1 && IS_STRING(args[0])) return args[0];
+    return OBJ_VAL(copyString("TypeVar", 7));
+}
+
+static Value typingGenericNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Generic", 7));
+}
+
+static Value typingProtocolNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Protocol", 8));
+}
+
+static Value typingLiteralNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Literal", 7));
+}
+
+static Value typingFinalNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Final", 5));
+}
+
+static Value typingSequenceNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Sequence", 8));
+}
+
+static Value typingMappingNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Mapping", 7));
+}
+
+static Value typingIterableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(copyString("Iterable", 8));
 }
 
 
@@ -633,6 +708,31 @@ void registerBuiltinStdlibData(void) {
 
     ObjModule* typeMod = getOrCreateModule("typing");
     defineNativeInTable(&typeMod->globals, "Union", typingUnionNative, -1);
+    defineNativeInTable(&typeMod->globals, "Any", typingAnyNative, -1);
+    defineNativeInTable(&typeMod->globals, "List", typingListNative, -1);
+    defineNativeInTable(&typeMod->globals, "Dict", typingDictNative, -1);
+    defineNativeInTable(&typeMod->globals, "Tuple", typingTupleNative, -1);
+    defineNativeInTable(&typeMod->globals, "Set", typingSetNative, -1);
+    defineNativeInTable(&typeMod->globals, "Optional", typingOptionalNative, -1);
+    defineNativeInTable(&typeMod->globals, "Callable", typingCallableNative, -1);
+    defineNativeInTable(&typeMod->globals, "TypeVar", typingTypeVarNative, -1);
+    defineNativeInTable(&typeMod->globals, "Generic", typingGenericNative, -1);
+    defineNativeInTable(&typeMod->globals, "Protocol", typingProtocolNative, -1);
+    defineNativeInTable(&typeMod->globals, "Literal", typingLiteralNative, -1);
+    defineNativeInTable(&typeMod->globals, "Final", typingFinalNative, -1);
+    defineNativeInTable(&typeMod->globals, "Sequence", typingSequenceNative, -1);
+    defineNativeInTable(&typeMod->globals, "Mapping", typingMappingNative, -1);
+    defineNativeInTable(&typeMod->globals, "Iterable", typingIterableNative, -1);
+
+    // Register top typing symbols in vm.globals so they can be used directly without import
+    defineNativeInTable(&vm.globals, "Any", typingAnyNative, -1);
+    defineNativeInTable(&vm.globals, "List", typingListNative, -1);
+    defineNativeInTable(&vm.globals, "Dict", typingDictNative, -1);
+    defineNativeInTable(&vm.globals, "Tuple", typingTupleNative, -1);
+    defineNativeInTable(&vm.globals, "Optional", typingOptionalNative, -1);
+    defineNativeInTable(&vm.globals, "Union", typingUnionNative, -1);
+    defineNativeInTable(&vm.globals, "Callable", typingCallableNative, -1);
+    defineNativeInTable(&vm.globals, "TypeVar", typingTypeVarNative, -1);
 
     ObjModule* iterMod = getOrCreateModule("itertools");
     defineNativeInTable(&iterMod->globals, "permutations", itertoolsPermutations, -1);

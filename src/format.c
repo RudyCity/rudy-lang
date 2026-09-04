@@ -108,6 +108,7 @@ static bool noSpaceBefore(TokenType t) {
         case TOKEN_LPAREN:      /* foo( */
         case TOKEN_LBRACKET:    /* a[ */
         case TOKEN_DOT:         /* a.b */
+        case TOKEN_ELLIPSIS:    /* ... */
         case TOKEN_RPAREN:      /* foo() not foo() */
         case TOKEN_RBRACKET:    /* a[i] not a[i ] */
         case TOKEN_RBRACE:      /* {} not { } */

@@ -802,8 +802,8 @@ static bool checkIsInstance(Value val, Value typeVal) {
         if (strcmp(t, "number") == 0) return IS_INT(val) || IS_FLOAT(val) || IS_BOOL(val);
         if (strcmp(t, "str") == 0 || strcmp(t, "string") == 0) return IS_STRING(val);
         if (strcmp(t, "bool") == 0) return IS_BOOL(val);
-        if (strcmp(t, "list") == 0 || strcmp(t, "tuple") == 0) return IS_LIST(val);
-        if (strcmp(t, "dict") == 0) return IS_DICT(val);
+        if (strcmp(t, "list") == 0 || strcmp(t, "tuple") == 0 || strcmp(t, "List") == 0 || strncmp(t, "List[", 5) == 0 || strcmp(t, "Tuple") == 0 || strncmp(t, "Tuple[", 6) == 0) return IS_LIST(val);
+        if (strcmp(t, "dict") == 0 || strcmp(t, "Dict") == 0 || strncmp(t, "Dict[", 5) == 0) return IS_DICT(val);
         if (strcmp(t, "tensor") == 0) return IS_TENSOR(val);
         if (strcmp(t, "none") == 0 || strcmp(t, "NoneType") == 0) return IS_NONE(val);
         if (strcmp(t, "function") == 0) return IS_CLOSURE(val) || IS_NATIVE(val) || IS_FUNCTION(val);
@@ -829,8 +829,9 @@ static bool checkIsInstance(Value val, Value typeVal) {
         if (strcmp(name, "float") == 0) return IS_FLOAT(val);
         if (strcmp(name, "str") == 0) return IS_STRING(val);
         if (strcmp(name, "bool") == 0) return IS_BOOL(val);
-        if (strcmp(name, "list") == 0 || strcmp(name, "tuple") == 0) return IS_LIST(val);
-        if (strcmp(name, "dict") == 0) return IS_DICT(val);
+        if (strcmp(name, "list") == 0 || strcmp(name, "tuple") == 0 || strcmp(name, "List") == 0 || strcmp(name, "Tuple") == 0) return IS_LIST(val);
+        if (strcmp(name, "dict") == 0 || strcmp(name, "Dict") == 0) return IS_DICT(val);
+        if (strcmp(name, "Any") == 0) return true;
         if (strcmp(name, "tensor") == 0) return IS_TENSOR(val);
         if (strcmp(name, "set") == 0) {
             if (IS_DICT(val)) {

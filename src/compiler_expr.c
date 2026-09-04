@@ -202,6 +202,14 @@ void subscript(bool canAssign) {
                     expression(); // step
                 }
             }
+        } else if (match(TOKEN_COMMA)) {
+            int count = 1;
+            while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
+                expression();
+                count++;
+                if (!match(TOKEN_COMMA)) break;
+            }
+            emitBytes(OP_BUILD_LIST, (uint8_t)count);
         }
     }
 

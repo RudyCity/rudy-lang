@@ -4,8 +4,8 @@ static void expressionStatement(void) {
     if (check(TOKEN_IDENTIFIER)) {
         Lexer savedLex = lexer;
         Token nextTok = scanToken();
-        lexer = savedLex;
         if (nextTok.type == TOKEN_COLON) {
+            lexer = savedLex;
             advance(); // consume identifier
             Token varName = parser.previous;
             advance(); // consume ':'
@@ -38,6 +38,33 @@ static void expressionStatement(void) {
                 if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
             }
             return;
+        } else if (nextTok.type == TOKEN_DOT) {
+            Token propTok = scanToken();
+            Token colonTok = scanToken();
+            if (propTok.type == TOKEN_IDENTIFIER && colonTok.type == TOKEN_COLON) {
+                lexer = savedLex;
+                advance(); // consume receiver (e.g. self)
+                Token recvName = parser.previous;
+                advance(); // consume '.'
+                advance(); // consume property name
+                Token propName = parser.previous;
+                advance(); // consume ':'
+                parseTypeAnnotation();
+                if (match(TOKEN_EQUAL)) {
+                    namedVariable(recvName, false);
+                    expression();
+                    int propConst = identifierConstant(&propName);
+                    emitConstOp(OP_SET_PROPERTY, OP_SET_PROPERTY_16, propConst);
+                    emitByte(OP_POP);
+                }
+                if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
+                    if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
+                }
+                return;
+            }
+            lexer = savedLex;
+        } else {
+            lexer = savedLex;
         }
     }
 
@@ -641,7 +668,8 @@ void synchronize(void) {
 
 
 void statement(void) {
-    if (match(TOKEN_NEWLINE)) {
+    while (match(TOKEN_NEWLINE) || match(TOKEN_SEMICOLON));
+    if (check(TOKEN_EOF) || check(TOKEN_DEDENT)) {
         return;
     }
 

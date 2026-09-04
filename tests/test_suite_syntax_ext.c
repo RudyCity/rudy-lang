@@ -527,10 +527,50 @@ void testSyntaxFundamentalsAndStdlibExtSuite(void) {
         "\n"
         "print('All syntax fundamentals and stdlib ext assertions passed!')\n";
 
+    const char* codeTypingAndSemicolon =
+        "# 40. Semicolon chaining between top-level and inline statements\n"
+        "def f_semi(x: int) -> int: return x+1; res_semi = f_semi(5)\n"
+        "if res_semi != 6:\n"
+        "    raise 'FAIL: semicolon after single-line def'\n"
+        "pass; pass; x_semi = 10; assert x_semi == 10; y_semi = 20\n"
+        "if x_semi + y_semi != 30:\n"
+        "    raise 'FAIL: chained semicolons with pass/assert'\n"
+        "\n"
+        "# 41. Typing module imports and generic alias expressions\n"
+        "from typing import List, Dict, Any, Optional, Tuple, Callable\n"
+        "ComplexType = List[Dict[str, Any]]\n"
+        "if str(ComplexType) != 'List[Dict[str, Any]]':\n"
+        "    raise 'FAIL: ComplexType string representation'\n"
+        "tup_type = Tuple[int, ...]\n"
+        "if str(tup_type) != 'Tuple[int, ...]':\n"
+        "    raise 'FAIL: Tuple[int, ...]'\n"
+        "call_type = Callable[[int, str], bool]\n"
+        "if str(call_type) != 'Callable[[int, str], bool]':\n"
+        "    raise 'FAIL: Callable type representation'\n"
+        "if str(list[int]) != 'list[int]':\n"
+        "    raise 'FAIL: list[int] generic subscript'\n"
+        "if not isinstance([{'a': 1}], List):\n"
+        "    raise 'FAIL: isinstance with List'\n"
+        "if not isinstance({'a': 1}, Dict):\n"
+        "    raise 'FAIL: isinstance with Dict'\n"
+        "\n"
+        "# 42. Class attribute type annotations\n"
+        "class TypedBag:\n"
+        "    def __init__(self):\n"
+        "        self.entries: List[Dict[str, Any]] = [{'id': 101}]\n"
+        "bag_inst = TypedBag()\n"
+        "if bag_inst.entries[0]['id'] != 101:\n"
+        "    raise 'FAIL: TypedBag attribute annotation'\n";
+
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {
         printf("Syntax fundamentals and stdlib ext test suite failed with error code %d\n", res);
+        exit(1);
+    }
+    InterpretResult res2 = interpret(codeTypingAndSemicolon);
+    if (res2 != INTERPRET_OK) {
+        printf("Typing and semicolon test suite failed with error code %d\n", res2);
         exit(1);
     }
     freeVM();

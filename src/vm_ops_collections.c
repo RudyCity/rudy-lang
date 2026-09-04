@@ -25,6 +25,54 @@ void vmExecuteBuildDict(int count) {
     *vm.stackTop++ = OBJ_VAL(dict);
 }
 
+static void appendFormattedType(char* buf, size_t bufSize, size_t* pos, Value val) {
+    if (*pos >= bufSize - 1) return;
+    if (IS_NATIVE(val)) {
+        ObjNative* nat = AS_NATIVE(val);
+        const char* name = (nat->name && nat->name->chars) ? nat->name->chars : "Any";
+        size_t len = strlen(name);
+        if (*pos + len < bufSize - 1) {
+            memcpy(buf + *pos, name, len);
+            *pos += len;
+            buf[*pos] = '\0';
+        }
+    } else if (IS_STRING(val)) {
+        ObjString* str = AS_STRING(val);
+        if (*pos + str->length < bufSize - 1) {
+            memcpy(buf + *pos, str->chars, str->length);
+            *pos += str->length;
+            buf[*pos] = '\0';
+        }
+    } else if (IS_LIST(val)) {
+        ObjList* list = AS_LIST(val);
+        if (*pos < bufSize - 1) buf[(*pos)++] = '[';
+        for (int i = 0; i < list->items.count; i++) {
+            if (i > 0) {
+                if (*pos + 2 < bufSize - 1) {
+                    buf[(*pos)++] = ',';
+                    buf[(*pos)++] = ' ';
+                }
+            }
+            appendFormattedType(buf, bufSize, pos, list->items.values[i]);
+        }
+        if (*pos < bufSize - 1) {
+            buf[(*pos)++] = ']';
+            buf[*pos] = '\0';
+        }
+    } else {
+        char* s = valueToStringAlloc(val);
+        if (s) {
+            size_t len = strlen(s);
+            if (*pos + len < bufSize - 1) {
+                memcpy(buf + *pos, s, len);
+                *pos += len;
+                buf[*pos] = '\0';
+            }
+            free(s);
+        }
+    }
+}
+
 bool vmExecuteGetIndex(void) {
     Value indexVal = peek(0);
     Value receiver = peek(1);
@@ -154,6 +202,50 @@ bool vmExecuteGetIndex(void) {
         runtimeError("Unsupported tensor indexing dimension.");
         return false;
     }
+
+    if (IS_NATIVE(receiver) || IS_CLASS(receiver) || (IS_STRING(receiver) && !IS_INT(indexVal))) {
+        char buf[512];
+        size_t pos = 0;
+        const char* baseName = "type";
+        if (IS_NATIVE(receiver)) {
+            ObjNative* nat = AS_NATIVE(receiver);
+            if (nat->name && nat->name->chars) baseName = nat->name->chars;
+        } else if (IS_CLASS(receiver)) {
+            ObjClass* klass = AS_CLASS(receiver);
+            if (klass->name && klass->name->chars) baseName = klass->name->chars;
+        } else if (IS_STRING(receiver)) {
+            baseName = AS_CSTRING(receiver);
+        }
+        size_t bLen = strlen(baseName);
+        if (bLen < sizeof(buf) - 2) {
+            memcpy(buf, baseName, bLen);
+            pos = bLen;
+            buf[pos++] = '[';
+            buf[pos] = '\0';
+        }
+        if (IS_LIST(indexVal)) {
+            ObjList* list = AS_LIST(indexVal);
+            for (int i = 0; i < list->items.count; i++) {
+                if (i > 0) {
+                    if (pos + 2 < sizeof(buf) - 1) {
+                        buf[pos++] = ',';
+                        buf[pos++] = ' ';
+                    }
+                }
+                appendFormattedType(buf, sizeof(buf), &pos, list->items.values[i]);
+            }
+        } else {
+            appendFormattedType(buf, sizeof(buf), &pos, indexVal);
+        }
+        if (pos < sizeof(buf) - 1) {
+            buf[pos++] = ']';
+            buf[pos] = '\0';
+        }
+        vm.stackTop -= 2;
+        push(OBJ_VAL(copyString(buf, (int)pos)));
+        return true;
+    }
+
     runtimeError("Subscript get not supported for this type.");
     return false;
 }

@@ -11,7 +11,10 @@ ObjFunction* compile(const char* source) {
     advance();
 
     while (!match(TOKEN_EOF)) {
+        while (match(TOKEN_SEMICOLON) || match(TOKEN_NEWLINE));
+        if (check(TOKEN_EOF)) break;
         declaration();
+        while (match(TOKEN_SEMICOLON) || match(TOKEN_NEWLINE));
     }
 
     ObjFunction* function = endCompiler();
