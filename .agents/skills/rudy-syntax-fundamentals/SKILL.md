@@ -5,7 +5,7 @@ description: Core Rudy (RudyLang) syntax reference - variables, types, operators
 
 # Rudy Syntax Fundamentals
 
-Reference for the core language surface of **Rudy (RudyLang) v7.7.0**, a
+Reference for the core language surface of **Rudy (RudyLang) v7.94.0**, a
 dynamic, bytecode-compiled, Python-inspired language written in pure ANSI C
 (C11). This skill covers syntax, semantics, and idioms; for module APIs
 see `rudy-stdlib`, for concurrency see `rudy-concurrency`, for tooling
@@ -38,14 +38,14 @@ Rudy is dynamically typed. A `Value` is a tagged union over:
 
 | Type        | Literal examples                                 | Notes                                |
 |-------------|--------------------------------------------------|--------------------------------------|
-| `int`       | `0`, `-42`, `1_000_000`                          | arbitrary precision (C `long long`)   |
+| `int`       | `0`, `-42`, `1_000_000`, `0o755`, `0b1010`, `0xFF` | `0o` octal, `0b` binary, `0x` hex; `_` as digit separator |
 | `float`     | `3.14`, `1e-9`, `-0.0`                           | C `double` precision                 |
 | `str`       | `"hi"`, `'hi'`, `r"raw"`, `f"{x}"`               | immutable, interned                  |
 | `bool`      | `True`, `False`                                  | subclasses of `int` (`True == 1`)    |
 | `None`      | `None`                                           | singleton, falsy                     |
 | `list`      | `[1, 2, 3]`                                      | dynamic array, homogeneous storage   |
 | `dict`      | `{"a": 1, "b": 2}`                               | hash table, any hashable key         |
-| `set`       | `{1, 2, 3}`                                      | no `set()` constructor yet; use literal or loop |
+| `set`       | `{1, 2, 3}`                                      | literal or `set()` constructor       |
 | `tuple`     | `(1, 2, 3)` or `1, 2, 3`                         | immutable sequence                   |
 | `bytes`     | `b"\x00\x01"`                                    | raw byte array                       |
 | `function`  | `def f(): ...`                                   | first-class, closures over upvalues  |
@@ -72,6 +72,13 @@ first, *rest = [1, 2, 3, 4]   # extended star unpacking
 user, (role, sal) = ["Alice", ["Admin", 90000]] # nested structural unpacking
 val, = [42]          # single-element trailing comma unpacking
 x = y = z = 0        # chained
+
+# Augmented assignment (all six targets)
+x += 1          # local variable
+x -= 1 ; x *= 2 ; x //= 3 ; x **= 2 ; x %= 7
+obj.count += 1  # instance property (read-modify-write)
+arr[i] -= 5     # subscript (list or dict)
+data["hits"] += 1  # dict subscript
 ```
 
 Variables are untyped; types follow the value. A name not yet bound
@@ -283,6 +290,11 @@ def announce(func):
 @announce
 def cube(n): return n * n * n
 
+# stacked decorators (applied bottom-up: @dec1 applied after @dec2)
+@dec1
+@dec2
+def my_func(): pass
+
 # synchronous context manager
 with open("out.txt", "w") as f:
     f.write("hello\n")
@@ -358,6 +370,8 @@ try:
     risky()
 except ValueError as e:
     print("bad value:", e)
+except (TypeError, IndexError) as e:    # tuple: catch multiple types at once
+    print("type or index error:", e)
 except Exception as e:
     print("oops:", e)
 finally:
@@ -417,13 +431,19 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | default parameter value                      | `def f(x, eps=1e-6):`                                 |
 | variadic parameters                          | `def f(*args, **kwargs):`                             |
 | call unpacking                               | `f(*list_val, **dict_val)`                            |
-| iterate with index                           | `i = 0; for v in xs: ... ; i = i + 1` (or `for i in range(len(xs)): v = xs[i]`) |
-| any/all                                      | one-line loop with a `found = True` flag             |
+| iterate with index                           | `for i, v in enumerate(xs):`                          |
+| parallel iteration                           | `for a, b in zip(xs, ys):`                            |
+| sorted copy (ascending)                      | `sorted(xs)` or `sorted(xs, True)` for descending    |
+| in-place sort                                | `xs.sort()` or `xs.sort(reverse=True)`                |
+| reverse a list                               | `reversed(xs)` → new list; `xs.reverse()` in-place   |
+| apply fn to all elements                     | `map(fn, xs)` → list; or `[fn(x) for x in xs]`       |
+| keep elements matching predicate             | `filter(fn, xs)` → list; or `[x for x in xs if p(x)]` |
+| any/all test                                 | `any(xs)` / `all(xs)` (accepts list of booleans)      |
+| type check                                   | `isinstance(x, MyClass)`                              |
 | filter                                       | `[x for x in xs if p(x)]`                             |
-| sort by key                                  | write a bubble/insertion sort loop (no `list.sort` yet) |
 | read all lines                               | `f.readlines()` or `f.read().splitlines()`            |
 | unique preserve order                        | iterate and append to a list only if `not in seen`    |
-| flatten one level                            | `flat = []; for x in xs: for y in x: flat.append(y)`  |
+| flatten one level                            | `flat = []; for x in xs: for y in x: flat.append(y)` |
 | length / size                                | `len(x)`                                              |
 | string join                                  | `", ".join(parts)`                                    |
 | pad left / right                             | `s.ljust(n)`, `s.rjust(n)`, `s.center(n)`            |

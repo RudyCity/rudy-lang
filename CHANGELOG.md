@@ -5,6 +5,20 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.94.0] - 2026-09-04
+
+### Added
+- **`reversed(xs)` Built-in (`src/builtin_core.c`)**: Returns a new list with elements in reversed order without mutating the original.
+- **`map(fn, xs)` Built-in (`src/builtin_core.c`)**: Applies `fn` to each element of `xs`, returning a new list. Supports both native functions and user closures.
+- **`filter(fn, xs)` Built-in (`src/builtin_core.c`)**: Returns a new list of elements from `xs` for which `fn(x)` is truthy. Supports both native functions and user closures.
+
+### Fixed
+- **Keyword Method Dispatch for Built-in Types (`src/vm_call.c`)**: Fixed `vmExecuteInvokeKw` and `vmExecuteInvokeVarargs` — both now fall back to `callObjectMethod` for `list`, `dict`, and `str` built-in types instead of erroring with "Cannot invoke keyword method on this type". Enables `xs.sort(reverse=True)`, `xs.sort(key=...)`, and similar calls.
+- **`sorted(xs, True)` Descending Sort (`src/builtin_core.c`)**: Extended `sorted()` to accept an optional second boolean argument for descending order, consistent with `list.sort(reverse=True)`.
+
+### Changed
+- **Skills Updated**: `rudy-syntax-fundamentals/SKILL.md` and `rudy-stdlib/SKILL.md` updated to v7.94.0 — added `reversed()`, `map()`, `filter()`, `sorted(reverse=True)`, `list.sort(reverse=True)` idioms; removed all stale "not yet built-in" warnings; documented octal `0o`/binary `0b`/underscore `_` literals, stacked decorators, and tuple exception `except (T1, T2) as e:`.
+
 ## [7.93.0] - 2026-09-04
 
 ### Added

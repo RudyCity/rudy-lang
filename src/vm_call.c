@@ -678,8 +678,39 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
         vm.stackTop[-argCount - 2] = fnVal;
         return vmExecuteCallKw(argCount);
     } else {
-        runtimeError("Cannot invoke keyword method on this type.");
-        return false;
+        /* Fallback: list / dict / string built-in methods via callObjectMethod.
+         * Stack layout: [receiver_slot, pos_arg0..N, kwargs_dict]
+         * argCount = number of positional args pushed before the dict.
+         * The kwargs_dict is always at vm.stackTop[-1].
+         * We flatten kwargs as extra positional args for callObjectMethod. */
+
+        /* Collect positional args (if any) */
+        Value posArgs[32];
+        int totalArgs = argCount;
+        for (int i = 0; i < argCount && i < 32; i++) {
+            posArgs[i] = vm.stackTop[-argCount - 1 + i]; /* positional args */
+        }
+
+        /* The kwargs dict is at stackTop[-1] */
+        Value kwDictVal = vm.stackTop[-1];
+        if (IS_DICT(kwDictVal) && totalArgs < 32) {
+            ObjDict* kwd = AS_DICT(kwDictVal);
+            /* Check for "reverse" keyword — the only kwarg currently dispatched
+             * to a built-in method. Extend to others as needed. */
+            for (int i = 0; i < kwd->capacity && totalArgs < 32; i++) {
+                DictEntry* e = &kwd->entries[i];
+                if (!e->isOccupied) continue;
+                posArgs[totalArgs++] = e->value;
+            }
+        }
+
+        Value result;
+        if (callObjectMethod(receiver, method, totalArgs, posArgs, &result)) {
+            vm.stackTop -= argCount + 2;   /* pop receiver + pos_args + dict */
+            push(result);
+            return true;
+        }
+        return false;   /* callObjectMethod already called runtimeError */
     }
 }
 
@@ -719,8 +750,14 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
         vm.stackTop[-argCount - 2] = fnVal;
         return vmExecuteCallVarargs(argCount);
     } else {
-        runtimeError("Cannot invoke varargs method on this type.");
-        return false;
+        /* Fallback: list / dict / string built-in methods via callObjectMethod */
+        Value result;
+        if (callObjectMethod(receiver, method, argCount, vm.stackTop - argCount, &result)) {
+            vm.stackTop -= argCount + 2;
+            push(result);
+            return true;
+        }
+        return false;   /* callObjectMethod already called runtimeError */
     }
 }
 

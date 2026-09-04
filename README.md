@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.93.0
+## 🚀 Key Features of Rudy v7.94.0
 
 ### 0. Chained Comparisons & Function Scope Isolation (v7.92.1)
 Rudy v7.92.1 delivers native chained comparisons and robust function local scope isolation:

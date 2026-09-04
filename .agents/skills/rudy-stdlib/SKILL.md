@@ -3,7 +3,7 @@ name: rudy-stdlib
 description: Rudy (RudyLang) standard library reference - module-by-module API for math, json, os, sys, time, random, hashlib, sqlite3, re, base64, csv, socket, http, threading, asyncio, actor, jit, gpu, tensor. Use when choosing a stdlib module, looking up a function signature, or writing idiomatic Rudy code that uses built-in facilities. Do NOT use for: core syntax/types (use rudy-syntax-fundamentals), async/threading/actor deep dive (use rudy-concurrency), performance/JIT/GPU tuning (use rudy-perf-engineering), CLI/build (use rudy-tooling), or compiler/VM internals (use rudy-internals).
 ---
 
-# Rudy Standard Library Reference (v7.7.0)
+# Rudy Standard Library Reference (v7.94.0)
 
 Reference for the Rudy standard library: pure-C implemented modules shipped with the interpreter. All modules are imported with `import <name>` unless marked built-in.
 
@@ -411,10 +411,10 @@ Function | Description
 `print(*args)` | Write to stdout (default `sep=' '`, `end='\n'`)
 `len(x)` | Length of sequence or mapping
 `range([start,] stop[, step])` | Integer iterator
-`type(x)` | Runtime type object
-`isinstance(x, T)` | Type check
+`type(x)` | Runtime type string (`"int"`, `"str"`, `"list"`, ...)
+`isinstance(x, T)` | Type check — walks inheritance chain
 `str(x)` / `int(x)` / `float(x)` / `bool(x)` | Conversions
-`list(x)` / `tuple(x)` / `dict(x)` | Container constructors
+`list(x)` / `tuple(x)` / `dict(x)` / `set(x)` | Container constructors
 `min(*args)` / `max(*args)` / `sum(iter)` | Reductions
 `abs(x)` / `round(x)` | Numerics
 `open(path, mode='r')` | Open file handle (use `with` for auto-close)
@@ -423,32 +423,82 @@ Function | Description
 `globals()` / `locals()` | Scope dicts
 `callable(x)` | Is x callable
 `hasattr(obj, name)` / `getattr(obj, name, default)` / `setattr(obj, name, value)` / `delattr(obj, name)` | Attribute protocol
-
-**Not yet built-in (workarounds below)**:
-- `set(...)` — no set literal/constructor; use a list + dedup loop.
-- `sorted(...)` — write your own, or use `xs.sort()` for in-place.
-- `reversed(seq)` — slice with `[::-1]`.
-- `enumerate(iter)`, `zip(...)` — for-header tuple unpacking is not yet supported; use a counter loop.
-- `map(fn, iter)`, `filter(fn, iter)` — use a list comprehension.
-- `any(...)`, `all(...)` — write a one-line loop.
-- Keyword arguments are not supported in calls (`f(x=1)` fails).
+`enumerate(iter, start=0)` | `→ [(0,v0), (1,v1), ...]` — use in `for i, v in enumerate(xs):`
+`zip(*iters)` | `→ [(a0,b0), (a1,b1), ...]` — transposes iterables
+`sorted(xs)` / `sorted(xs, True)` | Sorted copy — second arg `True` for reverse
+`reversed(xs)` | Reversed copy (returns new list)
+`any(xs)` / `all(xs)` | Short-circuit truthiness reduction on lists
+`map(fn, xs)` | Apply fn to each element → new list
+`filter(fn, xs)` | Keep elements where fn(x) is truthy → new list
 
 ```rudy
 nums = [3, 1, 4, 1, 5, 9]
 print(sum(nums))
 print(min(nums), max(nums))
-# Note: `sorted()` and `set()` are not yet built-in. To get a
-# sorted copy, write a sort function or use `nums.sort()` (in place).
-# To deduplicate, use a list-in-list-out approach or a dict.
-i = 0
-for v in nums:
+print(sorted(nums))              # [1, 1, 3, 4, 5, 9]
+print(sorted(nums, True))        # [9, 5, 4, 3, 1, 1] (reverse)
+nums.sort(reverse=True)          # in-place sort with keyword arg
+
+for i, v in enumerate(nums):
     print(i, v)
-    i = i + 1
+
+doubles = list(map(lambda x: x * 2, [1, 2, 3]))   # [2, 4, 6]
+evens   = list(filter(lambda x: x % 2 == 0, nums)) # even subset
 ```
 
-Gotcha: there is no `sorted` / `set` / `enumerate` / `zip` / `map` /
-`filter` in the current built-in set. Use comprehensions and
-counter loops instead.
+## uuid
+
+Generate RFC 4122 UUIDs.
+
+```rudy
+import uuid
+u4 = uuid.uuid4()   # random UUID string, e.g. "550e8400-e29b-41d4-a716-446655440000"
+u1 = uuid.uuid1()   # time-based UUID string
+print(u4)
+```
+
+## shutil
+
+High-level file/directory operations.
+
+Function | Description
+---|---
+`shutil.copy(src, dst)` | Copy file (content only, no metadata)
+`shutil.move(src, dst)` | Move or rename a file/directory
+`shutil.rmtree(path)` | Recursively delete a directory tree
+
+```rudy
+import shutil
+shutil.copy("src.txt", "dst.txt")
+shutil.move("old_dir", "new_dir")
+shutil.rmtree("tmp_build")
+```
+
+## datetime
+
+Date, time, and duration utilities.
+
+Function / Method | Description
+---|---
+`datetime.now()` | Current local datetime object
+`datetime.date(y, m, d)` | Date-only object
+`datetime.timedelta(seconds=N)` | Duration object
+`dt.isoformat()` | ISO 8601 string (`"2026-09-04T12:34:56"`)
+`dt.strftime(fmt)` | Format string (C `strftime` codes)
+`td.total_seconds()` | Total seconds in timedelta (float)
+
+```rudy
+import datetime
+now = datetime.now()
+print(now.isoformat())
+print(now.strftime("%Y-%m-%d"))
+
+d = datetime.date(2026, 1, 15)
+print(d.isoformat())   # "2026-01-15"
+
+td = datetime.timedelta(seconds=3600)
+print(td.total_seconds())   # 3600.0
+```
 
 ## Module path resolution
 

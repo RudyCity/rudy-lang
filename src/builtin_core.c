@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/vm_internal.h"
 #include "rudy/python_bridge.h"
 // 1. Built-in Global Functions
 // ==========================================
@@ -858,12 +859,14 @@ static Value builtinIsinstance(int argCount, Value* args) {
 static Value builtinSorted(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
     ObjList* src = AS_LIST(args[0]);
+    /* optional second arg: reverse=True */
+    bool reverse = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : false;
     ObjList* res = newList();
     push(OBJ_VAL(res));
     for (int i = 0; i < src->items.count; i++) {
         listAppend(res, src->items.values[i]);
     }
-    // Sort
+    /* bubble sort */
     int n = res->items.count;
     for (int i = 0; i < n - 1; i++) {
         for (int j = 0; j < n - i - 1; j++) {
@@ -871,9 +874,10 @@ static Value builtinSorted(int argCount, Value* args) {
             Value b = res->items.values[j + 1];
             bool swap = false;
             if (IS_NUMBER(a) && IS_NUMBER(b)) {
-                swap = AS_NUMBER(a) > AS_NUMBER(b);
+                swap = reverse ? (AS_NUMBER(a) < AS_NUMBER(b)) : (AS_NUMBER(a) > AS_NUMBER(b));
             } else if (IS_STRING(a) && IS_STRING(b)) {
-                swap = strcmp(AS_CSTRING(a), AS_CSTRING(b)) > 0;
+                int cmp = strcmp(AS_CSTRING(a), AS_CSTRING(b));
+                swap = reverse ? (cmp < 0) : (cmp > 0);
             }
             if (swap) {
                 Value tmp = res->items.values[j];
@@ -885,6 +889,61 @@ static Value builtinSorted(int argCount, Value* args) {
     pop();
     return OBJ_VAL(res);
 }
+
+static Value builtinReversed(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    ObjList* src = AS_LIST(args[0]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = src->items.count - 1; i >= 0; i--) {
+        listAppend(res, src->items.values[i]);
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value builtinMap(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[1])) return OBJ_VAL(newList());
+    Value fn = args[0];
+    ObjList* src = AS_LIST(args[1]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < src->items.count; i++) {
+        Value item = src->items.values[i], mapped = NONE_VAL;
+        if (IS_NATIVE(fn)) {
+            mapped = AS_NATIVE(fn)->function(1, &item);
+        } else {
+            push(fn); push(item);
+            if (!callValue(fn, 1)) { pop(); return OBJ_VAL(newList()); }
+            mapped = pop();
+        }
+        listAppend(res, mapped);
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
+static Value builtinFilter(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[1])) return OBJ_VAL(newList());
+    Value fn = args[0];
+    ObjList* src = AS_LIST(args[1]);
+    ObjList* res = newList();
+    push(OBJ_VAL(res));
+    for (int i = 0; i < src->items.count; i++) {
+        Value item = src->items.values[i], keep = NONE_VAL;
+        if (IS_NATIVE(fn)) {
+            keep = AS_NATIVE(fn)->function(1, &item);
+        } else {
+            push(fn); push(item);
+            if (!callValue(fn, 1)) { pop(); return OBJ_VAL(newList()); }
+            keep = pop();
+        }
+        if (isTruthy(keep)) listAppend(res, item);
+    }
+    pop();
+    return OBJ_VAL(res);
+}
+
 
 void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "print", builtinPrint, -1);
@@ -921,4 +980,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "all", builtinAll, 1);
     defineNativeInTable(&vm.globals, "isinstance", builtinIsinstance, 2);
     defineNativeInTable(&vm.globals, "sorted", builtinSorted, -1);
+    defineNativeInTable(&vm.globals, "reversed", builtinReversed, 1);
+    defineNativeInTable(&vm.globals, "map", builtinMap, -1);
+    defineNativeInTable(&vm.globals, "filter", builtinFilter, -1);
 }
