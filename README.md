@@ -8,6 +8,26 @@
 
 ## 🚀 Key Features of Rudy v7.101.1
 
+### 0. Large Parameter Functions (128 Params) & Robust Kwargs Dispatch (v7.101.1)
+Rudy v7.101.1 expands compiler and runtime parameter capacity and eliminates kwargs call bottlenecks:
+1. **128 Parameter Capacity (`MAX_FUNCTION_PARAMS = 128`)**: Extended function and class parameter limits from 16 to 128 across parser, compiler, and VM. Deep learning configs and dataclasses can declare dozens of default parameters without truncation or dropped defaults.
+2. **Nested Class & Factory `**kwargs` Forwarding**: Direct call frame initialization (`vmSetupCallFrame`) eliminates false arity errors when passing keyword arguments into classes or factory functions forwarding `**kwargs`.
+3. **Keyword Unpacking Stack Integrity**: Preserved compiler operand stack balance when mixing explicit keyword arguments with unpacked dictionaries (`f(a=1, **kw)` and `f(**kw, a=1)`).
+4. **Duplicate Argument Validation**: Added standard `TypeError: <fn>() got multiple values for argument '<name>'` check when an argument is passed both positionally and by keyword.
+
+### 0. Python Descriptors, __slots__, Metaclass Hooks & Dunder Overloads (v7.101.0)
+Rudy v7.101.0 expands OOP metaprogramming, exception ergonomics, and Python syntax parity:
+1. **Python Descriptor Protocol**: Full support for `__get__`, `__set__`, and `__set_name__` protocol methods on class attributes and managed properties.
+2. **Attribute Restrictions (`__slots__`) & Metaclass Hooks**: Class instances enforce `__slots__` attribute locking; class inheritance executes `__init_subclass__` hooks with proper VM stack balance.
+3. **Dunder Operator Overloading**: Added matrix multiplication `@` (`__matmul__`), floor division `//` (`__floordiv__`), and `in` membership (`__contains__`) operator overloads.
+4. **Positional-Only Parameters (`/`) & Exception Chaining**: Enforced positional-only parameter validation (`def f(a, /, b):`) and `raise X from Y` with `__cause__` trace chaining.
+5. **Class Pattern Matching & Developer Experience**: Pattern match class instances (`case Point(x, y):`), string formatting (`str.format(*args, **kwargs)`), `--strict` CLI compiler flag, and fatal signal diagnostics (`SIGSEGV`, `SIGABRT`).
+
+### 0. Typing Module, Generic Subscripting & Semicolon Chaining (v7.100.0)
+1. **Expanded `typing` Module**: Built-in runtime types (`List`, `Dict`, `Tuple`, `Set`, `Optional`, `Union`, `Callable`, `Any`, `TypeVar`, `Generic`, `Protocol`, `Literal`).
+2. **Generic Subscripting & Ellipsis**: Runtime `GenericAlias` indexing (`list[int]`, `Dict[str, Any]`, `Tuple[int, ...]`) with ellipsis literal (`...`).
+3. **Semicolon Statement Chaining**: Python statement chaining with leading and multiple semicolons across all control statements (`def f(x: int) -> int: return x+1; print(f(5))`).
+
 ### 0. @property Decorators, re.Match Engine & Native argparse (v7.98.0)
 Rudy v7.98.0 introduces first-class OOP property descriptors, Pike VM regex, and native argument parsing:
 1. **`@property`, `@setter`, `@deleter`**: Managed attributes with getter, setter, deleter, and `del obj.prop`.
@@ -110,75 +130,29 @@ Rudy v7.68.0 delivers an ultra-fast, zero-dependency, enterprise-grade Web Frame
 9. **In-Memory Web Test Client (`web.test_client(app)`)**: Zero-network test harness (`client.get()`, `client.post()`, `assert_status()`).
 
 ### 0.1. Complete Cloudflare Workers & Serverless Edge Suite (v7.67.0)
-Rudy v7.67.0 delivers a complete, production-grade Cloudflare Workers and Serverless Edge execution platform:
-1. **Declarative Routing & Sub-Millisecond Dispatch (`import web`, `app.fetch()`)**:
-   - Zero-overhead in-memory request router with dynamic parameters (`/users/:id`), JSON responses (`c.json`), query parsing (`c.query`), headers, and status code setters with sub-0.03ms dispatch latency.
-2. **Serverless Edge Storage & Database Engines (`import edge`)**:
-   - **Cloudflare KV (`edge.KV`)**: Global distributed key-value storage (`.put()`, `.get()`, `.delete()`, `.list()`).
-   - **Cloudflare D1 (`edge.D1`)**: Serverless relational SQLite database (`.exec()`, `.query()`).
-   - **Cloudflare R2 (`edge.R2`)**: S3-compatible Object Blob storage (`.put()`, `.get()`, `.delete()`, `.list()`).
-   - **Cloudflare Vectorize (`edge.Vectorize`)**: High-dimensional vector database for AI embeddings and similarity search.
-3. **Serverless AI Inference & Streaming Real-Time Responses**:
-   - **Workers AI (`edge.AI`)**: Serverless LLM and neural network inference directly in V8 isolates (`ai.run()`).
-   - **AI Token Chunk Streaming (`c.stream()`)**: Live streaming response for generative AI tokens without buffering.
-   - **Server-Sent Events (`c.stream_sse()`)**: Real-time event feeds and pub/sub notifications.
-4. **Enterprise Edge Coordination & Acceleration**:
-   - **Durable Objects (`edge.DurableObject`)**: Strongly consistent, stateful single-location actor coordination.
-   - **Hyperdrive (`edge.Hyperdrive`)**: Global connection pooling and query acceleration for PostgreSQL & MySQL.
-   - **Analytics Engine (`edge.Analytics`)**: High-throughput time-series data point ingestion without external DBs.
-   - **Service Bindings & RPC (`edge.Service`)**: Direct zero-latency inter-worker communication.
-   - **Browser Rendering (`edge.Browser`)**: Headless browser automation (screenshots, PDF generation, web scraping).
-5. **Distributed Streaming, Scheduled Tasks & Edge CDN Cache**:
-   - **Cloudflare Queues (`edge.Queue`, `app.queue`)**: Distributed asynchronous producer and batch consumer.
-   - **Serverless Scheduled Triggers (`app.scheduled`)**: Automated background cron tasks running at the edge.
-   - **Global CDN Caching (`c.cache()`)**: Declarative edge cache control (`s-maxage`, `stale-while-revalidate`, `Cache-Tag`).
-6. **Edge CLI Toolchain**: `rudy edge init <project>` (project scaffolding), `rudy edge build` (WASM isolate compiler), and `rudy edge dev` (local Edge simulator on `http://127.0.0.1:8787`).
+1. **Declarative Routing & Sub-0.03ms Dispatch (`import web`, `app.fetch()`)**: Zero-overhead request router with dynamic route params, JSON responses, query parsing, and custom status codes.
+2. **Edge Storage & Databases (`import edge`)**: Cloudflare KV, D1 (relational SQLite), R2 (S3-compatible blob storage), and Vectorize (high-dimensional AI embeddings).
+3. **Workers AI & Real-Time Streaming**: V8 isolate neural inference (`ai.run()`), token streaming (`c.stream()`), and Server-Sent Events (`c.stream_sse()`).
+4. **Enterprise Edge Coordination**: Durable Objects, Hyperdrive DB connection pooling, Analytics Engine, and Service Bindings RPC.
+5. **Queues, Cron & Cache**: Cloudflare Queues, scheduled background cron tasks, and edge CDN cache control.
+6. **Edge CLI Toolchain**: `rudy edge init <project>`, `rudy edge build` (WASM isolate), and `rudy edge dev` local simulator.
 
 ### 0.1. Ultra-High-Performance Runtime Engine (v7.59.0)
 Rudy v7.59.0 features an ultra-optimized runtime: ASCII character cache $O(1)$ indexing, unsigned bounds checking, stack SSO string assembly ($\le 15$ bytes), streamlined hash table probing, and compile-time arithmetic constant folding.
 
 ### 0.1. Enterprise Distributed Architecture (v7.57.0)
 Rudy v7.57.0 introduces full 100% Enterprise-Ready cloud and distributed systems capabilities:
-1. **OpenTelemetry & Prometheus Distributed Observability (`import telemetry`, `import otel`, `import prometheus`)**:
-   - Native W3C `traceparent` distributed context propagation, span lifecycle tracking, and Prometheus `/metrics` exposition exporter.
-   - Kubernetes cloud health probes (`telemetry.livez()`, `telemetry.readyz()`).
-2. **Enterprise Security, JWT, RBAC & Audit Trail (`import auth`, `import security`, `import audit`)**:
-   - RFC 7519 HMAC-SHA256 JWT encoding/decoding and role-based access control policies (`auth.rbac_define()`, `auth.rbac_check()`).
-   - Tamper-evident immutable audit logs with cryptographic SHA-256 hash chaining (`audit.log()`, `audit.verify_chain()`).
-   - Automatic sensitive credential and PII redaction (`security.mask()`).
-3. **High-Throughput Message Queue & DLQ Streaming (`import queue`, `import messaging`)**:
-   - Bounded ring-buffer FIFO queues with ACK/NACK protocol, retry counts, and Dead-Letter Queue (DLQ) routing.
-   - Topic-based Pub/Sub with consumer group dispatch.
-4. **Distributed Resilience & Circuit Breakers (`import resilience`, `import breaker`)**:
-   - State-machine Circuit Breakers (`CLOSED`, `OPEN`, `HALF_OPEN`), token bucket rate limiters, and exponential backoff retry.
-5. **Multi-Tier Cache & Redlock Mutex (`import cache`)**:
-   - L1 in-memory LRU key-value cache with TTL expiration, Redlock distributed locking with unique token leases, and single-flight stampede defense.
+1. **Observability (`telemetry`, `otel`, `prometheus`)**: W3C `traceparent` context propagation, Prometheus `/metrics`, and Kubernetes probes.
+2. **Security, JWT & Audit (`auth`, `security`, `audit`)**: RFC 7519 HMAC-SHA256 JWT, RBAC, immutable SHA-256 audit log chains, and PII masking.
+3. **Queue & Resilience (`queue`, `resilience`, `breaker`)**: FIFO queues with DLQ, Circuit Breakers (`CLOSED`/`OPEN`), rate limiters, and retries.
+4. **Cache & Mutex (`cache`)**: In-memory LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense.
 
-### 0.1. Rudy v7.56.0 Core Expansions
-Rudy v7.56.0 introduced five foundational advancements: 1. WASM Playground (`web/playground/`), 2. Tier-2 Optimizing JIT & 256-Bit SIMD, 3. Universal Package Manager (`rudy pkg`), 4. Async Web Framework & Full ORM, and 5. Mobile CLI Toolchain (`rudy mobile`).
-
-### 0.1. 5 Production-Ready Ecosystem "Must-Haves"
-Rudy v7.54.0 brings a unified, zero-dependency production ecosystem directly into the runtime:
-1. **Universal Polyglot Package Manager (`rudy pkg` / `import pkg`)**:
-   - Single-command package manager supporting multi-language dependencies:
-     ```powershell
-     rudy pkg init my_app           # Initialize rudy.toml & rudy_package.json
-     rudy pkg add npm:express       # Install Node.js package (pip, cargo, go supported)
-     rudy pkg list                  # Show installed packages in rudy_modules/
-     ```
-2. **Native TLS/HTTPS & SSL Engine (`import ssl`, `runHttpsServer`)**:
-   - Built-in TLS 1.3 encrypted HTTPS servers and self-signed certificate generation (`ssl.create_cert("rudy.dev")`).
-3. **VS Code & Language Server Protocol (LSP) Engine (`rudy lsp` / `import lsp`)**:
-   - Full JSON-RPC 2.0 language server providing auto-completion, hover docs, static syntax analysis (`lsp.check()`), and TextMate syntax highlighting grammar under `editors/vscode/`.
-4. **Integrated Micro-Web Framework (`import web` / `web.App`)**:
-   - High-performance HTTP application framework with JSON (`web.json()`), HTML (`web.html()`), CORS middleware (`web.cors()`), and request logging (`web.logger()`).
-5. **Zero-Downtime Process Supervisor (`rudy pm`)**:
-   - Production clustering daemon with automatic worker restarts on unhandled crashes and rolling zero-downtime reloads:
-     ```powershell
-     rudy pm start app.rdy          # Start supervised worker cluster
-     rudy pm list                   # Inspect PID, RAM usage, and health telemetry
-     rudy pm restart all            # Zero-downtime rolling reload
-     ```
+### 0.1. Production-Ready Ecosystem Foundation (v7.54.0 - v7.56.0)
+1. **Universal Package Manager (`rudy pkg`)**: Multi-language dependency management (`init`, `add npm:express`, `list`).
+2. **Native TLS/HTTPS Engine (`import ssl`)**: Embedded TLS 1.3 encryption and self-signed certificate generation.
+3. **Language Server Protocol (`rudy lsp`)**: VS Code JSON-RPC 2.0 engine for autocompletion, hover docs, and syntax checks.
+4. **Micro-Web Framework & Process Supervisor (`rudy pm`)**: High-performance HTTP server with clustering daemon and rolling zero-downtime reloads.
+5. **WASM Playground & Mobile CLI (`rudy mobile`)**: Tier-2 optimizing JIT, 256-bit SIMD, and cross-platform mobile tooling.
 
 ### 1. Complete 20+ Language Polyglot & Interop Ecosystem
 Rudy provides first-class native modules, JIT compilers, runtime bridges, and AST transpilers for over 20 programming languages and DSLs:

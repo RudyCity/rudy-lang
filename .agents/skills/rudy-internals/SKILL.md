@@ -190,9 +190,11 @@ Notable layouts:
 - `ObjList`: `ValueArray items` (a growable `Value[]`).
 - `ObjDict`: open-addressed hash table; empty dict uses
   `EMPTY_DICT` sentinel (no allocation).
-- `ObjFunction`: `int arity, int upvalueCount, Chunk chunk,
-  ObjString* name, ObjString* docstring`. Compiled but not yet
-  closed.
+- `ObjFunction`: `int arity, int minArity, int upvalueCount, Chunk chunk,
+  ObjString* name, bool isGenerator, bool hasVarargs, bool hasKwargs,
+  Value defaults[MAX_FUNCTION_PARAMS], int defaultCount,
+  ObjString* paramNames[MAX_FUNCTION_PARAMS], int paramNameCount,
+  int posOnlyCount` (`MAX_FUNCTION_PARAMS = 128`). Compiled but not yet closed.
 - `ObjClosure`: wraps `ObjFunction*` plus an `ObjUpvalue**`
   array — one slot per captured local.
 - `ObjUpvalue`: `Value* location, Value closed, struct ObjUpvalue*
