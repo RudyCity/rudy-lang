@@ -4,6 +4,20 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [7.97.0] - 2026-09-04
+
+### Added
+- **Non-Literal Parameter Defaults (`src/compiler_decl.c`)**:
+  - Implemented recursive default value parser `parseDefaultLiteral()` supporting tuple defaults (e.g. `betas=(0.9, 0.95)` or `()`), list defaults (e.g. `dims=[1, 2]`), and dict defaults (e.g. `opts={}`).
+  - Full support for scientific notation numbers (e.g. `eps=1e-8`, `lr=1e-3`) and negative literals in default parameter values.
+  - Anchored newly created collection objects to VM stack during compilation to ensure garbage collection safety.
+- **Bare `*` Keyword-Only Parameter Separator (`src/compiler_decl.c`)**:
+  - Supported Python-standard bare `*` separator in function parameter lists (e.g. `def f(a, b=1, *, kw1=10, kw2=20):`), enforcing that parameters following `*` are keyword-only.
+  - Enforced syntax checks banning duplicate `*`, `*` after `*args`, and `*args` after `*`.
+- **Class Constructor Keyword Argument Dispatch (`src/vm_call.c`)**:
+  - Added support in `vmExecuteCallKw` for direct `OBJ_CLASS` instantiations with keyword arguments (e.g. `AdamW([], lr=0.002, betas=(0.9, 0.95))`).
+  - Seamlessly allocates instance, anchors it on stack, and routes kwargs into `__init__` / `initializer`.
+
 ## [7.96.0] - 2026-09-04
 
 ### Added

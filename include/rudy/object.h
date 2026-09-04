@@ -83,6 +83,8 @@ typedef struct {
     DictEntry* entries;
 } ObjDict;
 
+#define MAX_FUNCTION_PARAMS 16
+
 typedef struct {
     Obj obj;
     int arity;
@@ -93,9 +95,9 @@ typedef struct {
     bool isGenerator;
     bool hasVarargs;
     bool hasKwargs;
-    Value defaults[16];
+    Value defaults[MAX_FUNCTION_PARAMS];
     int defaultCount;
-    ObjString* paramNames[16];
+    ObjString* paramNames[MAX_FUNCTION_PARAMS];
     int paramNameCount;
 } ObjFunction;
 

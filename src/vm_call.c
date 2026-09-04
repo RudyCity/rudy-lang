@@ -545,6 +545,28 @@ bool vmExecuteCallKw(int posArgCount) {
         boundReceiver = bound->receiver;
     } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
         closure = AS_CLOSURE(callee);
+    } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLASS) {
+        ObjClass* klass = AS_CLASS(callee);
+        ObjInstance* instance = newInstance(klass);
+        isBoundMethod = true;
+        boundReceiver = OBJ_VAL(instance);
+        vm.stackTop[-posArgCount - 1] = boundReceiver;
+
+        if (klass->initializer != NULL) {
+            closure = klass->initializer;
+        } else {
+            Value initializer;
+            if (tableGet(&klass->methods, vm.initString, &initializer)) {
+                klass->initializer = AS_CLOSURE(initializer);
+                closure = klass->initializer;
+            } else {
+                if (posArgCount != 0 || kwDict->count != 0) {
+                    runtimeError("Expected 0 arguments for '%s' constructor.", klass->name->chars);
+                    return false;
+                }
+                return true;
+            }
+        }
     } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_NATIVE) {
         return executeNativeCallKw(AS_NATIVE(callee), kwDict, posArgCount);
     } else {
@@ -562,8 +584,10 @@ bool vmExecuteCallKw(int posArgCount) {
 
     // 1. Fill positional arguments
     for (int i = 0; i < posArgCount && i < fixedPosCount; i++) {
-        slots[i] = vm.stackTop[-posArgCount + i];
-        slotFilled[i] = true;
+        if (i < 32) {
+            slots[i] = vm.stackTop[-posArgCount + i];
+            slotFilled[i] = true;
+        }
     }
 
     // 2. Prepare **kwargs dictionary if needed

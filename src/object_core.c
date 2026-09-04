@@ -401,7 +401,7 @@ ObjFunction* newFunction(void) {
     function->arity = 0;
     function->minArity = 0;
     function->defaultCount = 0;
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_FUNCTION_PARAMS; i++) {
         function->defaults[i] = NONE_VAL;
     }
     function->upvalueCount = 0;
@@ -410,7 +410,7 @@ ObjFunction* newFunction(void) {
     function->hasVarargs = false;
     function->hasKwargs = false;
     function->paramNameCount = 0;
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_FUNCTION_PARAMS; i++) {
         function->paramNames[i] = NULL;
     }
     initChunk(&function->chunk);

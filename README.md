@@ -6,16 +6,22 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.96.0
+## 🚀 Key Features of Rudy v7.97.0
+
+### 0. Non-Literal Parameter Defaults, Bare `*` & Constructor Kwargs (v7.97.0)
+Rudy v7.97.0 brings parameter default flexibility and constructor kwarg dispatch:
+1. **Non-Literal Parameter Defaults**: Supports tuples (`betas=(0.9, 0.95)`), lists (`[1, 2]`), dicts (`{}`), and scientific floats (`eps=1e-8`).
+2. **Bare `*` Keyword-Only Parameter Marker**: Python-standard `def f(a, *, kw=1):` enforcing keyword-only arguments.
+3. **Class Constructor Kwarg Dispatch**: Direct instantiation with keyword arguments (`AdamW([], lr=0.001)`).
 
 ### 0. PEP 448 Literal Unpacking, Generator Delegation & Type Annotations (v7.96.0)
-Rudy v7.96.0 brings advanced collection unpacking, generator delegation, and type annotations:
-1. **PEP 448 Literal Unpacking**: Full unpacking in list literals (`[*a, *b, 99]`, `[*"xyz"]`), dictionary literals (`{**d1, **d2, "k": v}`), and set literals (`{*s1, *s2, 42}`).
+Rudy v7.96.0 brings collection unpacking, generator delegation, and type annotations:
+1. **PEP 448 Literal Unpacking**: Full unpacking in list (`[*a, *b]`), dict (`{**d1, **d2}`), and set (`{*s1, *s2}`) literals.
 2. **Generator Delegation (`yield from`)**: Direct generator sub-iteration via `yield from seq` and `list(generator)` consumption.
 3. **Variable Type Annotations (PEP 526)**: Static annotations for module and local variables (`x: int = 10`, `y: str`).
 4. **Clean `try ... finally`**: Seamless `try: ... finally:` execution with automatic exception propagation.
 5. **Structural Dictionary Equality**: Content-based `dict1 == dict2` equality in native runtime.
-6. **Compiler Modularization**: Decoupled `compiler_collections.c`, `compiler_stmt_import.c`, and `compiler_stmt_control.c` preserving the strict <= 1,000 LOC ceiling.
+6. **Compiler Modularization**: Decoupled `compiler_collections.c`, `compiler_stmt_import.c`, and `compiler_stmt_control.c` (<= 1,000 LOC).
 
 ### 0. Advanced Pattern Matching, Multi-Context Managers & Core Reflection (v7.95.0)
 Rudy v7.95.0 delivers full Python 3 pattern matching and introspection capabilities:
@@ -40,13 +46,10 @@ Rudy v7.92.1 delivers native chained comparisons and robust function local scope
 
 ### 0.1. Complete Sequence, Tuple & Extended Star Unpacking Engine (v7.91.0)
 Rudy v7.91.0 delivers complete sequence and tuple unpacking with 100% Python syntax parity:
-1. **Extended Iterable Unpacking (`*rest`)**: Leading (`*head, tail`), middle (`start, *mid, finish`), and trailing (`first, *rest`) starred unpack targets with strict arity checking and dynamic slice generation via `OP_UNPACK_EX`.
-2. **Parenthesized & Bracketed Targets**: Fully supports `(a, b) = (1, 2)` and `[x, y] = [10, 20]` across assignments and loop headers.
-3. **Arbitrary Recursive Nested Unpacking**: Deep structural pattern binding such as `user, (role, salary) = ["Alice", ["Principal Engineer", 185000]]` and `((x1, y1), (x2, y2)) = [[0, 0], [10, 20]]`.
-4. **Single-Element Unpacking**: Unpacks 1-element iterables with trailing comma syntax: `val, = [42]`, `(val,) = (42,)`, and `[val] = [42]`.
-5. **String Sequence Unpacking**: Character-by-character string unpacking directly into variables (`r, g, b = "RGB"`).
-6. **Comprehension & Loop Tuple Unpacking**: Direct tuple and star target binding in list/dict comprehensions (`[scores for name, *scores in records]`) and for-loops (`for student, *scores in gradebook:`).
-7. **Local Call-Frame Memory Safety**: Automatic local target pre-scanning eliminates VM stack pointer desynchronization and memory corruption within functions and methods.
+1. **Extended Iterable Unpacking (`*rest`)**: Leading (`*head, tail`), middle (`start, *mid, finish`), and trailing (`first, *rest`) starred unpack targets with `OP_UNPACK_EX`.
+2. **Parenthesized Targets & Nested Patterns**: Supports `(a, b) = (1, 2)`, `[x, y] = [10, 20]`, and deep nested structures `((x1, y1), (x2, y2)) = [[0, 0], [10, 20]]`.
+3. **Single-Element & String Unpacking**: `val, = [42]`, `(val,) = (42,)`, and character unpacking `r, g, b = "RGB"`.
+4. **Comprehension & Loop Tuple Unpacking**: Direct star target binding in comprehensions and for-loops (`for student, *scores in gradebook:`).
 
 ### 0.1. Environment & Toolchain Diagnostics (`rudy doctor`) (v7.86.0)
 Rudy v7.86.0 introduces a comprehensive system diagnostic and project health auditor inspired by `flutter doctor` and `npm doctor`:
@@ -981,10 +984,8 @@ derive from it.
 
 To release a new version:
 1. Bump `RUDY_VERSION` in `include/rudy/common.h` and commit.
-2. Run `./tools/sync-version.sh` (POSIX) or
-   `.\tools\sync-version.ps1` (Windows) to update the README banner.
-3. Run `./build/Release/rudy_version_check` to confirm everything is
-   in sync (also runs as test #39 in `rudy_test`).
+2. Run `./tools/sync-version.sh` (POSIX) or `.\tools\sync-version.ps1` (Windows).
+3. Run `./build/Release/rudy_version_check` to confirm everything is in sync.
 4. Tag the release commit: `git tag -a vX.Y.Z -m "Release X.Y.Z"`.
 5. Push the tag: `git push origin vX.Y.Z`.
 

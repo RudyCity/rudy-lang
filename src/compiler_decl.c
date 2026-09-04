@@ -1,4 +1,5 @@
 #include "rudy/compiler_internal.h"
+#include "rudy/vm.h"
 
 void block(void) {
     if (match(TOKEN_NEWLINE)) {
@@ -158,6 +159,181 @@ static void preScanFunctionLocals(void) {
     }
 }
 
+static bool parseDefaultLiteral(Value* outVal) {
+    bool isNeg = false;
+    if (match(TOKEN_MINUS)) isNeg = true;
+    else if (match(TOKEN_PLUS)) isNeg = false;
+
+    if (match(TOKEN_INT)) {
+        char buf[128];
+        int len = parser.previous.length;
+        if (len >= 127) len = 127;
+        int j = 0;
+        for (int i = 0; i < len; i++) {
+            if (parser.previous.start[i] != '_') buf[j++] = parser.previous.start[i];
+        }
+        buf[j] = '\0';
+        int64_t val = 0;
+        if (buf[0] == '0' && (buf[1] == 'o' || buf[1] == 'O')) {
+            val = (int64_t)strtoll(buf + 2, NULL, 8);
+        } else if (buf[0] == '0' && (buf[1] == 'b' || buf[1] == 'B')) {
+            val = (int64_t)strtoll(buf + 2, NULL, 2);
+        } else {
+            val = (int64_t)strtoll(buf, NULL, 0);
+        }
+        if (isNeg) val = -val;
+        *outVal = INT_VAL(val);
+        return true;
+    } else if (match(TOKEN_FLOAT)) {
+        char buf[128];
+        int len = parser.previous.length;
+        if (len >= 127) len = 127;
+        int j = 0;
+        for (int i = 0; i < len; i++) {
+            if (parser.previous.start[i] != '_') buf[j++] = parser.previous.start[i];
+        }
+        buf[j] = '\0';
+        double val = strtod(buf, NULL);
+        if (isNeg) val = -val;
+        *outVal = FLOAT_VAL(val);
+        return true;
+    }
+
+    if (isNeg) {
+        errorAtCurrent("Cannot negate non-numeric default value.");
+        return false;
+    }
+
+    if (match(TOKEN_STRING)) {
+        const char* raw = parser.previous.start;
+        int rawLen = parser.previous.length;
+        bool isRaw = (raw[0] == 'r' || raw[0] == 'R');
+        int offset = isRaw ? 1 : 0;
+        raw += offset;
+        rawLen -= offset;
+        int quoteLen = 1;
+        if (rawLen >= 6 && (raw[0] == raw[1] && raw[1] == raw[2])) {
+            quoteLen = 3;
+        }
+        const char* content = raw + quoteLen;
+        int contentLen = rawLen - 2 * quoteLen;
+        if (contentLen < 0) contentLen = 0;
+        char* buffer = ALLOCATE(char, contentLen + 1);
+        int outLen = 0;
+        for (int i = 0; i < contentLen; i++) {
+            if (!isRaw && content[i] == '\\' && i + 1 < contentLen) {
+                i++;
+                switch (content[i]) {
+                    case 'n': buffer[outLen++] = '\n'; break;
+                    case 't': buffer[outLen++] = '\t'; break;
+                    case 'r': buffer[outLen++] = '\r'; break;
+                    case '\\': buffer[outLen++] = '\\'; break;
+                    case '\'': buffer[outLen++] = '\''; break;
+                    case '"': buffer[outLen++] = '"'; break;
+                    default: buffer[outLen++] = content[i]; break;
+                }
+            } else {
+                buffer[outLen++] = content[i];
+            }
+        }
+        buffer[outLen] = '\0';
+        *outVal = OBJ_VAL(takeString(buffer, outLen));
+        return true;
+    } else if (match(TOKEN_TRUE)) {
+        *outVal = BOOL_VAL(true);
+        return true;
+    } else if (match(TOKEN_FALSE)) {
+        *outVal = BOOL_VAL(false);
+        return true;
+    } else if (match(TOKEN_NONE)) {
+        *outVal = NONE_VAL;
+        return true;
+    } else if (match(TOKEN_LPAREN)) {
+        // Tuple default: (), (x,), or (x, y, ...)
+        if (match(TOKEN_RPAREN)) {
+            *outVal = OBJ_VAL(newList());
+            return true;
+        }
+        Value first = NONE_VAL;
+        if (!parseDefaultLiteral(&first)) return false;
+        if (match(TOKEN_COMMA)) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list)); // Anchor from GC
+            writeValueArray(&list->items, first);
+            if (IS_OBJ(first)) gcWriteBarrier((Obj*)list, first);
+            while (!check(TOKEN_RPAREN) && !check(TOKEN_EOF)) {
+                Value elem = NONE_VAL;
+                if (!parseDefaultLiteral(&elem)) {
+                    pop();
+                    return false;
+                }
+                writeValueArray(&list->items, elem);
+                if (IS_OBJ(elem)) gcWriteBarrier((Obj*)list, elem);
+                if (!match(TOKEN_COMMA)) break;
+            }
+            consume(TOKEN_RPAREN, "Expected ')' after tuple default values.");
+            pop();
+            *outVal = OBJ_VAL(list);
+            return true;
+        } else {
+            consume(TOKEN_RPAREN, "Expected ')' after parenthesized default value.");
+            *outVal = first;
+            return true;
+        }
+    } else if (match(TOKEN_LBRACKET)) {
+        // List default: [] or [x, y, ...]
+        ObjList* list = newList();
+        push(OBJ_VAL(list)); // Anchor from GC
+        if (!check(TOKEN_RBRACKET)) {
+            do {
+                if (check(TOKEN_RBRACKET)) break;
+                Value elem = NONE_VAL;
+                if (!parseDefaultLiteral(&elem)) {
+                    pop();
+                    return false;
+                }
+                writeValueArray(&list->items, elem);
+                if (IS_OBJ(elem)) gcWriteBarrier((Obj*)list, elem);
+            } while (match(TOKEN_COMMA));
+        }
+        consume(TOKEN_RBRACKET, "Expected ']' after list default values.");
+        pop();
+        *outVal = OBJ_VAL(list);
+        return true;
+    } else if (match(TOKEN_LBRACE)) {
+        // Dict default: {} or {key: val, ...}
+        ObjDict* dict = newDict();
+        push(OBJ_VAL(dict)); // Anchor from GC
+        if (!check(TOKEN_RBRACE)) {
+            do {
+                if (check(TOKEN_RBRACE)) break;
+                Value key = NONE_VAL;
+                if (!parseDefaultLiteral(&key)) {
+                    pop();
+                    return false;
+                }
+                push(key); // Anchor key from GC while parsing val
+                consume(TOKEN_COLON, "Expected ':' after key in default dict.");
+                Value val = NONE_VAL;
+                if (!parseDefaultLiteral(&val)) {
+                    pop();
+                    pop();
+                    return false;
+                }
+                pop(); // pop key
+                dictSet(dict, key, val);
+            } while (match(TOKEN_COMMA));
+        }
+        consume(TOKEN_RBRACE, "Expected '}' after dict default entries.");
+        pop();
+        *outVal = OBJ_VAL(dict);
+        return true;
+    }
+
+    errorAtCurrent("Only literals (numbers, strings, booleans, None, tuples, lists, dicts) supported as default parameter values.");
+    return false;
+}
+
 void function(FunctionType type) {
     Compiler compiler;
     initCompiler(&compiler, type);
@@ -166,13 +342,41 @@ void function(FunctionType type) {
     consume(TOKEN_LPAREN, "Expected '(' after function name.");
     if (!check(TOKEN_RPAREN)) {
         bool isFirst = true;
+        bool hasBareStar = false;
         do {
+            if (check(TOKEN_RPAREN)) break;
+
             bool isVarargs = false;
             bool isKwargs = false;
             if (match(TOKEN_STAR_STAR)) {
+                if (current->function->hasKwargs) {
+                    errorAtCurrent("Duplicate '**' in parameter list.");
+                    return;
+                }
                 isKwargs = true;
                 current->function->hasKwargs = true;
             } else if (match(TOKEN_STAR)) {
+                if (!check(TOKEN_IDENTIFIER)) {
+                    if (hasBareStar) {
+                        errorAtCurrent("Duplicate '*' in parameter list.");
+                        return;
+                    }
+                    if (current->function->hasVarargs) {
+                        errorAtCurrent("'*' not allowed after *args.");
+                        return;
+                    }
+                    if (check(TOKEN_RPAREN)) {
+                        errorAtCurrent("Named arguments must follow bare '*'.");
+                        return;
+                    }
+                    hasBareStar = true;
+                    isFirst = false;
+                    continue;
+                }
+                if (hasBareStar) {
+                    errorAtCurrent("*args not allowed after bare '*'.");
+                    return;
+                }
                 isVarargs = true;
                 current->function->hasVarargs = true;
             }
@@ -198,44 +402,18 @@ void function(FunctionType type) {
             }
             isFirst = false;
 
-            // Optional default value: = 10, = "abc", = True, = None
+            // Optional default value: = 10, = "abc", = True, = None, = (0.9, 0.95), = [1, 2]
             if (!isVarargs && !isKwargs && match(TOKEN_EQUAL)) {
                 Value defaultVal = NONE_VAL;
-                bool isNeg = false;
-                if (match(TOKEN_MINUS)) isNeg = true;
-                if (match(TOKEN_INT)) {
-                    char buf[128]; int len = parser.previous.length; if (len >= 127) len = 127; int j = 0;
-                    for (int i = 0; i < len; i++) { if (parser.previous.start[i] != '_') buf[j++] = parser.previous.start[i]; }
-                    buf[j] = '\0';
-                    int64_t val = (buf[0] == '0' && (buf[1] == 'o' || buf[1] == 'O')) ? (int64_t)strtoll(buf + 2, NULL, 8) : (int64_t)strtoll(buf, NULL, 0);
-                    if (isNeg) val = -val;
-                    defaultVal = INT_VAL(val);
-                } else if (match(TOKEN_FLOAT)) {
-                    char buf[128]; int len = parser.previous.length; if (len >= 127) len = 127; int j = 0;
-                    for (int i = 0; i < len; i++) { if (parser.previous.start[i] != '_') buf[j++] = parser.previous.start[i]; }
-                    buf[j] = '\0';
-                    double val = strtod(buf, NULL);
-                    if (isNeg) val = -val;
-                    defaultVal = FLOAT_VAL(val);
-                } else if (match(TOKEN_STRING)) {
-                    const char* s = parser.previous.start + 1;
-                    int len = parser.previous.length - 2;
-                    defaultVal = OBJ_VAL(copyString(s, len));
-                } else if (match(TOKEN_TRUE)) {
-                    defaultVal = BOOL_VAL(true);
-                } else if (match(TOKEN_FALSE)) {
-                    defaultVal = BOOL_VAL(false);
-                } else if (match(TOKEN_NONE)) {
-                    defaultVal = NONE_VAL;
-                } else {
-                    errorAtCurrent("Only literals supported as default parameter values.");
+                if (!parseDefaultLiteral(&defaultVal)) {
+                    return;
                 }
-                if (current->function->defaultCount < 16) {
+                if (current->function->defaultCount < MAX_FUNCTION_PARAMS) {
                     current->function->defaults[current->function->defaultCount++] = defaultVal;
                 }
             }
 
-            if (current->function->paramNameCount < 16) {
+            if (current->function->paramNameCount < MAX_FUNCTION_PARAMS) {
                 current->function->paramNames[current->function->paramNameCount++] =
                     copyString(paramName.start, paramName.length);
             }
