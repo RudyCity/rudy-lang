@@ -47,9 +47,14 @@ data = {"language": "Rudy", "version": "7.7.0", "fast": True}
 jsonString = json.dumps(data)
 parsed = json.loads(jsonString)
 print(parsed["language"])
+
+# Scientific notation floats and model weights roundtrip (v7.99.1+)
+weights = {"tensors": [1.23e-4, 5.67e+8, -2.5e-2]}
+restored = json.loads(json.dumps(weights))
+print(restored["tensors"][0])
 ```
 
-Gotcha: `loads` returns Rudy primitives (dict, list, str, int, float, bool, None), not Python types. Bare JSON `null` becomes Rudy `None`.
+Gotcha: `loads` returns Rudy primitives (dict, list, str, int, float, bool, None), not Python types. Bare JSON `null` becomes Rudy `None`. Scientific notation floating-point numbers (`1e-4`, `2.5E+3`) are fully supported by `loads()` without truncation or loss (v7.99.1+).
 
 ## os
 
