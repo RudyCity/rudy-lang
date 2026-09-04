@@ -212,44 +212,42 @@ persist after the enclosing frame returns. Use `nonlocal x, y` to rebind enclosi
 
 **Scope Isolation**: Prescan of local assignments strictly isolates outer function scopes from keyword arguments passed in calls (`f(config=config)`) and nested `def`/`class` blocks. Global and module-level variables are never unintentionally rebound or shadowed.
 
-**Ternary conditional expressions** (`x if cond else y`) are fully supported with strict short-circuiting semantics.
+**Type Annotations**: Function parameters, return types (`->`), variable declarations (`x: type = val`), class attributes, and record fields support full Python typing syntax:
+- Primitive types: `int`, `float`, `str`, `bool`
+- Complex generic types: `List[Dict[str, Any]]`, `Optional[Tuple[int, ...]]`, `Callable[[int, str], bool]`
+- Return types including `None`: `def f() -> None:`
+- Union pipe syntax (PEP 604): `int | str | None`
+- Dotted paths & forward references: `typing.List`, `"Node"`
 
 ## 7. Classes and OOP
 
 ```rudy
 class Animal:
     def __init__(self, name, sound):
-        self.name = name
+        self.name  = name
         self.sound = sound
-
     def speak(self):
-        return f"{self.name} says {self.sound}!"
+        return self.name + " says " + self.sound
 
-class Dog(Animal):                     # single inheritance
+class Dog(Animal):
     def __init__(self, name):
         super().__init__(name, "Woof")
 
-    def fetch(self, item):
-        return f"{self.name} fetches {item}!"
-
-# Constructor keyword arguments and keyword-only defaults
-class ModelConfig:
+# Model configuration with keyword-only arguments and tuple defaults
+class Config:
     def __init__(self, d_model=256, n_heads=8, *, dropout=0.1, norm_eps=1e-5):
         self.d_model = d_model
         self.n_heads = n_heads
         self.dropout = dropout
         self.norm_eps = norm_eps
 
-cfg = ModelConfig(512, dropout=0.05)
+cfg = Config(d_model=512, dropout=0.2)
 ```
 
-**Method dispatch** is dynamic; `self` is the first parameter
-conventionally. `super()` works for single-inheritance chains.
+### Managed Properties (`@property`, `@setter`, `@deleter`)
 
-**Property descriptors (v7.98.0+)** use Python-standard `@property`,
-`@<prop>.setter`, and `@<prop>.deleter` decorators for managed attributes.
-Reading invokes the getter (0 args), writing invokes the setter (1 arg),
-and `del obj.prop` invokes the deleter (0 args):
+Classes support Python-style managed property descriptors via `@property`,
+`@<prop>.setter`, and `@<prop>.deleter`:
 
 ```rudy
 class Circle:
@@ -261,10 +259,10 @@ class Circle:
         return self._r
 
     @radius.setter
-    def radius(self, v):
-        if v < 0:
+    def radius(self, val):
+        if val < 0:
             raise ValueError("negative radius")
-        self._r = v
+        self._r = val
 
     @radius.deleter
     def radius(self):
@@ -276,8 +274,30 @@ c.radius = 25       # setter -> 25
 del c.radius        # deleter -> sets _r to 0
 ```
 
+### Dynamic Attribute & Method Resolution (`__getattr__`)
+
+When an accessed attribute is not found on an instance, class, or property descriptor, Rudy delegates to `__getattr__(self, name)`:
+
+```rudy
+class DynamicProxy:
+    def __init__(self):
+        self.data = {"host": "localhost", "port": 8080}
+    def __getattr__(self, name):
+        if name in self.data:
+            return self.data[name]
+        if name == "compute":
+            return lambda x: x * 2
+        return None
+
+p = DynamicProxy()
+print(p.host)            # "localhost" (dynamic property fallback)
+print(p.compute(21))     # 42 (dynamic method dispatch)
+print(getattr(p, "port")) # 8080
+print(hasattr(p, "host")) # True
+```
+
 **Dunder methods** recognized by the VM: `__init__`, `__str__`,
-`__repr__`, `__enter__`, `__exit__`, `__len__`, `__iter__`, `__next__`,
+`__repr__`, `__getattr__`, `__enter__`, `__exit__`, `__len__`, `__iter__`, `__next__`,
 `__eq__`, `__lt__`, `__add__`, etc. See `examples/07_oop_classes.rdy`
 and `examples/17_context_managers_with.rdy`.
 
