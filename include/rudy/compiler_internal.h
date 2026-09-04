@@ -210,5 +210,6 @@ void declaration(void);
 bool isMultiAssignment(void);
 void multiAssignment(void);
 void synchronize(void);
+void parseTypeAnnotation(void);
 
 #endif // RUDY_COMPILER_INTERNAL_H

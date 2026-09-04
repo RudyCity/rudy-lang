@@ -334,6 +334,45 @@ static bool parseDefaultLiteral(Value* outVal) {
     return false;
 }
 
+static void parseTypeTerm(void) {
+    if (check(TOKEN_IDENTIFIER) || check(TOKEN_NONE) || check(TOKEN_STRING)) {
+        advance();
+        while (match(TOKEN_DOT)) {
+            if (check(TOKEN_IDENTIFIER)) {
+                advance();
+            }
+        }
+    } else if (match(TOKEN_LPAREN)) {
+        int pDepth = 1;
+        while (pDepth > 0 && !check(TOKEN_EOF)) {
+            if (check(TOKEN_LPAREN)) pDepth++;
+            else if (check(TOKEN_RPAREN)) pDepth--;
+            advance();
+        }
+    } else {
+        errorAtCurrent("Expected type in annotation.");
+        return;
+    }
+
+    if (match(TOKEN_LBRACKET)) {
+        int depth = 1;
+        while (depth > 0 && !check(TOKEN_EOF)) {
+            if (check(TOKEN_LBRACKET)) {
+                depth++;
+            } else if (check(TOKEN_RBRACKET)) {
+                depth--;
+            }
+            advance();
+        }
+    }
+}
+
+void parseTypeAnnotation(void) {
+    do {
+        parseTypeTerm();
+    } while (match(TOKEN_PIPE));
+}
+
 void function(FunctionType type) {
     Compiler compiler;
     initCompiler(&compiler, type);
@@ -384,15 +423,9 @@ void function(FunctionType type) {
             consume(TOKEN_IDENTIFIER, "Expected parameter name.");
             Token paramName = parser.previous;
 
-            // Optional type hint: param: type or param: list[int]
+            // Optional type hint: param: type, param: List[Dict[str, Any]], param: int | None
             if (match(TOKEN_COLON)) {
-                consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
-                if (match(TOKEN_LBRACKET)) {
-                    while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
-                        advance();
-                    }
-                    consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
-                }
+                parseTypeAnnotation();
             }
 
             if (isFirst && (type == TYPE_METHOD || type == TYPE_INITIALIZER)) {
@@ -432,15 +465,9 @@ void function(FunctionType type) {
     current->function->minArity = posCount - current->function->defaultCount;
     if (current->function->minArity < 0) current->function->minArity = 0;
 
-    // Optional return type annotation: -> int or -> list[str]
+    // Optional return type annotation: -> int, -> List[Dict[str, Any]], -> None, -> int | None
     if (match(TOKEN_ARROW)) {
-        consume(TOKEN_IDENTIFIER, "Expected return type after '->'.");
-        if (match(TOKEN_LBRACKET)) {
-            while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
-                advance();
-            }
-            consume(TOKEN_RBRACKET, "Expected ']' after generic return type.");
-        }
+        parseTypeAnnotation();
     }
 
     consume(TOKEN_COLON, "Expected ':' before function body.");
@@ -608,11 +635,7 @@ void classDeclaration(void) {
                 advance();
                 Token attrName = parser.previous;
                 if (match(TOKEN_COLON)) {
-                    consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
-                    if (match(TOKEN_LBRACKET)) {
-                        while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) advance();
-                        consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
-                    }
+                    parseTypeAnnotation();
                 }
                 if (match(TOKEN_EQUAL)) {
                     namedVariable(className, false);
@@ -683,15 +706,9 @@ void recordDeclaration(void) {
             if (fieldCount >= 255) {
                 error("Cannot have more than 255 fields in a record.");
             }
-            // Optional type hint on record field: x: int
+            // Optional type hint on record field: x: int, x: List[str]
             if (match(TOKEN_COLON)) {
-                consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
-                if (match(TOKEN_LBRACKET)) {
-                    while (!check(TOKEN_RBRACKET) && !check(TOKEN_EOF)) {
-                        advance();
-                    }
-                    consume(TOKEN_RBRACKET, "Expected ']' after generic type.");
-                }
+                parseTypeAnnotation();
             }
             fieldConstants[fieldCount++] = (uint8_t)identifierConstant(&fieldTok);
         } while (match(TOKEN_COMMA));

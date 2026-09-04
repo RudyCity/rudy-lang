@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/vm_internal.h"
 
 // =============================================================================
 // Core Reflection, Introspection & Standard Utilities
@@ -31,6 +32,29 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
             }
             klass = klass->superclass;
         }
+
+        if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
+            ObjClass* gaKlass = instance->klass;
+            while (gaKlass != NULL) {
+                Value getattrMethod;
+                ObjString* getattrName = copyString("__getattr__", 11);
+                if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
+                    if (IS_CLOSURE(getattrMethod)) {
+                        push(receiver);
+                        push(OBJ_VAL(name));
+                        if (callValue(getattrMethod, 1)) {
+                            if (run() == INTERPRET_OK) {
+                                *outVal = pop();
+                                return true;
+                            }
+                        }
+                    }
+                    break;
+                }
+                gaKlass = gaKlass->superclass;
+            }
+        }
+
         return false;
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);

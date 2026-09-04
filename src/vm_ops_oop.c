@@ -71,6 +71,23 @@ bool vmExecuteGetProperty(ObjString* name) {
             }
             return true;
         }
+
+        if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
+            ObjClass* gaKlass = instance->klass;
+            while (gaKlass != NULL) {
+                Value getattrMethod;
+                ObjString* getattrName = copyString("__getattr__", 11);
+                if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
+                    if (IS_CLOSURE(getattrMethod)) {
+                        push(OBJ_VAL(name));
+                        return callValue(getattrMethod, 1);
+                    }
+                    break;
+                }
+                gaKlass = gaKlass->superclass;
+            }
+        }
+
         runtimeError("Undefined property '%s'.", name->chars);
         return false;
     } else if (IS_CLASS(receiver)) {

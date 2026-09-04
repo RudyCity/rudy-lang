@@ -3,6 +3,21 @@
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+## [7.99.0] - 2026-09-04
+
+### Added
+- **Complex Generic Type Annotations (`src/compiler_decl.c`, `src/compiler_stmt.c`, `include/rudy/compiler_internal.h`)**:
+  - Implemented unified, depth-aware `parseTypeAnnotation()` parser supporting nested generic bracket hierarchies (e.g. `List[Dict[str, Any]]`, `Optional[Tuple[int, ...]]`, `Callable[[int, str], bool]`).
+  - Added support for `None` return/parameter type annotations (`def f() -> None:`).
+  - Added support for PEP 604 pipe union syntax in annotations (`int | str | None`).
+  - Added support for dotted module annotations (`typing.List`) and forward reference string annotations (`"Node"`).
+  - Wired `parseTypeAnnotation()` across function parameters, return types, variable definitions, class variables, and record fields.
+- **Dynamic Attribute and Method Resolution via `__getattr__` (`src/vm_ops_oop.c`, `src/vm_call.c`, `src/builtin_reflect.c`)**:
+  - Implemented fallback invocation of `__getattr__(self, name)` in `vmExecuteGetProperty` for instance property access (`obj.attr`).
+  - Added dynamic method invocation support in `invoke()` when a method is dynamically resolved or dispatched via `__getattr__` (`obj.dynamic_method(*args)`).
+  - Integrated `__getattr__` resolution into `getattr(obj, name)` and `hasattr(obj, name)` standard library reflection built-ins.
+  - Preserved normal lookup precedence: instance fields, property descriptors, and class methods continue to take priority before `__getattr__` is called.
+
 ## [7.98.1] - 2026-09-04
 
 ### Fixed

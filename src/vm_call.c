@@ -265,6 +265,45 @@ bool invoke(ObjString* name, int argCount) {
             return callValue(value, argCount);
         }
 
+        ObjClass* currentClass = instance->klass;
+        bool hasMethod = false;
+        while (currentClass != NULL) {
+            Value mVal;
+            if (tableGet(&currentClass->methods, name, &mVal)) {
+                hasMethod = true;
+                break;
+            }
+            currentClass = currentClass->superclass;
+        }
+
+        if (hasMethod) {
+            return invokeFromClass(instance->klass, name, argCount);
+        }
+
+        if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
+            ObjClass* gaKlass = instance->klass;
+            while (gaKlass != NULL) {
+                Value getattrMethod;
+                ObjString* getattrName = copyString("__getattr__", 11);
+                if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
+                    if (IS_CLOSURE(getattrMethod)) {
+                        push(receiver);
+                        push(OBJ_VAL(name));
+                        if (callValue(getattrMethod, 1)) {
+                            if (run() == INTERPRET_OK) {
+                                Value dynamicFn = pop();
+                                vm.stackTop[-argCount - 1] = dynamicFn;
+                                return callValue(dynamicFn, argCount);
+                            }
+                            return false;
+                        }
+                    }
+                    break;
+                }
+                gaKlass = gaKlass->superclass;
+            }
+        }
+
         return invokeFromClass(instance->klass, name, argCount);
     } else if (IS_LIST(receiver) && argCount == 1 && name->length == 6 && memcmp(name->chars, "append", 6) == 0) {
         ObjList* list = AS_LIST(receiver);

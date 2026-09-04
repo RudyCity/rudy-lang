@@ -9,15 +9,7 @@ static void expressionStatement(void) {
             advance(); // consume identifier
             Token varName = parser.previous;
             advance(); // consume ':'
-            consume(TOKEN_IDENTIFIER, "Expected type after ':'.");
-            if (match(TOKEN_LBRACKET)) {
-                int depth = 1;
-                while (depth > 0 && !check(TOKEN_EOF)) {
-                    if (check(TOKEN_LBRACKET)) depth++;
-                    else if (check(TOKEN_RBRACKET)) depth--;
-                    advance();
-                }
-            }
+            parseTypeAnnotation();
             if (match(TOKEN_EQUAL)) {
                 expression();
                 int arg = resolveLocal(current, &varName);
