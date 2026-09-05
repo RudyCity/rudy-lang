@@ -4,17 +4,28 @@
 
 void vmExecuteBuildList(int count) {
     ObjList* list = newList();
-    push(OBJ_VAL(list));
-    for (int i = count; i > 0; i--) {
-        listAppend(list, vm.stackTop[-1 - i]);
+    if (count > 0) {
+        list->items.values = ALLOCATE(Value, count);
+        list->items.capacity = count;
+        list->items.count = count;
+        for (int i = 0; i < count; i++) {
+            list->items.values[i] = vm.stackTop[-count + i];
+        }
     }
-    pop();
     vm.stackTop -= count;
     *vm.stackTop++ = OBJ_VAL(list);
 }
 
 void vmExecuteBuildDict(int count) {
     ObjDict* dict = newDict();
+    if (count > 0) {
+        int needed = (count * 4) / 3 + 1;
+        int cap = 8;
+        while (cap < needed) cap *= 2;
+        dict->entries = ALLOCATE(DictEntry, cap);
+        memset(dict->entries, 0, sizeof(DictEntry) * (size_t)cap);
+        dict->capacity = cap;
+    }
     push(OBJ_VAL(dict));
     for (int i = count; i > 0; i--) {
         Value val = vm.stackTop[-1 - (i * 2 - 1)];
@@ -118,8 +129,7 @@ bool vmExecuteGetIndex(void) {
         }
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
-        Value handleVal;
-        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+        if (dict->isPyHandle) {
             Value itemVal = pythonGetItemNative(receiver, indexVal);
             if (!IS_NONE(itemVal)) {
                 vm.stackTop -= 2;
@@ -282,8 +292,7 @@ bool vmExecuteSetIndex(void) {
         return true;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
-        Value handleVal;
-        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
+        if (dict->isPyHandle) {
             pythonSetItemNative(receiver, indexVal, value);
         }
         dictSet(dict, indexVal, value);

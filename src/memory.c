@@ -379,6 +379,8 @@ static void markRoots(void) {
         if (vm.asciiChars[i] != NULL) {
             markObject((Obj*)vm.asciiChars[i]);
         }
+    }
+    for (int i = 0; i < SMALL_INT_CACHE_MAX; i++) {
         if (vm.smallIntStrs[i] != NULL) {
             markObject((Obj*)vm.smallIntStrs[i]);
         }
@@ -662,7 +664,10 @@ static void sweepNursery(void) {
                     vm.objects = object;
                 }
                 if (unreached->type == OBJ_STRING) {
-                    tableDelete(&vm.strings, (ObjString*)unreached);
+                    ObjString* str = (ObjString*)unreached;
+                    if (str->isInterned) {
+                        tableDelete(&vm.strings, str);
+                    }
                 }
                 freeObject(unreached);
             }

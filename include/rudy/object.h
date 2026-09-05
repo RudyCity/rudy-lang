@@ -63,6 +63,7 @@ struct ObjString {
     char* chars;
     void* cachedGlobalEntry;
     uint32_t cachedGlobalVersion;
+    bool isInterned;
     char ssoBuffer[16];
 };
 
@@ -84,6 +85,7 @@ typedef struct {
     int count;
     int capacity;
     DictEntry* entries;
+    bool isPyHandle;
 } ObjDict;
 
 #define MAX_FUNCTION_PARAMS 128
@@ -340,7 +342,30 @@ ObjString* takeString(char* chars, int length);
 ObjString* copyDynamicString(const char* chars, int length);
 ObjString* takeDynamicString(char* chars, int length);
 uint32_t hashString(const char* key, int length);
-uint32_t hashValue(Value value);
+
+static inline uint32_t hashValue(Value value) {
+    if (value.type == VAL_OBJ) {
+        Obj* obj = value.as.obj;
+        if (obj != NULL && obj->type == OBJ_STRING) {
+            return ((ObjString*)obj)->hash;
+        }
+        uintptr_t ptr = (uintptr_t)obj;
+        return (uint32_t)(ptr ^ (ptr >> 16));
+    }
+    if (value.type == VAL_INT) {
+        uint64_t v = (uint64_t)value.as.integer;
+        return (uint32_t)(v ^ (v >> 32));
+    }
+    if (value.type == VAL_FLOAT) {
+        union { double d; uint64_t u; } u;
+        u.d = value.as.number;
+        return (uint32_t)(u.u ^ (u.u >> 32));
+    }
+    if (value.type == VAL_BOOL) {
+        return value.as.boolean ? 1 : 0;
+    }
+    return 0;
+}
 
 ObjList* newList(void);
 void listAppend(ObjList* list, Value value);

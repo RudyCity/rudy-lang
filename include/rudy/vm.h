@@ -85,7 +85,8 @@ typedef struct {
     // Cache common string method names for fast dispatch
     ObjString* initString;
     ObjString* asciiChars[256];
-    ObjString* smallIntStrs[256];
+#define SMALL_INT_CACHE_MAX 1024
+    ObjString* smallIntStrs[SMALL_INT_CACHE_MAX];
 
     // Global Variable Inline Cache
     uint32_t globalsVersion;

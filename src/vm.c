@@ -625,15 +625,37 @@ InterpretResult run(void) {
             case OP_GET_PROPERTY:
             case OP_GET_PROPERTY_16: {
                 ObjString* name = (instruction == OP_GET_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
+                Value receiver = vm.stackTop[-1];
+                if (IS_INSTANCE(receiver)) {
+                    ObjInstance* inst = AS_INSTANCE(receiver);
+                    for (int fi = 0; fi < inst->fieldCount; fi++) {
+                        if (inst->fieldKeys[fi] == name) { vm.stackTop[-1] = inst->fieldVals[fi]; goto get_prop_done; }
+                    }
+                }
                 if (!vmExecuteGetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 frame = &vm.frames[vm.frameCount - 1];
+            get_prop_done:
                 break;
             }
             case OP_SET_PROPERTY:
             case OP_SET_PROPERTY_16: {
                 ObjString* name = (instruction == OP_SET_PROPERTY_16) ? READ_SHORT_STRING() : READ_STRING();
+                Value receiver = vm.stackTop[-2];
+                if (IS_INSTANCE(receiver)) {
+                    ObjInstance* inst = AS_INSTANCE(receiver);
+                    for (int fi = 0; fi < inst->fieldCount; fi++) {
+                        if (inst->fieldKeys[fi] == name) {
+                            Value v = vm.stackTop[-1];
+                            inst->fieldVals[fi] = v;
+                            gcWriteBarrier((Obj*)inst, v);
+                            vm.stackTop[-2] = v; vm.stackTop--;
+                            goto set_prop_done;
+                        }
+                    }
+                }
                 if (!vmExecuteSetProperty(name)) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 frame = &vm.frames[vm.frameCount - 1];
+            set_prop_done:
                 break;
             }
             case OP_DELETE_PROPERTY:

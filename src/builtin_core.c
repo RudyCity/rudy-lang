@@ -43,8 +43,7 @@ static Value builtinLen(int argCount, Value* args) {
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
     if (IS_DICT(val)) {
         ObjDict* d = AS_DICT(val);
-        Value handleVal;
-        if (dictGetByCString(d, "__handle__", &handleVal) && IS_INT(handleVal)) {
+        if (d->isPyHandle) {
             int64_t sz = pythonSizeNative(val);
             if (sz >= 0) return INT_VAL(sz);
         }
@@ -173,7 +172,7 @@ static Value builtinStr(int argCount, Value* args) {
     Value val = args[0];
     if (IS_INT(val)) {
         int64_t num = AS_INT(val);
-        if (num >= 0 && num < 256) {
+        if (num >= 0 && num < SMALL_INT_CACHE_MAX) {
             return OBJ_VAL(vm.smallIntStrs[num]);
         }
         char buf[32];

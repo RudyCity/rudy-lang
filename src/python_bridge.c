@@ -385,6 +385,7 @@ Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
 
     int h = registerPyHandle(rt, obj);
     ObjDict* dict = newDict();
+    dict->isPyHandle = true;
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyObject", 8)));
     dictSet(dict, OBJ_VAL(copyString("__handle__", 10)), INT_VAL(h));
@@ -653,6 +654,7 @@ Value pythonImportModuleNative(int argCount, Value* args) {
 
     int h = registerPyHandle(rt, mod);
     ObjDict* dict = newDict();
+    dict->isPyHandle = true;
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyModule", 8)));
     dictSet(dict, OBJ_VAL(copyString("__name__", 8)), OBJ_VAL(copyString(modName, (int)strlen(modName))));

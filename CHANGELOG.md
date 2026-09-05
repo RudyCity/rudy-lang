@@ -4,6 +4,24 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.112.0] - 2026-09-05
+
+### Performance
+- **Hash Table & Dictionary Engine Optimizations (`src/object_core.c`, `include/rudy/object.h`, `src/vm_ops_collections.c`, `src/builtin_core.c`)**:
+  - Eliminated redundant `__handle__` hash lookups and linear probes on all standard dictionaries by adding `isPyHandle` flag to `ObjDict`.
+  - Added pointer-equality fast path (`entry->key.as.obj == (Obj*)keyStr`) in `findDictEntry` for string key matching.
+  - Inlined `hashValue(Value)` in `include/rudy/object.h` to eliminate per-access function call overhead across all table and dict operations.
+  - Pre-sized hash table allocation in `vmExecuteBuildDict(count)` to eliminate repeated dynamic resizes and rehashes when building dict literals.
+- **Garbage Collection & String Allocation Efficiency (`src/memory.c`, `src/object_core.c`, `include/rudy/object.h`, `include/rudy/vm.h`, `include/rudy/value.h`)**:
+  - Added `isInterned` flag to `ObjString`, allowing `sweepNursery` to bypass `tableDelete(&vm.strings, str)` for uninterned temporary strings, dramatically reducing minor GC sweep overhead.
+  - Expanded small integer string cache (`vm.smallIntStrs`) from 256 to 1024 singletons, making all integers 0..1023 zero-allocation and GC-free.
+  - Optimized `fastIntToStr` with a 2-digit radix-100 lookup table, halving 64-bit integer division operations during number-to-string conversions.
+- **List Literal Pre-sizing (`src/vm_ops_collections.c`)**:
+  - Pre-allocated exact capacity and performed bulk copy in `vmExecuteBuildList(count)` to remove repeated reallocation loops when creating list literals.
+- **OOP Method Call & Property Inline Caching (`src/vm_call.c`, `src/vm.c`)**:
+  - Added direct inline cache check at the entry of `invoke()` for instance methods, eliminating field scans and class hierarchy traversals for repeated method calls.
+  - Added fast-path inline field check directly in `OP_GET_PROPERTY` and `OP_SET_PROPERTY` bytecode dispatch loops for instance fields (`self.x`, `self.y`).
+
 ## [7.111.0] - 2026-09-05
 
 ### Added

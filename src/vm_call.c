@@ -274,6 +274,17 @@ bool invoke(ObjString* name, int argCount) {
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
 
+        if (vm.lastGetPropClass == instance->klass && vm.lastGetPropName == name && !IS_NONE(vm.lastGetPropValue)) {
+            bool hasField = false;
+            for (int i = 0; i < instance->fieldCount; i++) {
+                if (instance->fieldKeys[i] == name) { hasField = true; break; }
+            }
+            if (!hasField && instance->fields.count == 0) {
+                if (IS_NATIVE(vm.lastGetPropValue)) return invokeNativeMethod(AS_NATIVE(vm.lastGetPropValue), argCount);
+                return vmCall(AS_CLOSURE(vm.lastGetPropValue), argCount);
+            }
+        }
+
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 vm.stackTop[-argCount - 1] = instance->fieldVals[i];

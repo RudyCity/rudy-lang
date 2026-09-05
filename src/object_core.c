@@ -40,30 +40,6 @@ uint32_t hashString(const char* key, int length) {
     return hash;
 }
 
-uint32_t hashValue(Value value) {
-    if (value.type == VAL_OBJ && value.as.obj != NULL && value.as.obj->type == OBJ_STRING) {
-        return ((ObjString*)value.as.obj)->hash;
-    }
-    if (value.type == VAL_INT) {
-        uint64_t v = (uint64_t)value.as.integer;
-        return (uint32_t)(v ^ (v >> 32));
-    }
-    switch (value.type) {
-        case VAL_NONE: return 0;
-        case VAL_BOOL: return value.as.boolean ? 1 : 0;
-        case VAL_FLOAT: {
-            union { double d; uint64_t u; } u;
-            u.d = value.as.number;
-            return (uint32_t)(u.u ^ (u.u >> 32));
-        }
-        case VAL_OBJ: {
-            uintptr_t ptr = (uintptr_t)value.as.obj;
-            return (uint32_t)(ptr ^ (ptr >> 16));
-        }
-        default: return 0;
-    }
-}
-
 static ObjString* allocateString(char* chars, int length, uint32_t hash) {
     ObjString* string = ALLOCATE_OBJ(ObjString, OBJ_STRING);
     string->length = length;
@@ -71,6 +47,7 @@ static ObjString* allocateString(char* chars, int length, uint32_t hash) {
     string->hash = hash;
     string->cachedGlobalEntry = NULL;
     string->cachedGlobalVersion = 0;
+    string->isInterned = true;
     string->ssoBuffer[0] = '\0';
 
     push(OBJ_VAL(string));
@@ -86,6 +63,7 @@ static ObjString* allocateStringSSO(const char* chars, int length, uint32_t hash
     string->hash = hash;
     string->cachedGlobalEntry = NULL;
     string->cachedGlobalVersion = 0;
+    string->isInterned = true;
     if (length > 0 && chars != NULL) {
         memcpy(string->ssoBuffer, chars, length);
     }
@@ -106,6 +84,7 @@ static ObjString* allocateDynamicString(char* chars, int length, uint32_t hash) 
     string->hash = hash;
     string->cachedGlobalEntry = NULL;
     string->cachedGlobalVersion = 0;
+    string->isInterned = false;
     string->ssoBuffer[0] = '\0';
     return string;
 }
@@ -116,6 +95,7 @@ static ObjString* allocateDynamicStringSSO(const char* chars, int length, uint32
     string->hash = hash;
     string->cachedGlobalEntry = NULL;
     string->cachedGlobalVersion = 0;
+    string->isInterned = false;
     if (length > 0 && chars != NULL) {
         memcpy(string->ssoBuffer, chars, length);
     }
@@ -234,6 +214,7 @@ ObjDict* newDict(void) {
     dict->count = 0;
     dict->capacity = 0;
     dict->entries = NULL;
+    dict->isPyHandle = false;
     return dict;
 }
 
@@ -257,11 +238,13 @@ static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value k
             }
         } else if (entry->hash == hash) {
             if (isStr) {
-                if (entry->key.type == VAL_OBJ && entry->key.as.obj != NULL && entry->key.as.obj->type == OBJ_STRING) {
-                    ObjString* s1 = (ObjString*)entry->key.as.obj;
-                    if (s1 == keyStr) return entry;
-                    if (s1->length == keyStr->length && (s1->length == 0 || (s1->chars[0] == keyStr->chars[0] && memcmp(s1->chars, keyStr->chars, (size_t)s1->length) == 0))) {
-                        return entry;
+                if (entry->key.type == VAL_OBJ && entry->key.as.obj != NULL) {
+                    if (entry->key.as.obj == (Obj*)keyStr) return entry;
+                    if (entry->key.as.obj->type == OBJ_STRING) {
+                        ObjString* s1 = (ObjString*)entry->key.as.obj;
+                        if (s1->length == keyStr->length && (s1->length == 0 || (s1->chars[0] == keyStr->chars[0] && memcmp(s1->chars, keyStr->chars, (size_t)s1->length) == 0))) {
+                            return entry;
+                        }
                     }
                 }
             } else if (isInt) {

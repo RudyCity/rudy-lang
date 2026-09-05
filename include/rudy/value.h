@@ -68,19 +68,33 @@ static inline int fastIntToStr(int64_t val, char* buf) {
         buf[1] = '\0';
         return 1;
     }
+    static const char digits[201] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
     char temp[32];
-    int p = 0;
+    int p = 32;
     bool neg = val < 0;
     uint64_t u = neg ? (uint64_t)(-val) : (uint64_t)val;
-    while (u > 0) {
-        temp[p++] = (char)('0' + (u % 10));
-        u /= 10;
+    while (u >= 100) {
+        uint64_t rem = u % 100;
+        u /= 100;
+        temp[--p] = digits[rem * 2 + 1];
+        temp[--p] = digits[rem * 2];
+    }
+    if (u < 10) {
+        temp[--p] = (char)('0' + u);
+    } else {
+        temp[--p] = digits[u * 2 + 1];
+        temp[--p] = digits[u * 2];
     }
     int len = 0;
     if (neg) buf[len++] = '-';
-    while (p > 0) {
-        buf[len++] = temp[--p];
-    }
+    int count = 32 - p;
+    memcpy(buf + len, temp + p, (size_t)count);
+    len += count;
     buf[len] = '\0';
     return len;
 }

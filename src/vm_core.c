@@ -139,7 +139,7 @@ void initVM(void) {
         vm.asciiChars[i] = copyString(&c, 1);
         ((Obj*)vm.asciiChars[i])->generation = 1; // Immortal ASCII singletons
     }
-    for (int i = 0; i < 256; i++) {
+    for (int i = 0; i < SMALL_INT_CACHE_MAX; i++) {
         char buf[8];
         int len = snprintf(buf, sizeof(buf), "%d", i);
         vm.smallIntStrs[i] = copyString(buf, len);
@@ -179,6 +179,8 @@ void freeVM(void) {
     vm.initString = NULL;
     for (int i = 0; i < 256; i++) {
         vm.asciiChars[i] = NULL;
+    }
+    for (int i = 0; i < SMALL_INT_CACHE_MAX; i++) {
         vm.smallIntStrs[i] = NULL;
     }
     validateObjects("in freeVM before freeObjects");
