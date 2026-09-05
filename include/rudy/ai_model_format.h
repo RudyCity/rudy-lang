@@ -1,0 +1,48 @@
+#ifndef RUDY_AI_MODEL_FORMAT_H
+#define RUDY_AI_MODEL_FORMAT_H
+
+#include "rudy/common.h"
+#include "rudy/object.h"
+#include "rudy/value.h"
+
+#define RMDL_MAGIC "RMDL"
+#define RMDL_TRAILER "ENDR"
+#define RMDL_VERSION 1
+
+// File format flags
+#define RMDL_FLAG_FP64 0x01
+#define RMDL_FLAG_FP32 0x02
+#define RMDL_FLAG_INT8 0x04
+
+// Header layout: 64 bytes total
+#pragma pack(push, 1)
+typedef struct {
+    char magic[4];              // "RMDL"
+    uint32_t version;           // 1
+    uint32_t flags;             // Flags (data type, etc.)
+    uint64_t timestamp;         // Creation unix timestamp
+    uint32_t layerCount;        // Number of computational layers
+    uint32_t tensorCount;       // Number of parameter tensors
+    uint64_t totalElements;     // Total scalar parameters
+    uint32_t metadataLen;       // Length of metadata section
+    uint32_t graphLen;          // Length of graph description
+    uint64_t weightsLen;        // Length of raw weights payload
+    uint32_t checksum;          // Checksum of payload
+    char reserved[8];           // Reserved for future extensions
+} RmdlHeader;
+#pragma pack(pop)
+
+// C API Core Functions
+bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta);
+Value rmdlLoadModel(const char* filepath);
+Value rmdlGetModelInfo(const char* filepath);
+
+// Native bindings for Rudy language (torch.export_model, torch.load_model, etc.)
+Value torchExportModelNative(int argCount, Value* args);
+Value torchLoadModelNative(int argCount, Value* args);
+Value torchModelInfoNative(int argCount, Value* args);
+
+// CLI handler for `rudy run-model` and `rudy model`
+int handleModelCommand(int argc, const char** argv);
+
+#endif // RUDY_AI_MODEL_FORMAT_H

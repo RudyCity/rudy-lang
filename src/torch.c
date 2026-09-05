@@ -1,6 +1,7 @@
 #include "rudy/torch.h"
 #include "rudy/ai_device.h"
 #include "rudy/ai_training.h"
+#include "rudy/ai_model_format.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -727,4 +728,11 @@ void registerTorchModule(void) {
 
     // AI Training Engine (torch.training, optimizers, schedulers, amp, model lifecycle)
     registerAiTrainingModules(torchMod);
+
+    // Binary Model Serialization (.rmdl container)
+    defineNativeInTable(&torchMod->globals, "export_model", torchExportModelNative, -1);
+    defineNativeInTable(&torchMod->globals, "save_model", torchExportModelNative, -1);
+    defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, 1);
+    defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, 1);
+    defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);
 }

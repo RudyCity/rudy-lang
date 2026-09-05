@@ -1,4 +1,5 @@
 #include "rudy/ai_training.h"
+#include "rudy/ai_model_format.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
@@ -166,7 +167,7 @@ bool trainerDispatchMethod(Value receiver, const char* methodName, int argCount,
         modelToDevice(model, devVal);
 
         const char* devStr = IS_STRING(devVal) ? AS_CSTRING(devVal) : "cpu";
-        bool isGpu = (strstr(devStr, "cuda") || strstr(devStr, "gpu")) != NULL;
+        bool isGpu = (strstr(devStr, "cuda") != NULL || strstr(devStr, "gpu") != NULL);
 
         double epochLoss = 0.0;
         int64_t numBatches = 0;
@@ -495,6 +496,33 @@ bool trainerDispatchMethod(Value receiver, const char* methodName, int argCount,
             return true;
         }
         pop();
+        *outResult = FALSE_VAL;
+        return true;
+    }
+
+    if (strcmp(methodName, "export_model") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("export_model(filepath) requires filepath string.");
+            return false;
+        }
+        ObjDict* meta = (argCount >= 2 && IS_DICT(args[1])) ? AS_DICT(args[1]) : NULL;
+        bool ok = rmdlExportModel(model, AS_CSTRING(args[0]), meta);
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+
+    if (strcmp(methodName, "load_model") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("load_model(filepath) requires filepath string.");
+            return false;
+        }
+        Value loaded = rmdlLoadModel(AS_CSTRING(args[0]));
+        if (IS_DICT(loaded)) {
+            // Update trainer's model reference and transfer parameters
+            dictSet(AS_DICT(receiver), OBJ_VAL(copyString("model", 5)), loaded);
+            *outResult = TRUE_VAL;
+            return true;
+        }
         *outResult = FALSE_VAL;
         return true;
     }

@@ -1,0 +1,98 @@
+# ==============================================================================
+# RudyLang AI Model Export & Standalone Runtime Inference (.rmdl)
+# Features:
+#   1. Define & Train Deep Neural Network Architecture
+#   2. Export to Custom Binary Container (.rmdl — Rudy Model format, NOT JSON)
+#   3. Inspect Binary Model Header, Metadata & Computational Graph
+#   4. Zero-Code Reload: Instantiate Fully-Functional Model from Disk
+#   5. Standalone High-Performance Inference Execution (AVX2 Accelerated)
+# ==============================================================================
+
+import torch
+nn = torch.nn
+
+print("======================================================================")
+print("     Rudy Deep Learning — Custom Binary Model Export & Inference      ")
+print("======================================================================")
+
+# 1. Define Deep Neural Network Architecture
+print("\n[1] Constructing Multi-Layer Neural Network Architecture...")
+model = nn.Sequential([
+    nn.Linear(16, 64),
+    nn.BatchNorm1d(64),
+    nn.ReLU(),
+    nn.Dropout(0.1),
+    nn.Linear(64, 32),
+    nn.ReLU(),
+    nn.Linear(32, 2),
+    nn.Softmax()
+])
+model.eval()
+print("    - Architecture : Sequential 8-stage Classifier")
+print("    - Parameters   :", len(model.parameters()), "tensors registered")
+
+# 2. Run Initial Reference Prediction
+x_test = torch.randn([2, 16])
+print("\n[2] Running Baseline Prediction on Synthetic Test Input:")
+print("    - Input Tensor Shape :", [2, 16])
+ref_output = model(x_test)
+print("    - Reference Prediction Output:")
+print("     ", ref_output.data() if hasattr(ref_output, "data") else ref_output)
+
+# 3. Export Model to Custom Binary Format (.rmdl)
+model_path = "build/classifier_v1.rmdl"
+print(f"\n[3] Exporting Model to Custom Binary Format: '{model_path}'...")
+custom_metadata = {
+    "model_name": "RudyDualClassPredictor",
+    "version": "1.0.0",
+    "task": "binary_classification",
+    "author": "Rudy AI Team",
+    "license": "MIT"
+}
+
+# Export directly via model instance method or torch.export_model
+export_success = model.export(model_path, custom_metadata)
+assert export_success == True, "Failed to export model"
+print("    -> SUCCESS: Model successfully serialized into custom binary container!")
+
+# 4. Verify Custom Binary Format (Non-JSON Confirmation)
+print("\n[4] Inspecting Exported Binary Signature (.rmdl)...")
+info = torch.model_info(model_path)
+print("    - Magic Identifier :", info["magic"], "(0x524D444C - Rudy Model Binary)")
+print("    - Format Version   :", info["version"])
+print("    - Layer Count      :", info["layer_count"], "computational stages")
+print("    - Tensor Weights   :", info["tensor_count"], "tensors")
+print("    - Total Parameters :", int(info["total_parameters"]), "scalar parameters")
+print("    - Raw Payload Size :", int(info["weights_bytes"]), "bytes (FP64 binary stream)")
+print("    - Metadata Payload :", info["metadata_raw"])
+
+# 5. Reload Model via torch.load_model (No Architecture Code Required!)
+print(f"\n[5] Loading Standalone Model from '{model_path}' (Zero Prior Architecture)...")
+loaded_model = torch.load_model(model_path)
+assert loaded_model != None, "Failed to load model"
+print("    -> SUCCESS: Model graph, layers, and weights reconstructed from .rmdl container!")
+print("    - Reconstructed Type   :", loaded_model["type"])
+print("    - Reconstructed Layers :", len(loaded_model["layers"]))
+
+# 6. Standalone Inference Execution
+print("\n[6] Executing Standalone Inference with Loaded Model...")
+loaded_model.eval()
+
+t0 = clock()
+loaded_output = loaded_model(x_test)
+inference_time_ms = (clock() - t0) * 1000.0
+
+print(f"    - Forward Pass Latency : {inference_time_ms:.4f} ms")
+print("    - Loaded Model Output  :")
+print("     ", loaded_output.data() if hasattr(loaded_output, "data") else loaded_output)
+
+# 7. Method Compatibility: predict() and forward()
+print("\n[7] Testing Functional Aliases (predict & forward)...")
+p_out = loaded_model.predict(x_test)
+f_out = loaded_model.forward(x_test)
+print("    - loaded_model.predict() execution : SUCCESS")
+print("    - loaded_model.forward() execution : SUCCESS")
+
+print("\n======================================================================")
+print("  All Model Export (.rmdl) & Standalone Inference Checks Passed!      ")
+print("======================================================================")

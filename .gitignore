@@ -29,6 +29,7 @@ rudy_test_bundle_input.rdy
 *.rdyc
 *.safetensors
 *.gguf
+*.rmdl
 rudy.lock
 __pycache__/
 *.pyc

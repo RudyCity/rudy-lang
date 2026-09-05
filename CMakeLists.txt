@@ -175,6 +175,7 @@ set(RUDY_CORE_SOURCES
     src/ai_device.c
     src/ai_training.c
     src/ai_trainer.c
+    src/ai_model_format.c
     src/nn_extra.c
     src/psutil.c
     src/react_native.c
@@ -255,6 +256,7 @@ add_executable(rudy_test
     tests/test_suite_diagnostic.c
     tests/test_suite_error_handling.c
     tests/test_suite_ai_training.c
+    tests/test_suite_model_export.c
     tests/test_version_sync.c)
 
 if(WIN32)

@@ -4,6 +4,22 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.108.0] - 2026-09-05
+
+### Added
+- **Custom Binary AI Model Format & Container (`.rmdl`) (`include/rudy/ai_model_format.h`, `src/ai_model_format.c`)**:
+  - Implemented proprietary non-JSON binary format with `RMDL` magic bytes (`0x52 0x4D 0x44 0x4C`), versioning, 64-byte packed header, checksum validation, and `ENDR` trailer signature.
+  - Zero-code standalone reconstruction: full computational graph (layers, dimensions, hyper-parameters, activation functions) and aligned FP64 raw tensor weight buffers are packaged together in a single container.
+  - Model Export APIs: `model.export(filepath, [meta])`, `model.save(filepath)`, `torch.export_model(...)`, `torch.save_model(...)`, and `trainer.export_model(...)`.
+  - Model Import & Inference: `torch.load_model(filepath)` / `torch.import_model(filepath)`, `trainer.load_model(filepath)`, and direct invocation via `model(x)`, `model.forward(x)`, and `model.predict(x)`.
+  - Lightweight Metadata Inspector: `torch.model_info(filepath)` inspects layer structure, parameter counts, and user metadata without loading full weight matrices into memory.
+- **CLI Model Tooling (`src/main.c`, `src/ai_model_format.c`)**:
+  - `rudy model info <file.rmdl>`: Displays formatted ASCII table of model layers, parameter count, and payload size.
+  - `rudy run-model <file.rmdl>`: Loads exported model and executes forward pass with latency profiling.
+- **New Unit Test Suite & Example**:
+  - Added `testModelExportAndInferenceSuite` (suite #189) in `tests/test_suite_model_export.c`.
+  - Added runnable demonstration `examples/89_export_and_run_model.rdy`.
+
 ## [7.107.0] - 2026-09-05
 
 ### Performance
