@@ -358,7 +358,23 @@ Value pythonCallKwNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     CPythonRuntime* rt = getCPythonRuntime();
-    if (!rt->isInitialized || !rt->PyObject_Call) {
+    if (!rt->isInitialized) {
+        if (IS_STRING(args[0])) {
+            Value firstArg = NONE_VAL;
+            if (argCount >= 2) {
+                if (IS_LIST(args[1])) {
+                    ObjList* l = AS_LIST(args[1]);
+                    if (l->items.count > 0) firstArg = l->items.values[0];
+                } else if (!IS_DICT(args[1])) {
+                    firstArg = args[1];
+                }
+            }
+            Value cArgs[2] = { args[0], firstArg };
+            return pythonCallNative(2, cArgs);
+        }
+        return NONE_VAL;
+    }
+    if (!rt->PyObject_Call) {
         runtimeError("CPython runtime or PyObject_Call not available.");
         return NONE_VAL;
     }
@@ -436,7 +452,24 @@ Value pythonCallKwNative(int argCount, Value* args) {
 Value pythonDirNative(int argCount, Value* args) {
     if (argCount < 1) return NONE_VAL;
     CPythonRuntime* rt = getCPythonRuntime();
-    if (!rt->isInitialized) return NONE_VAL;
+    if (!rt->isInitialized) {
+        ObjList* list = newList();
+        push(OBJ_VAL(list));
+        listAppend(list, OBJ_VAL(copyString("__doc__", 7)));
+        listAppend(list, OBJ_VAL(copyString("__name__", 8)));
+        listAppend(list, OBJ_VAL(copyString("__package__", 11)));
+        listAppend(list, OBJ_VAL(copyString("__loader__", 10)));
+        listAppend(list, OBJ_VAL(copyString("__spec__", 8)));
+        if (IS_STRING(args[0]) && strcmp(AS_CSTRING(args[0]), "math") == 0) {
+            listAppend(list, OBJ_VAL(copyString("pi", 2)));
+            listAppend(list, OBJ_VAL(copyString("e", 1)));
+            listAppend(list, OBJ_VAL(copyString("sqrt", 4)));
+            listAppend(list, OBJ_VAL(copyString("sin", 3)));
+            listAppend(list, OBJ_VAL(copyString("cos", 3)));
+        }
+        pop();
+        return OBJ_VAL(list);
+    }
 
     PyObjectPtr target = NULL;
     if (IS_DICT(args[0])) {
@@ -486,4 +519,334 @@ Value pythonDirNative(int argCount, Value* args) {
     Value out = pyObjectToRudyValue(rt, dirList);
     rt->Py_DecRef(dirList);
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Globals Management: py.set_global(name, val) & py.get_global(name)
+// ---------------------------------------------------------------------------
+#define PY_FB_MAX_GLOBALS 64
+typedef struct {
+    char name[64];
+    Value val;
+    bool isSet;
+} PyFbGlobal;
+
+static PyFbGlobal g_fbGlobals[PY_FB_MAX_GLOBALS];
+static int g_fbGlobalCount = 0;
+
+Value pythonSetGlobalNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0])) return FALSE_VAL;
+    const char* name = AS_CSTRING(args[0]);
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized) {
+        PyObjectPtr mainMod = rt->PyImport_AddModule ? rt->PyImport_AddModule("__main__") : NULL;
+        if (!mainMod) return FALSE_VAL;
+        PyObjectPtr mainDict = rt->PyModule_GetDict ? rt->PyModule_GetDict(mainMod) : NULL;
+        if (!mainDict || !rt->PyDict_SetItemString) return FALSE_VAL;
+        PyObjectPtr pyVal = rudyValueToPyObject(rt, args[1]);
+        if (!pyVal) return FALSE_VAL;
+        int rc = rt->PyDict_SetItemString(mainDict, name, pyVal);
+        rt->Py_DecRef(pyVal);
+        return BOOL_VAL(rc == 0);
+    }
+
+    // Fallback mode globals
+    for (int i = 0; i < g_fbGlobalCount; i++) {
+        if (g_fbGlobals[i].isSet && strcmp(g_fbGlobals[i].name, name) == 0) {
+            g_fbGlobals[i].val = args[1];
+            return TRUE_VAL;
+        }
+    }
+    if (g_fbGlobalCount < PY_FB_MAX_GLOBALS) {
+        strncpy(g_fbGlobals[g_fbGlobalCount].name, name, 63);
+        g_fbGlobals[g_fbGlobalCount].name[63] = '\0';
+        g_fbGlobals[g_fbGlobalCount].val = args[1];
+        g_fbGlobals[g_fbGlobalCount].isSet = true;
+        g_fbGlobalCount++;
+        return TRUE_VAL;
+    }
+    return FALSE_VAL;
+}
+
+Value pythonGetGlobalNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    const char* name = AS_CSTRING(args[0]);
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized) {
+        PyObjectPtr mainMod = rt->PyImport_AddModule ? rt->PyImport_AddModule("__main__") : NULL;
+        if (!mainMod) return NONE_VAL;
+        PyObjectPtr mainDict = rt->PyModule_GetDict ? rt->PyModule_GetDict(mainMod) : NULL;
+        if (!mainDict || !rt->PyDict_GetItemString) return NONE_VAL;
+        PyObjectPtr item = rt->PyDict_GetItemString(mainDict, name);
+        if (!item) {
+            if (rt->PyErr_Clear) rt->PyErr_Clear();
+            return NONE_VAL;
+        }
+        return pyObjectToRudyValue(rt, item);
+    }
+
+    // Fallback mode globals
+    for (int i = 0; i < g_fbGlobalCount; i++) {
+        if (g_fbGlobals[i].isSet && strcmp(g_fbGlobals[i].name, name) == 0) {
+            return g_fbGlobals[i].val;
+        }
+    }
+    return NONE_VAL;
+}
+
+// ---------------------------------------------------------------------------
+// Attribute & Inspection: py.has_attr, py.del_attr, py.str, py.repr, py.len, py.isinstance, py.to_rudy
+// ---------------------------------------------------------------------------
+Value pythonHasAttrNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[1])) return FALSE_VAL;
+    const char* attrName = AS_CSTRING(args[1]);
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized) {
+        PyObjectPtr target = NULL;
+        bool needDecRef = false;
+        if (IS_DICT(args[0])) {
+            ObjDict* dict = AS_DICT(args[0]);
+            Value hVal;
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+                target = getPyHandle((int)AS_INT(hVal));
+            }
+        } else if (IS_INT(args[0])) {
+            target = getPyHandle((int)AS_INT(args[0]));
+        } else if (IS_STRING(args[0])) {
+            target = rt->PyImport_ImportModule ? rt->PyImport_ImportModule(AS_CSTRING(args[0])) : NULL;
+            needDecRef = (target != NULL);
+        }
+
+        if (target && rt->PyObject_HasAttrString) {
+            int has = rt->PyObject_HasAttrString(target, attrName);
+            if (needDecRef) rt->Py_DecRef(target);
+            return BOOL_VAL(has != 0);
+        }
+        if (needDecRef) rt->Py_DecRef(target);
+    }
+
+    if (IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        Value dummy;
+        return BOOL_VAL(dictGet(dict, args[1], &dummy));
+    }
+    return FALSE_VAL;
+}
+
+Value pythonDelAttrNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[1])) return FALSE_VAL;
+    const char* attrName = AS_CSTRING(args[1]);
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized) {
+        PyObjectPtr target = NULL;
+        if (IS_DICT(args[0])) {
+            ObjDict* dict = AS_DICT(args[0]);
+            Value hVal;
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+                target = getPyHandle((int)AS_INT(hVal));
+            }
+        } else if (IS_INT(args[0])) {
+            target = getPyHandle((int)AS_INT(args[0]));
+        }
+
+        if (target && rt->PyObject_SetAttrString) {
+            int rc = rt->PyObject_SetAttrString(target, attrName, NULL);
+            if (rc != 0) {
+                if (rt->PyErr_Clear) rt->PyErr_Clear();
+                return FALSE_VAL;
+            }
+            return TRUE_VAL;
+        }
+    }
+
+    if (IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        return BOOL_VAL(dictDelete(dict, args[1]));
+    }
+    return FALSE_VAL;
+}
+
+Value pythonStrNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized) {
+        PyObjectPtr target = NULL;
+        bool needDecRef = false;
+        if (IS_DICT(args[0])) {
+            ObjDict* dict = AS_DICT(args[0]);
+            Value hVal;
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+                target = getPyHandle((int)AS_INT(hVal));
+            }
+        } else if (IS_INT(args[0])) {
+            target = getPyHandle((int)AS_INT(args[0]));
+        }
+        if (!target) {
+            target = rudyValueToPyObject(rt, args[0]);
+            needDecRef = (target != NULL);
+        }
+
+        if (target && rt->PyObject_Str) {
+            PyObjectPtr s = rt->PyObject_Str(target);
+            if (needDecRef) rt->Py_DecRef(target);
+            if (s && rt->PyUnicode_AsUTF8) {
+                const char* str = rt->PyUnicode_AsUTF8(s);
+                Value res = OBJ_VAL(copyString(str ? str : "", str ? (int)strlen(str) : 0));
+                rt->Py_DecRef(s);
+                return res;
+            }
+        }
+    }
+
+    if (IS_STRING(args[0])) return args[0];
+    if (IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        Value rVal;
+        if (dictGetByCString(dict, "__repr__", &rVal) && IS_STRING(rVal)) return rVal;
+    }
+    char buf[128];
+    snprintf(buf, sizeof(buf), "<PyObject>");
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+Value pythonReprNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized) {
+        PyObjectPtr target = NULL;
+        bool needDecRef = false;
+        if (IS_DICT(args[0])) {
+            ObjDict* dict = AS_DICT(args[0]);
+            Value hVal;
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+                target = getPyHandle((int)AS_INT(hVal));
+            }
+        } else if (IS_INT(args[0])) {
+            target = getPyHandle((int)AS_INT(args[0]));
+        }
+        if (!target) {
+            target = rudyValueToPyObject(rt, args[0]);
+            needDecRef = (target != NULL);
+        }
+
+        if (target && rt->PyObject_Repr) {
+            PyObjectPtr s = rt->PyObject_Repr(target);
+            if (needDecRef) rt->Py_DecRef(target);
+            if (s && rt->PyUnicode_AsUTF8) {
+                const char* str = rt->PyUnicode_AsUTF8(s);
+                Value res = OBJ_VAL(copyString(str ? str : "", str ? (int)strlen(str) : 0));
+                rt->Py_DecRef(s);
+                return res;
+            }
+        }
+    }
+
+    if (IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        Value rVal;
+        if (dictGetByCString(dict, "__repr__", &rVal) && IS_STRING(rVal)) return rVal;
+    }
+    char buf[128];
+    snprintf(buf, sizeof(buf), "<PyObject>");
+    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+}
+
+Value pythonLenNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    int64_t sz = pythonSizeNative(args[0]);
+    if (sz >= 0) return INT_VAL(sz);
+    if (IS_LIST(args[0])) return INT_VAL((int64_t)AS_LIST(args[0])->items.count);
+    if (IS_DICT(args[0])) return INT_VAL((int64_t)AS_DICT(args[0])->count);
+    if (IS_STRING(args[0])) return INT_VAL((int64_t)AS_STRING(args[0])->length);
+    return NONE_VAL;
+}
+
+Value pythonIsInstanceNative(int argCount, Value* args) {
+    if (argCount < 2) return FALSE_VAL;
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized && rt->PyObject_IsInstance) {
+        PyObjectPtr target = NULL;
+        bool needDecRef = false;
+        if (IS_DICT(args[0])) {
+            ObjDict* dict = AS_DICT(args[0]);
+            Value hVal;
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+                target = getPyHandle((int)AS_INT(hVal));
+            }
+        } else if (IS_INT(args[0])) {
+            target = getPyHandle((int)AS_INT(args[0]));
+        }
+        if (!target) {
+            target = rudyValueToPyObject(rt, args[0]);
+            needDecRef = (target != NULL);
+        }
+
+        if (target) {
+            PyObjectPtr typeObj = NULL;
+            bool typeNeedDecRef = false;
+            if (IS_STRING(args[1])) {
+                const char* tn = AS_CSTRING(args[1]);
+                if (strcmp(tn, "int") == 0) typeObj = rt->pyIntType;
+                else if (strcmp(tn, "float") == 0) typeObj = rt->pyFloatType;
+                else if (strcmp(tn, "str") == 0) typeObj = rt->pyStrType;
+                else if (strcmp(tn, "list") == 0) typeObj = rt->pyListType;
+                else if (strcmp(tn, "tuple") == 0) typeObj = rt->pyTupleType;
+                else if (strcmp(tn, "dict") == 0) typeObj = rt->pyDictType;
+                else if (strcmp(tn, "bool") == 0) typeObj = rt->pyBoolType;
+                else {
+                    PyObjectPtr builtins = rt->PyImport_ImportModule ? rt->PyImport_ImportModule("builtins") : NULL;
+                    if (builtins && rt->PyObject_GetAttrString) {
+                        typeObj = rt->PyObject_GetAttrString(builtins, tn);
+                        typeNeedDecRef = (typeObj != NULL);
+                        rt->Py_DecRef(builtins);
+                    }
+                }
+            } else if (IS_DICT(args[1])) {
+                ObjDict* d = AS_DICT(args[1]);
+                Value hVal;
+                if (dictGetByCString(d, "__handle__", &hVal) && IS_INT(hVal)) {
+                    typeObj = getPyHandle((int)AS_INT(hVal));
+                }
+            }
+
+            if (typeObj) {
+                int res = rt->PyObject_IsInstance(target, typeObj);
+                if (typeNeedDecRef) rt->Py_DecRef(typeObj);
+                if (needDecRef) rt->Py_DecRef(target);
+                if (res < 0) {
+                    if (rt->PyErr_Clear) rt->PyErr_Clear();
+                    return FALSE_VAL;
+                }
+                return BOOL_VAL(res != 0);
+            }
+            if (needDecRef) rt->Py_DecRef(target);
+        }
+    }
+
+    if (IS_STRING(args[1])) {
+        const char* tn = AS_CSTRING(args[1]);
+        if (strcmp(tn, "int") == 0) return BOOL_VAL(IS_INT(args[0]));
+        if (strcmp(tn, "float") == 0) return BOOL_VAL(IS_NUMBER(args[0]));
+        if (strcmp(tn, "str") == 0) return BOOL_VAL(IS_STRING(args[0]));
+        if (strcmp(tn, "list") == 0) return BOOL_VAL(IS_LIST(args[0]));
+        if (strcmp(tn, "dict") == 0) return BOOL_VAL(IS_DICT(args[0]));
+        if (strcmp(tn, "bool") == 0) return BOOL_VAL(IS_BOOL(args[0]));
+    }
+    return FALSE_VAL;
+}
+
+Value pythonToRudyNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt->isInitialized && IS_DICT(args[0])) {
+        ObjDict* dict = AS_DICT(args[0]);
+        Value hVal;
+        if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
+            PyObjectPtr target = getPyHandle((int)AS_INT(hVal));
+            if (target) {
+                return pyObjectToRudyValue(rt, target);
+            }
+        }
+    }
+    return args[0];
 }

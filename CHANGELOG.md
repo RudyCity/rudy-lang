@@ -4,6 +4,24 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.111.0] - 2026-09-05
+
+### Added
+- **Full Python Interop Suite (`py` / `python`) (`src/python_bridge_ops.c`, `include/rudy/python_bridge.h`, `src/builtin_polyglot.c`)**:
+  - `py.set_global(name, val)` & `py.get_global(name)`: Read and write variables directly in Python's `__main__` namespace with fallback symbol storage.
+  - `py.has_attr(obj, attr)` / `py.hasattr(obj, attr)`: Query whether a Python object or module possesses a given attribute.
+  - `py.del_attr(obj, attr)` / `py.delattr(obj, attr)`: Delete attributes from Python objects and dictionaries.
+  - `py.str(obj)` & `py.repr(obj)`: Native Python string and repr conversions with proper quotes and string formatting.
+  - `py.len(obj)`: Query length/size of Python collections, lists, tuples, dicts, or handles.
+  - `py.is_instance(obj, type)` / `py.isinstance(obj, type)`: Check if a Python object matches standard types (`int`, `float`, `str`, `list`, `dict`, `tuple`, `bool`).
+  - `py.to_rudy(obj)`: Convert Python handles into pure native Rudy values.
+  - Fallback support for `py.call_kw()` and `py.dir()` in environments without CPython.
+
+### Fixed
+- **VM Native Dispatch Unhandled Exception Guard (`src/vm.c`, `src/vm_call.c`)**:
+  - Guarded `OP_CALL_0`, `OP_CALL_1`, `OP_CALL_2`, `OP_CALL_3`, and `callValue` against stack underflow and negative frame index access when a native function raises an unhandled exception (`vm.frameCount == 0`).
+  - Returns `INTERPRET_RUNTIME_ERROR` immediately, terminating VM execution cleanly without SIGSEGV/access violations.
+
 ## [7.110.1] - 2026-09-05
 
 ### Fixed

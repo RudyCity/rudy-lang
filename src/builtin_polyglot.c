@@ -55,6 +55,18 @@ void registerBuiltinPolyglot(void) {
         REG_NAT(pyMod, "gc_collect", pythonGcCollectNative, 0);
         REG_NAT(pyMod, "call_kw", pythonCallKwNative, -1);
         REG_NAT(pyMod, "dir", pythonDirNative, 1);
+        REG_NAT(pyMod, "has_attr", pythonHasAttrNative, 2);
+        REG_NAT(pyMod, "hasattr", pythonHasAttrNative, 2);
+        REG_NAT(pyMod, "del_attr", pythonDelAttrNative, 2);
+        REG_NAT(pyMod, "delattr", pythonDelAttrNative, 2);
+        REG_NAT(pyMod, "str", pythonStrNative, 1);
+        REG_NAT(pyMod, "repr", pythonReprNative, 1);
+        REG_NAT(pyMod, "len", pythonLenNative, 1);
+        REG_NAT(pyMod, "is_instance", pythonIsInstanceNative, 2);
+        REG_NAT(pyMod, "isinstance", pythonIsInstanceNative, 2);
+        REG_NAT(pyMod, "to_rudy", pythonToRudyNative, 1);
+        REG_NAT(pyMod, "set_global", pythonSetGlobalNative, 2);
+        REG_NAT(pyMod, "get_global", pythonGetGlobalNative, 1);
     }
 
     ObjModule* rustMod = getOrCreateModule("rust");

@@ -400,7 +400,9 @@ InterpretResult run(void) {
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 0 || nat->arity == -1) {
-                            vm.stackTop[-1] = nat->function(0, vm.stackTop);
+                            Value res = nat->function(0, vm.stackTop);
+                            if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            vm.stackTop[-1] = res;
                             break;
                         }
                     }
@@ -423,7 +425,9 @@ InterpretResult run(void) {
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 1 || nat->arity == -1) {
-                            vm.stackTop[-2] = nat->function(1, vm.stackTop - 1);
+                            Value res = nat->function(1, vm.stackTop - 1);
+                            if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            vm.stackTop[-2] = res;
                             vm.stackTop--;
                             break;
                         }
@@ -447,7 +451,9 @@ InterpretResult run(void) {
                     } else if (type == OBJ_NATIVE) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 2 || nat->arity == -1) {
-                            vm.stackTop[-3] = nat->function(2, vm.stackTop - 2);
+                            Value res = nat->function(2, vm.stackTop - 2);
+                            if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            vm.stackTop[-3] = res;
                             vm.stackTop -= 2;
                             break;
                         }
@@ -472,7 +478,10 @@ InterpretResult run(void) {
                         ObjNative* nat = AS_NATIVE(callee);
                         if (nat->arity == 3 || nat->arity == -1) {
                             Value res = nat->function(3, vm.stackTop - 3);
-                            vm.stackTop[-4] = res; vm.stackTop -= 3; break;
+                            if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            vm.stackTop[-4] = res;
+                            vm.stackTop -= 3;
+                            break;
                         }
                     }
                 }

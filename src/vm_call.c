@@ -175,6 +175,7 @@ bool callValue(Value callee, int argCount) {
                     return false;
                 }
                 Value result = native->function(argCount, vm.stackTop - argCount);
+                if (vm.frameCount == 0) return false;
                 vm.stackTop -= argCount + 1;
                 push(result);
                 return true;

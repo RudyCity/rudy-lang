@@ -111,6 +111,7 @@ static bool bindAllSymbols(CPythonRuntime* rt) {
     BIND_OPT(Py_GetVersion);
     BIND_OPT(PyCallable_Check);
     BIND_OPT(PyObject_Str);
+    BIND_OPT(PyObject_Repr);
     BIND_OPT(PyObject_IsInstance);
     BIND_OPT(PyObject_HasAttrString);
     BIND_OPT(PyObject_Call);
@@ -743,13 +744,10 @@ Value pythonCallNative(int argCount, Value* args) {
     } else if (IS_DICT(args[0])) {
         ObjDict* dict = AS_DICT(args[0]);
         Value hVal;
-        ObjString* hk = copyString("__handle__", 10);
-        push(OBJ_VAL(hk));
-        if (dictGet(dict, OBJ_VAL(hk), &hVal) && IS_INT(hVal)) {
+        if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
             target = getPyHandle((int)AS_INT(hVal));
             if (target && rt->Py_IncRef) rt->Py_IncRef(target);
         }
-        pop();
     } else if (IS_INT(args[0])) {
         target = getPyHandle((int)AS_INT(args[0]));
         if (target && rt->Py_IncRef) rt->Py_IncRef(target);
@@ -798,12 +796,9 @@ Value pythonCallMethodNative(int argCount, Value* args) {
     if (IS_DICT(args[0])) {
         ObjDict* dict = AS_DICT(args[0]);
         Value hVal;
-        ObjString* hk = copyString("__handle__", 10);
-        push(OBJ_VAL(hk));
-        if (dictGet(dict, OBJ_VAL(hk), &hVal) && IS_INT(hVal)) {
+        if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
             targetObj = getPyHandle((int)AS_INT(hVal));
         }
-        pop();
     } else if (IS_INT(args[0])) {
         targetObj = getPyHandle((int)AS_INT(args[0]));
     }
@@ -854,12 +849,9 @@ Value pythonGetAttrNative(int argCount, Value* args) {
         if (IS_DICT(args[0])) {
             ObjDict* dict = AS_DICT(args[0]);
             Value hVal;
-            ObjString* hk = copyString("__handle__", 10);
-            push(OBJ_VAL(hk));
-            if (dictGet(dict, OBJ_VAL(hk), &hVal) && IS_INT(hVal)) {
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
                 targetObj = getPyHandle((int)AS_INT(hVal));
             }
-            pop();
         } else if (IS_INT(args[0])) {
             targetObj = getPyHandle((int)AS_INT(args[0]));
         }
@@ -895,12 +887,9 @@ Value pythonSetAttrNative(int argCount, Value* args) {
         if (IS_DICT(args[0])) {
             ObjDict* dict = AS_DICT(args[0]);
             Value hVal;
-            ObjString* hk = copyString("__handle__", 10);
-            push(OBJ_VAL(hk));
-            if (dictGet(dict, OBJ_VAL(hk), &hVal) && IS_INT(hVal)) {
+            if (dictGetByCString(dict, "__handle__", &hVal) && IS_INT(hVal)) {
                 targetObj = getPyHandle((int)AS_INT(hVal));
             }
-            pop();
         } else if (IS_INT(args[0])) {
             targetObj = getPyHandle((int)AS_INT(args[0]));
         }
