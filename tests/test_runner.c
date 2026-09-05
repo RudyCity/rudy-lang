@@ -212,6 +212,7 @@ static const TestCase testCases[] = {
     {"testModernErrorHandlingSuite", testModernErrorHandlingSuite},
     {"testAiTrainingAndHardwareSuite", testAiTrainingAndHardwareSuite},
     {"testModelExportAndInferenceSuite", testModelExportAndInferenceSuite},
+    {"testAdvancedAiArchitecturesSuite", testAdvancedAiArchitecturesSuite},
     {"testVersionSync", testVersionSync},
 };
 

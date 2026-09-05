@@ -1,5 +1,6 @@
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
+#include "rudy/ai_advanced_arch.h"
 #include "rudy/ai_training.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
@@ -647,6 +648,11 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     Value extraResult;
     if (nnForwardExtra(typeName, dict, argCount, args, &extraResult)) {
         return extraResult;
+    }
+
+    Value advResult;
+    if (nnForwardAdvancedArch(typeName, dict, argCount, args, &advResult)) {
+        return advResult;
     }
 
     return args[0];

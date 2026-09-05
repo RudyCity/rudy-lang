@@ -2,6 +2,7 @@
 #include "rudy/ai_device.h"
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_advanced_arch.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -622,6 +623,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "no_grad", torchNoGradNative, 0);
     defineNativeInTable(&torchMod->globals, "save", torchSaveNative, 2);
     defineNativeInTable(&torchMod->globals, "load", torchLoadNative, 1);
+    defineNativeInTable(&torchMod->globals, "apply_rotary_emb", torchApplyRotaryEmbNative, -1);
+    defineNativeInTable(&torchMod->globals, "mrl_slice", torchMrlSliceNative, 2);
 
     // Submodules: torch.cuda
     ObjModule* cudaMod = getOrCreateModule("torch.cuda");
@@ -665,6 +668,17 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "AvgPool2d", nnAvgPool2dNative, -1);
     defineNativeInTable(&nnMod->globals, "LoRALinear", nnLoRALinearNative, -1);
     defineNativeInTable(&nnMod->globals, "BitLinear", nnBitLinearNative, -1);
+    defineNativeInTable(&nnMod->globals, "MLA", nnMLANative, -1);
+    defineNativeInTable(&nnMod->globals, "MoE", nnMoENative, -1);
+    defineNativeInTable(&nnMod->globals, "RoPE", nnRoPENative, -1);
+    defineNativeInTable(&nnMod->globals, "KDA", nnKDANative, -1);
+    defineNativeInTable(&nnMod->globals, "MatryoshkaEmbedding", nnMatryoshkaEmbeddingNative, -1);
+    defineNativeInTable(&nnMod->globals, "TTTLinear", nnTTTLinearNative, -1);
+    defineNativeInTable(&nnMod->globals, "TTTSequence", nnTTTSequenceNative, -1);
+    defineNativeInTable(&nnMod->globals, "VICRegLoss", nnVICRegLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "GRPOLoss", nnGRPOLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "LatentAnomalyDetector", nnLatentAnomalyDetectorNative, -1);
+    defineNativeInTable(&nnMod->globals, "LatentWorldModel", nnLatentWorldModelNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
     tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
 
@@ -680,6 +694,10 @@ void registerTorchModule(void) {
     defineNativeInTable(&functionalMod->globals, "cross_entropy", nnCrossEntropyLossNative, 2);
     defineNativeInTable(&functionalMod->globals, "bce_loss", nnBCELossNative, 2);
     defineNativeInTable(&functionalMod->globals, "l1_loss", nnL1LossNative, 2);
+    defineNativeInTable(&functionalMod->globals, "apply_rotary_emb", torchApplyRotaryEmbNative, -1);
+    defineNativeInTable(&functionalMod->globals, "mrl_slice", torchMrlSliceNative, 2);
+    defineNativeInTable(&functionalMod->globals, "vicreg_loss", nnVICRegLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "grpo_loss", nnGRPOLossNative, -1);
     tableSet(&nnMod->globals, copyString("functional", 10), OBJ_VAL(functionalMod));
     tableSet(&torchMod->globals, copyString("F", 1), OBJ_VAL(functionalMod));
 

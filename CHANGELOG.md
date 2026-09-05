@@ -4,6 +4,23 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.115.0] - 2026-09-05
+
+### Added
+- **Adoption of Breakthrough AI Architectures from RINA (`a sibling project folder`) and Adinda (`data`) (`include/rudy/ai_advanced_arch.h`, `src/ai_advanced_arch.c`)**:
+  - **Multi-Head Latent Attention (`nn.MLA`)**: DeepSeek-V2/V3 style low-rank KV compression attention layer, compressing keys and values into low-dimensional latent space ($c_{kv}$) to reduce memory bandwidth by 4x.
+  - **Mixture of Experts (`nn.MoE`)**: Top-K sparse routing with learned gating weights and load balancing across expert feed-forward sub-networks.
+  - **Rotary Position Embedding (`nn.RoPE` & `torch.apply_rotary_emb`)**: Native complex-valued rotary positional embeddings with geometric base frequencies for relative position encoding.
+  - **K3 Delta Attention (`nn.KDA`)**: Recurrent linear attention mechanism combining linear projection with fast-weights delta update rule ($q \odot (\beta \odot (v - k))$).
+  - **Matryoshka Representation Learning (`nn.MatryoshkaEmbedding` & `torch.mrl_slice`)**: Multi-resolution nested representation learning enabling adaptive dimension reduction (64d, 32d, 16d, 8d) with $L_2$ renormalization for elastic vector search.
+  - **Test-Time Training (`nn.TTTLinear` & `nn.TTTSequence`)**: Online streaming fast-weights adaptation with normalized LMS token-wise update rule ($O(1)$ constant inference memory).
+  - **JEPA VICReg Loss (`nn.VICRegLoss`)**: Joint-Embedding Predictive Architecture loss with Variance, Invariance (MSE), and Covariance regularization terms.
+  - **Group Relative Policy Optimization (`nn.GRPOLoss`)**: DeepSeek-R1 critic-free RL loss normalizing rewards across sampled group outputs for reasoning models.
+  - **Latent Anomaly Detector (`nn.LatentAnomalyDetector`)**: Streaming online moving Z-score residual anomaly and regime detector using Welford's algorithm.
+  - **Latent World Model (`nn.LatentWorldModel`)**: Action-conditioned state transition dynamics model predicting residual future latent trajectories ($s_{t+1} = s_t + \Delta(s_t, a_t)$).
+- **Composite Execution & Verification (`tests/test_suite_advanced_ai_arch.c`, `examples/90_advanced_ai_architectures.rdy`)**:
+  - Added test suite #191 validating all 10 architectures and end-to-end composite integration.
+
 ## [7.114.0] - 2026-09-05
 
 ### Added

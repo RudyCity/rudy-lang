@@ -150,7 +150,13 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 strcmp(typeStr, "RMSNorm") == 0 || strcmp(typeStr, "MultiheadAttention") == 0 ||
                 strcmp(typeStr, "Conv2d") == 0 || strcmp(typeStr, "MaxPool2d") == 0 ||
                 strcmp(typeStr, "AvgPool2d") == 0 || strcmp(typeStr, "LoRALinear") == 0 ||
-                strcmp(typeStr, "BitLinear") == 0 || strcmp(typeStr, "Module") == 0) {
+                strcmp(typeStr, "BitLinear") == 0 || strcmp(typeStr, "Module") == 0 ||
+                strcmp(typeStr, "MLA") == 0 || strcmp(typeStr, "MoE") == 0 ||
+                strcmp(typeStr, "RoPE") == 0 || strcmp(typeStr, "KDA") == 0 ||
+                strcmp(typeStr, "MatryoshkaEmbedding") == 0 || strcmp(typeStr, "TTTLinear") == 0 ||
+                strcmp(typeStr, "TTTSequence") == 0 || strcmp(typeStr, "VICRegLoss") == 0 ||
+                strcmp(typeStr, "GRPOLoss") == 0 || strcmp(typeStr, "LatentAnomalyDetector") == 0 ||
+                strcmp(typeStr, "LatentWorldModel") == 0) {
                 if (strcmp(methodName, "forward") == 0) {
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;
