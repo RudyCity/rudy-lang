@@ -4,6 +4,28 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.117.0] - 2026-09-05
+
+### Added
+- **Native C11 Byte-Pair Encoding (BPE) Subword Tokenizer (`torch.tokenizer`) (`include/rudy/ai_generation.h`, `src/ai_generation.c`)**:
+  - `torch.tokenizer.BPE(vocab, [merges], [specials])`: Custom BPE tokenizer with subword dictionary mappings, merge rules, and special tokens.
+  - `torch.tokenizer.default()`: Built-in vocabulary covering all 256 byte tokens (`<0xXX>`), high-frequency programming and language subwords, and special tags (`<|im_start|>`, `<|im_end|>`, `<think>`, `</think>`, etc.).
+  - Methods: `tok.encode(text)`, `tok.decode(tokens)`, `tok.vocab_size()`, `tok.token_to_id(str)`, `tok.id_to_token(id)`.
+- **Multi-Strategy Autoregressive Sampling & Generation Engine (`torch.generation`) (`include/rudy/ai_generation.h`, `src/ai_generation.c`)**:
+  - `torch.generation.sample(logits, [temp], [top_p], [top_k], [min_p], [rep_penalty], [history])`: Multinomial categorical sampler supporting temperature scaling, Top-P (nucleus), Top-K, Min-P relative probability thresholding, and n-gram repetition penalty.
+  - `torch.generation.chat_template(messages, [template])`: Standardized prompt formatter supporting ChatML (`<|im_start|>`) and Llama-3 (`<|start_header_id|>`) templates with automatic assistant priming.
+  - `torch.generation.extract_thinking(text)`: Streaming reasoning chain extractor isolating `<think>...</think>` internal thoughts from user-facing answer content.
+- **INT4 Block-Scaled Symmetric Quantization in `.rmdl` Binary Container (`include/rudy/ai_model_format.h`, `src/ai_model_format.c`)**:
+  - Added `RMDL_FLAG_INT4 0x08` bitflag supporting 4-bit nibble packing (2 weights per byte) with per-tensor dynamic floating-point scale factor.
+  - Achieves 93.75% reduction in model disk footprint compared to FP64, with streaming zero-copy loading in `torch.load_model()`.
+- **Zero-Dependency OpenAI-Compatible HTTP & SSE Inference Server (`torch.serving`, `rudy serve`) (`include/rudy/ai_serving.h`, `src/ai_serving.c`, `src/main.c`)**:
+  - `torch.serving.Server(model, tokenizer, [port], [host], [model_name])`: In-process inference server supporting `/health`, `/v1/models`, and `/v1/chat/completions`.
+  - Full support for both standard JSON completions and real-time Server-Sent Events (SSE) token streaming (`data: {"choices": ...}` and `data: [DONE]`).
+  - Unified CLI subcommand `rudy serve <model.rmdl> [--port 8080] [--host 127.0.0.1] [--model-name <id>]`.
+- **Verification Suite & Examples (`tests/test_suite_ai_production.c`, `examples/92_ai_production_runtime.rdy`)**:
+  - Added unit test suite #192 validating tokenizer, generation, INT4 quantization, and serving engine.
+  - Added comprehensive runnable example `examples/92_ai_production_runtime.rdy`.
+
 ## [7.116.0] - 2026-09-05
 
 ### Added

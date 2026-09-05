@@ -22,6 +22,7 @@
 #include "rudy/diagnostic.h"
 #include "rudy/test_framework.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_serving.h"
 #include <signal.h>
 
 static void rudyCrashSignalHandler(int sig) {
@@ -800,6 +801,12 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "run-model") == 0 || strcmp(argv[1], "model") == 0)) {
         int r = handleModelCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "serve") == 0) {
+        int r = handleServeCommand(argc - 2, (const char**)(argv + 2));
         freeVM();
         return r;
     }

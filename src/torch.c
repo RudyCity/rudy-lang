@@ -4,6 +4,8 @@
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_advanced_arch.h"
 #include "rudy/ai_frontier_arch.h"
+#include "rudy/ai_generation.h"
+#include "rudy/ai_serving.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -766,4 +768,10 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);
+
+    // AI Generation & Tokenization Engine (torch.tokenizer, torch.generation)
+    registerAiGenerationModules(torchMod);
+
+    // AI Serving & OpenAI-Compatible Streaming (torch.serving)
+    registerAiServingModules(torchMod);
 }

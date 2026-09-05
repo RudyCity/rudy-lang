@@ -179,6 +179,8 @@ set(RUDY_CORE_SOURCES
     src/nn_extra.c
     src/ai_advanced_arch.c
     src/ai_frontier_arch.c
+    src/ai_generation.c
+    src/ai_serving.c
     src/psutil.c
     src/react_native.c
     src/http_server.c
@@ -261,6 +263,7 @@ add_executable(rudy_test
     tests/test_suite_model_export.c
     tests/test_suite_advanced_ai_arch.c
     tests/test_suite_frontier_ai_arch.c
+    tests/test_suite_ai_production.c
     tests/test_version_sync.c)
 
 if(WIN32)

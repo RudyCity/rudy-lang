@@ -5,6 +5,8 @@
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_frontier_arch.h"
+#include "rudy/ai_generation.h"
+#include "rudy/ai_serving.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
 #include "rudy/web_handlers.h"
@@ -856,8 +858,15 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 return true;
             }
         }
-    }
 
+        if (tokenizerDispatchMethod(receiver, methodName, argCount, args, outResult)) {
+            return true;
+        }
+
+        if (servingDispatchMethod(receiver, methodName, argCount, args, outResult)) {
+            return true;
+        }
+    }
 
     return false;
 }

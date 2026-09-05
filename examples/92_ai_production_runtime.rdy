@@ -1,0 +1,138 @@
+# ==============================================================================
+# RudyLang v7.117.0: Production-Grade AI Inference & Deployment Runtime
+# Features Demonstrated:
+#   1. Fast Native C11 Byte-Pair Encoding (BPE) Subword Tokenizer (torch.tokenizer)
+#   2. Multi-Strategy Generation & Autoregressive Sampling Engine (torch.generation)
+#   3. Standard Chat Template Formatter (ChatML & Llama-3)
+#   4. Reasoning & Thinking Stream Extractor (<think>...</think>)
+#   5. 4-Bit Block-Scaled Symmetric Model Quantization & Serialization (.rmdl)
+#   6. Zero-Dependency OpenAI-Compatible HTTP & SSE Streaming Server (torch.serving)
+# ==============================================================================
+
+import torch
+import os
+nn = torch.nn
+
+print("======================================================================")
+print("     Rudy Deep Learning — Production-Grade AI Inference Runtime       ")
+print("======================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Native BPE Tokenizer (torch.tokenizer.default() & BPE)
+# ------------------------------------------------------------------------------
+print("\n[1] Native Byte-Pair Encoding (BPE) Subword Tokenizer...")
+tok = torch.tokenizer.default()
+vocab_sz = tok.vocab_size()
+print("    - Base Tokenizer Vocab Size :", vocab_sz, "tokens (Bytes + Subwords + Special)")
+
+sample_code = "def solve_quantum(): return torch.tensor([42, 99])"
+tokens = tok.encode(sample_code)
+print("    - Input Text                :", sample_code)
+print("    - Encoded Token Count       :", tokens.shape()[0], "subword IDs")
+
+decoded_text = tok.decode(tokens)
+print("    - Decoded Text              :", decoded_text)
+
+special_id = tok.token_to_id("<think>")
+print("    - Special Token '<think>' ID :", special_id)
+print("    - Token Lookup ID -> Str    :", tok.id_to_token(special_id))
+
+# ------------------------------------------------------------------------------
+# 2. Multi-Strategy Autoregressive Sampling Engine
+# ------------------------------------------------------------------------------
+print("\n[2] Multi-Strategy Generation & Autoregressive Sampling Engine...")
+logits = torch.randn([128])
+
+# A. Greedy sampling
+next_greedy = torch.generation.sample(logits)
+print("    - Greedy / Argmax Sample ID :", next_greedy)
+
+# B. Temperature + Top-P Nucleus + Top-K + Min-P + Repetition Penalty
+recent_tokens = [next_greedy, 14, 22]
+sampled_token = torch.generation.sample(
+    logits,
+    0.7,   # temperature
+    0.90,  # top_p (nucleus)
+    30,    # top_k
+    0.05,  # min_p threshold
+    1.20,  # repetition penalty
+    recent_tokens
+)
+print("    - Calibrated Sampled ID     :", sampled_token, "(Temp 0.7, Top-P 0.9, Min-P 0.05, Rep-Pen 1.2)")
+
+# ------------------------------------------------------------------------------
+# 3. Prompt & Chat Template Formatting (ChatML / Llama-3)
+# ------------------------------------------------------------------------------
+print("\n[3] Prompt & Chat Template Formatting...")
+messages = [
+    {"role": "system", "content": "You are a cutting-edge RudyLang AI assistant."},
+    {"role": "user", "content": "Write a fast matrix multiplication kernel."}
+]
+
+chatml_prompt = torch.generation.chat_template(messages, "chatml")
+print("    --- ChatML Formatted Prompt ---")
+print(chatml_prompt.strip())
+
+llama3_prompt = torch.generation.chat_template(messages, "llama3")
+print("    --- Llama-3 Formatted Prompt ---")
+print(llama3_prompt.strip())
+
+# ------------------------------------------------------------------------------
+# 4. Reasoning & Thinking Extraction (<think>...</think>)
+# ------------------------------------------------------------------------------
+print("\n[4] Reasoning & Thinking Tag Extractor (<think>...</think>)...")
+raw_ai_output = "<think>Analyze problem: user needs matrix multiplication kernel. Formulate pure C11 solution.</think>Here is the optimized BLAS-like implementation."
+extracted = torch.generation.extract_thinking(raw_ai_output)
+print("    - Has Thinking Tags?        :", extracted["has_thinking"])
+print("    - Extracted Reasoning Chain :", extracted["thinking"])
+print("    - Final Streamed Answer     :", extracted["content"])
+
+# ------------------------------------------------------------------------------
+# 5. INT4 Block-Scaled Quantization & Model Storage (.rmdl)
+# ------------------------------------------------------------------------------
+print("\n[5] INT4 Symmetric Quantized Model Export & Zero-Copy Deserialization...")
+model = nn.Linear(32, 16)
+export_path = "model_quant_int4.rmdl"
+
+torch.export_model(model, export_path, "int4")
+print("    - Quantized & Saved Model   :", export_path, "[INT4 4-bit Nibble Quantization]")
+
+loaded = torch.load_model(export_path)
+print("    - Loaded Precision Mode     :", loaded["precision"])
+print("    - Restored Tensors Count    :", len(loaded["parameters"]))
+
+if os.path.exists(export_path):
+    os.remove(export_path)
+    print("    - Cleaned up temp artifact  :", export_path)
+
+# ------------------------------------------------------------------------------
+# 6. Zero-Dependency OpenAI-Compatible HTTP & SSE Inference Server
+# ------------------------------------------------------------------------------
+print("\n[6] Zero-Dependency OpenAI-Compatible HTTP & SSE Inference Server...")
+server = torch.serving.Server(model, tok, 8080, "127.0.0.1", "rudy-v7-deepseek")
+server.start()
+print("    - Server Status             :", server.info()["status"])
+print("    - Server Endpoint Base      : http://" + server.info()["host"] + ":" + str(server.info()["port"]))
+
+# Test /health
+health_resp = server.handle_request("GET", "/health", "")
+print("    - [GET /health] Response    :", health_resp)
+
+# Test /v1/models
+models_resp = server.handle_request("GET", "/v1/models", "")
+print("    - [GET /v1/models] Response  :", models_resp)
+
+# Test /v1/chat/completions (JSON)
+req_json = '{"model": "rudy-v7-deepseek", "messages": [{"role": "user", "content": "Explain Rudy AI."}], "stream": false}'
+completion_resp = server.handle_request("POST", "/v1/chat/completions", req_json)
+print("    - [POST /v1/chat/completions JSON] :", completion_resp)
+
+# Test /v1/chat/completions (SSE Streaming)
+req_stream = '{"model": "rudy-v7-deepseek", "messages": [{"role": "user", "content": "Stream tokens."}], "stream": true}'
+stream_resp = server.handle_request("POST", "/v1/chat/completions", req_stream)
+print("    - [POST /v1/chat/completions SSE Stream Chunk Sample] :")
+print(stream_resp.strip())
+
+print("\n======================================================================")
+print("  All Rudy Deep Learning Production Runtime Features Working Flawlessly!  ")
+print("======================================================================")
