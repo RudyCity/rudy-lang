@@ -285,14 +285,10 @@ double gpuReduction(GpuReductionOp op, const double* a, int64_t count) {
             return simdVectorSum(a, (size_t)count) / (double)count;
         }
         case GPU_RED_MAX: {
-            double m = a[0];
-            for (int64_t i = 1; i < count; i++) if (a[i] > m) m = a[i];
-            return m;
+            return simdVectorMax(a, (size_t)count);
         }
         case GPU_RED_MIN: {
-            double m = a[0];
-            for (int64_t i = 1; i < count; i++) if (a[i] < m) m = a[i];
-            return m;
+            return simdVectorMin(a, (size_t)count);
         }
     }
     return 0.0;

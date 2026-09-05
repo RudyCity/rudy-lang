@@ -249,3 +249,93 @@ void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, siz
         }
     }
 }
+
+double simdVectorMax(const double* a, size_t n) {
+    if (n == 0) return 0.0;
+    size_t i = 0;
+    double maxVal = a[0];
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    if (n >= 4) {
+        __m256d vmax0 = _mm256_loadu_pd(&a[0]);
+        __m256d vmax1 = vmax0;
+        i = 4;
+        for (; i + 8 <= n; i += 8) {
+            __m256d va0 = _mm256_loadu_pd(&a[i]);
+            __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+            vmax0 = _mm256_max_pd(vmax0, va0);
+            vmax1 = _mm256_max_pd(vmax1, va1);
+        }
+        vmax0 = _mm256_max_pd(vmax0, vmax1);
+        for (; i + 4 <= n; i += 4) {
+            __m256d va = _mm256_loadu_pd(&a[i]);
+            vmax0 = _mm256_max_pd(vmax0, va);
+        }
+        double acc[4];
+        _mm256_storeu_pd(acc, vmax0);
+        maxVal = acc[0];
+        if (acc[1] > maxVal) maxVal = acc[1];
+        if (acc[2] > maxVal) maxVal = acc[2];
+        if (acc[3] > maxVal) maxVal = acc[3];
+    }
+#endif
+    for (; i < n; i++) {
+        if (a[i] > maxVal) maxVal = a[i];
+    }
+    return maxVal;
+}
+
+double simdVectorMin(const double* a, size_t n) {
+    if (n == 0) return 0.0;
+    size_t i = 0;
+    double minVal = a[0];
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    if (n >= 4) {
+        __m256d vmin0 = _mm256_loadu_pd(&a[0]);
+        __m256d vmin1 = vmin0;
+        i = 4;
+        for (; i + 8 <= n; i += 8) {
+            __m256d va0 = _mm256_loadu_pd(&a[i]);
+            __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+            vmin0 = _mm256_min_pd(vmin0, va0);
+            vmin1 = _mm256_min_pd(vmin1, va1);
+        }
+        vmin0 = _mm256_min_pd(vmin0, vmin1);
+        for (; i + 4 <= n; i += 4) {
+            __m256d va = _mm256_loadu_pd(&a[i]);
+            vmin0 = _mm256_min_pd(vmin0, va);
+        }
+        double acc[4];
+        _mm256_storeu_pd(acc, vmin0);
+        minVal = acc[0];
+        if (acc[1] < minVal) minVal = acc[1];
+        if (acc[2] < minVal) minVal = acc[2];
+        if (acc[3] < minVal) minVal = acc[3];
+    }
+#endif
+    for (; i < n; i++) {
+        if (a[i] < minVal) minVal = a[i];
+    }
+    return minVal;
+}
+
+void simdVectorTanh(const double* in, double* out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out[i] = tanh(in[i]);
+    }
+}
+
+void simdMatrixTranspose(const double* in, double* out, size_t rows, size_t cols) {
+    const size_t BLOCK = 32;
+    for (size_t r0 = 0; r0 < rows; r0 += BLOCK) {
+        size_t rmax = (r0 + BLOCK < rows) ? r0 + BLOCK : rows;
+        for (size_t c0 = 0; c0 < cols; c0 += BLOCK) {
+            size_t cmax = (c0 + BLOCK < cols) ? c0 + BLOCK : cols;
+            for (size_t r = r0; r < rmax; r++) {
+                const double* in_row = in + r * cols;
+                for (size_t c = c0; c < cmax; c++) {
+                    out[c * rows + r] = in_row[c];
+                }
+            }
+        }
+    }
+}

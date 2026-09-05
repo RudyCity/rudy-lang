@@ -269,20 +269,17 @@ InterpretResult run(void) {
                 break;
             }
             case OP_NOT:
-                push(BOOL_VAL(!isTruthy(pop())));
+                vm.stackTop[-1] = BOOL_VAL(!isTruthy(vm.stackTop[-1]));
                 break;
 
             case OP_NEGATE: {
-                Value val = peek(0);
-                if (IS_INT(val)) {
-                    pop();
-                    push(INT_VAL(-AS_INT(val)));
-                } else if (IS_FLOAT(val)) {
-                    pop();
-                    push(FLOAT_VAL(-AS_FLOAT(val)));
-                } else if (IS_TENSOR(val)) {
-                    pop();
-                    push(OBJ_VAL(autogradNeg(AS_TENSOR(val))));
+                Value* top = &vm.stackTop[-1];
+                if (IS_INT(*top)) {
+                    top->as.integer = -top->as.integer;
+                } else if (IS_FLOAT(*top)) {
+                    top->as.number = -top->as.number;
+                } else if (IS_TENSOR(*top)) {
+                    *top = OBJ_VAL(autogradNeg(AS_TENSOR(*top)));
                 } else {
                     RUNTIME_ERROR("Operand must be a number or tensor.");
                 }
@@ -438,12 +435,22 @@ InterpretResult run(void) {
             }
             case OP_CALL_2: {
                 Value callee = vm.stackTop[-3];
-                if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_CLOSURE) {
-                    ObjClosure* cl = AS_CLOSURE(callee);
-                    if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                        frame = &vm.frames[vm.frameCount++];
-                        frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
-                        break;
+                if (IS_OBJ(callee)) {
+                    ObjType type = OBJ_TYPE(callee);
+                    if (type == OBJ_CLOSURE) {
+                        ObjClosure* cl = AS_CLOSURE(callee);
+                        if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                            frame = &vm.frames[vm.frameCount++];
+                            frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
+                            break;
+                        }
+                    } else if (type == OBJ_NATIVE) {
+                        ObjNative* nat = AS_NATIVE(callee);
+                        if (nat->arity == 2 || nat->arity == -1) {
+                            vm.stackTop[-3] = nat->function(2, vm.stackTop - 2);
+                            vm.stackTop -= 2;
+                            break;
+                        }
                     }
                 }
                 if (!callValue(callee, 2)) return INTERPRET_RUNTIME_ERROR;
@@ -656,6 +663,13 @@ InterpretResult run(void) {
                     vm.stackTop--;
                     break;
                 }
+                if (IS_LIST(receiver) && argCount == 0 && method->length == 3 && memcmp(method->chars, "pop", 3) == 0) {
+                    ObjList* list = AS_LIST(receiver);
+                    if (list->items.count > 0) {
+                        vm.stackTop[-1] = list->items.values[--list->items.count];
+                        break;
+                    }
+                }
                 if (!invoke(method, argCount)) return INTERPRET_RUNTIME_ERROR;
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
@@ -775,6 +789,13 @@ InterpretResult run(void) {
                     uint64_t idx = (uint64_t)AS_INT(indexVal);
                     if (idx < (uint64_t)list->items.count) {
                         vm.stackTop[-2] = list->items.values[idx];
+                        vm.stackTop--;
+                        break;
+                    }
+                } else if (IS_DICT(receiver)) {
+                    Value outVal;
+                    if (dictGet(AS_DICT(receiver), indexVal, &outVal)) {
+                        vm.stackTop[-2] = outVal;
                         vm.stackTop--;
                         break;
                     }

@@ -81,21 +81,23 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
     } else if (IS_STRING(val)) {
         ObjString* s = AS_STRING(val);
         fastJsonAppendChar(b, '"');
+        int chunkStart = 0;
         for (int i = 0; i < s->length; i++) {
             char c = s->chars[i];
-            if (c == '"') {
-                fastJsonAppend(b, "\\\"", 2);
-            } else if (c == '\\') {
-                fastJsonAppend(b, "\\\\", 2);
-            } else if (c == '\n') {
-                fastJsonAppend(b, "\\n", 2);
-            } else if (c == '\r') {
-                fastJsonAppend(b, "\\r", 2);
-            } else if (c == '\t') {
-                fastJsonAppend(b, "\\t", 2);
-            } else {
-                fastJsonAppendChar(b, c);
+            if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t') {
+                if (i > chunkStart) {
+                    fastJsonAppend(b, s->chars + chunkStart, (size_t)(i - chunkStart));
+                }
+                if (c == '"') fastJsonAppend(b, "\\\"", 2);
+                else if (c == '\\') fastJsonAppend(b, "\\\\", 2);
+                else if (c == '\n') fastJsonAppend(b, "\\n", 2);
+                else if (c == '\r') fastJsonAppend(b, "\\r", 2);
+                else if (c == '\t') fastJsonAppend(b, "\\t", 2);
+                chunkStart = i + 1;
             }
+        }
+        if (s->length > chunkStart) {
+            fastJsonAppend(b, s->chars + chunkStart, (size_t)(s->length - chunkStart));
         }
         fastJsonAppendChar(b, '"');
     } else if (IS_LIST(val)) {
@@ -221,7 +223,7 @@ static void jsonStringifyRecursiveIndent(FastJsonBuffer* b, Value val, int depth
 static Value jsonDumps(int argc, Value* args) {
     if (argc < 1) return NONE_VAL;
     FastJsonBuffer b;
-    fastJsonInit(&b, 256);
+    fastJsonInit(&b, 512);
     int indent = (argc >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
     if (indent > 0) {
         jsonStringifyRecursiveIndent(&b, args[0], 0, indent);

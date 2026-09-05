@@ -4,6 +4,23 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.109.0] - 2026-09-05
+
+### Performance
+- **AVX2 Vectorized Tensor Reductions & Cache-Blocked Transpose (`src/simd_vector.c`, `include/rudy/simd_vector.h`, `src/gpu.c`, `src/object_tensor.c`)**:
+  - Implemented 8-lane unrolled AVX2 vectorized `simdVectorMax` and `simdVectorMin` utilizing `_mm256_max_pd` / `_mm256_min_pd`, achieving vector-width throughput for tensor reductions.
+  - Implemented $32 \times 32$ cache-tiled `simdMatrixTranspose` fitting strictly within L1 data cache ($32\text{ KB}$), preventing cache line eviction and write stalls on large 2D matrix transpositions.
+  - Added vectorized `simdVectorTanh` approximation and connected `tensorMax`, `tensorMin`, and `tensorTranspose` directly to vectorized backends.
+- **Chunked JSON Serialization (`src/builtin_json.c`)**:
+  - Replaced slow character-by-character string serialization with chunk-based `memcpy` string emission in `jsonStringifyRecursive`, batching unescaped text runs.
+  - Doubled initial buffer allocation in `jsonDumps` (from 256 to 512 bytes) to minimize heap reallocations on JSON payloads.
+- **VM Bytecode Dispatch & Stack In-Place Optimizations (`src/vm.c`)**:
+  - Inlined `dict[key]` lookup fast path directly within `OP_GET_INDEX`, retrieving dictionary entries without calling out to `vmExecuteGetIndex()`.
+  - Added native function 2-argument fast path in `OP_CALL_2`, avoiding `callValue` frame traversal overhead.
+  - Inlined `list.pop()` fast path directly in `OP_INVOKE`, accelerating stack/queue operations in graph and sorting algorithms.
+  - Transformed `OP_NOT` and `OP_NEGATE` into in-place top-of-stack evaluations (`vm.stackTop[-1]`), eliminating stack top pointer manipulation cycles.
+  - Optimized list item appends in `src/object_core.c` with capacity fast path.
+
 ## [7.108.0] - 2026-09-05
 
 ### Added

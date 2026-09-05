@@ -1,4 +1,4 @@
-﻿#ifndef RUDY_SIMD_VECTOR_H
+#ifndef RUDY_SIMD_VECTOR_H
 #define RUDY_SIMD_VECTOR_H
 
 #include "rudy/common.h"
@@ -18,8 +18,12 @@ void simdVectorDiv(const double* a, const double* b, double* out, size_t n);
 void simdVectorScale(const double* a, double scalar, double* out, size_t n);
 double simdVectorDot(const double* a, const double* b, size_t n);
 double simdVectorSum(const double* a, size_t n);
+double simdVectorMax(const double* a, size_t n);
+double simdVectorMin(const double* a, size_t n);
 void simdVectorRelu(const double* in, double* out, size_t n);
 void simdVectorSigmoid(const double* in, double* out, size_t n);
+void simdVectorTanh(const double* in, double* out, size_t n);
 void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, size_t K, size_t N);
+void simdMatrixTranspose(const double* in, double* out, size_t rows, size_t cols);
 
 #endif // RUDY_SIMD_VECTOR_H

@@ -184,7 +184,11 @@ ObjList* newList(void) {
 }
 
 void listAppend(ObjList* list, Value value) {
-    writeValueArray(&list->items, value);
+    if (list->items.count < list->items.capacity) {
+        list->items.values[list->items.count++] = value;
+    } else {
+        writeValueArray(&list->items, value);
+    }
     /* C-1: barrier — record the list if old and the value is young. */
     gcWriteBarrier((Obj*)list, value);
 }

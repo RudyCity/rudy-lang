@@ -1,5 +1,6 @@
 #include "rudy/object.h"
 #include "rudy/gpu.h"
+#include "rudy/simd_vector.h"
 #include "rudy/ai_device.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
@@ -203,11 +204,7 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
     int64_t cols = a->shape[1];
     int64_t newShape[] = {cols, rows};
     ObjTensor* out = newTensor(2, newShape);
-    for (int64_t r = 0; r < rows; r++) {
-        for (int64_t c = 0; c < cols; c++) {
-            out->data[c * rows + r] = a->data[r * cols + c];
-        }
-    }
+    simdMatrixTranspose(a->data, out->data, (size_t)rows, (size_t)cols);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_TRANSPOSE;
@@ -275,21 +272,13 @@ double tensorMean(ObjTensor* a) {
 }
 
 double tensorMax(ObjTensor* a) {
-    if (a->totalElements == 0) return 0.0;
-    double m = a->data[0];
-    for (int64_t i = 1; i < a->totalElements; i++) {
-        if (a->data[i] > m) m = a->data[i];
-    }
-    return m;
+    if (a == NULL || a->totalElements == 0) return 0.0;
+    return gpuReduction(GPU_RED_MAX, a->data, a->totalElements);
 }
 
 double tensorMin(ObjTensor* a) {
-    if (a->totalElements == 0) return 0.0;
-    double m = a->data[0];
-    for (int64_t i = 1; i < a->totalElements; i++) {
-        if (a->data[i] < m) m = a->data[i];
-    }
-    return m;
+    if (a == NULL || a->totalElements == 0) return 0.0;
+    return gpuReduction(GPU_RED_MIN, a->data, a->totalElements);
 }
 
 ObjTensor* tensorRand(int ndim, const int64_t* shape) {
