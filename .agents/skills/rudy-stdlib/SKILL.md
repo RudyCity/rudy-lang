@@ -413,7 +413,7 @@ Function | Description
 `py.version()` | CPython version string (e.g. "3.12.3")
 `py.import_module(name)` | Import real host Python module (e.g. "numpy", "requests")
 `py.eval(code_str)` | Evaluate Python expression string
-`py.exec(code_str)` | Execute Python statement string
+`py.exec(code_str)` | Execute Python statement string (returns last evaluated expression or fallback string)
 `py.call_kw(fn, args, kwargs)` | Call Python function with positional and keyword arguments
 `py.dir(obj)` | Reflection: list of attributes and methods as Rudy list
 `py.to_tensor(ndarray)` | Convert NumPy array to native Rudy `ObjTensor`

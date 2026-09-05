@@ -185,11 +185,12 @@ struct Obj {
 
 Notable layouts:
 
-- `ObjString`: `int length, char* chars, uint32_t hash` (FNV-1a).
-  Immutable, interned in `vm.strings` table.
+- `ObjString`: `int length, char* chars, uint32_t hash` (FNV-1a),
+  `bool isInterned`. Immutable, interned in `vm.strings` table if `isInterned` is true.
 - `ObjList`: `ValueArray items` (a growable `Value[]`).
 - `ObjDict`: open-addressed hash table; empty dict uses
-  `EMPTY_DICT` sentinel (no allocation).
+  `EMPTY_DICT` sentinel (no allocation); contains `bool isPyHandle`
+  flag for fast bypass of handle checks on native dicts.
 - `ObjFunction`: `int arity, int minArity, int upvalueCount, Chunk chunk,
   ObjString* name, bool isGenerator, bool hasVarargs, bool hasKwargs,
   Value defaults[MAX_FUNCTION_PARAMS], int defaultCount,
