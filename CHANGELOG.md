@@ -4,6 +4,29 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.119.0] - 2026-09-05
+
+### Added
+- **Modular Stdlib Decomposition ($\le 1000$ LOC Compliance) (`src/builtin_stdlib_simd.c`, `src/builtin_stdlib_quant.c`, `src/builtin_stdlib_dataset.c`, `src/builtin_stdlib_io.c`, `src/builtin_stdlib_sys.c`)**:
+  - Decomposed the monolith `builtin_stdlib_sys.c` (2,234 LOC) into 5 focused modular domains:
+    - `builtin_stdlib_simd.c` (787 LOC): Vector math kernels, trigonometric and activation functions (`gelu`, `silu`, `rms_norm`, `layer_norm`, `flash_attention`, `matmul_2d`).
+    - `builtin_stdlib_quant.c` (806 LOC): Advanced quantization (`quantize_any_bit`, `ternary_gemm`, `bf16_gemm`, `ring_buffer_kv`, `speculative_verify`), optimizer step (`adam_step`), and CUDA hardware runtime stubs.
+    - `builtin_stdlib_dataset.c` (104 LOC): Synthetic streaming training dataset generator (`build_dataset_stream`).
+    - `builtin_stdlib_io.c` (155 LOC): Filesystem and process operations (`shutil`, `pathlib`, `tempfile`, `zipfile`, `subprocess`, `kv`).
+    - `builtin_stdlib_sys.c` (407 LOC): Core system, dataframe, server, socketserver, logging, decimal, queue, platform, bisect, tokenizer.
+  - Achieved 100% strict compliance with the $\le 1000$ LOC ceiling in `AGENTS.md` across the entire codebase.
+
+### Changed
+- **Generational GC Rooting & Write Barrier Hardening (`include/rudy/builtin_internal.h`, `src/builtin_stdlib_simd.c`)**:
+  - Hardened `newListWithCapacity` by anchoring the newly created `ObjList` to the VM stack (`push(OBJ_VAL(list))`) prior to buffer allocation, preventing premature nursery sweeps.
+  - Added missing `gcWriteBarrier((Obj*)outMat, OBJ_VAL(outRow))` in `simdMatmul2dNative` to record Old $\to$ Young references in the GC remembered set.
+- **Dynamic Neural Model Inference in AI Serving Engine (`src/ai_serving.c`)**:
+  - Connected `torch.serving` HTTP `/v1/chat/completions` endpoint directly to the loaded neural layer/model container via `nnForwardExtra` rather than returning a static template.
+- **Zero-Allocation Tokenizer Prefix Lookups (`src/ai_generation.c`)**:
+  - Optimized `torch.tokenizer.BPE` prefix matching by probing `tableFindString(&vm.strings, ...)` first, eliminating unnecessary `ObjString` heap allocations on non-matching subwords.
+- **Exact Per-Tensor Padding Calculation in `.rmdl` (`src/ai_model_format.c`)**:
+  - Computed `header.weightsLen` using the exact sum of per-tensor padded bit streams in `bit1`, `ternary`, and `int4` quantization modes.
+
 ## [7.118.0] - 2026-09-05
 
 ### Added

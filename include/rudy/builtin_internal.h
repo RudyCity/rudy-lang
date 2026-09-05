@@ -57,6 +57,31 @@ Value callRudyFunction(Value target, int argc, Value* args);
 bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected);
 Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql);
 Value jwtDecodeNative(int argCount, Value* args);
+
+static inline ObjList* newListWithCapacity(int capacity) {
+    ObjList* list = newList();
+    if (capacity > 0) {
+        push(OBJ_VAL(list));
+        list->items.capacity = capacity;
+        list->items.values = ALLOCATE(Value, capacity);
+        list->items.count = capacity;
+        pop();
+    }
+    return list;
+}
+
+void registerBuiltinStdlibSimd(ObjModule* simdMod);
+void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod);
+void registerBuiltinStdlibDataset(ObjModule* simdMod);
+void registerBuiltinStdlibIO(void);
+
+// SIMD kernels shared across stdlib modules
+Value simdMulNative(int argCount, Value* args);
+Value simdRmsNormNative(int argCount, Value* args);
+Value simdSiluNative(int argCount, Value* args);
+Value simdGeluNative(int argCount, Value* args);
+Value simdMatmul2dNative(int argCount, Value* args);
+Value simdRoPENative(int argCount, Value* args);
 #ifdef _WIN32
 DWORD WINAPI threadWorkerWin32(LPVOID param);
 #endif

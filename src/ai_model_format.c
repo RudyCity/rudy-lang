@@ -255,13 +255,21 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                                    tensorCount * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;
     if (flags & RMDL_FLAG_BIT1) {
-        weightsLen = ((currentOffset + 7) / 8) * sizeof(uint8_t) + (uint64_t)tensorCount * sizeof(float);
+        for (int t = 0; t < tensorCount; t++) {
+            weightsLen += ((sTensors[t].totalElements + 7) / 8) + sizeof(float);
+        }
     } else if (flags & RMDL_FLAG_TERNARY) {
-        weightsLen = ((currentOffset + 3) / 4) * sizeof(uint8_t) + (uint64_t)tensorCount * sizeof(float);
+        for (int t = 0; t < tensorCount; t++) {
+            weightsLen += ((sTensors[t].totalElements + 3) / 4) + sizeof(float);
+        }
     } else if (flags & RMDL_FLAG_INT4) {
-        weightsLen = ((currentOffset + 1) / 2) * sizeof(uint8_t) + (uint64_t)tensorCount * sizeof(float);
+        for (int t = 0; t < tensorCount; t++) {
+            weightsLen += ((sTensors[t].totalElements + 1) / 2) + sizeof(float);
+        }
     } else if (flags & RMDL_FLAG_INT8) {
-        weightsLen = currentOffset * sizeof(int8_t) + (uint64_t)tensorCount * sizeof(float);
+        for (int t = 0; t < tensorCount; t++) {
+            weightsLen += sTensors[t].totalElements * sizeof(int8_t) + sizeof(float);
+        }
     } else if (flags & RMDL_FLAG_FP32) {
         weightsLen = currentOffset * sizeof(float);
     } else {

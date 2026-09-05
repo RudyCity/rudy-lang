@@ -1,5 +1,5 @@
 /*
- * tests/test_version_sync.c
+ * tests/test_version_sync.c (v7.119.0)
  *
  * Verifies the Single Source of Truth rule: RUDY_VERSION in
  * include/rudy/common.h must be the only mutable version. If any

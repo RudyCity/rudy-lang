@@ -136,6 +136,10 @@ set(RUDY_CORE_SOURCES
     src/builtin_bridges.c
     src/builtin_polyglot.c
     src/builtin_stdlib_sys.c
+    src/builtin_stdlib_simd.c
+    src/builtin_stdlib_quant.c
+    src/builtin_stdlib_dataset.c
+    src/builtin_stdlib_io.c
     src/builtin_stdlib_data.c
     src/builtin_stdlib_ext.c
     src/builtin_url.c

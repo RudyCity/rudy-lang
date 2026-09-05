@@ -804,7 +804,6 @@ bool vmExecuteCallKw(int posArgCount) {
         slots[varargsIdx] = OBJ_VAL(varList);
         slotFilled[varargsIdx] = true;
     }
-
     // 6. Fill **kwargs if present
     if (fn->hasKwargs) {
         pop(); // pop userKwargs GC anchor
@@ -812,15 +811,10 @@ bool vmExecuteCallKw(int posArgCount) {
         slots[kwargsIdx] = OBJ_VAL(userKwargs);
         slotFilled[kwargsIdx] = true;
     }
-
     // Replace stack arguments
-    if (isBoundMethod) {
-        vm.stackTop[-posArgCount - 1] = boundReceiver;
-    }
+    if (isBoundMethod) vm.stackTop[-posArgCount - 1] = boundReceiver;
     vm.stackTop -= posArgCount;
-    for (int i = 0; i < fn->arity; i++) {
-        push(slots[i]);
-    }
+    for (int i = 0; i < fn->arity; i++) push(slots[i]);
     return vmSetupCallFrame(closure, fn->arity);
 }
 
@@ -874,12 +868,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
             runtimeError("Undefined property '%s'.", method->chars);
             return false;
         }
-        if (IS_CLOSURE(fnVal)) {
-            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(fnVal));
-            vm.stackTop[-argCount - 2] = OBJ_VAL(bound);
-            return vmExecuteCallKw(argCount);
-        }
-        vm.stackTop[-argCount - 2] = fnVal;
+        vm.stackTop[-argCount - 2] = IS_CLOSURE(fnVal) ? OBJ_VAL(newBoundMethod(receiver, AS_CLOSURE(fnVal))) : fnVal;
         return vmExecuteCallKw(argCount);
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
@@ -978,12 +967,7 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
             runtimeError("Undefined property '%s'.", method->chars);
             return false;
         }
-        if (IS_CLOSURE(fnVal)) {
-            ObjBoundMethod* bound = newBoundMethod(receiver, AS_CLOSURE(fnVal));
-            vm.stackTop[-argCount - 2] = OBJ_VAL(bound);
-            return vmExecuteCallVarargs(argCount);
-        }
-        vm.stackTop[-argCount - 2] = fnVal;
+        vm.stackTop[-argCount - 2] = IS_CLOSURE(fnVal) ? OBJ_VAL(newBoundMethod(receiver, AS_CLOSURE(fnVal))) : fnVal;
         return vmExecuteCallVarargs(argCount);
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);

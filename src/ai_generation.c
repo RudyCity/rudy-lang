@@ -5,6 +5,7 @@
 #include "rudy/value.h"
 #include "rudy/vm.h"
 #include "rudy/table.h"
+#include "rudy/object.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -210,16 +211,18 @@ static Value bpeEncodeText(ObjDict* tokDict, const char* text, int textLen) {
         if (cursor + maxLookahead > textLen) maxLookahead = textLen - cursor;
 
         for (int l = maxLookahead; l >= 1; l--) {
+            uint32_t h = hashString(text + cursor, l);
+            ObjString* interned = tableFindString(&vm.strings, text + cursor, l, h);
+            if (interned == NULL) {
+                // If substring was never interned, it cannot exist in vocabulary dict
+                continue;
+            }
             Value idVal;
-            ObjString* probe = copyString(text + cursor, l);
-            push(OBJ_VAL(probe));
-            if (dictGet(vocab, OBJ_VAL(probe), &idVal) && IS_NUMBER(idVal)) {
+            if (dictGet(vocab, OBJ_VAL(interned), &idVal) && IS_NUMBER(idVal)) {
                 bestLen = l;
                 bestId = (int64_t)AS_NUMBER(idVal);
-                pop();
                 break;
             }
-            pop();
         }
 
         if (bestLen > 0 && bestId >= 0) {
