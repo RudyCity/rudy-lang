@@ -8,6 +8,20 @@
 
 ## 🚀 Key Features of Rudy v7.119.0
 
+### 0. Modular Stdlib Architecture & Hardened GC Safety (v7.119.0)
+Rudy v7.119.0 refactors the standard library runtime architecture and deepens memory safety guarantees:
+1. **Strict Modular Decomposition ($\le 1000$ LOC Standard)**: Partitioned the monolithic stdlib into 5 specialized modules (`builtin_stdlib_simd.c`, `builtin_stdlib_quant.c`, `builtin_stdlib_dataset.c`, `builtin_stdlib_io.c`, `builtin_stdlib_sys.c`), guaranteeing zero files exceed the 1,000 LOC engineering limit.
+2. **Generational GC Rooting & Write Barrier Hardening**: Hardened `newListWithCapacity` with VM stack anchoring (`push(OBJ_VAL(list))`) prior to heap buffer allocation; enforced `gcWriteBarrier` on nested list/matrix construction in `simd.matmul_2d`.
+3. **Dynamic Neural Inference in HTTP Serving**: Connected `torch.serving` HTTP `/v1/chat/completions` directly to loaded neural model containers via `nnForwardExtra` forward execution.
+4. **Zero-Allocation Tokenizer Prefix Matching**: Optimized BPE subword prefix probe using `tableFindString(&vm.strings, ...)`, eliminating redundant `ObjString` heap allocations on subword misses.
+
+### 0. Native 1-Bit Binary & 1.58-Bit BitNet Ternary Packing in `.rmdl` (v7.118.0)
+Rudy v7.118.0 brings cutting-edge extreme compression and bit-level weight packing to native `.rmdl` models:
+1. **1-Bit Binary Mode (`bit1`)**: Packs 8 weights per byte (sign bit $\pm 1$) with per-tensor scale factor $\gamma = \text{mean}(|w|)$, yielding **98.44% memory compression** compared to FP64.
+2. **1.58-Bit BitNet Ternary Mode (`ternary`)**: 2-bit packing for ternary values $\{-1, 0, +1\}$ at 4 weights per byte, yielding **96.88% memory compression** with full BitNet b1.58 and `nn.BitLinear` parity.
+3. **Streaming Deserialization & Metadata**: Zero-copy loading via `torch.load_model(path)` and header inspection via `torch.model_info(path)`.
+4. **Hardware SIMD Acceleration**: Fast bit unpacking kernels with 64-bit word shifts and AVX2 vectorization.
+
 ### 0. Modern Exception Hierarchy & Error Handling Subsystem (v7.105.0)
 Rudy v7.105.0 introduces an enterprise-grade, Python-compatible error handling architecture:
 1. **Standard Exception Class Hierarchy**: Built-in inheritance tree rooted at `BaseException` -> `Exception` (`TypeError`, `ValueError`, `NameError`, `LookupError` (`IndexError`, `KeyError`), `ArithmeticError` (`ZeroDivisionError`), `RuntimeError`, `OSError`, etc.).

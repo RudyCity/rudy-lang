@@ -1,0 +1,403 @@
+---
+name: rudy-ai-and-deep-learning
+description: >
+  Panduan arsitektur dan pengembangan Artificial Intelligence, Deep Learning,
+  dan Local LLM Inference pada bahasa Rudy (RudyLang v7.7.0+ / v7.21.0+).
+  Mencakup ekosistem PyTorch native (import torch), Autograd automatic differentiation,
+  layer Neural Network (Linear, Conv2d, LayerNorm, Dropout, MultiheadAttention, Transformer),
+  Loss functions & Optimizers (SGD, Adam, AdamW), Quantization-Aware Training (QAT) 1-bit
+  (BitLinear, Indri Silicon Engine), Local LLM GGUF Transformer Inference (import gguf,
+  Llama, Qwen, Mistral), LoRA 100k dataset fine-tuning, serta dataset pipelines.
+  Trigger ketika user menyebut: "rudy ai", "rudy torch", "rudy nn", "rudy autograd",
+  "rudy gguf", "rudy llm", "rudy deep learning", "rudy transformer", "rudy lora",
+  "rudy qwen", "rudy 1bit", "neural network rudy", "rudy machine learning",
+  "training rudy", "rudy bitlinear".
+metadata:
+  author: RudyCity
+  version: "7.21.0"
+  category: Artificial Intelligence & Machine Learning
+---
+
+# Rudy AI & Deep Learning Engineering (`rudy-ai-and-deep-learning`)
+
+Rudy menyediakan ekosistem Deep Learning dan Local AI native yang diimplementasikan langsung dalam ANSI C berkecepatan tinggi, tanpa ketergantungan pada runtime Python eksternal.
+
+---
+
+## 1. Native PyTorch Ecosystem (`import torch`)
+
+Modul `torch` menyediakan tensor multidimensi dengan autograd, backward pass, dan broadcasting:
+
+### Factory Methods & Operasi Dasar:
+- `torch.tensor(data, requires_grad=False)`: Membuat tensor dari list bertingkat.
+- `torch.zeros(*dims)`, `torch.ones(*dims)`, `torch.randn(*dims)`, `torch.eye(n)`
+- `torch.arange(start, stop, step)`, `torch.linspace(start, stop, steps)`
+- Operasi tensor: `+`, `-`, `*`, `/`, `@` (Matrix Multiplication), indexing, dan slicing.
+- Autograd: `.requires_grad()`, `.backward()`, `.grad()`.
+
+```rudy
+import torch
+
+# 1. Buat Tensor dengan Gradient Tracking
+x = torch.tensor([[1.0, 2.0], [3.0, 4.0]], True)
+y = torch.tensor([[5.0, 6.0], [7.0, 8.0]], True)
+
+# 2. Matrix Multiplication & Loss Calculation
+z = x @ y
+loss = (z * 2.0 + 5.0).sum()
+
+# 3. Automatic Differentiation Backward Pass
+loss.backward()
+
+print("Nilai Loss :", loss.item())
+print("Gradien x  :", x.grad().tolist())
+print("Gradien y  :", y.grad().tolist())
+```
+
+---
+
+## 2. Neural Network Modules & Optimizers (`import nn`)
+
+Modul `nn` menyediakan layer-layer standar deep learning:
+
+| Komponen | Kelas / Fungsi | Deskripsi |
+|---|---|---|
+| Layers | `nn.Linear(in_f, out_f)` | Fully connected linear layer |
+| | `nn.Conv2d(in_c, out_c, kernel)` | 2D Convolutional layer |
+| | `nn.LayerNorm(dim)` | Layer Normalization |
+| | `nn.Dropout(p=0.1)` | Dropout regularization |
+| | `nn.MultiheadAttention(d_model, nhead)` | Multi-Head Self-Attention |
+| | `nn.TransformerEncoderLayer(d_model, nhead)` | Transformer Encoder Block |
+| Loss Functions | `nn.MSELoss()`, `nn.CrossEntropyLoss()` | Loss regression & klasifikasi |
+| Optimizers | `nn.SGD(params, lr=0.01)` | Stochastic Gradient Descent |
+| | `nn.Adam(params, lr=0.001)` | Adaptive Moment Estimation |
+| | `nn.AdamW(params, lr=0.001, weight_decay=0.01)` | Adam with decoupled weight decay |
+
+```rudy
+import torch
+import nn
+
+class SimpleMLP:
+    def __init__(self, in_features, hidden_dim, out_features):
+        self.fc1 = nn.Linear(in_features, hidden_dim)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_dim, out_features)
+
+    def forward(self, x):
+        h = self.relu(self.fc1(x))
+        return self.fc2(h)
+
+model = SimpleMLP(4, 16, 2)
+optimizer = nn.Adam(model.parameters(), lr=0.01)
+criterion = nn.MSELoss()
+
+# Training Loop
+inputs = torch.randn(8, 4)
+targets = torch.randn(8, 2)
+
+for epoch in range(50):
+    optimizer.zero_grad()
+    outputs = model.forward(inputs)
+    loss = criterion(outputs, targets)
+    loss.backward()
+    optimizer.step()
+    
+print("Training selesai, Final Loss:", loss.item())
+```
+
+---
+
+## 3. Local LLM GGUF Transformer Inference (`import gguf`)
+
+Rudy memiliki engine parser dan inference model GGUF (Llama, Qwen, Mistral) berkinerja tinggi:
+
+### API `gguf`:
+- `gguf.is_available() -> bool`: Cek ketersediaan engine GGUF C.
+- `gguf.supported_quants() -> list`: Tipe kuantisasi yang didukung (`Q4_0`, `Q4_K_M`, `Q8_0`, `FP16`).
+- `gguf.load_model(path) -> Model`: Load model file `.gguf` lokal.
+- `model.tokenize(prompt) -> list[int]`: Tokenisasi teks menjadi token ID.
+- `model.generate(prompt, max_tokens) -> str`: Streaming autoregressive text generation.
+
+```rudy
+import gguf
+
+if gguf.is_available():
+    print("Memuat Model GGUF...")
+    # Load model transformer terkuantisasi
+    model = gguf.load_model("models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+    
+    prompt = "Jelaskan keunggulan bahasa Rudy dalam 2 kalimat."
+    print("Prompt:", prompt)
+    
+    # Generate respons
+    response = model.generate(prompt, 64)
+    print("Jawaban Model:\n", response)
+```
+
+---
+
+## 4. Pelatihan 1-Bit Ternary Neural Network (Indri Silicon Engine & BitLinear)
+
+Rudy mendukung arsitektur kuantisasi ekstrim 1-bit (Bobot $\in \{-1, 0, +1\}$) menggunakan Straight-Through Estimator (STE):
+
+```rudy
+import tensor
+import math
+
+class BitLinear1Bit:
+    def __init__(self, in_features, out_features):
+        self.in_f = in_features
+        self.out_f = out_features
+        self.weights = tensor.randn([out_features, in_features]) * 0.02
+        self.gamma = 1.0
+
+    def quantize_weights(self):
+        # Hitung mean absolute value gamma
+        w_flat = self.weights.tolist()
+        sum_abs = sum([abs(x) for row in w_flat for x in row])
+        total = self.in_f * self.out_f
+        self.gamma = (sum_abs / total) + 1e-6
+        
+        # Kuantisasi ke {-1, 0, +1} * gamma
+        q_rows = []
+        for row in w_flat:
+            q_row = [round(max(-1.0, min(1.0, v / self.gamma))) * self.gamma for v in row]
+            q_rows.append(q_row)
+        return tensor.from_list(q_rows)
+
+    def forward(self, x):
+        w_q = self.quantize_weights()
+        return x @ w_q.transpose()
+```
+
+---
+
+## 5. LoRA (Low-Rank Adaptation) & Large-Scale Fine-Tuning
+
+Rudy mendukung fine-tuning efisien dengan matriks dekomposisi rank rendah $\Delta W = B \cdot A$ dengan rank $r \ll d$:
+
+```rudy
+class LoRALinear:
+    def __init__(self, in_dim, out_dim, rank=4, alpha=16):
+        self.rank = rank
+        self.scaling = float(alpha) / float(rank)
+        self.A = torch.randn(in_dim, rank) * 0.01
+        self.B = torch.zeros(rank, out_dim)
+
+    def forward(self, x, base_output):
+        lora_out = (x @ self.A @ self.B) * self.scaling
+        return base_output + lora_out
+```
+
+---
+
+## 6. Hardware Acceleration, Telemetry & Training Engine (`v7.106.0+`)
+
+Rudy v7.106.0 memperkenalkan arsitektur komputasi perangkat keras komprehensif, pelacakan memori VRAM & RAM, modern optimizers, dan pipeline pelatihan otomatis.
+
+### A. Abstraksi Perangkat Keras (`torch.device`)
+Mendukung switching eksekusi antara CPU dan CUDA GPU:
+```rudy
+dev_gpu = torch.device("cuda:0")
+dev_cpu = torch.device("cpu")
+
+t = torch.randn([64, 128])
+t.to("cuda")
+print("Device tensor:", t.device()) # 'cuda:0'
+t.to("cpu")
+```
+
+### B. CUDA VRAM Tracking & Telemetry (`torch.cuda`)
+Pelacakan live memory dan peak allocation VRAM:
+- `torch.cuda.is_available() -> bool`: Cek ketersediaan GPU NVIDIA CUDA.
+- `torch.cuda.device_count() -> int`: Jumlah kartu grafis aktif.
+- `torch.cuda.device_name(index) -> str`: Nama adapter GPU.
+- `torch.cuda.memory_allocated() -> float`: VRAM terpakai (MB).
+- `torch.cuda.max_memory_allocated() -> float`: Peak VRAM yang pernah tercatat (MB).
+- `torch.cuda.empty_cache()`: Flush cache buffer CUDA.
+- `torch.cuda.memory_summary(index) -> str`: Formatted ASCII diagnostic box.
+
+### C. CPU Threading & Hardware Detection (`torch.cpu`)
+- `torch.cpu.is_available() -> bool`: Status ketersediaan CPU SIMD (AVX2/FMA).
+- `torch.cpu.device_count() -> int`: Jumlah core CPU fisik/logis.
+- `torch.cpu.device_name() -> str`: Deskripsi arsitektur mikroprosesor.
+- `torch.set_num_threads(n)` / `torch.get_num_threads()`: Konfigurasi pool worker threads.
+
+### D. Host System RAM Telemetry (`torch.ram`)
+Pelacakan konsumsi RAM fisik sistem dan working set proses:
+- `torch.ram.total() -> float`: Total RAM fisik terpasang (MB).
+- `torch.ram.available() -> float`: RAM fisik yang tersedia (MB).
+- `torch.ram.used() -> float`: RAM fisik terpakai (MB).
+- `torch.ram.percent() -> float`: Persentase pemakaian RAM (%).
+- `torch.ram.process_memory() -> float`: RSS memory working set proses Rudy (MB).
+- `torch.ram.summary() -> str`: Formatted ASCII diagnostic memory status.
+
+### E. Model Lifecycle & Checkpointing
+- `model.to(device)`: Transfer semua parameter model ke GPU / CPU.
+- `model.train()` / `model.eval()`: Toggle mode pelatihan atau evaluasi.
+- `model.state_dict()` / `model.load_state_dict(sd)`: Ekstraksi dan injeksi bobot model.
+- `model.parameters()` / `model.zero_grad()`: Akses tensor parameter bobot dan zeroing gradien.
+- `safetensors.save(dict, path)` / `safetensors.load(path)`: Fast zero-copy tensor persistence.
+
+### F. Modern Optimizers & Schedulers
+- `optim.Lion(params, lr=0.0001, beta1=0.9, beta2=0.99, weight_decay=0.01)`: Google Brain sign-based memory-efficient optimizer.
+- `optim.Adagrad(params, lr=0.01)`: Adaptive subgradient method.
+- `torch.nn.utils.clip_grad_norm_(params, max_norm=1.0)`: L2-norm gradient clipping.
+- `lr_scheduler.WarmupCosineLR(optimizer, warmup_steps, total_steps, min_lr)`: Cosine annealing with linear warmup.
+- `lr_scheduler.ExponentialLR(optimizer, gamma=0.95)`: Decay eksponensial laju pembelajaran.
+- `lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.5, patience=5)`: Dynamic LR reduction on plateau.
+
+### G. Mixed-Precision Simulation (`torch.cuda.amp`)
+- `scaler = torch.cuda.amp.GradScaler(init_scale=65536.0)`
+- `scaled_loss = scaler.scale(loss)`
+- `scaler.step(optimizer)`
+- `scaler.update()`
+
+### H. End-to-End High-Performance Model Trainer (`torch.training.Trainer`)
+Mengotomasi full training loop, backprop, validation, scheduler step, history tracking, dan safe checkpointing:
+```rudy
+import torch
+nn = torch.nn
+optim = torch.optim
+data_utils = torch.utils_data
+
+# 1. Dataset & DataLoader
+X = torch.randn([256, 16])
+Y = torch.randn([256, 2])
+dataset = data_utils.TensorDataset(X, Y)
+train_loader = data_utils.DataLoader(dataset, 32)
+
+# 2. Model & Optimizer
+model = nn.Sequential([
+    nn.Linear(16, 64),
+    nn.BatchNorm1d(64),
+    nn.ReLU(),
+    nn.Dropout(0.2),
+    nn.Linear(64, 2)
+])
+optimizer = optim.Lion(model.parameters(), lr=0.0005)
+criterion = nn.SmoothL1Loss(1.0)
+scheduler = torch.lr_scheduler.WarmupCosineLR(optimizer, 2, 10, 0.00005)
+
+# 3. Training Engine
+trainer = torch.training.Trainer(model, optimizer, criterion, scheduler, "cuda:0", 1.0)
+history = trainer.fit(train_loader, epochs=10)
+
+# 4. Checkpoint
+trainer.save_checkpoint("checkpoints/model_v1.safetensors")
+trainer.load_checkpoint("checkpoints/model_v1.safetensors")
+```
+
+---
+
+## 6. Custom Binary Model Container (`.rmdl`) & Bit-Packing (v7.118.0+)
+
+Format model biner `.rmdl` (`Rudy Model Definition Language`) menyediakan zero-copy loading, verifikasi header, dan kompresi bobot ekstrem:
+
+### Mode Presisi & Kompresi:
+| Mode | Parameter | Bit/Weight | Weights/Byte | Rasio Kompresi (vs FP64) | Penggunaan |
+|---|---|---|---|---|---|
+| `bit1` | `"bit1"` / `"binary"` | 1 bit | 8 bobot | **98.44%** | Sign-bit binary packing ($\pm 1 \times \gamma$) |
+| `ternary` | `"ternary"` / `"bit1.58"` | 2 bit | 4 bobot | **96.88%** | BitNet b1.58 ($\{-1, 0, +1\} \times \gamma$) |
+| `int4` | `"int4"` / `"nibble"` | 4 bit | 2 bobot | **93.75%** | Symmetric INT4 nibble quantization |
+| `int8` | `"int8"` | 8 bit | 1 bobot | **87.50%** | Symmetric INT8 quantization |
+| `fp32` | `"fp32"` | 32 bit | 0.25 bobot | **50.00%** | IEEE 754 single-precision float |
+
+### API Serialization & Deserialization:
+```rudy
+import torch
+import nn
+
+# 1. Export layer atau model ke format .rmdl dengan presisi spesifik
+layer = nn.BitLinear(512, 256)
+torch.export_model(layer, "model_ternary.rmdl", "ternary")
+
+# 2. Periksa header dan metadata file model
+info = torch.model_info("model_ternary.rmdl")
+print("Magic Header:", info["magic"])          # "RMDL"
+print("Model Version:", info["version"])        # 1
+print("Precision Mode:", info["precision"])    # "ternary"
+print("Tensor Count:", info["tensor_count"])   # 1
+print("Weights Bytes:", info["weights_len"])
+
+# 3. Muat model secara zero-copy
+loaded = torch.load_model("model_ternary.rmdl")
+x = torch.randn([4, 512])
+out = loaded["layers"][0](x)
+print("Inference Output Shape:", out.shape())   # [4, 256]
+```
+
+---
+
+## 7. Frontier AI Architectures (`import nn`)
+
+Rudy menyediakan layer frontier AI mutakhir yang dioptimasi langsung di level kernel SIMD C11:
+
+```rudy
+import nn
+import torch
+
+# 1. 1.58-bit BitNet b1.58 Linear Layer
+bit_layer = nn.BitLinear(512, 256)
+
+# 2. DeepSeek-V3 Multi-Head Latent Attention (MLA)
+mla = nn.DeepSeekMLA(dim=512, n_heads=8, kv_lora_rank=64)
+
+# 3. DeepSeek-V3 Mixture-of-Experts (MoE)
+moe = nn.DeepSeekMoE(dim=512, n_experts=8, top_k=2)
+
+# 4. Kolmogorov-Arnold Networks (KAN) B-Spline Linear Layer
+kan = nn.KANLinear(in_features=64, out_features=32, grid_size=5)
+
+# 5. RINA 1-Bit Native Reasoning Engine
+rina = nn.RINAEngine(dim=256, depth=4)
+
+# 6. Mamba State-Space Model (SSM) Selective Scan Block
+mamba = nn.MambaBlock(dim=256, d_state=16)
+
+# 7. Fast Activation & Normalization Layers
+rms = nn.RMSNorm(dim=512, eps=1e-6)
+swiglu = nn.SwiGLU(dim=512, hidden_dim=1024)
+rope = nn.RoPE(dim=64, max_seq_len=4096)
+```
+
+---
+
+## 8. AI Production Runtime, BPE Tokenizer & HTTP/SSE Serving (v7.115.0 - v7.119.0)
+
+Rudy v7.119.0 menyertakan stack inferensi lokal level produksi tanpa dependensi Python atau server eksternal:
+
+### A. Native Byte-Pair Encoding (BPE) Tokenizer
+```rudy
+import torch
+
+# Inisialisasi tokenizer BPE
+tok = torch.tokenizer.BPE()
+
+# Tokenisasi dan decoding teks
+text = "def solve(): return torch.tensor([42, 99])"
+tokens = tok.encode(text)
+decoded = tok.decode(tokens)
+print("Token IDs count:", len(tokens))
+
+# Special tokens & tag reasoning
+think_id = tok.token_to_id("<think>")
+print("Special token <think> ID:", think_id)
+```
+
+### B. OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server
+```rudy
+import torch
+
+# Jalankan server inferensi lokal OpenAI-compatible
+server = torch.serving.start(model, host="127.0.0.1", port=8080)
+
+# Endpoints aktif:
+# GET  /health              -> Health check & engine status
+# GET  /v1/models           -> Daftar model terdaftar
+# POST /v1/chat/completions -> JSON completion & SSE streaming ("text/event-stream")
+
+# Stop server saat selesai
+server.stop()
+```
+

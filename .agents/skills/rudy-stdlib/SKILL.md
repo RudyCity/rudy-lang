@@ -745,6 +745,96 @@ all_files = glob.glob("*.*")
 
 Gotcha: `glob.glob` preserves the directory prefix on all platforms (e.g. `glob.glob("dir/*.ext")` returns `["dir/file1.ext", "dir/file2.ext"]` uniformly across Windows and Linux).
 
+## unittest
+
+Python-compatible test case assertions and runner lifecycle (v7.104.0).
+
+Function / Class | Description
+---|---
+`unittest.TestCase` | Base test class subclassed by unit test suites
+`assertEqual(a, b)` | Assert equality ($a == b$)
+`assertNotEqual(a, b)` | Assert inequality ($a \ne b$)
+`assertTrue(x)` / `assertFalse(x)` | Assert boolean truthiness
+`assertIsNone(x)` / `assertIsNotNone(x)` | Assert None-ness
+`assertIn(item, container)` | Assert membership ($item \in container$)
+`assertNotIn(item, container)` | Assert non-membership ($item \notin container$)
+`assertGreater(a, b)` / `assertLess(a, b)` | Numerical comparison assertions
+`assertAlmostEqual(a, b, [places])` | Floating point delta assertion
+`@unittest.skip(reason)` | Unconditional test skip decorator
+`@unittest.skipIf(condition, reason)` | Conditional test skip decorator
+`unittest.main()` | Test discovery and runner entrypoint
+
+```rudy
+import unittest
+
+class CalculationTest(unittest.TestCase):
+    def setUp(self):
+        self.base = 10
+
+    def test_arithmetic(self):
+        self.assertEqual(self.base + 5, 15)
+        self.assertTrue(self.base > 0)
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+## traceback
+
+Call stack formatting and exception traceback inspection (v7.105.0).
+
+Function | Description
+---|---
+`traceback.format_exc()` | Return formatted traceback string of active exception
+`traceback.print_exc()` | Print traceback directly to stderr
+`traceback.format_stack()` | Return list of active call stack frame strings
+`sys.exc_info()` | Return `(type, value, traceback)` tuple for current exception
+
+```rudy
+import traceback
+import sys
+
+try:
+    1 / 0
+except ZeroDivisionError as e:
+    tb_str = traceback.format_exc()
+    print("Caught error:", e)
+    print("Traceback:\n", tb_str)
+```
+
+## simd
+
+Vectorized CPU math kernels, neural activations, attention, and quantization (v7.115.0+ / v7.119.0).
+
+Function | Description
+---|---
+`simd.add(a, b)` / `simd.mul(a, b)` | Vectorized element-wise add / mul on lists
+`simd.dot(a, b)` | Vectorized dot product $\sum a_i b_i$
+`simd.norm(a)` | L2 Euclidean vector norm
+`simd.matmul_2d(A, B)` | SIMD accelerated 2D matrix multiplication ($M \times K \times N$)
+`simd.rms_norm(x, [eps])` | Root Mean Square Normalization
+`simd.layer_norm(x, [eps])` | Layer Normalization
+`simd.gelu(x)` / `simd.silu(x)` | Gaussian Error & Sigmoid Linear Unit activations
+`simd.rope(x, pos, dim, [theta])` | Rotary Position Embedding
+`simd.flash_attention(q, k, v, [scale])` | Memory-efficient single-pass flash attention
+`simd.quantize_any_bit(x, bits)` | Symmetric $N$-bit quantization ($1 \le bits \le 8$)
+`simd.ternary_gemm(A, B, M, K, N)` | 1.58-bit BitNet ternary matrix multiplication
+`simd.bf16_gemm(A, B, M, K, N)` | Bfloat16 matrix multiplication
+`simd.cross_entropy(logits, target)` | Cross-entropy loss scalar
+`simd.cross_entropy_grad(logits, target)` | Dict of loss and gradient vector
+`simd.adam_step(...)` | In-place AdamW parameter update step
+
+```rudy
+import simd
+
+a = [1.0, 2.0, 3.0, 4.0]
+b = [0.5, 1.5, 2.5, 3.5]
+dot = simd.dot(a, b)
+norm = simd.norm(a)
+silu_res = simd.silu(a)
+rms = simd.rms_norm(a)
+```
+
 ## Module path resolution
 
 When you write `import x`, Rudy looks up `x` in this order:
