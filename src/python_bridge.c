@@ -8,6 +8,8 @@
 static CPythonRuntime g_cpyRuntime = {0};
 static bool g_cpyAttempted = false;
 
+static void extractPyException(CPythonRuntime* rt, char* buffer, size_t bufSize);
+
 PyObjectPtr g_pyHandles[MAX_PY_HANDLES] = {0};
 int g_pyHandleCount = 0;
 
@@ -31,7 +33,14 @@ PyObjectPtr getPyHandle(int id) {
 // Fallback Lightweight Evaluator
 // ---------------------------------------------------------------------------
 #define PY_FB_MAX_FUNCS 32
-typedef struct { char name[64]; char param[64]; double factor; } PyFbFunc;
+typedef struct {
+    char name[64];
+    char param[64];
+    double factor;
+    bool isString;
+    char strPrefix[128];
+    char strSuffix[128];
+} PyFbFunc;
 static PyFbFunc g_fbFuncs[PY_FB_MAX_FUNCS];
 static int g_fbFuncCount = 0;
 
@@ -477,8 +486,17 @@ Value pythonEvalNative(int argCount, Value* args) {
     PyObjectPtr evalFn = rt->PyObject_GetAttrString(builtins, "eval");
     if (!evalFn) { rt->Py_DecRef(builtins); return NONE_VAL; }
 
+    PyObjectPtr pyExpr = rt->PyUnicode_FromString(expr);
+    if (!pyExpr) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        rt->Py_DecRef(evalFn);
+        rt->Py_DecRef(builtins);
+        runtimeError("Python eval(): failed to convert expression string.");
+        return NONE_VAL;
+    }
+
     PyObjectPtr argsTuple = rt->PyTuple_New(3);
-    rt->PyTuple_SetItem(argsTuple, 0, rt->PyUnicode_FromString(expr));
+    rt->PyTuple_SetItem(argsTuple, 0, pyExpr);
     rt->Py_IncRef(mainDict);
     rt->PyTuple_SetItem(argsTuple, 1, mainDict);
     rt->Py_IncRef(mainDict);
@@ -490,8 +508,9 @@ Value pythonEvalNative(int argCount, Value* args) {
     rt->Py_DecRef(builtins);
 
     if (!res) {
-        if (rt->PyErr_Clear) rt->PyErr_Clear();
-        runtimeError("Python eval() execution failed.");
+        char errBuf[256];
+        extractPyException(rt, errBuf, sizeof(errBuf));
+        runtimeError("Python eval() execution failed: %s", errBuf);
         return NONE_VAL;
     }
 
@@ -518,6 +537,37 @@ Value pythonExecNative(int argCount, Value* args) {
             double f = mul ? strtod(mul + 2, NULL) : 1.0;
             strncpy(g_fbFuncs[g_fbFuncCount].name, name, 63);
             g_fbFuncs[g_fbFuncCount].factor = f;
+            g_fbFuncs[g_fbFuncCount].isString = false;
+            g_fbFuncs[g_fbFuncCount].strPrefix[0] = '\0';
+            g_fbFuncs[g_fbFuncCount].strSuffix[0] = '\0';
+
+            /* Parse string concatenation or literals in return (e.g. return 'Hello ' + name + '!') */
+            if (retKw) {
+                const char* q1 = strpbrk(retKw, "'\"");
+                if (q1) {
+                    char qc = *q1;
+                    const char* q2 = strchr(q1 + 1, qc);
+                    if (q2) {
+                        size_t pLen = (size_t)(q2 - (q1 + 1));
+                        if (pLen > 127) pLen = 127;
+                        memcpy(g_fbFuncs[g_fbFuncCount].strPrefix, q1 + 1, pLen);
+                        g_fbFuncs[g_fbFuncCount].strPrefix[pLen] = '\0';
+                        g_fbFuncs[g_fbFuncCount].isString = true;
+
+                        const char* q3 = strpbrk(q2 + 1, "'\"");
+                        if (q3) {
+                            char qc2 = *q3;
+                            const char* q4 = strchr(q3 + 1, qc2);
+                            if (q4) {
+                                size_t sLen = (size_t)(q4 - (q3 + 1));
+                                if (sLen > 127) sLen = 127;
+                                memcpy(g_fbFuncs[g_fbFuncCount].strSuffix, q3 + 1, sLen);
+                                g_fbFuncs[g_fbFuncCount].strSuffix[sLen] = '\0';
+                            }
+                        }
+                    }
+                }
+            }
             g_fbFuncCount++;
         }
         return TRUE_VAL;
@@ -530,8 +580,17 @@ Value pythonExecNative(int argCount, Value* args) {
     PyObjectPtr execFn = rt->PyObject_GetAttrString(builtins, "exec");
     if (!execFn) { rt->Py_DecRef(builtins); return FALSE_VAL; }
 
+    PyObjectPtr pyCode = rt->PyUnicode_FromString(code);
+    if (!pyCode) {
+        if (rt->PyErr_Clear) rt->PyErr_Clear();
+        rt->Py_DecRef(execFn);
+        rt->Py_DecRef(builtins);
+        runtimeError("Python exec(): failed to convert code string.");
+        return FALSE_VAL;
+    }
+
     PyObjectPtr argsTuple = rt->PyTuple_New(3);
-    rt->PyTuple_SetItem(argsTuple, 0, rt->PyUnicode_FromString(code));
+    rt->PyTuple_SetItem(argsTuple, 0, pyCode);
     rt->Py_IncRef(mainDict);
     rt->PyTuple_SetItem(argsTuple, 1, mainDict);
     rt->Py_IncRef(mainDict);
@@ -543,8 +602,9 @@ Value pythonExecNative(int argCount, Value* args) {
     rt->Py_DecRef(builtins);
 
     if (!res) {
-        if (rt->PyErr_Clear) rt->PyErr_Clear();
-        runtimeError("Python exec() execution failed.");
+        char errBuf[256];
+        extractPyException(rt, errBuf, sizeof(errBuf));
+        runtimeError("Python exec() execution failed: %s", errBuf);
         return FALSE_VAL;
     }
 
@@ -651,9 +711,15 @@ Value pythonCallNative(int argCount, Value* args) {
     if (!rt->isInitialized) {
         if (IS_STRING(args[0])) {
             const char* fnName = AS_CSTRING(args[0]);
-            double a = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : (argCount >= 2 && IS_INT(args[1])) ? (double)AS_INT(args[1]) : 0.0;
             for (int i = 0; i < g_fbFuncCount; i++) {
                 if (strcmp(g_fbFuncs[i].name, fnName) == 0) {
+                    if (g_fbFuncs[i].isString) {
+                        const char* argStr = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "";
+                        char buf[384];
+                        snprintf(buf, sizeof(buf), "%s%s%s", g_fbFuncs[i].strPrefix, argStr, g_fbFuncs[i].strSuffix);
+                        return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+                    }
+                    double a = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : (argCount >= 2 && IS_INT(args[1])) ? (double)AS_INT(args[1]) : 0.0;
                     return NUMBER_VAL(a * g_fbFuncs[i].factor);
                 }
             }

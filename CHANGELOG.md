@@ -4,6 +4,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.110.1] - 2026-09-05
+
+### Fixed
+- **CPython Bridge `py.exec()` String & Exception Handling (`src/python_bridge.c`)**:
+  - Fixed fallback evaluator false match on `*args` / `*kwargs` in parameter list by scoping the multiplication factor scan strictly after the `return` statement keyword.
+  - Added support for string-returning functions and string parameter concatenation in the lightweight fallback evaluator (`py.exec` / `py.call`).
+  - Added detailed exception extraction (`extractPyException`) to `py.exec()` and `py.eval()`, delivering precise Python error traces upon failure.
+  - Added null-safety validation for `PyUnicode_FromString` in `py.exec()` and `py.eval()` to avoid passing null pointers to the CPython interpreter.
+
 ## [7.110.0] - 2026-09-05
 
 ### Performance
