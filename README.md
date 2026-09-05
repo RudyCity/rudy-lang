@@ -6,7 +6,14 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.120.0
+## 🚀 Key Features of Rudy v7.121.0
+
+### 0. Complete Full-Stack React Ecosystem: Native JSX, CLI Auditor, Hydration & AI Trainer (v7.121.0)
+Rudy v7.121.0 completes the comprehensive 4-pillar full-stack React and AI ecosystem:
+1. **Native JSX Syntax in Pratt Parser**: Write `<div class="card">{user}</div>` natively in Rudy code without Babel or build steps.
+2. **Project-Wide CLI Auditor (`rudy audit [dir]`)**: Scans codebases to triangulate backend endpoints and client actions, catching `[CRITICAL 404]` missing endpoints and ghost routes.
+3. **Isomorphic Hydration & Hooks (`react.hydrate_page`, `react.use_state`)**: Compiles production HTML5 document shells with embedded SSR markup, JSON state payloads, and client scripts.
+4. **Native Neural Model Training Pipeline (`react.train_model`)**: Trains custom code intelligence neural models on full-stack codebases and exports weights to `.rmdl` binary format.
 
 ### 0. Native React Engine, Zero-Node SSR & Unified AI Training Pipeline (v7.120.0)
 Rudy v7.120.0 integrates native React execution and full-stack codebase unification directly into the C runtime:

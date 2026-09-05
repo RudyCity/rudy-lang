@@ -4,6 +4,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.121.0] - 2026-09-06
+
+### Added
+- **Native JSX Literal Syntax in Rudy Pratt Compiler (`include/rudy/jsx_parser.h`, `src/jsx_parser.c`, `src/compiler_rules.c`)**:
+  - Direct prefix `<` JSX literal parsing into the compiler expression grammar without external preprocessors or Babel transforms.
+  - Generates optimized Virtual DOM dictionaries emitting `OP_BUILD_MAP` and `OP_BUILD_LIST` bytecode.
+  - Supports keyword attributes (e.g. `class="card"`, `for="input"`), self-closing tags (`<input />`), embedded dynamic Rudy expressions (`{user.name}`), and recursive child nesting.
+- **Project-Wide Static Codebase Auditor CLI (`include/rudy/audit_engine.h`, `src/audit_engine.c`, `src/main.c`)**:
+  - Added CLI command `rudy audit [path] [--json] [--export-ai]` to statically scan and cross-verify full-stack repositories.
+  - Automatically discovers backend HTTP route definitions (`@server.get`, `@app.post`, `server.route`) and frontend client request triggers (`fetch`, `axios`, `action="..."`, `endpoint="..."`).
+  - Triangulates routes to detect missing backend endpoints (`[CRITICAL 404]`), dead forms, and unconsumed ghost routes. Supports AI training dataset export directly from the CLI.
+- **Client-Side Hydration & React 19 State Runtime (`include/rudy/react_hydration.h`, `src/react_hydration.c`)**:
+  - Added `react.hydrate_page(component, props, client_bundle)` to compile and serve complete HTML5 isomorphic document shells with embedded SSR markup, serialized JSON hydration payloads, and client scripts.
+  - Added isomorphic state hooks in the `react` namespace: `react.use_state(initial)`, `react.use_reducer(reducer, initial)`, and bundle loaders (`react.load_bundle(path)`).
+- **Native Full-Stack AI Neural Trainer (`include/rudy/ai_fullstack_trainer.h`, `src/ai_fullstack_trainer.c`)**:
+  - Added `react.train_model(dataset, "output_model.rmdl", epochs=5, lr=0.01)` pipeline for training custom AI code completion and routing models.
+  - Runs forward propagation, cross-entropy loss computation, and exports trained weights directly to the native Rudy `.rmdl` binary format via `rmdlExportModelEx`.
+- **Test Suite #194 (`tests/test_suite_fullstack_react_complete.c`)**:
+  - Validates native JSX compilation, CLI route integrity triangulation, client HTML hydration rendering, and `.rmdl` neural weight generation.
+
 ## [7.120.0] - 2026-09-06
 
 ### Added

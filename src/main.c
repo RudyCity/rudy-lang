@@ -19,6 +19,7 @@
 #include "rudy/edge_worker.h"
 #include "rudy/skills_cli.h"
 #include "rudy/doctor.h"
+#include "rudy/audit_engine.h"
 #include "rudy/diagnostic.h"
 #include "rudy/test_framework.h"
 #include "rudy/ai_model_format.h"
@@ -660,6 +661,12 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && strcmp(argv[1], "doctor") == 0) {
         int r = handleDoctorCommand(argc, argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "audit") == 0) {
+        int r = handleAuditCommand(argc, argv);
         freeVM();
         return r;
     }

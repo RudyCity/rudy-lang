@@ -1,0 +1,21 @@
+#ifndef RUDY_AI_FULLSTACK_TRAINER_H
+#define RUDY_AI_FULLSTACK_TRAINER_H
+
+#include "rudy/common.h"
+#include "rudy/value.h"
+#include "rudy/object.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Register AI training bridge for unified fullstack codebase into the 'react' module
+void registerFullstackAiTrainer(ObjModule* reactMod);
+
+Value reactTrainModelNative(int argCount, Value* args);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // RUDY_AI_FULLSTACK_TRAINER_H

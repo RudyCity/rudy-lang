@@ -241,6 +241,10 @@ set(RUDY_CORE_SOURCES
     src/exceptions.c
     src/builtin_traceback.c
     src/react_engine.c
+    src/jsx_parser.c
+    src/audit_engine.c
+    src/react_hydration.c
+    src/ai_fullstack_trainer.c
 )
 
 # Main CLI executable.
@@ -270,6 +274,7 @@ add_executable(rudy_test
     tests/test_suite_frontier_ai_arch.c
     tests/test_suite_ai_production.c
     tests/test_suite_react_engine.c
+    tests/test_suite_fullstack_react_complete.c
     tests/test_version_sync.c)
 
 if(WIN32)

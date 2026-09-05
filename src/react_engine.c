@@ -8,6 +8,8 @@
 // =============================================================================
 
 #include "rudy/react_engine.h"
+#include "rudy/react_hydration.h"
+#include "rudy/ai_fullstack_trainer.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/quickjs_bridge.h"
 #include "rudy/js_engine.h"
@@ -160,6 +162,10 @@ static void renderVNodeToHtml(Value val, HtmlBuffer* buf) {
     if (IS_LIST(val)) {
         ObjList* list = AS_LIST(val);
         for (int i = 0; i < list->items.count; i++) {
+            if (i > 0 && (IS_STRING(list->items.values[i]) || IS_NUMBER(list->items.values[i])) &&
+                         (IS_STRING(list->items.values[i - 1]) || IS_NUMBER(list->items.values[i - 1]))) {
+                appendHtmlString(buf, " ", 1);
+            }
             renderVNodeToHtml(list->items.values[i], buf);
         }
         return;
@@ -569,4 +575,7 @@ void registerBuiltinReact(void) {
     defineNativeInTable(&reactMod->globals, "validate_integrity", reactValidateIntegrityNative, 2);
     defineNativeInTable(&reactMod->globals, "export_for_ai", reactExportForAiNative, -1);
     defineNativeInTable(&reactMod->globals, "version", reactVersionNative, 0);
+
+    registerReactHydration(reactMod);
+    registerFullstackAiTrainer(reactMod);
 }

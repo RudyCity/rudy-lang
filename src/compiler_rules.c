@@ -1,4 +1,5 @@
 #include "rudy/compiler_internal.h"
+#include "rudy/jsx_parser.h"
 
 static void ellipsisLiteral(bool canAssign) {
     (void)canAssign;
@@ -41,9 +42,9 @@ ParseRule rules[] = {
     [TOKEN_EQUAL]         = {NULL,     NULL,       PREC_NONE},
     [TOKEN_EQUAL_EQUAL]   = {NULL,     comparison, PREC_COMPARISON},
     [TOKEN_GREATER]       = {NULL,     comparison, PREC_COMPARISON},
-    [TOKEN_GREATER_EQUAL] = {NULL,     comparison, PREC_COMPARISON},
-    [TOKEN_LESS]          = {NULL,     comparison, PREC_COMPARISON},
-    [TOKEN_LESS_EQUAL]    = {NULL,     comparison, PREC_COMPARISON},
+    [TOKEN_GREATER_EQUAL] = {NULL,       comparison, PREC_COMPARISON},
+    [TOKEN_LESS]          = {jsxLiteral, comparison, PREC_COMPARISON},
+    [TOKEN_LESS_EQUAL]    = {NULL,       comparison, PREC_COMPARISON},
     [TOKEN_PLUS_EQUAL]    = {NULL,     NULL,   PREC_NONE},
     [TOKEN_MINUS_EQUAL]   = {NULL,     NULL,   PREC_NONE},
     [TOKEN_STAR_EQUAL]    = {NULL,     NULL,   PREC_NONE},
