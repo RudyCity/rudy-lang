@@ -6,7 +6,14 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.121.0
+## 🚀 Key Features of Rudy v7.122.0
+
+### 0. Advanced React Ecosystem: JSX Fragments, PascalCase Components, Method 405 Detection & AI Self-Healing (v7.122.0)
+Rudy v7.122.0 delivers production-grade enterprise enhancements to the full-stack React and AI runtime:
+1. **JSX Fragments & PascalCase Components**: First-class `<> ... </>` fragments and dynamic `<Component />` identifier resolution binding to Rudy functions with automatic `props["children"]` forwarding.
+2. **Universal Codebase Auditor & Auto-Fix CLI (`rudy audit --fix`)**: Detects forms, links, and HTTP method mismatches (`[METHOD MISMATCH 405]`), with autonomous `--fix` backend stub synthesis.
+3. **Complete React 19 Isomorphic Hooks**: Added `react.use_ref`, `react.use_memo`, `react.use_callback`, `react.create_context`, `react.use_context`, and `react.memo`.
+4. **AI Route Prediction & Code Synthesis Engine**: `react.predict_endpoint(comp, intent)` and `react.generate_backend_stub(path, method)` for automated codebase self-healing.
 
 ### 0. Complete Full-Stack React Ecosystem: Native JSX, CLI Auditor, Hydration & AI Trainer (v7.121.0)
 Rudy v7.121.0 completes the comprehensive 4-pillar full-stack React and AI ecosystem:

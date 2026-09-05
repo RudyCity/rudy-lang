@@ -13,6 +13,8 @@ extern "C" {
 void registerFullstackAiTrainer(ObjModule* reactMod);
 
 Value reactTrainModelNative(int argCount, Value* args);
+Value reactPredictEndpointNative(int argCount, Value* args);
+Value reactGenerateBackendStubNative(int argCount, Value* args);
 
 #ifdef __cplusplus
 }

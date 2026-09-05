@@ -4,6 +4,29 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.122.0] - 2026-09-06
+
+### Added
+- **Native JSX Fragment Syntax & Component Identifier Resolution (`src/jsx_parser.c`, `src/react_engine.c`)**:
+  - Added support for JSX Fragments (`<> ... </>`), compiling to `Fragment` virtual elements rendered without outer HTML tags.
+  - Implemented dynamic PascalCase component lookup (`<UserCard ... />`) binding to callable functions and closures in lexical/global scope.
+  - Supported dotted component expressions (`<UI.Button ... />`) via `OP_GET_PROPERTY`.
+  - Added automatic `props["children"]` forwarding when invoking Rudy functional components.
+- **Universal Codebase Auditor with Method Mismatch Detection & Auto-Fix CLI (`src/audit_engine.c`)**:
+  - Expanded route pattern matchers to cover `@server.put/delete`, `@app.get/post/put/delete`, `@router.*`, and direct method calls.
+  - Expanded frontend trigger detection for `<form action="...">`, `<a href="/api/...">`, and Axios/HTTP requests.
+  - Added `[METHOD MISMATCH 405]` detection when an action calls an endpoint with an mismatched HTTP method.
+  - Added `--fix [file.rdy]` CLI flag to autonomously synthesize runnable Rudy backend route handlers for all detected missing endpoints.
+- **Extended React 19 Isomorphic Hooks Runtime (`include/rudy/react_hydration.h`, `src/react_hydration.c`)**:
+  - Added `react.use_ref(initial)` returning mutable `{"current": initial}` dictionaries.
+  - Added `react.use_memo(fn, deps)`, `react.use_callback(fn, deps)`, `react.create_context(default_val)`, and `react.use_context(ctx)`.
+  - Added `react.memo(component)` HOC wrapper.
+- **AI Route Prediction & Backend Stub Synthesis Engine (`include/rudy/ai_fullstack_trainer.h`, `src/ai_fullstack_trainer.c`)**:
+  - Added `react.predict_endpoint(component_name, action_intent)` predicting routes, methods, and confidence scores from UI context.
+  - Added `react.generate_backend_stub(path, method)` generating complete, idiomatic Rudy backend route handlers.
+- **Test Suite #195 (`tests/test_suite_fullstack_react_advanced.c`)**:
+  - Comprehensive unit test suite validating JSX fragments, PascalCase components, children forwarding, React 19 hooks, and AI stub generation.
+
 ## [7.121.0] - 2026-09-06
 
 ### Added

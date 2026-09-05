@@ -275,6 +275,7 @@ add_executable(rudy_test
     tests/test_suite_ai_production.c
     tests/test_suite_react_engine.c
     tests/test_suite_fullstack_react_complete.c
+    tests/test_suite_fullstack_react_advanced.c
     tests/test_version_sync.c)
 
 if(WIN32)

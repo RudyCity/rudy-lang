@@ -18,67 +18,93 @@ void jsxLiteral(bool canAssign) {
     (void)canAssign;
     // When jsxLiteral is called, parser.previous is TOKEN_LESS ('<')
 
-    if (!isJsxIdentifierOrKeyword(parser.current.type)) {
-        consume(TOKEN_IDENTIFIER, "Expected tag or component name after '<' in JSX element.");
+    bool isFragment = false;
+    Token tagTok = {0};
+
+    if (match(TOKEN_GREATER)) {
+        // Empty tag <> (Fragment)
+        isFragment = true;
+    } else if (isJsxIdentifierOrKeyword(parser.current.type)) {
+        advance();
+        tagTok = parser.previous;
+    } else {
+        consume(TOKEN_IDENTIFIER, "Expected tag, component name, or '>' for fragment after '<' in JSX element.");
         return;
     }
-    advance();
-    Token tagTok = parser.previous;
 
     // 1. $$typeof: "Symbol(react.element)"
     emitConstant(OBJ_VAL(copyString("$$typeof", 8)));
     emitConstant(OBJ_VAL(copyString("Symbol(react.element)", 21)));
 
-    // 2. type: "tag"
+    // 2. type: "tag" or component variable
     emitConstant(OBJ_VAL(copyString("type", 4)));
-    emitConstant(OBJ_VAL(copyString(tagTok.start, tagTok.length)));
+    if (isFragment) {
+        emitConstant(OBJ_VAL(copyString("Fragment", 8)));
+    } else if (tagTok.start[0] >= 'A' && tagTok.start[0] <= 'Z') {
+        // Component function/class identifier in scope
+        namedVariable(tagTok, false);
+        while (match(TOKEN_DOT)) {
+            consume(TOKEN_IDENTIFIER, "Expected property name after '.' in JSX component.");
+            uint8_t propIdx = (uint8_t)makeConstant(OBJ_VAL(copyString(parser.previous.start, parser.previous.length)));
+            emitBytes(OP_GET_PROPERTY, propIdx);
+        }
+    } else {
+        emitConstant(OBJ_VAL(copyString(tagTok.start, tagTok.length)));
+    }
 
     // 3. props: {...}
     emitConstant(OBJ_VAL(copyString("props", 5)));
 
     int propCount = 0;
-    while (!check(TOKEN_GREATER) && !check(TOKEN_SLASH) && !check(TOKEN_EOF)) {
-        if (parser.panicMode) break;
+    if (!isFragment) {
+        while (!check(TOKEN_GREATER) && !check(TOKEN_SLASH) && !check(TOKEN_EOF)) {
+            if (parser.panicMode) break;
 
-        if (!isJsxIdentifierOrKeyword(parser.current.type)) {
-            errorAtCurrent("Expected attribute name in JSX element.");
-            advance();
-            break;
-        }
-        advance();
-        Token attrTok = parser.previous;
-
-        emitConstant(OBJ_VAL(copyString(attrTok.start, attrTok.length)));
-
-        if (match(TOKEN_EQUAL)) {
-            if (match(TOKEN_LBRACE)) {
-                expression();
-                consume(TOKEN_RBRACE, "Expected '}' after JSX attribute expression.");
-            } else if (match(TOKEN_STRING)) {
-                int len = parser.previous.length - 2;
-                if (len < 0) len = 0;
-                emitConstant(OBJ_VAL(copyString(parser.previous.start + 1, len)));
-            } else if (match(TOKEN_INT) || match(TOKEN_FLOAT)) {
-                double val = strtod(parser.previous.start, NULL);
-                emitConstant(FLOAT_VAL(val));
-            } else {
-                expression();
+            if (!isJsxIdentifierOrKeyword(parser.current.type)) {
+                errorAtCurrent("Expected attribute name in JSX element.");
+                advance();
+                break;
             }
-        } else {
-            emitByte(OP_TRUE);
+            advance();
+            Token attrTok = parser.previous;
+
+            emitConstant(OBJ_VAL(copyString(attrTok.start, attrTok.length)));
+
+            if (match(TOKEN_EQUAL)) {
+                if (match(TOKEN_LBRACE)) {
+                    expression();
+                    consume(TOKEN_RBRACE, "Expected '}' after JSX attribute expression.");
+                } else if (match(TOKEN_STRING)) {
+                    int len = parser.previous.length - 2;
+                    if (len < 0) len = 0;
+                    emitConstant(OBJ_VAL(copyString(parser.previous.start + 1, len)));
+                } else if (match(TOKEN_INT)) {
+                    int64_t val = (int64_t)strtoll(parser.previous.start, NULL, 10);
+                    emitConstant(INT_VAL(val));
+                } else if (match(TOKEN_FLOAT)) {
+                    double val = strtod(parser.previous.start, NULL);
+                    emitConstant(FLOAT_VAL(val));
+                } else {
+                    expression();
+                }
+            } else {
+                emitByte(OP_TRUE);
+            }
+            propCount++;
         }
-        propCount++;
     }
     emitBytes(OP_BUILD_DICT, (uint8_t)propCount);
 
     // 4. children: [...]
     emitConstant(OBJ_VAL(copyString("children", 8)));
 
-    if (match(TOKEN_SLASH)) {
+    if (!isFragment && match(TOKEN_SLASH)) {
         consume(TOKEN_GREATER, "Expected '>' after '/' in self-closing JSX element.");
         emitBytes(OP_BUILD_LIST, 0);
     } else {
-        consume(TOKEN_GREATER, "Expected '>' after JSX opening tag.");
+        if (!isFragment) {
+            consume(TOKEN_GREATER, "Expected '>' after JSX opening tag.");
+        }
 
         int childCount = 0;
         while (!check(TOKEN_EOF)) {
@@ -97,12 +123,19 @@ void jsxLiteral(bool canAssign) {
                 if (isClosing) {
                     advance(); // '<'
                     advance(); // '/'
-                    if (isJsxIdentifierOrKeyword(parser.current.type)) {
-                        advance();
+                    if (isFragment) {
+                        consume(TOKEN_GREATER, "Expected '>' for closing JSX fragment '</>'.");
                     } else {
-                        consume(TOKEN_IDENTIFIER, "Expected closing tag name in JSX.");
+                        if (isJsxIdentifierOrKeyword(parser.current.type)) {
+                            advance();
+                            while (match(TOKEN_DOT)) {
+                                if (isJsxIdentifierOrKeyword(parser.current.type)) advance();
+                            }
+                        } else {
+                            consume(TOKEN_IDENTIFIER, "Expected closing tag name in JSX.");
+                        }
+                        consume(TOKEN_GREATER, "Expected '>' after JSX closing tag.");
                     }
-                    consume(TOKEN_GREATER, "Expected '>' after JSX closing tag.");
                     break;
                 } else {
                     advance(); // '<'
@@ -118,7 +151,11 @@ void jsxLiteral(bool canAssign) {
                 if (len < 0) len = 0;
                 emitConstant(OBJ_VAL(copyString(parser.previous.start + 1, len)));
                 childCount++;
-            } else if (match(TOKEN_INT) || match(TOKEN_FLOAT)) {
+            } else if (match(TOKEN_INT)) {
+                int64_t val = (int64_t)strtoll(parser.previous.start, NULL, 10);
+                emitConstant(INT_VAL(val));
+                childCount++;
+            } else if (match(TOKEN_FLOAT)) {
                 double val = strtod(parser.previous.start, NULL);
                 emitConstant(FLOAT_VAL(val));
                 childCount++;
@@ -133,6 +170,6 @@ void jsxLiteral(bool canAssign) {
         emitBytes(OP_BUILD_LIST, (uint8_t)childCount);
     }
 
-    // Build complete VNode dictionary with 4 entries
+    // Build complete VNode dictionary with 4 entries ($$typeof, type, props, children)
     emitBytes(OP_BUILD_DICT, 4);
 }

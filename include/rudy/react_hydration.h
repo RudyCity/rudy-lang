@@ -18,6 +18,11 @@ Value reactUseStateNative(int argCount, Value* args);
 Value reactUseReducerNative(int argCount, Value* args);
 Value reactUseEffectNative(int argCount, Value* args);
 Value reactUseContextNative(int argCount, Value* args);
+Value reactUseRefNative(int argCount, Value* args);
+Value reactUseMemoNative(int argCount, Value* args);
+Value reactUseCallbackNative(int argCount, Value* args);
+Value reactCreateContextNative(int argCount, Value* args);
+Value reactMemoNative(int argCount, Value* args);
 
 #ifdef __cplusplus
 }

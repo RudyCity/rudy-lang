@@ -70,6 +70,51 @@ Value reactUseEffectNative(int argCount, Value* args) {
 }
 
 Value reactUseContextNative(int argCount, Value* args) {
+    if (argCount >= 1) {
+        if (IS_DICT(args[0])) {
+            Value curVal;
+            if (dictGet(AS_DICT(args[0]), OBJ_VAL(copyString("_currentValue", 13)), &curVal)) {
+                return curVal;
+            }
+        }
+        return args[0];
+    }
+    return NONE_VAL;
+}
+
+Value reactUseRefNative(int argCount, Value* args) {
+    Value initVal = (argCount >= 1) ? args[0] : NONE_VAL;
+    ObjDict* ref = newDict();
+    push(OBJ_VAL(ref));
+    dictSet(ref, OBJ_VAL(copyString("current", 7)), initVal);
+    pop();
+    return OBJ_VAL(ref);
+}
+
+Value reactUseMemoNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    if (IS_CLOSURE(args[0]) || IS_FUNCTION(args[0]) || IS_NATIVE(args[0])) {
+        return callRudyFunction(args[0], 0, NULL);
+    }
+    return args[0];
+}
+
+Value reactUseCallbackNative(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return NONE_VAL;
+}
+
+Value reactCreateContextNative(int argCount, Value* args) {
+    Value defVal = (argCount >= 1) ? args[0] : NONE_VAL;
+    ObjDict* ctx = newDict();
+    push(OBJ_VAL(ctx));
+    dictSet(ctx, OBJ_VAL(copyString("$$typeof", 8)), OBJ_VAL(copyString("Symbol(react.context)", 21)));
+    dictSet(ctx, OBJ_VAL(copyString("_currentValue", 13)), defVal);
+    pop();
+    return OBJ_VAL(ctx);
+}
+
+Value reactMemoNative(int argCount, Value* args) {
     if (argCount >= 1) return args[0];
     return NONE_VAL;
 }
@@ -157,4 +202,13 @@ void registerReactHydration(ObjModule* reactMod) {
     defineNativeInTable(&reactMod->globals, "useEffect", reactUseEffectNative, -1);
     defineNativeInTable(&reactMod->globals, "use_context", reactUseContextNative, -1);
     defineNativeInTable(&reactMod->globals, "useContext", reactUseContextNative, -1);
+    defineNativeInTable(&reactMod->globals, "use_ref", reactUseRefNative, -1);
+    defineNativeInTable(&reactMod->globals, "useRef", reactUseRefNative, -1);
+    defineNativeInTable(&reactMod->globals, "use_memo", reactUseMemoNative, -1);
+    defineNativeInTable(&reactMod->globals, "useMemo", reactUseMemoNative, -1);
+    defineNativeInTable(&reactMod->globals, "use_callback", reactUseCallbackNative, -1);
+    defineNativeInTable(&reactMod->globals, "useCallback", reactUseCallbackNative, -1);
+    defineNativeInTable(&reactMod->globals, "create_context", reactCreateContextNative, -1);
+    defineNativeInTable(&reactMod->globals, "createContext", reactCreateContextNative, -1);
+    defineNativeInTable(&reactMod->globals, "memo", reactMemoNative, 1);
 }

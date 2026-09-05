@@ -185,6 +185,12 @@ static void renderVNodeToHtml(Value val, HtmlBuffer* buf) {
         if (IS_CLOSURE(typeVal) || IS_FUNCTION(typeVal) || IS_NATIVE(typeVal)) {
             Value propsVal = NONE_VAL;
             dictGet(dict, OBJ_VAL(rStr("props")), &propsVal);
+            if (IS_DICT(propsVal)) {
+                Value childrenVal;
+                if (dictGet(dict, OBJ_VAL(rStr("children")), &childrenVal)) {
+                    dictSet(AS_DICT(propsVal), OBJ_VAL(rStr("children")), childrenVal);
+                }
+            }
             Value rendered = callRudyFunction(typeVal, 1, &propsVal);
             renderVNodeToHtml(rendered, buf);
             return;
@@ -192,6 +198,15 @@ static void renderVNodeToHtml(Value val, HtmlBuffer* buf) {
 
         if (!IS_STRING(typeVal)) return;
         const char* tag = AS_STRING(typeVal)->chars;
+
+        // Check for Fragment (<> ... </>)
+        if (strcmp(tag, "Fragment") == 0 || strcmp(tag, "") == 0 || strcmp(tag, "react.fragment") == 0) {
+            Value childrenVal;
+            if (dictGet(dict, OBJ_VAL(rStr("children")), &childrenVal)) {
+                renderVNodeToHtml(childrenVal, buf);
+            }
+            return;
+        }
 
         // Opening tag: <tag
         appendHtmlString(buf, "<", 1);
@@ -417,7 +432,8 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
         const char* actionStr = AS_STRING(actionVal)->chars;
         const char* compMethod = IS_STRING(methodVal) ? AS_STRING(methodVal)->chars : "POST";
 
-        bool found = false;
+        bool foundExact = false;
+        bool foundPath = false;
         for (int r = 0; r < routes->items.count; r++) {
             Value rVal = routes->items.values[r];
             if (!IS_DICT(rVal)) continue;
@@ -433,21 +449,28 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
                 const char* rPath = AS_STRING(rPathVal)->chars;
                 const char* rMethod = IS_STRING(rMethodVal) ? AS_STRING(rMethodVal)->chars : "GET";
 
-                if (strcmp(actionStr, rPath) == 0 && _stricmp(compMethod, rMethod) == 0) {
-                    found = true;
-                    routeMatched[r] = true;
-                    break;
+                if (strcmp(actionStr, rPath) == 0) {
+                    foundPath = true;
+                    if (_stricmp(compMethod, rMethod) == 0) {
+                        foundExact = true;
+                        routeMatched[r] = true;
+                        break;
+                    }
                 }
             }
         }
 
-        if (!found) {
+        if (!foundExact) {
             ObjDict* missingItem = newDict();
             push(OBJ_VAL(missingItem));
             dictSet(missingItem, OBJ_VAL(rStr("component")), nameVal);
             dictSet(missingItem, OBJ_VAL(rStr("endpoint")), actionVal);
             dictSet(missingItem, OBJ_VAL(rStr("method")), methodVal);
-            dictSet(missingItem, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("DISCONNECTED_404")));
+            if (foundPath) {
+                dictSet(missingItem, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("METHOD_MISMATCH_405")));
+            } else {
+                dictSet(missingItem, OBJ_VAL(rStr("status")), OBJ_VAL(rStr("DISCONNECTED_404")));
+            }
             listAppend(missingEndpoints, OBJ_VAL(missingItem));
             pop(); // missingItem
         }
@@ -465,10 +488,13 @@ Value reactValidateIntegrityNative(int argCount, Value* args) {
     push(OBJ_VAL(result));
 
     bool passed = (missingEndpoints->items.count == 0);
+    int connectedCount = components->items.count - missingEndpoints->items.count;
+    if (connectedCount < 0) connectedCount = 0;
     dictSet(result, OBJ_VAL(rStr("passed")), BOOL_VAL(passed));
     dictSet(result, OBJ_VAL(rStr("status")), OBJ_VAL(rStr(passed ? "PASSED" : "ANOMALIES_FOUND")));
     dictSet(result, OBJ_VAL(rStr("total_routes")), INT_VAL(routes->items.count));
     dictSet(result, OBJ_VAL(rStr("total_components")), INT_VAL(components->items.count));
+    dictSet(result, OBJ_VAL(rStr("connected_count")), INT_VAL(connectedCount));
     dictSet(result, OBJ_VAL(rStr("missing_endpoints")), OBJ_VAL(missingEndpoints));
     dictSet(result, OBJ_VAL(rStr("ghost_endpoints")), OBJ_VAL(ghostEndpoints));
 

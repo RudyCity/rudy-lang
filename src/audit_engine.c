@@ -45,6 +45,8 @@ typedef struct {
     char file[512];
     int line;
     bool matched;
+    bool methodMismatch;
+    char expectedMethod[16];
 } AuditAction;
 
 typedef struct {
@@ -54,6 +56,7 @@ typedef struct {
     int actionCount;
     int filesScanned;
     int missingCount;
+    int methodMismatchCount;
     int ghostCount;
 } AuditContext;
 
@@ -89,69 +92,75 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
         lineBuf[len] = '\0';
 
         // 1. Scan for Backend Routes
-        // Patterns: @server.get("/..."), @server.post, @app.get, @app.post, server.route("METHOD", "PATH")
-        if (strstr(lineBuf, "@server.get(") || strstr(lineBuf, "@app.get(")) {
-            if (ctx->routeCount < MAX_AUDIT_ROUTES) {
+        const char* routeMethod = NULL;
+        const char* routePathStart = NULL;
+
+        if (strstr(lineBuf, "@server.get(") || strstr(lineBuf, "@app.get(") ||
+            strstr(lineBuf, "@router.get(") || strstr(lineBuf, "server.get(") || strstr(lineBuf, "app.get(")) {
+            routeMethod = "GET";
+            routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.post(") || strstr(lineBuf, "@app.post(") ||
+                   strstr(lineBuf, "@router.post(") || strstr(lineBuf, "server.post(") || strstr(lineBuf, "app.post(")) {
+            routeMethod = "POST";
+            routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.put(") || strstr(lineBuf, "@app.put(") ||
+                   strstr(lineBuf, "@router.put(") || strstr(lineBuf, "server.put(") || strstr(lineBuf, "app.put(")) {
+            routeMethod = "PUT";
+            routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.delete(") || strstr(lineBuf, "@app.delete(") ||
+                   strstr(lineBuf, "@router.delete(") || strstr(lineBuf, "server.delete(") || strstr(lineBuf, "app.delete(")) {
+            routeMethod = "DELETE";
+            routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.route(") || strstr(lineBuf, "server.route(") ||
+                   strstr(lineBuf, "@app.route(") || strstr(lineBuf, "app.route(")) {
+            const char* p = strchr(lineBuf, '(');
+            if (p && ctx->routeCount < MAX_AUDIT_ROUTES) {
                 AuditRoute* r = &ctx->routes[ctx->routeCount++];
-                strcpy(r->method, "GET");
-                const char* p = strchr(lineBuf, '(');
-                extractPathString(p ? p + 1 : "", r->path, sizeof(r->path));
-                snprintf(r->file, sizeof(r->file), "%s", filePath);
-                r->line = lineNum;
-                r->called = false;
-                if (r->path[0] != '/') {
-                    ctx->routeCount--;
-                }
-            }
-        } else if (strstr(lineBuf, "@server.post(") || strstr(lineBuf, "@app.post(")) {
-            if (ctx->routeCount < MAX_AUDIT_ROUTES) {
-                AuditRoute* r = &ctx->routes[ctx->routeCount++];
-                strcpy(r->method, "POST");
-                const char* p = strchr(lineBuf, '(');
-                extractPathString(p ? p + 1 : "", r->path, sizeof(r->path));
-                snprintf(r->file, sizeof(r->file), "%s", filePath);
-                r->line = lineNum;
-                r->called = false;
-                if (r->path[0] != '/') {
-                    ctx->routeCount--;
-                }
-            }
-        } else if (strstr(lineBuf, "@server.route(") || strstr(lineBuf, "server.route(")) {
-            if (ctx->routeCount < MAX_AUDIT_ROUTES) {
-                AuditRoute* r = &ctx->routes[ctx->routeCount++];
-                const char* p = strchr(lineBuf, '(');
-                if (p) {
-                    char temp[64];
-                    extractPathString(p + 1, temp, sizeof(temp));
-                    if (strcmp(temp, "GET") == 0 || strcmp(temp, "POST") == 0 ||
-                        strcmp(temp, "PUT") == 0 || strcmp(temp, "DELETE") == 0) {
-                        strcpy(r->method, temp);
-                        const char* p2 = strchr(p + 1, ',');
-                        extractPathString(p2 ? p2 + 1 : "", r->path, sizeof(r->path));
-                    } else {
-                        strcpy(r->method, "GET");
-                        strcpy(r->path, temp);
-                    }
+                char temp[64];
+                extractPathString(p + 1, temp, sizeof(temp));
+                if (strcmp(temp, "GET") == 0 || strcmp(temp, "POST") == 0 ||
+                    strcmp(temp, "PUT") == 0 || strcmp(temp, "DELETE") == 0) {
+                    strcpy(r->method, temp);
+                    const char* p2 = strchr(p + 1, ',');
+                    extractPathString(p2 ? p2 + 1 : "", r->path, sizeof(r->path));
+                } else {
+                    strcpy(r->method, "GET");
+                    strcpy(r->path, temp);
                 }
                 snprintf(r->file, sizeof(r->file), "%s", filePath);
                 r->line = lineNum;
                 r->called = false;
-                if (r->path[0] != '/') {
-                    ctx->routeCount--;
-                }
+                if (r->path[0] != '/') ctx->routeCount--;
             }
         }
 
+        if (routeMethod && routePathStart && ctx->routeCount < MAX_AUDIT_ROUTES) {
+            AuditRoute* r = &ctx->routes[ctx->routeCount++];
+            strcpy(r->method, routeMethod);
+            extractPathString(routePathStart + 1, r->path, sizeof(r->path));
+            snprintf(r->file, sizeof(r->file), "%s", filePath);
+            r->line = lineNum;
+            r->called = false;
+            if (r->path[0] != '/') ctx->routeCount--;
+        }
+
         // 2. Scan for Frontend Actions & Requests
-        // Patterns: fetch("/api/..."), axios.get("/..."), action="/api/...", onClick="/api/..."
         const char* fetchPos = strstr(lineBuf, "fetch(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "axios.get(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "axios.post(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "axios.put(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "axios.delete(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "http.get(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "http.post(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "api.get(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "api.post(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "<form action=\"");
         if (!fetchPos) fetchPos = strstr(lineBuf, "action=\"/api/");
         if (!fetchPos) fetchPos = strstr(lineBuf, "action: \"/api/");
         if (!fetchPos) fetchPos = strstr(lineBuf, "action='/api/");
         if (!fetchPos) fetchPos = strstr(lineBuf, "endpoint=\"/api/");
         if (!fetchPos) fetchPos = strstr(lineBuf, "endpoint: \"/api/");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "onClick=\"/api/");
 
         if (fetchPos && ctx->actionCount < MAX_AUDIT_ACTIONS) {
             AuditAction* a = &ctx->actions[ctx->actionCount++];
@@ -159,8 +168,15 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
             snprintf(a->file, sizeof(a->file), "%s", filePath);
             a->line = lineNum;
             a->matched = false;
+            a->methodMismatch = false;
+            a->expectedMethod[0] = '\0';
 
-            if (strstr(lineBuf, "POST") || strstr(lineBuf, "post") || strstr(lineBuf, "method=\"POST\"")) {
+            if (strstr(lineBuf, "DELETE") || strstr(lineBuf, "delete") || strstr(lineBuf, "axios.delete(")) {
+                strcpy(a->method, "DELETE");
+            } else if (strstr(lineBuf, "PUT") || strstr(lineBuf, "put") || strstr(lineBuf, "axios.put(")) {
+                strcpy(a->method, "PUT");
+            } else if (strstr(lineBuf, "POST") || strstr(lineBuf, "post") || strstr(lineBuf, "method=\"POST\"") ||
+                       strstr(lineBuf, "axios.post(") || strstr(lineBuf, "http.post(")) {
                 strcpy(a->method, "POST");
             } else {
                 strcpy(a->method, "GET");
@@ -275,21 +291,34 @@ static void scanDirectoryRecursive(AuditContext* ctx, const char* dir) {
 
 static void triangulateIntegrity(AuditContext* ctx) {
     ctx->missingCount = 0;
+    ctx->methodMismatchCount = 0;
     ctx->ghostCount = 0;
 
     for (int a = 0; a < ctx->actionCount; a++) {
         AuditAction* act = &ctx->actions[a];
+        bool pathExists = false;
+        char existingMethod[16] = "";
+
         for (int r = 0; r < ctx->routeCount; r++) {
             AuditRoute* route = &ctx->routes[r];
-            if (strcmp(act->action, route->path) == 0 &&
-                _stricmp(act->method, route->method) == 0) {
-                act->matched = true;
-                route->called = true;
-                break;
+            if (strcmp(act->action, route->path) == 0) {
+                pathExists = true;
+                strcpy(existingMethod, route->method);
+                if (_stricmp(act->method, route->method) == 0) {
+                    act->matched = true;
+                    route->called = true;
+                    break;
+                }
             }
         }
         if (!act->matched) {
-            ctx->missingCount++;
+            if (pathExists) {
+                act->methodMismatch = true;
+                strcpy(act->expectedMethod, existingMethod);
+                ctx->methodMismatchCount++;
+            } else {
+                ctx->missingCount++;
+            }
         }
     }
 
@@ -310,12 +339,13 @@ Value auditRunAnalysis(const char* projectRoot) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
 
-    bool passed = (ctx.missingCount == 0);
+    bool passed = (ctx.missingCount == 0 && ctx.methodMismatchCount == 0);
     dictSet(res, OBJ_VAL(copyString("passed", 6)), BOOL_VAL(passed));
     dictSet(res, OBJ_VAL(copyString("files_scanned", 13)), INT_VAL(ctx.filesScanned));
     dictSet(res, OBJ_VAL(copyString("total_routes", 12)), INT_VAL(ctx.routeCount));
     dictSet(res, OBJ_VAL(copyString("total_actions", 13)), INT_VAL(ctx.actionCount));
     dictSet(res, OBJ_VAL(copyString("missing_count", 13)), INT_VAL(ctx.missingCount));
+    dictSet(res, OBJ_VAL(copyString("method_mismatch_count", 21)), INT_VAL(ctx.methodMismatchCount));
     dictSet(res, OBJ_VAL(copyString("ghost_count", 11)), INT_VAL(ctx.ghostCount));
     dictSet(res, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString(passed ? "PASSED" : "ANOMALIES_FOUND", passed ? 6 : 15)));
 
@@ -327,7 +357,9 @@ int handleAuditCommand(int argc, const char* argv[]) {
     const char* targetDir = ".";
     bool jsonOutput = false;
     bool exportAi = false;
+    bool fixOutput = false;
     const char* aiExportFile = NULL;
+    const char* fixFilePath = NULL;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) {
@@ -337,12 +369,18 @@ int handleAuditCommand(int argc, const char* argv[]) {
             if (i + 1 < argc && argv[i + 1][0] != '-') {
                 aiExportFile = argv[++i];
             }
+        } else if (strcmp(argv[i], "--fix") == 0) {
+            fixOutput = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                fixFilePath = argv[++i];
+            }
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: rudy audit [path] [options]\n\n");
             printf("Scan project for missing endpoints, broken form links, and route parity.\n\n");
             printf("Options:\n");
             printf("  --json                  Output report in machine-readable JSON\n");
             printf("  --export-ai [file.json] Generate fine-tuning dataset for custom AI\n");
+            printf("  --fix [file.rdy]        Synthesize runnable backend handler stubs\n");
             printf("  -h, --help              Show this help message\n");
             return 0;
         } else if (argv[i][0] != '-') {
@@ -382,6 +420,49 @@ int handleAuditCommand(int argc, const char* argv[]) {
         return 0;
     }
 
+    if (fixOutput) {
+        const char* dest = fixFilePath ? fixFilePath : "generated_routes.rdy";
+        FILE* fixF = fopen(dest, "w");
+        if (fixF) {
+            fprintf(fixF, "# =============================================================================\n");
+            fprintf(fixF, "# generated_routes.rdy — Autonomous Backend Stubs Synthesized by Rudy\n");
+            fprintf(fixF, "# Generated by `rudy audit --fix` (v%s)\n", RUDY_VERSION);
+            fprintf(fixF, "# =============================================================================\n\n");
+            fprintf(fixF, "import server\n\n");
+
+            int stubsCount = 0;
+            for (int a = 0; a < ctx.actionCount; a++) {
+                AuditAction* act = &ctx.actions[a];
+                if (!act->matched) {
+                    char fnName[128] = "handle";
+                    size_t fi = 6;
+                    const char* p = act->action;
+                    if (strncmp(p, "/api/", 5) == 0) p += 5;
+                    else if (*p == '/') p++;
+
+                    if (*p) fnName[fi++] = '_';
+                    while (*p && fi < sizeof(fnName) - 1) {
+                        if (*p == '/' || *p == '-') {
+                            if (fi > 0 && fnName[fi - 1] != '_') fnName[fi++] = '_';
+                        } else if (isalnum((unsigned char)*p)) {
+                            fnName[fi++] = (char)tolower((unsigned char)*p);
+                        }
+                        p++;
+                    }
+                    fnName[fi] = '\0';
+
+                    fprintf(fixF, "@server.route(\"%s\", \"%s\")\n", act->method, act->action);
+                    fprintf(fixF, "def %s(req, res):\n", fnName);
+                    fprintf(fixF, "    # Auto-synthesized for %s in %s:%d\n", act->component, act->file, act->line);
+                    fprintf(fixF, "    return res.json({\"status\": \"success\", \"endpoint\": \"%s\"})\n\n", act->action);
+                    stubsCount++;
+                }
+            }
+            fclose(fixF);
+            printf("[AUTO-FIX COMPLETE] Synthesized %d backend route stubs in '%s'\n", stubsCount, dest);
+        }
+    }
+
     if (jsonOutput) {
         printf("{\n");
         printf("  \"target_dir\": \"%s\",\n", targetDir);
@@ -389,10 +470,11 @@ int handleAuditCommand(int argc, const char* argv[]) {
         printf("  \"total_routes\": %d,\n", ctx.routeCount);
         printf("  \"total_actions\": %d,\n", ctx.actionCount);
         printf("  \"missing_endpoints\": %d,\n", ctx.missingCount);
+        printf("  \"method_mismatches\": %d,\n", ctx.methodMismatchCount);
         printf("  \"ghost_endpoints\": %d,\n", ctx.ghostCount);
-        printf("  \"status\": \"%s\"\n", ctx.missingCount == 0 ? "PASSED" : "ANOMALIES_FOUND");
+        printf("  \"status\": \"%s\"\n", (ctx.missingCount == 0 && ctx.methodMismatchCount == 0) ? "PASSED" : "ANOMALIES_FOUND");
         printf("}\n");
-        return ctx.missingCount == 0 ? 0 : 1;
+        return (ctx.missingCount == 0 && ctx.methodMismatchCount == 0) ? 0 : 1;
     }
 
     printf("==================================================================\n");
@@ -407,10 +489,15 @@ int handleAuditCommand(int argc, const char* argv[]) {
     for (int a = 0; a < ctx.actionCount; a++) {
         AuditAction* act = &ctx.actions[a];
         if (act->matched) {
-            printf(" [OK CONNECTED]  %-6s %-24s <-- %s (%s:%d)\n",
+            printf(" [OK CONNECTED]     %-6s %-24s <-- %s (%s:%d)\n",
                    act->method, act->action, act->component, act->file, act->line);
+        } else if (act->methodMismatch) {
+            printf(" [METHOD MISMATCH]  %-6s %-24s <-- %s (%s:%d)\n",
+                   act->method, act->action, act->component, act->file, act->line);
+            printf("   --> ERROR: Method mismatch 405! Frontend requests %s '%s', but backend only defines %s '%s'!\n",
+                   act->method, act->action, act->expectedMethod, act->action);
         } else {
-            printf(" [CRITICAL 404]  %-6s %-24s <-- %s (%s:%d)\n",
+            printf(" [CRITICAL 404]     %-6s %-24s <-- %s (%s:%d)\n",
                    act->method, act->action, act->component, act->file, act->line);
             printf("   --> ERROR: Missing backend handler for %s '%s'!\n", act->method, act->action);
         }
@@ -419,17 +506,19 @@ int handleAuditCommand(int argc, const char* argv[]) {
     for (int r = 0; r < ctx.routeCount; r++) {
         AuditRoute* route = &ctx.routes[r];
         if (!route->called) {
-            printf(" [GHOST ROUTE]   %-6s %-24s in %s:%d (Unconsumed by UI)\n",
+            printf(" [GHOST ROUTE]      %-6s %-24s in %s:%d (Unconsumed by UI)\n",
                    route->method, route->path, route->file, route->line);
         }
     }
 
     printf("------------------------------------------------------------------\n");
-    if (ctx.missingCount == 0) {
+    int totalIssues = ctx.missingCount + ctx.methodMismatchCount;
+    if (totalIssues == 0) {
         printf("[AUDIT PASSED] 100%% of frontend actions are connected to backend routes!\n");
         return 0;
     } else {
-        printf("[AUDIT FAILED] Found %d missing endpoint(s)! Broken UI detected.\n", ctx.missingCount);
+        printf("[AUDIT FAILED] Found %d missing endpoint(s) & %d method mismatch(es)!\n",
+               ctx.missingCount, ctx.methodMismatchCount);
         return 1;
     }
 }
