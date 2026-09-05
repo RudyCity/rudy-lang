@@ -195,8 +195,26 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 }
                 if (strcmp(methodName, "export") == 0 || strcmp(methodName, "save") == 0) {
                     if (argCount >= 1 && IS_STRING(args[0])) {
-                        ObjDict* meta = (argCount >= 2 && IS_DICT(args[1])) ? AS_DICT(args[1]) : NULL;
-                        bool ok = rmdlExportModel(dict, AS_CSTRING(args[0]), meta);
+                        const char* path = AS_CSTRING(args[0]);
+                        ObjDict* meta = NULL;
+                        uint32_t flags = 0;
+                        if (argCount >= 2) {
+                            if (IS_DICT(args[1])) {
+                                meta = AS_DICT(args[1]);
+                                if (argCount >= 3 && IS_STRING(args[2])) {
+                                    const char* ps = AS_CSTRING(args[2]);
+                                    if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
+                                    else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
+                                    else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+                                }
+                            } else if (IS_STRING(args[1])) {
+                                const char* ps = AS_CSTRING(args[1]);
+                                if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
+                                else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
+                                else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+                            }
+                        }
+                        bool ok = rmdlExportModelEx(dict, path, meta, flags);
                         *outResult = BOOL_VAL(ok);
                     } else {
                         *outResult = BOOL_VAL(false);

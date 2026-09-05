@@ -52,7 +52,33 @@ typedef struct {
 } SerializedLayer;
 
 bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta) {
+    return rmdlExportModelEx(model, filepath, extraMeta, 0);
+}
+
+bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta, uint32_t flags) {
     if (model == NULL || filepath == NULL) return false;
+
+    // Resolve quantization/precision flags from extraMeta if not explicitly specified
+    if (flags == 0 && extraMeta != NULL) {
+        Value qVal;
+        if (dictGetByCString(extraMeta, "quantize", &qVal) ||
+            dictGetByCString(extraMeta, "precision", &qVal) ||
+            dictGetByCString(extraMeta, "format", &qVal)) {
+            if (IS_STRING(qVal)) {
+                const char* qs = AS_CSTRING(qVal);
+                if (strcmp(qs, "fp32") == 0 || strcmp(qs, "float32") == 0 || strcmp(qs, "float") == 0) {
+                    flags = RMDL_FLAG_FP32;
+                } else if (strcmp(qs, "int8") == 0 || strcmp(qs, "qint8") == 0) {
+                    flags = RMDL_FLAG_INT8;
+                } else if (strcmp(qs, "fp64") == 0 || strcmp(qs, "float64") == 0 || strcmp(qs, "double") == 0) {
+                    flags = RMDL_FLAG_FP64;
+                }
+            }
+        }
+    }
+    if (flags == 0) {
+        flags = RMDL_FLAG_FP64;
+    }
 
     // Collect layers from Sequential or single layer
     ObjList* layersList = NULL;
@@ -172,13 +198,20 @@ bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta) {
 
     uint32_t graphLen = (uint32_t)(layerCount * sizeof(SerializedLayer) +
                                    tensorCount * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
-    uint64_t weightsLen = currentOffset * sizeof(double);
+    uint64_t weightsLen = 0;
+    if (flags & RMDL_FLAG_INT8) {
+        weightsLen = currentOffset * sizeof(int8_t) + (uint64_t)tensorCount * sizeof(float);
+    } else if (flags & RMDL_FLAG_FP32) {
+        weightsLen = currentOffset * sizeof(float);
+    } else {
+        weightsLen = currentOffset * sizeof(double);
+    }
 
     RmdlHeader header;
     memset(&header, 0, sizeof(header));
     memcpy(header.magic, RMDL_MAGIC, 4);
     header.version = RMDL_VERSION;
-    header.flags = RMDL_FLAG_FP64;
+    header.flags = flags;
     header.timestamp = (uint64_t)time(NULL);
     header.layerCount = (uint32_t)layerCount;
     header.tensorCount = (uint32_t)tensorCount;
@@ -203,10 +236,56 @@ bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta) {
         fwrite(&sTensors[t].offset, sizeof(uint64_t), 1, f);
     }
 
-    // Write raw floating-point weights
-    for (int t = 0; t < tensorCount; t++) {
-        ObjTensor* tens = sTensors[t].tensor;
-        fwrite(tens->data, sizeof(double), (size_t)tens->totalElements, f);
+    // Write weights stream according to flags
+    if (flags & RMDL_FLAG_INT8) {
+        for (int t = 0; t < tensorCount; t++) {
+            ObjTensor* tens = sTensors[t].tensor;
+            double maxVal = 0.0;
+            for (int64_t i = 0; i < tens->totalElements; i++) {
+                double v = fabs(tens->data[i]);
+                if (v > maxVal) maxVal = v;
+            }
+            float scale = (maxVal > 1e-12) ? (float)(maxVal / 127.0) : 1.0f;
+            fwrite(&scale, sizeof(float), 1, f);
+            double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
+            int8_t chunk[1024];
+            int64_t remaining = tens->totalElements;
+            int64_t offset = 0;
+            while (remaining > 0) {
+                int64_t toWrite = remaining < 1024 ? remaining : 1024;
+                for (int64_t k = 0; k < toWrite; k++) {
+                    int q = (int)round(tens->data[offset + k] * invScale);
+                    if (q > 127) q = 127;
+                    if (q < -127) q = -127;
+                    chunk[k] = (int8_t)q;
+                }
+                fwrite(chunk, sizeof(int8_t), (size_t)toWrite, f);
+                offset += toWrite;
+                remaining -= toWrite;
+            }
+        }
+    } else if (flags & RMDL_FLAG_FP32) {
+        float chunk[1024];
+        for (int t = 0; t < tensorCount; t++) {
+            ObjTensor* tens = sTensors[t].tensor;
+            int64_t remaining = tens->totalElements;
+            int64_t offset = 0;
+            while (remaining > 0) {
+                int64_t toWrite = remaining < 1024 ? remaining : 1024;
+                for (int64_t k = 0; k < toWrite; k++) {
+                    chunk[k] = (float)tens->data[offset + k];
+                }
+                fwrite(chunk, sizeof(float), (size_t)toWrite, f);
+                offset += toWrite;
+                remaining -= toWrite;
+            }
+        }
+    } else {
+        // FP64 default
+        for (int t = 0; t < tensorCount; t++) {
+            ObjTensor* tens = sTensors[t].tensor;
+            fwrite(tens->data, sizeof(double), (size_t)tens->totalElements, f);
+        }
     }
 
     // Write trailer signature
@@ -282,13 +361,78 @@ Value rmdlLoadModel(const char* filepath) {
         fread(&sTensors[t].offset, sizeof(uint64_t), 1, f);
     }
 
-    // Read raw weights payload
-    double* weightsBuffer = (double*)malloc((size_t)header.weightsLen);
-    if (weightsBuffer == NULL || fread(weightsBuffer, 1, (size_t)header.weightsLen, f) != header.weightsLen) {
+    // Instantiate and stream tensors directly into heap memory (Zero-Copy intermediate buffer)
+    ObjTensor** loadedTensors = (ObjTensor**)malloc(header.tensorCount * sizeof(ObjTensor*));
+    if (loadedTensors == NULL && header.tensorCount > 0) {
         if (metaBuf) free(metaBuf);
         free(sLayers);
         free(sTensors);
-        if (weightsBuffer) free(weightsBuffer);
+        fclose(f);
+        return NONE_VAL;
+    }
+
+    bool streamError = false;
+    for (uint32_t t = 0; t < header.tensorCount; t++) {
+        int64_t shape[8];
+        for (uint32_t d = 0; d < sTensors[t].ndim && d < 8; d++) {
+            shape[d] = (int64_t)sTensors[t].shape[d];
+        }
+        loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
+        push(OBJ_VAL(loadedTensors[t]));
+
+        if (header.flags & RMDL_FLAG_INT8) {
+            float scale = 1.0f;
+            if (fread(&scale, sizeof(float), 1, f) != 1) {
+                streamError = true;
+                break;
+            }
+            double dScale = (double)scale;
+            int8_t chunk[1024];
+            int64_t remaining = (int64_t)sTensors[t].totalElements;
+            int64_t offset = 0;
+            while (remaining > 0) {
+                int64_t toRead = remaining < 1024 ? remaining : 1024;
+                if (fread(chunk, sizeof(int8_t), (size_t)toRead, f) != (size_t)toRead) {
+                    streamError = true;
+                    break;
+                }
+                for (int64_t k = 0; k < toRead; k++) {
+                    loadedTensors[t]->data[offset + k] = (double)chunk[k] * dScale;
+                }
+                offset += toRead;
+                remaining -= toRead;
+            }
+        } else if (header.flags & RMDL_FLAG_FP32) {
+            float chunk[1024];
+            int64_t remaining = (int64_t)sTensors[t].totalElements;
+            int64_t offset = 0;
+            while (remaining > 0) {
+                int64_t toRead = remaining < 1024 ? remaining : 1024;
+                if (fread(chunk, sizeof(float), (size_t)toRead, f) != (size_t)toRead) {
+                    streamError = true;
+                    break;
+                }
+                for (int64_t k = 0; k < toRead; k++) {
+                    loadedTensors[t]->data[offset + k] = (double)chunk[k];
+                }
+                offset += toRead;
+                remaining -= toRead;
+            }
+        } else {
+            // FP64: Direct streaming read into destination tensor buffer
+            size_t nRead = fread(loadedTensors[t]->data, sizeof(double), (size_t)sTensors[t].totalElements, f);
+            if (nRead != (size_t)sTensors[t].totalElements) {
+                streamError = true;
+                break;
+            }
+        }
+    }
+
+    if (streamError) {
+        if (metaBuf) free(metaBuf);
+        free(sLayers);
+        free(sTensors);
+        free(loadedTensors);
         fclose(f);
         runtimeError("Corrupted weights payload in model file '%s'", filepath);
         return NONE_VAL;
@@ -299,19 +443,6 @@ Value rmdlLoadModel(const char* filepath) {
         // Warning on missing trailer, but still proceed if payload intact
     }
     fclose(f);
-
-    // Instantiate instantiated tensors
-    ObjTensor** loadedTensors = (ObjTensor**)malloc(header.tensorCount * sizeof(ObjTensor*));
-    for (uint32_t t = 0; t < header.tensorCount; t++) {
-        int64_t shape[8];
-        for (uint32_t d = 0; d < sTensors[t].ndim && d < 8; d++) {
-            shape[d] = (int64_t)sTensors[t].shape[d];
-        }
-        loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
-        push(OBJ_VAL(loadedTensors[t]));
-        memcpy(loadedTensors[t]->data, weightsBuffer + sTensors[t].offset,
-               (size_t)sTensors[t].totalElements * sizeof(double));
-    }
 
     // Reconstruct neural network model dictionary
     ObjList* layersList = newList();
@@ -396,7 +527,6 @@ Value rmdlLoadModel(const char* filepath) {
     }
 
     free(loadedTensors);
-    free(weightsBuffer);
     free(sLayers);
     free(sTensors);
 
@@ -430,6 +560,10 @@ Value rmdlGetModelInfo(const char* filepath) {
     push(OBJ_VAL(info));
     dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("RMDL")));
     dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(header.version));
+    dictSet(info, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
+    const char* precName = (header.flags & RMDL_FLAG_INT8) ? "int8" :
+                           ((header.flags & RMDL_FLAG_FP32) ? "fp32" : "fp64");
+    dictSet(info, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
     dictSet(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(header.layerCount));
     dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(header.tensorCount));
     dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)header.totalElements));
@@ -450,14 +584,32 @@ Value rmdlGetModelInfo(const char* filepath) {
 
 Value torchExportModelNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_DICT(args[0]) || !IS_STRING(args[1])) {
-        runtimeError("torch.export_model(model, filepath, [meta_dict]) requires model dict and string path.");
+        runtimeError("torch.export_model(model, filepath, [meta_dict], [precision]) requires model dict and string path.");
         return BOOL_VAL(false);
     }
     ObjDict* model = AS_DICT(args[0]);
     const char* filepath = AS_CSTRING(args[1]);
-    ObjDict* meta = (argCount >= 3 && IS_DICT(args[2])) ? AS_DICT(args[2]) : NULL;
+    ObjDict* meta = NULL;
+    uint32_t flags = 0;
 
-    bool ok = rmdlExportModel(model, filepath, meta);
+    if (argCount >= 3) {
+        if (IS_DICT(args[2])) {
+            meta = AS_DICT(args[2]);
+            if (argCount >= 4 && IS_STRING(args[3])) {
+                const char* ps = AS_CSTRING(args[3]);
+                if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
+                else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
+                else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+            }
+        } else if (IS_STRING(args[2])) {
+            const char* ps = AS_CSTRING(args[2]);
+            if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
+            else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
+            else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+        }
+    }
+
+    bool ok = rmdlExportModelEx(model, filepath, meta, flags);
     return BOOL_VAL(ok);
 }
 
@@ -527,7 +679,9 @@ int handleModelCommand(int argc, const char** argv) {
         printf("  Format Magic    : %c%c%c%c (version %u)\n", h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version);
         printf("  Layer Count     : %u layers\n", h.layerCount);
         printf("  Tensor Weights  : %u tensors (%llu total scalar parameters)\n", h.tensorCount, (unsigned long long)h.totalElements);
-        printf("  Weights Size    : %.2f KB (FP64 binary stream)\n", (double)h.weightsLen / 1024.0);
+        const char* precStr = (h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
+                              ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision");
+        printf("  Weights Size    : %.2f KB (%s binary stream)\n", (double)h.weightsLen / 1024.0, precStr);
         printf("----------------------------------------------------------------------\n");
 
         if (h.layerCount > 0) {

@@ -527,11 +527,42 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
             return NONE_VAL;
         }
         ObjTensor* w = AS_TENSOR(wVal);
+        ObjTensor* b = NULL;
+        bool hasBias = (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal));
+        if (hasBias) b = AS_TENSOR(bVal);
+
+        // Fused GEMM + Bias fast path for inference mode (zero intermediate tensor allocation)
+        if (!x->requiresGrad && !w->requiresGrad && (!hasBias || !b->requiresGrad) &&
+            x->ndim == 2 && w->ndim == 2 && x->shape[1] == w->shape[0]) {
+            int64_t M = x->shape[0];
+            int64_t K = x->shape[1];
+            int64_t N = w->shape[1];
+            int64_t outShape[] = {M, N};
+            ObjTensor* fusedOut = newTensor(2, outShape);
+            if (hasBias && b->ndim == 2 && b->shape[0] == 1 && b->shape[1] == N) {
+                const double* b_row = b->data;
+                for (int64_t i = 0; i < M; i++) {
+                    const double* x_row = &x->data[i * K];
+                    double* out_row = &fusedOut->data[i * N];
+                    for (int64_t j = 0; j < N; j++) {
+                        out_row[j] = b_row[j];
+                    }
+                    for (int64_t k = 0; k < K; k++) {
+                        double x_ik = x_row[k];
+                        const double* w_row = &w->data[k * N];
+                        for (int64_t j = 0; j < N; j++) {
+                            out_row[j] += x_ik * w_row[j];
+                        }
+                    }
+                }
+                return OBJ_VAL(fusedOut);
+            }
+        }
+
         ObjTensor* out = autogradMatMul(x, w);
         if (out == NULL) return NONE_VAL;
         push(OBJ_VAL(out));
-        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
-            ObjTensor* b = AS_TENSOR(bVal);
+        if (hasBias) {
             if (out->ndim == 2 && b->ndim == 2 && b->shape[0] == 1 && out->shape[1] == b->shape[1]) {
                 ObjTensor* biased = newTensor(out->ndim, out->shape);
                 int64_t rows = out->shape[0];

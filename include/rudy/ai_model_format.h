@@ -34,6 +34,7 @@ typedef struct {
 
 // C API Core Functions
 bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta);
+bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta, uint32_t flags);
 Value rmdlLoadModel(const char* filepath);
 Value rmdlGetModelInfo(const char* filepath);
 

@@ -4,6 +4,24 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.114.0] - 2026-09-05
+
+### Added
+- **Exported AI Model Binary Container (.rmdl) Quantization Modes (`include/rudy/ai_model_format.h`, `src/ai_model_format.c`)**:
+  - Implemented `RMDL_FLAG_FP32` export mode (`model.export(path, "fp32")`), storing weights as 32-bit single precision floats and cutting model disk footprint by **50%**.
+  - Implemented `RMDL_FLAG_INT8` export mode (`model.export(path, "int8")`), quantizing weights to symmetric 8-bit integers with per-tensor dynamic scale and reducing file size by **87.5%**.
+  - Added `flags` and `precision` ("fp64", "fp32", "int8") fields to `torch.model_info()` inspection metadata.
+  - Added precision status reporting to CLI inspector (`rudy model info <file.rmdl>`).
+
+### Performance
+- **Direct Zero-Copy Streaming Deserialization (`src/ai_model_format.c`)**:
+  - Eliminated the redundant full-weights intermediate heap buffer (`weightsBuffer`) during model loading.
+  - Streamed weights directly from disk into destination tensor memory in 1024-element stack chunks, reducing peak RAM consumption during model loading by **> 50%** and removing all redundant `memcpy` calls.
+- **Cache-Friendly Matrix Multiplication GEMM (`src/autograd_ops.c`)**:
+  - Reordered loop traversal in `autogradMatMul` from $i, j, k$ to $i, k, j$, converting strided matrix column lookups into strictly contiguous, cache-line friendly reads and writes with unit stride.
+- **Fused Linear GEMM + Bias Inference Fast Path (`src/nn.c`)**:
+  - In `nnForwardDict()` for `Linear`, fused bias initialization and matrix multiplication directly into destination tensors during inference mode (`!requiresGrad`), eliminating temporary intermediate tensor allocations and separate bias addition passes.
+
 ## [7.113.0] - 2026-09-05
 
 ### Performance

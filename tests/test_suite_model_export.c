@@ -63,8 +63,29 @@ void testModelExportAndInferenceSuite(void) {
         "assert pred_method != None, 'predict method works'\n"
         "assert pred_fwd != None, 'forward method works'\n"
         "\n"
-        "# 7. Verify C API and File Binary Signature (Non-JSON confirmation)\n"
-        "print('Model export (.rmdl) and standalone inference verified successfully!')\n";
+        "# 7. Verify FP32 Half-Footprint Model Export\n"
+        "export_fp32 = 'build/test_model_fp32.rmdl'\n"
+        "ok_fp32 = model.export(export_fp32, 'fp32')\n"
+        "assert ok_fp32 == True, 'fp32 export succeeded'\n"
+        "info_fp32 = torch.model_info(export_fp32)\n"
+        "assert info_fp32['precision'] == 'fp32', 'fp32 precision confirmed'\n"
+        "assert info_fp32['weights_bytes'] < info['weights_bytes'], 'fp32 is smaller than fp64'\n"
+        "reloaded_fp32 = torch.load_model(export_fp32)\n"
+        "pred_fp32 = reloaded_fp32(x)\n"
+        "assert pred_fp32 != None, 'fp32 reloaded prediction is valid'\n"
+        "\n"
+        "# 8. Verify INT8 Quantization Model Export (87.5% reduction)\n"
+        "export_int8 = 'build/test_model_int8.rmdl'\n"
+        "ok_int8 = model.export(export_int8, 'int8')\n"
+        "assert ok_int8 == True, 'int8 export succeeded'\n"
+        "info_int8 = torch.model_info(export_int8)\n"
+        "assert info_int8['precision'] == 'int8', 'int8 precision confirmed'\n"
+        "assert info_int8['weights_bytes'] < info_fp32['weights_bytes'], 'int8 is smaller than fp32'\n"
+        "reloaded_int8 = torch.load_model(export_int8)\n"
+        "pred_int8 = reloaded_int8(x)\n"
+        "assert pred_int8 != None, 'int8 reloaded prediction is valid'\n"
+        "\n"
+        "print('Model export (.rmdl), FP32 & INT8 quantization and inference verified successfully!')\n";
 
     InterpretResult result = interpret(code);
     if (result != INTERPRET_OK) {
@@ -72,15 +93,22 @@ void testModelExportAndInferenceSuite(void) {
         exit(1);
     }
 
-    // Direct C-level validation of binary signature: first 4 bytes MUST be "RMDL"
-    FILE* f = fopen("build/test_model_export.rmdl", "rb");
-    assert(f != NULL && "export file must exist on disk");
-    char magic[4];
-    size_t readCount = fread(magic, 1, 4, f);
-    (void)readCount;
-    assert(readCount == 4 && "magic bytes must be readable");
-    assert(memcmp(magic, "RMDL", 4) == 0 && "file MUST start with RMDL binary magic (not JSON)");
-    fclose(f);
+    // Direct C-level validation of binary signatures: first 4 bytes MUST be "RMDL"
+    const char* testPaths[] = {
+        "build/test_model_export.rmdl",
+        "build/test_model_fp32.rmdl",
+        "build/test_model_int8.rmdl"
+    };
+    for (int p = 0; p < 3; p++) {
+        FILE* f = fopen(testPaths[p], "rb");
+        assert(f != NULL && "export file must exist on disk");
+        char magic[4];
+        size_t readCount = fread(magic, 1, 4, f);
+        (void)readCount;
+        assert(readCount == 4 && "magic bytes must be readable");
+        assert(memcmp(magic, "RMDL", 4) == 0 && "file MUST start with RMDL binary magic");
+        fclose(f);
+    }
 
     validateObjects("after testModelExportAndInferenceSuite execution");
     freeVM();

@@ -92,13 +92,16 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
 
+    // Cache-friendly i-k-j loop ordering: inner loop over j accesses b and out contiguously with unit stride
     for (int64_t i = 0; i < M; i++) {
-        for (int64_t j = 0; j < N; j++) {
-            double sum = 0.0;
-            for (int64_t k = 0; k < K; k++) {
-                sum += a->data[i * K + k] * b->data[k * N + j];
+        const double* a_row = &a->data[i * K];
+        double* out_row = &out->data[i * N];
+        for (int64_t k = 0; k < K; k++) {
+            double a_ik = a_row[k];
+            const double* b_row = &b->data[k * N];
+            for (int64_t j = 0; j < N; j++) {
+                out_row[j] += a_ik * b_row[j];
             }
-            out->data[i * N + j] = sum;
         }
     }
 
