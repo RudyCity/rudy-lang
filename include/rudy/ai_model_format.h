@@ -14,6 +14,8 @@
 #define RMDL_FLAG_FP32 0x02
 #define RMDL_FLAG_INT8 0x04
 #define RMDL_FLAG_INT4 0x08
+#define RMDL_FLAG_BIT1 0x10
+#define RMDL_FLAG_TERNARY 0x20
 
 // Header layout: 64 bytes total
 #pragma pack(push, 1)

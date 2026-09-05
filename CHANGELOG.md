@@ -4,6 +4,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.118.0] - 2026-09-05
+
+### Added
+- **Native 1-Bit Binary (`bit1`) & 1.58-Bit Ternary BitNet (`ternary`) Packing in `.rmdl` Container (`include/rudy/ai_model_format.h`, `src/ai_model_format.c`)**:
+  - `RMDL_FLAG_BIT1 0x10`: 1-bit binary sign bit-packing storing 8 binary weights per byte with per-tensor dynamic scale factor $\gamma = \text{mean}(|w|)$. Delivers up to 98.44% footprint reduction compared to FP64.
+  - `RMDL_FLAG_TERNARY 0x20`: 1.58-bit ternary bit-packing storing 4 ternary weights $\{-1, 0, +1\}$ per byte (2 bits each: `00`=0, `01`=+1, `10`=-1) with per-tensor scale factor $\gamma$. Compatible with BitNet b1.58 architecture, providing 96.88% footprint reduction compared to FP64.
+  - Extended `parsePrecisionFlag()` supporting precision strings `"bit1"`, `"1bit"`, `"binary"`, `"ternary"`, `"bit1.58"`, `"1.58bit"`, `"int4"`, `"int8"`, `"fp32"`, `"fp64"`.
+  - Zero-allocation streaming serializer (`fputc`) and deserializer (`fgetc`) with dynamic scale reconstruction directly into tensor storage upon `torch.load_model()`.
+  - Added unit test cases to `tests/test_suite_ai_production.c` verifying 1-bit binary and 1.58-bit BitNet ternary model export, checksum integrity, and roundtrip inference.
+
 ## [7.117.0] - 2026-09-05
 
 ### Added

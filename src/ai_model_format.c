@@ -51,6 +51,16 @@ typedef struct {
     int32_t varTensorIdx;
 } SerializedLayer;
 
+static uint32_t parsePrecisionFlag(const char* ps) {
+    if (ps == NULL) return RMDL_FLAG_FP64;
+    if (strcmp(ps, "bit1") == 0 || strcmp(ps, "1bit") == 0 || strcmp(ps, "binary") == 0) return RMDL_FLAG_BIT1;
+    if (strcmp(ps, "ternary") == 0 || strcmp(ps, "bit1.58") == 0 || strcmp(ps, "1.58bit") == 0) return RMDL_FLAG_TERNARY;
+    if (strcmp(ps, "int4") == 0 || strcmp(ps, "qint4") == 0) return RMDL_FLAG_INT4;
+    if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) return RMDL_FLAG_INT8;
+    if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0 || strcmp(ps, "float") == 0) return RMDL_FLAG_FP32;
+    return RMDL_FLAG_FP64;
+}
+
 bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta) {
     return rmdlExportModelEx(model, filepath, extraMeta, 0);
 }
@@ -65,14 +75,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             dictGetByCString(extraMeta, "precision", &qVal) ||
             dictGetByCString(extraMeta, "format", &qVal)) {
             if (IS_STRING(qVal)) {
-                const char* qs = AS_CSTRING(qVal);
-                if (strcmp(qs, "fp32") == 0 || strcmp(qs, "float32") == 0 || strcmp(qs, "float") == 0) {
-                    flags = RMDL_FLAG_FP32;
-                } else if (strcmp(qs, "int8") == 0 || strcmp(qs, "qint8") == 0) {
-                    flags = RMDL_FLAG_INT8;
-                } else if (strcmp(qs, "fp64") == 0 || strcmp(qs, "float64") == 0 || strcmp(qs, "double") == 0) {
-                    flags = RMDL_FLAG_FP64;
-                }
+                flags = parsePrecisionFlag(AS_CSTRING(qVal));
             }
         }
     }
@@ -251,7 +254,11 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     uint32_t graphLen = (uint32_t)(layerCount * sizeof(SerializedLayer) +
                                    tensorCount * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;
-    if (flags & RMDL_FLAG_INT4) {
+    if (flags & RMDL_FLAG_BIT1) {
+        weightsLen = ((currentOffset + 7) / 8) * sizeof(uint8_t) + (uint64_t)tensorCount * sizeof(float);
+    } else if (flags & RMDL_FLAG_TERNARY) {
+        weightsLen = ((currentOffset + 3) / 4) * sizeof(uint8_t) + (uint64_t)tensorCount * sizeof(float);
+    } else if (flags & RMDL_FLAG_INT4) {
         weightsLen = ((currentOffset + 1) / 2) * sizeof(uint8_t) + (uint64_t)tensorCount * sizeof(float);
     } else if (flags & RMDL_FLAG_INT8) {
         weightsLen = currentOffset * sizeof(int8_t) + (uint64_t)tensorCount * sizeof(float);
@@ -291,7 +298,40 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     }
 
     // Write weights stream according to flags
-    if (flags & RMDL_FLAG_INT4) {
+    if (flags & RMDL_FLAG_BIT1) {
+        for (int t = 0; t < tensorCount; t++) {
+            ObjTensor* tens = sTensors[t].tensor;
+            double sumAbs = 0.0;
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
+            fwrite(&scale, sizeof(float), 1, f);
+            for (int64_t i = 0; i < tens->totalElements; i += 8) {
+                uint8_t b = 0;
+                for (int bit = 0; bit < 8 && i + bit < tens->totalElements; bit++) {
+                    if (tens->data[i + bit] >= 0.0) b |= (uint8_t)(1 << bit);
+                }
+                fputc(b, f);
+            }
+        }
+    } else if (flags & RMDL_FLAG_TERNARY) {
+        for (int t = 0; t < tensorCount; t++) {
+            ObjTensor* tens = sTensors[t].tensor;
+            double sumAbs = 0.0;
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            float scale = (tens->totalElements > 0) ? (float)((sumAbs / (double)tens->totalElements) + 1e-7) : 1.0f;
+            fwrite(&scale, sizeof(float), 1, f);
+            double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
+            for (int64_t i = 0; i < tens->totalElements; i += 4) {
+                uint8_t b = 0;
+                for (int p = 0; p < 4 && i + p < tens->totalElements; p++) {
+                    double sc = tens->data[i + p] * invScale;
+                    uint8_t code = (sc > 0.5) ? 1 : ((sc < -0.5) ? 2 : 0);
+                    b |= (uint8_t)(code << (p * 2));
+                }
+                fputc(b, f);
+            }
+        }
+    } else if (flags & RMDL_FLAG_INT4) {
         for (int t = 0; t < tensorCount; t++) {
             ObjTensor* tens = sTensors[t].tensor;
             double maxVal = 0.0;
@@ -467,7 +507,36 @@ Value rmdlLoadModel(const char* filepath) {
         loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
         push(OBJ_VAL(loadedTensors[t]));
 
-        if (header.flags & RMDL_FLAG_INT4) {
+        if (header.flags & RMDL_FLAG_BIT1) {
+            float scale = 1.0f;
+            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
+            double dScale = (double)scale;
+            int64_t total = (int64_t)sTensors[t].totalElements;
+            for (int64_t i = 0; i < total; i += 8) {
+                int c = fgetc(f);
+                if (c == EOF) { streamError = true; break; }
+                uint8_t b = (uint8_t)c;
+                for (int bit = 0; bit < 8 && i + bit < total; bit++) {
+                    double sign = (b & (1 << bit)) ? 1.0 : -1.0;
+                    loadedTensors[t]->data[i + bit] = sign * dScale;
+                }
+            }
+        } else if (header.flags & RMDL_FLAG_TERNARY) {
+            float scale = 1.0f;
+            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
+            double dScale = (double)scale;
+            int64_t total = (int64_t)sTensors[t].totalElements;
+            for (int64_t i = 0; i < total; i += 4) {
+                int c = fgetc(f);
+                if (c == EOF) { streamError = true; break; }
+                uint8_t b = (uint8_t)c;
+                for (int p = 0; p < 4 && i + p < total; p++) {
+                    uint8_t code = (uint8_t)((b >> (p * 2)) & 0x03);
+                    double val = (code == 1) ? 1.0 : ((code == 2) ? -1.0 : 0.0);
+                    loadedTensors[t]->data[i + p] = val * dScale;
+                }
+            }
+        } else if (header.flags & RMDL_FLAG_INT4) {
             float scale = 1.0f;
             if (fread(&scale, sizeof(float), 1, f) != 1) {
                 streamError = true;
@@ -651,9 +720,11 @@ Value rmdlLoadModel(const char* filepath) {
     dictSet(rootModel, OBJ_VAL(keyStr("parameters")), OBJ_VAL(allParameters));
     dictSet(rootModel, OBJ_VAL(keyStr("device")), OBJ_VAL(keyStr("cpu")));
     dictSet(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
-    const char* precName = (header.flags & RMDL_FLAG_INT4) ? "int4" :
+    const char* precName = (header.flags & RMDL_FLAG_BIT1) ? "bit1" :
+                           ((header.flags & RMDL_FLAG_TERNARY) ? "ternary" :
+                           ((header.flags & RMDL_FLAG_INT4) ? "int4" :
                            ((header.flags & RMDL_FLAG_INT8) ? "int8" :
-                           ((header.flags & RMDL_FLAG_FP32) ? "fp32" : "fp64"));
+                           ((header.flags & RMDL_FLAG_FP32) ? "fp32" : "fp64"))));
     dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
 
     if (metaBuf != NULL) {
@@ -706,9 +777,11 @@ Value rmdlGetModelInfo(const char* filepath) {
     dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("RMDL")));
     dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(header.version));
     dictSet(info, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
-    const char* precName = (header.flags & RMDL_FLAG_INT4) ? "int4" :
+    const char* precName = (header.flags & RMDL_FLAG_BIT1) ? "bit1" :
+                           ((header.flags & RMDL_FLAG_TERNARY) ? "ternary" :
+                           ((header.flags & RMDL_FLAG_INT4) ? "int4" :
                            ((header.flags & RMDL_FLAG_INT8) ? "int8" :
-                           ((header.flags & RMDL_FLAG_FP32) ? "fp32" : "fp64"));
+                           ((header.flags & RMDL_FLAG_FP32) ? "fp32" : "fp64"))));
     dictSet(info, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
     dictSet(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(header.layerCount));
     dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(header.tensorCount));
@@ -742,18 +815,10 @@ Value torchExportModelNative(int argCount, Value* args) {
         if (IS_DICT(args[2])) {
             meta = AS_DICT(args[2]);
             if (argCount >= 4 && IS_STRING(args[3])) {
-                const char* ps = AS_CSTRING(args[3]);
-                if (strcmp(ps, "int4") == 0 || strcmp(ps, "qint4") == 0) flags = RMDL_FLAG_INT4;
-                else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
-                else if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
-                else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+                flags = parsePrecisionFlag(AS_CSTRING(args[3]));
             }
         } else if (IS_STRING(args[2])) {
-            const char* ps = AS_CSTRING(args[2]);
-            if (strcmp(ps, "int4") == 0 || strcmp(ps, "qint4") == 0) flags = RMDL_FLAG_INT4;
-            else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
-            else if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
-            else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+            flags = parsePrecisionFlag(AS_CSTRING(args[2]));
         }
     }
 
@@ -827,8 +892,11 @@ int handleModelCommand(int argc, const char** argv) {
         printf("  Format Magic    : %c%c%c%c (version %u)\n", h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version);
         printf("  Layer Count     : %u layers\n", h.layerCount);
         printf("  Tensor Weights  : %u tensors (%llu total scalar parameters)\n", h.tensorCount, (unsigned long long)h.totalElements);
-        const char* precStr = (h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
-                              ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision");
+        const char* precStr = (h.flags & RMDL_FLAG_BIT1) ? "1-Bit Binary {-1, +1}" :
+                              ((h.flags & RMDL_FLAG_TERNARY) ? "1.58-Bit Ternary {-1, 0, +1}" :
+                              ((h.flags & RMDL_FLAG_INT4) ? "INT4 Nibble Quantized" :
+                              ((h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
+                              ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision"))));
         printf("  Weights Size    : %.2f KB (%s binary stream)\n", (double)h.weightsLen / 1024.0, precStr);
         printf("----------------------------------------------------------------------\n");
 
