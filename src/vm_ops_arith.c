@@ -157,13 +157,23 @@ bool vmExecuteAdd(void) {
     } else if (IS_LIST(a) && IS_LIST(b)) {
         ObjList* listA = AS_LIST(a);
         ObjList* listB = AS_LIST(b);
+        int totalCount = listA->items.count + listB->items.count;
         ObjList* res = newList();
         push(OBJ_VAL(res));
-        for (int i = 0; i < listA->items.count; i++) listAppend(res, listA->items.values[i]);
-        for (int i = 0; i < listB->items.count; i++) listAppend(res, listB->items.values[i]);
+        if (totalCount > 0) {
+            res->items.values = ALLOCATE(Value, totalCount);
+            res->items.capacity = totalCount;
+            res->items.count = totalCount;
+            if (listA->items.count > 0) {
+                memcpy(res->items.values, listA->items.values, (size_t)listA->items.count * sizeof(Value));
+            }
+            if (listB->items.count > 0) {
+                memcpy(res->items.values + listA->items.count, listB->items.values, (size_t)listB->items.count * sizeof(Value));
+            }
+        }
         pop();
-        vm.stackTop -= 2;
-        *vm.stackTop++ = OBJ_VAL(res);
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
     } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
         ObjTensor* res = autogradAdd(AS_TENSOR(a), AS_TENSOR(b));
         if (res == NULL) return false;

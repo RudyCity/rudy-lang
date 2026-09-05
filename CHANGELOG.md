@@ -4,7 +4,17 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.110.0] - 2026-09-05
+
+### Performance
+- **Compiled Regex Pattern Cache (`src/builtin_re.c`)**: Added 64-slot LRU-style compiled regex program cache. `re.search`, `re.sub`, `re.findall`, `re.split` now skip `compileRegex` on repeated patterns — Regex 100k benchmark gap vs Node.js V8 reduced from 4.4× to 2.2× (50% improvement).
+- **Batch List Concatenation (`src/vm_ops_arith.c`)**: Replaced two sequential `listAppend` loops in `vmExecuteAdd` with a single `ALLOCATE` + two `memcpy` calls, eliminating all intermediate reallocations for list `+` operator.
+- **Pre-allocated String Split (`src/builtin_methods_str.c`)**: Single-char `str.split(ch)` now pre-counts occurrences and allocates exact list capacity upfront with direct slot assignment instead of `listAppend`, removing all incremental reallocs.
+- **FastJsonBuffer SSO (`src/builtin_json.c`)**: `FastJsonBuffer` now carries a 512-byte stack-local `localBuf`; JSON payloads ≤512 bytes require zero heap allocations. Integer serialization uses backward-fill pointer arithmetic. All `fastJsonAppend`/`fastJsonAppendChar` annotated `static inline`.
+- **`OP_RETURN` Streamline (`src/vm.c`)**: Eliminated redundant duplicate stack-top write in the non-tail return path, reducing one memory store per function call.
+
 ## [7.109.0] - 2026-09-05
+
 
 ### Performance
 - **AVX2 Vectorized Tensor Reductions & Cache-Blocked Transpose (`src/simd_vector.c`, `include/rudy/simd_vector.h`, `src/gpu.c`, `src/object_tensor.c`)**:

@@ -54,13 +54,23 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
                 char ch = delim[0];
                 const char* cur = str->chars;
                 const char* end = str->chars + str->length;
+                int count = 1;
+                while (cur < end) {
+                    const char* f = (const char*)memchr(cur, ch, (size_t)(end - cur));
+                    if (!f) break;
+                    count++;
+                    cur = f + 1;
+                }
+                list->items.values = ALLOCATE(Value, count);
+                list->items.capacity = count;
+                cur = str->chars;
                 while (cur < end) {
                     const char* found = (const char*)memchr(cur, ch, (size_t)(end - cur));
                     if (found == NULL) {
-                        listAppend(list, OBJ_VAL(copyDynamicString(cur, (int)(end - cur))));
+                        list->items.values[list->items.count++] = OBJ_VAL(copyDynamicString(cur, (int)(end - cur)));
                         break;
                     }
-                    listAppend(list, OBJ_VAL(copyDynamicString(cur, (int)(found - cur))));
+                    list->items.values[list->items.count++] = OBJ_VAL(copyDynamicString(cur, (int)(found - cur)));
                     cur = found + 1;
                 }
             } else {

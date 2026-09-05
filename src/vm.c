@@ -526,14 +526,11 @@ InterpretResult run(void) {
                 }
 
                 vm.frameCount--;
-                if (vm.frameCount <= targetFrameCount) {
-                    vm.stackTop = frame->slots;
-                    *vm.stackTop++ = result;
-                    return INTERPRET_OK;
-                }
-
                 vm.stackTop = frame->slots;
                 *vm.stackTop++ = result;
+                if (vm.frameCount <= targetFrameCount) {
+                    return INTERPRET_OK;
+                }
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }

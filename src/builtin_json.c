@@ -7,37 +7,62 @@ typedef struct {
     char* data;
     size_t len;
     size_t cap;
+    char localBuf[512];
 } FastJsonBuffer;
 
-static void fastJsonInit(FastJsonBuffer* b, size_t initialCap) {
-    b->data = (char*)malloc(initialCap);
+static inline void fastJsonInit(FastJsonBuffer* b, size_t initialCap) {
+    if (initialCap <= sizeof(b->localBuf)) {
+        b->data = b->localBuf;
+        b->cap = sizeof(b->localBuf);
+    } else {
+        b->data = (char*)malloc(initialCap);
+        b->cap = initialCap;
+    }
     b->len = 0;
-    b->cap = initialCap;
-    if (b->data) b->data[0] = '\0';
 }
 
-static void fastJsonAppend(FastJsonBuffer* b, const char* str, size_t len) {
+static inline void fastJsonFree(FastJsonBuffer* b) {
+    if (b->data && b->data != b->localBuf) {
+        free(b->data);
+    }
+}
+
+static inline void fastJsonAppend(FastJsonBuffer* b, const char* str, size_t len) {
     if (b->len + len + 1 > b->cap) {
         b->cap = (b->len + len + 1) * 2 + 128;
-        char* tmp = (char*)realloc(b->data, b->cap);
-        if (tmp) b->data = tmp;
+        if (b->data == b->localBuf) {
+            char* tmp = (char*)malloc(b->cap);
+            if (tmp) {
+                memcpy(tmp, b->localBuf, b->len);
+                b->data = tmp;
+            }
+        } else {
+            char* tmp = (char*)realloc(b->data, b->cap);
+            if (tmp) b->data = tmp;
+        }
     }
     if (b->data) {
         memcpy(b->data + b->len, str, len);
         b->len += len;
-        b->data[b->len] = '\0';
     }
 }
 
-static void fastJsonAppendChar(FastJsonBuffer* b, char c) {
-    if (b->len + 2 > b->cap) {
-        b->cap = (b->len + 2) * 2 + 128;
-        char* tmp = (char*)realloc(b->data, b->cap);
-        if (tmp) b->data = tmp;
+static inline void fastJsonAppendChar(FastJsonBuffer* b, char c) {
+    if (b->len + 1 >= b->cap) {
+        b->cap = b->cap * 2 + 128;
+        if (b->data == b->localBuf) {
+            char* tmp = (char*)malloc(b->cap);
+            if (tmp) {
+                memcpy(tmp, b->localBuf, b->len);
+                b->data = tmp;
+            }
+        } else {
+            char* tmp = (char*)realloc(b->data, b->cap);
+            if (tmp) b->data = tmp;
+        }
     }
     if (b->data) {
         b->data[b->len++] = c;
-        b->data[b->len] = '\0';
     }
 }
 
@@ -59,20 +84,15 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
         if (v == 0) {
             fastJsonAppendChar(b, '0');
         } else {
-            int len = 0;
+            char* p = buf + 31;
             bool neg = false;
             if (v < 0) { neg = true; v = -v; }
-            char temp[32];
-            int tlen = 0;
             while (v > 0) {
-                temp[tlen++] = '0' + (v % 10);
+                *--p = (char)('0' + (v % 10));
                 v /= 10;
             }
-            if (neg) buf[len++] = '-';
-            while (tlen > 0) {
-                buf[len++] = temp[--tlen];
-            }
-            fastJsonAppend(b, buf, len);
+            if (neg) *--p = '-';
+            fastJsonAppend(b, p, (size_t)(buf + 31 - p));
         }
     } else if (IS_FLOAT(val)) {
         char buf[32];
@@ -233,8 +253,9 @@ static Value jsonDumps(int argc, Value* args) {
     if (b.data == NULL) {
         return OBJ_VAL(copyString("null", 4));
     }
+    b.data[b.len] = '\0';
     ObjString* res = copyString(b.data, (int)b.len);
-    free(b.data);
+    fastJsonFree(&b);
     return OBJ_VAL(res);
 }
 

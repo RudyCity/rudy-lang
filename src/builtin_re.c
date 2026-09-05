@@ -309,6 +309,43 @@ static void freeProg(ReProg* prog) {
     }
 }
 
+#define RE_CACHE_SIZE 64
+
+typedef struct {
+    char pattern[128];
+    ReProg prog;
+    bool inUse;
+} ReCacheEntry;
+
+static ReCacheEntry s_reCache[RE_CACHE_SIZE];
+static int s_reCacheCount = 0;
+
+static const ReProg* getOrCreateRegex(const char* pattern, ReProg* fallbackProg, bool* outNeedFree) {
+    size_t patLen = strlen(pattern);
+    if (patLen < sizeof(s_reCache[0].pattern)) {
+        for (int i = 0; i < s_reCacheCount; i++) {
+            if (s_reCache[i].inUse && strcmp(s_reCache[i].pattern, pattern) == 0) {
+                *outNeedFree = false;
+                return &s_reCache[i].prog;
+            }
+        }
+        if (s_reCacheCount < RE_CACHE_SIZE) {
+            int slot = s_reCacheCount++;
+            if (compileRegex(pattern, &s_reCache[slot].prog)) {
+                strcpy(s_reCache[slot].pattern, pattern);
+                s_reCache[slot].inUse = true;
+                *outNeedFree = false;
+                return &s_reCache[slot].prog;
+            }
+            s_reCacheCount--;
+            return NULL;
+        }
+    }
+    if (!compileRegex(pattern, fallbackProg)) return NULL;
+    *outNeedFree = true;
+    return fallbackProg;
+}
+
 static bool matchRecursive(const ReProg* prog, int pc, const char* text, int textLen, int tpos, int* saves) {
     while (pc < prog->count) {
         const ReInst* inst = &prog->insts[pc];
@@ -408,8 +445,10 @@ static bool matchRecursive(const ReProg* prog, int pc, const char* text, int tex
 }
 
 static ObjRegexMatch* executeMatch(const char* pattern, ObjString* textStr, bool matchOnly) {
-    ReProg prog;
-    if (!compileRegex(pattern, &prog)) return NULL;
+    ReProg fallback;
+    bool needFree = false;
+    const ReProg* prog = getOrCreateRegex(pattern, &fallback, &needFree);
+    if (!prog) return NULL;
 
     const char* text = textStr->chars;
     int textLen = textStr->length;
@@ -420,18 +459,18 @@ static ObjRegexMatch* executeMatch(const char* pattern, ObjString* textStr, bool
     int maxPos = matchOnly ? 0 : textLen;
     for (int pos = 0; pos <= maxPos; pos++) {
         for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
-        if (matchRecursive(&prog, 0, text, textLen, pos, saves)) {
+        if (matchRecursive(prog, 0, text, textLen, pos, saves)) {
             found = true;
             break;
         }
     }
 
     if (!found) {
-        freeProg(&prog);
+        if (needFree) freeProg(&fallback);
         return NULL;
     }
 
-    int groupCount = prog.groupCount;
+    int groupCount = prog->groupCount;
     ObjRegexMatch* match = newRegexMatch(textStr, groupCount);
     push(OBJ_VAL(match));
 
@@ -447,7 +486,7 @@ static ObjRegexMatch* executeMatch(const char* pattern, ObjString* textStr, bool
         }
     }
 
-    freeProg(&prog);
+    if (needFree) freeProg(&fallback);
     pop();
     return match;
 }
@@ -569,8 +608,10 @@ static Value reFindallNative(int argc, Value* args) {
     const char* text = textStr->chars;
     int textLen = textStr->length;
 
-    ReProg prog;
-    if (!compileRegex(pattern, &prog)) return OBJ_VAL(newList());
+    ReProg fallback;
+    bool needFree = false;
+    const ReProg* prog = getOrCreateRegex(pattern, &fallback, &needFree);
+    if (!prog) return OBJ_VAL(newList());
 
     ObjList* result = newList();
     push(OBJ_VAL(result));
@@ -579,16 +620,16 @@ static Value reFindallNative(int argc, Value* args) {
     int pos = 0;
     while (pos <= textLen) {
         for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
-        if (matchRecursive(&prog, 0, text, textLen, pos, saves)) {
+        if (matchRecursive(prog, 0, text, textLen, pos, saves)) {
             int matchStart = saves[0];
             int matchEnd = saves[1];
             if (matchEnd < matchStart) break;
 
-            if (prog.groupCount == 1) {
+            if (prog->groupCount == 1) {
                 // No capture groups, return full match
                 ObjString* item = copyString(text + matchStart, matchEnd - matchStart);
                 listAppend(result, OBJ_VAL(item));
-            } else if (prog.groupCount == 2) {
+            } else if (prog->groupCount == 2) {
                 // 1 capture group, return group 1
                 int gStart = saves[2];
                 int gEnd = saves[3];
@@ -602,7 +643,7 @@ static Value reFindallNative(int argc, Value* args) {
                 // Multiple capture groups: return list of strings
                 ObjList* gList = newList();
                 push(OBJ_VAL(gList));
-                for (int g = 1; g < prog.groupCount; g++) {
+                for (int g = 1; g < prog->groupCount; g++) {
                     int gStart = saves[2 * g];
                     int gEnd = saves[2 * g + 1];
                     if (gStart >= 0 && gEnd >= gStart) {
@@ -621,7 +662,7 @@ static Value reFindallNative(int argc, Value* args) {
         }
     }
 
-    freeProg(&prog);
+    if (needFree) freeProg(&fallback);
     pop(); // result
     return OBJ_VAL(result);
 }
@@ -638,8 +679,10 @@ static Value reSubNative(int argc, Value* args) {
     int textLen = textStr->length;
     int replLen = (int)strlen(repl);
 
-    ReProg prog;
-    if (!compileRegex(pattern, &prog)) return OBJ_VAL(textStr);
+    ReProg fallback;
+    bool needFree = false;
+    const ReProg* prog = getOrCreateRegex(pattern, &fallback, &needFree);
+    if (!prog) return OBJ_VAL(textStr);
 
     size_t cap = textLen + 128;
     char* buf = (char*)malloc(cap);
@@ -649,7 +692,7 @@ static Value reSubNative(int argc, Value* args) {
     int pos = 0;
     while (pos < textLen) {
         for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
-        if (matchRecursive(&prog, 0, text, textLen, pos, saves)) {
+        if (matchRecursive(prog, 0, text, textLen, pos, saves)) {
             int matchStart = saves[0];
             int matchEnd = saves[1];
             if (matchEnd <= matchStart && matchEnd == pos) {
@@ -673,7 +716,7 @@ static Value reSubNative(int argc, Value* args) {
         }
     }
     buf[outLen] = '\0';
-    freeProg(&prog);
+    if (needFree) freeProg(&fallback);
     return OBJ_VAL(takeString(buf, (int)outLen));
 }
 
@@ -687,8 +730,10 @@ static Value reSplitNative(int argc, Value* args) {
     const char* text = textStr->chars;
     int textLen = textStr->length;
 
-    ReProg prog;
-    if (!compileRegex(pattern, &prog)) return OBJ_VAL(newList());
+    ReProg fallback;
+    bool needFree = false;
+    const ReProg* prog = getOrCreateRegex(pattern, &fallback, &needFree);
+    if (!prog) return OBJ_VAL(newList());
 
     ObjList* result = newList();
     push(OBJ_VAL(result));
@@ -698,7 +743,7 @@ static Value reSplitNative(int argc, Value* args) {
     int pos = 0;
     while (pos <= textLen) {
         for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
-        if (matchRecursive(&prog, 0, text, textLen, pos, saves)) {
+        if (matchRecursive(prog, 0, text, textLen, pos, saves)) {
             int matchStart = saves[0];
             int matchEnd = saves[1];
             if (matchEnd < matchStart) break;
@@ -712,7 +757,7 @@ static Value reSplitNative(int argc, Value* args) {
     }
     listAppend(result, OBJ_VAL(copyString(text + lastPos, textLen - lastPos)));
 
-    freeProg(&prog);
+    if (needFree) freeProg(&fallback);
     pop();
     return OBJ_VAL(result);
 }
