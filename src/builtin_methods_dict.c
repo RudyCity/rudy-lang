@@ -1,6 +1,7 @@
 #include "rudy/builtin_internal.h"
 #include "rudy/python_bridge.h"
 #include "rudy/nn_extra.h"
+#include "rudy/ai_training.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
 #include "rudy/web_handlers.h"
@@ -90,12 +91,21 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
         }
 
+        if (trainerDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+        if (ampGradScalerDispatch(receiver, methodName, argCount, args, outResult)) return true;
+
         if (dictGet(dict, OBJ_VAL(copyString("type", 4)), &tVal) && IS_STRING(tVal)) {
             const char* typeStr = AS_CSTRING(tVal);
             if (strcmp(typeStr, "SGD") == 0 || strcmp(typeStr, "Adam") == 0 ||
-                strcmp(typeStr, "AdamW") == 0 || strcmp(typeStr, "RMSprop") == 0) {
+                strcmp(typeStr, "AdamW") == 0 || strcmp(typeStr, "RMSprop") == 0 ||
+                strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0) {
                 if (strcmp(methodName, "step") == 0) {
-                    *outResult = optimStepNative(1, &receiver);
+                    if (strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0) {
+                        optimStepTraining(dict, typeStr);
+                        *outResult = NONE_VAL;
+                    } else {
+                        *outResult = optimStepNative(1, &receiver);
+                    }
                     return true;
                 }
                 if (strcmp(methodName, "zero_grad") == 0) {
@@ -104,12 +114,23 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 }
             }
             if (strcmp(typeStr, "StepLR") == 0 || strcmp(typeStr, "CosineAnnealingLR") == 0 ||
-                strcmp(typeStr, "LinearLR") == 0) {
+                strcmp(typeStr, "LinearLR") == 0 || strcmp(typeStr, "WarmupCosineLR") == 0 ||
+                strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "ReduceLROnPlateau") == 0) {
                 if (strcmp(methodName, "step") == 0) {
-                    *outResult = schedulerStepNative(1, &receiver);
+                    if (strcmp(typeStr, "WarmupCosineLR") == 0 || strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "ReduceLROnPlateau") == 0) {
+                        schedulerStepTraining(dict, typeStr, argCount, args);
+                        *outResult = NONE_VAL;
+                    } else {
+                        *outResult = schedulerStepNative(1, &receiver);
+                    }
                     return true;
                 }
                 if (strcmp(methodName, "get_last_lr") == 0) {
+                    Value llVal;
+                    if (dictGetByCString(dict, "last_lr", &llVal)) {
+                        *outResult = llVal;
+                        return true;
+                    }
                     *outResult = schedulerGetLastLRNative(1, &receiver);
                     return true;
                 }
@@ -119,8 +140,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 strcmp(typeStr, "Tanh") == 0 || strcmp(typeStr, "GELU") == 0 ||
                 strcmp(typeStr, "Softmax") == 0 || strcmp(typeStr, "LeakyReLU") == 0 ||
                 strcmp(typeStr, "Dropout") == 0 || strcmp(typeStr, "Flatten") == 0 ||
+                strcmp(typeStr, "BatchNorm1d") == 0 || strcmp(typeStr, "Identity") == 0 ||
                 strcmp(typeStr, "MSELoss") == 0 || strcmp(typeStr, "CrossEntropyLoss") == 0 ||
                 strcmp(typeStr, "BCELoss") == 0 || strcmp(typeStr, "L1Loss") == 0 ||
+                strcmp(typeStr, "SmoothL1Loss") == 0 || strcmp(typeStr, "KLDivLoss") == 0 ||
                 strcmp(typeStr, "Embedding") == 0 || strcmp(typeStr, "LayerNorm") == 0 ||
                 strcmp(typeStr, "RMSNorm") == 0 || strcmp(typeStr, "MultiheadAttention") == 0 ||
                 strcmp(typeStr, "Conv2d") == 0 || strcmp(typeStr, "MaxPool2d") == 0 ||
@@ -131,28 +154,41 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     return true;
                 }
                 if (strcmp(methodName, "zero_grad") == 0) {
-                    Value pVal;
-                    if (dictGet(dict, OBJ_VAL(copyString("parameters", 10)), &pVal) && IS_LIST(pVal)) {
-                        ObjList* pList = AS_LIST(pVal);
-                        for (int pi = 0; pi < pList->items.count; pi++) {
-                            if (IS_TENSOR(pList->items.values[pi])) {
-                                autogradZeroGrad(AS_TENSOR(pList->items.values[pi]));
-                            }
-                        }
-                    }
+                    modelZeroGrad(dict);
                     *outResult = NONE_VAL;
                     return true;
                 }
                 if (strcmp(methodName, "parameters") == 0) {
-                    Value pVal;
-                    if (dictGet(dict, OBJ_VAL(copyString("parameters", 10)), &pVal)) {
-                        *outResult = pVal;
-                        return true;
-                    }
+                    *outResult = OBJ_VAL(modelCollectParameters(dict));
+                    return true;
                 }
-                if (strcmp(methodName, "train") == 0 || strcmp(methodName, "eval") == 0) {
-                    dictSet(dict, OBJ_VAL(copyString("training", 8)), BOOL_VAL(strcmp(methodName, "train") == 0));
-                    *outResult = receiver;
+                if (strcmp(methodName, "train") == 0) {
+                    bool mode = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : true;
+                    *outResult = modelSetTraining(dict, mode);
+                    return true;
+                }
+                if (strcmp(methodName, "eval") == 0) {
+                    *outResult = modelSetTraining(dict, false);
+                    return true;
+                }
+                if (strcmp(methodName, "to") == 0) {
+                    if (argCount >= 1) {
+                        *outResult = modelToDevice(dict, args[0]);
+                    } else {
+                        *outResult = receiver;
+                    }
+                    return true;
+                }
+                if (strcmp(methodName, "state_dict") == 0) {
+                    *outResult = modelStateDict(dict);
+                    return true;
+                }
+                if (strcmp(methodName, "load_state_dict") == 0) {
+                    if (argCount >= 1 && IS_DICT(args[0])) {
+                        *outResult = modelLoadStateDict(dict, AS_DICT(args[0]));
+                    } else {
+                        *outResult = receiver;
+                    }
                     return true;
                 }
             }

@@ -1,5 +1,6 @@
 #include "rudy/object.h"
 #include "rudy/gpu.h"
+#include "rudy/ai_device.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
 #include "rudy/value.h"
@@ -227,6 +228,7 @@ ObjTensor* tensorToGpu(ObjTensor* t) {
     if (t->gpuPointer != NULL) {
         gpuCopyToDevice(t->gpuPointer, t->data, bytes);
         t->onGpu = true;
+        aiDeviceTrackCudaAlloc(bytes);
     }
     return t;
 }
@@ -240,6 +242,7 @@ ObjTensor* tensorToCpu(ObjTensor* t) {
         gpuCopyFromDevice(t->data, t->gpuPointer, bytes);
         gpuFree(t->gpuPointer);
         t->gpuPointer = NULL;
+        aiDeviceTrackCudaFree(bytes);
     }
     t->onGpu = false;
     return t;

@@ -228,17 +228,33 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "gelu") == 0) { *outResult = OBJ_VAL(autogradGELU(t)); return true; }
 
         if (strcmp(methodName, "to") == 0) {
-            if (argCount >= 1 && IS_STRING(args[0])) {
-                const char* target = AS_CSTRING(args[0]);
-                if (strstr(target, "cuda") || strstr(target, "gpu")) {
-                    *outResult = OBJ_VAL(tensorToGpu(t));
-                    return true;
-                } else if (strstr(target, "cpu")) {
-                    *outResult = OBJ_VAL(tensorToCpu(t));
-                    return true;
+            if (argCount >= 1) {
+                const char* target = NULL;
+                if (IS_STRING(args[0])) {
+                    target = AS_CSTRING(args[0]);
+                } else if (IS_DICT(args[0])) {
+                    Value dtVal;
+                    if (dictGetByCString(AS_DICT(args[0]), "device_type", &dtVal) && IS_STRING(dtVal)) {
+                        target = AS_CSTRING(dtVal);
+                    }
+                }
+                if (target != NULL) {
+                    if (strstr(target, "cuda") || strstr(target, "gpu")) {
+                        *outResult = OBJ_VAL(tensorToGpu(t));
+                        return true;
+                    } else if (strstr(target, "cpu")) {
+                        *outResult = OBJ_VAL(tensorToCpu(t));
+                        return true;
+                    }
                 }
             }
             *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "device") == 0) {
+            const char* dName = t->onGpu ? "cuda:0" : "cpu";
+            *outResult = OBJ_VAL(copyString(dName, (int)strlen(dName)));
             return true;
         }
 

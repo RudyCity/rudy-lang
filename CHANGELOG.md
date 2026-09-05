@@ -4,6 +4,39 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.106.0] - 2026-09-05
+
+### Added
+- **AI Hardware Abstraction & Telemetry (`include/rudy/ai_device.h`, `src/ai_device.c`)**:
+  - `torch.device`: Unified device factory `torch.device("cuda:0")`, `torch.device("cpu")` with standardized device object representations.
+  - `torch.cuda` Extended Memory Tracking: live allocated VRAM tracking (`torch.cuda.memory_allocated()`), peak memory high-water mark (`torch.cuda.max_memory_allocated()`), buffer pool reserved tracking (`torch.cuda.memory_reserved()`), peak stats reset (`torch.cuda.reset_peak_memory_stats()`), cache flushing (`torch.cuda.empty_cache()`), stream synchronization (`torch.cuda.synchronize()`), device properties (`torch.cuda.get_device_properties()`), and formatted ASCII memory summary table (`torch.cuda.memory_summary()`).
+  - `torch.cpu` Multi-Threading & Hardware Query: `torch.cpu.is_available()`, `torch.cpu.device_count()`, `torch.cpu.device_name()`, worker thread configuration with `torch.get_num_threads()` and `torch.set_num_threads(n)`.
+  - `torch.ram` Host Memory Telemetry: system physical RAM tracking (`torch.ram.total()`, `torch.ram.available()`, `torch.ram.used()`, `torch.ram.percent()`), process working set RSS (`torch.ram.process_memory()`), and tabular ASCII RAM summary (`torch.ram.summary()`).
+- **Deep Learning Model Lifecycle & Parameter Management (`include/rudy/ai_training.h`, `src/ai_training.c`)**:
+  - Recursive device transfer: `model.to(device)` transfers all parameter tensors between CUDA GPU and CPU.
+  - Recursive training/eval mode toggle: `model.train()` and `model.eval()`.
+  - Checkpointing & state dict: `model.state_dict()` and `model.load_state_dict(sd)`.
+  - Direct model methods: `model.parameters()` and `model.zero_grad()`.
+- **Advanced Neural Network Layers & Losses**:
+  - `nn.BatchNorm1d(num_features, eps, momentum)`: 1D batch normalization with running statistics tracking.
+  - `nn.Dropout(p)`: Operational dropout layer dropping neurons during `train()` mode with inverted scaling and exact identity pass-through during `eval()` mode.
+  - `nn.Identity()`: Pass-through layer.
+  - `nn.SmoothL1Loss(beta)`: Huber loss for robust regression.
+  - `nn.KLDivLoss()`: Kullback-Leibler divergence for teacher-student distillation.
+- **Modern Optimizers & LR Schedulers**:
+  - `optim.Lion`: Google Brain's memory-efficient optimizer for large models.
+  - `optim.Adagrad`: Adaptive gradient optimizer.
+  - `lr_scheduler.WarmupCosineLR`: Linear warmup followed by cosine decay.
+  - `lr_scheduler.ExponentialLR`: Exponential decay.
+  - `lr_scheduler.ReduceLROnPlateau`: Metric-based adaptive learning rate reduction.
+  - Gradient clipping: `torch.nn.utils.clip_grad_norm_(parameters, max_norm)`.
+- **Mixed Precision & High-Level Trainer Engine (`src/ai_trainer.c`)**:
+  - `torch.cuda.amp.GradScaler`: Automatic mixed precision gradient scaling and unscaling.
+  - `torch.training.Trainer`: Production-grade training loop abstraction supporting `fit()`, `train_epoch()`, `evaluate()`, `save_checkpoint()`, `load_checkpoint()`, and `history()`.
+- **New Unit Test Suite & Example**:
+  - Added `testAiTrainingAndHardwareSuite` (suite #188) in `tests/test_suite_ai_training.c`.
+  - Added runnable demonstration `examples/88_ai_training_cuda_cpu_ram.rdy`.
+
 ## [7.105.0] - 2026-09-05
 
 ### Added

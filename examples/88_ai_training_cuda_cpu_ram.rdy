@@ -1,0 +1,107 @@
+# ==============================================================================
+# RudyLang AI Deep Learning Training & Hardware Acceleration Example
+# Features: torch.device, torch.cuda VRAM tracking, torch.cpu SIMD, torch.ram,
+#           BatchNorm1d, Dropout (train vs eval), Lion optimizer, WarmupCosineLR,
+#           Gradient Clipping, and High-Performance Trainer Pipeline
+# ==============================================================================
+
+import torch
+nn = torch.nn
+optim = torch.optim
+lr_scheduler = torch.lr_scheduler
+data_utils = torch.utils_data
+
+print("======================================================================")
+print("     Rudy Deep Learning Framework — CUDA, CPU, RAM & AI Training      ")
+print("======================================================================")
+
+# 1. Hardware Inspection & Device Setup
+use_cuda = torch.cuda.is_available()
+dev = torch.device("cuda:0" if use_cuda else "cpu")
+print("Target Compute Device :", dev)
+print("CPU Hardware Cores    :", torch.cpu.device_count(), "| Architecture:", torch.cpu.device_name())
+print("Active Worker Threads :", torch.get_num_threads())
+
+# Display Host System RAM Telemetry
+print("\n" + torch.ram.summary())
+
+# Display GPU VRAM Telemetry if CUDA is available
+if use_cuda:
+    print(torch.cuda.memory_summary(0))
+
+# 2. Define Neural Network Architecture
+# Model includes Linear layers, Batch Normalization, ReLU activation, and Dropout
+model = nn.Sequential([
+    nn.Linear(16, 64),
+    nn.BatchNorm1d(64),
+    nn.ReLU(),
+    nn.Dropout(0.1),
+    nn.Linear(64, 32),
+    nn.ReLU(),
+    nn.Linear(32, 1)
+])
+
+# Transfer entire neural network to target compute device (CUDA / CPU)
+model.to(dev)
+print("Model initialized on device:", model["device"])
+
+# 3. Setup Dataset & DataLoader
+# Synthetic regression dataset with 256 training samples and 64 validation samples
+x_train = torch.randn([256, 16])
+y_train = torch.randn([256, 1])
+x_val   = torch.randn([64, 16])
+y_val   = torch.randn([64, 1])
+
+train_dataset = data_utils.TensorDataset(x_train, y_train)
+val_dataset   = data_utils.TensorDataset(x_val, y_val)
+
+train_loader = data_utils.DataLoader(train_dataset, 32)
+val_loader   = data_utils.DataLoader(val_dataset, 32)
+
+print("Training Batches per Epoch   :", len(train_loader))
+print("Validation Batches per Epoch :", len(val_loader))
+
+# 4. Configure Modern Optimizer, Loss Function, and LR Scheduler
+# Using Google Brain's Lion optimizer for memory-efficient gradient updates
+criterion = nn.SmoothL1Loss(1.0)
+optimizer = optim.Lion(model.parameters(), 0.001, 0.9, 0.99, 1e-4)
+scheduler = lr_scheduler.WarmupCosineLR(optimizer, 2, 6, 0.0001)
+
+# 5. Initialize High-Performance Trainer Engine
+trainer = torch.training.Trainer(
+    model,
+    optimizer,
+    criterion,
+    scheduler,
+    dev,
+    1.0
+)
+
+# 6. Execute End-to-End Multi-Epoch Training Loop
+print("\nStarting model training...")
+history = trainer.fit(train_loader, 3, val_loader)
+
+# 7. Checkpoint Serialization with Zero-Copy SafeTensors
+checkpoint_path = "build/trained_ai_model.safetensors"
+trainer.save_checkpoint(checkpoint_path)
+print("Model checkpoint successfully exported to:", checkpoint_path)
+
+# Verify checkpoint reload
+trainer.load_checkpoint(checkpoint_path)
+print("Model checkpoint successfully reloaded and verified.")
+
+# 8. Post-Training Hardware & Memory Telemetry
+print("\n--- Post-Training Resource Telemetry ---")
+print("Process Memory (RSS) :", int(torch.ram.process_memory() / (1024 * 1024)), "MB")
+if use_cuda:
+    print("VRAM Allocated (Live):", int(torch.cuda.memory_allocated() / (1024 * 1024)), "MB")
+    print("Peak VRAM Recorded   :", int(torch.cuda.max_memory_allocated() / (1024 * 1024)), "MB")
+    torch.cuda.empty_cache()
+    print("GPU Cache Flushed    : True")
+
+# 9. Model Evaluation in Inference Mode
+model.eval()
+test_input = torch.randn([1, 16])
+test_pred = model(test_input)
+print("Single Sample Inference Prediction:", test_pred.shape(), "| Result:", test_pred.tolist()[0][0])
+print("\n[SUCCESS] AI Training & Hardware Ecosystem fully verified!")

@@ -1,4 +1,4 @@
-﻿# Neural Networks & Deep Learning Framework in RudyLang
+# Neural Networks & Deep Learning Framework in RudyLang
 
 RudyLang features a comprehensive, PyTorch-aligned deep learning framework (`torch.nn`, `torch.optim`, `torch.utils.data`) written in pure C11. It provides high-level modular neural network layers, state-of-the-art optimizers, learning rate schedulers, LoRA parameter-efficient fine-tuning, SafeTensors serialization, and ASCII loss visualization.
 
@@ -204,9 +204,92 @@ torch.onnx.export(model, sample_input, "model.onnx")
 
 ---
 
+### 8. Hardware Abstraction & Telemetry (`torch.device`, `torch.cuda`, `torch.cpu`, `torch.ram`)
+
+RudyLang provides unified hardware abstraction across CUDA GPUs, multicore CPUs, and host system RAM:
+
+```python
+import torch
+
+# 1. Device Selection
+device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+
+# 2. CUDA Telemetry & Dynamic Allocator Tracking
+print("Live VRAM Allocated :", torch.cuda.memory_allocated(), "bytes")
+print("Peak VRAM Recorded  :", torch.cuda.max_memory_allocated(), "bytes")
+print(torch.cuda.memory_summary(0))
+torch.cuda.empty_cache() # Flush allocator buffer pool
+
+# 3. CPU Multi-Threading & SIMD Query
+print("CPU Logical Cores   :", torch.cpu.device_count())
+print("CPU Architecture    :", torch.cpu.device_name())
+torch.set_num_threads(8)
+
+# 4. Host System RAM Telemetry
+print("Total Physical RAM  :", torch.ram.total())
+print("Available Free RAM  :", torch.ram.available())
+print("RAM Utilization     :", torch.ram.percent(), "%")
+print("Process RSS Memory  :", torch.ram.process_memory(), "bytes")
+print(torch.ram.summary())
+```
+
+---
+
+### 9. Modern Optimizers, Schedulers & Gradient Clipping
+
+```python
+import torch
+import torch.optim as optim
+import torch.optim.lr_scheduler as lr_scheduler
+
+# Memory-efficient Lion optimizer (Google Brain)
+optimizer = optim.Lion(model.parameters(), lr=1e-4, weight_decay=1e-2)
+
+# Warmup Cosine Learning Rate Scheduler (standard for LLM pretraining)
+scheduler = lr_scheduler.WarmupCosineLR(optimizer, warmup_steps=500, total_steps=10000)
+
+# Gradient Clipping to prevent exploding gradients
+total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+
+# Mixed Precision Simulation with GradScaler
+scaler = torch.cuda.amp.GradScaler()
+scaled_loss = scaler.scale(loss)
+scaled_loss.backward()
+scaler.step(optimizer)
+scaler.update()
+```
+
+---
+
+### 10. High-Level `torch.training.Trainer` Pipeline
+
+```python
+import torch
+
+# Initialize Trainer with model, optimizer, criterion, and device
+trainer = torch.training.Trainer(
+    model=model,
+    optimizer=optimizer,
+    criterion=criterion,
+    scheduler=scheduler,
+    device=device,
+    clip_grad_norm=1.0
+)
+
+# Automated multi-epoch training and validation loop
+history = trainer.fit(train_loader, epochs=5, val_loader=val_loader)
+
+# Save & restore model checkpoints
+trainer.save_checkpoint("checkpoints/model.safetensors")
+trainer.load_checkpoint("checkpoints/model.safetensors")
+```
+
+---
+
 ## 🔗 See Also
 
 * [`torch.md`](torch.md) — Tensor operators, broadcasting, and factory functions.
 * [`autograd.md`](autograd.md) — Reverse-mode automatic differentiation DAG.
 * [`gguf.md`](gguf.md) — Large Language Model on-device inference with GGUF.
 * [`psutil.md`](psutil.md) — Hardware utilization and telemetry monitoring during training.
+

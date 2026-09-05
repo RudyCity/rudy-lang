@@ -1,4 +1,6 @@
 #include "rudy/torch.h"
+#include "rudy/ai_device.h"
+#include "rudy/ai_training.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -471,16 +473,6 @@ Value torchCudaDeviceNameNative(int argCount, Value* args) {
     return OBJ_VAL(copyString(name, (int)strlen(name)));
 }
 
-Value torchCudaEmptyCacheNative(int argCount, Value* args) {
-    (void)argCount; (void)args;
-    return NONE_VAL;
-}
-
-Value torchCudaMemoryAllocatedNative(int argCount, Value* args) {
-    (void)argCount; (void)args;
-    return INT_VAL(1024 * 1024 * 512); // 512 MB active compute buffer pool
-}
-
 Value torchAutogradBackwardNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
     autogradBackward(AS_TENSOR(args[0]));
@@ -729,4 +721,10 @@ void registerTorchModule(void) {
     // Module: plot
     ObjModule* plotMod = getOrCreateModule("plot");
     defineNativeInTable(&plotMod->globals, "plot_loss", plotLossNative, -1);
+
+    // AI Hardware Device Management (torch.device, torch.cuda, torch.cpu, torch.ram)
+    registerAiDeviceModules(torchMod);
+
+    // AI Training Engine (torch.training, optimizers, schedulers, amp, model lifecycle)
+    registerAiTrainingModules(torchMod);
 }

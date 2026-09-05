@@ -192,5 +192,6 @@ void testKwargsAndLargeParamClassSuite(void);
 void testAiErrorDiagnosticsSuite(void);
 void testUnittestAndCliRunnerSuite(void);
 void testModernErrorHandlingSuite(void);
+void testAiTrainingAndHardwareSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

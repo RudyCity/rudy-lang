@@ -1,5 +1,6 @@
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
+#include "rudy/ai_training.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
 #include "rudy/vm.h"
@@ -592,8 +593,9 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     if (strcmp(typeName, "LeakyReLU") == 0) {
         return IS_TENSOR(args[0]) ? OBJ_VAL(autogradLeakyReLU(AS_TENSOR(args[0]), 0.01)) : args[0];
     }
-    if (strcmp(typeName, "Dropout") == 0) {
-        return args[0];
+    Value trainingLayerRes;
+    if (nnForwardTrainingLayers(typeName, dict, argCount, args, &trainingLayerRes)) {
+        return trainingLayerRes;
     }
     if (strcmp(typeName, "Flatten") == 0) {
         if (!IS_TENSOR(args[0])) return args[0];

@@ -1,6 +1,7 @@
 #include "rudy/memory.h"
 #include "rudy/compiler.h"
 #include "rudy/gpu.h"
+#include "rudy/ai_device.h"
 #include "rudy/gguf.h"
 #include "rudy/llama_engine.h"
 #include "rudy/table.h"
@@ -499,6 +500,8 @@ static void freeObject(Obj* object) {
         case OBJ_TENSOR: {
             ObjTensor* tensor = (ObjTensor*)object;
             if (tensor->onGpu && tensor->gpuPointer != NULL) {
+                size_t bytes = (size_t)(tensor->totalElements * sizeof(double));
+                aiDeviceTrackCudaFree(bytes);
                 gpuFree(tensor->gpuPointer);
                 tensor->gpuPointer = NULL;
                 tensor->onGpu = false;
