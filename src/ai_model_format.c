@@ -121,12 +121,18 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             strcpy(sLayers[i].typeName, "Unknown");
         }
 
-        Value inF, outF, epsV, momV, dropV;
+        Value inF, outF, epsV, momV, dropV, dimV, latV, ntV;
         if (dictGetByCString(lDict, "in_features", &inF) && IS_NUMBER(inF)) {
             sLayers[i].inFeatures = (int32_t)AS_NUMBER(inF);
+        } else if (dictGetByCString(lDict, "dim", &dimV) && IS_NUMBER(dimV)) {
+            sLayers[i].inFeatures = sLayers[i].outFeatures = (int32_t)AS_NUMBER(dimV);
+        } else if (dictGetByCString(lDict, "latent_dim", &latV) && IS_NUMBER(latV)) {
+            sLayers[i].inFeatures = (int32_t)AS_NUMBER(latV);
         }
         if (dictGetByCString(lDict, "out_features", &outF) && IS_NUMBER(outF)) {
             sLayers[i].outFeatures = (int32_t)AS_NUMBER(outF);
+        } else if (dictGetByCString(lDict, "num_tools", &ntV) && IS_NUMBER(ntV)) {
+            sLayers[i].outFeatures = (int32_t)AS_NUMBER(ntV);
         }
         if (dictGetByCString(lDict, "eps", &epsV) && IS_NUMBER(epsV)) {
             sLayers[i].eps = AS_NUMBER(epsV);
@@ -138,8 +144,13 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             sLayers[i].dropoutP = AS_NUMBER(dropV);
         }
 
-        // Check bound tensors: weight, bias, running_mean, running_var
-        const char* tensorKeys[] = {"weight", "bias", "running_mean", "running_var"};
+        // Check bound tensors across standard and frontier layer architectures
+        static const char* kSlot0[] = {"weight", "w_gate", "w_real", "w_word", "w_q", "w_router", "enc_w", "q_proj", NULL};
+        static const char* kSlot1[] = {"bias", "w_imag", "w_ngram", "w_k", "proj_w", "kv_a_proj", NULL};
+        static const char* kSlot2[] = {"running_mean", "w_v", "pred_w", "kv_b_proj", NULL};
+        static const char* kSlot3[] = {"running_var", "w_out", "w_beta", "out_proj", NULL};
+        const char** allSlots[] = {kSlot0, kSlot1, kSlot2, kSlot3};
+
         int* tensorIndices[] = {
             &sLayers[i].weightTensorIdx,
             &sLayers[i].biasTensorIdx,
@@ -148,25 +159,66 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         };
 
         for (int k = 0; k < 4; k++) {
-            Value tensorVal;
-            if (dictGetByCString(lDict, tensorKeys[k], &tensorVal) && IS_TENSOR(tensorVal)) {
-                ObjTensor* t = AS_TENSOR(tensorVal);
-                if (tensorCount < 256) {
-                    snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name),
-                             "layer_%d_%s", i, tensorKeys[k]);
-                    sTensors[tensorCount].ndim = (uint32_t)t->ndim;
-                    for (int d = 0; d < t->ndim && d < 8; d++) {
-                        sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+            for (int s = 0; allSlots[k][s] != NULL; s++) {
+                Value tensorVal;
+                if (dictGetByCString(lDict, allSlots[k][s], &tensorVal) && IS_TENSOR(tensorVal)) {
+                    ObjTensor* t = AS_TENSOR(tensorVal);
+                    if (tensorCount < 256) {
+                        snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name),
+                                 "layer_%d_%s", i, allSlots[k][s]);
+                        sTensors[tensorCount].ndim = (uint32_t)t->ndim;
+                        for (int d = 0; d < t->ndim && d < 8; d++) {
+                            sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+                        }
+                        sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
+                        sTensors[tensorCount].offset = currentOffset;
+                        sTensors[tensorCount].tensor = t;
+
+                        *tensorIndices[k] = tensorCount;
+                        currentOffset += (uint64_t)t->totalElements;
+                        tensorCount++;
+
+                        if (k == 1) sLayers[i].hasBias = 1;
+                        break;
                     }
-                    sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
-                    sTensors[tensorCount].offset = currentOffset;
-                    sTensors[tensorCount].tensor = t;
+                }
+            }
+        }
 
-                    *tensorIndices[k] = tensorCount;
-                    currentOffset += (uint64_t)t->totalElements;
-                    tensorCount++;
+        // Generic fallback: inspect layer parameters list for any unassigned slots
+        Value pListVal;
+        if (dictGetByCString(lDict, "parameters", &pListVal) && IS_LIST(pListVal)) {
+            ObjList* pl = AS_LIST(pListVal);
+            int slotIdx = 0;
+            for (int p = 0; p < pl->items.count && slotIdx < 4; p++) {
+                if (IS_TENSOR(pl->items.values[p])) {
+                    ObjTensor* t = AS_TENSOR(pl->items.values[p]);
+                    bool alreadyBound = false;
+                    for (int k = 0; k < 4; k++) {
+                        if (*tensorIndices[k] >= 0 && sTensors[*tensorIndices[k]].tensor == t) {
+                            alreadyBound = true;
+                            break;
+                        }
+                    }
+                    if (!alreadyBound) {
+                        while (slotIdx < 4 && *tensorIndices[slotIdx] != -1) slotIdx++;
+                        if (slotIdx < 4 && tensorCount < 256) {
+                            snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name),
+                                     "layer_%d_param_%d", i, p);
+                            sTensors[tensorCount].ndim = (uint32_t)t->ndim;
+                            for (int d = 0; d < t->ndim && d < 8; d++) {
+                                sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+                            }
+                            sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
+                            sTensors[tensorCount].offset = currentOffset;
+                            sTensors[tensorCount].tensor = t;
 
-                    if (k == 1) sLayers[i].hasBias = 1;
+                            *tensorIndices[slotIdx] = tensorCount;
+                            currentOffset += (uint64_t)t->totalElements;
+                            tensorCount++;
+                            slotIdx++;
+                        }
+                    }
                 }
             }
         }
@@ -522,9 +574,12 @@ Value rmdlLoadModel(const char* filepath) {
         dictSet(layer, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr(sLayers[i].typeName)));
         if (sLayers[i].inFeatures > 0) {
             dictSet(layer, OBJ_VAL(keyStr("in_features")), INT_VAL(sLayers[i].inFeatures));
+            dictSet(layer, OBJ_VAL(keyStr("dim")), INT_VAL(sLayers[i].inFeatures));
+            dictSet(layer, OBJ_VAL(keyStr("latent_dim")), INT_VAL(sLayers[i].inFeatures));
         }
         if (sLayers[i].outFeatures > 0) {
             dictSet(layer, OBJ_VAL(keyStr("out_features")), INT_VAL(sLayers[i].outFeatures));
+            dictSet(layer, OBJ_VAL(keyStr("num_tools")), INT_VAL(sLayers[i].outFeatures));
         }
         if (sLayers[i].eps > 0) {
             dictSet(layer, OBJ_VAL(keyStr("eps")), NUMBER_VAL(sLayers[i].eps));
@@ -542,22 +597,44 @@ Value rmdlLoadModel(const char* filepath) {
         if (sLayers[i].weightTensorIdx >= 0 && (uint32_t)sLayers[i].weightTensorIdx < header.tensorCount) {
             ObjTensor* wt = loadedTensors[sLayers[i].weightTensorIdx];
             dictSet(layer, OBJ_VAL(keyStr("weight")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("w_gate")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("w_real")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("w_word")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("w_q")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("w_router")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("enc_w")), OBJ_VAL(wt));
+            dictSet(layer, OBJ_VAL(keyStr("q_proj")), OBJ_VAL(wt));
             listAppend(layerParams, OBJ_VAL(wt));
             listAppend(allParameters, OBJ_VAL(wt));
         }
         if (sLayers[i].biasTensorIdx >= 0 && (uint32_t)sLayers[i].biasTensorIdx < header.tensorCount) {
             ObjTensor* bt = loadedTensors[sLayers[i].biasTensorIdx];
             dictSet(layer, OBJ_VAL(keyStr("bias")), OBJ_VAL(bt));
+            dictSet(layer, OBJ_VAL(keyStr("w_imag")), OBJ_VAL(bt));
+            dictSet(layer, OBJ_VAL(keyStr("w_ngram")), OBJ_VAL(bt));
+            dictSet(layer, OBJ_VAL(keyStr("w_k")), OBJ_VAL(bt));
+            dictSet(layer, OBJ_VAL(keyStr("proj_w")), OBJ_VAL(bt));
+            dictSet(layer, OBJ_VAL(keyStr("kv_a_proj")), OBJ_VAL(bt));
             listAppend(layerParams, OBJ_VAL(bt));
             listAppend(allParameters, OBJ_VAL(bt));
         }
         if (sLayers[i].meanTensorIdx >= 0 && (uint32_t)sLayers[i].meanTensorIdx < header.tensorCount) {
             ObjTensor* mt = loadedTensors[sLayers[i].meanTensorIdx];
             dictSet(layer, OBJ_VAL(keyStr("running_mean")), OBJ_VAL(mt));
+            dictSet(layer, OBJ_VAL(keyStr("w_v")), OBJ_VAL(mt));
+            dictSet(layer, OBJ_VAL(keyStr("pred_w")), OBJ_VAL(mt));
+            dictSet(layer, OBJ_VAL(keyStr("kv_b_proj")), OBJ_VAL(mt));
+            listAppend(layerParams, OBJ_VAL(mt));
+            listAppend(allParameters, OBJ_VAL(mt));
         }
         if (sLayers[i].varTensorIdx >= 0 && (uint32_t)sLayers[i].varTensorIdx < header.tensorCount) {
             ObjTensor* vt = loadedTensors[sLayers[i].varTensorIdx];
             dictSet(layer, OBJ_VAL(keyStr("running_var")), OBJ_VAL(vt));
+            dictSet(layer, OBJ_VAL(keyStr("w_out")), OBJ_VAL(vt));
+            dictSet(layer, OBJ_VAL(keyStr("w_beta")), OBJ_VAL(vt));
+            dictSet(layer, OBJ_VAL(keyStr("out_proj")), OBJ_VAL(vt));
+            listAppend(layerParams, OBJ_VAL(vt));
+            listAppend(allParameters, OBJ_VAL(vt));
         }
 
         dictSet(layer, OBJ_VAL(keyStr("parameters")), OBJ_VAL(layerParams));
