@@ -1,0 +1,133 @@
+# =============================================================================
+# Example 40: Rudy Native React Engine, Zero-Node SSR & Unified AI Pipeline
+# =============================================================================
+# Demonstrates:
+# 1. Native React VDOM creation & Server-Side Rendering (SSR) inside Rudy
+# 2. JavaScript React Component rendering via embedded QuickJS (No Node.js needed!)
+# 3. End-to-End Route Integrity Auditor (detecting missing 404 endpoints)
+# 4. Unified Full-Stack Codebase Exporter for Custom AI Model Training
+# =============================================================================
+
+import react
+import json
+
+print("==================================================================")
+print(" Rudy Native React SSR & Unified Full-Stack AI Training Pipeline ")
+print(" Engine: " + react.version())
+print("==================================================================\n")
+
+# -----------------------------------------------------------------------------
+# 1. Native React Component & SSR in Pure Rudy
+# -----------------------------------------------------------------------------
+print("--- 1. React Component in Pure Rudy (Server-Side Rendered) ---")
+
+def Badge(props):
+    return react.create_element("span", {"className": "badge badge-success"}, props["text"])
+
+def ProductCard(props):
+    return react.create_element("div", {"className": "card border shadow-sm p-4"}, [
+        react.create_element("h3", {"className": "font-bold text-lg"}, props["title"]),
+        react.create_element("p", {"className": "text-gray-600"}, props["desc"]),
+        react.create_element("div", {"className": "mt-2 flex items-center gap-2"}, [
+            react.create_element("span", {"className": "price font-semibold"}, "Rp " + str(props["price"])),
+            Badge({"text": props["status"]})
+        ]),
+        react.create_element("button", {"className": "btn-primary mt-3", "disabled": False}, "Beli Sekarang")
+    ])
+
+# Render component to HTML string
+card_html = react.render_to_string(ProductCard({
+    "title": "RudyLang Enterprise Cloud License",
+    "desc": "Universal ANSI C11 runtime with embedded QuickJS React engine.",
+    "price": 2500000,
+    "status": "Tersedia"
+}))
+
+print("Rendered HTML Output:")
+print(card_html)
+print()
+
+# -----------------------------------------------------------------------------
+# 2. Executing Real JavaScript React Components (Zero-Node via QuickJS)
+# -----------------------------------------------------------------------------
+print("--- 2. JS React Component Execution via QuickJS (Zero Node.js) ---")
+
+js_react_component = """
+function UserProfile(props) {
+    return React.createElement('div', { className: 'user-profile-widget' },
+        React.createElement('div', { className: 'avatar' }, props.initial),
+        React.createElement('div', { className: 'details' },
+            React.createElement('h4', null, props.username),
+            React.createElement('p', null, props.email),
+            React.createElement('span', { className: 'tag' }, 'Role: ' + props.role)
+        )
+    );
+}
+"""
+
+js_rendered_html = react.render_js_component(
+    js_react_component,
+    {
+        "initial": "R",
+        "username": "Rudy Developer",
+        "email": "dev@rudy.local",
+        "role": "Lead Architect"
+    },
+    "UserProfile"
+)
+
+print("Rendered JS React Component (No Node.js / NPM needed!):")
+print(js_rendered_html)
+print()
+
+# -----------------------------------------------------------------------------
+# 3. End-to-End Route Integrity & Missing Endpoint Auditor (404 Detector)
+# -----------------------------------------------------------------------------
+print("--- 3. End-to-End Route Integrity & Missing Endpoint Auditor ---")
+
+# Backend routes declared in server
+backend_routes = [
+    {"path": "/api/products", "method": "GET", "handler": "getProducts"},
+    {"path": "/api/checkout", "method": "POST", "handler": "processCheckout"},
+    {"path": "/api/user/profile", "method": "GET", "handler": "getProfile"}
+]
+
+# Frontend components that interact with the backend
+frontend_components = [
+    {"name": "ProductList", "action": "/api/products", "method": "GET"},
+    {"name": "CheckoutModal", "action": "/api/checkout", "method": "POST"},
+    {"name": "RefundForm", "action": "/api/refunds/request", "method": "POST"} # Intentional 404 missing endpoint!
+]
+
+audit_result = react.validate_integrity(backend_routes, frontend_components)
+
+print("Audit Status          : " + audit_result["status"])
+print("Passed Integrity Check: " + str(audit_result["passed"]))
+print("Total Routes Scanned  : " + str(audit_result["total_routes"]))
+print("Missing (404) Actions : " + str(len(audit_result["missing_endpoints"])))
+
+if len(audit_result["missing_endpoints"]) > 0:
+    for item in audit_result["missing_endpoints"]:
+        print("  [ALERT] Component '" + item["component"] + "' memanggil endpoint '" + item["endpoint"] + "' [" + item["method"] + "] -> " + item["status"])
+print()
+
+# -----------------------------------------------------------------------------
+# 4. Exporting Unified Full-Stack Codebase for Custom AI Model Training
+# -----------------------------------------------------------------------------
+print("--- 4. Exporting Unified Fullstack Dataset for AI Fine-Tuning ---")
+
+# Fully connected setup for clean dataset export
+valid_components = [
+    {"name": "ProductList", "action": "/api/products", "method": "GET"},
+    {"name": "CheckoutModal", "action": "/api/checkout", "method": "POST"}
+]
+
+ai_dataset_json = react.export_for_ai(
+    backend_routes,
+    valid_components,
+    {"project": "E-Commerce Rudy Fullstack", "task": "AI-Driven Fullstack Synthesis"}
+)
+
+print("Generated AI Training Dataset (Snippet):")
+print(ai_dataset_json[:380] + "\n... (truncated for preview)")
+print("\n[SUCCESS] Unified Full-Stack React Engine & AI Pipeline operational!")

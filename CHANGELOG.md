@@ -4,6 +4,21 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.120.0] - 2026-09-06
+
+### Added
+- **Rudy Native React Engine & Zero-Node SSR (`include/rudy/react_engine.h`, `src/react_engine.c`)**:
+  - Implemented the built-in `react` module (`import react`) enabling React component creation and Server-Side Rendering (SSR) directly within Rudy without external Node.js or npm processes.
+  - Virtual DOM builder (`react.create_element`) supporting tags, props dictionaries, nested children lists, and callable Rudy functional components.
+  - HTML string serializer (`react.render_to_string`, `react.ssr`) with void tag support (`<img>`, `<input>`, `<br>`, `<hr>`), prop normalization (`className` -> `class`), and HTML entity escaping.
+  - QuickJS React Component execution bridge (`react.render_js_component`) injecting an isomorphic React 19 SSR runtime into QuickJS to execute and render JavaScript React components directly from memory.
+- **End-to-End Route Integrity & Missing Endpoint Auditor (`react.validate_integrity`)**:
+  - Automated cross-layer route auditor that triangulates frontend component actions against backend routes, detecting disconnected `DISCONNECTED_404` missing endpoints and unconsumed `ghost_endpoints`.
+- **Unified Full-Stack AI Training Dataset Exporter (`react.export_for_ai`)**:
+  - Codebase serializer converting backend routes and frontend React components into structured prompt-completion pairs formatted for fine-tuning custom LLM and code embedding models.
+- **Test Suite #193 (`tests/test_suite_react_engine.c`)**:
+  - Comprehensive test suite covering VDOM creation, SSR serialization, functional Rudy components, QuickJS React execution, 404 integrity validation, and AI dataset export.
+
 ## [7.119.0] - 2026-09-05
 
 ### Added

@@ -42,6 +42,7 @@
 #include "rudy/llm_pipeline.h"
 #include "rudy/edge_worker.h"
 #include "rudy/test_framework.h"
+#include "rudy/react_engine.h"
 
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
     push(OBJ_VAL(copyString(name, (int)strlen(name))));
@@ -88,6 +89,7 @@ void registerStandardModules(void) {
     registerBuiltinGlob();
     registerBuiltinUnittest();
     registerBuiltinTraceback();
+    registerBuiltinReact();
 
     // 66b. nn & optim modules
     ObjModule* nnMod = getOrCreateModule("nn");

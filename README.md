@@ -6,7 +6,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.119.0
+## 🚀 Key Features of Rudy v7.120.0
+
+### 0. Native React Engine, Zero-Node SSR & Unified AI Training Pipeline (v7.120.0)
+Rudy v7.120.0 integrates native React execution and full-stack codebase unification directly into the C runtime:
+1. **Rudy Native React Engine (`import react`)**: Server-Side Rendering (SSR) of React components directly within Rudy without external Node.js/npm dependencies via embedded QuickJS-NG.
+2. **Component & VDOM Architecture**: Virtual DOM builder (`react.create_element`) supporting tags, props dictionaries, nested children lists, and callable Rudy functional components.
+3. **QuickJS React Component Execution (`react.render_js_component`)**: Runs and renders JavaScript React components from memory with an isomorphic React 19 SSR runtime.
+4. **End-to-End Route Integrity Auditor (`react.validate_integrity`)**: Triangulates backend routes with frontend components, uncovering `DISCONNECTED_404` missing endpoints and unconsumed routes.
+5. **Unified Full-Stack AI Dataset Exporter (`react.export_for_ai`)**: Serializes unified full-stack codebases into prompt-completion pairs formatted for fine-tuning custom AI models.
 
 ### 0. Modular Stdlib Architecture & Hardened GC Safety (v7.119.0)
 Rudy v7.119.0 refactors the standard library runtime architecture and deepens memory safety guarantees:

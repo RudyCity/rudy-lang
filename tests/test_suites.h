@@ -197,5 +197,6 @@ void testModelExportAndInferenceSuite(void);
 void testAdvancedAiArchitecturesSuite(void);
 void testFrontierAiArchitecturesSuite(void);
 void testAiProductionSuite(void);
+void testReactEngineAndAiExportSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

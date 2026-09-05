@@ -240,6 +240,7 @@ set(RUDY_CORE_SOURCES
     src/test_framework.c
     src/exceptions.c
     src/builtin_traceback.c
+    src/react_engine.c
 )
 
 # Main CLI executable.
@@ -268,6 +269,7 @@ add_executable(rudy_test
     tests/test_suite_advanced_ai_arch.c
     tests/test_suite_frontier_ai_arch.c
     tests/test_suite_ai_production.c
+    tests/test_suite_react_engine.c
     tests/test_version_sync.c)
 
 if(WIN32)
