@@ -213,6 +213,7 @@ static const TestCase testCases[] = {
     {"testAiTrainingAndHardwareSuite", testAiTrainingAndHardwareSuite},
     {"testModelExportAndInferenceSuite", testModelExportAndInferenceSuite},
     {"testAdvancedAiArchitecturesSuite", testAdvancedAiArchitecturesSuite},
+    {"testFrontierAiArchitecturesSuite", testFrontierAiArchitecturesSuite},
     {"testVersionSync", testVersionSync},
 };
 

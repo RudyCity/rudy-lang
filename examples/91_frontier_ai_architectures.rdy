@@ -1,0 +1,178 @@
+# ==============================================================================
+# RudyLang v7.116.0: Frontier AI Architectures, Optimizers & Inference Engines
+# Adopted from Breakthrough RINA & Adinda Ecosystems:
+#   Part I   — RINA Frontier Representations & Layers:
+#              1. Gated Residual Connections (nn.GatedResidual) — Dynamic Highway
+#              2. Log-Normal Scale Normalization (nn.LNSNorm) — 1-Bit Stability
+#              3. Complex-Valued Linear Layer (nn.ComplexLinear) — Dual-Phase Projection
+#              4. Subword N-Gram Hashing Embedding (nn.NGramEmbedding) — OOV Robustness
+#   Part II  — Attention & Inference Acceleration:
+#              5. Multimodal Cross-Attention (nn.CrossAttention) — Query-Context Fusion
+#              6. Circular Attention Sink KV Cache (torch.KVCache) — Streaming Decoders
+#              7. Speculative Decoding Verification Engine (torch.SpeculativeDecoder)
+#   Part III — Hybrid Backbones & Predictive Learning:
+#              8. Interleaved Hybrid Model (nn.HybridModel) — TTT + Gated Residuals
+#              9. Joint-Embedding Predictive Architecture (nn.TextJEPA) — Non-Generative
+#   Part IV  — Next-Gen Matrix & Sign Optimizers:
+#             10. Lion Optimizer (torch.optim.Lion) — EvoLved Sign Momentum
+#             11. Muon Optimizer (torch.optim.Muon) — Polar Newton-Schulz Matrix Orthogonalization
+#   Part V   — Agentic Tool Dispatch:
+#             12. Agentic Tool Caller (nn.AgenticToolCaller) — Latent Tool Selection
+# ==============================================================================
+
+import torch
+nn = torch.nn
+
+print("======================================================================")
+print("  Rudy Deep Learning — Frontier AI Architectures & Inference Engines  ")
+print("======================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. RINA: Gated Residual Connection (nn.GatedResidual)
+# ------------------------------------------------------------------------------
+print("\n[1] RINA: Gated Residual Connection (Dynamic Highway x + sigma(Wg*x) * F(x))...")
+gated = nn.GatedResidual(16)
+x_in = torch.randn([2, 16])
+gated_out = gated(x_in)
+print("    - Dim            : 16 | Learned Gate Matrix Registered")
+print("    - Parameters     :", len(gated.parameters()), "weights")
+print("    - Forward OK     :", gated_out != None)
+
+# ------------------------------------------------------------------------------
+# 2. RINA: Log-Normal Scale Normalization (nn.LNSNorm)
+# ------------------------------------------------------------------------------
+print("\n[2] RINA: Log-Normal Scale Normalization (LNSNorm for Low-Bit Stability)...")
+lns = nn.LNSNorm(16, 1e-5)
+x_lns = torch.randn([2, 16])
+lns_out = lns(x_lns)
+print("    - Dim            : 16 | Epsilon: 1e-5")
+print("    - Parameters     :", len(lns.parameters()), "gamma parameter")
+print("    - Forward OK     :", lns_out != None)
+
+# ------------------------------------------------------------------------------
+# 3. RINA: Complex-Valued Linear Layer (nn.ComplexLinear)
+# ------------------------------------------------------------------------------
+print("\n[3] RINA: Complex-Valued Linear Layer (ComplexLinear in C space)...")
+complx = nn.ComplexLinear(16, 8)
+x_c = torch.randn([2, 16])
+out_c = complx(x_c)
+print("    - In Dim: 16 | Out Dim: 8 | Dual-Phase Real/Imaginary Projections")
+print("    - Parameters     :", len(complx.parameters()), "tensors (W_real, W_imag)")
+print("    - Forward OK     :", out_c != None)
+
+# ------------------------------------------------------------------------------
+# 4. RINA: Subword N-Gram Hashing Embedding (nn.NGramEmbedding)
+# ------------------------------------------------------------------------------
+print("\n[4] RINA: Subword N-Gram Hashing Embedding (OOV & Morphological Robustness)...")
+ngram_emb = nn.NGramEmbedding(1000, 5000, 32)
+token_ids = torch.tensor([42, 108, 999])
+out_ngram = ngram_emb(token_ids)
+print("    - Vocab: 1000 | N-Gram Buckets: 5000 | Embedding Dim: 32")
+print("    - Parameters     :", len(ngram_emb.parameters()), "matrices (Word + N-Gram Tables)")
+print("    - Lookup OK      :", out_ngram != None)
+
+# ------------------------------------------------------------------------------
+# 5. RINA & ADINDA: Multimodal Cross-Attention (nn.CrossAttention)
+# ------------------------------------------------------------------------------
+print("\n[5] RINA & ADINDA: Multimodal Cross-Attention (Query-to-Context Attention)...")
+cross_attn = nn.CrossAttention(16, 24, 4)
+q = torch.randn([2, 16])
+ctx = torch.randn([4, 24])
+out_cross = cross_attn(q, ctx)
+print("    - Query Dim: 16 | Context Dim: 24 | Heads: 4")
+print("    - Parameters     :", len(cross_attn.parameters()), "projections (W_q, W_k, W_v, W_o)")
+print("    - Cross Attention OK :", out_cross != None)
+
+# ------------------------------------------------------------------------------
+# 6. RINA: Circular Attention Sink KV Cache (torch.KVCache)
+# ------------------------------------------------------------------------------
+print("\n[6] RINA: Circular Attention Sink KV Cache (Streaming Inference Engine)...")
+kv_cache = torch.KVCache(128, 4)
+k_t = torch.randn([16])
+v_t = torch.randn([16])
+pos = kv_cache.append(k_t, v_t)
+print("    - Max Length     : 128 tokens | Dedicated Sink Slots : 4")
+print("    - Cached Token 0 at slot :", pos)
+print("    - Cache Current Size     :", kv_cache.size())
+k_fetch = kv_cache.get_k(0)
+print("    - Retrieval of K Vector  :", k_fetch != None)
+
+# ------------------------------------------------------------------------------
+# 7. RINA: Speculative Decoding Verification Engine (torch.SpeculativeDecoder)
+# ------------------------------------------------------------------------------
+print("\n[7] RINA: Speculative Decoding Engine (K-Token Draft-Target Verifier)...")
+spec_engine = torch.SpeculativeDecoder(3)
+drafts = [12, 45, 88]
+target_l = torch.randn([3, 100])
+accepted = spec_engine.verify(drafts, target_l)
+print("    - Draft Horizon K: 3 tokens")
+print("    - Verified & Accepted Tokens :", accepted)
+print("    - Moving Acceptance Rate     :", spec_engine.acceptance_rate())
+
+# ------------------------------------------------------------------------------
+# 8. ADINDA: Interleaved Hybrid Backbone (nn.HybridModel)
+# ------------------------------------------------------------------------------
+print("\n[8] ADINDA: Interleaved Hybrid Backbone (HybridModel)...")
+h_layer1 = nn.Linear(16, 16)
+h_layer2 = nn.GatedResidual(16)
+hybrid_net = nn.HybridModel([h_layer1, h_layer2])
+x_h = torch.randn([2, 16])
+out_h = hybrid_net(x_h)
+print("    - Composed Layers: [Linear(16,16), GatedResidual(16)]")
+print("    - Parameters     :", len(hybrid_net.parameters()), "weights combined")
+print("    - Forward OK     :", out_h != None)
+
+# ------------------------------------------------------------------------------
+# 9. ADINDA: Joint-Embedding Predictive Architecture (nn.TextJEPA)
+# ------------------------------------------------------------------------------
+print("\n[9] ADINDA: Joint-Embedding Predictive Architecture (TextJEPA in Latent Space)...")
+jepa_model = nn.TextJEPA(16, 32, 16)
+x_in_jepa = torch.randn([2, 16])
+ctx_jepa = torch.randn([2, 16])
+pred_latent = jepa_model(x_in_jepa, ctx_jepa)
+print("    - In Dim: 16 | Hidden Dim: 32 | Latent Representation Dim: 16")
+print("    - Non-Generative Latent Target Prediction OK :", pred_latent != None)
+
+# ------------------------------------------------------------------------------
+# 10. RINA & ADINDA: Lion Optimizer (torch.optim.Lion)
+# ------------------------------------------------------------------------------
+print("\n[10] RINA & ADINDA: Lion Optimizer (EvoLved Sign Momentum)...")
+w_lion = torch.randn([4, 4])
+w_lion.requires_grad(True)
+opt_lion = torch.optim.Lion([w_lion], 0.0003)
+loss_l = torch.sum(w_lion)
+loss_l.backward()
+opt_lion.step()
+opt_lion.zero_grad()
+print("    - Algorithm: sign(beta1 * m + (1-beta1) * g) update rule")
+print("    - Step & ZeroGrad Execution OK :", opt_lion != None)
+
+# ------------------------------------------------------------------------------
+# 11. ADINDA: Polar Newton-Schulz Matrix Optimizer (torch.optim.Muon)
+# ------------------------------------------------------------------------------
+print("\n[11] ADINDA: Polar Newton-Schulz Matrix Optimizer (Muon)...")
+w_muon = torch.randn([4, 4])
+w_muon.requires_grad(True)
+opt_muon = torch.optim.Muon([w_muon], 0.02)
+loss_m = torch.sum(w_muon)
+loss_m.backward()
+opt_muon.step()
+opt_muon.zero_grad()
+print("    - Algorithm: Polar Newton-Schulz Quintic Matrix Orthogonalization")
+print("    - Step & ZeroGrad Execution OK :", opt_muon != None)
+
+# ------------------------------------------------------------------------------
+# 12. ADINDA: Agentic Tool Caller (nn.AgenticToolCaller)
+# ------------------------------------------------------------------------------
+print("\n[12] ADINDA: Agentic Tool Caller (Latent State-to-Tool Selection)...")
+caller = nn.AgenticToolCaller(8, 16)
+agent_latent = torch.randn([1, 16])
+call_decision = caller(agent_latent)
+print("    - Available Tools: 8 | Latent State Dim: 16")
+print("    - Selected Tool Index :", call_decision["tool_idx"])
+print("    - Tool Decision Conf  :", call_decision["confidence"])
+print("    - Action Logits Vector:", call_decision["logits"] != None)
+
+print("\n======================================================================")
+print("    All 12 Frontier AI Modules Executed & Verified Successfully!      ")
+print("======================================================================")

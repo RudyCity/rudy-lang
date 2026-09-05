@@ -4,6 +4,26 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.116.0] - 2026-09-05
+
+### Added
+- **Adoption of Frontier AI Architectures, Optimizers & Inference Engines from RINA (`a sibling project folder`) and Adinda (`data`) (`include/rudy/ai_frontier_arch.h`, `src/ai_frontier_arch.c`)**:
+  - **Gated Residual Connections (`nn.GatedResidual`)**: Dynamic learnable highway residual connection ($x + \sigma(W_g x) \odot F(x)$) preventing gradient saturation in deep networks.
+  - **Log-Normal Scale Normalization (`nn.LNSNorm`)**: Statistical log-normal scale normalization for stable 1-bit and ternary quantized model representations.
+  - **Complex-Valued Linear Projection (`nn.ComplexLinear`)**: Dual-phase projection layer operating in complex space $\mathbb{C}$ for phase-sensitive signal and quantum-inspired modeling.
+  - **Subword N-Gram Hashing Embedding (`nn.NGramEmbedding`)**: Combined primary vocabulary and subword n-gram hashing embedding layer with morphological OOV robustness.
+  - **Multimodal Cross-Attention (`nn.CrossAttention`)**: Multi-head query-to-context cross-attention layer enabling vision-language and condition-driven fusion.
+  - **Circular Attention Sink KV Cache (`torch.KVCache`)**: Streaming key-value cache retaining critical initial sink tokens and circular sliding window for infinite context generation.
+  - **Speculative Decoding Engine (`torch.SpeculativeDecoder`)**: $K$-token draft verification engine with acceptance rate tracking for fast LLM inference.
+  - **Interleaved Hybrid Backbone (`nn.HybridModel`)**: Flexible composite container interleaving linear streaming fast-weights and attention components.
+  - **Joint-Embedding Predictive Architecture (`nn.TextJEPA`)**: Non-generative latent space target predictor with contextual conditioning.
+  - **EvoLved Sign Momentum Optimizer (`torch.optim.Lion`)**: Memory-efficient sign-momentum optimizer exposed natively in `torch.optim`.
+  - **Polar Newton-Schulz Matrix Optimizer (`torch.optim.Muon`)**: Quintic polynomial matrix orthogonalization optimizer for extreme stability and rapid convergence.
+  - **Agentic Tool Selection Dispatcher (`nn.AgenticToolCaller`)**: Latent state-to-tool classification layer outputting selected tool index, logits, and softmax confidence.
+- **Verification & Documentation (`tests/test_suite_frontier_ai_arch.c`, `examples/91_frontier_ai_architectures.rdy`)**:
+  - Added unit test suite #192 covering all 12 frontier AI architectures, optimizers, and inference accelerators.
+  - Added runnable demonstration script `examples/91_frontier_ai_architectures.rdy`.
+
 ## [7.115.0] - 2026-09-05
 
 ### Added

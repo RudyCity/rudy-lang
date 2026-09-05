@@ -1,6 +1,7 @@
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
 #include "rudy/ai_advanced_arch.h"
+#include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_training.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
@@ -488,6 +489,11 @@ Value optimStepNative(int argCount, Value* args) {
         }
     }
 
+    if (strcmp(typeStr, "Muon") == 0) {
+        optimStepMuon(opt);
+        return NONE_VAL;
+    }
+
     return NONE_VAL;
 }
 
@@ -653,6 +659,11 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     Value advResult;
     if (nnForwardAdvancedArch(typeName, dict, argCount, args, &advResult)) {
         return advResult;
+    }
+
+    Value frontierResult;
+    if (nnForwardFrontierArch(typeName, dict, argCount, args, &frontierResult)) {
+        return frontierResult;
     }
 
     return args[0];

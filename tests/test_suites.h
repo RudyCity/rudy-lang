@@ -195,5 +195,6 @@ void testModernErrorHandlingSuite(void);
 void testAiTrainingAndHardwareSuite(void);
 void testModelExportAndInferenceSuite(void);
 void testAdvancedAiArchitecturesSuite(void);
+void testFrontierAiArchitecturesSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

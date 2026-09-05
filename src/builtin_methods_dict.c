@@ -4,6 +4,7 @@
 #include "rudy/nn_extra.h"
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_frontier_arch.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
 #include "rudy/web_handlers.h"
@@ -100,9 +101,13 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             const char* typeStr = AS_CSTRING(tVal);
             if (strcmp(typeStr, "SGD") == 0 || strcmp(typeStr, "Adam") == 0 ||
                 strcmp(typeStr, "AdamW") == 0 || strcmp(typeStr, "RMSprop") == 0 ||
-                strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0) {
+                strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0 ||
+                strcmp(typeStr, "Muon") == 0) {
                 if (strcmp(methodName, "step") == 0) {
-                    if (strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0) {
+                    if (strcmp(typeStr, "Muon") == 0) {
+                        optimStepMuon(dict);
+                        *outResult = NONE_VAL;
+                    } else if (strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0) {
                         optimStepTraining(dict, typeStr);
                         *outResult = NONE_VAL;
                     } else {
@@ -156,7 +161,11 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 strcmp(typeStr, "MatryoshkaEmbedding") == 0 || strcmp(typeStr, "TTTLinear") == 0 ||
                 strcmp(typeStr, "TTTSequence") == 0 || strcmp(typeStr, "VICRegLoss") == 0 ||
                 strcmp(typeStr, "GRPOLoss") == 0 || strcmp(typeStr, "LatentAnomalyDetector") == 0 ||
-                strcmp(typeStr, "LatentWorldModel") == 0) {
+                strcmp(typeStr, "LatentWorldModel") == 0 ||
+                strcmp(typeStr, "GatedResidual") == 0 || strcmp(typeStr, "LNSNorm") == 0 ||
+                strcmp(typeStr, "ComplexLinear") == 0 || strcmp(typeStr, "NGramEmbedding") == 0 ||
+                strcmp(typeStr, "CrossAttention") == 0 || strcmp(typeStr, "HybridModel") == 0 ||
+                strcmp(typeStr, "TextJEPA") == 0 || strcmp(typeStr, "AgenticToolCaller") == 0) {
                 if (strcmp(methodName, "forward") == 0) {
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;
@@ -229,6 +238,136 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 }
                 if (strcmp(methodName, "predict") == 0) {
                     *outResult = nnForwardDict(dict, argCount, args);
+                    return true;
+                }
+            }
+
+            if (strcmp(typeStr, "KVCache") == 0) {
+                if (strcmp(methodName, "append") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+                    Value kVal, vVal, mlVal, stVal;
+                    if (dictGetByCString(dict, "keys", &kVal) && IS_LIST(kVal) &&
+                        dictGetByCString(dict, "values", &vVal) && IS_LIST(vVal)) {
+                        ObjList* kList = AS_LIST(kVal);
+                        ObjList* vList = AS_LIST(vVal);
+                        int64_t max_len = (dictGetByCString(dict, "max_len", &mlVal) && IS_INT(mlVal)) ? AS_INT(mlVal) : 2048;
+                        int64_t sink_tokens = (dictGetByCString(dict, "sink_tokens", &stVal) && IS_INT(stVal)) ? AS_INT(stVal) : 4;
+                        if (kList->items.count >= max_len && kList->items.count > sink_tokens) {
+                            for (int idx = (int)sink_tokens; idx < kList->items.count - 1; idx++) {
+                                kList->items.values[idx] = kList->items.values[idx + 1];
+                                vList->items.values[idx] = vList->items.values[idx + 1];
+                            }
+                            kList->items.count--;
+                            vList->items.count--;
+                        }
+                        listAppend(kList, args[0]);
+                        listAppend(vList, args[1]);
+                        int64_t insertedIdx = (int64_t)(kList->items.count - 1);
+                        dictSetByCString(dict, "size", INT_VAL(kList->items.count));
+                        *outResult = INT_VAL(insertedIdx);
+                        return true;
+                    }
+                }
+                if (strcmp(methodName, "size") == 0 || strcmp(methodName, "len") == 0) {
+                    Value sz;
+                    *outResult = (dictGetByCString(dict, "size", &sz)) ? sz : INT_VAL(0);
+                    return true;
+                }
+                if (strcmp(methodName, "clear") == 0) {
+                    dictSetByCString(dict, "keys", OBJ_VAL(newList()));
+                    dictSetByCString(dict, "values", OBJ_VAL(newList()));
+                    dictSetByCString(dict, "size", INT_VAL(0));
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+                if (strcmp(methodName, "get_k") == 0) {
+                    Value kVal;
+                    if (dictGetByCString(dict, "keys", &kVal) && IS_LIST(kVal)) {
+                        ObjList* list = AS_LIST(kVal);
+                        if (argCount >= 1 && IS_NUMBER(args[0])) {
+                            int idx = (int)AS_NUMBER(args[0]);
+                            if (idx >= 0 && idx < list->items.count) {
+                                *outResult = list->items.values[idx];
+                                return true;
+                            }
+                        }
+                        *outResult = kVal;
+                        return true;
+                    }
+                }
+                if (strcmp(methodName, "get_v") == 0) {
+                    Value vVal;
+                    if (dictGetByCString(dict, "values", &vVal) && IS_LIST(vVal)) {
+                        ObjList* list = AS_LIST(vVal);
+                        if (argCount >= 1 && IS_NUMBER(args[0])) {
+                            int idx = (int)AS_NUMBER(args[0]);
+                            if (idx >= 0 && idx < list->items.count) {
+                                *outResult = list->items.values[idx];
+                                return true;
+                            }
+                        }
+                        *outResult = vVal;
+                        return true;
+                    }
+                }
+            }
+
+            if (strcmp(typeStr, "SpeculativeDecoder") == 0) {
+                if (strcmp(methodName, "verify") == 0 && argCount >= 2 && IS_LIST(args[0])) {
+                    ObjList* drafts = AS_LIST(args[0]);
+                    ObjList* accepted = newList();
+                    push(OBJ_VAL(accepted));
+                    int matched = 0;
+
+                    if (IS_LIST(args[1])) {
+                        ObjList* targets = AS_LIST(args[1]);
+                        for (int i = 0; i < drafts->items.count && i < targets->items.count; i++) {
+                            if (valuesEqual(drafts->items.values[i], targets->items.values[i])) {
+                                listAppend(accepted, drafts->items.values[i]);
+                                matched++;
+                            } else {
+                                break;
+                            }
+                        }
+                    } else if (IS_TENSOR(args[1])) {
+                        ObjTensor* t = AS_TENSOR(args[1]);
+                        if (t->ndim == 2) {
+                            int64_t rows = t->shape[0];
+                            int64_t cols = t->shape[1];
+                            for (int i = 0; i < drafts->items.count && i < rows; i++) {
+                                double maxVal = -1e30;
+                                int64_t bestIdx = 0;
+                                for (int64_t j = 0; j < cols; j++) {
+                                    double v = t->data[i * cols + j];
+                                    if (v > maxVal) {
+                                        maxVal = v;
+                                        bestIdx = j;
+                                    }
+                                }
+                                int64_t dVal = IS_NUMBER(drafts->items.values[i]) ? (int64_t)AS_NUMBER(drafts->items.values[i]) : 0;
+                                if (dVal == bestIdx) {
+                                    listAppend(accepted, drafts->items.values[i]);
+                                    matched++;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    Value tdVal, taVal;
+                    int64_t td = (dictGetByCString(dict, "total_drafts", &tdVal) && IS_INT(tdVal)) ? AS_INT(tdVal) : 0;
+                    int64_t ta = (dictGetByCString(dict, "total_accepted", &taVal) && IS_INT(taVal)) ? AS_INT(taVal) : 0;
+                    dictSetByCString(dict, "total_drafts", INT_VAL(td + drafts->items.count));
+                    dictSetByCString(dict, "total_accepted", INT_VAL(ta + matched));
+                    *outResult = pop();
+                    return true;
+                }
+                if (strcmp(methodName, "acceptance_rate") == 0) {
+                    Value tdVal, taVal;
+                    int64_t td = (dictGetByCString(dict, "total_drafts", &tdVal) && IS_INT(tdVal)) ? AS_INT(tdVal) : 0;
+                    int64_t ta = (dictGetByCString(dict, "total_accepted", &taVal) && IS_INT(taVal)) ? AS_INT(taVal) : 0;
+                    double rate = td > 0 ? (double)ta / (double)td : 0.0;
+                    *outResult = NUMBER_VAL(rate);
                     return true;
                 }
             }

@@ -3,6 +3,7 @@
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_advanced_arch.h"
+#include "rudy/ai_frontier_arch.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -625,6 +626,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "load", torchLoadNative, 1);
     defineNativeInTable(&torchMod->globals, "apply_rotary_emb", torchApplyRotaryEmbNative, -1);
     defineNativeInTable(&torchMod->globals, "mrl_slice", torchMrlSliceNative, 2);
+    defineNativeInTable(&torchMod->globals, "KVCache", torchKVCacheNative, -1);
+    defineNativeInTable(&torchMod->globals, "SpeculativeDecoder", torchSpeculativeDecoderNative, -1);
 
     // Submodules: torch.cuda
     ObjModule* cudaMod = getOrCreateModule("torch.cuda");
@@ -679,6 +682,14 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "GRPOLoss", nnGRPOLossNative, -1);
     defineNativeInTable(&nnMod->globals, "LatentAnomalyDetector", nnLatentAnomalyDetectorNative, -1);
     defineNativeInTable(&nnMod->globals, "LatentWorldModel", nnLatentWorldModelNative, -1);
+    defineNativeInTable(&nnMod->globals, "GatedResidual", nnGatedResidualNative, -1);
+    defineNativeInTable(&nnMod->globals, "LNSNorm", nnLNSNormNative, -1);
+    defineNativeInTable(&nnMod->globals, "ComplexLinear", nnComplexLinearNative, -1);
+    defineNativeInTable(&nnMod->globals, "NGramEmbedding", nnNGramEmbeddingNative, -1);
+    defineNativeInTable(&nnMod->globals, "CrossAttention", nnCrossAttentionNative, -1);
+    defineNativeInTable(&nnMod->globals, "HybridModel", nnHybridModelNative, -1);
+    defineNativeInTable(&nnMod->globals, "TextJEPA", nnTextJEPANative, -1);
+    defineNativeInTable(&nnMod->globals, "AgenticToolCaller", nnAgenticToolCallerNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
     tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
 
@@ -707,6 +718,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&optimMod->globals, "Adam", optimAdamNative, -1);
     defineNativeInTable(&optimMod->globals, "AdamW", optimAdamWNative, -1);
     defineNativeInTable(&optimMod->globals, "RMSprop", optimRMSpropNative, -1);
+    defineNativeInTable(&optimMod->globals, "Lion", optimLionNative, -1);
+    defineNativeInTable(&optimMod->globals, "Muon", optimMuonNative, -1);
     defineNativeInTable(&optimMod->globals, "step", optimStepNative, 1);
     defineNativeInTable(&optimMod->globals, "zero_grad", optimZeroGradNative, 1);
 
