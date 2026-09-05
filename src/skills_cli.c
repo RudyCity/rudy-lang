@@ -20,8 +20,8 @@ static const RudySkillInfo SKILLS[] = {
         "syntax",
         "Rudy Syntax Fundamentals",
         "Core syntax, types (int, float, str, bool, list, dict, set, tuple), control flow, "
-        "functions, OOP classes/methods, @property decorators, non-literal defaults, bare '*', "
-        "comprehensions, match/case, lambdas, with-statements, star unpacking, and nonlocal scoping.",
+        "functions, OOP classes, exception hierarchy, multi-clause try/except/else/finally, "
+        "PEP 678 notes, @property, non-literal defaults, comprehensions, match/case, unpacking.",
         "When writing, reviewing, or refactoring Rudy (.rdy) source code, or when you need "
         "to understand language syntax, semantics, and idioms."
     },
@@ -46,8 +46,8 @@ static const RudySkillInfo SKILLS[] = {
         "rudy-stdlib",
         "stdlib",
         "Standard Library Reference",
-        "Complete module APIs for math, json, os, sys, time, random, hashlib, sqlite3, re (Pike VM & re.Match), "
-        "argparse (ArgumentParser & Namespace), base64, csv, socket, http, plus global reflection built-ins.",
+        "Complete module APIs for math, json, os, sys (exc_info), time, random, hashlib, sqlite3, "
+        "traceback, unittest (TestCase & runner), url (RFC 3986), glob, re, argparse, base64, csv, socket, http.",
         "When looking up standard library APIs, file I/O operations, cryptographic functions, "
         "database persistence, command-line arguments, or regular expressions."
     },
@@ -55,8 +55,8 @@ static const RudySkillInfo SKILLS[] = {
         "rudy-tooling",
         "tooling",
         "Rudy CLI Tooling & Workflows",
-        "Unified CLI commands: run, build (standalone .exe), transpile (to C11/WASM), format, "
-        "pkg (PubGrub package manager), dev (live reload), test runner, rdb step debugger, and REPL.",
+        "Unified CLI commands: run, build (.exe), transpile (C11/WASM), format, test (unittest runner), "
+        "doctor (toolchain diagnostics), skills (AI agent skills), pkg, dev, rdb debugger, and REPL.",
         "When managing Rudy projects, packaging binaries, formatting code, managing dependencies, "
         "or setting up build automation."
     },
@@ -259,8 +259,14 @@ static FILE* openSkillFileForInstall(const char* skillName) {
     if (len > 0 && len < sizeof(exePath)) {
         char* lastSlash = strrchr(exePath, '\\');
         if (lastSlash) *lastSlash = '\0';
-        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", exePath, skillName);
+        snprintf(path, sizeof(path), "%s\\.agents\\skills\\%s\\SKILL.md", exePath, skillName);
         FILE* f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s\\..\\..\\.agents\\skills\\%s\\SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s\\..\\.agents\\skills\\%s\\SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
         if (f) return f;
         snprintf(path, sizeof(path), "%s/../../.agents/skills/%s/SKILL.md", exePath, skillName);
         f = fopen(path, "rb");
@@ -445,6 +451,13 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
         return 1;
     }
 
+    bool isCurrentRepo = (strcmp(targetDir, ".") == 0 || strcmp(targetDir, "./") == 0 || strcmp(targetDir, ".\\") == 0);
+    struct stat st;
+    if (isCurrentRepo && stat(dstFile, &st) == 0 && st.st_size > 500) {
+        printf("  [✓] %-26s -> %s\n", skill->name, dstFile);
+        return 0;
+    }
+
     /* Use openSkillFileForInstall (skips CWD) to avoid self-overwrite bug */
     FILE* src = openSkillFileForInstall(skill->name);
     bool ok = false;
@@ -452,7 +465,11 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
         ok = copyFile(src, dstFile);
         fclose(src);
     } else {
-        ok = writeFallbackSkill(skill, dstFile);
+        if (stat(dstFile, &st) == 0 && st.st_size > 500) {
+            ok = true; /* Preserve existing rich skill documentation */
+        } else {
+            ok = writeFallbackSkill(skill, dstFile);
+        }
     }
 
     if (!ok) {

@@ -503,32 +503,118 @@ Negative indices wrap. `a[i:j:k]` is `start:stop:step`. Out-of-range
 indices in slices are clamped; out-of-range single indices raise
 `IndexError`.
 
-## 13. Errors and exceptions
+## 13. Errors and exceptions (v7.105.0)
+
+Rudy implements a modern, Python 3.12-compatible exception subsystem with a complete class inheritance hierarchy, user subclassing, PEP 678 notes, multi-clause try-except-else-finally, guaranteed finally unwinding, and bare raise.
+
+### Exception Hierarchy
+
+```text
+BaseException
+└── Exception
+    ├── TypeError
+    ├── ValueError
+    ├── NameError
+    │   └── UnboundLocalError
+    ├── AttributeError
+    ├── ArgumentError
+    ├── LookupError
+    │   ├── IndexError
+    │   └── KeyError
+    ├── ArithmeticError
+    │   ├── ZeroDivisionError
+    │   └── OverflowError
+    ├── RuntimeError
+    │   ├── NotImplementedError
+    │   └── RecursionError
+    ├── AssertionError
+    ├── ImportError
+    │   └── ModuleNotFoundError
+    ├── OSError
+    │   ├── FileNotFoundError
+    │   ├── PermissionError
+    │   └── TimeoutError
+    ├── StopIteration
+    ├── SyntaxError
+    └── ExceptionGroup
+```
+
+### Multi-Clause Try-Except-Else-Finally
 
 ```rudy
-try:
-    risky()
-except ValueError as e:
-    print("bad value:", e)
-except (TypeError, IndexError) as e:    # tuple: catch multiple types at once
-    print("type or index error:", e)
-except Exception as e:
-    print("oops:", e)
-finally:
-    cleanup()
+def process_data(value, mode):
+    log = []
+    try:
+        if mode == 1:
+            raise ValueError("invalid value format")
+        elif mode == 2:
+            raise KeyError("missing required key")
+        elif mode == 3:
+            # Native runtime errors are caught as standard exception instances
+            x = 1 / 0
+        else:
+            log.append("success")
+    except ValueError as e:
+        log.append(f"caught value: {e}")
+    except (KeyError, IndexError) as e:    # tuple of multiple exception types
+        log.append(f"caught lookup: {e}")
+    except ZeroDivisionError:              # bare type without variable
+        log.append("caught zero division")
+    except Exception as e:                 # catch-all standard exceptions
+        log.append(f"caught generic: {e}")
+    else:
+        # Executes ONLY when try completed with no exception
+        log.append("in else block")
+    finally:
+        # ALWAYS executed on normal, caught, or unhandled propagating exit
+        log.append("cleanup complete")
+    return log
+```
 
-# exception chaining with raise ... from ... (PEP 3134)
+### Custom Exception Subclassing & PEP 678 Notes
+
+```rudy
+class NetworkError(Exception):
+    pass
+
+class TimeoutError(NetworkError):
+    pass
+
+# Custom exception instantiation & attributes
+err = TimeoutError("gateway timeout after 30s")
+assert isinstance(err, TimeoutError)
+assert isinstance(err, NetworkError)
+assert isinstance(err, Exception)
+assert err.message == "gateway timeout after 30s"
+assert err.args == ["gateway timeout after 30s"]
+
+# PEP 678: add_note() and __notes__
+err.add_note("retried 3 times with exponential backoff")
+err.add_note("endpoint: https://api.service.internal:8080")
+assert len(err.__notes__) == 2
+```
+
+### Bare Raise & Exception Chaining (PEP 3134)
+
+```rudy
+# Bare raise (re-raises the currently active exception)
+try:
+    try:
+        raise ValueError("transaction invalid")
+    except ValueError:
+        # log or partially inspect, then re-raise
+        raise
+except ValueError as e:
+    print("Caught re-raised:", e)
+
+# Exception chaining with raise ... from ...
 try:
     int("invalid")
 except ValueError as err:
     raise RuntimeError("database operation failed") from err  # err accessible via e.__cause__
 ```
 
-Rudy has `ValueError`, `TypeError`, `IndexError`, `KeyError`,
-`NameError`, `RuntimeError`, `ZeroDivisionError`, `IOError`, and
-`Exception` as the base. Custom exceptions are user classes that
-inherit `Exception`. `raise Exc from Cause` sets the `__cause__`
-attribute on the newly raised exception for complete chained backtraces.
+Gotcha: In multi-clause `except`, clauses are checked sequentially from top to bottom. More specific exceptions (e.g. `ZeroDivisionError`) must precede general base classes (`ArithmeticError`, `Exception`). Native runtime errors (e.g. division by zero, undefined names) are automatically converted into standard exception instances catchable via `try ... except`.
 See `examples/09_exceptions.rdy`.
 
 ## 14. Imports
@@ -613,5 +699,11 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | class pattern matching                       | `case Point(x, y):` or `case Point(x=a, y=b):`        |
 | object inspection                            | `callable(x)`, `issubclass(s, c)`, `id(x)`, `hash(x)`, `repr(x)`, `dir(o)` |
 | numeric / conversions                        | `bin(x)`, `oct(x)`, `hex(x)`, `chr(i)`, `ord(c)`, `divmod(a, b)`, `pow(b, e, m)` |
+| attach exception diagnostic note             | `err.add_note("diagnostic details")`                  |
+| inspect exception notes (PEP 678)            | `err.__notes__` (list of attached strings)            |
+| catch multiple exception types               | `except (TypeError, KeyError) as e:`                  |
+| re-raise active exception                    | `raise` (bare raise in except block)                  |
+| active exception inspection                  | `sys.exc_info()` -> `[type, val, tb]`                 |
+| format active exception traceback            | `traceback.format_exc()`                              |
 
 For deeper coverage, see the other `rudy-*` skills.

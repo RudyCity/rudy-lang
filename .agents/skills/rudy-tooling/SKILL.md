@@ -28,9 +28,11 @@ Usage: rudy [options] [script [args]]
   transpile <file.rdy> -o <out.c>  Transpile Rudy to standalone ANSI C / WASM
   format <file.rdy>             Auto-format file to stdout (v7.6.0+)
   format -i <file.rdy>          Auto-format in place
-  format <file.rdy> -o <out>    Write to a different file
-  format --check <file.rdy>     Exit 0 if already formatted, 1 otherwise
-  format -                      Read from stdin, write to stdout
+  test [path] [options]         Discover and run tests with unittest (v7.104.0)
+  doctor [options]              Diagnose environment, compilers & toolchains (v7.86.0)
+  skills [cmd]                  Inspect and install AI agent skills (v7.102.0)
+  --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
+  --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
   pkg list                      List installed packages in rudy_modules/
   pkg install <name>            Install a package into rudy_modules/
@@ -101,6 +103,92 @@ type my.rdy | .\build\Release\rudy.exe format -
 **Idempotence guarantee:** `rudyFormat(rudyFormat(x)) == rudyFormat(x)`
 for any well-formed Rudy source, including files with comments. This
 is asserted by `tests/test_runner.c::testFormat` case 15.
+
+## 3.1. `rudy test` & `unittest` CLI Runner (v7.104.0)
+
+Rudy provides a native test discovery and execution engine inspired by `pytest` and `python -m unittest`:
+
+```powershell
+# Run a specific test script
+.\build\Release\rudy.exe test tests\test_math.rdy
+
+# Run test runner via -m unittest flag
+.\build\Release\rudy.exe -m unittest tests\test_math.rdy
+
+# Auto-discover all test_*.rdy and *_test.rdy files in a directory
+.\build\Release\rudy.exe test tests/
+
+# Verbose output with per-test method status
+.\build\Release\rudy.exe test tests/ -v
+
+# Filter test files by pattern
+.\build\Release\rudy.exe test tests/ -f "calc"
+
+# Abort immediately on first failure
+.\build\Release\rudy.exe test tests/ --fail-fast
+
+# Emit machine-readable JSON results
+.\build\Release\rudy.exe test tests/ --json
+```
+
+## 3.2. `rudy doctor` — Toolchain & Workspace Diagnostics (v7.86.0)
+
+Probes the host development environment, native compilers, polyglot runtimes, and project syntax health:
+
+```powershell
+# Run standard health audit
+.\build\Release\rudy.exe doctor
+
+# Verbose mode: inspect paths, architectures, and compiler versions
+.\build\Release\rudy.exe doctor -v
+
+# Audit project manifests and validate syntax across all .rdy scripts
+.\build\Release\rudy.exe doctor --project ./my-project
+
+# Automatically repair/scaffold missing project manifests
+.\build\Release\rudy.exe doctor --fix
+```
+
+## 3.3. `rudy skills` — AI Agent Skills Manager (v7.102.0)
+
+Inspect and install Rudy's 8 specialized agent skills (`.agents/skills/`):
+
+```powershell
+# List all 8 registered skills with summaries and aliases
+.\build\Release\rudy.exe skills
+
+# Read full skill reference directly in terminal
+.\build\Release\rudy.exe skill syntax
+.\build\Release\rudy.exe skill stdlib
+.\build\Release\rudy.exe skill tooling
+
+# Install all 8 skills into current project (.agents/skills/)
+.\build\Release\rudy.exe skills install
+
+# Install skills into a target project directory
+.\build\Release\rudy.exe skills install ./my-project
+
+# Install specific skill into current project
+.\build\Release\rudy.exe skills install syntax
+```
+
+## 3.4. AI-Enriched Error Diagnostics & CLI Flags (v7.102.0)
+
+Rustc/Python 3.12-style error reporting with code snippets, visual carets `^^^^`, category codes (`E0001`–`E0901`), Levenshtein typo suggestions, and AI remediation blocks:
+
+```powershell
+# Default rich visual output with carets and suggestions
+.\build\Release\rudy.exe app.rdy
+
+# Output structured JSON error diagnostics for automated tooling
+.\build\Release\rudy.exe --error-format=json app.rdy
+
+# AI-agent optimized format with explicit remediation directives
+.\build\Release\rudy.exe --error-format=ai app.rdy
+
+# Force AI diagnostic blocks alongside standard output
+.\build\Release\rudy.exe --ai-errors app.rdy
+```
 
 ## 4. `rudy build` — Standalone executable bundler
 
@@ -357,6 +445,11 @@ This fails the build on any unformatted file, so PRs that touch
 | Debug a crash                                     | `rudy --debug my.rdy` → step / next / break 42 / print x                       |
 | Profile a hot loop                                | `rudy --profile hot.rdy`                                                      |
 | Cache bytecode for faster startup                 | `rudy -c my.rdy` (produces `.rdyc`)                                            |
-| Run the test suite                                | `rudy_test`                                                                    |
+| Run the C test suite                              | `rudy_test`                                                                    |
+| Discover and run unit tests                       | `rudy test tests/` (or `rudy -m unittest tests/`)                              |
+| Diagnose environment & toolchains                 | `rudy doctor` (or `rudy doctor --project .`)                                   |
+| List and read AI agent skills                     | `rudy skills` / `rudy skill syntax`                                            |
+| Install agent skills into project                 | `rudy skills install`                                                          |
+| Run with structured AI error diagnostics          | `rudy --error-format=ai my.rdy`                                                |
 
 For deeper coverage of the language, see the other `rudy-*` skills.

@@ -100,11 +100,19 @@ Function | Description
 `sys.stdin` / `sys.stdout` / `sys.stderr` | Standard streams
 `sys.version` | Rudy interpreter version string
 `sys.platform` | Platform identifier ("win32", "linux", "darwin")
+`sys.exc_info()` | Return `[type, value, traceback]` during active exception handling, or `[None, None, None]`
 
 ```rudy
 import sys
 print(sys.version)
 print(sys.argv)
+
+try:
+    raise ValueError("demo error")
+except ValueError:
+    exc_type, exc_val, tb = sys.exc_info()
+    print("Caught:", exc_type.__name__, str(exc_val))
+
 sys.exit(0)
 ```
 
@@ -601,6 +609,141 @@ print(id(p) > 0)                  # True
 print(hex(255))                   # "0xff"
 print(pow(2, 10, 1000))           # 24
 ```
+
+## traceback
+
+Format and inspect runtime exceptions and active call stack traces (v7.105.0).
+
+Function | Description
+---|---
+`traceback.format_exc()` | Return formatted traceback and exception string of the active exception
+`traceback.print_exc()` | Print formatted traceback directly to `sys.stderr`
+`traceback.format_stack()` | Return current call stack frames as list of formatted strings
+`traceback.print_stack()` | Print current call stack directly to `sys.stderr`
+`traceback.extract_tb()` | Return list of structured frame dicts `[{'file', 'line', 'name'}]` for active traceback
+`traceback.extract_stack()` | Return list of structured frame dicts `[{'file', 'line', 'name'}]` for current call stack
+
+```rudy
+import traceback
+
+def compute(x):
+    if x <= 0:
+        raise ValueError("x must be positive")
+    return 100 / x
+
+try:
+    compute(0)
+except ValueError:
+    tb_str = traceback.format_exc()
+    print("Handled error with traceback:")
+    print(tb_str)
+```
+
+Gotcha: `format_exc()` and `print_exc()` operate on the active exception; call them inside an `except` handler. Outside an active handler they report no active exception.
+
+## unittest
+
+Python-compatible unit testing framework, test assertions, fixtures, and discovery (v7.104.0).
+
+Class / Function | Description
+---|---
+`unittest.TestCase` | Base class for defining unit test cases
+`self.assertEqual(a, b, [msg])` | Assert `a == b`
+`self.assertNotEqual(a, b, [msg])` | Assert `a != b`
+`self.assertTrue(x, [msg])` | Assert `bool(x) == True`
+`self.assertFalse(x, [msg])` | Assert `bool(x) == False`
+`self.assertIsNone(x, [msg])` | Assert `x is None`
+`self.assertIsNotNone(x, [msg])` | Assert `x is not None`
+`self.assertIn(member, container, [msg])` | Assert `member in container`
+`self.assertNotIn(member, container, [msg])` | Assert `member not in container`
+`self.assertGreater(a, b, [msg])` | Assert `a > b`
+`self.assertLess(a, b, [msg])` | Assert `a < b`
+`self.assertAlmostEqual(a, b, [places], [msg])` | Assert `round(abs(b - a), places) == 0`
+`self.setUp()` | Fixture hook executed before each `test_*` method
+`self.tearDown()` | Fixture hook executed after each `test_*` method
+`@unittest.skip(reason)` | Decorator to skip a test method or class
+`@unittest.skipIf(cond, reason)` | Decorator to skip test conditionally
+`unittest.main()` | Run all `TestCase` subclasses and methods discovered in globals
+
+```rudy
+import unittest
+
+class CalculationTest(unittest.TestCase):
+    def setUp(self):
+        self.base = 10
+
+    def test_add(self):
+        self.assertEqual(self.base + 5, 15)
+
+    def test_membership(self):
+        items = ["alpha", "beta", "gamma"]
+        self.assertIn("beta", items)
+        self.assertNotIn("delta", items)
+
+    @unittest.skip("pending feature")
+    def test_future(self):
+        pass
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+Gotcha: Test methods must start with `test_`. Can be executed with `rudy test file.rdy` or `rudy -m unittest file.rdy`.
+
+## url
+
+RFC 3986 URL parsing, percent-encoding, query encoding, and resolution (v7.103.0).
+
+Function | Description
+---|---
+`url.parse(url_str)` | Parse URL into dictionary with `scheme`, `netloc`, `path`, `query`, `fragment`, `hostname`, `port`
+`url.urlunparse(dict)` | Reconstruct normalized URL string from component dictionary
+`url.quote(s, [safe])` | Percent-encode string; default safe characters `"/"`
+`url.unquote(s)` | Decode percent-encoded hexadecimal `%XX` sequences
+`url.quote_plus(s, [safe])` | Percent-encode string replacing spaces with `+`
+`url.unquote_plus(s)` | Decode percent-encoded string converting `+` back to spaces
+`url.encode_query(dict)` | Convert dictionary of key-value pairs into URL query string (`key1=val1&key2=val2`)
+`url.decode_query(query_str)` | Parse query string into dictionary of key-value pairs
+`url.urljoin(base, rel)` | Resolve relative URL path against base URL
+
+```rudy
+import url
+
+parsed = url.parse("https://api.example.com:8080/v1/search?q=rudy+lang#results")
+print(parsed["hostname"])   # "api.example.com"
+print(parsed["port"])       # 8080
+print(parsed["path"])       # "/v1/search"
+
+encoded = url.quote("hello world/test")
+print(encoded)              # "hello%20world/test"
+
+query = url.encode_query({"name": "Rudy Programmer", "page": 1})
+print(query)                # "name=Rudy%20Programmer&page=1"
+
+joined = url.urljoin("https://example.com/docs/api/", "../guide.html")
+print(joined)               # "https://example.com/docs/guide.html"
+```
+
+## glob
+
+Cross-platform filesystem pathname pattern expansion (v7.103.0).
+
+Function | Description
+---|---
+`glob.glob(pattern)` | Return list of matching file paths matching Unix shell-style wildcard pattern (`*`, `?`, `[...]`)
+
+```rudy
+import glob
+
+# Match all Rudy source files
+scripts = glob.glob("examples/*.rdy")
+print(f"Found {len(scripts)} example scripts.")
+
+# Match files in current directory
+all_files = glob.glob("*.*")
+```
+
+Gotcha: `glob.glob` preserves the directory prefix on all platforms (e.g. `glob.glob("dir/*.ext")` returns `["dir/file1.ext", "dir/file2.ext"]` uniformly across Windows and Linux).
 
 ## Module path resolution
 
