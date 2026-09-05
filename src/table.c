@@ -127,9 +127,16 @@ ObjString* tableFindString(Table* table, const char* chars, int length, uint32_t
             if (IS_NONE(entry->value)) return NULL;
         } else if (entry->key->hash == hash &&
                    entry->key->length == length &&
-                   (length == 0 || entry->key->chars[0] == chars[0]) &&
-                   memcmp(entry->key->chars, chars, length) == 0) {
-            return entry->key;
+                   (length == 0 || entry->key->chars[0] == chars[0])) {
+            if (length <= 8) {
+                bool match = true;
+                for (int k = 1; k < length; k++) {
+                    if (entry->key->chars[k] != chars[k]) { match = false; break; }
+                }
+                if (match) return entry->key;
+            } else if (memcmp(entry->key->chars + 1, chars + 1, (size_t)(length - 1)) == 0) {
+                return entry->key;
+            }
         }
 
         index = (index + 1) & (table->capacity - 1);

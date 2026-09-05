@@ -1,5 +1,11 @@
-﻿#include "rudy/simd_vector.h"
+#include "rudy/simd_vector.h"
 #include <math.h>
+#include <string.h>
+
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#define RUDY_HAS_X86_INTRINSICS 1
+#endif
 
 bool simdIsAvx2Supported(void) {
 #if defined(__AVX2__) || defined(_M_X64) || defined(__x86_64__)
@@ -27,13 +33,21 @@ bool simdIsNeonSupported(void) {
 
 void simdVectorAdd(const double* a, const double* b, double* out, size_t n) {
     size_t i = 0;
-    // 4-lane unrolled loop (256-bit SIMD lane equivalent)
-    for (; i + 4 <= n; i += 4) {
-        out[i + 0] = a[i + 0] + b[i + 0];
-        out[i + 1] = a[i + 1] + b[i + 1];
-        out[i + 2] = a[i + 2] + b[i + 2];
-        out[i + 3] = a[i + 3] + b[i + 3];
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 8 <= n; i += 8) {
+        __m256d va0 = _mm256_loadu_pd(&a[i]);
+        __m256d vb0 = _mm256_loadu_pd(&b[i]);
+        __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+        __m256d vb1 = _mm256_loadu_pd(&b[i + 4]);
+        _mm256_storeu_pd(&out[i], _mm256_add_pd(va0, vb0));
+        _mm256_storeu_pd(&out[i + 4], _mm256_add_pd(va1, vb1));
     }
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        _mm256_storeu_pd(&out[i], _mm256_add_pd(va, vb));
+    }
+#endif
     for (; i < n; i++) {
         out[i] = a[i] + b[i];
     }
@@ -41,12 +55,21 @@ void simdVectorAdd(const double* a, const double* b, double* out, size_t n) {
 
 void simdVectorSub(const double* a, const double* b, double* out, size_t n) {
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        out[i + 0] = a[i + 0] - b[i + 0];
-        out[i + 1] = a[i + 1] - b[i + 1];
-        out[i + 2] = a[i + 2] - b[i + 2];
-        out[i + 3] = a[i + 3] - b[i + 3];
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 8 <= n; i += 8) {
+        __m256d va0 = _mm256_loadu_pd(&a[i]);
+        __m256d vb0 = _mm256_loadu_pd(&b[i]);
+        __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+        __m256d vb1 = _mm256_loadu_pd(&b[i + 4]);
+        _mm256_storeu_pd(&out[i], _mm256_sub_pd(va0, vb0));
+        _mm256_storeu_pd(&out[i + 4], _mm256_sub_pd(va1, vb1));
     }
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        _mm256_storeu_pd(&out[i], _mm256_sub_pd(va, vb));
+    }
+#endif
     for (; i < n; i++) {
         out[i] = a[i] - b[i];
     }
@@ -54,12 +77,21 @@ void simdVectorSub(const double* a, const double* b, double* out, size_t n) {
 
 void simdVectorMul(const double* a, const double* b, double* out, size_t n) {
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        out[i + 0] = a[i + 0] * b[i + 0];
-        out[i + 1] = a[i + 1] * b[i + 1];
-        out[i + 2] = a[i + 2] * b[i + 2];
-        out[i + 3] = a[i + 3] * b[i + 3];
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 8 <= n; i += 8) {
+        __m256d va0 = _mm256_loadu_pd(&a[i]);
+        __m256d vb0 = _mm256_loadu_pd(&b[i]);
+        __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+        __m256d vb1 = _mm256_loadu_pd(&b[i + 4]);
+        _mm256_storeu_pd(&out[i], _mm256_mul_pd(va0, vb0));
+        _mm256_storeu_pd(&out[i + 4], _mm256_mul_pd(va1, vb1));
     }
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        _mm256_storeu_pd(&out[i], _mm256_mul_pd(va, vb));
+    }
+#endif
     for (; i < n; i++) {
         out[i] = a[i] * b[i];
     }
@@ -67,12 +99,13 @@ void simdVectorMul(const double* a, const double* b, double* out, size_t n) {
 
 void simdVectorDiv(const double* a, const double* b, double* out, size_t n) {
     size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
     for (; i + 4 <= n; i += 4) {
-        out[i + 0] = a[i + 0] / b[i + 0];
-        out[i + 1] = a[i + 1] / b[i + 1];
-        out[i + 2] = a[i + 2] / b[i + 2];
-        out[i + 3] = a[i + 3] / b[i + 3];
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        _mm256_storeu_pd(&out[i], _mm256_div_pd(va, vb));
     }
+#endif
     for (; i < n; i++) {
         out[i] = a[i] / b[i];
     }
@@ -80,27 +113,48 @@ void simdVectorDiv(const double* a, const double* b, double* out, size_t n) {
 
 void simdVectorScale(const double* a, double scalar, double* out, size_t n) {
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        out[i + 0] = a[i + 0] * scalar;
-        out[i + 1] = a[i + 1] * scalar;
-        out[i + 2] = a[i + 2] * scalar;
-        out[i + 3] = a[i + 3] * scalar;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vs = _mm256_set1_pd(scalar);
+    for (; i + 8 <= n; i += 8) {
+        __m256d va0 = _mm256_loadu_pd(&a[i]);
+        __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+        _mm256_storeu_pd(&out[i], _mm256_mul_pd(va0, vs));
+        _mm256_storeu_pd(&out[i + 4], _mm256_mul_pd(va1, vs));
     }
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        _mm256_storeu_pd(&out[i], _mm256_mul_pd(va, vs));
+    }
+#endif
     for (; i < n; i++) {
         out[i] = a[i] * scalar;
     }
 }
 
 double simdVectorDot(const double* a, const double* b, size_t n) {
-    double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        sum0 += a[i + 0] * b[i + 0];
-        sum1 += a[i + 1] * b[i + 1];
-        sum2 += a[i + 2] * b[i + 2];
-        sum3 += a[i + 3] * b[i + 3];
+    double total = 0.0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vsum0 = _mm256_setzero_pd();
+    __m256d vsum1 = _mm256_setzero_pd();
+    for (; i + 8 <= n; i += 8) {
+        __m256d va0 = _mm256_loadu_pd(&a[i]);
+        __m256d vb0 = _mm256_loadu_pd(&b[i]);
+        __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+        __m256d vb1 = _mm256_loadu_pd(&b[i + 4]);
+        vsum0 = _mm256_add_pd(vsum0, _mm256_mul_pd(va0, vb0));
+        vsum1 = _mm256_add_pd(vsum1, _mm256_mul_pd(va1, vb1));
     }
-    double total = sum0 + sum1 + sum2 + sum3;
+    vsum0 = _mm256_add_pd(vsum0, vsum1);
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        vsum0 = _mm256_add_pd(vsum0, _mm256_mul_pd(va, vb));
+    }
+    double acc[4];
+    _mm256_storeu_pd(acc, vsum0);
+    total = acc[0] + acc[1] + acc[2] + acc[3];
+#endif
     for (; i < n; i++) {
         total += a[i] * b[i];
     }
@@ -108,15 +162,26 @@ double simdVectorDot(const double* a, const double* b, size_t n) {
 }
 
 double simdVectorSum(const double* a, size_t n) {
-    double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        s0 += a[i + 0];
-        s1 += a[i + 1];
-        s2 += a[i + 2];
-        s3 += a[i + 3];
+    double total = 0.0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vsum0 = _mm256_setzero_pd();
+    __m256d vsum1 = _mm256_setzero_pd();
+    for (; i + 8 <= n; i += 8) {
+        __m256d va0 = _mm256_loadu_pd(&a[i]);
+        __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
+        vsum0 = _mm256_add_pd(vsum0, va0);
+        vsum1 = _mm256_add_pd(vsum1, va1);
     }
-    double total = s0 + s1 + s2 + s3;
+    vsum0 = _mm256_add_pd(vsum0, vsum1);
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        vsum0 = _mm256_add_pd(vsum0, va);
+    }
+    double acc[4];
+    _mm256_storeu_pd(acc, vsum0);
+    total = acc[0] + acc[1] + acc[2] + acc[3];
+#endif
     for (; i < n; i++) {
         total += a[i];
     }
@@ -125,12 +190,19 @@ double simdVectorSum(const double* a, size_t n) {
 
 void simdVectorRelu(const double* in, double* out, size_t n) {
     size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        out[i + 0] = in[i + 0] > 0.0 ? in[i + 0] : 0.0;
-        out[i + 1] = in[i + 1] > 0.0 ? in[i + 1] : 0.0;
-        out[i + 2] = in[i + 2] > 0.0 ? in[i + 2] : 0.0;
-        out[i + 3] = in[i + 3] > 0.0 ? in[i + 3] : 0.0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vzero = _mm256_setzero_pd();
+    for (; i + 8 <= n; i += 8) {
+        __m256d v0 = _mm256_loadu_pd(&in[i]);
+        __m256d v1 = _mm256_loadu_pd(&in[i + 4]);
+        _mm256_storeu_pd(&out[i], _mm256_max_pd(v0, vzero));
+        _mm256_storeu_pd(&out[i + 4], _mm256_max_pd(v1, vzero));
     }
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_max_pd(v, vzero));
+    }
+#endif
     for (; i < n; i++) {
         out[i] = in[i] > 0.0 ? in[i] : 0.0;
     }
@@ -143,21 +215,37 @@ void simdVectorSigmoid(const double* in, double* out, size_t n) {
 }
 
 void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, size_t K, size_t N) {
+    memset(C, 0, M * N * sizeof(double));
+
     for (size_t i = 0; i < M; i++) {
-        for (size_t j = 0; j < N; j++) {
-            double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
-            size_t k = 0;
-            for (; k + 4 <= K; k += 4) {
-                sum0 += A[i * K + (k + 0)] * B[(k + 0) * N + j];
-                sum1 += A[i * K + (k + 1)] * B[(k + 1) * N + j];
-                sum2 += A[i * K + (k + 2)] * B[(k + 2) * N + j];
-                sum3 += A[i * K + (k + 3)] * B[(k + 3) * N + j];
+        const size_t rowA = i * K;
+        const size_t rowC = i * N;
+        for (size_t k = 0; k < K; k++) {
+            const double a_val = A[rowA + k];
+            const size_t rowB = k * N;
+            size_t j = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+            __m256d va = _mm256_set1_pd(a_val);
+            for (; j + 8 <= N; j += 8) {
+                __m256d vb0 = _mm256_loadu_pd(&B[rowB + j]);
+                __m256d vb1 = _mm256_loadu_pd(&B[rowB + j + 4]);
+                __m256d vc0 = _mm256_loadu_pd(&C[rowC + j]);
+                __m256d vc1 = _mm256_loadu_pd(&C[rowC + j + 4]);
+                vc0 = _mm256_add_pd(vc0, _mm256_mul_pd(va, vb0));
+                vc1 = _mm256_add_pd(vc1, _mm256_mul_pd(va, vb1));
+                _mm256_storeu_pd(&C[rowC + j], vc0);
+                _mm256_storeu_pd(&C[rowC + j + 4], vc1);
             }
-            double total = sum0 + sum1 + sum2 + sum3;
-            for (; k < K; k++) {
-                total += A[i * K + k] * B[k * N + j];
+            for (; j + 4 <= N; j += 4) {
+                __m256d vb = _mm256_loadu_pd(&B[rowB + j]);
+                __m256d vc = _mm256_loadu_pd(&C[rowC + j]);
+                vc = _mm256_add_pd(vc, _mm256_mul_pd(va, vb));
+                _mm256_storeu_pd(&C[rowC + j], vc);
             }
-            C[i * N + j] = total;
+#endif
+            for (; j < N; j++) {
+                C[rowC + j] += a_val * B[rowB + j];
+            }
         }
     }
 }

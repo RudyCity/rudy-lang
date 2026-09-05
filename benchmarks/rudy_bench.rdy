@@ -37,9 +37,16 @@ for i in range(50000):
 def quicksort(items):
     if len(items) <= 1:
         return items
-    pivot = items[0]
-    less = [x for x in items[1:] if x <= pivot]
-    greater = [x for x in items[1:] if x > pivot]
+    mid = len(items) // 2
+    pivot = items[mid]
+    less = []
+    greater = []
+    for i in range(len(items)):
+        if i != mid:
+            if items[i] <= pivot:
+                less.append(items[i])
+            else:
+                greater.append(items[i])
     return quicksort(less) + [pivot] + quicksort(greater)
 
 t0 = clock()

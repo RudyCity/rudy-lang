@@ -27,9 +27,15 @@ Obj* allocateObject(size_t size, ObjType type) {
 
 uint32_t hashString(const char* key, int length) {
     uint32_t hash = 2166136261u;
-    for (int i = 0; i < length; i++) {
-        hash ^= (uint8_t)key[i];
-        hash *= 16777619;
+    int i = 0;
+    for (; i + 4 <= length; i += 4) {
+        hash = (hash ^ (uint8_t)key[i + 0]) * 16777619u;
+        hash = (hash ^ (uint8_t)key[i + 1]) * 16777619u;
+        hash = (hash ^ (uint8_t)key[i + 2]) * 16777619u;
+        hash = (hash ^ (uint8_t)key[i + 3]) * 16777619u;
+    }
+    for (; i < length; i++) {
+        hash = (hash ^ (uint8_t)key[i]) * 16777619u;
     }
     return hash;
 }

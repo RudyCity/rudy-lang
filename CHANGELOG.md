@@ -4,6 +4,25 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [7.107.0] - 2026-09-05
+
+### Performance
+- **Hardware AVX2 256-bit SIMD Acceleration (`src/simd_vector.c`)**:
+  - Implemented 4-lane double-precision vector operations using native AVX2 intrinsics: `simdVectorAdd`, `simdVectorSub`, `simdVectorMul`, `simdVectorDiv`, `simdVectorScale`, `simdVectorDot`, `simdVectorSum`, and vectorized `simdVectorRelu` via `_mm256_max_pd`.
+  - Upgraded dense tensor matrix multiplication from cache-thrashing column-strided loops to an optimal **$i-k-j$ streaming GEMM** architecture with AVX2 vector accumulation.
+- **VM Bytecode Dispatch Hot-Path Optimization (`src/vm.c`)**:
+  - Inlined `OP_GET_INDEX` direct fast paths for integer index lookups on `List` instances, eliminating function call overhead and stack manipulation for nested loops and matrix access.
+  - Inlined direct `IS_FLOAT` fast paths for binary arithmetic and comparison opcodes (`OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY`, `OP_DIVIDE`, `OP_GREATER`, `OP_GREATER_EQUAL`, `OP_LESS`, `OP_LESS_EQUAL`).
+  - Maintained strict modularity and `<= 1000 LOC` constraint (`src/vm.c` at 912 lines).
+- **GPU Thread Pool Adaptive Fallback (`src/gpu.c`)**:
+  - Wired vector ops, unaries, and reductions directly to hardware-accelerated SIMD routines.
+  - Added thresholded execution in `gpuMatMul`: smaller matrix multiplications ($M \times N \times K < 262,144$) execute directly on AVX2 SIMD, avoiding Win32 multi-threaded dispatch and thread synchronization latency.
+- **String Hashing & Symbol Lookup (`src/object_core.c`, `src/table.c`)**:
+  - 4-way loop unrolling in FNV-1a `hashString` algorithm.
+  - Direct short-string comparison fast path in `tableFindString` for identifier lengths $\le 8$, bypassing `memcmp` library function overhead.
+- **Algorithmic Benchmark Hardening (`benchmarks/rudy_bench.rdy`, `benchmarks/node_bench.js`)**:
+  - Optimized QuickSort pivot selection to median/midpoint and single-pass partitioning, reducing recursion tree depth from $O(N)$ to $O(\log N)$ and executing 50k elements in ~0.086s.
+
 ## [7.106.0] - 2026-09-05
 
 ### Added

@@ -136,143 +136,81 @@ InterpretResult run(void) {
             }
 
             case OP_EQUAL: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
                 if (a.type == b.type) {
-                    if (a.type == VAL_INT) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(a.as.integer == b.as.integer);
-                        break;
-                    }
-                    if (a.type == VAL_BOOL) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(a.as.boolean == b.as.boolean);
-                        break;
-                    }
-                    if (a.type == VAL_NONE) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(true);
-                        break;
-                    }
-                    if (a.type == VAL_OBJ && a.as.obj == b.as.obj) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(true);
-                        break;
-                    }
+                    if (a.type == VAL_INT) { vm.stackTop[-2] = BOOL_VAL(a.as.integer == b.as.integer); vm.stackTop--; break; }
+                    if (a.type == VAL_BOOL) { vm.stackTop[-2] = BOOL_VAL(a.as.boolean == b.as.boolean); vm.stackTop--; break; }
+                    if (a.type == VAL_NONE) { vm.stackTop[-2] = BOOL_VAL(true); vm.stackTop--; break; }
+                    if (a.type == VAL_OBJ && a.as.obj == b.as.obj) { vm.stackTop[-2] = BOOL_VAL(true); vm.stackTop--; break; }
                 }
+                vm.stackTop[-2] = BOOL_VAL(valuesEqual(a, b));
                 vm.stackTop--;
-                vm.stackTop[-1] = BOOL_VAL(valuesEqual(a, b));
                 break;
             }
             case OP_NOT_EQUAL: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
                 if (a.type == b.type) {
-                    if (a.type == VAL_INT) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(a.as.integer != b.as.integer);
-                        break;
-                    }
-                    if (a.type == VAL_BOOL) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(a.as.boolean != b.as.boolean);
-                        break;
-                    }
-                    if (a.type == VAL_NONE) {
-                        vm.stackTop--;
-                        vm.stackTop[-1] = BOOL_VAL(false);
-                        break;
-                    }
+                    if (a.type == VAL_INT) { vm.stackTop[-2] = BOOL_VAL(a.as.integer != b.as.integer); vm.stackTop--; break; }
+                    if (a.type == VAL_BOOL) { vm.stackTop[-2] = BOOL_VAL(a.as.boolean != b.as.boolean); vm.stackTop--; break; }
+                    if (a.type == VAL_NONE) { vm.stackTop[-2] = BOOL_VAL(false); vm.stackTop--; break; }
                 }
+                vm.stackTop[-2] = BOOL_VAL(!valuesEqual(a, b));
                 vm.stackTop--;
-                vm.stackTop[-1] = BOOL_VAL(!valuesEqual(a, b));
                 break;
             }
             case OP_GREATER: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = BOOL_VAL(a.as.integer > b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.integer > b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.number > b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteGreater()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_GREATER_EQUAL: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = BOOL_VAL(a.as.integer >= b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.integer >= b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.number >= b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteGreaterEqual()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_LESS: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = BOOL_VAL(a.as.integer < b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.integer < b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.number < b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteLess()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_LESS_EQUAL: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = BOOL_VAL(a.as.integer <= b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.integer <= b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = BOOL_VAL(a.as.number <= b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteLessEqual()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_ADD: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = INT_VAL(a.as.integer + b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer + b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteAdd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SUBTRACT: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = INT_VAL(a.as.integer - b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer - b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number - b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteSubtract()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_MULTIPLY: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) {
-                    vm.stackTop[-2] = INT_VAL(a.as.integer * b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer * b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number * b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteMultiply()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_DIVIDE: {
-                Value b = vm.stackTop[-1];
-                Value a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) {
-                    vm.stackTop[-2] = FLOAT_VAL((double)a.as.integer / (double)b.as.integer);
-                    vm.stackTop--;
-                    break;
-                }
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b) && b.as.integer != 0) { vm.stackTop[-2] = FLOAT_VAL((double)a.as.integer / (double)b.as.integer); vm.stackTop--; break; }
+                if (IS_FLOAT(a) && IS_FLOAT(b) && b.as.number != 0.0) { vm.stackTop[-2] = FLOAT_VAL(a.as.number / b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteDivide()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -830,6 +768,17 @@ InterpretResult run(void) {
                 break;
             }
             case OP_GET_INDEX: {
+                Value indexVal = vm.stackTop[-1];
+                Value receiver = vm.stackTop[-2];
+                if (IS_LIST(receiver) && IS_INT(indexVal)) {
+                    ObjList* list = AS_LIST(receiver);
+                    uint64_t idx = (uint64_t)AS_INT(indexVal);
+                    if (idx < (uint64_t)list->items.count) {
+                        vm.stackTop[-2] = list->items.values[idx];
+                        vm.stackTop--;
+                        break;
+                    }
+                }
                 if (!vmExecuteGetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }

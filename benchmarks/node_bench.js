@@ -36,10 +36,12 @@ for (let i = 0; i < 50000; i++) {
 
 function quicksort(items) {
     if (items.length <= 1) return items;
-    let pivot = items[0];
+    let mid = Math.floor(items.length / 2);
+    let pivot = items[mid];
     let less = [];
     let greater = [];
-    for (let i = 1; i < items.length; i++) {
+    for (let i = 0; i < items.length; i++) {
+        if (i === mid) continue;
         if (items[i] <= pivot) less.push(items[i]);
         else greater.push(items[i]);
     }

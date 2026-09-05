@@ -1,5 +1,6 @@
 #include "rudy/gpu.h"
 #include "rudy/memory.h"
+#include "rudy/simd_vector.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -186,7 +187,12 @@ static DWORD WINAPI gemmThreadWorker(LPVOID param) {
 bool gpuMatMul(const double* A, const double* B, double* C, int64_t M, int64_t K, int64_t N) {
     if (!A || !B || !C || M <= 0 || K <= 0 || N <= 0) return false;
 
-    // Zero-initialize output buffer
+    // Small or medium matrices: use hardware AVX2 single-thread to avoid thread creation overhead
+    if ((M * N * K) < 262144) {
+        simdVectorMatMul(A, B, C, (size_t)M, (size_t)K, (size_t)N);
+        return true;
+    }
+
     memset(C, 0, (size_t)(M * N) * sizeof(double));
 
     int numCores = getCpuCoreCount();
@@ -232,80 +238,19 @@ bool gpuMatMul(const double* A, const double* B, double* C, int64_t M, int64_t K
     }
 #endif
 
-    // Single-threaded unrolled cache-tiled fallback
-    const int BLOCK = 64;
-    for (int64_t i0 = 0; i0 < M; i0 += BLOCK) {
-        int64_t iMax = (i0 + BLOCK < M) ? i0 + BLOCK : M;
-        for (int64_t k0 = 0; k0 < K; k0 += BLOCK) {
-            int64_t kMax = (k0 + BLOCK < K) ? k0 + BLOCK : K;
-            for (int64_t j0 = 0; j0 < N; j0 += BLOCK) {
-                int64_t jMax = (j0 + BLOCK < N) ? j0 + BLOCK : N;
-
-                for (int64_t i = i0; i < iMax; i++) {
-                    const int64_t rowA = i * K;
-                    const int64_t rowC = i * N;
-                    for (int64_t k = k0; k < kMax; k++) {
-                        const double a_val = A[rowA + k];
-                        const int64_t rowB = k * N;
-                        int64_t j = j0;
-                        for (; j <= jMax - 8; j += 8) {
-                            C[rowC + j + 0] += a_val * B[rowB + j + 0];
-                            C[rowC + j + 1] += a_val * B[rowB + j + 1];
-                            C[rowC + j + 2] += a_val * B[rowB + j + 2];
-                            C[rowC + j + 3] += a_val * B[rowB + j + 3];
-                            C[rowC + j + 4] += a_val * B[rowB + j + 4];
-                            C[rowC + j + 5] += a_val * B[rowB + j + 5];
-                            C[rowC + j + 6] += a_val * B[rowB + j + 6];
-                            C[rowC + j + 7] += a_val * B[rowB + j + 7];
-                        }
-                        for (; j < jMax; j++) {
-                            C[rowC + j] += a_val * B[rowB + j];
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // Hardware-accelerated AVX2 streaming GEMM
+    simdVectorMatMul(A, B, C, (size_t)M, (size_t)K, (size_t)N);
     return true;
 }
 
 bool gpuVectorOp(GpuBinaryOp op, const double* a, const double* b, double* out, int64_t count) {
     if (!a || !b || !out || count <= 0) return false;
 
-    int64_t i = 0;
     switch (op) {
-        case GPU_OP_ADD:
-            for (; i <= count - 4; i += 4) {
-                out[i + 0] = a[i + 0] + b[i + 0];
-                out[i + 1] = a[i + 1] + b[i + 1];
-                out[i + 2] = a[i + 2] + b[i + 2];
-                out[i + 3] = a[i + 3] + b[i + 3];
-            }
-            for (; i < count; i++) out[i] = a[i] + b[i];
-            break;
-        case GPU_OP_SUB:
-            for (; i <= count - 4; i += 4) {
-                out[i + 0] = a[i + 0] - b[i + 0];
-                out[i + 1] = a[i + 1] - b[i + 1];
-                out[i + 2] = a[i + 2] - b[i + 2];
-                out[i + 3] = a[i + 3] - b[i + 3];
-            }
-            for (; i < count; i++) out[i] = a[i] - b[i];
-            break;
-        case GPU_OP_MUL:
-            for (; i <= count - 4; i += 4) {
-                out[i + 0] = a[i + 0] * b[i + 0];
-                out[i + 1] = a[i + 1] * b[i + 1];
-                out[i + 2] = a[i + 2] * b[i + 2];
-                out[i + 3] = a[i + 3] * b[i + 3];
-            }
-            for (; i < count; i++) out[i] = a[i] * b[i];
-            break;
-        case GPU_OP_DIV:
-            for (; i < count; i++) {
-                out[i] = (b[i] != 0.0) ? (a[i] / b[i]) : 0.0;
-            }
-            break;
+        case GPU_OP_ADD: simdVectorAdd(a, b, out, (size_t)count); break;
+        case GPU_OP_SUB: simdVectorSub(a, b, out, (size_t)count); break;
+        case GPU_OP_MUL: simdVectorMul(a, b, out, (size_t)count); break;
+        case GPU_OP_DIV: simdVectorDiv(a, b, out, (size_t)count); break;
     }
     return true;
 }
@@ -314,12 +259,8 @@ bool gpuUnaryOp(GpuUnaryOp op, const double* a, double* out, int64_t count) {
     if (!a || !out || count <= 0) return false;
 
     switch (op) {
-        case GPU_OP_RELU:
-            for (int64_t i = 0; i < count; i++) out[i] = (a[i] > 0.0) ? a[i] : 0.0;
-            break;
-        case GPU_OP_SIGMOID:
-            for (int64_t i = 0; i < count; i++) out[i] = 1.0 / (1.0 + exp(-a[i]));
-            break;
+        case GPU_OP_RELU: simdVectorRelu(a, out, (size_t)count); break;
+        case GPU_OP_SIGMOID: simdVectorSigmoid(a, out, (size_t)count); break;
         case GPU_OP_SQRT:
             for (int64_t i = 0; i < count; i++) out[i] = (a[i] >= 0.0) ? sqrt(a[i]) : 0.0;
             break;
@@ -327,7 +268,7 @@ bool gpuUnaryOp(GpuUnaryOp op, const double* a, double* out, int64_t count) {
             for (int64_t i = 0; i < count; i++) out[i] = exp(a[i]);
             break;
         case GPU_OP_NEG:
-            for (int64_t i = 0; i < count; i++) out[i] = -a[i];
+            simdVectorScale(a, -1.0, out, (size_t)count);
             break;
     }
     return true;
@@ -338,20 +279,10 @@ double gpuReduction(GpuReductionOp op, const double* a, int64_t count) {
 
     switch (op) {
         case GPU_RED_SUM: {
-            double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
-            int64_t i = 0;
-            for (; i <= count - 4; i += 4) {
-                sum0 += a[i + 0];
-                sum1 += a[i + 1];
-                sum2 += a[i + 2];
-                sum3 += a[i + 3];
-            }
-            double total = (sum0 + sum1) + (sum2 + sum3);
-            for (; i < count; i++) total += a[i];
-            return total;
+            return simdVectorSum(a, (size_t)count);
         }
         case GPU_RED_MEAN: {
-            return gpuReduction(GPU_RED_SUM, a, count) / (double)count;
+            return simdVectorSum(a, (size_t)count) / (double)count;
         }
         case GPU_RED_MAX: {
             double m = a[0];
