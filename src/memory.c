@@ -801,6 +801,7 @@ void freeObjects(void) {
     free(vm.grayStack);
 }
 
+#ifdef DEBUG_VALIDATE_HEAP
 void validateObjects(const char* label) {
     Obj* o = vm.objects;
     int count = 0;
@@ -815,3 +816,4 @@ void validateObjects(const char* label) {
         count++;
     }
 }
+#endif

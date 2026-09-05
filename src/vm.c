@@ -188,14 +188,14 @@ InterpretResult run(void) {
             }
             case OP_ADD: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer + b.as.integer); vm.stackTop--; break; }
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2].as.integer += b.as.integer; vm.stackTop--; break; }
                 if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteAdd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SUBTRACT: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer - b.as.integer); vm.stackTop--; break; }
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2].as.integer -= b.as.integer; vm.stackTop--; break; }
                 if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number - b.as.number); vm.stackTop--; break; }
                 if (!vmExecuteSubtract()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
@@ -393,7 +393,7 @@ InterpretResult run(void) {
                     if (type == OBJ_CLOSURE) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                            frame = &vm.frames[vm.frameCount++];
+                            vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 1; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
@@ -418,7 +418,7 @@ InterpretResult run(void) {
                     if (type == OBJ_CLOSURE) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                            frame = &vm.frames[vm.frameCount++];
+                            vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 2; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
@@ -444,7 +444,7 @@ InterpretResult run(void) {
                     if (type == OBJ_CLOSURE) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 2 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                            frame = &vm.frames[vm.frameCount++];
+                            vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 3; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
@@ -470,7 +470,7 @@ InterpretResult run(void) {
                     if (type == OBJ_CLOSURE) {
                         ObjClosure* cl = AS_CLOSURE(callee);
                         if (cl->function->arity == 3 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
-                            frame = &vm.frames[vm.frameCount++];
+                            vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 4; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
@@ -520,27 +520,20 @@ InterpretResult run(void) {
                 pop();
                 break;
             case OP_RETURN: {
-                Value result = *(--vm.stackTop);
-                if (vm.openUpvalues != NULL) {
-                    closeUpvalues(frame->slots);
-                }
+                Value result = vm.stackTop[-1];
+                if (vm.openUpvalues != NULL) closeUpvalues(frame->slots);
                 if (frame->closure->function->isGenerator) {
-                    if (IS_GENERATOR(frame->slots[0])) {
-                        AS_GENERATOR(frame->slots[0])->isCompleted = true;
-                    }
+                    if (IS_GENERATOR(frame->slots[0])) AS_GENERATOR(frame->slots[0])->isCompleted = true;
                     vm.frameCount--;
-                    vm.stackTop = frame->slots;
-                    *vm.stackTop++ = result;
+                    frame->slots[0] = result;
+                    vm.stackTop = frame->slots + 1;
                     return INTERPRET_OK;
                 }
-
                 vm.frameCount--;
-                vm.stackTop = frame->slots;
-                *vm.stackTop++ = result;
-                if (vm.frameCount <= targetFrameCount) {
-                    return INTERPRET_OK;
-                }
-                frame = &vm.frames[vm.frameCount - 1];
+                frame->slots[0] = result;
+                vm.stackTop = frame->slots + 1;
+                if (vm.frameCount <= targetFrameCount) return INTERPRET_OK;
+                frame--;
                 break;
             }
             case OP_YIELD: {

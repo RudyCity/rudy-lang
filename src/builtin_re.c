@@ -319,12 +319,32 @@ typedef struct {
 
 static ReCacheEntry s_reCache[RE_CACHE_SIZE];
 static int s_reCacheCount = 0;
+static int s_reCacheMru = -1;
+
+static inline char getPatternFirstLiteral(const ReProg* prog) {
+    if (prog == NULL || prog->count < 2) return 0;
+    int idx = 0;
+    while (idx < prog->count && prog->insts[idx].op == INST_SAVE) {
+        idx++;
+    }
+    if (idx < prog->count && prog->insts[idx].op == INST_CHAR) {
+        return prog->insts[idx].c;
+    }
+    return 0;
+}
 
 static const ReProg* getOrCreateRegex(const char* pattern, ReProg* fallbackProg, bool* outNeedFree) {
+    if (s_reCacheMru >= 0 && s_reCacheMru < s_reCacheCount &&
+        s_reCache[s_reCacheMru].inUse &&
+        strcmp(s_reCache[s_reCacheMru].pattern, pattern) == 0) {
+        *outNeedFree = false;
+        return &s_reCache[s_reCacheMru].prog;
+    }
     size_t patLen = strlen(pattern);
     if (patLen < sizeof(s_reCache[0].pattern)) {
         for (int i = 0; i < s_reCacheCount; i++) {
             if (s_reCache[i].inUse && strcmp(s_reCache[i].pattern, pattern) == 0) {
+                s_reCacheMru = i;
                 *outNeedFree = false;
                 return &s_reCache[i].prog;
             }
@@ -334,6 +354,7 @@ static const ReProg* getOrCreateRegex(const char* pattern, ReProg* fallbackProg,
             if (compileRegex(pattern, &s_reCache[slot].prog)) {
                 strcpy(s_reCache[slot].pattern, pattern);
                 s_reCache[slot].inUse = true;
+                s_reCacheMru = slot;
                 *outNeedFree = false;
                 return &s_reCache[slot].prog;
             }
@@ -457,12 +478,22 @@ static ObjRegexMatch* executeMatch(const char* pattern, ObjString* textStr, bool
 
     bool found = false;
     int maxPos = matchOnly ? 0 : textLen;
-    for (int pos = 0; pos <= maxPos; pos++) {
+    char firstLit = matchOnly ? 0 : getPatternFirstLiteral(prog);
+
+    int pos = 0;
+    while (pos <= maxPos) {
+        if (firstLit != 0) {
+            const char* hit = (const char*)memchr(text + pos, firstLit, (size_t)(textLen - pos));
+            if (!hit) break;
+            pos = (int)(hit - text);
+            if (pos > maxPos) break;
+        }
         for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
         if (matchRecursive(prog, 0, text, textLen, pos, saves)) {
             found = true;
             break;
         }
+        pos++;
     }
 
     if (!found) {
@@ -684,40 +715,86 @@ static Value reSubNative(int argc, Value* args) {
     const ReProg* prog = getOrCreateRegex(pattern, &fallback, &needFree);
     if (!prog) return OBJ_VAL(textStr);
 
-    size_t cap = textLen + 128;
-    char* buf = (char*)malloc(cap);
+    char stackBuf[512];
+    size_t cap = 512;
+    char* buf = stackBuf;
+    bool isHeap = false;
+    if (textLen + replLen + 128 > (int)cap) {
+        cap = (size_t)(textLen + replLen + 128);
+        buf = (char*)malloc(cap);
+        isHeap = true;
+    }
     size_t outLen = 0;
 
+#define RE_ENSURE_CAP(needed) do { \
+    if (outLen + (size_t)(needed) >= cap) { \
+        cap = (outLen + (size_t)(needed) + 128) * 2; \
+        if (isHeap) { \
+            buf = (char*)realloc(buf, cap); \
+        } else { \
+            char* newBuf = (char*)malloc(cap); \
+            memcpy(newBuf, buf, outLen); \
+            buf = newBuf; \
+            isHeap = true; \
+        } \
+    } \
+} while (0)
+
+    char firstLit = getPatternFirstLiteral(prog);
     int saves[MAX_RE_GROUPS * 2];
     int pos = 0;
     while (pos < textLen) {
+        if (firstLit != 0) {
+            const char* hit = (const char*)memchr(text + pos, firstLit, (size_t)(textLen - pos));
+            if (!hit) {
+                int rem = textLen - pos;
+                if (rem > 0) {
+                    RE_ENSURE_CAP(rem + 1);
+                    memcpy(buf + outLen, text + pos, (size_t)rem);
+                    outLen += (size_t)rem;
+                }
+                pos = textLen;
+                break;
+            }
+            int skip = (int)(hit - (text + pos));
+            if (skip > 0) {
+                RE_ENSURE_CAP(skip + 1);
+                memcpy(buf + outLen, text + pos, (size_t)skip);
+                outLen += (size_t)skip;
+                pos = (int)(hit - text);
+            }
+        }
         for (int i = 0; i < MAX_RE_GROUPS * 2; i++) saves[i] = -1;
         if (matchRecursive(prog, 0, text, textLen, pos, saves)) {
             int matchStart = saves[0];
             int matchEnd = saves[1];
             if (matchEnd <= matchStart && matchEnd == pos) {
-                if (outLen + 1 >= cap) { cap *= 2; buf = (char*)realloc(buf, cap); }
+                RE_ENSURE_CAP(2);
                 buf[outLen++] = text[pos++];
                 continue;
             }
             if (matchStart > pos) {
                 int preLen = matchStart - pos;
-                while (outLen + preLen >= cap) { cap *= 2; buf = (char*)realloc(buf, cap); }
-                memcpy(buf + outLen, text + pos, preLen);
-                outLen += preLen;
+                RE_ENSURE_CAP(preLen + 1);
+                memcpy(buf + outLen, text + pos, (size_t)preLen);
+                outLen += (size_t)preLen;
             }
-            while (outLen + replLen >= cap) { cap *= 2; buf = (char*)realloc(buf, cap); }
-            memcpy(buf + outLen, repl, replLen);
-            outLen += replLen;
+            if (replLen > 0) {
+                RE_ENSURE_CAP(replLen + 1);
+                memcpy(buf + outLen, repl, (size_t)replLen);
+                outLen += (size_t)replLen;
+            }
             pos = matchEnd;
         } else {
-            if (outLen + 1 >= cap) { cap *= 2; buf = (char*)realloc(buf, cap); }
+            RE_ENSURE_CAP(2);
             buf[outLen++] = text[pos++];
         }
     }
+#undef RE_ENSURE_CAP
     buf[outLen] = '\0';
     if (needFree) freeProg(&fallback);
-    return OBJ_VAL(takeString(buf, (int)outLen));
+    ObjString* resStr = isHeap ? takeString(buf, (int)outLen) : copyString(buf, (int)outLen);
+    return OBJ_VAL(resStr);
 }
 
 static Value reSplitNative(int argc, Value* args) {

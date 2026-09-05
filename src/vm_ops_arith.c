@@ -75,13 +75,27 @@ bool vmExecuteAdd(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
 
-    if (a.type == VAL_INT && b.type == VAL_INT) {
+    if (IS_LIST(a) && IS_LIST(b)) {
+        ObjList* listA = AS_LIST(a);
+        ObjList* listB = AS_LIST(b);
+        int totalCount = listA->items.count + listB->items.count;
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        if (totalCount > 0) {
+            res->items.values = ALLOCATE(Value, totalCount);
+            res->items.capacity = totalCount;
+            res->items.count = totalCount;
+            if (listA->items.count > 0) {
+                memcpy(res->items.values, listA->items.values, (size_t)listA->items.count * sizeof(Value));
+            }
+            if (listB->items.count > 0) {
+                memcpy(res->items.values + listA->items.count, listB->items.values, (size_t)listB->items.count * sizeof(Value));
+            }
+        }
+        pop();
+        vm.stackTop[-2] = OBJ_VAL(res);
         vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
         return true;
-    } else if (IS_INT(a) && IS_INT(b)) {
-        vm.stackTop--;
-        vm.stackTop[-1] = INT_VAL(a.as.integer + b.as.integer);
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         vm.stackTop--;
         vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b));
@@ -154,26 +168,6 @@ bool vmExecuteAdd(void) {
         ObjString* result = takeDynamicString(chars, length);
         vm.stackTop--;
         vm.stackTop[-1] = OBJ_VAL(result);
-    } else if (IS_LIST(a) && IS_LIST(b)) {
-        ObjList* listA = AS_LIST(a);
-        ObjList* listB = AS_LIST(b);
-        int totalCount = listA->items.count + listB->items.count;
-        ObjList* res = newList();
-        push(OBJ_VAL(res));
-        if (totalCount > 0) {
-            res->items.values = ALLOCATE(Value, totalCount);
-            res->items.capacity = totalCount;
-            res->items.count = totalCount;
-            if (listA->items.count > 0) {
-                memcpy(res->items.values, listA->items.values, (size_t)listA->items.count * sizeof(Value));
-            }
-            if (listB->items.count > 0) {
-                memcpy(res->items.values + listA->items.count, listB->items.values, (size_t)listB->items.count * sizeof(Value));
-            }
-        }
-        pop();
-        vm.stackTop[-2] = OBJ_VAL(res);
-        vm.stackTop--;
     } else if (IS_TENSOR(a) && IS_TENSOR(b)) {
         ObjTensor* res = autogradAdd(AS_TENSOR(a), AS_TENSOR(b));
         if (res == NULL) return false;
