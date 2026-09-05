@@ -511,7 +511,10 @@ Value pythonExecNative(int argCount, Value* args) {
         if (strncmp(code, "def ", 4) == 0 && g_fbFuncCount < PY_FB_MAX_FUNCS) {
             char name[64] = {0};
             sscanf(code + 4, "%63[a-zA-Z0-9_]", name);
-            const char* mul = strstr(code, "* ");
+            /* Search for "* " only within the return expression, not in the
+               parameter list (e.g. *args would produce a false match). */
+            const char* retKw = strstr(code, "return ");
+            const char* mul = retKw ? strstr(retKw, "* ") : NULL;
             double f = mul ? strtod(mul + 2, NULL) : 1.0;
             strncpy(g_fbFuncs[g_fbFuncCount].name, name, 63);
             g_fbFuncs[g_fbFuncCount].factor = f;
