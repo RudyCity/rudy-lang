@@ -8,6 +8,51 @@
 extern "C" {
 #endif
 
+#define MAX_AUDIT_ROUTES 512
+#define MAX_AUDIT_ACTIONS 512
+
+typedef struct {
+    char method[16];
+    char path[256];
+    char file[512];
+    int line;
+    bool called;
+    bool isSensitive;
+    bool hasGuard;
+    bool nPlusOneQuery;
+    char expectedFields[8][64];
+    int expectedCount;
+} AuditRoute;
+
+typedef struct {
+    char component[128];
+    char action[256];
+    char method[16];
+    char file[512];
+    int line;
+    bool matched;
+    bool methodMismatch;
+    char expectedMethod[16];
+    bool payloadMismatch;
+    char missingField[64];
+    char payloadFields[8][64];
+    int payloadFieldCount;
+} AuditAction;
+
+typedef struct AuditContext {
+    AuditRoute routes[MAX_AUDIT_ROUTES];
+    int routeCount;
+    AuditAction actions[MAX_AUDIT_ACTIONS];
+    int actionCount;
+    int filesScanned;
+    int missingCount;
+    int methodMismatchCount;
+    int payloadMismatchCount;
+    int securityGapCount;
+    int nPlusOneCount;
+    int ghostCount;
+} AuditContext;
+
 // CLI command handler for `rudy audit [path] [options]`
 int handleAuditCommand(int argc, const char* argv[]);
 

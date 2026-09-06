@@ -178,6 +178,232 @@ Value reactGenerateBackendStubNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+// -----------------------------------------------------------------------------
+// Vector Semantic Route Search using Term Cosine Similarity
+// -----------------------------------------------------------------------------
+
+typedef struct {
+    int routeIndex;
+    double similarity;
+} ScoredRoute;
+
+Value reactSemanticRouteSearchNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("react.semantic_route_search requires (query_string, routes_list, [top_k]).");
+        return NONE_VAL;
+    }
+
+    const char* query = AS_STRING(args[0])->chars;
+    ObjList* routes = AS_LIST(args[1]);
+    int topK = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 5;
+    if (topK < 1) topK = 1;
+
+    // Tokenize query into lowercase words
+    char qWords[16][32];
+    int qWordCount = 0;
+    const char* qp = query;
+    while (*qp && qWordCount < 16) {
+        while (*qp && !isalnum((unsigned char)*qp)) qp++;
+        if (!*qp) break;
+        size_t wi = 0;
+        while (*qp && isalnum((unsigned char)*qp) && wi < 31) {
+            qWords[qWordCount][wi++] = (char)tolower((unsigned char)*qp++);
+        }
+        qWords[qWordCount][wi] = '\0';
+        if (wi > 1) qWordCount++;
+    }
+
+    ScoredRoute* scored = (ScoredRoute*)malloc((size_t)(routes->items.count > 0 ? routes->items.count : 1) * sizeof(ScoredRoute));
+    int scoredCount = 0;
+
+    for (int r = 0; r < routes->items.count; r++) {
+        Value rVal = routes->items.values[r];
+        if (!IS_DICT(rVal)) continue;
+
+        ObjDict* rDict = AS_DICT(rVal);
+        Value pathVal = NONE_VAL;
+        dictGet(rDict, OBJ_VAL(copyString("path", 4)), &pathVal);
+        if (IS_NONE(pathVal)) dictGet(rDict, OBJ_VAL(copyString("url", 3)), &pathVal);
+
+        if (!IS_STRING(pathVal)) continue;
+        const char* pathStr = AS_STRING(pathVal)->chars;
+
+        // Tokenize path into words
+        char rWords[32][32];
+        int rWordCount = 0;
+        const char* rp = pathStr;
+        while (*rp && rWordCount < 32) {
+            while (*rp && !isalnum((unsigned char)*rp)) rp++;
+            if (!*rp) break;
+            size_t wi = 0;
+            while (*rp && isalnum((unsigned char)*rp) && wi < 31) {
+                rWords[rWordCount][wi++] = (char)tolower((unsigned char)*rp++);
+            }
+            rWords[rWordCount][wi] = '\0';
+            if (wi > 1) rWordCount++;
+        }
+
+        // Calculate overlap & cosine similarity
+        int matchCount = 0;
+        for (int q = 0; q < qWordCount; q++) {
+            for (int rw = 0; rw < rWordCount; rw++) {
+                if (strcmp(qWords[q], rWords[rw]) == 0) {
+                    matchCount++;
+                    break;
+                } else if (strstr(rWords[rw], qWords[q])) {
+                    matchCount++;
+                    break;
+                }
+            }
+        }
+
+        double sim = 0.0;
+        if (qWordCount > 0 && rWordCount > 0 && matchCount > 0) {
+            sim = (double)matchCount / (sqrt((double)qWordCount) * sqrt((double)rWordCount));
+            if (sim > 1.0) sim = 1.0;
+        }
+
+        scored[scoredCount].routeIndex = r;
+        scored[scoredCount].similarity = sim;
+        scoredCount++;
+    }
+
+    // Sort scored routes descending by similarity
+    for (int i = 0; i < scoredCount - 1; i++) {
+        for (int j = i + 1; j < scoredCount; j++) {
+            if (scored[j].similarity > scored[i].similarity) {
+                ScoredRoute tmp = scored[i];
+                scored[i] = scored[j];
+                scored[j] = tmp;
+            }
+        }
+    }
+
+    ObjList* resultList = newList();
+    push(OBJ_VAL(resultList));
+
+    int emitCount = scoredCount < topK ? scoredCount : topK;
+    for (int i = 0; i < emitCount; i++) {
+        Value origRoute = routes->items.values[scored[i].routeIndex];
+        ObjDict* matchItem = newDict();
+        push(OBJ_VAL(matchItem));
+
+        if (IS_DICT(origRoute)) {
+            Value pVal, mVal;
+            dictGet(AS_DICT(origRoute), OBJ_VAL(copyString("path", 4)), &pVal);
+            if (IS_NONE(pVal)) dictGet(AS_DICT(origRoute), OBJ_VAL(copyString("url", 3)), &pVal);
+            dictGet(AS_DICT(origRoute), OBJ_VAL(copyString("method", 6)), &mVal);
+            dictSet(matchItem, OBJ_VAL(copyString("path", 4)), pVal);
+            dictSet(matchItem, OBJ_VAL(copyString("method", 6)), mVal);
+        }
+
+        dictSet(matchItem, OBJ_VAL(copyString("similarity", 10)), FLOAT_VAL(scored[i].similarity));
+        dictSet(matchItem, OBJ_VAL(copyString("rank", 4)), INT_VAL(i + 1));
+        listAppend(resultList, OBJ_VAL(matchItem));
+        pop(); // matchItem
+    }
+
+    free(scored);
+    pop(); // resultList
+    return OBJ_VAL(resultList);
+}
+
+// -----------------------------------------------------------------------------
+// Full-Stack Architecture Knowledge Graph Exporter
+// -----------------------------------------------------------------------------
+
+Value reactExportFullstackGraphNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("react.export_fullstack_graph requires (routes_list, components_list).");
+        return NONE_VAL;
+    }
+
+    ObjList* routes = AS_LIST(args[0]);
+    ObjList* components = AS_LIST(args[1]);
+
+    ObjList* nodes = newList();
+    push(OBJ_VAL(nodes));
+
+    ObjList* edges = newList();
+    push(OBJ_VAL(edges));
+
+    // 1. Add Route Nodes
+    for (int r = 0; r < routes->items.count; r++) {
+        Value rVal = routes->items.values[r];
+        if (!IS_DICT(rVal)) continue;
+        ObjDict* rDict = AS_DICT(rVal);
+        Value pVal, mVal;
+        dictGet(rDict, OBJ_VAL(copyString("path", 4)), &pVal);
+        dictGet(rDict, OBJ_VAL(copyString("method", 6)), &mVal);
+        const char* pathStr = IS_STRING(pVal) ? AS_STRING(pVal)->chars : "/route";
+        const char* methodStr = IS_STRING(mVal) ? AS_STRING(mVal)->chars : "GET";
+
+        char rId[256];
+        snprintf(rId, sizeof(rId), "route:%s:%s", methodStr, pathStr);
+
+        ObjDict* node = newDict();
+        push(OBJ_VAL(node));
+        dictSet(node, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(rId, (int)strlen(rId))));
+        dictSet(node, OBJ_VAL(copyString("label", 5)), OBJ_VAL(copyString(pathStr, (int)strlen(pathStr))));
+        dictSet(node, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("backend_route", 13)));
+        dictSet(node, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(methodStr, (int)strlen(methodStr))));
+        listAppend(nodes, OBJ_VAL(node));
+        pop();
+    }
+
+    // 2. Add Component Nodes & Edges
+    for (int c = 0; c < components->items.count; c++) {
+        Value cVal = components->items.values[c];
+        if (!IS_DICT(cVal)) continue;
+        ObjDict* cDict = AS_DICT(cVal);
+        Value nVal, aVal, mVal;
+        dictGet(cDict, OBJ_VAL(copyString("name", 4)), &nVal);
+        dictGet(cDict, OBJ_VAL(copyString("action", 6)), &aVal);
+        if (IS_NONE(aVal)) dictGet(cDict, OBJ_VAL(copyString("endpoint", 8)), &aVal);
+        dictGet(cDict, OBJ_VAL(copyString("method", 6)), &mVal);
+
+        const char* compName = IS_STRING(nVal) ? AS_STRING(nVal)->chars : "Component";
+        const char* actionStr = IS_STRING(aVal) ? AS_STRING(aVal)->chars : "";
+        const char* methodStr = IS_STRING(mVal) ? AS_STRING(mVal)->chars : "POST";
+
+        char cId[256];
+        snprintf(cId, sizeof(cId), "comp:%s", compName);
+
+        ObjDict* node = newDict();
+        push(OBJ_VAL(node));
+        dictSet(node, OBJ_VAL(copyString("id", 2)), OBJ_VAL(copyString(cId, (int)strlen(cId))));
+        dictSet(node, OBJ_VAL(copyString("label", 5)), OBJ_VAL(copyString(compName, (int)strlen(compName))));
+        dictSet(node, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("frontend_component", 18)));
+        listAppend(nodes, OBJ_VAL(node));
+        pop();
+
+        if (actionStr[0]) {
+            char targetId[256];
+            snprintf(targetId, sizeof(targetId), "route:%s:%s", methodStr, actionStr);
+
+            ObjDict* edge = newDict();
+            push(OBJ_VAL(edge));
+            dictSet(edge, OBJ_VAL(copyString("source", 6)), OBJ_VAL(copyString(cId, (int)strlen(cId))));
+            dictSet(edge, OBJ_VAL(copyString("target", 6)), OBJ_VAL(copyString(targetId, (int)strlen(targetId))));
+            dictSet(edge, OBJ_VAL(copyString("relation", 8)), OBJ_VAL(copyString("invokes", 7)));
+            listAppend(edges, OBJ_VAL(edge));
+            pop();
+        }
+    }
+
+    ObjDict* graph = newDict();
+    push(OBJ_VAL(graph));
+    dictSet(graph, OBJ_VAL(copyString("schema", 6)), OBJ_VAL(copyString("rudy.c4.graph.v1", 16)));
+    dictSet(graph, OBJ_VAL(copyString("nodes", 5)), OBJ_VAL(nodes));
+    dictSet(graph, OBJ_VAL(copyString("edges", 5)), OBJ_VAL(edges));
+
+    pop(); // graph
+    pop(); // edges
+    pop(); // nodes
+
+    return OBJ_VAL(graph);
+}
+
 void registerFullstackAiTrainer(ObjModule* reactMod) {
     defineNativeInTable(&reactMod->globals, "train_model", reactTrainModelNative, -1);
     defineNativeInTable(&reactMod->globals, "trainModel", reactTrainModelNative, -1);
@@ -185,4 +411,9 @@ void registerFullstackAiTrainer(ObjModule* reactMod) {
     defineNativeInTable(&reactMod->globals, "predictEndpoint", reactPredictEndpointNative, -1);
     defineNativeInTable(&reactMod->globals, "generate_backend_stub", reactGenerateBackendStubNative, -1);
     defineNativeInTable(&reactMod->globals, "generateBackendStub", reactGenerateBackendStubNative, -1);
+    defineNativeInTable(&reactMod->globals, "semantic_route_search", reactSemanticRouteSearchNative, -1);
+    defineNativeInTable(&reactMod->globals, "semanticRouteSearch", reactSemanticRouteSearchNative, -1);
+    defineNativeInTable(&reactMod->globals, "export_fullstack_graph", reactExportFullstackGraphNative, -1);
+    defineNativeInTable(&reactMod->globals, "exportFullstackGraph", reactExportFullstackGraphNative, -1);
 }
+

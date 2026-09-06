@@ -9,6 +9,7 @@
 
 #include "rudy/react_engine.h"
 #include "rudy/react_hydration.h"
+#include "rudy/react_server_actions.h"
 #include "rudy/ai_fullstack_trainer.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/quickjs_bridge.h"
@@ -603,5 +604,6 @@ void registerBuiltinReact(void) {
     defineNativeInTable(&reactMod->globals, "version", reactVersionNative, 0);
 
     registerReactHydration(reactMod);
+    registerReactServerActions(reactMod);
     registerFullstackAiTrainer(reactMod);
 }

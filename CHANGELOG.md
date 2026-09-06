@@ -2,7 +2,25 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+## [7.123.0] - 2026-09-06
+
+### Added
+- **React 19 Server Actions & Suspense Streaming SSR (`include/rudy/react_server_actions.h`, `src/react_server_actions.c`)**:
+  - Implemented `react.server_action(fn, name)` generating secure action descriptors and RPC identifiers (`$ACTION_<name>_<seq>`).
+  - Implemented `react.dispatch_action(action_id, payload)` executing server actions directly in the Rudy VM runtime.
+  - Implemented `react.suspense(props)` and `react.render_to_stream(vnode)` emitting immediate skeleton fallbacks and out-of-order dynamic template swap scripts.
+  - Implemented `react.create_head(meta)` and `react.get_head_tags()` for automated document title, viewport, and OpenGraph metadata hoisting.
+- **Deep Semantic Codebase Auditor & Interactive HTML Dashboard (`include/rudy/audit_html_report.h`, `src/audit_html_report.c`, `src/audit_engine.c`)**:
+  - Added `[PAYLOAD MISMATCH 422]` detection cross-verifying expected JSON body fields against frontend payload calls.
+  - Added `[SECURITY WARNING 401/403]` alerting on sensitive mutation routes lacking `@guard` or `@jwt_required` decorators.
+  - Added `[PERF N+1 LOOP]` warning detecting database queries executed inside iterative loops in route handlers.
+  - Added `rudy audit --html [file.html]` generating an interactive, responsive dark-mode HTML dashboard with SVG health score gauge.
+  - Added `rudy audit --apply-fix` in-place hot-patcher injecting synthesized route handlers directly into active backend server files.
+- **Vector Semantic Route Search & C4 Architecture Knowledge Graph (`include/rudy/ai_fullstack_trainer.h`, `src/ai_fullstack_trainer.c`)**:
+  - Implemented `react.semantic_route_search(query, routes, top_k)` computing cosine similarity rankings over route paths, methods, and intents.
+  - Implemented `react.export_fullstack_graph(routes, components)` generating C4 architecture and AST dependency graph structures.
+- **Test Suite #196 (`tests/test_suite_fullstack_react_extreme.c`)**:
+  - Validates Server Actions, RPC dispatch, Suspense streaming, Head hoisting, Semantic Route Search, and C4 Knowledge Graph generation.
 
 ## [7.122.0] - 2026-09-06
 

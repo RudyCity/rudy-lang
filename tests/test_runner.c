@@ -218,6 +218,7 @@ static const TestCase testCases[] = {
     {"testReactEngineAndAiExportSuite", testReactEngineAndAiExportSuite},
     {"testFullstackReactCompleteSuite", testFullstackReactCompleteSuite},
     {"testFullstackReactAdvancedSuite", testFullstackReactAdvancedSuite},
+    {"testFullstackReactExtremeSuite", testFullstackReactExtremeSuite},
     {"testVersionSync", testVersionSync},
 };
 
