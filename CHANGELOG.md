@@ -5,6 +5,10 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.132.0] - 2026-09-06
 
 ### Added
+- **AI Agent Skills Ecosystem Expansion & Unified CLI (`src/skills_cli.c`, `include/rudy/skills_cli.h`, `.agents/skills/`)**:
+  - Synchronized and registered all 14 specialized Rudy AI skills into repository `.agents/skills/` and runtime CLI registry (`rudy skills`, `rudy skill <alias>`).
+  - Added full skill bundles: `rudy-lang` (master orchestrator), `rudy-c-extension-embedding` (native C API & GC safety), `rudy-mobile-and-crossplatform` (Flutter & Android/iOS NDK), `rudy-polyglot-and-web` (JS/TS, React SSR, WebSocket), and `rudy-testing-and-benchmarking` (unittest & benchmarks).
+  - Enhanced skills discovery CLI with clean two-digit index formatting, alias resolution, command examples, and unit test suite verification (`tests/test_suite_8.c`).
 - **Hardware FMA Vectorization & Extended SIMD Math Primitives (`src/simd_vector.c`, `include/rudy/simd_vector.h`, `src/builtin_stdlib_simd.c`)**:
   - Implemented 256-bit AVX2 Fused Multiply-Add kernel `simdVectorFMA` (`a * b + c`) and exposed via `simd.fma(a, b, c)`.
   - Implemented vectorized statistics & reductions: `simdVectorVariance` (`simd.variance`), `simdVectorStd` (`simd.std`), `simdVectorNormalize` (`simd.normalize`), and `simdVectorCumsum` (`simd.cumsum`).

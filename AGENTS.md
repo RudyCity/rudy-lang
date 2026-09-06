@@ -6,7 +6,7 @@ This document establishes the mandatory architectural standards, engineering bes
 
 ## 📚 0. Rudy Skills (auto-loadable references)
 
-Nine specialized skills cover Rudy from end to end. Load them with
+Fourteen specialized skills cover Rudy from end to end. Load them with
 `get_skills(query)` (or `use_skill(name)`) before writing or
 reviewing Rudy code. Each skill's `description:` field tells the
 agent system when to route to it.
@@ -22,8 +22,13 @@ agent system when to route to it.
 | `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
 | `rudy-edge` | Cloudflare Workers, Serverless Edge computing, KV, D1, R2, Vectorize, Workers AI, Queues, Cron, CDN Cache, Geolocation, Streaming SSE, Durable Objects, Hyperdrive, Analytics, Service Bindings, and Browser Rendering. |
 | `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd with hardware SIMD acceleration, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), autonomous in-memory E2E testing (`e2e`), and Neural Assembly (`.rasm`) AOT compilation & assembly-level training. |
+| `rudy-c-extension-embedding` | Native C API SDK (`include/rudy/`), `NativeFn` signature, `registerBuiltin()` module registration, GC safety discipline (`push(OBJ_VAL(x))`), and embedding Rudy interpreter into host C/C++ applications. |
+| `rudy-mobile-and-crossplatform` | Flutter Engine embedder & 2-way platform channels (`import flutter`), embedding Rudy runtime in Android via NDK/JNI, embedding in iOS via Swift/Objective-C frameworks, and mobile lifecycle management. |
+| `rudy-polyglot-and-web` | Polyglot JavaScript/TypeScript engine (`import js`, QuickJS-NG/V8), React JSX VDOM parsing, SSR (`render_to_string`), Node.js module shims (`fs`, `path`, `events`), RFC 6455 WebSocket Server (`import websocket`), WebGPU compute backend, and WebAssembly engine (`import wasm`). |
+| `rudy-testing-and-benchmarking` | Native `unittest` module (`TestCase` & runner), 200 C unit test suites (`tests/test_runner.c`), micro-benchmark suites (`benchmarks/*.rdy`), ASan/Valgrind memory leak verification, and automated CI test pipelines. |
+| `rudy-lang` | Master overview and orchestrator for the entire Rudy ecosystem, 14 specialized skills map, architecture standards, mandatory 6-step AGENTS.md workflow, standard library cheatsheet, and cross-domain navigation. |
 
-All nine skills live under `.agents/skills/<name>/SKILL.md`. They
+All fourteen skills live under `.agents/skills/<name>/SKILL.md`. They
 are validated against `examples/*.rdy` so any code block in a
 skill is real, runnable Rudy v7.7.0+.
 

@@ -751,10 +751,10 @@ void testPythonAdvancedFeatures(void) {
 void testAiSkillsCliSuite(void) {
     printf("168. Testing Rudy AI Skills CLI & Reference Suite...\n");
 
-    // 1. Check skill registry count (9 skills)
+    // 1. Check skill registry count (14 skills)
     int count = getRudySkillCount();
-    printf("Skill count == 9: %s\n", count == 9 ? "True" : "False");
-    if (count != 9) exit(1);
+    printf("Skill count == 14: %s\n", count == 14 ? "True" : "False");
+    if (count != 14) exit(1);
 
     // 2. Check skill lookup by full name, short alias, and prefix
     const RudySkillInfo* s1 = findRudySkill("rudy-syntax-fundamentals");
@@ -796,6 +796,26 @@ void testAiSkillsCliSuite(void) {
     const RudySkillInfo* s9torch = findRudySkill("torch");
     printf("Lookup torch by alias: %s\n", (s9torch && strcmp(s9torch->name, "rudy-ai-and-deep-learning") == 0) ? "True" : "False");
     if (!s9torch) exit(1);
+
+    const RudySkillInfo* s10 = findRudySkill("c-ext");
+    printf("Lookup c-ext by alias: %s\n", (s10 && strcmp(s10->name, "rudy-c-extension-embedding") == 0) ? "True" : "False");
+    if (!s10) exit(1);
+
+    const RudySkillInfo* s11 = findRudySkill("mobile");
+    printf("Lookup mobile by alias: %s\n", (s11 && strcmp(s11->name, "rudy-mobile-and-crossplatform") == 0) ? "True" : "False");
+    if (!s11) exit(1);
+
+    const RudySkillInfo* s12 = findRudySkill("polyglot");
+    printf("Lookup polyglot by alias: %s\n", (s12 && strcmp(s12->name, "rudy-polyglot-and-web") == 0) ? "True" : "False");
+    if (!s12) exit(1);
+
+    const RudySkillInfo* s13 = findRudySkill("testing");
+    printf("Lookup testing by alias: %s\n", (s13 && strcmp(s13->name, "rudy-testing-and-benchmarking") == 0) ? "True" : "False");
+    if (!s13) exit(1);
+
+    const RudySkillInfo* s14 = findRudySkill("hub");
+    printf("Lookup hub by alias: %s\n", (s14 && strcmp(s14->name, "rudy-lang") == 0) ? "True" : "False");
+    if (!s14) exit(1);
 
     // Negative lookup
     const RudySkillInfo* sFail = findRudySkill("nonexistent_skill_xyz");

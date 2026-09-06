@@ -841,7 +841,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  -W <arg>            : Warning control (arg is action:message:category:module:lineno)\n");
     printf("  -x                  : Skip first line of source, allowing use of non-Unix #!cmd\n");
     printf("  -X <opt>            : Set implementation-specific option (try -X dev, -X showrefcount)\n");
-    printf("  --skills            : List all 9 AI agent skills (syntax, concurrency, perf, stdlib, tooling, internals, enterprise, edge, ai)\n");
+    printf("  --skills            : List all 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n");
     printf("  --skill <name>      : Read full documentation for an AI skill (e.g. --skill ai, --skill syntax)\n");
     printf("  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n");
     printf("  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n");
@@ -854,7 +854,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  doctor [options]    : Diagnose development environment, toolchains & project health\n");
     printf("  run <file>          : Execute JS, TS, ESM, or Rudy script\n");
     printf("  format [options] <f>: Format Rudy source code to canonical style\n");
-    printf("  skills [name]       : List or inspect 9 AI agent skills (syntax, concurrency, perf, stdlib, tooling, internals, enterprise, edge, ai)\n");
+    printf("  skills [name]       : List or inspect 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n");
     printf("  build <file> -o <e> : Build self-contained standalone binary (.exe)\n");
     printf("  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n");
     printf("  dev <file>          : Run dev server with live auto-reloading on save\n");

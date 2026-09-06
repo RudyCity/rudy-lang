@@ -1,0 +1,152 @@
+---
+name: rudy-lang
+description: >
+  Master skill & orchestrator untuk bahasa pemrograman Rudy (RudyLang v7.7.0+ / v7.21.0+).
+  Menyediakan panduan komprehensif seluruh ekosistem: arsitektur sistem, aturan alur kerja
+  pengembangan (mandatory 6-step AGENTS.md workflow), ringkasan cepat sintaksis, standard
+  library cheatsheet (25+ modul), tooling CLI, AI & Deep Learning (PyTorch, GGUF, 1-bit),
+  Polyglot Web (JS/TS, JSX SSR, WebSocket, WebGPU), Mobile & Flutter, serta navigasi
+  ke seluruh 11 sub-skill spesifik Rudy.
+  Trigger ketika user menyebut: "rudy", "rudylang", "bahasa rudy", "koding rudy", "rudy language",
+  "file .rdy", "proyek rudy", "buat aplikasi rudy", "rudy cheat sheet", "rudy guide",
+  "rudy script", "rudy tutorial", "rudy help", "tentang rudy", "rudy ecosystem".
+metadata:
+  author: RudyCity
+  version: "7.21.0"
+  category: Programming Languages & Compilers
+---
+
+# RudyLang Master Guide & Orchestrator (`rudy-lang`)
+
+Selamat datang di panduan utama dan orchestrator ekosistem **Rudy (RudyLang)** — bahasa pemrograman dinamis modern berbasis bytecode interpreter, terinspirasi oleh sintaksis elegan Python dan Ruby, dibangun dengan arsitektur C murni ANSI C (C11) berkinerja tinggi, dan dilengkapi ekosistem lengkap mulai dari AI/Deep Learning, Polyglot Web/JS/Flutter, hingga sistem mobile & server enterprise.
+
+---
+
+## 🧭 1. Peta Sub-Skill Rudy (Rudy Skills Family - 12 Skills)
+
+Ekosistem Rudy didukung oleh 11 sub-skill spesialis yang dapat langsung diakses Antigravity:
+
+```mermaid
+graph TD
+    M["rudy-lang (Master Hub)"] --> S1["rudy-syntax-fundamentals"]
+    M --> S2["rudy-concurrency"]
+    M --> S3["rudy-perf-engineering"]
+    M --> S4["rudy-stdlib"]
+    M --> S5["rudy-tooling"]
+    M --> S6["rudy-internals"]
+    M --> S7["rudy-testing-and-benchmarking"]
+    M --> S8["rudy-c-extension-embedding"]
+    M --> S9["rudy-ai-and-deep-learning (AI/LLM)"]
+    M --> S10["rudy-polyglot-and-web (JS/SSR/WS/GUI)"]
+    M --> S11["rudy-mobile-and-crossplatform (Flutter/Mobile)"]
+```
+
+| Skill | Area Fokus | Kapan Menggunakannya |
+|---|---|---|
+| [`rudy-syntax-fundamentals`](file:///C:/Users/<user>/.gemini/config/skills/rudy-syntax-fundamentals/SKILL.md) | Core Syntax, OOP & Modern Ergonomics | Menulis/mereview kode `.rdy`, variabel, kontrol alur, fungsi, kelas, OOP, list comprehension, pattern matching, decorators, generators (`yield`), dataclasses. |
+| [`rudy-concurrency`](file:///C:/Users/<user>/.gemini/config/skills/rudy-concurrency/SKILL.md) | 4 Model Konkurensi & WebSocket | `asyncio` coroutines, `actor` model (lock-free isolated message passing & actor pools), `threading` OS threads/queues, `socket` TCP/UDP, dan `websocket`. |
+| [`rudy-perf-engineering`](file:///C:/Users/<user>/.gemini/config/skills/rudy-perf-engineering/SKILL.md) | JIT, GPU, Tensor, SIMD & GC | Engine JIT machine code, GPU CUDA, WebGPU compute, N-D array `tensor`, SIMD vectorization, inline caching (IC), dan tuning Generational GC (Gen 0/1). |
+| [`rudy-stdlib`](file:///C:/Users/<user>/.gemini/config/skills/rudy-stdlib/SKILL.md) | 25+ Modul Standard Library | Referensi API: `math`, `json`, `os`, `sys`, `time`, `random`, `hashlib`, `sqlite3`, `orm`, `re`, `base64`, `csv`, `psutil`, `collections`, `itertools`, `heapq`, `zlib`, `subprocess`, `dataclasses`, dll. |
+| [`rudy-tooling`](file:///C:/Users/<user>/.gemini/config/skills/rudy-tooling/SKILL.md) | CLI, Builder & Transpiler | `rudy run`, `build` (standalone exe bundler), `transpile` (C11/WASM), `format` (auto-formatter), `pkg` (package manager), `--debug` (debugger), `--profile`, REPL. |
+| [`rudy-internals`](file:///C:/Users/<user>/.gemini/config/skills/rudy-internals/SKILL.md) | Compiler & VM Architecture | Pratt parser, tagged union `Value`, hierarki `Obj`, set 64 opcode, generational GC, VM call frame stack, C source architecture (`src/`, `include/rudy/`). |
+| [`rudy-testing-and-benchmarking`](file:///C:/Users/<user>/.gemini/config/skills/rudy-testing-and-benchmarking/SKILL.md) | QA, Unit Testing & Benchmarks | Menulis unit test `.rdy`, C test runner `tests/test_runner.c` (38 suites), benchmark suites `benchmarks/bench_runner.c`, audit memory leak (ASan/Valgrind). |
+| [`rudy-c-extension-embedding`](file:///C:/Users/<user>/.gemini/config/skills/rudy-c-extension-embedding/SKILL.md) | Native C Extensions & Embedding | Menulis native C modules, `registerBuiltin()`, C API conversions, GC root safety (`push(OBJ_VAL(x))`), dan embedding interpreter Rudy di host C/C++. |
+| [`rudy-ai-and-deep-learning`](file:///C:/Users/<user>/.gemini/config/skills/rudy-ai-and-deep-learning/SKILL.md) | PyTorch, GGUF LLM & 1-Bit AI | PyTorch native (`import torch`), Autograd, layer NN (Linear, Conv2D, Transformer), optimizers (Adam/SGD), 1-bit BitLinear QAT training, GGUF inference & LoRA. |
+| [`rudy-polyglot-and-web`](file:///C:/Users/<user>/.gemini/config/skills/rudy-polyglot-and-web/SKILL.md) | JS/TS Engine, SSR, WS & GUI | Polyglot JS/TS runtime (`import js`), React JSX to VDOM & SSR (`render_to_string`), WebSocket RFC 6455 server, Native 2D Canvas GUI (`import gui`), WebAssembly. |
+| [`rudy-mobile-and-crossplatform`](file:///C:/Users/<user>/.gemini/config/skills/rudy-mobile-and-crossplatform/SKILL.md) | Mobile Android/iOS & Flutter | Flutter engine embedder & 2-way platform channels (`import flutter`), embedding Android NDK/JNI, iOS SDK, cross-platform app bundling. |
+
+---
+
+## ⚡ 2. Ringkasan Cepat Sintaksis Rudy
+
+File Rudy berekstensi `.rdy` dan menggunakan indentasi signifikan (4 spasi):
+
+```rudy
+# 1. Variabel, Tipe & F-Strings
+name = "Rudy"
+version = "7.21.0"
+print(f"Welcome to {name} v{version}!")
+
+# 2. Struktur Data & List Comprehension
+scores = [85, 92, 78, 95, 88]
+top_scores = [s for s in scores if s >= 90]
+user_map = {"name": "Alice", "role": "admin"}
+
+# 3. Fungsi & Closures
+def make_multiplier(factor):
+    def multiply(val):
+        return val * factor
+    return multiply
+triple = make_multiplier(3)
+print(triple(10)) # 30
+
+# 4. Pemrograman Berorientasi Objek (OOP)
+class Service:
+    def __init__(self, service_name):
+        self.service_name = service_name
+    def start(self):
+        return f"Service {self.service_name} running."
+
+# 5. Pattern Matching & Context Manager
+match 200:
+    case 200: print("Status: Success")
+    case 404: print("Status: Not Found")
+    case _: print("Status: Other")
+
+with open("app.log", "w") as f:
+    f.write("System initialized.\n")
+
+# 6. Modern Syntax (PEP 448 Unpacking, Anotasi & Delegasi)
+user_id: int = 101                       # PEP 526 variable type annotation
+all_scores = [*scores, 100]              # PEP 448 list unpacking
+config = {**user_map, "role": "superadmin"} # PEP 448 dict unpacking
+
+def stream_events():
+    yield "start"
+    yield from ["event1", "event2"]      # Generator delegation
+```
+
+---
+
+## 🛠️ 3. Cheatsheet Perintah CLI Utama
+
+```powershell
+# Jalankan skrip Rudy
+.\build\Release\rudy.exe app.rdy
+
+# Evaluasi ekspresi satu baris
+.\build\Release\rudy.exe -e "print([x**2 for x in range(10)])"
+
+# Interactive REPL
+.\build\Release\rudy.exe
+
+# Auto-format in-place
+.\build\Release\rudy.exe format -i app.rdy
+
+# Bundling Standalone Executable (.exe independen)
+.\build\Release\rudy.exe build app.rdy -o dist\app.exe
+
+# Transpile ke ANSI C11 murni / WebAssembly
+.\build\Release\rudy.exe transpile app.rdy -o app.c
+
+# Profiler CPU & alokasi memori GC
+.\build\Release\rudy.exe --profile app.rdy
+
+# Interactive Debugger (rdb)
+.\build\Release\rudy.exe --debug app.rdy
+
+# Package Manager
+.\build\Release\rudy.exe pkg init my_app
+.\build\Release\rudy.exe pkg install requests
+```
+
+---
+
+## 🔄 4. Alur Kerja Standar Pengembangan Rudy (AGENTS.md)
+
+1. **Implement Code**: Tulis ANSI C (C11) murni, modular, maks 1.000 baris/file, proteksi alokasi dengan `push(OBJ_VAL(x))`.
+2. **Build & Test**: Jalankan `cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe` dan verifikasi skrip contoh di `examples/`.
+3. **Bump Version**: Edit `RUDY_VERSION` di `include/rudy/common.h` lalu jalankan `tools/sync-version.ps1`.
+4. **Update CHANGELOG.md**: Catat perubahan di bawah versi baru (`Added`, `Changed`, `Fixed`, `Performance`).
+5. **Update README.md**: Dokumentasikan fitur baru, sintaks baru, atau opsi CLI baru.
+6. **Git Commit**: Commit dengan Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`).

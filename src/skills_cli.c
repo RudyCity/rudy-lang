@@ -96,6 +96,56 @@ static const RudySkillInfo SKILLS[] = {
         "(ast_embed), autonomous in-memory E2E testing (e2e), and Neural Assembly (.rasm) AOT compilation & training.",
         "When designing or training neural models, running local LLMs, compiling models to assembly, "
         "or building autonomous AI testing pipelines."
+    },
+    {
+        "rudy-c-extension-embedding",
+        "c-ext",
+        "Native C Extensions & Host Embedding",
+        "Native C API SDK (include/rudy/), NativeFn signature, registerBuiltin() module registration, "
+        "C data type conversions (Value tagged union, Obj*), GC safety discipline (push(OBJ_VAL(x))), "
+        "and embedding Rudy interpreter into host C/C++ applications.",
+        "When writing native C extension modules, interfacing with C libraries, or embedding Rudy "
+        "into existing C/C++ games or desktop engines."
+    },
+    {
+        "rudy-mobile-and-crossplatform",
+        "mobile",
+        "Mobile (Android/iOS) & Flutter Integration",
+        "Flutter Engine embedder & 2-way platform channels (import flutter), embedding Rudy runtime in "
+        "Android via NDK/JNI, embedding in iOS via Swift/Objective-C frameworks, mobile lifecycle management, "
+        "thread safety, and cross-platform build pipelines.",
+        "When building or deploying mobile applications on Android or iOS, or integrating Rudy logic "
+        "with Flutter / Dart user interfaces."
+    },
+    {
+        "rudy-polyglot-and-web",
+        "polyglot",
+        "Polyglot Web, JS/TS, React SSR & WebSocket",
+        "Polyglot JavaScript/TypeScript engine (import js, QuickJS-NG/V8), React JSX VDOM parsing, "
+        "SSR (render_to_string), Node.js module shims (fs, path, events), RFC 6455 WebSocket Server "
+        "(import websocket), WebGPU compute backend, WebAssembly engine (import wasm), and Native 2D GUI.",
+        "When executing JS/TS within Rudy, rendering React SSR on the server, building real-time WebSocket "
+        "applications, or creating canvas GUI desktop windows."
+    },
+    {
+        "rudy-testing-and-benchmarking",
+        "testing",
+        "Testing, Benchmarking & QA Engineering",
+        "Native unittest module (TestCase & runner), 200 C unit test suites (tests/test_runner.c), "
+        "micro-benchmark suites (benchmarks/*.rdy), ASan/Valgrind memory leak verification, "
+        "and automated CI test pipelines.",
+        "When writing unit tests in Rudy (.rdy), executing core regression test suites, running "
+        "performance micro-benchmarks, or validating memory safety."
+    },
+    {
+        "rudy-lang",
+        "hub",
+        "RudyLang Master Guide & Orchestrator",
+        "Master overview and orchestrator for the entire Rudy ecosystem, 14 specialized skills map, "
+        "architecture standards, mandatory 6-step AGENTS.md workflow, standard library cheatsheet, "
+        "and cross-domain navigation.",
+        "When needing a high-level architectural overview of RudyLang, navigating the skill ecosystem, "
+        "or orchestrating multi-domain development tasks."
     }
 };
 
@@ -147,7 +197,7 @@ const RudySkillInfo* findRudySkill(const char* query) {
         if (strEqualsIgnoreCase(SKILLS[i].name, query)) return &SKILLS[i];
     }
 
-    /* 2. Short name match (e.g. 'syntax', 'stdlib', 'edge', 'ai') */
+    /* 2. Short name match (e.g. 'syntax', 'stdlib', 'edge', 'ai', 'hub', 'c-ext', 'mobile', 'polyglot', 'testing') */
     for (int i = 0; i < SKILL_COUNT; i++) {
         if (strEqualsIgnoreCase(SKILLS[i].shortName, query)) return &SKILLS[i];
     }
@@ -169,6 +219,30 @@ const RudySkillInfo* findRudySkill(const char* query) {
     if (strEqualsIgnoreCase(query, "async") || strEqualsIgnoreCase(query, "actor") ||
         strEqualsIgnoreCase(query, "threads") || strEqualsIgnoreCase(query, "socket")) {
         return findRudySkill("rudy-concurrency");
+    }
+    if (strEqualsIgnoreCase(query, "c") || strEqualsIgnoreCase(query, "embed") ||
+        strEqualsIgnoreCase(query, "ffi") || strEqualsIgnoreCase(query, "native") ||
+        strEqualsIgnoreCase(query, "extension")) {
+        return findRudySkill("rudy-c-extension-embedding");
+    }
+    if (strEqualsIgnoreCase(query, "flutter") || strEqualsIgnoreCase(query, "android") ||
+        strEqualsIgnoreCase(query, "ios") || strEqualsIgnoreCase(query, "dart")) {
+        return findRudySkill("rudy-mobile-and-crossplatform");
+    }
+    if (strEqualsIgnoreCase(query, "js") || strEqualsIgnoreCase(query, "javascript") ||
+        strEqualsIgnoreCase(query, "react") || strEqualsIgnoreCase(query, "jsx") ||
+        strEqualsIgnoreCase(query, "ssr") || strEqualsIgnoreCase(query, "websocket") ||
+        strEqualsIgnoreCase(query, "web")) {
+        return findRudySkill("rudy-polyglot-and-web");
+    }
+    if (strEqualsIgnoreCase(query, "test") || strEqualsIgnoreCase(query, "bench") ||
+        strEqualsIgnoreCase(query, "qa") || strEqualsIgnoreCase(query, "unittest")) {
+        return findRudySkill("rudy-testing-and-benchmarking");
+    }
+    if (strEqualsIgnoreCase(query, "rudy") || strEqualsIgnoreCase(query, "master") ||
+        strEqualsIgnoreCase(query, "all") || strEqualsIgnoreCase(query, "guide") ||
+        strEqualsIgnoreCase(query, "lang") || strEqualsIgnoreCase(query, "rudylang")) {
+        return findRudySkill("rudy-lang");
     }
 
     /* 3. Without 'rudy-' prefix match (e.g. 'syntax-fundamentals') */
@@ -198,21 +272,24 @@ void printSkillsList(void) {
 
     for (int i = 0; i < SKILL_COUNT; i++) {
         const RudySkillInfo* s = &SKILLS[i];
-        printf("  [%d] %-26s (alias: %s)\n", i + 1, s->name, s->shortName);
-        printf("      Title   : %s\n", s->title);
-        printf("      Summary : %s\n", s->summary);
-        printf("      When    : %s\n\n", s->whenToUse);
+        printf("  [%2d] %-30s (alias: %s)\n", i + 1, s->name, s->shortName);
+        printf("       Title   : %s\n", s->title);
+        printf("       Summary : %s\n", s->summary);
+        printf("       When    : %s\n\n", s->whenToUse);
     }
 
     printf("--------------------------------------------------------------------------------\n");
     printf("Usage Examples:\n");
     printf("  rudy skills                       : Display this skills list\n");
+    printf("  rudy skill hub                    : Read master guide & ecosystem orchestrator\n");
     printf("  rudy skill syntax                 : Read full Rudy syntax reference\n");
     printf("  rudy skill concurrency            : Read coroutines, actors, and threads guide\n");
     printf("  rudy skill stdlib                 : Read complete standard library APIs\n");
     printf("  rudy skill tooling                : Read CLI commands, build & transpile docs\n");
-    printf("  rudy --skill rudy-edge            : Read Cloudflare & serverless edge guide\n");
     printf("  rudy skill ai                     : Read PyTorch parity, autograd & Neural Assembly docs\n");
+    printf("  rudy skill mobile                 : Read Flutter & Android/iOS embedding guide\n");
+    printf("  rudy skill polyglot               : Read JS/TS, React SSR & WebSocket guide\n");
+    printf("  rudy skill c-ext                  : Read C extensions, C API SDK & GC safety\n");
     printf("  rudy skills install               : Install all %d AI skills into current project (.agents/skills/)\n", SKILL_COUNT);
     printf("  rudy skills install ./my-project  : Install all %d AI skills into target project\n", SKILL_COUNT);
     printf("  rudy skills install syntax        : Install specific skill into current project\n");
@@ -230,14 +307,18 @@ void printSkillsHelp(void) {
     printf("Available AI Skills (%d skills covering Rudy end-to-end):\n", SKILL_COUNT);
     for (int i = 0; i < SKILL_COUNT; i++) {
         const RudySkillInfo* s = &SKILLS[i];
-        printf("  [%d] %-26s (alias: %-11s) : %s\n", i + 1, s->name, s->shortName, s->title);
+        printf("  [%2d] %-30s (alias: %-9s) : %s\n", i + 1, s->name, s->shortName, s->title);
     }
     printf("\nCommon Aliases:\n");
-    printf("  syntax, concurrency, perf, stdlib, tooling, internals, enterprise, edge, ai (torch)\n\n");
+    printf("  hub (rudy), syntax, concurrency (async), perf (simd), stdlib, tooling, internals,\n");
+    printf("  enterprise, edge (workers), ai (torch), c-ext (ffi), mobile (flutter), polyglot (web), testing (bench)\n\n");
     printf("Examples:\n");
+    printf("  rudy skill hub                    : Read master guide & orchestrator\n");
     printf("  rudy skill ai                     : Read PyTorch parity, autograd & Neural Assembly guide\n");
-    printf("  rudy skill perf                   : Read SIMD vectorization, JIT & GPU guide\n");
-    printf("  rudy skill syntax                 : Read core syntax, types & OOP guide\n");
+    printf("  rudy skill mobile                 : Read Flutter Engine & mobile embedding guide\n");
+    printf("  rudy skill polyglot               : Read JS/TS engine, React SSR & WebSocket guide\n");
+    printf("  rudy skill c-ext                  : Read C extensions, C API SDK & GC safety guide\n");
+    printf("  rudy skill testing                : Read unittest, test runner & benchmark guide\n");
     printf("  rudy skills install               : Install all %d skills into ./.agents/skills/\n", SKILL_COUNT);
 }
 
