@@ -30,9 +30,11 @@ Usage: rudy [options] [script [args]]
   format -i <file.rdy>          Auto-format in place
   test [path] [options]         Discover and run tests with unittest (v7.104.0)
   doctor [options]              Diagnose environment, compilers & toolchains (v7.86.0)
-  skills [cmd]                  Inspect and install AI agent skills (v7.102.0)
   embed [dir] [options]         Semantic codebase AST embedding & vector search (v7.127.0)
   e2e [dir] [options]           Autonomous in-memory headless E2E test runner (v7.127.0)
+  model-to-asm <in> [-o <out>]  Compile binary model (.rmdl) to standalone assembly (.rasm)
+  run-asm <file.rasm> [options] Execute inference directly from assembly container
+  train-asm <file.rasm> [opts]  Train model directly in assembly via in-place SGD optimizer
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
   --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
@@ -453,5 +455,8 @@ This fails the build on any unformatted file, so PRs that touch
 | List and read AI agent skills                     | `rudy skills` / `rudy skill syntax`                                            |
 | Install agent skills into project                 | `rudy skills install`                                                          |
 | Run with structured AI error diagnostics          | `rudy --error-format=ai my.rdy`                                                |
+| Compile binary model to assembly                  | `rudy model-to-asm model.rmdl -o model.rasm`                                   |
+| Execute native inference from assembly            | `rudy run-asm model.rasm --bench`                                              |
+| Train model directly in assembly via SGD          | `rudy train-asm model.rasm --epochs 20 --lr 0.01 --bench`                       |
 
 For deeper coverage of the language, see the other `rudy-*` skills.

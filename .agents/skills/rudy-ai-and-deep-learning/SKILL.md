@@ -458,4 +458,74 @@ CLI Command:
 rudy e2e examples/ --quiet
 ```
 
+---
+
+## 10. Neural Assembly (.rasm) & Assembly-Level Training Engine (v7.129.0 / v7.130.0)
+
+Rudy menyediakan fasilitas kompilasi Ahead-Of-Time (AOT) Neural Assembly (`.rasm`), mengekspor graf komputasi deep learning dan parameter bobot menjadi kode assembly x86-64 native (AVX2/FMA), serta memungkinkan training in-place langsung pada representasi assembly.
+
+### A. Format Kontainer Neural Assembly (`.rasm`)
+- Header metadata terstruktur (`; MODEL_METADATA_*`).
+- Blok graf deklaratif (`; --- RUDY_NEURAL_GRAPH_BEGIN ---` s/d `END`).
+- Section `.rodata align=32`: Bobot FP32 tersimpan dalam blok aligned 8-float (`dd ...`).
+- Section `.text`: Rutin inferensi SIMD (`vmovups`, `vfmadd231ps`, `vmaxps`, `vzeroupper`), diferensiasi analitis (`rudy_model_backward`), dan optimasi parameter in-place (`rudy_model_step_sgd`).
+- Layer yang didukung: `Linear`, `ReLU`, `GELU`, `Sigmoid`, `Tanh`, `BatchNorm1d`, `LayerNorm`, `RMSNorm`, `Dropout`, `Softmax`, dan `LeakyReLU`.
+
+### B. Ekspor & Load Model Assembly via Runtime API
+```rudy
+import torch
+nn = torch.nn
+
+# 1. Bangun arsitektur deep neural network
+model = nn.Sequential([
+    nn.Linear(8, 32),
+    nn.ReLU(),
+    nn.Linear(32, 2),
+    nn.Softmax()
+])
+
+# 2. Ekspor langsung ke kontainer x86-64 assembly
+model.export_asm("build/classifier.rasm", {
+    "name": "AssemblyClassifier",
+    "version": "1.0.0"
+})
+
+# 3. Inspeksi metadata kontainer assembly
+info = torch.model_info_asm("build/classifier.rasm")
+print("Target Machine :", info["architecture"])
+print("Parameter Count:", info["total_parameters"])
+
+# 4. Load kembali kontainer assembly ke runtime executable
+asm_model = torch.load_asm("build/classifier.rasm")
+preds = asm_model.predict(X)
+```
+
+### C. In-Place Assembly-Level Training
+```rudy
+# Eksekusi siklus training in-place langsung pada model assembly
+# Menggunakan autograd analitis & SGD parameter updates:
+for epoch in range(1, 21):
+    loss = asm_model.train_step(X, Y, lr=0.01)
+    if epoch % 5 == 0:
+        print(f"Epoch [{epoch:2d}] MSE Loss: {loss:.6f}")
+
+# Simpan kembali bobot hasil training ke berkas assembly baru
+asm_model.export_asm("build/classifier_trained.rasm")
+```
+
+### D. CLI Tooling & Micro-Benchmarks
+```powershell
+# Kompilasi berkas binary model (.rmdl) ke berkas assembly (.rasm)
+rudy model-to-asm model.rmdl -o model.rasm
+
+# Eksekusi inferensi langsung dari assembly dengan benchmark throughput
+rudy run-asm model.rasm --bench
+
+# Latih model langsung di level assembly via in-place SGD optimizer
+rudy train-asm model.rasm --epochs 50 --lr 0.01 --bench --out trained.rasm
+```
+
+> **Catatan Riset**: Spesifikasi teoritis lengkap, pemetaan register x86-64, formulasi Roofline, dan turunan kalkulus backprop tersedia di [`docs/neural_assembly_research.md`](file:///rudy-lang/docs/neural_assembly_research.md).
+
+
 

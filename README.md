@@ -296,7 +296,7 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
 - **In-Place Optimizers (`torch.optim`)**: `optim.SGD`, `optim.Adam`, `optim.AdamW` (with weight decay), `optim.RMSprop` with real in-place parameter mutation via `optimizer.step()` and `optimizer.zero_grad()`.
 - **Dataset & DataLoader Mini-Batch Pipeline (`torch.utils.data` / `torch.utils_data`)**: `TensorDataset` and `DataLoader` for efficient batch iterations and complete end-to-end training loops.
 - **Hardware Acceleration (`torch.cuda`)**: `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.empty_cache()`.
-- **Neural Assembly (`.rasm`) Direct Training Export & Standalone Execution**: Direct serialization of trained neural networks into standalone x86-64 SIMD AVX2 assembly via `model.export_asm("model.rasm")`, auto-detecting `model.export("model.rasm")`, or `trainer.export_asm()`. Reload assembly containers into memory with `torch.load_asm("model.rasm")` or execute from the command line with `rudy run-asm model.rasm --bench` at 1,000,000 inferences/sec.
+- **Neural Assembly (`.rasm`) Direct Export, Standalone Execution & In-Place Training**: Direct serialization of trained neural networks into standalone x86-64 SIMD AVX2 assembly via `model.export_asm("model.rasm")`, auto-detecting `model.export("model.rasm")`, or `trainer.export_asm()`. Execute in-place backpropagation and SGD parameter updates directly on assembly models via `model.train_step(X, Y, lr)` and `torch.train_asm_step(model, X, Y, lr)`. Reload assembly containers into memory with `torch.load_asm("model.rasm")`, run native inference with `rudy run-asm model.rasm --bench`, or train directly from the CLI via `rudy train-asm model.rasm --epochs 50 --lr 0.01` at 1,000,000 steps/sec. Full research specification in `docs/neural_assembly_research.md`.
   ```python
   import torch
   nn = torch.nn
@@ -332,6 +332,10 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
   model.export_asm("build/model.rasm", {"name": "ClassifierModel", "version": "1.0.0"})
   asm_model = torch.load_asm("build/model.rasm")
   preds = asm_model.predict(X)
+
+  # 6. In-Place Assembly-Level Training (Analytical Backprop + SIMD SGD)
+  loss = asm_model.train_step(X, Y, lr=0.01)
+  asm_model.export_asm("build/model_trained.rasm")
   ```
 
 ### 1. C-Native Autograd Engine, Neural Network Layers, GGUF & Llama.cpp Local LLM (`import autograd`, `import nn`, `import optim`, `import llama`, `import gguf`, `import mobile`, `import webgpu`)

@@ -21,7 +21,7 @@ agent system when to route to it.
 | `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
 | `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
 | `rudy-edge` | Cloudflare Workers, Serverless Edge computing, KV, D1, R2, Vectorize, Workers AI, Queues, Cron, CDN Cache, Geolocation, Streaming SSE, Durable Objects, Hyperdrive, Analytics, Service Bindings, and Browser Rendering. |
-| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), and autonomous in-memory E2E testing (`e2e`). |
+| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), autonomous in-memory E2E testing (`e2e`), and Neural Assembly (`.rasm`) AOT compilation & assembly-level training. |
 
 All nine skills live under `.agents/skills/<name>/SKILL.md`. They
 are validated against `examples/*.rdy` so any code block in a
@@ -161,6 +161,7 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy --debug <file.rdy>` / `rdb` | Interactive step debugger | `.\build\Release\rudy.exe --debug script.rdy` |
 | `rudy model-to-asm <file.rmdl> -o <bin>` | Compile binary model to standalone x86-64 assembly | `.\build\Release\rudy.exe model-to-asm model.rmdl -o model.rasm` |
 | `rudy run-asm <file.rasm>` | High-performance standalone neural assembly runner | `.\build\Release\rudy.exe run-asm model.rasm --bench` |
+| `rudy train-asm <file.rasm>` | Standalone assembly-level training engine with in-place SGD | `.\build\Release\rudy.exe train-asm model.rasm --epochs 10 --lr 0.01 --bench` |
 | `rudy lsp` | Language Server Protocol daemon for IDEs | `.\build\Release\rudy.exe lsp` |
 | `rudy edge <init\|dev\|deploy>` | Cloudflare Workers & Serverless Edge runtime | `.\build\Release\rudy.exe edge dev` |
 
