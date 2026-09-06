@@ -2,6 +2,16 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.126.0] - 2026-09-06
+
+### Added
+- **Native Tensor Autograd & Neural Backpropagation Grounding for AutoHeal (`src/ai_autoheal_engine.c`)**:
+  - Fully integrated Rudy's native ANSI C11 `autograd` engine (`autogradMatMul`, `autogradAdd`, `autogradReLU`, `autogradMSELoss`, `autogradBackward`, `autogradZeroGrad`) into `autoheal.train()`.
+  - Replaced simulated loss formula with true multi-epoch automatic differentiation, analytical gradient backpropagation, and SGD parameter updates over parameter tensors (`W1`, `B1`, `W2`, `B2`).
+  - Integrated native `.rmdl` binary model container export (`rmdlExportModelEx`) and import (`rmdlLoadModel`) serializing actual neural weight tensors into production checkpoints.
+  - Replaced heuristic string matching with true neural tensor forward inference (`probs = softmax(relu(x @ W1 + B1) @ W2 + B2)`), picking remediation actions via `argmax` and returning real computed confidence scores.
+  - Enhanced feature vectorizer with n-gram token hashes, HTTP verb signals, schema validation markers, and security guard features across 32 latent dimensions.
+
 ## [7.125.0] - 2026-09-06
 
 ### Added
