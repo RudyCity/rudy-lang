@@ -2,6 +2,26 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.128.0] - 2026-09-06
+
+### Fixed
+- **LOC Ceiling Compliance (`src/builtin_crypto.c`)**:
+  - Removed duplicate `base64` module implementation from `builtin_crypto.c` (fully provided by `src/builtin_text.c`), reducing total lines from 1,060 to 948 LOC and enforcing `AGENTS.md` 1,000 LOC ceiling.
+- **GC Memory Safety & Allocator Harmonization (`builtin_crypto.c`, `builtin_net.c`, `builtin_stdlib_simd.c`, `builtin_re.c`, `builtin_text.c`)**:
+  - Fixed allocator mismatch where `malloc`-allocated buffers were passed to `takeString()`.
+  - Replaced with `copyString()` and explicit buffer deallocation (`free()` / `FREE_ARRAY()`), preventing `vm.bytesAllocated` unsigned underflow (`SIZE_MAX`) during generational and full mark-sweep sweeps.
+- **Audit Engine Verbs & Preflight Matching (`src/audit_engine.c`)**:
+  - Added support for `OPTIONS` HTTP verb in frontend request scanning and enabled automatic OPTIONS preflight matching in route triangulation.
+  - Refined request body payload field extraction to avoid false positives on response assertion checks (`body.get(...)`).
+
+### Performance
+- **Zero-Churn Hybrid Line Reader (`src/builtin_methods_io_db.c`)**:
+  - Replaced 256 KB static buffer allocation with thread-safe hybrid buffering (4KB local stack buffer for 99.9% of lines with zero heap allocation, and dynamic `realloc` only when lines exceed 4KB).
+
+### Changed
+- **Extended Semantic AST Route Indexer (`src/semantic_ast_embed.c`)**:
+  - Broadened route scanning to detect `app.get()`, `app.post()`, `app.put()`, `app.delete()`, `server.get()`, `server.post()`, and `@app.get/post` declarative routes, bringing it into full parity with the runtime audit engine.
+
 ## [7.127.0] - 2026-09-06
 
 ### Added

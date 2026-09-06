@@ -159,7 +159,8 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
             AuditRoute* lastR = &ctx->routes[ctx->routeCount - 1];
             const char* bPos = strstr(lineBuf, "req.body.get(");
             if (!bPos) bPos = strstr(lineBuf, "req.json().get(");
-            if (!bPos) bPos = strstr(lineBuf, "body.get(");
+            if (!bPos) bPos = strstr(lineBuf, "req[\"body\"].get(");
+            if (!bPos) bPos = strstr(lineBuf, "c.req.json().get(");
             if (bPos && lastR->expectedCount < 8) {
                 const char* q = strchr(bPos, '(');
                 if (q) {
@@ -199,7 +200,9 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
             snprintf(a->file, sizeof(a->file), "%s", filePath);
             a->line = lineNum;
 
-            if (strstr(lineBuf, "DELETE") || strstr(lineBuf, "delete") || strstr(lineBuf, "axios.delete(")) {
+            if (strstr(lineBuf, "OPTIONS") || strstr(lineBuf, "options")) {
+                strcpy(a->method, "OPTIONS");
+            } else if (strstr(lineBuf, "DELETE") || strstr(lineBuf, "delete") || strstr(lineBuf, "axios.delete(")) {
                 strcpy(a->method, "DELETE");
             } else if (strstr(lineBuf, "PUT") || strstr(lineBuf, "put") || strstr(lineBuf, "axios.put(")) {
                 strcpy(a->method, "PUT");
@@ -351,7 +354,7 @@ static void triangulateIntegrity(AuditContext* ctx) {
             if (strcmp(act->action, route->path) == 0) {
                 pathExists = true;
                 strcpy(existingMethod, route->method);
-                if (_stricmp(act->method, route->method) == 0) {
+                if (_stricmp(act->method, route->method) == 0 || _stricmp(act->method, "OPTIONS") == 0) {
                     act->matched = true;
                     route->called = true;
                     matchedRoute = route;

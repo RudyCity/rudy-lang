@@ -101,7 +101,9 @@ static Value socketRecv(int argc, Value* args) {
         return OBJ_VAL(copyString("", 0));
     }
     buffer[received] = '\0';
-    return OBJ_VAL(takeString(buffer, received));
+    ObjString* res = copyString(buffer, received);
+    FREE_ARRAY(char, buffer, bufSize + 1);
+    return OBJ_VAL(res);
 }
 
 static Value socketClose(int argc, Value* args) {
@@ -602,7 +604,11 @@ static Value executeHttpRequest(const char* method, const char* rawUrl, Value bo
 
     dictSet(result, OBJ_VAL(copyString("status", 6)), INT_VAL(statusCode));
     dictSet(result, OBJ_VAL(copyString("ok", 2)), BOOL_VAL(statusCode >= 200 && statusCode < 300));
-    dictSet(result, OBJ_VAL(copyString("body", 4)), OBJ_VAL(takeString(respBody, respBodyLen)));
+    dictSet(result, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(respBody ? respBody : "", respBodyLen)));
+    if (respBody != NULL) {
+        free(respBody);
+        respBody = NULL;
+    }
     dictSet(result, OBJ_VAL(copyString("headers", 7)), OBJ_VAL(respHeaders));
     dictSet(result, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(rawUrl, (int)strlen(rawUrl))));
     dictSet(result, OBJ_VAL(copyString("reason", 6)), OBJ_VAL(copyString(reasonPhrase, (int)strlen(reasonPhrase))));

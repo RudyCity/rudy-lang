@@ -31,12 +31,35 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 runtimeError("I/O operation on closed file.");
                 return false;
             }
-            char lineBuf[4096];
-            if (fgets(lineBuf, sizeof(lineBuf), file->handle) == NULL) {
+            char stackBuf[4096];
+            if (fgets(stackBuf, sizeof(stackBuf), file->handle) == NULL) {
                 *outResult = OBJ_VAL(copyString("", 0));
-            } else {
-                *outResult = OBJ_VAL(copyString(lineBuf, (int)strlen(lineBuf)));
+                return true;
             }
+            size_t len = strlen(stackBuf);
+            if (len < sizeof(stackBuf) - 1 || stackBuf[len - 1] == '\n') {
+                *outResult = OBJ_VAL(copyString(stackBuf, (int)len));
+                return true;
+            }
+            size_t cap = 8192;
+            char* heapBuf = (char*)malloc(cap);
+            if (!heapBuf) {
+                *outResult = OBJ_VAL(copyString(stackBuf, (int)len));
+                return true;
+            }
+            memcpy(heapBuf, stackBuf, len);
+            while (len > 0 && heapBuf[len - 1] != '\n') {
+                if (len + 4096 >= cap) {
+                    cap *= 2;
+                    char* newBuf = (char*)realloc(heapBuf, cap);
+                    if (!newBuf) break;
+                    heapBuf = newBuf;
+                }
+                if (fgets(heapBuf + len, (int)(cap - len), file->handle) == NULL) break;
+                len += strlen(heapBuf + len);
+            }
+            *outResult = OBJ_VAL(copyString(heapBuf, (int)len));
+            free(heapBuf);
             return true;
         }
 

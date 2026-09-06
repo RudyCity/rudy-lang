@@ -31,7 +31,9 @@ static Value base64EncodeNative(int argc, Value* args) {
         out[p++] = (rem > 2) ? b64_table[triple & 0x3F] : '=';
     }
     out[p] = '\0';
-    return OBJ_VAL(takeString(out, p));
+    ObjString* res = copyString(out, p);
+    free(out);
+    return OBJ_VAL(res);
 }
 
 static Value base64DecodeNative(int argc, Value* args) {
@@ -59,7 +61,9 @@ static Value base64DecodeNative(int argc, Value* args) {
         }
     }
     out[outLen] = '\0';
-    return OBJ_VAL(takeString(out, outLen));
+    ObjString* res = copyString(out, outLen);
+    free(out);
+    return OBJ_VAL(res);
 }
 
 static const char b64url_std_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -88,7 +92,9 @@ static Value base64UrlSafeEncodeNative(int argc, Value* args) {
         out[p++] = (rem > 2) ? b64url_std_table[triple & 0x3F] : '=';
     }
     out[p] = '\0';
-    return OBJ_VAL(takeString(out, p));
+    ObjString* res = copyString(out, p);
+    free(out);
+    return OBJ_VAL(res);
 }
 
 static Value base64UrlSafeDecodeNative(int argc, Value* args) {
@@ -121,7 +127,9 @@ static Value base64UrlSafeDecodeNative(int argc, Value* args) {
         }
     }
     out[outLen] = '\0';
-    return OBJ_VAL(takeString(out, outLen));
+    ObjString* res = copyString(out, outLen);
+    free(out);
+    return OBJ_VAL(res);
 }
 
 static Value base64B16EncodeNative(int argc, Value* args) {
@@ -135,7 +143,9 @@ static Value base64B16EncodeNative(int argc, Value* args) {
         snprintf(hex + i * 2, 3, "%02X", (unsigned char)str->chars[i]);
     }
     hex[str->length * 2] = '\0';
-    return OBJ_VAL(takeString(hex, str->length * 2));
+    ObjString* res = copyString(hex, str->length * 2);
+    free(hex);
+    return OBJ_VAL(res);
 }
 
 static Value base64B16DecodeNative(int argc, Value* args) {
@@ -152,7 +162,9 @@ static Value base64B16DecodeNative(int argc, Value* args) {
         out[outLen++] = (char)strtol(byteStr, NULL, 16);
     }
     out[outLen] = '\0';
-    return OBJ_VAL(takeString(out, outLen));
+    ObjString* res = copyString(out, outLen);
+    free(out);
+    return OBJ_VAL(res);
 }
 
 static Value csvReaderNative(int argc, Value* args) {
@@ -307,7 +319,9 @@ static Value zlibDecompressNative(int argCount, Value* args) {
                     out[i] = (char)byteVal;
                 }
                 out[origLen] = '\0';
-                return OBJ_VAL(takeString(out, origLen));
+                ObjString* res = copyString(out, origLen);
+                free(out);
+                return OBJ_VAL(res);
             }
         }
     }

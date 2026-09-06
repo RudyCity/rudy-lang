@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.127.0
+## 🚀 Key Features of Rudy v7.128.0
 
 ### 0. Autonomous In-Memory AI E2E Test Runner & Semantic Codebase AST Embedding Engine (v7.127.0)
 Rudy v7.127.0 introduces autonomous full-stack testing and semantic codebase vector intelligence directly into the ANSI C runtime:

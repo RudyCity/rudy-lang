@@ -141,7 +141,9 @@ static Value simdBase3PackNative(int argCount, Value* args) {
         offset += snprintf(buffer + offset, 5, "%04x", acc);
     }
     buffer[offset] = '\0';
-    return OBJ_VAL(takeString(buffer, offset));
+    ObjString* res = copyString(buffer, offset);
+    free(buffer);
+    return OBJ_VAL(res);
 }
 
 static Value simdBase3UnpackNative(int argCount, Value* args) {

@@ -465,72 +465,6 @@ static bool getSecureRandomBytes(uint8_t* out, size_t count) {
     return true;
 }
 
-static const char b64_std_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-static void base64_std_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
-    size_t o = 0;
-    for (size_t i = 0; i < inLen; i += 3) {
-        if (o + 4 >= outSize) break;
-        uint32_t b = ((uint32_t)in[i]) << 16;
-        if (i + 1 < inLen) b |= ((uint32_t)in[i + 1]) << 8;
-        if (i + 2 < inLen) b |= ((uint32_t)in[i + 2]);
-
-        out[o++] = b64_std_table[(b >> 18) & 0x3F];
-        out[o++] = b64_std_table[(b >> 12) & 0x3F];
-        out[o++] = (i + 1 < inLen) ? b64_std_table[(b >> 6) & 0x3F] : '=';
-        out[o++] = (i + 2 < inLen) ? b64_std_table[b & 0x3F] : '=';
-    }
-    out[o] = '\0';
-}
-
-static int b64_char_value(char c) {
-    if (c >= 'A' && c <= 'Z') return c - 'A';
-    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-    if (c >= '0' && c <= '9') return c - '0' + 52;
-    if (c == '+' || c == '-') return 62;
-    if (c == '/' || c == '_') return 63;
-    return -1;
-}
-
-static size_t base64_decode(const char* in, size_t inLen, uint8_t* out, size_t outSize) {
-    size_t o = 0;
-    uint32_t buf = 0;
-    int bits = 0;
-    for (size_t i = 0; i < inLen; i++) {
-        if (in[i] == '=' || in[i] <= ' ') continue;
-        int val = b64_char_value(in[i]);
-        if (val < 0) continue;
-        buf = (buf << 6) | (uint32_t)val;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            if (o < outSize) out[o++] = (uint8_t)((buf >> bits) & 0xFF);
-        }
-    }
-    return o;
-}
-
-static Value base64B64encodeNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    ObjString* str = AS_STRING(args[0]);
-    size_t outCap = (size_t)(str->length / 3 + 2) * 4 + 1;
-    char* buf = (char*)malloc(outCap);
-    if (!buf) return NONE_VAL;
-    base64_std_encode((const uint8_t*)str->chars, (size_t)str->length, buf, outCap);
-    return OBJ_VAL(takeString(buf, (int)strlen(buf)));
-}
-
-static Value base64B64decodeNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    ObjString* str = AS_STRING(args[0]);
-    size_t outCap = (size_t)str->length + 1;
-    uint8_t* buf = (uint8_t*)malloc(outCap);
-    if (!buf) return NONE_VAL;
-    size_t decodedLen = base64_decode(str->chars, (size_t)str->length, buf, outCap);
-    buf[decodedLen] = '\0';
-    return OBJ_VAL(takeString((char*)buf, (int)decodedLen));
-}
-
 static const char b64url_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 static void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
@@ -547,46 +481,6 @@ static void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t 
         if (i + 2 < inLen) out[o++] = b64url_table[b & 0x3F];
     }
     out[o] = '\0';
-}
-
-static Value base64UrlsafeB64encodeNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    ObjString* str = AS_STRING(args[0]);
-    size_t outCap = (size_t)(str->length / 3 + 2) * 4 + 1;
-    char* buf = (char*)malloc(outCap);
-    if (!buf) return NONE_VAL;
-    base64url_encode((const uint8_t*)str->chars, (size_t)str->length, buf, outCap);
-    return OBJ_VAL(takeString(buf, (int)strlen(buf)));
-}
-
-static Value base64UrlsafeB64decodeNative(int argc, Value* args) {
-    return base64B64decodeNative(argc, args);
-}
-
-static Value base64B16encodeNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    ObjString* str = AS_STRING(args[0]);
-    char* hex = (char*)malloc((size_t)str->length * 2 + 1);
-    if (!hex) return NONE_VAL;
-    for (int i = 0; i < str->length; i++) {
-        snprintf(hex + i * 2, 3, "%02X", (unsigned char)str->chars[i]);
-    }
-    hex[str->length * 2] = '\0';
-    return OBJ_VAL(takeString(hex, str->length * 2));
-}
-
-static Value base64B16decodeNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    ObjString* str = AS_STRING(args[0]);
-    int outLen = str->length / 2;
-    char* out = (char*)malloc(outLen + 1);
-    if (!out) return NONE_VAL;
-    for (int i = 0; i < outLen; i++) {
-        char byteHex[3] = { str->chars[i * 2], str->chars[i * 2 + 1], '\0' };
-        out[i] = (char)strtoul(byteHex, NULL, 16);
-    }
-    out[outLen] = '\0';
-    return OBJ_VAL(takeString(out, outLen));
 }
 
 static int b64url_char_val(char c) {
@@ -647,7 +541,8 @@ static Value cryptoRandomBytesNative(int argCount, Value* args) {
     }
     hex[n * 2] = '\0';
     free(raw);
-    ObjString* res = takeString(hex, n * 2);
+    ObjString* res = copyString(hex, n * 2);
+    free(hex);
     return OBJ_VAL(res);
 }
 
@@ -921,7 +816,9 @@ static Value cryptoPbkdf2HmacNative(int argCount, Value* args) {
     }
     hex[dklen * 2] = '\0';
     free(outKey);
-    return OBJ_VAL(takeString(hex, (int)dklen * 2));
+    ObjString* res = copyString(hex, (int)dklen * 2);
+    free(hex);
+    return OBJ_VAL(res);
 }
 
 static Value cryptoTimingSafeEqualNative(int argCount, Value* args) {
@@ -1048,12 +945,4 @@ void registerBuiltinCrypto(void) {
     defineNativeInTable(&secMod->globals, "choice", secretsChoiceNative, 1);
     defineNativeInTable(&secMod->globals, "randbelow", secretsRandbelowNative, 1);
     defineNativeInTable(&secMod->globals, "compare_digest", secretsCompareDigestNative, 2);
-
-    ObjModule* b64Mod = getOrCreateModule("base64");
-    defineNativeInTable(&b64Mod->globals, "b64encode", base64B64encodeNative, 1);
-    defineNativeInTable(&b64Mod->globals, "b64decode", base64B64decodeNative, 1);
-    defineNativeInTable(&b64Mod->globals, "urlsafe_b64encode", base64UrlsafeB64encodeNative, 1);
-    defineNativeInTable(&b64Mod->globals, "urlsafe_b64decode", base64UrlsafeB64decodeNative, 1);
-    defineNativeInTable(&b64Mod->globals, "b16encode", base64B16encodeNative, 1);
-    defineNativeInTable(&b64Mod->globals, "b16decode", base64B16decodeNative, 1);
 }

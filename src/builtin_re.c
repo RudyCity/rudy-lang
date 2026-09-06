@@ -594,7 +594,9 @@ bool callRegexMatchMethod(Value receiver, const char* methodName, int argCount, 
 
     if (strcmp(methodName, "__str__") == 0 || strcmp(methodName, "__repr__") == 0) {
         char* str = objectToStringAlloc(receiver);
-        *outResult = OBJ_VAL(takeString(str, (int)strlen(str)));
+        ObjString* res = copyString(str, (int)strlen(str));
+        free(str);
+        *outResult = OBJ_VAL(res);
         return true;
     }
 
@@ -853,7 +855,9 @@ static Value reEscapeNative(int argc, Value* args) {
         buf[outLen++] = c;
     }
     buf[outLen] = '\0';
-    return OBJ_VAL(takeString(buf, outLen));
+    ObjString* res = copyString(buf, outLen);
+    free(buf);
+    return OBJ_VAL(res);
 }
 
 void registerBuiltinRe(void) {
