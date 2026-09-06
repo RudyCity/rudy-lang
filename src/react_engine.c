@@ -10,6 +10,8 @@
 #include "rudy/react_engine.h"
 #include "rudy/react_hydration.h"
 #include "rudy/react_server_actions.h"
+#include "rudy/react_reconciler.h"
+#include "rudy/audit_auto_heal.h"
 #include "rudy/ai_fullstack_trainer.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/quickjs_bridge.h"
@@ -605,5 +607,7 @@ void registerBuiltinReact(void) {
 
     registerReactHydration(reactMod);
     registerReactServerActions(reactMod);
+    registerReactReconciler(reactMod);
+    registerAuditAutoHeal(reactMod);
     registerFullstackAiTrainer(reactMod);
 }

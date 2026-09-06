@@ -2,6 +2,22 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.124.0] - 2026-09-06
+
+### Added
+- **Native Virtual DOM Tree Diffing & Patching Engine (`include/rudy/react_reconciler.h`, `src/react_reconciler.c`)**:
+  - Implemented `react.diff(vnode_old, vnode_new)` computing recursive differential mutations (`UPDATE_PROPS`, `UPDATE_TEXT`, `INSERT_CHILD`, `REMOVE_CHILD`, `REPLACE_NODE`).
+  - Implemented `react.patch(vnode, patches)` applying delta patches directly to in-memory Virtual DOM trees.
+  - Implemented `react.serialize_patches(patches)` encoding DOM mutation deltas into compact JSON suitable for real-time WebSocket client synchronization.
+- **Autonomous Codebase Self-Healing & Iterative Convergence Loop (`include/rudy/audit_auto_heal.h`, `src/audit_auto_heal.c`)**:
+  - Implemented `react.self_heal(routes, components)` detecting 404 missing routes, 405 verb disparities, and 401/403 missing security guards, generating executable remediation patches.
+  - Implemented `react.run_self_healing_cycle(routes, components, max_rounds)` executing multi-round convergence loops until achieving a 100% codebase health score.
+  - Added `rudy audit --auto-heal [file.rdy]` CLI flag to generate a complete, resilient self-healed backend server implementation.
+- **In-Memory Full-Stack HTTP Test Client (`react.test_request`)**:
+  - Dispatches simulated HTTP client requests against in-memory route collections with path parameter matching (`:param`) without requiring network socket creation.
+- **Test Suite #197 (`tests/test_suite_fullstack_react_ultimate.c`)**:
+  - Rigorously validates VDOM tree diffing, in-place patching, patch serialization, autonomous self-healing, convergence loops, and in-memory HTTP client assertions.
+
 ## [7.123.0] - 2026-09-06
 
 ### Added

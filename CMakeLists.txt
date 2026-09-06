@@ -246,6 +246,8 @@ set(RUDY_CORE_SOURCES
     src/audit_html_report.c
     src/react_hydration.c
     src/react_server_actions.c
+    src/react_reconciler.c
+    src/audit_auto_heal.c
     src/ai_fullstack_trainer.c
 )
 
@@ -279,6 +281,7 @@ add_executable(rudy_test
     tests/test_suite_fullstack_react_complete.c
     tests/test_suite_fullstack_react_advanced.c
     tests/test_suite_fullstack_react_extreme.c
+    tests/test_suite_fullstack_react_ultimate.c
     tests/test_version_sync.c)
 
 if(WIN32)

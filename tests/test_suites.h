@@ -201,5 +201,6 @@ void testReactEngineAndAiExportSuite(void);
 void testFullstackReactCompleteSuite(void);
 void testFullstackReactAdvancedSuite(void);
 void testFullstackReactExtremeSuite(void);
+void testFullstackReactUltimateSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

@@ -13,6 +13,7 @@
 
 #include "rudy/audit_engine.h"
 #include "rudy/audit_html_report.h"
+#include "rudy/audit_auto_heal.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/table.h"
@@ -434,9 +435,11 @@ int handleAuditCommand(int argc, const char* argv[]) {
     bool fixOutput = false;
     bool applyFix = false;
     bool htmlOutput = false;
+    bool autoHeal = false;
     const char* aiExportFile = NULL;
     const char* fixFilePath = NULL;
     const char* htmlFilePath = "audit_report.html";
+    const char* autoHealFile = NULL;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) {
@@ -449,6 +452,9 @@ int handleAuditCommand(int argc, const char* argv[]) {
             if (i + 1 < argc && argv[i + 1][0] != '-') fixFilePath = argv[++i];
         } else if (strcmp(argv[i], "--apply-fix") == 0) {
             applyFix = true;
+        } else if (strcmp(argv[i], "--auto-heal") == 0) {
+            autoHeal = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') autoHealFile = argv[++i];
         } else if (strcmp(argv[i], "--html") == 0) {
             htmlOutput = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') htmlFilePath = argv[++i];
@@ -461,6 +467,7 @@ int handleAuditCommand(int argc, const char* argv[]) {
             printf("  --export-ai [file.json] Generate fine-tuning dataset for custom AI\n");
             printf("  --fix [file.rdy]        Synthesize runnable backend handler stubs\n");
             printf("  --apply-fix             Directly patch synthesized routes into existing server file\n");
+            printf("  --auto-heal [file.rdy]  Autonomously heal and generate resilient server implementation\n");
             printf("  -h, --help              Show this help message\n");
             return 0;
         } else if (argv[i][0] != '-') {
@@ -507,6 +514,10 @@ int handleAuditCommand(int argc, const char* argv[]) {
     if (htmlOutput) {
         auditGenerateHtmlReport(ctx, targetDir, htmlFilePath);
         printf("[HTML REPORT GENERATED] Interactive report saved to '%s'\n", htmlFilePath);
+    }
+
+    if (autoHeal) {
+        executeAuditAutoHeal(targetDir, autoHealFile ? autoHealFile : "healed_server.rdy");
     }
 
     if (fixOutput || applyFix) {
