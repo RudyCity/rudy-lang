@@ -1,0 +1,70 @@
+﻿import simd
+import torch
+import torch.nn as nn
+import time
+
+print("======================================================================")
+print("             RUDY HARDWARE SIMD & PYTORCH BENCHMARK SUITE             ")
+print("======================================================================")
+print("Hardware AVX2 Available :", simd.avx2_available())
+print("Hardware SIMD Available :", simd.is_available())
+print("----------------------------------------------------------------------")
+
+# 1. 256-Bit AVX2 SIMD FMA Benchmark (1,000,000 elements)
+N = 1000000
+t_a = torch.ones(N)
+t_b = torch.ones(N)
+t_c = torch.ones(N)
+
+t0 = clock()
+res_fma = simd.fma(t_a, t_b, t_c)
+t_fma = clock() - t0
+print(f"[*] SIMD FMA (1M floats, a*b+c) : {t_fma * 1000:.2f} ms ({N / (t_fma * 1e6):.2f} Mops/s)")
+
+# 2. SIMD Vector Reductions & Stats (1,000,000 elements)
+t0 = clock()
+s = simd.sum(t_a)
+t_sum = clock() - t0
+print(f"[*] SIMD Sum (1M floats)        : {t_sum * 1000:.2f} ms")
+
+t0 = clock()
+v = simd.variance(t_a)
+t_var = clock() - t0
+print(f"[*] SIMD Variance (1M floats)   : {t_var * 1000:.2f} ms")
+
+# 3. Tensor In-Place Arithmetic Engine (1,000,000 elements)
+t_bench = torch.zeros(N)
+t0 = clock()
+for i in range(10):
+    t_bench.add_(1.5)
+    t_bench.mul_(2.0)
+    t_bench.sub_(0.5)
+    t_bench.div_(2.0)
+t_inplace = clock() - t0
+print(f"[*] In-Place Ops (10x 4-stage 1M): {t_inplace * 1000:.2f} ms ({40 * N / (t_inplace * 1e6):.2f} Mops/s)")
+
+# 4. PyTorch Autograd Neural Backprop Benchmark (50 epochs MLP)
+model = nn.Sequential([
+    nn.Linear(32, 64),
+    nn.SiLU(),
+    nn.Linear(64, 16),
+    nn.SiLU(),
+    nn.Linear(16, 1)
+])
+
+x = torch.randn(128, 32)
+y = torch.randn(128, 1)
+criterion = nn.MSELoss()
+
+t0 = clock()
+epochs = 50
+for epoch in range(epochs):
+    out = model(x)
+    loss = criterion(out, y)
+    loss.backward()
+t_nn = clock() - t0
+print(f"[*] Autograd MLP Backprop (50 ep): {t_nn * 1000:.2f} ms ({epochs / t_nn:.2f} epochs/s)")
+
+print("======================================================================")
+print("                     SIMD BENCHMARK COMPLETED                         ")
+print("======================================================================")
