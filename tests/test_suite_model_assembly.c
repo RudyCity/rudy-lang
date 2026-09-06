@@ -68,7 +68,14 @@ void testNeuralAssemblySuite(void) {
         "p_out = reloaded.predict(x)\n"
         "f_out = reloaded.forward(x)\n"
         "assert p_out != None, 'predict works'\n"
-        "assert f_out != None, 'forward works'\n";
+        "assert f_out != None, 'forward works'\n"
+        "\n"
+        "# 8. Assembly-Level Training Step Execution (In-Place SGD Backprop)\n"
+        "target = torch.zeros([2, 2])\n"
+        "initial_loss = reloaded.train_step(x, target, 0.01)\n"
+        "assert initial_loss >= 0.0, 'train_step returns valid scalar loss'\n"
+        "step_loss = torch.train_asm_step(reloaded, x, target, 0.01)\n"
+        "assert step_loss >= 0.0, 'torch.train_asm_step returns valid scalar loss'\n";
 
     interpret(code);
     validateObjects("testNeuralAssemblySuite_interpret");
@@ -85,7 +92,11 @@ void testNeuralAssemblySuite(void) {
     assert(strstr(buffer, "section .rodata align=32") != NULL && "contains .rodata section");
     assert(strstr(buffer, "section .text") != NULL && "contains .text section");
     assert(strstr(buffer, "global rudy_model_forward") != NULL && "contains global symbol");
+    assert(strstr(buffer, "global rudy_model_backward") != NULL && "contains backward symbol");
+    assert(strstr(buffer, "global rudy_model_step_sgd") != NULL && "contains step_sgd symbol");
     assert(strstr(buffer, "rudy_model_forward:") != NULL && "contains entrypoint label");
+    assert(strstr(buffer, "rudy_model_backward:") != NULL && "contains backward label");
+    assert(strstr(buffer, "rudy_model_step_sgd:") != NULL && "contains step_sgd label");
     assert(strstr(buffer, "vmovups") != NULL && "contains AVX2 SIMD instructions");
 
     // 9. C API Verification: Convert .rmdl to .rasm

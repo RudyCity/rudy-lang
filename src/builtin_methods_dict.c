@@ -260,6 +260,15 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;
                 }
+                if (strcmp(methodName, "train_step") == 0) {
+                    Value callArgs[4];
+                    callArgs[0] = receiver;
+                    callArgs[1] = (argCount > 0) ? args[0] : NONE_VAL;
+                    callArgs[2] = (argCount > 1) ? args[1] : NONE_VAL;
+                    callArgs[3] = (argCount > 2) ? args[2] : NUMBER_VAL(0.01);
+                    *outResult = torchTrainAsmStepNative(4, callArgs);
+                    return true;
+                }
             }
 
             if (strcmp(typeStr, "KVCache") == 0) {

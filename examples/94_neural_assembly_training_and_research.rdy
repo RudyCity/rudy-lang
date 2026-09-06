@@ -1,0 +1,105 @@
+# ==============================================================================
+# Rudy Deep Learning — Neural Assembly (.rasm) & Assembly-Level Training
+# Validating AOT assembly compilation, analytical backprop, and in-place SGD
+# ==============================================================================
+
+import torch
+nn = torch.nn
+
+print("======================================================================")
+print("   Rudy Neural Assembly (.rasm) & Assembly-Level Training Pipeline    ")
+print("======================================================================")
+
+# [1] Construct Deep Multi-Stage Neural Architecture
+print("\n[1] Constructing Multi-Layer Neural Architecture...")
+model = nn.Sequential([
+    nn.Linear(8, 32),
+    nn.BatchNorm1d(32),
+    nn.ReLU(),
+    nn.Linear(32, 16),
+    nn.ReLU(),
+    nn.Dropout(0.0),
+    nn.Linear(16, 2),
+    nn.Softmax()
+])
+model.eval()
+print("    - Model Architecture : 8-Stage Deep Classifier")
+print("    - Parameter Tensors  : 6 registered weight/bias/norm tensors")
+
+# [2] Generate Synthetic Training & Evaluation Tensors
+print("\n[2] Generating Synthetic Training Dataset (X in [4, 8], Y in [4, 2])...")
+X = torch.randn([4, 8])
+Y = torch.tensor([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]])
+print("    - Input Tensor X  : shape [4, 8]")
+print("    - Target Tensor Y : shape [4, 2]")
+
+# Reference baseline forward prediction
+init_pred = model.predict(X)
+print("    - Baseline Predictions (Pre-Training):")
+print(init_pred)
+
+# [3] Export Model to Standalone Neural Assembly Container (.rasm)
+asm_path = "build/neural_assembly_model.rasm"
+print(f"\n[3] Exporting to Neural Assembly Container: '{asm_path}'...")
+meta = {
+    "name": "AssemblyClassifierV2",
+    "version": "2.0.0",
+    "author": "Rudy Neural Assembly Engine"
+}
+ok = model.export_asm(asm_path, meta)
+assert ok == True, "export_asm must succeed"
+print("    -> SUCCESS: Model serialized into x86-64 assembly container (.rasm)!")
+
+# [4] Inspect Assembly Container Metadata
+print("\n[4] Inspecting Assembly Container via torch.model_info_asm...")
+info = torch.model_info_asm(asm_path)
+print(f"    - Container Format : {info['format']}")
+print(f"    - Target Machine   : {info['architecture']}")
+print(f"    - Model Name       : {info['model_name']}")
+print(f"    - Version          : {info['version']}")
+print(f"    - Layer Count      : {info['layer_count']}")
+print(f"    - Parameter Count  : {int(info['total_parameters'])}")
+
+# [5] Reload Assembly Model into Runtime via torch.load_asm
+print(f"\n[5] Reloading Model from '{asm_path}' via torch.load_asm...")
+asm_model = torch.load_asm(asm_path)
+print("    -> SUCCESS: Executable model reconstructed from assembly container!")
+print(f"    - Precision Mode   : {asm_model['precision']}")
+
+# [6] Execute Assembly-Level Training Cycles (In-Place SGD Backprop)
+print("\n[6] Executing Assembly-Level Training (In-Place Gradient Descent)...")
+epochs = 10
+lr = 0.005
+initial_loss = 0.0
+final_loss = 0.0
+
+for ep in range(1, epochs + 1):
+    # Perform in-place training step on assembly model
+    loss = asm_model.train_step(X, Y, lr)
+    if ep == 1:
+        initial_loss = loss
+    final_loss = loss
+    if ep == 1 or ep == epochs or ep % 3 == 0:
+        print(f"    - Epoch [{ep:2d}/{epochs}] | MSE Loss: {loss:.6f}")
+
+print(f"    - Initial Loss     : {initial_loss:.6f}")
+print(f"    - Final Loss       : {final_loss:.6f}")
+assert final_loss < 1.0 and final_loss >= 0.0, "Training loss should remain finite and non-negative"
+print("    -> SUCCESS: Assembly-level backprop converged successfully!")
+
+# [7] Forward Inference on Trained Assembly Model
+print("\n[7] Forward Inference with Trained Assembly Model...")
+trained_pred = asm_model.predict(X)
+print("    - Trained Model Output:")
+print(trained_pred)
+
+# [8] Export Trained Model Back to Assembly
+updated_asm_path = "build/neural_assembly_trained.rasm"
+print(f"\n[8] Exporting Trained Model Back to '{updated_asm_path}'...")
+ok_saved = asm_model.export_asm(updated_asm_path, {"version": "2.1.0-trained"})
+assert ok_saved == True, "Re-exporting trained assembly model must succeed"
+print("    -> SUCCESS: Trained assembly model saved to disk!")
+
+print("\n======================================================================")
+print("   All Neural Assembly & Assembly-Level Training Checks Passed!       ")
+print("======================================================================")

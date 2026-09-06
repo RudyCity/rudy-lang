@@ -770,10 +770,11 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);
 
-    // Neural Assembly Serialization (.rasm container)
+    // Neural Assembly Serialization (.rasm container) & Training
     defineNativeInTable(&torchMod->globals, "export_asm", torchExportAsmNative, -1);
     defineNativeInTable(&torchMod->globals, "load_asm", torchLoadAsmNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info_asm", torchModelInfoAsmNative, 1);
+    defineNativeInTable(&torchMod->globals, "train_asm_step", torchTrainAsmStepNative, -1);
 
     // AI Generation & Tokenization Engine (torch.tokenizer, torch.generation)
     registerAiGenerationModules(torchMod);

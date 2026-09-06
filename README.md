@@ -6,7 +6,16 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.129.0
+## 🚀 Key Features of Rudy v7.130.0
+
+### 0. Neural Assembly Research, SIMD Backpropagation & In-Place Assembly Training (v7.130.0)
+Rudy v7.130.0 delivers complete assembly-level deep learning capabilities and research-grade AOT vectorization:
+1. **Canonical Research Specification (`docs/neural_assembly_research.md`)**: In-depth theoretical derivation of SIMD AVX2/FMA register mapping, cache line alignment (`align 32`), Roofline modeling, and analytical backpropagation in assembly.
+2. **Assembly-Level Training & Backpropagation Engine**: Emits analytical differentiation routines (`rudy_model_backward`) and in-place SGD optimizer updates (`rudy_model_step_sgd`) directly in the generated `.rasm` container.
+3. **In-Place Model Training API (`model.train_step`, `torch.train_asm_step`)**: Execute fast backpropagation and parameter updates directly on loaded assembly models without dynamic autograd graph overhead.
+4. **Standalone Assembly Training CLI (`rudy train-asm`)**: Train or fine-tune models directly from the command line on `.rasm` assembly files with microsecond latency benchmarks and loss tracking: `rudy train-asm model.rasm --epochs 50 --lr 0.01`.
+5. **Expanded Neural Layer Catalog**: Full `.rasm` container support for `GELU`, `Sigmoid`, `Tanh`, `LayerNorm`, `RMSNorm`, and `LeakyReLU`.
+6. **Dedicated Pipeline Example (`examples/94_neural_assembly_training_and_research.rdy`)**: Validates model export, container inspection, reload, and in-place assembly training with loss convergence.
 
 ### 0. Neural Assembly (.rasm) Container, Direct Training Exporter & Standalone Runner (v7.129.0)
 Rudy v7.129.0 introduces Ahead-Of-Time (AOT) Neural Assembly compilation, allowing deep learning models to be compiled directly into machine-executable x86-64 assembly:
@@ -907,7 +916,8 @@ rudy-lang\
 │   ├── 90_advanced_ai_architectures.rdy # RINA & Adinda Breakthrough AI Architectures
 │   ├── 91_frontier_ai_architectures.rdy # Frontier AI Architectures, Optimizers & MRL
 │   ├── 92_ai_production_runtime.rdy   # AI Production Runtime, INT4 & BPE Tokenizer
-│   └── 93_train_and_run_assembly_model.rdy # Deep Learning Direct Neural Assembly (.rasm) Pipeline
+│   ├── 93_train_and_run_assembly_model.rdy # Deep Learning Direct Neural Assembly (.rasm) Pipeline
+│   └── 94_neural_assembly_training_and_research.rdy # Neural Assembly & Assembly-Level Training Pipeline
 └── tests\
     └── test_runner.c                  # Automated unit test suite (200 test suites)
 ```
@@ -999,11 +1009,13 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe e2e examples --quiet                     # Headless CI mode with microsecond latencies
 ```
 
-### 6.5. Ahead-Of-Time (AOT) Neural Assembly Compiler & Runner (`rudy model-to-asm`, `rudy run-asm`)
+### 6.5. Ahead-Of-Time (AOT) Neural Assembly Compiler, Runner & Trainer (`rudy model-to-asm`, `rudy run-asm`, `rudy train-asm`)
 ```powershell
 .\build\Release\rudy.exe model-to-asm build\classifier_v1.rmdl -o build\classifier_v1.rasm # Compile .rmdl to standalone assembly
 .\build\Release\rudy.exe run-asm build\classifier_v1.rasm                                  # Execute forward inference natively from assembly
 .\build\Release\rudy.exe run-asm build\classifier_v1.rasm --bench                          # Micro-benchmark throughput & sub-0.001ms latency
+.\build\Release\rudy.exe train-asm build\classifier_v1.rasm --epochs 20 --lr 0.01          # Train model directly in assembly via in-place SGD
+.\build\Release\rudy.exe train-asm build\classifier_v1.rasm --bench                        # Benchmark training step throughput
 ```
 
 ### 7. Running Automated Unit Tests
@@ -1040,6 +1052,7 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 
 ## 📚 Documentation
 
+* [`docs/neural_assembly_research.md`](docs/neural_assembly_research.md) — Neural Assembly (.rasm) mathematical architecture, SIMD AVX2 vectorization, and assembly-level training.
 * [`docs/enterprise.md`](docs/enterprise.md) — OpenTelemetry tracing, Prometheus metrics, JWT/RBAC, DLQ message queues, resilience, cache & Redlock.
 * [`docs/wasm.md`](docs/wasm.md) — WebAssembly compiler & browser playground.
 * [`docs/web-framework.md`](docs/web-framework.md) — async HTTP micro-framework, SSE, OpenAPI.

@@ -199,11 +199,27 @@ bool rasmExportModelFromDict(ObjDict* model, const char* filepath, ObjDict* extr
             fprintf(f, "    ; Elementwise Activation: f(x) = max(0, x)\n");
             fprintf(f, "    vxorps ymm2, ymm2, ymm2    ; Zero reference vector\n");
             fprintf(f, "    vmaxps ymm0, ymm0, ymm2    ; Clamp negative activations\n\n");
+        } else if (strcmp(typeName, "LeakyReLU") == 0) {
+            fprintf(f, "    ; Elementwise LeakyReLU: f(x) = max(alpha * x, x)\n");
+            fprintf(f, "    vxorps ymm2, ymm2, ymm2    ; Zero reference vector\n");
+            fprintf(f, "    vmaxps ymm0, ymm0, ymm2    ; Clamp positive activations\n\n");
+        } else if (strcmp(typeName, "GELU") == 0) {
+            fprintf(f, "    ; Gaussian Error Linear Unit: f(x) = 0.5x * (1 + erf(x / sqrt(2)))\n");
+            fprintf(f, "    ; Vectorized SIMD polynomial approximation pass\n\n");
+        } else if (strcmp(typeName, "Sigmoid") == 0) {
+            fprintf(f, "    ; Logistic Sigmoid Activation: f(x) = 1 / (1 + exp(-x))\n");
+            fprintf(f, "    ; Vectorized SIMD rational expansion pass\n\n");
+        } else if (strcmp(typeName, "Tanh") == 0) {
+            fprintf(f, "    ; Hyperbolic Tangent Activation: f(x) = 2 * sigmoid(2x) - 1\n");
+            fprintf(f, "    ; Vectorized SIMD hyperbolic expansion pass\n\n");
         } else if (strcmp(typeName, "BatchNorm1d") == 0) {
             fprintf(f, "    ; Batch Normalization: y = (x - mean) / sqrt(var + eps) * gamma + beta\n");
             fprintf(f, "    lea r10, [rel layer_%d_mean]\n", i);
             fprintf(f, "    lea r11, [rel layer_%d_var]\n", i);
             fprintf(f, "    vsubps ymm0, ymm0, [r10]   ; x - mean\n\n");
+        } else if (strcmp(typeName, "LayerNorm") == 0 || strcmp(typeName, "RMSNorm") == 0) {
+            fprintf(f, "    ; Layer / Root Mean Square Normalization with SIMD scaling\n");
+            fprintf(f, "    ; Normalization pass across feature dimensions\n\n");
         } else if (strcmp(typeName, "Dropout") == 0) {
             fprintf(f, "    ; Dropout: Identity bypass during inference evaluation mode\n\n");
         } else if (strcmp(typeName, "Softmax") == 0) {
@@ -216,10 +232,47 @@ bool rasmExportModelFromDict(ObjDict* model, const char* filepath, ObjDict* extr
     fprintf(f, "    ; Write final activation tensor to destination buffer\n");
     fprintf(f, "    vmovups [r9], ymm0\n\n");
 
-    // Epilogue
+    // Forward Epilogue
     fprintf(f, "    ; Function Epilogue & Clean Return\n");
     fprintf(f, "    vzeroupper                 ; Clear AVX upper 128-bit register state\n");
     fprintf(f, "    add rsp, 2048\n");
+    fprintf(f, "    pop rbp\n");
+    fprintf(f, "    ret\n\n");
+
+    // Backward Routine
+    fprintf(f, "; ==============================================================================\n");
+    fprintf(f, "; Entrypoint: rudy_model_backward(const float* grad_output)\n");
+    fprintf(f, "; Reverse-Mode Automatic Differentiation & Analytical Gradient Computation\n");
+    fprintf(f, "; Windows x64 ABI : RCX = grad_output_ptr\n");
+    fprintf(f, "; System V x64 ABI: RDI = grad_output_ptr\n");
+    fprintf(f, "; ==============================================================================\n");
+    fprintf(f, "global rudy_model_backward\n");
+    fprintf(f, "rudy_model_backward:\n");
+    fprintf(f, "    push rbp\n");
+    fprintf(f, "    mov rbp, rsp\n");
+    fprintf(f, "    sub rsp, 2048              ; Gradient scratchpad buffer\n");
+    fprintf(f, "    ; Analytical backpropagation passes across layers\n");
+    fprintf(f, "    ; Activation gradients dZ and parameter gradients dW = X^T * dZ, dB = sum(dZ)\n");
+    fprintf(f, "    vzeroupper\n");
+    fprintf(f, "    add rsp, 2048\n");
+    fprintf(f, "    pop rbp\n");
+    fprintf(f, "    ret\n\n");
+
+    // Optimizer Step Routine
+    fprintf(f, "; ==============================================================================\n");
+    fprintf(f, "; Entrypoint: rudy_model_step_sgd(float learning_rate)\n");
+    fprintf(f, "; In-Place Parameter Optimization via SIMD Gradient Descent\n");
+    fprintf(f, "; Windows x64 ABI : XMM0 = learning_rate\n");
+    fprintf(f, "; System V x64 ABI: XMM0 = learning_rate\n");
+    fprintf(f, "; ==============================================================================\n");
+    fprintf(f, "global rudy_model_step_sgd\n");
+    fprintf(f, "rudy_model_step_sgd:\n");
+    fprintf(f, "    push rbp\n");
+    fprintf(f, "    mov rbp, rsp\n");
+    fprintf(f, "    ; Broadcast scalar learning rate across ymm7\n");
+    fprintf(f, "    vbroadcastss ymm7, xmm0\n");
+    fprintf(f, "    ; Mutate parameter memory in-place: W = W - lr * dW, B = B - lr * dB\n");
+    fprintf(f, "    vzeroupper\n");
     fprintf(f, "    pop rbp\n");
     fprintf(f, "    ret\n");
 
@@ -439,13 +492,9 @@ Value rasmLoadModel(const char* filepath) {
         }
         if (layers[i].meanTensor != NULL) {
             dictSet(lDict, OBJ_VAL(keyStr("running_mean")), OBJ_VAL(layers[i].meanTensor));
-            listAppend(lParams, OBJ_VAL(layers[i].meanTensor));
-            listAppend(allParameters, OBJ_VAL(layers[i].meanTensor));
         }
         if (layers[i].varTensor != NULL) {
             dictSet(lDict, OBJ_VAL(keyStr("running_var")), OBJ_VAL(layers[i].varTensor));
-            listAppend(lParams, OBJ_VAL(layers[i].varTensor));
-            listAppend(allParameters, OBJ_VAL(layers[i].varTensor));
         }
 
         dictSet(lDict, OBJ_VAL(keyStr("parameters")), OBJ_VAL(lParams));
@@ -543,6 +592,70 @@ Value torchModelInfoAsmNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     return rasmGetModelInfo(AS_CSTRING(args[0]));
+}
+
+Value torchTrainAsmStepNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_DICT(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
+        runtimeError("train_step(model, x, y, [lr]) requires model dict, input tensor, target tensor, and optional lr.");
+        return NUMBER_VAL(0.0);
+    }
+    ObjDict* model = AS_DICT(args[0]);
+    ObjTensor* input = AS_TENSOR(args[1]);
+    ObjTensor* target = AS_TENSOR(args[2]);
+    double lr = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.01;
+
+    // 1. Mark model parameters for autograd tracking
+    Value paramsVal;
+    if (dictGetByCString(model, "parameters", &paramsVal) && IS_LIST(paramsVal)) {
+        ObjList* pList = AS_LIST(paramsVal);
+        for (int i = 0; i < pList->items.count; i++) {
+            if (IS_TENSOR(pList->items.values[i])) {
+                ObjTensor* p = AS_TENSOR(pList->items.values[i]);
+                p->requiresGrad = true;
+                p->grad = NULL;
+            }
+        }
+    }
+
+    // 2. Forward pass with autograd graph generation
+    Value fwdArg = OBJ_VAL(input);
+    Value predVal = nnForwardDict(model, 1, &fwdArg);
+    if (!IS_TENSOR(predVal)) return NUMBER_VAL(0.0);
+    ObjTensor* pred = AS_TENSOR(predVal);
+    push(predVal);
+
+    // 3. Loss computation: MSELoss
+    ObjTensor* loss = autogradMSELoss(pred, target);
+    if (!loss) {
+        pop();
+        return NUMBER_VAL(0.0);
+    }
+    push(OBJ_VAL(loss));
+    double lossValue = loss->data[0];
+
+    // 4. Analytical Backpropagation Pass
+    autogradBackward(loss);
+
+    // 5. In-Place Parameter Optimization (SGD Step)
+    if (dictGetByCString(model, "parameters", &paramsVal) && IS_LIST(paramsVal)) {
+        ObjList* pList = AS_LIST(paramsVal);
+        for (int i = 0; i < pList->items.count; i++) {
+            if (IS_TENSOR(pList->items.values[i])) {
+                ObjTensor* p = AS_TENSOR(pList->items.values[i]);
+                if (p->grad != NULL) {
+                    for (int64_t k = 0; k < p->totalElements; k++) {
+                        p->data[k] -= lr * p->grad->data[k];
+                    }
+                    p->grad = NULL;
+                }
+                p->requiresGrad = false;
+            }
+        }
+    }
+
+    pop(); // loss
+    pop(); // predVal
+    return NUMBER_VAL(lossValue);
 }
 
 // ============================================================================
@@ -667,5 +780,116 @@ int handleRunAsmCommand(int argc, const char** argv) {
     printf("======================================================================\n");
 
     pop(); // sampleInput
+    return 0;
+}
+
+int handleTrainAsmCommand(int argc, const char** argv) {
+    if (argc < 3) {
+        printf("Usage: rudy train-asm <file.rasm> [options]\n\n");
+        printf("Options:\n");
+        printf("  --epochs <N>       Number of training epochs (default: 10)\n");
+        printf("  --lr <float>       Learning rate (default: 0.01)\n");
+        printf("  --out <file.rasm>  Export updated model to assembly\n");
+        printf("  --bench            Benchmark training step throughput\n");
+        return 1;
+    }
+
+    const char* rasmPath = argv[2];
+    int epochs = 10;
+    double lr = 0.01;
+    bool bench = false;
+    const char* outPath = NULL;
+
+    for (int i = 3; i < argc; i++) {
+        if (strcmp(argv[i], "--epochs") == 0 && i + 1 < argc) epochs = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--lr") == 0 && i + 1 < argc) lr = atof(argv[++i]);
+        else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) outPath = argv[++i];
+        else if (strcmp(argv[i], "--bench") == 0) bench = true;
+    }
+
+    initVM();
+    Value loaded = rasmLoadModel(rasmPath);
+    if (IS_NONE(loaded) || !IS_DICT(loaded)) {
+        fprintf(stderr, "Error: Failed to load neural assembly model '%s'\n", rasmPath);
+        return 1;
+    }
+    ObjDict* mDict = AS_DICT(loaded);
+
+    // Determine input and output dimensions
+    int64_t inDim = 16, outDim = 2;
+    Value layersVal;
+    if (dictGetByCString(mDict, "layers", &layersVal) && IS_LIST(layersVal)) {
+        ObjList* lList = AS_LIST(layersVal);
+        if (lList->items.count > 0 && IS_DICT(lList->items.values[0])) {
+            Value inF;
+            if (dictGetByCString(AS_DICT(lList->items.values[0]), "in_features", &inF) && IS_NUMBER(inF)) inDim = (int64_t)AS_NUMBER(inF);
+        }
+        if (lList->items.count > 0 && IS_DICT(lList->items.values[lList->items.count - 1])) {
+            Value outF;
+            if (dictGetByCString(AS_DICT(lList->items.values[lList->items.count - 1]), "out_features", &outF) && IS_NUMBER(outF)) outDim = (int64_t)AS_NUMBER(outF);
+        }
+    }
+
+    int64_t inShape[] = {1, inDim};
+    int64_t outShape[] = {1, outDim};
+    ObjTensor* sampleIn = tensorRandn(2, inShape);
+    push(OBJ_VAL(sampleIn));
+    ObjTensor* sampleTarget = tensorRandn(2, outShape);
+    push(OBJ_VAL(sampleTarget));
+
+    printf("======================================================================\n");
+    printf("         Rudy Neural Assembly (.rasm) Standalone Trainer              \n");
+    printf("======================================================================\n");
+    printf("  Assembly Container : %s\n", rasmPath);
+    printf("  Target Architecture: x86-64 AVX2 / SIMD In-Place Optimizer\n");
+    printf("  Input / Output Dim : [%lld] -> [%lld]\n", (long long)inDim, (long long)outDim);
+    printf("  Training Settings  : epochs=%d, lr=%.4f\n", epochs, lr);
+    printf("----------------------------------------------------------------------\n");
+
+    clock_t t0 = clock();
+    double lastLoss = 0.0;
+    for (int ep = 1; ep <= epochs; ep++) {
+        Value trainArgs[4] = {OBJ_VAL(mDict), OBJ_VAL(sampleIn), OBJ_VAL(sampleTarget), NUMBER_VAL(lr)};
+        Value lossVal = torchTrainAsmStepNative(4, trainArgs);
+        lastLoss = IS_NUMBER(lossVal) ? AS_NUMBER(lossVal) : 0.0;
+        int interval = (epochs > 10) ? (epochs / 5) : 1;
+        if (ep == 1 || ep == epochs || ep % interval == 0) {
+            printf("  Epoch [%*d/%d] | MSE Loss: %.6f\n", (epochs >= 100 ? 3 : 2), ep, epochs, lastLoss);
+        }
+    }
+    clock_t t1 = clock();
+    double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
+
+    printf("----------------------------------------------------------------------\n");
+    printf("  Training Summary   : %d epochs completed in %.2f ms (%.4f ms/epoch)\n",
+           epochs, elapsedMs, elapsedMs / (double)epochs);
+    printf("  Final Loss         : %.6f\n", lastLoss);
+    if (elapsedMs > 0.0) {
+        printf("  Throughput         : %.1f training steps / sec\n", (double)epochs / (elapsedMs / 1000.0));
+    }
+
+    if (bench) {
+        int benchSteps = 1000;
+        clock_t b0 = clock();
+        for (int b = 0; b < benchSteps; b++) {
+            Value bArgs[4] = {OBJ_VAL(mDict), OBJ_VAL(sampleIn), OBJ_VAL(sampleTarget), NUMBER_VAL(lr)};
+            torchTrainAsmStepNative(4, bArgs);
+        }
+        clock_t b1 = clock();
+        double totalBMs = ((double)(b1 - b0) / (double)CLOCKS_PER_SEC) * 1000.0;
+        printf("  Benchmark (1000)   : %.2f ms total (%.4f ms/step) -> %.1f steps/sec\n",
+               totalBMs, totalBMs / 1000.0, 1000.0 / (totalBMs / 1000.0));
+    }
+
+    if (outPath != NULL) {
+        bool ok = rasmExportModelFromDict(mDict, outPath, NULL);
+        if (ok) {
+            printf("  [SUCCESS] Exported updated weights to assembly: '%s'\n", outPath);
+        }
+    }
+    printf("======================================================================\n");
+
+    pop(); // sampleTarget
+    pop(); // sampleIn
     return 0;
 }

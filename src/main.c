@@ -827,6 +827,12 @@ int main(int argc, const char* argv[]) {
         return r;
     }
 
+    if (argc >= 2 && (strcmp(argv[1], "train-asm") == 0 || strcmp(argv[1], "train-rasm") == 0)) {
+        int r = handleTrainAsmCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
     if (argc >= 2 && strcmp(argv[1], "serve") == 0) {
         int r = handleServeCommand(argc - 2, (const char**)(argv + 2));
         freeVM();

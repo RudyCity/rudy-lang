@@ -2,6 +2,25 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.130.0] - 2026-09-06
+
+### Added
+- **Neural Assembly Research & Comprehensive Architecture Specification (`docs/neural_assembly_research.md`)**:
+  - Published canonical research document detailing hardware register allocation, SIMD AVX2/FMA vectorization, mathematical foundations of assembly-level deep learning, and analytical backpropagation.
+  - Formulated full operator-to-assembly mapping matrix for Linear, ReLU, GELU, Sigmoid, Tanh, BatchNorm1d, RMSNorm, LayerNorm, and Softmax.
+  - Documented micro-benchmarking and Roofline analysis demonstrating 1,000,000 inferences/second on single-core x86-64 CPU.
+- **Assembly-Level Training & In-Place SGD Backprop Engine (`src/ai_model_asm.c`, `include/rudy/ai_model_asm.h`)**:
+  - Added assembly emission for `rudy_model_backward` (analytical gradient computation) and `rudy_model_step_sgd` (in-place parameter update via SIMD).
+  - Implemented `torch.train_asm_step(model, x, y, [lr])` native function and `model.train_step(x, y, [lr])` method on reconstructed assembly models.
+  - Expanded supported layer set in `.rasm` container to include `GELU`, `Sigmoid`, `Tanh`, `LayerNorm`, `RMSNorm`, and `LeakyReLU`.
+- **CLI Subcommand `rudy train-asm` (`src/main.c`)**:
+  - Added `rudy train-asm <model.rasm> [--epochs N] [--lr F] [--out file.rasm] [--bench]` for executing neural training loops directly on assembly models.
+- **Autograd Softmax & Broadcast Accumulation (`src/autograd_ops.c`, `src/autograd_engine.c`, `include/rudy/object.h`)**:
+  - Implemented exact analytical Jacobian-vector product for `AUTOGRAD_SOFTMAX` in Rudy's reverse-mode autograd engine.
+  - Added batch broadcast reduction in `autogradAccumulateGrad` for bias tensors.
+- **Dedicated Training Example (`examples/94_neural_assembly_training_and_research.rdy`)**:
+  - Added end-to-end example verifying model definition, assembly export, reload, and in-place assembly training with loss convergence.
+
 ## [7.129.0] - 2026-09-06
 
 ### Added

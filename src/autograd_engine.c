@@ -25,11 +25,22 @@ void autogradZeroGrad(ObjTensor* tensor) {
 }
 
 void autogradAccumulateGrad(ObjTensor* target, const double* gradData, int64_t count) {
-    if (target == NULL || !target->requiresGrad) return;
+    if (target == NULL || !target->requiresGrad || gradData == NULL) return;
     ensureGrad(target);
-    int64_t n = target->totalElements < count ? target->totalElements : count;
-    for (int64_t i = 0; i < n; i++) {
-        target->grad->data[i] += gradData[i];
+    if (target->totalElements == count) {
+        for (int64_t i = 0; i < count; i++) {
+            target->grad->data[i] += gradData[i];
+        }
+    } else if (target->totalElements > 0 && count % target->totalElements == 0) {
+        int64_t T = target->totalElements;
+        for (int64_t i = 0; i < count; i++) {
+            target->grad->data[i % T] += gradData[i];
+        }
+    } else {
+        int64_t n = target->totalElements < count ? target->totalElements : count;
+        for (int64_t i = 0; i < n; i++) {
+            target->grad->data[i] += gradData[i];
+        }
     }
 }
 
@@ -252,6 +263,35 @@ void autogradBackward(ObjTensor* root) {
                     for (int64_t k = 0; k < count; k++) {
                         double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
                         pred->grad->data[k] += factor * (pred->data[k] - t);
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_SOFTMAX: {
+                if (node->prev1 && node->prev1->requiresGrad) {
+                    ensureGrad(node->prev1);
+                    if (node->ndim == 2) {
+                        int64_t rows = node->shape[0];
+                        int64_t cols = node->shape[1];
+                        for (int64_t r = 0; r < rows; r++) {
+                            double dot = 0.0;
+                            for (int64_t c = 0; c < cols; c++) {
+                                int64_t idx = r * cols + c;
+                                dot += node->grad->data[idx] * node->data[idx];
+                            }
+                            for (int64_t c = 0; c < cols; c++) {
+                                int64_t idx = r * cols + c;
+                                node->prev1->grad->data[idx] += node->data[idx] * (node->grad->data[idx] - dot);
+                            }
+                        }
+                    } else {
+                        double dot = 0.0;
+                        for (int64_t k = 0; k < node->totalElements; k++) {
+                            dot += node->grad->data[k] * node->data[k];
+                        }
+                        for (int64_t k = 0; k < node->totalElements; k++) {
+                            node->prev1->grad->data[k] += node->data[k] * (node->grad->data[k] - dot);
+                        }
                     }
                 }
                 break;

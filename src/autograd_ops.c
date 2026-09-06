@@ -208,7 +208,7 @@ ObjTensor* autogradSoftmax(ObjTensor* a, int dim) {
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
-        out->op = AUTOGRAD_NONE;
+        out->op = AUTOGRAD_SOFTMAX;
         out->prev1 = a;
     }
     return out;

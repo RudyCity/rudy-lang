@@ -11,13 +11,15 @@ bool rasmExportModelFromRmdl(const char* rmdlPath, const char* rasmPath, ObjDict
 Value rasmLoadModel(const char* filepath);
 Value rasmGetModelInfo(const char* filepath);
 
-// Native bindings for Rudy language (torch.export_asm, torch.load_asm, torch.model_info_asm)
+// Native bindings for Rudy language (torch.export_asm, torch.load_asm, torch.model_info_asm, torch.train_asm_step)
 Value torchExportAsmNative(int argCount, Value* args);
 Value torchLoadAsmNative(int argCount, Value* args);
 Value torchModelInfoAsmNative(int argCount, Value* args);
+Value torchTrainAsmStepNative(int argCount, Value* args);
 
 // CLI handlers
 int handleModelToAsmCommand(int argc, const char** argv);
 int handleRunAsmCommand(int argc, const char** argv);
+int handleTrainAsmCommand(int argc, const char** argv);
 
 #endif // RUDY_AI_MODEL_ASM_H
