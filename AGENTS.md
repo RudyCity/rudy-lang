@@ -15,13 +15,13 @@ agent system when to route to it.
 |---|---|
 | `rudy-syntax-fundamentals` | Core syntax, types, control flow, OOP, comprehensions, match/case, lambdas, decorators, with-statements, multi-assignment. |
 | `rudy-concurrency` | `asyncio` coroutines, lock-free isolated `actor` model, OS-level `threading`, sockets, HTTP. |
-| `rudy-perf-engineering` | JIT, GPU, tensor, super-instructions, generational GC, `--profile` output. |
+| `rudy-perf-engineering` | JIT, GPU, 256-bit AVX2 hardware SIMD vectorization (`simd`), polymorphic tensor/list kernels, super-instructions, generational GC, `--profile` output. |
 | `rudy-stdlib` | Module-by-module API for math, json, os, sys, time, random, hashlib, sqlite3, re, base64, csv, socket, http, plus built-in functions. |
 | `rudy-tooling` | `rudy run` / `build` / `transpile` / `format` / `pkg` / `rdb --debug` / `--profile` / REPL / project layout / CMake. |
 | `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
 | `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
 | `rudy-edge` | Cloudflare Workers, Serverless Edge computing, KV, D1, R2, Vectorize, Workers AI, Queues, Cron, CDN Cache, Geolocation, Streaming SSE, Durable Objects, Hyperdrive, Analytics, Service Bindings, and Browser Rendering. |
-| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), autonomous in-memory E2E testing (`e2e`), and Neural Assembly (`.rasm`) AOT compilation & assembly-level training. |
+| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd with hardware SIMD acceleration, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), autonomous in-memory E2E testing (`e2e`), and Neural Assembly (`.rasm`) AOT compilation & assembly-level training. |
 
 All nine skills live under `.agents/skills/<name>/SKILL.md`. They
 are validated against `examples/*.rdy` so any code block in a

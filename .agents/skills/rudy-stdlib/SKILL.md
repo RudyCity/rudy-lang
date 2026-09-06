@@ -808,13 +808,22 @@ Vectorized CPU math kernels, neural activations, attention, and quantization (v7
 
 Function | Description
 ---|---
-`simd.add(a, b)` / `simd.mul(a, b)` | Vectorized element-wise add / mul on lists
+`simd.is_available()` | Probe if SIMD vector subsystem is available
+`simd.avx2_available()` | Probe if host CPU supports AVX2 256-bit hardware acceleration
+`simd.add(a, b)` / `simd.sub(a, b)` | Polymorphic element-wise add / sub on tensors or lists
+`simd.mul(a, b)` / `simd.div(a, b)` | Polymorphic element-wise mul / div on tensors or lists
+`simd.scale(a, scalar)` | Polymorphic scaling by scalar multiplier
 `simd.dot(a, b)` | Vectorized dot product $\sum a_i b_i$
 `simd.norm(a)` | L2 Euclidean vector norm
-`simd.matmul_2d(A, B)` | SIMD accelerated 2D matrix multiplication ($M \times K \times N$)
+`simd.cosine_similarity(a, b)` | Normalized cosine similarity metric
+`simd.topk(a, k)` | Top-k maximum values and indices dict
+`simd.argmax(a)` / `simd.argmin(a)` | Index of maximum / minimum value
+`simd.matmul(A, B)` / `simd.matmul_2d(A, B)` | SIMD accelerated 2D matrix multiplication ($M \times K \times N$)
+`simd.transpose(A)` | SIMD accelerated 2D matrix transposition
 `simd.rms_norm(x, [eps])` | Root Mean Square Normalization
 `simd.layer_norm(x, [eps])` | Layer Normalization
 `simd.gelu(x)` / `simd.silu(x)` | Gaussian Error & Sigmoid Linear Unit activations
+`simd.relu(x)` / `simd.sigmoid(x)` | Rectified Linear & Sigmoid activations
 `simd.rope(x, pos, dim, [theta])` | Rotary Position Embedding
 `simd.flash_attention(q, k, v, [scale])` | Memory-efficient single-pass flash attention
 `simd.quantize_any_bit(x, bits)` | Symmetric $N$-bit quantization ($1 \le bits \le 8$)

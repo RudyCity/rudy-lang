@@ -683,8 +683,10 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
   import jwt
   import crypto
 
-  # SIMD 8-lane parallel vector addition
+  # Hardware capability check & 256-bit SIMD vector addition
+  print("AVX2 Available:", simd.avx2_available())
   sum_vec = simd.add([1, 2, 3, 4], [10, 20, 30, 40])
+  cos_sim = simd.cosine_similarity([1.0, 2.0], [3.0, 4.0])
 
   # JWT Token encode & decode
   token = jwt.encode({"sub": "admin"}, "secret_key")
@@ -930,7 +932,8 @@ rudy-lang\
 │   ├── 91_frontier_ai_architectures.rdy # Frontier AI Architectures, Optimizers & MRL
 │   ├── 92_ai_production_runtime.rdy   # AI Production Runtime, INT4 & BPE Tokenizer
 │   ├── 93_train_and_run_assembly_model.rdy # Deep Learning Direct Neural Assembly (.rasm) Pipeline
-│   └── 94_neural_assembly_training_and_research.rdy # Neural Assembly & Assembly-Level Training Pipeline
+│   ├── 94_neural_assembly_training_and_research.rdy # Neural Assembly & Assembly-Level Training Pipeline
+│   └── 95_simd_and_torch_advancements.rdy # Hardware SIMD Acceleration & PyTorch Parity Pipeline
 └── tests\
     └── test_runner.c                  # Automated unit test suite (200 test suites)
 ```

@@ -9,13 +9,14 @@ Performance reference for Rudy (RudyLang v7.7.0). Covers the three execution tie
 
 ## Performance Tiers
 
-Rudy has three execution tiers. Pick by workload shape, not by default. The interpreter (stack-based bytecode VM with NaN-tagged `Value`s) is the floor; the JIT emits real x86_64 / ARM64 machine code into an RWX page; the GPU tier offloads tensor ops to CUDA via the `gpu` and `tensor` modules. Scalar control flow always stays on CPU - only the arithmetic inner loops migrate.
+Rudy has four execution tiers. Pick by workload shape, not by default. The interpreter (stack-based bytecode VM with NaN-tagged `Value`s) is the floor; the hardware SIMD engine utilizes 256-bit AVX2 vector instructions with CPU detection; the JIT emits real x86_64 / ARM64 machine code into an RWX page; the GPU tier offloads tensor ops to CUDA via the `gpu` and `tensor` modules. Scalar control flow always stays on CPU - only the arithmetic inner loops migrate.
 
 - **Interpreter (default)**: best for control-heavy code, I/O, allocations, branching, anything that calls back into Rudy. Bytecode is compact and dispatch is one indirect jump per opcode.
+- **Hardware SIMD (`import simd`)**: best for contiguous vector/matrix math, autograd differentiation, activations (`gelu`, `relu`, `sigmoid`, `tanh`), metrics (`cosine_similarity`), and top-k selection with 256-bit AVX2 hardware acceleration and runtime CPU detection (`simd.is_available()`, `simd.avx2_available()`). Transparently handles both tensors and lists.
 - **JIT (`jit.compile_loop`)**: best for tight numeric loops with no Rudy callbacks, no list/dict allocations, no I/O. Pays back once a hot loop exceeds a few thousand iterations and stays purely arithmetic.
 - **GPU (`gpu.is_available` + `tensor.to_gpu` / `t.to_gpu()`)**: best for dense tensor ops where the host-to-device transfer is amortized over many flops. Below ~10000 elements per op, the transfer dominates and CPU is faster.
 
-The tiers compose. A program can keep its outer loop in Rudy, dispatch a tensor op to the GPU, then keep accumulating a scalar running sum in interpreted Rudy.
+The tiers compose. A program can keep its outer loop in Rudy, dispatch a tensor op to the GPU, run SIMD vector math on CPU tensors, then keep accumulating a scalar running sum in interpreted Rudy.
 
 ## tensor (N-D Array Engine)
 
