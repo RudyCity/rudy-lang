@@ -31,8 +31,10 @@ Modul `torch` menyediakan tensor multidimensi dengan autograd, backward pass, da
 ### Factory Methods & Operasi Dasar:
 - `torch.tensor(data, requires_grad=False)`: Membuat tensor dari list bertingkat.
 - `torch.zeros(*dims)`, `torch.ones(*dims)`, `torch.randn(*dims)`, `torch.eye(n)`
+- `torch.zeros_like(proto)`, `torch.ones_like(proto)`, `torch.randn_like(proto)`, `torch.full_like(proto, fill_val)`
 - `torch.arange(start, stop, step)`, `torch.linspace(start, stop, steps)`
-- Operasi tensor: `+`, `-`, `*`, `/`, `@` (Matrix Multiplication), indexing, dan slicing.
+- Operasi fungsional & parity: `torch.add`, `torch.sub`, `torch.mul`, `torch.div`, `torch.dot`, `torch.neg`, `torch.argmax`, `torch.argmin`, `torch.topk`, `torch.where`, `torch.clip`, `torch.cosine_similarity`, `F.cosine_similarity`.
+- Method tensor: `.add()`, `.sub()`, `.mul()`, `.div()`, `.dot()`, `.neg()`, `.argmax()`, `.argmin()`, `.topk()`, `.clip()`, `.fill_()`, `.zero_()`, `.tolist()`, `.data()`.
 - Autograd: `.requires_grad()`, `.backward()`, `.grad()`.
 
 ```rudy

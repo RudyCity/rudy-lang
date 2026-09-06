@@ -18,6 +18,22 @@ Value torchFullNative(int argCount, Value* args);
 Value torchEmptyNative(int argCount, Value* args);
 
 // Operations & Math
+Value torchAddNative(int argCount, Value* args);
+Value torchSubNative(int argCount, Value* args);
+Value torchMulNative(int argCount, Value* args);
+Value torchDivNative(int argCount, Value* args);
+Value torchDotNative(int argCount, Value* args);
+Value torchNegNative(int argCount, Value* args);
+Value torchArgmaxNative(int argCount, Value* args);
+Value torchArgminNative(int argCount, Value* args);
+Value torchTopkNative(int argCount, Value* args);
+Value torchWhereNative(int argCount, Value* args);
+Value torchZerosLikeNative(int argCount, Value* args);
+Value torchOnesLikeNative(int argCount, Value* args);
+Value torchRandnLikeNative(int argCount, Value* args);
+Value torchEmptyLikeNative(int argCount, Value* args);
+Value torchFullLikeNative(int argCount, Value* args);
+Value torchCosineSimilarityNative(int argCount, Value* args);
 Value torchMatmulNative(int argCount, Value* args);
 Value torchCatNative(int argCount, Value* args);
 Value torchStackNative(int argCount, Value* args);

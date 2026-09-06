@@ -1,112 +1,137 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/simd_vector.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
 // 27. simd module
-static Value simdAddNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
-        runtimeError("simd.add() requires two list arguments.");
-        return NONE_VAL;
-    }
-    ObjList* a = AS_LIST(args[0]);
-    ObjList* b = AS_LIST(args[1]);
+static Value simdListBinaryOp(ObjList* a, ObjList* b, int op) {
     int len = a->items.count < b->items.count ? a->items.count : b->items.count;
-    ObjList* result = newListWithCapacity(len);
-    push(OBJ_VAL(result));
-    
-    int i = 0;
-    int unroll = len - (len % 4);
-    for (; i < unroll; i += 4) {
-        result->items.values[i]     = FLOAT_VAL(AS_NUMBER(a->items.values[i])     + AS_NUMBER(b->items.values[i]));
-        result->items.values[i + 1] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 1]) + AS_NUMBER(b->items.values[i + 1]));
-        result->items.values[i + 2] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 2]) + AS_NUMBER(b->items.values[i + 2]));
-        result->items.values[i + 3] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 3]) + AS_NUMBER(b->items.values[i + 3]));
-    }
-    for (; i < len; i++) {
-        result->items.values[i] = FLOAT_VAL(AS_NUMBER(a->items.values[i]) + AS_NUMBER(b->items.values[i]));
+    ObjList* res = newListWithCapacity(len);
+    push(OBJ_VAL(res));
+    for (int i = 0; i < len; i++) {
+        double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
+        double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
+        double v = (op == 0) ? (va + vb) : (op == 1) ? (va - vb) : (op == 2) ? (va * vb) : (fabs(vb) > 1e-15 ? (va / vb) : 0.0);
+        res->items.values[i] = FLOAT_VAL(v);
     }
     pop();
-    return OBJ_VAL(result);
+    return OBJ_VAL(res);
+}
+
+static Value simdTensorOrListBinaryOp(int argCount, Value* args, const char* name, int op, void (*kernel)(const double*, const double*, double*, size_t)) {
+    if (argCount < 2) {
+        runtimeError("simd.%s() requires two arguments.", name);
+        return NONE_VAL;
+    }
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* b = AS_TENSOR(args[1]);
+        int64_t count = a->totalElements < b->totalElements ? a->totalElements : b->totalElements;
+        ObjTensor* res = newTensor(a->ndim, a->shape);
+        push(OBJ_VAL(res));
+        kernel(a->data, b->data, res->data, (size_t)count);
+        pop();
+        return OBJ_VAL(res);
+    }
+    if (IS_LIST(args[0]) && IS_LIST(args[1])) {
+        return simdListBinaryOp(AS_LIST(args[0]), AS_LIST(args[1]), op);
+    }
+    runtimeError("simd.%s() requires list or tensor arguments.", name);
+    return NONE_VAL;
+}
+
+static Value simdAddNative(int argCount, Value* args) {
+    return simdTensorOrListBinaryOp(argCount, args, "add", 0, simdVectorAdd);
+}
+
+static Value simdSubNative(int argCount, Value* args) {
+    return simdTensorOrListBinaryOp(argCount, args, "sub", 1, simdVectorSub);
 }
 
 Value simdMulNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
-        runtimeError("simd.mul() requires two list arguments.");
+    return simdTensorOrListBinaryOp(argCount, args, "mul", 2, simdVectorMul);
+}
+
+static Value simdDivNative(int argCount, Value* args) {
+    return simdTensorOrListBinaryOp(argCount, args, "div", 3, simdVectorDiv);
+}
+
+static Value simdScaleNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[1])) {
+        runtimeError("simd.scale() requires (target, scalar).");
         return NONE_VAL;
     }
-    ObjList* a = AS_LIST(args[0]);
-    ObjList* b = AS_LIST(args[1]);
-    int len = a->items.count < b->items.count ? a->items.count : b->items.count;
-    ObjList* result = newListWithCapacity(len);
-    push(OBJ_VAL(result));
-    
-    int i = 0;
-    int unroll = len - (len % 4);
-    for (; i < unroll; i += 4) {
-        result->items.values[i]     = FLOAT_VAL(AS_NUMBER(a->items.values[i])     * AS_NUMBER(b->items.values[i]));
-        result->items.values[i + 1] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 1]) * AS_NUMBER(b->items.values[i + 1]));
-        result->items.values[i + 2] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 2]) * AS_NUMBER(b->items.values[i + 2]));
-        result->items.values[i + 3] = FLOAT_VAL(AS_NUMBER(a->items.values[i + 3]) * AS_NUMBER(b->items.values[i + 3]));
+    double scalar = AS_NUMBER(args[1]);
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* res = newTensor(a->ndim, a->shape);
+        push(OBJ_VAL(res));
+        simdVectorScale(a->data, scalar, res->data, (size_t)a->totalElements);
+        pop();
+        return OBJ_VAL(res);
     }
-    for (; i < len; i++) {
-        result->items.values[i] = FLOAT_VAL(AS_NUMBER(a->items.values[i]) * AS_NUMBER(b->items.values[i]));
+    if (IS_LIST(args[0])) {
+        ObjList* a = AS_LIST(args[0]);
+        int len = a->items.count;
+        ObjList* result = newListWithCapacity(len);
+        push(OBJ_VAL(result));
+        for (int i = 0; i < len; i++) {
+            double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
+            result->items.values[i] = FLOAT_VAL(va * scalar);
+        }
+        pop();
+        return OBJ_VAL(result);
     }
-    pop();
-    return OBJ_VAL(result);
+    runtimeError("simd.scale() requires list or tensor argument.");
+    return NONE_VAL;
 }
 
 static Value simdDotNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
-        runtimeError("simd.dot() requires two list arguments.");
+    if (argCount < 2) {
+        runtimeError("simd.dot() requires two arguments.");
         return NONE_VAL;
     }
-    ObjList* a = AS_LIST(args[0]);
-    ObjList* b = AS_LIST(args[1]);
-    int len = a->items.count < b->items.count ? a->items.count : b->items.count;
-    double dot0 = 0.0, dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;
-    int i = 0;
-    int unroll = len - (len % 4);
-    for (; i < unroll; i += 4) {
-        dot0 += AS_NUMBER(a->items.values[i])     * AS_NUMBER(b->items.values[i]);
-        dot1 += AS_NUMBER(a->items.values[i + 1]) * AS_NUMBER(b->items.values[i + 1]);
-        dot2 += AS_NUMBER(a->items.values[i + 2]) * AS_NUMBER(b->items.values[i + 2]);
-        dot3 += AS_NUMBER(a->items.values[i + 3]) * AS_NUMBER(b->items.values[i + 3]);
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        int64_t count = AS_TENSOR(args[0])->totalElements < AS_TENSOR(args[1])->totalElements ? AS_TENSOR(args[0])->totalElements : AS_TENSOR(args[1])->totalElements;
+        return FLOAT_VAL(simdVectorDot(AS_TENSOR(args[0])->data, AS_TENSOR(args[1])->data, (size_t)count));
     }
-    double totalDot = (dot0 + dot1) + (dot2 + dot3);
-    for (; i < len; i++) {
-        totalDot += AS_NUMBER(a->items.values[i]) * AS_NUMBER(b->items.values[i]);
+    if (IS_LIST(args[0]) && IS_LIST(args[1])) {
+        ObjList* a = AS_LIST(args[0]);
+        ObjList* b = AS_LIST(args[1]);
+        int len = a->items.count < b->items.count ? a->items.count : b->items.count;
+        double total = 0.0;
+        for (int i = 0; i < len; i++) {
+            double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
+            double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
+            total += va * vb;
+        }
+        return FLOAT_VAL(total);
     }
-    return FLOAT_VAL(totalDot);
+    runtimeError("simd.dot() requires two lists or tensors.");
+    return NONE_VAL;
 }
 
 static Value simdNormNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        runtimeError("simd.norm() requires a list argument.");
+    if (argCount < 1) {
+        runtimeError("simd.norm() requires a list or tensor argument.");
         return NONE_VAL;
     }
-    ObjList* a = AS_LIST(args[0]);
-    int len = a->items.count;
-    double sumSq0 = 0.0, sumSq1 = 0.0, sumSq2 = 0.0, sumSq3 = 0.0;
-    int i = 0;
-    int unroll = len - (len % 4);
-    for (; i < unroll; i += 4) {
-        double v0 = AS_NUMBER(a->items.values[i]);
-        double v1 = AS_NUMBER(a->items.values[i + 1]);
-        double v2 = AS_NUMBER(a->items.values[i + 2]);
-        double v3 = AS_NUMBER(a->items.values[i + 3]);
-        sumSq0 += v0 * v0;
-        sumSq1 += v1 * v1;
-        sumSq2 += v2 * v2;
-        sumSq3 += v3 * v3;
+    if (IS_TENSOR(args[0])) {
+        return FLOAT_VAL(sqrt(simdVectorDot(AS_TENSOR(args[0])->data, AS_TENSOR(args[0])->data, (size_t)AS_TENSOR(args[0])->totalElements)));
     }
-    double totalSumSq = (sumSq0 + sumSq1) + (sumSq2 + sumSq3);
-    for (; i < len; i++) {
-        double v = AS_NUMBER(a->items.values[i]);
-        totalSumSq += v * v;
+    if (IS_LIST(args[0])) {
+        ObjList* a = AS_LIST(args[0]);
+        double sumSq = 0.0;
+        for (int i = 0; i < a->items.count; i++) {
+            double v = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
+            sumSq += v * v;
+        }
+        return FLOAT_VAL(sqrt(sumSq));
     }
-    return FLOAT_VAL(sqrt(totalSumSq));
+    runtimeError("simd.norm() requires a list or tensor.");
+    return NONE_VAL;
 }
 
 static Value simdBase3PackNative(int argCount, Value* args) {
@@ -200,41 +225,53 @@ static Value simdQuantizeTernaryNative(int argCount, Value* args) {
 }
 
 static Value simdSoftmaxNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        runtimeError("simd.softmax() requires a list of numbers.");
+    if (argCount < 1) {
+        runtimeError("simd.softmax() requires a list or tensor argument.");
         return NONE_VAL;
     }
-    ObjList* list = AS_LIST(args[0]);
-    int count = list->items.count;
-    if (count == 0) return OBJ_VAL(newList());
-
-    double temp = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
-    if (temp <= 1e-8) temp = 1.0;
-
-    double maxVal = -1e30;
-    for (int i = 0; i < count; i++) {
-        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
-        if (v > maxVal) maxVal = v;
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* res = newTensor(a->ndim, a->shape);
+        push(OBJ_VAL(res));
+        simdVectorSoftmax(a->data, res->data, (size_t)a->totalElements);
+        pop();
+        return OBJ_VAL(res);
     }
+    if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        int count = list->items.count;
+        if (count == 0) return OBJ_VAL(newList());
 
-    double sumExp = 0.0;
-    double* exps = (double*)malloc(sizeof(double) * (count > 0 ? count : 1));
-    if (!exps) return NONE_VAL;
+        double temp = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+        if (temp <= 1e-8) temp = 1.0;
 
-    for (int i = 0; i < count; i++) {
-        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
-        exps[i] = exp((v - maxVal) / temp);
-        sumExp += exps[i];
+        double maxVal = -1e30;
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+            if (v > maxVal) maxVal = v;
+        }
+
+        double sumExp = 0.0;
+        double* exps = (double*)malloc(sizeof(double) * (size_t)count);
+        if (!exps) return NONE_VAL;
+
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+            exps[i] = exp((v - maxVal) / temp);
+            sumExp += exps[i];
+        }
+
+        ObjList* res = newListWithCapacity(count);
+        push(OBJ_VAL(res));
+        for (int i = 0; i < count; i++) {
+            res->items.values[i] = FLOAT_VAL(exps[i] / (sumExp > 1e-12 ? sumExp : 1.0));
+        }
+        free(exps);
+        pop();
+        return OBJ_VAL(res);
     }
-
-    ObjList* res = newListWithCapacity(count);
-    push(OBJ_VAL(res));
-    for (int i = 0; i < count; i++) {
-        res->items.values[i] = FLOAT_VAL(exps[i] / (sumExp > 1e-12 ? sumExp : 1.0));
-    }
-    free(exps);
-    pop();
-    return OBJ_VAL(res);
+    runtimeError("simd.softmax() requires a list or tensor of numbers.");
+    return NONE_VAL;
 }
 
 Value simdRmsNormNative(int argCount, Value* args) {
@@ -318,104 +355,120 @@ Value simdSiluNative(int argCount, Value* args) {
 }
 
 Value simdGeluNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        runtimeError("simd.gelu() requires a list of numbers.");
-        return NONE_VAL;
+    if (argCount < 1) return NONE_VAL;
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* res = newTensor(a->ndim, a->shape);
+        push(OBJ_VAL(res));
+        simdVectorGelu(a->data, res->data, (size_t)a->totalElements);
+        pop();
+        return OBJ_VAL(res);
     }
-    ObjList* list = AS_LIST(args[0]);
-    int count = list->items.count;
-    ObjList* res = newListWithCapacity(count);
-    push(OBJ_VAL(res));
-    const double sqrt_2_over_pi = 0.7978845608028654;
-    for (int i = 0; i < count; i++) {
-        double x = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
-        double cdf = 0.5 * (1.0 + tanh(sqrt_2_over_pi * (x + 0.044715 * x * x * x)));
-        res->items.values[i] = FLOAT_VAL(x * cdf);
+    if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        int count = list->items.count;
+        ObjList* res = newListWithCapacity(count);
+        push(OBJ_VAL(res));
+        const double sqrt_2_over_pi = 0.7978845608028654;
+        for (int i = 0; i < count; i++) {
+            double x = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+            double cdf = 0.5 * (1.0 + tanh(sqrt_2_over_pi * (x + 0.044715 * x * x * x)));
+            res->items.values[i] = FLOAT_VAL(x * cdf);
+        }
+        pop();
+        return OBJ_VAL(res);
     }
-    pop();
-    return OBJ_VAL(res);
+    return NONE_VAL;
 }
 
 static Value simdCosineSimilarityNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
-        runtimeError("simd.cosine_similarity() requires two lists.");
-        return FLOAT_VAL(0.0);
+    if (argCount < 2) return FLOAT_VAL(0.0);
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* b = AS_TENSOR(args[1]);
+        int64_t count = a->totalElements < b->totalElements ? a->totalElements : b->totalElements;
+        return FLOAT_VAL(simdVectorCosineSimilarity(a->data, b->data, (size_t)count));
     }
-    ObjList* a = AS_LIST(args[0]);
-    ObjList* b = AS_LIST(args[1]);
-    int len = a->items.count < b->items.count ? a->items.count : b->items.count;
-    double dot0 = 0.0, dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;
-    double sumSqA0 = 0.0, sumSqA1 = 0.0, sumSqA2 = 0.0, sumSqA3 = 0.0;
-    double sumSqB0 = 0.0, sumSqB1 = 0.0, sumSqB2 = 0.0, sumSqB3 = 0.0;
-    int i = 0;
-    int unroll = len - (len % 4);
-    for (; i < unroll; i += 4) {
-        double va0 = AS_NUMBER(a->items.values[i]);     double vb0 = AS_NUMBER(b->items.values[i]);
-        double va1 = AS_NUMBER(a->items.values[i + 1]); double vb1 = AS_NUMBER(b->items.values[i + 1]);
-        double va2 = AS_NUMBER(a->items.values[i + 2]); double vb2 = AS_NUMBER(b->items.values[i + 2]);
-        double va3 = AS_NUMBER(a->items.values[i + 3]); double vb3 = AS_NUMBER(b->items.values[i + 3]);
-
-        dot0 += va0 * vb0; sumSqA0 += va0 * va0; sumSqB0 += vb0 * vb0;
-        dot1 += va1 * vb1; sumSqA1 += va1 * va1; sumSqB1 += vb1 * vb1;
-        dot2 += va2 * vb2; sumSqA2 += va2 * va2; sumSqB2 += vb2 * vb2;
-        dot3 += va3 * vb3; sumSqA3 += va3 * va3; sumSqB3 += vb3 * vb3;
+    if (IS_LIST(args[0]) && IS_LIST(args[1])) {
+        ObjList* a = AS_LIST(args[0]);
+        ObjList* b = AS_LIST(args[1]);
+        int len = a->items.count < b->items.count ? a->items.count : b->items.count;
+        double dot = 0.0, sqA = 0.0, sqB = 0.0;
+        for (int i = 0; i < len; i++) {
+            double va = IS_NUMBER(a->items.values[i]) ? AS_NUMBER(a->items.values[i]) : 0.0;
+            double vb = IS_NUMBER(b->items.values[i]) ? AS_NUMBER(b->items.values[i]) : 0.0;
+            dot += va * vb;
+            sqA += va * va;
+            sqB += vb * vb;
+        }
+        double denom = sqrt(sqA) * sqrt(sqB);
+        return FLOAT_VAL(denom > 1e-12 ? (dot / denom) : 0.0);
     }
-    double totalDot = (dot0 + dot1) + (dot2 + dot3);
-    double totalSumSqA = (sumSqA0 + sumSqA1) + (sumSqA2 + sumSqA3);
-    double totalSumSqB = (sumSqB0 + sumSqB1) + (sumSqB2 + sumSqB3);
-    for (; i < len; i++) {
-        double va = AS_NUMBER(a->items.values[i]);
-        double vb = AS_NUMBER(b->items.values[i]);
-        totalDot += va * vb;
-        totalSumSqA += va * va;
-        totalSumSqB += vb * vb;
-    }
-    double denom = sqrt(totalSumSqA) * sqrt(totalSumSqB);
-    if (denom < 1e-12) return FLOAT_VAL(0.0);
-    return FLOAT_VAL(totalDot / denom);
+    return FLOAT_VAL(0.0);
 }
 
 static Value simdTopkNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
-        runtimeError("simd.topk() requires (list, k).");
+    if (argCount < 2 || !IS_INT(args[1])) {
+        runtimeError("simd.topk() requires (target, k).");
         return NONE_VAL;
     }
-    ObjList* list = AS_LIST(args[0]);
-    int k = (int)AS_INT(args[1]);
-    if (k > list->items.count) k = list->items.count;
-    if (k <= 0) k = 0;
-
-    int* idxs = (int*)malloc(sizeof(int) * (list->items.count > 0 ? list->items.count : 1));
-    double* vals = (double*)malloc(sizeof(double) * (list->items.count > 0 ? list->items.count : 1));
-    if (!idxs || !vals) return NONE_VAL;
-
-    for (int i = 0; i < list->items.count; i++) {
-        idxs[i] = i;
-        vals[i] = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
-    }
-
-    for (int i = 0; i < k; i++) {
-        int maxIdx = i;
-        for (int j = i + 1; j < list->items.count; j++) {
-            if (vals[j] > vals[maxIdx]) maxIdx = j;
+    int64_t k = AS_INT(args[1]);
+    if (k < 0) k = 0;
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* t = AS_TENSOR(args[0]);
+        if (k > t->totalElements) k = t->totalElements;
+        int64_t outShape[1] = { k };
+        ObjTensor* outVals = newTensor(1, outShape);
+        push(OBJ_VAL(outVals));
+        int64_t* outIndices = (int64_t*)malloc(sizeof(int64_t) * (k > 0 ? (size_t)k : 1));
+        if (outIndices) {
+            simdVectorTopK(t->data, (size_t)t->totalElements, (size_t)k, outVals->data, outIndices);
         }
-        double tempV = vals[i]; vals[i] = vals[maxIdx]; vals[maxIdx] = tempV;
-        int tempI = idxs[i]; idxs[i] = idxs[maxIdx]; idxs[maxIdx] = tempI;
+        ObjList* idxList = newList();
+        push(OBJ_VAL(idxList));
+        for (int64_t i = 0; i < k; i++) {
+            listAppend(idxList, INT_VAL(outIndices ? outIndices[i] : 0));
+        }
+        free(outIndices);
+        ObjDict* res = newDict();
+        push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("values", 6)), OBJ_VAL(outVals));
+        dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(idxList));
+        pop(); pop(); pop();
+        return OBJ_VAL(res);
     }
-
-    ObjList* outVals = newListWithCapacity(k); push(OBJ_VAL(outVals));
-    ObjList* outIdxs = newListWithCapacity(k); push(OBJ_VAL(outIdxs));
-    for (int i = 0; i < k; i++) {
-        outVals->items.values[i] = FLOAT_VAL(vals[i]);
-        outIdxs->items.values[i] = INT_VAL(idxs[i]);
+    if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        if (k > list->items.count) k = list->items.count;
+        int* idxs = (int*)malloc(sizeof(int) * (list->items.count > 0 ? list->items.count : 1));
+        double* vals = (double*)malloc(sizeof(double) * (list->items.count > 0 ? list->items.count : 1));
+        if (!idxs || !vals) { free(idxs); free(vals); return NONE_VAL; }
+        for (int i = 0; i < list->items.count; i++) {
+            idxs[i] = i;
+            vals[i] = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+        }
+        for (int i = 0; i < k; i++) {
+            int maxIdx = i;
+            for (int j = i + 1; j < list->items.count; j++) {
+                if (vals[j] > vals[maxIdx]) maxIdx = j;
+            }
+            double tempV = vals[i]; vals[i] = vals[maxIdx]; vals[maxIdx] = tempV;
+            int tempI = idxs[i]; idxs[i] = idxs[maxIdx]; idxs[maxIdx] = tempI;
+        }
+        ObjList* outVals = newListWithCapacity((int)k); push(OBJ_VAL(outVals));
+        ObjList* outIdxs = newListWithCapacity((int)k); push(OBJ_VAL(outIdxs));
+        for (int i = 0; i < k; i++) {
+            outVals->items.values[i] = FLOAT_VAL(vals[i]);
+            outIdxs->items.values[i] = INT_VAL(idxs[i]);
+        }
+        free(idxs); free(vals);
+        ObjDict* res = newDict(); push(OBJ_VAL(res));
+        dictSet(res, OBJ_VAL(copyString("values", 6)), OBJ_VAL(outVals));
+        dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(outIdxs));
+        pop(); pop(); pop();
+        return OBJ_VAL(res);
     }
-    free(idxs); free(vals);
-
-    ObjDict* res = newDict(); push(OBJ_VAL(res));
-    dictSet(res, OBJ_VAL(copyString("values", 6)), OBJ_VAL(outVals));
-    dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(outIdxs));
-    pop(); pop(); pop();
-    return OBJ_VAL(res);
+    return NONE_VAL;
 }
 
 static Value simdSampleMultinomialNative(int argCount, Value* args) {
@@ -442,8 +495,20 @@ static Value simdSampleMultinomialNative(int argCount, Value* args) {
 }
 
 Value simdMatmul2dNative(int argCount, Value* args) {
+    if (argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* b = AS_TENSOR(args[1]);
+        if (a->ndim == 2 && b->ndim == 2 && a->shape[1] == b->shape[0]) {
+            int64_t outShape[2] = { a->shape[0], b->shape[1] };
+            ObjTensor* out = newTensor(2, outShape);
+            push(OBJ_VAL(out));
+            simdVectorMatMul(a->data, b->data, out->data, (size_t)a->shape[0], (size_t)a->shape[1], (size_t)b->shape[1]);
+            pop();
+            return OBJ_VAL(out);
+        }
+    }
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
-        runtimeError("simd.matmul_2d() requires two 2D lists.");
+        runtimeError("simd.matmul() requires two 2D lists or tensors.");
         return NONE_VAL;
     }
     ObjList* a = AS_LIST(args[0]);
@@ -472,9 +537,9 @@ Value simdMatmul2dNative(int argCount, Value* args) {
         }
         outMat->items.values[r] = OBJ_VAL(outRow);
         gcWriteBarrier((Obj*)outMat, OBJ_VAL(outRow));
-        pop(); // outRow
+        pop();
     }
-    pop(); // outMat
+    pop();
     return OBJ_VAL(outMat);
 }
 
@@ -496,27 +561,8 @@ static Value simdLinearNative(int argCount, Value* args) {
 
     for (int c = 0; c < out_feat; c++) {
         int offset = c * in_feat;
-        double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
-        int k = 0;
-        for (; k + 4 <= in_feat; k += 4) {
-            double x0 = IS_NUMBER(x->items.values[k + 0]) ? AS_NUMBER(x->items.values[k + 0]) : 0.0;
-            double w0 = IS_NUMBER(w->items.values[offset + k + 0]) ? AS_NUMBER(w->items.values[offset + k + 0]) : 0.0;
-            sum0 += x0 * w0;
-
-            double x1 = IS_NUMBER(x->items.values[k + 1]) ? AS_NUMBER(x->items.values[k + 1]) : 0.0;
-            double w1 = IS_NUMBER(w->items.values[offset + k + 1]) ? AS_NUMBER(w->items.values[offset + k + 1]) : 0.0;
-            sum1 += x1 * w1;
-
-            double x2 = IS_NUMBER(x->items.values[k + 2]) ? AS_NUMBER(x->items.values[k + 2]) : 0.0;
-            double w2 = IS_NUMBER(w->items.values[offset + k + 2]) ? AS_NUMBER(w->items.values[offset + k + 2]) : 0.0;
-            sum2 += x2 * w2;
-
-            double x3 = IS_NUMBER(x->items.values[k + 3]) ? AS_NUMBER(x->items.values[k + 3]) : 0.0;
-            double w3 = IS_NUMBER(w->items.values[offset + k + 3]) ? AS_NUMBER(w->items.values[offset + k + 3]) : 0.0;
-            sum3 += x3 * w3;
-        }
-        double total = sum0 + sum1 + sum2 + sum3;
-        for (; k < in_feat; k++) {
+        double total = 0.0;
+        for (int k = 0; k < in_feat; k++) {
             double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
             double wk = IS_NUMBER(w->items.values[offset + k]) ? AS_NUMBER(w->items.values[offset + k]) : 0.0;
             total += xk * wk;
@@ -551,27 +597,8 @@ static Value simdBatchLinearNative(int argCount, Value* args) {
 
         for (int c = 0; c < out_feat; c++) {
             int w_offset = c * in_feat;
-            double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
-            int k = 0;
-            for (; k + 4 <= in_feat; k += 4) {
-                double x0 = IS_NUMBER(x_batch->items.values[b_offset + k + 0]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 0]) : 0.0;
-                double w0 = IS_NUMBER(w->items.values[w_offset + k + 0]) ? AS_NUMBER(w->items.values[w_offset + k + 0]) : 0.0;
-                sum0 += x0 * w0;
-
-                double x1 = IS_NUMBER(x_batch->items.values[b_offset + k + 1]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 1]) : 0.0;
-                double w1 = IS_NUMBER(w->items.values[w_offset + k + 1]) ? AS_NUMBER(w->items.values[w_offset + k + 1]) : 0.0;
-                sum1 += x1 * w1;
-
-                double x2 = IS_NUMBER(x_batch->items.values[b_offset + k + 2]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 2]) : 0.0;
-                double w2 = IS_NUMBER(w->items.values[w_offset + k + 2]) ? AS_NUMBER(w->items.values[w_offset + k + 2]) : 0.0;
-                sum2 += x2 * w2;
-
-                double x3 = IS_NUMBER(x_batch->items.values[b_offset + k + 3]) ? AS_NUMBER(x_batch->items.values[b_offset + k + 3]) : 0.0;
-                double w3 = IS_NUMBER(w->items.values[w_offset + k + 3]) ? AS_NUMBER(w->items.values[w_offset + k + 3]) : 0.0;
-                sum3 += x3 * w3;
-            }
-            double total = sum0 + sum1 + sum2 + sum3;
-            for (; k < in_feat; k++) {
+            double total = 0.0;
+            for (int k = 0; k < in_feat; k++) {
                 double xk = IS_NUMBER(x_batch->items.values[b_offset + k]) ? AS_NUMBER(x_batch->items.values[b_offset + k]) : 0.0;
                 double wk = IS_NUMBER(w->items.values[w_offset + k]) ? AS_NUMBER(w->items.values[w_offset + k]) : 0.0;
                 total += xk * wk;
@@ -599,17 +626,28 @@ static Value simdSigmoidNative(int argCount, Value* args) {
 }
 
 static Value simdReluNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
-    ObjList* list = AS_LIST(args[0]);
-    int count = list->items.count;
-    ObjList* res = newListWithCapacity(count);
-    push(OBJ_VAL(res));
-    for (int i = 0; i < count; i++) {
-        double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
-        res->items.values[i] = FLOAT_VAL(v > 0.0 ? v : 0.0);
+    if (argCount < 1) return NONE_VAL;
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* res = newTensor(a->ndim, a->shape);
+        push(OBJ_VAL(res));
+        simdVectorRelu(a->data, res->data, (size_t)a->totalElements);
+        pop();
+        return OBJ_VAL(res);
     }
-    pop();
-    return OBJ_VAL(res);
+    if (IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        int count = list->items.count;
+        ObjList* res = newListWithCapacity(count);
+        push(OBJ_VAL(res));
+        for (int i = 0; i < count; i++) {
+            double v = IS_NUMBER(list->items.values[i]) ? AS_NUMBER(list->items.values[i]) : 0.0;
+            res->items.values[i] = FLOAT_VAL(v > 0.0 ? v : 0.0);
+        }
+        pop();
+        return OBJ_VAL(res);
+    }
+    return NONE_VAL;
 }
 
 static Value simdLeakyReluNative(int argCount, Value* args) {
@@ -633,19 +671,17 @@ static Value simdCrossEntropyNative(int argCount, Value* args) {
     int target = (int)AS_INT(args[1]);
     if (logits->items.count == 0 || target < 0 || target >= logits->items.count) return FLOAT_VAL(0.0);
 
-    double maxVal = -1e30;
+    double maxVal = -1e30, sumExp = 0.0;
     for (int i = 0; i < logits->items.count; i++) {
         double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
         if (v > maxVal) maxVal = v;
     }
-    double sumExp = 0.0;
     for (int i = 0; i < logits->items.count; i++) {
         double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
         sumExp += exp(v - maxVal);
     }
     double targetVal = IS_NUMBER(logits->items.values[target]) ? AS_NUMBER(logits->items.values[target]) : 0.0;
-    double logProb = (targetVal - maxVal) - log(sumExp);
-    return FLOAT_VAL(-logProb);
+    return FLOAT_VAL(-((targetVal - maxVal) - log(sumExp)));
 }
 
 static Value simdCrossEntropyGradNative(int argCount, Value* args) {
@@ -655,12 +691,11 @@ static Value simdCrossEntropyGradNative(int argCount, Value* args) {
     int count = logits->items.count;
     if (count == 0 || target < 0 || target >= count) return NONE_VAL;
 
-    double maxVal = -1e30;
+    double maxVal = -1e30, sumExp = 0.0;
     for (int i = 0; i < count; i++) {
         double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
         if (v > maxVal) maxVal = v;
     }
-    double sumExp = 0.0;
     for (int i = 0; i < count; i++) {
         double v = IS_NUMBER(logits->items.values[i]) ? AS_NUMBER(logits->items.values[i]) : 0.0;
         sumExp += exp(v - maxVal);
@@ -712,18 +747,7 @@ static Value simdAttentionContextNative(int argCount, Value* args) {
         ObjList* vt = AS_LIST(v_list->items.values[t]);
         int n = vt->items.count < dim ? vt->items.count : dim;
 
-        int k = 0;
-        for (; k + 4 <= n; k += 4) {
-            double v0 = IS_NUMBER(vt->items.values[k+0]) ? AS_NUMBER(vt->items.values[k+0]) : 0.0;
-            double v1 = IS_NUMBER(vt->items.values[k+1]) ? AS_NUMBER(vt->items.values[k+1]) : 0.0;
-            double v2 = IS_NUMBER(vt->items.values[k+2]) ? AS_NUMBER(vt->items.values[k+2]) : 0.0;
-            double v3 = IS_NUMBER(vt->items.values[k+3]) ? AS_NUMBER(vt->items.values[k+3]) : 0.0;
-            acc[k+0] += w * v0;
-            acc[k+1] += w * v1;
-            acc[k+2] += w * v2;
-            acc[k+3] += w * v3;
-        }
-        for (; k < n; k++) {
+        for (int k = 0; k < n; k++) {
             double vk = IS_NUMBER(vt->items.values[k]) ? AS_NUMBER(vt->items.values[k]) : 0.0;
             acc[k] += w * vk;
         }
@@ -753,33 +777,29 @@ Value simdRoPENative(int argCount, Value* args) {
     ObjList* out = newListWithCapacity(dim);
     push(OBJ_VAL(out));
 
-    int half = dim / 2;
-    for (int i = 0; i < half; i++) {
-        double freq = 1.0 / pow(theta, (2.0 * (double)i) / (double)dim);
+    for (int i = 0; i < dim; i += 2) {
+        double x0 = IS_NUMBER(x->items.values[i]) ? AS_NUMBER(x->items.values[i]) : 0.0;
+        double x1 = IS_NUMBER(x->items.values[i+1]) ? AS_NUMBER(x->items.values[i+1]) : 0.0;
+        double freq = 1.0 / pow(theta, (double)i / (double)dim);
         double angle = (double)pos * freq;
-        double cos_a = cos(angle);
-        double sin_a = sin(angle);
-
-        double x0 = IS_NUMBER(x->items.values[2 * i + 0]) ? AS_NUMBER(x->items.values[2 * i + 0]) : 0.0;
-        double x1 = IS_NUMBER(x->items.values[2 * i + 1]) ? AS_NUMBER(x->items.values[2 * i + 1]) : 0.0;
-
-        out->items.values[2 * i + 0] = FLOAT_VAL(x0 * cos_a - x1 * sin_a);
-        out->items.values[2 * i + 1] = FLOAT_VAL(x0 * sin_a + x1 * cos_a);
+        double c = cos(angle);
+        double s = sin(angle);
+        out->items.values[i] = FLOAT_VAL(x0 * c - x1 * s);
+        out->items.values[i+1] = FLOAT_VAL(x0 * s + x1 * c);
     }
-
     pop();
     return OBJ_VAL(out);
 }
 
-static Value simdFlashAttentionNative(int argCount, Value* args) {
-    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_LIST(args[2]) || !IS_INT(args[3])) {
+Value simdFlashAttentionNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_LIST(args[2])) {
         return OBJ_VAL(newList());
     }
     ObjList* q = AS_LIST(args[0]);
     ObjList* k_list = AS_LIST(args[1]);
     ObjList* v_list = AS_LIST(args[2]);
-    int dim = (int)AS_INT(args[3]);
-    double scale = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : (1.0 / sqrt((double)dim));
+    int dim = (argCount >= 4 && IS_INT(args[3])) ? (int)AS_INT(args[3]) : q->items.count;
+    double scale = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : (dim > 0 ? (1.0 / sqrt((double)dim)) : 1.0);
 
     int seq_len = k_list->items.count < v_list->items.count ? k_list->items.count : v_list->items.count;
     if (seq_len == 0 || dim == 0 || q->items.count < dim) return OBJ_VAL(newList());
@@ -802,27 +822,8 @@ static Value simdFlashAttentionNative(int argCount, Value* args) {
         ObjList* vt = AS_LIST(v_list->items.values[t]);
         int n = kt->items.count < dim ? kt->items.count : dim;
 
-        double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
-        int k = 0;
-        for (; k + 4 <= n; k += 4) {
-            double q0 = IS_NUMBER(q->items.values[k+0]) ? AS_NUMBER(q->items.values[k+0]) : 0.0;
-            double k0 = IS_NUMBER(kt->items.values[k+0]) ? AS_NUMBER(kt->items.values[k+0]) : 0.0;
-            sum0 += q0 * k0;
-
-            double q1 = IS_NUMBER(q->items.values[k+1]) ? AS_NUMBER(q->items.values[k+1]) : 0.0;
-            double k1 = IS_NUMBER(kt->items.values[k+1]) ? AS_NUMBER(kt->items.values[k+1]) : 0.0;
-            sum1 += q1 * k1;
-
-            double q2 = IS_NUMBER(q->items.values[k+2]) ? AS_NUMBER(q->items.values[k+2]) : 0.0;
-            double k2 = IS_NUMBER(kt->items.values[k+2]) ? AS_NUMBER(kt->items.values[k+2]) : 0.0;
-            sum2 += q2 * k2;
-
-            double q3 = IS_NUMBER(q->items.values[k+3]) ? AS_NUMBER(q->items.values[k+3]) : 0.0;
-            double k3 = IS_NUMBER(kt->items.values[k+3]) ? AS_NUMBER(kt->items.values[k+3]) : 0.0;
-            sum3 += q3 * k3;
-        }
-        double dot_val = sum0 + sum1 + sum2 + sum3;
-        for (; k < n; k++) {
+        double dot_val = 0.0;
+        for (int k = 0; k < n; k++) {
             double qk = IS_NUMBER(q->items.values[k]) ? AS_NUMBER(q->items.values[k]) : 0.0;
             double kk = IS_NUMBER(kt->items.values[k]) ? AS_NUMBER(kt->items.values[k]) : 0.0;
             dot_val += qk * kk;
@@ -851,9 +852,89 @@ static Value simdFlashAttentionNative(int argCount, Value* args) {
     return OBJ_VAL(out);
 }
 
+static Value simdArgmaxNative(int argCount, Value* args) {
+    if (argCount < 1) return INT_VAL(0);
+    if (IS_TENSOR(args[0])) return INT_VAL(simdVectorArgmax(AS_TENSOR(args[0])->data, (size_t)AS_TENSOR(args[0])->totalElements));
+    if (IS_LIST(args[0])) {
+        ObjList* l = AS_LIST(args[0]);
+        int mIdx = 0; double mV = -1e30;
+        for (int i = 0; i < l->items.count; i++) {
+            double v = IS_NUMBER(l->items.values[i]) ? AS_NUMBER(l->items.values[i]) : 0.0;
+            if (i == 0 || v > mV) { mV = v; mIdx = i; }
+        }
+        return INT_VAL(mIdx);
+    }
+    return INT_VAL(0);
+}
+
+static Value simdArgminNative(int argCount, Value* args) {
+    if (argCount < 1) return INT_VAL(0);
+    if (IS_TENSOR(args[0])) return INT_VAL(simdVectorArgmin(AS_TENSOR(args[0])->data, (size_t)AS_TENSOR(args[0])->totalElements));
+    if (IS_LIST(args[0])) {
+        ObjList* l = AS_LIST(args[0]);
+        int mIdx = 0; double mV = 1e30;
+        for (int i = 0; i < l->items.count; i++) {
+            double v = IS_NUMBER(l->items.values[i]) ? AS_NUMBER(l->items.values[i]) : 0.0;
+            if (i == 0 || v < mV) { mV = v; mIdx = i; }
+        }
+        return INT_VAL(mIdx);
+    }
+    return INT_VAL(0);
+}
+
+static Value simdIsAvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(simdIsAvx2Supported() || simdIsSse4Supported() || simdIsNeonSupported());
+}
+
+static Value simdAvx2AvailableNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(simdIsAvx2Supported());
+}
+
+static Value simdTransposeNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        if (a->ndim == 2) {
+            int64_t outShape[2] = { a->shape[1], a->shape[0] };
+            ObjTensor* out = newTensor(2, outShape);
+            push(OBJ_VAL(out));
+            simdMatrixTranspose(a->data, out->data, (size_t)a->shape[0], (size_t)a->shape[1]);
+            pop();
+            return OBJ_VAL(out);
+        }
+    }
+    if (IS_LIST(args[0])) {
+        ObjList* m = AS_LIST(args[0]);
+        int rows = m->items.count;
+        if (rows == 0 || !IS_LIST(m->items.values[0])) return OBJ_VAL(newList());
+        int cols = AS_LIST(m->items.values[0])->items.count;
+        ObjList* outMat = newList();
+        push(OBJ_VAL(outMat));
+        for (int c = 0; c < cols; c++) {
+            ObjList* row = newList();
+            push(OBJ_VAL(row));
+            for (int r = 0; r < rows; r++) {
+                ObjList* srcRow = AS_LIST(m->items.values[r]);
+                Value v = (c < srcRow->items.count) ? srcRow->items.values[c] : FLOAT_VAL(0.0);
+                listAppend(row, v);
+            }
+            listAppend(outMat, OBJ_VAL(row));
+            pop();
+        }
+        pop();
+        return OBJ_VAL(outMat);
+    }
+    return NONE_VAL;
+}
+
 void registerBuiltinStdlibSimd(ObjModule* simdMod) {
     defineNativeInTable(&simdMod->globals, "add", simdAddNative, 2);
+    defineNativeInTable(&simdMod->globals, "sub", simdSubNative, 2);
     defineNativeInTable(&simdMod->globals, "mul", simdMulNative, 2);
+    defineNativeInTable(&simdMod->globals, "div", simdDivNative, 2);
+    defineNativeInTable(&simdMod->globals, "scale", simdScaleNative, 2);
     defineNativeInTable(&simdMod->globals, "dot", simdDotNative, 2);
     defineNativeInTable(&simdMod->globals, "norm", simdNormNative, 1);
     defineNativeInTable(&simdMod->globals, "base3_pack", simdBase3PackNative, 1);
@@ -870,7 +951,13 @@ void registerBuiltinStdlibSimd(ObjModule* simdMod) {
     defineNativeInTable(&simdMod->globals, "cosine_similarity", simdCosineSimilarityNative, 2);
     defineNativeInTable(&simdMod->globals, "topk", simdTopkNative, 2);
     defineNativeInTable(&simdMod->globals, "sample_multinomial", simdSampleMultinomialNative, 1);
+    defineNativeInTable(&simdMod->globals, "matmul", simdMatmul2dNative, 2);
     defineNativeInTable(&simdMod->globals, "matmul_2d", simdMatmul2dNative, 2);
+    defineNativeInTable(&simdMod->globals, "transpose", simdTransposeNative, 1);
+    defineNativeInTable(&simdMod->globals, "argmax", simdArgmaxNative, 1);
+    defineNativeInTable(&simdMod->globals, "argmin", simdArgminNative, 1);
+    defineNativeInTable(&simdMod->globals, "is_available", simdIsAvailableNative, 0);
+    defineNativeInTable(&simdMod->globals, "avx2_available", simdAvx2AvailableNative, 0);
     defineNativeInTable(&simdMod->globals, "linear", simdLinearNative, 4);
     defineNativeInTable(&simdMod->globals, "batch_linear", simdBatchLinearNative, 5);
     defineNativeInTable(&simdMod->globals, "attention_context", simdAttentionContextNative, 3);

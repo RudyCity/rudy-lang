@@ -1,4 +1,5 @@
 #include "rudy/autograd.h"
+#include "rudy/simd_vector.h"
 #include "rudy/memory.h"
 #include <math.h>
 #include <stdio.h>
@@ -12,9 +13,7 @@ ObjTensor* autogradAdd(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    for (int64_t i = 0; i < count; i++) {
-        out->data[i] = a->data[i] + b->data[i];
-    }
+    simdVectorAdd(a->data, b->data, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_ADD;
@@ -31,9 +30,7 @@ ObjTensor* autogradSub(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    for (int64_t i = 0; i < count; i++) {
-        out->data[i] = a->data[i] - b->data[i];
-    }
+    simdVectorSub(a->data, b->data, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SUB;
@@ -50,9 +47,7 @@ ObjTensor* autogradMul(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    for (int64_t i = 0; i < count; i++) {
-        out->data[i] = a->data[i] * b->data[i];
-    }
+    simdVectorMul(a->data, b->data, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_MUL;
@@ -69,9 +64,7 @@ ObjTensor* autogradDiv(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    for (int64_t i = 0; i < count; i++) {
-        out->data[i] = b->data[i] != 0.0 ? (a->data[i] / b->data[i]) : 0.0;
-    }
+    simdVectorDiv(a->data, b->data, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_DIV;
@@ -91,19 +84,7 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
 
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
-
-    // Cache-friendly i-k-j loop ordering: inner loop over j accesses b and out contiguously with unit stride
-    for (int64_t i = 0; i < M; i++) {
-        const double* a_row = &a->data[i * K];
-        double* out_row = &out->data[i * N];
-        for (int64_t k = 0; k < K; k++) {
-            double a_ik = a_row[k];
-            const double* b_row = &b->data[k * N];
-            for (int64_t j = 0; j < N; j++) {
-                out_row[j] += a_ik * b_row[j];
-            }
-        }
-    }
+    simdVectorMatMul(a->data, b->data, out->data, (size_t)M, (size_t)K, (size_t)N);
 
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
@@ -132,9 +113,7 @@ ObjTensor* autogradPow(ObjTensor* a, double power) {
 ObjTensor* autogradReLU(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = a->data[i] > 0.0 ? a->data[i] : 0.0;
-    }
+    simdVectorRelu(a->data, out->data, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_RELU;
@@ -146,9 +125,7 @@ ObjTensor* autogradReLU(ObjTensor* a) {
 ObjTensor* autogradSigmoid(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = 1.0 / (1.0 + exp(-a->data[i]));
-    }
+    simdVectorSigmoid(a->data, out->data, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SIGMOID;
@@ -160,9 +137,7 @@ ObjTensor* autogradSigmoid(ObjTensor* a) {
 ObjTensor* autogradTanh(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = tanh(a->data[i]);
-    }
+    simdVectorTanh(a->data, out->data, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_TANH;
@@ -218,11 +193,7 @@ ObjTensor* autogradSum(ObjTensor* a) {
     if (a == NULL) return NULL;
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
-    double sum = 0.0;
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        sum += a->data[i];
-    }
-    out->data[0] = sum;
+    out->data[0] = simdVectorSum(a->data, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SUM;
@@ -235,10 +206,7 @@ ObjTensor* autogradMean(ObjTensor* a) {
     if (a == NULL) return NULL;
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
-    double sum = 0.0;
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        sum += a->data[i];
-    }
+    double sum = simdVectorSum(a->data, (size_t)a->totalElements);
     out->data[0] = a->totalElements > 0 ? (sum / (double)a->totalElements) : 0.0;
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -359,9 +327,7 @@ ObjTensor* autogradScalarDiv(ObjTensor* a, double scalar, bool scalarFirst) {
 ObjTensor* autogradNeg(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = -a->data[i];
-    }
+    simdVectorScale(a->data, -1.0, out->data, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_NEG;
@@ -373,11 +339,7 @@ ObjTensor* autogradNeg(ObjTensor* a) {
 ObjTensor* autogradGELU(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    const double sqrt2_pi = 0.7978845608;
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        double x = a->data[i];
-        out->data[i] = 0.5 * x * (1.0 + tanh(sqrt2_pi * (x + 0.044715 * x * x * x)));
-    }
+    simdVectorGelu(a->data, out->data, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_GELU;

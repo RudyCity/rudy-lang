@@ -1,4 +1,5 @@
 #include "rudy/torch.h"
+#include "rudy/simd_vector.h"
 #include "rudy/ai_device.h"
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
@@ -242,6 +243,184 @@ Value torchCatNative(int argCount, Value* args) {
 
 Value torchStackNative(int argCount, Value* args) {
     return torchCatNative(argCount, args);
+}
+
+Value torchAddNative(int argCount, Value* args) {
+    if (argCount < 2) { runtimeError("torch.add() requires 2 arguments."); return NONE_VAL; }
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradAdd(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (IS_TENSOR(args[0]) && IS_NUMBER(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        double s = AS_NUMBER(args[1]);
+        ObjTensor* out = newTensor(a->ndim, a->shape);
+        for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] + s;
+        return OBJ_VAL(out);
+    }
+    return NONE_VAL;
+}
+
+Value torchSubNative(int argCount, Value* args) {
+    if (argCount < 2) { runtimeError("torch.sub() requires 2 arguments."); return NONE_VAL; }
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradSub(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (IS_TENSOR(args[0]) && IS_NUMBER(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        double s = AS_NUMBER(args[1]);
+        ObjTensor* out = newTensor(a->ndim, a->shape);
+        for (int64_t i = 0; i < a->totalElements; i++) out->data[i] = a->data[i] - s;
+        return OBJ_VAL(out);
+    }
+    return NONE_VAL;
+}
+
+Value torchMulNative(int argCount, Value* args) {
+    if (argCount < 2) { runtimeError("torch.mul() requires 2 arguments."); return NONE_VAL; }
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradMul(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (IS_TENSOR(args[0]) && IS_NUMBER(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(a->ndim, a->shape);
+        simdVectorScale(a->data, AS_NUMBER(args[1]), out->data, (size_t)a->totalElements);
+        return OBJ_VAL(out);
+    }
+    return NONE_VAL;
+}
+
+Value torchDivNative(int argCount, Value* args) {
+    if (argCount < 2) { runtimeError("torch.div() requires 2 arguments."); return NONE_VAL; }
+    if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradDiv(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (IS_TENSOR(args[0]) && IS_NUMBER(args[1])) {
+        ObjTensor* a = AS_TENSOR(args[0]);
+        double s = AS_NUMBER(args[1]);
+        double inv = fabs(s) > 1e-15 ? (1.0 / s) : 0.0;
+        ObjTensor* out = newTensor(a->ndim, a->shape);
+        simdVectorScale(a->data, inv, out->data, (size_t)a->totalElements);
+        return OBJ_VAL(out);
+    }
+    return NONE_VAL;
+}
+
+Value torchDotNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.dot() requires 2 tensor arguments.");
+        return NONE_VAL;
+    }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    ObjTensor* b = AS_TENSOR(args[1]);
+    int64_t count = a->totalElements < b->totalElements ? a->totalElements : b->totalElements;
+    return FLOAT_VAL(simdVectorDot(a->data, b->data, (size_t)count));
+}
+
+Value torchNegNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.neg() requires a tensor argument.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(autogradNeg(AS_TENSOR(args[0])));
+}
+
+Value torchArgmaxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return INT_VAL(0);
+    ObjTensor* a = AS_TENSOR(args[0]);
+    return INT_VAL(simdVectorArgmax(a->data, (size_t)a->totalElements));
+}
+
+Value torchArgminNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return INT_VAL(0);
+    ObjTensor* a = AS_TENSOR(args[0]);
+    return INT_VAL(simdVectorArgmin(a->data, (size_t)a->totalElements));
+}
+
+Value torchTopkNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_INT(args[1])) {
+        runtimeError("torch.topk(input, k) requires a tensor and an integer k.");
+        return NONE_VAL;
+    }
+    ObjTensor* t = AS_TENSOR(args[0]);
+    int64_t k = AS_INT(args[1]);
+    if (k > t->totalElements) k = t->totalElements;
+    if (k < 0) k = 0;
+    int64_t shape[1] = { k };
+    ObjTensor* vals = newTensor(1, shape);
+    push(OBJ_VAL(vals));
+    int64_t* idxs = (int64_t*)malloc(sizeof(int64_t) * (k > 0 ? (size_t)k : 1));
+    if (idxs) simdVectorTopK(t->data, (size_t)t->totalElements, (size_t)k, vals->data, idxs);
+    ObjList* idxList = newList();
+    push(OBJ_VAL(idxList));
+    for (int64_t i = 0; i < k; i++) listAppend(idxList, INT_VAL(idxs ? idxs[i] : 0));
+    free(idxs);
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("values", 6)), OBJ_VAL(vals));
+    dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(idxList));
+    pop(); pop(); pop();
+    return OBJ_VAL(res);
+}
+
+Value torchWhereNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
+        runtimeError("torch.where(condition, x, y) requires 3 tensor arguments.");
+        return NONE_VAL;
+    }
+    ObjTensor* cond = AS_TENSOR(args[0]);
+    ObjTensor* x = AS_TENSOR(args[1]);
+    ObjTensor* y = AS_TENSOR(args[2]);
+    int64_t count = cond->totalElements;
+    ObjTensor* out = newTensor(cond->ndim, cond->shape);
+    for (int64_t i = 0; i < count; i++) {
+        double c = cond->data[i];
+        double xv = i < x->totalElements ? x->data[i] : 0.0;
+        double yv = i < y->totalElements ? y->data[i] : 0.0;
+        out->data[i] = (c != 0.0) ? xv : yv;
+    }
+    return OBJ_VAL(out);
+}
+
+Value torchZerosLikeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) { runtimeError("zeros_like requires a tensor."); return NONE_VAL; }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    return OBJ_VAL(tensorZeros(a->ndim, a->shape));
+}
+
+Value torchOnesLikeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) { runtimeError("ones_like requires a tensor."); return NONE_VAL; }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    return OBJ_VAL(tensorOnes(a->ndim, a->shape));
+}
+
+Value torchRandnLikeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) { runtimeError("randn_like requires a tensor."); return NONE_VAL; }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    return OBJ_VAL(tensorRandn(a->ndim, a->shape));
+}
+
+Value torchEmptyLikeNative(int argCount, Value* args) {
+    return torchZerosLikeNative(argCount, args);
+}
+
+Value torchFullLikeNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("full_like(tensor, fill_value) requires a tensor and a scalar value.");
+        return NONE_VAL;
+    }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    return OBJ_VAL(tensorFull(a->ndim, a->shape, AS_NUMBER(args[1])));
+}
+
+Value torchCosineSimilarityNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.cosine_similarity(x1, x2) requires 2 tensors.");
+        return FLOAT_VAL(0.0);
+    }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    ObjTensor* b = AS_TENSOR(args[1]);
+    int64_t count = a->totalElements < b->totalElements ? a->totalElements : b->totalElements;
+    return FLOAT_VAL(simdVectorCosineSimilarity(a->data, b->data, (size_t)count));
 }
 
 Value torchClampNative(int argCount, Value* args) {
@@ -590,8 +769,25 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "eye", torchEyeNative, 1);
     defineNativeInTable(&torchMod->globals, "full", torchFullNative, 2);
     defineNativeInTable(&torchMod->globals, "empty", torchEmptyNative, -1);
+    defineNativeInTable(&torchMod->globals, "zeros_like", torchZerosLikeNative, 1);
+    defineNativeInTable(&torchMod->globals, "ones_like", torchOnesLikeNative, 1);
+    defineNativeInTable(&torchMod->globals, "randn_like", torchRandnLikeNative, 1);
+    defineNativeInTable(&torchMod->globals, "empty_like", torchEmptyLikeNative, 1);
+    defineNativeInTable(&torchMod->globals, "full_like", torchFullLikeNative, 2);
 
     // Operations & Math
+    defineNativeInTable(&torchMod->globals, "add", torchAddNative, 2);
+    defineNativeInTable(&torchMod->globals, "sub", torchSubNative, 2);
+    defineNativeInTable(&torchMod->globals, "mul", torchMulNative, 2);
+    defineNativeInTable(&torchMod->globals, "div", torchDivNative, 2);
+    defineNativeInTable(&torchMod->globals, "dot", torchDotNative, 2);
+    defineNativeInTable(&torchMod->globals, "neg", torchNegNative, 1);
+    defineNativeInTable(&torchMod->globals, "argmax", torchArgmaxNative, 1);
+    defineNativeInTable(&torchMod->globals, "argmin", torchArgminNative, 1);
+    defineNativeInTable(&torchMod->globals, "topk", torchTopkNative, 2);
+    defineNativeInTable(&torchMod->globals, "where", torchWhereNative, 3);
+    defineNativeInTable(&torchMod->globals, "clip", torchClampNative, 3);
+    defineNativeInTable(&torchMod->globals, "cosine_similarity", torchCosineSimilarityNative, 2);
     defineNativeInTable(&torchMod->globals, "matmul", torchMatmulNative, 2);
     defineNativeInTable(&torchMod->globals, "mm", torchMatmulNative, 2);
     defineNativeInTable(&torchMod->globals, "bmm", torchMatmulNative, 2);
@@ -712,6 +908,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&functionalMod->globals, "mrl_slice", torchMrlSliceNative, 2);
     defineNativeInTable(&functionalMod->globals, "vicreg_loss", nnVICRegLossNative, -1);
     defineNativeInTable(&functionalMod->globals, "grpo_loss", nnGRPOLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "cosine_similarity", torchCosineSimilarityNative, 2);
     tableSet(&nnMod->globals, copyString("functional", 10), OBJ_VAL(functionalMod));
     tableSet(&torchMod->globals, copyString("F", 1), OBJ_VAL(functionalMod));
 

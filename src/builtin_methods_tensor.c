@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/simd_vector.h"
 
 bool callTensorMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_TENSOR(receiver)) {
@@ -102,7 +103,7 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
-        if (strcmp(methodName, "tolist") == 0 || strcmp(methodName, "numpy") == 0) {
+        if (strcmp(methodName, "tolist") == 0 || strcmp(methodName, "numpy") == 0 || strcmp(methodName, "data") == 0) {
             ObjList* list = newList();
             push(OBJ_VAL(list));
             if (t->ndim == 2) {
@@ -166,7 +167,7 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
-        if (strcmp(methodName, "clamp") == 0) {
+        if (strcmp(methodName, "clamp") == 0 || strcmp(methodName, "clip") == 0) {
             double minV = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : -1e9;
             double maxV = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e9;
             *outResult = OBJ_VAL(tensorClamp(t, minV, maxV));
@@ -277,6 +278,116 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
                 t->requiresGrad = AS_BOOL(args[0]);
             }
             *outResult = BOOL_VAL(t->requiresGrad);
+            return true;
+        }
+
+        if (strcmp(methodName, "add") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) { *outResult = OBJ_VAL(autogradAdd(t, AS_TENSOR(args[0]))); return true; }
+            if (IS_NUMBER(args[0])) {
+                double s = AS_NUMBER(args[0]);
+                ObjTensor* out = newTensor(t->ndim, t->shape);
+                for (int64_t i = 0; i < t->totalElements; i++) out->data[i] = t->data[i] + s;
+                *outResult = OBJ_VAL(out);
+                return true;
+            }
+            return false;
+        }
+
+        if (strcmp(methodName, "sub") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) { *outResult = OBJ_VAL(autogradSub(t, AS_TENSOR(args[0]))); return true; }
+            if (IS_NUMBER(args[0])) {
+                double s = AS_NUMBER(args[0]);
+                ObjTensor* out = newTensor(t->ndim, t->shape);
+                for (int64_t i = 0; i < t->totalElements; i++) out->data[i] = t->data[i] - s;
+                *outResult = OBJ_VAL(out);
+                return true;
+            }
+            return false;
+        }
+
+        if (strcmp(methodName, "mul") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) { *outResult = OBJ_VAL(autogradMul(t, AS_TENSOR(args[0]))); return true; }
+            if (IS_NUMBER(args[0])) {
+                ObjTensor* out = newTensor(t->ndim, t->shape);
+                simdVectorScale(t->data, AS_NUMBER(args[0]), out->data, (size_t)t->totalElements);
+                *outResult = OBJ_VAL(out);
+                return true;
+            }
+            return false;
+        }
+
+        if (strcmp(methodName, "div") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) { *outResult = OBJ_VAL(autogradDiv(t, AS_TENSOR(args[0]))); return true; }
+            if (IS_NUMBER(args[0])) {
+                double s = AS_NUMBER(args[0]);
+                double inv = fabs(s) > 1e-15 ? (1.0 / s) : 0.0;
+                ObjTensor* out = newTensor(t->ndim, t->shape);
+                simdVectorScale(t->data, inv, out->data, (size_t)t->totalElements);
+                *outResult = OBJ_VAL(out);
+                return true;
+            }
+            return false;
+        }
+
+        if (strcmp(methodName, "dot") == 0) {
+            if (argCount < 1 || !IS_TENSOR(args[0])) return false;
+            ObjTensor* b = AS_TENSOR(args[0]);
+            int64_t count = t->totalElements < b->totalElements ? t->totalElements : b->totalElements;
+            *outResult = FLOAT_VAL(simdVectorDot(t->data, b->data, (size_t)count));
+            return true;
+        }
+
+        if (strcmp(methodName, "neg") == 0) {
+            *outResult = OBJ_VAL(autogradNeg(t));
+            return true;
+        }
+
+        if (strcmp(methodName, "argmax") == 0) {
+            *outResult = INT_VAL(simdVectorArgmax(t->data, (size_t)t->totalElements));
+            return true;
+        }
+
+        if (strcmp(methodName, "argmin") == 0) {
+            *outResult = INT_VAL(simdVectorArgmin(t->data, (size_t)t->totalElements));
+            return true;
+        }
+
+        if (strcmp(methodName, "topk") == 0) {
+            int64_t k = (argCount >= 1 && IS_INT(args[0])) ? AS_INT(args[0]) : 1;
+            if (k > t->totalElements) k = t->totalElements;
+            if (k < 0) k = 0;
+            int64_t shape[1] = { k };
+            ObjTensor* vals = newTensor(1, shape);
+            push(OBJ_VAL(vals));
+            int64_t* idxs = (int64_t*)malloc(sizeof(int64_t) * (k > 0 ? (size_t)k : 1));
+            if (idxs) simdVectorTopK(t->data, (size_t)t->totalElements, (size_t)k, vals->data, idxs);
+            ObjList* idxList = newList();
+            push(OBJ_VAL(idxList));
+            for (int64_t i = 0; i < k; i++) listAppend(idxList, INT_VAL(idxs ? idxs[i] : 0));
+            free(idxs);
+            ObjDict* res = newDict();
+            push(OBJ_VAL(res));
+            dictSet(res, OBJ_VAL(copyString("values", 6)), OBJ_VAL(vals));
+            dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(idxList));
+            pop(); pop(); pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+
+        if (strcmp(methodName, "fill_") == 0) {
+            double v = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+            for (int64_t i = 0; i < t->totalElements; i++) t->data[i] = v;
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "zero_") == 0) {
+            memset(t->data, 0, sizeof(double) * (size_t)t->totalElements);
+            *outResult = receiver;
             return true;
         }
     }

@@ -23,6 +23,12 @@ double simdVectorMin(const double* a, size_t n);
 void simdVectorRelu(const double* in, double* out, size_t n);
 void simdVectorSigmoid(const double* in, double* out, size_t n);
 void simdVectorTanh(const double* in, double* out, size_t n);
+void simdVectorGelu(const double* in, double* out, size_t n);
+void simdVectorSoftmax(const double* in, double* out, size_t n);
+double simdVectorCosineSimilarity(const double* a, const double* b, size_t n);
+void simdVectorTopK(const double* in, size_t n, size_t k, double* outVals, int64_t* outIndices);
+int64_t simdVectorArgmax(const double* in, size_t n);
+int64_t simdVectorArgmin(const double* in, size_t n);
 void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, size_t K, size_t N);
 void simdMatrixTranspose(const double* in, double* out, size_t rows, size_t cols);
 

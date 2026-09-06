@@ -1,0 +1,207 @@
+# examples/95_simd_and_torch_advancements.rdy
+# Comprehensive demonstration of RudyLang SIMD hardware vectorization,
+# polymorphic SIMD operations on lists and tensors, and PyTorch-parity APIs.
+
+import simd
+import torch
+import torch.nn.functional as F
+
+def test_simd_hardware_detection():
+    print("=== 1. SIMD Hardware Capabilities ===")
+    has_simd = simd.is_available()
+    has_avx2 = simd.avx2_available()
+    print("SIMD vector subsystem available:", has_simd)
+    print("AVX2 hardware acceleration detected:", has_avx2)
+    assert has_simd == True
+
+def test_simd_polymorphic_lists():
+    print("\n=== 2. SIMD Polymorphic Operations on Lists ===")
+    a = [1.0, 2.0, 3.0, 4.0]
+    b = [5.0, 6.0, 7.0, 8.0]
+    
+    # Binary vector operations
+    added = simd.add(a, b)
+    subbed = simd.sub(b, a)
+    mulled = simd.mul(a, b)
+    divved = simd.div(b, a)
+    scaled = simd.scale(a, 2.5)
+    
+    print("simd.add([1..4], [5..8]):", added)
+    print("simd.sub([5..8], [1..4]):", subbed)
+    print("simd.mul([1..4], [5..8]):", mulled)
+    print("simd.div([5..8], [1..4]):", divved)
+    print("simd.scale([1..4], 2.5):", scaled)
+    
+    # Reductions & metrics
+    dot = simd.dot(a, b)
+    norm_a = simd.norm(a)
+    cos_sim = simd.cosine_similarity(a, b)
+    max_idx = simd.argmax([1.0, 9.0, 3.0, 7.0])
+    min_idx = simd.argmin([5.0, 2.0, 8.0, 1.0])
+    
+    print("simd.dot(a, b):", dot)
+    print("simd.norm(a):", norm_a)
+    print("simd.cosine_similarity(a, b):", cos_sim)
+    print("simd.argmax([1, 9, 3, 7]):", max_idx)
+    print("simd.argmin([5, 2, 8, 1]):", min_idx)
+    assert max_idx == 1
+    assert min_idx == 3
+    
+    # Top-K
+    top = simd.topk([10.0, 50.0, 20.0, 40.0, 30.0], 3)
+    print("simd.topk(values, 3):", top["values"], "indices:", top["indices"])
+    assert top["indices"][0] == 1 # 50.0 is index 1
+    
+    # 2D Matrix operations
+    mat_a = [[1.0, 2.0], [3.0, 4.0]]
+    mat_b = [[5.0, 6.0], [7.0, 8.0]]
+    mat_c = simd.matmul(mat_a, mat_b)
+    transposed = simd.transpose(mat_a)
+    print("simd.matmul(2x2, 2x2):", mat_c)
+    print("simd.transpose(mat_a):", transposed)
+
+def test_simd_polymorphic_tensors():
+    print("\n=== 3. SIMD Polymorphic Operations on Tensors ===")
+    t1 = torch.tensor([1.0, 2.0, 3.0, 4.0])
+    t2 = torch.tensor([5.0, 6.0, 7.0, 8.0])
+    
+    # Polymorphic dispatch accepting tensors
+    res_add = simd.add(t1, t2)
+    res_sub = simd.sub(t2, t1)
+    res_mul = simd.mul(t1, t2)
+    res_div = simd.div(t2, t1)
+    res_gelu = simd.gelu(t1)
+    
+    print("simd.add(tensor, tensor):", res_add.data())
+    print("simd.sub(tensor, tensor):", res_sub.data())
+    print("simd.mul(tensor, tensor):", res_mul.data())
+    print("simd.div(tensor, tensor):", res_div.data())
+    print("simd.gelu(tensor):", res_gelu.data())
+    
+    # Tensor argmax/argmin and topk via simd
+    t_rand = torch.tensor([12.0, 4.0, 99.0, 15.0])
+    assert simd.argmax(t_rand) == 2
+    assert simd.argmin(t_rand) == 1
+    
+    top_t = simd.topk(t_rand, 2)
+    print("simd.topk(tensor, 2):", top_t["values"].data(), "indices:", top_t["indices"])
+    assert top_t["indices"][0] == 2
+
+def test_torch_extended_functional_api():
+    print("\n=== 4. Extended PyTorch Functional APIs ===")
+    x = torch.tensor([2.0, 4.0, 6.0, 8.0])
+    y = torch.tensor([1.0, 2.0, 3.0, 4.0])
+    
+    # Elementwise arithmetic
+    print("torch.add(x, y):", torch.add(x, y).data())
+    print("torch.sub(x, y):", torch.sub(x, y).data())
+    print("torch.mul(x, y):", torch.mul(x, y).data())
+    print("torch.div(x, y):", torch.div(x, y).data())
+    print("torch.neg(x):", torch.neg(x).data())
+    
+    # Scalar broadcasts
+    print("torch.add(x, 10.0):", torch.add(x, 10.0).data())
+    print("torch.mul(x, 0.5):", torch.mul(x, 0.5).data())
+    
+    # Dot product
+    print("torch.dot(x, y):", torch.dot(x, y))
+    
+    # Argmax, Argmin, TopK
+    scores = torch.tensor([0.1, 0.8, 0.3, 0.95, 0.2])
+    print("torch.argmax(scores):", torch.argmax(scores))
+    print("torch.argmin(scores):", torch.argmin(scores))
+    assert torch.argmax(scores) == 3
+    assert torch.argmin(scores) == 0
+    
+    top2 = torch.topk(scores, 2)
+    print("torch.topk(scores, 2):", top2["values"].data(), "indices:", top2["indices"])
+    assert top2["indices"][0] == 3 # 0.95
+    assert top2["indices"][1] == 1 # 0.8
+    
+    # where and clip
+    cond = torch.tensor([1.0, 0.0, 1.0, 0.0])
+    ones = torch.tensor([10.0, 10.0, 10.0, 10.0])
+    twos = torch.tensor([20.0, 20.0, 20.0, 20.0])
+    w = torch.where(cond, ones, twos)
+    print("torch.where(cond, 10, 20):", w.data())
+    assert w.data() == [10.0, 20.0, 10.0, 20.0]
+    
+    raw_vals = torch.tensor([-5.0, 0.5, 3.2, 10.0])
+    clipped = torch.clip(raw_vals, 0.0, 3.0)
+    print("torch.clip(vals, 0.0, 3.0):", clipped.data())
+    assert clipped.data() == [0.0, 0.5, 3.0, 3.0]
+    
+    # Cosine Similarity
+    v1 = torch.tensor([1.0, 0.0])
+    v2 = torch.tensor([0.0, 1.0])
+    v3 = torch.tensor([2.0, 0.0])
+    print("torch.cosine_similarity(orthogonal):", torch.cosine_similarity(v1, v2))
+    print("F.cosine_similarity(parallel):", F.cosine_similarity(v1, v3))
+    assert torch.cosine_similarity(v1, v2) == 0.0
+    assert F.cosine_similarity(v1, v3) == 1.0
+
+def test_torch_like_factories():
+    print("\n=== 5. PyTorch *_like Factory Functions ===")
+    proto = torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0])
+    
+    z = torch.zeros_like(proto)
+    o = torch.ones_like(proto)
+    f = torch.full_like(proto, 7.5)
+    r = torch.randn_like(proto)
+    
+    print("torch.zeros_like:", z.data())
+    print("torch.ones_like:", o.data())
+    print("torch.full_like(7.5):", f.data())
+    print("torch.randn_like:", r.data())
+    
+    assert z.data() == [0.0, 0.0, 0.0, 0.0, 0.0]
+    assert o.data() == [1.0, 1.0, 1.0, 1.0, 1.0]
+    assert f.data() == [7.5, 7.5, 7.5, 7.5, 7.5]
+    assert len(r.data()) == 5
+
+def test_tensor_object_methods():
+    print("\n=== 6. Tensor Object Methods ===")
+    t = torch.tensor([1.0, 2.0, 3.0, 4.0])
+    other = torch.tensor([10.0, 20.0, 30.0, 40.0])
+    
+    print("t.add(other):", t.add(other).data())
+    print("t.sub(other):", t.sub(other).data())
+    print("t.mul(other):", t.mul(other).data())
+    print("t.div(other):", t.div(other).data())
+    print("t.neg():", t.neg().data())
+    print("t.dot(other):", t.dot(other))
+    
+    scores = torch.tensor([4.0, 1.0, 9.0, 3.0])
+    print("scores.argmax():", scores.argmax())
+    print("scores.argmin():", scores.argmin())
+    assert scores.argmax() == 2
+    assert scores.argmin() == 1
+    
+    top = scores.topk(2)
+    print("scores.topk(2):", top["values"].data(), "indices:", top["indices"])
+    
+    # clip, fill_, zero_
+    c = scores.clip(2.0, 5.0)
+    print("scores.clip(2.0, 5.0):", c.data())
+    assert c.data() == [4.0, 2.0, 5.0, 3.0]
+    
+    mut = torch.tensor([1.0, 2.0, 3.0])
+    mut.fill_(42.0)
+    print("mut.fill_(42.0):", mut.data())
+    assert mut.data() == [42.0, 42.0, 42.0]
+    
+    mut.zero_()
+    print("mut.zero_():", mut.data())
+    assert mut.data() == [0.0, 0.0, 0.0]
+
+def main():
+    print("Starting Rudy SIMD & PyTorch Advancements Verification...")
+    test_simd_hardware_detection()
+    test_simd_polymorphic_lists()
+    test_simd_polymorphic_tensors()
+    test_torch_extended_functional_api()
+    test_torch_like_factories()
+    test_tensor_object_methods()
+    print("\n>>> ALL SIMD & PYTORCH ADVANCEMENTS VERIFIED SUCCESSFULLY! <<<")
+
+main()

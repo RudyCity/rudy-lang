@@ -6,7 +6,16 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.130.0
+## 🚀 Key Features of Rudy v7.131.0
+
+### 0. Hardware SIMD Acceleration & PyTorch Parity Expansion (v7.131.0)
+Rudy v7.131.0 brings advanced hardware SIMD vectorization and comprehensive PyTorch functional & tensor parity:
+1. **AVX2 256-bit Vectorized Kernels**: Hand-tuned AVX2 vector routines with runtime CPU detection (`simdIsAvx2Supported`) for elementwise arithmetic, activations (`relu`, `gelu`, `sigmoid`, `tanh`), `softmax`, `norm`, `dot`, `cosine_similarity`, `topk`, `argmax`, `argmin`, `matmul`, and `transpose`.
+2. **Hardware SIMD-Accelerated Autograd**: SIMD vector kernels hooked directly into the forward and reverse-mode gradient engine (`autogradAdd`, `autogradSub`, `autogradMul`, `autogradDiv`, `autogradMatMul`, `autogradGELU`, etc.).
+3. **Polymorphic SIMD Standard Module (`import simd`)**: Polymorphic dispatch transparently supporting both Rudy lists and contiguous double-buffer tensors (`simd.add`, `simd.sub`, `simd.mul`, `simd.div`, `simd.scale`, `simd.dot`, `simd.norm`, `simd.cosine_similarity`, `simd.topk`, `simd.argmax`, `simd.argmin`, `simd.matmul`, `simd.transpose`).
+4. **PyTorch Functional & Factory API Parity (`torch`, `torch.nn.functional as F`)**: Added `torch.add/sub/mul/div/dot/neg`, `torch.argmax/argmin/topk`, `torch.where`, `torch.clip`, `torch.cosine_similarity`, `F.cosine_similarity`, and prototype shape factories (`torch.zeros_like`, `torch.ones_like`, `torch.randn_like`, `torch.full_like`).
+5. **Tensor Object Methods**: Expanded `ObjTensor` method catalog with `.add()`, `.sub()`, `.mul()`, `.div()`, `.dot()`, `.neg()`, `.argmax()`, `.argmin()`, `.topk()`, `.clip()`, `.fill_()`, `.zero_()`, and `.data()`.
+6. **Dedicated Advancement Suite (`examples/95_simd_and_torch_advancements.rdy`)**: Comprehensive verification covering hardware detection, polymorphic list/tensor manipulation, and neural tensor math.
 
 ### 0. Neural Assembly Research, SIMD Backpropagation & In-Place Assembly Training (v7.130.0)
 Rudy v7.130.0 delivers complete assembly-level deep learning capabilities and research-grade AOT vectorization:

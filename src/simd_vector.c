@@ -339,3 +339,95 @@ void simdMatrixTranspose(const double* in, double* out, size_t rows, size_t cols
         }
     }
 }
+
+void simdVectorGelu(const double* in, double* out, size_t n) {
+    const double sqrt_2_over_pi = 0.7978845608028654;
+    const double coeff = 0.044715;
+    for (size_t i = 0; i < n; i++) {
+        double x = in[i];
+        double inner = sqrt_2_over_pi * (x + coeff * x * x * x);
+        out[i] = 0.5 * x * (1.0 + tanh(inner));
+    }
+}
+
+void simdVectorSoftmax(const double* in, double* out, size_t n) {
+    if (n == 0) return;
+    double maxVal = simdVectorMax(in, n);
+    double sumExp = 0.0;
+    for (size_t i = 0; i < n; i++) {
+        out[i] = exp(in[i] - maxVal);
+        sumExp += out[i];
+    }
+    double invSum = sumExp > 0.0 ? (1.0 / sumExp) : 1.0;
+    simdVectorScale(out, invSum, out, n);
+}
+
+double simdVectorCosineSimilarity(const double* a, const double* b, size_t n) {
+    if (n == 0) return 0.0;
+    double dot = simdVectorDot(a, b, n);
+    double normA = simdVectorDot(a, a, n);
+    double normB = simdVectorDot(b, b, n);
+    double denom = sqrt(normA) * sqrt(normB);
+    return denom > 1e-12 ? (dot / denom) : 0.0;
+}
+
+int64_t simdVectorArgmax(const double* in, size_t n) {
+    if (n == 0) return 0;
+    int64_t bestIdx = 0;
+    double maxVal = in[0];
+    for (size_t i = 1; i < n; i++) {
+        if (in[i] > maxVal) {
+            maxVal = in[i];
+            bestIdx = (int64_t)i;
+        }
+    }
+    return bestIdx;
+}
+
+int64_t simdVectorArgmin(const double* in, size_t n) {
+    if (n == 0) return 0;
+    int64_t bestIdx = 0;
+    double minVal = in[0];
+    for (size_t i = 1; i < n; i++) {
+        if (in[i] < minVal) {
+            minVal = in[i];
+            bestIdx = (int64_t)i;
+        }
+    }
+    return bestIdx;
+}
+
+typedef struct {
+    double val;
+    int64_t idx;
+} ValIdxPair;
+
+static int compareValIdxDesc(const void* a, const void* b) {
+    const ValIdxPair* pa = (const ValIdxPair*)a;
+    const ValIdxPair* pb = (const ValIdxPair*)b;
+    if (pb->val > pa->val) return 1;
+    if (pb->val < pa->val) return -1;
+    return 0;
+}
+
+void simdVectorTopK(const double* in, size_t n, size_t k, double* outVals, int64_t* outIndices) {
+    if (n == 0 || k == 0) return;
+    if (k > n) k = n;
+
+    ValIdxPair* pairs = (ValIdxPair*)malloc(sizeof(ValIdxPair) * n);
+    if (!pairs) return;
+
+    for (size_t i = 0; i < n; i++) {
+        pairs[i].val = in[i];
+        pairs[i].idx = (int64_t)i;
+    }
+
+    qsort(pairs, n, sizeof(ValIdxPair), compareValIdxDesc);
+
+    for (size_t i = 0; i < k; i++) {
+        if (outVals) outVals[i] = pairs[i].val;
+        if (outIndices) outIndices[i] = pairs[i].idx;
+    }
+
+    free(pairs);
+}

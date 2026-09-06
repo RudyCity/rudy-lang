@@ -2,6 +2,27 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.131.0] - 2026-09-06
+
+### Added
+- **SIMD Hardware Vectorization Engine & AVX2 Kernels (`src/simd_vector.c`, `include/rudy/simd_vector.h`)**:
+  - Implemented runtime CPU feature detection (`simdIsAvx2Supported`, `simdIsSse4Supported`, `simdIsNeonSupported`).
+  - Implemented AVX2-accelerated 256-bit SIMD execution kernels with scalar fallback: `simdVectorAdd`, `simdVectorSub`, `simdVectorMul`, `simdVectorDiv`, `simdVectorScale`, `simdVectorDot`, `simdVectorRelu`, `simdVectorSigmoid`, `simdVectorTanh`, `simdVectorGelu`, `simdVectorSoftmax`, `simdVectorCosineSimilarity`, `simdVectorTopK`, `simdVectorArgmax`, `simdVectorArgmin`, `simdVectorMatMul`, and `simdMatrixTranspose`.
+- **Hardware-Accelerated Autograd Engine (`src/autograd_ops.c`)**:
+  - Connected SIMD vector kernels directly into the autograd forward and backward passes for `autogradAdd`, `autogradSub`, `autogradMul`, `autogradDiv`, `autogradMatMul`, `autogradReLU`, `autogradSigmoid`, `autogradTanh`, `autogradGELU`, `autogradSum`, `autogradMean`, and `autogradNeg`.
+- **Polymorphic SIMD Module (`src/builtin_stdlib_simd.c`)**:
+  - Upgraded the `simd` standard library module to seamlessly support both lists and high-performance tensor buffers.
+  - Added `simd.is_available()`, `simd.avx2_available()`, `simd.sub()`, `simd.div()`, `simd.scale()`, `simd.gelu()`, `simd.cosine_similarity()`, `simd.topk()`, `simd.argmax()`, `simd.argmin()`, `simd.matmul()`, and `simd.transpose()`.
+- **PyTorch Parity Functional & Factory Primitives (`src/torch.c`, `include/rudy/torch.h`)**:
+  - Implemented `torch.add`, `torch.sub`, `torch.mul`, `torch.div`, `torch.dot`, `torch.neg` with scalar broadcast support.
+  - Implemented `torch.argmax`, `torch.argmin`, and `torch.topk` returning dicts with values and indices.
+  - Implemented `torch.where`, `torch.clip`, `torch.cosine_similarity` and registered `F.cosine_similarity`.
+  - Implemented prototype shape factories: `torch.zeros_like`, `torch.ones_like`, `torch.randn_like`, `torch.full_like`.
+- **Tensor Object Methods (`src/builtin_methods_tensor.c`)**:
+  - Added tensor methods: `add`, `sub`, `mul`, `div`, `dot`, `neg`, `argmax`, `argmin`, `topk`, `clip`, `fill_`, `zero_`, and `data` (alias for `tolist`).
+- **Comprehensive Advancement Example (`examples/95_simd_and_torch_advancements.rdy`)**:
+  - Added end-to-end verification script exercising all SIMD vectorization capabilities, list/tensor polymorphism, PyTorch operations, and tensor object methods.
+
 ## [7.130.0] - 2026-09-06
 
 ### Added
