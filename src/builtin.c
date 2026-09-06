@@ -44,6 +44,8 @@
 #include "rudy/edge_worker.h"
 #include "rudy/test_framework.h"
 #include "rudy/react_engine.h"
+#include "rudy/semantic_ast_embed.h"
+#include "rudy/e2e_runner.h"
 
 void defineNativeInTable(Table* table, const char* name, NativeFn function, int arity) {
     push(OBJ_VAL(copyString(name, (int)strlen(name))));
@@ -92,6 +94,8 @@ void registerStandardModules(void) {
     registerBuiltinTraceback();
     registerBuiltinReact();
     registerBuiltinAutoHeal();
+    registerBuiltinSemanticAstEmbed();
+    registerBuiltinE2ERunner();
 
     // 66b. nn & optim modules
     ObjModule* nnMod = getOrCreateModule("nn");

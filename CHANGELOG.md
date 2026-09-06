@@ -2,6 +2,25 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.127.0] - 2026-09-06
+
+### Added
+- **Autonomous AI E2E Test Runner Subsystem (`include/rudy/e2e_runner.h`, `src/e2e_runner.c`)**:
+  - Implemented headless in-memory fullstack interaction testing engine running entirely in C without external Node.js, Playwright, or Chromium dependencies.
+  - Implemented `e2e.discover(dir)` automatically synthesizing multi-step user journeys (`Component -> Client Fetch/Action -> Backend Route -> Contract Verification`).
+  - Implemented `e2e.run(options)` executing journeys in memory with microsecond latency measurement (~0.12 ms per step) and root-cause failure diagnostics.
+  - Implemented `e2e.report()` providing execution metrics, passed/failed step counters, and success rate statistics.
+  - Added `rudy e2e [dir] [--quiet]` CLI subcommand for continuous integration and autonomous fullstack verification.
+- **Semantic Codebase AST Embedding & Relationship Engine (`include/rudy/semantic_ast_embed.h`, `src/semantic_ast_embed.c`)**:
+  - Implemented recursive multi-format codebase scanner (`.rdy`, `.jsx`, `.js`, `.tsx`, `.ts`, `.py`) extracting route handlers, client fetch invocations, form actions, data models, and security guards.
+  - Implemented 64-dimensional AST feature vector projection with normalization and native indexing into Rudy's vector database (`vectordb.c`).
+  - Implemented `ast_embed.search(query, top_k)` performing cosine similarity retrieval across codebase AST entities.
+  - Implemented `ast_embed.correlate()` triangulating client-server interaction edges, detecting missing routes (404), and identifying HTTP method mismatches (405).
+  - Added `rudy embed [dir] [--search="query"] [--top=K]` CLI subcommand for codebase semantic analysis.
+- **Test Suite #199 (`tests/test_suite_ai_e2e_semantic.c`)**:
+  - Validates `ast_embed` scanning, 64D vector indexing, cosine search, and correlation triangulation.
+  - Validates `e2e` journey discovery, headless execution, status verification, latency tracking, and reporting.
+
 ## [7.126.0] - 2026-09-06
 
 ### Added

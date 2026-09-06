@@ -24,6 +24,8 @@
 #include "rudy/test_framework.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_serving.h"
+#include "rudy/semantic_ast_embed.h"
+#include "rudy/e2e_runner.h"
 #include <signal.h>
 
 static void rudyCrashSignalHandler(int sig) {
@@ -820,6 +822,18 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && strcmp(argv[1], "edge") == 0) {
         int r = handleEdgeCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "embed") == 0) {
+        int r = handleEmbedCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "e2e") == 0) {
+        int r = handleE2ECommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

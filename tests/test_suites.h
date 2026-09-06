@@ -203,5 +203,6 @@ void testFullstackReactAdvancedSuite(void);
 void testFullstackReactExtremeSuite(void);
 void testFullstackReactUltimateSuite(void);
 void testAiAutohealFrameworkSuite(void);
+void testAiE2eSemanticSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
