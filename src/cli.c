@@ -841,8 +841,8 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  -W <arg>            : Warning control (arg is action:message:category:module:lineno)\n");
     printf("  -x                  : Skip first line of source, allowing use of non-Unix #!cmd\n");
     printf("  -X <opt>            : Set implementation-specific option (try -X dev, -X showrefcount)\n");
-    printf("  --skills            : List all available AI agent skills and language references\n");
-    printf("  --skill <name>      : Read full documentation for an AI skill (e.g. --skill syntax)\n");
+    printf("  --skills            : List all 9 AI agent skills (syntax, concurrency, perf, stdlib, tooling, internals, enterprise, edge, ai)\n");
+    printf("  --skill <name>      : Read full documentation for an AI skill (e.g. --skill ai, --skill syntax)\n");
     printf("  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n");
     printf("  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n");
     printf("  --                  : End of option list; all following arguments are passed as sys.argv\n");
@@ -854,7 +854,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  doctor [options]    : Diagnose development environment, toolchains & project health\n");
     printf("  run <file>          : Execute JS, TS, ESM, or Rudy script\n");
     printf("  format [options] <f>: Format Rudy source code to canonical style\n");
-    printf("  skills [name]       : List or read AI skills reference (e.g. 'rudy skills', 'rudy skill syntax')\n");
+    printf("  skills [name]       : List or inspect 9 AI agent skills (syntax, concurrency, perf, stdlib, tooling, internals, enterprise, edge, ai)\n");
     printf("  build <file> -o <e> : Build self-contained standalone binary (.exe)\n");
     printf("  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n");
     printf("  dev <file>          : Run dev server with live auto-reloading on save\n");
@@ -865,10 +865,17 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
     printf("  test <file>         : Run test script and verify assertions\n");
     printf("  doc <file>          : Generate Markdown documentation from source\n");
     printf("  check <file>        : Validate static syntax and types\n");
+    printf("  embed [dir] [opts]  : Semantic codebase AST embedding & vector search\n");
+    printf("  e2e [dir] [options] : Autonomous in-memory headless AI E2E test runner\n");
+    printf("  model-to-asm <f> -o : AOT Neural Assembly compiler (.rmdl to .rasm)\n");
+    printf("  run-asm <f.rasm>    : Standalone assembly neural inference runner\n");
+    printf("  train-asm <f.rasm>  : In-place SGD neural assembly trainer\n");
+    printf("  audit [dir] [opts]  : Fullstack AST integrity auditor & auto-healer\n");
     printf("  js <file.js>        : Execute JavaScript ES2023+ (QuickJS-NG engine)\n");
     printf("  flutter <file.dart> : Execute Flutter / Dart application\n");
     printf("  rn <file>           : Execute React Native mobile application\n");
     printf("  web                 : Micro-web framework, route guards & middlewares\n");
+    printf("  edge [dev|deploy]   : Serverless Edge & Cloudflare Workers runtime\n");
     printf("  unpack              : Tuple, sequence & extended star unpacking reference\n");
 
     if (showAll) {
@@ -957,13 +964,7 @@ void printSubcommandHelp(const char* sub) {
         printf("Usage:\n");
         printf("  rudy test <file.rdy>          : Run test assertions and report failure traces\n");
     } else if (strcmp(sub, "skills") == 0 || strcmp(sub, "skill") == 0) {
-        printf("Rudy AI Skills Reference & Project Setup (`rudy skills`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy skills                       : List all 8 specialized AI skills with aliases\n");
-        printf("  rudy skill <name>                 : Display full documentation for a skill\n");
-        printf("  rudy skills install [path]        : Install all 8 skills + AGENTS.md into a project\n");
-        printf("  rudy skills install <skill> [path]: Install a specific skill into a project\n");
-        printf("  rudy skills init [path]           : Initialize Rudy AI skills in a project\n");
+        printSkillsHelp();
     } else if (strcmp(sub, "doctor") == 0) {
         printf("Rudy Environment & Toolchain Diagnostics (`rudy doctor`):\n\n");
         printf("Usage:\n");

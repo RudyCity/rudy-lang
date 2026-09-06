@@ -751,10 +751,10 @@ void testPythonAdvancedFeatures(void) {
 void testAiSkillsCliSuite(void) {
     printf("168. Testing Rudy AI Skills CLI & Reference Suite...\n");
 
-    // 1. Check skill registry count (8 skills)
+    // 1. Check skill registry count (9 skills)
     int count = getRudySkillCount();
-    printf("Skill count == 8: %s\n", count == 8 ? "True" : "False");
-    if (count != 8) exit(1);
+    printf("Skill count == 9: %s\n", count == 9 ? "True" : "False");
+    if (count != 9) exit(1);
 
     // 2. Check skill lookup by full name, short alias, and prefix
     const RudySkillInfo* s1 = findRudySkill("rudy-syntax-fundamentals");
@@ -788,6 +788,14 @@ void testAiSkillsCliSuite(void) {
     const RudySkillInfo* s8 = findRudySkill("edge");
     printf("Lookup edge by alias: %s\n", (s8 && strcmp(s8->name, "rudy-edge") == 0) ? "True" : "False");
     if (!s8) exit(1);
+
+    const RudySkillInfo* s9 = findRudySkill("ai");
+    printf("Lookup ai by alias: %s\n", (s9 && strcmp(s9->name, "rudy-ai-and-deep-learning") == 0) ? "True" : "False");
+    if (!s9) exit(1);
+
+    const RudySkillInfo* s9torch = findRudySkill("torch");
+    printf("Lookup torch by alias: %s\n", (s9torch && strcmp(s9torch->name, "rudy-ai-and-deep-learning") == 0) ? "True" : "False");
+    if (!s9torch) exit(1);
 
     // Negative lookup
     const RudySkillInfo* sFail = findRudySkill("nonexistent_skill_xyz");

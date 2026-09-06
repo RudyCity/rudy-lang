@@ -85,6 +85,17 @@ static const RudySkillInfo SKILLS[] = {
         "Cloudflare Workers runtime, Edge KV, D1 SQL database, R2 object storage, Vectorize vector DB, "
         "Workers AI inference, Queues, Cron triggers, SSE streaming, Durable Objects, and Hyperdrive.",
         "When building edge functions, serverless microservices, CDN edge caching, or Cloudflare Workers."
+    },
+    {
+        "rudy-ai-and-deep-learning",
+        "ai",
+        "AI, Deep Learning & Neural Assembly",
+        "PyTorch native parity (torch), autograd differentiation with SIMD AVX2 acceleration, "
+        "neural layers (Linear, Conv2d, LayerNorm, SiLU, Attention), loss functions (MSE, BCEWithLogits, "
+        "CrossEntropy), GGUF LLM inference, 1-bit BitNet ternary quantization, semantic AST embedding "
+        "(ast_embed), autonomous in-memory E2E testing (e2e), and Neural Assembly (.rasm) AOT compilation & training.",
+        "When designing or training neural models, running local LLMs, compiling models to assembly, "
+        "or building autonomous AI testing pipelines."
     }
 };
 
@@ -136,9 +147,28 @@ const RudySkillInfo* findRudySkill(const char* query) {
         if (strEqualsIgnoreCase(SKILLS[i].name, query)) return &SKILLS[i];
     }
 
-    /* 2. Short name match (e.g. 'syntax', 'stdlib', 'edge') */
+    /* 2. Short name match (e.g. 'syntax', 'stdlib', 'edge', 'ai') */
     for (int i = 0; i < SKILL_COUNT; i++) {
         if (strEqualsIgnoreCase(SKILLS[i].shortName, query)) return &SKILLS[i];
+    }
+
+    /* 2b. Known common aliases */
+    if (strEqualsIgnoreCase(query, "torch") || strEqualsIgnoreCase(query, "deeplearning") ||
+        strEqualsIgnoreCase(query, "deep-learning") || strEqualsIgnoreCase(query, "nn") ||
+        strEqualsIgnoreCase(query, "autograd") || strEqualsIgnoreCase(query, "neural")) {
+        return findRudySkill("rudy-ai-and-deep-learning");
+    }
+    if (strEqualsIgnoreCase(query, "cloudflare") || strEqualsIgnoreCase(query, "workers") ||
+        strEqualsIgnoreCase(query, "serverless")) {
+        return findRudySkill("rudy-edge");
+    }
+    if (strEqualsIgnoreCase(query, "simd") || strEqualsIgnoreCase(query, "jit") ||
+        strEqualsIgnoreCase(query, "gpu") || strEqualsIgnoreCase(query, "benchmark")) {
+        return findRudySkill("rudy-perf-engineering");
+    }
+    if (strEqualsIgnoreCase(query, "async") || strEqualsIgnoreCase(query, "actor") ||
+        strEqualsIgnoreCase(query, "threads") || strEqualsIgnoreCase(query, "socket")) {
+        return findRudySkill("rudy-concurrency");
     }
 
     /* 3. Without 'rudy-' prefix match (e.g. 'syntax-fundamentals') */
@@ -182,10 +212,33 @@ void printSkillsList(void) {
     printf("  rudy skill stdlib                 : Read complete standard library APIs\n");
     printf("  rudy skill tooling                : Read CLI commands, build & transpile docs\n");
     printf("  rudy --skill rudy-edge            : Read Cloudflare & serverless edge guide\n");
-    printf("  rudy skills install               : Install all 8 AI skills into current project (.agents/skills/)\n");
-    printf("  rudy skills install ./my-project  : Install all 8 AI skills into target project\n");
+    printf("  rudy skill ai                     : Read PyTorch parity, autograd & Neural Assembly docs\n");
+    printf("  rudy skills install               : Install all %d AI skills into current project (.agents/skills/)\n", SKILL_COUNT);
+    printf("  rudy skills install ./my-project  : Install all %d AI skills into target project\n", SKILL_COUNT);
     printf("  rudy skills install syntax        : Install specific skill into current project\n");
     printf("================================================================================\n");
+}
+
+void printSkillsHelp(void) {
+    printf("Rudy AI Agent Skills & Developer References (`rudy skills`):\n\n");
+    printf("Usage:\n");
+    printf("  rudy skills                       : List all %d specialized AI skills with full summaries\n", SKILL_COUNT);
+    printf("  rudy skill <name>                 : Display full documentation for a skill (or rudy --skill <name>)\n");
+    printf("  rudy skills install [path]        : Install all %d skills + AGENTS.md into project (.agents/skills/)\n", SKILL_COUNT);
+    printf("  rudy skills install <skill> [path]: Install a specific skill into target project\n");
+    printf("  rudy skills init [path]           : Initialize Rudy AI skills in a project\n\n");
+    printf("Available AI Skills (%d skills covering Rudy end-to-end):\n", SKILL_COUNT);
+    for (int i = 0; i < SKILL_COUNT; i++) {
+        const RudySkillInfo* s = &SKILLS[i];
+        printf("  [%d] %-26s (alias: %-11s) : %s\n", i + 1, s->name, s->shortName, s->title);
+    }
+    printf("\nCommon Aliases:\n");
+    printf("  syntax, concurrency, perf, stdlib, tooling, internals, enterprise, edge, ai (torch)\n\n");
+    printf("Examples:\n");
+    printf("  rudy skill ai                     : Read PyTorch parity, autograd & Neural Assembly guide\n");
+    printf("  rudy skill perf                   : Read SIMD vectorization, JIT & GPU guide\n");
+    printf("  rudy skill syntax                 : Read core syntax, types & OOP guide\n");
+    printf("  rudy skills install               : Install all %d skills into ./.agents/skills/\n", SKILL_COUNT);
 }
 
 static FILE* openSkillFile(const char* skillName) {
@@ -394,7 +447,7 @@ static bool generateAgentsMd(const char* targetDir) {
     fprintf(f, "This project is built with **Rudy (RudyLang)**, a high-performance Python-compatible programming language.\n\n");
     fprintf(f, "---\n\n");
     fprintf(f, "## 📚 Rudy AI Agent Skills\n\n");
-    fprintf(f, "All 8 specialized Rudy skills are installed under `.agents/skills/`. Load or inspect them anytime:\n\n");
+    fprintf(f, "All %d specialized Rudy skills are installed under `.agents/skills/`. Load or inspect them anytime:\n\n", SKILL_COUNT);
     fprintf(f, "| Skill | Alias | Focus Area | When to Use |\n");
     fprintf(f, "|---|---|---|---|\n");
     for (int i = 0; i < SKILL_COUNT; i++) {
@@ -451,43 +504,31 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
         return 1;
     }
 
-    bool isCurrentRepo = (strcmp(targetDir, ".") == 0 || strcmp(targetDir, "./") == 0 || strcmp(targetDir, ".\\") == 0);
-    struct stat st;
-    if (isCurrentRepo && stat(dstFile, &st) == 0 && st.st_size > 500) {
-        printf("  [✓] %-26s -> %s\n", skill->name, dstFile);
+    FILE* src = openSkillFileForInstall(skill->name);
+    if (src != NULL) {
+        if (copyFile(src, dstFile)) {
+            fclose(src);
+            printf("  [✓] Installed skill '%s' -> %s\n", skill->name, dstFile);
+            return 0;
+        }
+        fclose(src);
+    }
+
+    if (writeFallbackSkill(skill, dstFile)) {
+        printf("  [✓] Scaffolded skill '%s' -> %s\n", skill->name, dstFile);
         return 0;
     }
 
-    /* Use openSkillFileForInstall (skips CWD) to avoid self-overwrite bug */
-    FILE* src = openSkillFileForInstall(skill->name);
-    bool ok = false;
-    if (src != NULL) {
-        ok = copyFile(src, dstFile);
-        fclose(src);
-    } else {
-        if (stat(dstFile, &st) == 0 && st.st_size > 500) {
-            ok = true; /* Preserve existing rich skill documentation */
-        } else {
-            ok = writeFallbackSkill(skill, dstFile);
-        }
-    }
-
-    if (!ok) {
-        fprintf(stderr, "Error: Failed to write '%s'.\n", dstFile);
-        return 1;
-    }
-
-    printf("  [✓] %-26s -> %s\n", skill->name, dstFile);
-    return 0;
+    fprintf(stderr, "Error: Failed to write skill '%s' to '%s'.\n", skill->name, dstFile);
+    return 1;
 }
 
 int installAllSkillsToProject(const char* targetDir) {
     if (!targetDir || strlen(targetDir) == 0) targetDir = ".";
 
     printf("================================================================================\n");
-    printf("                  Installing Rudy AI Skills to Project                          \n");
+    printf("                  Installing Rudy AI Skills -> %s/.agents/skills/              \n", targetDir);
     printf("================================================================================\n");
-    printf("Target project: %s\n\n", targetDir);
 
     int installed = 0;
     for (int i = 0; i < SKILL_COUNT; i++) {
@@ -553,6 +594,11 @@ int handleSkillsCommand(int argc, const char* argv[]) {
     }
 
     const char* arg = argv[2];
+    if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 || strcmp(arg, "help") == 0) {
+        printSkillsHelp();
+        return 0;
+    }
+
     if (strcmp(arg, "list") == 0 || strcmp(arg, "--list") == 0 || strcmp(arg, "-l") == 0) {
         printSkillsList();
         return 0;
