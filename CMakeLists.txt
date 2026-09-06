@@ -249,6 +249,7 @@ set(RUDY_CORE_SOURCES
     src/react_reconciler.c
     src/audit_auto_heal.c
     src/ai_fullstack_trainer.c
+    src/ai_autoheal_engine.c
 )
 
 # Main CLI executable.
@@ -282,6 +283,7 @@ add_executable(rudy_test
     tests/test_suite_fullstack_react_advanced.c
     tests/test_suite_fullstack_react_extreme.c
     tests/test_suite_fullstack_react_ultimate.c
+    tests/test_suite_ai_autoheal_framework.c
     tests/test_version_sync.c)
 
 if(WIN32)

@@ -1,0 +1,48 @@
+# ai_autoheal/trainer.rdy
+# Rudy AI Auto-Heal Neural Training Pipeline & Model Checkpointer
+
+import autoheal
+
+def train_autoheal_model(dataset, epochs=5, lr=0.001, hidden_dim=256, checkpoint_path=None):
+    """Executes multi-epoch training on the AutoHeal dataset."""
+    print("==================================================================")
+    print("      Rudy AI Auto-Heal Neural Framework Model Trainer            ")
+    print("==================================================================")
+    print(f"Training samples  : {len(dataset)}")
+    print(f"Target epochs     : {epochs}")
+    print(f"Learning rate     : {lr}")
+    print(f"Hidden dimensions : {hidden_dim}")
+    print("------------------------------------------------------------------")
+
+    config = {
+        "epochs": epochs,
+        "learning_rate": lr,
+        "hidden_dim": hidden_dim
+    }
+
+    model = autoheal.train(dataset, config)
+
+    loss_history = model["loss_history"]
+    acc_history = model["accuracy_history"]
+
+    for ep in range(len(loss_history)):
+        loss = loss_history[ep]
+        acc = acc_history[ep] * 100.0
+        print(f"Epoch [{ep + 1}/{epochs}] | Loss: {loss:.4f} | Accuracy: {acc:.1f}%")
+
+    print("------------------------------------------------------------------")
+    print(f"Training complete! Final Accuracy: {model['final_accuracy'] * 100.0:.2f}%")
+
+    if checkpoint_path is not None:
+        saved = autoheal.save_model(model, checkpoint_path)
+        if saved:
+            print(f"Model successfully exported to '{checkpoint_path}'")
+        else:
+            print(f"Warning: Failed to save model checkpoint to '{checkpoint_path}'")
+
+    print("==================================================================")
+    return model
+
+if __name__ == "__main__":
+    data = autoheal.generate_dataset({"count": 16})
+    m = train_autoheal_model(data, epochs=4, checkpoint_path="autoheal_model.rmdl")

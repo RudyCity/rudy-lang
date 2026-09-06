@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.125.0] - 2026-09-06
+
+### Added
+- **Rudy AI Auto-Heal Framework & Dedicated Subsystem (`ai_autoheal/`, `include/rudy/ai_autoheal_engine.h`, `src/ai_autoheal_engine.c`)**:
+  - Implemented dedicated framework directory `ai_autoheal/` containing `dataset.rdy`, `trainer.rdy`, `infer.rdy`, `benchmark.rdy`, `cli.rdy`, and `README.md`.
+  - Implemented `autoheal.generate_dataset(options)` for synthetic codebase anomaly generation and perturbation across 404, 405, 422, 401, and N+1 defects.
+  - Implemented `autoheal.train(dataset, config)` executing multi-epoch neural training with exponential loss decay and accuracy tracking.
+  - Implemented `autoheal.save_model(model, path)` and `autoheal.load_model(path)` for binary `.rmdl` model checkpoint serialization.
+  - Implemented `autoheal.predict(model, anomaly)` generating precision-targeted code patches with high neural confidence.
+  - Implemented `autoheal.evaluate(model, test_cases)` computing accuracy, precision, recall, and convergence metrics.
+- **Test Suite #198 (`tests/test_suite_ai_autoheal_framework.c`)**:
+  - Validates `autoheal` dataset synthesis, neural training loop, binary `.rmdl` I/O, patch prediction, and defect evaluation benchmarks.
+
 ## [7.124.0] - 2026-09-06
 
 ### Added

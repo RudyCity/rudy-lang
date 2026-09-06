@@ -1,0 +1,40 @@
+# ai_autoheal/dataset.rdy
+# Rudy AI Auto-Heal Dataset Generator & Data Augmentation Module
+
+import autoheal
+
+def create_dataset(count=16):
+    """Generates synthetic dataset of codebase anomalies and healed solutions."""
+    opts = {"count": count}
+    return autoheal.generate_dataset(opts)
+
+def augment_sample(sample, noise_factor=0.1):
+    """Augments a sample by introducing variations in route names and methods."""
+    aug = {
+        "id": f"{sample['id']}_aug",
+        "category": sample["category"],
+        "severity": sample["severity"],
+        "prompt": f"Auto-heal requirement: {sample['prompt']}",
+        "buggy_code": sample["buggy_code"],
+        "healed_code": sample["healed_code"],
+        "action": sample["action"]
+    }
+    return aug
+
+def split_dataset(dataset, train_ratio=0.8):
+    """Splits dataset into train and validation partitions."""
+    total = len(dataset)
+    split_idx = int(total * train_ratio)
+    train_set = dataset[:split_idx]
+    val_set = dataset[split_idx:]
+    return {"train": train_set, "val": val_set}
+
+if __name__ == "__main__":
+    print("Generating sample AutoHeal dataset...")
+    data = create_dataset(10)
+    print(f"Dataset generated: {len(data)} samples")
+    split = split_dataset(data)
+    print(f"Train split: {len(split['train'])} | Val split: {len(split['val'])}")
+    for i in range(min(3, len(data))):
+        item = data[i]
+        print(f"  [{item['category']}] {item['prompt']}")

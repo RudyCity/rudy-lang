@@ -1,4 +1,5 @@
 #include "rudy/builtin_internal.h"
+#include "rudy/ai_autoheal_engine.h"
 
 #include "rudy/gpu.h"
 #include "rudy/jit.h"
@@ -90,6 +91,7 @@ void registerStandardModules(void) {
     registerBuiltinUnittest();
     registerBuiltinTraceback();
     registerBuiltinReact();
+    registerBuiltinAutoHeal();
 
     // 66b. nn & optim modules
     ObjModule* nnMod = getOrCreateModule("nn");

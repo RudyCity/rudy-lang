@@ -1,0 +1,46 @@
+# ai_autoheal/benchmark.rdy
+# Rudy AI Auto-Heal Framework Accuracy & Convergence Benchmark
+
+import autoheal
+
+def run_autoheal_benchmark(model=None):
+    """Executes full diagnostic and healing benchmark across diverse defects."""
+    if model is None:
+        dataset = autoheal.generate_dataset({"count": 12})
+        model = autoheal.train(dataset, {"epochs": 3})
+
+    test_defects = [
+        {"category": "404_MISSING_ROUTE", "path": "/api/v1/auth/verify", "method": "POST"},
+        {"category": "404_MISSING_ROUTE", "path": "/api/v1/users/list", "method": "GET"},
+        {"category": "405_METHOD_MISMATCH", "path": "/api/v1/checkout", "method": "GET"},
+        {"category": "405_METHOD_MISMATCH", "path": "/api/v1/settings/update", "method": "GET"},
+        {"category": "422_PAYLOAD_MISMATCH", "path": "/api/v1/orders", "method": "POST"},
+        {"category": "401_SECURITY_GUARD", "path": "/admin/dashboard", "method": "GET"},
+        {"category": "401_SECURITY_GUARD", "path": "/billing/payouts", "method": "POST"},
+        {"category": "PERF_N_PLUS_ONE", "path": "/api/v1/feed", "method": "GET"}
+    ]
+
+    print("==================================================================")
+    print("      Rudy AI Auto-Heal Framework Performance Benchmark           ")
+    print("==================================================================")
+    print(f"Defect test suite size  : {len(test_defects)} scenarios")
+    print("------------------------------------------------------------------")
+
+    eval_result = autoheal.evaluate(model, test_defects)
+
+    for i in range(len(test_defects)):
+        t = test_defects[i]
+        pred = autoheal.predict(model, t)
+        print(f"  [Scenario #{i + 1}] Category: {t['category']:<20} -> Action: {pred['action']} (Confidence: {pred['confidence'] * 100.0:.1f}%)")
+
+    print("------------------------------------------------------------------")
+    print(f"Total Evaluated Scenarios : {eval_result['total_evaluated']}")
+    print(f"Successfully Healed       : {eval_result['total_healed']}")
+    print(f"Healing Accuracy Rate     : {eval_result['accuracy_percentage']:.1f}%")
+    print(f"Convergence Rate          : {eval_result['convergence_rate']:.1f}%")
+    print(f"Mean Neural Confidence    : {eval_result['mean_confidence'] * 100.0:.2f}%")
+    print("==================================================================")
+    return eval_result
+
+if __name__ == "__main__":
+    run_autoheal_benchmark()

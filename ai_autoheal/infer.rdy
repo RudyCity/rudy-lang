@@ -1,0 +1,37 @@
+# ai_autoheal/infer.rdy
+# Rudy AI Auto-Heal Neural Inference & Automated Patch Synthesizer
+
+import autoheal
+
+def predict_healing_patch(model, anomaly):
+    """Predicts healed code patch for a detected codebase anomaly."""
+    return autoheal.predict(model, anomaly)
+
+def heal_anomaly_batch(model, anomalies):
+    """Batches multiple anomalies and generates a consolidated healing plan."""
+    results = []
+    for anom in anomalies:
+        patch = autoheal.predict(model, anom)
+        results.append({
+            "anomaly": anom,
+            "solution": patch
+        })
+    return results
+
+if __name__ == "__main__":
+    print("Testing AutoHeal inference on sample defects...")
+    # Generate temporary model
+    dummy_data = autoheal.generate_dataset({"count": 5})
+    model = autoheal.train(dummy_data, {"epochs": 2})
+
+    test_defect = {
+        "category": "404_MISSING_ROUTE",
+        "path": "/api/v1/billing/invoices",
+        "method": "GET"
+    }
+
+    res = predict_healing_patch(model, test_defect)
+    print(f"Status      : {res['status']}")
+    print(f"Confidence  : {res['confidence'] * 100.0:.1f}%")
+    print(f"Action      : {res['action']}")
+    print(f"Patch Code  :\n{res['patch_code']}")
