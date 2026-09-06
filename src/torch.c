@@ -2,6 +2,7 @@
 #include "rudy/ai_device.h"
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_model_asm.h"
 #include "rudy/ai_advanced_arch.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
@@ -768,6 +769,11 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);
+
+    // Neural Assembly Serialization (.rasm container)
+    defineNativeInTable(&torchMod->globals, "export_asm", torchExportAsmNative, -1);
+    defineNativeInTable(&torchMod->globals, "load_asm", torchLoadAsmNative, 1);
+    defineNativeInTable(&torchMod->globals, "model_info_asm", torchModelInfoAsmNative, 1);
 
     // AI Generation & Tokenization Engine (torch.tokenizer, torch.generation)
     registerAiGenerationModules(torchMod);

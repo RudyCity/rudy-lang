@@ -62,6 +62,25 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
             free(heapBuf);
             return true;
         }
+        if (strcmp(methodName, "seek") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            long offset = 0;
+            int whence = SEEK_SET;
+            if (argCount >= 1 && IS_NUMBER(args[0])) {
+                offset = (long)AS_NUMBER(args[0]);
+            }
+            if (argCount >= 2 && IS_NUMBER(args[1])) {
+                int w = (int)AS_NUMBER(args[1]);
+                if (w == 1) whence = SEEK_CUR;
+                else if (w == 2) whence = SEEK_END;
+            }
+            int res = fseek(file->handle, offset, whence);
+            *outResult = INT_VAL((int64_t)res);
+            return true;
+        }
 
         if (strcmp(methodName, "write") == 0) {
             if (!file->isOpen || file->handle == NULL) {

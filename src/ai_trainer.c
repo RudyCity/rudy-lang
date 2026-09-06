@@ -1,5 +1,6 @@
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_model_asm.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
@@ -500,6 +501,18 @@ bool trainerDispatchMethod(Value receiver, const char* methodName, int argCount,
         return true;
     }
 
+    if (strcmp(methodName, "export_asm") == 0) {
+        if (argCount < 1 || !IS_STRING(args[0])) {
+            runtimeError("export_asm(filepath) requires filepath string.");
+            return false;
+        }
+        const char* path = AS_CSTRING(args[0]);
+        ObjDict* meta = (argCount >= 2 && IS_DICT(args[1])) ? AS_DICT(args[1]) : NULL;
+        bool ok = rasmExportModelFromDict(model, path, meta);
+        *outResult = BOOL_VAL(ok);
+        return true;
+    }
+
     if (strcmp(methodName, "export_model") == 0) {
         if (argCount < 1 || !IS_STRING(args[0])) {
             runtimeError("export_model(filepath) requires filepath string.");
@@ -524,7 +537,13 @@ bool trainerDispatchMethod(Value receiver, const char* methodName, int argCount,
                 else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
             }
         }
-        bool ok = rmdlExportModelEx(model, path, meta, flags);
+        const char* ext = strrchr(path, '.');
+        bool ok;
+        if (ext && strcmp(ext, ".rasm") == 0) {
+            ok = rasmExportModelFromDict(model, path, meta);
+        } else {
+            ok = rmdlExportModelEx(model, path, meta, flags);
+        }
         *outResult = BOOL_VAL(ok);
         return true;
     }

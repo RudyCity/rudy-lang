@@ -4,6 +4,7 @@
 #include "rudy/nn_extra.h"
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_model_asm.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_serving.h"
@@ -210,6 +211,17 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     }
                     return true;
                 }
+                if (strcmp(methodName, "export_asm") == 0) {
+                    if (argCount >= 1 && IS_STRING(args[0])) {
+                        const char* path = AS_CSTRING(args[0]);
+                        ObjDict* meta = (argCount >= 2 && IS_DICT(args[1])) ? AS_DICT(args[1]) : NULL;
+                        bool ok = rasmExportModelFromDict(dict, path, meta);
+                        *outResult = BOOL_VAL(ok);
+                    } else {
+                        *outResult = BOOL_VAL(false);
+                    }
+                    return true;
+                }
                 if (strcmp(methodName, "export") == 0 || strcmp(methodName, "save") == 0) {
                     if (argCount >= 1 && IS_STRING(args[0])) {
                         const char* path = AS_CSTRING(args[0]);
@@ -231,7 +243,13 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                                 else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
                             }
                         }
-                        bool ok = rmdlExportModelEx(dict, path, meta, flags);
+                        const char* ext = strrchr(path, '.');
+                        bool ok;
+                        if (ext && strcmp(ext, ".rasm") == 0) {
+                            ok = rasmExportModelFromDict(dict, path, meta);
+                        } else {
+                            ok = rmdlExportModelEx(dict, path, meta, flags);
+                        }
                         *outResult = BOOL_VAL(ok);
                     } else {
                         *outResult = BOOL_VAL(false);

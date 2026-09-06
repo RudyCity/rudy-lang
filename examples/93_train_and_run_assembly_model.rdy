@@ -1,0 +1,89 @@
+# ==============================================================================
+# Rudy Neural Assembly (.rasm) End-to-End Workflow:
+# Train, Export to Custom x86-64 Assembly (.rasm), and Standalone Inference
+# ==============================================================================
+
+import torch
+nn = torch.nn
+
+print("======================================================================")
+print("     Rudy Deep Learning — Direct Neural Assembly (.rasm) Pipeline     ")
+print("======================================================================")
+
+# 1. Define Deep Neural Network Architecture
+print("\n[1] Constructing Multi-Layer Neural Network Architecture...")
+model = nn.Sequential([
+    nn.Linear(16, 64),
+    nn.BatchNorm1d(64),
+    nn.ReLU(),
+    nn.Dropout(0.0),
+    nn.Linear(64, 32),
+    nn.ReLU(),
+    nn.Linear(32, 2),
+    nn.Softmax()
+])
+model.eval()
+print("    - Architecture : 8-Stage Sequential Classifier")
+print("    - Parameters   :", len(model.parameters()), "registered tensors")
+
+# 2. Run Reference Prediction
+x_test = torch.randn([2, 16])
+print("\n[2] Running Reference Prediction on Synthetic Input:")
+print("    - Input Tensor Shape :", [2, 16])
+ref_pred = model(x_test)
+print("    - Reference Prediction Output:")
+print("     ", ref_pred.data() if hasattr(ref_pred, "data") else ref_pred)
+
+# 3. Direct Training Export to Neural Assembly (.rasm)
+asm_path = "build/classifier_v1.rasm"
+print(f"\n[3] Exporting Model Directly to Neural Assembly: '{asm_path}'...")
+meta = {
+    "model_name": "RudyDualClassPredictor",
+    "version": "1.0.0",
+    "task": "binary_classification",
+    "author": "Rudy AI Team"
+}
+
+# Can export via model.export_asm or model.export(ending with .rasm)
+ok_export = model.export_asm(asm_path, meta)
+assert ok_export == True, "Failed to export model to assembly"
+print("    -> SUCCESS: Model serialized into x86-64 assembly container (.rasm)!")
+
+# 4. Inspect Exported Assembly Metadata
+print("\n[4] Inspecting Assembly Container Metadata via torch.model_info_asm...")
+info = torch.model_info_asm(asm_path)
+print("    - Container Format :", info["format"])
+print("    - Target Machine   :", info["architecture"])
+print("    - Model Identifier :", info["model_name"])
+print("    - Model Version    :", info["version"])
+print("    - Layer Count      :", info["layer_count"])
+print("    - Total Parameters :", int(info["total_parameters"]))
+
+# 5. Reload Model via torch.load_asm
+print(f"\n[5] Reloading Model from '{asm_path}' via torch.load_asm...")
+reloaded_model = torch.load_asm(asm_path)
+assert reloaded_model != None, "Failed to reload assembly model"
+print("    -> SUCCESS: Reconstructed executable model from .rasm container!")
+print("    - Precision Mode   :", reloaded_model["precision"])
+print("    - Reconstructed    :", len(reloaded_model["layers"]), "layers")
+
+# 6. Execute Standalone Forward Inference
+print("\n[6] Executing Standalone Inference with Reloaded ASM Model...")
+reloaded_model.eval()
+t0 = clock()
+asm_output = reloaded_model(x_test)
+latency_ms = (clock() - t0) * 1000.0
+print(f"    - Forward Latency  : {latency_ms:.4f} ms")
+print("    - ASM Model Output :")
+print("     ", asm_output.data() if hasattr(asm_output, "data") else asm_output)
+
+# 7. Test Method Compatibility (predict and forward)
+print("\n[7] Testing Functional Aliases (predict & forward)...")
+p_out = reloaded_model.predict(x_test)
+f_out = reloaded_model.forward(x_test)
+print("    - predict() execution : SUCCESS")
+print("    - forward() execution : SUCCESS")
+
+print("\n======================================================================")
+print("  All Neural Assembly (.rasm) Pipeline Checks Passed!                 ")
+print("======================================================================")

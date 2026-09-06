@@ -23,6 +23,7 @@
 #include "rudy/diagnostic.h"
 #include "rudy/test_framework.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_model_asm.h"
 #include "rudy/ai_serving.h"
 #include "rudy/semantic_ast_embed.h"
 #include "rudy/e2e_runner.h"
@@ -810,6 +811,18 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "run-model") == 0 || strcmp(argv[1], "model") == 0)) {
         int r = handleModelCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "model-to-asm") == 0 || strcmp(argv[1], "to-asm") == 0)) {
+        int r = handleModelToAsmCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "run-asm") == 0 || strcmp(argv[1], "asm") == 0)) {
+        int r = handleRunAsmCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

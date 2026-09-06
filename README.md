@@ -6,7 +6,16 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.128.0
+## 🚀 Key Features of Rudy v7.129.0
+
+### 0. Neural Assembly (.rasm) Container, Direct Training Exporter & Standalone Runner (v7.129.0)
+Rudy v7.129.0 introduces Ahead-Of-Time (AOT) Neural Assembly compilation, allowing deep learning models to be compiled directly into machine-executable x86-64 assembly:
+1. **Rudy Neural Assembly Container (`.rasm`)**: Human-readable, NASM/GAS-compatible x86-64 assembly format with `.rodata` tensor constants and SIMD AVX2 forward pass computation routines (`vmovups`, `vfmadd231ps`, `vmaxps`, `vzeroupper`).
+2. **Direct Training Export (`model.export_asm`, `model.export("*.rasm")`)**: Train neural networks in Rudy and emit assembly code directly from memory (`model.export_asm("model.rasm")` or `trainer.export_asm("model.rasm")`).
+3. **Model Converter CLI (`rudy model-to-asm`)**: Convert existing binary models (`.rmdl`) to standalone assembly: `rudy model-to-asm model.rmdl -o model.rasm`.
+4. **Standalone Assembly Runner (`rudy run-asm`)**: Execute forward inference natively from assembly with sub-millisecond latencies and benchmark throughput: `rudy run-asm model.rasm --bench`.
+5. **Runtime Neural Assembly Loader (`torch.load_asm`)**: Reload `.rasm` models in memory as fully functional executable Rudy models with `.predict()`, `.forward()`, and `model(x)`.
+6. **Core Test Suite Expansion (200 Suites)**: Suite #200 (`testNeuralAssemblySuite`) validating direct export, `.rmdl` to `.rasm` conversion, metadata inspection, and standalone inference execution.
 
 ### 0. Autonomous In-Memory AI E2E Test Runner & Semantic Codebase AST Embedding Engine (v7.127.0)
 Rudy v7.127.0 introduces autonomous full-stack testing and semantic codebase vector intelligence directly into the ANSI C runtime:

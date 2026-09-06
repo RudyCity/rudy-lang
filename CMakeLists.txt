@@ -180,6 +180,7 @@ set(RUDY_CORE_SOURCES
     src/ai_training.c
     src/ai_trainer.c
     src/ai_model_format.c
+    src/ai_model_asm.c
     src/nn_extra.c
     src/ai_advanced_arch.c
     src/ai_frontier_arch.c
@@ -287,6 +288,7 @@ add_executable(rudy_test
     tests/test_suite_fullstack_react_ultimate.c
     tests/test_suite_ai_autoheal_framework.c
     tests/test_suite_ai_e2e_semantic.c
+    tests/test_suite_model_assembly.c
     tests/test_version_sync.c)
 
 if(WIN32)

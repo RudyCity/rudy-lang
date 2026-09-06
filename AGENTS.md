@@ -113,7 +113,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     ```powershell
     cmake -B build ; cmake --build build --config Release
     ```
-  - **Build & Run Full Test Suite (199 test suites)**:
+  - **Build & Run Full Test Suite (200 test suites)**:
     ```powershell
     cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
     ```
@@ -159,6 +159,8 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy audit <dir>` | Fullstack AST integrity & autonomous self-healer | `.\build\Release\rudy.exe audit examples/ --auto-heal` |
 | `rudy --profile <file.rdy>` | VM opcode & memory performance profiling | `.\build\Release\rudy.exe --profile bench.rdy` |
 | `rudy --debug <file.rdy>` / `rdb` | Interactive step debugger | `.\build\Release\rudy.exe --debug script.rdy` |
+| `rudy model-to-asm <file.rmdl> -o <bin>` | Compile binary model to standalone x86-64 assembly | `.\build\Release\rudy.exe model-to-asm model.rmdl -o model.rasm` |
+| `rudy run-asm <file.rasm>` | High-performance standalone neural assembly runner | `.\build\Release\rudy.exe run-asm model.rasm --bench` |
 | `rudy lsp` | Language Server Protocol daemon for IDEs | `.\build\Release\rudy.exe lsp` |
 | `rudy edge <init\|dev\|deploy>` | Cloudflare Workers & Serverless Edge runtime | `.\build\Release\rudy.exe edge dev` |
 
@@ -181,7 +183,7 @@ graph TD
 Follow best practices, maintain modular separation in `src/` and `include/rudy/`. Ensure all new and modified source files respect the strict **1,000 LOC ceiling**.
 
 ### Step 2: Build & Automated Verification
-Rebuild the project and execute all unit tests (199 suites) and example scripts:
+Rebuild the project and execute all unit tests (200 suites) and example scripts:
 ```powershell
 cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
 ```
@@ -240,7 +242,7 @@ Before completing any task, verify:
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
 - [ ] All GC write barriers (`gcWriteBarrier()`) are invoked when mutating heap object references.
-- [ ] All 199 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
+- [ ] All 200 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
 - [ ] Single source of truth version guard passes (`.\build\Release\rudy_version_check.exe`).
 - [ ] Example files in `examples/` execute properly.
 - [ ] Version number in `include/rudy/common.h` was updated according to SemVer.

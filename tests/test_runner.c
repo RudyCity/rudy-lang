@@ -222,6 +222,7 @@ static const TestCase testCases[] = {
     {"testFullstackReactUltimateSuite", testFullstackReactUltimateSuite},
     {"testAiAutohealFrameworkSuite", testAiAutohealFrameworkSuite},
     {"testAiE2eSemanticSuite", testAiE2eSemanticSuite},
+    {"testNeuralAssemblySuite", testNeuralAssemblySuite},
     {"testVersionSync", testVersionSync},
 };
 

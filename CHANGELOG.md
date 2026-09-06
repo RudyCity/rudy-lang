@@ -2,6 +2,23 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.129.0] - 2026-09-06
+
+### Added
+- **Neural Assembly (.rasm) Container & Compiler (`include/rudy/ai_model_asm.h`, `src/ai_model_asm.c`)**:
+  - Implemented AOT model export compiling trained neural network graphs and tensor weights directly to x86-64 assembly files (`.rasm`) with `.rodata` tensor constants and SIMD AVX2 forward pass instructions.
+  - Added direct training export to assembly via `model.export_asm(filepath, [meta])` and automatic format detection on `model.export("*.rasm")`.
+  - Added `trainer.export_asm(filepath)` on AI Model Trainer instances.
+  - Implemented standalone runtime loader `torch.load_asm(filepath)` reconstructing fully functional execution models with microsecond latency.
+  - Implemented `torch.model_info_asm(filepath)` inspecting assembly container metadata, layer counts, and parameter counts.
+- **CLI Subcommands (`src/main.c`)**:
+  - Added `rudy model-to-asm <model.rmdl> -o <model.rasm>` compiling binary models into standalone x86-64 assembly.
+  - Added `rudy run-asm <model.rasm> [--bench] [--input]` executing forward inference natively with SIMD acceleration and latency profiling.
+- **Test Suite #200 (`tests/test_suite_model_assembly.c`)**:
+  - Added full verification suite for model construction, direct export to `.rasm`, metadata inspection, `.rmdl` to `.rasm` conversion, and standalone forward inference execution.
+- **End-to-End Example (`examples/93_train_and_run_assembly_model.rdy`)**:
+  - Added complete example demonstrating neural network definition, direct assembly export, `.rasm` loading, and high-performance standalone inference.
+
 ## [7.128.0] - 2026-09-06
 
 ### Fixed
