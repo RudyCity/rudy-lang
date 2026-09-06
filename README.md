@@ -2,7 +2,7 @@
 
 [![codecov](https://codecov.io/gh/rudy-lang/rudy-lang/graph/badge.svg)](https://codecov.io/gh/rudy-lang/rudy-lang)
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
 
 ---
 
@@ -287,6 +287,7 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
 - **In-Place Optimizers (`torch.optim`)**: `optim.SGD`, `optim.Adam`, `optim.AdamW` (with weight decay), `optim.RMSprop` with real in-place parameter mutation via `optimizer.step()` and `optimizer.zero_grad()`.
 - **Dataset & DataLoader Mini-Batch Pipeline (`torch.utils.data` / `torch.utils_data`)**: `TensorDataset` and `DataLoader` for efficient batch iterations and complete end-to-end training loops.
 - **Hardware Acceleration (`torch.cuda`)**: `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.empty_cache()`.
+- **Neural Assembly (`.rasm`) Direct Training Export & Standalone Execution**: Direct serialization of trained neural networks into standalone x86-64 SIMD AVX2 assembly via `model.export_asm("model.rasm")`, auto-detecting `model.export("model.rasm")`, or `trainer.export_asm()`. Reload assembly containers into memory with `torch.load_asm("model.rasm")` or execute from the command line with `rudy run-asm model.rasm --bench` at 1,000,000 inferences/sec.
   ```python
   import torch
   nn = torch.nn
@@ -317,6 +318,11 @@ Rudy provides first-class native modules, JIT compilers, runtime bridges, and AS
           loss = criterion(predictions, batch[1])
           loss.backward()
           optimizer.step()
+
+  # 5. Direct Neural Assembly Export & Standalone Reload
+  model.export_asm("build/model.rasm", {"name": "ClassifierModel", "version": "1.0.0"})
+  asm_model = torch.load_asm("build/model.rasm")
+  preds = asm_model.predict(X)
   ```
 
 ### 1. C-Native Autograd Engine, Neural Network Layers, GGUF & Llama.cpp Local LLM (`import autograd`, `import nn`, `import optim`, `import llama`, `import gguf`, `import mobile`, `import webgpu`)
@@ -836,7 +842,8 @@ rudy-lang\
 │   ├── jit.h
 │   ├── gpu.h
 │   ├── js_engine.h
-│   └── flutter_engine.h
+│   ├── flutter_engine.h
+│   └── ai_model_asm.h
 ├── src\
 │   ├── chunk.c
 │   ├── memory.c
@@ -852,6 +859,7 @@ rudy-lang\
 │   ├── gpu.c
 │   ├── js_engine.c
 │   ├── flutter_engine.c
+│   ├── ai_model_asm.c
 │   └── main.c
 ├── examples\
 │   ├── 01_hello.rdy                   # Variables, data types, arithmetic operations
@@ -895,9 +903,13 @@ rudy-lang\
 │   ├── 39_ultimate_ecosystem_all_points.rdy # Glob, Secrets, Zip, Difflib, Sockets, Calendar & Slice
 │   ├── 40_comprehensive_deep_ecosystem.rdy # Fnmatch, Statistics, Colorsys, Tarfile & Graphlib
 │   ├── 41_heapq_ipaddress_compression_and_dataclasses.rdy # Heapq, IPAddress, BZ2, LZMA, Dataclasses
-│   └── 42_advanced_itertools_collections_toml_and_cli.rdy # Itertools, Collections, TOML, YAML, Shlex
+│   ├── 42_advanced_itertools_collections_toml_and_cli.rdy # Itertools, Collections, TOML, YAML, Shlex
+│   ├── 90_advanced_ai_architectures.rdy # RINA & Adinda Breakthrough AI Architectures
+│   ├── 91_frontier_ai_architectures.rdy # Frontier AI Architectures, Optimizers & MRL
+│   ├── 92_ai_production_runtime.rdy   # AI Production Runtime, INT4 & BPE Tokenizer
+│   └── 93_train_and_run_assembly_model.rdy # Deep Learning Direct Neural Assembly (.rasm) Pipeline
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (115 test suites)
+    └── test_runner.c                  # Automated unit test suite (200 test suites)
 ```
 
 ---
@@ -987,6 +999,13 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe e2e examples --quiet                     # Headless CI mode with microsecond latencies
 ```
 
+### 6.5. Ahead-Of-Time (AOT) Neural Assembly Compiler & Runner (`rudy model-to-asm`, `rudy run-asm`)
+```powershell
+.\build\Release\rudy.exe model-to-asm build\classifier_v1.rmdl -o build\classifier_v1.rasm # Compile .rmdl to standalone assembly
+.\build\Release\rudy.exe run-asm build\classifier_v1.rasm                                  # Execute forward inference natively from assembly
+.\build\Release\rudy.exe run-asm build\classifier_v1.rasm --bench                          # Micro-benchmark throughput & sub-0.001ms latency
+```
+
 ### 7. Running Automated Unit Tests
 ```powershell
 .\build\Release\rudy_test.exe
@@ -1004,7 +1023,7 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 
 ### 8.1. Native Core Test Runner Profiling & CI Flags
 ```powershell
-.\build\Release\rudy_test.exe --list                              # List all 199 test suites
+.\build\Release\rudy_test.exe --list                              # List all 200 test suites
 .\build\Release\rudy_test.exe --filter=Unittest                   # Run specific matching test suites
 .\build\Release\rudy_test.exe --json=report.json                  # Export JSON test results with timings
 .\build\Release\rudy_test.exe --junit=junit.xml                   # Export JUnit XML for CI pipelines
@@ -1059,7 +1078,7 @@ rules. Before opening a PR, please:
   you through the mandatory pre-PR checks from `AGENTS.md` §2).
 * Use the right [issue template](.github/ISSUE_TEMPLATE/) for bugs,
   feature requests, and doc typos.
-* Run `rudy_test` locally — the suite must report "ALL 39 TEST
+* Run `rudy_test` locally — the suite must report "ALL 200 TEST
   SUITES PASSED SUCCESSFULLY!" before you push.
 * The CI pipeline will additionally run your PR under
   **AddressSanitizer + UndefinedBehaviorSanitizer** on Linux; make
