@@ -18,6 +18,17 @@ Rudy has four execution tiers. Pick by workload shape, not by default. The inter
 
 The tiers compose. A program can keep its outer loop in Rudy, dispatch a tensor op to the GPU, run SIMD vector math on CPU tensors, then keep accumulating a scalar running sum in interpreted Rudy.
 
+## Hardware SIMD Vectorization (`import simd`)
+
+The `simd` standard library module exposes 256-bit AVX2 hardware-accelerated vectorization routines with dynamic CPU detection (`simd.is_available()`, `simd.avx2_available()`). It seamlessly supports both Rudy lists and high-performance `tensor` objects.
+
+API & Operations:
+- **Fused Multiply-Add**: `simd.fma(a, b, c)` -> returns `a * b + c` vectorized without rounding intermediate products.
+- **Reductions & Statistics**: `simd.sum(v)`, `simd.min(v)`, `simd.max(v)`, `simd.variance(v, [unbiased])`, `simd.std(v, [unbiased])`, `simd.normalize(v, [eps])`, `simd.cumsum(v)`.
+- **Element-wise Math**: `simd.exp(v)`, `simd.log(v)`, `simd.sqrt(v)`, `simd.abs(v)`, `simd.pow(v, exp)`, `simd.clamp(v, min, max)`, `simd.tanh(v)`.
+- **Vector Arithmetic**: `simd.add(a, b)`, `simd.sub(a, b)`, `simd.mul(a, b)`, `simd.div(a, b)`, `simd.scale(v, scalar)`, `simd.dot(a, b)`, `simd.norm(v)`.
+- **Neural Activations & Metrics**: `simd.relu(v)`, `simd.gelu(v)`, `simd.silu(v)`, `simd.sigmoid(v)`, `simd.softmax(v)`, `simd.cosine_similarity(a, b)`, `simd.topk(v, k)`, `simd.argmax(v)`, `simd.argmin(v)`.
+
 ## tensor (N-D Array Engine)
 
 The `tensor` module is Rudy's N-dimensional array type. Tensors carry shape, dtype (float64 by default), and a device tag (`cpu` or `gpu`). Most ops return a new tensor; reductions return a scalar; element-wise ops are broadcast over the standard NumPy/PyTorch rules. Element-wise arithmetic uses overloaded `+ - * /`, and `A @ B` is matrix multiplication. Methods like `.sum()`, `.mean()`, `.max()`, `.min()`, `.transpose()`, `.to_gpu()`, `.to_cpu()`, `.relu()`, `.sigmoid()` are dispatched on the tensor object.

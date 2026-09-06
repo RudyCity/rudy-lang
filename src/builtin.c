@@ -105,8 +105,13 @@ void registerStandardModules(void) {
     defineNativeInTable(&nnMod->globals, "Sigmoid", nnSigmoidNative, -1);
     defineNativeInTable(&nnMod->globals, "Tanh", nnTanhNative, -1);
     defineNativeInTable(&nnMod->globals, "Softmax", nnSoftmaxNative, -1);
+    defineNativeInTable(&nnMod->globals, "SiLU", nnSiLUNative, -1);
+    defineNativeInTable(&nnMod->globals, "Identity", nnIdentityNative, -1);
     defineNativeInTable(&nnMod->globals, "mse_loss", nnMSELossNative, 2);
     defineNativeInTable(&nnMod->globals, "cross_entropy", nnCrossEntropyLossNative, 2);
+    defineNativeInTable(&nnMod->globals, "bce_loss", nnBCELossNative, 2);
+    defineNativeInTable(&nnMod->globals, "bce_with_logits_loss", nnBCEWithLogitsLossNative, 2);
+    defineNativeInTable(&nnMod->globals, "BCEWithLogitsLoss", nnBCEWithLogitsLossNative, -1);
 
     ObjModule* optimMod = getOrCreateModule("optim");
     defineNativeInTable(&optimMod->globals, "SGD", optimSGDNative, -1);

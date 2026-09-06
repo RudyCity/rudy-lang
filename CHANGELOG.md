@@ -2,6 +2,28 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.132.0] - 2026-09-06
+
+### Added
+- **Hardware FMA Vectorization & Extended SIMD Math Primitives (`src/simd_vector.c`, `include/rudy/simd_vector.h`, `src/builtin_stdlib_simd.c`)**:
+  - Implemented 256-bit AVX2 Fused Multiply-Add kernel `simdVectorFMA` (`a * b + c`) and exposed via `simd.fma(a, b, c)`.
+  - Implemented vectorized statistics & reductions: `simdVectorVariance` (`simd.variance`), `simdVectorStd` (`simd.std`), `simdVectorNormalize` (`simd.normalize`), and `simdVectorCumsum` (`simd.cumsum`).
+  - Added full polymorphic math operations supporting lists and tensors: `simd.sum`, `simd.min`, `simd.max`, `simd.exp`, `simd.log`, `simd.sqrt`, `simd.abs`, `simd.pow`, `simd.clamp`, and `simd.tanh`.
+  - Modularized neural network and attention SIMD operations into `src/builtin_stdlib_simd_neural.c` (`<= 1000 LOC` ceiling compliance).
+- **PyTorch Parity Tensor Slicing & Advanced Operations (`src/torch_ops.c`, `include/rudy/torch_ops.h`)**:
+  - Implemented `torch.split(tensor, split_size, [dim])` and `torch.chunk(tensor, chunks, [dim])` for flexible tensor partitioning.
+  - Implemented `torch.var(input, [unbiased])` and `torch.std(input, [unbiased])` with unbiased Bessel's correction options.
+  - Implemented `torch.cumsum(input, [dim])` for cumulative summation tensors.
+- **Neural Network Layers & Loss Functions (`src/nn.c`, `include/rudy/nn.h`, `src/torch_ops.c`)**:
+  - Added `nn.SiLU` and functional `F.silu` activation function ($x \cdot \sigma(x)$).
+  - Added `nn.Identity` pass-through layer for residual and skip connection modeling.
+  - Added `nn.BCEWithLogitsLoss` and functional `F.bce_with_logits_loss` with numerically stable sigmoid-cross-entropy.
+- **Tensor In-Place Arithmetic & Extended Methods (`src/builtin_methods_tensor.c`)**:
+  - Added in-place tensor modification methods: `t.add_(other)`, `t.sub_(other)`, `t.mul_(other)`, and `t.div_(other)`.
+  - Added tensor methods: `t.pow(exp)`, `t.var([unbiased])`, `t.std([unbiased])`, and `t.cumsum()`.
+- **Comprehensive Verification Suite (`examples/96_simd_fma_and_torch_ops.rdy`)**:
+  - Validated end-to-end SIMD FMA, reductions, statistics, PyTorch chunking/splitting, tensor in-place arithmetic, and new layers.
+
 ## [7.131.0] - 2026-09-06
 
 ### Added

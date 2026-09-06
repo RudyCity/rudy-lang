@@ -1,0 +1,18 @@
+#ifndef RUDY_TORCH_OPS_H
+#define RUDY_TORCH_OPS_H
+
+#include "rudy/common.h"
+#include "rudy/object.h"
+#include "rudy/value.h"
+
+// Register additional PyTorch parity tensor operations in torch module
+void registerTorchOpsModule(ObjModule* torchMod);
+
+// Native function declarations
+Value torchSplitNative(int argCount, Value* args);
+Value torchChunkNative(int argCount, Value* args);
+Value torchVarNative(int argCount, Value* args);
+Value torchStdNative(int argCount, Value* args);
+Value torchCumsumNative(int argCount, Value* args);
+
+#endif // RUDY_TORCH_OPS_H

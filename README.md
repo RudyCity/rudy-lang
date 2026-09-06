@@ -6,7 +6,18 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.131.0
+## 🚀 Key Features of Rudy v7.132.0
+
+### 0. Hardware FMA Vectorization, Tensor Slicing & Extended PyTorch Math (v7.132.0)
+Rudy v7.132.0 delivers 256-bit AVX2 Fused Multiply-Add vectorization, PyTorch tensor slicing/chunking, and extended neural primitives:
+1. **256-Bit AVX2 Fused Multiply-Add (`simd.fma`)**: High-throughput vectorized computation `a * b + c` accelerating dense dot-products, layer transforms, and polynomial evaluation.
+2. **Hardware SIMD Vector Reductions & Statistics**: Contiguous buffer SIMD calculation for `simd.sum`, `simd.min`, `simd.max`, `simd.variance`, `simd.std`, `simd.normalize`, and `simd.cumsum`.
+3. **Comprehensive Polymorphic Math Primitives**: SIMD operations transparently accepting lists and tensors: `simd.exp`, `simd.log`, `simd.sqrt`, `simd.abs`, `simd.pow`, `simd.clamp`, and `simd.tanh`.
+4. **PyTorch Tensor Partitioning (`torch.split`, `torch.chunk`)**: Tensor chunking and slicing along dimensions with automatic residue partition sizing.
+5. **PyTorch Tensor Statistics (`torch.var`, `torch.std`, `torch.cumsum`)**: Native sample and population variance/standard deviation and cumulative summation tensors.
+6. **Neural Network Layers & Losses (`nn.SiLU`, `nn.Identity`, `nn.BCEWithLogitsLoss`)**: Added SiLU activation ($x \cdot \sigma(x)$), skip-connection Identity module, and numerically stable sigmoid binary cross-entropy loss.
+7. **Tensor In-Place Arithmetic Engine**: Fast zero-allocation mutations: `.add_()`, `.sub_()`, `.mul_()`, `.div_()`, alongside `.pow()`, `.var()`, `.std()`, and `.cumsum()`.
+8. **Advancement Suite (`examples/96_simd_fma_and_torch_ops.rdy`)**: End-to-end verification covering FMA, reductions, chunking, in-place math, and neural layers.
 
 ### 0. Hardware SIMD Acceleration & PyTorch Parity Expansion (v7.131.0)
 Rudy v7.131.0 brings advanced hardware SIMD vectorization and comprehensive PyTorch functional & tensor parity:

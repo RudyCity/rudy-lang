@@ -431,3 +431,137 @@ void simdVectorTopK(const double* in, size_t n, size_t k, double* outVals, int64
 
     free(pairs);
 }
+
+void simdVectorFMA(const double* a, const double* b, const double* c, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        __m256d vc = _mm256_loadu_pd(&c[i]);
+        _mm256_storeu_pd(&out[i], _mm256_add_pd(_mm256_mul_pd(va, vb), vc));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = a[i] * b[i] + c[i];
+    }
+}
+
+double simdVectorVariance(const double* a, size_t n, bool isSample) {
+    if (n <= (isSample ? 1 : 0)) return 0.0;
+    double mean = simdVectorSum(a, n) / (double)n;
+    double sumSq = 0.0;
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vmean = _mm256_set1_pd(mean);
+    __m256d vsum = _mm256_setzero_pd();
+    for (; i + 4 <= n; i += 4) {
+        __m256d diff = _mm256_sub_pd(_mm256_loadu_pd(&a[i]), vmean);
+        vsum = _mm256_add_pd(vsum, _mm256_mul_pd(diff, diff));
+    }
+    double tmp[4];
+    _mm256_storeu_pd(tmp, vsum);
+    sumSq = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+#endif
+    for (; i < n; i++) {
+        double diff = a[i] - mean;
+        sumSq += diff * diff;
+    }
+    size_t denom = isSample ? (n - 1) : n;
+    return sumSq / (double)(denom > 0 ? denom : 1);
+}
+
+double simdVectorStd(const double* a, size_t n, bool isSample) {
+    return sqrt(simdVectorVariance(a, n, isSample));
+}
+
+void simdVectorNormalize(const double* in, double* out, size_t n, double eps) {
+    if (n == 0) return;
+    double mean = simdVectorSum(in, n) / (double)n;
+    double variance = simdVectorVariance(in, n, false);
+    double invStd = 1.0 / sqrt(variance + eps);
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vmean = _mm256_set1_pd(mean);
+    __m256d vinv = _mm256_set1_pd(invStd);
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_sub_pd(_mm256_loadu_pd(&in[i]), vmean);
+        _mm256_storeu_pd(&out[i], _mm256_mul_pd(v, vinv));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = (in[i] - mean) * invStd;
+    }
+}
+
+void simdVectorCumsum(const double* in, double* out, size_t n) {
+    double running = 0.0;
+    for (size_t i = 0; i < n; i++) {
+        running += in[i];
+        out[i] = running;
+    }
+}
+
+void simdVectorExp(const double* in, double* out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out[i] = exp(in[i]);
+    }
+}
+
+void simdVectorLog(const double* in, double* out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out[i] = (in[i] > 0.0) ? log(in[i]) : -HUGE_VAL;
+    }
+}
+
+void simdVectorSqrt(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_sqrt_pd(v));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = (in[i] >= 0.0) ? sqrt(in[i]) : 0.0;
+    }
+}
+
+void simdVectorAbs(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d signMask = _mm256_set1_pd(-0.0);
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_andnot_pd(signMask, v));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = fabs(in[i]);
+    }
+}
+
+void simdVectorPow(const double* in, double exponent, double* out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out[i] = pow(in[i], exponent);
+    }
+}
+
+void simdVectorClamp(const double* in, double minVal, double maxVal, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d vmin = _mm256_set1_pd(minVal);
+    __m256d vmax = _mm256_set1_pd(maxVal);
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        v = _mm256_max_pd(vmin, _mm256_min_pd(vmax, v));
+        _mm256_storeu_pd(&out[i], v);
+    }
+#endif
+    for (; i < n; i++) {
+        double v = in[i];
+        if (v < minVal) v = minVal;
+        else if (v > maxVal) v = maxVal;
+        out[i] = v;
+    }
+}

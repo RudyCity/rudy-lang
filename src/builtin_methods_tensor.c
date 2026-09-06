@@ -390,6 +390,93 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             *outResult = receiver;
             return true;
         }
+
+        if (strcmp(methodName, "add_") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) {
+                ObjTensor* b = AS_TENSOR(args[0]);
+                int64_t count = t->totalElements < b->totalElements ? t->totalElements : b->totalElements;
+                simdVectorAdd(t->data, b->data, t->data, (size_t)count);
+            } else if (IS_NUMBER(args[0])) {
+                double s = AS_NUMBER(args[0]);
+                for (int64_t i = 0; i < t->totalElements; i++) t->data[i] += s;
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "sub_") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) {
+                ObjTensor* b = AS_TENSOR(args[0]);
+                int64_t count = t->totalElements < b->totalElements ? t->totalElements : b->totalElements;
+                simdVectorSub(t->data, b->data, t->data, (size_t)count);
+            } else if (IS_NUMBER(args[0])) {
+                double s = AS_NUMBER(args[0]);
+                for (int64_t i = 0; i < t->totalElements; i++) t->data[i] -= s;
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "mul_") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) {
+                ObjTensor* b = AS_TENSOR(args[0]);
+                int64_t count = t->totalElements < b->totalElements ? t->totalElements : b->totalElements;
+                simdVectorMul(t->data, b->data, t->data, (size_t)count);
+            } else if (IS_NUMBER(args[0])) {
+                simdVectorScale(t->data, AS_NUMBER(args[0]), t->data, (size_t)t->totalElements);
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "div_") == 0) {
+            if (argCount < 1) return false;
+            if (IS_TENSOR(args[0])) {
+                ObjTensor* b = AS_TENSOR(args[0]);
+                int64_t count = t->totalElements < b->totalElements ? t->totalElements : b->totalElements;
+                simdVectorDiv(t->data, b->data, t->data, (size_t)count);
+            } else if (IS_NUMBER(args[0])) {
+                double s = AS_NUMBER(args[0]);
+                double inv = fabs(s) > 1e-15 ? (1.0 / s) : 0.0;
+                simdVectorScale(t->data, inv, t->data, (size_t)t->totalElements);
+            }
+            *outResult = receiver;
+            return true;
+        }
+
+        if (strcmp(methodName, "pow") == 0) {
+            double p = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 1.0;
+            ObjTensor* out = newTensor(t->ndim, t->shape);
+            push(OBJ_VAL(out));
+            simdVectorPow(t->data, p, out->data, (size_t)t->totalElements);
+            pop();
+            *outResult = OBJ_VAL(out);
+            return true;
+        }
+
+        if (strcmp(methodName, "var") == 0) {
+            bool unbiased = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : true;
+            *outResult = FLOAT_VAL(simdVectorVariance(t->data, (size_t)t->totalElements, unbiased));
+            return true;
+        }
+
+        if (strcmp(methodName, "std") == 0) {
+            bool unbiased = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : true;
+            *outResult = FLOAT_VAL(simdVectorStd(t->data, (size_t)t->totalElements, unbiased));
+            return true;
+        }
+
+        if (strcmp(methodName, "cumsum") == 0) {
+            ObjTensor* out = newTensor(t->ndim, t->shape);
+            push(OBJ_VAL(out));
+            simdVectorCumsum(t->data, out->data, (size_t)t->totalElements);
+            pop();
+            *outResult = OBJ_VAL(out);
+            return true;
+        }
     }
 
 

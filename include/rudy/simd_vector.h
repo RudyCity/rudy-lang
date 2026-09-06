@@ -29,6 +29,17 @@ double simdVectorCosineSimilarity(const double* a, const double* b, size_t n);
 void simdVectorTopK(const double* in, size_t n, size_t k, double* outVals, int64_t* outIndices);
 int64_t simdVectorArgmax(const double* in, size_t n);
 int64_t simdVectorArgmin(const double* in, size_t n);
+void simdVectorFMA(const double* a, const double* b, const double* c, double* out, size_t n);
+double simdVectorVariance(const double* a, size_t n, bool isSample);
+double simdVectorStd(const double* a, size_t n, bool isSample);
+void simdVectorNormalize(const double* in, double* out, size_t n, double eps);
+void simdVectorCumsum(const double* in, double* out, size_t n);
+void simdVectorExp(const double* in, double* out, size_t n);
+void simdVectorLog(const double* in, double* out, size_t n);
+void simdVectorSqrt(const double* in, double* out, size_t n);
+void simdVectorAbs(const double* in, double* out, size_t n);
+void simdVectorPow(const double* in, double exponent, double* out, size_t n);
+void simdVectorClamp(const double* in, double minVal, double maxVal, double* out, size_t n);
 void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, size_t K, size_t N);
 void simdMatrixTranspose(const double* in, double* out, size_t rows, size_t cols);
 

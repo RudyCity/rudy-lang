@@ -137,6 +137,7 @@ set(RUDY_CORE_SOURCES
     src/builtin_polyglot.c
     src/builtin_stdlib_sys.c
     src/builtin_stdlib_simd.c
+    src/builtin_stdlib_simd_neural.c
     src/builtin_stdlib_quant.c
     src/builtin_stdlib_dataset.c
     src/builtin_stdlib_io.c
@@ -176,6 +177,7 @@ set(RUDY_CORE_SOURCES
     src/mobile.c
     src/webgpu.c
     src/torch.c
+    src/torch_ops.c
     src/ai_device.c
     src/ai_training.c
     src/ai_trainer.c

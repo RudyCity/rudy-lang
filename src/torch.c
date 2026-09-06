@@ -1,4 +1,5 @@
 #include "rudy/torch.h"
+#include "rudy/torch_ops.h"
 #include "rudy/simd_vector.h"
 #include "rudy/ai_device.h"
 #include "rudy/ai_training.h"
@@ -978,4 +979,7 @@ void registerTorchModule(void) {
 
     // AI Serving & OpenAI-Compatible Streaming (torch.serving)
     registerAiServingModules(torchMod);
+
+    // Extended PyTorch Tensor Manipulation & Functional Operations
+    registerTorchOpsModule(torchMod);
 }

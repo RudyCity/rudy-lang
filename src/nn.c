@@ -170,6 +170,25 @@ Value nnGELUNative(int argCount, Value* args) {
     return FLOAT_VAL(0.5 * x * (1.0 + tanh(0.7978845608 * (x + 0.044715 * x * x * x))));
 }
 
+Value nnSiLUNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("SiLU")));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* t = AS_TENSOR(args[0]);
+        ObjTensor* sig = autogradSigmoid(t);
+        push(OBJ_VAL(sig));
+        ObjTensor* res = autogradMul(t, sig);
+        pop();
+        return OBJ_VAL(res);
+    }
+    double v = AS_NUMBER(args[0]);
+    return FLOAT_VAL(v / (1.0 + exp(-v)));
+}
+
 Value nnLeReLUNative(int argCount, Value* args) {
     double slope = 0.01;
     if (argCount >= 1 && IS_NUMBER(args[0])) slope = AS_NUMBER(args[0]);
@@ -254,6 +273,26 @@ Value nnBCELossNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     return OBJ_VAL(autogradBCELoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+}
+
+Value nnBCEWithLogitsLossNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("BCEWithLogitsLoss")));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("nn.bce_with_logits_loss(pred, target) requires 2 tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* logits = AS_TENSOR(args[0]);
+    ObjTensor* target = AS_TENSOR(args[1]);
+    ObjTensor* probs = autogradSigmoid(logits);
+    push(OBJ_VAL(probs));
+    ObjTensor* loss = autogradBCELoss(probs, target);
+    pop();
+    return OBJ_VAL(loss);
 }
 
 Value nnL1LossNative(int argCount, Value* args) {
@@ -625,6 +664,18 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     if (strcmp(typeName, "GELU") == 0) {
         return IS_TENSOR(args[0]) ? OBJ_VAL(autogradGELU(AS_TENSOR(args[0]))) : args[0];
     }
+    if (strcmp(typeName, "SiLU") == 0) {
+        if (!IS_TENSOR(args[0])) return args[0];
+        ObjTensor* t = AS_TENSOR(args[0]);
+        ObjTensor* sig = autogradSigmoid(t);
+        push(OBJ_VAL(sig));
+        ObjTensor* res = autogradMul(t, sig);
+        pop();
+        return OBJ_VAL(res);
+    }
+    if (strcmp(typeName, "Identity") == 0) {
+        return args[0];
+    }
     if (strcmp(typeName, "Softmax") == 0) {
         return IS_TENSOR(args[0]) ? OBJ_VAL(autogradSoftmax(AS_TENSOR(args[0]), -1)) : args[0];
     }
@@ -646,6 +697,15 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     }
     if ((strcmp(typeName, "CrossEntropyLoss") == 0 || strcmp(typeName, "BCELoss") == 0) && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
         return OBJ_VAL(autogradCrossEntropyLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (strcmp(typeName, "BCEWithLogitsLoss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        ObjTensor* logits = AS_TENSOR(args[0]);
+        ObjTensor* target = AS_TENSOR(args[1]);
+        ObjTensor* probs = autogradSigmoid(logits);
+        push(OBJ_VAL(probs));
+        ObjTensor* loss = autogradBCELoss(probs, target);
+        pop();
+        return OBJ_VAL(loss);
     }
     if (strcmp(typeName, "L1Loss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
         return OBJ_VAL(autogradL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));

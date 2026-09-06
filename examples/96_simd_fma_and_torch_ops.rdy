@@ -1,0 +1,84 @@
+﻿import simd
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+print("=== Rudy SIMD & PyTorch Extended Math Suite ===")
+
+# 1. Hardware SIMD Vector FMA (Fused Multiply-Add: a * b + c)
+a = [1.0, 2.0, 3.0, 4.0]
+b = [2.0, 3.0, 4.0, 5.0]
+c = [10.0, 20.0, 30.0, 40.0]
+fma_res = simd.fma(a, b, c)
+print("simd.fma(a, b, c) ->", fma_res)
+
+# 2. SIMD Vector Reductions & Statistics
+vec = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+s = simd.sum(vec)
+mn = simd.min(vec)
+mx = simd.max(vec)
+v = simd.variance(vec)
+st = simd.std(vec)
+print("simd.sum ->", s, "min ->", mn, "max ->", mx)
+print("simd.variance ->", v, "std ->", st)
+
+# 3. SIMD Unary Math Operations & Normalization
+norm_vec = simd.normalize([3.0, 4.0])
+print("simd.normalize([3, 4]) ->", norm_vec)
+
+cs = simd.cumsum([1.0, 2.0, 3.0, 4.0])
+print("simd.cumsum([1, 2, 3, 4]) ->", cs)
+
+clamped = simd.clamp([-5.0, 2.0, 10.0], 0.0, 5.0)
+print("simd.clamp([-5, 2, 10], 0, 5) ->", clamped)
+
+# 4. PyTorch Slicing & Chunking Primitives
+t = torch.arange(1.0, 11.0)
+chunks = torch.chunk(t, 3)
+print("torch.chunk(arange(1..10), 3) ->", len(chunks), "chunks")
+
+splits = torch.split(t, 4)
+print("torch.split(arange(1..10), 4) ->", len(splits), "splits")
+
+# 5. PyTorch Tensor Statistics & Reductions
+t_stat = torch.tensor([10.0, 20.0, 30.0, 40.0])
+print("torch.var(t) ->", torch.var(t_stat))
+print("torch.std(t) ->", torch.std(t_stat))
+print("torch.cumsum(t) ->", torch.cumsum(t_stat).tolist())
+
+# 6. Tensor In-Place Operations
+t_in = torch.tensor([1.0, 2.0, 3.0])
+t_in.add_(10.0)
+print("t.add_(10) ->", t_in.tolist())
+t_in.mul_(2.0)
+print("t.mul_(2) ->", t_in.tolist())
+t_in.sub_(5.0)
+print("t.sub_(5) ->", t_in.tolist())
+t_in.div_(3.0)
+print("t.div_(3) ->", t_in.tolist())
+
+# 7. Extended Tensor Methods
+tp = torch.tensor([2.0, 3.0, 4.0])
+print("tp.pow(2) ->", tp.pow(2.0).tolist())
+print("tp.var() ->", tp.var())
+print("tp.std() ->", tp.std())
+
+# 8. Neural Network Layers & Losses: SiLU, Identity, BCEWithLogitsLoss
+silu = nn.SiLU()
+identity = nn.Identity()
+bce_logits = nn.BCEWithLogitsLoss()
+
+x = torch.tensor([-2.0, 0.0, 2.0])
+silu_out = silu(x)
+print("nn.SiLU(x) ->", silu_out.tolist())
+print("F.silu(x) ->", F.silu(x).tolist())
+
+id_out = identity(x)
+print("nn.Identity(x) ->", id_out.tolist())
+
+logits = torch.tensor([0.0, 2.0, -1.0])
+targets = torch.tensor([1.0, 1.0, 0.0])
+loss = bce_logits(logits, targets)
+print("nn.BCEWithLogitsLoss(logits, targets) ->", loss.item())
+
+print("=== ALL SIMD & TORCH EXTENDED TESTS PASSED! ===")

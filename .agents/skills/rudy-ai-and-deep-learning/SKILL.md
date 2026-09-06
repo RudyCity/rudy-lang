@@ -33,8 +33,10 @@ Modul `torch` menyediakan tensor multidimensi dengan autograd, backward pass, da
 - `torch.zeros(*dims)`, `torch.ones(*dims)`, `torch.randn(*dims)`, `torch.eye(n)`
 - `torch.zeros_like(proto)`, `torch.ones_like(proto)`, `torch.randn_like(proto)`, `torch.full_like(proto, fill_val)`
 - `torch.arange(start, stop, step)`, `torch.linspace(start, stop, steps)`
-- Operasi fungsional & parity: `torch.add`, `torch.sub`, `torch.mul`, `torch.div`, `torch.dot`, `torch.neg`, `torch.argmax`, `torch.argmin`, `torch.topk`, `torch.where`, `torch.clip`, `torch.cosine_similarity`, `F.cosine_similarity`.
-- Method tensor: `.add()`, `.sub()`, `.mul()`, `.div()`, `.dot()`, `.neg()`, `.argmax()`, `.argmin()`, `.topk()`, `.clip()`, `.fill_()`, `.zero_()`, `.tolist()`, `.data()`.
+- Slicing & Chunking: `torch.split(tensor, split_size, [dim])`, `torch.chunk(tensor, chunks, [dim])`, `torch.cat([tensors], [dim])`, `torch.stack([tensors], [dim])`.
+- Statistik & Reduksi: `torch.var(t, [unbiased])`, `torch.std(t, [unbiased])`, `torch.cumsum(t, [dim])`, `torch.sum(t)`, `torch.mean(t)`, `torch.max(t)`, `torch.min(t)`.
+- Operasi fungsional & parity: `torch.add`, `torch.sub`, `torch.mul`, `torch.div`, `torch.dot`, `torch.neg`, `torch.argmax`, `torch.argmin`, `torch.topk`, `torch.where`, `torch.clip`, `torch.cosine_similarity`, `F.cosine_similarity`, `F.silu`, `F.bce_with_logits_loss`.
+- Method tensor: `.add()`, `.sub()`, `.mul()`, `.div()`, `.add_()`, `.sub_()`, `.mul_()`, `.div_()`, `.pow()`, `.var()`, `.std()`, `.cumsum()`, `.dot()`, `.neg()`, `.argmax()`, `.argmin()`, `.topk()`, `.clip()`, `.fill_()`, `.zero_()`, `.tolist()`, `.data()`.
 - Autograd: `.requires_grad()`, `.backward()`, `.grad()`.
 
 ```rudy
@@ -68,9 +70,12 @@ Modul `nn` menyediakan layer-layer standar deep learning:
 | | `nn.Conv2d(in_c, out_c, kernel)` | 2D Convolutional layer |
 | | `nn.LayerNorm(dim)` | Layer Normalization |
 | | `nn.Dropout(p=0.1)` | Dropout regularization |
+| | `nn.SiLU()` | Sigmoid Linear Unit activation ($x \cdot \sigma(x)$) |
+| | `nn.Identity()` | Pass-through identity module |
 | | `nn.MultiheadAttention(d_model, nhead)` | Multi-Head Self-Attention |
 | | `nn.TransformerEncoderLayer(d_model, nhead)` | Transformer Encoder Block |
 | Loss Functions | `nn.MSELoss()`, `nn.CrossEntropyLoss()` | Loss regression & klasifikasi |
+| | `nn.BCELoss()`, `nn.BCEWithLogitsLoss()` | Binary Cross-Entropy (raw logits / probs) |
 | Optimizers | `nn.SGD(params, lr=0.01)` | Stochastic Gradient Descent |
 | | `nn.Adam(params, lr=0.001)` | Adaptive Moment Estimation |
 | | `nn.AdamW(params, lr=0.001, weight_decay=0.01)` | Adam with decoupled weight decay |
