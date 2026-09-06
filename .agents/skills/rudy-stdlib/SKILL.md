@@ -810,6 +810,16 @@ Function | Description
 ---|---
 `simd.is_available()` | Probe if SIMD vector subsystem is available
 `simd.avx2_available()` | Probe if host CPU supports AVX2 256-bit hardware acceleration
+`simd.fma(a, b, c)` | Hardware 256-bit AVX2 Fused Multiply-Add ($a \cdot b + c$)
+`simd.sum(v)` / `simd.min(v)` / `simd.max(v)` | Vectorized sum, min, and max reductions
+`simd.variance(v, [unbiased])` | Vectorized variance with Bessel's correction option
+`simd.std(v, [unbiased])` | Vectorized standard deviation $\sqrt{\text{var}}$
+`simd.normalize(v, [eps])` | Vector zero-mean unit-variance normalization
+`simd.cumsum(v)` | Vectorized prefix sum / cumulative summation scan
+`simd.exp(v)` / `simd.log(v)` | Vectorized natural exponential and logarithm
+`simd.sqrt(v)` / `simd.abs(v)` | Vectorized square root and absolute values
+`simd.pow(v, exp)` | Vectorized element-wise exponentiation $v^{\text{exp}}$
+`simd.clamp(v, min, max)` | Vectorized clamping to $[min, max]$ interval
 `simd.add(a, b)` / `simd.sub(a, b)` | Polymorphic element-wise add / sub on tensors or lists
 `simd.mul(a, b)` / `simd.div(a, b)` | Polymorphic element-wise mul / div on tensors or lists
 `simd.scale(a, scalar)` | Polymorphic scaling by scalar multiplier
@@ -823,7 +833,7 @@ Function | Description
 `simd.rms_norm(x, [eps])` | Root Mean Square Normalization
 `simd.layer_norm(x, [eps])` | Layer Normalization
 `simd.gelu(x)` / `simd.silu(x)` | Gaussian Error & Sigmoid Linear Unit activations
-`simd.relu(x)` / `simd.sigmoid(x)` | Rectified Linear & Sigmoid activations
+`simd.relu(x)` / `simd.sigmoid(x)` / `simd.tanh(x)` | Rectified Linear, Sigmoid, & Tanh activations
 `simd.rope(x, pos, dim, [theta])` | Rotary Position Embedding
 `simd.flash_attention(q, k, v, [scale])` | Memory-efficient single-pass flash attention
 `simd.quantize_any_bit(x, bits)` | Symmetric $N$-bit quantization ($1 \le bits \le 8$)

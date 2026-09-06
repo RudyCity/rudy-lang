@@ -22,6 +22,7 @@ cmake --build build
 | `04_string_concat.rdy` | String interning, list+join         | "string builder" idiom |
 | `05_actor_mailbox.rdy` | Actor mailbox dispatch              | "Lock-Free Isolated Actor Model" |
 | `06_jit_loop.rdy`   | Hot numeric loop                      | "Direct Memory JIT Compiler" |
+| `simd_bench.rdy`    | 256-bit AVX2 FMA, reductions, in-place tensor math & autograd | "Hardware SIMD Vectorization" |
 
 ## Methodology
 

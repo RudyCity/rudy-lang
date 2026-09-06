@@ -29,7 +29,10 @@ rudy-lang/
 │   ├── builtin.h         # registerBuiltins()
 │   ├── format.h          # rudyFormat()
 │   ├── jit.h             # compileLoop()
-│   └── gpu.h             # gpuDispatch()
+│   ├── gpu.h             # gpuDispatch()
+│   ├── simd_vector.h     # 256-bit AVX2 hardware SIMD vector kernels
+│   ├── torch_ops.h       # PyTorch tensor slicing, chunking, and statistics
+│   └── model_asm.h       # Neural assembly (.rasm) AOT container & runner
 ├── src/                  # implementation
 │   ├── main.c            # CLI dispatch (run, build, transpile, format, pkg, --debug, --profile)
 │   ├── lexer.c           # tokenizer w/ indent stack
@@ -44,11 +47,15 @@ rudy-lang/
 │   ├── format.c          # auto-formatter
 │   ├── repl.c            # interactive shell
 │   ├── jit.c             # machine-code emit into RWX page
-│   └── gpu.c             # GPU device probe + dispatch
+│   ├── gpu.c             # GPU device probe + dispatch
+│   ├── simd_vector.c     # AVX2 FMA, reductions, statistics, and activations
+│   ├── torch_ops.c       # torch.split, torch.chunk, torch.var, torch.std, torch.cumsum
+│   ├── model_asm.c       # Neural assembly parser and inference engine
+│   └── model_asm_train.c # In-place SGD neural assembly backpropagation
 ├── tests/
-│   ├── test_runner.c     # 38 test suites + 5 format cases
+│   ├── test_runner.c     # 200 test suites + format cases
 │   └── platform/         # cross-platform regression (threads, sockets)
-├── examples/             # 30 demo programs
+├── examples/             # 96+ demo programs and neural pipelines
 ├── docs/                 # docs/format.md, docs/spec.md, ...
 ├── CMakeLists.txt        # build entry
 └── .agents/skills/       # this and 5 other rudy-* skills
@@ -572,6 +579,9 @@ Suppose you want `math.prod([1,2,3,4])` to exist:
 | Add a super-instruction               | `src/compiler.c` (detect pattern, emit) + `src/vm.c` (handle) |
 | Add a JIT optimization                | `src/jit.c`                 |
 | Add a GPU kernel                      | `src/gpu.c`                 |
+| Add a SIMD vector kernel              | `include/rudy/simd_vector.h`, `src/simd_vector.c`, `src/builtin_stdlib_simd.c` |
+| Add PyTorch tensor / nn ops           | `include/rudy/torch_ops.h`, `src/torch_ops.c`, `src/torch.c`, `src/nn.c` |
+| Add Neural Assembly (.rasm) instruction | `include/rudy/model_asm.h`, `src/model_asm.c`, `src/model_asm_train.c` |
 
 For deeper coverage of writing Rudy (not contributing to it), see
 the other `rudy-*` skills.

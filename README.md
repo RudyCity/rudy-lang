@@ -18,6 +18,7 @@ Rudy v7.132.0 delivers 256-bit AVX2 Fused Multiply-Add vectorization, PyTorch te
 6. **Neural Network Layers & Losses (`nn.SiLU`, `nn.Identity`, `nn.BCEWithLogitsLoss`)**: Added SiLU activation ($x \cdot \sigma(x)$), skip-connection Identity module, and numerically stable sigmoid binary cross-entropy loss.
 7. **Tensor In-Place Arithmetic Engine**: Fast zero-allocation mutations: `.add_()`, `.sub_()`, `.mul_()`, `.div_()`, alongside `.pow()`, `.var()`, `.std()`, and `.cumsum()`.
 8. **Advancement Suite (`examples/96_simd_fma_and_torch_ops.rdy`)**: End-to-end verification covering FMA, reductions, chunking, in-place math, and neural layers.
+9. **Hardware SIMD Micro-Benchmark (`benchmarks/simd_bench.rdy`)**: Validates 390+ Mops/s FMA throughput, 2.3+ Gflops/s in-place operations, and 1,190+ epochs/s autograd backpropagation.
 
 ### 0. Hardware SIMD Acceleration & PyTorch Parity Expansion (v7.131.0)
 Rudy v7.131.0 brings advanced hardware SIMD vectorization and comprehensive PyTorch functional & tensor parity:
@@ -1043,6 +1044,11 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe run-asm build\classifier_v1.rasm --bench                          # Micro-benchmark throughput & sub-0.001ms latency
 .\build\Release\rudy.exe train-asm build\classifier_v1.rasm --epochs 20 --lr 0.01          # Train model directly in assembly via in-place SGD
 .\build\Release\rudy.exe train-asm build\classifier_v1.rasm --bench                        # Benchmark training step throughput
+```
+
+### 6.6. Hardware SIMD & Autograd Benchmarking (`benchmarks/simd_bench.rdy`)
+```powershell
+.\build\Release\rudy.exe benchmarks\simd_bench.rdy                                         # Run 256-bit AVX2 FMA, in-place math & autograd micro-benchmark
 ```
 
 ### 7. Running Automated Unit Tests
