@@ -6,7 +6,7 @@ This document establishes the mandatory architectural standards, engineering bes
 
 ## 📚 0. Rudy Skills (auto-loadable references)
 
-Eight specialized skills cover Rudy from end to end. Load them with
+Nine specialized skills cover Rudy from end to end. Load them with
 `get_skills(query)` (or `use_skill(name)`) before writing or
 reviewing Rudy code. Each skill's `description:` field tells the
 agent system when to route to it.
@@ -21,8 +21,9 @@ agent system when to route to it.
 | `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
 | `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
 | `rudy-edge` | Cloudflare Workers, Serverless Edge computing, KV, D1, R2, Vectorize, Workers AI, Queues, Cron, CDN Cache, Geolocation, Streaming SSE, Durable Objects, Hyperdrive, Analytics, Service Bindings, and Browser Rendering. |
+| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), and autonomous in-memory E2E testing (`e2e`). |
 
-All eight skills live under `.agents/skills/<name>/SKILL.md`. They
+All nine skills live under `.agents/skills/<name>/SKILL.md`. They
 are validated against `examples/*.rdy` so any code block in a
 skill is real, runnable Rudy v7.7.0+.
 
@@ -112,7 +113,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     ```powershell
     cmake -B build ; cmake --build build --config Release
     ```
-  - **Build & Run Full Test Suite (175 test suites)**:
+  - **Build & Run Full Test Suite (199 test suites)**:
     ```powershell
     cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
     ```
@@ -151,6 +152,11 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy format <file.rdy>` | Format Rudy source code cleanly | `.\build\Release\rudy.exe format src/` |
 | `rudy repl` | Interactive REPL with autocompletion | `.\build\Release\rudy.exe repl` |
 | `rudy pkg <install\|init\|publish>` | PubGrub dependency & package manager | `.\build\Release\rudy.exe pkg install express` |
+| `rudy embed <dir>` | Semantic codebase AST embedding & vector search | `.\build\Release\rudy.exe embed examples --search=health` |
+| `rudy e2e <dir>` | Autonomous headless in-memory E2E test runner | `.\build\Release\rudy.exe e2e examples` |
+| `rudy test [path]` | Discover & execute unittest test suites | `.\build\Release\rudy.exe test examples/ -v` |
+| `rudy doctor` | Environment, toolchain & workspace health auditor | `.\build\Release\rudy.exe doctor` |
+| `rudy audit <dir>` | Fullstack AST integrity & autonomous self-healer | `.\build\Release\rudy.exe audit examples/ --auto-heal` |
 | `rudy --profile <file.rdy>` | VM opcode & memory performance profiling | `.\build\Release\rudy.exe --profile bench.rdy` |
 | `rudy --debug <file.rdy>` / `rdb` | Interactive step debugger | `.\build\Release\rudy.exe --debug script.rdy` |
 | `rudy lsp` | Language Server Protocol daemon for IDEs | `.\build\Release\rudy.exe lsp` |
@@ -175,7 +181,7 @@ graph TD
 Follow best practices, maintain modular separation in `src/` and `include/rudy/`. Ensure all new and modified source files respect the strict **1,000 LOC ceiling**.
 
 ### Step 2: Build & Automated Verification
-Rebuild the project and execute all unit tests (175 suites) and example scripts:
+Rebuild the project and execute all unit tests (199 suites) and example scripts:
 ```powershell
 cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
 ```
@@ -234,7 +240,7 @@ Before completing any task, verify:
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
 - [ ] All GC write barriers (`gcWriteBarrier()`) are invoked when mutating heap object references.
-- [ ] All 175 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
+- [ ] All 199 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
 - [ ] Single source of truth version guard passes (`.\build\Release\rudy_version_check.exe`).
 - [ ] Example files in `examples/` execute properly.
 - [ ] Version number in `include/rudy/common.h` was updated according to SemVer.

@@ -401,3 +401,61 @@ server = torch.serving.start(model, host="127.0.0.1", port=8080)
 server.stop()
 ```
 
+---
+
+## 9. Semantic Codebase AST Embedding & Autonomous In-Memory E2E Testing (v7.127.0)
+
+Rudy v7.127.0 memperkenalkan dua sistem native untuk pemahaman kode semantik dan pengujian otomatis tanpa dependensi Node.js/Chromium:
+
+### A. Semantic AST Embedding Engine (`import ast_embed` & `rudy embed`)
+Memindai file `.rdy`, `.jsx`, `.js`, `.tsx`, `.ts`, dan `.py` secara rekursif, mengekstrak entitas AST, dan memproyeksikannya ke dalam representasi vektor 64 dimensi ternormalisasi di dalam native `vectordb`.
+
+```rudy
+import ast_embed
+
+# 1. Pindai dan indeks kode direktori ke dalam ruang vektor 64D
+res = ast_embed.scan("src")
+print("Indexed entities:", res["entities_indexed"])
+print("Embedding dimension:", res["dimension"])
+
+# 2. Pencarian semantik berbasis kemiripan kosinus (Cosine Similarity)
+matches = ast_embed.search("auth jwt route handler", 5)
+for m in matches:
+    print("Match:", m["id"], "Score:", m["score"])
+
+# 3. Triangulasi relasi client-server (Missing routes 404, Method mismatches 405)
+corr = ast_embed.correlate()
+print("Connected pairs:", len(corr["connected_pairs"]))
+print("Missing routes (404):", len(corr["missing_routes"]))
+print("Method mismatches (405):", len(corr["method_mismatches"]))
+```
+
+CLI Command:
+```powershell
+rudy embed src/ --search="auth login" --top=3
+```
+
+### B. Autonomous Headless In-Memory E2E Runner (`import e2e` & `rudy e2e`)
+Secara otomatis mensintesis interaksi user journeys dari relasi AST kode (`Component -> Fetch/Form Event -> Backend Route -> Contract Verification`) dan mengeksekusinya langsung di dalam memori C dengan latensi sub-milidetik (~0.12 ms).
+
+```rudy
+import e2e
+
+# 1. Temukan user journeys dari relasi kode
+journeys = e2e.discover("examples")
+print("Discovered journeys:", len(journeys))
+
+# 2. Eksekusi pengujian secara headless di memori C
+report = e2e.run({"dir": "examples", "verbose": False})
+print("Total journeys :", report["total_journeys"])
+print("Passed journeys:", report["passed_journeys"])
+print("Avg latency    :", report["avg_latency_ms"], "ms")
+print("Success rate   :", report["success_rate"], "%")
+```
+
+CLI Command:
+```powershell
+rudy e2e examples/ --quiet
+```
+
+

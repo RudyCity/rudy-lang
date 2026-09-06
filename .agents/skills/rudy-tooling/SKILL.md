@@ -31,6 +31,8 @@ Usage: rudy [options] [script [args]]
   test [path] [options]         Discover and run tests with unittest (v7.104.0)
   doctor [options]              Diagnose environment, compilers & toolchains (v7.86.0)
   skills [cmd]                  Inspect and install AI agent skills (v7.102.0)
+  embed [dir] [options]         Semantic codebase AST embedding & vector search (v7.127.0)
+  e2e [dir] [options]           Autonomous in-memory headless E2E test runner (v7.127.0)
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
   --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
