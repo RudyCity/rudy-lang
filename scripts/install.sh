@@ -86,6 +86,20 @@ echo "         to: $TARGET"
 cp "$BINARY" "$TARGET"
 chmod 0755 "$TARGET"
 
+# Copy .agents skills and examples trees if present
+SHARE_DIR="$HOME/.local/share/rudy"
+if [ -d "$ROOT_DIR/.agents" ]; then
+    mkdir -p "$SHARE_DIR"
+    echo "       skills: $SHARE_DIR/.agents"
+    cp -r "$ROOT_DIR/.agents" "$SHARE_DIR/"
+fi
+
+if [ -d "$ROOT_DIR/examples" ]; then
+    mkdir -p "$SHARE_DIR"
+    echo "       examples: $SHARE_DIR/examples"
+    cp -r "$ROOT_DIR/examples" "$SHARE_DIR/"
+fi
+
 # --- Step 4: PATH check ---
 
 # Warn (but don't fail) if the target dir isn't on PATH.

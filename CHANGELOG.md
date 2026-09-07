@@ -2,6 +2,27 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.138.0] - 2026-09-08
+
+### Added
+- **Skills Example Downloader & Codebase Setup (`src/skills_cli.c`, `include/rudy/skills_cli.h`)**:
+  - Implemented `findRudyExamplesDir()` to auto-discover local Rudy examples across executable, system (`%LOCALAPPDATA%\Programs\rudy\examples`, `~/.local/share/rudy/examples`), and repository source paths.
+  - Implemented `setExamplesToProject(targetDir, forceDownload)` and `downloadExamplesToProject(targetDir)`:
+    - Automatically copies or downloads 118 verified Rudy examples into `<targetDir>/examples/`.
+    - Features remote GitHub repository download with resilient embedded core examples scaffolding fallback when offline.
+  - Expanded `rudy skills install`:
+    - Added `--examples`, `-e`, `--with-examples` flags to bundle full example suites during project skill installation (`rudy skills install --examples`).
+    - Added dedicated `rudy skills examples [path]` and `rudy skills download-examples [path]` subcommands.
+  - Updated `generateAgentsMd()` to automatically scaffold an `## 🧪 Executable Rudy Examples` reference section in target projects.
+- **Detailed AI Agent Error Handling & Diagnostics (`src/skills_cli.c`)**:
+  - Introduced `reportSkillsError()` emitting structured error codes (`E0801`–`E0804`), error categories, searched filesystem paths, and actionable `AI-Remediation:` instructions.
+  - Implemented machine-readable `<<<AI_DIAGNOSTIC>>>` JSON blocks for all skills CLI errors, enabling autonomous coding agents (Cursor, Claude, Antigravity, Copilot) to parse and self-heal.
+  - Integrated fuzzy Levenshtein distance typo suggestions (`Did you mean 'syntax'?`) when unknown skill names or aliases are supplied.
+- **Installer Toolchain Bundling (`scripts/install.ps1`, `scripts/install.sh`)**:
+  - Updated Windows PowerShell and POSIX installation scripts to automatically deploy the `examples` directory tree alongside `.agents` skills into system installation directories.
+- **Skills Documentation Updates**:
+  - Updated `rudy-tooling` and `rudy-lang` skill references (`.agents/skills/` and global config) with `skills install --examples` and `skills examples` workflow commands.
+
 ## [7.137.0] - 2026-09-07
 
 ### Added

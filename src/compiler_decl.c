@@ -20,7 +20,7 @@ void block(void) {
     }
 }
 
-#define MAX_PRESCAN_LOCALS 64
+#define MAX_PRESCAN_LOCALS 256
 
 static void addLocalCandidate(Token* name, Token candidateNames[], int* candidateCount,
                               Token explicitGlobals[], int explicitGlobalCount) {
@@ -59,7 +59,7 @@ static void preScanFunctionLocals(void) {
     int parenDepth = 0;
     bool isSingleLine = (parser.current.type != TOKEN_NEWLINE);
 
-    Token stmtLhsTokens[64];
+    Token stmtLhsTokens[128];
     int stmtLhsCount = 0;
 
     Token prev2 = {0};
@@ -160,7 +160,7 @@ static void preScanFunctionLocals(void) {
             }
             stmtLhsCount = 0;
         } else {
-            if (stmtLhsCount < 64) {
+            if (stmtLhsCount < 128) {
                 stmtLhsTokens[stmtLhsCount++] = curr;
             }
         }

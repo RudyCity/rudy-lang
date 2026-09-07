@@ -24,4 +24,9 @@ int installSkillToProject(const char* skillQuery, const char* targetDir);
 int installAllSkillsToProject(const char* targetDir);
 int handleSkillsCommand(int argc, const char* argv[]);
 
+/* Examples & Codebase Setup */
+const char* findRudyExamplesDir(void);
+int setExamplesToProject(const char* targetDir, bool forceDownload);
+int downloadExamplesToProject(const char* targetDir);
+
 #endif // RUDY_SKILLS_CLI_H

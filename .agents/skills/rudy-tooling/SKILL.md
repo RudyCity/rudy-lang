@@ -153,12 +153,12 @@ Probes the host development environment, native compilers, polyglot runtimes, an
 .\build\Release\rudy.exe doctor --fix
 ```
 
-## 3.3. `rudy skills` — AI Agent Skills Manager (v7.102.0)
+## 3.3. `rudy skills` — AI Agent Skills & Codebase Examples Manager (v7.102.0 / v7.138.0)
 
-Inspect and install Rudy's 8 specialized agent skills (`.agents/skills/`):
+Inspect and install Rudy's 14 specialized agent skills (`.agents/skills/`) and download or set verified example scripts directly into your codebase:
 
 ```powershell
-# List all 8 registered skills with summaries and aliases
+# List all 14 registered skills with summaries and aliases
 .\build\Release\rudy.exe skills
 
 # Read full skill reference directly in terminal
@@ -166,15 +166,29 @@ Inspect and install Rudy's 8 specialized agent skills (`.agents/skills/`):
 .\build\Release\rudy.exe skill stdlib
 .\build\Release\rudy.exe skill tooling
 
-# Install all 8 skills into current project (.agents/skills/)
+# Install all 14 skills into current project (.agents/skills/)
 .\build\Release\rudy.exe skills install
 
-# Install skills into a target project directory
-.\build\Release\rudy.exe skills install ./my-project
+# Install skills AND set verified Rudy examples directly to project (examples/)
+.\build\Release\rudy.exe skills install --examples
+.\build\Release\rudy.exe skills install ./my-project --examples
+
+# Download or set verified Rudy example scripts directly to codebase
+.\build\Release\rudy.exe skills examples
+.\build\Release\rudy.exe skills examples ./my-project
+.\build\Release\rudy.exe skills download-examples ./my-project
 
 # Install specific skill into current project
 .\build\Release\rudy.exe skills install syntax
 ```
+
+### Detailed AI Agent Error Handling (`E0801`–`E0804`)
+When executing `rudy skills`, any error emits structured diagnostics with Carets and an embedded `<<<AI_DIAGNOSTIC>>>` machine-readable JSON block containing category, error code, detailed searched paths, Levenshtein typo suggestion, and actionable AI remediation instructions:
+- `E0801`: `SkillNotFoundError` with Levenshtein typo suggestion (`Did you mean 'syntax'?`)
+- `E0802`: `SkillFileNotFoundError` detailing all candidate filesystem paths searched
+- `E0803`: `SkillInstallError` for permission and directory write errors
+- `E0804`: `ExampleSyncError` for network download and local example fallback status
+
 
 ## 3.4. AI-Enriched Error Diagnostics & CLI Flags (v7.102.0)
 
@@ -454,6 +468,7 @@ This fails the build on any unformatted file, so PRs that touch
 | Diagnose environment & toolchains                 | `rudy doctor` (or `rudy doctor --project .`)                                   |
 | List and read AI agent skills                     | `rudy skills` / `rudy skill syntax`                                            |
 | Install agent skills into project                 | `rudy skills install`                                                          |
+| Install skills + set/download examples to project | `rudy skills install --examples` / `rudy skills examples`                       |
 | Run with structured AI error diagnostics          | `rudy --error-format=ai my.rdy`                                                |
 | Compile binary model to assembly                  | `rudy model-to-asm model.rmdl -o model.rasm`                                   |
 | Execute native inference from assembly            | `rudy run-asm model.rasm --bench`                                              |

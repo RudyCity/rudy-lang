@@ -1,4 +1,5 @@
 #include "rudy/skills_cli.h"
+#include "rudy/diagnostic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #define MKDIR(path) _mkdir(path)
 #else
 #include <unistd.h>
+#include <dirent.h>
 #define MKDIR(path) mkdir(path, 0755)
 #endif
 
@@ -203,46 +205,30 @@ const RudySkillInfo* findRudySkill(const char* query) {
     }
 
     /* 2b. Known common aliases */
-    if (strEqualsIgnoreCase(query, "torch") || strEqualsIgnoreCase(query, "deeplearning") ||
-        strEqualsIgnoreCase(query, "deep-learning") || strEqualsIgnoreCase(query, "nn") ||
-        strEqualsIgnoreCase(query, "autograd") || strEqualsIgnoreCase(query, "neural")) {
-        return findRudySkill("rudy-ai-and-deep-learning");
-    }
-    if (strEqualsIgnoreCase(query, "cloudflare") || strEqualsIgnoreCase(query, "workers") ||
-        strEqualsIgnoreCase(query, "serverless")) {
-        return findRudySkill("rudy-edge");
-    }
-    if (strEqualsIgnoreCase(query, "simd") || strEqualsIgnoreCase(query, "jit") ||
-        strEqualsIgnoreCase(query, "gpu") || strEqualsIgnoreCase(query, "benchmark")) {
-        return findRudySkill("rudy-perf-engineering");
-    }
-    if (strEqualsIgnoreCase(query, "async") || strEqualsIgnoreCase(query, "actor") ||
-        strEqualsIgnoreCase(query, "threads") || strEqualsIgnoreCase(query, "socket")) {
-        return findRudySkill("rudy-concurrency");
-    }
-    if (strEqualsIgnoreCase(query, "c") || strEqualsIgnoreCase(query, "embed") ||
-        strEqualsIgnoreCase(query, "ffi") || strEqualsIgnoreCase(query, "native") ||
-        strEqualsIgnoreCase(query, "extension")) {
-        return findRudySkill("rudy-c-extension-embedding");
-    }
-    if (strEqualsIgnoreCase(query, "flutter") || strEqualsIgnoreCase(query, "android") ||
-        strEqualsIgnoreCase(query, "ios") || strEqualsIgnoreCase(query, "dart")) {
-        return findRudySkill("rudy-mobile-and-crossplatform");
-    }
-    if (strEqualsIgnoreCase(query, "js") || strEqualsIgnoreCase(query, "javascript") ||
-        strEqualsIgnoreCase(query, "react") || strEqualsIgnoreCase(query, "jsx") ||
-        strEqualsIgnoreCase(query, "ssr") || strEqualsIgnoreCase(query, "websocket") ||
-        strEqualsIgnoreCase(query, "web")) {
-        return findRudySkill("rudy-polyglot-and-web");
-    }
-    if (strEqualsIgnoreCase(query, "test") || strEqualsIgnoreCase(query, "bench") ||
-        strEqualsIgnoreCase(query, "qa") || strEqualsIgnoreCase(query, "unittest")) {
-        return findRudySkill("rudy-testing-and-benchmarking");
-    }
-    if (strEqualsIgnoreCase(query, "rudy") || strEqualsIgnoreCase(query, "master") ||
-        strEqualsIgnoreCase(query, "all") || strEqualsIgnoreCase(query, "guide") ||
-        strEqualsIgnoreCase(query, "lang") || strEqualsIgnoreCase(query, "rudylang")) {
-        return findRudySkill("rudy-lang");
+    static const struct { const char* a; const char* t; } ALIASES[] = {
+        {"torch", "rudy-ai-and-deep-learning"}, {"deeplearning", "rudy-ai-and-deep-learning"},
+        {"deep-learning", "rudy-ai-and-deep-learning"}, {"nn", "rudy-ai-and-deep-learning"},
+        {"autograd", "rudy-ai-and-deep-learning"}, {"neural", "rudy-ai-and-deep-learning"},
+        {"cloudflare", "rudy-edge"}, {"workers", "rudy-edge"}, {"serverless", "rudy-edge"},
+        {"simd", "rudy-perf-engineering"}, {"jit", "rudy-perf-engineering"},
+        {"gpu", "rudy-perf-engineering"}, {"benchmark", "rudy-perf-engineering"},
+        {"async", "rudy-concurrency"}, {"actor", "rudy-concurrency"},
+        {"threads", "rudy-concurrency"}, {"socket", "rudy-concurrency"},
+        {"c", "rudy-c-extension-embedding"}, {"embed", "rudy-c-extension-embedding"},
+        {"ffi", "rudy-c-extension-embedding"}, {"native", "rudy-c-extension-embedding"},
+        {"extension", "rudy-c-extension-embedding"},
+        {"flutter", "rudy-mobile-and-crossplatform"}, {"android", "rudy-mobile-and-crossplatform"},
+        {"ios", "rudy-mobile-and-crossplatform"}, {"dart", "rudy-mobile-and-crossplatform"},
+        {"js", "rudy-polyglot-and-web"}, {"javascript", "rudy-polyglot-and-web"},
+        {"react", "rudy-polyglot-and-web"}, {"jsx", "rudy-polyglot-and-web"},
+        {"ssr", "rudy-polyglot-and-web"}, {"websocket", "rudy-polyglot-and-web"}, {"web", "rudy-polyglot-and-web"},
+        {"test", "rudy-testing-and-benchmarking"}, {"bench", "rudy-testing-and-benchmarking"},
+        {"qa", "rudy-testing-and-benchmarking"}, {"unittest", "rudy-testing-and-benchmarking"},
+        {"rudy", "rudy-lang"}, {"master", "rudy-lang"}, {"all", "rudy-lang"},
+        {"guide", "rudy-lang"}, {"lang", "rudy-lang"}, {"rudylang", "rudy-lang"}
+    };
+    for (size_t a = 0; a < sizeof(ALIASES)/sizeof(ALIASES[0]); a++) {
+        if (strEqualsIgnoreCase(query, ALIASES[a].a)) return findRudySkill(ALIASES[a].t);
     }
 
     /* 3. Without 'rudy-' prefix match (e.g. 'syntax-fundamentals') */
@@ -261,6 +247,47 @@ const RudySkillInfo* findRudySkill(const char* query) {
     }
 
     return NULL;
+}
+
+static void reportSkillsError(const char* code, const char* category, const char* title,
+                              const char* detail, const char* suggestion, const char* remediation) {
+    fprintf(stderr, "\nError[%s]: %s: %s\n", code, category, title);
+    if (detail && detail[0]) {
+        fprintf(stderr, "  = Detail: %s\n", detail);
+    }
+    if (suggestion && suggestion[0]) {
+        fprintf(stderr, "  = Suggestion: Did you mean '%s'?\n", suggestion);
+    }
+    if (remediation && remediation[0]) {
+        fprintf(stderr, "  = AI-Remediation: %s\n", remediation);
+    }
+    fprintf(stderr, "\n<<<AI_DIAGNOSTIC>>>\n");
+    fprintf(stderr, "{\n");
+    fprintf(stderr, "  \"category\": \"%s\",\n", category);
+    fprintf(stderr, "  \"code\": \"%s\",\n", code);
+    fprintf(stderr, "  \"message\": \"%s\",\n", title);
+    fprintf(stderr, "  \"detail\": \"%s\",\n", detail ? detail : "");
+    fprintf(stderr, "  \"suggestion\": %s%s%s,\n",
+            suggestion ? "\"" : "null", suggestion ? suggestion : "", suggestion ? "\"" : "");
+    fprintf(stderr, "  \"remediation\": \"%s\"\n", remediation ? remediation : "");
+    fprintf(stderr, "}\n");
+    fprintf(stderr, "<<<END_AI_DIAGNOSTIC>>>\n\n");
+}
+
+static const char* suggestSkillTypo(const char* query) {
+    if (!query || strlen(query) == 0) return NULL;
+    int bestDist = 4;
+    const char* bestMatch = NULL;
+    for (int i = 0; i < SKILL_COUNT; i++) {
+        int d1 = diagnosticLevenshtein(query, SKILLS[i].shortName);
+        int d2 = diagnosticLevenshtein(query, SKILLS[i].name);
+        int d = d1 < d2 ? d1 : d2;
+        if (d < bestDist) {
+            bestDist = d;
+            bestMatch = SKILLS[i].shortName;
+        }
+    }
+    return bestMatch;
 }
 
 void printSkillsList(void) {
@@ -291,7 +318,8 @@ void printSkillsList(void) {
     printf("  rudy skill polyglot               : Read JS/TS, React SSR & WebSocket guide\n");
     printf("  rudy skill c-ext                  : Read C extensions, C API SDK & GC safety\n");
     printf("  rudy skills install               : Install all %d AI skills into current project (.agents/skills/)\n", SKILL_COUNT);
-    printf("  rudy skills install ./my-project  : Install all %d AI skills into target project\n", SKILL_COUNT);
+    printf("  rudy skills install --examples    : Install AI skills + copy/download Rudy examples to ./examples/\n");
+    printf("  rudy skills examples [path]       : Download or set verified Rudy examples to <path>/examples/\n");
     printf("  rudy skills install syntax        : Install specific skill into current project\n");
     printf("================================================================================\n");
 }
@@ -299,11 +327,13 @@ void printSkillsList(void) {
 void printSkillsHelp(void) {
     printf("Rudy AI Agent Skills & Developer References (`rudy skills`):\n\n");
     printf("Usage:\n");
-    printf("  rudy skills                       : List all %d specialized AI skills with full summaries\n", SKILL_COUNT);
-    printf("  rudy skill <name>                 : Display full documentation for a skill (or rudy --skill <name>)\n");
-    printf("  rudy skills install [path]        : Install all %d skills + AGENTS.md into project (.agents/skills/)\n", SKILL_COUNT);
-    printf("  rudy skills install <skill> [path]: Install a specific skill into target project\n");
-    printf("  rudy skills init [path]           : Initialize Rudy AI skills in a project\n\n");
+    printf("  rudy skills                             : List all %d specialized AI skills with full summaries\n", SKILL_COUNT);
+    printf("  rudy skill <name>                       : Display full documentation for a skill (or rudy --skill <name>)\n");
+    printf("  rudy skills install [path] [--examples] : Install all %d skills + AGENTS.md (+ optional examples/)\n", SKILL_COUNT);
+    printf("  rudy skills install <skill> [path]      : Install a specific skill into target project\n");
+    printf("  rudy skills examples [path]             : Download or set verified Rudy examples into <path>/examples/\n");
+    printf("  rudy skills download-examples [path]    : Force download examples from GitHub repository\n");
+    printf("  rudy skills init [path]                 : Initialize Rudy AI skills in a project\n\n");
     printf("Available AI Skills (%d skills covering Rudy end-to-end):\n", SKILL_COUNT);
     for (int i = 0; i < SKILL_COUNT; i++) {
         const RudySkillInfo* s = &SKILLS[i];
@@ -319,75 +349,21 @@ void printSkillsHelp(void) {
     printf("  rudy skill polyglot               : Read JS/TS engine, React SSR & WebSocket guide\n");
     printf("  rudy skill c-ext                  : Read C extensions, C API SDK & GC safety guide\n");
     printf("  rudy skill testing                : Read unittest, test runner & benchmark guide\n");
-    printf("  rudy skills install               : Install all %d skills into ./.agents/skills/\n", SKILL_COUNT);
+    printf("  rudy skills install --examples    : Install all %d skills + set examples in ./examples/\n", SKILL_COUNT);
+    printf("  rudy skills examples              : Download or set Rudy example scripts into ./examples/\n");
 }
 
-static FILE* openSkillFile(const char* skillName) {
+static FILE* openSkillFileEx(const char* skillName, bool forInstall) {
     char path[1024];
 
-    /* 1. Direct path from working directory */
-    snprintf(path, sizeof(path), ".agents/skills/%s/SKILL.md", skillName);
-    FILE* f = fopen(path, "rb");
-    if (f) return f;
-
-    /* 2. One level up */
-    snprintf(path, sizeof(path), "../.agents/skills/%s/SKILL.md", skillName);
-    f = fopen(path, "rb");
-    if (f) return f;
-
-    /* 3. Two levels up (typical if running from build/Release) */
-    snprintf(path, sizeof(path), "../../.agents/skills/%s/SKILL.md", skillName);
-    f = fopen(path, "rb");
-    if (f) return f;
+    /* For direct inspection, check working directory first */
+    if (!forInstall) {
+        snprintf(path, sizeof(path), ".agents/skills/%s/SKILL.md", skillName);
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+    }
 
 #ifdef _WIN32
-    /* 4. Relative to executable path on Windows */
-    char exePath[1024];
-    DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
-    if (len > 0 && len < sizeof(exePath)) {
-        char* lastSlash = strrchr(exePath, '\\');
-        if (lastSlash) *lastSlash = '\0';
-        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", exePath, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-        snprintf(path, sizeof(path), "%s/../../.agents/skills/%s/SKILL.md", exePath, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-        snprintf(path, sizeof(path), "%s/../.agents/skills/%s/SKILL.md", exePath, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-    }
-    const char* localApp = getenv("LOCALAPPDATA");
-    if (localApp) {
-        snprintf(path, sizeof(path), "%s/Programs/rudy/.agents/skills/%s/SKILL.md", localApp, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-    }
-#else
-    const char* home = getenv("HOME");
-    if (home) {
-        snprintf(path, sizeof(path), "%s/.local/share/rudy/.agents/skills/%s/SKILL.md", home, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", home, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-    }
-#endif
-
-    return NULL;
-}
-
-/* openSkillFileForInstall: same as openSkillFile but SKIPS the CWD-relative
-   path (#1 above). This avoids the self-overwrite bug where `rudy skills install`
-   is run inside a project that already has a (possibly empty/stub) SKILL.md in
-   .agents/skills/<name>/SKILL.md — without this guard the install would read
-   the empty stub and copy it right back, producing an empty file. */
-static FILE* openSkillFileForInstall(const char* skillName) {
-    char path[1024];
-
-#ifdef _WIN32
-    /* 1. Relative to executable path on Windows (highest priority for install) */
     char exePath[1024];
     DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
     if (len > 0 && len < sizeof(exePath)) {
@@ -402,12 +378,6 @@ static FILE* openSkillFileForInstall(const char* skillName) {
         snprintf(path, sizeof(path), "%s\\..\\.agents\\skills\\%s\\SKILL.md", exePath, skillName);
         f = fopen(path, "rb");
         if (f) return f;
-        snprintf(path, sizeof(path), "%s/../../.agents/skills/%s/SKILL.md", exePath, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
-        snprintf(path, sizeof(path), "%s/../.agents/skills/%s/SKILL.md", exePath, skillName);
-        f = fopen(path, "rb");
-        if (f) return f;
     }
     const char* localApp = getenv("LOCALAPPDATA");
     if (localApp) {
@@ -415,44 +385,44 @@ static FILE* openSkillFileForInstall(const char* skillName) {
         FILE* f = fopen(path, "rb");
         if (f) return f;
     }
-    /* 2. One level up (parent project may contain the source skill) */
-    snprintf(path, sizeof(path), "../.agents/skills/%s/SKILL.md", skillName);
-    {
-        FILE* f = fopen(path, "rb");
-        if (f) return f;
-    }
-    /* 3. Two levels up */
-    snprintf(path, sizeof(path), "../../.agents/skills/%s/SKILL.md", skillName);
-    {
-        FILE* f = fopen(path, "rb");
-        if (f) return f;
-    }
 #else
+    char exePath[1024];
+    ssize_t elen = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+    if (elen > 0) {
+        exePath[elen] = '\0';
+        char* lastSlash = strrchr(exePath, '/');
+        if (lastSlash) *lastSlash = '\0';
+        snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", exePath, skillName);
+        FILE* f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s/../share/rudy/.agents/skills/%s/SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+        snprintf(path, sizeof(path), "%s/../../.agents/skills/%s/SKILL.md", exePath, skillName);
+        f = fopen(path, "rb");
+        if (f) return f;
+    }
     const char* home = getenv("HOME");
     if (home) {
-        FILE* f;
         snprintf(path, sizeof(path), "%s/.local/share/rudy/.agents/skills/%s/SKILL.md", home, skillName);
-        f = fopen(path, "rb");
+        FILE* f = fopen(path, "rb");
         if (f) return f;
         snprintf(path, sizeof(path), "%s/.agents/skills/%s/SKILL.md", home, skillName);
         f = fopen(path, "rb");
         if (f) return f;
     }
-    /* Parent dirs (but NOT CWD) */
-    snprintf(path, sizeof(path), "../.agents/skills/%s/SKILL.md", skillName);
-    {
-        FILE* f = fopen(path, "rb");
-        if (f) return f;
-    }
-    snprintf(path, sizeof(path), "../../.agents/skills/%s/SKILL.md", skillName);
-    {
-        FILE* f = fopen(path, "rb");
-        if (f) return f;
-    }
 #endif
+
+    snprintf(path, sizeof(path), "../.agents/skills/%s/SKILL.md", skillName);
+    { FILE* f = fopen(path, "rb"); if (f) return f; }
+    snprintf(path, sizeof(path), "../../.agents/skills/%s/SKILL.md", skillName);
+    { FILE* f = fopen(path, "rb"); if (f) return f; }
 
     return NULL;
 }
+
+#define openSkillFile(name) openSkillFileEx(name, false)
+#define openSkillFileForInstall(name) openSkillFileEx(name, true)
 
 static bool makeDirRecursive(const char* dirPath) {
     if (!dirPath || strlen(dirPath) == 0) return true;
@@ -541,24 +511,279 @@ static bool generateAgentsMd(const char* targetDir) {
     fprintf(f, "rudy skills             # list all available skills\n");
     fprintf(f, "```\n\n");
     fprintf(f, "---\n\n");
-    fprintf(f, "## 🚀 Key CLI Commands\n\n");
-    fprintf(f, "- **Run script:** `rudy main.rdy`\n");
-    fprintf(f, "- **Format code:** `rudy format src/`\n");
-    fprintf(f, "- **Build standalone executable:** `rudy build main.rdy -o dist/app.exe`\n");
-    fprintf(f, "- **Manage dependencies:** `rudy pkg install <package>`\n");
-    fprintf(f, "- **Run tests:** `rudy test tests/`\n");
-    fprintf(f, "- **Re-sync skills:** `rudy skills install`\n\n");
-    fprintf(f, "---\n\n");
-    fprintf(f, "## 🐍 Python Syntax Compatibility Quick Reference\n\n");
-    fprintf(f, "- **Default arguments:** `def f(x, eps=1e-6):` (100%% supported)\n");
-    fprintf(f, "- **Ternary expressions:** `x if cond else y` (short-circuiting supported)\n");
-    fprintf(f, "- **Variadics:** `def f(*args, **kwargs):` (packed to list/dict)\n");
-    fprintf(f, "- **Keyword calls:** `f(x=10, y=20)` and call unpacking `f(*list_val, **dict_val)`\n");
-    fprintf(f, "- **Comprehensions:** List `[x for x in seq]`, Dict `{k: v for k, v in items}`, Set `{x for x in seq}`\n");
-    fprintf(f, "- **Async compound statements:** `async with ctx as c:` and `async for item in stream:`\n");
-    fprintf(f, "- **Indentation:** 4 spaces, Python block scoping rules.\n");
+    fprintf(f, "## 🧪 Executable Rudy Examples\n\n");
+    fprintf(f, "Verified Rudy example scripts are available in `examples/`:\n");
+    fprintf(f, "```bash\n");
+    fprintf(f, "rudy examples/01_hello.rdy                   # Basic syntax and formatting\n");
+    fprintf(f, "rudy examples/27_asyncio_coroutines.rdy       # AsyncIO coroutines\n");
+    fprintf(f, "rudy examples/28_actor_model_concurrency.rdy   # Lock-free actor concurrency\n");
+    fprintf(f,
+        "rudy skills examples                         # Re-sync or download latest examples\n"
+        "```\n\n---\n\n"
+        "## 🚀 Key CLI Commands\n\n"
+        "- **Run script:** `rudy main.rdy`\n"
+        "- **Format code:** `rudy format src/`\n"
+        "- **Build standalone executable:** `rudy build main.rdy -o dist/app.exe`\n"
+        "- **Manage dependencies:** `rudy pkg install <package>`\n"
+        "- **Run tests:** `rudy test tests/`\n"
+        "- **Install skills & examples:** `rudy skills install --examples`\n"
+        "- **Download or set examples:** `rudy skills examples`\n\n---\n\n"
+        "## 🐍 Python Syntax Compatibility Quick Reference\n\n"
+        "- **Default arguments:** `def f(x, eps=1e-6):` (100%% supported)\n"
+        "- **Ternary expressions:** `x if cond else y` (short-circuiting supported)\n"
+        "- **Variadics:** `def f(*args, **kwargs):` (packed to list/dict)\n"
+        "- **Keyword calls:** `f(x=10, y=20)` and call unpacking `f(*list_val, **dict_val)`\n"
+        "- **Comprehensions:** List `[x for x in seq]`, Dict `{k: v for k, v in items}`, Set `{x for x in seq}`\n"
+        "- **Async compound statements:** `async with ctx as c:` and `async for item in stream:`\n"
+        "- **Indentation:** 4 spaces, Python block scoping rules.\n"
+    );
     fclose(f);
     return true;
+}
+
+const char* findRudyExamplesDir(void) {
+    static char foundPath[1024];
+
+#ifdef _WIN32
+    char exePath[1024];
+    DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+    if (len > 0 && len < sizeof(exePath)) {
+        char* lastSlash = strrchr(exePath, '\\');
+        if (lastSlash) *lastSlash = '\0';
+
+        snprintf(foundPath, sizeof(foundPath), "%s\\examples", exePath);
+        struct _stat st;
+        if (_stat(foundPath, &st) == 0 && (st.st_mode & _S_IFDIR)) return foundPath;
+
+        snprintf(foundPath, sizeof(foundPath), "%s\\..\\..\\examples", exePath);
+        if (_stat(foundPath, &st) == 0 && (st.st_mode & _S_IFDIR)) return foundPath;
+
+        snprintf(foundPath, sizeof(foundPath), "%s\\..\\examples", exePath);
+        if (_stat(foundPath, &st) == 0 && (st.st_mode & _S_IFDIR)) return foundPath;
+    }
+
+    const char* localApp = getenv("LOCALAPPDATA");
+    if (localApp) {
+        snprintf(foundPath, sizeof(foundPath), "%s\\Programs\\rudy\\examples", localApp);
+        struct _stat st;
+        if (_stat(foundPath, &st) == 0 && (st.st_mode & _S_IFDIR)) return foundPath;
+    }
+#else
+    char exePath[1024];
+    ssize_t len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+    if (len > 0) {
+        exePath[len] = '\0';
+        char* lastSlash = strrchr(exePath, '/');
+        if (lastSlash) *lastSlash = '\0';
+
+        snprintf(foundPath, sizeof(foundPath), "%s/examples", exePath);
+        struct stat st;
+        if (stat(foundPath, &st) == 0 && S_ISDIR(st.st_mode)) return foundPath;
+
+        snprintf(foundPath, sizeof(foundPath), "%s/../share/rudy/examples", exePath);
+        if (stat(foundPath, &st) == 0 && S_ISDIR(st.st_mode)) return foundPath;
+
+        snprintf(foundPath, sizeof(foundPath), "%s/../../examples", exePath);
+        if (stat(foundPath, &st) == 0 && S_ISDIR(st.st_mode)) return foundPath;
+    }
+
+    const char* home = getenv("HOME");
+    if (home) {
+        snprintf(foundPath, sizeof(foundPath), "%s/.local/share/rudy/examples", home);
+        struct stat st;
+        if (stat(foundPath, &st) == 0 && S_ISDIR(st.st_mode)) return foundPath;
+    }
+#endif
+
+    {
+#ifdef _WIN32
+        struct _stat st;
+        if (_stat("examples", &st) == 0 && (st.st_mode & _S_IFDIR)) return "examples";
+        if (_stat("..\\examples", &st) == 0 && (st.st_mode & _S_IFDIR)) return "..\\examples";
+        if (_stat("..\\..\\examples", &st) == 0 && (st.st_mode & _S_IFDIR)) return "..\\..\\examples";
+#else
+        struct stat st;
+        if (stat("examples", &st) == 0 && S_ISDIR(st.st_mode)) return "examples";
+        if (stat("../examples", &st) == 0 && S_ISDIR(st.st_mode)) return "../examples";
+        if (stat("../../examples", &st) == 0 && S_ISDIR(st.st_mode)) return "../../examples";
+#endif
+    }
+
+    return NULL;
+}
+
+typedef struct {
+    const char* filename;
+    const char* content;
+} EmbeddedExample;
+
+static const EmbeddedExample EMBEDDED_EXAMPLES[] = {
+    { "01_hello.rdy", "# 01_hello.rdy\nprint(\"Hello, Rudy World!\")\nuser = \"Developer\"\nprint(f\"Welcome to Rudy, {user}!\")\n" },
+    { "02_control_flow.rdy", "# 02_control_flow.rdy\nfor n in [1, 2, 3, 4]:\n    print(f\"{n} is even\" if n % 2 == 0 else f\"{n} is odd\")\n" },
+    { "03_functions.rdy", "# 03_functions.rdy\ndef greet(name, greeting=\"Hello\"):\n    return f\"{greeting}, {name}!\"\nprint(greet(\"Rudy\"))\n" },
+    { "04_data_structures.rdy", "# 04_data_structures.rdy\nsquares = [x * x for x in range(6)]\nprint(\"Squares:\", squares)\n" },
+    { "07_oop_classes.rdy", "# 07_oop_classes.rdy\nclass Vector:\n    def __init__(self, x, y):\n        self.x = x\n        self.y = y\nv = Vector(3, 4)\nprint(f\"Vector: {v.x}, {v.y}\")\n" },
+    { "27_asyncio_coroutines.rdy", "# 27_asyncio_coroutines.rdy\nimport asyncio\nasync def main():\n    print(\"Async coroutine running\")\nasyncio.run(main())\n" }
+};
+static const int EMBEDDED_EXAMPLE_COUNT = (int)(sizeof(EMBEDDED_EXAMPLES) / sizeof(EMBEDDED_EXAMPLES[0]));
+
+int setExamplesToProject(const char* targetDir, bool forceDownload) {
+    if (!targetDir || strlen(targetDir) == 0) targetDir = ".";
+
+    char dstExamplesDir[1024];
+    if (strcmp(targetDir, ".") == 0 || strcmp(targetDir, "./") == 0 || strcmp(targetDir, ".\\") == 0) {
+        snprintf(dstExamplesDir, sizeof(dstExamplesDir), "examples");
+    } else {
+        snprintf(dstExamplesDir, sizeof(dstExamplesDir), "%s/examples", targetDir);
+    }
+
+    if (!makeDirRecursive(dstExamplesDir)) {
+        char detail[512];
+        snprintf(detail, sizeof(detail), "Failed to create examples directory '%s'. Check filesystem write permissions.", dstExamplesDir);
+        reportSkillsError("E0803", "SkillInstallError", "Cannot create examples directory",
+                          detail, NULL, "Ensure write permission to target path or run with a writable directory.");
+        return 1;
+    }
+
+    int copied = 0;
+    const char* srcDir = findRudyExamplesDir();
+
+    if (!forceDownload && srcDir != NULL) {
+        bool isSame = false;
+#ifdef _WIN32
+        char fullSrc[1024] = {0};
+        char fullDst[1024] = {0};
+        _fullpath(fullSrc, srcDir, sizeof(fullSrc));
+        _fullpath(fullDst, dstExamplesDir, sizeof(fullDst));
+        if (fullSrc[0] && fullDst[0] && _stricmp(fullSrc, fullDst) == 0) {
+            isSame = true;
+        }
+#else
+        char fullSrc[1024] = {0};
+        char fullDst[1024] = {0};
+        if (realpath(srcDir, fullSrc) && realpath(dstExamplesDir, fullDst)) {
+            if (strcmp(fullSrc, fullDst) == 0) isSame = true;
+        }
+#endif
+        if (isSame) {
+            printf("  [✓] Verified Rudy examples already present at '%s'.\n", dstExamplesDir);
+            return 0;
+        }
+
+#ifdef _WIN32
+        char searchPattern[1024];
+        snprintf(searchPattern, sizeof(searchPattern), "%s\\*.*", srcDir);
+        WIN32_FIND_DATAA fd;
+        HANDLE hFind = FindFirstFileA(searchPattern, &fd);
+        if (hFind != INVALID_HANDLE_VALUE) {
+            do {
+                if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                char srcFile[1024];
+                char dstFile[1024];
+                snprintf(srcFile, sizeof(srcFile), "%s\\%s", srcDir, fd.cFileName);
+                snprintf(dstFile, sizeof(dstFile), "%s\\%s", dstExamplesDir, fd.cFileName);
+                FILE* sf = fopen(srcFile, "rb");
+                if (sf) {
+                    if (copyFile(sf, dstFile)) copied++;
+                    fclose(sf);
+                }
+            } while (FindNextFileA(hFind, &fd));
+            FindClose(hFind);
+        }
+#else
+        DIR* dir = opendir(srcDir);
+        if (dir) {
+            struct dirent* entry;
+            while ((entry = readdir(dir)) != NULL) {
+                if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+                char srcFile[1024];
+                char dstFile[1024];
+                snprintf(srcFile, sizeof(srcFile), "%s/%s", srcDir, entry->d_name);
+                struct stat st;
+                if (stat(srcFile, &st) == 0 && S_ISREG(st.st_mode)) {
+                    snprintf(dstFile, sizeof(dstFile), "%s/%s", dstExamplesDir, entry->d_name);
+                    FILE* sf = fopen(srcFile, "rb");
+                    if (sf) {
+                        if (copyFile(sf, dstFile)) copied++;
+                        fclose(sf);
+                    }
+                }
+            }
+            closedir(dir);
+        }
+#endif
+        if (copied > 0) {
+            printf("  [✓] Successfully set %d Rudy examples from '%s' -> %s/\n", copied, srcDir, dstExamplesDir);
+            return 0;
+        }
+    }
+
+    printf("  [i] Local examples tree not found or download requested. Fetching/scaffolding examples -> %s/\n", dstExamplesDir);
+
+    int downloaded = 0;
+    static const char* REMOTE_EXAMPLES[] = {
+        "01_hello.rdy", "02_control_flow.rdy", "03_functions.rdy",
+        "04_data_structures.rdy", "05_file_io.rdy", "06_algorithms.rdy",
+        "07_oop_classes.rdy", "08_fstrings_comprehensions.rdy",
+        "15_networking_http.rdy", "27_asyncio_coroutines.rdy",
+        "28_actor_model_concurrency.rdy", "34_simd_vectors_jwt_and_interactive_gui.rdy"
+    };
+    int remoteCount = (int)(sizeof(REMOTE_EXAMPLES) / sizeof(REMOTE_EXAMPLES[0]));
+
+    for (int i = 0; i < remoteCount; i++) {
+        char dstPath[1024];
+        snprintf(dstPath, sizeof(dstPath), "%s/%s", dstExamplesDir, REMOTE_EXAMPLES[i]);
+        char cmd[2048];
+#ifdef _WIN32
+        snprintf(cmd, sizeof(cmd), "curl -sSL --fail \"https://raw.githubusercontent.com/RudyCity/rudy-lang/main/examples/%s\" -o \"%s\" 2>NUL",
+                 REMOTE_EXAMPLES[i], dstPath);
+#else
+        snprintf(cmd, sizeof(cmd), "curl -sSL --fail \"https://raw.githubusercontent.com/RudyCity/rudy-lang/main/examples/%s\" -o \"%s\" 2>/dev/null",
+                 REMOTE_EXAMPLES[i], dstPath);
+#endif
+        int rc = system(cmd);
+        if (rc == 0) {
+            FILE* verify = fopen(dstPath, "rb");
+            if (verify) {
+                fseek(verify, 0, SEEK_END);
+                long sz = ftell(verify);
+                fclose(verify);
+                if (sz > 0) downloaded++;
+            }
+        }
+    }
+
+    if (downloaded > 0) {
+        printf("  [✓] Downloaded %d verified Rudy examples from GitHub repository -> %s/\n", downloaded, dstExamplesDir);
+        return 0;
+    }
+
+    int scaffolded = 0;
+    for (int i = 0; i < EMBEDDED_EXAMPLE_COUNT; i++) {
+        char dstPath[1024];
+        snprintf(dstPath, sizeof(dstPath), "%s/%s", dstExamplesDir, EMBEDDED_EXAMPLES[i].filename);
+        FILE* ef = fopen(dstPath, "w");
+        if (ef) {
+            fputs(EMBEDDED_EXAMPLES[i].content, ef);
+            fclose(ef);
+            scaffolded++;
+        }
+    }
+
+    if (scaffolded > 0) {
+        printf("  [✓] Scaffolded %d verified core Rudy examples into %s/\n", scaffolded, dstExamplesDir);
+        return 0;
+    }
+
+    reportSkillsError("E0804", "ExampleSyncError", "Failed to set or download examples",
+                      "Neither local examples nor remote repository files could be written.",
+                      NULL, "Verify network connectivity or check directory permissions for 'examples/'.");
+    return 1;
+}
+
+int downloadExamplesToProject(const char* targetDir) {
+    return setExamplesToProject(targetDir, true);
 }
 
 int installSkillToProject(const char* skillQuery, const char* targetDir) {
@@ -566,7 +791,11 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
 
     const RudySkillInfo* skill = findRudySkill(skillQuery);
     if (!skill) {
-        fprintf(stderr, "Error: Unknown skill '%s'. Run 'rudy skills' to see available skills.\n", skillQuery);
+        const char* sugg = suggestSkillTypo(skillQuery);
+        char detail[256];
+        snprintf(detail, sizeof(detail), "Skill query '%s' does not match any of the %d registered skills.", skillQuery, SKILL_COUNT);
+        reportSkillsError("E0801", "SkillNotFoundError", "Unknown skill requested",
+                          detail, sugg, "Run 'rudy skills' to list all 14 skills or 'rudy skill syntax'.");
         return 1;
     }
 
@@ -581,7 +810,10 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
     }
 
     if (!makeDirRecursive(skillDir)) {
-        fprintf(stderr, "Error: Failed to create directory '%s'.\n", skillDir);
+        char detail[512];
+        snprintf(detail, sizeof(detail), "Could not create target directory '%s'. Check filesystem write permissions.", skillDir);
+        reportSkillsError("E0803", "SkillInstallError", "Directory creation failed",
+                          detail, NULL, "Ensure the destination path is writable or choose an alternative directory.");
         return 1;
     }
 
@@ -600,7 +832,10 @@ int installSkillToProject(const char* skillQuery, const char* targetDir) {
         return 0;
     }
 
-    fprintf(stderr, "Error: Failed to write skill '%s' to '%s'.\n", skill->name, dstFile);
+    char detail[512];
+    snprintf(detail, sizeof(detail), "Failed to write skill file '%s'.", dstFile);
+    reportSkillsError("E0803", "SkillInstallError", "Skill file write failed",
+                      detail, NULL, "Check disk space and filesystem write permissions for target project.");
     return 1;
 }
 
@@ -633,6 +868,8 @@ int installAllSkillsToProject(const char* targetDir) {
     printf("Successfully installed %d of %d Rudy AI skills into '%s/.agents/skills/'.\n", installed, SKILL_COUNT, targetDir);
     printf("AI coding assistants (Cursor, Claude, Antigravity, Copilot) will now automatically\n");
     printf("recognize Rudy syntax, stdlib APIs, concurrency models, and project workflows!\n");
+    printf("  [Tip] Run 'rudy skills install --examples' or 'rudy skills examples' to copy/download\n");
+    printf("        verified Rudy example scripts directly into '%s/examples/'.\n", targetDir);
     printf("================================================================================\n");
 
     return (installed == SKILL_COUNT) ? 0 : 1;
@@ -641,8 +878,11 @@ int installAllSkillsToProject(const char* targetDir) {
 int printSkillContent(const char* skillQuery) {
     const RudySkillInfo* skill = findRudySkill(skillQuery);
     if (!skill) {
-        fprintf(stderr, "Error: Unknown skill '%s'.\n", skillQuery);
-        fprintf(stderr, "Run 'rudy skills' to list all %d available skills.\n", SKILL_COUNT);
+        const char* sugg = suggestSkillTypo(skillQuery);
+        char detail[256];
+        snprintf(detail, sizeof(detail), "Skill '%s' is not registered. Total registered skills: %d.", skillQuery, SKILL_COUNT);
+        reportSkillsError("E0801", "SkillNotFoundError", "Unknown skill requested",
+                          detail, sugg, "Run 'rudy skills' to list all 14 skills, or specify a valid alias like 'syntax' or 'hub'.");
         return 1;
     }
 
@@ -664,7 +904,7 @@ int printSkillContent(const char* skillQuery) {
     printf("## When To Use\n%s\n\n", skill->whenToUse);
     printf("## Note for AI Agents\n");
     printf("Full unabridged documentation file: `.agents/skills/%s/SKILL.md`\n", skill->name);
-    printf("Run `rudy skills` to view all available skills in RudyLang.\n");
+    printf("Run 'rudy skills' to view all available skills in RudyLang.\n");
     return 0;
 }
 
@@ -688,25 +928,53 @@ int handleSkillsCommand(int argc, const char* argv[]) {
     if (strcmp(arg, "install") == 0 || strcmp(arg, "add") == 0 || strcmp(arg, "init") == 0 || strcmp(arg, "setup") == 0) {
         const char* targetSkill = NULL;
         const char* targetPath = ".";
-        if (argc >= 4) {
-            const RudySkillInfo* sk = findRudySkill(argv[3]);
-            if (sk != NULL || strcmp(argv[3], "all") == 0) {
-                targetSkill = argv[3];
-                if (argc >= 5) targetPath = argv[4];
+        bool withExamples = false;
+        bool forceDownload = false;
+
+        for (int i = 3; i < argc; i++) {
+            if (strcmp(argv[i], "--examples") == 0 || strcmp(argv[i], "-e") == 0 || strcmp(argv[i], "--with-examples") == 0) {
+                withExamples = true;
+            } else if (strcmp(argv[i], "--download") == 0 || strcmp(argv[i], "--download-examples") == 0) {
+                withExamples = true;
+                forceDownload = true;
+            } else if (targetSkill == NULL && (findRudySkill(argv[i]) != NULL || strcmp(argv[i], "all") == 0)) {
+                targetSkill = argv[i];
             } else {
-                targetPath = argv[3];
+                targetPath = argv[i];
             }
         }
+
+        int status = 0;
         if (targetSkill == NULL || strcmp(targetSkill, "all") == 0) {
-            return installAllSkillsToProject(targetPath);
+            status = installAllSkillsToProject(targetPath);
         } else {
-            return installSkillToProject(targetSkill, targetPath);
+            status = installSkillToProject(targetSkill, targetPath);
         }
+
+        if (status == 0 && withExamples) {
+            setExamplesToProject(targetPath, forceDownload);
+        }
+        return status;
+    }
+
+    if (strcmp(arg, "examples") == 0 || strcmp(arg, "example") == 0 || strcmp(arg, "set-examples") == 0 || strcmp(arg, "download-examples") == 0) {
+        const char* targetPath = ".";
+        bool forceDownload = (strcmp(arg, "download-examples") == 0);
+        for (int i = 3; i < argc; i++) {
+            if (strcmp(argv[i], "--download") == 0 || strcmp(argv[i], "-d") == 0) {
+                forceDownload = true;
+            } else {
+                targetPath = argv[i];
+            }
+        }
+        return setExamplesToProject(targetPath, forceDownload);
     }
 
     if (strcmp(arg, "read") == 0 || strcmp(arg, "show") == 0 || strcmp(arg, "get") == 0) {
         if (argc < 4) {
-            fprintf(stderr, "Usage: rudy skills read <skill-name>\n");
+            reportSkillsError("E0801", "SkillArgumentError", "Missing skill name for 'read' command",
+                              "Usage: rudy skills read <skill-name>", NULL,
+                              "Provide a valid skill name or alias, e.g. 'rudy skills read syntax'.");
             return 1;
         }
         return printSkillContent(argv[3]);

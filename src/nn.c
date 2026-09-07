@@ -458,7 +458,12 @@ Value optimStepNative(int argCount, Value* args) {
                 ObjTensor* p = AS_TENSOR(params->items.values[i]);
                 if (p->grad != NULL) {
                     for (int64_t k = 0; k < p->totalElements; k++) {
-                        p->data[k] -= lr * p->grad->data[k];
+                        double g = p->grad->data[k];
+                        if (isfinite(g)) {
+                            if (g > 1000.0) g = 1000.0;
+                            else if (g < -1000.0) g = -1000.0;
+                            p->data[k] -= lr * g;
+                        }
                     }
                 }
             }
@@ -493,6 +498,10 @@ Value optimStepNative(int argCount, Value* args) {
                     if (p->grad != NULL) {
                         for (int64_t k = 0; k < p->totalElements; k++) {
                             double g = p->grad->data[k];
+                            if (!isfinite(g)) g = 0.0;
+                            if (g > 1000.0) g = 1000.0;
+                            else if (g < -1000.0) g = -1000.0;
+
                             if (isAdamW && weight_decay > 0.0) {
                                 p->data[k] -= lr * weight_decay * p->data[k];
                             }
@@ -500,7 +509,13 @@ Value optimStepNative(int argCount, Value* args) {
                             v->data[k] = b2 * v->data[k] + (1.0 - b2) * g * g;
                             double m_hat = m->data[k] / corr1;
                             double v_hat = v->data[k] / corr2;
-                            p->data[k] -= lr * m_hat / (sqrt(v_hat) + eps);
+                            if (!isfinite(m_hat)) m_hat = 0.0;
+                            if (!isfinite(v_hat) || v_hat < 0.0) v_hat = 0.0;
+                            double denom = sqrt(v_hat) + eps;
+                            double update = lr * m_hat / denom;
+                            if (isfinite(update)) {
+                                p->data[k] -= update;
+                            }
                         }
                     }
                 }
@@ -519,8 +534,15 @@ Value optimStepNative(int argCount, Value* args) {
                     if (p->grad != NULL) {
                         for (int64_t k = 0; k < p->totalElements; k++) {
                             double g = p->grad->data[k];
+                            if (!isfinite(g)) g = 0.0;
+                            if (g > 1000.0) g = 1000.0;
+                            else if (g < -1000.0) g = -1000.0;
                             v->data[k] = alpha * v->data[k] + (1.0 - alpha) * g * g;
-                            p->data[k] -= lr * g / (sqrt(v->data[k]) + eps);
+                            if (!isfinite(v->data[k]) || v->data[k] < 0.0) v->data[k] = 0.0;
+                            double update = lr * g / (sqrt(v->data[k]) + eps);
+                            if (isfinite(update)) {
+                                p->data[k] -= update;
+                            }
                         }
                     }
                 }

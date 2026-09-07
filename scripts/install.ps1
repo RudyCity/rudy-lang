@@ -68,6 +68,14 @@ if (Test-Path -Path $SkillsSrc -PathType Container) {
     Copy-Item -Path $SkillsSrc -Destination $Target -Recurse -Force
 }
 
+# Copy examples tree if present
+$ExamplesSrc = Join-Path $RootDir "examples"
+if (Test-Path -Path $ExamplesSrc -PathType Container) {
+    $ExamplesDest = Join-Path $Target "examples"
+    Write-Host "       examples: $ExamplesDest"
+    Copy-Item -Path $ExamplesSrc -Destination $Target -Recurse -Force
+}
+
 # Copy third_party\python runtime tree if present
 $PythonSrc = Join-Path $RootDir "third_party\python"
 if (Test-Path -Path $PythonSrc -PathType Container) {

@@ -238,18 +238,40 @@ ObjTensor* autogradMSELoss(ObjTensor* pred, ObjTensor* target) {
 
 ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
     if (pred == NULL || target == NULL) return NULL;
-    int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
     double loss = 0.0;
-    for (int64_t i = 0; i < count; i++) {
-        double p = pred->data[i];
-        if (p < 1e-12) p = 1e-12;
-        if (p > 1.0 - 1e-12) p = 1.0 - 1e-12;
-        double t = target ? target->data[i] : 0.0;
-        loss -= (t * log(p) + (1.0 - t) * log(1.0 - p));
+
+    // Case 1: pred is 2D (seq, vocab) and target is 1D (seq) of class indices
+    if (pred->ndim == 2 && target->ndim == 1 && pred->shape[0] == target->shape[0]) {
+        int64_t seq = pred->shape[0];
+        int64_t vocab = pred->shape[1];
+        for (int64_t r = 0; r < seq; r++) {
+            int64_t c = (int64_t)target->data[r];
+            if (c < 0) c = 0;
+            if (c >= vocab) c = vocab - 1;
+            double p = pred->data[r * vocab + c];
+            if (p < 1e-12) p = 1e-12;
+            loss -= log(p);
+        }
+        out->data[0] = seq > 0 ? (loss / (double)seq) : 0.0;
+    } else {
+        // Case 2: elementwise categorical cross entropy or one-hot
+        int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
+        double sum_t = 0.0;
+        for (int64_t i = 0; i < count; i++) {
+            double p = pred->data[i];
+            if (p < 1e-12) p = 1e-12;
+            double t = target ? target->data[i] : 0.0;
+            if (t > 0.0) {
+                loss -= t * log(p);
+                sum_t += t;
+            }
+        }
+        double div = sum_t > 0.0 ? sum_t : (double)(count > 0 ? count : 1);
+        out->data[0] = loss / div;
     }
-    out->data[0] = count > 0 ? (loss / (double)count) : 0.0;
+
     if (pred->requiresGrad || target->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_CROSS_ENTROPY;

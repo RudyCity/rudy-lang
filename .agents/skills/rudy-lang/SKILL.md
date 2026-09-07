@@ -138,6 +138,10 @@ def stream_events():
 # Package Manager
 .\build\Release\rudy.exe pkg init my_app
 .\build\Release\rudy.exe pkg install requests
+
+# Install AI Agent Skills & set/download verified examples ke codebase
+.\build\Release\rudy.exe skills install --examples
+.\build\Release\rudy.exe skills examples
 ```
 
 ---

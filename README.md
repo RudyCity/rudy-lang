@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.137.0
+## 🚀 Key Features of Rudy v7.138.0
 
 ### 0. Bytecode Super-Instruction Fusion & Runtime Engine Optimizations (v7.137.0)
 Rudy v7.137.0 introduces deep compiler optimizations and high-speed VM instruction dispatch:

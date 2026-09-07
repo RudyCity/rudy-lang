@@ -102,7 +102,7 @@ void autogradBackward(ObjTensor* root) {
 
     for (int i = list.count - 1; i >= 0; i--) {
         ObjTensor* node = list.items[i];
-        if (node->grad == NULL) continue;
+        if (node == NULL || node->grad == NULL) continue;
 
         switch (node->op) {
             case AUTOGRAD_ADD: {
@@ -114,24 +114,56 @@ void autogradBackward(ObjTensor* root) {
                 if (node->prev1) autogradAccumulateGrad(node->prev1, node->grad->data, node->grad->totalElements);
                 if (node->prev2 && node->prev2->requiresGrad) {
                     ensureGrad(node->prev2);
-                    int64_t n = node->prev2->totalElements < node->grad->totalElements ? node->prev2->totalElements : node->grad->totalElements;
-                    for (int64_t k = 0; k < n; k++) node->prev2->grad->data[k] -= node->grad->data[k];
+                    int64_t n2 = node->prev2->totalElements;
+                    int64_t nG = node->grad->totalElements;
+                    if (n2 == 1 && nG > 1) {
+                        double acc = 0.0;
+                        for (int64_t k = 0; k < nG; k++) acc -= node->grad->data[k];
+                        node->prev2->grad->data[0] += acc;
+                    } else if (n2 > 0 && nG % n2 == 0) {
+                        for (int64_t k = 0; k < nG; k++) node->prev2->grad->data[k % n2] -= node->grad->data[k];
+                    } else {
+                        int64_t n = n2 < nG ? n2 : nG;
+                        for (int64_t k = 0; k < n; k++) node->prev2->grad->data[k] -= node->grad->data[k];
+                    }
                 }
                 break;
             }
             case AUTOGRAD_MUL: {
                 if (node->prev1 && node->prev1->requiresGrad && node->prev2) {
                     ensureGrad(node->prev1);
-                    int64_t n = node->prev1->totalElements;
-                    for (int64_t k = 0; k < n; k++) {
-                        node->prev1->grad->data[k] += node->grad->data[k] * node->prev2->data[k];
+                    int64_t n1 = node->prev1->totalElements;
+                    int64_t n2 = node->prev2->totalElements;
+                    if (n2 > 0) {
+                        for (int64_t k = 0; k < n1; k++) {
+                            double g = (k < node->grad->totalElements) ? node->grad->data[k] : 0.0;
+                            node->prev1->grad->data[k] += g * node->prev2->data[k % n2];
+                        }
                     }
                 }
                 if (node->prev2 && node->prev2->requiresGrad && node->prev1) {
                     ensureGrad(node->prev2);
-                    int64_t n = node->prev2->totalElements;
-                    for (int64_t k = 0; k < n; k++) {
-                        node->prev2->grad->data[k] += node->grad->data[k] * node->prev1->data[k];
+                    int64_t n1 = node->prev1->totalElements;
+                    int64_t n2 = node->prev2->totalElements;
+                    int64_t nG = node->grad->totalElements;
+                    if (n2 == 1 && n1 > 1) {
+                        double acc = 0.0;
+                        for (int64_t k = 0; k < n1; k++) {
+                            double g = (k < nG) ? node->grad->data[k] : 0.0;
+                            acc += g * node->prev1->data[k];
+                        }
+                        node->prev2->grad->data[0] += acc;
+                    } else if (n2 > 0 && nG % n2 == 0) {
+                        for (int64_t k = 0; k < nG; k++) {
+                            double v1 = (n1 > 0) ? node->prev1->data[k % n1] : 0.0;
+                            node->prev2->grad->data[k % n2] += node->grad->data[k] * v1;
+                        }
+                    } else if (n2 > 0) {
+                        int64_t n = n2 < n1 ? n2 : n1;
+                        for (int64_t k = 0; k < n; k++) {
+                            double g = (k < nG) ? node->grad->data[k] : 0.0;
+                            node->prev2->grad->data[k] += g * node->prev1->data[k];
+                        }
                     }
                 }
                 break;
@@ -139,19 +171,40 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_DIV: {
                 if (node->prev1 && node->prev1->requiresGrad && node->prev2) {
                     ensureGrad(node->prev1);
-                    int64_t n = node->prev1->totalElements;
-                    for (int64_t k = 0; k < n; k++) {
-                        double denom = node->prev2->data[k];
-                        node->prev1->grad->data[k] += (denom != 0.0 ? (node->grad->data[k] / denom) : 0.0);
+                    int64_t n1 = node->prev1->totalElements;
+                    int64_t n2 = node->prev2->totalElements;
+                    if (n2 > 0) {
+                        for (int64_t k = 0; k < n1; k++) {
+                            double denom = node->prev2->data[k % n2];
+                            if (denom != 0.0) {
+                                double g = (k < node->grad->totalElements) ? node->grad->data[k] : 0.0;
+                                node->prev1->grad->data[k] += g / denom;
+                            }
+                        }
                     }
                 }
                 if (node->prev2 && node->prev2->requiresGrad && node->prev1) {
                     ensureGrad(node->prev2);
-                    int64_t n = node->prev2->totalElements;
-                    for (int64_t k = 0; k < n; k++) {
-                        double denom = node->prev2->data[k];
+                    int64_t n1 = node->prev1->totalElements;
+                    int64_t n2 = node->prev2->totalElements;
+                    int64_t nG = node->grad->totalElements;
+                    if (n2 == 1 && n1 > 1) {
+                        double denom = node->prev2->data[0];
                         if (denom != 0.0) {
-                            node->prev2->grad->data[k] -= node->grad->data[k] * node->prev1->data[k] / (denom * denom);
+                            double acc = 0.0;
+                            for (int64_t k = 0; k < n1; k++) {
+                                double g = (k < nG) ? node->grad->data[k] : 0.0;
+                                acc -= g * node->prev1->data[k] / (denom * denom);
+                            }
+                            node->prev2->grad->data[0] += acc;
+                        }
+                    } else if (n2 > 0 && nG % n2 == 0) {
+                        for (int64_t k = 0; k < nG; k++) {
+                            double denom = node->prev2->data[k % n2];
+                            if (denom != 0.0) {
+                                double v1 = (n1 > 0) ? node->prev1->data[k % n1] : 0.0;
+                                node->prev2->grad->data[k % n2] -= node->grad->data[k] * v1 / (denom * denom);
+                            }
                         }
                     }
                 }
@@ -281,7 +334,11 @@ void autogradBackward(ObjTensor* root) {
                             }
                             for (int64_t c = 0; c < cols; c++) {
                                 int64_t idx = r * cols + c;
-                                node->prev1->grad->data[idx] += node->data[idx] * (node->grad->data[idx] - dot);
+                                double g = node->data[idx] * (node->grad->data[idx] - dot);
+                                if (!isfinite(g)) g = 0.0;
+                                if (g > 1000.0) g = 1000.0;
+                                else if (g < -1000.0) g = -1000.0;
+                                node->prev1->grad->data[idx] += g;
                             }
                         }
                     } else {
@@ -290,13 +347,50 @@ void autogradBackward(ObjTensor* root) {
                             dot += node->grad->data[k] * node->data[k];
                         }
                         for (int64_t k = 0; k < node->totalElements; k++) {
-                            node->prev1->grad->data[k] += node->data[k] * (node->grad->data[k] - dot);
+                            double g = node->data[k] * (node->grad->data[k] - dot);
+                            if (!isfinite(g)) g = 0.0;
+                            if (g > 1000.0) g = 1000.0;
+                            else if (g < -1000.0) g = -1000.0;
+                            node->prev1->grad->data[k] += g;
                         }
                     }
                 }
                 break;
             }
-            case AUTOGRAD_CROSS_ENTROPY:
+            case AUTOGRAD_CROSS_ENTROPY: {
+                ObjTensor* pred = node->prev1;
+                ObjTensor* target = node->prev2;
+                if (pred && pred->requiresGrad) {
+                    ensureGrad(pred);
+                    double g = node->grad->data[0];
+                    if (pred->ndim == 2 && target && target->ndim == 1 && pred->shape[0] == target->shape[0]) {
+                        int64_t seq = pred->shape[0];
+                        int64_t vocab = pred->shape[1];
+                        for (int64_t r = 0; r < seq; r++) {
+                            int64_t c = (int64_t)target->data[r];
+                            if (c < 0) c = 0;
+                            if (c >= vocab) c = vocab - 1;
+                            for (int64_t k = 0; k < vocab; k++) {
+                                double p = pred->data[r * vocab + k];
+                                double t = (k == c) ? 1.0 : 0.0;
+                                double grad_val = g * (p - t) / (double)(seq > 0 ? seq : 1);
+                                if (!isfinite(grad_val)) grad_val = 0.0;
+                                pred->grad->data[r * vocab + k] += grad_val;
+                            }
+                        }
+                    } else {
+                        int64_t count = pred->totalElements;
+                        for (int64_t k = 0; k < count; k++) {
+                            double p = pred->data[k];
+                            double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
+                            double grad_val = g * (p - t) / (double)(count > 0 ? count : 1);
+                            if (!isfinite(grad_val)) grad_val = 0.0;
+                            pred->grad->data[k] += grad_val;
+                        }
+                    }
+                }
+                break;
+            }
             case AUTOGRAD_BCE_LOSS: {
                 ObjTensor* pred = node->prev1;
                 ObjTensor* target = node->prev2;
@@ -309,7 +403,9 @@ void autogradBackward(ObjTensor* root) {
                         if (p < 1e-12) p = 1e-12;
                         if (p > 1.0 - 1e-12) p = 1.0 - 1e-12;
                         double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
-                        pred->grad->data[k] += g * (p - t) / (double)(count > 0 ? count : 1);
+                        double grad_val = g * (p - t) / (double)(count > 0 ? count : 1);
+                        if (!isfinite(grad_val)) grad_val = 0.0;
+                        pred->grad->data[k] += grad_val;
                     }
                 }
                 break;
@@ -370,7 +466,15 @@ void autogradBackward(ObjTensor* root) {
                     ensureGrad(node->prev1);
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         double val = node->prev1->data[k];
-                        node->prev1->grad->data[k] += (val != 0.0 ? (node->grad->data[k] / val) : 0.0);
+                        double denom = val;
+                        if (denom > -1e-4 && denom < 1e-4) {
+                            denom = (denom >= 0.0) ? 1e-4 : -1e-4;
+                        }
+                        double g = node->grad->data[k] / denom;
+                        if (!isfinite(g)) g = 0.0;
+                        if (g > 1000.0) g = 1000.0;
+                        else if (g < -1000.0) g = -1000.0;
+                        node->prev1->grad->data[k] += g;
                     }
                 }
                 break;

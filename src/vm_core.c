@@ -204,6 +204,10 @@ void freeVM(void) {
 }
 
 void push(Value value) {
+    if (vm.stackTop >= vm.stack + STACK_MAX) {
+        fprintf(stderr, "\n[FATAL] VM Stack Overflow! stackTop=%lld entries\n", (long long)(vm.stackTop - vm.stack));
+        exit(1);
+    }
     *vm.stackTop = value;
     vm.stackTop++;
 }

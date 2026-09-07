@@ -866,6 +866,16 @@ void testAiSkillsCliSuite(void) {
     if (testSkillFile == NULL) exit(1);
     fclose(testSkillFile);
 
+    // 6. Test set examples to project directory
+    const char* subEx[] = { "rudy", "skills", "examples", "build/test_project" };
+    int subResEx = handleSkillsCommand(4, subEx);
+    printf("Subcommand 'rudy skills examples build/test_project' exits 0: %s\n", subResEx == 0 ? "True" : "False");
+    if (subResEx != 0) exit(1);
+    FILE* testExFile = fopen("build/test_project/examples/01_hello.rdy", "r");
+    printf("Installed 01_hello.rdy exists: %s\n", testExFile != NULL ? "True" : "False");
+    if (testExFile == NULL) exit(1);
+    fclose(testExFile);
+
     printf("Passed!\n\n");
 }
 
