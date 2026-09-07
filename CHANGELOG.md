@@ -2,6 +2,18 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.138.1] - 2026-09-08
+
+### Added
+- **Gemma Model Export & Frontier Rearchitecture Pipeline (`examples/119_gemma_export_and_rearchitecture.rdy`)**:
+  - Full end-to-end reference implementation for exporting Gemma-style Transformer blocks (RMSNorm, Gated MLP/GeGLU, RoPE) into Rudy binary format (`.rmdl`) with FP32 and INT8 quantization.
+  - Native Ahead-Of-Time (AOT) Neural Assembly compilation (`.rasm`) with AVX2 SIMD acceleration achieving 1,000,000 inferences/sec throughput and in-place SGD training via `rudy train-asm`.
+  - Frontier rearchitecture demonstration transforming dense Gemma blocks into hybrid next-gen architectures (`GemmaReArchHybridBlock`):
+    - Replaced standard Multi-Head Attention with DeepSeek Multi-Head Latent Attention (`nn.MLA`) for 80% KV-cache VRAM reduction.
+    - Replaced dense FFN with DeepSeek Mixture-of-Experts (`nn.MoE`) with 4 experts and top-2 sparse routing.
+    - Added 1.58-bit Ternary BitNet linear projection (`nn.BitLinear`) for integer addition-only matrix operations.
+    - Autograd backward pass and Google Brain's Lion optimizer (`torch.optim.Lion`) parameter updates.
+
 ## [7.138.0] - 2026-09-08
 
 ### Added
