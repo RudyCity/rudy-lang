@@ -37,10 +37,15 @@ Value nnMLANative(int argCount, Value* args) {
     int64_t shape_o[] = {dim, dim};
 
     ObjTensor* w_q = tensorRandn(2, shape_q);
+    push(OBJ_VAL(w_q));
     ObjTensor* w_dkv = tensorRandn(2, shape_dkv);
+    push(OBJ_VAL(w_dkv));
     ObjTensor* w_uk = tensorRandn(2, shape_uk);
+    push(OBJ_VAL(w_uk));
     ObjTensor* w_uv = tensorRandn(2, shape_uv);
+    push(OBJ_VAL(w_uv));
     ObjTensor* w_o = tensorRandn(2, shape_o);
+    push(OBJ_VAL(w_o));
 
     double scale = 1.0 / sqrt((double)dim);
     double scale_lat = 1.0 / sqrt((double)latent_dim);
@@ -78,6 +83,11 @@ Value nnMLANative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // w_o
+    pop(); // w_uv
+    pop(); // w_uk
+    pop(); // w_dkv
+    pop(); // w_q
     return OBJ_VAL(d);
 }
 
@@ -98,6 +108,7 @@ Value nnMoENative(int argCount, Value* args) {
 
     int64_t gate_shape[] = {in_features, num_experts};
     ObjTensor* gate_w = tensorRandn(2, gate_shape);
+    push(OBJ_VAL(gate_w));
     gate_w->requiresGrad = true;
 
     ObjList* expert_list = newList();
@@ -112,10 +123,12 @@ Value nnMoENative(int argCount, Value* args) {
     int64_t exp_shape[] = {in_features, out_features};
     for (int64_t e = 0; e < num_experts; e++) {
         ObjTensor* ew = tensorRandn(2, exp_shape);
+        push(OBJ_VAL(ew));
         for (int64_t i = 0; i < ew->totalElements; i++) ew->data[i] *= scale;
         ew->requiresGrad = true;
         listAppend(expert_list, OBJ_VAL(ew));
         listAppend(p, OBJ_VAL(ew));
+        pop(); // ew
     }
 
     ObjDict* d = newDict();
@@ -132,6 +145,7 @@ Value nnMoENative(int argCount, Value* args) {
     pop(); // d
     pop(); // p
     pop(); // expert_list
+    pop(); // gate_w
     return OBJ_VAL(d);
 }
 

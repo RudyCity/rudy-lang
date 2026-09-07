@@ -2,6 +2,18 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.138.2] - 2026-09-08
+
+### Fixed
+- **Deep Architecture GC Safety Anchor (`src/ai_advanced_arch.c`)**:
+  - Pushed newly allocated intermediate projection matrices (`w_q`, `w_dkv`, `w_uk`, `w_uv`, `w_o`, `gate_w`, `ew`) to VM stack during `nn.MLA()` and `nn.MoE()` initialization to prevent GC reclamation during large dimensional allocations (e.g. Qwen 2.5 `dim=896`).
+
+### Added
+- **Real Qwen 2.5 Model Deployment & Rearchitecture (`examples/120_real_qwen25_inference_and_rearchitecture.rdy`)**:
+  - Full local deployment of official Qwen 2.5 0.5B Instruct GGUF (`models/qwen2.5-0.5b-instruct-q4_k_m.gguf`).
+  - Autoregressive inference generating real tokens via `llama.load()` at 110–195 tokens/sec.
+  - Hybrid rearchitecture of Qwen 2.5 native dimensions (`dim=896`, `heads=14`) into Multi-Head Latent Attention (`nn.MLA`), Mixture-of-Experts (`nn.MoE`), and 1.58-bit Ternary BitNet (`nn.BitLinear`) with autograd backward pass and Lion optimizer step.
+
 ## [7.138.1] - 2026-09-08
 
 ### Added

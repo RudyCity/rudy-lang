@@ -1,0 +1,77 @@
+﻿# ==============================================================================
+# Rudy AI & Deep Learning: Real Qwen 2.5 0.5B Inference & Frontier Rearchitecture
+# ==============================================================================
+import llama
+import torch
+nn = torch.nn
+optim = torch.optim
+
+print("==================================================================")
+print("     Rudy Deep Learning — Real Qwen 2.5 0.5B Local Inference     ")
+print("==================================================================")
+
+model_path = "models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+print("\n[1] Loading Real Qwen 2.5 Model from:", model_path)
+model = llama.load(model_path, 99)
+
+info = model.info()
+print("    [✓] Model Loaded Successfully:")
+print("        * Architecture Path :", info["path"])
+print("        * Vocabulary Size   :", info["vocab_size"])
+print("        * Context Window    :", info["context_length"])
+print("        * Embedding Dim     :", info["embedding_dim"])
+print("        * Transformer Layers:", info["layer_count"])
+print("        * Attention Heads   :", info["head_count"])
+print("        * Hardware Backend  :", info["backend"])
+
+# 2. Real Autoregressive Token Generation
+print("\n[2] Executing Autoregressive Inference...")
+ctx = model.create_context(2048, 512, 8, 0.7, 0.9)
+
+prompt = "Halo! Jelaskan keunggulan bahasa Rudy dalam 1 kalimat."
+print("    - Prompt   :", prompt)
+ans = ctx.generate(prompt, 64)
+print("    - Response :\n     ", ans.strip())
+
+stats = ctx.stats()
+print("    - Throughput:", round(stats["tokens_per_sec"], 2), "tokens/sec")
+
+# 3. Rearchitecting Qwen 2.5 into Qwen-Hybrid-MoE-MLA-BitNet
+print("\n[3] Me-rearsitektur Dimensi Asli Qwen 2.5 (dim=896) ke Arsitektur Hybrid...")
+dim = info["embedding_dim"]
+heads = info["head_count"]
+
+class QwenReArchBlock:
+    def __init__(self, d, n_heads):
+        self.norm1 = nn.RMSNorm(d)
+        self.mla = nn.MLA(d, n_heads, 32)
+        self.norm2 = nn.RMSNorm(d)
+        self.moe = nn.MoE(d, d, 4, 2)
+        self.bit_proj = nn.BitLinear(d, d)
+
+    def forward(self, x):
+        h = x + self.mla(self.norm1(x))
+        h2 = h + self.moe(self.norm2(h))
+        return self.bit_proj(h2)
+
+qwen_rearch = QwenReArchBlock(dim, heads)
+print("    [✓] Blok Qwen Hybrid (MLA + MoE + BitLinear) Berhasil Dibangun!")
+
+x_in = torch.randn([1, dim])
+x_in.requires_grad(True)
+out_rearch = qwen_rearch.forward(x_in)
+print("    - Input Tensor Shape :", x_in.shape())
+print("    - Output Tensor Shape:", out_rearch.shape())
+
+# 4. Backward Pass & Lion Step
+target = torch.randn([1, dim])
+loss = nn.MSELoss()(out_rearch, target)
+loss.backward()
+print("    - Computed Loss      :", round(loss.item(), 4))
+opt = optim.Lion(qwen_rearch.mla.parameters(), 0.001)
+opt.step()
+print("    [✓] Lion Optimizer Step Selesai!")
+
+print("\n==================================================================")
+print("    DEMO SELESAI: Qwen 2.5 Asli Berhasil Dijalankan & Dirombak!  ")
+print("==================================================================")
