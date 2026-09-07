@@ -1,0 +1,126 @@
+# 56_socket_and_webapp_optimizations_audit.rdy
+# Verification & Benchmark Suite for Socket, Web App & Networking Optimizations (v7.136.0)
+
+import socket
+import http
+import web
+import time
+
+print("==================================================================")
+print("     RUDYLANG SOCKET & WEB APP OPTIMIZATIONS AUDIT               ")
+print("==================================================================")
+
+# -----------------------------------------------------------------------------
+# Part 1: Low-Level Socket Engine Optimization Audit
+# -----------------------------------------------------------------------------
+print("\n[PART 1] Testing Low-Level Socket Optimizations...")
+
+server_port = 9188
+server_sock = socket.create_server("127.0.0.1", server_port)
+print("  - Socket create_server fd:", server_sock)
+
+# Test setblocking & settimeout & setnodelay
+sock_block = socket.setblocking(server_sock, True)
+print("  - socket.setblocking(True):", sock_block)
+
+sock_timeout = socket.settimeout(server_sock, 2000)
+print("  - socket.settimeout(2000ms):", sock_timeout)
+
+sock_nodelay = socket.setnodelay(server_sock, True)
+print("  - socket.setnodelay(True):", sock_nodelay)
+
+sock_name = socket.getsockname(server_sock)
+print("  - socket.getsockname:", sock_name)
+
+# Connect client
+client_conn = socket.create_connection("127.0.0.1", server_port)
+print("  - socket.create_connection fd:", client_conn)
+
+# Accept client
+client_sock = socket.accept(server_sock)
+print("  - socket.accept accepted fd:", client_sock)
+
+peer_info = socket.getpeername(client_sock)
+print("  - socket.getpeername:", peer_info)
+
+# Test socket.sendall
+msg = "HELLO_RUDY_SOCKET_OPTIMIZED_PIPELINE\n"
+bytes_sent = socket.sendall(client_conn, msg)
+print("  - socket.sendall bytes sent:", bytes_sent)
+
+# Test socket.poll for incoming data on client_sock
+poll_res = socket.poll([client_sock], [], 1000)
+read_ready = poll_res[0]
+print("  - socket.poll on client_sock read readiness:", len(read_ready) > 0)
+assert len(read_ready) > 0
+
+# Test socket.recv with fast stack buffer
+received_msg = socket.recv(client_sock, 4096)
+print("  - socket.recv result:", received_msg.strip())
+assert received_msg.strip() == "HELLO_RUDY_SOCKET_OPTIMIZED_PIPELINE"
+
+socket.close(client_conn)
+socket.close(client_sock)
+socket.close(server_sock)
+print("  - All raw sockets closed cleanly.")
+
+# -----------------------------------------------------------------------------
+# Part 2: High-Level Web App (web.App()) C-Native Server Binding Audit
+# -----------------------------------------------------------------------------
+print("\n[PART 2] Testing High-Level web.App() Live C-Native Server...")
+
+app = web.App()
+
+def handle_ping(c):
+    return web.json({"status": "pong", "runtime": "rudy-v7.136.0"})
+
+def handle_user(c):
+    uid = c.param("id")
+    return web.json({"user_id": uid, "role": "admin"})
+
+def handle_echo(c):
+    body_text = c.req.body
+    return web.json({"echo": body_text})
+
+app.get("/api/ping", handle_ping)
+app.get("/users/:id", handle_user)
+app.post("/api/echo", handle_echo)
+
+web_port = 8096
+print("  - Launching app.listen on port", web_port)
+app.listen(web_port)
+
+time.sleep(0.1)
+is_live = app.is_listening()
+print("  - app.is_listening():", is_live)
+assert is_live == True
+
+# Dispatch live HTTP GET request to /api/ping
+print("\n[PART 3] Testing Live HTTP Client Requests against web.App()...")
+res_ping = http.get("http://127.0.0.1:8096/api/ping")
+print("  - GET /api/ping Status :", res_ping.status)
+print("  - GET /api/ping Body   :", res_ping.body)
+assert res_ping.status == 200
+
+# Dispatch parameterized request to /users/:id
+res_user = http.get("http://127.0.0.1:8096/users/999")
+print("  - GET /users/999 Status:", res_user.status)
+print("  - GET /users/999 Body  :", res_user.body)
+assert res_user.status == 200
+
+# Dispatch POST request to /api/echo
+res_echo = http.post("http://127.0.0.1:8096/api/echo", "RudyHighScaleApp")
+print("  - POST /api/echo Status:", res_echo.status)
+print("  - POST /api/echo Body  :", res_echo.body)
+assert res_echo.status == 200
+
+# Graceful termination
+app.stop()
+time.sleep(0.1)
+is_stopped = not app.is_listening()
+print("\n  - app.stop() Graceful Shutdown:", is_stopped)
+assert is_stopped == True
+
+print("\n==================================================================")
+print("     ALL SOCKET & WEB APP OPTIMIZATIONS VERIFIED (100% OK)        ")
+print("==================================================================")

@@ -6,9 +6,18 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.135.0
+## 🚀 Key Features of Rudy v7.136.0
 
-### 0. HTTP Worker Thread Pool, Zero-Malloc Runtime & Freelist Memory Engine (v7.135.0)
+### 0. Low-Level Socket Optimizations & Native Web App Server Binding (v7.136.0)
+Rudy v7.136.0 brings extensive networking and high-level web framework enhancements:
+1. **Loop-Guaranteed Buffer Transmission (`socket.sendall`)**: Complete non-truncated transmission guarantee across large binary/text streams.
+2. **Dynamic Non-Blocking Mode & Timeout Control (`socket.setblocking`, `socket.settimeout`)**: Fine-grained non-blocking socket configuration and send/receive timeout bounds.
+3. **Nagle Latency Elimination (`socket.setnodelay`)**: `TCP_NODELAY` configuration across client and server sockets to avoid 200ms ACK buffering delays.
+4. **Socket Multiplexing (`socket.poll`)**: Event-driven readiness polling across read and write socket arrays using platform pollers (`WSAPoll` on Windows, `poll` on POSIX).
+5. **Fast 16KB Stack Buffer for `socket.recv`**: Replaces heap allocations with stack buffers for standard network frames.
+6. **Native Background Web Application Server (`web.App`)**: Connected `app.listen(port)` and `app.stop()` directly to C-native worker thread pool HTTP server with dynamic request/response unpacking.
+
+### 1. HTTP Worker Thread Pool, Zero-Malloc Runtime & Freelist Memory Engine (v7.135.0)
 Rudy v7.135.0 introduces extreme networking and VM runtime optimizations:
 1. **Pre-Spawned Worker Thread Pool**: High-performance worker pool (`HttpThreadPool`) eliminating per-connection OS thread spawn overhead and scaling to 100,000 req/sec burst throughput.
 2. **Zero-Malloc Worker Contexts**: Pre-allocated 64KB rx/tx buffers and reusable `HttpRequest` instances eliminating heap allocation on incoming requests.

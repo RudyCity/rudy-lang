@@ -69,7 +69,6 @@ bool rudyPollerAdd(RudyPoller* poller, SocketHandle sock, int events, void* udat
     short pollEvents = 0;
     if (events & RUDY_POLL_READ)  pollEvents |= POLLIN;
     if (events & RUDY_POLL_WRITE) pollEvents |= POLLOUT;
-    pollEvents |= (POLLERR | POLLHUP);
 
     int idx = poller->count;
     poller->fds[idx].fd = sock;
@@ -91,7 +90,6 @@ bool rudyPollerModify(RudyPoller* poller, SocketHandle sock, int events, void* u
             short pollEvents = 0;
             if (events & RUDY_POLL_READ)  pollEvents |= POLLIN;
             if (events & RUDY_POLL_WRITE) pollEvents |= POLLOUT;
-            pollEvents |= (POLLERR | POLLHUP);
 
             poller->fds[i].events = pollEvents;
             if (udata) poller->items[i].udata = udata;
@@ -122,7 +120,7 @@ int rudyPollerWait(RudyPoller* poller, RudyPollEvent* outEvents, int maxEvents, 
     if (!poller || poller->count == 0 || !outEvents || maxEvents <= 0) return 0;
 
     int nReady = POLL_CALL(poller->fds, (unsigned long)poller->count, timeoutMs);
-    if (nReady <= 0) return nReady;
+    if (nReady <= 0) return 0;
 
     int outCount = 0;
     for (int i = 0; i < poller->count && outCount < maxEvents; i++) {

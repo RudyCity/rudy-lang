@@ -76,7 +76,7 @@ static void appAddRoute(ObjDict* app, const char* method, const char* pattern, V
 // Cloudflare Workers / Fetch Request Dispatcher (app.fetch / app.handle)
 // -----------------------------------------------------------------------------
 
-static Value webAppFetch(ObjDict* app, int argCount, Value* args) {
+Value webAppFetch(ObjDict* app, int argCount, Value* args) {
     if (argCount < 1) {
         return webJsonNative(0, NULL);
     }
@@ -531,11 +531,42 @@ bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, 
         *outResult = webAppFetch(app, argCount, args);
         return true;
     }
-    if (strcmp(methodName, "listen") == 0 || strcmp(methodName, "serve") == 0) {
-        if (argCount >= 1 && IS_INT(args[0])) {
-            dictSet(app, OBJ_VAL(copyString("port", 4)), args[0]);
+    Value typeVal;
+    bool isWebApp = (dictGetByCString(app, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "WebApp") == 0);
+
+    if (strcmp(methodName, "listen") == 0 || strcmp(methodName, "serve") == 0 || strcmp(methodName, "start") == 0) {
+        if (!isWebApp) {
+            return false;
         }
+        int port = 8080;
+        if (argCount >= 1 && IS_INT(args[0])) {
+            port = (int)AS_INT(args[0]);
+            dictSet(app, OBJ_VAL(copyString("port", 4)), args[0]);
+        } else {
+            Value pVal;
+            if (dictGetByCString(app, "port", &pVal) && IS_INT(pVal)) {
+                port = (int)AS_INT(pVal);
+            }
+        }
+        bool ok = startHttpServerBackground(port, receiver);
+        dictSet(app, OBJ_VAL(copyString("is_running", 10)), BOOL_VAL(ok));
         *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "stop") == 0 || strcmp(methodName, "close") == 0) {
+        if (!isWebApp) {
+            return false;
+        }
+        stopHttpServer();
+        dictSet(app, OBJ_VAL(copyString("is_running", 10)), BOOL_VAL(false));
+        *outResult = receiver;
+        return true;
+    }
+    if (strcmp(methodName, "is_listening") == 0 || strcmp(methodName, "is_running") == 0) {
+        if (!isWebApp) {
+            return false;
+        }
+        *outResult = BOOL_VAL(isHttpServerListening());
         return true;
     }
     if (strcmp(methodName, "scheduled") == 0) {

@@ -3,12 +3,14 @@
 
 #include "rudy/common.h"
 #include "rudy/value.h"
+#include "rudy/object.h"
 
 void initWebFramework(void);
 void freeWebFramework(void);
 
 Value createWebModule(void);
 
+Value webAppFetch(ObjDict* app, int argCount, Value* args);
 bool webAppDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool webContextDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool webRequestDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

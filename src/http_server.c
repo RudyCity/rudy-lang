@@ -7,6 +7,7 @@
 #include "rudy/value.h"
 #include "rudy/vm.h"
 #include "rudy/compiler.h"
+#include "rudy/web_framework.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -546,7 +547,54 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
 
     // 2. Dynamic Route Dispatch from s_currentRouter (if provided)
     if (IS_DICT(s_currentRouter)) {
-        ObjDict* routes = AS_DICT(s_currentRouter);
+        ObjDict* routerObj = AS_DICT(s_currentRouter);
+        Value typeVal;
+        if (dictGetByCString(routerObj, "_type", &typeVal) && IS_STRING(typeVal) &&
+            strcmp(AS_CSTRING(typeVal), "WebApp") == 0) {
+            INFERENCE_LOCK();
+            ObjDict* reqDict = newDict();
+            push(OBJ_VAL(reqDict));
+            dictSet(reqDict, OBJ_VAL(copyString("method", 6)), OBJ_VAL(copyString(req->method, (int)strlen(req->method))));
+            char fullUrl[1024];
+            if (req->queryString[0] != '\0') snprintf(fullUrl, sizeof(fullUrl), "%s?%s", req->path, req->queryString);
+            else snprintf(fullUrl, sizeof(fullUrl), "%s", req->path);
+            dictSet(reqDict, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(fullUrl, (int)strlen(fullUrl))));
+            dictSet(reqDict, OBJ_VAL(copyString("path", 4)), OBJ_VAL(copyString(req->path, (int)strlen(req->path))));
+            dictSet(reqDict, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(req->body, (int)strlen(req->body))));
+            Value reqVal = OBJ_VAL(reqDict);
+            Value webResVal = webAppFetch(routerObj, 1, &reqVal);
+            pop(); // reqDict
+
+            if (IS_DICT(webResVal)) {
+                ObjDict* resDict = AS_DICT(webResVal);
+                int statusCode = 200;
+                Value scVal, ctVal, bodyVal;
+                if (dictGetByCString(resDict, "status", &scVal) && IS_INT(scVal)) statusCode = (int)AS_INT(scVal);
+                const char* ctype = (dictGetByCString(resDict, "type", &ctVal) && IS_STRING(ctVal)) ? AS_CSTRING(ctVal) : "text/plain; charset=utf-8";
+                const char* bodyStr = "";
+                char* allocBody = NULL;
+                if (dictGetByCString(resDict, "body", &bodyVal)) {
+                    if (IS_STRING(bodyVal)) bodyStr = AS_CSTRING(bodyVal);
+                    else if (!IS_NONE(bodyVal)) { allocBody = valueToStringAlloc(bodyVal); if (allocBody) bodyStr = allocBody; }
+                } else {
+                    Value dataVal;
+                    if (dictGetByCString(resDict, "data", &dataVal) && !IS_NONE(dataVal)) {
+                        allocBody = valueToStringAlloc(dataVal);
+                        if (allocBody) bodyStr = allocBody;
+                    }
+                }
+                const char* statusText = (statusCode == 200) ? "OK" : (statusCode == 201) ? "Created" : (statusCode == 204) ? "No Content" :
+                                         (statusCode == 400) ? "Bad Request" : (statusCode == 401) ? "Unauthorized" :
+                                         (statusCode == 403) ? "Forbidden" : (statusCode == 404) ? "Not Found" : (statusCode == 500) ? "Internal Server Error" : "OK";
+                sendHttpResponse(clientSock, statusCode, statusText, ctype, bodyStr);
+                if (allocBody) free(allocBody);
+                INFERENCE_UNLOCK();
+                return;
+            }
+            INFERENCE_UNLOCK();
+        }
+
+        ObjDict* routes = routerObj;
         Value routesVal;
         if (dictGetByCString(routes, "routes", &routesVal) && IS_DICT(routesVal)) {
             routes = AS_DICT(routesVal);

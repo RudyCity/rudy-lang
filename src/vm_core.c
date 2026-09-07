@@ -1,6 +1,7 @@
 #include "rudy/vm_internal.h"
 #include "rudy/exceptions.h"
 #include "rudy/diagnostic.h"
+#include "rudy/http_server.h"
 
 VM vm;
 
@@ -168,6 +169,7 @@ void initVM(void) {
 }
 
 void freeVM(void) {
+    stopHttpServer();
     validateObjects("in freeVM start");
     freeJsEngine();
     freeFlutterBridge();

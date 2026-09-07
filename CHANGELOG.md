@@ -2,6 +2,23 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.136.0] - 2026-09-07
+
+### Added
+- **Low-Level Socket Engine Optimizations (`src/builtin_net.c`)**:
+  - Implemented `socket.sendall(sock, data)`: loop-guaranteed complete buffer transmission avoiding socket truncation.
+  - Implemented `socket.setblocking(sock, flag)`: dynamic blocking/non-blocking mode switching via `rudySetNonBlocking`.
+  - Implemented `socket.settimeout(sock, timeout_ms)`: configurable send and receive timeouts (`SO_RCVTIMEO`, `SO_SNDTIMEO`).
+  - Implemented `socket.setnodelay(sock[, flag])`: sets `TCP_NODELAY` to eliminate 200ms Nagle buffering latency.
+  - Implemented `socket.getpeername(sock)` and `socket.getsockname(sock)` for address inspection.
+  - Implemented `socket.poll(read_socks, write_socks[, timeout_ms])`: cross-platform socket multiplexer using `RudyPoller` (`WSAPoll` on Windows, `poll` on POSIX).
+  - Defaulted server listener backlog to `SOMAXCONN` and enabled `TCP_NODELAY` on client and server sockets.
+  - Optimized `socket.recv()` with a 16KB stack buffer to eliminate dynamic heap allocations for standard packet reception.
+- **High-Level Web Framework Native Background Server Integration (`src/web_framework.c`, `src/http_server.c`, `include/rudy/web_framework.h`)**:
+  - Bound `web.App()` directly to the high-performance C-native worker thread pool HTTP server via `app.listen(port)`, `app.start(port)`, `app.stop()`, `app.is_listening()`, and `app.is_running()`.
+  - Implemented C-level `WebApp` detection and request routing in `src/http_server.c`, converting raw HTTP requests directly into `WebRequest` structures for `webAppFetch()`.
+  - Added structured `WebResponse` dictionary unpacking in worker threads to preserve response status codes (200, 201, 204, 400, 404, 500) and headers.
+
 ## [7.135.0] - 2026-09-07
 
 ### Added

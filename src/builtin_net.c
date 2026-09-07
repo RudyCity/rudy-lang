@@ -2,10 +2,20 @@
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #endif
 #include "rudy/builtin_internal.h"
+#include "rudy/http_poller.h"
 
 #ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
 #endif
 
 // ============================================================================
@@ -59,6 +69,9 @@ static Value socketCreateConnection(int argc, Value* args) {
         return NONE_VAL;
     }
 
+    int nodelay = 1;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&nodelay, sizeof(nodelay));
+
     if (connect(sock, res->ai_addr, (int)res->ai_addrlen) < 0) {
         freeaddrinfo(res);
 #ifdef _WIN32
@@ -85,6 +98,27 @@ static Value socketSend(int argc, Value* args) {
     return INT_VAL((int64_t)sent);
 }
 
+static Value socketSendAll(int argc, Value* args) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("socket.sendall(sock, data) requires socket fd and string.");
+        return NONE_VAL;
+    }
+    int sock = (int)AS_INT(args[0]);
+    ObjString* str = AS_STRING(args[1]);
+    const char* buf = str->chars;
+    int total = str->length;
+    int sentTotal = 0;
+
+    while (sentTotal < total) {
+        int n = send(sock, buf + sentTotal, total - sentTotal, 0);
+        if (n <= 0) {
+            return INT_VAL((int64_t)sentTotal);
+        }
+        sentTotal += n;
+    }
+    return INT_VAL((int64_t)sentTotal);
+}
+
 static Value socketRecv(int argc, Value* args) {
     if (argc < 1 || !IS_INT(args[0])) {
         runtimeError("socket.recv(sock[, bufsize]) requires socket fd.");
@@ -94,15 +128,21 @@ static Value socketRecv(int argc, Value* args) {
     int bufSize = argc > 1 && IS_INT(args[1]) ? (int)AS_INT(args[1]) : 4096;
     if (bufSize < 1) bufSize = 4096;
 
-    char* buffer = ALLOCATE(char, bufSize + 1);
+    char stackBuf[16384];
+    char* buffer = (bufSize < (int)sizeof(stackBuf)) ? stackBuf : ALLOCATE(char, bufSize + 1);
+
     int received = recv(sock, buffer, bufSize, 0);
     if (received <= 0) {
-        FREE_ARRAY(char, buffer, bufSize + 1);
+        if (buffer != stackBuf) {
+            FREE_ARRAY(char, buffer, bufSize + 1);
+        }
         return OBJ_VAL(copyString("", 0));
     }
     buffer[received] = '\0';
     ObjString* res = copyString(buffer, received);
-    FREE_ARRAY(char, buffer, bufSize + 1);
+    if (buffer != stackBuf) {
+        FREE_ARRAY(char, buffer, bufSize + 1);
+    }
     return OBJ_VAL(res);
 }
 
@@ -118,6 +158,96 @@ static Value socketClose(int argc, Value* args) {
     close(sock);
 #endif
     return NONE_VAL;
+}
+
+static Value socketSetBlocking(int argc, Value* args) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_BOOL(args[1])) {
+        runtimeError("socket.setblocking(sock, flag) requires socket fd and boolean.");
+        return NONE_VAL;
+    }
+    int sock = (int)AS_INT(args[0]);
+    bool blocking = AS_BOOL(args[1]);
+    bool ok = rudySetNonBlocking((SocketHandle)sock, !blocking);
+    return BOOL_VAL(ok);
+}
+
+static Value socketSetTimeout(int argc, Value* args) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("socket.settimeout(sock, timeout_ms) requires socket fd and number.");
+        return NONE_VAL;
+    }
+    int sock = (int)AS_INT(args[0]);
+    int ms = (int)AS_NUMBER(args[1]);
+    if (ms < 0) ms = 0;
+
+#ifdef _WIN32
+    DWORD timeoutMs = (DWORD)ms;
+    int r1 = setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+    int r2 = setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+    return BOOL_VAL(r1 == 0 && r2 == 0);
+#else
+    struct timeval tv;
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    int r1 = setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const void*)&tv, sizeof(tv));
+    int r2 = setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const void*)&tv, sizeof(tv));
+    return BOOL_VAL(r1 == 0 && r2 == 0);
+#endif
+}
+
+static Value socketSetNoDelay(int argc, Value* args) {
+    if (argc < 1 || !IS_INT(args[0])) {
+        runtimeError("socket.setnodelay(sock[, flag]) requires socket fd.");
+        return NONE_VAL;
+    }
+    int sock = (int)AS_INT(args[0]);
+    int flag = (argc >= 2 && IS_BOOL(args[1])) ? (AS_BOOL(args[1]) ? 1 : 0) : 1;
+    int r = setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&flag, sizeof(flag));
+    return BOOL_VAL(r == 0);
+}
+
+static Value socketGetPeerName(int argc, Value* args) {
+    if (argc < 1 || !IS_INT(args[0])) {
+        runtimeError("socket.getpeername(sock) requires socket fd.");
+        return NONE_VAL;
+    }
+    int sock = (int)AS_INT(args[0]);
+    struct sockaddr_in addr;
+    socklen_t len = sizeof(addr);
+    if (getpeername(sock, (struct sockaddr*)&addr, &len) != 0) {
+        return NONE_VAL;
+    }
+    char ip[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &(addr.sin_addr), ip, INET_ADDRSTRLEN);
+    int port = ntohs(addr.sin_port);
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    return pop();
+}
+
+static Value socketGetSockName(int argc, Value* args) {
+    if (argc < 1 || !IS_INT(args[0])) {
+        runtimeError("socket.getsockname(sock) requires socket fd.");
+        return NONE_VAL;
+    }
+    int sock = (int)AS_INT(args[0]);
+    struct sockaddr_in addr;
+    socklen_t len = sizeof(addr);
+    if (getsockname(sock, (struct sockaddr*)&addr, &len) != 0) {
+        return NONE_VAL;
+    }
+    char ip[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &(addr.sin_addr), ip, INET_ADDRSTRLEN);
+    int port = ntohs(addr.sin_port);
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString(ip, (int)strlen(ip))));
+    dictSet(d, OBJ_VAL(copyString("port", 4)), INT_VAL(port));
+    return pop();
 }
 
 static Value socketCreateServer(int argc, Value* args) {
@@ -138,6 +268,7 @@ static Value socketCreateServer(int argc, Value* args) {
 
     int opt = 1;
     setsockopt(serverSock, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
+    setsockopt(serverSock, IPPROTO_TCP, TCP_NODELAY, (const char*)&opt, sizeof(opt));
 
     struct sockaddr_in serverAddr;
     memset(&serverAddr, 0, sizeof(serverAddr));
@@ -159,7 +290,7 @@ static Value socketCreateServer(int argc, Value* args) {
         return NONE_VAL;
     }
 
-    if (listen(serverSock, 128) < 0) {
+    if (listen(serverSock, SOMAXCONN) < 0) {
 #ifdef _WIN32
         closesocket(serverSock);
 #else
@@ -184,7 +315,78 @@ static Value socketAccept(int argc, Value* args) {
     if (clientSock < 0) {
         return NONE_VAL;
     }
+    int nodelay = 1;
+    setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY, (const char*)&nodelay, sizeof(nodelay));
     return INT_VAL((int64_t)clientSock);
+}
+
+static Value socketPoll(int argc, Value* args) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("socket.poll(read_socks, write_socks[, timeout_ms]) requires read and write list.");
+        return NONE_VAL;
+    }
+    ObjList* rList = AS_LIST(args[0]);
+    ObjList* wList = AS_LIST(args[1]);
+    int timeoutMs = (argc >= 3 && IS_NUMBER(args[2])) ? (int)AS_NUMBER(args[2]) : 0;
+    if (timeoutMs < 0) timeoutMs = 0;
+
+    int totalSocks = rList->items.count + wList->items.count;
+    if (totalSocks == 0) {
+        ObjList* outPair = newList();
+        push(OBJ_VAL(outPair));
+        listAppend(outPair, OBJ_VAL(newList()));
+        listAppend(outPair, OBJ_VAL(newList()));
+        return pop();
+    }
+
+    RudyPoller* poller = rudyPollerCreate(totalSocks + 4);
+    if (!poller) {
+        runtimeError("Failed to create socket poller.");
+        return NONE_VAL;
+    }
+
+    for (int i = 0; i < rList->items.count; i++) {
+        if (IS_INT(rList->items.values[i])) {
+            SocketHandle s = (SocketHandle)AS_INT(rList->items.values[i]);
+            rudyPollerAdd(poller, s, RUDY_POLL_READ, NULL);
+        }
+    }
+    for (int i = 0; i < wList->items.count; i++) {
+        if (IS_INT(wList->items.values[i])) {
+            SocketHandle s = (SocketHandle)AS_INT(wList->items.values[i]);
+            rudyPollerAdd(poller, s, RUDY_POLL_WRITE, NULL);
+        }
+    }
+
+    RudyPollEvent events[128];
+    int maxEvents = (totalSocks < 128) ? totalSocks : 128;
+    int numActive = rudyPollerWait(poller, events, maxEvents, timeoutMs);
+
+    ObjList* resRead = newList();
+    push(OBJ_VAL(resRead));
+    ObjList* resWrite = newList();
+    push(OBJ_VAL(resWrite));
+
+    for (int i = 0; i < numActive; i++) {
+        if (events[i].events & (RUDY_POLL_READ | RUDY_POLL_ERR)) {
+            listAppend(resRead, INT_VAL((int64_t)events[i].sock));
+        }
+        if (events[i].events & RUDY_POLL_WRITE) {
+            listAppend(resWrite, INT_VAL((int64_t)events[i].sock));
+        }
+    }
+
+    rudyPollerDestroy(poller);
+
+    ObjList* outPair = newList();
+    push(OBJ_VAL(outPair));
+    listAppend(outPair, OBJ_VAL(resRead));
+    listAppend(outPair, OBJ_VAL(resWrite));
+
+    pop(); // outPair
+    pop(); // resWrite
+    pop(); // resRead
+    return OBJ_VAL(outPair);
 }
 
 // ----------------------------------------------------------------------------
@@ -439,6 +641,20 @@ static bool httpExecuteSocket(const char* method, const char* rawUrl,
         return false;
     }
     freeaddrinfo(res);
+
+    int optNodelay = 1;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&optNodelay, sizeof(optNodelay));
+#ifdef _WIN32
+    DWORD sockTimeoutMs = 8000;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&sockTimeoutMs, sizeof(sockTimeoutMs));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&sockTimeoutMs, sizeof(sockTimeoutMs));
+#else
+    struct timeval sockTv;
+    sockTv.tv_sec = 8;
+    sockTv.tv_usec = 0;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const void*)&sockTv, sizeof(sockTv));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const void*)&sockTv, sizeof(sockTv));
+#endif
 
     char customHeadersBuf[2048] = {0};
     size_t chPos = 0;
@@ -695,8 +911,15 @@ void registerBuiltinNet(void) {
     defineNativeInTable(&sockMod->globals, "create_server", socketCreateServer, 2);
     defineNativeInTable(&sockMod->globals, "accept", socketAccept, 1);
     defineNativeInTable(&sockMod->globals, "send", socketSend, 2);
+    defineNativeInTable(&sockMod->globals, "sendall", socketSendAll, 2);
     defineNativeInTable(&sockMod->globals, "recv", socketRecv, -1);
     defineNativeInTable(&sockMod->globals, "close", socketClose, 1);
+    defineNativeInTable(&sockMod->globals, "setblocking", socketSetBlocking, 2);
+    defineNativeInTable(&sockMod->globals, "settimeout", socketSetTimeout, 2);
+    defineNativeInTable(&sockMod->globals, "setnodelay", socketSetNoDelay, -1);
+    defineNativeInTable(&sockMod->globals, "getpeername", socketGetPeerName, 1);
+    defineNativeInTable(&sockMod->globals, "getsockname", socketGetSockName, 1);
+    defineNativeInTable(&sockMod->globals, "poll", socketPoll, -1);
 
     ObjModule* httpMod = getOrCreateModule("http");
     defineNativeInTable(&httpMod->globals, "get", httpGet, -1);
