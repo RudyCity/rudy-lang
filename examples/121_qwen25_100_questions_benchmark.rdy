@@ -1,0 +1,174 @@
+﻿# ==============================================================================
+# RudyLang — Real Qwen 2.5 0.5B: 100 Diverse Questions Benchmark Suite
+# ==============================================================================
+import llama
+import time
+
+print("==================================================================")
+print("     Rudy Deep Learning — Qwen 2.5 (100 Questions Benchmark)      ")
+print("==================================================================")
+
+model_path = "models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+print("Memuat Model Qwen 2.5 dari:", model_path)
+model = llama.load(model_path, 99)
+ctx = model.create_context(2048, 512, 8, 0.7, 0.9)
+
+questions = [
+    # 1. Matematika & Logika (1-20)
+    "Berapa 15 dikali 14?",
+    "Berapa akar kuadrat dari 144?",
+    "Berapa 2 pangkat 10?",
+    "Jika sebuah segitiga memiliki alas 10 dan tinggi 6, berapa luasnya?",
+    "Berapa 250 dibagi 5?",
+    "Berapa sisa bagi 100 dibagi 7?",
+    "Apakah 97 adalah bilangan prima?",
+    "Berapa hasil dari 45 + 55 * 2?",
+    "Faktorial dari 5 adalah?",
+    "Jika x + 7 = 15, berapa nilai x?",
+    "Berapa 10% dari 500?",
+    "Jika 3 buku seharga 30 ribu, berapa harga 5 buku?",
+    "Berapa sudut siku-siku dalam derajat?",
+    "Berapa keliling lingkaran dengan diameter 14 cm jika pi = 22/7?",
+    "Berapa 9 kuadrat?",
+    "Bilangan prima terkecil setelah 20 adalah?",
+    "Berapa hasil dari -15 + 30?",
+    "Berapa 1000 dikurangi 375?",
+    "Berapa logaritma basis 10 dari 1000?",
+    "Jika sebuah dadu 6 sisi dilempar, berapa peluang muncul angka 6?",
+
+    # 2. Pemrograman & Komputer (21-40)
+    "Apa fungsi percabangan if dalam pemrograman?",
+    "Apa perbedaan tipe data integer dan float?",
+    "Apa fungsi loop for dalam kode?",
+    "Sebutkan perintah SQL untuk mengambil semua kolom dari tabel users.",
+    "Apa arti singkatan API dalam dunia software?",
+    "Apa struktur data yang menganut prinsip FIFO (First In First Out)?",
+    "Apa ekstensi file source code bahasa Rudy?",
+    "Apa itu fungsi rekursif secara ringkas?",
+    "Apa fungsi nilai boolean dalam logika program?",
+    "Apa arti HTTP status code 404?",
+    "Apa itu pointer dalam bahasa C?",
+    "Sebutkan perintah git untuk menyimpan perubahan dengan pesan.",
+    "Apa fungsi index pada database?",
+    "Apa itu binary search?",
+    "Apa kepanjangan dari JSON?",
+    "Apa kegunaan Garbage Collector dalam runtime?",
+    "Apa fungsi keyword return dalam sebuah fungsi?",
+    "Apa itu kompleksitas waktu O(1)?",
+    "Apa kegunaan virtual machine dalam eksekusi bytecode?",
+    "Apa fungsi algoritma enkripsi SHA-256?",
+
+    # 3. Sains & Alam (41-60)
+    "Apa rumus kimia air?",
+    "Planet apa yang terdekat dengan matahari?",
+    "Apa fungsi sel darah merah dalam tubuh manusia?",
+    "Berapa perkiraan kecepatan cahaya di ruang hampa?",
+    "Gas apa yang memiliki persentase terbanyak di atmosfer bumi?",
+    "Apa satuan internasional untuk hambatan listrik?",
+    "Organel sel apa yang dijuluki power house of the cell?",
+    "Apa nama proses pembuatan makanan pada tumbuhan berklorofil?",
+    "Berapa titik didih air murni pada tekanan normal 1 atmosfer?",
+    "Apa nama molekul pembawa materi genetik pada makhluk hidup?",
+    "Siapa ilmuwan penemu hukum gravitasi universal?",
+    "Unsur kimia dengan lambang Au adalah apa?",
+    "Berapa pasang kromosom pada manusia normal?",
+    "Apa planet terbesar di tata surya kita?",
+    "Satuan untuk gaya dalam fisika adalah apa?",
+    "Lapisan terluar bumi tempat kita berpijak disebut apa?",
+    "Apa fungsi enzim ptialin pada air liur mulut?",
+    "Bintang apa yang terdekat dengan bumi?",
+    "Hewan mamalia yang bertelur disebut apa?",
+    "Apa satuan dari frekuensi gelombang?",
+
+    # 4. Bahasa & Terjemahan (61-80)
+    "Apa antonim dari kata tinggi?",
+    "Apa terjemahan bahasa Inggris dari selamat pagi?",
+    "Sinonim dari kata pintar adalah apa?",
+    "Apa lawan kata dari panas?",
+    "Terjemahkan ke bahasa Inggris: Saya belajar koding setiap hari.",
+    "Apa sinonim dari kata indah?",
+    "Lawan kata dari rajin adalah apa?",
+    "Terjemahkan ke bahasa Indonesia: Artificial Intelligence is powerful.",
+    "Apa antonim dari kata cepat?",
+    "Sinonim dari kata gembira adalah apa?",
+    "Terjemahkan kata buku ke bahasa Inggris.",
+    "Lawan kata dari gelap adalah apa?",
+    "Apa terjemahan kucing hitam dalam bahasa Inggris?",
+    "Sinonim dari sukses adalah apa?",
+    "Lawan kata dari sulit adalah apa?",
+    "Terjemahkan ke bahasa Inggris: Terima kasih banyak.",
+    "Apa sinonim dari kata bahagia?",
+    "Antonim dari kaya adalah apa?",
+    "Terjemahkan selamat tinggal ke bahasa Inggris.",
+    "Apa arti peribahasa tong kosong nyaring bunyinya?",
+
+    # 5. Pengetahuan Umum & AI Frontier (81-100)
+    "Apa ibukota negara Indonesia?",
+    "Ada berapa benua di dunia?",
+    "Siapa presiden pertama Republik Indonesia?",
+    "Mata uang resmi negara Jepang adalah apa?",
+    "Apa kepanjangan dari AI?",
+    "Apa nama arsitektur deep learning yang menggunakan self-attention?",
+    "Apa kepanjangan dari MoE dalam arsitektur AI modern?",
+    "Berapa bit bobot yang digunakan dalam arsitektur BitNet b1.58?",
+    "Apa fungsi utama teknik Quantization pada model LLM?",
+    "Apa format kontainer biner native Rudy untuk deep learning?",
+    "Siapa pelukis lukisan Monalisa?",
+    "Apa nama gunung tertinggi di dunia?",
+    "Lautan terluas di bumi adalah lautan apa?",
+    "Negara berpenduduk terbanyak di dunia saat ini adalah apa?",
+    "Apa kepanjangan dari GPU?",
+    "Apa fungsi dari KV-Cache dalam inferensi LLM?",
+    "Dalam model AI, apa fungsi dari parameter Temperature?",
+    "Di benua manakah piramida Giza berada?",
+    "Sungai terpanjang di dunia adalah sungai apa?",
+    "Sebutkan bahasa pemrograman berkinerja tinggi buatan Indonesia."
+]
+
+total_q = len(questions)
+print("Total Pertanyaan Siap Diuji:", total_q)
+print("------------------------------------------------------------------")
+
+start_all = time.time()
+total_tokens_all = 0
+
+for i in range(total_q):
+    q = questions[i]
+    ctx.clear_kv()
+    
+    t0 = time.time()
+    prompt = f"Jawab singkat dan tepat: {q}"
+    resp = ctx.generate(prompt, 24)
+    t1 = time.time()
+    
+    dur_ms = (t1 - t0) * 1000.0
+    cleaned = resp.strip().replace("\n", " ")
+    
+    words = cleaned.split(" ")
+    tokens_est = len(words) * 1.3 + 2
+    total_tokens_all += tokens_est
+    
+    if i < 5 or i % 10 == 9 or i == total_q - 1:
+        print(f"[{i+1}/{total_q}] Q: {q}")
+        print(f"      A: {cleaned}")
+        print(f"      Latency: {round(dur_ms, 1)} ms\n")
+
+end_all = time.time()
+total_sec = end_all - start_all
+if total_sec <= 0.0:
+    total_sec = 0.001
+
+avg_tps = total_tokens_all / total_sec
+avg_lat = (total_sec / total_q) * 1000.0
+
+print("==================================================================")
+print("             HASIL SCOREBOARD BENCHMARK 100 PERTANYAAN            ")
+print("==================================================================")
+print("  Model Name           : Qwen 2.5 0.5B Instruct (Q4_K_M GGUF)")
+print("  Hardware Driver      : llama.cpp native C-ABI (GPU Offload = 99)")
+print("  Total Pertanyaan     :", total_q, "/", total_q, "Selesai")
+print("  Total Waktu Eksekusi :", round(total_sec, 2), "detik")
+print("  Estimasi Token Dihasilkan :", int(total_tokens_all), "tokens")
+print("  Rata-rata Latensi / Soal  :", round(avg_lat, 2), "ms / pertanyaan")
+print("  Rata-rata Throughput      :", round(avg_tps, 2), "tokens / detik")
+print("==================================================================")
