@@ -292,6 +292,46 @@ static Value osPathIsfile(int argc, Value* args) {
     return BOOL_VAL(false);
 }
 
+static Value osPathGetsize(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) {
+        runtimeError("getsize() requires a string path argument.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        runtimeError("FileNotFoundError: [Errno 2] No such file or directory: '%s'", path);
+        return NONE_VAL;
+    }
+    return INT_VAL((int64_t)st.st_size);
+}
+
+static Value osPathGetmtime(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
+    const char* path = AS_CSTRING(args[0]);
+    struct stat st;
+    if (stat(path, &st) != 0) return NONE_VAL;
+    return FLOAT_VAL((double)st.st_mtime);
+}
+
+static Value osPathAbspath(int argc, Value* args) {
+    if (argc < 1 || !IS_STRING(args[0])) return (argc > 0) ? args[0] : NONE_VAL;
+    const char* path = AS_CSTRING(args[0]);
+#if defined(_WIN32) || defined(_WIN64)
+    char full[MAX_PATH];
+    if (_fullpath(full, path, MAX_PATH) != NULL) {
+        for (char* p = full; *p; p++) { if (*p == '\\') *p = '/'; }
+        return OBJ_VAL(copyString(full, (int)strlen(full)));
+    }
+#else
+    char full[PATH_MAX];
+    if (realpath(path, full) != NULL) {
+        return OBJ_VAL(copyString(full, (int)strlen(full)));
+    }
+#endif
+    return args[0];
+}
+
 // ==========================================
 // 5. Standard Sys Module
 // ==========================================
@@ -370,7 +410,12 @@ void registerBuiltinOsSys(void) {
     defineNativeInTable(&osPathMod->globals, "splitext", osPathSplitext, 1);
     defineNativeInTable(&osPathMod->globals, "isdir", osPathIsdir, 1);
     defineNativeInTable(&osPathMod->globals, "isfile", osPathIsfile, 1);
-    defineNativeInTable(&osPathMod->globals, "abspath", osPathDirname, 1);
+    defineNativeInTable(&osPathMod->globals, "getsize", osPathGetsize, 1);
+    defineNativeInTable(&osPathMod->globals, "getmtime", osPathGetmtime, 1);
+    defineNativeInTable(&osPathMod->globals, "abspath", osPathAbspath, 1);
+
+    // Also attach getsize into os module directly (os.getsize)
+    defineNativeInTable(&osMod->globals, "getsize", osPathGetsize, 1);
 
     // Also attach os.path object into os module globals
     tableSet(&osMod->globals, copyString("path", 4), OBJ_VAL(osPathMod));
