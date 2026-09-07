@@ -646,7 +646,7 @@ void testHttpServerSubsystem(void) {
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
 
 #ifdef _WIN32
-    printf("  [CONCURRENCY] Spawning HTTP server and 10 concurrent clients...\n");
+    printf("  [CONCURRENCY] Spawning HTTP server and 50 concurrent clients...\n");
     Value srvVal = NONE_VAL;
     tableGet(&vm.globals, copyString("srv", 3), &srvVal);
 
@@ -657,7 +657,7 @@ void testHttpServerSubsystem(void) {
     }
     Sleep(30); /* Allow server listener to settle */
 
-    #define TEST_CONCURRENT_CLIENTS 10
+    #define TEST_CONCURRENT_CLIENTS 50
     HANDLE cTh[TEST_CONCURRENT_CLIENTS];
     ClientThreadArg cArgs[TEST_CONCURRENT_CLIENTS];
     for (int i = 0; i < TEST_CONCURRENT_CLIENTS; i++) {
@@ -667,7 +667,7 @@ void testHttpServerSubsystem(void) {
         cTh[i] = (HANDLE)_beginthreadex(NULL, 0, clientTestThread, &cArgs[i], 0, NULL);
     }
 
-    WaitForMultipleObjects(TEST_CONCURRENT_CLIENTS, cTh, TRUE, 5000);
+    WaitForMultipleObjects(TEST_CONCURRENT_CLIENTS, cTh, TRUE, 8000);
     for (int i = 0; i < TEST_CONCURRENT_CLIENTS; i++) {
         if (!cArgs[i].success) {
             printf("  [FAIL] Concurrent client #%d failed to receive 200 OK\n", i);
@@ -678,7 +678,7 @@ void testHttpServerSubsystem(void) {
     #undef TEST_CONCURRENT_CLIENTS
 
     stopHttpServer();
-    printf("  [CONCURRENCY] All 10 concurrent requests handled successfully (200 OK)!\n");
+    printf("  [CONCURRENCY] All 50 concurrent requests handled successfully (200 OK)!\n");
 #endif
 
     freeVM();
