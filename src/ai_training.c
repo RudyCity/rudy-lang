@@ -90,17 +90,23 @@ Value modelToDevice(ObjDict* model, Value deviceVal) {
 
 ObjList* modelCollectParameters(ObjDict* model) {
     if (model == NULL) return newList();
+    Value wVal, bVal;
+    bool hasWeight = dictGetByCString(model, "weight", &wVal) && IS_TENSOR(wVal);
+    bool hasBias = dictGetByCString(model, "bias", &bVal) && IS_TENSOR(bVal);
+    if (hasWeight || hasBias) {
+        ObjList* list = newList();
+        push(OBJ_VAL(list));
+        if (hasWeight) listAppend(list, wVal);
+        if (hasBias) listAppend(list, bVal);
+        dictSetByCString(model, "parameters", OBJ_VAL(list));
+        pop();
+        return list;
+    }
     Value pVal;
     if (dictGetByCString(model, "parameters", &pVal) && IS_LIST(pVal)) {
         return AS_LIST(pVal);
     }
-    ObjList* list = newList();
-    push(OBJ_VAL(list));
-    Value wVal, bVal;
-    if (dictGetByCString(model, "weight", &wVal) && IS_TENSOR(wVal)) listAppend(list, wVal);
-    if (dictGetByCString(model, "bias", &bVal) && IS_TENSOR(bVal)) listAppend(list, bVal);
-    pop();
-    return list;
+    return newList();
 }
 
 void modelZeroGrad(ObjDict* model) {

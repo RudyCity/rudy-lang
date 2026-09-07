@@ -9,20 +9,121 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 runtimeError("I/O operation on closed file.");
                 return false;
             }
-            fseek(file->handle, 0L, SEEK_END);
-            long rawSize = ftell(file->handle);
-            rewind(file->handle);
-
-            if (rawSize < 0) {
-                runtimeError("Cannot determine file size for read.");
+            int64_t requested = -1;
+            if (argCount >= 1 && (IS_INT(args[0]) || IS_FLOAT(args[0]))) {
+                requested = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)AS_FLOAT(args[0]);
+            }
+            if (requested == 0) {
+                *outResult = OBJ_VAL(copyString("", 0));
+                return true;
+            }
+            if (requested > 0) {
+                char* buffer = ALLOCATE(char, (size_t)requested + 1);
+                if (!buffer) {
+                    runtimeError("Cannot allocate memory for file read.");
+                    return false;
+                }
+                size_t readCount = fread(buffer, sizeof(char), (size_t)requested, file->handle);
+                buffer[readCount] = '\0';
+                *outResult = OBJ_VAL(takeString(buffer, (int)readCount));
+                return true;
+            }
+            // requested < 0: read from current position to EOF
+            long cur = ftell(file->handle);
+            if (cur >= 0) {
+                if (fseek(file->handle, 0L, SEEK_END) == 0) {
+                    long end = ftell(file->handle);
+                    fseek(file->handle, cur, SEEK_SET);
+                    long remaining = (end > cur) ? (end - cur) : 0;
+                    char* buffer = ALLOCATE(char, (size_t)remaining + 1);
+                    if (!buffer) {
+                        runtimeError("Cannot allocate memory for file read.");
+                        return false;
+                    }
+                    size_t readCount = fread(buffer, sizeof(char), (size_t)remaining, file->handle);
+                    buffer[readCount] = '\0';
+                    *outResult = OBJ_VAL(takeString(buffer, (int)readCount));
+                    return true;
+                }
+            }
+            size_t cap = 4096;
+            size_t total = 0;
+            char* buf = (char*)malloc(cap);
+            if (!buf) {
+                runtimeError("Cannot allocate memory for file read.");
                 return false;
             }
-            size_t size = (size_t)rawSize;
+            while (true) {
+                if (total + 4096 > cap) {
+                    cap *= 2;
+                    char* newBuf = (char*)realloc(buf, cap);
+                    if (!newBuf) { free(buf); runtimeError("Cannot allocate memory for file read."); return false; }
+                    buf = newBuf;
+                }
+                size_t n = fread(buf + total, 1, 4096, file->handle);
+                total += n;
+                if (n < 4096) break;
+            }
+            buf[total] = '\0';
+            *outResult = OBJ_VAL(copyString(buf, (int)total));
+            free(buf);
+            return true;
+        }
 
-            char* buffer = ALLOCATE(char, size + 1);
-            size_t readCount = fread(buffer, sizeof(char), size, file->handle);
-            buffer[readCount] = '\0';
-            *outResult = OBJ_VAL(takeString(buffer, (int)readCount));
+        if (strcmp(methodName, "tell") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            long pos = ftell(file->handle);
+            *outResult = INT_VAL((int64_t)pos);
+            return true;
+        }
+
+        if (strcmp(methodName, "flush") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            fflush(file->handle);
+            *outResult = NONE_VAL;
+            return true;
+        }
+
+        if (strcmp(methodName, "readlines") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            char lineBuf[4096];
+            while (fgets(lineBuf, sizeof(lineBuf), file->handle) != NULL) {
+                size_t len = strlen(lineBuf);
+                if (len < sizeof(lineBuf) - 1 || lineBuf[len - 1] == '\n') {
+                    listAppend(list, OBJ_VAL(copyString(lineBuf, (int)len)));
+                } else {
+                    size_t cap = 8192;
+                    char* heapBuf = (char*)malloc(cap);
+                    if (heapBuf) {
+                        memcpy(heapBuf, lineBuf, len);
+                        while (len > 0 && heapBuf[len - 1] != '\n') {
+                            if (len + 4096 >= cap) {
+                                cap *= 2;
+                                char* nb = (char*)realloc(heapBuf, cap);
+                                if (!nb) break;
+                                heapBuf = nb;
+                            }
+                            if (fgets(heapBuf + len, (int)(cap - len), file->handle) == NULL) break;
+                            len += strlen(heapBuf + len);
+                        }
+                        listAppend(list, OBJ_VAL(copyString(heapBuf, (int)len)));
+                        free(heapBuf);
+                    }
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(list);
             return true;
         }
 
