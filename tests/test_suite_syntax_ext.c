@@ -560,7 +560,24 @@ void testSyntaxFundamentalsAndStdlibExtSuite(void) {
         "        self.entries: List[Dict[str, Any]] = [{'id': 101}]\n"
         "bag_inst = TypedBag()\n"
         "if bag_inst.entries[0]['id'] != 101:\n"
-        "    raise 'FAIL: TypedBag attribute annotation'\n";
+        "    raise 'FAIL: TypedBag attribute annotation'\n"
+        "\n"
+        "# 43. Byte string literals and int.to_bytes / bit_length / str encode & decode\n"
+        "b1 = b\"hello world\"\n"
+        "b2 = b'\\x41\\x42\\x43'\n"
+        "if b1 != 'hello world':\n"
+        "    raise 'FAIL: b1 byte literal'\n"
+        "if b2 != 'ABC':\n"
+        "    raise 'FAIL: b2 hex escapes'\n"
+        "num = 42\n"
+        "nb = num.to_bytes(4, 'little')\n"
+        "if len(nb) != 4:\n"
+        "    raise 'FAIL: num.to_bytes length'\n"
+        "if num.bit_length() != 6:\n"
+        "    raise 'FAIL: num.bit_length'\n"
+        "s_enc = 'test'.encode('utf-8')\n"
+        "if s_enc.decode('utf-8') != 'test':\n"
+        "    raise 'FAIL: encode/decode'\n";
 
     initVM();
     InterpretResult res = interpret(code);

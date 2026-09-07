@@ -369,6 +369,24 @@ static Token identifier(void) {
         return stringToken(quote, false);
     }
 
+    // Check if it's b"..." or b'...' (bytes literal)
+    if ((lexer.start[0] == 'b' || lexer.start[0] == 'B') && (peek() == '"' || peek() == '\'')) {
+        char quote = advance();
+        return stringToken(quote, false);
+    }
+
+    // Check if it's rb"..." or br"..." (raw bytes literal)
+    if ((lexer.start[0] == 'r' || lexer.start[0] == 'R') && (peek() == 'b' || peek() == 'B') && (peekNext() == '"' || peekNext() == '\'')) {
+        advance();
+        char quote = advance();
+        return stringToken(quote, false);
+    }
+    if ((lexer.start[0] == 'b' || lexer.start[0] == 'B') && (peek() == 'r' || peek() == 'R') && (peekNext() == '"' || peekNext() == '\'')) {
+        advance();
+        char quote = advance();
+        return stringToken(quote, false);
+    }
+
     while (isAlpha(peek()) || isDigit(peek())) advance();
     TokenType type = identifierType();
 

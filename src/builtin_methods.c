@@ -49,6 +49,57 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
         }
     }
 
+    if (IS_INT(receiver) || IS_FLOAT(receiver)) {
+        int64_t val = IS_INT(receiver) ? AS_INT(receiver) : (int64_t)AS_FLOAT(receiver);
+        if (strcmp(methodName, "to_bytes") == 0) {
+            if (argCount < 2) {
+                runtimeError("to_bytes() requires at least 2 arguments (length, byteorder).");
+                return false;
+            }
+            if (!IS_INT(args[0]) && !IS_FLOAT(args[0])) {
+                runtimeError("to_bytes() argument 1 (length) must be an integer.");
+                return false;
+            }
+            int length = (int)(IS_INT(args[0]) ? AS_INT(args[0]) : AS_FLOAT(args[0]));
+            if (length < 0 || length > 1024) {
+                runtimeError("to_bytes() length must be non-negative and <= 1024.");
+                return false;
+            }
+            if (!IS_STRING(args[1])) {
+                runtimeError("to_bytes() argument 2 (byteorder) must be 'little' or 'big'.");
+                return false;
+            }
+            const char* order = AS_STRING(args[1])->chars;
+            bool isLittle = (strcmp(order, "little") == 0);
+            if (!isLittle && strcmp(order, "big") != 0) {
+                runtimeError("to_bytes() byteorder must be 'little' or 'big'.");
+                return false;
+            }
+            char* buf = (char*)malloc(length > 0 ? (size_t)length : 1);
+            if (!buf) {
+                runtimeError("Out of memory in to_bytes().");
+                return false;
+            }
+            uint64_t uval = (uint64_t)val;
+            for (int i = 0; i < length; i++) {
+                int byteIdx = isLittle ? i : (length - 1 - i);
+                buf[byteIdx] = (char)((uval >> (i * 8)) & 0xFF);
+            }
+            *outResult = OBJ_VAL(takeString(buf, length));
+            return true;
+        }
+        if (strcmp(methodName, "bit_length") == 0) {
+            uint64_t u = (val < 0) ? (uint64_t)(-val) : (uint64_t)val;
+            int bits = 0;
+            while (u > 0) {
+                bits++;
+                u >>= 1;
+            }
+            *outResult = INT_VAL(bits);
+            return true;
+        }
+    }
+
     if (strcmp(methodName, "__enter__") == 0 || strcmp(methodName, "__aenter__") == 0) {
         *outResult = receiver;
         return true;

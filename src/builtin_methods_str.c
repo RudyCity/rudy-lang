@@ -35,6 +35,11 @@ bool callStringMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
+        if (strcmp(methodName, "encode") == 0 || strcmp(methodName, "decode") == 0) {
+            *outResult = receiver;
+            return true;
+        }
+
         if (strcmp(methodName, "split") == 0) {
             const char* delim = " ";
             int delimLen = 1;

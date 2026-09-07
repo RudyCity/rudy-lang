@@ -234,8 +234,21 @@ static bool parseDefaultLiteral(Value* outVal) {
     if (match(TOKEN_STRING)) {
         const char* raw = parser.previous.start;
         int rawLen = parser.previous.length;
-        bool isRaw = (raw[0] == 'r' || raw[0] == 'R');
-        int offset = isRaw ? 1 : 0;
+        bool isRaw = false;
+        int offset = 0;
+        if (rawLen >= 3 && ((raw[0] == 'r' || raw[0] == 'R') && (raw[1] == 'b' || raw[1] == 'B'))) {
+            isRaw = true;
+            offset = 2;
+        } else if (rawLen >= 3 && ((raw[0] == 'b' || raw[0] == 'B') && (raw[1] == 'r' || raw[1] == 'R'))) {
+            isRaw = true;
+            offset = 2;
+        } else if (rawLen >= 2 && (raw[0] == 'r' || raw[0] == 'R')) {
+            isRaw = true;
+            offset = 1;
+        } else if (rawLen >= 2 && (raw[0] == 'b' || raw[0] == 'B')) {
+            isRaw = false;
+            offset = 1;
+        }
         raw += offset;
         rawLen -= offset;
         int quoteLen = 1;
@@ -257,6 +270,23 @@ static bool parseDefaultLiteral(Value* outVal) {
                     case '\\': buffer[outLen++] = '\\'; break;
                     case '\'': buffer[outLen++] = '\''; break;
                     case '"': buffer[outLen++] = '"'; break;
+                    case '0': buffer[outLen++] = '\0'; break;
+                    case 'x': {
+                        if (i + 2 < contentLen) {
+                            char h1 = content[i + 1];
+                            char h2 = content[i + 2];
+                            int v1 = (h1 >= '0' && h1 <= '9') ? (h1 - '0') : ((h1 >= 'a' && h1 <= 'f') ? (h1 - 'a' + 10) : ((h1 >= 'A' && h1 <= 'F') ? (h1 - 'A' + 10) : -1));
+                            int v2 = (h2 >= '0' && h2 <= '9') ? (h2 - '0') : ((h2 >= 'a' && h2 <= 'f') ? (h2 - 'a' + 10) : ((h2 >= 'A' && h2 <= 'F') ? (h2 - 'A' + 10) : -1));
+                            if (v1 >= 0 && v2 >= 0) {
+                                buffer[outLen++] = (char)((v1 << 4) | v2);
+                                i += 2;
+                                break;
+                            }
+                        }
+                        buffer[outLen++] = '\\';
+                        buffer[outLen++] = 'x';
+                        break;
+                    }
                     default: buffer[outLen++] = content[i]; break;
                 }
             } else {
