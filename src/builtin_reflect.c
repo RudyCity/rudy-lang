@@ -72,7 +72,80 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         return tableGet(&mod->globals, name, outVal);
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
-        return dictGetByCString(dict, name->chars, outVal);
+        if (dictGetByCString(dict, name->chars, outVal)) {
+            return true;
+        }
+        static const char* dictMethods[] = {
+            "keys", "values", "items", "get", "pop", "update", "clear", "copy", "setdefault", NULL
+        };
+        for (int i = 0; dictMethods[i] != NULL; i++) {
+            if (strcmp(name->chars, dictMethods[i]) == 0) {
+                *outVal = NONE_VAL;
+                return true;
+            }
+        }
+        return false;
+    } else if (IS_TENSOR(receiver)) {
+        ObjTensor* t = AS_TENSOR(receiver);
+        if (strcmp(name->chars, "shape") == 0) {
+            ObjList* list = newList();
+            push(OBJ_VAL(list));
+            for (int i = 0; i < t->ndim; i++) listAppend(list, INT_VAL(t->shape[i]));
+            pop();
+            *outVal = OBJ_VAL(list);
+            return true;
+        }
+        if (strcmp(name->chars, "data") == 0) {
+            *outVal = receiver;
+            return true;
+        }
+        if (strcmp(name->chars, "grad") == 0) {
+            *outVal = (t->grad != NULL) ? OBJ_VAL(t->grad) : NONE_VAL;
+            return true;
+        }
+        if (strcmp(name->chars, "ndim") == 0) {
+            *outVal = INT_VAL(t->ndim);
+            return true;
+        }
+        static const char* tensorMethods[] = {
+            "tolist", "item", "backward", "matmul", "transpose", "T", "sum", "mean",
+            "max", "min", "relu", "sigmoid", "tanh", "gelu", "silu", "softmax",
+            "to_gpu", "to_cpu", "cpu", "cuda", "is_gpu", "is_cuda", "clone",
+            "zero_grad", "detach", "requires_grad", "forward", NULL
+        };
+        for (int i = 0; tensorMethods[i] != NULL; i++) {
+            if (strcmp(name->chars, tensorMethods[i]) == 0) {
+                *outVal = NONE_VAL;
+                return true;
+            }
+        }
+        return false;
+    } else if (IS_LIST(receiver)) {
+        static const char* listMethods[] = {
+            "append", "clear", "copy", "count", "extend",
+            "index", "insert", "pop", "remove", "reverse", "sort", NULL
+        };
+        for (int i = 0; listMethods[i] != NULL; i++) {
+            if (strcmp(name->chars, listMethods[i]) == 0) {
+                *outVal = NONE_VAL;
+                return true;
+            }
+        }
+        return false;
+    } else if (IS_STRING(receiver)) {
+        static const char* strMethods[] = {
+            "capitalize", "endswith", "find", "format", "isalnum", "isalpha",
+            "isdigit", "islower", "isspace", "isupper", "join", "lower",
+            "replace", "split", "startswith", "strip", "title", "upper",
+            "encode", "decode", NULL
+        };
+        for (int i = 0; strMethods[i] != NULL; i++) {
+            if (strcmp(name->chars, strMethods[i]) == 0) {
+                *outVal = NONE_VAL;
+                return true;
+            }
+        }
+        return false;
     } else if (IS_RECORD(receiver)) {
         ObjRecord* rec = AS_RECORD(receiver);
         for (int i = 0; i < rec->def->fieldCount; i++) {
