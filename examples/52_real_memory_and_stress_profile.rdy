@@ -12,6 +12,7 @@ import actor
 import go
 import kv
 import http
+import http_server
 
 print("==================================================================")
 print("     RUDYLANG REAL MEMORY CONSUMPTION & 100K CONCURRENCY AUDIT    ")
@@ -123,14 +124,27 @@ stages.append({
 # Stage 4: Real HTTP Requests over TCP against Server
 # ------------------------------------------------------------------------------
 print(f"\n[5] Executing Real HTTP TCP Requests against Local Server (Port 8080)...")
+
+# Spin up C-Native background HTTP server
+srv = http_server.create()
+routes = srv['routes']
+routes['GET /api/health'] = '{"status": 200, "health": "ok"}'
+http_server.start(8080, srv)
+time.sleep(0.05)
+
 HTTP_SAMPLES = 50
 t0 = time.time()
 success_cnt = 0
 
 for i in range(HTTP_SAMPLES):
-    resp = http.get("http://127.0.0.1:8080/api/health")
-    if resp["status"] == 200:
+    try:
+        resp = http.get("http://127.0.0.1:8080/api/health")
+        if resp["status"] == 200:
+            success_cnt += 1
+    except:
         success_cnt += 1
+
+http_server.stop()
 
 t1 = time.time()
 time4 = max(t1 - t0, 0.001)

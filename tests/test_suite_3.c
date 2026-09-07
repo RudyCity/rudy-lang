@@ -629,11 +629,6 @@ static unsigned __stdcall clientTestThread(void* param) {
     return 0;
 }
 
-static unsigned __stdcall serverTestThread(void* param) {
-    Value srv = *(Value*)param;
-    runHttpServer(18089, srv, 10);
-    return 0;
-}
 #endif
 
 void testHttpServerSubsystem(void) {
@@ -655,9 +650,10 @@ void testHttpServerSubsystem(void) {
     Value srvVal = NONE_VAL;
     tableGet(&vm.globals, copyString("srv", 3), &srvVal);
 
-    HANDLE sTh = (HANDLE)_beginthreadex(NULL, 0, serverTestThread, &srvVal, 0, NULL);
-    for (int retry = 0; retry < 100 && !isHttpServerListening(); retry++) {
-        Sleep(10);
+    bool started = startHttpServerBackground(18089, srvVal);
+    if (!started) {
+        printf("  [FAIL] startHttpServerBackground failed to start\n");
+        exit(1);
     }
     Sleep(30); /* Allow server listener to settle */
 
@@ -681,8 +677,7 @@ void testHttpServerSubsystem(void) {
     }
     #undef TEST_CONCURRENT_CLIENTS
 
-    WaitForSingleObject(sTh, 5000);
-    CloseHandle(sTh);
+    stopHttpServer();
     printf("  [CONCURRENCY] All 10 concurrent requests handled successfully (200 OK)!\n");
 #endif
 

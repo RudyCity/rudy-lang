@@ -6,6 +6,7 @@
 #include "rudy/llama_engine.h"
 #include "rudy/table.h"
 #include "rudy/vm.h"
+#include "rudy/http_server.h"
 
 #define GC_HEAP_GROW_FACTOR 2
 
@@ -386,6 +387,10 @@ static void markRoots(void) {
         }
     }
     markCompilerRoots();
+    Value httpRouter = getHttpServerRouter();
+    if (!IS_NONE(httpRouter)) {
+        markValue(httpRouter);
+    }
 
     /* C-1: Re-mark containers in the remembered set so their young
      * references are traced. Trace from each by marking it; blackenObject

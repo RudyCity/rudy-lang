@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.133.0
+## 🚀 Key Features of Rudy v7.134.0
 
 ### 0. Hardware FMA Vectorization, Tensor Slicing & Extended PyTorch Math (v7.132.0)
 Rudy v7.132.0 delivers 256-bit AVX2 Fused Multiply-Add vectorization, PyTorch tensor slicing/chunking, and extended neural primitives:

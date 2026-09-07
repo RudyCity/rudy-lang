@@ -52,6 +52,9 @@ Value createHttpServer(void);
 int runHttpServer(int port, Value routerDict, int maxRequests);
 int runHttpsServer(int port, Value routerDict, const char* certFile, const char* keyFile, int maxRequests);
 bool isHttpServerListening(void);
+bool startHttpServerBackground(int port, Value routerDict);
+void stopHttpServer(void);
+Value getHttpServerRouter(void);
 Value createSslModule(void);
 
 // Response and JSON utility helpers

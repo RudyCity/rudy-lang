@@ -525,6 +525,24 @@ static Value httpServerRunNative(int argCount, Value* args) {
     return INT_VAL(rc);
 }
 
+static Value httpServerStartNative(int argCount, Value* args) {
+    int port = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 8080;
+    Value router = (argCount >= 2) ? args[1] : NONE_VAL;
+    bool ok = startHttpServerBackground(port, router);
+    return BOOL_VAL(ok);
+}
+
+static Value httpServerStopNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    stopHttpServer();
+    return BOOL_VAL(true);
+}
+
+static Value httpServerIsRunningNative(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return BOOL_VAL(isHttpServerListening());
+}
+
 // 27. protobuf module
 static Value protobufEncodeNative(int argCount, Value* args) {
     if (argCount < 1) return OBJ_VAL(copyString("", 0));
@@ -858,6 +876,9 @@ void registerBuiltinBridges(void) {
     ObjModule* httpMod = getOrCreateModule("http_server");
     REG_NAT(httpMod, "create", httpServerCreateNative, 0);
     REG_NAT(httpMod, "run", httpServerRunNative, -1);
+    REG_NAT(httpMod, "start", httpServerStartNative, -1);
+    REG_NAT(httpMod, "stop", httpServerStopNative, 0);
+    REG_NAT(httpMod, "is_running", httpServerIsRunningNative, 0);
 
     ObjModule* protoMod = getOrCreateModule("protobuf");
     REG_NAT(protoMod, "encode", protobufEncodeNative, 1);

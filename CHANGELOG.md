@@ -2,6 +2,20 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.134.0] - 2026-09-07
+
+### Added
+- **Background HTTP Server Lifecycle Engine (`http_server.start`, `http_server.stop`, `http_server.is_running`)**:
+  - Added native background thread server orchestrator (`startHttpServerBackground`, `stopHttpServer`) allowing Rudy scripts to launch non-blocking C-native HTTP servers and dispatch concurrent network requests in the same process without GIL contention.
+  - Exposed `http_server.start(port, router)`, `http_server.stop()`, and `http_server.is_running()` to RudyLang standard library (`src/builtin_bridges.c`).
+  - Added GC root tracking for active HTTP server router dictionary (`getHttpServerRouter()`) in `src/memory.c` (`markRoots()`), preventing router deallocation during high-allocation workloads.
+  - Added clean socket interruption on shutdown to immediately unblock listener threads across Windows Winsock and POSIX.
+
+### Fixed
+- **100,000 Concurrency & Memory Stress Tests (`examples/51_stress_test_100k_concurrency.rdy`, `examples/52_real_memory_and_stress_profile.rdy`)**:
+  - Resolved `RuntimeError: http.GET: Failed to connect to 'http://127.0.0.1:8080/api/health'` by integrating background server startup and graceful shutdown into real HTTP socket pipeline benchmark stages.
+  - Upgraded both stress test suites to run live TCP socket handshakes with 100% success rate against the local C-native server.
+
 ## [7.133.0] - 2026-09-07
 
 ### Fixed

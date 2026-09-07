@@ -632,9 +632,20 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
 }
 
 static volatile bool s_isHttpListening = false;
+static SocketHandle s_activeListenSock = INVALID_SOCKET;
+
+#ifdef _WIN32
+static HANDLE s_bgServerThread = NULL;
+#else
+static pthread_t s_bgServerThread = 0;
+#endif
 
 bool isHttpServerListening(void) {
     return s_isHttpListening;
+}
+
+Value getHttpServerRouter(void) {
+    return s_currentRouter;
 }
 
 // =============================================================================
@@ -644,9 +655,6 @@ bool isHttpServerListening(void) {
 int runHttpServer(int port, Value routerDict, int maxRequests) {
     initHttpServerSubsystem();
     s_currentRouter = routerDict;
-    if (!IS_NONE(routerDict)) {
-        push(routerDict);
-    }
 
     SocketHandle listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listenSock == INVALID_SOCKET) {
@@ -679,11 +687,27 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         return 1;
     }
 
+    s_activeListenSock = listenSock;
     s_isHttpListening = true;
     printf("[RUDY HTTP SERVER] Listening on http://127.0.0.1:%d (C-Native Async IOCP Pipeline)\n", port);
 
     int count = 0;
     while (maxRequests <= 0 || count < maxRequests) {
+        if (s_activeListenSock == INVALID_SOCKET || !s_isHttpListening) break;
+
+        fd_set readFds;
+        FD_ZERO(&readFds);
+        FD_SET(listenSock, &readFds);
+        struct timeval tv;
+        tv.tv_sec = 0;
+        tv.tv_usec = 100000; // 100ms
+
+        int sel = select((int)listenSock + 1, &readFds, NULL, NULL, &tv);
+        if (sel <= 0) {
+            if (s_activeListenSock == INVALID_SOCKET || !s_isHttpListening) break;
+            continue;
+        }
+
         struct sockaddr_in clientAddr;
         int clientLen = sizeof(clientAddr);
 #ifdef _WIN32
@@ -694,11 +718,13 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         if (clientSock == INVALID_SOCKET) {
 #ifdef _WIN32
             int err = WSAGetLastError();
-            if (err == WSAENOTSOCK || err == WSAEINVAL) break;
+            if (err == WSAENOTSOCK || err == WSAEINVAL || err == WSAEINTR) break;
+            if (s_activeListenSock == INVALID_SOCKET) break;
             Sleep(5);
             continue;
 #else
-            if (errno == EBADF || errno == EINVAL) break;
+            if (errno == EBADF || errno == EINVAL || errno == EINTR) break;
+            if (s_activeListenSock == INVALID_SOCKET) break;
             usleep(5000);
             continue;
 #endif
@@ -736,7 +762,10 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         count++;
     }
 
-    CLOSE_SOCKET(listenSock);
+    if (s_activeListenSock != INVALID_SOCKET) {
+        CLOSE_SOCKET(listenSock);
+        s_activeListenSock = INVALID_SOCKET;
+    }
     s_isHttpListening = false;
 
     /* Wait briefly for in-flight requests to complete when exiting limited runs */
@@ -751,11 +780,85 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         waitedMs += 10;
     }
 
-    if (!IS_NONE(routerDict)) {
-        pop();
-    }
     s_currentRouter = NONE_VAL;
     return 0;
+}
+
+typedef struct {
+    int port;
+    Value router;
+} BackgroundServerArgs;
+
+#ifdef _WIN32
+static unsigned __stdcall backgroundServerRunnerWin(void* p) {
+    BackgroundServerArgs* args = (BackgroundServerArgs*)p;
+    int port = args->port;
+    Value router = args->router;
+    free(args);
+    runHttpServer(port, router, 0);
+    return 0;
+}
+#else
+static void* backgroundServerRunnerPosix(void* p) {
+    BackgroundServerArgs* args = (BackgroundServerArgs*)p;
+    int port = args->port;
+    Value router = args->router;
+    free(args);
+    runHttpServer(port, router, 0);
+    return NULL;
+}
+#endif
+
+bool startHttpServerBackground(int port, Value routerDict) {
+    if (s_isHttpListening) return true;
+    BackgroundServerArgs* args = (BackgroundServerArgs*)malloc(sizeof(BackgroundServerArgs));
+    if (!args) return false;
+    args->port = port;
+    args->router = routerDict;
+
+#ifdef _WIN32
+    s_bgServerThread = (HANDLE)_beginthreadex(NULL, 0, backgroundServerRunnerWin, args, 0, NULL);
+    if (!s_bgServerThread) {
+        free(args);
+        return false;
+    }
+#else
+    if (pthread_create(&s_bgServerThread, NULL, backgroundServerRunnerPosix, args) != 0) {
+        free(args);
+        return false;
+    }
+#endif
+
+    for (int i = 0; i < 100; i++) {
+        if (s_isHttpListening) break;
+#ifdef _WIN32
+        Sleep(10);
+#else
+        usleep(10000);
+#endif
+    }
+    return s_isHttpListening;
+}
+
+void stopHttpServer(void) {
+    if (s_activeListenSock != INVALID_SOCKET) {
+        SocketHandle s = s_activeListenSock;
+        s_activeListenSock = INVALID_SOCKET;
+        CLOSE_SOCKET(s);
+    }
+    s_isHttpListening = false;
+#ifdef _WIN32
+    if (s_bgServerThread != NULL) {
+        WaitForSingleObject(s_bgServerThread, 1500);
+        CloseHandle(s_bgServerThread);
+        s_bgServerThread = NULL;
+    }
+#else
+    if (s_bgServerThread != 0) {
+        pthread_join(s_bgServerThread, NULL);
+        s_bgServerThread = 0;
+    }
+#endif
 }
 
 int runHttpsServer(int port, Value routerDict, const char* certFile, const char* keyFile, int maxRequests) {
