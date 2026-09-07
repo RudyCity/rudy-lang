@@ -10,7 +10,12 @@
 #include <string.h>
 
 Obj* allocateObject(size_t size, ObjType type) {
-    Obj* object = (Obj*)reallocate(NULL, 0, size);
+    Obj* object = popObjFromFreelist(type);
+    if (object == NULL) {
+        object = (Obj*)reallocate(NULL, 0, size);
+    } else {
+        memset(object, 0, size);
+    }
     object->type = type;
     object->isMarked = false;
     object->generation = 0; // Gen 0 (Nursery)

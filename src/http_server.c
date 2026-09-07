@@ -1,4 +1,6 @@
 #include "rudy/http_server.h"
+#include "rudy/http_thread_pool.h"
+#include "rudy/http_poller.h"
 #include "rudy/builtin.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
@@ -42,10 +44,13 @@ static uint64_t totalRequestsCount = 0;
 static bool parseHttpRequest(const char* raw, HttpRequest* req);
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req);
 
-/* Per-request worker structure passed to detached thread */
-typedef struct {
-    SocketHandle sock;
-} ClientWorker;
+
+
+#ifdef _WIN32
+static __declspec(thread) bool s_threadKeepAlive = false;
+#else
+static __thread bool s_threadKeepAlive = false;
+#endif
 
 static volatile LONG s_activeWorkers = 0;
 
@@ -77,10 +82,7 @@ typedef struct {
 static StaticCacheItem s_fileCache[STATIC_CACHE_CAP];
 static int s_fileCacheCount = 0;
 
-static void handleClientWorker(ClientWorker* w) {
-    SocketHandle clientSock = w->sock;
-    free(w);
-
+static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) {
 #ifdef _WIN32
     InterlockedIncrement(&s_activeWorkers);
 #else
@@ -100,87 +102,97 @@ static void handleClientWorker(ClientWorker* w) {
     setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof(tv));
 #endif
 
-    int initialCap = 16384;
-    int maxCap = 262144;
-    char* buf = (char*)malloc(initialCap);
-    if (!buf) {
-        CLOSE_SOCKET(clientSock);
-#ifdef _WIN32
-        InterlockedDecrement(&s_activeWorkers);
-#else
-        __atomic_fetch_sub(&s_activeWorkers, 1, __ATOMIC_RELAXED);
-#endif
-        return;
-    }
+    char* buf = ctx->rxBuf;
+    int maxCap = (int)ctx->rxCap;
+    HttpRequest* req = &ctx->req;
 
-    int bytesRead = 0;
-    const char* bodyStart = NULL;
-    int headerLen = 0;
+    bool keepAlive = true;
+    int reqCount = 0;
 
-    // Read until headers boundary (\r\n\r\n or \n\n) is received
-    while (bytesRead < initialCap - 1) {
-        int n = recv(clientSock, buf + bytesRead, initialCap - 1 - bytesRead, 0);
-        if (n <= 0) break;
-        bytesRead += n;
-        buf[bytesRead] = '\0';
+    while (keepAlive && reqCount < 100) {
+        int bytesRead = 0;
+        const char* bodyStart = NULL;
+        int headerLen = 0;
 
-        bodyStart = strstr(buf, "\r\n\r\n");
-        if (bodyStart) {
-            headerLen = (int)(bodyStart + 4 - buf);
-            break;
-        }
-        bodyStart = strstr(buf, "\n\n");
-        if (bodyStart) {
-            headerLen = (int)(bodyStart + 2 - buf);
-            break;
-        }
-    }
+        // Read until headers boundary (\r\n\r\n or \n\n) is received
+        while (bytesRead < maxCap - 1) {
+            int n = recv(clientSock, buf + bytesRead, maxCap - 1 - bytesRead, 0);
+            if (n <= 0) break;
+            bytesRead += n;
+            buf[bytesRead] = '\0';
 
-    if (bytesRead <= 0) {
-        free(buf);
-        CLOSE_SOCKET(clientSock);
-#ifdef _WIN32
-        InterlockedDecrement(&s_activeWorkers);
-#else
-        __atomic_fetch_sub(&s_activeWorkers, 1, __ATOMIC_RELAXED);
-#endif
-        return;
-    }
-
-    // Re-read remaining body if Content-Length indicates more payload
-    const char* clHeader = strstr(buf, "Content-Length:");
-    if (!clHeader) clHeader = strstr(buf, "content-length:");
-    if (clHeader && headerLen > 0) {
-        int expectedLen = atoi(clHeader + 15);
-        if (expectedLen > 0) {
-            int needed = headerLen + expectedLen + 1;
-            if (needed > maxCap) needed = maxCap;
-            if (needed > initialCap) {
-                char* grown = (char*)realloc(buf, needed);
-                if (grown) buf = grown;
-                else needed = initialCap;
+            bodyStart = strstr(buf, "\r\n\r\n");
+            if (bodyStart) {
+                headerLen = (int)(bodyStart + 4 - buf);
+                break;
             }
-            int currentBodyLen = bytesRead - headerLen;
-            while (currentBodyLen < expectedLen && bytesRead < needed - 1) {
-                int toRead = (needed - 1) - bytesRead;
-                if (toRead <= 0) break;
-                int more = recv(clientSock, buf + bytesRead, toRead, 0);
-                if (more <= 0) break;
-                bytesRead += more;
-                buf[bytesRead] = '\0';
-                currentBodyLen += more;
+            bodyStart = strstr(buf, "\n\n");
+            if (bodyStart) {
+                headerLen = (int)(bodyStart + 2 - buf);
+                break;
             }
         }
-    }
 
-    HttpRequest* req = (HttpRequest*)malloc(sizeof(HttpRequest));
-    if (req) {
-        parseHttpRequest(buf, req);
-        /* Process client request; dynamic handlers synchronize VM internally */
-        processClientRequest(clientSock, req);
-        free(req);
+        if (bytesRead <= 0) break;
+
+        // Re-read remaining body if Content-Length indicates more payload
+        const char* clHeader = strstr(buf, "Content-Length:");
+        if (!clHeader) clHeader = strstr(buf, "content-length:");
+        if (clHeader && headerLen > 0) {
+            int expectedLen = atoi(clHeader + 15);
+            if (expectedLen > 0) {
+                int needed = headerLen + expectedLen + 1;
+                if (needed > maxCap) needed = maxCap;
+                int currentBodyLen = bytesRead - headerLen;
+                while (currentBodyLen < expectedLen && bytesRead < needed - 1) {
+                    int toRead = (needed - 1) - bytesRead;
+                    if (toRead <= 0) break;
+                    int more = recv(clientSock, buf + bytesRead, toRead, 0);
+                    if (more <= 0) break;
+                    bytesRead += more;
+                    buf[bytesRead] = '\0';
+                    currentBodyLen += more;
+                }
+            }
+        }
+
+        // Check Connection header for keep-alive
+        const char* connHeader = strstr(buf, "Connection:");
+        if (!connHeader) connHeader = strstr(buf, "connection:");
+        if (connHeader) {
+            if (strstr(connHeader, "close") || strstr(connHeader, "Close")) {
+                keepAlive = false;
+            } else if (strstr(connHeader, "keep-alive") || strstr(connHeader, "Keep-Alive")) {
+                keepAlive = true;
+            }
+        } else {
+            if (strstr(buf, "HTTP/1.0")) keepAlive = false;
+        }
+
+        if (parseHttpRequest(buf, req)) {
+            req->clientSocket = clientSock;
+            req->keepAlive = keepAlive;
+            s_threadKeepAlive = keepAlive;
+            /* Process client request; dynamic handlers synchronize VM internally */
+            processClientRequest(clientSock, req);
+        } else {
+            break;
+        }
+
+        reqCount++;
+        if (!keepAlive) break;
+
+        // Set idle timeout for next keep-alive request (3 seconds)
+#ifdef _WIN32
+        DWORD idleTimeout = 3000;
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&idleTimeout, sizeof(idleTimeout));
+#else
+        struct timeval idleTv;
+        idleTv.tv_sec = 3;
+        idleTv.tv_usec = 0;
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&idleTv, sizeof(idleTv));
+#endif
     }
-    free(buf);
 
 #ifdef _WIN32
     shutdown(clientSock, SD_SEND);
@@ -196,17 +208,18 @@ static void handleClientWorker(ClientWorker* w) {
 #endif
 }
 
-#ifdef _WIN32
-static unsigned __stdcall clientThreadWin(void* arg) {
-    handleClientWorker((ClientWorker*)arg);
-    return 0;
+static void handleClientFallback(SocketHandle clientSock) {
+    HttpWorkerContext fallbackCtx;
+    memset(&fallbackCtx, 0, sizeof(fallbackCtx));
+    fallbackCtx.rxCap = 32768;
+    fallbackCtx.rxBuf = (char*)malloc(fallbackCtx.rxCap);
+    if (!fallbackCtx.rxBuf) {
+        CLOSE_SOCKET(clientSock);
+        return;
+    }
+    handleClientPooled(clientSock, &fallbackCtx);
+    free(fallbackCtx.rxBuf);
 }
-#else
-static void* clientThreadPosix(void* arg) {
-    handleClientWorker((ClientWorker*)arg);
-    return NULL;
-}
-#endif
 
 // =============================================================================
 // Subsystem Lifecycle & Router State
@@ -250,35 +263,41 @@ void freeHttpServerSubsystem(void) {
 // =============================================================================
 
 static bool parseHttpRequest(const char* raw, HttpRequest* req) {
-    memset(req, 0, sizeof(HttpRequest));
     if (!raw || raw[0] == '\0') return false;
+    req->clientSocket = INVALID_SOCKET;
+    req->bodyLength = 0;
 
     // 1. Parse Method
     const char* p = raw;
-    const char* space1 = strchr(p, ' ');
+    const char* space1 = (const char*)memchr(p, ' ', 16);
     if (!space1) return false;
-    int methodLen = (int)(space1 - p);
-    if (methodLen >= (int)sizeof(req->method)) methodLen = sizeof(req->method) - 1;
-    strncpy(req->method, p, methodLen);
+    size_t methodLen = (size_t)(space1 - p);
+    if (methodLen >= sizeof(req->method)) methodLen = sizeof(req->method) - 1;
+    memcpy(req->method, p, methodLen);
     req->method[methodLen] = '\0';
 
     // 2. Parse Path & Query String
     p = space1 + 1;
-    const char* space2 = strchr(p, ' ');
+    const char* space2 = (const char*)memchr(p, ' ', 1024);
     if (!space2) return false;
-    int urlLen = (int)(space2 - p);
-    char fullUrl[1024];
-    if (urlLen >= (int)sizeof(fullUrl)) urlLen = sizeof(fullUrl) - 1;
-    strncpy(fullUrl, p, urlLen);
-    fullUrl[urlLen] = '\0';
+    size_t urlLen = (size_t)(space2 - p);
 
-    char* qmark = strchr(fullUrl, '?');
+    const char* qmark = (const char*)memchr(p, '?', urlLen);
     if (qmark) {
-        *qmark = '\0';
-        strncpy(req->path, fullUrl, sizeof(req->path) - 1);
-        strncpy(req->queryString, qmark + 1, sizeof(req->queryString) - 1);
+        size_t pathLen = (size_t)(qmark - p);
+        if (pathLen >= sizeof(req->path)) pathLen = sizeof(req->path) - 1;
+        memcpy(req->path, p, pathLen);
+        req->path[pathLen] = '\0';
+
+        size_t queryLen = (size_t)(space2 - (qmark + 1));
+        if (queryLen >= sizeof(req->queryString)) queryLen = sizeof(req->queryString) - 1;
+        memcpy(req->queryString, qmark + 1, queryLen);
+        req->queryString[queryLen] = '\0';
     } else {
-        strncpy(req->path, fullUrl, sizeof(req->path) - 1);
+        size_t pathLen = urlLen;
+        if (pathLen >= sizeof(req->path)) pathLen = sizeof(req->path) - 1;
+        memcpy(req->path, p, pathLen);
+        req->path[pathLen] = '\0';
         req->queryString[0] = '\0';
     }
 
@@ -286,15 +305,20 @@ static bool parseHttpRequest(const char* raw, HttpRequest* req) {
     const char* bodyStart = strstr(raw, "\r\n\r\n");
     if (bodyStart) {
         bodyStart += 4;
-        strncpy(req->body, bodyStart, sizeof(req->body) - 1);
-        req->bodyLength = (int)strlen(req->body);
     } else {
         bodyStart = strstr(raw, "\n\n");
-        if (bodyStart) {
-            bodyStart += 2;
-            strncpy(req->body, bodyStart, sizeof(req->body) - 1);
-            req->bodyLength = (int)strlen(req->body);
-        }
+        if (bodyStart) bodyStart += 2;
+    }
+
+    if (bodyStart) {
+        size_t bLen = strlen(bodyStart);
+        if (bLen >= sizeof(req->body)) bLen = sizeof(req->body) - 1;
+        memcpy(req->body, bodyStart, bLen);
+        req->body[bLen] = '\0';
+        req->bodyLength = (int)bLen;
+    } else {
+        req->body[0] = '\0';
+        req->bodyLength = 0;
     }
 
     return true;
@@ -371,10 +395,12 @@ static int sendAll(SocketHandle sock, const char* buf, int len) {
     return totalSent;
 }
 
+
+
 void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body) {
     size_t bodyLen = body ? strlen(body) : 0;
-    char headerBuf[2048];
-    snprintf(headerBuf, sizeof(headerBuf),
+    char headerBuf[4096];
+    int headerLen = snprintf(headerBuf, sizeof(headerBuf),
         "HTTP/1.1 %d %s\r\n"
         "Content-Type: %s\r\n"
         "Content-Length: %zu\r\n"
@@ -383,12 +409,19 @@ void sendHttpResponse(SocketHandle clientSock, int status, const char* statusTex
         "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
         "Access-Control-Max-Age: 86400\r\n"
         "Server: RudyLang-Universal/%s\r\n"
-        "Connection: close\r\n\r\n",
-        status, statusText, contentType, bodyLen, RUDY_VERSION);
+        "%s",
+        status, statusText, contentType, bodyLen, RUDY_VERSION,
+        s_threadKeepAlive ? "Connection: keep-alive\r\nKeep-Alive: timeout=5, max=100\r\n\r\n" : "Connection: close\r\n\r\n");
 
-    sendAll(clientSock, headerBuf, (int)strlen(headerBuf));
-    if (bodyLen > 0) {
-        sendAll(clientSock, body, (int)bodyLen);
+    if (bodyLen > 0 && (size_t)headerLen + bodyLen < sizeof(headerBuf)) {
+        memcpy(headerBuf + headerLen, body, bodyLen);
+        headerLen += (int)bodyLen;
+        sendAll(clientSock, headerBuf, headerLen);
+    } else {
+        sendAll(clientSock, headerBuf, headerLen);
+        if (bodyLen > 0) {
+            sendAll(clientSock, body, (int)bodyLen);
+        }
     }
 }
 
@@ -689,7 +722,9 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
 
     s_activeListenSock = listenSock;
     s_isHttpListening = true;
-    printf("[RUDY HTTP SERVER] Listening on http://127.0.0.1:%d (C-Native Async IOCP Pipeline)\n", port);
+    printf("[RUDY HTTP SERVER] Listening on http://127.0.0.1:%d (Worker Thread Pool & Zero-Malloc Reusable Contexts)\n", port);
+
+    HttpThreadPool* pool = createHttpThreadPool(0, 4096, handleClientPooled, NULL);
 
     int count = 0;
     while (maxRequests <= 0 || count < maxRequests) {
@@ -733,33 +768,17 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         int noDelay = 1;
         setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY, (const char*)&noDelay, sizeof(noDelay));
 
-        /* Immediately package worker context and spawn detached thread */
-        ClientWorker* w = (ClientWorker*)malloc(sizeof(ClientWorker));
-        if (!w) {
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-        w->sock = clientSock;
-
-#ifdef _WIN32
-        uintptr_t th = _beginthreadex(NULL, 262144, clientThreadWin, w, 0, NULL);
-        if (th) {
-            CloseHandle((HANDLE)th);
+        /* Fast zero-malloc dispatch via worker thread pool */
+        if (pool && httpThreadPoolEnqueue(pool, clientSock)) {
+            /* queued into worker pool with zero thread spawn syscall */
         } else {
-            handleClientWorker(w); /* fallback: run inline if thread creation fails */
+            handleClientFallback(clientSock);
         }
-#else
-        pthread_t tid;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        pthread_attr_setstacksize(&attr, 262144);
-        if (pthread_create(&tid, &attr, clientThreadPosix, w) != 0) {
-            handleClientWorker(w); /* fallback */
-        }
-        pthread_attr_destroy(&attr);
-#endif
         count++;
+    }
+
+    if (pool) {
+        destroyHttpThreadPool(pool);
     }
 
     if (s_activeListenSock != INVALID_SOCKET) {

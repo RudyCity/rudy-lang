@@ -24,7 +24,7 @@ InterpretResult run(void) {
     for (;;) {
     loop_start: ;
         uint8_t instruction = READ_BYTE();
-        if (vm.isProfiling) {
+        if (UNLIKELY(vm.isProfiling)) {
             vm.opcodeCounts[instruction]++;
         }
         switch (instruction) {
@@ -245,26 +245,42 @@ InterpretResult run(void) {
                 break;
             }
             case OP_BIT_AND: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer & b.as.integer); vm.stackTop--; break; }
                 if (!vmExecuteBitAnd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_BIT_OR: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer | b.as.integer); vm.stackTop--; break; }
                 if (!vmExecuteBitOr()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_BIT_XOR: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer ^ b.as.integer); vm.stackTop--; break; }
                 if (!vmExecuteBitXor()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_BIT_NOT: {
+                Value a = vm.stackTop[-1];
+                if (IS_INT(a)) { vm.stackTop[-1] = INT_VAL(~a.as.integer); break; }
                 if (!vmExecuteBitNot()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SHIFT_LEFT: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b) && b.as.integer >= 0 && b.as.integer < 64) {
+                    vm.stackTop[-2] = INT_VAL(a.as.integer << b.as.integer); vm.stackTop--; break;
+                }
                 if (!vmExecuteShiftLeft()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SHIFT_RIGHT: {
+                Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INT(a) && IS_INT(b) && b.as.integer >= 0 && b.as.integer < 64) {
+                    vm.stackTop[-2] = INT_VAL(a.as.integer >> b.as.integer); vm.stackTop--; break;
+                }
                 if (!vmExecuteShiftRight()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }

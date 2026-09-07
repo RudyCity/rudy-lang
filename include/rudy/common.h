@@ -10,13 +10,21 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "7.134.0"
+#define RUDY_VERSION "7.135.0"
 #define RUDY_NAME    "Rudy"
 
 #define UINT8_COUNT (UINT8_MAX + 1)
 #define FRAMES_MAX 1024
 #define STACK_MAX (FRAMES_MAX * UINT8_COUNT)
 #define TRY_HANDLERS_MAX 64
+
+#if defined(__GNUC__) || defined(__clang__)
+#  define LIKELY(x)   __builtin_expect(!!(x), 1)
+#  define UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#  define LIKELY(x)   (x)
+#  define UNLIKELY(x) (x)
+#endif
 
 // ---------------------------------------------------------------------------
 // Portability shims — unify MSVC vs GCC/Clang APIs (fixes I2, I4)

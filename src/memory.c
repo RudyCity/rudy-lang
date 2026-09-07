@@ -46,6 +46,62 @@ void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
     return result;
 }
 
+#define FREELIST_CAP 512
+typedef struct {
+    Obj* items[FREELIST_CAP];
+    int count;
+} ObjFreelist;
+
+static ObjFreelist s_freelistList = { {0}, 0 };
+static ObjFreelist s_freelistDict = { {0}, 0 };
+static ObjFreelist s_freelistUpvalue = { {0}, 0 };
+
+Obj* popObjFromFreelist(ObjType type) {
+    if (type == OBJ_LIST && s_freelistList.count > 0) {
+        return s_freelistList.items[--s_freelistList.count];
+    }
+    if (type == OBJ_DICT && s_freelistDict.count > 0) {
+        return s_freelistDict.items[--s_freelistDict.count];
+    }
+    if (type == OBJ_UPVALUE && s_freelistUpvalue.count > 0) {
+        return s_freelistUpvalue.items[--s_freelistUpvalue.count];
+    }
+    return NULL;
+}
+
+bool pushObjToFreelist(Obj* object) {
+    if (object->type == OBJ_LIST && s_freelistList.count < FREELIST_CAP) {
+        s_freelistList.items[s_freelistList.count++] = object;
+        return true;
+    }
+    if (object->type == OBJ_DICT && s_freelistDict.count < FREELIST_CAP) {
+        s_freelistDict.items[s_freelistDict.count++] = object;
+        return true;
+    }
+    if (object->type == OBJ_UPVALUE && s_freelistUpvalue.count < FREELIST_CAP) {
+        s_freelistUpvalue.items[s_freelistUpvalue.count++] = object;
+        return true;
+    }
+    return false;
+}
+
+void clearObjFreelist(void) {
+    for (int i = 0; i < s_freelistList.count; i++) {
+        FREE(ObjList, s_freelistList.items[i]);
+    }
+    s_freelistList.count = 0;
+
+    for (int i = 0; i < s_freelistDict.count; i++) {
+        FREE(ObjDict, s_freelistDict.items[i]);
+    }
+    s_freelistDict.count = 0;
+
+    for (int i = 0; i < s_freelistUpvalue.count; i++) {
+        FREE(ObjUpvalue, s_freelistUpvalue.items[i]);
+    }
+    s_freelistUpvalue.count = 0;
+}
+
 void markObject(Obj* object) {
     if (object == NULL) return;
     if (object->isMarked) return;
@@ -425,6 +481,7 @@ static void freeObject(Obj* object) {
             break;
         }
         case OBJ_UPVALUE:
+            if (pushObjToFreelist(object)) break;
             FREE(ObjUpvalue, object);
             break;
         case OBJ_FUNCTION: {
@@ -445,12 +502,14 @@ static void freeObject(Obj* object) {
         case OBJ_LIST: {
             ObjList* list = (ObjList*)object;
             freeValueArray(&list->items);
+            if (pushObjToFreelist(object)) break;
             FREE(ObjList, object);
             break;
         }
         case OBJ_DICT: {
             ObjDict* dict = (ObjDict*)object;
             FREE_ARRAY(DictEntry, dict->entries, dict->capacity);
+            if (pushObjToFreelist(object)) break;
             FREE(ObjDict, object);
             break;
         }
@@ -804,6 +863,7 @@ void freeObjects(void) {
         object = next;
     }
     free(vm.grayStack);
+    clearObjFreelist();
 }
 
 #ifdef DEBUG_VALIDATE_HEAP

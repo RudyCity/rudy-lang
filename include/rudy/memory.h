@@ -32,6 +32,11 @@ static inline void gcWriteBarrier(Obj* container, Value stored) {
 }
 void freeObjects(void);
 
+// Fast object recycling freelist pool
+Obj* popObjFromFreelist(ObjType type);
+bool pushObjToFreelist(Obj* object);
+void clearObjFreelist(void);
+
 #ifdef DEBUG_VALIDATE_HEAP
 void validateObjects(const char* label);
 #else

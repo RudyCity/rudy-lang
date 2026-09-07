@@ -191,6 +191,8 @@ set(RUDY_CORE_SOURCES
     src/psutil.c
     src/react_native.c
     src/http_server.c
+    src/http_thread_pool.c
+    src/http_poller.c
     src/protobuf.c
     src/grpc.c
     src/vectordb.c

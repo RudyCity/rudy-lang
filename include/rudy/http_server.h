@@ -29,6 +29,7 @@ typedef struct {
     char queryString[512];
     char body[262144];
     int bodyLength;
+    bool keepAlive;
     SocketHandle clientSocket;
 } HttpRequest;
 
