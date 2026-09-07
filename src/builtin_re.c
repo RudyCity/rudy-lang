@@ -319,7 +319,8 @@ typedef struct {
 
 static ReCacheEntry s_reCache[RE_CACHE_SIZE];
 static int s_reCacheCount = 0;
-static int s_reCacheMru = -1;
+static int s_reCacheMru1 = -1;
+static int s_reCacheMru2 = -1;
 
 static inline char getPatternFirstLiteral(const ReProg* prog) {
     if (prog == NULL || prog->count < 2) return 0;
@@ -334,17 +335,27 @@ static inline char getPatternFirstLiteral(const ReProg* prog) {
 }
 
 static const ReProg* getOrCreateRegex(const char* pattern, ReProg* fallbackProg, bool* outNeedFree) {
-    if (s_reCacheMru >= 0 && s_reCacheMru < s_reCacheCount &&
-        s_reCache[s_reCacheMru].inUse &&
-        strcmp(s_reCache[s_reCacheMru].pattern, pattern) == 0) {
+    if (s_reCacheMru1 >= 0 && s_reCacheMru1 < s_reCacheCount &&
+        s_reCache[s_reCacheMru1].inUse &&
+        strcmp(s_reCache[s_reCacheMru1].pattern, pattern) == 0) {
         *outNeedFree = false;
-        return &s_reCache[s_reCacheMru].prog;
+        return &s_reCache[s_reCacheMru1].prog;
+    }
+    if (s_reCacheMru2 >= 0 && s_reCacheMru2 < s_reCacheCount &&
+        s_reCache[s_reCacheMru2].inUse &&
+        strcmp(s_reCache[s_reCacheMru2].pattern, pattern) == 0) {
+        int tmp = s_reCacheMru1;
+        s_reCacheMru1 = s_reCacheMru2;
+        s_reCacheMru2 = tmp;
+        *outNeedFree = false;
+        return &s_reCache[s_reCacheMru1].prog;
     }
     size_t patLen = strlen(pattern);
     if (patLen < sizeof(s_reCache[0].pattern)) {
         for (int i = 0; i < s_reCacheCount; i++) {
             if (s_reCache[i].inUse && strcmp(s_reCache[i].pattern, pattern) == 0) {
-                s_reCacheMru = i;
+                s_reCacheMru2 = s_reCacheMru1;
+                s_reCacheMru1 = i;
                 *outNeedFree = false;
                 return &s_reCache[i].prog;
             }
@@ -354,7 +365,8 @@ static const ReProg* getOrCreateRegex(const char* pattern, ReProg* fallbackProg,
             if (compileRegex(pattern, &s_reCache[slot].prog)) {
                 strcpy(s_reCache[slot].pattern, pattern);
                 s_reCache[slot].inUse = true;
-                s_reCacheMru = slot;
+                s_reCacheMru2 = s_reCacheMru1;
+                s_reCacheMru1 = slot;
                 *outNeedFree = false;
                 return &s_reCache[slot].prog;
             }

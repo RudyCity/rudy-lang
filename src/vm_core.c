@@ -351,6 +351,20 @@ void printProfileSummary(void) {
         [OP_DELETE_PROPERTY_16] = "OP_DELETE_PROPERTY_16",
         [OP_INVOKE_KW_16] = "OP_INVOKE_KW_16",
         [OP_INVOKE_VARARGS_16] = "OP_INVOKE_VARARGS_16",
+        [OP_CALL_0] = "OP_CALL_0",
+        [OP_CALL_1] = "OP_CALL_1",
+        [OP_CALL_2] = "OP_CALL_2",
+        [OP_CALL_3] = "OP_CALL_3",
+        [OP_SUB_INT_1] = "OP_SUB_INT_1",
+        [OP_SUB_INT_2] = "OP_SUB_INT_2",
+        [OP_ADD_INT_1] = "OP_ADD_INT_1",
+        [OP_LESS_INT_2] = "OP_LESS_INT_2",
+        [OP_JUMP_IF_NOT_LESS_INT_2] = "OP_JUMP_IF_NOT_LESS_INT_2",
+        [OP_JUMP_IF_NOT_GREATER] = "OP_JUMP_IF_NOT_GREATER",
+        [OP_JUMP_IF_NOT_LESS] = "OP_JUMP_IF_NOT_LESS",
+        [OP_JUMP_IF_NOT_GREATER_EQUAL] = "OP_JUMP_IF_NOT_GREATER_EQUAL",
+        [OP_JUMP_IF_NOT_LESS_EQUAL] = "OP_JUMP_IF_NOT_LESS_EQUAL",
+        [OP_JUMP_IF_NOT_EQUAL] = "OP_JUMP_IF_NOT_EQUAL",
     };
 
     for (size_t i = 0; i < 256; i++) {

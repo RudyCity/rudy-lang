@@ -413,6 +413,11 @@ static int emitConditionJump(void) {
             emitByte(0xff);
             emitByte(0xff);
             return currentChunk()->count - 2;
+        } else if (lastByte == OP_LESS_INT_2) {
+            currentChunk()->code[currentChunk()->count - 1] = OP_JUMP_IF_NOT_LESS_INT_2;
+            emitByte(0xff);
+            emitByte(0xff);
+            return currentChunk()->count - 2;
         }
     }
     return emitJump(OP_POP_JUMP_IF_FALSE);

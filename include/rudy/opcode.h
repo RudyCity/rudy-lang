@@ -111,6 +111,7 @@ typedef enum {
     OP_SUB_INT_2,
     OP_ADD_INT_1,
     OP_LESS_INT_2,
+    OP_JUMP_IF_NOT_LESS_INT_2,
 
     // Collections & Indexing
     OP_BUILD_LIST,

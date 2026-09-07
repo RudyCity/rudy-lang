@@ -394,7 +394,12 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_JUMP_IF_NOT_EQUAL: return jumpInstruction("OP_JUMP_IF_NOT_EQUAL", 1, chunk, offset);
         case OP_JUMP_IF_NOT_GREATER_EQUAL: return jumpInstruction("OP_JUMP_IF_NOT_GREATER_EQUAL", 1, chunk, offset);
         case OP_JUMP_IF_NOT_LESS_EQUAL: return jumpInstruction("OP_JUMP_IF_NOT_LESS_EQUAL", 1, chunk, offset);
+        case OP_JUMP_IF_NOT_LESS_INT_2: return jumpInstruction("OP_JUMP_IF_NOT_LESS_INT_2", 1, chunk, offset);
         case OP_JUMP_IF_TRUE: return jumpInstruction("OP_JUMP_IF_TRUE", 1, chunk, offset);
+        case OP_SUB_INT_1: return simpleInstruction("OP_SUB_INT_1", offset);
+        case OP_SUB_INT_2: return simpleInstruction("OP_SUB_INT_2", offset);
+        case OP_ADD_INT_1: return simpleInstruction("OP_ADD_INT_1", offset);
+        case OP_LESS_INT_2: return simpleInstruction("OP_LESS_INT_2", offset);
         case OP_LOOP: return jumpInstruction("OP_LOOP", -1, chunk, offset);
         case OP_CALL: return byteInstruction("OP_CALL", chunk, offset);
         case OP_CALL_0: return simpleInstruction("OP_CALL_0", offset);

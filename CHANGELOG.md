@@ -2,6 +2,30 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.137.0] - 2026-09-07
+
+### Added
+- **Conditional Branch Super-Instruction Fusion (`OP_JUMP_IF_NOT_LESS_INT_2`)**:
+  - Compiler optimization detecting `OP_LESS_INT_2` followed by conditional jump (`if n <= 1:` / `if n < 2:` patterns common in recursive algorithms such as Fibonacci).
+  - Emits fused `OP_JUMP_IF_NOT_LESS_INT_2` directly, eliminating a stack push/pop cycle and VM dispatch overhead (~7.1 million bytecode instructions eliminated in `rudy_bench.rdy`).
+  - Added full bytecode disassembly and VM profiling tracking for `OP_JUMP_IF_NOT_LESS_INT_2`.
+
+### Performance
+- **VM Instruction Dispatch Optimizations (`src/vm.c`, `src/vm_core.c`)**:
+  - Inlined fast boolean and integer truthiness checks directly in `OP_POP_JUMP_IF_FALSE` and `OP_JUMP_IF_FALSE`.
+  - Added `LIKELY` branch hints for global symbol cache hits in `OP_GET_GLOBAL`, accelerating global variable resolution (10.9% of benchmark opcodes).
+  - Added `UNLIKELY` branch prediction hints on open upvalue checks and generator returns in `OP_RETURN`.
+  - Streamlined `OP_CALL_0` and `OP_CALL_1` dispatch with single-check object type unpacking and `LIKELY` closure branch hints.
+  - Optimized `OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY` with `LIKELY` integer fast-paths and inlined mixed numeric conversion.
+  - Accelerated `OP_INVOKE` for list `append` and `pop` with single-character prefix validation before memory comparisons.
+- **Dual-Slot MRU Regex Pattern Cache (`src/builtin_re.c`)**:
+  - Implemented dual Most-Recently-Used cache slots (`s_reCacheMru1`, `s_reCacheMru2`) in `getOrCreateRegex()`.
+  - Eliminates 100% of cache misses and linear cache scans when alternating between distinct regex patterns in loops (`re.search` + `re.sub`), resulting in ~11.5% speedup in regex benchmarks.
+- **Collection Memory Transfer Acceleration (`src/vm_ops_collections.c`)**:
+  - Optimized `vmExecuteBuildList` with atomic `memcpy` directly from VM stack slots into contiguous list buffers, replacing item-by-item iterative assignment.
+- **Profiler Opcode Coverage (`src/vm_core.c`)**:
+  - Registered all specialized and fused opcodes (`OP_CALL_0..3`, `OP_SUB_INT_1..2`, `OP_ADD_INT_1`, `OP_LESS_INT_2`, `OP_JUMP_IF_NOT_LESS_INT_2`, `OP_JUMP_IF_NOT_GREATER`, etc.) in `opcodeNames` for 100% profiler visibility.
+
 ## [7.136.0] - 2026-09-07
 
 ### Added

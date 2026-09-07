@@ -62,20 +62,14 @@ InterpretResult run(void) {
             case OP_SET_LOCAL_POP: { uint8_t slot = READ_BYTE(); frame->slots[slot] = *(--vm.stackTop); break; }
             case OP_INCR_LOCAL: {
                 uint8_t slot = READ_BYTE();
-                if (IS_INT(frame->slots[slot])) {
-                    frame->slots[slot].as.integer++;
-                } else if (IS_NUMBER(frame->slots[slot])) {
-                    frame->slots[slot].as.number += 1.0;
-                }
+                if (IS_INT(frame->slots[slot])) frame->slots[slot].as.integer++;
+                else if (IS_NUMBER(frame->slots[slot])) frame->slots[slot].as.number += 1.0;
                 break;
             }
             case OP_DECR_LOCAL: {
                 uint8_t slot = READ_BYTE();
-                if (IS_INT(frame->slots[slot])) {
-                    frame->slots[slot].as.integer--;
-                } else if (IS_NUMBER(frame->slots[slot])) {
-                    frame->slots[slot].as.number -= 1.0;
-                }
+                if (IS_INT(frame->slots[slot])) frame->slots[slot].as.integer--;
+                else if (IS_NUMBER(frame->slots[slot])) frame->slots[slot].as.number -= 1.0;
                 break;
             }
             case OP_GET_GLOBAL_SLOT: { uint8_t slot = READ_BYTE(); push(vm.globalSlots[slot]); break; }
@@ -84,9 +78,9 @@ InterpretResult run(void) {
             case OP_GET_GLOBAL_16: {
                 ObjString* name = (instruction == OP_GET_GLOBAL_16) ? READ_SHORT_STRING() : READ_STRING();
                 Table* g = (frame->globals != NULL) ? frame->globals : &vm.globals;
-                if (g == &vm.globals && name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL) {
+                if (LIKELY(g == &vm.globals && name->cachedGlobalVersion == vm.globalsVersion && name->cachedGlobalEntry != NULL)) {
                     Entry* entry = (Entry*)name->cachedGlobalEntry;
-                    if (entry->key == name) { *vm.stackTop++ = entry->value; break; }
+                    if (LIKELY(entry->key == name)) { *vm.stackTop++ = entry->value; break; }
                 }
                 Entry* entry = tableFindEntry(g, name);
                 if (entry == NULL || entry->key == NULL) {
@@ -188,22 +182,25 @@ InterpretResult run(void) {
             }
             case OP_ADD: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2].as.integer += b.as.integer; vm.stackTop--; break; }
-                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number); vm.stackTop--; break; }
+                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer += b.as.integer; vm.stackTop--; break; }
+                if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number); vm.stackTop--; break; }
+                if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b)); vm.stackTop--; break; }
                 if (!vmExecuteAdd()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_SUBTRACT: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2].as.integer -= b.as.integer; vm.stackTop--; break; }
-                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number - b.as.number); vm.stackTop--; break; }
+                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2].as.integer -= b.as.integer; vm.stackTop--; break; }
+                if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number - b.as.number); vm.stackTop--; break; }
+                if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b)); vm.stackTop--; break; }
                 if (!vmExecuteSubtract()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
             case OP_MULTIPLY: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
-                if (IS_INT(a) && IS_INT(b)) { vm.stackTop[-2] = INT_VAL(a.as.integer * b.as.integer); vm.stackTop--; break; }
-                if (IS_FLOAT(a) && IS_FLOAT(b)) { vm.stackTop[-2] = FLOAT_VAL(a.as.number * b.as.number); vm.stackTop--; break; }
+                if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) { vm.stackTop[-2] = INT_VAL(a.as.integer * b.as.integer); vm.stackTop--; break; }
+                if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) { vm.stackTop[-2] = FLOAT_VAL(a.as.number * b.as.number); vm.stackTop--; break; }
+                if (IS_NUMBER(a) && IS_NUMBER(b)) { vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) * AS_NUMBER(b)); vm.stackTop--; break; }
                 if (!vmExecuteMultiply()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;
             }
@@ -310,7 +307,7 @@ InterpretResult run(void) {
             case OP_JUMP_IF_FALSE: {
                 uint16_t offset = READ_SHORT();
                 Value top = vm.stackTop[-1];
-                if (top.type == VAL_BOOL ? !top.as.boolean : !isTruthy(top)) {
+                if (LIKELY(top.type == VAL_BOOL) ? !top.as.boolean : (top.type == VAL_INT ? top.as.integer == 0 : !isTruthy(top))) {
                     frame->ip += offset;
                 }
                 break;
@@ -318,8 +315,18 @@ InterpretResult run(void) {
             case OP_POP_JUMP_IF_FALSE: {
                 uint16_t offset = READ_SHORT();
                 Value top = *(--vm.stackTop);
-                if (top.type == VAL_BOOL ? !top.as.boolean : !isTruthy(top)) {
+                if (LIKELY(top.type == VAL_BOOL) ? !top.as.boolean : (top.type == VAL_INT ? top.as.integer == 0 : !isTruthy(top))) {
                     frame->ip += offset;
+                }
+                break;
+            }
+            case OP_JUMP_IF_NOT_LESS_INT_2: {
+                uint16_t offset = READ_SHORT();
+                Value a = *(--vm.stackTop);
+                if (LIKELY(a.type == VAL_INT)) {
+                    if (a.as.integer >= 2) frame->ip += offset;
+                } else if (IS_NUMBER(a)) {
+                    if (AS_NUMBER(a) >= 2.0) frame->ip += offset;
                 }
                 break;
             }
@@ -404,17 +411,17 @@ InterpretResult run(void) {
             }
             case OP_CALL_0: {
                 Value callee = vm.stackTop[-1];
-                if (IS_OBJ(callee)) {
-                    ObjType type = OBJ_TYPE(callee);
-                    if (type == OBJ_CLOSURE) {
-                        ObjClosure* cl = AS_CLOSURE(callee);
-                        if (cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                if (LIKELY(callee.type == VAL_OBJ)) {
+                    Obj* calleeObj = callee.as.obj;
+                    if (LIKELY(calleeObj->type == OBJ_CLOSURE)) {
+                        ObjClosure* cl = (ObjClosure*)calleeObj;
+                        if (LIKELY(cl->function->arity == 0 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX)) {
                             vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 1; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
-                    } else if (type == OBJ_NATIVE) {
-                        ObjNative* nat = AS_NATIVE(callee);
+                    } else if (calleeObj->type == OBJ_NATIVE) {
+                        ObjNative* nat = (ObjNative*)calleeObj;
                         if (nat->arity == 0 || nat->arity == -1) {
                             Value res = nat->function(0, vm.stackTop);
                             if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
@@ -429,17 +436,17 @@ InterpretResult run(void) {
             }
             case OP_CALL_1: {
                 Value callee = vm.stackTop[-2];
-                if (IS_OBJ(callee)) {
-                    ObjType type = OBJ_TYPE(callee);
-                    if (type == OBJ_CLOSURE) {
-                        ObjClosure* cl = AS_CLOSURE(callee);
-                        if (cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX) {
+                if (LIKELY(callee.type == VAL_OBJ)) {
+                    Obj* calleeObj = callee.as.obj;
+                    if (LIKELY(calleeObj->type == OBJ_CLOSURE)) {
+                        ObjClosure* cl = (ObjClosure*)calleeObj;
+                        if (LIKELY(cl->function->arity == 1 && !cl->function->isGenerator && vm.frameCount < FRAMES_MAX)) {
                             vm.frameCount++; frame++;
                             frame->closure = cl; frame->ip = cl->function->chunk.code; frame->slots = vm.stackTop - 2; frame->globals = (cl->module != NULL) ? &cl->module->globals : &vm.globals;
                             break;
                         }
-                    } else if (type == OBJ_NATIVE) {
-                        ObjNative* nat = AS_NATIVE(callee);
+                    } else if (calleeObj->type == OBJ_NATIVE) {
+                        ObjNative* nat = (ObjNative*)calleeObj;
                         if (nat->arity == 1 || nat->arity == -1) {
                             Value res = nat->function(1, vm.stackTop - 1);
                             if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
@@ -537,8 +544,8 @@ InterpretResult run(void) {
                 break;
             case OP_RETURN: {
                 Value result = vm.stackTop[-1];
-                if (vm.openUpvalues != NULL) closeUpvalues(frame->slots);
-                if (frame->closure->function->isGenerator) {
+                if (UNLIKELY(vm.openUpvalues != NULL)) closeUpvalues(frame->slots);
+                if (UNLIKELY(frame->closure->function->isGenerator)) {
                     if (IS_GENERATOR(frame->slots[0])) AS_GENERATOR(frame->slots[0])->isCompleted = true;
                     vm.frameCount--;
                     frame->slots[0] = result;
@@ -548,7 +555,7 @@ InterpretResult run(void) {
                 vm.frameCount--;
                 frame->slots[0] = result;
                 vm.stackTop = frame->slots + 1;
-                if (vm.frameCount <= targetFrameCount) return INTERPRET_OK;
+                if (UNLIKELY(vm.frameCount <= targetFrameCount)) return INTERPRET_OK;
                 frame--;
                 break;
             }
@@ -590,32 +597,20 @@ InterpretResult run(void) {
                 break;
             }
             case OP_SUB_INT_1:
-                if (vm.stackTop[-1].type == VAL_INT) {
-                    vm.stackTop[-1].as.integer--;
-                } else {
-                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
-                }
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer--;
+                else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 1.0);
                 break;
             case OP_SUB_INT_2:
-                if (vm.stackTop[-1].type == VAL_INT) {
-                    vm.stackTop[-1].as.integer -= 2;
-                } else {
-                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
-                }
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer -= 2;
+                else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) - 2.0);
                 break;
             case OP_ADD_INT_1:
-                if (vm.stackTop[-1].type == VAL_INT) {
-                    vm.stackTop[-1].as.integer++;
-                } else {
-                    vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) + 1.0);
-                }
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1].as.integer++;
+                else vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(vm.stackTop[-1]) + 1.0);
                 break;
             case OP_LESS_INT_2:
-                if (vm.stackTop[-1].type == VAL_INT) {
-                    vm.stackTop[-1] = BOOL_VAL(vm.stackTop[-1].as.integer < 2);
-                } else {
-                    vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(vm.stackTop[-1]) < 2.0);
-                }
+                if (LIKELY(vm.stackTop[-1].type == VAL_INT)) vm.stackTop[-1] = BOOL_VAL(vm.stackTop[-1].as.integer < 2);
+                else vm.stackTop[-1] = BOOL_VAL(AS_NUMBER(vm.stackTop[-1]) < 2.0);
                 break;
 
             case OP_CLASS:
@@ -687,24 +682,26 @@ InterpretResult run(void) {
                 ObjString* method = (instruction == OP_INVOKE_16) ? READ_SHORT_STRING() : READ_STRING();
                 int argCount = READ_BYTE();
                 Value receiver = vm.stackTop[-argCount - 1];
-                if (IS_LIST(receiver) && argCount == 1 && method->length == 6 && memcmp(method->chars, "append", 6) == 0) {
-                    ObjList* list = AS_LIST(receiver);
-                    Value val = vm.stackTop[-1];
-                    if (list->items.count < list->items.capacity) {
-                        list->items.values[list->items.count++] = val;
-                        gcWriteBarrier((Obj*)list, val);
-                    } else {
-                        listAppend(list, val);
-                    }
-                    vm.stackTop[-2] = NONE_VAL;
-                    vm.stackTop--;
-                    break;
-                }
-                if (IS_LIST(receiver) && argCount == 0 && method->length == 3 && memcmp(method->chars, "pop", 3) == 0) {
-                    ObjList* list = AS_LIST(receiver);
-                    if (list->items.count > 0) {
-                        vm.stackTop[-1] = list->items.values[--list->items.count];
+                if (IS_LIST(receiver)) {
+                    if (argCount == 1 && method->length == 6 && method->chars[0] == 'a' && memcmp(method->chars, "append", 6) == 0) {
+                        ObjList* list = AS_LIST(receiver);
+                        Value val = vm.stackTop[-1];
+                        if (list->items.count < list->items.capacity) {
+                            list->items.values[list->items.count++] = val;
+                            gcWriteBarrier((Obj*)list, val);
+                        } else {
+                            listAppend(list, val);
+                        }
+                        vm.stackTop[-2] = NONE_VAL;
+                        vm.stackTop--;
                         break;
+                    }
+                    if (argCount == 0 && method->length == 3 && method->chars[0] == 'p' && memcmp(method->chars, "pop", 3) == 0) {
+                        ObjList* list = AS_LIST(receiver);
+                        if (list->items.count > 0) {
+                            vm.stackTop[-1] = list->items.values[--list->items.count];
+                            break;
+                        }
                     }
                 }
                 if (!invoke(method, argCount)) return INTERPRET_RUNTIME_ERROR;

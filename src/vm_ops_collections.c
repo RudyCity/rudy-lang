@@ -8,9 +8,7 @@ void vmExecuteBuildList(int count) {
         list->items.values = ALLOCATE(Value, count);
         list->items.capacity = count;
         list->items.count = count;
-        for (int i = 0; i < count; i++) {
-            list->items.values[i] = vm.stackTop[-count + i];
-        }
+        memcpy(list->items.values, vm.stackTop - count, (size_t)count * sizeof(Value));
     }
     vm.stackTop -= count;
     *vm.stackTop++ = OBJ_VAL(list);
