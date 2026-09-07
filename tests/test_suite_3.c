@@ -10,6 +10,7 @@
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
+#include "rudy/http_server.h"
 #include "test_suites.h"
 
 #include <stdio.h>
@@ -18,6 +19,10 @@
 #include <math.h>
 #include <time.h>
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <process.h>
 #include <io.h>
 #endif
 
@@ -567,6 +572,70 @@ void testReactNativeBridge(void) {
 }
 
 
+#ifdef _WIN32
+typedef struct {
+    int port;
+    int id;
+    bool success;
+} ClientThreadArg;
+
+static unsigned __stdcall clientTestThread(void* param) {
+    ClientThreadArg* c = (ClientThreadArg*)param;
+    c->success = false;
+
+    struct sockaddr_in saddr;
+    memset(&saddr, 0, sizeof(saddr));
+    saddr.sin_family = AF_INET;
+    saddr.sin_port = htons((uint16_t)c->port);
+    inet_pton(AF_INET, "127.0.0.1", &saddr.sin_addr);
+
+    SOCKET s = INVALID_SOCKET;
+    bool connected = false;
+    for (int attempt = 0; attempt < 50; attempt++) {
+        s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (s == INVALID_SOCKET) {
+            Sleep(10);
+            continue;
+        }
+        if (connect(s, (struct sockaddr*)&saddr, sizeof(saddr)) == 0) {
+            connected = true;
+            break;
+        }
+        closesocket(s);
+        s = INVALID_SOCKET;
+        Sleep(15);
+    }
+
+    if (connected && s != INVALID_SOCKET) {
+        const char* req = "GET /api/concurrent HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+        send(s, req, (int)strlen(req), 0);
+
+        char resp[1024];
+        int total = 0;
+        while (total < (int)sizeof(resp) - 1) {
+            int n = recv(s, resp + total, (int)sizeof(resp) - 1 - total, 0);
+            if (n <= 0) break;
+            total += n;
+            resp[total] = '\0';
+            if (strstr(resp, "concurrent_ok") != NULL) break;
+        }
+        if (total > 0 && strstr(resp, "200 OK") != NULL && strstr(resp, "concurrent_ok") != NULL) {
+            c->success = true;
+        }
+        closesocket(s);
+    } else {
+        printf("  [DEBUG client #%d] Failed to connect, WSAGetLastError=%d\n", c->id, WSAGetLastError());
+    }
+    return 0;
+}
+
+static unsigned __stdcall serverTestThread(void* param) {
+    Value srv = *(Value*)param;
+    runHttpServer(18089, srv, 10);
+    return 0;
+}
+#endif
+
 void testHttpServerSubsystem(void) {
     printf("Running Ultra-Fast C-Native HTTP Server test...\n");
     const char* code =
@@ -575,10 +644,48 @@ void testHttpServerSubsystem(void) {
         "routes = srv['routes']\n"
         "routes['GET /'] = 'Home'\n"
         "routes['GET /health'] = 'Health'\n"
+        "routes['GET /api/concurrent'] = '{\"status\":\"concurrent_ok\"}'\n"
         "print('HTTP Server Port:', srv['port'], 'Routes:', len(routes))\n";
     initVM();
     InterpretResult r = interpret(code);
     if (r != INTERPRET_OK) { printf("Test failed with error code %d\n", r); exit(1); }
+
+#ifdef _WIN32
+    printf("  [CONCURRENCY] Spawning HTTP server and 10 concurrent clients...\n");
+    Value srvVal = NONE_VAL;
+    tableGet(&vm.globals, copyString("srv", 3), &srvVal);
+
+    HANDLE sTh = (HANDLE)_beginthreadex(NULL, 0, serverTestThread, &srvVal, 0, NULL);
+    for (int retry = 0; retry < 100 && !isHttpServerListening(); retry++) {
+        Sleep(10);
+    }
+    Sleep(30); /* Allow server listener to settle */
+
+    #define TEST_CONCURRENT_CLIENTS 10
+    HANDLE cTh[TEST_CONCURRENT_CLIENTS];
+    ClientThreadArg cArgs[TEST_CONCURRENT_CLIENTS];
+    for (int i = 0; i < TEST_CONCURRENT_CLIENTS; i++) {
+        cArgs[i].port = 18089;
+        cArgs[i].id = i;
+        cArgs[i].success = false;
+        cTh[i] = (HANDLE)_beginthreadex(NULL, 0, clientTestThread, &cArgs[i], 0, NULL);
+    }
+
+    WaitForMultipleObjects(TEST_CONCURRENT_CLIENTS, cTh, TRUE, 5000);
+    for (int i = 0; i < TEST_CONCURRENT_CLIENTS; i++) {
+        if (!cArgs[i].success) {
+            printf("  [FAIL] Concurrent client #%d failed to receive 200 OK\n", i);
+            exit(1);
+        }
+        CloseHandle(cTh[i]);
+    }
+    #undef TEST_CONCURRENT_CLIENTS
+
+    WaitForSingleObject(sTh, 5000);
+    CloseHandle(sTh);
+    printf("  [CONCURRENCY] All 10 concurrent requests handled successfully (200 OK)!\n");
+#endif
+
     freeVM();
     printf("Passed!\n\n");
 }

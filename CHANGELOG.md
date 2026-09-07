@@ -2,6 +2,26 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.133.0] - 2026-09-07
+
+### Fixed
+- **HTTP Server Multi-Client Concurrency Architecture (`src/http_server.c`)**:
+  - Eliminated the critical concurrency bottleneck where `recv()` was called synchronously in the main `accept()` loop before spawning worker threads.
+  - Decoupled connection acceptance from socket reads: the main loop immediately accepts connections, configures socket attributes, and offloads processing to detached worker threads.
+  - Resolved double-checked locking race conditions by initializing synchronization primitives (`s_inferenceLock`, `s_cacheLock`) deterministically in `initHttpServerSubsystem()` and cleaning them up in `freeHttpServerSubsystem()`.
+  - Expanded TCP listen backlog queue from 128 to `SOMAXCONN`, preventing connection drops under high concurrent load.
+  - Added socket receive and send timeouts (`SO_RCVTIMEO`, `SO_SNDTIMEO` = 8s) to prevent idle or slowloris connections from leaking worker threads.
+  - Implemented reliable multi-chunk response transmission with `sendAll()`, preventing truncated HTTP responses when socket buffers fill under concurrent traffic.
+  - Optimized static file cache locking: decoupled network socket writes from `CACHE_LOCK()` to eliminate thread contention.
+  - Made request counting thread-safe via atomic increments (`InterlockedIncrement64` on Windows / `__atomic_fetch_add` on POSIX).
+  - Added graceful active worker drain on server shutdown.
+  - Added automatic JSON string serialization fallback in dynamic route handlers returning dictionary, list, or primitive values.
+
+### Added
+- **Concurrent HTTP Client Verification Suite (`tests/test_suite_3.c`)**:
+  - Enhanced `testHttpServerSubsystem` to spin up a live HTTP server and concurrently dispatch 10 simultaneous client socket requests in parallel.
+  - Verified that all 10 concurrent requests receive valid `200 OK` responses without blocking or thread starvation.
+
 ## [7.132.0] - 2026-09-06
 
 ### Added

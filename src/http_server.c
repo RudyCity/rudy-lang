@@ -42,42 +42,28 @@ static uint64_t totalRequestsCount = 0;
 static bool parseHttpRequest(const char* raw, HttpRequest* req);
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req);
 
-/* Per-request thread: owns buf+req lifetime, closes socket when done */
+/* Per-request worker structure passed to detached thread */
 typedef struct {
     SocketHandle sock;
-    char*        buf;
-    int          bytesRead;
 } ClientWorker;
 
-/* Global inference mutex — llama_context is not thread-safe.
-   Accept loop is concurrent; inference is serialized one-at-a-time. */
+static volatile LONG s_activeWorkers = 0;
+
+/* Global synchronization primitives */
 #ifdef _WIN32
 static CRITICAL_SECTION s_inferenceLock;
-static LONG s_inferenceLockInit = 0;
-static void ensureInferenceLock(void) {
-    if (InterlockedCompareExchange(&s_inferenceLockInit, 1, 0) == 0) InitializeCriticalSection(&s_inferenceLock);
-}
+static CRITICAL_SECTION s_cacheLock;
 #define INFERENCE_LOCK()   EnterCriticalSection(&s_inferenceLock)
 #define INFERENCE_UNLOCK() LeaveCriticalSection(&s_inferenceLock)
-
-static CRITICAL_SECTION s_cacheLock;
-static LONG s_cacheLockInit = 0;
-static void ensureCacheLock(void) {
-    if (InterlockedCompareExchange(&s_cacheLockInit, 1, 0) == 0) InitializeCriticalSection(&s_cacheLock);
-}
-#define CACHE_LOCK()   EnterCriticalSection(&s_cacheLock)
-#define CACHE_UNLOCK() LeaveCriticalSection(&s_cacheLock)
+#define CACHE_LOCK()       EnterCriticalSection(&s_cacheLock)
+#define CACHE_UNLOCK()     LeaveCriticalSection(&s_cacheLock)
 #else
-#include <pthread.h>
 static pthread_mutex_t s_inferenceLock = PTHREAD_MUTEX_INITIALIZER;
-static void ensureInferenceLock(void) {}
+static pthread_mutex_t s_cacheLock = PTHREAD_MUTEX_INITIALIZER;
 #define INFERENCE_LOCK()   pthread_mutex_lock(&s_inferenceLock)
 #define INFERENCE_UNLOCK() pthread_mutex_unlock(&s_inferenceLock)
-
-static pthread_mutex_t s_cacheLock = PTHREAD_MUTEX_INITIALIZER;
-static void ensureCacheLock(void) {}
-#define CACHE_LOCK()   pthread_mutex_lock(&s_cacheLock)
-#define CACHE_UNLOCK() pthread_mutex_unlock(&s_cacheLock)
+#define CACHE_LOCK()       pthread_mutex_lock(&s_cacheLock)
+#define CACHE_UNLOCK()     pthread_mutex_unlock(&s_cacheLock)
 #endif
 
 typedef struct {
@@ -92,50 +78,122 @@ static StaticCacheItem s_fileCache[STATIC_CACHE_CAP];
 static int s_fileCacheCount = 0;
 
 static void handleClientWorker(ClientWorker* w) {
-    w->buf[w->bytesRead] = '\0';
-    /* re-read remaining body if Content-Length says more */
-    const char* clHeader = strstr(w->buf, "Content-Length:");
-    if (!clHeader) clHeader = strstr(w->buf, "content-length:");
-    if (clHeader) {
-        int expectedLen = atoi(clHeader + 15);
-        const char* bodyStart = strstr(w->buf, "\r\n\r\n");
-        int headerLen = bodyStart ? (int)(bodyStart + 4 - w->buf) : 0;
-        if (!bodyStart) {
-            bodyStart = strstr(w->buf, "\n\n");
-            if (bodyStart) headerLen = (int)(bodyStart + 2 - w->buf);
+    SocketHandle clientSock = w->sock;
+    free(w);
+
+#ifdef _WIN32
+    InterlockedIncrement(&s_activeWorkers);
+#else
+    __atomic_fetch_add(&s_activeWorkers, 1, __ATOMIC_RELAXED);
+#endif
+
+    // Set socket receive and send timeouts (8 seconds) to prevent hung connections
+#ifdef _WIN32
+    DWORD timeoutMs = 8000;
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+    setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+#else
+    struct timeval tv;
+    tv.tv_sec = 8;
+    tv.tv_usec = 0;
+    setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
+    setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof(tv));
+#endif
+
+    int initialCap = 16384;
+    int maxCap = 262144;
+    char* buf = (char*)malloc(initialCap);
+    if (!buf) {
+        CLOSE_SOCKET(clientSock);
+#ifdef _WIN32
+        InterlockedDecrement(&s_activeWorkers);
+#else
+        __atomic_fetch_sub(&s_activeWorkers, 1, __ATOMIC_RELAXED);
+#endif
+        return;
+    }
+
+    int bytesRead = 0;
+    const char* bodyStart = NULL;
+    int headerLen = 0;
+
+    // Read until headers boundary (\r\n\r\n or \n\n) is received
+    while (bytesRead < initialCap - 1) {
+        int n = recv(clientSock, buf + bytesRead, initialCap - 1 - bytesRead, 0);
+        if (n <= 0) break;
+        bytesRead += n;
+        buf[bytesRead] = '\0';
+
+        bodyStart = strstr(buf, "\r\n\r\n");
+        if (bodyStart) {
+            headerLen = (int)(bodyStart + 4 - buf);
+            break;
         }
-        if (headerLen > 0 && expectedLen > 0) {
+        bodyStart = strstr(buf, "\n\n");
+        if (bodyStart) {
+            headerLen = (int)(bodyStart + 2 - buf);
+            break;
+        }
+    }
+
+    if (bytesRead <= 0) {
+        free(buf);
+        CLOSE_SOCKET(clientSock);
+#ifdef _WIN32
+        InterlockedDecrement(&s_activeWorkers);
+#else
+        __atomic_fetch_sub(&s_activeWorkers, 1, __ATOMIC_RELAXED);
+#endif
+        return;
+    }
+
+    // Re-read remaining body if Content-Length indicates more payload
+    const char* clHeader = strstr(buf, "Content-Length:");
+    if (!clHeader) clHeader = strstr(buf, "content-length:");
+    if (clHeader && headerLen > 0) {
+        int expectedLen = atoi(clHeader + 15);
+        if (expectedLen > 0) {
             int needed = headerLen + expectedLen + 1;
-            if (needed > 262143) needed = 262143;
-            if (needed > 16384) {
-                char* grown = (char*)realloc(w->buf, needed + 1);
-                if (grown) w->buf = grown;
+            if (needed > maxCap) needed = maxCap;
+            if (needed > initialCap) {
+                char* grown = (char*)realloc(buf, needed);
+                if (grown) buf = grown;
+                else needed = initialCap;
             }
-            int currentBodyLen = w->bytesRead - headerLen;
-            while (currentBodyLen < expectedLen && w->bytesRead < 262143) {
-                int more = recv(w->sock, w->buf + w->bytesRead, 262143 - w->bytesRead, 0);
+            int currentBodyLen = bytesRead - headerLen;
+            while (currentBodyLen < expectedLen && bytesRead < needed - 1) {
+                int toRead = (needed - 1) - bytesRead;
+                if (toRead <= 0) break;
+                int more = recv(clientSock, buf + bytesRead, toRead, 0);
                 if (more <= 0) break;
-                w->bytesRead += more;
-                w->buf[w->bytesRead] = '\0';
+                bytesRead += more;
+                buf[bytesRead] = '\0';
                 currentBodyLen += more;
             }
         }
     }
+
     HttpRequest* req = (HttpRequest*)malloc(sizeof(HttpRequest));
     if (req) {
-        parseHttpRequest(w->buf, req);
+        parseHttpRequest(buf, req);
         /* Process client request; dynamic handlers synchronize VM internally */
-        processClientRequest(w->sock, req);
+        processClientRequest(clientSock, req);
         free(req);
     }
-    free(w->buf);
+    free(buf);
+
 #ifdef _WIN32
-    shutdown(w->sock, SD_SEND);
+    shutdown(clientSock, SD_SEND);
 #else
-    shutdown(w->sock, SHUT_WR);
+    shutdown(clientSock, SHUT_WR);
 #endif
-    CLOSE_SOCKET(w->sock);
-    free(w);
+    CLOSE_SOCKET(clientSock);
+
+#ifdef _WIN32
+    InterlockedDecrement(&s_activeWorkers);
+#else
+    __atomic_fetch_sub(&s_activeWorkers, 1, __ATOMIC_RELAXED);
+#endif
 }
 
 #ifdef _WIN32
@@ -161,6 +219,8 @@ void initHttpServerSubsystem(void) {
 #ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
+    InitializeCriticalSection(&s_inferenceLock);
+    InitializeCriticalSection(&s_cacheLock);
 #endif
     serverStartTime = time(NULL);
     httpServerInitialized = true;
@@ -168,7 +228,6 @@ void initHttpServerSubsystem(void) {
 
 void freeHttpServerSubsystem(void) {
     if (!httpServerInitialized) return;
-    ensureCacheLock();
     CACHE_LOCK();
     for (int i = 0; i < s_fileCacheCount; i++) {
         if (s_fileCache[i].data) {
@@ -179,6 +238,8 @@ void freeHttpServerSubsystem(void) {
     s_fileCacheCount = 0;
     CACHE_UNLOCK();
 #ifdef _WIN32
+    DeleteCriticalSection(&s_inferenceLock);
+    DeleteCriticalSection(&s_cacheLock);
     WSACleanup();
 #endif
     httpServerInitialized = false;
@@ -300,6 +361,16 @@ Value createHttpServer(void) {
 // HTTP & REST API Dispatcher
 // =============================================================================
 
+static int sendAll(SocketHandle sock, const char* buf, int len) {
+    int totalSent = 0;
+    while (totalSent < len) {
+        int sent = send(sock, buf + totalSent, len - totalSent, 0);
+        if (sent <= 0) return sent;
+        totalSent += sent;
+    }
+    return totalSent;
+}
+
 void sendHttpResponse(SocketHandle clientSock, int status, const char* statusText, const char* contentType, const char* body) {
     size_t bodyLen = body ? strlen(body) : 0;
     char headerBuf[2048];
@@ -315,9 +386,9 @@ void sendHttpResponse(SocketHandle clientSock, int status, const char* statusTex
         "Connection: close\r\n\r\n",
         status, statusText, contentType, bodyLen, RUDY_VERSION);
 
-    send(clientSock, headerBuf, (int)strlen(headerBuf), 0);
+    sendAll(clientSock, headerBuf, (int)strlen(headerBuf));
     if (bodyLen > 0) {
-        send(clientSock, body, (int)bodyLen, 0);
+        sendAll(clientSock, body, (int)bodyLen);
     }
 }
 
@@ -330,7 +401,7 @@ static void handleOptionsRequest(SocketHandle clientSock) {
         "Access-Control-Max-Age: 86400\r\n"
         "Content-Length: 0\r\n"
         "Connection: close\r\n\r\n";
-    send(clientSock, resp, (int)strlen(resp), 0);
+    sendAll(clientSock, resp, (int)strlen(resp));
 }
 
 static const char* guessContentType(const char* path) {
@@ -354,17 +425,23 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
     const char* sub = (relPath[0] == '/') ? (relPath + 1) : relPath;
     if (sub[0] == '\0') sub = "index.html";
 
-    // 1. Check in-memory static cache
-    ensureCacheLock();
+    // 1. Check in-memory static cache without holding lock during network send
+    char* cachedData = NULL;
+    char cachedCt[64] = {0};
     CACHE_LOCK();
     for (int i = 0; i < s_fileCacheCount; i++) {
         if (strcmp(s_fileCache[i].path, sub) == 0) {
-            sendHttpResponse(clientSock, 200, "OK", s_fileCache[i].contentType, s_fileCache[i].data);
-            CACHE_UNLOCK();
-            return true;
+            cachedData = s_fileCache[i].data;
+            strncpy(cachedCt, s_fileCache[i].contentType, sizeof(cachedCt) - 1);
+            break;
         }
     }
     CACHE_UNLOCK();
+
+    if (cachedData) {
+        sendHttpResponse(clientSock, 200, "OK", cachedCt, cachedData);
+        return true;
+    }
 
     for (int i = 0; searchDirs[i] != NULL; i++) {
         snprintf(filePath, sizeof(filePath), "%s/%s", searchDirs[i], sub);
@@ -380,13 +457,18 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
                     data[readBytes] = '\0';
                     fclose(f);
                     const char* ct = guessContentType(filePath);
-                    sendHttpResponse(clientSock, 200, "OK", ct, data);
 
                     // Cache files <= 1MB
                     if (sz <= 1024 * 1024) {
-                        ensureCacheLock();
                         CACHE_LOCK();
-                        if (s_fileCacheCount < STATIC_CACHE_CAP) {
+                        bool alreadyCached = false;
+                        for (int c = 0; c < s_fileCacheCount; c++) {
+                            if (strcmp(s_fileCache[c].path, sub) == 0) {
+                                alreadyCached = true;
+                                break;
+                            }
+                        }
+                        if (!alreadyCached && s_fileCacheCount < STATIC_CACHE_CAP) {
                             strncpy(s_fileCache[s_fileCacheCount].path, sub, sizeof(s_fileCache[0].path) - 1);
                             s_fileCache[s_fileCacheCount].path[sizeof(s_fileCache[0].path) - 1] = '\0';
                             strncpy(s_fileCache[s_fileCacheCount].contentType, ct, sizeof(s_fileCache[0].contentType) - 1);
@@ -401,6 +483,7 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
                         CACHE_UNLOCK();
                     }
 
+                    sendHttpResponse(clientSock, 200, "OK", ct, data);
                     free(data);
                     return true;
                 }
@@ -416,7 +499,11 @@ static bool tryServeStaticFile(SocketHandle clientSock, const char* relPath) {
 // =============================================================================
 
 static void processClientRequest(SocketHandle clientSock, const HttpRequest* req) {
-    totalRequestsCount++;
+#ifdef _WIN32
+    InterlockedIncrement64((LONG64*)&totalRequestsCount);
+#else
+    __atomic_fetch_add(&totalRequestsCount, 1, __ATOMIC_RELAXED);
+#endif
 
     // 1. CORS Preflight
     if (strcmp(req->method, "OPTIONS") == 0) {
@@ -452,7 +539,6 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                 sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
                 return;
             } else if (IS_CLOSURE(handler) || IS_NATIVE(handler)) {
-                ensureInferenceLock();
                 INFERENCE_LOCK();
                 push(handler);
                 ObjDict* reqDict = newDict();
@@ -482,6 +568,17 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                                 sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
                                 INFERENCE_UNLOCK();
                                 return;
+                            } else {
+                                char* bodyStr = valueToStringAlloc(res);
+                                if (bodyStr) {
+                                    const char* ctype = (IS_DICT(res) || IS_LIST(res))
+                                        ? "application/json"
+                                        : "text/plain; charset=utf-8";
+                                    sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
+                                    free(bodyStr);
+                                    INFERENCE_UNLOCK();
+                                    return;
+                                }
                             }
                         }
                     }
@@ -501,6 +598,17 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
                         sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
                         INFERENCE_UNLOCK();
                         return;
+                    } else {
+                        char* bodyStr = valueToStringAlloc(res);
+                        if (bodyStr) {
+                            const char* ctype = (IS_DICT(res) || IS_LIST(res))
+                                ? "application/json"
+                                : "text/plain; charset=utf-8";
+                            sendHttpResponse(clientSock, 200, "OK", ctype, bodyStr);
+                            free(bodyStr);
+                            INFERENCE_UNLOCK();
+                            return;
+                        }
                     }
                 }
                 INFERENCE_UNLOCK();
@@ -521,6 +629,12 @@ static void processClientRequest(SocketHandle clientSock, const HttpRequest* req
     // 4. Standard HTTP 404 Not Found
     sendHttpResponse(clientSock, 404, "Not Found", "application/json",
                      "{\"status\":404,\"error\":\"Not Found\"}");
+}
+
+static volatile bool s_isHttpListening = false;
+
+bool isHttpServerListening(void) {
+    return s_isHttpListening;
 }
 
 // =============================================================================
@@ -559,12 +673,13 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         return 1;
     }
 
-    if (listen(listenSock, 128) == SOCKET_ERROR) {
+    if (listen(listenSock, SOMAXCONN) == SOCKET_ERROR) {
         fprintf(stderr, "[HTTP SERVER] Error: Failed to listen on socket.\n");
         CLOSE_SOCKET(listenSock);
         return 1;
     }
 
+    s_isHttpListening = true;
     printf("[RUDY HTTP SERVER] Listening on http://127.0.0.1:%d (C-Native Async IOCP Pipeline)\n", port);
 
     int count = 0;
@@ -592,29 +707,27 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
         int noDelay = 1;
         setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY, (const char*)&noDelay, sizeof(noDelay));
 
-        /* Read initial data from socket with compact 16KB buffer */
-        int initialCap = 16384;
-        char* buf = (char*)malloc(initialCap);
-        if (!buf) { CLOSE_SOCKET(clientSock); continue; }
-        int bytesRead = recv(clientSock, buf, initialCap - 1, 0);
-        if (bytesRead <= 0) { free(buf); CLOSE_SOCKET(clientSock); continue; }
-
-        /* Build worker and spawn thread — accept loop returns immediately */
+        /* Immediately package worker context and spawn detached thread */
         ClientWorker* w = (ClientWorker*)malloc(sizeof(ClientWorker));
-        if (!w) { free(buf); CLOSE_SOCKET(clientSock); continue; }
+        if (!w) {
+            CLOSE_SOCKET(clientSock);
+            continue;
+        }
         w->sock = clientSock;
-        w->buf = buf;
-        w->bytesRead = bytesRead;
 
 #ifdef _WIN32
-        uintptr_t th = _beginthreadex(NULL, 0, clientThreadWin, w, 0, NULL);
-        if (th) CloseHandle((HANDLE)th);
-        else { handleClientWorker(w); } /* fallback: run inline if thread fails */
+        uintptr_t th = _beginthreadex(NULL, 262144, clientThreadWin, w, 0, NULL);
+        if (th) {
+            CloseHandle((HANDLE)th);
+        } else {
+            handleClientWorker(w); /* fallback: run inline if thread creation fails */
+        }
 #else
         pthread_t tid;
         pthread_attr_t attr;
         pthread_attr_init(&attr);
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&attr, 262144);
         if (pthread_create(&tid, &attr, clientThreadPosix, w) != 0) {
             handleClientWorker(w); /* fallback */
         }
@@ -624,6 +737,20 @@ int runHttpServer(int port, Value routerDict, int maxRequests) {
     }
 
     CLOSE_SOCKET(listenSock);
+    s_isHttpListening = false;
+
+    /* Wait briefly for in-flight requests to complete when exiting limited runs */
+    int waitLimitMs = 2000;
+    int waitedMs = 0;
+    while (s_activeWorkers > 0 && waitedMs < waitLimitMs) {
+#ifdef _WIN32
+        Sleep(10);
+#else
+        usleep(10000);
+#endif
+        waitedMs += 10;
+    }
+
     if (!IS_NONE(routerDict)) {
         pop();
     }
