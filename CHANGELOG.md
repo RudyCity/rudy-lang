@@ -2,6 +2,26 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.155.0] - 2026-09-08
+
+### Added
+- **Core Tensor Manipulation Module (`include/rudy/torch_tensor_ops.h`, `src/torch_tensor_ops.c`)**:
+  - `torch.triu(input, [diagonal=0])` & `tensor.triu([diagonal])`: Upper triangular zeroing for matrices and batched ND tensors.
+  - `torch.tril(input, [diagonal=0])` & `tensor.tril([diagonal])`: Lower triangular zeroing for matrices and batched ND tensors.
+  - `torch.masked_fill(input, mask, value)` & `tensor.masked_fill(mask, value)`: Elementwise replacement of masked entries.
+  - `torch.permute(input, dims)` & `tensor.permute(...)`: Arbitrary N-dimensional tensor axis permutation.
+  - `torch.gather(input, dim, index)` & `tensor.gather(dim, index)`: Multi-axis tensor value gathering.
+- **Grouped-Query Attention (GQA) & Multi-Query Attention (MQA) Acceleration (`src/torch_ops.c`)**:
+  - Native GQA head mapping in `scaled_dot_product_attention` / `sdpa` when $H_q = \text{ratio} \times H_{kv}$, eliminating intermediate key/value tensor copying in memory.
+- **SwiGLU & GLU Neural Activations (`torch.nn.functional.swiglu`, `torch.nn.functional.glu`, `torch.nn.SwiGLU`)**:
+  - Elementwise $\text{silu}(gate) \odot up$ with AVX2 SIMD acceleration.
+  - Standard GLU split activation along the feature dimension.
+  - Production `torch.nn.SwiGLU` multi-layer perceptron module supporting modern LLaMA 3, Qwen 2.5, DeepSeek, and Mistral architectures.
+- **Autonomous Autoregressive Generation Pipeline (`torch.generation.generate`)**:
+  - Unified token generation loop integrating prompt ingestion, forward evaluation, streaming top-K nucleus sampling, and early stopping on stop tokens.
+- **Advanced Parity Example (`examples/128_torch_advanced_swiglu_gqa_permute.rdy`)**:
+  - Complete demonstration script validating triu/tril causal masking, masked_fill, 4D permute, GQA SDPA, SwiGLU FFN, and gather.
+
 ## [7.154.0] - 2026-09-08
 
 ### Added

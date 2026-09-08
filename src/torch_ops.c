@@ -1,4 +1,5 @@
 #include "rudy/torch_ops.h"
+#include "rudy/torch_tensor_ops.h"
 #include "rudy/nn.h"
 #include "rudy/builtin.h"
 #include "rudy/simd_vector.h"
@@ -7,6 +8,8 @@
 #include "rudy/ai_quant_stream.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_frontier_arch.h"
+#include "rudy/ai_generation.h"
+#include "rudy/autograd.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,6 +128,7 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
     }
 
     int64_t batches = 1;
+    int64_t batches_kv = 1;
     int64_t N = 1, M = 1, D = 1, Dv = 1;
     int64_t outShape[8];
 
@@ -151,6 +155,7 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
         outShape[1] = Dv;
     } else if (q->ndim == 3) {
         batches = q->shape[0];
+        batches_kv = k->shape[0];
         N = q->shape[1];
         D = q->shape[2];
         M = k->shape[1];
@@ -160,8 +165,10 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
         outShape[2] = Dv;
     } else if (q->ndim >= 4) {
         batches = 1;
+        batches_kv = 1;
         for (int d = 0; d < q->ndim - 2; d++) {
             batches *= q->shape[d];
+            batches_kv *= (d < k->ndim - 2) ? k->shape[d] : 1;
             outShape[d] = q->shape[d];
         }
         N = q->shape[q->ndim - 2];
@@ -192,6 +199,8 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
     }
 
     for (int64_t b = 0; b < batches; b++) {
+        // GQA / MQA: map query head index to KV head index
+        int64_t b_kv = (batches_kv > 0 && batches >= batches_kv) ? (b / (batches / batches_kv)) : b;
         for (int64_t i = 0; i < N; i++) {
             const double* q_vec = qData + (b * N + i) * D;
             double maxScore = -1e30;
@@ -203,7 +212,7 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
                     scores[j] = -1e9;
                     continue;
                 }
-                const double* k_vec = kData + (b * M + j) * D;
+                const double* k_vec = kData + (b_kv * M + j) * D;
                 double s = simdVectorDot(q_vec, k_vec, (size_t)D) * scale;
                 if (maskData) {
                     int64_t maskIdx = (attn_mask->totalElements == N * M) ? (i * M + j) :
@@ -232,7 +241,7 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
             for (int64_t j = 0; j < M; j++) {
                 double weight = scores[j];
                 if (weight > 1e-12) {
-                    const double* v_vec = vData + (b * M + j) * Dv;
+                    const double* v_vec = vData + (b_kv * M + j) * Dv;
                     for (int64_t d = 0; d < Dv; d++) {
                         out_vec[d] += weight * v_vec[d];
                     }
@@ -560,6 +569,197 @@ Value torchGenerationSampleStreamNative(int argCount, Value* args) {
     return INT_VAL(selectedToken);
 }
 
+Value torchSwiGLUNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.nn.functional.swiglu(gate, up) requires gate and up tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* gate = AS_TENSOR(args[0]);
+    ObjTensor* up = AS_TENSOR(args[1]);
+
+    int64_t n = gate->totalElements;
+    if (up->totalElements != n) {
+        runtimeError("torch.nn.functional.swiglu: gate and up must have same element count.");
+        return NONE_VAL;
+    }
+
+    ObjTensor* out = newTensor(gate->ndim, gate->shape);
+    push(OBJ_VAL(out));
+
+    const double* gData = tensorGetDataOrDequant(gate);
+    const double* uData = tensorGetDataOrDequant(up);
+    double* outData = out->data;
+
+    for (int64_t i = 0; i < n; i++) {
+        double g = gData[i];
+        double silu_g = g / (1.0 + exp(-g));
+        outData[i] = silu_g * uData[i];
+    }
+
+    return pop();
+}
+
+Value torchGLUNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.nn.functional.glu(input, [dim=-1]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t dim = (argCount >= 2 && IS_INT(args[1])) ? AS_INT(args[1]) : (in->ndim - 1);
+    if (dim < 0) dim += in->ndim;
+    if (dim < 0 || dim >= in->ndim) {
+        runtimeError("torch.nn.functional.glu: dim out of range.");
+        return NONE_VAL;
+    }
+    int64_t dimSize = in->shape[dim];
+    if (dimSize % 2 != 0) {
+        runtimeError("torch.nn.functional.glu: dimension %lld must be even to split in half.", (long long)dim);
+        return NONE_VAL;
+    }
+
+    int64_t half = dimSize / 2;
+    int64_t outShape[8];
+    for (int d = 0; d < in->ndim; d++) outShape[d] = in->shape[d];
+    outShape[dim] = half;
+
+    ObjTensor* out = newTensor(in->ndim, outShape);
+    push(OBJ_VAL(out));
+
+    const double* src = tensorGetDataOrDequant(in);
+    double* dst = out->data;
+    int64_t rows = in->totalElements / dimSize;
+
+    for (int64_t r = 0; r < rows; r++) {
+        const double* a = src + r * dimSize;
+        const double* b = a + half;
+        double* d = dst + r * half;
+        for (int64_t i = 0; i < half; i++) {
+            double sig_b = 1.0 / (1.0 + exp(-b[i]));
+            d[i] = a[i] * sig_b;
+        }
+    }
+
+    return pop();
+}
+
+Value nnSwiGLUNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("nn.SwiGLU(in_features, hidden_features, [out_features]) requires dimensions.");
+        return NONE_VAL;
+    }
+    int64_t in_f = (int64_t)AS_NUMBER(args[0]);
+    int64_t hid_f = (int64_t)AS_NUMBER(args[1]);
+    int64_t out_f = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : in_f;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("SwiGLU", 6)));
+    dictSetByCString(d, "in_features", INT_VAL(in_f));
+    dictSetByCString(d, "hidden_features", INT_VAL(hid_f));
+    dictSetByCString(d, "out_features", INT_VAL(out_f));
+
+    int64_t shapeGateUp[2] = { in_f, hid_f };
+    int64_t shapeDown[2] = { hid_f, out_f };
+
+    ObjTensor* wGate = tensorRandn(2, shapeGateUp);
+    push(OBJ_VAL(wGate));
+    double scaleGate = sqrt(2.0 / (double)(in_f > 0 ? in_f : 1));
+    for (int64_t i = 0; i < wGate->totalElements; i++) wGate->data[i] *= scaleGate;
+    dictSetByCString(d, "w_gate", OBJ_VAL(wGate));
+
+    ObjTensor* wUp = tensorRandn(2, shapeGateUp);
+    push(OBJ_VAL(wUp));
+    double scaleUp = sqrt(2.0 / (double)(in_f > 0 ? in_f : 1));
+    for (int64_t i = 0; i < wUp->totalElements; i++) wUp->data[i] *= scaleUp;
+    dictSetByCString(d, "w_up", OBJ_VAL(wUp));
+
+    ObjTensor* wDown = tensorRandn(2, shapeDown);
+    push(OBJ_VAL(wDown));
+    double scaleDown = sqrt(2.0 / (double)(hid_f > 0 ? hid_f : 1));
+    for (int64_t i = 0; i < wDown->totalElements; i++) wDown->data[i] *= scaleDown;
+    dictSetByCString(d, "w_down", OBJ_VAL(wDown));
+
+    ObjList* params = newList();
+    push(OBJ_VAL(params));
+    listAppend(params, OBJ_VAL(wGate));
+    listAppend(params, OBJ_VAL(wUp));
+    listAppend(params, OBJ_VAL(wDown));
+    dictSetByCString(d, "parameters", OBJ_VAL(params));
+    pop();
+
+    pop(); // wDown
+    pop(); // wUp
+    pop(); // wGate
+    return pop(); // d
+}
+
+Value torchGenerationGenerateNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        runtimeError("torch.generation.generate(model, prompt_tokens, [max_new_tokens=64, temp=0.7, top_k=40, top_p=0.9, stop_tokens=[]]) requires model and prompt.");
+        return NONE_VAL;
+    }
+    Value modelVal = args[0];
+    Value promptVal = args[1];
+
+    int64_t maxNew = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 64;
+    double temp = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.7;
+    int64_t topK = (argCount >= 5 && IS_NUMBER(args[4])) ? (int64_t)AS_NUMBER(args[4]) : 40;
+    double topP = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) : 0.9;
+    ObjList* stopList = (argCount >= 7 && IS_LIST(args[6])) ? AS_LIST(args[6]) : NULL;
+
+    ObjList* generated = newList();
+    push(OBJ_VAL(generated));
+
+    if (IS_LIST(promptVal)) {
+        ObjList* pList = AS_LIST(promptVal);
+        for (int i = 0; i < pList->items.count; i++) {
+            listAppend(generated, pList->items.values[i]);
+        }
+    } else if (IS_TENSOR(promptVal)) {
+        ObjTensor* pT = AS_TENSOR(promptVal);
+        const double* d = tensorGetDataOrDequant(pT);
+        for (int64_t i = 0; i < pT->totalElements; i++) {
+            listAppend(generated, INT_VAL((int64_t)d[i]));
+        }
+    }
+
+    for (int64_t step = 0; step < maxNew; step++) {
+        Value callArgs[1] = { OBJ_VAL(generated) };
+        Value logitsVal = NONE_VAL;
+
+        if (IS_DICT(modelVal)) {
+            ObjDict* mDict = AS_DICT(modelVal);
+            Value typeVal;
+            if (dictGetByCString(mDict, "type", &typeVal) && IS_STRING(typeVal)) {
+                nnForwardFrontierArch(AS_CSTRING(typeVal), mDict, 1, callArgs, &logitsVal);
+            }
+        }
+
+        if (!IS_TENSOR(logitsVal)) break;
+
+        Value sampleArgs[5] = { logitsVal, FLOAT_VAL(temp), FLOAT_VAL((double)topK), FLOAT_VAL(topP), INT_VAL(1) };
+        Value nextTokenVal = torchGenerationSampleNative(argCount >= 5 ? 4 : 2, sampleArgs);
+
+        if (!IS_INT(nextTokenVal)) break;
+        int64_t nextTok = AS_INT(nextTokenVal);
+
+        bool isStop = false;
+        if (stopList) {
+            for (int s = 0; s < stopList->items.count; s++) {
+                if (IS_INT(stopList->items.values[s]) && AS_INT(stopList->items.values[s]) == nextTok) {
+                    isStop = true;
+                    break;
+                }
+            }
+        }
+        if (isStop) break;
+
+        listAppend(generated, nextTokenVal);
+    }
+
+    return pop();
+}
+
 void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "split", torchSplitNative, -1);
     defineNativeInTable(&torchMod->globals, "chunk", torchChunkNative, -1);
@@ -567,17 +767,23 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "std", torchStdNative, -1);
     defineNativeInTable(&torchMod->globals, "cumsum", torchCumsumNative, -1);
 
+    // Register extended tensor manipulation operations (triu, tril, masked_fill, permute, gather, full)
+    registerTorchTensorOpsModule(torchMod);
+
     ObjModule* nnMod = getOrCreateModule("torch.nn");
     defineNativeInTable(&nnMod->globals, "SiLU", nnSiLUNative, -1);
     defineNativeInTable(&nnMod->globals, "Identity", nnIdentityNative, -1);
     defineNativeInTable(&nnMod->globals, "BCEWithLogitsLoss", nnBCEWithLogitsLossNative, -1);
     defineNativeInTable(&nnMod->globals, "KVCache", torchKVCacheNative, -1);
+    defineNativeInTable(&nnMod->globals, "SwiGLU", nnSwiGLUNative, -1);
 
     ObjModule* functionalMod = getOrCreateModule("torch.nn.functional");
     defineNativeInTable(&functionalMod->globals, "silu", nnSiLUNative, 1);
     defineNativeInTable(&functionalMod->globals, "bce_with_logits_loss", nnBCEWithLogitsLossNative, 2);
     defineNativeInTable(&functionalMod->globals, "scaled_dot_product_attention", torchScaledDotProductAttentionNative, -1);
     defineNativeInTable(&functionalMod->globals, "sdpa", torchScaledDotProductAttentionNative, -1);
+    defineNativeInTable(&functionalMod->globals, "swiglu", torchSwiGLUNative, 2);
+    defineNativeInTable(&functionalMod->globals, "glu", torchGLUNative, -1);
 
     ObjModule* quantMod = getOrCreateModule("torch.quant");
     defineNativeInTable(&quantMod->globals, "gemv", torchQuantGemvNative, -1);
@@ -586,6 +792,7 @@ void registerTorchOpsModule(ObjModule* torchMod) {
 
     ObjModule* genMod = getOrCreateModule("torch.generation");
     defineNativeInTable(&genMod->globals, "sample_stream", torchGenerationSampleStreamNative, -1);
+    defineNativeInTable(&genMod->globals, "generate", torchGenerationGenerateNative, -1);
     tableSet(&torchMod->globals, copyString("generation", 10), OBJ_VAL(genMod));
 }
 

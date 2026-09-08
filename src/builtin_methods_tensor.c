@@ -1,5 +1,6 @@
 #include "rudy/builtin_internal.h"
 #include "rudy/simd_vector.h"
+#include "rudy/torch_tensor_ops.h"
 
 bool callTensorMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_TENSOR(receiver)) {
@@ -550,8 +551,41 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             *outResult = OBJ_VAL(out);
             return true;
         }
-    }
 
+        if (strcmp(methodName, "triu") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : INT_VAL(0) };
+            *outResult = torchTriuNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
+
+        if (strcmp(methodName, "tril") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : INT_VAL(0) };
+            *outResult = torchTrilNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
+
+        if (strcmp(methodName, "masked_fill") == 0) {
+            if (argCount < 2) return false;
+            Value fArgs[3] = { receiver, args[0], args[1] };
+            *outResult = torchMaskedFillNative(3, fArgs);
+            return true;
+        }
+
+        if (strcmp(methodName, "permute") == 0) {
+            Value fArgs[9];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 8; i++) fArgs[i + 1] = args[i];
+            *outResult = torchPermuteNative(argCount + 1, fArgs);
+            return true;
+        }
+
+        if (strcmp(methodName, "gather") == 0) {
+            if (argCount < 2) return false;
+            Value fArgs[3] = { receiver, args[0], args[1] };
+            *outResult = torchGatherNative(3, fArgs);
+            return true;
+        }
+    }
 
     return false;
 }

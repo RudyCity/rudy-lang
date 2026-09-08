@@ -180,6 +180,7 @@ set(RUDY_CORE_SOURCES
     src/webgpu.c
     src/torch.c
     src/torch_ops.c
+    src/torch_tensor_ops.c
     src/ai_device.c
     src/ai_training.c
     src/ai_trainer.c

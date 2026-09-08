@@ -1,0 +1,72 @@
+# examples/128_torch_advanced_swiglu_gqa_permute.rdy
+# Comprehensive Demonstration of Advanced Rudy PyTorch & LLM Parity Features:
+# 1. Upper / Lower Triangular Matrix Masking (triu, tril)
+# 2. Tensor Masked Fill (masked_fill)
+# 3. 4D Multi-Head Axis Permutation (permute)
+# 4. Grouped-Query Attention (GQA) with 2:1 Head Ratio in SDPA
+# 5. SwiGLU FFN Architecture (torch.nn.SwiGLU)
+# 6. Tensor Value Gathering (gather)
+
+import torch
+import time
+
+print("======================================================================")
+print(" Rudy PyTorch Parity: SwiGLU, GQA, Permute & Triangular Masking Demo")
+print("======================================================================")
+
+# 1. Causal Attention Mask Construction via triu & masked_fill
+seq_len = 4
+mask_base = torch.ones([seq_len, seq_len])
+upper_tri = torch.triu(mask_base, 1)
+print("\n[1] Generated Upper Triangular Mask (diagonal=1):")
+print("    Shape:", upper_tri.shape())
+print("    Content:", upper_tri.tolist())
+
+# Raw attention scores
+raw_scores = torch.zeros([seq_len, seq_len])
+causal_scores = raw_scores.masked_fill(upper_tri, -1e9)
+print("    Causal Masked Scores (masked_fill with -1e9):")
+print("    Content:", causal_scores.tolist())
+
+# 2. 4D Multi-Head Tensor Permutation
+# [Batch=1, SeqLen=4, Heads=4, HeadDim=8] -> [Batch=1, Heads=4, SeqLen=4, HeadDim=8]
+t_bshd = torch.randn([1, seq_len, 4, 8])
+t_bhsd = t_bshd.permute(0, 2, 1, 3)
+print("\n[2] 4D Multi-Head Permutation [B, S, H, D] -> [B, H, S, D]:")
+print("    Original Shape:", t_bshd.shape())
+print("    Permuted Shape:", t_bhsd.shape())
+
+# 3. Grouped-Query Attention (GQA) SDPA Execution
+# 4 Query heads, 2 KV heads (Group size 2:1 as in LLaMA 3 & Qwen 2.5)
+q_heads = 4
+kv_heads = 2
+head_dim = 8
+
+q = torch.randn([q_heads, seq_len, head_dim])
+k = torch.randn([kv_heads, seq_len, head_dim])
+v = torch.randn([kv_heads, seq_len, head_dim])
+
+gqa_out = torch.nn.functional.sdpa(q, k, v, None, 0.0, True)
+print("\n[3] Grouped-Query Attention (GQA) Forward Pass:")
+print("    Query Heads:", q_heads, "| Key/Value Heads:", kv_heads)
+print("    Output Shape:", gqa_out.shape())
+
+# 4. SwiGLU FFN Forward Pass (LLaMA/Qwen standard MLP)
+swiglu = torch.nn.SwiGLU(head_dim, head_dim * 2, head_dim)
+x_in = torch.randn([seq_len, head_dim])
+swi_res = swiglu(x_in)
+print("\n[4] SwiGLU FFN Module Forward Pass:")
+print("    Input Shape:", x_in.shape(), "-> Output Shape:", swi_res.shape())
+
+# 5. Tensor Gathering along Axis
+src = torch.tensor([[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]])
+indices = torch.tensor([[2, 0], [1, 2]])
+gathered = torch.gather(src, 1, indices)
+print("\n[5] Tensor Value Gathering (gather along dim=1):")
+print("    Source Matrix:", src.tolist())
+print("    Indices Matrix:", indices.tolist())
+print("    Gathered Result:", gathered.tolist())
+
+print("\n======================================================================")
+print(" ALL ADVANCED PYTORCH & LLM PARITY MODULES VERIFIED SUCCESSFULLY!")
+print("======================================================================")

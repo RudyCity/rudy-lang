@@ -18,5 +18,9 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args);
 Value torchQuantGemvNative(int argCount, Value* args);
 Value torchQuantDequantizeNative(int argCount, Value* args);
 Value torchGenerationSampleStreamNative(int argCount, Value* args);
+Value torchSwiGLUNative(int argCount, Value* args);
+Value torchGLUNative(int argCount, Value* args);
+Value nnSwiGLUNative(int argCount, Value* args);
+Value torchGenerationGenerateNative(int argCount, Value* args);
 
 #endif // RUDY_TORCH_OPS_H

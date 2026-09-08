@@ -1,4 +1,5 @@
 #include "rudy/ai_frontier_arch.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
 #include "rudy/nn.h"
@@ -526,6 +527,42 @@ bool nnForwardFrontierArch(const char* typeName, ObjDict* dict, int argCount, Va
             pop(); // gated_fx
             pop(); // gate
             pop(); // m
+            *outResult = OBJ_VAL(out);
+            return true;
+        }
+    }
+
+    // SwiGLU FFN: x -> (silu(x @ w_gate) * (x @ w_up)) @ w_down
+    if (strcmp(typeName, "SwiGLU") == 0) {
+        if (!IS_TENSOR(args[0])) return false;
+        ObjTensor* x = AS_TENSOR(args[0]);
+        Value wgV, wuV, wdV;
+        if (dictGetByCString(dict, "w_gate", &wgV) && IS_TENSOR(wgV) &&
+            dictGetByCString(dict, "w_up", &wuV) && IS_TENSOR(wuV) &&
+            dictGetByCString(dict, "w_down", &wdV) && IS_TENSOR(wdV)) {
+            ObjTensor* wg = AS_TENSOR(wgV);
+            ObjTensor* wu = AS_TENSOR(wuV);
+            ObjTensor* wd = AS_TENSOR(wdV);
+
+            ObjTensor* g = autogradMatMul(x, wg);
+            push(OBJ_VAL(g));
+            ObjTensor* u = autogradMatMul(x, wu);
+            push(OBJ_VAL(u));
+
+            ObjTensor* act = newTensor(g->ndim, g->shape);
+            push(OBJ_VAL(act));
+            const double* gData = tensorGetDataOrDequant(g);
+            const double* uData = tensorGetDataOrDequant(u);
+            for (int64_t i = 0; i < act->totalElements; i++) {
+                double val = gData[i];
+                double silu_val = val / (1.0 + exp(-val));
+                act->data[i] = silu_val * uData[i];
+            }
+
+            ObjTensor* out = autogradMatMul(act, wd);
+            pop(); // act
+            pop(); // u
+            pop(); // g
             *outResult = OBJ_VAL(out);
             return true;
         }
