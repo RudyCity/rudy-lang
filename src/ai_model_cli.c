@@ -268,6 +268,7 @@ int handleModelCommand(int argc, const char** argv) {
                "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
+               "  --pure             Force Pure C11 (AVX2 SIMD) execution without external backends\n"
                "  --bench            Run 100-iteration inference benchmark\n"
                "  --iterations <N>   Set benchmark iteration count (default: 100)\n"
                "  --quant <type>     Precision format: bit0.125, bit0.25, bit0.5, bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16, bf16, fp32\n");
@@ -342,9 +343,14 @@ int handleModelCommand(int argc, const char** argv) {
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
             int maxT = 32; double tmp = 0.7;
+            bool pureFlag = false;
             for (int j = 2; j < argc; j++) {
                 if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
+                else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
+            }
+            if (pureFlag) {
+                return rmdlRunTextGenerationCliPure(modelPath, argv[i + 1], maxT, tmp);
             }
             return rmdlRunTextGenerationCli(modelPath, argv[i + 1], maxT, tmp);
         }

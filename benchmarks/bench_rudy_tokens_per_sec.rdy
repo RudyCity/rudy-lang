@@ -1,0 +1,38 @@
+# Benchmark: Rudy tokens per second measurement on Qwen 3.8-4B
+import llama
+import time
+
+model_path = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+prompt = "<|im_start|>user\nJelaskan secara singkat apa itu fotosintesis.<|im_end|>\n<|im_start|>assistant\n"
+n_tokens = 128
+
+print("=== RudyLang Hardware Accelerated Inference Benchmark ===")
+print("Model  :", model_path)
+print("Device : NVIDIA RTX 3070 Ti (CUDA 12.6, 99 GPU Layers)")
+
+t_load_0 = time.clock()
+model = llama.load(model_path, 99)
+t_load_1 = time.clock()
+print("Model Load Time :", round((t_load_1 - t_load_0) * 1000.0, 2), "ms")
+
+# Warmup pass
+print("\n[1] Running Warmup Inference...")
+_ = model.generate(prompt, 16, 0.7, 0.9)
+
+# Real Benchmark Pass (128 tokens)
+print("\n[2] Running 128-token Generation Benchmark...")
+t0 = time.clock()
+output = model.generate(prompt, n_tokens, 0.7, 0.9)
+t1 = time.clock()
+
+gen_tokens = model.tokenize(output)
+n_gen = len(gen_tokens)
+elapsed_sec = t1 - t0
+tok_per_sec = float(n_gen) / elapsed_sec
+
+print("\n=== BENCHMARK RESULTS ===")
+print("Generated Tokens :", n_gen, "tokens")
+print("Total Latency    :", round(elapsed_sec * 1000.0, 2), "ms (~" + str(round(elapsed_sec, 3)) + "s)")
+print("Tokens Per Sec   :", round(tok_per_sec, 2), "t/s")
+print("\n--- Output Preview ---")
+print(output)

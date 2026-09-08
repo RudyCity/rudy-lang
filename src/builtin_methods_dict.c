@@ -10,6 +10,7 @@
 #include "rudy/ai_rmdl_to_gguf.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
+#include "rudy/ai_pure_engine.h"
 #include "rudy/ai_serving.h"
 #include "rudy/web_framework.h"
 #include "rudy/web_features.h"
@@ -274,6 +275,14 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 }
                 if (strcmp(methodName, "generate") == 0 || strcmp(methodName, "chat") == 0) {
                     return modelDispatchGenerate(dict, methodName, argCount, args, outResult);
+                }
+                if (strcmp(methodName, "generate_pure") == 0) {
+                    const char* prompt = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+                    int maxTokens = (argCount >= 2 && IS_NUMBER(args[1])) ? (int)AS_NUMBER(args[1]) : 32;
+                    double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.7;
+                    ObjString* res = rmdlAutoregressiveGeneratePure(dict, prompt, maxTokens, temp, 0.9, 40, NULL, false);
+                    *outResult = OBJ_VAL(res ? res : copyString("", 0));
+                    return true;
                 }
                 if (strcmp(methodName, "train_step") == 0) {
                     Value callArgs[4];

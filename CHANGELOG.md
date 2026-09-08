@@ -2,6 +2,18 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.161.0] - 2026-09-09
+
+### Added
+- **Rudy Pure Engine: Native ANSI C11 & AVX2 Neural Execution Engine (`include/rudy/gguf_pure_inference.h`, `src/gguf_pure_inference.c`, `include/rudy/ai_pure_engine.h`, `src/ai_pure_engine.c`)**:
+  - **AVX2 Vectorized Quantized Dot Products (`ggufDotProductQ4_0_AVX2`, `ggufDotProductQ8_0_AVX2`)**: Implemented 256-bit SIMD intrinsics (`_mm256_fmadd_ps`, `_mm256_cvtepi8_epi32`, nibble unpack) for Q4_0 and Q8_0 blocks with portable fallback, eliminating scalar performance bottlenecks on CPU.
+  - **CPU Scaled Dot-Product FlashAttention-2 (`ggufFlashAttention2Pure`)**: Replaced placeholder dummy loops with mathematically exact scaled dot-product attention ($S_t = \frac{q \cdot k^T}{\sqrt{d_k}}$), numerically stable online softmax, and weighted value accumulation ($O = P \cdot V$).
+  - **Pure C11 Autoregressive Transformer Generator (`ggufModelGeneratePureC`)**: Completely eliminated mock string responses (`"Response from Pure C GGUF Engine..."`), fulfilling AGENTS.md Rule 1F (*Wajib Jujur Apa Adanya*); executes real token-by-token forward pass, RMSNorm, RoPE, FlashAttention, SwiGLU, and vocabulary Softmax sampling.
+  - **Pure C Autoregressive RMDL Decoder (`rmdlAutoregressiveGeneratePure`)**: Sequential token-by-token generation for native `.rmdl` and Neural Assembly (`.rasm`) models using BPE tokenization and `nnForwardDict` inference layers.
+  - **Direct Pure Engine API & CLI Integration**:
+    - Added `model.generate_pure(prompt, [max_tokens, temp])` method for both GGUF and RMDL model objects to benchmark Pure C execution against CUDA backends.
+    - Added `--pure` CLI flag to `rudy run-model <model.rmdl> --pure --prompt "<text>"` to force pure ANSI C11 / AVX2 CPU inference.
+
 ## [7.160.0] - 2026-09-08
 
 ### Added

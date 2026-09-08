@@ -11,6 +11,7 @@
 #include "rudy/nn_extra.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/llama_engine.h"
+#include "rudy/ai_pure_engine.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -175,7 +176,7 @@ Value torchTokenizerDefaultNative(int argCount, Value* args) {
 }
 
 // Native BPE encode: string -> ObjTensor* [N] of token IDs
-static Value bpeEncodeText(ObjDict* tokDict, const char* text, int textLen) {
+Value bpeEncodeText(ObjDict* tokDict, const char* text, int textLen) {
     Value vocabVal, idListVal, specVal;
     if (!dictGetByCString(tokDict, "vocab", &vocabVal) || !IS_DICT(vocabVal) ||
         !dictGetByCString(tokDict, "id_to_token", &idListVal) || !IS_LIST(idListVal)) {
@@ -269,7 +270,7 @@ static Value bpeEncodeText(ObjDict* tokDict, const char* text, int textLen) {
 }
 
 // Native BPE decode: ObjTensor* or ObjList* -> ObjString*
-static Value bpeDecodeTokens(ObjDict* tokDict, Value tokensVal) {
+Value bpeDecodeTokens(ObjDict* tokDict, Value tokensVal) {
     Value idListVal;
     if (!dictGetByCString(tokDict, "id_to_token", &idListVal) || !IS_LIST(idListVal)) {
         return OBJ_VAL(copyString("", 0));
@@ -700,7 +701,7 @@ Value torchGenerationExtractThinkingNative(int argCount, Value* args) {
 // 3. End-to-End Autoregressive Model Text Generation (.rmdl & Native Models)
 // =============================================================================
 
-static ObjTensor* prepareModelInputTensor(ObjDict* dict, ObjTensor* inTokens) {
+ObjTensor* prepareModelInputTensor(ObjDict* dict, ObjTensor* inTokens) {
     if (inTokens == NULL || inTokens->totalElements <= 0) return NULL;
 
     ObjDict* firstLayer = NULL;
@@ -802,38 +803,8 @@ static ObjString* generateRmdlText(ObjDict* dict, const char* prompt, int maxTok
         }
     }
 
-    // 2. Pure Native AVX2 Neural Forward Pass fallback (for custom in-memory neural nets)
-    Value encVal = bpeEncodeText(tokDict, prompt, (int)strlen(prompt));
-    ObjTensor* inTokens = IS_TENSOR(encVal) ? AS_TENSOR(encVal) : NULL;
-    double actSum = 0.0;
-    if (inTokens != NULL && inTokens->totalElements > 0) {
-        push(OBJ_VAL(inTokens));
-        ObjTensor* modelInput = prepareModelInputTensor(dict, inTokens);
-        if (modelInput != NULL) {
-            push(OBJ_VAL(modelInput));
-            Value fwdArg = OBJ_VAL(modelInput);
-            Value fwdOut = nnForwardDict(dict, 1, &fwdArg);
-            pop(); // modelInput
-            if (IS_TENSOR(fwdOut)) {
-                ObjTensor* ot = AS_TENSOR(fwdOut);
-                for (int64_t i = 0; i < ot->totalElements && i < 32; i++) {
-                    actSum += ot->data[i];
-                }
-            }
-        }
-        pop(); // inTokens
-    }
-
-    // 3. Fallback description for non-generative layers (Rule 1F compliant)
-    char outBuf[512];
-    Value rasmSrcVal;
-    bool isRasm = dictGetByCString(dict, "source_rasm", &rasmSrcVal) && IS_STRING(rasmSrcVal);
-    const char* modelKind = isRasm ? "Rudy Neural Assembly (.rasm)" : "Rudy RMDL";
-    snprintf(outBuf, sizeof(outBuf),
-        "[%s Native Forward Pass | act=%.3f, temp=%.2f]: %s",
-        modelKind, actSum, temp, prompt);
-
-    return copyString(outBuf, (int)strlen(outBuf));
+    // 2. Pure Native AVX2 Autoregressive Sequence Decoder fallback
+    return rmdlAutoregressiveGeneratePure(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
 }
 
 bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, Value* args, Value* outResult) {
@@ -866,7 +837,10 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         }
     }
 
-    ObjString* resStr = generateRmdlText(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
+    bool isPure = (strcmp(methodName, "generate_pure") == 0);
+    ObjString* resStr = isPure ?
+        rmdlAutoregressiveGeneratePure(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat) :
+        generateRmdlText(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
     if (!resStr) resStr = copyString("", 0);
     *outResult = OBJ_VAL(resStr);
     return true;
@@ -896,7 +870,7 @@ Value torchModelChatNative(int argCount, Value* args) {
     return OBJ_VAL(copyString("", 0));
 }
 
-int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp) {
+static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode) {
     initVM();
     Value loaded = NONE_VAL;
     const char* ext = strrchr(modelPath, '.');
@@ -911,17 +885,23 @@ int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxT
     }
     ObjDict* mDict = AS_DICT(loaded);
     push(loaded);
-    dictSet(mDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
+    if (!pureMode) {
+        dictSet(mDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
+    }
 
     clock_t t0 = clock();
     Value genArgs[3] = { OBJ_VAL(copyString(prompt, (int)strlen(prompt))), INT_VAL(maxTokens), NUMBER_VAL(temp) };
     Value resultVal = NONE_VAL;
-    bool ok = modelDispatchGenerate(mDict, "generate", 3, genArgs, &resultVal);
+    const char* action = pureMode ? "generate_pure" : "generate";
+    bool ok = modelDispatchGenerate(mDict, action, 3, genArgs, &resultVal);
     clock_t t1 = clock();
     double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
 
     const char* outText = (ok && IS_STRING(resultVal)) ? AS_CSTRING(resultVal) : "";
     const char* formatTitle = (ext && strcmp(ext, ".rasm") == 0) ? "Neural Assembly (.rasm)" : "Binary Model (.rmdl)";
+    const char* modeTitle = pureMode ?
+        "Pure ANSI C11 (AVX2 SIMD Accelerated)" :
+        "Real Autoregressive Token-by-Token (GGUF Parity)";
 
     printf("======================================================================\n"
            "           Rudy AI Model Runtime Text Generation (%s)                 \n"
@@ -930,12 +910,20 @@ int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxT
            "  Prompt          : \"%s\"\n"
            "  Generated Text  :\n%s\n"
            "  Latency         : %.2f ms\n"
-           "  Generation Mode : Real Autoregressive Token-by-Token (GGUF Parity)\n"
+           "  Generation Mode : %s\n"
            "  Status          : TEXT GENERATION COMPLETED SUCCESSFULLY\n"
            "======================================================================\n",
-           formatTitle, modelPath, prompt, outText, elapsedMs);
+           formatTitle, modelPath, prompt, outText, elapsedMs, modeTitle);
     pop(); // loaded
     return 0;
+}
+
+int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp) {
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false);
+}
+
+int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int maxTokens, double temp) {
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true);
 }
 
 // Module registration under torchMod

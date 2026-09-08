@@ -175,6 +175,7 @@ set(RUDY_CORE_SOURCES
     src/autograd_engine.c
     src/nn.c
     src/gguf.c
+    src/gguf_pure_inference.c
     src/llama_engine.c
     src/llama_inference.c
     src/mobile.c
@@ -192,6 +193,7 @@ set(RUDY_CORE_SOURCES
     src/ai_advanced_arch.c
     src/ai_frontier_arch.c
     src/ai_generation.c
+    src/ai_pure_engine.c
     src/ai_serving.c
     src/ai_gguf_converter.c
     src/gguf_dequant.c

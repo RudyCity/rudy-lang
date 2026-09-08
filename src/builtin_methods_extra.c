@@ -359,6 +359,15 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             *outResult = resVal;
             return true;
         }
+        if (strcmp(methodName, "generate_pure") == 0) {
+            const char* prompt = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "Hello";
+            int maxTokens = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 128;
+            char* genText = ggufModelGeneratePureC(m, prompt, maxTokens);
+            Value resVal = OBJ_VAL(copyString(genText, (int)strlen(genText)));
+            free(genText);
+            *outResult = resVal;
+            return true;
+        }
         if (strcmp(methodName, "context") == 0) {
             int nCtx = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 65536;
             if (m->nativeHardwareModel != NULL) {

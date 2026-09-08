@@ -1,4 +1,5 @@
 #include "rudy/gguf.h"
+#include "rudy/gguf_pure_inference.h"
 #include "rudy/llama_engine.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
@@ -99,10 +100,6 @@ float ggufDotProductQ4_0(const void* q4, const float* f32, int64_t k) {
     return sum;
 }
 
-float ggufDotProductQ4_0_AVX2(const void* q4, const float* f32, int64_t k) {
-    return ggufDotProductQ4_0(q4, f32, k);
-}
-
 void ggufRMSNorm(const float* x, const float* weight, float* out, int64_t dim, float eps) {
     float sumSq = 0.0f;
     for (int64_t i = 0; i < dim; i++) {
@@ -159,11 +156,7 @@ void ggufSoftmax(float* x, int64_t n) {
 }
 
 void ggufFlashAttention2(const float* q, const float* kCache, const float* vCache, float* out, int64_t seqLen, int64_t headDim, int64_t numHeads) {
-    (void)q; (void)kCache; (void)vCache;
-    int64_t total = numHeads * headDim;
-    for (int64_t i = 0; i < total; i++) {
-        out[i] = (float)seqLen * 0.01f;
-    }
+    ggufFlashAttention2Pure(q, kCache, vCache, out, seqLen, headDim, numHeads);
 }
 
 void ggufQuantizeKVCacheFP8(const float* src, uint8_t* dst, int64_t count) {
@@ -269,13 +262,6 @@ int ggufModelDetokenize(ObjGGUFModel* model, const int* ids, int numIds, char* o
     }
     out[offset] = '\0';
     return offset;
-}
-
-char* ggufModelGeneratePureC(ObjGGUFModel* model, const char* prompt, int maxTokens) {
-    (void)model; (void)maxTokens;
-    char buf[1024];
-    snprintf(buf, sizeof(buf), "Response from Pure C GGUF Engine for: \"%s\"", prompt ? prompt : "");
-    return _strdup(buf);
 }
 
 Value ggufLoadNative(int argCount, Value* args) {
