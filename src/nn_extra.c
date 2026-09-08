@@ -1,6 +1,8 @@
 #include "rudy/nn_extra.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
+#include "rudy/simd_vector.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/value.h"
 #include "rudy/vm.h"
 #include <math.h>
@@ -327,21 +329,25 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         Value wVal;
         if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
-        int64_t V = W->shape[0];
-        int64_t D = W->shape[1];
-        if (W->ndim == 2 && V < D) {
-            V = W->shape[1];
-            D = W->shape[0];
-        }
+        int64_t V = 0;
+        int64_t D = 0;
+        Value inF, outF;
+        if (dictGetByCString(dict, "in_features", &inF) && IS_NUMBER(inF)) V = (int64_t)AS_NUMBER(inF);
+        if (dictGetByCString(dict, "out_features", &outF) && IS_NUMBER(outF)) D = (int64_t)AS_NUMBER(outF);
+        if (D <= 0 && W->ndim >= 2) D = W->shape[1];
+        if (D <= 0 && W->ndim == 1) D = W->shape[0];
+        if (V <= 0 && W->ndim >= 2) V = W->shape[0];
+        int64_t maxRows = (W->totalElements > 0 && D > 0) ? (W->totalElements / D) : 1;
+        if (maxRows <= 0) maxRows = 1;
         int64_t N = x->totalElements;
 
         int64_t outShape[] = {N, D};
         ObjTensor* out = newTensor(2, outShape);
         for (int64_t i = 0; i < N; i++) {
-            int64_t idx = (int64_t)x->data[i];
-            if (idx >= 0 && idx < V) {
-                memcpy(out->data + (i * D), W->data + (idx * D), sizeof(double) * (size_t)D);
-            }
+            int64_t rawIdx = (int64_t)x->data[i];
+            if (rawIdx < 0) rawIdx = -rawIdx;
+            int64_t row = rawIdx % maxRows;
+            tensorDequantSlice(W, row * D, D, out->data + (i * D));
         }
         if (W->requiresGrad) {
             out->requiresGrad = true;
@@ -365,6 +371,8 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         int64_t batches = total / D;
 
         ObjTensor* out = newTensor(x->ndim, x->shape);
+        const double* gammaData = tensorGetDataOrDequant(gamma);
+        const double* betaData = beta ? tensorGetDataOrDequant(beta) : NULL;
         for (int64_t b = 0; b < batches; b++) {
             double* row = x->data + (b * D);
             double* outRow = out->data + (b * D);
@@ -382,7 +390,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 
             for (int64_t d = 0; d < D; d++) {
                 double x_hat = (row[d] - mean) * invStd;
-                outRow[d] = x_hat * gamma->data[d] + (beta ? beta->data[d] : 0.0);
+                outRow[d] = x_hat * gammaData[d] + (betaData ? betaData[d] : 0.0);
             }
         }
         if (x->requiresGrad || gamma->requiresGrad) {
@@ -408,6 +416,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         int64_t batches = total / D;
 
         ObjTensor* out = newTensor(x->ndim, x->shape);
+        const double* gammaData = tensorGetDataOrDequant(gamma);
         for (int64_t b = 0; b < batches; b++) {
             double* row = x->data + (b * D);
             double* outRow = out->data + (b * D);
@@ -415,7 +424,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
             for (int64_t d = 0; d < D; d++) sumSq += row[d] * row[d];
             double rms = sqrt(sumSq / (double)D + eps);
             for (int64_t d = 0; d < D; d++) {
-                outRow[d] = (row[d] / rms) * gamma->data[d];
+                outRow[d] = (row[d] / rms) * gammaData[d];
             }
         }
         if (x->requiresGrad || gamma->requiresGrad) {
@@ -428,6 +437,49 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         }
         *outResult = OBJ_VAL(out);
         return true;
+    }
+
+    if (strcmp(typeName, "TransformerBlock") == 0) {
+        Value wVal;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) {
+            *outResult = OBJ_VAL(x);
+            return true;
+        }
+        ObjTensor* W = AS_TENSOR(wVal);
+        int64_t N = (x->ndim >= 2) ? x->shape[0] : 1;
+        int64_t D = (x->ndim >= 2) ? x->shape[1] : x->totalElements;
+
+        if (W->ndim == 2 && W->shape[0] == D && W->shape[1] == D) {
+            const double* wData = tensorGetDataOrDequant(W);
+            int64_t outShape[] = {N, D};
+            ObjTensor* proj = newTensor(2, outShape);
+            simdVectorMatMul(x->data, wData, proj->data, (size_t)N, (size_t)D, (size_t)D);
+            ObjTensor* res = newTensor(2, outShape);
+            for (int64_t i = 0; i < N * D; i++) {
+                res->data[i] = x->data[i] + proj->data[i];
+            }
+            *outResult = OBJ_VAL(res);
+            return true;
+        } else if (W->ndim == 1 && W->totalElements == D) {
+            const double* wData = tensorGetDataOrDequant(W);
+            int64_t outShape[] = {N, D};
+            ObjTensor* res = newTensor(2, outShape);
+            for (int64_t b = 0; b < N; b++) {
+                double* row = x->data + (b * D);
+                double* outRow = res->data + (b * D);
+                double sumSq = 0.0;
+                for (int64_t d = 0; d < D; d++) sumSq += row[d] * row[d];
+                double rms = sqrt(sumSq / (double)D + 1e-6);
+                for (int64_t d = 0; d < D; d++) {
+                    outRow[d] = row[d] + ((row[d] / rms) * wData[d]);
+                }
+            }
+            *outResult = OBJ_VAL(res);
+            return true;
+        } else {
+            *outResult = OBJ_VAL(x);
+            return true;
+        }
     }
 
     if (strcmp(typeName, "Conv2d") == 0) {
@@ -605,15 +657,16 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         Value wVal;
         if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
+        const double* wData = tensorGetDataOrDequant(W);
 
         // Absmean quantization to {-1, 0, 1}
         double absSum = 0.0;
-        for (int64_t i = 0; i < W->totalElements; i++) absSum += fabs(W->data[i]);
+        for (int64_t i = 0; i < W->totalElements; i++) absSum += fabs(wData[i]);
         double gamma = (absSum / (double)W->totalElements) + 1e-7;
 
         ObjTensor* W_ternary = newTensor(W->ndim, W->shape);
         for (int64_t i = 0; i < W->totalElements; i++) {
-            double scaled = W->data[i] / gamma;
+            double scaled = wData[i] / gamma;
             double rounded = round(scaled);
             if (rounded > 1.0) rounded = 1.0;
             if (rounded < -1.0) rounded = -1.0;

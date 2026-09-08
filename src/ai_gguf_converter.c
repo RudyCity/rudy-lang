@@ -341,6 +341,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         fwrite(&tensors[t].rmdlOffset, sizeof(uint64_t), 1, fOut);
     }
 
+    /* Record file position where weight data begins (for header patching) */
+    int64_t weightDataStartPos = FTELL64(fOut);
+
     /* ====================================================================
      * OPTIMIZED 3-STAGE WEIGHT CONVERSION PIPELINE
      * Stage 1: Read GGUF block data & dequantize to FP32 (via gguf_dequant.h)
@@ -614,6 +617,18 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     if (rawBuf) free(rawBuf);
     if (fp32Buf) free(fp32Buf);
     if (writeBuf) free(writeBuf);
+
+    /* Compute actual weight bytes written and patch header if needed */
+    int64_t weightDataEndPos = FTELL64(fOut);
+    uint64_t actualWeightsLen = (uint64_t)(weightDataEndPos - weightDataStartPos);
+    if (actualWeightsLen != weightsLen) {
+        header.weightsLen = actualWeightsLen;
+        fflush(fOut);
+        FSEEK64(fOut, 0, SEEK_SET);
+        fwrite(&header, sizeof(RmdlHeader), 1, fOut);
+        fflush(fOut);
+        FSEEK64(fOut, weightDataEndPos, SEEK_SET);
+    }
 
     // Append trailer
     fwrite(RMDL_TRAILER, 1, 4, fOut);

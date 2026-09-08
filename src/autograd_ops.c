@@ -1,6 +1,7 @@
 #include "rudy/autograd.h"
 #include "rudy/simd_vector.h"
 #include "rudy/memory.h"
+#include "rudy/ai_quant_stream.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,7 +85,9 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
 
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
-    simdVectorMatMul(a->data, b->data, out->data, (size_t)M, (size_t)K, (size_t)N);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    simdVectorMatMul(aData, bData, out->data, (size_t)M, (size_t)K, (size_t)N);
 
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;

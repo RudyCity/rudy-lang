@@ -1,5 +1,6 @@
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_quant_pack.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_training.h"
 #include "rudy/autograd.h"
@@ -510,156 +511,38 @@ Value rmdlLoadModel(const char* filepath) {
     }
 
     bool streamError = false;
+    uint32_t truncatedAt = header.tensorCount;
     for (uint32_t t = 0; t < header.tensorCount; t++) {
         int64_t shape[8];
         for (uint32_t d = 0; d < sTensors[t].ndim && d < 8; d++) {
             shape[d] = (int64_t)sTensors[t].shape[d];
         }
-        loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
-        push(OBJ_VAL(loadedTensors[t]));
-
-        if (header.flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
-            int wPerBit = rmdlSubBitWeightsPerBit(header.flags);
-            int wPerByte = wPerBit * 8;
-            float scale = 1.0f;
-            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
-            double dScale = (double)scale;
-            int64_t total = (int64_t)sTensors[t].totalElements;
-            uint8_t chunk[65536];
-            int64_t i = 0;
-            while (i < total) {
-                int64_t remaining = total - i;
-                int64_t bytesToRead = (remaining + wPerByte - 1) / wPerByte;
-                if (bytesToRead > 65536) bytesToRead = 65536;
-                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
-                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
-                    uint8_t b = chunk[k];
-                    for (int bit = 0; bit < 8 && i < total; bit++) {
-                        double sign = (b & (1 << bit)) ? 1.0 : -1.0;
-                        double val = sign * dScale;
-                        for (int g = 0; g < wPerBit && i < total; g++) {
-                            loadedTensors[t]->data[i++] = val;
-                        }
+        if (header.flags != RMDL_FLAG_FP64) {
+            float qScale = 1.0f;
+            void* rawBytes = NULL;
+            size_t rawLen = 0;
+            if (!rmdlReadQuantizedTensorData(f, header.flags, (int64_t)sTensors[t].totalElements, &qScale, &rawBytes, &rawLen)) {
+                /* Truncated file: zero-fill this and all remaining tensors */
+                truncatedAt = t;
+                for (uint32_t r = t; r < header.tensorCount; r++) {
+                    int64_t rshape[8];
+                    for (uint32_t d = 0; d < sTensors[r].ndim && d < 8; d++) {
+                        rshape[d] = (int64_t)sTensors[r].shape[d];
                     }
+                    loadedTensors[r] = newQuantizedTensor((int)sTensors[r].ndim, rshape, header.flags, 1.0f, NULL, 0);
+                    push(OBJ_VAL(loadedTensors[r]));
                 }
+                break;
             }
-        } else if (header.flags & RMDL_FLAG_BIT1) {
-            float scale = 1.0f;
-            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
-            double dScale = (double)scale;
-            int64_t total = (int64_t)sTensors[t].totalElements;
-            uint8_t chunk[65536];
-            int64_t i = 0;
-            while (i < total) {
-                int64_t bytesToRead = (total - i + 7) / 8;
-                if (bytesToRead > 65536) bytesToRead = 65536;
-                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
-                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
-                    uint8_t b = chunk[k];
-                    for (int bit = 0; bit < 8 && i < total; bit++) {
-                        double sign = (b & (1 << bit)) ? 1.0 : -1.0;
-                        loadedTensors[t]->data[i++] = sign * dScale;
-                    }
-                }
-            }
-        } else if (header.flags & RMDL_FLAG_TERNARY) {
-            float scale = 1.0f;
-            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
-            double dScale = (double)scale;
-            int64_t total = (int64_t)sTensors[t].totalElements;
-            uint8_t chunk[65536];
-            int64_t i = 0;
-            while (i < total) {
-                int64_t bytesToRead = (total - i + 3) / 4;
-                if (bytesToRead > 65536) bytesToRead = 65536;
-                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
-                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
-                    uint8_t b = chunk[k];
-                    for (int p = 0; p < 4 && i < total; p++) {
-                        uint8_t code = (uint8_t)((b >> (p * 2)) & 0x03);
-                        double val = (code == 1) ? 1.0 : ((code == 2) ? -1.0 : 0.0);
-                        loadedTensors[t]->data[i++] = val * dScale;
-                    }
-                }
-            }
-        } else if (header.flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
-            uint16_t chunk[16384];
-            int64_t remaining = (int64_t)sTensors[t].totalElements;
-            int64_t offset = 0;
-            while (remaining > 0) {
-                int64_t toRead = remaining < 16384 ? remaining : 16384;
-                if (fread(chunk, sizeof(uint16_t), (size_t)toRead, f) != (size_t)toRead) {
-                    streamError = true;
-                    break;
-                }
-                if (header.flags & RMDL_FLAG_FP16) {
-                    for (int64_t k = 0; k < toRead; k++) {
-                        loadedTensors[t]->data[offset + k] = (double)rmdlFp16ToFloat(chunk[k]);
-                    }
-                } else {
-                    for (int64_t k = 0; k < toRead; k++) {
-                        loadedTensors[t]->data[offset + k] = (double)rmdlBf16ToFloat(chunk[k]);
-                    }
-                }
-                offset += toRead;
-                remaining -= toRead;
-            }
-        } else if (header.flags & RMDL_FLAG_FP32) {
-            float chunk[16384];
-            int64_t remaining = (int64_t)sTensors[t].totalElements;
-            int64_t offset = 0;
-            while (remaining > 0) {
-                int64_t toRead = remaining < 16384 ? remaining : 16384;
-                if (fread(chunk, sizeof(float), (size_t)toRead, f) != (size_t)toRead) {
-                    streamError = true;
-                    break;
-                }
-#if defined(__AVX2__) || defined(_M_X64) || defined(__x86_64__)
-                int64_t k = 0;
-                for (; k + 4 <= toRead; k += 4) {
-                    __m128 f4 = _mm_loadu_ps(&chunk[k]);
-                    __m256d d4 = _mm256_cvtps_pd(f4);
-                    _mm256_storeu_pd(&loadedTensors[t]->data[offset + k], d4);
-                }
-                for (; k < toRead; k++) {
-                    loadedTensors[t]->data[offset + k] = (double)chunk[k];
-                }
-#else
-                for (int64_t k = 0; k < toRead; k++) {
-                    loadedTensors[t]->data[offset + k] = (double)chunk[k];
-                }
-#endif
-                offset += toRead;
-                remaining -= toRead;
-            }
-        } else if (header.flags & RMDL_FLAG_FP64) {
-            // FP64: Direct streaming read into destination tensor buffer
+            loadedTensors[t] = newQuantizedTensor((int)sTensors[t].ndim, shape, header.flags, qScale, rawBytes, 1);
+            push(OBJ_VAL(loadedTensors[t]));
+        } else {
+            loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
+            push(OBJ_VAL(loadedTensors[t]));
             size_t nRead = fread(loadedTensors[t]->data, sizeof(double), (size_t)sTensors[t].totalElements, f);
             if (nRead != (size_t)sTensors[t].totalElements) {
                 streamError = true;
                 break;
-            }
-        } else {
-            // Universal N-bit integer dequantization (INT2, INT3, INT4, INT5, INT6, INT7, INT8)
-            int nBits = rmdlFlagToBits(header.flags);
-            float scale = 1.0f;
-            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
-            double dScale = (double)scale;
-            int64_t total = (int64_t)sTensors[t].totalElements;
-            uint8_t chunk[32768 + 8];
-            int64_t i = 0;
-            while (i < total) {
-                int64_t batchCount = (total - i < 16384) ? (total - i) : 16384;
-                size_t bytesToRead = ((size_t)batchCount * (size_t)nBits + 7) / 8;
-                if (fread(chunk, 1, bytesToRead, f) != bytesToRead) { streamError = true; break; }
-                chunk[bytesToRead] = 0; chunk[bytesToRead + 1] = 0; chunk[bytesToRead + 2] = 0; chunk[bytesToRead + 3] = 0;
-                RudyBitReader br;
-                rmdlBitReaderInit(&br, chunk);
-                for (int64_t k = 0; k < batchCount && i < total; k++) {
-                    uint32_t code = rmdlBitReaderRead(&br, nBits);
-                    int q = rmdlDequantizeInt(code, nBits);
-                    loadedTensors[t]->data[i++] = (double)q * dScale;
-                }
             }
         }
     }

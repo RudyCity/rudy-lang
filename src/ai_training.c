@@ -7,6 +7,7 @@
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
 #include "rudy/ai_device.h"
+#include "rudy/ai_quant_stream.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -416,6 +417,11 @@ bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, 
         ObjTensor* rMean = IS_TENSOR(rmVal) ? AS_TENSOR(rmVal) : NULL;
         ObjTensor* rVar = IS_TENSOR(rvVal) ? AS_TENSOR(rvVal) : NULL;
 
+        const double* gammaData = gamma ? tensorGetDataOrDequant(gamma) : NULL;
+        const double* betaData = beta ? tensorGetDataOrDequant(beta) : NULL;
+        const double* rMeanData = rMean ? tensorGetDataOrDequant(rMean) : NULL;
+        const double* rVarData = rVar ? tensorGetDataOrDequant(rVar) : NULL;
+
         ObjTensor* out = newTensor(2, x->shape);
 
         for (int64_t c = 0; c < D; c++) {
@@ -431,18 +437,18 @@ bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, 
                 }
                 var = varSum / (double)B;
 
-                if (rMean && rVar) {
+                if (rMean && rMean->data && rVar && rVar->data) {
                     rMean->data[c] = (1.0 - momentum) * rMean->data[c] + momentum * mean;
                     rVar->data[c]  = (1.0 - momentum) * rVar->data[c]  + momentum * var;
                 }
-            } else if (rMean && rVar) {
-                mean = rMean->data[c];
-                var = rVar->data[c];
+            } else if (rMeanData && rVarData) {
+                mean = rMeanData[c];
+                var = rVarData[c];
             }
 
             double invStd = 1.0 / sqrt(var + eps);
-            double g = (gamma && c < gamma->totalElements) ? gamma->data[c] : 1.0;
-            double b_val = (beta && c < beta->totalElements) ? beta->data[c] : 0.0;
+            double g = (gammaData && c < gamma->totalElements) ? gammaData[c] : 1.0;
+            double b_val = (betaData && c < beta->totalElements) ? betaData[c] : 0.0;
 
             for (int64_t b = 0; b < B; b++) {
                 double x_hat = (x->data[b * D + c] - mean) * invStd;

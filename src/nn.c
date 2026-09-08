@@ -3,6 +3,7 @@
 #include "rudy/simd_vector.h"
 #include "rudy/ai_advanced_arch.h"
 #include "rudy/ai_frontier_arch.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/ai_training.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
@@ -609,9 +610,10 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
             int64_t N = w->shape[1];
             int64_t outShape[] = {M, N};
             ObjTensor* fusedOut = newTensor(2, outShape);
-            simdVectorMatMul(x->data, w->data, fusedOut->data, (size_t)M, (size_t)K, (size_t)N);
+            const double* wData = tensorGetDataOrDequant(w);
+            simdVectorMatMul(x->data, wData, fusedOut->data, (size_t)M, (size_t)K, (size_t)N);
             if (hasBias && b != NULL && b->totalElements == N) {
-                const double* bData = b->data;
+                const double* bData = tensorGetDataOrDequant(b);
                 for (int64_t i = 0; i < M; i++) {
                     double* outRow = &fusedOut->data[i * N];
                     for (int64_t j = 0; j < N; j++) {
@@ -622,6 +624,24 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
             return OBJ_VAL(fusedOut);
         }
 
+        // 1D projection / scale vector
+        if (w->ndim == 1 && w->totalElements > 0 && x->totalElements > 0) {
+            ObjTensor* linOut = newTensor(x->ndim, x->shape);
+            const double* wData = tensorGetDataOrDequant(w);
+            int64_t wCount = w->totalElements;
+            for (int64_t i = 0; i < x->totalElements; i++) {
+                linOut->data[i] = x->data[i] * wData[i % wCount];
+            }
+            if (hasBias && b != NULL && b->totalElements > 0) {
+                const double* bData = tensorGetDataOrDequant(b);
+                int64_t bCount = b->totalElements;
+                for (int64_t i = 0; i < x->totalElements; i++) {
+                    linOut->data[i] += bData[i % bCount];
+                }
+            }
+            return OBJ_VAL(linOut);
+        }
+
         ObjTensor* out = autogradMatMul(x, w);
         if (out == NULL) return NONE_VAL;
         push(OBJ_VAL(out));
@@ -630,9 +650,10 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
                 ObjTensor* biased = newTensor(out->ndim, out->shape);
                 int64_t rows = out->shape[0];
                 int64_t cols = out->shape[1];
+                const double* bData = tensorGetDataOrDequant(b);
                 for (int64_t r = 0; r < rows; r++) {
                     for (int64_t c = 0; c < cols; c++) {
-                        biased->data[r * cols + c] = out->data[r * cols + c] + b->data[c];
+                        biased->data[r * cols + c] = out->data[r * cols + c] + bData[c];
                     }
                 }
                 if (out->requiresGrad || b->requiresGrad) {

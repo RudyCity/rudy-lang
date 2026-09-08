@@ -571,10 +571,15 @@ static void freeObject(Obj* object) {
                 gpuFree(tensor->gpuPointer);
                 tensor->gpuPointer = NULL;
                 tensor->onGpu = false;
+            } else if (tensor->intParam2 && tensor->gpuPointer != NULL) {
+                free(tensor->gpuPointer);
+                tensor->gpuPointer = NULL;
             }
             FREE_ARRAY(int64_t, tensor->shape, tensor->ndim);
             FREE_ARRAY(int64_t, tensor->strides, tensor->ndim);
-            FREE_ARRAY(double, tensor->data, tensor->totalElements > 0 ? tensor->totalElements : 1);
+            if (tensor->data != NULL) {
+                FREE_ARRAY(double, tensor->data, tensor->totalElements > 0 ? tensor->totalElements : 1);
+            }
             FREE(ObjTensor, object);
             break;
         }

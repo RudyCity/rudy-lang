@@ -2,6 +2,7 @@
 #include "rudy/gpu.h"
 #include "rudy/simd_vector.h"
 #include "rudy/ai_device.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/memory.h"
 #include "rudy/table.h"
 #include "rudy/value.h"
@@ -52,6 +53,49 @@ ObjTensor* newTensor(int ndim, const int64_t* shape) {
 
     tensor->data = ALLOCATE(double, total > 0 ? total : 1);
     for (int64_t i = 0; i < total; i++) tensor->data[i] = 0.0;
+
+    pop();
+    return tensor;
+}
+
+ObjTensor* newQuantizedTensor(int ndim, const int64_t* shape, uint32_t quantFlags, float scale, void* rawBytes, int ownData) {
+    ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
+    tensor->ndim = ndim;
+    tensor->shape = NULL;
+    tensor->strides = NULL;
+    tensor->data = NULL; // Zero FP64 allocation!
+    tensor->totalElements = 0;
+    tensor->onGpu = false;
+    tensor->gpuPointer = rawBytes; // Points to compact quantized buffer
+    tensor->requiresGrad = false;
+    tensor->grad = NULL;
+    tensor->op = AUTOGRAD_NONE;
+    tensor->prev1 = NULL;
+    tensor->prev2 = NULL;
+    tensor->prev3 = NULL;
+    tensor->scalarParam = (double)scale;
+    tensor->intParam1 = (int)quantFlags;
+    tensor->intParam2 = ownData;
+    tensor->intParam3 = 0;
+
+    push(OBJ_VAL(tensor));
+
+    tensor->shape = ALLOCATE(int64_t, ndim);
+    tensor->strides = ALLOCATE(int64_t, ndim);
+
+    int64_t total = 1;
+    for (int i = 0; i < ndim; i++) {
+        tensor->shape[i] = shape[i];
+        total *= shape[i];
+    }
+    tensor->totalElements = total;
+
+    // Row-major strides
+    int64_t stride = 1;
+    for (int i = ndim - 1; i >= 0; i--) {
+        tensor->strides[i] = stride;
+        stride *= shape[i];
+    }
 
     pop();
     return tensor;
@@ -134,7 +178,9 @@ ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
     push(OBJ_VAL(out));
 
     // Offload to GPU parallel compute kernel
-    gpuMatMul(a->data, b->data, out->data, M, K, N);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    gpuMatMul(aData, bData, out->data, M, K, N);
 
     // If inputs were on GPU, keep result on GPU
     if (a->onGpu || b->onGpu) {

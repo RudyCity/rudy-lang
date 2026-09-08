@@ -394,6 +394,7 @@ ObjModule* newModule(ObjString* name);
 
 // Tensor Object
 ObjTensor* newTensor(int ndim, const int64_t* shape);
+ObjTensor* newQuantizedTensor(int ndim, const int64_t* shape, uint32_t quantFlags, float scale, void* rawBytes, int ownData);
 ObjTensor* tensorZeros(int ndim, const int64_t* shape);
 ObjTensor* tensorOnes(int ndim, const int64_t* shape);
 ObjTensor* tensorRandn(int ndim, const int64_t* shape);

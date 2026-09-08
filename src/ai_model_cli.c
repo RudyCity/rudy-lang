@@ -110,23 +110,37 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
         fprintf(stderr, "Failed to load model '%s' for inference execution.\n", modelPath);
         return 1;
     }
+    push(loaded);
     ObjDict* mDict = AS_DICT(loaded);
 
     // Determine input dimensions from first layer
     int64_t inDim = 896;
+    bool isEmbedding = false;
     Value layersVal;
     if (dictGetByCString(mDict, "layers", &layersVal) && IS_LIST(layersVal)) {
         ObjList* lList = AS_LIST(layersVal);
         if (lList->items.count > 0 && IS_DICT(lList->items.values[0])) {
+            ObjDict* fl = AS_DICT(lList->items.values[0]);
+            Value flType;
+            if (dictGetByCString(fl, "type", &flType) && IS_STRING(flType) && strcmp(AS_CSTRING(flType), "Embedding") == 0) {
+                isEmbedding = true;
+            }
             Value inF;
-            if (dictGetByCString(AS_DICT(lList->items.values[0]), "in_features", &inF) && IS_NUMBER(inF)) {
+            if (dictGetByCString(fl, "in_features", &inF) && IS_NUMBER(inF)) {
                 inDim = (int64_t)AS_NUMBER(inF);
             }
         }
     }
 
-    int64_t inShape[] = {1, inDim};
-    ObjTensor* sampleInput = tensorRandn(2, inShape);
+    ObjTensor* sampleInput = NULL;
+    if (isEmbedding) {
+        int64_t inShape[] = {1, 1};
+        sampleInput = newTensor(2, inShape);
+        sampleInput->data[0] = 1.0;
+    } else {
+        int64_t inShape[] = {1, inDim};
+        sampleInput = tensorRandn(2, inShape);
+    }
     push(OBJ_VAL(sampleInput));
     Value fwdArg = OBJ_VAL(sampleInput);
 
@@ -159,8 +173,9 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
                "  Kernel Backend   : AVX2 SIMD FMA Accelerated (Pure C11)\n"
                "  Status           : BENCHMARK COMPLETED SUCCESSFULLY\n"
                "======================================================================\n",
-               modelPath, loadMs, (long long)inDim, iters, totalMs, avgMs, infPerSec);
-        pop();
+                modelPath, loadMs, (long long)sampleInput->shape[1], iters, totalMs, avgMs, infPerSec);
+        pop(); // sampleInput
+        pop(); // loaded
         return 0;
     }
 
@@ -176,7 +191,7 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
            "  Load Time       : %.2f ms\n"
            "  Input Shape     : [1, %lld]\n"
            "  Inference Time  : %.3f ms\n",
-           modelPath, loadMs, (long long)inDim, elapsedMs);
+           modelPath, loadMs, (long long)sampleInput->shape[1], elapsedMs);
     if (IS_TENSOR(outVal)) {
         ObjTensor* outT = AS_TENSOR(outVal);
         printf("  Output Shape    : [");
@@ -187,7 +202,8 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
     }
     printf("  Status          : INFERENCE COMPLETED SUCCESSFULLY\n"
            "======================================================================\n");
-    pop();
+    pop(); // sampleInput
+    pop(); // loaded
     return 0;
 }
 
