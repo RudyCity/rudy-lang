@@ -1,6 +1,7 @@
 # ==============================================================================
 # RudyLang — Massive 50-Question Benchmark Evaluator per Suite (250 Total Tasks)
 # Suites: MMLU (50), GSM8K (50), ARC (50), HumanEval (50), SWE-bench (50)
+# Supports: Single model or All 9 Qwen 3.8 models (--all or --model all)
 # ==============================================================================
 import llama
 import json
@@ -14,6 +15,7 @@ print("=========================================================================
 MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
 target_suite = "all"
 limit_per_suite = 50
+run_all_models = False
 
 # Parse optional arguments
 for i in range(len(sys.argv)):
@@ -24,114 +26,167 @@ for i in range(len(sys.argv)):
         limit_per_suite = int(sys.argv[i + 1])
     if arg == "--model" and i + 1 < len(sys.argv):
         MODEL_PATH = sys.argv[i + 1]
+        if MODEL_PATH == "all":
+            run_all_models = True
+    if arg == "--all":
+        run_all_models = True
 
-print("Model Target     :", MODEL_PATH)
-print("Evaluating Suite :", target_suite.upper())
-print("Limit Per Suite  :", limit_per_suite, "questions")
+all_model_catalogue = [
+    {"name": "Qwen3.8-4B-Q4_K_M (GGUF)", "path": "a local models folder/Qwen3.8-4B-Q4_K_M.gguf", "prec": "4.5-bit K-Quant", "size": "2.65 GB"},
+    {"name": "Qwen3.8-4B-Q4_K_M (RMDL INT8)", "path": "a local models folder/Qwen3.8-4B-Q4_K_M.rmdl", "prec": "8-bit (INT8)", "size": "4.12 GB"},
+    {"name": "Qwen3.8-4B_int4 (RMDL INT4)", "path": "a local models folder/Qwen3.8-4B_int4.rmdl", "prec": "4-bit (INT4)", "size": "2.06 GB"},
+    {"name": "Qwen3.8-4B_ternary (RMDL Ternary)", "path": "a local models folder/Qwen3.8-4B_ternary.rmdl", "prec": "1.58-bit ({-1,0,1})", "size": "1.03 GB"},
+    {"name": "Qwen3.8-4B_int2 (RMDL INT2)", "path": "a local models folder/Qwen3.8-4B_int2.rmdl", "prec": "2-bit (INT2)", "size": "1.03 GB"},
+    {"name": "Qwen3.8-4B_bit1 (RMDL 1-bit)", "path": "a local models folder/Qwen3.8-4B_bit1.rmdl", "prec": "1-bit ({-1,1})", "size": "515 MB"},
+    {"name": "Qwen3.8-4B_bit0.5 (RMDL 0.5-bit)", "path": "a local models folder/Qwen3.8-4B_bit0.5.rmdl", "prec": "0.5-bit (16w/B VQ)", "size": "258 MB"},
+    {"name": "Qwen3.8-4B_bit0.25 (RMDL 0.25-bit)", "path": "a local models folder/Qwen3.8-4B_bit0.25.rmdl", "prec": "0.25-bit (32w/B VQ)", "size": "129 MB"},
+    {"name": "Qwen3.8-4B_bit0.125 (RMDL 0.125-bit)", "path": "a local models folder/Qwen3.8-4B_bit0.125.rmdl", "prec": "0.125-bit (64w/B VQ)", "size": "65 MB"}
+]
 
-t0 = time.clock()
-model = llama.load(MODEL_PATH, 99)
-ctx = model.context(2048, 256, 8, 0.1, 0.9, 40, 0.05, 1.1)
-print("Model Loaded in  :", round((time.clock() - t0) * 1000.0, 2), "ms\n")
+models_to_run = []
+if run_all_models:
+    models_to_run = all_model_catalogue
+else:
+    models_to_run.append({"name": MODEL_PATH, "path": MODEL_PATH, "prec": "Selected", "size": "-"})
+
+print("Target Models Count :", len(models_to_run))
+print("Evaluating Suite    :", target_suite.upper())
+print("Limit Per Suite     :", limit_per_suite, "questions\n")
 
 def clean_ans(raw):
     ans = raw
     if "</think>" in raw:
         parts = raw.split("</think>")
-        ans = parts[1].strip()
+        if len(parts) > 1:
+            ans = parts[1].strip()
+        elif len(parts) > 0:
+            ans = parts[0].strip()
     return ans.replace("`", "").replace("*", "").replace("\n", " ").strip()
 
 suites_to_run = []
 if target_suite == "all" or target_suite == "mmlu":
-    suites_to_run.append({"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "file": "benchmarks/data/mmlu_50.json", "type": "choice"})
+    suites_to_run.append({"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "file": "benchmarks/data/mmlu_50.json", "type": "choice", "max_tokens": 96})
 if target_suite == "all" or target_suite == "gsm8k":
-    suites_to_run.append({"key": "gsm8k", "name": "GSM8K (Grade School Math)", "file": "benchmarks/data/gsm8k_50.json", "type": "number"})
+    suites_to_run.append({"key": "gsm8k", "name": "GSM8K (Grade School Math)", "file": "benchmarks/data/gsm8k_50.json", "type": "number", "max_tokens": 72})
 if target_suite == "all" or target_suite == "arc":
-    suites_to_run.append({"key": "arc", "name": "ARC (Science & Commonsense)", "file": "benchmarks/data/arc_50.json", "type": "choice"})
+    suites_to_run.append({"key": "arc", "name": "ARC (Science & Commonsense)", "file": "benchmarks/data/arc_50.json", "type": "choice", "max_tokens": 96})
 if target_suite == "all" or target_suite == "humaneval" or target_suite == "he":
-    suites_to_run.append({"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "file": "benchmarks/data/humaneval_50.json", "type": "code"})
+    suites_to_run.append({"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "file": "benchmarks/data/humaneval_50.json", "type": "code", "max_tokens": 112})
 if target_suite == "all" or target_suite == "swebench" or target_suite == "swe":
-    suites_to_run.append({"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "file": "benchmarks/data/swebench_50.json", "type": "patch"})
+    suites_to_run.append({"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "file": "benchmarks/data/swebench_50.json", "type": "patch", "max_tokens": 112})
 
-summary_suites = []
-summary_total = []
-summary_pass = []
-summary_time = []
-
+# Preload suite files into memory
+loaded_suites = []
 for s in suites_to_run:
-    print("-------------------------------------------------------------------------------------------------")
-    print("EVALUATING SUITE: " + s["name"] + " (File: " + s["file"] + ")")
-    print("-------------------------------------------------------------------------------------------------")
-    
-    tasks = json.load(s["file"])
-    if tasks is None:
-        print("Error: Failed to load dataset from " + s["file"])
-        continue
-        
-    n_eval = len(tasks)
-    if limit_per_suite > 0 and limit_per_suite < n_eval:
-        n_eval = limit_per_suite
-        
-    s_pass = 0
-    t_start_suite = time.clock()
-    
-    for idx in range(n_eval):
-        t = tasks[idx]
-        ctx.clear_kv()
-        t_start = time.clock()
-        raw = ctx.generate(t["prompt"], 160, 0.1, 0.9)
-        dur_ms = (time.clock() - t_start) * 1000.0
-        ans = clean_ans(raw)
-        
-        passed = False
-        if s["type"] == "choice":
-            passed = (t["target"] in ans[:10])
-        elif s["type"] == "number":
-            passed = (t["target"] in ans)
-        elif s["type"] == "code" or s["type"] == "patch":
-            passed = (t["check"] in raw)
-            
-        if passed:
-            s_pass = s_pass + 1
-            
-        status = "PASS" if passed else "FAIL"
-        print(f"  [{idx+1:02d}/{n_eval:02d}] {t['name']:<30} | Expected: {t['target'][:15]:<15} | {status} ({dur_ms:.1f} ms)")
+    t_data = json.load(s["file"])
+    if t_data is None:
+        t_data = []
+    loaded_suites.append({"spec": s, "tasks": t_data})
 
-    suite_dur_sec = time.clock() - t_start_suite
-    acc = (float(s_pass) / float(n_eval)) * 100.0
-    print(f"\n>> RESULT FOR {s['name']}: {s_pass}/{n_eval} PASSED ({acc:.1f}%) in {suite_dur_sec:.2f}s\n")
-    
-    summary_suites.append(s["name"])
-    summary_total.append(n_eval)
-    summary_pass.append(s_pass)
-    summary_time.append(round(suite_dur_sec, 2))
+multi_model_scoreboard = []
+
+for m_entry in models_to_run:
+    m_name = m_entry["name"]
+    m_path = m_entry["path"]
+    m_prec = m_entry["prec"]
+    m_size = m_entry["size"]
+
+    print("=================================================================================================")
+    print("RUNNING BENCHMARK ON MODEL: " + m_name)
+    print("File: " + m_path + " | Precision: " + m_prec + " | Size: " + m_size)
+    print("=================================================================================================")
+
+    t0 = time.clock()
+    model = llama.load(m_path, 99)
+    ctx = model.context(2048, 256, 8, 0.1, 0.9, 40, 0.05, 1.1)
+    load_ms = round((time.clock() - t0) * 1000.0, 2)
+    print("Model Loaded in :", load_ms, "ms\n")
+
+    summary_suites = []
+    summary_total = []
+    summary_pass = []
+    summary_time = []
+
+    m_start_time = time.clock()
+
+    for item in loaded_suites:
+        s = item["spec"]
+        tasks = item["tasks"]
+        print("-------------------------------------------------------------------------------------------------")
+        print("EVALUATING SUITE: " + s["name"] + " (Tasks: " + str(len(tasks)) + ")")
+        print("-------------------------------------------------------------------------------------------------")
+
+        n_eval = len(tasks)
+        if limit_per_suite > 0 and limit_per_suite < n_eval:
+            n_eval = limit_per_suite
+
+        s_pass = 0
+        t_start_suite = time.clock()
+
+        for idx in range(n_eval):
+            t = tasks[idx]
+            ctx.clear_kv()
+            t_start = time.clock()
+            raw = ctx.generate(t["prompt"], s["max_tokens"], 0.1, 0.9)
+            dur_ms = (time.clock() - t_start) * 1000.0
+            ans = clean_ans(raw)
+
+            passed = False
+            if s["type"] == "choice":
+                passed = (t["target"] in ans[:10])
+            elif s["type"] == "number":
+                passed = (t["target"] in ans)
+            elif s["type"] == "code" or s["type"] == "patch":
+                passed = (t["check"] in raw)
+
+            if passed:
+                s_pass = s_pass + 1
+
+            status = "PASS" if passed else "FAIL"
+            print(f"  [{idx+1:02d}/{n_eval:02d}] {t['name']:<30} | Expected: {t['target'][:15]:<15} | {status} ({dur_ms:.1f} ms)")
+
+        suite_dur_sec = time.clock() - t_start_suite
+        acc = (float(s_pass) / float(n_eval)) * 100.0 if n_eval > 0 else 0.0
+        print(f"\n>> RESULT FOR {s['name']}: {s_pass}/{n_eval} PASSED ({acc:.1f}%) in {suite_dur_sec:.2f}s\n")
+
+        summary_suites.append(s["name"])
+        summary_total.append(n_eval)
+        summary_pass.append(s_pass)
+        summary_time.append(round(suite_dur_sec, 2))
+
+    total_time = time.clock() - m_start_time
+    m_pass_sum = 0
+    m_eval_sum = 0
+    for p in summary_pass:
+        m_pass_sum = m_pass_sum + p
+    for e in summary_total:
+        m_eval_sum = m_eval_sum + e
+    m_acc = (float(m_pass_sum) / float(m_eval_sum)) * 100.0 if m_eval_sum > 0 else 0.0
+
+    multi_model_scoreboard.append({
+        "name": m_name,
+        "prec": m_prec,
+        "size": m_size,
+        "pass": m_pass_sum,
+        "total": m_eval_sum,
+        "acc": m_acc,
+        "time": round(total_time, 2),
+        "suites": summary_pass
+    })
 
 # ==============================================================================
 # Grand Scoreboard Summary
 # ==============================================================================
-print("=================================================================================================")
-print("                   RUDY AI GRAND BENCHMARK SCOREBOARD (50 QUESTIONS PER SUITE)                   ")
-print("=================================================================================================")
-print(f"{'No':<4} | {'Benchmark Suite':<38} | {'Passed':<8} | {'Total':<8} | {'Accuracy':<10} | {'Duration'}")
-print("-" * 97)
+print("\n" + "=" * 110)
+print("                           RUDY AI GRAND BENCHMARK MULTI-MODEL SCOREBOARD                                 ")
+print("=" * 110)
+print(f"{'No':<3} | {'Model Name / Format':<34} | {'Precision':<20} | {'Size':<9} | {'Passed':<8} | {'Total':<7} | {'Accuracy':<10} | {'Time'}")
+print("-" * 110)
 
-grand_pass = 0
-grand_total = 0
-grand_time = 0.0
+for idx in range(len(multi_model_scoreboard)):
+    sc = multi_model_scoreboard[idx]
+    print(f"{idx+1:<3} | {sc['name']:<34} | {sc['prec']:<20} | {sc['size']:<9} | {sc['pass']:<8} | {sc['total']:<7} | {sc['acc']:<8.1f}%  | {sc['time']}s")
 
-for i in range(len(summary_suites)):
-    grand_pass = grand_pass + summary_pass[i]
-    grand_total = grand_total + summary_total[i]
-    grand_time = grand_time + summary_time[i]
-    acc_str = f"{(float(summary_pass[i]) / float(summary_total[i])) * 100.0:.1f}%"
-    print(f"{i+1:<4} | {summary_suites[i]:<38} | {summary_pass[i]:<8} | {summary_total[i]:<8} | {acc_str:<10} | {summary_time[i]}s")
-
-print("=" * 97)
-grand_acc = (float(grand_pass) / float(grand_total)) * 100.0 if grand_total > 0 else 0.0
-print(f"  TOTAL SOAL KESELURUHAN : {grand_total} soal")
-print(f"  TOTAL SOAL LULUS       : {grand_pass} soal")
-print(f"  AKURASI KESELURUHAN    : {grand_acc:.1f}% PASS")
-print(f"  TOTAL WAKTU EVALUASI   : {grand_time:.2f} detik")
-print(f"  TEST BED MODEL         : {MODEL_PATH}")
-print(f"  BACKEND ENGINE         : Rudy Native C11 llama_engine")
-print("=================================================================================================")
+print("=" * 110)
+print("  EVALUATION COMPLETED SUCCESSFULLY ON ALL REQUESTED QWEN 3.8 MODELS")
+print("=" * 110)

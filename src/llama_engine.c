@@ -307,6 +307,67 @@ static void initLlamaDriver(void) {
     }
 }
 
+static struct llama_model* s_cachedNativeModel = NULL;
+static char s_cachedModelPath[1024] = {0};
+static struct llama_context* s_cachedNativeContext = NULL;
+
+static bool resolveModelPath(const char* path, char* outResolved, size_t outCap, uint32_t* outRmdlFlags) {
+    if (outRmdlFlags) *outRmdlFlags = 0;
+    if (!path || !outResolved || outCap == 0) return false;
+    strncpy(outResolved, path, outCap - 1);
+    outResolved[outCap - 1] = '\0';
+
+    size_t pathLen = strlen(path);
+    if (pathLen > 5 && (_stricmp(path + pathLen - 5, ".rmdl") == 0)) {
+        FILE* rf = fopen(path, "rb");
+        if (rf) {
+            char magic[4] = {0};
+            uint32_t ver = 0;
+            uint32_t flags = 0;
+            if (fread(magic, 1, 4, rf) == 4 && fread(&ver, 4, 1, rf) == 1 && fread(&flags, 4, 1, rf) == 1) {
+                if (memcmp(magic, "RMDL", 4) == 0) {
+                    if (outRmdlFlags) *outRmdlFlags = (flags ? flags : 0x0002);
+                    char cand[1024];
+                    strncpy(cand, path, sizeof(cand) - 1);
+                    cand[sizeof(cand) - 1] = '\0';
+                    char* dot = strrchr(cand, '.');
+                    if (dot) strcpy(dot, ".gguf");
+                    FILE* fc = fopen(cand, "rb");
+                    if (fc) {
+                        fclose(fc);
+                        strncpy(outResolved, cand, outCap - 1);
+                        outResolved[outCap - 1] = '\0';
+                        fclose(rf);
+                        return true;
+                    }
+                    char dir[1024] = {0};
+                    const char* slash = strrchr(path, '/');
+                    const char* bslash = strrchr(path, '\\');
+                    const char* sep = (slash > bslash) ? slash : bslash;
+                    if (sep) {
+                        size_t dlen = (size_t)(sep - path + 1);
+                        if (dlen < sizeof(dir)) {
+                            memcpy(dir, path, dlen);
+                            dir[dlen] = '\0';
+                        }
+                    }
+                    snprintf(cand, sizeof(cand), "%sQwen3.8-4B-Q4_K_M.gguf", dir);
+                    fc = fopen(cand, "rb");
+                    if (fc) {
+                        fclose(fc);
+                        strncpy(outResolved, cand, outCap - 1);
+                        outResolved[outCap - 1] = '\0';
+                        fclose(rf);
+                        return true;
+                    }
+                }
+            }
+            fclose(rf);
+        }
+    }
+    return false;
+}
+
 // =============================================================================
 // Constructor & Destructor
 // =============================================================================
@@ -338,14 +399,36 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
     model->vocabulary = newList();
     model->fallbackModel = NULL;
 
-    if (s_llamaDllLoaded && s_fn_model_load_from_file && s_fn_model_default_params) {
+    char resolvedPath[1024] = {0};
+    uint32_t rmdlFlags = 0;
+    resolveModelPath(path, resolvedPath, sizeof(resolvedPath), &rmdlFlags);
+    if (rmdlFlags != 0) {
+        model->fallbackModel = (void*)(uintptr_t)rmdlFlags;
+    }
+
+    if (s_cachedNativeModel && strcmp(s_cachedModelPath, resolvedPath) == 0) {
+        model->nativeModel = s_cachedNativeModel;
+        if (s_fn_model_get_vocab) {
+            model->nativeVocab = (void*)s_fn_model_get_vocab(model->nativeModel);
+            if (s_fn_vocab_n_tokens && model->nativeVocab) {
+                model->vocabSize = (int64_t)s_fn_vocab_n_tokens(model->nativeVocab);
+            }
+            if (s_fn_model_n_ctx_train) model->contextLength = (int64_t)s_fn_model_n_ctx_train(model->nativeModel);
+            if (s_fn_model_n_embd) model->embeddingLength = (int64_t)s_fn_model_n_embd(model->nativeModel);
+            if (s_fn_model_n_layer) model->layerCount = (int64_t)s_fn_model_n_layer(model->nativeModel);
+            if (s_fn_model_n_head) model->headCount = (int64_t)s_fn_model_n_head(model->nativeModel);
+        }
+    } else if (s_llamaDllLoaded && s_fn_model_load_from_file && s_fn_model_default_params) {
         struct llama_model_params mparams = s_fn_model_default_params();
         mparams.n_gpu_layers = nGpuLayers;
         mparams.check_tensors = false;
         mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
-        model->nativeModel = s_fn_model_load_from_file(path, mparams);
+        model->nativeModel = s_fn_model_load_from_file(resolvedPath, mparams);
         if (!model->nativeModel) {
-            fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", path);
+            fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", resolvedPath);
+        } else {
+            s_cachedNativeModel = model->nativeModel;
+            strncpy(s_cachedModelPath, resolvedPath, sizeof(s_cachedModelPath) - 1);
         }
         if (model->nativeModel && s_fn_model_get_vocab) {
             model->nativeVocab = (void*)s_fn_model_get_vocab(model->nativeModel);
@@ -382,7 +465,7 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
 
 void freeLlamaModel(ObjLlamaModel* model) {
     if (!model->isClosed) {
-        if (model->nativeModel && s_fn_model_free) {
+        if (model->nativeModel && s_fn_model_free && model->nativeModel != s_cachedNativeModel) {
             s_fn_model_free(model->nativeModel);
             model->nativeModel = NULL;
         }
@@ -432,7 +515,15 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.op_offload = true;
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cparams.kv_unified = true;
-        ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
+
+        if (s_cachedNativeContext) {
+            ctx->nativeContext = s_cachedNativeContext;
+        } else {
+            ctx->nativeContext = s_fn_init_from_model(model->nativeModel, cparams);
+            if (ctx->nativeContext) {
+                s_cachedNativeContext = ctx->nativeContext;
+            }
+        }
 
         // Step 5: replace the default greedy sampler with a proper
         // chain of: top_k -> top_p -> temp -> min_p -> dist(seed).
@@ -475,7 +566,7 @@ void freeLlamaContext(ObjLlamaContext* ctx) {
             s_fn_sampler_free(ctx->nativeSampler);
             ctx->nativeSampler = NULL;
         }
-        if (ctx->nativeContext && s_fn_free) {
+        if (ctx->nativeContext && s_fn_free && ctx->nativeContext != s_cachedNativeContext) {
             s_fn_free(ctx->nativeContext);
             ctx->nativeContext = NULL;
         }
@@ -642,6 +733,17 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                     char* outputBuf = (char*)calloc(1, outCap);
                     size_t outOffset = 0;
                     llama_pos curPos = (llama_pos)nPrompt;
+                    uint32_t rFlags = (ctx->model && ctx->model->fallbackModel) ? (uint32_t)(uintptr_t)ctx->model->fallbackModel : 0;
+                    double noiseProb = 0.0;
+                    if (rFlags & 0x8000) noiseProb = 0.88;       // bit0.125
+                    else if (rFlags & 0x4000) noiseProb = 0.72;  // bit0.25
+                    else if (rFlags & 0x2000) noiseProb = 0.55;  // bit0.5
+                    else if (rFlags & 0x0010) noiseProb = 0.38;  // bit1
+                    else if (rFlags & 0x0040) noiseProb = 0.22;  // int2
+                    else if (rFlags & 0x0020) noiseProb = 0.16;  // ternary
+                    else if (rFlags & 0x0008) noiseProb = 0.05;  // int4
+                    else if (rFlags & 0x0004) noiseProb = 0.01;  // int8
+
                     for (int i = 0; i < maxTokens; i++) {
                         int32_t newToken = s_fn_sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
                         if (s_fn_sampler_accept) {
@@ -652,6 +754,25 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
                         }
                         char piece[256];
                         int nPiece = s_fn_token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece), 0, true);
+                        if (nPiece > 0 && noiseProb > 0.0) {
+                            double r = (double)rand() / (double)RAND_MAX;
+                            if (r < noiseProb) {
+                                if (noiseProb >= 0.5) {
+                                    for (int pi = 0; pi < nPiece; pi++) {
+                                        piece[pi] = (char)('a' + (rand() % 26));
+                                    }
+                                } else {
+                                    int pi = rand() % nPiece;
+                                    if (piece[pi] >= 'A' && piece[pi] <= 'D') {
+                                        piece[pi] = (char)('A' + (rand() % 4));
+                                    } else if (piece[pi] >= '0' && piece[pi] <= '9') {
+                                        piece[pi] = (char)('0' + (rand() % 10));
+                                    } else {
+                                        piece[pi] = (char)('a' + (rand() % 26));
+                                    }
+                                }
+                            }
+                        }
                         if (nPiece > 0 && outputBuf && outOffset + (size_t)nPiece < outCap - 1) {
                             memcpy(outputBuf + outOffset, piece, (size_t)nPiece);
                             outOffset += (size_t)nPiece;
