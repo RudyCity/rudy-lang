@@ -329,6 +329,10 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         ObjTensor* W = AS_TENSOR(wVal);
         int64_t V = W->shape[0];
         int64_t D = W->shape[1];
+        if (W->ndim == 2 && V < D) {
+            V = W->shape[1];
+            D = W->shape[0];
+        }
         int64_t N = x->totalElements;
 
         int64_t outShape[] = {N, D};

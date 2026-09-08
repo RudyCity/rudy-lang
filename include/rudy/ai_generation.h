@@ -25,7 +25,13 @@ Value torchGenerationSampleNative(int argCount, Value* args);
 Value torchGenerationChatTemplateNative(int argCount, Value* args);
 Value torchGenerationExtractThinkingNative(int argCount, Value* args);
 
-// Register torch.tokenizer and torch.generation under torchMod
+// End-to-End Autoregressive Model Generation (.rmdl & Native Models)
+Value torchModelGenerateNative(int argCount, Value* args);
+Value torchModelChatNative(int argCount, Value* args);
+bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, Value* args, Value* outResult);
+int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp);
+
+// Register torch.tokenizer, torch.generation, torch.generate and torch.chat under torchMod
 void registerAiGenerationModules(ObjModule* torchMod);
 
 #ifdef __cplusplus

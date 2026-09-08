@@ -260,6 +260,9 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;
                 }
+                if (strcmp(methodName, "generate") == 0 || strcmp(methodName, "chat") == 0) {
+                    return modelDispatchGenerate(dict, methodName, argCount, args, outResult);
+                }
                 if (strcmp(methodName, "train_step") == 0) {
                     Value callArgs[4];
                     callArgs[0] = receiver;

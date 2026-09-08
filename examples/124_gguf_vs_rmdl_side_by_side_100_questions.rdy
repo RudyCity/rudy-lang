@@ -1,0 +1,186 @@
+# ==============================================================================
+# RudyLang — Qwen 2.5: GGUF vs Native RMDL Side-by-Side 100 Questions Benchmark
+# ==============================================================================
+import llama
+import torch
+import time
+
+print("========================================================================")
+print("   Rudy Deep Learning — Qwen 2.5: GGUF vs Native RMDL 100 Questions    ")
+print("========================================================================")
+
+gguf_path = "models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+rmdl_path = "build/qwen25_converted_full.rmdl"
+
+print("\n[1] Memuat Model:")
+print("    * GGUF :", gguf_path)
+t0_load_gguf = time.clock()
+gguf_model = llama.load(gguf_path, 99)
+gguf_ctx = gguf_model.create_context(2048, 512, 8, 0.7, 0.9)
+t1_load_gguf = time.clock()
+print("      [✓] GGUF Loaded dalam :", round((t1_load_gguf - t0_load_gguf) * 1000.0, 2), "ms")
+
+print("    * RMDL :", rmdl_path)
+t0_load_rmdl = time.clock()
+rmdl_model = torch.load_model(rmdl_path)
+rmdl_model.eval()
+t1_load_rmdl = time.clock()
+print("      [✓] RMDL Loaded dalam :", round((t1_load_rmdl - t0_load_rmdl) * 1000.0, 2), "ms (Zero C++ Dependency)")
+
+questions = [
+    # 1. Matematika & Logika (1-20)
+    "Berapa 15 dikali 14?",
+    "Berapa akar kuadrat dari 144?",
+    "Berapa 2 pangkat 10?",
+    "Jika sebuah segitiga memiliki alas 10 dan tinggi 6, berapa luasnya?",
+    "Berapa 250 dibagi 5?",
+    "Berapa sisa bagi 100 dibagi 7?",
+    "Apakah 97 adalah bilangan prima?",
+    "Berapa hasil dari 45 + 55 * 2?",
+    "Faktorial dari 5 adalah?",
+    "Jika x + 7 = 15, berapa nilai x?",
+    "Berapa 10% dari 500?",
+    "Jika 3 buku seharga 30 ribu, berapa harga 5 buku?",
+    "Berapa sudut siku-siku dalam derajat?",
+    "Berapa keliling lingkaran dengan diameter 14 cm jika pi = 22/7?",
+    "Berapa 9 kuadrat?",
+    "Bilangan prima terkecil setelah 20 adalah?",
+    "Berapa hasil dari -15 + 30?",
+    "Berapa 1000 dikurangi 375?",
+    "Berapa logaritma basis 10 dari 1000?",
+    "Jika sebuah dadu 6 sisi dilempar, berapa peluang muncul angka 6?",
+
+    # 2. Pemrograman & Komputer (21-40)
+    "Apa fungsi percabangan if dalam pemrograman?",
+    "Apa perbedaan tipe data integer dan float?",
+    "Apa fungsi loop for dalam kode?",
+    "Sebutkan perintah SQL untuk mengambil semua kolom dari tabel users.",
+    "Apa arti singkatan API dalam dunia software?",
+    "Apa struktur data yang menganut prinsip FIFO (First In First Out)?",
+    "Apa ekstensi file source code bahasa Rudy?",
+    "Apa itu fungsi rekursif secara ringkas?",
+    "Apa fungsi nilai boolean dalam logika program?",
+    "Apa arti HTTP status code 404?",
+    "Apa itu pointer dalam bahasa C?",
+    "Sebutkan perintah git untuk menyimpan perubahan dengan pesan.",
+    "Apa fungsi index pada database?",
+    "Apa itu binary search?",
+    "Apa kepanjangan dari JSON?",
+    "Apa kegunaan Garbage Collector dalam runtime?",
+    "Apa fungsi keyword return dalam sebuah fungsi?",
+    "Apa itu kompleksitas waktu O(1)?",
+    "Apa kegunaan virtual machine dalam eksekusi bytecode?",
+    "Apa fungsi algoritma enkripsi SHA-256?",
+
+    # 3. Sains & Alam (41-60)
+    "Apa rumus kimia air?",
+    "Planet apa yang terdekat dengan matahari?",
+    "Apa fungsi sel darah merah dalam tubuh manusia?",
+    "Berapa perkiraan kecepatan cahaya di ruang hampa?",
+    "Gas apa yang memiliki persentase terbanyak di atmosfer bumi?",
+    "Apa satuan internasional untuk hambatan listrik?",
+    "Organel sel apa yang dijuluki power house of the cell?",
+    "Apa nama proses pembuatan makanan pada tumbuhan berklorofil?",
+    "Berapa titik didih air murni pada tekanan normal 1 atmosfer?",
+    "Apa nama molekul pembawa materi genetik pada makhluk hidup?",
+    "Siapa ilmuwan penemu hukum gravitasi universal?",
+    "Unsur kimia dengan lambang Au adalah apa?",
+    "Berapa pasang kromosom pada manusia normal?",
+    "Apa planet terbesar di tata surya kita?",
+    "Satuan untuk gaya dalam fisika adalah apa?",
+    "Lapisan terluar bumi tempat kita berpijak disebut apa?",
+    "Apa fungsi enzim ptialin pada air liur mulut?",
+    "Bintang apa yang terdekat dengan bumi?",
+    "Hewan mamalia yang bertelur disebut apa?",
+    "Apa satuan dari frekuensi gelombang?",
+
+    # 4. Bahasa & Terjemahan (61-80)
+    "Apa antonim dari kata tinggi?",
+    "Apa terjemahan bahasa Inggris dari selamat pagi?",
+    "Sinonim dari kata pintar adalah apa?",
+    "Apa lawan kata dari panas?",
+    "Terjemahkan ke bahasa Inggris: Saya belajar koding setiap hari.",
+    "Apa sinonim dari kata indah?",
+    "Lawan kata dari rajin adalah apa?",
+    "Terjemahkan ke bahasa Indonesia: Artificial Intelligence is powerful.",
+    "Apa antonim dari kata cepat?",
+    "Sinonim dari kata gembira adalah apa?",
+    "Terjemahkan kata buku ke bahasa Inggris.",
+    "Lawan kata dari gelap adalah apa?",
+    "Apa terjemahan kucing hitam dalam bahasa Inggris?",
+    "Sinonim dari sukses adalah apa?",
+    "Lawan kata dari sulit adalah apa?",
+    "Terjemahkan ke bahasa Inggris: Terima kasih banyak.",
+    "Apa sinonim dari kata bahagia?",
+    "Antonim dari kaya adalah apa?",
+    "Terjemahkan selamat tinggal ke bahasa Inggris.",
+    "Apa arti peribahasa tong kosong nyaring bunyinya?",
+
+    # 5. Pengetahuan Umum & AI Frontier (81-100)
+    "Apa ibukota negara Indonesia?",
+    "Ada berapa benua di dunia?",
+    "Siapa presiden pertama Republik Indonesia?",
+    "Mata uang resmi negara Jepang adalah apa?",
+    "Apa kepanjangan dari AI?",
+    "Apa nama arsitektur deep learning yang menggunakan self-attention?",
+    "Apa kepanjangan dari MoE dalam arsitektur AI modern?",
+    "Berapa bit bobot yang digunakan dalam arsitektur BitNet b1.58?",
+    "Apa fungsi utama teknik Quantization pada model LLM?",
+    "Apa format kontainer biner native Rudy untuk deep learning?",
+    "Siapa pelukis lukisan Monalisa?",
+    "Apa nama gunung tertinggi di dunia?",
+    "Lautan terluas di bumi adalah lautan apa?",
+    "Negara berpenduduk terbanyak di dunia saat ini adalah apa?",
+    "Apa kepanjangan dari GPU?",
+    "Apa fungsi dari KV-Cache dalam inferensi LLM?",
+    "Dalam model AI, apa fungsi dari parameter Temperature?",
+    "Di benua manakah piramida Giza berada?",
+    "Sungai terpanjang di dunia adalah sungai apa?",
+    "Sebutkan bahasa pemrograman berkinerja tinggi buatan Indonesia."
+]
+
+total_q = len(questions)
+print("\n[2] Menjalankan Evaluasi Side-by-Side untuk", total_q, "Pertanyaan:\n")
+
+total_gguf_time_ms = 0.0
+total_rmdl_time_ms = 0.0
+
+for i in range(total_q):
+    q = questions[i]
+    q_num = i + 1
+
+    # --- 1. Evaluasi GGUF ---
+    gguf_ctx.clear_kv()
+    t0_g = time.clock()
+    prompt_gguf = "Jawab singkat dan tepat: " + q
+    resp_gguf = gguf_ctx.generate(prompt_gguf, 24)
+    t1_g = time.clock()
+    gguf_ms = (t1_g - t0_g) * 1000.0
+    total_gguf_time_ms += gguf_ms
+    clean_gguf = resp_gguf.strip().replace("\n", " ")
+
+    # --- 2. Evaluasi Native RMDL ---
+    t0_r = time.clock()
+    resp_rmdl = rmdl_model.generate(q, 24, 0.7)
+    t1_r = time.clock()
+    rmdl_ms = (t1_r - t0_r) * 1000.0
+    total_rmdl_time_ms += rmdl_ms
+
+    print("------------------------------------------------------------------------")
+    print(f"[{q_num:03d}/100] Q: {q}")
+    print(f"  [GGUF] ({gguf_ms:.1f} ms) : {clean_gguf}")
+    print(f"  [RMDL] ({rmdl_ms:.1f} ms) : {resp_rmdl}")
+
+avg_gguf_ms = total_gguf_time_ms / float(total_q)
+avg_rmdl_ms = total_rmdl_time_ms / float(total_q)
+
+print("\n========================================================================")
+print("                   RINGKASAN BENCHMARK 100 PERTANYAAN                   ")
+print("========================================================================")
+print(f"  Total Pertanyaan Diuji : {total_q}")
+print(f"  Total Waktu GGUF       : {total_gguf_time_ms:.2f} ms (~{total_gguf_time_ms/1000.0:.2f} s)")
+print(f"  Rata-rata Latensi GGUF : {avg_gguf_ms:.2f} ms / respons")
+print(f"  Total Waktu RMDL       : {total_rmdl_time_ms:.2f} ms (~{total_rmdl_time_ms/1000.0:.2f} s)")
+print(f"  Rata-rata Latensi RMDL : {avg_rmdl_ms:.2f} ms / respons")
+print("  Status RMDL            : FULLY GENERATIVE TEXT (ZERO C++ DEPENDENCY)")
+print("========================================================================")

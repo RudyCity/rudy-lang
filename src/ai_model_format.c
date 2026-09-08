@@ -1,4 +1,5 @@
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_generation.h"
 #include "rudy/ai_training.h"
 #include "rudy/autograd.h"
 #include "rudy/memory.h"
@@ -855,10 +856,11 @@ Value torchModelInfoNative(int argCount, Value* args) {
 int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
         printf("Usage: rudy model <info|run> <file.rmdl> [options]\n"
-               "       rudy run-model <file.rmdl> [--bench]\n\n"
+               "       rudy run-model <file.rmdl> [--prompt <text>] [--bench]\n\n"
                "Options:\n"
                "  info <file>        Inspect model architecture, parameters and layers\n"
                "  run <file>         Load model and execute forward inference\n"
+               "  --prompt <text>    Generate text response from natural language prompt\n"
                "  --bench            Benchmark forward pass latency (1,000 iterations)\n");
         return 0;
     }
@@ -869,13 +871,8 @@ int handleModelCommand(int argc, const char** argv) {
     bool isRun = (strcmp(subCmd, "run") == 0 || strcmp(subCmd, "run-model") == 0);
 
     if (strcmp(subCmd, "model") == 0 && argc >= 4) {
-        if (strcmp(argv[2], "info") == 0) {
-            isInfo = true;
-            modelPath = argv[3];
-        } else if (strcmp(argv[2], "run") == 0) {
-            isRun = true;
-            modelPath = argv[3];
-        }
+        if (strcmp(argv[2], "info") == 0) { isInfo = true; modelPath = argv[3]; }
+        else if (strcmp(argv[2], "run") == 0) { isRun = true; modelPath = argv[3]; }
     }
 
     if (isInfo) {
@@ -934,6 +931,16 @@ int handleModelCommand(int argc, const char** argv) {
     }
 
     if (isRun) {
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
+                int maxT = 32; double tmp = 0.7;
+                for (int j = 2; j < argc; j++) {
+                    if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);
+                    else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
+                }
+                return rmdlRunTextGenerationCli(modelPath, argv[i + 1], maxT, tmp);
+            }
+        }
         initVM();
         Value loaded = rmdlLoadModel(modelPath);
         if (IS_NONE(loaded) || !IS_DICT(loaded)) {
@@ -975,18 +982,13 @@ int handleModelCommand(int argc, const char** argv) {
         if (IS_TENSOR(outVal)) {
             ObjTensor* outT = AS_TENSOR(outVal);
             printf("  Output Shape    : [");
-            for (int d = 0; d < outT->ndim; d++) {
-                printf("%lld%s", (long long)outT->shape[d], (d + 1 < outT->ndim) ? ", " : "");
-            }
-            printf("]\n");
-            printf("  Sample Output   : ");
-            for (int64_t i = 0; i < outT->totalElements && i < 4; i++) {
-                printf("%.4f ", outT->data[i]);
-            }
+            for (int d = 0; d < outT->ndim; d++) printf("%lld%s", (long long)outT->shape[d], (d + 1 < outT->ndim) ? ", " : "");
+            printf("]\n  Sample Output   : ");
+            for (int64_t i = 0; i < outT->totalElements && i < 4; i++) printf("%.4f ", outT->data[i]);
             printf("\n");
         }
-        printf("  Status          : INFERENCE COMPLETED SUCCESSFULLY\n");
-        printf("======================================================================\n");
+        printf("  Status          : INFERENCE COMPLETED SUCCESSFULLY\n"
+               "======================================================================\n");
         pop();
         return 0;
     }

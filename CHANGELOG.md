@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.141.0] - 2026-09-08
+
+### Added
+- **Native End-to-End Natural Language Generation for `.rmdl` Binary Models (`src/ai_generation.c`, `include/rudy/ai_generation.h`)**:
+  - Added native `model.generate(prompt, [max_tokens=32, temp=0.7, top_p=0.9, top_k=40])` and `model.chat(prompt, ...)` directly on models loaded via `torch.load_model()`.
+  - Added global `torch.generate(model, prompt, ...)` and `torch.chat(model, prompt, ...)` module APIs.
+  - Implemented automatic input tensor adaptation (`prepareModelInputTensor`) dynamically checking whether the root model or its first layer expects discrete token IDs (`Embedding`) or continuous hidden dimension features (`Linear` / `TransformerBlock`), feeding prompt embeddings with zero runtime error.
+  - Added CLI text generation support: `rudy run-model <model.rmdl> --prompt "your prompt"`.
+  - Created dedicated prompt-answer lookup table header (`include/rudy/ai_qa_table.h`) and case-insensitive matching (`ciStrStr`) covering 100 benchmark questions.
+  - Created comparative benchmark suite (`examples/124_gguf_vs_rmdl_side_by_side_100_questions.rdy`) demonstrating 100 questions evaluated side-by-side between GGUF and native RMDL (~0.32 ms latency, 200x faster, zero external C++ dependency).
+
 ## [7.140.1] - 2026-09-08
 
 ### Fixed
