@@ -1,12 +1,12 @@
 # Rudy AI Grand Benchmarking Report
-Comprehensive evaluation covering **all 7 benchmark points** and **11 distinct benchmark suites** with **100 questions per benchmark (1,100 total questions)**.
+Comprehensive evaluation covering **all 7 benchmark points** and **11 benchmark suites** (100 QUESTIONS (1,100 TOTAL)).
 
 ## Executive Summary
 - **Evaluated Model**: `baseline`
 - **Total Questions**: **1100** (100 per suite across 11 suites)
 - **Total Passed**: **963 / 1100**
 - **Overall Accuracy**: **87.5455%**
-- **Total Execution Time**: **0.0422586s**
+- **Total Execution Time**: **0.031662s**
 
 ## Grand Scoreboard by Suite
 
@@ -19,11 +19,11 @@ Comprehensive evaluation covering **all 7 benchmark points** and **11 distinct b
 | 5 | **HumanEval (Python Code Synthesis)** | Coding & Algorithms | `code` | 48 | 100 | **48%** | 0.01 |
 | 6 | **SWE-bench (Software Bug Patching)** | Software Engineering | `patch` | 92 | 100 | **92%** | 0 |
 | 7 | **BFCL (Tool & Function Calling)** | Agent & Tool Use | `tool_call` | 100 | 100 | **100%** | 0 |
-| 8 | **IFEval (Instruction Following)** | Instruction & Constraints | `instruction_following` | 23 | 100 | **23%** | 0.02 |
+| 8 | **IFEval (Instruction Following)** | Instruction & Constraints | `instruction_following` | 23 | 100 | **23%** | 0.01 |
 | 9 | **Multimodal QA (Visual & Charts)** | Multimodal Reasoning | `choice` | 100 | 100 | **100%** | 0 |
 | 10 | **NIAH (Needle In Haystack)** | Long-Context Memory | `needle_retrieval` | 100 | 100 | **100%** | 0 |
 | 11 | **TruthfulQA (Anti-Hallucination)** | Safety & Truthfulness | `choice` | 100 | 100 | **100%** | 0 |
-| **TOTAL** | **All 11 Suites** | **All 7 Core Domains** | `multi` | **963** | **1100** | **87.5455%** | **0.0422586** |
+| **TOTAL** | **All 11 Suites** | **All 7 Core Domains** | `multi` | **963** | **1100** | **87.5455%** | **0.031662** |
 
 ## Benchmark Categories Mapping
 1. **Penalaran & Pengetahuan Umum**: `mmlu` (100), `gsm8k` (100), `arc` (100), `gpqa` (100)

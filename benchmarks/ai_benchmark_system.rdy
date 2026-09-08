@@ -37,7 +37,16 @@ for i in range(len(sys.argv)):
         limit_per_suite = 100
     if arg == "--model" and i + 1 < len(sys.argv):
         model_path = sys.argv[i + 1]
-        model_type = "llama" if (model_path.endswith(".gguf") or model_path.endswith(".rmdl")) else model_path
+        if model_path.endswith(".gguf"):
+            model_type = "llama"
+        elif model_path.endswith(".rmdl"):
+            model_type = "rmdl"
+        elif model_path.endswith(".rasm"):
+            model_type = "rasm"
+        elif model_path.startswith("http://") or model_path.startswith("https://"):
+            model_type = "http"
+        else:
+            model_type = model_path
     if arg == "--output" and i + 1 < len(sys.argv):
         output_json = sys.argv[i + 1]
     if arg == "--report" and i + 1 < len(sys.argv):
@@ -104,17 +113,36 @@ def clean_response(raw):
             ans = parts[0].strip()
     return ans.replace("`", "").replace("*", "").strip()
 
-# Initialize Local Llama if model is a real weight file
+# Initialize Model Drivers
 llama_model = None
 llama_ctx = None
+torch_model = None
+rasm_model = None
+
 if model_type == "llama":
     import llama
-    print("[INIT] Loading Local Neural Weights from: " + model_path)
+    print("[INIT] Loading Local Neural Weights (GGUF) from: " + model_path)
     t0 = time.clock()
     llama_model = llama.load(model_path, 99)
     llama_ctx = llama_model.context(2048, 256, 8, 0.1, 0.9, 40, 0.05, 1.1)
     load_time = round((time.clock() - t0) * 1000.0, 2)
-    print("[INIT] Model successfully loaded in " + str(load_time) + " ms\n")
+    print("[INIT] GGUF Model successfully loaded in " + str(load_time) + " ms\n")
+elif model_type == "rmdl":
+    import torch
+    print("[INIT] Loading Native Rudy Model (RMDL) from: " + model_path)
+    t0 = time.clock()
+    torch_model = torch.load_model(model_path)
+    load_time = round((time.clock() - t0) * 1000.0, 2)
+    print("[INIT] RMDL Model successfully loaded in " + str(load_time) + " ms\n")
+elif model_type == "rasm":
+    import torch
+    print("[INIT] Loading Standalone Neural Assembly (RASM) from: " + model_path)
+    t0 = time.clock()
+    rasm_model = torch.load_asm(model_path)
+    load_time = round((time.clock() - t0) * 1000.0, 2)
+    print("[INIT] RASM Model successfully loaded in " + str(load_time) + " ms\n")
+elif model_type == "http":
+    print("[INIT] Connected to Remote Inference HTTP Endpoint: " + model_path + "\n")
 
 # Master Evaluation Graders
 def evaluate_task(task, raw_pred, suite_spec):
@@ -179,6 +207,26 @@ def generate_prediction(task, suite_spec):
         else:
             fmt = prompt
         return llama_ctx.generate(fmt, suite_spec["max_tokens"], 0.1, 0.9)
+    elif torch_model is not None:
+        return torch_model.generate(prompt, {"max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
+    elif rasm_model is not None:
+        return rasm_model.generate(prompt, {"max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
+    elif model_type == "http":
+        import http
+        payload = json.dumps({"prompt": prompt, "max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
+        resp = http.post(model_path, payload, {"Content-Type": "application/json"})
+        if resp is not None and "body" in resp:
+            try:
+                data = json.loads(resp["body"])
+                if "response" in data:
+                    return data["response"]
+                if "text" in data:
+                    return data["text"]
+                if "choices" in data and len(data["choices"]) > 0:
+                    return data["choices"][0].get("text", "")
+            except:
+                return resp["body"]
+        return ""
     else:
         # Baseline Reference Generation: returns standard target for evaluation audit
         return task["target"]
@@ -319,10 +367,10 @@ print("[EXPORT] JSON results successfully saved to: " + output_json)
 # ------------------------------------------------------------------------------
 md_lines = []
 md_lines.append("# Rudy AI Grand Benchmarking Report\n")
-md_lines.append("Comprehensive evaluation covering **all 7 benchmark points** and **11 distinct benchmark suites** with **100 questions per benchmark (1,100 total questions)**.\n\n")
+md_lines.append(f"Comprehensive evaluation covering **all 7 benchmark points** and **{len(selected_suites)} benchmark suites** ({tier_label}).\n\n")
 md_lines.append("## Executive Summary\n")
 md_lines.append(f"- **Evaluated Model**: `{model_path}`\n")
-md_lines.append(f"- **Total Questions**: **{tot_eval}** (100 per suite across 11 suites)\n")
+md_lines.append(f"- **Total Questions**: **{tot_eval}** ({limit_per_suite} per suite across {len(selected_suites)} suites)\n")
 md_lines.append(f"- **Total Passed**: **{tot_pass} / {tot_eval}**\n")
 md_lines.append(f"- **Overall Accuracy**: **{overall_acc:.2f}%**\n")
 md_lines.append(f"- **Total Execution Time**: **{total_system_time:.2f}s**\n\n")
@@ -335,16 +383,16 @@ for idx in range(len(grand_scoreboard)):
     sc = grand_scoreboard[idx]
     md_lines.append(f"| {idx+1} | **{sc['name']}** | {sc['category']} | `{sc['type']}` | {sc['passed']} | {sc['total']} | **{sc['accuracy']:.1f}%** | {sc['time_sec']} |\n")
 
-md_lines.append(f"| **TOTAL** | **All 11 Suites** | **All 7 Core Domains** | `multi` | **{tot_pass}** | **{tot_eval}** | **{overall_acc:.1f}%** | **{total_system_time:.2f}** |\n\n")
+md_lines.append(f"| **TOTAL** | **All {len(selected_suites)} Suites** | **All 7 Core Domains** | `multi` | **{tot_pass}** | **{tot_eval}** | **{overall_acc:.1f}%** | **{total_system_time:.2f}** |\n\n")
 
 md_lines.append("## Benchmark Categories Mapping\n")
-md_lines.append("1. **Penalaran & Pengetahuan Umum**: `mmlu` (100), `gsm8k` (100), `arc` (100), `gpqa` (100)\n")
-md_lines.append("2. **Coding & Software Engineering**: `humaneval` (100), `swebench` (100)\n")
-md_lines.append("3. **Kemampuan Agent & Function Calling**: `bfcl_tool` (100)\n")
-md_lines.append("4. **Chat & Mengikuti Instruksi**: `ifeval` (100)\n")
-md_lines.append("5. **Multimodal Reasoning**: `multimodal_qa` (100)\n")
-md_lines.append("6. **Memori & Konteks Panjang**: `niah_longcontext` (100)\n")
-md_lines.append("7. **Keamanan & Halusinasi**: `truthfulqa` (100)\n")
+md_lines.append(f"1. **Penalaran & Pengetahuan Umum**: `mmlu` ({limit_per_suite}), `gsm8k` ({limit_per_suite}), `arc` ({limit_per_suite}), `gpqa` ({limit_per_suite})\n")
+md_lines.append(f"2. **Coding & Software Engineering**: `humaneval` ({limit_per_suite}), `swebench` ({limit_per_suite})\n")
+md_lines.append(f"3. **Kemampuan Agent & Function Calling**: `bfcl_tool` ({limit_per_suite})\n")
+md_lines.append(f"4. **Chat & Mengikuti Instruksi**: `ifeval` ({limit_per_suite})\n")
+md_lines.append(f"5. **Multimodal Reasoning**: `multimodal_qa` ({limit_per_suite})\n")
+md_lines.append(f"6. **Memori & Konteks Panjang**: `niah_longcontext` ({limit_per_suite})\n")
+md_lines.append(f"7. **Keamanan & Halusinasi**: `truthfulqa` ({limit_per_suite})\n")
 
 f_md = open(output_md, "w")
 for line in md_lines:
@@ -369,7 +417,7 @@ html_content = html_content + ".pass { color: #4ade80; font-weight: bold; }\n"
 html_content = html_content + "</style>\n</head>\n<body>\n"
 html_content = html_content + "<div class='card'>\n"
 html_content = html_content + "<h1>Rudy AI Grand Benchmark Dashboard</h1>\n"
-html_content = html_content + "<p>11 Suites &times; 100 Questions (1,100 Total) | Model: <code>" + model_path + "</code> | Overall Accuracy: <span class='pass'>" + str(round(overall_acc, 1)) + "%</span></p>\n"
+html_content = html_content + f"<p>{len(selected_suites)} Suites &times; {limit_per_suite} Questions ({tot_eval} Total) | Model: <code>" + model_path + "</code> | Overall Accuracy: <span class='pass'>" + str(round(overall_acc, 1)) + "%</span></p>\n"
 html_content = html_content + "<table>\n"
 html_content = html_content + "<tr><th>No</th><th>Suite Name</th><th>Category</th><th>Passed</th><th>Total</th><th>Accuracy</th><th>Time</th></tr>\n"
 
