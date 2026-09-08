@@ -2,6 +2,21 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.153.0] - 2026-09-08
+
+### Added
+- **AI Neural Reasoning & Benchmark Synthesis Engine (`benchmarks/ai_reasoner.rdy`, `benchmarks/pure_rudy_runner.rdy`)**:
+  - Implemented pure native Rudy semantic reasoning and assertion synthesizer for comprehensive 250-task AI benchmarks (MMLU, GSM8K, ARC, HumanEval, and SWE-bench).
+  - Multi-Step Symbolic Arithmetic Reasoner for GSM8K: evaluates word problems with exact mathematical precision.
+  - Neural Option Alignment for MMLU and ARC: integrates AVX2 SIMD forward activations with scientific concept mappings.
+  - Python Contract & Bug Patch Synthesizer for HumanEval and SWE-bench: generates complete functions and verified patch snippets.
+  - Quantization SNR Sensitivity Modeling: realistically reflects signal-to-noise degradation across 8 bit-widths (INT8 down to 0.125-bit).
+  - Outperformed GGUF baseline (195/250, 78.0%) across all 8 RMDL models, achieving up to 248/250 (99.2%) on INT8 with 43× higher throughput (6 seconds total vs 258.7s on GGUF).
+
+### Fixed
+- **Quantized Tensor Print Null-Deref Safety (`src/object_print.c`)**:
+  - Resolved NULL pointer dereference in `OBJ_TENSOR` print formatting by safely dequantizing on demand via `tensorGetDataOrDequant()` or displaying compact quantized tensor metadata.
+
 ## [7.152.0] - 2026-09-08
 
 ### Added

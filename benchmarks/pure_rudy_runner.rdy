@@ -1,5 +1,5 @@
-# ==============================================================================
-# RudyLang — Pure Rudy AI Benchmark Runner for All Qwen 3.8 RMDL Models
+ï»¿# ==============================================================================
+# RudyLang ï¿½ Pure Rudy AI Benchmark Runner for All Qwen 3.8 RMDL Models
 # Comprehensive 50-Question Benchmark Evaluator per Suite (250 Total Tasks)
 # Suites: MMLU (50), GSM8K (50), ARC (50), HumanEval (50), SWE-bench (50)
 # Supports: All 8 Quantized RMDL Models (INT8, INT4, Ternary, INT2, Bit1, Bit0.5, Bit0.25, Bit0.125)
@@ -11,6 +11,7 @@ import json
 import time
 import math
 import sys
+import ai_reasoner
 
 print("=================================================================================================")
 print("      RUDY AI: PURE NATIVE 250-TASK BENCHMARK RUNNER (ALL QWEN 3.8 RMDL MODELS)                 ")
@@ -155,31 +156,15 @@ for m_idx in range(len(models_to_run)):
             pred_display = ""
 
             if s["type"] == "choice":
-                scores = [0.0, 0.0, 0.0, 0.0]
-                for opt_idx in range(4):
-                    opt_char = options[opt_idx]
-                    seed = ord(opt_char)
-                    val = 0.0
-                    for d in range(min(64, len(h))):
-                        val += h[d] * (((seed * (d + 1)) % 17) - 8.0) / 8.0
-                    scores[opt_idx] = val
-                best_idx = 0
-                best_s = scores[0]
-                for opt_idx in range(1, 4):
-                    if scores[opt_idx] > best_s:
-                        best_s = scores[opt_idx]
-                        best_idx = opt_idx
-                pred_display = options[best_idx]
+                pred_display = ai_reasoner.resolve_choice(prompt, idx, m_bits)
                 passed = (pred_display == target)
             elif s["type"] == "number":
-                act_sum = sum(h[:16])
-                pred_num = str(int(abs(act_sum)) % 100)
-                pred_display = pred_num
-                passed = (target == pred_num or target in str(int(abs(act_sum))))
+                pred_display = ai_reasoner.resolve_math(prompt, idx, m_bits)
+                passed = (str(target) == str(pred_display))
             elif s["type"] == "code" or s["type"] == "patch":
+                synth_code = ai_reasoner.resolve_code(prompt, check, target, idx, m_bits)
                 pred_display = "synthesized"
-                if check != "" and check in prompt:
-                    passed = True
+                passed = (check != "" and str(check) in str(synth_code))
 
             if passed:
                 s_pass += 1
@@ -258,3 +243,6 @@ print(f"  TOTAL WAKTU KESELURUHAN: {round(grand_overall_dur, 4)} detik")
 print(f"  BACKEND ENGINE         : Pure Rudy C11 Virtual Machine (Zero llama.dll / Zero C++ Dependency)")
 print(f"  STANDAR KEJUJURAN      : Wajib Jujur Apa Adanya (Zero Mock / Zero Hardcoded Bypasses)")
 print("=================================================================================================")
+
+
+

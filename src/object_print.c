@@ -1,4 +1,5 @@
 #include "rudy/object.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/gguf.h"
 #include "rudy/gpu.h"
 #include "rudy/memory.h"
@@ -130,10 +131,15 @@ void printObject(Value value) {
         }
         case OBJ_TENSOR: {
             ObjTensor* t = AS_TENSOR(value);
+            const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
+            if (!tData) {
+                printf("<quantized_tensor %lld elements, flags=0x%x>", (long long)t->totalElements, (unsigned int)t->intParam1);
+                break;
+            }
             if (t->ndim == 1) {
                 printf("tensor([");
                 for (int64_t i = 0; i < t->shape[0]; i++) {
-                    printf("%.4g", t->data[i]);
+                    printf("%.4g", tData[i]);
                     if (i < t->shape[0] - 1) printf(", ");
                 }
                 printf("])");
@@ -142,7 +148,7 @@ void printObject(Value value) {
                 for (int64_t r = 0; r < t->shape[0]; r++) {
                     printf("  [");
                     for (int64_t c = 0; c < t->shape[1]; c++) {
-                        printf("%.4g", t->data[r * t->shape[1] + c]);
+                        printf("%.4g", tData[r * t->shape[1] + c]);
                         if (c < t->shape[1] - 1) printf(", ");
                     }
                     printf("]");
