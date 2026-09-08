@@ -16,6 +16,7 @@ Value torchExportAsmNative(int argCount, Value* args);
 Value torchLoadAsmNative(int argCount, Value* args);
 Value torchModelInfoAsmNative(int argCount, Value* args);
 Value torchTrainAsmStepNative(int argCount, Value* args);
+Value torchConvertRmdlToAsmNative(int argCount, Value* args);
 
 // CLI handlers
 int handleModelToAsmCommand(int argc, const char** argv);

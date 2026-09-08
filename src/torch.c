@@ -977,6 +977,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "load_asm", torchLoadAsmNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info_asm", torchModelInfoAsmNative, 1);
     defineNativeInTable(&torchMod->globals, "train_asm_step", torchTrainAsmStepNative, -1);
+    defineNativeInTable(&torchMod->globals, "rmdl_to_asm", torchConvertRmdlToAsmNative, -1);
+    defineNativeInTable(&torchMod->globals, "convert_rmdl_to_asm", torchConvertRmdlToAsmNative, -1);
 
     // AI Generation & Tokenization Engine (torch.tokenizer, torch.generation)
     registerAiGenerationModules(torchMod);

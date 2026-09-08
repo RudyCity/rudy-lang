@@ -6,7 +6,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.142.0
+## 🚀 Key Features of Rudy v7.143.0
 
 ### 0. Native RMDL Generative AI Text Engine, Model Compression & SIMD Inference (v7.142.0)
 Rudy v7.142.0 introduces native end-to-end natural language text generation and an advanced model compression/quantization engine for Rudy Model (`.rmdl`) files:

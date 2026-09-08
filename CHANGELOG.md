@@ -2,6 +2,16 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.143.0] - 2026-09-08
+
+### Added
+- **Native `.rmdl` to Assembly (`.rasm`) Compiler API & CLI Subcommand (`src/ai_model_asm.c`, `src/ai_model_cli.c`, `src/torch.c`)**:
+  - Added `torch.rmdl_to_asm(rmdl_path, rasm_path, [meta_dict])` and `torch.convert_rmdl_to_asm(...)` for script-level ahead-of-time assembly compilation.
+  - Added `rudy model to-asm <input.rmdl> [-o <output.rasm>]` and `rudy model asm <input.rmdl> -o <output.rasm>` directly under `rudy model` CLI.
+  - Accelerated quantized weight conversion: automatically decompresses FP32, FP64, INT8, INT4, and 1-bit binary weights into 32-byte aligned FP32 constants (`dd ...`) in `section .rodata`.
+  - Reconstructed complete computation graph into x86-64 machine assembly with AVX2 SIMD forward passes (`vmovups`, `vfmadd231ps`, `vmaxps`), analytical backward pass differentiation, and in-place SGD optimization.
+  - Eliminated redundant `initVM()` invocations in standalone assembly and model runners to prevent double-allocation heap errors on process exit.
+
 ## [7.142.0] - 2026-09-08
 
 ### Added

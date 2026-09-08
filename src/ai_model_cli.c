@@ -1,4 +1,5 @@
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_model_asm.h"
 #include "rudy/ai_generation.h"
 #include "rudy/nn.h"
 #include "rudy/vm.h"
@@ -78,7 +79,6 @@ static int rmdlInspectCli(const char* modelPath) {
 }
 
 static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchIters) {
-    initVM();
     clock_t tLoad0 = clock();
     Value loaded = rmdlLoadModel(modelPath);
     clock_t tLoad1 = clock();
@@ -223,14 +223,16 @@ static int rmdlCompressCli(const char* inPath, const char* outPath, const char* 
 
 int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
-        printf("Usage: rudy model <info|run|compress|bench> <file.rmdl> [options]\n"
+        printf("Usage: rudy model <info|run|compress|bench|to-asm> <file.rmdl> [options]\n"
                "       rudy run-model <file.rmdl> [--prompt <text>] [--bench]\n"
-               "       rudy compress-model <input.rmdl> -o <output.rmdl> [--quant <int4|int8|bit1|ternary>]\n\n"
+               "       rudy compress-model <input.rmdl> -o <output.rmdl> [--quant <int4|int8|bit1|ternary>]\n"
+               "       rudy model to-asm <input.rmdl> [-o <output.rasm>]\n\n"
                "Commands:\n"
                "  info <file>        Inspect model architecture, parameters and layers\n"
                "  run <file>         Load model and execute forward inference\n"
                "  compress <in> -o <out> Compress/quantize model to INT4, INT8, Bit1, or Ternary\n"
-               "  bench <file>       Benchmark inference latency and throughput\n\n"
+               "  bench <file>       Benchmark inference latency and throughput\n"
+               "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
                "  --bench            Run 100-iteration inference benchmark\n"
@@ -246,6 +248,7 @@ int handleModelCommand(int argc, const char** argv) {
     bool isInfo = (strcmp(subCmd, "info") == 0);
     bool isBench = (strcmp(subCmd, "bench") == 0);
     bool isRun = (strcmp(subCmd, "run") == 0 || strcmp(subCmd, "run-model") == 0);
+    bool isToAsm = (strcmp(subCmd, "model-to-asm") == 0 || strcmp(subCmd, "to-asm") == 0);
 
     if (strcmp(subCmd, "model") == 0 && argc >= 4) {
         const char* verb = argv[2];
@@ -254,10 +257,39 @@ int handleModelCommand(int argc, const char** argv) {
         else if (strcmp(verb, "run") == 0) isRun = true;
         else if (strcmp(verb, "bench") == 0) isBench = true;
         else if (strcmp(verb, "compress") == 0) isCompress = true;
+        else if (strcmp(verb, "to-asm") == 0 || strcmp(verb, "asm") == 0) isToAsm = true;
     }
 
     if (isInfo) {
         return rmdlInspectCli(modelPath);
+    }
+
+    if (isToAsm) {
+        const char* outPath = NULL;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+                outPath = argv[i + 1];
+                break;
+            }
+        }
+        char destPath[512] = "";
+        if (outPath) {
+            strncpy(destPath, outPath, sizeof(destPath) - 1);
+        } else {
+            strncpy(destPath, modelPath, sizeof(destPath) - 6);
+            char* dot = strrchr(destPath, '.');
+            if (dot) *dot = '\0';
+            strcat(destPath, ".rasm");
+        }
+        printf("[RUDY AOT COMPILER] Compiling binary model '%s' -> '%s'...\n", modelPath, destPath);
+        bool ok = rasmExportModelFromRmdl(modelPath, destPath, NULL);
+        if (!ok) {
+            fprintf(stderr, "[ERROR] Failed to compile model to assembly.\n");
+            return 1;
+        }
+        printf("[SUCCESS] Generated standalone x86-64 Neural Assembly: '%s'\n", destPath);
+        printf("           Ready for execution via 'rudy run-asm %s' or NASM/GCC compilation!\n", destPath);
+        return 0;
     }
 
     if (isCompress) {

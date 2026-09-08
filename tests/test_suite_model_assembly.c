@@ -107,6 +107,22 @@ void testNeuralAssemblySuite(void) {
         assert(!IS_NONE(convertedVal) && "converted .rasm loaded successfully");
     }
 
+    // 10. Native Rudy torch.rmdl_to_asm Verification
+    Value rmdlArgs[2] = {
+        OBJ_VAL(copyString("build/test_model_export.rmdl", 28)),
+        OBJ_VAL(copyString("build/test_converted_native.rasm", 32))
+    };
+    push(rmdlArgs[0]);
+    push(rmdlArgs[1]);
+    Value rmdlConvRes = torchConvertRmdlToAsmNative(2, rmdlArgs);
+    pop();
+    pop();
+    (void)rmdlConvRes;
+    assert(IS_BOOL(rmdlConvRes) && AS_BOOL(rmdlConvRes) == true && "torch.rmdl_to_asm succeeded");
+    Value nativeAsmVal = rasmLoadModel("build/test_converted_native.rasm");
+    (void)nativeAsmVal;
+    assert(!IS_NONE(nativeAsmVal) && "native converted .rasm loaded successfully");
+
     freeVM();
     printf("Rudy Neural Assembly (.rasm) Suite Passed.\n");
 }

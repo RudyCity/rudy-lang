@@ -594,6 +594,18 @@ Value torchModelInfoAsmNative(int argCount, Value* args) {
     return rasmGetModelInfo(AS_CSTRING(args[0]));
 }
 
+Value torchConvertRmdlToAsmNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("torch.rmdl_to_asm(rmdl_path, rasm_path, [meta_dict]) requires source and target paths.");
+        return BOOL_VAL(false);
+    }
+    const char* rmdlPath = AS_CSTRING(args[0]);
+    const char* rasmPath = AS_CSTRING(args[1]);
+    ObjDict* meta = (argCount >= 3 && IS_DICT(args[2])) ? AS_DICT(args[2]) : NULL;
+    bool ok = rasmExportModelFromRmdl(rmdlPath, rasmPath, meta);
+    return BOOL_VAL(ok);
+}
+
 Value torchTrainAsmStepNative(int argCount, Value* args) {
     if (argCount < 3 || !IS_DICT(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
         runtimeError("train_step(model, x, y, [lr]) requires model dict, input tensor, target tensor, and optional lr.");
@@ -707,7 +719,6 @@ int handleRunAsmCommand(int argc, const char** argv) {
         if (strcmp(argv[i], "--bench") == 0) bench = true;
     }
 
-    initVM();
     Value loaded = rasmLoadModel(rasmPath);
     if (IS_NONE(loaded) || !IS_DICT(loaded)) {
         fprintf(stderr, "Error: Failed to load neural assembly model '%s'\n", rasmPath);
@@ -807,7 +818,6 @@ int handleTrainAsmCommand(int argc, const char** argv) {
         else if (strcmp(argv[i], "--bench") == 0) bench = true;
     }
 
-    initVM();
     Value loaded = rasmLoadModel(rasmPath);
     if (IS_NONE(loaded) || !IS_DICT(loaded)) {
         fprintf(stderr, "Error: Failed to load neural assembly model '%s'\n", rasmPath);
