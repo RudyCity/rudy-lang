@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.146.0
+## 🚀 Key Features of Rudy v7.146.1
 
 ### 0. Neural Assembly (.rasm) Natural Language Text Generation & AOT Compilation (v7.144.0)
 Rudy v7.144.0 extends Ahead-Of-Time (AOT) Neural Assembly (`.rasm`) with end-to-end natural language generation:

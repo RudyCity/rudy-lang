@@ -2,6 +2,16 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.146.1] - 2026-09-08
+
+### Fixed
+- **Large File Handling in `os.stat` (`src/builtin_os_sys.c`)**:
+  - Implemented 64-bit `_stat64` on Windows so files > 2GB (such as large AI models like Qwen 3.8-4B GGUF and INT4 RMDL) can be inspected without integer overflow.
+
+### Added
+- **Full-Spectrum Qwen 3.8 AI Benchmark Suite (`benchmarks/benchmark_qwen_all_bits.rdy`)**:
+  - Added multi-bit comparative benchmarking covering GGUF and all RMDL bit depths (`bit0.125`, `bit0.25`, `bit0.5`, `bit1`, `ternary`, `int2`, `int4`, and mixed precision).
+
 ## [7.146.0] - 2026-09-08
 
 ### Added

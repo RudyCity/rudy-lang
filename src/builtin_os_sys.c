@@ -190,10 +190,17 @@ static Value osListdir(int argc, Value* args) {
 static Value osStat(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* path = AS_CSTRING(args[0]);
+#if defined(_WIN32) || defined(_WIN64)
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0) {
+        return NONE_VAL;
+    }
+#else
     struct stat st;
     if (stat(path, &st) != 0) {
         return NONE_VAL;
     }
+#endif
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
     dictSet(dict, OBJ_VAL(copyString("size", 4)), INT_VAL((int64_t)st.st_size));
