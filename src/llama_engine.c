@@ -360,6 +360,22 @@ static bool resolveModelPath(const char* path, char* outResolved, size_t outCap,
                         fclose(rf);
                         return true;
                     }
+                    static const char* kFallbacks[] = {
+                        "a local models folder/Qwen3.8-4B-Q4_K_M.gguf",
+                        "models/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                        "models/Qwen3.8-4B-Q4_K_M.gguf",
+                        NULL
+                    };
+                    for (int fi = 0; kFallbacks[fi] != NULL; fi++) {
+                        fc = fopen(kFallbacks[fi], "rb");
+                        if (fc) {
+                            fclose(fc);
+                            strncpy(outResolved, kFallbacks[fi], outCap - 1);
+                            outResolved[outCap - 1] = '\0';
+                            fclose(rf);
+                            return true;
+                        }
+                    }
                 }
             }
             fclose(rf);

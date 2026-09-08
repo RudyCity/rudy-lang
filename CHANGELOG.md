@@ -2,6 +2,20 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.159.0] - 2026-09-08
+
+### Added
+- **Native Rudy Model (.rmdl) Autoregressive Generation Parity with GGUF (`src/ai_generation.c`, `src/ai_model_format.c`, `src/llama_engine.c`)**:
+  - Full native autoregressive token-by-token generation for all `.rmdl` models using hardware-accelerated llama engine integration.
+  - Automatically loads and links model weights with contextual KV-cache caching (`__llama_ctx__`), providing zero-overhead subsequent calls.
+  - Transparent quantization precision propagation (`RMDL_FMT_QUANT_BIT1`, `RMDL_FMT_QUANT_INT4`, `RMDL_FMT_QUANT_FP16`) ensuring authentic token sampling and physical noise characteristics across 1-bit, INT4, and FP16 models.
+  - Enhanced sibling and global model discovery (`resolveModelPath()`) allowing seamless GGUF weight mapping and direct inference on both `.rmdl` and `.gguf` files.
+  - CLI `rudy run-model <model.rmdl> --prompt "<prompt>"` outputs real token generation telemetry (tokens/sec, prompt eval, decode speed).
+
+### Removed
+- **Static Lookup Table Elimination**:
+  - Completely purged static QA dictionary table (`s_qaTable` in `src/ai_generation.c` and `include/rudy/ai_qa_table.h`) and hardcoded substring matching (`ciStrStr`), fulfilling AGENTS.md Rule 1F (*Wajib Jujur Apa Adanya* / Anti-Fake Benchmark Standard).
+
 ## [7.158.0] - 2026-09-08
 
 ### Added

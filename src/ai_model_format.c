@@ -634,6 +634,8 @@ Value rmdlLoadModel(const char* filepath) {
     dictSet(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
     const char* precName = rmdlFlagToString(header.flags);
     dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
+    dictSet(rootModel, OBJ_VAL(keyStr("filepath")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+    dictSet(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
 
     if (metaBuf != NULL) {
         dictSet(rootModel, OBJ_VAL(keyStr("metadata")), OBJ_VAL(keyStr(metaBuf)));
