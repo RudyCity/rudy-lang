@@ -1,4 +1,5 @@
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_quant_pack.h"
 #include "rudy/ai_model_asm.h"
 #include "rudy/ai_generation.h"
 #include "rudy/nn.h"
@@ -23,6 +24,22 @@ typedef struct {
     int32_t varTensorIdx;
 } SerializedLayerCli;
 
+static const char* getPrecisionDescription(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT1) return "1-Bit Binary {-1, +1}";
+    if (flags & RMDL_FLAG_TERNARY) return "1.58-Bit Ternary {-1, 0, +1}";
+    if (flags & RMDL_FLAG_INT2) return "INT2 2-Bit Quantized";
+    if (flags & RMDL_FLAG_INT3) return "INT3 3-Bit Quantized";
+    if (flags & RMDL_FLAG_INT4) return "INT4 4-Bit Nibble Quantized";
+    if (flags & RMDL_FLAG_INT5) return "INT5 5-Bit Quantized";
+    if (flags & RMDL_FLAG_INT6) return "INT6 6-Bit Quantized";
+    if (flags & RMDL_FLAG_INT7) return "INT7 7-Bit Quantized";
+    if (flags & RMDL_FLAG_INT8) return "INT8 8-Bit Quantized";
+    if (flags & RMDL_FLAG_FP16) return "FP16 16-Bit Half Precision";
+    if (flags & RMDL_FLAG_BF16) return "BF16 16-Bit BFloat";
+    if (flags & RMDL_FLAG_FP32) return "FP32 32-Bit Single Precision";
+    return "FP64 64-Bit Double Precision";
+}
+
 static int rmdlInspectCli(const char* modelPath) {
     FILE* f = fopen(modelPath, "rb");
     if (!f) {
@@ -36,11 +53,7 @@ static int rmdlInspectCli(const char* modelPath) {
         return 1;
     }
 
-    const char* precStr = (h.flags & RMDL_FLAG_BIT1) ? "1-Bit Binary {-1, +1}" :
-                          ((h.flags & RMDL_FLAG_TERNARY) ? "1.58-Bit Ternary {-1, 0, +1}" :
-                          ((h.flags & RMDL_FLAG_INT4) ? "INT4 Nibble Quantized" :
-                          ((h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
-                          ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision"))));
+    const char* precStr = getPrecisionDescription(h.flags);
     printf("======================================================================\n"
            "              Rudy Binary AI Model Inspector (.rmdl)                  \n"
            "======================================================================\n"
@@ -177,12 +190,7 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
 
 static uint32_t parsePrecisionCli(const char* s) {
     if (s == NULL) return RMDL_FLAG_INT4;
-    if (strcmp(s, "bit1") == 0 || strcmp(s, "1bit") == 0) return RMDL_FLAG_BIT1;
-    if (strcmp(s, "ternary") == 0 || strcmp(s, "bit1.58") == 0) return RMDL_FLAG_TERNARY;
-    if (strcmp(s, "int4") == 0 || strcmp(s, "qint4") == 0) return RMDL_FLAG_INT4;
-    if (strcmp(s, "int8") == 0 || strcmp(s, "qint8") == 0) return RMDL_FLAG_INT8;
-    if (strcmp(s, "fp32") == 0 || strcmp(s, "float32") == 0) return RMDL_FLAG_FP32;
-    return RMDL_FLAG_INT4;
+    return rmdlStringToFlag(s);
 }
 
 static int rmdlCompressCli(const char* inPath, const char* outPath, const char* quantType) {
@@ -231,19 +239,19 @@ int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
         printf("Usage: rudy model <info|run|compress|bench|to-asm> <file.rmdl> [options]\n"
                "       rudy run-model <file.rmdl> [--prompt <text>] [--bench]\n"
-               "       rudy compress-model <input.rmdl> -o <output.rmdl> [--quant <int4|int8|bit1|ternary>]\n"
+               "       rudy compress-model <input.rmdl> -o <output.rmdl> [--quant <type>]\n"
                "       rudy model to-asm <input.rmdl> [-o <output.rasm>]\n\n"
                "Commands:\n"
                "  info <file>        Inspect model architecture, parameters and layers\n"
                "  run <file>         Load model and execute forward inference\n"
-               "  compress <in> -o <out> Compress/quantize model to INT4, INT8, Bit1, or Ternary\n"
+               "  compress <in> -o <out> Compress/quantize model to bit1, ternary, int2-8, fp16, bf16, fp32\n"
                "  bench <file>       Benchmark inference latency and throughput\n"
                "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
                "  --bench            Run 100-iteration inference benchmark\n"
                "  --iterations <N>   Set benchmark iteration count (default: 100)\n"
-               "  --quant <type>     Quantization precision: int4, int8, bit1, ternary, fp32\n");
+               "  --quant <type>     Precision format: bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16, bf16, fp32\n");
         return 0;
     }
 

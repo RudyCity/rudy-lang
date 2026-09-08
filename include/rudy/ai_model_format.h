@@ -10,12 +10,19 @@
 #define RMDL_VERSION 1
 
 // File format flags
-#define RMDL_FLAG_FP64 0x01
-#define RMDL_FLAG_FP32 0x02
-#define RMDL_FLAG_INT8 0x04
-#define RMDL_FLAG_INT4 0x08
-#define RMDL_FLAG_BIT1 0x10
-#define RMDL_FLAG_TERNARY 0x20
+#define RMDL_FLAG_FP64    0x0001
+#define RMDL_FLAG_FP32    0x0002
+#define RMDL_FLAG_INT8    0x0004
+#define RMDL_FLAG_INT4    0x0008
+#define RMDL_FLAG_BIT1    0x0010
+#define RMDL_FLAG_TERNARY 0x0020
+#define RMDL_FLAG_INT2    0x0040
+#define RMDL_FLAG_INT3    0x0080
+#define RMDL_FLAG_INT5    0x0100
+#define RMDL_FLAG_INT6    0x0200
+#define RMDL_FLAG_INT7    0x0400
+#define RMDL_FLAG_FP16    0x0800
+#define RMDL_FLAG_BF16    0x1000
 
 // Header layout: 64 bytes total
 #pragma pack(push, 1)

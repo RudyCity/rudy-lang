@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.145.0] - 2026-09-08
+
+### Added
+- **Universal Multi-Bit Quantization Engine (`include/rudy/ai_quant_pack.h`)**:
+  - Implemented universal bitstream `RudyBitWriter` and `RudyBitReader` supporting arbitrary bit widths ($N \in [1, 8]$) with zero overhead and branchless packing.
+  - Added new precision flags: `RMDL_FLAG_INT2` (2-bit), `RMDL_FLAG_INT3` (3-bit), `RMDL_FLAG_INT5` (5-bit), `RMDL_FLAG_INT6` (6-bit), `RMDL_FLAG_INT7` (7-bit), `RMDL_FLAG_FP16` (16-bit IEEE 754 half-float), and `RMDL_FLAG_BF16` (16-bit Brain Floating Point).
+  - Unified weight serialization (`rmdlExportModelEx`) and deserialization (`rmdlLoadModel`) in `src/ai_model_format.c`, reducing LOC while covering the entire bit spectrum: `bit1`, `ternary`, `int2`, `int3`, `int4`, `int5`, `int6`, `int7`, `int8`, `fp16`, `bf16`, `fp32`, `fp64`.
+  - Upgraded GGUF streaming converter (`src/ai_gguf_converter.c`) to quantize directly to any bit width in a single pass (`rudy gguf-to-rmdl -q <type>`).
+  - Added multi-bit precision support in `dict.export(path, precision)` and `torch.compress_model(in, out, precision)`.
+  - Added strict bit-packing monotonic size hierarchy verification test suite (`tests/test_suite_model_export.c`).
+
 ## [7.144.6] - 2026-09-08
 
 ### Added

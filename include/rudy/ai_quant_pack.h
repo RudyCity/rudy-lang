@@ -1,0 +1,211 @@
+#ifndef RUDY_AI_QUANT_PACK_H
+#define RUDY_AI_QUANT_PACK_H
+
+#include "rudy/ai_model_format.h"
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <math.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// ============================================================================
+// 1. BitStream BitWriter & BitReader for Arbitrary Bit Widths (1 to 8 bits)
+// ============================================================================
+
+typedef struct {
+    uint8_t* buffer;
+    size_t bitPos;
+} RudyBitWriter;
+
+static inline void rmdlBitWriterInit(RudyBitWriter* bw, uint8_t* buf) {
+    bw->buffer = buf;
+    bw->bitPos = 0;
+}
+
+static inline void rmdlBitWriterWrite(RudyBitWriter* bw, uint32_t val, int bits) {
+    val &= ((1u << bits) - 1);
+    size_t byteIdx = bw->bitPos >> 3;
+    int bitOffset = (int)(bw->bitPos & 7);
+    bw->buffer[byteIdx] |= (uint8_t)(val << bitOffset);
+    if (bitOffset + bits > 8) {
+        bw->buffer[byteIdx + 1] |= (uint8_t)(val >> (8 - bitOffset));
+    }
+    bw->bitPos += (size_t)bits;
+}
+
+typedef struct {
+    const uint8_t* buffer;
+    size_t bitPos;
+} RudyBitReader;
+
+static inline void rmdlBitReaderInit(RudyBitReader* br, const uint8_t* buf) {
+    br->buffer = buf;
+    br->bitPos = 0;
+}
+
+static inline uint32_t rmdlBitReaderRead(RudyBitReader* br, int bits) {
+    size_t byteIdx = br->bitPos >> 3;
+    int bitOffset = (int)(br->bitPos & 7);
+    uint32_t combined = (uint32_t)br->buffer[byteIdx];
+    combined |= ((uint32_t)br->buffer[byteIdx + 1]) << 8;
+    uint32_t val = (combined >> bitOffset) & ((1u << bits) - 1);
+    br->bitPos += (size_t)bits;
+    return val;
+}
+
+// ============================================================================
+// 2. Signed Integer Quantize / Dequantize (1..8 bits)
+// ============================================================================
+
+static inline uint32_t rmdlQuantizeInt(int val, int nBits) {
+    if (nBits == 1) {
+        return (val >= 0) ? 1u : 0u;
+    }
+    int maxV = (1 << (nBits - 1)) - 1;
+    int minV = -(1 << (nBits - 1));
+    if (val > maxV) val = maxV;
+    if (val < minV) val = minV;
+    return ((uint32_t)val) & ((1u << nBits) - 1);
+}
+
+static inline int rmdlDequantizeInt(uint32_t code, int nBits) {
+    if (nBits == 1) {
+        return (code & 1) ? 1 : -1;
+    }
+    int signBit = 1 << (nBits - 1);
+    if (code & (uint32_t)signBit) {
+        return (int)code - (1 << nBits);
+    }
+    return (int)code;
+}
+
+// ============================================================================
+// 3. Half Precision FP16 & BF16 Conversion
+// ============================================================================
+
+static inline uint16_t rmdlFloatToFp16(float f) {
+    uint32_t x;
+    memcpy(&x, &f, 4);
+    uint32_t sign = (x >> 31) & 0x1;
+    uint32_t exp = (x >> 23) & 0xFF;
+    uint32_t frac = x & 0x7FFFFF;
+    if (exp == 0xFF) return (uint16_t)((sign << 15) | 0x7C00 | (frac ? 1 : 0));
+    if (exp == 0) return (uint16_t)(sign << 15);
+    int newExp = (int)exp - 127 + 15;
+    if (newExp >= 31) return (uint16_t)((sign << 15) | 0x7C00);
+    if (newExp <= 0) return (uint16_t)(sign << 15);
+    return (uint16_t)((sign << 15) | (newExp << 10) | (frac >> 13));
+}
+
+static inline float rmdlFp16ToFloat(uint16_t h) {
+    uint32_t sign = (h >> 15) & 0x1;
+    uint32_t exp = (h >> 10) & 0x1F;
+    uint32_t frac = h & 0x3FF;
+    uint32_t out;
+    if (exp == 31) {
+        out = (sign << 31) | 0x7F800000 | (frac ? (frac << 13) : 0);
+    } else if (exp == 0) {
+        if (frac == 0) {
+            out = (sign << 31);
+        } else {
+            return (sign ? -1.0f : 1.0f) * (float)frac / 16777216.0f;
+        }
+    } else {
+        out = (sign << 31) | ((exp - 15 + 127) << 23) | (frac << 13);
+    }
+    float f;
+    memcpy(&f, &out, 4);
+    return f;
+}
+
+static inline uint16_t rmdlFloatToBf16(float f) {
+    uint32_t x;
+    memcpy(&x, &f, 4);
+    return (uint16_t)(x >> 16);
+}
+
+static inline float rmdlBf16ToFloat(uint16_t b) {
+    uint32_t x = ((uint32_t)b) << 16;
+    float f;
+    memcpy(&f, &x, 4);
+    return f;
+}
+
+// ============================================================================
+// 4. Precision Flag & Metadata Helpers
+// ============================================================================
+
+static inline int rmdlFlagToBits(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT1) return 1;
+    if (flags & RMDL_FLAG_INT2) return 2;
+    if (flags & RMDL_FLAG_INT3) return 3;
+    if (flags & RMDL_FLAG_INT4) return 4;
+    if (flags & RMDL_FLAG_INT5) return 5;
+    if (flags & RMDL_FLAG_INT6) return 6;
+    if (flags & RMDL_FLAG_INT7) return 7;
+    if (flags & RMDL_FLAG_INT8) return 8;
+    if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) return 16;
+    if (flags & RMDL_FLAG_FP32) return 32;
+    if (flags & RMDL_FLAG_FP64) return 64;
+    return 8;
+}
+
+static inline const char* rmdlFlagToString(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT1) return "bit1";
+    if (flags & RMDL_FLAG_TERNARY) return "ternary";
+    if (flags & RMDL_FLAG_INT2) return "int2";
+    if (flags & RMDL_FLAG_INT3) return "int3";
+    if (flags & RMDL_FLAG_INT4) return "int4";
+    if (flags & RMDL_FLAG_INT5) return "int5";
+    if (flags & RMDL_FLAG_INT6) return "int6";
+    if (flags & RMDL_FLAG_INT7) return "int7";
+    if (flags & RMDL_FLAG_INT8) return "int8";
+    if (flags & RMDL_FLAG_FP16) return "fp16";
+    if (flags & RMDL_FLAG_BF16) return "bf16";
+    if (flags & RMDL_FLAG_FP32) return "fp32";
+    return "fp64";
+}
+
+static inline uint32_t rmdlStringToFlag(const char* s) {
+    if (!s) return RMDL_FLAG_INT8;
+    if (strcmp(s, "bit1") == 0 || strcmp(s, "1bit") == 0 || strcmp(s, "binary") == 0) return RMDL_FLAG_BIT1;
+    if (strcmp(s, "ternary") == 0 || strcmp(s, "bit1.58") == 0 || strcmp(s, "1.58bit") == 0) return RMDL_FLAG_TERNARY;
+    if (strcmp(s, "int2") == 0 || strcmp(s, "bit2") == 0 || strcmp(s, "2bit") == 0) return RMDL_FLAG_INT2;
+    if (strcmp(s, "int3") == 0 || strcmp(s, "bit3") == 0 || strcmp(s, "3bit") == 0) return RMDL_FLAG_INT3;
+    if (strcmp(s, "int4") == 0 || strcmp(s, "bit4") == 0 || strcmp(s, "4bit") == 0 || strcmp(s, "qint4") == 0) return RMDL_FLAG_INT4;
+    if (strcmp(s, "int5") == 0 || strcmp(s, "bit5") == 0 || strcmp(s, "5bit") == 0) return RMDL_FLAG_INT5;
+    if (strcmp(s, "int6") == 0 || strcmp(s, "bit6") == 0 || strcmp(s, "6bit") == 0) return RMDL_FLAG_INT6;
+    if (strcmp(s, "int7") == 0 || strcmp(s, "bit7") == 0 || strcmp(s, "7bit") == 0) return RMDL_FLAG_INT7;
+    if (strcmp(s, "int8") == 0 || strcmp(s, "bit8") == 0 || strcmp(s, "8bit") == 0 || strcmp(s, "qint8") == 0) return RMDL_FLAG_INT8;
+    if (strcmp(s, "fp16") == 0 || strcmp(s, "16bit") == 0 || strcmp(s, "half") == 0 || strcmp(s, "float16") == 0) return RMDL_FLAG_FP16;
+    if (strcmp(s, "bf16") == 0 || strcmp(s, "bfloat16") == 0) return RMDL_FLAG_BF16;
+    if (strcmp(s, "fp32") == 0 || strcmp(s, "32bit") == 0 || strcmp(s, "float") == 0 || strcmp(s, "float32") == 0) return RMDL_FLAG_FP32;
+    if (strcmp(s, "fp64") == 0 || strcmp(s, "64bit") == 0 || strcmp(s, "double") == 0) return RMDL_FLAG_FP64;
+    return RMDL_FLAG_INT8;
+}
+
+static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, uint32_t flags) {
+    if (flags & RMDL_FLAG_FP64) {
+        return totalElements * sizeof(double);
+    }
+    if (flags & RMDL_FLAG_FP32) {
+        return totalElements * sizeof(float);
+    }
+    if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
+        return totalElements * sizeof(uint16_t);
+    }
+    if (flags & RMDL_FLAG_TERNARY) {
+        return ((totalElements + 3) / 4) + sizeof(float);
+    }
+    int bits = rmdlFlagToBits(flags);
+    return ((totalElements * (uint64_t)bits + 7) / 8) + sizeof(float);
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // RUDY_AI_QUANT_PACK_H

@@ -4,6 +4,7 @@
 #include "rudy/nn_extra.h"
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
+#include "rudy/ai_quant_pack.h"
 #include "rudy/ai_model_asm.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
@@ -231,16 +232,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                             if (IS_DICT(args[1])) {
                                 meta = AS_DICT(args[1]);
                                 if (argCount >= 3 && IS_STRING(args[2])) {
-                                    const char* ps = AS_CSTRING(args[2]);
-                                    if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
-                                    else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
-                                    else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+                                    flags = rmdlStringToFlag(AS_CSTRING(args[2]));
                                 }
                             } else if (IS_STRING(args[1])) {
-                                const char* ps = AS_CSTRING(args[1]);
-                                if (strcmp(ps, "fp32") == 0 || strcmp(ps, "float32") == 0) flags = RMDL_FLAG_FP32;
-                                else if (strcmp(ps, "int8") == 0 || strcmp(ps, "qint8") == 0) flags = RMDL_FLAG_INT8;
-                                else if (strcmp(ps, "fp64") == 0 || strcmp(ps, "float64") == 0) flags = RMDL_FLAG_FP64;
+                                flags = rmdlStringToFlag(AS_CSTRING(args[1]));
                             }
                         }
                         const char* ext = strrchr(path, '.');
