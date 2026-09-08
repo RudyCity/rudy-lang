@@ -12,52 +12,28 @@
 #include <stdlib.h>
 #include <string.h>
 
+static inline const char* getRudyEnv(const char* rudyKey, const char* pyKey) {
+    const char* val = getenv(rudyKey);
+    return val ? val : getenv(pyKey);
+}
+
 void initCliOptions(RudyCliOptions* opts) {
     if (opts == NULL) return;
     memset(opts, 0, sizeof(RudyCliOptions));
-
-    /* Check environment variables */
-    const char* envOpt = getenv("RUDYOPTIMIZE");
-    if (!envOpt) envOpt = getenv("PYTHONOPTIMIZE");
-    if (envOpt != NULL) {
-        if (strcmp(envOpt, "2") == 0) opts->optimize = 2;
-        else if (strcmp(envOpt, "1") == 0 || envOpt[0] != '\0') opts->optimize = 1;
+    const char* e;
+    if ((e = getRudyEnv("RUDYOPTIMIZE", "PYTHONOPTIMIZE")) != NULL) {
+        opts->optimize = (strcmp(e, "2") == 0) ? 2 : ((strcmp(e, "1") == 0 || e[0] != '\0') ? 1 : 0);
     }
-
-    const char* envNoBytecode = getenv("RUDYDONTWRITEBYTECODE");
-    if (!envNoBytecode) envNoBytecode = getenv("PYTHONDONTWRITEBYTECODE");
-    if (envNoBytecode != NULL && envNoBytecode[0] != '\0') {
-        opts->dontWriteBytecode = true;
-    }
-
-    const char* envUnbuf = getenv("RUDYUNBUFFERED");
-    if (!envUnbuf) envUnbuf = getenv("PYTHONUNBUFFERED");
-    if (envUnbuf != NULL && envUnbuf[0] != '\0') {
-        opts->unbuffered = true;
-    }
-
-    const char* envDev = getenv("RUDYDEVMODE");
-    if (!envDev) envDev = getenv("PYTHONDEVMODE");
-    if (envDev != NULL && envDev[0] != '\0') {
-        opts->xDev = true;
-    }
-
-    const char* envUtf8 = getenv("RUDYUTF8");
-    if (!envUtf8) envUtf8 = getenv("PYTHONUTF8");
-    if (envUtf8 != NULL && strcmp(envUtf8, "1") == 0) {
-        opts->xUtf8 = true;
-    }
-
-    const char* envWarn = getenv("RUDYWARNINGS");
-    if (!envWarn) envWarn = getenv("PYTHONWARNINGS");
-    if (envWarn != NULL && envWarn[0] != '\0') {
-        char* warnCopy = (char*)malloc(strlen(envWarn) + 1);
+    if ((e = getRudyEnv("RUDYDONTWRITEBYTECODE", "PYTHONDONTWRITEBYTECODE")) && e[0]) opts->dontWriteBytecode = true;
+    if ((e = getRudyEnv("RUDYUNBUFFERED", "PYTHONUNBUFFERED")) && e[0]) opts->unbuffered = true;
+    if ((e = getRudyEnv("RUDYDEVMODE", "PYTHONDEVMODE")) && e[0]) opts->xDev = true;
+    if ((e = getRudyEnv("RUDYUTF8", "PYTHONUTF8")) && strcmp(e, "1") == 0) opts->xUtf8 = true;
+    if ((e = getRudyEnv("RUDYWARNINGS", "PYTHONWARNINGS")) && e[0]) {
+        char* warnCopy = (char*)malloc(strlen(e) + 1);
         if (warnCopy != NULL) {
-            strcpy(warnCopy, envWarn);
-            char* tok = strtok(warnCopy, ",");
-            while (tok != NULL && opts->warnOptionCount < MAX_CLI_WARN_OPTIONS) {
+            strcpy(warnCopy, e);
+            for (char* tok = strtok(warnCopy, ","); tok && opts->warnOptionCount < MAX_CLI_WARN_OPTIONS; tok = strtok(NULL, ",")) {
                 opts->warnOptions[opts->warnOptionCount++] = tok;
-                tok = strtok(NULL, ",");
             }
         }
     }
@@ -99,83 +75,43 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
 
         /* Long options */
         if (arg[0] == '-' && arg[1] == '-') {
-            if (strcmp(arg, "--help") == 0) {
-                opts->printHelp = true;
-                return 1;
-            } else if (strcmp(arg, "--help-env") == 0) {
-                opts->printHelpEnv = true;
-                return 1;
-            } else if (strcmp(arg, "--help-xoptions") == 0) {
-                opts->printHelpXOptions = true;
-                return 1;
-            } else if (strcmp(arg, "--help-all") == 0) {
-                opts->printHelpAll = true;
-                return 1;
-            } else if (strcmp(arg, "--version") == 0) {
-                opts->printVersion = true;
-                return 1;
-            } else if (strcmp(arg, "--skills") == 0) {
-                opts->printSkills = true;
-                return 1;
-            } else if (strcmp(arg, "--skill") == 0) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "Argument expected for the --skill option\n");
-                    return -1;
-                }
+            if (strcmp(arg, "--help") == 0) { opts->printHelp = true; return 1; }
+            if (strcmp(arg, "--help-env") == 0) { opts->printHelpEnv = true; return 1; }
+            if (strcmp(arg, "--help-xoptions") == 0) { opts->printHelpXOptions = true; return 1; }
+            if (strcmp(arg, "--help-all") == 0) { opts->printHelpAll = true; return 1; }
+            if (strcmp(arg, "--version") == 0) { opts->printVersion = true; return 1; }
+            if (strcmp(arg, "--skills") == 0) { opts->printSkills = true; return 1; }
+            if (strcmp(arg, "--skill") == 0) {
+                if (i + 1 >= argc) { fprintf(stderr, "Argument expected for the --skill option\n"); return -1; }
                 opts->skillQuery = argv[++i];
                 return 1;
-            } else if (strncmp(arg, "--skill=", 8) == 0) {
-                opts->skillQuery = arg + 8;
-                return 1;
-            } else if (strncmp(arg, "--error-format=", 15) == 0) {
-                diagnosticSetFormatByName(arg + 15);
+            }
+            if (strncmp(arg, "--skill=", 8) == 0) { opts->skillQuery = arg + 8; return 1; }
+            if (strncmp(arg, "--error-format=", 15) == 0) { diagnosticSetFormatByName(arg + 15); i++; continue; }
+            if (strcmp(arg, "--error-format") == 0) {
+                if (i + 1 < argc) diagnosticSetFormatByName(argv[++i]);
                 i++;
                 continue;
-            } else if (strcmp(arg, "--error-format") == 0) {
-                if (i + 1 < argc) {
-                    diagnosticSetFormatByName(argv[++i]);
-                }
-                i++;
-                continue;
-            } else if (strcmp(arg, "--ai-errors") == 0) {
-                diagnosticSetFormat(DIAG_FORMAT_AI);
-                i++;
-                continue;
-            } else if (strcmp(arg, "--profile") == 0) {
-                opts->xProfile = true;
-                i++;
-                continue;
-            } else if (strcmp(arg, "--debug") == 0) {
-                opts->debug = true;
-                i++;
-                continue;
-            } else if (strcmp(arg, "--strict") == 0) {
+            }
+            if (strcmp(arg, "--ai-errors") == 0) { diagnosticSetFormat(DIAG_FORMAT_AI); i++; continue; }
+            if (strcmp(arg, "--profile") == 0) { opts->xProfile = true; i++; continue; }
+            if (strcmp(arg, "--debug") == 0) { opts->debug = true; i++; continue; }
+            if (strcmp(arg, "--strict") == 0) {
                 opts->strict = true;
-                if (opts->warnOptionCount < MAX_CLI_WARN_OPTIONS) {
-                    opts->warnOptions[opts->warnOptionCount++] = "error";
-                }
+                if (opts->warnOptionCount < MAX_CLI_WARN_OPTIONS) opts->warnOptions[opts->warnOptionCount++] = "error";
                 i++;
                 continue;
-            } else if (strcmp(arg, "--check-hash-based-pycs") == 0) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "Argument expected for the --check-hash-based-pycs option\n");
-                    return -1;
-                }
+            }
+            if (strcmp(arg, "--check-hash-based-pycs") == 0) {
+                if (i + 1 >= argc) { fprintf(stderr, "Argument expected for the --check-hash-based-pycs option\n"); return -1; }
                 opts->checkHashPycs = argv[++i];
                 i++;
                 continue;
-            } else if (strncmp(arg, "--check-hash-based-pycs=", 24) == 0) {
-                opts->checkHashPycs = arg + 24;
-                i++;
-                continue;
-            } else if (strcmp(arg, "--dry-run") == 0) {
-                opts->dryRun = true;
-                i++;
-                continue;
-            } else {
-                fprintf(stderr, "Unknown option: %s\nuse -h for help\n", arg);
-                return -1;
             }
+            if (strncmp(arg, "--check-hash-based-pycs=", 24) == 0) { opts->checkHashPycs = arg + 24; i++; continue; }
+            if (strcmp(arg, "--dry-run") == 0) { opts->dryRun = true; i++; continue; }
+            fprintf(stderr, "Unknown option: %s\nuse -h for help\n", arg);
+            return -1;
         }
 
         /* Short options & bundles */
@@ -598,12 +534,13 @@ static int handleModuleExecution(const RudyCliOptions* opts) {
 }
 
 static void printRefCountSummary(void) {
-    printf("[RUDY SHOWREFCOUNT] Process Shutdown Heap Memory Metrics:\n");
-    printf("  Allocated Heap   : %zu bytes\n", vm.bytesAllocated);
-    printf("  Peak Allocated   : %zu bytes\n", vm.peakAllocated);
-    printf("  Total GC Sweeps  : %d collections\n", vm.gcCollections);
-    printf("  Gen 0 Minor GCs  : %d collections\n", vm.minorGCCollections);
-    printf("  Gen 1 Major GCs  : %d collections\n", vm.majorGCCollections);
+    printf("[RUDY SHOWREFCOUNT] Process Shutdown Heap Memory Metrics:\n"
+           "  Allocated Heap   : %zu bytes\n"
+           "  Peak Allocated   : %zu bytes\n"
+           "  Total GC Sweeps  : %d collections\n"
+           "  Gen 0 Minor GCs  : %d collections\n"
+           "  Gen 1 Major GCs  : %d collections\n",
+           vm.bytesAllocated, vm.peakAllocated, vm.gcCollections, vm.minorGCCollections, vm.majorGCCollections);
 }
 
 int executeCli(const RudyCliOptions* opts) {
@@ -854,7 +791,9 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  doctor [options]    : Diagnose development environment, toolchains & project health\n"
            "  run <file>          : Execute JS, TS, ESM, or Rudy script\n"
            "  format [options] <f>: Format Rudy source code to canonical style\n"
-           "  skills [name]       : List or inspect 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n"
+           "  skills [name|install: List or inspect 14 AI agent skills, or install to project\n"
+           "  examples [path]     : Install / sync verified Rudy examples into ./examples/\n"
+           "  rudy-examples [path]: Install / sync verified Rudy examples into ./rudy-examples/\n"
            "  build <file> -o <e> : Build self-contained standalone binary (.exe)\n"
            "  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n"
            "  dev <file>          : Run dev server with live auto-reloading on save\n"
@@ -862,7 +801,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  pkg [init|add|list] : Universal polyglot package manager (Rudy, npm, pip, go, cargo, composer, gem)\n"
            "  lsp / --lsp         : Launch Language Server Protocol (JSON-RPC 2.0) daemon\n"
            "  bench <file> [runs] : Benchmark script execution throughput & GC\n"
-           "  test <file>         : Run test script and verify assertions\n"
+           "  test [path] [opts]  : Discover and run unittest test suites (-v, -f, --fail-fast, --json)\n"
            "  doc <file>          : Generate Markdown documentation from source\n"
            "  check <file>        : Validate static syntax and types\n"
            "  embed [dir] [opts]  : Semantic codebase AST embedding & vector search\n"
@@ -877,7 +816,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  flutter <file.dart> : Execute Flutter / Dart application\n"
            "  rn <file>           : Execute React Native mobile application\n"
            "  web                 : Micro-web framework, route guards & middlewares\n"
-           "  edge [dev|deploy]   : Serverless Edge & Cloudflare Workers runtime\n"
+           "  edge [init|build|dev: Serverless Edge & Cloudflare Workers runtime\n"
            "  unpack              : Tuple, sequence & extended star unpacking reference\n");
 
     if (showAll) {
@@ -950,7 +889,47 @@ void printSubcommandHelp(const char* sub) {
                "Usage: rudy bench <file.rdy> [runs]\n");
     } else if (strcmp(sub, "test") == 0) {
         printf("Rudy Test Runner (`rudy test`):\n\n"
-               "Usage: rudy test <file.rdy> (run test assertions and report traces)\n");
+               "Usage:\n"
+               "  rudy test [path] [options]    : Discover and execute Rudy test suites\n"
+               "Options:\n"
+               "  -v, --verbose                 : Show detailed execution time and traces\n"
+               "  -f, --filter <str>            : Only run test files matching pattern\n"
+               "  --fail-fast                   : Abort immediately on the first failed test file\n"
+               "  --json                        : Output test discovery and results in JSON format\n");
+    } else if (strcmp(sub, "examples") == 0 || strcmp(sub, "rudy-examples") == 0) {
+        printf("Rudy Verified Examples Installer (`rudy %s`):\n\n"
+               "Usage:\n"
+               "  rudy %s [path]                      : Install/sync examples into <path>/%s/\n"
+               "  rudy skills examples [path]         : Alias via skills subcommand\n"
+               "  rudy skills download-examples [path]: Force download examples from GitHub repository\n"
+               "  rudy skills install --examples      : Install all 14 skills + ./examples/\n"
+               "  rudy skills install --rudy-examples : Install all 14 skills + ./rudy-examples/\n",
+               sub, sub, sub);
+    } else if (strcmp(sub, "embed") == 0) {
+        printf("Rudy Semantic Codebase AST Embedding (`rudy embed`):\n\n"
+               "Usage:\n"
+               "  rudy embed [dir]              : Extract and index 64D AST entities and check routes\n"
+               "  rudy embed [dir] --search=<q> : Semantic vector search across indexed AST entities\n"
+               "  rudy embed [dir] --top=<k>    : Maximum number of top matching entities to return\n");
+    } else if (strcmp(sub, "e2e") == 0) {
+        printf("Rudy Autonomous AI E2E Runner (`rudy e2e`):\n\n"
+               "Usage:\n"
+               "  rudy e2e [dir]                : Discover and execute headless fullstack user journeys\n"
+               "  rudy e2e [dir] -q, --quiet    : Suppress step details and output summary only\n");
+    } else if (strcmp(sub, "audit") == 0) {
+        printf("Rudy Fullstack AST Integrity Auditor & Auto-Healer (`rudy audit`):\n\n"
+               "Usage:\n"
+               "  rudy audit [dir]              : Audit routes, actions, method mismatches and security gaps\n"
+               "  rudy audit [dir] --auto-heal  : Recursively patch missing files and synthesize route handlers\n"
+               "  rudy audit [dir] --apply-fix  : Patch missing endpoints directly into active server files\n"
+               "  rudy audit [dir] --html       : Generate interactive visual HTML report\n"
+               "  rudy audit [dir] --json       : Output audit findings in JSON format\n");
+    } else if (strcmp(sub, "edge") == 0) {
+        printf("Rudy Cloudflare Workers & Serverless Edge (`rudy edge`):\n\n"
+               "Usage:\n"
+               "  rudy edge init [project_name] : Scaffold new Cloudflare Workers + Rudy project\n"
+               "  rudy edge build [file.rdy]    : Transpile Rudy and build WebAssembly (app.wasm)\n"
+               "  rudy edge dev [file.rdy]      : Local Edge simulation server (KV, D1, CORS hot-reload)\n");
     } else if (strcmp(sub, "skills") == 0 || strcmp(sub, "skill") == 0) {
         printSkillsHelp();
     } else if (strcmp(sub, "doctor") == 0) {

@@ -2,6 +2,15 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.144.4] - 2026-09-08
+
+### Added
+- **CLI Help & Subcommand Documentation Synchronization (`src/cli.c`)**:
+  - Expanded `printCliHelp` to include `examples [path]` and `rudy-examples [path]` in the Rudy Subcommands & Tooling reference table.
+  - Enhanced `printCliHelp` test runner description to detail flags (`-v`, `-f/--filter`, `--fail-fast`, `--json`).
+  - Added dedicated subcommand help blocks in `printSubcommandHelp` for `examples` / `rudy-examples`, `test`, `embed`, `e2e`, `audit`, and `edge` (resolving previous "Unknown subcommand" notices).
+  - Compacted `initCliOptions`, `parseCliOptions`, and `printRefCountSummary` in `src/cli.c`, maintaining file size at **971 lines**, strictly below the 1,000 LOC architectural ceiling.
+
 ## [7.144.3] - 2026-09-08
 
 ### Added
