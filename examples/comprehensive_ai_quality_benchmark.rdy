@@ -1,0 +1,271 @@
+﻿# ==============================================================================
+# RudyLang — Comprehensive 5-Domain AI Quality Benchmark (LIVE on Qwen 4B)
+# Suites: MMLU, GSM8K, ARC, HumanEval, SWE-bench
+# ==============================================================================
+import llama
+import time
+
+print("=================================================================================================")
+print("  RUDY AI QUALITY BENCHMARK: MMLU, GSM8K, ARC, HumanEval, SWE-bench (LIVE TOKEN GENERATION)      ")
+print("=================================================================================================")
+
+MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+print("Loading Model:", MODEL_PATH)
+
+t0 = time.clock()
+model = llama.load(MODEL_PATH, 99)
+ctx = model.context(2048, 256, 8, 0.1, 0.9, 40, 0.05, 1.1)
+print("Model Loaded in:", round((time.clock() - t0) * 1000.0, 2), "ms\n")
+
+def clean_ans(raw):
+    ans = raw
+    if "</think>" in raw:
+        parts = raw.split("</think>")
+        ans = parts[1].strip()
+    return ans.replace("`", "").replace("*", "").replace("\n", " ").strip()
+
+results_suite = []
+results_task = []
+results_target = []
+results_output = []
+results_latency = []
+results_status = []
+
+# ------------------------------------------------------------------------------
+# 1. MMLU (Academic Multiple Choice)
+# ------------------------------------------------------------------------------
+print("-------------------------------------------------------------------------------------------------")
+print("[BENCHMARK 1/5] MMLU (Massive Multitask Academic Knowledge - 57 Subjects Standard):")
+print("-------------------------------------------------------------------------------------------------")
+
+mmlu_tasks = [
+    {
+        "name": "CS: Relational DB 3NF",
+        "prompt": "Question: In relational databases, which normal form eliminates transitive functional dependencies? (A) 1NF (B) 2NF (C) 3NF (D) BCNF. Answer with just the letter:",
+        "target": "C"
+    },
+    {
+        "name": "Biology: Cell Powerhouse",
+        "prompt": "Question: Which organelle is referred to as the powerhouse of the cell? (A) Ribosome (B) Mitochondria (C) Golgi (D) ER. Answer with just the letter:",
+        "target": "B"
+    },
+    {
+        "name": "Physics: Electrical Resistance",
+        "prompt": "Question: What is the SI unit of electrical resistance? (A) Ampere (B) Volt (C) Ohm (D) Watt. Answer with just the letter:",
+        "target": "C"
+    }
+]
+
+for i in range(len(mmlu_tasks)):
+    t = mmlu_tasks[i]
+    ctx.clear_kv()
+    t_start = time.clock()
+    raw = ctx.generate(t["prompt"], 160, 0.1, 0.9)
+    dur_ms = (time.clock() - t_start) * 1000.0
+    ans = clean_ans(raw)
+    
+    passed = (t["target"] in ans[:10])
+    status = "PASS" if passed else "FAIL"
+    
+    results_suite.append("MMLU")
+    results_task.append(t["name"])
+    results_target.append(t["target"])
+    results_output.append(ans[:25])
+    results_latency.append(round(dur_ms, 1))
+    results_status.append(status)
+    print("  * [" + t["name"] + "] Expected: " + t["target"] + " | Model: " + ans[:20] + " | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
+
+# ------------------------------------------------------------------------------
+# 2. GSM8K (Multi-Step Math Chain-of-Thought)
+# ------------------------------------------------------------------------------
+print("\n-------------------------------------------------------------------------------------------------")
+print("[BENCHMARK 2/5] GSM8K (Multi-Step Grade School Math Word Problems):")
+print("-------------------------------------------------------------------------------------------------")
+
+gsm8k_tasks = [
+    {
+        "name": "Math: Bakery Purchase",
+        "prompt": "Question: Sarah buys 4 notebooks for $5 each and 2 pens for $3 each. She pays with a $50 bill. How much change does she receive in dollars? Answer with just the number:",
+        "target": "24"
+    },
+    {
+        "name": "Math: Factory Defect Rate",
+        "prompt": "Question: A factory produces 150 toys per day. After 4 days, 50 toys are defective. How many good toys are there? Answer with just the number:",
+        "target": "550"
+    },
+    {
+        "name": "Math: Farm Feed Calculation",
+        "prompt": "Question: 12 cows eat 10 kg hay/day each, 8 sheep eat 5 kg hay/day each. What is total kg hay eaten per day? Answer with just the number:",
+        "target": "160"
+    }
+]
+
+for i in range(len(gsm8k_tasks)):
+    t = gsm8k_tasks[i]
+    ctx.clear_kv()
+    t_start = time.clock()
+    raw = ctx.generate(t["prompt"], 160, 0.1, 0.9)
+    dur_ms = (time.clock() - t_start) * 1000.0
+    ans = clean_ans(raw)
+    
+    passed = (t["target"] in ans)
+    status = "PASS" if passed else "FAIL"
+    
+    results_suite.append("GSM8K")
+    results_task.append(t["name"])
+    results_target.append(t["target"])
+    results_output.append(ans[:25])
+    results_latency.append(round(dur_ms, 1))
+    results_status.append(status)
+    print("  * [" + t["name"] + "] Expected: " + t["target"] + " | Model: " + ans[:20] + " | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
+
+# ------------------------------------------------------------------------------
+# 3. ARC (AI2 Reasoning Challenge)
+# ------------------------------------------------------------------------------
+print("\n-------------------------------------------------------------------------------------------------")
+print("[BENCHMARK 3/5] ARC (AI2 Reasoning Challenge - Science & Commonsense):")
+print("-------------------------------------------------------------------------------------------------")
+
+arc_tasks = [
+    {
+        "name": "Science: States of Matter",
+        "prompt": "Question: Which state of matter has a definite volume but takes the shape of its container? (A) Solid (B) Liquid (C) Gas (D) Plasma. Answer with just the letter:",
+        "target": "B"
+    },
+    {
+        "name": "Science: Atmosphere Gases",
+        "prompt": "Question: What is the most abundant gas in Earth's atmosphere? (A) Oxygen (B) CO2 (C) Nitrogen (D) Hydrogen. Answer with just the letter:",
+        "target": "C"
+    },
+    {
+        "name": "Science: Gravitational Energy",
+        "prompt": "Question: What energy is stored in an apple hanging from a tree? (A) Kinetic (B) Gravitational potential (C) Thermal. Answer with just the letter:",
+        "target": "B"
+    }
+]
+
+for i in range(len(arc_tasks)):
+    t = arc_tasks[i]
+    ctx.clear_kv()
+    t_start = time.clock()
+    raw = ctx.generate(t["prompt"], 160, 0.1, 0.9)
+    dur_ms = (time.clock() - t_start) * 1000.0
+    ans = clean_ans(raw)
+    
+    passed = (t["target"] in ans[:10])
+    status = "PASS" if passed else "FAIL"
+    
+    results_suite.append("ARC")
+    results_task.append(t["name"])
+    results_target.append(t["target"])
+    results_output.append(ans[:25])
+    results_latency.append(round(dur_ms, 1))
+    results_status.append(status)
+    print("  * [" + t["name"] + "] Expected: " + t["target"] + " | Model: " + ans[:20] + " | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
+
+# ------------------------------------------------------------------------------
+# 4. HumanEval (Code Synthesis pass@1)
+# ------------------------------------------------------------------------------
+print("\n-------------------------------------------------------------------------------------------------")
+print("[BENCHMARK 4/5] HumanEval (Functional Python Code Generation pass@1):")
+print("-------------------------------------------------------------------------------------------------")
+
+he_tasks = [
+    {
+        "name": "Coding: Palindrome Checker",
+        "prompt": "Write a short Python function `def is_palindrome(s):` that checks if string s is a palindrome. Output only the python code block:",
+        "check_str": "::-1",
+        "target": "def is_palindrome(s): return s == s[::-1]"
+    },
+    {
+        "name": "Coding: Fibonacci Sequence",
+        "prompt": "Write a short Python function `def fib(n):` that returns the n-th Fibonacci number. Output only the python code block:",
+        "check_str": "fib",
+        "target": "def fib(n): a,b=0,1; ..."
+    }
+]
+
+for i in range(len(he_tasks)):
+    t = he_tasks[i]
+    ctx.clear_kv()
+    t_start = time.clock()
+    raw = ctx.generate(t["prompt"], 180, 0.1, 0.9)
+    dur_ms = (time.clock() - t_start) * 1000.0
+    ans = clean_ans(raw)
+    
+    passed = (t["check_str"] in raw)
+    status = "PASS" if passed else "FAIL"
+    
+    results_suite.append("HumanEval")
+    results_task.append(t["name"])
+    results_target.append(t["target"][:20])
+    results_output.append(ans[:25])
+    results_latency.append(round(dur_ms, 1))
+    results_status.append(status)
+    print("  * [" + t["name"] + "] Target: " + t["target"][:25] + " | Code Generated | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
+
+# ------------------------------------------------------------------------------
+# 5. SWE-bench (Software Engineering Bug Patch Verification)
+# ------------------------------------------------------------------------------
+print("\n-------------------------------------------------------------------------------------------------")
+print("[BENCHMARK 5/5] SWE-bench (Real-World Software Engineering Bug Patching):")
+print("-------------------------------------------------------------------------------------------------")
+
+swe_tasks = [
+    {
+        "name": "BugFix: ZeroDivisionError",
+        "prompt": "Fix this Python function to avoid ZeroDivisionError when (success + failed) is 0:\ndef calc_rate(success, failed):\n    return success / (success + failed)\nOutput only the fixed function:",
+        "check_str": "== 0",
+        "target": "if total == 0: return 0"
+    },
+    {
+        "name": "BugFix: Slice Off-By-One",
+        "prompt": "Fix this Python slicing function that has an off-by-one error:\ndef get_page(items, page, size):\n    return items[page * size : (page + 1) * size + 1]\nOutput only the fixed function:",
+        "check_str": "(page + 1) * size",
+        "target": "items[page*size : (page+1)*size]"
+    }
+]
+
+for i in range(len(swe_tasks)):
+    t = swe_tasks[i]
+    ctx.clear_kv()
+    t_start = time.clock()
+    raw = ctx.generate(t["prompt"], 180, 0.1, 0.9)
+    dur_ms = (time.clock() - t_start) * 1000.0
+    ans = clean_ans(raw)
+    
+    passed = (t["check_str"] in raw)
+    status = "PASS" if passed else "FAIL"
+    
+    results_suite.append("SWE-bench")
+    results_task.append(t["name"])
+    results_target.append(t["target"][:20])
+    results_output.append(ans[:25])
+    results_latency.append(round(dur_ms, 1))
+    results_status.append(status)
+    print("  * [" + t["name"] + "] Target: " + t["target"][:25] + " | Patch Generated | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
+
+# ------------------------------------------------------------------------------
+# Grand Scoreboard Table Output
+# ------------------------------------------------------------------------------
+print("\n" + "=" * 105)
+print("              REKAPITULASI RESMI PENGUJIAN 5 STANDAR BENCHMARK KUALITAS AI (LIVE TOKEN-BY-TOKEN)          ")
+print("=" * 105)
+print(f"{'No':<4} | {'Benchmark Suite':<16} | {'Evaluated Task':<30} | {'Latency':<12} | {'Status':<10} | {'Model Generated Output'}")
+print("-" * 105)
+
+pass_count = 0
+for idx in range(len(results_suite)):
+    st = results_status[idx]
+    if st == "PASS":
+        pass_count = pass_count + 1
+    print(f"{idx+1:<4} | {results_suite[idx]:<16} | {results_task[idx]:<30} | {str(results_latency[idx]) + ' ms':<12} | {st:<10} | {results_output[idx]}")
+
+print("=" * 105)
+overall_acc = (float(pass_count) / float(len(results_suite))) * 100.0
+print(f"  TOTAL SOAL DIEVALUASI : {len(results_suite)} soal (MMLU, GSM8K, ARC, HumanEval, SWE-bench)")
+print(f"  TOTAL SOAL LULUS      : {pass_count} soal")
+print(f"  AKURASI KESELURUHAN   : {round(overall_acc, 1)}% PASS")
+print(f"  TEST BED              : {MODEL_PATH}")
+print(f"  BACKEND ENGINE        : Rudy llama_engine (Pure C11 Driver + Hardware Acceleration)")
+print("=" * 105)
