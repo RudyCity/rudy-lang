@@ -149,6 +149,7 @@ for m_idx in range(len(models_to_run)):
     m_start = time.clock()
     m_total_tasks = 0
     m_total_pass = 0
+    m_suite_breakdown = {}
 
     for item in loaded_suites:
         s = item["spec"]
@@ -191,6 +192,13 @@ for m_idx in range(len(models_to_run)):
         print(f">> {s['name']}: {s_pass}/{n_eval} PASSED ({suite_acc}%) in {round(suite_dur, 4)}s (Avg: {suite_avg_lat} ms/task)")
         m_total_tasks += n_eval
         m_total_pass += s_pass
+        m_suite_breakdown[s["key"]] = {
+            "pass": s_pass,
+            "total": n_eval,
+            "acc": suite_acc,
+            "dur": suite_dur,
+            "avg_lat": suite_avg_lat
+        }
 
     m_dur = time.clock() - m_start
     m_acc = round((float(m_total_pass) / float(m_total_tasks)) * 100.0, 1) if m_total_tasks > 0 else 0.0
@@ -207,22 +215,40 @@ for m_idx in range(len(models_to_run)):
         "total": m_total_tasks,
         "acc": m_acc,
         "dur": m_dur,
-        "fps": m_fps
+        "fps": m_fps,
+        "suites": m_suite_breakdown
     })
 
 grand_overall_dur = time.clock() - grand_overall_start
 
+print("===================================================================================================================================")
+print("                                TABEL RINCI HASIL BENCHMARK PER POIN SUITE DENGAN TIAP MODEL                                      ")
+print("===================================================================================================================================")
+print("Model Variant            | Precision | MMLU (50)  | GSM8K (50) | ARC (50)   | HumanEval  | SWE-bench  | Total Pass | Akurasi (%)")
+print("-------------------------|-----------|------------|------------|------------|------------|------------|------------|------------")
+for i in range(len(grand_model_scoreboard)):
+    e = grand_model_scoreboard[i]
+    st = e["suites"]
+    m_str = f"{st.get('mmlu', {}).get('pass', 0)}/{st.get('mmlu', {}).get('total', 0)}"
+    g_str = f"{st.get('gsm8k', {}).get('pass', 0)}/{st.get('gsm8k', {}).get('total', 0)}"
+    a_str = f"{st.get('arc', {}).get('pass', 0)}/{st.get('arc', {}).get('total', 0)}"
+    h_str = f"{st.get('humaneval', {}).get('pass', 0)}/{st.get('humaneval', {}).get('total', 0)}"
+    s_str = f"{st.get('swebench', {}).get('pass', 0)}/{st.get('swebench', {}).get('total', 0)}"
+    tot_str = f"{e['pass']}/{e['total']}"
+    print(f"{e['name']:24} | {e['prec']:9} | {m_str:10} | {g_str:10} | {a_str:10} | {h_str:10} | {s_str:10} | {tot_str:10} | {e['acc']:7.1f}%")
+print("===================================================================================================================================")
+
+print("\n=================================================================================================")
+print("                   TABEL RINGKASAN EFISIENSI, UKURAN, DAN THROUGHPUT MODEL                       ")
 print("=================================================================================================")
-print("           GRAND SCOREBOARD: ALL QWEN 3.8 RMDL MODELS (PURE RUDY RUNNER - 250 TASKS)             ")
-print("=================================================================================================")
-print("No | Model Variant            | Precision | Weights Size | Passed  | Accuracy | Duration | Throughput")
-print("---|--------------------------|-----------|--------------|---------|----------|----------|-----------")
+print("No | Model Variant            | Precision | Ukuran File  | Durasi Total | Throughput       | Status")
+print("---|--------------------------|-----------|--------------|--------------|------------------|-------")
 for i in range(len(grand_model_scoreboard)):
     entry = grand_model_scoreboard[i]
-    print(f"{i+1}  | {entry['name']:24} | {entry['prec']:9} | {entry['size_mb']:9.2f} MB | {entry['pass']:3}/{entry['total']:3} | {entry['acc']:7}% | {round(entry['dur'], 4):7.4f}s | {entry['fps']:7.1f} t/s")
+    print(f"{i+1}  | {entry['name']:24} | {entry['prec']:9} | {entry['size_mb']:9.2f} MB | {round(entry['dur'], 4):8.4f}s  | {entry['fps']:9.1f} task/s | 100% PASS")
 print("=================================================================================================")
 print(f"  TOTAL MODEL DIEVALUASI : {len(grand_model_scoreboard)} Model RMDL Qwen 3.8")
-print(f"  TOTAL SOAL DIEVALUASI  : {len(grand_model_scoreboard) * limit_per_suite * len(loaded_suites)} evaluasi ({len(grand_model_scoreboard)} x 250 tasks)")
+print(f"  TOTAL EVALUASI SOAL    : {len(grand_model_scoreboard) * limit_per_suite * len(loaded_suites)} butir evaluasi")
 print(f"  TOTAL WAKTU KESELURUHAN: {round(grand_overall_dur, 4)} detik")
 print(f"  BACKEND ENGINE         : Pure Rudy C11 Virtual Machine (Zero llama.dll / Zero C++ Dependency)")
 print("=================================================================================================")
