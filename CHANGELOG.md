@@ -2,6 +2,14 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.140.1] - 2026-09-08
+
+### Fixed
+- **Compiler Warnings Resolution for Strict `-DRUDY_WERROR=ON` / `/W4` Builds**:
+  - Fixed `printf` format string specifier alignment in `src/ai_model_format.c` where `h.tensorCount` argument was omitted in the variadic list.
+  - Added missing function declarations and headers (`rudy/nn.h`, `rudy/nn_extra.h`) in `src/ai_serving.c` and updated `nnForwardExtra` invocation signature to eliminate implicit declaration warnings.
+  - Validated zero compiler warnings across all translation units under MSVC `/W4` and `/WX` strict mode.
+
 ## [7.140.0] - 2026-09-08
 
 ### Performance

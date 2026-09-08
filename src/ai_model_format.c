@@ -906,7 +906,8 @@ int handleModelCommand(int argc, const char** argv) {
                "  Weights Size    : %.2f KB (%s binary stream)\n"
                "----------------------------------------------------------------------\n",
                modelPath, h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version,
-               h.layerCount, (unsigned long long)h.totalElements, (double)h.weightsLen / 1024.0, precStr);
+               h.layerCount, h.tensorCount, (unsigned long long)h.totalElements,
+               (double)h.weightsLen / 1024.0, precStr);
 
         if (h.layerCount > 0) {
             fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);

@@ -6,6 +6,8 @@
 #include "rudy/memory.h"
 #include "rudy/value.h"
 #include "rudy/vm.h"
+#include "rudy/nn.h"
+#include "rudy/nn_extra.h"
 #include "rudy/table.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,7 +161,7 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
                 }
                 Value inpVal = OBJ_VAL(inp);
                 Value fwdRes = NONE_VAL;
-                if (nnForwardExtra(modelVal, 1, &inpVal, &fwdRes) && IS_TENSOR(fwdRes)) {
+                if (nnForwardExtra(AS_CSTRING(typeVal), mDict, 1, &inpVal, &fwdRes) && IS_TENSOR(fwdRes)) {
                     ObjTensor* ot = AS_TENSOR(fwdRes);
                     double sumVal = 0.0;
                     for (int64_t k = 0; k < ot->totalElements && k < 4; k++) sumVal += ot->data[k];
