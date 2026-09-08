@@ -35,6 +35,9 @@ Usage: rudy [options] [script [args]]
   model-to-asm <in> [-o <out>]  Compile binary model (.rmdl) to standalone assembly (.rasm)
   run-asm <file.rasm> [options] Execute inference directly from assembly container
   train-asm <file.rasm> [opts]  Train model directly in assembly via in-place SGD optimizer
+  run-model <file.rmdl> [opts]  Generate text or execute inference on .rmdl model (v7.142.0)
+  model <info|bench|compress>   Inspect, benchmark, or compress neural models (v7.142.0)
+  compress-model <in> -o <out>  Compress model weights (int4, int8, bit1, ternary)
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
   --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
@@ -300,6 +303,30 @@ and SHA-256 hashes for deterministic installs.
 .\build\Release\rudy.exe mobile generate-bridges src/mobile_bridges
 ```
 
+## 7.2. Neural Model Operations (`rudy model`, `rudy run-model`, `rudy compress-model`) (v7.142.0)
+
+Rudy provides a dedicated CLI suite for inspecting, running, benchmarking, and compressing deep learning models:
+
+```powershell
+# 1. Generate text from prompt via .rmdl model
+.\build\Release\rudy.exe run-model model.rmdl --prompt "What is machine learning?"
+
+# 2. Inspect model architecture, tensor shapes, and quantization format
+.\build\Release\rudy.exe model info model.rmdl
+
+# 3. Micro-benchmark inference throughput (tokens/sec and latency ms)
+.\build\Release\rudy.exe model bench model.rmdl --iterations 50
+
+# 4. Compress FP32 model to 4-bit INT4 (8.0x compression)
+.\build\Release\rudy.exe model compress model.rmdl -o model_int4.rmdl --quant int4
+
+# 5. Compress FP32 model to 1-bit binary (31.9x compression)
+.\build\Release\rudy.exe model compress model.rmdl -o model_bit1.rmdl --quant bit1
+
+# 6. Standalone alias for model compression
+.\build\Release\rudy.exe compress-model model.rmdl -o model_int8.rmdl --quant int8
+```
+
 ## 8. `rudy --profile` — Profiler
 
 ```powershell
@@ -473,5 +500,8 @@ This fails the build on any unformatted file, so PRs that touch
 | Compile binary model to assembly                  | `rudy model-to-asm model.rmdl -o model.rasm`                                   |
 | Execute native inference from assembly            | `rudy run-asm model.rasm --bench`                                              |
 | Train model directly in assembly via SGD          | `rudy train-asm model.rasm --epochs 20 --lr 0.01 --bench`                       |
+| Generate text from .rmdl model                    | `rudy run-model model.rmdl --prompt "Hello"`                                   |
+| Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |
+| Compress model weights (int4, bit1, ternary)      | `rudy model compress in.rmdl -o out.rmdl --quant int4`                          |
 
 For deeper coverage of the language, see the other `rudy-*` skills.
