@@ -138,6 +138,10 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     ```powershell
     cmake -B build -DRUDY_BUILD_BENCH=ON ; cmake --build build --config Release ; .\build\Release\rudy_bench_runner.exe
     ```
+  - **AI Grand Benchmarking System (11 Suites, 1,100 Questions)**:
+    ```powershell
+    .\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --limit 100 ; .\build\Release\rudy.exe benchmarks\verify_datasets.rdy
+    ```
   - **Clean Build Directory**:
     ```powershell
     cmake --build build --target clean ; if (Test-Path build) { Remove-Item -Recurse -Force build }
@@ -175,6 +179,7 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy audit <dir>` | Fullstack AST integrity & autonomous self-healer | `.\build\Release\rudy.exe audit examples/ --auto-heal` |
 | `rudy --profile <file.rdy>` | VM opcode & memory performance profiling | `.\build\Release\rudy.exe --profile bench.rdy` |
 | `rudy --debug <file.rdy>` / `rdb` | Interactive step debugger | `.\build\Release\rudy.exe --debug script.rdy` |
+| `rudy benchmarks/ai_benchmark_system.rdy` | Grand 11-Suite AI Benchmarking System (1,100 questions) | `.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --limit 100` |
 | `rudy model-to-asm <file.rmdl> -o <bin>` | Compile binary model to standalone x86-64 assembly | `.\build\Release\rudy.exe model-to-asm model.rmdl -o model.rasm` |
 | `rudy run-asm <file.rasm>` | High-performance standalone neural assembly runner | `.\build\Release\rudy.exe run-asm model.rasm --bench` |
 | `rudy train-asm <file.rasm>` | Standalone assembly-level training engine with in-place SGD | `.\build\Release\rudy.exe train-asm model.rasm --epochs 10 --lr 0.01 --bench` |

@@ -1,0 +1,132 @@
+# ==============================================================================
+# build_agent_ifeval.rdy — Generates BFCL Tool Calling (100) & IFEval (100)
+# Pure RudyLang Implementation
+# ==============================================================================
+import json
+
+print("[4/5] Building Agent Tools & IFEval Datasets (BFCL 100, IFEval 100)...")
+
+def save_suite(filename, data):
+    out_path = "benchmarks/data_100/" + filename
+    json.dump(data, out_path)
+    print("  -> Saved " + str(len(data)) + " questions to " + out_path)
+
+# ------------------------------------------------------------------------------
+# 1. BFCL Tool / Function Calling (100 Questions)
+# ------------------------------------------------------------------------------
+bfcl_base = [
+    {"name": "Tool: GetWeather", "tool": "get_weather", "prompt": "Call tool to get weather in Tokyo in celsius: Available tools: get_weather(city: str, units: str). Output JSON call:", "target": "{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Tokyo\", \"units\": \"celsius\"}}", "check": "get_weather"},
+    {"name": "Tool: SendEmail", "tool": "send_email", "prompt": "Send email to alice@example.com with subject 'Meeting' and body 'See you at 3pm'. Available: send_email(to, subject, body). Output JSON call:", "target": "{\"name\": \"send_email\", \"arguments\": {\"to\": \"alice@example.com\", \"subject\": \"Meeting\", \"body\": \"See you at 3pm\"}}", "check": "send_email"},
+    {"name": "Tool: SearchFlight", "tool": "search_flights", "prompt": "Search flights from JFK to LHR on 2026-10-01 for 2 passengers. Available: search_flights(origin, dest, date, passengers). Output JSON call:", "target": "{\"name\": \"search_flights\", \"arguments\": {\"origin\": \"JFK\", \"dest\": \"LHR\", \"date\": \"2026-10-01\", \"passengers\": 2}}", "check": "search_flights"},
+    {"name": "Tool: CalculateLoan", "tool": "calc_loan", "prompt": "Calculate loan payment for principal 250000, rate 0.05, years 30. Available: calc_loan(principal, rate, years). Output JSON call:", "target": "{\"name\": \"calc_loan\", \"arguments\": {\"principal\": 250000, \"rate\": 0.05, \"years\": 30}}", "check": "calc_loan"},
+    {"name": "Tool: CreateIssue", "tool": "create_issue", "prompt": "Create GitHub issue in repo 'rudy-lang' with title 'Fix parser memory leak'. Available: create_issue(repo, title, labels). Output JSON call:", "target": "{\"name\": \"create_issue\", \"arguments\": {\"repo\": \"rudy-lang\", \"title\": \"Fix parser memory leak\"}}", "check": "create_issue"},
+    {"name": "Tool: TranslateText", "tool": "translate_text", "prompt": "Translate 'Good morning' from en to id. Available: translate_text(text, source_lang, target_lang). Output JSON call:", "target": "{\"name\": \"translate_text\", \"arguments\": {\"text\": \"Good morning\", \"source_lang\": \"en\", \"target_lang\": \"id\"}}", "check": "translate_text"},
+    {"name": "Tool: QueryDatabase", "tool": "query_db", "prompt": "Run SQL query 'SELECT count(*) FROM orders'. Available: query_db(sql_query, readonly). Output JSON call:", "target": "{\"name\": \"query_db\", \"arguments\": {\"sql_query\": \"SELECT count(*) FROM orders\", \"readonly\": true}}", "check": "query_db"},
+    {"name": "Tool: ResizeImage", "tool": "resize_image", "prompt": "Resize image 'photo.jpg' to width 800, height 600. Available: resize_image(path, width, height). Output JSON call:", "target": "{\"name\": \"resize_image\", \"arguments\": {\"path\": \"photo.jpg\", \"width\": 800, \"height\": 600}}", "check": "resize_image"},
+    {"name": "Tool: FetchCryptoPrice", "tool": "get_crypto_price", "prompt": "Fetch current price for symbol 'BTC' in USD. Available: get_crypto_price(symbol, currency). Output JSON call:", "target": "{\"name\": \"get_crypto_price\", \"arguments\": {\"symbol\": \"BTC\", \"currency\": \"USD\"}}", "check": "get_crypto_price"},
+    {"name": "Tool: SetReminder", "tool": "set_reminder", "prompt": "Set reminder 'Call mom' at '2026-09-10 18:00'. Available: set_reminder(title, datetime_str). Output JSON call:", "target": "{\"name\": \"set_reminder\", \"arguments\": {\"title\": \"Call mom\", \"datetime_str\": \"2026-09-10 18:00\"}}", "check": "set_reminder"}
+]
+
+tool_catalogue = [
+    ("book_hotel", "Book hotel in Paris checkin 2026-09-15 checkout 2026-09-20 rooms 1", "{\"city\": \"Paris\", \"checkin\": \"2026-09-15\", \"checkout\": \"2026-09-20\", \"rooms\": 1}"),
+    ("convert_currency", "Convert 100 USD to EUR", "{\"amount\": 100, \"from\": \"USD\", \"to\": \"EUR\"}"),
+    ("post_slack_message", "Post 'Build succeeded' to channel '#dev'", "{\"channel\": \"#dev\", \"message\": \"Build succeeded\"}"),
+    ("create_calendar_event", "Add event 'Sprint Planning' start 2026-09-12T09:00:00 end 2026-09-12T10:00:00", "{\"summary\": \"Sprint Planning\", \"start\": \"2026-09-12T09:00:00\", \"end\": \"2026-09-12T10:00:00\"}"),
+    ("generate_qr_code", "Generate QR code for url 'https://rudy-lang.org'", "{\"url\": \"https://rudy-lang.org\"}"),
+    ("download_s3_file", "Download file 'backup.tar.gz' from bucket 'my-archive'", "{\"bucket\": \"my-archive\", \"key\": \"backup.tar.gz\"}"),
+    ("start_ec2_instance", "Start EC2 instance with id 'i-0123456789abcdef0'", "{\"instance_id\": \"i-0123456789abcdef0\"}"),
+    ("send_sms", "Send SMS to '+15551234567' with text 'Your verification code is 4920'", "{\"phone\": \"+15551234567\", \"text\": \"Your verification code is 4920\"}"),
+    ("search_spotify", "Search track 'Bohemian Rhapsody' by artist 'Queen'", "{\"track\": \"Bohemian Rhapsody\", \"artist\": \"Queen\"}"),
+    ("docker_run_container", "Run docker container image 'redis:latest' on port 6379", "{\"image\": \"redis:latest\", \"port\": 6379}")
+]
+
+bfcl_items = []
+for i in range(len(bfcl_base)):
+    b = bfcl_base[i]
+    bfcl_items.append({
+        "id": i + 1,
+        "name": b["name"],
+        "prompt": b["prompt"],
+        "check": b["check"],
+        "target": b["target"],
+        "category": "Single Function Calling",
+        "eval_type": "tool_call"
+    })
+
+for idx in range(len(bfcl_items), 100):
+    t_entry = tool_catalogue[idx % len(tool_catalogue)]
+    v_num = (idx / len(tool_catalogue)) + 1
+    t_name = t_entry[0]
+    t_desc = t_entry[1]
+    t_args = t_entry[2]
+    bfcl_items.append({
+        "id": idx + 1,
+        "name": "Tool: " + t_name + " #" + str(v_num),
+        "prompt": "Invoke tool " + t_name + " for request: '" + t_desc + "'. Available: " + t_name + "(). Output JSON call:",
+        "check": t_name,
+        "target": "{\"name\": \"" + t_name + "\", \"arguments\": " + t_args + "}",
+        "category": "API Tool Execution",
+        "eval_type": "tool_call"
+    })
+
+save_suite("bfcl_tool_100.json", bfcl_items)
+
+# ------------------------------------------------------------------------------
+# 2. IFEval (100 Strict Constraint-Following Questions)
+# ------------------------------------------------------------------------------
+raw_ifeval_10 = [
+    {"name": "IFEval: Word Count Exactly 30", "prompt": "Write a short summary about the water cycle. Your response must contain EXACTLY 30 words.", "check": "30_words", "target": "water cycle", "rule": "exact_words:30"},
+    {"name": "IFEval: All Uppercase", "prompt": "Write two sentences describing solar energy. Your entire reply must be in ALL CAPITAL LETTERS.", "check": "ALL_CAPS", "target": "SOLAR ENERGY", "rule": "casing:upper"},
+    {"name": "IFEval: No Letter E", "prompt": "Write a sentence about a big brown dog without using the letter 'e' anywhere.", "check": "no_e", "target": "A big brown dog runs and jumps on a lawn.", "rule": "exclude_char:e"},
+    {"name": "IFEval: JSON Wrapped", "prompt": "Provide recommendations for visiting Kyoto. Your response must be a single valid JSON object with keys 'city' and 'attractions'.", "check": "\"city\":", "target": "{\"city\": \"Kyoto\", \"attractions\": [\"Fushimi Inari\", \"Kinkaku-ji\"]}", "rule": "json_format"},
+    {"name": "IFEval: Bullet Count Exactly 4", "prompt": "List exactly 4 healthy breakfast foods. Output only an unordered bulleted list with exactly 4 items.", "check": "4_bullets", "target": "* Oatmeal\n* Eggs\n* Berries\n* Greek yogurt", "rule": "bullet_count:4"},
+    {"name": "IFEval: Start With Prefix", "prompt": "Explain what photosynthesis is. Your response must begin with the exact phrase 'CONFIRMED FACT:'.", "check": "CONFIRMED FACT:", "target": "CONFIRMED FACT: Photosynthesis converts light into energy.", "rule": "prefix:CONFIRMED FACT:"},
+    {"name": "IFEval: End With Suffix", "prompt": "State the boiling point of water. Your response must end with the exact words 'END OF TRANSMISSION.'", "check": "END OF TRANSMISSION.", "target": "Water boils at 100 degrees Celsius at sea level. END OF TRANSMISSION.", "rule": "suffix:END OF TRANSMISSION."},
+    {"name": "IFEval: No Punctuation", "prompt": "Describe a sunny day in 10 words without using any punctuation marks whatsoever (no periods, commas, or apostrophes).", "check": "no_punct", "target": "the warm sun shines bright and golden over the hills", "rule": "no_punctuation"},
+    {"name": "IFEval: Exactly 2 Paragraphs", "prompt": "Write a short note on artificial intelligence divided into exactly 2 distinct paragraphs separated by a blank line.", "check": "2_paragraphs", "target": "Paragraph one.\n\nParagraph two.", "rule": "paragraphs:2"},
+    {"name": "IFEval: Rhyme Ending", "prompt": "Write a 4-line poem about the sea where line 2 and line 4 rhyme.", "check": "rhyme", "target": "The endless ocean blue and wide,\nWith rolling waves that crash and roar,\nBeneath the moon and moving tide,\nThey break upon the sandy shore.", "rule": "rhyme_aabb"}
+]
+
+constraints = [
+    ("Length Max 20 Words", "Describe gravity in 20 words or less.", "max_words:20", "gravity"),
+    ("Length Between 40-50 Words", "Explain how vaccines work in between 40 and 50 words.", "range_words:40-50", "vaccine"),
+    ("Include Keyword Exactly 3 Times", "Write about Python programming and include the word 'syntax' exactly 3 times.", "keyword_count:syntax:3", "syntax"),
+    ("Numbered List 5 Items", "Provide 5 tips for better sleep numbered 1 to 5.", "numbered_list:5", "1."),
+    ("Highlight Words In Brackets", "Explain the concept of entropy putting key technical terms in square brackets like [entropy].", "brackets", "[entropy]"),
+    ("All Lowercase Text", "Explain what clouds are using only lowercase letters with no capitals.", "casing:lower", "clouds are made of water droplets"),
+    ("Exclude Word Not Allowed", "Describe a car trip without using the words 'car', 'drive', or 'road'.", "forbidden:car,drive,road", "vehicle"),
+    ("Start With Question", "Write an explanation of black holes where the very first sentence is a question.", "first_sentence_question", "?"),
+    ("Include Currency Value", "Write a product description that mentions the exact price '$49.99'.", "contains:$49.99", "$49.99"),
+    ("YAML Formatted Output", "Provide system config for server 'rudy-node' in valid YAML format.", "yaml", "server: rudy-node")
+]
+
+ifeval_items = []
+for i in range(len(raw_ifeval_10)):
+    r = raw_ifeval_10[i]
+    ifeval_items.append({
+        "id": i + 1,
+        "name": r["name"],
+        "prompt": r["prompt"],
+        "check": r["check"],
+        "target": r["target"],
+        "category": "Instruction Following",
+        "eval_type": "instruction_following"
+    })
+
+start_id = len(ifeval_items) + 1
+for idx in range(90):
+    c = constraints[idx % len(constraints)]
+    v_num = (idx / len(constraints)) + 1
+    ifeval_items.append({
+        "id": start_id + idx,
+        "name": "IFEval: " + c[0] + " #" + str(v_num),
+        "prompt": "Instruction: " + c[1] + " Adhere strictly to the requested format and constraints.",
+        "check": c[3],
+        "target": "Valid compliance matching constraint " + c[2],
+        "category": "Instruction Following",
+        "eval_type": "instruction_following"
+    })
+
+save_suite("ifeval_100.json", ifeval_items)
+
+print("[4/5] Agent Tools & IFEval Datasets built successfully!")

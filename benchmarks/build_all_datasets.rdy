@@ -1,0 +1,35 @@
+# ==============================================================================
+# build_all_datasets.rdy — Master Dataset Generator Orchestrator
+# Pure RudyLang Implementation
+# ==============================================================================
+import os
+import sys
+
+print("=================================================================================================")
+print("           RUDY AI MASTER DATASET BUILDER: GENERATING 11 SUITES (1,100 QUESTIONS)                ")
+print("=================================================================================================")
+
+builders = [
+    "benchmarks/builders/build_academic.rdy",
+    "benchmarks/builders/build_gpqa.rdy",
+    "benchmarks/builders/build_coding.rdy",
+    "benchmarks/builders/build_agent_ifeval.rdy",
+    "benchmarks/builders/build_multimodal_niah_truth.rdy"
+]
+
+for b in builders:
+    print("\nExecuting Builder: " + b)
+    ret = os.system(".\\build\\Release\\rudy.exe " + b)
+    if ret != 0:
+        print("[ERROR] Builder failed: " + b)
+        sys.exit(1)
+
+print("\nRunning Dataset Verification Suite...")
+ret_ver = os.system(".\\build\\Release\\rudy.exe benchmarks/verify_datasets.rdy")
+if ret_ver != 0:
+    print("[ERROR] Dataset verification failed!")
+    sys.exit(1)
+
+print("\n=================================================================================================")
+print("      ALL 11 BENCHMARK DATASETS (1,100 QUESTIONS) BUILT AND VERIFIED SUCCESSFULLY!              ")
+print("=================================================================================================")

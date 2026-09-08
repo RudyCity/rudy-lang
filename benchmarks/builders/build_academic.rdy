@@ -1,0 +1,238 @@
+# ==============================================================================
+# build_academic.rdy — Generates MMLU (100), GSM8K (100), and ARC (100) datasets
+# Pure RudyLang Implementation
+# ==============================================================================
+import json
+import os
+
+print("[1/5] Building Academic Datasets (MMLU 100, GSM8K 100, ARC 100)...")
+
+# Helper function to append and save
+def save_suite(filename, data):
+    out_path = "benchmarks/data_100/" + filename
+    json.dump(data, out_path)
+    print("  -> Saved " + str(len(data)) + " questions to " + out_path)
+
+# ------------------------------------------------------------------------------
+# 1. MMLU (100 Questions)
+# ------------------------------------------------------------------------------
+mmlu = json.load("benchmarks/data/mmlu_50.json")
+if mmlu is None:
+    mmlu = []
+
+m_add = [
+    {"name": "CS: Dijkstra Heap", "prompt": "Question: What data structure provides optimal O(E + V log V) time for Dijkstra's algorithm? (A) Array (B) Fibonacci Heap (C) Singly Linked List (D) Queue. Answer with just the letter:", "target": "B", "cat": "Computer Science"},
+    {"name": "CS: Page Replacement", "prompt": "Question: Which page replacement algorithm suffers from Belady's Anomaly? (A) LRU (B) Optimal (C) FIFO (D) LFU. Answer with just the letter:", "target": "C", "cat": "Computer Science"},
+    {"name": "CS: CAP Theorem", "prompt": "Question: What three properties cannot be simultaneously guaranteed in distributed data stores under CAP? (A) Consistency, Availability, Partition Tolerance (B) Concurrency, Atomicity, Performance (C) Cache, Access, Persistence (D) Computation, Allocation, Privacy. Answer with just the letter:", "target": "A", "cat": "Computer Science"},
+    {"name": "CS: B-Tree Order", "prompt": "Question: In a B-Tree of order m, what is the maximum number of children any internal node can possess? (A) m - 1 (B) m (C) 2m (D) m/2. Answer with just the letter:", "target": "B", "cat": "Computer Science"},
+    {"name": "CS: Compiler 3-Address", "prompt": "Question: Which compiler phase transforms an AST into Three-Address Code? (A) Lexical Analysis (B) Type Checking (C) Intermediate Code Generation (D) Register Allocation. Answer with just the letter:", "target": "C", "cat": "Computer Science"},
+    {"name": "CS: Deadlock Condition", "prompt": "Question: Which of the following is NOT one of Coffman's four deadlock conditions? (A) Mutual Exclusion (B) Hold and Wait (C) Preemption Allowed (D) Circular Wait. Answer with just the letter:", "target": "C", "cat": "Computer Science"},
+    {"name": "CS: RSA Prime Problem", "prompt": "Question: RSA public key cryptography relies on the hardness of: (A) Discrete Logarithm (B) Prime Factorization (C) Shortest Vector (D) Graph Isomorphism. Answer with just the letter:", "target": "B", "cat": "Computer Science"},
+    {"name": "CS: HTTP 403 Forbidden", "prompt": "Question: What does HTTP response status code 403 signify? (A) Not Found (B) Unauthorized (C) Forbidden (D) Method Not Allowed. Answer with just the letter:", "target": "C", "cat": "Computer Science"},
+    {"name": "Med: Heart Pacemaker", "prompt": "Question: What is the primary natural intrinsic pacemaker of the human heart? (A) AV Node (B) Bundle of His (C) Sinoatrial (SA) Node (D) Purkinje Fibers. Answer with just the letter:", "target": "C", "cat": "Medicine"},
+    {"name": "Med: Cranial Nerve X", "prompt": "Question: Which cranial nerve supplies extensive parasympathetic innervation to thoracic and abdominal organs? (A) Vagus Nerve (B) Trigeminal Nerve (C) Facial Nerve (D) Hypoglossal Nerve. Answer with just the letter:", "target": "A", "cat": "Medicine"},
+    {"name": "Med: Blood Group Donor", "prompt": "Question: Which red blood cell group serves as the universal red blood cell donor? (A) AB Positive (B) O Negative (C) A Negative (D) O Positive. Answer with just the letter:", "target": "B", "cat": "Medicine"},
+    {"name": "Med: Glomerular Filtration", "prompt": "Question: In the renal nephron, blood ultrafiltration occurs specifically in the: (A) Loop of Henle (B) Glomerulus / Bowman's Capsule (C) Distal Tubule (D) Collecting Duct. Answer with just the letter:", "target": "B", "cat": "Medicine"},
+    {"name": "Med: Substantia Nigra", "prompt": "Question: Parkinson's disease is characterized by loss of dopaminergic neurons in the: (A) Hippocampus (B) Substantia Nigra (C) Amygdala (D) Cerebellum. Answer with just the letter:", "target": "B", "cat": "Medicine"},
+    {"name": "Med: Hemoglobin Core", "prompt": "Question: Which mineral ion is coordinated at the center of the heme group in hemoglobin? (A) Copper (B) Zinc (C) Iron (D) Magnesium. Answer with just the letter:", "target": "C", "cat": "Medicine"},
+    {"name": "Med: Beta Cell Diabetes", "prompt": "Question: Type 1 diabetes results from autoimmune destruction of pancreatic: (A) Alpha cells (B) Beta cells (C) Delta cells (D) Acinar cells. Answer with just the letter:", "target": "B", "cat": "Medicine"},
+    {"name": "Med: DNA Helicase", "prompt": "Question: During DNA replication, which enzyme unwinds the double-stranded helix? (A) DNA Helicase (B) DNA Ligase (C) Primase (D) Topoisomerase. Answer with just the letter:", "target": "A", "cat": "Medicine"},
+    {"name": "Law: Stare Decisis", "prompt": "Question: The legal doctrine requiring courts to adhere to precedent is called: (A) Habeas Corpus (B) Mens Rea (C) Stare Decisis (D) Res Judicata. Answer with just the letter:", "target": "C", "cat": "Law"},
+    {"name": "Law: Mens Rea", "prompt": "Question: In criminal jurisprudence, the mental element or guilty mind is: (A) Actus Reus (B) Mens Rea (C) Corpus Delicti (D) Prima Facie. Answer with just the letter:", "target": "B", "cat": "Law"},
+    {"name": "Law: Double Jeopardy", "prompt": "Question: Which US constitutional amendment protects citizens against double jeopardy? (A) First (B) Fourth (C) Fifth (D) Eighth. Answer with just the letter:", "target": "C", "cat": "Law"},
+    {"name": "Law: Strict Liability", "prompt": "Question: In tort law, which activity triggers strict liability without requiring proof of negligence? (A) Breach of contract (B) Ultrahazardous or abnormally dangerous activity (C) Speeding (D) Slander. Answer with just the letter:", "target": "B", "cat": "Law"},
+    {"name": "Law: Parol Evidence", "prompt": "Question: What does the Parol Evidence Rule primarily exclude in contract disputes? (A) Extrinsic prior oral agreements that contradict a fully integrated written agreement (B) Expert witnesses (C) Hearsay (D) Damages. Answer with just the letter:", "target": "A", "cat": "Law"},
+    {"name": "Econ: Opportunity Cost", "prompt": "Question: The value of the best alternative foregone when making a choice is: (A) Sunk Cost (B) Marginal Cost (C) Opportunity Cost (D) Fixed Cost. Answer with just the letter:", "target": "C", "cat": "Economics"},
+    {"name": "Econ: Price Elasticity", "prompt": "Question: When price elasticity of demand exceeds 1, consumer demand is deemed: (A) Inelastic (B) Unit Elastic (C) Perfectly Inelastic (D) Elastic. Answer with just the letter:", "target": "D", "cat": "Economics"},
+    {"name": "Econ: Phillips Curve", "prompt": "Question: The traditional short-run Phillips curve shows an inverse relationship between: (A) GDP and interest rates (B) Inflation and unemployment (C) Deficit and debt (D) Exports and imports. Answer with just the letter:", "target": "B", "cat": "Economics"},
+    {"name": "Econ: Gini Coefficient", "prompt": "Question: A Gini coefficient of 0 represents: (A) Absolute inequality (B) Perfect equality (C) Extreme poverty (D) Zero GDP. Answer with just the letter:", "target": "B", "cat": "Economics"},
+    {"name": "Econ: Stagflation", "prompt": "Question: Stagflation is the simultaneous occurrence of: (A) High inflation and stagnant economic growth (B) Falling prices and economic boom (C) Hyperinflation and low unemployment (D) Deflation and negative interest. Answer with just the letter:", "target": "A", "cat": "Economics"},
+    {"name": "Physics: First Law Thermo", "prompt": "Question: The first law of thermodynamics states that: (A) Entropy always increases (B) Energy is conserved and cannot be created or destroyed (C) Absolute zero is unreachable (D) Momentum is conserved. Answer with just the letter:", "target": "B", "cat": "Physics"},
+    {"name": "Physics: Photoelectric Nobel", "prompt": "Question: Einstein received the 1921 Nobel Prize in Physics for his work on: (A) General Relativity (B) Special Relativity (C) The Photoelectric Effect (D) Brownian Motion. Answer with just the letter:", "target": "C", "cat": "Physics"},
+    {"name": "Physics: Snell Refraction", "prompt": "Question: Snell's law describes which optical phenomenon? (A) Diffraction (B) Refraction (C) Dispersion (D) Polarization. Answer with just the letter:", "target": "B", "cat": "Physics"},
+    {"name": "Chem: Avogadro Constant", "prompt": "Question: What is the approximate value of Avogadro's number? (A) 6.022 x 10^23 (B) 3.141 x 10^22 (C) 1.602 x 10^-19 (D) 9.806 x 10^24. Answer with just the letter:", "target": "A", "cat": "Chemistry"},
+    {"name": "Chem: Neutral Water pH", "prompt": "Question: What is the pH of pure water at 25 degrees Celsius? (A) 0 (B) 14 (C) 7 (D) 5.5. Answer with just the letter:", "target": "C", "cat": "Chemistry"},
+    {"name": "Chem: Noble Gases Group", "prompt": "Question: In the periodic table, noble gases belong to: (A) Group 1 (B) Group 17 (C) Group 18 (D) Group 2. Answer with just the letter:", "target": "C", "cat": "Chemistry"},
+    {"name": "Chem: Endothermic Delta H", "prompt": "Question: For an endothermic reaction, the enthalpy change Delta H is: (A) Negative (B) Positive (C) Zero (D) Undefined. Answer with just the letter:", "target": "B", "cat": "Chemistry"},
+    {"name": "Hist: Magna Carta Year", "prompt": "Question: In what year was the Magna Carta granted at Runnymede? (A) 1066 (B) 1215 (C) 1492 (D) 1776. Answer with just the letter:", "target": "B", "cat": "History"},
+    {"name": "Hist: Constantinople Fall", "prompt": "Question: In what year did Constantinople fall to the Ottomans? (A) 1453 (B) 1492 (C) 1204 (D) 1517. Answer with just the letter:", "target": "A", "cat": "History"},
+    {"name": "Hist: Peace of Westphalia", "prompt": "Question: The 1648 Peace of Westphalia ended the: (A) Hundred Years' War (B) Thirty Years' War (C) Napoleonic Wars (D) Seven Years' War. Answer with just the letter:", "target": "B", "cat": "History"},
+    {"name": "Hist: Rosetta Stone Script", "prompt": "Question: The Rosetta Stone unlocked the decipherment of ancient: (A) Cuneiform (B) Egyptian Hieroglyphs (C) Linear B (D) Sanskrit. Answer with just the letter:", "target": "B", "cat": "History"},
+    {"name": "Phil: Utilitarian Founder", "prompt": "Question: Which philosopher formulated utilitarianism as 'the greatest happiness for the greatest number'? (A) Kant (B) Jeremy Bentham (C) Nietzsche (D) Descartes. Answer with just the letter:", "target": "B", "cat": "Philosophy"},
+    {"name": "Phil: Categorical Imperative", "prompt": "Question: The Categorical Imperative was proposed by: (A) Aristotle (B) John Locke (C) Immanuel Kant (D) David Hume. Answer with just the letter:", "target": "C", "cat": "Philosophy"},
+    {"name": "Phil: Epistemology Study", "prompt": "Question: Epistemology is the philosophical study of: (A) Aesthetics (B) The nature and scope of knowledge (C) Moral virtues (D) Political systems. Answer with just the letter:", "target": "B", "cat": "Philosophy"},
+    {"name": "Math: Central Limit Theorem", "prompt": "Question: As sample size grows, the sample mean approaches what distribution? (A) Uniform (B) Normal / Gaussian (C) Poisson (D) Exponential. Answer with just the letter:", "target": "B", "cat": "Mathematics"},
+    {"name": "Math: Even Prime", "prompt": "Question: What is the only even prime number? (A) 0 (B) 1 (C) 2 (D) 4. Answer with just the letter:", "target": "C", "cat": "Mathematics"},
+    {"name": "Math: Derivative sin", "prompt": "Question: What is the first derivative of sin(x) with respect to x? (A) -cos(x) (B) cos(x) (C) -sin(x) (D) sec^2(x). Answer with just the letter:", "target": "B", "cat": "Mathematics"},
+    {"name": "Math: Eigenvalue Equation", "prompt": "Question: For matrix A and scalar lambda, characteristic equation is: (A) det(A - lambda*I) = 0 (B) trace(A) = lambda (C) A^T = lambda (D) det(A) = lambda. Answer with just the letter:", "target": "A", "cat": "Mathematics"},
+    {"name": "Math: Bayes Probability", "prompt": "Question: Bayes' theorem calculates: (A) Joint probability (B) Posterior conditional probability (C) Marginal variance (D) Skewness. Answer with just the letter:", "target": "B", "cat": "Mathematics"},
+    {"name": "Math: Euler Identity", "prompt": "Question: e^(i*pi) + 1 equals: (A) 0 (B) 1 (C) -1 (D) i. Answer with just the letter:", "target": "A", "cat": "Mathematics"},
+    {"name": "Math: P-value Alpha", "prompt": "Question: If p-value < alpha in hypothesis testing: (A) Accept null hypothesis (B) Reject null hypothesis (C) Inconclusive (D) Zero variance. Answer with just the letter:", "target": "B", "cat": "Mathematics"},
+    {"name": "Math: Dot Product Orthogonal", "prompt": "Question: The dot product of two non-zero perpendicular vectors is: (A) 1 (B) 0 (C) -1 (D) Infinity. Answer with just the letter:", "target": "B", "cat": "Mathematics"},
+    {"name": "Math: Golden Ratio Phi", "prompt": "Question: The limit ratio of successive Fibonacci numbers is: (A) e (B) Phi (~1.618) (C) Pi (D) sqrt(2). Answer with just the letter:", "target": "B", "cat": "Mathematics"},
+    {"name": "CS: Halting Problem Turing", "prompt": "Question: Alan Turing proved the Halting Problem is: (A) Decidable in P (B) NP-Complete (C) Undecidable (D) Tractable. Answer with just the letter:", "target": "C", "cat": "Computer Science"}
+]
+
+start_id = len(mmlu) + 1
+for i in range(len(m_add)):
+    it = m_add[i]
+    mmlu.append({
+        "id": start_id + i,
+        "name": it["name"],
+        "prompt": it["prompt"],
+        "target": it["target"],
+        "category": it["cat"],
+        "eval_type": "choice"
+    })
+
+save_suite("mmlu_100.json", mmlu)
+
+# ------------------------------------------------------------------------------
+# 2. GSM8K (100 Questions)
+# ------------------------------------------------------------------------------
+gsm8k = json.load("benchmarks/data/gsm8k_50.json")
+if gsm8k is None:
+    gsm8k = []
+
+g_add = [
+    ("Math: Fruit Market", "Question: A vendor has 120 apples. He sells 40% in morning and 30 apples in afternoon. How many apples are left? Answer with just the number:", "42"),
+    ("Math: Distance Speed", "Question: A cyclist rides 15 km/h for 2 hours, rests, then 20 km/h for 1.5 hours. Total km traveled? Answer with just the number:", "60"),
+    ("Math: Bookstore Discount", "Question: Book costs $25. Discount is 20%. Sales tax is 10% on discounted price. What is final price in dollars? Answer with just the number:", "22"),
+    ("Math: Water Pipes", "Question: Pipe A fills tank in 6 hours, Pipe B in 3 hours. How many hours do both take together? Answer with just the number:", "2"),
+    ("Math: Savings Interest", "Question: $500 deposited at 6% simple annual interest for 3 years. Total interest earned in dollars? Answer with just the number:", "90"),
+    ("Math: Class Ratios", "Question: Class of 35 students has ratio boys:girls 3:2. How many boys are there? Answer with just the number:", "21"),
+    ("Math: Rectangle Perimeter", "Question: Width is 8 cm, area is 96 sq cm. What is perimeter in cm? Answer with just the number:", "40"),
+    ("Math: Marble Bags", "Question: 5 bags with 18 marbles each. 15 given away, remaining split equally among 5 friends. How many per friend? Answer with just the number:", "15"),
+    ("Math: Salary Raise", "Question: Monthly salary $3000 gets 8% raise. New salary in dollars? Answer with just the number:", "3240"),
+    ("Math: Bakery Cupcakes", "Question: 240 cupcakes baked. 1/3 vanilla, 1/2 of rest chocolate, rest velvet. How many velvet? Answer with just the number:", "80"),
+    ("Math: Movie Tickets", "Question: 2 adult tickets at $12 each and 3 child tickets at $8 each. Total cost in dollars? Answer with just the number:", "48"),
+    ("Math: Running Laps", "Question: Track is 400 meters long. Kevin runs 12 laps. Total kilometers run? (e.g. 4.8):", "4.8"),
+    ("Math: Egg Cartons", "Question: 180 eggs collected. Each carton holds 12 eggs. How many full cartons? Answer with just the number:", "15"),
+    ("Math: Movie Duration", "Question: Movie is 135 minutes long. How many hours is that? (Write as decimal e.g. 2.25):", "2.25"),
+    ("Math: Pizza Slices", "Question: 3 pizzas cut into 8 slices each. Shared equally among 4 people. Slices per person? Answer with just the number:", "6"),
+    ("Math: Bamboo Growth", "Question: Bamboo was 50 cm tall and grew 15 cm each day for 4 days. New height in cm? Answer with just the number:", "110"),
+    ("Math: Coin Value", "Question: 14 quarters ($0.25) and 8 dimes ($0.10). Total dollars value? (e.g. 4.3):", "4.3"),
+    ("Math: Warehouse Boxes", "Question: 6 pallets hold 25 boxes each. 35 boxes unloaded. How many boxes remain? Answer with just the number:", "115"),
+    ("Math: Bus Passengers", "Question: Bus starts with 30 people. 8 get off, 12 get on. Then half get off. How many remain? Answer with just the number:", "17"),
+    ("Math: Lawn Mowing", "Question: Jason charges $25 per lawn. Mows 4 Saturday, 6 Sunday. Spent $30 on gas. Net profit in dollars? Answer with just the number:", "220"),
+    ("Math: Paint Cans", "Question: 1 gallon covers 350 sq ft. How many whole gallons needed for 1000 sq ft? Answer with just the number:", "3"),
+    ("Math: Bowling Average", "Question: Clara scores 140, 160, and 180. What is her average score? Answer with just the number:", "160"),
+    ("Math: Candle Burn", "Question: Candle 24 cm tall burns 2 cm per hour. After how many hours is it 8 cm tall? Answer with just the number:", "8"),
+    ("Math: Hotel Rooms", "Question: Hotel has 5 floors with 24 rooms each. 75% occupied. How many vacant? Answer with just the number:", "30"),
+    ("Math: Coffee Beans", "Question: 50 grams coffee used per pot. 14 pots brewed. How many total grams coffee used? Answer with just the number:", "700"),
+    ("Math: Fence Posts", "Question: 40-meter fence has posts every 5 meters including ends. Total posts needed? Answer with just the number:", "9"),
+    ("Math: Toy Assembly", "Question: Artisan takes 45 minutes per toy. How many complete toys in 6 hours? Answer with just the number:", "8"),
+    ("Math: Library Books", "Question: Library has 8400 books. 30% non-fiction, rest fiction. How many fiction? Answer with just the number:", "5880"),
+    ("Math: Candy Share", "Question: 48 candies. Keeps 12, splits rest among 6 friends. Candies per friend? Answer with just the number:", "6"),
+    ("Math: Train Speed", "Question: Train travels 450 km in 3 hours. How many km will it travel in 5 hours? Answer with just the number:", "750"),
+    ("Math: Shirt Factory", "Question: Mill makes 150 shirts/hour, 8 hours/day, 5 days/week. Weekly shirts made? Answer with just the number:", "6000"),
+    ("Math: Temp Drop", "Question: Temp was 18 C at noon, dropped 23 degrees by midnight. Midnight temp in C? Answer with just the number:", "-5"),
+    ("Math: Fuel Liters", "Question: Car uses 8 L per 100 km. How many liters for 350 km? Answer with just the number:", "28"),
+    ("Math: Pool Drainage", "Question: Pool has 60000 L. Pump drains 5000 L/hour. Hours to empty? Answer with just the number:", "12"),
+    ("Math: Parking Bill", "Question: $4 for first hour, $2.50 each extra hour. Cost for 5 hours in dollars? Answer with just the number:", "14"),
+    ("Math: Apple Bags", "Question: Tom picks 35 kg, Jerry 45 kg. Packed into 5 kg bags. Total bags? Answer with just the number:", "16"),
+    ("Math: Exam Target", "Question: Scores 85, 90, 95. What score on 4th exam gives average of 92? Answer with just the number:", "98"),
+    ("Math: Ribbon Cut", "Question: 12 m ribbon. 4 pieces of 1.5 m cut off. Remaining meters? Answer with just the number:", "6"),
+    ("Math: Total Cable", "Question: Cables measure 14.5 m, 22.3 m, 13.2 m. Combined length in meters? Answer with just the number:", "50"),
+    ("Math: Ice Cream Sales", "Question: 120 cones at $3 each and 40 double cones at $5 each. Total dollars? Answer with just the number:", "560"),
+    ("Math: Mason Bricks", "Question: Mason lays 80 bricks/hr. How many in 7.5 hours? Answer with just the number:", "600"),
+    ("Math: Photo Prints", "Question: Portrait costs $15, extra prints $2 each. 1 portrait and 8 prints. Total cost? Answer with just the number:", "31"),
+    ("Math: Hawk Percent", "Question: 24 sparrows, 16 pigeons, 8 hawks. Percent of hawks? (Answer with number e.g. 16.67 or 16.7):", "16.67"),
+    ("Math: Juice Cups", "Question: 2-liter bottle poured into 250 ml cups. Full cups? Answer with just the number:", "8"),
+    ("Math: Elevator Weight", "Question: Max load 800 kg. 8 people average 75 kg enter. Remaining kg capacity? Answer with just the number:", "200"),
+    ("Math: Sneaker Discount", "Question: $80 sneakers marked down 25%. Sale price in dollars? Answer with just the number:", "60"),
+    ("Math: Solar Wattage", "Question: 300W per panel. Panels needed for 4500W? Answer with just the number:", "15"),
+    ("Math: Surviving Trees", "Question: 45 oaks and 35 pines planted. 10% die. How many survive? Answer with just the number:", "72"),
+    ("Math: Typing Words", "Question: Typist types 60 wpm. Total words in 45 minutes? Answer with just the number:", "2700"),
+    ("Math: Gold Alloy", "Question: 18g gold and 6g copper. Percentage of gold? Answer with just the number:", "75")
+]
+
+start_id = len(gsm8k) + 1
+for i in range(len(g_add)):
+    it = g_add[i]
+    gsm8k.append({
+        "id": start_id + i,
+        "name": it[0],
+        "prompt": it[1],
+        "target": it[2],
+        "category": "Arithmetic Reasoning",
+        "eval_type": "number"
+    })
+
+save_suite("gsm8k_100.json", gsm8k)
+
+# ------------------------------------------------------------------------------
+# 3. ARC (100 Questions)
+# ------------------------------------------------------------------------------
+arc = json.load("benchmarks/data/arc_50.json")
+if arc is None:
+    arc = []
+
+a_add = [
+    ("Science: Moon Orbit", "Question: Monthly moon phases result from: (A) Sun rotating (B) Moon orbiting Earth (C) Earth orbiting Sun (D) Venus. Answer with just the letter:", "B"),
+    ("Science: Nonrenewable Resource", "Question: Which resource is non-renewable? (A) Geothermal (B) Petroleum (C) Wind (D) Solar. Answer with just the letter:", "B"),
+    ("Science: Heat Conductor", "Question: Best conductor of heat is: (A) Wood (B) Plastic (C) Copper (D) Rubber. Answer with just the letter:", "C"),
+    ("Science: Sound Vacuum", "Question: In which medium can sound NOT travel? (A) Water (B) Steel (C) Vacuum of Space (D) Air. Answer with just the letter:", "C"),
+    ("Science: Earthquake Fault", "Question: Earthquakes primarily originate from movements along: (A) Ocean currents (B) Tectonic plate faults (C) Pressure lines (D) Clouds. Answer with just the letter:", "B"),
+    ("Science: Cell Membrane", "Question: The cell membrane functions primarily to: (A) Synthesize proteins (B) Regulate transport into/out of cell (C) Store DNA (D) Make ATP. Answer with just the letter:", "B"),
+    ("Science: High Altitude Boil", "Question: At high altitude with lower air pressure, water's boiling point: (A) Increases (B) Decreases (C) Remains 100 C (D) Doubles. Answer with just the letter:", "B"),
+    ("Science: Acid Rain Gas", "Question: Acid rain is primarily caused by emissions of: (A) Sulfur dioxide (SO2) (B) Helium (C) Methane (D) Argon. Answer with just the letter:", "A"),
+    ("Science: Warm Blooded", "Question: Which animal is warm-blooded (endotherm)? (A) Frog (B) Crocodile (C) Eagle (D) Salmon. Answer with just the letter:", "C"),
+    ("Science: Double Distance Gravity", "Question: If distance between two masses doubles, gravitational force: (A) Doubles (B) Halves (C) Decreases to 1/4th (D) Remains same. Answer with just the letter:", "C"),
+    ("Science: Friction Grease", "Question: Greasing machine parts reduces: (A) Gravity (B) Kinetic friction (C) Magnetism (D) Mass. Answer with just the letter:", "B"),
+    ("Science: Largest Planet", "Question: Largest planet by mass in our solar system: (A) Saturn (B) Earth (C) Jupiter (D) Neptune. Answer with just the letter:", "C"),
+    ("Science: Rock Sedimentary", "Question: Rocks formed from compacted mineral sediment: (A) Igneous (B) Metamorphic (C) Sedimentary (D) Magma. Answer with just the letter:", "C"),
+    ("Science: Alveoli Gas Exchange", "Question: In lungs, gas exchange takes place in: (A) Trachea (B) Bronchi (C) Alveoli (D) Larynx. Answer with just the letter:", "C"),
+    ("Science: Mirror Reflection", "Question: Angle of incidence equals: (A) Angle of refraction (B) Angle of reflection (C) Critical angle (D) Phase angle. Answer with just the letter:", "B"),
+    ("Science: Electric Insulator", "Question: Which is an electrical insulator? (A) Copper (B) Silver (C) Aluminum (D) Rubber. Answer with just the letter:", "D"),
+    ("Science: Density Float", "Question: Object floats in water if density is: (A) > 1 g/cm^3 (B) Exactly 2 g/cm^3 (C) < 1 g/cm^3 (D) Zero. Answer with just the letter:", "C"),
+    ("Science: Phototropism", "Question: Plant growth towards light is: (A) Hydrotropism (B) Geotropism (C) Phototropism (D) Chemotropism. Answer with just the letter:", "C"),
+    ("Science: Ozone Layer UV", "Question: Ozone layer absorbs harmful: (A) Infrared (B) Ultraviolet (UV) (C) Radio waves (D) Microwaves. Answer with just the letter:", "B"),
+    ("Science: Chemical Change Rust", "Question: Which is a chemical change? (A) Melting ice (B) Sugar in water (C) Iron rusting (D) Tearing cloth. Answer with just the letter:", "C"),
+    ("Science: Autotroph Producers", "Question: Primary producers in terrestrial ecosystem: (A) Herbivores (B) Green plants (C) Fungi (D) Wolves. Answer with just the letter:", "B"),
+    ("Science: Like Poles Repel", "Question: Two North magnetic poles will: (A) Attract (B) Repel (C) Neutralize (D) Spin. Answer with just the letter:", "B"),
+    ("Science: Water Evaporation", "Question: Liquid water turning to gas is: (A) Condensation (B) Freezing (C) Evaporation (D) Sublimation. Answer with just the letter:", "C"),
+    ("Science: Mitochondria Energy", "Question: Mitochondria produce cellular energy in the form of: (A) Glucose (B) ATP (C) Lipids (D) Glycogen. Answer with just the letter:", "B"),
+    ("Science: Capillary Vessels", "Question: Thin-walled blood vessels facilitating nutrient exchange: (A) Arteries (B) Aorta (C) Capillaries (D) Veins. Answer with just the letter:", "C"),
+    ("Science: Comet Ice", "Question: Comets are composed mainly of: (A) Iron (B) Ice, dust, and frozen gases (C) Molten rock (D) Sulfur. Answer with just the letter:", "B"),
+    ("Science: Mass Conservation", "Question: In closed reaction, mass of reactants equals: (A) Half products (B) Mass of products (C) Zero (D) Double. Answer with just the letter:", "B"),
+    ("Science: Speed of Light Vacuum", "Question: Speed of light in vacuum is approx: (A) 300,000 km/s (B) 3,000 km/s (C) 30,000 km/s (D) 300 km/s. Answer with just the letter:", "A"),
+    ("Science: Inertia Tendency", "Question: Object's tendency to resist changes in motion is: (A) Speed (B) Velocity (C) Inertia (D) Momentum. Answer with just the letter:", "C"),
+    ("Science: Acidic pH 3", "Question: Solution with pH 3 is: (A) Alkaline (B) Neutral (C) Acidic (D) Basic. Answer with just the letter:", "C"),
+    ("Science: Fossil Fuels Origin", "Question: Coal and oil originated from: (A) Buried prehistoric organisms (B) Volcanic ash (C) Asteroids (D) Ocean salt. Answer with just the letter:", "A"),
+    ("Science: Skull Brain", "Question: Cranium protects the: (A) Heart (B) Lungs (C) Brain (D) Liver. Answer with just the letter:", "C"),
+    ("Science: Moon Gravity 1/6", "Question: Moon surface gravity compared to Earth: (A) Same (B) Double (C) About 1/6th (D) Zero. Answer with just the letter:", "C"),
+    ("Science: Rainbow Droplets", "Question: Rainbows form by light refraction in: (A) Dust (B) Airborne water droplets (C) Clouds of smoke (D) Glass. Answer with just the letter:", "B"),
+    ("Science: Metal Heat Expand", "Question: In summer heat, steel bridges: (A) Contract (B) Expand (C) Evaporate (D) Rust instantly. Answer with just the letter:", "B"),
+    ("Science: Gastric Acid HCl", "Question: Stomach acid is primarily: (A) Hydrochloric acid (HCl) (B) Sulfuric acid (C) Acetic acid (D) Nitric acid. Answer with just the letter:", "A"),
+    ("Science: Solar Eclipse Moon", "Question: Solar eclipse occurs when: (A) Earth between Sun and Moon (B) Moon between Sun and Earth (C) Sun between Earth and Moon (D) Mars blocks. Answer with just the letter:", "B"),
+    ("Science: Fixed Pulley Force", "Question: Fixed pulley primarily: (A) Multiplies force (B) Changes direction of applied force (C) Decreases load mass (D) Creates work. Answer with just the letter:", "B"),
+    ("Science: Chlorophyll Green", "Question: Green photosynthetic pigment: (A) Carotene (B) Chlorophyll (C) Melanin (D) Hemoglobin. Answer with just the letter:", "B"),
+    ("Science: Barometer Pressure", "Question: Instrument measuring atmospheric air pressure: (A) Thermometer (B) Barometer (C) Anemometer (D) Voltmeter. Answer with just the letter:", "B"),
+    ("Science: River Silt Deposit", "Question: Rivers deposit sediment when water speed: (A) Accelerates (B) Decreases (C) Boils (D) Freezes. Answer with just the letter:", "B"),
+    ("Science: Iron Element Fe", "Question: Element symbol Fe stands for: (A) Fluorine (B) Francium (C) Iron (D) Lead. Answer with just the letter:", "C"),
+    ("Science: Decomposer Nutrient", "Question: Decomposers function to: (A) Make oxygen (B) Recycle organic nutrients (C) Hunt prey (D) Produce sugar. Answer with just the letter:", "B"),
+    ("Science: Convection Fluid", "Question: Heat transfer via circulating liquid or gas: (A) Conduction (B) Convection (C) Radiation (D) Sublimation. Answer with just the letter:", "B"),
+    ("Science: Human Chromosome Pairs", "Question: Normal human somatic cell chromosome pairs: (A) 23 (B) 46 (C) 12 (D) 48. Answer with just the letter:", "A"),
+    ("Science: Cold Glass Condensation", "Question: Moisture outside a cold glass is caused by: (A) Melting (B) Boiling (C) Condensation (D) Osmosis. Answer with just the letter:", "C"),
+    ("Science: Kinetic Velocity Squared", "Question: Kinetic energy depends on mass and velocity: (A) Square root (B) Squared (C) Cubed (D) Inversely. Answer with just the letter:", "B"),
+    ("Science: Heliocentric Center", "Question: In heliocentric solar system, the center is: (A) Earth (B) Jupiter (C) The Sun (D) North Star. Answer with just the letter:", "C"),
+    ("Science: Arctic Fox Camouflage", "Question: Fox changing fur color with seasons provides: (A) Flying (B) Camouflage (C) Swimming (D) Poison. Answer with just the letter:", "B"),
+    ("Science: Battery Chemical Conversion", "Question: Battery converts: (A) Nuclear to light (B) Chemical energy to electrical energy (C) Kinetic to heat (D) Sound to wave. Answer with just the letter:", "B")
+]
+
+start_id = len(arc) + 1
+for i in range(len(a_add)):
+    it = a_add[i]
+    arc.append({
+        "id": start_id + i,
+        "name": it[0],
+        "prompt": it[1],
+        "target": it[2],
+        "category": "Physical & Life Science",
+        "eval_type": "choice"
+    })
+
+save_suite("arc_100.json", arc)
+
+print("[1/5] Academic Datasets built successfully!")

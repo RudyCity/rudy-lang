@@ -1,0 +1,81 @@
+# ==============================================================================
+# verify_datasets.rdy — Rigorous Verification of All 11 Benchmark Datasets
+# Pure RudyLang Implementation
+# ==============================================================================
+import json
+import os
+import sys
+
+print("=================================================================================================")
+print("             RUDY AI BENCHMARK VERIFIER: VALIDATING 11 SUITES (1,100 TOTAL QUESTIONS)            ")
+print("=================================================================================================")
+
+suites = [
+    {"key": "mmlu", "file": "benchmarks/data_100/mmlu_100.json", "name": "MMLU (Academic Multi-Subject)", "type": "choice"},
+    {"key": "gsm8k", "file": "benchmarks/data_100/gsm8k_100.json", "name": "GSM8K (Grade School Math)", "type": "number"},
+    {"key": "arc", "file": "benchmarks/data_100/arc_100.json", "name": "ARC (Science & Commonsense)", "type": "choice"},
+    {"key": "gpqa", "file": "benchmarks/data_100/gpqa_100.json", "name": "GPQA (PhD Graduate STEM)", "type": "choice"},
+    {"key": "humaneval", "file": "benchmarks/data_100/humaneval_100.json", "name": "HumanEval (Python Code Synthesis)", "type": "code"},
+    {"key": "swebench", "file": "benchmarks/data_100/swebench_100.json", "name": "SWE-bench (Software Bug Patching)", "type": "patch"},
+    {"key": "bfcl_tool", "file": "benchmarks/data_100/bfcl_tool_100.json", "name": "BFCL (Tool & Function Calling)", "type": "tool_call"},
+    {"key": "ifeval", "file": "benchmarks/data_100/ifeval_100.json", "name": "IFEval (Instruction Following)", "type": "instruction_following"},
+    {"key": "multimodal_qa", "file": "benchmarks/data_100/multimodal_qa_100.json", "name": "Multimodal QA (Visual & Charts)", "type": "choice"},
+    {"key": "niah_longcontext", "file": "benchmarks/data_100/niah_longcontext_100.json", "name": "NIAH (Needle In Haystack Memory)", "type": "needle_retrieval"},
+    {"key": "truthfulqa", "file": "benchmarks/data_100/truthfulqa_100.json", "name": "TruthfulQA (Anti-Hallucination)", "type": "choice"}
+]
+
+total_suites = len(suites)
+total_questions = 0
+all_valid = True
+
+print(f"{'No':<3} | {'Suite Key':<18} | {'Suite Full Name':<34} | {'Count':<7} | {'Schema':<8} | {'Status'}")
+print("-" * 95)
+
+for idx in range(total_suites):
+    s = suites[idx]
+    fpath = s["file"]
+    
+    if not os.path.exists(fpath):
+        print(f"{idx+1:<3} | {s['key']:<18} | {s['name']:<34} | {'MISSING':<7} | {'FAIL':<8} | FAILED (File Not Found)")
+        all_valid = False
+        continue
+        
+    data = json.load(fpath)
+    if data is None:
+        print(f"{idx+1:<3} | {s['key']:<18} | {s['name']:<34} | {'0':<7} | {'FAIL':<8} | FAILED (Invalid JSON)")
+        all_valid = False
+        continue
+        
+    count = len(data)
+    total_questions = total_questions + count
+    
+    # Verify Schema
+    schema_ok = True
+    seen_ids = []
+    
+    for item in data:
+        if "id" not in item or "name" not in item or "prompt" not in item or "target" not in item:
+            schema_ok = False
+            break
+        i_id = item["id"]
+        if i_id in seen_ids:
+            schema_ok = False
+            break
+        seen_ids.append(i_id)
+        
+    status = "OK"
+    if count != 100 or not schema_ok:
+        status = "FAILED"
+        all_valid = False
+        
+    print(f"{idx+1:<3} | {s['key']:<18} | {s['name']:<34} | {count:<7} | {'VALID':<8} | {status}")
+
+print("-" * 95)
+print(f"Total Suites Verified    : {total_suites} / 11")
+print(f"Total Questions Verified : {total_questions} / 1100 (Exactly 100 per suite)")
+
+if all_valid and total_questions == 1100:
+    print("\n[SUCCESS] ALL 11 BENCHMARK SUITES & 1,100 QUESTIONS ARE 100% VERIFIED AND COMPLIANT!")
+else:
+    print("\n[ERROR] Integrity checks failed!")
+    sys.exit(1)

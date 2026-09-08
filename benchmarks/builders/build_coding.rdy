@@ -1,0 +1,164 @@
+# ==============================================================================
+# build_coding.rdy — Generates HumanEval (100) and SWE-bench (100)
+# Pure RudyLang Implementation
+# ==============================================================================
+import json
+
+print("[3/5] Building Coding & SWE Datasets (HumanEval 100, SWE-bench 100)...")
+
+def save_suite(filename, data):
+    out_path = "benchmarks/data_100/" + filename
+    json.dump(data, out_path)
+    print("  -> Saved " + str(len(data)) + " questions to " + out_path)
+
+# ------------------------------------------------------------------------------
+# 1. HumanEval (100 Coding Problems)
+# ------------------------------------------------------------------------------
+he = json.load("benchmarks/data/humaneval_50.json")
+if he is None:
+    he = []
+
+he_add = [
+    ("Coding: Binary Search", "Write a Python function `def binary_search(arr, target):` returning index of target or -1. Output only the code block:", "while", "def binary_search(arr, target): ..."),
+    ("Coding: Flatten Nested List", "Write a Python function `def flatten(nested):` recursively flattening nested lists. Output only the code block:", "isinstance", "def flatten(nested): ..."),
+    ("Coding: Anagram Check", "Write a Python function `def are_anagrams(s1, s2):` checking if two strings are anagrams. Output only the code block:", "sorted", "def are_anagrams(s1, s2): return sorted(s1) == sorted(s2)"),
+    ("Coding: GCD Euclidean", "Write a Python function `def gcd(a, b):` using Euclidean algorithm. Output only the code block:", "while", "def gcd(a, b): ..."),
+    ("Coding: Caesar Cipher", "Write a Python function `def caesar(text, shift):` shifting lowercase ASCII letters. Output only the code block:", "chr", "def caesar(text, shift): ..."),
+    ("Coding: Longest Common Prefix", "Write a Python function `def longest_prefix(strs):` finding common prefix. Output only the code block:", "startswith", "def longest_prefix(strs): ..."),
+    ("Coding: Valid Parentheses", "Write a Python function `def is_valid_parens(s):` using a stack. Output only the code block:", "stack", "def is_valid_parens(s): ..."),
+    ("Coding: Matrix Transpose", "Write a Python function `def transpose(matrix):` using zip or loops. Output only the code block:", "zip", "def transpose(matrix): return [list(x) for x in zip(*matrix)]"),
+    ("Coding: Run-Length Encode", "Write a Python function `def rle_encode(s):` compressing adjacent duplicates. Output only the code block:", "append", "def rle_encode(s): ..."),
+    ("Coding: Merge Sorted Lists", "Write a Python function `def merge_sorted(l1, l2):` merging two sorted lists. Output only the code block:", "while", "def merge_sorted(l1, l2): ..."),
+    ("Coding: Two Sum Indices", "Write a Python function `def two_sum(nums, target):` returning indices in one pass. Output only the code block:", "seen", "def two_sum(nums, target): ..."),
+    ("Coding: String to Int Atoi", "Write a Python function `def my_atoi(s):` converting numeric string to int. Output only the code block:", "isdigit", "def my_atoi(s): ..."),
+    ("Coding: Pascal Triangle Row", "Write a Python function `def pascal_row(n):` returning the n-th row. Output only the code block:", "row", "def pascal_row(n): ..."),
+    ("Coding: Maximum Subarray", "Write a Python function `def max_subarray(nums):` using Kadane's algorithm. Output only the code block:", "max", "def max_subarray(nums): ..."),
+    ("Coding: Rotate Array K", "Write a Python function `def rotate_k(nums, k):` rotating list right by k steps. Output only the code block:", "%", "def rotate_k(nums, k): ..."),
+    ("Coding: Word Frequency Dict", "Write a Python function `def word_freq(text):` returning dictionary of frequencies. Output only the code block:", "split", "def word_freq(text): ..."),
+    ("Coding: Reverse Words in String", "Write a Python function `def reverse_words(s):` reversing words in string. Output only the code block:", "join", "def reverse_words(s): return ' '.join(s.split()[::-1])"),
+    ("Coding: Intersection of Lists", "Write a Python function `def intersect(a, b):` returning elements in both. Output only the code block:", "set", "def intersect(a, b): return list(set(a) & set(b))"),
+    ("Coding: Sieve Eratosthenes", "Write a Python function `def sieve(n):` returning primes up to n. Output only the code block:", "primes", "def sieve(n): ..."),
+    ("Coding: Invert Binary Tree", "Write a Python function `def invert_tree(root):` swapping left and right children. Output only the code block:", "left", "def invert_tree(root): ..."),
+    ("Coding: Remove Duplicates In-Place", "Write a Python function `def remove_dups(nums):` in sorted list returning new length. Output only the code block:", "while", "def remove_dups(nums): ..."),
+    ("Coding: Single Non-Duplicate", "Write a Python function `def single_number(nums):` finding number that appears once using XOR. Output only the code block:", "^", "def single_number(nums): ..."),
+    ("Coding: Power Function Fast", "Write a Python function `def power(x, n):` in O(log n) time. Output only the code block:", "//", "def power(x, n): ..."),
+    ("Coding: Chunk List", "Write a Python function `def chunk(lst, size):` partitioning list into sublists of length size. Output only the code block:", "range", "def chunk(lst, size): ..."),
+    ("Coding: Title Case String", "Write a Python function `def title_case(s):` capitalizing first letter of every word. Output only the code block:", "capitalize", "def title_case(s): ..."),
+    ("Coding: Sum of Digits", "Write a Python function `def sum_digits(n):` returning sum of decimal digits. Output only the code block:", "%", "def sum_digits(n): ..."),
+    ("Coding: Min Stack Implementation", "Write a Python class `MinStack` with push, pop, and get_min. Output only the code block:", "min", "class MinStack: ..."),
+    ("Coding: Count Vowels", "Write a Python function `def count_vowels(s):` counting vowels. Output only the code block:", "aeiou", "def count_vowels(s): ..."),
+    ("Coding: Clamp Value", "Write a Python function `def clamp(val, low, high):` bounding val. Output only the code block:", "min", "def clamp(val, low, high): return max(low, min(val, high))"),
+    ("Coding: Substring Search KMP", "Write a Python function `def find_substr(s, sub):` returning start index. Output only the code block:", "find", "def find_substr(s, sub): return s.find(sub)"),
+    ("Coding: Deep Copy Dict", "Write a Python function `def deep_copy_dict(d):` without using copy module. Output only the code block:", "isinstance", "def deep_copy_dict(d): ..."),
+    ("Coding: Is Isomorphic", "Write a Python function `def is_isomorphic(s, t):` mapping character positions. Output only the code block:", "map", "def is_isomorphic(s, t): ..."),
+    ("Coding: Top K Frequent", "Write a Python function `def top_k(nums, k):` returning k most common elements. Output only the code block:", "count", "def top_k(nums, k): ..."),
+    ("Coding: Coin Change DP", "Write a Python function `def coin_change(coins, amount):` returning min coins. Output only the code block:", "dp", "def coin_change(coins, amount): ..."),
+    ("Coding: Climb Stairs", "Write a Python function `def climb_stairs(n):` counting ways to climb n steps. Output only the code block:", "return", "def climb_stairs(n): ..."),
+    ("Coding: Hamming Distance", "Write a Python function `def hamming_dist(x, y):` bitwise hamming distance. Output only the code block:", "^", "def hamming_dist(x, y): return bin(x ^ y).count('1')"),
+    ("Coding: Valid Sudoku Row", "Write a Python function `def valid_row(row):` checking digits 1-9 no repeats. Output only the code block:", "set", "def valid_row(row): ..."),
+    ("Coding: LRU Cache Class", "Write a Python class `LRUCache` with get and put methods. Output only the code block:", "OrderedDict", "class LRUCache: ..."),
+    ("Coding: Missing Number in 0..N", "Write a Python function `def missing_number(nums):` in range 0 to n. Output only the code block:", "sum", "def missing_number(nums): ..."),
+    ("Coding: Roman to Integer", "Write a Python function `def roman_to_int(s):` parsing Roman numerals. Output only the code block:", "roman", "def roman_to_int(s): ..."),
+    ("Coding: Integer to Roman", "Write a Python function `def int_to_roman(num):` converting int to Roman string. Output only the code block:", "M", "def int_to_roman(num): ..."),
+    ("Coding: Find Peak Element", "Write a Python function `def find_peak(nums):` returning index of a peak. Output only the code block:", "nums[i]", "def find_peak(nums): ..."),
+    ("Coding: Longest Consecutive Sequence", "Write a Python function `def longest_consecutive(nums):` in O(n) using set. Output only the code block:", "set", "def longest_consecutive(nums): ..."),
+    ("Coding: Count Inversions", "Write a Python function `def count_inversions(arr):` counting inversion pairs. Output only the code block:", "inversions", "def count_inversions(arr): ..."),
+    ("Coding: Quick Select Kth", "Write a Python function `def kth_smallest(arr, k):` finding kth smallest. Output only the code block:", "partition", "def kth_smallest(arr, k): ..."),
+    ("Coding: Evaluate RPN", "Write a Python function `def eval_rpn(tokens):` reverse Polish notation math. Output only the code block:", "stack", "def eval_rpn(tokens): ..."),
+    ("Coding: Decode String Run", "Write a Python function `def decode_string(s):` decoding k[encoded_string]. Output only the code block:", "stack", "def decode_string(s): ..."),
+    ("Coding: Check Subsequence", "Write a Python function `def is_subsequence(s, t):` checking if s is in t. Output only the code block:", "iter", "def is_subsequence(s, t): ..."),
+    ("Coding: Graph BFS Shortest Path", "Write a Python function `def shortest_path(graph, start, end):` using BFS. Output only the code block:", "queue", "def shortest_path(graph, start, end): ..."),
+    ("Coding: Topological Sort", "Write a Python function `def topo_sort(num_courses, prerequisites):` using in-degrees. Output only the code block:", "indegree", "def topo_sort(num_courses, prerequisites): ...")
+]
+
+start_id = len(he) + 1
+for i in range(len(he_add)):
+    it = he_add[i]
+    he.append({
+        "id": start_id + i,
+        "name": it[0],
+        "prompt": it[1],
+        "check": it[2],
+        "target": it[3],
+        "category": "Algorithmic Code Synthesis",
+        "eval_type": "code"
+    })
+
+save_suite("humaneval_100.json", he)
+
+# ------------------------------------------------------------------------------
+# 2. SWE-bench (100 Software Bug Fixes)
+# ------------------------------------------------------------------------------
+swe = json.load("benchmarks/data/swebench_50.json")
+if swe is None:
+    swe = []
+
+swe_add = [
+    ("BugFix: File Resource Leak", "Fix function to use 'with open' context manager to prevent descriptor leak:\ndef read_log(path):\n    f = open(path)\n    return f.read()", "with open", "with open(path) as f: return f.read()"),
+    ("BugFix: Dict Mutation Iteration", "Fix code mutating dict keys during iteration: RuntimeError: dictionary changed size:\nfor k in d:\n    if d[k] < 0: del d[k]", "list(d", "for k in list(d.keys()): if d[k] < 0: del d[k]"),
+    ("BugFix: Default Mutable Arg", "Fix buggy default parameter list in Python:\ndef add_item(val, items=[]):\n    items.append(val)\n    return items", "None", "def add_item(val, items=None): if items is None: items = []"),
+    ("BugFix: SQL Injection String Concat", "Fix vulnerability replacing string formatting with parameterized query:\ncursor.execute('SELECT * FROM users WHERE id = ' + user_id)", "%s", "cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))"),
+    ("BugFix: Unhandled JSON Decode Error", "Wrap json.loads in try/except to prevent crash on invalid JSON:\ndef parse_payload(raw):\n    return json.loads(raw)", "except", "try: return json.loads(raw)\nexcept Exception: return None"),
+    ("BugFix: Division By Float Zero", "Safely compute average return 0.0 if count is 0:\ndef avg(total, count):\n    return total / count", "count == 0", "if count == 0: return 0.0\nreturn total / count"),
+    ("BugFix: Missing Return in Branch", "Add missing return value for empty list:\ndef first_even(nums):\n    for x in nums:\n        if x % 2 == 0: return x", "return None", "return None"),
+    ("BugFix: Thread Lock Not Released", "Use 'with lock:' context to ensure lock is freed on exception:\ndef update(lock, data):\n    lock.acquire()\n    do_work(data)\n    lock.release()", "with lock", "with lock:\n    do_work(data)"),
+    ("BugFix: Subprocess Shell Injection", "Set shell=False and pass argument list to subprocess.run:\nsubprocess.run('ls ' + user_dir, shell=True)", "shell=False", "subprocess.run(['ls', user_dir], shell=False)"),
+    ("BugFix: Path Traversal Vulnerability", "Sanitize path to prevent directory traversal '../':\ndef get_file(name):\n    return open('/data/' + name)", "basename", "safe = os.path.basename(name)"),
+    ("BugFix: Unbounded Memory Cache", "Replace unbounded dict cache with LRU size limit:\ncache = {}\ndef memo(k, v): cache[k] = v", "len(cache)", "if len(cache) > 1000: cache.pop(next(iter(cache)))"),
+    ("BugFix: Integer Overflow in Mod", "Ensure non-negative modulus result:\ndef mod_pos(n, m):\n    return n % m", "(n % m + m) % m", "return (n % m + m) % m"),
+    ("BugFix: Deadlock Lock Ordering", "Acquire locks L1 and L2 in consistent global order:\ndef worker(a, b):\n    with a:\n        with b: work()", "id(a) < id(b)", "first, second = (a, b) if id(a) < id(b) else (b, a)"),
+    ("BugFix: Unclosed Socket", "Ensure socket.close() is called inside finally block:\ns = socket.socket()\ns.connect(addr)\ns.send(b'ping')", "finally", "finally: s.close()"),
+    ("BugFix: Floating Point Equality", "Use math.isclose instead of exact equality '==' on floats:\nif a + b == 0.3: do_action()", "isclose", "if math.isclose(a + b, 0.3): do_action()"),
+    ("BugFix: List Pop Index Out Of Range", "Guard against popping from empty list:\ndef safe_pop(lst):\n    return lst.pop()", "if not lst", "if not lst: return None\nreturn lst.pop()"),
+    ("BugFix: Regex ReDoS Vulnerability", "Replace exponential regex '(a+)+b' with linear pattern:\npattern = re.compile(r'(a+)+b')", "r'a+b'", "pattern = re.compile(r'a+b')"),
+    ("BugFix: Missing HTTP Content-Length", "Add Content-Length header to raw HTTP response stream:\nres = 'HTTP/1.1 200 OK\\r\\n\\r\\n' + body", "Content-Length", "res = f'HTTP/1.1 200 OK\\r\\nContent-Length: {len(body)}\\r\\n\\r\\n' + body"),
+    ("BugFix: Unhandled Key Error Dict", "Use d.get(key, default) to prevent KeyError:\ndef get_role(user):\n    return user['role']", "get('role'", "return user.get('role', 'guest')"),
+    ("BugFix: CSV Parsing Quotes", "Use csv.reader module instead of simple line.split(','):\ndef parse_csv(line):\n    return line.split(',')", "csv.reader", "return next(csv.reader([line]))"),
+    ("BugFix: Recursion Maximum Depth", "Convert recursive tree height to iterative stack loop:\ndef depth(node):\n    if not node: return 0\n    return 1 + max(depth(node.left), depth(node.right))", "stack", "stack = [(node, 1)]"),
+    ("BugFix: Asyncio Task Never Awaited", "Add await to async coroutine call:\nasync def handle(req):\n    log_event(req)", "await", "await log_event(req)"),
+    ("BugFix: Atomic File Write", "Write to temp file and os.replace to prevent partial file corruption on crash:\nwith open(target, 'w') as f: f.write(data)", "replace", "temp_f = target + '.tmp'; os.replace(temp_f, target)"),
+    ("BugFix: Datetime Timezone Naive", "Use timezone-aware datetime.now(timezone.utc):\nnow = datetime.datetime.now()", "utc", "now = datetime.datetime.now(datetime.timezone.utc)"),
+    ("BugFix: Memory Leak in Event Listener", "Remove listener in teardown to allow GC reclamation:\ndef cleanup(emitter, fn):\n    pass", "removeListener", "emitter.remove_listener('data', fn)"),
+    ("BugFix: Case Sensitive Search", "Normalize strings with .lower() before comparison:\ndef contains_word(text, q):\n    return q in text", "lower", "return q.lower() in text.lower()"),
+    ("BugFix: Missing CSRF Token Check", "Verify CSRF token before executing state-changing POST:\ndef post_transfer(req):\n    process_transfer()", "csrf", "if req.headers.get('X-CSRF') != session['csrf']: raise Forbidden()"),
+    ("BugFix: Unbounded ThreadPoolExecutor", "Specify max_workers to avoid thread exhaustion:\npool = ThreadPoolExecutor()", "max_workers", "pool = ThreadPoolExecutor(max_workers=16)"),
+    ("BugFix: Weak Random Seed", "Replace random.random() with secrets.token_hex for cryptographic tokens:\ntoken = str(random.random())", "secrets", "token = secrets.token_hex(16)"),
+    ("BugFix: Env Var Missing Default", "Provide fallback default when reading os.environ:\nport = int(os.environ['PORT'])", "get", "port = int(os.environ.get('PORT', 8080))"),
+    ("BugFix: Dangling Pointer C-Extension", "Set freed pointer to NULL to prevent use-after-free:\nfree(ptr);", "NULL", "free(ptr); ptr = NULL;"),
+    ("BugFix: Unhandled EOF Error", "Catch EOFError when reading from stdin pipe:\ndef read_all():\n    return sys.stdin.read()", "except", "try: return sys.stdin.read()\nexcept EOFError: return ''"),
+    ("BugFix: Unicode Decode Failure", "Specify encoding='utf-8', errors='replace' on open():\nopen(path, 'r')", "utf-8", "open(path, 'r', encoding='utf-8', errors='replace')"),
+    ("BugFix: Infinite While Loop Break", "Add loop counter safety limit to prevent hang:\nwhile not ready():\n    check()", "attempts", "if attempts > 100: break"),
+    ("BugFix: Integer Truncation Division", "Use float division 1.0 * a / b instead of int division:\ndef ratio(a, b):\n    return a // b", "/", "return float(a) / b"),
+    ("BugFix: Set Attribute on Frozen Class", "Avoid direct mutation on frozen dataclass:\n@dataclass(frozen=True)\nclass C: x: int\nc.x = 10", "replace", "c = dataclasses.replace(c, x=10)"),
+    ("BugFix: ReDoS Catastrophic Backtracking", "Simplify regex with non-backtracking atomic group or prefix check:\nre.match(r'^(a*)*$', s)", "startswith", "s.strip('a') == ''"),
+    ("BugFix: Corrupt Zip Bomb Extraction", "Check uncompressed file size before extracting zip members:\nzip_file.extractall(target_dir)", "file_size", "if member.file_size > 100_000_000: raise SecurityError()"),
+    ("BugFix: Database Connection Leak", "Close db connection in finally block:\nconn = db.connect()\ncursor = conn.cursor()", "finally", "finally: conn.close()"),
+    ("BugFix: Null Check Before Substring", "Verify string is not None before slicing s[:10]:\ndef preview(s):\n    return s[:10]", "if s is None", "if s is None: return ''\nreturn s[:10]"),
+    ("BugFix: Unbounded Regex Greedy Wildcard", "Replace greedy .* with non-greedy .*? to prevent over-matching:\nre.findall(r'<p>.*</p>', html)", ".*?", "re.findall(r'<p>.*?</p>', html)"),
+    ("BugFix: Mutating Set During Loop", "Iterate over list(my_set) before calling remove():\nfor item in my_set:\n    if bad(item): my_set.remove(item)", "list(my_set)", "for item in list(my_set): if bad(item): my_set.remove(item)"),
+    ("BugFix: Signal Handler Non-Reentrant", "Set atomic volatile flag in signal handler instead of doing IO:\ndef sig_handler(signum, frame):\n    print('Got signal')", "flag = True", "interrupted = True"),
+    ("BugFix: Hostname Spoofing Verification", "Enable SSL certificate hostname validation:\ncontext = ssl.create_default_context()\ncontext.check_hostname = False", "True", "context.check_hostname = True"),
+    ("BugFix: Shallow Copy List of Lists", "Use deepcopy or list comprehension for matrix copy:\ncopy_m = list(matrix)", "[row[:] for row in matrix]", "copy_m = [row[:] for row in matrix]"),
+    ("BugFix: File Permission Overly Permissive", "Restrict chmod permissions to 0o600 for secret keys:\nos.chmod(key_path, 0o777)", "0o600", "os.chmod(key_path, 0o600)"),
+    ("BugFix: Negative Array Indexing Bug", "Validate index >= 0 to prevent unintentional wrap-around:\ndef get_elem(arr, idx):\n    return arr[idx]", "idx >= 0", "if idx < 0 or idx >= len(arr): return None\nreturn arr[idx]"),
+    ("BugFix: HTTP Header Injection", "Strip CRLF characters from header values before writing:\ndef set_header(res, val):\n    res.headers['X-User'] = val", "replace('\\r', '')", "val = val.replace('\\r', '').replace('\\n', '')"),
+    ("BugFix: Generator Consumed Twice", "Convert generator to list before iterating multiple times:\ndef summarize(gen):\n    return sum(gen) / len(gen)", "list(gen)", "items = list(gen); return sum(items) / len(items)"),
+    ("BugFix: Lock Starvation Priority", "Use fair queue or timeout when attempting lock acquire:\nlock.acquire()", "timeout", "if not lock.acquire(timeout=5.0): raise TimeoutError()")
+]
+
+start_id = len(swe) + 1
+for i in range(len(swe_add)):
+    it = swe_add[i]
+    swe.append({
+        "id": start_id + i,
+        "name": it[0],
+        "prompt": it[1],
+        "check": it[2],
+        "target": it[3],
+        "category": "Software Bug Repair & Patching",
+        "eval_type": "patch"
+    })
+
+save_suite("swebench_100.json", swe)
+
+print("[3/5] Coding & SWE Datasets built successfully!")

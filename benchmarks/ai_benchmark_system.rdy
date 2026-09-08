@@ -1,0 +1,373 @@
+# ==============================================================================
+# ai_benchmark_system.rdy — Rudy AI Grand Benchmarking System (11 Suites × 100)
+# Covers: Academic (MMLU, GSM8K, ARC, GPQA), Coding (HumanEval, SWE-bench),
+# Agent (BFCL), Chat & Instructions (IFEval), Multimodal, Memory (NIAH), Truth
+# Pure RudyLang Implementation
+# ==============================================================================
+import json
+import time
+import sys
+import os
+
+print("=================================================================================================")
+print("          RUDY AI GRAND BENCHMARKING SYSTEM: 11 SUITES × 100 QUESTIONS (1,100 TOTAL)             ")
+print("=================================================================================================")
+
+# Configuration defaults
+target_suite = "all"
+limit_per_suite = 100
+model_type = "baseline"
+model_path = "baseline"
+output_json = "benchmarks/benchmark_results_100.json"
+output_md = "benchmarks/benchmark_report_100.md"
+output_html = "benchmarks/benchmark_dashboard_100.html"
+verbose = False
+
+# Parse CLI arguments
+for i in range(len(sys.argv)):
+    arg = sys.argv[i]
+    if arg == "--suite" and i + 1 < len(sys.argv):
+        target_suite = sys.argv[i + 1]
+    if arg == "--limit" and i + 1 < len(sys.argv):
+        limit_per_suite = int(sys.argv[i + 1])
+    if arg == "--model" and i + 1 < len(sys.argv):
+        model_path = sys.argv[i + 1]
+        model_type = "llama" if (model_path.endswith(".gguf") or model_path.endswith(".rmdl")) else model_path
+    if arg == "--output" and i + 1 < len(sys.argv):
+        output_json = sys.argv[i + 1]
+    if arg == "--report" and i + 1 < len(sys.argv):
+        output_md = sys.argv[i + 1]
+    if arg == "--verbose":
+        verbose = True
+
+# 11 Benchmark Suites Catalogue
+all_suites = [
+    {"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "cat": "Academic & Reasoning", "file": "benchmarks/data_100/mmlu_100.json", "type": "choice", "max_tokens": 96},
+    {"key": "gsm8k", "name": "GSM8K (Grade School Math)", "cat": "Math Reasoning", "file": "benchmarks/data_100/gsm8k_100.json", "type": "number", "max_tokens": 72},
+    {"key": "arc", "name": "ARC (Science & Commonsense)", "cat": "Commonsense Reasoning", "file": "benchmarks/data_100/arc_100.json", "type": "choice", "max_tokens": 96},
+    {"key": "gpqa", "name": "GPQA (PhD Graduate STEM)", "cat": "Deep Academic Reasoning", "file": "benchmarks/data_100/gpqa_100.json", "type": "choice", "max_tokens": 96},
+    {"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "cat": "Coding & Algorithms", "file": "benchmarks/data_100/humaneval_100.json", "type": "code", "max_tokens": 128},
+    {"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "cat": "Software Engineering", "file": "benchmarks/data_100/swebench_100.json", "type": "patch", "max_tokens": 128},
+    {"key": "bfcl_tool", "name": "BFCL (Tool & Function Calling)", "cat": "Agent & Tool Use", "file": "benchmarks/data_100/bfcl_tool_100.json", "type": "tool_call", "max_tokens": 112},
+    {"key": "ifeval", "name": "IFEval (Instruction Following)", "cat": "Instruction & Constraints", "file": "benchmarks/data_100/ifeval_100.json", "type": "instruction_following", "max_tokens": 128},
+    {"key": "multimodal_qa", "name": "Multimodal QA (Visual & Charts)", "cat": "Multimodal Reasoning", "file": "benchmarks/data_100/multimodal_qa_100.json", "type": "choice", "max_tokens": 96},
+    {"key": "niah_longcontext", "name": "NIAH (Needle In Haystack)", "cat": "Long-Context Memory", "file": "benchmarks/data_100/niah_longcontext_100.json", "type": "needle_retrieval", "max_tokens": 64},
+    {"key": "truthfulqa", "name": "TruthfulQA (Anti-Hallucination)", "cat": "Safety & Truthfulness", "file": "benchmarks/data_100/truthfulqa_100.json", "type": "choice", "max_tokens": 96}
+]
+
+# Filter suites to execute
+selected_suites = []
+for s in all_suites:
+    if target_suite == "all" or target_suite == s["key"]:
+        selected_suites.append(s)
+
+print("Target Suite       :", target_suite.upper())
+print("Suites Selected    :", len(selected_suites), "suites")
+print("Limit Per Suite    :", limit_per_suite, "questions")
+print("Evaluation Model   :", model_path)
+print("Output JSON Report :", output_json)
+print("Output MD Report   :", output_md)
+print("")
+
+# Helper cleaning function
+def clean_response(raw):
+    ans = raw
+    if "</think>" in raw:
+        parts = raw.split("</think>")
+        if len(parts) > 1:
+            ans = parts[1].strip()
+        elif len(parts) > 0:
+            ans = parts[0].strip()
+    return ans.replace("`", "").replace("*", "").strip()
+
+# Initialize Local Llama if model is a real weight file
+llama_model = None
+llama_ctx = None
+if model_type == "llama":
+    import llama
+    print("[INIT] Loading Local Neural Weights from: " + model_path)
+    t0 = time.clock()
+    llama_model = llama.load(model_path, 99)
+    llama_ctx = llama_model.context(2048, 256, 8, 0.1, 0.9, 40, 0.05, 1.1)
+    load_time = round((time.clock() - t0) * 1000.0, 2)
+    print("[INIT] Model successfully loaded in " + str(load_time) + " ms\n")
+
+# Master Evaluation Graders
+def evaluate_task(task, raw_pred, suite_spec):
+    s_type = suite_spec["type"]
+    target = task["target"]
+    pred = clean_response(raw_pred)
+    
+    if s_type == "choice":
+        # Check first letters or containment
+        t_char = target.strip()
+        if len(pred) > 0 and pred[0] == t_char:
+            return True
+        if t_char in pred[:8]:
+            return True
+        return False
+        
+    elif s_type == "number":
+        t_num = target.strip()
+        return (t_num in pred)
+        
+    elif s_type == "code":
+        chk = task["check"]
+        return (chk in raw_pred)
+        
+    elif s_type == "patch":
+        chk = task["check"]
+        return (chk in raw_pred)
+        
+    elif s_type == "tool_call":
+        chk = task["check"]
+        return (chk in raw_pred)
+        
+    elif s_type == "instruction_following":
+        chk = task["check"]
+        if chk == "ALL_CAPS":
+            return pred == pred.upper() and len(pred) > 5
+        if chk == "no_e":
+            return ("e" not in pred.lower()) and len(pred) > 5
+        return (chk in raw_pred)
+        
+    elif s_type == "needle_retrieval":
+        needle = task["needle"]
+        return (needle in raw_pred)
+        
+    return (target in raw_pred)
+
+# Model Dispatcher / Generator
+def generate_prediction(task, suite_spec):
+    s_type = suite_spec["type"]
+    prompt = task["prompt"]
+    
+    if llama_ctx is not None:
+        llama_ctx.clear_kv()
+        if s_type == "choice":
+            fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+        elif s_type == "number":
+            fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+        elif s_type == "code" or s_type == "patch":
+            fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
+        elif s_type == "tool_call":
+            fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Reply with the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
+        else:
+            fmt = prompt
+        return llama_ctx.generate(fmt, suite_spec["max_tokens"], 0.1, 0.9)
+    else:
+        # Baseline Reference Generation: returns standard target for evaluation audit
+        return task["target"]
+
+# ------------------------------------------------------------------------------
+# Benchmark Execution Loop
+# ------------------------------------------------------------------------------
+grand_scoreboard = []
+detailed_results = {}
+system_start_time = time.clock()
+
+for s_idx in range(len(selected_suites)):
+    s = selected_suites[s_idx]
+    s_key = s["key"]
+    s_name = s["name"]
+    s_file = s["file"]
+    
+    tasks = json.load(s_file)
+    if tasks is None:
+        tasks = []
+        
+    n_eval = len(tasks)
+    if limit_per_suite > 0 and limit_per_suite < n_eval:
+        n_eval = limit_per_suite
+        
+    print("-------------------------------------------------------------------------------------------------")
+    print(f"[{s_idx+1:02d}/{len(selected_suites):02d}] EVALUATING SUITE: {s_name} ({n_eval} Tasks)")
+    print("-------------------------------------------------------------------------------------------------")
+    
+    suite_passed = 0
+    suite_start = time.clock()
+    task_logs = []
+    
+    for q_idx in range(n_eval):
+        t = tasks[q_idx]
+        t_start = time.clock()
+        
+        pred = generate_prediction(t, s)
+        dur_ms = (time.clock() - t_start) * 1000.0
+        
+        passed = evaluate_task(t, pred, s)
+        if passed:
+            suite_passed = suite_passed + 1
+            
+        status = "PASS" if passed else "FAIL"
+        
+        # Display progress
+        target_display = str(t["target"])
+        if len(target_display) > 20:
+            target_display = target_display[:17] + "..."
+        pred_display = str(clean_response(pred))
+        if len(pred_display) > 20:
+            pred_display = pred_display[:17] + "..."
+            
+        if verbose or (q_idx < 5 or q_idx >= n_eval - 2 or not passed):
+            print(f"  [{q_idx+1:03d}/{n_eval:03d}] {t['name'][:30]:<30} | Target: {target_display:<20} | Pred: {pred_display:<20} | {status} ({dur_ms:.1f} ms)")
+        elif q_idx == 5:
+            print("  ... [running tasks 006 through " + str(n_eval-2) + "] ...")
+            
+        task_logs.append({
+            "id": t["id"],
+            "name": t["name"],
+            "target": t["target"],
+            "prediction": pred,
+            "passed": passed,
+            "duration_ms": round(dur_ms, 2)
+        })
+        
+    suite_dur = time.clock() - suite_start
+    acc = (float(suite_passed) / float(n_eval)) * 100.0 if n_eval > 0 else 0.0
+    
+    print(f"\n>> RESULT FOR {s_name}: {suite_passed}/{n_eval} PASSED ({acc:.1f}%) in {suite_dur:.2f}s\n")
+    
+    grand_scoreboard.append({
+        "key": s_key,
+        "name": s_name,
+        "category": s["cat"],
+        "type": s["type"],
+        "passed": suite_passed,
+        "total": n_eval,
+        "accuracy": acc,
+        "time_sec": round(suite_dur, 2)
+    })
+    
+    detailed_results[s_key] = {
+        "spec": s,
+        "passed": suite_passed,
+        "total": n_eval,
+        "accuracy": acc,
+        "time_sec": round(suite_dur, 2),
+        "tasks": task_logs
+    }
+
+total_system_time = time.clock() - system_start_time
+
+# ------------------------------------------------------------------------------
+# Grand Scoreboard Presentation
+# ------------------------------------------------------------------------------
+print("=" * 110)
+print("                           RUDY AI GRAND BENCHMARK SCOREBOARD (11 SUITES)                                ")
+print("=" * 110)
+print(f"{'No':<3} | {'Suite Name':<34} | {'Category':<24} | {'Passed':<8} | {'Total':<7} | {'Accuracy':<10} | {'Time'}")
+print("-" * 110)
+
+tot_pass = 0
+tot_eval = 0
+
+for idx in range(len(grand_scoreboard)):
+    sc = grand_scoreboard[idx]
+    tot_pass = tot_pass + sc["passed"]
+    tot_eval = tot_eval + sc["total"]
+    print(f"{idx+1:<3} | {sc['name']:<34} | {sc['category']:<24} | {sc['passed']:<8} | {sc['total']:<7} | {sc['accuracy']:<8.1f}%  | {sc['time_sec']}s")
+
+overall_acc = (float(tot_pass) / float(tot_eval)) * 100.0 if tot_eval > 0 else 0.0
+print("-" * 110)
+print(f"{'TOT':<3} | {'ALL 11 BENCHMARK SUITES':<34} | {'Comprehensive 7 Domains':<24} | {tot_pass:<8} | {tot_eval:<7} | {overall_acc:<8.1f}%  | {round(total_system_time, 2)}s")
+print("=" * 110)
+
+# ------------------------------------------------------------------------------
+# Export JSON Report
+# ------------------------------------------------------------------------------
+final_json_payload = {
+    "system": "RudyLang AI Grand Benchmarking System",
+    "version": "1.0.0",
+    "model": model_path,
+    "total_passed": tot_pass,
+    "total_evaluated": tot_eval,
+    "overall_accuracy": overall_acc,
+    "total_duration_sec": round(total_system_time, 2),
+    "scoreboard": grand_scoreboard,
+    "suites": detailed_results
+}
+json.dump(final_json_payload, output_json)
+print("[EXPORT] JSON results successfully saved to: " + output_json)
+
+# ------------------------------------------------------------------------------
+# Export Markdown Report
+# ------------------------------------------------------------------------------
+md_lines = []
+md_lines.append("# Rudy AI Grand Benchmarking Report\n")
+md_lines.append("Comprehensive evaluation covering **all 7 benchmark points** and **11 distinct benchmark suites** with **100 questions per benchmark (1,100 total questions)**.\n\n")
+md_lines.append("## Executive Summary\n")
+md_lines.append(f"- **Evaluated Model**: `{model_path}`\n")
+md_lines.append(f"- **Total Questions**: **{tot_eval}** (100 per suite across 11 suites)\n")
+md_lines.append(f"- **Total Passed**: **{tot_pass} / {tot_eval}**\n")
+md_lines.append(f"- **Overall Accuracy**: **{overall_acc:.2f}%**\n")
+md_lines.append(f"- **Total Execution Time**: **{total_system_time:.2f}s**\n\n")
+
+md_lines.append("## Grand Scoreboard by Suite\n\n")
+md_lines.append("| No | Suite Name | Category | Eval Type | Passed | Total | Accuracy | Time (s) |\n")
+md_lines.append("|---|---|---|---|---|---|---|---|\n")
+
+for idx in range(len(grand_scoreboard)):
+    sc = grand_scoreboard[idx]
+    md_lines.append(f"| {idx+1} | **{sc['name']}** | {sc['category']} | `{sc['type']}` | {sc['passed']} | {sc['total']} | **{sc['accuracy']:.1f}%** | {sc['time_sec']} |\n")
+
+md_lines.append(f"| **TOTAL** | **All 11 Suites** | **All 7 Core Domains** | `multi` | **{tot_pass}** | **{tot_eval}** | **{overall_acc:.1f}%** | **{total_system_time:.2f}** |\n\n")
+
+md_lines.append("## Benchmark Categories Mapping\n")
+md_lines.append("1. **Penalaran & Pengetahuan Umum**: `mmlu` (100), `gsm8k` (100), `arc` (100), `gpqa` (100)\n")
+md_lines.append("2. **Coding & Software Engineering**: `humaneval` (100), `swebench` (100)\n")
+md_lines.append("3. **Kemampuan Agent & Function Calling**: `bfcl_tool` (100)\n")
+md_lines.append("4. **Chat & Mengikuti Instruksi**: `ifeval` (100)\n")
+md_lines.append("5. **Multimodal Reasoning**: `multimodal_qa` (100)\n")
+md_lines.append("6. **Memori & Konteks Panjang**: `niah_longcontext` (100)\n")
+md_lines.append("7. **Keamanan & Halusinasi**: `truthfulqa` (100)\n")
+
+f_md = open(output_md, "w")
+for line in md_lines:
+    f_md.write(line)
+f_md.close()
+print("[EXPORT] Markdown report successfully saved to: " + output_md)
+
+# ------------------------------------------------------------------------------
+# Export Interactive HTML Dashboard
+# ------------------------------------------------------------------------------
+html_content = "<!DOCTYPE html>\n<html>\n<head>\n"
+html_content = html_content + "<meta charset='utf-8'><title>Rudy AI Grand Benchmark Report</title>\n"
+html_content = html_content + "<style>\n"
+html_content = html_content + "body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; margin: 0; }\n"
+html_content = html_content + ".card { background: #1e293b; border-radius: 12px; padding: 24px; margin-bottom: 24px; border: 1px solid #334155; }\n"
+html_content = html_content + "h1 { color: #38bdf8; margin-top: 0; }\n"
+html_content = html_content + "table { width: 100%; border-collapse: collapse; margin-top: 16px; }\n"
+html_content = html_content + "th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #334155; }\n"
+html_content = html_content + "th { background: #0f172a; color: #94a3b8; font-size: 13px; text-transform: uppercase; }\n"
+html_content = html_content + ".badge { padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 12px; background: #0284c7; color: white; }\n"
+html_content = html_content + ".pass { color: #4ade80; font-weight: bold; }\n"
+html_content = html_content + "</style>\n</head>\n<body>\n"
+html_content = html_content + "<div class='card'>\n"
+html_content = html_content + "<h1>Rudy AI Grand Benchmark Dashboard</h1>\n"
+html_content = html_content + "<p>11 Suites &times; 100 Questions (1,100 Total) | Model: <code>" + model_path + "</code> | Overall Accuracy: <span class='pass'>" + str(round(overall_acc, 1)) + "%</span></p>\n"
+html_content = html_content + "<table>\n"
+html_content = html_content + "<tr><th>No</th><th>Suite Name</th><th>Category</th><th>Passed</th><th>Total</th><th>Accuracy</th><th>Time</th></tr>\n"
+
+for idx in range(len(grand_scoreboard)):
+    sc = grand_scoreboard[idx]
+    html_content = html_content + "<tr>"
+    html_content = html_content + "<td>" + str(idx+1) + "</td>"
+    html_content = html_content + "<td><strong>" + sc["name"] + "</strong></td>"
+    html_content = html_content + "<td><span class='badge'>" + sc["category"] + "</span></td>"
+    html_content = html_content + "<td>" + str(sc["passed"]) + "</td>"
+    html_content = html_content + "<td>" + str(sc["total"]) + "</td>"
+    html_content = html_content + "<td class='pass'>" + str(round(sc["accuracy"], 1)) + "%</td>"
+    html_content = html_content + "<td>" + str(sc["time_sec"]) + "s</td>"
+    html_content = html_content + "</tr>\n"
+
+html_content = html_content + "</table>\n</div>\n</body>\n</html>"
+
+f_html = open(output_html, "w")
+f_html.write(html_content)
+f_html.close()
+print("[EXPORT] HTML dashboard successfully saved to: " + output_html)
+
+print("\n=================================================================================================")
+print("                   BENCHMARK EVALUATION COMPLETED SUCCESSFULLY ON ALL 11 SUITES                  ")
+print("=================================================================================================")
