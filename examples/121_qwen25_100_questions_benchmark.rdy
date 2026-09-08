@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # RudyLang — Real Qwen 2.5 0.5B: 100 Diverse Questions Benchmark Suite
 # ==============================================================================
 import llama
@@ -129,17 +129,17 @@ total_q = len(questions)
 print("Total Pertanyaan Siap Diuji:", total_q)
 print("------------------------------------------------------------------")
 
-start_all = time.time()
+start_all = time.clock()
 total_tokens_all = 0
 
 for i in range(total_q):
     q = questions[i]
     ctx.clear_kv()
     
-    t0 = time.time()
+    t0 = time.clock()
     prompt = f"Jawab singkat dan tepat: {q}"
     resp = ctx.generate(prompt, 24)
-    t1 = time.time()
+    t1 = time.clock()
     
     dur_ms = (t1 - t0) * 1000.0
     cleaned = resp.strip().replace("\n", " ")
@@ -148,12 +148,11 @@ for i in range(total_q):
     tokens_est = len(words) * 1.3 + 2
     total_tokens_all += tokens_est
     
-    if i < 5 or i % 10 == 9 or i == total_q - 1:
-        print(f"[{i+1}/{total_q}] Q: {q}")
-        print(f"      A: {cleaned}")
-        print(f"      Latency: {round(dur_ms, 1)} ms\n")
+    print(f"[{i+1}/{total_q}] Q: {q}")
+    print(f"      A: {cleaned}")
+    print(f"      Latency: {round(dur_ms, 2)} ms\n")
 
-end_all = time.time()
+end_all = time.clock()
 total_sec = end_all - start_all
 if total_sec <= 0.0:
     total_sec = 0.001
