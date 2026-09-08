@@ -404,10 +404,13 @@ void gcWriteBarrierSlow(Obj* container, Value stored) {
     if (!IS_OBJ(stored)) return;
     Obj* young = AS_OBJ(stored);
     if (young->generation == 1) return; /* not a young->old reference */
-    if (vm.rememberedSetCount >= 1024) return; /* set full — fall back to full GC */
     /* De-duplicate: only add if not already present. */
     for (int i = 0; i < vm.rememberedSetCount; i++) {
         if (vm.rememberedSet[i] == container) return;
+    }
+    if (vm.rememberedSetCount >= 1024) {
+        collectGarbage();
+        return;
     }
     vm.rememberedSet[vm.rememberedSetCount++] = container;
 }
@@ -767,9 +770,7 @@ void collectNursery(void) {
     sweepNursery();
     validateObjects("after sweepNursery");
 
-    /* C-1: Compact the remembered set. Any container that is now in
-     * gen-0 (just allocated) or has been freed is removed; survivors
-     * are kept only if they still potentially point at young objects. */
+    /* C-1: Compact the remembered set. */
     int write = 0;
     for (int read = 0; read < vm.rememberedSetCount; read++) {
         Obj* o = vm.rememberedSet[read];

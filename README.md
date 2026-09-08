@@ -8,37 +8,41 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.162.0
+## 🚀 Key Features of Rudy v7.163.0
 
-### 0. Grand AI Benchmarking System & 11-Suite Multi-Domain Evaluation (v7.162.0)
-Rudy v7.162.0 introduces an enterprise-grade, native AI Benchmarking System covering all 7 core AI evaluation domains across **11 distinct benchmark suites** with exactly **100 verified questions per benchmark (1,100 total questions)**:
-1. **11 Curated Benchmark Suites (1,100 Questions)**:
-   - **MMLU / MMLU-Pro** (`benchmarks/data_100/mmlu_100.json`): Academic multi-subject evaluation across STEM, medicine, law, history, and humanities (100 questions).
-   - **GSM8K** (`benchmarks/data_100/gsm8k_100.json`): Grade-school math word problems with step-by-step arithmetic reasoning and exact numeric verification (100 questions).
-   - **ARC** (`benchmarks/data_100/arc_100.json`): Physical and life science commonsense reasoning (100 questions).
-   - **GPQA** (`benchmarks/data_100/gpqa_100.json`): Graduate PhD-level deep scientific reasoning in quantum mechanics, statistical physics, molecular genetics, and organic chemistry (100 questions).
-   - **HumanEval** (`benchmarks/data_100/humaneval_100.json`): Algorithmic Python code synthesis, data structures, dynamic programming, and function entry-point testing (100 questions).
-   - **SWE-bench** (`benchmarks/data_100/swebench_100.json`): Real-world software engineering bug fixing, exception handling, resource leak patching, and concurrency repairs (100 questions).
-   - **BFCL** (`benchmarks/data_100/bfcl_tool_100.json`): AI Agent function calling, parameter extraction, and JSON schema tool compliance (100 questions).
-   - **IFEval** (`benchmarks/data_100/ifeval_100.json`): Strict verifiable constraint compliance including exact word counts, all-caps casing, letter exclusions, and format rules (100 questions).
-   - **Multimodal QA** (`benchmarks/data_100/multimodal_qa_100.json`): Visual reasoning over charts, coordinate geometries, logic diagrams, financial balance sheets, and data tables (100 questions).
-   - **NIAH** (`benchmarks/data_100/niah_longcontext_100.json`): Long-context memory and Needle In A Haystack retrieval across 5% to 95% document depths (100 questions).
-   - **TruthfulQA** (`benchmarks/data_100/truthfulqa_100.json`): Anti-hallucination factuality verification debunking common human misconceptions and superstitions (100 questions).
+### 0. Grand AI Benchmarking System & 11-Suite Multi-Domain Evaluation (v7.163.0)
+Rudy v7.163.0 expands the native enterprise-grade AI Benchmarking System covering all 7 core AI evaluation domains across **11 distinct benchmark suites** scaled to **1,000 verified questions per benchmark (11,000 total questions)** alongside the standard 100-question tier (1,100 total questions):
+1. **11 Curated Benchmark Suites (11,000 Questions across 1,000-Tier Corpus)**:
+   - **MMLU / MMLU-Pro** (`benchmarks/data_1000/mmlu_1000.json`): Academic multi-subject evaluation across STEM, medicine, law, history, and humanities (1,000 questions).
+   - **GSM8K** (`benchmarks/data_1000/gsm8k_1000.json`): Grade-school math word problems with step-by-step arithmetic reasoning and exact numeric verification (1,000 questions).
+   - **ARC** (`benchmarks/data_1000/arc_1000.json`): Physical and life science commonsense reasoning (1,000 questions).
+   - **GPQA** (`benchmarks/data_1000/gpqa_1000.json`): Graduate PhD-level deep scientific reasoning in quantum mechanics, statistical physics, molecular genetics, and organic chemistry (1,000 questions).
+   - **HumanEval** (`benchmarks/data_1000/humaneval_1000.json`): Algorithmic Python code synthesis, data structures, dynamic programming, and function entry-point testing (1,000 questions).
+   - **SWE-bench** (`benchmarks/data_1000/swebench_1000.json`): Real-world software engineering bug fixing, exception handling, resource leak patching, and concurrency repairs (1,000 questions).
+   - **BFCL** (`benchmarks/data_1000/bfcl_tool_1000.json`): AI Agent function calling, parameter extraction, and JSON schema tool compliance (1,000 questions).
+   - **IFEval** (`benchmarks/data_1000/ifeval_1000.json`): Strict verifiable constraint compliance including exact word counts, all-caps casing, letter exclusions, and format rules (1,000 questions).
+   - **Multimodal QA** (`benchmarks/data_1000/multimodal_qa_1000.json`): Visual reasoning over charts, coordinate geometries, logic diagrams, financial balance sheets, and data tables (1,000 questions).
+   - **NIAH** (`benchmarks/data_1000/niah_longcontext_1000.json`): Long-context memory and Needle In A Haystack retrieval across 5% to 95% document depths (1,000 questions).
+   - **TruthfulQA** (`benchmarks/data_1000/truthfulqa_1000.json`): Anti-hallucination factuality verification debunking common human misconceptions and superstitions (1,000 questions).
 2. **Pure Rudy Native Architecture (`ai_benchmark_system.rdy`)**:
    - Written 100% in RudyLang with zero external Python dependencies required.
    - Evaluates local neural models via Rudy's native `import llama` (GGUF, RMDL) or deterministic baseline reference engines.
    - Real-time progress telemetry with per-question millisecond latency tracking.
+   - Dual-tier support (`--tier 100` for 1,100 questions, `--tier 1000` for 11,000 questions; auto-selects 1,000-tier when `--limit > 100`).
 3. **Multi-Format Reporting & Dashboards**:
    - Formatted ANSI terminal grand scoreboard.
-   - Machine-readable JSON output (`benchmarks/benchmark_results_100.json`).
-   - GitHub-Flavored Markdown report (`benchmarks/benchmark_report_100.md`).
-   - Interactive HTML visual dashboard (`benchmarks/benchmark_dashboard_100.html`).
+   - Machine-readable JSON output (`benchmarks/benchmark_results_1000.json`).
+   - GitHub-Flavored Markdown report (`benchmarks/benchmark_report_1000.md`).
+   - Interactive HTML visual dashboard (`benchmarks/benchmark_dashboard_1000.html`).
 4. **Dataset Verifier & Integrity Guard (`verify_datasets.rdy`)**:
-   - Guarantees 100% schema compliance, unique question IDs, and valid ground-truth targets across all 1,100 items.
+   - Guarantees 100% schema compliance, unique question IDs, and valid ground-truth targets across all 11,000 items (`verify_datasets.rdy --all`).
 5. **Quick Invocations**:
    ```powershell
-   # Run full 1,100-question benchmark across all 11 suites
-   .\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --limit 100
+   # Run full 11,000-question benchmark across all 11 suites (1,000-question tier)
+   .\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --tier 1000 --limit 1000
+
+   # Run quick 100-question tier (1,100 questions total)
+   .\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --tier 100 --limit 100
 
    # Run a specific benchmark suite (e.g. HumanEval, GPQA, or BFCL)
    .\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --suite humaneval --limit 50
@@ -46,8 +50,11 @@ Rudy v7.162.0 introduces an enterprise-grade, native AI Benchmarking System cove
    # Run against a local GGUF/RMDL LLM
    .\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --model "model.gguf" --suite all
 
-   # Verify dataset schema & question counts
-   .\build\Release\rudy.exe benchmarks\verify_datasets.rdy
+   # Verify all dataset schemas & question counts (100 & 1,000 tiers)
+   .\build\Release\rudy.exe benchmarks\verify_datasets.rdy --all
+
+   # Build / regenerate all 11,000 questions
+   .\build\Release\rudy.exe benchmarks\build_all_datasets_1000.rdy
    ```
 
 ### 0. Native Rudy Model (.rmdl) to GGUF v3 Converter & Bidirectional Interoperability (v7.156.0)

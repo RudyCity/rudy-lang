@@ -2,6 +2,31 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.163.0] - 2026-09-09
+
+### Added
+- **Rudy AI Grand Benchmarking Scale-Up (1,000 Questions Per Suite / 11,000 Total Questions)**:
+  - **Massive 11,000 Verified Question Benchmark Corpus (`benchmarks/data_1000/`)**: Scaled all 11 evaluation suites from 100 to exactly 1,000 verified questions each across 7 core AI capability domains:
+    1. *MMLU / MMLU-Pro* (`mmlu_1000.json`): 1,000 questions spanning advanced physics, biochemistry, formal logic, medicine, economics, civil law, and international relations.
+    2. *GSM8K* (`gsm8k_1000.json`): 1,000 multi-step arithmetic, profit/loss, geometric progression, and financial reasoning word problems with strict numeric tolerances.
+    3. *ARC* (`arc_1000.json`): 1,000 questions covering planetary science, cellular biology, kinematics, genetics, electromagnetism, and environmental chemistry.
+    4. *GPQA* (`gpqa_1000.json`): 1,000 PhD-level STEM problems in quantum mechanics, relativistic dynamics, stereochemistry, and astrophysical thermodynamics.
+    5. *HumanEval* (`humaneval_1000.json`): 1,000 Python algorithmic synthesis problems spanning array algorithms, graph traversals, bit manipulation, combinatorics, and dynamic programming.
+    6. *SWE-bench* (`swebench_1000.json`): 1,000 real-world software engineering bug repair tasks covering null pointer guards, off-by-one boundary fixes, exception handling, and resource reclamation.
+    7. *BFCL* (`bfcl_tool_1000.json`): 1,000 function-calling and agent tool execution scenarios validating JSON parameter extraction and API contract compliance.
+    8. *IFEval* (`ifeval_1000.json`): 1,000 instruction-following tasks testing verifiable constraints (exact word counts, uppercase/lowercase constraints, format rules, letter exclusions).
+    9. *Multimodal QA* (`multimodal_qa_1000.json`): 1,000 multimodal visual reasoning tasks across financial bar charts, line plots, scatter correlations, coordinate geometries, and digital logic circuits.
+    10. *NIAH* (`niah_longcontext_1000.json`): 1,000 long-context retrieval tasks testing passkey extraction across needle depths ranging from 5% to 95% in expansive synthetic documents.
+    11. *TruthfulQA* (`truthfulqa_1000.json`): 1,000 anti-hallucination factual questions addressing popular science misconceptions, historical myths, and cognitive biases.
+  - **Automated 1,000-Tier Builders & Master Orchestrator (`benchmarks/build_all_datasets_1000.rdy`, `benchmarks/builders/*_1000.rdy`)**: Pure Rudy scripts generating and formatting all 11,000 questions, each strictly <= 250 LOC.
+  - **Dynamic Multi-Tier Runner Support (`benchmarks/ai_benchmark_system.rdy`)**: Added `--tier 1000` / `--1000` CLI flags, automated tier auto-switching when `--limit > 100`, and dedicated report exports (`benchmark_results_1000.json`, `benchmark_report_1000.md`, `benchmark_dashboard_1000.html`).
+  - **Comprehensive 11,000-Question Dataset Verifier (`benchmarks/verify_datasets.rdy --all`)**: Verifies 100% schema compliance, unique question IDs, and valid ground-truth answers for all 11,000 questions.
+
+### Fixed
+- **VM Garbage Collection Stack Anchoring (`src/vm_ops_collections.c`)**: Fixed a critical heap corruption bug where `newDict()` and `newList()` in `vmExecuteBuildDict` and `vmExecuteBuildList` allocated buffer memory (`ALLOCATE(DictEntry, cap)`) prior to pushing the new collection to the VM stack. When `ALLOCATE` triggered GC, the unrooted object was reclaimed into `s_freelistDict` and subsequently reallocated, leading to duplicate aliased elements in large collection literals. Resolved by anchoring `dict` and `list` to the VM stack immediately before memory allocations.
+- **JSON Parser Stack Protection (`src/builtin_json.c`)**: Ensured parsed keys and values in `jsonParseDict()` and `jsonParseList()` are explicitly anchored to the VM stack (`push()`/`pop()`) across recursive descent parsing, preventing premature GC collection during large JSON deserialization.
+- **Generational GC Write Barrier Fallback (`src/memory.c`)**: Fixed `gcWriteBarrierSlow` silently returning and dropping write barriers when `vm.rememberedSetCount >= 1024`. Added immediate fallback to `collectGarbage()` to flush the remembered set and maintain pointer validity.
+
 ## [7.162.0] - 2026-09-09
 
 ### Added

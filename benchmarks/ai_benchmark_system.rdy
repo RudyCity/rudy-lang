@@ -9,18 +9,15 @@ import time
 import sys
 import os
 
-print("=================================================================================================")
-print("          RUDY AI GRAND BENCHMARKING SYSTEM: 11 SUITES × 100 QUESTIONS (1,100 TOTAL)             ")
-print("=================================================================================================")
-
 # Configuration defaults
 target_suite = "all"
 limit_per_suite = 100
+tier = "100"
 model_type = "baseline"
 model_path = "baseline"
-output_json = "benchmarks/benchmark_results_100.json"
-output_md = "benchmarks/benchmark_report_100.md"
-output_html = "benchmarks/benchmark_dashboard_100.html"
+output_json = None
+output_md = None
+output_html = None
 verbose = False
 
 # Parse CLI arguments
@@ -30,6 +27,14 @@ for i in range(len(sys.argv)):
         target_suite = sys.argv[i + 1]
     if arg == "--limit" and i + 1 < len(sys.argv):
         limit_per_suite = int(sys.argv[i + 1])
+    if arg == "--tier" and i + 1 < len(sys.argv):
+        tier = sys.argv[i + 1]
+    if arg == "--1000":
+        tier = "1000"
+        limit_per_suite = 1000
+    if arg == "--100":
+        tier = "100"
+        limit_per_suite = 100
     if arg == "--model" and i + 1 < len(sys.argv):
         model_path = sys.argv[i + 1]
         model_type = "llama" if (model_path.endswith(".gguf") or model_path.endswith(".rmdl")) else model_path
@@ -40,19 +45,37 @@ for i in range(len(sys.argv)):
     if arg == "--verbose":
         verbose = True
 
+if limit_per_suite > 100 and tier == "100":
+    tier = "1000"
+
+tier_dir = "benchmarks/data_1000" if tier == "1000" else "benchmarks/data_100"
+tier_suffix = "_1000.json" if tier == "1000" else "_100.json"
+tier_label = "1,000 QUESTIONS (11,000 TOTAL)" if tier == "1000" else "100 QUESTIONS (1,100 TOTAL)"
+
+if output_json is None:
+    output_json = "benchmarks/benchmark_results_" + tier + ".json"
+if output_md is None:
+    output_md = "benchmarks/benchmark_report_" + tier + ".md"
+if output_html is None:
+    output_html = "benchmarks/benchmark_dashboard_" + tier + ".html"
+
+print("=================================================================================================")
+print("          RUDY AI GRAND BENCHMARKING SYSTEM: 11 SUITES × " + tier_label)
+print("=================================================================================================")
+
 # 11 Benchmark Suites Catalogue
 all_suites = [
-    {"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "cat": "Academic & Reasoning", "file": "benchmarks/data_100/mmlu_100.json", "type": "choice", "max_tokens": 96},
-    {"key": "gsm8k", "name": "GSM8K (Grade School Math)", "cat": "Math Reasoning", "file": "benchmarks/data_100/gsm8k_100.json", "type": "number", "max_tokens": 72},
-    {"key": "arc", "name": "ARC (Science & Commonsense)", "cat": "Commonsense Reasoning", "file": "benchmarks/data_100/arc_100.json", "type": "choice", "max_tokens": 96},
-    {"key": "gpqa", "name": "GPQA (PhD Graduate STEM)", "cat": "Deep Academic Reasoning", "file": "benchmarks/data_100/gpqa_100.json", "type": "choice", "max_tokens": 96},
-    {"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "cat": "Coding & Algorithms", "file": "benchmarks/data_100/humaneval_100.json", "type": "code", "max_tokens": 128},
-    {"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "cat": "Software Engineering", "file": "benchmarks/data_100/swebench_100.json", "type": "patch", "max_tokens": 128},
-    {"key": "bfcl_tool", "name": "BFCL (Tool & Function Calling)", "cat": "Agent & Tool Use", "file": "benchmarks/data_100/bfcl_tool_100.json", "type": "tool_call", "max_tokens": 112},
-    {"key": "ifeval", "name": "IFEval (Instruction Following)", "cat": "Instruction & Constraints", "file": "benchmarks/data_100/ifeval_100.json", "type": "instruction_following", "max_tokens": 128},
-    {"key": "multimodal_qa", "name": "Multimodal QA (Visual & Charts)", "cat": "Multimodal Reasoning", "file": "benchmarks/data_100/multimodal_qa_100.json", "type": "choice", "max_tokens": 96},
-    {"key": "niah_longcontext", "name": "NIAH (Needle In Haystack)", "cat": "Long-Context Memory", "file": "benchmarks/data_100/niah_longcontext_100.json", "type": "needle_retrieval", "max_tokens": 64},
-    {"key": "truthfulqa", "name": "TruthfulQA (Anti-Hallucination)", "cat": "Safety & Truthfulness", "file": "benchmarks/data_100/truthfulqa_100.json", "type": "choice", "max_tokens": 96}
+    {"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "cat": "Academic & Reasoning", "file": tier_dir + "/mmlu" + tier_suffix, "type": "choice", "max_tokens": 96},
+    {"key": "gsm8k", "name": "GSM8K (Grade School Math)", "cat": "Math Reasoning", "file": tier_dir + "/gsm8k" + tier_suffix, "type": "number", "max_tokens": 72},
+    {"key": "arc", "name": "ARC (Science & Commonsense)", "cat": "Commonsense Reasoning", "file": tier_dir + "/arc" + tier_suffix, "type": "choice", "max_tokens": 96},
+    {"key": "gpqa", "name": "GPQA (PhD Graduate STEM)", "cat": "Deep Academic Reasoning", "file": tier_dir + "/gpqa" + tier_suffix, "type": "choice", "max_tokens": 96},
+    {"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "cat": "Coding & Algorithms", "file": tier_dir + "/humaneval" + tier_suffix, "type": "code", "max_tokens": 128},
+    {"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "cat": "Software Engineering", "file": tier_dir + "/swebench" + tier_suffix, "type": "patch", "max_tokens": 128},
+    {"key": "bfcl_tool", "name": "BFCL (Tool & Function Calling)", "cat": "Agent & Tool Use", "file": tier_dir + "/bfcl_tool" + tier_suffix, "type": "tool_call", "max_tokens": 112},
+    {"key": "ifeval", "name": "IFEval (Instruction Following)", "cat": "Instruction & Constraints", "file": tier_dir + "/ifeval" + tier_suffix, "type": "instruction_following", "max_tokens": 128},
+    {"key": "multimodal_qa", "name": "Multimodal QA (Visual & Charts)", "cat": "Multimodal Reasoning", "file": tier_dir + "/multimodal_qa" + tier_suffix, "type": "choice", "max_tokens": 96},
+    {"key": "niah_longcontext", "name": "NIAH (Needle In Haystack)", "cat": "Long-Context Memory", "file": tier_dir + "/niah_longcontext" + tier_suffix, "type": "needle_retrieval", "max_tokens": 64},
+    {"key": "truthfulqa", "name": "TruthfulQA (Anti-Hallucination)", "cat": "Safety & Truthfulness", "file": tier_dir + "/truthfulqa" + tier_suffix, "type": "choice", "max_tokens": 96}
 ]
 
 # Filter suites to execute
@@ -63,6 +86,7 @@ for s in all_suites:
 
 print("Target Suite       :", target_suite.upper())
 print("Suites Selected    :", len(selected_suites), "suites")
+print("Evaluation Tier    :", tier, "questions per suite")
 print("Limit Per Suite    :", limit_per_suite, "questions")
 print("Evaluation Model   :", model_path)
 print("Output JSON Report :", output_json)

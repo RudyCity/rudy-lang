@@ -398,7 +398,9 @@ static Value jsonParseList(JsonParser* p) {
             break;
         }
         Value val = jsonParseValue(p);
+        push(val);
         listAppend(list, val);
+        pop();
         jsonSkipWhitespace(p);
         if (p->pos < p->len && p->src[p->pos] == ',') {
             p->pos++;
@@ -433,11 +435,15 @@ static Value jsonParseDict(JsonParser* p) {
         }
         if (p->pos >= p->len || (p->src[p->pos] != '"' && p->src[p->pos] != '\'')) break;
         Value key = jsonParseString(p);
+        push(key);
         jsonSkipWhitespace(p);
         if (p->pos < p->len && p->src[p->pos] == ':') p->pos++;
         jsonSkipWhitespace(p);
         Value val = jsonParseValue(p);
+        push(val);
         dictSet(dict, key, val);
+        pop();
+        pop();
         jsonSkipWhitespace(p);
         if (p->pos < p->len && p->src[p->pos] == ',') {
             p->pos++;

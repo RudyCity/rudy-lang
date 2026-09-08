@@ -4,18 +4,21 @@
 
 void vmExecuteBuildList(int count) {
     ObjList* list = newList();
+    push(OBJ_VAL(list));
     if (count > 0) {
         list->items.values = ALLOCATE(Value, count);
         list->items.capacity = count;
         list->items.count = count;
-        memcpy(list->items.values, vm.stackTop - count, (size_t)count * sizeof(Value));
+        memcpy(list->items.values, vm.stackTop - 1 - count, (size_t)count * sizeof(Value));
     }
+    pop();
     vm.stackTop -= count;
     *vm.stackTop++ = OBJ_VAL(list);
 }
 
 void vmExecuteBuildDict(int count) {
     ObjDict* dict = newDict();
+    push(OBJ_VAL(dict));
     if (count > 0) {
         int needed = (count * 4) / 3 + 1;
         int cap = 8;
@@ -24,7 +27,6 @@ void vmExecuteBuildDict(int count) {
         memset(dict->entries, 0, sizeof(DictEntry) * (size_t)cap);
         dict->capacity = cap;
     }
-    push(OBJ_VAL(dict));
     for (int i = count; i > 0; i--) {
         Value val = vm.stackTop[-1 - (i * 2 - 1)];
         Value key = vm.stackTop[-1 - (i * 2)];

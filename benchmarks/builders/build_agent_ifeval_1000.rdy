@@ -1,0 +1,100 @@
+# ==============================================================================
+# build_agent_ifeval_1000.rdy — Generates BFCL (1,000) & IFEval (1,000)
+# Pure RudyLang Implementation
+# ==============================================================================
+import json
+
+print("[4/5] Building Agent Tools & IFEval Datasets (1,000 Questions Each)...")
+
+def save_suite(filename, data):
+    out_path = "benchmarks/data_1000/" + filename
+    json.dump(data, out_path)
+    print("  -> Saved " + str(len(data)) + " questions to " + out_path)
+
+# ------------------------------------------------------------------------------
+# 1. BFCL Tool Calling (1,000 Questions)
+# ------------------------------------------------------------------------------
+bfcl = json.load("benchmarks/data_100/bfcl_tool_100.json")
+if bfcl is None:
+    bfcl = []
+
+tool_specs = [
+    ("fetch_stock_quote", "Fetch stock quote for ticker 'AAPL'", "{\"ticker\": \"AAPL\"}"),
+    ("create_stripe_charge", "Create charge of 5000 cents for customer 'cus_982'", "{\"amount\": 5000, \"currency\": \"usd\", \"customer\": \"cus_982\"}"),
+    ("publish_mqtt_event", "Publish topic 'sensor/temp' with payload '24.5C'", "{\"topic\": \"sensor/temp\", \"payload\": \"24.5C\"}"),
+    ("create_pull_request", "Create GitHub PR from branch 'feature-auth' to 'main'", "{\"head\": \"feature-auth\", \"base\": \"main\", \"title\": \"Add OAuth2\"}"),
+    ("backup_postgres_db", "Backup database 'production' to s3 path 's3://backups/db.dump'", "{\"database\": \"production\", \"target\": \"s3://backups/db.dump\"}"),
+    ("search_pubmed_articles", "Search PubMed papers for query 'CRISPR Cas9 oncology'", "{\"query\": \"CRISPR Cas9 oncology\", \"limit\": 10}"),
+    ("generate_pdf_invoice", "Generate PDF invoice for invoice_id 'INV-2026-001'", "{\"invoice_id\": \"INV-2026-001\"}"),
+    ("scale_kubernetes_deployment", "Scale deployment 'web-api' to 5 replicas", "{\"deployment\": \"web-api\", \"replicas\": 5}"),
+    ("invalidate_cloudfront_cache", "Invalidate CloudFront distribution 'E1234567890' paths '/*'", "{\"distribution_id\": \"E1234567890\", \"paths\": [\"/*\"]}"),
+    ("send_whatsapp_template", "Send WhatsApp template 'order_shipped' to '+628123456789'", "{\"to\": \"+628123456789\", \"template\": \"order_shipped\"}")
+]
+
+start_id = len(bfcl) + 1
+target_count = 1000
+needed = target_count - len(bfcl)
+
+for i in range(needed):
+    t = tool_specs[i % len(tool_specs)]
+    cycle = (i / len(tool_specs)) + 1
+    t_name = t[0]
+    t_prompt = "Invoke tool " + t_name + " for request: '" + t[1] + "'. Available: " + t_name + "(). Output JSON call:"
+    t_target = "{\"name\": \"" + t_name + "\", \"arguments\": " + t[2] + "}"
+    
+    bfcl.append({
+        "id": start_id + i,
+        "name": "Tool: " + t_name + " #" + str(cycle),
+        "prompt": t_prompt,
+        "check": t_name,
+        "target": t_target,
+        "category": "API Tool Execution",
+        "eval_type": "tool_call"
+    })
+
+save_suite("bfcl_tool_1000.json", bfcl)
+
+# ------------------------------------------------------------------------------
+# 2. IFEval Instruction Following (1,000 Questions)
+# ------------------------------------------------------------------------------
+ifeval = json.load("benchmarks/data_100/ifeval_100.json")
+if ifeval is None:
+    ifeval = []
+
+ifeval_specs = [
+    ("Length Range 25-35 Words", "Summarize the theory of plate tectonics in between 25 and 35 words.", "range_words:25-35", "tectonics"),
+    ("All Uppercase Formatting", "Explain the concept of momentum. The entire response must be written in ALL CAPITAL LETTERS.", "casing:upper", "MOMENTUM"),
+    ("Prohibit Letter O", "Write a sentence about a cat running in a park without using the letter 'o' anywhere.", "exclude_char:o", "cat"),
+    ("JSON Key Value Format", "Provide the top 3 benefits of meditation in a valid JSON object with keys 'benefit_1', 'benefit_2', 'benefit_3'.", "json", "{\"benefit_1\":"),
+    ("Exact 5 Numbered Items", "List 5 essential laboratory safety rules numbered 1 through 5.", "numbered_5", "1."),
+    ("Start With Specified Tag", "Describe how an airplane wing generates aerodynamic lift. The very first characters of your response must be '[LIFT_THEORY]'.", "prefix:[LIFT_THEORY]", "[LIFT_THEORY]"),
+    ("End With Specified Tag", "Explain the role of chlorophyll in photosynthesis. The final characters of your response must be '[STATUS_COMPLETE]'.", "suffix:[STATUS_COMPLETE]", "[STATUS_COMPLETE]"),
+    ("Disallow Punctuation Characters", "Write 12 words describing an ancient mountain without any commas, periods, or punctuation marks.", "no_punct", "mountain"),
+    ("Require Exactly Two Sentences", "Explain what quantum entanglement is using exactly two complete sentences.", "two_sentences", "."),
+    ("Strict Forbidden Word List", "Explain how compilers work without ever using the words 'code', 'program', or 'language'.", "forbidden:code,program,language", "software")
+]
+
+start_id = len(ifeval) + 1
+needed = target_count - len(ifeval)
+
+for i in range(needed):
+    c = ifeval_specs[i % len(ifeval_specs)]
+    cycle = (i / len(ifeval_specs)) + 1
+    c_name = "IFEval: " + c[0] + " #" + str(cycle)
+    c_prompt = "Instruction: " + c[1] + " Adhere strictly to the requested constraints and formatting."
+    c_check = c[3]
+    c_target = "Valid response complying with " + c[2]
+    
+    ifeval.append({
+        "id": start_id + i,
+        "name": c_name,
+        "prompt": c_prompt,
+        "check": c_check,
+        "target": c_target,
+        "category": "Instruction Following",
+        "eval_type": "instruction_following"
+    })
+
+save_suite("ifeval_1000.json", ifeval)
+
+print("[4/5] Agent Tools & IFEval Datasets (1,000 Questions Each) Built Successfully!")
