@@ -192,6 +192,7 @@ set(RUDY_CORE_SOURCES
     src/ai_generation.c
     src/ai_serving.c
     src/ai_gguf_converter.c
+    src/gguf_dequant.c
     src/psutil.c
     src/react_native.c
     src/http_server.c

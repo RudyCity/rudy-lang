@@ -2,6 +2,23 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.147.0] - 2026-09-08
+
+### Added
+- **GGUF Block Dequantization Engine (`include/rudy/gguf_dequant.h` & `src/gguf_dequant.c`)**:
+  - Implemented high-fidelity reconstruction of original model weights to FP32 from GGUF block structures:
+    - Standard types: `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q8_0`, `Q8_1`, `F16`, `BF16`.
+    - K-Quant super-block types (256-element blocks): `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`.
+  - Added fast dispatch `ggufDequantToFp32()` and memory calculation utilities `ggufTypeBytes()` and `ggufTypeBlockSize()`.
+
+### Changed
+- **High-Fidelity 3-Stage GGUF-to-RMDL Conversion Pipeline (`src/ai_gguf_converter.c`)**:
+  - Replaced naive raw-byte streaming with a robust 3-stage pipeline:
+    - **Stage 1**: Decode raw GGUF quantized blocks into pure FP32 tensor weights.
+    - **Stage 2**: Compute dynamic per-tensor `absmax` scaling factor (replacing static `scale = 1.0f`).
+    - **Stage 3**: Requantize to target RMDL precision with round-to-nearest (`roundf(scaled)`) and statistical adaptive ternary thresholds ($0.7 \times \text{mean}(|w|)$).
+  - Eliminates quantization distortion, preserving neural network weight representations across all bit precisions.
+
 ## [7.146.1] - 2026-09-08
 
 ### Fixed

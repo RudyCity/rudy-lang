@@ -2,6 +2,7 @@
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_quant_pack.h"
 #include "rudy/gguf.h"
+#include "rudy/gguf_dequant.h"
 #include "rudy/memory.h"
 #include "rudy/vm.h"
 
@@ -340,208 +341,279 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         fwrite(&tensors[t].rmdlOffset, sizeof(uint64_t), 1, fOut);
     }
 
-    // Streaming weights conversion using 1MB aligned buffers and 2x unrolled AVX2 SIMD acceleration
-    const size_t kChunkSize = 1048576;
-    uint8_t* readChunk = (uint8_t*)malloc(kChunkSize);
-    int8_t*  writeChunk = (int8_t*)malloc(kChunkSize);
-    float*   fChunk = (float*)malloc(kChunkSize * sizeof(float));
+    /* ====================================================================
+     * OPTIMIZED 3-STAGE WEIGHT CONVERSION PIPELINE
+     * Stage 1: Read GGUF block data & dequantize to FP32 (via gguf_dequant.h)
+     * Stage 2: Compute per-tensor absmax scale for target precision
+     * Stage 3: Requantize FP32 → target RMDL format with round-to-nearest
+     * ==================================================================== */
+    const size_t kChunkElems = 262144; /* 256K elements per chunk */
+    size_t maxRawBytes = 0;
+    for (uint32_t t = 0; t < convertedTensors; t++) {
+        size_t tb = ggufTypeBytes(tensors[t].ggufType, tensors[t].totalElements);
+        if (tb > maxRawBytes) maxRawBytes = tb;
+    }
+    if (maxRawBytes < kChunkElems * 4) maxRawBytes = kChunkElems * 4;
+
+    uint8_t* rawBuf   = (uint8_t*)malloc(maxRawBytes + 4096);
+    float*   fp32Buf  = (float*)malloc(kChunkElems * sizeof(float));
+    int8_t*  writeBuf = (int8_t*)malloc(kChunkElems + 4096);
+    uint16_t* halfBuf = (uint16_t*)writeBuf; /* alias for fp16/bf16 output */
+
+    if (!rawBuf || !fp32Buf || !writeBuf) {
+        fprintf(stderr, "[GGUF Converter] Error: Failed to allocate conversion buffers\n");
+        if (rawBuf) free(rawBuf);
+        if (fp32Buf) free(fp32Buf);
+        if (writeBuf) free(writeBuf);
+        free(tensors);
+        fclose(fIn); fclose(fOut);
+        if (inStreamBuf) free(inStreamBuf);
+        if (outStreamBuf) free(outStreamBuf);
+        return false;
+    }
 
     for (uint32_t t = 0; t < convertedTensors; t++) {
         int64_t tensorAbsPos = tensorDataOffset + (int64_t)tensors[t].ggufOffset;
         FSEEK64(fIn, tensorAbsPos, SEEK_SET);
 
         uint64_t elems = tensors[t].totalElements;
+        uint32_t ggufType = tensors[t].ggufType;
+        int ggufBlockSz = ggufTypeBlockSize(ggufType);
+
+        /* --- STAGE 1: Read entire tensor GGUF data & dequantize to FP32 --- */
+        /* For block-quantized types, we must read the correct number of raw
+         * bytes (which differs from the element count) and then dequantize. */
+        size_t totalRawBytes = ggufTypeBytes(ggufType, elems);
+        size_t nRead = fread(rawBuf, 1, totalRawBytes, fIn);
+        if (nRead < totalRawBytes) {
+            memset(rawBuf + nRead, 0, totalRawBytes - nRead);
+        }
+
+        /* Dequantize to temporary FP32 buffer in chunks */
+        /* For large tensors we process in chunks to limit memory */
+        uint64_t processedElems = 0;
+        int blockSize = ggufBlockSz > 1 ? ggufBlockSz : 1;
+
+        /* First pass: compute per-tensor absmax scale */
+        float tensorAbsmax = 0.0f;
+
+        while (processedElems < elems) {
+            uint64_t chunkElems = elems - processedElems;
+            if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+            /* Align chunk to block boundaries */
+            if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
+            }
+
+            /* Compute raw byte offset for this chunk */
+            size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+
+            ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+            /* Track absmax across all chunks */
+            for (uint64_t k = 0; k < chunkElems; k++) {
+                float av = fabsf(fp32Buf[k]);
+                if (av > tensorAbsmax) tensorAbsmax = av;
+            }
+            processedElems += chunkElems;
+        }
+
+        /* Protect against zero-scale tensors (e.g., norm biases) */
+        if (tensorAbsmax < 1e-12f) tensorAbsmax = 1.0f;
+
+        /* --- STAGE 2 & 3: Requantize FP32 → target RMDL format --- */
+        processedElems = 0;
 
         if (rmdlFlags & RMDL_FLAG_FP32) {
-            uint64_t written = 0;
-            while (written < elems) {
-                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
-                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) break;
-#if defined(RUDY_HAS_AVX2)
-                size_t k = 0;
-                __m256 inv127 = _mm256_set1_ps(1.0f / 127.0f);
-                for (; k + 16 <= nRead; k += 16) {
-                    __m128i i8_0 = _mm_loadl_epi64((const __m128i*)(readChunk + k));
-                    __m128i i8_1 = _mm_loadl_epi64((const __m128i*)(readChunk + k + 8));
-                    __m256 vf0 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(i8_0));
-                    __m256 vf1 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(i8_1));
-                    _mm256_storeu_ps(&fChunk[k], _mm256_mul_ps(vf0, inv127));
-                    _mm256_storeu_ps(&fChunk[k + 8], _mm256_mul_ps(vf1, inv127));
+            /* FP32 passthrough: just write dequantized values */
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
                 }
-                for (; k + 8 <= nRead; k += 8) {
-                    __m128i i8 = _mm_loadl_epi64((const __m128i*)(readChunk + k));
-                    __m256 vf = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(i8));
-                    _mm256_storeu_ps(&fChunk[k], _mm256_mul_ps(vf, inv127));
-                }
-                for (; k < nRead; k++) {
-                    fChunk[k] = ((float)(int8_t)readChunk[k]) / 127.0f;
-                }
-#else
-                for (size_t k = 0; k < nRead; k++) {
-                    fChunk[k] = ((float)(int8_t)readChunk[k]) / 127.0f;
-                }
-#endif
-                fwrite(fChunk, sizeof(float), nRead, fOut);
-                written += (uint64_t)nRead;
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                fwrite(fp32Buf, sizeof(float), (size_t)chunkElems, fOut);
+                processedElems += chunkElems;
             }
         } else if (rmdlFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
-            uint64_t written = 0;
-            uint16_t* hChunk = (uint16_t*)writeChunk;
-            while (written < elems) {
-                uint64_t toProcess = (elems - written < kChunkSize / 2) ? (elems - written) : (kChunkSize / 2);
-                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) break;
-                if (rmdlFlags & RMDL_FLAG_FP16) {
-                    for (size_t k = 0; k < nRead; k++) {
-                        float f = ((float)(int8_t)readChunk[k]) / 127.0f;
-                        hChunk[k] = rmdlFloatToFp16(f);
-                    }
-                } else {
-                    for (size_t k = 0; k < nRead; k++) {
-                        float f = ((float)(int8_t)readChunk[k]) / 127.0f;
-                        hChunk[k] = rmdlFloatToBf16(f);
-                    }
+            /* FP16 / BF16: dequant → convert float → half */
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
                 }
-                fwrite(hChunk, sizeof(uint16_t), nRead, fOut);
-                written += (uint64_t)nRead;
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                for (uint64_t k = 0; k < chunkElems; k++) {
+                    halfBuf[k] = (rmdlFlags & RMDL_FLAG_FP16)
+                        ? rmdlFloatToFp16(fp32Buf[k])
+                        : rmdlFloatToBf16(fp32Buf[k]);
+                }
+                fwrite(halfBuf, sizeof(uint16_t), (size_t)chunkElems, fOut);
+                processedElems += chunkElems;
             }
         } else if (rmdlFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+            /* Sub-bit quantization: dequant → sign-of-weighted-group-sum */
             int wPerBit = rmdlSubBitWeightsPerBit(rmdlFlags);
             int wPerByte = wPerBit * 8;
-            float scale = 1.0f;
+            float scale = tensorAbsmax;
             fwrite(&scale, sizeof(float), 1, fOut);
 
-            uint64_t written = 0;
-            while (written < elems) {
-                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
-                if (toProcess < (elems - written)) {
-                    toProcess = (toProcess / (uint64_t)wPerByte) * (uint64_t)wPerByte;
-                    if (toProcess == 0) toProcess = (uint64_t)wPerByte;
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
                 }
-                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) {
-                    memset(readChunk, 0, (size_t)toProcess);
-                    nRead = (size_t)toProcess;
-                }
-                size_t packedBytes = (nRead + wPerByte - 1) / wPerByte;
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+                size_t packedBytes = ((size_t)chunkElems + wPerByte - 1) / (size_t)wPerByte;
                 for (size_t k = 0; k < packedBytes; k++) {
                     uint8_t b = 0;
                     for (int bit = 0; bit < 8; bit++) {
                         size_t groupStart = k * (size_t)wPerByte + (size_t)bit * (size_t)wPerBit;
-                        if (groupStart >= nRead) break;
-                        int32_t groupSum = 0;
-                        for (int g = 0; g < wPerBit && (groupStart + g) < nRead; g++) {
-                            groupSum += (int32_t)(int8_t)readChunk[groupStart + g];
+                        if (groupStart >= (size_t)chunkElems) break;
+                        float groupSum = 0.0f;
+                        for (int g = 0; g < wPerBit && (groupStart + g) < (size_t)chunkElems; g++) {
+                            groupSum += fp32Buf[groupStart + g];
                         }
-                        if (groupSum >= 0) {
+                        if (groupSum >= 0.0f) {
                             b |= (uint8_t)(1 << bit);
                         }
                     }
-                    writeChunk[k] = (int8_t)b;
+                    writeBuf[k] = (int8_t)b;
                 }
-                fwrite(writeChunk, 1, packedBytes, fOut);
-                written += (uint64_t)nRead;
+                fwrite(writeBuf, 1, packedBytes, fOut);
+                processedElems += chunkElems;
             }
         } else if (rmdlFlags & RMDL_FLAG_BIT1) {
-            float scale = 1.0f;
+            /* 1-bit binarization: dequant → sign(w) */
+            float scale = tensorAbsmax;
             fwrite(&scale, sizeof(float), 1, fOut);
 
-            uint64_t written = 0;
-            while (written < elems) {
-                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
-                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) {
-                    memset(readChunk, 0, (size_t)toProcess);
-                    nRead = (size_t)toProcess;
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
                 }
-                size_t packedBytes = (nRead + 7) / 8;
-#if defined(RUDY_HAS_AVX2)
-                size_t k = 0;
-                for (; k + 32 <= nRead; k += 32) {
-                    __m256i chunk = _mm256_loadu_si256((const __m256i*)(readChunk + k));
-                    uint32_t mask = ~((uint32_t)_mm256_movemask_epi8(chunk));
-                    memcpy(writeChunk + (k / 8), &mask, sizeof(uint32_t));
-                }
-                for (size_t rem = k; rem < nRead; rem += 8) {
-                    uint8_t b = 0;
-                    for (int bit = 0; bit < 8 && rem + bit < nRead; bit++) {
-                        if ((int8_t)readChunk[rem + bit] >= 0) b |= (uint8_t)(1 << bit);
-                    }
-                    writeChunk[rem / 8] = (int8_t)b;
-                }
-#else
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+                size_t packedBytes = ((size_t)chunkElems + 7) / 8;
                 for (size_t k = 0; k < packedBytes; k++) {
                     uint8_t b = 0;
                     for (int bit = 0; bit < 8; bit++) {
                         size_t idx = k * 8 + bit;
-                        if (idx < nRead && (int8_t)readChunk[idx] >= 0) {
+                        if (idx < (size_t)chunkElems && fp32Buf[idx] >= 0.0f) {
                             b |= (uint8_t)(1 << bit);
                         }
                     }
-                    writeChunk[k] = (int8_t)b;
+                    writeBuf[k] = (int8_t)b;
                 }
-#endif
-                fwrite(writeChunk, 1, packedBytes, fOut);
-                written += (uint64_t)nRead;
+                fwrite(writeBuf, 1, packedBytes, fOut);
+                processedElems += chunkElems;
             }
         } else if (rmdlFlags & RMDL_FLAG_TERNARY) {
-            float scale = 1.0f;
+            /* Ternary: dequant → adaptive threshold {-1, 0, +1} */
+            float scale = tensorAbsmax;
             fwrite(&scale, sizeof(float), 1, fOut);
 
-            uint64_t written = 0;
-            while (written < elems) {
-                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
-                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) break;
-                size_t packedBytes = (nRead + 3) / 4;
+            /* Compute adaptive threshold from first pass: 0.7 × mean(|w|) */
+            float sumAbs = 0.0f;
+            uint64_t tmpProc = 0;
+            while (tmpProc < elems) {
+                uint64_t chunkElems = elems - tmpProc;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - tmpProc)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
+                }
+                size_t rawOffset = ggufTypeBytes(ggufType, tmpProc);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                for (uint64_t k = 0; k < chunkElems; k++) sumAbs += fabsf(fp32Buf[k]);
+                tmpProc += chunkElems;
+            }
+            float threshold = 0.7f * (sumAbs / (float)elems);
+            if (threshold < 1e-12f) threshold = tensorAbsmax * 0.3f;
+
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
+                }
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+                size_t packedBytes = ((size_t)chunkElems + 3) / 4;
                 for (size_t k = 0; k < packedBytes; k++) {
                     uint8_t b = 0;
                     for (int p = 0; p < 4; p++) {
                         size_t idx = k * 4 + p;
-                        if (idx < nRead) {
-                            int8_t v = (int8_t)readChunk[idx];
-                            uint8_t code = (v > 20) ? 1 : ((v < -20) ? 2 : 0);
+                        if (idx < (size_t)chunkElems) {
+                            float w = fp32Buf[idx];
+                            uint8_t code = (w > threshold) ? 1 : ((w < -threshold) ? 2 : 0);
                             b |= (uint8_t)(code << (p * 2));
                         }
                     }
-                    writeChunk[k] = (int8_t)b;
+                    writeBuf[k] = (int8_t)b;
                 }
-                fwrite(writeChunk, 1, packedBytes, fOut);
-                written += (uint64_t)nRead;
+                fwrite(writeBuf, 1, packedBytes, fOut);
+                processedElems += chunkElems;
             }
         } else {
-            // Universal N-bit integer quantization (INT2, INT3, INT4, INT5, INT6, INT7, INT8)
+            /* Universal N-bit integer quantization (INT2-INT8)
+             * Uses absmax symmetric quantization with round-to-nearest */
             int nBits = rmdlFlagToBits(rmdlFlags);
-            int shift = 8 - nBits;
-            float scale = 1.0f;
+            int maxQ = (1 << (nBits - 1)) - 1;  /* e.g., 7 for int4, 127 for int8 */
+            int minQ = -(1 << (nBits - 1));      /* e.g., -8 for int4, -128 for int8 */
+            float scale = tensorAbsmax / (float)maxQ;
+            if (scale < 1e-12f) scale = 1.0f;
+            float invScale = 1.0f / scale;
             fwrite(&scale, sizeof(float), 1, fOut);
 
-            uint64_t written = 0;
-            while (written < elems) {
-                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
-                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) break;
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
+                }
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
 
-                size_t packedBytes = (nRead * (size_t)nBits + 7) / 8;
-                memset(writeChunk, 0, packedBytes + 4);
+                size_t packedBytes = ((size_t)chunkElems * (size_t)nBits + 7) / 8;
+                memset(writeBuf, 0, packedBytes + 4);
                 RudyBitWriter bw;
-                rmdlBitWriterInit(&bw, (uint8_t*)writeChunk);
-                for (size_t k = 0; k < nRead; k++) {
-                    int8_t v = (int8_t)readChunk[k];
-                    int q = (int)v >> shift;
+                rmdlBitWriterInit(&bw, (uint8_t*)writeBuf);
+                for (uint64_t k = 0; k < chunkElems; k++) {
+                    float scaled = fp32Buf[k] * invScale;
+                    int q = (int)roundf(scaled);
+                    if (q > maxQ) q = maxQ;
+                    if (q < minQ) q = minQ;
                     uint32_t code = rmdlQuantizeInt(q, nBits);
                     rmdlBitWriterWrite(&bw, code, nBits);
                 }
-                fwrite(writeChunk, 1, packedBytes, fOut);
-                written += (uint64_t)nRead;
+                fwrite(writeBuf, 1, packedBytes, fOut);
+                processedElems += chunkElems;
             }
         }
     }
 
-    if (readChunk) free(readChunk);
-    if (writeChunk) free(writeChunk);
-    if (fChunk) free(fChunk);
+    if (rawBuf) free(rawBuf);
+    if (fp32Buf) free(fp32Buf);
+    if (writeBuf) free(writeBuf);
 
     // Append trailer
     fwrite(RMDL_TRAILER, 1, 4, fOut);
