@@ -94,12 +94,15 @@ if [ -d "$ROOT_DIR/.agents" ]; then
     cp -r "$ROOT_DIR/.agents" "$SHARE_DIR/"
 fi
 
-if [ -d "$ROOT_DIR/examples" ]; then
+EXAMPLES_SRC="$ROOT_DIR/examples"
+if [ ! -d "$EXAMPLES_SRC" ]; then
+    EXAMPLES_SRC="$ROOT_DIR/rudy-examples"
+fi
+if [ -d "$EXAMPLES_SRC" ]; then
     mkdir -p "$SHARE_DIR"
-    echo "       examples: $SHARE_DIR/examples"
-    cp -r "$ROOT_DIR/examples" "$SHARE_DIR/"
+    rm -rf "$SHARE_DIR/examples"
     echo "       rudy-examples: $SHARE_DIR/rudy-examples"
-    cp -r "$ROOT_DIR/examples" "$SHARE_DIR/rudy-examples"
+    cp -r "$EXAMPLES_SRC" "$SHARE_DIR/rudy-examples"
 fi
 
 # --- Step 4: PATH check ---

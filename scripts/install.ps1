@@ -57,8 +57,19 @@ Write-Host "==> Installing rudy"
 Write-Host "       from: $Binary"
 Write-Host "         to: $TargetExe"
 Get-Process -Name rudy -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $TargetExe } | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 200
-Copy-Item -Path $Binary -Destination $TargetExe -Force
+$copied = $false
+for ($attempt = 1; $attempt -le 5; $attempt++) {
+    try {
+        Copy-Item -Path $Binary -Destination $TargetExe -Force
+        $copied = $true
+        break
+    } catch {
+        Start-Sleep -Milliseconds 400
+    }
+}
+if (-not $copied) {
+    Copy-Item -Path $Binary -Destination $TargetExe -Force
+}
 
 # Copy .agents skills tree if present
 $SkillsSrc = Join-Path $RootDir ".agents"
@@ -68,26 +79,35 @@ if (Test-Path -Path $SkillsSrc -PathType Container) {
     Copy-Item -Path $SkillsSrc -Destination $Target -Recurse -Force
 }
 
-# Copy examples tree if present
+# Copy rudy-examples tree if present (single canonical template folder)
 $ExamplesSrc = Join-Path $RootDir "examples"
+if (-not (Test-Path -Path $ExamplesSrc -PathType Container)) {
+    $ExamplesSrc = Join-Path $RootDir "rudy-examples"
+}
 if (Test-Path -Path $ExamplesSrc -PathType Container) {
-    $ExamplesDest = Join-Path $Target "examples"
-    Write-Host "       examples: $ExamplesDest"
-    Copy-Item -Path $ExamplesSrc -Destination $Target -Recurse -Force
+    $LegacyExamplesDest = Join-Path $Target "examples"
+    if (Test-Path -Path $LegacyExamplesDest -PathType Container) {
+        Remove-Item -Path $LegacyExamplesDest -Recurse -Force -ErrorAction SilentlyContinue
+    }
 
     $RudyExamplesDest = Join-Path $Target "rudy-examples"
+    if (Test-Path -Path $RudyExamplesDest -PathType Container) {
+        Remove-Item -Path $RudyExamplesDest -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    New-Item -ItemType Directory -Path $RudyExamplesDest -Force | Out-Null
     Write-Host "       rudy-examples: $RudyExamplesDest"
-    Copy-Item -Path $ExamplesSrc -Destination $RudyExamplesDest -Recurse -Force
+    Copy-Item -Path "$ExamplesSrc\*" -Destination $RudyExamplesDest -Recurse -Force -Exclude "node_modules"
 }
 
-# Copy third_party\python runtime tree if present
+# Copy third_party\python runtime tree if present and not already installed
 $PythonSrc = Join-Path $RootDir "third_party\python"
-if (Test-Path -Path $PythonSrc -PathType Container) {
+$PythonDest = Join-Path $Target "third_party\python"
+if ((Test-Path -Path $PythonSrc -PathType Container) -and (-not (Test-Path -Path $PythonDest -PathType Container))) {
     $PythonDestParent = Join-Path $Target "third_party"
     if (-not (Test-Path -Path $PythonDestParent -PathType Container)) {
         New-Item -ItemType Directory -Path $PythonDestParent -Force | Out-Null
     }
-    Write-Host "       python runtime: $PythonDestParent\python"
+    Write-Host "       python runtime: $PythonDest"
     Copy-Item -Path $PythonSrc -Destination $PythonDestParent -Recurse -Force
 }
 

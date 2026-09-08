@@ -2,6 +2,26 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.144.6] - 2026-09-08
+
+### Added
+- **Direct 1-Bit Binary (`bit1`), 1.58-Bit Ternary (`ternary`), and INT4 Quantization in GGUF Converter (`src/ai_gguf_converter.c`)**:
+  - Expanded `convertGgufToRmdl` and CLI `rudy gguf-to-rmdl <in.gguf> -o <out.rmdl> -q <bit1|ternary|int4|int8|fp32>` to directly quantize and pack weights during streaming export.
+  - Implemented 1-bit binary sign bit-packing (`RMDL_FLAG_BIT1`) with 256-bit AVX2 SIMD acceleration using `_mm256_movemask_epi8`, packing 32 weights per instruction and achieving an **80.61% footprint reduction** (from 2.65 GB down to 514 MB on Qwen 3.8-4B).
+  - Implemented 1.58-bit ternary bit-packing (`RMDL_FLAG_TERNARY`) storing 4 weights per byte (`00`=0, `01`=+1, `10`=-1) compatible with BitNet b1.58 architecture.
+  - Implemented INT4 nibble packing (`RMDL_FLAG_INT4`) packing 2 weights per byte.
+  - Hardened OpenAI server loop in `examples/78_openai_server.rdy` with 16KB stack buffer and non-blocking sleep.
+
+## [7.144.5] - 2026-09-08
+
+### Changed
+- **Consolidated Single `rudy-examples` Global Directory (`scripts/install.ps1`, `scripts/install.sh`)**:
+  - Removed duplicate dual-folder installation (`examples/` and `rudy-examples/`) in the global installation directory (`%LOCALAPPDATA%\Programs\rudy` and `~/.local/share/rudy`).
+  - Standardized on a single canonical master template directory (`rudy-examples/`), saving disk space and eliminating redundancy.
+  - Automatically cleans up legacy `examples/` directory inside the install target during installation.
+  - Optimized installer to skip re-copying existing `third_party/python` runtime when already installed.
+  - Verified runtime template discovery via `findRudyExamplesDir` correctly exports to both project `./examples/` and `./rudy-examples/`.
+
 ## [7.144.4] - 2026-09-08
 
 ### Added

@@ -585,6 +585,7 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     }
     const char* typeName = AS_CSTRING(typeVal);
     if (strcmp(typeName, "Linear") == 0) {
+        if (IS_NONE(args[0])) return NONE_VAL;
         if (!IS_TENSOR(args[0])) {
             runtimeError("Linear layer expects a Tensor input.");
             return NONE_VAL;
@@ -662,6 +663,7 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
         for (int i = 0; i < layers->items.count; i++) {
             Value layerVal = layers->items.values[i];
             if (IS_DICT(layerVal)) {
+                if (IS_NONE(cur)) break;
                 cur = nnForwardDict(AS_DICT(layerVal), 1, &cur);
                 vm.stackTop[-1] = cur;
             }

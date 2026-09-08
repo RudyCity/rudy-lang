@@ -260,7 +260,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t rmdlFlags = RMDL_FLAG_INT8;
     if (precision) {
         if (strcmp(precision, "fp32") == 0 || strcmp(precision, "float") == 0) rmdlFlags = RMDL_FLAG_FP32;
-        else if (strcmp(precision, "int4") == 0) rmdlFlags = RMDL_FLAG_INT4;
+        else if (strcmp(precision, "int4") == 0 || strcmp(precision, "qint4") == 0) rmdlFlags = RMDL_FLAG_INT4;
+        else if (strcmp(precision, "bit1") == 0 || strcmp(precision, "1bit") == 0 || strcmp(precision, "binary") == 0) rmdlFlags = RMDL_FLAG_BIT1;
+        else if (strcmp(precision, "ternary") == 0 || strcmp(precision, "bit1.58") == 0 || strcmp(precision, "1.58bit") == 0) rmdlFlags = RMDL_FLAG_TERNARY;
     }
 
     // Open destination RMDL file
@@ -312,6 +314,14 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         }
     } else if (rmdlFlags & RMDL_FLAG_FP32) {
         weightsLen = totalParams * sizeof(float);
+    } else if (rmdlFlags & RMDL_FLAG_BIT1) {
+        for (uint32_t t = 0; t < convertedTensors; t++) {
+            weightsLen += ((tensors[t].totalElements + 7) / 8) + sizeof(float);
+        }
+    } else if (rmdlFlags & RMDL_FLAG_TERNARY) {
+        for (uint32_t t = 0; t < convertedTensors; t++) {
+            weightsLen += ((tensors[t].totalElements + 3) / 4) + sizeof(float);
+        }
     } else {
         for (uint32_t t = 0; t < convertedTensors; t++) {
             weightsLen += ((tensors[t].totalElements + 1) / 2) + sizeof(float);
@@ -442,6 +452,92 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(fChunk, sizeof(float), nRead, fOut);
                 written += (uint64_t)nRead;
             }
+        } else if (rmdlFlags & RMDL_FLAG_BIT1) {
+            float scale = 1.0f;
+            fwrite(&scale, sizeof(float), 1, fOut);
+
+            uint64_t written = 0;
+            while (written < elems) {
+                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
+                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
+                if (nRead == 0) break;
+                size_t packedBytes = (nRead + 7) / 8;
+#if defined(RUDY_HAS_AVX2)
+                size_t k = 0;
+                for (; k + 32 <= nRead; k += 32) {
+                    __m256i chunk = _mm256_loadu_si256((const __m256i*)(readChunk + k));
+                    uint32_t mask = ~((uint32_t)_mm256_movemask_epi8(chunk));
+                    memcpy(writeChunk + (k / 8), &mask, sizeof(uint32_t));
+                }
+                for (size_t rem = k; rem < nRead; rem += 8) {
+                    uint8_t b = 0;
+                    for (int bit = 0; bit < 8 && rem + bit < nRead; bit++) {
+                        if ((int8_t)readChunk[rem + bit] >= 0) b |= (uint8_t)(1 << bit);
+                    }
+                    writeChunk[rem / 8] = (int8_t)b;
+                }
+#else
+                for (size_t k = 0; k < packedBytes; k++) {
+                    uint8_t b = 0;
+                    for (int bit = 0; bit < 8; bit++) {
+                        size_t idx = k * 8 + bit;
+                        if (idx < nRead && (int8_t)readChunk[idx] >= 0) {
+                            b |= (uint8_t)(1 << bit);
+                        }
+                    }
+                    writeChunk[k] = (int8_t)b;
+                }
+#endif
+                fwrite(writeChunk, 1, packedBytes, fOut);
+                written += (uint64_t)nRead;
+            }
+        } else if (rmdlFlags & RMDL_FLAG_TERNARY) {
+            float scale = 1.0f;
+            fwrite(&scale, sizeof(float), 1, fOut);
+
+            uint64_t written = 0;
+            while (written < elems) {
+                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
+                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
+                if (nRead == 0) break;
+                size_t packedBytes = (nRead + 3) / 4;
+                for (size_t k = 0; k < packedBytes; k++) {
+                    uint8_t b = 0;
+                    for (int p = 0; p < 4; p++) {
+                        size_t idx = k * 4 + p;
+                        if (idx < nRead) {
+                            int8_t v = (int8_t)readChunk[idx];
+                            uint8_t code = (v > 20) ? 1 : ((v < -20) ? 2 : 0);
+                            b |= (uint8_t)(code << (p * 2));
+                        }
+                    }
+                    writeChunk[k] = (int8_t)b;
+                }
+                fwrite(writeChunk, 1, packedBytes, fOut);
+                written += (uint64_t)nRead;
+            }
+        } else { // RMDL_FLAG_INT4
+            float scale = 1.0f;
+            fwrite(&scale, sizeof(float), 1, fOut);
+
+            uint64_t written = 0;
+            while (written < elems) {
+                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
+                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
+                if (nRead == 0) break;
+                size_t packedBytes = (nRead + 1) / 2;
+                for (size_t k = 0; k < packedBytes; k++) {
+                    int8_t v0 = (int8_t)readChunk[k * 2];
+                    int8_t v1 = (k * 2 + 1 < nRead) ? (int8_t)readChunk[k * 2 + 1] : 0;
+                    int q0 = v0 / 16;
+                    int q1 = v1 / 16;
+                    if (q0 > 7) q0 = 7; else if (q0 < -8) q0 = -8;
+                    if (q1 > 7) q1 = 7; else if (q1 < -8) q1 = -8;
+                    writeChunk[k] = (int8_t)(((q0 & 0x0F) << 4) | (q1 & 0x0F));
+                }
+                fwrite(writeChunk, 1, packedBytes, fOut);
+                written += (uint64_t)nRead;
+            }
         }
     }
 
@@ -528,7 +624,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("High-Performance GGUF to Native Rudy Binary Model (.rmdl) Converter.\n\n");
         printf("Options:\n");
         printf("  -o, --output FILE    Output .rmdl file path (required)\n");
-        printf("  -q, --quant TYPE     Quantization precision ('int8' [default], 'fp32', 'int4')\n");
+        printf("  -q, --quant TYPE     Quantization precision ('int8' [default], 'bit1', 'ternary', 'int4', 'fp32')\n");
         printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
         printf("  -v, --verbose        Show detailed tensor conversion progress\n");
         return 0;
