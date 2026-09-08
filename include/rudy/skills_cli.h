@@ -27,6 +27,7 @@ int handleSkillsCommand(int argc, const char* argv[]);
 /* Examples & Codebase Setup */
 const char* findRudyExamplesDir(void);
 int setExamplesToProject(const char* targetDir, bool forceDownload);
+int setExamplesToProjectEx(const char* targetDir, bool forceDownload, bool asRudyExamples);
 int downloadExamplesToProject(const char* targetDir);
 
 #endif // RUDY_SKILLS_CLI_H

@@ -98,6 +98,8 @@ if [ -d "$ROOT_DIR/examples" ]; then
     mkdir -p "$SHARE_DIR"
     echo "       examples: $SHARE_DIR/examples"
     cp -r "$ROOT_DIR/examples" "$SHARE_DIR/"
+    echo "       rudy-examples: $SHARE_DIR/rudy-examples"
+    cp -r "$ROOT_DIR/examples" "$SHARE_DIR/rudy-examples"
 fi
 
 # --- Step 4: PATH check ---

@@ -657,7 +657,8 @@ int main(int argc, const char* argv[]) {
         return cmdRun(argc, (char**)argv);
     }
 
-    if (argc >= 2 && (strcmp(argv[1], "skills") == 0 || strcmp(argv[1], "skill") == 0)) {
+    if (argc >= 2 && (strcmp(argv[1], "skills") == 0 || strcmp(argv[1], "skill") == 0 ||
+                      strcmp(argv[1], "examples") == 0 || strcmp(argv[1], "rudy-examples") == 0)) {
         int r = handleSkillsCommand(argc, argv);
         freeVM();
         return r;

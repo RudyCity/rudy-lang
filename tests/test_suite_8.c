@@ -846,11 +846,9 @@ void testAiSkillsCliSuite(void) {
     const char* sub1[] = { "rudy", "skills" };
     int subRes1 = handleSkillsCommand(2, sub1);
     printf("Subcommand 'rudy skills' exits 0: %s\n", subRes1 == 0 ? "True" : "False");
-
     const char* sub2[] = { "rudy", "skills", "syntax" };
     int subRes2 = handleSkillsCommand(3, sub2);
     printf("Subcommand 'rudy skills syntax' exits 0: %s\n", subRes2 == 0 ? "True" : "False");
-
     const char* sub3[] = { "rudy", "skills", "unknown_xyz" };
     int subRes3 = handleSkillsCommand(3, sub3);
     printf("Subcommand 'rudy skills unknown' exits 1: %s\n", subRes3 == 1 ? "True" : "False");
@@ -860,7 +858,6 @@ void testAiSkillsCliSuite(void) {
     int subResInstall = handleSkillsCommand(5, subInstall);
     printf("Subcommand 'rudy skills install syntax build/test_project' exits 0: %s\n", subResInstall == 0 ? "True" : "False");
     if (subResInstall != 0) exit(1);
-
     FILE* testSkillFile = fopen("build/test_project/.agents/skills/rudy-syntax-fundamentals/SKILL.md", "r");
     printf("Installed SKILL.md exists on disk: %s\n", testSkillFile != NULL ? "True" : "False");
     if (testSkillFile == NULL) exit(1);
@@ -875,6 +872,16 @@ void testAiSkillsCliSuite(void) {
     printf("Installed 01_hello.rdy exists: %s\n", testExFile != NULL ? "True" : "False");
     if (testExFile == NULL) exit(1);
     fclose(testExFile);
+
+    // 7. Test set rudy-examples to project directory
+    const char* subRe[] = { "rudy", "skills", "rudy-examples", "build/test_project" };
+    int subResRe = handleSkillsCommand(4, subRe);
+    printf("Subcommand 'rudy skills rudy-examples build/test_project' exits 0: %s\n", subResRe == 0 ? "True" : "False");
+    if (subResRe != 0) exit(1);
+    FILE* testReFile = fopen("build/test_project/rudy-examples/01_hello.rdy", "r");
+    printf("Installed rudy-examples/01_hello.rdy exists: %s\n", testReFile != NULL ? "True" : "False");
+    if (testReFile == NULL) exit(1);
+    fclose(testReFile);
 
     printf("Passed!\n\n");
 }

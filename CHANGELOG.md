@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.144.3] - 2026-09-08
+
+### Added
+- **`rudy-examples/*` Directory Naming & CLI Options (`src/skills_cli.c`, `src/main.c`, `include/rudy/skills_cli.h`, `scripts/install.ps1`, `scripts/install.sh`)**:
+  - Added support for `rudy-examples/*` folder naming across all skills and example setup commands.
+  - Added dedicated CLI subcommands: `rudy skills rudy-examples [path]` and top-level `rudy rudy-examples [path]`.
+  - Added `--rudy-examples` (alias `-re`) flag to `rudy skills install [path] --rudy-examples` and `rudy skills examples [path] --rudy-examples`.
+  - Implemented smart path resolution in `setExamplesToProjectEx` and `endsWithDirName`: paths ending with `examples` or `rudy-examples` are used directly without duplicate nested appending.
+  - Implemented multi-directory probing in `findRudyExamplesDir` via `probeDir`: checks both `examples` and `rudy-examples` across binary sibling paths, parent trees, shared app directories, and current working directories.
+  - Updated `scripts/install.ps1` and `scripts/install.sh` to copy verified examples to both `examples/` and `rudy-examples/`.
+  - Updated `AGENTS.md` generator to document both `examples/` and `rudy-examples/`.
+  - Maintained strict $\le 1,000$ LOC ceiling across all modified files (`src/skills_cli.c`: 949 LOC, `src/main.c`: 971 LOC, `tests/test_suite_8.c`: 997 LOC).
+
 ## [7.144.2] - 2026-09-08
 
 ### Added

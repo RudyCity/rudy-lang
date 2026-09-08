@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.144.2
+## 🚀 Key Features of Rudy v7.144.3
 
 ### 0. Neural Assembly (.rasm) Natural Language Text Generation & AOT Compilation (v7.144.0)
 Rudy v7.144.0 extends Ahead-Of-Time (AOT) Neural Assembly (`.rasm`) with end-to-end natural language generation:
@@ -1127,6 +1127,16 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe model bench model.rmdl --iterations 50                            # Benchmark generation throughput (tokens/sec & latency)
 .\build\Release\rudy.exe model compress model.rmdl -o model_int4.rmdl --quant int4         # Compress FP32 model to 4-bit INT4 (8.0x compression)
 .\build\Release\rudy.exe model compress model.rmdl -o model_bit1.rmdl --quant bit1         # Compress FP32 model to 1-bit binary (31.9x compression)
+```
+
+### 7.8. AI Agent Skills & Codebase Examples Setup (`rudy skills`, `rudy rudy-examples`)
+```powershell
+.\build\Release\rudy.exe skills                                             # List all 14 specialized AI skills
+.\build\Release\rudy.exe skill ai                                           # Inspect PyTorch parity & Neural Assembly docs
+.\build\Release\rudy.exe skills install                                     # Install skills (.agents/skills/) + AGENTS.md
+.\build\Release\rudy.exe skills install --rudy-examples                     # Install skills + set examples into rudy-examples/
+.\build\Release\rudy.exe skills rudy-examples [path]                        # Download or set verified examples into rudy-examples/
+.\build\Release\rudy.exe rudy-examples [path]                               # Top-level alias to set examples into rudy-examples/
 ```
 
 ### 8. Running Automated Unit Tests

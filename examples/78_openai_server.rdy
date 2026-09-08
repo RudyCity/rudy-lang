@@ -19,38 +19,49 @@ import time
 import sys
 import os
 
-MODEL_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
-if not os.exists(MODEL_PATH):
-    MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+if len(sys.argv) > 1:
+    MODEL_PATH = sys.argv[1]
+elif os.exists("a local models folder/Bonsai-27B-Q1_0.gguf"):
+    MODEL_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
 
-MODEL_ALIAS = "bonsai-27b"
-if not ("Bonsai" in MODEL_PATH):
+MODEL_ALIAS = "qwen3.8-4b"
+if "Bonsai" in MODEL_PATH:
+    MODEL_ALIAS = "bonsai-27b"
+elif "qwen" in MODEL_PATH.lower() or "Qwen" in MODEL_PATH:
     MODEL_ALIAS = "qwen3.8-4b"
+
 HOST = "127.0.0.1"
 PORT = 8000
+if len(sys.argv) > 2:
+    PORT = int(sys.argv[2])
+
 CTX_SIZE = 32768
 N_GPU_LAYERS = 99
+
+param_size = "4 Billion Dense" if ("qwen" in MODEL_PATH.lower() or "Qwen" in MODEL_PATH) else "27 Billion Dense"
+quant_type = "Q4_K_M" if ("Q4" in MODEL_PATH) else "1-bit (Q1_0)"
 
 print("==================================================================")
 print("   RudyLang -- Pure Base Rudy OpenAI Server                       ")
 print("==================================================================")
 print("Loading model:", MODEL_PATH)
 
-model = llama.load(MODEL_PATH, n_gpu_layers=N_GPU_LAYERS)
+model = llama.load(MODEL_PATH, N_GPU_LAYERS)
 ctx   = model.context(CTX_SIZE, 2048, 8, 0.7, 0.9, 40, 0.05, 1.1)
 info  = model.info()
 
 print(".............................................................................................")
 print("Model Information:")
 print("  - Path          :", info.get("path"))
-print("  - Parameter Size: 27 Billion Dense")
-print("  - Quantization  : 1-bit (Q1_0)")
+print("  - Parameter Size:", param_size)
+print("  - Quantization  :", quant_type)
 print("  - Vocab Size    :", info.get("vocab_size"))
-print("  - Context Max   :", info.get("context_length"), "(262K context)")
+print("  - Context Max   :", info.get("context_length"))
 print("  - Embedding Dim :", info.get("embedding_dim"))
-print("  - Layer Count   :", info.get("layer_count"), "(Semua 64 layer di GPU VRAM)")
+print("  - Layer Count   :", info.get("layer_count"))
 print("  - Head Count    :", info.get("head_count"))
-print("  - Backend Engine: llama.cpp native hardware C-ABI (CUDA 12.6)")
+print("  - Backend Engine:", info.get("backend"))
 print("==================================================================")
 print("Engine Status: READY")
 print("Listening on : http://" + HOST + ":" + str(PORT))
@@ -143,20 +154,20 @@ def handle_request(client, req_raw):
     if method == "GET" and path == "/health":
         res = {
             "status": "ok",
-            "engine": "llama.cpp native hardware C-ABI (CUDA 12.6)",
+            "engine": info.get("backend", "llama.cpp native hardware C-ABI (CUDA 12.6)"),
             "model": MODEL_ALIAS,
             "ready": True,
             "ctx_size": CTX_SIZE,
             "model_information": {
                 "path": info.get("path"),
-                "parameter_size": "27 Billion Dense",
-                "quantization": "1-bit (Q1_0)",
+                "parameter_size": param_size,
+                "quantization": quant_type,
                 "vocab_size": info.get("vocab_size"),
                 "context_max": info.get("context_length"),
                 "embedding_dim": info.get("embedding_dim"),
                 "layer_count": info.get("layer_count"),
                 "head_count": info.get("head_count"),
-                "backend": "llama.cpp native hardware C-ABI (CUDA 12.6)"
+                "backend": info.get("backend")
             }
         }
         send_json(client, 200, res)
@@ -294,7 +305,10 @@ def handle_request(client, req_raw):
     send_json(client, 404, {"error": {"message": "Endpoint not found: " + path, "type": "invalid_request_error"}})
 
 # Main TCP listen loop
+print("Binding TCP server on " + HOST + ":" + str(PORT) + "...")
 server = socket.create_server(HOST, PORT)
+print("TCP Server Socket FD:", server)
+print("Ready to accept connections.")
 
 while True:
     client = socket.accept(server)

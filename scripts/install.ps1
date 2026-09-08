@@ -74,6 +74,10 @@ if (Test-Path -Path $ExamplesSrc -PathType Container) {
     $ExamplesDest = Join-Path $Target "examples"
     Write-Host "       examples: $ExamplesDest"
     Copy-Item -Path $ExamplesSrc -Destination $Target -Recurse -Force
+
+    $RudyExamplesDest = Join-Path $Target "rudy-examples"
+    Write-Host "       rudy-examples: $RudyExamplesDest"
+    Copy-Item -Path $ExamplesSrc -Destination $RudyExamplesDest -Recurse -Force
 }
 
 # Copy third_party\python runtime tree if present
