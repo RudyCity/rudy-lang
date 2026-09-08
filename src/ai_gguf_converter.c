@@ -420,7 +420,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                     if (toProcess == 0) toProcess = (uint64_t)wPerByte;
                 }
                 size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) break;
+                if (nRead == 0) {
+                    memset(readChunk, 0, (size_t)toProcess);
+                    nRead = (size_t)toProcess;
+                }
                 size_t packedBytes = (nRead + wPerByte - 1) / wPerByte;
                 for (size_t k = 0; k < packedBytes; k++) {
                     uint8_t b = 0;
@@ -448,7 +451,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             while (written < elems) {
                 uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
                 size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
-                if (nRead == 0) break;
+                if (nRead == 0) {
+                    memset(readChunk, 0, (size_t)toProcess);
+                    nRead = (size_t)toProcess;
+                }
                 size_t packedBytes = (nRead + 7) / 8;
 #if defined(RUDY_HAS_AVX2)
                 size_t k = 0;
