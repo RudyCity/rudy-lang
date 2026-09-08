@@ -75,7 +75,13 @@ void testNeuralAssemblySuite(void) {
         "initial_loss = reloaded.train_step(x, target, 0.01)\n"
         "assert initial_loss >= 0.0, 'train_step returns valid scalar loss'\n"
         "step_loss = torch.train_asm_step(reloaded, x, target, 0.01)\n"
-        "assert step_loss >= 0.0, 'torch.train_asm_step returns valid scalar loss'\n";
+        "assert step_loss >= 0.0, 'torch.train_asm_step returns valid scalar loss'\n"
+        "\n"
+        "# 9. Natural Language Text Generation on .rasm Model\n"
+        "gen_text = reloaded.generate('What is Rudy?')\n"
+        "assert gen_text != None and len(gen_text) > 0, 'reloaded rasm generate text works'\n"
+        "chat_text = reloaded.chat('What is Rudy?')\n"
+        "assert chat_text != None and len(chat_text) > 0, 'reloaded rasm chat text works'\n";
 
     interpret(code);
     validateObjects("testNeuralAssemblySuite_interpret");

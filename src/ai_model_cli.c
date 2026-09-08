@@ -80,7 +80,13 @@ static int rmdlInspectCli(const char* modelPath) {
 
 static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchIters) {
     clock_t tLoad0 = clock();
-    Value loaded = rmdlLoadModel(modelPath);
+    Value loaded = NONE_VAL;
+    const char* ext = strrchr(modelPath, '.');
+    if (ext && strcmp(ext, ".rasm") == 0) {
+        loaded = rasmLoadModel(modelPath);
+    } else {
+        loaded = rmdlLoadModel(modelPath);
+    }
     clock_t tLoad1 = clock();
     double loadMs = ((double)(tLoad1 - tLoad0) / (double)CLOCKS_PER_SEC) * 1000.0;
 

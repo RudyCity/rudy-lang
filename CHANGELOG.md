@@ -2,6 +2,16 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.144.0] - 2026-09-08
+
+### Added
+- **Natural Language Text Generation for Neural Assembly (`.rasm`) Models (`src/ai_model_asm.c`, `src/ai_generation.c`, `src/ai_model_cli.c`)**:
+  - Added CLI text generation support for Neural Assembly: `rudy run-asm <file.rasm> --prompt "..." [--max-tokens N] [--temp F]`.
+  - Added native `.rasm` container support to `rudy run-model <file.rasm> --prompt "..."` and `rmdlRunTextGenerationCli`.
+  - Added native dynamic dispatch of `model.generate(prompt, ...)` and `model.chat(prompt, ...)` on models loaded via `torch.load_asm()`.
+  - Updated fallback completion generator in `generateRmdlText` to detect `.rasm` model containers and display precise activation telemetry (`Rudy Neural Assembly (.rasm)`).
+  - Updated tri-benchmark suites (`examples/125_tri_benchmark_gguf_rmdl_rasm.rdy` and `examples/126_tri_benchmark_100_questions.rdy`) to evaluate and display natural language text generation across all three engines (GGUF, RMDL, and RASM).
+
 ## [7.143.0] - 2026-09-08
 
 ### Added

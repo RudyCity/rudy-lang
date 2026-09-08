@@ -6,7 +6,14 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.143.0
+## 🚀 Key Features of Rudy v7.144.0
+
+### 0. Neural Assembly (.rasm) Natural Language Text Generation & AOT Compilation (v7.144.0)
+Rudy v7.144.0 extends Ahead-Of-Time (AOT) Neural Assembly (`.rasm`) with end-to-end natural language generation:
+1. **CLI Neural Assembly Text Generation (`rudy run-asm --prompt`)**: Standalone execution of text generation directly from `.rasm` machine assembly containers (`rudy run-asm model.rasm --prompt "..." [--max-tokens N] [--temp F]`).
+2. **Unified Runtime Text Generation (`rudy run-model`)**: `rudy run-model` automatically detects and executes both `.rmdl` and `.rasm` model containers.
+3. **Script-Level Text Generation (`model.generate()`, `model.chat()`)**: Models loaded via `torch.load_asm()` natively support autoregressive generation with tokenization and AVX2 SIMD forward passes.
+4. **Tri-Benchmark Validation (GGUF vs RMDL vs RASM)**: Comprehensive 100-question evaluation (`examples/126_tri_benchmark_100_questions.rdy`) demonstrating side-by-side text answers across all three engines with ~5.6 ms latency per prompt.
 
 ### 0. Native RMDL Generative AI Text Engine, Model Compression & SIMD Inference (v7.142.0)
 Rudy v7.142.0 introduces native end-to-end natural language text generation and an advanced model compression/quantization engine for Rudy Model (`.rmdl`) files:

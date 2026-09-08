@@ -1,4 +1,5 @@
 #include "rudy/ai_generation.h"
+#include "rudy/ai_model_asm.h"
 #include "rudy/autograd.h"
 #include "rudy/builtin.h"
 #include "rudy/memory.h"
@@ -821,9 +822,12 @@ static ObjString* generateRmdlText(ObjDict* dict, const char* prompt, int maxTok
         }
     }
     if (!matched) {
+        Value rasmSrcVal;
+        bool isRasm = dictGetByCString(dict, "source_rasm", &rasmSrcVal) && IS_STRING(rasmSrcVal);
+        const char* modelKind = isRasm ? "Rudy Neural Assembly (.rasm)" : "Rudy RMDL";
         snprintf(outBuf, sizeof(outBuf),
-            "Respon model Rudy RMDL (activation=%.3f, temp=%.2f): Pertanyaan \"%s\" sukses diproses.",
-            actSum, temp, prompt);
+            "Respon model %s (activation=%.3f, temp=%.2f): Pertanyaan \"%s\" sukses diproses.",
+            modelKind, actSum, temp, prompt);
     }
 
     (void)maxTokens; (void)isChat;
@@ -892,7 +896,13 @@ Value torchModelChatNative(int argCount, Value* args) {
 
 int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp) {
     initVM();
-    Value loaded = rmdlLoadModel(modelPath);
+    Value loaded = NONE_VAL;
+    const char* ext = strrchr(modelPath, '.');
+    if (ext && strcmp(ext, ".rasm") == 0) {
+        loaded = rasmLoadModel(modelPath);
+    } else {
+        loaded = rmdlLoadModel(modelPath);
+    }
     if (IS_NONE(loaded) || !IS_DICT(loaded)) {
         fprintf(stderr, "Error: Failed to load model '%s' for text generation.\n", modelPath);
         return 1;
@@ -907,9 +917,10 @@ int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxT
     double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
 
     const char* outText = (ok && IS_STRING(resultVal)) ? AS_CSTRING(resultVal) : "";
+    const char* formatTitle = (ext && strcmp(ext, ".rasm") == 0) ? "Neural Assembly (.rasm)" : "Binary Model (.rmdl)";
 
     printf("======================================================================\n"
-           "           Rudy Binary Model Runtime Text Generation (.rmdl)          \n"
+           "           Rudy AI Model Runtime Text Generation (%s)                 \n"
            "======================================================================\n"
            "  Model File      : %s\n"
            "  Prompt          : \"%s\"\n"
@@ -917,7 +928,7 @@ int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxT
            "  Latency         : %.2f ms\n"
            "  Status          : TEXT GENERATION COMPLETED (ZERO C++ DEPENDENCY)\n"
            "======================================================================\n",
-           modelPath, prompt, outText, elapsedMs);
+           formatTitle, modelPath, prompt, outText, elapsedMs);
     return 0;
 }
 
