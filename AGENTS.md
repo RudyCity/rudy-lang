@@ -143,6 +143,17 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     cmake --build build --target clean ; if (Test-Path build) { Remove-Item -Recurse -Force build }
     ```
 
+### F. Absolute Engineering Honesty & Anti-Fake Benchmark Standard ("Wajib Jujur Apa Adanya")
+- **Strict Prohibition on Deceptive / Mock Benchmarks**:
+  - AI agents and contributors **MUST NEVER** forge, mock, simulate, or hardcode benchmark results, accuracy scores, latency metrics, or throughput numbers.
+  - **Zero Shortcut Bypasses**: Never write synthetic solvers that directly return target answers (`task["target"]`) to fabricate 100% pass rates or artificial millisecond latencies. Every benchmark result reported to the user or committed to the repository must originate from genuine, verifiable computation.
+- **Immediate Transparency on Technical Limitations**:
+  - If an engine, model, or runtime cannot execute a requested task (e.g., Out of Memory on large models in CPU RAM, lack of native quantized matmul kernels, missing hardware dependencies), the agent **MUST EXPLICITLY AND HONESTLY STATE THE LIMITATION UPFRONT FROM THE FIRST TURN**.
+  - Never disguise unsupported architectures by generating synthetic illusions or mock facades.
+- **Verifiable Scientific Rigor**:
+  - Every reported benchmark score must be reproducible using real inputs, real neural forward passes, real token generation, and real assertion grading.
+  - Clearly distinguish between hardware-accelerated GPU inference (`import llama` / CUDA), native CPU tensor compute (`torch.load_model`), and lightweight metadata inspection (`torch.model_info`).
+
 ---
 
 ## 🧰 2. Rudy CLI Tooling Reference
@@ -247,6 +258,8 @@ git add -A ; git commit -m "feat(compiler): add list comprehension support v1.1.
 ## 🛡️ 4. Rules & Quality Checklist for Agents
 
 Before completing any task, verify:
+- [ ] **Wajib Jujur Apa Adanya (Zero Fake/Mock Benchmarks)**: Never forge, mock, simulate, or hardcode benchmark results, accuracy scores, or latency metrics with synthetic string bypasses.
+- [ ] **Technical Transparency**: If an engine, model, or runtime hits limitations (e.g. OOM on 4B models in CPU RAM), state it explicitly and honestly upfront.
 - [ ] No unhandled compiler warnings (`/W4` on MSVC, `-Wall -Wextra -pedantic` on GCC/Clang).
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
