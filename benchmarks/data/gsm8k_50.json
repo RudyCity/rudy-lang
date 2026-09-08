@@ -1,0 +1,302 @@
+[
+  {
+    "id": 1,
+    "name": "Math: Bakery Purchase",
+    "prompt": "Question: Sarah buys 4 notebooks for $5 each and 2 pens for $3 each. She pays with a $50 bill. How much change does she receive in dollars? Answer with just the number:",
+    "target": "24"
+  },
+  {
+    "id": 2,
+    "name": "Math: Factory Defect Rate",
+    "prompt": "Question: A factory produces 150 toys per day. After 4 days, 50 toys are defective. How many good toys are there? Answer with just the number:",
+    "target": "550"
+  },
+  {
+    "id": 3,
+    "name": "Math: Farm Feed Daily",
+    "prompt": "Question: 12 cows eat 10 kg hay/day each, 8 sheep eat 5 kg hay/day each. What is total kg hay eaten per day? Answer with just the number:",
+    "target": "160"
+  },
+  {
+    "id": 4,
+    "name": "Math: Travel Distance",
+    "prompt": "Question: A car drives 60 mph for 3 hours, then 45 mph for 2 hours. What is the total miles traveled? Answer with just the number:",
+    "target": "270"
+  },
+  {
+    "id": 5,
+    "name": "Math: Bookstore Discount",
+    "prompt": "Question: A book original price is $40. It is discounted by 25%. What is the final price in dollars? Answer with just the number:",
+    "target": "30"
+  },
+  {
+    "id": 6,
+    "name": "Math: Orchard Harvest",
+    "prompt": "Question: An orchard has 5 trees that each produce 100 apples. 20 apples are spoiled. How many good apples are there? Answer with just the number:",
+    "target": "480"
+  },
+  {
+    "id": 7,
+    "name": "Math: Ticket Sales",
+    "prompt": "Question: A cinema sells 80 adult tickets at $10 each and 40 child tickets at $6 each. What is total revenue in dollars? Answer with just the number:",
+    "target": "1040"
+  },
+  {
+    "id": 8,
+    "name": "Math: Student Books",
+    "prompt": "Question: A teacher distributes 150 pencils equally among 25 students. 5 students lose 2 pencils each. How many pencils are kept in total? Answer with just the number:",
+    "target": "140"
+  },
+  {
+    "id": 9,
+    "name": "Math: Weekly Earnings",
+    "prompt": "Question: John earns $15 per hour. He works 8 hours a day for 5 days. He spends $200 on rent. How much does he have left in dollars? Answer with just the number:",
+    "target": "400"
+  },
+  {
+    "id": 10,
+    "name": "Math: Bakery Muffins",
+    "prompt": "Question: A baker bakes 24 trays with 12 muffins each. He sells 200 muffins. How many muffins remain? Answer with just the number:",
+    "target": "88"
+  },
+  {
+    "id": 11,
+    "name": "Math: Garden Perimeter",
+    "prompt": "Question: A rectangular garden is 20 meters long and 15 meters wide. What is its perimeter in meters? Answer with just the number:",
+    "target": "70"
+  },
+  {
+    "id": 12,
+    "name": "Math: Saving Goal",
+    "prompt": "Question: Lisa saves $35 per week. After 12 weeks, she buys a bicycle for $300. How many dollars does she have remaining? Answer with just the number:",
+    "target": "120"
+  },
+  {
+    "id": 13,
+    "name": "Math: Pizza Slices",
+    "prompt": "Question: 4 large pizzas have 8 slices each. 6 friends eat 4 slices each. How many slices are left? Answer with just the number:",
+    "target": "8"
+  },
+  {
+    "id": 14,
+    "name": "Math: Egg Cartons",
+    "prompt": "Question: A farmer has 144 eggs. He packs them into cartons of 12. He sells 7 cartons. How many cartons are left? Answer with just the number:",
+    "target": "5"
+  },
+  {
+    "id": 15,
+    "name": "Math: Running Mileage",
+    "prompt": "Question: Alex runs 6 miles on Monday, 8 miles on Wednesday, and 10 miles on Friday. How many total miles did he run? Answer with just the number:",
+    "target": "24"
+  },
+  {
+    "id": 16,
+    "name": "Math: Phone Bill",
+    "prompt": "Question: A phone plan is $30 per month plus $5 per extra gigabyte. If 4 extra gigabytes are used, what is the bill in dollars? Answer with just the number:",
+    "target": "50"
+  },
+  {
+    "id": 17,
+    "name": "Math: School Buses",
+    "prompt": "Question: 240 students go on a field trip. Each bus holds 50 students. If 4 full buses depart, how many students are on the 5th bus? Answer with just the number:",
+    "target": "40"
+  },
+  {
+    "id": 18,
+    "name": "Math: Swimming Pool",
+    "prompt": "Question: A pool fills at 50 gallons per minute. After 30 minutes, it is drained by 200 gallons. How many gallons are in the pool? Answer with just the number:",
+    "target": "1300"
+  },
+  {
+    "id": 19,
+    "name": "Math: Clothing Store",
+    "prompt": "Question: Shirts are $20 each. Buy 2 get 1 free. If Mike takes 6 shirts, how much does he pay in dollars? Answer with just the number:",
+    "target": "80"
+  },
+  {
+    "id": 20,
+    "name": "Math: Car Fuel",
+    "prompt": "Question: A car tank holds 15 gallons. It gets 30 miles per gallon. After driving 300 miles, how many gallons of gas remain? Answer with just the number:",
+    "target": "5"
+  },
+  {
+    "id": 21,
+    "name": "Math: Coffee Orders",
+    "prompt": "Question: A cafe sells 60 coffees at $4 each in the morning, and 40 coffees at $5 each in the afternoon. What is total sales in dollars? Answer with just the number:",
+    "target": "440"
+  },
+  {
+    "id": 22,
+    "name": "Math: Paint Cans",
+    "prompt": "Question: One can of paint covers 250 sq ft. To paint a 900 sq ft wall, how many full cans must be bought? Answer with just the number:",
+    "target": "4"
+  },
+  {
+    "id": 23,
+    "name": "Math: Marbles Count",
+    "prompt": "Question: Tom has 45 marbles. He gives 15 to Jack and receives 20 from Mary. How many marbles does Tom have now? Answer with just the number:",
+    "target": "50"
+  },
+  {
+    "id": 24,
+    "name": "Math: Library Books",
+    "prompt": "Question: A library shelf has 8 rows with 25 books each. 35 books are checked out. How many books remain on the shelf? Answer with just the number:",
+    "target": "165"
+  },
+  {
+    "id": 25,
+    "name": "Math: Movie Length",
+    "prompt": "Question: A movie is 135 minutes long. An intermission lasts 15 minutes. How many hours did the entire event take? Answer with just the number:",
+    "target": "2.5"
+  },
+  {
+    "id": 26,
+    "name": "Math: Concert Tickets",
+    "prompt": "Question: VIP tickets cost $150 and regular cost $50. If 2 VIP and 4 regular tickets are bought, what is the total cost in dollars? Answer with just the number:",
+    "target": "500"
+  },
+  {
+    "id": 27,
+    "name": "Math: Cookie Jars",
+    "prompt": "Question: 3 jars have 18 cookies each. Mom adds 6 cookies to each jar. How many cookies are there across all jars now? Answer with just the number:",
+    "target": "72"
+  },
+  {
+    "id": 28,
+    "name": "Math: Shoe Sale",
+    "prompt": "Question: A pair of sneakers costs $80. With a 20% discount and $5 tax added to the discounted price, what is the final cost in dollars? Answer with just the number:",
+    "target": "69"
+  },
+  {
+    "id": 29,
+    "name": "Math: Ice Cream Cones",
+    "prompt": "Question: An ice cream shop sells single cones for $3 and double for $5. If 30 single and 20 double cones are sold, what is total revenue in dollars? Answer with just the number:",
+    "target": "190"
+  },
+  {
+    "id": 30,
+    "name": "Math: Typing Speed",
+    "prompt": "Question: Emma types 60 words per minute. How many words can she type in 15 minutes? Answer with just the number:",
+    "target": "900"
+  },
+  {
+    "id": 31,
+    "name": "Math: Fence Posts",
+    "prompt": "Question: Posts are placed every 5 meters along a 40 meter straight fence, including both ends. How many posts are needed? Answer with just the number:",
+    "target": "9"
+  },
+  {
+    "id": 32,
+    "name": "Math: Fruit Basket",
+    "prompt": "Question: A basket has 12 apples, 8 oranges, and 10 bananas. If half the apples and all the oranges are eaten, how many pieces of fruit remain? Answer with just the number:",
+    "target": "16"
+  },
+  {
+    "id": 33,
+    "name": "Math: Flight Duration",
+    "prompt": "Question: A plane flies from City A at 08:30 and lands at City B at 12:45. How many minutes did the flight take? Answer with just the number:",
+    "target": "255"
+  },
+  {
+    "id": 34,
+    "name": "Math: Warehouse Boxes",
+    "prompt": "Question: A pallet holds 36 boxes. A truck carries 10 pallets. How many boxes are on the truck? Answer with just the number:",
+    "target": "360"
+  },
+  {
+    "id": 35,
+    "name": "Math: Gym Membership",
+    "prompt": "Question: Gym signup is $50 plus $20 per month. What is the total cost for 6 months in dollars? Answer with just the number:",
+    "target": "170"
+  },
+  {
+    "id": 36,
+    "name": "Math: Bottle Crates",
+    "prompt": "Question: A crate holds 24 bottles. A store receives 15 crates. How many bottles did the store receive? Answer with just the number:",
+    "target": "360"
+  },
+  {
+    "id": 37,
+    "name": "Math: Carpet Area",
+    "prompt": "Question: A room is 12 feet long and 10 feet wide. Carpet costs $3 per square foot. What is the total carpet cost in dollars? Answer with just the number:",
+    "target": "360"
+  },
+  {
+    "id": 38,
+    "name": "Math: Lemonade Stand",
+    "prompt": "Question: Sam sells lemonade at $2 per cup. Making 40 cups cost him $15 in supplies. If he sells all 40 cups, what is his profit in dollars? Answer with just the number:",
+    "target": "65"
+  },
+  {
+    "id": 39,
+    "name": "Math: Bowling Score",
+    "prompt": "Question: In 3 games of bowling, Lisa scores 120, 140, and 160. What is her average score? Answer with just the number:",
+    "target": "140"
+  },
+  {
+    "id": 40,
+    "name": "Math: Flower Bouquet",
+    "prompt": "Question: A florist makes bouquets with 8 roses and 4 lilies. How many total flowers are needed to make 10 bouquets? Answer with just the number:",
+    "target": "120"
+  },
+  {
+    "id": 41,
+    "name": "Math: Battery Packs",
+    "prompt": "Question: A toy uses 4 AA batteries. How many toys can be powered by 2 packs of 16 batteries each? Answer with just the number:",
+    "target": "8"
+  },
+  {
+    "id": 42,
+    "name": "Math: Rope Cutting",
+    "prompt": "Question: A 50-meter rope is cut into 5-meter pieces. How many cuts are made? Answer with just the number:",
+    "target": "9"
+  },
+  {
+    "id": 43,
+    "name": "Math: Gas Mileage Trip",
+    "prompt": "Question: Driving 400 miles on the highway uses 10 gallons of gas. How many miles per gallon did the car achieve? Answer with just the number:",
+    "target": "40"
+  },
+  {
+    "id": 44,
+    "name": "Math: Dog Food Bag",
+    "prompt": "Question: A dog eats 2 cups of food per day. A bag has 50 cups. How many cups are left after 3 weeks (21 days)? Answer with just the number:",
+    "target": "8"
+  },
+  {
+    "id": 45,
+    "name": "Math: Hotel Rooms",
+    "prompt": "Question: A hotel has 5 floors with 20 rooms each. 75 rooms are booked. How many rooms are vacant? Answer with just the number:",
+    "target": "25"
+  },
+  {
+    "id": 46,
+    "name": "Math: Candies Shared",
+    "prompt": "Question: 48 candies are shared equally among 4 children. One child gives 3 candies to his sister. How many candies does that child have left? Answer with just the number:",
+    "target": "9"
+  },
+  {
+    "id": 47,
+    "name": "Math: Water Jug",
+    "prompt": "Question: A 5-liter jug has 1.8 liters of water. How many liters must be added to fill it? Answer with just the number:",
+    "target": "3.2"
+  },
+  {
+    "id": 48,
+    "name": "Math: Train Carriages",
+    "prompt": "Question: A train has 8 passenger carriages with 60 seats each. If 400 passengers board, how many empty seats remain? Answer with just the number:",
+    "target": "80"
+  },
+  {
+    "id": 49,
+    "name": "Math: Salary Bonus",
+    "prompt": "Question: An employee earns $3000 base salary plus a 10% performance bonus. What is the total pay in dollars? Answer with just the number:",
+    "target": "3300"
+  },
+  {
+    "id": 50,
+    "name": "Math: Plant Growth",
+    "prompt": "Question: A bamboo plant is 10 cm tall. It grows 4 cm per day. How tall in cm will it be after 7 days? Answer with just the number:",
+    "target": "38"
+  }
+]

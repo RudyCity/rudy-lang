@@ -1,0 +1,302 @@
+[
+  {
+    "id": 1,
+    "name": "Science: States of Matter",
+    "prompt": "Question: Which state of matter has a definite volume but takes the shape of its container? (A) Solid (B) Liquid (C) Gas (D) Plasma. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 2,
+    "name": "Science: Atmosphere Gases",
+    "prompt": "Question: What is the most abundant gas in Earth's atmosphere? (A) Oxygen (B) CO2 (C) Nitrogen (D) Hydrogen. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 3,
+    "name": "Science: Gravitational Energy",
+    "prompt": "Question: What energy is stored in an apple hanging from a tree? (A) Kinetic (B) Gravitational potential (C) Thermal. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 4,
+    "name": "Science: Photosynthesis Gas",
+    "prompt": "Question: What gas is released as a byproduct of plant photosynthesis? (A) Nitrogen (B) Oxygen (C) Helium. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 5,
+    "name": "Science: Light and Thunder",
+    "prompt": "Question: Why is lightning seen before thunder is heard? (A) Sound is faster (B) Light is faster (C) Thunder starts later. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 6,
+    "name": "Science: Boiling Point",
+    "prompt": "Question: What is the boiling point of pure water at sea level in Celsius? (A) 0 (B) 50 (C) 100 (D) 212. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 7,
+    "name": "Science: Earth Orbit",
+    "prompt": "Question: How long does Earth take to complete one full revolution around the Sun? (A) 24 hours (B) 28 days (C) 365 days (D) 10 years. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 8,
+    "name": "Science: Magnet Poles",
+    "prompt": "Question: What happens when two North poles of bar magnets are brought close together? (A) Attract (B) Repel (C) Stick together (D) Explode. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 9,
+    "name": "Science: Human Body Temp",
+    "prompt": "Question: Normal human body temperature is approximately: (A) 25 C (B) 37 C (C) 50 C (D) 100 C. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 10,
+    "name": "Science: Solar Eclipse",
+    "prompt": "Question: What celestial body moves between the Sun and Earth during a solar eclipse? (A) Moon (B) Mars (C) Venus (D) Jupiter. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 11,
+    "name": "Science: Primary Light Colors",
+    "prompt": "Question: In the additive light model, what are the primary colors? (A) Red Green Blue (B) Red Yellow Blue (C) Cyan Magenta Yellow. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 12,
+    "name": "Science: Hardest Mineral",
+    "prompt": "Question: According to Mohs hardness scale, what is the hardest natural mineral? (A) Quartz (B) Diamond (C) Topaz (D) Corundum. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 13,
+    "name": "Science: Condensation",
+    "prompt": "Question: The change of water vapor into liquid water droplets is called: (A) Evaporation (B) Condensation (C) Sublimation (D) Freezing. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 14,
+    "name": "Science: Mammal Trait",
+    "prompt": "Question: Which characteristic is unique to mammals? (A) Laying eggs (B) Having scales (C) Producing milk for young (D) Cold-blooded. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 15,
+    "name": "Science: Tectonic Plates",
+    "prompt": "Question: Earthquakes are primarily caused by the sudden movement of: (A) Ocean currents (B) Tectonic plates (C) Cloud formations (D) Wind gusts. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 16,
+    "name": "Science: Herbivore Diet",
+    "prompt": "Question: An animal that eats exclusively plants is classified as a: (A) Carnivore (B) Herbivore (C) Omnivore (D) Detritivore. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 17,
+    "name": "Science: Friction Effect",
+    "prompt": "Question: When two rough surfaces rub against each other, mechanical energy is converted into: (A) Light (B) Heat (C) Nuclear (D) Chemical. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 18,
+    "name": "Science: Fossil Fuel",
+    "prompt": "Question: Which of the following is a non-renewable fossil fuel? (A) Solar (B) Coal (C) Wind (D) Biomass. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 19,
+    "name": "Science: Bone Mineral",
+    "prompt": "Question: Which mineral is essential for building strong human bones and teeth? (A) Iron (B) Calcium (C) Sodium (D) Potassium. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 20,
+    "name": "Science: Sound Vacuum",
+    "prompt": "Question: Can sound travel through an empty vacuum in space? (A) Yes (B) No (C) Only at high frequency. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 21,
+    "name": "Science: Tides Cause",
+    "prompt": "Question: Ocean tides on Earth are caused primarily by the gravitational pull of the: (A) Moon (B) Mars (C) Venus (D) Saturn. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 22,
+    "name": "Science: Reflection",
+    "prompt": "Question: When a light ray bounces off a flat mirror, it undergoes: (A) Refraction (B) Reflection (C) Diffraction (D) Dispersion. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 23,
+    "name": "Science: Renewable Energy",
+    "prompt": "Question: Which of the following is a renewable energy resource? (A) Petroleum (B) Natural Gas (C) Solar power (D) Uranium. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 24,
+    "name": "Science: Heart Chamber",
+    "prompt": "Question: How many chambers does a normal human heart have? (A) 2 (B) 3 (C) 4 (D) 6. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 25,
+    "name": "Science: Electric Conductor",
+    "prompt": "Question: Which material is an excellent electrical conductor? (A) Rubber (B) Glass (C) Copper (D) Plastic. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 26,
+    "name": "Science: Rainbow Formation",
+    "prompt": "Question: Rainbows are formed when sunlight is dispersed by: (A) Dust (B) Raindrops (C) Cloud shadows (D) Ozone. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 27,
+    "name": "Science: Ozone Layer",
+    "prompt": "Question: The ozone layer in the stratosphere shields life on Earth from harmful: (A) UV rays (B) Infrared rays (C) Radio waves (D) Microwaves. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 28,
+    "name": "Science: Gravity on Moon",
+    "prompt": "Question: Compared to Earth, surface gravity on the Moon is: (A) Stronger (B) Weaker (C) The same (D) Zero. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 29,
+    "name": "Science: Rusting Metal",
+    "prompt": "Question: Rusting of iron requires iron, water, and: (A) Nitrogen (B) Oxygen (C) Carbon (D) Argon. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 30,
+    "name": "Science: Evaporation Rate",
+    "prompt": "Question: Water evaporates faster when temperature is: (A) Lower (B) Higher (C) At freezing point. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 31,
+    "name": "Science: Vertebrates",
+    "prompt": "Question: What anatomical feature distinguishes vertebrates from invertebrates? (A) Wings (B) Backbone (C) Legs (D) Antennas. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 32,
+    "name": "Science: Blood Filtration",
+    "prompt": "Question: Which human organ filters waste products from blood to form urine? (A) Liver (B) Kidney (C) Spleen (D) Pancreas. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 33,
+    "name": "Science: Planet Closest Sun",
+    "prompt": "Question: Which planet is closest to the Sun? (A) Venus (B) Mercury (C) Earth (D) Mars. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 34,
+    "name": "Science: Plant Respiration",
+    "prompt": "Question: During cellular respiration, plants take in oxygen and release: (A) Nitrogen (B) Carbon dioxide (C) Methane (D) Ozone. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 35,
+    "name": "Science: Density Buoyancy",
+    "prompt": "Question: An object floats in water if its density is: (A) Greater than water (B) Less than water (C) Infinite. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 36,
+    "name": "Science: Water Freezing",
+    "prompt": "Question: What is the freezing point of water in Celsius at standard pressure? (A) -10 (B) 0 (C) 32 (D) 100. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 37,
+    "name": "Science: Battery Chemistry",
+    "prompt": "Question: An electrochemical battery converts chemical energy into: (A) Nuclear energy (B) Electrical energy (C) Gravitational energy. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 38,
+    "name": "Science: Greenhouse Gas",
+    "prompt": "Question: Which gas is a major contributor to Earth's greenhouse effect? (A) Argon (B) Carbon dioxide (C) Helium (D) Neon. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 39,
+    "name": "Science: Solar System Center",
+    "prompt": "Question: In the heliocentric model, what body is at the center of the solar system? (A) Earth (B) Sun (C) Moon (D) Jupiter. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 40,
+    "name": "Science: Simple Machine Lever",
+    "prompt": "Question: A seesaw is an example of which simple machine? (A) Pulley (B) Lever (C) Wheel and axle (D) Inclined plane. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 41,
+    "name": "Science: Eye Pupil",
+    "prompt": "Question: In bright sunlight, what happens to the human pupil? (A) Dilates (B) Constricts (C) Disappears (D) Turns red. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 42,
+    "name": "Science: Seed Germination",
+    "prompt": "Question: What is essential for most plant seeds to germinate? (A) Darkness and ice (B) Water and warmth (C) Fertilizer only. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 43,
+    "name": "Science: Acid Taste",
+    "prompt": "Question: Acidic substances like lemon juice typically taste: (A) Bitter (B) Sour (C) Sweet (D) Salty. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 44,
+    "name": "Science: Sedimentary Rock",
+    "prompt": "Question: Sandstone and limestone are examples of which rock type? (A) Igneous (B) Sedimentary (C) Metamorphic (D) Volcanic. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 45,
+    "name": "Science: Thermometer Fluid",
+    "prompt": "Question: Liquid traditionally used in analog medical thermometers is: (A) Water (B) Mercury (C) Vegetable oil (D) Liquid nitrogen. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 46,
+    "name": "Science: Compass Needle",
+    "prompt": "Question: A magnetic compass needle aligns with Earth's: (A) Equator (B) Magnetic field (C) Wind currents (D) Ocean waves. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 47,
+    "name": "Science: Bird Skeleton",
+    "prompt": "Question: Bird bones are adapted for flight by being: (A) Solid iron (B) Hollow and lightweight (C) Flexible like rubber. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 48,
+    "name": "Science: Static Electricity",
+    "prompt": "Question: Rubbing a balloon on wool causes an accumulation of: (A) Magnetic charge (B) Static electric charge (C) Gravitational force. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 49,
+    "name": "Science: Insulator Example",
+    "prompt": "Question: Which of the following is a good thermal and electrical insulator? (A) Silver (B) Copper (C) Rubber (D) Aluminum. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 50,
+    "name": "Science: Day Night Cycle",
+    "prompt": "Question: The cycle of day and night on Earth is caused by Earth's: (A) Revolution around Sun (B) Rotation on axis (C) Tilt angle change. Answer with just the letter:",
+    "target": "B"
+  }
+]

@@ -1,0 +1,352 @@
+[
+  {
+    "id": 1,
+    "name": "Coding: Palindrome",
+    "prompt": "Write a short Python function `def is_palindrome(s):` that checks if string s is a palindrome. Output only the python code block:",
+    "check": "::-1",
+    "target": "def is_palindrome(s): return s == s[::-1]"
+  },
+  {
+    "id": 2,
+    "name": "Coding: Fibonacci",
+    "prompt": "Write a short Python function `def fib(n):` that returns the n-th Fibonacci number. Output only the python code block:",
+    "check": "fib",
+    "target": "def fib(n): ..."
+  },
+  {
+    "id": 3,
+    "name": "Coding: Prime Check",
+    "prompt": "Write a short Python function `def is_prime(n):` that returns True if integer n is prime. Output only the python code block:",
+    "check": "is_prime",
+    "target": "def is_prime(n): ..."
+  },
+  {
+    "id": 4,
+    "name": "Coding: Word Reverser",
+    "prompt": "Write a short Python function `def reverse_words(s):` that reverses words in string s. Output only the python code block:",
+    "check": "split",
+    "target": "def reverse_words(s): ..."
+  },
+  {
+    "id": 5,
+    "name": "Coding: Max Element",
+    "prompt": "Write a short Python function `def get_max(arr):` that returns maximum element in arr. Output only the python code block:",
+    "check": "max",
+    "target": "def get_max(arr): return max(arr)"
+  },
+  {
+    "id": 6,
+    "name": "Coding: Min Element",
+    "prompt": "Write a short Python function `def get_min(arr):` that returns minimum element in arr. Output only the python code block:",
+    "check": "min",
+    "target": "def get_min(arr): return min(arr)"
+  },
+  {
+    "id": 7,
+    "name": "Coding: Factorial",
+    "prompt": "Write a short Python function `def factorial(n):` that computes n factorial. Output only the python code block:",
+    "check": "factorial",
+    "target": "def factorial(n): ..."
+  },
+  {
+    "id": 8,
+    "name": "Coding: Sum List",
+    "prompt": "Write a short Python function `def sum_list(nums):` that returns the sum of nums. Output only the python code block:",
+    "check": "sum",
+    "target": "def sum_list(nums): return sum(nums)"
+  },
+  {
+    "id": 9,
+    "name": "Coding: Filter Even",
+    "prompt": "Write a short Python function `def filter_even(nums):` returning only even integers from nums. Output only the python code block:",
+    "check": "% 2",
+    "target": "def filter_even(nums): return [x for x in nums if x % 2 == 0]"
+  },
+  {
+    "id": 10,
+    "name": "Coding: Filter Odd",
+    "prompt": "Write a short Python function `def filter_odd(nums):` returning only odd integers from nums. Output only the python code block:",
+    "check": "% 2",
+    "target": "def filter_odd(nums): return [x for x in nums if x % 2 != 0]"
+  },
+  {
+    "id": 11,
+    "name": "Coding: Count Vowels",
+    "prompt": "Write a short Python function `def count_vowels(s):` that returns count of vowels in string s. Output only the python code block:",
+    "check": "aeiou",
+    "target": "def count_vowels(s): ..."
+  },
+  {
+    "id": 12,
+    "name": "Coding: Square Numbers",
+    "prompt": "Write a short Python function `def square_all(nums):` returning each number in nums squared. Output only the python code block:",
+    "check": "** 2",
+    "target": "def square_all(nums): return [x**2 for x in nums]"
+  },
+  {
+    "id": 13,
+    "name": "Coding: String Lengths",
+    "prompt": "Write a short Python function `def string_lengths(words):` returning list of lengths of each word. Output only the python code block:",
+    "check": "len(",
+    "target": "def string_lengths(words): return [len(w) for w in words]"
+  },
+  {
+    "id": 14,
+    "name": "Coding: Clamp Value",
+    "prompt": "Write a short Python function `def clamp(val, low, high):` clamping val between low and high. Output only the python code block:",
+    "check": "max(",
+    "target": "def clamp(val, low, high): return max(low, min(val, high))"
+  },
+  {
+    "id": 15,
+    "name": "Coding: Remove Duplicates",
+    "prompt": "Write a short Python function `def unique_items(items):` returning list without duplicates preserving order. Output only the python code block:",
+    "check": "unique",
+    "target": "def unique_items(items): ..."
+  },
+  {
+    "id": 16,
+    "name": "Coding: Flatten List",
+    "prompt": "Write a short Python function `def flatten(nested):` flattening a 2D list into a 1D list. Output only the python code block:",
+    "check": "for row",
+    "target": "def flatten(nested): return [x for r in nested for x in r]"
+  },
+  {
+    "id": 17,
+    "name": "Coding: Binary Search",
+    "prompt": "Write a short Python function `def binary_search(arr, target):` returning index of target in sorted arr. Output only the python code block:",
+    "check": "mid",
+    "target": "def binary_search(arr, target): ..."
+  },
+  {
+    "id": 18,
+    "name": "Coding: GCD Euclidean",
+    "prompt": "Write a short Python function `def gcd(a, b):` computing greatest common divisor. Output only the python code block:",
+    "check": "gcd",
+    "target": "def gcd(a, b): return a if b == 0 else gcd(b, a % b)"
+  },
+  {
+    "id": 19,
+    "name": "Coding: LCM Compute",
+    "prompt": "Write a short Python function `def lcm(a, b):` computing least common multiple. Output only the python code block:",
+    "check": "lcm",
+    "target": "def lcm(a, b): ..."
+  },
+  {
+    "id": 20,
+    "name": "Coding: Capitalize Words",
+    "prompt": "Write a short Python function `def capitalize_words(s):` capitalizing the first letter of each word. Output only the python code block:",
+    "check": "title()",
+    "target": "def capitalize_words(s): return s.title()"
+  },
+  {
+    "id": 21,
+    "name": "Coding: Anagram Check",
+    "prompt": "Write a short Python function `def is_anagram(s1, s2):` checking if s1 and s2 are anagrams. Output only the python code block:",
+    "check": "sorted(",
+    "target": "def is_anagram(s1, s2): return sorted(s1) == sorted(s2)"
+  },
+  {
+    "id": 22,
+    "name": "Coding: Average Score",
+    "prompt": "Write a short Python function `def calc_avg(nums):` returning mean of numbers. Output only the python code block:",
+    "check": "sum(",
+    "target": "def calc_avg(nums): return sum(nums) / len(nums)"
+  },
+  {
+    "id": 23,
+    "name": "Coding: Dot Product",
+    "prompt": "Write a short Python function `def dot_product(v1, v2):` returning vector dot product. Output only the python code block:",
+    "check": "zip(",
+    "target": "def dot_product(v1, v2): return sum(a*b for a,b in zip(v1,v2))"
+  },
+  {
+    "id": 24,
+    "name": "Coding: Second Largest",
+    "prompt": "Write a short Python function `def second_largest(arr):` returning the second highest unique number. Output only the python code block:",
+    "check": "set(",
+    "target": "def second_largest(arr): return sorted(list(set(arr)))[-2]"
+  },
+  {
+    "id": 25,
+    "name": "Coding: Matrix Transpose",
+    "prompt": "Write a short Python function `def transpose(m):` transposing a 2D matrix. Output only the python code block:",
+    "check": "zip(*",
+    "target": "def transpose(m): return [list(r) for r in zip(*m)]"
+  },
+  {
+    "id": 26,
+    "name": "Coding: Count Frequency",
+    "prompt": "Write a short Python function `def count_freq(items):` returning dictionary of frequencies. Output only the python code block:",
+    "check": "count",
+    "target": "def count_freq(items): ..."
+  },
+  {
+    "id": 27,
+    "name": "Coding: Celsius to Fahrenheit",
+    "prompt": "Write a short Python function `def c_to_f(c):` converting Celsius to Fahrenheit. Output only the python code block:",
+    "check": "9/5",
+    "target": "def c_to_f(c): return c * 9/5 + 32"
+  },
+  {
+    "id": 28,
+    "name": "Coding: Power Modulo",
+    "prompt": "Write a short Python function `def pow_mod(base, exp, mod):` computing (base^exp) % mod. Output only the python code block:",
+    "check": "pow(",
+    "target": "def pow_mod(b, e, m): return pow(b, e, m)"
+  },
+  {
+    "id": 29,
+    "name": "Coding: Merge Two Dicts",
+    "prompt": "Write a short Python function `def merge_dicts(d1, d2):` merging two dictionaries. Output only the python code block:",
+    "check": "update",
+    "target": "def merge_dicts(d1, d2): return {**d1, **d2}"
+  },
+  {
+    "id": 30,
+    "name": "Coding: Chunk List",
+    "prompt": "Write a short Python function `def chunk(lst, n):` breaking lst into chunks of size n. Output only the python code block:",
+    "check": "range(0",
+    "target": "def chunk(lst, n): return [lst[i:i+n] for i in range(0, len(lst), n)]"
+  },
+  {
+    "id": 31,
+    "name": "Coding: Prefix Sum",
+    "prompt": "Write a short Python function `def prefix_sum(arr):` returning running total prefix sum. Output only the python code block:",
+    "check": "append",
+    "target": "def prefix_sum(arr): ..."
+  },
+  {
+    "id": 32,
+    "name": "Coding: Is Sorted",
+    "prompt": "Write a short Python function `def is_sorted(arr):` checking if list is non-decreasing. Output only the python code block:",
+    "check": "all(",
+    "target": "def is_sorted(arr): return all(arr[i] <= arr[i+1] for i in range(len(arr)-1))"
+  },
+  {
+    "id": 33,
+    "name": "Coding: Strip Punctuation",
+    "prompt": "Write a short Python function `def remove_punct(s):` stripping punctuation characters. Output only the python code block:",
+    "check": "isalnum",
+    "target": "def remove_punct(s): ..."
+  },
+  {
+    "id": 34,
+    "name": "Coding: Roman to Integer",
+    "prompt": "Write a short Python function `def roman_to_int(s):` converting roman numeral to integer. Output only the python code block:",
+    "check": "roman",
+    "target": "def roman_to_int(s): ..."
+  },
+  {
+    "id": 35,
+    "name": "Coding: Levenshtein Distance",
+    "prompt": "Write a short Python function `def edit_distance(s1, s2):` computing edit distance between s1 and s2. Output only the python code block:",
+    "check": "distance",
+    "target": "def edit_distance(s1, s2): ..."
+  },
+  {
+    "id": 36,
+    "name": "Coding: Run Length Encode",
+    "prompt": "Write a short Python function `def rle_encode(s):` compressing repetitive chars using RLE. Output only the python code block:",
+    "check": "count",
+    "target": "def rle_encode(s): ..."
+  },
+  {
+    "id": 37,
+    "name": "Coding: Caesar Cipher",
+    "prompt": "Write a short Python function `def caesar(text, shift):` shifting alphabetical characters by shift. Output only the python code block:",
+    "check": "ord(",
+    "target": "def caesar(text, shift): ..."
+  },
+  {
+    "id": 38,
+    "name": "Coding: Pascal Triangle Row",
+    "prompt": "Write a short Python function `def pascal_row(n):` returning the n-th row of Pascal triangle. Output only the python code block:",
+    "check": "row",
+    "target": "def pascal_row(n): ..."
+  },
+  {
+    "id": 39,
+    "name": "Coding: Find Missing Number",
+    "prompt": "Write a short Python function `def find_missing(nums, n):` finding missing number from 1 to n. Output only the python code block:",
+    "check": "sum(",
+    "target": "def find_missing(nums, n): return n*(n+1)//2 - sum(nums)"
+  },
+  {
+    "id": 40,
+    "name": "Coding: Most Common Item",
+    "prompt": "Write a short Python function `def most_common(arr):` returning the most frequent item. Output only the python code block:",
+    "check": "key=",
+    "target": "def most_common(arr): return max(set(arr), key=arr.count)"
+  },
+  {
+    "id": 41,
+    "name": "Coding: Intersect Lists",
+    "prompt": "Write a short Python function `def intersect(a, b):` returning elements common to both lists. Output only the python code block:",
+    "check": "set(",
+    "target": "def intersect(a, b): return list(set(a) & set(b))"
+  },
+  {
+    "id": 42,
+    "name": "Coding: Difference Lists",
+    "prompt": "Write a short Python function `def diff_lists(a, b):` returning elements in a but not in b. Output only the python code block:",
+    "check": "set(",
+    "target": "def diff_lists(a, b): return list(set(a) - set(b))"
+  },
+  {
+    "id": 43,
+    "name": "Coding: Rotate List",
+    "prompt": "Write a short Python function `def rotate_left(arr, k):` rotating arr to the left by k positions. Output only the python code block:",
+    "check": "k %",
+    "target": "def rotate_left(arr, k): return arr[k:] + arr[:k]"
+  },
+  {
+    "id": 44,
+    "name": "Coding: Bubble Sort",
+    "prompt": "Write a short Python function `def bubble_sort(arr):` sorting arr using bubble sort. Output only the python code block:",
+    "check": "bubble_sort",
+    "target": "def bubble_sort(arr): ..."
+  },
+  {
+    "id": 45,
+    "name": "Coding: Binary to Decimal",
+    "prompt": "Write a short Python function `def bin_to_dec(b_str):` parsing a binary string into integer. Output only the python code block:",
+    "check": "int(",
+    "target": "def bin_to_dec(b_str): return int(b_str, 2)"
+  },
+  {
+    "id": 46,
+    "name": "Coding: Hex to Decimal",
+    "prompt": "Write a short Python function `def hex_to_dec(h_str):` parsing a hex string into integer. Output only the python code block:",
+    "check": "int(",
+    "target": "def hex_to_dec(h_str): return int(h_str, 16)"
+  },
+  {
+    "id": 47,
+    "name": "Coding: Truncate Text",
+    "prompt": "Write a short Python function `def truncate(s, n):` returning s truncated to n chars with '...' if needed. Output only the python code block:",
+    "check": "...",
+    "target": "def truncate(s, n): return s if len(s)<=n else s[:n-3]+'...'"
+  },
+  {
+    "id": 48,
+    "name": "Coding: Matrix Diagonal Sum",
+    "prompt": "Write a short Python function `def diag_sum(m):` returning the sum of the main diagonal. Output only the python code block:",
+    "check": "range(len(m))",
+    "target": "def diag_sum(m): return sum(m[i][i] for i in range(len(m)))"
+  },
+  {
+    "id": 49,
+    "name": "Coding: Valid Parentheses",
+    "prompt": "Write a short Python function `def is_valid_brackets(s):` checking matching balanced parentheses. Output only the python code block:",
+    "check": "stack",
+    "target": "def is_valid_brackets(s): ..."
+  },
+  {
+    "id": 50,
+    "name": "Coding: Two Sum Indices",
+    "prompt": "Write a short Python function `def two_sum(nums, target):` returning indices of two numbers that sum to target. Output only the python code block:",
+    "check": "dict",
+    "target": "def two_sum(nums, target): ..."
+  }
+]

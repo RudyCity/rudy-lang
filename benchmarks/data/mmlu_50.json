@@ -1,0 +1,302 @@
+[
+  {
+    "id": 1,
+    "name": "CS: 3NF Dependency",
+    "prompt": "Question: In relational databases, which normal form eliminates transitive functional dependencies? (A) 1NF (B) 2NF (C) 3NF (D) BCNF. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 2,
+    "name": "CS: Time Complexity",
+    "prompt": "Question: What is the average time complexity of QuickSort? (A) O(n) (B) O(n log n) (C) O(n^2) (D) O(log n). Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 3,
+    "name": "CS: Binary Heap",
+    "prompt": "Question: What data structure is typically used to implement a priority queue? (A) Stack (B) Binary Heap (C) Hash Set (D) Linked List. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 4,
+    "name": "CS: TCP vs UDP",
+    "prompt": "Question: Which transport layer protocol is connectionless and does not guarantee packet delivery? (A) TCP (B) UDP (C) HTTP (D) TLS. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 5,
+    "name": "CS: Virtual Memory",
+    "prompt": "Question: What hardware component handles translation of virtual addresses to physical addresses? (A) ALU (B) MMU (C) GPU (D) DMA. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 6,
+    "name": "CS: Graph Cycle",
+    "prompt": "Question: Which algorithm is commonly used to detect cycles in a directed graph? (A) DFS (B) Binary Search (C) Dijkstra (D) Prim. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 7,
+    "name": "CS: Symmetric Encryption",
+    "prompt": "Question: Which of the following is a symmetric block cipher? (A) RSA (B) AES (C) ECC (D) Diffie-Hellman. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 8,
+    "name": "CS: Cache Memory",
+    "prompt": "Question: Which cache level is closest to the CPU core and fastest? (A) L1 (B) L2 (C) L3 (D) RAM. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 9,
+    "name": "Bio: Cell Powerhouse",
+    "prompt": "Question: Which organelle is referred to as the powerhouse of the cell? (A) Ribosome (B) Mitochondria (C) Golgi (D) ER. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 10,
+    "name": "Bio: DNA Base Pairs",
+    "prompt": "Question: In DNA, which nucleotide base pairs with Adenine? (A) Cytosine (B) Guanine (C) Thymine (D) Uracil. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 11,
+    "name": "Bio: Protein Synthesis",
+    "prompt": "Question: Which cellular structure is responsible for translating mRNA into proteins? (A) Lysosome (B) Ribosome (C) Vacuole (D) Centrosome. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 12,
+    "name": "Bio: Blood Oxygenation",
+    "prompt": "Question: Which protein in red blood cells carries oxygen throughout the body? (A) Myoglobin (B) Hemoglobin (C) Collagen (D) Insulin. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 13,
+    "name": "Bio: Photosynthesis Site",
+    "prompt": "Question: In plant cells, where does photosynthesis occur? (A) Mitochondria (B) Chloroplasts (C) Nucleus (D) Cell wall. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 14,
+    "name": "Bio: Mitosis Phases",
+    "prompt": "Question: In which mitotic phase do sister chromatids pull apart to opposite poles? (A) Prophase (B) Metaphase (C) Anaphase (D) Telophase. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 15,
+    "name": "Bio: Enzyme Function",
+    "prompt": "Question: Enzymes speed up biochemical reactions by: (A) Lowering activation energy (B) Raising temperature (C) Changing equilibrium (D) Adding mass. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 16,
+    "name": "Bio: Nervous System Unit",
+    "prompt": "Question: What is the fundamental structural and functional cell of the nervous system? (A) Nephron (B) Neuron (C) Osteocyte (D) Leukocyte. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 17,
+    "name": "Phys: Resistance Unit",
+    "prompt": "Question: What is the SI unit of electrical resistance? (A) Ampere (B) Volt (C) Ohm (D) Watt. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 18,
+    "name": "Phys: Speed of Light",
+    "prompt": "Question: Approximately what is the speed of light in vacuum? (A) 3x10^6 m/s (B) 3x10^8 m/s (C) 3x10^10 m/s (D) 3x10^12 m/s. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 19,
+    "name": "Phys: Newton First Law",
+    "prompt": "Question: Newton's first law of motion is also known as the law of: (A) Gravity (B) Inertia (C) Acceleration (D) Momentum. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 20,
+    "name": "Phys: Work Definition",
+    "prompt": "Question: In physics, work done is defined as Force multiplied by: (A) Time (B) Velocity (C) Displacement (D) Mass. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 21,
+    "name": "Phys: Sound Waves",
+    "prompt": "Question: Sound waves in air are which type of wave? (A) Transverse (B) Longitudinal (C) Electromagnetic (D) Torsional. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 22,
+    "name": "Phys: Kinetic Energy",
+    "prompt": "Question: The formula for kinetic energy of an object of mass m and velocity v is: (A) mv (B) 1/2 mv^2 (C) mgh (D) mv^2. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 23,
+    "name": "Astro: Nearest Star",
+    "prompt": "Question: Excluding the Sun, which star system is closest to Earth? (A) Sirius (B) Alpha Centauri (C) Betelgeuse (D) Polaris. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 24,
+    "name": "Astro: Planet Mass",
+    "prompt": "Question: Which is the most massive planet in our solar system? (A) Saturn (B) Jupiter (C) Neptune (D) Uranus. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 25,
+    "name": "Phys: Electric Charge",
+    "prompt": "Question: What is the SI unit of electric charge? (A) Volt (B) Coulomb (C) Ampere (D) Tesla. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 26,
+    "name": "Chem: Water Formula",
+    "prompt": "Question: What is the chemical formula of pure water? (A) H2O (B) CO2 (C) NaCl (D) CH4. Answer with just the letter:",
+    "target": "A"
+  },
+  {
+    "id": 27,
+    "name": "Chem: Atomic Number",
+    "prompt": "Question: The atomic number of an element equals the number of: (A) Neutrons (B) Electrons only (C) Protons (D) Isotopes. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 28,
+    "name": "Chem: pH Scale",
+    "prompt": "Question: A solution with a pH of 7 is considered: (A) Acidic (B) Neutral (C) Alkaline (D) Saturated. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 29,
+    "name": "Chem: Table Salt",
+    "prompt": "Question: What is the chemical formula for common table salt? (A) KCl (B) NaCl (C) NaHCO3 (D) CaCO3. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 30,
+    "name": "Chem: Noble Gases",
+    "prompt": "Question: Which element is a noble gas? (A) Nitrogen (B) Helium (C) Chlorine (D) Oxygen. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 31,
+    "name": "Chem: Covalent Bond",
+    "prompt": "Question: A covalent chemical bond involves the: (A) Transfer of protons (B) Sharing of electrons (C) Transfer of neutrons (D) Repulsion of ions. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 32,
+    "name": "Chem: Avogadro Number",
+    "prompt": "Question: Approximately how many particles are in one mole of a substance? (A) 6.02x10^21 (B) 6.02x10^23 (C) 6.02x10^25 (D) 6.02x10^27. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 33,
+    "name": "Econ: Law of Demand",
+    "prompt": "Question: Under the law of demand, when the price of a good rises, what happens to quantity demanded? (A) Increases (B) Decreases (C) Unchanged. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 34,
+    "name": "Econ: GDP Component",
+    "prompt": "Question: Which is NOT a component of GDP in expenditure approach? (A) Consumption (B) Investment (C) Stock prices (D) Government spending. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 35,
+    "name": "Econ: Inflation",
+    "prompt": "Question: A general, sustained increase in price levels across an economy is called: (A) Recession (B) Inflation (C) Deflation (D) Stagnation. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 36,
+    "name": "Econ: Opportunity Cost",
+    "prompt": "Question: The value of the next best alternative given up when making a choice is called: (A) Sunk cost (B) Marginal cost (C) Opportunity cost (D) Fixed cost. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 37,
+    "name": "Econ: Monopoly",
+    "prompt": "Question: A market structure with a single seller and no close substitutes is a: (A) Monopsony (B) Monopoly (C) Oligopoly (D) Perfect competition. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 38,
+    "name": "Econ: Central Bank",
+    "prompt": "Question: Which monetary policy tool involves buying and selling government securities? (A) Reserve requirement (B) Open market operations (C) Discount rate (D) Capital ratio. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 39,
+    "name": "Hist: Printing Press",
+    "prompt": "Question: Who introduced the movable-type printing press to Europe? (A) Da Vinci (B) Gutenberg (C) Galileo (D) Newton. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 40,
+    "name": "Hist: WW2 End Year",
+    "prompt": "Question: In which year did World War II officially end? (A) 1943 (B) 1945 (C) 1947 (D) 1950. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 41,
+    "name": "Hist: Magna Carta",
+    "prompt": "Question: In what year was the Magna Carta signed in England? (A) 1066 (B) 1215 (C) 1492 (D) 1776. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 42,
+    "name": "Hist: Roman Empire",
+    "prompt": "Question: Who was the first official Emperor of the Roman Empire? (A) Julius Caesar (B) Augustus (C) Nero (D) Trajan. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 43,
+    "name": "Hist: Industrial Revolution",
+    "prompt": "Question: In which country did the Industrial Revolution begin in the 18th century? (A) France (B) Great Britain (C) Germany (D) United States. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 44,
+    "name": "Hist: UN Founding",
+    "prompt": "Question: In what year was the United Nations established? (A) 1919 (B) 1945 (C) 1955 (D) 1960. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 45,
+    "name": "Logic: Modus Ponens",
+    "prompt": "Question: If 'P implies Q' is true and 'P' is true, what is concluded? (A) Not Q (B) Q (C) Not P (D) None. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 46,
+    "name": "Logic: Contrapositive",
+    "prompt": "Question: What is the contrapositive of 'If P then Q'? (A) If Q then P (B) If not Q then not P (C) If not P then not Q. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 47,
+    "name": "Phil: Socratic Method",
+    "prompt": "Question: The Socratic method is primarily based on: (A) Memorization (B) Cooperative argumentative dialogue (C) Silent meditation. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 48,
+    "name": "Math: Prime Definition",
+    "prompt": "Question: Which of the following is the smallest prime number? (A) 0 (B) 1 (C) 2 (D) 3. Answer with just the letter:",
+    "target": "C"
+  },
+  {
+    "id": 49,
+    "name": "Math: Pythagorean",
+    "prompt": "Question: For a right triangle with legs a and b and hypotenuse c: (A) a+b=c (B) a^2+b^2=c^2 (C) a*b=c. Answer with just the letter:",
+    "target": "B"
+  },
+  {
+    "id": 50,
+    "name": "Math: Circle Area",
+    "prompt": "Question: The formula for the area of a circle with radius r is: (A) 2*pi*r (B) pi*r^2 (C) 4/3*pi*r^3 (D) pi*d. Answer with just the letter:",
+    "target": "B"
+  }
+]

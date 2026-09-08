@@ -1,0 +1,352 @@
+[
+  {
+    "id": 1,
+    "name": "BugFix: ZeroDivisionError",
+    "prompt": "Fix this Python function to avoid ZeroDivisionError when (success + failed) is 0:\ndef calc_rate(success, failed):\n    return success / (success + failed)\nOutput only the fixed function:",
+    "check": "== 0",
+    "target": "if total == 0: return 0"
+  },
+  {
+    "id": 2,
+    "name": "BugFix: Slice Off-By-One",
+    "prompt": "Fix this Python slicing function that has an off-by-one error:\ndef get_page(items, page, size):\n    return items[page * size : (page + 1) * size + 1]\nOutput only the fixed function:",
+    "check": "(page + 1) * size",
+    "target": "items[page*size : (page+1)*size]"
+  },
+  {
+    "id": 3,
+    "name": "BugFix: NoneType Attribute",
+    "prompt": "Fix this Python function so it returns None when profile is None:\ndef get_name(profile):\n    return profile.name\nOutput only the fixed function:",
+    "check": "is None",
+    "target": "if profile is None: return None"
+  },
+  {
+    "id": 4,
+    "name": "BugFix: Missing Dict Key",
+    "prompt": "Fix this Python function to safely get user age without raising KeyError if key is missing:\ndef get_age(d):\n    return d['age']\nOutput only the fixed function:",
+    "check": "get",
+    "target": "return d.get('age')"
+  },
+  {
+    "id": 5,
+    "name": "BugFix: Mutable Default Param",
+    "prompt": "Fix this Python mutable default argument bug:\ndef append_to(item, target=[]):\n    target.append(item)\n    return target\nOutput only the fixed function:",
+    "check": "is None",
+    "target": "target = [] if target is None"
+  },
+  {
+    "id": 6,
+    "name": "BugFix: Unclosed File Handle",
+    "prompt": "Fix this function using a context manager to ensure the file is always closed:\ndef read_text(path):\n    f = open(path)\n    return f.read()\nOutput only the fixed function:",
+    "check": "with open",
+    "target": "with open(path) as f: return f.read()"
+  },
+  {
+    "id": 7,
+    "name": "BugFix: Negative Index Crash",
+    "prompt": "Fix this function to safely return default if index i is out of range:\ndef get_item(lst, i, default=None):\n    return lst[i]\nOutput only the fixed function:",
+    "check": "len(lst)",
+    "target": "if 0 <= i < len(lst): return lst[i]"
+  },
+  {
+    "id": 8,
+    "name": "BugFix: Float Equality Trap",
+    "prompt": "Fix this function comparing floating point numbers using math.isclose:\ndef are_equal(a, b):\n    return a == b\nOutput only the fixed function:",
+    "check": "isclose",
+    "target": "return math.isclose(a, b)"
+  },
+  {
+    "id": 9,
+    "name": "BugFix: Integer Division Type",
+    "prompt": "Fix this function to return a floating point division rather than integer truncation in Python:\ndef divide(a, b):\n    return a // b\nOutput only the fixed function:",
+    "check": "/",
+    "target": "return a / b"
+  },
+  {
+    "id": 10,
+    "name": "BugFix: Recursion Depth Limit",
+    "prompt": "Fix this infinite recursion by adding base case when n <= 0:\ndef countdown(n):\n    print(n)\n    return countdown(n - 1)\nOutput only the fixed function:",
+    "check": "<= 0",
+    "target": "if n <= 0: return"
+  },
+  {
+    "id": 11,
+    "name": "BugFix: Modifying List in Loop",
+    "prompt": "Fix this bug where removing items from a list while iterating causes skipped elements:\ndef remove_negatives(lst):\n    for x in lst:\n        if x < 0: lst.remove(x)\n    return lst\nOutput only the fixed function:",
+    "check": "for x in",
+    "target": "return [x for x in lst if x >= 0]"
+  },
+  {
+    "id": 12,
+    "name": "BugFix: Shallow Copy Mutation",
+    "prompt": "Fix this function to create a deep copy of nested list so modifying copy does not change original:\nimport copy\ndef clone_nested(m):\n    return list(m)\nOutput only the fixed function:",
+    "check": "deepcopy",
+    "target": "return copy.deepcopy(m)"
+  },
+  {
+    "id": 13,
+    "name": "BugFix: String Concat in Loop",
+    "prompt": "Refactor this inefficient string concatenation into str.join:\ndef concat_words(words):\n    res = ''\n    for w in words: res += w\n    return res\nOutput only the fixed function:",
+    "check": "join",
+    "target": "return ''.join(words)"
+  },
+  {
+    "id": 14,
+    "name": "BugFix: Type Error String Add",
+    "prompt": "Fix this function to convert age to string before concatenating:\ndef make_label(name, age):\n    return name + ' is ' + age\nOutput only the fixed function:",
+    "check": "str(",
+    "target": "return name + ' is ' + str(age)"
+  },
+  {
+    "id": 15,
+    "name": "BugFix: Substring Not Found -1",
+    "prompt": "Fix this bug where str.find returning -1 is treated as truthy:\ndef has_substring(s, sub):\n    if s.find(sub):\n        return True\n    return False\nOutput only the fixed function:",
+    "check": "in s",
+    "target": "return sub in s"
+  },
+  {
+    "id": 16,
+    "name": "BugFix: Missing Return Statement",
+    "prompt": "Fix this function that calculates max but forgets to return it:\ndef find_max(a, b):\n    if a > b: m = a\n    else: m = b\nOutput only the fixed function:",
+    "check": "return",
+    "target": "return a if a > b else b"
+  },
+  {
+    "id": 17,
+    "name": "BugFix: Unhandled JSON Error",
+    "prompt": "Fix this function using try/except to return None when string is not valid JSON:\nimport json\ndef parse_config(s):\n    return json.loads(s)\nOutput only the fixed function:",
+    "check": "except",
+    "target": "try: return json.loads(s) except: return None"
+  },
+  {
+    "id": 18,
+    "name": "BugFix: Variable Scope Leak",
+    "prompt": "Fix this function to avoid referencing unbound variable if condition is False:\ndef process(flag):\n    if flag: val = 10\n    return val\nOutput only the fixed function:",
+    "check": "val = None",
+    "target": "val = None; if flag: val = 10; return val"
+  },
+  {
+    "id": 19,
+    "name": "BugFix: Strip Only Newline",
+    "prompt": "Fix this line to strip only trailing newline character rather than all whitespace:\ndef clean_line(line):\n    return line.strip()\nOutput only the fixed function:",
+    "check": "rstrip('\\n')",
+    "target": "return line.rstrip('\\n')"
+  },
+  {
+    "id": 20,
+    "name": "BugFix: Broken URL Slash",
+    "prompt": "Fix this URL joining to avoid double slashes when endpoint starts with slash:\ndef make_url(base, endpoint):\n    return base + '/' + endpoint\nOutput only the fixed function:",
+    "check": "rstrip",
+    "target": "return base.rstrip('/') + '/' + endpoint.lstrip('/')"
+  },
+  {
+    "id": 21,
+    "name": "BugFix: Regex Escaped Dot",
+    "prompt": "Fix this regex pattern so it matches literal dot instead of any character:\nimport re\ndef is_extension(s):\n    return bool(re.search('.rdy', s))\nOutput only the fixed function:",
+    "check": "\\.rdy",
+    "target": "return bool(re.search(r'\\.rdy', s))"
+  },
+  {
+    "id": 22,
+    "name": "BugFix: Empty Iterable Max",
+    "prompt": "Fix this function to safely return default value 0 when nums list is empty:\ndef safe_max(nums):\n    return max(nums)\nOutput only the fixed function:",
+    "check": "default=0",
+    "target": "return max(nums, default=0)"
+  },
+  {
+    "id": 23,
+    "name": "BugFix: Missing Self Parameter",
+    "prompt": "Fix this method definition missing self parameter in Python class:\nclass Counter:\n    def increment():\n        pass\nOutput only the fixed method:",
+    "check": "self",
+    "target": "def increment(self): pass"
+  },
+  {
+    "id": 24,
+    "name": "BugFix: Global State Pollution",
+    "prompt": "Fix this function so it does not mutate global list:\nitems = []\ndef add_item(x):\n    items.append(x)\nOutput only fixed function accepting items as param:",
+    "check": "def add_item(",
+    "target": "def add_item(items, x): return items + [x]"
+  },
+  {
+    "id": 25,
+    "name": "BugFix: Unsorted Binary Search",
+    "prompt": "Fix this search function that mistakenly calls binary search on unsorted input:\ndef search(arr, x):\n    return bisect_left(arr, x)\nOutput only fixed function ensuring sorted array:",
+    "check": "sorted(",
+    "target": "return bisect_left(sorted(arr), x)"
+  },
+  {
+    "id": 26,
+    "name": "BugFix: Incomplete Base Case",
+    "prompt": "Fix this recursive factorial missing base case for n=0 and n=1:\ndef fact(n):\n    return n * fact(n - 1)\nOutput only the fixed function:",
+    "check": "<= 1",
+    "target": "if n <= 1: return 1; return n * fact(n - 1)"
+  },
+  {
+    "id": 27,
+    "name": "BugFix: Wrong Comparator Sort",
+    "prompt": "Fix this descending sort function that accidentally sorts ascending:\ndef sort_desc(nums):\n    return sorted(nums)\nOutput only the fixed function:",
+    "check": "reverse=True",
+    "target": "return sorted(nums, reverse=True)"
+  },
+  {
+    "id": 28,
+    "name": "BugFix: DateTime Timezone Omission",
+    "prompt": "Fix this datetime function to use timezone-aware UTC now instead of naive utcnow:\nfrom datetime import datetime, timezone\ndef get_time():\n    return datetime.utcnow()\nOutput only the fixed function:",
+    "check": "timezone.utc",
+    "target": "return datetime.now(timezone.utc)"
+  },
+  {
+    "id": 29,
+    "name": "BugFix: Set Mutation During Iter",
+    "prompt": "Fix this bug removing items from set during iteration:\ndef filter_set(s):\n    for x in s:\n        if x < 0: s.remove(x)\nOutput only the fixed function:",
+    "check": "set(",
+    "target": "return {x for x in s if x >= 0}"
+  },
+  {
+    "id": 30,
+    "name": "BugFix: Format String Injection",
+    "prompt": "Fix this SQL query construction to use parameterized placeholders instead of string formatting:\ndef query_user(cursor, username):\n    cursor.execute(f'SELECT * FROM users WHERE name = {username}')\nOutput only the fixed function:",
+    "check": "?",
+    "target": "cursor.execute('SELECT * FROM users WHERE name = ?', (username,))"
+  },
+  {
+    "id": 31,
+    "name": "BugFix: Binary File Read Mode",
+    "prompt": "Fix this binary file reader that mistakenly opens file in text mode:\ndef read_bytes(path):\n    with open(path, 'r') as f: return f.read()\nOutput only the fixed function:",
+    "check": "'rb'",
+    "target": "with open(path, 'rb') as f: return f.read()"
+  },
+  {
+    "id": 32,
+    "name": "BugFix: HTTP Timeout Missing",
+    "prompt": "Fix this requests call to specify an explicit timeout to prevent hanging:\nimport requests\ndef fetch(url):\n    return requests.get(url)\nOutput only the fixed function:",
+    "check": "timeout=",
+    "target": "return requests.get(url, timeout=10)"
+  },
+  {
+    "id": 33,
+    "name": "BugFix: Path Separator Hardcode",
+    "prompt": "Fix this hardcoded slash path concatenation using os.path.join:\nimport os\ndef make_path(folder, filename):\n    return folder + '/' + filename\nOutput only the fixed function:",
+    "check": "os.path.join",
+    "target": "return os.path.join(folder, filename)"
+  },
+  {
+    "id": 34,
+    "name": "BugFix: Environment Variable Crash",
+    "prompt": "Fix this code to safely read env variable with default fallback instead of raising KeyError:\nimport os\ndef get_port():\n    return os.environ['PORT']\nOutput only the fixed function:",
+    "check": "os.getenv",
+    "target": "return os.getenv('PORT', '8080')"
+  },
+  {
+    "id": 35,
+    "name": "BugFix: Thread Lock Release",
+    "prompt": "Fix this mutex lock to guarantee unlock even on error using with statement:\ndef work(lock):\n    lock.acquire()\n    do_task()\n    lock.release()\nOutput only the fixed function:",
+    "check": "with lock:",
+    "target": "with lock: do_task()"
+  },
+  {
+    "id": 36,
+    "name": "BugFix: Memory Leak Global Cache",
+    "prompt": "Fix this unbounded cache to limit size or clear when full:\ncache = {}\ndef memo(k, v):\n    cache[k] = v\nOutput only fixed function ensuring cache size <= 100:",
+    "check": "len(cache)",
+    "target": "if len(cache) >= 100: cache.clear(); cache[k] = v"
+  },
+  {
+    "id": 37,
+    "name": "BugFix: Broken Boolean Coercion",
+    "prompt": "Fix this check where string 'False' evaluates as True:\ndef is_active(flag_str):\n    return bool(flag_str)\nOutput only the fixed function:",
+    "check": "== 'true'",
+    "target": "return flag_str.lower() in ('true', '1')"
+  },
+  {
+    "id": 38,
+    "name": "BugFix: Temp File Not Deleted",
+    "prompt": "Fix this function using tempfile module to automatically delete temp file on exit:\nimport tempfile\ndef create_temp():\n    f = open('tmp.txt', 'w')\nOutput only the fixed function:",
+    "check": "NamedTemporaryFile",
+    "target": "return tempfile.NamedTemporaryFile()"
+  },
+  {
+    "id": 39,
+    "name": "BugFix: Float Precision Rounding",
+    "prompt": "Fix floating point rounding error when displaying dollar amount:\ndef format_currency(amount):\n    return f'${amount}'\nOutput only fixed function formatting to 2 decimal places:",
+    "check": ".2f",
+    "target": "return f'${amount:.2f}'"
+  },
+  {
+    "id": 40,
+    "name": "BugFix: Double Logging Handler",
+    "prompt": "Fix this logger configuration that adds duplicate handlers on multiple calls:\nimport logging\ndef get_logger():\n    l = logging.getLogger('app')\n    l.addHandler(logging.StreamHandler())\n    return l\nOutput only fixed function preventing duplicate handlers:",
+    "check": "if not l.handlers:",
+    "target": "if not l.handlers: l.addHandler(logging.StreamHandler())"
+  },
+  {
+    "id": 41,
+    "name": "BugFix: CSV Injection Escape",
+    "prompt": "Fix CSV cell writer to prepend single quote if value starts with formula characters (=, +, -, @):\ndef clean_cell(val):\n    return val\nOutput only the fixed function:",
+    "check": "startswith",
+    "target": "if str(val).startswith(('=', '+', '-', '@')): return \"'\" + str(val)"
+  },
+  {
+    "id": 42,
+    "name": "BugFix: Missing Header User-Agent",
+    "prompt": "Fix HTTP request to include User-Agent header to avoid 403 Forbidden:\nimport urllib.request\ndef fetch_url(url):\n    return urllib.request.urlopen(url)\nOutput only fixed function setting Request headers:",
+    "check": "User-Agent",
+    "target": "req = urllib.request.Request(url, headers={'User-Agent': 'Rudy/1.0'}); return urllib.request.urlopen(req)"
+  },
+  {
+    "id": 43,
+    "name": "BugFix: Weak Random for Password",
+    "prompt": "Fix this password generator to use secrets module instead of predictable random module:\nimport random\ndef get_token():\n    return random.randint(1000, 9999)\nOutput only the fixed function:",
+    "check": "secrets",
+    "target": "import secrets; return secrets.randbelow(9000) + 1000"
+  },
+  {
+    "id": 44,
+    "name": "BugFix: Broken Base64 Padding",
+    "prompt": "Fix this base64 decoding helper that fails on unpadded strings:\nimport base64\ndef decode_b64(s):\n    return base64.b64decode(s)\nOutput only fixed function adding required '=' padding:",
+    "check": "% 4",
+    "target": "s += '=' * (-len(s) % 4); return base64.b64decode(s)"
+  },
+  {
+    "id": 45,
+    "name": "BugFix: List Index Pop Order",
+    "prompt": "Fix this loop deleting indices from a list by deleting in reverse order:\ndef remove_indices(lst, idxs):\n    for i in idxs: del lst[i]\nOutput only fixed function sorting idxs reverse:",
+    "check": "reverse=True",
+    "target": "for i in sorted(idxs, reverse=True): del lst[i]"
+  },
+  {
+    "id": 46,
+    "name": "BugFix: Broken UUID String Cast",
+    "prompt": "Fix this function to return string representation of uuid instead of UUID object:\nimport uuid\ndef gen_id():\n    return uuid.uuid4()\nOutput only the fixed function:",
+    "check": "str(",
+    "target": "return str(uuid.uuid4())"
+  },
+  {
+    "id": 47,
+    "name": "BugFix: Unsafe Pickle Load",
+    "prompt": "Replace unsafe pickle.load with safe json.load for untrusted data:\nimport pickle\ndef load_data(f):\n    return pickle.load(f)\nOutput only the fixed function:",
+    "check": "json.load",
+    "target": "import json; return json.load(f)"
+  },
+  {
+    "id": 48,
+    "name": "BugFix: Wrong Exception Class",
+    "prompt": "Fix this exception handler catching overly broad Exception instead of specific ValueError:\ndef parse_int(s):\n    try: return int(s)\n    except Exception: return 0\nOutput only the fixed function:",
+    "check": "except ValueError:",
+    "target": "try: return int(s) except ValueError: return 0"
+  },
+  {
+    "id": 49,
+    "name": "BugFix: Dict Key Collision Inversion",
+    "prompt": "Fix this dictionary inversion to group collisions into a list of keys:\ndef invert_dict(d):\n    return {v: k for k, v in d.items()}\nOutput only fixed function grouping into lists:",
+    "check": "setdefault",
+    "target": "res = {}; [res.setdefault(v, []).append(k) for k, v in d.items()]; return res"
+  },
+  {
+    "id": 50,
+    "name": "BugFix: Stale Cache TTL Expiry",
+    "prompt": "Fix this cache get function to check if item is expired by comparing timestamp + ttl with current time:\ndef is_valid(created_at, ttl, now):\n    return True\nOutput only the fixed function:",
+    "check": "now < created_at + ttl",
+    "target": "return now < (created_at + ttl)"
+  }
+]
