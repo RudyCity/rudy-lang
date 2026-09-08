@@ -25,6 +25,7 @@
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_model_asm.h"
 #include "rudy/ai_serving.h"
+#include "rudy/ai_gguf_converter.h"
 #include "rudy/semantic_ast_embed.h"
 #include "rudy/e2e_runner.h"
 #include <signal.h>
@@ -829,6 +830,12 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "train-asm") == 0 || strcmp(argv[1], "train-rasm") == 0)) {
         int r = handleTrainAsmCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "gguf-to-rmdl") == 0 || strcmp(argv[1], "convert-gguf") == 0)) {
+        int r = handleGgufToRmdlCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

@@ -2,6 +2,22 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.139.0] - 2026-09-08
+
+### Added
+- **Full GGUF to Native Rudy Binary Model (.rmdl) Converter (`src/ai_gguf_converter.c`, `include/rudy/ai_gguf_converter.h`)**:
+  - Implemented streaming high-performance converter translating entire GGUF models into standalone native Rudy `.rmdl` binary containers.
+  - Automatically parses GGUF v2/v3 headers, metadata key-value tables (architecture, vocabulary size, block count, hidden dimension, attention heads, context length), and all tensor descriptors.
+  - Serializes full computational graph layers (`Embedding`, `TransformerBlock` 0..N-1, `RMSNorm`, `Linear` LM head) and streams weights with INT8, FP32, or INT4 symmetric quantization.
+  - New runtime API functions:
+    - `gguf.to_rmdl(gguf_path, rmdl_path, [quant="int8"], [max_layers=0])`
+    - `gguf.convert_to_rmdl(gguf_path, rmdl_path, ...)`
+    - `torch.convert_gguf(gguf_path, rmdl_path, ...)`
+    - `torch.convert_gguf_to_rmdl(gguf_path, rmdl_path, ...)`
+  - New unified CLI commands:
+    - `rudy gguf-to-rmdl <input.gguf> -o <output.rmdl> [--quant int8|fp32] [--layers N]`
+    - `rudy convert <input.gguf> -o <output.rmdl>`
+
 ## [7.138.3] - 2026-09-08
 
 ### Added

@@ -9,6 +9,7 @@
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_serving.h"
+#include "rudy/ai_gguf_converter.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -967,6 +968,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);
+    defineNativeInTable(&torchMod->globals, "convert_gguf", torchConvertGgufNative, -1);
+    defineNativeInTable(&torchMod->globals, "convert_gguf_to_rmdl", torchConvertGgufNative, -1);
 
     // Neural Assembly Serialization (.rasm container) & Training
     defineNativeInTable(&torchMod->globals, "export_asm", torchExportAsmNative, -1);

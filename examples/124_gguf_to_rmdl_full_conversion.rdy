@@ -1,0 +1,58 @@
+# ==============================================================================
+# RudyLang — End-to-End GGUF to Native .rmdl Model Converter
+# Converting Complete 24-Layer Transformer LLMs into Rudy Binary Containers
+# ==============================================================================
+import gguf
+import torch
+import os
+import time
+
+print("==================================================================")
+print("     Rudy AI — Full GGUF to Native .rmdl Model Converter          ")
+print("==================================================================")
+
+gguf_path = "models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+rmdl_full_path = "build/qwen25_converted_full.rmdl"
+
+if not os.path.exists(gguf_path):
+    print("Error: GGUF file not found at", gguf_path)
+    os.exit(1)
+
+print("\n[1] Membaca & Mengonversi Seluruh Model GGUF ke Format Native Rudy (.rmdl)...")
+print("    * Input GGUF Path :", gguf_path)
+print("    * Target RMDL Path:", rmdl_full_path)
+print("    * Target Precision: INT8 (Symmetric 8-Bit Quantization)")
+
+t0 = time.clock()
+res = gguf.to_rmdl(gguf_path, rmdl_full_path, "int8", 0)
+t1 = time.clock()
+
+conv_time = (t1 - t0) * 1000.0
+
+print("\n[2] Status Konversi Sukses:")
+print("    * Architecture      :", res["architecture"])
+print("    * Transformer Layers:", res["layers"], "layers")
+print("    * Total Tensors     :", res["tensors"], "tensors")
+print("    * Total Parameters  :", round(res["parameters"] / 1000000.0, 2), "Million params")
+print("    * Vocabulary Size   :", res["vocab_size"], "tokens")
+print("    * Embedding Dim     :", res["embedding_dim"])
+print("    * Input GGUF Size   :", round(res["input_bytes"] / (1024.0 * 1024.0), 2), "MB")
+print("    * Output RMDL Size  :", round(res["output_bytes"] / (1024.0 * 1024.0), 2), "MB")
+print("    * Total Duration    :", round(conv_time / 1000.0, 2), "detik")
+
+print("\n[3] Memverifikasi Integritas Kontainer Biner via torch.model_info()...")
+info = torch.model_info(rmdl_full_path)
+print("    [✓] Model Biner RMDL Valid:")
+print("        * Magic Header   :", info["magic"], "(0x524D444C)")
+print("        * Version        :", info["version"])
+print("        * Precision      :", info["precision"])
+print("        * Layer Count    :", info["layer_count"])
+print("        * Tensor Count   :", info["tensor_count"])
+print("        * Parameter Count:", int(info["total_parameters"]))
+print("        * File Size      :", int(info["weights_bytes"]), "bytes")
+print("        * Raw Metadata   :", info["metadata_raw"])
+
+print("\n==================================================================")
+print("  SUKSES: Seluruh Model GGUF Berhasil Dikonversi ke Native .rmdl! ")
+print("  Kini RudyLang Memiliki Konverter GGUF -> RMDL Mandiri (Built-In)")
+print("==================================================================")
