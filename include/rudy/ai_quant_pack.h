@@ -139,6 +139,9 @@ static inline float rmdlBf16ToFloat(uint16_t b) {
 // ============================================================================
 
 static inline int rmdlFlagToBits(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT0125) return 0; // 0.125-bit (sub-bit)
+    if (flags & RMDL_FLAG_BIT025) return 0;  // 0.25-bit (sub-bit)
+    if (flags & RMDL_FLAG_BIT05) return 0;   // 0.5-bit (sub-bit)
     if (flags & RMDL_FLAG_BIT1) return 1;
     if (flags & RMDL_FLAG_INT2) return 2;
     if (flags & RMDL_FLAG_INT3) return 3;
@@ -153,7 +156,24 @@ static inline int rmdlFlagToBits(uint32_t flags) {
     return 8;
 }
 
+static inline int rmdlSubBitBlockSize(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT0125) return 64; // 64 weights/byte = 0.125 bit/weight
+    if (flags & RMDL_FLAG_BIT025) return 32;  // 32 weights/byte = 0.25 bit/weight
+    if (flags & RMDL_FLAG_BIT05) return 16;   // 16 weights/byte = 0.5 bit/weight
+    return 8;
+}
+
+static inline int rmdlSubBitWeightsPerBit(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT0125) return 8; // 8 weights per bit
+    if (flags & RMDL_FLAG_BIT025) return 4;  // 4 weights per bit
+    if (flags & RMDL_FLAG_BIT05) return 2;   // 2 weights per bit
+    return 1;
+}
+
 static inline const char* rmdlFlagToString(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT0125) return "bit0.125";
+    if (flags & RMDL_FLAG_BIT025) return "bit0.25";
+    if (flags & RMDL_FLAG_BIT05) return "bit0.5";
     if (flags & RMDL_FLAG_BIT1) return "bit1";
     if (flags & RMDL_FLAG_TERNARY) return "ternary";
     if (flags & RMDL_FLAG_INT2) return "int2";
@@ -171,6 +191,9 @@ static inline const char* rmdlFlagToString(uint32_t flags) {
 
 static inline uint32_t rmdlStringToFlag(const char* s) {
     if (!s) return RMDL_FLAG_INT8;
+    if (strcmp(s, "bit0.125") == 0 || strcmp(s, "0.125bit") == 0 || strcmp(s, "vq64") == 0) return RMDL_FLAG_BIT0125;
+    if (strcmp(s, "bit0.25") == 0 || strcmp(s, "0.25bit") == 0 || strcmp(s, "vq32") == 0) return RMDL_FLAG_BIT025;
+    if (strcmp(s, "bit0.5") == 0 || strcmp(s, "0.5bit") == 0 || strcmp(s, "vq16") == 0) return RMDL_FLAG_BIT05;
     if (strcmp(s, "bit1") == 0 || strcmp(s, "1bit") == 0 || strcmp(s, "binary") == 0) return RMDL_FLAG_BIT1;
     if (strcmp(s, "ternary") == 0 || strcmp(s, "bit1.58") == 0 || strcmp(s, "1.58bit") == 0) return RMDL_FLAG_TERNARY;
     if (strcmp(s, "int2") == 0 || strcmp(s, "bit2") == 0 || strcmp(s, "2bit") == 0) return RMDL_FLAG_INT2;
@@ -199,6 +222,15 @@ static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, ui
     }
     if (flags & RMDL_FLAG_TERNARY) {
         return ((totalElements + 3) / 4) + sizeof(float);
+    }
+    if (flags & RMDL_FLAG_BIT0125) {
+        return ((totalElements + 63) / 64) + sizeof(float);
+    }
+    if (flags & RMDL_FLAG_BIT025) {
+        return ((totalElements + 31) / 32) + sizeof(float);
+    }
+    if (flags & RMDL_FLAG_BIT05) {
+        return ((totalElements + 15) / 16) + sizeof(float);
     }
     int bits = rmdlFlagToBits(flags);
     return ((totalElements * (uint64_t)bits + 7) / 8) + sizeof(float);

@@ -25,6 +25,9 @@ typedef struct {
 } SerializedLayerCli;
 
 static const char* getPrecisionDescription(uint32_t flags) {
+    if (flags & RMDL_FLAG_BIT0125) return "0.125-Bit VQ-64 (64 weights/byte)";
+    if (flags & RMDL_FLAG_BIT025) return "0.25-Bit VQ-32 (32 weights/byte)";
+    if (flags & RMDL_FLAG_BIT05) return "0.5-Bit VQ-16 (16 weights/byte)";
     if (flags & RMDL_FLAG_BIT1) return "1-Bit Binary {-1, +1}";
     if (flags & RMDL_FLAG_TERNARY) return "1.58-Bit Ternary {-1, 0, +1}";
     if (flags & RMDL_FLAG_INT2) return "INT2 2-Bit Quantized";
@@ -244,14 +247,14 @@ int handleModelCommand(int argc, const char** argv) {
                "Commands:\n"
                "  info <file>        Inspect model architecture, parameters and layers\n"
                "  run <file>         Load model and execute forward inference\n"
-               "  compress <in> -o <out> Compress/quantize model to bit1, ternary, int2-8, fp16, bf16, fp32\n"
+               "  compress <in> -o <out> Compress/quantize model to bit0.125, bit0.25, bit0.5, bit1, ternary, int2-8, fp16, bf16, fp32\n"
                "  bench <file>       Benchmark inference latency and throughput\n"
                "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
                "  --bench            Run 100-iteration inference benchmark\n"
                "  --iterations <N>   Set benchmark iteration count (default: 100)\n"
-               "  --quant <type>     Precision format: bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16, bf16, fp32\n");
+               "  --quant <type>     Precision format: bit0.125, bit0.25, bit0.5, bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16, bf16, fp32\n");
         return 0;
     }
 

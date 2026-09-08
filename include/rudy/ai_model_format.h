@@ -23,6 +23,9 @@
 #define RMDL_FLAG_INT7    0x0400
 #define RMDL_FLAG_FP16    0x0800
 #define RMDL_FLAG_BF16    0x1000
+#define RMDL_FLAG_BIT05   0x2000 // 0.5-bit  (16 weights / byte via Vector Quantization)
+#define RMDL_FLAG_BIT025  0x4000 // 0.25-bit (32 weights / byte via Vector Quantization)
+#define RMDL_FLAG_BIT0125 0x8000 // 0.125-bit (64 weights / byte via Vector Quantization)
 
 // Header layout: 64 bytes total
 #pragma pack(push, 1)

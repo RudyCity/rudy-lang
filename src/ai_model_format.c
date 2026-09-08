@@ -289,7 +289,32 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     }
 
     // Write weights stream according to flags
-    if (flags & RMDL_FLAG_BIT1) {
+    if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+        int wPerBit = rmdlSubBitWeightsPerBit(flags);
+        int wPerByte = wPerBit * 8;
+        for (int t = 0; t < tensorCount; t++) {
+            ObjTensor* tens = sTensors[t].tensor;
+            double sumAbs = 0.0;
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
+            fwrite(&scale, sizeof(float), 1, f);
+            for (int64_t i = 0; i < tens->totalElements; i += wPerByte) {
+                uint8_t b = 0;
+                for (int bit = 0; bit < 8; bit++) {
+                    int64_t groupStart = i + (int64_t)bit * wPerBit;
+                    if (groupStart >= tens->totalElements) break;
+                    double groupSum = 0.0;
+                    for (int g = 0; g < wPerBit && (groupStart + g) < tens->totalElements; g++) {
+                        groupSum += tens->data[groupStart + g];
+                    }
+                    if (groupSum >= 0.0) {
+                        b |= (uint8_t)(1 << bit);
+                    }
+                }
+                fputc(b, f);
+            }
+        }
+    } else if (flags & RMDL_FLAG_BIT1) {
         for (int t = 0; t < tensorCount; t++) {
             ObjTensor* tens = sTensors[t].tensor;
             double sumAbs = 0.0;
@@ -493,7 +518,32 @@ Value rmdlLoadModel(const char* filepath) {
         loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);
         push(OBJ_VAL(loadedTensors[t]));
 
-        if (header.flags & RMDL_FLAG_BIT1) {
+        if (header.flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+            int wPerBit = rmdlSubBitWeightsPerBit(header.flags);
+            int wPerByte = wPerBit * 8;
+            float scale = 1.0f;
+            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
+            double dScale = (double)scale;
+            int64_t total = (int64_t)sTensors[t].totalElements;
+            uint8_t chunk[65536];
+            int64_t i = 0;
+            while (i < total) {
+                int64_t remaining = total - i;
+                int64_t bytesToRead = (remaining + wPerByte - 1) / wPerByte;
+                if (bytesToRead > 65536) bytesToRead = 65536;
+                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
+                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
+                    uint8_t b = chunk[k];
+                    for (int bit = 0; bit < 8 && i < total; bit++) {
+                        double sign = (b & (1 << bit)) ? 1.0 : -1.0;
+                        double val = sign * dScale;
+                        for (int g = 0; g < wPerBit && i < total; g++) {
+                            loadedTensors[t]->data[i++] = val;
+                        }
+                    }
+                }
+            }
+        } else if (header.flags & RMDL_FLAG_BIT1) {
             float scale = 1.0f;
             if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
             double dScale = (double)scale;

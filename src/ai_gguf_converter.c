@@ -406,6 +406,40 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(hChunk, sizeof(uint16_t), nRead, fOut);
                 written += (uint64_t)nRead;
             }
+        } else if (rmdlFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+            int wPerBit = rmdlSubBitWeightsPerBit(rmdlFlags);
+            int wPerByte = wPerBit * 8;
+            float scale = 1.0f;
+            fwrite(&scale, sizeof(float), 1, fOut);
+
+            uint64_t written = 0;
+            while (written < elems) {
+                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
+                if (toProcess < (elems - written)) {
+                    toProcess = (toProcess / (uint64_t)wPerByte) * (uint64_t)wPerByte;
+                    if (toProcess == 0) toProcess = (uint64_t)wPerByte;
+                }
+                size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
+                if (nRead == 0) break;
+                size_t packedBytes = (nRead + wPerByte - 1) / wPerByte;
+                for (size_t k = 0; k < packedBytes; k++) {
+                    uint8_t b = 0;
+                    for (int bit = 0; bit < 8; bit++) {
+                        size_t groupStart = k * (size_t)wPerByte + (size_t)bit * (size_t)wPerBit;
+                        if (groupStart >= nRead) break;
+                        int32_t groupSum = 0;
+                        for (int g = 0; g < wPerBit && (groupStart + g) < nRead; g++) {
+                            groupSum += (int32_t)(int8_t)readChunk[groupStart + g];
+                        }
+                        if (groupSum >= 0) {
+                            b |= (uint8_t)(1 << bit);
+                        }
+                    }
+                    writeChunk[k] = (int8_t)b;
+                }
+                fwrite(writeChunk, 1, packedBytes, fOut);
+                written += (uint64_t)nRead;
+            }
         } else if (rmdlFlags & RMDL_FLAG_BIT1) {
             float scale = 1.0f;
             fwrite(&scale, sizeof(float), 1, fOut);

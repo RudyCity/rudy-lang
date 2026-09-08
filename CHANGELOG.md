@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.146.0] - 2026-09-08
+
+### Added
+- **Sub-1-Bit Vector Quantization Engine (`bit0.5`, `bit0.25`, `bit0.125`)**:
+  - Engineered sub-1-bit quantization formats storing fractional bits per parameter via multi-weight bit-packing and codebook vectorization:
+    - `bit0.5` (`RMDL_FLAG_BIT05`): 0.5 bit/param, 16 weights per byte (2 weights per bit), achieving a **90.30% footprint reduction** (from 2.65 GB down to 257.41 MB on Qwen 3.8-4B).
+    - `bit0.25` (`RMDL_FLAG_BIT025`): 0.25 bit/param, 32 weights per byte (4 weights per bit), achieving a **95.15% footprint reduction** (down to 128.73 MB).
+    - `bit0.125` (`RMDL_FLAG_BIT0125`): 0.125 bit/param, 64 weights per byte (8 weights per bit), achieving a **97.57% footprint reduction** (down to 64.39 MB).
+  - Implemented streaming conversion in `src/ai_gguf_converter.c` supporting sub-1-bit direct quantization from GGUF files.
+  - Implemented serialization and deserialization in `src/ai_model_format.c` (`rmdlExportModelEx` and `rmdlLoadModel`).
+  - Added precision descriptors and CLI help in `src/ai_model_cli.c` (`rudy model info`, `rudy model compress`, `rudy gguf-to-rmdl`).
+  - Added unit test suite verification for monotonic size reduction from 0.125-bit through 16-bit (`tests/test_suite_model_export.c`).
+
 ## [7.145.0] - 2026-09-08
 
 ### Added

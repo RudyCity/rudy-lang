@@ -84,8 +84,8 @@ void testModelExportAndInferenceSuite(void) {
         "reloaded_int8 = torch.load_model(export_int8)\n"
         "pred_int8 = reloaded_int8(x)\n"
         "assert pred_int8 != None, 'int8 reloaded prediction is valid'\n"
-        "# 9. Verify Multi-Bit Precision Hierarchy (bit1, ternary, int2, int3, int4, int5, int6, int7, int8, fp16)\n"
-        "for prec in ['bit1', 'ternary', 'int2', 'int3', 'int4', 'int5', 'int6', 'int7', 'int8', 'fp16']:\n"
+        "# 9. Verify Multi-Bit Precision Hierarchy (bit0.125, bit0.25, bit0.5, bit1, ternary, int2-8, fp16)\n"
+        "for prec in ['bit0.125', 'bit0.25', 'bit0.5', 'bit1', 'ternary', 'int2', 'int3', 'int4', 'int5', 'int6', 'int7', 'int8', 'fp16']:\n"
         "    p = 'build/test_model_' + prec + '.rmdl'\n"
         "    ok = model.export(p, prec)\n"
         "    assert ok == True, prec + ' export succeeded'\n"
@@ -96,6 +96,9 @@ void testModelExportAndInferenceSuite(void) {
         "    assert pred != None, prec + ' inference valid'\n"
         "\n"
         "# 10. Verify Strict Bit-Packing Monotonic Size Reduction\n"
+        "info_b0125 = torch.model_info('build/test_model_bit0.125.rmdl')\n"
+        "info_b025 = torch.model_info('build/test_model_bit0.25.rmdl')\n"
+        "info_b05 = torch.model_info('build/test_model_bit0.5.rmdl')\n"
         "info_b1 = torch.model_info('build/test_model_bit1.rmdl')\n"
         "info_i2 = torch.model_info('build/test_model_int2.rmdl')\n"
         "info_i3 = torch.model_info('build/test_model_int3.rmdl')\n"
@@ -104,6 +107,9 @@ void testModelExportAndInferenceSuite(void) {
         "info_i6 = torch.model_info('build/test_model_int6.rmdl')\n"
         "info_i7 = torch.model_info('build/test_model_int7.rmdl')\n"
         "info_f16 = torch.model_info('build/test_model_fp16.rmdl')\n"
+        "assert info_b0125['weights_bytes'] < info_b025['weights_bytes'], 'bit0.125 < bit0.25'\n"
+        "assert info_b025['weights_bytes'] < info_b05['weights_bytes'], 'bit0.25 < bit0.5'\n"
+        "assert info_b05['weights_bytes'] < info_b1['weights_bytes'], 'bit0.5 < bit1'\n"
         "assert info_b1['weights_bytes'] < info_i2['weights_bytes'], 'bit1 < int2'\n"
         "assert info_i2['weights_bytes'] < info_i3['weights_bytes'], 'int2 < int3'\n"
         "assert info_i3['weights_bytes'] < info_i4['weights_bytes'], 'int3 < int4'\n"
@@ -114,7 +120,7 @@ void testModelExportAndInferenceSuite(void) {
         "assert info_int8['weights_bytes'] < info_f16['weights_bytes'], 'int8 < fp16'\n"
         "assert info_f16['weights_bytes'] < info_fp32['weights_bytes'], 'fp16 < fp32'\n"
         "\n"
-        "print('Multi-Bit model export (.rmdl), 1-bit to 16-bit quantization hierarchy verified successfully!')\n";
+        "print('Multi-Bit model export (.rmdl), sub-1-bit to 16-bit quantization hierarchy verified successfully!')\n";
 
     InterpretResult result = interpret(code);
     if (result != INTERPRET_OK) {
