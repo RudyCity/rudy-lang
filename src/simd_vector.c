@@ -142,14 +142,14 @@ double simdVectorDot(const double* a, const double* b, size_t n) {
         __m256d vb0 = _mm256_loadu_pd(&b[i]);
         __m256d va1 = _mm256_loadu_pd(&a[i + 4]);
         __m256d vb1 = _mm256_loadu_pd(&b[i + 4]);
-        vsum0 = _mm256_add_pd(vsum0, _mm256_mul_pd(va0, vb0));
-        vsum1 = _mm256_add_pd(vsum1, _mm256_mul_pd(va1, vb1));
+        vsum0 = _mm256_fmadd_pd(va0, vb0, vsum0);
+        vsum1 = _mm256_fmadd_pd(va1, vb1, vsum1);
     }
     vsum0 = _mm256_add_pd(vsum0, vsum1);
     for (; i + 4 <= n; i += 4) {
         __m256d va = _mm256_loadu_pd(&a[i]);
         __m256d vb = _mm256_loadu_pd(&b[i]);
-        vsum0 = _mm256_add_pd(vsum0, _mm256_mul_pd(va, vb));
+        vsum0 = _mm256_fmadd_pd(va, vb, vsum0);
     }
     double acc[4];
     _mm256_storeu_pd(acc, vsum0);
@@ -215,39 +215,149 @@ void simdVectorSigmoid(const double* in, double* out, size_t n) {
 }
 
 void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, size_t K, size_t N) {
-    memset(C, 0, M * N * sizeof(double));
+    if (!A || !B || !C || M == 0 || K == 0 || N == 0) return;
 
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    // 1. Vector-Matrix Multiply Fast Path (M == 1, autoregressive token-by-token decoding)
+    if (M == 1) {
+        size_t j = 0;
+        for (; j + 8 <= N; j += 8) {
+            __m256d vc0 = _mm256_setzero_pd();
+            __m256d vc1 = _mm256_setzero_pd();
+            size_t k = 0;
+            // 2x unrolled k loop
+            for (; k + 2 <= K; k += 2) {
+                __m256d va0 = _mm256_set1_pd(A[k]);
+                __m256d va1 = _mm256_set1_pd(A[k + 1]);
+                const double* bRow0 = B + k * N + j;
+                const double* bRow1 = B + (k + 1) * N + j;
+                __m256d vb0_0 = _mm256_loadu_pd(bRow0);
+                __m256d vb1_0 = _mm256_loadu_pd(bRow0 + 4);
+                __m256d vb0_1 = _mm256_loadu_pd(bRow1);
+                __m256d vb1_1 = _mm256_loadu_pd(bRow1 + 4);
+                vc0 = _mm256_fmadd_pd(va0, vb0_0, vc0);
+                vc1 = _mm256_fmadd_pd(va0, vb1_0, vc1);
+                vc0 = _mm256_fmadd_pd(va1, vb0_1, vc0);
+                vc1 = _mm256_fmadd_pd(va1, vb1_1, vc1);
+            }
+            for (; k < K; k++) {
+                __m256d va = _mm256_set1_pd(A[k]);
+                const double* bRow = B + k * N + j;
+                vc0 = _mm256_fmadd_pd(va, _mm256_loadu_pd(bRow), vc0);
+                vc1 = _mm256_fmadd_pd(va, _mm256_loadu_pd(bRow + 4), vc1);
+            }
+            _mm256_storeu_pd(&C[j], vc0);
+            _mm256_storeu_pd(&C[j + 4], vc1);
+        }
+        for (; j + 4 <= N; j += 4) {
+            __m256d vc = _mm256_setzero_pd();
+            for (size_t k = 0; k < K; k++) {
+                __m256d va = _mm256_set1_pd(A[k]);
+                __m256d vb = _mm256_loadu_pd(B + k * N + j);
+                vc = _mm256_fmadd_pd(va, vb, vc);
+            }
+            _mm256_storeu_pd(&C[j], vc);
+        }
+        for (; j < N; j++) {
+            double sum = 0.0;
+            for (size_t k = 0; k < K; k++) {
+                sum += A[k] * B[k * N + j];
+            }
+            C[j] = sum;
+        }
+        return;
+    }
+
+    // 2. Small sequence general GEMM (prompt token processing M <= 16)
+    if (M <= 16) {
+        memset(C, 0, M * N * sizeof(double));
+        for (size_t i = 0; i < M; i++) {
+            const size_t rowA = i * K;
+            const size_t rowC = i * N;
+            size_t j = 0;
+            for (; j + 8 <= N; j += 8) {
+                __m256d vc0 = _mm256_setzero_pd();
+                __m256d vc1 = _mm256_setzero_pd();
+                for (size_t k = 0; k < K; k++) {
+                    __m256d va = _mm256_set1_pd(A[rowA + k]);
+                    const double* bRow = B + k * N + j;
+                    vc0 = _mm256_fmadd_pd(va, _mm256_loadu_pd(bRow), vc0);
+                    vc1 = _mm256_fmadd_pd(va, _mm256_loadu_pd(bRow + 4), vc1);
+                }
+                _mm256_storeu_pd(&C[rowC + j], vc0);
+                _mm256_storeu_pd(&C[rowC + j + 4], vc1);
+            }
+            for (; j + 4 <= N; j += 4) {
+                __m256d vc = _mm256_setzero_pd();
+                for (size_t k = 0; k < K; k++) {
+                    __m256d va = _mm256_set1_pd(A[rowA + k]);
+                    vc = _mm256_fmadd_pd(va, _mm256_loadu_pd(B + k * N + j), vc);
+                }
+                _mm256_storeu_pd(&C[rowC + j], vc);
+            }
+            for (; j < N; j++) {
+                double sum = 0.0;
+                for (size_t k = 0; k < K; k++) {
+                    sum += A[rowA + k] * B[k * N + j];
+                }
+                C[rowC + j] = sum;
+            }
+        }
+        return;
+    }
+
+    // 3. Cache-Blocked GEMM (M > 16) for large batch matrix multiplication
+    memset(C, 0, M * N * sizeof(double));
+    const size_t BLOCK_K = 64;
+    const size_t BLOCK_J = 64;
+    for (size_t k0 = 0; k0 < K; k0 += BLOCK_K) {
+        size_t kMax = (k0 + BLOCK_K < K) ? k0 + BLOCK_K : K;
+        for (size_t j0 = 0; j0 < N; j0 += BLOCK_J) {
+            size_t jMax = (j0 + BLOCK_J < N) ? j0 + BLOCK_J : N;
+            for (size_t i = 0; i < M; i++) {
+                const size_t rowA = i * K;
+                const size_t rowC = i * N;
+                for (size_t k = k0; k < kMax; k++) {
+                    __m256d va = _mm256_set1_pd(A[rowA + k]);
+                    const size_t rowB = k * N;
+                    size_t j = j0;
+                    for (; j + 8 <= jMax; j += 8) {
+                        __m256d vb0 = _mm256_loadu_pd(&B[rowB + j]);
+                        __m256d vb1 = _mm256_loadu_pd(&B[rowB + j + 4]);
+                        __m256d vc0 = _mm256_loadu_pd(&C[rowC + j]);
+                        __m256d vc1 = _mm256_loadu_pd(&C[rowC + j + 4]);
+                        vc0 = _mm256_fmadd_pd(va, vb0, vc0);
+                        vc1 = _mm256_fmadd_pd(va, vb1, vc1);
+                        _mm256_storeu_pd(&C[rowC + j], vc0);
+                        _mm256_storeu_pd(&C[rowC + j + 4], vc1);
+                    }
+                    for (; j + 4 <= jMax; j += 4) {
+                        __m256d vb = _mm256_loadu_pd(&B[rowB + j]);
+                        __m256d vc = _mm256_loadu_pd(&C[rowC + j]);
+                        vc = _mm256_fmadd_pd(va, vb, vc);
+                        _mm256_storeu_pd(&C[rowC + j], vc);
+                    }
+                    for (; j < jMax; j++) {
+                        C[rowC + j] += A[rowA + k] * B[rowB + j];
+                    }
+                }
+            }
+        }
+    }
+#else
+    memset(C, 0, M * N * sizeof(double));
     for (size_t i = 0; i < M; i++) {
         const size_t rowA = i * K;
         const size_t rowC = i * N;
         for (size_t k = 0; k < K; k++) {
             const double a_val = A[rowA + k];
             const size_t rowB = k * N;
-            size_t j = 0;
-#if defined(RUDY_HAS_X86_INTRINSICS)
-            __m256d va = _mm256_set1_pd(a_val);
-            for (; j + 8 <= N; j += 8) {
-                __m256d vb0 = _mm256_loadu_pd(&B[rowB + j]);
-                __m256d vb1 = _mm256_loadu_pd(&B[rowB + j + 4]);
-                __m256d vc0 = _mm256_loadu_pd(&C[rowC + j]);
-                __m256d vc1 = _mm256_loadu_pd(&C[rowC + j + 4]);
-                vc0 = _mm256_add_pd(vc0, _mm256_mul_pd(va, vb0));
-                vc1 = _mm256_add_pd(vc1, _mm256_mul_pd(va, vb1));
-                _mm256_storeu_pd(&C[rowC + j], vc0);
-                _mm256_storeu_pd(&C[rowC + j + 4], vc1);
-            }
-            for (; j + 4 <= N; j += 4) {
-                __m256d vb = _mm256_loadu_pd(&B[rowB + j]);
-                __m256d vc = _mm256_loadu_pd(&C[rowC + j]);
-                vc = _mm256_add_pd(vc, _mm256_mul_pd(va, vb));
-                _mm256_storeu_pd(&C[rowC + j], vc);
-            }
-#endif
-            for (; j < N; j++) {
+            for (size_t j = 0; j < N; j++) {
                 C[rowC + j] += a_val * B[rowB + j];
             }
         }
     }
+#endif
 }
 
 double simdVectorMax(const double* a, size_t n) {
@@ -439,7 +549,7 @@ void simdVectorFMA(const double* a, const double* b, const double* c, double* ou
         __m256d va = _mm256_loadu_pd(&a[i]);
         __m256d vb = _mm256_loadu_pd(&b[i]);
         __m256d vc = _mm256_loadu_pd(&c[i]);
-        _mm256_storeu_pd(&out[i], _mm256_add_pd(_mm256_mul_pd(va, vb), vc));
+        _mm256_storeu_pd(&out[i], _mm256_fmadd_pd(va, vb, vc));
     }
 #endif
     for (; i < n; i++) {

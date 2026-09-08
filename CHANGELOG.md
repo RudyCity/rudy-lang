@@ -2,6 +2,24 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.140.0] - 2026-09-08
+
+### Performance
+- **AVX2 FMA Register-Accumulated GEMV & Cache-Blocked GEMM (`src/simd_vector.c`)**:
+  - Implemented dedicated register-accumulated vector-matrix multiplication (`M == 1`) with 2x unrolled $K$ loops utilizing hardware FMA3 (`_mm256_fmadd_pd`), reducing memory writes to destination vector $C$ by up to 99%.
+  - Added sequence-tiled GEMM for prompt processing ($M \le 16$) and 2D cache-blocked GEMM ($64 \times 64$ sub-blocks) for large batch matrix multiplication ($M > 16$).
+  - Vectorized `simdVectorDot` and `simdVectorFMA` using single-cycle `_mm256_fmadd_pd`.
+- **Multi-Core Column-Partitioned GEMV & Vectorized Workers (`src/gpu.c`)**:
+  - Upgraded `gemmThreadWorker` with 256-bit AVX2 FMA instructions.
+  - Implemented `gemvColThreadWorker` partitioning matrix columns $N$ across CPU worker threads for large sequence/vector projections ($M < 32, N \ge 256$), achieving multi-core scaling with zero lock contention.
+- **RMDL SIMD Dequantization & 2MB Stream Caching (`src/ai_model_format.c`)**:
+  - Vectorized INT8 $\to$ FP64 dequantization via `_mm256_cvtepi8_epi32` and `_mm256_cvtepi32_pd` (widening 8 int8 values directly to double-precision floats).
+  - Vectorized FP32 $\to$ FP64 conversion via `_mm256_cvtps_pd`.
+  - Configured 2MB system stream I/O page buffering via `setvbuf` during `.rmdl` model deserialization.
+- **1MB Streaming Chunk Buffers in GGUF Converter (`src/ai_gguf_converter.c`)**:
+  - Expanded dynamic streaming chunk buffers from 256KB to 1MB (1,048,576 bytes).
+  - Unrolled AVX2 INT8 clamping loop 2x (processing 64 bytes per instruction cycle).
+
 ## [7.139.1] - 2026-09-08
 
 ### Performance

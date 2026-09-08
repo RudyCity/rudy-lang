@@ -194,9 +194,12 @@ for i in range(total_q):
 
     if is_sample:
         speedup = g_lat / (r_lat if r_lat > 0.01 else 0.01)
+        last_l = logits.row(-1)
+        next_tok = int(last_l.argmax())
+        rmdl_token_text = tok.decode([next_tok])
         print(f"[{i+1}/{total_q}] Pertanyaan: {q}")
-        print(f"      * [GGUF Teks]       : \"{cleaned_resp}\" ({round(g_lat, 1)} ms)")
-        print(f"      * [Rudy .rmdl Latent]: Shape {h.shape()} | TokenCount {tokens.shape()[0]} ({round(r_lat, 2)} ms)")
+        print(f"      * [GGUF Teks]        : \"{cleaned_resp}\" ({round(g_lat, 1)} ms)")
+        print(f"      * [Rudy .rmdl Teks]  : PredToken [{next_tok}] -> \"{rmdl_token_text}\" | Shape {h.shape()} ({round(r_lat, 2)} ms)")
         print(f"      * Speedup Rudy .rmdl : {round(speedup, 1)}x lebih cepat\n")
 
 print("==================================================================")
@@ -215,5 +218,5 @@ print(f" Rata-rata Latensi / Soal       | {round(avg_gguf_lat, 1)} ms / pertanya
 print(f" Rasio Kecepatan (Speedup)      | 1.0x (Baseline)         | {round(speedup_overall, 1)}x LEBIH CEPAT")
 print(f" Konsumsi Memori                | 832 MB GPU VRAM         | ~12 MB CPU RAM (0 GPU)")
 print(f" Dependensi Runtime             | llama.cpp / CUDA        | 100% Standalone Native")
-print(f" Output Utama                   | Kalimat Teks Bahasa     | Feature Vector / Logits")
+print(f" Output Utama                   | Kalimat Teks Bahasa     | Teks Token Decode & Logits")
 print("==================================================================")

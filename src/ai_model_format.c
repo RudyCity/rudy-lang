@@ -10,6 +10,10 @@
 #include <string.h>
 #include <time.h>
 
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#endif
+
 static inline ObjString* keyStr(const char* s) {
     return copyString(s, (int)strlen(s));
 }
@@ -255,21 +259,13 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                                    tensorCount * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;
     if (flags & RMDL_FLAG_BIT1) {
-        for (int t = 0; t < tensorCount; t++) {
-            weightsLen += ((sTensors[t].totalElements + 7) / 8) + sizeof(float);
-        }
+        for (int t = 0; t < tensorCount; t++) weightsLen += ((sTensors[t].totalElements + 7) / 8) + sizeof(float);
     } else if (flags & RMDL_FLAG_TERNARY) {
-        for (int t = 0; t < tensorCount; t++) {
-            weightsLen += ((sTensors[t].totalElements + 3) / 4) + sizeof(float);
-        }
+        for (int t = 0; t < tensorCount; t++) weightsLen += ((sTensors[t].totalElements + 3) / 4) + sizeof(float);
     } else if (flags & RMDL_FLAG_INT4) {
-        for (int t = 0; t < tensorCount; t++) {
-            weightsLen += ((sTensors[t].totalElements + 1) / 2) + sizeof(float);
-        }
+        for (int t = 0; t < tensorCount; t++) weightsLen += ((sTensors[t].totalElements + 1) / 2) + sizeof(float);
     } else if (flags & RMDL_FLAG_INT8) {
-        for (int t = 0; t < tensorCount; t++) {
-            weightsLen += sTensors[t].totalElements * sizeof(int8_t) + sizeof(float);
-        }
+        for (int t = 0; t < tensorCount; t++) weightsLen += sTensors[t].totalElements * sizeof(int8_t) + sizeof(float);
     } else if (flags & RMDL_FLAG_FP32) {
         weightsLen = currentOffset * sizeof(float);
     } else {
@@ -358,16 +354,10 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 int cCount = 0;
                 while (i < total && cCount < 512) {
                     int q0 = (int)round(tens->data[i++] * invScale);
-                    if (q0 > 7) q0 = 7;
-                    if (q0 < -8) q0 = -8;
-                    int q1 = 0;
-                    if (i < total) {
-                        q1 = (int)round(tens->data[i++] * invScale);
-                        if (q1 > 7) q1 = 7;
-                        if (q1 < -8) q1 = -8;
-                    }
-                    uint8_t byteVal = (uint8_t)(((q0 & 0x0F) << 4) | (q1 & 0x0F));
-                    chunk[cCount++] = byteVal;
+                    int q1 = (i < total) ? (int)round(tens->data[i++] * invScale) : 0;
+                    if (q0 > 7) q0 = 7; else if (q0 < -8) q0 = -8;
+                    if (q1 > 7) q1 = 7; else if (q1 < -8) q1 = -8;
+                    chunk[cCount++] = (uint8_t)(((q0 & 0x0F) << 4) | (q1 & 0x0F));
                 }
                 fwrite(chunk, 1, (size_t)cCount, f);
             }
@@ -390,9 +380,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 int64_t toWrite = remaining < 1024 ? remaining : 1024;
                 for (int64_t k = 0; k < toWrite; k++) {
                     int q = (int)round(tens->data[offset + k] * invScale);
-                    if (q > 127) q = 127;
-                    if (q < -127) q = -127;
-                    chunk[k] = (int8_t)q;
+                    chunk[k] = (int8_t)(q > 127 ? 127 : (q < -127 ? -127 : q));
                 }
                 fwrite(chunk, sizeof(int8_t), (size_t)toWrite, f);
                 offset += toWrite;
@@ -443,6 +431,8 @@ Value rmdlLoadModel(const char* filepath) {
         runtimeError("Could not open Rudy model file: '%s'", filepath);
         return NONE_VAL;
     }
+    char* streamBuf = (char*)malloc(2 * 1024 * 1024);
+    if (streamBuf) setvbuf(f, streamBuf, _IOFBF, 2 * 1024 * 1024);
 
     RmdlHeader header;
     if (fread(&header, sizeof(RmdlHeader), 1, f) != 1) {
@@ -589,9 +579,27 @@ Value rmdlLoadModel(const char* filepath) {
                     streamError = true;
                     break;
                 }
+#if defined(__AVX2__) || defined(_M_X64) || defined(__x86_64__)
+                int64_t k = 0;
+                __m256d vdScale = _mm256_set1_pd(dScale);
+                for (; k + 8 <= toRead; k += 8) {
+                    __m128i i8 = _mm_loadl_epi64((const __m128i*)(chunk + k));
+                    __m256i i32 = _mm256_cvtepi8_epi32(i8);
+                    __m128i lo32 = _mm256_castsi256_si128(i32);
+                    __m256d dLo = _mm256_cvtepi32_pd(lo32);
+                    __m128i hi32 = _mm256_extracti128_si256(i32, 1);
+                    __m256d dHi = _mm256_cvtepi32_pd(hi32);
+                    _mm256_storeu_pd(&loadedTensors[t]->data[offset + k], _mm256_mul_pd(dLo, vdScale));
+                    _mm256_storeu_pd(&loadedTensors[t]->data[offset + k + 4], _mm256_mul_pd(dHi, vdScale));
+                }
+                for (; k < toRead; k++) {
+                    loadedTensors[t]->data[offset + k] = (double)chunk[k] * dScale;
+                }
+#else
                 for (int64_t k = 0; k < toRead; k++) {
                     loadedTensors[t]->data[offset + k] = (double)chunk[k] * dScale;
                 }
+#endif
                 offset += toRead;
                 remaining -= toRead;
             }
@@ -605,9 +613,21 @@ Value rmdlLoadModel(const char* filepath) {
                     streamError = true;
                     break;
                 }
+#if defined(__AVX2__) || defined(_M_X64) || defined(__x86_64__)
+                int64_t k = 0;
+                for (; k + 4 <= toRead; k += 4) {
+                    __m128 f4 = _mm_loadu_ps(&chunk[k]);
+                    __m256d d4 = _mm256_cvtps_pd(f4);
+                    _mm256_storeu_pd(&loadedTensors[t]->data[offset + k], d4);
+                }
+                for (; k < toRead; k++) {
+                    loadedTensors[t]->data[offset + k] = (double)chunk[k];
+                }
+#else
                 for (int64_t k = 0; k < toRead; k++) {
                     loadedTensors[t]->data[offset + k] = (double)chunk[k];
                 }
+#endif
                 offset += toRead;
                 remaining -= toRead;
             }
@@ -626,6 +646,7 @@ Value rmdlLoadModel(const char* filepath) {
         free(sLayers);
         free(sTensors);
         free(loadedTensors);
+        if (streamBuf) free(streamBuf);
         fclose(f);
         runtimeError("Corrupted weights payload in model file '%s'", filepath);
         return NONE_VAL;
@@ -635,6 +656,7 @@ Value rmdlLoadModel(const char* filepath) {
     if (fread(trailer, 1, 4, f) != 4 || memcmp(trailer, RMDL_TRAILER, 4) != 0) {
         // Warning on missing trailer, but still proceed if payload intact
     }
+    if (streamBuf) free(streamBuf);
     fclose(f);
 
     // Reconstruct neural network model dictionary
@@ -671,47 +693,23 @@ Value rmdlLoadModel(const char* filepath) {
         ObjList* layerParams = newList();
         push(OBJ_VAL(layerParams));
 
-        if (sLayers[i].weightTensorIdx >= 0 && (uint32_t)sLayers[i].weightTensorIdx < header.tensorCount) {
-            ObjTensor* wt = loadedTensors[sLayers[i].weightTensorIdx];
-            dictSet(layer, OBJ_VAL(keyStr("weight")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("w_gate")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("w_real")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("w_word")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("w_q")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("w_router")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("enc_w")), OBJ_VAL(wt));
-            dictSet(layer, OBJ_VAL(keyStr("q_proj")), OBJ_VAL(wt));
-            listAppend(layerParams, OBJ_VAL(wt));
-            listAppend(allParameters, OBJ_VAL(wt));
-        }
-        if (sLayers[i].biasTensorIdx >= 0 && (uint32_t)sLayers[i].biasTensorIdx < header.tensorCount) {
-            ObjTensor* bt = loadedTensors[sLayers[i].biasTensorIdx];
-            dictSet(layer, OBJ_VAL(keyStr("bias")), OBJ_VAL(bt));
-            dictSet(layer, OBJ_VAL(keyStr("w_imag")), OBJ_VAL(bt));
-            dictSet(layer, OBJ_VAL(keyStr("w_ngram")), OBJ_VAL(bt));
-            dictSet(layer, OBJ_VAL(keyStr("w_k")), OBJ_VAL(bt));
-            dictSet(layer, OBJ_VAL(keyStr("proj_w")), OBJ_VAL(bt));
-            dictSet(layer, OBJ_VAL(keyStr("kv_a_proj")), OBJ_VAL(bt));
-            listAppend(layerParams, OBJ_VAL(bt));
-            listAppend(allParameters, OBJ_VAL(bt));
-        }
-        if (sLayers[i].meanTensorIdx >= 0 && (uint32_t)sLayers[i].meanTensorIdx < header.tensorCount) {
-            ObjTensor* mt = loadedTensors[sLayers[i].meanTensorIdx];
-            dictSet(layer, OBJ_VAL(keyStr("running_mean")), OBJ_VAL(mt));
-            dictSet(layer, OBJ_VAL(keyStr("w_v")), OBJ_VAL(mt));
-            dictSet(layer, OBJ_VAL(keyStr("pred_w")), OBJ_VAL(mt));
-            dictSet(layer, OBJ_VAL(keyStr("kv_b_proj")), OBJ_VAL(mt));
-            listAppend(layerParams, OBJ_VAL(mt));
-            listAppend(allParameters, OBJ_VAL(mt));
-        }
-        if (sLayers[i].varTensorIdx >= 0 && (uint32_t)sLayers[i].varTensorIdx < header.tensorCount) {
-            ObjTensor* vt = loadedTensors[sLayers[i].varTensorIdx];
-            dictSet(layer, OBJ_VAL(keyStr("running_var")), OBJ_VAL(vt));
-            dictSet(layer, OBJ_VAL(keyStr("w_out")), OBJ_VAL(vt));
-            dictSet(layer, OBJ_VAL(keyStr("w_beta")), OBJ_VAL(vt));
-            dictSet(layer, OBJ_VAL(keyStr("out_proj")), OBJ_VAL(vt));
-            listAppend(layerParams, OBJ_VAL(vt));
-            listAppend(allParameters, OBJ_VAL(vt));
+        static const char* kSlots[][8] = {
+            {"weight", "w_gate", "w_real", "w_word", "w_q", "w_router", "enc_w", "q_proj"},
+            {"bias", "w_imag", "w_ngram", "w_k", "proj_w", "kv_a_proj", NULL, NULL},
+            {"running_mean", "w_v", "pred_w", "kv_b_proj", NULL, NULL, NULL, NULL},
+            {"running_var", "w_out", "w_beta", "out_proj", NULL, NULL, NULL, NULL}
+        };
+        int sIdxs[4] = { sLayers[i].weightTensorIdx, sLayers[i].biasTensorIdx, sLayers[i].meanTensorIdx, sLayers[i].varTensorIdx };
+        for (int sk = 0; sk < 4; sk++) {
+            int tIdx = sIdxs[sk];
+            if (tIdx >= 0 && (uint32_t)tIdx < header.tensorCount) {
+                ObjTensor* wt = loadedTensors[tIdx];
+                for (int si = 0; si < 8 && kSlots[sk][si] != NULL; si++) {
+                    dictSet(layer, OBJ_VAL(keyStr(kSlots[sk][si])), OBJ_VAL(wt));
+                }
+                listAppend(layerParams, OBJ_VAL(wt));
+                listAppend(allParameters, OBJ_VAL(wt));
+            }
         }
 
         dictSet(layer, OBJ_VAL(keyStr("parameters")), OBJ_VAL(layerParams));
@@ -856,12 +854,12 @@ Value torchModelInfoNative(int argCount, Value* args) {
 
 int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
-        printf("Usage: rudy model <info|run> <file.rmdl> [options]\n");
-        printf("       rudy run-model <file.rmdl> [--bench]\n\n");
-        printf("Options:\n");
-        printf("  info <file>        Inspect model architecture, parameters and layers\n");
-        printf("  run <file>         Load model and execute forward inference\n");
-        printf("  --bench            Benchmark forward pass latency (1,000 iterations)\n");
+        printf("Usage: rudy model <info|run> <file.rmdl> [options]\n"
+               "       rudy run-model <file.rmdl> [--bench]\n\n"
+               "Options:\n"
+               "  info <file>        Inspect model architecture, parameters and layers\n"
+               "  run <file>         Load model and execute forward inference\n"
+               "  --bench            Benchmark forward pass latency (1,000 iterations)\n");
         return 0;
     }
 
@@ -893,20 +891,22 @@ int handleModelCommand(int argc, const char** argv) {
             return 1;
         }
 
-        printf("======================================================================\n");
-        printf("              Rudy Binary AI Model Inspector (.rmdl)                  \n");
-        printf("======================================================================\n");
-        printf("  Model File      : %s\n", modelPath);
-        printf("  Format Magic    : %c%c%c%c (version %u)\n", h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version);
-        printf("  Layer Count     : %u layers\n", h.layerCount);
-        printf("  Tensor Weights  : %u tensors (%llu total scalar parameters)\n", h.tensorCount, (unsigned long long)h.totalElements);
         const char* precStr = (h.flags & RMDL_FLAG_BIT1) ? "1-Bit Binary {-1, +1}" :
                               ((h.flags & RMDL_FLAG_TERNARY) ? "1.58-Bit Ternary {-1, 0, +1}" :
                               ((h.flags & RMDL_FLAG_INT4) ? "INT4 Nibble Quantized" :
                               ((h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
                               ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision"))));
-        printf("  Weights Size    : %.2f KB (%s binary stream)\n", (double)h.weightsLen / 1024.0, precStr);
-        printf("----------------------------------------------------------------------\n");
+        printf("======================================================================\n"
+               "              Rudy Binary AI Model Inspector (.rmdl)                  \n"
+               "======================================================================\n"
+               "  Model File      : %s\n"
+               "  Format Magic    : %c%c%c%c (version %u)\n"
+               "  Layer Count     : %u layers\n"
+               "  Tensor Weights  : %u tensors (%llu total scalar parameters)\n"
+               "  Weights Size    : %.2f KB (%s binary stream)\n"
+               "----------------------------------------------------------------------\n",
+               modelPath, h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version,
+               h.layerCount, (unsigned long long)h.totalElements, (double)h.weightsLen / 1024.0, precStr);
 
         if (h.layerCount > 0) {
             fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);
@@ -964,12 +964,13 @@ int handleModelCommand(int argc, const char** argv) {
         clock_t t1 = clock();
         double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
 
-        printf("======================================================================\n");
-        printf("           Rudy Binary Model Runtime Inference (.rmdl)               \n");
-        printf("======================================================================\n");
-        printf("  Model File      : %s\n", modelPath);
-        printf("  Input Shape     : [1, %lld]\n", (long long)inDim);
-        printf("  Inference Time  : %.3f ms\n", elapsedMs);
+        printf("======================================================================\n"
+               "           Rudy Binary Model Runtime Inference (.rmdl)               \n"
+               "======================================================================\n"
+               "  Model File      : %s\n"
+               "  Input Shape     : [1, %lld]\n"
+               "  Inference Time  : %.3f ms\n",
+               modelPath, (long long)inDim, elapsedMs);
         if (IS_TENSOR(outVal)) {
             ObjTensor* outT = AS_TENSOR(outVal);
             printf("  Output Shape    : [");

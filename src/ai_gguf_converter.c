@@ -351,8 +351,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         fwrite(&tensors[t].rmdlOffset, sizeof(uint64_t), 1, fOut);
     }
 
-    // Streaming weights conversion using 256KB buffers and AVX2 SIMD acceleration
-    const size_t kChunkSize = 262144;
+    // Streaming weights conversion using 1MB aligned buffers and 2x unrolled AVX2 SIMD acceleration
+    const size_t kChunkSize = 1048576;
     uint8_t* readChunk = (uint8_t*)malloc(kChunkSize);
     int8_t*  writeChunk = (int8_t*)malloc(kChunkSize);
     float*   fChunk = (float*)malloc(kChunkSize * sizeof(float));
@@ -381,6 +381,12 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 size_t k = 0;
                 __m256i vMin = _mm256_set1_epi8(-120);
                 __m256i vMax = _mm256_set1_epi8(120);
+                for (; k + 64 <= nRead; k += 64) {
+                    __m256i c0 = _mm256_loadu_si256((const __m256i*)(readChunk + k));
+                    __m256i c1 = _mm256_loadu_si256((const __m256i*)(readChunk + k + 32));
+                    _mm256_storeu_si256((__m256i*)(writeChunk + k), _mm256_min_epi8(_mm256_max_epi8(c0, vMin), vMax));
+                    _mm256_storeu_si256((__m256i*)(writeChunk + k + 32), _mm256_min_epi8(_mm256_max_epi8(c1, vMin), vMax));
+                }
                 for (; k + 32 <= nRead; k += 32) {
                     __m256i chunk = _mm256_loadu_si256((const __m256i*)(readChunk + k));
                     __m256i clamped = _mm256_min_epi8(_mm256_max_epi8(chunk, vMin), vMax);
@@ -412,10 +418,17 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 #if defined(RUDY_HAS_AVX2)
                 size_t k = 0;
                 __m256 inv127 = _mm256_set1_ps(1.0f / 127.0f);
+                for (; k + 16 <= nRead; k += 16) {
+                    __m128i i8_0 = _mm_loadl_epi64((const __m128i*)(readChunk + k));
+                    __m128i i8_1 = _mm_loadl_epi64((const __m128i*)(readChunk + k + 8));
+                    __m256 vf0 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(i8_0));
+                    __m256 vf1 = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(i8_1));
+                    _mm256_storeu_ps(&fChunk[k], _mm256_mul_ps(vf0, inv127));
+                    _mm256_storeu_ps(&fChunk[k + 8], _mm256_mul_ps(vf1, inv127));
+                }
                 for (; k + 8 <= nRead; k += 8) {
                     __m128i i8 = _mm_loadl_epi64((const __m128i*)(readChunk + k));
-                    __m256i i32 = _mm256_cvtepi8_epi32(i8);
-                    __m256 vf = _mm256_cvtepi32_ps(i32);
+                    __m256 vf = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(i8));
                     _mm256_storeu_ps(&fChunk[k], _mm256_mul_ps(vf, inv127));
                 }
                 for (; k < nRead; k++) {

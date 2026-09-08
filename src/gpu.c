@@ -11,6 +11,10 @@
 #include <windows.h>
 #endif
 
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#endif
+
 // ============================================================================
 // 1. GPU Hardware Discovery & Device Metrics
 // ============================================================================
@@ -161,16 +165,25 @@ static DWORD WINAPI gemmThreadWorker(LPVOID param) {
                         const double a_val = A[rowA + k];
                         const int64_t rowB = k * N;
                         int64_t j = j0;
+#if defined(RUDY_HAS_X86_INTRINSICS) || defined(_M_X64) || defined(__x86_64__)
+                        __m256d va = _mm256_set1_pd(a_val);
                         for (; j <= jMax - 8; j += 8) {
-                            C[rowC + j + 0] += a_val * B[rowB + j + 0];
-                            C[rowC + j + 1] += a_val * B[rowB + j + 1];
-                            C[rowC + j + 2] += a_val * B[rowB + j + 2];
-                            C[rowC + j + 3] += a_val * B[rowB + j + 3];
-                            C[rowC + j + 4] += a_val * B[rowB + j + 4];
-                            C[rowC + j + 5] += a_val * B[rowB + j + 5];
-                            C[rowC + j + 6] += a_val * B[rowB + j + 6];
-                            C[rowC + j + 7] += a_val * B[rowB + j + 7];
+                            __m256d vb0 = _mm256_loadu_pd(&B[rowB + j]);
+                            __m256d vb1 = _mm256_loadu_pd(&B[rowB + j + 4]);
+                            __m256d vc0 = _mm256_loadu_pd(&C[rowC + j]);
+                            __m256d vc1 = _mm256_loadu_pd(&C[rowC + j + 4]);
+                            vc0 = _mm256_fmadd_pd(va, vb0, vc0);
+                            vc1 = _mm256_fmadd_pd(va, vb1, vc1);
+                            _mm256_storeu_pd(&C[rowC + j], vc0);
+                            _mm256_storeu_pd(&C[rowC + j + 4], vc1);
                         }
+                        for (; j <= jMax - 4; j += 4) {
+                            __m256d vb = _mm256_loadu_pd(&B[rowB + j]);
+                            __m256d vc = _mm256_loadu_pd(&C[rowC + j]);
+                            vc = _mm256_fmadd_pd(va, vb, vc);
+                            _mm256_storeu_pd(&C[rowC + j], vc);
+                        }
+#endif
                         for (; j < jMax; j++) {
                             C[rowC + j] += a_val * B[rowB + j];
                         }
@@ -181,25 +194,82 @@ static DWORD WINAPI gemmThreadWorker(LPVOID param) {
     }
     return 0;
 }
+
+typedef struct {
+    const double* A;
+    const double* B;
+    double* C;
+    int64_t jStart;
+    int64_t jEnd;
+    int64_t M;
+    int64_t K;
+    int64_t N;
+} GemvWorkerTask;
+
+static DWORD WINAPI gemvColThreadWorker(LPVOID param) {
+    GemvWorkerTask* task = (GemvWorkerTask*)param;
+    const double* A = task->A;
+    const double* B = task->B;
+    double* C = task->C;
+    const int64_t K = task->K;
+    const int64_t N = task->N;
+    const int64_t M = task->M;
+
+    for (int64_t i = 0; i < M; i++) {
+        const int64_t rowA = i * K;
+        const int64_t rowC = i * N;
+        int64_t j = task->jStart;
+#if defined(RUDY_HAS_X86_INTRINSICS) || defined(_M_X64) || defined(__x86_64__)
+        for (; j + 8 <= task->jEnd; j += 8) {
+            __m256d vc0 = _mm256_setzero_pd();
+            __m256d vc1 = _mm256_setzero_pd();
+            for (int64_t k = 0; k < K; k++) {
+                __m256d va = _mm256_set1_pd(A[rowA + k]);
+                const double* bRow = B + k * N + j;
+                vc0 = _mm256_fmadd_pd(va, _mm256_loadu_pd(bRow), vc0);
+                vc1 = _mm256_fmadd_pd(va, _mm256_loadu_pd(bRow + 4), vc1);
+            }
+            _mm256_storeu_pd(&C[rowC + j], vc0);
+            _mm256_storeu_pd(&C[rowC + j + 4], vc1);
+        }
+        for (; j + 4 <= task->jEnd; j += 4) {
+            __m256d vc = _mm256_setzero_pd();
+            for (int64_t k = 0; k < K; k++) {
+                __m256d va = _mm256_set1_pd(A[rowA + k]);
+                vc = _mm256_fmadd_pd(va, _mm256_loadu_pd(B + k * N + j), vc);
+            }
+            _mm256_storeu_pd(&C[rowC + j], vc);
+        }
+#endif
+        for (; j < task->jEnd; j++) {
+            double sum = 0.0;
+            for (int64_t k = 0; k < K; k++) {
+                sum += A[rowA + k] * B[k * N + j];
+            }
+            C[rowC + j] = sum;
+        }
+    }
+    return 0;
+}
 #endif
 
-// Multi-Core Blocked, Tiled GEMM (General Matrix Multiply)
+// Multi-Core Blocked, Tiled GEMM & Column-Parallel GEMV
 bool gpuMatMul(const double* A, const double* B, double* C, int64_t M, int64_t K, int64_t N) {
     if (!A || !B || !C || M <= 0 || K <= 0 || N <= 0) return false;
 
     // Small or medium matrices: use hardware AVX2 single-thread to avoid thread creation overhead
-    if ((M * N * K) < 262144) {
+    if ((M * N * K) < 524288) {
         simdVectorMatMul(A, B, C, (size_t)M, (size_t)K, (size_t)N);
         return true;
     }
-
-    memset(C, 0, (size_t)(M * N) * sizeof(double));
 
     int numCores = getCpuCoreCount();
     if (numCores > 16) numCores = 16;
 
 #ifdef _WIN32
-    if (M >= 64 && numCores > 1) {
+    // Case 1: Batch GEMM (M >= 32) -> Partition rows across cores
+    if (M >= 32 && numCores > 1) {
+        memset(C, 0, (size_t)(M * N) * sizeof(double));
         HANDLE threads[16];
         GemmWorkerTask tasks[16];
         int64_t rowsPerThread = (M + numCores - 1) / numCores;
@@ -236,9 +306,50 @@ bool gpuMatMul(const double* A, const double* B, double* C, int64_t M, int64_t K
         }
         return true;
     }
+
+    // Case 2: Large Vector/Sequence GEMV (M < 32 and N >= 256) -> Partition columns across cores
+    if (M < 32 && N >= 256 && numCores > 1) {
+        HANDLE threads[16];
+        GemvWorkerTask tasks[16];
+        int64_t colsPerThread = (N + numCores - 1) / numCores;
+        // Align colsPerThread to multiple of 8 for AVX2 YMM register boundaries
+        colsPerThread = ((colsPerThread + 7) / 8) * 8;
+        int activeThreads = 0;
+
+        for (int t = 0; t < numCores; t++) {
+            int64_t startCol = t * colsPerThread;
+            int64_t endCol = startCol + colsPerThread;
+            if (startCol >= N) break;
+            if (endCol > N) endCol = N;
+
+            tasks[t].A = A;
+            tasks[t].B = B;
+            tasks[t].C = C;
+            tasks[t].jStart = startCol;
+            tasks[t].jEnd = endCol;
+            tasks[t].M = M;
+            tasks[t].K = K;
+            tasks[t].N = N;
+
+            threads[t] = CreateThread(NULL, 0, gemvColThreadWorker, &tasks[t], 0, NULL);
+            if (threads[t] != NULL) {
+                activeThreads++;
+            } else {
+                gemvColThreadWorker(&tasks[t]);
+            }
+        }
+
+        if (activeThreads > 0) {
+            WaitForMultipleObjects(activeThreads, threads, TRUE, INFINITE);
+            for (int t = 0; t < activeThreads; t++) {
+                CloseHandle(threads[t]);
+            }
+        }
+        return true;
+    }
 #endif
 
-    // Hardware-accelerated AVX2 streaming GEMM
+    // Hardware-accelerated AVX2 streaming GEMM fallback
     simdVectorMatMul(A, B, C, (size_t)M, (size_t)K, (size_t)N);
     return true;
 }
