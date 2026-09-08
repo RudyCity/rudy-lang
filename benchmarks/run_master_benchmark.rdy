@@ -1,0 +1,75 @@
+﻿# ==============================================================================
+# RudyLang — Master Benchmark Engine: Full-Spectrum Multi-Model Telemetry
+# ==============================================================================
+import torch
+import time
+import os
+
+print("========================================================================================================================")
+print("                       RUDY DEEP LEARNING — MASTER BENCHMARK TELEMETRY HARNESS                                          ")
+print("========================================================================================================================")
+
+models_to_test = [
+    {"name": "test_model_bit0.125", "path": "build/test_model_bit0.125.rmdl", "dim": 8, "type": "Sub-1-Bit VQ-64 (0.125b)"},
+    {"name": "test_model_bit0.25",  "path": "build/test_model_bit0.25.rmdl",  "dim": 8, "type": "Sub-1-Bit VQ-32 (0.25b)"},
+    {"name": "test_model_bit0.5",   "path": "build/test_model_bit0.5.rmdl",   "dim": 8, "type": "Sub-1-Bit VQ-16 (0.5b)"},
+    {"name": "test_model_bit1",     "path": "build/test_model_bit1.rmdl",     "dim": 8, "type": "1-Bit Binary (1.0b)"},
+    {"name": "test_model_ternary",  "path": "build/test_model_ternary.rmdl",  "dim": 8, "type": "1.58-Bit Ternary (1.58b)"},
+    {"name": "test_model_int2",     "path": "build/test_model_int2.rmdl",     "dim": 8, "type": "INT2 Quantized (2.0b)"},
+    {"name": "test_model_int3",     "path": "build/test_model_int3.rmdl",     "dim": 8, "type": "INT3 Quantized (3.0b)"},
+    {"name": "test_model_int4",     "path": "build/test_model_int4.rmdl",     "dim": 8, "type": "INT4 Quantized (4.0b)"},
+    {"name": "test_model_int8",     "path": "build/test_model_int8.rmdl",     "dim": 8, "type": "INT8 Quantized (8.0b)"},
+    {"name": "test_model_fp16",     "path": "build/test_model_fp16.rmdl",     "dim": 8, "type": "FP16 Half Float (16.0b)"},
+    {"name": "test_model_fp32",     "path": "build/test_model_fp32.rmdl",     "dim": 8, "type": "FP32 Single Float (32.0b)"},
+    {"name": "test_model_export",   "path": "build/test_model_export.rmdl",   "dim": 8, "type": "FP64 Double Float (64.0b)"},
+    {"name": "qwen25_block_int4",   "path": "build/qwen25_compressed_int4.rmdl", "dim": 896, "type": "Transformer Block INT4"},
+    {"name": "qwen25_block_int8",   "path": "build/qwen25_block_int8.rmdl",       "dim": 896, "type": "Transformer Block INT8"},
+    {"name": "qwen25_block_fp32",   "path": "build/qwen25_block_fp32.rmdl",       "dim": 896, "type": "Transformer Block FP32"}
+]
+
+print(f"{'Model Format':<22} | {'Bit Width':<16} | {'Disk Size':<12} | {'Load Time':<12} | {'Forward Latency':<16} | {'Throughput':<16}")
+print("-" * 105)
+
+for m in models_to_test:
+    path = m["path"]
+    if not os.exists(path):
+        continue
+    
+    file_bytes = os.path.getsize(path)
+    if file_bytes < 1024 * 1024:
+        size_str = str(round(float(file_bytes) / 1024.0, 2)) + " KB"
+    else:
+        size_str = str(round(float(file_bytes) / (1024.0 * 1024.0), 2)) + " MB"
+    
+    # Measure Load Time
+    t0 = time.clock()
+    model = torch.load_model(path)
+    model.eval()
+    t1 = time.clock()
+    load_ms = (t1 - t0) * 1000.0
+    
+    # Warmup & Inference
+    in_dim = m["dim"]
+    x = torch.zeros([1, in_dim])
+    _ = model(x)
+    
+    iters = 100
+    t0_fwd = time.clock()
+    for _ in range(iters):
+        _ = model(x)
+    t1_fwd = time.clock()
+    
+    total_fwd_ms = (t1_fwd - t0_fwd) * 1000.0
+    avg_lat_ms = total_fwd_ms / float(iters)
+    fps = float(iters) / (total_fwd_ms / 1000.0)
+    
+    if avg_lat_ms < 0.01:
+        lat_str = str(round(avg_lat_ms * 1000.0, 2)) + " us"
+    else:
+        lat_str = str(round(avg_lat_ms, 3)) + " ms"
+    
+    fps_str = str(round(fps, 1)) + " inf/s"
+    
+    print(f"{m['name']:<22} | {m['type']:<16} | {size_str:<12} | {round(load_ms, 2):>8.2f} ms | {lat_str:>16} | {fps_str:>16}")
+
+print("========================================================================================================================")
