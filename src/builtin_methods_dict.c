@@ -5,6 +5,7 @@
 #include "rudy/ai_training.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_quant_pack.h"
+#include "rudy/ai_quant_stream.h"
 #include "rudy/ai_model_asm.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
@@ -270,7 +271,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             }
 
             if (strcmp(typeStr, "KVCache") == 0) {
-                if (strcmp(methodName, "append") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+                if ((strcmp(methodName, "append") == 0 || strcmp(methodName, "update") == 0) &&
+                    argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
                     Value kVal, vVal, mlVal, stVal;
                     if (dictGetByCString(dict, "keys", &kVal) && IS_LIST(kVal) &&
                         dictGetByCString(dict, "values", &vVal) && IS_LIST(vVal)) {
@@ -294,7 +296,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                         return true;
                     }
                 }
-                if (strcmp(methodName, "size") == 0 || strcmp(methodName, "len") == 0) {
+                if (strcmp(methodName, "size") == 0 || strcmp(methodName, "len") == 0 || strcmp(methodName, "seq_len") == 0) {
                     Value sz;
                     *outResult = (dictGetByCString(dict, "size", &sz)) ? sz : INT_VAL(0);
                     return true;
@@ -333,6 +335,40 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                             }
                         }
                         *outResult = vVal;
+                        return true;
+                    }
+                }
+                if (strcmp(methodName, "cat_k") == 0 || strcmp(methodName, "cat_v") == 0) {
+                    bool isK = (strcmp(methodName, "cat_k") == 0);
+                    Value listVal;
+                    if (dictGetByCString(dict, isK ? "keys" : "values", &listVal) && IS_LIST(listVal)) {
+                        ObjList* list = AS_LIST(listVal);
+                        int count = list->items.count;
+                        if (count == 0) {
+                            int64_t zShape[2] = {0, 0};
+                            *outResult = OBJ_VAL(newTensor(2, zShape));
+                            return true;
+                        }
+                        if (!IS_TENSOR(list->items.values[0])) {
+                            *outResult = NONE_VAL;
+                            return true;
+                        }
+                        ObjTensor* first = AS_TENSOR(list->items.values[0]);
+                        int64_t dim = first->totalElements;
+                        int64_t catShape[2] = { count, dim };
+                        ObjTensor* catT = newTensor(2, catShape);
+                        push(OBJ_VAL(catT));
+                        for (int i = 0; i < count; i++) {
+                            if (IS_TENSOR(list->items.values[i])) {
+                                ObjTensor* src = AS_TENSOR(list->items.values[i]);
+                                const double* srcData = tensorGetDataOrDequant(src);
+                                if (srcData) {
+                                    int64_t toCopy = src->totalElements < dim ? src->totalElements : dim;
+                                    memcpy(catT->data + (i * dim), srcData, sizeof(double) * (size_t)toCopy);
+                                }
+                            }
+                        }
+                        *outResult = pop();
                         return true;
                     }
                 }

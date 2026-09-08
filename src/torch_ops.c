@@ -1,9 +1,12 @@
-﻿#include "rudy/torch_ops.h"
+#include "rudy/torch_ops.h"
 #include "rudy/nn.h"
 #include "rudy/builtin.h"
 #include "rudy/simd_vector.h"
 #include "rudy/memory.h"
 #include "rudy/vm.h"
+#include "rudy/ai_quant_stream.h"
+#include "rudy/ai_model_format.h"
+#include "rudy/ai_frontier_arch.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,6 +99,467 @@ Value torchCumsumNative(int argCount, Value* args) {
     return OBJ_VAL(res);
 }
 
+Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
+        runtimeError("torch.nn.functional.scaled_dot_product_attention requires query, key, and value tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* q = AS_TENSOR(args[0]);
+    ObjTensor* k = AS_TENSOR(args[1]);
+    ObjTensor* v = AS_TENSOR(args[2]);
+
+    ObjTensor* attn_mask = NULL;
+    bool is_causal = false;
+    double custom_scale = 0.0;
+
+    for (int i = 3; i < argCount; i++) {
+        if (IS_TENSOR(args[i])) {
+            attn_mask = AS_TENSOR(args[i]);
+        } else if (IS_BOOL(args[i])) {
+            is_causal = AS_BOOL(args[i]);
+        } else if (IS_NUMBER(args[i])) {
+            if (i >= 5 || (argCount == 4 && IS_NUMBER(args[3]))) {
+                custom_scale = AS_NUMBER(args[i]);
+            }
+        }
+    }
+
+    int64_t batches = 1;
+    int64_t N = 1, M = 1, D = 1, Dv = 1;
+    int64_t outShape[8];
+
+    if (q->ndim == 1) {
+        D = q->shape[0];
+        N = 1;
+        M = 1;
+        Dv = v->totalElements;
+        if (k->totalElements != D) {
+            runtimeError("sdpa: key dim %lld must match query dim %lld.", (long long)k->totalElements, (long long)D);
+            return NONE_VAL;
+        }
+        outShape[0] = Dv;
+    } else if (q->ndim == 2) {
+        N = q->shape[0];
+        D = q->shape[1];
+        M = k->shape[0];
+        Dv = (v->ndim >= 2) ? v->shape[1] : v->totalElements;
+        if (k->ndim >= 2 && k->shape[1] != D) {
+            runtimeError("sdpa: key dim %lld must match query dim %lld.", (long long)k->shape[1], (long long)D);
+            return NONE_VAL;
+        }
+        outShape[0] = N;
+        outShape[1] = Dv;
+    } else if (q->ndim == 3) {
+        batches = q->shape[0];
+        N = q->shape[1];
+        D = q->shape[2];
+        M = k->shape[1];
+        Dv = v->shape[2];
+        outShape[0] = batches;
+        outShape[1] = N;
+        outShape[2] = Dv;
+    } else if (q->ndim >= 4) {
+        batches = 1;
+        for (int d = 0; d < q->ndim - 2; d++) {
+            batches *= q->shape[d];
+            outShape[d] = q->shape[d];
+        }
+        N = q->shape[q->ndim - 2];
+        D = q->shape[q->ndim - 1];
+        M = k->shape[k->ndim - 2];
+        Dv = v->shape[v->ndim - 1];
+        outShape[q->ndim - 2] = N;
+        outShape[q->ndim - 1] = Dv;
+    }
+
+    double scale = (custom_scale > 0.0) ? custom_scale : (D > 0 ? (1.0 / sqrt((double)D)) : 1.0);
+
+    ObjTensor* outT = newTensor(q->ndim, outShape);
+    push(OBJ_VAL(outT));
+
+    const double* qData = tensorGetDataOrDequant(q);
+    const double* kData = tensorGetDataOrDequant(k);
+    const double* vData = tensorGetDataOrDequant(v);
+    const double* maskData = attn_mask ? tensorGetDataOrDequant(attn_mask) : NULL;
+    double* outData = outT->data;
+
+    double localScores[2048];
+    double* scores = (M <= 2048) ? localScores : (double*)malloc(sizeof(double) * (size_t)M);
+    if (!scores) {
+        pop();
+        runtimeError("sdpa: out of memory allocating attention scores buffer.");
+        return NONE_VAL;
+    }
+
+    for (int64_t b = 0; b < batches; b++) {
+        for (int64_t i = 0; i < N; i++) {
+            const double* q_vec = qData + (b * N + i) * D;
+            double maxScore = -1e30;
+
+            int64_t qPos = (M >= N) ? (M - N + i) : i;
+
+            for (int64_t j = 0; j < M; j++) {
+                if (is_causal && j > qPos) {
+                    scores[j] = -1e9;
+                    continue;
+                }
+                const double* k_vec = kData + (b * M + j) * D;
+                double s = simdVectorDot(q_vec, k_vec, (size_t)D) * scale;
+                if (maskData) {
+                    int64_t maskIdx = (attn_mask->totalElements == N * M) ? (i * M + j) :
+                                      ((attn_mask->totalElements == M) ? j : (j % attn_mask->totalElements));
+                    s += maskData[maskIdx];
+                }
+                scores[j] = s;
+                if (s > maxScore) maxScore = s;
+            }
+
+            // Numerically stable Softmax
+            double sumExp = 0.0;
+            for (int64_t j = 0; j < M; j++) {
+                double expVal = exp(scores[j] - maxScore);
+                scores[j] = expVal;
+                sumExp += expVal;
+            }
+            double invSum = (sumExp > 0.0) ? (1.0 / sumExp) : 0.0;
+            for (int64_t j = 0; j < M; j++) {
+                scores[j] *= invSum;
+            }
+
+            // Weighted sum of V
+            double* out_vec = outData + (b * N + i) * Dv;
+            memset(out_vec, 0, sizeof(double) * (size_t)Dv);
+            for (int64_t j = 0; j < M; j++) {
+                double weight = scores[j];
+                if (weight > 1e-12) {
+                    const double* v_vec = vData + (b * M + j) * Dv;
+                    for (int64_t d = 0; d < Dv; d++) {
+                        out_vec[d] += weight * v_vec[d];
+                    }
+                }
+            }
+        }
+    }
+
+    if (scores != localScores) free(scores);
+    return pop();
+}
+
+Value torchQuantGemvNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.quant.gemv(x, w, [scale]) requires input vector x and weight matrix w.");
+        return NONE_VAL;
+    }
+    ObjTensor* x = AS_TENSOR(args[0]);
+    ObjTensor* w = AS_TENSOR(args[1]);
+
+    int64_t K = x->totalElements;
+    int64_t N = 0;
+    bool transposed = false;
+
+    if (w->ndim == 2) {
+        if (w->shape[1] == K) {
+            N = w->shape[0];
+            transposed = true;
+        } else if (w->shape[0] == K) {
+            N = w->shape[1];
+            transposed = false;
+        } else {
+            runtimeError("torch.quant.gemv: dimension mismatch between x (%lld) and w (%lld x %lld).",
+                         (long long)K, (long long)w->shape[0], (long long)w->shape[1]);
+            return NONE_VAL;
+        }
+    } else {
+        runtimeError("torch.quant.gemv: weight tensor must be 2D.");
+        return NONE_VAL;
+    }
+
+    double scale = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) :
+                   ((w->scalarParam != 0.0) ? w->scalarParam : 1.0);
+
+    int64_t outShape[2] = {1, N};
+    ObjTensor* outT = (x->ndim == 2) ? newTensor(2, outShape) : newTensor(1, &N);
+    push(OBJ_VAL(outT));
+
+    const double* xData = tensorGetDataOrDequant(x);
+    double* yData = outT->data;
+
+    // Fused Quantized GEMV without FP64 expansion
+    if (w->gpuPointer != NULL && w->intParam1 != 0) {
+        uint32_t flags = (uint32_t)w->intParam1;
+        const uint8_t* raw = (const uint8_t*)w->gpuPointer;
+
+        if ((flags & RMDL_FLAG_INT8) && transposed) {
+            const int8_t* sraw = (const int8_t*)raw;
+            for (int64_t j = 0; j < N; j++) {
+                const int8_t* row = sraw + j * K;
+                double acc = 0.0;
+                for (int64_t i = 0; i < K; i++) {
+                    acc += xData[i] * (double)row[i];
+                }
+                yData[j] = acc * scale;
+            }
+            return pop();
+        } else if ((flags & RMDL_FLAG_INT4) && transposed) {
+            int64_t bytesPerRow = (K + 1) / 2;
+            for (int64_t j = 0; j < N; j++) {
+                const uint8_t* rowBytes = raw + j * bytesPerRow;
+                double acc = 0.0;
+                for (int64_t i = 0; i < K; i++) {
+                    uint8_t byte = rowBytes[i / 2];
+                    int q = (i % 2 == 0) ? (int)(byte & 0x0F) : (int)((byte >> 4) & 0x0F);
+                    if (q >= 8) q -= 16;
+                    acc += xData[i] * (double)q;
+                }
+                yData[j] = acc * scale;
+            }
+            return pop();
+        } else if ((flags & RMDL_FLAG_BIT1) && transposed) {
+            int64_t bytesPerRow = (K + 7) / 8;
+            for (int64_t j = 0; j < N; j++) {
+                const uint8_t* rowBytes = raw + j * bytesPerRow;
+                double acc = 0.0;
+                for (int64_t i = 0; i < K; i++) {
+                    uint8_t byte = rowBytes[i / 8];
+                    double sign = (byte & (1 << (i % 8))) ? 1.0 : -1.0;
+                    acc += xData[i] * sign;
+                }
+                yData[j] = acc * scale;
+            }
+            return pop();
+        }
+    }
+
+    // SIMD Float GEMV
+    const double* wData = tensorGetDataOrDequant(w);
+    if (transposed) {
+        for (int64_t j = 0; j < N; j++) {
+            yData[j] = simdVectorDot(xData, wData + j * K, (size_t)K) * scale;
+        }
+    } else {
+        simdVectorMatMul(xData, wData, yData, 1, (size_t)K, (size_t)N);
+        if (scale != 1.0) {
+            simdVectorScale(yData, scale, yData, (size_t)N);
+        }
+    }
+
+    return pop();
+}
+
+Value torchQuantDequantizeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.quant.dequantize(tensor) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* src = AS_TENSOR(args[0]);
+    ObjTensor* res = newTensor(src->ndim, src->shape);
+    push(OBJ_VAL(res));
+
+    const double* data = tensorGetDataOrDequant(src);
+    if (data) {
+        memcpy(res->data, data, sizeof(double) * (size_t)src->totalElements);
+    }
+    return pop();
+}
+
+typedef struct {
+    double score;
+    int64_t token;
+} SampleCandidate;
+
+static void sampleHeapSiftDown(SampleCandidate* heap, int count, int i) {
+    while (2 * i + 1 < count) {
+        int left = 2 * i + 1;
+        int right = 2 * i + 2;
+        int smallest = i;
+        if (heap[left].score < heap[smallest].score) smallest = left;
+        if (right < count && heap[right].score < heap[smallest].score) smallest = right;
+        if (smallest == i) break;
+        SampleCandidate tmp = heap[i];
+        heap[i] = heap[smallest];
+        heap[smallest] = tmp;
+        i = smallest;
+    }
+}
+
+static void sampleHeapInsert(SampleCandidate* heap, int* count, int k, double score, int64_t token) {
+    if (*count < k) {
+        heap[*count].score = score;
+        heap[*count].token = token;
+        int cur = *count;
+        (*count)++;
+        while (cur > 0) {
+            int p = (cur - 1) / 2;
+            if (heap[cur].score < heap[p].score) {
+                SampleCandidate tmp = heap[cur];
+                heap[cur] = heap[p];
+                heap[p] = tmp;
+                cur = p;
+            } else break;
+        }
+    } else if (score > heap[0].score) {
+        heap[0].score = score;
+        heap[0].token = token;
+        sampleHeapSiftDown(heap, k, 0);
+    }
+}
+
+Value torchGenerationSampleStreamNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.generation.sample_stream(hidden, vocab_weights, [temp=0.7, top_k=40, top_p=0.9, scale=1.0]) requires hidden and vocab weights.");
+        return NONE_VAL;
+    }
+    ObjTensor* h = AS_TENSOR(args[0]);
+    ObjTensor* w = AS_TENSOR(args[1]);
+
+    int64_t D = h->totalElements;
+    int64_t V = 0;
+    bool transposed = false;
+
+    if (w->ndim == 2) {
+        if (w->shape[1] == D) {
+            V = w->shape[0];
+            transposed = true;
+        } else if (w->shape[0] == D) {
+            V = w->shape[1];
+            transposed = false;
+        } else {
+            runtimeError("torch.generation.sample_stream: dimension mismatch between hidden (%lld) and vocab (%lld x %lld).",
+                         (long long)D, (long long)w->shape[0], (long long)w->shape[1]);
+            return NONE_VAL;
+        }
+    } else {
+        runtimeError("torch.generation.sample_stream: vocab_weights must be 2D.");
+        return NONE_VAL;
+    }
+
+    double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.7;
+    int64_t topK = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 40;
+    double topP = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 0.9;
+    double scale = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) :
+                   ((w->scalarParam != 0.0) ? w->scalarParam : 1.0);
+
+    if (topK <= 0 || topK > V) topK = V;
+    if (topK > 512) topK = 512;
+
+    const double* hData = tensorGetDataOrDequant(h);
+
+    SampleCandidate heap[512];
+    int heapCount = 0;
+
+    // Fused chunked streaming over vocab rows
+    if (w->gpuPointer != NULL && w->intParam1 != 0 && transposed) {
+        uint32_t flags = (uint32_t)w->intParam1;
+        const uint8_t* raw = (const uint8_t*)w->gpuPointer;
+
+        if (flags & RMDL_FLAG_INT8) {
+            const int8_t* sraw = (const int8_t*)raw;
+            for (int64_t v = 0; v < V; v++) {
+                const int8_t* row = sraw + v * D;
+                double acc = 0.0;
+                for (int64_t d = 0; d < D; d++) acc += hData[d] * (double)row[d];
+                double score = acc * scale;
+                sampleHeapInsert(heap, &heapCount, (int)topK, score, v);
+            }
+        } else if (flags & RMDL_FLAG_INT4) {
+            int64_t bytesPerRow = (D + 1) / 2;
+            for (int64_t v = 0; v < V; v++) {
+                const uint8_t* rowBytes = raw + v * bytesPerRow;
+                double acc = 0.0;
+                for (int64_t d = 0; d < D; d++) {
+                    uint8_t byte = rowBytes[d / 2];
+                    int q = (d % 2 == 0) ? (int)(byte & 0x0F) : (int)((byte >> 4) & 0x0F);
+                    if (q >= 8) q -= 16;
+                    acc += hData[d] * (double)q;
+                }
+                double score = acc * scale;
+                sampleHeapInsert(heap, &heapCount, (int)topK, score, v);
+            }
+        } else {
+            const double* wData = tensorGetDataOrDequant(w);
+            for (int64_t v = 0; v < V; v++) {
+                double score = simdVectorDot(hData, wData + v * D, (size_t)D) * scale;
+                sampleHeapInsert(heap, &heapCount, (int)topK, score, v);
+            }
+        }
+    } else {
+        const double* wData = tensorGetDataOrDequant(w);
+        if (transposed) {
+            for (int64_t v = 0; v < V; v++) {
+                double score = simdVectorDot(hData, wData + v * D, (size_t)D) * scale;
+                sampleHeapInsert(heap, &heapCount, (int)topK, score, v);
+            }
+        } else {
+            for (int64_t v = 0; v < V; v++) {
+                double score = 0.0;
+                for (int64_t d = 0; d < D; d++) score += hData[d] * wData[d * V + v];
+                score *= scale;
+                sampleHeapInsert(heap, &heapCount, (int)topK, score, v);
+            }
+        }
+    }
+
+    if (heapCount == 0) return INT_VAL(0);
+
+    // Sort candidates descending
+    for (int i = 0; i < heapCount - 1; i++) {
+        for (int j = i + 1; j < heapCount; j++) {
+            if (heap[j].score > heap[i].score) {
+                SampleCandidate tmp = heap[i];
+                heap[i] = heap[j];
+                heap[j] = tmp;
+            }
+        }
+    }
+
+    if (temp <= 1e-4) {
+        return INT_VAL(heap[0].token);
+    }
+
+    // Temperature & Softmax
+    double maxScore = heap[0].score / temp;
+    double sumExp = 0.0;
+    double probs[512];
+    for (int i = 0; i < heapCount; i++) {
+        probs[i] = exp((heap[i].score / temp) - maxScore);
+        sumExp += probs[i];
+    }
+    double invSum = (sumExp > 0.0) ? (1.0 / sumExp) : 0.0;
+    for (int i = 0; i < heapCount; i++) probs[i] *= invSum;
+
+    // Top-P Nucleus filtering
+    int validCount = heapCount;
+    if (topP > 0.0 && topP < 1.0) {
+        double cumsum = 0.0;
+        for (int i = 0; i < heapCount; i++) {
+            cumsum += probs[i];
+            if (cumsum >= topP) {
+                validCount = i + 1;
+                break;
+            }
+        }
+        double pSum = 0.0;
+        for (int i = 0; i < validCount; i++) pSum += probs[i];
+        if (pSum > 0.0) {
+            for (int i = 0; i < validCount; i++) probs[i] /= pSum;
+        }
+    }
+
+    // Sample
+    double r = ((double)rand()) / ((double)RAND_MAX + 1.0);
+    double cumulative = 0.0;
+    int64_t selectedToken = heap[0].token;
+    for (int i = 0; i < validCount; i++) {
+        cumulative += probs[i];
+        if (r < cumulative) {
+            selectedToken = heap[i].token;
+            break;
+        }
+    }
+
+    return INT_VAL(selectedToken);
+}
+
 void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "split", torchSplitNative, -1);
     defineNativeInTable(&torchMod->globals, "chunk", torchChunkNative, -1);
@@ -107,8 +571,21 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&nnMod->globals, "SiLU", nnSiLUNative, -1);
     defineNativeInTable(&nnMod->globals, "Identity", nnIdentityNative, -1);
     defineNativeInTable(&nnMod->globals, "BCEWithLogitsLoss", nnBCEWithLogitsLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "KVCache", torchKVCacheNative, -1);
 
     ObjModule* functionalMod = getOrCreateModule("torch.nn.functional");
     defineNativeInTable(&functionalMod->globals, "silu", nnSiLUNative, 1);
     defineNativeInTable(&functionalMod->globals, "bce_with_logits_loss", nnBCEWithLogitsLossNative, 2);
+    defineNativeInTable(&functionalMod->globals, "scaled_dot_product_attention", torchScaledDotProductAttentionNative, -1);
+    defineNativeInTable(&functionalMod->globals, "sdpa", torchScaledDotProductAttentionNative, -1);
+
+    ObjModule* quantMod = getOrCreateModule("torch.quant");
+    defineNativeInTable(&quantMod->globals, "gemv", torchQuantGemvNative, -1);
+    defineNativeInTable(&quantMod->globals, "dequantize", torchQuantDequantizeNative, -1);
+    tableSet(&torchMod->globals, copyString("quant", 5), OBJ_VAL(quantMod));
+
+    ObjModule* genMod = getOrCreateModule("torch.generation");
+    defineNativeInTable(&genMod->globals, "sample_stream", torchGenerationSampleStreamNative, -1);
+    tableSet(&torchMod->globals, copyString("generation", 10), OBJ_VAL(genMod));
 }
+

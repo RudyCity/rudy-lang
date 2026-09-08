@@ -14,5 +14,9 @@ Value torchChunkNative(int argCount, Value* args);
 Value torchVarNative(int argCount, Value* args);
 Value torchStdNative(int argCount, Value* args);
 Value torchCumsumNative(int argCount, Value* args);
+Value torchScaledDotProductAttentionNative(int argCount, Value* args);
+Value torchQuantGemvNative(int argCount, Value* args);
+Value torchQuantDequantizeNative(int argCount, Value* args);
+Value torchGenerationSampleStreamNative(int argCount, Value* args);
 
 #endif // RUDY_TORCH_OPS_H

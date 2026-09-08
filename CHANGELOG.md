@@ -2,6 +2,25 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.154.0] - 2026-09-08
+
+### Added
+- **Native Scaled Dot-Product Attention (`torch.nn.functional.scaled_dot_product_attention` / `sdpa`)**:
+  - Full PyTorch-parity SDPA with AVX2 SIMD hardware dot products, custom attention masking, scale scaling factor, and causal masking.
+  - Numerically stable online softmax subtracting running row maximums, preventing numerical overflow and underflow across arbitrary context lengths.
+  - Multi-dimensional batching support handling 1D, 2D `[N, D]`, 3D `[H, N, D]`, and 4D `[B, H, N, D]` query/key/value tensors.
+- **Circular Attention Sink Key-Value Cache Extensions (`torch.nn.KVCache`, `src/builtin_methods_dict.c`)**:
+  - Added native matrix concatenation methods `cat_k()` and `cat_v()` concatenating cached token tensors into unified 2D key/value tensors `[seq_len, dim]`.
+  - Added PyTorch-compatible convenience aliases `update(k, v)` (alias to `append`) and `seq_len()` (alias to `size`).
+- **Fused Quantized GEMV & Dequantization (`torch.quant.gemv`, `torch.quant.dequantize`)**:
+  - Direct matrix-vector dot product projection executing over packed INT8, INT4, and 1-bit weight bytes without intermediate FP64 memory explosion.
+  - On-demand tensor dequantization restoring packed quantized weights to full double-precision tensors.
+- **Chunked Vocabulary Streaming Sampler (`torch.generation.sample_stream`)**:
+  - Memory-efficient streaming top-K min-heap sampling directly projecting hidden states against vocabulary weights in $O(K)$ space instead of allocating large vocabulary logit arrays ($O(V)$).
+  - Integrated temperature scaling, stable softmax, and Top-P (nucleus) sampling.
+- **Advanced Torch KV & SDPA Example (`examples/127_torch_advanced_kv_and_sdpa.rdy`)**:
+  - Complete end-to-end multi-step autoregressive generation loop showcasing KVCache, SDPA, Quant GEMV, and Chunked Streaming Sampler.
+
 ## [7.153.0] - 2026-09-08
 
 ### Added
