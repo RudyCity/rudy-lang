@@ -120,7 +120,43 @@ void testModelExportAndInferenceSuite(void) {
         "assert info_int8['weights_bytes'] < info_f16['weights_bytes'], 'int8 < fp16'\n"
         "assert info_f16['weights_bytes'] < info_fp32['weights_bytes'], 'fp16 < fp32'\n"
         "\n"
-        "print('Multi-Bit model export (.rmdl), sub-1-bit to 16-bit quantization hierarchy verified successfully!')\n";
+        "# 11. Test Native RMDL to GGUF Conversion (.rmdl -> .gguf)\n"
+        "import gguf\n"
+        "import rmdl\n"
+        "gguf_out_q8 = 'build/test_converted_model_q8.gguf'\n"
+        "conv_res = rmdl.to_gguf('build/test_model_export.rmdl', gguf_out_q8, 'q8_0')\n"
+        "assert conv_res != None, 'rmdl.to_gguf returned valid stats'\n"
+        "assert conv_res['status'] == 'ok', 'conversion status ok'\n"
+        "assert conv_res['layers'] == 6, 'layers converted match'\n"
+        "assert conv_res['tensors'] >= 4, 'tensors converted match'\n"
+        "assert conv_res['output_bytes'] > 0, 'output GGUF bytes non-zero'\n"
+        "\n"
+        "# 12. Test Precision Variants (q4_0, f16, f32)\n"
+        "conv_q4 = gguf.from_rmdl('build/test_model_export.rmdl', 'build/test_converted_model_q4.gguf', 'q4_0')\n"
+        "assert conv_q4['status'] == 'ok', 'q4_0 conversion status ok'\n"
+        "conv_f16 = torch.rmdl_to_gguf('build/test_model_export.rmdl', 'build/test_converted_model_f16.gguf', 'f16')\n"
+        "assert conv_f16['status'] == 'ok', 'f16 conversion status ok'\n"
+        "conv_f32 = torch.rmdl_to_gguf('build/test_model_export.rmdl', 'build/test_converted_model_f32.gguf', 'f32')\n"
+        "assert conv_f32['status'] == 'ok', 'f32 conversion status ok'\n"
+        "\n"
+        "# 13. Direct model.export_gguf() and model.export('...gguf') from Neural Model\n"
+        "export_direct_gguf = model.export_gguf('build/test_model_direct.gguf', 'q8_0')\n"
+        "assert export_direct_gguf == True, 'direct export_gguf succeeded'\n"
+        "export_ext_gguf = model.export('build/test_model_ext.gguf', 'q8_0')\n"
+        "assert export_ext_gguf == True, 'model.export to .gguf succeeded'\n"
+        "\n"
+        "# 14. Verify Generated GGUF Loading via gguf.load()\n"
+        "loaded_gguf = gguf.load(gguf_out_q8)\n"
+        "assert loaded_gguf != None, 'gguf.load accepted converted model'\n"
+        "\n"
+        "# 15. Bidirectional Round-Trip: GGUF back to RMDL\n"
+        "roundtrip_rmdl = 'build/test_roundtrip.rmdl'\n"
+        "rt_res = gguf.to_rmdl(gguf_out_q8, roundtrip_rmdl, 'int8')\n"
+        "assert rt_res != None, 'gguf.to_rmdl succeeded'\n"
+        "rt_info = torch.model_info(roundtrip_rmdl)\n"
+        "assert rt_info['magic'] == 'RMDL', 'roundtrip rmdl magic valid'\n"
+        "\n"
+        "print('Multi-Bit model export (.rmdl) & bidirectional GGUF conversion verified successfully!')\n";
 
     InterpretResult result = interpret(code);
     if (result != INTERPRET_OK) {
@@ -143,6 +179,17 @@ void testModelExportAndInferenceSuite(void) {
         assert(readCount == 4 && "magic bytes must be readable");
         assert(memcmp(magic, "RMDL", 4) == 0 && "file MUST start with RMDL binary magic");
         fclose(f);
+    }
+
+    // Direct C-level validation of GGUF magic (0x46554747 = "GGUF")
+    {
+        FILE* fg = fopen("build/test_converted_model_q8.gguf", "rb");
+        assert(fg != NULL && "converted GGUF file must exist on disk");
+        uint32_t ggufMagic = 0;
+        size_t nread = fread(&ggufMagic, sizeof(uint32_t), 1, fg);
+        (void)nread;
+        assert(ggufMagic == 0x46554747 && "converted GGUF must have GGUF magic 0x46554747");
+        fclose(fg);
     }
 
     validateObjects("after testModelExportAndInferenceSuite execution");

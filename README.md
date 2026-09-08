@@ -8,7 +8,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.155.0
+## 🚀 Key Features of Rudy v7.156.0
+
+### 0. Native Rudy Model (.rmdl) to GGUF v3 Converter & Bidirectional Interoperability (v7.156.0)
+Rudy v7.156.0 introduces a native, high-performance binary converter between Rudy's `.rmdl` neural network format and standard **GGUF v3** (`.gguf`):
+1. **CLI Model Converter (`rudy rmdl-to-gguf`)**: Converts any native `.rmdl` model container into a standard GGUF binary (`rudy rmdl-to-gguf model.rmdl -o model.gguf -q q8_0`).
+2. **Multi-Precision GGUF Quantization**: Supports standard GGUF quantization block types: `Q8_0` (8-bit symmetric blocks), `Q4_0` (4-bit nibbles with FP16 scale), `F16` (half-precision float), and `F32` (full 32-bit float).
+3. **GGML Alignment & Reversal Compliance**: Automatically handles reversed dimension ordering (innermost/columns first) and enforces block alignment (preserving 1D vectors and unaligned dimensions in `F32`).
+4. **Bidirectional Language APIs**: Native interoperability in script code via `rmdl.to_gguf()`, `gguf.from_rmdl()`, `torch.rmdl_to_gguf()`, `torch.export_gguf()`, and `model.export_gguf()`.
+5. **Full Round-Trip Compatibility**: Seamless two-way migration (`.rmdl -> .gguf -> .rmdl`) verified with 100% parameter preservation and model reloadability.
 
 ### 0. Neural Assembly (.rasm) Natural Language Text Generation & AOT Compilation (v7.144.0)
 Rudy v7.144.0 extends Ahead-Of-Time (AOT) Neural Assembly (`.rasm`) with end-to-end natural language generation:

@@ -7,6 +7,7 @@
 #include "rudy/ai_quant_pack.h"
 #include "rudy/ai_quant_stream.h"
 #include "rudy/ai_model_asm.h"
+#include "rudy/ai_rmdl_to_gguf.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_serving.h"
@@ -243,9 +244,24 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                         bool ok;
                         if (ext && strcmp(ext, ".rasm") == 0) {
                             ok = rasmExportModelFromDict(dict, path, meta);
+                        } else if (ext && strcmp(ext, ".gguf") == 0) {
+                            const char* prec = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "q8_0";
+                            ok = exportDictToGguf(dict, path, prec, meta, NULL);
                         } else {
                             ok = rmdlExportModelEx(dict, path, meta, flags);
                         }
+                        *outResult = BOOL_VAL(ok);
+                    } else {
+                        *outResult = BOOL_VAL(false);
+                    }
+                    return true;
+                }
+                if (strcmp(methodName, "export_gguf") == 0) {
+                    if (argCount >= 1 && IS_STRING(args[0])) {
+                        const char* path = AS_CSTRING(args[0]);
+                        const char* prec = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "q8_0";
+                        ObjDict* meta = (argCount >= 3 && IS_DICT(args[2])) ? AS_DICT(args[2]) : NULL;
+                        bool ok = exportDictToGguf(dict, path, prec, meta, NULL);
                         *outResult = BOOL_VAL(ok);
                     } else {
                         *outResult = BOOL_VAL(false);

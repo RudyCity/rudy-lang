@@ -6,6 +6,7 @@
 #include "rudy/nn.h"
 #include "rudy/gguf.h"
 #include "rudy/ai_gguf_converter.h"
+#include "rudy/ai_rmdl_to_gguf.h"
 #include "rudy/mobile.h"
 #include "rudy/mobile_toolchain.h"
 #include "rudy/webgpu.h"
@@ -126,6 +127,13 @@ void registerStandardModules(void) {
     defineNativeInTable(&ggufMod->globals, "supported_quants", ggufSupportedQuantsNative, 0);
     defineNativeInTable(&ggufMod->globals, "to_rmdl", ggufToRmdlNative, -1);
     defineNativeInTable(&ggufMod->globals, "convert_to_rmdl", ggufToRmdlNative, -1);
+    defineNativeInTable(&ggufMod->globals, "from_rmdl", ggufFromRmdlNative, -1);
+    defineNativeInTable(&ggufMod->globals, "convert_from_rmdl", ggufFromRmdlNative, -1);
+
+    // 68. rmdl module
+    ObjModule* rmdlMod = getOrCreateModule("rmdl");
+    defineNativeInTable(&rmdlMod->globals, "to_gguf", rmdlToGgufNative, -1);
+    defineNativeInTable(&rmdlMod->globals, "convert_to_gguf", rmdlToGgufNative, -1);
 
     // 68. mobile module
     ObjModule* mobileMod = getOrCreateModule("mobile");

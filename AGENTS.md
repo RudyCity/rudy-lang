@@ -180,7 +180,8 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy train-asm <file.rasm>` | Standalone assembly-level training engine with in-place SGD | `.\build\Release\rudy.exe train-asm model.rasm --epochs 10 --lr 0.01 --bench` |
 | `rudy run-model <file.rmdl>` | Generate natural language text or run inference on .rmdl | `.\build\Release\rudy.exe run-model model.rmdl --prompt "Hello"` |
 | `rudy model <info\|bench\|compress>` | Inspect, benchmark, or compress neural models | `.\build\Release\rudy.exe model compress in.rmdl -o out.rmdl --quant int4` |
-| `rudy compress-model <in> -o <out>` | Compress model weights (int4, int8, bit1, ternary) | `.\build\Release\rudy.exe compress-model in.rmdl -o out.rmdl --quant int4` |
+| `rudy rmdl-to-gguf <in> -o <out>` | High-performance .rmdl to GGUF v3 converter | `.\build\Release\rudy.exe rmdl-to-gguf model.rmdl -o model.gguf -q q8_0` |
+| `rudy gguf-to-rmdl <in> -o <out>` | High-performance GGUF to .rmdl converter | `.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl -q int8` |
 | `rudy lsp` | Language Server Protocol daemon for IDEs | `.\build\Release\rudy.exe lsp` |
 | `rudy edge <init\|dev\|deploy>` | Cloudflare Workers & Serverless Edge runtime | `.\build\Release\rudy.exe edge dev` |
 

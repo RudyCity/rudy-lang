@@ -1,0 +1,105 @@
+# ==============================================================================
+# RudyLang — High-Performance RMDL to GGUF Model Converter & Interoperability
+# Converting Rudy Binary Neural Models (.rmdl) to Industry-Standard GGUF v3
+# ==============================================================================
+import torch
+import rmdl
+import gguf
+import os
+import time
+
+print("==================================================================")
+print("     Rudy AI — Native .rmdl to GGUF v3 Model Converter           ")
+print("==================================================================")
+
+nn = torch.nn
+
+# 1. Construct Neural Network Architecture
+print("\n[1] Creating Neural Network Architecture in Rudy...")
+model = nn.Sequential([
+    nn.Linear(64, 128),
+    nn.LayerNorm(128),
+    nn.ReLU(),
+    nn.Linear(128, 64),
+    nn.Sigmoid()
+])
+model.eval()
+
+# Generate reference prediction
+x = torch.zeros([1, 64])
+ref_pred = model(x)
+print("    * Layer Count       :", len(model["layers"]))
+print("    * Reference Forward : Valid tensor output")
+
+# 2. Export Model to Native Rudy Binary Container (.rmdl)
+rmdl_path = "build/sample_model.rmdl"
+meta = {
+    "architecture": "transformer",
+    "layers": 4,
+    "dim": 128,
+    "heads": 4,
+    "vocab_size": 1000,
+    "task": "classifier"
+}
+print("\n[2] Exporting Model to .rmdl Container...")
+ok_rmdl = model.export(rmdl_path, meta)
+assert ok_rmdl == True, "Failed to export RMDL"
+info_rmdl = torch.model_info(rmdl_path)
+print("    * RMDL Magic Header :", info_rmdl["magic"], "(0x524D444C)")
+print("    * Parameter Count   :", int(info_rmdl["total_parameters"]))
+print("    * RMDL File Size    :", int(info_rmdl["weights_bytes"]), "bytes")
+
+# 3. Convert .rmdl to Industry-Standard GGUF v3 (Q8_0)
+gguf_q8_path = "build/sample_model_q8.gguf"
+print("\n[3] Converting .rmdl to GGUF v3 (Q8_0 Precision)...")
+t0 = time.clock()
+res_q8 = rmdl.to_gguf(rmdl_path, gguf_q8_path, "q8_0")
+t1 = time.clock()
+assert res_q8 != None and res_q8["status"] == "ok", "RMDL to GGUF conversion failed"
+print("    [✓] GGUF Q8_0 Conversion Succeeded:")
+print("        * Architecture    :", res_q8["architecture"])
+print("        * Converted Layers:", res_q8["layers"])
+print("        * Converted Tensor:", res_q8["tensors"])
+print("        * Input RMDL Size :", int(res_q8["input_bytes"]), "bytes")
+print("        * Output GGUF Size:", int(res_q8["output_bytes"]), "bytes")
+print("        * Conversion Time :", round((t1 - t0) * 1000.0, 2), "ms")
+
+# 4. Convert .rmdl to GGUF v3 in Multiple Quantization Precisions
+print("\n[4] Converting to Multiple GGUF Precisions (Q4_0, FP16, FP32)...")
+res_q4 = gguf.from_rmdl(rmdl_path, "build/sample_model_q4.gguf", "q4_0")
+assert res_q4["status"] == "ok", "Q4_0 conversion failed"
+print("    * Q4_0 GGUF Size    :", int(res_q4["output_bytes"]), "bytes")
+
+res_f16 = torch.rmdl_to_gguf(rmdl_path, "build/sample_model_f16.gguf", "f16")
+assert res_f16["status"] == "ok", "FP16 conversion failed"
+print("    * FP16 GGUF Size    :", int(res_f16["output_bytes"]), "bytes")
+
+res_f32 = torch.rmdl_to_gguf(rmdl_path, "build/sample_model_f32.gguf", "f32")
+assert res_f32["status"] == "ok", "FP32 conversion failed"
+print("    * FP32 GGUF Size    :", int(res_f32["output_bytes"]), "bytes")
+
+# 5. Direct Export from in-memory Model via model.export_gguf()
+print("\n[5] Direct In-Memory Model GGUF Export (model.export_gguf)...")
+ok_direct = model.export_gguf("build/sample_model_direct.gguf", "q8_0")
+assert ok_direct == True, "Direct export_gguf failed"
+print("    * Direct GGUF Export : SUCCESS")
+
+# 6. Verify Acceptance by Rudy Native GGUF Loader (gguf.load)
+print("\n[6] Loading Generated GGUF File via gguf.load()...")
+loaded_gguf = gguf.load(gguf_q8_path)
+assert loaded_gguf != None, "gguf.load failed on converted file"
+print("    * GGUF Magic & Header: ACCEPTED & VALIDATED")
+
+# 7. Complete Bidirectional Round-Trip: GGUF -> RMDL
+print("\n[7] Bidirectional Round-Trip: Converting GGUF back to .rmdl...")
+rt_rmdl = "build/sample_model_roundtrip.rmdl"
+res_rt = gguf.to_rmdl(gguf_q8_path, rt_rmdl, "int8")
+assert res_rt != None and res_rt["status"] == "ok", "GGUF to RMDL round-trip failed"
+rt_info = torch.model_info(rt_rmdl)
+print("    * Round-Trip RMDL   : Valid container (Magic: " + rt_info["magic"] + ")")
+print("    * Tensors Preserved :", rt_info["tensor_count"])
+
+print("\n==================================================================")
+print("  SUKSES: Seluruh Pipeline RMDL <-> GGUF Berhasil Diverifikasi!   ")
+print("  RudyLang Kini Mendukung Portabilitas Model Dua Arah Sepenuhnya. ")
+print("==================================================================")

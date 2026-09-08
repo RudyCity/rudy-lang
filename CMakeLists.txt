@@ -195,6 +195,7 @@ set(RUDY_CORE_SOURCES
     src/ai_gguf_converter.c
     src/gguf_dequant.c
     src/ai_quant_stream.c
+    src/ai_rmdl_to_gguf.c
     src/psutil.c
     src/react_native.c
     src/http_server.c

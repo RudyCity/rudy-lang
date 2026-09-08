@@ -2,6 +2,26 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.156.0] - 2026-09-08
+
+### Added
+- **Native Rudy Model (.rmdl) to GGUF v3 Converter (`include/rudy/ai_rmdl_to_gguf.h`, `src/ai_rmdl_to_gguf.c`)**:
+  - High-performance binary converter and exporter transforming native Rudy neural network containers (`.rmdl`) into standard **GGUF v3** containers (`.gguf`).
+  - Supports industry-standard GGUF quantization formats: `Q8_0` (symmetric 8-bit blocks), `Q4_0` (4-bit nibbles with FP16 scale), `F16` (half-precision float), and `F32` (full 32-bit float).
+  - Preserves 1D bias vectors, RMS norm parameters, and unaligned tensor dimensions in `F32` adhering to GGML/llama.cpp row-stride alignment rules.
+  - Automatically reverses multidimensional tensor coordinate axes (e.g. $[D_{out}, D_{in}] \leftrightarrow [D_{in}, D_{out}]$) to conform with GGUF column-major tensor layouts.
+  - Generates standard GGUF metadata key-value tables (`general.architecture`, `general.name`, `general.alignment`, `<arch>.block_count`, `<arch>.context_length`, `<arch>.embedding_length`, `<arch>.attention.head_count`, `tokenizer.ggml.tokens`).
+- **Bidirectional Interoperability APIs (`rmdl`, `gguf`, `torch`)**:
+  - `rmdl.to_gguf(rmdl_path, gguf_path, [precision='q8_0'])`: Direct RMDL to GGUF conversion.
+  - `gguf.from_rmdl(rmdl_path, gguf_path, [precision='q8_0'])`: GGUF module alias for model import.
+  - `torch.rmdl_to_gguf(rmdl_path, gguf_path, [precision='q8_0'])`: PyTorch-compatible model converter API.
+  - `torch.export_gguf(model_or_rmdl, gguf_path, [precision='q8_0'])`: Export in-memory neural models or RMDL files to GGUF.
+  - `model.export_gguf(gguf_path, [precision='q8_0'])` and `model.export("name.gguf")`: Native dictionary-based model export.
+- **Unified CLI Tooling (`rudy rmdl-to-gguf`)**:
+  - Added CLI command `rudy rmdl-to-gguf <in.rmdl> -o <out.gguf> [-q q8_0|q4_0|f16|f32]` (with alias `to-gguf`).
+- **Validation & Example (`examples/129_rmdl_to_gguf_conversion.rdy`)**:
+  - Complete end-to-end demonstration verifying neural network creation, `.rmdl` export, multi-precision GGUF conversion, `gguf.load()` validation, and round-trip `rmdl -> gguf -> rmdl` restoration.
+
 ## [7.155.0] - 2026-09-08
 
 ### Added
