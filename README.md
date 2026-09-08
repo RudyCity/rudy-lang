@@ -2,11 +2,13 @@
 
 [![codecov](https://codecov.io/gh/rudy-lang/rudy-lang/graph/badge.svg)](https://codecov.io/gh/rudy-lang/rudy-lang)
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
+> Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
+
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)** by **Rudy Hermawan**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
 
 ---
 
-## 🚀 Key Features of Rudy v7.144.0
+## 🚀 Key Features of Rudy v7.144.1
 
 ### 0. Neural Assembly (.rasm) Natural Language Text Generation & AOT Compilation (v7.144.0)
 Rudy v7.144.0 extends Ahead-Of-Time (AOT) Neural Assembly (`.rasm`) with end-to-end natural language generation:
@@ -1206,5 +1208,6 @@ weekly scheduled runs and on every push to `master`. See
 [`AGENTS.md`](AGENTS.md) §0.1 for the full single-source-of-truth
 rules.
 
-## 📜 License
-RudyLang is released under the **MIT License**.
+## 📜 License & Author
+RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
+Released under the **MIT License**. Copyright (c) 2025-2026 Rudy Hermawan.

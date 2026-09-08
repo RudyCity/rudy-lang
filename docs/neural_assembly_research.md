@@ -1,6 +1,6 @@
 # Neural Assembly (`.rasm`): Deep Learning Architecture, SIMD Vectorization & Assembly-Level Training in RudyLang
 
-**Author:** Rudy AI Research & Systems Group  
+**Author:** Rudy Hermawan <82188919+RudyCity@users.noreply.github.com> (Rudy AI Research & Systems Group)  
 **Status:** Canonical Architectural Specification & Research Paper  
 **Target Specification:** Rudy v7.130.0+  
 **Target Architectures:** x86-64 (AVX2 / FMA3 / AVX-512), ARM64 (NEON / SVE), NVIDIA PTX

@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.144.1] - 2026-09-08
+
+### Changed
+- **Official Creator & Developer Attribution (`LICENSE`, `README.md`, `include/rudy/common.h`, `src/cli.c`, `src/repl.c`, `src/builtin_os_sys.c`)**:
+  - Updated copyright and licensing in `LICENSE` and `README.md` to **Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>**.
+  - Added `RUDY_AUTHOR` ("Rudy Hermawan") and `RUDY_EMAIL` ("82188919+RudyCity@users.noreply.github.com") macros in `include/rudy/common.h`.
+  - Added `sys.author` and `sys.email` in standard library `sys` module (`src/builtin_os_sys.c`).
+  - Updated CLI version banners in `src/cli.c` (`rudy -v`, `rudy -VV`) and REPL startup banner (`src/repl.c`) to proudly state developer attribution.
+  - Set default author in Neural Assembly model exports to **Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>** (`src/ai_model_asm.c`).
+  - Added author metadata in `CMakeLists.txt`, `AGENTS.md`, `docs/README.md`, and VSCode extension packages (`editors/vscode/package.json`, `editors/vscode-rudy/package.json`).
+
 ## [7.144.0] - 2026-09-08
 
 ### Added

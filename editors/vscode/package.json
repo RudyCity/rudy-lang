@@ -4,6 +4,10 @@
   "description": "Rich language support, syntax highlighting, and LSP integration for Rudy (RudyLang).",
   "version": "7.54.0",
   "publisher": "rudylang",
+  "author": {
+    "name": "Rudy Hermawan",
+    "email": "82188919+RudyCity@users.noreply.github.com"
+  },
   "engines": {
     "vscode": "^1.75.0"
   },

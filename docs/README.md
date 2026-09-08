@@ -1,6 +1,6 @@
 # RudyLang Official Documentation
 
-Authoritative reference manual, architectural specifications, and module guides for **RudyLang**.
+Authoritative reference manual, architectural specifications, and module guides for **RudyLang**, developed by **Rudy Hermawan** (82188919+RudyCity@users.noreply.github.com).
 
 ---
 

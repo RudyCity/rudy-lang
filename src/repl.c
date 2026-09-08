@@ -230,7 +230,7 @@ void repl(void) {
 
 void replWithOptions(bool quiet) {
     if (!quiet) {
-        printf("Rudy %s (%s)\n", RUDY_VERSION, "Windows x64");
+        printf("Rudy %s (%s) by Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>\n", RUDY_VERSION, "Windows x64");
         printf("Type expressions or statements. Press Ctrl+C or enter 'exit()' to quit.\n\n");
     }
 

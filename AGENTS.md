@@ -1,6 +1,6 @@
 # AGENTS.md — Development Guidelines & Workflow Standard for RudyLang
 
-This document establishes the mandatory architectural standards, engineering best practices, and operational workflow rules for all AI agents and contributors working on the **Rudy (RudyLang)** codebase.
+This document establishes the mandatory architectural standards, engineering best practices, and operational workflow rules for all AI agents and contributors working on the **Rudy (RudyLang)** codebase, developed by **Rudy Hermawan** (82188919+RudyCity@users.noreply.github.com).
 
 ---
 

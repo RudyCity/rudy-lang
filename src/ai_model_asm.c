@@ -41,7 +41,7 @@ bool rasmExportModelFromDict(ObjDict* model, const char* filepath, ObjDict* extr
 
     const char* modelName = "RudyNeuralNetwork";
     const char* versionStr = "1.0.0";
-    const char* authorStr = "Rudy AI Engine";
+    const char* authorStr = "Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>";
     if (extraMeta != NULL) {
         Value nV, vV, aV;
         if (dictGetByCString(extraMeta, "model_name", &nV) && IS_STRING(nV)) modelName = AS_CSTRING(nV);

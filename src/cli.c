@@ -774,9 +774,10 @@ void printCliVersion(bool verbose) {
 #endif
 
     if (!verbose) {
-        printf("Rudy %s (%s)\n", RUDY_VERSION, osName);
+        printf("Rudy %s (%s) by Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>\n", RUDY_VERSION, osName);
     } else {
         printf("Rudy %s (%s, %s %s)\n", RUDY_VERSION, osName, __DATE__, __TIME__);
+        printf("Developed by: Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>\n");
 #if defined(_MSC_VER)
         printf("[MSVC %d (Visual Studio C11)] on %s\n", _MSC_VER, osName);
 #elif defined(__clang__)

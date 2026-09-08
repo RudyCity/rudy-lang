@@ -424,6 +424,8 @@ void registerBuiltinOsSys(void) {
     defineNativeInTable(&sysMod->globals, "exit", sysExit, -1);
     defineNativeInTable(&sysMod->globals, "exc_info", sysExcInfo, 0);
     tableSet(&sysMod->globals, copyString("version", 7), OBJ_VAL(copyString(RUDY_VERSION, (int)strlen(RUDY_VERSION))));
+    tableSet(&sysMod->globals, copyString("author", 6), OBJ_VAL(copyString(RUDY_AUTHOR, (int)strlen(RUDY_AUTHOR))));
+    tableSet(&sysMod->globals, copyString("email", 5), OBJ_VAL(copyString(RUDY_EMAIL, (int)strlen(RUDY_EMAIL))));
     ObjList* sysPath = newList();
     push(OBJ_VAL(sysPath));
     listAppend(sysPath, OBJ_VAL(copyString("", 0)));

@@ -4,6 +4,10 @@
   "description": "Rich syntax highlighting, snippets, and language configuration for RudyLang (.rdy)",
   "version": "4.0.0",
   "publisher": "RudyCity",
+  "author": {
+    "name": "Rudy Hermawan",
+    "email": "82188919+RudyCity@users.noreply.github.com"
+  },
   "engines": {
     "vscode": "^1.75.0"
   },
