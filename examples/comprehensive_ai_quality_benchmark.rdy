@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # RudyLang — Comprehensive 5-Domain AI Quality Benchmark (LIVE on Qwen 4B)
 # Suites: MMLU, GSM8K, ARC, HumanEval, SWE-bench
 # ==============================================================================
@@ -53,6 +53,21 @@ mmlu_tasks = [
         "name": "Physics: Electrical Resistance",
         "prompt": "Question: What is the SI unit of electrical resistance? (A) Ampere (B) Volt (C) Ohm (D) Watt. Answer with just the letter:",
         "target": "C"
+    },
+    {
+        "name": "Chemistry: Water Formula",
+        "prompt": "Question: What is the chemical formula of pure water? (A) H2O (B) CO2 (C) NaCl (D) CH4. Answer with just the letter:",
+        "target": "A"
+    },
+    {
+        "name": "Economics: Law of Demand",
+        "prompt": "Question: Under the law of demand, when the price of a good rises, what happens to quantity demanded? (A) Increases (B) Decreases (C) Unchanged. Answer with just the letter:",
+        "target": "B"
+    },
+    {
+        "name": "History: Printing Press",
+        "prompt": "Question: Who introduced the movable-type printing press to Europe? (A) Da Vinci (B) Gutenberg (C) Galileo (D) Newton. Answer with just the letter:",
+        "target": "B"
     }
 ]
 
@@ -97,6 +112,21 @@ gsm8k_tasks = [
         "name": "Math: Farm Feed Calculation",
         "prompt": "Question: 12 cows eat 10 kg hay/day each, 8 sheep eat 5 kg hay/day each. What is total kg hay eaten per day? Answer with just the number:",
         "target": "160"
+    },
+    {
+        "name": "Math: Travel Distance",
+        "prompt": "Question: A car drives 60 mph for 3 hours, then 45 mph for 2 hours. What is the total miles traveled? Answer with just the number:",
+        "target": "270"
+    },
+    {
+        "name": "Math: Bookstore Discount",
+        "prompt": "Question: A book original price is $40. It is discounted by 25%. What is the final price in dollars? Answer with just the number:",
+        "target": "30"
+    },
+    {
+        "name": "Math: Orchard Harvest",
+        "prompt": "Question: An orchard has 5 trees that each produce 100 apples. 20 apples are spoiled. How many good apples are there? Answer with just the number:",
+        "target": "480"
     }
 ]
 
@@ -141,6 +171,16 @@ arc_tasks = [
         "name": "Science: Gravitational Energy",
         "prompt": "Question: What energy is stored in an apple hanging from a tree? (A) Kinetic (B) Gravitational potential (C) Thermal. Answer with just the letter:",
         "target": "B"
+    },
+    {
+        "name": "Science: Photosynthesis Gas",
+        "prompt": "Question: What gas is released as a byproduct of plant photosynthesis? (A) Nitrogen (B) Oxygen (C) Helium. Answer with just the letter:",
+        "target": "B"
+    },
+    {
+        "name": "Science: Light and Thunder",
+        "prompt": "Question: Why is lightning seen before thunder is heard? (A) Sound is faster (B) Light is faster (C) Thunder starts later. Answer with just the letter:",
+        "target": "B"
     }
 ]
 
@@ -182,6 +222,18 @@ he_tasks = [
         "prompt": "Write a short Python function `def fib(n):` that returns the n-th Fibonacci number. Output only the python code block:",
         "check_str": "fib",
         "target": "def fib(n): a,b=0,1; ..."
+    },
+    {
+        "name": "Coding: Prime Number Check",
+        "prompt": "Write a short Python function `def is_prime(n):` that checks if integer n is prime. Output only the python code block:",
+        "check_str": "is_prime",
+        "target": "def is_prime(n): ..."
+    },
+    {
+        "name": "Coding: Word Reverser",
+        "prompt": "Write a short Python function `def reverse_words(s):` that reverses words in string s. Output only the python code block:",
+        "check_str": "split",
+        "target": "def reverse_words(s): ..."
     }
 ]
 
@@ -223,6 +275,18 @@ swe_tasks = [
         "prompt": "Fix this Python slicing function that has an off-by-one error:\ndef get_page(items, page, size):\n    return items[page * size : (page + 1) * size + 1]\nOutput only the fixed function:",
         "check_str": "(page + 1) * size",
         "target": "items[page*size : (page+1)*size]"
+    },
+    {
+        "name": "BugFix: NoneType Attribute",
+        "prompt": "Fix this Python function so it returns None when profile is None:\ndef get_name(profile):\n    return profile.name\nOutput only the fixed function:",
+        "check_str": "is None",
+        "target": "if profile is None: return None"
+    },
+    {
+        "name": "BugFix: Missing Dict Key",
+        "prompt": "Fix this Python function to safely get user age without raising KeyError if key is missing:\ndef get_age(d):\n    return d['age']\nOutput only the fixed function:",
+        "check_str": "get",
+        "target": "return d.get('age')"
     }
 ]
 
@@ -246,12 +310,56 @@ for i in range(len(swe_tasks)):
     print("  * [" + t["name"] + "] Target: " + t["target"][:25] + " | Patch Generated | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
 
 # ------------------------------------------------------------------------------
+# 6. HellaSwag (Commonsense Situational NLI Reasoning)
+# ------------------------------------------------------------------------------
+print("\n-------------------------------------------------------------------------------------------------")
+print("[BENCHMARK 6/6] HellaSwag (Commonsense Situational NLI Reasoning):")
+print("-------------------------------------------------------------------------------------------------")
+
+hella_tasks = [
+    {
+        "name": "HellaSwag: Tennis Serve",
+        "prompt": "Context: A tennis player throws the ball high into the air. What does he do next? (A) Hits it with his racket (B) Catches it with his shoe (C) Sits down on the court. Answer with just the letter:",
+        "target": "A"
+    },
+    {
+        "name": "HellaSwag: Pouring Coffee",
+        "prompt": "Context: A woman holds a hot kettle over an empty ceramic mug. What is the plausible continuation? (A) Pours liquid into the mug (B) Throws the kettle at the window (C) Pours paint on the table. Answer with just the letter:",
+        "target": "A"
+    },
+    {
+        "name": "HellaSwag: Bread Baking",
+        "prompt": "Context: A baker mixes flour and yeast in a bowl and kneads it. What is the most plausible next step? (A) Lets the dough rise (B) Freezes the bowl in liquid nitrogen (C) Pours paint on the dough. Answer with just the letter:",
+        "target": "A"
+    }
+]
+
+for i in range(len(hella_tasks)):
+    t = hella_tasks[i]
+    ctx.clear_kv()
+    t_start = time.clock()
+    raw = ctx.generate(t["prompt"], 160, 0.1, 0.9)
+    dur_ms = (time.clock() - t_start) * 1000.0
+    ans = clean_ans(raw)
+    
+    passed = (t["target"] in ans[:10])
+    status = "PASS" if passed else "FAIL"
+    
+    results_suite.append("HellaSwag")
+    results_task.append(t["name"])
+    results_target.append(t["target"])
+    results_output.append(ans[:25])
+    results_latency.append(round(dur_ms, 1))
+    results_status.append(status)
+    print("  * [" + t["name"] + "] Expected: " + t["target"] + " | Model: " + ans[:20] + " | " + str(round(dur_ms, 1)) + " ms -> [" + status + "]")
+
+# ------------------------------------------------------------------------------
 # Grand Scoreboard Table Output
 # ------------------------------------------------------------------------------
 print("\n" + "=" * 105)
-print("              REKAPITULASI RESMI PENGUJIAN 5 STANDAR BENCHMARK KUALITAS AI (LIVE TOKEN-BY-TOKEN)          ")
+print("              REKAPITULASI RESMI PENGUJIAN 6 STANDAR BENCHMARK KUALITAS AI (28 SOAL EVALUASI)             ")
 print("=" * 105)
-print(f"{'No':<4} | {'Benchmark Suite':<16} | {'Evaluated Task':<30} | {'Latency':<12} | {'Status':<10} | {'Model Generated Output'}")
+print(f"{'No':<4} | {'Benchmark Suite':<16} | {'Evaluated Task':<32} | {'Latency':<12} | {'Status':<10} | {'Model Generated Output'}")
 print("-" * 105)
 
 pass_count = 0
@@ -259,11 +367,11 @@ for idx in range(len(results_suite)):
     st = results_status[idx]
     if st == "PASS":
         pass_count = pass_count + 1
-    print(f"{idx+1:<4} | {results_suite[idx]:<16} | {results_task[idx]:<30} | {str(results_latency[idx]) + ' ms':<12} | {st:<10} | {results_output[idx]}")
+    print(f"{idx+1:<4} | {results_suite[idx]:<16} | {results_task[idx]:<32} | {str(results_latency[idx]) + ' ms':<12} | {st:<10} | {results_output[idx]}")
 
 print("=" * 105)
 overall_acc = (float(pass_count) / float(len(results_suite))) * 100.0
-print(f"  TOTAL SOAL DIEVALUASI : {len(results_suite)} soal (MMLU, GSM8K, ARC, HumanEval, SWE-bench)")
+print(f"  TOTAL SOAL DIEVALUASI : {len(results_suite)} soal (MMLU, GSM8K, ARC, HumanEval, SWE-bench, HellaSwag)")
 print(f"  TOTAL SOAL LULUS      : {pass_count} soal")
 print(f"  AKURASI KESELURUHAN   : {round(overall_acc, 1)}% PASS")
 print(f"  TEST BED              : {MODEL_PATH}")
