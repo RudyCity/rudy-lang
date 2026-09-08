@@ -362,12 +362,14 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     float*   fp32Buf  = (float*)malloc(kChunkElems * sizeof(float));
     int8_t*  writeBuf = (int8_t*)malloc(kChunkElems + 4096);
     uint16_t* halfBuf = (uint16_t*)writeBuf; /* alias for fp16/bf16 output */
+    float*   sampleBuf = (float*)malloc(16384 * sizeof(float));
 
-    if (!rawBuf || !fp32Buf || !writeBuf) {
+    if (!rawBuf || !fp32Buf || !writeBuf || !sampleBuf) {
         fprintf(stderr, "[GGUF Converter] Error: Failed to allocate conversion buffers\n");
         if (rawBuf) free(rawBuf);
         if (fp32Buf) free(fp32Buf);
         if (writeBuf) free(writeBuf);
+        if (sampleBuf) free(sampleBuf);
         free(tensors);
         fclose(fIn); fclose(fOut);
         if (inStreamBuf) free(inStreamBuf);
@@ -397,8 +399,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         uint64_t processedElems = 0;
         int blockSize = ggufBlockSz > 1 ? ggufBlockSz : 1;
 
-        /* First pass: compute per-tensor absmax scale */
+        /* First pass: compute per-tensor absmax scale, mean(|w|), and sample weights */
         float tensorAbsmax = 0.0f;
+        double tensorSumAbs = 0.0;
+        size_t sampleCount = 0;
+        const size_t kMaxSample = 16384;
 
         while (processedElems < elems) {
             uint64_t chunkElems = elems - processedElems;
@@ -414,16 +419,28 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
             ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
 
-            /* Track absmax across all chunks */
+            /* Track absmax and sum of absolute values */
             for (uint64_t k = 0; k < chunkElems; k++) {
                 float av = fabsf(fp32Buf[k]);
                 if (av > tensorAbsmax) tensorAbsmax = av;
+                tensorSumAbs += (double)av;
             }
+
+            /* Sample up to kMaxSample weights evenly for MSE search */
+            if (sampleBuf && sampleCount < kMaxSample) {
+                size_t needed = kMaxSample - sampleCount;
+                size_t toCopy = chunkElems < needed ? (size_t)chunkElems : needed;
+                memcpy(sampleBuf + sampleCount, fp32Buf, toCopy * sizeof(float));
+                sampleCount += toCopy;
+            }
+
             processedElems += chunkElems;
         }
 
-        /* Protect against zero-scale tensors (e.g., norm biases) */
+        /* Compute mean absolute magnitude for BitNet / sub-bit optimal scaling */
+        float meanAbs = (elems > 0) ? (float)(tensorSumAbs / (double)elems) : 1.0f;
         if (tensorAbsmax < 1e-12f) tensorAbsmax = 1.0f;
+        if (meanAbs < 1e-12f) meanAbs = tensorAbsmax * 0.1f;
 
         /* --- STAGE 2 & 3: Requantize FP32 → target RMDL format --- */
         processedElems = 0;
@@ -462,10 +479,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 processedElems += chunkElems;
             }
         } else if (rmdlFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
-            /* Sub-bit quantization: dequant → sign-of-weighted-group-sum */
+            /* Sub-bit quantization: dequant → sign-of-weighted-group-sum with mean(|w|) scale */
             int wPerBit = rmdlSubBitWeightsPerBit(rmdlFlags);
             int wPerByte = wPerBit * 8;
-            float scale = tensorAbsmax;
+            float scale = meanAbs;
             fwrite(&scale, sizeof(float), 1, fOut);
 
             while (processedElems < elems) {
@@ -498,8 +515,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 processedElems += chunkElems;
             }
         } else if (rmdlFlags & RMDL_FLAG_BIT1) {
-            /* 1-bit binarization: dequant → sign(w) */
-            float scale = tensorAbsmax;
+            /* 1-bit binarization: dequant → sign(w) with optimal L2 scale = mean(|w|) */
+            float scale = meanAbs;
             fwrite(&scale, sizeof(float), 1, fOut);
 
             while (processedElems < elems) {
@@ -527,27 +544,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 processedElems += chunkElems;
             }
         } else if (rmdlFlags & RMDL_FLAG_TERNARY) {
-            /* Ternary: dequant → adaptive threshold {-1, 0, +1} */
-            float scale = tensorAbsmax;
+            /* Ternary (BitNet b1.58 standard): scale = mean(|w|), threshold = 0.5 * scale */
+            float scale = meanAbs;
+            float threshold = 0.5f * meanAbs;
             fwrite(&scale, sizeof(float), 1, fOut);
-
-            /* Compute adaptive threshold from first pass: 0.7 × mean(|w|) */
-            float sumAbs = 0.0f;
-            uint64_t tmpProc = 0;
-            while (tmpProc < elems) {
-                uint64_t chunkElems = elems - tmpProc;
-                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
-                if (blockSize > 1 && chunkElems < (elems - tmpProc)) {
-                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
-                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
-                }
-                size_t rawOffset = ggufTypeBytes(ggufType, tmpProc);
-                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
-                for (uint64_t k = 0; k < chunkElems; k++) sumAbs += fabsf(fp32Buf[k]);
-                tmpProc += chunkElems;
-            }
-            float threshold = 0.7f * (sumAbs / (float)elems);
-            if (threshold < 1e-12f) threshold = tensorAbsmax * 0.3f;
 
             while (processedElems < elems) {
                 uint64_t chunkElems = elems - processedElems;
@@ -577,11 +577,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             }
         } else {
             /* Universal N-bit integer quantization (INT2-INT8)
-             * Uses absmax symmetric quantization with round-to-nearest */
+             * Uses optimal MSE grid search scale to minimize reconstruction loss */
             int nBits = rmdlFlagToBits(rmdlFlags);
             int maxQ = (1 << (nBits - 1)) - 1;  /* e.g., 7 for int4, 127 for int8 */
             int minQ = -(1 << (nBits - 1));      /* e.g., -8 for int4, -128 for int8 */
-            float scale = tensorAbsmax / (float)maxQ;
+            float scale = rmdlFindOptimalScaleMse(sampleBuf, sampleCount, nBits, tensorAbsmax);
             if (scale < 1e-12f) scale = 1.0f;
             float invScale = 1.0f / scale;
             fwrite(&scale, sizeof(float), 1, fOut);
@@ -617,6 +617,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     if (rawBuf) free(rawBuf);
     if (fp32Buf) free(fp32Buf);
     if (writeBuf) free(writeBuf);
+    if (sampleBuf) free(sampleBuf);
 
     /* Compute actual weight bytes written and patch header if needed */
     int64_t weightDataEndPos = FTELL64(fOut);

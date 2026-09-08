@@ -236,6 +236,105 @@ static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, ui
     return ((totalElements * (uint64_t)bits + 7) / 8) + sizeof(float);
 }
 
+// ============================================================================
+// 5. Accuracy-Preserving Quantization: Optimal Scale via MSE Grid Search
+// ============================================================================
+
+static inline float rmdlFindOptimalScaleMse(const float* sample, size_t count, int nBits, float absmax) {
+    if (absmax < 1e-12f || count == 0) return 1.0f;
+    int maxQ = (1 << (nBits - 1)) - 1;
+    if (maxQ <= 0) maxQ = 1;
+    int minQ = -(1 << (nBits - 1));
+
+    if (nBits >= 8) {
+        return absmax / (float)maxQ;
+    }
+
+    static const float kAlphas[] = { 0.50f, 0.60f, 0.68f, 0.75f, 0.82f, 0.88f, 0.94f, 1.00f };
+    const int nAlphas = (int)(sizeof(kAlphas) / sizeof(kAlphas[0]));
+
+    float bestScale = absmax / (float)maxQ;
+    double bestMse = 1e30;
+
+    for (int a = 0; a < nAlphas; a++) {
+        float candScale = (kAlphas[a] * absmax) / (float)maxQ;
+        if (candScale < 1e-12f) candScale = 1e-12f;
+        float invScale = 1.0f / candScale;
+
+        double totalErr = 0.0;
+        for (size_t i = 0; i < count; i++) {
+            float w = sample[i];
+            float scaled = w * invScale;
+            int q = (int)roundf(scaled);
+            if (q > maxQ) q = maxQ;
+            if (q < minQ) q = minQ;
+            float dequant = (float)q * candScale;
+            float diff = w - dequant;
+            totalErr += (double)(diff * diff);
+        }
+
+        double mse = totalErr / (double)count;
+        if (mse < bestMse) {
+            bestMse = mse;
+            bestScale = candScale;
+        }
+    }
+
+    return bestScale;
+}
+
+static inline float rmdlFindOptimalScaleMseDouble(const double* data, size_t count, int nBits, double absmax) {
+    if (absmax < 1e-12 || count == 0) return 1.0f;
+    int maxQ = (1 << (nBits - 1)) - 1;
+    if (maxQ <= 0) maxQ = 1;
+    int minQ = -(1 << (nBits - 1));
+
+    if (nBits >= 8) {
+        return (float)(absmax / (double)maxQ);
+    }
+
+    static const double kAlphas[] = { 0.50, 0.60, 0.68, 0.75, 0.82, 0.88, 0.94, 1.00 };
+    const int nAlphas = (int)(sizeof(kAlphas) / sizeof(kAlphas[0]));
+
+    size_t sampleStep = 1;
+    if (count > 16384) {
+        sampleStep = count / 16384;
+    }
+
+    float bestScale = (float)(absmax / (double)maxQ);
+    double bestMse = 1e30;
+
+    for (int a = 0; a < nAlphas; a++) {
+        double candScale = (kAlphas[a] * absmax) / (double)maxQ;
+        if (candScale < 1e-12) candScale = 1e-12;
+        double invScale = 1.0 / candScale;
+
+        double totalErr = 0.0;
+        size_t samples = 0;
+        for (size_t i = 0; i < count; i += sampleStep) {
+            double w = data[i];
+            double scaled = w * invScale;
+            int q = (int)round(scaled);
+            if (q > maxQ) q = maxQ;
+            if (q < minQ) q = minQ;
+            double dequant = (double)q * candScale;
+            double diff = w - dequant;
+            totalErr += diff * diff;
+            samples++;
+        }
+
+        if (samples > 0) {
+            double mse = totalErr / (double)samples;
+            if (mse < bestMse) {
+                bestMse = mse;
+                bestScale = (float)candScale;
+            }
+        }
+    }
+
+    return bestScale;
+}
+
 #ifdef __cplusplus
 }
 #endif

@@ -394,7 +394,6 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     } else {
         // Universal N-bit integer quantization (INT2, INT3, INT4, INT5, INT6, INT7, INT8)
         int nBits = rmdlFlagToBits(flags);
-        int maxPositive = (1 << (nBits - 1)) - 1;
         for (int t = 0; t < tensorCount; t++) {
             ObjTensor* tens = sTensors[t].tensor;
             double maxVal = 0.0;
@@ -402,7 +401,8 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 double v = fabs(tens->data[i]);
                 if (v > maxVal) maxVal = v;
             }
-            float scale = (maxVal > 1e-12) ? (float)(maxVal / (double)maxPositive) : 1.0f;
+            float scale = rmdlFindOptimalScaleMseDouble(tens->data, (size_t)tens->totalElements, nBits, maxVal);
+            if (scale < 1e-12f) scale = 1.0f;
             fwrite(&scale, sizeof(float), 1, f);
             double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
 

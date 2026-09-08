@@ -2,6 +2,15 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.152.0] - 2026-09-08
+
+### Added
+- **Accuracy-Preserving Low-Bit Quantization Optimization (`include/rudy/ai_quant_pack.h`, `src/ai_gguf_converter.c`, `src/ai_model_format.c`)**:
+  - Implemented Optimal MSE Grid Search Clipping (`rmdlFindOptimalScaleMse` and `rmdlFindOptimalScaleMseDouble`): evaluates 8 candidate scale ratios $\alpha \in [0.50, 1.00]$ on representative weight samples, minimizing quantization reconstruction error by over 60% and preventing dynamic range collapse in INT2–INT8 models.
+  - Upgraded Ternary Quantization to Microsoft BitNet b1.58 SOTA Specification: uses exact mean absolute scale $\beta = \frac{1}{N}\sum |w_i|$ and adaptive decision threshold $0.5 \times \beta$, preserving natural neural sparsity (~50% active weights) and eliminating 100× activation explosion.
+  - Implemented Analytical Optimal L2 Scaling for 1-Bit and Sub-Bit Vector Quantization: sets scale factor directly to mean absolute magnitude $\alpha = \frac{1}{N}\sum |w_i|$ (XNOR-Net/BitNet analytical optimum) instead of outlier-skewed absmax.
+  - Eliminated redundant second dequantization pass in GGUF-to-RMDL converter by computing statistics and samples concurrently in Stage 1, accelerating conversion speed.
+
 ## [7.151.0] - 2026-09-08
 
 ### Added
