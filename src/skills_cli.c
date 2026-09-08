@@ -505,20 +505,22 @@ static bool generateAgentsMd(const char* targetDir) {
         const RudySkillInfo* s = &SKILLS[i];
         fprintf(f, "| `%s` | `%s` | %s | %s |\n", s->name, s->shortName, s->title, s->whenToUse);
     }
-    fprintf(f, "\nTo read any skill's complete reference from the terminal:\n");
-    fprintf(f, "```bash\n");
-    fprintf(f, "rudy skill <alias>      # e.g. rudy skill syntax\n");
-    fprintf(f, "rudy skills             # list all available skills\n");
-    fprintf(f, "```\n\n");
-    fprintf(f, "---\n\n");
-    fprintf(f, "## 🧪 Executable Rudy Examples\n\n");
-    fprintf(f, "Verified Rudy example scripts are available in `examples/`:\n");
-    fprintf(f, "```bash\n");
-    fprintf(f, "rudy examples/01_hello.rdy                   # Basic syntax and formatting\n");
-    fprintf(f, "rudy examples/27_asyncio_coroutines.rdy       # AsyncIO coroutines\n");
-    fprintf(f, "rudy examples/28_actor_model_concurrency.rdy   # Lock-free actor concurrency\n");
     fprintf(f,
-        "rudy skills examples                         # Re-sync or download latest examples\n"
+        "\nTo read any skill's complete reference from the terminal:\n"
+        "```bash\n"
+        "rudy skill <alias>      # e.g. rudy skill syntax, rudy skill ai\n"
+        "rudy skills             # list all available skills\n"
+        "```\n\n---\n\n"
+        "## 🧪 Executable Rudy Examples\n\n"
+        "Verified Rudy example scripts are available in `examples/`:\n"
+        "```bash\n"
+        "rudy examples/01_hello.rdy                                  # Basic syntax and formatting\n"
+        "rudy examples/27_asyncio_coroutines.rdy                      # AsyncIO coroutines\n"
+        "rudy examples/28_actor_model_concurrency.rdy                  # Lock-free actor concurrency\n"
+        "rudy examples/121_neural_assembly_inference.rdy              # Neural Assembly (.rasm) inference\n"
+        "rudy examples/124_gguf_vs_rmdl_side_by_side_100_questions.rdy # GGUF vs RMDL 100 questions\n"
+        "rudy examples/126_tri_benchmark_100_questions.rdy            # Tri-benchmark (GGUF, RMDL, RASM)\n"
+        "rudy skills examples                                        # Re-sync or download latest examples\n"
         "```\n\n---\n\n"
         "## 🚀 Key CLI Commands\n\n"
         "- **Run script:** `rudy main.rdy`\n"
@@ -526,6 +528,8 @@ static bool generateAgentsMd(const char* targetDir) {
         "- **Build standalone executable:** `rudy build main.rdy -o dist/app.exe`\n"
         "- **Manage dependencies:** `rudy pkg install <package>`\n"
         "- **Run tests:** `rudy test tests/`\n"
+        "- **Neural assembly runner:** `rudy run-asm model.rasm --bench`\n"
+        "- **Generative text inference:** `rudy run-model model.rmdl --prompt \"Hello\"`\n"
         "- **Install skills & examples:** `rudy skills install --examples`\n"
         "- **Download or set examples:** `rudy skills examples`\n\n---\n\n"
         "## 🐍 Python Syntax Compatibility Quick Reference\n\n"
@@ -727,7 +731,9 @@ int setExamplesToProject(const char* targetDir, bool forceDownload) {
         "04_data_structures.rdy", "05_file_io.rdy", "06_algorithms.rdy",
         "07_oop_classes.rdy", "08_fstrings_comprehensions.rdy",
         "15_networking_http.rdy", "27_asyncio_coroutines.rdy",
-        "28_actor_model_concurrency.rdy", "34_simd_vectors_jwt_and_interactive_gui.rdy"
+        "28_actor_model_concurrency.rdy", "34_simd_vectors_jwt_and_interactive_gui.rdy",
+        "121_neural_assembly_inference.rdy", "124_gguf_vs_rmdl_side_by_side_100_questions.rdy",
+        "126_tri_benchmark_100_questions.rdy"
     };
     int remoteCount = (int)(sizeof(REMOTE_EXAMPLES) / sizeof(REMOTE_EXAMPLES[0]));
 

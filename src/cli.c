@@ -793,91 +793,92 @@ void printCliVersion(bool verbose) {
 
 void printCliHelp(bool showEnv, bool showX, bool showAll) {
     if (showEnv && !showAll) {
-        printf("Rudy Environment Variables:\n");
-        printf("  RUDYPATH / PYTHONPATH    : ':' (';' on Windows) separated list of directories\n");
-        printf("                             prepended to the default module search path.\n");
-        printf("  RUDYOPTIMIZE / PYTHONOPTIMIZE : If set to '1' or '2', enable bytecode optimizations.\n");
-        printf("  RUDYDONTWRITEBYTECODE / PYTHONDONTWRITEBYTECODE : If non-empty, don't write .rdyc files.\n");
-        printf("  RUDYUNBUFFERED / PYTHONUNBUFFERED : Force stdout and stderr to be unbuffered.\n");
-        printf("  RUDYDEVMODE / PYTHONDEVMODE : Enable Rudy development mode.\n");
-        printf("  RUDYUTF8 / PYTHONUTF8    : If set to '1', enable UTF-8 mode.\n");
-        printf("  RUDYWARNINGS / PYTHONWARNINGS : Comma-separated warning filters.\n");
+        printf("Rudy Environment Variables:\n"
+               "  RUDYPATH / PYTHONPATH    : ':' (';' on Windows) separated list of directories\n"
+               "                             prepended to the default module search path.\n"
+               "  RUDYOPTIMIZE / PYTHONOPTIMIZE : If set to '1' or '2', enable bytecode optimizations.\n"
+               "  RUDYDONTWRITEBYTECODE / PYTHONDONTWRITEBYTECODE : If non-empty, don't write .rdyc files.\n"
+               "  RUDYUNBUFFERED / PYTHONUNBUFFERED : Force stdout and stderr to be unbuffered.\n"
+               "  RUDYDEVMODE / PYTHONDEVMODE : Enable Rudy development mode.\n"
+               "  RUDYUTF8 / PYTHONUTF8    : If set to '1', enable UTF-8 mode.\n"
+               "  RUDYWARNINGS / PYTHONWARNINGS : Comma-separated warning filters.\n");
         return;
     }
 
     if (showX && !showAll) {
-        printf("Rudy -X Implementation Options:\n");
-        printf("  -X dev              : Enable Rudy/Python development mode\n");
-        printf("  -X utf8             : Enable UTF-8 mode for OS I/O operations\n");
-        printf("  -X showrefcount     : Output total heap memory & GC collections at shutdown\n");
-        printf("  -X tracemalloc      : Trace memory allocations\n");
-        printf("  -X importtime       : Measure and display elapsed time for each module import\n");
-        printf("  -X faulthandler     : Enable crash fault handler\n");
-        printf("  -X profile          : Enable execution profiler summary at exit\n");
-        printf("  -X jit              : Force Tier-2 JIT compilation\n");
-        printf("  -X no-jit           : Disable Tier-2 JIT compilation\n");
+        printf("Rudy -X Implementation Options:\n"
+               "  -X dev              : Enable Rudy/Python development mode\n"
+               "  -X utf8             : Enable UTF-8 mode for OS I/O operations\n"
+               "  -X showrefcount     : Output total heap memory & GC collections at shutdown\n"
+               "  -X tracemalloc      : Trace memory allocations\n"
+               "  -X importtime       : Measure and display elapsed time for each module import\n"
+               "  -X faulthandler     : Enable crash fault handler\n"
+               "  -X profile          : Enable execution profiler summary at exit\n"
+               "  -X jit              : Force Tier-2 JIT compilation\n"
+               "  -X no-jit           : Disable Tier-2 JIT compilation\n");
         return;
     }
 
-    printf("Usage: rudy [option] ... [-c cmd | -m mod | file | -] [arg] ...\n\n");
-    printf("Options (and corresponding environment variables):\n");
-    printf("  -b                  : Issue warnings about bytes/str conversions (-bb: issue errors)\n");
-    printf("  -B                  : Don't write .rdyc/.pyc files on import (RUDYDONTWRITEBYTECODE=x)\n");
-    printf("  -c <cmd>            : Program passed in as string (terminates option list)\n");
-    printf("  -d                  : Debug output from parser and bytecode VM\n");
-    printf("  -E                  : Ignore all RUDY*/PYTHON* environment variables\n");
-    printf("  -h, -?, --help      : Print this help message and exit (--help-env, --help-xoptions, --help-all)\n");
-    printf("  -i                  : Inspect interactively after running script/command\n");
-    printf("  -I                  : Isolate Rudy from the environment (implies -E and -s)\n");
-    printf("  -m <mod>            : Run library module as a script (terminates option list)\n");
-    printf("  -n, --dry-run       : Don't execute code; verify syntax and compile bytecode only\n");
-    printf("  -O                  : Remove assert and __debug__ dependent code (RUDYOPTIMIZE=1)\n");
-    printf("  -OO                 : Do -O and discard docstrings (RUDYOPTIMIZE=2)\n");
-    printf("  -q                  : Don't print version and copyright messages on startup\n");
-    printf("  -s                  : Don't add user site-directory to sys.path\n");
-    printf("  -S                  : Don't imply 'import site' on initialization\n");
-    printf("  -u                  : Force stdout and stderr streams to be unbuffered (RUDYUNBUFFERED=x)\n");
-    printf("  -v                  : Verbose (trace import statements, GC collections; -vv for more)\n");
-    printf("  -V, --version       : Print the Rudy version number and exit (-VV for build info)\n");
-    printf("  -W <arg>            : Warning control (arg is action:message:category:module:lineno)\n");
-    printf("  -x                  : Skip first line of source, allowing use of non-Unix #!cmd\n");
-    printf("  -X <opt>            : Set implementation-specific option (try -X dev, -X showrefcount)\n");
-    printf("  --skills            : List all 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n");
-    printf("  --skill <name>      : Read full documentation for an AI skill (e.g. --skill ai, --skill syntax)\n");
-    printf("  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n");
-    printf("  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n");
-    printf("  --                  : End of option list; all following arguments are passed as sys.argv\n");
-    printf("  -                   : Read program from stdin (terminates option list)\n");
-    printf("  file                : Program read from script file\n");
-    printf("  arg ...             : Arguments passed to program in sys.argv[1:]\n\n");
-
-    printf("Rudy Subcommands & Tooling:\n");
-    printf("  doctor [options]    : Diagnose development environment, toolchains & project health\n");
-    printf("  run <file>          : Execute JS, TS, ESM, or Rudy script\n");
-    printf("  format [options] <f>: Format Rudy source code to canonical style\n");
-    printf("  skills [name]       : List or inspect 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n");
-    printf("  build <file> -o <e> : Build self-contained standalone binary (.exe)\n");
-    printf("  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n");
-    printf("  dev <file>          : Run dev server with live auto-reloading on save\n");
-    printf("  pm [start|list|stop]: Zero-downtime process supervisor & daemon manager\n");
-    printf("  pkg [init|add|list] : Universal polyglot package manager (Rudy, npm, pip, go, cargo, composer, gem)\n");
-    printf("  lsp / --lsp         : Launch Language Server Protocol (JSON-RPC 2.0) daemon\n");
-    printf("  bench <file> [runs] : Benchmark script execution throughput & GC\n");
-    printf("  test <file>         : Run test script and verify assertions\n");
-    printf("  doc <file>          : Generate Markdown documentation from source\n");
-    printf("  check <file>        : Validate static syntax and types\n");
-    printf("  embed [dir] [opts]  : Semantic codebase AST embedding & vector search\n");
-    printf("  e2e [dir] [options] : Autonomous in-memory headless AI E2E test runner\n");
-    printf("  model-to-asm <f> -o : AOT Neural Assembly compiler (.rmdl to .rasm)\n");
-    printf("  run-asm <f.rasm>    : Standalone assembly neural inference runner\n");
-    printf("  train-asm <f.rasm>  : In-place SGD neural assembly trainer\n");
-    printf("  audit [dir] [opts]  : Fullstack AST integrity auditor & auto-healer\n");
-    printf("  js <file.js>        : Execute JavaScript ES2023+ (QuickJS-NG engine)\n");
-    printf("  flutter <file.dart> : Execute Flutter / Dart application\n");
-    printf("  rn <file>           : Execute React Native mobile application\n");
-    printf("  web                 : Micro-web framework, route guards & middlewares\n");
-    printf("  edge [dev|deploy]   : Serverless Edge & Cloudflare Workers runtime\n");
-    printf("  unpack              : Tuple, sequence & extended star unpacking reference\n");
+    printf("Usage: rudy [option] ... [-c cmd | -m mod | file | -] [arg] ...\n\n"
+           "Options (and corresponding environment variables):\n"
+           "  -b                  : Issue warnings about bytes/str conversions (-bb: issue errors)\n"
+           "  -B                  : Don't write .rdyc/.pyc files on import (RUDYDONTWRITEBYTECODE=x)\n"
+           "  -c <cmd>            : Program passed in as string (terminates option list)\n"
+           "  -d                  : Debug output from parser and bytecode VM\n"
+           "  -E                  : Ignore all RUDY*/PYTHON* environment variables\n"
+           "  -h, -?, --help      : Print this help message and exit (--help-env, --help-xoptions, --help-all)\n"
+           "  -i                  : Inspect interactively after running script/command\n"
+           "  -I                  : Isolate Rudy from the environment (implies -E and -s)\n"
+           "  -m <mod>            : Run library module as a script (terminates option list)\n"
+           "  -n, --dry-run       : Don't execute code; verify syntax and compile bytecode only\n"
+           "  -O                  : Remove assert and __debug__ dependent code (RUDYOPTIMIZE=1)\n"
+           "  -OO                 : Do -O and discard docstrings (RUDYOPTIMIZE=2)\n"
+           "  -q                  : Don't print version and copyright messages on startup\n"
+           "  -s                  : Don't add user site-directory to sys.path\n"
+           "  -S                  : Don't imply 'import site' on initialization\n"
+           "  -u                  : Force stdout and stderr streams to be unbuffered (RUDYUNBUFFERED=x)\n"
+           "  -v                  : Verbose (trace import statements, GC collections; -vv for more)\n"
+           "  -V, --version       : Print the Rudy version number and exit (-VV for build info)\n"
+           "  -W <arg>            : Warning control (arg is action:message:category:module:lineno)\n"
+           "  -x                  : Skip first line of source, allowing use of non-Unix #!cmd\n"
+           "  -X <opt>            : Set implementation-specific option (try -X dev, -X showrefcount)\n"
+           "  --skills            : List all 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n"
+           "  --skill <name>      : Read full documentation for an AI skill (e.g. --skill ai, --skill syntax)\n"
+           "  --error-format <fmt>: Diagnostic format (rich, ai, json, plain; or --ai-errors)\n"
+           "  --check-hash-based-pycs <default|always|never> : Control bytecode cache validation\n"
+           "  --                  : End of option list; all following arguments are passed as sys.argv\n"
+           "  -                   : Read program from stdin (terminates option list)\n"
+           "  file                : Program read from script file\n"
+           "  arg ...             : Arguments passed to program in sys.argv[1:]\n\n"
+           "Rudy Subcommands & Tooling:\n"
+           "  doctor [options]    : Diagnose development environment, toolchains & project health\n"
+           "  run <file>          : Execute JS, TS, ESM, or Rudy script\n"
+           "  format [options] <f>: Format Rudy source code to canonical style\n"
+           "  skills [name]       : List or inspect 14 AI agent skills (syntax, concurrency, perf, stdlib, tooling, etc.)\n"
+           "  build <file> -o <e> : Build self-contained standalone binary (.exe)\n"
+           "  transpile <f> -o <c>: Transpile Rudy to standalone ANSI C / WASM\n"
+           "  dev <file>          : Run dev server with live auto-reloading on save\n"
+           "  pm [start|list|stop]: Zero-downtime process supervisor & daemon manager\n"
+           "  pkg [init|add|list] : Universal polyglot package manager (Rudy, npm, pip, go, cargo, composer, gem)\n"
+           "  lsp / --lsp         : Launch Language Server Protocol (JSON-RPC 2.0) daemon\n"
+           "  bench <file> [runs] : Benchmark script execution throughput & GC\n"
+           "  test <file>         : Run test script and verify assertions\n"
+           "  doc <file>          : Generate Markdown documentation from source\n"
+           "  check <file>        : Validate static syntax and types\n"
+           "  embed [dir] [opts]  : Semantic codebase AST embedding & vector search\n"
+           "  e2e [dir] [options] : Autonomous in-memory headless AI E2E test runner\n"
+           "  model <info|bench>  : Inspect, benchmark, or compress neural models\n"
+           "  run-model <f.rmdl>  : Generate text or execute inference on .rmdl/.rasm\n"
+           "  model-to-asm <f> -o : AOT Neural Assembly compiler (.rmdl to .rasm)\n"
+           "  run-asm <f.rasm>    : Standalone assembly neural inference runner\n"
+           "  train-asm <f.rasm>  : In-place SGD neural assembly trainer\n"
+           "  audit [dir] [opts]  : Fullstack AST integrity auditor & auto-healer\n"
+           "  js <file.js>        : Execute JavaScript ES2023+ (QuickJS-NG engine)\n"
+           "  flutter <file.dart> : Execute Flutter / Dart application\n"
+           "  rn <file>           : Execute React Native mobile application\n"
+           "  web                 : Micro-web framework, route guards & middlewares\n"
+           "  edge [dev|deploy]   : Serverless Edge & Cloudflare Workers runtime\n"
+           "  unpack              : Tuple, sequence & extended star unpacking reference\n");
 
     if (showAll) {
         printf("\n--------------------------------------------------\n\n");
@@ -894,99 +895,96 @@ void printSubcommandHelp(const char* sub) {
     }
 
     if (strcmp(sub, "pkg") == 0) {
-        printf("Rudy Package Manager (`rudy pkg`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy pkg init [name]          : Initialize rudy.toml and rudy_package.json\n");
-        printf("  rudy pkg add <package>        : Install package into rudy_modules/\n");
-        printf("  rudy pkg install              : Install all dependencies in manifest\n");
-        printf("  rudy pkg remove <name>        : Remove an installed package\n");
-        printf("  rudy pkg list                 : List locally installed packages\n");
-        printf("  rudy pkg run <script>         : Execute a defined package script\n");
-        printf("  rudy pkg publish              : Bundle and publish to Rudy Global Registry\n\n");
-        printf("Polyglot Ecosystem Prefixes:\n");
-        printf("  - Node.js / NPM   : rudy pkg add npm:<package>     (e.g. npm:express)\n");
-        printf("  - Python (pip)    : rudy pkg add pip:<package>     (e.g. pip:requests)\n");
-        printf("  - Go Modules      : rudy pkg add go:<module>       (e.g. go:github.com/gin-gonic/gin)\n");
-        printf("  - Rust Crates     : rudy pkg add cargo:<crate>     (e.g. cargo:serde)\n");
-        printf("  - PHP Composer    : rudy pkg add composer:<pkg>    (e.g. composer:guzzlehttp/guzzle)\n");
-        printf("  - Ruby Gems       : rudy pkg add gem:<gem>         (e.g. gem:rails)\n");
+        printf("Rudy Package Manager (`rudy pkg`):\n\n"
+               "Usage:\n"
+               "  rudy pkg init [name]          : Initialize rudy.toml and rudy_package.json\n"
+               "  rudy pkg add <package>        : Install package into rudy_modules/\n"
+               "  rudy pkg install              : Install all dependencies in manifest\n"
+               "  rudy pkg remove <name>        : Remove an installed package\n"
+               "  rudy pkg list                 : List locally installed packages\n"
+               "  rudy pkg run <script>         : Execute a defined package script\n"
+               "  rudy pkg publish              : Bundle and publish to Rudy Global Registry\n\n"
+               "Polyglot Ecosystem Prefixes:\n"
+               "  npm:<pkg>, pip:<pkg>, go:<module>, cargo:<crate>, composer:<pkg>, gem:<gem>\n");
     } else if (strcmp(sub, "pm") == 0) {
-        printf("Rudy Process Supervisor (`rudy pm`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy pm start <file.rdy>      : Start a script under high-availability supervisor\n");
-        printf("  rudy pm list                  : Show all active worker cluster processes\n");
-        printf("  rudy pm restart <id/all>      : Zero-downtime rolling reload\n");
-        printf("  rudy pm stop <id/all>         : Send graceful SIGTERM shutdown\n");
-        printf("  rudy pm logs <id>             : Stream stdout/stderr aggregated logs\n");
+        printf("Rudy Process Supervisor (`rudy pm`):\n\n"
+               "Usage:\n"
+               "  rudy pm start <file.rdy>      : Start a script under high-availability supervisor\n"
+               "  rudy pm list                  : Show all active worker cluster processes\n"
+               "  rudy pm restart <id/all>      : Zero-downtime rolling reload\n"
+               "  rudy pm stop <id/all>         : Send graceful SIGTERM shutdown\n"
+               "  rudy pm logs <id>             : Stream stdout/stderr aggregated logs\n");
     } else if (strcmp(sub, "web") == 0) {
-        printf("Rudy Micro-Web Framework (`import web`):\n\n");
-        printf("Usage in Rudy:\n");
-        printf("  import web\n");
-        printf("  app = web.App()                   : Create high-performance web app\n");
-        printf("  app.use(web.cors())               : Attach CORS headers middleware\n");
-        printf("  app.use(web.jwt_auth(secret))     : RFC 7519 HMAC-SHA256 JWT Auth Guard\n");
-        printf("  app.use(web.request_id())         : Monotonic X-Request-Id correlation tracing\n");
-        printf("  app.use(web.ip_filter(opts))      : Client IP allow/deny access guard\n");
-        printf("  app.get(path, g1, g2, handler)    : Variadic per-route guards with short-circuit\n");
-        printf("  c.json(data, 200)                 : Send JSON response\n");
-        printf("  c.html(html, 200)                 : Send HTML SSR template response\n");
-        printf("  c.redirect(url, 302)              : Send HTTP redirect\n");
+        printf("Rudy Micro-Web Framework (`import web`):\n\n"
+               "Usage in Rudy:\n"
+               "  app = web.App()                   : Create high-performance web app\n"
+               "  app.use(web.cors())               : Attach CORS headers middleware\n"
+               "  app.use(web.jwt_auth(secret))     : RFC 7519 HMAC-SHA256 JWT Auth Guard\n"
+               "  app.use(web.request_id())         : Monotonic X-Request-Id correlation tracing\n"
+               "  app.use(web.ip_filter(opts))      : Client IP allow/deny access guard\n"
+               "  app.get(path, g1, g2, handler)    : Variadic per-route guards with short-circuit\n"
+               "  c.json(data, 200) / c.html(...)   : Send JSON / HTML SSR response\n"
+               "  c.redirect(url, 302)              : Send HTTP redirect\n");
     } else if (strcmp(sub, "lsp") == 0) {
-        printf("Rudy Language Server Protocol (`rudy lsp` / `rudy --lsp`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy lsp                      : Start JSON-RPC 2.0 language server on stdio\n");
-        printf("  rudy check <file.rdy>         : Perform offline static syntax check\n\n");
-        printf("VS Code Extension:\n");
-        printf("  Copy 'editors/vscode' into '~/.vscode/extensions/rudy-language-support'\n");
+        printf("Rudy Language Server Protocol (`rudy lsp` / `rudy --lsp`):\n\n"
+               "Usage:\n"
+               "  rudy lsp                      : Start JSON-RPC 2.0 language server on stdio\n"
+               "  rudy check <file.rdy>         : Perform offline static syntax check\n");
     } else if (strcmp(sub, "build") == 0) {
-        printf("Rudy Standalone Binary Bundler (`rudy build`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy build <file.rdy> -o <out.exe> : Compile script to self-contained native executable\n");
+        printf("Rudy Standalone Binary Bundler (`rudy build`):\n\n"
+               "Usage: rudy build <file.rdy> -o <out.exe>\n");
     } else if (strcmp(sub, "transpile") == 0) {
-        printf("Rudy C / WASM Transpiler (`rudy transpile`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy transpile <file.rdy> -o <out.c> : Transpile Rudy source to standalone ANSI C11\n");
+        printf("Rudy C / WASM Transpiler (`rudy transpile`):\n\n"
+               "Usage: rudy transpile <file.rdy> -o <out.c>\n");
     } else if (strcmp(sub, "dev") == 0) {
-        printf("Rudy Fast Refresh Dev Server (`rudy dev`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy dev <file.rdy>           : Run script with live auto-reloading on file change\n");
+        printf("Rudy Fast Refresh Dev Server (`rudy dev`):\n\n"
+               "Usage: rudy dev <file.rdy> (auto-reloading on file change)\n");
     } else if (strcmp(sub, "format") == 0) {
-        printf("Rudy Code Formatter (`rudy format`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy format <file.rdy>        : Print formatted code to stdout\n");
-        printf("  rudy format -i <file.rdy>     : Overwrite and format file in-place\n");
-        printf("  rudy format --check <file.rdy>: Exit 0 if formatted, 1 if not\n");
+        printf("Rudy Code Formatter (`rudy format`):\n\n"
+               "Usage:\n"
+               "  rudy format <file.rdy>        : Print formatted code to stdout\n"
+               "  rudy format -i <file.rdy>     : Overwrite and format file in-place\n"
+               "  rudy format --check <file.rdy>: Exit 0 if formatted, 1 if not\n");
     } else if (strcmp(sub, "bench") == 0) {
-        printf("Rudy Benchmark Runner (`rudy bench`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy bench <file.rdy> [runs]  : Profile script execution time, throughput, and GC\n");
+        printf("Rudy Benchmark Runner (`rudy bench`):\n\n"
+               "Usage: rudy bench <file.rdy> [runs]\n");
     } else if (strcmp(sub, "test") == 0) {
-        printf("Rudy Test Runner (`rudy test`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy test <file.rdy>          : Run test assertions and report failure traces\n");
+        printf("Rudy Test Runner (`rudy test`):\n\n"
+               "Usage: rudy test <file.rdy> (run test assertions and report traces)\n");
     } else if (strcmp(sub, "skills") == 0 || strcmp(sub, "skill") == 0) {
         printSkillsHelp();
     } else if (strcmp(sub, "doctor") == 0) {
-        printf("Rudy Environment & Toolchain Diagnostics (`rudy doctor`):\n\n");
-        printf("Usage:\n");
-        printf("  rudy doctor                   : Run complete system & toolchain health check\n");
-        printf("  rudy doctor -v, --verbose     : Show detailed system paths, versions, and flags\n");
-        printf("  rudy doctor --project [dir]   : Audit project manifests and validate .rdy files\n");
-        printf("  rudy doctor --fix             : Automatically repair missing project files\n");
+        printf("Rudy Environment & Toolchain Diagnostics (`rudy doctor`):\n\n"
+               "Usage:\n"
+               "  rudy doctor                   : Run complete system & toolchain health check\n"
+               "  rudy doctor -v, --verbose     : Show detailed system paths and versions\n"
+               "  rudy doctor --project [dir]   : Audit project manifests and validate scripts\n"
+               "  rudy doctor --fix             : Automatically repair missing project files\n");
+    } else if (strcmp(sub, "model") == 0 || strcmp(sub, "run-model") == 0 || strcmp(sub, "compress-model") == 0) {
+        printf("Rudy Binary AI Model CLI (`rudy model` / `rudy run-model`):\n\n"
+               "Usage:\n"
+               "  rudy run-model <f.rmdl> --prompt <text> : Generate text response from model\n"
+               "  rudy model info <file.rmdl>            : Inspect layers, parameters & precision\n"
+               "  rudy model bench <file.rmdl>           : Benchmark inference latency & tokens/sec\n"
+               "  rudy model compress <in> -o <out>      : Quantize weights (--quant int4|int8|bit1)\n");
+    } else if (strcmp(sub, "model-to-asm") == 0 || strcmp(sub, "run-asm") == 0 || strcmp(sub, "train-asm") == 0 || strcmp(sub, "asm") == 0) {
+        printf("Rudy Neural Assembly CLI (`rudy model-to-asm`, `run-asm`, `train-asm`):\n\n"
+               "Usage:\n"
+               "  rudy model-to-asm <in.rmdl> -o <out.rasm> : Compile .rmdl to standalone assembly\n"
+               "  rudy run-asm <file.rasm> [--bench]        : Execute inference or throughput benchmark\n"
+               "  rudy run-asm <file.rasm> --prompt <text>  : Autoregressive text generation\n"
+               "  rudy train-asm <f.rasm> --epochs N --lr F : In-place SGD training in assembly\n");
     } else if (strcmp(sub, "unpack") == 0 || strcmp(sub, "syntax") == 0) {
-        printf("Rudy Tuple & Sequence Unpacking Reference (`a, *rest = seq`):\n\n");
-        printf("Grammar & Patterns:\n");
-        printf("  a, b = 10, 20                      : Multiple assignment & swap (a, b = b, a)\n");
-        printf("  (lat, lon) = (12.5, 45.8)          : Parenthesized tuple unpacking\n");
-        printf("  [width, height] = [1920, 1080]     : Bracketed list unpacking\n");
-        printf("  first, *rest = [1, 2, 3, 4]        : Extended unpacking (*rest absorbs remainder)\n");
-        printf("  *head, tail = [10, 20, 30]         : Leading starred unpack target\n");
-        printf("  start, *mid, stop = [1..5]         : Middle starred unpack target\n");
-        printf("  user, (role, sal) = ['A', ['D', 1]]: Recursive arbitrary nested unpacking\n");
-        printf("  only_val, = [42]                   : Single-element unpacking (trailing comma)\n");
-        printf("  r, g, b = 'RGB'                    : String character sequence unpacking\n");
-        printf("  [x + y for x, y in pairs]          : List / dict comprehension unpacking\n");
-        printf("  for student, *scores in gradebook: : For-loop unpacking with star targets\n");
+        printf("Rudy Tuple & Sequence Unpacking Reference (`a, *rest = seq`):\n\n"
+               "Grammar & Patterns:\n"
+               "  a, b = 10, 20                      : Multiple assignment & swap (a, b = b, a)\n"
+               "  (lat, lon) = (12.5, 45.8)          : Parenthesized tuple unpacking\n"
+               "  [width, height] = [1920, 1080]     : Bracketed list unpacking\n"
+               "  first, *rest = [1, 2, 3, 4]        : Extended unpacking (*rest absorbs remainder)\n"
+               "  *head, tail = [10, 20, 30]         : Leading starred unpack target\n"
+               "  start, *mid, stop = [1..5]         : Middle starred unpack target\n"
+               "  [x + y for x, y in pairs]          : List / dict comprehension unpacking\n"
+               "  for student, *scores in gradebook: : For-loop unpacking with star targets\n");
     } else {
         printf("Unknown subcommand: '%s'. Run 'rudy --help' for a full list.\n", sub);
     }

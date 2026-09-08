@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.144.2] - 2026-09-08
+
+### Added
+- **AI Agent Skills & Neural Assembly CLI Synchronization (`src/cli.c`, `src/skills_cli.c`, `README.md`)**:
+  - Added dedicated CLI help entries for `rudy model`, `rudy run-model`, `rudy model-to-asm`, `rudy run-asm`, and `rudy train-asm` under `rudy help <subcommand>`.
+  - Registered `model <info|bench>` and `run-model <f.rmdl>` in the main CLI subcommands table (`rudy --help`).
+  - Updated `rudy skills install --examples` and `rudy skills examples` to feature latest verified benchmark scripts (`examples/121_neural_assembly_inference.rdy`, `124_gguf_vs_rmdl_side_by_side_100_questions.rdy`, `126_tri_benchmark_100_questions.rdy`).
+  - Added Section 2.1 in `README.md` documenting `rudy skills`, `rudy skill <alias>`, and `rudy skills install --examples`.
+  - Updated `rudy-lang` orchestrator skill map to include all 14 specialized skills (`rudy-enterprise`, `rudy-edge`, and `rudy-ai-and-deep-learning`).
+  - Maintained strict $\le 1,000$ LOC ceiling across all modified C source files (`src/cli.c`: 992 LOC, `src/skills_cli.c`: 991 LOC).
+
 ## [7.144.1] - 2026-09-08
 
 ### Changed

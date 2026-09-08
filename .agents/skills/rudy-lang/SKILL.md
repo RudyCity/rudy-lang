@@ -22,9 +22,9 @@ Selamat datang di panduan utama dan orchestrator ekosistem **Rudy (RudyLang)** �
 
 ---
 
-## 🧭 1. Peta Sub-Skill Rudy (Rudy Skills Family - 12 Skills)
+## 🧭 1. Peta Sub-Skill Rudy (Rudy Skills Family - 14 Skills)
 
-Ekosistem Rudy didukung oleh 11 sub-skill spesialis yang dapat langsung diakses Antigravity:
+Ekosistem Rudy didukung oleh 13 sub-skill spesialis yang dapat langsung diakses AI agents dan Antigravity:
 
 ```mermaid
 graph TD
@@ -34,26 +34,30 @@ graph TD
     M --> S4["rudy-stdlib"]
     M --> S5["rudy-tooling"]
     M --> S6["rudy-internals"]
-    M --> S7["rudy-testing-and-benchmarking"]
-    M --> S8["rudy-c-extension-embedding"]
-    M --> S9["rudy-ai-and-deep-learning (AI/LLM)"]
-    M --> S10["rudy-polyglot-and-web (JS/SSR/WS/GUI)"]
-    M --> S11["rudy-mobile-and-crossplatform (Flutter/Mobile)"]
+    M --> S7["rudy-enterprise (Observability/DLQ/JWT)"]
+    M --> S8["rudy-edge (Cloudflare/Serverless/KV/D1)"]
+    M --> S9["rudy-ai-and-deep-learning (AI/LLM/RASM)"]
+    M --> S10["rudy-c-extension-embedding"]
+    M --> S11["rudy-mobile-and-crossplatform (Flutter)"]
+    M --> S12["rudy-polyglot-and-web (JS/SSR/WS)"]
+    M --> S13["rudy-testing-and-benchmarking"]
 ```
 
 | Skill | Area Fokus | Kapan Menggunakannya |
 |---|---|---|
-| [`rudy-syntax-fundamentals`](file:///C:/Users/<user>/.gemini/config/skills/rudy-syntax-fundamentals/SKILL.md) | Core Syntax, OOP & Modern Ergonomics | Menulis/mereview kode `.rdy`, variabel, kontrol alur, fungsi, kelas, OOP, list comprehension, pattern matching, decorators, generators (`yield`), dataclasses. |
-| [`rudy-concurrency`](file:///C:/Users/<user>/.gemini/config/skills/rudy-concurrency/SKILL.md) | 4 Model Konkurensi & WebSocket | `asyncio` coroutines, `actor` model (lock-free isolated message passing & actor pools), `threading` OS threads/queues, `socket` TCP/UDP, dan `websocket`. |
-| [`rudy-perf-engineering`](file:///C:/Users/<user>/.gemini/config/skills/rudy-perf-engineering/SKILL.md) | JIT, GPU, Tensor, SIMD & GC | Engine JIT machine code, GPU CUDA, WebGPU compute, N-D array `tensor`, SIMD vectorization, inline caching (IC), dan tuning Generational GC (Gen 0/1). |
-| [`rudy-stdlib`](file:///C:/Users/<user>/.gemini/config/skills/rudy-stdlib/SKILL.md) | 25+ Modul Standard Library | Referensi API: `math`, `json`, `os`, `sys`, `time`, `random`, `hashlib`, `sqlite3`, `orm`, `re`, `base64`, `csv`, `psutil`, `collections`, `itertools`, `heapq`, `zlib`, `subprocess`, `dataclasses`, dll. |
-| [`rudy-tooling`](file:///C:/Users/<user>/.gemini/config/skills/rudy-tooling/SKILL.md) | CLI, Builder & Transpiler | `rudy run`, `build` (standalone exe bundler), `transpile` (C11/WASM), `format` (auto-formatter), `pkg` (package manager), `--debug` (debugger), `--profile`, REPL. |
-| [`rudy-internals`](file:///C:/Users/<user>/.gemini/config/skills/rudy-internals/SKILL.md) | Compiler & VM Architecture | Pratt parser, tagged union `Value`, hierarki `Obj`, set 64 opcode, generational GC, VM call frame stack, C source architecture (`src/`, `include/rudy/`). |
-| [`rudy-testing-and-benchmarking`](file:///C:/Users/<user>/.gemini/config/skills/rudy-testing-and-benchmarking/SKILL.md) | QA, Unit Testing & Benchmarks | Menulis unit test `.rdy`, C test runner `tests/test_runner.c` (38 suites), benchmark suites `benchmarks/bench_runner.c`, audit memory leak (ASan/Valgrind). |
-| [`rudy-c-extension-embedding`](file:///C:/Users/<user>/.gemini/config/skills/rudy-c-extension-embedding/SKILL.md) | Native C Extensions & Embedding | Menulis native C modules, `registerBuiltin()`, C API conversions, GC root safety (`push(OBJ_VAL(x))`), dan embedding interpreter Rudy di host C/C++. |
-| [`rudy-ai-and-deep-learning`](file:///C:/Users/<user>/.gemini/config/skills/rudy-ai-and-deep-learning/SKILL.md) | PyTorch, GGUF LLM & 1-Bit AI | PyTorch native (`import torch`), Autograd, layer NN (Linear, Conv2D, Transformer), optimizers (Adam/SGD), 1-bit BitLinear QAT training, GGUF inference & LoRA. |
-| [`rudy-polyglot-and-web`](file:///C:/Users/<user>/.gemini/config/skills/rudy-polyglot-and-web/SKILL.md) | JS/TS Engine, SSR, WS & GUI | Polyglot JS/TS runtime (`import js`), React JSX to VDOM & SSR (`render_to_string`), WebSocket RFC 6455 server, Native 2D Canvas GUI (`import gui`), WebAssembly. |
-| [`rudy-mobile-and-crossplatform`](file:///C:/Users/<user>/.gemini/config/skills/rudy-mobile-and-crossplatform/SKILL.md) | Mobile Android/iOS & Flutter | Flutter engine embedder & 2-way platform channels (`import flutter`), embedding Android NDK/JNI, iOS SDK, cross-platform app bundling. |
+| [`rudy-syntax-fundamentals`](file:///rudy-lang/.agents/skills/rudy-syntax-fundamentals/SKILL.md) | Core Syntax, OOP & Modern Ergonomics | Menulis/mereview kode `.rdy`, variabel, kontrol alur, fungsi, kelas, OOP, list comprehension, pattern matching, decorators, generators (`yield`), dataclasses. |
+| [`rudy-concurrency`](file:///rudy-lang/.agents/skills/rudy-concurrency/SKILL.md) | 4 Model Konkurensi & WebSocket | `asyncio` coroutines, `actor` model (lock-free isolated message passing & actor pools), `threading` OS threads/queues, `socket` TCP/UDP, dan `websocket`. |
+| [`rudy-perf-engineering`](file:///rudy-lang/.agents/skills/rudy-perf-engineering/SKILL.md) | JIT, GPU, Tensor, SIMD & GC | Engine JIT machine code, GPU CUDA, WebGPU compute, N-D array `tensor`, SIMD vectorization, inline caching (IC), dan tuning Generational GC (Gen 0/1). |
+| [`rudy-stdlib`](file:///rudy-lang/.agents/skills/rudy-stdlib/SKILL.md) | 25+ Modul Standard Library | Referensi API: `math`, `json`, `os`, `sys`, `time`, `random`, `hashlib`, `sqlite3`, `orm`, `re`, `base64`, `csv`, `psutil`, `collections`, `itertools`, `heapq`, `zlib`, `subprocess`, `dataclasses`, dll. |
+| [`rudy-tooling`](file:///rudy-lang/.agents/skills/rudy-tooling/SKILL.md) | CLI, Builder & Transpiler | `rudy run`, `build` (standalone exe bundler), `transpile` (C11/WASM), `format` (auto-formatter), `pkg` (package manager), `--debug` (debugger), `--profile`, REPL. |
+| [`rudy-internals`](file:///rudy-lang/.agents/skills/rudy-internals/SKILL.md) | Compiler & VM Architecture | Pratt parser, tagged union `Value`, hierarki `Obj`, set 64 opcode, generational GC, VM call frame stack, C source architecture (`src/`, `include/rudy/`). |
+| [`rudy-enterprise`](file:///rudy-lang/.agents/skills/rudy-enterprise/SKILL.md) | Observability, Resilience & Security | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, hash-chained audit logging, ring-buffer FIFO queues with DLQ, dan Redlock mutex. |
+| [`rudy-edge`](file:///rudy-lang/.agents/skills/rudy-edge/SKILL.md) | Serverless Edge & Cloudflare | Cloudflare Workers, Edge KV, D1 SQL, R2 object storage, Vectorize vector DB, Workers AI inference, Queues, Cron, Streaming SSE, dan Durable Objects. |
+| [`rudy-testing-and-benchmarking`](file:///rudy-lang/.agents/skills/rudy-testing-and-benchmarking/SKILL.md) | QA, Unit Testing & Benchmarks | Menulis unit test `.rdy`, C test runner `tests/test_runner.c` (200 suites), benchmark suites `benchmarks/*.rdy`, audit memory leak (ASan/Valgrind). |
+| [`rudy-c-extension-embedding`](file:///rudy-lang/.agents/skills/rudy-c-extension-embedding/SKILL.md) | Native C Extensions & Embedding | Menulis native C modules, `registerBuiltin()`, C API conversions, GC root safety (`push(OBJ_VAL(x))`), dan embedding interpreter Rudy di host C/C++. |
+| [`rudy-ai-and-deep-learning`](file:///rudy-lang/.agents/skills/rudy-ai-and-deep-learning/SKILL.md) | PyTorch, Neural Assembly & GGUF | PyTorch native (`import torch`), Autograd, layer NN, optimizers (Adam/SGD), Neural Assembly (.rasm) AOT compiler, GGUF/RMDL inference, dan kompresi INT4/BitNet. |
+| [`rudy-polyglot-and-web`](file:///rudy-lang/.agents/skills/rudy-polyglot-and-web/SKILL.md) | JS/TS Engine, SSR, WS & GUI | Polyglot JS/TS runtime (`import js`), React JSX to VDOM & SSR (`render_to_string`), WebSocket RFC 6455 server, Native 2D Canvas GUI (`import gui`), WebAssembly. |
+| [`rudy-mobile-and-crossplatform`](file:///rudy-lang/.agents/skills/rudy-mobile-and-crossplatform/SKILL.md) | Mobile Android/iOS & Flutter | Flutter engine embedder & 2-way platform channels (`import flutter`), embedding Android NDK/JNI, iOS SDK, cross-platform app bundling. |
 
 ---
 

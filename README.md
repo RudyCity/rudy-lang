@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.144.1
+## 🚀 Key Features of Rudy v7.144.2
 
 ### 0. Neural Assembly (.rasm) Natural Language Text Generation & AOT Compilation (v7.144.0)
 Rudy v7.144.0 extends Ahead-Of-Time (AOT) Neural Assembly (`.rasm`) with end-to-end natural language generation:
@@ -1017,8 +1017,29 @@ cmake -B build ; cmake --build build --config Release
 ```
 
 The PowerShell script auto-adds the install directory to your user
-PATH. The bash script prints a snippet to add to your shell config
+PATH and automatically sets up `.agents` skills and `examples` directories.
+The bash script prints a snippet to add to your shell config
 if the install directory isn't already on PATH.
+
+### 2.1. Installing AI Agent Skills & Verified Examples (`rudy skills`)
+Rudy includes 14 specialized AI agent skills covering the language from end-to-end (syntax, concurrency, SIMD perf, stdlib, tooling, internals, enterprise, edge, PyTorch & Neural Assembly, C-FFI, Flutter/mobile, polyglot web, and testing):
+```powershell
+# List all 14 specialized AI skills with summaries
+.\build\Release\rudy.exe skills
+
+# Read full documentation for a specific skill from the terminal
+.\build\Release\rudy.exe skill syntax
+.\build\Release\rudy.exe skill ai
+
+# Install all 14 skills into target project (.agents/skills/) + generate AGENTS.md
+.\build\Release\rudy.exe skills install
+
+# Install all AI skills + copy/download verified example scripts into ./examples/
+.\build\Release\rudy.exe skills install --examples
+
+# Re-sync or download verified example scripts (01_hello.rdy up to 126_tri_benchmark)
+.\build\Release\rudy.exe skills examples
+```
 
 ### 3. Interactive REPL
 ```powershell
@@ -1038,12 +1059,12 @@ if the install directory isn't already on PATH.
 .\my_actor_app.exe
 ```
 
-### 5. Transpiling to ANSI C / WebAssembly (WASM)
+### 6. Transpiling to ANSI C / WebAssembly (WASM)
 ```powershell
 .\build\Release\rudy.exe transpile examples\01_hello.rdy -o hello_transpiled.c
 ```
 
-### 6. Auto-Formatting Rudy Source (`rudy format`)
+### 7. Auto-Formatting Rudy Source (`rudy format`)
 ```powershell
 .\build\Release\rudy.exe format examples\30_unformatted.rdy          # to stdout
 .\build\Release\rudy.exe format -i examples\30_unformatted.rdy       # in place
@@ -1057,7 +1078,7 @@ Rudy source.
 
 See [`docs/format.md`](docs/format.md) for the full reference.
 
-### 6.1. Environment & Toolchain Diagnostics (`rudy doctor`)
+### 7.1. Environment & Toolchain Diagnostics (`rudy doctor`)
 ```powershell
 .\build\Release\rudy.exe doctor                                   # Standard diagnostics
 .\build\Release\rudy.exe doctor -v                                # Verbose output with paths & notes
@@ -1065,7 +1086,7 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe doctor --fix                             # Repair missing project manifests
 ```
 
-### 6.2. Fast Syntax & Bytecode Verification (`--dry-run`, `-n`, `rudy check`)
+### 7.2. Fast Syntax & Bytecode Verification (`--dry-run`, `-n`, `rudy check`)
 ```powershell
 .\build\Release\rudy.exe --dry-run script.rdy                     # Verify syntax & bytecode without executing top-level code
 .\build\Release\rudy.exe -n script.rdy                            # POSIX-style short flag for dry-run verification
@@ -1073,19 +1094,19 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe check script.rdy                         # Static lexical & Pratt AST checker
 ```
 
-### 6.3. Semantic Codebase AST Embedding & Search (`rudy embed`)
+### 7.3. Semantic Codebase AST Embedding & Search (`rudy embed`)
 ```powershell
 .\build\Release\rudy.exe embed examples                            # Scan & triangulate codebase AST relationships
 .\build\Release\rudy.exe embed examples --search="health" --top=3  # Cosine vector similarity search
 ```
 
-### 6.4. Autonomous Headless In-Memory E2E Test Runner (`rudy e2e`)
+### 7.4. Autonomous Headless In-Memory E2E Test Runner (`rudy e2e`)
 ```powershell
 .\build\Release\rudy.exe e2e examples                             # Discover & execute fullstack user journeys
 .\build\Release\rudy.exe e2e examples --quiet                     # Headless CI mode with microsecond latencies
 ```
 
-### 6.5. Ahead-Of-Time (AOT) Neural Assembly Compiler, Runner & Trainer (`rudy model-to-asm`, `rudy run-asm`, `rudy train-asm`)
+### 7.5. Ahead-Of-Time (AOT) Neural Assembly Compiler, Runner & Trainer (`rudy model-to-asm`, `rudy run-asm`, `rudy train-asm`)
 ```powershell
 .\build\Release\rudy.exe model-to-asm build\classifier_v1.rmdl -o build\classifier_v1.rasm # Compile .rmdl to standalone assembly
 .\build\Release\rudy.exe run-asm build\classifier_v1.rasm                                  # Execute forward inference natively from assembly
@@ -1094,12 +1115,12 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe train-asm build\classifier_v1.rasm --bench                        # Benchmark training step throughput
 ```
 
-### 6.6. Hardware SIMD & Autograd Benchmarking (`benchmarks/simd_bench.rdy`)
+### 7.6. Hardware SIMD & Autograd Benchmarking (`benchmarks/simd_bench.rdy`)
 ```powershell
 .\build\Release\rudy.exe benchmarks\simd_bench.rdy                                         # Run 256-bit AVX2 FMA, in-place math & autograd micro-benchmark
 ```
 
-### 6.7. Native RMDL Generative AI Model CLI (`rudy model`, `rudy run-model`)
+### 7.7. Native RMDL Generative AI Model CLI (`rudy model`, `rudy run-model`)
 ```powershell
 .\build\Release\rudy.exe run-model model.rmdl --prompt "What is the capital of France?"   # Generate natural language response
 .\build\Release\rudy.exe model info model.rmdl                                             # Inspect model metadata, tensors, and quantization
@@ -1108,12 +1129,12 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe model compress model.rmdl -o model_bit1.rmdl --quant bit1         # Compress FP32 model to 1-bit binary (31.9x compression)
 ```
 
-### 7. Running Automated Unit Tests
+### 8. Running Automated Unit Tests
 ```powershell
 .\build\Release\rudy_test.exe
 ```
 
-### 8. Built-in Test Runner (`rudy test` & `unittest`)
+### 9. Built-in Test Runner (`rudy test` & `unittest`)
 ```powershell
 .\build\Release\rudy.exe test examples\test_math.rdy              # Run test suite
 .\build\Release\rudy.exe test examples/ -v                         # Verbose directory discovery
@@ -1123,7 +1144,7 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe -m unittest examples\test_math.rdy        # Python unittest CLI parity
 ```
 
-### 8.1. Native Core Test Runner Profiling & CI Flags
+### 9.1. Native Core Test Runner Profiling & CI Flags
 ```powershell
 .\build\Release\rudy_test.exe --list                              # List all 200 test suites
 .\build\Release\rudy_test.exe --filter=Unittest                   # Run specific matching test suites
@@ -1131,7 +1152,7 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy_test.exe --junit=junit.xml                   # Export JUnit XML for CI pipelines
 ```
 
-### 9. Cross-Platform & Threading Regression Tests
+### 10. Cross-Platform & Threading Regression Tests
 ```powershell
 .\build\Release\rudy_test_socket_win.exe    # Windows only
 .\build\Release\rudy_test_socket_posix       # Linux / macOS
