@@ -25,6 +25,7 @@
 
 /* GGUF Metadata Value Types */
 #define GGUF_TYPE_UINT32  4
+#define GGUF_TYPE_INT32   5
 #define GGUF_TYPE_FLOAT32 6
 #define GGUF_TYPE_STRING  8
 #define GGUF_TYPE_ARRAY   9
@@ -162,6 +163,19 @@ static void writeGgufKvTokens(FILE* f, const char* key, uint32_t vocabSize) {
         else if (i == 2) snprintf(tokenBuf, sizeof(tokenBuf), "</s>");
         else snprintf(tokenBuf, sizeof(tokenBuf), "<t_%u>", i);
         writeGgufStr(f, tokenBuf);
+    }
+}
+
+static void writeGgufKvI32Array(FILE* f, const char* key, const int32_t* vals, uint64_t count) {
+    writeGgufStr(f, key);
+    uint32_t type = GGUF_TYPE_ARRAY;
+    fwrite(&type, sizeof(uint32_t), 1, f);
+    uint32_t itemType = GGUF_TYPE_INT32;
+    fwrite(&itemType, sizeof(uint32_t), 1, f);
+    fwrite(&count, sizeof(uint64_t), 1, f);
+    for (uint64_t i = 0; i < count; i++) {
+        int32_t v = vals[i];
+        fwrite(&v, sizeof(int32_t), 1, f);
     }
 }
 
@@ -403,11 +417,15 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
     char* outBuf = (char*)malloc(GGUF_STREAM_BUF);
     if (outBuf) setvbuf(fOut, outBuf, _IOFBF, GGUF_STREAM_BUF);
 
+    bool isQwen35 = (strncmp(arch, "qwen35", 6) == 0);
+    uint32_t ffnDim = (isQwen35 && embeddingDim == 2560) ? 9216 : (embeddingDim * 4);
+    if (isQwen35 && contextLength < 32768) contextLength = 32768;
+
     /* Write GGUF Header */
     uint32_t ggufMagic = GGUF_MAGIC;
     uint32_t ggufVersion = 3;
     uint64_t ggufTensorCount = (uint64_t)header.tensorCount;
-    uint64_t ggufMetaCount = 8; /* standard KV pairs below */
+    uint64_t ggufMetaCount = 12 + (isQwen35 ? 13 : 0);
 
     fwrite(&ggufMagic, sizeof(uint32_t), 1, fOut);
     fwrite(&ggufVersion, sizeof(uint32_t), 1, fOut);
@@ -420,16 +438,66 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
     writeGgufKvU32(fOut, "general.alignment", alignment);
 
     char archBlockKey[128], archCtxKey[128], archDimKey[128], archHeadKey[128];
+    char archNormEpsKey[128], archFfKey[128], archHeadKvKey[128];
     snprintf(archBlockKey, sizeof(archBlockKey), "%s.block_count", arch);
     snprintf(archCtxKey, sizeof(archCtxKey), "%s.context_length", arch);
     snprintf(archDimKey, sizeof(archDimKey), "%s.embedding_length", arch);
     snprintf(archHeadKey, sizeof(archHeadKey), "%s.attention.head_count", arch);
+    snprintf(archNormEpsKey, sizeof(archNormEpsKey), "%s.attention.layer_norm_rms_epsilon", arch);
+    snprintf(archFfKey, sizeof(archFfKey), "%s.feed_forward_length", arch);
+    snprintf(archHeadKvKey, sizeof(archHeadKvKey), "%s.attention.head_count_kv", arch);
 
     writeGgufKvU32(fOut, archBlockKey, blockCount);
     writeGgufKvU32(fOut, archCtxKey, contextLength);
     writeGgufKvU32(fOut, archDimKey, embeddingDim);
     writeGgufKvU32(fOut, archHeadKey, headCount);
+    writeGgufKvF32(fOut, archNormEpsKey, 1e-6f);
+    writeGgufKvU32(fOut, archFfKey, ffnDim);
+    writeGgufKvU32(fOut, archHeadKvKey, headCount > 4 ? headCount / 4 : headCount);
+    writeGgufKvString(fOut, "tokenizer.ggml.model", "gpt2");
     writeGgufKvTokens(fOut, "tokenizer.ggml.tokens", vocabSize > 256 ? 256 : vocabSize);
+
+    if (isQwen35) {
+        char k[128];
+        int32_t rope_sections[4] = {11, 11, 10, 0};
+        snprintf(k, sizeof(k), "%s.rope.dimension_sections", arch);
+        writeGgufKvI32Array(fOut, k, rope_sections, 4);
+
+        snprintf(k, sizeof(k), "%s.rope.freq_base", arch);
+        writeGgufKvF32(fOut, k, 10000000.0f);
+
+        snprintf(k, sizeof(k), "%s.attention.key_length", arch);
+        writeGgufKvU32(fOut, k, 256);
+
+        snprintf(k, sizeof(k), "%s.attention.value_length", arch);
+        writeGgufKvU32(fOut, k, 256);
+
+        snprintf(k, sizeof(k), "%s.nextn_predict_layers", arch);
+        writeGgufKvU32(fOut, k, 1);
+
+        snprintf(k, sizeof(k), "%s.ssm.conv_kernel", arch);
+        writeGgufKvU32(fOut, k, 4);
+
+        snprintf(k, sizeof(k), "%s.ssm.state_size", arch);
+        writeGgufKvU32(fOut, k, 128);
+
+        snprintf(k, sizeof(k), "%s.ssm.group_count", arch);
+        writeGgufKvU32(fOut, k, 16);
+
+        snprintf(k, sizeof(k), "%s.ssm.time_step_rank", arch);
+        writeGgufKvU32(fOut, k, 32);
+
+        snprintf(k, sizeof(k), "%s.ssm.inner_size", arch);
+        writeGgufKvU32(fOut, k, 4096);
+
+        snprintf(k, sizeof(k), "%s.full_attention_interval", arch);
+        writeGgufKvU32(fOut, k, 4);
+
+        snprintf(k, sizeof(k), "%s.rope.dimension_count", arch);
+        writeGgufKvU32(fOut, k, 64);
+
+        writeGgufKvString(fOut, "tokenizer.ggml.pre", "qwen35");
+    }
 
     /* Write Tensor Info Descriptors */
     for (uint32_t t = 0; t < header.tensorCount; t++) {

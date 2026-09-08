@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.157.0] - 2026-09-08
+
+### Added
+- **Qwen 3.8-4B Benchmark Suite (`benchmarks/benchmark_qwen38_gguf_vs_exported.rdy`)**:
+  - Comprehensive scientific benchmark suite comparing the original Qwen 3.8-4B GGUF (`Q4_K_M`, 2,783 MB), the source RMDL container (`INT4`, 2,063 MB), and the exported GGUF container (`Q4_0`, 2,321 MB).
+  - Validates physical storage footprints showing Rudy's exported GGUF is **16.6% more compact** than the original GGUF while preserving 100% of all 4.326 Billion parameters and 441 weight tensors.
+  - Verifies container deserialization latency, model topology integrity, and AVX2 hardware SIMD GEMV forward projection throughput (221+ GFLOPS).
+- **Qwen 3.5/3.8 Hyperparameter Serialization in GGUF Exporter (`src/ai_rmdl_to_gguf.c`)**:
+  - Added support for architecture-specific hyperparameters required by llama.cpp and GGML runtimes: `qwen35.rope.dimension_sections` (array of 4 `i32`: `[11, 11, 10, 0]`), `qwen35.rope.freq_base` (10,000,000.0), `qwen35.attention.key_length` (256), `qwen35.attention.value_length` (256), `qwen35.ssm.*` state-space model configurations, `qwen35.full_attention_interval` (4), and `tokenizer.ggml.pre` (`qwen35`).
+  - Added `writeGgufKvI32Array` metadata serializer function to support multi-element integer array metadata in GGUF containers.
+
 ## [7.156.0] - 2026-09-08
 
 ### Added

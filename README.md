@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.156.0
+## 🚀 Key Features of Rudy v7.157.0
 
 ### 0. Native Rudy Model (.rmdl) to GGUF v3 Converter & Bidirectional Interoperability (v7.156.0)
 Rudy v7.156.0 introduces a native, high-performance binary converter between Rudy's `.rmdl` neural network format and standard **GGUF v3** (`.gguf`):
