@@ -126,8 +126,17 @@ for m_entry in models_to_run:
         for idx in range(n_eval):
             t = tasks[idx]
             ctx.clear_kv()
+            if s["type"] == "choice":
+                formatted_prompt = "<|im_start|>system\nYou are a concise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + t["prompt"] + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+            elif s["type"] == "number":
+                formatted_prompt = "<|im_start|>system\nYou are a concise math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + t["prompt"] + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+            elif s["type"] == "code" or s["type"] == "patch":
+                formatted_prompt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + t["prompt"] + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
+            else:
+                formatted_prompt = t["prompt"]
+
             t_start = time.clock()
-            raw = ctx.generate(t["prompt"], s["max_tokens"], 0.1, 0.9)
+            raw = ctx.generate(formatted_prompt, s["max_tokens"], 0.1, 0.9)
             dur_ms = (time.clock() - t_start) * 1000.0
             ans = clean_ans(raw)
 
@@ -143,7 +152,7 @@ for m_entry in models_to_run:
                 s_pass = s_pass + 1
 
             status = "PASS" if passed else "FAIL"
-            print(f"  [{idx+1:02d}/{n_eval:02d}] {t['name']:<30} | Expected: {t['target'][:15]:<15} | {status} ({dur_ms:.1f} ms)")
+            print(f"  [{idx+1:02d}/{n_eval:02d}] {t['name']:<30} | Expected: {t['target'][:15]:<15} | Output: {ans[:15]:<15} | {status} ({dur_ms:.1f} ms)")
 
         suite_dur_sec = time.clock() - t_start_suite
         acc = (float(s_pass) / float(n_eval)) * 100.0 if n_eval > 0 else 0.0
