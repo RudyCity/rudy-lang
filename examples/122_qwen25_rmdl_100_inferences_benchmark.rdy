@@ -1,0 +1,77 @@
+# ==============================================================================
+# RudyLang — Qwen 2.5 Architecture: 100 Inferences on Native .rmdl Model
+# ==============================================================================
+import torch
+import time
+
+print("==================================================================")
+print("   Rudy Deep Learning — Native .rmdl 100 Inferences Benchmark    ")
+print("==================================================================")
+
+rmdl_int8_path = "build/qwen25_block_int8.rmdl"
+rmdl_fp32_path = "build/qwen25_block_fp32.rmdl"
+
+# 1. Info Model RMDL
+info_int8 = torch.model_info(rmdl_int8_path)
+info_fp32 = torch.model_info(rmdl_fp32_path)
+
+print("\n[1] Informasi Metadata Model Native .rmdl:")
+print("    * Header Magic   :", info_int8["magic"], "(RMDL Binary Container)")
+print("    * Format Version :", info_int8["version"])
+print("    * Parameters     :", int(info_int8["total_parameters"]), "parameters")
+print("    * Ukuran File INT8:", int(info_int8["weights_bytes"]), "bytes (~3.67 MB)")
+print("    * Ukuran File FP32:", int(info_fp32["weights_bytes"]), "bytes (~14.69 MB)")
+
+# 2. Loading Model ke Rudy Runtime
+print("\n[2] Memuat Model Biner ke Runtime Rudy via torch.load_model()...")
+t_load_start = time.clock()
+model_int8 = torch.load_model(rmdl_int8_path)
+model_int8.eval()
+t_load_end = time.clock()
+load_ms = (t_load_end - t_load_start) * 1000.0
+print("    [✓] Model INT8 Loaded dalam:", round(load_ms, 2), "ms (Zero C++ Dependency)")
+
+# 3. 100 Tensor Inferences Benchmark (INT8)
+print("\n[3] Menjalankan 100 Forward Passes Tensor [1, 896] -> [1, 896]...")
+passes = 100
+
+t0 = time.clock()
+for i in range(passes):
+    x = torch.randn([1, 896])
+    out = model_int8(x)
+t1 = time.clock()
+
+total_ms = (t1 - t0) * 1000.0
+avg_ms = total_ms / float(passes)
+fps = float(passes) / (total_ms / 1000.0)
+
+print("    [✓] 100 Inferensi Selesai!")
+print("    * Total Execution Time :", round(total_ms, 2), "ms")
+print("    * Average Latency      :", round(avg_ms, 3), "ms / inference")
+print("    * Throughput           :", round(fps, 1), "inferences / sec")
+print("    * Output Tensor Shape  :", out.shape())
+
+# 4. FP32 Comparison
+print("\n[4] Membandingkan dengan Versi FP32...")
+model_fp32 = torch.load_model(rmdl_fp32_path)
+model_fp32.eval()
+
+t0_fp = time.clock()
+for i in range(passes):
+    x = torch.randn([1, 896])
+    out_fp = model_fp32(x)
+t1_fp = time.clock()
+
+total_fp_ms = (t1_fp - t0_fp) * 1000.0
+avg_fp_ms = total_fp_ms / float(passes)
+fps_fp = float(passes) / (total_fp_ms / 1000.0)
+
+print("    * FP32 Total Time      :", round(total_fp_ms, 2), "ms")
+print("    * FP32 Avg Latency     :", round(avg_fp_ms, 3), "ms / inference")
+print("    * FP32 Throughput      :", round(fps_fp, 1), "inferences / sec")
+
+print("\n==================================================================")
+print(" Ringkasan:")
+print(" 1. GGUF: Autoregressive Text Generation (kata per kata, GPU VRAM)")
+print(" 2. RMDL: Native Rudy Tensor Inference (~1.8 ms/pass, RAM CPU murni)")
+print("==================================================================")

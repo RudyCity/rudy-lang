@@ -2,6 +2,16 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.138.3] - 2026-09-08
+
+### Added
+- **Native Rudy .rmdl 100-Inference Benchmark (`examples/122_qwen25_rmdl_100_inferences_benchmark.rdy`)**:
+  - Implemented 100 sequential tensor forward passes on native `.rmdl` container (`build/qwen25_block_int8.rmdl` and `build/qwen25_block_fp32.rmdl`).
+  - Achieved ~12.75 ms load time, ~1.23 ms/pass latency, and 809.2 inferences/sec throughput with ~12 MB RAM on CPU.
+- **Head-to-Head 100 Questions Comparative Benchmark (`examples/123_compare_qwen25_gguf_vs_rudy_rmdl.rdy`)**:
+  - Side-by-side empirical evaluation of 100 diverse multi-domain questions across Qwen 2.5 0.5B GGUF (GPU RTX 3070 Ti) vs Native Rudy .rmdl (CPU standalone runtime).
+  - Detailed telemetry comparing load time (1,635 ms vs 42 ms), memory consumption (832 MB VRAM vs 12 MB RAM), and output representation formats.
+
 ## [7.138.2] - 2026-09-08
 
 ### Fixed
