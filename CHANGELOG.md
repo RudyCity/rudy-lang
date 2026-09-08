@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.160.0] - 2026-09-08
+
+### Added
+- **Comprehensive Llama.cpp Engine Modernization & Feature Parity (`include/rudy/llama_driver_internal.h`, `src/llama_engine.c`, `src/llama_inference.c`)**:
+  - **Modular Clean Architecture**: Decomposed `llama_engine.c` into modular drivers (`src/llama_engine.c` 598 LOC, `src/llama_inference.c` 402 LOC) strictly respecting the 1,000 LOC architectural ceiling.
+  - **Real Token-by-Token Streaming (`ctx.stream(prompt)`)**: Replaced string-split heuristics with authentic per-token decoding via `g_llama.token_to_piece`, returning lists of precise token pieces as they are sampled.
+  - **Direct Model Generation Shortcut (`model.generate()`)**: Enabled `model.generate(prompt, [max_tokens, temp, top_p, stop_tokens, grammar])` directly on `ObjLlamaModel` instances without requiring manual context instantiation.
+  - **GBNF Grammar Constraints (`grammar`)**: Dynamically hooked `llama_sampler_init_grammar()` into the unified sampler chain, enabling guaranteed structured JSON/schema generation from LLMs.
+  - **User Stop Tokens Support (`stop_tokens`)**: Implemented dynamic substring and prefix matching against custom stop tokens, terminating autoregressive decoding immediately when stop patterns are reached.
+  - **LoRA Adapter Support (`model.load_lora(path, [scale])`)**: Integrated `llama_adapter_lora_init`, `llama_set_adapters_lora`, and `llama_adapter_lora_free` for on-the-fly hot-swapping of LoRA weights.
+  - **Advanced Sampler Penalties**: Wired `llama_sampler_init_penalties()` with repetition penalty, frequency penalty, and presence penalty into the native sampler pipeline.
+  - **Extended Model Telemetry**: Added parameters count (`param_count`), model size in bytes (`size_bytes`), model description (`description`), and backend info to `model.info()`.
+
 ## [7.159.0] - 2026-09-08
 
 ### Added

@@ -569,6 +569,33 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
+        if (strcmp(methodName, "generate") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("model.generate(prompt, [max_tokens, temp, top_p, stop_tokens, grammar]) requires a prompt string.");
+                return false;
+            }
+            const char* prompt = AS_CSTRING(args[0]);
+            int maxTokens = (argCount >= 2 && (IS_INT(args[1]) || IS_NUMBER(args[1]))) ? (int)(IS_INT(args[1]) ? AS_INT(args[1]) : AS_NUMBER(args[1])) : 256;
+            double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.7;
+            double topP = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.9;
+            ObjList* stopTokens = (argCount >= 5 && IS_LIST(args[4])) ? AS_LIST(args[4]) : NULL;
+            const char* grammar = (argCount >= 6 && IS_STRING(args[5])) ? AS_CSTRING(args[5]) : NULL;
+
+            *outResult = llamaModelGenerate(lm, prompt, maxTokens, temp, topP, stopTokens, grammar);
+            return true;
+        }
+
+        if (strcmp(methodName, "load_lora") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("model.load_lora(path, [scale]) requires a path string.");
+                return false;
+            }
+            const char* lpath = AS_CSTRING(args[0]);
+            double scale = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+            *outResult = llamaModelLoadLora(lm, lpath, scale);
+            return true;
+        }
+
         if (strcmp(methodName, "is_closed") == 0) {
             *outResult = BOOL_VAL(lm->isClosed);
             return true;
@@ -586,7 +613,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
 
         if (strcmp(methodName, "generate") == 0) {
             if (argCount < 1 || !IS_STRING(args[0])) {
-                runtimeError("ctx.generate(prompt, [max_tokens, temp, top_p]) requires a prompt string.");
+                runtimeError("ctx.generate(prompt, [max_tokens, temp, top_p, stop_tokens, grammar]) requires a prompt string.");
                 return false;
             }
             const char* prompt = AS_CSTRING(args[0]);
@@ -594,8 +621,9 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : lc->temperature;
             double topP = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : lc->topP;
             ObjList* stopTokens = (argCount >= 5 && IS_LIST(args[4])) ? AS_LIST(args[4]) : NULL;
+            const char* grammar = (argCount >= 6 && IS_STRING(args[5])) ? AS_CSTRING(args[5]) : NULL;
 
-            *outResult = llamaContextGenerate(lc, prompt, maxTokens, temp, topP, stopTokens);
+            *outResult = llamaContextGenerateEx(lc, prompt, maxTokens, temp, topP, stopTokens, grammar);
             return true;
         }
 

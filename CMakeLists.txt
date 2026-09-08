@@ -176,6 +176,7 @@ set(RUDY_CORE_SOURCES
     src/nn.c
     src/gguf.c
     src/llama_engine.c
+    src/llama_inference.c
     src/mobile.c
     src/webgpu.c
     src/torch.c

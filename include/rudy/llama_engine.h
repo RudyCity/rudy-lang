@@ -26,8 +26,11 @@ Value llamaBackendsNative(int argc, Value* args);
 Value llamaModelTokenize(ObjLlamaModel* model, const char* text, bool addSpecial);
 Value llamaModelDetokenize(ObjLlamaModel* model, ObjList* tokens);
 Value llamaModelInfo(ObjLlamaModel* model);
+Value llamaModelGenerate(ObjLlamaModel* model, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens, const char* grammar);
+Value llamaModelLoadLora(ObjLlamaModel* model, const char* loraPath, double scale);
 
 Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens);
+Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens, const char* grammar);
 Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP);
 Value llamaContextEmbeddings(ObjLlamaContext* ctx, const char* text);
 Value llamaContextStats(ObjLlamaContext* ctx);
