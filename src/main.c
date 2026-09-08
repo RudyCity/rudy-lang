@@ -810,7 +810,8 @@ int main(int argc, const char* argv[]) {
         }
     }
 
-    if (argc >= 2 && (strcmp(argv[1], "run-model") == 0 || strcmp(argv[1], "model") == 0)) {
+    if (argc >= 2 && (strcmp(argv[1], "run-model") == 0 || strcmp(argv[1], "model") == 0 ||
+                      strcmp(argv[1], "compress-model") == 0 || strcmp(argv[1], "model-compress") == 0)) {
         int r = handleModelCommand(argc, (const char**)argv);
         freeVM();
         return r;

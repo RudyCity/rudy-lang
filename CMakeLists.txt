@@ -182,6 +182,7 @@ set(RUDY_CORE_SOURCES
     src/ai_training.c
     src/ai_trainer.c
     src/ai_model_format.c
+    src/ai_model_cli.c
     src/ai_model_asm.c
     src/nn_extra.c
     src/ai_advanced_arch.c

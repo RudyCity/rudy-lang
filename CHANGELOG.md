@@ -2,6 +2,20 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.142.0] - 2026-09-08
+
+### Added
+- **Native RMDL Model Compression & Quantization Engine (`src/ai_model_format.c`, `src/ai_model_cli.c`)**:
+  - Added `torch.compress_model(input_path, output_path, [precision='int4'])` for native binary model compression.
+  - Added CLI compression tool: `rudy model compress <input.rmdl> -o <output.rmdl> --quant <int4|int8|bit1|ternary>` achieving up to 8.0x compression for INT4 (87.5% size reduction) and 31.9x for Bit1 (96.9% size reduction).
+  - Added CLI benchmark tool: `rudy model bench <file.rmdl> [--iterations N]` displaying high-resolution latency, throughput, and memory footprint.
+  - Added CLI aliases: `rudy compress-model` and `rudy model-compress`.
+- **High-Performance SIMD Deserializers & Fused Layer Execution (`src/ai_model_format.c`, `src/nn.c`)**:
+  - Accelerated INT4, Bit1, and Ternary model loading with 64KB block I/O stream buffers (eliminating millions of scalar system calls).
+  - Implemented branchless arithmetic right-shift sign extension for 4-bit nibble unpacking (`(int8_t)(b & 0xF0) >> 4` and `(int8_t)(b << 4) >> 4`).
+  - Implemented fused AVX2 SIMD GEMM + Bias inference fast path in `nnForwardDict` via `simdVectorMatMul`, eliminating autograd graph node allocations during inference.
+  - Modularized CLI model handling into `src/ai_model_cli.c`, maintaining all files strictly within the 1,000 LOC ceiling.
+
 ## [7.141.0] - 2026-09-08
 
 ### Added

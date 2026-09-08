@@ -1,5 +1,6 @@
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
+#include "rudy/simd_vector.h"
 #include "rudy/ai_advanced_arch.h"
 #include "rudy/ai_frontier_arch.h"
 #include "rudy/ai_training.h"
@@ -599,7 +600,7 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
         bool hasBias = (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal));
         if (hasBias) b = AS_TENSOR(bVal);
 
-        // Fused GEMM + Bias fast path for inference mode (zero intermediate tensor allocation)
+        // Fused AVX2 SIMD GEMM + Bias fast path for inference mode (zero intermediate tensor allocation)
         if (!x->requiresGrad && !w->requiresGrad && (!hasBias || !b->requiresGrad) &&
             x->ndim == 2 && w->ndim == 2 && x->shape[1] == w->shape[0]) {
             int64_t M = x->shape[0];
@@ -607,24 +608,17 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
             int64_t N = w->shape[1];
             int64_t outShape[] = {M, N};
             ObjTensor* fusedOut = newTensor(2, outShape);
-            if (hasBias && b->ndim == 2 && b->shape[0] == 1 && b->shape[1] == N) {
-                const double* b_row = b->data;
+            simdVectorMatMul(x->data, w->data, fusedOut->data, (size_t)M, (size_t)K, (size_t)N);
+            if (hasBias && b != NULL && b->totalElements == N) {
+                const double* bData = b->data;
                 for (int64_t i = 0; i < M; i++) {
-                    const double* x_row = &x->data[i * K];
-                    double* out_row = &fusedOut->data[i * N];
+                    double* outRow = &fusedOut->data[i * N];
                     for (int64_t j = 0; j < N; j++) {
-                        out_row[j] = b_row[j];
-                    }
-                    for (int64_t k = 0; k < K; k++) {
-                        double x_ik = x_row[k];
-                        const double* w_row = &w->data[k * N];
-                        for (int64_t j = 0; j < N; j++) {
-                            out_row[j] += x_ik * w_row[j];
-                        }
+                        outRow[j] += bData[j];
                     }
                 }
-                return OBJ_VAL(fusedOut);
             }
+            return OBJ_VAL(fusedOut);
         }
 
         ObjTensor* out = autogradMatMul(x, w);

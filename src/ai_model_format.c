@@ -511,13 +511,18 @@ Value rmdlLoadModel(const char* filepath) {
             if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
             double dScale = (double)scale;
             int64_t total = (int64_t)sTensors[t].totalElements;
-            for (int64_t i = 0; i < total; i += 8) {
-                int c = fgetc(f);
-                if (c == EOF) { streamError = true; break; }
-                uint8_t b = (uint8_t)c;
-                for (int bit = 0; bit < 8 && i + bit < total; bit++) {
-                    double sign = (b & (1 << bit)) ? 1.0 : -1.0;
-                    loadedTensors[t]->data[i + bit] = sign * dScale;
+            uint8_t chunk[65536];
+            int64_t i = 0;
+            while (i < total) {
+                int64_t bytesToRead = (total - i + 7) / 8;
+                if (bytesToRead > 65536) bytesToRead = 65536;
+                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
+                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
+                    uint8_t b = chunk[k];
+                    for (int bit = 0; bit < 8 && i < total; bit++) {
+                        double sign = (b & (1 << bit)) ? 1.0 : -1.0;
+                        loadedTensors[t]->data[i++] = sign * dScale;
+                    }
                 }
             }
         } else if (header.flags & RMDL_FLAG_TERNARY) {
@@ -525,41 +530,38 @@ Value rmdlLoadModel(const char* filepath) {
             if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
             double dScale = (double)scale;
             int64_t total = (int64_t)sTensors[t].totalElements;
-            for (int64_t i = 0; i < total; i += 4) {
-                int c = fgetc(f);
-                if (c == EOF) { streamError = true; break; }
-                uint8_t b = (uint8_t)c;
-                for (int p = 0; p < 4 && i + p < total; p++) {
-                    uint8_t code = (uint8_t)((b >> (p * 2)) & 0x03);
-                    double val = (code == 1) ? 1.0 : ((code == 2) ? -1.0 : 0.0);
-                    loadedTensors[t]->data[i + p] = val * dScale;
+            uint8_t chunk[65536];
+            int64_t i = 0;
+            while (i < total) {
+                int64_t bytesToRead = (total - i + 3) / 4;
+                if (bytesToRead > 65536) bytesToRead = 65536;
+                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
+                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
+                    uint8_t b = chunk[k];
+                    for (int p = 0; p < 4 && i < total; p++) {
+                        uint8_t code = (uint8_t)((b >> (p * 2)) & 0x03);
+                        double val = (code == 1) ? 1.0 : ((code == 2) ? -1.0 : 0.0);
+                        loadedTensors[t]->data[i++] = val * dScale;
+                    }
                 }
             }
         } else if (header.flags & RMDL_FLAG_INT4) {
             float scale = 1.0f;
-            if (fread(&scale, sizeof(float), 1, f) != 1) {
-                streamError = true;
-                break;
-            }
+            if (fread(&scale, sizeof(float), 1, f) != 1) { streamError = true; break; }
             double dScale = (double)scale;
-            uint8_t chunk[512];
+            uint8_t chunk[65536];
             int64_t total = (int64_t)sTensors[t].totalElements;
             int64_t i = 0;
             while (i < total) {
-                int64_t pairsToRead = (total - i + 1) / 2;
-                if (pairsToRead > 512) pairsToRead = 512;
-                if (fread(chunk, 1, (size_t)pairsToRead, f) != (size_t)pairsToRead) {
-                    streamError = true;
-                    break;
-                }
-                for (int64_t k = 0; k < pairsToRead && i < total; k++) {
+                int64_t bytesToRead = (total - i + 1) / 2;
+                if (bytesToRead > 65536) bytesToRead = 65536;
+                if (fread(chunk, 1, (size_t)bytesToRead, f) != (size_t)bytesToRead) { streamError = true; break; }
+                for (int64_t k = 0; k < bytesToRead && i < total; k++) {
                     uint8_t b = chunk[k];
-                    int8_t q0 = (int8_t)((b >> 4) & 0x0F);
-                    if (q0 >= 8) q0 = (int8_t)(q0 - 16);
+                    int8_t q0 = (int8_t)((int8_t)(b & 0xF0) >> 4);
+                    int8_t q1 = (int8_t)((int8_t)(b << 4) >> 4);
                     loadedTensors[t]->data[i++] = (double)q0 * dScale;
                     if (i < total) {
-                        int8_t q1 = (int8_t)(b & 0x0F);
-                        if (q1 >= 8) q1 = (int8_t)(q1 - 16);
                         loadedTensors[t]->data[i++] = (double)q1 * dScale;
                     }
                 }
@@ -850,148 +852,26 @@ Value torchModelInfoNative(int argCount, Value* args) {
 }
 
 // ============================================================================
-// 5. CLI Execution & Inspection (`rudy run-model` and `rudy model`)
+// 5. Native Rudy Model Compression & Quantization
 // ============================================================================
 
-int handleModelCommand(int argc, const char** argv) {
-    if (argc < 3) {
-        printf("Usage: rudy model <info|run> <file.rmdl> [options]\n"
-               "       rudy run-model <file.rmdl> [--prompt <text>] [--bench]\n\n"
-               "Options:\n"
-               "  info <file>        Inspect model architecture, parameters and layers\n"
-               "  run <file>         Load model and execute forward inference\n"
-               "  --prompt <text>    Generate text response from natural language prompt\n"
-               "  --bench            Benchmark forward pass latency (1,000 iterations)\n");
-        return 0;
+bool rmdlCompressModel(const char* inputPath, const char* outputPath, uint32_t targetFlags) {
+    if (inputPath == NULL || outputPath == NULL) return false;
+    Value loaded = rmdlLoadModel(inputPath);
+    if (IS_NONE(loaded) || !IS_DICT(loaded)) return false;
+    ObjDict* model = AS_DICT(loaded);
+    return rmdlExportModelEx(model, outputPath, NULL, targetFlags);
+}
+
+Value torchCompressModelNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("torch.compress_model(input_path, output_path, [precision='int4']) requires string paths.");
+        return BOOL_VAL(false);
     }
-
-    const char* subCmd = argv[1];
-    const char* modelPath = argv[2];
-    bool isInfo = (strcmp(subCmd, "info") == 0);
-    bool isRun = (strcmp(subCmd, "run") == 0 || strcmp(subCmd, "run-model") == 0);
-
-    if (strcmp(subCmd, "model") == 0 && argc >= 4) {
-        if (strcmp(argv[2], "info") == 0) { isInfo = true; modelPath = argv[3]; }
-        else if (strcmp(argv[2], "run") == 0) { isRun = true; modelPath = argv[3]; }
-    }
-
-    if (isInfo) {
-        FILE* f = fopen(modelPath, "rb");
-        if (!f) {
-            fprintf(stderr, "Error: Cannot open model file '%s'\n", modelPath);
-            return 1;
-        }
-        RmdlHeader h;
-        if (fread(&h, sizeof(h), 1, f) != 1 || memcmp(h.magic, RMDL_MAGIC, 4) != 0) {
-            fprintf(stderr, "Error: '%s' is not a valid Rudy Binary Model (.rmdl)\n", modelPath);
-            fclose(f);
-            return 1;
-        }
-
-        const char* precStr = (h.flags & RMDL_FLAG_BIT1) ? "1-Bit Binary {-1, +1}" :
-                              ((h.flags & RMDL_FLAG_TERNARY) ? "1.58-Bit Ternary {-1, 0, +1}" :
-                              ((h.flags & RMDL_FLAG_INT4) ? "INT4 Nibble Quantized" :
-                              ((h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
-                              ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision"))));
-        printf("======================================================================\n"
-               "              Rudy Binary AI Model Inspector (.rmdl)                  \n"
-               "======================================================================\n"
-               "  Model File      : %s\n"
-               "  Format Magic    : %c%c%c%c (version %u)\n"
-               "  Layer Count     : %u layers\n"
-               "  Tensor Weights  : %u tensors (%llu total scalar parameters)\n"
-               "  Weights Size    : %.2f KB (%s binary stream)\n"
-               "----------------------------------------------------------------------\n",
-               modelPath, h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version,
-               h.layerCount, h.tensorCount, (unsigned long long)h.totalElements,
-               (double)h.weightsLen / 1024.0, precStr);
-
-        if (h.layerCount > 0) {
-            fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);
-            SerializedLayer* layers = (SerializedLayer*)malloc(h.layerCount * sizeof(SerializedLayer));
-            if (layers && fread(layers, sizeof(SerializedLayer), h.layerCount, f) == h.layerCount) {
-                printf("Computational Layers:\n");
-                for (uint32_t i = 0; i < h.layerCount; i++) {
-                    printf("  [%u] %-14s", i, layers[i].typeName);
-                    if (layers[i].inFeatures > 0 || layers[i].outFeatures > 0) {
-                        printf("(in: %d, out: %d, bias: %s)",
-                               layers[i].inFeatures, layers[i].outFeatures,
-                               layers[i].hasBias ? "true" : "false");
-                    } else if (layers[i].dropoutP > 0) {
-                        printf("(p: %.2f)", layers[i].dropoutP);
-                    }
-                    printf("\n");
-                }
-                free(layers);
-            }
-        }
-        printf("======================================================================\n");
-        fclose(f);
-        return 0;
-    }
-
-    if (isRun) {
-        for (int i = 2; i < argc; i++) {
-            if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
-                int maxT = 32; double tmp = 0.7;
-                for (int j = 2; j < argc; j++) {
-                    if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);
-                    else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
-                }
-                return rmdlRunTextGenerationCli(modelPath, argv[i + 1], maxT, tmp);
-            }
-        }
-        initVM();
-        Value loaded = rmdlLoadModel(modelPath);
-        if (IS_NONE(loaded) || !IS_DICT(loaded)) {
-            fprintf(stderr, "Failed to load model '%s' for inference execution.\n", modelPath);
-            return 1;
-        }
-        ObjDict* mDict = AS_DICT(loaded);
-
-        // Determine input dimensions from first Linear layer
-        int64_t inDim = 16;
-        Value layersVal;
-        if (dictGetByCString(mDict, "layers", &layersVal) && IS_LIST(layersVal)) {
-            ObjList* lList = AS_LIST(layersVal);
-            if (lList->items.count > 0 && IS_DICT(lList->items.values[0])) {
-                Value inF;
-                if (dictGetByCString(AS_DICT(lList->items.values[0]), "in_features", &inF) && IS_NUMBER(inF)) {
-                    inDim = (int64_t)AS_NUMBER(inF);
-                }
-            }
-        }
-
-        int64_t inShape[] = {1, inDim};
-        ObjTensor* sampleInput = tensorRandn(2, inShape);
-        push(OBJ_VAL(sampleInput));
-
-        Value fwdArg = OBJ_VAL(sampleInput);
-        clock_t t0 = clock();
-        Value outVal = nnForwardDict(mDict, 1, &fwdArg);
-        clock_t t1 = clock();
-        double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
-
-        printf("======================================================================\n"
-               "           Rudy Binary Model Runtime Inference (.rmdl)               \n"
-               "======================================================================\n"
-               "  Model File      : %s\n"
-               "  Input Shape     : [1, %lld]\n"
-               "  Inference Time  : %.3f ms\n",
-               modelPath, (long long)inDim, elapsedMs);
-        if (IS_TENSOR(outVal)) {
-            ObjTensor* outT = AS_TENSOR(outVal);
-            printf("  Output Shape    : [");
-            for (int d = 0; d < outT->ndim; d++) printf("%lld%s", (long long)outT->shape[d], (d + 1 < outT->ndim) ? ", " : "");
-            printf("]\n  Sample Output   : ");
-            for (int64_t i = 0; i < outT->totalElements && i < 4; i++) printf("%.4f ", outT->data[i]);
-            printf("\n");
-        }
-        printf("  Status          : INFERENCE COMPLETED SUCCESSFULLY\n"
-               "======================================================================\n");
-        pop();
-        return 0;
-    }
-
-    return 0;
+    const char* inPath = AS_CSTRING(args[0]);
+    const char* outPath = AS_CSTRING(args[1]);
+    const char* precStr = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "int4";
+    uint32_t flags = parsePrecisionFlag(precStr);
+    bool ok = rmdlCompressModel(inPath, outPath, flags);
+    return BOOL_VAL(ok);
 }

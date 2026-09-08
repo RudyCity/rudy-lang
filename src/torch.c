@@ -970,6 +970,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);
     defineNativeInTable(&torchMod->globals, "convert_gguf", torchConvertGgufNative, -1);
     defineNativeInTable(&torchMod->globals, "convert_gguf_to_rmdl", torchConvertGgufNative, -1);
+    defineNativeInTable(&torchMod->globals, "compress_model", torchCompressModelNative, -1);
 
     // Neural Assembly Serialization (.rasm container) & Training
     defineNativeInTable(&torchMod->globals, "export_asm", torchExportAsmNative, -1);

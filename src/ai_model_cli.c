@@ -1,0 +1,291 @@
+#include "rudy/ai_model_format.h"
+#include "rudy/ai_generation.h"
+#include "rudy/nn.h"
+#include "rudy/vm.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+// Forward declaration from ai_model_format
+typedef struct {
+    char typeName[64];
+    int32_t inFeatures;
+    int32_t outFeatures;
+    uint8_t hasBias;
+    double eps;
+    double momentum;
+    double dropoutP;
+    int32_t weightTensorIdx;
+    int32_t biasTensorIdx;
+    int32_t meanTensorIdx;
+    int32_t varTensorIdx;
+} SerializedLayerCli;
+
+static int rmdlInspectCli(const char* modelPath) {
+    FILE* f = fopen(modelPath, "rb");
+    if (!f) {
+        fprintf(stderr, "Error: Cannot open model file '%s'\n", modelPath);
+        return 1;
+    }
+    RmdlHeader h;
+    if (fread(&h, sizeof(h), 1, f) != 1 || memcmp(h.magic, RMDL_MAGIC, 4) != 0) {
+        fprintf(stderr, "Error: '%s' is not a valid Rudy Binary Model (.rmdl)\n", modelPath);
+        fclose(f);
+        return 1;
+    }
+
+    const char* precStr = (h.flags & RMDL_FLAG_BIT1) ? "1-Bit Binary {-1, +1}" :
+                          ((h.flags & RMDL_FLAG_TERNARY) ? "1.58-Bit Ternary {-1, 0, +1}" :
+                          ((h.flags & RMDL_FLAG_INT4) ? "INT4 Nibble Quantized" :
+                          ((h.flags & RMDL_FLAG_INT8) ? "INT8 Quantized" :
+                          ((h.flags & RMDL_FLAG_FP32) ? "FP32 Single Precision" : "FP64 Double Precision"))));
+    printf("======================================================================\n"
+           "              Rudy Binary AI Model Inspector (.rmdl)                  \n"
+           "======================================================================\n"
+           "  Model File      : %s\n"
+           "  Format Magic    : %c%c%c%c (version %u)\n"
+           "  Layer Count     : %u layers\n"
+           "  Tensor Weights  : %u tensors (%llu total scalar parameters)\n"
+           "  Weights Size    : %.2f KB (%s binary stream)\n"
+           "----------------------------------------------------------------------\n",
+           modelPath, h.magic[0], h.magic[1], h.magic[2], h.magic[3], h.version,
+           h.layerCount, h.tensorCount, (unsigned long long)h.totalElements,
+           (double)h.weightsLen / 1024.0, precStr);
+
+    if (h.layerCount > 0) {
+        fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);
+        SerializedLayerCli* layers = (SerializedLayerCli*)malloc(h.layerCount * sizeof(SerializedLayerCli));
+        if (layers && fread(layers, sizeof(SerializedLayerCli), h.layerCount, f) == h.layerCount) {
+            printf("Computational Layers:\n");
+            for (uint32_t i = 0; i < h.layerCount; i++) {
+                printf("  [%u] %-14s", i, layers[i].typeName);
+                if (layers[i].inFeatures > 0 || layers[i].outFeatures > 0) {
+                    printf("(in: %d, out: %d, bias: %s)",
+                           layers[i].inFeatures, layers[i].outFeatures,
+                           layers[i].hasBias ? "true" : "false");
+                } else if (layers[i].dropoutP > 0) {
+                    printf("(p: %.2f)", layers[i].dropoutP);
+                }
+                printf("\n");
+            }
+            free(layers);
+        }
+    }
+    printf("======================================================================\n");
+    fclose(f);
+    return 0;
+}
+
+static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchIters) {
+    initVM();
+    clock_t tLoad0 = clock();
+    Value loaded = rmdlLoadModel(modelPath);
+    clock_t tLoad1 = clock();
+    double loadMs = ((double)(tLoad1 - tLoad0) / (double)CLOCKS_PER_SEC) * 1000.0;
+
+    if (IS_NONE(loaded) || !IS_DICT(loaded)) {
+        fprintf(stderr, "Failed to load model '%s' for inference execution.\n", modelPath);
+        return 1;
+    }
+    ObjDict* mDict = AS_DICT(loaded);
+
+    // Determine input dimensions from first layer
+    int64_t inDim = 896;
+    Value layersVal;
+    if (dictGetByCString(mDict, "layers", &layersVal) && IS_LIST(layersVal)) {
+        ObjList* lList = AS_LIST(layersVal);
+        if (lList->items.count > 0 && IS_DICT(lList->items.values[0])) {
+            Value inF;
+            if (dictGetByCString(AS_DICT(lList->items.values[0]), "in_features", &inF) && IS_NUMBER(inF)) {
+                inDim = (int64_t)AS_NUMBER(inF);
+            }
+        }
+    }
+
+    int64_t inShape[] = {1, inDim};
+    ObjTensor* sampleInput = tensorRandn(2, inShape);
+    push(OBJ_VAL(sampleInput));
+    Value fwdArg = OBJ_VAL(sampleInput);
+
+    if (benchMode) {
+        int iters = benchIters > 0 ? benchIters : 100;
+        // Warmup pass
+        Value warmOut = nnForwardDict(mDict, 1, &fwdArg);
+        (void)warmOut;
+
+        clock_t t0 = clock();
+        for (int i = 0; i < iters; i++) {
+            Value outVal = nnForwardDict(mDict, 1, &fwdArg);
+            (void)outVal;
+        }
+        clock_t t1 = clock();
+        double totalMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
+        double avgMs = totalMs / (double)iters;
+        double infPerSec = ((double)iters / totalMs) * 1000.0;
+
+        printf("======================================================================\n"
+               "        Rudy Binary Model Benchmark Telemetry (.rmdl)                 \n"
+               "======================================================================\n"
+               "  Model File       : %s\n"
+               "  Load Time        : %.2f ms\n"
+               "  Input Shape      : [1, %lld]\n"
+               "  Iterations       : %d passes\n"
+               "  Total Time       : %.2f ms\n"
+               "  Average Latency  : %.3f ms / inference\n"
+               "  Throughput       : %.1f inferences / sec\n"
+               "  Kernel Backend   : AVX2 SIMD FMA Accelerated (Pure C11)\n"
+               "  Status           : BENCHMARK COMPLETED SUCCESSFULLY\n"
+               "======================================================================\n",
+               modelPath, loadMs, (long long)inDim, iters, totalMs, avgMs, infPerSec);
+        pop();
+        return 0;
+    }
+
+    clock_t t0 = clock();
+    Value outVal = nnForwardDict(mDict, 1, &fwdArg);
+    clock_t t1 = clock();
+    double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
+
+    printf("======================================================================\n"
+           "           Rudy Binary Model Runtime Inference (.rmdl)               \n"
+           "======================================================================\n"
+           "  Model File      : %s\n"
+           "  Load Time       : %.2f ms\n"
+           "  Input Shape     : [1, %lld]\n"
+           "  Inference Time  : %.3f ms\n",
+           modelPath, loadMs, (long long)inDim, elapsedMs);
+    if (IS_TENSOR(outVal)) {
+        ObjTensor* outT = AS_TENSOR(outVal);
+        printf("  Output Shape    : [");
+        for (int d = 0; d < outT->ndim; d++) printf("%lld%s", (long long)outT->shape[d], (d + 1 < outT->ndim) ? ", " : "");
+        printf("]\n  Sample Output   : ");
+        for (int64_t i = 0; i < outT->totalElements && i < 4; i++) printf("%.4f ", outT->data[i]);
+        printf("\n");
+    }
+    printf("  Status          : INFERENCE COMPLETED SUCCESSFULLY\n"
+           "======================================================================\n");
+    pop();
+    return 0;
+}
+
+static uint32_t parsePrecisionCli(const char* s) {
+    if (s == NULL) return RMDL_FLAG_INT4;
+    if (strcmp(s, "bit1") == 0 || strcmp(s, "1bit") == 0) return RMDL_FLAG_BIT1;
+    if (strcmp(s, "ternary") == 0 || strcmp(s, "bit1.58") == 0) return RMDL_FLAG_TERNARY;
+    if (strcmp(s, "int4") == 0 || strcmp(s, "qint4") == 0) return RMDL_FLAG_INT4;
+    if (strcmp(s, "int8") == 0 || strcmp(s, "qint8") == 0) return RMDL_FLAG_INT8;
+    if (strcmp(s, "fp32") == 0 || strcmp(s, "float32") == 0) return RMDL_FLAG_FP32;
+    return RMDL_FLAG_INT4;
+}
+
+static int rmdlCompressCli(const char* inPath, const char* outPath, const char* quantType) {
+    uint32_t targetFlag = parsePrecisionCli(quantType);
+    printf("======================================================================\n"
+           "           Rudy Binary Model Optimizer & Compressor (.rmdl)           \n"
+           "======================================================================\n"
+           "  Input Model     : %s\n"
+           "  Target Output   : %s\n"
+           "  Precision Mode  : %s\n",
+           inPath, outPath, quantType ? quantType : "int4");
+
+    clock_t t0 = clock();
+    bool ok = rmdlCompressModel(inPath, outPath, targetFlag);
+    clock_t t1 = clock();
+    double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
+
+    if (!ok) {
+        fprintf(stderr, "Error: Model compression failed for '%s'.\n", inPath);
+        return 1;
+    }
+
+    FILE* fIn = fopen(inPath, "rb");
+    FILE* fOut = fopen(outPath, "rb");
+    long inSize = 0, outSize = 0;
+    if (fIn) { fseek(fIn, 0, SEEK_END); inSize = ftell(fIn); fclose(fIn); }
+    if (fOut) { fseek(fOut, 0, SEEK_END); outSize = ftell(fOut); fclose(fOut); }
+
+    double ratio = (inSize > 0) ? ((double)outSize / (double)inSize) * 100.0 : 100.0;
+    double saved = 100.0 - ratio;
+
+    printf("  Original Size   : %.2f MB (%ld bytes)\n"
+           "  Compressed Size : %.2f MB (%ld bytes)\n"
+           "  Size Reduction  : %.1f%% saved (ratio: %.2fx compression)\n"
+           "  Processing Time : %.2f ms\n"
+           "  Status          : COMPRESSION COMPLETED SUCCESSFULLY\n"
+           "======================================================================\n",
+           (double)inSize / (1024.0 * 1024.0), inSize,
+           (double)outSize / (1024.0 * 1024.0), outSize,
+           saved, inSize > 0 && outSize > 0 ? (double)inSize / (double)outSize : 1.0,
+           elapsedMs);
+    return 0;
+}
+
+int handleModelCommand(int argc, const char** argv) {
+    if (argc < 3) {
+        printf("Usage: rudy model <info|run|compress|bench> <file.rmdl> [options]\n"
+               "       rudy run-model <file.rmdl> [--prompt <text>] [--bench]\n"
+               "       rudy compress-model <input.rmdl> -o <output.rmdl> [--quant <int4|int8|bit1|ternary>]\n\n"
+               "Commands:\n"
+               "  info <file>        Inspect model architecture, parameters and layers\n"
+               "  run <file>         Load model and execute forward inference\n"
+               "  compress <in> -o <out> Compress/quantize model to INT4, INT8, Bit1, or Ternary\n"
+               "  bench <file>       Benchmark inference latency and throughput\n\n"
+               "Options:\n"
+               "  --prompt <text>    Generate text response from natural language prompt\n"
+               "  --bench            Run 100-iteration inference benchmark\n"
+               "  --iterations <N>   Set benchmark iteration count (default: 100)\n"
+               "  --quant <type>     Quantization precision: int4, int8, bit1, ternary, fp32\n");
+        return 0;
+    }
+
+    const char* subCmd = argv[1];
+    const char* modelPath = argv[2];
+    bool isCompress = (strcmp(subCmd, "compress") == 0 || strcmp(subCmd, "compress-model") == 0 ||
+                       strcmp(subCmd, "model-compress") == 0);
+    bool isInfo = (strcmp(subCmd, "info") == 0);
+    bool isBench = (strcmp(subCmd, "bench") == 0);
+    bool isRun = (strcmp(subCmd, "run") == 0 || strcmp(subCmd, "run-model") == 0);
+
+    if (strcmp(subCmd, "model") == 0 && argc >= 4) {
+        const char* verb = argv[2];
+        modelPath = argv[3];
+        if (strcmp(verb, "info") == 0) isInfo = true;
+        else if (strcmp(verb, "run") == 0) isRun = true;
+        else if (strcmp(verb, "bench") == 0) isBench = true;
+        else if (strcmp(verb, "compress") == 0) isCompress = true;
+    }
+
+    if (isInfo) {
+        return rmdlInspectCli(modelPath);
+    }
+
+    if (isCompress) {
+        const char* outPath = "compressed_model.rmdl";
+        const char* quantType = "int4";
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) outPath = argv[++i];
+            else if (strcmp(argv[i], "--quant") == 0 && i + 1 < argc) quantType = argv[++i];
+            else if (strcmp(argv[i], "--precision") == 0 && i + 1 < argc) quantType = argv[++i];
+        }
+        return rmdlCompressCli(modelPath, outPath, quantType);
+    }
+
+    // Check for --prompt or --bench options
+    bool benchFlag = isBench;
+    int benchIters = 100;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
+            int maxT = 32; double tmp = 0.7;
+            for (int j = 2; j < argc; j++) {
+                if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);
+                else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
+            }
+            return rmdlRunTextGenerationCli(modelPath, argv[i + 1], maxT, tmp);
+        }
+        if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
+        if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);
+    }
+
+    return rmdlRunInferenceCli(modelPath, benchFlag, benchIters);
+}

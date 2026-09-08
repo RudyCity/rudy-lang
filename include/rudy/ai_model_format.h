@@ -40,11 +40,13 @@ bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta);
 bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta, uint32_t flags);
 Value rmdlLoadModel(const char* filepath);
 Value rmdlGetModelInfo(const char* filepath);
+bool rmdlCompressModel(const char* inputPath, const char* outputPath, uint32_t targetFlags);
 
 // Native bindings for Rudy language (torch.export_model, torch.load_model, etc.)
 Value torchExportModelNative(int argCount, Value* args);
 Value torchLoadModelNative(int argCount, Value* args);
 Value torchModelInfoNative(int argCount, Value* args);
+Value torchCompressModelNative(int argCount, Value* args);
 
 // CLI handler for `rudy run-model` and `rudy model`
 int handleModelCommand(int argc, const char** argv);
