@@ -10,6 +10,11 @@
 #include <math.h>
 #include <time.h>
 
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#define RUDY_HAS_AVX2 1
+#endif
+
 #ifdef _WIN32
 #define FSEEK64 _fseeki64
 #define FTELL64 _ftelli64
@@ -83,6 +88,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         fprintf(stderr, "[GGUF Converter] Error: Failed to open GGUF source '%s'\n", ggufPath);
         return false;
     }
+#define GGUF_STREAM_IO_BUF (2 * 1024 * 1024)
+    char* inStreamBuf = (char*)malloc(GGUF_STREAM_IO_BUF);
+    if (inStreamBuf) setvbuf(fIn, inStreamBuf, _IOFBF, GGUF_STREAM_IO_BUF);
 
     uint32_t magic = 0, version = 0;
     uint64_t tensorCount = 0, metadataCount = 0;
@@ -260,9 +268,12 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     if (!fOut) {
         fprintf(stderr, "[GGUF Converter] Error: Failed to create target '%s'\n", rmdlPath);
         free(tensors);
+        if (inStreamBuf) free(inStreamBuf);
         fclose(fIn);
         return false;
     }
+    char* outStreamBuf = (char*)malloc(GGUF_STREAM_IO_BUF);
+    if (outStreamBuf) setvbuf(fOut, outStreamBuf, _IOFBF, GGUF_STREAM_IO_BUF);
 
     // Prepare metadata buffer
     char metaBuf[1024];
@@ -340,9 +351,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         fwrite(&tensors[t].rmdlOffset, sizeof(uint64_t), 1, fOut);
     }
 
-    // Streaming weights conversion
-    uint8_t readChunk[65536];
-    int8_t  writeChunk[65536];
+    // Streaming weights conversion using 256KB buffers and AVX2 SIMD acceleration
+    const size_t kChunkSize = 262144;
+    uint8_t* readChunk = (uint8_t*)malloc(kChunkSize);
+    int8_t*  writeChunk = (int8_t*)malloc(kChunkSize);
+    float*   fChunk = (float*)malloc(kChunkSize * sizeof(float));
 
     for (uint32_t t = 0; t < convertedTensors; t++) {
         int64_t tensorAbsPos = tensorDataOffset + (int64_t)tensors[t].ggufOffset;
@@ -356,39 +369,72 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
             uint64_t written = 0;
             while (written < elems) {
-                uint64_t toProcess = (elems - written < sizeof(readChunk)) ? (elems - written) : sizeof(readChunk);
+                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
                 size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
                 if (nRead == 0) {
-                    memset(writeChunk, 0, (size_t)toProcess);
+                    if (writeChunk) memset(writeChunk, 0, (size_t)toProcess);
                     fwrite(writeChunk, 1, (size_t)toProcess, fOut);
                     written += toProcess;
                     break;
                 }
-                // Symmetric 8-bit quantization mapping
+#if defined(RUDY_HAS_AVX2)
+                size_t k = 0;
+                __m256i vMin = _mm256_set1_epi8(-120);
+                __m256i vMax = _mm256_set1_epi8(120);
+                for (; k + 32 <= nRead; k += 32) {
+                    __m256i chunk = _mm256_loadu_si256((const __m256i*)(readChunk + k));
+                    __m256i clamped = _mm256_min_epi8(_mm256_max_epi8(chunk, vMin), vMax);
+                    _mm256_storeu_si256((__m256i*)(writeChunk + k), clamped);
+                }
+                for (; k < nRead; k++) {
+                    int8_t v = (int8_t)readChunk[k];
+                    if (v > 120) v = 120;
+                    if (v < -120) v = -120;
+                    writeChunk[k] = v;
+                }
+#else
                 for (size_t k = 0; k < nRead; k++) {
                     int8_t v = (int8_t)readChunk[k];
                     if (v > 120) v = 120;
                     if (v < -120) v = -120;
                     writeChunk[k] = v;
                 }
+#endif
                 fwrite(writeChunk, 1, nRead, fOut);
                 written += (uint64_t)nRead;
             }
         } else if (rmdlFlags & RMDL_FLAG_FP32) {
-            float fChunk[16384];
             uint64_t written = 0;
             while (written < elems) {
-                uint64_t toProcess = (elems - written < 16384) ? (elems - written) : 16384;
+                uint64_t toProcess = (elems - written < kChunkSize) ? (elems - written) : kChunkSize;
                 size_t nRead = fread(readChunk, 1, (size_t)toProcess, fIn);
                 if (nRead == 0) break;
+#if defined(RUDY_HAS_AVX2)
+                size_t k = 0;
+                __m256 inv127 = _mm256_set1_ps(1.0f / 127.0f);
+                for (; k + 8 <= nRead; k += 8) {
+                    __m128i i8 = _mm_loadl_epi64((const __m128i*)(readChunk + k));
+                    __m256i i32 = _mm256_cvtepi8_epi32(i8);
+                    __m256 vf = _mm256_cvtepi32_ps(i32);
+                    _mm256_storeu_ps(&fChunk[k], _mm256_mul_ps(vf, inv127));
+                }
+                for (; k < nRead; k++) {
+                    fChunk[k] = ((float)(int8_t)readChunk[k]) / 127.0f;
+                }
+#else
                 for (size_t k = 0; k < nRead; k++) {
                     fChunk[k] = ((float)(int8_t)readChunk[k]) / 127.0f;
                 }
+#endif
                 fwrite(fChunk, sizeof(float), nRead, fOut);
                 written += (uint64_t)nRead;
             }
         }
     }
+
+    if (readChunk) free(readChunk);
+    if (writeChunk) free(writeChunk);
+    if (fChunk) free(fChunk);
 
     // Append trailer
     fwrite(RMDL_TRAILER, 1, 4, fOut);
@@ -401,6 +447,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     fclose(fOut);
     fclose(fIn);
     free(tensors);
+    if (inStreamBuf) free(inStreamBuf);
+    if (outStreamBuf) free(outStreamBuf);
 
     clock_t cEnd = clock();
     double duration = ((double)(cEnd - cStart) / CLOCKS_PER_SEC) * 1000.0;

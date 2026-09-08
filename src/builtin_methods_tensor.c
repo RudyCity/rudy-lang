@@ -207,6 +207,79 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
+        if (strcmp(methodName, "row") == 0) {
+            if (argCount < 1 || !IS_NUMBER(args[0])) {
+                runtimeError("tensor.row(index) requires an integer index.");
+                return false;
+            }
+            int64_t r = (int64_t)AS_NUMBER(args[0]);
+            if (t->ndim == 2) {
+                int64_t rows = t->shape[0];
+                int64_t cols = t->shape[1];
+                if (r < 0) r += rows;
+                if (r < 0 || r >= rows) {
+                    runtimeError("Row index out of bounds.");
+                    return false;
+                }
+                int64_t outShape[] = {cols};
+                ObjTensor* out = newTensor(1, outShape);
+                memcpy(out->data, t->data + r * cols, (size_t)cols * sizeof(double));
+                *outResult = OBJ_VAL(out);
+                return true;
+            } else if (t->ndim == 1) {
+                *outResult = OBJ_VAL(t);
+                return true;
+            }
+            runtimeError("tensor.row() requires a 1D or 2D tensor.");
+            return false;
+        }
+
+        if (strcmp(methodName, "get_at") == 0 || strcmp(methodName, "get") == 0) {
+            if (argCount == 1 && IS_NUMBER(args[0])) {
+                int64_t idx = (int64_t)AS_NUMBER(args[0]);
+                if (idx < 0) idx += t->totalElements;
+                if (idx >= 0 && idx < t->totalElements) {
+                    *outResult = FLOAT_VAL(t->data[idx]);
+                    return true;
+                }
+            } else if (argCount >= 2 && IS_NUMBER(args[0]) && IS_NUMBER(args[1]) && t->ndim == 2) {
+                int64_t r = (int64_t)AS_NUMBER(args[0]);
+                int64_t c = (int64_t)AS_NUMBER(args[1]);
+                if (r < 0) r += t->shape[0];
+                if (c < 0) c += t->shape[1];
+                if (r >= 0 && r < t->shape[0] && c >= 0 && c < t->shape[1]) {
+                    *outResult = FLOAT_VAL(t->data[r * t->shape[1] + c]);
+                    return true;
+                }
+            }
+            *outResult = FLOAT_VAL(0.0);
+            return true;
+        }
+
+        if (strcmp(methodName, "set_at") == 0 || strcmp(methodName, "set") == 0) {
+            if (argCount == 2 && IS_NUMBER(args[0]) && IS_NUMBER(args[1])) {
+                int64_t idx = (int64_t)AS_NUMBER(args[0]);
+                if (idx < 0) idx += t->totalElements;
+                if (idx >= 0 && idx < t->totalElements) {
+                    t->data[idx] = AS_NUMBER(args[1]);
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+            } else if (argCount >= 3 && IS_NUMBER(args[0]) && IS_NUMBER(args[1]) && IS_NUMBER(args[2]) && t->ndim == 2) {
+                int64_t r = (int64_t)AS_NUMBER(args[0]);
+                int64_t c = (int64_t)AS_NUMBER(args[1]);
+                if (r < 0) r += t->shape[0];
+                if (c < 0) c += t->shape[1];
+                if (r >= 0 && r < t->shape[0] && c >= 0 && c < t->shape[1]) {
+                    t->data[r * t->shape[1] + c] = AS_NUMBER(args[2]);
+                    *outResult = NONE_VAL;
+                    return true;
+                }
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+
         if (strcmp(methodName, "norm") == 0) {
             double p = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 2.0;
             *outResult = FLOAT_VAL(tensorNorm(t, p));

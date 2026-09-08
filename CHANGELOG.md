@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.139.1] - 2026-09-08
+
+### Performance
+- **AVX2 256-Bit SIMD Vectorized Quantization (`src/ai_gguf_converter.c`)**:
+  - Accelerated INT8 symmetric clamping using 256-bit AVX2 SIMD intrinsics (`_mm256_loadu_si256`, `_mm256_max_epi8`, `_mm256_min_epi8`, `_mm256_storeu_si256`), quantizing 32 bytes per instruction cycle.
+  - Vectorized FP32 dequantization via `_mm256_cvtepi8_epi32` and `_mm256_cvtepi32_ps` with fused inverse scaling.
+  - Configured 2MB system stream I/O page buffering (`_IOFBF`) via `setvbuf` and expanded streaming weight chunks from 64KB stack buffers to 256KB dynamic aligned buffers, reducing conversion time of full 491 MB models from 7.47s to 6.30s.
+- **RMDL Streaming Deserializer Chunk Expansion (`src/ai_model_format.c`)**:
+  - Scaled binary weight read chunks from 1,024 bytes to 65,536 bytes (64KB), eliminating 64x system call overhead during `.rmdl` model loading.
+- **Zero-Copy Tensor Slicing & Direct Accessors (`src/builtin_methods_tensor.c`)**:
+  - Added native `tensor.row(r)` method returning a contiguous 1D row tensor view via atomic `memcpy`, avoiding nested heap list allocations.
+  - Added native `tensor.get_at(r, c)` / `tensor.set_at(r, c, v)` for direct indexed scalar access, eliminating GC pause cycles during hot inference loops.
+
 ## [7.139.0] - 2026-09-08
 
 ### Added

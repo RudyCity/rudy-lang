@@ -580,11 +580,11 @@ Value rmdlLoadModel(const char* filepath) {
                 break;
             }
             double dScale = (double)scale;
-            int8_t chunk[1024];
+            int8_t chunk[65536];
             int64_t remaining = (int64_t)sTensors[t].totalElements;
             int64_t offset = 0;
             while (remaining > 0) {
-                int64_t toRead = remaining < 1024 ? remaining : 1024;
+                int64_t toRead = remaining < 65536 ? remaining : 65536;
                 if (fread(chunk, sizeof(int8_t), (size_t)toRead, f) != (size_t)toRead) {
                     streamError = true;
                     break;
@@ -596,11 +596,11 @@ Value rmdlLoadModel(const char* filepath) {
                 remaining -= toRead;
             }
         } else if (header.flags & RMDL_FLAG_FP32) {
-            float chunk[1024];
+            float chunk[16384];
             int64_t remaining = (int64_t)sTensors[t].totalElements;
             int64_t offset = 0;
             while (remaining > 0) {
-                int64_t toRead = remaining < 1024 ? remaining : 1024;
+                int64_t toRead = remaining < 16384 ? remaining : 16384;
                 if (fread(chunk, sizeof(float), (size_t)toRead, f) != (size_t)toRead) {
                     streamError = true;
                     break;
