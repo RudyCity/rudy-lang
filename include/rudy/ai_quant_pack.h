@@ -191,22 +191,29 @@ static inline const char* rmdlFlagToString(uint32_t flags) {
 
 static inline uint32_t rmdlStringToFlag(const char* s) {
     if (!s) return RMDL_FLAG_INT8;
-    if (strcmp(s, "bit0.125") == 0 || strcmp(s, "0.125bit") == 0 || strcmp(s, "vq64") == 0) return RMDL_FLAG_BIT0125;
-    if (strcmp(s, "bit0.25") == 0 || strcmp(s, "0.25bit") == 0 || strcmp(s, "vq32") == 0) return RMDL_FLAG_BIT025;
-    if (strcmp(s, "bit0.5") == 0 || strcmp(s, "0.5bit") == 0 || strcmp(s, "vq16") == 0) return RMDL_FLAG_BIT05;
-    if (strcmp(s, "bit1") == 0 || strcmp(s, "1bit") == 0 || strcmp(s, "binary") == 0) return RMDL_FLAG_BIT1;
-    if (strcmp(s, "ternary") == 0 || strcmp(s, "bit1.58") == 0 || strcmp(s, "1.58bit") == 0) return RMDL_FLAG_TERNARY;
-    if (strcmp(s, "int2") == 0 || strcmp(s, "bit2") == 0 || strcmp(s, "2bit") == 0) return RMDL_FLAG_INT2;
-    if (strcmp(s, "int3") == 0 || strcmp(s, "bit3") == 0 || strcmp(s, "3bit") == 0) return RMDL_FLAG_INT3;
-    if (strcmp(s, "int4") == 0 || strcmp(s, "bit4") == 0 || strcmp(s, "4bit") == 0 || strcmp(s, "qint4") == 0) return RMDL_FLAG_INT4;
-    if (strcmp(s, "int5") == 0 || strcmp(s, "bit5") == 0 || strcmp(s, "5bit") == 0) return RMDL_FLAG_INT5;
-    if (strcmp(s, "int6") == 0 || strcmp(s, "bit6") == 0 || strcmp(s, "6bit") == 0) return RMDL_FLAG_INT6;
-    if (strcmp(s, "int7") == 0 || strcmp(s, "bit7") == 0 || strcmp(s, "7bit") == 0) return RMDL_FLAG_INT7;
-    if (strcmp(s, "int8") == 0 || strcmp(s, "bit8") == 0 || strcmp(s, "8bit") == 0 || strcmp(s, "qint8") == 0) return RMDL_FLAG_INT8;
-    if (strcmp(s, "fp16") == 0 || strcmp(s, "16bit") == 0 || strcmp(s, "half") == 0 || strcmp(s, "float16") == 0) return RMDL_FLAG_FP16;
-    if (strcmp(s, "bf16") == 0 || strcmp(s, "bfloat16") == 0) return RMDL_FLAG_BF16;
-    if (strcmp(s, "fp32") == 0 || strcmp(s, "32bit") == 0 || strcmp(s, "float") == 0 || strcmp(s, "float32") == 0) return RMDL_FLAG_FP32;
-    if (strcmp(s, "fp64") == 0 || strcmp(s, "64bit") == 0 || strcmp(s, "double") == 0) return RMDL_FLAG_FP64;
+    char base[32];
+    size_t len = strcspn(s, ";, +");
+    if (len >= sizeof(base)) len = sizeof(base) - 1;
+    memcpy(base, s, len);
+    base[len] = '\0';
+    const char* p = base;
+
+    if (strcmp(p, "bit0.125") == 0 || strcmp(p, "0.125bit") == 0 || strcmp(p, "vq64") == 0) return RMDL_FLAG_BIT0125;
+    if (strcmp(p, "bit0.25") == 0 || strcmp(p, "0.25bit") == 0 || strcmp(p, "vq32") == 0) return RMDL_FLAG_BIT025;
+    if (strcmp(p, "bit0.5") == 0 || strcmp(p, "0.5bit") == 0 || strcmp(p, "vq16") == 0) return RMDL_FLAG_BIT05;
+    if (strcmp(p, "bit1") == 0 || strcmp(p, "1bit") == 0 || strcmp(p, "binary") == 0) return RMDL_FLAG_BIT1;
+    if (strcmp(p, "ternary") == 0 || strcmp(p, "bit1.58") == 0 || strcmp(p, "1.58bit") == 0) return RMDL_FLAG_TERNARY;
+    if (strcmp(p, "int2") == 0 || strcmp(p, "bit2") == 0 || strcmp(p, "2bit") == 0) return RMDL_FLAG_INT2;
+    if (strcmp(p, "int3") == 0 || strcmp(p, "bit3") == 0 || strcmp(p, "3bit") == 0) return RMDL_FLAG_INT3;
+    if (strcmp(p, "int4") == 0 || strcmp(p, "bit4") == 0 || strcmp(p, "4bit") == 0 || strcmp(p, "qint4") == 0) return RMDL_FLAG_INT4;
+    if (strcmp(p, "int5") == 0 || strcmp(p, "bit5") == 0 || strcmp(p, "5bit") == 0) return RMDL_FLAG_INT5;
+    if (strcmp(p, "int6") == 0 || strcmp(p, "bit6") == 0 || strcmp(p, "6bit") == 0) return RMDL_FLAG_INT6;
+    if (strcmp(p, "int7") == 0 || strcmp(p, "bit7") == 0 || strcmp(p, "7bit") == 0) return RMDL_FLAG_INT7;
+    if (strcmp(p, "int8") == 0 || strcmp(p, "bit8") == 0 || strcmp(p, "8bit") == 0 || strcmp(p, "qint8") == 0) return RMDL_FLAG_INT8;
+    if (strcmp(p, "fp16") == 0 || strcmp(p, "16bit") == 0 || strcmp(p, "half") == 0 || strcmp(p, "float16") == 0) return RMDL_FLAG_FP16;
+    if (strcmp(p, "bf16") == 0 || strcmp(p, "bfloat16") == 0) return RMDL_FLAG_BF16;
+    if (strcmp(p, "fp32") == 0 || strcmp(p, "32bit") == 0 || strcmp(p, "float") == 0 || strcmp(p, "float32") == 0) return RMDL_FLAG_FP32;
+    if (strcmp(p, "fp64") == 0 || strcmp(p, "64bit") == 0 || strcmp(p, "double") == 0) return RMDL_FLAG_FP64;
     return RMDL_FLAG_INT8;
 }
 
