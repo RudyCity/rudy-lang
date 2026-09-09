@@ -209,18 +209,24 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
 
 static uint32_t parsePrecisionCli(const char* s) {
     if (s == NULL) return RMDL_FLAG_INT4;
-    return rmdlStringToFlag(s);
+    uint32_t f = rmdlStringToFlag(s);
+    if (strstr(s, "opt") || strstr(s, "noise") || strstr(s, "preserve") || strstr(s, "mixed")) {
+        f |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
+    }
+    return f;
 }
 
 static int rmdlCompressCli(const char* inPath, const char* outPath, const char* quantType) {
     uint32_t targetFlag = parsePrecisionCli(quantType);
+    bool optNoise = (targetFlag & (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION)) != 0;
     printf("======================================================================\n"
            "           Rudy Binary Model Optimizer & Compressor (.rmdl)           \n"
            "======================================================================\n"
            "  Input Model     : %s\n"
            "  Target Output   : %s\n"
-           "  Precision Mode  : %s\n",
-           inPath, outPath, quantType ? quantType : "int4");
+           "  Precision Mode  : %s%s\n",
+           inPath, outPath, quantType ? quantType : "int4",
+           optNoise ? " (Noise Reduction & Sensitive Layer Preservation ENABLED)" : "");
 
     clock_t t0 = clock();
     bool ok = rmdlCompressModel(inPath, outPath, targetFlag);
@@ -329,10 +335,18 @@ int handleModelCommand(int argc, const char** argv) {
     if (isCompress) {
         const char* outPath = "compressed_model.rmdl";
         const char* quantType = "int4";
+        bool optNoiseFlag = false;
         for (int i = 2; i < argc; i++) {
             if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) outPath = argv[++i];
             else if (strcmp(argv[i], "--quant") == 0 && i + 1 < argc) quantType = argv[++i];
             else if (strcmp(argv[i], "--precision") == 0 && i + 1 < argc) quantType = argv[++i];
+            else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--noise-reduced") == 0 ||
+                     strcmp(argv[i], "--preserve-sensitive") == 0) optNoiseFlag = true;
+        }
+        char fullQuant[128];
+        if (optNoiseFlag && !strstr(quantType, "opt") && !strstr(quantType, "noise")) {
+            snprintf(fullQuant, sizeof(fullQuant), "%s;opt-noise", quantType);
+            quantType = fullQuant;
         }
         return rmdlCompressCli(modelPath, outPath, quantType);
     }

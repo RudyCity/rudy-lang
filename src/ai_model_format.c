@@ -257,7 +257,10 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                                    tensorCount * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;
     for (int t = 0; t < tensorCount; t++) {
-        weightsLen += rmdlCalculateTensorWeightBytes(sTensors[t].totalElements, flags);
+        uint32_t tFlags = (flags & RMDL_FLAG_MIXED_PRECISION) ?
+            rmdlGetTensorPrecision(sTensors[t].name, flags, sTensors[t].ndim, sTensors[t].totalElements) :
+            (flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+        weightsLen += rmdlCalculateTensorWeightBytes(sTensors[t].totalElements, tFlags);
     }
 
     RmdlHeader header;
@@ -289,12 +292,71 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         fwrite(&sTensors[t].offset, sizeof(uint64_t), 1, f);
     }
 
-    // Write weights stream according to flags
-    if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
-        int wPerBit = rmdlSubBitWeightsPerBit(flags);
-        int wPerByte = wPerBit * 8;
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
+    // Write weights stream according to per-tensor flags
+    for (int t = 0; t < tensorCount; t++) {
+        ObjTensor* tens = sTensors[t].tensor;
+        uint32_t tFlags = (flags & RMDL_FLAG_MIXED_PRECISION) ?
+            rmdlGetTensorPrecision(sTensors[t].name, flags, sTensors[t].ndim, sTensors[t].totalElements) :
+            (flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+
+        if (tFlags & RMDL_FLAG_FP64) {
+            fwrite(tens->data, sizeof(double), (size_t)tens->totalElements, f);
+        } else if (tFlags & RMDL_FLAG_FP32) {
+            float chunk[1024];
+            int64_t remaining = tens->totalElements;
+            int64_t offset = 0;
+            while (remaining > 0) {
+                int64_t toWrite = remaining < 1024 ? remaining : 1024;
+                for (int64_t k = 0; k < toWrite; k++) chunk[k] = (float)tens->data[offset + k];
+                fwrite(chunk, sizeof(float), (size_t)toWrite, f);
+                offset += toWrite;
+                remaining -= toWrite;
+            }
+        } else if (tFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
+            uint16_t hChunk[1024];
+            int64_t remaining = tens->totalElements;
+            int64_t offset = 0;
+            while (remaining > 0) {
+                int64_t toWrite = remaining < 1024 ? remaining : 1024;
+                if (tFlags & RMDL_FLAG_FP16) {
+                    for (int64_t k = 0; k < toWrite; k++) hChunk[k] = rmdlFloatToFp16((float)tens->data[offset + k]);
+                } else {
+                    for (int64_t k = 0; k < toWrite; k++) hChunk[k] = rmdlFloatToBf16((float)tens->data[offset + k]);
+                }
+                fwrite(hChunk, sizeof(uint16_t), (size_t)toWrite, f);
+                offset += toWrite;
+                remaining -= toWrite;
+            }
+        } else if (tFlags & RMDL_FLAG_BIT1) {
+            double sumAbs = 0.0;
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
+            fwrite(&scale, sizeof(float), 1, f);
+            for (int64_t i = 0; i < tens->totalElements; i += 8) {
+                uint8_t b = 0;
+                for (int bit = 0; bit < 8 && i + bit < tens->totalElements; bit++) {
+                    if (tens->data[i + bit] >= 0.0) b |= (uint8_t)(1 << bit);
+                }
+                fputc(b, f);
+            }
+        } else if (tFlags & RMDL_FLAG_TERNARY) {
+            double sumAbs = 0.0;
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            float scale = (tens->totalElements > 0) ? (float)((sumAbs / (double)tens->totalElements) + 1e-7) : 1.0f;
+            fwrite(&scale, sizeof(float), 1, f);
+            double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
+            for (int64_t i = 0; i < tens->totalElements; i += 4) {
+                uint8_t b = 0;
+                for (int p = 0; p < 4 && i + p < tens->totalElements; p++) {
+                    double sc = tens->data[i + p] * invScale;
+                    uint8_t code = (sc > 0.5) ? 1 : ((sc < -0.5) ? 2 : 0);
+                    b |= (uint8_t)(code << (p * 2));
+                }
+                fputc(b, f);
+            }
+        } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+            int wPerBit = rmdlSubBitWeightsPerBit(tFlags);
+            int wPerByte = wPerBit * 8;
             double sumAbs = 0.0;
             for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
             float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
@@ -314,88 +376,9 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 }
                 fputc(b, f);
             }
-        }
-    } else if (flags & RMDL_FLAG_BIT1) {
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
-            double sumAbs = 0.0;
-            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
-            float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
-            fwrite(&scale, sizeof(float), 1, f);
-            for (int64_t i = 0; i < tens->totalElements; i += 8) {
-                uint8_t b = 0;
-                for (int bit = 0; bit < 8 && i + bit < tens->totalElements; bit++) {
-                    if (tens->data[i + bit] >= 0.0) b |= (uint8_t)(1 << bit);
-                }
-                fputc(b, f);
-            }
-        }
-    } else if (flags & RMDL_FLAG_TERNARY) {
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
-            double sumAbs = 0.0;
-            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
-            float scale = (tens->totalElements > 0) ? (float)((sumAbs / (double)tens->totalElements) + 1e-7) : 1.0f;
-            fwrite(&scale, sizeof(float), 1, f);
-            double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
-            for (int64_t i = 0; i < tens->totalElements; i += 4) {
-                uint8_t b = 0;
-                for (int p = 0; p < 4 && i + p < tens->totalElements; p++) {
-                    double sc = tens->data[i + p] * invScale;
-                    uint8_t code = (sc > 0.5) ? 1 : ((sc < -0.5) ? 2 : 0);
-                    b |= (uint8_t)(code << (p * 2));
-                }
-                fputc(b, f);
-            }
-        }
-    } else if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
-        uint16_t hChunk[1024];
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
-            int64_t remaining = tens->totalElements;
-            int64_t offset = 0;
-            while (remaining > 0) {
-                int64_t toWrite = remaining < 1024 ? remaining : 1024;
-                if (flags & RMDL_FLAG_FP16) {
-                    for (int64_t k = 0; k < toWrite; k++) {
-                        hChunk[k] = rmdlFloatToFp16((float)tens->data[offset + k]);
-                    }
-                } else {
-                    for (int64_t k = 0; k < toWrite; k++) {
-                        hChunk[k] = rmdlFloatToBf16((float)tens->data[offset + k]);
-                    }
-                }
-                fwrite(hChunk, sizeof(uint16_t), (size_t)toWrite, f);
-                offset += toWrite;
-                remaining -= toWrite;
-            }
-        }
-    } else if (flags & RMDL_FLAG_FP32) {
-        float chunk[1024];
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
-            int64_t remaining = tens->totalElements;
-            int64_t offset = 0;
-            while (remaining > 0) {
-                int64_t toWrite = remaining < 1024 ? remaining : 1024;
-                for (int64_t k = 0; k < toWrite; k++) {
-                    chunk[k] = (float)tens->data[offset + k];
-                }
-                fwrite(chunk, sizeof(float), (size_t)toWrite, f);
-                offset += toWrite;
-                remaining -= toWrite;
-            }
-        }
-    } else if (flags & RMDL_FLAG_FP64) {
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
-            fwrite(tens->data, sizeof(double), (size_t)tens->totalElements, f);
-        }
-    } else {
-        // Universal N-bit integer quantization (INT2, INT3, INT4, INT5, INT6, INT7, INT8)
-        int nBits = rmdlFlagToBits(flags);
-        for (int t = 0; t < tensorCount; t++) {
-            ObjTensor* tens = sTensors[t].tensor;
+        } else {
+            // Universal N-bit integer quantization (INT2-INT8)
+            int nBits = rmdlFlagToBits(tFlags);
             double maxVal = 0.0;
             for (int64_t i = 0; i < tens->totalElements; i++) {
                 double v = fabs(tens->data[i]);
@@ -521,7 +504,10 @@ Value rmdlLoadModel(const char* filepath) {
             float qScale = 1.0f;
             void* rawBytes = NULL;
             size_t rawLen = 0;
-            if (!rmdlReadQuantizedTensorData(f, header.flags, (int64_t)sTensors[t].totalElements, &qScale, &rawBytes, &rawLen)) {
+            uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
+                rmdlGetTensorPrecision(sTensors[t].name, header.flags, sTensors[t].ndim, sTensors[t].totalElements) :
+                (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+            if (!rmdlReadQuantizedTensorData(f, tFlags, (int64_t)sTensors[t].totalElements, &qScale, &rawBytes, &rawLen)) {
                 /* Truncated file: zero-fill this and all remaining tensors */
                 truncatedAt = t;
                 for (uint32_t r = t; r < header.tensorCount; r++) {
@@ -529,12 +515,15 @@ Value rmdlLoadModel(const char* filepath) {
                     for (uint32_t d = 0; d < sTensors[r].ndim && d < 8; d++) {
                         rshape[d] = (int64_t)sTensors[r].shape[d];
                     }
-                    loadedTensors[r] = newQuantizedTensor((int)sTensors[r].ndim, rshape, header.flags, 1.0f, NULL, 0);
+                    uint32_t rtFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
+                        rmdlGetTensorPrecision(sTensors[r].name, header.flags, sTensors[r].ndim, sTensors[r].totalElements) :
+                        (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+                    loadedTensors[r] = newQuantizedTensor((int)sTensors[r].ndim, rshape, rtFlags, 1.0f, NULL, 0);
                     push(OBJ_VAL(loadedTensors[r]));
                 }
                 break;
             }
-            loadedTensors[t] = newQuantizedTensor((int)sTensors[t].ndim, shape, header.flags, qScale, rawBytes, 1);
+            loadedTensors[t] = newQuantizedTensor((int)sTensors[t].ndim, shape, tFlags, qScale, rawBytes, 1);
             push(OBJ_VAL(loadedTensors[t]));
         } else {
             loadedTensors[t] = newTensor((int)sTensors[t].ndim, shape);

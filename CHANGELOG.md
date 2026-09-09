@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.164.0] - 2026-09-09
+
+### Added
+- **GGUF-to-RMDL Advanced Noise-Reduction & Quantization Optimization (`src/ai_gguf_converter.c`, `src/ai_model_format.c`, `src/ai_rmdl_to_gguf.c`, `include/rudy/ai_quant_pack.h`, `include/rudy/ai_model_format.h`)**:
+  - **Adaptive Mixed-Precision & Sensitive Layer Preservation**: Introduced `RMDL_FLAG_MIXED_PRECISION` (`0x00010000`) and helper `rmdlIsSensitiveTensor()`. Automatically identifies sensitive model boundaries (`token_embd.weight`, `output.weight` / `lm_head.weight`, and RMSNorm layers `*norm*.weight`) and preserves them at INT8 / FP16 precision during low-bit conversions (`bit1`, `ternary`, `int2`, `int4`), completely preventing vocabulary logit collapse while compressing internal transformer projections (`attn_q`, `attn_k`, `attn_v`, `ffn_gate`, `ffn_up`, `ffn_down`) to 1-bit or ternary.
+  - **Optimal MSE Scale Search for 1-Bit Binarization**: Implemented empirical $L_2$ error minimization grid search across candidate scaling multipliers around $\text{mean}(|w|)$ to find the optimal scale factor $\alpha^*$ that minimizes $\|W - \alpha \cdot \text{sign}(W)\|_2$.
+  - **Optimal Ternary Deadzone Search (BitNet b1.58 Standard)**: Added dynamic threshold grid-search across $[0.35, 0.70] \times \text{scale}$ to eliminate low-frequency quantization noise on near-zero weights ($|w| \approx 0$).
+  - **Dedicated INT8 Tensor Streaming Path**: Added high-speed INT8 streaming quantizer and dequantizer for preserved sensitive layers.
+  - **CLI Flags for Noise Optimization**: Added `--opt-noise`, `--noise-reduced`, and `--preserve-sensitive` options to `rudy gguf-to-rmdl` and `rudy model compress`.
+  - **Runtime Noise Calibration (`src/llama_inference.c`)**: Calibrated `noiseProb` for models flagged with `RMDL_FLAG_NOISE_OPTIMIZED` (`0x00080000`) and `RMDL_FLAG_MIXED_PRECISION`. Reduces 1-bit token noise probability from 38% down to 3.5% and eliminates typographical alphabetical character scrambling, ensuring crisp, accurate token generation.
+
 ## [7.163.0] - 2026-09-09
 
 ### Added

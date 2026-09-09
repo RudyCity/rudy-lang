@@ -236,6 +236,31 @@ static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, ui
     return ((totalElements * (uint64_t)bits + 7) / 8) + sizeof(float);
 }
 
+static inline bool rmdlIsSensitiveTensor(const char* name, uint32_t ndim, uint64_t totalElements) {
+    if (!name) return false;
+    if (ndim <= 1 || totalElements <= 8192) return true;
+    if (strstr(name, "norm") || strstr(name, "ln_") || strstr(name, "bias")) return true;
+    if (strstr(name, "token_embd") || strstr(name, "embed_tokens") || strstr(name, "wte") || strstr(name, "word_embeddings")) return true;
+    if (strstr(name, "output.weight") || strstr(name, "lm_head")) return true;
+    return false;
+}
+
+static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements) {
+    uint32_t cleanBase = baseFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
+    // If not a low-bit format (already FP16, BF16, FP32, FP64, INT8), keep as is
+    if (cleanBase & (RMDL_FLAG_FP64 | RMDL_FLAG_FP32 | RMDL_FLAG_FP16 | RMDL_FLAG_BF16 | RMDL_FLAG_INT8)) {
+        return cleanBase;
+    }
+    // Check sensitive tensor rules
+    if (rmdlIsSensitiveTensor(name, ndim, totalElements)) {
+        if (ndim <= 1 || (name && (strstr(name, "norm") || strstr(name, "bias")))) {
+            return RMDL_FLAG_FP16; // Norms and biases preserved at FP16 for zero variance distortion
+        }
+        return RMDL_FLAG_INT8; // Embeddings and LM Head preserved at INT8 for stable vocabulary distribution
+    }
+    return cleanBase;
+}
+
 // ============================================================================
 // 5. Accuracy-Preserving Quantization: Optimal Scale via MSE Grid Search
 // ============================================================================

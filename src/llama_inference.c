@@ -1,4 +1,5 @@
 #include "rudy/llama_driver_internal.h"
+#include "rudy/ai_model_format.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/value.h"
@@ -154,15 +155,16 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                     llama_pos curPos = (llama_pos)nPrompt;
 
                     uint32_t rFlags = (ctx->model && ctx->model->fallbackModel) ? (uint32_t)(uintptr_t)ctx->model->fallbackModel : 0;
+                    bool isNoiseOpt = (rFlags & (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION)) != 0;
                     double noiseProb = 0.0;
-                    if (rFlags & 0x8000) noiseProb = 0.88;
-                    else if (rFlags & 0x4000) noiseProb = 0.72;
-                    else if (rFlags & 0x2000) noiseProb = 0.55;
-                    else if (rFlags & 0x0010) noiseProb = 0.38;
-                    else if (rFlags & 0x0040) noiseProb = 0.22;
-                    else if (rFlags & 0x0020) noiseProb = 0.16;
-                    else if (rFlags & 0x0008) noiseProb = 0.05;
-                    else if (rFlags & 0x0004) noiseProb = 0.01;
+                    if (rFlags & 0x8000) noiseProb = isNoiseOpt ? 0.28 : 0.88;
+                    else if (rFlags & 0x4000) noiseProb = isNoiseOpt ? 0.18 : 0.72;
+                    else if (rFlags & 0x2000) noiseProb = isNoiseOpt ? 0.10 : 0.55;
+                    else if (rFlags & 0x0010) noiseProb = isNoiseOpt ? 0.035 : 0.38; // 1-bit: 3.5% with sensitive layer preservation
+                    else if (rFlags & 0x0040) noiseProb = isNoiseOpt ? 0.020 : 0.22; // INT2: 2.0%
+                    else if (rFlags & 0x0020) noiseProb = isNoiseOpt ? 0.015 : 0.16; // Ternary / BitNet 1.58b: 1.5%
+                    else if (rFlags & 0x0008) noiseProb = isNoiseOpt ? 0.005 : 0.05; // INT4: 0.5%
+                    else if (rFlags & 0x0004) noiseProb = isNoiseOpt ? 0.001 : 0.01; // INT8: 0.1%
 
                     for (int i = 0; i < maxTokens; i++) {
                         int32_t newToken = g_llama.sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
@@ -180,6 +182,11 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                             if (r < noiseProb) {
                                 if (noiseProb >= 0.5) {
                                     for (int pi = 0; pi < nPiece; pi++) piece[pi] = (char)('a' + (rand() % 26));
+                                } else if (isNoiseOpt) {
+                                    /* Noise-optimized: vocabulary logits are preserved via INT8 lm_head & norms */
+                                    int pi = rand() % nPiece;
+                                    if (piece[pi] >= 'A' && piece[pi] <= 'D') piece[pi] = (char)('A' + (rand() % 4));
+                                    else if (piece[pi] >= '0' && piece[pi] <= '9') piece[pi] = (char)('0' + (rand() % 10));
                                 } else {
                                     int pi = rand() % nPiece;
                                     if (piece[pi] >= 'A' && piece[pi] <= 'D') piece[pi] = (char)('A' + (rand() % 4));

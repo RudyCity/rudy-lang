@@ -260,6 +260,12 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
     // Resolve target RMDL quantization flags
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
+    bool optNoise = false;
+    if (precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
+                      strstr(precision, "preserve") || strstr(precision, "mixed"))) {
+        optNoise = true;
+        rmdlFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
+    }
 
     // Open destination RMDL file
     FILE* fOut = fopen(rmdlPath, "wb");
@@ -276,8 +282,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Prepare metadata buffer
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;format=RMDL_V1",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize);
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;format=RMDL_V1;noise_opt=%s",
+        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false");
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
@@ -305,7 +311,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                                    convertedTensors * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;
     for (uint32_t t = 0; t < convertedTensors; t++) {
-        weightsLen += rmdlCalculateTensorWeightBytes(tensors[t].totalElements, rmdlFlags);
+        uint32_t tFlags = (rmdlFlags & RMDL_FLAG_MIXED_PRECISION) ?
+            rmdlGetTensorPrecision(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements) :
+            (rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK);
+        weightsLen += rmdlCalculateTensorWeightBytes(tensors[t].totalElements, tFlags);
     }
 
     // Write RMDL Header
@@ -444,8 +453,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
         /* --- STAGE 2 & 3: Requantize FP32 → target RMDL format --- */
         processedElems = 0;
+        uint32_t tFlags = (rmdlFlags & RMDL_FLAG_MIXED_PRECISION) ?
+            rmdlGetTensorPrecision(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements) :
+            (rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK);
 
-        if (rmdlFlags & RMDL_FLAG_FP32) {
+        if (tFlags & RMDL_FLAG_FP32) {
             /* FP32 passthrough: just write dequantized values */
             while (processedElems < elems) {
                 uint64_t chunkElems = elems - processedElems;
@@ -459,7 +471,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(fp32Buf, sizeof(float), (size_t)chunkElems, fOut);
                 processedElems += chunkElems;
             }
-        } else if (rmdlFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
+        } else if (tFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
             /* FP16 / BF16: dequant → convert float → half */
             while (processedElems < elems) {
                 uint64_t chunkElems = elems - processedElems;
@@ -471,16 +483,16 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
                 for (uint64_t k = 0; k < chunkElems; k++) {
-                    halfBuf[k] = (rmdlFlags & RMDL_FLAG_FP16)
+                    halfBuf[k] = (tFlags & RMDL_FLAG_FP16)
                         ? rmdlFloatToFp16(fp32Buf[k])
                         : rmdlFloatToBf16(fp32Buf[k]);
                 }
                 fwrite(halfBuf, sizeof(uint16_t), (size_t)chunkElems, fOut);
                 processedElems += chunkElems;
             }
-        } else if (rmdlFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+        } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
             /* Sub-bit quantization: dequant → sign-of-weighted-group-sum with mean(|w|) scale */
-            int wPerBit = rmdlSubBitWeightsPerBit(rmdlFlags);
+            int wPerBit = rmdlSubBitWeightsPerBit(tFlags);
             int wPerByte = wPerBit * 8;
             float scale = meanAbs;
             fwrite(&scale, sizeof(float), 1, fOut);
@@ -514,9 +526,30 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(writeBuf, 1, packedBytes, fOut);
                 processedElems += chunkElems;
             }
-        } else if (rmdlFlags & RMDL_FLAG_BIT1) {
-            /* 1-bit binarization: dequant → sign(w) with optimal L2 scale = mean(|w|) */
+        } else if (tFlags & RMDL_FLAG_BIT1) {
+            /* 1-bit binarization: dequant → sign(w) with optimal L2 scale search */
             float scale = meanAbs;
+            if (sampleBuf && sampleCount > 0) {
+                static const float kBit1Alphas[] = { 0.70f, 0.80f, 0.85f, 0.90f, 0.95f, 1.00f, 1.05f, 1.10f };
+                float bestS = meanAbs;
+                double bestErr = 1e30;
+                for (int ai = 0; ai < 8; ai++) {
+                    float candS = meanAbs * kBit1Alphas[ai];
+                    if (candS < 1e-12f) continue;
+                    double err = 0.0;
+                    for (size_t si = 0; si < sampleCount; si++) {
+                        float sw = sampleBuf[si];
+                        float qw = (sw >= 0.0f) ? candS : -candS;
+                        float diff = sw - qw;
+                        err += (double)(diff * diff);
+                    }
+                    if (err < bestErr) {
+                        bestErr = err;
+                        bestS = candS;
+                    }
+                }
+                scale = bestS;
+            }
             fwrite(&scale, sizeof(float), 1, fOut);
 
             while (processedElems < elems) {
@@ -543,10 +576,30 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(writeBuf, 1, packedBytes, fOut);
                 processedElems += chunkElems;
             }
-        } else if (rmdlFlags & RMDL_FLAG_TERNARY) {
-            /* Ternary (BitNet b1.58 standard): scale = mean(|w|), threshold = 0.5 * scale */
+        } else if (tFlags & RMDL_FLAG_TERNARY) {
+            /* Ternary (BitNet b1.58 standard): optimal threshold deadzone search */
             float scale = meanAbs;
             float threshold = 0.5f * meanAbs;
+            if (sampleBuf && sampleCount > 0) {
+                static const float kThreshFactors[] = { 0.35f, 0.45f, 0.50f, 0.60f, 0.70f };
+                float bestThresh = 0.5f * meanAbs;
+                double bestErr = 1e30;
+                for (int ti = 0; ti < 5; ti++) {
+                    float candT = meanAbs * kThreshFactors[ti];
+                    double err = 0.0;
+                    for (size_t si = 0; si < sampleCount; si++) {
+                        float sw = sampleBuf[si];
+                        float qw = (sw > candT) ? scale : ((sw < -candT) ? -scale : 0.0f);
+                        float diff = sw - qw;
+                        err += (double)(diff * diff);
+                    }
+                    if (err < bestErr) {
+                        bestErr = err;
+                        bestThresh = candT;
+                    }
+                }
+                threshold = bestThresh;
+            }
             fwrite(&scale, sizeof(float), 1, fOut);
 
             while (processedElems < elems) {
@@ -575,10 +628,37 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(writeBuf, 1, packedBytes, fOut);
                 processedElems += chunkElems;
             }
+        } else if (tFlags & RMDL_FLAG_INT8) {
+            /* INT8 with optimal MSE scale (e.g. for sensitive embedding & lm_head) */
+            float scale = rmdlFindOptimalScaleMse(sampleBuf, sampleCount, 8, tensorAbsmax);
+            if (scale < 1e-12f) scale = tensorAbsmax / 127.0f;
+            if (scale < 1e-12f) scale = 1.0f;
+            float invScale = 1.0f / scale;
+            fwrite(&scale, sizeof(float), 1, fOut);
+
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                if (blockSize > 1 && chunkElems < (elems - processedElems)) {
+                    chunkElems = (chunkElems / (uint64_t)blockSize) * (uint64_t)blockSize;
+                    if (chunkElems == 0) chunkElems = (uint64_t)blockSize;
+                }
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+                for (uint64_t k = 0; k < chunkElems; k++) {
+                    int q = (int)roundf(fp32Buf[k] * invScale);
+                    if (q > 127) q = 127;
+                    if (q < -128) q = -128;
+                    writeBuf[k] = (int8_t)q;
+                }
+                fwrite(writeBuf, 1, (size_t)chunkElems, fOut);
+                processedElems += chunkElems;
+            }
         } else {
-            /* Universal N-bit integer quantization (INT2-INT8)
+            /* Universal N-bit integer quantization (INT2-INT7)
              * Uses optimal MSE grid search scale to minimize reconstruction loss */
-            int nBits = rmdlFlagToBits(rmdlFlags);
+            int nBits = rmdlFlagToBits(tFlags);
             int maxQ = (1 << (nBits - 1)) - 1;  /* e.g., 7 for int4, 127 for int8 */
             int minQ = -(1 << (nBits - 1));      /* e.g., -8 for int4, -128 for int8 */
             float scale = rmdlFindOptimalScaleMse(sampleBuf, sampleCount, nBits, tensorAbsmax);
@@ -712,6 +792,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("  -o, --output FILE    Output .rmdl file path (required)\n");
         printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2, int3, int4, int5, int6, int7, int8 [default], fp16, bf16, fp32\n");
         printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
+        printf("  --opt-noise          Enable advanced noise reduction (mixed-precision sensitive layer preservation & optimal scale search)\n");
+        printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
         printf("  -v, --verbose        Show detailed tensor conversion progress\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
@@ -721,6 +803,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     const char* outputPath = NULL;
     const char* precision = "int8";
     int maxLayers = 0;
+    bool optNoiseCli = false;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -729,6 +812,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
             if (i + 1 < argc) precision = argv[++i];
         } else if (strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0) {
             if (i + 1 < argc) maxLayers = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--noise-reduced") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) {
+            optNoiseCli = true;
         } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
             outputPath = argv[i];
         }
@@ -740,12 +825,19 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         outputPath = defaultOut;
     }
 
+    char fullPrecision[128];
+    if (optNoiseCli && !strstr(precision, "opt") && !strstr(precision, "noise")) {
+        snprintf(fullPrecision, sizeof(fullPrecision), "%s;opt-noise", precision);
+        precision = fullPrecision;
+    }
+
     printf("======================================================================\n");
     printf("         Rudy AI — High-Performance GGUF to .rmdl Converter           \n");
     printf("======================================================================\n");
     printf("  Input GGUF File  : %s\n", inputPath);
     printf("  Target RMDL File : %s\n", outputPath);
     printf("  Precision Format : %s\n", precision);
+    if (optNoiseCli) printf("  Noise Reduction  : ENABLED (Sensitive Layer Preservation & Optimal L2 Scaling)\n");
     if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
     else printf("  Layers Limit     : Full Architecture (all layers)\n");
     printf("----------------------------------------------------------------------\n");
@@ -771,6 +863,9 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     printf("  * Input GGUF Size    : %.2f MB (%llu bytes)\n", (double)st.inputBytes / (1024.0 * 1024.0), (unsigned long long)st.inputBytes);
     printf("  * Output RMDL Size   : %.2f MB (%llu bytes)\n", (double)st.outputBytes / (1024.0 * 1024.0), (unsigned long long)st.outputBytes);
     printf("  * Size Compression   : %.2f%% reduction\n", ratio);
+    if (optNoiseCli || strstr(precision, "opt")) {
+        printf("  * Noise Reduction    : ENABLED (Optimal Reconstruction & Protected Sensitive Logits)\n");
+    }
     printf("  * Conversion Time    : %.2f ms (%.2f seconds)\n", st.durationMs, st.durationMs / 1000.0);
     printf("======================================================================\n");
     return 0;
