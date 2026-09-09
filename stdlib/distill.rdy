@@ -505,60 +505,83 @@ def build_distill_dataset_from_pairs(pairs, tok):
 def generate_autonomous_curriculum(teacher, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer", max_tokens=1024):
     """
     Smart Distill: AI Teacher secara mandiri merancang kurikulum pertanyaannya sendiri (Self-Instruct).
-    Tidak menggunakan daftar pertanyaan hardcoded.
+    Mendukung pembuatan skala besar (10 hingga 1.000 pertanyaan) via batch berulang.
     """
     print("\n[smart-distill] AI Teacher sedang merancang " + str(count) + " kurikulum pertanyaan mandiri...")
-    prompt = (
-        "Sebagai AI Teacher, buatlah daftar " + str(count) + " pertanyaan berkualitas tinggi, edukatif, dan mendalam dalam Bahasa Indonesia "
-        "seputar topik: " + domain + ". "
-        "Tuliskan langsung " + str(count) + " pertanyaan bernomor 1 sampai " + str(count) + ":"
-    )
-    raw = teacher.generate(prompt, max_tokens)
-
-    # Ambil konten setelah pemikiran </think> selesai
-    if "</think>" in raw:
-        content = raw.split("</think>")[-1].strip()
-    else:
-        content = raw.strip()
-
     questions = []
-    lines = content.split("\n")
+    seen = {}
     digits = "0123456789"
-    for line in lines:
-        line_s = line.strip()
-        if len(line_s) == 0:
-            continue
-        is_numbered = False
-        dot_idx = -1
-        for sep in [".", ")", ":"]:
-            idx = line_s.find(sep)
-            if idx > 0 and idx <= 4:
-                prefix = line_s[:idx].strip()
-                all_digit = True
-                for c in prefix:
-                    if c not in digits:
-                        all_digit = False
-                if all_digit and len(prefix) > 0:
-                    is_numbered = True
-                    dot_idx = idx
-                    break
-        if is_numbered and dot_idx > 0:
-            q_text = line_s[dot_idx + 1:].strip()
-            q_text = q_text.replace("**", "").replace('"', '').strip()
-            if len(q_text) >= 15:
-                questions.append(q_text)
-                print("  [" + str(len(questions)) + "] " + q_text)
-                if len(questions) >= count:
-                    break
+    subtopics = [
+        "konsep fundamental dan prinsip dasar",
+        "implementasi praktis, coding, dan algoritma",
+        "studi kasus mendalam, logika, dan analisis",
+        "arsitektur sistem, optimasi, dan efisiensi",
+        "etika, tantangan nyata, dan visi masa depan"
+    ]
+    round_idx = 0
+    batch_size = 10 if count >= 10 else count
 
-    if len(questions) == 0:
+    while len(questions) < count:
+        needed = min(batch_size, count - len(questions))
+        sub = subtopics[round_idx % len(subtopics)]
+        round_idx = round_idx + 1
+
+        prompt = (
+            "Sebagai AI Teacher, buatlah daftar " + str(needed) + " pertanyaan berkualitas tinggi, edukatif, dan mendalam dalam Bahasa Indonesia "
+            "seputar topik: " + domain + " (khusus fokus: " + sub + "). "
+            "Tuliskan langsung " + str(needed) + " pertanyaan bernomor 1 sampai " + str(needed) + ":"
+        )
+        raw = teacher.generate(prompt, max_tokens)
+
+        # Ambil konten setelah pemikiran </think> selesai
+        if "</think>" in raw:
+            content = raw.split("</think>")[-1].strip()
+        else:
+            content = raw.strip()
+
+        lines = content.split("\n")
+        new_found = 0
         for line in lines:
             line_s = line.strip()
-            if "?" in line_s and len(line_s) >= 15:
-                questions.append(line_s)
-                print("  [" + str(len(questions)) + "] " + line_s)
-                if len(questions) >= count:
-                    break
+            if len(line_s) == 0:
+                continue
+            is_numbered = False
+            dot_idx = -1
+            for sep in [".", ")", ":"]:
+                idx = line_s.find(sep)
+                if idx > 0 and idx <= 4:
+                    prefix = line_s[:idx].strip()
+                    all_digit = True
+                    for c in prefix:
+                        if c not in digits:
+                            all_digit = False
+                    if all_digit and len(prefix) > 0:
+                        is_numbered = True
+                        dot_idx = idx
+                        break
+            if is_numbered and dot_idx > 0:
+                q_text = line_s[dot_idx + 1:].strip()
+                q_text = q_text.replace("**", "").replace('"', '').strip()
+                if len(q_text) >= 15 and q_text not in seen:
+                    seen[q_text] = True
+                    questions.append(q_text)
+                    new_found = new_found + 1
+                    print("  [" + str(len(questions)) + "/" + str(count) + "] " + q_text)
+                    if len(questions) >= count:
+                        break
+
+        if new_found == 0:
+            for line in lines:
+                line_s = line.strip()
+                if "?" in line_s and len(line_s) >= 15 and line_s not in seen:
+                    seen[line_s] = True
+                    questions.append(line_s)
+                    print("  [" + str(len(questions)) + "/" + str(count) + "] " + line_s)
+                    if len(questions) >= count:
+                        break
+
+        if round_idx >= 150:
+            break
 
     print("[smart-distill] Sukses menghasilkan " + str(len(questions)) + " pertanyaan otomatis dari AI Teacher!\n")
     return questions
@@ -809,5 +832,61 @@ class DistillationEngine:
         except Exception as e:
             print("[distill] Export: " + str(e))
             return {}
+
+    def run_auto(self, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer",
+                 max_steps=500, checkpoint_dir="build/checkpoints",
+                 export_path="build/student_distilled.rmdl", precision="fp32"):
+        """
+        Turnkey Autonomous Distillation Pipeline (1 Panggilan Mandiri):
+        Pengguna hanya menentukan 'count' (jumlah pertanyaan):
+        1. AI Teacher merancang 'count' kurikulum pertanyaan secara mandiri (Self-Instruct).
+        2. AI Teacher menjawab setiap pertanyaan (lengkap dengan CoT <think>...</think>).
+        3. Tokenizer dan dataset dibangun secara otomatis.
+        4. Inisialisasi Student Model (Next-Gen Hybrid).
+        5. Pelatihan Student hingga konvergen (max_steps).
+        6. Ekspor biner .rmdl otomatis (FP32/INT8/Ternary).
+        """
+        print("\n==================================================================")
+        print("  MEMULAI PIPELINE DISTILASI OTONOM MANDIRI (TURNKEY RUN_AUTO)  ")
+        print("  Jumlah Pertanyaan : " + str(count) + " (Dibuat & Dijawab oleh AI Teacher)")
+        print("  Domain Topik      : " + domain)
+        print("  Student Model     : Next-Gen (" + str(self.arch).upper() + ")")
+        print("==================================================================\n")
+
+        # 1 & 2: Dataset Otonom
+        dataset = self.build_smart_dataset(count=count, domain=domain)
+
+        # 3 & 4: Inisialisasi Student
+        self.init_student()
+
+        # 5: Training
+        result = self.fit(dataset, max_steps=max_steps, checkpoint_dir=checkpoint_dir)
+
+        # 6: Ekspor RMDL
+        if export_path is not None and len(export_path) > 0:
+            self.export_student(export_path, precision)
+
+        # 7: Evaluasi ringkas
+        print("\n[EVALUASI SAMPEL OTONOM]")
+        for d in dataset[:2]:
+            self.compare(d["prompt"], max_toks=80)
+
+        return result
+
+
+def auto_distill(teacher, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer",
+                 arch="nextgen", max_steps=500, student_dim=128, max_len=256, lr=0.003,
+                 gpu_layers=99, checkpoint_dir="build/checkpoints", export_path="build/student_distilled.rmdl"):
+    """
+    Fungsi all-in-one distilasi otonom.
+    Pengguna cukup menentukan path teacher dan jumlah pertanyaan (count).
+    Contoh:
+      import distill
+      distill.auto_distill('models/Bonsai-27B.gguf', count=50)
+    """
+    engine = DistillationEngine(teacher=teacher, student_dim=student_dim, max_len=max_len,
+                                lr=lr, gpu_layers=gpu_layers, arch=arch)
+    return engine.run_auto(count=count, domain=domain, max_steps=max_steps,
+                           checkpoint_dir=checkpoint_dir, export_path=export_path)
 
 
