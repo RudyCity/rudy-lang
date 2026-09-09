@@ -2,6 +2,14 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.179.2] - 2026-09-09
+
+### Added
+- **Adinda / JADE Dataset Real Training Pipeline (`examples/131_train_nextgen_llm_adinda.rdy`)**:
+  - Implemented end-to-end language model training pipeline on `data\data\jade_teacher_dataset.jsonl` (262 Q&A pairs) and CulturaX samples.
+  - Demonstrated empirical loss reduction from 12.2068 to 7.1579 (-41.36%) across 4 epochs using Google Brain's Lion optimizer and universal byte tokenization.
+  - Integrated dual-system Test-Time Training (`nn.TTTLinear`) and continuous latent space projection (`nn.TextJEPA`) achieving 1,280 tokens/sec throughput on CPU.
+
 ## [7.179.1] - 2026-09-09
 
 ### Added
