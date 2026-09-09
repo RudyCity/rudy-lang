@@ -562,7 +562,12 @@ def generate_autonomous_curriculum(teacher, count=10, domain="kecerdasan buatan,
             if is_numbered and dot_idx > 0:
                 q_text = line_s[dot_idx + 1:].strip()
                 q_text = q_text.replace("**", "").replace('"', '').strip()
-                if len(q_text) >= 15 and q_text not in seen:
+                is_meta = False
+                for meta_w in ["Analyze", "Deconstruct", "Brainstorm", "Thinking", "Requirement", "Input:", "Output:"]:
+                    if meta_w in q_text:
+                        is_meta = True
+                        break
+                if not is_meta and len(q_text) >= 15 and q_text not in seen:
                     seen[q_text] = True
                     questions.append(q_text)
                     new_found = new_found + 1

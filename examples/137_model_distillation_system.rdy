@@ -44,15 +44,15 @@ engine = distill.DistillationEngine(
 # ==============================================================================
 # FASE 1: SMART DISTILL - AI Teacher Merancang Kurikulum Mandiri (Self-Instruct)
 # ==============================================================================
-NUM_AUTONOMOUS_QUESTIONS = 5
+NUM_AUTONOMOUS_QUESTIONS = 3
 CURRICULUM_DOMAIN = "kecerdasan buatan, algoritma, arsitektur sistem, dan pemrograman modern"
 
 print("[FASE 1] Smart Distill: AI Teacher merancang kurikulum dan menjawab pertanyaan sendiri...")
 dataset = engine.build_smart_dataset(
     count=NUM_AUTONOMOUS_QUESTIONS,
     domain=CURRICULUM_DOMAIN,
-    max_teacher_tokens=1200,
-    max_think_words=50
+    max_teacher_tokens=350,
+    max_think_words=40
 )
 print("[FASE 1] SELESAI. Dataset mandiri: " + str(len(dataset)) + " sampel\n")
 
