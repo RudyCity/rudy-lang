@@ -157,6 +157,12 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
 - **Verifiable Scientific Rigor**:
   - Every reported benchmark score must be reproducible using real inputs, real neural forward passes, real token generation, and real assertion grading.
   - Clearly distinguish between hardware-accelerated GPU inference (`import llama` / CUDA), native CPU tensor compute (`torch.load_model`), and lightweight metadata inspection (`torch.model_info`).
+- **RMDL End-to-End Generative Text Requirement (Wajib Menghasilkan Teks Nyata, BUKAN Sekadar Proyeksi Bobot)**:
+  - Whenever `.rmdl` (Rudy Model Binary) models are benchmarked, evaluated, or demonstrated as Language Models, they **MUST** execute complete, end-to-end autoregressive text generation (decoding tokens into continuous, human-readable natural language sentences or paragraphs).
+  - **Strict Ban on Weight/Hidden Projection-Only Benchmarks**: Never reduce an LLM evaluation to isolated hidden-layer tensor passes, single-layer matrix multiplications, or raw weight projections (`h = model(x)`).
+  - Comparing a full multi-token text generation engine (e.g. GGUF generating 32-128 tokens) against a single-step feed-forward tensor projection in `.rmdl` (outputting "Vektor Hidden" in fractions of a millisecond) is **STRICTLY PROHIBITED** and considered a severe violation of the Anti-Fake Benchmark Standard. Both engines in any comparative LLM benchmark must execute full end-to-end text generation under identical task requirements.
+- **Example-Only & Documentation Exemption from Core C Build**:
+  - When creating or modifying only `.rdy` example scripts, benchmark scripts in `examples/`, or markdown documentation (`.md`), contributors and AI agents **MUST NOT** trigger the C build (`cmake --build`) or bump version numbers in `include/rudy/common.h`. The full 6-step build/bump workflow is strictly reserved for modifications to core C source code in `src/` and headers in `include/`.
 
 ---
 
@@ -265,6 +271,8 @@ git add -A ; git commit -m "feat(compiler): add list comprehension support v1.1.
 
 Before completing any task, verify:
 - [ ] **Wajib Jujur Apa Adanya (Zero Fake/Mock Benchmarks)**: Never forge, mock, simulate, or hardcode benchmark results, accuracy scores, or latency metrics with synthetic string bypasses.
+- [ ] **RMDL End-to-End Generative Text Verified**: All `.rmdl` language model benchmarks execute complete autoregressive text decoding into real human-readable sentences, not merely isolated weight or hidden-tensor projections.
+- [ ] **No Unnecessary Core C Rebuild**: Did not run `cmake --build` or bump `RUDY_VERSION` when changes are strictly limited to `.rdy` example scripts, benchmarks, or documentation.
 - [ ] **Technical Transparency**: If an engine, model, or runtime hits limitations (e.g. OOM on 4B models in CPU RAM), state it explicitly and honestly upfront.
 - [ ] No unhandled compiler warnings (`/W4` on MSVC, `-Wall -Wextra -pedantic` on GCC/Clang).
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
