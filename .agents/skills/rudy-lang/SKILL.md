@@ -108,6 +108,26 @@ config = {**user_map, "role": "superadmin"} # PEP 448 dict unpacking
 def stream_events():
     yield "start"
     yield from ["event1", "event2"]      # Generator delegation
+
+# 7. Multiline & Line Continuation Rules
+# Implicit continuation dalam kurung (...) untuk ekspresi & method chain:
+total = (base_price
+         + 5000
+         - 1000)
+
+clean_text = (name.strip()
+                  .upper())
+
+# Multiline string/f-string (triple quotes):
+template = f"""
+User: {name}
+ID  : {user_id}
+"""
+
+# Adjacent string literal concatenation dalam kurung (v7.181.0+):
+query = ("SELECT id, name "
+         "FROM users "
+         "WHERE active = 1")
 ```
 
 ---

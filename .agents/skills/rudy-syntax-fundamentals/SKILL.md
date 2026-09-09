@@ -24,12 +24,63 @@ see `rudy-tooling`.
   comments verbatim (v7.7.0+).
 - **Encoding:** source is read as raw bytes; strings are UTF-8 by
   convention but the lexer operates byte-wise.
+- **Multiline & Line Continuation Rules:**
+  - **Implicit line continuation (enclosing delimiters):** Any expression,
+    condition, or statement wrapped in parentheses `(...)`, square brackets
+    `[...]`, or curly braces `{...}` can span multiple lines freely. The lexer
+    tracks delimiter depth (`lexer.parenDepth > 0`) and suppresses `NEWLINE`,
+    `INDENT`, and `DEDENT` tokens until all delimiters close.
+  - **Explicit line continuation (`\`):** Outside delimiters, a trailing
+    backslash `\` directly preceding a newline continues the statement on the
+    subsequent line without ending the statement.
+  - **Multiline string literals:** Triple quotes (`"""..."""` or `'''...'''`)
+    span multiple lines verbatim. Supports multiline f-strings (`f"""...{expr}..."""`).
+  - **Adjacent string literal concatenation (v7.181.0+):** Multiple adjacent
+    string literals enclosed in parentheses `("first " "second")` are merged into
+    a single interned string constant at compile time.
+  - **No block comments:** Rudy does not have `/* ... */` syntax. Use `#` on
+    each line or standalone triple-quoted string statements as docstrings.
+  - **Single-expression lambdas:** `lambda x: expr` only accepts a single
+    expression. Use `def` functions for multi-statement / multiline bodies.
 
 ```rudy
 # canonical file header (optional but conventional)
 # ==========================================
 # <filename>.rdy - one-line description
 # ==========================================
+
+# 1. Implicit multiline continuation inside parentheses (...)
+total = (base_price
+         + tax_amount
+         - discount_voucher)
+
+if (user.is_authenticated
+    and user.has_permission("editor")
+    and not system.is_read_only):
+    save_draft()
+
+# 2. Multiline method chaining inside parentheses
+result = (data.filter(lambda x: x > 0)
+              .map(lambda x: x * 2)
+              .to_list())
+
+# 3. Explicit line continuation with backslash \
+summary = 100 \
+          + 200 \
+          + 300
+
+# 4. Multiline triple-quoted strings and f-strings
+query = f"""
+SELECT id, username, email
+FROM users
+WHERE status = 'active'
+AND role = '{target_role}'
+"""
+
+# 5. Adjacent string literal concatenation inside parentheses (v7.181.0+)
+banner = ("========================================\n"
+          "   RUDY DISTRIBUTED AI KNOWLEDGE ENGINE  \n"
+          "========================================")
 ```
 
 ## 2. Types and literals
@@ -40,7 +91,7 @@ Rudy is dynamically typed. A `Value` is a tagged union over:
 |-------------|--------------------------------------------------|--------------------------------------|
 | `int`       | `0`, `-42`, `1_000_000`, `0o755`, `0b1010`, `0xFF` | `0o` octal, `0b` binary, `0x` hex; `_` as digit separator |
 | `float`     | `3.14`, `1e-9`, `-0.0`                           | C `double` precision                 |
-| `str`       | `"hi"`, `'hi'`, `r"raw"`, `f"{x}"`               | immutable, interned                  |
+| `str`       | `"hi"`, `'hi'`, `"""multi"""`, `r"raw"`, `f"{x}"`, `f"""multi {x}"""` | immutable, interned, supports triple quotes and adjacent concat |
 | `bool`      | `True`, `False`                                  | subclasses of `int` (`True == 1`)    |
 | `None`      | `None`                                           | singleton, falsy                     |
 | `list`      | `[1, 2, 3]`                                      | dynamic array, homogeneous storage   |
