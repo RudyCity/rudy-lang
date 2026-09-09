@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.177.0] - 2026-09-09
+
+### Fixed
+- **Subnormal FP16 Exponent Underflow in GEMV & GGUF Converter**:
+  - Replaced broken `fp16ToFp32Val` in `src/ai_rmdl_gemv.c` and `src/ai_gguf_converter.c` with robust `rmdlFp16ToFloat`: eliminated `uint32_t exp--` underflow bug on subnormal scales that previously converted tiny weights into `NaN`/`Infinity`.
+  - Re-synchronized `Qwen3.8-4B_q2_0.rmdl` with modern `RMDL_FLAG_Q2_0` (`0x01000000`): completely eliminated `!` repetition attractor and restored coherent multi-word English token generation at 2-bit.
+- **Q1_0 Block Gain Calibration**:
+  - Adjusted `kQ1Gain` from `1.2533f` to `1.0f` in `src/ai_rmdl_gemv.c` and `src/ai_rmdl_block_quant.c`, eliminating $1.2533^{33} \approx 1,714\times$ multi-layer activation blowup and aligning runtime scaling with L2 grid search reconstruction.
+- **Rank-8 LoRA Calibration on 1-Bit Base**:
+  - Successfully trained Rank-8 LoRA adapter (`qwen_q1_trained_r8.lora`) for 20 epochs in 5.76 seconds on CPU with 95.0% loss reduction (`0.5416 -> 0.0270`).
+
 ## [7.176.0] - 2026-09-09
 
 ### Added

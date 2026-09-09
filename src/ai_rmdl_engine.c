@@ -343,7 +343,6 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             rmdlRMSNorm(ctx->h_buf, NULL, ctx->norm_buf, dim, ctx->norm_eps);
         }
 
-
         bool isAttn = (lw->q_proj != NULL);
 
         if (isAttn) {
@@ -620,6 +619,10 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
         }
 
+        if (getenv("RUDY_DEBUG_INFERENCE") && (isnan(ctx->h_buf[0]) || isinf(ctx->h_buf[0]))) {
+            fprintf(stderr, "[NaN DETECTED] at layer %d! pos=%d\n", l, pos);
+            break;
+        }
     }
 
     /* Final Output RMSNorm */

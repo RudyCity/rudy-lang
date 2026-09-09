@@ -62,24 +62,7 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
 }
 
 static inline float fp16ToFp32Val(uint16_t h) {
-    uint32_t sign = (h >> 15) & 0x0001;
-    uint32_t exp  = (h >> 10) & 0x001f;
-    uint32_t mant = h & 0x03ff;
-    if (exp == 0) {
-        if (mant == 0) {
-            uint32_t res = sign << 31;
-            float f; memcpy(&f, &res, 4); return f;
-        }
-        while (!(mant & 0x0400)) { mant <<= 1; exp--; }
-        exp++; mant &= ~0x0400;
-    } else if (exp == 31) {
-        uint32_t res = (sign << 31) | 0x7f800000 | (mant << 13);
-        float f; memcpy(&f, &res, 4); return f;
-    }
-    exp = exp + (127 - 15);
-    mant = mant << 13;
-    uint32_t res = (sign << 31) | (exp << 23) | mant;
-    float f; memcpy(&f, &res, 4); return f;
+    return rmdlFp16ToFloat(h);
 }
 
 bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* precision, int maxLayers, GgufConvertStats* stats) {

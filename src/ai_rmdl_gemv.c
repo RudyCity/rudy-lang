@@ -228,24 +228,7 @@ static void rmdlGemvFloat(const float* x, const double* rawDouble, const float* 
 }
 
 static inline float fp16ToFp32Val(uint16_t h) {
-    uint32_t sign = (h >> 15) & 0x0001;
-    uint32_t exp  = (h >> 10) & 0x001f;
-    uint32_t mant = h & 0x03ff;
-    if (exp == 0) {
-        if (mant == 0) {
-            uint32_t res = sign << 31;
-            float f; memcpy(&f, &res, 4); return f;
-        }
-        while (!(mant & 0x0400)) { mant <<= 1; exp--; }
-        exp++; mant &= ~0x0400;
-    } else if (exp == 31) {
-        uint32_t res = (sign << 31) | 0x7f800000 | (mant << 13);
-        float f; memcpy(&f, &res, 4); return f;
-    }
-    exp = exp + (127 - 15);
-    mant = mant << 13;
-    uint32_t res = (sign << 31) | (exp << 23) | mant;
-    float f; memcpy(&f, &res, 4); return f;
+    return rmdlFp16ToFloat(h);
 }
 
 
@@ -467,7 +450,7 @@ void rmdlGemvQ1_0(const float* x, const void* weightBlocks, float* y, int64_t in
 #endif
         const RmdlBlockQ1_0* row = wBlocks + (int64_t)j * nb;
         float total = 0.0f;
-        static const float kQ1Gain = 1.2533f;
+        static const float kQ1Gain = 1.0f;
         for (int64_t b = 0; b < nb; b++) {
             float d = fp16ToFp32Val(row[b].d);
             const float* px = x + b * 32;

@@ -298,7 +298,7 @@ void quantizeRowQ1_0(const float* x, void* vy, int64_t k) {
 
 void dequantizeRowQ1_0(const RmdlBlockQ1_0* x, float* y, int64_t k) {
     if (!x || !y || k <= 0) return;
-    static const float kQ1Gain = 1.2533f;
+    static const float kQ1Gain = 1.0f;
     int64_t nb = (k + 31) / 32;
     for (int64_t i = 0; i < nb; i++) {
         float d = rmdlFp16ToFloat(x[i].d) * kQ1Gain;
