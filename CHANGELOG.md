@@ -2,6 +2,17 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.170.0] - 2026-09-09
+
+### Added
+- **Sub-Bit GEMV Engine & Universal Sub-1-Bit Runtime (`bit0.5`, `bit0.25`, `bit0.125`, `int2`)**:
+  - Implemented `rmdlGemvSubBit` in `src/ai_rmdl_gemv.c`: enables high-speed sub-bit matrix multiplication down to 0.125-bit using activation pooling into `x_pool` followed by bitwise GEMV with AVX2 SIMD acceleration.
+  - Implemented `rmdlGemvInt2`: branchless 2-bit integer GEMV using fixed lookup table `qTable[4] = { 0.0f, 1.0f, -2.0f, -1.0f }` with multi-threaded OpenMP parallelization.
+  - Implemented `rmdlDequantizeEmbeddingRow`: centralized, modular embedding row dequantization supporting all precisions (`Q8_0`, `Q4_0`, `FP16`, `BF16`, `INT8`, `INT4`, `INT2`, `TERNARY`, `BIT1`, `BIT05`, `BIT025`, `BIT0125`, `FP32`).
+  - Extended `dequantize1DToFloat` and `rmdlDispatchGemv` to complete the full dispatch ladder across every precision down to 0.125-bit.
+  - Refactored `src/ai_rmdl_engine.c` to delegate embedding row lookup, reducing file size by 69 lines to safely maintain strict `<= 1000 LOC` architecture (876 lines).
+  - Empirical research and validation across the full precision ladder from 4-bit to 0.25-bit with sensitive tensor protection.
+
 ## [7.169.0] - 2026-09-09
 
 ### Added

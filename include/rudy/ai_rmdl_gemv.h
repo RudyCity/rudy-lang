@@ -16,5 +16,6 @@ void quantizeRowQ8_0(const float* x, void* y, int64_t k);
 void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim);
 void quantizeRowQ4_0(const float* x, void* y, int64_t k);
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);
+void rmdlDequantizeEmbeddingRow(ObjTensor* emb, int64_t tokenId, float* out, int64_t dim);
 
 #endif /* RUDY_AI_RMDL_GEMV_H */
