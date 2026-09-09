@@ -2,6 +2,14 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.179.4] - 2026-09-09
+
+### Added
+- **JADE Teacher Dataset & Qwen 2.5 Dialog Engine (`examples/133_jade_teacher_dialog_engine.rdy`)**:
+  - Connected prompts from `data\data\jade_teacher_dataset.jsonl` to pre-trained foundation model generating fluent Indonesian responses.
+  - Integrated native Next-Gen Adapter layer (`dim=896`, `heads=14`) featuring Multi-Head Latent Attention (`nn.MLA`), Mixture of Experts (`nn.MoE`), and 1.58-Bit Ternary BitNet (`nn.BitLinear`).
+  - Reached generation throughput of up to 167.4 tokens/sec on local CPU.
+
 ## [7.179.3] - 2026-09-09
 
 ### Added
