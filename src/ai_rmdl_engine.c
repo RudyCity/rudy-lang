@@ -184,8 +184,12 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
                 dequantize1DToFloat(lw->ssm_conv1d, lw->ssm_conv1d_f, 32768);
             }
         }
-        if (lw->ssm_a != NULL) dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
-        if (lw->ssm_dt != NULL) dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
+        if (lw->ssm_a != NULL) {
+            dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
+        }
+        if (lw->ssm_dt != NULL) {
+            dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
+        }
         if (lw->ssm_norm != NULL) dequantize1DToFloat(lw->ssm_norm, lw->ssm_norm_f, 128);
     }
 
@@ -345,9 +349,6 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             rmdlRMSNorm(ctx->h_buf, NULL, ctx->norm_buf, dim, ctx->norm_eps);
         }
 
-        if (getenv("RUDY_DEBUG_INFERENCE") != NULL && l < 2) {
-            fprintf(stderr, "  [L%d start] in_h[0]=%.4f, norm_buf[0]=%.4f\n", l, ctx->h_buf[0], ctx->norm_buf[0]);
-        }
 
         bool isAttn = (lw->q_proj != NULL);
 
@@ -535,9 +536,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     Sh[elem] *= decay;
                 }
 
-                /* Q, K (repeat factor 2: head h uses h / 2) */
-                const float* q_ptr = ctx->ssm_conv_buf + (h / 2) * 128;
-                const float* k_ptr = ctx->ssm_conv_buf + 2048 + (h / 2) * 128;
+                /* Q, K (repeated across 16 heads: head h uses h % 16) */
+                const float* q_ptr = ctx->ssm_conv_buf + (h % 16) * 128;
+                const float* k_ptr = ctx->ssm_conv_buf + 2048 + (h % 16) * 128;
                 const float* v_ptr = ctx->ssm_conv_buf + 4096 + h * 128;
 
                 /* Delta: delta = (v - S * k) * beta */
@@ -602,19 +603,6 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
         }
 
-        if (getenv("RUDY_DEBUG_INFERENCE") != NULL && l < 2) {
-            float hn = 0.0f;
-            for (int64_t d = 0; d < dim; d++) hn += ctx->h_buf[d] * ctx->h_buf[d];
-            fprintf(stderr, "  [L%d end] h_norm=%.3f, h[0]=%.4f\n", l, sqrtf(hn), ctx->h_buf[0]);
-        }
-        if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
-            float hn = 0.0f;
-            for (int64_t d = 0; d < dim; d++) hn += ctx->h_buf[d] * ctx->h_buf[d];
-            float normVal = sqrtf(hn);
-            if (normVal > 100.0f || l < 5 || l == nLayers - 1) {
-                fprintf(stderr, "  [L%d isAttn=%d] h_norm=%.3f\n", l, isAttn, normVal);
-            }
-        }
     }
 
     /* Final Output RMSNorm */
@@ -667,7 +655,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     if (ctx->vocab != NULL && strstr(prompt, "<|im_start|>") == NULL) {
         int32_t imStartId = rmdlVocabLookup(ctx->vocab, "<|im_start|>", 12);
         if (imStartId >= 0) {
-            const char* sys = "You are a helpful, accurate assistant. Answer concisely in the same language as the user's question.";
+            const char* sys = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant.";
             size_t sysLen = strlen(sys);
             size_t pLen = strlen(prompt);
             size_t wrapLen = pLen + sysLen + 128;
@@ -762,9 +750,10 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         int64_t vocabSize = ctx->vocab_size;
         float* logits = ctx->logits_buf;
 
-        /* Apply repetition penalty (1.15) over last 64 generated tokens */
-        int lookback = totalLen < 64 ? totalLen : 64;
-        for (int p = totalLen - lookback; p < totalLen; p++) {
+        /* Apply repetition penalty (1.15) over last 64 generated tokens (exclude prompt tokens) */
+        int startP = promptLen;
+        if (totalLen - 64 > startP) startP = totalLen - 64;
+        for (int p = startP; p < totalLen; p++) {
             int64_t pastId = seq[p];
             if (pastId >= 0 && pastId < vocabSize) {
                 if (logits[pastId] > 0.0f) {
@@ -775,36 +764,27 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             }
         }
 
-        int64_t nextId = 0;
-        if (temp <= 0.01) {
-            float best = -1e30f;
-            for (int64_t i = 0; i < vocabSize; i++) {
-                if (logits[i] > best) {
-                    best = logits[i];
-                    nextId = i;
-                }
-            }
-        } else {
-            /* Top-K sampling (default K=40) */
-            int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
-            int64_t topIdx[128];
-            float topVal[128];
-            for (int r = 0; r < k; r++) { topVal[r] = -1e30f; topIdx[r] = 0; }
+        int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
+        int64_t topIdx[128];
+        float topVal[128];
+        for (int r = 0; r < k; r++) { topVal[r] = -1e30f; topIdx[r] = 0; }
 
-            for (int64_t i = 0; i < vocabSize; i++) {
-                float v = logits[i];
-                if (v > topVal[k - 1]) {
-                    int r = k - 1;
-                    while (r > 0 && v > topVal[r - 1]) {
-                        topVal[r] = topVal[r - 1];
-                        topIdx[r] = topIdx[r - 1];
-                        r--;
-                    }
-                    topVal[r] = v;
-                    topIdx[r] = i;
+        for (int64_t i = 0; i < vocabSize; i++) {
+            float v = logits[i];
+            if (v > topVal[k - 1]) {
+                int r = k - 1;
+                while (r > 0 && v > topVal[r - 1]) {
+                    topVal[r] = topVal[r - 1];
+                    topIdx[r] = topIdx[r - 1];
+                    r--;
                 }
+                topVal[r] = v;
+                topIdx[r] = i;
             }
+        }
 
+        int64_t nextId = topIdx[0];
+        if (temp > 0.01) {
             float maxL = topVal[0];
             float sumExp = 0.0f;
             float probs[128];
@@ -812,10 +792,31 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 probs[r] = expf((topVal[r] - maxL) / (float)temp);
                 sumExp += probs[r];
             }
-            float rnd = ((float)rand() / (float)RAND_MAX) * sumExp;
+
+            /* Normalize to probabilities */
+            float invSum = (sumExp > 0.0f) ? (1.0f / sumExp) : 1.0f;
+            for (int r = 0; r < k; r++) probs[r] *= invSum;
+
+            /* Top-P (nucleus) cutoff */
+            int candCount = k;
+            if (top_p > 0.0 && top_p < 1.0) {
+                float cum_p = 0.0f;
+                for (int r = 0; r < k; r++) {
+                    cum_p += probs[r];
+                    if (cum_p >= (float)top_p) {
+                        candCount = r + 1;
+                        break;
+                    }
+                }
+            }
+
+            float sumCand = 0.0f;
+            for (int r = 0; r < candCount; r++) sumCand += probs[r];
+
+            float rnd = ((float)rand() / (float)RAND_MAX) * sumCand;
             float cum = 0.0f;
             nextId = topIdx[0];
-            for (int r = 0; r < k; r++) {
+            for (int r = 0; r < candCount; r++) {
                 cum += probs[r];
                 if (cum >= rnd) {
                     nextId = topIdx[r];
@@ -827,7 +828,13 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
             const char* piece = (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count)
                                 ? ctx->vocab->id_to_token[nextId] : "";
-            fprintf(stderr, "[STEP %d] nextId=%lld ('%s')\n", generatedCount, (long long)nextId, piece);
+            fprintf(stderr, "[STEP %d] nextId=%lld ('%s')", generatedCount, (long long)nextId, piece);
+            for (int r = 0; r < 3; r++) {
+                int64_t tid = topIdx[r];
+                const char* tp = (ctx->vocab && tid >= 0 && tid < ctx->vocab->count) ? ctx->vocab->id_to_token[tid] : "";
+                fprintf(stderr, " | #%d: %lld ('%s')=%.2f", r, (long long)tid, tp, topVal[r]);
+            }
+            fprintf(stderr, "\n");
         }
 
         bool isEos = (ctx->vocab && nextId == ctx->vocab->eos_id) ||

@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.167.0] - 2026-09-09
+
+### Added
+- **llama.cpp Hybrid Architecture Bit-Exact Parity (`src/ai_rmdl_engine.c`, `src/ai_rmdl_vocab.c`)**:
+  - Fully adopted llama.cpp's exact architectural layout for Qwen 3.5 hybrid models combining Gated Delta Net (GDN / Linear Attention / SSM) with standard Multi-Head Attention (MHA).
+  - Implemented canonical Top-P (nucleus) sampling alongside Top-K sampling with candidate probability normalization and threshold cutoff.
+  - Implemented multi-token special token boundary tokenizer (`matchSpecialToken` in `src/ai_rmdl_vocab.c`) for precise handling of ChatML tags (`<|im_start|>`, `<|im_end|>`, `<think>`, `</think>`).
+
+### Fixed
+- **GDN Head Repeat Indexing Parity with GGML (`src/ai_rmdl_engine.c`)**:
+  - Fixed Q and K head mapping in Gated Delta Net recurrence from interleaved `(h / 2)` to tiled modulo `(h % 16)`, matching GGML's `ggml_repeat` layout when broadcasting 16 Q/K heads to 32 V heads.
+  - Successfully validated factual reasoning, chain-of-thought, and direct answers on Qwen 3.5 4B Q8_0 across arithmetic, world knowledge, and multi-lingual queries.
+
 ## [7.166.0] - 2026-09-09
 
 ### Added

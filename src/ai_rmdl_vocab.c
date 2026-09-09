@@ -252,26 +252,16 @@ int32_t rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len) {
     return -1;
 }
 
-int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens) {
-    if (!text || !outTokens || maxTokens <= 0) return 0;
-    int count = 0;
-
-    if (!vocab) {
-        int textLen = (int)strlen(text);
-        for (int i = 0; i < textLen && count < maxTokens; i++) {
-            outTokens[count++] = (int64_t)(uint8_t)text[i];
-        }
-        return count;
-    }
+static void rmdlVocabEncodeChunk(const RmdlVocab* vocab, const char* text, size_t inLen, int64_t* outTokens, int* pCount, int maxTokens) {
+    if (inLen == 0 || *pCount >= maxTokens) return;
 
     /* Convert ASCII whitespace to GPT-2/Qwen BPE unicode characters:
      * ' '  (0x20) -> 0xC4 0xA0 (Ġ)
      * '\n' (0x0A) -> 0xC4 0x8A (Ċ)
      * '\t' (0x09) -> 0xC4 0x89 (ĉ)
      * '\r' (0x0D) -> 0xC4 0x8D (č) */
-    size_t inLen = strlen(text);
     char* bpeBuf = (char*)malloc(inLen * 2 + 1);
-    if (!bpeBuf) return 0;
+    if (!bpeBuf) return;
 
     size_t bpeLen = 0;
     for (size_t i = 0; i < inLen; i++) {
@@ -295,7 +285,7 @@ int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens
     bpeBuf[bpeLen] = '\0';
 
     int cursor = 0;
-    while (cursor < (int)bpeLen && count < maxTokens) {
+    while (cursor < (int)bpeLen && *pCount < maxTokens) {
         int maxLookahead = 32;
         if (cursor + maxLookahead > (int)bpeLen) maxLookahead = (int)bpeLen - cursor;
         int bestLen = 0;
@@ -311,7 +301,7 @@ int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens
         }
 
         if (bestLen > 0 && bestId >= 0) {
-            outTokens[count++] = (int64_t)bestId;
+            outTokens[(*pCount)++] = (int64_t)bestId;
             cursor += bestLen;
         } else {
             // Check byte token <0xXX>
@@ -320,14 +310,80 @@ int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens
             snprintf(hexBuf, sizeof(hexBuf), "<0x%02X>", b);
             int32_t bId = rmdlVocabLookup(vocab, hexBuf, 6);
             if (bId >= 0) {
-                outTokens[count++] = (int64_t)bId;
+                outTokens[(*pCount)++] = (int64_t)bId;
             } else {
-                outTokens[count++] = (int64_t)b;
+                outTokens[(*pCount)++] = (int64_t)b;
             }
             cursor++;
         }
     }
     free(bpeBuf);
+}
+
+static bool matchSpecialToken(const char* s, size_t remaining, int32_t* outId, int* outLen, const RmdlVocab* vocab) {
+    static const char* kSpecial[] = {
+        "<|im_start|>",
+        "<|im_end|>",
+        "<|endoftext|>",
+        "<think>",
+        "</think>",
+        "<s>",
+        "</s>"
+    };
+    static const int kNumSpecial = sizeof(kSpecial) / sizeof(kSpecial[0]);
+    for (int i = 0; i < kNumSpecial; i++) {
+        size_t sl = strlen(kSpecial[i]);
+        if (remaining >= sl && strncmp(s, kSpecial[i], sl) == 0) {
+            int32_t id = rmdlVocabLookup(vocab, kSpecial[i], (uint32_t)sl);
+            if (id >= 0) {
+                *outId = id;
+                *outLen = (int)sl;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens) {
+    if (!text || !outTokens || maxTokens <= 0) return 0;
+    int count = 0;
+
+    if (!vocab) {
+        int textLen = (int)strlen(text);
+        for (int i = 0; i < textLen && count < maxTokens; i++) {
+            outTokens[count++] = (int64_t)(uint8_t)text[i];
+        }
+        return count;
+    }
+
+    size_t inLen = strlen(text);
+    size_t chunkStart = 0;
+    size_t i = 0;
+
+    while (i < inLen && count < maxTokens) {
+        int32_t spId = -1;
+        int spLen = 0;
+        if (matchSpecialToken(text + i, inLen - i, &spId, &spLen, vocab)) {
+            // Encode any accumulated normal text before special token
+            if (i > chunkStart) {
+                rmdlVocabEncodeChunk(vocab, text + chunkStart, i - chunkStart, outTokens, &count, maxTokens);
+            }
+            if (count < maxTokens) {
+                outTokens[count++] = (int64_t)spId;
+            }
+            i += (size_t)spLen;
+            chunkStart = i;
+        } else {
+            i++;
+        }
+    }
+
+    // Encode remaining normal text
+    if (chunkStart < inLen && count < maxTokens) {
+        rmdlVocabEncodeChunk(vocab, text + chunkStart, inLen - chunkStart, outTokens, &count, maxTokens);
+    }
+
     return count;
 }
 
