@@ -1,4 +1,4 @@
-// src/ai_autoheal_engine.c
+// src/ai/ai_autoheal_engine.c
 // Rudy Dedicated AI Code Check & Autonomous Auto-Healing Training Framework
 #include "rudy/ai_autoheal_engine.h"
 #include "rudy/ai_model_format.h"

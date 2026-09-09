@@ -105,7 +105,7 @@ jobs:
       - name: Lint src/
         run: |
           clang-tidy --version
-          for f in src/*.c; do
+          for f in src/*/*.c; do
             echo "linting $f"
             clang-tidy "$f" -- -Iinclude $(pkg-config --cflags 2>/dev/null || true) || true
           done

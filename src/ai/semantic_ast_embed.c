@@ -1,4 +1,4 @@
-// src/semantic_ast_embed.c
+// src/ai/semantic_ast_embed.c
 // Rudy AI Semantic Codebase AST Embedding & Relationship Mapping Subsystem
 #include "rudy/semantic_ast_embed.h"
 #include "rudy/builtin_internal.h"

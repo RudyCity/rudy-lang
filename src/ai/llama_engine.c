@@ -518,6 +518,8 @@ Value llamaModelInfo(ObjLlamaModel* model) {
 Value llamaModelGenerate(ObjLlamaModel* model, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens, const char* grammar) {
     if (!s_cachedRudyContext || s_cachedRudyContext->model != model || s_cachedRudyContext->isClosed) {
         s_cachedRudyContext = newLlamaContext(model, (int)model->contextLength, 2048, 4, temp, topP, 40, 0.05, 1.1);
+    } else {
+        llamaContextClearKV(s_cachedRudyContext);
     }
     return llamaContextGenerateEx(s_cachedRudyContext, prompt, maxTokens, temp, topP, stopTokens, grammar);
 }

@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## [7.181.1] - 2026-09-09
+
+### Changed
+- **Source tree reorganization (`src/` → 9 domain subdirectories)**: relocated all 187 C sources from flat `src/` into `src/core/` (11: values, objects, GC, tables), `src/frontend/` (13: lexer + Pratt compiler), `src/runtime/` (12: VM, JIT, GPU/SIMD), `src/stdlib/` (40: builtins, methods, ORM), `src/ai/` (41: torch/nn/autograd, GGUF/llama, RMDL), `src/web/` (15: HTTP, React/JSX, gRPC), `src/polyglot/` (31: JS/TS engines, WASM, language bridges), `src/enterprise/` (7: telemetry, queues, edge), `src/tooling/` (17: CLI, REPL, LSP, audit, mobile). Zero code changes — pure `git mv` renames (182 files byte-identical).
+- Updated `CMakeLists.txt` (`RUDY_CORE_SOURCES` grouped per domain), `tools/build_wasm.sh` (`src/*/*.c` glob), and `.github/workflows/ci.yml` clang-tidy loop to the new layout. Headers stay flat in `include/rudy/` so no `#include` changes were needed.
+- Housekeeping: removed 280 stale `rudy_tmp_*.tmp` artifacts from repo root (gitignored, untracked).
+
 ## [7.181.0] - 2026-09-09
 
 ### Added

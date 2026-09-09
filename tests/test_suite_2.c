@@ -669,7 +669,7 @@ void testV724Hardening(void) {
 
 /* v7.4.0: Regression test for `rudy build` (standalone bundler).
  *
- * The bundler is implemented in src/main.c:75-274 and src/repl.c:56.
+ * The bundler is implemented in src/tooling/main.c:75-274 and src/tooling/repl.c:56.
  * It cannot be tested from inside the interpreter directly because it
  * requires argv[0] to find the running binary and append a payload to
  * it. So this test:

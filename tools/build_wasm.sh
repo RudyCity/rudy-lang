@@ -4,7 +4,7 @@ set -e
 echo "=== Building RudyLang WebAssembly (WASM32-WASI) ==="
 
 if command -v emcc >/dev/null 2>&1; then
-    emcc src/*.c \
+    emcc src/*/*.c \
         -I include \
         -s WASM=1 \
         -s EXPORTED_FUNCTIONS="['_rudyEvalWasm', '_interpret', '_main']" \
