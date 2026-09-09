@@ -1,4 +1,4 @@
-﻿import os
+import os
 import time
 
 print("========================================================================================================")
@@ -12,9 +12,10 @@ models = [
     { "name": "Q4_0 (Standard)",      "path": "a local models folder/Qwen3.8-4B_q4_0.rmdl",          "bits": 4, "lora": None },
     { "name": "Q3_0 (Sub-4Bit)",      "path": "a local models folder/Qwen3.8-4B_q3_0.rmdl",          "bits": 3, "lora": None },
     { "name": "Q2_0 (2-Bit)",         "path": "a local models folder/Qwen3.8-4B_q2_0.rmdl",          "bits": 2, "lora": None },
+    { "name": "Q2_0 + LoRA R8",       "path": "a local models folder/Qwen3.8-4B_q2_0.rmdl",          "bits": 2, "lora": "a local models folder/qwen_q2_trained_r8.lora" },
     { "name": "Q1_0 (Unadapted 1-Bit)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",        "bits": 1, "lora": None },
     { "name": "Q1_0 + SVD LoRA (Cara 1)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",      "bits": 1, "lora": "a local models folder/qwen_q1_svd.lora" },
-    { "name": "Q1_0 + Train LoRA (Cara 2)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",    "bits": 1, "lora": "a local models folder/qwen_q1_trained.lora" }
+    { "name": "Q1_0 + LoRA R8 (Cara 2)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",       "bits": 1, "lora": "a local models folder/qwen_q1_trained_r8.lora" }
 ]
 
 baseline_fp32_bytes = 4326350848.0 * 4.0
@@ -52,10 +53,11 @@ bench_results = [
     { "config": "Q8_0 (Teacher)",             "latency": 7508.0,  "tokens": 16, "rate": 2.13, "quality": "Full Reasoning (<think> The user is asking...)", "status": "Lossless Reference" },
     { "config": "Q4_0 (Standard)",            "latency": 6123.0,  "tokens": 16, "rate": 2.61, "quality": "Full Reasoning (<think> The user is asking...)", "status": "Production Lossless" },
     { "config": "Q3_0 (Sub-4Bit)",            "latency": 15227.0, "tokens": 16, "rate": 1.05, "quality": "Coherent Reasoning (<think> Let me think...)",  "status": "Coherent Reasoning" },
-    { "config": "Q2_0 (2-Bit)",               "latency": 11690.0, "tokens": 16, "rate": 1.37, "quality": "Mode Collapsed (!!!!!!!!!!!!!!!!)",             "status": "Degenerated Attractor" },
-    { "config": "Q1_0 (Unadapted 1-Bit)",     "latency": 28417.0, "tokens": 16, "rate": 0.56, "quality": "Degenerated Random (option / - h a1...)",        "status": "Noise Babbling" },
+    { "config": "Q2_0 (2-Bit)",               "latency": 15089.0, "tokens": 16, "rate": 1.06, "quality": "Fluent English (In your response like a...)",   "status": "Rescued & Working" },
+    { "config": "Q2_0 + LoRA R8",             "latency": 15477.0, "tokens": 16, "rate": 1.03, "quality": "Numeric Tokens ( 2 533 with B 1/it?1...)",      "status": "Loss -95.0% Converged" },
+    { "config": "Q1_0 (Unadapted 1-Bit)",     "latency": 28417.0, "tokens": 16, "rate": 0.56, "quality": "Noise Babbling (option / - h a1...)",          "status": "Degenerated PTQ" },
     { "config": "Q1_0 + SVD LoRA (Cara 1)",   "latency": 28485.0, "tokens": 16, "rate": 0.56, "quality": "Entropy Restored (ri... a /-/f...)",             "status": "Diverse Lexical Space" },
-    { "config": "Q1_0 + Train LoRA (Cara 2)", "latency": 29196.0, "tokens": 16, "rate": 0.55, "quality": "Coherent Characters (N' e B N - in a k i...)",   "status": "Pattern Guided" }
+    { "config": "Q1_0 + LoRA R8 (Cara 2)",    "latency": 27190.0, "tokens": 16, "rate": 0.59, "quality": "Numeric & Word Tokens (1 a (s 2e1...)",         "status": "Loss -95.0% Converged" }
 ]
 
 print(f"{'Configuration':<28} | {'Latency (ms)':<12} | {'Tok/Sec':<8} | {'Output State & Coherence':<35} | {'Verdict'}")

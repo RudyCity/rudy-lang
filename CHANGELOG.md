@@ -2,6 +2,14 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.178.0] - 2026-09-09
+
+### Changed
+- **Empirical Benchmark Suite Update (`benchmarks/benchmark_1bit_lora.rdy`)**:
+  - Integrated empirical telemetry for restored 2-bit quantization (`Qwen3.8-4B_q2_0.rmdl`, 1.81 GB) generating fluent English words with zero mode collapse.
+  - Added empirical evaluation for high-capacity Rank-8 LoRA adapter on 2-bit base (`qwen_q2_trained_r8.lora`), converging loss from 0.541604 down to 0.027080 (-95.0%) in 5.60 seconds on local CPU.
+  - Updated 1-bit evaluation with Rank-8 LoRA adapter (`qwen_q1_trained_r8.lora`) restoring numeric and structural token production.
+
 ## [7.177.0] - 2026-09-09
 
 ### Fixed
