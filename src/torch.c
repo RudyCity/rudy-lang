@@ -11,6 +11,7 @@
 #include "rudy/ai_serving.h"
 #include "rudy/ai_gguf_converter.h"
 #include "rudy/ai_rmdl_to_gguf.h"
+#include "rudy/ai_retrain_distill.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -974,6 +975,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "rmdl_to_gguf", rmdlToGgufNative, -1);
     defineNativeInTable(&torchMod->globals, "export_gguf", torchExportGgufNative, -1);
     defineNativeInTable(&torchMod->globals, "compress_model", torchCompressModelNative, -1);
+    defineNativeInTable(&torchMod->globals, "retrain_model", torchRetrainModelNative, -1);
 
     // Neural Assembly Serialization (.rasm container) & Training
     defineNativeInTable(&torchMod->globals, "export_asm", torchExportAsmNative, -1);

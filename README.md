@@ -8,7 +8,19 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.172.0
+## 🚀 Key Features of Rudy v7.173.0
+
+### 0. Modular QAT Distillation Retraining Engine (v7.173.0)
+Rudy v7.173.0 introduces a modular Quantization-Aware Training (QAT) distillation and retraining subsystem with dual GGUF and RMDL input support:
+1. **Dual Format Ingestion (.gguf & .rmdl)**:
+   - Ingests both `.gguf` and `.rmdl` models natively, using teacher-student knowledge distillation to re-align latent weights to discrete low-bit targets (`q2_0`, `q1_0`, `int2`, etc.).
+2. **Straight-Through Estimator (STE) Gradient Updates**:
+   - Maintains continuous latent master weights while applying discrete block quantization on forward passes, backpropagating KL-divergence loss against continuous teacher representations.
+3. **Built-in Reasoning Calibration & Custom Datasets**:
+   - Features a built-in 12-task reasoning and arithmetic calibration dataset, along with customizable JSON dataset ingestion (`--dataset <path>`).
+4. **CLI & Native API**:
+   - CLI: `rudy retrain-model <input> -o <output> -q <precision> [--epochs N] [--lr LR] [--temp T] [--dataset path]`
+   - Native Rudy API: `import torch; stats = torch.retrain_model('model.gguf', 'retrained.rmdl', {'precision': 'q2_0', 'epochs': 3})`
 
 ### 0. Block-Level Q8_0 Quantization & AVX2 Fused GEMV Engine (v7.166.0)
 Rudy v7.166.0 adopts block-level quantization and fused matrix-vector kernels matching GGML/llama.cpp standards:

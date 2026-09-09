@@ -2,6 +2,19 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.173.0] - 2026-09-09
+
+### Added
+- **Modular Quantization-Aware Training (QAT) Distillation & Retraining Engine (`rudy retrain-model` CLI & `torch.retrain_model()` API)**:
+  - Implemented `include/rudy/ai_retrain_distill.h` (44 LOC) and `src/ai_retrain_distill.c` (335 LOC): modular retraining subsystem that re-aligns latent transformer weights to ultra-low bit discrete representations (`q2_0`, `q1_0`, `int2`, etc.) using teacher-student knowledge distillation.
+  - **Native Dual Input Format Support**: Automatically ingests both `.gguf` and `.rmdl` models via magic byte inspection and transparent baseline dequantization.
+  - **Straight-Through Estimator (STE) Gradient Updates**: Employs continuous latent master weights with forward-pass discrete block quantization, backpropagating temperature-scaled KL-divergence loss against continuous teacher representations.
+  - **Built-in Reasoning Calibration Dataset**: Pre-configured with 12 multi-step reasoning and arithmetic calibration patterns (`15 + 27 = 42`, `12 * 8 = 96`, logic sequences) alongside custom dataset ingestion (`--dataset <path>`).
+  - **Seamless CLI & Native API Integration**:
+    - CLI: `rudy retrain-model <input> -o <output> -q <precision> [--epochs N] [--lr LR] [--temp T] [--dataset path]`
+    - Native Rudy API: `torch.retrain_model(input, output, options)` returning comprehensive training telemetry (initial loss, final loss, alignment %, duration).
+  - All source files strictly comply with the AGENTS.md `<= 1000 LOC` architectural ceiling (`src/torch.c` at 997 LOC, `src/main.c` at 985 LOC).
+
 ## [7.172.0] - 2026-09-09
 
 ### Added

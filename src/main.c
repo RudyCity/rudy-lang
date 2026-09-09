@@ -27,6 +27,7 @@
 #include "rudy/ai_serving.h"
 #include "rudy/ai_gguf_converter.h"
 #include "rudy/ai_rmdl_to_gguf.h"
+#include "rudy/ai_retrain_distill.h"
 #include "rudy/semantic_ast_embed.h"
 #include "rudy/e2e_runner.h"
 #include <signal.h>
@@ -845,6 +846,12 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "rmdl-to-gguf") == 0 || strcmp(argv[1], "to-gguf") == 0)) {
         int r = handleRmdlToGgufCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "retrain-model") == 0 || strcmp(argv[1], "retrain") == 0)) {
+        int r = handleRetrainCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }
