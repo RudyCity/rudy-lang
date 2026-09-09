@@ -263,9 +263,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
     bool optNoise = false;
     uint32_t cleanBase = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
-    bool isLowBit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_INT4 | RMDL_FLAG_INT3 |
-                                 RMDL_FLAG_INT2 | RMDL_FLAG_TERNARY | RMDL_FLAG_BIT1 |
-                                 RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) != 0;
+    bool isLowBit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_0 |
+                                 RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0 | RMDL_FLAG_INT4 |
+                                 RMDL_FLAG_INT3 | RMDL_FLAG_INT2 | RMDL_FLAG_TERNARY |
+                                 RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 |
+                                 RMDL_FLAG_BIT0125)) != 0;
     bool forcePure = precision && (strstr(precision, "pure") || strstr(precision, "force_pure") || strstr(precision, "raw"));
     if ((isLowBit && !forcePure) || (precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
                                                   strstr(precision, "preserve") || strstr(precision, "mixed")))) {
@@ -497,38 +499,22 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(halfBuf, sizeof(uint16_t), (size_t)chunkElems, fOut);
                 processedElems += chunkElems;
             }
-        } else if (tFlags & RMDL_FLAG_Q8_0) {
-            /* Block-level Q8_0: 32 int8 weights + 1 FP16 scale = 34 bytes per 32 elements (GGML Q8_0 parity) */
+        } else if (rmdlIsBlockQuantized(tFlags)) {
+            /* Unified Block Quantization: Q8_0, Q4_0, Q2_0, Q1_0, Q05_0, Q025_0 */
+            size_t bBytes = rmdlBlockBytes(tFlags);
+            int bSize = rmdlBlockSize(tFlags);
             while (processedElems < elems) {
                 uint64_t chunkElems = elems - processedElems;
                 if (chunkElems > kChunkElems) chunkElems = kChunkElems;
-                chunkElems = (chunkElems / 32) * 32;
-                if (chunkElems == 0) chunkElems = (elems - processedElems > 32) ? 32 : (elems - processedElems);
+                chunkElems = (chunkElems / (uint64_t)bSize) * (uint64_t)bSize;
+                if (chunkElems == 0) chunkElems = (elems - processedElems > (uint64_t)bSize) ? (uint64_t)bSize : (elems - processedElems);
 
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
 
-                int64_t numBlocks = (chunkElems + 31) / 32;
-                RmdlBlockQ8_0* q8Blocks = (RmdlBlockQ8_0*)writeBuf;
-                quantizeRowQ8_0(fp32Buf, q8Blocks, chunkElems);
-                fwrite(q8Blocks, sizeof(RmdlBlockQ8_0), (size_t)numBlocks, fOut);
-                processedElems += chunkElems;
-            }
-        } else if (tFlags & RMDL_FLAG_Q4_0) {
-            /* Block-level Q4_0: 32 int4 nibbles (16 bytes) + 1 FP16 scale = 18 bytes per 32 elements (GGML Q4_0 parity) */
-            while (processedElems < elems) {
-                uint64_t chunkElems = elems - processedElems;
-                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
-                chunkElems = (chunkElems / 32) * 32;
-                if (chunkElems == 0) chunkElems = (elems - processedElems > 32) ? 32 : (elems - processedElems);
-
-                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
-                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
-
-                int64_t numBlocks = (chunkElems + 31) / 32;
-                RmdlBlockQ4_0* q4Blocks = (RmdlBlockQ4_0*)writeBuf;
-                quantizeRowQ4_0(fp32Buf, q4Blocks, chunkElems);
-                fwrite(q4Blocks, sizeof(RmdlBlockQ4_0), (size_t)numBlocks, fOut);
+                int64_t numBlocks = (chunkElems + (uint64_t)bSize - 1) / (uint64_t)bSize;
+                quantizeRowBlock(tFlags, fp32Buf, writeBuf, chunkElems);
+                fwrite(writeBuf, bBytes, (size_t)numBlocks, fOut);
                 processedElems += chunkElems;
             }
         } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {

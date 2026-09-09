@@ -1,6 +1,7 @@
 #include "rudy/ai_quant_stream.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_quant_pack.h"
+#include "rudy/ai_rmdl_block_quant.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,12 +17,11 @@ bool rmdlReadQuantizedTensorData(FILE* f, uint32_t flags, int64_t totalElements,
     float scale = 1.0f;
     size_t rawLen = 0;
 
-    if (flags & RMDL_FLAG_Q8_0) {
+    if (rmdlIsBlockQuantized(flags)) {
         scale = 1.0f;
-        rawLen = ((size_t)totalElements + 31) / 32 * sizeof(RmdlBlockQ8_0);
-    } else if (flags & RMDL_FLAG_Q4_0) {
-        scale = 1.0f;
-        rawLen = ((size_t)totalElements + 31) / 32 * sizeof(RmdlBlockQ4_0);
+        int bSize = rmdlBlockSize(flags);
+        size_t bBytes = rmdlBlockBytes(flags);
+        rawLen = ((size_t)totalElements + (size_t)bSize - 1) / (size_t)bSize * bBytes;
     } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
         if (fread(&scale, sizeof(float), 1, f) != 1) return false;
         int wPerBit = rmdlSubBitWeightsPerBit(flags);
@@ -93,29 +93,22 @@ const double* tensorGetDataOrDequant(ObjTensor* t) {
     double scale = t->scalarParam;
     const uint8_t* raw = (const uint8_t*)t->gpuPointer;
 
-    if (flags & RMDL_FLAG_Q8_0) {
-        const RmdlBlockQ8_0* blocks = (const RmdlBlockQ8_0*)raw;
-        size_t nb = (total + 31) / 32;
-        size_t idx = 0;
-        for (size_t b = 0; b < nb && idx < total; b++) {
-            double d = (double)rmdlFp16ToFloat(blocks[b].d);
-            for (int k = 0; k < 32 && idx < total; k++) {
-                s_dequantScratch[idx++] = (double)blocks[b].qs[k] * d;
+    if (rmdlIsBlockQuantized(flags)) {
+        float fBuf[1024];
+        size_t bSize = (size_t)rmdlBlockSize(flags);
+        size_t bBytes = rmdlBlockBytes(flags);
+        size_t offset = 0;
+        while (offset < total) {
+            size_t chunk = total - offset;
+            if (chunk > 1024) chunk = 1024;
+            chunk = (chunk / bSize) * bSize;
+            if (chunk == 0) chunk = (total - offset > bSize) ? bSize : (total - offset);
+            size_t blockByteOffset = (offset / bSize) * bBytes;
+            dequantizeRowBlock(flags, (const uint8_t*)raw + blockByteOffset, fBuf, (int64_t)chunk);
+            for (size_t k = 0; k < chunk && offset + k < total; k++) {
+                s_dequantScratch[offset + k] = (double)fBuf[k];
             }
-        }
-    } else if (flags & RMDL_FLAG_Q4_0) {
-        const RmdlBlockQ4_0* blocks = (const RmdlBlockQ4_0*)raw;
-        size_t nb = (total + 31) / 32;
-        for (size_t b = 0; b < nb; b++) {
-            double d = (double)rmdlFp16ToFloat(blocks[b].d);
-            for (int k = 0; k < 16; k++) {
-                size_t idx0 = b * 32 + k;
-                size_t idx1 = b * 32 + k + 16;
-                int q0 = (int)(blocks[b].qs[k] & 0x0F) - 8;
-                int q1 = (int)(blocks[b].qs[k] >> 4) - 8;
-                if (idx0 < total) s_dequantScratch[idx0] = (double)q0 * d;
-                if (idx1 < total) s_dequantScratch[idx1] = (double)q1 * d;
-            }
+            offset += chunk;
         }
     } else if (flags & RMDL_FLAG_INT4) {
         size_t half = total / 2;
@@ -238,24 +231,25 @@ void tensorDequantSlice(ObjTensor* t, int64_t offset, int64_t count, double* out
     double scale = t->scalarParam;
     const uint8_t* raw = (const uint8_t*)t->gpuPointer;
 
-    if (flags & RMDL_FLAG_Q8_0) {
-        const RmdlBlockQ8_0* blocks = (const RmdlBlockQ8_0*)raw;
-        for (int64_t k = 0; k < count; k++) {
-            int64_t idx = (offset + k) % totalEl;
-            int64_t b = idx / 32;
-            int64_t inB = idx % 32;
-            double d = (double)rmdlFp16ToFloat(blocks[b].d);
-            outDst[k] = (double)blocks[b].qs[inB] * d;
-        }
-    } else if (flags & RMDL_FLAG_Q4_0) {
-        const RmdlBlockQ4_0* blocks = (const RmdlBlockQ4_0*)raw;
-        for (int64_t k = 0; k < count; k++) {
-            int64_t idx = (offset + k) % totalEl;
-            int64_t b = idx / 32;
-            int64_t inB = idx % 32;
-            double d = (double)rmdlFp16ToFloat(blocks[b].d);
-            int q = (inB < 16) ? (int)(blocks[b].qs[inB] & 0x0F) - 8 : (int)(blocks[b].qs[inB - 16] >> 4) - 8;
-            outDst[k] = (double)q * d;
+    if (rmdlIsBlockQuantized(flags)) {
+        size_t bSize = (size_t)rmdlBlockSize(flags);
+        size_t bBytes = rmdlBlockBytes(flags);
+        int64_t done = 0;
+        float tmpBlock[128];
+        while (done < count) {
+            int64_t chunk = count - done;
+            int64_t curOffset = (offset + done) % totalEl;
+            int64_t startBlock = curOffset / (int64_t)bSize;
+            int64_t inBlock = curOffset % (int64_t)bSize;
+            int64_t blockElems = (int64_t)bSize - inBlock;
+            if (chunk > blockElems) chunk = blockElems;
+
+            const uint8_t* bPtr = raw + (size_t)startBlock * bBytes;
+            dequantizeRowBlock(flags, bPtr, tmpBlock, (int64_t)bSize);
+            for (int64_t j = 0; j < chunk; j++) {
+                outDst[done + j] = (double)tmpBlock[inBlock + j];
+            }
+            done += chunk;
         }
     } else if (flags & RMDL_FLAG_INT4) {
         for (int64_t k = 0; k < count; k++) {

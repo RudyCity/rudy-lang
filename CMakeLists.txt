@@ -195,6 +195,7 @@ set(RUDY_CORE_SOURCES
     src/ai_generation.c
     src/ai_pure_engine.c
     src/ai_rmdl_engine.c
+    src/ai_rmdl_block_quant.c
     src/ai_rmdl_gemv.c
     src/ai_rmdl_vocab.c
     src/ai_serving.c

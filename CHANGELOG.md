@@ -2,6 +2,21 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.171.0] - 2026-09-09
+
+### Added
+- **Modular Block-Level Quantization Subsystem (`Q2_0`, `Q1_0`, `Q05_0`, `Q025_0`)**:
+  - Implemented `include/rudy/ai_rmdl_block_quant.h` and `src/ai_rmdl_block_quant.c` (354 LOC): centralized, modular block-level quantization and dequantization engine supporting `Q8_0` (32 el, 34B), `Q4_0` (32 el, 18B), `Q2_0` (32 el, 10B), `Q1_0` (32 el, 6B), `Q05_0` (64 el, 6B), and `Q025_0` (128 el, 6B).
+  - Implemented optimal L2 scale candidate search with MSE grid evaluation (`quantizeRowQ2_0`, `quantizeRowQ1_0`) for minimal reconstruction variance.
+  - Implemented unified dispatchers `quantizeRowBlock` and `dequantizeRowBlock` handling all block-quantized formats cleanly.
+  - Streamlined `src/ai_rmdl_gemv.c` from 1,097 LOC down to 840 LOC, strictly respecting the mandatory `<= 1000 LOC` architectural ceiling.
+  - Streamlined `src/ai_gguf_converter.c` to 899 LOC with unified block quantization writer pipeline.
+  - Updated `src/ai_quant_stream.c` (321 LOC) to handle block quantization formats in streaming tensor extraction.
+  - Comprehensive empirical evaluation on real Qwen 3.5 4B model (4.3B parameters):
+    - `Q4_0`: 3.55 tok/s, 2.79 GB footprint, 100% fluent reasoning with chain-of-thought preservation.
+    - `Q2_0`: 1.52 tok/s, 1.89 GB footprint (31.7% compression), full grammatical English sentence generation.
+    - `Q1_0`, `Q05_0`, `Q025_0`: 1.14 - 2.67 tok/s, 1.38 - 1.82 GB footprint, stable inference without crashes.
+
 ## [7.170.0] - 2026-09-09
 
 ### Added

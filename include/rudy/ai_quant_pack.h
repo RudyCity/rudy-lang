@@ -173,6 +173,10 @@ static inline int rmdlSubBitWeightsPerBit(uint32_t flags) {
 static inline const char* rmdlFlagToString(uint32_t flags) {
     if (flags & RMDL_FLAG_Q8_0) return "q8_0";
     if (flags & RMDL_FLAG_Q4_0) return "q4_0";
+    if (flags & RMDL_FLAG_Q2_0) return "q2_0";
+    if (flags & RMDL_FLAG_Q1_0) return "q1_0";
+    if (flags & RMDL_FLAG_Q05_0) return "q05_0";
+    if (flags & RMDL_FLAG_Q025_0) return "q025_0";
     if (flags & RMDL_FLAG_BIT0125) return "bit0.125";
     if (flags & RMDL_FLAG_BIT025) return "bit0.25";
     if (flags & RMDL_FLAG_BIT05) return "bit0.5";
@@ -200,6 +204,10 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
     base[len] = '\0';
     const char* p = base;
 
+    if (strstr(p, "q025_0") || strstr(p, "block_0.25") || strstr(p, "q025")) return RMDL_FLAG_Q025_0;
+    if (strstr(p, "q05_0") || strstr(p, "block_0.5") || strstr(p, "q05")) return RMDL_FLAG_Q05_0;
+    if (strstr(p, "q1_0") || strstr(p, "block_1bit") || strstr(p, "q1")) return RMDL_FLAG_Q1_0;
+    if (strstr(p, "q2_0") || strstr(p, "block_2bit") || strstr(p, "q2")) return RMDL_FLAG_Q2_0;
     if (strstr(p, "bit0.125") || strstr(p, "0.125bit") || strstr(p, "vq64")) return RMDL_FLAG_BIT0125;
     if (strstr(p, "bit0.25") || strstr(p, "0.25bit") || strstr(p, "vq32")) return RMDL_FLAG_BIT025;
     if (strstr(p, "bit0.5") || strstr(p, "0.5bit") || strstr(p, "vq16")) return RMDL_FLAG_BIT05;
@@ -221,12 +229,44 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
     return RMDL_FLAG_INT8;
 }
 
+static inline bool rmdlIsBlockQuantized(uint32_t flags) {
+    return (flags & (RMDL_FLAG_Q8_0 | RMDL_FLAG_Q4_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0)) != 0;
+}
+
+static inline int rmdlBlockSize(uint32_t flags) {
+    if (flags & RMDL_FLAG_Q025_0) return 128;
+    if (flags & RMDL_FLAG_Q05_0) return 64;
+    return 32;
+}
+
+static inline size_t rmdlBlockBytes(uint32_t flags) {
+    if (flags & RMDL_FLAG_Q8_0) return sizeof(RmdlBlockQ8_0);
+    if (flags & RMDL_FLAG_Q4_0) return sizeof(RmdlBlockQ4_0);
+    if (flags & RMDL_FLAG_Q2_0) return sizeof(RmdlBlockQ2_0);
+    if (flags & RMDL_FLAG_Q1_0) return sizeof(RmdlBlockQ1_0);
+    if (flags & RMDL_FLAG_Q05_0) return sizeof(RmdlBlockQ05_0);
+    if (flags & RMDL_FLAG_Q025_0) return sizeof(RmdlBlockQ025_0);
+    return 0;
+}
+
 static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, uint32_t flags) {
     if (flags & RMDL_FLAG_Q8_0) {
         return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ8_0);
     }
     if (flags & RMDL_FLAG_Q4_0) {
         return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ4_0);
+    }
+    if (flags & RMDL_FLAG_Q2_0) {
+        return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ2_0);
+    }
+    if (flags & RMDL_FLAG_Q1_0) {
+        return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ1_0);
+    }
+    if (flags & RMDL_FLAG_Q05_0) {
+        return ((totalElements + 63) / 64) * sizeof(RmdlBlockQ05_0);
+    }
+    if (flags & RMDL_FLAG_Q025_0) {
+        return ((totalElements + 127) / 128) * sizeof(RmdlBlockQ025_0);
     }
     if (flags & RMDL_FLAG_FP64) {
         return totalElements * sizeof(double);
@@ -274,7 +314,6 @@ static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFla
             return RMDL_FLAG_FP16; // Norms and biases preserved at FP16 for zero variance distortion
         }
         return RMDL_FLAG_Q8_0; // Embeddings and LM Head preserved at block Q8_0 for stable vocabulary distribution
-    }
     return cleanBase;
 }
 

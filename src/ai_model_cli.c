@@ -25,6 +25,12 @@ typedef struct {
 } SerializedLayerCli;
 
 static const char* getPrecisionDescription(uint32_t flags) {
+    if (flags & RMDL_FLAG_Q8_0) return "Q8_0 8-Bit Block Quantized (GGML Parity)";
+    if (flags & RMDL_FLAG_Q4_0) return "Q4_0 4-Bit Block Quantized (GGML Parity)";
+    if (flags & RMDL_FLAG_Q2_0) return "Q2_0 2-Bit Block Quantized (10 bytes/block)";
+    if (flags & RMDL_FLAG_Q1_0) return "Q1_0 1-Bit Block Quantized (6 bytes/block)";
+    if (flags & RMDL_FLAG_Q05_0) return "Q05_0 0.5-Bit Block Quantized (6 bytes/block)";
+    if (flags & RMDL_FLAG_Q025_0) return "Q025_0 0.25-Bit Block Quantized (6 bytes/block)";
     if (flags & RMDL_FLAG_MIXED_PRECISION) {
         if (flags & RMDL_FLAG_BIT1) return "1-Bit (Adaptive Mixed-Precision & Noise-Optimized)";
         if (flags & RMDL_FLAG_TERNARY) return "1.58-Bit Ternary (Adaptive Mixed-Precision & Noise-Optimized)";

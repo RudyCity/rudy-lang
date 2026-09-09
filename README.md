@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.170.0
+## 🚀 Key Features of Rudy v7.171.0
 
 ### 0. Block-Level Q8_0 Quantization & AVX2 Fused GEMV Engine (v7.166.0)
 Rudy v7.166.0 adopts block-level quantization and fused matrix-vector kernels matching GGML/llama.cpp standards:
