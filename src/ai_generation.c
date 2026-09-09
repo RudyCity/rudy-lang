@@ -819,10 +819,24 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         if (IS_STRING(formatted)) prompt = AS_CSTRING(formatted);
     }
 
-    int maxTokens = (argCount >= 2 && IS_NUMBER(args[1])) ? (int)AS_NUMBER(args[1]) : 32;
-    double temp = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.7;
-    double top_p = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.9;
-    int top_k = (argCount >= 5 && IS_NUMBER(args[4])) ? (int)AS_NUMBER(args[4]) : 40;
+    int maxTokens = 32;
+    double temp = 0.7;
+    double top_p = 0.9;
+    int top_k = 40;
+
+    if (argCount >= 2 && IS_DICT(args[1])) {
+        ObjDict* cfg = AS_DICT(args[1]);
+        Value v;
+        if (dictGetByCString(cfg, "max_tokens", &v) && (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "temperature", &v) && (IS_NUMBER(v) || IS_INT(v))) temp = AS_NUMBER(v);
+        if (dictGetByCString(cfg, "top_p", &v) && (IS_NUMBER(v) || IS_INT(v))) top_p = AS_NUMBER(v);
+        if (dictGetByCString(cfg, "top_k", &v) && (IS_NUMBER(v) || IS_INT(v))) top_k = (int)AS_NUMBER(v);
+    } else {
+        if (argCount >= 2 && IS_NUMBER(args[1])) maxTokens = (int)AS_NUMBER(args[1]);
+        if (argCount >= 3 && IS_NUMBER(args[2])) temp = AS_NUMBER(args[2]);
+        if (argCount >= 4 && IS_NUMBER(args[3])) top_p = AS_NUMBER(args[3]);
+        if (argCount >= 5 && IS_NUMBER(args[4])) top_k = (int)AS_NUMBER(args[4]);
+    }
 
     ObjDict* tokDict = NULL;
     if (argCount >= 6 && IS_DICT(args[5])) {

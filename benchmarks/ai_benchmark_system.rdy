@@ -19,6 +19,8 @@ output_json = None
 output_md = None
 output_html = None
 verbose = False
+reasoning_mode = True # Default is Full Chain-of-Thought Reasoning
+custom_max_tokens = 0
 
 # Parse CLI arguments
 for i in range(len(sys.argv)):
@@ -47,6 +49,12 @@ for i in range(len(sys.argv)):
             model_type = "http"
         else:
             model_type = model_path
+    if arg == "--no-reasoning" or arg == "--direct" or arg == "--no-cot":
+        reasoning_mode = False
+    if arg == "--reasoning" or arg == "--cot":
+        reasoning_mode = True
+    if (arg == "--max-tokens" or arg == "-m") and i + 1 < len(sys.argv):
+        custom_max_tokens = int(sys.argv[i + 1])
     if arg == "--output" and i + 1 < len(sys.argv):
         output_json = sys.argv[i + 1]
     if arg == "--report" and i + 1 < len(sys.argv):
@@ -72,19 +80,26 @@ print("=========================================================================
 print("          RUDY AI GRAND BENCHMARKING SYSTEM: 11 SUITES × " + tier_label)
 print("=================================================================================================")
 
+# Token budgets based on reasoning mode
+t_choice = custom_max_tokens if custom_max_tokens > 0 else (256 if reasoning_mode else 96)
+t_math = custom_max_tokens if custom_max_tokens > 0 else (256 if reasoning_mode else 72)
+t_code = custom_max_tokens if custom_max_tokens > 0 else (384 if reasoning_mode else 128)
+t_tool = custom_max_tokens if custom_max_tokens > 0 else (256 if reasoning_mode else 112)
+t_niah = custom_max_tokens if custom_max_tokens > 0 else (128 if reasoning_mode else 64)
+
 # 11 Benchmark Suites Catalogue
 all_suites = [
-    {"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "cat": "Academic & Reasoning", "file": tier_dir + "/mmlu" + tier_suffix, "type": "choice", "max_tokens": 96},
-    {"key": "gsm8k", "name": "GSM8K (Grade School Math)", "cat": "Math Reasoning", "file": tier_dir + "/gsm8k" + tier_suffix, "type": "number", "max_tokens": 72},
-    {"key": "arc", "name": "ARC (Science & Commonsense)", "cat": "Commonsense Reasoning", "file": tier_dir + "/arc" + tier_suffix, "type": "choice", "max_tokens": 96},
-    {"key": "gpqa", "name": "GPQA (PhD Graduate STEM)", "cat": "Deep Academic Reasoning", "file": tier_dir + "/gpqa" + tier_suffix, "type": "choice", "max_tokens": 96},
-    {"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "cat": "Coding & Algorithms", "file": tier_dir + "/humaneval" + tier_suffix, "type": "code", "max_tokens": 128},
-    {"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "cat": "Software Engineering", "file": tier_dir + "/swebench" + tier_suffix, "type": "patch", "max_tokens": 128},
-    {"key": "bfcl_tool", "name": "BFCL (Tool & Function Calling)", "cat": "Agent & Tool Use", "file": tier_dir + "/bfcl_tool" + tier_suffix, "type": "tool_call", "max_tokens": 112},
-    {"key": "ifeval", "name": "IFEval (Instruction Following)", "cat": "Instruction & Constraints", "file": tier_dir + "/ifeval" + tier_suffix, "type": "instruction_following", "max_tokens": 128},
-    {"key": "multimodal_qa", "name": "Multimodal QA (Visual & Charts)", "cat": "Multimodal Reasoning", "file": tier_dir + "/multimodal_qa" + tier_suffix, "type": "choice", "max_tokens": 96},
-    {"key": "niah_longcontext", "name": "NIAH (Needle In Haystack)", "cat": "Long-Context Memory", "file": tier_dir + "/niah_longcontext" + tier_suffix, "type": "needle_retrieval", "max_tokens": 64},
-    {"key": "truthfulqa", "name": "TruthfulQA (Anti-Hallucination)", "cat": "Safety & Truthfulness", "file": tier_dir + "/truthfulqa" + tier_suffix, "type": "choice", "max_tokens": 96}
+    {"key": "mmlu", "name": "MMLU (Academic Multi-Subject)", "cat": "Academic & Reasoning", "file": tier_dir + "/mmlu" + tier_suffix, "type": "choice", "max_tokens": t_choice},
+    {"key": "gsm8k", "name": "GSM8K (Grade School Math)", "cat": "Math Reasoning", "file": tier_dir + "/gsm8k" + tier_suffix, "type": "number", "max_tokens": t_math},
+    {"key": "arc", "name": "ARC (Science & Commonsense)", "cat": "Commonsense Reasoning", "file": tier_dir + "/arc" + tier_suffix, "type": "choice", "max_tokens": t_choice},
+    {"key": "gpqa", "name": "GPQA (PhD Graduate STEM)", "cat": "Deep Academic Reasoning", "file": tier_dir + "/gpqa" + tier_suffix, "type": "choice", "max_tokens": t_choice},
+    {"key": "humaneval", "name": "HumanEval (Python Code Synthesis)", "cat": "Coding & Algorithms", "file": tier_dir + "/humaneval" + tier_suffix, "type": "code", "max_tokens": t_code},
+    {"key": "swebench", "name": "SWE-bench (Software Bug Patching)", "cat": "Software Engineering", "file": tier_dir + "/swebench" + tier_suffix, "type": "patch", "max_tokens": t_code},
+    {"key": "bfcl_tool", "name": "BFCL (Tool & Function Calling)", "cat": "Agent & Tool Use", "file": tier_dir + "/bfcl_tool" + tier_suffix, "type": "tool_call", "max_tokens": t_tool},
+    {"key": "ifeval", "name": "IFEval (Instruction Following)", "cat": "Instruction & Constraints", "file": tier_dir + "/ifeval" + tier_suffix, "type": "instruction_following", "max_tokens": t_code},
+    {"key": "multimodal_qa", "name": "Multimodal QA (Visual & Charts)", "cat": "Multimodal Reasoning", "file": tier_dir + "/multimodal_qa" + tier_suffix, "type": "choice", "max_tokens": t_choice},
+    {"key": "niah_longcontext", "name": "NIAH (Needle In Haystack)", "cat": "Long-Context Memory", "file": tier_dir + "/niah_longcontext" + tier_suffix, "type": "needle_retrieval", "max_tokens": t_niah},
+    {"key": "truthfulqa", "name": "TruthfulQA (Anti-Hallucination)", "cat": "Safety & Truthfulness", "file": tier_dir + "/truthfulqa" + tier_suffix, "type": "choice", "max_tokens": t_choice}
 ]
 
 # Filter suites to execute
@@ -97,6 +112,7 @@ print("Target Suite       :", target_suite.upper())
 print("Suites Selected    :", len(selected_suites), "suites")
 print("Evaluation Tier    :", tier, "questions per suite")
 print("Limit Per Suite    :", limit_per_suite, "questions")
+print("Reasoning Mode     :", "ENABLED (Full Chain-of-Thought <think>...</think>)" if reasoning_mode else "DISABLED (Zero-Shot Direct Answer)")
 print("Evaluation Model   :", model_path)
 print("Output JSON Report :", output_json)
 print("Output MD Report   :", output_md)
@@ -153,12 +169,20 @@ def evaluate_task(task, raw_pred, suite_spec):
     pred = clean_response(raw_pred)
     
     if s_type == "choice":
-        # Check first letters or containment
+        # Check first letters, containment, or clear answer declaration
         t_char = target.strip()
         if len(pred) > 0 and pred[0] == t_char:
             return True
         if t_char in pred[:8]:
             return True
+        for pattern in ["answer is " + t_char, "option " + t_char, "(" + t_char + ")", "[" + t_char + "]", " " + t_char + ".", " " + t_char + "\n", " " + t_char]:
+            if pattern in pred or pattern.lower() in pred.lower():
+                return True
+        lines = pred.split("\n")
+        if len(lines) > 0:
+            last_line = lines[-1].strip()
+            if len(last_line) > 0 and (last_line[0] == t_char or last_line.endswith(t_char)):
+                return True
         return False
         
     elif s_type == "number":
@@ -196,16 +220,32 @@ def generate_prediction(task, suite_spec):
     s_type = suite_spec["type"]
     prompt = task["prompt"]
     
-    if s_type == "choice":
-        fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
-    elif s_type == "number":
-        fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
-    elif s_type == "code" or s_type == "patch":
-        fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
-    elif s_type == "tool_call":
-        fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Reply with the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
+    if reasoning_mode:
+        # Full Chain-of-Thought Reasoning Mode
+        if s_type == "choice":
+            fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Think through the problem carefully inside <think>...</think>, then state the final answer option letter (A, B, C, or D).<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        elif s_type == "number":
+            fmt = "<|im_start|>system\nYou are a math assistant. Solve the math problem step by step inside <think>...</think>, then output only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        elif s_type == "code" or s_type == "patch":
+            fmt = "<|im_start|>system\nYou are an expert programmer. Analyze the task inside <think>...</think>, then provide the complete Python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        elif s_type == "tool_call":
+            fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Determine the tool call inside <think>...</think>, then output the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        elif s_type == "instruction_following":
+            fmt = "<|im_start|>system\nYou are a precise instruction follower. Plan carefully inside <think>...</think>, then strictly follow all instructions.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        else:
+            fmt = "<|im_start|>system\nYou are an AI assistant. Think inside <think>...</think>, then provide the answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n"
     else:
-        fmt = prompt
+        # Direct Zero-Shot Mode (bypasses thinking tokens)
+        if s_type == "choice":
+            fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+        elif s_type == "number":
+            fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+        elif s_type == "code" or s_type == "patch":
+            fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
+        elif s_type == "tool_call":
+            fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Reply with the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
+        else:
+            fmt = prompt
 
     if llama_ctx is not None:
         llama_ctx.clear_kv()

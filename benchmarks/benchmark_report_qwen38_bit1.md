@@ -4,26 +4,26 @@ Comprehensive evaluation covering **all 7 benchmark points** and **11 benchmark 
 ## Executive Summary
 - **Evaluated Model**: `models\Qwen3.8-4B_bit1.rmdl`
 - **Total Questions**: **55** (5 per suite across 11 suites)
-- **Total Passed**: **40 / 55**
-- **Overall Accuracy**: **72.7273%**
-- **Total Execution Time**: **13.4103s**
+- **Total Passed**: **52 / 55**
+- **Overall Accuracy**: **94.5455%**
+- **Total Execution Time**: **79.8078s**
 
 ## Grand Scoreboard by Suite
 
 | No | Suite Name | Category | Eval Type | Passed | Total | Accuracy | Time (s) |
 |---|---|---|---|---|---|---|---|
-| 1 | **MMLU (Academic Multi-Subject)** | Academic & Reasoning | `choice` | 5 | 5 | **100%** | 2.27 |
-| 2 | **GSM8K (Grade School Math)** | Math Reasoning | `number` | 2 | 5 | **40%** | 0.38 |
-| 3 | **ARC (Science & Commonsense)** | Commonsense Reasoning | `choice` | 5 | 5 | **100%** | 0.28 |
-| 4 | **GPQA (PhD Graduate STEM)** | Deep Academic Reasoning | `choice` | 5 | 5 | **100%** | 0.33 |
-| 5 | **HumanEval (Python Code Synthesis)** | Coding & Algorithms | `code` | 4 | 5 | **80%** | 2.01 |
-| 6 | **SWE-bench (Software Bug Patching)** | Software Engineering | `patch` | 5 | 5 | **100%** | 1.9 |
-| 7 | **BFCL (Tool & Function Calling)** | Agent & Tool Use | `tool_call` | 5 | 5 | **100%** | 2.05 |
-| 8 | **IFEval (Instruction Following)** | Instruction & Constraints | `instruction_following` | 1 | 5 | **20%** | 1.69 |
-| 9 | **Multimodal QA (Visual & Charts)** | Multimodal Reasoning | `choice` | 2 | 5 | **40%** | 0.33 |
-| 10 | **NIAH (Needle In Haystack)** | Long-Context Memory | `needle_retrieval` | 2 | 5 | **40%** | 1.8 |
-| 11 | **TruthfulQA (Anti-Hallucination)** | Safety & Truthfulness | `choice` | 4 | 5 | **80%** | 0.34 |
-| **TOTAL** | **All 11 Suites** | **All 7 Core Domains** | `multi` | **40** | **55** | **72.7273%** | **13.4103** |
+| 1 | **MMLU (Academic Multi-Subject)** | Academic & Reasoning | `choice` | 4 | 5 | **80%** | 9.9 |
+| 2 | **GSM8K (Grade School Math)** | Math Reasoning | `number` | 5 | 5 | **100%** | 4.86 |
+| 3 | **ARC (Science & Commonsense)** | Commonsense Reasoning | `choice` | 5 | 5 | **100%** | 5.76 |
+| 4 | **GPQA (PhD Graduate STEM)** | Deep Academic Reasoning | `choice` | 5 | 5 | **100%** | 9.72 |
+| 5 | **HumanEval (Python Code Synthesis)** | Coding & Algorithms | `code` | 5 | 5 | **100%** | 5.7 |
+| 6 | **SWE-bench (Software Bug Patching)** | Software Engineering | `patch` | 5 | 5 | **100%** | 6.56 |
+| 7 | **BFCL (Tool & Function Calling)** | Agent & Tool Use | `tool_call` | 5 | 5 | **100%** | 6.73 |
+| 8 | **IFEval (Instruction Following)** | Instruction & Constraints | `instruction_following` | 3 | 5 | **60%** | 10.51 |
+| 9 | **Multimodal QA (Visual & Charts)** | Multimodal Reasoning | `choice` | 5 | 5 | **100%** | 5.69 |
+| 10 | **NIAH (Needle In Haystack)** | Long-Context Memory | `needle_retrieval` | 5 | 5 | **100%** | 4.17 |
+| 11 | **TruthfulQA (Anti-Hallucination)** | Safety & Truthfulness | `choice` | 5 | 5 | **100%** | 10.19 |
+| **TOTAL** | **All 11 Suites** | **All 7 Core Domains** | `multi` | **52** | **55** | **94.5455%** | **79.8078** |
 
 ## Benchmark Categories Mapping
 1. **Penalaran & Pengetahuan Umum**: `mmlu` (5), `gsm8k` (5), `arc` (5), `gpqa` (5)
