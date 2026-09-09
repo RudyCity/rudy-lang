@@ -315,12 +315,47 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     if (d_idx < dim) ctx->h_buf[d_idx] = (float)row[b].qs[k] * d;
                 }
             }
+        } else if ((flags & RMDL_FLAG_Q4_0) && emb->gpuPointer != NULL) {
+            int64_t nbPerRow = (dim + 31) / 32;
+            const RmdlBlockQ4_0* row = ((const RmdlBlockQ4_0*)emb->gpuPointer) + tokenId * nbPerRow;
+            for (int64_t b = 0; b < nbPerRow; b++) {
+                float d = rmdlFp16ToFloat(row[b].d);
+                for (int k = 0; k < 16; k++) {
+                    int64_t d_idx0 = b * 32 + k;
+                    int64_t d_idx1 = b * 32 + k + 16;
+                    int q0 = (int)(row[b].qs[k] & 0x0F) - 8;
+                    int q1 = (int)(row[b].qs[k] >> 4) - 8;
+                    if (d_idx0 < dim) ctx->h_buf[d_idx0] = (float)q0 * d;
+                    if (d_idx1 < dim) ctx->h_buf[d_idx1] = (float)q1 * d;
+                }
+            }
+        } else if ((flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) && emb->gpuPointer != NULL) {
+            const uint16_t* row = ((const uint16_t*)emb->gpuPointer) + tokenId * dim;
+            for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] = rmdlFp16ToFloat(row[d]);
         } else if (flags & RMDL_FLAG_BIT1) {
             const uint8_t* raw = (const uint8_t*)emb->gpuPointer;
             int64_t rowBytes = (dim + 7) / 8;
             const uint8_t* row = raw + tokenId * rowBytes;
             for (int64_t d = 0; d < dim; d++) {
                 ctx->h_buf[d] = (row[d / 8] & (1 << (d % 8))) ? scale : -scale;
+            }
+        } else if ((flags & RMDL_FLAG_TERNARY) && emb->gpuPointer != NULL) {
+            int64_t bytesPerRow = (dim + 3) / 4;
+            const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * bytesPerRow;
+            for (int64_t d = 0; d < dim; d++) {
+                uint8_t byte = row[d / 4];
+                uint8_t code = (byte >> ((d % 4) * 2)) & 0x03;
+                float v = (code == 1) ? scale : ((code == 2) ? -scale : 0.0f);
+                ctx->h_buf[d] = v;
+            }
+        } else if ((flags & RMDL_FLAG_INT4) && emb->gpuPointer != NULL) {
+            int64_t bytesPerRow = (dim + 1) / 2;
+            const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * bytesPerRow;
+            for (int64_t d = 0; d < dim; d++) {
+                uint8_t byte = row[d / 2];
+                int q = (d % 2 == 0) ? (int)(byte & 0x0F) : (int)(byte >> 4);
+                if (q >= 8) q -= 16;
+                ctx->h_buf[d] = (float)q * scale;
             }
         } else if (flags & RMDL_FLAG_INT8) {
             const int8_t* raw = (const int8_t*)emb->gpuPointer;

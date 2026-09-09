@@ -344,6 +344,22 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 fwrite(blocks, sizeof(RmdlBlockQ8_0), (size_t)numBlocks, f);
                 free(blocks);
             }
+        } else if (tFlags & RMDL_FLAG_Q4_0) {
+            int64_t total = tens->totalElements;
+            int64_t numBlocks = (total + 31) / 32;
+            RmdlBlockQ4_0* blocks = (RmdlBlockQ4_0*)malloc((size_t)numBlocks * sizeof(RmdlBlockQ4_0));
+            if (blocks) {
+                float fbuf[32];
+                for (int64_t b = 0; b < numBlocks; b++) {
+                    int64_t base = b * 32;
+                    int kMax = (total - base < 32) ? (int)(total - base) : 32;
+                    for (int k = 0; k < kMax; k++) fbuf[k] = (float)tens->data[base + k];
+                    for (int k = kMax; k < 32; k++) fbuf[k] = 0.0f;
+                    quantizeRowQ4_0(fbuf, &blocks[b], 32);
+                }
+                fwrite(blocks, sizeof(RmdlBlockQ4_0), (size_t)numBlocks, f);
+                free(blocks);
+            }
         } else if (tFlags & RMDL_FLAG_BIT1) {
             double sumAbs = 0.0;
             for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);

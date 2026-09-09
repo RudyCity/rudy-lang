@@ -509,6 +509,23 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 fwrite(q8Blocks, sizeof(RmdlBlockQ8_0), (size_t)numBlocks, fOut);
                 processedElems += chunkElems;
             }
+        } else if (tFlags & RMDL_FLAG_Q4_0) {
+            /* Block-level Q4_0: 32 int4 nibbles (16 bytes) + 1 FP16 scale = 18 bytes per 32 elements (GGML Q4_0 parity) */
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                chunkElems = (chunkElems / 32) * 32;
+                if (chunkElems == 0) chunkElems = (elems - processedElems > 32) ? 32 : (elems - processedElems);
+
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+                int64_t numBlocks = (chunkElems + 31) / 32;
+                RmdlBlockQ4_0* q4Blocks = (RmdlBlockQ4_0*)writeBuf;
+                quantizeRowQ4_0(fp32Buf, q4Blocks, chunkElems);
+                fwrite(q4Blocks, sizeof(RmdlBlockQ4_0), (size_t)numBlocks, fOut);
+                processedElems += chunkElems;
+            }
         } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
             /* Sub-bit quantization: dequant → sign-of-weighted-group-sum with mean(|w|) scale */
             int wPerBit = rmdlSubBitWeightsPerBit(tFlags);

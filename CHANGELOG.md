@@ -2,6 +2,21 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.168.0] - 2026-09-09
+
+### Added
+- **Universal Multi-Bit Precision Engine Parity (`Q4_0`, `Q8_0`, `INT8`, `INT4`, `TERNARY`, `BIT1`, `FP16`, `BF16`, `FP32`, `FP64`)**:
+  - Implemented block-level 4-bit quantization `Q4_0` (`RMDL_FLAG_Q4_0 = 0x00400000`, 18 bytes per 32 elements: 2-byte FP16 delta scale + 16-byte signed nibble pairs with symmetric offset $-8$).
+  - Full AVX2 SIMD acceleration for `rmdlGemvQ4_0` using 256-bit nibble expansion, fused multiply-adds, dynamic Q8_0 activation quantization, and scalar portable fallback.
+  - Multi-threaded OpenMP parallelization (`#pragma omp parallel for schedule(static)`) across rows for `rmdlGemvInt4`, `rmdlGemvTernary`, and `rmdlGemvFp16`.
+  - Added `-q q4_0` block-level quantization target in `convertGgufToRmdl` and `rmdlExportModelEx`.
+  - Extended embedding table lookup in `rmdlTransformerForwardToken` to natively support `Q4_0`, `FP16`, `BF16`, `INT4`, `TERNARY`, `BIT1`, `INT8`, `Q8_0`, and `FP32/FP64`.
+  - Verified all bit precisions in neural text generation and unit test suite #188 (`testModelExportAndInferenceSuite`).
+
+### Fixed
+- **Embedding Table Multi-Bit Lookup Segfault**:
+  - Resolved SIGSEGV in `rmdlTransformerForwardToken` by eliminating unhandled fallback to 32-bit float indexing on quantized embedding tensors.
+
 ## [7.167.0] - 2026-09-09
 
 ### Added
