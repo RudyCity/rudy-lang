@@ -253,21 +253,57 @@ ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
             int64_t c = (int64_t)target->data[r];
             if (c < 0) c = 0;
             if (c >= vocab) c = vocab - 1;
-            double p = pred->data[r * vocab + c];
-            if (p < 1e-12) p = 1e-12;
-            loss -= log(p);
+            double maxVal = -1e30;
+            for (int64_t k = 0; k < vocab; k++) {
+                if (pred->data[r * vocab + k] > maxVal) maxVal = pred->data[r * vocab + k];
+            }
+            double sumExp = 0.0;
+            for (int64_t k = 0; k < vocab; k++) {
+                sumExp += exp(pred->data[r * vocab + k] - maxVal);
+            }
+            double logSumExp = maxVal + log(sumExp > 0.0 ? sumExp : 1.0);
+            loss += (logSumExp - pred->data[r * vocab + c]);
+        }
+        out->data[0] = seq > 0 ? (loss / (double)seq) : 0.0;
+    } else if (pred->ndim == 2 && target->ndim == 2 && pred->shape[0] == target->shape[0] && pred->shape[1] == target->shape[1]) {
+        // Case 2: pred is 2D (seq, vocab) and target is 2D (seq, vocab) soft distribution (distillation)
+        int64_t seq = pred->shape[0];
+        int64_t vocab = pred->shape[1];
+        for (int64_t r = 0; r < seq; r++) {
+            double maxVal = -1e30;
+            for (int64_t k = 0; k < vocab; k++) {
+                if (pred->data[r * vocab + k] > maxVal) maxVal = pred->data[r * vocab + k];
+            }
+            double sumExp = 0.0;
+            for (int64_t k = 0; k < vocab; k++) {
+                sumExp += exp(pred->data[r * vocab + k] - maxVal);
+            }
+            double logSumExp = maxVal + log(sumExp > 0.0 ? sumExp : 1.0);
+            for (int64_t k = 0; k < vocab; k++) {
+                double t = target->data[r * vocab + k];
+                if (t > 0.0) {
+                    loss += t * (logSumExp - pred->data[r * vocab + k]);
+                }
+            }
         }
         out->data[0] = seq > 0 ? (loss / (double)seq) : 0.0;
     } else {
-        // Case 2: elementwise categorical cross entropy or one-hot
+        // Case 3: 1D or generic elementwise cross-entropy with log-sum-exp
         int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
+        double maxVal = -1e30;
+        for (int64_t i = 0; i < count; i++) {
+            if (pred->data[i] > maxVal) maxVal = pred->data[i];
+        }
+        double sumExp = 0.0;
+        for (int64_t i = 0; i < count; i++) {
+            sumExp += exp(pred->data[i] - maxVal);
+        }
+        double logSumExp = maxVal + log(sumExp > 0.0 ? sumExp : 1.0);
         double sum_t = 0.0;
         for (int64_t i = 0; i < count; i++) {
-            double p = pred->data[i];
-            if (p < 1e-12) p = 1e-12;
             double t = target ? target->data[i] : 0.0;
             if (t > 0.0) {
-                loss -= t * log(p);
+                loss += t * (logSumExp - pred->data[i]);
                 sum_t += t;
             }
         }

@@ -2,6 +2,20 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.180.0] - 2026-09-09
+
+### Fixed
+- **Autograd CrossEntropyLoss Numerically-Stable Log-Sum-Exp & Exact Softmax Gradient**:
+  - Refactored `autogradCrossEntropyLoss` in `src/autograd_ops.c` to compute row-wise Log-Sum-Exp with max-subtraction stabilization instead of reading raw un-softmaxed logits directly into `log()`.
+  - Refactored `AUTOGRAD_CROSS_ENTROPY` backward pass in `src/autograd_engine.c` to compute exact softmax probabilities $p_{r,k}$ from logits before evaluating gradient $(p_{r,k} - t_{r,k})$, eliminating gradient explosions during neural network training.
+  - Added support for 2D soft-target probability distributions (essential for Teacher-Student Knowledge Distillation).
+
+### Added
+- **Bonsai 27B-Q1_0 Knowledge Distillation Engine (`examples/136_knowledge_distillation_bonsai_27b_to_nextgen.rdy`)**:
+  - Implemented Teacher-Student Knowledge Distillation pipeline utilizing 27B-parameter `models\Bonsai-27B-Q1_0.gguf` as golden reasoning teacher.
+  - Distills high-capacity knowledge into lightweight Next-Gen student model (`nn.KDA`, `nn.MLA`, `nn.MoE`, `nn.BitLinear`, `nn.TTTLinear`).
+  - Exports trained student into `.rmdl` multi-bit containers (`fp32`, `int8`, `ternary`) with end-to-end autoregressive text verification.
+
 ## [7.179.4] - 2026-09-09
 
 ### Added

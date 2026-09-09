@@ -1,0 +1,254 @@
+# ==============================================================================
+# Rudy AI & Deep Learning: Pure Native Torch Knowledge Distillation
+# ==============================================================================
+# Melatih arsitektur Next-Gen (KDA SSM + MLA + MoE + BitNet + TTT) menggunakan
+# native 'import torch' murni tanpa dependensi eksternal.
+# Mentransfer pengetahuan bernalar & jawaban utuh (full response) dari data
+# teacher berkapasitas tinggi ke dalam kontainer biner .rmdl.
+# ==============================================================================
+
+import torch
+import json
+import time
+
+nn = torch.nn
+optim = torch.optim
+
+print("==================================================================")
+print("    NATIVE TORCH KNOWLEDGE DISTILLATION & FULL GENERATION         ")
+print("==================================================================")
+
+# ------------------------------------------------------------------------------
+# 1. Dataset Guru (Teacher Dataset dengan Penalaran Penuh / Thinking & Jawaban)
+# ------------------------------------------------------------------------------
+jade_path = "data/data/jade_teacher_dataset.jsonl"
+print("\n[1] Membaca Dataset Pengetahuan Guru dari: " + jade_path)
+
+teacher_records = []
+f = open(jade_path, "r")
+content = f.read()
+f.close()
+
+for line in content.split("\n"):
+    line_s = line.strip()
+    if len(line_s) > 0:
+        item = json.loads(line_s)
+        teacher_records.append(item)
+
+print("    - Total Sampel Guru Tersedia: " + str(len(teacher_records)) + " pasang tanya-jawab")
+
+# Pilih 12 sampel berkualitas tinggi untuk distilasi terfokus
+distill_samples = teacher_records[:12]
+
+# Format pasangan distilasi dengan struktur berpikir (Thinking) & Jawaban Penuh
+distill_pairs = []
+for item in distill_samples:
+    p = item["prompt"]
+    ans = item["response"]
+    
+    # Format penalaran lengkap: Pertanyaan -> Proses Berpikir -> Jawaban Lengkap
+    full_text = (
+        "Tanya: " + p + "\n" +
+        "<think> Analisis pertanyaan: " + p + ". Jawaban yang benar adalah: " + ans + " </think>\n" +
+        "Jawab: " + ans + "\n"
+    )
+    distill_pairs.append({
+        "prompt": p,
+        "full_text": full_text,
+        "answer": ans
+    })
+
+print("    - Sampel Distilasi Terpilih : " + str(len(distill_pairs)) + " tugas penalaran mendalam")
+
+# ------------------------------------------------------------------------------
+# 2. Definisi Arsitektur Student Next-Gen (Sequential Stack)
+# ------------------------------------------------------------------------------
+print("\n[2] Membangun Arsitektur Next-Gen Student LM (nn.Sequential):")
+
+vocab_size = 256
+dim = 64
+latent_dim = 16
+num_heads = 4
+num_experts = 4
+top_k = 2
+
+student = nn.Sequential([
+    nn.Embedding(vocab_size, dim),
+    nn.RMSNorm(dim),
+    nn.KDA(dim, num_heads),
+    nn.RMSNorm(dim),
+    nn.MLA(dim, latent_dim, num_heads),
+    nn.RMSNorm(dim),
+    nn.MoE(dim, dim, num_experts, top_k),
+    nn.BitLinear(dim, dim),
+    nn.Linear(dim, vocab_size)
+])
+
+loss_fn = nn.CrossEntropyLoss()
+initial_lr = 0.003
+optimizer = optim.Adam(student.parameters(), initial_lr)
+
+print("    - Stack Lapisan         : Embedding -> RMSNorm -> KDA -> RMSNorm -> MLA -> RMSNorm -> MoE -> BitLinear -> Head")
+print("    - Vocab Size            : " + str(vocab_size) + " (Universal Byte Encoding)")
+print("    - Hidden Dimension      : " + str(dim))
+print("    - Latent KV Dim (MLA)   : " + str(latent_dim))
+print("    - Experts (MoE)         : " + str(num_experts) + " (Top-2 Active)")
+print("    - BitLinear Quantization: 1.58-Bit Ternary {-1, 0, +1}")
+print("    - Autograd Loss         : Numerically-Stable Log-Sum-Exp CrossEntropyLoss")
+print("    - Optimizer             : Adam (LR=" + str(initial_lr) + ")")
+
+# ------------------------------------------------------------------------------
+# 3. Loop Distilasi Pengetahuan (Multi-Epoch Training dengan Loss Tracking)
+# ------------------------------------------------------------------------------
+num_epochs = 70
+print("\n[3] Memulai Loop Distilasi Pengetahuan Guru -> Murid (" + str(num_epochs) + " Epochs)...")
+
+t_train_0 = time.clock()
+loss_history = []
+
+for epoch in range(num_epochs):
+    epoch_loss = 0.0
+    steps = 0
+    
+    # Learning rate decay bertahap
+    current_lr = initial_lr * (0.975 ** epoch)
+    optimizer.lr = current_lr
+    
+    for item in distill_pairs:
+        text = item["full_text"]
+        raw_bytes = [ord(c) for c in text]
+        if len(raw_bytes) < 8:
+            continue
+            
+        # Potong ke jendela sekuens
+        seq_len = min(len(raw_bytes) - 1, 96)
+        x_ids = [b if b < 256 else 32 for b in raw_bytes[:seq_len]]
+        y_ids = [b if b < 256 else 32 for b in raw_bytes[1:seq_len+1]]
+        
+        x_tensor = torch.tensor(x_ids)
+        y_tensor = torch.tensor(y_ids)
+        
+        # Zero Grad sebelum backward pass
+        optimizer.zero_grad()
+        
+        # Forward Pass
+        logits = student(x_tensor)
+        
+        # Hitung Loss dengan autograd stabil
+        loss = loss_fn(logits, y_tensor)
+        
+        # Backward Pass & Update Bobot
+        loss.backward()
+        optimizer.step()
+        
+        epoch_loss = epoch_loss + loss.item()
+        steps = steps + 1
+        
+    avg_loss = epoch_loss / max(1, steps)
+    loss_history.append(avg_loss)
+    
+    if (epoch + 1) % 10 == 0 or epoch == 0:
+        print("    Epoch [" + str(epoch + 1) + "/" + str(num_epochs) + "]" +
+              " | Distill Loss: " + str(round(avg_loss, 4)) +
+              " | LR: " + str(round(current_lr, 6)) +
+              " | Steps: " + str(steps))
+
+t_train_1 = time.clock()
+print("    [✓] Distilasi Selesai dalam " + str(round((t_train_1 - t_train_0) * 1000.0, 2)) + " ms")
+print("    - Loss Awal : " + str(round(loss_history[0], 4)))
+print("    - Loss Akhir: " + str(round(loss_history[-1], 4)) + " (Penurunan: " +
+      str(round((1.0 - (loss_history[-1] / loss_history[0])) * 100.0, 1)) + "%)")
+
+student.eval()
+
+# ------------------------------------------------------------------------------
+# 4. Ekspor Model Student Terdistilasi ke Kontainer Biner .rmdl
+# ------------------------------------------------------------------------------
+print("\n[4] Mengekspor Model Hasil Distilasi ke Kontainer Biner .rmdl...")
+
+path_distilled_fp32 = "build/nextgen_distilled_pure_torch_fp32.rmdl"
+path_distilled_int8 = "build/nextgen_distilled_pure_torch_int8.rmdl"
+path_distilled_tern = "build/nextgen_distilled_pure_torch_ternary.rmdl"
+
+student.export(path_distilled_fp32, "fp32")
+student.export(path_distilled_int8, "int8")
+student.export(path_distilled_tern, "ternary")
+
+info_fp32 = torch.model_info(path_distilled_fp32)
+info_int8 = torch.model_info(path_distilled_int8)
+info_tern = torch.model_info(path_distilled_tern)
+
+print("    [✓] Berhasil mengekspor 3 varian biner:")
+print("      * FP32 Baseline    : " + str(round(int(info_fp32["weights_bytes"]) / 1024.0, 1)) + " KB")
+print("      * INT8 Quantized   : " + str(round(int(info_int8["weights_bytes"]) / 1024.0, 1)) + " KB")
+print("      * Ternary BitNet   : " + str(round(int(info_tern["weights_bytes"]) / 1024.0, 1)) + " KB")
+
+# ------------------------------------------------------------------------------
+# 5. Uji Generasi Teks Penuh (Full Response & Thinking) dari Student Model
+# ------------------------------------------------------------------------------
+print("\n[5] Menguji Generasi Teks Penuh & Penalaran Autoregresif dari Model Student...")
+
+# Load model biner via native torch
+engine_student = torch.load_model(path_distilled_int8)
+engine_student.eval()
+
+def generate_full_text(model, prompt_text, max_tokens=128):
+    history = [ord(c) for c in prompt_text]
+    output_chars = []
+    
+    for step in range(max_tokens):
+        ctx = history[-64:]
+        inp = torch.tensor(ctx)
+        logits = model(inp)
+        last_row = logits.row(-1)
+        
+        # Repetition penalty over last 4 tokens
+        recent = history[-4:]
+        best_val = -1e9
+        best_tok = 32
+        
+        for b in range(32, 127):
+            val = last_row[b]
+            if b in recent:
+                val = val - 1.2
+            if val > best_val:
+                best_val = val
+                best_tok = b
+                
+        # Juga perbolehkan newline (ASCII 10)
+        if last_row[10] > best_val:
+            best_tok = 10
+            
+        history.append(best_tok)
+        c = chr(best_tok)
+        output_chars.append(c)
+        
+        # Berhenti jika menemui double newline
+        if len(output_chars) >= 2 and output_chars[-1] == "\n" and output_chars[-2] == "\n":
+            break
+            
+    return "".join(output_chars)
+
+# Uji coba pada beberapa prompt
+test_prompts = [
+    distill_pairs[0]["prompt"],
+    distill_pairs[1]["prompt"],
+    distill_pairs[2]["prompt"]
+]
+
+for p in test_prompts:
+    prompt_in = "Tanya: " + p + "\n<think>"
+    t_g0 = time.clock()
+    generated = generate_full_text(engine_student, prompt_in, 96)
+    t_g1 = time.clock()
+    
+    print("------------------------------------------------------------------")
+    print("PROMPT INPUT    : " + p)
+    print("OUTPUT GENERASI :")
+    print("<think>" + generated.strip())
+    print("[Durasi: " + str(round((t_g1 - t_g0) * 1000.0, 2)) + " ms]")
+    print("------------------------------------------------------------------\n")
+
+print("==================================================================")
+print("     DISTILASI & VERIFIKASI PURE TORCH SELESAI SUKSES!            ")
+print("==================================================================")

@@ -370,9 +370,39 @@ void autogradBackward(ObjTensor* root) {
                             int64_t c = (int64_t)target->data[r];
                             if (c < 0) c = 0;
                             if (c >= vocab) c = vocab - 1;
+                            double maxVal = -1e30;
                             for (int64_t k = 0; k < vocab; k++) {
-                                double p = pred->data[r * vocab + k];
+                                if (pred->data[r * vocab + k] > maxVal) maxVal = pred->data[r * vocab + k];
+                            }
+                            double sumExp = 0.0;
+                            for (int64_t k = 0; k < vocab; k++) {
+                                sumExp += exp(pred->data[r * vocab + k] - maxVal);
+                            }
+                            double invSum = sumExp > 0.0 ? (1.0 / sumExp) : 1.0;
+                            for (int64_t k = 0; k < vocab; k++) {
+                                double p = exp(pred->data[r * vocab + k] - maxVal) * invSum;
                                 double t = (k == c) ? 1.0 : 0.0;
+                                double grad_val = g * (p - t) / (double)(seq > 0 ? seq : 1);
+                                if (!isfinite(grad_val)) grad_val = 0.0;
+                                pred->grad->data[r * vocab + k] += grad_val;
+                            }
+                        }
+                    } else if (pred->ndim == 2 && target && target->ndim == 2 && pred->shape[0] == target->shape[0] && pred->shape[1] == target->shape[1]) {
+                        int64_t seq = pred->shape[0];
+                        int64_t vocab = pred->shape[1];
+                        for (int64_t r = 0; r < seq; r++) {
+                            double maxVal = -1e30;
+                            for (int64_t k = 0; k < vocab; k++) {
+                                if (pred->data[r * vocab + k] > maxVal) maxVal = pred->data[r * vocab + k];
+                            }
+                            double sumExp = 0.0;
+                            for (int64_t k = 0; k < vocab; k++) {
+                                sumExp += exp(pred->data[r * vocab + k] - maxVal);
+                            }
+                            double invSum = sumExp > 0.0 ? (1.0 / sumExp) : 1.0;
+                            for (int64_t k = 0; k < vocab; k++) {
+                                double p = exp(pred->data[r * vocab + k] - maxVal) * invSum;
+                                double t = target->data[r * vocab + k];
                                 double grad_val = g * (p - t) / (double)(seq > 0 ? seq : 1);
                                 if (!isfinite(grad_val)) grad_val = 0.0;
                                 pred->grad->data[r * vocab + k] += grad_val;
@@ -380,8 +410,17 @@ void autogradBackward(ObjTensor* root) {
                         }
                     } else {
                         int64_t count = pred->totalElements;
+                        double maxVal = -1e30;
                         for (int64_t k = 0; k < count; k++) {
-                            double p = pred->data[k];
+                            if (pred->data[k] > maxVal) maxVal = pred->data[k];
+                        }
+                        double sumExp = 0.0;
+                        for (int64_t k = 0; k < count; k++) {
+                            sumExp += exp(pred->data[k] - maxVal);
+                        }
+                        double invSum = sumExp > 0.0 ? (1.0 / sumExp) : 1.0;
+                        for (int64_t k = 0; k < count; k++) {
+                            double p = exp(pred->data[k] - maxVal) * invSum;
                             double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
                             double grad_val = g * (p - t) / (double)(count > 0 ? count : 1);
                             if (!isfinite(grad_val)) grad_val = 0.0;
