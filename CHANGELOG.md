@@ -2,6 +2,13 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.179.3] - 2026-09-09
+
+### Added
+- **Autoregressive Text Generation & Chat Engine (`examples/132_nextgen_autoregressive_chat.rdy`)**:
+  - Implemented real autoregressive decoding loop converting predicted next-token logits to characters (`chr(best_tok)`) with sliding context window and repetition handling.
+  - Demonstrated dual-system generation: System 1 fast greedy path vs System 2 Test-Time Training (TTT) adaptation path on prompts from `data\data\jade_teacher_dataset.jsonl`.
+
 ## [7.179.2] - 2026-09-09
 
 ### Added
