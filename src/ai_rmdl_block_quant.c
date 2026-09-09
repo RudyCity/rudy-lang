@@ -106,7 +106,7 @@ void quantizeRowQ2_0(const float* x, void* vy, int64_t k) {
     int64_t nb = (k + 31) / 32;
     RmdlBlockQ2_0* y = (RmdlBlockQ2_0*)vy;
     static const float lut[4] = { -1.5f, -0.5f, 0.5f, 1.5f };
-    static const float alphas[5] = { 0.85f, 1.0f, 1.15f, 1.30f, 1.5f };
+    static const float alphas[5] = { 0.85f, 1.0f, 1.15f, 1.30f, 1.50f };
 
     for (int64_t i = 0; i < nb; i++) {
         const float* src = x + i * 32;

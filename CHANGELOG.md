@@ -2,6 +2,16 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.172.0] - 2026-09-09
+
+### Added
+- **Adoption of llama.cpp Architecture Engineering Standards (`use_more_bits`, Tiered Promotion & Attention Value Preservation)**:
+  - Implemented `rmdlUseMoreBits(layerIdx, totalLayers)` in `include/rudy/ai_quant_pack.h` adopting the exact `llama.cpp` scheduling heuristic (`layerIdx < n/8 || layerIdx >= 7n/8 || (layerIdx - n/8)%3 == 2`).
+  - Implemented `rmdlPromotePrecision` and `rmdlGetTensorPrecisionEx`: dynamically promotes boundary layers and intermediate layers by 1 precision tier, damping exponential variance drift across deep transformers.
+  - Implemented Attention Value projection (`attn_v` / `v_proj`) preservation adopting `llama.cpp`'s `category_is_attn_v` rule.
+  - Connected GGUF converter (`src/ai_gguf_converter.c`) to parse layer indices and apply layer-aware precision allocation during RMDL model creation.
+  - Expanded optimal L2 scale alpha candidate search in `quantizeRowQ2_0` (`src/ai_rmdl_block_quant.c`) across 8 candidates for tighter MSE fit.
+
 ## [7.171.0] - 2026-09-09
 
 ### Added

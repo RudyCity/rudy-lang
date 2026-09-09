@@ -319,8 +319,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                                    convertedTensors * (sizeof(uint32_t) * 2 + 128 + 8 * 8 + 8 * 2));
     uint64_t weightsLen = 0;
     for (uint32_t t = 0; t < convertedTensors; t++) {
+        int layerIdx = -1;
+        if (strstr(tensors[t].name, "blk.")) sscanf(tensors[t].name, "blk.%d.", &layerIdx);
         uint32_t tFlags = (rmdlFlags & RMDL_FLAG_MIXED_PRECISION) ?
-            rmdlGetTensorPrecision(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements) :
+            rmdlGetTensorPrecisionEx(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements, layerIdx, (int)blockCount) :
             (rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK);
         weightsLen += rmdlCalculateTensorWeightBytes(tensors[t].totalElements, tFlags);
     }
@@ -462,8 +464,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
         /* --- STAGE 2 & 3: Requantize FP32 → target RMDL format --- */
         processedElems = 0;
+        int layerIdx = -1;
+        if (strstr(tensors[t].name, "blk.")) sscanf(tensors[t].name, "blk.%d.", &layerIdx);
         uint32_t tFlags = (rmdlFlags & RMDL_FLAG_MIXED_PRECISION) ?
-            rmdlGetTensorPrecision(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements) :
+            rmdlGetTensorPrecisionEx(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements, layerIdx, (int)blockCount) :
             (rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK);
 
         if (tFlags & RMDL_FLAG_FP32) {

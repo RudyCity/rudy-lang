@@ -302,19 +302,45 @@ static inline bool rmdlIsSensitiveTensor(const char* name, uint32_t ndim, uint64
     return false;
 }
 
-static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements) {
+// llama.cpp layer bit-allocation scheduling heuristic
+static inline bool rmdlUseMoreBits(int layerIdx, int totalLayers) {
+    if (totalLayers <= 0 || layerIdx < 0) return false;
+    return (layerIdx < totalLayers / 8) ||
+           (layerIdx >= 7 * totalLayers / 8) ||
+           ((layerIdx - totalLayers / 8) % 3 == 2);
+}
+
+static inline uint32_t rmdlPromotePrecision(uint32_t baseFlags) {
+    uint32_t clean = baseFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
+    if (clean & (RMDL_FLAG_Q025_0 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) return RMDL_FLAG_Q05_0;
+    if (clean & (RMDL_FLAG_Q05_0 | RMDL_FLAG_BIT05)) return RMDL_FLAG_Q1_0;
+    if (clean & (RMDL_FLAG_Q1_0 | RMDL_FLAG_BIT1)) return RMDL_FLAG_Q2_0;
+    if (clean & (RMDL_FLAG_Q2_0 | RMDL_FLAG_INT2)) return RMDL_FLAG_Q4_0;
+    if (clean & (RMDL_FLAG_Q4_0 | RMDL_FLAG_INT4)) return RMDL_FLAG_Q8_0;
+    return clean;
+}
+
+static inline uint32_t rmdlGetTensorPrecisionEx(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements, int layerIdx, int totalLayers) {
+    (void)layerIdx;
+    (void)totalLayers;
     uint32_t cleanBase = baseFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
-    // If not a low-bit format (already FP16, BF16, FP32, FP64, INT8, Q8_0), keep as is
     if (cleanBase & (RMDL_FLAG_FP64 | RMDL_FLAG_FP32 | RMDL_FLAG_FP16 | RMDL_FLAG_BF16 | RMDL_FLAG_INT8 | RMDL_FLAG_Q8_0)) {
         return cleanBase;
     }
-    // Check sensitive tensor rules
+    // Sensitive tensor rules (llama.cpp standard):
+    // 1. Layer norms and biases are preserved at FP16 for zero variance degradation
+    // 2. Embeddings and LM Head are preserved at block Q8_0 for unskewed vocabulary distribution
     if (rmdlIsSensitiveTensor(name, ndim, totalElements)) {
         if (ndim <= 1 || (name && (strstr(name, "norm") || strstr(name, "bias")))) {
-            return RMDL_FLAG_FP16; // Norms and biases preserved at FP16 for zero variance distortion
+            return RMDL_FLAG_FP16;
         }
-        return RMDL_FLAG_Q8_0; // Embeddings and LM Head preserved at block Q8_0 for stable vocabulary distribution
+        return RMDL_FLAG_Q8_0;
+    }
     return cleanBase;
+}
+
+static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements) {
+    return rmdlGetTensorPrecisionEx(name, baseFlags, ndim, totalElements, -1, 0);
 }
 
 // ============================================================================
