@@ -200,24 +200,24 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
     base[len] = '\0';
     const char* p = base;
 
-    if (strcmp(p, "bit0.125") == 0 || strcmp(p, "0.125bit") == 0 || strcmp(p, "vq64") == 0) return RMDL_FLAG_BIT0125;
-    if (strcmp(p, "bit0.25") == 0 || strcmp(p, "0.25bit") == 0 || strcmp(p, "vq32") == 0) return RMDL_FLAG_BIT025;
-    if (strcmp(p, "bit0.5") == 0 || strcmp(p, "0.5bit") == 0 || strcmp(p, "vq16") == 0) return RMDL_FLAG_BIT05;
-    if (strcmp(p, "bit1") == 0 || strcmp(p, "1bit") == 0 || strcmp(p, "binary") == 0) return RMDL_FLAG_BIT1;
-    if (strcmp(p, "ternary") == 0 || strcmp(p, "bit1.58") == 0 || strcmp(p, "1.58bit") == 0) return RMDL_FLAG_TERNARY;
-    if (strcmp(p, "int2") == 0 || strcmp(p, "bit2") == 0 || strcmp(p, "2bit") == 0) return RMDL_FLAG_INT2;
-    if (strcmp(p, "int3") == 0 || strcmp(p, "bit3") == 0 || strcmp(p, "3bit") == 0) return RMDL_FLAG_INT3;
-    if (strcmp(p, "q4_0") == 0 || strcmp(p, "q4") == 0 || strcmp(p, "int4_block") == 0 || strcmp(p, "block_q4") == 0) return RMDL_FLAG_Q4_0;
-    if (strcmp(p, "int4") == 0 || strcmp(p, "bit4") == 0 || strcmp(p, "4bit") == 0 || strcmp(p, "qint4") == 0) return RMDL_FLAG_INT4;
-    if (strcmp(p, "int5") == 0 || strcmp(p, "bit5") == 0 || strcmp(p, "5bit") == 0) return RMDL_FLAG_INT5;
-    if (strcmp(p, "int6") == 0 || strcmp(p, "bit6") == 0 || strcmp(p, "6bit") == 0) return RMDL_FLAG_INT6;
-    if (strcmp(p, "int7") == 0 || strcmp(p, "bit7") == 0 || strcmp(p, "7bit") == 0) return RMDL_FLAG_INT7;
-    if (strcmp(p, "q8_0") == 0 || strcmp(p, "q8") == 0 || strcmp(p, "int8_block") == 0 || strcmp(p, "block_q8") == 0) return RMDL_FLAG_Q8_0;
-    if (strcmp(p, "int8") == 0 || strcmp(p, "bit8") == 0 || strcmp(p, "8bit") == 0 || strcmp(p, "qint8") == 0) return RMDL_FLAG_INT8;
-    if (strcmp(p, "fp16") == 0 || strcmp(p, "16bit") == 0 || strcmp(p, "half") == 0 || strcmp(p, "float16") == 0) return RMDL_FLAG_FP16;
-    if (strcmp(p, "bf16") == 0 || strcmp(p, "bfloat16") == 0) return RMDL_FLAG_BF16;
-    if (strcmp(p, "fp32") == 0 || strcmp(p, "32bit") == 0 || strcmp(p, "float") == 0 || strcmp(p, "float32") == 0) return RMDL_FLAG_FP32;
-    if (strcmp(p, "fp64") == 0 || strcmp(p, "64bit") == 0 || strcmp(p, "double") == 0) return RMDL_FLAG_FP64;
+    if (strstr(p, "bit0.125") || strstr(p, "0.125bit") || strstr(p, "vq64")) return RMDL_FLAG_BIT0125;
+    if (strstr(p, "bit0.25") || strstr(p, "0.25bit") || strstr(p, "vq32")) return RMDL_FLAG_BIT025;
+    if (strstr(p, "bit0.5") || strstr(p, "0.5bit") || strstr(p, "vq16")) return RMDL_FLAG_BIT05;
+    if (strstr(p, "bit1.58") || strstr(p, "1.58bit") || strstr(p, "ternary")) return RMDL_FLAG_TERNARY;
+    if (strstr(p, "bit1") || strstr(p, "1bit") || strstr(p, "binary")) return RMDL_FLAG_BIT1;
+    if (strstr(p, "q4_0") || strstr(p, "int4_block") || strstr(p, "block_q4") || strncmp(p, "q4", 2) == 0) return RMDL_FLAG_Q4_0;
+    if (strstr(p, "q8_0") || strstr(p, "int8_block") || strstr(p, "block_q8") || strncmp(p, "q8", 2) == 0) return RMDL_FLAG_Q8_0;
+    if (strstr(p, "int2") || strstr(p, "bit2") || strstr(p, "2bit")) return RMDL_FLAG_INT2;
+    if (strstr(p, "int3") || strstr(p, "bit3") || strstr(p, "3bit")) return RMDL_FLAG_INT3;
+    if (strstr(p, "int4") || strstr(p, "bit4") || strstr(p, "4bit") || strstr(p, "qint4")) return RMDL_FLAG_INT4;
+    if (strstr(p, "int5") || strstr(p, "bit5") || strstr(p, "5bit")) return RMDL_FLAG_INT5;
+    if (strstr(p, "int6") || strstr(p, "bit6") || strstr(p, "6bit")) return RMDL_FLAG_INT6;
+    if (strstr(p, "int7") || strstr(p, "bit7") || strstr(p, "7bit")) return RMDL_FLAG_INT7;
+    if (strstr(p, "int8") || strstr(p, "bit8") || strstr(p, "8bit") || strstr(p, "qint8")) return RMDL_FLAG_INT8;
+    if (strstr(p, "bf16") || strstr(p, "bfloat16")) return RMDL_FLAG_BF16;
+    if (strstr(p, "fp16") || strstr(p, "16bit") || strstr(p, "half") || strstr(p, "float16")) return RMDL_FLAG_FP16;
+    if (strstr(p, "fp32") || strstr(p, "32bit") || strstr(p, "float") || strstr(p, "float32")) return RMDL_FLAG_FP32;
+    if (strstr(p, "fp64") || strstr(p, "64bit") || strstr(p, "double")) return RMDL_FLAG_FP64;
     return RMDL_FLAG_INT8;
 }
 
@@ -273,7 +273,7 @@ static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFla
         if (ndim <= 1 || (name && (strstr(name, "norm") || strstr(name, "bias")))) {
             return RMDL_FLAG_FP16; // Norms and biases preserved at FP16 for zero variance distortion
         }
-        return RMDL_FLAG_INT8; // Embeddings and LM Head preserved at INT8 for stable vocabulary distribution
+        return RMDL_FLAG_Q8_0; // Embeddings and LM Head preserved at block Q8_0 for stable vocabulary distribution
     }
     return cleanBase;
 }

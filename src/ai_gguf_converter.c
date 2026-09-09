@@ -262,8 +262,13 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Resolve target RMDL quantization flags
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
     bool optNoise = false;
-    if (precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
-                      strstr(precision, "preserve") || strstr(precision, "mixed"))) {
+    uint32_t cleanBase = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
+    bool isLowBit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_INT4 | RMDL_FLAG_INT3 |
+                                 RMDL_FLAG_INT2 | RMDL_FLAG_TERNARY | RMDL_FLAG_BIT1 |
+                                 RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) != 0;
+    bool forcePure = precision && (strstr(precision, "pure") || strstr(precision, "force_pure") || strstr(precision, "raw"));
+    if ((isLowBit && !forcePure) || (precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
+                                                  strstr(precision, "preserve") || strstr(precision, "mixed")))) {
         optNoise = true;
         rmdlFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
