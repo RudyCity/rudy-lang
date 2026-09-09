@@ -16,7 +16,10 @@ bool rmdlReadQuantizedTensorData(FILE* f, uint32_t flags, int64_t totalElements,
     float scale = 1.0f;
     size_t rawLen = 0;
 
-    if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+    if (flags & RMDL_FLAG_Q8_0) {
+        scale = 1.0f;
+        rawLen = ((size_t)totalElements + 31) / 32 * sizeof(RmdlBlockQ8_0);
+    } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
         if (fread(&scale, sizeof(float), 1, f) != 1) return false;
         int wPerBit = rmdlSubBitWeightsPerBit(flags);
         int wPerByte = wPerBit * 8;
@@ -87,7 +90,17 @@ const double* tensorGetDataOrDequant(ObjTensor* t) {
     double scale = t->scalarParam;
     const uint8_t* raw = (const uint8_t*)t->gpuPointer;
 
-    if (flags & RMDL_FLAG_INT4) {
+    if (flags & RMDL_FLAG_Q8_0) {
+        const RmdlBlockQ8_0* blocks = (const RmdlBlockQ8_0*)raw;
+        size_t nb = (total + 31) / 32;
+        size_t idx = 0;
+        for (size_t b = 0; b < nb && idx < total; b++) {
+            double d = (double)rmdlFp16ToFloat(blocks[b].d);
+            for (int k = 0; k < 32 && idx < total; k++) {
+                s_dequantScratch[idx++] = (double)blocks[b].qs[k] * d;
+            }
+        }
+    } else if (flags & RMDL_FLAG_INT4) {
         size_t half = total / 2;
         size_t i = 0;
         for (size_t b = 0; b < half; b++) {

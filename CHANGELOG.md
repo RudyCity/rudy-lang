@@ -2,6 +2,24 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.166.0] - 2026-09-09
+
+### Added
+- **Block-Level Quantization (Q8_0) Parity with GGML/llama.cpp (`include/rudy/ai_model_format.h`, `src/ai_rmdl_gemv.c`, `src/ai_gguf_converter.c`, `src/ai_quant_stream.c`)**:
+  - Implemented block-level 32-element INT8 quantization with per-block IEEE 754 half-precision (FP16) delta scale (`RMDL_FLAG_Q8_0 = 0x00200000`, `RmdlBlockQ8_0` struct of 34 bytes).
+  - Eliminates single-tensor global scale precision collapse on large models by computing fine-grained local dynamic ranges across every 32-weight slice.
+  - Fully integrated into `gguf-to-rmdl`, `rmdl-to-gguf`, `rmdlExportModelEx`, `rmdlReadQuantizedTensorData`, and `rmdlLoadModel`.
+- **AVX2 Hardware Fused Vector GEMV for Q8_0 (`rmdlGemvQ8_0` in `src/ai_rmdl_gemv.c`)**:
+  - Vectorized block-level dot products using `_mm256_sign_epi8`, `_mm256_maddubs_epi16`, `_mm256_madd_epi16`, and `_mm256_fmadd_ps` to compute quantized dot products directly in 256-bit SIMD registers with zero heap allocations.
+- **Instruct ChatML Prompt Formatting (`wrapChatML` in `src/ai_rmdl_engine.c`)**:
+  - Automatically wraps instruct prompts with canonical ChatML tags and system persona `<|im_start|>system\nYou are a helpful, accurate assistant...<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n` when vocabulary contains `<|im_start|>`.
+- **Comprehensive Multi-Stop Token Handling (`src/ai_rmdl_engine.c`)**:
+  - Evaluates special token IDs and strings (`<|im_end|>`, `<|endoftext|>`, `</s>`, `<|im_start|>`) alongside tokenizer dictionary stop tokens to cleanly terminate generation at end-of-turn.
+
+### Fixed
+- **Precision Flag Masking Fix in `RMDL_FLAG_OPTIMIZED_MASK`**:
+  - Corrected `RMDL_FLAG_OPTIMIZED_MASK` to strictly `0x000F0000`, preventing precision flags like `RMDL_FLAG_Q8_0` from being stripped when determining tensor format during serialization and loading.
+
 ## [7.165.1] - 2026-09-09
 
 ### Fixed

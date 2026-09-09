@@ -1,6 +1,7 @@
 #include "rudy/ai_gguf_converter.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_quant_pack.h"
+#include "rudy/ai_rmdl_gemv.h"
 #include "rudy/gguf.h"
 #include "rudy/gguf_dequant.h"
 #include "rudy/memory.h"
@@ -369,7 +370,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
     uint8_t* rawBuf   = (uint8_t*)malloc(maxRawBytes + 4096);
     float*   fp32Buf  = (float*)malloc(kChunkElems * sizeof(float));
-    int8_t*  writeBuf = (int8_t*)malloc(kChunkElems + 4096);
+    size_t   writeBufCap = (kChunkElems * 2) + 8192;
+    int8_t*  writeBuf = (int8_t*)malloc(writeBufCap);
     uint16_t* halfBuf = (uint16_t*)writeBuf; /* alias for fp16/bf16 output */
     float*   sampleBuf = (float*)malloc(16384 * sizeof(float));
 
@@ -488,6 +490,23 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                         : rmdlFloatToBf16(fp32Buf[k]);
                 }
                 fwrite(halfBuf, sizeof(uint16_t), (size_t)chunkElems, fOut);
+                processedElems += chunkElems;
+            }
+        } else if (tFlags & RMDL_FLAG_Q8_0) {
+            /* Block-level Q8_0: 32 int8 weights + 1 FP16 scale = 34 bytes per 32 elements (GGML Q8_0 parity) */
+            while (processedElems < elems) {
+                uint64_t chunkElems = elems - processedElems;
+                if (chunkElems > kChunkElems) chunkElems = kChunkElems;
+                chunkElems = (chunkElems / 32) * 32;
+                if (chunkElems == 0) chunkElems = (elems - processedElems > 32) ? 32 : (elems - processedElems);
+
+                size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
+                ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+
+                int64_t numBlocks = (chunkElems + 31) / 32;
+                RmdlBlockQ8_0* q8Blocks = (RmdlBlockQ8_0*)writeBuf;
+                quantizeRowQ8_0(fp32Buf, q8Blocks, chunkElems);
+                fwrite(q8Blocks, sizeof(RmdlBlockQ8_0), (size_t)numBlocks, fOut);
                 processedElems += chunkElems;
             }
         } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
@@ -790,7 +809,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("High-Performance GGUF to Native Rudy Binary Model (.rmdl) Converter.\n\n");
         printf("Options:\n");
         printf("  -o, --output FILE    Output .rmdl file path (required)\n");
-        printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2, int3, int4, int5, int6, int7, int8 [default], fp16, bf16, fp32\n");
+        printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0 [block-scaled GGML parity], fp16, bf16, fp32\n");
         printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
         printf("  --opt-noise          Enable advanced noise reduction (mixed-precision sensitive layer preservation & optimal scale search)\n");
         printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");

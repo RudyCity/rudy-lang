@@ -212,7 +212,17 @@ static bool dequantRmdlTensorToFp32(FILE* fIn, uint32_t flags, int64_t totalElem
     }
 
     const uint8_t* raw = (const uint8_t*)rawBytes;
-    if (flags & RMDL_FLAG_INT4) {
+    if (flags & RMDL_FLAG_Q8_0) {
+        const RmdlBlockQ8_0* blocks = (const RmdlBlockQ8_0*)raw;
+        size_t nb = ((size_t)totalElements + 31) / 32;
+        size_t idx = 0;
+        for (size_t b = 0; b < nb && idx < (size_t)totalElements; b++) {
+            float d = rmdlFp16ToFloat(blocks[b].d);
+            for (int k = 0; k < 32 && idx < (size_t)totalElements; k++) {
+                outFp32[idx++] = (float)blocks[b].qs[k] * d;
+            }
+        }
+    } else if (flags & RMDL_FLAG_INT4) {
         size_t half = (size_t)totalElements / 2;
         size_t i = 0;
         for (size_t b = 0; b < half; b++) {

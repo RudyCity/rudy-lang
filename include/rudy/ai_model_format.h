@@ -32,7 +32,16 @@
 #define RMDL_FLAG_BLOCK_SCALED    0x00020000 // Fine-grained block/group scaling (e.g. 64 or 128 elements per scale)
 #define RMDL_FLAG_OUTLIER_FILTER  0x00040000 // Outlier deadzone & clipping applied
 #define RMDL_FLAG_NOISE_OPTIMIZED 0x00080000 // Full noise-reduction pipeline active
+#define RMDL_FLAG_Q8_0            0x00200000 // Block-level 32-element INT8 with FP16 scale (GGML Q8_0 parity)
 #define RMDL_FLAG_OPTIMIZED_MASK  0x000F0000 // Mask for all optimization flags
+
+#define RMDL_QK8_0 32
+#pragma pack(push, 1)
+typedef struct {
+    uint16_t d;          // FP16 delta scale
+    int8_t   qs[32];     // 32 quantized int8 weights
+} RmdlBlockQ8_0;
+#pragma pack(pop)
 
 // Header layout: 64 bytes total
 #pragma pack(push, 1)

@@ -171,6 +171,7 @@ static inline int rmdlSubBitWeightsPerBit(uint32_t flags) {
 }
 
 static inline const char* rmdlFlagToString(uint32_t flags) {
+    if (flags & RMDL_FLAG_Q8_0) return "q8_0";
     if (flags & RMDL_FLAG_BIT0125) return "bit0.125";
     if (flags & RMDL_FLAG_BIT025) return "bit0.25";
     if (flags & RMDL_FLAG_BIT05) return "bit0.5";
@@ -209,6 +210,7 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
     if (strcmp(p, "int5") == 0 || strcmp(p, "bit5") == 0 || strcmp(p, "5bit") == 0) return RMDL_FLAG_INT5;
     if (strcmp(p, "int6") == 0 || strcmp(p, "bit6") == 0 || strcmp(p, "6bit") == 0) return RMDL_FLAG_INT6;
     if (strcmp(p, "int7") == 0 || strcmp(p, "bit7") == 0 || strcmp(p, "7bit") == 0) return RMDL_FLAG_INT7;
+    if (strcmp(p, "q8_0") == 0 || strcmp(p, "q8") == 0 || strcmp(p, "int8_block") == 0 || strcmp(p, "block_q8") == 0) return RMDL_FLAG_Q8_0;
     if (strcmp(p, "int8") == 0 || strcmp(p, "bit8") == 0 || strcmp(p, "8bit") == 0 || strcmp(p, "qint8") == 0) return RMDL_FLAG_INT8;
     if (strcmp(p, "fp16") == 0 || strcmp(p, "16bit") == 0 || strcmp(p, "half") == 0 || strcmp(p, "float16") == 0) return RMDL_FLAG_FP16;
     if (strcmp(p, "bf16") == 0 || strcmp(p, "bfloat16") == 0) return RMDL_FLAG_BF16;
@@ -218,6 +220,9 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
 }
 
 static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, uint32_t flags) {
+    if (flags & RMDL_FLAG_Q8_0) {
+        return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ8_0);
+    }
     if (flags & RMDL_FLAG_FP64) {
         return totalElements * sizeof(double);
     }
@@ -254,8 +259,8 @@ static inline bool rmdlIsSensitiveTensor(const char* name, uint32_t ndim, uint64
 
 static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements) {
     uint32_t cleanBase = baseFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
-    // If not a low-bit format (already FP16, BF16, FP32, FP64, INT8), keep as is
-    if (cleanBase & (RMDL_FLAG_FP64 | RMDL_FLAG_FP32 | RMDL_FLAG_FP16 | RMDL_FLAG_BF16 | RMDL_FLAG_INT8)) {
+    // If not a low-bit format (already FP16, BF16, FP32, FP64, INT8, Q8_0), keep as is
+    if (cleanBase & (RMDL_FLAG_FP64 | RMDL_FLAG_FP32 | RMDL_FLAG_FP16 | RMDL_FLAG_BF16 | RMDL_FLAG_INT8 | RMDL_FLAG_Q8_0)) {
         return cleanBase;
     }
     // Check sensitive tensor rules

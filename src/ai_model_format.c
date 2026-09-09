@@ -1,6 +1,7 @@
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_quant_pack.h"
 #include "rudy/ai_quant_stream.h"
+#include "rudy/ai_rmdl_gemv.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_training.h"
 #include "rudy/autograd.h"
@@ -326,6 +327,22 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 fwrite(hChunk, sizeof(uint16_t), (size_t)toWrite, f);
                 offset += toWrite;
                 remaining -= toWrite;
+            }
+        } else if (tFlags & RMDL_FLAG_Q8_0) {
+            int64_t total = tens->totalElements;
+            int64_t numBlocks = (total + 31) / 32;
+            RmdlBlockQ8_0* blocks = (RmdlBlockQ8_0*)malloc((size_t)numBlocks * sizeof(RmdlBlockQ8_0));
+            if (blocks) {
+                float fbuf[32];
+                for (int64_t b = 0; b < numBlocks; b++) {
+                    int64_t base = b * 32;
+                    int kMax = (total - base < 32) ? (int)(total - base) : 32;
+                    for (int k = 0; k < kMax; k++) fbuf[k] = (float)tens->data[base + k];
+                    for (int k = kMax; k < 32; k++) fbuf[k] = 0.0f;
+                    quantizeRowQ8_0(fbuf, &blocks[b], 32);
+                }
+                fwrite(blocks, sizeof(RmdlBlockQ8_0), (size_t)numBlocks, f);
+                free(blocks);
             }
         } else if (tFlags & RMDL_FLAG_BIT1) {
             double sumAbs = 0.0;

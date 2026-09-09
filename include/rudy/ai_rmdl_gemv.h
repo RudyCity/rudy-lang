@@ -11,6 +11,8 @@ void rmdlRMSNorm(const float* in, const float* weight, float* out, int64_t dim, 
 void rmdlApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim, int64_t ropeDim,
                    int32_t nHeads, int32_t nKvHeads, float theta);
 void rmdlDispatchGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim);
+void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim);
+void quantizeRowQ8_0(const float* x, void* y, int64_t k);
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);
 
 #endif /* RUDY_AI_RMDL_GEMV_H */

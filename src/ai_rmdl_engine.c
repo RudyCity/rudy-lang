@@ -1,6 +1,7 @@
 #include "rudy/ai_rmdl_engine.h"
 #include "rudy/ai_rmdl_gemv.h"
 #include "rudy/ai_rmdl_vocab.h"
+#include "rudy/ai_quant_pack.h"
 #include "rudy/ai_pure_engine.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_model_format.h"
@@ -296,7 +297,21 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         float scale = (float)emb->scalarParam;
         if (scale == 0.0f) scale = 1.0f;
 
-        if (flags & RMDL_FLAG_BIT1) {
+        if (tokenId < 0 || (ctx->vocab_size > 0 && tokenId >= ctx->vocab_size)) {
+            tokenId = 0;
+        }
+
+        if ((flags & RMDL_FLAG_Q8_0) && emb->gpuPointer != NULL) {
+            int64_t nbPerRow = (dim + 31) / 32;
+            const RmdlBlockQ8_0* row = ((const RmdlBlockQ8_0*)emb->gpuPointer) + tokenId * nbPerRow;
+            for (int64_t b = 0; b < nbPerRow; b++) {
+                float d = rmdlFp16ToFloat(row[b].d);
+                for (int k = 0; k < 32; k++) {
+                    int64_t d_idx = b * 32 + k;
+                    if (d_idx < dim) ctx->h_buf[d_idx] = (float)row[b].qs[k] * d;
+                }
+            }
+        } else if (flags & RMDL_FLAG_BIT1) {
             const uint8_t* raw = (const uint8_t*)emb->gpuPointer;
             int64_t rowBytes = (dim + 7) / 8;
             const uint8_t* row = raw + tokenId * rowBytes;
@@ -646,13 +661,30 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         return rmdlAutoregressiveGeneratePure(modelDict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
     }
 
-    /* 2. Tokenize prompt */
+    /* 2. Tokenize prompt (with auto-ChatML wrapper for instruct models) */
+    char* autoPrompt = NULL;
+    const char* effectivePrompt = prompt;
+    if (ctx->vocab != NULL && strstr(prompt, "<|im_start|>") == NULL) {
+        int32_t imStartId = rmdlVocabLookup(ctx->vocab, "<|im_start|>", 12);
+        if (imStartId >= 0) {
+            const char* sys = "You are a helpful, accurate assistant. Answer concisely in the same language as the user's question.";
+            size_t sysLen = strlen(sys);
+            size_t pLen = strlen(prompt);
+            size_t wrapLen = pLen + sysLen + 128;
+            autoPrompt = (char*)malloc(wrapLen);
+            if (autoPrompt) {
+                snprintf(autoPrompt, wrapLen, "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", sys, prompt);
+                effectivePrompt = autoPrompt;
+            }
+        }
+    }
+
     bool createdTok = false;
     int64_t seq[512];
     int promptLen = 0;
 
     if (ctx->vocab != NULL) {
-        promptLen = rmdlVocabEncode(ctx->vocab, prompt, seq, 256);
+        promptLen = rmdlVocabEncode(ctx->vocab, effectivePrompt, seq, 256);
     } else {
         if (tokDict == NULL) {
             Value modelTok;
@@ -668,7 +700,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             }
         }
 
-        Value encVal = (tokDict != NULL) ? bpeEncodeText(tokDict, prompt, (int)strlen(prompt)) : NONE_VAL;
+        Value encVal = (tokDict != NULL) ? bpeEncodeText(tokDict, effectivePrompt, (int)strlen(effectivePrompt)) : NONE_VAL;
         ObjTensor* inTokens = IS_TENSOR(encVal) ? AS_TENSOR(encVal) : NULL;
 
         if (inTokens != NULL && inTokens->totalElements > 0) {
@@ -677,6 +709,8 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             }
         }
     }
+
+    if (autoPrompt) free(autoPrompt);
 
     if (promptLen <= 0) {
         seq[0] = (ctx->vocab && ctx->vocab->bos_id >= 0) ? ctx->vocab->bos_id : 1;
@@ -798,6 +832,13 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
 
         bool isEos = (ctx->vocab && nextId == ctx->vocab->eos_id) ||
                      nextId == 248044 || nextId == 248046 || nextId == 151643 || nextId == 151645;
+        if (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count) {
+            const char* p = ctx->vocab->id_to_token[nextId];
+            if (p && (strcmp(p, "<|im_end|>") == 0 || strcmp(p, "<|endoftext|>") == 0 ||
+                      strcmp(p, "</s>") == 0 || strcmp(p, "<|im_start|>") == 0)) {
+                isEos = true;
+            }
+        }
         if (tokDict != NULL && !isEos) {
             Value specVal;
             if (dictGetByCString(tokDict, "special_tokens", &specVal) && IS_DICT(specVal)) {
