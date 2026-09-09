@@ -2,6 +2,18 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.179.1] - 2026-09-09
+
+### Added
+- **Next-Gen Future LLM Architecture Reference Engine (`examples/130_nextgen_future_llm_architecture.rdy`)**:
+  - Implemented unified composite block combining Recurrent State Space Attention (`nn.KDA`), Multi-Head Latent Attention (`nn.MLA`), Fine-Grained Sparse Mixture of Experts (`nn.MoE`), and 1.58-Bit Ternary BitNet (`nn.BitLinear`).
+  - Added Dual-System Dynamic Reasoning engine supporting System 1 fast-path reflexes and System 2 Test-Time Training (`nn.TTTLinear`) dynamic test-time compute adaptation loops.
+  - Added Continuous Latent Space World Model (`nn.TextJEPA`) integration for continuous non-discrete target representation.
+
+### Fixed
+- **Memory Safety & GC Discipline in Advanced & Frontier AI Neural Layers**:
+  - Anchored intermediate autograd tensors in `src/ai_advanced_arch.c` (`MLA`, `MoE`, `KDA`, `TTTLinear`) and `src/nn_extra.c` (`BitLinear`) to VM stack via `push(OBJ_VAL(...))` / `pop()` to prevent premature GC reclamation during recursive reasoning loops.
+
 ## [7.179.0] - 2026-09-09
 
 ### Added

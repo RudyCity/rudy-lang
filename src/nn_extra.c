@@ -665,6 +665,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         double gamma = (absSum / (double)W->totalElements) + 1e-7;
 
         ObjTensor* W_ternary = newTensor(W->ndim, W->shape);
+        push(OBJ_VAL(W_ternary));
         for (int64_t i = 0; i < W->totalElements; i++) {
             double scaled = wData[i] / gamma;
             double rounded = round(scaled);
@@ -674,7 +675,10 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         }
 
         ObjTensor* outMat = autogradMatMul(x, W_ternary);
+        push(OBJ_VAL(outMat));
         ObjTensor* out = autogradScalarMul(outMat, gamma);
+        pop(); // outMat
+        pop(); // W_ternary
         *outResult = OBJ_VAL(out);
         return true;
     }

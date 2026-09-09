@@ -348,9 +348,13 @@ Value nnTTTLinearNative(int argCount, Value* args) {
 
     int64_t shape[] = {dim, dim};
     ObjTensor* w_q = tensorRandn(2, shape);
+    push(OBJ_VAL(w_q));
     ObjTensor* w_k = tensorRandn(2, shape);
+    push(OBJ_VAL(w_k));
     ObjTensor* w_v = tensorRandn(2, shape);
+    push(OBJ_VAL(w_v));
     ObjTensor* w_base = tensorZeros(2, shape);
+    push(OBJ_VAL(w_base));
 
     double scale = 1.0 / sqrt((double)dim);
     for (int64_t i = 0; i < w_q->totalElements; i++) w_q->data[i] *= scale;
@@ -379,6 +383,10 @@ Value nnTTTLinearNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // w_base
+    pop(); // w_v
+    pop(); // w_k
+    pop(); // w_q
     return OBJ_VAL(d);
 }
 
@@ -527,17 +535,35 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
             dictGetByCString(dict, "w_o", &woV) && IS_TENSOR(woV)) {
             
             ObjTensor* q = autogradMatMul(x, AS_TENSOR(wqV));
+            push(OBJ_VAL(q));
             ObjTensor* c_kv = autogradMatMul(x, AS_TENSOR(wdkvV)); // low-rank compression
+            push(OBJ_VAL(c_kv));
             ObjTensor* k = autogradMatMul(c_kv, AS_TENSOR(wukV));
+            push(OBJ_VAL(k));
             ObjTensor* v = autogradMatMul(c_kv, AS_TENSOR(wuvV));
+            push(OBJ_VAL(v));
 
             ObjTensor* kt = tensorTranspose(k);
+            push(OBJ_VAL(kt));
             ObjTensor* scores = autogradMatMul(q, kt);
+            push(OBJ_VAL(scores));
             double scale = 1.0 / sqrt((double)(q->shape[q->ndim - 1] > 0 ? q->shape[q->ndim - 1] : 1));
             ObjTensor* scaledScores = autogradScalarMul(scores, scale);
+            push(OBJ_VAL(scaledScores));
             ObjTensor* attnWeights = autogradSoftmax(scaledScores, -1);
+            push(OBJ_VAL(attnWeights));
             ObjTensor* context = autogradMatMul(attnWeights, v);
+            push(OBJ_VAL(context));
             ObjTensor* out = autogradMatMul(context, AS_TENSOR(woV));
+            pop(); // context
+            pop(); // attnWeights
+            pop(); // scaledScores
+            pop(); // scores
+            pop(); // kt
+            pop(); // v
+            pop(); // k
+            pop(); // c_kv
+            pop(); // q
             *outResult = OBJ_VAL(out);
             return true;
         }
@@ -558,24 +584,34 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
 
             // Gate logits: [B, num_experts]
             ObjTensor* logits = autogradMatMul(x, gw);
+            push(OBJ_VAL(logits));
             ObjTensor* gate_weights = autogradSoftmax(logits, -1);
+            push(OBJ_VAL(gate_weights));
 
             // Accumulate Top-K weighted expert outputs
             ObjTensor* first_exp_out = autogradMatMul(x, AS_TENSOR(experts->items.values[0]));
+            push(OBJ_VAL(first_exp_out));
             ObjTensor* out = newTensor(first_exp_out->ndim, first_exp_out->shape);
+            push(OBJ_VAL(out));
 
             int64_t M = x->shape[0];
             int64_t N = first_exp_out->shape[1];
 
             for (int64_t e = 0; e < top_k && e < num_experts; e++) {
                 ObjTensor* exp_out = autogradMatMul(x, AS_TENSOR(experts->items.values[e]));
+                push(OBJ_VAL(exp_out));
                 for (int64_t r = 0; r < M; r++) {
                     double w = gate_weights->data[r * num_experts + e];
                     for (int64_t c = 0; c < N; c++) {
                         out->data[r * N + c] += w * exp_out->data[r * N + c];
                     }
                 }
+                pop(); // exp_out
             }
+            pop(); // out
+            pop(); // first_exp_out
+            pop(); // gate_weights
+            pop(); // logits
             *outResult = OBJ_VAL(out);
             return true;
         }
@@ -602,14 +638,29 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
             dictGetByCString(dict, "w_beta", &bV) && IS_TENSOR(bV)) {
             
             ObjTensor* q = autogradMatMul(x, AS_TENSOR(qV));
+            push(OBJ_VAL(q));
             ObjTensor* k = autogradMatMul(x, AS_TENSOR(kV));
+            push(OBJ_VAL(k));
             ObjTensor* v = autogradMatMul(x, AS_TENSOR(vV));
-            ObjTensor* beta = autogradSigmoid(autogradMatMul(x, AS_TENSOR(bV)));
+            push(OBJ_VAL(v));
+            ObjTensor* b_mat = autogradMatMul(x, AS_TENSOR(bV));
+            push(OBJ_VAL(b_mat));
+            ObjTensor* beta = autogradSigmoid(b_mat);
+            push(OBJ_VAL(beta));
 
             // Recurrent Delta rule: out = q * (beta * (v - k))
             ObjTensor* diff = autogradSub(v, k);
+            push(OBJ_VAL(diff));
             ObjTensor* gated = autogradMul(diff, beta);
+            push(OBJ_VAL(gated));
             ObjTensor* out = autogradMul(q, gated);
+            pop(); // gated
+            pop(); // diff
+            pop(); // beta
+            pop(); // b_mat
+            pop(); // v
+            pop(); // k
+            pop(); // q
             *outResult = OBJ_VAL(out);
             return true;
         }
@@ -657,13 +708,26 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
             
             double lr = (dictGetByCString(dict, "inner_lr", &lrV) && IS_NUMBER(lrV)) ? AS_NUMBER(lrV) : 0.01;
             ObjTensor* q = autogradMatMul(x, AS_TENSOR(qV));
+            push(OBJ_VAL(q));
             ObjTensor* k = autogradMatMul(x, AS_TENSOR(kV));
+            push(OBJ_VAL(k));
             ObjTensor* v = autogradMatMul(x, AS_TENSOR(vV));
+            push(OBJ_VAL(v));
 
             // Inner online LMS fast-weights adaptation step
             ObjTensor* error = autogradSub(v, k);
-            ObjTensor* adapted = autogradAdd(q, autogradScalarMul(error, lr));
+            push(OBJ_VAL(error));
+            ObjTensor* sc = autogradScalarMul(error, lr);
+            push(OBJ_VAL(sc));
+            ObjTensor* adapted = autogradAdd(q, sc);
+            push(OBJ_VAL(adapted));
             ObjTensor* out = autogradAdd(x, adapted); // residual
+            pop(); // adapted
+            pop(); // sc
+            pop(); // error
+            pop(); // v
+            pop(); // k
+            pop(); // q
             *outResult = OBJ_VAL(out);
             return true;
         }
