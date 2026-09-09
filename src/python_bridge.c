@@ -214,9 +214,41 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
             }
             PY_PCLOSE(p);
         }
+#ifdef _WIN32
+        if (!sysPrefix[0]) {
+            p = PY_POPEN("py -c \"import sys; print(sys.prefix)\"", "r");
+            if (p) {
+                if (fgets(sysPrefix, sizeof(sysPrefix), p)) {
+                    size_t l = strlen(sysPrefix);
+                    while (l > 0 && (sysPrefix[l - 1] == '\r' || sysPrefix[l - 1] == '\n')) sysPrefix[--l] = '\0';
+                }
+                PY_PCLOSE(p);
+            }
+        }
+#endif
     }
 
-    // Priority 1: Check vendored third_party/python folder
+    // Priority 1: System environment (if sysPrefix was discovered, load matching DLL with full stdlib)
+    if (sysPrefix[0]) {
+        char buf[512];
+#ifdef _WIN32
+        const char* winDlls[] = {"python314.dll", "python313.dll", "python312.dll", "python311.dll", "python310.dll", "python3.dll", NULL};
+        for (int i = 0; winDlls[i]; i++) {
+            snprintf(buf, sizeof(buf), "%s\\%s", sysPrefix, winDlls[i]);
+            if (tryLoadDll(rt, buf, sysPrefix)) return;
+        }
+#else
+        const char* posixLibs[] = {"libpython3.12.so", "libpython3.11.so", "libpython3.10.so", "libpython3.so", "libpython3.dylib", NULL};
+        for (int i = 0; posixLibs[i]; i++) {
+            snprintf(buf, sizeof(buf), "%s/lib/%s", sysPrefix, posixLibs[i]);
+            if (tryLoadDll(rt, buf, sysPrefix)) return;
+            snprintf(buf, sizeof(buf), "%s/%s", sysPrefix, posixLibs[i]);
+            if (tryLoadDll(rt, buf, sysPrefix)) return;
+        }
+#endif
+    }
+
+    // Priority 2: Check vendored third_party/python folder
 #ifdef _WIN32
     const char* tpWin[] = {
         "third_party\\python\\windows\\python312.dll",
@@ -245,26 +277,6 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
         if (tryLoadDll(rt, tpPosix[i], sysPrefix[0] ? sysPrefix : NULL)) return;
     }
 #endif
-
-    // Priority 2: Client system environment (PATH, pyenv, LOCALAPPDATA, PYTHONHOME)
-    if (sysPrefix[0]) {
-        char buf[512];
-#ifdef _WIN32
-        const char* winDlls[] = {"python314.dll", "python313.dll", "python312.dll", "python311.dll", "python310.dll", "python3.dll", NULL};
-        for (int i = 0; winDlls[i]; i++) {
-            snprintf(buf, sizeof(buf), "%s\\%s", sysPrefix, winDlls[i]);
-            if (tryLoadDll(rt, buf, sysPrefix)) return;
-        }
-#else
-        const char* posixLibs[] = {"libpython3.12.so", "libpython3.11.so", "libpython3.10.so", "libpython3.so", "libpython3.dylib", NULL};
-        for (int i = 0; posixLibs[i]; i++) {
-            snprintf(buf, sizeof(buf), "%s/lib/%s", sysPrefix, posixLibs[i]);
-            if (tryLoadDll(rt, buf, sysPrefix)) return;
-            snprintf(buf, sizeof(buf), "%s/%s", sysPrefix, posixLibs[i]);
-            if (tryLoadDll(rt, buf, sysPrefix)) return;
-        }
-#endif
-    }
 
 #ifdef _WIN32
     const char* userProfile = getenv("USERPROFILE");

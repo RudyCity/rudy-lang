@@ -213,23 +213,26 @@ static void dequantQ2_K(const void* src, float* dst, uint64_t n) {
     const GgufBlockQ2_K* blocks = (const GgufBlockQ2_K*)src;
     uint64_t nb = n / 256;
     for (uint64_t b = 0; b < nb; b++) {
-        float d = ggufFp16ToF32(blocks[b].d);
-        float dmin = ggufFp16ToF32(blocks[b].dmin);
-        const uint8_t* qs = blocks[b].qs;
-        const uint8_t* sc = blocks[b].scales;
-        int idx = 0;
-        for (int j = 0; j < 16; j++) {
-            int scaleVal = (sc[j] & 0xF);
-            int minVal   = (sc[j] >> 4);
-            float dl = d * (float)scaleVal;
-            float ml = dmin * (float)minVal;
-            for (int l = 0; l < 16; l++) {
-                int qIdx = idx / 4;
-                int shift = (idx % 4) * 2;
-                int q = (qs[qIdx] >> shift) & 3;
-                dst[b * 256 + idx] = dl * (float)q - ml;
-                idx++;
+        const float d   = ggufFp16ToF32(blocks[b].d);
+        const float min = ggufFp16ToF32(blocks[b].dmin);
+        const uint8_t* q = blocks[b].qs;
+        int is = 0;
+        for (int step = 0; step < 256; step += 128) {
+            int shift = 0;
+            for (int j = 0; j < 4; ++j) {
+                uint8_t sc0 = blocks[b].scales[is++];
+                float dl0 = d * (float)(sc0 & 0xF);
+                float ml0 = min * (float)(sc0 >> 4);
+                for (int l = 0; l < 16; ++l) *dst++ = dl0 * (float)((int8_t)((q[l] >> shift) & 3)) - ml0;
+
+                uint8_t sc1 = blocks[b].scales[is++];
+                float dl1 = d * (float)(sc1 & 0xF);
+                float ml1 = min * (float)(sc1 >> 4);
+                for (int l = 0; l < 16; ++l) *dst++ = dl1 * (float)((int8_t)((q[l + 16] >> shift) & 3)) - ml1;
+
+                shift += 2;
             }
+            q += 32;
         }
     }
 }
@@ -238,42 +241,53 @@ static void dequantQ2_K(const void* src, float* dst, uint64_t n) {
 static void dequantQ3_K(const void* src, float* dst, uint64_t n) {
     const GgufBlockQ3_K* blocks = (const GgufBlockQ3_K*)src;
     uint64_t nb = n / 256;
+    const uint32_t kmask1 = 0x03030303;
+    const uint32_t kmask2 = 0x0f0f0f0f;
+    uint32_t aux[4];
+    const int8_t* scales = (const int8_t*)aux;
+
     for (uint64_t b = 0; b < nb; b++) {
-        float d = ggufFp16ToF32(blocks[b].d);
-        const uint8_t* qs = blocks[b].qs;
-        const uint8_t* hmask = blocks[b].hmask;
-        const uint8_t* sc = blocks[b].scales;
+        const float d_all = ggufFp16ToF32(blocks[b].d);
+        const uint8_t* q  = blocks[b].qs;
+        const uint8_t* hm = blocks[b].hmask;
+        uint8_t m = 1;
 
-        /* Unpack 16 6-bit scales from 12 bytes */
-        int32_t scales[16];
-        for (int i = 0; i < 8; i++) {
-            scales[i]     = (int32_t)(sc[i] & 0xF);
-            scales[i + 8] = (int32_t)(sc[i] >> 4);
-        }
-        /* Remaining high bits from sc[8..11] */
-        for (int i = 0; i < 4; i++) {
-            scales[i * 2]     |= (int32_t)((sc[8 + i] & 0x03) << 4);
-            scales[i * 2 + 1] |= (int32_t)(((sc[8 + i] >> 2) & 0x03) << 4);
-            scales[i * 2 + 8] |= (int32_t)(((sc[8 + i] >> 4) & 0x03) << 4);
-            scales[i * 2 + 9] |= (int32_t)(((sc[8 + i] >> 6) & 0x03) << 4);
-        }
-        for (int i = 0; i < 16; i++) {
-            scales[i] -= 32; /* Center around 0 */
-        }
+        memcpy(aux, blocks[b].scales, 12);
+        uint32_t tmp = aux[2];
+        aux[2] = ((aux[0] >> 4) & kmask2) | (((tmp >> 4) & kmask1) << 4);
+        aux[3] = ((aux[1] >> 4) & kmask2) | (((tmp >> 6) & kmask1) << 4);
+        aux[0] = (aux[0] & kmask2) | (((tmp >> 0) & kmask1) << 4);
+        aux[1] = (aux[1] & kmask2) | (((tmp >> 2) & kmask1) << 4);
 
-        int idx = 0;
-        for (int j = 0; j < 16; j++) {
-            float dl = d * (float)scales[j];
-            for (int l = 0; l < 16; l++) {
-                int qIdx = idx / 4;
-                int shift = (idx % 4) * 2;
-                int q = (qs[qIdx] >> shift) & 3;
-                int hBit = (hmask[idx / 8] >> (idx % 8)) & 1;
-                q |= (hBit << 2);
-                dst[b * 256 + idx] = dl * ((float)q - 4.0f);
-                idx++;
+        int is = 0;
+        for (int step = 0; step < 256; step += 128) {
+            int shift = 0;
+            for (int j = 0; j < 4; ++j) {
+                float dl0 = d_all * (float)(scales[is++] - 32);
+                for (int l = 0; l < 16; ++l) {
+                    *dst++ = dl0 * (float)((int8_t)((q[l + 0] >> shift) & 3) - ((hm[l + 0] & m) ? 0 : 4));
+                }
+
+                float dl1 = d_all * (float)(scales[is++] - 32);
+                for (int l = 0; l < 16; ++l) {
+                    *dst++ = dl1 * (float)((int8_t)((q[l + 16] >> shift) & 3) - ((hm[l + 16] & m) ? 0 : 4));
+                }
+
+                shift += 2;
+                m <<= 1;
             }
+            q += 32;
         }
+    }
+}
+
+static inline void get_scale_min_k4(int j, const uint8_t* q, uint8_t* d, uint8_t* m) {
+    if (j < 4) {
+        *d = q[j] & 63;
+        *m = q[j + 4] & 63;
+    } else {
+        *d = (q[j + 4] & 0xF) | ((q[j - 4] >> 6) << 4);
+        *m = (q[j + 4] >> 4)  | ((q[j - 0] >> 6) << 4);
     }
 }
 
@@ -282,50 +296,20 @@ static void dequantQ4_K(const void* src, float* dst, uint64_t n) {
     const GgufBlockQ4_K* blocks = (const GgufBlockQ4_K*)src;
     uint64_t nb = n / 256;
     for (uint64_t b = 0; b < nb; b++) {
-        float d = ggufFp16ToF32(blocks[b].d);
-        float dmin = ggufFp16ToF32(blocks[b].dmin);
-        const uint8_t* qs = blocks[b].qs;
-        const uint8_t* sc = blocks[b].scales;
+        const uint8_t* q = blocks[b].qs;
+        const float d   = ggufFp16ToF32(blocks[b].d);
+        const float min = ggufFp16ToF32(blocks[b].dmin);
 
-        /* Unpack 8 scales and 8 mins from 12 packed bytes */
-        uint8_t scalesArr[8], minsArr[8];
-        for (int i = 0; i < 4; i++) {
-            scalesArr[i]     = sc[i] & 0x3F;
-            scalesArr[i + 4] = (sc[i + 4] & 0x3F);
-            minsArr[i]       = sc[i] >> 6 | ((sc[i + 4] >> 6) << 2)
-                             | ((sc[8 + i] >> 4) << 4);
-        }
-        /* Fix: unpack properly following llama.cpp convention */
-        /* Low 6 bits of sc[0..3] are scales[0..3] */
-        /* Low 6 bits of sc[4..7] are scales[4..7] */
-        /* High bits from sc[8..11] */
-        for (int i = 0; i < 4; i++) {
-            scalesArr[i]     = (sc[i] & 0x3F);
-            minsArr[i]       = (sc[i] >> 6);
-        }
-        for (int i = 0; i < 4; i++) {
-            scalesArr[i + 4] = (sc[4 + i] & 0x3F);
-            minsArr[i + 4]   = (sc[4 + i] >> 6);
-        }
-        /* High bits from bytes 8-11 */
-        for (int i = 0; i < 4; i++) {
-            uint8_t sh = sc[8 + i];
-            scalesArr[2 * i]     = (scalesArr[2 * i] & 0x3F)     | ((sh & 0x03) << 6);
-            scalesArr[2 * i + 1] = (scalesArr[2 * i + 1] & 0x3F) | (((sh >> 2) & 0x03) << 6);
-            minsArr[2 * i]       = (minsArr[2 * i] & 0x0F)       | (((sh >> 4) & 0x03) << 4);
-            minsArr[2 * i + 1]   = (minsArr[2 * i + 1] & 0x0F)   | (((sh >> 6) & 0x03) << 4);
-        }
-
-        /* Dequantize 8 sub-blocks of 32 elements each */
-        for (int j = 0; j < 8; j++) {
-            float dl = d * (float)scalesArr[j];
-            float ml = dmin * (float)minsArr[j];
-            const uint8_t* qp = qs + j * 16;
-            float* dp = dst + b * 256 + j * 32;
-            for (int l = 0; l < 16; l++) {
-                dp[l]      = dl * (float)(qp[l] & 0xF) - ml;
-                dp[l + 16] = dl * (float)(qp[l] >> 4)  - ml;
-            }
+        int is = 0;
+        uint8_t sc, m;
+        for (int j = 0; j < 256; j += 64) {
+            get_scale_min_k4(is + 0, blocks[b].scales, &sc, &m);
+            const float d1 = d * (float)sc; const float m1 = min * (float)m;
+            get_scale_min_k4(is + 1, blocks[b].scales, &sc, &m);
+            const float d2 = d * (float)sc; const float m2 = min * (float)m;
+            for (int l = 0; l < 32; ++l) *dst++ = d1 * (float)(q[l] & 0xF) - m1;
+            for (int l = 0; l < 32; ++l) *dst++ = d2 * (float)(q[l] >> 4)  - m2;
+            q += 32; is += 2;
         }
     }
 }
@@ -335,45 +319,23 @@ static void dequantQ5_K(const void* src, float* dst, uint64_t n) {
     const GgufBlockQ5_K* blocks = (const GgufBlockQ5_K*)src;
     uint64_t nb = n / 256;
     for (uint64_t b = 0; b < nb; b++) {
-        float d = ggufFp16ToF32(blocks[b].d);
-        float dmin = ggufFp16ToF32(blocks[b].dmin);
-        const uint8_t* qs = blocks[b].qs;
+        const uint8_t* ql = blocks[b].qs;
         const uint8_t* qh = blocks[b].qh;
-        const uint8_t* sc = blocks[b].scales;
+        const float d   = ggufFp16ToF32(blocks[b].d);
+        const float min = ggufFp16ToF32(blocks[b].dmin);
 
-        /* Unpack scales and mins (same packing as Q4_K) */
-        uint8_t scalesArr[8], minsArr[8];
-        for (int i = 0; i < 4; i++) {
-            scalesArr[i]     = (sc[i] & 0x3F);
-            minsArr[i]       = (sc[i] >> 6);
-        }
-        for (int i = 0; i < 4; i++) {
-            scalesArr[i + 4] = (sc[4 + i] & 0x3F);
-            minsArr[i + 4]   = (sc[4 + i] >> 6);
-        }
-        for (int i = 0; i < 4; i++) {
-            uint8_t sh = sc[8 + i];
-            scalesArr[2 * i]     = (scalesArr[2 * i] & 0x3F)     | ((sh & 0x03) << 6);
-            scalesArr[2 * i + 1] = (scalesArr[2 * i + 1] & 0x3F) | (((sh >> 2) & 0x03) << 6);
-            minsArr[2 * i]       = (minsArr[2 * i] & 0x0F)       | (((sh >> 4) & 0x03) << 4);
-            minsArr[2 * i + 1]   = (minsArr[2 * i + 1] & 0x0F)   | (((sh >> 6) & 0x03) << 4);
-        }
-
-        /* Dequantize 8 sub-blocks of 32 elements each */
-        for (int j = 0; j < 8; j++) {
-            float dl = d * (float)scalesArr[j];
-            float ml = dmin * (float)minsArr[j];
-            const uint8_t* qp = qs + j * 16;
-            const uint8_t* hp = qh + j * 4;
-            float* dp = dst + b * 256 + j * 32;
-            for (int l = 0; l < 16; l++) {
-                uint8_t hBit0 = (hp[l / 2] >> ((l % 2) * 4)) & 1;
-                uint8_t hBit1 = (hp[l / 2] >> ((l % 2) * 4 + 1)) & 1;
-                int q0 = (int)(qp[l] & 0xF) | ((int)hBit0 << 4);
-                int q1 = (int)(qp[l] >> 4)  | ((int)hBit1 << 4);
-                dp[l]      = dl * (float)q0 - ml;
-                dp[l + 16] = dl * (float)q1 - ml;
-            }
+        int is = 0;
+        uint8_t sc, m;
+        uint8_t u1 = 1, u2 = 2;
+        for (int j = 0; j < 256; j += 64) {
+            get_scale_min_k4(is + 0, blocks[b].scales, &sc, &m);
+            const float d1 = d * (float)sc; const float m1 = min * (float)m;
+            get_scale_min_k4(is + 1, blocks[b].scales, &sc, &m);
+            const float d2 = d * (float)sc; const float m2 = min * (float)m;
+            for (int l = 0; l < 32; ++l) *dst++ = d1 * (float)((ql[l] & 0xF) + ((qh[l] & u1) ? 16 : 0)) - m1;
+            for (int l = 0; l < 32; ++l) *dst++ = d2 * (float)((ql[l] >> 4)  + ((qh[l] & u2) ? 16 : 0)) - m2;
+            ql += 32; is += 2;
+            u1 <<= 2; u2 <<= 2;
         }
     }
 }
@@ -383,23 +345,27 @@ static void dequantQ6_K(const void* src, float* dst, uint64_t n) {
     const GgufBlockQ6_K* blocks = (const GgufBlockQ6_K*)src;
     uint64_t nb = n / 256;
     for (uint64_t b = 0; b < nb; b++) {
-        float d = ggufFp16ToF32(blocks[b].d);
+        const float d = ggufFp16ToF32(blocks[b].d);
         const uint8_t* ql = blocks[b].ql;
         const uint8_t* qh = blocks[b].qh;
         const int8_t* sc  = blocks[b].scales;
 
-        for (int j = 0; j < 16; j++) {
-            float dl = d * (float)sc[j];
-            for (int l = 0; l < 16; l++) {
-                int idx = j * 16 + l;
-                int qlIdx = idx / 2;
-                int qlShift = (idx % 2) * 4;
-                int qhIdx = idx / 4;
-                int qhShift = (idx % 4) * 2;
-                int q = ((ql[qlIdx] >> qlShift) & 0xF)
-                      | (((qh[qhIdx] >> qhShift) & 3) << 4);
-                dst[b * 256 + idx] = dl * ((float)q - 32.0f);
+        for (int step = 0; step < 256; step += 128) {
+            for (int l = 0; l < 32; ++l) {
+                int is = l / 16;
+                const int8_t q1 = (int8_t)((ql[l +  0] & 0xF) | (((qh[l] >> 0) & 3) << 4)) - 32;
+                const int8_t q2 = (int8_t)((ql[l + 32] & 0xF) | (((qh[l] >> 2) & 3) << 4)) - 32;
+                const int8_t q3 = (int8_t)((ql[l +  0] >>  4) | (((qh[l] >> 4) & 3) << 4)) - 32;
+                const int8_t q4 = (int8_t)((ql[l + 32] >>  4) | (((qh[l] >> 6) & 3) << 4)) - 32;
+                dst[l +  0] = d * (float)sc[is + 0] * (float)q1;
+                dst[l + 32] = d * (float)sc[is + 2] * (float)q2;
+                dst[l + 64] = d * (float)sc[is + 4] * (float)q3;
+                dst[l + 96] = d * (float)sc[is + 6] * (float)q4;
             }
+            dst += 128;
+            ql  += 64;
+            qh  += 32;
+            sc  += 8;
         }
     }
 }
@@ -411,7 +377,7 @@ static void dequantQ8_K(const void* src, float* dst, uint64_t n) {
     for (uint64_t b = 0; b < nb; b++) {
         float d = blocks[b].d;
         for (int i = 0; i < 256; i++) {
-            dst[b * 256 + i] = d * (float)blocks[b].qs[i];
+            *dst++ = d * (float)blocks[b].qs[i];
         }
     }
 }

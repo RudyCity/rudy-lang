@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.165.0
+## 🚀 Key Features of Rudy v7.165.1
 
 ### 0. Standalone Native RMDL Transformer Inference Engine (v7.165.0)
 Rudy v7.165.0 introduces an entirely self-contained, native Transformer inference engine in pure ANSI C11 (`src/ai_rmdl_engine.c`, `src/ai_rmdl_vocab.c`), eliminating any reliance on external `llama.dll` or `llama_engine` runtimes to execute `.rmdl` binary neural models:

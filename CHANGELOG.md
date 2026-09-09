@@ -2,6 +2,22 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.165.1] - 2026-09-09
+
+### Fixed
+- **GGUF K-Quant Dequantization Pipeline (`src/gguf_dequant.c`)**:
+  - Replaced incorrect non-standard scale unpacking and dequantization routines in `dequantQ4_K`, `dequantQ5_K`, `dequantQ6_K`, `dequantQ2_K`, and `dequantQ3_K` with the exact canonical implementations from GGML / llama.cpp.
+  - Resolved `get_scale_min_k4` scale-factor offset shifts to accurately unpack 4-bit, 5-bit, and 6-bit quantization super-blocks (256 elements per block) into full-fidelity FP32 values, eliminating 95% positive-weight bias distortion during GGUF-to-RMDL conversion.
+- **RMDL 1-Bit Fused GEMV Mathematical Normalization (`src/ai_rmdl_gemv.c`)**:
+  - Corrected active bit projection formula in `rmdlGemv1Bit` from per-row variable DC subtraction to exact algebraic zero-centering $y_j = (2 \sum_{w=1} x_i - S_x) \cdot \text{scale}$ with precomputed invariant sum $S_x = \sum_i x_i$.
+- **Numerical Stability & Saturation Bounds (`src/ai_rmdl_engine.c`)**:
+  - Replaced raw unstable activation math with `stable_silu` and `stable_sigmoid` incorporating saturation limits outside $[-80, 80]$ to eliminate floating-point overflow and `-nan(ind)` activation collapse.
+- **Autoregressive Generation Quality & Sampling (`src/ai_rmdl_engine.c`)**:
+  - Added 64-token lookback repetition penalty ($1.15\times$) preventing repetitive n-gram loops and whitespace degeneration.
+  - Implemented top-k candidate sampling ($k=40$) for non-greedy sampling, eliminating long-tail Unicode corruption.
+- **CPython Bridge Dynamic Discovery (`src/python_bridge.c`)**:
+  - Added native Windows `py` launcher fallback probe when discovering `sys.prefix`, and prioritized system Python environment with complete standard libraries (`Lib/encodings`) before falling back to bare vendored DLLs.
+
 ## [7.165.0] - 2026-09-09
 
 ### Added

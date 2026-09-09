@@ -1,0 +1,16 @@
+#ifndef RUDY_AI_RMDL_GEMV_H
+#define RUDY_AI_RMDL_GEMV_H
+
+#include "rudy/common.h"
+#include "rudy/object.h"
+#include "rudy/value.h"
+#include <stdint.h>
+#include <stdbool.h>
+
+void rmdlRMSNorm(const float* in, const float* weight, float* out, int64_t dim, float eps);
+void rmdlApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim, int64_t ropeDim,
+                   int32_t nHeads, int32_t nKvHeads, float theta);
+void rmdlDispatchGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim);
+void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);
+
+#endif /* RUDY_AI_RMDL_GEMV_H */

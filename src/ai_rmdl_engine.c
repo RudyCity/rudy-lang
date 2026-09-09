@@ -1,10 +1,9 @@
 #include "rudy/ai_rmdl_engine.h"
+#include "rudy/ai_rmdl_gemv.h"
 #include "rudy/ai_rmdl_vocab.h"
 #include "rudy/ai_pure_engine.h"
 #include "rudy/ai_generation.h"
 #include "rudy/ai_model_format.h"
-#include "rudy/ai_quant_pack.h"
-#include "rudy/ai_quant_stream.h"
 #include "rudy/memory.h"
 #include "rudy/object.h"
 #include "rudy/table.h"
@@ -16,246 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
-#include <immintrin.h>
-#define RUDY_HAS_AVX2 1
-#endif
-
-/* ========================================================================
- * 1. High-Performance AVX2 Quantized Matrix-Vector (GEMV) Kernels
- * ======================================================================== */
-
-static void rmdlRMSNorm(const float* in, const float* weight, float* out, int64_t dim, float eps) {
-    if (!in || !out || dim <= 0) return;
-    float sumSq = 0.0f;
-#if defined(RUDY_HAS_AVX2)
-    __m256 vsum = _mm256_setzero_ps();
-    int64_t i = 0;
-    for (; i + 8 <= dim; i += 8) {
-        __m256 v = _mm256_loadu_ps(in + i);
-        vsum = _mm256_fmadd_ps(v, v, vsum);
-    }
-    __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(vsum), _mm256_extractf128_ps(vsum, 1));
-    hsum = _mm_hadd_ps(hsum, hsum);
-    hsum = _mm_hadd_ps(hsum, hsum);
-    sumSq = _mm_cvtss_f32(hsum);
-    for (; i < dim; i++) sumSq += in[i] * in[i];
-#else
-    for (int64_t i = 0; i < dim; i++) sumSq += in[i] * in[i];
-#endif
-
-    float invRms = 1.0f / sqrtf((sumSq / (float)dim) + eps);
-
-#if defined(RUDY_HAS_AVX2)
-    __m256 vinv = _mm256_set1_ps(invRms);
-    i = 0;
-    if (weight != NULL) {
-        for (; i + 8 <= dim; i += 8) {
-            __m256 vin = _mm256_loadu_ps(in + i);
-            __m256 vw  = _mm256_loadu_ps(weight + i);
-            _mm256_storeu_ps(out + i, _mm256_mul_ps(_mm256_mul_ps(vin, vinv), vw));
-        }
-    } else {
-        for (; i + 8 <= dim; i += 8) {
-            __m256 vin = _mm256_loadu_ps(in + i);
-            _mm256_storeu_ps(out + i, _mm256_mul_ps(vin, vinv));
-        }
-    }
-    for (; i < dim; i++) {
-        out[i] = in[i] * invRms * (weight ? weight[i] : 1.0f);
-    }
-#else
-    for (int64_t i = 0; i < dim; i++) {
-        out[i] = in[i] * invRms * (weight ? weight[i] : 1.0f);
-    }
-#endif
-}
-
-static void rmdlApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim,
-                          int32_t nHeads, int32_t nKvHeads, float theta) {
-    if (theta <= 0.0f) theta = 10000.0f;
-    for (int32_t h = 0; h < nHeads; h++) {
-        float* qH = q ? q + (h * headDim) : NULL;
-        for (int64_t i = 0; i + 1 < headDim; i += 2) {
-            float freq = 1.0f / powf(theta, (float)i / (float)headDim);
-            float val = (float)pos * freq;
-            float cosVal = cosf(val);
-            float sinVal = sinf(val);
-
-            if (qH) {
-                float q0 = qH[i], q1 = qH[i + 1];
-                qH[i]     = q0 * cosVal - q1 * sinVal;
-                qH[i + 1] = q0 * sinVal + q1 * cosVal;
-            }
-        }
-    }
-
-    if (k && nKvHeads > 0) {
-        for (int32_t h = 0; h < nKvHeads; h++) {
-            float* kH = k + (h * headDim);
-            for (int64_t i = 0; i + 1 < headDim; i += 2) {
-                float freq = 1.0f / powf(theta, (float)i / (float)headDim);
-                float val = (float)pos * freq;
-                float cosVal = cosf(val);
-                float sinVal = sinf(val);
-
-                float k0 = kH[i], k1 = kH[i + 1];
-                kH[i]     = k0 * cosVal - k1 * sinVal;
-                kH[i + 1] = k0 * sinVal + k1 * cosVal;
-            }
-        }
-    }
-}
-
-// 1-Bit Fused GEMV using Algebraic Identity: x . w = 2 * sum(active) - sum(x)
-static void rmdlGemv1Bit(const float* x, const uint8_t* raw, float scale,
-                         float* y, int64_t inDim, int64_t outDim) {
-    float Sx = 0.0f;
-#if defined(RUDY_HAS_AVX2)
-    __m256 vsum = _mm256_setzero_ps();
-    int64_t i = 0;
-    for (; i + 8 <= inDim; i += 8) {
-        vsum = _mm256_add_ps(vsum, _mm256_loadu_ps(x + i));
-    }
-    __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(vsum), _mm256_extractf128_ps(vsum, 1));
-    hsum = _mm_hadd_ps(hsum, hsum);
-    hsum = _mm_hadd_ps(hsum, hsum);
-    Sx = _mm_cvtss_f32(hsum);
-    for (; i < inDim; i++) Sx += x[i];
-#else
-    for (int64_t i = 0; i < inDim; i++) Sx += x[i];
-#endif
-
-    int64_t bytesPerRow = (inDim + 7) / 8;
-    int64_t nBytes = inDim / 8;
-
-#if defined(_OPENMP)
-    long nRows = (long)outDim;
-    long j;
-#pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows; j++) {
-#else
-    for (int64_t j = 0; j < outDim; j++) {
-#endif
-        const uint8_t* row = raw + (int64_t)j * bytesPerRow;
-        float sumActive = 0.0f;
-        int64_t b = 0;
-        for (; b < nBytes; b++) {
-            uint8_t byte = row[b];
-            if (byte == 0) continue;
-            const float* px = x + b * 8;
-            if (byte == 0xFF) {
-                sumActive += px[0] + px[1] + px[2] + px[3] + px[4] + px[5] + px[6] + px[7];
-            } else {
-                if (byte & 0x01) sumActive += px[0];
-                if (byte & 0x02) sumActive += px[1];
-                if (byte & 0x04) sumActive += px[2];
-                if (byte & 0x08) sumActive += px[3];
-                if (byte & 0x10) sumActive += px[4];
-                if (byte & 0x20) sumActive += px[5];
-                if (byte & 0x40) sumActive += px[6];
-                if (byte & 0x80) sumActive += px[7];
-            }
-        }
-        for (int64_t rem = b * 8; rem < inDim; rem++) {
-            if (row[rem / 8] & (1 << (rem % 8))) sumActive += x[rem];
-        }
-        y[j] = (2.0f * sumActive - Sx) * scale;
-    }
-}
-
-// INT8 GEMV with AVX2 Vectorization
-static void rmdlGemvInt8(const float* x, const int8_t* raw, float scale,
-                         float* y, int64_t inDim, int64_t outDim) {
-#if defined(_OPENMP)
-    long nRows = (long)outDim;
-    long j;
-#pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows; j++) {
-#else
-    for (int64_t j = 0; j < outDim; j++) {
-#endif
-        const int8_t* row = raw + (int64_t)j * inDim;
-        float dot = 0.0f;
-#if defined(RUDY_HAS_AVX2)
-        __m256 vacc0 = _mm256_setzero_ps();
-        __m256 vacc1 = _mm256_setzero_ps();
-        int64_t i = 0;
-        for (; i + 16 <= inDim; i += 16) {
-            __m128i q = _mm_loadu_si128((const __m128i*)(row + i));
-            __m256 f_lo = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q));
-            __m256 f_hi = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q, 8)));
-            __m256 vx_lo = _mm256_loadu_ps(x + i);
-            __m256 vx_hi = _mm256_loadu_ps(x + i + 8);
-            vacc0 = _mm256_fmadd_ps(vx_lo, f_lo, vacc0);
-            vacc1 = _mm256_fmadd_ps(vx_hi, f_hi, vacc1);
-        }
-        __m256 vacc = _mm256_add_ps(vacc0, vacc1);
-        __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(vacc), _mm256_extractf128_ps(vacc, 1));
-        hsum = _mm_hadd_ps(hsum, hsum);
-        hsum = _mm_hadd_ps(hsum, hsum);
-        dot = _mm_cvtss_f32(hsum);
-        for (; i < inDim; i++) dot += x[i] * (float)row[i];
-#else
-        for (int64_t i = 0; i < inDim; i++) dot += x[i] * (float)row[i];
-#endif
-        y[j] = dot * scale;
-    }
-}
-
-// FP32 / FP64 GEMV
-static void rmdlGemvFloat(const float* x, const double* rawDouble, const float* rawFloat,
-                          float* y, int64_t inDim, int64_t outDim) {
-#if defined(_OPENMP)
-    long nRows = (long)outDim;
-    long j;
-#pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows; j++) {
-#else
-    for (int64_t j = 0; j < outDim; j++) {
-#endif
-        float dot = 0.0f;
-        if (rawDouble) {
-            const double* row = rawDouble + j * inDim;
-            for (int64_t i = 0; i < inDim; i++) dot += x[i] * (float)row[i];
-        } else if (rawFloat) {
-            const float* row = rawFloat + j * inDim;
-#if defined(RUDY_HAS_AVX2)
-            __m256 vacc = _mm256_setzero_ps();
-            int64_t i = 0;
-            for (; i + 8 <= inDim; i += 8) {
-                vacc = _mm256_fmadd_ps(_mm256_loadu_ps(x + i), _mm256_loadu_ps(row + i), vacc);
-            }
-            __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(vacc), _mm256_extractf128_ps(vacc, 1));
-            hsum = _mm_hadd_ps(hsum, hsum);
-            hsum = _mm_hadd_ps(hsum, hsum);
-            dot = _mm_cvtss_f32(hsum);
-            for (; i < inDim; i++) dot += x[i] * row[i];
-#else
-            for (int64_t i = 0; i < inDim; i++) dot += x[i] * row[i];
-#endif
-        }
-        y[j] = dot;
-    }
-}
-
-static void rmdlDispatchGemv(const float* x, ObjTensor* W, float* y, int64_t inDim, int64_t outDim) {
-    if (!W || !x || !y) return;
-    uint32_t flags = (uint32_t)W->intParam1;
-    float scale = (float)W->scalarParam;
-    if (scale == 0.0f) scale = 1.0f;
-
-    if (flags & RMDL_FLAG_BIT1) {
-        rmdlGemv1Bit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_INT8) {
-        rmdlGemvInt8(x, (const int8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (W->data != NULL) {
-        rmdlGemvFloat(x, W->data, NULL, y, inDim, outDim);
-    } else if (W->gpuPointer != NULL) {
-        rmdlGemvFloat(x, NULL, (const float*)W->gpuPointer, y, inDim, outDim);
-    }
-}
-
 static ObjTensor* findTensorByName(ObjDict* stateDict, const char* name) {
     if (!stateDict || !name) return NULL;
     Value val;
@@ -265,60 +24,20 @@ static ObjTensor* findTensorByName(ObjDict* stateDict, const char* name) {
     return NULL;
 }
 
-static inline float fp16ToFp32Val(uint16_t h) {
-    uint32_t sign = (h >> 15) & 0x0001;
-    uint32_t exp  = (h >> 10) & 0x001f;
-    uint32_t mant = h & 0x03ff;
-    if (exp == 0) {
-        if (mant == 0) {
-            uint32_t res = sign << 31;
-            float f; memcpy(&f, &res, 4); return f;
-        }
-        while (!(mant & 0x0400)) { mant <<= 1; exp--; }
-        exp++; mant &= ~0x0400;
-    } else if (exp == 31) {
-        uint32_t res = (sign << 31) | 0x7f800000 | (mant << 13);
-        float f; memcpy(&f, &res, 4); return f;
-    }
-    exp = exp + (127 - 15);
-    mant = mant << 13;
-    uint32_t res = (sign << 31) | (exp << 23) | mant;
-    float f; memcpy(&f, &res, 4); return f;
+static inline float stable_sigmoid(float x) {
+    if (x <= -80.0f) return 0.0f;
+    if (x >= 80.0f) return 1.0f;
+    return 1.0f / (1.0f + expf(-x));
 }
 
-static void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
-    if (!t || !out || count <= 0) return;
-    uint32_t flags = (uint32_t)t->intParam1;
-    float scale = (float)t->scalarParam;
-    if (scale == 0.0f) scale = 1.0f;
-
-    if (t->data != NULL) {
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (float)t->data[i];
-    } else if (flags & RMDL_FLAG_FP16) {
-        const uint16_t* raw = (const uint16_t*)t->gpuPointer;
-        if (raw) {
-            for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = fp16ToFp32Val(raw[i]);
-        }
-    } else if (flags & RMDL_FLAG_INT8) {
-        const int8_t* raw = (const int8_t*)t->gpuPointer;
-        if (raw) {
-            for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (float)raw[i] * scale;
-        }
-    } else if (flags & RMDL_FLAG_BIT1) {
-        const uint8_t* raw = (const uint8_t*)t->gpuPointer;
-        if (raw) {
-            for (int64_t i = 0; i < count && i < t->totalElements; i++) {
-                out[i] = (raw[i / 8] & (1 << (i % 8))) ? scale : -scale;
-            }
-        }
-    } else if (t->gpuPointer != NULL) {
-        const float* raw = (const float*)t->gpuPointer;
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = raw[i];
-    }
+static inline float stable_silu(float x) {
+    if (x <= -80.0f) return 0.0f;
+    if (x >= 80.0f) return x;
+    return x / (1.0f + expf(-x));
 }
 
 /* ========================================================================
- * 2. Engine Lifecycle (Context Create, Reset KV, Free)
+ * 1. Engine Lifecycle (Context Create, Reset KV, Free)
  * ======================================================================== */
 
 RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen) {
@@ -339,43 +58,51 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     if (maxSeqLen <= 0) maxSeqLen = RMDL_DEFAULT_MAX_SEQ;
     ctx->max_seq_len = maxSeqLen;
     ctx->norm_eps = 1e-6f;
-    ctx->rope_theta = 10000.0f;
+    ctx->rope_theta = 10000000.0f; /* Qwen3/Qwen3.5 10M freq_base */
 
-    // 1. Resolve Hyperparameters from model metadata
+    /* 1. Resolve Hyperparameters from model metadata */
     int64_t dim = 2560;
-    int32_t nLayers = 33;
+    int32_t nLayers = 32;
     int32_t nHeads = 16;
+    int32_t nKvHeads = 4;   /* Qwen3.8 GQA: 4 KV heads */
     int64_t vocabSize = 248320;
+    int64_t intermediateDim = 9216;
 
     Value vVal;
     if (dictGetByCString(modelDict, "dim", &vVal) && IS_INT(vVal)) dim = AS_INT(vVal);
     else if (dictGetByCString(modelDict, "dim", &vVal) && IS_STRING(vVal)) dim = atoll(AS_CSTRING(vVal));
 
     if (dictGetByCString(modelDict, "layers", &vVal) && IS_INT(vVal)) nLayers = (int32_t)AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "layers", &vVal) && IS_STRING(vVal)) nLayers = (int32_t)atoi(AS_CSTRING(vVal));
+    else if (dictGetByCString(modelDict, "layers", &vVal) && IS_STRING(vVal)) nLayers = atoi(AS_CSTRING(vVal));
+    /* If 33 layers, layer 32 is the MTP (NextN) speculative draft layer; trunk is 32 layers */
+    if (nLayers == 33) nLayers = 32;
 
     if (dictGetByCString(modelDict, "heads", &vVal) && IS_INT(vVal)) nHeads = (int32_t)AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "heads", &vVal) && IS_STRING(vVal)) nHeads = (int32_t)atoi(AS_CSTRING(vVal));
+    else if (dictGetByCString(modelDict, "heads", &vVal) && IS_STRING(vVal)) nHeads = atoi(AS_CSTRING(vVal));
 
     if (dictGetByCString(modelDict, "vocab_size", &vVal) && IS_INT(vVal)) vocabSize = AS_INT(vVal);
     else if (dictGetByCString(modelDict, "vocab_size", &vVal) && IS_STRING(vVal)) vocabSize = atoll(AS_CSTRING(vVal));
 
-    if (nLayers > RMDL_MAX_LAYERS) nLayers = RMDL_MAX_LAYERS;
-    ctx->dim = dim;
-    ctx->n_layers = nLayers;
-    ctx->n_heads = nHeads;
-    ctx->n_kv_heads = nHeads; // default Grouped Query Attention parity
-    ctx->head_dim = dim / (nHeads > 0 ? nHeads : 1);
-    ctx->vocab_size = vocabSize;
-    ctx->intermediate_dim = 9216; // default Qwen intermediate
+    if (dictGetByCString(modelDict, "intermediate_dim", &vVal) && IS_INT(vVal)) intermediateDim = AS_INT(vVal);
+    else if (dictGetByCString(modelDict, "intermediate_dim", &vVal) && IS_STRING(vVal)) intermediateDim = atoll(AS_CSTRING(vVal));
 
-    // 2. Resolve Global Tensors
+    ctx->dim = dim;
+    ctx->vocab_size = vocabSize;
+    ctx->n_layers = (nLayers > RMDL_MAX_LAYERS) ? RMDL_MAX_LAYERS : nLayers;
+    ctx->n_heads = nHeads;
+    ctx->n_kv_heads = nKvHeads;
+    ctx->head_dim = 256;    /* Qwen3.8 Attention head_dim = 256 */
+    ctx->kv_dim = (int64_t)nKvHeads * ctx->head_dim; /* 1024 */
+    ctx->rope_dim = 64;     /* Qwen3.8 RoPE rotary dimension = 64 */
+    ctx->intermediate_dim = intermediateDim;
+
+    /* 2. Resolve Global Tensors */
     ctx->embd_weight = findTensorByName(stateDict, "token_embd.weight");
     ctx->out_norm = findTensorByName(stateDict, "output_norm.weight");
     ctx->lm_head_weight = findTensorByName(stateDict, "output.weight");
     if (!ctx->lm_head_weight) ctx->lm_head_weight = findTensorByName(stateDict, "lm_head.weight");
 
-    // 3. Resolve Per-Layer Tensors
+    /* 3. Resolve Per-Layer Tensors (Qwen3.8 hybrid SSM + Attention weights) */
     for (int32_t i = 0; i < nLayers; i++) {
         char nameBuf[128];
         RmdlLayerWeights* lw = &ctx->layers[i];
@@ -395,8 +122,17 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_v.weight", i);
         lw->v_proj = findTensorByName(stateDict, nameBuf);
 
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_q_norm.weight", i);
+        lw->q_norm = findTensorByName(stateDict, nameBuf);
+
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_k_norm.weight", i);
+        lw->k_norm = findTensorByName(stateDict, nameBuf);
+
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_output.weight", i);
         lw->out_proj = findTensorByName(stateDict, nameBuf);
+
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_gate.weight", i);
+        lw->attn_gate = findTensorByName(stateDict, nameBuf);
 
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.post_attention_norm.weight", i);
         lw->ffn_norm = findTensorByName(stateDict, nameBuf);
@@ -414,35 +150,77 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ffn_down.weight", i);
         lw->down_proj = findTensorByName(stateDict, nameBuf);
 
-        // Optional SSM / Mamba hybrid weights
+        /* SSM / GDN weights */
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_out.weight", i);
         lw->ssm_out = findTensorByName(stateDict, nameBuf);
+
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_conv1d.weight", i);
         lw->ssm_conv1d = findTensorByName(stateDict, nameBuf);
+
         snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_a", i);
         lw->ssm_a = findTensorByName(stateDict, nameBuf);
+
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_alpha.weight", i);
+        lw->ssm_alpha = findTensorByName(stateDict, nameBuf);
+
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_beta.weight", i);
+        lw->ssm_beta = findTensorByName(stateDict, nameBuf);
+
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_dt.bias", i);
+        lw->ssm_dt = findTensorByName(stateDict, nameBuf);
+        if (!lw->ssm_dt) {
+            snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_dt.weight", i);
+            lw->ssm_dt = findTensorByName(stateDict, nameBuf);
+        }
+
+        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_norm.weight", i);
+        lw->ssm_norm = findTensorByName(stateDict, nameBuf);
+
+        /* Pre-dequantize static SSM parameters for rapid token generation */
+        if (lw->ssm_conv1d != NULL) {
+            lw->ssm_conv1d_f = (float*)calloc(32768, sizeof(float));
+            if (lw->ssm_conv1d_f) {
+                dequantize1DToFloat(lw->ssm_conv1d, lw->ssm_conv1d_f, 32768);
+            }
+        }
+        if (lw->ssm_a != NULL) dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
+        if (lw->ssm_dt != NULL) dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
+        if (lw->ssm_norm != NULL) dequantize1DToFloat(lw->ssm_norm, lw->ssm_norm_f, 128);
     }
 
-    // 4. Allocate KV-Cache: [n_layers * max_seq_len * dim]
-    size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)dim * sizeof(float);
+    /* 4. Allocate KV-Cache: [n_layers * max_seq_len * kv_dim] (GQA-correct) */
+    size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)ctx->kv_dim * sizeof(float);
     ctx->k_cache = (float*)calloc(1, kvCacheSize);
     ctx->v_cache = (float*)calloc(1, kvCacheSize);
 
-    // 5. Preallocate Working Activation Buffers
-    ctx->h_buf = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->norm_buf = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->q_buf = (float*)calloc(1, (size_t)dim * 2 * sizeof(float));
-    ctx->k_buf = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->v_buf = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->attn_out_buf = (float*)calloc(1, (size_t)dim * 2 * sizeof(float));
-    ctx->gate_buf = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
-    ctx->up_buf = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
-    ctx->ffn_out_buf = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->logits_buf = (float*)calloc(1, (size_t)vocabSize * sizeof(float));
+    /* 5. Allocate SSM / GDN States */
+    size_t ssmConvSize = (size_t)nLayers * 3 * 8192 * sizeof(float);
+    size_t ssmRecSize  = (size_t)nLayers * 32 * 16384 * sizeof(float);
+    ctx->ssm_conv_state = (float*)calloc(1, ssmConvSize);
+    ctx->ssm_recurrent_state = (float*)calloc(1, ssmRecSize);
+
+    /* 6. Preallocate Working Activation Buffers */
+    ctx->h_buf           = (float*)calloc(1, (size_t)dim * sizeof(float));
+    ctx->norm_buf        = (float*)calloc(1, (size_t)dim * sizeof(float));
+    ctx->norm_weight_buf = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
+    ctx->q_buf           = (float*)calloc(1, 8192 * sizeof(float));
+    ctx->k_buf           = (float*)calloc(1, (size_t)ctx->kv_dim * sizeof(float));
+    ctx->v_buf           = (float*)calloc(1, (size_t)ctx->kv_dim * sizeof(float));
+    ctx->attn_out_buf    = (float*)calloc(1, 8192 * sizeof(float));
+    ctx->gate_buf        = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
+    ctx->up_buf          = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
+    ctx->ffn_out_buf     = (float*)calloc(1, (size_t)dim * sizeof(float));
+    ctx->logits_buf      = (float*)calloc(1, (size_t)vocabSize * sizeof(float));
+
+    ctx->ssm_qkv_buf     = (float*)calloc(1, 8192 * sizeof(float));
+    ctx->ssm_conv_buf    = (float*)calloc(1, 8192 * sizeof(float));
+    ctx->ssm_z_buf       = (float*)calloc(1, 4096 * sizeof(float));
+    ctx->ssm_alpha_buf   = (float*)calloc(1, 32 * sizeof(float));
+    ctx->ssm_beta_buf    = (float*)calloc(1, 32 * sizeof(float));
 
     ctx->current_pos = 0;
 
-    // 6. Load companion vocabulary if available
+    /* 7. Load companion vocabulary if available */
     Value fpVal;
     if (dictGetByCString(modelDict, "filepath", &fpVal) && IS_STRING(fpVal)) {
         ctx->vocab = rmdlVocabLoadCompanion(AS_CSTRING(fpVal));
@@ -454,9 +232,15 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
     if (!ctx) return;
     if (ctx->k_cache && ctx->v_cache) {
-        size_t kvCacheSize = (size_t)ctx->n_layers * (size_t)ctx->max_seq_len * (size_t)ctx->dim * sizeof(float);
+        size_t kvCacheSize = (size_t)ctx->n_layers * (size_t)ctx->max_seq_len * (size_t)ctx->kv_dim * sizeof(float);
         memset(ctx->k_cache, 0, kvCacheSize);
         memset(ctx->v_cache, 0, kvCacheSize);
+    }
+    if (ctx->ssm_conv_state) {
+        memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * 8192 * sizeof(float));
+    }
+    if (ctx->ssm_recurrent_state) {
+        memset(ctx->ssm_recurrent_state, 0, (size_t)ctx->n_layers * 32 * 16384 * sizeof(float));
     }
     ctx->current_pos = 0;
 }
@@ -467,10 +251,19 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
         rmdlVocabFree(ctx->vocab);
         ctx->vocab = NULL;
     }
+    for (int32_t i = 0; i < ctx->n_layers; i++) {
+        if (ctx->layers[i].ssm_conv1d_f) {
+            free(ctx->layers[i].ssm_conv1d_f);
+            ctx->layers[i].ssm_conv1d_f = NULL;
+        }
+    }
     if (ctx->k_cache) free(ctx->k_cache);
     if (ctx->v_cache) free(ctx->v_cache);
+    if (ctx->ssm_conv_state) free(ctx->ssm_conv_state);
+    if (ctx->ssm_recurrent_state) free(ctx->ssm_recurrent_state);
     if (ctx->h_buf) free(ctx->h_buf);
     if (ctx->norm_buf) free(ctx->norm_buf);
+    if (ctx->norm_weight_buf) free(ctx->norm_weight_buf);
     if (ctx->q_buf) free(ctx->q_buf);
     if (ctx->k_buf) free(ctx->k_buf);
     if (ctx->v_buf) free(ctx->v_buf);
@@ -479,168 +272,345 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (ctx->up_buf) free(ctx->up_buf);
     if (ctx->ffn_out_buf) free(ctx->ffn_out_buf);
     if (ctx->logits_buf) free(ctx->logits_buf);
+    if (ctx->ssm_qkv_buf) free(ctx->ssm_qkv_buf);
+    if (ctx->ssm_conv_buf) free(ctx->ssm_conv_buf);
+    if (ctx->ssm_z_buf) free(ctx->ssm_z_buf);
+    if (ctx->ssm_alpha_buf) free(ctx->ssm_alpha_buf);
+    if (ctx->ssm_beta_buf) free(ctx->ssm_beta_buf);
     free(ctx);
 }
 
 /* ========================================================================
- * 3. Transformer Forward Pass per Token
+ * 2. Forward Single Token (Hybrid Qwen3Next Architecture)
  * ======================================================================== */
 
 bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, int pos, float* outLogits) {
-    if (!ctx || pos < 0 || pos >= ctx->max_seq_len) return false;
+    if (!ctx) return false;
     int64_t dim = ctx->dim;
     int32_t nLayers = ctx->n_layers;
 
-    // 1. Embedding Lookup
-    if (ctx->embd_weight != NULL && tokenId >= 0 && tokenId < ctx->vocab_size) {
-        uint32_t flags = (uint32_t)ctx->embd_weight->intParam1;
-        float scale = (float)ctx->embd_weight->scalarParam;
+    /* 1. Token Embedding Lookup */
+    if (ctx->embd_weight) {
+        ObjTensor* emb = ctx->embd_weight;
+        uint32_t flags = (uint32_t)emb->intParam1;
+        float scale = (float)emb->scalarParam;
         if (scale == 0.0f) scale = 1.0f;
 
         if (flags & RMDL_FLAG_BIT1) {
-            int64_t bytesPerRow = (dim + 7) / 8;
-            const uint8_t* row = ((const uint8_t*)ctx->embd_weight->gpuPointer) + tokenId * bytesPerRow;
-            for (int64_t i = 0; i < dim; i++) {
-                ctx->h_buf[i] = (row[i / 8] & (1 << (i % 8))) ? scale : -scale;
+            const uint8_t* raw = (const uint8_t*)emb->gpuPointer;
+            int64_t rowBytes = (dim + 7) / 8;
+            const uint8_t* row = raw + tokenId * rowBytes;
+            for (int64_t d = 0; d < dim; d++) {
+                ctx->h_buf[d] = (row[d / 8] & (1 << (d % 8))) ? scale : -scale;
             }
         } else if (flags & RMDL_FLAG_INT8) {
-            const int8_t* row = ((const int8_t*)ctx->embd_weight->gpuPointer) + tokenId * dim;
-            for (int64_t i = 0; i < dim; i++) ctx->h_buf[i] = (float)row[i] * scale;
-        } else if (ctx->embd_weight->data != NULL) {
-            for (int64_t i = 0; i < dim; i++) ctx->h_buf[i] = (float)ctx->embd_weight->data[tokenId * dim + i];
+            const int8_t* raw = (const int8_t*)emb->gpuPointer;
+            const int8_t* row = raw + tokenId * dim;
+            for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] = (float)row[d] * scale;
+        } else if (emb->data != NULL) {
+            const double* row = emb->data + tokenId * dim;
+            for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] = (float)row[d];
+        } else if (emb->gpuPointer != NULL) {
+            const float* row = ((const float*)emb->gpuPointer) + tokenId * dim;
+            for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] = row[d];
         }
     } else {
-        // Positional sine synthesis fallback
-        for (int64_t i = 0; i < dim; i++) {
-            ctx->h_buf[i] = sinf((float)(tokenId + 1) * 0.0418f * (float)(i + 1));
-        }
+        memset(ctx->h_buf, 0, (size_t)dim * sizeof(float));
     }
 
-    // 2. Multi-Layer Transformer Blocks
+    /* 2. Layer-by-Layer Forward Pass */
     for (int32_t l = 0; l < nLayers; l++) {
         RmdlLayerWeights* lw = &ctx->layers[l];
 
-        // 2a. Input RMSNorm
-        float normW[4096];
-        if (lw->attn_norm && dim <= 4096) {
-            dequantize1DToFloat(lw->attn_norm, normW, dim);
-            rmdlRMSNorm(ctx->h_buf, normW, ctx->norm_buf, dim, ctx->norm_eps);
+        /* Input RMSNorm */
+        if (lw->attn_norm) {
+            dequantize1DToFloat(lw->attn_norm, ctx->norm_weight_buf, dim);
+            rmdlRMSNorm(ctx->h_buf, ctx->norm_weight_buf, ctx->norm_buf, dim, ctx->norm_eps);
         } else {
             rmdlRMSNorm(ctx->h_buf, NULL, ctx->norm_buf, dim, ctx->norm_eps);
         }
 
-        // 2b. Attention / SSM Projection
-        if (lw->qkv_proj != NULL) {
-            // Fused QKV (e.g. 2560 -> 8192)
-            float qkvScratch[8192];
-            int64_t qkvOutDim = (lw->qkv_proj->ndim >= 2) ? lw->qkv_proj->shape[1] : 8192;
-            if (qkvOutDim > 8192) qkvOutDim = 8192;
-            rmdlDispatchGemv(ctx->norm_buf, lw->qkv_proj, qkvScratch, dim, qkvOutDim);
+        if (getenv("RUDY_DEBUG_INFERENCE") != NULL && l < 2) {
+            fprintf(stderr, "  [L%d start] in_h[0]=%.4f, norm_buf[0]=%.4f\n", l, ctx->h_buf[0], ctx->norm_buf[0]);
+        }
 
-            // Extract Q, K, V
-            int64_t qDim = dim;
-            int64_t kvDim = (qkvOutDim >= dim * 2) ? (qkvOutDim - dim) / 2 : dim;
-            if (kvDim > dim) kvDim = dim;
-            memcpy(ctx->q_buf, qkvScratch, (size_t)qDim * sizeof(float));
-            memcpy(ctx->k_buf, qkvScratch + qDim, (size_t)kvDim * sizeof(float));
-            memcpy(ctx->v_buf, qkvScratch + qDim + kvDim, (size_t)kvDim * sizeof(float));
+        bool isAttn = (lw->q_proj != NULL);
 
-            rmdlApplyRoPE(ctx->q_buf, ctx->k_buf, pos, ctx->head_dim, ctx->n_heads, ctx->n_kv_heads, ctx->rope_theta);
+        if (isAttn) {
+            /* ----------------------------------------------------------------
+             * Type A: Standard Multi-Head Attention with Q-Gate and GQA
+             * ---------------------------------------------------------------- */
+            int64_t hDim = ctx->head_dim;       /* 256 */
+            int32_t nHeads = ctx->n_heads;      /* 16 */
+            int32_t nKvHeads = ctx->n_kv_heads; /* 4 */
+            int64_t kvDim = ctx->kv_dim;        /* 1024 */
 
-            // Store K, V in KV-Cache
-            size_t kvOffset = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)pos) * (size_t)dim;
-            memcpy(ctx->k_cache + kvOffset, ctx->k_buf, (size_t)kvDim * sizeof(float));
-            memcpy(ctx->v_cache + kvOffset, ctx->v_buf, (size_t)kvDim * sizeof(float));
+            /* Q & Gate Projection */
+            rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->attn_out_buf, dim, 8192);
+            for (int32_t h = 0; h < nHeads; h++) {
+                const float* srcHead = ctx->attn_out_buf + (int64_t)h * 512;
+                memcpy(ctx->q_buf + (int64_t)h * hDim, srcHead, (size_t)hDim * sizeof(float));
+                memcpy(ctx->gate_buf + (int64_t)h * hDim, srcHead + 256, (size_t)hDim * sizeof(float));
+            }
 
-            if (lw->out_proj != NULL) {
-                // Scaled Dot-Product Attention with past tokens
-                float headScale = 1.0f / sqrtf((float)ctx->head_dim);
-                int64_t heads = ctx->n_heads;
-                int64_t hDim = ctx->head_dim;
+            /* K & V Projections */
+            rmdlDispatchGemv(ctx->norm_buf, lw->k_proj, ctx->k_buf, dim, kvDim);
+            rmdlDispatchGemv(ctx->norm_buf, lw->v_proj, ctx->v_buf, dim, kvDim);
 
-                for (int64_t h = 0; h < heads; h++) {
-                    const float* qH = ctx->q_buf + (h * hDim);
-                    float* outH = ctx->attn_out_buf + (h * hDim);
-                    float maxScore = -1e30f;
-                    float scores[512];
-                    int evalLen = pos + 1;
-                    if (evalLen > 512) evalLen = 512;
+            /* Per-Head Q & K RMSNorm */
+            if (lw->q_norm != NULL) {
+                dequantize1DToFloat(lw->q_norm, ctx->norm_weight_buf, hDim);
+                for (int32_t h = 0; h < nHeads; h++) {
+                    float* qHead = ctx->q_buf + (int64_t)h * hDim;
+                    rmdlRMSNorm(qHead, ctx->norm_weight_buf, qHead, hDim, ctx->norm_eps);
+                }
+            }
+            if (lw->k_norm != NULL) {
+                dequantize1DToFloat(lw->k_norm, ctx->norm_weight_buf, hDim);
+                for (int32_t h = 0; h < nKvHeads; h++) {
+                    float* kHead = ctx->k_buf + (int64_t)h * hDim;
+                    rmdlRMSNorm(kHead, ctx->norm_weight_buf, kHead, hDim, ctx->norm_eps);
+                }
+            }
 
-                    for (int t = 0; t < evalLen; t++) {
-                        size_t tOffset = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)dim + (size_t)(h * hDim);
-                        const float* kT = ctx->k_cache + tOffset;
-                        float dot = 0.0f;
-                        for (int64_t d = 0; d < hDim; d++) dot += qH[d] * kT[d];
-                        float s = dot * headScale;
-                        scores[t] = s;
-                        if (s > maxScore) maxScore = s;
-                    }
+            /* RoPE Rotary Embedding */
+            rmdlApplyRoPE(ctx->q_buf, ctx->k_buf, pos, hDim, ctx->rope_dim, nHeads, nKvHeads, ctx->rope_theta);
 
-                    float sumExp = 0.0f;
-                    for (int t = 0; t < evalLen; t++) {
-                        float ev = expf(scores[t] - maxScore);
-                        scores[t] = ev;
-                        sumExp += ev;
-                    }
-                    float invSum = sumExp > 0.0f ? 1.0f / sumExp : 0.0f;
-                    for (int64_t d = 0; d < hDim; d++) outH[d] = 0.0f;
+            /* Store in KV Cache */
+            size_t kvOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)pos) * (size_t)kvDim;
+            memcpy(ctx->k_cache + kvOff, ctx->k_buf, (size_t)kvDim * sizeof(float));
+            memcpy(ctx->v_cache + kvOff, ctx->v_buf, (size_t)kvDim * sizeof(float));
 
-                    for (int t = 0; t < evalLen; t++) {
-                        size_t tOffset = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)dim + (size_t)(h * hDim);
-                        const float* vT = ctx->v_cache + tOffset;
-                        float w = scores[t] * invSum;
-                        for (int64_t d = 0; d < hDim; d++) outH[d] += w * vT[d];
-                    }
+            /* Multi-Head Attention */
+            float qkScale = 1.0f / sqrtf((float)hDim);
+            int evalLen = pos + 1;
+            if (evalLen > ctx->max_seq_len) evalLen = ctx->max_seq_len;
+            int gqaRatio = nHeads / nKvHeads;
+            float scores[512];
+
+            for (int32_t h = 0; h < nHeads; h++) {
+                int32_t kvHead = h / gqaRatio;
+                const float* qH = ctx->q_buf + (int64_t)h * hDim;
+                float* outH = ctx->attn_out_buf + (int64_t)h * hDim;
+
+                float maxScore = -1e30f;
+                for (int t = 0; t < evalLen; t++) {
+                    size_t tKOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim
+                                   + (size_t)kvHead * (size_t)hDim;
+                    const float* kT = ctx->k_cache + tKOff;
+                    float dot = 0.0f;
+                    for (int64_t d = 0; d < hDim; d++) dot += qH[d] * kT[d];
+                    scores[t] = dot * qkScale;
+                    if (scores[t] > maxScore) maxScore = scores[t];
                 }
 
-                // Project attention output back to residual stream
-                int64_t inProjDim = (lw->out_proj->ndim >= 2) ? lw->out_proj->shape[0] : dim;
-                rmdlDispatchGemv(ctx->attn_out_buf, lw->out_proj, ctx->ffn_out_buf, inProjDim, dim);
-                for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
-            } else if (lw->ssm_out != NULL) {
-                // SSM linear projection
-                int64_t inSsmDim = (lw->ssm_out->ndim >= 2) ? lw->ssm_out->shape[0] : 4096;
-                rmdlDispatchGemv(ctx->attn_out_buf, lw->ssm_out, ctx->ffn_out_buf, inSsmDim, dim);
+                float sumExp = 0.0f;
+                for (int t = 0; t < evalLen; t++) {
+                    float ev = expf(scores[t] - maxScore);
+                    scores[t] = ev;
+                    sumExp += ev;
+                }
+                float invSum = sumExp > 0.0f ? 1.0f / sumExp : 0.0f;
+                for (int64_t d = 0; d < hDim; d++) outH[d] = 0.0f;
+
+                for (int t = 0; t < evalLen; t++) {
+                    size_t tVOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim
+                                   + (size_t)kvHead * (size_t)hDim;
+                    const float* vT = ctx->v_cache + tVOff;
+                    float w = scores[t] * invSum;
+                    for (int64_t d = 0; d < hDim; d++) outH[d] += w * vT[d];
+                }
+            }
+
+            /* Elementwise Gating: attn_out *= sigmoid(gate) */
+            for (int64_t d = 0; d < 4096; d++) {
+                ctx->attn_out_buf[d] *= stable_sigmoid(ctx->gate_buf[d]);
+            }
+
+            /* Output Projection */
+            rmdlDispatchGemv(ctx->attn_out_buf, lw->out_proj, ctx->ffn_out_buf, 4096, dim);
+            for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
+
+        } else {
+            /* ----------------------------------------------------------------
+             * Type B: Gated Delta Net (GDN / Linear Attention / SSM)
+             * ---------------------------------------------------------------- */
+            /* 1. Projections */
+            if (lw->qkv_proj != NULL) {
+                rmdlDispatchGemv(ctx->norm_buf, lw->qkv_proj, ctx->ssm_qkv_buf, dim, 8192);
+            } else {
+                memset(ctx->ssm_qkv_buf, 0, 8192 * sizeof(float));
+            }
+
+            if (lw->attn_gate != NULL) {
+                rmdlDispatchGemv(ctx->norm_buf, lw->attn_gate, ctx->ssm_z_buf, dim, 4096);
+            } else {
+                memset(ctx->ssm_z_buf, 0, 4096 * sizeof(float));
+            }
+
+            if (lw->ssm_alpha != NULL) {
+                rmdlDispatchGemv(ctx->norm_buf, lw->ssm_alpha, ctx->ssm_alpha_buf, dim, 32);
+            } else {
+                memset(ctx->ssm_alpha_buf, 0, 32 * sizeof(float));
+            }
+
+            if (lw->ssm_beta != NULL) {
+                rmdlDispatchGemv(ctx->norm_buf, lw->ssm_beta, ctx->ssm_beta_buf, dim, 32);
+            } else {
+                memset(ctx->ssm_beta_buf, 0, 32 * sizeof(float));
+            }
+
+            /* 2. Causal 1D Depthwise Convolution (Kernel Size 4) on 8192 Channels */
+            float* conv_hist = ctx->ssm_conv_state + (size_t)l * 3 * 8192;
+            const float* W_conv = lw->ssm_conv1d_f;
+            for (int64_t c = 0; c < 8192; c++) {
+                float c0 = conv_hist[0 * 8192 + c];
+                float c1 = conv_hist[1 * 8192 + c];
+                float c2 = conv_hist[2 * 8192 + c];
+                float c3 = ctx->ssm_qkv_buf[c];
+                float sum = c3;
+                if (W_conv != NULL) {
+                    sum = c0 * W_conv[c * 4 + 0] +
+                          c1 * W_conv[c * 4 + 1] +
+                          c2 * W_conv[c * 4 + 2] +
+                          c3 * W_conv[c * 4 + 3];
+                }
+                /* SiLU activation */
+                ctx->ssm_conv_buf[c] = stable_silu(sum);
+
+                /* Update history */
+                conv_hist[0 * 8192 + c] = c1;
+                conv_hist[1 * 8192 + c] = c2;
+                conv_hist[2 * 8192 + c] = c3;
+            }
+
+            /* 3. L2 Normalization on Q (16x128) and K (16x128) */
+            for (int h = 0; h < 16; h++) {
+                float* q_h = ctx->ssm_conv_buf + h * 128;
+                float sum_sq_q = 0.0f;
+                for (int i = 0; i < 128; i++) sum_sq_q += q_h[i] * q_h[i];
+                float scale_q = 1.0f / fmaxf(sqrtf(sum_sq_q), 1e-6f);
+                for (int i = 0; i < 128; i++) q_h[i] *= scale_q;
+
+                float* k_h = ctx->ssm_conv_buf + 2048 + h * 128;
+                float sum_sq_k = 0.0f;
+                for (int i = 0; i < 128; i++) sum_sq_k += k_h[i] * k_h[i];
+                float scale_k = 1.0f / fmaxf(sqrtf(sum_sq_k), 1e-6f);
+                for (int i = 0; i < 128; i++) k_h[i] *= scale_k;
+            }
+
+            /* 4. Recurrent Gated Delta Net Step across 32 Heads */
+            const float gdn_scale = 1.0f / sqrtf(128.0f);
+            float* rec_state_layer = ctx->ssm_recurrent_state + (size_t)l * 32 * 16384;
+
+            for (int h = 0; h < 32; h++) {
+                /* Beta */
+                float beta_val = stable_sigmoid(ctx->ssm_beta_buf[h]);
+
+                /* Alpha biased & softplus */
+                float a_biased = ctx->ssm_alpha_buf[h] + lw->ssm_dt_f[h];
+                float a_softplus = (a_biased > 20.0f) ? a_biased : ((a_biased < -80.0f) ? 0.0f : logf(1.0f + expf(a_biased)));
+                float gate_val = a_softplus * lw->ssm_a_f[h];
+                float decay = (gate_val < -80.0f) ? 0.0f : ((gate_val > 0.0f) ? 1.0f : expf(gate_val));
+
+                float* Sh = rec_state_layer + (size_t)h * 16384;
+
+                /* State decay */
+                for (int elem = 0; elem < 16384; elem++) {
+                    Sh[elem] *= decay;
+                }
+
+                /* Q, K (repeat factor 2: head h uses h / 2) */
+                const float* q_ptr = ctx->ssm_conv_buf + (h / 2) * 128;
+                const float* k_ptr = ctx->ssm_conv_buf + 2048 + (h / 2) * 128;
+                const float* v_ptr = ctx->ssm_conv_buf + 4096 + h * 128;
+
+                /* Delta: delta = (v - S * k) * beta */
+                float delta[128];
+                for (int j = 0; j < 128; j++) {
+                    float dot = 0.0f;
+                    const float* row = Sh + j * 128;
+                    for (int i = 0; i < 128; i++) dot += row[i] * k_ptr[i];
+                    delta[j] = (v_ptr[j] - dot) * beta_val;
+                }
+
+                /* State update: S += outer(delta, k) */
+                for (int j = 0; j < 128; j++) {
+                    float d = delta[j];
+                    float* row = Sh + j * 128;
+                    for (int i = 0; i < 128; i++) row[i] += d * k_ptr[i];
+                }
+
+                /* Output: attn_out = (S * q) * scale */
+                float* out_h = ctx->attn_out_buf + h * 128;
+                for (int j = 0; j < 128; j++) {
+                    float dot = 0.0f;
+                    const float* row = Sh + j * 128;
+                    for (int i = 0; i < 128; i++) dot += row[i] * q_ptr[i];
+                    out_h[j] = dot * gdn_scale;
+                }
+            }
+
+            /* 5. Gated Normalization: RMSNorm per head + SiLU(z) gating */
+            for (int h = 0; h < 32; h++) {
+                float* out_h = ctx->attn_out_buf + h * 128;
+                rmdlRMSNorm(out_h, lw->ssm_norm_f, out_h, 128, ctx->norm_eps);
+            }
+
+            for (int64_t d = 0; d < 4096; d++) {
+                ctx->attn_out_buf[d] *= stable_silu(ctx->ssm_z_buf[d]);
+            }
+
+            /* 6. Output projection & residual */
+            if (lw->ssm_out != NULL) {
+                rmdlDispatchGemv(ctx->attn_out_buf, lw->ssm_out, ctx->ffn_out_buf, 4096, dim);
                 for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
             }
         }
 
-        // 2c. Post-Attention RMSNorm
-        if (lw->ffn_norm && dim <= 4096) {
-            dequantize1DToFloat(lw->ffn_norm, normW, dim);
-            rmdlRMSNorm(ctx->h_buf, normW, ctx->norm_buf, dim, ctx->norm_eps);
+        /* Post-Attention FFN (SwiGLU) */
+        if (lw->ffn_norm) {
+            dequantize1DToFloat(lw->ffn_norm, ctx->norm_weight_buf, dim);
+            rmdlRMSNorm(ctx->h_buf, ctx->norm_weight_buf, ctx->norm_buf, dim, ctx->norm_eps);
         } else {
             rmdlRMSNorm(ctx->h_buf, NULL, ctx->norm_buf, dim, ctx->norm_eps);
         }
 
-        // 2d. SwiGLU Feed-Forward Network
         if (lw->gate_proj && lw->up_proj && lw->down_proj) {
             int64_t ffnDim = ctx->intermediate_dim;
             rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
             rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
-
-            // SwiGLU: silu(gate) * up
             for (int64_t d = 0; d < ffnDim; d++) {
-                float g = ctx->gate_buf[d];
-                float silu = g / (1.0f + expf(-g));
-                ctx->gate_buf[d] = silu * ctx->up_buf[d];
+                ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
             }
-
             rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
         }
+
+        if (getenv("RUDY_DEBUG_INFERENCE") != NULL && l < 2) {
+            float hn = 0.0f;
+            for (int64_t d = 0; d < dim; d++) hn += ctx->h_buf[d] * ctx->h_buf[d];
+            fprintf(stderr, "  [L%d end] h_norm=%.3f, h[0]=%.4f\n", l, sqrtf(hn), ctx->h_buf[0]);
+        }
+        if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
+            float hn = 0.0f;
+            for (int64_t d = 0; d < dim; d++) hn += ctx->h_buf[d] * ctx->h_buf[d];
+            float normVal = sqrtf(hn);
+            if (normVal > 100.0f || l < 5 || l == nLayers - 1) {
+                fprintf(stderr, "  [L%d isAttn=%d] h_norm=%.3f\n", l, isAttn, normVal);
+            }
+        }
     }
 
-    // 3. Final Output RMSNorm
-    float finalNormW[4096];
-    if (ctx->out_norm && dim <= 4096) {
-        dequantize1DToFloat(ctx->out_norm, finalNormW, dim);
-        rmdlRMSNorm(ctx->h_buf, finalNormW, ctx->norm_buf, dim, ctx->norm_eps);
+    /* Final Output RMSNorm */
+    if (ctx->out_norm) {
+        dequantize1DToFloat(ctx->out_norm, ctx->norm_weight_buf, dim);
+        rmdlRMSNorm(ctx->h_buf, ctx->norm_weight_buf, ctx->norm_buf, dim, ctx->norm_eps);
     } else {
         rmdlRMSNorm(ctx->h_buf, NULL, ctx->norm_buf, dim, ctx->norm_eps);
     }
 
-    // 4. Compute Logits via LM Head or Tied Embeddings
+    /* LM Head Logits */
     ObjTensor* lmHead = ctx->lm_head_weight ? ctx->lm_head_weight : ctx->embd_weight;
     if (lmHead && outLogits) {
         rmdlDispatchGemv(ctx->norm_buf, lmHead, outLogits, dim, ctx->vocab_size);
@@ -649,18 +619,18 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 }
 
 /* ========================================================================
- * 4. End-to-End Autoregressive Generator (Standalone C11 Execution)
+ * 3. End-to-End Autoregressive Generator (Standalone C11 Execution)
  * ======================================================================== */
 
 ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
-                                  double temp, double top_p, int top_k,
-                                  ObjDict* tokDict, bool isChat) {
-    (void)top_p; (void)top_k;
+                                   double temp, double top_p, int top_k,
+                                   ObjDict* tokDict, bool isChat) {
+    (void)top_p;
     if (!prompt) prompt = "";
     if (maxTokens <= 0) maxTokens = 32;
     if (maxTokens > 512) maxTokens = 512;
 
-    // 1. Resolve or Create RmdlTransformerContext
+    /* 1. Resolve or Create Context */
     RmdlTransformerContext* ctx = NULL;
     Value ctxVal;
     if (dictGetByCString(modelDict, "__rmdl_ctx__", &ctxVal) && IS_INT(ctxVal)) {
@@ -673,11 +643,10 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     }
 
     if (ctx == NULL) {
-        // Fallback to pure sequential autograd generator if context initialization fails
         return rmdlAutoregressiveGeneratePure(modelDict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
     }
 
-    // 2. Tokenize prompt with companion vocab or BPE
+    /* 2. Tokenize prompt */
     bool createdTok = false;
     int64_t seq[512];
     int promptLen = 0;
@@ -718,23 +687,62 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         rmdlTransformerClearKV(ctx);
     }
 
-    // 3. Prefill Prompt Tokens
+    /* 3. Prefill Prompt Tokens */
     for (int p = 0; p < promptLen; p++) {
         rmdlTransformerForwardToken(ctx, seq[p], p, ctx->logits_buf);
+    }
+
+    if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
+        fprintf(stderr, "[DEBUG Inference] promptLen=%d:", promptLen);
+        for (int p = 0; p < promptLen; p++) fprintf(stderr, " %lld", (long long)seq[p]);
+        fprintf(stderr, "\n");
+
+        int64_t topIdx[5] = {-1, -1, -1, -1, -1};
+        float topVal[5]   = {-1e30f, -1e30f, -1e30f, -1e30f, -1e30f};
+        for (int64_t i = 0; i < ctx->vocab_size; i++) {
+            float v = ctx->logits_buf[i];
+            for (int r = 0; r < 5; r++) {
+                if (v > topVal[r]) {
+                    for (int m = 4; m > r; m--) {
+                        topVal[m] = topVal[m - 1];
+                        topIdx[m] = topIdx[m - 1];
+                    }
+                    topVal[r] = v;
+                    topIdx[r] = i;
+                    break;
+                }
+            }
+        }
+        for (int r = 0; r < 5; r++) {
+            const char* piece = (ctx->vocab && topIdx[r] >= 0 && topIdx[r] < ctx->vocab->count)
+                                ? ctx->vocab->id_to_token[topIdx[r]] : "";
+            fprintf(stderr, "  top %d: id=%lld logit=%.4f piece='%s'\n", r, (long long)topIdx[r], topVal[r], piece);
+        }
     }
 
     int totalLen = promptLen;
     int generatedCount = 0;
 
-    // 4. Autoregressive Generation Loop
+    /* 4. Autoregressive Loop */
     while (generatedCount < maxTokens && totalLen < 510) {
         int64_t vocabSize = ctx->vocab_size;
         float* logits = ctx->logits_buf;
 
-        // Sample next token ID
+        /* Apply repetition penalty (1.15) over last 64 generated tokens */
+        int lookback = totalLen < 64 ? totalLen : 64;
+        for (int p = totalLen - lookback; p < totalLen; p++) {
+            int64_t pastId = seq[p];
+            if (pastId >= 0 && pastId < vocabSize) {
+                if (logits[pastId] > 0.0f) {
+                    logits[pastId] /= 1.15f;
+                } else {
+                    logits[pastId] *= 1.15f;
+                }
+            }
+        }
+
         int64_t nextId = 0;
         if (temp <= 0.01) {
-            // Greedy Argmax
             float best = -1e30f;
             for (int64_t i = 0; i < vocabSize; i++) {
                 if (logits[i] > best) {
@@ -743,47 +751,61 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 }
             }
         } else {
-            // Temperature Softmax Sampling
-            float maxL = -1e30f;
+            /* Top-K sampling (default K=40) */
+            int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
+            int64_t topIdx[128];
+            float topVal[128];
+            for (int r = 0; r < k; r++) { topVal[r] = -1e30f; topIdx[r] = 0; }
+
             for (int64_t i = 0; i < vocabSize; i++) {
-                if (logits[i] > maxL) maxL = logits[i];
+                float v = logits[i];
+                if (v > topVal[k - 1]) {
+                    int r = k - 1;
+                    while (r > 0 && v > topVal[r - 1]) {
+                        topVal[r] = topVal[r - 1];
+                        topIdx[r] = topIdx[r - 1];
+                        r--;
+                    }
+                    topVal[r] = v;
+                    topIdx[r] = i;
+                }
             }
+
+            float maxL = topVal[0];
             float sumExp = 0.0f;
-            for (int64_t i = 0; i < vocabSize; i++) {
-                logits[i] = expf((logits[i] - maxL) / (float)temp);
-                sumExp += logits[i];
+            float probs[128];
+            for (int r = 0; r < k; r++) {
+                probs[r] = expf((topVal[r] - maxL) / (float)temp);
+                sumExp += probs[r];
             }
-            float r = ((float)rand() / (float)RAND_MAX) * sumExp;
+            float rnd = ((float)rand() / (float)RAND_MAX) * sumExp;
             float cum = 0.0f;
-            for (int64_t i = 0; i < vocabSize; i++) {
-                cum += logits[i];
-                if (cum >= r) {
-                    nextId = i;
+            nextId = topIdx[0];
+            for (int r = 0; r < k; r++) {
+                cum += probs[r];
+                if (cum >= rnd) {
+                    nextId = topIdx[r];
                     break;
                 }
             }
         }
 
-        // Check EOS Tokens: <|im_end|>, <|endoftext|>, </s>, <eos>
-        bool isEos = false;
-        if (ctx->vocab != NULL) {
-            if (nextId == ctx->vocab->eos_id ||
-                nextId == 248044 || nextId == 248046 ||
-                nextId == 151643 || nextId == 151645) {
-                isEos = true;
-            }
-        } else {
-            isEos = (nextId == 248044 || nextId == 248046 ||
-                     nextId == 151643 || nextId == 151645);
+        if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
+            const char* piece = (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count)
+                                ? ctx->vocab->id_to_token[nextId] : "";
+            fprintf(stderr, "[STEP %d] nextId=%lld ('%s')\n", generatedCount, (long long)nextId, piece);
         }
+
+        bool isEos = (ctx->vocab && nextId == ctx->vocab->eos_id) ||
+                     nextId == 248044 || nextId == 248046 || nextId == 151643 || nextId == 151645;
         if (tokDict != NULL && !isEos) {
             Value specVal;
             if (dictGetByCString(tokDict, "special_tokens", &specVal) && IS_DICT(specVal)) {
-                ObjDict* specDict = AS_DICT(specVal);
+                ObjDict* sd = AS_DICT(specVal);
                 Value eosId;
-                if ((dictGetByCString(specDict, "<|im_end|>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
-                    (dictGetByCString(specDict, "</s>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
-                    (dictGetByCString(specDict, "<eos>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId)) {
+                if ((dictGetByCString(sd, "<|im_end|>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
+                    (dictGetByCString(sd, "</s>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
+                    (dictGetByCString(sd, "<eos>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId)) {
                     isEos = true;
                 }
             }
@@ -794,11 +816,10 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         totalLen++;
         generatedCount++;
 
-        // Forward next token at current position
         rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
     }
 
-    // 5. Detokenize generated tokens into output string
+    /* 5. Detokenize */
     ObjString* resultStr = NULL;
     if (generatedCount > 0) {
         if (ctx->vocab != NULL) {
@@ -817,7 +838,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             }
 
             Value decVal = bpeDecodeTokens(tokDict, OBJ_VAL(genTensor));
-            pop(); // genTensor
+            pop();
 
             if (IS_STRING(decVal)) {
                 resultStr = AS_STRING(decVal);
@@ -833,7 +854,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     }
 
     if (createdTok) {
-        pop(); // defTok
+        pop();
     }
 
     return resultStr;

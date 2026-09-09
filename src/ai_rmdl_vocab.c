@@ -254,26 +254,55 @@ int32_t rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len) {
 
 int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens) {
     if (!text || !outTokens || maxTokens <= 0) return 0;
-    int textLen = (int)strlen(text);
     int count = 0;
-    int cursor = 0;
 
     if (!vocab) {
-        // Raw byte fallback
-        for (; cursor < textLen && count < maxTokens; cursor++) {
-            outTokens[count++] = (int64_t)(uint8_t)text[cursor];
+        int textLen = (int)strlen(text);
+        for (int i = 0; i < textLen && count < maxTokens; i++) {
+            outTokens[count++] = (int64_t)(uint8_t)text[i];
         }
         return count;
     }
 
-    while (cursor < textLen && count < maxTokens) {
+    /* Convert ASCII whitespace to GPT-2/Qwen BPE unicode characters:
+     * ' '  (0x20) -> 0xC4 0xA0 (Ġ)
+     * '\n' (0x0A) -> 0xC4 0x8A (Ċ)
+     * '\t' (0x09) -> 0xC4 0x89 (ĉ)
+     * '\r' (0x0D) -> 0xC4 0x8D (č) */
+    size_t inLen = strlen(text);
+    char* bpeBuf = (char*)malloc(inLen * 2 + 1);
+    if (!bpeBuf) return 0;
+
+    size_t bpeLen = 0;
+    for (size_t i = 0; i < inLen; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == ' ') {
+            bpeBuf[bpeLen++] = '\xC4';
+            bpeBuf[bpeLen++] = '\xA0';
+        } else if (c == '\n') {
+            bpeBuf[bpeLen++] = '\xC4';
+            bpeBuf[bpeLen++] = '\x8A';
+        } else if (c == '\t') {
+            bpeBuf[bpeLen++] = '\xC4';
+            bpeBuf[bpeLen++] = '\x89';
+        } else if (c == '\r') {
+            bpeBuf[bpeLen++] = '\xC4';
+            bpeBuf[bpeLen++] = '\x8D';
+        } else {
+            bpeBuf[bpeLen++] = (char)c;
+        }
+    }
+    bpeBuf[bpeLen] = '\0';
+
+    int cursor = 0;
+    while (cursor < (int)bpeLen && count < maxTokens) {
         int maxLookahead = 32;
-        if (cursor + maxLookahead > textLen) maxLookahead = textLen - cursor;
+        if (cursor + maxLookahead > (int)bpeLen) maxLookahead = (int)bpeLen - cursor;
         int bestLen = 0;
         int32_t bestId = -1;
 
         for (int l = maxLookahead; l >= 1; l--) {
-            int32_t id = rmdlVocabLookup(vocab, text + cursor, (uint32_t)l);
+            int32_t id = rmdlVocabLookup(vocab, bpeBuf + cursor, (uint32_t)l);
             if (id >= 0) {
                 bestLen = l;
                 bestId = id;
@@ -286,7 +315,7 @@ int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens
             cursor += bestLen;
         } else {
             // Check byte token <0xXX>
-            uint8_t b = (uint8_t)text[cursor];
+            uint8_t b = (uint8_t)bpeBuf[cursor];
             char hexBuf[8];
             snprintf(hexBuf, sizeof(hexBuf), "<0x%02X>", b);
             int32_t bId = rmdlVocabLookup(vocab, hexBuf, 6);
@@ -298,6 +327,7 @@ int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens
             cursor++;
         }
     }
+    free(bpeBuf);
     return count;
 }
 
@@ -329,12 +359,22 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
                 buf[len] = '\0';
             } else {
                 size_t plen = strlen(piece);
-                if (len + plen + 2 >= cap) {
-                    cap = (cap * 2) + plen + 16;
+                if (len + plen + 16 >= cap) {
+                    cap = (cap * 2) + plen + 32;
                     buf = (char*)realloc(buf, cap);
                 }
-                memcpy(buf + len, piece, plen);
-                len += plen;
+                /* Convert GPT-2/Qwen BPE characters back to normal ASCII */
+                for (size_t p = 0; p < plen; p++) {
+                    unsigned char c0 = (unsigned char)piece[p];
+                    if (c0 == 0xC4 && p + 1 < plen) {
+                        unsigned char c1 = (unsigned char)piece[p + 1];
+                        if (c1 == 0xA0) { buf[len++] = ' ';  p++; continue; }
+                        if (c1 == 0x8A) { buf[len++] = '\n'; p++; continue; }
+                        if (c1 == 0x89) { buf[len++] = '\t'; p++; continue; }
+                        if (c1 == 0x8D) { buf[len++] = '\r'; p++; continue; }
+                    }
+                    buf[len++] = (char)c0;
+                }
                 buf[len] = '\0';
             }
         } else if (tid >= 0 && tid < 256) {
