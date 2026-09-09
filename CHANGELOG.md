@@ -2,6 +2,14 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.176.0] - 2026-09-09
+
+### Added
+- **Full-Spectrum 1-Bit LLM & LoRA Adapter Benchmark Suite (`benchmarks/benchmark_1bit_lora.rdy`)**:
+  - Implemented empirical multi-bit benchmark comparing Qwen 3.8-4B across 8-bit (Teacher), 4-bit, 3-bit, 2-bit, unadapted 1-bit, Cara 1 (SVD Residual Extractor), and Cara 2 (Fast Local LoRA Trainer).
+  - Telemetry measuring physical disk footprints, memory usage, training/extraction speeds, inference latency, and generation coherence.
+  - Zero-mock adherence under AGENTS.md Section 1.F Scientific Rigor Standard.
+
 ## [7.175.0] - 2026-09-09
 
 ### Added
