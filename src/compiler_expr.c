@@ -376,6 +376,85 @@ void string(bool canAssign) {
     }
     buffer[outLen] = '\0';
 
+    /* ----------------------------------------------------------------
+     * Implicit / adjacent string literal concatenation (Python-style).
+     * If the very next token (possibly on the next line inside parens)
+     * is also a STRING token, consume it and append its decoded content
+     * to the same buffer.  We keep looping until no more adjacent
+     * string tokens are found.  This allows:
+     *   x = ("Hello, "
+     *         "world!")          # => "Hello, world!"
+     *   LONG = ("first part "
+     *            "second part "
+     *            "third part")   # => one concatenated constant
+     * ---------------------------------------------------------------- */
+    while (check(TOKEN_STRING)) {
+        advance();   /* consume the adjacent string token */
+        const char* raw2    = parser.previous.start;
+        int         rawLen2 = parser.previous.length;
+
+        /* detect prefix (r, b, rb, br) */
+        bool isRaw2  = false;
+        int  offset2 = 0;
+        if (rawLen2 >= 3 && ((raw2[0]=='r'||raw2[0]=='R') && (raw2[1]=='b'||raw2[1]=='B'))) { isRaw2=true;  offset2=2; }
+        else if (rawLen2 >= 3 && ((raw2[0]=='b'||raw2[0]=='B') && (raw2[1]=='r'||raw2[1]=='R'))) { isRaw2=true;  offset2=2; }
+        else if (rawLen2 >= 2 && (raw2[0]=='r'||raw2[0]=='R')) { isRaw2=true;  offset2=1; }
+        else if (rawLen2 >= 2 && (raw2[0]=='b'||raw2[0]=='B')) { isRaw2=false; offset2=1; }
+        raw2    += offset2;
+        rawLen2 -= offset2;
+
+        int quoteLen2 = 1;
+        if (rawLen2 >= 6 && raw2[0]==raw2[1] && raw2[1]==raw2[2]) quoteLen2 = 3;
+
+        const char* content2    = raw2 + quoteLen2;
+        int         contentLen2 = rawLen2 - 2 * quoteLen2;
+        if (contentLen2 < 0) contentLen2 = 0;
+
+        /* grow buffer to fit appended content */
+        char* newBuf = ALLOCATE(char, outLen + contentLen2 + 1);
+        memcpy(newBuf, buffer, outLen);
+        FREE_ARRAY(char, buffer, outLen + 1);
+        buffer = newBuf;
+
+        /* decode and append the second string */
+        for (int i2 = 0; i2 < contentLen2; i2++) {
+            if (!isRaw2 && content2[i2] == '\\' && i2 + 1 < contentLen2) {
+                i2++;
+                switch (content2[i2]) {
+                    case 'n':  buffer[outLen++] = '\n'; break;
+                    case 't':  buffer[outLen++] = '\t'; break;
+                    case 'r':  buffer[outLen++] = '\r'; break;
+                    case '\\': buffer[outLen++] = '\\'; break;
+                    case '\'': buffer[outLen++] = '\''; break;
+                    case '"':  buffer[outLen++] = '"';  break;
+                    case '0':  buffer[outLen++] = '\0'; break;
+                    case 'a':  buffer[outLen++] = '\a'; break;
+                    case 'b':  buffer[outLen++] = '\b'; break;
+                    case 'f':  buffer[outLen++] = '\f'; break;
+                    case 'v':  buffer[outLen++] = '\v'; break;
+                    case 'x': {
+                        if (i2 + 2 < contentLen2) {
+                            char hh1 = content2[i2+1], hh2 = content2[i2+2];
+                            int vv1 = (hh1>='0'&&hh1<='9')?(hh1-'0'):((hh1>='a'&&hh1<='f')?(hh1-'a'+10):((hh1>='A'&&hh1<='F')?(hh1-'A'+10):-1));
+                            int vv2 = (hh2>='0'&&hh2<='9')?(hh2-'0'):((hh2>='a'&&hh2<='f')?(hh2-'a'+10):((hh2>='A'&&hh2<='F')?(hh2-'A'+10):-1));
+                            if (vv1>=0 && vv2>=0) { buffer[outLen++]=(char)((vv1<<4)|vv2); i2+=2; break; }
+                        }
+                        buffer[outLen++] = '\\';
+                        buffer[outLen++] = 'x';
+                        break;
+                    }
+                    default:
+                        buffer[outLen++] = '\\';
+                        buffer[outLen++] = content2[i2];
+                        break;
+                }
+            } else {
+                buffer[outLen++] = content2[i2];
+            }
+        }
+        buffer[outLen] = '\0';
+    }
+
     emitConstant(OBJ_VAL(takeString(buffer, outLen)));
 }
 

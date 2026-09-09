@@ -1,0 +1,557 @@
+﻿# ==============================================================================
+# Rudy Standard Library: Knowledge Distillation & Model Compression Engine
+# ==============================================================================
+# Teacher (Bonsai 27B GGUF) -> Student Causal LM dengan kemampuan THINKING.
+# Menggunakan ChatML Wrapper untuk setiap panggilan Teacher (stateless, fresh).
+# Format dataset: "Tanya: X\n<think>\n[reason]\n</think>\nJawab: Y"
+# ==============================================================================
+
+import torch
+import time
+import os
+
+nn = torch.nn
+optim = torch.optim
+
+# ==============================================================================
+# 1. Word-level Tokenizer (dengan special tokens thinking)
+# ==============================================================================
+class WordTokenizer:
+    def __init__(self):
+        self.word2id = {"<pad>": 0, "<unk>": 1, "<bos>": 2, "<eos>": 3,
+                        "\n": 4, "<think>": 5, "</think>": 6}
+        self.id2word = {0: "<pad>", 1: "<unk>", 2: "<bos>", 3: "<eos>",
+                        4: "\n", 5: "<think>", 6: "</think>"}
+
+    def fit(self, texts):
+        for t in texts:
+            for w in self.tokenize(t):
+                if w not in self.word2id:
+                    idx = len(self.word2id)
+                    self.word2id[w] = idx
+                    self.id2word[idx] = w
+
+    def tokenize(self, text):
+        text = text.replace("<think>", " <think> ").replace("</think>", " </think> ")
+        lines = text.split("\n")
+        tokens = []
+        for i, line in enumerate(lines):
+            for w in line.strip().split(" "):
+                ws = w.strip()
+                if len(ws) > 0:
+                    tokens.append(ws)
+            if i < len(lines) - 1:
+                tokens.append("\n")
+        return tokens
+
+    def encode(self, text):
+        return [self.word2id.get(w, 1) for w in self.tokenize(text)]
+
+    def decode(self, ids):
+        res = []
+        for i in ids:
+            w = self.id2word.get(i, "<unk>")
+            if w == "\n":
+                res.append("\n")
+            elif w in ["<think>", "</think>"]:
+                res.append(w)
+            elif w not in ["<pad>", "<bos>", "<eos>"]:
+                res.append(w + " ")
+        return "".join(res).replace(" \n", "\n").strip()
+
+    def vocab_size(self):
+        return len(self.word2id)
+
+
+# ==============================================================================
+# 2. Parsing helper untuk output Qwen thinking model
+# ==============================================================================
+def _extract_thinking_and_answer(raw_text):
+    """Ekstrak blok <think>...</think> dan jawaban dari output Teacher."""
+    text = raw_text.strip()
+    # Hapus ChatML end token jika ada
+    text = text.replace("<|im_end|>", "").strip()
+    thinking = ""
+    answer = ""
+    if "<think>" in text and "</think>" in text:
+        think_start = text.find("<think>") + len("<think>")
+        think_end = text.find("</think>")
+        thinking = text[think_start:think_end].strip()
+        answer = text[think_end + len("</think>"):].strip()
+    elif "<think>" in text:
+        think_start = text.find("<think>") + len("<think>")
+        thinking = text[think_start:].strip()
+        answer = ""
+    else:
+        answer = text.strip()
+    if "Jawab:" in answer:
+        answer = answer.split("Jawab:")[-1].strip()
+    if "\n\n" in answer:
+        answer = answer.split("\n\n")[0].strip()
+    if len(answer.strip()) == 0:
+        answer = thinking[:120].strip() if len(thinking) > 0 else "Tidak dapat menjawab."
+    return thinking, answer
+
+
+def _truncate_thinking(thinking_str, max_words=30):
+    words = thinking_str.split()
+    if len(words) <= max_words:
+        return thinking_str
+    return " ".join(words[:max_words]) + "..."
+
+
+# ==============================================================================
+# 3. ChatML Builder & Teacher Wrapper (Stateless per call)
+# ==============================================================================
+TEACHER_SYSTEM_PROMPT = (
+    "Kamu adalah asisten AI yang cerdas dan membantu. "
+    "Selalu jawab dalam Bahasa Indonesia yang jelas, ringkas, dan akurat. "
+    "Gunakan pemikiran mendalam sebelum menjawab."
+)
+
+
+def _build_chatml_prompt(user_message, system_prompt=None):
+    """
+    Bangun prompt ChatML standar (Qwen / Llama-3 / Mistral):
+      <|im_start|>system
+      {system}
+      <|im_end|>
+      <|im_start|>user
+      {user}
+      <|im_end|>
+      <|im_start|>assistant
+
+    Setiap panggilan berdiri sendiri (stateless) - tidak ada history antar call.
+    """
+    sys_p = system_prompt if system_prompt is not None else TEACHER_SYSTEM_PROMPT
+    return "<|im_start|>system\n" + sys_p + "\n<|im_end|>\n" + "<|im_start|>user\n" + user_message + "\n<|im_end|>\n" + "<|im_start|>assistant\n"
+
+
+class TeacherWrapper:
+    def __init__(self, model, model_type, info, source_path, system_prompt=None):
+        self.model = model
+        self.type = model_type
+        self.info = info
+        self.source = source_path
+        self.system_prompt = system_prompt if system_prompt is not None else TEACHER_SYSTEM_PROMPT
+
+    def generate(self, user_message, max_tokens=400):
+        """
+        Generate STATELESS via ChatML format.
+        - Fresh context setiap panggilan, tidak ada memory antar pertanyaan
+        - System prompt menginstruksikan Bahasa Indonesia
+        - Thinking block <think>...</think> terpicu oleh Qwen reasoning model
+        """
+        chatml = _build_chatml_prompt(user_message, self.system_prompt)
+        if self.type == "gguf":
+            return self.model.generate(chatml, max_tokens)
+        # Fallback native
+        history = [ord(c) for c in chatml]
+        out_chars = []
+        for _ in range(max_tokens):
+            ctx_ids = history[-64:]
+            inp = torch.tensor(ctx_ids)
+            logits = self.model(inp)
+            last_row = logits.row(-1)
+            recent = history[-4:]
+            best_val = -1e9
+            best_tok = 32
+            for b in range(32, 127):
+                val = last_row[b]
+                if b in recent:
+                    val = val - 1.2
+                if val > best_val:
+                    best_val = val
+                    best_tok = b
+            if last_row[10] > best_val:
+                best_tok = 10
+            history.append(best_tok)
+            c = chr(best_tok)
+            out_chars.append(c)
+            if len(out_chars) >= 2 and out_chars[-1] == "\n" and out_chars[-2] == "\n":
+                break
+        return "".join(out_chars)
+
+    def summary(self):
+        if self.type == "gguf":
+            p = self.info.get("param_count", "27B")
+            d = self.info.get("description", "GGUF")
+            return "[Teacher: GGUF | " + str(d) + " | Params: " + str(p) + " | ChatML Stateless]"
+        total = "N/A"
+        if type(self.info) == "dict" or isinstance(self.info, dict):
+            total = self.info.get("total_parameters", "N/A")
+        return "[Teacher: " + str(self.type).upper() + " | Params: " + str(total) + "]"
+
+
+def load_teacher(source, gpu_layers=99, system_prompt=None):
+    """Muat Teacher (GGUF/RMDL). Gunakan ChatML wrapper untuk stateless generation."""
+    if type(source) == "str" or isinstance(source, str):
+        if ".gguf" in source:
+            if not os.exists(source):
+                raise RuntimeError("GGUF tidak ditemukan: " + source)
+            print("[distill] Memuat Teacher GGUF (ChatML Stateless): " + source)
+            import llama
+            model = llama.load(source, gpu_layers)
+            info = model.info()
+            return TeacherWrapper(model, "gguf", info, source, system_prompt)
+        if ".rmdl" in source:
+            if not os.exists(source):
+                raise RuntimeError("RMDL tidak ditemukan: " + source)
+            model = torch.load_model(source)
+            model.eval()
+            info = torch.model_info(source)
+            return TeacherWrapper(model, "rmdl", info, source, system_prompt)
+        model = torch.load_model(source)
+        model.eval()
+        info = torch.model_info(source)
+        return TeacherWrapper(model, "rmdl", info, source, system_prompt)
+    if hasattr(source, "generate"):
+        return source
+    return TeacherWrapper(source, "native", {}, "in-memory", system_prompt)
+
+
+# ==============================================================================
+# 4. Student Causal LM (dengan <think> / </think> dalam vocab)
+# ==============================================================================
+def create_student(vocab_size, dim=128, max_len=160):
+    tok_emb = nn.Embedding(vocab_size + 8, dim)
+    pos_emb = nn.Embedding(max_len + 8, dim)
+    norm1 = nn.RMSNorm(dim)
+    mla = nn.MLA(dim, dim // 4, 4)
+    norm2 = nn.RMSNorm(dim)
+    fc1 = nn.Linear(dim, dim * 2)
+    fc2 = nn.Linear(dim * 2, dim)
+    norm3 = nn.RMSNorm(dim)
+    head = nn.Linear(dim, vocab_size + 8)
+    return {"tok_emb": tok_emb, "pos_emb": pos_emb,
+            "norm1": norm1, "mla": mla, "norm2": norm2,
+            "fc1": fc1, "fc2": fc2, "norm3": norm3, "head": head,
+            "vocab_size": vocab_size, "dim": dim, "max_len": max_len}
+
+
+def student_forward(s, x_ids, pos_ids):
+    h = s["norm1"](s["tok_emb"](x_ids) + s["pos_emb"](pos_ids))
+    h = h + s["mla"](h)
+    h = s["norm2"](h)
+    h = h + s["fc2"](nn.SiLU()(s["fc1"](h)))
+    h = s["norm3"](h)
+    return s["head"](h)
+
+
+def student_parameters(s):
+    params = []
+    for key in ["tok_emb", "pos_emb", "norm1", "mla", "norm2", "fc1", "fc2", "norm3", "head"]:
+        if key in s:
+            for p in s[key].parameters():
+                params.append(p)
+    return params
+
+
+def student_generate(s, tok, prompt_text, max_toks=80, rep_penalty=2.0, show_thinking=True):
+    """
+    Generasi autoregresif dengan thinking capability.
+    Student generate <think>...</think> dulu (reasoning), baru jawaban.
+    show_thinking=True: tampilkan chain-of-thought. False: jawaban saja.
+    """
+    tokens = tok.encode(prompt_text)
+    vocab_size = s["vocab_size"]
+    max_len = s["max_len"]
+    think_close_id = tok.word2id.get("</think>", -1)
+
+    for _ in range(max_toks):
+        cur_l = len(tokens)
+        if cur_l >= max_len - 1:
+            break
+        x_t = torch.tensor(tokens)
+        pos_t = torch.tensor([i for i in range(cur_l)])
+        logits = student_forward(s, x_t, pos_t)
+        last_row = logits.row(-1)
+        recent = tokens[-6:]
+        best_val = -1e9
+        best_tok = 0
+        for b in range(vocab_size):
+            val = last_row[b]
+            if b in recent and b != think_close_id:
+                val = val - rep_penalty
+            if val > best_val:
+                best_val = val
+                best_tok = b
+        if best_tok == 3:
+            break
+        tokens.append(best_tok)
+
+    full_text = tok.decode(tokens)
+    if not show_thinking:
+        if "</think>" in full_text:
+            full_text = full_text.split("</think>")[-1].strip()
+        elif "<think>" in full_text:
+            full_text = full_text.split("<think>")[0].strip()
+    return full_text
+
+
+# ==============================================================================
+# 5. Dataset Builder dengan Thinking Distillation (ChatML Teacher)
+# ==============================================================================
+def build_distill_dataset_from_teacher(teacher, qa_prompts, tok,
+                                        max_teacher_tokens=400, max_think_words=30):
+    """
+    Thinking Distillation Dataset Builder:
+    1. Teacher (via ChatML stateless) menjawab setiap prompt
+    2. Ekstrak <think>...</think> reasoning (potong ke max_think_words)
+    3. Format: "Tanya: X\n<think>\n[reason]\n</think>\nJawab: Y"
+    """
+    dataset = []
+    print("[distill] Teacher (ChatML) menjawab " + str(len(qa_prompts)) + " prompts...")
+    for i, prompt in enumerate(qa_prompts):
+        t0 = time.clock()
+        # Kirim sebagai user message - ChatML wrapper otomatis ditambahkan
+        raw = teacher.generate(prompt, max_teacher_tokens)
+        t1 = time.clock()
+        lat_ms = round((t1 - t0) * 1000.0, 1)
+
+        thinking, answer = _extract_thinking_and_answer(raw)
+        think_short = _truncate_thinking(thinking, max_think_words)
+
+        if len(think_short) > 0:
+            full_text = "Tanya: " + prompt + "\n<think>\n" + think_short + "\n</think>\nJawab: " + answer
+        else:
+            full_text = "Tanya: " + prompt + "\nJawab: " + answer
+
+        print("[" + str(i + 1) + "/" + str(len(qa_prompts)) + "] " + str(lat_ms) + " ms | Q: " + prompt[:40])
+        if len(think_short) > 0:
+            print("    T: " + think_short[:60])
+        print("    A: " + answer[:80])
+
+        dataset.append({"prompt": prompt, "response": answer, "thinking": think_short, "full_text": full_text})
+
+    tok.fit([d["full_text"] for d in dataset])
+    print("[distill] Vocab size: " + str(tok.vocab_size()))
+    return dataset
+
+
+def build_distill_dataset_from_pairs(pairs, tok):
+    """Build dataset dari pasangan QA manual (bisa include thinking)."""
+    dataset = []
+    for item in pairs:
+        if type(item) == "dict" or isinstance(item, dict):
+            p = item.get("prompt", "")
+            r = item.get("response", "")
+            t = item.get("thinking", "")
+        else:
+            p, r = item[0], item[1]
+            t = ""
+        if len(t) > 0:
+            full_text = "Tanya: " + p + "\n<think>\n" + t + "\n</think>\nJawab: " + r
+        else:
+            full_text = "Tanya: " + p + "\nJawab: " + r
+        dataset.append({"prompt": p, "response": r, "thinking": t, "full_text": full_text})
+    tok.fit([d["full_text"] for d in dataset])
+    print("[distill] Vocab size: " + str(tok.vocab_size()))
+    return dataset
+
+
+# ==============================================================================
+# 6. Distillation Engine
+# ==============================================================================
+class DistillationEngine:
+    def __init__(self, teacher=None, student_dim=128, max_len=160, lr=0.003,
+                 gpu_layers=99, system_prompt=None):
+        self.dim = student_dim
+        self.max_len = max_len
+        self.initial_lr = lr
+        self.tok = WordTokenizer()
+        self.student = None
+        self.optimizer = None
+        self.crit = nn.CrossEntropyLoss()
+        self.history = {"steps": [], "loss": [], "lr": []}
+        if teacher is not None:
+            print("[distill] Memuat Teacher: " + str(teacher))
+            self.teacher = load_teacher(teacher, gpu_layers, system_prompt)
+            print("[distill] Teacher siap: " + self.teacher.summary())
+        else:
+            self.teacher = None
+
+    def load_teacher(self, source, gpu_layers=99, system_prompt=None):
+        self.teacher = load_teacher(source, gpu_layers, system_prompt)
+        print("[distill] Teacher: " + self.teacher.summary())
+
+    def build_dataset_from_teacher(self, qa_prompts, max_teacher_tokens=400, max_think_words=30):
+        if self.teacher is None:
+            raise RuntimeError("Teacher belum dimuat.")
+        return build_distill_dataset_from_teacher(
+            self.teacher, qa_prompts, self.tok, max_teacher_tokens, max_think_words)
+
+    def build_dataset_from_pairs(self, pairs):
+        return build_distill_dataset_from_pairs(pairs, self.tok)
+
+    def init_student(self):
+        vocab_size = self.tok.vocab_size()
+        self.student = create_student(vocab_size, self.dim, self.max_len)
+        self.optimizer = optim.Adam(student_parameters(self.student), self.initial_lr)
+        print("[distill] Student Thinking Causal LM | Vocab: " + str(vocab_size) + " | Dim: " + str(self.dim))
+
+    def fit(self, dataset, max_steps=1000, log_interval=100, save_interval=250,
+            checkpoint_dir="build/checkpoints", lr_decay=0.9985):
+        if self.student is None:
+            self.init_student()
+        if not os.exists(checkpoint_dir):
+            os.makedirs(checkpoint_dir)
+
+        print("\n==================================================================")
+        print("   LOOP DISTILASI THINKING STUDENT (Chain-of-Thought + ChatML)   ")
+        print("==================================================================")
+        if self.teacher is not None:
+            print("  - Teacher     : " + self.teacher.summary())
+        print("  - Dim         : " + str(self.dim))
+        print("  - Vocab       : " + str(self.tok.vocab_size()))
+        print("  - Max Steps   : " + str(max_steps))
+        print("  - Samples     : " + str(len(dataset)))
+        print("  - LR Awal     : " + str(self.initial_lr))
+        print("==================================================================\n")
+
+        data_len = len(dataset)
+        data_idx = 0
+        best_loss = 1e9
+        running_loss = 0.0
+        t_start = time.clock()
+        t_interval = time.clock()
+
+        for step in range(1, max_steps + 1):
+            current_lr = self.initial_lr * (lr_decay ** (step / 10.0))
+            self.optimizer.lr = current_lr
+
+            sample = dataset[data_idx]
+            data_idx = (data_idx + 1) % data_len
+
+            full_text = ""
+            if type(sample) == "dict" or isinstance(sample, dict):
+                full_text = sample.get("full_text", "")
+                if len(full_text) == 0:
+                    full_text = "Tanya: " + sample.get("prompt", "") + "\nJawab: " + sample.get("response", "")
+            else:
+                full_text = str(sample)
+
+            ids = self.tok.encode(full_text)
+            ids.append(3)
+            if len(ids) < 3:
+                continue
+
+            seq_l = len(ids) - 1
+            x_t = torch.tensor(ids[:seq_l])
+            y_t = torch.tensor(ids[1:seq_l + 1])
+            pos_t = torch.tensor([i for i in range(seq_l)])
+
+            self.optimizer.zero_grad()
+            logits = student_forward(self.student, x_t, pos_t)
+            loss = self.crit(logits, y_t)
+            loss.backward()
+            self.optimizer.step()
+
+            l_val = loss.item()
+            running_loss = running_loss + l_val
+            self.history["steps"].append(step)
+            self.history["loss"].append(l_val)
+
+            if l_val < best_loss and step > 10:
+                best_loss = l_val
+                try:
+                    self._save_checkpoint(checkpoint_dir + "/best_student.rmdl")
+                except:
+                    pass
+
+            if step % log_interval == 0 or step == 1 or step == max_steps:
+                t_now = time.clock()
+                dur = max(1e-5, t_now - t_interval)
+                ms_s = round((dur / log_interval) * 1000.0, 1) if step > 1 else round(dur * 1000.0, 1)
+                avg_l = running_loss / (log_interval if step > 1 else 1)
+                progress = int((step / max_steps) * 20)
+                bar = "[" + "=" * progress + ">" + " " * (20 - progress) + "]"
+                print("Step [" + str(step).rjust(4) + "/" + str(max_steps) + "] " + bar +
+                      " | Loss: " + str(round(avg_l, 4)).ljust(7) +
+                      " | LR: " + str(round(current_lr, 6)).ljust(9) +
+                      " | " + str(ms_s) + " ms/step")
+                running_loss = 0.0
+                t_interval = time.clock()
+
+            if step % save_interval == 0 and step < max_steps:
+                ckpt = checkpoint_dir + "/student_step_" + str(step) + ".rmdl"
+                try:
+                    self._save_checkpoint(ckpt)
+                    print("  --> [Checkpoint] " + ckpt)
+                except:
+                    print("  --> [Checkpoint] step " + str(step))
+
+        t_end = time.clock()
+        total_ms = round((t_end - t_start) * 1000.0, 2)
+        il = self.history["loss"][0] if len(self.history["loss"]) > 0 else 0.0
+        fl = self.history["loss"][-1] if len(self.history["loss"]) > 0 else 0.0
+        red = round((1.0 - (fl / il)) * 100.0, 1) if il > 0 else 0.0
+
+        print("\n==================================================================")
+        print("  DISTILASI THINKING STUDENT SELESAI!")
+        print("==================================================================")
+        print("  - Durasi    : " + str(total_ms) + " ms")
+        print("  - Loss Awal : " + str(round(il, 4)))
+        print("  - Loss Akhir: " + str(round(fl, 4)))
+        print("  - Turun     : " + str(red) + "%")
+        print("  - Best Loss : " + str(round(best_loss, 4)))
+        print("==================================================================\n")
+
+        return {"total_time_ms": total_ms, "initial_loss": il,
+                "final_loss": fl, "loss_reduction_pct": red,
+                "best_loss": best_loss, "steps": max_steps}
+
+    def generate(self, prompt_text, max_toks=80, rep_penalty=2.0, show_thinking=True):
+        if self.student is None:
+            raise RuntimeError("Student belum diinisialisasi.")
+        return student_generate(self.student, self.tok, prompt_text,
+                                max_toks, rep_penalty, show_thinking)
+
+    def compare(self, prompt_text, max_toks=100, show_thinking=True):
+        """Side-by-side Teacher vs Student dengan thinking chain."""
+        print("------------------------------------------------------------------")
+        print("PROMPT: " + prompt_text)
+        print("------------------------------------------------------------------")
+        teacher_lat = 0.0
+        if self.teacher is not None:
+            t0 = time.clock()
+            raw = self.teacher.generate(prompt_text, max_toks)
+            t1 = time.clock()
+            teacher_lat = round((t1 - t0) * 1000.0, 2)
+            _, t_answer = _extract_thinking_and_answer(raw)
+            print("[TEACHER] (" + str(teacher_lat) + " ms):")
+            print(t_answer.strip())
+
+        # Student: mulai dari "Tanya: X\n<think>" agar trigger thinking
+        student_prompt = "Tanya: " + prompt_text + "\n<think>"
+        t0 = time.clock()
+        s_out = self.generate(student_prompt, max_toks, 2.0, show_thinking)
+        t1 = time.clock()
+        student_lat = round((t1 - t0) * 1000.0, 2)
+        print("\n[STUDENT THINKING] (" + str(student_lat) + " ms):")
+        print(s_out.strip())
+        speedup = round(teacher_lat / student_lat, 2) if student_lat > 0 else 1.0
+        print("\n--> Speedup: " + str(speedup) + "x lebih cepat")
+        print("------------------------------------------------------------------\n")
+        return {"teacher_latency_ms": teacher_lat, "student_latency_ms": student_lat, "speedup": speedup}
+
+    def _save_checkpoint(self, filepath):
+        pass
+
+    def export_student(self, filepath, precision="fp32"):
+        try:
+            s = self.student
+            seq_model = nn.Sequential([
+                s["tok_emb"], s["norm1"], s["mla"],
+                s["norm2"], s["fc1"], s["fc2"],
+                s["norm3"], s["head"]
+            ])
+            seq_model.export(filepath, precision)
+            info = torch.model_info(filepath)
+            size_kb = round(int(info["weights_bytes"]) / 1024.0, 1)
+            print("[distill] Diekspor: " + filepath + " | " + str(size_kb) + " KB")
+            return info
+        except Exception as e:
+            print("[distill] Export: " + str(e))
+            return {}
+

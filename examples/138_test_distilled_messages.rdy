@@ -1,0 +1,183 @@
+﻿# ==============================================================================
+# examples/138_test_distilled_messages.rdy
+# ==============================================================================
+# Demonstrasi THINKING DISTILLATION:
+# - Fase 1: Dari pasangan QA manual yang include thinking chain (cepat, tanpa Teacher)
+# - Fase 2: Training Student Causal LM dengan format Tanya/think/Jawab
+# - Fase 3: Teacher vs Student side-by-side WITH THINKING (ChatML stateless)
+# ==============================================================================
+
+import distill
+import torch
+import time
+
+TEACHER_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
+TRAIN_STEPS = 800
+STUDENT_DIM = 128
+MAX_SEQ_LEN = 160
+
+# ==============================================================================
+# Dataset dengan THINKING CHAIN (format: prompt + thinking + response)
+# ==============================================================================
+QA_PAIRS = [
+    {
+        "prompt": "Siapa kamu?",
+        "thinking": "Pengguna bertanya tentang identitas saya. Saya harus menjawab sebagai asisten AI.",
+        "response": "Saya adalah asisten AI yang siap membantu kamu dengan berbagai pertanyaan."
+    },
+    {
+        "prompt": "Apa itu kecerdasan buatan?",
+        "thinking": "Pertanyaan tentang definisi AI. Perlu penjelasan singkat dan jelas tentang AI.",
+        "response": "Kecerdasan buatan adalah teknologi komputer yang bisa berpikir dan belajar seperti manusia."
+    },
+    {
+        "prompt": "Bagaimana cara belajar coding?",
+        "thinking": "Pengguna ingin belajar programming. Saya harus memberikan langkah praktis yang berguna.",
+        "response": "Mulai dari dasar, pilih satu bahasa pemrograman, dan latihan setiap hari dengan proyek nyata."
+    },
+    {
+        "prompt": "Apa itu machine learning?",
+        "thinking": "ML adalah subset dari AI. Perlu penjelasan tentang bagaimana komputer belajar dari data.",
+        "response": "Machine learning adalah cabang AI di mana komputer belajar dari data tanpa diprogram secara eksplisit."
+    },
+    {
+        "prompt": "Jelaskan apa itu internet?",
+        "thinking": "Internet adalah jaringan global. Harus menjelaskan konsep jaringan dan koneksi antar komputer.",
+        "response": "Internet adalah jaringan global yang menghubungkan jutaan komputer untuk berbagi informasi."
+    },
+    {
+        "prompt": "Apa itu database?",
+        "thinking": "Database adalah sistem penyimpanan data terstruktur. Perlu jelaskan fungsi dan manfaatnya.",
+        "response": "Database adalah sistem penyimpanan data terorganisir agar mudah diakses dan dikelola."
+    },
+    {
+        "prompt": "Bagaimana cara kerja CPU?",
+        "thinking": "CPU adalah prosesor utama komputer. Perlu jelaskan siklus fetch-decode-execute secara ringkas.",
+        "response": "CPU adalah otak komputer yang mengeksekusi instruksi program dengan kecepatan miliaran operasi per detik."
+    },
+    {
+        "prompt": "Apa itu cloud computing?",
+        "thinking": "Cloud computing adalah komputasi berbasis internet. Perlu jelaskan manfaat dan cara kerjanya.",
+        "response": "Cloud computing adalah layanan komputasi melalui internet sehingga tidak perlu server fisik sendiri."
+    },
+    {
+        "prompt": "Jelaskan apa itu API?",
+        "thinking": "API adalah antarmuka pemrograman. Harus jelaskan bagaimana dua program bisa berkomunikasi.",
+        "response": "API adalah antarmuka yang memungkinkan dua program berkomunikasi dan berbagi data satu sama lain."
+    },
+    {
+        "prompt": "Apa itu enkripsi?",
+        "thinking": "Enkripsi adalah teknik keamanan data. Perlu jelaskan konsep mengubah data ke kode rahasia.",
+        "response": "Enkripsi adalah proses mengubah data menjadi kode rahasia agar tidak bisa dibaca pihak tidak berwenang."
+    },
+    {
+        "prompt": "Bagaimana cara kerja Wi-Fi?",
+        "thinking": "Wi-Fi menggunakan gelombang radio. Perlu jelaskan teknologi wireless networking secara singkat.",
+        "response": "Wi-Fi menggunakan gelombang radio untuk mengirim data antara router dan perangkat tanpa kabel."
+    },
+    {
+        "prompt": "Apa itu sistem operasi?",
+        "thinking": "OS adalah perangkat lunak utama. Harus jelaskan peran OS dalam mengelola hardware dan software.",
+        "response": "Sistem operasi adalah perangkat lunak yang mengelola sumber daya hardware dan menjalankan program lain."
+    },
+    {
+        "prompt": "Jelaskan apa itu Python?",
+        "thinking": "Python adalah bahasa pemrograman populer. Perlu sebutkan fitur utama dan kegunaannya.",
+        "response": "Python adalah bahasa pemrograman yang mudah dipelajari, populer untuk data science, web, dan AI."
+    },
+    {
+        "prompt": "Apa itu debugging?",
+        "thinking": "Debugging adalah proses perbaikan bug. Harus jelaskan proses mencari dan memperbaiki error.",
+        "response": "Debugging adalah proses mencari dan memperbaiki kesalahan atau bug dalam kode program."
+    },
+    {
+        "prompt": "Jelaskan konsep algoritma?",
+        "thinking": "Algoritma adalah langkah-langkah terstruktur untuk memecahkan masalah. Perlu contoh sederhana.",
+        "response": "Algoritma adalah sekumpulan langkah terstruktur untuk memecahkan masalah atau menyelesaikan tugas."
+    },
+]
+
+print("=================================================================")
+print("  THINKING DISTILLATION: Teacher Bonsai 27B -> Student Causal   ")
+print("  Format: Tanya -> <think> reasoning </think> -> Jawab          ")
+print("=================================================================\n")
+
+# FASE 1: Load Teacher (untuk compare nanti)
+print("[FASE 1] Memuat Teacher Bonsai 27B (ChatML Stateless)...")
+engine = distill.DistillationEngine(
+    teacher=TEACHER_PATH,
+    student_dim=STUDENT_DIM,
+    max_len=MAX_SEQ_LEN,
+    lr=0.003,
+    gpu_layers=99
+)
+print("[FASE 1] Teacher siap!\n")
+
+# FASE 2: Bangun dataset dari QA pairs + thinking chain
+print("[FASE 2] Membangun dataset thinking dari " + str(len(QA_PAIRS)) + " pasangan QA...")
+dataset = engine.build_dataset_from_pairs(QA_PAIRS)
+print("[FASE 2] Contoh format dataset:")
+print("  " + dataset[0]["full_text"][:120])
+print("[FASE 2] Dataset siap. Vocab: " + str(engine.tok.vocab_size()) + "\n")
+
+# FASE 3: Training Student dengan format thinking
+print("[FASE 3] Training Student " + str(TRAIN_STEPS) + " steps (learning to think)...")
+engine.init_student()
+result = engine.fit(
+    dataset,
+    max_steps=TRAIN_STEPS,
+    log_interval=100,
+    save_interval=400,
+    checkpoint_dir="build/checkpoints",
+    lr_decay=0.999
+)
+print("[FASE 3] Training SELESAI!\n")
+
+# FASE 4: Test Pesan dengan THINKING (show chain-of-thought)
+print("=================================================================")
+print("  PERBANDINGAN TEACHER vs STUDENT (WITH THINKING CHAIN)         ")
+print("=================================================================\n")
+
+test_questions = [
+    "Siapa kamu?",
+    "Apa itu kecerdasan buatan?",
+    "Bagaimana cara belajar coding?",
+    "Apa itu machine learning?",
+    "Jelaskan apa itu internet?"
+]
+
+teacher_lats = []
+student_lats = []
+
+print("--- MODE: TAMPILKAN THINKING CHAIN ---\n")
+for q in test_questions:
+    res = engine.compare(q, max_toks=80, show_thinking=True)
+    teacher_lats.append(res["teacher_latency_ms"])
+    student_lats.append(res["student_latency_ms"])
+
+# FASE 5: Test tanpa thinking (jawaban saja)
+print("\n--- MODE: JAWABAN SAJA (NO THINKING) ---\n")
+for q in test_questions[:3]:
+    print("Q: " + q)
+    ans = engine.generate("Tanya: " + q + "\n<think>", max_toks=80, show_thinking=False)
+    print("A: " + ans)
+    print()
+
+# FASE 6: Ringkasan
+avg_teacher = round(sum(teacher_lats) / len(teacher_lats), 2) if len(teacher_lats) > 0 else 0.0
+avg_student = round(sum(student_lats) / len(student_lats), 2) if len(student_lats) > 0 else 1.0
+avg_speedup = round(avg_teacher / avg_student, 2) if avg_student > 0 else 1.0
+
+print("=================================================================")
+print("  RINGKASAN THINKING DISTILLATION                               ")
+print("=================================================================")
+print("  Loss Awal       : " + str(round(result["initial_loss"], 4)))
+print("  Loss Akhir      : " + str(round(result["final_loss"], 4)))
+print("  Penurunan Loss  : " + str(result["loss_reduction_pct"]) + "%")
+print("  Steps           : " + str(TRAIN_STEPS))
+print("  Vocab Size      : " + str(engine.tok.vocab_size()))
+print("  Latency Teacher : " + str(avg_teacher) + " ms")
+print("  Latency Student : " + str(avg_student) + " ms")
+print("  Speedup         : " + str(avg_speedup) + "x lebih cepat")
+print("=================================================================")
+print("[OK] Thinking Distillation berhasil!")

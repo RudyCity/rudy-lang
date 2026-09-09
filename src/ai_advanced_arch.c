@@ -550,6 +550,18 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
             double scale = 1.0 / sqrt((double)(q->shape[q->ndim - 1] > 0 ? q->shape[q->ndim - 1] : 1));
             ObjTensor* scaledScores = autogradScalarMul(scores, scale);
             push(OBJ_VAL(scaledScores));
+
+            Value causalVal;
+            bool isCausal = dictGetByCString(dict, "causal", &causalVal) ? (IS_BOOL(causalVal) ? AS_BOOL(causalVal) : true) : true;
+            if (isCausal && scaledScores->ndim == 2 && scaledScores->shape[0] == scaledScores->shape[1] && scaledScores->shape[0] > 1) {
+                int64_t seqLen = scaledScores->shape[0];
+                for (int64_t r = 0; r < seqLen; r++) {
+                    for (int64_t c = r + 1; c < seqLen; c++) {
+                        scaledScores->data[r * seqLen + c] = -1e9;
+                    }
+                }
+            }
+
             ObjTensor* attnWeights = autogradSoftmax(scaledScores, -1);
             push(OBJ_VAL(attnWeights));
             ObjTensor* context = autogradMatMul(attnWeights, v);
