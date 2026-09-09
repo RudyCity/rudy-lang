@@ -111,6 +111,8 @@ def clean_response(raw):
             ans = parts[1].strip()
         elif len(parts) > 0:
             ans = parts[0].strip()
+    elif "<think>" in raw:
+        ans = raw.replace("<think>", "").strip()
     return ans.replace("`", "").replace("*", "").strip()
 
 # Initialize Model Drivers
@@ -194,26 +196,27 @@ def generate_prediction(task, suite_spec):
     s_type = suite_spec["type"]
     prompt = task["prompt"]
     
+    if s_type == "choice":
+        fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+    elif s_type == "number":
+        fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+    elif s_type == "code" or s_type == "patch":
+        fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
+    elif s_type == "tool_call":
+        fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Reply with the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
+    else:
+        fmt = prompt
+
     if llama_ctx is not None:
         llama_ctx.clear_kv()
-        if s_type == "choice":
-            fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
-        elif s_type == "number":
-            fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
-        elif s_type == "code" or s_type == "patch":
-            fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
-        elif s_type == "tool_call":
-            fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Reply with the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
-        else:
-            fmt = prompt
         return llama_ctx.generate(fmt, suite_spec["max_tokens"], 0.1, 0.9)
     elif torch_model is not None:
-        return torch_model.generate(prompt, {"max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
+        return torch_model.generate(fmt, {"max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
     elif rasm_model is not None:
-        return rasm_model.generate(prompt, {"max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
+        return rasm_model.generate(fmt, {"max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
     elif model_type == "http":
         import http
-        payload = json.dumps({"prompt": prompt, "max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
+        payload = json.dumps({"prompt": fmt, "max_tokens": suite_spec["max_tokens"], "temperature": 0.1})
         resp = http.post(model_path, payload, {"Content-Type": "application/json"})
         if resp is not None and "body" in resp:
             try:
