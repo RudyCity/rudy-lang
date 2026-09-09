@@ -237,9 +237,94 @@ void dequantizeRowQ2_0(const RmdlBlockQ2_0* x, float* y, int64_t k) {
     if (!x || !y || k <= 0) return;
     int64_t nb = (k + 31) / 32;
     static const float lut[4] = { -1.5f, -0.5f, 0.5f, 1.5f };
-    static const float kQ2Gain = 1.1215f;
+    static const float kQ2Gain = 1.0f;
     for (int64_t i = 0; i < nb; i++) {
         float d = rmdlFp16ToFloat(x[i].d) * kQ2Gain;
+        for (int j = 0; j < 8; j++) {
+            uint8_t b = x[i].qs[j];
+            for (int p = 0; p < 4; p++) {
+                int64_t idx = i * 32 + j * 4 + p;
+                if (idx < k) y[idx] = lut[(b >> (p * 2)) & 3] * d;
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 4b. Q1_58_0: BitNet b1.58 Ternary {-1, 0, +1} (10 bytes / 32 elements)
+// ============================================================================
+
+void quantizeRowQ1_58_0(const float* x, void* vy, int64_t k) {
+    if (!x || !vy || k <= 0) return;
+    int64_t nb = (k + 31) / 32;
+    RmdlBlockQ1_58_0* y = (RmdlBlockQ1_58_0*)vy;
+    static const float alphas[5] = { 0.35f, 0.45f, 0.55f, 0.65f, 0.75f };
+
+    for (int64_t i = 0; i < nb; i++) {
+        const float* src = x + i * 32;
+        int count = (k - i * 32 < 32) ? (int)(k - i * 32) : 32;
+        float sumAbs = 0.0f;
+        for (int j = 0; j < count; j++) sumAbs += fabsf(src[j]);
+        float meanAbs = (count > 0) ? (sumAbs / (float)count) : 0.0f;
+
+        float bestD = meanAbs;
+        float bestTau = 0.5f * meanAbs;
+        float bestErr = 1e30f;
+
+        for (int a = 0; a < 5; a++) {
+            float tau = meanAbs * alphas[a];
+            float activeSum = 0.0f;
+            int activeCount = 0;
+            for (int j = 0; j < count; j++) {
+                float av = fabsf(src[j]);
+                if (av >= tau) {
+                    activeSum += av;
+                    activeCount++;
+                }
+            }
+            float candD = (activeCount > 0) ? (activeSum / (float)activeCount) : meanAbs;
+            if (candD < 1e-12f) candD = 1e-6f;
+
+            float err = 0.0f;
+            for (int j = 0; j < count; j++) {
+                float val = src[j];
+                float recon = 0.0f;
+                if (val >= tau) recon = candD;
+                else if (val <= -tau) recon = -candD;
+                float diff = val - recon;
+                err += diff * diff;
+            }
+            if (err < bestErr) {
+                bestErr = err;
+                bestD = candD;
+                bestTau = tau;
+            }
+        }
+
+        y[i].d = rmdlFloatToFp16(bestD);
+        for (int j = 0; j < 8; j++) {
+            uint8_t b = 0;
+            for (int p = 0; p < 4; p++) {
+                int idx = j * 4 + p;
+                uint8_t code = 0;
+                if (idx < count) {
+                    float val = src[idx];
+                    if (val >= bestTau) code = 1;
+                    else if (val <= -bestTau) code = 2;
+                }
+                b |= (uint8_t)(code << (p * 2));
+            }
+            y[i].qs[j] = b;
+        }
+    }
+}
+
+void dequantizeRowQ1_58_0(const RmdlBlockQ1_58_0* x, float* y, int64_t k) {
+    if (!x || !y || k <= 0) return;
+    int64_t nb = (k + 31) / 32;
+    static const float lut[4] = { 0.0f, 1.0f, -1.0f, 0.0f };
+    for (int64_t i = 0; i < nb; i++) {
+        float d = rmdlFp16ToFloat(x[i].d);
         for (int j = 0; j < 8; j++) {
             uint8_t b = x[i].qs[j];
             for (int p = 0; p < 4; p++) {
@@ -413,6 +498,8 @@ void quantizeRowBlock(uint32_t flags, const float* src, void* dst, int64_t k) {
         quantizeRowQ3_0(src, dst, k);
     } else if (flags & RMDL_FLAG_Q2_0) {
         quantizeRowQ2_0(src, dst, k);
+    } else if (flags & RMDL_FLAG_Q1_58_0) {
+        quantizeRowQ1_58_0(src, dst, k);
     } else if (flags & RMDL_FLAG_Q1_0) {
         quantizeRowQ1_0(src, dst, k);
     } else if (flags & RMDL_FLAG_Q05_0) {
@@ -431,6 +518,8 @@ void dequantizeRowBlock(uint32_t flags, const void* src, float* dst, int64_t k) 
         dequantizeRowQ3_0((const RmdlBlockQ3_0*)src, dst, k);
     } else if (flags & RMDL_FLAG_Q2_0) {
         dequantizeRowQ2_0((const RmdlBlockQ2_0*)src, dst, k);
+    } else if (flags & RMDL_FLAG_Q1_58_0) {
+        dequantizeRowQ1_58_0((const RmdlBlockQ1_58_0*)src, dst, k);
     } else if (flags & RMDL_FLAG_Q1_0) {
         dequantizeRowQ1_0((const RmdlBlockQ1_0*)src, dst, k);
     } else if (flags & RMDL_FLAG_Q05_0) {

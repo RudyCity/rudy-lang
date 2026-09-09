@@ -246,7 +246,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
     bool optNoise = false;
     uint32_t cleanBase = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
-    bool isLowBit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_0 |
+    bool isLowBit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 |
                                  RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0 | RMDL_FLAG_INT4 |
                                  RMDL_FLAG_INT3 | RMDL_FLAG_INT2 | RMDL_FLAG_TERNARY |
                                  RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 |

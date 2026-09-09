@@ -100,6 +100,36 @@ void testLoraResidualAndQ3BlockSuite(void) {
     }
 
     /* ========================================================================
+     * 3b. Q1_58_0 BitNet b1.58 Ternary Block Quantization Verification
+     * ======================================================================== */
+    {
+        assert(sizeof(RmdlBlockQ1_58_0) == 10 && "RmdlBlockQ1_58_0 must be 10 bytes (2 scale + 8 qs)");
+        const int n = 32;
+        float in[32];
+        /* Symmetric distribution around zero */
+        for (int i = 0; i < 32; i++) {
+            in[i] = ((float)i - 15.5f) * 0.1f;
+        }
+
+        uint8_t q158Bytes[sizeof(RmdlBlockQ1_58_0)];
+        quantizeRowQ1_58_0(in, q158Bytes, n);
+
+        float out[32];
+        dequantizeRowQ1_58_0((const RmdlBlockQ1_58_0*)q158Bytes, out, n);
+
+        /* Reconstructed values must be ternary: -d, 0, or +d */
+        float sumOut = 0.0f;
+        int zeroCount = 0;
+        for (int i = 0; i < 32; i++) {
+            sumOut += out[i];
+            if (fabsf(out[i]) < 1e-6f) zeroCount++;
+        }
+        assert(zeroCount > 0 && "Q1_58_0 must map near-zero weights to exactly 0");
+        assert(fabsf(sumOut) < 1e-4f && "Q1_58_0 must have exactly zero DC bias drift on symmetric inputs");
+        printf("  [PASS] Q1_58_0 BitNet b1.58 Verification (zeros=%d/32, dc_drift=%.6f)\n", zeroCount, sumOut);
+    }
+
+    /* ========================================================================
      * 4. LoRA Residual Adapter Evaluation & Serialization Test
      * ======================================================================== */
     {

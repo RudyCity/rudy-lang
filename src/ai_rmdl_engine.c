@@ -619,6 +619,15 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
         }
 
+        if (getenv("RUDY_DEBUG_INFERENCE") && pos == 0) {
+            float l2 = 0.0f;
+            for (int64_t d = 0; d < dim; d++) l2 += ctx->h_buf[d] * ctx->h_buf[d];
+            l2 = sqrtf(l2);
+            if (l % 8 == 0 || l == ctx->n_layers - 1) {
+                fprintf(stderr, "  [L%2d pos 0] ||h||_2 = %8.3f | h[0]=%8.4f\n", l, l2, ctx->h_buf[0]);
+            }
+        }
+
         if (getenv("RUDY_DEBUG_INFERENCE") && (isnan(ctx->h_buf[0]) || isinf(ctx->h_buf[0]))) {
             fprintf(stderr, "[NaN DETECTED] at layer %d! pos=%d\n", l, pos);
             break;
@@ -759,6 +768,9 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             const char* piece = (ctx->vocab && topIdx[r] >= 0 && topIdx[r] < ctx->vocab->count)
                                 ? ctx->vocab->id_to_token[topIdx[r]] : "";
             fprintf(stderr, "  top %d: id=%lld logit=%.4f piece='%s'\n", r, (long long)topIdx[r], topVal[r], piece);
+        }
+        if (ctx->vocab_size > 248068) {
+            fprintf(stderr, "  target <think> (id=248068): logit=%.4f\n", ctx->logits_buf[248068]);
         }
     }
 

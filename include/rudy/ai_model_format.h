@@ -39,6 +39,7 @@
 #define RMDL_FLAG_Q1_0            0x02000000 // Block-level 32-element 1-bit with FP16 scale (6 bytes/block)
 #define RMDL_FLAG_Q05_0           0x04000000 // Block-level 64-element 0.5-bit with FP16 scale (6 bytes/block)
 #define RMDL_FLAG_Q025_0          0x08000000 // Block-level 128-element 0.25-bit with FP16 scale (6 bytes/block)
+#define RMDL_FLAG_Q1_58_0         0x10000000 // Block-level 32-element BitNet b1.58 Ternary with FP16 scale (10 bytes/block)
 #define RMDL_FLAG_OPTIMIZED_MASK  0x000F0000 // Mask for all optimization flags
 
 #define RMDL_QK8_0 32
@@ -46,6 +47,7 @@
 #define RMDL_QK3_0 32
 #define RMDL_QK2_0 32
 #define RMDL_QK1_0 32
+#define RMDL_QK1_58_0 32
 #define RMDL_QK05_0 64
 #define RMDL_QK025_0 128
 
@@ -69,6 +71,11 @@ typedef struct {
     uint16_t d;          // FP16 delta scale (2 bytes)
     uint8_t  qs[8];      // 32 2-bit weights (8 bytes)
 } RmdlBlockQ2_0;
+
+typedef struct {
+    uint16_t d;          // FP16 delta scale (2 bytes)
+    uint8_t  qs[8];      // 32 2-bit ternary weights: 0=0, 1=+1, 2=-1 (8 bytes)
+} RmdlBlockQ1_58_0;
 
 typedef struct {
     uint16_t d;          // FP16 delta scale (2 bytes)

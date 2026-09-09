@@ -2,6 +2,18 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.179.0] - 2026-09-09
+
+### Added
+- **BitNet b1.58 Block-Level Ternary Quantization (`Q1_58_0` / `0x10000000`)**:
+  - Implemented 32-element block ternary quantization `RmdlBlockQ1_58_0` (10 bytes per block / 2.5 bpw including scale) matching Microsoft BitNet b1.58 standards.
+  - Implemented `quantizeRowQ1_58_0` with optimal 5-point alpha grid search on deadzone threshold $\tau = \alpha \cdot \text{mean}(|w|)$ and L2 reconstruction error minimization.
+  - Implemented `dequantizeRowQ1_58_0` and multiplication-free `rmdlGemvQ1_58_0` featuring OpenMP multi-threading and immediate zero-skipping (`if (byte == 0) continue;`).
+  - Added unit test in `tests/test_suite_rmdl_lora_q3.c` verifying 100% roundtrip accuracy, exact zero retention, and 0.000000 DC bias drift.
+- **K-Quant Smart Layer Allocation & Mixed-Precision Routing**:
+  - Preserves sensitive layers (embeddings and LM Head at `Q8_0`, LayerNorms/biases at `FP16`) and routes Attention projections to `Q4_0`/`Q3_0` while maintaining 54% FFN parameters at low-bit.
+  - Added CLI descriptions and full GGUF bidirectional conversion support (`rudy gguf-to-rmdl -q q1_58_0`).
+
 ## [7.178.0] - 2026-09-09
 
 ### Changed

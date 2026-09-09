@@ -407,7 +407,7 @@ void rmdlGemvQ2_0(const float* x, const void* weightBlocks, float* y, int64_t in
     int64_t nb = inDim / 32;
     const RmdlBlockQ2_0* wBlocks = (const RmdlBlockQ2_0*)weightBlocks;
     static const float lut[4] = { -1.5f, -0.5f, 0.5f, 1.5f };
-    static const float kQ2Gain = 1.1215f;
+    static const float kQ2Gain = 1.0f;
 #if defined(_OPENMP)
     long nRows = (long)outDim;
     long j;
@@ -435,6 +435,42 @@ void rmdlGemvQ2_0(const float* x, const void* weightBlocks, float* y, int64_t in
     }
 }
 
+void rmdlGemvQ1_58_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim) {
+    if (!x || !weightBlocks || !y || inDim <= 0 || outDim <= 0) return;
+    int64_t nb = inDim / 32;
+    const RmdlBlockQ1_58_0* wBlocks = (const RmdlBlockQ1_58_0*)weightBlocks;
+#if defined(_OPENMP)
+    long nRows = (long)outDim;
+    long j;
+#pragma omp parallel for schedule(static)
+    for (j = 0; j < nRows; j++) {
+#else
+    for (int64_t j = 0; j < outDim; j++) {
+#endif
+        const RmdlBlockQ1_58_0* row = wBlocks + (int64_t)j * nb;
+        float total = 0.0f;
+        for (int64_t b = 0; b < nb; b++) {
+            float d = fp16ToFp32Val(row[b].d);
+            const float* px = x + b * 32;
+            float bdot = 0.0f;
+            for (int k = 0; k < 8; k++) {
+                uint8_t byte = row[b].qs[k];
+                if (byte == 0) continue;
+                const float* p = px + k * 4;
+                uint8_t c0 = byte & 3;
+                uint8_t c1 = (byte >> 2) & 3;
+                uint8_t c2 = (byte >> 4) & 3;
+                uint8_t c3 = (byte >> 6) & 3;
+                if (c0 == 1) bdot += p[0]; else if (c0 == 2) bdot -= p[0];
+                if (c1 == 1) bdot += p[1]; else if (c1 == 2) bdot -= p[1];
+                if (c2 == 1) bdot += p[2]; else if (c2 == 2) bdot -= p[2];
+                if (c3 == 1) bdot += p[3]; else if (c3 == 2) bdot -= p[3];
+            }
+            total += bdot * d;
+        }
+        y[j] = total;
+    }
+}
 
 void rmdlGemvQ1_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim) {
     if (!x || !weightBlocks || !y || inDim <= 0 || outDim <= 0) return;
@@ -691,6 +727,8 @@ void rmdlDispatchGemv(const float* x, ObjTensor* W, float* y, int64_t inDim, int
         rmdlGemvQ3_0(x, W->gpuPointer, y, inDim, outDim);
     } else if (flags & RMDL_FLAG_Q2_0) {
         rmdlGemvQ2_0(x, W->gpuPointer, y, inDim, outDim);
+    } else if (flags & RMDL_FLAG_Q1_58_0) {
+        rmdlGemvQ1_58_0(x, W->gpuPointer, y, inDim, outDim);
     } else if (flags & RMDL_FLAG_Q1_0) {
         rmdlGemvQ1_0(x, W->gpuPointer, y, inDim, outDim);
     } else if (flags & RMDL_FLAG_Q05_0) {

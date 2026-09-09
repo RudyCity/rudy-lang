@@ -175,6 +175,7 @@ static inline const char* rmdlFlagToString(uint32_t flags) {
     if (flags & RMDL_FLAG_Q4_0) return "q4_0";
     if (flags & RMDL_FLAG_Q3_0) return "q3_0";
     if (flags & RMDL_FLAG_Q2_0) return "q2_0";
+    if (flags & RMDL_FLAG_Q1_58_0) return "q1_58_0";
     if (flags & RMDL_FLAG_Q1_0) return "q1_0";
     if (flags & RMDL_FLAG_Q05_0) return "q05_0";
     if (flags & RMDL_FLAG_Q025_0) return "q025_0";
@@ -207,6 +208,7 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
 
     if (strstr(p, "q025_0") || strstr(p, "block_0.25") || strstr(p, "q025")) return RMDL_FLAG_Q025_0;
     if (strstr(p, "q05_0") || strstr(p, "block_0.5") || strstr(p, "q05")) return RMDL_FLAG_Q05_0;
+    if (strstr(p, "q1_58_0") || strstr(p, "q1_58") || strstr(p, "q1.58") || strstr(p, "b1.58_block") || strstr(p, "b1.58") || strstr(p, "bit1.58_block")) return RMDL_FLAG_Q1_58_0;
     if (strstr(p, "q1_0") || strstr(p, "block_1bit") || strstr(p, "q1")) return RMDL_FLAG_Q1_0;
     if (strstr(p, "q3_0") || strstr(p, "block_3bit") || strstr(p, "q3_k") || strstr(p, "q3")) return RMDL_FLAG_Q3_0;
     if (strstr(p, "q2_0") || strstr(p, "block_2bit") || strstr(p, "q2")) return RMDL_FLAG_Q2_0;
@@ -232,7 +234,7 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
 }
 
 static inline bool rmdlIsBlockQuantized(uint32_t flags) {
-    return (flags & (RMDL_FLAG_Q8_0 | RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0)) != 0;
+    return (flags & (RMDL_FLAG_Q8_0 | RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0)) != 0;
 }
 
 static inline int rmdlBlockSize(uint32_t flags) {
@@ -246,6 +248,7 @@ static inline size_t rmdlBlockBytes(uint32_t flags) {
     if (flags & RMDL_FLAG_Q4_0) return sizeof(RmdlBlockQ4_0);
     if (flags & RMDL_FLAG_Q3_0) return sizeof(RmdlBlockQ3_0);
     if (flags & RMDL_FLAG_Q2_0) return sizeof(RmdlBlockQ2_0);
+    if (flags & RMDL_FLAG_Q1_58_0) return sizeof(RmdlBlockQ1_58_0);
     if (flags & RMDL_FLAG_Q1_0) return sizeof(RmdlBlockQ1_0);
     if (flags & RMDL_FLAG_Q05_0) return sizeof(RmdlBlockQ05_0);
     if (flags & RMDL_FLAG_Q025_0) return sizeof(RmdlBlockQ025_0);
@@ -264,6 +267,9 @@ static inline uint64_t rmdlCalculateTensorWeightBytes(uint64_t totalElements, ui
     }
     if (flags & RMDL_FLAG_Q2_0) {
         return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ2_0);
+    }
+    if (flags & RMDL_FLAG_Q1_58_0) {
+        return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ1_58_0);
     }
     if (flags & RMDL_FLAG_Q1_0) {
         return ((totalElements + 31) / 32) * sizeof(RmdlBlockQ1_0);
@@ -320,16 +326,24 @@ static inline uint32_t rmdlPromotePrecision(uint32_t baseFlags) {
     uint32_t clean = baseFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
     if (clean & (RMDL_FLAG_Q025_0 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) return RMDL_FLAG_Q05_0;
     if (clean & (RMDL_FLAG_Q05_0 | RMDL_FLAG_BIT05)) return RMDL_FLAG_Q1_0;
-    if (clean & (RMDL_FLAG_Q1_0 | RMDL_FLAG_BIT1)) return RMDL_FLAG_Q2_0;
-    if (clean & (RMDL_FLAG_Q2_0 | RMDL_FLAG_INT2)) return RMDL_FLAG_Q3_0;
+    if (clean & (RMDL_FLAG_Q1_0 | RMDL_FLAG_BIT1)) return RMDL_FLAG_Q1_58_0;
+    if (clean & (RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_INT2 | RMDL_FLAG_TERNARY)) return RMDL_FLAG_Q3_0;
     if (clean & (RMDL_FLAG_Q3_0 | RMDL_FLAG_INT3)) return RMDL_FLAG_Q4_0;
     if (clean & (RMDL_FLAG_Q4_0 | RMDL_FLAG_INT4)) return RMDL_FLAG_Q8_0;
     return clean;
 }
 
+static inline bool rmdlIsAttentionTensor(const char* name) {
+    if (!name) return false;
+    if (strstr(name, "attn_") || strstr(name, "qkv") || strstr(name, "q_proj") ||
+        strstr(name, "k_proj") || strstr(name, "v_proj") || strstr(name, "out_proj") ||
+        strstr(name, "ssm_") || strstr(name, "self_attn")) {
+        return true;
+    }
+    return false;
+}
+
 static inline uint32_t rmdlGetTensorPrecisionEx(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements, int layerIdx, int totalLayers) {
-    (void)layerIdx;
-    (void)totalLayers;
     uint32_t cleanBase = baseFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
     if (cleanBase & (RMDL_FLAG_FP64 | RMDL_FLAG_FP32 | RMDL_FLAG_FP16 | RMDL_FLAG_BF16 | RMDL_FLAG_INT8 | RMDL_FLAG_Q8_0)) {
         return cleanBase;
@@ -343,11 +357,26 @@ static inline uint32_t rmdlGetTensorPrecisionEx(const char* name, uint32_t baseF
         }
         return RMDL_FLAG_Q8_0;
     }
+    // Attention & K-Quant Layer Preservation (Smart Hybrid Low-Bit):
+    // In ultra-low bit models (Q1_0, Q2_0, sub-bit), preserving attention projections
+    // prevents attention entropy collapse and restores context routing, while the heavy
+    // FFN layers (54% of parameters) remain at 1-bit or 2-bit for extreme compression.
+    if ((baseFlags & RMDL_FLAG_MIXED_PRECISION) &&
+        (cleanBase & (RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_TERNARY))) {
+        if (rmdlIsAttentionTensor(name)) {
+            return (cleanBase & (RMDL_FLAG_Q1_0 | RMDL_FLAG_BIT1)) ? RMDL_FLAG_Q3_0 : RMDL_FLAG_Q4_0;
+        }
+        if (rmdlUseMoreBits(layerIdx, totalLayers)) {
+            return rmdlPromotePrecision(cleanBase);
+        }
+    }
     return cleanBase;
 }
 
 static inline uint32_t rmdlGetTensorPrecision(const char* name, uint32_t baseFlags, uint32_t ndim, uint64_t totalElements) {
-    return rmdlGetTensorPrecisionEx(name, baseFlags, ndim, totalElements, -1, 0);
+    int layerIdx = -1;
+    if (name && strstr(name, "blk.")) sscanf(name, "blk.%d.", &layerIdx);
+    return rmdlGetTensorPrecisionEx(name, baseFlags, ndim, totalElements, layerIdx, 33);
 }
 
 // ============================================================================

@@ -30,6 +30,10 @@ void dequantizeRowQ2_0(const RmdlBlockQ2_0* x, float* y, int64_t k);
 void quantizeRowQ1_0(const float* x, void* vy, int64_t k);
 void dequantizeRowQ1_0(const RmdlBlockQ1_0* x, float* y, int64_t k);
 
+// Q1_58_0 (32 weights per block, BitNet b1.58 Ternary, 10 bytes)
+void quantizeRowQ1_58_0(const float* x, void* vy, int64_t k);
+void dequantizeRowQ1_58_0(const RmdlBlockQ1_58_0* x, float* y, int64_t k);
+
 // Q05_0 (64 weights per block, 6 bytes)
 void quantizeRowQ05_0(const float* x, void* vy, int64_t k);
 void dequantizeRowQ05_0(const RmdlBlockQ05_0* x, float* y, int64_t k);
