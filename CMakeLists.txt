@@ -12,7 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED OFF)
 option(RUDY_WERROR "Treat all compiler warnings as errors (used by CI)" OFF)
 
 if(MSVC)
-    add_compile_options(/W4 /D_CRT_SECURE_NO_WARNINGS)
+    add_compile_options(/W4 /D_CRT_SECURE_NO_WARNINGS /openmp)
     add_compile_options("$<$<CONFIG:Release>:/Ox;/Ot;/Oi;/Oy;/GL;/GS-;/arch:AVX2;/fp:fast>")
     add_link_options("$<$<CONFIG:Release>:/LTCG;/OPT:REF;/OPT:ICF>")
     if(RUDY_WERROR)
@@ -194,6 +194,8 @@ set(RUDY_CORE_SOURCES
     src/ai_frontier_arch.c
     src/ai_generation.c
     src/ai_pure_engine.c
+    src/ai_rmdl_engine.c
+    src/ai_rmdl_vocab.c
     src/ai_serving.c
     src/ai_gguf_converter.c
     src/gguf_dequant.c

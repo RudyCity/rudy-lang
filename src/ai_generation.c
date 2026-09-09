@@ -12,6 +12,7 @@
 #include "rudy/ai_model_format.h"
 #include "rudy/llama_engine.h"
 #include "rudy/ai_pure_engine.h"
+#include "rudy/ai_rmdl_engine.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -340,6 +341,11 @@ Value bpeDecodeTokens(ObjDict* tokDict, Value tokensVal) {
             buf[len++] = bChar;
             buf[len] = '\0';
             continue;
+        } else {
+            char fallbackBuf[32];
+            snprintf(fallbackBuf, sizeof(fallbackBuf), "[#%lld]", (long long)id);
+            piece = fallbackBuf;
+            pieceLen = (int)strlen(fallbackBuf);
         }
 
         if (piece && pieceLen > 0) {
@@ -768,43 +774,8 @@ static ObjString* generateRmdlText(ObjDict* dict, const char* prompt, int maxTok
                                   ObjDict* tokDict, bool isChat) {
     if (prompt == NULL) prompt = "";
 
-    // 1. High-Performance Hardware-Accelerated Autoregressive Token Generation (GGUF Parity)
-    Value ctxVal;
-    ObjLlamaContext* lctx = NULL;
-    if (dictGetByCString(dict, "__llama_ctx__", &ctxVal) && IS_LLAMA_CONTEXT(ctxVal)) {
-        lctx = AS_LLAMA_CONTEXT(ctxVal);
-    } else {
-        Value fpVal;
-        if (dictGetByCString(dict, "filepath", &fpVal) && IS_STRING(fpVal)) {
-            const char* fp = AS_CSTRING(fpVal);
-            ObjLlamaModel* lm = newLlamaModel(fp, 99);
-            if (lm != NULL && lm->nativeModel != NULL) {
-                Value flagsVal;
-                if (dictGetByCString(dict, "flags", &flagsVal) && IS_INT(flagsVal)) {
-                    lm->fallbackModel = (void*)(uintptr_t)AS_INT(flagsVal);
-                }
-                lctx = newLlamaContext(lm, 2048, 512, 8, temp, top_p, top_k, 0.05, 1.1);
-                if (lctx != NULL) {
-                    push(OBJ_VAL(lctx));
-                    dictSet(dict, OBJ_VAL(copyString("__llama_ctx__", 13)), OBJ_VAL(lctx));
-                    pop();
-                }
-            }
-        }
-    }
-
-    if (lctx != NULL) {
-        if (!isChat) {
-            llamaContextClearKV(lctx);
-        }
-        Value genRes = llamaContextGenerate(lctx, prompt, maxTokens, temp, top_p, NULL);
-        if (IS_STRING(genRes)) {
-            return AS_STRING(genRes);
-        }
-    }
-
-    // 2. Pure Native AVX2 Autoregressive Sequence Decoder fallback
-    return rmdlAutoregressiveGeneratePure(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
+    // Standalone Native RMDL Transformer Inference Engine (Independent of llama_engine / llama.dll)
+    return rmdlTransformerGenerate(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
 }
 
 bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, Value* args, Value* outResult) {

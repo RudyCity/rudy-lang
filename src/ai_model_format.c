@@ -626,8 +626,43 @@ Value rmdlLoadModel(const char* filepath) {
     dictSet(rootModel, OBJ_VAL(keyStr("filepath")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
     dictSet(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
 
+    ObjDict* stateDict = newDict();
+    push(OBJ_VAL(stateDict));
+    for (uint32_t t = 0; t < header.tensorCount; t++) {
+        dictSet(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
+    }
+    dictSet(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
+    dictSet(rootModel, OBJ_VAL(keyStr("tensors")), OBJ_VAL(stateDict));
+    pop(); // stateDict
+
     if (metaBuf != NULL) {
         dictSet(rootModel, OBJ_VAL(keyStr("metadata")), OBJ_VAL(keyStr(metaBuf)));
+        dictSet(rootModel, OBJ_VAL(keyStr("metadata_raw")), OBJ_VAL(keyStr(metaBuf)));
+        char* copyMeta = (char*)malloc(strlen(metaBuf) + 1);
+        if (copyMeta) {
+            strcpy(copyMeta, metaBuf);
+            char* ctxPtr = NULL;
+#if defined(_WIN32)
+            char* token = strtok_s(copyMeta, ";", &ctxPtr);
+#else
+            char* token = strtok_r(copyMeta, ";", &ctxPtr);
+#endif
+            while (token != NULL) {
+                char* eq = strchr(token, '=');
+                if (eq != NULL) {
+                    *eq = '\0';
+                    const char* k = token;
+                    const char* v = eq + 1;
+                    dictSet(rootModel, OBJ_VAL(keyStr(k)), OBJ_VAL(keyStr(v)));
+                }
+#if defined(_WIN32)
+                token = strtok_s(NULL, ";", &ctxPtr);
+#else
+                token = strtok_r(NULL, ";", &ctxPtr);
+#endif
+            }
+            free(copyMeta);
+        }
         free(metaBuf);
     }
 

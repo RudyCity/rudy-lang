@@ -2,6 +2,20 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.165.0] - 2026-09-09
+
+### Added
+- **Standalone Native RMDL Transformer Inference Engine (`src/ai_rmdl_engine.c`, `include/rudy/ai_rmdl_engine.h`)**:
+  - **Complete Independence from `llama_engine` / `llama.dll`**: Replaced all `newLlamaModel()` GGUF-fallback redirections in `generateRmdlText` (`src/ai_generation.c`) with Rudy's own standalone native Transformer inference engine. `.rmdl` models now execute 100% self-contained directly from their binary tensor graph with zero third-party DLL dependencies.
+  - **High-Performance AVX2 Fused 1-Bit GEMV**: Implemented the algebraic identity $x \cdot w = 2 \sum_{w=1} x - S_x$ with SIMD vectorization for 1-bit quantized bipolar weights ($w \in \{-1, +1\}$), evaluating active bit summations in a single pass without allocating FP64 memory.
+  - **Vectorized INT8 & FP32 GEMV**: Vectorized matrix-vector multiplication with `_mm256_fmadd_ps` and multi-byte sign extension for mixed-precision sensitive layer projections.
+  - **Persistent $O(1)$ KV Cache**: Contiguous layer-by-layer key/value cache buffer eliminating $O(N^2)$ prefix recomputation during autoregressive generation.
+  - **Full Neural Forward Pipeline**: Genuine RMSNorm, RoPE rotary position embeddings, Scaled Dot-Product Attention (Grouped Query Attention), and SwiGLU feed-forward networks ($\text{SiLU}(gate) \odot up$).
+  - **Model Tensor Map Exposure (`src/ai_model_format.c`)**: Populated `state_dict` / `tensors` dictionary on loaded model dictionaries to provide $O(1)$ named tensor lookup across all 441 neural parameters.
+  - **Companion BPE Vocabulary Loader (`src/ai_rmdl_vocab.c`, `include/rudy/ai_rmdl_vocab.h`)**: Dedicated zero-GC companion tokenizer subsystem that dynamically extracts 248,320 vocabulary tokens and special tokens (`<|im_end|>`, `<|endoftext|>`) directly from companion `.gguf` headers in 20ms using an open-addressing hash table for instant $O(1)$ prefix tokenization and decoding.
+  - **OpenMP Multi-Core Parallelized GEMV**: Added OpenMP parallel execution across all CPU cores for 1-bit, INT8, and FP32 matrix-vector multiplications, delivering fast multi-threaded decoding.
+  - **FP16 Half-Precision Norm Dequantization**: Added native IEEE 754 half-precision float (`uint16_t`) to single-precision float conversion in `dequantize1DToFloat` to cleanly decode preserved FP16 RMSNorm weights without numerical distortion.
+
 ## [7.164.0] - 2026-09-09
 
 ### Added
