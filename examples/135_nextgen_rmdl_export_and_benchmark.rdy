@@ -75,26 +75,28 @@ num_heads = 4
 num_experts = 8
 top_k = 2
 
-# Arsitektur Komposit Next-Gen Lengkap (SSM + MLA + MoE + BitNet + TTT + Head)
+# Arsitektur Komposit Next-Gen Lengkap & Bersih (SSM KDA + MoE + MLA + RMSNorm + Head)
 nextgen_model = nn.Sequential([
     nn.Embedding(vocab_size, dim),
+    nn.RMSNorm(dim),
     nn.KDA(dim, num_heads),
-    nn.MLA(dim, latent_dim, num_heads),
+    nn.RMSNorm(dim),
     nn.MoE(dim, dim, num_experts, top_k),
-    nn.BitLinear(dim, dim),
-    nn.TTTLinear(dim, 0.02),
+    nn.RMSNorm(dim),
+    nn.MLA(dim, latent_dim, num_heads),
+    nn.RMSNorm(dim),
     nn.Linear(dim, vocab_size)
 ])
 
-print("    - Arsitektur Komposit   : Embedding -> KDA -> MLA -> MoE -> BitNet -> TTT -> LMHead")
+print("    - Arsitektur Komposit   : Embedding -> RMSNorm -> KDA -> RMSNorm -> MoE -> RMSNorm -> MLA -> RMSNorm -> LMHead")
 print("    - Model Dimension       :", dim)
 print("    - Latent Dim (MLA)      :", latent_dim, "(Kompresi KV-Cache 4.0x)")
 print("    - Experts (MoE)         :", num_experts, "(Active:", top_k, "/ Token)")
-print("    - Precision Type        : 1.58-Bit Ternary {-1, 0, +1}")
+print("    - Sub-layer Factorization: Decoupled Token Mixer (KDA/MLA) & Channel Mixer (MoE)")
 
-# Pelatihan Supervised pada Korpus JADE menggunakan Lion Optimizer
+# Pelatihan Supervised pada Korpus JADE menggunakan Adam Optimizer
 loss_fn = nn.CrossEntropyLoss()
-opt = optim.Lion(nextgen_model.parameters(), 0.005)
+opt = optim.Adam(nextgen_model.parameters(), 0.001)
 
 t_tr_0 = time.clock()
 for ep in range(6):
@@ -108,6 +110,7 @@ for ep in range(6):
         y_ids = [b if b < 256 else 32 for b in raw_b[1:l+1]]
         x_t = torch.tensor(x_ids)
         y_t = torch.tensor(y_ids)
+        opt.zero_grad()
         logits = nextgen_model(x_t)
         loss = loss_fn(logits, y_t)
         loss.backward()

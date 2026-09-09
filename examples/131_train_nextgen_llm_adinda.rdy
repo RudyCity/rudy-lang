@@ -28,65 +28,68 @@ class NextGenLM:
         self.dim = dim
         self.latent_dim = latent_dim
 
-        # 1. Token Embedding
+        # 1. Token Embedding & Positional Embedding
         self.embed = nn.Embedding(vocab_size, dim)
+        self.pos_embed = nn.Embedding(128, dim)
 
-        # 2. Normalisasi
-        self.norm1 = nn.RMSNorm(dim)
-        self.norm2 = nn.RMSNorm(dim)
-        self.norm3 = nn.RMSNorm(dim)
-
-        # 3. Pilar 1: Recurrent State Space Attention (KDA) - O(N) Context
+        # 2. Layer 1: Recurrent SSM (KDA O(N)) Token Mixer + Sparse MoE Channel Mixer
+        self.norm1_token = nn.RMSNorm(dim)
         self.ssm = nn.KDA(dim, num_heads)
-
-        # 4. Pilar 2: Multi-Head Latent Attention (MLA) - 75% Compressed KV-Cache
-        self.mla = nn.MLA(dim, latent_dim, num_heads)
-
-        # 5. Pilar 3: Fine-Grained Sparse Mixture of Experts (MoE)
+        self.norm1_channel = nn.RMSNorm(dim)
         self.moe = nn.MoE(dim, dim, num_experts, top_k)
 
-        # 6. Pilar 4: 1.58-Bit Ternary BitLinear Projection
-        self.bit_proj = nn.BitLinear(dim, dim)
+        # 3. Layer 2: Latent Attention (MLA) Token Mixer + SwiGLU FFN Channel Mixer
+        self.norm2_token = nn.RMSNorm(dim)
+        self.mla = nn.MLA(dim, latent_dim, num_heads)
+        self.norm2_channel = nn.RMSNorm(dim)
+        self.fc1 = nn.Linear(dim, dim * 2)
+        self.fc2 = nn.Linear(dim * 2, dim)
+        self.silu = nn.SiLU()
 
-        # 7. Pilar 5: Test-Time Training (TTT) Fast-Weights Adaptation
+        # 4. System 2: Test-Time Training (TTT) Dynamic Fast-Weights
         self.ttt = nn.TTTLinear(dim, 0.02)
 
-        # 8. LM Output Head
+        # 5. Final RMSNorm & LM Head (Mencegah logit drift & grad explosion)
+        self.norm_final = nn.RMSNorm(dim)
         self.lm_head = nn.Linear(dim, vocab_size)
 
         # Kumpulkan seluruh parameter untuk optimizer
         self.params = []
         for p in self.embed.parameters(): self.params.append(p)
+        for p in self.pos_embed.parameters(): self.params.append(p)
+        for p in self.norm1_token.parameters(): self.params.append(p)
         for p in self.ssm.parameters(): self.params.append(p)
-        for p in self.mla.parameters(): self.params.append(p)
+        for p in self.norm1_channel.parameters(): self.params.append(p)
         for p in self.moe.parameters(): self.params.append(p)
-        for p in self.bit_proj.parameters(): self.params.append(p)
-        for p in self.ttt.parameters(): self.params.append(p)
+        for p in self.norm2_token.parameters(): self.params.append(p)
+        for p in self.mla.parameters(): self.params.append(p)
+        for p in self.norm2_channel.parameters(): self.params.append(p)
+        for p in self.fc1.parameters(): self.params.append(p)
+        for p in self.fc2.parameters(): self.params.append(p)
+        for p in self.norm_final.parameters(): self.params.append(p)
         for p in self.lm_head.parameters(): self.params.append(p)
 
     def forward(self, token_tensor, use_ttt=False):
-        # Embed tokens: [seq_len, dim]
-        x = self.embed(token_tensor)
+        seq_len = len(token_tensor)
+        pos_ids = torch.tensor([i for i in range(seq_len)])
+        x = self.embed(token_tensor) + self.pos_embed(pos_ids)
 
-        # Layer 1: Recurrent SSM Attention
-        h1 = x + self.ssm(self.norm1(x))
+        # Layer 1: Recurrent SSM (KDA) + Fine-Grained Sparse MoE
+        h1 = x + self.ssm(self.norm1_token(x))
+        h1 = h1 + self.moe(self.norm1_channel(h1))
 
-        # Layer 2: Multi-Head Latent Attention
-        h2 = h1 + self.mla(self.norm2(h1))
+        # Layer 2: Multi-Head Latent Attention (MLA) + SwiGLU FFN
+        h2 = h1 + self.mla(self.norm2_token(h1))
+        h2 = h2 + self.fc2(self.silu(self.fc1(self.norm2_channel(h2))))
 
-        # Layer 3: Sparse Mixture of Experts
-        h3 = h2 + self.moe(self.norm3(h2))
-
-        # Layer 4: 1.58-Bit BitLinear Projection
-        h4 = self.bit_proj(h3)
-
-        # Layer 5: Test-Time Training (System 2 adaptation if enabled)
+        # System 2 Reasoning (Dynamic adaptation at inference time)
         if use_ttt:
-            h4 = self.ttt(h4)
+            h2 = self.ttt(h2)
 
-        # LM Head Projection to vocabulary logits: [seq_len, vocab_size]
-        logits = self.lm_head(h4)
-        return logits, h4
+        # Final Pre-Head Normalization & Vocabulary Projection
+        h_final = self.norm_final(h2)
+        logits = self.lm_head(h_final)
+        return logits, h2
 
 # ------------------------------------------------------------------------------
 # 2. Pemuatan Dataset dari data\data
@@ -150,15 +153,15 @@ top_k = 2
 
 model = NextGenLM(vocab_size, dim, latent_dim, num_heads, num_experts, top_k)
 loss_fn = nn.CrossEntropyLoss()
-learning_rate = 0.003
-optimizer = optim.Lion(model.params, learning_rate)
+learning_rate = 0.0005
+optimizer = optim.Adam(model.params, learning_rate)
 
 print("    - Vocab Size            :", vocab_size, "(Universal Byte Encoding)")
 print("    - Model Dimension       :", dim)
 print("    - Latent KV Dim (MLA)   :", latent_dim, "(4x KV-Cache Compression)")
 print("    - Total Experts (MoE)   :", num_experts, "| Active / Token:", top_k)
 print("    - Total Weight Matrices :", len(model.params), "tensors")
-print("    - Optimizer             : Google Brain's Lion (Sign-Momentum)")
+print("    - Optimizer             : Adam (Adaptive Moment Estimation)")
 
 # ------------------------------------------------------------------------------
 # 4. Loop Pelatihan (Multi-Epoch Training Loop)
@@ -198,7 +201,8 @@ for epoch in range(num_epochs):
         y_tensor = torch.tensor(target_ids)
 
         # Forward pass melalui seluruh Next-Gen Stack
-        logits, _ = model.forward(x_tensor, use_ttt=(epoch >= 2))
+        optimizer.zero_grad()
+        logits, _ = model.forward(x_tensor, use_ttt=False)
 
         # Hitung Cross-Entropy Loss
         loss = loss_fn(logits, y_tensor)

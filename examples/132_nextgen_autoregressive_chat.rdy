@@ -27,43 +27,67 @@ class NextGenLM:
         self.dim = dim
         self.latent_dim = latent_dim
 
+        # 1. Token Embedding & Positional Embedding
         self.embed = nn.Embedding(vocab_size, dim)
-        self.norm1 = nn.RMSNorm(dim)
-        self.norm2 = nn.RMSNorm(dim)
-        self.norm3 = nn.RMSNorm(dim)
+        self.pos_embed = nn.Embedding(128, dim)
 
-        # 1. Recurrent State Space Attention (KDA) - O(N) linear context
+        # 2. Layer 1: Recurrent SSM (KDA O(N)) Token Mixer + Sparse MoE Channel Mixer
+        self.norm1_token = nn.RMSNorm(dim)
         self.ssm = nn.KDA(dim, num_heads)
-        # 2. Multi-Head Latent Attention (MLA) - Low-rank KV cache
-        self.mla = nn.MLA(dim, latent_dim, num_heads)
-        # 3. Sparse Mixture of Experts (MoE) - Top-2 out of 8 experts
+        self.norm1_channel = nn.RMSNorm(dim)
         self.moe = nn.MoE(dim, dim, num_experts, top_k)
-        # 4. 1.58-Bit BitLinear Ternary Projection
-        self.bit_proj = nn.BitLinear(dim, dim)
-        # 5. Test-Time Training (TTT) - Fast-weights dynamic adaptation
+
+        # 3. Layer 2: Latent Attention (MLA) Token Mixer + SwiGLU FFN Channel Mixer
+        self.norm2_token = nn.RMSNorm(dim)
+        self.mla = nn.MLA(dim, latent_dim, num_heads)
+        self.norm2_channel = nn.RMSNorm(dim)
+        self.fc1 = nn.Linear(dim, dim * 2)
+        self.fc2 = nn.Linear(dim * 2, dim)
+        self.silu = nn.SiLU()
+
+        # 4. System 2: Test-Time Training (TTT) Dynamic Adaptation
         self.ttt = nn.TTTLinear(dim, 0.02)
-        # 6. LM Vocabulary Head
+
+        # 5. Final Pre-Head Normalization & Vocabulary Head
+        self.norm_final = nn.RMSNorm(dim)
         self.lm_head = nn.Linear(dim, vocab_size)
 
         self.params = []
         for p in self.embed.parameters(): self.params.append(p)
+        for p in self.pos_embed.parameters(): self.params.append(p)
+        for p in self.norm1_token.parameters(): self.params.append(p)
         for p in self.ssm.parameters(): self.params.append(p)
-        for p in self.mla.parameters(): self.params.append(p)
+        for p in self.norm1_channel.parameters(): self.params.append(p)
         for p in self.moe.parameters(): self.params.append(p)
-        for p in self.bit_proj.parameters(): self.params.append(p)
-        for p in self.ttt.parameters(): self.params.append(p)
+        for p in self.norm2_token.parameters(): self.params.append(p)
+        for p in self.mla.parameters(): self.params.append(p)
+        for p in self.norm2_channel.parameters(): self.params.append(p)
+        for p in self.fc1.parameters(): self.params.append(p)
+        for p in self.fc2.parameters(): self.params.append(p)
+        for p in self.norm_final.parameters(): self.params.append(p)
         for p in self.lm_head.parameters(): self.params.append(p)
 
     def forward(self, token_tensor, use_ttt=False):
-        x = self.embed(token_tensor)
-        h1 = x + self.ssm(self.norm1(x))
-        h2 = h1 + self.mla(self.norm2(h1))
-        h3 = h2 + self.moe(self.norm3(h2))
-        h4 = self.bit_proj(h3)
+        seq_len = len(token_tensor)
+        pos_ids = torch.tensor([i for i in range(seq_len)])
+        x = self.embed(token_tensor) + self.pos_embed(pos_ids)
+
+        # Layer 1: Recurrent SSM (KDA) + Fine-Grained Sparse MoE
+        h1 = x + self.ssm(self.norm1_token(x))
+        h1 = h1 + self.moe(self.norm1_channel(h1))
+
+        # Layer 2: Multi-Head Latent Attention (MLA) + SwiGLU FFN
+        h2 = h1 + self.mla(self.norm2_token(h1))
+        h2 = h2 + self.fc2(self.silu(self.fc1(self.norm2_channel(h2))))
+
+        # System 2 Reasoning
         if use_ttt:
-            h4 = self.ttt(h4)
-        logits = self.lm_head(h4)
-        return logits, h4
+            h2 = self.ttt(h2)
+
+        # Final Pre-Head Normalization & Logits
+        h_final = self.norm_final(h2)
+        logits = self.lm_head(h_final)
+        return logits, h2
 
 # ------------------------------------------------------------------------------
 # 2. Fungsi Autoregressive Text Generation (Decoding Token -> Teks)
@@ -143,7 +167,8 @@ print("    - Sampel Pelatihan Terpilih:", len(selected_qa), "dialog terstruktur"
 print("\n[2] Menginisialisasi Model Next-Gen & Melatih Pola Teks...")
 model = NextGenLM(vocab_size=256, dim=64, latent_dim=16, num_heads=4, num_experts=8, top_k=2)
 loss_fn = nn.CrossEntropyLoss()
-optimizer = optim.Lion(model.params, 0.003)
+learning_rate = 0.0003
+optimizer = optim.Adam(model.params, learning_rate)
 
 # Latih model selama 6 epoch agar mempelajari distribusi karakter dan kosakata
 num_epochs = 6
@@ -166,6 +191,7 @@ for ep in range(num_epochs):
         x_t = torch.tensor(x_ids)
         y_t = torch.tensor(y_ids)
 
+        optimizer.zero_grad()
         logits, _ = model.forward(x_t, use_ttt=(ep >= 3))
         loss = loss_fn(logits, y_t)
         ep_loss = ep_loss + loss.item()

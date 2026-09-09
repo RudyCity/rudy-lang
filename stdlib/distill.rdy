@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # Rudy Standard Library: Knowledge Distillation & Model Compression Engine
 # ==============================================================================
 # Teacher (Bonsai 27B GGUF) -> Student Causal LM dengan kemampuan THINKING.
@@ -69,31 +69,56 @@ class WordTokenizer:
 def _extract_thinking_and_answer(raw_text):
     """Ekstrak blok <think>...</think> dan jawaban dari output Teacher."""
     text = raw_text.strip()
-    # Hapus ChatML end token jika ada
     text = text.replace("<|im_end|>", "").strip()
     thinking = ""
     answer = ""
+
     if "<think>" in text and "</think>" in text:
         think_start = text.find("<think>") + len("<think>")
         think_end = text.find("</think>")
         thinking = text[think_start:think_end].strip()
         answer = text[think_end + len("</think>"):].strip()
     elif "<think>" in text:
-        think_start = text.find("<think>") + len("<think>")
-        thinking = text[think_start:].strip()
+        parts = text.split("<think>")
+        if len(parts) > 1:
+            thinking = parts[1].strip()
         answer = ""
+    elif "Here's a thinking process:" in text:
+        parts = text.split("Here's a thinking process:")
+        think_part = parts[1]
+        if "**Response:**" in think_part:
+            sub = think_part.split("**Response:**")
+            thinking = sub[0].strip()
+            answer = sub[1].strip()
+        elif "Jawab:" in think_part:
+            sub = think_part.split("Jawab:")
+            thinking = sub[0].strip()
+            answer = sub[1].strip()
+        else:
+            answer = think_part.strip()
     else:
         answer = text.strip()
+
     if "Jawab:" in answer:
         answer = answer.split("Jawab:")[-1].strip()
-    if "\n\n" in answer:
-        answer = answer.split("\n\n")[0].strip()
-    if len(answer.strip()) == 0:
-        answer = thinking[:120].strip() if len(thinking) > 0 else "Tidak dapat menjawab."
+
+    # Bersihkan header thinking sisa jika masih ada di awal answer
+    if "Analyze User Input" in answer or "Role/Persona" in answer:
+        lines_clean = []
+        for l in answer.split("\n"):
+            ls = l.strip()
+            if not ls.startswith("-") and not ls.startswith("*") and not "Analyze" in ls and not "Role" in ls and not "Guidelines" in ls:
+                lines_clean.append(ls)
+        answer = " ".join([l for l in lines_clean if len(l) > 0])
+
+    answer = answer.strip()
+    if len(answer) == 0:
+        answer = thinking[:120].strip() if len(thinking) > 0 else "Saya siap membantu Anda."
+
     return thinking, answer
 
 
-def _truncate_thinking(thinking_str, max_words=30):
+def _truncate_thinking(thinking_str, max_words=50):
     words = thinking_str.split()
     if len(words) <= max_words:
         return thinking_str
@@ -104,27 +129,20 @@ def _truncate_thinking(thinking_str, max_words=30):
 # 3. ChatML Builder & Teacher Wrapper (Stateless per call)
 # ==============================================================================
 TEACHER_SYSTEM_PROMPT = (
-    "Kamu adalah asisten AI yang cerdas dan membantu. "
-    "Selalu jawab dalam Bahasa Indonesia yang jelas, ringkas, dan akurat. "
-    "Gunakan pemikiran mendalam sebelum menjawab."
+    "Kamu adalah asisten AI Bahasa Indonesia yang cerdas dan ringkas. "
+    "Hanya jawab dalam Bahasa Indonesia murni. "
+    "Jawab langsung dalam maksimal 2 kalimat padat tanpa pembukaan bertele-tele."
 )
 
 
 def _build_chatml_prompt(user_message, system_prompt=None):
     """
-    Bangun prompt ChatML standar (Qwen / Llama-3 / Mistral):
-      <|im_start|>system
-      {system}
-      <|im_end|>
-      <|im_start|>user
-      {user}
-      <|im_end|>
-      <|im_start|>assistant
-
-    Setiap panggilan berdiri sendiri (stateless) - tidak ada history antar call.
+    Bangun prompt ChatML standar (Qwen / Llama-3 / Mistral).
+    Jika system_prompt None, biarkan Rudy wrapChatML menangani prompt secara natural.
     """
-    sys_p = system_prompt if system_prompt is not None else TEACHER_SYSTEM_PROMPT
-    return "<|im_start|>system\n" + sys_p + "\n<|im_end|>\n" + "<|im_start|>user\n" + user_message + "\n<|im_end|>\n" + "<|im_start|>assistant\n"
+    if system_prompt is not None and len(system_prompt) > 0:
+        return "<|im_start|>system\n" + system_prompt + "\n<|im_end|>\n<|im_start|>user\n" + user_message + "\n<|im_end|>\n<|im_start|>assistant\n"
+    return user_message
 
 
 class TeacherWrapper:
@@ -133,17 +151,23 @@ class TeacherWrapper:
         self.type = model_type
         self.info = info
         self.source = source_path
-        self.system_prompt = system_prompt if system_prompt is not None else TEACHER_SYSTEM_PROMPT
+        self.system_prompt = system_prompt
+        self.ctx = None
+        if model_type == "gguf":
+            self.ctx = model.create_context(2048)
 
-    def generate(self, user_message, max_tokens=400):
+    def generate(self, user_message, max_tokens=250):
         """
         Generate STATELESS via ChatML format.
-        - Fresh context setiap panggilan, tidak ada memory antar pertanyaan
-        - System prompt menginstruksikan Bahasa Indonesia
+        - Fresh context setiap panggilan, KV cache di-clear penuh
+        - System prompt menginstruksikan Bahasa Indonesia ringkas (1-2 kalimat)
         - Thinking block <think>...</think> terpicu oleh Qwen reasoning model
         """
         chatml = _build_chatml_prompt(user_message, self.system_prompt)
         if self.type == "gguf":
+            if self.ctx is not None:
+                self.ctx.clear_kv()
+                return self.ctx.generate(chatml, max_tokens)
             return self.model.generate(chatml, max_tokens)
         # Fallback native
         history = [ord(c) for c in chatml]
@@ -211,25 +235,143 @@ def load_teacher(source, gpu_layers=99, system_prompt=None):
 
 
 # ==============================================================================
-# 4. Student Causal LM (dengan <think> / </think> dalam vocab)
+# 4. Next-Gen & Standard Student Causal LM (Clean Decoupled Architecture)
 # ==============================================================================
-def create_student(vocab_size, dim=128, max_len=160):
+# Arsitektur Bebas Tumpang Tindih (Orthogonal Factorization):
+# - Sub-layer 1: Token Context Mixer (KDA SSM O(N) atau MLA Latent Attention)
+#   Dibungkus Pre-RMSNorm dan Residual: h1 = x + TokenMixer(RMSNorm1(x))
+# - Sub-layer 2: Channel Feature Mixer (Sparse MoE, 1.58-Bit BitLinear, atau SwiGLU)
+#   Dibungkus Pre-RMSNorm dan Residual: h2 = h1 + ChannelMixer(RMSNorm2(h1))
+# - System 2: Test-Time Training (TTT) Fast-Weights untuk reasoning dinamis
+# ==============================================================================
+
+class NextGenBlock:
+    def __init__(self, dim, mixer_type="mla", ffn_type="moe", latent_dim=None,
+                 num_heads=4, num_experts=4, top_k=2):
+        self.dim = dim
+        self.mixer_type = mixer_type
+        self.ffn_type = ffn_type
+
+        # Sub-layer 1: Pre-RMSNorm & Token Context Mixer
+        self.norm1 = nn.RMSNorm(dim)
+        if mixer_type == "kda":
+            self.token_mixer = nn.KDA(dim, num_heads)
+        else: # "mla"
+            lat = latent_dim if latent_dim is not None else (dim // 4 if dim // 4 > 0 else 1)
+            self.token_mixer = nn.MLA(dim, lat, num_heads)
+
+        # Sub-layer 2: Pre-RMSNorm & Channel Feature Mixer
+        self.norm2 = nn.RMSNorm(dim)
+        if ffn_type == "moe":
+            self.channel_mixer = nn.MoE(dim, dim, num_experts, top_k)
+            self.fc1 = None
+            self.fc2 = None
+            self.silu = None
+        elif ffn_type == "bitnet":
+            self.channel_mixer = nn.BitLinear(dim, dim)
+            self.fc1 = None
+            self.fc2 = None
+            self.silu = None
+        else: # "dense" / "silu"
+            self.channel_mixer = None
+            self.fc1 = nn.Linear(dim, dim * 2)
+            self.fc2 = nn.Linear(dim * 2, dim)
+            self.silu = nn.SiLU()
+
+    def forward(self, x):
+        # 1. Token Context Mixing dengan Pre-RMSNorm & Residual Connection
+        h1 = x + self.token_mixer(self.norm1(x))
+        # 2. Channel Feature Mixing dengan Pre-RMSNorm & Residual Connection
+        norm_h1 = self.norm2(h1)
+        if self.channel_mixer is not None:
+            h2 = h1 + self.channel_mixer(norm_h1)
+        else:
+            h2 = h1 + self.fc2(self.silu(self.fc1(norm_h1)))
+        return h2
+
+    def parameters(self):
+        params = []
+        for p in self.norm1.parameters(): params.append(p)
+        for p in self.token_mixer.parameters(): params.append(p)
+        for p in self.norm2.parameters(): params.append(p)
+        if self.channel_mixer is not None:
+            for p in self.channel_mixer.parameters(): params.append(p)
+        else:
+            for p in self.fc1.parameters(): params.append(p)
+            for p in self.fc2.parameters(): params.append(p)
+        return params
+
+
+def create_nextgen_student(vocab_size, dim=128, max_len=256, arch="hybrid",
+                           num_experts=4, top_k=2):
+    tok_emb = nn.Embedding(vocab_size + 8, dim)
+    pos_emb = nn.Embedding(max_len + 8, dim)
+
+    blocks = []
+    if arch == "hybrid":
+        # Interleaved Hybrid: Layer 0 KDA SSM + MoE, Layer 1 MLA Attention + MoE
+        blocks.append(NextGenBlock(dim, mixer_type="kda", ffn_type="moe", num_experts=num_experts, top_k=top_k))
+        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="moe", num_experts=num_experts, top_k=top_k))
+    elif arch == "moe":
+        # Pure MLA Token Mixer + Fine-Grained Sparse MoE
+        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="moe", num_experts=num_experts, top_k=top_k))
+    elif arch == "bitnet":
+        # Pure MLA Token Mixer + 1.58-Bit Ternary BitLinear FFN
+        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="bitnet"))
+    else: # "nextgen" default: Layer 0 KDA SSM + MoE, Layer 1 MLA + 1.58-Bit BitNet
+        blocks.append(NextGenBlock(dim, mixer_type="kda", ffn_type="moe", num_experts=num_experts, top_k=top_k))
+        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="bitnet"))
+
+    norm_final = nn.RMSNorm(dim)
+    head = nn.Linear(dim, vocab_size + 8)
+    ttt = nn.TTTLinear(dim, 0.02)
+
+    return {
+        "arch": arch,
+        "is_nextgen": True,
+        "tok_emb": tok_emb,
+        "pos_emb": pos_emb,
+        "blocks": blocks,
+        "norm_final": norm_final,
+        "head": head,
+        "ttt": ttt,
+        "vocab_size": vocab_size,
+        "dim": dim,
+        "max_len": max_len
+    }
+
+
+def create_student(vocab_size, dim=128, max_len=160, arch="mla", num_experts=4, top_k=2):
+    if arch in ["nextgen", "hybrid", "moe", "bitnet"]:
+        return create_nextgen_student(vocab_size, dim, max_len, arch, num_experts, top_k)
+
     tok_emb = nn.Embedding(vocab_size + 8, dim)
     pos_emb = nn.Embedding(max_len + 8, dim)
     norm1 = nn.RMSNorm(dim)
-    mla = nn.MLA(dim, dim // 4, 4)
+    mla = nn.MLA(dim, dim // 4 if dim // 4 > 0 else 1, 4)
     norm2 = nn.RMSNorm(dim)
     fc1 = nn.Linear(dim, dim * 2)
     fc2 = nn.Linear(dim * 2, dim)
     norm3 = nn.RMSNorm(dim)
     head = nn.Linear(dim, vocab_size + 8)
-    return {"tok_emb": tok_emb, "pos_emb": pos_emb,
+    return {"arch": "mla", "is_nextgen": False,
+            "tok_emb": tok_emb, "pos_emb": pos_emb,
             "norm1": norm1, "mla": mla, "norm2": norm2,
             "fc1": fc1, "fc2": fc2, "norm3": norm3, "head": head,
             "vocab_size": vocab_size, "dim": dim, "max_len": max_len}
 
 
-def student_forward(s, x_ids, pos_ids):
+def student_forward(s, x_ids, pos_ids, use_ttt=False):
+    if s.get("is_nextgen", False):
+        h = s["tok_emb"](x_ids) + s["pos_emb"](pos_ids)
+        for block in s["blocks"]:
+            h = block.forward(h)
+        if use_ttt:
+            h = s["ttt"](h)
+        h = s["norm_final"](h)
+        return s["head"](h)
+
+    # Standard clean MLA Student
     h = s["norm1"](s["tok_emb"](x_ids) + s["pos_emb"](pos_ids))
     h = h + s["mla"](h)
     h = s["norm2"](h)
@@ -240,6 +382,16 @@ def student_forward(s, x_ids, pos_ids):
 
 def student_parameters(s):
     params = []
+    if s.get("is_nextgen", False):
+        for p in s["tok_emb"].parameters(): params.append(p)
+        for p in s["pos_emb"].parameters(): params.append(p)
+        for block in s["blocks"]:
+            for p in block.parameters(): params.append(p)
+        for p in s["norm_final"].parameters(): params.append(p)
+        for p in s["head"].parameters(): params.append(p)
+        for p in s["ttt"].parameters(): params.append(p)
+        return params
+
     for key in ["tok_emb", "pos_emb", "norm1", "mla", "norm2", "fc1", "fc2", "norm3", "head"]:
         if key in s:
             for p in s[key].parameters():
@@ -247,9 +399,9 @@ def student_parameters(s):
     return params
 
 
-def student_generate(s, tok, prompt_text, max_toks=80, rep_penalty=2.0, show_thinking=True):
+def student_generate(s, tok, prompt_text, max_toks=80, rep_penalty=2.0, show_thinking=True, use_ttt=False):
     """
-    Generasi autoregresif dengan thinking capability.
+    Generasi autoregresif dengan thinking capability & System 2 TTT reasoning.
     Student generate <think>...</think> dulu (reasoning), baru jawaban.
     show_thinking=True: tampilkan chain-of-thought. False: jawaban saja.
     """
@@ -264,7 +416,7 @@ def student_generate(s, tok, prompt_text, max_toks=80, rep_penalty=2.0, show_thi
             break
         x_t = torch.tensor(tokens)
         pos_t = torch.tensor([i for i in range(cur_l)])
-        logits = student_forward(s, x_t, pos_t)
+        logits = student_forward(s, x_t, pos_t, use_ttt=use_ttt)
         last_row = logits.row(-1)
         recent = tokens[-6:]
         best_val = -1e9
@@ -350,15 +502,92 @@ def build_distill_dataset_from_pairs(pairs, tok):
     return dataset
 
 
+def generate_autonomous_curriculum(teacher, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer", max_tokens=1024):
+    """
+    Smart Distill: AI Teacher secara mandiri merancang kurikulum pertanyaannya sendiri (Self-Instruct).
+    Tidak menggunakan daftar pertanyaan hardcoded.
+    """
+    print("\n[smart-distill] AI Teacher sedang merancang " + str(count) + " kurikulum pertanyaan mandiri...")
+    prompt = (
+        "Sebagai AI Teacher, buatlah daftar " + str(count) + " pertanyaan berkualitas tinggi, edukatif, dan mendalam dalam Bahasa Indonesia "
+        "seputar topik: " + domain + ". "
+        "Tuliskan langsung " + str(count) + " pertanyaan bernomor 1 sampai " + str(count) + ":"
+    )
+    raw = teacher.generate(prompt, max_tokens)
+
+    # Ambil konten setelah pemikiran </think> selesai
+    if "</think>" in raw:
+        content = raw.split("</think>")[-1].strip()
+    else:
+        content = raw.strip()
+
+    questions = []
+    lines = content.split("\n")
+    digits = "0123456789"
+    for line in lines:
+        line_s = line.strip()
+        if len(line_s) == 0:
+            continue
+        is_numbered = False
+        dot_idx = -1
+        for sep in [".", ")", ":"]:
+            idx = line_s.find(sep)
+            if idx > 0 and idx <= 4:
+                prefix = line_s[:idx].strip()
+                all_digit = True
+                for c in prefix:
+                    if c not in digits:
+                        all_digit = False
+                if all_digit and len(prefix) > 0:
+                    is_numbered = True
+                    dot_idx = idx
+                    break
+        if is_numbered and dot_idx > 0:
+            q_text = line_s[dot_idx + 1:].strip()
+            q_text = q_text.replace("**", "").replace('"', '').strip()
+            if len(q_text) >= 15:
+                questions.append(q_text)
+                print("  [" + str(len(questions)) + "] " + q_text)
+                if len(questions) >= count:
+                    break
+
+    if len(questions) == 0:
+        for line in lines:
+            line_s = line.strip()
+            if "?" in line_s and len(line_s) >= 15:
+                questions.append(line_s)
+                print("  [" + str(len(questions)) + "] " + line_s)
+                if len(questions) >= count:
+                    break
+
+    print("[smart-distill] Sukses menghasilkan " + str(len(questions)) + " pertanyaan otomatis dari AI Teacher!\n")
+    return questions
+
+
+def build_smart_distill_dataset(teacher, tok, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer",
+                                max_teacher_tokens=1024, max_think_words=40):
+    """
+    Smart Autonomous Distillation Dataset Builder:
+    1. AI Teacher merancang pertanyaan kurikulum sendiri (Self-Instruct)
+    2. AI Teacher menjawab setiap pertanyaan dengan pemikiran analitis (<think>) dan jawaban lengkap
+    3. Tokenizer dan dataset dibangun secara otomatis tanpa hardcoding
+    """
+    questions = generate_autonomous_curriculum(teacher, count, domain, max_teacher_tokens)
+    return build_distill_dataset_from_teacher(teacher, questions, tok, max_teacher_tokens, max_think_words)
+
+
 # ==============================================================================
 # 6. Distillation Engine
 # ==============================================================================
 class DistillationEngine:
-    def __init__(self, teacher=None, student_dim=128, max_len=160, lr=0.003,
-                 gpu_layers=99, system_prompt=None):
+    def __init__(self, teacher=None, student_dim=128, max_len=256, lr=0.003,
+                 gpu_layers=99, system_prompt=None, arch="mla", num_experts=4, top_k=2):
         self.dim = student_dim
         self.max_len = max_len
         self.initial_lr = lr
+        self.arch = arch
+        self.num_experts = num_experts
+        self.top_k = top_k
         self.tok = WordTokenizer()
         self.student = None
         self.optimizer = None
@@ -375,6 +604,12 @@ class DistillationEngine:
         self.teacher = load_teacher(source, gpu_layers, system_prompt)
         print("[distill] Teacher: " + self.teacher.summary())
 
+    def build_smart_dataset(self, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer",
+                            max_teacher_tokens=1024, max_think_words=40):
+        if self.teacher is None:
+            raise RuntimeError("Teacher belum dimuat.")
+        return build_smart_distill_dataset(self.teacher, self.tok, count, domain, max_teacher_tokens, max_think_words)
+
     def build_dataset_from_teacher(self, qa_prompts, max_teacher_tokens=400, max_think_words=30):
         if self.teacher is None:
             raise RuntimeError("Teacher belum dimuat.")
@@ -384,11 +619,16 @@ class DistillationEngine:
     def build_dataset_from_pairs(self, pairs):
         return build_distill_dataset_from_pairs(pairs, self.tok)
 
-    def init_student(self):
+    def init_student(self, arch=None):
         vocab_size = self.tok.vocab_size()
-        self.student = create_student(vocab_size, self.dim, self.max_len)
+        target_arch = arch if arch is not None else self.arch
+        self.student = create_student(vocab_size, self.dim, self.max_len,
+                                      arch=target_arch,
+                                      num_experts=self.num_experts,
+                                      top_k=self.top_k)
         self.optimizer = optim.Adam(student_parameters(self.student), self.initial_lr)
-        print("[distill] Student Thinking Causal LM | Vocab: " + str(vocab_size) + " | Dim: " + str(self.dim))
+        arch_label = "Next-Gen (" + str(target_arch).upper() + ")" if self.student.get("is_nextgen", False) else "Standard MLA"
+        print("[distill] Student Thinking Causal LM | " + arch_label + " | Vocab: " + str(vocab_size) + " | Dim: " + str(self.dim))
 
     def fit(self, dataset, max_steps=1000, log_interval=100, save_interval=250,
             checkpoint_dir="build/checkpoints", lr_decay=0.9985):
@@ -541,11 +781,26 @@ class DistillationEngine:
     def export_student(self, filepath, precision="fp32"):
         try:
             s = self.student
-            seq_model = nn.Sequential([
-                s["tok_emb"], s["norm1"], s["mla"],
-                s["norm2"], s["fc1"], s["fc2"],
-                s["norm3"], s["head"]
-            ])
+            modules = [s["tok_emb"]]
+            if s.get("is_nextgen", False):
+                for block in s["blocks"]:
+                    modules.append(block.norm1)
+                    modules.append(block.token_mixer)
+                    modules.append(block.norm2)
+                    if block.channel_mixer is not None:
+                        modules.append(block.channel_mixer)
+                    else:
+                        modules.append(block.fc1)
+                        modules.append(block.fc2)
+                modules.append(s["norm_final"])
+                modules.append(s["head"])
+            else:
+                modules = [
+                    s["tok_emb"], s["norm1"], s["mla"],
+                    s["norm2"], s["fc1"], s["fc2"],
+                    s["norm3"], s["head"]
+                ]
+            seq_model = nn.Sequential(modules)
             seq_model.export(filepath, precision)
             info = torch.model_info(filepath)
             size_kb = round(int(info["weights_bytes"]) / 1024.0, 1)
@@ -554,4 +809,5 @@ class DistillationEngine:
         except Exception as e:
             print("[distill] Export: " + str(e))
             return {}
+
 

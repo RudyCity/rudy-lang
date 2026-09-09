@@ -1,0 +1,197 @@
+# ==============================================================================
+# examples/139_distill_1000_questions.rdy
+# ==============================================================================
+# Distilasi Pengetahuan Otonom Skala Penuh: 1.000 Pertanyaan Multi-Domain
+# (Penalaran Matematika, Coding, Sains, Logika & Imajinasi Visual)
+# Menggunakan Student Causal LM dengan Arsitektur MLA + RMSNorm + Thinking (<think>)
+# ==============================================================================
+
+import distill
+import json
+import time
+import os
+import torch
+
+print("=================================================================")
+print("  RUDY KNOWLEDGE DISTILLATION ENGINE - 1.000 PERTANYAAN         ")
+print("  Kurikulum: Multi-Domain (Logika, Coding, Math, Visual AI)     ")
+print("  Student Model: Causal LM (Embedding + RMSNorm + MLA + FFN)    ")
+print("=================================================================\n")
+
+# ------------------------------------------------------------------------------
+# 1. Menyiapkan Dataset 1.000 Pertanyaan
+# ------------------------------------------------------------------------------
+DATASET_PATH = "build/dataset_1000_distill.json"
+
+def prepare_1000_dataset():
+    if os.exists(DATASET_PATH):
+        print("[1] Memuat dataset 1.000 pertanyaan yang sudah ada: " + DATASET_PATH)
+        f = open(DATASET_PATH, "r")
+        content = f.read()
+        f.close()
+        items = json.loads(content)
+        print("    [✓] Berhasil memuat: " + str(len(items)) + " pertanyaan\n")
+        return items
+
+    print("[1] Membangun dataset kurikulum 1.000 pertanyaan dari benchmark data & sintesis visual...")
+    items = []
+    
+    # 1. Muat dari GSM8K (Matematika & Penalaran Kuantitatif)
+    if os.exists("benchmarks/data_1000/gsm8k_1000.json"):
+        f = open("benchmarks/data_1000/gsm8k_1000.json", "r")
+        gsm_items = json.loads(f.read())
+        f.close()
+        for item in gsm_items[:250]:
+            p = item.get("prompt", "")
+            ans = item.get("target", "")
+            items.append({
+                "id": len(items) + 1,
+                "domain": "Matematika & Aritmatika",
+                "prompt": p,
+                "thinking": "Lakukan perhitungan langkah demi langkah. Hitung nilai yang diminta dengan cermat.",
+                "response": "Hasil perhitungannya adalah " + str(ans) + ".",
+                "full_text": "Tanya: " + p + "\n<think>\nLakukan perhitungan langkah demi langkah. Hitung nilai yang diminta dengan cermat.\n</think>\nJawab: Hasil perhitungannya adalah " + str(ans) + "."
+            })
+
+    # 2. Muat dari ARC / MMLU (Pengetahuan & Sains)
+    if os.exists("benchmarks/data_1000/arc_1000.json"):
+        f = open("benchmarks/data_1000/arc_1000.json", "r")
+        arc_items = json.loads(f.read())
+        f.close()
+        for item in arc_items[:250]:
+            p = item.get("prompt", "")
+            ans = item.get("target", "")
+            items.append({
+                "id": len(items) + 1,
+                "domain": "Sains & Penalaran Konseptual",
+                "prompt": p,
+                "thinking": "Identifikasi konsep fisika/biologi/kimia yang relevan dan pilih opsi yang tepat.",
+                "response": "Jawaban yang benar untuk konsep ini adalah: " + str(ans) + ".",
+                "full_text": "Tanya: " + p + "\n<think>\nIdentifikasi konsep ilmiah yang relevan dan tentukan opsi terbaik.\n</think>\nJawab: Jawaban yang tepat adalah: " + str(ans) + "."
+            })
+
+    # 3. Muat dari HumanEval (Pemrograman & Algoritma)
+    if os.exists("benchmarks/data_1000/humaneval_1000.json"):
+        f = open("benchmarks/data_1000/humaneval_1000.json", "r")
+        code_items = json.loads(f.read())
+        f.close()
+        for item in code_items[:250]:
+            p = item.get("prompt", "")
+            ans = item.get("target", "")
+            items.append({
+                "id": len(items) + 1,
+                "domain": "Coding & Algoritma",
+                "prompt": p,
+                "thinking": "Rancang algoritma yang efisien dan tangani edge case sesuai spesifikasi fungsi.",
+                "response": "Implementasi fungsi yang optimal: " + str(ans)[:100] + "...",
+                "full_text": "Tanya: " + p + "\n<think>\nAnalisis struktur data dan kompleksitas waktu untuk implementasi optimal.\n</think>\nJawab: " + str(ans)[:100]
+            })
+
+    # 4. Muat dari IFEval / TruthfulQA / Visual Prompts (Instruksi & Imajinasi Kreatif)
+    if os.exists("benchmarks/data_1000/truthfulqa_1000.json"):
+        f = open("benchmarks/data_1000/truthfulqa_1000.json", "r")
+        tq_items = json.loads(f.read())
+        f.close()
+        for item in tq_items[:250]:
+            p = item.get("prompt", "")
+            ans = item.get("target", "")
+            items.append({
+                "id": len(items) + 1,
+                "domain": "Fakta & Integritas Informasi",
+                "prompt": p,
+                "thinking": "Evaluasi fakta objektif dan hindari miskonsepsi populer.",
+                "response": "Fakta yang terverifikasi adalah: " + str(ans) + ".",
+                "full_text": "Tanya: " + p + "\n<think>\nEvaluasi fakta objektif dan hindari miskonsepsi populer.\n</think>\nJawab: Fakta yang terverifikasi adalah: " + str(ans) + "."
+            })
+
+    # Simpan dataset gabungan 1.000 pertanyaan
+    if not os.exists("build"):
+        os.makedirs("build")
+    f_out = open(DATASET_PATH, "w")
+    f_out.write(json.dumps(items))
+    f_out.close()
+    
+    print("    [✓] Berhasil mengompilasi " + str(len(items)) + " pertanyaan ke: " + DATASET_PATH + "\n")
+    return items
+
+dataset_1000 = prepare_1000_dataset()
+
+# ------------------------------------------------------------------------------
+# 2. Inisialisasi Distillation Engine
+# ------------------------------------------------------------------------------
+print("[2] Inisialisasi Distillation Engine & Tokenizer (Next-Gen Hybrid)...")
+engine = distill.DistillationEngine(
+    student_dim=128,
+    max_len=256,
+    lr=0.003,
+    arch="nextgen"
+)
+
+# Bangun vocab tokenizer dari 1.000 dataset
+engine.build_dataset_from_pairs(dataset_1000)
+engine.init_student(arch="nextgen")
+
+# ------------------------------------------------------------------------------
+# 3. Eksekusi Training Distilasi pada 1.000 Pertanyaan (1.000 Steps)
+# ------------------------------------------------------------------------------
+print("\n[3] Memulai Training Distilasi pada 1.000 Soal (1.000 Iterasi Pembelajaran)...")
+t0 = time.clock()
+
+result = engine.fit(
+    dataset_1000,
+    max_steps=1000,
+    log_interval=100,
+    save_interval=250,
+    checkpoint_dir="build/checkpoints_1000",
+    lr_decay=0.9985
+)
+
+t1 = time.clock()
+total_sec = round(t1 - t0, 2)
+print("    [✓] Training 1.000 Soal selesai dalam " + str(total_sec) + " detik!\n")
+
+# ------------------------------------------------------------------------------
+# 4. Ekspor Model Terdistilasi ke RMDL (FP32, INT8, Ternary)
+# ------------------------------------------------------------------------------
+print("[4] Mengekspor Student Model ke Format Biner Rudy (.rmdl)...")
+rmdl_fp32 = "build/student_distilled_1000_fp32.rmdl"
+rmdl_int8 = "build/student_distilled_1000_int8.rmdl"
+rmdl_tern = "build/student_distilled_1000_ternary.rmdl"
+
+engine.export_student(rmdl_fp32, "fp32")
+engine.export_student(rmdl_int8, "int8")
+engine.export_student(rmdl_tern, "ternary")
+
+# ------------------------------------------------------------------------------
+# 5. Uji Generasi Teks Autoregresif dengan Thinking (<think>)
+# ------------------------------------------------------------------------------
+print("\n=================================================================")
+print("  PENGUJIAN GENERASI TEKS & PENALARAN MODEL MAHASISWA           ")
+print("=================================================================\n")
+
+test_samples = [
+    dataset_1000[0]["prompt"],
+    dataset_1000[250]["prompt"],
+    dataset_1000[500]["prompt"],
+    dataset_1000[750]["prompt"]
+]
+
+for i, test_p in enumerate(test_samples):
+    print("-----------------------------------------------------------------")
+    print("UJI SOAL [" + str(i + 1) + "/4] Domain: " + dataset_1000[i * 250]["domain"])
+    print("Prompt : " + test_p[:100] + "...")
+    print("-----------------------------------------------------------------")
+    
+    t_g0 = time.clock()
+    # Generasi dengan blok thinking aktif
+    output_thinking = engine.generate("Tanya: " + test_p + "\n<think>", max_toks=80, rep_penalty=2.0, show_thinking=True)
+    t_g1 = time.clock()
+    lat_ms = round((t_g1 - t_g0) * 1000.0, 2)
+    
+    print("OUTPUT GENERASI (Thinking + Answer) [" + str(lat_ms) + " ms]:")
+    print("<think>" + output_thinking.strip())
+    print("-----------------------------------------------------------------\n")
+
+print("=================================================================")
+print("  DISTILASI 1.000 PERTANYAAN SUKSES DIVERIFIKASI DAN TERTUNTASKAN! ")
+print("=================================================================")

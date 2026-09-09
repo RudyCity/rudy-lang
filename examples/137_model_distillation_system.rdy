@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # examples/137_model_distillation_system.rdy
 # ==============================================================================
 # Pipeline distilasi lengkap: Teacher (Bonsai 27B Q1) -> Student Causal LM
@@ -15,7 +15,7 @@ TEACHER_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
 CHECKPOINT_DIR = "build/checkpoints"
 MAX_STEPS = 1000
 STUDENT_DIM = 128
-MAX_SEQ_LEN = 128
+MAX_SEQ_LEN = 256
 LEARNING_RATE = 0.003
 LR_DECAY = 0.9985
 LOG_INTERVAL = 50
@@ -23,76 +23,42 @@ SAVE_INTERVAL = 250
 GPU_LAYERS = 99
 
 # ==============================================================================
-# DATASET: Pasangan QA Bahasa Indonesia (Teacher akan menjawab setiap prompt)
-# ==============================================================================
-QA_PROMPTS = [
-    "Siapa kamu?",
-    "Apa itu kecerdasan buatan?",
-    "Bagaimana cara kerja internet?",
-    "Apa itu machine learning?",
-    "Jelaskan apa itu pemrograman",
-    "Apa bahasa pemrograman yang populer?",
-    "Bagaimana cara belajar coding?",
-    "Apa itu database?",
-    "Jelaskan konsep algoritma",
-    "Apa perbedaan hardware dan software?",
-    "Apa itu cloud computing?",
-    "Bagaimana cara kerja CPU?",
-    "Apa itu open source?",
-    "Jelaskan apa itu API",
-    "Apa itu sistem operasi?",
-    "Bagaimana internet bekerja?",
-    "Apa itu big data?",
-    "Jelaskan apa itu blockchain",
-    "Apa itu neural network?",
-    "Bagaimana cara kerja GPS?",
-    "Apa itu enkripsi?",
-    "Jelaskan apa itu Python",
-    "Apa itu RAM dan ROM?",
-    "Bagaimana cara kerja Wi-Fi?",
-    "Apa itu compiler?",
-    "Jelaskan apa itu server",
-    "Apa itu GUI?",
-    "Bagaimana cara kerja search engine?",
-    "Apa itu debugging?",
-    "Jelaskan konsep OOP",
-    "Apa itu recursion?",
-    "Bagaimana cara kerja email?",
-    "Apa itu IP address?",
-    "Jelaskan apa itu firewall",
-    "Apa itu data science?",
-    "Bagaimana cara belajar matematika?",
-    "Apa itu photosynthesis?",
-    "Jelaskan siklus air",
-    "Apa itu gravitasi?",
-    "Bagaimana cara kerja jantung?",
-]
-
-# ==============================================================================
-# MAIN: Inisialisasi Engine & Mulai Distilasi
+# MAIN: Inisialisasi Engine & Mulai Smart Distilasi
 # ==============================================================================
 print("=================================================================")
-print("  SISTEM DISTILASI MODEL RUDY - Teacher: Bonsai 27B Q1          ")
-print("  Student: Causal LM (Embedding + MLA + FFN) | " + str(MAX_STEPS) + " Steps")
+print("  SMART DISTILASI MANDIRI RUDY - Teacher: Bonsai 27B Q1         ")
+print("  Kurikulum Mandiri (Self-Instruct) | Standard Token Length     ")
+print("  Student: Next-Gen Hybrid LM (SSM KDA + MLA + MoE) | " + str(MAX_STEPS) + " Steps")
 print("=================================================================\n")
 
-# Inisialisasi engine dengan Teacher GGUF
+# Inisialisasi engine dengan Teacher GGUF & Next-Gen Student Architecture
 engine = distill.DistillationEngine(
     teacher=TEACHER_PATH,
     student_dim=STUDENT_DIM,
     max_len=MAX_SEQ_LEN,
     lr=LEARNING_RATE,
-    gpu_layers=GPU_LAYERS
+    gpu_layers=GPU_LAYERS,
+    arch="nextgen"
 )
 
-# Bangun dataset: Teacher (Bonsai 27B) menjawab setiap QA_PROMPTS
-print("[FASE 1] Teacher sedang menjawab semua prompts untuk dataset distilasi...")
-dataset = engine.build_dataset_from_teacher(QA_PROMPTS, max_teacher_tokens=80)
-print("[FASE 1] SELESAI. Dataset: " + str(len(dataset)) + " sampel\n")
+# ==============================================================================
+# FASE 1: SMART DISTILL - AI Teacher Merancang Kurikulum Mandiri (Self-Instruct)
+# ==============================================================================
+NUM_AUTONOMOUS_QUESTIONS = 5
+CURRICULUM_DOMAIN = "kecerdasan buatan, algoritma, arsitektur sistem, dan pemrograman modern"
 
-# Inisialisasi Student Causal LM
-print("[FASE 2] Inisialisasi Student Causal LM...")
-engine.init_student()
+print("[FASE 1] Smart Distill: AI Teacher merancang kurikulum dan menjawab pertanyaan sendiri...")
+dataset = engine.build_smart_dataset(
+    count=NUM_AUTONOMOUS_QUESTIONS,
+    domain=CURRICULUM_DOMAIN,
+    max_teacher_tokens=1200,
+    max_think_words=50
+)
+print("[FASE 1] SELESAI. Dataset mandiri: " + str(len(dataset)) + " sampel\n")
+
+# Inisialisasi Student Causal LM (Next-Gen Hybrid)
+print("[FASE 2] Inisialisasi Student Causal LM (Next-Gen Hybrid)...")
+engine.init_student(arch="nextgen")
 
 # ==============================================================================
 # Loop Training Distilasi hingga MAX_STEPS
@@ -112,24 +78,16 @@ train_sec = round(t_train_end - t_train_start, 2)
 print("[FASE 3] Training SELESAI dalam " + str(train_sec) + " detik\n")
 
 # ==============================================================================
-# EVALUASI: Test Generasi Student
+# EVALUASI: Test Generasi Student (Dengan Thinking & Jawaban Standar)
 # ==============================================================================
 print("=================================================================")
-print("  EVALUASI STUDENT MODEL (GENERASI TEKS)                        ")
+print("  EVALUASI STUDENT MODEL (GENERASI TEKS & THINKING)             ")
 print("=================================================================\n")
 
-test_prompts = [
-    "Siapa kamu?",
-    "Apa itu kecerdasan buatan?",
-    "Jelaskan apa itu pemrograman"
-]
+test_prompts = [d["prompt"] for d in dataset[:3]]
 
 for tp in test_prompts:
-    prompt_input = "Tanya: " + tp + "\nJawab:"
-    out = engine.generate(prompt_input, max_toks=40, rep_penalty=2.0)
-    print("Q: " + tp)
-    print("A: " + out)
-    print()
+    engine.compare(tp, max_toks=100, show_thinking=True)
 
 # ==============================================================================
 # EKSPOR Student Model
@@ -157,3 +115,4 @@ print("  Durasi Training : " + str(train_sec) + " detik")
 print("  Vocab Size      : " + str(engine.tok.vocab_size()))
 print("=================================================================\n")
 print("[OK] Pipeline distilasi model berhasil diselesaikan!")
+

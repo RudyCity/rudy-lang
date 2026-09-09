@@ -21,14 +21,20 @@ print("     BUILDING NEXT-GEN FUTURE LLM ARCHITECTURE (RUDY v7.179.1)    ")
 print("==================================================================")
 
 # ------------------------------------------------------------------------------
-# 1. Definisi Blok Arsitektur Komposit Next-Gen
+# 1. Definisi Blok Arsitektur Komposit Next-Gen (Bersih Bebas Tumpang Tindih)
+# ------------------------------------------------------------------------------
+# Menerapkan Orthogonal Factorization & Integritas Residual Stream:
+# - Sub-layer 1: Pre-RMSNorm & Token Mixer (MLA / KDA Context Engine) + Residual
+# - Sub-layer 2: Pre-RMSNorm & Channel Mixer (Fine-Grained Sparse MoE) + Residual
+# - Sub-layer 3: Pre-RMSNorm & 1.58-Bit Ternary BitLinear Projection + Residual
+# - System 2: Test-Time Training (TTT) Fast-Weights Adaptation
 # ------------------------------------------------------------------------------
 class NextGenTransformerBlock:
     def __init__(self, dim, latent_dim, num_heads, num_experts, top_k):
         self.dim = dim
         self.latent_dim = latent_dim
 
-        # Normalisasi Log-Normal / RMS
+        # Normalisasi Pre-RMSNorm untuk setiap sub-layer
         self.norm1 = nn.RMSNorm(dim)
         self.norm2 = nn.RMSNorm(dim)
         self.norm3 = nn.RMSNorm(dim)
@@ -50,18 +56,17 @@ class NextGenTransformerBlock:
 
     def forward_system1(self, x):
         # System 1: Jalur refleks cepat (Fast Path)
-        # 1. SSM / Linear Attention
-        h1 = x + self.ssm(self.norm1(x))
-        # 2. Multi-Head Latent Attention (MLA)
-        h2 = h1 + self.mla(self.norm2(h1))
-        # 3. Sparse MoE
-        h3 = h2 + self.moe(self.norm3(h2))
-        # 4. 1.58-Bit Projection
-        return self.bit_proj(h3)
+        # Sub-layer 1: Token Context Mixing (MLA Latent Attention) dengan Pre-RMSNorm & Residual
+        h1 = x + self.mla(self.norm1(x))
+        # Sub-layer 2: Knowledge & Channel Mixing (Sparse MoE) dengan Pre-RMSNorm & Residual
+        h2 = h1 + self.moe(self.norm2(h1))
+        # Sub-layer 3: 1.58-Bit Ternary Quantized Feature Projection dengan Pre-RMSNorm & Residual
+        h3 = h2 + self.bit_proj(self.norm3(h2))
+        return h3
 
     def forward_system2(self, x, thinking_steps=3):
         # System 2: Jalur penalaran mendalam dengan Test-Time Training (TTT)
-        # Memperbarui internal state secara dinamis pada saat inferensi
+        # Memperbarui internal fast-weights secara dinamis pada saat inferensi
         h = self.forward_system1(x)
         for step in range(thinking_steps):
             h = self.ttt(h)

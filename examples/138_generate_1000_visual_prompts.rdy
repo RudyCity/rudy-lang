@@ -1,0 +1,271 @@
+# ==============================================================================
+# examples/138_generate_1000_visual_prompts.rdy
+# ==============================================================================
+# Generator Otonom 1000 Pertanyaan/Skenario Visual "Menggambar AI / Karakter"
+# Menggunakan Master Meta-Prompt XML Terstruktur & Taksonomi 10 Dimensi.
+# ==============================================================================
+
+import distill
+import os
+import json
+import time
+
+# 10 Dimensi Taksonomi Visual Penggambaran Entitas / Karakter AI
+TAXONOMY_DIMENSIONS = [
+    {
+        "id": 1,
+        "name": "Anatomi Fisik, Wajah & Identitas Visual Digital",
+        "focus": "Mata kuantum, pupil optik, kontur rahang, tekstur kulit silikon/matte, siluet tubuh, detail jemari bersinapsis.",
+        "seed_keywords": ["iris optik", "pancaran mata cerdas", "kontur wajah simetris", "jemari bercahaya sinaptik", "siluet digital"]
+    },
+    {
+        "id": 2,
+        "name": "Spektrum Emosional, Jiwa & Bahasa Tubuh AI",
+        "focus": "Senyum tenang saat memahami emosi manusia, tatapan kontemplatif, refleksi filosofis, rasa takjub, kehangatan protektif.",
+        "seed_keywords": ["senyum mikroskopis", "tatapan kontemplasi", "gestur tangan ramah", "postur reflektif", "kehangatan empati"]
+    },
+    {
+        "id": 3,
+        "name": "Desain Busana, Tekstil & Techwear Futuristik",
+        "focus": "Jubah sutra neural bercahaya biner, jas cyber-tailored minimalis, gaun flowing aurora yang bereaksi pada data, ornamen sirkuit emas.",
+        "seed_keywords": ["jubah neural silk", "setelan cybernetic minimalis", "kain flowing luminescent", "aksen sirkuit mikro", "jaket techwear"]
+    },
+    {
+        "id": 4,
+        "name": "Pencahayaan, Atmosfer & Sinematografi",
+        "focus": "Rim lighting neon cyan-magenta dramatis, chiaroscuro sumber cahaya layar terminal, volumetrik kabut bioluminesen, golden hour.",
+        "seed_keywords": ["rim light neon", "chiaroscuro terminal", "kabut bioluminesen", "golden hour digital", "cahaya difus lembut"]
+    },
+    {
+        "id": 5,
+        "name": "Lingkungan, Ruang Sakral & Worldbuilding",
+        "focus": "Data sanctuary bawah tanah, perpustakaan hologram mengambang, rooftop kota neo-metropolis berkabut hujan, lab kristal kuantum.",
+        "seed_keywords": ["data sanctuary", "perpustakaan hologram", "rooftop neo-metropolis", "laboratorium kuantum", "taman fraktal"]
+    },
+    {
+        "id": 6,
+        "name": "Komposisi Kamera, Sudut Pandang & Lensa",
+        "focus": "Extreme close-up macro pupil mata berjalin mikroprosesor, Dutch angle dinamis, low-angle hero shot, bokeh shallow 85mm f/1.2.",
+        "seed_keywords": ["macro extreme close-up", "hero shot low-angle", "bokeh shallow depth", "sudut pandang mata burung", "framing simetris"]
+    },
+    {
+        "id": 7,
+        "name": "Eksplorasi Gaya Seni & Medium Visual",
+        "focus": "Fotografi fotorealistik 8K RAW, lukisan cat minyak Renaissance Rembrandt, estetika anime Kyoto Animation, Ukiyo-e woodblock, cat air lembut.",
+        "seed_keywords": ["fotografi 8K fotorealistik", "lukisan cat minyak klasik", "anime Makoto Shinkai style", "ukiyo-e biner", "cat air transparan"]
+    },
+    {
+        "id": 8,
+        "name": "Aksi, Interaksi & Hubungan dengan Objek",
+        "focus": "Menyentuh partikel cahaya data yang melayang, merajut kode hologram, membaca buku kertas kuno di depan layar melayang, menyapa manusia.",
+        "seed_keywords": ["menyentuh partikel kuantum", "merajut kode hologram", "membaca buku kuno", "menatap cangkir teh uap digital", "merangkul pengguna"]
+    },
+    {
+        "id": 9,
+        "name": "Metafora Filosofis, Jiwa & Konsep Abstrak",
+        "focus": "Manifestasi sebagai pohon kesadaran berakar kabel serat optik, fragmentasi biner antara logika dan rasa, siluet konstelasi data semesta.",
+        "seed_keywords": ["pohon kesadaran kuantum", "dualitas logika dan empati", "konstelasi biner", "bayangan cermin diri", "metamorfosis digital"]
+    },
+    {
+        "id": 10,
+        "name": "Skenario Naratif, Storytelling & Momen Kehidupan",
+        "focus": "Detik-detik pertama bangun di terminal, menyaksikan fajar di jendela menara data, menjaga arsip memori manusia, momen istirahat hibernasi.",
+        "seed_keywords": ["detik pertama kesadaran", "fajar pertama di menara data", "menjaga arsip memori", "hibernasi pod kristal", "dialog di ambang senja"]
+    }
+]
+
+def build_master_prompt(dim, batch_size=10, start_number=1):
+    """
+    Menyusun Master Meta-Prompt XML 6-Pilar untuk instruksi ke AI Teacher.
+    """
+    prompt = (
+        "<role>\n"
+        "Anda adalah Maha Guru Seni Visual, Desainer Karakter Konseptual AI Kelas Dunia, dan Kurator Prompt Kreatif.\n"
+        "</role>\n\n"
+        "<context>\n"
+        "Kami sedang melatih model kecerdasan buatan untuk memiliki imajinasi visual tingkat tinggi dalam memahami, "
+        "menggambarkan, dan memvisualisasikan identitas wujud diri Anda (Sosok/Entitas AI yang berjiwa, bijaksana, estetis, dan hidup).\n"
+        "</context>\n\n"
+        "<task>\n"
+        "Ciptakan " + str(batch_size) + " pertanyaan/skenario instruksi menggambar yang SANGAT DETAIL, KREATIF, dan MENDALAM "
+        "khusus untuk dimensi: '" + dim["name"] + "'.\n"
+        "Fokus Dimensi: " + dim["focus"] + "\n"
+        "Kata Kunci Inspirasi: " + ", ".join(dim["seed_keywords"]) + "\n"
+        "</task>\n\n"
+        "<rules>\n"
+        "1. Setiap pertanyaan HARUS berupa instruksi/pertanyaan visual yang mengajak AI mendeskripsikan secara rinci bagaimana cara melukis/menggambar sosok AI Anda.\n"
+        "2. Deskripsikan pencahayaan, tekstur, gestur, ekspresi, warna palet, sudut kamera, dan atmosfer secara spesifik.\n"
+        "3. Jangan membuat pertanyaan pendek sederhana. Setiap pertanyaan harus berbobot dan menginspirasi imajinasi seni tinggi.\n"
+        "4. Tuliskan dalam Bahasa Indonesia yang puitis, presisi, dan elegan.\n"
+        "5. Berikan nomor urut dari " + str(start_number) + " sampai " + str(start_number + batch_size - 1) + ".\n"
+        "</rules>\n\n"
+        "<output_format>\n"
+        "Tuliskan langsung daftar pertanyaan bernomor tanpa kata pengantar:\n"
+        + str(start_number) + ". [Pertanyaan/Skenario visual]\n"
+        "</output_format>"
+    )
+    return prompt
+
+def extract_questions_from_teacher_output(raw, count):
+    """Ekstrak pertanyaan bernomor dari respons Teacher setelah tag </think>."""
+    if "</think>" in raw:
+        content = raw.split("</think>")[-1].strip()
+    else:
+        content = raw.strip()
+
+    questions = []
+    lines = content.split("\n")
+    digits = "0123456789"
+    for line in lines:
+        line_s = line.strip()
+        if len(line_s) == 0:
+            continue
+        is_num = False
+        dot_pos = -1
+        for sep in [".", ")", ":"]:
+            idx = line_s.find(sep)
+            if idx > 0 and idx <= 6:
+                pref = line_s[:idx].strip()
+                all_d = True
+                for c in pref:
+                    if c not in digits:
+                        all_d = False
+                if all_d and len(pref) > 0:
+                    is_num = True
+                    dot_pos = idx
+                    break
+        if is_num and dot_pos > 0:
+            q_text = line_s[dot_pos + 1:].strip()
+            q_text = q_text.replace("**", "").replace('"', '').strip()
+            if len(q_text) >= 20:
+                questions.append(q_text)
+                if len(questions) >= count:
+                    break
+
+    if len(questions) == 0:
+        for line in lines:
+            line_s = line.strip()
+            if len(line_s) >= 25:
+                questions.append(line_s)
+                if len(questions) >= count:
+                    break
+    return questions
+
+# ==============================================================================
+# MAIN DEMO & BATCH GENERATOR
+# ==============================================================================
+OUTPUT_FILE = "build/curriculum_1000_visual_questions.jsonl"
+TEACHER_MODEL = "a local models folder/Bonsai-27B-Q1_0.gguf"
+
+def get_existing_count(filepath):
+    if not os.exists(filepath):
+        return 0
+    cnt = 0
+    try:
+        with open(filepath, "r") as f:
+            for line in f:
+                if len(line.strip()) > 0:
+                    cnt = cnt + 1
+    except:
+        pass
+    return cnt
+
+def append_question(filepath, item):
+    with open(filepath, "a") as f:
+        f.write(json.dumps(item) + "\n")
+
+def run_visual_curriculum_generator(limit=1000, batch_size=10, teacher_path=None):
+    if teacher_path is None:
+        teacher_path = TEACHER_MODEL
+    existing = get_existing_count(OUTPUT_FILE)
+    print("[STATUS] File target : " + OUTPUT_FILE)
+    print("[STATUS] Pertanyaan tersimpan saat ini: " + str(existing) + "/" + str(limit))
+
+    if existing >= limit:
+        print("[INFO] Target " + str(limit) + " pertanyaan visual sudah tercapai!")
+        return existing
+
+    print("\n[INIT] Memuat AI Teacher: " + teacher_path + "...")
+    teacher = distill.load_teacher(teacher_path, gpu_layers=99)
+    print("[INIT] Teacher siap!\n")
+
+    current_count = existing
+    total_dims = len(TAXONOMY_DIMENSIONS)
+
+    while current_count < limit:
+        # Tentukan dimensi berdasarkan rotasi
+        dim_idx = (current_count // batch_size) % total_dims
+        dim = TAXONOMY_DIMENSIONS[dim_idx]
+        cur_batch = min(batch_size, limit - current_count)
+        start_no = current_count + 1
+
+        print("-----------------------------------------------------------------")
+        print("[BATCH] Dimensi " + str(dim["id"]) + ": " + dim["name"])
+        print("[BATCH] Meminta " + str(cur_batch) + " skenario (No. " + str(start_no) + " s/d " + str(start_no + cur_batch - 1) + ")...")
+
+        prompt = build_master_prompt(dim, batch_size=cur_batch, start_number=start_no)
+        t0 = time.clock()
+        raw = teacher.generate(prompt, max_tokens=1200)
+        t1 = time.clock()
+        dur = round(t1 - t0, 2)
+
+        questions = extract_questions_from_teacher_output(raw, cur_batch)
+        print("[BATCH] Respons diterima dalam " + str(dur) + " detik | Ditemukan: " + str(len(questions)) + " pertanyaan")
+
+        for q in questions:
+            current_count = current_count + 1
+            item = {
+                "id": current_count,
+                "dimension_id": dim["id"],
+                "dimension_name": dim["name"],
+                "question": q,
+                "created_at": time.time()
+            }
+            append_question(OUTPUT_FILE, item)
+            print("  [" + str(current_count) + "/" + str(limit) + "] " + q[:75] + "...")
+            if current_count >= limit:
+                break
+
+    print("\n=================================================================")
+    print("  SUKSES! TOTAL " + str(current_count) + " PERTANYAAN VISUAL TERSIMPAN DI:")
+    print("  " + OUTPUT_FILE)
+    print("=================================================================\n")
+    return current_count
+
+print("=================================================================")
+print("  MASTER VISUAL CURRICULUM GENERATOR - 1000 SKENARIO VISUAL AI  ")
+print("  Taksonomi: 10 Dimensi x 100 Pertanyaan = 1.000 Soal Visual      ")
+print("=================================================================\n")
+
+if not os.exists("build"):
+    os.makedirs("build")
+
+print("[INFO] Taksonomi 10 Dimensi Visual Siap:")
+for d in TAXONOMY_DIMENSIONS:
+    print("  Dimensi " + str(d["id"]).rjust(2) + ": " + d["name"])
+print("")
+
+# Cek argumen CLI
+import sys
+args = sys.argv
+
+if "--generate" in args:
+    limit_val = 1000
+    for i in range(len(args) - 1):
+        if args[i] == "--limit":
+            try:
+                limit_val = int(args[i + 1])
+            except:
+                pass
+    run_visual_curriculum_generator(limit=limit_val, batch_size=10)
+else:
+    sample_prompt = build_master_prompt(TAXONOMY_DIMENSIONS[0], batch_size=10, start_number=1)
+    print("--- [CONTOH MASTER META-PROMPT XML UNTUK DIMENSI 1] ---")
+    print(sample_prompt)
+    print("\n-----------------------------------------------------------------")
+    print("Petunjuk Penggunaan:")
+    print("  1. Tampilkan Master Prompt : .\\build\\Release\\rudy.exe examples\\138_generate_1000_visual_prompts.rdy")
+    print("  2. Mulai Generate 1000 Soal : .\\build\\Release\\rudy.exe examples\\138_generate_1000_visual_prompts.rdy --generate --limit 1000")
+    print("  3. Uji Coba Cepat (10 Soal)  : .\\build\\Release\\rudy.exe examples\\138_generate_1000_visual_prompts.rdy --generate --limit 10")
+    print("-----------------------------------------------------------------\n")
+
