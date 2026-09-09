@@ -5,6 +5,8 @@
 #include "rudy/ai_rmdl_block_quant.h"
 #include "rudy/ai_rmdl_gemv.h"
 #include "rudy/ai_rmdl_lora.h"
+#include "rudy/ai_lora_svd.h"
+#include "rudy/ai_lora_train.h"
 #include "rudy/ai_rmdl_engine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -166,7 +168,9 @@ void testLoraResidualAndQ3BlockSuite(void) {
             "assert lora_meta != None, 'lora metadata loaded'\n"
             "assert lora_meta['rank'] == 4, 'rank is 4'\n"
             "assert lora_meta['alpha'] == 8.0, 'alpha is 8.0'\n"
-            "assert lora_meta['layers'] == 2, 'layer count is 2'\n";
+            "assert lora_meta['layers'] == 2, 'layer count is 2'\n"
+            "assert torch.lora.extract_svd != None, 'extract_svd function defined'\n"
+            "assert torch.lora.train != None, 'train function defined'\n";
 
         InterpretResult res = interpret(code);
         assert(res == INTERPRET_OK && "Rudy torch.lora script executed cleanly");
@@ -174,5 +178,42 @@ void testLoraResidualAndQ3BlockSuite(void) {
         printf("  [PASS] Rudy Language torch.lora Binding Verification\n");
     }
 
-    printf("All LoRA Residual Adapters & Q3_0 Block Quantization tests passed successfully!\n");
+    /* ========================================================================
+     * 6. Low-Level Truncated SVD Factorization Error Bound Test
+     * ======================================================================== */
+    {
+        const int m = 32;
+        const int n = 32;
+        const int r = 2;
+        float E[32 * 32];
+
+        /* Construct rank-2 matrix: E = u1 * v1^T + u2 * v2^T */
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                float term1 = sinf((float)i * 0.3f) * cosf((float)j * 0.4f);
+                float term2 = cosf((float)i * 0.5f) * sinf((float)j * 0.2f);
+                E[i * n + j] = term1 + term2;
+            }
+        }
+
+        float B[32 * 2];
+        float A[2 * 32];
+        rmdlTruncatedSvd(E, m, n, r, B, A);
+
+        /* Reconstruct E_approx = B * A and calculate RMSE */
+        double totalDiffSq = 0.0;
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                double approx = (double)B[i * r + 0] * (double)A[0 * n + j] +
+                                (double)B[i * r + 1] * (double)A[1 * n + j];
+                double diff = (double)E[i * n + j] - approx;
+                totalDiffSq += diff * diff;
+            }
+        }
+        double rmse = sqrt(totalDiffSq / (double)(m * n));
+        assert(rmse < 0.05 && "Rank-2 SVD factorization RMSE must be small (< 0.05)");
+        printf("  [PASS] Low-Level Truncated SVD Factorization (RMSE: %.5f)\n", rmse);
+    }
+
+    printf("All LoRA Residual Adapters, SVD Extractor & Q3_0 Block tests passed successfully!\n");
 }

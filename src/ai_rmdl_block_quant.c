@@ -298,9 +298,10 @@ void quantizeRowQ1_0(const float* x, void* vy, int64_t k) {
 
 void dequantizeRowQ1_0(const RmdlBlockQ1_0* x, float* y, int64_t k) {
     if (!x || !y || k <= 0) return;
+    static const float kQ1Gain = 1.2533f;
     int64_t nb = (k + 31) / 32;
     for (int64_t i = 0; i < nb; i++) {
-        float d = rmdlFp16ToFloat(x[i].d);
+        float d = rmdlFp16ToFloat(x[i].d) * kQ1Gain;
         for (int j = 0; j < 4; j++) {
             uint8_t b = x[i].qs[j];
             for (int bit = 0; bit < 8; bit++) {

@@ -241,6 +241,11 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         ctx->lora = rmdlLoraLoad(loraPath);
     }
 
+    if (ctx->lora != NULL) {
+        printf("[LoRA Engine] Active residual adapter loaded: rank=%d, alpha=%.1f, layers=%d\n",
+               ctx->lora->rank, ctx->lora->alpha, ctx->lora->n_layers);
+    }
+
     return ctx;
 }
 
@@ -453,6 +458,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             /* 1. Projections */
             if (lw->qkv_proj != NULL) {
                 rmdlDispatchGemv(ctx->norm_buf, lw->qkv_proj, ctx->ssm_qkv_buf, dim, 8192);
+                if (ctx->lora && l < ctx->lora->n_layers) {
+                    rmdlLoraApply(&ctx->lora->layers[l].qkv_proj, ctx->norm_buf, ctx->ssm_qkv_buf);
+                }
             } else {
                 memset(ctx->ssm_qkv_buf, 0, 8192 * sizeof(float));
             }
@@ -579,6 +587,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             /* 6. Output projection & residual */
             if (lw->ssm_out != NULL) {
                 rmdlDispatchGemv(ctx->attn_out_buf, lw->ssm_out, ctx->ffn_out_buf, 4096, dim);
+                if (ctx->lora && l < ctx->lora->n_layers) {
+                    rmdlLoraApply(&ctx->lora->layers[l].ssm_out, ctx->attn_out_buf, ctx->ffn_out_buf);
+                }
                 for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
             }
         }

@@ -1,6 +1,7 @@
 #include "rudy/vm_internal.h"
 #include "rudy/builtin_internal.h"
 #include "rudy/python_bridge.h"
+#include "rudy/ai_quant_stream.h"
 
 void vmExecuteBuildList(int count) {
     ObjList* list = newList();
@@ -195,16 +196,21 @@ bool vmExecuteGetIndex(void) {
             runtimeError("Tensor index out of range.");
             return false;
         }
+        const double* tData = tensorGetDataOrDequant(t);
+        if (!tData) {
+            runtimeError("Failed to access tensor data.");
+            return false;
+        }
         if (t->ndim == 1) {
             vm.stackTop -= 2;
-            push(FLOAT_VAL(t->data[index]));
+            push(FLOAT_VAL(tData[index]));
             return true;
         } else if (t->ndim == 2) {
             int64_t cols = t->shape[1];
             int64_t subShape[1] = { cols };
             ObjTensor* sub = newTensor(1, subShape);
             for (int64_t c = 0; c < cols; c++) {
-                sub->data[c] = t->data[index * cols + c];
+                sub->data[c] = tData[index * cols + c];
             }
             vm.stackTop -= 2;
             push(OBJ_VAL(sub));

@@ -199,6 +199,8 @@ set(RUDY_CORE_SOURCES
     src/ai_rmdl_gemv.c
     src/ai_rmdl_vocab.c
     src/ai_rmdl_lora.c
+    src/ai_lora_svd.c
+    src/ai_lora_train.c
     src/ai_serving.c
     src/ai_gguf_converter.c
     src/gguf_dequant.c

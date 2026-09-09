@@ -1,6 +1,9 @@
 #include "rudy/ai_rmdl_lora.h"
+#include "rudy/ai_lora_svd.h"
+#include "rudy/ai_lora_train.h"
 #include "rudy/ai_model_format.h"
 #include "rudy/ai_rmdl_block_quant.h"
+#include "rudy/ai_rmdl_gemv.h"
 #include "rudy/memory.h"
 #include "rudy/value.h"
 #include "rudy/vm.h"
@@ -53,7 +56,9 @@ static void freeLoraLayer(RmdlLoraLayer* layer) {
     rmdlLoraFreeProjection(&layer->q_proj);
     rmdlLoraFreeProjection(&layer->k_proj);
     rmdlLoraFreeProjection(&layer->v_proj);
+    rmdlLoraFreeProjection(&layer->qkv_proj);
     rmdlLoraFreeProjection(&layer->out_proj);
+    rmdlLoraFreeProjection(&layer->ssm_out);
     rmdlLoraFreeProjection(&layer->gate_proj);
     rmdlLoraFreeProjection(&layer->up_proj);
     rmdlLoraFreeProjection(&layer->down_proj);
@@ -199,7 +204,9 @@ bool rmdlLoraSave(const RmdlLoraAdapter* adapter, const char* path) {
         saveProjBin(f, &lay->q_proj);
         saveProjBin(f, &lay->k_proj);
         saveProjBin(f, &lay->v_proj);
+        saveProjBin(f, &lay->qkv_proj);
         saveProjBin(f, &lay->out_proj);
+        saveProjBin(f, &lay->ssm_out);
         saveProjBin(f, &lay->gate_proj);
         saveProjBin(f, &lay->up_proj);
         saveProjBin(f, &lay->down_proj);
@@ -232,7 +239,9 @@ static RmdlLoraAdapter* loadLoraBinary(FILE* f) {
         loadProjBin(f, &lay->q_proj);
         loadProjBin(f, &lay->k_proj);
         loadProjBin(f, &lay->v_proj);
+        loadProjBin(f, &lay->qkv_proj);
         loadProjBin(f, &lay->out_proj);
+        loadProjBin(f, &lay->ssm_out);
         loadProjBin(f, &lay->gate_proj);
         loadProjBin(f, &lay->up_proj);
         loadProjBin(f, &lay->down_proj);
@@ -242,10 +251,12 @@ static RmdlLoraAdapter* loadLoraBinary(FILE* f) {
 
 static RmdlLoraProjection* resolveProjSlot(RmdlLoraLayer* lay, const char* name) {
     if (!lay || !name) return NULL;
+    if (strstr(name, "attn_qkv") || strstr(name, "qkv_proj")) return &lay->qkv_proj;
     if (strstr(name, "attn_q") || strstr(name, "q_proj")) return &lay->q_proj;
     if (strstr(name, "attn_k") || strstr(name, "k_proj")) return &lay->k_proj;
     if (strstr(name, "attn_v") || strstr(name, "v_proj")) return &lay->v_proj;
     if (strstr(name, "attn_output") || strstr(name, "attn_out") || strstr(name, "out_proj") || strstr(name, "o_proj")) return &lay->out_proj;
+    if (strstr(name, "ssm_out")) return &lay->ssm_out;
     if (strstr(name, "ffn_gate") || strstr(name, "gate_proj")) return &lay->gate_proj;
     if (strstr(name, "ffn_up") || strstr(name, "up_proj")) return &lay->up_proj;
     if (strstr(name, "ffn_down") || strstr(name, "down_proj")) return &lay->down_proj;
@@ -371,5 +382,7 @@ Value torchLoraLoadNative(int argCount, Value* args) {
 void registerAiLoraModules(ObjModule* torchMod) {
     ObjModule* loraMod = getOrCreateModule("torch.lora");
     defineNativeInTable(&loraMod->globals, "load", torchLoraLoadNative, 1);
+    defineNativeInTable(&loraMod->globals, "extract_svd", torchLoraExtractSvdNative, 3);
+    defineNativeInTable(&loraMod->globals, "train", torchLoraTrainNative, 2);
     tableSet(&torchMod->globals, copyString("lora", 4), OBJ_VAL(loraMod));
 }

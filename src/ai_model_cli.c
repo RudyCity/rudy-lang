@@ -2,6 +2,8 @@
 #include "rudy/ai_quant_pack.h"
 #include "rudy/ai_model_asm.h"
 #include "rudy/ai_generation.h"
+#include "rudy/ai_lora_svd.h"
+#include "rudy/ai_lora_train.h"
 #include "rudy/nn.h"
 #include "rudy/vm.h"
 #include <stdio.h>
@@ -303,6 +305,8 @@ int handleModelCommand(int argc, const char** argv) {
     bool isBench = (strcmp(subCmd, "bench") == 0);
     bool isRun = (strcmp(subCmd, "run") == 0 || strcmp(subCmd, "run-model") == 0);
     bool isToAsm = (strcmp(subCmd, "model-to-asm") == 0 || strcmp(subCmd, "to-asm") == 0);
+    bool isSvd = (strcmp(subCmd, "svd-lora") == 0 || strcmp(subCmd, "lora-svd") == 0);
+    bool isTrain = (strcmp(subCmd, "train-lora") == 0 || strcmp(subCmd, "lora-train") == 0);
 
     if (strcmp(subCmd, "model") == 0 && argc >= 4) {
         const char* verb = argv[2];
@@ -312,6 +316,42 @@ int handleModelCommand(int argc, const char** argv) {
         else if (strcmp(verb, "bench") == 0) isBench = true;
         else if (strcmp(verb, "compress") == 0) isCompress = true;
         else if (strcmp(verb, "to-asm") == 0 || strcmp(verb, "asm") == 0) isToAsm = true;
+        else if (strcmp(verb, "svd-lora") == 0 || strcmp(verb, "svd") == 0) isSvd = true;
+        else if (strcmp(verb, "train-lora") == 0 || strcmp(verb, "train") == 0) isTrain = true;
+    }
+
+    if (isSvd) {
+        const char* teacherPath = NULL;
+        const char* outPath = "residual.lora";
+        int rank = 4;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--teacher") == 0 && i + 1 < argc) teacherPath = argv[++i];
+            else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) outPath = argv[++i];
+            else if (strcmp(argv[i], "--rank") == 0 && i + 1 < argc) rank = atoi(argv[++i]);
+        }
+        if (!teacherPath) {
+            fprintf(stderr, "[ERROR] --teacher <path> is required for svd-lora\n");
+            return 1;
+        }
+        bool ok = rmdlExtractLoraSvd(modelPath, teacherPath, outPath, rank, NULL);
+        return ok ? 0 : 1;
+    }
+
+    if (isTrain) {
+        const char* outPath = "adapter_trained.lora";
+        const char* datasetPath = NULL;
+        int epochs = 5;
+        float lr = 0.005f;
+        int rank = 4;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) outPath = argv[++i];
+            else if (strcmp(argv[i], "--dataset") == 0 && i + 1 < argc) datasetPath = argv[++i];
+            else if (strcmp(argv[i], "--epochs") == 0 && i + 1 < argc) epochs = atoi(argv[++i]);
+            else if (strcmp(argv[i], "--lr") == 0 && i + 1 < argc) lr = (float)atof(argv[++i]);
+            else if (strcmp(argv[i], "--rank") == 0 && i + 1 < argc) rank = atoi(argv[++i]);
+        }
+        bool ok = rmdlTrainLora(modelPath, outPath, datasetPath, epochs, lr, rank, NULL);
+        return ok ? 0 : 1;
     }
 
     if (isInfo) {

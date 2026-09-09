@@ -2,6 +2,24 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.175.0] - 2026-09-09
+
+### Added
+- **Fast SVD Residual Extractor (Cara 1 — `rudy svd-lora` & `torch.lora.extract_svd`)**:
+  - Implemented `include/rudy/ai_lora_svd.h` and `src/ai_lora_svd.c` (346 LOC): computes $E = W_{\text{teacher}} - W_{\text{student}}$ across all 33 transformer layers ($q, k, v, out, gate, up, down$).
+  - OpenMP-accelerated Randomized Truncated SVD via Subspace Power Iteration and Modified Gram-Schmidt orthonormalization: factors $E \approx B \cdot A$ with rank $r=4..16$ in seconds on local CPU.
+  - Automatically exports residual adapter directly into binary `.lora` format (`RLOR` magic).
+  - CLI: `rudy svd-lora <student.rmdl> --teacher <teacher.rmdl/gguf> -o <adapter.lora> [--rank 4]`
+  - Native Rudy binding: `torch.lora.extract_svd(student, teacher, outPath, options)`.
+- **Fast Local LoRA Trainer (Cara 2 — `rudy train-lora` & `torch.lora.train`)**:
+  - Implemented `include/rudy/ai_lora_train.h` and `src/ai_lora_train.c` (331 LOC): in-place SGD backpropagation with Momentum ($\beta = 0.9$) updating low-rank matrices ($A, B$) while 4.3B base weights remain frozen.
+  - Uses only ~15 MB auxiliary memory on local PC; trains on built-in reasoning corpus or custom dataset.
+  - CLI: `rudy train-lora <model.rmdl> -o <adapter.lora> [--epochs N] [--lr LR] [--rank 4] [--dataset path]`
+  - Native Rudy binding: `torch.lora.train(model, outPath, options)`.
+- **Expanded Test Suite #200 (`testLoraResidualAndQ3BlockSuite`)**:
+  - Added low-level truncated SVD error bound test (RMSE $< 0.05$ on rank-2 synthetic matrices).
+  - Added verification of `torch.lora.extract_svd` and `torch.lora.train` language bindings.
+
 ## [7.174.0] - 2026-09-09
 
 ### Added

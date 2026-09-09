@@ -467,6 +467,7 @@ void rmdlGemvQ1_0(const float* x, const void* weightBlocks, float* y, int64_t in
 #endif
         const RmdlBlockQ1_0* row = wBlocks + (int64_t)j * nb;
         float total = 0.0f;
+        static const float kQ1Gain = 1.2533f;
         for (int64_t b = 0; b < nb; b++) {
             float d = fp16ToFp32Val(row[b].d);
             const float* px = x + b * 32;
@@ -486,7 +487,7 @@ void rmdlGemvQ1_0(const float* x, const void* weightBlocks, float* y, int64_t in
             }
             total += (2.0f * sumActive - sumAll) * d;
         }
-        y[j] = total;
+        y[j] = total * kQ1Gain;
     }
 }
 

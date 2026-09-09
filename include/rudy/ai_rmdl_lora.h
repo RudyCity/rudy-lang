@@ -20,7 +20,9 @@ typedef struct {
     RmdlLoraProjection q_proj;
     RmdlLoraProjection k_proj;
     RmdlLoraProjection v_proj;
+    RmdlLoraProjection qkv_proj;
     RmdlLoraProjection out_proj;
+    RmdlLoraProjection ssm_out;
     RmdlLoraProjection gate_proj;
     RmdlLoraProjection up_proj;
     RmdlLoraProjection down_proj;
@@ -50,5 +52,8 @@ void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out);
 /* Initialization helper for a single projection */
 void rmdlLoraInitProjection(RmdlLoraProjection* proj, int32_t in_dim, int32_t out_dim, int32_t rank, float scale);
 void rmdlLoraFreeProjection(RmdlLoraProjection* proj);
+
+struct ObjModule;
+void registerAiLoraModules(struct ObjModule* torchMod);
 
 #endif // RUDY_AI_RMDL_LORA_H
