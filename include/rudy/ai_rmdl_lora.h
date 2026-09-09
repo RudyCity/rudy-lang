@@ -1,0 +1,54 @@
+#ifndef RUDY_AI_RMDL_LORA_H
+#define RUDY_AI_RMDL_LORA_H
+
+#include "rudy/common.h"
+#include <stdint.h>
+#include <stdbool.h>
+
+#define RMDL_LORA_MAX_LAYERS 64
+
+typedef struct {
+    float* a;       /* [rank * in_dim] down-projection matrix (Row-major) */
+    float* b;       /* [out_dim * rank] up-projection matrix (Row-major) */
+    int32_t in_dim;
+    int32_t out_dim;
+    int32_t rank;
+    float scale;    /* alpha / rank */
+} RmdlLoraProjection;
+
+typedef struct {
+    RmdlLoraProjection q_proj;
+    RmdlLoraProjection k_proj;
+    RmdlLoraProjection v_proj;
+    RmdlLoraProjection out_proj;
+    RmdlLoraProjection gate_proj;
+    RmdlLoraProjection up_proj;
+    RmdlLoraProjection down_proj;
+} RmdlLoraLayer;
+
+typedef struct RmdlLoraAdapter {
+    char name[128];
+    int32_t rank;
+    float alpha;
+    int32_t n_layers;
+    RmdlLoraLayer layers[RMDL_LORA_MAX_LAYERS];
+} RmdlLoraAdapter;
+
+/* Lifecycle */
+RmdlLoraAdapter* rmdlLoraCreate(int32_t nLayers, int32_t defaultRank, float alpha);
+void rmdlLoraFree(RmdlLoraAdapter* adapter);
+
+/* Loading from file (.rmdl or binary .lora) */
+RmdlLoraAdapter* rmdlLoraLoad(const char* path);
+
+/* Save to binary .lora */
+bool rmdlLoraSave(const RmdlLoraAdapter* adapter, const char* path);
+
+/* Evaluation: adds alpha/rank * B * (A * in) to out (in-place accumulation) */
+void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out);
+
+/* Initialization helper for a single projection */
+void rmdlLoraInitProjection(RmdlLoraProjection* proj, int32_t in_dim, int32_t out_dim, int32_t rank, float scale);
+void rmdlLoraFreeProjection(RmdlLoraProjection* proj);
+
+#endif // RUDY_AI_RMDL_LORA_H

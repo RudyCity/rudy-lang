@@ -855,7 +855,7 @@ Value torchModelChatNative(int argCount, Value* args) {
     return OBJ_VAL(copyString("", 0));
 }
 
-static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode) {
+static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode, const char* loraPath) {
     initVM();
     Value loaded = NONE_VAL;
     const char* ext = strrchr(modelPath, '.');
@@ -872,6 +872,9 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     push(loaded);
     if (!pureMode) {
         dictSet(mDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
+        if (loraPath && strlen(loraPath) > 0) {
+            dictSet(mDict, OBJ_VAL(copyString("lora", 4)), OBJ_VAL(copyString(loraPath, (int)strlen(loraPath))));
+        }
     }
 
     clock_t t0 = clock();
@@ -903,12 +906,16 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     return 0;
 }
 
+int rmdlRunTextGenerationCliEx(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath) {
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath);
+}
+
 int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false);
+    return rmdlRunTextGenerationCliEx(modelPath, prompt, maxTokens, temp, NULL);
 }
 
 int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int maxTokens, double temp) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true);
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true, NULL);
 }
 
 // Module registration under torchMod

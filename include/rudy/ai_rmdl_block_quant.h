@@ -18,6 +18,10 @@ void dequantizeRowQ8_0(const RmdlBlockQ8_0* x, float* y, int64_t k);
 void quantizeRowQ4_0(const float* x, void* vy, int64_t k);
 void dequantizeRowQ4_0(const RmdlBlockQ4_0* x, float* y, int64_t k);
 
+// Q3_0 (32 weights per block, 14 bytes)
+void quantizeRowQ3_0(const float* x, void* vy, int64_t k);
+void dequantizeRowQ3_0(const RmdlBlockQ3_0* x, float* y, int64_t k);
+
 // Q2_0 (32 weights per block, 10 bytes)
 void quantizeRowQ2_0(const float* x, void* vy, int64_t k);
 void dequantizeRowQ2_0(const RmdlBlockQ2_0* x, float* y, int64_t k);

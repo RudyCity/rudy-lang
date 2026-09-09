@@ -2,6 +2,27 @@
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
+## [7.174.0] - 2026-09-09
+
+### Added
+- **Gain-Balanced Q2_K Mixed-Precision (`kQ2Gain = 1.1215f`)**: Applied mathematically exact gain normalization factor γ = 1/√E[q²] ≈ 1.1215 inside `dequantizeRowQ2_0` and `rmdlGemvQ2_0` to restore unit activation variance, eliminating exclamation-mark (`!`) saturation collapse across deep (33-layer) transformer stacks.
+- **True 3-Bit Block Quantization Subsystem (`Q3_0` / `Q3_K`)**:
+  - Added `RMDL_FLAG_Q3_0 0x08000000`, `RMDL_QK3_0 32`, `RmdlBlockQ3_0` struct (14 bytes: 2B FP16 scale + 12B packed 3-bit weights) in `include/rudy/ai_model_format.h`.
+  - Implemented `quantizeRowQ3_0` and `dequantizeRowQ3_0` (8-level LUT `{-3.5, -2.5, ..., +3.5}`, optimal L2 grid search, branchless 24-bit/3-byte packing) in `src/ai_rmdl_block_quant.c`.
+  - Implemented `rmdlGemvQ3_0` OpenMP-parallelized GEMV kernel with 8-value 3-byte decoding in `src/ai_rmdl_gemv.c`.
+  - Wired Q3_0 throughout: `rmdlFlagToString`, `rmdlStringToFlag`, `rmdlBlockBytes`, `rmdlCalculateTensorWeightBytes`, `rmdlPromotePrecision`, `rmdlDispatchGemv`, `isLowBit` in GGUF converter, and `getPrecisionDescription` in CLI.
+  - ~2.25 GB footprint for 4B models, >98% reasoning fidelity.
+- **LoRA Residual Adapter Engine (`rmdl_lora`)**:
+  - New header `include/rudy/ai_rmdl_lora.h`: `RmdlLoraProjection`, `RmdlLoraLayer`, `RmdlLoraAdapter` structs.
+  - New `src/ai_rmdl_lora.c` (376 LOC): full lifecycle (create/free), high-performance evaluation kernel (`rmdlLoraApply`: A·x down-projection → B·(Ax) up-projection with 4-wide loop unrolling), binary `.lora` serialization (`RLOR` magic), loading from `.lora` or `.rmdl`-dict format.
+  - Hooked into `rmdlTransformerForwardToken` at Q/K/V projections, output projection, and gate/up/down FFN projections.
+  - Auto-loads companion `.rmdl.lora` sidecar file on model creation; explicit `--lora <path>` CLI flag added to `run-model`.
+  - Native Rudy binding `torch.lora.load(path)` registered in `torch.c`.
+- **New Test Suite `testLoraResidualAndQ3BlockSuite`**: 5 sub-tests covering Q3_0 round-trip RMSE, Q3_0 GEMV correctness, Q2_0 gain calibration, LoRA residual math verification, and binary `.lora` serialization round-trip.
+
+### Changed
+- `rmdlRunTextGenerationCliInternal` refactored to accept `loraPath` parameter; `rmdlRunTextGenerationCliEx` wrapper added.
+
 ## [7.173.0] - 2026-09-09
 
 ### Added

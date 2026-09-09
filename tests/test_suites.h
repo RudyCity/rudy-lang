@@ -205,5 +205,6 @@ void testFullstackReactUltimateSuite(void);
 void testAiAutohealFrameworkSuite(void);
 void testAiE2eSemanticSuite(void);
 void testNeuralAssemblySuite(void);
+void testLoraResidualAndQ3BlockSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

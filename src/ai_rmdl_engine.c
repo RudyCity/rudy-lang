@@ -231,7 +231,25 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         ctx->vocab = rmdlVocabLoadCompanion(AS_CSTRING(fpVal));
     }
 
+    /* 8. Load companion or explicitly configured LoRA adapter */
+    Value loraVal;
+    if (dictGetByCString(modelDict, "lora", &loraVal) && IS_STRING(loraVal)) {
+        ctx->lora = rmdlLoraLoad(AS_CSTRING(loraVal));
+    } else if (dictGetByCString(modelDict, "filepath", &fpVal) && IS_STRING(fpVal)) {
+        char loraPath[512];
+        snprintf(loraPath, sizeof(loraPath), "%s.lora", AS_CSTRING(fpVal));
+        ctx->lora = rmdlLoraLoad(loraPath);
+    }
+
     return ctx;
+}
+
+void rmdlTransformerAttachLora(RmdlTransformerContext* ctx, RmdlLoraAdapter* lora) {
+    if (!ctx) return;
+    if (ctx->lora && ctx->lora != lora) {
+        rmdlLoraFree(ctx->lora);
+    }
+    ctx->lora = lora;
 }
 
 void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
@@ -255,6 +273,10 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (ctx->vocab) {
         rmdlVocabFree(ctx->vocab);
         ctx->vocab = NULL;
+    }
+    if (ctx->lora) {
+        rmdlLoraFree(ctx->lora);
+        ctx->lora = NULL;
     }
     for (int32_t i = 0; i < ctx->n_layers; i++) {
         if (ctx->layers[i].ssm_conv1d_f) {
@@ -330,6 +352,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 
             /* Q & Gate Projection */
             rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->attn_out_buf, dim, 8192);
+            if (ctx->lora && l < ctx->lora->n_layers) {
+                rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->attn_out_buf);
+            }
             for (int32_t h = 0; h < nHeads; h++) {
                 const float* srcHead = ctx->attn_out_buf + (int64_t)h * 512;
                 memcpy(ctx->q_buf + (int64_t)h * hDim, srcHead, (size_t)hDim * sizeof(float));
@@ -339,6 +364,10 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             /* K & V Projections */
             rmdlDispatchGemv(ctx->norm_buf, lw->k_proj, ctx->k_buf, dim, kvDim);
             rmdlDispatchGemv(ctx->norm_buf, lw->v_proj, ctx->v_buf, dim, kvDim);
+            if (ctx->lora && l < ctx->lora->n_layers) {
+                rmdlLoraApply(&ctx->lora->layers[l].k_proj, ctx->norm_buf, ctx->k_buf);
+                rmdlLoraApply(&ctx->lora->layers[l].v_proj, ctx->norm_buf, ctx->v_buf);
+            }
 
             /* Per-Head Q & K RMSNorm */
             if (lw->q_norm != NULL) {
@@ -412,6 +441,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 
             /* Output Projection */
             rmdlDispatchGemv(ctx->attn_out_buf, lw->out_proj, ctx->ffn_out_buf, 4096, dim);
+            if (ctx->lora && l < ctx->lora->n_layers) {
+                rmdlLoraApply(&ctx->lora->layers[l].out_proj, ctx->attn_out_buf, ctx->ffn_out_buf);
+            }
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
 
         } else {
@@ -563,10 +595,17 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             int64_t ffnDim = ctx->intermediate_dim;
             rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
             rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+            if (ctx->lora && l < ctx->lora->n_layers) {
+                rmdlLoraApply(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf);
+                rmdlLoraApply(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf);
+            }
             for (int64_t d = 0; d < ffnDim; d++) {
                 ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
             }
             rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
+            if (ctx->lora && l < ctx->lora->n_layers) {
+                rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
+            }
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
         }
 

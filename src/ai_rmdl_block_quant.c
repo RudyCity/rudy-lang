@@ -98,7 +98,89 @@ void dequantizeRowQ4_0(const RmdlBlockQ4_0* x, float* y, int64_t k) {
 }
 
 // ============================================================================
-// 3. Q2_0: 32 2-bit weights + 1 FP16 scale (10 bytes / 32 elements)
+// 3. Q3_0: 32 3-bit weights + 1 FP16 scale (14 bytes / 32 elements)
+// ============================================================================
+
+void quantizeRowQ3_0(const float* x, void* vy, int64_t k) {
+    if (!x || !vy || k <= 0) return;
+    int64_t nb = (k + 31) / 32;
+    RmdlBlockQ3_0* y = (RmdlBlockQ3_0*)vy;
+    static const float lut3[8] = { -3.5f, -2.5f, -1.5f, -0.5f, 0.5f, 1.5f, 2.5f, 3.5f };
+    static const float alphas[5] = { 0.85f, 1.0f, 1.15f, 1.30f, 1.50f };
+
+    for (int64_t i = 0; i < nb; i++) {
+        const float* src = x + i * 32;
+        int count = (k - i * 32 < 32) ? (int)(k - i * 32) : 32;
+        float sumAbs = 0.0f;
+        for (int j = 0; j < count; j++) sumAbs += fabsf(src[j]);
+        float baseD = (count > 0) ? (sumAbs / ((float)count * 2.0f)) : 0.0f;
+
+        float bestD = baseD;
+        float bestErr = 1e30f;
+        for (int a = 0; a < 5; a++) {
+            float candD = baseD * alphas[a];
+            if (candD < 1e-12f) candD = 1e-6f;
+            float invD = 1.0f / candD;
+            float err = 0.0f;
+            for (int j = 0; j < count; j++) {
+                int q = (int)roundf(src[j] * invD + 3.5f);
+                if (q < 0) q = 0; else if (q > 7) q = 7;
+                float diff = src[j] - lut3[q] * candD;
+                err += diff * diff;
+            }
+            if (err < bestErr) {
+                bestErr = err;
+                bestD = candD;
+            }
+        }
+
+        y[i].d = rmdlFloatToFp16(bestD);
+        float invD = (bestD > 1e-12f) ? (1.0f / bestD) : 0.0f;
+        for (int g = 0; g < 4; g++) {
+            uint8_t q[8];
+            for (int p = 0; p < 8; p++) {
+                int idx = g * 8 + p;
+                float val = (idx < count) ? src[idx] * invD : 0.0f;
+                int qval = (int)roundf(val + 3.5f);
+                if (qval < 0) qval = 0; else if (qval > 7) qval = 7;
+                q[p] = (uint8_t)qval;
+            }
+            y[i].qs[g * 3 + 0] = (uint8_t)(q[0] | (q[1] << 3) | ((q[2] & 3) << 6));
+            y[i].qs[g * 3 + 1] = (uint8_t)(((q[2] >> 2) & 1) | (q[3] << 1) | (q[4] << 4) | ((q[5] & 1) << 7));
+            y[i].qs[g * 3 + 2] = (uint8_t)(((q[5] >> 1) & 3) | (q[6] << 2) | (q[7] << 5));
+        }
+    }
+}
+
+void dequantizeRowQ3_0(const RmdlBlockQ3_0* x, float* y, int64_t k) {
+    if (!x || !y || k <= 0) return;
+    int64_t nb = (k + 31) / 32;
+    static const float lut3[8] = { -3.5f, -2.5f, -1.5f, -0.5f, 0.5f, 1.5f, 2.5f, 3.5f };
+    for (int64_t i = 0; i < nb; i++) {
+        float d = rmdlFp16ToFloat(x[i].d);
+        for (int g = 0; g < 4; g++) {
+            uint8_t b0 = x[i].qs[g * 3 + 0];
+            uint8_t b1 = x[i].qs[g * 3 + 1];
+            uint8_t b2 = x[i].qs[g * 3 + 2];
+            int q[8];
+            q[0] = b0 & 7;
+            q[1] = (b0 >> 3) & 7;
+            q[2] = (b0 >> 6) | ((b1 & 1) << 2);
+            q[3] = (b1 >> 1) & 7;
+            q[4] = (b1 >> 4) & 7;
+            q[5] = (b1 >> 7) | ((b2 & 3) << 1);
+            q[6] = (b2 >> 2) & 7;
+            q[7] = (b2 >> 5) & 7;
+            for (int p = 0; p < 8; p++) {
+                int64_t idx = i * 32 + g * 8 + p;
+                if (idx < k) y[idx] = lut3[q[p]] * d;
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 4. Q2_0: 32 2-bit weights + 1 FP16 scale (10 bytes / 32 elements)
 // ============================================================================
 
 void quantizeRowQ2_0(const float* x, void* vy, int64_t k) {
@@ -155,8 +237,9 @@ void dequantizeRowQ2_0(const RmdlBlockQ2_0* x, float* y, int64_t k) {
     if (!x || !y || k <= 0) return;
     int64_t nb = (k + 31) / 32;
     static const float lut[4] = { -1.5f, -0.5f, 0.5f, 1.5f };
+    static const float kQ2Gain = 1.1215f;
     for (int64_t i = 0; i < nb; i++) {
-        float d = rmdlFp16ToFloat(x[i].d);
+        float d = rmdlFp16ToFloat(x[i].d) * kQ2Gain;
         for (int j = 0; j < 8; j++) {
             uint8_t b = x[i].qs[j];
             for (int p = 0; p < 4; p++) {
@@ -325,6 +408,8 @@ void quantizeRowBlock(uint32_t flags, const float* src, void* dst, int64_t k) {
         quantizeRowQ8_0(src, dst, k);
     } else if (flags & RMDL_FLAG_Q4_0) {
         quantizeRowQ4_0(src, dst, k);
+    } else if (flags & RMDL_FLAG_Q3_0) {
+        quantizeRowQ3_0(src, dst, k);
     } else if (flags & RMDL_FLAG_Q2_0) {
         quantizeRowQ2_0(src, dst, k);
     } else if (flags & RMDL_FLAG_Q1_0) {
@@ -341,6 +426,8 @@ void dequantizeRowBlock(uint32_t flags, const void* src, float* dst, int64_t k) 
         dequantizeRowQ8_0((const RmdlBlockQ8_0*)src, dst, k);
     } else if (flags & RMDL_FLAG_Q4_0) {
         dequantizeRowQ4_0((const RmdlBlockQ4_0*)src, dst, k);
+    } else if (flags & RMDL_FLAG_Q3_0) {
+        dequantizeRowQ3_0((const RmdlBlockQ3_0*)src, dst, k);
     } else if (flags & RMDL_FLAG_Q2_0) {
         dequantizeRowQ2_0((const RmdlBlockQ2_0*)src, dst, k);
     } else if (flags & RMDL_FLAG_Q1_0) {

@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.173.0
+## 🚀 Key Features of Rudy v7.174.0
 
 ### 0. Modular QAT Distillation Retraining Engine (v7.173.0)
 Rudy v7.173.0 introduces a modular Quantization-Aware Training (QAT) distillation and retraining subsystem with dual GGUF and RMDL input support:

@@ -27,6 +27,7 @@ typedef struct {
 static const char* getPrecisionDescription(uint32_t flags) {
     if (flags & RMDL_FLAG_Q8_0) return "Q8_0 8-Bit Block Quantized (GGML Parity)";
     if (flags & RMDL_FLAG_Q4_0) return "Q4_0 4-Bit Block Quantized (GGML Parity)";
+    if (flags & RMDL_FLAG_Q3_0) return "Q3_0 3-Bit Block Quantized (14 bytes/block)";
     if (flags & RMDL_FLAG_Q2_0) return "Q2_0 2-Bit Block Quantized (10 bytes/block)";
     if (flags & RMDL_FLAG_Q1_0) return "Q1_0 1-Bit Block Quantized (6 bytes/block)";
     if (flags & RMDL_FLAG_Q05_0) return "Q05_0 0.5-Bit Block Quantized (6 bytes/block)";
@@ -371,15 +372,17 @@ int handleModelCommand(int argc, const char** argv) {
         if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
             int maxT = 32; double tmp = 0.7;
             bool pureFlag = false;
+            const char* loraPath = NULL;
             for (int j = 2; j < argc; j++) {
                 if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
                 else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
+                else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
             }
             if (pureFlag) {
                 return rmdlRunTextGenerationCliPure(modelPath, argv[i + 1], maxT, tmp);
             }
-            return rmdlRunTextGenerationCli(modelPath, argv[i + 1], maxT, tmp);
+            return rmdlRunTextGenerationCliEx(modelPath, argv[i + 1], maxT, tmp, loraPath);
         }
         if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
         if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);

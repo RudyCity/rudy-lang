@@ -12,6 +12,7 @@
 #include "rudy/ai_gguf_converter.h"
 #include "rudy/ai_rmdl_to_gguf.h"
 #include "rudy/ai_retrain_distill.h"
+#include "rudy/ai_rmdl_lora.h"
 #include "rudy/autograd.h"
 #include "rudy/nn.h"
 #include "rudy/nn_extra.h"
@@ -990,6 +991,7 @@ void registerTorchModule(void) {
 
     // AI Serving & OpenAI-Compatible Streaming (torch.serving)
     registerAiServingModules(torchMod);
+    registerAiLoraModules(torchMod);
 
     // Extended PyTorch Tensor Manipulation & Functional Operations
     registerTorchOpsModule(torchMod);

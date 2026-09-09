@@ -34,14 +34,16 @@
 #define RMDL_FLAG_NOISE_OPTIMIZED 0x00080000 // Full noise-reduction pipeline active
 #define RMDL_FLAG_Q8_0            0x00200000 // Block-level 32-element INT8 with FP16 scale (GGML Q8_0 parity)
 #define RMDL_FLAG_Q4_0            0x00400000 // Block-level 32-element 4-bit with FP16 scale (GGML Q4_0 parity)
-#define RMDL_FLAG_Q2_0            0x00800000 // Block-level 32-element 2-bit with FP16 scale (10 bytes/block)
-#define RMDL_FLAG_Q1_0            0x01000000 // Block-level 32-element 1-bit with FP16 scale (6 bytes/block)
-#define RMDL_FLAG_Q05_0           0x02000000 // Block-level 64-element 0.5-bit with FP16 scale (6 bytes/block)
-#define RMDL_FLAG_Q025_0          0x04000000 // Block-level 128-element 0.25-bit with FP16 scale (6 bytes/block)
+#define RMDL_FLAG_Q3_0            0x00800000 // Block-level 32-element 3-bit with FP16 scale (14 bytes/block)
+#define RMDL_FLAG_Q2_0            0x01000000 // Block-level 32-element 2-bit with FP16 scale (10 bytes/block)
+#define RMDL_FLAG_Q1_0            0x02000000 // Block-level 32-element 1-bit with FP16 scale (6 bytes/block)
+#define RMDL_FLAG_Q05_0           0x04000000 // Block-level 64-element 0.5-bit with FP16 scale (6 bytes/block)
+#define RMDL_FLAG_Q025_0          0x08000000 // Block-level 128-element 0.25-bit with FP16 scale (6 bytes/block)
 #define RMDL_FLAG_OPTIMIZED_MASK  0x000F0000 // Mask for all optimization flags
 
 #define RMDL_QK8_0 32
 #define RMDL_QK4_0 32
+#define RMDL_QK3_0 32
 #define RMDL_QK2_0 32
 #define RMDL_QK1_0 32
 #define RMDL_QK05_0 64
@@ -57,6 +59,11 @@ typedef struct {
     uint16_t d;          // FP16 delta scale (2 bytes)
     uint8_t  qs[16];     // 32 nibbles / 4-bit weights (16 bytes)
 } RmdlBlockQ4_0;
+
+typedef struct {
+    uint16_t d;          // FP16 delta scale (2 bytes)
+    uint8_t  qs[12];     // 32 3-bit weights (12 bytes)
+} RmdlBlockQ3_0;
 
 typedef struct {
     uint16_t d;          // FP16 delta scale (2 bytes)

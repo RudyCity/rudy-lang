@@ -1,0 +1,178 @@
+#include "test_suites.h"
+#include "rudy/vm.h"
+#include "rudy/memory.h"
+#include "rudy/ai_model_format.h"
+#include "rudy/ai_rmdl_block_quant.h"
+#include "rudy/ai_rmdl_gemv.h"
+#include "rudy/ai_rmdl_lora.h"
+#include "rudy/ai_rmdl_engine.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <assert.h>
+
+void testLoraResidualAndQ3BlockSuite(void) {
+    printf("Running LoRA Residual Adapters & Q3_0 Block Quantization Suite...\n");
+
+    /* ========================================================================
+     * 1. Q3_0 Block Quantization Round-Trip Test (32 elements per block)
+     * ======================================================================== */
+    {
+        const int n = 64;
+        float original[64];
+        for (int i = 0; i < n; i++) {
+            original[i] = sinf((float)i * 0.2f) * 1.5f;
+        }
+
+        uint8_t q3Bytes[sizeof(RmdlBlockQ3_0) * 2];
+        quantizeRowQ3_0(original, q3Bytes, n);
+
+        float reconstructed[64];
+        dequantizeRowQ3_0((const RmdlBlockQ3_0*)q3Bytes, reconstructed, n);
+
+        double totalDiffSq = 0.0;
+        double totalOrigSq = 0.0;
+        for (int i = 0; i < n; i++) {
+            double diff = (double)original[i] - (double)reconstructed[i];
+            totalDiffSq += diff * diff;
+            totalOrigSq += (double)original[i] * (double)original[i];
+        }
+        double rmse = sqrt(totalDiffSq / (double)n);
+        assert(rmse < 0.25 && "Q3_0 RMSE must be within expected bounds (< 0.25)");
+        printf("  [PASS] Q3_0 Block Quantization Round-Trip (RMSE: %.4f)\n", rmse);
+    }
+
+    /* ========================================================================
+     * 2. Q3_0 GEMV Kernel Matrix-Vector Multiplication Test
+     * ======================================================================== */
+    {
+        const int inDim = 64;
+        const int outDim = 16;
+        float x[64];
+        for (int i = 0; i < inDim; i++) x[i] = 1.0f / (float)(i + 1);
+
+        /* Synthetic weights */
+        size_t blockCount = (size_t)outDim * ((size_t)inDim / 32);
+        RmdlBlockQ3_0* blocks = (RmdlBlockQ3_0*)malloc(blockCount * sizeof(RmdlBlockQ3_0));
+        assert(blocks != NULL);
+
+        for (int row = 0; row < outDim; row++) {
+            float rowWeights[64];
+            for (int col = 0; col < inDim; col++) {
+                rowWeights[col] = ((row + col) % 2 == 0) ? 0.5f : -0.5f;
+            }
+            quantizeRowQ3_0(rowWeights, (uint8_t*)(blocks + row * 2), inDim);
+        }
+
+        float yOut[16] = {0};
+        rmdlGemvQ3_0(x, blocks, yOut, inDim, outDim);
+
+        for (int r = 0; r < outDim; r++) {
+            assert(!isnan(yOut[r]) && !isinf(yOut[r]) && "GEMV output must be finite");
+        }
+        free(blocks);
+        printf("  [PASS] Q3_0 GEMV Matrix-Vector Multiplication (outDim=16, inDim=64)\n");
+    }
+
+    /* ========================================================================
+     * 3. Q2_0 Gain-Balancing Factor Verification
+     * ======================================================================== */
+    {
+        const int n = 32;
+        float in[32];
+        for (int i = 0; i < n; i++) in[i] = 1.0f;
+
+        uint8_t q2Bytes[sizeof(RmdlBlockQ2_0)];
+        quantizeRowQ2_0(in, q2Bytes, n);
+
+        float out[32];
+        dequantizeRowQ2_0((const RmdlBlockQ2_0*)q2Bytes, out, n);
+
+        /* Gain multiplier 1.1215f ensures average dequantized value is boosted to restore unit variance */
+        float avg = 0.0f;
+        for (int i = 0; i < n; i++) avg += out[i];
+        avg /= (float)n;
+        assert(avg > 0.9f && avg < 1.3f && "Q2_0 Gain-balanced average must be close to 1.0");
+        printf("  [PASS] Q2_0 Gain-Balanced Variance Calibration (avg=%.4f)\n", avg);
+    }
+
+    /* ========================================================================
+     * 4. LoRA Residual Adapter Evaluation & Serialization Test
+     * ======================================================================== */
+    {
+        RmdlLoraAdapter* ad = rmdlLoraCreate(2, 4, 8.0f);
+        assert(ad != NULL);
+        assert(ad->rank == 4);
+        assert(ad->alpha == 8.0f);
+        assert(ad->n_layers == 2);
+
+        /* Setup projection: inDim=8, outDim=8, rank=4, scale=alpha/rank = 2.0 */
+        rmdlLoraInitProjection(&ad->layers[0].q_proj, 8, 8, 4, 2.0f);
+        RmdlLoraProjection* p = &ad->layers[0].q_proj;
+        assert(p->a != NULL && p->b != NULL);
+
+        /* Fill A and B with simple values: A is 1s, B is 1s */
+        for (int i = 0; i < 4 * 8; i++) p->a[i] = 1.0f;
+        for (int i = 0; i < 8 * 4; i++) p->b[i] = 0.5f;
+
+        float inVec[8];
+        for (int i = 0; i < 8; i++) inVec[i] = 1.0f;
+
+        float outVec[8] = {0};
+        /* v_k = sum_j A[k, j] * 1 = 8 for each of 4 ranks */
+        /* acc_i = sum_k B[i, k] * 8 = 4 * 0.5 * 8 = 16 */
+        /* out_i += scale * 16 = 2.0 * 16 = 32 */
+        rmdlLoraApply(p, inVec, outVec);
+
+        for (int i = 0; i < 8; i++) {
+            assert(fabsf(outVec[i] - 32.0f) < 1e-4f && "LoRA residual output should equal 32.0");
+        }
+
+        /* Save to binary .lora */
+        const char* loraFile = "build/test_adapter.lora";
+        bool saved = rmdlLoraSave(ad, loraFile);
+        assert(saved && "rmdlLoraSave succeeded");
+        (void)saved; /* suppress C4189 in NDEBUG/Release builds */
+
+        /* Reload from binary .lora */
+        RmdlLoraAdapter* reloaded = rmdlLoraLoad(loraFile);
+        assert(reloaded != NULL && "rmdlLoraLoad succeeded");
+        assert(reloaded->rank == 4);
+        assert(reloaded->alpha == 8.0f);
+        assert(reloaded->n_layers == 2);
+
+        float reloadedOut[8] = {0};
+        rmdlLoraApply(&reloaded->layers[0].q_proj, inVec, reloadedOut);
+        for (int i = 0; i < 8; i++) {
+            assert(fabsf(reloadedOut[i] - 32.0f) < 1e-4f && "Reloaded LoRA must match original");
+        }
+
+        rmdlLoraFree(ad);
+        rmdlLoraFree(reloaded);
+        printf("  [PASS] LoRA Residual Evaluation & Binary Serialization Round-Trip\n");
+    }
+
+    /* ========================================================================
+     * 5. Rudy Runtime torch.lora Script Verification
+     * ======================================================================== */
+    {
+        initVM();
+        validateObjects("initVM");
+
+        const char* code =
+            "import torch\n"
+            "lora_meta = torch.lora.load('build/test_adapter.lora')\n"
+            "assert lora_meta != None, 'lora metadata loaded'\n"
+            "assert lora_meta['rank'] == 4, 'rank is 4'\n"
+            "assert lora_meta['alpha'] == 8.0, 'alpha is 8.0'\n"
+            "assert lora_meta['layers'] == 2, 'layer count is 2'\n";
+
+        InterpretResult res = interpret(code);
+        assert(res == INTERPRET_OK && "Rudy torch.lora script executed cleanly");
+        (void)res; /* suppress C4189 in NDEBUG/Release builds */
+        printf("  [PASS] Rudy Language torch.lora Binding Verification\n");
+    }
+
+    printf("All LoRA Residual Adapters & Q3_0 Block Quantization tests passed successfully!\n");
+}

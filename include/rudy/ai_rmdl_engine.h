@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "rudy/ai_rmdl_lora.h"
 
 #define RMDL_MAX_LAYERS 64
 #define RMDL_DEFAULT_MAX_SEQ 2048
@@ -92,12 +93,14 @@ typedef struct {
 
     int current_pos;
     struct RmdlVocab* vocab;
+    RmdlLoraAdapter* lora;
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API
 RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen);
 void rmdlTransformerFree(RmdlTransformerContext* ctx);
 void rmdlTransformerClearKV(RmdlTransformerContext* ctx);
+void rmdlTransformerAttachLora(RmdlTransformerContext* ctx, RmdlLoraAdapter* lora);
 bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, int pos, float* outLogits);
 ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
                                   double temp, double top_p, int top_k,

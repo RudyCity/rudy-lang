@@ -198,6 +198,7 @@ set(RUDY_CORE_SOURCES
     src/ai_rmdl_block_quant.c
     src/ai_rmdl_gemv.c
     src/ai_rmdl_vocab.c
+    src/ai_rmdl_lora.c
     src/ai_serving.c
     src/ai_gguf_converter.c
     src/gguf_dequant.c
@@ -309,6 +310,7 @@ add_executable(rudy_test
     tests/test_suite_ai_autoheal_framework.c
     tests/test_suite_ai_e2e_semantic.c
     tests/test_suite_model_assembly.c
+    tests/test_suite_rmdl_lora_q3.c
     tests/test_version_sync.c)
 
 if(WIN32)
