@@ -176,19 +176,18 @@ class BitLoRALayer:
         else:
             return self._forward_vec_cuda(x, cuda)
 
+    def ensure_ternary_flat(self):
+        """Caches flattened ternary matrix for CUDA ternary GEMM."""
+        if not hasattr(self, "w_ternary_flat") or len(self.w_ternary_flat) == 0:
+            self.w_ternary_flat = []
+            for r in self.w_ternary:
+                for v in r:
+                    self.w_ternary_flat.append(v)
+
     def _forward_vec_cuda(self, x, cuda_mod):
-        # 1. Base Ternary Path
-        y_base = []
-        for r in range(self.out_features):
-            row_t = self.w_ternary[r]
-            dot = 0.0
-            for c in range(self.in_features):
-                q = row_t[c]
-                if q == 1:
-                    dot += x[c]
-                elif q == -1:
-                    dot -= x[c]
-            y_base.append(dot * self.gamma)
+        # 1. Base Ternary Path via native CUDA Kernel on RTX 3070 Ti!
+        self.ensure_ternary_flat()
+        y_base = cuda_mod.ternary_gemm(x, self.w_ternary_flat, self.out_features, self.in_features, self.gamma)
 
         # 2. Residual LoRA Path via CUDA: (x @ A) @ B
         x_a = cuda_mod.matmul(x, self.lora_A_flat, 1, self.rank, self.in_features)

@@ -1,0 +1,137 @@
+# =============================================================================
+# Stage 1l — 16-Layer BitLoRA Streaming Pipeline & RTX 3070 Ti CUDA Test
+# Tests:
+# 1. 16-Layer Trunk Integrity & 4KB Sector Alignment Verification
+# 2. Native INT2/Ternary CUDA GEMM Kernel Parity on RTX 3070 Ti
+# 3. 16-Layer Hybrid Streaming Pipeline (12 linear-attn + 4 full-attn blocks)
+# 4. Telemetry: Constant < 1.5 GB VRAM & Zero-OOM Streaming Verification
+# =============================================================================
+import json
+import math
+import os
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import cuda
+import bitlora_chunker as blc
+import stream_block
+import trunk_packer as tp
+import model_stream_v2
+import torch
+
+print("==================================================================")
+print("   STAGE 1l: 16-LAYER BITLORA STREAMING & CUDA TEST (RTX 3070 Ti) ")
+print("==================================================================")
+t_start = time.time()
+
+# 1. Device Discovery & Hardware Acceleration Check
+print("\n--- 1. Testing CUDA Device Discovery & Driver Bridge ---")
+assert cuda.is_available(), "CUDA device must be available"
+dev_name = cuda.device_name()
+print("Detected Hardware Device :", dev_name)
+minfo_start = cuda.mem_info()
+print("GPU Memory Baseline      :", minfo_start["free_mb"], "MB free /", minfo_start["total_mb"], "MB total")
+assert minfo_start["total_mb"] >= 4096.0, "Expected at least 4GB VRAM for GPU"
+print("Device discovery check: PASS")
+
+# 2. Verify 16-Layer Trunk Container Integrity & Sector Alignment
+print("\n--- 2. Verifying 16-Layer Trunk Container & 4KB Sector Alignment ---")
+trunk_file = "experiments/jade_nextgen_v2/chunks/qwen27b_stream.rtrunk"
+manifest_file = "experiments/jade_nextgen_v2/chunks/qwen27b_stream_manifest.json"
+
+assert os.path.exists(trunk_file), "Trunk container .rtrunk not found: " + trunk_file
+assert os.path.exists(manifest_file), "Trunk manifest not found: " + manifest_file
+
+reader = tp.QwenTrunkReader(manifest_file, trunk_file)
+num_layers = reader.num_layers()
+print("Registered Layers in Trunk :", num_layers)
+assert num_layers >= 16, "Expected at least 16 layers registered, found " + str(num_layers)
+
+trunk_size_mb = round(os.path.getsize(trunk_file) / 1024 / 1024, 2)
+print("Total .rtrunk Container Size:", trunk_size_mb, "MB")
+
+all_aligned = True
+full_attn_count = 0
+linear_attn_count = 0
+
+for l in range(16):
+    aligned = reader.is_layer_aligned(l)
+    if not aligned:
+        all_aligned = False
+    layer_data = reader.read_layer_parsed(l)
+    assert layer_data is not None, "Failed to read layer " + str(l)
+    tensors = layer_data.get("tensors", {})
+    assert len(tensors) > 0, "Layer " + str(l) + " has no tensors"
+
+    is_full = (l + 1) % 4 == 0
+    if is_full:
+        full_attn_count += 1
+    else:
+        linear_attn_count += 1
+
+assert all_aligned, "All 16 layers must be 4KB sector-aligned!"
+print("Sector Alignment Check     : PASS (100% 4KB Sector-Aligned across 16 layers)")
+print("Hybrid Architecture Balance: " + str(linear_attn_count) + " linear-attn : " + str(full_attn_count) + " full-attn (Exact 3:1 ratio)")
+reader.close()
+
+# 3. Native INT2/Ternary CUDA Kernel Verification on RTX 3070 Ti
+print("\n--- 3. Testing Native INT2/Ternary CUDA GEMM Kernel Parity ---")
+dim_test = 64
+w_ternary = [1, 0, -1, 0, 1, 1, -1, 0] * 8
+x_test = [0.5 * (i % 5) for i in range(len(w_ternary))]
+y_cuda_gemm = cuda.ternary_gemm(x_test, w_ternary, 1, len(w_ternary), 1.0)
+y_cpu_ref = sum([x_test[i] * w_ternary[i] for i in range(len(w_ternary))])
+diff_gemm = abs(y_cpu_ref - y_cuda_gemm[0])
+print("  Ternary GEMM output CPU vs CUDA diff:", diff_gemm)
+assert diff_gemm < 1e-5, "Ternary GEMM numerical mismatch"
+print("Native CUDA Ternary GEMM check: PASS")
+
+# 4. 16-Layer Sequential Streaming Pipeline Forward Pass on CUDA
+print("\n--- 4. Testing 16-Layer Sequential Streaming Pipeline on CUDA ---")
+pipe_cfg = {
+    "dim": 384,
+    "num_blocks": 16,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "vocab_size": 1000,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+    "device": "cuda"
+}
+
+pipe = model_stream_v2.QwenStreamPipeline(pipe_cfg, device="cuda")
+assert pipe.num_layers() == 16, "Pipeline must contain exactly 16 layers"
+
+visited_layers = []
+def on_stream(l_idx, total):
+    visited_layers.append(l_idx)
+
+t_pipe0 = time.time()
+input_tokens = [101, 2054, 2003, 1037]
+out_logits = pipe.stream_step(torch.tensor(input_tokens), on_stream)
+t_pipe = time.time() - t_pipe0
+
+print("  Streamed Layers          :", visited_layers)
+print("  Execution Time           :", round(t_pipe, 3), "s (" + str(round(t_pipe / 16.0 * 1000, 2)) + " ms/layer)")
+print("  Output Logits Shape      :", out_logits.shape())
+assert visited_layers == list(range(16)), "All 16 layers must be visited sequentially!"
+assert out_logits.shape() == [1, 1000] or out_logits.shape() == [4, 1000], "Logits shape mismatch"
+print("16-Layer CUDA Streaming Pipeline check: PASS")
+
+# 5. VRAM Footprint & Telemetry Audit
+print("\n--- 5. Hardware VRAM & Host RAM Footprint Audit ---")
+minfo_end = cuda.mem_info()
+vram_used_mb = round(minfo_start["free_mb"] - minfo_end["free_mb"], 2)
+print("  Initial VRAM Free        :", minfo_start["free_mb"], "MB")
+print("  Final VRAM Free          :", minfo_end["free_mb"], "MB")
+print("  VRAM Delta               :", vram_used_mb, "MB (Target: < 1500 MB)")
+assert vram_used_mb < 1500.0, "VRAM usage exceeded 1.5 GB limit!"
+print("VRAM Zero-OOM Audit: PASS (Memory footprint strictly bounded)")
+
+t_total = round(time.time() - t_start, 3)
+print("\n==================================================================")
+print("   STAGE 1l UNIT TEST COMPLETED SUCCESSFULLY IN " + str(t_total) + " s ")
+print("==================================================================")

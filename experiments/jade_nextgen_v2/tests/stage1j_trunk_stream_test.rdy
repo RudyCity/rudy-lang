@@ -32,8 +32,8 @@ print("4KB Sector Alignment math: PASS")
 # 2. Test QwenTrunkPacker: Pack BitLoRA chunks into unified .rtrunk
 print("--- 2. Packing BitLoRA Chunks into Unified .rtrunk ---")
 chunk_dir = "experiments/jade_nextgen_v2/chunks"
-trunk_bin = "experiments/jade_nextgen_v2/chunks/qwen27b_stream.rtrunk"
-manifest_path = "experiments/jade_nextgen_v2/chunks/qwen27b_stream_manifest.json"
+trunk_bin = "experiments/jade_nextgen_v2/chunks/test_stage1j.rtrunk"
+manifest_path = "experiments/jade_nextgen_v2/chunks/test_stage1j_manifest.json"
 
 packer = tp.QwenTrunkPacker(alignment=4096)
 pack_result = packer.pack_bitlora_chunks(

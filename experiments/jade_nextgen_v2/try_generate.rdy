@@ -7,9 +7,12 @@ import time
 
 prompt = "Tanya: Apa itu kecerdasan buatan?\nJawab:"
 device = "cpu"
+num_blocks = 16
 
 for arg in sys.argv[1:]:
-    if arg in ["--cuda", "-c"] or arg == "--device=cuda":
+    if arg.startswith("--layers="):
+        num_blocks = int(arg.split("=")[1])
+    elif arg in ["--cuda", "-c"] or arg == "--device=cuda":
         device = "cuda"
     elif not arg.startswith("-"):
         prompt = arg
@@ -21,7 +24,7 @@ print("Tokenizer ready (live:", tok.is_live(), "| vocab:", tok.vocab_size(), ")"
 
 cfg = {
     "dim": 384,
-    "num_blocks": 4,
+    "num_blocks": num_blocks,
     "num_heads_q": 6,
     "num_heads_kv": 1,
     "head_dim_full": 64,

@@ -19,6 +19,8 @@
 #   trunk_packer.rdy | tests/stage1j_trunk_stream_test.rdy (O(1) seek, zero-copy hop)
 # Stage 1k: CUDA hardware acceleration & RTX 3070 Ti streaming — DONE
 #   stream_block.rdy | model_stream_v2.rdy | tests/stage1k_cuda_stream_test.rdy
+# Stage 1l: 16-layer BitLoRA batch pipeline & native CUDA ternary GEMM — DONE
+#   batch_extract_layers.rdy | tests/stage1l_16layer_cuda_test.rdy (16 layers, 4 blocks, 3:1 ratio)
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO

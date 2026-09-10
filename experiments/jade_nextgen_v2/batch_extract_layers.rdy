@@ -1,0 +1,137 @@
+# =============================================================================
+# JADE NextGen v2 — Batch Layer Chunker & BitLoRA Packer (Layers 04..15)
+# Sequentially extracts SafeTensors chunks from Qwen3.8-27B shards,
+# converts each layer to compact BitLoRA (~90 MB), deletes intermediate
+# SafeTensors chunks (~750 MB each) to conserve disk, and packs all 16
+# layers into the unified 4KB sector-aligned .rtrunk container.
+# =============================================================================
+import json
+import os
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import convert_layer_to_bitlora as cvt
+import layer_chunker as lc
+import trunk_packer as tp
+
+
+def batch_extract_and_convert(start_layer=4, end_layer=15, clean_safetensors=True,
+                              pack_trunk=True, chunk_dir="experiments/jade_nextgen_v2/chunks"):
+    if not os.path.exists(chunk_dir):
+        os.makedirs(chunk_dir)
+
+    print("==================================================================")
+    print("   JADE NextGen v2 — Batch BitLoRA Layer Pipeline (04..15)        ")
+    print("==================================================================")
+    print("Layer range        : [" + str(start_layer) + " .. " + str(end_layer) + "] (Total: " + str(end_layer - start_layer + 1) + " layers)")
+    print("Clean SafeTensors  : " + str(clean_safetensors))
+    print("Pack .rtrunk       : " + str(pack_trunk))
+    print("Chunk directory    : " + chunk_dir)
+    print("==================================================================")
+
+    t_total_start = time.time()
+    results = []
+
+    for l_idx in range(start_layer, end_layer + 1):
+        print("\n>>> [Layer " + str(l_idx).zfill(2) + " / " + str(end_layer).zfill(2) + "] Processing...")
+        t_layer_start = time.time()
+
+        bitlora_json = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora.json")
+        sf_file = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".safetensors")
+
+        # Step 1: Check if BitLoRA already exists
+        if os.path.exists(bitlora_json) and os.path.getsize(bitlora_json) > 100:
+            print("  BitLoRA manifest already exists:", bitlora_json, "-> Skipping extraction")
+            results.append({"layer": l_idx, "status": "already_exists"})
+            continue
+
+        # Step 2: Extract SafeTensors layer chunk from Qwen 27B shards
+        if not os.path.exists(sf_file):
+            print("  Extracting SafeTensors shard chunk for Layer " + str(l_idx) + "...")
+            sf_out = lc.extract_layer_safetensors(l_idx, out_dir=chunk_dir)
+            if sf_out is None or not os.path.exists(sf_out):
+                print("  ERROR: Failed to extract SafeTensors for Layer", l_idx)
+                return False
+            sf_size_mb = round(os.path.getsize(sf_out) / 1024 / 1024, 2)
+            print("  Extracted: " + sf_out + " (" + str(sf_size_mb) + " MB)")
+        else:
+            sf_size_mb = round(os.path.getsize(sf_file) / 1024 / 1024, 2)
+            print("  Using existing SafeTensors chunk: " + sf_file + " (" + str(sf_size_mb) + " MB)")
+
+        # Step 3: Convert SafeTensors to BitLoRA
+        print("  Converting to BitLoRA representation...")
+        ok = cvt.convert_layer(l_idx, in_file=sf_file, out_file=os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora"))
+        if not ok:
+            print("  ERROR: Conversion failed for Layer", l_idx)
+            return False
+
+        # Step 4: Verify BitLoRA output
+        if not os.path.exists(bitlora_json):
+            print("  ERROR: BitLoRA json missing after conversion for Layer", l_idx)
+            return False
+
+        f_meta = open(bitlora_json, "r")
+        meta = json.loads(f_meta.read())
+        f_meta.close()
+        c_bytes = meta.get("compressed_bytes", 0)
+        c_mb = round(c_bytes / 1024 / 1024, 2)
+        ratio = meta.get("compression_factor", 1.0)
+        print("  BitLoRA Layer " + str(l_idx).zfill(2) + " Ready: " + str(c_mb) + " MB (Compressed " + str(ratio) + "x)")
+
+        # Step 5: Clean intermediate SafeTensors to conserve disk space
+        if clean_safetensors and os.path.exists(sf_file):
+            print("  Cleaning intermediate SafeTensors chunk: " + sf_file)
+            try:
+                os.remove(sf_file)
+                print("   intermediate SafeTensors removed cleanly (freed " + str(sf_size_mb) + " MB).")
+            except Exception as e:
+                print("  Warning: could not delete", sf_file, ":", e)
+
+        t_elapsed = round(time.time() - t_layer_start, 2)
+        print("  Layer " + str(l_idx).zfill(2) + " completed in " + str(t_elapsed) + " s")
+        results.append({"layer": l_idx, "status": "converted", "compressed_mb": c_mb, "time_s": t_elapsed})
+
+    # Step 6: Repack unified .rtrunk container with all layers 0..end_layer
+    if pack_trunk:
+        print("\n==================================================================")
+        print("   Repacking Unified 4KB Sector-Aligned .rtrunk Container         ")
+        print("==================================================================")
+        trunk_file = os.path.join(chunk_dir, "qwen27b_stream.rtrunk")
+        manifest_file = os.path.join(chunk_dir, "qwen27b_stream_manifest.json")
+
+        packer = tp.QwenTrunkPacker(alignment=4096)
+        all_layers = list(range(0, end_layer + 1))
+        pack_res = packer.pack_bitlora_chunks(chunk_dir, trunk_file, manifest_file, layer_indices=all_layers)
+
+        print("\n--- Testing Reader on Repacked Trunk ---")
+        reader = tp.QwenTrunkReader(manifest_file, trunk_file)
+        print("Loaded .rtrunk with " + str(reader.num_layers()) + " layers registered.")
+        all_aligned = True
+        for l in all_layers:
+            aligned = reader.is_layer_aligned(l)
+            if not aligned:
+                all_aligned = False
+            data = reader.read_layer_parsed(l)
+            if data is None:
+                print("  ERROR: Could not read layer", l)
+                return False
+
+        print("Alignment check for all " + str(len(all_layers)) + " layers : " + ("PASSED (100% 4KB Sector-Aligned)" if all_aligned else "FAILED"))
+        reader.close()
+
+    t_total = round(time.time() - t_total_start, 2)
+    print("\n==================================================================")
+    print("   BATCH PIPELINE COMPLETED IN " + str(t_total) + " s             ")
+    print("==================================================================")
+    return True
+
+
+if __name__ == "__main__":
+    s_layer = 4
+    e_layer = 15
+    if len(sys.argv) > 1:
+        s_layer = int(sys.argv[1])
+    if len(sys.argv) > 2:
+        e_layer = int(sys.argv[2])
+    batch_extract_and_convert(start_layer=s_layer, end_layer=e_layer)

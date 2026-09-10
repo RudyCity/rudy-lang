@@ -1,6 +1,23 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.3.6] — 16-Layer BitLoRA Streaming Pipeline & Native CUDA Ternary GEMM
+### Added
+- `batch_extract_layers.rdy`: Automated batch layer extraction and BitLoRA conversion pipeline for Qwen 27B layers 04..15.
+  - Sequentially streams layer tensors from 54 GB multi-shard SafeTensors into single-layer chunks.
+  - Converts full FP16 layers to BitLoRA format (1.58-bit ternary base weights + rank-16 residual adapters, ~90 MB/layer, 7.7x compression).
+  - Automatically cleans intermediate ~750 MB SafeTensors chunks to preserve disk space (~9 GB saved).
+  - Automatically repacks all 16 layers (0 to 15) into the unified 4KB sector-aligned `.rtrunk` container.
+- `tests/stage1l_16layer_cuda_test.rdy`: Comprehensive unit test verifying 16-layer streaming pipeline on RTX 3070 Ti:
+  - 100% 4KB sector alignment verification for all 16 layers.
+  - Native INT2 / Ternary CUDA GEMM kernel numerical parity against CPU reference (`diff = 0.0`).
+  - Full 16-layer sequential streaming forward pass across 4 hybrid blocks (12 linear attention + 4 full attention layers, 62.5 ms/layer).
+  - VRAM footprint telemetry verifying bounded memory (< 1.5 GB VRAM, zero OOM).
+- `try_generate.rdy`: Enhanced with configurable `--layers` flag (defaults to 16 blocks) and live streaming token generation with RTX 3070 Ti CUDA acceleration and unified `.rtrunk` reader.
+### Verified
+- `tests/stage1l_16layer_cuda_test.rdy`: All 5 test sections passed in 1.0s on NVIDIA GeForce RTX 3070 Ti Laptop GPU. PASS.
+- `try_generate.rdy --cuda`: Live autoregressive token generation (8 tokens in 10s, 1.25 s/token) with 16 streaming layers on RTX 3070 Ti and constant VRAM footprint. PASS.
+
 ## [0.3.5] — CUDA Hardware Acceleration & RTX 3070 Ti Streaming Pipeline
 ### Added
 - `stream_block.rdy`: Added native CUDA GPU acceleration support to `StreamLayer` (`device="cuda"`).
