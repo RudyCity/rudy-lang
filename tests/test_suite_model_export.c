@@ -2,13 +2,58 @@
 #include "rudy/runtime/vm.h"
 #include "rudy/core/memory.h"
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_mlx_converter.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 
+static void createSyntheticMlxModel(void) {
+    FILE* fc = fopen("build/config.json", "w");
+    if (fc) {
+        const char* cfg = "{\"architectures\": [\"LlamaForCausalLM\"], \"hidden_size\": 64, \"num_hidden_layers\": 1, \"num_attention_heads\": 2, \"vocab_size\": 128, \"quantization\": {\"bits\": 4, \"group_size\": 32}}";
+        fwrite(cfg, 1, strlen(cfg), fc);
+        fclose(fc);
+    }
+
+    FILE* fs = fopen("build/test_mlx.safetensors", "wb");
+    if (!fs) return;
+
+    const char* jsonHeader =
+        "{\"__metadata__\":{\"format\":\"mlx\"},"
+        "\"model.embed_tokens.weight\":{\"dtype\":\"F16\",\"shape\":[128,64],\"data_offsets\":[0,16384]},"
+        "\"model.layers.0.self_attn.q_proj.weight\":{\"dtype\":\"U32\",\"shape\":[64,8],\"data_offsets\":[16384,18432]},"
+        "\"model.layers.0.self_attn.q_proj.scales\":{\"dtype\":\"F16\",\"shape\":[64,2],\"data_offsets\":[18432,18688]},"
+        "\"model.layers.0.self_attn.q_proj.biases\":{\"dtype\":\"F16\",\"shape\":[64,2],\"data_offsets\":[18688,18944]},"
+        "\"model.layers.0.input_layernorm.weight\":{\"dtype\":\"F16\",\"shape\":[64],\"data_offsets\":[18944,19072]},"
+        "\"lm_head.weight\":{\"dtype\":\"F16\",\"shape\":[128,64],\"data_offsets\":[19072,35456]}}";
+
+    uint64_t headerLen = (uint64_t)strlen(jsonHeader);
+    fwrite(&headerLen, sizeof(uint64_t), 1, fs);
+    fwrite(jsonHeader, 1, (size_t)headerLen, fs);
+
+    uint16_t halfVal = 0x3C00;
+    for (int i = 0; i < 8192; i++) fwrite(&halfVal, sizeof(uint16_t), 1, fs);
+
+    uint32_t u32Nibbles = 0x12345678;
+    for (int i = 0; i < 512; i++) fwrite(&u32Nibbles, sizeof(uint32_t), 1, fs);
+
+    uint16_t scaleVal = 0x3800;
+    for (int i = 0; i < 128; i++) fwrite(&scaleVal, sizeof(uint16_t), 1, fs);
+
+    uint16_t biasVal = 0x3400;
+    for (int i = 0; i < 128; i++) fwrite(&biasVal, sizeof(uint16_t), 1, fs);
+
+    for (int i = 0; i < 64; i++) fwrite(&halfVal, sizeof(uint16_t), 1, fs);
+
+    for (int i = 0; i < 8192; i++) fwrite(&halfVal, sizeof(uint16_t), 1, fs);
+
+    fclose(fs);
+}
+
 void testModelExportAndInferenceSuite(void) {
     printf("Running Custom Binary Model Export (.rmdl) & Runtime Inference Suite...\n");
+    createSyntheticMlxModel();
     initVM();
     validateObjects("initVM");
 
@@ -163,8 +208,24 @@ void testModelExportAndInferenceSuite(void) {
         "rel_q4 = torch.load_model(roundtrip_q4)\n"
         "pred_q4 = rel_q4(x)\n"
         "assert pred_q4 != None, 'roundtrip q4_0 inference valid'\n"
+        "# 16. Test Apple MLX SafeTensors to RMDL Conversion\n"
+        "import safetensors\n"
+        "import mlx\n"
+        "res_mlx = safetensors.to_rmdl('build/test_mlx.safetensors', 'build/test_mlx_converted.rmdl', 'int8')\n"
+        "assert res_mlx != None, 'safetensors.to_rmdl succeeded'\n"
+        "assert res_mlx['architecture'] == 'llama', 'detected llama architecture'\n"
+        "assert res_mlx['is_quantized'] == True, 'detected MLX quantization'\n"
+        "assert res_mlx['vocab_size'] == 128, 'vocab_size matches'\n"
+        "assert res_mlx['embedding_dim'] == 64, 'embedding_dim matches'\n"
+        "assert res_mlx['quant_bits'] == 4, 'quant_bits is 4'\n"
+        "assert res_mlx['group_size'] == 32, 'group_size is 32'\n"
+        "mlx_info = torch.model_info('build/test_mlx_converted.rmdl')\n"
+        "assert mlx_info['magic'] == 'RMDL', 'converted model has RMDL magic'\n"
+        "assert mlx_info['total_parameters'] > 100, 'has valid parameter count'\n"
+        "res_alias = mlx.to_rmdl('build/test_mlx.safetensors', 'build/test_mlx_alias.rmdl', 'fp32')\n"
+        "assert res_alias != None, 'mlx.to_rmdl alias succeeded'\n"
         "\n"
-        "print('Multi-Bit model export (.rmdl) & bidirectional GGUF conversion verified successfully!')\n";
+        "print('Multi-Bit model export (.rmdl), bidirectional GGUF, & MLX SafeTensors verified successfully!')\n";
 
     InterpretResult result = interpret(code);
     if (result != INTERPRET_OK) {
@@ -198,6 +259,21 @@ void testModelExportAndInferenceSuite(void) {
         (void)nread;
         assert(ggufMagic == 0x46554747 && "converted GGUF must have GGUF magic 0x46554747");
         fclose(fg);
+    }
+
+    // Direct C-level validation of MLX converted RMDL model
+    {
+        FILE* fm = fopen("build/test_mlx_converted.rmdl", "rb");
+        assert(fm != NULL && "converted MLX RMDL file must exist on disk");
+        char magic[4];
+        size_t nread = fread(magic, 1, 4, fm);
+        (void)nread;
+        assert(memcmp(magic, "RMDL", 4) == 0 && "converted MLX RMDL must start with RMDL");
+        fseek(fm, -4, SEEK_END);
+        char trailer[4];
+        nread = fread(trailer, 1, 4, fm);
+        assert(memcmp(trailer, "ENDR", 4) == 0 && "converted MLX RMDL must end with ENDR");
+        fclose(fm);
     }
 
     validateObjects("after testModelExportAndInferenceSuite execution");

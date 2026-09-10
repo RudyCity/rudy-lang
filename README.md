@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.184.0
+## 🚀 Key Features of Rudy v7.185.0
 
 ### 0. Honest Knowledge Distillation, Checkpoint Persistence & Sequential Student Parity (v7.184.0)
 Rudy v7.184.0 significantly enhances the native knowledge distillation and post-training model calibration ecosystem:
@@ -74,7 +74,7 @@ Rudy v7.166.0 adopts block-level quantization and fused matrix-vector kernels ma
 1. **Block-Level Quantization (Q8_0)**:
    - 32 weights per block with local IEEE 754 half-precision (FP16) delta scale (`RMDL_FLAG_Q8_0 = 0x00200000`, 34 bytes per block).
    - Eliminates single-tensor global scale precision collapse on large models by computing fine-grained local dynamic ranges across every 32-element group.
-   - Fully integrated across `gguf-to-rmdl`, `rmdl-to-gguf`, `torch.export_model`, and `torch.load_model`.
+   - Fully integrated across `gguf-to-rmdl`, `mlx-to-rmdl`, `rmdl-to-gguf`, `torch.export_model`, and `torch.load_model`.
 2. **AVX2 Fused GEMV for Q8_0 (`rmdlGemvQ8_0`)**:
    - Computes block dot products using `_mm256_sign_epi8`, `_mm256_maddubs_epi16`, `_mm256_madd_epi16`, and `_mm256_fmadd_ps` directly in 256-bit SIMD registers with zero intermediate heap allocations.
 3. **Instruct ChatML Prompt Formatting & Multi-Stop Tokens**:

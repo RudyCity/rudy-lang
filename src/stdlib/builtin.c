@@ -7,6 +7,7 @@
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/ai_gguf_converter.h"
 #include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/tooling/mobile.h"
 #include "rudy/tooling/mobile_toolchain.h"
 #include "rudy/polyglot/webgpu.h"
@@ -142,6 +143,15 @@ void registerStandardModules(void) {
     ObjModule* rmdlMod = getOrCreateModule("rmdl");
     defineNativeInTable(&rmdlMod->globals, "to_gguf", rmdlToGgufNative, -1);
     defineNativeInTable(&rmdlMod->globals, "convert_to_gguf", rmdlToGgufNative, -1);
+
+    // 68b. safetensors & mlx converters to rmdl
+    ObjModule* safeMod = getOrCreateModule("safetensors");
+    defineNativeInTable(&safeMod->globals, "to_rmdl", safetensorsToRmdlNative, -1);
+    defineNativeInTable(&safeMod->globals, "convert_to_rmdl", safetensorsToRmdlNative, -1);
+
+    ObjModule* mlxMod = getOrCreateModule("mlx");
+    defineNativeInTable(&mlxMod->globals, "to_rmdl", mlxToRmdlNative, -1);
+    defineNativeInTable(&mlxMod->globals, "convert_to_rmdl", mlxToRmdlNative, -1);
 
     // 68. mobile module
     ObjModule* mobileMod = getOrCreateModule("mobile");

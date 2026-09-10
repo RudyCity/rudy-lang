@@ -181,6 +181,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_fullstack_trainer.c
     src/ai/ai_generation.c
     src/ai/ai_gguf_converter.c
+    src/ai/ai_mlx_converter.c
     src/ai/ai_lora_svd.c
     src/ai/ai_lora_train.c
     src/ai/ai_model_asm.c

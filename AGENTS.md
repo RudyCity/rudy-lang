@@ -193,6 +193,7 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy model <info\|bench\|compress>` | Inspect, benchmark, or compress neural models | `.\build\Release\rudy.exe model compress in.rmdl -o out.rmdl --quant int4` |
 | `rudy rmdl-to-gguf <in> -o <out>` | High-performance .rmdl to GGUF v3 converter | `.\build\Release\rudy.exe rmdl-to-gguf model.rmdl -o model.gguf -q q8_0` |
 | `rudy gguf-to-rmdl <in> -o <out>` | High-performance GGUF to .rmdl converter | `.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl -q int8` |
+| `rudy mlx-to-rmdl <in> -o <out>` | High-performance Apple MLX SafeTensors to .rmdl converter | `.\build\Release\rudy.exe mlx-to-rmdl model.safetensors -o model.rmdl -q int8` |
 | `rudy lsp` | Language Server Protocol daemon for IDEs | `.\build\Release\rudy.exe lsp` |
 | `rudy edge <init\|dev\|deploy>` | Cloudflare Workers & Serverless Edge runtime | `.\build\Release\rudy.exe edge dev` |
 

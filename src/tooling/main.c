@@ -26,6 +26,7 @@
 #include "rudy/ai/ai_model_asm.h"
 #include "rudy/ai/ai_serving.h"
 #include "rudy/ai/ai_gguf_converter.h"
+#include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/ai/ai_rmdl_to_gguf.h"
 #include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/semantic_ast_embed.h"
@@ -841,6 +842,11 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "gguf-to-rmdl") == 0 || strcmp(argv[1], "convert-gguf") == 0)) {
         int r = handleGgufToRmdlCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+    if (argc >= 2 && (strcmp(argv[1], "mlx-to-rmdl") == 0 || strcmp(argv[1], "safetensors-to-rmdl") == 0 || strcmp(argv[1], "convert-mlx") == 0)) {
+        int r = handleMlxToRmdlCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

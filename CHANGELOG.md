@@ -1,5 +1,18 @@
 # Changelog
 
+## [7.185.0] - 2026-09-10
+
+### Added
+- **Apple MLX SafeTensors to RMDL Converter (`src/ai/ai_mlx_converter.c`, `include/rudy/ai/ai_mlx_converter.h`)**:
+  - High-performance C11 converter transforming Hugging Face and Apple Silicon MLX SafeTensors models (`.safetensors` files, sharded models, or complete model directories) into native Rudy Model (`.rmdl`) binary format.
+  - Full support for MLX 4-bit affine quantized layers: unpacks packed `uint32` (8 nibbles/u32) and `uint8` (2 nibbles/u8) weight tensors with per-group `scales` and optional `biases` ($w = q \times \text{scale} + \text{bias}$).
+  - Full support for unquantized SafeTensors layers in `F16`, `BF16`, and `F32` precision with automatic IEEE 754 float decoding.
+  - Automated architecture discovery: parses `config.json` when present (extracting `architectures`, `hidden_size`, `num_hidden_layers`, `num_attention_heads`, `vocab_size`, `quantization`) and falls back gracefully to tensor shape auto-inference.
+  - Multi-target quantization support during streaming export: re-quantizes to `int8`, `q8_0`, `q4_0`, `int4`, `ternary`, `bit1`, `fp16`, `bf16`, or `fp32` with Sensitive Tensor Protection (preserving embeddings, norms, and lm_head at INT8/FP16).
+  - New CLI commands: `rudy mlx-to-rmdl <input.safetensors|dir> -o <output.rmdl> [options]` with aliases `rudy safetensors-to-rmdl` and `rudy convert-mlx`.
+  - Standard library runtime bindings: `safetensors.to_rmdl(in_path, out_path, [precision, max_layers])`, `mlx.to_rmdl(...)`, `safetensors.convert_to_rmdl(...)`, and `torch.convert_mlx(...)`.
+  - Comprehensive unit test assertions in `tests/test_suite_model_export.c` covering SafeTensors header parsing, MLX packed affine dequantization, RMDL v1 binary container validation, and `torch.model_info()` inspection.
+
 ## [7.184.0] - 2026-09-10
 
 ### Added
