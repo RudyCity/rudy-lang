@@ -1,6 +1,28 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.2.0] — Stage 1a: NextGen v2 tiny model (new architecture)
+### Added
+- `model_v2.rdy`: `V2Block` (RMSNorm + KDA/MLA token mixer + RoPE via
+  `torch.apply_rotary_emb` + RMSNorm + MoE-8x-top2 channel mixer +
+  per-block TTT) and `TinyV2` (dim 256, 4 blocks KDA/MLA/KDA/MLA, Qwen
+  vocab 248320, NO pos_emb). `count_params()` helper.
+- `tests/stage1a_model_smoke.rdy`: build, forward shape, one Adam step,
+  8-token greedy continuation; log in `logs/stage1a_model_smoke.log`.
+### Verified
+- `stage1a_model_smoke.rdy`: exit 0, 131,166,976 params (~131M),
+  logits `[13, 248320]`, loss 12.89 -> 11.66 after 1 step (decreased).
+  Continuation is random multilingual garbage (expected: untrained).
+### Fixed
+- Rudy rejects dict default args (`cfg=TINY`): `TinyV2.__init__` uses
+  `cfg=None` + fallback. `model_v2.rdy` dry-run clean.
+### Design notes
+- Native `nn.RoPE` exists but is config-only (no forward math); position
+  applied via `torch.apply_rotary_emb(h, offset, base)` after token mixer.
+- GQA grouping (8Q/2KV) approximated by MLA latent dim 64; native `nn.MLA`
+  takes `(dim, latent_dim, num_heads)` with no kv-head split.
+- BitLinear-in-expert deferred to Stage 1b (MoE experts are dense for now).
+
 ## [0.1.3] — Vendored Qwen3.8-27B tokenizer files
 ### Added
 - `vendor/qwen38_vocab.json` (6,722,759 bytes, 248,044 entries),

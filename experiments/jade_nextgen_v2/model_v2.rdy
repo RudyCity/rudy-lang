@@ -1,0 +1,105 @@
+# =============================================================================
+# JADE NextGen v2 — Stage 1a: tiny model definition (NEW architecture)
+# Tier tiny: dim 256, 4 blocks [KDA+RoPE | MLA-GQA+RoPE] + [MoE-8x-top2] +
+# per-block TTT, Qwen vocab 248320, NO pos_emb (RoPE carries position).
+# Native ops used: Embedding, RMSNorm, KDA, MLA, MoE, BitLinear, TTTLinear,
+# RoPE config, Linear head, SiLU, CrossEntropyLoss, Adam.
+# =============================================================================
+import torch
+
+nn = torch.nn
+optim = torch.optim
+
+TINY = {
+    "dim": 256,
+    "num_blocks": 4,
+    "num_heads_q": 8,
+    "num_heads_kv": 2,
+    "latent_dim": 64,
+    "num_experts": 8,
+    "top_k": 2,
+    "rope_base": 10000.0,
+    "max_seq_len": 256,
+    "ttt_lr": 0.02,
+    "vocab_size": 248320,
+}
+
+
+class V2Block:
+    def __init__(self, cfg, mixer):
+        dim = cfg["dim"]
+        self.mixer = mixer
+        self.norm1 = nn.RMSNorm(dim)
+        if mixer == "kda":
+            self.token_mixer = nn.KDA(dim, cfg["num_heads_q"])
+        else:
+            self.token_mixer = nn.MLA(dim, cfg["latent_dim"], cfg["num_heads_q"])
+        self.rope = nn.RoPE(dim, cfg["max_seq_len"], cfg["rope_base"])
+        self.norm2 = nn.RMSNorm(dim)
+        self.channel_mixer = nn.MoE(dim, dim, cfg["num_experts"], cfg["top_k"])
+        self.ttt = nn.TTTLinear(dim, cfg["ttt_lr"])
+
+    def forward(self, x, think_steps=1):
+        h1 = x + self.token_mixer(self.norm1(x))
+        h1 = torch.apply_rotary_emb(h1, 0, TINY["rope_base"])
+        h2 = h1 + self.channel_mixer(self.norm2(h1))
+        h = h2
+        for _ in range(think_steps):
+            h = self.ttt(h)
+        return h
+
+    def parameters(self):
+        params = []
+        for m in [self.norm1, self.token_mixer, self.norm2,
+                  self.channel_mixer, self.ttt]:
+            for p in m.parameters():
+                params.append(p)
+        return params
+
+
+class TinyV2:
+    def __init__(self, cfg=None):
+        if cfg is None:
+            cfg = TINY
+        self.cfg = cfg
+        dim = cfg["dim"]
+        vsz = cfg["vocab_size"]
+        self.tok_emb = nn.Embedding(vsz, dim)
+        self.blocks = [
+            V2Block(cfg, "kda"),
+            V2Block(cfg, "mla"),
+            V2Block(cfg, "kda"),
+            V2Block(cfg, "mla"),
+        ]
+        self.norm_final = nn.RMSNorm(dim)
+        self.head = nn.Linear(dim, vsz)
+
+    def forward(self, x_ids, think_steps=1):
+        h = self.tok_emb(x_ids)
+        for b in self.blocks:
+            h = b.forward(h, think_steps)
+        return self.head(self.norm_final(h))
+
+    def parameters(self):
+        params = []
+        for p in self.tok_emb.parameters():
+            params.append(p)
+        for b in self.blocks:
+            for p in b.parameters():
+                params.append(p)
+        for p in self.norm_final.parameters():
+            params.append(p)
+        for p in self.head.parameters():
+            params.append(p)
+        return params
+
+
+def count_params(model):
+    n = 0
+    for p in model.parameters():
+        s = p.shape()
+        c = 1
+        for d in s:
+            c = c * d
+        n = n + c
+    return n
