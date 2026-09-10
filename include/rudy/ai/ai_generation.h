@@ -4,21 +4,18 @@
 #include "rudy/common.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
+#include "rudy/ai/ai_bpe.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // =============================================================================
-// Fast Native Byte-Pair Encoding (BPE) Tokenizer
+// Fast Native Byte-Pair Encoding (BPE) Tokenizer (implemented in ai_bpe.c)
 // =============================================================================
 
-Value torchTokenizerBpeNative(int argCount, Value* args);
-Value torchTokenizerDefaultNative(int argCount, Value* args);
-bool tokenizerDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
-Value bpeEncodeText(ObjDict* tokDict, const char* text, int textLen);
-Value bpeDecodeTokens(ObjDict* tokDict, Value tokensVal);
 ObjTensor* prepareModelInputTensor(ObjDict* dict, ObjTensor* inTokens);
+
 
 // =============================================================================
 // Multi-Strategy Autoregressive Generation & Sampling Kernels

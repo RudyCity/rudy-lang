@@ -225,6 +225,7 @@ static const TestCase testCases[] = {
     {"testNeuralAssemblySuite", testNeuralAssemblySuite},
     {"testLoraResidualAndQ3BlockSuite", testLoraResidualAndQ3BlockSuite},
     {"testDistillRetrainSuite", testDistillRetrainSuite},
+    {"testAiBpeMergesSuite", testAiBpeMergesSuite},
     {"testVersionSync", testVersionSync},
 };
 

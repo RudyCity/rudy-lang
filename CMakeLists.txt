@@ -176,6 +176,7 @@ set(RUDY_CORE_SOURCES
     # ai: torch/nn/autograd, GGUF/llama, RMDL, ONNX, vector DB
     src/ai/ai_advanced_arch.c
     src/ai/ai_autoheal_engine.c
+    src/ai/ai_bpe.c
     src/ai/ai_device.c
     src/ai/ai_frontier_arch.c
     src/ai/ai_fullstack_trainer.c
@@ -328,6 +329,7 @@ add_executable(rudy_test
     tests/test_suite_model_assembly.c
     tests/test_suite_rmdl_lora_q3.c
     tests/test_suite_distill_retrain.c
+    tests/test_suite_ai_bpe_merges.c
     tests/test_version_sync.c)
 
 if(WIN32)

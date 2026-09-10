@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.186.0
+## 🚀 Key Features of Rudy v7.187.0
 
 ### 0. Apple MLX SafeTensors to Native RMDL Converter & Zero-Seek Streaming (v7.185.0)
 Rudy v7.185.0 introduces high-performance native conversion from **Apple MLX SafeTensors** (`.safetensors` single-file, multi-file shards with `model.safetensors.index.json`, and directory models with `config.json`) to native **Rudy Model (`.rmdl`)** format:

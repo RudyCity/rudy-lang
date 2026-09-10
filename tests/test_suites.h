@@ -207,5 +207,6 @@ void testAiE2eSemanticSuite(void);
 void testNeuralAssemblySuite(void);
 void testLoraResidualAndQ3BlockSuite(void);
 void testDistillRetrainSuite(void);
+void testAiBpeMergesSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

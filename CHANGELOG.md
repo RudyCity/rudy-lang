@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.187.0] - 2026-09-10
+
+### Added
+- **Rank-Priority BPE Merge Engine (`src/ai/ai_bpe.c`, `include/rudy/ai/ai_bpe.h`)**:
+  - Implemented authentic rank-priority Byte-Pair Encoding (BPE) in `torch.tokenizer.BPE(vocab, merges, [specials])` matching standard GPT-2, GPT-4, and Qwen BPE tokenization specifications.
+  - Added support for rank-based iterative pair merging with $O(1)$ open-addressing C hash table lookups, eliminating greedy-longest-match approximations when `merges` are provided.
+  - Added direct C file path streaming: `torch.tokenizer.BPE(vocab, "merges.txt")` parses 247,000+ merges line-by-line in C with zero interpreter VM heap object bloat.
+  - Added automatic byte-level whitespace normalization: maps `' '` to `Ġ` (`0xC4 0xA0`), `'\n'` to `Ċ` (`0xC4 0x8A`), `'\t'` to `ĉ`, and `'\r'` to `č` during encoding, with transparent reverse cleanup on `decode()`.
+  - Added dedicated C unit test suite `testAiBpeMergesSuite` (suite #202) in `tests/test_suite_ai_bpe_merges.c` testing rank-priority merge order, dictionary decoding parity, and special tokens.
+
+### Fixed
+- **Dictionary Vocabulary Decoding & Indexing**:
+  - Resolved hash-bucket ordering bug when constructing `torch.tokenizer.BPE` with `Dict` vocabularies: `id_to_token` is now correctly indexed by token ID (`id_to_token[id] = token_string`), guaranteeing that `decode()` and `id_to_token()` return accurate substrings for any dictionary-based vocabulary.
+
+### Changed
+- **Architectural Modularization & 1,000 LOC Ceiling Compliance**:
+  - Modularized tokenizer logic out of `src/ai/ai_generation.c` (reduced from 940 to 528 LOC) into dedicated `src/ai/ai_bpe.c` (480 LOC), strictly enforcing the 1,000 LOC ceiling per `AGENTS.md`.
+
 ## [7.186.0] - 2026-09-10
 
 ### Fixed
