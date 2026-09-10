@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.187.1
+## 🚀 Key Features of Rudy v7.188.0
 
 ### 0. Rank-Priority BPE Merge Engine & Modular Tokenizer Subsystem (v7.187.0)
 Rudy v7.187.0 introduces an authentic **Rank-Priority Byte-Pair Encoding (BPE)** engine in `torch.tokenizer.BPE`, aligning native tokenization with GPT-2, GPT-4, and Qwen specifications:

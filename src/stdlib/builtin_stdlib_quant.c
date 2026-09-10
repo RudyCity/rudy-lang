@@ -641,6 +641,8 @@ typedef int (*fn_cuda_swiglu)(const float*, const float*, float*, int);
 typedef int (*fn_cuda_gelu)(const float*, float*, int);
 typedef int (*fn_cuda_rope)(const float*, float*, int, int, float);
 typedef int (*fn_cuda_adam)(float*, const float*, float*, float*, int, float, float, float, float, int);
+typedef int (*fn_cuda_ternary_gemm)(const float*, const signed char*, float*, int, int, float);
+typedef int (*fn_cuda_ternary_gemm_2bit)(const float*, const unsigned char*, float*, int, int, float);
 
 static HMODULE g_cuda_dll = NULL;
 static fn_cuda_is_avail g_cuda_is_avail = NULL;
@@ -651,6 +653,8 @@ static fn_cuda_swiglu g_cuda_swiglu = NULL;
 static fn_cuda_gelu g_cuda_gelu = NULL;
 static fn_cuda_rope g_cuda_rope = NULL;
 static fn_cuda_adam g_cuda_adam = NULL;
+static fn_cuda_ternary_gemm g_cuda_ternary_gemm = NULL;
+static fn_cuda_ternary_gemm_2bit g_cuda_ternary_gemm_2bit = NULL;
 
 static void ensureCudaLoaded(void) {
     if (g_cuda_dll != NULL) return;
@@ -666,6 +670,8 @@ static void ensureCudaLoaded(void) {
         g_cuda_gelu = (fn_cuda_gelu)GetProcAddress(g_cuda_dll, "rudy_cuda_gelu_f32");
         g_cuda_rope = (fn_cuda_rope)GetProcAddress(g_cuda_dll, "rudy_cuda_rope_f32");
         g_cuda_adam = (fn_cuda_adam)GetProcAddress(g_cuda_dll, "rudy_cuda_adam_step_f32");
+        g_cuda_ternary_gemm = (fn_cuda_ternary_gemm)GetProcAddress(g_cuda_dll, "rudy_cuda_ternary_gemm_f32");
+        g_cuda_ternary_gemm_2bit = (fn_cuda_ternary_gemm_2bit)GetProcAddress(g_cuda_dll, "rudy_cuda_ternary_gemm_2bit_f32");
     }
 }
 #endif
@@ -856,6 +862,48 @@ static Value cudaAdamStepNative(int argCount, Value* args) {
     return simdAdamStepNative(argCount, args);
 }
 
+static Value cudaTernaryGemmNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    ObjList* w = AS_LIST(args[1]);
+    int M = (int)AS_INT(args[2]);
+    int K = (int)AS_INT(args[3]);
+    float gamma = (argCount >= 5 && IS_NUMBER(args[4])) ? (float)AS_NUMBER(args[4]) : 1.0f;
+
+#ifdef _WIN32
+    ensureCudaLoaded();
+    if (g_cuda_ternary_gemm && x->items.count >= K && w->items.count >= M * K) {
+        float* h_x = (float*)malloc((size_t)K * sizeof(float));
+        signed char* h_w = (signed char*)malloc((size_t)M * (size_t)K * sizeof(signed char));
+        float* h_out = (float*)malloc((size_t)M * sizeof(float));
+
+        if (h_x && h_w && h_out) {
+            for (int i = 0; i < K; i++) {
+                h_x[i] = (float)(IS_NUMBER(x->items.values[i]) ? AS_NUMBER(x->items.values[i]) : 0.0);
+            }
+            for (int i = 0; i < M * K; i++) {
+                h_w[i] = (signed char)(IS_INT(w->items.values[i]) ? AS_INT(w->items.values[i]) : 0);
+            }
+
+            if (g_cuda_ternary_gemm(h_x, h_w, h_out, M, K, gamma)) {
+                ObjList* res = newListWithCapacity(M);
+                push(OBJ_VAL(res));
+                for (int i = 0; i < M; i++) res->items.values[i] = FLOAT_VAL(h_out[i]);
+                pop();
+                free(h_x); free(h_w); free(h_out);
+                return OBJ_VAL(res);
+            }
+        }
+        if (h_x) free(h_x);
+        if (h_w) free(h_w);
+        if (h_out) free(h_out);
+    }
+#endif
+    return simdTernaryGemmNative(argCount, args);
+}
+
 
 void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod) {
     defineNativeInTable(&simdMod->globals, "ternary_gemm", simdTernaryGemmNative, -1);
@@ -882,5 +930,6 @@ void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod) {
         defineNativeInTable(&cudaMod->globals, "gelu", cudaGeluNative, 1);
         defineNativeInTable(&cudaMod->globals, "rope", cudaRopeNative, -1);
         defineNativeInTable(&cudaMod->globals, "adam_step", cudaAdamStepNative, -1);
+        defineNativeInTable(&cudaMod->globals, "ternary_gemm", cudaTernaryGemmNative, -1);
     }
 }

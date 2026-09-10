@@ -266,5 +266,106 @@ RUDY_CUDA_EXPORT int rudy_cuda_rope_f32(const float* h_in, float* h_out, int pos
     return 1;
 }
 
+__global__ void ternary_gemm_f32_kernel(const float* x, const signed char* W, float* out, int M, int K, float gamma) {
+    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row < M) {
+        float sum = 0.0f;
+        const signed char* w_row = W + row * K;
+        for (int c = 0; c < K; c++) {
+            signed char q = w_row[c];
+            if (q == 1) {
+                sum += x[c];
+            } else if (q == -1) {
+                sum -= x[c];
+            }
+        }
+        out[row] = sum * gamma;
+    }
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_ternary_gemm_f32(const float* h_x, const signed char* h_W, float* h_out,
+                                               int M, int K, float gamma) {
+    size_t size_x = K * sizeof(float);
+    size_t size_W = (size_t)M * (size_t)K * sizeof(signed char);
+    size_t size_out = (size_t)M * sizeof(float);
+
+    float* d_x;
+    signed char* d_W;
+    float* d_out;
+
+    if (cudaMalloc(&d_x, size_x) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_W, size_W) != cudaSuccess) { cudaFree(d_x); return 0; }
+    if (cudaMalloc(&d_out, size_out) != cudaSuccess) { cudaFree(d_x); cudaFree(d_W); return 0; }
+
+    cudaMemcpy(d_x, h_x, size_x, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_W, h_W, size_W, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    int blocks = (M + threads - 1) / threads;
+
+    ternary_gemm_f32_kernel<<<blocks, threads>>>(d_x, d_W, d_out, M, K, gamma);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_out, d_out, size_out, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_x);
+    cudaFree(d_W);
+    cudaFree(d_out);
+    return 1;
+}
+
+__global__ void ternary_gemm_2bit_f32_kernel(const float* x, const unsigned char* W_packed, float* out,
+                                             int M, int K, float gamma) {
+    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row < M) {
+        float sum = 0.0f;
+        int row_bytes = (K + 3) / 4;
+        const unsigned char* w_row = W_packed + row * row_bytes;
+        int c = 0;
+        for (int b_idx = 0; b_idx < row_bytes && c < K; b_idx++) {
+            unsigned char byte_val = w_row[b_idx];
+            #pragma unroll
+            for (int t = 0; t < 4 && c < K; t++, c++) {
+                int q = (byte_val >> (t * 2)) & 0x03;
+                if (q == 1) sum += x[c];
+                else if (q == 2) sum -= x[c];
+            }
+        }
+        out[row] = sum * gamma;
+    }
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_ternary_gemm_2bit_f32(const float* h_x, const unsigned char* h_W_packed,
+                                                    float* h_out, int M, int K, float gamma) {
+    int row_bytes = (K + 3) / 4;
+    size_t size_x = K * sizeof(float);
+    size_t size_W = (size_t)M * (size_t)row_bytes * sizeof(unsigned char);
+    size_t size_out = (size_t)M * sizeof(float);
+
+    float* d_x;
+    unsigned char* d_W;
+    float* d_out;
+
+    if (cudaMalloc(&d_x, size_x) != cudaSuccess) return 0;
+    if (cudaMalloc(&d_W, size_W) != cudaSuccess) { cudaFree(d_x); return 0; }
+    if (cudaMalloc(&d_out, size_out) != cudaSuccess) { cudaFree(d_x); cudaFree(d_W); return 0; }
+
+    cudaMemcpy(d_x, h_x, size_x, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_W, h_W_packed, size_W, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    int blocks = (M + threads - 1) / threads;
+
+    ternary_gemm_2bit_f32_kernel<<<blocks, threads>>>(d_x, d_W, d_out, M, K, gamma);
+    cudaDeviceSynchronize();
+
+    cudaMemcpy(h_out, d_out, size_out, cudaMemcpyDeviceToHost);
+
+    cudaFree(d_x);
+    cudaFree(d_W);
+    cudaFree(d_out);
+    return 1;
+}
+
 } // extern "C"
 

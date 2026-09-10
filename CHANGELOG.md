@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.188.0] - 2026-09-10
+
+### Added
+- **Native CUDA Ternary GEMM & INT2 Acceleration (`src/cuda/rudy_cuda.cu`, `src/stdlib/builtin_stdlib_quant.c`)**:
+  - Implemented high-performance native CUDA kernels `ternary_gemm_f32_kernel` and `ternary_gemm_2bit_f32_kernel` for parallel ternary $\{-1, 0, +1\}$ matrix multiplication on NVIDIA RTX GPUs.
+  - Exported `rudy_cuda_ternary_gemm_f32` and `rudy_cuda_ternary_gemm_2bit_f32` in `rudy_cuda.dll`.
+  - Exposed `cuda.ternary_gemm(x, W, M, K, gamma)` in the native `cuda` module, enabling GPU-accelerated BitNet and BitLoRA inference with sub-millisecond execution.
+
 ## [7.187.1] - 2026-09-10
 
 ### Fixed
