@@ -1,0 +1,165 @@
+# =============================================================================
+# JADE NextGen v2 — Qwen 27B Layer-by-Layer Chunker & Manifest Manager
+# Reads models/Qwen3.8-27B/model.safetensors.index.json, groups all 1,199
+# tensors by layer (0..63), distinguishes full-attention vs linear-attention,
+# and generates chunking metadata for sequential streaming execution.
+# =============================================================================
+import json
+import os
+import sys
+
+DEFAULT_MODEL_DIR = "models/Qwen3.8-27B"
+DEFAULT_INDEX_PATH = DEFAULT_MODEL_DIR + "/model.safetensors.index.json"
+
+
+def load_index(index_path=None):
+    if index_path is None:
+        index_path = DEFAULT_INDEX_PATH
+    f = open(index_path, "r")
+    content = f.read()
+    f.close()
+    data = json.loads(content)
+    return data["weight_map"]
+
+
+def build_manifest(weight_map):
+    manifest = {
+        "embed": [],
+        "head": [],
+        "norm": [],
+        "layers": {},
+        "mtp": {},
+        "visual": [],
+        "other": [],
+        "total_tensors": len(weight_map),
+    }
+
+    for name in weight_map.keys():
+        shard = weight_map[name]
+        entry = {"name": name, "shard": shard}
+
+        if "visual" in name:
+            manifest["visual"].append(entry)
+        elif "mtp." in name:
+            parts = name.split(".")
+            lidx = -1
+            for idx, p in enumerate(parts):
+                if p == "layers" and idx + 1 < len(parts):
+                    try:
+                        lidx = int(parts[idx + 1])
+                    except Exception:
+                        pass
+            if lidx >= 0:
+                if lidx not in manifest["mtp"]:
+                    manifest["mtp"][lidx] = []
+                manifest["mtp"][lidx].append(entry)
+            else:
+                manifest["other"].append(entry)
+        elif "embed_tokens" in name:
+            manifest["embed"].append(entry)
+        elif "lm_head" in name:
+            manifest["head"].append(entry)
+        elif "model.language_model.layers." in name:
+            parts = name.split(".")
+            lidx = -1
+            for idx, p in enumerate(parts):
+                if p == "layers" and idx + 1 < len(parts):
+                    try:
+                        lidx = int(parts[idx + 1])
+                    except Exception:
+                        pass
+            if lidx >= 0:
+                if lidx not in manifest["layers"]:
+                    manifest["layers"][lidx] = []
+                manifest["layers"][lidx].append(entry)
+            else:
+                manifest["other"].append(entry)
+        elif "norm" in name:
+            manifest["norm"].append(entry)
+        else:
+            manifest["other"].append(entry)
+
+    return manifest
+
+
+def get_layer_type(layer_tensors):
+    for entry in layer_tensors:
+        n = entry["name"]
+        if "self_attn" in n:
+            return "full_attention"
+        if "linear_attn" in n:
+            return "linear_attention"
+    return "unknown"
+
+
+def get_layer_shards(layer_tensors):
+    shards = {}
+    for entry in layer_tensors:
+        shards[entry["shard"]] = True
+    return list(shards.keys())
+
+
+def summarize_manifest(manifest):
+    num_layers = len(manifest["layers"])
+    full_count = 0
+    linear_count = 0
+    for lidx in manifest["layers"].keys():
+        t = get_layer_type(manifest["layers"][lidx])
+        if t == "full_attention":
+            full_count = full_count + 1
+        elif t == "linear_attention":
+            linear_count = linear_count + 1
+
+    return {
+        "total_tensors": manifest["total_tensors"],
+        "num_layers": num_layers,
+        "full_attention_layers": full_count,
+        "linear_attention_layers": linear_count,
+        "ratio_linear_to_full": (str(linear_count) + ":" + str(full_count)),
+        "embed_tensors": len(manifest["embed"]),
+        "head_tensors": len(manifest["head"]),
+        "visual_tensors": len(manifest["visual"]),
+    }
+
+
+def export_layer_spec(manifest, layer_idx, out_dir="experiments/jade_nextgen_v2/chunks"):
+    if layer_idx not in manifest["layers"]:
+        return None
+    ltensors = manifest["layers"][layer_idx]
+    ltype = get_layer_type(ltensors)
+    shards = get_layer_shards(ltensors)
+    spec = {
+        "layer_idx": layer_idx,
+        "layer_type": ltype,
+        "num_tensors": len(ltensors),
+        "shards": shards,
+        "tensors": ltensors,
+    }
+    if not os.path.exists(out_dir):
+        os.makedirs(out_dir)
+    fname = out_dir + "/layer_" + str(layer_idx) + "_spec.json"
+    f = open(fname, "w")
+    f.write(json.dumps(spec))
+    f.close()
+    return fname
+
+
+if __name__ == "__main__":
+    wmap = load_index()
+    mf = build_manifest(wmap)
+    summary = summarize_manifest(mf)
+    print("=== QWEN 27B LAYER CHUNKER MANIFEST ===")
+    print("Total tensors:", summary["total_tensors"])
+    print("Language layers:", summary["num_layers"],
+          "(linear:", summary["linear_attention_layers"],
+          "| full:", summary["full_attention_layers"], ")")
+    print("Linear : Full ratio:", summary["ratio_linear_to_full"],
+          "(Qwen exact 3:1 ratio)")
+    print("Embed tensors:", summary["embed_tensors"], "| Head tensors:", summary["head_tensors"])
+
+    # Export sample specs for layer 0 (linear) and layer 3 (full)
+    s0 = export_layer_spec(mf, 0)
+    s3 = export_layer_spec(mf, 3)
+    print("Exported Layer 0 spec ->", s0)
+    print("Exported Layer 3 spec ->", s3)
+    print("=== MANIFEST DONE ===")

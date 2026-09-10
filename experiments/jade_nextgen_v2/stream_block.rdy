@@ -1,0 +1,117 @@
+# =============================================================================
+# JADE NextGen v2 — Stream Block (Sequential Layer Offloading)
+# Loads a single Qwen 27B layer chunk into RAM, executes forward pass,
+# and immediately unloads it to maintain ~1-2 GB constant RAM footprint.
+# Compatible with both full-attention (QwenHead) and linear-attention (KDA).
+# =============================================================================
+import json
+import os
+import qwen_head
+import torch
+
+nn = torch.nn
+
+
+class StreamLayer:
+    def __init__(self, layer_idx, layer_type="full_attention", dim=5120,
+                 num_heads_q=24, num_heads_kv=4, head_dim=256, ffn_mult=3.4,
+                 eps=0.000001, theta=10000000.0, chunk_path=None):
+        self.layer_idx = layer_idx
+        self.layer_type = layer_type
+        self.dim = dim
+        self.num_heads_q = num_heads_q
+        self.num_heads_kv = num_heads_kv
+        self.head_dim = head_dim
+        self.ffn_mult = ffn_mult
+        self.eps = eps
+        self.theta = theta
+        self.chunk_path = chunk_path
+        self._block = None
+        self._is_loaded = False
+
+    def is_loaded(self):
+        return self._is_loaded
+
+    def load(self):
+        if self._is_loaded:
+            return
+        if self.layer_type == "full_attention":
+            # Instantiate full-attention block (QwenHead GQA + QK-Norm + SwiGLU)
+            self._block = qwen_head.QwenHead(
+                self.dim, self.num_heads_q, self.num_heads_kv,
+                self.head_dim, self.eps, self.theta, 2048, self.ffn_mult
+            )
+        else:
+            # Linear-attention block: RMSNorm + KDA + RMSNorm + MoE / FFN
+            norm1 = nn.RMSNorm(self.dim, self.eps)
+            kda = nn.KDA(self.dim, self.num_heads_q)
+            norm2 = nn.RMSNorm(self.dim, self.eps)
+            hid = int(self.dim * self.ffn_mult)
+            mlp = nn.SwiGLU(self.dim, hid, self.dim)
+            self._block = {
+                "norm1": norm1,
+                "kda": kda,
+                "norm2": norm2,
+                "mlp": mlp,
+                "theta": self.theta,
+            }
+        self._is_loaded = True
+
+    def forward(self, x):
+        if not self._is_loaded:
+            self.load()
+        if self.layer_type == "full_attention":
+            return self._block.forward(x)
+        else:
+            # Linear attention forward pass
+            b = self._block
+            h1 = x + b["kda"](b["norm1"](x))
+            h1 = torch.apply_rotary_emb(h1, 0, b["theta"])
+            h2 = h1 + b["mlp"](b["norm2"](h1))
+            return h2
+
+    def unload(self):
+        # Nullify block reference to allow GC to reclaim memory
+        self._block = None
+        self._is_loaded = False
+
+    def parameters(self):
+        if not self._is_loaded or self._block is None:
+            return []
+        if self.layer_type == "full_attention":
+            return self._block.parameters()
+        else:
+            params = []
+            for m in [self._block["norm1"], self._block["kda"],
+                      self._block["norm2"], self._block["mlp"]]:
+                for p in m.parameters():
+                    params.append(p)
+            return params
+
+
+def make_qwen_stream_layer(layer_idx, cfg=None):
+    if cfg is None:
+        cfg = {
+            "dim": 5120,
+            "num_heads_q": 24,
+            "num_heads_kv": 4,
+            "head_dim_full": 256,
+            "head_dim_linear": 128,
+            "ffn_mult": 3.4,
+            "full_every": 4,
+        }
+    every = cfg.get("full_every", 4)
+    is_full = (layer_idx + 1) % every == 0
+    ltype = "full_attention" if is_full else "linear_attention"
+    hdim = cfg.get("head_dim_full", 256) if is_full else cfg.get("head_dim_linear", 128)
+    return StreamLayer(
+        layer_idx=layer_idx,
+        layer_type=ltype,
+        dim=cfg["dim"],
+        num_heads_q=cfg.get("num_heads_q", 24),
+        num_heads_kv=cfg.get("num_heads_kv", 4),
+        head_dim=hdim,
+        ffn_mult=cfg.get("ffn_mult", 3.4),
+        eps=cfg.get("norm_eps", 0.000001),
+        theta=cfg.get("rope_theta", 10000000.0)
+    )

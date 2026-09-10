@@ -1,0 +1,100 @@
+# Stage 1f — Layer chunking & sequential streaming unit test
+# Run log: logs/stage1f_layer_stream_test.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import layer_chunker
+import stream_block
+import model_stream_v2
+import torch
+import time
+
+print("=== STAGE 1f: LAYER CHUNKING & STREAMING TEST ===")
+
+# 1. Test Layer Chunker Manifest
+print("--- 1. Testing Manifest Generation ---")
+wmap = layer_chunker.load_index()
+mf = layer_chunker.build_manifest(wmap)
+sm = layer_chunker.summarize_manifest(mf)
+print("Layers mapped:", sm["num_layers"], "(linear:", sm["linear_attention_layers"],
+      "| full:", sm["full_attention_layers"], ")")
+assert sm["num_layers"] == 64, "Expected 64 layers"
+assert sm["linear_attention_layers"] == 48, "Expected 48 linear layers"
+assert sm["full_attention_layers"] == 16, "Expected 16 full layers"
+print("Manifest check: PASS")
+
+# 2. Test StreamLayer: Linear Attention Block
+print("--- 2. Testing Linear StreamLayer (Layer 0) ---")
+l0 = stream_block.StreamLayer(layer_idx=0, layer_type="linear_attention", dim=384,
+                              num_heads_q=6, num_heads_kv=1, head_dim=64)
+assert not l0.is_loaded(), "Should not be loaded initially"
+l0.load()
+assert l0.is_loaded(), "Should be loaded after load()"
+x_dummy = torch.randn([2, 384])
+h0 = l0.forward(x_dummy)
+print("Layer 0 forward shape:", h0.shape())
+assert h0.shape() == [2, 384], "Shape mismatch"
+l0.unload()
+assert not l0.is_loaded(), "Should be unloaded after unload()"
+print("Linear StreamLayer check: PASS")
+
+# 3. Test StreamLayer: Full Attention Block (QwenHead GQA + SwiGLU)
+print("--- 3. Testing Full Attention StreamLayer (Layer 3) ---")
+l3 = stream_block.StreamLayer(layer_idx=3, layer_type="full_attention", dim=384,
+                              num_heads_q=6, num_heads_kv=1, head_dim=64)
+assert not l3.is_loaded()
+l3.load()
+assert l3.is_loaded()
+h3 = l3.forward(x_dummy)
+print("Layer 3 forward shape:", h3.shape())
+assert h3.shape() == [2, 384], "Shape mismatch"
+l3.unload()
+assert not l3.is_loaded()
+print("Full Attention StreamLayer check: PASS")
+
+# 4. Test StreamLayer at Full Qwen Spec (dim 5120, head_dim 256/128)
+print("--- 4. Testing Full-Spec Qwen Layer 3 (dim: 5120, head_dim: 256) ---")
+t0 = time.time()
+l_qwen = stream_block.StreamLayer(
+    layer_idx=3, layer_type="full_attention", dim=5120,
+    num_heads_q=24, num_heads_kv=4, head_dim=256, ffn_mult=3.4
+)
+print("Built descriptor in", round(time.time() - t0, 4), "s")
+l_qwen.load()
+print("Loaded full 5120 layer into RAM in", round(time.time() - t0, 2), "s")
+x_qwen = torch.randn([1, 5120])
+h_qwen = l_qwen.forward(x_qwen)
+print("Full 5120 forward output shape:", h_qwen.shape())
+assert h_qwen.shape() == [1, 5120], "Full spec shape mismatch"
+l_qwen.unload()
+print("Unloaded layer from RAM. Is loaded:", l_qwen.is_loaded())
+assert not l_qwen.is_loaded()
+print("Single-layer full-spec Qwen 5120 check: PASS")
+
+# 5. Test Sequential Streaming Pipeline (4 blocks streaming)
+print("--- 5. Testing Sequential Streaming Pipeline (4 blocks) ---")
+pipe_cfg = {
+    "dim": 384,
+    "num_blocks": 4,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "vocab_size": 1000,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+}
+pipe = model_stream_v2.QwenStreamPipeline(pipe_cfg)
+print("Pipeline layers:", pipe.num_layers())
+
+visited = []
+def on_step(layer_idx, total):
+    visited.append(layer_idx)
+
+out = pipe.stream_step(torch.tensor([10, 20, 30]), on_step)
+print("Pipeline logits shape:", out.shape())
+print("Layers visited sequentially:", visited)
+assert visited == [0, 1, 2, 3], "Pipeline should visit all 4 layers sequentially"
+assert out.shape() == [3, 1000], "Logits shape mismatch"
+print("Sequential Pipeline check: PASS")
+
+print("=== STAGE 1f ALL TESTS PASSED ===")

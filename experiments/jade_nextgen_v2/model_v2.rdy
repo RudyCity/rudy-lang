@@ -55,17 +55,17 @@ ORNITH_REF = {
     "full_every": 4,
 }
 
-# Qwen-aligned laptop tier: same RATIOS as QWEN_REF at a GC-safe scale.
-# dim 320, 8 blocks (6 KDA + 2 MLA = 1:3), 12Q/2KV (6:1), latent dim/4,
-# rope theta 10M, eps 1e-6.
-# NOTE: KDA alloc GC rooting bug on dim >= 384 resolved in runtime v7.186.0;
-# QWEN_TINY maintains dim 320 for fast laptop iteration. Ratios stay Qwen-exact.
+# Qwen-aligned laptop tier: exact power-of-two dimensions and 6:1 Q:KV GQA ratio.
+# dim 384 = 6 heads * 64 head_dim (matches Qwen 0.5B head_dim 64, zero remainder).
+# 8 blocks (6 KDA linear + 2 QwenHead full = 1:3 ratio), latent_dim 96 (dim/4),
+# rope theta 10M, norm_eps 1e-6, FFN mult 3.4x.
 QWEN_TINY = {
-    "dim": 320,
+    "dim": 384,
     "num_blocks": 8,
-    "num_heads_q": 12,
-    "num_heads_kv": 2,
-    "latent_dim": 80,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim": 64,
+    "latent_dim": 96,
     "num_experts": 8,
     "top_k": 2,
     "rope_base": 10000000.0,
@@ -75,6 +75,64 @@ QWEN_TINY = {
     "ttt_lr": 0.02,
     "vocab_size": 248320,
     "ffn_mult": 3.4,
+    "full_every": 4,
+}
+
+# Qwen-aligned 128-head_dim tier: dim 768 = 6 heads * 128 head_dim (standard Qwen head_dim).
+QWEN_SMALL = {
+    "dim": 768,
+    "num_blocks": 8,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim": 128,
+    "latent_dim": 192,
+    "num_experts": 8,
+    "top_k": 2,
+    "rope_base": 10000000.0,
+    "rope_theta": 10000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 2048,
+    "ttt_lr": 0.02,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+}
+
+# Official Qwen 2.5 0.5B reference tier
+QWEN_0_5B = {
+    "dim": 896,
+    "num_blocks": 24,
+    "num_heads_q": 14,
+    "num_heads_kv": 2,
+    "head_dim": 64,
+    "latent_dim": 224,
+    "num_experts": 0,
+    "top_k": 0,
+    "rope_base": 1000000.0,
+    "rope_theta": 1000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 32768,
+    "vocab_size": 248320,
+    "ffn_mult": 5.428,
+    "full_every": 4,
+}
+
+# Official Qwen 2.5 1.5B reference tier
+QWEN_1_5B = {
+    "dim": 1536,
+    "num_blocks": 28,
+    "num_heads_q": 12,
+    "num_heads_kv": 2,
+    "head_dim": 128,
+    "latent_dim": 384,
+    "num_experts": 0,
+    "top_k": 0,
+    "rope_base": 1000000.0,
+    "rope_theta": 1000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 32768,
+    "vocab_size": 248320,
+    "ffn_mult": 5.833,
     "full_every": 4,
 }
 
@@ -107,7 +165,7 @@ class V2Block:
             # MoE is bypassed here (Qwen dense FFN replaced by SwiGLU).
             nq = cfg["num_heads_q"]
             nkv = cfg["num_heads_kv"]
-            hdim = dim // nq
+            hdim = cfg.get("head_dim", cfg.get("head_dim_full", dim // nq))
             fmult = cfg.get("ffn_mult", 3.4)
             mseq = cfg.get("max_seq_len", 2048)
             self.token_mixer = None
@@ -115,7 +173,7 @@ class V2Block:
                                                 theta, mseq, fmult)
             self.norm2 = None
             self.channel_mixer = None
-        self.ttt = nn.TTTLinear(dim, cfg["ttt_lr"])
+        self.ttt = nn.TTTLinear(dim, cfg.get("ttt_lr", 0.02))
         self.rope_theta = theta
 
     def forward(self, x, think_steps=1):

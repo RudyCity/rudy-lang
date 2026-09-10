@@ -6,9 +6,9 @@ import qwen_head
 import torch
 
 print("=== STAGE 1d: QWEN HEAD SMOKE ===")
-dim = 64
-qh = qwen_head.QwenHead(dim, 4, 2, 16)
-print("Q heads: 4 | KV heads: 2 | head_dim: 16 | group: 2:1")
+dim = 384
+qh = qwen_head.QwenHead(dim, 6, 1, 64)
+print("Q heads: 6 | KV heads: 1 | head_dim: 64 | GQA group: 6:1")
 
 x = torch.randn([3, dim])
 y = qh.forward(x)

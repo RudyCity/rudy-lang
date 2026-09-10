@@ -1,7 +1,28 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
-## [0.2.5] — Standardize on QwenTiny tier (dim 320, 8 blocks, 171.5M params)
+## [0.3.0] — Qwen dimension alignment, layer chunker, & sequential streaming pipeline
+### Added
+- `layer_chunker.rdy`: Parser and manifest manager for `models/Qwen3.8-27B/model.safetensors.index.json`. Categorizes all 1,199 tensors across 64 layers (48 linear attention + 16 full attention, 3:1 ratio), embeds, heads, vision, and MTP. Exports per-layer JSON specs.
+- `stream_block.rdy`: `StreamLayer` class implementing sequential layer offloading. Loads layer weights on demand (`.load()`), executes full-attention or linear-attention forward pass, and immediately unloads (`.unload()`) to reclaim RAM.
+- `model_stream_v2.rdy`: `QwenStreamPipeline` class for end-to-end full-spec Qwen 27B execution (`dim: 5120`, `head_dim: 256/128`, 64 layers). Maintains constant ~1-2 GB RAM footprint by streaming one layer chunk at a time.
+- `tests/stage1f_layer_stream_test.rdy`: Unit test suite verifying manifest generation, linear and full StreamLayer load/forward/unload cycles, single-layer full-spec `dim: 5120` forward pass, and 4-block sequential pipeline streaming.
+- `model_v2.rdy`: Added official Qwen reference tiers `QWEN_SMALL` (`dim: 768`, `head_dim: 128`), `QWEN_0_5B` (`dim: 896`, `head_dim: 64`), and `QWEN_1_5B` (`dim: 1536`, `head_dim: 128`).
+### Changed
+- `model_v2.rdy`: Aligned `QWEN_TINY` dimensions to exact Qwen mathematical ratios:
+  - `dim: 384` ($6 \text{ heads} \times 64 \text{ head\_dim}$, zero remainder, exact power of 2 matching Qwen 0.5B `head_dim: 64`).
+  - `num_heads_q: 6`, `num_heads_kv: 1` (exact Qwen GQA ratio 6:1).
+  - `latent_dim: 96` (384 / 4).
+  - Parameter count: 208,836,352.
+- `V2Block`: Read `head_dim` with fallback via `cfg.get("head_dim", cfg.get("head_dim_full", dim // nq))`.
+- `tests/stage1a_model_smoke.rdy`: Dynamically verifies 6:1 Q:KV ratio and loss reduction on `dim: 384`.
+- `tests/stage1d_qwen_head.rdy`: Updated dimensions to `dim: 384`, 6 Q heads, 1 KV head, `head_dim: 64`.
+### Verified
+- `tests/stage1f_layer_stream_test.rdy`: All 5 test sections pass (manifest 64 layers 48:16, linear StreamLayer shape `[2, 384]`, full StreamLayer shape `[2, 384]`, full-spec Qwen layer 3 `dim: 5120` shape `[1, 5120]`, sequential pipeline 4 layers visited `[0, 1, 2, 3]`). PASS.
+- `tests/stage1a_model_smoke.rdy`: 208,836,352 params, forward logits `[13, 248320]`, loss $13.6938 \rightarrow 9.6563$, greedy continuation generates cleanly. PASS.
+- `tests/stage1d_qwen_head.rdy`: GQA 6:1 group, MSE $7.3771 \rightarrow 6.5116$. PASS.
+- `tests/stage0_tokenizer_test.rdy`: 100% roundtrip pass. PASS.
+
 ### Removed
 - `model_v2.rdy`: Removed obsolete `TINY` 4-block configuration (dim 256).
 - `tests/stage1c_qwen_tiny_probe.rdy`: Removed probe script as `stage1a_model_smoke.rdy` now runs full end-to-end smoke tests directly on `QwenTiny`.

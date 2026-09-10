@@ -1,12 +1,14 @@
 # JADE NextGen v2 — new architecture experiment (Adinda + Qwen powered)
 # Stage 0: Qwen3.8-27B tokenizer 248,320 (live Bonsai GGUF) — DONE
 #   qwen_tokenizer.rdy (unified Qwen3.8-27B 248,320 vocab bridge)
-# Stage 1a: QwenTiny model (dim 320, 8 blocks, RoPE, MoE-8x, per-block TTT) — DONE
-#   model_v2.rdy | tests/stage1a_model_smoke.rdy (171.5M params, loss decreases)
+# Stage 1a: QwenTiny model (dim 384, head_dim 64, 6:1 GQA, 8 blocks, RoPE, MoE-8x, TTT) — DONE
+#   model_v2.rdy | tests/stage1a_model_smoke.rdy (208.8M params, loss decreases)
 # Stage 1d: QwenHead modular GQA + QK-Norm + SwiGLU — DONE
 #   qwen_head.rdy | tests/stage1d_qwen_head.rdy
 # Stage 1e: Full QwenHead integration into QwenTiny (1:3 full:linear) — DONE
-#   model_v2.rdy | tests/stage1a_model_smoke.rdy (171.5M params, loss decreases)
+#   model_v2.rdy | tests/stage1a_model_smoke.rdy (208.8M params, loss decreases)
+# Stage 1f: Layer chunking & sequential streaming pipeline for full-spec Qwen 27B — DONE
+#   layer_chunker.rdy | stream_block.rdy | model_stream_v2.rdy | tests/stage1f_layer_stream_test.rdy
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO
@@ -15,5 +17,6 @@
 # Vocab: vendor/qwen38_* (frozen copies of models\Qwen3.8-27B\)
 # Runtime: models\Bonsai-27B-Q1_0.gguf (same 248,320 vocab)
 #
-# QwenTiny: dim 320, 8 blocks [6 KDA+RoPE+MoE | 2 QwenHead-GQA-QKNorm-SwiGLU] +
+# QwenTiny: dim 384, 8 blocks [6 KDA+RoPE+MoE | 2 QwenHead-GQA-QKNorm-SwiGLU] +
 # per-block TTT, Qwen vocab 248320, no pos_emb.
+# QwenStreamPipeline: full 5120-dim, 64-layer sequential offloading in ~1-2 GB constant RAM.

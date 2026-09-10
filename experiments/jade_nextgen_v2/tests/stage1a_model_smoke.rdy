@@ -21,8 +21,10 @@ print("rope_theta:", m.blocks[0].rope_theta, "| norm_eps: 1e-6")
 lay = m.layout()
 nmla = len([x for x in lay if x == "mla"])
 nkda = len([x for x in lay if x == "kda"])
-print("full:linear =", str(nmla) + ":" + str(nkda), "| Q:KV = 12:2")
-print("ratios match Qwen:", nmla * 3 == nkda)
+nq = m.cfg.get("num_heads_q", 6)
+nkv = m.cfg.get("num_heads_kv", 1)
+print("full:linear =", str(nmla) + ":" + str(nkda), "| Q:KV =", str(nq) + ":" + str(nkv))
+print("ratios match Qwen:", nmla * 3 == nkda and nq == nkv * 6)
 
 text = "Hello world, this is a tiny NextGen v2 test."
 ids = tok.encode(text)
