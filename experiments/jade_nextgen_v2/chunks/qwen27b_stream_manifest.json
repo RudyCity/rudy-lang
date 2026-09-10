@@ -1,0 +1,639 @@
+{
+  "format": "bitlora",
+  "config": {
+    "architecture": "Qwen3.8-27B-Hybrid",
+    "num_heads_q": 24,
+    "head_dim_full": 256,
+    "num_heads_kv": 4,
+    "format": "bitlora",
+    "vocab_size": 248320,
+    "dim": 5120,
+    "num_blocks": 64,
+    "head_dim_linear": 128,
+    "ffn_mult": 3.4,
+    "full_every": 4
+  },
+  "created_at": 1789030244,
+  "global_tensors": {},
+  "magic": "QWENTRUNK_V1",
+  "total_bytes": 14543,
+  "alignment": 4096,
+  "layers": {
+    "3": {
+      "start_offset": 12288,
+      "padding_before": 1392,
+      "tensors": {
+        "mlp.up_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "mlp.gate_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.q_norm.weight": {
+          "total_bytes": 512,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            256
+          ],
+          "rank": 16
+        },
+        "self_attn.v_proj.weight": {
+          "total_bytes": 1507328,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            1024,
+            5120
+          ],
+          "rank": 16
+        },
+        "post_attention_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.k_proj.weight": {
+          "total_bytes": 1507328,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            1024,
+            5120
+          ],
+          "rank": 16
+        },
+        "mlp.down_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.0075792382823854,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            17408
+          ],
+          "rank": 16
+        },
+        "input_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.o_proj.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.012757759076996,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            6144
+          ],
+          "rank": 16
+        },
+        "self_attn.q_proj.weight": {
+          "total_bytes": 16285696,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            12288,
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.k_norm.weight": {
+          "total_bytes": 512,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            256
+          ],
+          "rank": 16
+        }
+      },
+      "compressed_bytes": 96556032,
+      "compression_factor": 7.71,
+      "layer_idx": 3,
+      "orig_bytes": 744511633,
+      "total_bytes": 2255
+    },
+    "1": {
+      "start_offset": 4096,
+      "padding_before": 242,
+      "tensors": {
+        "mlp.gate_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_z.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            6144,
+            5120
+          ],
+          "rank": 16
+        },
+        "post_attention_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_a.weight": {
+          "total_bytes": 226816,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            48,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.norm.weight": {
+          "total_bytes": 256,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            128
+          ],
+          "rank": 16
+        },
+        "mlp.down_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.0075792382823854,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            17408
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_b.weight": {
+          "total_bytes": 226816,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            48,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.A_log": {
+          "total_bytes": 96,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            48
+          ],
+          "rank": 16
+        },
+        "mlp.up_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.out_proj.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.012757759076996,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            6144
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_qkv.weight": {
+          "total_bytes": 13598720,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            10240,
+            5120
+          ],
+          "rank": 16
+        },
+        "input_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.conv1d.weight": {
+          "total_bytes": 81920,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            10240,
+            1,
+            4
+          ],
+          "rank": 16
+        },
+        "linear_attn.dt_bias": {
+          "total_bytes": 96,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            48
+          ],
+          "rank": 16
+        }
+      },
+      "compressed_bytes": 99614144,
+      "compression_factor": 7.7,
+      "layer_idx": 1,
+      "orig_bytes": 766547833,
+      "total_bytes": 2704
+    },
+    "2": {
+      "start_offset": 8192,
+      "padding_before": 1392,
+      "tensors": {
+        "mlp.gate_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_z.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            6144,
+            5120
+          ],
+          "rank": 16
+        },
+        "post_attention_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_a.weight": {
+          "total_bytes": 226816,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            48,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.norm.weight": {
+          "total_bytes": 256,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            128
+          ],
+          "rank": 16
+        },
+        "mlp.down_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.0075792382823854,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            17408
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_b.weight": {
+          "total_bytes": 226816,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            48,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.A_log": {
+          "total_bytes": 96,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            48
+          ],
+          "rank": 16
+        },
+        "mlp.up_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.out_proj.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.012757759076996,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            6144
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_qkv.weight": {
+          "total_bytes": 13598720,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            10240,
+            5120
+          ],
+          "rank": 16
+        },
+        "input_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.conv1d.weight": {
+          "total_bytes": 81920,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            10240,
+            1,
+            4
+          ],
+          "rank": 16
+        },
+        "linear_attn.dt_bias": {
+          "total_bytes": 96,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            48
+          ],
+          "rank": 16
+        }
+      },
+      "compressed_bytes": 99614144,
+      "compression_factor": 7.7,
+      "layer_idx": 2,
+      "orig_bytes": 766547833,
+      "total_bytes": 2704
+    },
+    "0": {
+      "start_offset": 0,
+      "padding_before": 0,
+      "tensors": {
+        "mlp.gate_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.q_norm.weight": {
+          "total_bytes": 512,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            256
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_z.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            6144,
+            5120
+          ],
+          "rank": 16
+        },
+        "post_attention_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_a.weight": {
+          "total_bytes": 226816,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            48,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.norm.weight": {
+          "total_bytes": 256,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            128
+          ],
+          "rank": 16
+        },
+        "self_attn.k_proj.weight": {
+          "total_bytes": 1507328,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            1024,
+            5120
+          ],
+          "rank": 16
+        },
+        "mlp.down_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.0075792382823854,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            17408
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_b.weight": {
+          "total_bytes": 226816,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            48,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.A_log": {
+          "total_bytes": 96,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            48
+          ],
+          "rank": 16
+        },
+        "mlp.up_proj.weight": {
+          "total_bytes": 23003136,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            17408,
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.k_norm.weight": {
+          "total_bytes": 512,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            256
+          ],
+          "rank": 16
+        },
+        "self_attn.v_proj.weight": {
+          "total_bytes": 1507328,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            1024,
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.out_proj.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.012757759076996,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            6144
+          ],
+          "rank": 16
+        },
+        "linear_attn.in_proj_qkv.weight": {
+          "total_bytes": 13598720,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            10240,
+            5120
+          ],
+          "rank": 16
+        },
+        "self_attn.q_proj.weight": {
+          "total_bytes": 16285696,
+          "gamma": 0.013975424859374,
+          "type": "bitlora_projection",
+          "shape": [
+            12288,
+            5120
+          ],
+          "rank": 16
+        },
+        "input_layernorm.weight": {
+          "total_bytes": 10240,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            5120
+          ],
+          "rank": 16
+        },
+        "linear_attn.conv1d.weight": {
+          "total_bytes": 81920,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            10240,
+            1,
+            4
+          ],
+          "rank": 16
+        },
+        "linear_attn.dt_bias": {
+          "total_bytes": 96,
+          "gamma": 1,
+          "type": "norm_fp16",
+          "shape": [
+            48
+          ],
+          "rank": 16
+        },
+        "self_attn.o_proj.weight": {
+          "total_bytes": 8224768,
+          "gamma": 0.012757759076996,
+          "type": "bitlora_projection",
+          "shape": [
+            5120,
+            6144
+          ],
+          "rank": 16
+        }
+      },
+      "compressed_bytes": 127140288,
+      "compression_factor": 11.88,
+      "layer_idx": 0,
+      "orig_bytes": 1511058968,
+      "total_bytes": 3854
+    }
+  }
+}

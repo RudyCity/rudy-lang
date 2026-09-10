@@ -30,6 +30,7 @@ class StreamLayer:
         self._is_loaded = False
         self.has_real_weights = False
         self.is_bitlora = False
+        self.is_trunk = False
 
     def chunk_file(self):
         if self.chunk_path is not None and os.path.exists(self.chunk_path):
@@ -45,6 +46,13 @@ class StreamLayer:
             return cpath
         return None
 
+    def trunk_file(self):
+        tpath = "experiments/jade_nextgen_v2/chunks/qwen27b_stream.rtrunk"
+        mpath = "experiments/jade_nextgen_v2/chunks/qwen27b_stream_manifest.json"
+        if os.path.exists(tpath) and os.path.exists(mpath):
+            return [tpath, mpath]
+        return None
+
     def is_loaded(self):
         return self._is_loaded
 
@@ -53,8 +61,10 @@ class StreamLayer:
             return
         cf = self.chunk_file()
         bcf = self.bitlora_chunk_file()
-        self.has_real_weights = (cf is not None or bcf is not None)
-        self.is_bitlora = (bcf is not None)
+        tf = self.trunk_file()
+        self.has_real_weights = (cf is not None or bcf is not None or tf is not None)
+        self.is_bitlora = (bcf is not None or tf is not None)
+        self.is_trunk = (tf is not None)
         if self.layer_type == "full_attention":
             # Instantiate full-attention block (QwenHead GQA + QK-Norm + SwiGLU)
             self._block = qwen_head.QwenHead(

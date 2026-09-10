@@ -1,0 +1,355 @@
+# =============================================================================
+# JADE NextGen v2 — 4KB Sector-Aligned Trunk Packer & Streaming Engine (.rtrunk)
+# Adapts RINA RinaTrunkPacker architecture (a sibling project folder\rina\export\trunk_packer.rdy)
+# for Qwen 27B hybrid streaming: packs all layer chunks into a single unified
+# binary file with exact 4KB sector offsets for zero-copy sequential DMA streaming.
+# =============================================================================
+import json
+import os
+import sys
+import time
+
+ALIGNMENT = 4096
+MAGIC = "QWENTRUNK_V1"
+
+
+def calculate_padding(offset, alignment=4096):
+    """Calculates byte padding needed to align offset to sector boundary."""
+    rem = int(offset) % int(alignment)
+    if rem == 0:
+        return 0
+    return int(alignment) - rem
+
+
+class QwenTrunkPacker:
+    """Packs multiple Qwen 27B layer chunks into a unified, 4KB sector-aligned
+    binary container (.rtrunk) and companion manifest (_manifest.json).
+    """
+    def __init__(self, alignment=4096):
+        self.alignment = alignment
+
+    def pack_bitlora_chunks(self, chunk_dir, output_path, manifest_path=None,
+                           layer_indices=None, config=None):
+        """Packs BitLoRA layer chunks (.bitlora.json) into a unified .rtrunk container."""
+        if manifest_path is None:
+            manifest_path = output_path.replace(".rtrunk", "_manifest.json")
+
+        if layer_indices is None:
+            # Auto-discover layers
+            layer_indices = []
+            for i in range(64):
+                p = os.path.join(chunk_dir, "layer_" + str(i).zfill(2) + ".bitlora.json")
+                if os.path.exists(p):
+                    layer_indices.append(i)
+
+        if len(layer_indices) == 0:
+            print("Error: No BitLoRA chunk files found in:", chunk_dir)
+            return None
+
+        if config is None:
+            config = {
+                "architecture": "Qwen3.8-27B-Hybrid",
+                "dim": 5120,
+                "vocab_size": 248320,
+                "num_blocks": 64,
+                "num_heads_q": 24,
+                "num_heads_kv": 4,
+                "head_dim_full": 256,
+                "head_dim_linear": 128,
+                "ffn_mult": 3.4,
+                "full_every": 4,
+                "format": "bitlora"
+            }
+
+        out_dir = os.path.dirname(output_path)
+        if out_dir and not os.path.exists(out_dir):
+            os.makedirs(out_dir)
+
+        print("=== PACKING QWEN 27B BITLORA TRUNK ===")
+        print("Output trunk   :", output_path)
+        print("Manifest path  :", manifest_path)
+        print("Layers to pack :", layer_indices)
+        t0 = time.time()
+
+        f_bin = open(output_path, "wb")
+        current_offset = 0
+
+        manifest = {
+            "magic": MAGIC,
+            "alignment": self.alignment,
+            "format": "bitlora",
+            "created_at": time.time(),
+            "config": config,
+            "layers": {},
+            "global_tensors": {},
+            "total_bytes": 0
+        }
+
+        # Pack each layer
+        for l_idx in layer_indices:
+            src_json = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora.json")
+            if not os.path.exists(src_json):
+                print("Warning: Missing chunk for layer", l_idx, ", skipping")
+                continue
+
+            f_src = open(src_json, "r")
+            layer_data = json.loads(f_src.read())
+            f_src.close()
+
+            # Align layer start to 4KB sector boundary
+            pad = calculate_padding(current_offset, self.alignment)
+            if pad > 0:
+                f_bin.write(chr(0) * pad)
+                current_offset += pad
+
+            layer_start_offset = current_offset
+            assert layer_start_offset % self.alignment == 0, "Sector alignment violation!"
+
+            # Serialize layer payload
+            payload_str = json.dumps(layer_data)
+            payload_bytes = len(payload_str)
+            f_bin.write(payload_str)
+            current_offset += payload_bytes
+
+            # Map per-tensor offsets within this layer
+            tensor_map = {}
+            tensors_in = layer_data.get("tensors", {})
+            for tname in tensors_in.keys():
+                tinfo = tensors_in[tname]
+                tensor_map[tname] = {
+                    "type": tinfo.get("type", "bitlora_projection"),
+                    "shape": tinfo.get("shape", []),
+                    "rank": tinfo.get("rank", 16),
+                    "gamma": tinfo.get("gamma", 1.0),
+                    "total_bytes": tinfo.get("total_bytes", 0)
+                }
+
+            manifest["layers"][str(l_idx)] = {
+                "layer_idx": l_idx,
+                "start_offset": layer_start_offset,
+                "total_bytes": payload_bytes,
+                "padding_before": pad,
+                "compressed_bytes": layer_data.get("compressed_bytes", payload_bytes),
+                "orig_bytes": layer_data.get("orig_bytes", payload_bytes),
+                "compression_factor": layer_data.get("compression_factor", 1.0),
+                "tensors": tensor_map
+            }
+
+            print("  Packed Layer", str(l_idx).zfill(2), "at offset",
+                  str(layer_start_offset).rjust(10), "(size:",
+                  str(round(payload_bytes / 1024, 2)).rjust(8), "KB | pad:",
+                  str(pad).rjust(4), "bytes)")
+
+        manifest["total_bytes"] = current_offset
+        f_bin.close()
+
+        # Write manifest JSON
+        f_man = open(manifest_path, "w")
+        f_man.write(json.dumps(manifest, indent=2))
+        f_man.close()
+
+        elapsed = time.time() - t0
+        total_mb = current_offset / 1024 / 1024
+        print("Trunk packaging complete in", round(elapsed, 3), "s")
+        print("Total trunk size:", round(total_mb, 2), "MB")
+        return {
+            "bin_path": output_path,
+            "manifest_path": manifest_path,
+            "total_bytes": current_offset,
+            "num_layers": len(manifest["layers"]),
+            "elapsed_s": elapsed
+        }
+
+    def pack_safetensors_chunks(self, chunk_dir, output_path, manifest_path=None,
+                               layer_indices=None, config=None, buffer_size=1048576):
+        """Packs SafeTensors layer chunks (.safetensors) into a 4KB-aligned .rtrunk."""
+        if manifest_path is None:
+            manifest_path = output_path.replace(".rtrunk", "_manifest.json")
+
+        if layer_indices is None:
+            layer_indices = []
+            for i in range(64):
+                p = os.path.join(chunk_dir, "layer_" + str(i).zfill(2) + ".safetensors")
+                if os.path.exists(p):
+                    layer_indices.append(i)
+
+        if len(layer_indices) == 0:
+            print("Error: No SafeTensors chunk files found in:", chunk_dir)
+            return None
+
+        out_dir = os.path.dirname(output_path)
+        if out_dir and not os.path.exists(out_dir):
+            os.makedirs(out_dir)
+
+        print("=== PACKING QWEN 27B SAFETENSORS TRUNK ===")
+        print("Output trunk   :", output_path)
+        print("Layers to pack :", layer_indices)
+        t0 = time.time()
+
+        f_bin = open(output_path, "wb")
+        current_offset = 0
+
+        manifest = {
+            "magic": MAGIC,
+            "alignment": self.alignment,
+            "format": "safetensors",
+            "created_at": time.time(),
+            "config": config if config else {},
+            "layers": {},
+            "total_bytes": 0
+        }
+
+        for l_idx in layer_indices:
+            src_file = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".safetensors")
+            if not os.path.exists(src_file):
+                continue
+
+            src_size = os.path.getsize(src_file)
+
+            # Align layer start to 4KB sector
+            pad = calculate_padding(current_offset, self.alignment)
+            if pad > 0:
+                f_bin.write(chr(0) * pad)
+                current_offset += pad
+
+            layer_start = current_offset
+            assert layer_start % self.alignment == 0, "Sector alignment violation!"
+
+            # Stream SafeTensors chunk file in buffer blocks
+            f_src = open(src_file, "rb")
+            bytes_copied = 0
+            while True:
+                buf = f_src.read(buffer_size)
+                if len(buf) == 0:
+                    break
+                f_bin.write(buf)
+                bytes_copied += len(buf)
+            f_src.close()
+
+            current_offset += bytes_copied
+
+            manifest["layers"][str(l_idx)] = {
+                "layer_idx": l_idx,
+                "start_offset": layer_start,
+                "total_bytes": bytes_copied,
+                "padding_before": pad
+            }
+            print("  Packed SafeTensors Layer", str(l_idx).zfill(2), "at offset",
+                  str(layer_start).rjust(12), "(", round(bytes_copied / 1024 / 1024, 2), "MB)")
+
+        manifest["total_bytes"] = current_offset
+        f_bin.close()
+
+        f_man = open(manifest_path, "w")
+        f_man.write(json.dumps(manifest, indent=2))
+        f_man.close()
+
+        elapsed = time.time() - t0
+        print("Packed SafeTensors trunk in", round(elapsed, 2), "s")
+        return {
+            "bin_path": output_path,
+            "manifest_path": manifest_path,
+            "total_bytes": current_offset,
+            "num_layers": len(manifest["layers"]),
+            "elapsed_s": elapsed
+        }
+
+
+class QwenTrunkReader:
+    """High-speed 4KB sector-aligned streaming reader for Qwen .rtrunk containers.
+    Enables zero-copy or direct O(1) byte-offset seek per layer without loading
+    adjacent layers into RAM.
+    """
+    def __init__(self, manifest_path, bin_path=None):
+        if not os.path.exists(manifest_path):
+            raise Exception("Manifest file not found: " + str(manifest_path))
+
+        f = open(manifest_path, "r")
+        self.manifest = json.loads(f.read())
+        f.close()
+
+        # Validate magic & alignment
+        assert self.manifest.get("magic") == MAGIC, "Invalid trunk magic: " + str(self.manifest.get("magic"))
+        self.alignment = int(self.manifest.get("alignment", 4096))
+        assert self.alignment == ALIGNMENT, "Trunk alignment mismatch"
+
+        if bin_path is None:
+            bin_path = manifest_path.replace("_manifest.json", ".rtrunk")
+            if not os.path.exists(bin_path):
+                bin_path = manifest_path.replace(".json", ".rtrunk")
+
+        self.bin_path = bin_path
+        self.config = self.manifest.get("config", {})
+        self.layers = self.manifest.get("layers", {})
+        self.format = self.manifest.get("format", "bitlora")
+
+        # Telemetry metrics
+        self.disk_reads = 0
+        self.bytes_streamed = 0
+        self.f_bin = None
+
+        # Verify 4KB sector alignment for all registered layers
+        for s_idx in self.layers.keys():
+            info = self.layers[s_idx]
+            off = int(info["start_offset"])
+            assert off % self.alignment == 0, "Layer " + s_idx + " offset " + str(off) + " is not 4KB aligned!"
+
+    def open(self):
+        if self.f_bin is None and os.path.exists(self.bin_path):
+            self.f_bin = open(self.bin_path, "rb")
+
+    def close(self):
+        if self.f_bin is not None:
+            self.f_bin.close()
+            self.f_bin = None
+
+    def num_layers(self):
+        return len(self.layers)
+
+    def get_layer_info(self, layer_idx):
+        return self.layers.get(str(layer_idx), None)
+
+    def is_layer_aligned(self, layer_idx):
+        info = self.get_layer_info(layer_idx)
+        if info is None:
+            return False
+        return (int(info["start_offset"]) % self.alignment == 0)
+
+    def read_layer_bytes(self, layer_idx):
+        """Direct O(1) seek and read layer data from .rtrunk."""
+        info = self.get_layer_info(layer_idx)
+        if info is None:
+            return None
+
+        self.open()
+        if self.f_bin is None:
+            return None
+
+        off = int(info["start_offset"])
+        length = int(info["total_bytes"])
+
+        # Direct sector-aligned seek
+        self.f_bin.seek(off)
+        raw = self.f_bin.read(length)
+
+        self.disk_reads += 1
+        self.bytes_streamed += len(raw)
+        return raw
+
+    def read_layer_parsed(self, layer_idx):
+        """Reads layer and parses payload (JSON for BitLoRA or raw for SafeTensors)."""
+        raw = self.read_layer_bytes(layer_idx)
+        if raw is None:
+            return None
+        if self.format == "bitlora":
+            return json.loads(raw)
+        return raw
+
+    def get_stats(self):
+        return {
+            "disk_reads": self.disk_reads,
+            "bytes_streamed": self.bytes_streamed,
+            "bytes_streamed_mb": round(self.bytes_streamed / 1024 / 1024, 2),
+            "num_layers": len(self.layers),
+            "alignment": self.alignment
+        }

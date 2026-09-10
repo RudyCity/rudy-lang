@@ -1,6 +1,18 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.3.4] — 4KB Sector-Aligned Unified Trunk Container (.rtrunk) & Streaming Reader
+### Added
+- `trunk_packer.rdy`: Unified 4KB sector-aligned trunk container packer and streaming engine adapted from RINA architecture (`a sibling project folder\rina\export\trunk_packer.rdy`).
+  - `QwenTrunkPacker`: Packs BitLoRA (`.bitlora.json`) and SafeTensors (`.safetensors`) layer chunks into a single unified binary file (`qwen27b_stream.rtrunk`) with a companion JSON manifest (`qwen27b_stream_manifest.json`). Enforces `offset % 4096 == 0` for all layer start positions with sector zero-padding.
+  - `QwenTrunkReader`: High-speed zero-copy streaming reader with direct $O(1)$ byte-offset seek to any layer without loading or parsing preceding layers. Includes reader telemetry (`disk_reads`, `bytes_streamed`).
+- `stream_block.rdy`: Added `trunk_file()` detection and `is_trunk` status to `StreamLayer` for transparent integration with `.rtrunk`.
+- `tests/stage1j_trunk_stream_test.rdy`: Unit test suite verifying 4KB sector alignment mathematics, multi-layer BitLoRA packing (layers 00, 01, 02, 03), manifest integrity, direct $O(1)$ seek to Layer 3, sequential 4-block streaming simulation, and `StreamLayer` forward pass at `dim: 5120`.
+- `try_generate.rdy`: Added live reporting for unified `.rtrunk` status (`ONLINE (4KB Sector-Aligned DMA Stream)`).
+### Verified
+- `tests/stage1j_trunk_stream_test.rdy`: All 6 test sections passed (100% 4KB alignment for all layers, direct $O(1)$ seek in 0.0 ms, 4-block sequential streaming, `dim: 5120` forward shape `[1, 5120]`). PASS.
+- `try_generate.rdy`: Generated 8 tokens in 6s (0.75 s/token) with `BitLoRA Chunks Active: 4 / 4 layers` and `Unified .rtrunk Status: ONLINE`. PASS.
+
 ## [0.3.0] — Qwen dimension alignment, layer chunker, & sequential streaming pipeline
 ### Added
 - `layer_chunker.rdy`: Parser and manifest manager for `models/Qwen3.8-27B/model.safetensors.index.json`. Categorizes all 1,199 tensors across 64 layers (48 linear attention + 16 full attention, 3:1 ratio), embeds, heads, vision, and MTP. Exports per-layer JSON specs.

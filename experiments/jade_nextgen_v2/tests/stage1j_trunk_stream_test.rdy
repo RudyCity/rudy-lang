@@ -1,0 +1,121 @@
+# Stage 1j — 4KB Sector-Aligned Unified Trunk Container (.rtrunk) & Streaming Unit Test
+# Run log: logs/stage1j_trunk_stream_test.log
+import json
+import os
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import trunk_packer as tp
+import stream_block
+import torch
+
+print("=== STAGE 1j: 4KB SECTOR-ALIGNED TRUNK PACKER & STREAMING TEST ===")
+t_start = time.time()
+
+# 1. Test 4KB Alignment Calculation & Boundary Conditions
+print("--- 1. Testing 4KB Sector Alignment Padding ---")
+assert tp.calculate_padding(0) == 0, "0 should need 0 pad"
+assert tp.calculate_padding(4096) == 0, "4096 should need 0 pad"
+assert tp.calculate_padding(8192) == 0, "8192 should need 0 pad"
+assert tp.calculate_padding(1) == 4095, "1 should need 4095 pad"
+assert tp.calculate_padding(100) == 3996, "100 should need 3996 pad"
+assert tp.calculate_padding(4095) == 1, "4095 should need 1 pad"
+assert tp.calculate_padding(4097) == 4095, "4097 should need 4095 pad"
+
+for test_off in [0, 512, 1024, 4000, 4096, 7777, 8192, 100000]:
+    pad = tp.calculate_padding(test_off)
+    aligned = test_off + pad
+    assert aligned % 4096 == 0, "Offset + pad must be 4KB sector aligned"
+print("4KB Sector Alignment math: PASS")
+
+# 2. Test QwenTrunkPacker: Pack BitLoRA chunks into unified .rtrunk
+print("--- 2. Packing BitLoRA Chunks into Unified .rtrunk ---")
+chunk_dir = "experiments/jade_nextgen_v2/chunks"
+trunk_bin = "experiments/jade_nextgen_v2/chunks/qwen27b_stream.rtrunk"
+manifest_path = "experiments/jade_nextgen_v2/chunks/qwen27b_stream_manifest.json"
+
+packer = tp.QwenTrunkPacker(alignment=4096)
+pack_result = packer.pack_bitlora_chunks(
+    chunk_dir=chunk_dir,
+    output_path=trunk_bin,
+    manifest_path=manifest_path,
+    layer_indices=[0, 1, 2, 3]
+)
+
+assert pack_result is not None, "Trunk packaging failed"
+assert os.path.exists(trunk_bin), "Unified trunk binary not found: " + trunk_bin
+assert os.path.exists(manifest_path), "Manifest file not found: " + manifest_path
+print("Pack result:", pack_result)
+print("Trunk packaging check: PASS")
+
+# 3. Test QwenTrunkReader & Manifest Verification
+print("--- 3. Verifying Manifest & 4KB Sector Offsets ---")
+reader = tp.QwenTrunkReader(manifest_path=manifest_path, bin_path=trunk_bin)
+print("Trunk format       :", reader.format)
+print("Layers in trunk    :", reader.num_layers())
+assert reader.num_layers() == 4, "Expected 4 layers in trunk"
+
+# Check every layer's start offset
+for l_idx in [0, 1, 2, 3]:
+    linfo = reader.get_layer_info(l_idx)
+    assert linfo is not None, "Missing info for layer " + str(l_idx)
+    off = int(linfo["start_offset"])
+    sz = int(linfo["total_bytes"])
+    pad_b = int(linfo.get("padding_before", 0))
+    print("  Layer", l_idx, "-> start_offset:", str(off).rjust(8),
+          "| size:", str(round(sz / 1024, 2)).rjust(8), "KB | aligned:", (off % 4096 == 0))
+    assert off % 4096 == 0, "Layer " + str(l_idx) + " start_offset is NOT 4KB aligned: " + str(off)
+    assert reader.is_layer_aligned(l_idx), "Reader is_layer_aligned failed for layer " + str(l_idx)
+print("4KB Sector alignment verification: PASS")
+
+# 4. Test Direct O(1) Seeking to Layer 3 (Skip Layers 0, 1, 2)
+print("--- 4. Testing Direct O(1) Seek to Layer 3 (Zero-Copy Hop) ---")
+t_seek0 = time.time()
+l3_raw = reader.read_layer_bytes(3)
+t_seek = time.time() - t_seek0
+assert l3_raw is not None, "Failed to read layer 3 bytes"
+l3_parsed = reader.read_layer_parsed(3)
+assert l3_parsed is not None, "Failed to parse layer 3 payload"
+assert l3_parsed["layer_idx"] == 3, "Layer index mismatch"
+assert "mlp.up_proj.weight" in l3_parsed["tensors"], "Missing mlp.up_proj in layer 3"
+print("Seeked and loaded Layer 3 in", round(t_seek * 1000, 3), "ms (payload length:", len(l3_raw), "bytes)")
+print("Direct O(1) seek check: PASS")
+
+# 5. Test Sequential Layer-by-Layer Streaming (4 Blocks)
+print("--- 5. Testing Sequential Layer-by-Layer Streaming Simulation ---")
+stream_visited = []
+for l_idx in range(4):
+    l_data = reader.read_layer_parsed(l_idx)
+    assert l_data["layer_idx"] == l_idx, "Stream sequence mismatch"
+    # Verify tensor catalog
+    t_count = len(l_data.get("tensors", {}))
+    stream_visited.append(l_idx)
+    print("  Streamed block", l_idx, "with", t_count, "tensors from trunk")
+
+assert stream_visited == [0, 1, 2, 3], "Streaming sequence failed"
+stats = reader.get_stats()
+print("Reader Telemetry:", stats)
+assert stats["disk_reads"] >= 4, "Expected at least 4 disk reads"
+assert stats["bytes_streamed"] > 0, "Expected non-zero streamed bytes"
+reader.close()
+print("Sequential trunk streaming simulation: PASS")
+
+# 6. Test StreamLayer Integration with Unified Trunk
+print("--- 6. Testing StreamLayer Integration with Unified Trunk ---")
+l0 = stream_block.StreamLayer(
+    layer_idx=0, layer_type="linear_attention", dim=5120,
+    num_heads_q=24, num_heads_kv=4, head_dim=128
+)
+l0.load()
+assert l0.is_loaded(), "StreamLayer failed to load"
+x = torch.randn([1, 5120])
+h = l0.forward(x)
+print("StreamLayer 0 forward shape:", h.shape())
+assert h.shape() == [1, 5120], "Forward shape mismatch"
+l0.unload()
+assert not l0.is_loaded(), "StreamLayer failed to unload"
+print("StreamLayer integration check: PASS")
+
+total_time = round(time.time() - t_start, 3)
+print("=== STAGE 1j UNIT TEST COMPLETED SUCCESSFULLY IN " + str(total_time) + "s ===")
