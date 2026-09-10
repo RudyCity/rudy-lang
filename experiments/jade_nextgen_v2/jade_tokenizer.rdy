@@ -1,0 +1,110 @@
+# =============================================================================
+# JADE NextGen v2 — Tahap 0: Tokenizer Adinda (BPE Indonesia, zero-OOV)
+# Folder: experiments/jade_nextgen_v2/
+# Sumber desain: data\src\bpe_tokenizer.rdy + indonesian_bpe_vocab.json
+# Struktur vocab:
+#   0 <pad> | 1 <bos> | 2 <eos> | 3 <unk> (tak dipakai — fallback byte)
+#   4..259   : byte mentah UTF-8 (256 slot) → zero-OOV absolut
+#   260..N   : subword Indonesia (dari indonesian_bpe_vocab.json)
+# =============================================================================
+import json
+import os
+
+class JadeBPETokenizer:
+    def __init__(self, vocab_path="data/data/indonesian_bpe_vocab.json"):
+        self.pad_token = 0
+        self.bos_token = 1
+        self.eos_token = 2
+        self.unk_token = 3
+        self.byte_offset = 4
+        self.subword_offset = 260
+        self.subwords = []
+        if os.path.exists(vocab_path):
+            f = open(vocab_path, "r")
+            try:
+                self.subwords = json.loads(f.read())
+            except:
+                self.subwords = []
+            f.close()
+        self.word_to_id = {}
+        self.id_to_word = {}
+        for idx, w in enumerate(self.subwords):
+            tid = self.subword_offset + idx
+            self.word_to_id[w] = tid
+            self.id_to_word[tid] = w
+        self.vocab_size_val = self.subword_offset + len(self.subwords)
+
+    def vocab_size(self):
+        return self.vocab_size_val
+
+    def encode(self, text, add_bos=False, add_eos=False):
+        tokens = []
+        if add_bos:
+            tokens.append(self.bos_token)
+        raw_str = str(text).strip()
+        words = raw_str.split(" ")
+        first = True
+        for w in words:
+            if len(w) == 0:
+                continue
+            if not first:
+                tokens.append(self.byte_offset + 32)
+            first = False
+            w_lower = w.lower()
+            if w_lower in self.word_to_id:
+                tokens.append(self.word_to_id[w_lower])
+            else:
+                stripped = w_lower.strip(".,!?:;()[]\"'\n\r\t")
+                if len(stripped) > 0 and stripped in self.word_to_id:
+                    tokens.append(self.word_to_id[stripped])
+                    for ch in w[len(stripped):]:
+                        code = ord(ch)
+                        tokens.append(self.byte_offset + (code if code < 256 else code % 256))
+                else:
+                    for ch in w:
+                        code = ord(ch)
+                        tokens.append(self.byte_offset + (code if code < 256 else code % 256))
+        if add_eos:
+            tokens.append(self.eos_token)
+        return tokens
+
+    def decode(self, token_list):
+        parts = []
+        for tid in token_list:
+            t = int(tid)
+            if t == self.pad_token or t == self.bos_token:
+                continue
+            if t == self.eos_token:
+                break
+            if t >= self.subword_offset:
+                w = self.id_to_word.get(t, "")
+                parts.append(w + " ")
+            elif t >= self.byte_offset and t < self.subword_offset:
+                b_code = t - self.byte_offset
+                if b_code < 32 and b_code != 10 and b_code != 9:
+                    continue
+                parts.append(chr(b_code))
+            elif t == self.unk_token:
+                parts.append("?")
+        return "".join(parts).strip()
+
+    def save(self, filepath):
+        f = open(filepath, "w")
+        f.write(json.dumps(self.subwords))
+        f.close()
+
+    def load(self, filepath):
+        f = open(filepath, "r")
+        data = json.loads(f.read())
+        f.close()
+        if type(data) == "dict" or isinstance(data, dict):
+            self.subwords = data.get("subwords", [])
+        else:
+            self.subwords = data
+        self.word_to_id = {}
+        self.id_to_word = {}
+        for idx, w in enumerate(self.subwords):
+            tid = self.subword_offset + idx
+            self.word_to_id[w] = tid
+            self.id_to_word[tid] = w
+        self.vocab_size_val = self.subword_offset + len(self.subwords)

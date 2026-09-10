@@ -1,0 +1,30 @@
+# Tahap 0b — Uji tokenizer Qwen 248K: OOV, roundtrip, kompresi
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import qwen_tokenizer as qtok
+
+print("=== TAHAP 0b: TOKENIZER QWEN 248K ===")
+tok = qtok.QwenTokenizer()
+print("vocab_size:", tok.vocab_size(), "| live:", tok.is_live())
+
+tests = [
+    "Apa itu gravitasi?",
+    "Bagaimana mekanisme attention dalam Transformers?",
+    "kecerdasan buatan",
+    "Tanya: Apa itu AI?\n<think>\nAnalisis pertanyaan.\n</think>\nJawab: AI adalah kecerdasan buatan.",
+    "Jakarta nusantara papua kalimantan",
+    "def fibonacci(n): return n if n < 2 else fibonacci(n-1) + fibonacci(n-2)",
+]
+for s in tests:
+    ids = tok.encode(s)
+    back = tok.decode(ids)
+    print("---")
+    print("IN :", s[:70])
+    print("IDS:", len(ids), "tokens | head:", ids[:8])
+    print("OUT:", back[:70])
+    print("ROUNDTRIP:", back == s)
+
+s = tests[3]
+ids = tok.encode(s)
+print("\nKompresi:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
+print("=== TAHAP 0b SELESAI ===")

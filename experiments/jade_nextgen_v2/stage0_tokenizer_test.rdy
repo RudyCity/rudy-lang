@@ -1,0 +1,42 @@
+# Tahap 0 — Uji tokenizer JADE: OOV, roundtrip, kompresi, kata sulit kemarin
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import jade_tokenizer as jtok
+
+print("=== TAHAP 0: TOKENIZER JADE ===")
+tok = jtok.JadeBPETokenizer()
+print("vocab_size:", tok.vocab_size())
+
+# 1. Kata yang kemarin jadi <unk> di WordTokenizer
+tests = [
+    "Apa itu gravitasi?",
+    "Bagaimana mekanisme attention dalam Transformers?",
+    "kecerdasan buatan",
+    "Tanya: Apa itu AI?\n<think>\nAnalisis pertanyaan.\n</think>\nJawab: AI adalah kecerdasan buatan.",
+    "Jakarta nusantara papua kalimantan",
+    "def fibonacci(n): return n if n < 2 else fibonacci(n-1) + fibonacci(n-2)",
+]
+oov = 0
+for s in tests:
+    ids = tok.encode(s)
+    back = tok.decode(ids)
+    has_unk = 3 in ids
+    if has_unk:
+        oov = oov + 1
+    print("---")
+    print("IN :", s[:80])
+    print("IDS:", len(ids), "tokens | has_unk:", has_unk)
+    print("OUT:", back[:80])
+
+print("\nOOV cases:", oov, "/", len(tests))
+
+# 2. Kompresi vs byte-level
+s = tests[3]
+ids = tok.encode(s)
+print("\nKompresi:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
+
+# 3. Save/load roundtrip
+tok.save("experiments/jade_nextgen_v2/checkpoints/vocab_snapshot.json")
+tok2 = jtok.JadeBPETokenizer("experiments/jade_nextgen_v2/checkpoints/vocab_snapshot.json")
+print("Reload vocab_size:", tok2.vocab_size(), "| match:", tok2.vocab_size() == tok.vocab_size())
+print("=== TAHAP 0 SELESAI ===")

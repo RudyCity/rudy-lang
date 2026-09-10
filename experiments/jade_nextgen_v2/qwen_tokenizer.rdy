@@ -1,0 +1,38 @@
+# =============================================================================
+# JADE NextGen v2 — Tokenizer Qwen (vocab asli 248.320 via model GGUF live)
+# Bonsai-27B-Q1_0.gguf memakai vocab Qwen3.5 = identik Qwen3.8-27B (248.320).
+# Menggunakan model.tokenize/detokenize native — tanpa load JSON 6.4MB.
+# Fallback: JadeBPETokenizer bila GGUF tidak tersedia.
+# =============================================================================
+import llama
+import os
+
+BONSAI_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
+_qwen_model = None
+
+def _model():
+    global _qwen_model
+    if _qwen_model is None:
+        _qwen_model = llama.load(BONSAI_PATH, 99)
+    return _qwen_model
+
+class QwenTokenizer:
+    def __init__(self):
+        self._ok = False
+        try:
+            _model()
+            self._ok = True
+        except:
+            self._ok = False
+
+    def vocab_size(self):
+        return 248320
+
+    def encode(self, text):
+        return _model().tokenize(text, False)
+
+    def decode(self, ids):
+        return _model().detokenize(ids)
+
+    def is_live(self):
+        return self._ok
