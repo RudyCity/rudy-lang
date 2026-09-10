@@ -1,11 +1,12 @@
 # =============================================================================
-# JADE NextGen v2 — Stage 1a: tiny model definition (NEW architecture)
-# Tier tiny: dim 256, 4 blocks [KDA+RoPE | MLA-GQA+RoPE] + [MoE-8x-top2] +
+# JADE NextGen v2 — Stage 1a/1e: tiny model definition (NEW architecture)
+# Tier tiny: dim 256, 4 blocks [KDA+RoPE+MoE | QwenHead-GQA-QKNorm-SwiGLU] +
 # per-block TTT, Qwen vocab 248320, NO pos_emb (RoPE carries position).
-# Native ops used: Embedding, RMSNorm, KDA, MLA, MoE, BitLinear, TTTLinear,
-# RoPE config, Linear head, SiLU, CrossEntropyLoss, Adam.
+# Full layers use qwen_head.QwenHead (exact Qwen3.8 full-attention anatomy);
+# linear layers use native KDA + RoPE + MoE. QwenHead is imported, not copied.
 # =============================================================================
 import torch
+import qwen_head
 
 nn = torch.nn
 optim = torch.optim
@@ -75,9 +76,8 @@ ORNITH_REF = {
 # Qwen-aligned laptop tier: same RATIOS as QWEN_REF at a GC-safe scale.
 # dim 320, 8 blocks (6 KDA + 2 MLA = 1:3), 12Q/2KV (6:1), latent dim/4,
 # rope theta 10M, eps 1e-6.
-# NOTE: dim 512 crashes native nn.KDA alloc on this runtime (SIGSEGV,
-# 384/448 also fail; 256/320/MLA-512 verified OK) — filed as runtime bug,
-# revisit after C fix. Ratios stay Qwen-exact.
+# NOTE: KDA alloc GC rooting bug on dim >= 384 resolved in runtime v7.186.0;
+# QWEN_TINY maintains dim 320 for fast laptop iteration. Ratios stay Qwen-exact.
 QWEN_TINY = {
     "dim": 320,
     "num_blocks": 8,
@@ -116,18 +116,33 @@ class V2Block:
         self.norm1 = nn.RMSNorm(dim, eps)
         if mixer == "kda":
             self.token_mixer = nn.KDA(dim, cfg["num_heads_q"])
+            self.qwen_attn = None
+            self.norm2 = nn.RMSNorm(dim, eps)
+            self.channel_mixer = nn.MoE(dim, dim, cfg["num_experts"],
+                                        cfg["top_k"])
         else:
-            self.token_mixer = nn.MLA(dim, cfg["latent_dim"], cfg["num_heads_q"])
-        self.rope = nn.RoPE(dim, cfg["max_seq_len"], theta)
-        self.norm2 = nn.RMSNorm(dim, eps)
-        self.channel_mixer = nn.MoE(dim, dim, cfg["num_experts"], cfg["top_k"])
+            # Full layer: QwenHead owns attn norms + QK-norm + SwiGLU MLP.
+            # MoE is bypassed here (Qwen dense FFN replaced by SwiGLU).
+            nq = cfg["num_heads_q"]
+            nkv = cfg["num_heads_kv"]
+            hdim = dim // nq
+            fmult = cfg.get("ffn_mult", 3.4)
+            mseq = cfg.get("max_seq_len", 2048)
+            self.token_mixer = None
+            self.qwen_attn = qwen_head.QwenHead(dim, nq, nkv, hdim, eps,
+                                                theta, mseq, fmult)
+            self.norm2 = None
+            self.channel_mixer = None
         self.ttt = nn.TTTLinear(dim, cfg["ttt_lr"])
         self.rope_theta = theta
 
     def forward(self, x, think_steps=1):
-        h1 = x + self.token_mixer(self.norm1(x))
-        h1 = torch.apply_rotary_emb(h1, 0, self.rope_theta)
-        h2 = h1 + self.channel_mixer(self.norm2(h1))
+        if self.mixer == "kda":
+            h1 = x + self.token_mixer(self.norm1(x))
+            h1 = torch.apply_rotary_emb(h1, 0, self.rope_theta)
+            h2 = h1 + self.channel_mixer(self.norm2(h1))
+        else:
+            h2 = self.qwen_attn.forward(x)
         h = h2
         for _ in range(think_steps):
             h = self.ttt(h)
@@ -135,9 +150,15 @@ class V2Block:
 
     def parameters(self):
         params = []
-        for m in [self.norm1, self.token_mixer, self.norm2,
-                  self.channel_mixer, self.ttt]:
-            for p in m.parameters():
+        if self.mixer == "kda":
+            for m in [self.norm1, self.token_mixer, self.norm2,
+                      self.channel_mixer, self.ttt]:
+                for p in m.parameters():
+                    params.append(p)
+        else:
+            for p in self.qwen_attn.parameters():
+                params.append(p)
+            for p in self.ttt.parameters():
                 params.append(p)
         return params
 

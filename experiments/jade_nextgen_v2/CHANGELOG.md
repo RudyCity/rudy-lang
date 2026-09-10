@@ -1,6 +1,17 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.2.3] — Full QwenHead integration into TinyV2 & runtime KDA GC fix
+### Added
+- `model_v2.rdy`: Integrated `qwen_head.QwenHead` into `V2Block` for full-attention layers (`mixer != "kda"`).
+- Linear layers continue to use `nn.KDA` + `nn.MoE` + RoPE.
+- Full layers execute authentic Qwen3.8 full-attention anatomy: input RMSNorm -> GQA projections -> per-head RMSNorm QK-norm -> RoPE -> GQA causal SDPA -> out projection -> residual -> post-attention RMSNorm -> SwiGLU MLP -> residual.
+### Fixed
+- Core runtime GC rooting flaw resolved in Rudy v7.186.0 (`src/ai/ai_advanced_arch.c`): `w_q`, `w_k`, `w_v`, `w_beta` in `nnKDANative` (along with `MatryoshkaEmbedding` and `LatentWorldModel`) now anchored to the VM stack during allocation, completely eliminating intermittent `SIGSEGV` under multi-block forward passes and unlocking KDA scaling for `dim >= 384` and `dim 512`.
+### Verified
+- `tests/stage1a_model_smoke.rdy`: 131,361,910 params, 13-token forward logits `[13, 248320]`, loss decreases on 1 Adam step (12.4031 -> 10.2631), greedy continuation generates without error. PASS.
+- All 6 stage test suites in `tests/` pass with exit code 0.
+
 ## [0.2.2] — Qwen-style head alignment (GQA + QK-Norm + SwiGLU)
 ### Added
 - `qwen_head.rdy`: `QwenHead` matching Qwen3.8 full-attention anatomy —

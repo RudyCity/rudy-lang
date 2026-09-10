@@ -3,7 +3,11 @@
 #   qwen_tokenizer.rdy (primary) | jade_tokenizer.rdy (offline fallback)
 # Stage 1a: v2 tiny model (dim 256, 4 blocks, RoPE, MoE-8x, per-block TTT) — DONE
 #   model_v2.rdy | tests/stage1a_model_smoke.rdy (131M params, loss decreases)
-# Stage 1b: knowledge pretraining (wikipedia + culturax) — TODO
+# Stage 1d: QwenHead modular GQA + QK-Norm + SwiGLU — DONE
+#   qwen_head.rdy | tests/stage1d_qwen_head.rdy
+# Stage 1e: Full QwenHead integration into TinyV2 (1:3 full:linear) — DONE
+#   model_v2.rdy | tests/stage1a_model_smoke.rdy (131.3M params, loss decreases)
+# Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO
 #
@@ -11,5 +15,5 @@
 # Vocab: vendor/qwen38_* (frozen copies of models\Qwen3.8-27B\)
 # Runtime: models\Bonsai-27B-Q1_0.gguf (same 248,320 vocab)
 #
-# v2 tiny: dim 256, 4 blocks [KDA+RoPE | MLA+RoPE] + [MoE-8x-top2] +
+# v2 tiny: dim 256, 4 blocks [KDA+RoPE+MoE | QwenHead-GQA-QKNorm-SwiGLU] +
 # per-block TTT, Qwen vocab 248320, no pos_emb.
