@@ -1,5 +1,18 @@
 # Changelog
 
+## [7.189.0] - 2026-09-10
+
+### Added
+- **Native CUDA GPU Autograd & Neural Architecture Engine (`src/cuda/rudy_cuda.cu`, `src/ai/cuda_autograd.c`, `include/rudy/ai/cuda_autograd.h`)**:
+  - Implemented high-performance native FP64 CUDA execution kernels for high-level neural modules on NVIDIA RTX GPUs:
+    - `torch.nn.Linear`: GEMM + Bias forward pass (`linear_fwd_f64_kernel`) and analytical backward gradient propagation for input activations $dX$ (`linear_bwd_dx_f64_kernel`), weights $dW$ (`linear_bwd_dw_f64_kernel`), and bias $dB$ (`linear_bwd_db_f64_kernel`).
+    - `torch.nn.RMSNorm`: Root Mean Square layer normalization forward pass (`rmsnorm_fwd_f64_kernel`) and backward gradient propagation (`rmsnorm_bwd_f64_kernel`) computing $dX$ and $d\gamma$.
+    - `torch.nn.Embedding`: High-throughput parallel index lookup (`embedding_fwd_f64_kernel`) and backward gradient scatter-add accumulation with hardware double-precision atomics (`atomicAdd`) (`embedding_bwd_f64_kernel`).
+    - `torch.optim.AdamW`: Fused in-place parameter update kernel (`adamw_step_f64_kernel`) with first-order and second-order momentum tracking ($m, v$), bias correction, and decoupled weight decay in a single GPU kernel launch.
+  - Added seamless dynamic GPU autograd loader (`src/ai/cuda_autograd.c`) managing device VRAM allocation, host/device synchronization, and transparent fallback to CPU SIMD (AVX2/AVX-512) when CUDA hardware is unavailable.
+  - Upgraded tensor lifecycle management in `src/core/memory.c` and `src/core/object_tensor.c` with dedicated CUDA device memory tracking (`intParam3 = 1`) ensuring safe GC reclamation via `cudaAutogradFree` without CRT heap interference.
+  - Added dedicated C unit test suite `testCudaNeuralAutogradSuite` (suite #204) in `tests/test_suite_cuda_neural_autograd.c` and end-to-end multi-layer training verification script `examples/140_gpu_autograd_neural_engine.rdy`.
+
 ## [7.188.0] - 2026-09-10
 
 ### Added

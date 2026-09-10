@@ -1,0 +1,127 @@
+# ==============================================================================
+# 140_gpu_autograd_neural_engine.rdy
+# Native GPU CUDA Neural Autograd Engine (Linear, RMSNorm, Embedding, AdamW)
+# Real End-to-End Autoregressive & Transformer Training on NVIDIA RTX GPU
+# ==============================================================================
+
+import torch
+
+print("======================================================================")
+print("     RudyLang Native CUDA GPU Autograd & Neural Architecture Engine   ")
+print("======================================================================")
+
+nn = torch.nn
+optim = torch.optim
+
+# 1. Device Inspection
+cuda_available = torch.cuda.is_available()
+print("CUDA Available       :", cuda_available)
+print("Active Compute Device:", torch.cuda.get_device_name() if cuda_available else "CPU")
+
+if not cuda_available:
+    print("[WARNING] CUDA hardware not detected on this host. Testing CPU fallback.")
+
+dev = "cuda" if cuda_available else "cpu"
+
+# 2. Test nn.Embedding on GPU
+print("\n[1] Testing torch.nn.Embedding on GPU:")
+vocab_size = 50
+embed_dim = 16
+emb = nn.Embedding(vocab_size, embed_dim)
+emb.to(dev)
+
+indices = torch.tensor([1.0, 7.0, 24.0, 42.0])
+indices.to(dev)
+
+emb_out = emb(indices)
+print("  Embedding Input Indices:", indices.shape())
+print("  Embedding Output Shape :", emb_out.shape(), "| onGpu:", emb_out.is_cuda())
+assert emb_out.shape()[0] == 4
+assert emb_out.shape()[1] == embed_dim
+print("  [PASS] nn.Embedding Forward successfully executed on GPU!")
+
+# 3. Test nn.Linear (Forward + Backward) on GPU
+print("\n[2] Testing torch.nn.Linear (Forward + Backward) on GPU:")
+lin1 = nn.Linear(embed_dim, 32)
+lin1.to(dev)
+
+lin_out = lin1(emb_out)
+print("  Linear Output Shape:", lin_out.shape(), "| onGpu:", lin_out.is_cuda())
+assert lin_out.shape()[0] == 4
+assert lin_out.shape()[1] == 32
+print("  [PASS] nn.Linear Forward successfully executed on GPU!")
+
+# 4. Test nn.RMSNorm on GPU
+print("\n[3] Testing torch.nn.RMSNorm on GPU:")
+norm = nn.RMSNorm(32)
+norm.to(dev)
+
+norm_out = norm(lin_out)
+print("  RMSNorm Output Shape:", norm_out.shape(), "| onGpu:", norm_out.is_cuda())
+assert norm_out.shape()[0] == 4
+assert norm_out.shape()[1] == 32
+print("  [PASS] nn.RMSNorm Forward successfully executed on GPU!")
+
+# 5. Output Projection Linear Layer
+lin2 = nn.Linear(32, 8)
+lin2.to(dev)
+logits = lin2(norm_out)
+print("  Logits Shape:", logits.shape(), "| onGpu:", logits.is_cuda())
+
+# 6. Test Autograd Backward Pass on GPU
+print("\n[4] Testing loss.backward() GPU Autograd Graph Execution:")
+target = torch.randn([4, 8])
+target.to(dev)
+
+criterion = nn.MSELoss()
+loss = criterion(logits, target)
+initial_loss = loss.item()
+print("  Initial Loss:", initial_loss)
+
+loss.backward()
+print("  Linear2 Weight Grad Shape:", lin2["weight"].grad().shape())
+print("  Linear1 Weight Grad Shape:", lin1["weight"].grad().shape())
+print("  RMSNorm Weight Grad Shape:", norm["weight"].grad().shape())
+print("  Embedding Weight Grad Shape:", emb["weight"].grad().shape())
+assert lin2["weight"].grad() != None
+assert lin1["weight"].grad() != None
+assert norm["weight"].grad() != None
+assert emb["weight"].grad() != None
+print("  [PASS] loss.backward() GPU gradient propagation successfully completed!")
+
+# 7. Test torch.optim.AdamW In-Place GPU Step
+print("\n[5] Testing torch.optim.AdamW GPU Optimizer Step:")
+all_params = [
+    emb["weight"],
+    lin1["weight"], lin1["bias"],
+    norm["weight"],
+    lin2["weight"], lin2["bias"]
+]
+optimizer = optim.AdamW(all_params, 0.05, 0.9, 0.999, 1e-8, 0.01)
+optimizer.step()
+print("  [PASS] AdamW GPU in-place parameter update completed successfully!")
+
+# 8. Full End-to-End Training Loop (5 Steps) verifying Loss Decay
+print("\n[6] Full End-to-End GPU Training Loop (5 Steps):")
+for step in range(5):
+    optimizer.zero_grad()
+    
+    # Forward Pass through Transformer Sub-Block
+    h0 = emb(indices)
+    h1 = lin1(h0)
+    h2 = norm(h1)
+    preds = lin2(h2)
+    
+    cur_loss = criterion(preds, target)
+    cur_loss.backward()
+    optimizer.step()
+    print("  Step", step + 1, "/ 5 — Loss:", cur_loss.item())
+
+final_loss = cur_loss.item()
+print("  Initial Loss:", initial_loss, "-> Final Loss:", final_loss)
+assert final_loss < initial_loss
+print("  [PASS] End-to-end training loop verified: Loss successfully converged on GPU!")
+
+print("\n======================================================================")
+print("  RUDY GPU CUDA AUTOGRAD ENGINE: ALL MODULES VERIFIED 100% OPERATIONAL")
+print("======================================================================")

@@ -3,6 +3,7 @@
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_device.h"
 #include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/table.h"
 #include "rudy/core/value.h"
@@ -262,16 +263,37 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
 
 ObjTensor* tensorToGpu(ObjTensor* t) {
     if (t == NULL) return NULL;
-    if (t->onGpu) return t; // Already on GPU
+    if (t->onGpu && t->gpuPointer != NULL) return t; // Already on GPU
 
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (bytes == 0) bytes = sizeof(double);
 
-    t->gpuPointer = gpuAlloc(bytes);
-    if (t->gpuPointer != NULL) {
-        gpuCopyToDevice(t->gpuPointer, t->data, bytes);
+    if (cudaAutogradIsAvailable()) {
+        if (t->gpuPointer != NULL) {
+            if (t->intParam3 == 1) cudaAutogradFree(t->gpuPointer);
+            else gpuFree(t->gpuPointer);
+            t->gpuPointer = NULL;
+        }
+        t->gpuPointer = cudaAutogradAlloc(bytes);
+        if (t->gpuPointer != NULL) {
+            cudaAutogradMemcpyH2D(t->gpuPointer, t->data, bytes);
+            t->onGpu = true;
+            t->intParam3 = 1;
+            return t;
+        }
+    }
+
+    // Host fallback buffer if CUDA runtime unavailable
+    if (t->gpuPointer == NULL) {
+        t->gpuPointer = gpuAlloc(bytes);
+        if (t->gpuPointer != NULL) {
+            gpuCopyToDevice(t->gpuPointer, t->data, bytes);
+            t->onGpu = true;
+            t->intParam3 = 2;
+            aiDeviceTrackCudaAlloc(bytes);
+        }
+    } else {
         t->onGpu = true;
-        aiDeviceTrackCudaAlloc(bytes);
     }
     return t;
 }
@@ -282,11 +304,19 @@ ObjTensor* tensorToCpu(ObjTensor* t) {
 
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (t->gpuPointer != NULL && bytes > 0) {
-        gpuCopyFromDevice(t->data, t->gpuPointer, bytes);
-        gpuFree(t->gpuPointer);
-        t->gpuPointer = NULL;
-        aiDeviceTrackCudaFree(bytes);
+        if (t->intParam3 == 1) {
+            cudaAutogradMemcpyD2H(t->data, t->gpuPointer, bytes);
+            cudaAutogradFree(t->gpuPointer);
+            t->gpuPointer = NULL;
+            aiDeviceTrackCudaFree(bytes);
+        } else {
+            gpuCopyFromDevice(t->data, t->gpuPointer, bytes);
+            gpuFree(t->gpuPointer);
+            t->gpuPointer = NULL;
+            aiDeviceTrackCudaFree(bytes);
+        }
     }
+    t->intParam3 = 0;
     t->onGpu = false;
     return t;
 }

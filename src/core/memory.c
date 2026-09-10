@@ -2,6 +2,7 @@
 #include "rudy/frontend/compiler.h"
 #include "rudy/runtime/gpu.h"
 #include "rudy/ai/ai_device.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/llama_engine.h"
 #include "rudy/core/table.h"
@@ -571,7 +572,11 @@ static void freeObject(Obj* object) {
             if (tensor->onGpu && tensor->gpuPointer != NULL) {
                 size_t bytes = (size_t)(tensor->totalElements * sizeof(double));
                 aiDeviceTrackCudaFree(bytes);
-                gpuFree(tensor->gpuPointer);
+                if (tensor->intParam3 == 1) {
+                    cudaAutogradFree(tensor->gpuPointer);
+                } else {
+                    gpuFree(tensor->gpuPointer);
+                }
                 tensor->gpuPointer = NULL;
                 tensor->onGpu = false;
             } else if (tensor->intParam2 && tensor->gpuPointer != NULL) {

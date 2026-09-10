@@ -204,6 +204,7 @@ set(RUDY_CORE_SOURCES
     src/ai/autograd.c
     src/ai/autograd_ops.c
     src/ai/autograd_engine.c
+    src/ai/cuda_autograd.c
     src/ai/nn.c
     src/ai/nn_extra.c
     src/ai/gguf.c
@@ -330,6 +331,7 @@ add_executable(rudy_test
     tests/test_suite_rmdl_lora_q3.c
     tests/test_suite_distill_retrain.c
     tests/test_suite_ai_bpe_merges.c
+    tests/test_suite_cuda_neural_autograd.c
     tests/test_version_sync.c)
 
 if(WIN32)

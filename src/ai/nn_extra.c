@@ -1,5 +1,6 @@
 #include "rudy/ai/nn_extra.h"
 #include "rudy/ai/autograd.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_quant_stream.h"
@@ -46,9 +47,7 @@ Value nnEmbeddingNative(int argCount, Value* args) {
     push(OBJ_VAL(p));
     listAppend(p, OBJ_VAL(weight));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
-    pop(); // p
-    pop(); // d
-    pop(); // weight
+    pop(); pop(); pop(); // p, d, weight
     return OBJ_VAL(d);
 }
 
@@ -81,10 +80,7 @@ Value nnLayerNormNative(int argCount, Value* args) {
     listAppend(p, OBJ_VAL(weight));
     listAppend(p, OBJ_VAL(bias));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
-    pop(); // p
-    pop(); // d
-    pop(); // bias
-    pop(); // weight
+    pop(); pop(); pop(); pop(); // p, d, bias, weight
     return OBJ_VAL(d);
 }
 
@@ -112,9 +108,7 @@ Value nnRMSNormNative(int argCount, Value* args) {
     push(OBJ_VAL(p));
     listAppend(p, OBJ_VAL(weight));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
-    pop(); // p
-    pop(); // d
-    pop(); // weight
+    pop(); pop(); pop(); // p, d, weight
     return OBJ_VAL(d);
 }
 
@@ -290,8 +284,7 @@ Value nnLoRALinearNative(int argCount, Value* args) {
     }
 
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
-    pop(); // p
-    pop(); // d
+    pop(); pop(); // p, d
     return OBJ_VAL(d);
 }
 
@@ -318,8 +311,7 @@ Value nnBitLinearNative(int argCount, Value* args) {
     push(OBJ_VAL(p));
     listAppend(p, OBJ_VAL(weight));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
-    pop(); // p
-    pop(); // d
+    pop(); pop(); // p, d
     return OBJ_VAL(d);
 }
 
@@ -335,8 +327,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         Value wVal;
         if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
-        int64_t V = 0;
-        int64_t D = 0;
+        int64_t V = 0, D = 0;
         Value inF, outF;
         if (dictGetByCString(dict, "in_features", &inF) && IS_NUMBER(inF)) V = (int64_t)AS_NUMBER(inF);
         if (dictGetByCString(dict, "out_features", &outF) && IS_NUMBER(outF)) D = (int64_t)AS_NUMBER(outF);
@@ -346,6 +337,12 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         int64_t maxRows = (W->totalElements > 0 && D > 0) ? (W->totalElements / D) : 1;
         if (maxRows <= 0) maxRows = 1;
         int64_t N = x->totalElements;
+
+        ObjTensor* gpuOut = NULL;
+        if (nnForwardGpuEmbedding(W, x, D, &gpuOut)) {
+            *outResult = OBJ_VAL(gpuOut);
+            return true;
+        }
 
         int64_t outShape[] = {N, D};
         ObjTensor* out = newTensor(2, outShape);
@@ -417,6 +414,13 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* gamma = AS_TENSOR(wVal);
         double eps = (dictGetByCString(dict, "eps", &epsVal) && IS_NUMBER(epsVal)) ? AS_NUMBER(epsVal) : 1e-6;
+
+        ObjTensor* gpuOut = NULL;
+        if (nnForwardGpuRMSNorm(x, gamma, eps, &gpuOut)) {
+            *outResult = OBJ_VAL(gpuOut);
+            return true;
+        }
+
         int64_t D = gamma->totalElements;
         int64_t total = x->totalElements;
         int64_t batches = total / D;
@@ -429,9 +433,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
             double sumSq = 0.0;
             for (int64_t d = 0; d < D; d++) sumSq += row[d] * row[d];
             double rms = sqrt(sumSq / (double)D + eps);
-            for (int64_t d = 0; d < D; d++) {
-                outRow[d] = (row[d] / rms) * gammaData[d];
-            }
+            for (int64_t d = 0; d < D; d++) outRow[d] = (row[d] / rms) * gammaData[d];
         }
         if (x->requiresGrad || gamma->requiresGrad) {
             out->requiresGrad = true;
@@ -716,8 +718,7 @@ Value schedulerStepLRNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("gamma")), FLOAT_VAL(gamma));
     dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
     dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
-    pop();
-    return OBJ_VAL(d);
+    return pop();
 }
 
 Value schedulerCosineAnnealingLRNative(int argCount, Value* args) {
@@ -740,8 +741,7 @@ Value schedulerCosineAnnealingLRNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("eta_min")), FLOAT_VAL(eta_min));
     dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
     dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
-    pop();
-    return OBJ_VAL(d);
+    return pop();
 }
 
 Value schedulerLinearLRNative(int argCount, Value* args) {
@@ -766,8 +766,7 @@ Value schedulerLinearLRNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("total_iters")), INT_VAL(total_iters));
     dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
     dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
-    pop();
-    return OBJ_VAL(d);
+    return pop();
 }
 
 Value schedulerStepNative(int argCount, Value* args) {

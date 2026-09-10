@@ -1,4 +1,5 @@
 #include "rudy/ai/autograd.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 #include <math.h>
@@ -21,6 +22,9 @@ void autogradZeroGrad(ObjTensor* tensor) {
     if (tensor == NULL || tensor->grad == NULL) return;
     for (int64_t i = 0; i < tensor->grad->totalElements; i++) {
         tensor->grad->data[i] = 0.0;
+    }
+    if (tensor->grad->onGpu && tensor->grad->gpuPointer != NULL && cudaAutogradIsAvailable()) {
+        cudaAutogradMemcpyH2D(tensor->grad->gpuPointer, tensor->grad->data, (size_t)tensor->grad->totalElements * sizeof(double));
     }
 }
 
@@ -213,10 +217,22 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_MATMUL: {
                 ObjTensor* A = node->prev1;
                 ObjTensor* B = node->prev2;
+                ObjTensor* bias = node->prev3;
                 if (A && B && A->ndim == 2 && B->ndim == 2) {
                     int64_t M = A->shape[0];
                     int64_t K = A->shape[1];
                     int64_t N = B->shape[1];
+                    if ((node->onGpu || A->onGpu || B->onGpu) && cudaAutogradIsAvailable()) {
+                        if (A->requiresGrad) ensureGrad(A);
+                        if (B->requiresGrad) ensureGrad(B);
+                        if (bias && bias->requiresGrad) ensureGrad(bias);
+                        if (cudaLinearBackward(A, B, node->grad,
+                                               A->requiresGrad ? A->grad : NULL,
+                                               B->requiresGrad ? B->grad : NULL,
+                                               (bias && bias->requiresGrad) ? bias->grad : NULL)) {
+                            break;
+                        }
+                    }
                     if (A->requiresGrad) {
                         ensureGrad(A);
                         for (int64_t m = 0; m < M; m++) {
@@ -606,6 +622,11 @@ void autogradBackward(ObjTensor* root) {
                 int64_t D = (int64_t)node->intParam1;
                 if (W && W->requiresGrad && idxTensor && node->grad) {
                     ensureGrad(W);
+                    if ((node->onGpu || W->onGpu) && cudaAutogradIsAvailable()) {
+                        if (cudaEmbeddingBackward(node->grad, idxTensor, W->grad)) {
+                            break;
+                        }
+                    }
                     int64_t V = W->shape[0];
                     for (int64_t n = 0; n < idxTensor->totalElements; n++) {
                         int64_t idx = (int64_t)idxTensor->data[n];
@@ -618,8 +639,37 @@ void autogradBackward(ObjTensor* root) {
                 }
                 break;
             }
-            case AUTOGRAD_LAYERNORM:
             case AUTOGRAD_RMSNORM: {
+                ObjTensor* X = node->prev1;
+                ObjTensor* gamma = node->prev2;
+                int64_t D = (int64_t)node->intParam1;
+                if ((node->onGpu || (X && X->onGpu) || (gamma && gamma->onGpu)) && cudaAutogradIsAvailable()) {
+                    if (gamma && gamma->requiresGrad) ensureGrad(gamma);
+                    if (X && X->requiresGrad) ensureGrad(X);
+                    if (cudaRMSNormBackward(X, gamma, node->grad,
+                                            X && X->requiresGrad ? X->grad : NULL,
+                                            gamma && gamma->requiresGrad ? gamma->grad : NULL,
+                                            node->scalarParam)) {
+                        break;
+                    }
+                }
+                if (gamma && gamma->requiresGrad && node->grad && D > 0) {
+                    ensureGrad(gamma);
+                    int64_t batches = node->totalElements / D;
+                    for (int64_t b = 0; b < batches; b++) {
+                        for (int64_t d = 0; d < D; d++) gamma->grad->data[d] += node->grad->data[b * D + d];
+                    }
+                }
+                if (X && X->requiresGrad && node->grad && gamma && D > 0) {
+                    ensureGrad(X);
+                    int64_t batches = node->totalElements / D;
+                    for (int64_t b = 0; b < batches; b++) {
+                        for (int64_t d = 0; d < D; d++) X->grad->data[b * D + d] += node->grad->data[b * D + d] * gamma->data[d];
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_LAYERNORM: {
                 ObjTensor* X = node->prev1;
                 ObjTensor* gamma = node->prev2;
                 ObjTensor* beta = node->prev3;

@@ -6,6 +6,7 @@
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 #include <math.h>
@@ -502,6 +503,11 @@ Value optimStepNative(int argCount, Value* args) {
                     ObjTensor* v = AS_TENSOR(vList->items.values[i]);
 
                     if (p->grad != NULL) {
+                        if (p->onGpu && cudaAutogradIsAvailable()) {
+                            if (cudaAdamWStep(p, p->grad, m, v, lr, b1, b2, eps, isAdamW ? weight_decay : 0.0, stepCount)) {
+                                continue;
+                            }
+                        }
                         for (int64_t k = 0; k < p->totalElements; k++) {
                             double g = p->grad->data[k];
                             if (!isfinite(g)) g = 0.0;
@@ -605,6 +611,28 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
         ObjTensor* b = NULL;
         bool hasBias = (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal));
         if (hasBias) b = AS_TENSOR(bVal);
+
+        // GPU CUDA GEMM + Bias execution when tensors reside on CUDA
+        if ((x->onGpu || w->onGpu || (hasBias && b != NULL && b->onGpu)) && cudaAutogradIsAvailable() &&
+            x->ndim == 2 && w->ndim == 2 && x->shape[1] == w->shape[0]) {
+            int64_t M = x->shape[0];
+            int64_t N = w->shape[1];
+            int64_t outShape[] = {M, N};
+            ObjTensor* gpuOut = newTensor(2, outShape);
+            push(OBJ_VAL(gpuOut));
+            if (cudaLinearForward(x, w, b, gpuOut)) {
+                if (x->requiresGrad || w->requiresGrad || (hasBias && b && b->requiresGrad)) {
+                    gpuOut->requiresGrad = true;
+                    gpuOut->op = AUTOGRAD_MATMUL;
+                    gpuOut->prev1 = x;
+                    gpuOut->prev2 = w;
+                    gpuOut->prev3 = b;
+                    gpuOut->onGpu = true;
+                }
+                return pop();
+            }
+            pop();
+        }
 
         // Fused AVX2 SIMD GEMM + Bias fast path for inference mode (zero intermediate tensor allocation)
         if (!x->requiresGrad && !w->requiresGrad && (!hasBias || !b->requiresGrad) &&
