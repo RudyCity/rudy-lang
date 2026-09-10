@@ -1,4 +1,5 @@
 # Tahap 0 — Uji tokenizer JADE: OOV, roundtrip, kompresi, kata sulit kemarin
+# Log run ini: logs/stage0_tokenizer_test.log
 import sys
 sys.path.append("experiments/jade_nextgen_v2")
 import jade_tokenizer as jtok

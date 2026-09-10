@@ -10,8 +10,27 @@
 import json
 import os
 
+def _env(name, default):
+    try:
+        v = os.getenv(name)
+    except:
+        v = None
+    if v is None or len(str(v)) == 0:
+        return default
+    return v
+
+# Default: vendor di dalam folder eksperimen (self-contained).
+# Override via env JADE_V2_VENDOR bila perlu.
+VENDOR_DIR = _env("JADE_V2_VENDOR", "experiments/jade_nextgen_v2/vendor")
+DEFAULT_VOCAB = VENDOR_DIR + "/indonesian_bpe_vocab.json"
+# Referensi desain asli (disalin beku di vendor/):
+#   vendor/adinda_bpe_tokenizer_orig.rdy  <- data\src\bpe_tokenizer.rdy
+#   vendor/indonesian_bpe_vocab.json      <- data\data\indonesian_bpe_vocab.json
+
 class JadeBPETokenizer:
-    def __init__(self, vocab_path="data/data/indonesian_bpe_vocab.json"):
+    def __init__(self, vocab_path=None):
+        if vocab_path is None:
+            vocab_path = DEFAULT_VOCAB
         self.pad_token = 0
         self.bos_token = 1
         self.eos_token = 2

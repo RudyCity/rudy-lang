@@ -1,0 +1,3 @@
+# Log hasil run (milestone saja yang dicommit). Lihat AGENTS.md §8.
+*.log
+!milestone_*.log

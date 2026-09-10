@@ -70,11 +70,38 @@
   `stdlib/`/`src/`/`include/` — saat itu ikuti full 6-step workflow repo
   (build + `rudy_test.exe` + version_check + bump + changelog + commit).
 
-## 7. Checklist sebelum commit
+## 8. Self-contained: semua file rujukan dicopy ke dalam folder
+
+- **Prinsip**: siapa pun yang clone repo ini harus bisa run eksperimen tanpa
+  akses ke `data`, `models`, atau `models`.
+- **Yang WAJIB dicopy ke dalam folder**:
+  - `vendor/` — file sumber eksternal yang dibaca saat run (vocab JSON,
+    tokenizer referensi, skrip sampling, dll) + `vendor/SOURCES.md`
+    (asal + tanggal salin + hash/ukuran).
+  - `datasets/` — snapshot dataset yang dipakai training/eval.
+  - `docs/` — semua dokumentasi eksperimen (pindah dari root folder).
+  - `tests/` — semua `stageN_*_test.rdy` (pindah dari root folder).
+  - `tmp/` — file sementara/scratch (dilarang di root folder).
+  - `logs/` — output run; `checkpoints/` — bobot + vocab snapshot.
+- **Yang BOLEH tetap di luar (terlalu besar untuk repo)** — wajib via
+  konstanta `*_PATH` + override env, dan didokumentasikan di `docs/`:
+  - Model GGUF 3.5 GB (`JADE_V2_TEACHER_GGUF`).
+  - Parquet Wikipedia / shard safetensors Qwen3.8 (nanti: snapshot kecilnya
+    masuk `datasets/`, file mentah tetap di luar).
+- **Aturan path**: modul memakai path relatif repo
+  (`experiments/jade_nextgen_v2/vendor/...`); dilarang path absolut
+  mesin-spesifik kecuali nilai default konstanta env-overridable.
+- `.gitignore` folder: `tmp/`, `logs/*.log` hasil run ulang (kecuali log
+  milestone), `checkpoints/*.rmdl` besar (kecuali snapshot kecil rujukan).
+
+## 9. Checklist sebelum commit
 
 - [ ] Test tahap lolos via `rudy.exe` (output nyata, bukan mock).
 - [ ] Semua file baru ≤ 1.000 baris.
 - [ ] `README.md` status tahap akurat.
 - [ ] `CHANGELOG.md` + `VERSION` folder ini terupdate.
 - [ ] Tidak menyentuh `src/`/`include/`/`stdlib/`/`RUDY_VERSION`.
+- [ ] File rujukan baru sudah dicopy ke `vendor/`/`datasets/`/`docs/`/`tests/`
+      + `vendor/SOURCES.md` terupdate; tidak ada path absolut baru.
 - [ ] `git status` bersih dari file sampah (`.tmp`, log raksasa di luar `logs/`).
+
