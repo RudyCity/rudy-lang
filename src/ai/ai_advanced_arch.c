@@ -225,9 +225,13 @@ Value nnKDANative(int argCount, Value* args) {
 
     int64_t shape[] = {dim, dim};
     ObjTensor* w_q = tensorRandn(2, shape);
+    push(OBJ_VAL(w_q));
     ObjTensor* w_k = tensorRandn(2, shape);
+    push(OBJ_VAL(w_k));
     ObjTensor* w_v = tensorRandn(2, shape);
+    push(OBJ_VAL(w_v));
     ObjTensor* w_beta = tensorRandn(2, shape);
+    push(OBJ_VAL(w_beta));
 
     double scale = 1.0 / sqrt((double)dim);
     for (int64_t i = 0; i < w_q->totalElements; i++) w_q->data[i] *= scale;
@@ -259,6 +263,10 @@ Value nnKDANative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // w_beta
+    pop(); // w_v
+    pop(); // w_k
+    pop(); // w_q
     return OBJ_VAL(d);
 }
 
@@ -276,6 +284,7 @@ Value nnMatryoshkaEmbeddingNative(int argCount, Value* args) {
 
     int64_t shape[] = {num_embeddings, max_dim};
     ObjTensor* weight = tensorRandn(2, shape);
+    push(OBJ_VAL(weight));
     double scale = 1.0 / sqrt((double)max_dim);
     for (int64_t i = 0; i < weight->totalElements; i++) weight->data[i] *= scale;
     weight->requiresGrad = true;
@@ -293,6 +302,7 @@ Value nnMatryoshkaEmbeddingNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // weight
     return OBJ_VAL(d);
 }
 
@@ -488,7 +498,9 @@ Value nnLatentWorldModelNative(int argCount, Value* args) {
     int64_t shape2[] = {hidden_dim, state_dim};
 
     ObjTensor* w1 = tensorRandn(2, shape1);
+    push(OBJ_VAL(w1));
     ObjTensor* w2 = tensorRandn(2, shape2);
+    push(OBJ_VAL(w2));
     double scale1 = 1.0 / sqrt((double)(state_dim + action_dim));
     double scale2 = 1.0 / sqrt((double)hidden_dim);
     for (int64_t i = 0; i < w1->totalElements; i++) w1->data[i] *= scale1;
@@ -511,6 +523,8 @@ Value nnLatentWorldModelNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // w2
+    pop(); // w1
     return OBJ_VAL(d);
 }
 

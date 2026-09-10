@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.186.0] - 2026-09-10
+
+### Fixed
+- **Memory Safety & GC Rooting for Advanced AI Architectures (`src/ai/ai_advanced_arch.c`)**:
+  - Added strict GC stack protection (`push(OBJ_VAL(...))`) across tensor allocation routines in `nnKDANative`, `nnMatryoshkaEmbeddingNative`, and `nnLatentWorldModelNative`.
+  - Prevented premature garbage collection reclamation of intermediate unrooted weight tensors (`w_q`, `w_k`, `w_v`, `w_beta`, `weight`, `w1`, `w2`) during multi-block construction, parameter counting, and forward passes under memory pressure.
+  - Eliminated runtime crashes (`SIGSEGV` / Access Violation) when constructing deep hybrid architectures and initializing KDA layers with `dim >= 384`.
+
 ## [7.185.0] - 2026-09-10
 
 ### Added
