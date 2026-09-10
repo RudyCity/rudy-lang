@@ -1,0 +1,47 @@
+﻿# JADE NextGen v2 — Live Interactive Streaming Generator
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import model_stream_v2
+import qwen_tokenizer as qtok
+import time
+
+prompt = "Tanya: Apa itu kecerdasan buatan?\nJawab:"
+if len(sys.argv) > 1:
+    prompt = sys.argv[1]
+
+print("=== JADE NextGen v2 — Live Streaming Generator ===")
+print("Loading Qwen 248K Tokenizer...")
+tok = qtok.QwenTokenizer()
+print("Tokenizer ready (live:", tok.is_live(), "| vocab:", tok.vocab_size(), ")")
+
+cfg = {
+    "dim": 384,
+    "num_blocks": 4,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+}
+model = model_stream_v2.ChunkedQwenModel(cfg)
+print("Model initialized (" + str(model.num_layers()) + " streaming layers | dim: " + str(cfg["dim"]) + ")")
+
+prompt_ids = tok.encode(prompt)
+print("Prompt:", repr(prompt))
+print("Prompt tokens (" + str(len(prompt_ids)) + "):", prompt_ids)
+print("\n--- Live Streaming Token Generation ---")
+
+def on_token(step, token_id, tok_str):
+    print(" [Step " + str(step + 1) + "] Token ID: " + str(token_id) + " -> " + repr(tok_str))
+
+t0 = time.time()
+gen_ids = model.generate(prompt_ids, max_new_tokens=8, tok=tok, callback=on_token)
+t_gen = time.time() - t0
+
+full_text = tok.decode(gen_ids)
+print("\n--- Complete Output ---")
+print(prompt + full_text)
+print("\nPerformance: 8 tokens in " + str(round(t_gen, 2)) + "s (" + str(round(t_gen / len(gen_ids), 3)) + " s/token)")
+print("RAM Footprint: Constant (Sequential Layer Streaming)")
