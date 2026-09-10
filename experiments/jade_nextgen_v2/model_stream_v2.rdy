@@ -57,6 +57,18 @@ class QwenStreamPipeline:
                 callback(i, len(self.layers))
         return self.head(self.norm_final(h))
 
+    def generate(self, prompt_ids, max_new_tokens=8, tok=None, callback=None):
+        gen = prompt_ids[:]
+        for step in range(max_new_tokens):
+            cur_in = gen[-64:]
+            out = self.forward(torch.tensor(cur_in))
+            best = out[-1].argmax()
+            gen.append(best)
+            tok_str = tok.decode([best]) if tok is not None else ""
+            if callback is not None:
+                callback(step, best, tok_str)
+        return gen[len(prompt_ids):]
+
 
 ChunkedQwenModel = QwenStreamPipeline
 QwenChunkModel = QwenStreamPipeline

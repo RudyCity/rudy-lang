@@ -47,18 +47,11 @@ loss2 = crit(logits2, y)
 print("loss after 1 step:", round(loss2.item(), 4))
 print("decreased:", loss2.item() < loss.item())
 
-# greedy continuation of 8 tokens
+# greedy continuation of 8 tokens using hardware SIMD argmax
 gen = ids[:]
 for _ in range(8):
     out = m.forward(torch.tensor(gen[-32:]), 0)
-    row = out.row(-1)
-    best = 0
-    bestv = -1e18
-    for b in range(tok.vocab_size()):
-        v = row[b]
-        if v > bestv:
-            bestv = v
-            best = b
+    best = out.row(-1).argmax()
     gen.append(best)
 print("continuation:", tok.decode(gen[len(ids):]))
 print("=== STAGE 1a DONE ===")

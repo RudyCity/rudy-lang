@@ -9,6 +9,8 @@
 #   model_v2.rdy | tests/stage1a_model_smoke.rdy (208.8M params, loss decreases)
 # Stage 1f: Layer chunking & sequential streaming pipeline for full-spec Qwen 27B — DONE
 #   layer_chunker.rdy | stream_block.rdy | model_stream_v2.rdy | tests/stage1f_layer_stream_test.rdy
+# Stage 1g: End-to-end streaming autoregressive text generation with SIMD argmax — DONE
+#   model_stream_v2.rdy | tests/stage1g_streaming_generation_test.rdy
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO

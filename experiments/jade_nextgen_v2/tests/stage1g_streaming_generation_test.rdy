@@ -1,0 +1,62 @@
+# Stage 1g — End-to-end streaming text generation test
+# Run log: logs/stage1g_streaming_generation_test.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import model_stream_v2
+import qwen_tokenizer as qtok
+import torch
+import time
+
+print("=== STAGE 1g: STREAMING TEXT GENERATION TEST ===")
+t0 = time.time()
+
+# 1. Initialize Tokenizer
+tok = qtok.QwenTokenizer()
+print("Tokenizer initialized (live:", tok.is_live(), "| vocab:", tok.vocab_size(), ")")
+
+# 2. Setup Streaming Pipeline Model (4 streaming blocks)
+pipe_cfg = {
+    "dim": 384,
+    "num_blocks": 4,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+}
+model = model_stream_v2.ChunkedQwenModel(pipe_cfg)
+print("Pipeline layers:", model.num_layers(), "| dim:", pipe_cfg["dim"])
+
+# 3. Prompt Encoding
+prompt = "Tanya: Apa itu kecerdasan buatan?\nJawab:"
+prompt_ids = tok.encode(prompt)
+print("Prompt:", repr(prompt))
+print("Prompt tokens:", len(prompt_ids), "->", prompt_ids)
+
+# 4. Streaming Autoregressive Token Generation
+tokens_generated = []
+tokens_text = []
+
+def on_token(step, token_id, tok_str):
+    tokens_generated.append(token_id)
+    tokens_text.append(tok_str)
+    print(" [Step " + str(step + 1) + "] Token ID:", token_id, "->", repr(tok_str))
+
+t_gen_start = time.time()
+gen_ids = model.generate(prompt_ids, max_new_tokens=8, tok=tok, callback=on_token)
+t_gen_end = time.time()
+
+gen_text = tok.decode(gen_ids)
+print("--- Generation Summary ---")
+print("Generated Tokens Count:", len(gen_ids))
+print("Generated Token IDs   :", gen_ids)
+print("Decoded Output Text   :", repr(gen_text))
+print("Generation Time       :", round(t_gen_end - t_gen_start, 2), "s")
+print("Time Per Token        :", round((t_gen_end - t_gen_start) / len(gen_ids), 4), "s/token")
+
+assert len(gen_ids) == 8, "Expected 8 tokens generated"
+assert len(tokens_generated) == 8, "Expected 8 token callbacks"
+print("Total Elapsed:", round(time.time() - t0, 2), "s")
+print("=== STAGE 1g ALL TESTS PASSED ===")
