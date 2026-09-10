@@ -10,6 +10,20 @@
 
 ## 🚀 Key Features of Rudy v7.185.0
 
+### 0. Apple MLX SafeTensors to Native RMDL Converter & Zero-Seek Streaming (v7.185.0)
+Rudy v7.185.0 introduces high-performance native conversion from **Apple MLX SafeTensors** (`.safetensors` single-file, multi-file shards with `model.safetensors.index.json`, and directory models with `config.json`) to native **Rudy Model (`.rmdl`)** format:
+1. **High-Speed Dequantization & Vectorized Inner Loops**:
+   - Dequantizes MLX 4-bit, 2-bit, and 8-bit affine packed weights (`uint32`/`uint8` weights + `scales` + `biases`) with zero-division inner loops and 2x/4x superscalar loop unrolling.
+   - Eliminates per-group indirect branching via typed scale and bias dispatch (`sF16`, `sF32`, `sBF16`).
+2. **Zero-Seek Sequential Weight Streaming & Constant $O(1)$ RAM**:
+   - Pre-caches small scale and bias tensors (1–2 MB total) in memory per layer, completely eliminating ~12,000 interleaved disk seeks per tensor.
+   - Streams weights row-by-row sequentially with maximum NVMe/SSD disk bandwidth, ensuring stable $O(1)$ RAM footprint on models of any size (0.5B to 70B parameters).
+3. **Multi-File Sharded SafeTensors Support**:
+   - Automatically detects and resolves `model.safetensors.index.json`, transparently mapping tensors across up to 64 shard files.
+4. **CLI & Runtime APIs**:
+   - CLI: `rudy mlx-to-rmdl <input> -o <output.rmdl> -q <precision> [--opt-noise]` (also alias `rudy safetensors-to-rmdl`).
+   - Rudy script: `import safetensors; stats = safetensors.to_rmdl('model.safetensors', 'model.rmdl', 'int8')` (also alias `import mlx; mlx.to_rmdl(...)`).
+
 ### 0. Honest Knowledge Distillation, Checkpoint Persistence & Sequential Student Parity (v7.184.0)
 Rudy v7.184.0 significantly enhances the native knowledge distillation and post-training model calibration ecosystem:
 1. **Mathematical Parity with Core RMDL Inference (`create_sequential_student`)**:

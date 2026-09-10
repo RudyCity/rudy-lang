@@ -619,6 +619,57 @@ Benchmarking 100 pertanyaan komparatif (`examples/124_gguf_vs_rmdl_side_by_side_
 - **Throughput RMDL**: Menghasilkan ~5,000+ tokens/sec berkat streaming buffer 64KB dan fused SIMD GEMM.
 - **Konsistensi Semantik**: 100/100 pertanyaan evaluasi menghasilkan jawaban faktual yang identik antara runtime GGUF dan RMDL.
 
+---
+
+## 11. Apple MLX SafeTensors to RMDL Converter (`import safetensors` / `import mlx`)
+
+Rudy menyediakan mesin konversi biner performa tinggi dari model **Apple MLX SafeTensors** (`.safetensors` tunggal, multi-shard dengan `model.safetensors.index.json`, atau direktori model lengkap dengan `config.json`) langsung ke format native **Rudy Model (`.rmdl`)**:
+
+### Fitur Utama:
+1. **Dukungan Dua Mode Bobot**:
+   - **MLX Quantized Layers (Affine 4-bit, 2-bit, 8-bit)**: Membaca bobot terkompresi `U32` (8 nibbles per uint32) atau `U8` (2 nibbles per byte) dipadukan dengan pasangan `.scales` dan `.biases` (FP16, BF16, FP32) per group size ($w = q \times \text{scale} + \text{bias}$).
+   - **Unquantized Layers (FP16, BF16, FP32)**: Membaca tensor langsung dengan zero-seek chunked streaming.
+2. **Zero-Seek Sequential Weight Streaming ($O(1)$ RAM)**:
+   - Buffer scales & biases di-cache utuh per layer (~1-2 MB), menghilangkan 12.000+ disk seeks per tensor.
+   - Bobot dibaca secara murni sekuensial row-by-row (< 32 KB per baris), menjamin RAM konstan pada model berukuran apa pun (0.5B - 70B).
+3. **Superscalar Vectorized Dequantization**:
+   - Kernel `mlxDequantGroup4BitU32` di-unroll 2x (16 elemen) dan `mlxDequantGroup4BitU8` di-unroll 4x (8 elemen) dengan register independen.
+   - Typed pointer dispatch untuk scales dan biases, menghilangkan overhead percabangan per-grup.
+4. **Multi-File Sharded SafeTensors**:
+   - Otomatis mendeteksi dan memetakan `model.safetensors.index.json` ke banyak shard file (`model-00001-of-00002.safetensors`, dst.).
+
+### Penggunaan CLI:
+```powershell
+# Konversi model MLX tunggal ke RMDL (INT8 default)
+rudy mlx-to-rmdl model.safetensors -o model.rmdl
+
+# Konversi direktori model multi-shard
+rudy mlx-to-rmdl path/to/sharded_model -o model.rmdl -q int8 -v
+
+# Presisi varian & proteksi layer sensitif
+rudy mlx-to-rmdl model.safetensors -o model.rmdl -q q8_0 --opt-noise
+```
+
+### Penggunaan Script Rudy:
+```rudy
+import safetensors
+import mlx
+import torch
+
+# Konversi via safetensors
+stats = safetensors.to_rmdl("build/sharded_model", "build/model.rmdl", "int8")
+print("Architecture:", stats["architecture"])
+print("Converted Tensors:", stats["total_tensors"])
+print("Parameters:", stats["total_parameters"])
+
+# Atau via alias mlx
+mlx.to_rmdl("build/test_mlx.safetensors", "build/out.rmdl", "fp32")
+
+# Muat dan jalankan inferensi RMDL
+m = torch.load_model("build/model.rmdl")
+print(m.generate("Hello world", {"max_tokens": 32}))
+```
+
 
 
 

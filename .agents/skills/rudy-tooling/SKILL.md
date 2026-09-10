@@ -38,6 +38,8 @@ Usage: rudy [options] [script [args]]
   run-model <file.rmdl> [opts]  Generate text or execute inference on .rmdl model (v7.142.0)
   model <info|bench|compress>   Inspect, benchmark, or compress neural models (v7.142.0)
   compress-model <in> -o <out>  Compress model weights (int4, int8, bit1, ternary)
+  mlx-to-rmdl <in> -o <out>     Convert Apple MLX SafeTensors to .rmdl format (v7.185.0)
+  safetensors-to-rmdl <in> -o <out> Convert SafeTensors model to .rmdl format (v7.185.0)
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
   --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
