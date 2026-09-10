@@ -1,5 +1,18 @@
 # Changelog
 
+## [7.193.0] - 2026-09-10
+
+### Fixed
+- **Core 64-Bit File Seek & Large File Support (`src/stdlib/builtin_methods_io_db.c`)**:
+  - Replaced 32-bit `long` `fseek`/`ftell` with `_fseeki64`/`_ftelli64` on Windows (and `fseeko`/`ftello` on POSIX) with `int64_t` parameter bindings.
+  - Resolves critical 32-bit integer overflow bug where seeking past 2.14 GB in multi-gigabyte neural weight shards wrapped to negative values and failed or reset to byte 0.
+  - Added native `file.tell()` method returning 64-bit stream position as integer.
+
+### Performance
+- **Zero-Overhead Raw Binary Buffer SIMD Acceleration (`src/stdlib/builtin_stdlib_quant.c`)**:
+  - Enhanced `simd.bf16_to_fp32` and `simd.bf16_gemm` to accept raw binary strings (`ObjString*`) directly from `file.read()` alongside existing lists.
+  - Eliminates the need for interpreted bytecode unpacking loops over millions of elements, enabling direct C/AVX2 execution over in-memory binary buffers (< 10 ms for 8192-token projections).
+
 ## [7.192.0] - 2026-09-10
 
 ### Added

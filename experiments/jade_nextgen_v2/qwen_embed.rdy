@@ -35,6 +35,17 @@ class QwenEmbedding:
             self.f.close()
             self.f = None
 
+    def get_base_offset(self):
+        self.open()
+        if self.f is None:
+            return 152
+        self.f.seek(0, 0)
+        raw_sz = self.f.read(8)
+        if len(raw_sz) < 8:
+            return 152
+        sz = ord(raw_sz[0]) | (ord(raw_sz[1]) << 8) | (ord(raw_sz[2]) << 16) | (ord(raw_sz[3]) << 24)
+        return 8 + sz
+
     def get_embedding(self, token_id):
         """Returns 5120-dim FP32 float vector for token_id."""
         if token_id in self.cache:
@@ -44,20 +55,15 @@ class QwenEmbedding:
         if self.f is None:
             return [0.0] * DIM
 
-        offset = EMBED_BASE_OFFSET + int(token_id) * ROW_BYTES
+        base = self.get_base_offset()
+        offset = base + int(token_id) * ROW_BYTES
         self.f.seek(offset, 0)
         raw = self.f.read(ROW_BYTES)
 
         if len(raw) < ROW_BYTES:
             return [0.0] * DIM
 
-        u16_list = []
-        for i in range(0, ROW_BYTES, 2):
-            b0 = ord(raw[i])
-            b1 = ord(raw[i + 1])
-            u16_list.append(b0 | (b1 << 8))
-
-        vec = simd.bf16_to_fp32(u16_list)
+        vec = simd.bf16_to_fp32(raw)
 
         if len(self.cache) < self.max_cache:
             self.cache[token_id] = vec

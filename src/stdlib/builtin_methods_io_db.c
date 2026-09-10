@@ -1,5 +1,13 @@
 #include "rudy/stdlib/builtin_internal.h"
 
+#ifdef _WIN32
+#define FSEEK64 _fseeki64
+#define FTELL64 _ftelli64
+#else
+#define FSEEK64 fseeko
+#define FTELL64 ftello
+#endif
+
 bool callFileMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_FILE(receiver)) {
         ObjFile* file = AS_FILE(receiver);
@@ -29,12 +37,12 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 return true;
             }
             // requested < 0: read from current position to EOF
-            long cur = ftell(file->handle);
+            int64_t cur = FTELL64(file->handle);
             if (cur >= 0) {
-                if (fseek(file->handle, 0L, SEEK_END) == 0) {
-                    long end = ftell(file->handle);
-                    fseek(file->handle, cur, SEEK_SET);
-                    long remaining = (end > cur) ? (end - cur) : 0;
+                if (FSEEK64(file->handle, 0LL, SEEK_END) == 0) {
+                    int64_t end = FTELL64(file->handle);
+                    FSEEK64(file->handle, cur, SEEK_SET);
+                    int64_t remaining = (end > cur) ? (end - cur) : 0;
                     char* buffer = ALLOCATE(char, (size_t)remaining + 1);
                     if (!buffer) {
                         runtimeError("Cannot allocate memory for file read.");
@@ -168,18 +176,28 @@ bool callFileMethod(Value receiver, const char* methodName, int argCount, Value*
                 runtimeError("I/O operation on closed file.");
                 return false;
             }
-            long offset = 0;
+            int64_t offset = 0;
             int whence = SEEK_SET;
-            if (argCount >= 1 && IS_NUMBER(args[0])) {
-                offset = (long)AS_NUMBER(args[0]);
+            if (argCount >= 1 && (IS_INT(args[0]) || IS_FLOAT(args[0]))) {
+                offset = IS_INT(args[0]) ? AS_INT(args[0]) : (int64_t)AS_FLOAT(args[0]);
             }
-            if (argCount >= 2 && IS_NUMBER(args[1])) {
-                int w = (int)AS_NUMBER(args[1]);
+            if (argCount >= 2 && (IS_INT(args[1]) || IS_FLOAT(args[1]))) {
+                int w = (int)(IS_INT(args[1]) ? AS_INT(args[1]) : AS_FLOAT(args[1]));
                 if (w == 1) whence = SEEK_CUR;
                 else if (w == 2) whence = SEEK_END;
             }
-            int res = fseek(file->handle, offset, whence);
+            int res = FSEEK64(file->handle, offset, whence);
             *outResult = INT_VAL((int64_t)res);
+            return true;
+        }
+
+        if (strcmp(methodName, "tell") == 0) {
+            if (!file->isOpen || file->handle == NULL) {
+                runtimeError("I/O operation on closed file.");
+                return false;
+            }
+            int64_t pos = FTELL64(file->handle);
+            *outResult = INT_VAL(pos);
             return true;
         }
 

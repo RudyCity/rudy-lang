@@ -2,7 +2,7 @@
 # JADE NextGen v2 — Real Qwen 27B LM Head Sampler (qwen_lm_head.rdy)
 # Evaluates real lm_head.weight projections from Qwen 27B shard
 # 'model-00018-of-00018.safetensors' to produce human-readable vocabulary tokens.
-# Uses chunked block streaming + CUDA acceleration to maintain < 100 MB RAM.
+# Uses hardware-accelerated simd.bf16_gemm directly on raw binary buffers.
 # =============================================================================
 import math
 import os
@@ -10,7 +10,6 @@ import simd
 import time
 
 DEFAULT_HEAD_SHARD = "models/Qwen3.8-27B/model-00018-of-00018.safetensors"
-HEAD_BASE_OFFSET = 224
 DIM = 5120
 ROW_BYTES = DIM * 2 # 10,240 bytes (BF16)
 DEFAULT_VOCAB_SCAN = 8192 # Top vocabulary tokens for fast interactive generation
@@ -25,8 +24,10 @@ class QwenLMHead:
         self.vocab_scan = vocab_scan
         self.use_cuda = use_cuda
         self.f = None
-        self._top_cache = None # Cached weights for top-N frequent vocabulary
+        self._base_offset = None
+        self._top_raw = None # Raw BF16 binary buffer for top-N vocabulary
         self._top_count = 0
+        self._norm_w = None  # Final RMSNorm weight (5120 floats)
 
     def is_available(self):
         return os.path.exists(self.shard_path)
@@ -40,86 +41,95 @@ class QwenLMHead:
             self.f.close()
             self.f = None
 
-    def preload_top_vocab(self, count=4096):
-        """Preloads top vocabulary weights into memory for fast zero-latency decoding."""
-        if self._top_cache is not None and self._top_count >= count:
+    def get_base_offset(self):
+        """Dynamically computes safetensors data start: 8 + header_size."""
+        if self._base_offset is not None:
+            return self._base_offset
+        self.open()
+        if self.f is None:
+            return 1760
+        self.f.seek(0, 0)
+        raw_sz = self.f.read(8)
+        if len(raw_sz) < 8:
+            self._base_offset = 1760
+            return 1760
+        sz = ord(raw_sz[0]) | (ord(raw_sz[1]) << 8) | (ord(raw_sz[2]) << 16) | (ord(raw_sz[3]) << 24)
+        self._base_offset = 8 + sz
+        return self._base_offset
+
+    def _apply_final_norm(self, h_vec):
+        """Applies real model.language_model.norm.weight before LM head projection."""
+        if self._norm_w is None:
+            norm_file = "experiments/jade_nextgen_v2/chunks/final_norm.bin"
+            if os.path.exists(norm_file):
+                fn = open(norm_file, "rb")
+                raw = fn.read()
+                fn.close()
+                self._norm_w = simd.bf16_to_fp32(raw)
+        if self._norm_w is not None and len(self._norm_w) == len(h_vec):
+            ss = sum([x * x for x in h_vec]) / len(h_vec)
+            scale = 1.0 / math.sqrt(ss + 0.000001)
+            return [h_vec[i] * scale * self._norm_w[i] for i in range(len(h_vec))]
+        return h_vec
+
+    def preload_top_vocab(self, count=8192):
+        """Preloads top vocabulary binary weights into memory for zero-latency decoding."""
+        if self._top_raw is not None and self._top_count >= count:
             return
         self.open()
         if self.f is None:
             return
 
+        base = self.get_base_offset()
         total_bytes = count * ROW_BYTES
-        self.f.seek(HEAD_BASE_OFFSET, 0)
+        self.f.seek(base, 0)
         raw = self.f.read(total_bytes)
-        if len(raw) < total_bytes:
-            return
-
-        # Unpack into flat float list
-        u16_list = []
-        for i in range(0, len(raw), 2):
-            b0 = ord(raw[i])
-            b1 = ord(raw[i + 1])
-            u16_list.append(b0 | (b1 << 8))
-
-        self._top_cache = simd.bf16_to_fp32(u16_list)
-        self._top_count = count
+        if len(raw) >= total_bytes:
+            self._top_raw = raw
+            self._top_count = count
 
     def predict_best_token(self, h_vec, vocab_limit=None, temperature=0.7, top_k=50):
         """Projects hidden state h_vec (dim 5120) to find the best next token ID."""
         if vocab_limit is None:
             vocab_limit = self.vocab_scan
 
-        # 1. Use preloaded top vocabulary if available
-        if self._top_cache is not None and vocab_limit <= self._top_count:
-            # Flattened weight matrix: [vocab_limit x DIM]
-            best_id = 0
-            max_logit = -1e9
-            dim = len(h_vec)
+        # 1. Apply calibrated final RMSNorm
+        h_norm = self._apply_final_norm(h_vec)
 
-            # Dot product per token
-            for t_idx in range(vocab_limit):
-                off = t_idx * dim
-                dot = 0.0
-                for d in range(dim):
-                    dot += h_vec[d] * self._top_cache[off + d]
-                if dot > max_logit:
-                    max_logit = dot
-                    best_id = t_idx
-            return best_id
+        # 2. Fast path: Use preloaded raw binary buffer with C/SIMD gemm
+        if self._top_raw is not None and vocab_limit <= self._top_count:
+            logits = simd.bf16_gemm(h_norm, self._top_raw, vocab_limit, DIM)
+            if len(logits) > 0:
+                best_id = 0
+                max_logit = logits[0]
+                for i in range(1, len(logits)):
+                    if logits[i] > max_logit:
+                        max_logit = logits[i]
+                        best_id = i
+                return best_id
 
-        # 2. On-demand block streaming from disk
+        # 3. Fallback: On-demand streaming from disk using raw binary blocks
         self.open()
         if self.f is None:
             return 0
 
+        base = self.get_base_offset()
         best_id = 0
         max_logit = -1e9
-        block_tokens = 512
-        dim = len(h_vec)
+        block_tokens = 1024
 
         for b_start in range(0, vocab_limit, block_tokens):
             cur_tokens = min(block_tokens, vocab_limit - b_start)
             req_bytes = cur_tokens * ROW_BYTES
-            self.f.seek(HEAD_BASE_OFFSET + b_start * ROW_BYTES, 0)
+            self.f.seek(base + b_start * ROW_BYTES, 0)
             raw = self.f.read(req_bytes)
             if len(raw) < req_bytes:
                 break
 
-            u16_list = []
-            for i in range(0, len(raw), 2):
-                b0 = ord(raw[i])
-                b1 = ord(raw[i + 1])
-                u16_list.append(b0 | (b1 << 8))
-
-            f_block = simd.bf16_to_fp32(u16_list)
-
-            for t_idx in range(cur_tokens):
-                off = t_idx * dim
-                dot = 0.0
-                for d in range(dim):
-                    dot += h_vec[d] * f_block[off + d]
-                if dot > max_logit:
-                    max_logit = dot
-                    best_id = b_start + t_idx
+            block_logits = simd.bf16_gemm(h_norm, raw, cur_tokens, DIM)
+            for i in range(len(block_logits)):
+                if block_logits[i] > max_logit:
+                    max_logit = block_logits[i]
+                    best_id = b_start + i
 
         return best_id

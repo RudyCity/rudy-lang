@@ -405,7 +405,20 @@ static Value simdFp32ToBf16Native(int argCount, Value* args) {
 }
 
 static Value simdBf16ToFp32Native(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+    if (argCount < 1) return OBJ_VAL(newList());
+    if (IS_STRING(args[0])) {
+        ObjString* str = AS_STRING(args[0]);
+        int count = str->length / 2;
+        const uint16_t* u16 = (const uint16_t*)str->chars;
+        ObjList* out = newListWithCapacity(count);
+        push(OBJ_VAL(out));
+        for (int i = 0; i < count; i++) {
+            out->items.values[i] = FLOAT_VAL((double)bf16_to_float(u16[i]));
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (!IS_LIST(args[0])) return OBJ_VAL(newList());
     ObjList* in = AS_LIST(args[0]);
     int count = in->items.count;
 
@@ -421,15 +434,20 @@ static Value simdBf16ToFp32Native(int argCount, Value* args) {
 }
 
 static Value simdBf16GemmNative(int argCount, Value* args) {
-    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
+    if (argCount < 4 || !IS_LIST(args[0]) || (!IS_LIST(args[1]) && !IS_STRING(args[1])) ||
+        !IS_INT(args[2]) || !IS_INT(args[3])) {
         return OBJ_VAL(newList());
     }
     ObjList* x = AS_LIST(args[0]);
-    ObjList* w = AS_LIST(args[1]);
     int out_feat = (int)AS_INT(args[2]);
     int in_feat = (int)AS_INT(args[3]);
+    if (x->items.count < in_feat) return OBJ_VAL(newList());
 
-    if (x->items.count < in_feat || w->items.count < out_feat * in_feat) return OBJ_VAL(newList());
+    bool is_str = IS_STRING(args[1]);
+    ObjList* w_list = is_str ? NULL : AS_LIST(args[1]);
+    const uint16_t* w_str = is_str ? (const uint16_t*)AS_STRING(args[1])->chars : NULL;
+    if (is_str && AS_STRING(args[1])->length < out_feat * in_feat * 2) return OBJ_VAL(newList());
+    if (!is_str && w_list->items.count < out_feat * in_feat) return OBJ_VAL(newList());
 
     ObjList* res = newListWithCapacity(out_feat);
     push(OBJ_VAL(res));
@@ -440,25 +458,25 @@ static Value simdBf16GemmNative(int argCount, Value* args) {
         int k = 0;
         for (; k + 4 <= in_feat; k += 4) {
             double x0 = IS_NUMBER(x->items.values[k+0]) ? AS_NUMBER(x->items.values[k+0]) : 0.0;
-            uint16_t bf0 = (uint16_t)(IS_INT(w->items.values[w_offset+k+0]) ? AS_INT(w->items.values[w_offset+k+0]) : 0);
+            uint16_t bf0 = is_str ? w_str[w_offset+k+0] : (uint16_t)(IS_INT(w_list->items.values[w_offset+k+0]) ? AS_INT(w_list->items.values[w_offset+k+0]) : 0);
             sum0 += x0 * (double)bf16_to_float(bf0);
 
             double x1 = IS_NUMBER(x->items.values[k+1]) ? AS_NUMBER(x->items.values[k+1]) : 0.0;
-            uint16_t bf1 = (uint16_t)(IS_INT(w->items.values[w_offset+k+1]) ? AS_INT(w->items.values[w_offset+k+1]) : 0);
+            uint16_t bf1 = is_str ? w_str[w_offset+k+1] : (uint16_t)(IS_INT(w_list->items.values[w_offset+k+1]) ? AS_INT(w_list->items.values[w_offset+k+1]) : 0);
             sum1 += x1 * (double)bf16_to_float(bf1);
 
             double x2 = IS_NUMBER(x->items.values[k+2]) ? AS_NUMBER(x->items.values[k+2]) : 0.0;
-            uint16_t bf2 = (uint16_t)(IS_INT(w->items.values[w_offset+k+2]) ? AS_INT(w->items.values[w_offset+k+2]) : 0);
+            uint16_t bf2 = is_str ? w_str[w_offset+k+2] : (uint16_t)(IS_INT(w_list->items.values[w_offset+k+2]) ? AS_INT(w_list->items.values[w_offset+k+2]) : 0);
             sum2 += x2 * (double)bf16_to_float(bf2);
 
             double x3 = IS_NUMBER(x->items.values[k+3]) ? AS_NUMBER(x->items.values[k+3]) : 0.0;
-            uint16_t bf3 = (uint16_t)(IS_INT(w->items.values[w_offset+k+3]) ? AS_INT(w->items.values[w_offset+k+3]) : 0);
+            uint16_t bf3 = is_str ? w_str[w_offset+k+3] : (uint16_t)(IS_INT(w_list->items.values[w_offset+k+3]) ? AS_INT(w_list->items.values[w_offset+k+3]) : 0);
             sum3 += x3 * (double)bf16_to_float(bf3);
         }
         double dot_val = sum0 + sum1 + sum2 + sum3;
         for (; k < in_feat; k++) {
             double xk = IS_NUMBER(x->items.values[k]) ? AS_NUMBER(x->items.values[k]) : 0.0;
-            uint16_t bfk = (uint16_t)(IS_INT(w->items.values[w_offset+k]) ? AS_INT(w->items.values[w_offset+k]) : 0);
+            uint16_t bfk = is_str ? w_str[w_offset+k] : (uint16_t)(IS_INT(w_list->items.values[w_offset+k]) ? AS_INT(w_list->items.values[w_offset+k]) : 0);
             dot_val += xk * (double)bf16_to_float(bfk);
         }
         res->items.values[c] = FLOAT_VAL(dot_val);

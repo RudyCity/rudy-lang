@@ -27,8 +27,8 @@ class QwenStreamPipeline:
             import qwen_embed
             import qwen_lm_head
             self.real_embed = qwen_embed.QwenEmbedding()
-            self.real_head = qwen_lm_head.QwenLMHead()
-            self.real_head.preload_top_vocab(4096)
+            self.real_head = qwen_lm_head.QwenLMHead(vocab_scan=8192)
+            self.real_head.preload_top_vocab(8192)
         else:
             self.tok_emb = nn.Embedding(vsz, dim)
             self.head = nn.Linear(dim, vsz)

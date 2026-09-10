@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.192.0
+## 🚀 Key Features of Rudy v7.193.0
 
 ### 0. Native DeepSeek V4.1-Flash Architecture & Layout Transformations (v7.191.0)
 Rudy v7.191.0 introduces native C implementations of key architectural innovations from **DeepSeek V4.1-Flash** directly in core `torch` and `torch.nn`:
