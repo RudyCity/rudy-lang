@@ -38,6 +38,12 @@ class StreamLayer:
             return cpath
         return None
 
+    def bitlora_chunk_file(self):
+        cpath = "experiments/jade_nextgen_v2/chunks/layer_" + str(self.layer_idx).zfill(2) + ".bitlora"
+        if os.path.exists(cpath):
+            return cpath
+        return None
+
     def is_loaded(self):
         return self._is_loaded
 
