@@ -17,8 +17,8 @@
 
 ## 2. Modular (one file = one job)
 
-- `qwen_tokenizer.rdy` (primary) / `jade_tokenizer.rdy` (offline fallback)
-  / `model_v2.rdy` (later) / `train_*.rdy` (later) / `eval_*.rdy` (later)
+- `qwen_tokenizer.rdy` (unified Qwen3.8-27B 248,320 vocab)
+  / `model_v2.rdy` / `qwen_head.rdy` / `train_*.rdy` (later) / `eval_*.rdy` (later)
   / `stageN_*_test.rdy` (verification).
 - Shared code in modules, never copy-pasted. No circular imports.
 

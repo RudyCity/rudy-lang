@@ -1,6 +1,6 @@
 # JADE NextGen v2 — new architecture experiment (Adinda + Qwen powered)
 # Stage 0: Qwen3.8-27B tokenizer 248,320 (live Bonsai GGUF) — DONE
-#   qwen_tokenizer.rdy (primary) | jade_tokenizer.rdy (offline fallback)
+#   qwen_tokenizer.rdy (unified Qwen3.8-27B 248,320 vocab bridge)
 # Stage 1a: v2 tiny model (dim 256, 4 blocks, RoPE, MoE-8x, per-block TTT) — DONE
 #   model_v2.rdy | tests/stage1a_model_smoke.rdy (131M params, loss decreases)
 # Stage 1d: QwenHead modular GQA + QK-Norm + SwiGLU — DONE

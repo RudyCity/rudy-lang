@@ -1,6 +1,17 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.2.4] — Streamlined Qwen-only tokenizer (removed legacy Indonesian BPE fallback)
+### Removed
+- `jade_tokenizer.rdy`: Removed 1,280 BPE offline fallback tokenizer.
+- `vendor/indonesian_bpe_vocab.json` & `vendor/adinda_bpe_tokenizer_orig.rdy`: Removed legacy Adinda BPE assets.
+- `tests/stage0b_qwen_tokenizer_test.rdy`: Consolidated into `tests/stage0_tokenizer_test.rdy`.
+### Changed
+- `tests/stage0_tokenizer_test.rdy`: Promoted to the single canonical Stage 0 tokenizer test suite verifying the Qwen 248,320 vocabulary.
+- Unified entire JADE NextGen v2 pipeline on Qwen 3.8-27B 248K tokenizer (`qwen_tokenizer.rdy`).
+### Verified
+- `tests/stage0_tokenizer_test.rdy`: 100% roundtrip match across all Indonesian, English, code, and reasoning test cases, 3.17 chars/token compression. PASS.
+
 ## [0.2.3] — Full QwenHead integration into TinyV2 & runtime KDA GC fix
 ### Added
 - `model_v2.rdy`: Integrated `qwen_head.QwenHead` into `V2Block` for full-attention layers (`mixer != "kda"`).

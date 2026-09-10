@@ -1,14 +1,13 @@
-# Stage 0 — JADE tokenizer test: OOV, roundtrip, compression, hard words
+# Stage 0 — Qwen 248K primary tokenizer test: OOV, roundtrip, compression
 # Run log: logs/stage0_tokenizer_test.log
 import sys
 sys.path.append("experiments/jade_nextgen_v2")
-import jade_tokenizer as jtok
+import qwen_tokenizer as qtok
 
-print("=== STAGE 0: JADE TOKENIZER ===")
-tok = jtok.JadeBPETokenizer()
-print("vocab_size:", tok.vocab_size())
+print("=== STAGE 0: QWEN 248K TOKENIZER ===")
+tok = qtok.QwenTokenizer()
+print("vocab_size:", tok.vocab_size(), "| live:", tok.is_live())
 
-# 1. Words that became <unk> under the old WordTokenizer
 tests = [
     "Apa itu gravitasi?",
     "Bagaimana mekanisme attention dalam Transformers?",
@@ -17,27 +16,16 @@ tests = [
     "Jakarta nusantara papua kalimantan",
     "def fibonacci(n): return n if n < 2 else fibonacci(n-1) + fibonacci(n-2)",
 ]
-oov = 0
 for s in tests:
     ids = tok.encode(s)
     back = tok.decode(ids)
-    has_unk = 3 in ids
-    if has_unk:
-        oov = oov + 1
     print("---")
-    print("IN :", s[:80])
-    print("IDS:", len(ids), "tokens | has_unk:", has_unk)
-    print("OUT:", back[:80])
+    print("IN :", s[:70])
+    print("IDS:", len(ids), "tokens | head:", ids[:8])
+    print("OUT:", back[:70])
+    print("ROUNDTRIP:", back == s)
 
-print("\nOOV cases:", oov, "/", len(tests))
-
-# 2. Compression vs byte-level
 s = tests[3]
 ids = tok.encode(s)
 print("\nCompression:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
-
-# 3. Save/load roundtrip
-tok.save("experiments/jade_nextgen_v2/checkpoints/vocab_snapshot.json")
-tok2 = jtok.JadeBPETokenizer("experiments/jade_nextgen_v2/checkpoints/vocab_snapshot.json")
-print("Reload vocab_size:", tok2.vocab_size(), "| match:", tok2.vocab_size() == tok.vocab_size())
 print("=== STAGE 0 DONE ===")
