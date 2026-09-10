@@ -155,6 +155,7 @@ set(RUDY_CORE_SOURCES
     src/stdlib/builtin_stdlib_dataset.c
     src/stdlib/builtin_stdlib_io.c
     src/stdlib/builtin_stdlib_data.c
+    src/stdlib/builtin_stdlib_formats.c
     src/stdlib/builtin_stdlib_ext.c
     src/stdlib/builtin_url.c
     src/stdlib/builtin_glob.c

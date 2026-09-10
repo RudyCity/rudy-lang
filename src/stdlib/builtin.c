@@ -92,6 +92,7 @@ void registerStandardModules(void) {
     registerBuiltinPolyglot();
     registerBuiltinStdlibSys();
     registerBuiltinStdlibData();
+    registerBuiltinStdlibFormats();
     registerBuiltinEnterprise();
     registerBuiltinStdlibExt();
     registerBuiltinReflect();

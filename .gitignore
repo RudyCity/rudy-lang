@@ -42,3 +42,6 @@ dist/
 tasks_store.json
 *.db
 third_party/llama_bin/
+wordpress_live.html
+wp_posts_api.json
+scratch/

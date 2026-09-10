@@ -1,4 +1,4 @@
-﻿# 🔧 RudyLang — Refactor Modular TODO
+# 🔧 RudyLang — Refactor Modular TODO
 
 > Status: COMPLETED ✅ · Target: semua file `<= 1.000 LOC` (sesuai AGENTS.md)
 > Last updated: 2026-09-01
@@ -16,6 +16,7 @@
 | `src/object.c` | **1.554** | `object.c` + 3 modular files | **<= 592** | ✅ Selesai |
 | `src/quickjs_bridge.c` | **1.096** | `quickjs_bridge.c` + 3 modular files | **<= 461** | ✅ Selesai |
 | `src/autograd.c` | **1.050** | `autograd.c` + 2 modular files | **<= 550** | ✅ Selesai |
+| `src/stdlib/builtin_stdlib_data.c` | **1.005** | `builtin_stdlib_data.c` + `builtin_stdlib_formats.c` | **<= 590** | ✅ Selesai |
 
 ---
 

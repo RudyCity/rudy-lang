@@ -103,6 +103,7 @@ void registerBuiltinBridges(void);
 void registerBuiltinPolyglot(void);
 void registerBuiltinStdlibSys(void);
 void registerBuiltinStdlibData(void);
+void registerBuiltinStdlibFormats(void);
 void registerBuiltinEnterprise(void);
 void registerBuiltinExtra(void);
 void registerBuiltinStdlibExt(void);
