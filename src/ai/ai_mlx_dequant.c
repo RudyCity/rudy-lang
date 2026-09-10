@@ -4,7 +4,34 @@ void mlxDequantGroup4BitU32(const uint32_t* u32Src, float* dst, int numElements,
     int u32Count = numElements / 8;
     int rem = numElements % 8;
 
-    for (int i = 0; i < u32Count; i++) {
+    int i = 0;
+    // Unroll 2x (16 elements = 2 uint32s per iteration) to maximize superscalar throughput
+    for (; i + 1 < u32Count; i += 2) {
+        uint32_t u0 = u32Src[i];
+        uint32_t u1 = u32Src[i + 1];
+        float* d0 = dst + (i * 8);
+        float* d1 = dst + ((i + 1) * 8);
+
+        d0[0] = (float)((u0      ) & 0x0F) * scale + bias;
+        d0[1] = (float)((u0 >>  4) & 0x0F) * scale + bias;
+        d0[2] = (float)((u0 >>  8) & 0x0F) * scale + bias;
+        d0[3] = (float)((u0 >> 12) & 0x0F) * scale + bias;
+        d0[4] = (float)((u0 >> 16) & 0x0F) * scale + bias;
+        d0[5] = (float)((u0 >> 20) & 0x0F) * scale + bias;
+        d0[6] = (float)((u0 >> 24) & 0x0F) * scale + bias;
+        d0[7] = (float)((u0 >> 28) & 0x0F) * scale + bias;
+
+        d1[0] = (float)((u1      ) & 0x0F) * scale + bias;
+        d1[1] = (float)((u1 >>  4) & 0x0F) * scale + bias;
+        d1[2] = (float)((u1 >>  8) & 0x0F) * scale + bias;
+        d1[3] = (float)((u1 >> 12) & 0x0F) * scale + bias;
+        d1[4] = (float)((u1 >> 16) & 0x0F) * scale + bias;
+        d1[5] = (float)((u1 >> 20) & 0x0F) * scale + bias;
+        d1[6] = (float)((u1 >> 24) & 0x0F) * scale + bias;
+        d1[7] = (float)((u1 >> 28) & 0x0F) * scale + bias;
+    }
+
+    for (; i < u32Count; i++) {
         uint32_t u = u32Src[i];
         float* d = dst + (i * 8);
         d[0] = (float)((u      ) & 0x0F) * scale + bias;
@@ -30,7 +57,25 @@ void mlxDequantGroup4BitU8(const uint8_t* u8Src, float* dst, int numElements, fl
     int byteCount = numElements / 2;
     int rem = numElements % 2;
 
-    for (int i = 0; i < byteCount; i++) {
+    int i = 0;
+    // Unroll 4x (8 elements = 4 bytes per iteration)
+    for (; i + 3 < byteCount; i += 4) {
+        uint8_t u0 = u8Src[i];
+        uint8_t u1 = u8Src[i + 1];
+        uint8_t u2 = u8Src[i + 2];
+        uint8_t u3 = u8Src[i + 3];
+
+        dst[i * 2 + 0] = (float)(u0 & 0x0F) * scale + bias;
+        dst[i * 2 + 1] = (float)((u0 >> 4) & 0x0F) * scale + bias;
+        dst[i * 2 + 2] = (float)(u1 & 0x0F) * scale + bias;
+        dst[i * 2 + 3] = (float)((u1 >> 4) & 0x0F) * scale + bias;
+        dst[i * 2 + 4] = (float)(u2 & 0x0F) * scale + bias;
+        dst[i * 2 + 5] = (float)((u2 >> 4) & 0x0F) * scale + bias;
+        dst[i * 2 + 6] = (float)(u3 & 0x0F) * scale + bias;
+        dst[i * 2 + 7] = (float)((u3 >> 4) & 0x0F) * scale + bias;
+    }
+
+    for (; i < byteCount; i++) {
         uint8_t u = u8Src[i];
         dst[i * 2 + 0] = (float)(u & 0x0F) * scale + bias;
         dst[i * 2 + 1] = (float)((u >> 4) & 0x0F) * scale + bias;
@@ -77,14 +122,31 @@ void mlxDequantRowAffine(const uint8_t* wRow, float* dstRow, uint32_t inFeatures
     int numGroups = (int)((inFeatures + (uint32_t)groupSize - 1) / (uint32_t)groupSize);
     uint32_t wColOffset = 0;
 
+    const uint16_t* sF16 = (sDType == MLX_DTYPE_F16) ? (const uint16_t*)sRow : NULL;
+    const float* sF32 = (sDType == MLX_DTYPE_F32) ? (const float*)sRow : NULL;
+    const uint16_t* sBF16 = (sDType == MLX_DTYPE_BF16) ? (const uint16_t*)sRow : NULL;
+
+    const uint16_t* bF16 = (bDType == MLX_DTYPE_F16) ? (const uint16_t*)bRow : NULL;
+    const float* bF32 = (bDType == MLX_DTYPE_F32) ? (const float*)bRow : NULL;
+    const uint16_t* bBF16 = (bDType == MLX_DTYPE_BF16) ? (const uint16_t*)bRow : NULL;
+
     for (int g = 0; g < numGroups; g++) {
         int gElems = groupSize;
         if (wColOffset + (uint32_t)gElems > inFeatures) {
             gElems = (int)(inFeatures - wColOffset);
         }
 
-        float scale = sRow ? mlxDecodeFloatFast(sRow, sDType, (size_t)g) : 1.0f;
-        float bias = bRow ? mlxDecodeFloatFast(bRow, bDType, (size_t)g) : 0.0f;
+        float scale = 1.0f;
+        if (sF16) scale = rmdlFp16ToFloat(sF16[g]);
+        else if (sF32) scale = sF32[g];
+        else if (sBF16) scale = rmdlBf16ToFloat(sBF16[g]);
+        else if (sRow) scale = mlxDecodeFloatFast(sRow, sDType, (size_t)g);
+
+        float bias = 0.0f;
+        if (bF16) bias = rmdlFp16ToFloat(bF16[g]);
+        else if (bF32) bias = bF32[g];
+        else if (bBF16) bias = rmdlBf16ToFloat(bBF16[g]);
+        else if (bRow) bias = mlxDecodeFloatFast(bRow, bDType, (size_t)g);
 
         float* dGroup = dstRow + wColOffset;
 
@@ -103,7 +165,6 @@ void mlxDequantRowAffine(const uint8_t* wRow, float* dstRow, uint32_t inFeatures
             const uint8_t* u8Data = wRow + wColOffset;
             mlxDequantGroup8Bit(u8Data, dGroup, gElems, scale, bias);
         } else {
-            // Default 4-bit U32 fallback
             const uint32_t* u32Data = (const uint32_t*)wRow + (wColOffset / 8);
             mlxDequantGroup4BitU32(u32Data, dGroup, gElems, scale, bias);
         }

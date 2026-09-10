@@ -642,11 +642,6 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
             size_t sRowBytes = (size_t)scalesCols * (sDType == MLX_DTYPE_F32 ? 4 : 2);
             size_t bRowBytes = (bIdx >= 0) ? (size_t)scalesCols * (bDType == MLX_DTYPE_F32 ? 4 : 2) : 0;
 
-            uint8_t* wRow = (uint8_t*)malloc(wRowBytes);
-            uint8_t* sRow = (uint8_t*)malloc(sRowBytes);
-            uint8_t* bRow = (bIdx >= 0) ? (uint8_t*)malloc(bRowBytes) : NULL;
-            float* rowFp32 = (float*)malloc(cols * sizeof(float));
-
             FILE* fW = shards.files[convTensors[t].shardIdx];
             FILE* fS = shards.files[rawTensors[sIdx].shardIdx];
             FILE* fB = (bIdx >= 0) ? shards.files[rawTensors[bIdx].shardIdx] : NULL;
@@ -655,19 +650,46 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
             int64_t sBase = shards.baseOffsets[rawTensors[sIdx].shardIdx] + (int64_t)rawTensors[sIdx].dataOffsetStart;
             int64_t bBase = (bIdx >= 0) ? shards.baseOffsets[rawTensors[bIdx].shardIdx] + (int64_t)rawTensors[bIdx].dataOffsetStart : 0;
 
+            // Pre-cache scales and biases per layer into contiguous RAM (typically 1-2 MB total).
+            // This completely eliminates thousands of interleaved disk seeks across rows and allows pure sequential streaming of weights.
+            size_t sTotalBytes = (size_t)(rawTensors[sIdx].dataOffsetEnd - rawTensors[sIdx].dataOffsetStart);
+            size_t bTotalBytes = (bIdx >= 0) ? (size_t)(rawTensors[bIdx].dataOffsetEnd - rawTensors[bIdx].dataOffsetStart) : 0;
+
+            uint8_t* sAll = (uint8_t*)malloc(sTotalBytes);
+            if (sAll) {
+                FSEEK64(fS, sBase, SEEK_SET);
+                fread(sAll, 1, sTotalBytes, fS);
+            }
+            uint8_t* bAll = (bIdx >= 0 && bTotalBytes > 0) ? (uint8_t*)malloc(bTotalBytes) : NULL;
+            if (bAll) {
+                FSEEK64(fB, bBase, SEEK_SET);
+                fread(bAll, 1, bTotalBytes, fB);
+            }
+
+            uint8_t* wRow = (uint8_t*)malloc(wRowBytes);
+            uint8_t* sRow = (!sAll) ? (uint8_t*)malloc(sRowBytes) : NULL;
+            uint8_t* bRow = (bIdx >= 0 && !bAll) ? (uint8_t*)malloc(bRowBytes) : NULL;
+            float* rowFp32 = (float*)malloc(cols * sizeof(float));
+
+            // Seek weights once and read sequentially with maximum disk bandwidth
+            FSEEK64(fW, wBase, SEEK_SET);
+
             for (uint32_t r = 0; r < rows; r++) {
-                FSEEK64(fW, wBase + (int64_t)(r * wRowBytes), SEEK_SET);
                 fread(wRow, 1, wRowBytes, fW);
 
-                FSEEK64(fS, sBase + (int64_t)(r * sRowBytes), SEEK_SET);
-                fread(sRow, 1, sRowBytes, fS);
+                const uint8_t* sRowPtr = sAll ? (sAll + (r * sRowBytes)) : sRow;
+                const uint8_t* bRowPtr = bAll ? (bAll + (r * bRowBytes)) : bRow;
 
-                if (bRow && fB) {
+                if (!sAll) {
+                    FSEEK64(fS, sBase + (int64_t)(r * sRowBytes), SEEK_SET);
+                    fread(sRow, 1, sRowBytes, fS);
+                }
+                if (bRow && !bAll) {
                     FSEEK64(fB, bBase + (int64_t)(r * bRowBytes), SEEK_SET);
                     fread(bRow, 1, bRowBytes, fB);
                 }
 
-                mlxDequantRowAffine(wRow, rowFp32, cols, sRow, bRow, wDType, sDType, bDType, quantBits, gSize);
+                mlxDequantRowAffine(wRow, rowFp32, cols, sRowPtr, bRowPtr, wDType, sDType, bDType, quantBits, gSize);
 
                 if (tFlags & RMDL_FLAG_FP32) {
                     fwrite(rowFp32, sizeof(float), cols, fOut);
@@ -687,8 +709,10 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
                 }
             }
 
+            if (sAll) free(sAll);
+            if (bAll) free(bAll);
             free(wRow);
-            free(sRow);
+            if (sRow) free(sRow);
             if (bRow) free(bRow);
             free(rowFp32);
         } else {
@@ -701,12 +725,12 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
 
             uint8_t* rawChunkBuf = (uint8_t*)malloc(kChunkElems * elemBytes);
             uint64_t processed = 0;
+            FSEEK64(fRaw, tensorBase, SEEK_SET);
 
             while (processed < elems) {
                 uint64_t chunk = elems - processed;
                 if (chunk > kChunkElems) chunk = kChunkElems;
 
-                FSEEK64(fRaw, tensorBase + (int64_t)(processed * elemBytes), SEEK_SET);
                 fread(rawChunkBuf, elemBytes, (size_t)chunk, fRaw);
 
                 for (uint64_t k = 0; k < chunk; k++) {
