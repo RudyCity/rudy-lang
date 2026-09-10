@@ -25,6 +25,10 @@ bool cudaTensorSyncToDevice(ObjTensor* t);
 bool cudaLinearForward(ObjTensor* x, ObjTensor* w, ObjTensor* b, ObjTensor* out);
 bool cudaRMSNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* out, double eps);
 bool cudaEmbeddingForward(ObjTensor* w, ObjTensor* indices, ObjTensor* out);
+bool cudaLayerNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, ObjTensor* out, double eps);
+bool cudaActivationForward(ObjTensor* x, ObjTensor* out, int act_type);
+bool cudaCrossEntropyForward(ObjTensor* x, ObjTensor* target, ObjTensor* loss);
+bool cudaRoPEForward(ObjTensor* x, ObjTensor* cos_tab, ObjTensor* sin_tab, ObjTensor* out, int batches, int seq_len, int num_heads, int head_dim);
 
 // High-Level GPU Autograd Neural Backward Operations
 bool cudaLinearBackward(ObjTensor* x, ObjTensor* w, ObjTensor* dy,
@@ -32,14 +36,22 @@ bool cudaLinearBackward(ObjTensor* x, ObjTensor* w, ObjTensor* dy,
 bool cudaRMSNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
                          ObjTensor* dx, ObjTensor* dgamma, double eps);
 bool cudaEmbeddingBackward(ObjTensor* dy, ObjTensor* indices, ObjTensor* dw);
+bool cudaLayerNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
+                          ObjTensor* dx, ObjTensor* dgamma, ObjTensor* dbeta, double eps);
+bool cudaActivationBackward(ObjTensor* x, ObjTensor* dy, ObjTensor* dx, int act_type);
+bool cudaCrossEntropyBackward(ObjTensor* x, ObjTensor* target, ObjTensor* grad_loss, ObjTensor* dx);
 
 // High-Level GPU In-Place Optimizer Step
 bool cudaAdamWStep(ObjTensor* p, ObjTensor* g, ObjTensor* m, ObjTensor* v,
                    double lr, double beta1, double beta2, double eps,
                    double weight_decay, int64_t stepCount);
+bool cudaSGDStep(ObjTensor* p, ObjTensor* g, ObjTensor* v,
+                 double lr, double momentum, double weight_decay, bool has_v);
 
 // Neural Layer GPU Forward Helpers (invoked by nnForwardExtra)
 bool nnForwardGpuEmbedding(ObjTensor* W, ObjTensor* x, int64_t D, ObjTensor** outTensor);
 bool nnForwardGpuRMSNorm(ObjTensor* x, ObjTensor* gamma, double eps, ObjTensor** outTensor);
+bool nnForwardGpuLayerNorm(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, double eps, ObjTensor** outTensor);
+bool nnForwardGpuCrossEntropy(ObjTensor* logits, ObjTensor* target, ObjTensor** outLoss);
 
 #endif // RUDY_CUDA_AUTOGRAD_H

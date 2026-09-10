@@ -369,41 +369,32 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         ObjTensor* gamma = AS_TENSOR(wVal);
         ObjTensor* beta = (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) ? AS_TENSOR(bVal) : NULL;
         double eps = (dictGetByCString(dict, "eps", &epsVal) && IS_NUMBER(epsVal)) ? AS_NUMBER(epsVal) : 1e-5;
-        int64_t D = gamma->totalElements;
-        int64_t total = x->totalElements;
-        int64_t batches = total / D;
 
+        ObjTensor* gpuOut = NULL;
+        if (nnForwardGpuLayerNorm(x, gamma, beta, eps, &gpuOut)) {
+            *outResult = OBJ_VAL(gpuOut);
+            return true;
+        }
+
+        int64_t D = gamma->totalElements, batches = x->totalElements / D;
         ObjTensor* out = newTensor(x->ndim, x->shape);
         const double* gammaData = tensorGetDataOrDequant(gamma);
         const double* betaData = beta ? tensorGetDataOrDequant(beta) : NULL;
         for (int64_t b = 0; b < batches; b++) {
-            double* row = x->data + (b * D);
-            double* outRow = out->data + (b * D);
-            double mean = 0.0;
+            double *row = x->data + (b * D), *outRow = out->data + (b * D), mean = 0.0, var = 0.0;
             for (int64_t d = 0; d < D; d++) mean += row[d];
             mean /= (double)D;
-
-            double var = 0.0;
+            for (int64_t d = 0; d < D; d++) { double diff = row[d] - mean; var += diff * diff; }
+            double invStd = 1.0 / sqrt((var / (double)D) + eps);
             for (int64_t d = 0; d < D; d++) {
-                double diff = row[d] - mean;
-                var += diff * diff;
-            }
-            var /= (double)D;
-            double invStd = 1.0 / sqrt(var + eps);
-
-            for (int64_t d = 0; d < D; d++) {
-                double x_hat = (row[d] - mean) * invStd;
-                outRow[d] = x_hat * gammaData[d] + (betaData ? betaData[d] : 0.0);
+                outRow[d] = (row[d] - mean) * invStd * gammaData[d] + (betaData ? betaData[d] : 0.0);
             }
         }
         if (x->requiresGrad || gamma->requiresGrad) {
             out->requiresGrad = true;
             out->op = AUTOGRAD_LAYERNORM;
-            out->prev1 = x;
-            out->prev2 = gamma;
-            out->prev3 = beta;
-            out->scalarParam = eps;
-            out->intParam1 = (int)D;
+            out->prev1 = x; out->prev2 = gamma; out->prev3 = beta;
+            out->scalarParam = eps; out->intParam1 = (int)D;
         }
         *outResult = OBJ_VAL(out);
         return true;

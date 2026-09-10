@@ -273,6 +273,10 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_RELU: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
+                        cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 0);
+                        break;
+                    }
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         if (node->prev1->data[k] > 0.0) {
                             node->prev1->grad->data[k] += node->grad->data[k];
@@ -284,6 +288,10 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_SIGMOID: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
+                        cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 3);
+                        break;
+                    }
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         double s = node->data[k];
                         node->prev1->grad->data[k] += node->grad->data[k] * s * (1.0 - s);
@@ -294,6 +302,10 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_TANH: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
+                        cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 4);
+                        break;
+                    }
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         double th = node->data[k];
                         node->prev1->grad->data[k] += node->grad->data[k] * (1.0 - th * th);
@@ -378,6 +390,11 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* target = node->prev2;
                 if (pred && pred->requiresGrad) {
                     ensureGrad(pred);
+                    if ((node->onGpu || pred->onGpu || (target && target->onGpu)) &&
+                        cudaAutogradIsAvailable() && pred->ndim == 2 && target && target->ndim == 1) {
+                        cudaCrossEntropyBackward(pred, target, node->grad, pred->grad);
+                        break;
+                    }
                     double g = node->grad->data[0];
                     if (pred->ndim == 2 && target && target->ndim == 1 && pred->shape[0] == target->shape[0]) {
                         int64_t seq = pred->shape[0];
@@ -576,6 +593,10 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_GELU: {
                 if (node->prev1 && node->prev1->requiresGrad) {
                     ensureGrad(node->prev1);
+                    if ((node->onGpu || node->prev1->onGpu) && cudaAutogradIsAvailable()) {
+                        cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 1);
+                        break;
+                    }
                     const double sqrt2_pi = 0.7978845608;
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         double x = node->prev1->data[k];
@@ -674,6 +695,19 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* gamma = node->prev2;
                 ObjTensor* beta = node->prev3;
                 int64_t D = (int64_t)node->intParam1;
+                if (X && (node->onGpu || X->onGpu || (gamma && gamma->onGpu)) && cudaAutogradIsAvailable()) {
+                    if (X->requiresGrad) ensureGrad(X);
+                    if (gamma && gamma->requiresGrad) ensureGrad(gamma);
+                    if (beta && beta->requiresGrad) ensureGrad(beta);
+                    double eps = node->scalarParam > 0.0 ? node->scalarParam : 1e-5;
+                    if (cudaLayerNormBackward(X, gamma, node->grad,
+                                              X->requiresGrad ? X->grad : NULL,
+                                              (gamma && gamma->requiresGrad) ? gamma->grad : NULL,
+                                              (beta && beta->requiresGrad) ? beta->grad : NULL,
+                                              eps)) {
+                        break;
+                    }
+                }
                 if (gamma && gamma->requiresGrad && node->grad && D > 0) {
                     ensureGrad(gamma);
                     int64_t batches = node->totalElements / D;

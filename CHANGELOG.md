@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.190.0] - 2026-09-10
+
+### Added
+- **Full Native CUDA GPU Neural Autograd Completion (`src/cuda/rudy_cuda_ext.cu`, `src/ai/cuda_autograd.c`, `include/rudy/ai/cuda_autograd.h`)**:
+  - Expanded native FP64 CUDA execution engine to full coverage across core deep learning layers, activations, loss functions, optimizers, and transformer positional encoders on NVIDIA RTX GPUs:
+    - `torch.nn.LayerNorm`: Parallel mean, variance, and normalization forward pass (`layernorm_fwd_f64_kernel`) and exact analytical backward gradient propagation ($dX, d\gamma, d\beta$) on GPU (`layernorm_bwd_f64_kernel`).
+    - Pointwise Activations on GPU: `ReLU`, `GELU` (tanh approximation), `SiLU` (Swish), `Sigmoid`, and `Tanh` forward (`activation_fwd_f64_kernel`) and backward analytical gradient propagation (`activation_bwd_f64_kernel`).
+    - `torch.nn.CrossEntropyLoss`: Numerically stable parallel log-sum-exp forward pass (`cross_entropy_fwd_f64_kernel`) and analytical backward gradient propagation ($p - target$) directly on GPU (`cross_entropy_bwd_f64_kernel`).
+    - `torch.optim.SGD`: Fused in-place velocity buffer tracking, momentum accumulation, and L2 weight decay parameter update kernel (`sgd_step_f64_kernel`) on GPU.
+    - Rotary Position Embedding (`torch.apply_rotary_emb` / RoPE): High-throughput parallel 2D complex-plane coordinate rotation kernel (`rope_fwd_f64_kernel`) executing directly on GPU tensors.
+  - Wire backward graph execution in `src/ai/autograd_engine.c` for `AUTOGRAD_LAYERNORM`, `AUTOGRAD_CROSS_ENTROPY`, `AUTOGRAD_RELU`, `AUTOGRAD_GELU`, `AUTOGRAD_SIGMOID`, and `AUTOGRAD_TANH` to automatically dispatch to CUDA kernels when tensors reside in GPU memory.
+  - Added multi-file CUDA compilation support in `build_cuda.bat` compiling modular compilation units (`rudy_cuda.cu` and `rudy_cuda_ext.cu`) into `rudy_cuda.dll`.
+  - Added new end-to-end verification script `examples/141_gpu_advanced_neural_architectures.rdy` validating LayerNorm, GELU, SiLU, RoPE, CrossEntropyLoss, and SGD with Momentum on GPU with real mathematical loss convergence.
+  - Expanded dedicated C unit test suite `testCudaNeuralAutogradSuite` in `tests/test_suite_cuda_neural_autograd.c` covering all new extensions. All 204 unit test suites pass (100% OK).
+
 ## [7.189.0] - 2026-09-10
 
 ### Added

@@ -335,6 +335,17 @@ Value optimSGDNative(int argCount, Value* args) {
     double momentum = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.0;
     double weight_decay = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
 
+    ObjList* vList = newList();
+    push(OBJ_VAL(vList));
+    for (int i = 0; i < params->items.count; i++) {
+        if (IS_TENSOR(params->items.values[i])) {
+            ObjTensor* p = AS_TENSOR(params->items.values[i]);
+            ObjTensor* v = tensorZeros(p->ndim, p->shape);
+            if (p->onGpu) v->onGpu = true;
+            listAppend(vList, OBJ_VAL(v));
+        }
+    }
+
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
     dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("SGD")));
@@ -342,7 +353,10 @@ Value optimSGDNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("lr")), FLOAT_VAL(lr));
     dictSet(d, OBJ_VAL(keyStr("momentum")), FLOAT_VAL(momentum));
     dictSet(d, OBJ_VAL(keyStr("weight_decay")), FLOAT_VAL(weight_decay));
-    return pop();
+    dictSet(d, OBJ_VAL(keyStr("v")), OBJ_VAL(vList));
+    pop();
+    pop();
+    return OBJ_VAL(d);
 }
 
 Value optimAdamNative(int argCount, Value* args) {
@@ -457,16 +471,27 @@ Value optimStepNative(int argCount, Value* args) {
     double lr = dictGetByCString(opt, "lr", &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : 0.001;
 
     if (strcmp(typeStr, "SGD") == 0) {
-        Value momVal;
+        Value momVal, wdVal, vVal;
         double momentum = dictGetByCString(opt, "momentum", &momVal) && IS_NUMBER(momVal) ? AS_NUMBER(momVal) : 0.0;
-        (void)momentum;
+        double weight_decay = dictGetByCString(opt, "weight_decay", &wdVal) && IS_NUMBER(wdVal) ? AS_NUMBER(wdVal) : 0.0;
+        ObjList* vList = (dictGetByCString(opt, "v", &vVal) && IS_LIST(vVal)) ? AS_LIST(vVal) : NULL;
         for (int i = 0; i < params->items.count; i++) {
             if (IS_TENSOR(params->items.values[i])) {
                 ObjTensor* p = AS_TENSOR(params->items.values[i]);
                 if (p->grad != NULL) {
+                    ObjTensor* v = (vList && i < vList->items.count && IS_TENSOR(vList->items.values[i])) ? AS_TENSOR(vList->items.values[i]) : NULL;
+                    if ((p->onGpu || (p->grad && p->grad->onGpu)) && cudaAutogradIsAvailable()) {
+                        cudaSGDStep(p, p->grad, v, lr, momentum, weight_decay, (v != NULL));
+                        continue;
+                    }
                     for (int64_t k = 0; k < p->totalElements; k++) {
                         double g = p->grad->data[k];
                         if (isfinite(g)) {
+                            if (weight_decay != 0.0) g += weight_decay * p->data[k];
+                            if (momentum > 0.0 && v != NULL) {
+                                v->data[k] = momentum * v->data[k] + g;
+                                g = v->data[k];
+                            }
                             if (g > 1000.0) g = 1000.0;
                             else if (g < -1000.0) g = -1000.0;
                             p->data[k] -= lr * g;
@@ -738,6 +763,18 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     if (strcmp(typeName, "SiLU") == 0) {
         if (!IS_TENSOR(args[0])) return args[0];
         ObjTensor* t = AS_TENSOR(args[0]);
+        if (t->onGpu && cudaAutogradIsAvailable()) {
+            ObjTensor* out = newTensor(t->ndim, t->shape);
+            push(OBJ_VAL(out));
+            cudaActivationForward(t, out, 2);
+            if (t->requiresGrad) {
+                out->requiresGrad = true;
+                out->op = AUTOGRAD_MUL;
+                out->prev1 = t;
+                out->onGpu = true;
+            }
+            return pop();
+        }
         ObjTensor* sig = autogradSigmoid(t);
         push(OBJ_VAL(sig));
         ObjTensor* res = autogradMul(t, sig);

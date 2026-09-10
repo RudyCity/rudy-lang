@@ -1,5 +1,6 @@
 #include "rudy/ai/ai_advanced_arch.h"
 #include "rudy/ai/autograd.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/ai/nn.h"
 #include "rudy/core/value.h"
@@ -183,6 +184,40 @@ Value torchApplyRotaryEmbNative(int argCount, Value* args) {
     int64_t seq_len = x->shape[x->ndim - 2];
     int64_t dim = x->shape[x->ndim - 1];
     if (dim % 2 != 0) dim--; // ensure even
+
+    if (x->onGpu && cudaAutogradIsAvailable()) {
+        int64_t half_dim = dim / 2;
+        int64_t tab_shape[] = {seq_len, half_dim};
+        ObjTensor* cos_tab = newTensor(2, tab_shape);
+        push(OBJ_VAL(cos_tab));
+        ObjTensor* sin_tab = newTensor(2, tab_shape);
+        push(OBJ_VAL(sin_tab));
+        for (int64_t m = 0; m < seq_len; m++) {
+            double pos = (double)(m + offset);
+            for (int64_t d = 0; d < half_dim; d++) {
+                double theta = pow(base, -((double)(2 * d) / (double)dim));
+                double angle = pos * theta;
+                cos_tab->data[m * half_dim + d] = cos(angle);
+                sin_tab->data[m * half_dim + d] = sin(angle);
+            }
+        }
+        cos_tab->onGpu = true;
+        sin_tab->onGpu = true;
+        ObjTensor* gpuOut = newTensor(x->ndim, x->shape);
+        push(OBJ_VAL(gpuOut));
+        int num_heads = 1;
+        int head_dim = (int)dim;
+        int batches = (int)(x->totalElements / (seq_len * dim));
+        if (cudaRoPEForward(x, cos_tab, sin_tab, gpuOut, batches, (int)seq_len, num_heads, head_dim)) {
+            pop(); // gpuOut
+            pop(); // sin_tab
+            pop(); // cos_tab
+            return OBJ_VAL(gpuOut);
+        }
+        pop();
+        pop();
+        pop();
+    }
 
     ObjTensor* out = newTensor(x->ndim, x->shape);
     memcpy(out->data, x->data, (size_t)x->totalElements * sizeof(double));

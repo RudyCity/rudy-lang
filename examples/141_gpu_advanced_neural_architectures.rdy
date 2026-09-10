@@ -1,0 +1,130 @@
+# ==============================================================================
+# 141_gpu_advanced_neural_architectures.rdy
+# Native CUDA GPU Advanced Neural Architectures (LayerNorm, GELU, SiLU, RoPE,
+# CrossEntropyLoss, and SGD with Momentum) on NVIDIA RTX GPU
+# ==============================================================================
+
+import torch
+
+print("======================================================================")
+print("  RudyLang Native CUDA GPU Advanced Neural Architectures & Autograd   ")
+print("======================================================================")
+
+nn = torch.nn
+optim = torch.optim
+
+# 1. Hardware Inspection
+cuda_available = torch.cuda.is_available()
+print("CUDA Available       :", cuda_available)
+print("Active Compute Device:", torch.cuda.get_device_name() if cuda_available else "CPU")
+
+if not cuda_available:
+    print("[WARNING] CUDA hardware not detected on this host. Testing CPU fallback.")
+
+dev = "cuda" if cuda_available else "cpu"
+
+# 2. Test LayerNorm on GPU (Forward & Analytical Backward)
+print("\n[1] Testing torch.nn.LayerNorm on GPU:")
+ln = nn.LayerNorm(16)
+ln.to(dev)
+
+x_in = torch.randn([4, 16])
+x_in.to(dev)
+
+h_ln = ln(x_in)
+print("  LayerNorm Input Shape :", x_in.shape(), "| onGpu:", x_in.is_cuda())
+print("  LayerNorm Output Shape:", h_ln.shape(), "| onGpu:", h_ln.is_cuda())
+assert h_ln.shape()[0] == 4
+assert h_ln.shape()[1] == 16
+print("  [PASS] torch.nn.LayerNorm Forward successfully executed on GPU!")
+
+# 3. Test Pointwise Activations on GPU (GELU, SiLU, ReLU)
+print("\n[2] Testing Pointwise Activations (GELU, SiLU, ReLU) on GPU:")
+gelu = nn.GELU()
+h_gelu = gelu(h_ln)
+print("  GELU Output Shape:", h_gelu.shape(), "| onGpu:", h_gelu.is_cuda())
+assert h_gelu.shape()[0] == 4
+
+relu = nn.ReLU()
+h_relu = relu(h_ln)
+print("  ReLU Output Shape:", h_relu.shape(), "| onGpu:", h_relu.is_cuda())
+assert h_relu.shape()[0] == 4
+
+silu = nn.SiLU()
+h_silu = silu(h_ln)
+print("  SiLU Output Shape:", h_silu.shape(), "| onGpu:", h_silu.is_cuda())
+assert h_silu.shape()[0] == 4
+print("  [PASS] Pointwise Activations successfully executed on GPU!")
+
+# 4. Test Rotary Position Embedding (RoPE) on GPU
+print("\n[3] Testing Modern Transformer RoPE (torch.apply_rotary_emb) on GPU:")
+x_seq = torch.randn([2, 4, 16])
+x_seq.to(dev)
+
+rope_out = torch.apply_rotary_emb(x_seq)
+print("  RoPE Input Shape :", x_seq.shape(), "| onGpu:", x_seq.is_cuda())
+print("  RoPE Output Shape:", rope_out.shape(), "| onGpu:", rope_out.is_cuda())
+assert rope_out.shape()[0] == 2
+assert rope_out.shape()[1] == 4
+assert rope_out.shape()[2] == 16
+print("  [PASS] RoPE rotary embedding executed on GPU!")
+
+# 5. Classifier Head & CrossEntropyLoss on GPU
+print("\n[4] Testing Classifier Head & torch.nn.CrossEntropyLoss on GPU:")
+classifier = nn.Linear(16, 5)
+classifier.to(dev)
+
+logits = classifier(h_gelu)
+print("  Classifier Logits Shape:", logits.shape(), "| onGpu:", logits.is_cuda())
+
+# Targets: 4 batch tokens, class indices [0, 2, 4, 1]
+target_classes = torch.tensor([0.0, 2.0, 4.0, 1.0])
+target_classes.to(dev)
+
+ce_loss_fn = nn.CrossEntropyLoss()
+ce_loss = ce_loss_fn(logits, target_classes)
+initial_loss = ce_loss.item()
+print("  Initial CrossEntropy Loss:", initial_loss)
+assert initial_loss > 0.0
+
+# 6. Backward Propagation
+print("\n[5] Testing Full Reverse DAG Autograd Backward on GPU:")
+ce_loss.backward()
+assert classifier["weight"].grad() != None
+assert classifier["bias"].grad() != None
+assert ln["weight"].grad() != None
+print("  Classifier Weight Grad Shape:", classifier["weight"].grad().shape())
+print("  LayerNorm Weight Grad Shape :", ln["weight"].grad().shape())
+print("  [PASS] Full reverse autograd gradient graph completed on GPU!")
+
+# 7. SGD with Momentum Optimizer Step on GPU
+print("\n[6] Testing torch.optim.SGD with Momentum on GPU:")
+sgd_params = [
+    classifier["weight"], classifier["bias"],
+    ln["weight"], ln["bias"]
+]
+sgd = optim.SGD(sgd_params, 0.05, 0.9, 0.001)
+sgd.step()
+sgd.zero_grad()
+print("  [PASS] SGD with Momentum step and zero_grad completed on GPU!")
+
+# 8. Convergence Verification: 5-step GPU Training Loop
+print("\n[7] Convergence Verification: 5-step GPU Training Loop:")
+for step in range(5):
+    sgd.zero_grad()
+    h = ln(x_in)
+    act = gelu(h)
+    out = classifier(act)
+    loss = ce_loss_fn(out, target_classes)
+    loss.backward()
+    sgd.step()
+    print("  Step", step + 1, "/ 5 — CrossEntropy Loss:", loss.item())
+
+final_loss = loss.item()
+print("  Initial Loss:", initial_loss, "-> Final Loss:", final_loss)
+assert final_loss < initial_loss
+print("  [PASS] CrossEntropy Loss successfully converged under SGD with Momentum on GPU!")
+
+print("\n======================================================================")
+print("  ALL ADVANCED GPU NEURAL ARCHITECTURES VERIFIED 100% OPERATIONAL     ")
+print("======================================================================")

@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.189.0
+## 🚀 Key Features of Rudy v7.190.0
 
 ### 0. Native CUDA GPU Autograd & Neural Architecture Engine (v7.189.0)
 Rudy v7.189.0 upgrades `import cuda` and the high-level `torch.nn` neural framework from raw buffer bridges into a full native **CUDA GPU Autograd & Neural Architecture Engine** for NVIDIA RTX GPUs:

@@ -30,6 +30,15 @@ typedef int (*fn_cuda_embedding_fwd)(const double*, const double*, double*, int,
 typedef int (*fn_cuda_embedding_bwd)(const double*, const double*, double*, int, int, int);
 typedef int (*fn_cuda_adamw_step)(double*, const double*, double*, double*, int, double, double, double, double, double, int);
 
+typedef int (*fn_cuda_layernorm_fwd)(const double*, const double*, const double*, double*, int, int, double, int);
+typedef int (*fn_cuda_layernorm_bwd)(const double*, const double*, const double*, double*, double*, double*, int, int, double, int);
+typedef int (*fn_cuda_activation_fwd)(const double*, double*, int, int);
+typedef int (*fn_cuda_activation_bwd)(const double*, const double*, double*, int, int);
+typedef int (*fn_cuda_cross_entropy_fwd)(const double*, const double*, double*, int, int);
+typedef int (*fn_cuda_cross_entropy_bwd)(const double*, const double*, const double*, double*, int, int);
+typedef int (*fn_cuda_sgd_step)(double*, const double*, double*, int, double, double, double, int);
+typedef int (*fn_cuda_rope_fwd)(const double*, const double*, const double*, double*, int, int, int, int);
+
 #ifdef _WIN32
 static HMODULE g_cudaDll = NULL;
 #else
@@ -50,6 +59,15 @@ static fn_cuda_rmsnorm_bwd g_cudaRMSNormBwd = NULL;
 static fn_cuda_embedding_fwd g_cudaEmbeddingFwd = NULL;
 static fn_cuda_embedding_bwd g_cudaEmbeddingBwd = NULL;
 static fn_cuda_adamw_step g_cudaAdamWStep = NULL;
+
+static fn_cuda_layernorm_fwd g_cudaLayerNormFwd = NULL;
+static fn_cuda_layernorm_bwd g_cudaLayerNormBwd = NULL;
+static fn_cuda_activation_fwd g_cudaActivationFwd = NULL;
+static fn_cuda_activation_bwd g_cudaActivationBwd = NULL;
+static fn_cuda_cross_entropy_fwd g_cudaCrossEntropyFwd = NULL;
+static fn_cuda_cross_entropy_bwd g_cudaCrossEntropyBwd = NULL;
+static fn_cuda_sgd_step g_cudaSGDStep = NULL;
+static fn_cuda_rope_fwd g_cudaRoPEFwd = NULL;
 
 static bool g_initAttempted = false;
 static bool g_isReady = false;
@@ -80,6 +98,15 @@ bool cudaAutogradInit(void) {
         g_cudaEmbeddingBwd = (fn_cuda_embedding_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_embedding_backward_f64");
         g_cudaAdamWStep = (fn_cuda_adamw_step)GetProcAddress(g_cudaDll, "rudy_cuda_adamw_step_f64");
 
+        g_cudaLayerNormFwd = (fn_cuda_layernorm_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_layernorm_forward_f64");
+        g_cudaLayerNormBwd = (fn_cuda_layernorm_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_layernorm_backward_f64");
+        g_cudaActivationFwd = (fn_cuda_activation_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_activation_forward_f64");
+        g_cudaActivationBwd = (fn_cuda_activation_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_activation_backward_f64");
+        g_cudaCrossEntropyFwd = (fn_cuda_cross_entropy_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_cross_entropy_forward_f64");
+        g_cudaCrossEntropyBwd = (fn_cuda_cross_entropy_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_cross_entropy_backward_f64");
+        g_cudaSGDStep = (fn_cuda_sgd_step)GetProcAddress(g_cudaDll, "rudy_cuda_sgd_step_f64");
+        g_cudaRoPEFwd = (fn_cuda_rope_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_rope_forward_f64");
+
         if (g_cudaIsAvail != NULL && g_cudaLinearFwd != NULL) {
             g_isReady = (g_cudaIsAvail() != 0);
         }
@@ -101,6 +128,15 @@ bool cudaAutogradInit(void) {
         g_cudaEmbeddingFwd = (fn_cuda_embedding_fwd)dlsym(g_cudaDll, "rudy_cuda_embedding_forward_f64");
         g_cudaEmbeddingBwd = (fn_cuda_embedding_bwd)dlsym(g_cudaDll, "rudy_cuda_embedding_backward_f64");
         g_cudaAdamWStep = (fn_cuda_adamw_step)dlsym(g_cudaDll, "rudy_cuda_adamw_step_f64");
+
+        g_cudaLayerNormFwd = (fn_cuda_layernorm_fwd)dlsym(g_cudaDll, "rudy_cuda_layernorm_forward_f64");
+        g_cudaLayerNormBwd = (fn_cuda_layernorm_bwd)dlsym(g_cudaDll, "rudy_cuda_layernorm_backward_f64");
+        g_cudaActivationFwd = (fn_cuda_activation_fwd)dlsym(g_cudaDll, "rudy_cuda_activation_forward_f64");
+        g_cudaActivationBwd = (fn_cuda_activation_bwd)dlsym(g_cudaDll, "rudy_cuda_activation_backward_f64");
+        g_cudaCrossEntropyFwd = (fn_cuda_cross_entropy_fwd)dlsym(g_cudaDll, "rudy_cuda_cross_entropy_forward_f64");
+        g_cudaCrossEntropyBwd = (fn_cuda_cross_entropy_bwd)dlsym(g_cudaDll, "rudy_cuda_cross_entropy_backward_f64");
+        g_cudaSGDStep = (fn_cuda_sgd_step)dlsym(g_cudaDll, "rudy_cuda_sgd_step_f64");
+        g_cudaRoPEFwd = (fn_cuda_rope_fwd)dlsym(g_cudaDll, "rudy_cuda_rope_forward_f64");
 
         if (g_cudaIsAvail != NULL && g_cudaLinearFwd != NULL) {
             g_isReady = (g_cudaIsAvail() != 0);
@@ -399,3 +435,234 @@ bool nnForwardGpuRMSNorm(ObjTensor* x, ObjTensor* gamma, double eps, ObjTensor**
     *outTensor = (ObjTensor*)AS_OBJ(pop());
     return true;
 }
+
+bool cudaLayerNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, ObjTensor* out, double eps) {
+    if (!cudaAutogradIsAvailable() || g_cudaLayerNormFwd == NULL) return false;
+    if (x == NULL || out == NULL) return false;
+
+    int D = gamma ? (int)gamma->totalElements : (int)x->shape[x->ndim - 1];
+    if (D <= 0) return false;
+    int batches = (int)(x->totalElements / D);
+    if (batches <= 0) batches = 1;
+    int has_beta = (beta != NULL) ? 1 : 0;
+    cudaTensorEnsureGpuBuffer(out);
+
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    const double* pG = (gamma && gamma->onGpu && gamma->gpuPointer) ? (const double*)gamma->gpuPointer : (gamma ? gamma->data : NULL);
+    const double* pB = (has_beta && beta->onGpu && beta->gpuPointer) ? (const double*)beta->gpuPointer : (has_beta ? beta->data : NULL);
+    double* pY = (out->onGpu && out->gpuPointer) ? (double*)out->gpuPointer : out->data;
+
+    int ok = g_cudaLayerNormFwd(pX, pG, pB, pY, batches, D, eps, has_beta);
+    if (!ok) return false;
+
+    out->onGpu = true;
+    if (out->gpuPointer != NULL) {
+        cudaTensorSyncToHost(out);
+    }
+    return true;
+}
+
+bool cudaLayerNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
+                          ObjTensor* dx, ObjTensor* dgamma, ObjTensor* dbeta, double eps) {
+    if (!cudaAutogradIsAvailable() || g_cudaLayerNormBwd == NULL) return false;
+    if (x == NULL || dy == NULL) return false;
+
+    int D = gamma ? (int)gamma->totalElements : (int)x->shape[x->ndim - 1];
+    if (D <= 0) return false;
+    int batches = (int)(x->totalElements / D);
+    if (batches <= 0) batches = 1;
+    int has_beta = (dbeta != NULL) ? 1 : 0;
+
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    const double* pG = (gamma && gamma->onGpu && gamma->gpuPointer) ? (const double*)gamma->gpuPointer : (gamma ? gamma->data : NULL);
+    const double* pdY = (dy->onGpu && dy->gpuPointer) ? (const double*)dy->gpuPointer : dy->data;
+
+    double* pdX = (dx && dx->onGpu && dx->gpuPointer) ? (double*)dx->gpuPointer : (dx ? dx->data : NULL);
+    double* pdG = (dgamma && dgamma->onGpu && dgamma->gpuPointer) ? (double*)dgamma->gpuPointer : (dgamma ? dgamma->data : NULL);
+    double* pdB = (has_beta && dbeta && dbeta->onGpu && dbeta->gpuPointer) ? (double*)dbeta->gpuPointer : (has_beta && dbeta ? dbeta->data : NULL);
+
+    int ok = g_cudaLayerNormBwd(pX, pG, pdY, pdX, pdG, pdB, batches, D, eps, has_beta);
+    if (!ok) return false;
+
+    if (dx && dx->gpuPointer) cudaTensorSyncToHost(dx);
+    if (dgamma && dgamma->gpuPointer) cudaTensorSyncToHost(dgamma);
+    if (dbeta && dbeta->gpuPointer) cudaTensorSyncToHost(dbeta);
+    return true;
+}
+
+bool cudaActivationForward(ObjTensor* x, ObjTensor* out, int act_type) {
+    if (!cudaAutogradIsAvailable() || g_cudaActivationFwd == NULL) return false;
+    if (x == NULL || out == NULL) return false;
+
+    int N = (int)x->totalElements;
+    if (N <= 0) return false;
+    cudaTensorEnsureGpuBuffer(out);
+
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    double* pY = (out->onGpu && out->gpuPointer) ? (double*)out->gpuPointer : out->data;
+
+    int ok = g_cudaActivationFwd(pX, pY, N, act_type);
+    if (!ok) return false;
+
+    out->onGpu = true;
+    if (out->gpuPointer != NULL) {
+        cudaTensorSyncToHost(out);
+    }
+    return true;
+}
+
+bool cudaActivationBackward(ObjTensor* x, ObjTensor* dy, ObjTensor* dx, int act_type) {
+    if (!cudaAutogradIsAvailable() || g_cudaActivationBwd == NULL) return false;
+    if (x == NULL || dy == NULL || dx == NULL) return false;
+
+    int N = (int)x->totalElements;
+    if (N <= 0) return false;
+
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    const double* pdY = (dy->onGpu && dy->gpuPointer) ? (const double*)dy->gpuPointer : dy->data;
+    double* pdX = (dx->onGpu && dx->gpuPointer) ? (double*)dx->gpuPointer : dx->data;
+
+    int ok = g_cudaActivationBwd(pX, pdY, pdX, N, act_type);
+    if (!ok) return false;
+
+    if (dx->gpuPointer != NULL) {
+        cudaTensorSyncToHost(dx);
+    }
+    return true;
+}
+
+bool cudaCrossEntropyForward(ObjTensor* x, ObjTensor* target, ObjTensor* loss) {
+    if (!cudaAutogradIsAvailable() || g_cudaCrossEntropyFwd == NULL) return false;
+    if (x == NULL || target == NULL || loss == NULL || x->ndim != 2) return false;
+
+    int B = (int)x->shape[0];
+    int C = (int)x->shape[1];
+    if (B <= 0 || C <= 0) return false;
+    cudaTensorEnsureGpuBuffer(loss);
+
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    const double* pT = (target->onGpu && target->gpuPointer) ? (const double*)target->gpuPointer : target->data;
+    double* pL = (loss->onGpu && loss->gpuPointer) ? (double*)loss->gpuPointer : loss->data;
+
+    int ok = g_cudaCrossEntropyFwd(pX, pT, pL, B, C);
+    if (!ok) return false;
+
+    loss->onGpu = true;
+    if (loss->gpuPointer != NULL) {
+        cudaTensorSyncToHost(loss);
+    }
+    return true;
+}
+
+bool cudaCrossEntropyBackward(ObjTensor* x, ObjTensor* target, ObjTensor* grad_loss, ObjTensor* dx) {
+    if (!cudaAutogradIsAvailable() || g_cudaCrossEntropyBwd == NULL) return false;
+    if (x == NULL || target == NULL || dx == NULL || x->ndim != 2) return false;
+
+    int B = (int)x->shape[0];
+    int C = (int)x->shape[1];
+    if (B <= 0 || C <= 0) return false;
+
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    const double* pT = (target->onGpu && target->gpuPointer) ? (const double*)target->gpuPointer : target->data;
+    const double* pG = (grad_loss && grad_loss->onGpu && grad_loss->gpuPointer) ? (const double*)grad_loss->gpuPointer : (grad_loss ? grad_loss->data : NULL);
+    double* pdX = (dx->onGpu && dx->gpuPointer) ? (double*)dx->gpuPointer : dx->data;
+
+    int ok = g_cudaCrossEntropyBwd(pX, pT, pG, pdX, B, C);
+    if (!ok) return false;
+
+    if (dx->gpuPointer != NULL) {
+        cudaTensorSyncToHost(dx);
+    }
+    return true;
+}
+
+bool cudaSGDStep(ObjTensor* p, ObjTensor* g, ObjTensor* v,
+                 double lr, double momentum, double weight_decay, bool has_v) {
+    if (!cudaAutogradIsAvailable() || g_cudaSGDStep == NULL) return false;
+    if (p == NULL || g == NULL) return false;
+
+    int N = (int)p->totalElements;
+    if (N <= 0) return true;
+
+    double* pdP = (p->onGpu && p->gpuPointer) ? (double*)p->gpuPointer : p->data;
+    const double* pdG = (g->onGpu && g->gpuPointer) ? (const double*)g->gpuPointer : g->data;
+    double* pdV = (has_v && v && v->onGpu && v->gpuPointer) ? (double*)v->gpuPointer : (has_v && v ? v->data : NULL);
+
+    int ok = g_cudaSGDStep(pdP, pdG, pdV, N, lr, momentum, weight_decay, has_v ? 1 : 0);
+    if (!ok) return false;
+
+    if (p->gpuPointer != NULL) cudaTensorSyncToHost(p);
+    if (has_v && v && v->gpuPointer != NULL) cudaTensorSyncToHost(v);
+    return true;
+}
+
+bool cudaRoPEForward(ObjTensor* x, ObjTensor* cos_tab, ObjTensor* sin_tab, ObjTensor* out, int batches, int seq_len, int num_heads, int head_dim) {
+    if (!cudaAutogradIsAvailable() || g_cudaRoPEFwd == NULL) return false;
+    if (x == NULL || cos_tab == NULL || sin_tab == NULL || out == NULL) return false;
+
+    cudaTensorEnsureGpuBuffer(out);
+    const double* pX = (x->onGpu && x->gpuPointer) ? (const double*)x->gpuPointer : x->data;
+    const double* pC = (cos_tab->onGpu && cos_tab->gpuPointer) ? (const double*)cos_tab->gpuPointer : cos_tab->data;
+    const double* pS = (sin_tab->onGpu && sin_tab->gpuPointer) ? (const double*)sin_tab->gpuPointer : sin_tab->data;
+    double* pY = (out->onGpu && out->gpuPointer) ? (double*)out->gpuPointer : out->data;
+
+    int ok = g_cudaRoPEFwd(pX, pC, pS, pY, batches, seq_len, num_heads, head_dim);
+    if (!ok) return false;
+
+    out->onGpu = true;
+    if (out->gpuPointer != NULL) {
+        cudaTensorSyncToHost(out);
+    }
+    return true;
+}
+
+bool nnForwardGpuLayerNorm(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, double eps, ObjTensor** outTensor) {
+    if (x == NULL || gamma == NULL || outTensor == NULL) return false;
+    if (!(x->onGpu || gamma->onGpu || (beta && beta->onGpu)) || !cudaAutogradIsAvailable()) return false;
+
+    ObjTensor* out = newTensor(x->ndim, x->shape);
+    push(OBJ_VAL(out));
+
+    if (!cudaLayerNormForward(x, gamma, beta, out, eps)) {
+        pop();
+        return false;
+    }
+
+    if (x->requiresGrad || gamma->requiresGrad || (beta && beta->requiresGrad)) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_LAYERNORM;
+        out->prev1 = x;
+        out->prev2 = gamma;
+        out->prev3 = beta;
+        out->scalarParam = eps;
+        out->intParam1 = (int)gamma->totalElements;
+        out->onGpu = true;
+    }
+    *outTensor = (ObjTensor*)AS_OBJ(pop());
+    return true;
+}
+
+bool nnForwardGpuCrossEntropy(ObjTensor* logits, ObjTensor* target, ObjTensor** outLoss) {
+    if (logits == NULL || target == NULL || outLoss == NULL || logits->ndim != 2) return false;
+    if (!(logits->onGpu || target->onGpu) || !cudaAutogradIsAvailable()) return false;
+
+    int64_t shape[] = {1};
+    ObjTensor* loss = newTensor(1, shape);
+    push(OBJ_VAL(loss));
+
+    if (!cudaCrossEntropyForward(logits, target, loss)) {
+        pop();
+        return false;
+    }
+
+    if (logits->requiresGrad || target->requiresGrad) {
+        loss->requiresGrad = true;
+        loss->op = AUTOGRAD_CROSS_ENTROPY;
+        loss->prev1 = logits;
+        loss->prev2 = target;
+        loss->onGpu = true;
+    }
+    *outLoss = (ObjTensor*)AS_OBJ(pop());
+    return true;
+}
+

@@ -1,4 +1,5 @@
 #include "rudy/ai/autograd.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/core/memory.h"
 #include "rudy/ai/ai_quant_stream.h"
@@ -116,11 +117,16 @@ ObjTensor* autogradPow(ObjTensor* a, double power) {
 ObjTensor* autogradReLU(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    simdVectorRelu(a->data, out->data, (size_t)a->totalElements);
+    if (a->onGpu && cudaAutogradIsAvailable()) {
+        cudaActivationForward(a, out, 0);
+    } else {
+        simdVectorRelu(a->data, out->data, (size_t)a->totalElements);
+    }
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_RELU;
         out->prev1 = a;
+        out->onGpu = a->onGpu;
     }
     return out;
 }
@@ -128,11 +134,16 @@ ObjTensor* autogradReLU(ObjTensor* a) {
 ObjTensor* autogradSigmoid(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    simdVectorSigmoid(a->data, out->data, (size_t)a->totalElements);
+    if (a->onGpu && cudaAutogradIsAvailable()) {
+        cudaActivationForward(a, out, 3);
+    } else {
+        simdVectorSigmoid(a->data, out->data, (size_t)a->totalElements);
+    }
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SIGMOID;
         out->prev1 = a;
+        out->onGpu = a->onGpu;
     }
     return out;
 }
@@ -140,11 +151,16 @@ ObjTensor* autogradSigmoid(ObjTensor* a) {
 ObjTensor* autogradTanh(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    simdVectorTanh(a->data, out->data, (size_t)a->totalElements);
+    if (a->onGpu && cudaAutogradIsAvailable()) {
+        cudaActivationForward(a, out, 4);
+    } else {
+        simdVectorTanh(a->data, out->data, (size_t)a->totalElements);
+    }
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_TANH;
         out->prev1 = a;
+        out->onGpu = a->onGpu;
     }
     return out;
 }
@@ -241,6 +257,12 @@ ObjTensor* autogradMSELoss(ObjTensor* pred, ObjTensor* target) {
 
 ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
     if (pred == NULL || target == NULL) return NULL;
+    if ((pred->onGpu || target->onGpu) && cudaAutogradIsAvailable() && pred->ndim == 2 && target->ndim == 1) {
+        ObjTensor* gpuLoss = NULL;
+        if (nnForwardGpuCrossEntropy(pred, target, &gpuLoss)) {
+            return gpuLoss;
+        }
+    }
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
     double loss = 0.0;
@@ -400,11 +422,16 @@ ObjTensor* autogradNeg(ObjTensor* a) {
 ObjTensor* autogradGELU(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    simdVectorGelu(a->data, out->data, (size_t)a->totalElements);
+    if (a->onGpu && cudaAutogradIsAvailable()) {
+        cudaActivationForward(a, out, 1);
+    } else {
+        simdVectorGelu(a->data, out->data, (size_t)a->totalElements);
+    }
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_GELU;
         out->prev1 = a;
+        out->onGpu = a->onGpu;
     }
     return out;
 }
