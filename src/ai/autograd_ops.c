@@ -86,6 +86,19 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
 
     int64_t outShape[] = {M, N};
     ObjTensor* out = newTensor(2, outShape);
+
+    if (cudaAutogradIsAvailable() && (a->onGpu || b->onGpu || ((int64_t)M * K * N >= 131072))) {
+        if (cudaLinearForward(a, b, NULL, out)) {
+            if (a->requiresGrad || b->requiresGrad) {
+                out->requiresGrad = true;
+                out->op = AUTOGRAD_MATMUL;
+                out->prev1 = a;
+                out->prev2 = b;
+            }
+            return out;
+        }
+    }
+
     const double* aData = tensorGetDataOrDequant(a);
     const double* bData = tensorGetDataOrDequant(b);
     simdVectorMatMul(aData, bData, out->data, (size_t)M, (size_t)K, (size_t)N);

@@ -21,7 +21,10 @@ class EngramMemory:
         self.num_slots = num_slots
         self.codebook = {}
         self.slot_embeddings = nn.Embedding(num_slots, dim)
-        self.gate_proj = nn.Linear(dim, dim)
+        if dim < 2048:
+            self.gate_proj = nn.Linear(dim, dim)
+        else:
+            self.gate_proj = nn.Linear(dim, 1)
         self.stats = {
             "registered_entities": 0,
             "lookups": 0,
@@ -43,10 +46,14 @@ class EngramMemory:
         Seeds common factual entities from Indonesian corpus & Rudy ecosystem.
         """
         seeds = [
-            "kecerdasan buatan", "indonesia", "jakarta", "deepseek",
-            "qwen", "transformer", "csa2", "engram", "bitnet", "rudylang",
+            "kecerdasan buatan", "indonesia", "jakarta", "nusantara", "ikn",
+            "deepseek", "qwen", "transformer", "csa2", "engram", "bitnet", "rudylang",
             "torch", "cuda", "attention", "kv cache", "presiden", "merdeka",
-            "surabaya", "bandung", "nusantara", "komputer"
+            "surabaya", "bandung", "yogyakarta", "medan", "makassar", "semarang",
+            "pancasila", "uud 1945", "garuda", "proklamasi", "sumpah pemuda",
+            "soekarno", "hatta", "borobudur", "prambanan", "wayang kulit", "batik",
+            "rendang", "soto", "sate", "bali", "jawa", "sumatera", "kalimantan",
+            "sulawesi", "papua", "komputer", "algoritma", "database", "variabel"
         ]
         for name in seeds:
             slot = self._hash_key(name)

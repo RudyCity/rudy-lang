@@ -15,12 +15,13 @@ F = torch.nn.functional
 
 class QwenHead:
     def __init__(self, dim, num_q, num_kv, head_dim, eps=0.000001,
-                 theta=10000000.0, max_seq=2048, ffn_mult=3.4):
+                 theta=10000000.0, max_seq=2048, ffn_mult=3.4, device="cpu"):
         self.dim = dim
         self.num_q = num_q
         self.num_kv = num_kv
         self.head_dim = head_dim
         self.theta = theta
+        self.device = device
         self.norm_attn = nn.RMSNorm(dim, eps)
         self.q_proj = nn.Linear(dim, num_q * head_dim)
         self.k_proj = nn.Linear(dim, num_kv * head_dim)
@@ -30,7 +31,14 @@ class QwenHead:
         self.o_proj = nn.Linear(num_q * head_dim, dim)
         self.norm_mlp = nn.RMSNorm(dim, eps)
         hid = int(dim * ffn_mult)
-        self.swiglu = nn.SwiGLU(dim, hid, dim)
+        if device == "cuda":
+            try:
+                import cuda_swiglu
+                self.swiglu = cuda_swiglu.CUDABitLoRASwiGLU(dim, hid, dim)
+            except Exception as e:
+                self.swiglu = nn.SwiGLU(dim, hid, dim)
+        else:
+            self.swiglu = nn.SwiGLU(dim, hid, dim)
 
     def _heads_3d(self, x, nheads, hdim):
         seq = x.size(0)

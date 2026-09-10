@@ -6,6 +6,7 @@
 # =============================================================================
 import json
 import os
+import cuda_swiglu
 import qwen_head
 import torch
 
@@ -81,7 +82,8 @@ class StreamLayer:
             # Instantiate full-attention block (QwenHead GQA + QK-Norm + SwiGLU)
             self._block = qwen_head.QwenHead(
                 self.dim, self.num_heads_q, self.num_heads_kv,
-                self.head_dim, self.eps, self.theta, 2048, self.ffn_mult
+                self.head_dim, self.eps, self.theta, 2048, self.ffn_mult,
+                device=("cuda" if self.use_cuda else "cpu")
             )
         else:
             # Linear-attention block: RMSNorm + KDA + RMSNorm + MoE / FFN
@@ -89,7 +91,10 @@ class StreamLayer:
             kda = nn.KDA(self.dim, self.num_heads_q)
             norm2 = nn.RMSNorm(self.dim, self.eps)
             hid = int(self.dim * self.ffn_mult)
-            mlp = nn.SwiGLU(self.dim, hid, self.dim)
+            if self.use_cuda:
+                mlp = cuda_swiglu.CUDABitLoRASwiGLU(self.dim, hid, self.dim)
+            else:
+                mlp = nn.SwiGLU(self.dim, hid, self.dim)
             self._block = {
                 "norm1": norm1,
                 "kda": kda,

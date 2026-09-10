@@ -29,9 +29,20 @@ class AsymmetricSplitPipeline:
         self.eps = cfg.get("norm_eps", 0.000001)
 
         # 1. Shared Token Embeddings & Final Projection
-        self.tok_emb = nn.Embedding(self.vsz, self.dim)
+        self.use_real_weights = cfg.get("use_real_weights", False)
+        self.device = cfg.get("device", "cpu")
+        if self.use_real_weights:
+            import qwen_embed
+            import qwen_lm_head
+            self.real_embed = qwen_embed.QwenEmbedding()
+            self.real_head = qwen_lm_head.QwenLMHead(vocab_scan=8192)
+            self.real_head.preload_top_vocab(8192)
+            self.tok_emb = None
+            self.head = None
+        else:
+            self.tok_emb = nn.Embedding(self.vsz, self.dim)
+            self.head = nn.Linear(self.dim, self.vsz)
         self.norm_final = nn.RMSNorm(self.dim, self.eps)
-        self.head = nn.Linear(self.dim, self.vsz)
 
         # 2. Static Knowledge Memory
         self.engram = engram_memory.EngramMemory(self.dim)
@@ -86,8 +97,14 @@ class AsymmetricSplitPipeline:
         Initializes cross-layer KV anchor representations.
         """
         self.kv_cache.clear()
-        x_ids = torch.tensor(prompt_ids)
-        h = self.tok_emb(x_ids)
+        if self.use_real_weights:
+            x_list = prompt_ids.tolist() if hasattr(prompt_ids, "tolist") else prompt_ids
+            if not isinstance(x_list, list):
+                x_list = [x_list]
+            h = torch.tensor(self.real_embed.get_embeddings_batch(x_list))
+        else:
+            x_ids = torch.tensor(prompt_ids)
+            h = self.tok_emb(x_ids)
 
         # Gated Engram knowledge injection
         h = self.engram.forward(h, prompt_ids, tok=tok)
@@ -111,17 +128,29 @@ class AsymmetricSplitPipeline:
         Autoregressive step through the heavy causal decoder utilizing
         the cross-layer KV cache.
         """
-        tid = torch.tensor([token_id])
-        h = self.tok_emb(tid)
+        if self.use_real_weights:
+            tid = token_id if isinstance(token_id, int) else int(token_id.item() if hasattr(token_id, "item") else token_id)
+            h_vec = self.real_embed.get_embedding(tid)
+            h = torch.tensor([h_vec])
+        else:
+            tid = torch.tensor([token_id])
+            h = self.tok_emb(tid)
 
         # Pass through Decoder blocks (Top-2 MoE + CSA2 Reuse + TTT)
         for b in self.decoder_blocks:
             b.set_mode("decode")
             h = b.forward(h, think_steps=think_steps, kv_cache=self.kv_cache)
 
-        logits = self.head(self.norm_final(h))
         self.telemetry["decode_tokens"] = self.telemetry["decode_tokens"] + 1
-        return logits
+
+        if self.use_real_weights:
+            h_list = h.tolist() if hasattr(h, "tolist") else h
+            is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
+            h_vec = h_list[-1] if is_batch else h_list
+            return self.real_head.predict_best_token(h_vec)
+        else:
+            logits = self.head(self.norm_final(h))
+            return logits
 
     def generate(self, prompt_ids, max_new_tokens=8, tok=None, think_steps=1, callback=None):
         """
@@ -130,8 +159,14 @@ class AsymmetricSplitPipeline:
         """
         # 1. Prefill
         h_pref = self.prefill(prompt_ids, tok=tok)
-        logits_first = self.head(self.norm_final(h_pref))
-        next_tok = logits_first[-1].argmax()
+        if self.use_real_weights:
+            h_list = h_pref.tolist() if hasattr(h_pref, "tolist") else h_pref
+            is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
+            h_vec = h_list[-1] if is_batch else h_list
+            next_tok = self.real_head.predict_best_token(h_vec)
+        else:
+            logits_first = self.head(self.norm_final(h_pref))
+            next_tok = int(logits_first[-1].argmax())
 
         generated = [next_tok]
         tok_str = tok.decode([next_tok]) if tok is not None else ""
@@ -140,8 +175,11 @@ class AsymmetricSplitPipeline:
 
         # 2. Autoregressive Decode
         for step in range(1, max_new_tokens):
-            logits = self.decode_step(generated[-1], think_steps=think_steps)
-            next_tok = logits[-1].argmax()
+            if self.use_real_weights:
+                next_tok = self.decode_step(generated[-1], think_steps=think_steps)
+            else:
+                logits = self.decode_step(generated[-1], think_steps=think_steps)
+                next_tok = int(logits[-1].argmax())
             generated.append(next_tok)
             tok_str = tok.decode([next_tok]) if tok is not None else ""
             if callback is not None:
@@ -151,8 +189,9 @@ class AsymmetricSplitPipeline:
 
     def parameters(self):
         params = []
-        for p in self.tok_emb.parameters():
-            params.append(p)
+        if self.tok_emb is not None:
+            for p in self.tok_emb.parameters():
+                params.append(p)
         for p in self.engram.parameters():
             params.append(p)
         for b in self.encoder_blocks:
@@ -163,6 +202,7 @@ class AsymmetricSplitPipeline:
                 params.append(p)
         for p in self.norm_final.parameters():
             params.append(p)
-        for p in self.head.parameters():
-            params.append(p)
+        if self.head is not None:
+            for p in self.head.parameters():
+                params.append(p)
         return params

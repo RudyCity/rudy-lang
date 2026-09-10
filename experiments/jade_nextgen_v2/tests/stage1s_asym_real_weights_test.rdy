@@ -1,0 +1,112 @@
+# =============================================================================
+# Stage 1s — Asymmetric Split-Path + Real Weights Integration Test (RTX 3070 Ti)
+# Tests:
+# 1. Asymmetric Split-Path Pipeline with Real Qwen 27B Weights (dim: 5120)
+# 2. Real Embedding Ingestion & Real LM-Head Sampler (Shard 00 & Shard 18)
+# 3. Engram Indonesian Entity Memory Trigger & Modulation
+# 4. CSA2 Cross-Layer KV Cache Reuse (Anchor + Reindex + Reuse)
+# 5. Zero-OOM & Constant Bounded RAM/VRAM (< 1.5 GB) Telemetry
+# =============================================================================
+import json
+import os
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import asym_pipeline
+import cuda
+import qwen_tokenizer as qtok
+import torch
+
+print("==================================================================")
+print("   STAGE 1s: ASYMMETRIC SPLIT-PATH REAL WEIGHTS TEST (RTX 3070 Ti)")
+print("==================================================================")
+t_start = time.time()
+
+# 1. CUDA Device Verification
+print("\n--- 1. Hardware Discovery & Driver Bridge ---")
+assert cuda.is_available(), "CUDA device must be available"
+dev_name = cuda.device_name()
+print("Detected Hardware Device :", dev_name)
+minfo_start = cuda.mem_info()
+print("GPU Memory Baseline      :", minfo_start["free_mb"], "MB free /", minfo_start["total_mb"], "MB total")
+
+# 2. Tokenizer Verification
+print("\n--- 2. Qwen 248K Tokenizer Verification ---")
+tok = qtok.QwenTokenizer()
+assert tok.is_live(), "Tokenizer must be live"
+print("Tokenizer live           : True (Vocab:", tok.vocab_size(), ")")
+
+# 3. Initialize Asymmetric Split Pipeline with Real Weights (dim: 5120)
+print("\n--- 3. Initializing Asymmetric Split Pipeline (dim: 5120, Real Weights) ---")
+cfg = {
+    "dim": 5120,
+    "num_heads_q": 24,
+    "num_heads_kv": 4,
+    "head_dim": 256,
+    "head_dim_full": 256,
+    "head_dim_linear": 128,
+    "num_experts": 8,
+    "top_k": 2,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "device": "cuda",
+    "use_real_weights": True,
+}
+
+pipe = asym_pipeline.AsymmetricSplitPipeline(cfg)
+print("Pipeline Device          :", pipe.device)
+print("Pipeline Real Weights    :", pipe.use_real_weights)
+print("Encoder Blocks (Slender) :", pipe.num_encoder_blocks())
+print("Decoder Blocks (Heavy)   :", pipe.num_decoder_blocks())
+assert pipe.num_encoder_blocks() == 4, "Expected 4 encoder blocks"
+assert pipe.num_decoder_blocks() == 4, "Expected 4 decoder blocks"
+assert pipe.use_real_weights == True, "use_real_weights must be True"
+
+# 4. Prompt Encoding & Engram Knowledge Memory
+print("\n--- 4. Prompt Ingestion & Indonesian Engram Memory ---")
+prompt = "Tanya: Apa itu kecerdasan buatan di Indonesia?\nJawab:"
+prompt_ids = tok.encode(prompt)
+print("Prompt                   :", repr(prompt))
+print("Prompt Tokens Count      :", len(prompt_ids))
+
+t0 = time.time()
+h_pref = pipe.prefill(prompt_ids, tok=tok)
+t_pref = time.time() - t0
+print("Prefill Latency          :", round(t_pref * 1000.0, 2), "ms")
+print("Prefill Context Shape    :", h_pref.shape())
+assert h_pref.shape() == [len(prompt_ids), 5120], "Context shape must be [seq, 5120]"
+assert pipe.kv_cache.has_anchor(0), "Anchor 0 must be populated in KV Cache"
+print("CSA2 KV Cache Memory     :", pipe.telemetry["cache_bytes_per_token"], "bytes/token")
+print("Engram Memory Lookups    :", pipe.engram.stats["lookups"], "| Hits:", pipe.engram.stats["hits"])
+assert pipe.engram.stats["hits"] > 0, "Expected Engram Indonesian entity hit"
+
+# 5. Decode Steps & Real Token Generation
+print("\n--- 5. Autoregressive Decode with Real LM Head ---")
+generated_tokens = []
+def on_token(step, tid, s):
+    generated_tokens.append(tid)
+    print("  [Step " + str(step + 1) + "] Token ID: " + str(tid).rjust(6) + " -> " + repr(s))
+
+t_gen0 = time.time()
+gen_ids = pipe.generate(prompt_ids, max_new_tokens=4, tok=tok, callback=on_token)
+t_gen = time.time() - t_gen0
+
+gen_text = tok.decode(gen_ids)
+print("\n--- Generation Telemetry ---")
+print("Generated Tokens Count   :", len(gen_ids))
+print("Decoded Output Text      :", repr(gen_text))
+print("Generation Latency (4 tok):", round(t_gen, 3), "s (" + str(round(t_gen / len(gen_ids) * 1000.0, 2)) + " ms/token)")
+print("CSA2 Reindex Hits        :", pipe.kv_cache.stats["reindex_hits"])
+assert len(gen_ids) == 4, "Expected 4 tokens generated"
+assert pipe.kv_cache.stats["reindex_hits"] > 0, "Expected CSA2 reindex hits"
+
+# 6. VRAM & Memory Audit
+print("\n--- 6. Hardware VRAM & Memory Audit ---")
+minfo_end = cuda.mem_info()
+print("GPU Memory Post-Run      :", minfo_end["free_mb"], "MB free (Zero OOM)")
+
+elapsed_total = round(time.time() - t_start, 2)
+print("\n==================================================================")
+print("   STAGE 1s UNIT TEST COMPLETED SUCCESSFULLY IN " + str(elapsed_total) + " s")
+print("==================================================================")

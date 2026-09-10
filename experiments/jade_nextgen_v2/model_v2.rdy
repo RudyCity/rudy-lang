@@ -6,6 +6,7 @@
 # linear layers use native KDA + RoPE + MoE. QwenHead is imported, not copied.
 # =============================================================================
 import torch
+import cuda_swiglu
 import qwen_head
 import csa2_attention
 import engram_memory
@@ -82,9 +83,13 @@ class V2Block:
             self.token_mixer = nn.KDA(dim, cfg["num_heads_q"])
             self.qwen_attn = None
             self.norm2 = nn.RMSNorm(dim, eps)
-            num_exp = cfg.get("num_experts", 8)
-            tk = cfg.get("top_k", 2)
-            self.channel_mixer = nn.MoE(dim, dim, num_exp, tk)
+            if cfg.get("device") == "cuda" or dim >= 2048:
+                hid = int(dim * cfg.get("ffn_mult", 3.4))
+                self.channel_mixer = cuda_swiglu.CUDABitLoRASwiGLU(dim, hid, dim)
+            else:
+                num_exp = cfg.get("num_experts", 8)
+                tk = cfg.get("top_k", 2)
+                self.channel_mixer = nn.MoE(dim, dim, num_exp, tk)
         else:
             # Full layer: either CSA2Attention or standard QwenHead
             nq = cfg["num_heads_q"]
@@ -96,21 +101,26 @@ class V2Block:
             if self.use_csa2:
                 anchor_id = 0
                 csa2_mode = cfg.get("csa2_mode", "full")
+                dev = cfg.get("device", "cpu")
                 self.qwen_attn = csa2_attention.CSA2Attention(
                     dim, nq, nkv, hdim, mode=csa2_mode, anchor_id=anchor_id,
-                    eps=eps, theta=theta, ffn_mult=fmult
+                    eps=eps, theta=theta, ffn_mult=fmult, device=dev
                 )
             else:
+                dev = cfg.get("device", "cpu")
                 self.qwen_attn = qwen_head.QwenHead(dim, nq, nkv, hdim, eps,
-                                                    theta, mseq, fmult)
+                                                    theta, mseq, fmult, device=dev)
             self.norm2 = None
             self.channel_mixer = None
-        self.ttt = nn.TTTLinear(dim, cfg.get("ttt_lr", 0.02))
+        if cfg.get("use_ttt", False) and dim < 2048:
+            self.ttt = nn.TTTLinear(dim, cfg.get("ttt_lr", 0.02))
+        else:
+            self.ttt = None
         self.rope_theta = theta
 
     def set_mode(self, mode):
         # Asymmetric MoE routing: top-1 on prefill ingestion, top-2 on decode reasoning
-        if self.mixer == "kda" and self.channel_mixer is not None:
+        if self.mixer == "kda" and self.channel_mixer is not None and isinstance(self.channel_mixer, dict):
             if mode == "prefill":
                 self.channel_mixer["top_k"] = 1
             else:
@@ -127,22 +137,27 @@ class V2Block:
             else:
                 h2 = self.qwen_attn.forward(x)
         h = h2
-        for _ in range(think_steps):
-            h = self.ttt(h)
+        if self.ttt is not None:
+            for _ in range(think_steps):
+                h = self.ttt(h)
         return h
 
     def parameters(self):
         params = []
         if self.mixer == "kda":
-            for m in [self.norm1, self.token_mixer, self.norm2,
-                      self.channel_mixer, self.ttt]:
-                for p in m.parameters():
+            for m in [self.norm1, self.token_mixer, self.norm2, self.channel_mixer]:
+                if m is not None:
+                    for p in m.parameters():
+                        params.append(p)
+            if self.ttt is not None:
+                for p in self.ttt.parameters():
                     params.append(p)
         else:
             for p in self.qwen_attn.parameters():
                 params.append(p)
-            for p in self.ttt.parameters():
-                params.append(p)
+            if self.ttt is not None:
+                for p in self.ttt.parameters():
+                    params.append(p)
         return params
 
 
