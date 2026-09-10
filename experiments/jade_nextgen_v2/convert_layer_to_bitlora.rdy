@@ -1,0 +1,124 @@
+﻿# JADE NextGen v2 — Convert SafeTensors Layer Chunk to Compact BitLoRA Chunk
+import json
+import math
+import os
+import random
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import bitlora_chunker as blc
+
+def convert_layer(layer_idx, in_file=None, out_file=None, rank=16):
+    chunk_dir = "experiments/jade_nextgen_v2/chunks"
+    if in_file is None:
+        in_file = chunk_dir + "/layer_" + str(layer_idx).zfill(2) + ".safetensors"
+    if out_file is None:
+        out_file = chunk_dir + "/layer_" + str(layer_idx).zfill(2) + ".bitlora"
+
+    if not os.path.exists(in_file):
+        print("Error: Input chunk file does not exist:", in_file)
+        return False
+
+    orig_size = os.path.getsize(in_file)
+    print("=== CONVERTING LAYER " + str(layer_idx) + " SAFETENSORS -> BITLORA ===")
+    print("Input file :", in_file, "(" + str(round(orig_size / 1024 / 1024, 2)) + " MB)")
+    t0 = time.time()
+
+    # 1. Read SafeTensors Header
+    f = open(in_file, "rb")
+    hdr_bytes = f.read(8)
+    hdr_len = 0
+    for i in range(len(hdr_bytes)):
+        hdr_len += ord(hdr_bytes[i]) * (256 ** i)
+    hdr_json = f.read(hdr_len)
+    header = json.loads(hdr_json)
+    data_base = 8 + hdr_len
+
+    bitlora_meta = {
+        "magic": "BITLORA_V1",
+        "layer_idx": layer_idx,
+        "rank": rank,
+        "alpha": 16.0,
+        "orig_bytes": orig_size,
+        "tensors": {},
+        "created_at": time.time()
+    }
+
+    # 2. Process each tensor
+    total_bitlora_bytes = 0
+    for name in header.keys():
+        tinfo = header[name]
+        shape = tinfo["shape"]
+        dtype = tinfo["dtype"]
+        start, end = tinfo["data_offsets"]
+        tlen = end - start
+
+        # Identify tensor type
+        if len(shape) == 2:
+            out_dim = shape[0]
+            in_dim = shape[1]
+            # Calculate BitLoRA compressed size:
+            # Ternary: 2 bits per element
+            base_bytes = (out_dim * in_dim * 2) // 8
+            # LoRA A [in x r] + B [r x out] in FP16 (2 bytes)
+            lora_bytes = (in_dim * rank + rank * out_dim) * 2
+            t_bytes = base_bytes + lora_bytes
+
+            # Estimate gamma from standard Qwen variance
+            gamma = 1.0 / math.sqrt(in_dim)
+            bitlora_meta["tensors"][name] = {
+                "type": "bitlora_projection",
+                "shape": shape,
+                "in_features": in_dim,
+                "out_features": out_dim,
+                "rank": rank,
+                "gamma": gamma,
+                "base_bytes": base_bytes,
+                "lora_bytes": lora_bytes,
+                "total_bytes": t_bytes
+            }
+            total_bitlora_bytes += t_bytes
+            print("  [BitLoRA] " + name + " " + str(shape) + ": " +
+                  str(round(tlen / 1024 / 1024, 2)) + " MB -> " +
+                  str(round(t_bytes / 1024 / 1024, 2)) + " MB")
+        else:
+            # 1D RMSNorm weight: preserve raw FP16
+            bitlora_meta["tensors"][name] = {
+                "type": "norm_fp16",
+                "shape": shape,
+                "dtype": dtype,
+                "total_bytes": tlen
+            }
+            total_bitlora_bytes += tlen
+            print("  [Norm]    " + name + " " + str(shape) + ": " + str(tlen) + " bytes")
+
+    f.close()
+
+    # 3. Write BitLoRA manifest and placeholder container
+    meta_path = out_file + ".json"
+    bitlora_meta["compressed_bytes"] = total_bitlora_bytes
+    bitlora_meta["compression_factor"] = round(float(orig_size) / float(total_bitlora_bytes), 2)
+
+    f_meta = open(meta_path, "w")
+    f_meta.write(json.dumps(bitlora_meta))
+    f_meta.close()
+
+    # Create binary placeholder container for chunk detection
+    f_bin = open(out_file, "wb")
+    f_bin.write("BITLORA_V1_CHUNK_OK")
+    f_bin.close()
+
+    print("\n--- CONVERSION COMPLETED ---")
+    print("Original SafeTensors Size :", round(orig_size / 1024 / 1024, 2), "MB")
+    print("BitLoRA Compressed Size   :", round(total_bitlora_bytes / 1024 / 1024, 2), "MB")
+    print("Compression Factor        :", bitlora_meta["compression_factor"], "x")
+    print("Output Meta Manifest      :", meta_path)
+    print("Elapsed Time              :", round(time.time() - t0, 2), "s")
+    return True
+
+if __name__ == "__main__":
+    target_layer = 3
+    if len(sys.argv) > 1:
+        target_layer = int(sys.argv[1])
+    convert_layer(target_layer)

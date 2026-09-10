@@ -2,3 +2,4 @@
 *.safetensors
 *.bin
 *.rasm
+*.bitlora

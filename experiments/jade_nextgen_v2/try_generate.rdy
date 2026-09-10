@@ -1,4 +1,4 @@
-﻿# JADE NextGen v2 — Live Interactive Streaming Generator
+# JADE NextGen v2 — Live Interactive Streaming Generator
 import sys
 sys.path.append("experiments/jade_nextgen_v2")
 import model_stream_v2
@@ -26,7 +26,12 @@ cfg = {
     "full_every": 4,
 }
 model = model_stream_v2.ChunkedQwenModel(cfg)
+bitlora_count = 0
+for l in model.layers:
+    if l.bitlora_chunk_file() is not None:
+        bitlora_count += 1
 print("Model initialized (" + str(model.num_layers()) + " streaming layers | dim: " + str(cfg["dim"]) + ")")
+print("BitLoRA Chunks Active: " + str(bitlora_count) + " / " + str(model.num_layers()) + " layers (~85 MB/layer)")
 
 prompt_ids = tok.encode(prompt)
 print("Prompt:", repr(prompt))

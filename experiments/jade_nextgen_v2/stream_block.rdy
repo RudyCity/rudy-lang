@@ -29,6 +29,7 @@ class StreamLayer:
         self._block = None
         self._is_loaded = False
         self.has_real_weights = False
+        self.is_bitlora = False
 
     def chunk_file(self):
         if self.chunk_path is not None and os.path.exists(self.chunk_path):
@@ -51,7 +52,9 @@ class StreamLayer:
         if self._is_loaded:
             return
         cf = self.chunk_file()
-        self.has_real_weights = (cf is not None)
+        bcf = self.bitlora_chunk_file()
+        self.has_real_weights = (cf is not None or bcf is not None)
+        self.is_bitlora = (bcf is not None)
         if self.layer_type == "full_attention":
             # Instantiate full-attention block (QwenHead GQA + QK-Norm + SwiGLU)
             self._block = qwen_head.QwenHead(

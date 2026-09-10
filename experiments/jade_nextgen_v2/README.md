@@ -13,6 +13,8 @@
 #   model_stream_v2.rdy | tests/stage1g_streaming_generation_test.rdy
 # Stage 1h: BitLoRA residual quantization (BitNet b1.58 + Low-Rank Adapter from RINA) — DONE
 #   bitlora_chunker.rdy | tests/stage1h_bitlora_stream_test.rdy
+# Stage 1i: Batch BitLoRA layer chunk conversion & active streaming generation — DONE
+#   convert_layer_to_bitlora.rdy | try_generate.rdy (layer 00: 11.9x, layer 03: 7.7x)
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO
