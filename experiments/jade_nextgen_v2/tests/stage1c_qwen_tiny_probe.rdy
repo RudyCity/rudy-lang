@@ -1,0 +1,19 @@
+# Stage 1c — QWEN_TINY build probe: layout + param count (no forward pass)
+# Run log: logs/stage1c_qwen_tiny_probe.log
+# NOTE: full 8-block QWEN_TINY forward is deferred (GC pressure at this
+# scale on fp64 runtime); this probe verifies config + construction only.
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import model_v2
+
+print("=== STAGE 1c: QWEN_TINY PROBE ===")
+m = model_v2.TinyV2(model_v2.QWEN_TINY)
+print("layout:", m.layout())
+print("total params:", model_v2.count_params(m))
+print("rope_theta:", m.blocks[0].rope_theta)
+lay = m.layout()
+nmla = len([x for x in lay if x == "mla"])
+nkda = len([x for x in lay if x == "kda"])
+print("full:linear =", str(nmla) + ":" + str(nkda), "| match:", nmla * 3 == nkda)
+print("=== STAGE 1c DONE ===")
+

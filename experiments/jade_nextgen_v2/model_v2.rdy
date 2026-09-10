@@ -13,35 +13,120 @@ optim = torch.optim
 TINY = {
     "dim": 256,
     "num_blocks": 4,
-    "num_heads_q": 8,
+    "num_heads_q": 12,
     "num_heads_kv": 2,
     "latent_dim": 64,
     "num_experts": 8,
     "top_k": 2,
-    "rope_base": 10000.0,
-    "max_seq_len": 256,
+    "rope_base": 10000000.0,
+    "rope_theta": 10000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 2048,
     "ttt_lr": 0.02,
     "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "full_every": 4,
 }
+
+# Qwen3.8-27B reference (frozen, from models/Qwen3.8-27B/config.json):
+# dim 5120, 64 layers (48 linear SSM + 16 full = 1:3), 24Q/4KV heads (6:1),
+# head_dim 256 full / 128 linear, FFN 17408 (3.4x), RoPE theta 10M,
+# RMSNorm eps 1e-6, vocab 248320, SiLU, GQA + hybrid DeltaNet.
+QWEN_REF = {
+    "dim": 5120,
+    "num_blocks": 64,
+    "num_heads_q": 24,
+    "num_heads_kv": 4,
+    "head_dim_full": 256,
+    "head_dim_linear": 128,
+    "latent_dim": 1280,
+    "num_experts": 0,
+    "top_k": 0,
+    "rope_base": 10000000.0,
+    "rope_theta": 10000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 262144,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+}
+
+# Ornith-9B reference (frozen, 0.8x Qwen scale): dim 4096, 32 layers
+# (24 linear + 8 full = 1:3), 16Q/4KV (4:1), FFN 12288 (3.0x).
+ORNITH_REF = {
+    "dim": 4096,
+    "num_blocks": 32,
+    "num_heads_q": 16,
+    "num_heads_kv": 4,
+    "head_dim_full": 256,
+    "head_dim_linear": 128,
+    "latent_dim": 1024,
+    "rope_base": 10000000.0,
+    "rope_theta": 10000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 262144,
+    "vocab_size": 248320,
+    "num_experts": 8,
+    "top_k": 2,
+    "ffn_mult": 3.0,
+    "full_every": 4,
+}
+
+# Qwen-aligned laptop tier: same RATIOS as QWEN_REF at a GC-safe scale.
+# dim 320, 8 blocks (6 KDA + 2 MLA = 1:3), 12Q/2KV (6:1), latent dim/4,
+# rope theta 10M, eps 1e-6.
+# NOTE: dim 512 crashes native nn.KDA alloc on this runtime (SIGSEGV,
+# 384/448 also fail; 256/320/MLA-512 verified OK) — filed as runtime bug,
+# revisit after C fix. Ratios stay Qwen-exact.
+QWEN_TINY = {
+    "dim": 320,
+    "num_blocks": 8,
+    "num_heads_q": 12,
+    "num_heads_kv": 2,
+    "latent_dim": 80,
+    "num_experts": 8,
+    "top_k": 2,
+    "rope_base": 10000000.0,
+    "rope_theta": 10000000.0,
+    "norm_eps": 0.000001,
+    "max_seq_len": 2048,
+    "ttt_lr": 0.02,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+}
+
+
+def _is_full_layer(i, every):
+    return (i + 1) % every == 0
+
+
+def _mixer_for_layer(i, every):
+    if _is_full_layer(i, every):
+        return "mla"
+    return "kda"
 
 
 class V2Block:
     def __init__(self, cfg, mixer):
         dim = cfg["dim"]
+        eps = cfg.get("norm_eps", 0.000001)
+        theta = cfg.get("rope_theta", cfg.get("rope_base", 10000000.0))
         self.mixer = mixer
-        self.norm1 = nn.RMSNorm(dim)
+        self.norm1 = nn.RMSNorm(dim, eps)
         if mixer == "kda":
             self.token_mixer = nn.KDA(dim, cfg["num_heads_q"])
         else:
             self.token_mixer = nn.MLA(dim, cfg["latent_dim"], cfg["num_heads_q"])
-        self.rope = nn.RoPE(dim, cfg["max_seq_len"], cfg["rope_base"])
-        self.norm2 = nn.RMSNorm(dim)
+        self.rope = nn.RoPE(dim, cfg["max_seq_len"], theta)
+        self.norm2 = nn.RMSNorm(dim, eps)
         self.channel_mixer = nn.MoE(dim, dim, cfg["num_experts"], cfg["top_k"])
         self.ttt = nn.TTTLinear(dim, cfg["ttt_lr"])
+        self.rope_theta = theta
 
     def forward(self, x, think_steps=1):
         h1 = x + self.token_mixer(self.norm1(x))
-        h1 = torch.apply_rotary_emb(h1, 0, TINY["rope_base"])
+        h1 = torch.apply_rotary_emb(h1, 0, self.rope_theta)
         h2 = h1 + self.channel_mixer(self.norm2(h1))
         h = h2
         for _ in range(think_steps):
@@ -64,15 +149,27 @@ class TinyV2:
         self.cfg = cfg
         dim = cfg["dim"]
         vsz = cfg["vocab_size"]
+        eps = cfg.get("norm_eps", 0.000001)
+        every = cfg.get("full_every", 4)
+        n = cfg.get("num_blocks", 4)
+        blocks = []
+        i = 0
+        while i < n:
+            blocks.append(V2Block(cfg, _mixer_for_layer(i, every)))
+            i = i + 1
         self.tok_emb = nn.Embedding(vsz, dim)
-        self.blocks = [
-            V2Block(cfg, "kda"),
-            V2Block(cfg, "mla"),
-            V2Block(cfg, "kda"),
-            V2Block(cfg, "mla"),
-        ]
-        self.norm_final = nn.RMSNorm(dim)
+        self.blocks = blocks
+        self.norm_final = nn.RMSNorm(dim, eps)
         self.head = nn.Linear(dim, vsz)
+
+    def layout(self):
+        out = []
+        for b in self.blocks:
+            out.append(b.mixer)
+        return out
+
+    def block_mixers(self):
+        return self.layout()
 
     def forward(self, x_ids, think_steps=1):
         h = self.tok_emb(x_ids)
@@ -96,7 +193,8 @@ class TinyV2:
 
 def count_params(model):
     n = 0
-    for p in model.parameters():
+    plist = model.parameters()
+    for p in plist:
         s = p.shape()
         c = 1
         for d in s:

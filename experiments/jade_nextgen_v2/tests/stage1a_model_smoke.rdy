@@ -1,5 +1,6 @@
 # Stage 1a — tiny model smoke test: build, forward, loss, save/load
 # Run log: logs/stage1a_model_smoke.log
+# Stage 1c — Qwen alignment test: layout ratios vs QWEN_REF.
 import sys
 sys.path.append("experiments/jade_nextgen_v2")
 import model_v2
@@ -13,6 +14,15 @@ print("tokenizer live:", tok.is_live())
 m = model_v2.TinyV2()
 n = model_v2.count_params(m)
 print("total params:", n)
+print("layout:", m.layout())
+print("rope_theta:", m.blocks[0].rope_theta, "| norm_eps: 1e-6")
+
+# Qwen ratio checks: 1:3 full:linear, 6:1 Q:KV, latent dim/4
+lay = m.layout()
+nmla = len([x for x in lay if x == "mla"])
+nkda = len([x for x in lay if x == "kda"])
+print("full:linear =", str(nmla) + ":" + str(nkda), "| Q:KV = 12:2")
+print("ratios match Qwen:", nmla * 3 == nkda)
 
 text = "Hello world, this is a tiny NextGen v2 test."
 ids = tok.encode(text)

@@ -1,0 +1,71 @@
+# Stage 1b — probe: which Qwen3.8 parts can this Rudy build read?
+# Run log: logs/stage1b_probe.log
+# NOTE: vendored qwen38_* tokenizer files are 22MB (not loaded here).
+# This probe only reads the weight-map index (small JSON) + safetensors
+# headers, so it stays fast and low-memory.
+import json
+import os
+
+INDEX = "models/Qwen3.8-27B/model.safetensors.index.json"
+MDIR = "models/Qwen3.8-27B"
+
+print("=== STAGE 1b: QWEN PARTS PROBE ===")
+
+f = open(INDEX, "r")
+idx = json.loads(f.read())
+f.close()
+wmap = idx["weight_map"]
+names = list(wmap.keys())
+print("tensors in index:", len(names))
+
+# 1. Group tensor names by role
+roles = {"embed": [], "head": [], "norm": [], "full_attn": [],
+         "linear_attn": [], "mlp": [], "mtp": [], "visual": [], "other": []}
+for n in names:
+    if "visual" in n:
+        roles["visual"].append(n)
+    elif "mtp." in n:
+        roles["mtp"].append(n)
+    elif "embed_tokens" in n:
+        roles["embed"].append(n)
+    elif "lm_head" in n:
+        roles["head"].append(n)
+    elif "norm" in n:
+        roles["norm"].append(n)
+    elif "self_attn" in n:
+        roles["full_attn"].append(n)
+    elif "linear_attn" in n:
+        roles["linear_attn"].append(n)
+    elif ".mlp." in n:
+        roles["mlp"].append(n)
+    else:
+        roles["other"].append(n)
+for r in roles:
+    print(r, ":", len(roles[r]))
+
+# 2. Full-attention layer 3 tensor list (port candidate for MLA init)
+l3 = sorted([k for k in names if ".layers.3." in k and "language_model" in k])
+print("--- layer3 full-attn tensors ---")
+for k in l3:
+    print("  ", k, "->", wmap[k])
+
+# 3. Shard files needed for layer 3 + embed + head
+need = {}
+for k in l3:
+    need[wmap[k]] = True
+need[wmap["model.language_model.embed_tokens.weight"]] = True
+need[wmap["lm_head.weight"]] = True
+print("--- shards needed ---")
+for s in need:
+    p = MDIR + "/" + s
+    print("  ", s, os.stat(p)["size"] if os.exists(p) else "MISSING")
+
+# 4. Can native safetensors.load read HF format? (honest capability check)
+import safetensors
+print("--- native loader check ---")
+try:
+    d = safetensors.load(MDIR + "/model-00001-of-00018.safetensors")
+    print("loaded keys:", len(list(d.keys())))
+except Exception as e:
+    print("native load FAILED (expected: Rudy uses own SAFETENS magic):", str(e)[:120])
+print("=== STAGE 1b PROBE DONE ===")
