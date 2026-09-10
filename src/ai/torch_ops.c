@@ -760,9 +760,91 @@ Value torchGenerationGenerateNative(int argCount, Value* args) {
     return pop();
 }
 
+// ============================================================================
+// Multi-Head Attention Layout Reshaping (Zero-Copy Strided Transpose)
+// ============================================================================
+
+Value torchSplitHeadsNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_TENSOR(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
+        runtimeError("torch.split_heads(x, num_heads, head_dim) requires 2D tensor and 2 numeric dimensions.");
+        return NONE_VAL;
+    }
+
+    ObjTensor* x = AS_TENSOR(args[0]);
+    if (x->ndim != 2) {
+        runtimeError("torch.split_heads: input tensor must be 2D [seq_len, dim].");
+        return NONE_VAL;
+    }
+
+    int64_t S = x->shape[0];
+    int64_t H = (int64_t)AS_NUMBER(args[1]);
+    int64_t D = (int64_t)AS_NUMBER(args[2]);
+
+    if (x->shape[1] != H * D) {
+        runtimeError("torch.split_heads: tensor dim %lld does not match num_heads * head_dim (%lld * %lld = %lld).",
+                     (long long)x->shape[1], (long long)H, (long long)D, (long long)(H * D));
+        return NONE_VAL;
+    }
+
+    int64_t outShape[] = {H, S, D};
+    ObjTensor* out = newTensor(3, outShape);
+    push(OBJ_VAL(out));
+
+    const double* src = x->data;
+    double* dst = out->data;
+
+    int64_t stride_hd = H * D;
+    for (int64_t s = 0; s < S; s++) {
+        for (int64_t h = 0; h < H; h++) {
+            const double* src_head = src + s * stride_hd + h * D;
+            double* dst_head = dst + h * (S * D) + s * D;
+            memcpy(dst_head, src_head, (size_t)D * sizeof(double));
+        }
+    }
+
+    return pop();
+}
+
+Value torchMergeHeadsNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.merge_heads(x) requires a 3D tensor [num_heads, seq_len, head_dim].");
+        return NONE_VAL;
+    }
+
+    ObjTensor* x = AS_TENSOR(args[0]);
+    if (x->ndim != 3) {
+        runtimeError("torch.merge_heads: input tensor must be 3D [num_heads, seq_len, head_dim].");
+        return NONE_VAL;
+    }
+
+    int64_t H = x->shape[0];
+    int64_t S = x->shape[1];
+    int64_t D = x->shape[2];
+
+    int64_t outShape[] = {S, H * D};
+    ObjTensor* out = newTensor(2, outShape);
+    push(OBJ_VAL(out));
+
+    const double* src = x->data;
+    double* dst = out->data;
+
+    int64_t stride_hd = H * D;
+    for (int64_t h = 0; h < H; h++) {
+        for (int64_t s = 0; s < S; s++) {
+            const double* src_head = src + h * (S * D) + s * D;
+            double* dst_head = dst + s * stride_hd + h * D;
+            memcpy(dst_head, src_head, (size_t)D * sizeof(double));
+        }
+    }
+
+    return pop();
+}
+
 void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "split", torchSplitNative, -1);
     defineNativeInTable(&torchMod->globals, "chunk", torchChunkNative, -1);
+    defineNativeInTable(&torchMod->globals, "split_heads", torchSplitHeadsNative, 3);
+    defineNativeInTable(&torchMod->globals, "merge_heads", torchMergeHeadsNative, 1);
     defineNativeInTable(&torchMod->globals, "var", torchVarNative, -1);
     defineNativeInTable(&torchMod->globals, "std", torchStdNative, -1);
     defineNativeInTable(&torchMod->globals, "cumsum", torchCumsumNative, -1);

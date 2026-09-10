@@ -3,6 +3,7 @@
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_advanced_arch.h"
 #include "rudy/ai/ai_frontier_arch.h"
+#include "rudy/ai/ai_deepseek_arch.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
@@ -832,6 +833,11 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     Value frontierResult;
     if (nnForwardFrontierArch(typeName, dict, argCount, args, &frontierResult)) {
         return frontierResult;
+    }
+
+    Value deepseekResult;
+    if (nnForwardDeepSeekArch(typeName, dict, argCount, args, &deepseekResult)) {
+        return deepseekResult;
     }
 
     return args[0];

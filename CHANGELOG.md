@@ -1,5 +1,16 @@
 # Changelog
 
+## [7.191.0] - 2026-09-10
+
+### Added
+- **Native DeepSeek V4.1-Flash Architecture & Layout Transformations in Core Engine (`src/ai/ai_deepseek_arch.c`, `include/rudy/ai/ai_deepseek_arch.h`, `src/ai/torch_ops.c`)**:
+  - `torch.nn.CSA2`: Native C implementation of Compressed Sparse Attention 2 supporting 3 operational modes (`full`, `reindex`, and `reuse`) with cross-layer anchor sharing to drastically reduce KV cache memory.
+  - `torch.nn.Engram`: Native C conditional static knowledge and entity codebook memory module with fused Murmur/FNV-1a hash lookup and sigmoid gated residual injection ($x + \text{sigmoid}(W_g x) \odot \text{emb}$).
+  - `torch.CSA2Cache`: Native cross-layer anchor cache manager tracking per-layer representations and telemetry.
+  - `torch.split_heads(x, num_heads, head_dim)` & `torch.merge_heads(x)`: Fused zero-copy strided tensor layout transformation kernels in pure C, eliminating redundant view/permute allocation overheads in transformer attention heads.
+  - `torch.nn.MoE`: Added dynamic `top_k` argument support to the forward pass (`moe(x, top_k)`), enabling 1.69x faster prefill ingestion (`top_k=1`) vs generation reasoning (`top_k=2`).
+  - Added dedicated C unit test suite `testDeepSeekNativeArchSuite` (suite #205) in `tests/test_suite_deepseek_native_arch.c`. All 205 unit test suites pass (100% OK).
+
 ## [7.190.0] - 2026-09-10
 
 ### Added

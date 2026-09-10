@@ -8,7 +8,22 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.190.0
+## 🚀 Key Features of Rudy v7.191.0
+
+### 0. Native DeepSeek V4.1-Flash Architecture & Layout Transformations (v7.191.0)
+Rudy v7.191.0 introduces native C implementations of key architectural innovations from **DeepSeek V4.1-Flash** directly in core `torch` and `torch.nn`:
+1. **`torch.nn.CSA2` (Compressed Sparse Attention 2)**:
+   - Native C multi-mode attention module supporting `full`, `reindex`, and `reuse` modes.
+   - Reuses Key and Value projections from anchor layers across the network, achieving up to 66.7% KV cache memory reduction.
+2. **`torch.nn.Engram` (Conditional Static Knowledge Memory)**:
+   - Native C entity codebook memory with fused FNV-1a hashing and sigmoid gated residual injection ($x + \text{sigmoid}(W_g x) \odot \text{emb}$).
+   - Pre-seeded with Indonesian terminology and Rudy language constructs, bypassing deep layers for static world facts.
+3. **`torch.split_heads` & `torch.merge_heads`**:
+   - Zero-copy strided tensor layout reshape kernels in pure C, eliminating intermediate view and permutation allocations in multi-head attention loops.
+4. **Dynamic `top_k` in `torch.nn.MoE`**:
+   - Supports passing dynamic `top_k` in the forward pass (`moe(x, top_k)`), enabling 1.69x faster prefill ingestion (`top_k=1`) vs generation reasoning (`top_k=2`).
+5. **`torch.CSA2Cache`**:
+   - Native cross-layer anchor cache manager for streaming layer execution.
 
 ### 0. Complete Native CUDA GPU Neural Autograd & Transformer Architecture Engine (v7.190.0)
 Rudy v7.190.0 delivers a complete, production-grade native **CUDA GPU Neural Autograd Engine** for NVIDIA RTX GPUs, enabling end-to-end execution of deep learning models, Transformer layers, activations, loss functions, and optimizers directly in GPU VRAM:

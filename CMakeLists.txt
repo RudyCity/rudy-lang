@@ -175,6 +175,7 @@ set(RUDY_CORE_SOURCES
     src/stdlib/orm_migrations.c
     # ai: torch/nn/autograd, GGUF/llama, RMDL, ONNX, vector DB
     src/ai/ai_advanced_arch.c
+    src/ai/ai_deepseek_arch.c
     src/ai/ai_autoheal_engine.c
     src/ai/ai_bpe.c
     src/ai/ai_device.c
@@ -332,6 +333,7 @@ add_executable(rudy_test
     tests/test_suite_distill_retrain.c
     tests/test_suite_ai_bpe_merges.c
     tests/test_suite_cuda_neural_autograd.c
+    tests/test_suite_deepseek_native_arch.c
     tests/test_version_sync.c)
 
 if(WIN32)

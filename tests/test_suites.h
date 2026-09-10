@@ -209,5 +209,6 @@ void testLoraResidualAndQ3BlockSuite(void);
 void testDistillRetrainSuite(void);
 void testAiBpeMergesSuite(void);
 void testCudaNeuralAutogradSuite(void);
+void testDeepSeekNativeArchSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

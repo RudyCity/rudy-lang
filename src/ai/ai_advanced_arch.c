@@ -639,7 +639,13 @@ bool nnForwardAdvancedArch(const char* typeName, ObjDict* dict, int argCount, Va
             ObjList* experts = AS_LIST(expV);
             int64_t num_experts = experts->items.count;
             int64_t top_k = (dictGetByCString(dict, "top_k", &tkV) && IS_INT(tkV)) ? AS_INT(tkV) : 2;
+            if (argCount >= 2 && IS_INT(args[1])) {
+                top_k = AS_INT(args[1]);
+            } else if (argCount >= 2 && IS_NUMBER(args[1])) {
+                top_k = (int64_t)AS_NUMBER(args[1]);
+            }
             if (top_k > num_experts) top_k = num_experts;
+            if (top_k < 1) top_k = 1;
 
             // Gate logits: [B, num_experts]
             ObjTensor* logits = autogradMatMul(x, gw);

@@ -7,6 +7,7 @@
 #include "rudy/ai/ai_model_asm.h"
 #include "rudy/ai/ai_advanced_arch.h"
 #include "rudy/ai/ai_frontier_arch.h"
+#include "rudy/ai/ai_deepseek_arch.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/ai_serving.h"
 #include "rudy/ai/ai_gguf_converter.h"
@@ -895,6 +896,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "TextJEPA", nnTextJEPANative, -1);
     defineNativeInTable(&nnMod->globals, "AgenticToolCaller", nnAgenticToolCallerNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
+    registerDeepSeekArchModule(torchMod, nnMod);
     tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
 
     // Submodules: torch.nn.functional
