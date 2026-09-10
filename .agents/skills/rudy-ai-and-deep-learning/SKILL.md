@@ -670,6 +670,45 @@ m = torch.load_model("build/model.rmdl")
 print(m.generate("Hello world", {"max_tokens": 32}))
 ```
 
+---
 
+## 12. Rank-Priority BPE Tokenizer Engine (`torch.tokenizer.BPE`) (v7.187.0)
 
+Rudy v7.187.0 menghadirkan implementasi Byte-Pair Encoding (BPE) berurutan prioritas (*rank-priority merges*) autentik yang selaras 1:1 dengan spesifikasi BPE GPT-2, GPT-4, dan Qwen:
 
+### Fitur Utama:
+1. **Dua Mode Eksekusi (Dual-Mode Encoding)**:
+   - **Mode Rank-Priority**: Aktif otomatis saat parameter `merges` diberikan (daftar list, kamus dict, atau file path `merges.txt`). Pasangan simbol digabung secara bertahap berdasarkan rank prioritas terendah dengan waktu lookup $O(1)$.
+   - **Mode Greedy Longest-Match (Fallback)**: Aktif otomatis saat `merges` tidak diisi atau bernilai `[]`, menjamin kompatibilitas penuh ke belakang.
+2. **Streaming C File Path Langsung Tanpa Beban Heap**:
+   - Menerima path file langsung (misal: `"vendor/qwen38_merges.txt"` dengan 247.000+ baris), dibaca baris demi baris di level C native tanpa membebani heap interpreter VM dengan ratusan ribu objek string.
+3. **Normalisasi Whitespace Otomatis**:
+   - Menangani representasi whitespace byte-level GPT-2/Qwen (`' '` $\rightarrow$ `Ġ`, `'\n'` $\rightarrow$ `Ċ`, dst.) saat `encode()` dan membersihkannya kembali secara transparan pada `decode()`.
+4. **Akurasi Penuh untuk Input Kosakata Dictionary**:
+   - Pemetaan `id_to_token` diindeks presisi sesuai integer token ID, menjamin `decode()` dan `id_to_token()` 100% akurat untuk kosakata berbasis list maupun dictionary.
+
+### Contoh Penggunaan:
+```rudy
+import json
+import torch
+
+# 1. Memuat vocab & inisialisasi BPE dengan file merges.txt langsung di level C
+f = open("experiments/jade_nextgen_v2/vendor/qwen38_vocab.json", "r")
+vocab = json.loads(f.read())
+f.close()
+
+tok = torch.tokenizer.BPE(vocab, "experiments/jade_nextgen_v2/vendor/qwen38_merges.txt")
+print("Vocab size:", tok.vocab_size())
+
+# 2. Tokenisasi teks dengan rank merges (100% identik dengan Qwen / GGUF)
+ids = tok.encode("Apa itu gravitasi?")
+print("Token IDs:", ids.tolist())   # [213077, 34511, 27053, 182724, 30]
+
+# 3. Decoding kembali ke teks asli
+text = tok.decode(ids)
+print("Decoded :", text)           # 'Apa itu gravitasi?'
+
+# 4. Tokenisasi kode program
+code_ids = tok.encode("def f(x): return x + 1")
+print("Code Decoded:", tok.decode(code_ids))
+```

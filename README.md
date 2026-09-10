@@ -10,6 +10,21 @@
 
 ## 🚀 Key Features of Rudy v7.187.0
 
+### 0. Rank-Priority BPE Merge Engine & Modular Tokenizer Subsystem (v7.187.0)
+Rudy v7.187.0 introduces an authentic **Rank-Priority Byte-Pair Encoding (BPE)** engine in `torch.tokenizer.BPE`, aligning native tokenization with GPT-2, GPT-4, and Qwen specifications:
+1. **Rank-Priority Merging (`merges.txt`)**:
+   - Replaces greedy longest-match approximations with exact rank-priority pair merging when `merges` are provided.
+   - Operates in $O(1)$ lookup time via stack-based hashing and string interning with zero dynamic memory allocation per candidate pair.
+   - Full backwards compatibility: automatically falls back to greedy longest-match when `merges` is omitted or empty.
+2. **Direct C File Path Streaming**:
+   - `torch.tokenizer.BPE(vocab, "path/to/merges.txt")` parses 247,000+ merge pairs line-by-line in C with zero interpreter heap object bloat.
+3. **Byte-Level Whitespace Normalization**:
+   - Transparently handles GPT-2/Qwen whitespace markers (`' ' -> Ġ / 0xC4 0xA0`, `'\n' -> Ċ`, `'\t' -> ĉ`, `'\r' -> č`) on encode and restores them cleanly on decode.
+4. **Dictionary-Based Vocabulary Decoding Fix**:
+   - Corrected `id_to_token` indexing so dictionary-backed vocabularies (`{"token": id}`) preserve exact token ID mapping for 100% accurate `decode()` and `id_to_token()`.
+5. **Clean Modular Architecture**:
+   - Modularized tokenizer logic into [`src/ai/ai_bpe.c`](src/ai/ai_bpe.c) and [`include/rudy/ai/ai_bpe.h`](include/rudy/ai/ai_bpe.h), strictly honoring the 1,000 LOC ceiling rule.
+
 ### 0. Apple MLX SafeTensors to Native RMDL Converter & Zero-Seek Streaming (v7.185.0)
 Rudy v7.185.0 introduces high-performance native conversion from **Apple MLX SafeTensors** (`.safetensors` single-file, multi-file shards with `model.safetensors.index.json`, and directory models with `config.json`) to native **Rudy Model (`.rmdl`)** format:
 1. **High-Speed Dequantization & Vectorized Inner Loops**:
