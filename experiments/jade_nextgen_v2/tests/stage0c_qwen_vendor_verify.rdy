@@ -1,0 +1,34 @@
+# Stage 0c — verify vendored Qwen files + Bonsai GGUF parity
+# Run log: logs/stage0c_qwen_vendor_verify.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import qwen_tokenizer as qtok
+
+print("=== STAGE 0c: QWEN VENDOR VERIFY ===")
+
+# 1. Special-token map from vendored tokenizer_config.json (chunked read)
+import json
+f = open("experiments/jade_nextgen_v2/vendor/qwen38_tokenizer_config.json", "r")
+cfg = json.loads(f.read())
+f.close()
+dec = cfg.get("added_tokens_decoder", {})
+print("special tokens in vendor config:", len(dec))
+for sid in ["248044", "248045", "248046", "248053", "248056"]:
+    print("  id", sid, "=", dec.get(sid, {}).get("content", "?"))
+
+# 2. Live GGUF parity: tokenize sample, compare detokenize with vocab map
+tok = qtok.QwenTokenizer()
+print("live:", tok.is_live(), "| vocab_size:", tok.vocab_size())
+samples = ["Hello world", "Apa itu gravitasi?", "def f(x): return x + 1"]
+for s in samples:
+    ids = tok.encode(s)
+    print("IN:", s, "| ids:", ids[:6], "| n:", len(ids), "| back==orig:", tok.decode(ids) == s)
+
+# 3. Freshness check: file sizes on disk
+import os
+for p in ["experiments/jade_nextgen_v2/vendor/qwen38_vocab.json",
+          "experiments/jade_nextgen_v2/vendor/qwen38_merges.txt",
+          "experiments/jade_nextgen_v2/vendor/qwen38_tokenizer.json",
+          "experiments/jade_nextgen_v2/vendor/qwen38_tokenizer_config.json"]:
+    print(p.split("/")[-1], "bytes:", os.stat(p)["size"])
+print("=== STAGE 0c DONE ===")
