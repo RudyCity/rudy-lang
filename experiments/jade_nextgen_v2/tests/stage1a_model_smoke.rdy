@@ -7,7 +7,7 @@ import model_v2
 import qwen_tokenizer as qtok
 import torch
 
-print("=== STAGE 1a: TINY MODEL SMOKE ===")
+print("=== STAGE 1a: QWEN_TINY MODEL SMOKE ===")
 tok = qtok.QwenTokenizer()
 print("tokenizer live:", tok.is_live())
 

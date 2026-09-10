@@ -1,6 +1,16 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.2.5] — Standardize on QwenTiny tier (dim 320, 8 blocks, 171.5M params)
+### Removed
+- `model_v2.rdy`: Removed obsolete `TINY` 4-block configuration (dim 256).
+- `tests/stage1c_qwen_tiny_probe.rdy`: Removed probe script as `stage1a_model_smoke.rdy` now runs full end-to-end smoke tests directly on `QwenTiny`.
+### Changed
+- `model_v2.rdy`: `QWEN_TINY` (dim 320, 8 blocks, 12Q/2KV heads, 2 full QwenHead + 6 KDA linear layers) is now the standard default architecture tier for `TinyV2` / `QwenTinyV2`.
+- `tests/stage1a_model_smoke.rdy`: Tests `QwenTiny` directly with 171,581,400 parameters, 1:3 ratio check (`[kda x3, mla] x2`), forward pass, loss decrease on 1 Adam step, and 8-token greedy generation.
+### Verified
+- `tests/stage1a_model_smoke.rdy`: 171,581,400 params, forward logits `[13, 248320]`, loss $13.0119 \rightarrow 9.9290$, greedy continuation generates cleanly. PASS.
+
 ## [0.2.4] — Streamlined Qwen-only tokenizer (removed legacy Indonesian BPE fallback)
 ### Removed
 - `jade_tokenizer.rdy`: Removed 1,280 BPE offline fallback tokenizer.
