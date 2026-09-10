@@ -1,0 +1,129 @@
+# ==============================================================================
+# tests/test_distill_module.rdy
+# Comprehensive verification suite for Rudy Standard Library distill module
+# ==============================================================================
+
+import distill
+import torch
+import os
+import json
+
+print("==================================================================")
+print("  RUDY STANDARD LIBRARY: DISTILL MODULE VERIFICATION SUITE        ")
+print("==================================================================")
+
+# ------------------------------------------------------------------------------
+# Test 1: WordTokenizer & Punctuation Normalization
+# ------------------------------------------------------------------------------
+print("\n[Test 1] WordTokenizer & Punctuation Normalization...")
+tok = distill.WordTokenizer()
+sample_text = "Halo, dunia! Ini adalah pengujian tokenizer: cepat, tepat, dan andal."
+tokens = tok.tokenize(sample_text)
+print("  Tokens:", tokens)
+assert "," in tokens, "Punctuation ',' should be split into individual token"
+assert "!" in tokens, "Punctuation '!' should be split into individual token"
+assert ":" in tokens, "Punctuation ':' should be split into individual token"
+assert "." in tokens, "Punctuation '.' should be split into individual token"
+
+tok.fit([sample_text])
+encoded = tok.encode(sample_text)
+assert len(encoded) == len(tokens), "Encoded token length must match token count"
+
+vocab_file = "build/test_vocab_save.json"
+tok.save_vocab(vocab_file)
+assert os.exists(vocab_file), "Saved vocab file must exist"
+
+tok2 = distill.WordTokenizer()
+tok2.load_vocab(vocab_file)
+assert tok2.vocab_size() == tok.vocab_size(), "Loaded vocab size must match original"
+print("  [PASS] WordTokenizer functionality verified. Vocab size:", tok.vocab_size())
+
+# ------------------------------------------------------------------------------
+# Test 2: Dataset Building from Pairs
+# ------------------------------------------------------------------------------
+print("\n[Test 2] Dataset Building from Pairs...")
+pairs = [
+    {
+        "prompt": "Apa itu Rudy?",
+        "thinking": "Pertanyaan tentang bahasa pemrograman Rudy.",
+        "response": "Rudy adalah bahasa pemrograman tingkat tinggi yang cepat dan elegan."
+    },
+    {
+        "prompt": "Apa itu AI?",
+        "thinking": "Pertanyaan definisi AI.",
+        "response": "AI adalah kecerdasan buatan untuk komputasi kognitif cerdas."
+    }
+]
+ds = distill.build_distill_dataset_from_pairs(pairs, tok)
+assert len(ds) == 2, "Dataset should contain 2 items"
+assert "Tanya: Apa itu Rudy?" in ds[0]["full_text"], "Full text should have Tanya header"
+assert "<think>" in ds[0]["full_text"], "Full text should include thinking block"
+assert "Jawab:" in ds[0]["full_text"], "Full text should have Jawab header"
+print("  [PASS] Dataset builder verified. Items:", len(ds))
+
+# ------------------------------------------------------------------------------
+# Test 3: DistillationEngine Initialization (Sequential & NextGen)
+# ------------------------------------------------------------------------------
+print("\n[Test 3] DistillationEngine Architecture Initialization...")
+engine_seq = distill.DistillationEngine(student_dim=64, max_len=64, arch="sequential")
+engine_seq.tok = tok
+engine_seq.init_student("sequential")
+assert engine_seq.student is not None, "Sequential student must be initialized"
+
+engine_ng = distill.DistillationEngine(student_dim=64, max_len=64, arch="nextgen")
+engine_ng.tok = tok
+engine_ng.init_student("nextgen")
+assert engine_ng.student is not None, "NextGen student must be initialized"
+print("  [PASS] DistillationEngine initialized architectures successfully.")
+
+# ------------------------------------------------------------------------------
+# Test 4: Training Loop, Loss Reduction & Checkpoint Persistence
+# ------------------------------------------------------------------------------
+print("\n[Test 4] Training Loop & Real Checkpoint Persistence...")
+ckpt_dir = "build/test_distill_ckpts"
+res = engine_seq.fit(ds, max_steps=12, log_interval=4, save_interval=6, checkpoint_dir=ckpt_dir)
+
+assert res["steps"] == 12, "Must complete requested steps"
+assert res["final_loss"] < res["initial_loss"], "Loss should decrease during training"
+assert res["best_loss"] < 1e8, "best_loss must be updated properly"
+
+best_ckpt = ckpt_dir + "/best_student.rmdl"
+step_ckpt = ckpt_dir + "/student_step_6.rmdl"
+assert os.exists(best_ckpt), "best_student.rmdl must exist on disk"
+assert os.exists(step_ckpt), "student_step_6.rmdl must exist on disk"
+print("  [PASS] Training converged. Best loss:", round(res["best_loss"], 4))
+print("  [PASS] Checkpoint files verified on disk.")
+
+# ------------------------------------------------------------------------------
+# Test 5: Exported Model Loading and Inference
+# ------------------------------------------------------------------------------
+print("\n[Test 5] Loading Exported Model via Native Torch...")
+loaded_model = torch.load_model(best_ckpt)
+assert loaded_model is not None, "torch.load_model must succeed on exported student"
+
+test_input = torch.tensor([2, 5, 8, 3])
+logits = loaded_model(test_input)
+assert logits is not None, "Forward pass on loaded model must return logits"
+shape = logits.shape()
+assert len(shape) == 2, "Logits tensor should be 2D [seq_len, vocab_size]"
+assert shape[0] == 4, "Sequence dimension must match input token length (4)"
+print("  [PASS] Exported .rmdl verified via torch.load_model. Shape:", shape)
+
+# ------------------------------------------------------------------------------
+# Test 6: File-based Dataset Loading Helper
+# ------------------------------------------------------------------------------
+print("\n[Test 6] File-based Dataset Loading...")
+sample_jsonl = "build/test_dataset.jsonl"
+f = open(sample_jsonl, "w")
+f.write('{"prompt": "Apa itu CPU?", "response": "CPU adalah unit pemroses pusat.", "thinking": "Definisi CPU."}\n')
+f.write('{"prompt": "Apa itu RAM?", "response": "RAM adalah memori akses acak.", "thinking": "Definisi RAM."}\n')
+f.close()
+
+loaded_ds = distill.load_dataset_from_file(sample_jsonl, tok)
+assert len(loaded_ds) == 2, "Loaded dataset should have 2 records"
+assert loaded_ds[0]["prompt"] == "Apa itu CPU?", "Prompt parsed correctly"
+print("  [PASS] File dataset ingestion verified.")
+
+print("\n==================================================================")
+print("  ALL DISTILL MODULE TESTS PASSED SUCCESSFULLY! (6/6)             ")
+print("==================================================================")

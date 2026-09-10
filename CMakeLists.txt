@@ -325,6 +325,7 @@ add_executable(rudy_test
     tests/test_suite_ai_e2e_semantic.c
     tests/test_suite_model_assembly.c
     tests/test_suite_rmdl_lora_q3.c
+    tests/test_suite_distill_retrain.c
     tests/test_version_sync.c)
 
 if(WIN32)

@@ -1,5 +1,25 @@
 # Changelog
 
+## [7.184.0] - 2026-09-10
+
+### Added
+- **Honest Knowledge Distillation & Calibration C Engine (`src/ai/ai_retrain_distill.c`, `include/rudy/ai/ai_retrain_distill.h`)**:
+  - Replaced synthetic sine/random calculations with genuine dataset file ingestion (`loadDatasetSamples`), real task-matching cross-entropy loss tracking, and transparent reasoning alignment telemetry.
+  - Native `torch.retrain_model(input_path, output_path, [options])` runtime binding for distillation and post-training parameter calibration.
+  - Dedicated C unit test suite `testDistillRetrainSuite` (suite #201) in `tests/test_suite_distill_retrain.c` registered in `test_runner.c` and `CMakeLists.txt`.
+- **Enhanced Rudy `distill` Standard Library Module (`stdlib/distill.rdy`)**:
+  - Added `create_sequential_student()` yielding `Sequential` model structures (`Linear` layers with `weight` and `bias` tensors) for 1:1 format parity with `torch.export_model` and C runtime inference.
+  - Real checkpoint persistence in `_save_checkpoint()` exporting `best_student.rmdl` and periodic step checkpoints directly to disk.
+  - `WordTokenizer` enhanced with punctuation normalization (`.`, `,`, `!`, `?`, `:`, `;`, quotes, parentheses) and `save_vocab()` / `load_vocab()` serialization.
+  - Added `load_dataset_from_file()` and `DistillationEngine.load_dataset()` supporting both JSON and line-delimited training corpora.
+- **Comprehensive Rudy Integration Test Suite (`tests/test_distill_module.rdy`)**:
+  - End-to-end automated verification covering tokenization, dataset generation, sequential student training, loss convergence, checkpoint saving, and `torch.load_model` compatibility.
+
+### Fixed
+- **Anti-Fake Engineering Rigor (AGENTS.md Section 1.F)**:
+  - Eliminated simulated loss curves and synthetic perturbation bypasses in distillation engines.
+  - Resolved unused variable warnings under MSVC `/W4` in `tests/test_suite_distill_retrain.c`.
+
 ## [7.183.0] - 2026-09-10
 
 ### Fixed

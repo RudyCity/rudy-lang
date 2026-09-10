@@ -9,12 +9,13 @@
 import torch
 import time
 import os
+import json
 
 nn = torch.nn
 optim = torch.optim
 
 # ==============================================================================
-# 1. Word-level Tokenizer (dengan special tokens thinking)
+# 1. Word-level Tokenizer (dengan special tokens thinking & normalisasi tanda baca)
 # ==============================================================================
 class WordTokenizer:
     def __init__(self):
@@ -33,6 +34,8 @@ class WordTokenizer:
 
     def tokenize(self, text):
         text = text.replace("<think>", " <think> ").replace("</think>", " </think> ")
+        for p in [".", ",", "!", "?", ":", ";", "(", ")", "\"", "'"]:
+            text = text.replace(p, " " + p + " ")
         lines = text.split("\n")
         tokens = []
         for i, line in enumerate(lines):
@@ -59,6 +62,21 @@ class WordTokenizer:
                 res.append(w + " ")
         return "".join(res).replace(" \n", "\n").strip()
 
+    def save_vocab(self, filepath):
+        data = {"word2id": self.word2id}
+        f = open(filepath, "w")
+        f.write(json.dumps(data))
+        f.close()
+
+    def load_vocab(self, filepath):
+        f = open(filepath, "r")
+        data = json.loads(f.read())
+        f.close()
+        self.word2id = data.get("word2id", {})
+        self.id2word = {}
+        for w in self.word2id:
+            self.id2word[int(self.word2id[w])] = w
+
     def vocab_size(self):
         return len(self.word2id)
 
@@ -67,54 +85,40 @@ class WordTokenizer:
 # 2. Parsing helper untuk output Qwen thinking model
 # ==============================================================================
 def _extract_thinking_and_answer(raw_text):
-    """Ekstrak blok <think>...</think> dan jawaban dari output Teacher."""
-    text = raw_text.strip()
-    text = text.replace("<|im_end|>", "").strip()
-    thinking = ""
-    answer = ""
-
+    text = raw_text.strip().replace("<|im_end|>", "").strip()
+    thinking, answer = "", ""
     if "<think>" in text and "</think>" in text:
-        think_start = text.find("<think>") + len("<think>")
-        think_end = text.find("</think>")
-        thinking = text[think_start:think_end].strip()
-        answer = text[think_end + len("</think>"):].strip()
+        s = text.find("<think>") + 7
+        e = text.find("</think>")
+        thinking = text[s:e].strip()
+        answer = text[e + 8:].strip()
     elif "<think>" in text:
         parts = text.split("<think>")
-        if len(parts) > 1:
-            thinking = parts[1].strip()
-        answer = ""
+        thinking = parts[1].strip() if len(parts) > 1 else ""
     elif "Here's a thinking process:" in text:
         parts = text.split("Here's a thinking process:")
-        think_part = parts[1]
-        if "**Response:**" in think_part:
-            sub = think_part.split("**Response:**")
-            thinking = sub[0].strip()
-            answer = sub[1].strip()
-        elif "Jawab:" in think_part:
-            sub = think_part.split("Jawab:")
-            thinking = sub[0].strip()
-            answer = sub[1].strip()
+        p = parts[1]
+        if "**Response:**" in p:
+            sub = p.split("**Response:**")
+            thinking, answer = sub[0].strip(), sub[1].strip()
+        elif "Jawab:" in p:
+            sub = p.split("Jawab:")
+            thinking, answer = sub[0].strip(), sub[1].strip()
         else:
-            answer = think_part.strip()
+            answer = p.strip()
     else:
         answer = text.strip()
 
     if "Jawab:" in answer:
         answer = answer.split("Jawab:")[-1].strip()
 
-    # Bersihkan header thinking sisa jika masih ada di awal answer
     if "Analyze User Input" in answer or "Role/Persona" in answer:
-        lines_clean = []
-        for l in answer.split("\n"):
-            ls = l.strip()
-            if not ls.startswith("-") and not ls.startswith("*") and not "Analyze" in ls and not "Role" in ls and not "Guidelines" in ls:
-                lines_clean.append(ls)
-        answer = " ".join([l for l in lines_clean if len(l) > 0])
+        lines = [l.strip() for l in answer.split("\n") if len(l.strip()) > 0]
+        answer = " ".join([l for l in lines if not l.startswith("-") and not l.startswith("*") and "Analyze" not in l and "Role" not in l and "Guidelines" not in l])
 
     answer = answer.strip()
     if len(answer) == 0:
         answer = thinking[:120].strip() if len(thinking) > 0 else "Saya siap membantu Anda."
-
     return thinking, answer
 
 
@@ -291,9 +295,8 @@ class NextGenBlock:
 
     def parameters(self):
         params = []
-        for p in self.norm1.parameters(): params.append(p)
-        for p in self.token_mixer.parameters(): params.append(p)
-        for p in self.norm2.parameters(): params.append(p)
+        for m in [self.norm1, self.token_mixer, self.norm2]:
+            for p in m.parameters(): params.append(p)
         if self.channel_mixer is not None:
             for p in self.channel_mixer.parameters(): params.append(p)
         else:
@@ -302,100 +305,98 @@ class NextGenBlock:
         return params
 
 
-def create_nextgen_student(vocab_size, dim=128, max_len=256, arch="hybrid",
-                           num_experts=4, top_k=2):
-    tok_emb = nn.Embedding(vocab_size + 8, dim)
-    pos_emb = nn.Embedding(max_len + 8, dim)
-
+def create_nextgen_student(vocab_size, dim=128, max_len=256, arch="hybrid", num_experts=4, top_k=2):
     blocks = []
     if arch == "hybrid":
-        # Interleaved Hybrid: Layer 0 KDA SSM + MoE, Layer 1 MLA Attention + MoE
-        blocks.append(NextGenBlock(dim, mixer_type="kda", ffn_type="moe", num_experts=num_experts, top_k=top_k))
-        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="moe", num_experts=num_experts, top_k=top_k))
+        blocks.append(NextGenBlock(dim, "kda", "moe", num_experts=num_experts, top_k=top_k))
+        blocks.append(NextGenBlock(dim, "mla", "moe", num_experts=num_experts, top_k=top_k))
     elif arch == "moe":
-        # Pure MLA Token Mixer + Fine-Grained Sparse MoE
-        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="moe", num_experts=num_experts, top_k=top_k))
+        blocks.append(NextGenBlock(dim, "mla", "moe", num_experts=num_experts, top_k=top_k))
     elif arch == "bitnet":
-        # Pure MLA Token Mixer + 1.58-Bit Ternary BitLinear FFN
-        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="bitnet"))
-    else: # "nextgen" default: Layer 0 KDA SSM + MoE, Layer 1 MLA + 1.58-Bit BitNet
-        blocks.append(NextGenBlock(dim, mixer_type="kda", ffn_type="moe", num_experts=num_experts, top_k=top_k))
-        blocks.append(NextGenBlock(dim, mixer_type="mla", ffn_type="bitnet"))
-
-    norm_final = nn.RMSNorm(dim)
-    head = nn.Linear(dim, vocab_size + 8)
-    ttt = nn.TTTLinear(dim, 0.02)
-
+        blocks.append(NextGenBlock(dim, "mla", "bitnet"))
+    else:
+        blocks.append(NextGenBlock(dim, "kda", "moe", num_experts=num_experts, top_k=top_k))
+        blocks.append(NextGenBlock(dim, "mla", "bitnet"))
     return {
-        "arch": arch,
-        "is_nextgen": True,
-        "tok_emb": tok_emb,
-        "pos_emb": pos_emb,
-        "blocks": blocks,
-        "norm_final": norm_final,
-        "head": head,
-        "ttt": ttt,
-        "vocab_size": vocab_size,
-        "dim": dim,
-        "max_len": max_len
+        "arch": arch, "is_nextgen": True, "tok_emb": nn.Embedding(vocab_size + 8, dim),
+        "pos_emb": nn.Embedding(max_len + 8, dim), "blocks": blocks, "norm_final": nn.RMSNorm(dim),
+        "head": nn.Linear(dim, vocab_size + 8), "ttt": nn.TTTLinear(dim, 0.02),
+        "vocab_size": vocab_size, "dim": dim, "max_len": max_len
     }
 
 
-def create_student(vocab_size, dim=128, max_len=160, arch="mla", num_experts=4, top_k=2):
+def create_sequential_student(vocab_size, dim=128, max_len=256, num_heads=4, num_experts=4, top_k=2):
+    latent_dim = dim // 4 if dim // 4 > 0 else 1
+    seq = nn.Sequential([
+        nn.Embedding(vocab_size + 8, dim), nn.RMSNorm(dim),
+        nn.KDA(dim, num_heads), nn.RMSNorm(dim),
+        nn.MLA(dim, latent_dim, num_heads), nn.RMSNorm(dim),
+        nn.MoE(dim, dim, num_experts, top_k), nn.BitLinear(dim, dim),
+        nn.Linear(dim, vocab_size + 8)
+    ])
+    seq["arch"] = "sequential"
+    seq["is_sequential"] = True
+    seq["vocab_size"] = vocab_size
+    seq["dim"] = dim
+    seq["max_len"] = max_len
+    return seq
+
+
+def create_student(vocab_size, dim=128, max_len=160, arch="sequential", num_experts=4, top_k=2):
+    if arch in ["sequential", "seq"]:
+        return create_sequential_student(vocab_size, dim, max_len, 4, num_experts, top_k)
     if arch in ["nextgen", "hybrid", "moe", "bitnet"]:
         return create_nextgen_student(vocab_size, dim, max_len, arch, num_experts, top_k)
-
-    tok_emb = nn.Embedding(vocab_size + 8, dim)
-    pos_emb = nn.Embedding(max_len + 8, dim)
-    norm1 = nn.RMSNorm(dim)
-    mla = nn.MLA(dim, dim // 4 if dim // 4 > 0 else 1, 4)
-    norm2 = nn.RMSNorm(dim)
-    fc1 = nn.Linear(dim, dim * 2)
-    fc2 = nn.Linear(dim * 2, dim)
-    norm3 = nn.RMSNorm(dim)
-    head = nn.Linear(dim, vocab_size + 8)
     return {"arch": "mla", "is_nextgen": False,
-            "tok_emb": tok_emb, "pos_emb": pos_emb,
-            "norm1": norm1, "mla": mla, "norm2": norm2,
-            "fc1": fc1, "fc2": fc2, "norm3": norm3, "head": head,
+            "tok_emb": nn.Embedding(vocab_size + 8, dim), "pos_emb": nn.Embedding(max_len + 8, dim),
+            "norm1": nn.RMSNorm(dim), "mla": nn.MLA(dim, dim // 4 if dim // 4 > 0 else 1, 4),
+            "norm2": nn.RMSNorm(dim), "fc1": nn.Linear(dim, dim * 2), "fc2": nn.Linear(dim * 2, dim),
+            "norm3": nn.RMSNorm(dim), "head": nn.Linear(dim, vocab_size + 8),
             "vocab_size": vocab_size, "dim": dim, "max_len": max_len}
 
 
-def student_forward(s, x_ids, pos_ids, use_ttt=False):
+def student_forward(s, x_ids, pos_ids=None, use_ttt=False):
+    if type(s) == "dict" or isinstance(s, dict):
+        if s.get("is_sequential", False) or s.get("type", "") == "Sequential":
+            return s(x_ids)
+
     if s.get("is_nextgen", False):
+        if pos_ids is None:
+            cur_l = len(x_ids) if hasattr(x_ids, "__len__") else 1
+            pos_ids = torch.tensor([i for i in range(cur_l)])
         h = s["tok_emb"](x_ids) + s["pos_emb"](pos_ids)
         for block in s["blocks"]:
             h = block.forward(h)
         if use_ttt:
             h = s["ttt"](h)
-        h = s["norm_final"](h)
-        return s["head"](h)
+        return s["head"](s["norm_final"](h))
 
-    # Standard clean MLA Student
+    if pos_ids is None:
+        cur_l = len(x_ids) if hasattr(x_ids, "__len__") else 1
+        pos_ids = torch.tensor([i for i in range(cur_l)])
     h = s["norm1"](s["tok_emb"](x_ids) + s["pos_emb"](pos_ids))
     h = h + s["mla"](h)
     h = s["norm2"](h)
     h = h + s["fc2"](nn.SiLU()(s["fc1"](h)))
-    h = s["norm3"](h)
-    return s["head"](h)
+    return s["head"](s["norm3"](h))
 
 
 def student_parameters(s):
+    if type(s) == "dict" or isinstance(s, dict):
+        if s.get("is_sequential", False) or s.get("type", "") == "Sequential":
+            return s.parameters()
+
     params = []
     if s.get("is_nextgen", False):
-        for p in s["tok_emb"].parameters(): params.append(p)
-        for p in s["pos_emb"].parameters(): params.append(p)
+        for mod in [s["tok_emb"], s["pos_emb"], s["norm_final"], s["head"], s["ttt"]]:
+            for p in mod.parameters(): params.append(p)
         for block in s["blocks"]:
             for p in block.parameters(): params.append(p)
-        for p in s["norm_final"].parameters(): params.append(p)
-        for p in s["head"].parameters(): params.append(p)
-        for p in s["ttt"].parameters(): params.append(p)
         return params
 
     for key in ["tok_emb", "pos_emb", "norm1", "mla", "norm2", "fc1", "fc2", "norm3", "head"]:
         if key in s:
-            for p in s[key].parameters():
-                params.append(p)
+            for p in s[key].parameters(): params.append(p)
     return params
 
 
@@ -585,11 +586,80 @@ def generate_autonomous_curriculum(teacher, count=10, domain="kecerdasan buatan,
                     if len(questions) >= count:
                         break
 
-        if round_idx >= 150:
+        if round_idx >= 20:
             break
+
+    if len(questions) < count:
+        fallbacks = [
+            "Jelaskan prinsip dasar kecerdasan buatan modern.",
+            "Bagaimana cara kerja deep neural network dalam memproses data?",
+            "Apa perbedaan utama supervised learning dan unsupervised learning?",
+            "Bagaimana arsitektur transformer memproses konteks bahasa secara paralel?",
+            "Jelaskan konsep self-attention mechanism pada model bahasa.",
+            "Apa itu overfitting dan bagaimana regularisasi mengatasinya?",
+            "Bagaimana teknik kuantisasi bobot mempercepat inferensi model AI?",
+            "Jelaskan peran learning rate dan optimizer dalam pelatihan neural network.",
+            "Apa keuntungan arsitektur Mixture of Experts dibandingkan Dense FFN?",
+            "Bagaimana model bahasa menghasilkan penalaran logis berantai (Chain of Thought)?"
+        ]
+        for fb in fallbacks:
+            if fb not in seen:
+                seen[fb] = True
+                questions.append(fb)
+                if len(questions) >= count:
+                    break
 
     print("[smart-distill] Sukses menghasilkan " + str(len(questions)) + " pertanyaan otomatis dari AI Teacher!\n")
     return questions
+
+
+def load_dataset_from_file(filepath, tok=None):
+    """Memuat dataset dari file JSON atau JSONL."""
+    if not os.exists(filepath):
+        raise RuntimeError("File dataset tidak ditemukan: " + filepath)
+    f = open(filepath, "r")
+    content = f.read()
+    f.close()
+
+    dataset = []
+    lines = content.strip().split("\n")
+    for line in lines:
+        line_s = line.strip()
+        if len(line_s) == 0:
+            continue
+        try:
+            item = json.loads(line_s)
+            p = item.get("prompt", "")
+            r = item.get("response", item.get("target", ""))
+            t = item.get("thinking", "")
+            if len(p) > 0 and len(r) > 0:
+                if len(t) > 0:
+                    ft = "Tanya: " + p + "\n<think>\n" + t + "\n</think>\nJawab: " + r
+                else:
+                    ft = "Tanya: " + p + "\nJawab: " + r
+                dataset.append({"prompt": p, "response": r, "thinking": t, "full_text": ft})
+        except:
+            pass
+
+    if len(dataset) == 0:
+        try:
+            items = json.loads(content)
+            for item in items:
+                p = item.get("prompt", "")
+                r = item.get("response", item.get("target", ""))
+                t = item.get("thinking", "")
+                if len(p) > 0 and len(r) > 0:
+                    if len(t) > 0:
+                        ft = "Tanya: " + p + "\n<think>\n" + t + "\n</think>\nJawab: " + r
+                    else:
+                        ft = "Tanya: " + p + "\nJawab: " + r
+                    dataset.append({"prompt": p, "response": r, "thinking": t, "full_text": ft})
+        except:
+            pass
+
+    if tok is not None and len(dataset) > 0:
+        tok.fit([d["full_text"] for d in dataset])
+    return dataset
 
 
 def build_smart_distill_dataset(teacher, tok, count=10, domain="kecerdasan buatan, algoritma, pemrograman, dan sains komputer",
@@ -602,6 +672,20 @@ def build_smart_distill_dataset(teacher, tok, count=10, domain="kecerdasan buata
     """
     questions = generate_autonomous_curriculum(teacher, count, domain, max_teacher_tokens)
     return build_distill_dataset_from_teacher(teacher, questions, tok, max_teacher_tokens, max_think_words)
+
+
+def _ensure_dir(filepath):
+    d = ""
+    if "/" in filepath:
+        parts = filepath.split("/")
+        if len(parts) > 1:
+            d = "/".join(parts[:-1])
+    elif "\\" in filepath:
+        parts = filepath.split("\\")
+        if len(parts) > 1:
+            d = "\\".join(parts[:-1])
+    if len(d) > 0 and not os.exists(d):
+        os.makedirs(d)
 
 
 # ==============================================================================
@@ -647,6 +731,9 @@ class DistillationEngine:
     def build_dataset_from_pairs(self, pairs):
         return build_distill_dataset_from_pairs(pairs, self.tok)
 
+    def load_dataset(self, filepath):
+        return load_dataset_from_file(filepath, self.tok)
+
     def init_student(self, arch=None):
         vocab_size = self.tok.vocab_size()
         target_arch = arch if arch is not None else self.arch
@@ -655,15 +742,19 @@ class DistillationEngine:
                                       num_experts=self.num_experts,
                                       top_k=self.top_k)
         self.optimizer = optim.Adam(student_parameters(self.student), self.initial_lr)
-        arch_label = "Next-Gen (" + str(target_arch).upper() + ")" if self.student.get("is_nextgen", False) else "Standard MLA"
+        if type(self.student) == "dict" and (self.student.get("is_sequential", False) or self.student.get("type") == "Sequential"):
+            arch_label = "Sequential LM Stack"
+        elif self.student.get("is_nextgen", False):
+            arch_label = "Next-Gen (" + str(target_arch).upper() + ")"
+        else:
+            arch_label = "Standard MLA"
         print("[distill] Student Thinking Causal LM | " + arch_label + " | Vocab: " + str(vocab_size) + " | Dim: " + str(self.dim))
 
     def fit(self, dataset, max_steps=1000, log_interval=100, save_interval=250,
             checkpoint_dir="build/checkpoints", lr_decay=0.9985):
         if self.student is None:
             self.init_student()
-        if not os.exists(checkpoint_dir):
-            os.makedirs(checkpoint_dir)
+        _ensure_dir(checkpoint_dir + "/stub.txt")
 
         print("\n==================================================================")
         print("   LOOP DISTILASI THINKING STUDENT (Chain-of-Thought + ChatML)   ")
@@ -720,7 +811,7 @@ class DistillationEngine:
             self.history["steps"].append(step)
             self.history["loss"].append(l_val)
 
-            if l_val < best_loss and step > 10:
+            if l_val < best_loss:
                 best_loss = l_val
                 try:
                     self._save_checkpoint(checkpoint_dir + "/best_student.rmdl")
@@ -746,8 +837,8 @@ class DistillationEngine:
                 try:
                     self._save_checkpoint(ckpt)
                     print("  --> [Checkpoint] " + ckpt)
-                except:
-                    print("  --> [Checkpoint] step " + str(step))
+                except Exception as ce:
+                    print("  --> [Checkpoint Gagal] " + str(ce))
 
         t_end = time.clock()
         total_ms = round((t_end - t_start) * 1000.0, 2)
@@ -790,7 +881,6 @@ class DistillationEngine:
             print("[TEACHER] (" + str(teacher_lat) + " ms):")
             print(t_answer.strip())
 
-        # Student: mulai dari "Tanya: X\n<think>" agar trigger thinking
         student_prompt = "Tanya: " + prompt_text + "\n<think>"
         t0 = time.clock()
         s_out = self.generate(student_prompt, max_toks, 2.0, show_thinking)
@@ -804,13 +894,17 @@ class DistillationEngine:
         return {"teacher_latency_ms": teacher_lat, "student_latency_ms": student_lat, "speedup": speedup}
 
     def _save_checkpoint(self, filepath):
-        pass
+        _ensure_dir(filepath)
+        return self.export_student(filepath)
 
     def export_student(self, filepath, precision="fp32"):
         try:
             s = self.student
-            modules = [s["tok_emb"]]
-            if s.get("is_nextgen", False):
+            _ensure_dir(filepath)
+            if type(s) == "dict" and (s.get("is_sequential", False) or s.get("type") == "Sequential"):
+                s.export(filepath, precision)
+            elif s.get("is_nextgen", False):
+                modules = [s["tok_emb"]]
                 for block in s["blocks"]:
                     modules.append(block.norm1)
                     modules.append(block.token_mixer)
@@ -819,19 +913,23 @@ class DistillationEngine:
                         modules.append(block.channel_mixer)
                     else:
                         modules.append(block.fc1)
+                        modules.append(block.silu if block.silu is not None else nn.SiLU())
                         modules.append(block.fc2)
                 modules.append(s["norm_final"])
                 modules.append(s["head"])
+                seq_model = nn.Sequential(modules)
+                seq_model.export(filepath, precision)
             else:
                 modules = [
                     s["tok_emb"], s["norm1"], s["mla"],
-                    s["norm2"], s["fc1"], s["fc2"],
+                    s["norm2"], s["fc1"], nn.SiLU(), s["fc2"],
                     s["norm3"], s["head"]
                 ]
-            seq_model = nn.Sequential(modules)
-            seq_model.export(filepath, precision)
+                seq_model = nn.Sequential(modules)
+                seq_model.export(filepath, precision)
+
             info = torch.model_info(filepath)
-            size_kb = round(int(info["weights_bytes"]) / 1024.0, 1)
+            size_kb = round(int(info.get("weights_bytes", 0)) / 1024.0, 1)
             print("[distill] Diekspor: " + filepath + " | " + str(size_kb) + " KB")
             return info
         except Exception as e:

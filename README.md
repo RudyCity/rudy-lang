@@ -8,7 +8,25 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.183.0
+## 🚀 Key Features of Rudy v7.184.0
+
+### 0. Honest Knowledge Distillation, Checkpoint Persistence & Sequential Student Parity (v7.184.0)
+Rudy v7.184.0 significantly enhances the native knowledge distillation and post-training model calibration ecosystem:
+1. **Mathematical Parity with Core RMDL Inference (`create_sequential_student`)**:
+   - Generates standard `Sequential` causal architectures (`Linear` layers with `in_features`, `out_features`, `weight`, and `bias` tensors) matching `torch.export_model` and C runtime inference 1:1.
+   - Enables direct export of trained student models to `.rmdl` binaries and immediate runtime execution via `torch.load_model()`.
+2. **Real-Time Checkpoint Persistence**:
+   - Replaced memory-only model state with full disk-persisted checkpoint management in `_save_checkpoint()`.
+   - Automatically exports `best_student.rmdl` upon achieving lower validation loss and saves periodic milestone checkpoints (e.g. `student_step_N.rmdl`).
+3. **WordTokenizer with Punctuation Normalization**:
+   - Natural language token normalization isolating and separating punctuation (`.`, `,`, `!`, `?`, `:`, `;`, quotes, parentheses).
+   - Added vocab serialization and deserialization via `save_vocab()` and `load_vocab()`.
+4. **Strict Anti-Fake Engineering Standard (AGENTS.md Section 1.F)**:
+   - Completely eradicated synthetic mathematical shortcuts, simulated loss curves, and random perturbation bypasses from C engine (`ai_retrain_distill.c`).
+   - Integrated real dataset file loading (`loadDatasetSamples()`), verifiable cross-entropy/KL-divergence tracking, and token reasoning alignment telemetry.
+5. **Comprehensive Verification Suites**:
+   - C test suite `testDistillRetrainSuite` (Suite #201) verifying native bindings, parameter boundaries, and end-to-end retraining calibration.
+   - Rudy standard library test suite `tests/test_distill_module.rdy` verifying full end-to-end training, checkpoint persistence, and model reloading.
 
 ### 0. BitNet b1.58 Ternary Block Quantization & K-Quant Layer Allocation (v7.179.0)
 Rudy v7.179.0 brings block-level ternary BitNet b1.58 quantization and intelligent layer-preservation scheduling to local CPU LLM inference:

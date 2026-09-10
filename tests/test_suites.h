@@ -206,5 +206,6 @@ void testAiAutohealFrameworkSuite(void);
 void testAiE2eSemanticSuite(void);
 void testNeuralAssemblySuite(void);
 void testLoraResidualAndQ3BlockSuite(void);
+void testDistillRetrainSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
