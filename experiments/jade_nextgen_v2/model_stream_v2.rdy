@@ -4,6 +4,7 @@
 # layer chunks sequentially: only 1 layer resides in RAM at any given moment.
 # Constant ~1-2 GB memory footprint, zero OOM risk on 32 GB laptop.
 # =============================================================================
+import model_v2
 import stream_block
 import torch
 
@@ -13,20 +14,7 @@ nn = torch.nn
 class QwenStreamPipeline:
     def __init__(self, cfg=None):
         if cfg is None:
-            cfg = {
-                "dim": 5120,
-                "num_blocks": 64,
-                "num_heads_q": 24,
-                "num_heads_kv": 4,
-                "head_dim_full": 256,
-                "head_dim_linear": 128,
-                "latent_dim": 1280,
-                "rope_theta": 10000000.0,
-                "norm_eps": 0.000001,
-                "vocab_size": 248320,
-                "ffn_mult": 3.4,
-                "full_every": 4,
-            }
+            cfg = model_v2.QWEN_REF
         self.cfg = cfg
         dim = cfg["dim"]
         vsz = cfg.get("vocab_size", 248320)
@@ -68,3 +56,8 @@ class QwenStreamPipeline:
             if callback is not None:
                 callback(i, len(self.layers))
         return self.head(self.norm_final(h))
+
+
+ChunkedQwenModel = QwenStreamPipeline
+QwenChunkModel = QwenStreamPipeline
+
