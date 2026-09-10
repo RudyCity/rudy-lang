@@ -10,25 +10,28 @@
 
 ## 🚀 Key Features of Rudy v7.190.0
 
-### 0. Native CUDA GPU Autograd & Neural Architecture Engine (v7.189.0)
-Rudy v7.189.0 upgrades `import cuda` and the high-level `torch.nn` neural framework from raw buffer bridges into a full native **CUDA GPU Autograd & Neural Architecture Engine** for NVIDIA RTX GPUs:
-1. **`torch.nn.Linear` GPU Forward & Backward Propagation**:
-   - Executes FP64 matrix multiplication GEMM + Bias on CUDA GPU via `linear_fwd_f64_kernel`.
-   - Computes analytical backward gradients directly on GPU: input gradients $dX$ via `linear_bwd_dx_f64_kernel`, weight gradients $dW$ via `linear_bwd_dw_f64_kernel`, and bias gradients $dB$ via `linear_bwd_db_f64_kernel`.
-2. **`torch.nn.RMSNorm` GPU Layer Normalization**:
-   - Forward pass normalization with epsilon stabilization via `rmsnorm_fwd_f64_kernel`.
-   - Analytical backward pass computing activation gradients $dX$ and gain gradients $d\gamma$ on CUDA via `rmsnorm_bwd_f64_kernel`.
-3. **`torch.nn.Embedding` GPU Token Lookup & Atomics Backward**:
-   - High-throughput parallel index lookup in GPU VRAM via `embedding_fwd_f64_kernel`.
-   - Reverse gradient scatter-add accumulation with hardware double-precision atomic operations (`atomicAdd`) via `embedding_bwd_f64_kernel`.
-4. **End-to-End Reverse Graph Traversal (`loss.backward()`)**:
-   - Autograd reverse DAG engine dispatches node gradient propagation directly to GPU kernels when tensors reside on CUDA.
-   - Dual-buffer synchronization ensures host `.grad()`, `.data`, `.item()`, and `.tolist()` remain synchronized without unnecessary overhead.
-5. **Fused In-Place `torch.optim.AdamW` Kernel**:
-   - Executes fused first-order ($m$) and second-order ($v$) moment tracking, bias correction, and decoupled weight decay in a single GPU kernel launch per parameter via `adamw_step_f64_kernel`.
-6. **Graceful Fallback & GC Device Memory Safety**:
-   - Transparent fallback to CPU SIMD (AVX2/AVX-512) when CUDA hardware is unavailable.
-   - Automatic GC reclamation with `cudaAutogradFree` tracking (`intParam3 = 1`) without CRT heap conflicts.
+### 0. Complete Native CUDA GPU Neural Autograd & Transformer Architecture Engine (v7.190.0)
+Rudy v7.190.0 delivers a complete, production-grade native **CUDA GPU Neural Autograd Engine** for NVIDIA RTX GPUs, enabling end-to-end execution of deep learning models, Transformer layers, activations, loss functions, and optimizers directly in GPU VRAM:
+1. **`torch.nn.LayerNorm` & `torch.nn.RMSNorm` on GPU**:
+   - `LayerNorm`: Parallel mean and variance calculation forward (`layernorm_fwd_f64_kernel`) and exact analytical backward gradient propagation ($dX, d\gamma, d\beta$) on CUDA (`layernorm_bwd_f64_kernel`).
+   - `RMSNorm`: Root-mean-square normalization forward and analytical backward ($dX, d\gamma$) via `rmsnorm_fwd_f64_kernel` and `rmsnorm_bwd_f64_kernel`.
+2. **GPU Pointwise Activations (Forward & Analytical Backward)**:
+   - Universal high-throughput CUDA kernels for **ReLU**, **GELU** ($0.5x(1 + \tanh(\sqrt{2/\pi}(x + 0.044715x^3)))$), **SiLU** (Swish), **Sigmoid**, and **Tanh**.
+   - Propagates exact analytical derivatives during reverse autograd backward passes without CPU-GPU synchronization bottlenecks.
+3. **`torch.nn.CrossEntropyLoss` on GPU**:
+   - Numerically stable parallel log-sum-exp forward evaluation on GPU (`cross_entropy_fwd_f64_kernel`).
+   - Exact analytical backward gradient propagation ($p - \text{target}$) directly on GPU (`cross_entropy_bwd_f64_kernel`).
+4. **GPU-Accelerated Optimizers (`torch.optim.SGD` & `torch.optim.AdamW`)**:
+   - `SGD`: Fused in-place velocity buffer ($v$), momentum accumulation ($\mu$), and L2 weight decay step kernel on GPU (`sgd_step_f64_kernel`).
+   - `AdamW`: Fused first- and second-order moment tracking ($m, v$), bias correction, and decoupled weight decay kernel (`adamw_step_f64_kernel`).
+5. **Modern Transformer RoPE (`torch.apply_rotary_emb`)**:
+   - Parallel 2D complex-plane coordinate rotation for Rotary Position Embedding executing directly on GPU tensors (`rope_fwd_f64_kernel`).
+6. **`torch.nn.Linear` & `torch.nn.Embedding` on GPU**:
+   - Linear GEMM + Bias forward and analytical backward gradients ($dX, dW, dB$).
+   - Embedding parallel index lookup and atomic scatter-add gradient accumulation ($dW$) with hardware double-precision atomics (`atomicAdd`).
+7. **Complete Reverse DAG Autograd Graph Execution (`loss.backward()`)**:
+   - Automatically dispatches reverse gradient calculations to CUDA kernels whenever tensors reside in GPU memory.
+   - Dual-buffer synchronization ensures host `.grad()`, `.data`, `.item()`, and `.tolist()` remain consistent with zero CPU-side stalling during GPU compute.
 
 ### 0. Rank-Priority BPE Merge Engine & Modular Tokenizer Subsystem (v7.187.0)
 Rudy v7.187.0 introduces an authentic **Rank-Priority Byte-Pair Encoding (BPE)** engine in `torch.tokenizer.BPE`, aligning native tokenization with GPT-2, GPT-4, and Qwen specifications:

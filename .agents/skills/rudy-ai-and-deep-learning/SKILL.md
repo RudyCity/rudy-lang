@@ -295,6 +295,59 @@ trainer.save_checkpoint("checkpoints/model_v1.safetensors")
 trainer.load_checkpoint("checkpoints/model_v1.safetensors")
 ```
 
+### I. Native CUDA GPU Neural Autograd Engine (v7.190.0)
+Rudy v7.190.0 menghadirkan engine autograd neural network native GPU berbasis CUDA FP64 untuk kartu grafis NVIDIA RTX. Semua komputasi forward pass, propagasi gradien analitis backward, fungsi aktivasi, loss function, dan optimizer dieksekusi langsung di memori VRAM GPU:
+
+1. **Neural Layers di GPU**:
+   - `nn.Linear(in_f, out_f).to("cuda")`: Forward GEMM + Bias di GPU (`linear_fwd_f64_kernel`) dan propagasi gradien analitis backward untuk input $dX$, bobot $dW$, dan bias $dB$.
+   - `nn.RMSNorm(dim).to("cuda")`: Normalisasi RMS forward dan backward gradient propagation $dX, d\gamma$.
+   - `nn.LayerNorm(dim).to("cuda")`: Normalisasi mean dan varians forward serta backward analitis $dX, d\gamma, d\beta$.
+   - `nn.Embedding(vocab, dim).to("cuda")`: Lookup indeks paralel di VRAM dan scatter-add gradient accumulation dengan hardware FP64 atomics (`atomicAdd`).
+
+2. **Universal GPU Activations**:
+   - `nn.ReLU()`, `nn.GELU()`, `nn.SiLU()`, `nn.Sigmoid()`, `nn.Tanh()`: Forward dan analytical backward gradien dieksekusi langsung pada tensor GPU.
+
+3. **Loss Functions & Transformer Positional Encodings**:
+   - `nn.CrossEntropyLoss()`: Evaluasi log-sum-exp paralel numerik stabil forward dan backward propagasi analitis ($p - \text{target}$) di GPU.
+   - `torch.apply_rotary_emb(x)`: Rotary Position Embedding (RoPE) paralel 2D complex-plane coordinate rotation pada tensor GPU.
+
+4. **GPU-Accelerated Optimizers**:
+   - `optim.AdamW(params, lr, beta1, beta2, eps, weight_decay)`: Fused update kernel untuk momen $m, v$ dan decoupled weight decay langsung di GPU.
+   - `optim.SGD(params, lr, momentum, weight_decay)`: Fused update kernel untuk tracking velocity buffer $v$, momentum, dan weight decay di GPU.
+
+5. **Contoh Pelatihan End-to-End di GPU**:
+```rudy
+import torch
+nn = torch.nn
+optim = torch.optim
+
+dev = "cuda" if torch.cuda.is_available() else "cpu"
+
+model = nn.Sequential([
+    nn.Linear(16, 32),
+    nn.LayerNorm(32),
+    nn.GELU(),
+    nn.Linear(32, 5)
+])
+model.to(dev)
+
+X = torch.randn([8, 16])
+X.to(dev)
+targets = torch.tensor([0.0, 1.0, 4.0, 2.0, 3.0, 1.0, 0.0, 2.0])
+targets.to(dev)
+
+criterion = nn.CrossEntropyLoss()
+optimizer = optim.SGD(model.parameters(), lr=0.02, momentum=0.9)
+
+for epoch in range(5):
+    optimizer.zero_grad()
+    logits = model(X)
+    loss = criterion(logits, targets)
+    loss.backward()
+    optimizer.step()
+    print("Epoch", epoch + 1, "Loss:", loss.item())
+```
+
 ---
 
 ## 6. Custom Binary Model Container (`.rmdl`) & Bit-Packing (v7.118.0+)
