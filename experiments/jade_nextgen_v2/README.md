@@ -17,6 +17,8 @@
 #   convert_layer_to_bitlora.rdy | try_generate.rdy (layer 00: 11.9x, layer 03: 7.7x)
 # Stage 1j: 4KB sector-aligned unified .rtrunk container & streaming reader — DONE
 #   trunk_packer.rdy | tests/stage1j_trunk_stream_test.rdy (O(1) seek, zero-copy hop)
+# Stage 1k: CUDA hardware acceleration & RTX 3070 Ti streaming — DONE
+#   stream_block.rdy | model_stream_v2.rdy | tests/stage1k_cuda_stream_test.rdy
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO

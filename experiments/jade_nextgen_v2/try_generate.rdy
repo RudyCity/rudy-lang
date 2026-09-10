@@ -6,8 +6,13 @@ import qwen_tokenizer as qtok
 import time
 
 prompt = "Tanya: Apa itu kecerdasan buatan?\nJawab:"
-if len(sys.argv) > 1:
-    prompt = sys.argv[1]
+device = "cpu"
+
+for arg in sys.argv[1:]:
+    if arg in ["--cuda", "-c"] or arg == "--device=cuda":
+        device = "cuda"
+    elif not arg.startswith("-"):
+        prompt = arg
 
 print("=== JADE NextGen v2 — Live Streaming Generator ===")
 print("Loading Qwen 248K Tokenizer...")
@@ -24,8 +29,22 @@ cfg = {
     "vocab_size": 248320,
     "ffn_mult": 3.4,
     "full_every": 4,
+    "device": device
 }
-model = model_stream_v2.ChunkedQwenModel(cfg)
+
+if device == "cuda":
+    import cuda
+    if cuda.is_available():
+        minfo = cuda.mem_info()
+        print("Hardware Acceleration : ACTIVE -> " + cuda.device_name())
+        print("GPU Memory (VRAM)     : " + str(minfo["free_mb"]) + " MB free / " + str(minfo["total_mb"]) + " MB total")
+    else:
+        print("Hardware Acceleration : CUDA unavailable, fallback to CPU")
+        cfg["device"] = "cpu"
+else:
+    print("Hardware Acceleration : CPU (Host RAM & SIMD)")
+
+model = model_stream_v2.ChunkedQwenModel(cfg, device=cfg["device"])
 bitlora_count = 0
 trunk_active = False
 for l in model.layers:

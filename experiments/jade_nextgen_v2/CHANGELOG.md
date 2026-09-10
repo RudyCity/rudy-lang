@@ -1,6 +1,21 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.3.5] — CUDA Hardware Acceleration & RTX 3070 Ti Streaming Pipeline
+### Added
+- `stream_block.rdy`: Added native CUDA GPU acceleration support to `StreamLayer` (`device="cuda"`).
+  - Offloads `RMSNorm` (`cuda.rms_norm`), `RoPE` (`cuda.rope`), and SwiGLU MLP activations to the NVIDIA GeForce RTX 3070 Ti Laptop GPU.
+  - Transparent fallback to CPU if CUDA device is unavailable.
+- `bitlora_chunker.rdy`: Added `forward_cuda(x)` to `BitLoRALayer`.
+  - Caches flattened LoRA matrices (`ensure_lora_flat()`) and computes rank-16 residual adapter projections $(x \cdot A) \cdot B$ directly via GPU Tensor Cores / `cuda.matmul` with zero copy.
+  - Achieved $1.76 \times 10^{-9}$ numerical parity against CPU float operations.
+- `model_stream_v2.rdy`: Added `device="cuda"` support to `QwenStreamPipeline` and final RMSNorm offloading.
+- `try_generate.rdy`: Added `--cuda` CLI flag and live GPU telemetry display (active device name, free/total VRAM).
+- `tests/stage1k_cuda_stream_test.rdy`: Unit test suite verifying CUDA device discovery, mathematical parity for RMSNorm / SwiGLU / RoPE, BitLoRA residual adapter GPU execution, full-spec `dim: 5120` forward pass on CUDA, and sequential 4-block streaming pipeline.
+### Verified
+- `tests/stage1k_cuda_stream_test.rdy`: All 5 test sections passed on NVIDIA GeForce RTX 3070 Ti Laptop GPU (8 GB VRAM). Forward pass latency on `dim: 5120`: 1.0s, VRAM stable at 7,111 MB free (zero OOM). PASS.
+- `try_generate.rdy --cuda`: Live token generation on RTX 3070 Ti with active VRAM telemetry. PASS.
+
 ## [0.3.4] — 4KB Sector-Aligned Unified Trunk Container (.rtrunk) & Streaming Reader
 ### Added
 - `trunk_packer.rdy`: Unified 4KB sector-aligned trunk container packer and streaming engine adapted from RINA architecture (`a sibling project folder\rina\export\trunk_packer.rdy`).

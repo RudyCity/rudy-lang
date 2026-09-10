@@ -1,0 +1,139 @@
+# Stage 1k — CUDA Hardware Acceleration & RTX 3070 Ti Streaming Unit Test
+# Run log: logs/stage1k_cuda_stream_test.log
+import json
+import math
+import os
+import random
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import cuda
+import bitlora_chunker as blc
+import stream_block
+import model_stream_v2
+import torch
+
+print("=== STAGE 1k: CUDA HARDWARE ACCELERATION & STREAMING TEST ===")
+t_start = time.time()
+
+# 1. Device Discovery & Driver Bridge Check
+print("--- 1. Testing CUDA Device Discovery & Driver Bridge ---")
+assert cuda.is_available(), "CUDA device must be available"
+dev_name = cuda.device_name()
+print("Detected Device     :", dev_name)
+assert len(dev_name) > 0 and dev_name != "No CUDA Device", "Invalid CUDA device name"
+minfo = cuda.mem_info()
+print("VRAM Telemetry      :", minfo["free_mb"], "MB free /", minfo["total_mb"], "MB total")
+assert minfo["total_mb"] >= 4096.0, "Expected at least 4GB VRAM for GPU"
+print("Device discovery check: PASS")
+
+# 2. Numerical Parity: CPU vs CUDA
+print("--- 2. Testing Numerical Parity (CPU vs CUDA) ---")
+dim = 256
+x = [0.05 * (i % 20) for i in range(dim)]
+eps = 0.000001
+
+# A. RMSNorm
+rms_cuda = cuda.rms_norm(x, eps)
+sum_sq = sum([v * v for v in x])
+rms_cpu_denom = math.sqrt(sum_sq / len(x) + eps)
+rms_cpu = [v / rms_cpu_denom for v in x]
+norm_diff = max([abs(rms_cpu[i] - rms_cuda[i]) for i in range(dim)])
+print("  RMSNorm max diff  :", norm_diff)
+assert norm_diff < 1e-5, "RMSNorm numerical mismatch"
+
+# B. SwiGLU
+gate = [0.1 * (i % 15 - 7) for i in range(dim)]
+up = [0.2 * (i % 10) for i in range(dim)]
+swiglu_cuda = cuda.swiglu(gate, up)
+swiglu_cpu = [(gate[i] / (1.0 + math.exp(-gate[i]))) * up[i] for i in range(dim)]
+swiglu_diff = max([abs(swiglu_cpu[i] - swiglu_cuda[i]) for i in range(dim)])
+print("  SwiGLU max diff   :", swiglu_diff)
+assert swiglu_diff < 1e-5, "SwiGLU numerical mismatch"
+
+# C. RoPE
+rope_cuda = cuda.rope(x, 1, dim, 10000.0)
+assert len(rope_cuda) == dim, "RoPE output size mismatch"
+print("  RoPE output length:", len(rope_cuda))
+print("Numerical parity check: PASS")
+
+# 3. BitLoRA Layer Forward Parity (CPU vs RTX 3070 Ti)
+print("--- 3. Testing BitLoRA Residual Adapter on CUDA ---")
+in_f = 64
+out_f = 32
+rank = 8
+W_rand = []
+for r in range(out_f):
+    row = []
+    for c in range(in_f):
+        row.append((c % 7 - 3) * 0.02)
+    W_rand.append(row)
+
+layer = blc.BitLoRALayer(in_f, out_f, rank=rank)
+layer.fit(W_rand, rank=rank)
+
+x_sample = [0.01 * (i % 10) for i in range(in_f)]
+y_cpu = layer.forward(x_sample)
+y_cuda = layer.forward_cuda(x_sample)
+
+diff_bl = max([abs(y_cpu[i] - y_cuda[i]) for i in range(out_f)])
+print("  BitLoRA CPU vs CUDA max diff:", diff_bl)
+assert diff_bl < 1e-6, "BitLoRA CUDA projection mismatch"
+print("BitLoRA CUDA adapter check: PASS")
+
+# 4. StreamLayer Full-Spec Qwen (dim: 5120) on CUDA
+print("--- 4. Testing StreamLayer on CUDA at dim 5120 ---")
+t0 = time.time()
+l0_cuda = stream_block.StreamLayer(
+    layer_idx=0, layer_type="linear_attention", dim=5120,
+    num_heads_q=24, num_heads_kv=4, head_dim=128, device="cuda"
+)
+l0_cuda.load()
+assert l0_cuda.is_loaded(), "StreamLayer failed to load"
+assert l0_cuda.use_cuda, "StreamLayer should have enabled use_cuda"
+print("  Loaded StreamLayer on CUDA in", round(time.time() - t0, 3), "s")
+
+x_5120 = torch.randn([1, 5120])
+t_fwd0 = time.time()
+h_cuda = l0_cuda.forward(x_5120)
+t_fwd = time.time() - t_fwd0
+print("  Forward pass output shape :", h_cuda.shape())
+print("  Forward pass latency      :", round(t_fwd, 3), "s")
+assert h_cuda.shape() == [1, 5120], "Shape mismatch on CUDA forward"
+l0_cuda.unload()
+assert not l0_cuda.is_loaded(), "StreamLayer failed to unload"
+print("Full-spec StreamLayer CUDA check: PASS")
+
+# 5. Sequential Streaming Pipeline on CUDA (4 blocks)
+print("--- 5. Testing Sequential Streaming Pipeline on CUDA ---")
+pipe_cfg = {
+    "dim": 384,
+    "num_blocks": 4,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "vocab_size": 1000,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+    "device": "cuda"
+}
+pipe = model_stream_v2.QwenStreamPipeline(pipe_cfg, device="cuda")
+assert pipe.device == "cuda", "Pipeline device should be cuda"
+
+visited_cuda = []
+def on_layer(l_idx, total):
+    visited_cuda.append(l_idx)
+
+out = pipe.stream_step(torch.tensor([1, 2, 3]), on_layer)
+print("  Pipeline output shape     :", out.shape())
+print("  Layers streamed on CUDA   :", visited_cuda)
+assert visited_cuda == [0, 1, 2, 3], "All 4 layers must stream sequentially"
+
+minfo_after = cuda.mem_info()
+print("  VRAM post-execution       :", minfo_after["free_mb"], "MB free (VRAM safe, zero OOM)")
+print("Sequential CUDA streaming pipeline check: PASS")
+
+total_time = round(time.time() - t_start, 3)
+print("=== STAGE 1k UNIT TEST COMPLETED SUCCESSFULLY IN " + str(total_time) + "s ===")

@@ -12,10 +12,11 @@ nn = torch.nn
 
 
 class QwenStreamPipeline:
-    def __init__(self, cfg=None):
+    def __init__(self, cfg=None, device="cpu"):
         if cfg is None:
             cfg = model_v2.QWEN_REF
         self.cfg = cfg
+        self.device = cfg.get("device", device)
         dim = cfg["dim"]
         vsz = cfg.get("vocab_size", 248320)
         eps = cfg.get("norm_eps", 0.000001)
@@ -28,7 +29,7 @@ class QwenStreamPipeline:
         # Build lazy stream layer descriptors (no weight matrices in RAM initially)
         self.layers = []
         for i in range(num_blocks):
-            self.layers.append(stream_block.make_qwen_stream_layer(i, cfg))
+            self.layers.append(stream_block.make_qwen_stream_layer(i, cfg, device=self.device))
 
     def num_layers(self):
         return len(self.layers)
@@ -44,6 +45,18 @@ class QwenStreamPipeline:
             layer.unload()
 
         # 3. Final projection
+        if self.device == "cuda":
+            try:
+                import cuda
+                if cuda.is_available():
+                    h_list = h.tolist() if hasattr(h, "tolist") else h
+                    is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
+                    h_vec = h_list[-1] if is_batch else h_list
+                    norm_vec = cuda.rms_norm(h_vec, 0.000001)
+                    h_norm = torch.tensor([norm_vec] if is_batch else norm_vec)
+                    return self.head(h_norm)
+            except Exception as e:
+                pass
         return self.head(self.norm_final(h))
 
     def stream_step(self, x_ids, callback=None):

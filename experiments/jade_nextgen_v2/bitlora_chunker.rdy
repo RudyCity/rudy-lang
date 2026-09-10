@@ -1,4 +1,4 @@
-﻿# =============================================================================
+# =============================================================================
 # JADE NextGen v2 — BitLoRA Residual Layer Quantizer & Trunk Streamer
 # Implements BitNet 1.58b {-1, 0, +1} base weights + Low-Rank Residual Adapter
 # (BitLoRA) to absorb 36% quantization noise, boosting SQNR from 4.4 dB to >25 dB.
@@ -148,6 +148,55 @@ class BitLoRALayer:
             for k in range(r_dim):
                 delta += x_a[k] * self.lora_B[k][r]
             y_base[r] += delta * self.scaling
+
+        return y_base
+
+    def ensure_lora_flat(self):
+        """Caches flattened LoRA matrices for CUDA GEMM."""
+        if not hasattr(self, "lora_A_flat") or len(self.lora_A_flat) == 0:
+            self.lora_A_flat = []
+            for r in self.lora_A:
+                for v in r:
+                    self.lora_A_flat.append(v)
+            self.lora_B_flat = []
+            for r in self.lora_B:
+                for v in r:
+                    self.lora_B_flat.append(v)
+
+    def forward_cuda(self, x):
+        """CUDA-accelerated forward pass using RTX 3070 Ti for LoRA residual projections."""
+        import cuda
+        self.ensure_lora_flat()
+        is_2d = len(x) > 0 and isinstance(x[0], list)
+        if is_2d:
+            out = []
+            for row_x in x:
+                out.append(self._forward_vec_cuda(row_x, cuda))
+            return out
+        else:
+            return self._forward_vec_cuda(x, cuda)
+
+    def _forward_vec_cuda(self, x, cuda_mod):
+        # 1. Base Ternary Path
+        y_base = []
+        for r in range(self.out_features):
+            row_t = self.w_ternary[r]
+            dot = 0.0
+            for c in range(self.in_features):
+                q = row_t[c]
+                if q == 1:
+                    dot += x[c]
+                elif q == -1:
+                    dot -= x[c]
+            y_base.append(dot * self.gamma)
+
+        # 2. Residual LoRA Path via CUDA: (x @ A) @ B
+        x_a = cuda_mod.matmul(x, self.lora_A_flat, 1, self.rank, self.in_features)
+        delta = cuda_mod.matmul(x_a, self.lora_B_flat, 1, self.out_features, self.rank)
+
+        # 3. Combine base + LoRA
+        for r in range(self.out_features):
+            y_base[r] += delta[r] * self.scaling
 
         return y_base
 
