@@ -59,13 +59,20 @@ void defineNativeInTable(Table* table, const char* name, NativeFn function, int 
 
 ObjModule* getOrCreateModule(const char* name) {
     ObjString* modName = copyString(name, (int)strlen(name));
+    // GC discipline: root modName across newModule()/tableSet(), both of
+    // which can trigger a collection that would otherwise sweep the still
+    // unanchored key string (use-after-free manifesting as a missing module
+    // entry in later VM lifetimes sharing the process).
+    push(OBJ_VAL(modName));
     Value modVal;
     if (tableGet(&vm.modules, modName, &modVal)) {
+        pop();
         return AS_MODULE(modVal);
     }
     ObjModule* module = newModule(modName);
     push(OBJ_VAL(module));
     tableSet(&vm.modules, modName, OBJ_VAL(module));
+    pop();
     pop();
     return module;
 }

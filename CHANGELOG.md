@@ -1,5 +1,10 @@
 ﻿# Changelog
 
+## [7.181.2] - 2026-09-09
+
+### Fixed
+- **GC use-after-free in `getOrCreateModule()` (`src/stdlib/builtin.c`)**: the freshly interned module-name key was held only in a C local across `newModule()` / `tableSet()`, both of which can trigger a collection. A GC in that window swept the unanchored key string, leaving a dangling key in `vm.modules` (entry counted but unfindable, since table lookup is pointer-based on interned strings). This corrupted builtin module registration for the next VM lifetime in the same process whenever a prior VM shifted GC timing (e.g. `js.require()` in one test made `import url` fail in the next: `No module named 'url'`). Fixed by rooting the key on the VM stack across both calls, per GC discipline. Full suite: 201/201 pass.
+
 ## [7.181.1] - 2026-09-09
 
 ### Changed
