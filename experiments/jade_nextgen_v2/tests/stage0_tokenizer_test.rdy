@@ -1,14 +1,14 @@
-# Tahap 0 — Uji tokenizer JADE: OOV, roundtrip, kompresi, kata sulit kemarin
-# Log run ini: logs/stage0_tokenizer_test.log
+# Stage 0 — JADE tokenizer test: OOV, roundtrip, compression, hard words
+# Run log: logs/stage0_tokenizer_test.log
 import sys
 sys.path.append("experiments/jade_nextgen_v2")
 import jade_tokenizer as jtok
 
-print("=== TAHAP 0: TOKENIZER JADE ===")
+print("=== STAGE 0: JADE TOKENIZER ===")
 tok = jtok.JadeBPETokenizer()
 print("vocab_size:", tok.vocab_size())
 
-# 1. Kata yang kemarin jadi <unk> di WordTokenizer
+# 1. Words that became <unk> under the old WordTokenizer
 tests = [
     "Apa itu gravitasi?",
     "Bagaimana mekanisme attention dalam Transformers?",
@@ -31,13 +31,13 @@ for s in tests:
 
 print("\nOOV cases:", oov, "/", len(tests))
 
-# 2. Kompresi vs byte-level
+# 2. Compression vs byte-level
 s = tests[3]
 ids = tok.encode(s)
-print("\nKompresi:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
+print("\nCompression:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
 
 # 3. Save/load roundtrip
 tok.save("experiments/jade_nextgen_v2/checkpoints/vocab_snapshot.json")
 tok2 = jtok.JadeBPETokenizer("experiments/jade_nextgen_v2/checkpoints/vocab_snapshot.json")
 print("Reload vocab_size:", tok2.vocab_size(), "| match:", tok2.vocab_size() == tok.vocab_size())
-print("=== TAHAP 0 SELESAI ===")
+print("=== STAGE 0 DONE ===")

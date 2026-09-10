@@ -1,8 +1,8 @@
-# SOURCES — file vendor eksperimen JADE NextGen v2
-# Setiap file di vendor/ adalah SALINAN BEKU dari sumber eksternal.
-# JANGAN edit manual — salin ulang bila sumber berubah, catat tanggal baru.
+# SOURCES — JADE NextGen v2 vendor files
+# Every file in vendor/ is a FROZEN copy of an external source.
+# Do NOT edit manually — re-copy on source change, record new date.
 
-| file | sumber | tanggal salin | ukuran |
+| file | source | copy date | size |
 |---|---|---|---|
-| indonesian_bpe_vocab.json | data\data\indonesian_bpe_vocab.json | 2026-09-10 | ~10 KB (1020 subword) |
-| adinda_bpe_tokenizer_orig.rdy | data\src\bpe_tokenizer.rdy | 2026-09-10 | referensi desain (tidak diimport) |
+| indonesian_bpe_vocab.json | data\data\indonesian_bpe_vocab.json | 2026-09-10 | ~10 KB (1020 subwords) |
+| adinda_bpe_tokenizer_orig.rdy | data\src\bpe_tokenizer.rdy | 2026-09-10 | design reference (not imported) |

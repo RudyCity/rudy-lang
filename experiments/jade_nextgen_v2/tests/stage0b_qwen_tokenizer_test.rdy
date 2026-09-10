@@ -1,10 +1,10 @@
-# Tahap 0b — Uji tokenizer Qwen 248K: OOV, roundtrip, kompresi
-# Log run ini: logs/stage0b_qwen_tokenizer_test.log
+# Stage 0b — Qwen 248K tokenizer test: OOV, roundtrip, compression
+# Run log: logs/stage0b_qwen_tokenizer_test.log
 import sys
 sys.path.append("experiments/jade_nextgen_v2")
 import qwen_tokenizer as qtok
 
-print("=== TAHAP 0b: TOKENIZER QWEN 248K ===")
+print("=== STAGE 0b: QWEN 248K TOKENIZER ===")
 tok = qtok.QwenTokenizer()
 print("vocab_size:", tok.vocab_size(), "| live:", tok.is_live())
 
@@ -27,5 +27,5 @@ for s in tests:
 
 s = tests[3]
 ids = tok.encode(s)
-print("\nKompresi:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
-print("=== TAHAP 0b SELESAI ===")
+print("\nCompression:", round(len(s) / max(1, len(ids)), 2), "chars/token |", len(s), "chars ->", len(ids), "tokens")
+print("=== STAGE 0b DONE ===")

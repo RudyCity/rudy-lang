@@ -1,11 +1,11 @@
 # =============================================================================
-# JADE NextGen v2 — Tahap 0: Tokenizer Adinda (BPE Indonesia, zero-OOV)
+# JADE NextGen v2 — Stage 0: Adinda tokenizer (Indonesian BPE, zero-OOV)
 # Folder: experiments/jade_nextgen_v2/
-# Sumber desain: data\src\bpe_tokenizer.rdy + indonesian_bpe_vocab.json
-# Struktur vocab:
-#   0 <pad> | 1 <bos> | 2 <eos> | 3 <unk> (tak dipakai — fallback byte)
-#   4..259   : byte mentah UTF-8 (256 slot) → zero-OOV absolut
-#   260..N   : subword Indonesia (dari indonesian_bpe_vocab.json)
+# Design source: vendor/adinda_bpe_tokenizer_orig.rdy + indonesian_bpe_vocab.json
+# Vocab layout:
+#   0 <pad> | 1 <bos> | 2 <eos> | 3 <unk> (unused — byte fallback instead)
+#   4..259   : raw UTF-8 bytes (256 slots) -> absolute zero-OOV
+#   260..N   : Indonesian subwords (from indonesian_bpe_vocab.json)
 # =============================================================================
 import json
 import os
@@ -19,11 +19,11 @@ def _env(name, default):
         return default
     return v
 
-# Default: vendor di dalam folder eksperimen (self-contained).
-# Override via env JADE_V2_VENDOR bila perlu.
+# Default: vendor dir inside the experiment folder (self-contained).
+# Override via JADE_V2_VENDOR env when needed.
 VENDOR_DIR = _env("JADE_V2_VENDOR", "experiments/jade_nextgen_v2/vendor")
 DEFAULT_VOCAB = VENDOR_DIR + "/indonesian_bpe_vocab.json"
-# Referensi desain asli (disalin beku di vendor/):
+# Frozen original design reference (copied under vendor/):
 #   vendor/adinda_bpe_tokenizer_orig.rdy  <- data\src\bpe_tokenizer.rdy
 #   vendor/indonesian_bpe_vocab.json      <- data\data\indonesian_bpe_vocab.json
 

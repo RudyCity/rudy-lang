@@ -1,8 +1,8 @@
 # =============================================================================
-# JADE NextGen v2 — Tokenizer Qwen (vocab asli 248.320 via model GGUF live)
-# Bonsai-27B-Q1_0.gguf memakai vocab Qwen3.5 = identik Qwen3.8-27B (248.320).
-# Menggunakan model.tokenize/detokenize native — tanpa load JSON 6.4MB.
-# Fallback: JadeBPETokenizer bila GGUF tidak tersedia.
+# JADE NextGen v2 — Qwen tokenizer (native 248,320 vocab via live GGUF model)
+# Bonsai-27B-Q1_0.gguf uses Qwen3.5 vocab = identical to Qwen3.8-27B (248,320).
+# Uses native model.tokenize/detokenize — no 6.4MB JSON load.
+# Fallback: JadeBPETokenizer when GGUF is unavailable.
 # =============================================================================
 import llama
 import os
@@ -16,8 +16,8 @@ def _env(name, default):
         return default
     return v
 
-# Model GGUF dibaca dari path host (file 3.5GB tidak dicopy ke repo).
-# Override via env JADE_V2_TEACHER_GGUF bila lokasi berbeda.
+# GGUF model is read from the host path (3.5GB file not copied into repo).
+# Override via JADE_V2_TEACHER_GGUF env when the location differs.
 TEACHER_GGUF = _env("JADE_V2_TEACHER_GGUF", "a local models folder/Bonsai-27B-Q1_0.gguf")
 
 BONSAI_PATH = TEACHER_GGUF
