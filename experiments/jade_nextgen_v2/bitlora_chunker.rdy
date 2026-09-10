@@ -184,10 +184,33 @@ class BitLoRALayer:
                 for v in r:
                     self.w_ternary_flat.append(v)
 
+    def ensure_ternary_packed_2bit(self):
+        """Packs ternary weights into 2-bit format (4 weights per byte):
+        00 = 0, 01 = +1, 10 = -1 (value 2). Reduces VRAM transfer bandwidth by 4x."""
+        if not hasattr(self, "w_ternary_2bit") or len(self.w_ternary_2bit) == 0:
+            self.w_ternary_2bit = []
+            row_bytes = (self.in_features + 3) // 4
+            for r in range(self.out_features):
+                row_t = self.w_ternary[r]
+                c = 0
+                for b_idx in range(row_bytes):
+                    byte_val = 0
+                    for t in range(4):
+                        if c < self.in_features:
+                            q = row_t[c]
+                            code = 1 if q == 1 else (2 if q == -1 else 0)
+                            byte_val = byte_val | (code << (t * 2))
+                            c += 1
+                    self.w_ternary_2bit.append(byte_val)
+
     def _forward_vec_cuda(self, x, cuda_mod):
-        # 1. Base Ternary Path via native CUDA Kernel on RTX 3070 Ti!
-        self.ensure_ternary_flat()
-        y_base = cuda_mod.ternary_gemm(x, self.w_ternary_flat, self.out_features, self.in_features, self.gamma)
+        # 1. Base Ternary Path via native CUDA Kernel (packed 2-bit or flat) on RTX 3070 Ti!
+        if hasattr(cuda_mod, "ternary_gemm_2bit"):
+            self.ensure_ternary_packed_2bit()
+            y_base = cuda_mod.ternary_gemm_2bit(x, self.w_ternary_2bit, self.out_features, self.in_features, self.gamma)
+        else:
+            self.ensure_ternary_flat()
+            y_base = cuda_mod.ternary_gemm(x, self.w_ternary_flat, self.out_features, self.in_features, self.gamma)
 
         # 2. Residual LoRA Path via CUDA: (x @ A) @ B
         x_a = cuda_mod.matmul(x, self.lora_A_flat, 1, self.rank, self.in_features)

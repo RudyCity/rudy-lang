@@ -904,6 +904,50 @@ static Value cudaTernaryGemmNative(int argCount, Value* args) {
     return simdTernaryGemmNative(argCount, args);
 }
 
+static Value cudaTernaryGemm2BitNative(int argCount, Value* args) {
+    if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
+        return OBJ_VAL(newList());
+    }
+    ObjList* x = AS_LIST(args[0]);
+    ObjList* w = AS_LIST(args[1]);
+    int M = (int)AS_INT(args[2]);
+    int K = (int)AS_INT(args[3]);
+    float gamma = (argCount >= 5 && IS_NUMBER(args[4])) ? (float)AS_NUMBER(args[4]) : 1.0f;
+
+#ifdef _WIN32
+    ensureCudaLoaded();
+    int row_bytes = (K + 3) / 4;
+    size_t total_w_bytes = (size_t)M * (size_t)row_bytes;
+    if (g_cuda_ternary_gemm_2bit && x->items.count >= K && (size_t)w->items.count >= total_w_bytes) {
+        float* h_x = (float*)malloc((size_t)K * sizeof(float));
+        unsigned char* h_w = (unsigned char*)malloc(total_w_bytes * sizeof(unsigned char));
+        float* h_out = (float*)malloc((size_t)M * sizeof(float));
+
+        if (h_x && h_w && h_out) {
+            for (int i = 0; i < K; i++) {
+                h_x[i] = (float)(IS_NUMBER(x->items.values[i]) ? AS_NUMBER(x->items.values[i]) : 0.0);
+            }
+            for (size_t i = 0; i < total_w_bytes; i++) {
+                h_w[i] = (unsigned char)(IS_INT(w->items.values[i]) ? (AS_INT(w->items.values[i]) & 0xFF) : 0);
+            }
+
+            if (g_cuda_ternary_gemm_2bit(h_x, h_w, h_out, M, K, gamma)) {
+                ObjList* res = newListWithCapacity(M);
+                push(OBJ_VAL(res));
+                for (int i = 0; i < M; i++) res->items.values[i] = FLOAT_VAL(h_out[i]);
+                pop();
+                free(h_x); free(h_w); free(h_out);
+                return OBJ_VAL(res);
+            }
+        }
+        if (h_x) free(h_x);
+        if (h_w) free(h_w);
+        if (h_out) free(h_out);
+    }
+#endif
+    return OBJ_VAL(newList());
+}
+
 
 void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod) {
     defineNativeInTable(&simdMod->globals, "ternary_gemm", simdTernaryGemmNative, -1);
@@ -931,5 +975,6 @@ void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod) {
         defineNativeInTable(&cudaMod->globals, "rope", cudaRopeNative, -1);
         defineNativeInTable(&cudaMod->globals, "adam_step", cudaAdamStepNative, -1);
         defineNativeInTable(&cudaMod->globals, "ternary_gemm", cudaTernaryGemmNative, -1);
+        defineNativeInTable(&cudaMod->globals, "ternary_gemm_2bit", cudaTernaryGemm2BitNative, -1);
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.192.0] - 2026-09-10
+
+### Added
+- **Native Packed 2-Bit Ternary GEMM CUDA Kernel Acceleration (`src/stdlib/builtin_stdlib_quant.c`)**:
+  - Added `cuda.ternary_gemm_2bit(x, w_packed, M, K, gamma)` binding to `cudaMod`, backed by `rudy_cuda_ternary_gemm_2bit_f32` in `src/cuda/rudy_cuda.cu`.
+  - Enables packed 2-bit storage (4 ternary weights per `uint8_t` byte: `00`=0, `01`=+1, `10`=-1), cutting GPU host-to-device memory transfer bandwidth by **4x**.
+  - Integrated with JADE NextGen v2 `BitLoRALayer.ensure_ternary_packed_2bit()`.
+
 ## [7.191.0] - 2026-09-10
 
 ### Added
