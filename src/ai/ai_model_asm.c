@@ -12,9 +12,7 @@
 #include <time.h>
 #include <ctype.h>
 
-static inline ObjString* keyStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define keyStr copyCString
 
 // ============================================================================
 // 1. Neural Assembly (.rasm) Exporter

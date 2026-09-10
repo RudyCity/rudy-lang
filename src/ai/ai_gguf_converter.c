@@ -61,9 +61,6 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
     return (b << 16) | a;
 }
 
-static inline float fp16ToFp32Val(uint16_t h) {
-    return rmdlFp16ToFloat(h);
-}
 
 bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* precision, int maxLayers, GgufConvertStats* stats) {
     if (!ggufPath || !rmdlPath) return false;

@@ -2,6 +2,7 @@
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
+#include "rudy/core/path_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -236,16 +237,6 @@ const char* getDartVersion(void) {
 // Real Dart / Flutter File & Project Execution
 // =============================================================================
 
-static bool isSafePath(const char* s) {
-    if (!s) return false;
-    for (size_t i = 0; s[i] != '\0'; i++) {
-        char c = s[i];
-        if (c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '>' || c == '<' || c == '\n' || c == '\r') {
-            return false;
-        }
-    }
-    return true;
-}
 
 int runDartFile(const char* filePath) {
     if (!filePath || !isSafePath(filePath)) return 1;

@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.183.0] - 2026-09-10
+
+### Fixed
+- **Builtin `set()` Shadowing Bug**:
+  - Removed primitive duplicate definition of `builtinSet` in `src/stdlib/builtin_stdlib_sys.c` that was overwriting the comprehensive `builtinSet` from `src/stdlib/builtin_core.c` in `vm.globals`.
+  - Builtin `set()` now reliably supports construction from `List`, `String`, and `Dict` across the entire runtime.
+
+### Refactored
+- **Codebase De-Duplication & Architecture Unification**:
+  - **Shared Polyglot Process Execution**: Extracted duplicated ~35-line `popen`/`pclose` process capture logic from 5 polyglot bridges (`csharp_bridge.c`, `php_bridge.c`, `r_bridge.c`, `shell_bridge.c`, `zig_bridge.c`) into unified header `include/rudy/polyglot/polyglot_process.h`.
+  - **Standardized C-String Allocation Helper**: Introduced `copyCString(const char* chars)` in `include/rudy/core/object.h` and eliminated 11 duplicate static wrapper definitions (`keyStr`, `rStr`, `kStr`) across AI and Web modules.
+  - **Path Sanitization & File Existence Unification**: Created `include/rudy/core/path_util.h` containing shared inline implementations of `isSafePath()` (unifying `flutter_engine.c` and `react_native.c`) and `fileExists()` (unifying `doctor.c`, `ai_rmdl_vocab.c`, and `vm_ops_import.c`).
+  - **Quantization & Float16 Kernel Consolidation**: Unified `quantizeRowQ8_0` and `quantizeRowQ4_0` by including `ai_rmdl_block_quant.h` in `ai_rmdl_to_gguf.c` and removing redundant local definitions; eliminated unused `fp16ToFp32Val` in `ai_gguf_converter.c` and aliased to `rmdlFp16ToFloat` in `ai_rmdl_gemv.c`.
+  - **Redundant Module Registration Cleanup**: Removed dead duplicate module registrations for `wasm` in `wasm_engine.c` and `cuda` in `builtin_stdlib_quant.c`.
+
 ## [7.182.0] - 2026-09-10
 
 ### Refactored

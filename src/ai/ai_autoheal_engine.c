@@ -13,9 +13,7 @@
 #include <string.h>
 #include <math.h>
 
-static inline ObjString* rStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define rStr copyCString
 
 // -----------------------------------------------------------------------------
 // 1. Synthetic Dataset Generator for Codebase Anomalies & Healing

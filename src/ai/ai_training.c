@@ -18,9 +18,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-static inline ObjString* kStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define kStr copyCString
 
 // ============================================================================
 // 1. Model Lifecycle & Recursive Parameter Management

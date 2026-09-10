@@ -1,6 +1,7 @@
 #include "rudy/tooling/doctor.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/runtime/vm.h"
+#include "rudy/core/path_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,11 +86,6 @@ static bool probeCommand(const char* cmd, char* outBuf, size_t outSize) {
     }
     PCLOSE(pipe);
     return gotLine;
-}
-
-static bool fileExists(const char* path) {
-    struct stat st;
-    return (stat(path, &st) == 0);
 }
 
 static bool dirExists(const char* path) {

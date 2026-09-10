@@ -11,9 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static inline ObjString* rStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define rStr copyCString
 
 // Forward declaration
 static void diffRecursive(Value oldVal, Value newVal, const char* path, ObjList* patches);

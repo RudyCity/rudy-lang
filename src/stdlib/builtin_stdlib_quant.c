@@ -670,28 +670,6 @@ static void ensureCudaLoaded(void) {
 }
 #endif
 
-static Value cudaIsAvailableNative(int argCount, Value* args) {
-    (void)argCount; (void)args;
-#ifdef _WIN32
-    ensureCudaLoaded();
-    if (g_cuda_is_avail) {
-        return BOOL_VAL(g_cuda_is_avail() != 0);
-    }
-#endif
-    return BOOL_VAL(false);
-}
-
-static Value cudaDeviceNameNative(int argCount, Value* args) {
-    (void)argCount; (void)args;
-#ifdef _WIN32
-    ensureCudaLoaded();
-    if (g_cuda_get_name) {
-        const char* name = g_cuda_get_name();
-        return OBJ_VAL(copyString(name, (int)strlen(name)));
-    }
-#endif
-    return OBJ_VAL(copyString("CPU Fallback (No CUDA)", 23));
-}
 
 static Value cudaMatmulNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return OBJ_VAL(newList());
@@ -898,8 +876,6 @@ void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod) {
     defineNativeInTable(&simdMod->globals, "adam_step", simdAdamStepNative, -1);
 
     if (cudaMod != NULL) {
-        defineNativeInTable(&cudaMod->globals, "is_available", cudaIsAvailableNative, 0);
-        defineNativeInTable(&cudaMod->globals, "device_name", cudaDeviceNameNative, 0);
         defineNativeInTable(&cudaMod->globals, "matmul", cudaMatmulNative, -1);
         defineNativeInTable(&cudaMod->globals, "rms_norm", cudaRmsNormNative, -1);
         defineNativeInTable(&cudaMod->globals, "swiglu", cudaSwigluNative, 2);

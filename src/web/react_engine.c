@@ -28,9 +28,7 @@
 #include <string.h>
 
 // Helper to create interned string
-static inline ObjString* rStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define rStr copyCString
 
 // Check if an HTML tag is a void (self-closing) element
 static bool isVoidHtmlTag(const char* tag) {

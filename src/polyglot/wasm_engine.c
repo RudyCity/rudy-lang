@@ -341,31 +341,3 @@ const char* rudyEvalWasm(const char* code) {
     interpret(code);
     return "{\"status\":\"ok\",\"engine\":\"wasm32-wasi\"}";
 }
-
-static Value wasmIsAvailableNative(int argc, Value* args) {
-    (void)argc; (void)args;
-    return BOOL_VAL(wasmIsAvailable());
-}
-
-static Value wasmCompileNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        runtimeError("wasm.compile() requires source string.");
-        return NONE_VAL;
-    }
-    return wasmCompileSource(AS_CSTRING(args[0]));
-}
-
-static Value wasmInstantiateNative(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) {
-        runtimeError("wasm.instantiate() requires file path string.");
-        return NONE_VAL;
-    }
-    return wasmInstantiateFile(AS_CSTRING(args[0]));
-}
-
-void registerWasmModule(void) {
-    ObjModule* wasmMod = getOrCreateModule("wasm");
-    defineNativeInTable(&wasmMod->globals, "is_available", wasmIsAvailableNative, 0);
-    defineNativeInTable(&wasmMod->globals, "compile", wasmCompileNative, 1);
-    defineNativeInTable(&wasmMod->globals, "instantiate", wasmInstantiateNative, 1);
-}

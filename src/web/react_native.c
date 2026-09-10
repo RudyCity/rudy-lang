@@ -5,6 +5,7 @@
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/tooling/repl.h"
+#include "rudy/core/path_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -242,16 +243,6 @@ Value createReactNativeModule(void) {
 // Real Execution Pipeline
 // =============================================================================
 
-static bool isSafePath(const char* s) {
-    if (!s) return false;
-    for (size_t i = 0; s[i] != '\0'; i++) {
-        char c = s[i];
-        if (c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '>' || c == '<' || c == '\n' || c == '\r') {
-            return false;
-        }
-    }
-    return true;
-}
 
 int runReactNativeApp(const char* filePath) {
     if (!filePath || !isSafePath(filePath)) return 1;

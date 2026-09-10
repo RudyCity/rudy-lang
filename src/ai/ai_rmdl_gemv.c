@@ -227,9 +227,7 @@ static void rmdlGemvFloat(const float* x, const double* rawDouble, const float* 
     }
 }
 
-static inline float fp16ToFp32Val(uint16_t h) {
-    return rmdlFp16ToFloat(h);
-}
+#define fp16ToFp32Val rmdlFp16ToFloat
 
 
 #if defined(RUDY_HAS_AVX2)

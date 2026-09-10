@@ -344,6 +344,11 @@ ObjString* copyDynamicString(const char* chars, int length);
 ObjString* takeDynamicString(char* chars, int length);
 uint32_t hashString(const char* key, int length);
 
+static inline ObjString* copyCString(const char* chars) {
+    if (!chars) return NULL;
+    return copyString(chars, (int)strlen(chars));
+}
+
 static inline uint32_t hashValue(Value value) {
     if (value.type == VAL_OBJ) {
         Obj* obj = value.as.obj;

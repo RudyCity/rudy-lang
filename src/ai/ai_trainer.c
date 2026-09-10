@@ -16,9 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static inline ObjString* kStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define kStr copyCString
 
 // ============================================================================
 // 1. Mixed-Precision Simulation: torch.cuda.amp.GradScaler

@@ -1,6 +1,7 @@
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/polyglot/python_bridge.h"
+#include "rudy/core/path_util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,15 +20,6 @@ void setVmScriptDir(const char* dir) {
 
 const char* getVmScriptDir(void) {
     return vmScriptDirBuf;
-}
-
-static bool fileExists(const char* path) {
-    FILE* f = fopen(path, "rb");
-    if (f != NULL) {
-        fclose(f);
-        return true;
-    }
-    return false;
 }
 
 static char* readModuleFile(const char* path) {

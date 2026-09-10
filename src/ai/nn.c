@@ -12,9 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static inline ObjString* keyStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define keyStr copyCString
 
 Value nnLinearNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {

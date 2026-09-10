@@ -18,9 +18,7 @@
 #include <immintrin.h>
 #endif
 
-static inline ObjString* keyStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define keyStr copyCString
 
 static uint32_t calcChecksum(const void* data, size_t len) {
     const uint8_t* bytes = (const uint8_t*)data;

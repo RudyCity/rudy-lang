@@ -14,9 +14,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-static ObjString* keyStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define keyStr copyCString
 
 // ============================================================================
 // 1. Transformer & Vision Neural Network Layer Constructors

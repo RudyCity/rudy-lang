@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_rmdl_block_quant.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_quant_stream.h"
@@ -55,56 +56,6 @@ typedef struct {
     uint64_t ggufOffset;
     size_t ggufBytes;
 } RmdlTensorDesc;
-
-/* Reference GGUF Block Quantizers */
-static void quantizeRowQ8_0(const float* x, GgufBlockQ8_0* y, int64_t k) {
-    int64_t nb = k / 32;
-    for (int64_t i = 0; i < nb; i++) {
-        float amax = 0.0f;
-        for (int j = 0; j < 32; j++) {
-            float v = fabsf(x[i * 32 + j]);
-            if (v > amax) amax = v;
-        }
-        float d = amax / 127.0f;
-        float id = (d > 1e-12f) ? (1.0f / d) : 0.0f;
-        y[i].d = rmdlFloatToFp16(d);
-        for (int j = 0; j < 32; j++) {
-            float x0 = x[i * 32 + j] * id;
-            int q = (int)roundf(x0);
-            if (q < -128) q = -128;
-            if (q > 127) q = 127;
-            y[i].qs[j] = (int8_t)q;
-        }
-    }
-}
-
-static void quantizeRowQ4_0(const float* x, GgufBlockQ4_0* y, int64_t k) {
-    int64_t nb = k / 32;
-    for (int64_t i = 0; i < nb; i++) {
-        float amax = 0.0f;
-        float maxVal = 0.0f;
-        for (int j = 0; j < 32; j++) {
-            float v = x[i * 32 + j];
-            if (amax < fabsf(v)) {
-                amax = fabsf(v);
-                maxVal = v;
-            }
-        }
-        float d = maxVal / -8.0f;
-        if (fabsf(d) < 1e-12f) d = (amax > 1e-12f) ? (amax / -8.0f) : -1.0f;
-        float id = (fabsf(d) > 1e-12f) ? (1.0f / d) : 0.0f;
-        y[i].d = rmdlFloatToFp16(d);
-        for (int j = 0; j < 16; j++) {
-            float x0 = x[i * 32 + j] * id;
-            float x1 = x[i * 32 + 16 + j] * id;
-            int v0 = (int)(x0 + 8.5f);
-            int v1 = (int)(x1 + 8.5f);
-            if (v0 < 0) v0 = 0; else if (v0 > 15) v0 = 15;
-            if (v1 < 0) v1 = 0; else if (v1 > 15) v1 = 15;
-            y[i].qs[j] = (uint8_t)(v0 | (v1 << 4));
-        }
-    }
-}
 
 static void convertRowF16(const float* x, uint16_t* y, int64_t k) {
     for (int64_t i = 0; i < k; i++) {

@@ -1,4 +1,4 @@
-﻿#ifndef RUDY_WASM_ENGINE_H
+#ifndef RUDY_WASM_ENGINE_H
 #define RUDY_WASM_ENGINE_H
 
 #include "rudy/common.h"
@@ -25,9 +25,6 @@ Value wasmCompileSource(const char* sourceCode);
 
 // Evaluate a Rudy code string directly in WASM runtime and return string result
 const char* rudyEvalWasm(const char* code);
-
-// Register wasm module functions in global table
-void registerWasmModule(void);
 
 #ifdef __cplusplus
 }

@@ -1,6 +1,7 @@
 #include "rudy/ai/ai_rmdl_vocab.h"
 #include "rudy/core/object.h"
 #include "rudy/core/table.h"
+#include "rudy/core/path_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,15 +17,6 @@
 
 #define GGUF_MAGIC 0x46554747
 
-static bool fileExists(const char* path) {
-    if (!path) return false;
-    FILE* f = fopen(path, "rb");
-    if (f) {
-        fclose(f);
-        return true;
-    }
-    return false;
-}
 
 static RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
     if (!ggufPath) return NULL;

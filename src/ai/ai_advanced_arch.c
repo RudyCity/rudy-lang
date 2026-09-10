@@ -13,9 +13,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-static inline ObjString* keyStr(const char* s) {
-    return copyString(s, (int)strlen(s));
-}
+#define keyStr copyCString
 
 // ============================================================================
 // 1. RINA: Multi-Head Latent Attention (MLA)

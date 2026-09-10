@@ -148,25 +148,6 @@ static Value benchRunNative(int argCount, Value* args) {
 }
 
 
-// 31. set builtin
-static Value builtinSet(int argCount, Value* args) {
-    ObjDict* setDict = newDict();
-    push(OBJ_VAL(setDict));
-    dictSet(setDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
-    dictSet(setDict, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(newDict()));
-    if (argCount >= 1 && IS_LIST(args[0])) {
-        ObjList* list = AS_LIST(args[0]);
-        Value elemDictVal;
-        if (dictGet(setDict, OBJ_VAL(copyString("elements", 8)), &elemDictVal) && IS_DICT(elemDictVal)) {
-            ObjDict* elemDict = AS_DICT(elemDictVal);
-            for (int i = 0; i < list->items.count; i++) {
-                dictSet(elemDict, list->items.values[i], BOOL_VAL(true));
-            }
-        }
-    }
-    pop();
-    return OBJ_VAL(setDict);
-}
 
 
 // 36. decimal module
@@ -405,7 +386,6 @@ void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&vm.globals, "dir", builtinDir, -1);
     defineNativeInTable(&vm.globals, "globals", builtinGlobals, 0);
     defineNativeInTable(&vm.globals, "next", builtinNext, 1);
-    defineNativeInTable(&vm.globals, "set", builtinSet, -1);
 
     ObjModule* dfMod = getOrCreateModule("dataframe");
     defineNativeInTable(&dfMod->globals, "DataFrame", dataframeDataFrameNative, 1);
