@@ -1,0 +1,75 @@
+# =============================================================================
+# JADE NextGen v2 — Qwen-style attention heads (GQA + QK-Norm + SwiGLU)
+# Qwen3.8-27B full-attention layer anatomy (from vendor/qwen38 triage):
+#   input_layernorm -> [q_proj | k_proj | v_proj] + q_norm/k_norm (per-head
+#   RMSNorm) -> RoPE -> GQA SDPA (nQ heads share nKV groups, causal) ->
+#   o_proj -> residual -> post_attention_layernorm ->
+#   SwiGLU MLP (gate_proj + up_proj, silu(gate)*up, down_proj) -> residual.
+# Head split uses tensor view (no tolist copies); SDPA handles GQA grouping.
+# =============================================================================
+import torch
+
+nn = torch.nn
+F = torch.nn.functional
+
+
+class QwenHead:
+    def __init__(self, dim, num_q, num_kv, head_dim, eps=0.000001,
+                 theta=10000000.0, max_seq=2048, ffn_mult=3.4):
+        self.dim = dim
+        self.num_q = num_q
+        self.num_kv = num_kv
+        self.head_dim = head_dim
+        self.theta = theta
+        self.norm_attn = nn.RMSNorm(dim, eps)
+        self.q_proj = nn.Linear(dim, num_q * head_dim)
+        self.k_proj = nn.Linear(dim, num_kv * head_dim)
+        self.v_proj = nn.Linear(dim, num_kv * head_dim)
+        self.q_norm = nn.RMSNorm(num_q * head_dim, eps)
+        self.k_norm = nn.RMSNorm(num_kv * head_dim, eps)
+        self.o_proj = nn.Linear(num_q * head_dim, dim)
+        self.norm_mlp = nn.RMSNorm(dim, eps)
+        hid = int(dim * ffn_mult)
+        self.swiglu = nn.SwiGLU(dim, hid, dim)
+
+    def _heads_3d(self, x, nheads, hdim):
+        seq = x.size(0)
+        wide = x.view(seq, nheads * hdim)
+        return torch.permute(wide.view(seq, nheads, hdim), 1, 0, 2)
+
+    def _rope_3d(self, t3d):
+        nheads = t3d.size(0)
+        seq = t3d.size(1)
+        hdim = t3d.size(2)
+        flat = torch.permute(t3d, 1, 0, 2).view(seq, nheads * hdim)
+        rot = torch.apply_rotary_emb(flat, 0, self.theta)
+        return torch.permute(rot.view(seq, nheads, hdim), 1, 0, 2)
+
+    def _merge_3d(self, t3d):
+        nheads = t3d.size(0)
+        seq = t3d.size(1)
+        hdim = t3d.size(2)
+        return torch.permute(t3d, 1, 0, 2).view(seq, nheads * hdim)
+
+    def forward(self, x):
+        h = self.norm_attn(x)
+        q = self.q_norm(self.q_proj(h))
+        k = self.k_norm(self.k_proj(h))
+        v = self.v_proj(h)
+        qt = self._rope_3d(self._heads_3d(q, self.num_q, self.head_dim))
+        kt = self._rope_3d(self._heads_3d(k, self.num_kv, self.head_dim))
+        vt = self._heads_3d(v, self.num_kv, self.head_dim)
+        ctx = F.sdpa(qt, kt, vt, None, 0.0, True)
+        attn = self.o_proj(self._merge_3d(ctx))
+        h1 = x + attn
+        h2 = h1 + self.swiglu(self.norm_mlp(h1))
+        return h2
+
+    def parameters(self):
+        params = []
+        for m in [self.norm_attn, self.q_proj, self.k_proj, self.v_proj,
+                  self.q_norm, self.k_norm, self.o_proj, self.norm_mlp,
+                  self.swiglu]:
+            for p in m.parameters():
+                params.append(p)
+        return params

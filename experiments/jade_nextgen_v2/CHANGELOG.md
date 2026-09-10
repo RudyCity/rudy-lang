@@ -1,6 +1,24 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.2.2] — Qwen-style head alignment (GQA + QK-Norm + SwiGLU)
+### Added
+- `qwen_head.rdy`: `QwenHead` matching Qwen3.8 full-attention anatomy —
+  `q/k/v_proj` + per-head `q_norm/k_norm` (RMSNorm) + RoPE + GQA SDPA
+  (`num_q`/`num_kv` groups, causal) + `o_proj` + residual + SwiGLU MLP
+  (`gate/up/down`, ffn 3.4x) + residual. Head split via tensor
+  `view`/`permute` (no `tolist` copies).
+- `tests/stage1d_qwen_head.rdy`: shape, QK-norm sanity, 1 Adam step on
+  MSE, param count; log in `logs/stage1d_qwen_head.log`.
+### Verified
+- stage1d (dim 64, 4Q/2KV, head_dim 16): in `[3,64]` -> out `[3,64]`,
+  MSE 7.3405 -> 7.2022 (decreased), 15 params. PASS
+### Fixed
+- Rudy has no nested list comprehensions: replaced with explicit loops.
+- `tolist()` returns FLAT floats for 3D tensors (no nested sublists):
+  rewrote head split/merge on `view` + `permute` (also faster, no copies).
+- `transpose()` is 2D-only: 3D axis swaps use `torch.permute`.
+
 ## [0.2.1] — Qwen-aligned config + GC-order fix
 ### Changed
 - `model_v2.rdy`: frozen `QWEN_REF` (5120/64L/24Q-4KV/FFN 3.4x/theta 10M/

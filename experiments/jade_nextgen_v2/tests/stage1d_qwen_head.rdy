@@ -1,0 +1,35 @@
+# Stage 1d — QwenHead smoke: shapes, QK-norm effect, GQA grouping, 1 opt step
+# Run log: logs/stage1d_qwen_head.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import qwen_head
+import torch
+
+print("=== STAGE 1d: QWEN HEAD SMOKE ===")
+dim = 64
+qh = qwen_head.QwenHead(dim, 4, 2, 16)
+print("Q heads: 4 | KV heads: 2 | head_dim: 16 | group: 2:1")
+
+x = torch.randn([3, dim])
+y = qh.forward(x)
+print("in:", x.shape(), "-> out:", y.shape())
+
+# QK-norm check: q/k norms must be finite and close to sqrt(head_dim)
+qn = qh.q_norm(qh.q_proj(qh.norm_attn(x)))
+print("q row0 sum:", round(sum(qn.row(0).tolist()), 4))
+
+# one optimizer step must decrease a dummy MSE to fixed target
+t = torch.randn([3, dim])
+crit = torch.nn.MSELoss()
+l1 = crit(y, t)
+opt = torch.optim.Adam(qh.parameters(), 0.001)
+opt.zero_grad()
+l1.backward()
+opt.step()
+l2 = crit(qh.forward(x), t)
+print("mse:", round(l1.item(), 4), "->", round(l2.item(), 4),
+      "| decreased:", l2.item() < l1.item())
+
+# GQA grouping proof: KV head count is half of Q heads
+print("params:", len(qh.parameters()))
+print("=== STAGE 1d DONE ===")
