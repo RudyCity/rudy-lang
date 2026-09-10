@@ -29,6 +29,8 @@
 #   engram_memory.rdy | tests/stage1o_engram_memory_test.rdy (gated residual injection)
 # Stage 1p: End-to-end Asymmetric Split-Path execution pipeline — DONE
 #   asym_pipeline.rdy | try_generate.rdy --asym | tests/stage1p_split_path_generation_test.rdy
+# Stage 1q: Real Qwen 27B Embedding/Head, 32-layer streaming trunk & packed 2-bit CUDA GEMM — DONE
+#   qwen_embed.rdy | qwen_lm_head.rdy | tests/stage1m_32layer_2bit_test.rdy (32 layers, 8 blocks, 4x bandwidth reduction)
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO

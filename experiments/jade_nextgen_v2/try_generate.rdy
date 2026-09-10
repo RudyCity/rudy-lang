@@ -7,14 +7,17 @@ import time
 
 prompt = "Tanya: Apa itu kecerdasan buatan?\nJawab:"
 device = "cpu"
-num_blocks = 16
+num_blocks = 32
 use_asym = False
+use_real = False
 
 for arg in sys.argv[1:]:
     if arg.startswith("--layers="):
         num_blocks = int(arg.split("=")[1])
     elif arg in ["--asym", "--split-path", "-a"]:
         use_asym = True
+    elif arg in ["--real", "--real-weights", "-r"]:
+        use_real = True
     elif arg in ["--cuda", "-c"] or arg == "--device=cuda":
         device = "cuda"
     elif not arg.startswith("-"):
@@ -25,18 +28,33 @@ print("Loading Qwen 248K Tokenizer...")
 tok = qtok.QwenTokenizer()
 print("Tokenizer ready (live:", tok.is_live(), "| vocab:", tok.vocab_size(), ")")
 
-cfg = {
-    "dim": 384,
-    "num_blocks": num_blocks,
-    "num_heads_q": 6,
-    "num_heads_kv": 1,
-    "head_dim_full": 64,
-    "head_dim_linear": 64,
-    "vocab_size": 248320,
-    "ffn_mult": 3.4,
-    "full_every": 4,
-    "device": device
-}
+if use_real:
+    cfg = {
+        "dim": 5120,
+        "num_blocks": num_blocks,
+        "num_heads_q": 24,
+        "num_heads_kv": 4,
+        "head_dim_full": 256,
+        "head_dim_linear": 128,
+        "vocab_size": 248320,
+        "ffn_mult": 3.4,
+        "full_every": 4,
+        "device": device,
+        "use_real_weights": True
+    }
+else:
+    cfg = {
+        "dim": 384,
+        "num_blocks": num_blocks,
+        "num_heads_q": 6,
+        "num_heads_kv": 1,
+        "head_dim_full": 64,
+        "head_dim_linear": 64,
+        "vocab_size": 248320,
+        "ffn_mult": 3.4,
+        "full_every": 4,
+        "device": device
+    }
 
 if device == "cuda":
     import cuda

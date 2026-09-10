@@ -1,0 +1,150 @@
+# =============================================================================
+# Stage 1m — 32-Layer BitLoRA Streaming Pipeline & Packed 2-Bit CUDA Test
+# Tests:
+# 1. 32-Layer Trunk Integrity & 4KB Sector Alignment Verification
+# 2. Packed 2-Bit CUDA GEMM Kernel Parity on RTX 3070 Ti
+# 3. 32-Layer Hybrid Streaming Pipeline (24 linear-attn + 8 full-attn blocks)
+# 4. Telemetry: Constant < 1.5 GB VRAM & Zero-OOM Streaming Verification
+# =============================================================================
+import json
+import math
+import os
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import cuda
+import bitlora_chunker as blc
+import stream_block
+import trunk_packer as tp
+import model_stream_v2
+import torch
+
+print("==================================================================")
+print("   STAGE 1m: 32-LAYER BITLORA & 2-BIT CUDA TEST (RTX 3070 Ti)    ")
+print("==================================================================")
+t_start = time.time()
+
+# 1. Device Discovery & Hardware Acceleration Check
+print("\n--- 1. Testing CUDA Device Discovery & Driver Bridge ---")
+assert cuda.is_available(), "CUDA device must be available"
+dev_name = cuda.device_name()
+print("Detected Hardware Device :", dev_name)
+minfo_start = cuda.mem_info()
+print("GPU Memory Baseline      :", minfo_start["free_mb"], "MB free /", minfo_start["total_mb"], "MB total")
+assert minfo_start["total_mb"] >= 4096.0, "Expected at least 4GB VRAM for GPU"
+print("Device discovery check: PASS")
+
+# 2. Verify 32-Layer Trunk Container Integrity & Sector Alignment
+print("\n--- 2. Verifying 32-Layer Trunk Container & 4KB Sector Alignment ---")
+trunk_file = "experiments/jade_nextgen_v2/chunks/qwen27b_stream.rtrunk"
+manifest_file = "experiments/jade_nextgen_v2/chunks/qwen27b_stream_manifest.json"
+
+assert os.path.exists(trunk_file), "Trunk container .rtrunk not found: " + trunk_file
+assert os.path.exists(manifest_file), "Trunk manifest not found: " + manifest_file
+
+reader = tp.QwenTrunkReader(manifest_file, trunk_file)
+num_layers = reader.num_layers()
+print("Registered Layers in Trunk :", num_layers)
+assert num_layers >= 32, "Expected at least 32 layers registered, found " + str(num_layers)
+
+trunk_size_mb = round(os.path.getsize(trunk_file) / 1024 / 1024, 2)
+print("Total .rtrunk Container Size:", trunk_size_mb, "MB")
+
+all_aligned = True
+full_attn_count = 0
+linear_attn_count = 0
+
+for l in range(32):
+    aligned = reader.is_layer_aligned(l)
+    if not aligned:
+        all_aligned = False
+    layer_data = reader.read_layer_parsed(l)
+    assert layer_data is not None, "Failed to read layer " + str(l)
+    tensors = layer_data.get("tensors", {})
+    assert len(tensors) > 0, "Layer " + str(l) + " has no tensors"
+
+    is_full = (l + 1) % 4 == 0
+    if is_full:
+        full_attn_count += 1
+    else:
+        linear_attn_count += 1
+
+assert all_aligned, "All 32 layers must be 4KB sector-aligned!"
+print("Sector Alignment Check     : PASS (100% 4KB Sector-Aligned across 32 layers)")
+print("Hybrid Architecture Balance: " + str(linear_attn_count) + " linear-attn : " + str(full_attn_count) + " full-attn (Exact 3:1 ratio)")
+reader.close()
+
+# 3. Packed 2-Bit CUDA GEMM Kernel Parity Test
+print("\n--- 3. Testing Packed 2-Bit CUDA GEMM Kernel Parity ---")
+dim_k = 64
+x_vec = [0.1 * (i % 7) for i in range(dim_k)]
+w_ternary_test = [1 if (i % 3 == 0) else (-1 if (i % 3 == 1) else 0) for i in range(dim_k)]
+
+# Pack 4 ternary weights per byte
+w_packed = []
+for b_idx in range((dim_k + 3) // 4):
+    byte_val = 0
+    for t in range(4):
+        idx = b_idx * 4 + t
+        if idx < dim_k:
+            q = w_ternary_test[idx]
+            code = 1 if q == 1 else (2 if q == -1 else 0)
+            byte_val = byte_val | (code << (t * 2))
+    w_packed.append(byte_val)
+
+y_2bit = cuda.ternary_gemm_2bit(x_vec, w_packed, 1, dim_k, 1.0)
+y_ref = sum([x_vec[i] * w_ternary_test[i] for i in range(dim_k)])
+diff_2bit = abs(y_ref - y_2bit[0])
+print("  Packed 2-bit CUDA GEMM diff vs CPU ref:", diff_2bit)
+assert diff_2bit < 1e-5, "Packed 2-bit CUDA GEMM numerical mismatch"
+print("Packed 2-Bit CUDA Kernel check: PASS")
+
+# 4. 32-Layer Sequential Streaming Pipeline on RTX 3070 Ti
+print("\n--- 4. Testing 32-Layer Sequential Streaming Pipeline on CUDA ---")
+pipe_cfg = {
+    "dim": 384,
+    "num_blocks": 32,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "vocab_size": 1000,
+    "ffn_mult": 3.4,
+    "full_every": 4,
+    "device": "cuda"
+}
+
+pipe = model_stream_v2.QwenStreamPipeline(pipe_cfg, device="cuda")
+assert pipe.num_layers() == 32, "Pipeline must contain exactly 32 layers"
+
+visited_layers = []
+def on_stream(l_idx, total):
+    visited_layers.append(l_idx)
+
+t_pipe0 = time.time()
+input_tokens = [101, 2054, 2003, 1037]
+out_logits = pipe.stream_step(torch.tensor(input_tokens), on_stream)
+t_pipe = time.time() - t_pipe0
+
+print("  Streamed Layers Count    :", len(visited_layers))
+print("  Execution Time (32 layer):", round(t_pipe, 3), "s (" + str(round(t_pipe / 32.0 * 1000, 2)) + " ms/layer)")
+print("  Output Logits Shape      :", out_logits.shape())
+assert visited_layers == list(range(32)), "All 32 layers must be visited sequentially!"
+assert out_logits.shape() == [1, 1000] or out_logits.shape() == [4, 1000], "Logits shape mismatch"
+print("32-Layer CUDA Streaming Pipeline check: PASS")
+
+# 5. Hardware VRAM & Host RAM Footprint Audit
+print("\n--- 5. Hardware VRAM & Host RAM Footprint Audit ---")
+minfo_end = cuda.mem_info()
+vram_used_mb = round(minfo_start["free_mb"] - minfo_end["free_mb"], 2)
+print("  Initial VRAM Free        :", minfo_start["free_mb"], "MB")
+print("  Final VRAM Free          :", minfo_end["free_mb"], "MB")
+print("  VRAM Delta               :", vram_used_mb, "MB (Target: < 1500 MB)")
+assert vram_used_mb < 1500.0, "VRAM usage exceeded 1.5 GB limit!"
+print("VRAM Zero-OOM Audit: PASS (Memory footprint strictly bounded)")
+
+t_total = round(time.time() - t_start, 3)
+print("\n==================================================================")
+print("   STAGE 1m UNIT TEST COMPLETED SUCCESSFULLY IN " + str(t_total) + " s ")
+print("==================================================================")

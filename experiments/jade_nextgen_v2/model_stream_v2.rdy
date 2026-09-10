@@ -22,9 +22,17 @@ class QwenStreamPipeline:
         eps = cfg.get("norm_eps", 0.000001)
         num_blocks = cfg.get("num_blocks", 64)
 
-        self.tok_emb = nn.Embedding(vsz, dim)
+        self.use_real_weights = cfg.get("use_real_weights", False)
+        if self.use_real_weights:
+            import qwen_embed
+            import qwen_lm_head
+            self.real_embed = qwen_embed.QwenEmbedding()
+            self.real_head = qwen_lm_head.QwenLMHead()
+            self.real_head.preload_top_vocab(4096)
+        else:
+            self.tok_emb = nn.Embedding(vsz, dim)
+            self.head = nn.Linear(dim, vsz)
         self.norm_final = nn.RMSNorm(dim, eps)
-        self.head = nn.Linear(dim, vsz)
 
         # Build lazy stream layer descriptors (no weight matrices in RAM initially)
         self.layers = []
@@ -36,7 +44,16 @@ class QwenStreamPipeline:
 
     def forward(self, x_ids):
         # 1. Embedding pass
-        h = self.tok_emb(x_ids)
+        if self.use_real_weights:
+            id_list = x_ids.tolist() if hasattr(x_ids, "tolist") else x_ids
+            if isinstance(id_list, list):
+                last_id = id_list[-1]
+            else:
+                last_id = id_list
+            h_vec = self.real_embed.get_embedding(last_id)
+            h = torch.tensor([h_vec])
+        else:
+            h = self.tok_emb(x_ids)
 
         # 2. Sequential layer-by-layer streaming execution
         for layer in self.layers:
@@ -45,6 +62,20 @@ class QwenStreamPipeline:
             layer.unload()
 
         # 3. Final projection
+        if self.use_real_weights:
+            h_list = h.tolist() if hasattr(h, "tolist") else h
+            is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
+            h_vec = h_list[-1] if is_batch else h_list
+            if self.device == "cuda":
+                try:
+                    import cuda
+                    if cuda.is_available():
+                        h_vec = cuda.rms_norm(h_vec, 0.000001)
+                except Exception as e:
+                    pass
+            best_tok = self.real_head.predict_best_token(h_vec)
+            return best_tok
+
         if self.device == "cuda":
             try:
                 import cuda
@@ -61,13 +92,26 @@ class QwenStreamPipeline:
 
     def stream_step(self, x_ids, callback=None):
         # Forward pass with per-layer progress callback
-        h = self.tok_emb(x_ids)
+        if self.use_real_weights:
+            id_list = x_ids.tolist() if hasattr(x_ids, "tolist") else x_ids
+            if not isinstance(id_list, list):
+                id_list = [id_list]
+            h = torch.tensor(self.real_embed.get_embeddings_batch(id_list))
+        else:
+            h = self.tok_emb(x_ids)
+
         for i, layer in enumerate(self.layers):
             layer.load()
             h = layer.forward(h)
             layer.unload()
             if callback is not None:
                 callback(i, len(self.layers))
+
+        if self.use_real_weights:
+            h_list = h.tolist() if hasattr(h, "tolist") else h
+            is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
+            h_vec = h_list[-1] if is_batch else h_list
+            return self.real_head.predict_best_token(h_vec)
         return self.head(self.norm_final(h))
 
     def generate(self, prompt_ids, max_new_tokens=8, tok=None, callback=None):
@@ -75,7 +119,10 @@ class QwenStreamPipeline:
         for step in range(max_new_tokens):
             cur_in = gen[-64:]
             out = self.forward(torch.tensor(cur_in))
-            best = out[-1].argmax()
+            if self.use_real_weights:
+                best = int(out)
+            else:
+                best = int(out[-1].argmax())
             gen.append(best)
             tok_str = tok.decode([best]) if tok is not None else ""
             if callback is not None:

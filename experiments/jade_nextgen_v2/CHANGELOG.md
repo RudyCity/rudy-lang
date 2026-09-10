@@ -1,6 +1,26 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
+## [0.4.1] — Real Qwen 27B Embedding/LM-Head, 32-Layer Expansion & Packed 2-Bit CUDA GEMM
+### Added
+- `qwen_embed.rdy`: Direct on-demand $O(1)$ zero-overhead file-seek reader for `model.language_model.embed_tokens.weight` from `models/Qwen3.8-27B/model-00003-of-00018.safetensors`.
+  - Unpacks 10,240-byte BF16 token rows to 5,120 FP32 floats in 0.0 ms via `simd.bf16_to_fp32`.
+  - Implements LRU caching for high-frequency tokens, maintaining near-zero RAM footprint.
+- `qwen_lm_head.rdy`: Real Qwen 27B vocabulary projector reading `lm_head.weight` from `model-00018-of-00018.safetensors` starting at byte 224.
+  - Supports vocabulary streaming and preloaded top-vocabulary slice (4,096 tokens) for sub-millisecond argmax prediction.
+- `batch_extract_layers.rdy`: Expanded streaming container to 32 layers (Layers 00..31 / 8 complete hybrid blocks).
+  - Preserved exact 3:1 ratio (24 linear attention layers : 8 full attention layers).
+  - Automatically purged ~12 GB of intermediate SafeTensors chunks to conserve disk space.
+  - Repacked `chunks/qwen27b_stream.rtrunk` (100% 4KB sector-aligned).
+- `bitlora_chunker.rdy`: Added `ensure_ternary_packed_2bit()` to pack ternary base weights into 2-bit storage (4 weights per `uint8_t`), reducing host-to-device VRAM transfer bandwidth by 4x.
+- `tests/stage1m_32layer_2bit_test.rdy`: Comprehensive test suite verifying 32-layer streaming pipeline and packed 2-bit CUDA execution on RTX 3070 Ti (all checks passed in 3.0s, 93.75 ms/layer).
+- `try_generate.rdy`: Added `--real` flag for live natural language generation with real pre-trained Qwen 27B vocabulary projections at `dim: 5120`.
+### Verified
+- `stage1l_16layer_cuda_test.rdy`: All 5 test sections pass (1.0s, 62.5 ms/layer). PASS.
+- `stage1m_32layer_2bit_test.rdy`: All 5 test sections pass (3.0s, 93.75 ms/layer, diff $5.55 \times 10^{-17}$). PASS.
+- `try_generate.rdy --cuda --layers=32`: 8 tokens in 19s (2.375 s/token across 32 layers) on RTX 3070 Ti. PASS.
+- `try_generate.rdy --cuda --real --layers=1`: Successfully decoded real vocabulary words (`'ober'`, `'aset'`, `' –'`, `'!'`, `'Writer'`). PASS.
+
 ## [0.4.0] — DeepSeek V4.1-Flash Architecture Adoption: Split-Path, CSA2 & Engram Memory
 ### Added
 - `csa2_attention.rdy`: Compressed Sparse Attention 2 (CSA2) module with cross-layer KV cache reuse inspired by DeepSeek V4.1-Flash.

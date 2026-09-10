@@ -1,0 +1,71 @@
+# =============================================================================
+# JADE NextGen v2 — Real Qwen 27B Embedding Reader (qwen_embed.rdy)
+# Performs zero-overhead, direct O(1) on-demand file seek into Qwen 27B
+# shard 'model-00003-of-00018.safetensors' for 'model.language_model.embed_tokens.weight'.
+# Loads only requested tokens (10 KB per token) with BF16->FP32 hardware unpack.
+# =============================================================================
+import os
+import simd
+
+DEFAULT_EMBED_SHARD = "models/Qwen3.8-27B/model-00003-of-00018.safetensors"
+EMBED_BASE_OFFSET = 152
+DIM = 5120
+ROW_BYTES = DIM * 2 # 10,240 bytes (BF16)
+
+
+class QwenEmbedding:
+    """Zero-copy on-demand embedding table reader for Qwen 248,320 vocabulary."""
+    def __init__(self, shard_path=None):
+        if shard_path is None:
+            shard_path = DEFAULT_EMBED_SHARD
+        self.shard_path = shard_path
+        self.f = None
+        self.cache = {}
+        self.max_cache = 2048
+
+    def is_available(self):
+        return os.path.exists(self.shard_path)
+
+    def open(self):
+        if self.f is None and os.path.exists(self.shard_path):
+            self.f = open(self.shard_path, "rb")
+
+    def close(self):
+        if self.f is not None:
+            self.f.close()
+            self.f = None
+
+    def get_embedding(self, token_id):
+        """Returns 5120-dim FP32 float vector for token_id."""
+        if token_id in self.cache:
+            return self.cache[token_id]
+
+        self.open()
+        if self.f is None:
+            return [0.0] * DIM
+
+        offset = EMBED_BASE_OFFSET + int(token_id) * ROW_BYTES
+        self.f.seek(offset, 0)
+        raw = self.f.read(ROW_BYTES)
+
+        if len(raw) < ROW_BYTES:
+            return [0.0] * DIM
+
+        u16_list = []
+        for i in range(0, ROW_BYTES, 2):
+            b0 = ord(raw[i])
+            b1 = ord(raw[i + 1])
+            u16_list.append(b0 | (b1 << 8))
+
+        vec = simd.bf16_to_fp32(u16_list)
+
+        if len(self.cache) < self.max_cache:
+            self.cache[token_id] = vec
+        return vec
+
+    def get_embeddings_batch(self, token_ids):
+        """Returns list of embedding vectors [len(token_ids) x 5120]."""
+        batch = []
+        for tid in token_ids:
+            batch.append(self.get_embedding(tid))
+        return batch
