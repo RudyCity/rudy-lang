@@ -12,7 +12,7 @@ description: >
   "rudy script", "rudy tutorial", "rudy help", "tentang rudy", "rudy ecosystem".
 metadata:
   author: RudyCity
-  version: "7.21.0"
+  version: "7.191.0"
   category: Programming Languages & Compilers
 ---
 
@@ -55,7 +55,7 @@ graph TD
 | [`rudy-edge`](file:///rudy-lang/.agents/skills/rudy-edge/SKILL.md) | Serverless Edge & Cloudflare | Cloudflare Workers, Edge KV, D1 SQL, R2 object storage, Vectorize vector DB, Workers AI inference, Queues, Cron, Streaming SSE, dan Durable Objects. |
 | [`rudy-testing-and-benchmarking`](file:///rudy-lang/.agents/skills/rudy-testing-and-benchmarking/SKILL.md) | QA, Unit Testing & Benchmarks | Menulis unit test `.rdy`, C test runner `tests/test_runner.c` (200 suites), benchmark suites `benchmarks/*.rdy`, audit memory leak (ASan/Valgrind). |
 | [`rudy-c-extension-embedding`](file:///rudy-lang/.agents/skills/rudy-c-extension-embedding/SKILL.md) | Native C Extensions & Embedding | Menulis native C modules, `registerBuiltin()`, C API conversions, GC root safety (`push(OBJ_VAL(x))`), dan embedding interpreter Rudy di host C/C++. |
-| [`rudy-ai-and-deep-learning`](file:///rudy-lang/.agents/skills/rudy-ai-and-deep-learning/SKILL.md) | PyTorch, Neural Assembly & GGUF | PyTorch native (`import torch`), Autograd, layer NN, optimizers (Adam/SGD), Neural Assembly (.rasm) AOT compiler, GGUF/RMDL inference, dan kompresi INT4/BitNet. |
+| [`rudy-ai-and-deep-learning`](file:///rudy-lang/.agents/skills/rudy-ai-and-deep-learning/SKILL.md) | PyTorch, Neural Assembly, GGUF & DeepSeek | PyTorch native (`import torch`), Autograd, layer NN (CSA2/Engram/MoE), optimizers (Adam/SGD), `split_heads`/`merge_heads`, CSA2Cache, Neural Assembly (.rasm) AOT compiler, GGUF/RMDL inference, kompresi INT4/BitNet, dan BPE Tokenizer. |
 | [`rudy-polyglot-and-web`](file:///rudy-lang/.agents/skills/rudy-polyglot-and-web/SKILL.md) | JS/TS Engine, SSR, WS & GUI | Polyglot JS/TS runtime (`import js`), React JSX to VDOM & SSR (`render_to_string`), WebSocket RFC 6455 server, Native 2D Canvas GUI (`import gui`), WebAssembly. |
 | [`rudy-mobile-and-crossplatform`](file:///rudy-lang/.agents/skills/rudy-mobile-and-crossplatform/SKILL.md) | Mobile Android/iOS & Flutter | Flutter engine embedder & 2-way platform channels (`import flutter`), embedding Android NDK/JNI, iOS SDK, cross-platform app bundling. |
 

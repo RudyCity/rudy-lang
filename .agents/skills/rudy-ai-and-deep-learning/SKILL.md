@@ -11,10 +11,12 @@ description: >
   Trigger ketika user menyebut: "rudy ai", "rudy torch", "rudy nn", "rudy autograd",
   "rudy gguf", "rudy llm", "rudy deep learning", "rudy transformer", "rudy lora",
   "rudy qwen", "rudy 1bit", "neural network rudy", "rudy machine learning",
-  "training rudy", "rudy bitlinear".
+  "training rudy", "rudy bitlinear", "rudy csa2", "rudy engram", "deepseek rudy",
+  "torch.nn.CSA2", "torch.nn.Engram", "split_heads", "merge_heads", "CSA2Cache",
+  "torch.nn.MoE top_k", "rudy moe dynamic".
 metadata:
   author: RudyCity
-  version: "7.21.0"
+  version: "7.191.0"
   category: Artificial Intelligence & Machine Learning
 ---
 
@@ -764,4 +766,134 @@ print("Decoded :", text)           # 'Apa itu gravitasi?'
 # 4. Tokenisasi kode program
 code_ids = tok.encode("def f(x): return x + 1")
 print("Code Decoded:", tok.decode(code_ids))
+```
+
+---
+
+## 13. DeepSeek V4.1-Flash Native Architecture Modules (v7.191.0)
+
+Rudy v7.191.0 menghadirkan implementasi C native dari inovasi arsitektur **DeepSeek V4.1-Flash** langsung di core `torch` dan `torch.nn`, tanpa dependensi Python eksternal.
+
+### 13.1 `torch.nn.CSA2` — Compressed Sparse Attention 2
+
+Modul multi-mode attention yang menghemat memori KV cache hingga 66.7% dengan berbagi proyeksi Key dan Value antar lapisan.
+
+**Mode Operasi:**
+- `full` — Hitung K, V baru dan simpan ke anchor cache.
+- `reindex` — Gunakan K, V dari anchor layer yang berbeda.
+- `reuse` — Gunakan K, V dari anchor layer yang sama tanpa perhitungan ulang.
+
+**Konstruktor:** `torch.nn.CSA2(dim, num_q, num_kv, head_dim, [mode='full'], [anchor_id=0])`
+
+```rudy
+import torch
+
+# Buat CSA2 Attention Layer
+csa2 = torch.nn.CSA2(64, 4, 2, 16, "full", 0)
+
+# Buat KV Cache untuk cross-layer sharing
+cache = torch.CSA2Cache()
+
+# Forward pass
+x = torch.randn(8, 64)
+out = csa2(x, cache)
+print("CSA2 output shape:", out.shape())   # [8, 64]
+
+# Layer berikutnya pakai mode reuse (hemat memori 66.7%)
+csa2_reuse = torch.nn.CSA2(64, 4, 2, 16, "reuse", 0)
+out2 = csa2_reuse(x, cache)
+print("CSA2 reuse shape:", out2.shape())   # [8, 64]
+```
+
+---
+
+### 13.2 `torch.nn.Engram` — Conditional Static Knowledge Memory
+
+Modul memori entitas statis dengan FNV-1a hash lookup dan gated residual injection: $x + \text{sigmoid}(W_g x) \odot \text{emb}$.
+
+**Konstruktor:** `torch.nn.Engram(dim, [num_slots=512])`
+
+**Lookup:** `engram(x)` — auto-detect mode berdasarkan input type:
+- Tensor `[seq, dim]` → gated residual injection.
+- String → lookup embedding entitas via hash.
+- Int → lookup slot langsung.
+
+```rudy
+import torch
+
+eng = torch.nn.Engram(64, 512)
+
+# Mode 1: Gated tensor injection
+x = torch.randn(4, 64)
+out = eng(x)
+print("Engram tensor out:", out.shape())   # [4, 64]
+
+# Mode 2: String entity lookup
+emb = eng("indonesia")
+print("Entity embedding:", emb.shape())    # [64]
+
+# Mode 3: Direct slot lookup
+slot = eng(0)
+print("Slot 0:", slot.shape())             # [64]
+```
+
+---
+
+### 13.3 `torch.CSA2Cache` — Cross-Layer Anchor Cache Manager
+
+Dictionary manager untuk menyimpan dan berbagi representasi K/V antar lapisan transformer.
+
+```rudy
+import torch
+
+cache = torch.CSA2Cache()
+print("Type:", cache["type"])   # CSA2Cache
+# Cache diisi otomatis saat CSA2 mode='full' dijalankan
+# dan dibaca saat mode='reindex' atau 'reuse'
+```
+
+---
+
+### 13.4 `torch.split_heads` & `torch.merge_heads` — Zero-Copy Head Reshape
+
+Kernel reshape C native zero-copy untuk multi-head attention: `[seq, dim] ↔ [heads, seq, head_dim]`.
+
+```rudy
+import torch
+
+x = torch.randn(8, 64)   # [seq=8, dim=64]
+
+# Split: [8, 64] → [4, 8, 16]
+heads = torch.split_heads(x, 4, 16)
+print("After split:", heads.shape())   # [4, 8, 16]
+
+# Merge: [4, 8, 16] → [8, 64]
+merged = torch.merge_heads(heads)
+print("After merge:", merged.shape())  # [8, 64]
+
+# Roundtrip diff = 0.0 (zero-copy lossless)
+diff = (x - merged).abs().max()
+print("Roundtrip diff:", diff)         # 0.0
+```
+
+---
+
+### 13.5 `torch.nn.MoE` — Dynamic `top_k` Forward Pass
+
+MoE (Mixture of Experts) kini mendukung `top_k` dinamis saat forward call, memungkinkan 1.69x speedup prefill (`top_k=1`) vs reasoning generation (`top_k=2`).
+
+```rudy
+import torch
+
+moe = torch.nn.MoE(64, 8, 256)   # dim, num_experts, expert_dim
+x = torch.randn(4, 64)
+
+# Prefill mode (lebih cepat: top_k=1)
+out_prefill = moe(x, 1)
+
+# Reasoning mode (lebih akurat: top_k=2)
+out_reason = moe(x, 2)
+
+print("Prefill:", out_prefill.shape())    # [4, 64]
+print("Reasoning:", out_reason.shape())   # [4, 64]
 ```
