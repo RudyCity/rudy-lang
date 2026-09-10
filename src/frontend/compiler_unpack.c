@@ -1,4 +1,4 @@
-#include "rudy/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 
 #define MAX_TARGET_NODES 128
 #define MAX_TARGET_CHILDREN 32

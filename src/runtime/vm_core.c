@@ -1,7 +1,7 @@
-#include "rudy/vm_internal.h"
-#include "rudy/exceptions.h"
-#include "rudy/diagnostic.h"
-#include "rudy/http_server.h"
+#include "rudy/runtime/vm_internal.h"
+#include "rudy/core/exceptions.h"
+#include "rudy/core/diagnostic.h"
+#include "rudy/web/http_server.h"
 
 VM vm;
 

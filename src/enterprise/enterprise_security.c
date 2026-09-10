@@ -2,10 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "rudy/enterprise_security.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/enterprise/enterprise_security.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #define MAX_RBAC_ROLES 64
 #define MAX_PERMS_PER_ROLE 32

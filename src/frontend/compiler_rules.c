@@ -1,5 +1,5 @@
-#include "rudy/compiler_internal.h"
-#include "rudy/jsx_parser.h"
+#include "rudy/frontend/compiler_internal.h"
+#include "rudy/web/jsx_parser.h"
 
 static void ellipsisLiteral(bool canAssign) {
     (void)canAssign;

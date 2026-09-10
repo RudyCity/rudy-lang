@@ -1,6 +1,6 @@
-#include "rudy/vm_internal.h"
-#include "rudy/compiler.h"
-#include "rudy/python_bridge.h"
+#include "rudy/runtime/vm_internal.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/polyglot/python_bridge.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,6 +1,6 @@
-#include "rudy/doctor.h"
-#include "rudy/compiler.h"
-#include "rudy/vm.h"
+#include "rudy/tooling/doctor.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

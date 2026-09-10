@@ -1,7 +1,7 @@
 // tests/test_suite_fullstack_react_ultimate.c
 // Test Suite #197: Rudy Ultimate Full-Stack React Reconciler, Differential Patching & Autonomous Self-Healing
 #include "test_suites.h"
-#include "rudy/vm.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -1,8 +1,8 @@
 #include "rudy/common.h"
-#include "rudy/compiler.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
-#include "rudy/cli.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/tooling/cli.h"
 #include "test_suites.h"
 
 #include <stdio.h>

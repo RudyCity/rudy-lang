@@ -1,11 +1,11 @@
-#include "rudy/ai_pure_engine.h"
-#include "rudy/ai_generation.h"
-#include "rudy/nn.h"
-#include "rudy/memory.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
-#include "rudy/table.h"
-#include "rudy/object.h"
+#include "rudy/ai/ai_pure_engine.h"
+#include "rudy/ai/ai_generation.h"
+#include "rudy/ai/nn.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/core/table.h"
+#include "rudy/core/object.h"
 
 #include <math.h>
 #include <stdio.h>

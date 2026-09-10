@@ -1,9 +1,9 @@
-#include "rudy/ai_advanced_arch.h"
-#include "rudy/autograd.h"
-#include "rudy/memory.h"
-#include "rudy/nn.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_advanced_arch.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/core/memory.h"
+#include "rudy/ai/nn.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

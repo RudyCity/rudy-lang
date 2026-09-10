@@ -1,4 +1,4 @@
-#include "rudy/builtin_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args, Value* outResult) {
     const char* methodName = name->chars;

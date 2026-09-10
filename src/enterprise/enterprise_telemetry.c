@@ -2,10 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "rudy/enterprise_telemetry.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/enterprise/enterprise_telemetry.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #define MAX_SPANS 256
 #define MAX_PROM_METRICS 256

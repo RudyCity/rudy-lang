@@ -1,6 +1,6 @@
-#include "rudy/value.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
+#include "rudy/core/value.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
 
 void initValueArray(ValueArray* array) {
     array->values = NULL;

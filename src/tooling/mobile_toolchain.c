@@ -1,6 +1,6 @@
-#include "rudy/mobile_toolchain.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
+#include "rudy/tooling/mobile_toolchain.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

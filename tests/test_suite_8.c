@@ -1,7 +1,7 @@
 #include "rudy/common.h"
-#include "rudy/vm.h"
-#include "rudy/cli.h"
-#include "rudy/skills_cli.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/tooling/cli.h"
+#include "rudy/tooling/skills_cli.h"
 #include "test_suites.h"
 #include <stdio.h>
 #include <stdlib.h>

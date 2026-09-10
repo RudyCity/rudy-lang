@@ -1,4 +1,4 @@
-#include "rudy/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 
 static void expressionStatement(void) {
     if (check(TOKEN_IDENTIFIER)) {

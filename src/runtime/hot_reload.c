@@ -1,9 +1,9 @@
-#include "rudy/hot_reload.h"
-#include "rudy/repl.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/runtime/hot_reload.h"
+#include "rudy/tooling/repl.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

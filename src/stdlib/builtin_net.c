@@ -1,8 +1,8 @@
 #ifndef _WINSOCK_DEPRECATED_NO_WARNINGS
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #endif
-#include "rudy/builtin_internal.h"
-#include "rudy/http_poller.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/web/http_poller.h"
 
 #ifdef _WIN32
 #include <winsock2.h>

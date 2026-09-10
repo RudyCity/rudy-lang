@@ -1,5 +1,5 @@
-#include "rudy/compiler_internal.h"
-#include "rudy/vm.h"
+#include "rudy/frontend/compiler_internal.h"
+#include "rudy/runtime/vm.h"
 
 void block(void) {
     if (match(TOKEN_NEWLINE)) {

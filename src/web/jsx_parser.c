@@ -5,10 +5,10 @@
 // Emits bytecode that builds the Virtual DOM element dictionary directly.
 // =============================================================================
 
-#include "rudy/jsx_parser.h"
-#include "rudy/compiler_internal.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
+#include "rudy/web/jsx_parser.h"
+#include "rudy/frontend/compiler_internal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
 
 static bool isJsxIdentifierOrKeyword(TokenType t) {
     return (t == TOKEN_IDENTIFIER) || (t >= TOKEN_AND && t <= TOKEN_YIELD);

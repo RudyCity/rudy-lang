@@ -6,11 +6,11 @@
 // so existing Rudy code (js.*, v8.*, examples/*.js) keeps working.
 // =============================================================================
 
-#include "rudy/v8_engine.h"
-#include "rudy/quickjs_bridge.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
+#include "rudy/polyglot/v8_engine.h"
+#include "rudy/polyglot/quickjs_bridge.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,9 +1,9 @@
-#include "rudy/llama_driver_internal.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/ai/llama_driver_internal.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

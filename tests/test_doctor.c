@@ -1,5 +1,5 @@
-#include "rudy/doctor.h"
-#include "rudy/vm.h"
+#include "rudy/tooling/doctor.h"
+#include "rudy/runtime/vm.h"
 #include "test_suites.h"
 #include <stdio.h>
 #include <stdlib.h>

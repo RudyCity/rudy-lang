@@ -1,4 +1,4 @@
-#include "rudy/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 
 void binary(bool canAssign) {
     (void)canAssign;

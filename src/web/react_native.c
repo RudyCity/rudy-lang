@@ -1,10 +1,10 @@
-#include "rudy/react_native.h"
-#include "rudy/js_engine.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
-#include "rudy/repl.h"
+#include "rudy/web/react_native.h"
+#include "rudy/polyglot/js_engine.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/tooling/repl.h"
 
 #include <stdio.h>
 #include <stdlib.h>

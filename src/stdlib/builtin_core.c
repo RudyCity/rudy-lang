@@ -1,6 +1,6 @@
-#include "rudy/builtin_internal.h"
-#include "rudy/vm_internal.h"
-#include "rudy/python_bridge.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/runtime/vm_internal.h"
+#include "rudy/polyglot/python_bridge.h"
 // 1. Built-in Global Functions
 // ==========================================
 

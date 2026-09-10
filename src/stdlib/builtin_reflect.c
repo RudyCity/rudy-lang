@@ -1,5 +1,5 @@
-#include "rudy/builtin_internal.h"
-#include "rudy/vm_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/runtime/vm_internal.h"
 
 // =============================================================================
 // Core Reflection, Introspection & Standard Utilities

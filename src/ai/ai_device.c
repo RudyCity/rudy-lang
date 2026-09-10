@@ -1,10 +1,10 @@
-#include "rudy/ai_device.h"
-#include "rudy/gpu.h"
-#include "rudy/memory.h"
-#include "rudy/table.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
-#include "rudy/builtin.h"
+#include "rudy/ai/ai_device.h"
+#include "rudy/runtime/gpu.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/stdlib/builtin.h"
 
 #include <stdio.h>
 #include <stdlib.h>

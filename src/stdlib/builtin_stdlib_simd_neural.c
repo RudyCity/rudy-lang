@@ -1,5 +1,5 @@
-﻿#include "rudy/builtin_internal.h"
-#include "rudy/simd_vector.h"
+﻿#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/runtime/simd_vector.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

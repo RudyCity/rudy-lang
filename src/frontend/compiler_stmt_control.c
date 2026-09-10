@@ -1,4 +1,4 @@
-#include "rudy/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 
 void raiseStatement(void) {
     if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF) || check(TOKEN_SEMICOLON)) {

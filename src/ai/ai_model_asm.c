@@ -1,10 +1,10 @@
-#include "rudy/ai_model_asm.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/ai_generation.h"
-#include "rudy/autograd.h"
-#include "rudy/memory.h"
-#include "rudy/nn.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_model_asm.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_generation.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/core/memory.h"
+#include "rudy/ai/nn.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-#include "rudy/quickjs_internal.h"
+#include "rudy/polyglot/quickjs_internal.h"
 
 void qjsBootstrapNodeEnv(QuickJSRuntime* qrt) {
     if (!qrt || !qrt->ctx || qrt->nodeEnvBootstrapped) return;

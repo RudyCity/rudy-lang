@@ -1,9 +1,9 @@
-#include "rudy/repl.h"
-#include "rudy/vm.h"
-#include "rudy/diagnostic.h"
-#include "rudy/js_engine.h"
-#include "rudy/quickjs_bridge.h"
-#include "rudy/flutter_engine.h"
+#include "rudy/tooling/repl.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/core/diagnostic.h"
+#include "rudy/polyglot/js_engine.h"
+#include "rudy/polyglot/quickjs_bridge.h"
+#include "rudy/tooling/flutter_engine.h"
 
 static char* readFileToString(const char* path) {
     FILE* file = fopen(path, "rb");

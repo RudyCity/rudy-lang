@@ -1,7 +1,7 @@
 // tests/test_suite_ai_autoheal_framework.c
 // Test Suite #198: Rudy AI Auto-Heal Neural Training & Code Repair Framework
 #include "test_suites.h"
-#include "rudy/vm.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <string.h>

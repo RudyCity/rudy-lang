@@ -1,8 +1,8 @@
-#include "rudy/vectordb.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/ai/vectordb.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,11 +1,11 @@
-#include "rudy/ai_rmdl_to_gguf.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/ai_quant_pack.h"
-#include "rudy/ai_quant_stream.h"
-#include "rudy/gguf.h"
-#include "rudy/gguf_dequant.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_quant_pack.h"
+#include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/gguf.h"
+#include "rudy/ai/gguf_dequant.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

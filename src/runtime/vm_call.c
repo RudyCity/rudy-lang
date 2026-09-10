@@ -1,5 +1,5 @@
-#include "rudy/vm_internal.h"
-#include "rudy/python_bridge.h"
+#include "rudy/runtime/vm_internal.h"
+#include "rudy/polyglot/python_bridge.h"
 
 Value pop(void) {
     vm.stackTop--;

@@ -1,4 +1,4 @@
-#include "rudy/python_bridge_internal.h"
+#include "rudy/polyglot/python_bridge_internal.h"
 #include <string.h>
 
 // ---------------------------------------------------------------------------

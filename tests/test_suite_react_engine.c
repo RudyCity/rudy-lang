@@ -1,6 +1,6 @@
 #include "test_suites.h"
-#include "rudy/react_engine.h"
-#include "rudy/vm.h"
+#include "rudy/web/react_engine.h"
+#include "rudy/runtime/vm.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,4 +1,4 @@
-#include "rudy/jit.h"
+#include "rudy/runtime/jit.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>

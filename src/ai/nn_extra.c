@@ -1,10 +1,10 @@
-#include "rudy/nn_extra.h"
-#include "rudy/autograd.h"
-#include "rudy/memory.h"
-#include "rudy/simd_vector.h"
-#include "rudy/ai_quant_stream.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/ai/nn_extra.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/simd_vector.h"
+#include "rudy/ai/ai_quant_stream.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

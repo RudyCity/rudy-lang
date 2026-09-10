@@ -1,6 +1,6 @@
-#include "rudy/jit_opt.h"
-#include "rudy/opcode.h"
-#include "rudy/value.h"
+#include "rudy/runtime/jit_opt.h"
+#include "rudy/core/opcode.h"
+#include "rudy/core/value.h"
 
 JitOptStats g_jitOptStats = {0, 0, 0, 0};
 

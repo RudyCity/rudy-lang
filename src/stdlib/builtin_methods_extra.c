@@ -1,5 +1,5 @@
-#include "rudy/builtin_internal.h"
-#include "rudy/llama_engine.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/ai/llama_engine.h"
 
 bool callExtraMethods(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_DATAFRAME(receiver)) {

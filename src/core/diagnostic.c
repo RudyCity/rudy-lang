@@ -1,5 +1,5 @@
-#include "rudy/diagnostic.h"
-#include "rudy/vm.h"
+#include "rudy/core/diagnostic.h"
+#include "rudy/runtime/vm.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

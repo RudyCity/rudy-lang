@@ -1,10 +1,10 @@
-#include "rudy/pkg_manager.h"
-#include "rudy/builtin.h"
-#include "rudy/bun_bridge.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/tooling/pkg_manager.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/polyglot/bun_bridge.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -207,7 +207,7 @@ int pkgPublish(const char* pkgDir) {
     return 0;
 }
 
-#include "rudy/pkg_registry.h"
+#include "rudy/tooling/pkg_registry.h"
 
 int handlePkgCommand(int argc, const char* argv[]) {
     if (argc < 3) {

@@ -1,16 +1,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "rudy/builtin.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/enterprise_telemetry.h"
-#include "rudy/enterprise_security.h"
-#include "rudy/enterprise_queue.h"
-#include "rudy/enterprise_resilience.h"
-#include "rudy/enterprise_cache.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/enterprise/enterprise_telemetry.h"
+#include "rudy/enterprise/enterprise_security.h"
+#include "rudy/enterprise/enterprise_queue.h"
+#include "rudy/enterprise/enterprise_resilience.h"
+#include "rudy/enterprise/enterprise_cache.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 // Helper macro
 #define REG_NAT(mod, name, fn, arity) \

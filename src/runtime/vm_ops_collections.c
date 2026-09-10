@@ -1,7 +1,7 @@
-#include "rudy/vm_internal.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/python_bridge.h"
-#include "rudy/ai_quant_stream.h"
+#include "rudy/runtime/vm_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/polyglot/python_bridge.h"
+#include "rudy/ai/ai_quant_stream.h"
 
 void vmExecuteBuildList(int count) {
     ObjList* list = newList();

@@ -1,12 +1,12 @@
 // src/ai/ai_autoheal_engine.c
 // Rudy Dedicated AI Code Check & Autonomous Auto-Healing Training Framework
-#include "rudy/ai_autoheal_engine.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/autograd.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/memory.h"
-#include "rudy/table.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_autoheal_engine.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/table.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

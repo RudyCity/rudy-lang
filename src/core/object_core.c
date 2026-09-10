@@ -1,9 +1,9 @@
-#include "rudy/object.h"
-#include "rudy/gpu.h"
-#include "rudy/memory.h"
-#include "rudy/table.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/core/object.h"
+#include "rudy/runtime/gpu.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

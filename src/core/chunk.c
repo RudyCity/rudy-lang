@@ -1,8 +1,8 @@
-#include "rudy/chunk.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/opcode.h"
-#include "rudy/vm.h"
+#include "rudy/core/chunk.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/opcode.h"
+#include "rudy/runtime/vm.h"
 
 #define RDYC_MAGIC 0x52445943
 #define RDYC_VERSION 0x00030000

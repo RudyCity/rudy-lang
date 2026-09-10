@@ -1,7 +1,7 @@
-#include "rudy/ai_quant_stream.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/ai_quant_pack.h"
-#include "rudy/ai_rmdl_block_quant.h"
+#include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_quant_pack.h"
+#include "rudy/ai/ai_rmdl_block_quant.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

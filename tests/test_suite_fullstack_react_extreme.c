@@ -10,12 +10,12 @@
 // =============================================================================
 
 #include "test_suites.h"
-#include "rudy/vm.h"
-#include "rudy/react_engine.h"
-#include "rudy/react_hydration.h"
-#include "rudy/react_server_actions.h"
-#include "rudy/ai_fullstack_trainer.h"
-#include "rudy/audit_engine.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/web/react_engine.h"
+#include "rudy/web/react_hydration.h"
+#include "rudy/web/react_server_actions.h"
+#include "rudy/ai/ai_fullstack_trainer.h"
+#include "rudy/tooling/audit_engine.h"
 
 #include <stdio.h>
 #include <stdlib.h>

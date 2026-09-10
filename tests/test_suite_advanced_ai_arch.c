@@ -1,6 +1,6 @@
 ﻿#include "test_suites.h"
-#include "rudy/vm.h"
-#include "rudy/memory.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/core/memory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

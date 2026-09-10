@@ -1,6 +1,6 @@
-#include "rudy/table.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
 
 #define TABLE_MAX_LOAD 0.75
 

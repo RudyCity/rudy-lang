@@ -1,5 +1,5 @@
-#include "rudy/autograd.h"
-#include "rudy/memory.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/core/memory.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

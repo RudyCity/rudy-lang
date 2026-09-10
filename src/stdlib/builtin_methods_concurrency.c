@@ -1,4 +1,4 @@
-#include "rudy/builtin_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 bool callConcurrencyMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_THREAD(receiver)) {

@@ -1,8 +1,8 @@
-#include "rudy/test_framework.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/compiler.h"
-#include "rudy/repl.h"
-#include "rudy/diagnostic.h"
+#include "rudy/tooling/test_framework.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/tooling/repl.h"
+#include "rudy/core/diagnostic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

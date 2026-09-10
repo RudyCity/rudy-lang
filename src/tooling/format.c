@@ -29,8 +29,8 @@
  */
 
 #include "rudy/common.h"
-#include "rudy/lexer.h"
-#include "rudy/token.h"
+#include "rudy/frontend/lexer.h"
+#include "rudy/frontend/token.h"
 
 #include <ctype.h>
 #include <stdio.h>

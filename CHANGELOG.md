@@ -1,5 +1,10 @@
 ﻿# Changelog
 
+## [7.181.3] - 2026-09-09
+
+### Changed
+- **Header tree mirror (`include/rudy/` → 9 domain subdirectories)**: relocated all 132 headers from flat `include/rudy/` into `include/rudy/{core,frontend,runtime,stdlib,ai,web,polyglot,enterprise,tooling}/`, mirroring the `src/` layout 1:1. All 334 consuming files updated (`#include "rudy/<domain>/<header>.h"`). `include/rudy/common.h` stays at root as the stable version anchor (referenced by `tools/sync-version.*`, CI workflows, and embedders). Zero code changes — pure moves plus include-path updates. Full suite: 201/201 pass.
+
 ## [7.181.2] - 2026-09-09
 
 ### Fixed

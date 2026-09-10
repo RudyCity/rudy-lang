@@ -1,4 +1,4 @@
-#include "rudy/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 
 void matchStatement(void) {
     consume(TOKEN_MATCH, "Expected 'match'.");

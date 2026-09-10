@@ -5,15 +5,15 @@
 // isomorphic web pages ready for instant interactive mounting in web browsers.
 // =============================================================================
 
-#include "rudy/react_hydration.h"
-#include "rudy/react_engine.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/quickjs_bridge.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/web/react_hydration.h"
+#include "rudy/web/react_engine.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/polyglot/quickjs_bridge.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

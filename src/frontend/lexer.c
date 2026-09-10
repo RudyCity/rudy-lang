@@ -1,5 +1,5 @@
-#include "rudy/lexer.h"
-#include "rudy/token.h"
+#include "rudy/frontend/lexer.h"
+#include "rudy/frontend/token.h"
 
 Lexer lexer;
 

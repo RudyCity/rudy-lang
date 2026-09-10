@@ -1,6 +1,6 @@
-#include "rudy/autograd.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

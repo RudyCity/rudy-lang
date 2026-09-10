@@ -16,8 +16,8 @@
  * otherwise it times the entire script.
  */
 #include "rudy/common.h"
-#include "rudy/compiler.h"
-#include "rudy/vm.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

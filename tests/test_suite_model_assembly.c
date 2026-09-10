@@ -1,8 +1,8 @@
 #include "test_suites.h"
-#include "rudy/vm.h"
-#include "rudy/memory.h"
-#include "rudy/ai_model_asm.h"
-#include "rudy/ai_model_format.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/core/memory.h"
+#include "rudy/ai/ai_model_asm.h"
+#include "rudy/ai/ai_model_format.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

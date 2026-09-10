@@ -1,4 +1,4 @@
-#include "rudy/vm_internal.h"
+#include "rudy/runtime/vm_internal.h"
 
 
 bool vmExecuteEqual(void) {

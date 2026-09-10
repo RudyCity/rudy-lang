@@ -6,8 +6,8 @@
 // schema violations, and 401/403 security guard gaps with an SVG health score.
 // =============================================================================
 
-#include "rudy/audit_html_report.h"
-#include "rudy/audit_engine.h"
+#include "rudy/tooling/audit_html_report.h"
+#include "rudy/tooling/audit_engine.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,7 +1,7 @@
-#include "rudy/flutter_engine.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
+#include "rudy/tooling/flutter_engine.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
 
 #include <stdio.h>
 #include <stdlib.h>

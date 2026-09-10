@@ -1,13 +1,13 @@
-#include "rudy/ai_model_format.h"
-#include "rudy/ai_quant_pack.h"
-#include "rudy/ai_quant_stream.h"
-#include "rudy/ai_rmdl_gemv.h"
-#include "rudy/ai_generation.h"
-#include "rudy/ai_training.h"
-#include "rudy/autograd.h"
-#include "rudy/memory.h"
-#include "rudy/nn.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_quant_pack.h"
+#include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/ai_rmdl_gemv.h"
+#include "rudy/ai/ai_generation.h"
+#include "rudy/ai/ai_training.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/core/memory.h"
+#include "rudy/ai/nn.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,6 +1,6 @@
-#include "rudy/ai_rmdl_vocab.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
+#include "rudy/ai/ai_rmdl_vocab.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
 
 #include <stdio.h>
 #include <stdlib.h>

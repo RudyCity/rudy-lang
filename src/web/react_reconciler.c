@@ -1,11 +1,11 @@
 // src/web/react_reconciler.c
 // Rudy Native React Virtual DOM Reconciler, Differential Patching & In-Memory Test Client
-#include "rudy/react_reconciler.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/memory.h"
-#include "rudy/table.h"
-#include "rudy/vm.h"
-#include "rudy/quickjs_bridge.h"
+#include "rudy/web/react_reconciler.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/table.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/polyglot/quickjs_bridge.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,6 +1,6 @@
-#include "rudy/gpu.h"
-#include "rudy/memory.h"
-#include "rudy/simd_vector.h"
+#include "rudy/runtime/gpu.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/simd_vector.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

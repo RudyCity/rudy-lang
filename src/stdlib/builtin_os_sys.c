@@ -1,6 +1,6 @@
-#include "rudy/builtin_internal.h"
-#include "rudy/exceptions.h"
-#include "rudy/diagnostic.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/exceptions.h"
+#include "rudy/core/diagnostic.h"
 #include <sys/stat.h>
 
 #if defined(_WIN32) || defined(_WIN64)

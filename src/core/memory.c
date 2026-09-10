@@ -1,12 +1,12 @@
-#include "rudy/memory.h"
-#include "rudy/compiler.h"
-#include "rudy/gpu.h"
-#include "rudy/ai_device.h"
-#include "rudy/gguf.h"
-#include "rudy/llama_engine.h"
-#include "rudy/table.h"
-#include "rudy/vm.h"
-#include "rudy/http_server.h"
+#include "rudy/core/memory.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/runtime/gpu.h"
+#include "rudy/ai/ai_device.h"
+#include "rudy/ai/gguf.h"
+#include "rudy/ai/llama_engine.h"
+#include "rudy/core/table.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/web/http_server.h"
 
 #define GC_HEAP_GROW_FACTOR 2
 

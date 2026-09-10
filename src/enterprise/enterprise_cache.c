@@ -2,10 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "rudy/enterprise_cache.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/enterprise/enterprise_cache.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #define MAX_CACHE_ENTRIES 512
 #define MAX_DIST_LOCKS 64

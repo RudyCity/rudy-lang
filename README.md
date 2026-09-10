@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.181.2
+## 🚀 Key Features of Rudy v7.181.3
 
 ### 0. BitNet b1.58 Ternary Block Quantization & K-Quant Layer Allocation (v7.179.0)
 Rudy v7.179.0 brings block-level ternary BitNet b1.58 quantization and intelligent layer-preservation scheduling to local CPU LLM inference:

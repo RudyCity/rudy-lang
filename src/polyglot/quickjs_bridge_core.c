@@ -1,4 +1,4 @@
-#include "rudy/quickjs_internal.h"
+#include "rudy/polyglot/quickjs_internal.h"
 #include "quickjs-libc.h"
 
 // Process-wide default runtime instance.

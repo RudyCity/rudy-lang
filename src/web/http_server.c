@@ -1,13 +1,13 @@
-#include "rudy/http_server.h"
-#include "rudy/http_thread_pool.h"
-#include "rudy/http_poller.h"
-#include "rudy/builtin.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
-#include "rudy/compiler.h"
-#include "rudy/web_framework.h"
+#include "rudy/web/http_server.h"
+#include "rudy/web/http_thread_pool.h"
+#include "rudy/web/http_poller.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/web/web_framework.h"
 
 #include <stdio.h>
 #include <stdlib.h>

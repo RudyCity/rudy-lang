@@ -1,4 +1,4 @@
-#include "rudy/builtin_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
 // ==========================================
 // 6. Standard Tensor & GPU Acceleration Module
 // ==========================================
@@ -158,8 +158,8 @@ static Value autogradZeroGradNative(int argCount, Value* args) {
 }
 
 
-#include "rudy/jit_opt.h"
-#include "rudy/simd_vector.h"
+#include "rudy/runtime/jit_opt.h"
+#include "rudy/runtime/simd_vector.h"
 
 static Value jitOptimizeNative(int argc, Value* args) {
     (void)argc; (void)args;

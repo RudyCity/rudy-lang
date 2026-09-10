@@ -7,20 +7,20 @@
 // and unified training dataset export for custom AI fine-tuning.
 // =============================================================================
 
-#include "rudy/react_engine.h"
-#include "rudy/react_hydration.h"
-#include "rudy/react_server_actions.h"
-#include "rudy/react_reconciler.h"
-#include "rudy/audit_auto_heal.h"
-#include "rudy/ai_fullstack_trainer.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/quickjs_bridge.h"
-#include "rudy/js_engine.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/web/react_engine.h"
+#include "rudy/web/react_hydration.h"
+#include "rudy/web/react_server_actions.h"
+#include "rudy/web/react_reconciler.h"
+#include "rudy/tooling/audit_auto_heal.h"
+#include "rudy/ai/ai_fullstack_trainer.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/polyglot/quickjs_bridge.h"
+#include "rudy/polyglot/js_engine.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <ctype.h>
 #include <stdio.h>

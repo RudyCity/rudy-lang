@@ -2,10 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "rudy/enterprise_queue.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/enterprise/enterprise_queue.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #define MAX_QUEUES 32
 #define MAX_QUEUE_ITEMS 512

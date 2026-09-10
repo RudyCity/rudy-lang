@@ -8,7 +8,7 @@
  *            Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_K
  */
 
-#include "rudy/gguf_dequant.h"
+#include "rudy/ai/gguf_dequant.h"
 #include <string.h>
 #include <math.h>
 

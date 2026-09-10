@@ -1,4 +1,4 @@
-#include "rudy/pkg_registry.h"
+#include "rudy/tooling/pkg_registry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

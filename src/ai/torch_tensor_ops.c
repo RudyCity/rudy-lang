@@ -1,8 +1,8 @@
-#include "rudy/torch_tensor_ops.h"
-#include "rudy/ai_quant_stream.h"
-#include "rudy/builtin.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/ai/torch_tensor_ops.h"
+#include "rudy/ai/ai_quant_stream.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

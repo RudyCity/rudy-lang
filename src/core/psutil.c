@@ -1,10 +1,10 @@
-#include "rudy/psutil.h"
-#include "rudy/builtin.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/memory.h"
-#include "rudy/gpu.h"
-#include "rudy/vm.h"
+#include "rudy/core/psutil.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/gpu.h"
+#include "rudy/runtime/vm.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN

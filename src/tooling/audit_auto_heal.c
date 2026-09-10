@@ -1,11 +1,11 @@
 // src/tooling/audit_auto_heal.c
 // Rudy Codebase Autonomous Self-Healing & Convergence Remediation Engine
-#include "rudy/audit_auto_heal.h"
-#include "rudy/audit_engine.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/memory.h"
-#include "rudy/table.h"
-#include "rudy/vm.h"
+#include "rudy/tooling/audit_auto_heal.h"
+#include "rudy/tooling/audit_engine.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/table.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

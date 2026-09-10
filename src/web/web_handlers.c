@@ -1,18 +1,18 @@
-#include "rudy/web_handlers.h"
-#include "rudy/web_features.h"
-#include "rudy/web_framework.h"
-#include "rudy/web_async.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/web/web_handlers.h"
+#include "rudy/web/web_features.h"
+#include "rudy/web/web_framework.h"
+#include "rudy/web/web_async.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
-#include "rudy/builtin_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 // -----------------------------------------------------------------------------
 // Base64 Encoding & HTTP Basic Auth Verification

@@ -1,11 +1,11 @@
-#include "rudy/llama_engine.h"
-#include "rudy/llama_driver_internal.h"
-#include "rudy/gguf.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
-#include "rudy/builtin.h"
+#include "rudy/ai/llama_engine.h"
+#include "rudy/ai/llama_driver_internal.h"
+#include "rudy/ai/gguf.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/stdlib/builtin.h"
 
 #include <stdio.h>
 #include <stdlib.h>

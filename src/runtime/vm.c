@@ -1,5 +1,5 @@
-#include "rudy/vm_internal.h"
-#include "rudy/exceptions.h"
+#include "rudy/runtime/vm_internal.h"
+#include "rudy/core/exceptions.h"
 
 InterpretResult run(void) {
     int targetFrameCount = vm.frameCount - 1;

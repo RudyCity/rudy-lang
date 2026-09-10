@@ -1,12 +1,12 @@
-#include "rudy/cli.h"
-#include "rudy/compiler.h"
-#include "rudy/builtin.h"
-#include "rudy/repl.h"
-#include "rudy/vm.h"
-#include "rudy/http_server.h"
-#include "rudy/skills_cli.h"
-#include "rudy/diagnostic.h"
-#include "rudy/test_framework.h"
+#include "rudy/tooling/cli.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/tooling/repl.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/web/http_server.h"
+#include "rudy/tooling/skills_cli.h"
+#include "rudy/core/diagnostic.h"
+#include "rudy/tooling/test_framework.h"
 
 #include <stdio.h>
 #include <stdlib.h>

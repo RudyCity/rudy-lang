@@ -1,11 +1,11 @@
-#include "rudy/ai_lora_train.h"
-#include "rudy/ai_rmdl_lora.h"
-#include "rudy/ai_rmdl_engine.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_lora_train.h"
+#include "rudy/ai/ai_rmdl_lora.h"
+#include "rudy/ai/ai_rmdl_engine.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

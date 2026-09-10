@@ -1,7 +1,7 @@
 // tests/test_suite_ai_e2e_semantic.c
 // Test Suite #199: Rudy AI Semantic Codebase AST Embedding & Autonomous In-Memory E2E Test Runner
 #include "test_suites.h"
-#include "rudy/vm.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <string.h>

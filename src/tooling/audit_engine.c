@@ -11,14 +11,14 @@
 // Supports --fix, --apply-fix, --html, and --export-ai.
 // =============================================================================
 
-#include "rudy/audit_engine.h"
-#include "rudy/audit_html_report.h"
-#include "rudy/audit_auto_heal.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/tooling/audit_engine.h"
+#include "rudy/tooling/audit_html_report.h"
+#include "rudy/tooling/audit_auto_heal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

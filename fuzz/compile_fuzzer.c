@@ -9,7 +9,7 @@
  * Build:
  *   clang -g -O1 -fsanitize=fuzzer,address,undefined \
  *         -Iinclude fuzz/compile_fuzzer.c \
- *         $(git ls-files 'src/*.c' | grep -v 'main.c' | grep -v 'repl.c') \
+ *         $(git ls-files 'src/*/*.c' | grep -v 'tooling/main.c' | grep -v 'tooling/repl.c') \
  *         -o fuzz/compile_fuzzer
  *
  * Run (60s):
@@ -36,9 +36,9 @@
  */
 
 #include "rudy/common.h"
-#include "rudy/compiler.h"
-#include "rudy/vm.h"
-#include "rudy/object.h"
+#include "rudy/frontend/compiler.h"
+#include "rudy/runtime/vm.h"
+#include "rudy/core/object.h"
 
 #include <stdint.h>
 #include <stddef.h>

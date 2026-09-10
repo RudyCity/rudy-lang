@@ -5,14 +5,14 @@
 // codebases, exporting production .rmdl weights for local deployment.
 // =============================================================================
 
-#include "rudy/ai_fullstack_trainer.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/value.h"
-#include "rudy/vm.h"
+#include "rudy/ai/ai_fullstack_trainer.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

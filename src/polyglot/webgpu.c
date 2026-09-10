@@ -1,6 +1,6 @@
-#include "rudy/webgpu.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/polyglot/webgpu.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

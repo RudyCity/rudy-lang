@@ -1,4 +1,4 @@
-#include "rudy/quickjs_internal.h"
+#include "rudy/polyglot/quickjs_internal.h"
 #include "quickjs-libc.h"
 
 Value qjsEval(QuickJSRuntime* qrt, const char* source, const char* filename) {

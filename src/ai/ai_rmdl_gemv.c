@@ -1,7 +1,7 @@
-#include "rudy/ai_rmdl_gemv.h"
-#include "rudy/ai_model_format.h"
-#include "rudy/ai_quant_pack.h"
-#include "rudy/object.h"
+#include "rudy/ai/ai_rmdl_gemv.h"
+#include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_quant_pack.h"
+#include "rudy/core/object.h"
 
 #include <math.h>
 #include <stdio.h>

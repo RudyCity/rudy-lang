@@ -1,0 +1,675 @@
+#ifndef RUDY_OBJECT_H
+#define RUDY_OBJECT_H
+
+#include "rudy/common.h"
+#include "rudy/core/chunk.h"
+#include "rudy/core/table.h"
+#include "rudy/core/value.h"
+
+typedef enum {
+    OBJ_STRING,
+    OBJ_LIST,
+    OBJ_DICT,
+    OBJ_FUNCTION,
+    OBJ_CLOSURE,
+    OBJ_UPVALUE,
+    OBJ_NATIVE,
+    OBJ_FILE,
+    OBJ_CLASS,
+    OBJ_INSTANCE,
+    OBJ_BOUND_METHOD,
+    OBJ_MODULE,
+    OBJ_TENSOR,
+    OBJ_GENERATOR,
+    OBJ_FFI_LIB,
+    OBJ_FFI_FUNC,
+    OBJ_SQLITE_DB,
+    OBJ_THREAD,
+    OBJ_LOCK,
+    OBJ_ACTOR,
+    OBJ_TASK,
+    OBJ_RECORD_DEF,
+    OBJ_RECORD,
+    OBJ_CHANNEL,
+    OBJ_ACTOR_POOL,
+    OBJ_ENUM,
+    OBJ_SUPERVISOR,
+    OBJ_RING_BUFFER,
+    OBJ_DATAFRAME,
+    OBJ_FLUTTER_ENGINE,
+    OBJ_WEBSOCKET_SERVER,
+    OBJ_GUI_WINDOW,
+    OBJ_GGUF_MODEL,
+    OBJ_LLAMA_MODEL,
+    OBJ_LLAMA_CONTEXT,
+    OBJ_PROPERTY,
+    OBJ_REGEX_MATCH,
+    OBJ_ARG_PARSER
+} ObjType;
+
+struct Obj {
+    ObjType type;
+    bool isMarked;
+    uint8_t generation; // 0 = Gen 0 (Nursery/Young), 1 = Gen 1 (Old)
+    struct Obj* next;
+};
+
+#define RUDY_SSO_MAX 15
+
+struct ObjString {
+    Obj obj;
+    int length;
+    uint32_t hash;
+    char* chars;
+    void* cachedGlobalEntry;
+    uint32_t cachedGlobalVersion;
+    bool isInterned;
+    char ssoBuffer[16];
+};
+
+typedef struct {
+    Obj obj;
+    ValueArray items;
+} ObjList;
+
+typedef struct {
+    Value key;
+    Value value;
+    uint32_t hash;
+    bool isOccupied;
+    bool isTombstone;
+} DictEntry;
+
+typedef struct {
+    Obj obj;
+    int count;
+    int capacity;
+    DictEntry* entries;
+    bool isPyHandle;
+} ObjDict;
+
+#define MAX_FUNCTION_PARAMS 128
+
+typedef struct {
+    Obj obj;
+    int arity;
+    int minArity;
+    int upvalueCount;
+    Chunk chunk;
+    ObjString* name;
+    bool isGenerator;
+    bool hasVarargs;
+    bool hasKwargs;
+    Value defaults[MAX_FUNCTION_PARAMS];
+    int defaultCount;
+    ObjString* paramNames[MAX_FUNCTION_PARAMS];
+    int paramNameCount;
+    int posOnlyCount;
+} ObjFunction;
+
+typedef struct ObjUpvalue {
+    Obj obj;
+    Value* location;
+    Value closed;
+    struct ObjUpvalue* next;
+} ObjUpvalue;
+
+typedef struct ObjModule ObjModule;
+
+typedef struct {
+    Obj obj;
+    ObjFunction* function;
+    ObjUpvalue** upvalues;
+    int upvalueCount;
+    ObjModule* module;
+} ObjClosure;
+
+typedef Value (*NativeFn)(int argCount, Value* args);
+
+typedef struct {
+    Obj obj;
+    NativeFn function;
+    ObjString* name;
+    int arity; // -1 for variadic
+} ObjNative;
+
+typedef struct {
+    Obj obj;
+    FILE* handle;
+    bool isOpen;
+    char* path;
+    char* mode;
+    char* encoding;
+} ObjFile;
+
+typedef struct ObjClass {
+    Obj obj;
+    ObjString* name;
+    Table methods;
+    struct ObjClass* superclass;
+    ObjClosure* initializer;
+} ObjClass;
+
+typedef struct {
+    Obj obj;
+    ObjClass* klass;
+    Table fields;
+    ObjString* fieldKeys[4];
+    Value fieldVals[4];
+    int fieldCount;
+} ObjInstance;
+
+typedef struct {
+    Obj obj;
+    Value receiver;
+    ObjClosure* method;
+} ObjBoundMethod;
+
+struct ObjModule {
+    Obj obj;
+    ObjString* name;
+    Table globals;
+};
+
+typedef enum {
+    AUTOGRAD_NONE,
+    AUTOGRAD_ADD,
+    AUTOGRAD_SUB,
+    AUTOGRAD_MUL,
+    AUTOGRAD_DIV,
+    AUTOGRAD_MATMUL,
+    AUTOGRAD_RELU,
+    AUTOGRAD_SIGMOID,
+    AUTOGRAD_TANH,
+    AUTOGRAD_POW,
+    AUTOGRAD_SUM,
+    AUTOGRAD_MEAN,
+    AUTOGRAD_MSE_LOSS,
+    AUTOGRAD_CROSS_ENTROPY,
+    AUTOGRAD_EXP,
+    AUTOGRAD_LOG,
+    AUTOGRAD_SQRT,
+    AUTOGRAD_ABS,
+    AUTOGRAD_SIN,
+    AUTOGRAD_COS,
+    AUTOGRAD_NEG,
+    AUTOGRAD_SCALAR_ADD,
+    AUTOGRAD_SCALAR_SUB,
+    AUTOGRAD_SCALAR_MUL,
+    AUTOGRAD_SCALAR_DIV,
+    AUTOGRAD_GELU,
+    AUTOGRAD_LEAKY_RELU,
+    AUTOGRAD_BCE_LOSS,
+    AUTOGRAD_L1_LOSS,
+    AUTOGRAD_EMBEDDING,
+    AUTOGRAD_LAYERNORM,
+    AUTOGRAD_RMSNORM,
+    AUTOGRAD_CONV2D,
+    AUTOGRAD_MAXPOOL2D,
+    AUTOGRAD_ATTENTION,
+    AUTOGRAD_TRANSPOSE,
+    AUTOGRAD_SOFTMAX
+} AutogradOp;
+
+typedef struct ObjTensor {
+    Obj obj;
+    int ndim;
+    int64_t* shape;
+    int64_t* strides;
+    int64_t totalElements;
+    double* data;
+    bool onGpu;
+    void* gpuPointer;
+    bool requiresGrad;
+    struct ObjTensor* grad;
+    AutogradOp op;
+    struct ObjTensor* prev1;
+    struct ObjTensor* prev2;
+    struct ObjTensor* prev3;
+    double scalarParam;
+    int intParam1;
+    int intParam2;
+    int intParam3;
+} ObjTensor;
+
+typedef struct {
+    Obj obj;
+    ObjClosure* closure;
+    int ipOffset;
+    Value* frameSlots;
+    int slotCount;
+    bool isCompleted;
+} ObjGenerator;
+
+typedef struct {
+    Obj obj;
+    void* handle;
+    char* path;
+} ObjFfiLib;
+
+typedef struct {
+    Obj obj;
+    void* funcPtr;
+    char* name;
+    char* returnType;
+    ObjList* argTypes;
+} ObjFfiFunc;
+
+typedef struct {
+    Obj obj;
+    char* path;
+    bool isOpen;
+    Table tables;
+} ObjSqliteDb;
+
+typedef struct {
+    Obj obj;
+    void* handle;
+    Value target;
+    Value args;
+    bool isAlive;
+} ObjThread;
+
+typedef struct {
+    Obj obj;
+    void* mutex;
+    bool isLocked;
+} ObjLock;
+
+typedef struct {
+    Obj obj;
+    Value getter;
+    Value setter;
+    Value deleter;
+} ObjProperty;
+
+static inline bool isObjType(Value value, ObjType type) {
+    return IS_OBJ(value) && AS_OBJ(value)->type == type;
+}
+
+#define OBJ_TYPE(value)          (AS_OBJ(value)->type)
+
+#define IS_STRING(value)         isObjType(value, OBJ_STRING)
+#define IS_LIST(value)           isObjType(value, OBJ_LIST)
+#define IS_DICT(value)           isObjType(value, OBJ_DICT)
+#define IS_FUNCTION(value)       isObjType(value, OBJ_FUNCTION)
+#define IS_CLOSURE(value)        isObjType(value, OBJ_CLOSURE)
+#define IS_UPVALUE(value)        isObjType(value, OBJ_UPVALUE)
+#define IS_NATIVE(value)         isObjType(value, OBJ_NATIVE)
+#define IS_FILE(value)           isObjType(value, OBJ_FILE)
+#define IS_CLASS(value)          isObjType(value, OBJ_CLASS)
+#define IS_INSTANCE(value)       isObjType(value, OBJ_INSTANCE)
+#define IS_BOUND_METHOD(value)   isObjType(value, OBJ_BOUND_METHOD)
+#define IS_MODULE(value)         isObjType(value, OBJ_MODULE)
+#define IS_TENSOR(value)         isObjType(value, OBJ_TENSOR)
+#define IS_GENERATOR(value)      isObjType(value, OBJ_GENERATOR)
+#define IS_FFI_LIB(value)        isObjType(value, OBJ_FFI_LIB)
+#define IS_FFI_FUNC(value)       isObjType(value, OBJ_FFI_FUNC)
+#define IS_SQLITE_DB(value)      isObjType(value, OBJ_SQLITE_DB)
+#define IS_THREAD(value)         isObjType(value, OBJ_THREAD)
+#define IS_LOCK(value)           isObjType(value, OBJ_LOCK)
+#define IS_ENUM(value)           isObjType(value, OBJ_ENUM)
+#define IS_GGUF_MODEL(value)     isObjType(value, OBJ_GGUF_MODEL)
+
+#define AS_STRING(value)         ((ObjString*)AS_OBJ(value))
+#define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
+#define AS_LIST(value)           ((ObjList*)AS_OBJ(value))
+#define AS_DICT(value)           ((ObjDict*)AS_OBJ(value))
+#define AS_FUNCTION(value)       ((ObjFunction*)AS_OBJ(value))
+#define AS_CLOSURE(value)        ((ObjClosure*)AS_OBJ(value))
+#define AS_UPVALUE(value)        ((ObjUpvalue*)AS_OBJ(value))
+#define AS_NATIVE(value)         ((ObjNative*)AS_OBJ(value))
+#define AS_FILE(value)           ((ObjFile*)AS_OBJ(value))
+#define AS_CLASS(value)          ((ObjClass*)AS_OBJ(value))
+#define AS_INSTANCE(value)       ((ObjInstance*)AS_OBJ(value))
+#define AS_BOUND_METHOD(value)   ((ObjBoundMethod*)AS_OBJ(value))
+#define AS_MODULE(value)         ((ObjModule*)AS_OBJ(value))
+#define AS_TENSOR(value)         ((ObjTensor*)AS_OBJ(value))
+#define AS_GENERATOR(value)      ((ObjGenerator*)AS_OBJ(value))
+#define AS_FFI_LIB(value)        ((ObjFfiLib*)AS_OBJ(value))
+#define AS_FFI_FUNC(value)       ((ObjFfiFunc*)AS_OBJ(value))
+#define AS_SQLITE_DB(value)      ((ObjSqliteDb*)AS_OBJ(value))
+#define AS_THREAD(value)         ((ObjThread*)AS_OBJ(value))
+#define AS_LOCK(value)           ((ObjLock*)AS_OBJ(value))
+#define AS_ENUM(value)           ((ObjEnum*)AS_OBJ(value))
+#define AS_GGUF_MODEL(value)     ((struct ObjGGUFModel*)AS_OBJ(value))
+
+Obj* allocateObject(size_t size, ObjType type);
+#define ALLOCATE_OBJ(type, objectType) \
+    ((type*)allocateObject(sizeof(type), objectType))
+
+ObjString* copyString(const char* chars, int length);
+ObjString* takeString(char* chars, int length);
+ObjString* copyDynamicString(const char* chars, int length);
+ObjString* takeDynamicString(char* chars, int length);
+uint32_t hashString(const char* key, int length);
+
+static inline uint32_t hashValue(Value value) {
+    if (value.type == VAL_OBJ) {
+        Obj* obj = value.as.obj;
+        if (obj != NULL && obj->type == OBJ_STRING) {
+            return ((ObjString*)obj)->hash;
+        }
+        uintptr_t ptr = (uintptr_t)obj;
+        return (uint32_t)(ptr ^ (ptr >> 16));
+    }
+    if (value.type == VAL_INT) {
+        uint64_t v = (uint64_t)value.as.integer;
+        return (uint32_t)(v ^ (v >> 32));
+    }
+    if (value.type == VAL_FLOAT) {
+        union { double d; uint64_t u; } u;
+        u.d = value.as.number;
+        return (uint32_t)(u.u ^ (u.u >> 32));
+    }
+    if (value.type == VAL_BOOL) {
+        return value.as.boolean ? 1 : 0;
+    }
+    return 0;
+}
+
+ObjList* newList(void);
+void listAppend(ObjList* list, Value value);
+bool listPop(ObjList* list, Value* outValue);
+bool listInsert(ObjList* list, int index, Value value);
+bool listRemove(ObjList* list, int index, Value* outValue);
+
+ObjDict* newDict(void);
+bool dictSet(ObjDict* dict, Value key, Value value);
+bool dictGet(ObjDict* dict, Value key, Value* outValue);
+bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue);
+bool dictSetByCString(ObjDict* dict, const char* strKey, Value value);
+bool dictDelete(ObjDict* dict, Value key);
+
+ObjFunction* newFunction(void);
+ObjClosure* newClosure(ObjFunction* function);
+ObjUpvalue* newUpvalue(Value* slot);
+ObjNative* newNative(NativeFn function, const char* name, int arity);
+ObjFile* newFile(FILE* handle, const char* path, const char* mode);
+
+ObjClass* newClass(ObjString* name);
+ObjInstance* newInstance(ObjClass* klass);
+ObjBoundMethod* newBoundMethod(Value receiver, ObjClosure* method);
+ObjModule* newModule(ObjString* name);
+
+// Tensor Object
+ObjTensor* newTensor(int ndim, const int64_t* shape);
+ObjTensor* newQuantizedTensor(int ndim, const int64_t* shape, uint32_t quantFlags, float scale, void* rawBytes, int ownData);
+ObjTensor* tensorZeros(int ndim, const int64_t* shape);
+ObjTensor* tensorOnes(int ndim, const int64_t* shape);
+ObjTensor* tensorRandn(int ndim, const int64_t* shape);
+ObjTensor* tensorRand(int ndim, const int64_t* shape);
+ObjTensor* tensorArange(double start, double end, double step);
+ObjTensor* tensorLinspace(double start, double end, int64_t steps);
+ObjTensor* tensorEye(int64_t n);
+ObjTensor* tensorFull(int ndim, const int64_t* shape, double fillVal);
+ObjTensor* tensorFromList(ObjList* list);
+ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b);
+ObjTensor* tensorTranspose(ObjTensor* a);
+ObjTensor* tensorClone(ObjTensor* t);
+ObjTensor* tensorDetach(ObjTensor* t);
+ObjTensor* tensorClamp(ObjTensor* t, double minVal, double maxVal);
+ObjTensor* tensorReshape(ObjTensor* t, int ndim, const int64_t* shape);
+ObjTensor* tensorFlatten(ObjTensor* t, int startDim);
+ObjTensor* tensorSqueeze(ObjTensor* t, int dim);
+ObjTensor* tensorUnsqueeze(ObjTensor* t, int dim);
+ObjTensor* tensorToGpu(ObjTensor* t);
+ObjTensor* tensorToCpu(ObjTensor* t);
+ObjTensor* tensorRelu(ObjTensor* t);
+ObjTensor* tensorSigmoid(ObjTensor* t);
+double tensorSum(ObjTensor* a);
+double tensorMean(ObjTensor* a);
+double tensorMax(ObjTensor* a);
+double tensorMin(ObjTensor* a);
+double tensorNorm(ObjTensor* a, double p);
+
+// Generator & FFI Objects
+ObjGenerator* newGenerator(ObjClosure* closure);
+ObjFfiLib* newFfiLib(void* handle, const char* path);
+ObjFfiFunc* newFfiFunc(void* funcPtr, const char* name, const char* returnType, ObjList* argTypes);
+
+// SQLite, Thread, Lock, Actor & Task Objects
+typedef struct {
+    Obj obj;
+    int actorId;
+    Value target;
+    Value args;
+    ValueArray inbox;
+    int head; // O(1) Ring-buffer read index
+    int tail; // O(1) Ring-buffer write index
+    bool isRunning;
+    void* handle;
+    void* mutex;
+} ObjActor;
+
+typedef struct {
+    Obj obj;
+    Value target;
+    Value args;
+    Value result;
+    bool isDone;
+} ObjTask;
+
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    int fieldCount;
+    ObjString** fieldNames;
+} ObjRecordDef;
+
+typedef struct {
+    Obj obj;
+    ObjRecordDef* def;
+    int fieldCount;
+    Value* fields;
+} ObjRecord;
+
+typedef struct {
+    Obj obj;
+    int capacity;
+    ValueArray items;
+    bool isClosed;
+} ObjChannel;
+
+typedef struct {
+    Obj obj;
+    int size;
+    Value workerFn;
+    bool isClosed;
+} ObjActorPool;
+
+typedef struct {
+    Obj obj;
+    ObjString* name;
+    Table values;
+} ObjEnum;
+
+typedef struct {
+    Obj obj;
+    ObjString* strategy;
+    ValueArray supervisedActors;
+    ValueArray restartCounts;
+} ObjSupervisor;
+
+typedef struct {
+    Obj obj;
+    int capacity;
+    int head;
+    int tail;
+    int count;
+    Value* buffer;
+} ObjRingBuffer;
+
+typedef struct {
+    Obj obj;
+    int numRows;
+    int numCols;
+    ObjString** colNames;
+    ValueArray* columns;
+} ObjDataFrame;
+
+typedef struct {
+    Obj obj;
+    ObjString* projectDir;
+    bool isRunning;
+    int pid;
+    Table channels;
+    void* embedderHandle;
+} ObjFlutterEngine;
+
+typedef struct {
+    Obj obj;
+    ObjString* host;
+    int port;
+    bool isRunning;
+    ValueArray inMessages;
+} ObjWebSocketServer;
+
+typedef struct {
+    Obj obj;
+    ObjString* title;
+    int width;
+    int height;
+    bool isOpen;
+    ValueArray drawCommands;
+} ObjGuiWindow;
+
+typedef struct ObjLlamaModel {
+    Obj obj;
+    ObjString* path;
+    int nGpuLayers;
+    int64_t vocabSize;
+    int64_t contextLength;
+    int64_t embeddingLength;
+    int64_t layerCount;
+    int64_t headCount;
+    void* nativeModel;
+    void* nativeVocab;
+    bool isClosed;
+    ObjList* vocabulary;
+    void* fallbackModel;
+} ObjLlamaModel;
+
+typedef struct ObjLlamaContext {
+    Obj obj;
+    ObjLlamaModel* model;
+    int nCtx;
+    int nBatch;
+    int nThreads;
+    double temperature;
+    double topP;
+    int topK;
+    double minP;
+    double repeatPenalty;
+    void* nativeContext;
+    void* nativeSampler;
+    bool isClosed;
+    int totalTokensGenerated;
+    double lastEvalLatencyMs;
+    double lastSampleLatencyMs;
+    int32_t* prevPromptTokens;
+    int nPrevPrompt;
+    int prevPromptCap;
+} ObjLlamaContext;
+
+#define IS_ACTOR(value)            isObjType(value, OBJ_ACTOR)
+#define AS_ACTOR(value)            ((ObjActor*)AS_OBJ(value))
+#define IS_TASK(value)             isObjType(value, OBJ_TASK)
+#define AS_TASK(value)             ((ObjTask*)AS_OBJ(value))
+#define IS_RECORD_DEF(value)       isObjType(value, OBJ_RECORD_DEF)
+#define AS_RECORD_DEF(value)       ((ObjRecordDef*)AS_OBJ(value))
+#define IS_RECORD(value)           isObjType(value, OBJ_RECORD)
+#define AS_RECORD(value)           ((ObjRecord*)AS_OBJ(value))
+#define IS_CHANNEL(value)          isObjType(value, OBJ_CHANNEL)
+#define AS_CHANNEL(value)          ((ObjChannel*)AS_OBJ(value))
+#define IS_ACTOR_POOL(value)       isObjType(value, OBJ_ACTOR_POOL)
+#define AS_ACTOR_POOL(value)       ((ObjActorPool*)AS_OBJ(value))
+#define IS_ENUM(value)             isObjType(value, OBJ_ENUM)
+#define AS_ENUM(value)             ((ObjEnum*)AS_OBJ(value))
+#define IS_SUPERVISOR(value)       isObjType(value, OBJ_SUPERVISOR)
+#define AS_SUPERVISOR(value)       ((ObjSupervisor*)AS_OBJ(value))
+#define IS_RING_BUFFER(value)      isObjType(value, OBJ_RING_BUFFER)
+#define AS_RING_BUFFER(value)      ((ObjRingBuffer*)AS_OBJ(value))
+#define IS_DATAFRAME(value)        isObjType(value, OBJ_DATAFRAME)
+#define AS_DATAFRAME(value)        ((ObjDataFrame*)AS_OBJ(value))
+#define IS_FLUTTER_ENGINE(value)   isObjType(value, OBJ_FLUTTER_ENGINE)
+#define AS_FLUTTER_ENGINE(value)   ((ObjFlutterEngine*)AS_OBJ(value))
+#define IS_WEBSOCKET_SERVER(value) isObjType(value, OBJ_WEBSOCKET_SERVER)
+#define AS_WEBSOCKET_SERVER(value) ((ObjWebSocketServer*)AS_OBJ(value))
+#define IS_GUI_WINDOW(value)       isObjType(value, OBJ_GUI_WINDOW)
+#define AS_GUI_WINDOW(value)       ((ObjGuiWindow*)AS_OBJ(value))
+#define IS_LLAMA_MODEL(value)      isObjType(value, OBJ_LLAMA_MODEL)
+#define AS_LLAMA_MODEL(value)      ((ObjLlamaModel*)AS_OBJ(value))
+#define IS_LLAMA_CONTEXT(value)    isObjType(value, OBJ_LLAMA_CONTEXT)
+#define AS_LLAMA_CONTEXT(value)    ((ObjLlamaContext*)AS_OBJ(value))
+#define IS_PROPERTY(value)         isObjType(value, OBJ_PROPERTY)
+#define AS_PROPERTY(value)         ((ObjProperty*)AS_OBJ(value))
+
+typedef struct {
+    Obj obj;
+    ObjString* string;
+    int groupCount;
+    ObjString** groups;
+    int* starts;
+    int* ends;
+} ObjRegexMatch;
+
+#define IS_REGEX_MATCH(value)      isObjType(value, OBJ_REGEX_MATCH)
+#define AS_REGEX_MATCH(value)      ((ObjRegexMatch*)AS_OBJ(value))
+
+typedef struct {
+    char name[64];
+    char shortFlag[8];
+    char longFlag[64];
+    char help[128];
+    char action[32];
+    char typeName[16];
+    Value defaultVal;
+    bool required;
+    bool isPositional;
+    ObjList* choices;
+    char nargs[8];
+} ArgDef;
+
+typedef struct {
+    Obj obj;
+    ObjString* prog;
+    ObjString* description;
+    ObjString* epilog;
+    ArgDef* args;
+    int argCount;
+    int argCapacity;
+} ObjArgParser;
+
+#define IS_ARG_PARSER(value)       isObjType(value, OBJ_ARG_PARSER)
+#define AS_ARG_PARSER(value)       ((ObjArgParser*)AS_OBJ(value))
+
+ObjProperty* newProperty(Value getter, Value setter, Value deleter);
+ObjRegexMatch* newRegexMatch(ObjString* string, int groupCount);
+ObjArgParser* newArgParser(ObjString* prog, ObjString* description, ObjString* epilog);
+
+ObjSqliteDb* newSqliteDb(const char* path);
+ObjThread* newThread(Value target, Value args);
+ObjLock* newLock(void);
+ObjActor* newActor(int actorId, Value target, Value args);
+ObjTask* newTask(Value target, Value args);
+ObjRecordDef* newRecordDef(ObjString* name, int fieldCount, ObjString** fieldNames);
+ObjRecord* newRecord(ObjRecordDef* def);
+ObjChannel* newChannel(int capacity);
+ObjActorPool* newActorPool(int size, Value workerFn);
+ObjEnum* newEnum(ObjString* name);
+ObjSupervisor* newSupervisor(ObjString* strategy);
+ObjRingBuffer* newRingBuffer(int capacity);
+ObjDataFrame* newDataFrame(int numRows, int numCols, ObjString** colNames, ValueArray* columns);
+ObjFlutterEngine* newFlutterEngine(ObjString* projectDir);
+ObjWebSocketServer* newWebSocketServer(ObjString* host, int port);
+ObjGuiWindow* newGuiWindow(ObjString* title, int width, int height);
+
+void printObject(Value value);
+char* objectToStringAlloc(Value value);
+
+#endif // RUDY_OBJECT_H

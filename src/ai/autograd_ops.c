@@ -1,7 +1,7 @@
-#include "rudy/autograd.h"
-#include "rudy/simd_vector.h"
-#include "rudy/memory.h"
-#include "rudy/ai_quant_stream.h"
+#include "rudy/ai/autograd.h"
+#include "rudy/runtime/simd_vector.h"
+#include "rudy/core/memory.h"
+#include "rudy/ai/ai_quant_stream.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

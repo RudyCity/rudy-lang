@@ -1,5 +1,5 @@
-#include "rudy/skills_cli.h"
-#include "rudy/diagnostic.h"
+#include "rudy/tooling/skills_cli.h"
+#include "rudy/core/diagnostic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

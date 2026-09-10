@@ -1,6 +1,6 @@
-#include "rudy/builtin_internal.h"
-#include "rudy/simd_vector.h"
-#include "rudy/torch_tensor_ops.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/runtime/simd_vector.h"
+#include "rudy/ai/torch_tensor_ops.h"
 
 bool callTensorMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_TENSOR(receiver)) {

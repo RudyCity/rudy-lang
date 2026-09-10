@@ -1,11 +1,11 @@
-#include "rudy/edge_worker.h"
-#include "rudy/edge_services.h"
-#include "rudy/builtin.h"
-#include "rudy/builtin_internal.h"
-#include "rudy/memory.h"
-#include "rudy/object.h"
-#include "rudy/table.h"
-#include "rudy/vm.h"
+#include "rudy/enterprise/edge_worker.h"
+#include "rudy/enterprise/edge_services.h"
+#include "rudy/stdlib/builtin.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/core/memory.h"
+#include "rudy/core/object.h"
+#include "rudy/core/table.h"
+#include "rudy/runtime/vm.h"
 
 #include <stdio.h>
 #include <stdlib.h>

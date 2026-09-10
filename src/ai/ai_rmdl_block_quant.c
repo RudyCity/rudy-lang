@@ -1,5 +1,5 @@
-#include "rudy/ai_rmdl_block_quant.h"
-#include "rudy/ai_quant_pack.h"
+#include "rudy/ai/ai_rmdl_block_quant.h"
+#include "rudy/ai/ai_quant_pack.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

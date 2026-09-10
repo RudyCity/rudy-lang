@@ -1,21 +1,21 @@
-#include "rudy/builtin_internal.h"
-#include "rudy/js_engine.h"
-#include "rudy/v8_engine.h"
-#include "rudy/quickjs_bridge.h"
-#include "rudy/node_compat.h"
-#include "rudy/bun_bridge.h"
-#include "rudy/wasm_engine.h"
-#include "rudy/orm.h"
-#include "rudy/flutter_engine.h"
-#include "rudy/react_native.h"
-#include "rudy/http_server.h"
-#include "rudy/protobuf.h"
-#include "rudy/grpc.h"
-#include "rudy/vectordb.h"
-#include "rudy/onnx_engine.h"
-#include "rudy/hermes_bridge.h"
-#include "rudy/hot_reload.h"
-#include "rudy/llama_engine.h"
+#include "rudy/stdlib/builtin_internal.h"
+#include "rudy/polyglot/js_engine.h"
+#include "rudy/polyglot/v8_engine.h"
+#include "rudy/polyglot/quickjs_bridge.h"
+#include "rudy/polyglot/node_compat.h"
+#include "rudy/polyglot/bun_bridge.h"
+#include "rudy/polyglot/wasm_engine.h"
+#include "rudy/stdlib/orm.h"
+#include "rudy/tooling/flutter_engine.h"
+#include "rudy/web/react_native.h"
+#include "rudy/web/http_server.h"
+#include "rudy/web/protobuf.h"
+#include "rudy/web/grpc.h"
+#include "rudy/ai/vectordb.h"
+#include "rudy/ai/onnx_engine.h"
+#include "rudy/polyglot/hermes_bridge.h"
+#include "rudy/runtime/hot_reload.h"
+#include "rudy/ai/llama_engine.h"
 // 21. js module
 static Value jsEvalNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
@@ -308,7 +308,7 @@ static Value wasmEvalNative(int argCount, Value* args) {
     return OBJ_VAL(copyString(out, (int)strlen(out)));
 }
 
-#include "rudy/orm_migrations.h"
+#include "rudy/stdlib/orm_migrations.h"
 
 // 21g. orm module
 static Value ormModelNative(int argCount, Value* args) {

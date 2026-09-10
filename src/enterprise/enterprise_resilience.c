@@ -3,10 +3,10 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
-#include "rudy/enterprise_resilience.h"
-#include "rudy/object.h"
-#include "rudy/memory.h"
-#include "rudy/vm.h"
+#include "rudy/enterprise/enterprise_resilience.h"
+#include "rudy/core/object.h"
+#include "rudy/core/memory.h"
+#include "rudy/runtime/vm.h"
 
 #define MAX_CIRCUIT_BREAKERS 32
 #define MAX_RATE_LIMITERS 32
