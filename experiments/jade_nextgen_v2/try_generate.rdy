@@ -8,10 +8,13 @@ import time
 prompt = "Tanya: Apa itu kecerdasan buatan?\nJawab:"
 device = "cpu"
 num_blocks = 16
+use_asym = False
 
 for arg in sys.argv[1:]:
     if arg.startswith("--layers="):
         num_blocks = int(arg.split("=")[1])
+    elif arg in ["--asym", "--split-path", "-a"]:
+        use_asym = True
     elif arg in ["--cuda", "-c"] or arg == "--device=cuda":
         device = "cuda"
     elif not arg.startswith("-"):
@@ -47,17 +50,24 @@ if device == "cuda":
 else:
     print("Hardware Acceleration : CPU (Host RAM & SIMD)")
 
-model = model_stream_v2.ChunkedQwenModel(cfg, device=cfg["device"])
-bitlora_count = 0
-trunk_active = False
-for l in model.layers:
-    if l.bitlora_chunk_file() is not None:
-        bitlora_count += 1
-    if l.trunk_file() is not None:
-        trunk_active = True
-print("Model initialized (" + str(model.num_layers()) + " streaming layers | dim: " + str(cfg["dim"]) + ")")
-print("BitLoRA Chunks Active : " + str(bitlora_count) + " / " + str(model.num_layers()) + " layers (~85 MB/layer)")
-print("Unified .rtrunk Status: " + ("ONLINE (4KB Sector-Aligned DMA Stream)" if trunk_active else "OFFLINE"))
+if use_asym:
+    import asym_pipeline
+    model = asym_pipeline.AsymmetricSplitPipeline(cfg)
+    print("Architecture Mode     : Asymmetric Split-Path (Slender Encoder + Heavy Decoder)")
+    print("CSA2 Attention Engine : ACTIVE (Cross-Layer KV Cache Reuse)")
+    print("Engram Memory Module  : ACTIVE (Static Knowledge Anchors)")
+else:
+    model = model_stream_v2.ChunkedQwenModel(cfg, device=cfg["device"])
+    bitlora_count = 0
+    trunk_active = False
+    for l in model.layers:
+        if l.bitlora_chunk_file() is not None:
+            bitlora_count += 1
+        if l.trunk_file() is not None:
+            trunk_active = True
+    print("Model initialized (" + str(model.num_layers()) + " streaming layers | dim: " + str(cfg["dim"]) + ")")
+    print("BitLoRA Chunks Active : " + str(bitlora_count) + " / " + str(model.num_layers()) + " layers (~85 MB/layer)")
+    print("Unified .rtrunk Status: " + ("ONLINE (4KB Sector-Aligned DMA Stream)" if trunk_active else "OFFLINE"))
 
 prompt_ids = tok.encode(prompt)
 print("Prompt:", repr(prompt))
@@ -75,4 +85,9 @@ full_text = tok.decode(gen_ids)
 print("\n--- Complete Output ---")
 print(prompt + full_text)
 print("\nPerformance: 8 tokens in " + str(round(t_gen, 2)) + "s (" + str(round(t_gen / len(gen_ids), 3)) + " s/token)")
-print("RAM Footprint: Constant (Sequential Layer Streaming)")
+if use_asym:
+    print("CSA2 KV Cache Memory  : " + str(model.telemetry["cache_bytes_per_token"]) + " bytes/token")
+    print("CSA2 Reindex Hits     : " + str(model.kv_cache.stats["reindex_hits"]))
+    print("Engram Memory Hits    : " + str(model.engram.stats["hits"]))
+else:
+    print("RAM Footprint: Constant (Sequential Layer Streaming)")

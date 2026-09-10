@@ -1,0 +1,217 @@
+# =============================================================================
+# JADE NextGen v2 — CSA2 (Compressed Sparse Attention 2)
+# Inspired by DeepSeek V4.1-Flash cross-layer KV cache reuse & sparsity.
+# Supports 3 operational modes:
+#   1. "full": Calculates full Q, K, V projections and stores them into the
+#      cross-layer KV cache (Anchor layer).
+#   2. "reindex": Reuses cached K and V matrices from the anchor layer; only
+#      projects Q, dramatically saving FLOPs and memory.
+#   3. "reuse": Reuses both K, V and context patterns from the anchor layer,
+#      evaluating with a lightweight adapter projection.
+# =============================================================================
+import torch
+
+nn = torch.nn
+F = torch.nn.functional
+
+
+class CSA2KVCache:
+    """
+    Cross-layer KV Cache manager for Compressed Sparse Attention 2.
+    Stores and manages anchor representations across streaming blocks.
+    """
+    def __init__(self):
+        self.entries = {}
+        self.stats = {
+            "full_projections": 0,
+            "reindex_hits": 0,
+            "reuse_hits": 0,
+            "cached_tokens": 0,
+        }
+
+    def set_anchor(self, anchor_id, k, v, indices=None):
+        self.entries[anchor_id] = {
+            "k": k,
+            "v": v,
+            "indices": indices,
+        }
+        self.stats["full_projections"] = self.stats["full_projections"] + 1
+
+    def get_anchor(self, anchor_id):
+        return self.entries.get(anchor_id, None)
+
+    def has_anchor(self, anchor_id):
+        return anchor_id in self.entries
+
+    def record_hit(self, mode):
+        if mode == "reindex":
+            self.stats["reindex_hits"] = self.stats["reindex_hits"] + 1
+        elif mode == "reuse":
+            self.stats["reuse_hits"] = self.stats["reuse_hits"] + 1
+
+    def bytes_per_token(self, token_count):
+        """
+        Calculates the exact memory footprint in bytes per token across all
+        cached anchor tensors (assuming float64 = 8 bytes per scalar in Rudy).
+        """
+        if token_count <= 0:
+            return 0.0
+        total_scalars = 0
+        for k_id, entry in self.entries.items():
+            k = entry["k"]
+            v = entry["v"]
+            if k is not None and hasattr(k, "total_elements"):
+                total_scalars = total_scalars + k.total_elements()
+            elif k is not None and hasattr(k, "shape"):
+                s = k.shape()
+                prod = 1
+                for d in s:
+                    prod = prod * d
+                total_scalars = total_scalars + prod
+            if v is not None and hasattr(v, "total_elements"):
+                total_scalars = total_scalars + v.total_elements()
+            elif v is not None and hasattr(v, "shape"):
+                s = v.shape()
+                prod = 1
+                for d in s:
+                    prod = prod * d
+                total_scalars = total_scalars + prod
+        total_bytes = total_scalars * 8
+        return round(float(total_bytes) / float(token_count), 2)
+
+    def clear(self):
+        self.entries = {}
+        self.stats = {
+            "full_projections": 0,
+            "reindex_hits": 0,
+            "reuse_hits": 0,
+            "cached_tokens": 0,
+        }
+
+
+class CSA2Attention:
+    """
+    Compressed Sparse Attention 2 Layer.
+    Can operate as an Anchor (full) or Dependent (reindex / reuse) layer.
+    """
+    def __init__(self, dim, num_q, num_kv, head_dim, mode="full",
+                 anchor_id=0, eps=0.000001, theta=10000000.0, ffn_mult=3.4):
+        self.dim = dim
+        self.num_q = num_q
+        self.num_kv = num_kv
+        self.head_dim = head_dim
+        self.mode = mode
+        self.anchor_id = anchor_id
+        self.theta = theta
+        self.eps = eps
+
+        self.norm_attn = nn.RMSNorm(dim, eps)
+        self.q_proj = nn.Linear(dim, num_q * head_dim)
+        self.q_norm = nn.RMSNorm(num_q * head_dim, eps)
+
+        # Full mode allocates native K and V projections;
+        # Reindex / Reuse modes share the anchor layer's projections or weights.
+        if mode == "full":
+            self.k_proj = nn.Linear(dim, num_kv * head_dim)
+            self.v_proj = nn.Linear(dim, num_kv * head_dim)
+            self.k_norm = nn.RMSNorm(num_kv * head_dim, eps)
+        else:
+            self.k_proj = None
+            self.v_proj = None
+            self.k_norm = None
+
+        if mode == "reuse":
+            # Reuse mode uses a compact adaptation projection for residual blending
+            self.reuse_adapter = nn.Linear(dim, dim)
+        else:
+            self.reuse_adapter = None
+
+        self.o_proj = nn.Linear(num_q * head_dim, dim)
+        self.norm_mlp = nn.RMSNorm(dim, eps)
+        hid = int(dim * ffn_mult)
+        self.swiglu = nn.SwiGLU(dim, hid, dim)
+
+    def _heads_3d(self, x, nheads, hdim):
+        seq = x.size(0)
+        wide = x.view(seq, nheads * hdim)
+        return torch.permute(wide.view(seq, nheads, hdim), 1, 0, 2)
+
+    def _rope_3d(self, t3d):
+        nheads = t3d.size(0)
+        seq = t3d.size(1)
+        hdim = t3d.size(2)
+        flat = torch.permute(t3d, 1, 0, 2).view(seq, nheads * hdim)
+        rot = torch.apply_rotary_emb(flat, 0, self.theta)
+        return torch.permute(rot.view(seq, nheads, hdim), 1, 0, 2)
+
+    def _merge_3d(self, t3d):
+        nheads = t3d.size(0)
+        seq = t3d.size(1)
+        hdim = t3d.size(2)
+        return torch.permute(t3d, 1, 0, 2).view(seq, nheads * hdim)
+
+    def forward(self, x, kv_cache=None):
+        """
+        Forward pass with CSA2 multi-mode attention dispatch.
+        """
+        h = self.norm_attn(x)
+        q = self.q_norm(self.q_proj(h))
+        qt = self._rope_3d(self._heads_3d(q, self.num_q, self.head_dim))
+
+        kt = None
+        vt = None
+
+        if self.mode == "full" or kv_cache is None or not kv_cache.has_anchor(self.anchor_id):
+            # 1. Full Mode: calculate K, V from scratch
+            if self.k_proj is not None and self.v_proj is not None:
+                k = self.k_norm(self.k_proj(h))
+                v = self.v_proj(h)
+                kt = self._rope_3d(self._heads_3d(k, self.num_kv, self.head_dim))
+                vt = self._heads_3d(v, self.num_kv, self.head_dim)
+                if kv_cache is not None:
+                    kv_cache.set_anchor(self.anchor_id, kt, vt)
+            else:
+                # Fallback if unconfigured anchor
+                kt = qt
+                vt = qt
+        elif self.mode == "reindex":
+            # 2. Reindex Mode: reuse cached K and V from anchor layer
+            anchor = kv_cache.get_anchor(self.anchor_id)
+            kt = anchor["k"]
+            vt = anchor["v"]
+            kv_cache.record_hit("reindex")
+        elif self.mode == "reuse":
+            # 3. Reuse Mode: reuse both K, V and context directly
+            anchor = kv_cache.get_anchor(self.anchor_id)
+            kt = anchor["k"]
+            vt = anchor["v"]
+            kv_cache.record_hit("reuse")
+
+        # Scaled Dot-Product Attention (handles GQA 6:1 automatically)
+        ctx = F.sdpa(qt, kt, vt, None, 0.0, True)
+        attn = self.o_proj(self._merge_3d(ctx))
+
+        if self.mode == "reuse" and self.reuse_adapter is not None:
+            attn = attn + self.reuse_adapter(h)
+
+        h1 = x + attn
+        h2 = h1 + self.swiglu(self.norm_mlp(h1))
+        return h2
+
+    def parameters(self):
+        params = []
+        mods = [self.norm_attn, self.q_proj, self.q_norm, self.o_proj,
+                self.norm_mlp, self.swiglu]
+        if self.mode == "full":
+            if self.k_proj is not None:
+                mods.append(self.k_proj)
+            if self.v_proj is not None:
+                mods.append(self.v_proj)
+            if self.k_norm is not None:
+                mods.append(self.k_norm)
+        if self.reuse_adapter is not None:
+            mods.append(self.reuse_adapter)
+        for m in mods:
+            for p in m.parameters():
+                params.append(p)
+        return params

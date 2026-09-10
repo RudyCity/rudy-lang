@@ -7,6 +7,8 @@
 # =============================================================================
 import torch
 import qwen_head
+import csa2_attention
+import engram_memory
 
 nn = torch.nn
 optim = torch.optim
@@ -67,41 +69,63 @@ def _mixer_for_layer(i, every):
 
 
 class V2Block:
-    def __init__(self, cfg, mixer):
+    def __init__(self, cfg, mixer, layer_idx=0):
+        self.cfg = cfg
+        self.layer_idx = layer_idx
         dim = cfg["dim"]
         eps = cfg.get("norm_eps", 0.000001)
         theta = cfg.get("rope_theta", cfg.get("rope_base", 10000000.0))
         self.mixer = mixer
         self.norm1 = nn.RMSNorm(dim, eps)
+        self.use_csa2 = cfg.get("use_csa2", False)
         if mixer == "kda":
             self.token_mixer = nn.KDA(dim, cfg["num_heads_q"])
             self.qwen_attn = None
             self.norm2 = nn.RMSNorm(dim, eps)
-            self.channel_mixer = nn.MoE(dim, dim, cfg["num_experts"],
-                                        cfg["top_k"])
+            num_exp = cfg.get("num_experts", 8)
+            tk = cfg.get("top_k", 2)
+            self.channel_mixer = nn.MoE(dim, dim, num_exp, tk)
         else:
-            # Full layer: QwenHead owns attn norms + QK-norm + SwiGLU MLP.
-            # MoE is bypassed here (Qwen dense FFN replaced by SwiGLU).
+            # Full layer: either CSA2Attention or standard QwenHead
             nq = cfg["num_heads_q"]
             nkv = cfg["num_heads_kv"]
             hdim = cfg.get("head_dim", cfg.get("head_dim_full", dim // nq))
             fmult = cfg.get("ffn_mult", 3.4)
             mseq = cfg.get("max_seq_len", 2048)
             self.token_mixer = None
-            self.qwen_attn = qwen_head.QwenHead(dim, nq, nkv, hdim, eps,
-                                                theta, mseq, fmult)
+            if self.use_csa2:
+                anchor_id = 0
+                csa2_mode = cfg.get("csa2_mode", "full")
+                self.qwen_attn = csa2_attention.CSA2Attention(
+                    dim, nq, nkv, hdim, mode=csa2_mode, anchor_id=anchor_id,
+                    eps=eps, theta=theta, ffn_mult=fmult
+                )
+            else:
+                self.qwen_attn = qwen_head.QwenHead(dim, nq, nkv, hdim, eps,
+                                                    theta, mseq, fmult)
             self.norm2 = None
             self.channel_mixer = None
         self.ttt = nn.TTTLinear(dim, cfg.get("ttt_lr", 0.02))
         self.rope_theta = theta
 
-    def forward(self, x, think_steps=1):
+    def set_mode(self, mode):
+        # Asymmetric MoE routing: top-1 on prefill ingestion, top-2 on decode reasoning
+        if self.mixer == "kda" and self.channel_mixer is not None:
+            if mode == "prefill":
+                self.channel_mixer["top_k"] = 1
+            else:
+                self.channel_mixer["top_k"] = self.cfg.get("top_k", 2)
+
+    def forward(self, x, think_steps=1, kv_cache=None):
         if self.mixer == "kda":
             h1 = x + self.token_mixer(self.norm1(x))
             h1 = torch.apply_rotary_emb(h1, 0, self.rope_theta)
             h2 = h1 + self.channel_mixer(self.norm2(h1))
         else:
-            h2 = self.qwen_attn.forward(x)
+            if self.use_csa2:
+                h2 = self.qwen_attn.forward(x, kv_cache)
+            else:
+                h2 = self.qwen_attn.forward(x)
         h = h2
         for _ in range(think_steps):
             h = self.ttt(h)
@@ -132,10 +156,15 @@ class TinyV2:
         eps = cfg.get("norm_eps", 0.000001)
         every = cfg.get("full_every", 4)
         n = cfg.get("num_blocks", 8)
+        self.use_engram = cfg.get("use_engram", False)
+        if self.use_engram:
+            self.engram = engram_memory.EngramMemory(dim)
+        else:
+            self.engram = None
         blocks = []
         i = 0
         while i < n:
-            blocks.append(V2Block(cfg, _mixer_for_layer(i, every)))
+            blocks.append(V2Block(cfg, _mixer_for_layer(i, every), layer_idx=i))
             i = i + 1
         self.tok_emb = nn.Embedding(vsz, dim)
         self.blocks = blocks
@@ -151,16 +180,25 @@ class TinyV2:
     def block_mixers(self):
         return self.layout()
 
-    def forward(self, x_ids, think_steps=1):
-        h = self.tok_emb(x_ids)
+    def set_mode(self, mode):
         for b in self.blocks:
-            h = b.forward(h, think_steps)
+            b.set_mode(mode)
+
+    def forward(self, x_ids, think_steps=1, kv_cache=None, tok=None):
+        h = self.tok_emb(x_ids)
+        if self.engram is not None:
+            h = self.engram.forward(h, x_ids, tok=tok)
+        for b in self.blocks:
+            h = b.forward(h, think_steps, kv_cache=kv_cache)
         return self.head(self.norm_final(h))
 
     def parameters(self):
         params = []
         for p in self.tok_emb.parameters():
             params.append(p)
+        if self.engram is not None:
+            for p in self.engram.parameters():
+                params.append(p)
         for b in self.blocks:
             for p in b.parameters():
                 params.append(p)

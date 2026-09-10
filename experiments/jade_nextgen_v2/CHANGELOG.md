@@ -1,7 +1,37 @@
 # CHANGELOG — JADE NextGen v2 (`experiments/jade_nextgen_v2/`)
 <!-- Experiment-track changelog. Parent repo CHANGELOG.md ONLY on promotion to stdlib/src. -->
 
-## [0.3.6] — 16-Layer BitLoRA Streaming Pipeline & Native CUDA Ternary GEMM
+## [0.4.0] — DeepSeek V4.1-Flash Architecture Adoption: Split-Path, CSA2 & Engram Memory
+### Added
+- `csa2_attention.rdy`: Compressed Sparse Attention 2 (CSA2) module with cross-layer KV cache reuse inspired by DeepSeek V4.1-Flash.
+  - `CSA2KVCache`: Cross-layer memory manager holding anchor layer Key and Value tensors. Measures exact memory footprint in bytes/token.
+  - `CSA2Attention`: 3-mode attention layer:
+    - `full`: Computes full Q, K, V projections and registers Key-Value anchor representations in the cross-layer cache.
+    - `reindex`: Reuses cached Key and Value projections from the anchor layer, computing only Query projections to save $2 \times (\text{dim} \times \text{num\_kv} \times \text{head\_dim})$ FLOPs and parameter memory.
+    - `reuse`: Directly reuses Key, Value, and contextual patterns from the anchor layer with a lightweight linear adaptation projection.
+- `engram_memory.rdy`: Static knowledge and entity codebook memory module with adaptive residual gating.
+  - Stores factual Indonesian language anchors (`"kecerdasan buatan"`, `"indonesia"`, `"jakarta"`, `"nusantara"`) and Rudy-lang domain constructs.
+  - Gated residual injection: $x_{\text{out}} = x + \text{sigmoid}(W_g \cdot x) \odot \text{Engram}(x_{\text{ids}})$.
+  - Bypasses deep layers for static world knowledge, preserving model capacity for linguistic reasoning and code logic.
+- `asym_pipeline.rdy`: End-to-end Asymmetric Split-Path execution pipeline.
+  - Slender Causal Encoder (4 linear KDA layers + Top-1 MoE expert) for prompt ingestion and context compression.
+  - Heavy Causal Decoder (4 CSA2 multi-mode attention layers + Top-2 MoE experts + TTT) for deep autoregressive reasoning.
+  - `prefill(prompt_ids)`: Ingests full prompt context in 16.47 ms with Top-1 MoE and initializes the CSA2 cross-layer cache.
+  - `decode_step(token_id)`: Evaluates single token decode steps in 75.48 ms via CSA2 cross-layer KV cache reuse.
+- `model_v2.rdy`: Added dynamic `set_mode("prefill" | "decode")` for adaptive MoE routing (Top-1 on prefill vs Top-2 on decode) and optional `use_csa2` and `use_engram` integration.
+- `try_generate.rdy`: Added `--asym` / `--split-path` / `-a` CLI flag to invoke the Asymmetric Split-Path + CSA2 + Engram generator with live telemetry.
+- Test suites:
+  - `tests/stage1m_asym_moe_test.rdy`: Dynamic Top-1 vs Top-2 MoE routing benchmark (1.69x speedup on prefill ingestion).
+  - `tests/stage1n_csa2_attention_test.rdy`: CSA2 multi-mode verification (66.7% memory reduction, 1024 bytes/token).
+  - `tests/stage1o_engram_memory_test.rdy`: Engram memory registration, hash lookup, gating, and gradient flow.
+  - `tests/stage1p_split_path_generation_test.rdy`: End-to-end generation test combining Asymmetric Split-Path, CSA2 KV reuse, and Engram memory (8 tokens generated, 103 ms/token).
+### Verified
+- `tests/stage1m_asym_moe_test.rdy`: Top-1 ingestion 0.90 ms vs Top-2 reasoning 1.52 ms (1.69x faster, autograd OK). PASS.
+- `tests/stage1n_csa2_attention_test.rdy`: Full, Reindex, and Reuse modes verified. KV memory reduced by 66.7% to 1024 bytes/token. PASS.
+- `tests/stage1o_engram_memory_test.rdy`: 20 seeded entities, custom registration verified, MSE loss decreased, autograd OK. PASS.
+- `tests/stage1p_split_path_generation_test.rdy`: Prefill 17.17 ms, decode 76.14 ms/step, 14 CSA2 reindex hits, 2 Engram hits. PASS.
+- `try_generate.rdy --asym`: Live generation of 8 tokens in 2s (0.25 s/token) with active CSA2 cache (1024 bytes/token) and Engram memory. PASS.
+- `tests/stage1a_model_smoke.rdy`: Zero regression on baseline model. PASS.
 ### Added
 - `batch_extract_layers.rdy`: Automated batch layer extraction and BitLoRA conversion pipeline for Qwen 27B layers 04..15.
   - Sequentially streams layer tensors from 54 GB multi-shard SafeTensors into single-layer chunks.

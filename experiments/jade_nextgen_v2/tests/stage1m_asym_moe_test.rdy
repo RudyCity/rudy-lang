@@ -1,0 +1,61 @@
+# Stage 1m — Dynamic Asymmetric MoE Routing Test
+# Run log: logs/stage1m_asym_moe_test.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import torch
+import time
+
+print("=== STAGE 1m: DYNAMIC ASYMMETRIC MoE ROUTING TEST ===")
+dim = 384
+num_experts = 8
+
+# 1. Initialize MoE layer
+moe = torch.nn.MoE(dim, dim, num_experts, 2)
+print("MoE Initialized | Experts:", num_experts, "| Default top_k:", moe["top_k"])
+assert moe["top_k"] == 2, "Default top_k should be 2"
+
+# 2. Test Top-2 Decode Mode
+x_dec = torch.randn([1, dim])
+y_dec = moe(x_dec)
+print("Decode (Top-2) output shape:", y_dec.shape())
+assert y_dec.shape() == [1, dim]
+
+# 3. Dynamically switch to Top-1 Prefill Mode (Asymmetric Fast Path)
+moe["top_k"] = 1
+assert moe["top_k"] == 1, "top_k should now be 1"
+
+x_pref = torch.randn([16, dim])
+y_pref = moe(x_pref)
+print("Prefill (Top-1) output shape:", y_pref.shape())
+assert y_pref.shape() == [16, dim]
+
+# 4. Latency comparison: Top-1 vs Top-2 across 100 forward passes
+rounds = 100
+t0 = clock()
+for _ in range(rounds):
+    moe["top_k"] = 1
+    _ = moe(x_pref)
+t_top1 = clock() - t0
+
+t0 = clock()
+for _ in range(rounds):
+    moe["top_k"] = 2
+    _ = moe(x_pref)
+t_top2 = clock() - t0
+
+print("Top-1 (Prefill Ingestion) Time :", round(t_top1 * 1000.0, 2), "ms")
+print("Top-2 (Generation Reasoning) Time:", round(t_top2 * 1000.0, 2), "ms")
+print("Asymmetric Ingestion Speedup   :", round(t_top2 / max(t_top1, 0.0001), 2), "x faster")
+assert t_top1 <= t_top2 * 1.25, "Top-1 should be faster or comparable to Top-2"
+
+# 5. Gradient & Autograd verification
+loss_fn = torch.nn.MSELoss()
+target = torch.randn([16, dim])
+loss = loss_fn(y_pref, target)
+opt = torch.optim.Adam(moe["parameters"], 0.001)
+opt.zero_grad()
+loss.backward()
+opt.step()
+print("Autograd & optimizer step across experts: OK")
+
+print("=== STAGE 1m ALL TESTS PASSED ===")

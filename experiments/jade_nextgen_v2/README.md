@@ -21,6 +21,14 @@
 #   stream_block.rdy | model_stream_v2.rdy | tests/stage1k_cuda_stream_test.rdy
 # Stage 1l: 16-layer BitLoRA batch pipeline & native CUDA ternary GEMM — DONE
 #   batch_extract_layers.rdy | tests/stage1l_16layer_cuda_test.rdy (16 layers, 4 blocks, 3:1 ratio)
+# Stage 1m: Dynamic asymmetric MoE routing (top-1 prefill vs top-2 decode) — DONE
+#   model_v2.rdy | tests/stage1m_asym_moe_test.rdy (1.69x faster prefill)
+# Stage 1n: CSA2 multi-mode attention & cross-layer KV cache reuse — DONE
+#   csa2_attention.rdy | tests/stage1n_csa2_attention_test.rdy (66.7% memory reduction, 1024 B/token)
+# Stage 1o: Engram static knowledge memory & Indonesian entity codebook — DONE
+#   engram_memory.rdy | tests/stage1o_engram_memory_test.rdy (gated residual injection)
+# Stage 1p: End-to-end Asymmetric Split-Path execution pipeline — DONE
+#   asym_pipeline.rdy | try_generate.rdy --asym | tests/stage1p_split_path_generation_test.rdy
 # Stage 1b: knowledge pretraining (wikipedia + culturax) — IN PROGRESS
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO

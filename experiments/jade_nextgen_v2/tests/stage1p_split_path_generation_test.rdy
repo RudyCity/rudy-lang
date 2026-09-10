@@ -1,0 +1,82 @@
+# Stage 1p — Asymmetric Split-Path & CSA2 End-to-End Generation Test
+# Run log: logs/stage1p_split_path_generation_test.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import asym_pipeline
+import qwen_tokenizer as qtok
+import torch
+
+print("=== STAGE 1p: ASYMMETRIC SPLIT-PATH GENERATION TEST ===")
+
+# 1. Initialize Tokenizer & Model
+tok = qtok.QwenTokenizer()
+print("Tokenizer initialized (live:", tok.is_live(), "| vocab:", tok.vocab_size(), ")")
+
+cfg = {
+    "dim": 384,
+    "num_heads_q": 6,
+    "num_heads_kv": 1,
+    "head_dim": 64,
+    "head_dim_full": 64,
+    "head_dim_linear": 64,
+    "num_experts": 8,
+    "top_k": 2,
+    "vocab_size": 248320,
+    "ffn_mult": 3.4,
+}
+
+pipe = asym_pipeline.AsymmetricSplitPipeline(cfg)
+print("Encoder Blocks (Slender Input Path):", pipe.num_encoder_blocks())
+print("Decoder Blocks (Heavy Output Path) :", pipe.num_decoder_blocks())
+assert pipe.num_encoder_blocks() == 4, "Expected 4 encoder blocks"
+assert pipe.num_decoder_blocks() == 4, "Expected 4 decoder blocks"
+
+# 2. Prompt Encoding (contains Indonesian factual entity for Engram trigger)
+prompt = "Tanya: Apa itu kecerdasan buatan di Indonesia?\nJawab:"
+prompt_ids = tok.encode(prompt)
+print("Prompt:", repr(prompt))
+print("Prompt Tokens:", len(prompt_ids), "->", prompt_ids)
+
+# 3. Test Prefill Pass
+t0 = clock()
+h_pref = pipe.prefill(prompt_ids, tok=tok)
+t_pref = clock() - t0
+print("Prefill Latency:", round(t_pref * 1000.0, 2), "ms")
+print("Prefill Context Shape:", h_pref.shape())
+assert h_pref.shape() == [len(prompt_ids), cfg["dim"]], "Context shape mismatch"
+assert pipe.kv_cache.has_anchor(0), "KV Cache must contain anchor after prefill"
+print("CSA2 KV Cache Memory Footprint:", pipe.telemetry["cache_bytes_per_token"], "bytes/token")
+
+# 4. Test Single-Step Decode
+t0 = clock()
+logits_dec = pipe.decode_step(prompt_ids[-1])
+t_dec_step = clock() - t0
+print("Single-Step Decode Latency:", round(t_dec_step * 1000.0, 2), "ms")
+print("Decode Logits Shape:", logits_dec.shape())
+assert logits_dec.shape() == [1, cfg["vocab_size"]], "Logits shape mismatch"
+
+# 5. Full End-to-End Generation
+generated_tokens = []
+def on_token(step, tid, s):
+    generated_tokens.append(tid)
+    print(" [Step " + str(step + 1) + "] Token ID:", tid, "->", repr(s))
+
+t0 = clock()
+gen_ids = pipe.generate(prompt_ids, max_new_tokens=8, tok=tok, callback=on_token)
+t_gen_total = clock() - t0
+
+gen_text = tok.decode(gen_ids)
+print("--- Generation Summary ---")
+print("Generated Tokens Count:", len(gen_ids))
+print("Generated Token IDs   :", gen_ids)
+print("Decoded Output Text   :", repr(gen_text))
+print("Total Generation Time :", round(t_gen_total * 1000.0, 2), "ms")
+print("Average Time Per Token:", round((t_gen_total * 1000.0) / len(gen_ids), 2), "ms/token")
+print("CSA2 Cache Reindex Hits:", pipe.kv_cache.stats["reindex_hits"])
+print("Engram Memory Lookups  :", pipe.engram.stats["lookups"], "| Hits:", pipe.engram.stats["hits"])
+
+assert len(gen_ids) == 8, "Expected 8 tokens generated"
+assert len(generated_tokens) == 8, "Expected 8 callbacks"
+assert pipe.kv_cache.stats["reindex_hits"] > 0, "Expected CSA2 reindex hits during decode"
+
+print("=== STAGE 1p ALL TESTS PASSED ===")

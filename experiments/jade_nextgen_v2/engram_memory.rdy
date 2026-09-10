@@ -1,0 +1,118 @@
+# =============================================================================
+# JADE NextGen v2 — Engram Static Knowledge Memory
+# Inspired by DeepSeek V4.1-Flash conditional static entity & knowledge memory.
+# Provides direct dictionary & n-gram keyed memory injection into the residual
+# stream, preventing small networks from burning parameter capacity on static
+# factual recall across layers.
+# =============================================================================
+import torch
+
+nn = torch.nn
+
+
+class EngramMemory:
+    """
+    Conditional static memory module for entities and factual anchors.
+    Maintains a hashable codebook of entity representations and injects them
+    into the residual stream via learnable adaptive gating.
+    """
+    def __init__(self, dim, num_slots=512, seed_domain="general"):
+        self.dim = dim
+        self.num_slots = num_slots
+        self.codebook = {}
+        self.slot_embeddings = nn.Embedding(num_slots, dim)
+        self.gate_proj = nn.Linear(dim, dim)
+        self.stats = {
+            "registered_entities": 0,
+            "lookups": 0,
+            "hits": 0,
+        }
+
+        # Populate standard Indonesian and Rudy domain knowledge anchors
+        self._seed_default_entities()
+
+    def _hash_key(self, text):
+        h = 0
+        s = str(text).lower().strip()
+        for ch in s:
+            h = (h * 31 + ord(ch)) % self.num_slots
+        return h
+
+    def _seed_default_entities(self):
+        """
+        Seeds common factual entities from Indonesian corpus & Rudy ecosystem.
+        """
+        seeds = [
+            "kecerdasan buatan", "indonesia", "jakarta", "deepseek",
+            "qwen", "transformer", "csa2", "engram", "bitnet", "rudylang",
+            "torch", "cuda", "attention", "kv cache", "presiden", "merdeka",
+            "surabaya", "bandung", "nusantara", "komputer"
+        ]
+        for name in seeds:
+            slot = self._hash_key(name)
+            self.codebook[name] = slot
+            self.stats["registered_entities"] = self.stats["registered_entities"] + 1
+
+    def register_entity(self, name, slot_idx=None):
+        """
+        Registers a new named entity or terminology into the Engram codebook.
+        """
+        if slot_idx is None:
+            slot_idx = self._hash_key(name)
+        self.codebook[str(name).lower().strip()] = slot_idx % self.num_slots
+        self.stats["registered_entities"] = len(self.codebook)
+
+    def lookup_text(self, text):
+        """
+        Looks up an entity string. Returns slot index if found, else None.
+        """
+        self.stats["lookups"] = self.stats["lookups"] + 1
+        slot = self.codebook.get(str(text).lower().strip(), None)
+        if slot is not None:
+            self.stats["hits"] = self.stats["hits"] + 1
+        return slot
+
+    def forward(self, x, token_ids=None, tok=None):
+        """
+        Forward pass with adaptive gated residual injection:
+          x_out = x + sigmoid(W_g * x) * engram_emb
+        If no entity is triggered, returns x directly without distortion.
+        """
+        seq_len = x.size(0)
+        self.stats["lookups"] = self.stats["lookups"] + 1
+
+        hit_slot = None
+        if tok is not None and token_ids is not None:
+            try:
+                decoded = tok.decode(token_ids).lower()
+                for entity, slot in self.codebook.items():
+                    if entity in decoded:
+                        hit_slot = slot
+                        break
+            except Exception as e:
+                hit_slot = None
+
+        if hit_slot is None:
+            # Fallback: check first token id as direct hash slot
+            if token_ids is not None and len(token_ids) > 0:
+                first_id = token_ids[0] if isinstance(token_ids, list) else int(token_ids[0].item())
+                hit_slot = first_id % self.num_slots
+
+        if hit_slot is not None:
+            self.stats["hits"] = self.stats["hits"] + 1
+            slot_t = torch.tensor([hit_slot])
+            # Broadcast slot embedding across sequence
+            emb_1d = self.slot_embeddings(slot_t)
+            # Gate determines how strongly memory should modulate the hidden state
+            gate = torch.sigmoid(self.gate_proj(x))
+            return x + gate * emb_1d
+
+        return x
+
+    def parameters(self):
+        params = []
+        for p in self.slot_embeddings.parameters():
+            params.append(p)
+        for p in self.gate_proj.parameters():
+            params.append(p)
+        return params

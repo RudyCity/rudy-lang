@@ -1,0 +1,47 @@
+# Stage 1o — Engram Static Knowledge Memory Test
+# Run log: logs/stage1o_engram_memory_test.log
+import sys
+sys.path.append("experiments/jade_nextgen_v2")
+import engram_memory
+import torch
+
+print("=== STAGE 1o: ENGRAM KNOWLEDGE MEMORY TEST ===")
+dim = 384
+seq_len = 4
+
+# 1. Initialize Engram Memory Module
+engram = engram_memory.EngramMemory(dim, num_slots=256)
+print("Seeded Entities Count:", engram.stats["registered_entities"])
+assert engram.stats["registered_entities"] >= 20, "Should have seeded default entities"
+
+# 2. Lookup existing entity
+slot_id = engram.lookup_text("kecerdasan buatan")
+print("Entity 'kecerdasan buatan' slot:", slot_id)
+assert slot_id is not None, "Expected hit for seeded entity"
+
+# 3. Register a new entity
+engram.register_entity("Nusantara AI", slot_idx=42)
+assert engram.lookup_text("Nusantara AI") == 42, "Expected registered entity slot to be 42"
+print("Custom entity registration verified.")
+
+# 4. Gated Residual Injection Forward Pass
+x = torch.randn([seq_len, dim])
+token_ids = [42, 105, 88]
+
+y = engram.forward(x, token_ids)
+print("Input shape:", x.shape(), "-> Engram output shape:", y.shape())
+assert y.shape() == [seq_len, dim], "Shape must be preserved"
+assert engram.stats["hits"] > 0, "Engram should record hits"
+
+# 5. Gradient & Optimization Step
+target = torch.randn([seq_len, dim])
+crit = torch.nn.MSELoss()
+loss = crit(y, target)
+opt = torch.optim.Adam(engram.parameters(), 0.001)
+opt.zero_grad()
+loss.backward()
+opt.step()
+print("Engram gating & embedding gradient step: OK")
+print("Total parameters in Engram module:", len(engram.parameters()))
+
+print("=== STAGE 1o ALL TESTS PASSED ===")
