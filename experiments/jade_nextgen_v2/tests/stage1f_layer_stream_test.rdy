@@ -59,7 +59,11 @@ l_qwen = stream_block.StreamLayer(
     num_heads_q=24, num_heads_kv=4, head_dim=256, ffn_mult=3.4
 )
 print("Built descriptor in", round(time.time() - t0, 4), "s")
+cf = l_qwen.chunk_file()
+print("Detected real chunk file for Layer 3:", cf)
+assert cf is not None, "Real chunk file for Layer 3 should exist"
 l_qwen.load()
+assert l_qwen.has_real_weights, "Should have detected real chunk weights"
 print("Loaded full 5120 layer into RAM in", round(time.time() - t0, 2), "s")
 x_qwen = torch.randn([1, 5120])
 h_qwen = l_qwen.forward(x_qwen)

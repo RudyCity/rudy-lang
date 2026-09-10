@@ -144,6 +144,87 @@ def export_layer_spec(manifest, layer_idx, out_dir="experiments/jade_nextgen_v2/
     return fname
 
 
+def extract_layer_safetensors(layer_idx, out_dir="experiments/jade_nextgen_v2/chunks", model_dir=None):
+    if model_dir is None:
+        model_dir = DEFAULT_MODEL_DIR
+    if not os.path.exists(out_dir):
+        os.makedirs(out_dir)
+
+    out_file = out_dir + "/layer_" + str(layer_idx).zfill(2) + ".safetensors"
+    wmap = load_index(model_dir + "/model.safetensors.index.json")
+    prefix = ".layers." + str(layer_idx) + "."
+    layer_names = sorted([k for k in wmap.keys() if prefix in k])
+    if len(layer_names) == 0:
+        return None
+
+    shard_cache = {}
+    def _get_shard_meta(sname):
+        if sname in shard_cache:
+            return shard_cache[sname]
+        sf = open(model_dir + "/" + sname, "rb")
+        h_bytes = sf.read(8)
+        h_len = 0
+        for i in range(len(h_bytes)):
+            h_len += ord(h_bytes[i]) * (256 ** i)
+        h_json = sf.read(h_len)
+        sf.close()
+        meta = json.loads(h_json)
+        shard_cache[sname] = {"base": 8 + h_len, "meta": meta}
+        return shard_cache[sname]
+
+    new_header = {}
+    offset = 0
+    tensor_plans = []
+
+    for full_name in layer_names:
+        shard_name = wmap[full_name]
+        sm = _get_shard_meta(shard_name)
+        tinfo = sm["meta"][full_name]
+        start, end = tinfo["data_offsets"]
+        tlen = end - start
+        short_name = full_name.split(prefix)[1]
+        new_header[short_name] = {
+            "dtype": tinfo["dtype"],
+            "shape": tinfo["shape"],
+            "data_offsets": [offset, offset + tlen]
+        }
+        tensor_plans.append({
+            "shard_name": shard_name,
+            "src_offset": sm["base"] + start,
+            "tlen": tlen
+        })
+        offset += tlen
+
+    header_str = json.dumps(new_header)
+    rem = len(header_str) % 8
+    if rem != 0:
+        header_str += " " * (8 - rem)
+    header_len = len(header_str)
+
+    f_out = open(out_file, "wb")
+    len_bytes = ""
+    temp = header_len
+    for _ in range(8):
+        len_bytes += chr(temp % 256)
+        temp = temp // 256
+    f_out.write(len_bytes)
+    f_out.write(header_str)
+
+    chunk_sz = 8 * 1024 * 1024
+    for p in tensor_plans:
+        f_src = open(model_dir + "/" + p["shard_name"], "rb")
+        f_src.seek(p["src_offset"], 0)
+        copied = 0
+        while copied < p["tlen"]:
+            to_read = min(chunk_sz, p["tlen"] - copied)
+            buf = f_src.read(to_read)
+            f_out.write(buf)
+            copied += len(buf)
+        f_src.close()
+    f_out.close()
+    return out_file
+
+
 if __name__ == "__main__":
     wmap = load_index()
     mf = build_manifest(wmap)
@@ -157,9 +238,18 @@ if __name__ == "__main__":
           "(Qwen exact 3:1 ratio)")
     print("Embed tensors:", summary["embed_tensors"], "| Head tensors:", summary["head_tensors"])
 
-    # Export sample specs for layer 0 (linear) and layer 3 (full)
     s0 = export_layer_spec(mf, 0)
     s3 = export_layer_spec(mf, 3)
     print("Exported Layer 0 spec ->", s0)
     print("Exported Layer 3 spec ->", s3)
+
+    if "--extract" in sys.argv:
+        idx = 3
+        for i, a in enumerate(sys.argv):
+            if a == "--extract" and i + 1 < len(sys.argv):
+                idx = int(sys.argv[i + 1])
+        print("Extracting layer", idx, "chunk...")
+        fchunk = extract_layer_safetensors(idx)
+        print("Layer", idx, "extracted ->", fchunk, "(" + str(round(os.path.getsize(fchunk)/(1024*1024), 2)) + " MB)")
+
     print("=== MANIFEST DONE ===")

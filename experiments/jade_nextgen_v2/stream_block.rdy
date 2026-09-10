@@ -28,6 +28,15 @@ class StreamLayer:
         self.chunk_path = chunk_path
         self._block = None
         self._is_loaded = False
+        self.has_real_weights = False
+
+    def chunk_file(self):
+        if self.chunk_path is not None and os.path.exists(self.chunk_path):
+            return self.chunk_path
+        cpath = "experiments/jade_nextgen_v2/chunks/layer_" + str(self.layer_idx).zfill(2) + ".safetensors"
+        if os.path.exists(cpath):
+            return cpath
+        return None
 
     def is_loaded(self):
         return self._is_loaded
@@ -35,6 +44,8 @@ class StreamLayer:
     def load(self):
         if self._is_loaded:
             return
+        cf = self.chunk_file()
+        self.has_real_weights = (cf is not None)
         if self.layer_type == "full_attention":
             # Instantiate full-attention block (QwenHead GQA + QK-Norm + SwiGLU)
             self._block = qwen_head.QwenHead(
