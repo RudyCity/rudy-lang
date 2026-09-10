@@ -25,6 +25,7 @@ Value nnLinearNative(int argCount, Value* args) {
 
     int64_t wShape[] = {inF, outF};
     ObjTensor* weights = tensorRandn(2, wShape);
+    push(OBJ_VAL(weights));
     weights->requiresGrad = true;
     double scale = sqrt(2.0 / (double)(inF > 0 ? inF : 1));
     for (int64_t i = 0; i < weights->totalElements; i++) {
@@ -35,6 +36,7 @@ Value nnLinearNative(int argCount, Value* args) {
     if (useBias) {
         int64_t bShape[] = {1, outF};
         bias = tensorZeros(2, bShape);
+        push(OBJ_VAL(bias));
         bias->requiresGrad = true;
     }
 
@@ -53,9 +55,13 @@ Value nnLinearNative(int argCount, Value* args) {
     listAppend(params, OBJ_VAL(weights));
     if (bias != NULL) listAppend(params, OBJ_VAL(bias));
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(params));
-    pop();
+    pop(); // params
 
-    return pop();
+    pop(); // d
+    if (useBias) pop(); // bias
+    pop(); // weights
+
+    return OBJ_VAL(d);
 }
 
 Value nnSequentialNative(int argCount, Value* args) {

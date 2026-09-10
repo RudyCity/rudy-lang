@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.187.1] - 2026-09-10
+
+### Fixed
+- **Garbage Collection Anchoring in Neural Modules (`src/ai/nn.c`, `src/ai/nn_extra.c`)**:
+  - Added strict GC stack rooting (`push(OBJ_VAL(...))`) across constructor routines in `nnLinearNative`, `nnEmbeddingNative`, `nnLayerNormNative`, and `nnRMSNormNative`.
+  - Fixed premature GC reclamation of newly allocated `weight` and `bias` tensors occurring when sub-allocations (`newDict()`, `copyCString()`) trigger GC during large-vocabulary or wide-dimensional module initialization.
+  - Eliminated runtime exceptions (`Linear layer missing weights`) and access violations during deep forward passes and sequential streaming pipelines.
+
 ## [7.187.0] - 2026-09-10
 
 ### Added

@@ -30,6 +30,7 @@ Value nnEmbeddingNative(int argCount, Value* args) {
 
     int64_t shape[] = {num_embeddings, embedding_dim};
     ObjTensor* weight = tensorRandn(2, shape);
+    push(OBJ_VAL(weight));
     double scale = 1.0 / sqrt((double)embedding_dim);
     for (int64_t i = 0; i < weight->totalElements; i++) weight->data[i] *= scale;
     weight->requiresGrad = true;
@@ -47,6 +48,7 @@ Value nnEmbeddingNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // weight
     return OBJ_VAL(d);
 }
 
@@ -60,8 +62,10 @@ Value nnLayerNormNative(int argCount, Value* args) {
 
     int64_t shape[] = {dim};
     ObjTensor* weight = tensorOnes(1, shape);
+    push(OBJ_VAL(weight));
     weight->requiresGrad = true;
     ObjTensor* bias = tensorZeros(1, shape);
+    push(OBJ_VAL(bias));
     bias->requiresGrad = true;
 
     ObjDict* d = newDict();
@@ -79,6 +83,8 @@ Value nnLayerNormNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // bias
+    pop(); // weight
     return OBJ_VAL(d);
 }
 
@@ -92,6 +98,7 @@ Value nnRMSNormNative(int argCount, Value* args) {
 
     int64_t shape[] = {dim};
     ObjTensor* weight = tensorOnes(1, shape);
+    push(OBJ_VAL(weight));
     weight->requiresGrad = true;
 
     ObjDict* d = newDict();
@@ -107,6 +114,7 @@ Value nnRMSNormNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
     pop(); // p
     pop(); // d
+    pop(); // weight
     return OBJ_VAL(d);
 }
 
