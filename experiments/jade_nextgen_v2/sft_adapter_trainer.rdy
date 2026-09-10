@@ -204,8 +204,13 @@ class SFTAdapterCalibrator:
         return True
 
 
-def run_sft_calibration(dataset_path="data/data/jade_teacher_dataset.jsonl",
-                        limit=30, epochs=3, lr=0.5, out_ckpt="experiments/jade_nextgen_v2/checkpoints/jade_adapter_sft.json"):
+def run_sft_calibration(dataset_path="experiments/jade_nextgen_v2/data/jade_gold_sft.jsonl",
+                        limit=50, epochs=3, lr=0.5, out_ckpt="experiments/jade_nextgen_v2/checkpoints/jade_adapter_sft.json"):
+    if not os.path.exists(dataset_path):
+        fallback = "data/data/jade_teacher_dataset.jsonl"
+        if os.path.exists(fallback):
+            print("[*] Note: Default gold dataset not found, falling back to:", fallback)
+            dataset_path = fallback
     calibrator = SFTAdapterCalibrator(dim=5120, rank=16, alpha=16.0, lr=lr)
     ds = calibrator.load_dataset(dataset_path, limit=limit)
     if len(ds) == 0:
@@ -218,11 +223,14 @@ def run_sft_calibration(dataset_path="data/data/jade_teacher_dataset.jsonl",
 
 
 if __name__ == "__main__":
-    limit = 30
+    limit = 50
     epochs = 3
+    dataset = "experiments/jade_nextgen_v2/data/jade_gold_sft.jsonl"
     for arg in sys.argv[1:]:
         if arg.startswith("--limit="):
             limit = int(arg.split("=")[1])
         elif arg.startswith("--epochs="):
             epochs = int(arg.split("=")[1])
-    run_sft_calibration(limit=limit, epochs=epochs)
+        elif arg.startswith("--dataset="):
+            dataset = arg.split("=")[1]
+    run_sft_calibration(dataset_path=dataset, limit=limit, epochs=epochs)

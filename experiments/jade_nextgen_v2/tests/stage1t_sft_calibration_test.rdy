@@ -33,8 +33,9 @@ print("GPU Memory Baseline      :", minfo_start["free_mb"], "MB free /", minfo_s
 
 # 2. Dataset Verification
 print("\n--- 2. Dataset Discovery & Integrity ---")
-dataset_path = "data/data/jade_teacher_dataset.jsonl"
-assert os.path.exists(dataset_path), "Teacher dataset not found: " + dataset_path
+gold_path = "experiments/jade_nextgen_v2/data/jade_gold_sft.jsonl"
+dataset_path = gold_path if os.path.exists(gold_path) else "data/data/jade_teacher_dataset.jsonl"
+assert os.path.exists(dataset_path), "Dataset not found: " + dataset_path
 ds_size = os.path.getsize(dataset_path)
 print("Dataset File             :", dataset_path, "(" + str(round(ds_size / 1024, 2)) + " KB)")
 

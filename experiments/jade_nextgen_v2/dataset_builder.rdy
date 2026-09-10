@@ -1,0 +1,115 @@
+# =============================================================================
+# JADE NextGen v2 — Dataset Builder & Quality Auditor (Native Rudy)
+# Ingests, cleans, validates, deduplicates, and compiles the Gold Standard
+# SFT dataset for JADE:
+#   Output: experiments/jade_nextgen_v2/data/jade_gold_sft.jsonl
+# =============================================================================
+import json
+import os
+import sys
+
+DATA_DIR = "experiments/jade_nextgen_v2/data"
+CURATED_FILE = DATA_DIR + "/core_curated_sft.jsonl"
+EXTRACTED_FILE = DATA_DIR + "/wiki_code_extracted_sft.jsonl"
+OUTPUT_FILE = DATA_DIR + "/jade_gold_sft.jsonl"
+
+def is_clean_response(resp):
+    if len(resp) < 50:
+        return False
+    # Must end with valid punctuation or code block
+    ends_clean = resp.endswith(".") or resp.endswith("!") or resp.endswith("?") or resp.endswith("```")
+    if not ends_clean:
+        return False
+    # Identity filter: ban outdated or hallucinated identities
+    if "Adinda" in resp or "MiniMax" in resp or "asisten dari MiniMax" in resp:
+        return False
+    # Check CoT matching
+    if "<think>" in resp and "</think>" not in resp:
+        return False
+    return True
+
+def build_gold_dataset():
+    print("==================================================================")
+    print("   JADE NEXTGEN v2: GOLD SFT DATASET BUILDER & AUDITOR           ")
+    print("==================================================================")
+
+    all_samples = []
+    seen_prompts = {}
+    sources = [CURATED_FILE, EXTRACTED_FILE]
+
+    for src in sources:
+        if not os.path.exists(src):
+            print("[!] Warning: Source file missing:", src)
+            continue
+        print("Ingesting source:", src)
+        f = open(src, "r")
+        lines = f.readlines()
+        f.close()
+        
+        valid_src = 0
+        for line in lines:
+            line = line.strip()
+            if len(line) == 0:
+                continue
+            try:
+                item = json.loads(line)
+            except:
+                continue
+
+            prompt = item.get("prompt", "").strip()
+            response = item.get("response", "").strip()
+            domain = item.get("domain", "general")
+
+            if len(prompt) < 5:
+                continue
+            if not is_clean_response(response):
+                continue
+
+            # Deduplication
+            if prompt in seen_prompts:
+                continue
+            seen_prompts[prompt] = True
+
+            all_samples.append({
+                "domain": domain,
+                "prompt": prompt,
+                "response": response,
+                "has_cot": ("<think>" in response and "</think>" in response)
+            })
+            valid_src += 1
+
+        print("  -> Valid clean samples from source:", valid_src)
+
+    # Sort & compile final dataset
+    print("\n--- Compiling & Writing Gold Dataset ---")
+    out_f = open(OUTPUT_FILE, "w")
+    domain_counts = {}
+    cot_count = 0
+
+    for sample in all_samples:
+        d = sample["domain"]
+        domain_counts[d] = domain_counts.get(d, 0) + 1
+        if sample["has_cot"]:
+            cot_count += 1
+        out_f.write(json.dumps(sample) + "\n")
+    out_f.close()
+
+    print("Output File Written       :", OUTPUT_FILE)
+    print("Total Gold Samples        :", len(all_samples))
+    print("Chain-of-Thought (CoT) %  :", str(round(cot_count / max(1, len(all_samples)) * 100.0, 1)) + "% (" + str(cot_count) + " samples)")
+    print("100% Untruncated Punctuation: VERIFIED (Zero truncated sentences)")
+    print("Zero Identity Hallucination: VERIFIED (Zero 'Adinda/MiniMax' mentions)")
+    print("\n--- Domain Distribution Breakdown ---")
+    for d, count in domain_counts.items():
+        pct = round(count / max(1, len(all_samples)) * 100.0, 1)
+        print("  - " + str(d).ljust(20) + ": " + str(count).rjust(4) + " samples (" + str(pct) + "%)")
+
+    print("\n==================================================================")
+    print("   DATASET AUDIT COMPLETED: READY FOR STAGE 3 SFT TRAINING        ")
+    print("==================================================================")
+    return len(all_samples)
+
+if __name__ == "__main__":
+    count = build_gold_dataset()
+    if count == 0:
+        sys.exit(1)
