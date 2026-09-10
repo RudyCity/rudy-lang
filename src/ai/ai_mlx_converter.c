@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_mlx_converter.h"
+#include "rudy/ai/ai_mlx_dequant.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"
@@ -19,6 +20,9 @@
 #define FSEEK64 fseeko
 #define FTELL64 ftello
 #endif
+
+#define MLX_MAX_SHARDS 64
+#define MLX_MAX_TENSORS 4096
 
 typedef struct {
     char typeName[64];
@@ -42,6 +46,7 @@ typedef struct {
     uint64_t totalElements;
     uint64_t dataOffsetStart;
     uint64_t dataOffsetEnd;
+    int shardIdx;
     int companionScalesIdx;
     int companionBiasesIdx;
     bool isCompanion;
@@ -49,6 +54,13 @@ typedef struct {
     uint32_t rmdlCols;
     uint32_t rmdlRows;
 } MlxTensorEntry;
+
+typedef struct {
+    char paths[MLX_MAX_SHARDS][512];
+    FILE* files[MLX_MAX_SHARDS];
+    int64_t baseOffsets[MLX_MAX_SHARDS];
+    int count;
+} MlxShardSet;
 
 static uint32_t adler32Checksum(const void* data, size_t len) {
     const uint8_t* bytes = (const uint8_t*)data;
@@ -60,18 +72,6 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
     return (b << 16) | a;
 }
 
-static inline float decodeHalfOrFloat(const void* ptr, const char* dtype, size_t idx) {
-    if (strcmp(dtype, "F16") == 0) {
-        return rmdlFp16ToFloat(((const uint16_t*)ptr)[idx]);
-    } else if (strcmp(dtype, "BF16") == 0) {
-        return rmdlBf16ToFloat(((const uint16_t*)ptr)[idx]);
-    } else if (strcmp(dtype, "F32") == 0) {
-        return ((const float*)ptr)[idx];
-    }
-    return 0.0f;
-}
-
-// Simple fast JSON scanner for SafeTensors header and config.json
 static const char* skipWs(const char* s, const char* end) {
     while (s < end && ((unsigned char)*s <= ' ' || *s == ',')) s++;
     return s;
@@ -161,11 +161,11 @@ static void parseConfigJson(const char* json, size_t len, char* arch, uint32_t* 
     }
 }
 
-static int parseSafeTensorsHeader(const char* json, size_t len, MlxTensorEntry* tensors, int maxTensors) {
-    if (!json || len == 0 || !tensors) return 0;
+static int parseSafeTensorsHeader(const char* json, size_t len, int shardIdx, MlxTensorEntry* tensors, int currentCount, int maxTensors) {
+    if (!json || len == 0 || !tensors) return currentCount;
     const char* p = json;
     const char* end = json + len;
-    int count = 0;
+    int count = currentCount;
 
     p = skipWs(p, end);
     if (p < end && *p == '{') p++;
@@ -198,11 +198,12 @@ static int parseSafeTensorsHeader(const char* json, size_t len, MlxTensorEntry* 
         }
 
         if (p >= end || *p != '{') break;
-        p++; // enter tensor object
+        p++;
 
         MlxTensorEntry* t = &tensors[count];
         memset(t, 0, sizeof(MlxTensorEntry));
         strncpy(t->name, tensorName, sizeof(t->name) - 1);
+        t->shardIdx = shardIdx;
         t->companionScalesIdx = -1;
         t->companionBiasesIdx = -1;
 
@@ -250,15 +251,17 @@ static int parseSafeTensorsHeader(const char* json, size_t len, MlxTensorEntry* 
     return count;
 }
 
-static bool resolveInputPaths(const char* inPath, char* outSafePath, size_t outSafeLen,
-                             char* outConfigPath, size_t outConfigLen) {
-    outSafePath[0] = '\0';
+static bool resolveShardsAndConfig(const char* inPath, MlxShardSet* shards, char* outConfigPath, size_t outConfigLen) {
+    shards->count = 0;
     outConfigPath[0] = '\0';
 
+    // 1. Check if inPath is directly a .safetensors file
     FILE* fDirect = fopen(inPath, "rb");
     if (fDirect) {
         fclose(fDirect);
-        strncpy(outSafePath, inPath, outSafeLen - 1);
+        strncpy(shards->paths[0], inPath, sizeof(shards->paths[0]) - 1);
+        shards->count = 1;
+
         char dirBuf[512];
         strncpy(dirBuf, inPath, sizeof(dirBuf) - 1);
         char* lastSlash = strrchr(dirBuf, '/');
@@ -272,10 +275,62 @@ static bool resolveInputPaths(const char* inPath, char* outSafePath, size_t outS
         return true;
     }
 
-    snprintf(outSafePath, outSafeLen, "%s/model.safetensors", inPath);
-    FILE* fCheck = fopen(outSafePath, "rb");
+    // 2. Check if inPath has model.safetensors.index.json (Sharded SafeTensors)
+    char indexPath[512];
+    snprintf(indexPath, sizeof(indexPath), "%s/model.safetensors.index.json", inPath);
+    FILE* fIndex = fopen(indexPath, "rb");
+    if (fIndex) {
+        snprintf(outConfigPath, outConfigLen, "%s/config.json", inPath);
+        FSEEK64(fIndex, 0, SEEK_END);
+        long idxLen = (long)FTELL64(fIndex);
+        FSEEK64(fIndex, 0, SEEK_SET);
+
+        if (idxLen > 0 && idxLen < 10 * 1024 * 1024) {
+            char* idxBuf = (char*)malloc((size_t)idxLen + 1);
+            if (idxBuf && fread(idxBuf, 1, (size_t)idxLen, fIndex) == (size_t)idxLen) {
+                idxBuf[idxLen] = '\0';
+                const char* cur = idxBuf;
+                const char* end = idxBuf + idxLen;
+
+                while (cur < end && shards->count < MLX_MAX_SHARDS) {
+                    const char* stMatch = strstr(cur, ".safetensors");
+                    if (!stMatch) break;
+                    const char* quoteStart = stMatch;
+                    while (quoteStart > cur && *(quoteStart - 1) != '"') quoteStart--;
+                    size_t fnLen = (size_t)(stMatch + 12 - quoteStart);
+                    if (fnLen > 0 && fnLen < 256) {
+                        char shardFn[256];
+                        strncpy(shardFn, quoteStart, fnLen);
+                        shardFn[fnLen] = '\0';
+
+                        char fullShardPath[512];
+                        snprintf(fullShardPath, sizeof(fullShardPath), "%s/%s", inPath, shardFn);
+
+                        bool already = false;
+                        for (int s = 0; s < shards->count; s++) {
+                            if (strcmp(shards->paths[s], fullShardPath) == 0) { already = true; break; }
+                        }
+                        if (!already) {
+                            strncpy(shards->paths[shards->count++], fullShardPath, sizeof(shards->paths[0]) - 1);
+                        }
+                    }
+                    cur = stMatch + 12;
+                }
+            }
+            if (idxBuf) free(idxBuf);
+        }
+        fclose(fIndex);
+        if (shards->count > 0) return true;
+    }
+
+    // 3. Check single model.safetensors in directory
+    char safePath[512];
+    snprintf(safePath, sizeof(safePath), "%s/model.safetensors", inPath);
+    FILE* fCheck = fopen(safePath, "rb");
     if (fCheck) {
         fclose(fCheck);
+        strncpy(shards->paths[0], safePath, sizeof(shards->paths[0]) - 1);
+        shards->count = 1;
         snprintf(outConfigPath, outConfigLen, "%s/config.json", inPath);
         return true;
     }
@@ -286,45 +341,58 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
     if (!inputPath || !rmdlPath) return false;
     clock_t cStart = clock();
 
-    char safePath[512];
+    MlxShardSet shards;
+    memset(&shards, 0, sizeof(shards));
     char configPath[512];
-    if (!resolveInputPaths(inputPath, safePath, sizeof(safePath), configPath, sizeof(configPath))) {
-        fprintf(stderr, "[MLX Converter] Error: Could not locate SafeTensors file for '%s'\n", inputPath);
+    if (!resolveShardsAndConfig(inputPath, &shards, configPath, sizeof(configPath))) {
+        fprintf(stderr, "[MLX Converter] Error: Could not locate SafeTensors shards for '%s'\n", inputPath);
         return false;
     }
 
-    FILE* fIn = fopen(safePath, "rb");
-    if (!fIn) {
-        fprintf(stderr, "[MLX Converter] Error: Failed to open SafeTensors source '%s'\n", safePath);
-        return false;
-    }
-    setvbuf(fIn, NULL, _IOFBF, 2 * 1024 * 1024);
+    uint64_t totalInputBytes = 0;
+    MlxTensorEntry* rawTensors = (MlxTensorEntry*)malloc(MLX_MAX_TENSORS * sizeof(MlxTensorEntry));
+    int rawCount = 0;
 
-    uint64_t headerLen = 0;
-    if (fread(&headerLen, sizeof(uint64_t), 1, fIn) != 1 || headerLen == 0 || headerLen > 64 * 1024 * 1024) {
-        fprintf(stderr, "[MLX Converter] Error: Invalid SafeTensors header size in '%s'\n", safePath);
-        fclose(fIn);
-        return false;
-    }
+    for (int s = 0; s < shards.count; s++) {
+        shards.files[s] = fopen(shards.paths[s], "rb");
+        if (!shards.files[s]) {
+            fprintf(stderr, "[MLX Converter] Error: Failed to open shard '%s'\n", shards.paths[s]);
+            for (int k = 0; k < s; k++) if (shards.files[k]) fclose(shards.files[k]);
+            free(rawTensors);
+            return false;
+        }
+        setvbuf(shards.files[s], NULL, _IOFBF, 2 * 1024 * 1024);
 
-    char* headerBuf = (char*)malloc((size_t)headerLen + 1);
-    if (!headerBuf || fread(headerBuf, 1, (size_t)headerLen, fIn) != headerLen) {
-        fprintf(stderr, "[MLX Converter] Error: Failed to read SafeTensors JSON header\n");
-        if (headerBuf) free(headerBuf);
-        fclose(fIn);
-        return false;
-    }
-    headerBuf[headerLen] = '\0';
-    int64_t dataBaseOffset = 8 + (int64_t)headerLen;
+        FSEEK64(shards.files[s], 0, SEEK_END);
+        totalInputBytes += (uint64_t)FTELL64(shards.files[s]);
+        FSEEK64(shards.files[s], 0, SEEK_SET);
 
-    MlxTensorEntry* rawTensors = (MlxTensorEntry*)malloc(2048 * sizeof(MlxTensorEntry));
-    int rawCount = parseSafeTensorsHeader(headerBuf, (size_t)headerLen, rawTensors, 2048);
-    free(headerBuf);
+        uint64_t headerLen = 0;
+        if (fread(&headerLen, sizeof(uint64_t), 1, shards.files[s]) != 1 || headerLen == 0 || headerLen > 64 * 1024 * 1024) {
+            fprintf(stderr, "[MLX Converter] Error: Invalid header length in shard '%s'\n", shards.paths[s]);
+            for (int k = 0; k <= s; k++) if (shards.files[k]) fclose(shards.files[k]);
+            free(rawTensors);
+            return false;
+        }
+
+        char* hBuf = (char*)malloc((size_t)headerLen + 1);
+        if (!hBuf || fread(hBuf, 1, (size_t)headerLen, shards.files[s]) != headerLen) {
+            if (hBuf) free(hBuf);
+            for (int k = 0; k <= s; k++) if (shards.files[k]) fclose(shards.files[k]);
+            free(rawTensors);
+            return false;
+        }
+        hBuf[headerLen] = '\0';
+        shards.baseOffsets[s] = 8 + (int64_t)headerLen;
+
+        rawCount = parseSafeTensorsHeader(hBuf, (size_t)headerLen, s, rawTensors, rawCount, MLX_MAX_TENSORS);
+        free(hBuf);
+    }
 
     if (rawCount <= 0) {
-        fprintf(stderr, "[MLX Converter] Error: No tensors parsed from SafeTensors header\n");
+        fprintf(stderr, "[MLX Converter] Error: No tensors parsed from SafeTensors header(s)\n");
+        for (int s = 0; s < shards.count; s++) if (shards.files[s]) fclose(shards.files[s]);
         free(rawTensors);
-        fclose(fIn);
         return false;
     }
 
@@ -353,7 +421,6 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         fclose(fCfg);
     }
 
-    // Auto-infer metadata from tensors if config was missing or incomplete
     int maxLayerIdx = -1;
     for (int i = 0; i < rawCount; i++) {
         if (strstr(rawTensors[i].name, "embed_tokens") || strstr(rawTensors[i].name, "token_embd")) {
@@ -409,7 +476,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
                 uint64_t inFeatures = 0;
 
                 if (strcmp(rawTensors[i].dtype, "U32") == 0) {
-                    inFeatures = rawTensors[i].shape[1] * 8; // 8 4-bit elements per uint32
+                    inFeatures = rawTensors[i].shape[1] * 8;
                 } else if (strcmp(rawTensors[i].dtype, "U8") == 0) {
                     inFeatures = rawTensors[i].shape[1] * 2;
                 } else {
@@ -427,7 +494,6 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         }
     }
 
-    // Filter converted tensors list (skip companions and filtered layers)
     MlxTensorEntry* convTensors = (MlxTensorEntry*)malloc(rawCount * sizeof(MlxTensorEntry));
     uint32_t convertedTensors = 0;
     uint64_t totalParams = 0;
@@ -463,9 +529,9 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
     FILE* fOut = fopen(rmdlPath, "wb");
     if (!fOut) {
         fprintf(stderr, "[MLX Converter] Error: Failed to open output '%s'\n", rmdlPath);
+        for (int s = 0; s < shards.count; s++) if (shards.files[s]) fclose(shards.files[s]);
         free(convTensors);
         free(rawTensors);
-        fclose(fIn);
         return false;
     }
     setvbuf(fOut, NULL, _IOFBF, 2 * 1024 * 1024);
@@ -547,6 +613,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
     int8_t* writeBuf = (int8_t*)malloc(kChunkElems * 2 + 8192);
     uint16_t* halfBuf = (uint16_t*)writeBuf;
 
+    // High-performance streaming row-by-row & chunked dequantization loop
     for (uint32_t t = 0; t < convertedTensors; t++) {
         uint64_t elems = convTensors[t].totalElements;
         int layerIdx = -1;
@@ -562,84 +629,88 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
             int sIdx = convTensors[t].companionScalesIdx;
             int bIdx = convTensors[t].companionBiasesIdx;
 
-            size_t wBytes = (size_t)(convTensors[t].dataOffsetEnd - convTensors[t].dataOffsetStart);
-            size_t sBytes = (size_t)(rawTensors[sIdx].dataOffsetEnd - rawTensors[sIdx].dataOffsetStart);
-            size_t bBytes = (bIdx >= 0) ? (size_t)(rawTensors[bIdx].dataOffsetEnd - rawTensors[bIdx].dataOffsetStart) : 0;
+            MlxDType wDType = mlxParseDType(convTensors[t].dtype);
+            MlxDType sDType = mlxParseDType(rawTensors[sIdx].dtype);
+            MlxDType bDType = (bIdx >= 0) ? mlxParseDType(rawTensors[bIdx].dtype) : MLX_DTYPE_UNKNOWN;
 
-            uint8_t* wRaw = (uint8_t*)malloc(wBytes);
-            uint8_t* sRaw = (uint8_t*)malloc(sBytes);
-            uint8_t* bRaw = (bBytes > 0) ? (uint8_t*)malloc(bBytes) : NULL;
-
-            FSEEK64(fIn, dataBaseOffset + (int64_t)convTensors[t].dataOffsetStart, SEEK_SET);
-            fread(wRaw, 1, wBytes, fIn);
-            FSEEK64(fIn, dataBaseOffset + (int64_t)rawTensors[sIdx].dataOffsetStart, SEEK_SET);
-            fread(sRaw, 1, sBytes, fIn);
-            if (bRaw) {
-                FSEEK64(fIn, dataBaseOffset + (int64_t)rawTensors[bIdx].dataOffsetStart, SEEK_SET);
-                fread(bRaw, 1, bBytes, fIn);
-            }
-
+            uint32_t rows = convTensors[t].rmdlRows;
             uint32_t cols = convTensors[t].rmdlCols;
             uint32_t scalesCols = (uint32_t)rawTensors[sIdx].shape[rawTensors[sIdx].ndim - 1];
-            int gSize = (scalesCols > 0) ? (int)(cols / scalesCols) : 32;
-            const uint32_t* u32Weights = (const uint32_t*)wRaw;
+            int gSize = (scalesCols > 0) ? (int)(cols / scalesCols) : groupSize;
 
-            uint64_t processed = 0;
-            while (processed < elems) {
-                uint64_t chunk = elems - processed;
-                if (chunk > kChunkElems) chunk = kChunkElems;
+            size_t wRowBytes = (wDType == MLX_DTYPE_U32) ? (cols / 8) * sizeof(uint32_t) : (cols / 2);
+            size_t sRowBytes = (size_t)scalesCols * (sDType == MLX_DTYPE_F32 ? 4 : 2);
+            size_t bRowBytes = (bIdx >= 0) ? (size_t)scalesCols * (bDType == MLX_DTYPE_F32 ? 4 : 2) : 0;
 
-                for (uint64_t k = 0; k < chunk; k++) {
-                    uint64_t absIdx = processed + k;
-                    uint32_t r = (uint32_t)(absIdx / cols);
-                    uint32_t c = (uint32_t)(absIdx % cols);
-                    uint32_t g = (uint32_t)(c / gSize);
+            uint8_t* wRow = (uint8_t*)malloc(wRowBytes);
+            uint8_t* sRow = (uint8_t*)malloc(sRowBytes);
+            uint8_t* bRow = (bIdx >= 0) ? (uint8_t*)malloc(bRowBytes) : NULL;
+            float* rowFp32 = (float*)malloc(cols * sizeof(float));
 
-                    uint32_t u32Val = u32Weights[r * (cols / 8) + (c / 8)];
-                    uint8_t q = (uint8_t)((u32Val >> ((c % 8) * 4)) & 0x0F);
+            FILE* fW = shards.files[convTensors[t].shardIdx];
+            FILE* fS = shards.files[rawTensors[sIdx].shardIdx];
+            FILE* fB = (bIdx >= 0) ? shards.files[rawTensors[bIdx].shardIdx] : NULL;
 
-                    size_t sOffset = r * scalesCols + g;
-                    float sc = decodeHalfOrFloat(sRaw, rawTensors[sIdx].dtype, sOffset);
-                    float bi = bRaw ? decodeHalfOrFloat(bRaw, rawTensors[bIdx].dtype, sOffset) : 0.0f;
-                    fp32Buf[k] = (float)q * sc + bi;
+            int64_t wBase = shards.baseOffsets[convTensors[t].shardIdx] + (int64_t)convTensors[t].dataOffsetStart;
+            int64_t sBase = shards.baseOffsets[rawTensors[sIdx].shardIdx] + (int64_t)rawTensors[sIdx].dataOffsetStart;
+            int64_t bBase = (bIdx >= 0) ? shards.baseOffsets[rawTensors[bIdx].shardIdx] + (int64_t)rawTensors[bIdx].dataOffsetStart : 0;
+
+            for (uint32_t r = 0; r < rows; r++) {
+                FSEEK64(fW, wBase + (int64_t)(r * wRowBytes), SEEK_SET);
+                fread(wRow, 1, wRowBytes, fW);
+
+                FSEEK64(fS, sBase + (int64_t)(r * sRowBytes), SEEK_SET);
+                fread(sRow, 1, sRowBytes, fS);
+
+                if (bRow && fB) {
+                    FSEEK64(fB, bBase + (int64_t)(r * bRowBytes), SEEK_SET);
+                    fread(bRow, 1, bRowBytes, fB);
                 }
 
+                mlxDequantRowAffine(wRow, rowFp32, cols, sRow, bRow, wDType, sDType, bDType, quantBits, gSize);
+
                 if (tFlags & RMDL_FLAG_FP32) {
-                    fwrite(fp32Buf, sizeof(float), (size_t)chunk, fOut);
+                    fwrite(rowFp32, sizeof(float), cols, fOut);
                 } else if (tFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
-                    for (uint64_t k = 0; k < chunk; k++) {
-                        halfBuf[k] = (tFlags & RMDL_FLAG_FP16) ? rmdlFloatToFp16(fp32Buf[k]) : rmdlFloatToBf16(fp32Buf[k]);
+                    for (uint32_t k = 0; k < cols; k++) {
+                        halfBuf[k] = (tFlags & RMDL_FLAG_FP16) ? rmdlFloatToFp16(rowFp32[k]) : rmdlFloatToBf16(rowFp32[k]);
                     }
-                    fwrite(halfBuf, sizeof(uint16_t), (size_t)chunk, fOut);
+                    fwrite(halfBuf, sizeof(uint16_t), cols, fOut);
                 } else if (rmdlIsBlockQuantized(tFlags)) {
                     int bSize = rmdlBlockSize(tFlags);
                     size_t bBytesOut = rmdlBlockBytes(tFlags);
-                    int64_t numBlocks = (chunk + (uint64_t)bSize - 1) / (uint64_t)bSize;
-                    quantizeRowBlock(tFlags, fp32Buf, writeBuf, chunk);
+                    int64_t numBlocks = (cols + (uint64_t)bSize - 1) / (uint64_t)bSize;
+                    quantizeRowBlock(tFlags, rowFp32, writeBuf, cols);
                     fwrite(writeBuf, bBytesOut, (size_t)numBlocks, fOut);
                 } else {
-                    fwrite(fp32Buf, sizeof(float), (size_t)chunk, fOut);
+                    fwrite(rowFp32, sizeof(float), cols, fOut);
                 }
-                processed += chunk;
             }
 
-            free(wRaw);
-            free(sRaw);
-            if (bRaw) free(bRaw);
+            free(wRow);
+            free(sRow);
+            if (bRow) free(bRow);
+            free(rowFp32);
         } else {
-            // Unquantized raw tensor (F16, BF16, F32)
-            size_t rawBytes = (size_t)(convTensors[t].dataOffsetEnd - convTensors[t].dataOffsetStart);
-            uint8_t* rawData = (uint8_t*)malloc(rawBytes);
-            FSEEK64(fIn, dataBaseOffset + (int64_t)convTensors[t].dataOffsetStart, SEEK_SET);
-            fread(rawData, 1, rawBytes, fIn);
+            // Unquantized raw tensor (F16, BF16, F32, etc.) streaming in constant-memory chunks
+            FILE* fRaw = shards.files[convTensors[t].shardIdx];
+            int64_t tensorBase = shards.baseOffsets[convTensors[t].shardIdx] + (int64_t)convTensors[t].dataOffsetStart;
+            MlxDType rawDType = mlxParseDType(convTensors[t].dtype);
+            size_t elemBytes = (rawDType == MLX_DTYPE_F32 || rawDType == MLX_DTYPE_I32) ? 4 :
+                               (rawDType == MLX_DTYPE_U8 || rawDType == MLX_DTYPE_I8) ? 1 : 2;
 
+            uint8_t* rawChunkBuf = (uint8_t*)malloc(kChunkElems * elemBytes);
             uint64_t processed = 0;
+
             while (processed < elems) {
                 uint64_t chunk = elems - processed;
                 if (chunk > kChunkElems) chunk = kChunkElems;
 
+                FSEEK64(fRaw, tensorBase + (int64_t)(processed * elemBytes), SEEK_SET);
+                fread(rawChunkBuf, elemBytes, (size_t)chunk, fRaw);
+
                 for (uint64_t k = 0; k < chunk; k++) {
-                    fp32Buf[k] = decodeHalfOrFloat(rawData, convTensors[t].dtype, (size_t)(processed + k));
+                    fp32Buf[k] = mlxDecodeFloatFast(rawChunkBuf, rawDType, (size_t)k);
                 }
 
                 if (tFlags & RMDL_FLAG_FP32) {
@@ -660,19 +731,19 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
                 }
                 processed += chunk;
             }
-            free(rawData);
+            free(rawChunkBuf);
         }
     }
 
     fwrite(RMDL_TRAILER, 1, 4, fOut);
 
-    int64_t inBytes = 0, outBytes = 0;
-    FSEEK64(fIn, 0, SEEK_END);
-    inBytes = FTELL64(fIn);
-    outBytes = FTELL64(fOut);
-
-    fclose(fIn);
+    int64_t outBytes = FTELL64(fOut);
     fclose(fOut);
+
+    for (int s = 0; s < shards.count; s++) {
+        if (shards.files[s]) fclose(shards.files[s]);
+    }
+
     free(fp32Buf);
     free(writeBuf);
     free(convTensors);
@@ -686,7 +757,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         stats->totalTensors = (uint32_t)rawCount;
         stats->convertedTensors = convertedTensors;
         stats->totalParameters = totalParams;
-        stats->inputBytes = (uint64_t)inBytes;
+        stats->inputBytes = totalInputBytes;
         stats->outputBytes = (uint64_t)outBytes;
         stats->vocabSize = vocabSize;
         stats->embeddingDim = embeddingLength;
@@ -740,7 +811,7 @@ Value safetensorsToRmdlNative(int argCount, Value* args) {
 int handleMlxToRmdlCommand(int argc, const char** argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            argc = 2; // trigger usage output
+            argc = 2;
             break;
         }
     }
@@ -802,7 +873,7 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
     else printf("  Layers Limit     : Full Architecture (all layers)\n");
     printf("----------------------------------------------------------------------\n");
-    printf("Parsing SafeTensors headers, dequantizing MLX affine blocks, and streaming to .rmdl...\n");
+    printf("Streaming shards, dequantizing MLX affine rows in constant memory...\n");
 
     MlxConvertStats st;
     memset(&st, 0, sizeof(st));

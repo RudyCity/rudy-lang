@@ -7,6 +7,78 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
+
+static void createSyntheticShardedMlxModel(void) {
+#ifdef _WIN32
+    _mkdir("build/sharded_model");
+#else
+    mkdir("build/sharded_model", 0777);
+#endif
+
+    FILE* fc = fopen("build/sharded_model/config.json", "w");
+    if (fc) {
+        const char* cfg = "{\"architectures\": [\"LlamaForCausalLM\"], \"hidden_size\": 64, \"num_hidden_layers\": 1, \"num_attention_heads\": 2, \"vocab_size\": 128, \"quantization\": {\"bits\": 4, \"group_size\": 32}}";
+        fwrite(cfg, 1, strlen(cfg), fc);
+        fclose(fc);
+    }
+
+    FILE* fi = fopen("build/sharded_model/model.safetensors.index.json", "w");
+    if (fi) {
+        const char* idx = "{\"metadata\": {\"total_size\": 36063}, \"weight_map\": {"
+            "\"model.embed_tokens.weight\": \"model-00001-of-00002.safetensors\","
+            "\"model.layers.0.self_attn.q_proj.weight\": \"model-00001-of-00002.safetensors\","
+            "\"model.layers.0.self_attn.q_proj.scales\": \"model-00001-of-00002.safetensors\","
+            "\"model.layers.0.self_attn.q_proj.biases\": \"model-00001-of-00002.safetensors\","
+            "\"model.layers.0.input_layernorm.weight\": \"model-00002-of-00002.safetensors\","
+            "\"lm_head.weight\": \"model-00002-of-00002.safetensors\"}}";
+        fwrite(idx, 1, strlen(idx), fi);
+        fclose(fi);
+    }
+
+    FILE* f1 = fopen("build/sharded_model/model-00001-of-00002.safetensors", "wb");
+    if (f1) {
+        const char* h1 =
+            "{\"__metadata__\":{\"format\":\"mlx\"},"
+            "\"model.embed_tokens.weight\":{\"dtype\":\"F16\",\"shape\":[128,64],\"data_offsets\":[0,16384]},"
+            "\"model.layers.0.self_attn.q_proj.weight\":{\"dtype\":\"U32\",\"shape\":[64,8],\"data_offsets\":[16384,18432]},"
+            "\"model.layers.0.self_attn.q_proj.scales\":{\"dtype\":\"F16\",\"shape\":[64,2],\"data_offsets\":[18432,18688]},"
+            "\"model.layers.0.self_attn.q_proj.biases\":{\"dtype\":\"F16\",\"shape\":[64,2],\"data_offsets\":[18688,18944]}}";
+        uint64_t hl1 = (uint64_t)strlen(h1);
+        fwrite(&hl1, sizeof(uint64_t), 1, f1);
+        fwrite(h1, 1, (size_t)hl1, f1);
+
+        uint16_t halfVal = 0x3C00;
+        for (int i = 0; i < 8192; i++) fwrite(&halfVal, sizeof(uint16_t), 1, f1);
+        uint32_t u32Nibbles = 0x12345678;
+        for (int i = 0; i < 512; i++) fwrite(&u32Nibbles, sizeof(uint32_t), 1, f1);
+        uint16_t scaleVal = 0x3800;
+        for (int i = 0; i < 128; i++) fwrite(&scaleVal, sizeof(uint16_t), 1, f1);
+        uint16_t biasVal = 0x3400;
+        for (int i = 0; i < 128; i++) fwrite(&biasVal, sizeof(uint16_t), 1, f1);
+        fclose(f1);
+    }
+
+    FILE* f2 = fopen("build/sharded_model/model-00002-of-00002.safetensors", "wb");
+    if (f2) {
+        const char* h2 =
+            "{\"__metadata__\":{\"format\":\"mlx\"},"
+            "\"model.layers.0.input_layernorm.weight\":{\"dtype\":\"F16\",\"shape\":[64],\"data_offsets\":[0,128]},"
+            "\"lm_head.weight\":{\"dtype\":\"F16\",\"shape\":[128,64],\"data_offsets\":[128,16512]}}";
+        uint64_t hl2 = (uint64_t)strlen(h2);
+        fwrite(&hl2, sizeof(uint64_t), 1, f2);
+        fwrite(h2, 1, (size_t)hl2, f2);
+
+        uint16_t halfVal = 0x3C00;
+        for (int i = 0; i < 64; i++) fwrite(&halfVal, sizeof(uint16_t), 1, f2);
+        for (int i = 0; i < 8192; i++) fwrite(&halfVal, sizeof(uint16_t), 1, f2);
+        fclose(f2);
+    }
+}
 
 static void createSyntheticMlxModel(void) {
     FILE* fc = fopen("build/config.json", "w");
@@ -54,6 +126,7 @@ static void createSyntheticMlxModel(void) {
 void testModelExportAndInferenceSuite(void) {
     printf("Running Custom Binary Model Export (.rmdl) & Runtime Inference Suite...\n");
     createSyntheticMlxModel();
+    createSyntheticShardedMlxModel();
     initVM();
     validateObjects("initVM");
 
@@ -225,6 +298,14 @@ void testModelExportAndInferenceSuite(void) {
         "res_alias = mlx.to_rmdl('build/test_mlx.safetensors', 'build/test_mlx_alias.rmdl', 'fp32')\n"
         "assert res_alias != None, 'mlx.to_rmdl alias succeeded'\n"
         "\n"
+        "# 17. Test Sharded Multi-File MLX SafeTensors (model.safetensors.index.json)\n"
+        "res_sharded = safetensors.to_rmdl('build/sharded_model', 'build/test_sharded.rmdl', 'int8')\n"
+        "assert res_sharded != None, 'sharded model conversion succeeded'\n"
+        "assert res_sharded['architecture'] == 'llama', 'detected llama in sharded model'\n"
+        "assert res_sharded['total_tensors'] == 4, 'all 4 tensors converted'\n"
+        "sharded_info = torch.model_info('build/test_sharded.rmdl')\n"
+        "assert sharded_info['magic'] == 'RMDL', 'sharded RMDL valid'\n"
+        "\n"
         "print('Multi-Bit model export (.rmdl), bidirectional GGUF, & MLX SafeTensors verified successfully!')\n";
 
     InterpretResult result = interpret(code);
@@ -274,6 +355,21 @@ void testModelExportAndInferenceSuite(void) {
         nread = fread(trailer, 1, 4, fm);
         assert(memcmp(trailer, "ENDR", 4) == 0 && "converted MLX RMDL must end with ENDR");
         fclose(fm);
+    }
+
+    // Direct C-level validation of Sharded MLX converted RMDL model
+    {
+        FILE* fs = fopen("build/test_sharded.rmdl", "rb");
+        assert(fs != NULL && "converted sharded MLX RMDL file must exist on disk");
+        char magic[4];
+        size_t nread = fread(magic, 1, 4, fs);
+        (void)nread;
+        assert(memcmp(magic, "RMDL", 4) == 0 && "converted sharded MLX RMDL must start with RMDL");
+        fseek(fs, -4, SEEK_END);
+        char trailer[4];
+        nread = fread(trailer, 1, 4, fs);
+        assert(memcmp(trailer, "ENDR", 4) == 0 && "converted sharded MLX RMDL must end with ENDR");
+        fclose(fs);
     }
 
     validateObjects("after testModelExportAndInferenceSuite execution");
