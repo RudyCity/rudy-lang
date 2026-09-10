@@ -1,0 +1,92 @@
+﻿# JADE NextGen v2 — 1-Bit / BitNet 1.58b Quantization Analysis
+import math
+import random
+
+print("=== 1-BIT QUANTIZATION & ERROR PROPAGATION ANALYSIS ===")
+
+# 1. Theoretical & Empirical Layer Noise Simulation
+N = 10000
+sigma = 0.014 # typical std for 5120-dim linear layer: 1 / sqrt(5120)
+
+w = []
+for i in range(N):
+    # Box-Muller normal distribution
+    u1 = random.random()
+    u2 = random.random()
+    while u1 <= 1e-7:
+        u1 = random.random()
+    z = math.sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi * u2)
+    w.append(z * sigma)
+
+# Compute mean absolute value
+sum_abs = 0.0
+for v in w:
+    sum_abs += abs(v)
+alpha_1b = sum_abs / N # optimal scale factor
+
+# 1-Bit (Sign {-1, +1})
+err_1b = 0.0
+sig_energy = 0.0
+for v in w:
+    q = alpha_1b if v >= 0.0 else -alpha_1b
+    err_1b += (v - q) * (v - q)
+    sig_energy += v * v
+
+mse_1b = err_1b / N
+sqnr_1b = 10.0 * math.log10(sig_energy / err_1b)
+
+print("Layer Dimension: 5120 (Weight elements sampled: " + str(N) + ")")
+print("Signal Variance (sigma^2):", round(sigma * sigma, 8))
+print("1-Bit Quantization MSE   :", round(mse_1b, 8))
+print("1-Bit SQNR (Signal/Noise):", round(sqnr_1b, 2), "dB")
+print("Relative Noise-to-Signal :", round((mse_1b / (sigma * sigma)) * 100.0, 1), "%")
+
+# 2. BitNet 1.58b Ternary {-1, 0, +1} with optimal deadzone
+tau = 0.5 * alpha_1b
+err_ternary = 0.0
+zeros = 0
+for v in w:
+    if v > tau:
+        q = alpha_1b
+    elif v < -tau:
+        q = -alpha_1b
+    else:
+        q = 0.0
+        zeros += 1
+    err_ternary += (v - q) * (v - q)
+
+mse_ternary = err_ternary / N
+sqnr_ternary = 10.0 * math.log10(sig_energy / err_ternary)
+print("\n--- BitNet 1.58b Ternary {-1, 0, +1} ---")
+print("Sparsity (Zero Weights)  :", round((zeros / N) * 100.0, 1), "%")
+print("BitNet 1.58b MSE         :", round(mse_ternary, 8))
+print("BitNet 1.58b SQNR        :", round(sqnr_ternary, 2), "dB")
+
+# 3. Multi-Layer Noise Accumulation over 64 Layers
+print("\n--- 64-Layer Deep Network Accumulation (Post-Training Quantization) ---")
+print("What happens when applying 1-bit PTQ (Post-Training Quantization) without retraining:")
+noise_ratio = mse_1b / (sigma * sigma) # ~0.36 (36% noise per layer)
+print("Single-layer relative noise :", round(noise_ratio * 100.0, 1), "%")
+
+# In deep networks without fine-tuning:
+# Signal-to-Noise degrades exponentially through 64 layers:
+snr_l1 = sqnr_1b
+snr_l16 = max(0.0, sqnr_1b - 10.0 * math.log10(16))
+snr_l64 = max(0.0, sqnr_1b - 10.0 * math.log10(64))
+
+print("Estimated SQNR at Layer 1  :", round(snr_l1, 2), "dB (Distorted)")
+print("Estimated SQNR at Layer 16 :", round(snr_l16, 2), "dB (Severely Degraded)")
+print("Estimated SQNR at Layer 64 :", round(snr_l64, 2), "dB (COMPLETELY DESTROYED / NOISE ONLY)")
+
+print("\n--- Why Bonsai-27B-Q1_0.gguf Works and Does NOT 'Hancur' ---")
+print("1. Bonsai was NOT post-training rounded naively.")
+print("2. It was Quantization-Aware Trained (QAT) / Knowledge Distilled from teacher.")
+print("3. Activation RMSNorm scales activations before each linear layer to keep them in range.")
+print("4. Outlier weights in critical attention heads were protected or compensated.")
+
+print("\n=== VERDICT ===")
+print("BENAR SEKALI: Chunk SafeTensors 27B jika langsung di-cast ke 1-bit secara naif")
+print("akan HANCUR TOTAL (noise 36% terakumulasi di 64 layer -> SNR 0 dB).")
+print("Solusi yang benar:")
+print("1. Simpan chunk sebagai INT8 / INT4 / FP16 untuk inferensi akurat.")
+print("2. Atau jika ingin 1-bit, gunakan kalibrasi/distilasi dari Bonsai-27B sebagai teacher!")
