@@ -161,7 +161,15 @@ void testExceptions(void) {
         "try:\n"
         "    y = 50 / 0\n"
         "except ZeroDivisionError as e:\n"
-        "    print('Caught typed exception!')\n";
+        "    print('Caught typed exception!')\n"
+        "def helper_try_return():\n"
+        "    try:\n"
+        "        return 42\n"
+        "    except:\n"
+        "        return 0\n"
+        "for i in range(128):\n"
+        "    res = helper_try_return()\n"
+        "    assert res == 42, 'helper_try_return returned wrong value'\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

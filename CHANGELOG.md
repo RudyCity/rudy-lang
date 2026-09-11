@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.194.1] - 2026-09-11
+
+### Fixed
+- **VM Try Handler Leak on Function Return (`src/runtime/vm.c`)**:
+  - Implemented automatic try handler unwinding in `OP_RETURN` (`while (vm.tryHandlerCount > 0 && vm.tryHandlers[vm.tryHandlerCount - 1].frameIndex > vm.frameCount) vm.tryHandlerCount--;`).
+  - Resolves critical bug where returning from within a `try ... except` block skipped `OP_POP_TRY`, orphaning exception handlers in the VM's internal table and terminating the runtime once reaching 64 consecutive invocations (`TRY_HANDLERS_MAX`).
+  - Expanded `TRY_HANDLERS_MAX` table capacity from 64 to 256 in `include/rudy/common.h` for generous nesting headroom.
+  - Added regression test suite in `tests/test_suite_1.c` validating 128+ sequential function calls with internal `try` returns.
+
 ## [7.194.0] - 2026-09-11
 
 ### Added

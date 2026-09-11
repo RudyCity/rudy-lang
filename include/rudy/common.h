@@ -10,7 +10,7 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "7.194.0"
+#define RUDY_VERSION "7.194.1"
 #define RUDY_NAME    "Rudy"
 #define RUDY_AUTHOR  "Rudy Hermawan"
 #define RUDY_EMAIL   "82188919+RudyCity@users.noreply.github.com"
@@ -18,7 +18,7 @@
 #define UINT8_COUNT (UINT8_MAX + 1)
 #define FRAMES_MAX 1024
 #define STACK_MAX (FRAMES_MAX * UINT8_COUNT)
-#define TRY_HANDLERS_MAX 64
+#define TRY_HANDLERS_MAX 256
 
 #if defined(__GNUC__) || defined(__clang__)
 #  define LIKELY(x)   __builtin_expect(!!(x), 1)

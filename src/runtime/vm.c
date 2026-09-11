@@ -548,11 +548,17 @@ InterpretResult run(void) {
                 if (UNLIKELY(frame->closure->function->isGenerator)) {
                     if (IS_GENERATOR(frame->slots[0])) AS_GENERATOR(frame->slots[0])->isCompleted = true;
                     vm.frameCount--;
+                    while (vm.tryHandlerCount > 0 && vm.tryHandlers[vm.tryHandlerCount - 1].frameIndex > vm.frameCount) {
+                        vm.tryHandlerCount--;
+                    }
                     frame->slots[0] = result;
                     vm.stackTop = frame->slots + 1;
                     return INTERPRET_OK;
                 }
                 vm.frameCount--;
+                while (vm.tryHandlerCount > 0 && vm.tryHandlers[vm.tryHandlerCount - 1].frameIndex > vm.frameCount) {
+                    vm.tryHandlerCount--;
+                }
                 frame->slots[0] = result;
                 vm.stackTop = frame->slots + 1;
                 if (UNLIKELY(vm.frameCount <= targetFrameCount)) return INTERPRET_OK;
