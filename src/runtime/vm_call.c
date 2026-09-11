@@ -356,8 +356,7 @@ bool invoke(ObjString* name, int argCount) {
             vm.stackTop[-argCount - 1] = value;
             return callValue(value, argCount);
         }
-        runtimeError("Module '%s' has no function '%s'.", module->name->chars, name->chars);
-        return false;
+        return pyHandleModuleInvoke(module, name, argCount);
     } else if (IS_CLASS(receiver)) {
         ObjClass* klass = AS_CLASS(receiver);
         return invokeFromClass(klass, name, argCount);
@@ -702,6 +701,8 @@ bool vmExecuteCallKw(int posArgCount) {
         }
     } else if (IS_OBJ(callee) && OBJ_TYPE(callee) == OBJ_NATIVE) {
         return executeNativeCallKw(AS_NATIVE(callee), kwDict, posArgCount);
+    } else if (IS_DICT(callee) && AS_DICT(callee)->isPyHandle) {
+        return pyHandleCallKw(callee, kwDict, posArgCount);
     } else {
         runtimeError("Callee does not support keyword arguments.");
         return false;
@@ -830,11 +831,12 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
     if (IS_MODULE(receiver)) {
         ObjModule* mod = AS_MODULE(receiver);
         if (!tableGet(&mod->globals, method, &fnVal)) {
-            runtimeError("Module '%s' has no function '%s'.", mod->name->chars, method->chars);
-            return false;
+            return pyHandleInvokeKw(receiver, method, argCount);
         }
         vm.stackTop[-argCount - 2] = fnVal;
         return vmExecuteCallKw(argCount);
+    } else if (IS_DICT(receiver) && AS_DICT(receiver)->isPyHandle) {
+        return pyHandleInvokeKw(receiver, method, argCount);
     } else if (IS_INSTANCE(receiver)) {
         ObjInstance* inst = AS_INSTANCE(receiver);
         bool found = tableGet(&inst->fields, method, &fnVal);
@@ -993,4 +995,3 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
         return false;   /* callObjectMethod already called runtimeError */
     }
 }
-

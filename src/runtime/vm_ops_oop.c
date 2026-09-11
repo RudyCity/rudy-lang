@@ -155,6 +155,12 @@ bool vmExecuteGetProperty(ObjString* name) {
             push(value);
             return true;
         }
+        value = pyModuleResolveAttr(module, name);
+        if (!IS_NONE(value)) {
+            pop();
+            push(value);
+            return true;
+        }
         runtimeError("Module has no attribute '%s'.", name->chars);
         return false;
     } else if (IS_ENUM(receiver)) {

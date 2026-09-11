@@ -331,7 +331,18 @@ Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
     if (rt->pyFloatType && rt->PyObject_IsInstance && rt->PyObject_IsInstance(obj, rt->pyFloatType)) {
         return NUMBER_VAL(rt->PyFloat_AsDouble(obj));
     }
-    if (rt->PyNumber_Check && rt->PyNumber_Check(obj)) {
+    bool isTensor = false;
+    if (rt->PyObject_GetAttrString) {
+        PyObjectPtr shapeObj = rt->PyObject_GetAttrString(obj, "shape");
+        if (shapeObj) {
+            Py_ssize_t_shim sz = rt->PyObject_Size ? rt->PyObject_Size(shapeObj) : 0;
+            if (sz > 0) isTensor = true;
+            rt->Py_DecRef(shapeObj);
+        } else if (rt->PyErr_Clear) {
+            rt->PyErr_Clear();
+        }
+    }
+    if (!isTensor && rt->PyNumber_Check && rt->PyNumber_Check(obj)) {
         if (rt->PyNumber_Long) {
             PyObjectPtr l = rt->PyNumber_Long(obj);
             if (l) {
@@ -461,6 +472,39 @@ PyObjectPtr rudyValueToPyObject(CPythonRuntime* rt, Value val) {
             }
         }
         return pyDict;
+    }
+    if (IS_TENSOR(val)) {
+        Value resVal = pythonFromTensorNative(1, &val);
+        if (IS_DICT(resVal)) {
+            ObjDict* d = AS_DICT(resVal);
+            Value hVal;
+            if (dictGetByCString(d, "__handle__", &hVal) && IS_INT(hVal)) {
+                PyObjectPtr raw = getPyHandle((int)AS_INT(hVal));
+                if (raw) {
+                    if (rt->Py_IncRef) rt->Py_IncRef(raw);
+                    return raw;
+                }
+            }
+        }
+    }
+    if (IS_MODULE(val)) {
+        ObjModule* m = AS_MODULE(val);
+        Value pyVal;
+        ObjString* pk = copyString("__py__", 6);
+        push(OBJ_VAL(pk));
+        bool hasPy = tableGet(&m->globals, pk, &pyVal);
+        pop();
+        if (hasPy && IS_DICT(pyVal)) {
+            ObjDict* d = AS_DICT(pyVal);
+            Value hVal;
+            if (dictGetByCString(d, "__handle__", &hVal) && IS_INT(hVal)) {
+                PyObjectPtr raw = getPyHandle((int)AS_INT(hVal));
+                if (raw) {
+                    if (rt->Py_IncRef) rt->Py_IncRef(raw);
+                    return raw;
+                }
+            }
+        }
     }
     return rt->PyUnicode_FromString("<RudyValue>");
 }

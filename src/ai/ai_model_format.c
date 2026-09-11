@@ -294,22 +294,20 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     // Write weights stream according to per-tensor flags
     for (int t = 0; t < tensorCount; t++) {
         ObjTensor* tens = sTensors[t].tensor;
-        if (tens->data == NULL) {
-            tensorGetDataOrDequant(tens);
-        }
+        const double* tData = tens->data ? tens->data : tensorGetDataOrDequant(tens);
         uint32_t tFlags = (flags & RMDL_FLAG_MIXED_PRECISION) ?
             rmdlGetTensorPrecision(sTensors[t].name, flags, sTensors[t].ndim, sTensors[t].totalElements) :
             (flags & ~RMDL_FLAG_OPTIMIZED_MASK);
 
         if (tFlags & RMDL_FLAG_FP64) {
-            fwrite(tens->data, sizeof(double), (size_t)tens->totalElements, f);
+            fwrite(tData, sizeof(double), (size_t)tens->totalElements, f);
         } else if (tFlags & RMDL_FLAG_FP32) {
             float chunk[1024];
             int64_t remaining = tens->totalElements;
             int64_t offset = 0;
             while (remaining > 0) {
                 int64_t toWrite = remaining < 1024 ? remaining : 1024;
-                for (int64_t k = 0; k < toWrite; k++) chunk[k] = (float)tens->data[offset + k];
+                for (int64_t k = 0; k < toWrite; k++) chunk[k] = (float)tData[offset + k];
                 fwrite(chunk, sizeof(float), (size_t)toWrite, f);
                 offset += toWrite;
                 remaining -= toWrite;
@@ -321,9 +319,9 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             while (remaining > 0) {
                 int64_t toWrite = remaining < 1024 ? remaining : 1024;
                 if (tFlags & RMDL_FLAG_FP16) {
-                    for (int64_t k = 0; k < toWrite; k++) hChunk[k] = rmdlFloatToFp16((float)tens->data[offset + k]);
+                    for (int64_t k = 0; k < toWrite; k++) hChunk[k] = rmdlFloatToFp16((float)tData[offset + k]);
                 } else {
-                    for (int64_t k = 0; k < toWrite; k++) hChunk[k] = rmdlFloatToBf16((float)tens->data[offset + k]);
+                    for (int64_t k = 0; k < toWrite; k++) hChunk[k] = rmdlFloatToBf16((float)tData[offset + k]);
                 }
                 fwrite(hChunk, sizeof(uint16_t), (size_t)toWrite, f);
                 offset += toWrite;
@@ -338,7 +336,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 for (int64_t b = 0; b < numBlocks; b++) {
                     int64_t base = b * 32;
                     int kMax = (total - base < 32) ? (int)(total - base) : 32;
-                    for (int k = 0; k < kMax; k++) fbuf[k] = (float)tens->data[base + k];
+                    for (int k = 0; k < kMax; k++) fbuf[k] = (float)tData[base + k];
                     for (int k = kMax; k < 32; k++) fbuf[k] = 0.0f;
                     quantizeRowQ8_0(fbuf, &blocks[b], 32);
                 }
@@ -354,7 +352,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 for (int64_t b = 0; b < numBlocks; b++) {
                     int64_t base = b * 32;
                     int kMax = (total - base < 32) ? (int)(total - base) : 32;
-                    for (int k = 0; k < kMax; k++) fbuf[k] = (float)tens->data[base + k];
+                    for (int k = 0; k < kMax; k++) fbuf[k] = (float)tData[base + k];
                     for (int k = kMax; k < 32; k++) fbuf[k] = 0.0f;
                     quantizeRowQ4_0(fbuf, &blocks[b], 32);
                 }
@@ -363,26 +361,26 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             }
         } else if (tFlags & RMDL_FLAG_BIT1) {
             double sumAbs = 0.0;
-            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tData[i]);
             float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
             fwrite(&scale, sizeof(float), 1, f);
             for (int64_t i = 0; i < tens->totalElements; i += 8) {
                 uint8_t b = 0;
                 for (int bit = 0; bit < 8 && i + bit < tens->totalElements; bit++) {
-                    if (tens->data[i + bit] >= 0.0) b |= (uint8_t)(1 << bit);
+                    if (tData[i + bit] >= 0.0) b |= (uint8_t)(1 << bit);
                 }
                 fputc(b, f);
             }
         } else if (tFlags & RMDL_FLAG_TERNARY) {
             double sumAbs = 0.0;
-            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tData[i]);
             float scale = (tens->totalElements > 0) ? (float)((sumAbs / (double)tens->totalElements) + 1e-7) : 1.0f;
             fwrite(&scale, sizeof(float), 1, f);
             double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
             for (int64_t i = 0; i < tens->totalElements; i += 4) {
                 uint8_t b = 0;
                 for (int p = 0; p < 4 && i + p < tens->totalElements; p++) {
-                    double sc = tens->data[i + p] * invScale;
+                    double sc = tData[i + p] * invScale;
                     uint8_t code = (sc > 0.5) ? 1 : ((sc < -0.5) ? 2 : 0);
                     b |= (uint8_t)(code << (p * 2));
                 }
@@ -392,7 +390,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             int wPerBit = rmdlSubBitWeightsPerBit(tFlags);
             int wPerByte = wPerBit * 8;
             double sumAbs = 0.0;
-            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tens->data[i]);
+            for (int64_t i = 0; i < tens->totalElements; i++) sumAbs += fabs(tData[i]);
             float scale = (tens->totalElements > 0) ? (float)(sumAbs / (double)tens->totalElements) : 1.0f;
             fwrite(&scale, sizeof(float), 1, f);
             for (int64_t i = 0; i < tens->totalElements; i += wPerByte) {
@@ -402,7 +400,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                     if (groupStart >= tens->totalElements) break;
                     double groupSum = 0.0;
                     for (int g = 0; g < wPerBit && (groupStart + g) < tens->totalElements; g++) {
-                        groupSum += tens->data[groupStart + g];
+                        groupSum += tData[groupStart + g];
                     }
                     if (groupSum >= 0.0) {
                         b |= (uint8_t)(1 << bit);
@@ -415,10 +413,10 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
             int nBits = rmdlFlagToBits(tFlags);
             double maxVal = 0.0;
             for (int64_t i = 0; i < tens->totalElements; i++) {
-                double v = fabs(tens->data[i]);
+                double v = fabs(tData[i]);
                 if (v > maxVal) maxVal = v;
             }
-            float scale = rmdlFindOptimalScaleMseDouble(tens->data, (size_t)tens->totalElements, nBits, maxVal);
+            float scale = rmdlFindOptimalScaleMseDouble(tData, (size_t)tens->totalElements, nBits, maxVal);
             if (scale < 1e-12f) scale = 1.0f;
             fwrite(&scale, sizeof(float), 1, f);
             double invScale = (scale > 1e-12f) ? (1.0 / (double)scale) : 1.0;
@@ -433,7 +431,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 RudyBitWriter bw;
                 rmdlBitWriterInit(&bw, chunk);
                 for (int64_t k = 0; k < batchCount; k++) {
-                    int q = (int)round(tens->data[i++] * invScale);
+                    int q = (int)round(tData[i++] * invScale);
                     uint32_t code = rmdlQuantizeInt(q, nBits);
                     rmdlBitWriterWrite(&bw, code, nBits);
                 }

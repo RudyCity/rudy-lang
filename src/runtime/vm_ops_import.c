@@ -253,15 +253,18 @@ bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* a
 
     Value val;
     if (!tableGet(&module->globals, symName, &val)) {
-        char subModBuf[256];
-        snprintf(subModBuf, sizeof(subModBuf), "%s.%s", moduleName->chars, symName->chars);
-        ObjString* subModName = copyString(subModBuf, (int)strlen(subModBuf));
-        ObjModule* subMod = vmGetOrLoadModule(subModName);
-        if (subMod != NULL) {
-            val = OBJ_VAL(subMod);
-        } else {
-            runtimeError("Cannot import name '%s' from '%s'.", symName->chars, moduleName->chars);
-            return false;
+        val = pyModuleResolveAttr(module, symName);
+        if (IS_NONE(val)) {
+            char subModBuf[256];
+            snprintf(subModBuf, sizeof(subModBuf), "%s.%s", moduleName->chars, symName->chars);
+            ObjString* subModName = copyString(subModBuf, (int)strlen(subModBuf));
+            ObjModule* subMod = vmGetOrLoadModule(subModName);
+            if (subMod != NULL) {
+                val = OBJ_VAL(subMod);
+            } else {
+                runtimeError("Cannot import name '%s' from '%s'.", symName->chars, moduleName->chars);
+                return false;
+            }
         }
     }
 

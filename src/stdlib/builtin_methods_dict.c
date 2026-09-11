@@ -24,18 +24,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
 
         Value handleVal;
         if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
-            if (argCount == 0) {
-                if (strcmp(methodName, "len") == 0) {
-                    int64_t sz = pythonSizeNative(receiver);
-                    if (sz >= 0) {
-                        *outResult = INT_VAL(sz);
-                        return true;
-                    }
-                }
-                Value getArgs[2] = { receiver, OBJ_VAL(copyString(methodName, (int)strlen(methodName))) };
-                Value attr = pythonGetAttrNative(2, getArgs);
-                if (!IS_NONE(attr)) {
-                    *outResult = attr;
+            if (argCount == 0 && strcmp(methodName, "len") == 0) {
+                int64_t sz = pythonSizeNative(receiver);
+                if (sz >= 0) {
+                    *outResult = INT_VAL(sz);
                     return true;
                 }
             }
@@ -49,6 +41,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 }
                 *outResult = pythonCallMethodNative(argCount + 2, callArgs);
                 if (callArgs != stackBuf) free(callArgs);
+                if (vm.frameCount == 0) return false;
                 return true;
             }
         }

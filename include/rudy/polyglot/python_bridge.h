@@ -3,6 +3,7 @@
 
 #include "rudy/common.h"
 #include "rudy/core/value.h"
+#include "rudy/core/object.h"
 
 // Python / CPython Bridge for RudyLang
 Value pythonIsAvailableNative(int argCount, Value* args);
@@ -33,5 +34,11 @@ Value pythonToRudyNative(int argCount, Value* args);
 Value pythonGetItemNative(Value receiver, Value indexVal);
 bool pythonSetItemNative(Value receiver, Value indexVal, Value value);
 int64_t pythonSizeNative(Value receiver);
+
+// Dynamic module attribute resolution & kwargs call helpers
+Value pyModuleResolveAttr(ObjModule* module, ObjString* name);
+bool pyHandleModuleInvoke(ObjModule* module, ObjString* name, int argCount);
+bool pyHandleCallKw(Value callee, ObjDict* kwDict, int posArgCount);
+bool pyHandleInvokeKw(Value receiver, ObjString* method, int posArgCount);
 
 #endif // RUDY_PYTHON_BRIDGE_H

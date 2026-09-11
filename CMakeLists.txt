@@ -254,6 +254,7 @@ set(RUDY_CORE_SOURCES
     src/polyglot/lua_bridge.c
     src/polyglot/python_bridge.c
     src/polyglot/python_bridge_ops.c
+    src/polyglot/python_bridge_call.c
     src/polyglot/rust_bridge.c
     src/polyglot/zig_bridge.c
     src/polyglot/ruby_bridge.c
@@ -341,6 +342,7 @@ add_executable(rudy_test
     tests/test_suite_language_core_features.c
     tests/test_suite_language_protocols_and_itertools.c
     tests/test_suite_cli_init_runtime.c
+    tests/test_suite_real_python_syntax.c
     tests/test_version_sync.c)
 
 if(WIN32)

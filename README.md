@@ -8,7 +8,23 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.198.0
+## 🚀 Key Features of Rudy v7.199.0
+
+### 0. Native Python Syntax Parity for Real Python Libraries (v7.199.0)
+Rudy v7.199.0 enables executing real, installed Python libraries (`numpy`, `diffusers`, `torch`, `scipy`, etc.) using direct, native Python syntax without extra boilerplate:
+1. **Direct Module and Symbol Imports**:
+   - `import numpy as np`
+   - `from diffusers import DDPMScheduler`
+   - `from math import sqrt, cos`
+2. **First-Class Keyword Arguments (`**kwargs`)**:
+   - Seamlessly pass keyword arguments to Python classes and functions: `sched = DDPMScheduler(num_train_timesteps=1000, beta_start=0.0001)`.
+3. **0-Argument Method Invocations**:
+   - Execute zero-argument Python methods naturally (e.g., `arr.tolist()`, `tensor.cpu()`) without being intercepted as property access.
+4. **Multidimensional Tensor Preservation**:
+   - PyTorch and NumPy multidimensional tensors are kept intact as first-class `PyObject` handles rather than being prematurely coerced into scalar numbers.
+5. **Modular Architecture & Test Suite**:
+   - Modularized into `src/polyglot/python_bridge_call.c` respecting the $\le 1000$ LOC ceiling.
+   - Verified end-to-end in automated unit test suite #209 (`tests/test_suite_real_python_syntax.c`) and `examples/test_real_python_libraries.rdy`.
 
 ### 0. Default Runtime Init Script & Configuration Engine (v7.198.0)
 Rudy v7.198.0 automatically loads and executes a user-defined startup script **before** any REPL session, script file execution, or `-c` command:

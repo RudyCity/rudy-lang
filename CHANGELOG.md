@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.199.0] - 2026-09-12
+
+### Added
+- **Direct Python Syntax Parity for Real Python Libraries (`src/polyglot/python_bridge_call.c`, `src/polyglot/python_bridge.c`, `src/runtime/vm_ops_import.c`, `src/runtime/vm_ops_oop.c`, `src/runtime/vm_call.c`, `src/stdlib/builtin_methods_dict.c`)**:
+  - Rudy now directly runs real Python libraries (`numpy`, `diffusers`, `torch`, etc.) using native Python syntax with zero artificial syntactic friction:
+    - Native module and symbol imports: `import numpy as np`, `from diffusers import DDPMScheduler`, `from math import sqrt`.
+    - Native attribute resolution: module attributes on foreign Python modules resolve seamlessly via `pyModuleResolveAttr()` on property access and imports.
+    - Full keyword arguments (`**kwargs`) support across Python functions and classes via `OP_CALL_KW` and `OP_INVOKE_KW` bridging to `pyHandleCallKw()` and `pyHandleInvokeKw()`.
+    - Zero-argument method calling support on Python object handles (e.g. `arr.tolist()`) without being misinterpreted as property access.
+    - Multidimensional tensor preservation: PyTorch and NumPy tensors with `.shape` are preserved as first-class `PyObject` handles instead of being prematurely coerced to scalar numbers.
+  - Added modular C execution helpers in `src/polyglot/python_bridge_call.c` to maintain strict <= 1,000 LOC ceiling across all VM and polyglot runtime files.
+- **Automated Test Suite #209 (`tests/test_suite_real_python_syntax.c`)**:
+  - Added comprehensive C unit test suite validating end-to-end Python library syntax (`import numpy as np`, `arr.tolist()`, `from diffusers import DDPMScheduler`, kwargs instantiation).
+
 ## [7.198.0] - 2026-09-11
 
 ### Added

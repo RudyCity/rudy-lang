@@ -1,0 +1,55 @@
+# Test Natural Python Syntax Driving Real Python Libraries in Rudy
+# (NumPy, Diffusers, PyTorch)
+import py
+import numpy as np
+import diffusers
+from numpy import array, zeros
+from diffusers import DDPMScheduler
+
+print("=== 1. Real NumPy Execution in Rudy ===")
+arr = np.array([10, 20, 30, 40])
+print("np.array    :", arr)
+print("arr.sum()   :", arr.sum())
+print("arr.tolist():", arr.tolist())
+assert(arr.sum() == 100)
+assert(arr.tolist() == [10, 20, 30, 40])
+
+z = zeros([2, 3])
+print("zeros shape :", z.shape)
+print("zeros sum   :", z.sum())
+assert(z.sum() == 0.0)
+
+print("\n=== 2. Real Diffusers Execution in Rudy ===")
+print("diffusers version:", diffusers.__version__)
+
+# Keyword arguments instantiation directly on Python class
+scheduler = DDPMScheduler(num_train_timesteps=1000, beta_schedule="linear")
+print("scheduler num_train_timesteps:", scheduler.num_train_timesteps)
+assert(scheduler.num_train_timesteps == 1000)
+
+scheduler.set_timesteps(20)
+print("scheduler timesteps count    :", len(scheduler.timesteps))
+print("scheduler timesteps          :", scheduler.timesteps.tolist())
+assert(len(scheduler.timesteps) == 20)
+
+print("\n=== 3. Forward and Reverse Diffusion Steps with Real Tensors ===")
+torch = py.import_module("torch")
+x0 = torch.randn([1, 4])
+noise = torch.randn([1, 4])
+print("original sample x0 :", x0)
+print("noise tensor       :", noise)
+
+# Forward diffusion: add noise at timestep 500
+t = torch.tensor([500])
+xt = scheduler.add_noise(x0, noise, t)
+print("noisy sample xt    :", xt)
+
+# Reverse diffusion step
+step_res = scheduler.step(noise, 500, xt)
+prev_sample = step_res.prev_sample
+print("prev_sample        :", prev_sample)
+print("prev_sample shape  :", prev_sample.shape)
+assert(prev_sample.shape[0] == 1)
+assert(prev_sample.shape[1] == 4)
+
+print("\n=== All Real Python Libraries Syntax Tests Succeeded 100%! ===")
