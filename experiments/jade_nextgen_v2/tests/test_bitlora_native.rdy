@@ -1,0 +1,67 @@
+import json
+import os
+import simd
+import time
+
+layer_file = "experiments/jade_nextgen_v2/chunks/layer_00.safetensors"
+if not os.path.exists(layer_file):
+    print("Layer 00 safetensors not found!")
+    exit(1)
+
+print("Opening:", layer_file)
+f = open(layer_file, "rb")
+hdr_bytes = f.read(8)
+hdr_len = 0
+for i in range(len(hdr_bytes)):
+    hdr_len += ord(hdr_bytes[i]) * (256 ** i)
+
+hdr_json = f.read(hdr_len)
+header = json.loads(hdr_json)
+data_base = 8 + hdr_len
+
+print("Safetensors header parsed successfully! Total tensors:", len(header))
+
+# Find a tensor to test, e.g. linear_attn.in_proj_a.weight [2048, 5120]
+target_name = None
+for k in header.keys():
+    if "gate_proj" in k:
+        target_name = k
+        break
+
+if target_name is None:
+    target_name = list(header.keys())[0]
+
+info = header[target_name]
+shape = info["shape"]
+offsets = info["data_offsets"]
+tlen = offsets[1] - offsets[0]
+
+print("Target tensor:", target_name, "shape:", shape, "bytes:", tlen)
+
+f.seek(data_base + offsets[0], 0)
+raw_bytes = f.read(tlen)
+f.close()
+
+rows = shape[0]
+cols = shape[1]
+rank = 16
+
+print("Starting native C simd.quantize_bitlora...")
+t0 = time.time()
+q = simd.quantize_bitlora(raw_bytes, rows, cols, rank)
+dt = time.time() - t0
+
+print("SUCCESS! Quantized in", round(dt, 3), "seconds!")
+print("Gamma:", q["gamma"])
+print("Sparsity:", round(q["sparsity"], 2), "%")
+print("Packed bytes length:", len(q["packed"]), "(orig BF16:", tlen, "bytes, compression:", round(float(tlen)/float(len(q["packed"])), 2), "x)")
+print("LoRA A bytes length:", len(q["lora_a"]), "LoRA B bytes length:", len(q["lora_b"]))
+
+# Now test forward pass with simd.bitlora_forward
+x = [1.0] * cols
+t1 = time.time()
+y = simd.bitlora_forward(x, q["packed"], q["lora_a"], q["lora_b"], rows, cols, rank, q["gamma"], 1.0)
+dt_fwd = time.time() - t1
+
+print("Forward pass completed in", round(dt_fwd * 1000, 2), "ms! Output vector length:", len(y))
+print("First 5 outputs:", [round(v, 4) for v in y[:5]])

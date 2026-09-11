@@ -152,6 +152,7 @@ set(RUDY_CORE_SOURCES
     src/stdlib/builtin_stdlib_simd.c
     src/stdlib/builtin_stdlib_simd_neural.c
     src/stdlib/builtin_stdlib_quant.c
+    src/stdlib/builtin_stdlib_bitlora.c
     src/stdlib/builtin_stdlib_dataset.c
     src/stdlib/builtin_stdlib_io.c
     src/stdlib/builtin_stdlib_data.c

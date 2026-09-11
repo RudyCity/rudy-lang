@@ -74,6 +74,7 @@ void registerBuiltinStdlibSimd(ObjModule* simdMod);
 void registerBuiltinStdlibSimdNeural(ObjModule* simdMod);
 void registerBuiltinStdlibQuant(ObjModule* simdMod, ObjModule* cudaMod);
 void registerBuiltinStdlibDataset(ObjModule* simdMod);
+void registerBuiltinStdlibBitlora(ObjModule* simdMod, ObjModule* cudaMod);
 void registerBuiltinStdlibIO(void);
 
 // SIMD kernels shared across stdlib modules

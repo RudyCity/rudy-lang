@@ -446,6 +446,7 @@ void registerBuiltinStdlibSys(void) {
     ObjModule* cudaMod = getOrCreateModule("cuda");
     registerBuiltinStdlibSimd(simdMod);
     registerBuiltinStdlibQuant(simdMod, cudaMod);
+    registerBuiltinStdlibBitlora(simdMod, cudaMod);
     registerBuiltinStdlibDataset(simdMod);
     registerBuiltinStdlibIO();
 }

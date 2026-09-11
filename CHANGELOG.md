@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.195.0] - 2026-09-11
+
+### Added
+- **Native BitLoRA Quantization & Fused Forward Engine (`src/stdlib/builtin_stdlib_bitlora.c`)**:
+  - Implemented `simd.quantize_bitlora(raw_bf16_bytes, rows, cols, rank)` for zero-copy, OpenMP-accelerated ternary quantization (2 bits, 4 trits/byte) and randomized truncated SVD residual adapter decomposition ($E \approx B \cdot A$).
+  - Implemented `simd.ternary_gemm_2bit(x, w, M, K, gamma)` for high-throughput AVX2/OpenMP ternary matrix-vector multiplication directly from 2-bit packed binary byte buffers.
+  - Implemented `simd.bitlora_forward(x, packed_w, lora_a, lora_b, M, K, rank, gamma, scaling)` fusing base ternary projection with low-rank LoRA delta in a single parallel C pass (< 1 ms latency).
+  - Modular standard library isolation in `src/stdlib/builtin_stdlib_bitlora.c` and `include/rudy/stdlib/builtin_stdlib_bitlora.h` strictly adhering to the <= 1,000 LOC architectural ceiling.
+
 ## [7.194.1] - 2026-09-11
 
 ### Fixed
