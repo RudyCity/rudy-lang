@@ -75,6 +75,31 @@ The REPL has readline-like history and works the same on Windows
 automatically detected from open delimiters `()[]{}` , trailing line
 continuations `\`, trailing block colons `:`, and active indentation levels.
 
+### Default Runtime Init Script & Configuration (v7.198.0+)
+
+Rudy automatically discovers and executes a user-defined startup script before entering the REPL, running a script, or executing `-c` inline code:
+
+**Search Order (first match wins):**
+1. `$RUDY_INIT` environment variable (explicit path override).
+2. Per-user init script: `%APPDATA%\rudy\init.rdy` (Windows) / `~/.rudy/init.rdy` (Unix/macOS).
+3. `./rudy.config.rdy` in the current working directory.
+
+```powershell
+# 1. Set up a persistent user init file (Windows)
+New-Item -Path "$env:APPDATA\rudy" -ItemType Directory -Force
+Set-Content "$env:APPDATA\rudy\init.rdy" "print('[rudy] user init loaded')"
+
+# 2. Run with environment override
+$env:RUDY_INIT = "C:\my_workspace\startup.rdy"
+.\build\Release\rudy.exe
+
+# 3. Suppress init script loading for a single invocation
+.\build\Release\rudy.exe --no-init
+
+# 4. Isolated mode (-I) also automatically suppresses init scripts
+.\build\Release\rudy.exe -I
+```
+
 ## 3. `rudy format` (v7.6.0+, comment-preserving v7.7.0+)
 
 ```powershell

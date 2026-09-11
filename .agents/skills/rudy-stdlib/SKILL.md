@@ -853,6 +853,77 @@ norm = simd.norm(a)
 silu_res = simd.silu(a)
 rms = simd.rms_norm(a)
 ```
+## heapq (v7.197.0+)
+
+Binary min-heap priority queue algorithms in pure ANSI C11. Supports numbers, strings, nested lists/tuples, and user-defined objects implementing `__lt__`.
+
+Function | Description
+---|---
+`heapq.heappush(heap, item)` | Push item onto heap, maintaining min-heap invariant ($O(\log N)$)
+`heapq.heappop(heap)` | Pop and return the smallest item from heap ($O(\log N)$)
+`heapq.heapify(list)` | Transform list into a min-heap in-place in linear time ($O(N)$)
+`heapq.heappushpop(heap, item)` | Fast combined push followed by pop
+`heapq.heapreplace(heap, item)` | Fast pop followed by push
+`heapq.nsmallest(n, iterable)` | Return a list with the $n$ smallest elements
+`heapq.nlargest(n, iterable)` | Return a list with the $n$ largest elements
+
+```rudy
+import heapq
+
+# 1. Basic min-heap operations
+h = []
+heapq.heappush(h, 30)
+heapq.heappush(h, 10)
+heapq.heappush(h, 20)
+print(heapq.heappop(h))  # 10
+
+# 2. In-place heapify
+nums = [50, 10, 40, 20, 30]
+heapq.heapify(nums)
+print(nums[0])  # 10 (minimum element at index 0)
+
+# 3. Top-N smallest and largest
+smallest_2 = heapq.nsmallest(2, nums)  # [10, 20]
+largest_2 = heapq.nlargest(2, nums)    # [50, 40]
+```
+
+## itertools (v7.197.0+)
+
+High-performance iterator building blocks and combinatoric generators in pure ANSI C11.
+
+Function | Description
+---|---
+`itertools.count(start=0, step=1)` | Infinite arithmetic progression: $start, start+step, \dots$
+`itertools.cycle(iterable)` | Infinite cyclical repetition over elements
+`itertools.repeat(object, times=None)` | Repeat an object endlessly or $times$ times
+`itertools.chain(*iterables)` | Chain consecutive iterables into a single sequence
+`itertools.islice(iterable, [start], stop, [step])` | Slice an iterator by index range
+`itertools.accumulate(iterable, func=None)` | Running cumulative sums or binary reductions
+`itertools.compress(data, selectors)` | Filter data elements corresponding to truthy selectors
+`itertools.filterfalse(predicate, iterable)` | Elements where `predicate(x)` is falsy
+`itertools.product(*iterables)` | Cartesian product of input iterables
+`itertools.permutations(iterable, r=None)` | All $r$-length permutations of elements
+`itertools.combinations(iterable, r)` | $r$-length combinations in sorted order without replacement
+
+```rudy
+import itertools
+
+# 1. Infinite and sequence chaining
+ch = itertools.chain([1, 2], [3, 4])  # [1, 2, 3, 4]
+
+# 2. Slicing and accumulation
+sl = itertools.islice([10, 20, 30, 40], 1, 3)  # [20, 30]
+acc = itertools.accumulate([1, 2, 3, 4])       # [1, 3, 6, 10]
+
+# 3. Filtering
+truthy = itertools.compress(["a", "b", "c"], [1, 0, 1])  # ["a", "c"]
+ff = itertools.filterfalse(lambda x: x > 2, [1, 2, 3, 4]) # [1, 2]
+
+# 4. Combinatorics
+prod = itertools.product([1, 2], ["a", "b"])  # [[1, 'a'], [1, 'b'], [2, 'a'], [2, 'b']]
+perms = itertools.permutations([1, 2, 3], 2)   # 6 permutations of length 2
+combs = itertools.combinations([1, 2, 3], 2)   # [[1, 2], [1, 3], [2, 3]]
+```
 
 ## Module path resolution
 

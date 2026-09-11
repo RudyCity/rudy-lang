@@ -128,6 +128,20 @@ ID  : {user_id}
 query = ("SELECT id, name "
          "FROM users "
          "WHERE active = 1")
+
+# 8. User-Defined Class Protocols & Stdlib Expansion (v7.196.0 - v7.198.0)
+class Pipeline:
+    def __init__(self, step): self.step = step
+    def __call__(self, x): return x * self.step        # __call__ protocol
+    def __contains__(self, item): return item > 0      # __contains__ protocol
+
+pipe = Pipeline(2)
+print(pipe(21))                                        # 42
+print(10 in pipe)                                      # True
+
+import heapq, itertools
+h = [30, 10, 20]; heapq.heapify(h)                     # Min-heap in-place
+prod = itertools.product([1, 2], ["a", "b"])           # Cartesian product
 ```
 
 ---
@@ -141,8 +155,14 @@ query = ("SELECT id, name "
 # Evaluasi ekspresi satu baris
 .\build\Release\rudy.exe -e "print([x**2 for x in range(10)])"
 
-# Interactive REPL
+# Interactive REPL (dengan default runtime init)
 .\build\Release\rudy.exe
+
+# Jalankan bersih tanpa script startup
+.\build\Release\rudy.exe --no-init
+
+# Override script startup kustom
+$env:RUDY_INIT = "init.rdy" ; .\build\Release\rudy.exe
 
 # Auto-format in-place
 .\build\Release\rudy.exe format -i app.rdy

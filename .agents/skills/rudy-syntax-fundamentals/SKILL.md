@@ -386,12 +386,105 @@ class PluginBase:
         print("Registered subclass:", cls.__name__)
 ```
 
-**Dunder methods** recognized by the VM: `__init__`, `__str__`,
-`__repr__`, `__getattr__`, `__get__`, `__set__`, `__set_name__`, `__init_subclass__`,
-`__contains__` (`in`), `__matmul__` (`@`), `__floordiv__` (`//`),
-`__enter__`, `__exit__`, `__len__`, `__iter__`, `__next__`,
-`__eq__`, `__lt__`, `__add__`, etc. See `examples/07_oop_classes.rdy`
-and `examples/17_context_managers_with.rdy`.
+### Callable Instances (`__call__`, v7.197.0+)
+
+Class instances can be called directly as functions (`inst(*args, **kwargs)`), with full class inheritance and native method dispatch:
+
+```rudy
+class Multiplier:
+    def __init__(self, factor):
+        self.factor = factor
+    def __call__(self, x):
+        return self.factor * x
+
+double = Multiplier(2)
+print(double(21))  # 42
+```
+
+### Custom Iteration Protocol (`__iter__`, `__next__`, v7.197.0+)
+
+Classes can implement custom iterable and iterator objects driving `for ... in` loops, `iter()`, `next(it, default)`, and `list()`:
+
+```rudy
+class Countdown:
+    def __init__(self, start):
+        self.val = start
+    def __iter__(self):
+        return self
+    def __next__(self):
+        if self.val <= 0:
+            raise StopIteration
+        curr = self.val
+        self.val -= 1
+        return curr
+
+for x in Countdown(3):
+    print(x)  # 3, 2, 1
+
+c = Countdown(2)
+print(next(c))      # 2
+print(next(c))      # 1
+print(next(c, -1))  # -1 (default fallback on StopIteration)
+```
+
+### Custom Membership Protocol (`__contains__`, v7.197.0+)
+
+Customizes the `in` and `not in` operators (`item in container`):
+
+```rudy
+class NumberRange:
+    def __init__(self, low, high):
+        self.low = low
+        self.high = high
+    def __contains__(self, item):
+        return self.low <= item <= self.high
+
+r = NumberRange(1, 100)
+print(50 in r)   # True
+print(200 in r)  # False
+```
+
+### Operator Overloading & Container Protocols (v7.196.0+)
+
+Classes can customize arithmetic, comparison, and subscripting operators:
+
+```rudy
+class Vector:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+    def __add__(self, other):
+        return Vector(self.x + other.x, self.y + other.y)
+    def __eq__(self, other):
+        return self.x == other.x and self.y == other.y
+    def __lt__(self, other):
+        return (self.x**2 + self.y**2) < (other.x**2 + other.y**2)
+    def __getitem__(self, idx):
+        return self.x if idx == 0 else self.y
+    def __setitem__(self, idx, val):
+        if idx == 0: self.x = val
+        else: self.y = val
+
+v1 = Vector(1, 2)
+v2 = Vector(3, 4)
+v3 = v1 + v2
+print(v3[0], v3[1])  # 4 6
+print(v1 < v2)       # True
+```
+
+**Dunder methods** recognized by the VM:
+- Initialization & lifecycle: `__init__`, `__init_subclass__`, `__slots__`
+- String representation: `__str__`, `__repr__`
+- Dynamic attributes & descriptors: `__getattr__`, `__get__`, `__set__`, `__set_name__`
+- Callable instances: `__call__` (v7.197.0+)
+- Iteration: `__iter__`, `__next__` (v7.197.0+)
+- Membership: `__contains__` (`in`, `not in`) (v7.197.0+)
+- Container subscripting: `__getitem__`, `__setitem__` (v7.196.0+)
+- Arithmetic & bitwise: `__add__`/`__radd__`, `__sub__`/`__rsub__`, `__mul__`/`__rmul__`, `__truediv__`/`__rtruediv__`, `__matmul__` (`@`), `__floordiv__` (`//`)
+- Comparisons: `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__`
+- Context managers: `__enter__`, `__exit__`
+- Sequences: `__len__`
+See `examples/07_oop_classes.rdy` and `examples/17_context_managers_with.rdy`.
 
 ## 8. Comprehensions and f-strings
 

@@ -10,6 +10,53 @@
 
 ## 🚀 Key Features of Rudy v7.198.0
 
+### 0. Default Runtime Init Script & Configuration Engine (v7.198.0)
+Rudy v7.198.0 automatically loads and executes a user-defined startup script **before** any REPL session, script file execution, or `-c` command:
+1. **Deterministic Search Order (First Match Wins)**:
+   - Priority 1: `$RUDY_INIT` environment variable (explicit path override).
+   - Priority 2: Per-user init script (`%APPDATA%\rudy\init.rdy` on Windows, `~/.rudy/init.rdy` on Unix/macOS).
+   - Priority 3: `./rudy.config.rdy` in the current working directory.
+2. **CLI Controls & Isolation**:
+   - `--no-init`: Explicitly bypasses loading the startup script for a single invocation.
+   - `-I` (Isolated mode): Automatically suppresses startup script execution and ignores environment variables.
+   - Non-fatal resilience: syntax or runtime errors inside the init script emit a warning to `stderr` without halting host script execution or REPL launch.
+3. **Modular ANSI C11 Architecture**:
+   - Dedicated `src/tooling/cli_init.c` (111 LOC) strictly adhering to the $\le 1000$ LOC ceiling per source file.
+   - Comprehensive C unit test suite #208 (`tests/test_suite_cli_init_runtime.c`).
+
+### 0. Advanced User-Defined Class Protocols, Iteration & Callable Instances (v7.197.0)
+Rudy v7.197.0 implements full native parity with Python-style object protocols for user-defined classes:
+1. **Callable Instances (`__call__`)**:
+   - Class instances can now be called directly as functions: `obj(*args, **kwargs)`.
+   - Full inheritance dispatch supporting both user-defined closures and native C methods, with graceful fallback to `forward()` when defined.
+2. **Custom Iteration Protocol (`__iter__` & `__next__`)**:
+   - Class instances can define `__iter__(self)` and `__next__(self)` to act as native iterables and iterators.
+   - Seamlessly drives `for item in custom_iterable:`, `iter(obj)`, `next(it, default)`, and `list(custom_iterable)`.
+   - Stack-safe `StopIteration` handling across closures and generator frames.
+3. **Custom Membership Testing (`__contains__`)**:
+   - Customizes the `in` and `not in` operators (`item in container`).
+   - Automatically falls back to sequential iteration protocol if `__contains__` is not defined.
+
+### 0. Modular ANSI C11 `heapq` & `itertools` Standard Libraries (v7.197.0)
+Decoupled, high-performance C implementations of standard priority queue and iterator combinator modules:
+1. **`import heapq` (`src/stdlib/builtin_stdlib_heapq.c`, 246 LOC)**:
+   - Binary min-heap operations: `heappush(heap, item)`, `heappop(heap)`, `heapify(list)`, `heappushpop(heap, item)`, `heapreplace(heap, item)`, `nsmallest(n, iterable)`, and `nlargest(n, iterable)`.
+   - Generalized comparison supporting numbers, strings, nested lists/tuples, and custom objects implementing `__lt__`.
+2. **`import itertools` (`src/stdlib/builtin_stdlib_itertools.c`, 468 LOC)**:
+   - Infinite iterators: `count(start, step)`, `cycle(iterable)`, `repeat(object, times)`.
+   - Terminating iterators: `chain(*iterables)`, `islice(iterable, start, stop, step)`, `accumulate(iterable, func)`, `compress(data, selectors)`, `filterfalse(predicate, iterable)`.
+   - Combinatoric iterators: `product(*iterables)`, `permutations(iterable, r)`, `combinations(iterable, r)`.
+   - Stack-safe closures, GC root registration, and zero-leak lifecycle management.
+
+### 0. Complete Dunder Operator Overloading & Container Protocols (v7.196.0)
+Full operator overloading capabilities for user-defined classes:
+1. **Arithmetic & Bitwise Dunders**:
+   - Forward and reverse binary operators: `__add__` / `__radd__`, `__sub__` / `__rsub__`, `__mul__` / `__rmul__`, `__truediv__` / `__rtruediv__`.
+2. **Comparison Dunders**:
+   - Rich comparisons: `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__`.
+3. **Container Subscripting**:
+   - Index and key access: `__getitem__(self, key)` and `__setitem__(self, key, value)`.
+
 ### 0. Native DeepSeek V4.1-Flash Architecture & Layout Transformations (v7.191.0)
 Rudy v7.191.0 introduces native C implementations of key architectural innovations from **DeepSeek V4.1-Flash** directly in core `torch` and `torch.nn`:
 1. **`torch.nn.CSA2` (Compressed Sparse Attention 2)**:
