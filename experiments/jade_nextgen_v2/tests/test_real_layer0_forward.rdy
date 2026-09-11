@@ -1,0 +1,110 @@
+import json
+import math
+import os
+import simd
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import qwen_embed as qe
+import qwen_lm_head as qh
+
+layer_idx = 0
+bcf = "experiments/jade_nextgen_v2/chunks/layer_" + str(layer_idx).zfill(2) + ".bitlora"
+mcf = bcf + ".json"
+
+if not os.path.exists(bcf) or not os.path.exists(mcf):
+    print("BitLoRA layer file not found:", bcf)
+    exit(1)
+
+print("Loading manifest:", mcf)
+f_m = open(mcf, "r")
+manifest = json.loads(f_m.read())
+f_m.close()
+
+print("Layer 0 manifest loaded! Total tensors:", len(manifest["tensors"]))
+print("Opening binary:", bcf, "(" + str(round(os.path.getsize(bcf) / 1024 / 1024, 2)) + " MB)")
+
+f_bin = open(bcf, "rb")
+
+# 1. Load RMSNorms
+t_n1 = manifest["tensors"]["input_layernorm.weight"]
+f_bin.seek(t_n1["offset"], 0)
+norm1_w = simd.bf16_to_fp32(f_bin.read(t_n1["len"]))
+
+t_n2 = manifest["tensors"]["post_attention_layernorm.weight"]
+f_bin.seek(t_n2["offset"], 0)
+norm2_w = simd.bf16_to_fp32(f_bin.read(t_n2["len"]))
+
+# 2. Load SwiGLU MLP BitLoRA weights
+tg = manifest["tensors"]["mlp.gate_proj.weight"]
+f_bin.seek(tg["packed_offset"], 0); gate_packed = f_bin.read(tg["packed_len"])
+f_bin.seek(tg["lora_a_offset"], 0); gate_la = f_bin.read(tg["lora_a_len"])
+f_bin.seek(tg["lora_b_offset"], 0); gate_lb = f_bin.read(tg["lora_b_len"])
+gate_gamma = tg["gamma"]
+
+tu = manifest["tensors"]["mlp.up_proj.weight"]
+f_bin.seek(tu["packed_offset"], 0); up_packed = f_bin.read(tu["packed_len"])
+f_bin.seek(tu["lora_a_offset"], 0); up_la = f_bin.read(tu["lora_a_len"])
+f_bin.seek(tu["lora_b_offset"], 0); up_lb = f_bin.read(tu["lora_b_len"])
+up_gamma = tu["gamma"]
+
+td = manifest["tensors"]["mlp.down_proj.weight"]
+f_bin.seek(td["packed_offset"], 0); down_packed = f_bin.read(td["packed_len"])
+f_bin.seek(td["lora_a_offset"], 0); down_la = f_bin.read(td["lora_a_len"])
+f_bin.seek(td["lora_b_offset"], 0); down_lb = f_bin.read(td["lora_b_len"])
+down_gamma = td["gamma"]
+
+# 3. Load Linear Attention QKV & Out BitLoRA weights
+t_qkv = manifest["tensors"]["linear_attn.in_proj_qkv.weight"]
+f_bin.seek(t_qkv["packed_offset"], 0); qkv_packed = f_bin.read(t_qkv["packed_len"])
+f_bin.seek(t_qkv["lora_a_offset"], 0); qkv_la = f_bin.read(t_qkv["lora_a_len"])
+f_bin.seek(t_qkv["lora_b_offset"], 0); qkv_lb = f_bin.read(t_qkv["lora_b_len"])
+qkv_gamma = t_qkv["gamma"]
+
+t_out = manifest["tensors"]["linear_attn.out_proj.weight"]
+f_bin.seek(t_out["packed_offset"], 0); out_packed = f_bin.read(t_out["packed_len"])
+f_bin.seek(t_out["lora_a_offset"], 0); out_la = f_bin.read(t_out["lora_a_len"])
+f_bin.seek(t_out["lora_b_offset"], 0); out_lb = f_bin.read(t_out["lora_b_len"])
+out_gamma = t_out["gamma"]
+
+f_bin.close()
+print("All layer weights loaded into memory successfully!")
+
+# Get real embedding for token "Halo" (e.g. token 36009)
+embed = qe.QwenEmbedding()
+x = embed.get_embedding(36009)
+print("Embedding for token 36009 dim:", len(x), "norm:", round(math.sqrt(sum([v*v for v in x])), 4))
+
+# Forward pass Layer 0:
+t0 = time.time()
+dim = 5120
+hid = 17408
+
+# Step 1: RMSNorm 1
+n1 = simd.rms_norm(x, 1e-6)
+n1_scaled = [n1[i] * norm1_w[i] for i in range(dim)]
+
+# Step 2: Linear Attention
+# Project QKV: [10240, 5120]
+qkv = simd.bitlora_forward(n1_scaled, qkv_packed, qkv_la, qkv_lb, 10240, 5120, 16, qkv_gamma, 1.0)
+# Project Out: [5120, 6144] (using first 6144 of qkv as context)
+ctx = qkv[:6144]
+attn_out = simd.bitlora_forward(ctx, out_packed, out_la, out_lb, 5120, 6144, 16, out_gamma, 1.0)
+h1 = [x[i] + attn_out[i] for i in range(dim)]
+
+# Step 3: RMSNorm 2
+n2 = simd.rms_norm(h1, 1e-6)
+n2_scaled = [n2[i] * norm2_w[i] for i in range(dim)]
+
+# Step 4: SwiGLU MLP
+gate = simd.bitlora_forward(n2_scaled, gate_packed, gate_la, gate_lb, hid, dim, 16, gate_gamma, 1.0)
+up = simd.bitlora_forward(n2_scaled, up_packed, up_la, up_lb, hid, dim, 16, up_gamma, 1.0)
+act = simd.mul(simd.silu(gate), up)
+mlp_out = simd.bitlora_forward(act, down_packed, down_la, down_lb, dim, hid, 16, down_gamma, 1.0)
+h2 = [h1[i] + mlp_out[i] for i in range(dim)]
+
+dt = time.time() - t0
+print("Layer 0 complete forward pass executed in", round(dt * 1000, 2), "ms!")
+print("Output norm:", round(math.sqrt(sum([v*v for v in h2])), 4))
+print("First 5 outputs:", [round(v, 4) for v in h2[:5]])

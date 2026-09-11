@@ -40,9 +40,21 @@ def batch_extract_and_convert(start_layer=4, end_layer=15, clean_safetensors=Tru
         bitlora_json = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora.json")
         sf_file = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".safetensors")
 
-        # Step 1: Check if BitLoRA already exists
-        if os.path.exists(bitlora_json) and os.path.getsize(bitlora_json) > 100:
-            print("  BitLoRA manifest already exists:", bitlora_json, "-> Skipping extraction")
+        bitlora_bin = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora")
+        is_real = False
+        if os.path.exists(bitlora_bin) and os.path.getsize(bitlora_bin) > 10000 and os.path.exists(bitlora_json):
+            try:
+                f_chk = open(bitlora_json, "r")
+                chk_meta = json.loads(f_chk.read())
+                f_chk.close()
+                if chk_meta.get("magic") == "BITLORA2":
+                    is_real = True
+            except Exception as e:
+                is_real = False
+
+        if is_real:
+            c_mb = round(os.path.getsize(bitlora_bin) / 1024 / 1024, 2)
+            print("  Genuine BitLoRA layer already exists:", bitlora_bin, "(" + str(c_mb) + " MB) -> Skipping")
             results.append({"layer": l_idx, "status": "already_exists"})
             continue
 

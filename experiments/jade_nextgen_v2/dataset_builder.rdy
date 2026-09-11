@@ -10,14 +10,20 @@ import sys
 
 DATA_DIR = "experiments/jade_nextgen_v2/data"
 CURATED_FILE = DATA_DIR + "/core_curated_sft.jsonl"
-EXTRACTED_FILE = DATA_DIR + "/wiki_code_extracted_sft.jsonl"
+REASONING_FILE = DATA_DIR + "/pristine_reasoning_sft.jsonl"
+SYSTEMS_FILE = DATA_DIR + "/pristine_systems_code_sft.jsonl"
+KNOWLEDGE_FILE = DATA_DIR + "/pristine_indonesia_knowledge_sft.jsonl"
 OUTPUT_FILE = DATA_DIR + "/jade_gold_sft.jsonl"
 
 def is_clean_response(resp):
-    if len(resp) < 50:
+    if len(resp) < 80:
         return False
-    # Must end with valid punctuation or code block
-    ends_clean = resp.endswith(".") or resp.endswith("!") or resp.endswith("?") or resp.endswith("```")
+    # Strip trailing quotes, whitespace, markdown bold/italic/parentheses
+    r_trim = resp.strip()
+    symbols = ["\"", "'", "*", ")", "`", "$", "}"]
+    while len(r_trim) > 0 and r_trim[-1] in symbols:
+        r_trim = r_trim[:-1].strip()
+    ends_clean = r_trim.endswith(".") or r_trim.endswith("!") or r_trim.endswith("?") or resp.strip().endswith("```") or resp.strip().endswith("$$")
     if not ends_clean:
         return False
     # Identity filter: ban outdated or hallucinated identities
@@ -30,12 +36,12 @@ def is_clean_response(resp):
 
 def build_gold_dataset():
     print("==================================================================")
-    print("   JADE NEXTGEN v2: GOLD SFT DATASET BUILDER & AUDITOR           ")
+    print("   JADE NEXTGEN v2: PRISTINE GOLD SFT DATASET BUILDER & AUDITOR   ")
     print("==================================================================")
 
     all_samples = []
     seen_prompts = {}
-    sources = [CURATED_FILE, EXTRACTED_FILE]
+    sources = [CURATED_FILE, REASONING_FILE, SYSTEMS_FILE, KNOWLEDGE_FILE]
 
     for src in sources:
         if not os.path.exists(src):

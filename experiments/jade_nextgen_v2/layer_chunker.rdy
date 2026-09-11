@@ -6,6 +6,7 @@
 # =============================================================================
 import json
 import os
+import struct
 import sys
 
 DEFAULT_MODEL_DIR = "models/Qwen3.8-27B"
@@ -163,9 +164,7 @@ def extract_layer_safetensors(layer_idx, out_dir="experiments/jade_nextgen_v2/ch
             return shard_cache[sname]
         sf = open(model_dir + "/" + sname, "rb")
         h_bytes = sf.read(8)
-        h_len = 0
-        for i in range(len(h_bytes)):
-            h_len += ord(h_bytes[i]) * (256 ** i)
+        h_len = struct.unpack("<Q", h_bytes)[0]
         h_json = sf.read(h_len)
         sf.close()
         meta = json.loads(h_json)
@@ -202,12 +201,7 @@ def extract_layer_safetensors(layer_idx, out_dir="experiments/jade_nextgen_v2/ch
     header_len = len(header_str)
 
     f_out = open(out_file, "wb")
-    len_bytes = ""
-    temp = header_len
-    for _ in range(8):
-        len_bytes += chr(temp % 256)
-        temp = temp // 256
-    f_out.write(len_bytes)
+    f_out.write(struct.pack("<Q", header_len))
     f_out.write(header_str)
 
     chunk_sz = 8 * 1024 * 1024

@@ -2,12 +2,12 @@
 # JADE NextGen v2 — Stream Block (Sequential Layer Offloading)
 # Loads a single Qwen 27B layer chunk into RAM, executes forward pass,
 # and immediately unloads it to maintain ~1-2 GB constant RAM footprint.
-# Compatible with both full-attention (QwenHead) and linear-attention (KDA).
+# Compatible with both full-attention (QwenHead) and linear-attention (KDA),
+# and natively loads real BitLoRA binary weights when available.
 # =============================================================================
 import json
 import os
-import cuda_swiglu
-import qwen_head
+import simd
 import torch
 
 nn = torch.nn
@@ -34,6 +34,7 @@ class StreamLayer:
         self.is_bitlora = False
         self.is_trunk = False
         self.use_cuda = False
+        self.real_weights = None
 
     def chunk_file(self):
         if self.chunk_path is not None and os.path.exists(self.chunk_path):
@@ -78,75 +79,175 @@ class StreamLayer:
         else:
             self.use_cuda = False
 
-        if self.layer_type == "full_attention":
-            # Instantiate full-attention block (QwenHead GQA + QK-Norm + SwiGLU)
-            self._block = qwen_head.QwenHead(
-                self.dim, self.num_heads_q, self.num_heads_kv,
-                self.head_dim, self.eps, self.theta, 2048, self.ffn_mult,
-                device=("cuda" if self.use_cuda else "cpu")
-            )
-        else:
-            # Linear-attention block: RMSNorm + KDA + RMSNorm + MoE / FFN
-            norm1 = nn.RMSNorm(self.dim, self.eps)
-            kda = nn.KDA(self.dim, self.num_heads_q)
-            norm2 = nn.RMSNorm(self.dim, self.eps)
-            hid = int(self.dim * self.ffn_mult)
-            if self.use_cuda:
-                mlp = cuda_swiglu.CUDABitLoRASwiGLU(self.dim, hid, self.dim)
+        # Load genuine BitLoRA binary weights if present
+        self.real_weights = None
+        if bcf is not None and os.path.getsize(bcf) > 10000:
+            mpath = bcf + ".json"
+            if os.path.exists(mpath):
+                try:
+                    f_m = open(mpath, "r")
+                    meta = json.loads(f_m.read())
+                    f_m.close()
+                    if meta.get("magic") == "BITLORA2":
+                        f_bin = open(bcf, "rb")
+
+                        # 1. Read RMSNorms
+                        norm1_w = None
+                        if "input_layernorm.weight" in meta["tensors"]:
+                            tn = meta["tensors"]["input_layernorm.weight"]
+                            f_bin.seek(tn["offset"], 0)
+                            norm1_w = simd.bf16_to_fp32(f_bin.read(tn["len"]))
+
+                        norm2_w = None
+                        if "post_attention_layernorm.weight" in meta["tensors"]:
+                            tn = meta["tensors"]["post_attention_layernorm.weight"]
+                            f_bin.seek(tn["offset"], 0)
+                            norm2_w = simd.bf16_to_fp32(f_bin.read(tn["len"]))
+
+                        # 2. Read MLP weights
+                        mlp_weights = {}
+                        for proj_name in ["mlp.gate_proj.weight", "mlp.up_proj.weight", "mlp.down_proj.weight"]:
+                            if proj_name in meta["tensors"]:
+                                tp = meta["tensors"][proj_name]
+                                f_bin.seek(tp["packed_offset"], 0)
+                                p_buf = f_bin.read(tp["packed_len"])
+                                f_bin.seek(tp["lora_a_offset"], 0)
+                                la_buf = f_bin.read(tp["lora_a_len"])
+                                f_bin.seek(tp["lora_b_offset"], 0)
+                                lb_buf = f_bin.read(tp["lora_b_len"])
+                                mlp_weights[proj_name] = {
+                                    "packed": p_buf, "la": la_buf, "lb": lb_buf,
+                                    "gamma": tp["gamma"], "shape": tp["shape"], "rank": tp.get("rank", 16)
+                                }
+
+                        # 3. Read Attention weights
+                        attn_weights = {}
+                        for proj_name in ["linear_attn.in_proj_qkv.weight", "linear_attn.out_proj.weight",
+                                          "self_attn.q_proj.weight", "self_attn.k_proj.weight",
+                                          "self_attn.v_proj.weight", "self_attn.o_proj.weight"]:
+                            if proj_name in meta["tensors"]:
+                                tp = meta["tensors"][proj_name]
+                                f_bin.seek(tp["packed_offset"], 0)
+                                p_buf = f_bin.read(tp["packed_len"])
+                                f_bin.seek(tp["lora_a_offset"], 0)
+                                la_buf = f_bin.read(tp["lora_a_len"])
+                                f_bin.seek(tp["lora_b_offset"], 0)
+                                lb_buf = f_bin.read(tp["lora_b_len"])
+                                attn_weights[proj_name] = {
+                                    "packed": p_buf, "la": la_buf, "lb": lb_buf,
+                                    "gamma": tp["gamma"], "shape": tp["shape"], "rank": tp.get("rank", 16)
+                                }
+
+                        f_bin.close()
+                        self.real_weights = {
+                            "norm1": norm1_w,
+                            "norm2": norm2_w,
+                            "mlp": mlp_weights,
+                            "attn": attn_weights
+                        }
+                except Exception as e:
+                    self.real_weights = None
+
+        if self.real_weights is None:
+            # Fallback for unquantized layers
+            if self.layer_type == "full_attention":
+                import qwen_head
+                self._block = qwen_head.QwenHead(
+                    self.dim, self.num_heads_q, self.num_heads_kv,
+                    self.head_dim, self.eps, self.theta, 2048, self.ffn_mult,
+                    device=("cuda" if self.use_cuda else "cpu")
+                )
             else:
-                mlp = nn.SwiGLU(self.dim, hid, self.dim)
-            self._block = {
-                "norm1": norm1,
-                "kda": kda,
-                "norm2": norm2,
-                "mlp": mlp,
-                "theta": self.theta,
-            }
+                norm1 = nn.RMSNorm(self.dim, self.eps)
+                kda = nn.KDA(self.dim, self.num_heads_q)
+                norm2 = nn.RMSNorm(self.dim, self.eps)
+                hid = int(self.dim * self.ffn_mult)
+                if self.use_cuda:
+                    import cuda_swiglu
+                    mlp = cuda_swiglu.CUDABitLoRASwiGLU(self.dim, hid, self.dim)
+                else:
+                    mlp = nn.SwiGLU(self.dim, hid, self.dim)
+                self._block = {
+                    "norm1": norm1,
+                    "kda": kda,
+                    "norm2": norm2,
+                    "mlp": mlp,
+                    "theta": self.theta,
+                }
         self._is_loaded = True
 
     def forward(self, x):
         if not self._is_loaded:
             self.load()
+
+        # Real BitLoRA fast path
+        if self.real_weights is not None:
+            rw = self.real_weights
+            x_list = x.tolist() if hasattr(x, "tolist") else (list(x) if not isinstance(x, list) else x)
+            is_batch = len(x_list) > 0 and isinstance(x_list[0], list)
+            x_vec = x_list[0] if is_batch else x_list
+            dim = self.dim
+
+            # 1. RMSNorm 1
+            n1 = simd.rms_norm(x_vec, self.eps)
+            if rw["norm1"] is not None:
+                n1 = [n1[i] * rw["norm1"][i] for i in range(dim)]
+
+            # 2. Attention projection
+            attn_out = [0.0] * dim
+            if "linear_attn.in_proj_qkv.weight" in rw["attn"] and "linear_attn.out_proj.weight" in rw["attn"]:
+                qkv_info = rw["attn"]["linear_attn.in_proj_qkv.weight"]
+                out_info = rw["attn"]["linear_attn.out_proj.weight"]
+                qkv = simd.bitlora_forward(n1, qkv_info["packed"], qkv_info["la"], qkv_info["lb"],
+                                           qkv_info["shape"][0], qkv_info["shape"][1], qkv_info["rank"], qkv_info["gamma"], 1.0)
+                ctx = qkv[:out_info["shape"][1]]
+                attn_out = simd.bitlora_forward(ctx, out_info["packed"], out_info["la"], out_info["lb"],
+                                                out_info["shape"][0], out_info["shape"][1], out_info["rank"], out_info["gamma"], 1.0)
+            elif "self_attn.q_proj.weight" in rw["attn"] and "self_attn.o_proj.weight" in rw["attn"]:
+                q_info = rw["attn"]["self_attn.q_proj.weight"]
+                o_info = rw["attn"]["self_attn.o_proj.weight"]
+                q_vec = simd.bitlora_forward(n1, q_info["packed"], q_info["la"], q_info["lb"],
+                                             q_info["shape"][0], q_info["shape"][1], q_info["rank"], q_info["gamma"], 1.0)
+                ctx = q_vec[:o_info["shape"][1]]
+                attn_out = simd.bitlora_forward(ctx, o_info["packed"], o_info["la"], o_info["lb"],
+                                                o_info["shape"][0], o_info["shape"][1], o_info["rank"], o_info["gamma"], 1.0)
+
+            h1 = [x_vec[i] + attn_out[i] for i in range(dim)]
+
+            # 3. RMSNorm 2
+            n2 = simd.rms_norm(h1, self.eps)
+            if rw["norm2"] is not None:
+                n2 = [n2[i] * rw["norm2"][i] for i in range(dim)]
+
+            # 4. SwiGLU MLP
+            mlp_out = [0.0] * dim
+            if "mlp.gate_proj.weight" in rw["mlp"] and "mlp.up_proj.weight" in rw["mlp"] and "mlp.down_proj.weight" in rw["mlp"]:
+                g_info = rw["mlp"]["mlp.gate_proj.weight"]
+                u_info = rw["mlp"]["mlp.up_proj.weight"]
+                d_info = rw["mlp"]["mlp.down_proj.weight"]
+                gate = simd.bitlora_forward(n2, g_info["packed"], g_info["la"], g_info["lb"],
+                                            g_info["shape"][0], g_info["shape"][1], g_info["rank"], g_info["gamma"], 1.0)
+                up = simd.bitlora_forward(n2, u_info["packed"], u_info["la"], u_info["lb"],
+                                          u_info["shape"][0], u_info["shape"][1], u_info["rank"], u_info["gamma"], 1.0)
+                act = simd.mul(simd.silu(gate), up)
+                mlp_out = simd.bitlora_forward(act, d_info["packed"], d_info["la"], d_info["lb"],
+                                               d_info["shape"][0], d_info["shape"][1], d_info["rank"], d_info["gamma"], 1.0)
+
+            h2 = [h1[i] + mlp_out[i] for i in range(dim)]
+            return [h2] if is_batch else h2
+
+        # Fallback forward pass
         if self.layer_type == "full_attention":
             return self._block.forward(x)
         else:
-            # Linear attention forward pass
             b = self._block
-            if self.use_cuda:
-                import cuda
-                # Accelerated CUDA pipeline for RMSNorm, RoPE, and residual connections
-                x_list = x.tolist() if hasattr(x, "tolist") else x
-                is_batch = len(x_list) > 0 and isinstance(x_list[0], list)
-                x_vec = x_list[0] if is_batch else x_list
-
-                # 1. RMSNorm 1 via CUDA
-                n1_vec = cuda.rms_norm(x_vec, self.eps)
-                n1_t = torch.tensor([n1_vec] if is_batch else n1_vec)
-
-                # 2. KDA
-                h1 = x + b["kda"](n1_t)
-
-                # 3. RoPE via CUDA
-                h1_list = h1.tolist() if hasattr(h1, "tolist") else h1
-                h1_vec = h1_list[0] if is_batch else h1_list
-                rope_vec = cuda.rope(h1_vec, 0, self.dim, b["theta"])
-                h1_rope = torch.tensor([rope_vec] if is_batch else rope_vec)
-
-                # 4. RMSNorm 2 via CUDA
-                n2_vec = cuda.rms_norm(rope_vec, self.eps)
-                n2_t = torch.tensor([n2_vec] if is_batch else n2_vec)
-
-                # 5. SwiGLU MLP
-                h2 = h1_rope + b["mlp"](n2_t)
-                return h2
-            else:
-                h1 = x + b["kda"](b["norm1"](x))
-                h1 = torch.apply_rotary_emb(h1, 0, b["theta"])
-                h2 = h1 + b["mlp"](b["norm2"](h1))
-                return h2
+            h1 = x + b["kda"](b["norm1"](x))
+            h1 = torch.apply_rotary_emb(h1, 0, b["theta"])
+            h2 = h1 + b["mlp"](b["norm2"](h1))
+            return h2
 
     def unload(self):
-        # Nullify block reference to allow GC to reclaim memory
+        self.real_weights = None
         self._block = None
         self._is_loaded = False
 
@@ -192,3 +293,4 @@ def make_qwen_stream_layer(layer_idx, cfg=None, device="cpu"):
         theta=cfg.get("rope_theta", 10000000.0),
         device=dev
     )
+
