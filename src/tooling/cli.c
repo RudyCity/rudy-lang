@@ -110,6 +110,7 @@ int parseCliOptions(int argc, const char* argv[], RudyCliOptions* opts) {
             }
             if (strncmp(arg, "--check-hash-based-pycs=", 24) == 0) { opts->checkHashPycs = arg + 24; i++; continue; }
             if (strcmp(arg, "--dry-run") == 0) { opts->dryRun = true; i++; continue; }
+            if (strcmp(arg, "--no-init") == 0) { opts->noInit = true; i++; continue; }
             fprintf(stderr, "Unknown option: %s\nuse -h for help\n", arg);
             return -1;
         }
@@ -567,6 +568,9 @@ int executeCli(const RudyCliOptions* opts) {
 
     /* Initialize sys module with CLI arguments and flags */
     setupSysModule(opts);
+
+    /* Run user startup init script (RUDY_INIT / ~/.rudy/init.rdy / rudy.config.rdy) */
+    runDefaultInitScript(opts);
 
     /* 1. Inline command (-c or -e) */
     if (opts->commandStr != NULL) {

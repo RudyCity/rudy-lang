@@ -281,6 +281,7 @@ set(RUDY_CORE_SOURCES
     src/enterprise/edge_services.c
     # tooling: CLI, REPL, LSP, packages, audit, mobile embedders
     src/tooling/cli.c
+    src/tooling/cli_init.c
     src/tooling/format.c
     src/tooling/repl.c
     src/tooling/lsp_server.c
@@ -339,6 +340,7 @@ add_executable(rudy_test
     tests/test_suite_deepseek_native_arch.c
     tests/test_suite_language_core_features.c
     tests/test_suite_language_protocols_and_itertools.c
+    tests/test_suite_cli_init_runtime.c
     tests/test_version_sync.c)
 
 if(WIN32)

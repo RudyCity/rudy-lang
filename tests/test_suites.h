@@ -212,5 +212,6 @@ void testCudaNeuralAutogradSuite(void);
 void testDeepSeekNativeArchSuite(void);
 void testLanguageCoreFeaturesSuite(void);
 void testLanguageProtocolsAndItertoolsSuite(void);
+void testCliInitRuntimeSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

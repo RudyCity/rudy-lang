@@ -40,6 +40,7 @@ typedef struct {
     bool debug;                     /* -d (debug parser/runtime output) */
     bool dryRun;                    /* -n / --dry-run (syntax & compilation check only, do not execute) */
     bool strict;                    /* --strict (strict type and warning mode) */
+    bool noInit;                    /* --no-init (skip default runtime init script) */
 
     /* -X implementation options */
     bool xDev;                      /* -X dev (development mode) */
@@ -84,6 +85,10 @@ void setupSysModule(const RudyCliOptions* opts);
 /* Execute the requested command, module, script, stdin, or interactive REPL.
  * Returns process exit code. */
 int executeCli(const RudyCliOptions* opts);
+
+/* Run the default runtime init script (RUDY_INIT env var, ~/.rudy/init.rdy,
+ * or ./rudy.config.rdy). Skipped when opts->noInit or opts->isolat is set. */
+void runDefaultInitScript(const RudyCliOptions* opts);
 
 /* Print help text to stdout. */
 void printCliHelp(bool showEnv, bool showX, bool showAll);

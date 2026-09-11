@@ -230,6 +230,7 @@ static const TestCase testCases[] = {
     {"testDeepSeekNativeArchSuite", testDeepSeekNativeArchSuite},
     {"testLanguageCoreFeaturesSuite", testLanguageCoreFeaturesSuite},
     {"testLanguageProtocolsAndItertoolsSuite", testLanguageProtocolsAndItertoolsSuite},
+    {"testCliInitRuntimeSuite", testCliInitRuntimeSuite},
     {"testVersionSync", testVersionSync},
 };
 

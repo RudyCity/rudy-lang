@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.197.0
+## 🚀 Key Features of Rudy v7.198.0
 
 ### 0. Native DeepSeek V4.1-Flash Architecture & Layout Transformations (v7.191.0)
 Rudy v7.191.0 introduces native C implementations of key architectural innovations from **DeepSeek V4.1-Flash** directly in core `torch` and `torch.nn`:
@@ -1304,6 +1304,34 @@ See [`docs/format.md`](docs/format.md) for the full reference.
 .\build\Release\rudy.exe -n script.rdy                            # POSIX-style short flag for dry-run verification
 .\build\Release\rudy.exe run --dry-run script.rdy                 # Subcommand dry-run verification
 .\build\Release\rudy.exe check script.rdy                         # Static lexical & Pratt AST checker
+```
+
+### 7.3. Default Runtime Init Script (`RUDY_INIT`, `~/.rudy/init.rdy`, `rudy.config.rdy`, `--no-init`)
+
+Rudy v7.198.0+ automatically loads and executes a user-defined startup script **before** any REPL, script file, or `-c` command. This lets you pre-load helpers, configure `sys.path`, define globals, or set up aliases.
+
+**Search order (first match wins):**
+
+| Priority | Location | Notes |
+|---|---|---|
+| 1 | `$RUDY_INIT` env var | Absolute path to any `.rdy` file |
+| 2 | `%APPDATA%\rudy\init.rdy` (Windows) / `~/.rudy/init.rdy` (Unix) | Per-user persistent init |
+| 3 | `./rudy.config.rdy` | Per-project init in current working directory |
+
+```powershell
+# Create a per-user init script on Windows
+New-Item -Path "$env:APPDATA\rudy" -ItemType Directory -Force
+Set-Content "$env:APPDATA\rudy\init.rdy" "print('[rudy] init loaded')"
+
+# Or use an env var override
+$env:RUDY_INIT = "C:\my_project\startup.rdy"
+.\build\Release\rudy.exe                   # runs startup.rdy, then REPL
+
+# Suppress init script for one invocation
+.\build\Release\rudy.exe --no-init         # clean REPL without init
+
+# Isolated mode (-I) also suppresses init
+.\build\Release\rudy.exe -I               # isolated: no env vars, no init script
 ```
 
 ### 7.3. Semantic Codebase AST Embedding & Search (`rudy embed`)

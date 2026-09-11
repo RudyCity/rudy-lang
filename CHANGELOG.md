@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.198.0] - 2026-09-11
+
+### Added
+- **Default Runtime Init Script (`src/tooling/cli_init.c`, `src/tooling/cli.c`, `include/rudy/tooling/cli.h`)**:
+  - Rudy now auto-loads and executes a user-defined startup script before any REPL session, script file, or `-c` command.
+  - Search order (first match wins):
+    1. `$RUDY_INIT` environment variable — absolute path to any `.rdy` file.
+    2. Per-user init file: `%APPDATA%\rudy\init.rdy` (Windows) or `~/.rudy/init.rdy` (Unix/macOS).
+    3. `./rudy.config.rdy` in the current working directory.
+  - Init script failures are non-fatal; a warning is printed to `stderr` and execution continues.
+  - Added `--no-init` CLI flag to suppress init script loading for this invocation.
+  - Init script is automatically skipped under `-I` (isolated mode) and `$RUDY_INIT` lookup is skipped under `-E` (ignore environment).
+  - Extracted into standalone `cli_init.c` module to keep `cli.c` within the strict 1,000-LOC ceiling.
+
 ## [7.197.0] - 2026-09-11
 
 ### Added
