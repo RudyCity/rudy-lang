@@ -36,8 +36,10 @@ void raiseException(Value exceptionVal) {
             vm.activeExceptionCount = handler->activeExceptionCount;
             vm.frameCount = handler->frameIndex;
             vm.stackTop = handler->stackTop;
-            CallFrame* frame = &vm.frames[vm.frameCount - 1];
-            frame->ip = handler->catchIp;
+            if (handler->catchIp != NULL && vm.frameCount > 0) {
+                CallFrame* frame = &vm.frames[vm.frameCount - 1];
+                frame->ip = handler->catchIp;
+            }
             push(exceptionVal);
             return;
         }

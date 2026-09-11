@@ -56,6 +56,7 @@ typedef struct {
     int32_t max_seq_len;
     float rope_theta;
     float norm_eps;
+    bool has_q_gate;
 
     ObjTensor* embd_weight;
     ObjTensor* out_norm;

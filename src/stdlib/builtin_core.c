@@ -1,6 +1,7 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/polyglot/python_bridge.h"
+#include "rudy/core/exceptions.h"
 static Value builtinPrint(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) {
         printValue(args[i]);
@@ -221,62 +222,42 @@ static Value builtinStr(int argCount, Value* args) {
 }
 
 static Value builtinInt(int argCount, Value* args) {
-    if (argCount != 1) {
-        runtimeError("int() takes exactly 1 argument.");
-        return NONE_VAL;
-    }
+    if (argCount != 1) { runtimeError("int() takes exactly 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_INT(val)) return val;
     if (IS_FLOAT(val)) return INT_VAL((int64_t)AS_FLOAT(val));
     if (IS_BOOL(val)) return INT_VAL(AS_BOOL(val) ? 1 : 0);
-    if (IS_STRING(val)) return INT_VAL(strtoll(AS_CSTRING(val), NULL, 0)); // I3 fix
-
+    if (IS_STRING(val)) return INT_VAL(strtoll(AS_CSTRING(val), NULL, 0));
     runtimeError("Cannot convert object to int.");
     return NONE_VAL;
 }
 
 static Value builtinFloat(int argCount, Value* args) {
-    if (argCount != 1) {
-        runtimeError("float() takes exactly 1 argument.");
-        return NONE_VAL;
-    }
+    if (argCount != 1) { runtimeError("float() takes exactly 1 argument."); return NONE_VAL; }
     Value val = args[0];
     if (IS_FLOAT(val)) return val;
     if (IS_INT(val)) return FLOAT_VAL((double)AS_INT(val));
     if (IS_BOOL(val)) return FLOAT_VAL(AS_BOOL(val) ? 1.0 : 0.0);
     if (IS_STRING(val)) return FLOAT_VAL(strtod(AS_CSTRING(val), NULL));
-
     runtimeError("Cannot convert object to float.");
     return NONE_VAL;
 }
 
 static Value builtinBool(int argCount, Value* args) {
-    if (argCount != 1) {
-        runtimeError("bool() takes exactly 1 argument.");
-        return NONE_VAL;
-    }
+    if (argCount != 1) { runtimeError("bool() takes exactly 1 argument."); return NONE_VAL; }
     return BOOL_VAL(isTruthy(args[0]));
 }
 
 static Value builtinAbs(int argCount, Value* args) {
-    if (argCount != 1) {
-        runtimeError("abs() takes exactly 1 argument.");
-        return NONE_VAL;
-    }
-    if (IS_INT(args[0])) {
-        int64_t n = AS_INT(args[0]);
-        return INT_VAL(n < 0 ? -n : n);
-    }
+    if (argCount != 1) { runtimeError("abs() takes exactly 1 argument."); return NONE_VAL; }
+    if (IS_INT(args[0])) { int64_t n = AS_INT(args[0]); return INT_VAL(n < 0 ? -n : n); }
     if (IS_FLOAT(args[0])) return FLOAT_VAL(fabs(AS_FLOAT(args[0])));
     runtimeError("abs() argument must be a number.");
     return NONE_VAL;
 }
 
 static Value builtinMin(int argCount, Value* args) {
-    if (argCount == 0) {
-        runtimeError("min() requires at least 1 argument.");
-        return NONE_VAL;
-    }
+    if (argCount == 0) { runtimeError("min() requires at least 1 argument."); return NONE_VAL; }
     if (argCount == 1 && IS_LIST(args[0])) {
         ObjList* list = AS_LIST(args[0]);
         if (list->items.count == 0) return NONE_VAL;
@@ -294,10 +275,7 @@ static Value builtinMin(int argCount, Value* args) {
 }
 
 static Value builtinMax(int argCount, Value* args) {
-    if (argCount == 0) {
-        runtimeError("max() requires at least 1 argument.");
-        return NONE_VAL;
-    }
+    if (argCount == 0) { runtimeError("max() requires at least 1 argument."); return NONE_VAL; }
     if (argCount == 1 && IS_LIST(args[0])) {
         ObjList* list = AS_LIST(args[0]);
         if (list->items.count == 0) return NONE_VAL;
@@ -315,15 +293,11 @@ static Value builtinMax(int argCount, Value* args) {
 }
 
 static Value builtinSum(int argCount, Value* args) {
-    if (argCount != 1 || !IS_LIST(args[0])) {
-        runtimeError("sum() takes exactly 1 list argument.");
-        return NONE_VAL;
-    }
+    if (argCount != 1 || !IS_LIST(args[0])) { runtimeError("sum() takes exactly 1 list argument."); return NONE_VAL; }
     ObjList* list = AS_LIST(args[0]);
     bool isFloat = false;
     double sumFloat = 0.0;
     int64_t sumInt = 0;
-
     for (int i = 0; i < list->items.count; i++) {
         Value val = list->items.values[i];
         if (IS_FLOAT(val)) {
@@ -338,14 +312,9 @@ static Value builtinSum(int argCount, Value* args) {
 }
 
 static Value builtinRound(int argCount, Value* args) {
-    if (argCount < 1 || argCount > 2) {
-        runtimeError("round() takes 1 or 2 arguments.");
-        return NONE_VAL;
-    }
+    if (argCount < 1 || argCount > 2) { runtimeError("round() takes 1 or 2 arguments."); return NONE_VAL; }
     double val = AS_NUMBER(args[0]);
-    int digits = 0;
-    if (argCount == 2 && IS_INT(args[1])) digits = (int)AS_INT(args[1]);
-
+    int digits = (argCount == 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
     if (digits == 0) return INT_VAL((int64_t)round(val));
     double factor = pow(10.0, digits);
     return FLOAT_VAL(round(val * factor) / factor);
@@ -551,75 +520,130 @@ static Value builtinExit(int argCount, Value* args) {
 }
 
 Value builtinNext(int argc, Value* args) {
-    if (argc < 1 || !IS_GENERATOR(args[0])) {
-        runtimeError("next() requires a generator.");
+    if (argc < 1) { runtimeError("next() requires at least 1 argument."); return NONE_VAL; }
+    if (IS_INSTANCE(args[0])) {
+        ObjInstance* inst = AS_INSTANCE(args[0]);
+        ObjClass* k = inst->klass;
+        ObjString* nextName = copyString("__next__", 8);
+        Value m = NONE_VAL;
+        while (k != NULL) {
+            if (tableGet(&k->methods, nextName, &m)) {
+                Value* before = vm.stackTop;
+                int savedHandlers = vm.tryHandlerCount;
+                if (vm.tryHandlerCount < TRY_HANDLERS_MAX) {
+                    TryHandler* h = &vm.tryHandlers[vm.tryHandlerCount++];
+                    h->frameIndex = vm.frameCount;
+                    h->catchIp = NULL;
+                    h->stackTop = before;
+                    h->activeExceptionCount = vm.activeExceptionCount;
+                    h->exType = copyString("StopIteration", 13);
+                }
+                Value res = NONE_VAL;
+                bool ok = false;
+                if (IS_NATIVE(m)) {
+                    ok = vmInvokeDunder0(args[0], "__next__", &res);
+                } else {
+                    push(args[0]);
+                    ok = callValue(m, 0) && run() == INTERPRET_OK;
+                    if (ok) res = pop();
+                }
+                bool exOccurred = (vm.tryHandlerCount == savedHandlers);
+                if (vm.tryHandlerCount > savedHandlers) vm.tryHandlerCount = savedHandlers;
+                if (ok && !exOccurred) return res;
+                while (vm.stackTop > before) pop();
+                if (argc >= 2) return args[1];
+                runtimeError("StopIteration: iterator is exhausted.");
+                return NONE_VAL;
+            }
+            k = k->superclass;
+        }
+    }
+    if (!IS_GENERATOR(args[0])) {
+        runtimeError("next() requires a generator or iterator object.");
         return NONE_VAL;
     }
     ObjGenerator* gen = AS_GENERATOR(args[0]);
     if (gen->isCompleted) {
+        if (argc >= 2) return args[1];
         runtimeError("StopIteration: generator is exhausted.");
         return NONE_VAL;
     }
-
     if (vm.frameCount == FRAMES_MAX) {
         runtimeError("Stack overflow while resuming generator.");
         return NONE_VAL;
     }
-
     CallFrame* frame = &vm.frames[vm.frameCount++];
     frame->closure = gen->closure;
+    frame->generator = gen;
     frame->ip = gen->closure->function->chunk.code + gen->ipOffset;
     frame->slots = vm.stackTop;
     frame->globals = (gen->closure->module != NULL) ? &gen->closure->module->globals : &vm.globals;
-
-    push(OBJ_VAL(gen));
-
     if (gen->frameSlots != NULL) {
-        for (int i = 1; i < gen->slotCount; i++) {
-            push(gen->frameSlots[i]);
-        }
+        for (int i = 0; i < gen->slotCount; i++) push(gen->frameSlots[i]);
     } else {
-        for (int i = 0; i < gen->closure->function->arity; i++) {
-            push(NONE_VAL);
-        }
+        push(OBJ_VAL(gen));
+        for (int i = 1; i < gen->closure->function->arity; i++) push(NONE_VAL);
     }
-
     InterpretResult res = run();
-    if (res == INTERPRET_OK) {
-        return pop();
-    }
+    if (res == INTERPRET_OK) return pop();
+    if (argc >= 2) return args[1];
     return NONE_VAL;
 }
 
-static Value builtinList(int argCount, Value* args) {
+static Value builtinIter(int argc, Value* args) {
+    if (argc < 1) { runtimeError("iter() requires at least 1 argument."); return NONE_VAL; }
+    Value v = args[0];
+    if (IS_GENERATOR(v)) return v;
+    if (IS_INSTANCE(v)) {
+        Value it = NONE_VAL;
+        if (vmInvokeDunder0(v, "__iter__", &it)) return it;
+    }
+    return v;
+}
+
+Value builtinList(int argCount, Value* args) {
     ObjList* list = newList();
     push(OBJ_VAL(list));
     if (argCount >= 1) {
         Value v = args[0];
         if (IS_LIST(v)) {
             ObjList* src = AS_LIST(v);
-            for (int i = 0; i < src->items.count; i++) {
-                listAppend(list, src->items.values[i]);
-            }
+            for (int i = 0; i < src->items.count; i++) listAppend(list, src->items.values[i]);
         } else if (IS_STRING(v)) {
             ObjString* s = AS_STRING(v);
-            for (int i = 0; i < s->length; i++) {
-                listAppend(list, OBJ_VAL(copyString(&s->chars[i], 1)));
-            }
+            for (int i = 0; i < s->length; i++) listAppend(list, OBJ_VAL(copyString(&s->chars[i], 1)));
         } else if (IS_DICT(v)) {
             ObjDict* d = AS_DICT(v);
             for (int i = 0; i < d->capacity; i++) {
-                if (d->entries[i].isOccupied && !d->entries[i].isTombstone) {
-                    listAppend(list, d->entries[i].key);
-                }
+                if (d->entries[i].isOccupied && !d->entries[i].isTombstone) listAppend(list, d->entries[i].key);
             }
         } else if (IS_GENERATOR(v)) {
             ObjGenerator* gen = AS_GENERATOR(v);
             while (!gen->isCompleted) {
                 Value item = builtinNext(1, &v);
-                if (!gen->isCompleted) {
+                if (!gen->isCompleted) listAppend(list, item);
+            }
+        } else if (IS_INSTANCE(v)) {
+            Value it = builtinIter(1, &v);
+            if (IS_GENERATOR(it)) {
+                ObjGenerator* gen = AS_GENERATOR(it);
+                while (!gen->isCompleted) {
+                    Value item = builtinNext(1, &it);
+                    if (!gen->isCompleted) listAppend(list, item);
+                }
+            } else if (IS_LIST(it) && it.as.obj != (Obj*)list) {
+                ObjList* src = AS_LIST(it);
+                for (int i = 0; i < src->items.count; i++) listAppend(list, src->items.values[i]);
+            } else if (IS_INSTANCE(it)) {
+                Value sentinel = OBJ_VAL(copyString("__STOP__", 8));
+                push(sentinel);
+                for (;;) {
+                    Value callArgs[2] = { it, sentinel };
+                    Value item = builtinNext(2, callArgs);
+                    if (valuesEqual(item, sentinel)) break;
                     listAppend(list, item);
                 }
+                pop();
             }
         }
     }
@@ -635,18 +659,14 @@ static Value builtinDict(int argCount, Value* args) {
         if (IS_DICT(v)) {
             ObjDict* src = AS_DICT(v);
             for (int i = 0; i < src->capacity; i++) {
-                if (src->entries[i].isOccupied && !src->entries[i].isTombstone) {
-                    dictSet(dict, src->entries[i].key, src->entries[i].value);
-                }
+                if (src->entries[i].isOccupied && !src->entries[i].isTombstone) dictSet(dict, src->entries[i].key, src->entries[i].value);
             }
         } else if (IS_LIST(v)) {
             ObjList* src = AS_LIST(v);
             for (int i = 0; i < src->items.count; i++) {
                 if (IS_LIST(src->items.values[i])) {
                     ObjList* pair = AS_LIST(src->items.values[i]);
-                    if (pair->items.count >= 2) {
-                        dictSet(dict, pair->items.values[0], pair->items.values[1]);
-                    }
+                    if (pair->items.count >= 2) dictSet(dict, pair->items.values[0], pair->items.values[1]);
                 }
             }
         }
@@ -666,29 +686,21 @@ static Value builtinSet(int argCount, Value* args) {
     if (argCount >= 1) {
         if (IS_LIST(args[0])) {
             ObjList* list = AS_LIST(args[0]);
-            for (int i = 0; i < list->items.count; i++) {
-                dictSet(elements, list->items.values[i], BOOL_VAL(true));
-            }
+            for (int i = 0; i < list->items.count; i++) dictSet(elements, list->items.values[i], BOOL_VAL(true));
         } else if (IS_STRING(args[0])) {
             ObjString* str = AS_STRING(args[0]);
-            for (int i = 0; i < str->length; i++) {
-                dictSet(elements, OBJ_VAL(copyString(&str->chars[i], 1)), BOOL_VAL(true));
-            }
+            for (int i = 0; i < str->length; i++) dictSet(elements, OBJ_VAL(copyString(&str->chars[i], 1)), BOOL_VAL(true));
         } else if (IS_DICT(args[0])) {
             ObjDict* src = AS_DICT(args[0]);
             Value elemVal;
             if (dictGet(src, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
                 ObjDict* srcElem = AS_DICT(elemVal);
                 for (int i = 0; i < srcElem->capacity; i++) {
-                    if (srcElem->entries[i].isOccupied && !srcElem->entries[i].isTombstone) {
-                        dictSet(elements, srcElem->entries[i].key, BOOL_VAL(true));
-                    }
+                    if (srcElem->entries[i].isOccupied && !srcElem->entries[i].isTombstone) dictSet(elements, srcElem->entries[i].key, BOOL_VAL(true));
                 }
             } else {
                 for (int i = 0; i < src->capacity; i++) {
-                    if (src->entries[i].isOccupied && !src->entries[i].isTombstone) {
-                        dictSet(elements, src->entries[i].key, BOOL_VAL(true));
-                    }
+                    if (src->entries[i].isOccupied && !src->entries[i].isTombstone) dictSet(elements, src->entries[i].key, BOOL_VAL(true));
                 }
             }
         }
@@ -869,19 +881,14 @@ static Value builtinIsinstance(int argCount, Value* args) {
 static Value builtinSorted(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
     ObjList* src = AS_LIST(args[0]);
-    /* optional second arg: reverse=True */
     bool reverse = (argCount >= 2 && IS_BOOL(args[1])) ? AS_BOOL(args[1]) : false;
     ObjList* res = newList();
     push(OBJ_VAL(res));
-    for (int i = 0; i < src->items.count; i++) {
-        listAppend(res, src->items.values[i]);
-    }
-    /* bubble sort */
+    for (int i = 0; i < src->items.count; i++) listAppend(res, src->items.values[i]);
     int n = res->items.count;
     for (int i = 0; i < n - 1; i++) {
         for (int j = 0; j < n - i - 1; j++) {
-            Value a = res->items.values[j];
-            Value b = res->items.values[j + 1];
+            Value a = res->items.values[j], b = res->items.values[j + 1];
             bool swap = false;
             if (IS_NUMBER(a) && IS_NUMBER(b)) {
                 swap = reverse ? (AS_NUMBER(a) < AS_NUMBER(b)) : (AS_NUMBER(a) > AS_NUMBER(b));
@@ -890,9 +897,8 @@ static Value builtinSorted(int argCount, Value* args) {
                 swap = reverse ? (cmp < 0) : (cmp > 0);
             }
             if (swap) {
-                Value tmp = res->items.values[j];
-                res->items.values[j] = res->items.values[j + 1];
-                res->items.values[j + 1] = tmp;
+                res->items.values[j] = b;
+                res->items.values[j + 1] = a;
             }
         }
     }
@@ -905,9 +911,7 @@ static Value builtinReversed(int argCount, Value* args) {
     ObjList* src = AS_LIST(args[0]);
     ObjList* res = newList();
     push(OBJ_VAL(res));
-    for (int i = src->items.count - 1; i >= 0; i--) {
-        listAppend(res, src->items.values[i]);
-    }
+    for (int i = src->items.count - 1; i >= 0; i--) listAppend(res, src->items.values[i]);
     pop();
     return OBJ_VAL(res);
 }
@@ -953,8 +957,6 @@ static Value builtinFilter(int argCount, Value* args) {
     pop();
     return OBJ_VAL(res);
 }
-
-
 void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "print", builtinPrint, -1);
     defineNativeInTable(&vm.globals, "input", builtinInput, -1);
@@ -976,13 +978,11 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "readFile", builtinReadFile, 1);
     defineNativeInTable(&vm.globals, "writeFile", builtinWriteFile, 2);
     defineNativeInTable(&vm.globals, "appendFile", builtinAppendFile, 2);
-    defineNativeInTable(&vm.globals, "next", builtinNext, 1);
+    defineNativeInTable(&vm.globals, "next", builtinNext, -1);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
-
-    // Added standard builtins
     defineNativeInTable(&vm.globals, "list", builtinList, -1);
     defineNativeInTable(&vm.globals, "tuple", builtinList, -1);
-    defineNativeInTable(&vm.globals, "iter", builtinList, -1);
+    defineNativeInTable(&vm.globals, "iter", builtinIter, -1);
     defineNativeInTable(&vm.globals, "dict", builtinDict, -1);
     defineNativeInTable(&vm.globals, "set", builtinSet, -1);
     defineNativeInTable(&vm.globals, "enumerate", builtinEnumerate, -1);

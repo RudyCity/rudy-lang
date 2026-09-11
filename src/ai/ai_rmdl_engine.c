@@ -193,6 +193,32 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if (lw->ssm_norm != NULL) dequantize1DToFloat(lw->ssm_norm, lw->ssm_norm_f, 128);
     }
 
+    /* Dynamically inspect layer 0 tensors to detect architecture & head dimensions */
+    RmdlLayerWeights* lw0 = &ctx->layers[0];
+    int64_t qOutDim = (lw0->q_proj && lw0->q_proj->ndim >= 2) ? lw0->q_proj->shape[1] : 0;
+    int64_t kOutDim = (lw0->k_proj && lw0->k_proj->ndim >= 2) ? lw0->k_proj->shape[1] : 0;
+    if (lw0->gate_proj && lw0->gate_proj->ndim >= 2) {
+        intermediateDim = lw0->gate_proj->shape[1];
+        ctx->intermediate_dim = intermediateDim;
+    }
+
+    bool hasQGate = (lw0->attn_gate != NULL) || (qOutDim > 0 && qOutDim == (int64_t)nHeads * 512);
+    ctx->has_q_gate = hasQGate;
+
+    if (hasQGate) {
+        ctx->head_dim = 256;
+        ctx->n_kv_heads = 4;
+        ctx->kv_dim = 1024;
+        ctx->rope_dim = 64;
+    } else {
+        ctx->head_dim = (nHeads > 0) ? (dim / nHeads) : 128;
+        if (ctx->head_dim <= 0) ctx->head_dim = 128;
+        ctx->kv_dim = (kOutDim > 0) ? kOutDim : ((int64_t)nKvHeads * ctx->head_dim);
+        ctx->n_kv_heads = (int32_t)(ctx->kv_dim / ctx->head_dim);
+        if (ctx->n_kv_heads <= 0) ctx->n_kv_heads = 1;
+        ctx->rope_dim = ctx->head_dim;
+    }
+
     /* 4. Allocate KV-Cache: [n_layers * max_seq_len * kv_dim] (GQA-correct) */
     size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)ctx->kv_dim * sizeof(float);
     ctx->k_cache = (float*)calloc(1, kvCacheSize);
@@ -205,13 +231,28 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     ctx->ssm_recurrent_state = (float*)calloc(1, ssmRecSize);
 
     /* 6. Preallocate Working Activation Buffers */
+    size_t normCap = (size_t)dim;
+    if ((size_t)ctx->intermediate_dim > normCap) normCap = (size_t)ctx->intermediate_dim;
+    if ((size_t)ctx->head_dim > normCap) normCap = (size_t)ctx->head_dim;
+
+    size_t qCap = (size_t)nHeads * (size_t)ctx->head_dim;
+    if (ctx->has_q_gate && qCap < 8192) qCap = 8192;
+    if (qCap < (size_t)dim) qCap = (size_t)dim;
+
+    size_t kvCap = (size_t)ctx->kv_dim;
+    if (kvCap < 1024) kvCap = 1024;
+
+    size_t attnOutCap = (size_t)nHeads * (size_t)ctx->head_dim;
+    if (attnOutCap < 8192) attnOutCap = 8192;
+    if (attnOutCap < (size_t)dim) attnOutCap = (size_t)dim;
+
     ctx->h_buf           = (float*)calloc(1, (size_t)dim * sizeof(float));
     ctx->norm_buf        = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->norm_weight_buf = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
-    ctx->q_buf           = (float*)calloc(1, 8192 * sizeof(float));
-    ctx->k_buf           = (float*)calloc(1, (size_t)ctx->kv_dim * sizeof(float));
-    ctx->v_buf           = (float*)calloc(1, (size_t)ctx->kv_dim * sizeof(float));
-    ctx->attn_out_buf    = (float*)calloc(1, 8192 * sizeof(float));
+    ctx->norm_weight_buf = (float*)calloc(1, normCap * sizeof(float));
+    ctx->q_buf           = (float*)calloc(1, qCap * sizeof(float));
+    ctx->k_buf           = (float*)calloc(1, kvCap * sizeof(float));
+    ctx->v_buf           = (float*)calloc(1, kvCap * sizeof(float));
+    ctx->attn_out_buf    = (float*)calloc(1, attnOutCap * sizeof(float));
     ctx->gate_buf        = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
     ctx->up_buf          = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
     ctx->ffn_out_buf     = (float*)calloc(1, (size_t)dim * sizeof(float));
@@ -349,20 +390,29 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             /* ----------------------------------------------------------------
              * Type A: Standard Multi-Head Attention with Q-Gate and GQA
              * ---------------------------------------------------------------- */
-            int64_t hDim = ctx->head_dim;       /* 256 */
-            int32_t nHeads = ctx->n_heads;      /* 16 */
-            int32_t nKvHeads = ctx->n_kv_heads; /* 4 */
-            int64_t kvDim = ctx->kv_dim;        /* 1024 */
+            int64_t hDim = ctx->head_dim;
+            int32_t nHeads = ctx->n_heads;
+            int32_t nKvHeads = ctx->n_kv_heads;
+            int64_t kvDim = ctx->kv_dim;
 
-            /* Q & Gate Projection */
-            rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->attn_out_buf, dim, 8192);
-            if (ctx->lora && l < ctx->lora->n_layers) {
-                rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->attn_out_buf);
-            }
-            for (int32_t h = 0; h < nHeads; h++) {
-                const float* srcHead = ctx->attn_out_buf + (int64_t)h * 512;
-                memcpy(ctx->q_buf + (int64_t)h * hDim, srcHead, (size_t)hDim * sizeof(float));
-                memcpy(ctx->gate_buf + (int64_t)h * hDim, srcHead + 256, (size_t)hDim * sizeof(float));
+            if (ctx->has_q_gate) {
+                /* Q & Gate Projection (Qwen3.8 Gated Attention) */
+                rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->attn_out_buf, dim, 8192);
+                if (ctx->lora && l < ctx->lora->n_layers) {
+                    rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->attn_out_buf);
+                }
+                for (int32_t h = 0; h < nHeads; h++) {
+                    const float* srcHead = ctx->attn_out_buf + (int64_t)h * 512;
+                    memcpy(ctx->q_buf + (int64_t)h * hDim, srcHead, (size_t)hDim * sizeof(float));
+                    memcpy(ctx->gate_buf + (int64_t)h * hDim, srcHead + 256, (size_t)hDim * sizeof(float));
+                }
+            } else {
+                /* Standard Multi-Head / Grouped-Query Attention (LLaMA / MiniCPM) */
+                int64_t qDim = (int64_t)nHeads * hDim;
+                rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->q_buf, dim, qDim);
+                if (ctx->lora && l < ctx->lora->n_layers) {
+                    rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->q_buf);
+                }
             }
 
             /* K & V Projections */
@@ -401,7 +451,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             float qkScale = 1.0f / sqrtf((float)hDim);
             int evalLen = pos + 1;
             if (evalLen > ctx->max_seq_len) evalLen = ctx->max_seq_len;
-            int gqaRatio = nHeads / nKvHeads;
+            if (evalLen > 512) evalLen = 512;
+            int gqaRatio = (nKvHeads > 0) ? (nHeads / nKvHeads) : 1;
+            if (gqaRatio <= 0) gqaRatio = 1;
             float scores[512];
 
             for (int32_t h = 0; h < nHeads; h++) {
@@ -438,13 +490,19 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 }
             }
 
-            /* Elementwise Gating: attn_out *= sigmoid(gate) */
-            for (int64_t d = 0; d < 4096; d++) {
-                ctx->attn_out_buf[d] *= stable_sigmoid(ctx->gate_buf[d]);
+            if (ctx->has_q_gate) {
+                /* Elementwise Gating: attn_out *= sigmoid(gate) */
+                for (int64_t d = 0; d < 4096; d++) {
+                    ctx->attn_out_buf[d] *= stable_sigmoid(ctx->gate_buf[d]);
+                }
+
+                /* Output Projection */
+                rmdlDispatchGemv(ctx->attn_out_buf, lw->out_proj, ctx->ffn_out_buf, 4096, dim);
+            } else {
+                int64_t attnOutDim = (int64_t)nHeads * hDim;
+                rmdlDispatchGemv(ctx->attn_out_buf, lw->out_proj, ctx->ffn_out_buf, attnOutDim, dim);
             }
 
-            /* Output Projection */
-            rmdlDispatchGemv(ctx->attn_out_buf, lw->out_proj, ctx->ffn_out_buf, 4096, dim);
             if (ctx->lora && l < ctx->lora->n_layers) {
                 rmdlLoraApply(&ctx->lora->layers[l].out_proj, ctx->attn_out_buf, ctx->ffn_out_buf);
             }

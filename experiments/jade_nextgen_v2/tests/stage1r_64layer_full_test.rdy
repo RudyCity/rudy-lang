@@ -49,10 +49,11 @@ full_attn_count = 0
 linear_attn_count = 0
 
 for l in range(64):
-    if not reader.is_layer_aligned(l):
+    is_al = reader.is_layer_aligned(l)
+    if not is_al:
         all_aligned = False
     layer_data = reader.read_layer_parsed(l)
-    assert layer_data is not None, "Failed to read layer " + str(l)
+    assert layer_data != None, "Failed to read layer " + str(l)
     tensors = layer_data.get("tensors", {})
     assert len(tensors) > 0, "Layer " + str(l) + " has no tensors"
 

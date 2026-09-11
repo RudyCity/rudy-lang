@@ -615,18 +615,83 @@ bool vmExecuteIn(void) {
         if (hasContains) {
             push(container);
             push(elem);
-            if (callValue(method, 1)) {
-                if (run() == INTERPRET_OK) {
-                    Value res = pop();
-                    push(BOOL_VAL(isTruthy(res)));
-                    return true;
-                }
+            if (callValue(method, 1) && run() == INTERPRET_OK) {
+                Value res = pop();
+                push(BOOL_VAL(isTruthy(res)));
+                return true;
             }
             return false;
+        }
+        // Fallback: iterate over container if iterable
+        push(container);
+        if (vmExecuteIter()) {
+            Value seq = pop();
+            if (IS_LIST(seq)) {
+                ObjList* l = AS_LIST(seq);
+                bool found = false;
+                for (int i = 0; i < l->items.count; i++) {
+                    if (valuesEqual(l->items.values[i], elem)) { found = true; break; }
+                }
+                push(BOOL_VAL(found));
+                return true;
+            }
+        } else {
+            pop();
         }
     }
     runtimeError("Type is not iterable for 'in' operator.");
     return false;
+}
+
+bool vmExecuteIter(void) {
+    Value v = peek(0);
+    if (IS_INSTANCE(v)) {
+        Value it = NONE_VAL;
+        if (vmInvokeDunder0(v, "__iter__", &it)) {
+            pop(); // pop v
+            push(it);
+            v = it;
+        }
+    }
+    if (IS_GENERATOR(v)) {
+        ObjGenerator* gen = AS_GENERATOR(v);
+        ObjList* list = newList();
+        push(OBJ_VAL(list));
+        while (!gen->isCompleted) {
+            Value item = builtinNext(1, &v);
+            if (!gen->isCompleted) listAppend(list, item);
+        }
+        pop(); // list
+        pop(); // generator
+        push(OBJ_VAL(list));
+    } else if (IS_INSTANCE(v)) {
+        ObjList* list = newList();
+        push(OBJ_VAL(list));
+        for (;;) {
+            Value* beforeStack = vm.stackTop;
+            int savedHandlers = vm.tryHandlerCount;
+            if (vm.tryHandlerCount < TRY_HANDLERS_MAX) {
+                TryHandler* h = &vm.tryHandlers[vm.tryHandlerCount++];
+                h->frameIndex = vm.frameCount;
+                h->catchIp = NULL;
+                h->stackTop = beforeStack;
+                h->activeExceptionCount = vm.activeExceptionCount;
+                h->exType = copyString("StopIteration", 13);
+            }
+            Value item = NONE_VAL;
+            bool ok = vmInvokeDunder0(v, "__next__", &item);
+            if (vm.tryHandlerCount > savedHandlers) vm.tryHandlerCount = savedHandlers;
+            if (ok) listAppend(list, item);
+            else {
+                while (vm.stackTop > beforeStack) pop();
+                break;
+            }
+        }
+        pop(); // list
+        pop(); // iterator instance
+        push(OBJ_VAL(list));
+    }
+    return true;
 }
 
 void vmExecuteBuildSet(int count) {
@@ -673,23 +738,4 @@ bool vmExecuteDeleteIndex(void) {
     }
     runtimeError("del[] not supported for this type.");
     return false;
-}
-
-bool vmExecuteIter(void) {
-    Value v = peek(0);
-    if (IS_GENERATOR(v)) {
-        ObjGenerator* gen = AS_GENERATOR(v);
-        ObjList* list = newList();
-        push(OBJ_VAL(list));
-        while (!gen->isCompleted) {
-            Value item = builtinNext(1, &v);
-            if (!gen->isCompleted) {
-                listAppend(list, item);
-            }
-        }
-        pop(); // list
-        pop(); // generator
-        push(OBJ_VAL(list));
-    }
-    return true;
 }

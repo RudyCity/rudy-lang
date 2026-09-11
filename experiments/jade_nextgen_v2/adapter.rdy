@@ -19,7 +19,8 @@ class BitLoRAAdapter:
         self.load()
 
     def load(self):
-        if not os.path.exists(self.checkpoint_path):
+        has_ckpt = os.exists(self.checkpoint_path)
+        if not has_ckpt:
             print("Adapter checkpoint not found:", self.checkpoint_path)
             return False
         try:

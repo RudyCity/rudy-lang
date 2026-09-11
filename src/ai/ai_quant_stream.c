@@ -2,6 +2,7 @@
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"
+#include "rudy/ai/cuda_autograd.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,6 +82,12 @@ const double* tensorGetDataOrDequant(ObjTensor* t) {
         if (!newBuf) return NULL;
         s_dequantScratch = newBuf;
         s_scratchCap = newCap;
+    }
+
+    if (t->onGpu && t->intParam3 == 1 && t->gpuPointer != NULL) {
+        /* FP64 CUDA tensor — host buffer was freed after .cuda(), sync back */
+        cudaTensorSyncToHost(t);  /* re-allocs t->data and copies D2H */
+        if (t->data != NULL) return t->data;
     }
 
     if (!t->gpuPointer) {

@@ -50,6 +50,7 @@ static fn_cuda_device_alloc g_cudaDeviceAlloc = NULL;
 static fn_cuda_device_free g_cudaDeviceFree = NULL;
 static fn_cuda_memcpy_h2d g_cudaMemcpyH2D = NULL;
 static fn_cuda_memcpy_d2h g_cudaMemcpyD2H = NULL;
+static fn_cuda_memcpy_d2h g_cudaMemcpyD2D = NULL;
 static fn_cuda_device_sync g_cudaDeviceSync = NULL;
 
 static fn_cuda_linear_fwd g_cudaLinearFwd = NULL;
@@ -68,6 +69,10 @@ static fn_cuda_cross_entropy_fwd g_cudaCrossEntropyFwd = NULL;
 static fn_cuda_cross_entropy_bwd g_cudaCrossEntropyBwd = NULL;
 static fn_cuda_sgd_step g_cudaSGDStep = NULL;
 static fn_cuda_rope_fwd g_cudaRoPEFwd = NULL;
+typedef int (*fn_cuda_device_memset)(void*, int, size_t);
+typedef int (*fn_cuda_transpose)(const double*, double*, int, int);
+static fn_cuda_device_memset g_cudaDeviceMemset = NULL;
+static fn_cuda_transpose g_cudaTranspose = NULL;
 
 static bool g_initAttempted = false;
 static bool g_isReady = false;
@@ -88,7 +93,10 @@ bool cudaAutogradInit(void) {
         g_cudaDeviceFree = (fn_cuda_device_free)GetProcAddress(g_cudaDll, "rudy_cuda_device_free");
         g_cudaMemcpyH2D = (fn_cuda_memcpy_h2d)GetProcAddress(g_cudaDll, "rudy_cuda_memcpy_h2d");
         g_cudaMemcpyD2H = (fn_cuda_memcpy_d2h)GetProcAddress(g_cudaDll, "rudy_cuda_memcpy_d2h");
+        g_cudaMemcpyD2D = (fn_cuda_memcpy_d2h)GetProcAddress(g_cudaDll, "rudy_cuda_memcpy_d2d");
         g_cudaDeviceSync = (fn_cuda_device_sync)GetProcAddress(g_cudaDll, "rudy_cuda_device_sync");
+        g_cudaDeviceMemset = (fn_cuda_device_memset)GetProcAddress(g_cudaDll, "rudy_cuda_device_memset");
+        g_cudaTranspose = (fn_cuda_transpose)GetProcAddress(g_cudaDll, "rudy_cuda_transpose_f64");
 
         g_cudaLinearFwd = (fn_cuda_linear_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_linear_forward_f64");
         g_cudaLinearBwd = (fn_cuda_linear_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_linear_backward_f64");
@@ -119,7 +127,10 @@ bool cudaAutogradInit(void) {
         g_cudaDeviceFree = (fn_cuda_device_free)dlsym(g_cudaDll, "rudy_cuda_device_free");
         g_cudaMemcpyH2D = (fn_cuda_memcpy_h2d)dlsym(g_cudaDll, "rudy_cuda_memcpy_h2d");
         g_cudaMemcpyD2H = (fn_cuda_memcpy_d2h)dlsym(g_cudaDll, "rudy_cuda_memcpy_d2h");
+        g_cudaMemcpyD2D = (fn_cuda_memcpy_d2h)dlsym(g_cudaDll, "rudy_cuda_memcpy_d2d");
         g_cudaDeviceSync = (fn_cuda_device_sync)dlsym(g_cudaDll, "rudy_cuda_device_sync");
+        g_cudaDeviceMemset = (fn_cuda_device_memset)dlsym(g_cudaDll, "rudy_cuda_device_memset");
+        g_cudaTranspose = (fn_cuda_transpose)dlsym(g_cudaDll, "rudy_cuda_transpose_f64");
 
         g_cudaLinearFwd = (fn_cuda_linear_fwd)dlsym(g_cudaDll, "rudy_cuda_linear_forward_f64");
         g_cudaLinearBwd = (fn_cuda_linear_bwd)dlsym(g_cudaDll, "rudy_cuda_linear_backward_f64");
@@ -178,6 +189,14 @@ bool cudaAutogradMemcpyD2H(void* dst, const void* src, size_t bytes) {
     return g_cudaMemcpyD2H(dst, src, bytes) != 0;
 }
 
+bool cudaAutogradMemcpyD2D(void* dst, const void* src, size_t bytes) {
+    if (!dst || !src || bytes == 0) return true;
+    if (cudaAutogradIsAvailable() && g_cudaMemcpyD2D != NULL) {
+        return g_cudaMemcpyD2D(dst, src, bytes) != 0;
+    }
+    return false;
+}
+
 void cudaAutogradSync(void) {
     if (cudaAutogradIsAvailable() && g_cudaDeviceSync != NULL) {
         g_cudaDeviceSync();
@@ -206,6 +225,11 @@ bool cudaTensorSyncToHost(ObjTensor* t) {
     if (t == NULL || !t->onGpu || t->gpuPointer == NULL) return false;
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (bytes == 0) return true;
+    // Re-allocate host buffer if it was freed when tensor moved to GPU
+    if (t->data == NULL && t->totalElements > 0) {
+        t->data = ALLOCATE(double, t->totalElements);
+        if (t->data == NULL) return false;
+    }
     return cudaAutogradMemcpyD2H(t->data, t->gpuPointer, bytes);
 }
 
@@ -214,6 +238,28 @@ bool cudaTensorSyncToDevice(ObjTensor* t) {
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (bytes == 0) return true;
     return cudaAutogradMemcpyH2D(t->gpuPointer, t->data, bytes);
+}
+
+bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {
+    if (!dptr || bytes == 0) return true;
+    if (g_cudaDeviceMemset != NULL) {
+        return g_cudaDeviceMemset(dptr, value, bytes) != 0;
+    }
+    return false;
+}
+
+bool cudaTranspose(ObjTensor* in, ObjTensor* out) {
+    if (!cudaAutogradIsAvailable() || g_cudaTranspose == NULL) return false;
+    if (in == NULL || out == NULL || in->ndim != 2) return false;
+    int rows = (int)in->shape[0];
+    int cols = (int)in->shape[1];
+    cudaTensorEnsureGpuBuffer(out);
+    const double* pIn = (in->onGpu && in->gpuPointer) ? (const double*)in->gpuPointer : in->data;
+    double* pOut = (out->onGpu && out->gpuPointer) ? (double*)out->gpuPointer : out->data;
+    int ok = g_cudaTranspose(pIn, pOut, rows, cols);
+    if (!ok) return false;
+    out->onGpu = true;
+    return true;
 }
 
 bool cudaLinearForward(ObjTensor* x, ObjTensor* w, ObjTensor* b, ObjTensor* out) {
@@ -235,9 +281,6 @@ bool cudaLinearForward(ObjTensor* x, ObjTensor* w, ObjTensor* b, ObjTensor* out)
     if (!ok) return false;
 
     out->onGpu = true;
-    if (out->gpuPointer != NULL) {
-        cudaTensorSyncToHost(out);
-    }
     return true;
 }
 
@@ -262,9 +305,9 @@ bool cudaLinearBackward(ObjTensor* x, ObjTensor* w, ObjTensor* dy,
     int ok = g_cudaLinearBwd(pX, pW, pdY, pdX, pdW, pdB, M, K, N, has_bias);
     if (!ok) return false;
 
-    if (dx && dx->gpuPointer) cudaTensorSyncToHost(dx);
-    if (dw && dw->gpuPointer) cudaTensorSyncToHost(dw);
-    if (db && db->gpuPointer) cudaTensorSyncToHost(db);
+    if (dx) dx->onGpu = true;
+    if (dw) dw->onGpu = true;
+    if (db) db->onGpu = true;
     return true;
 }
 
@@ -286,9 +329,6 @@ bool cudaRMSNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* out, double e
     if (!ok) return false;
 
     out->onGpu = true;
-    if (out->gpuPointer != NULL) {
-        cudaTensorSyncToHost(out);
-    }
     return true;
 }
 
@@ -312,8 +352,8 @@ bool cudaRMSNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
     int ok = g_cudaRMSNormBwd(pX, pG, pdY, pdX, pdG, batches, D, eps);
     if (!ok) return false;
 
-    if (dx && dx->gpuPointer) cudaTensorSyncToHost(dx);
-    if (dgamma && dgamma->gpuPointer) cudaTensorSyncToHost(dgamma);
+    if (dx) dx->onGpu = true;
+    if (dgamma) dgamma->onGpu = true;
     return true;
 }
 
@@ -335,9 +375,6 @@ bool cudaEmbeddingForward(ObjTensor* w, ObjTensor* indices, ObjTensor* out) {
     if (!ok) return false;
 
     out->onGpu = true;
-    if (out->gpuPointer != NULL) {
-        cudaTensorSyncToHost(out);
-    }
     return true;
 }
 
@@ -357,9 +394,7 @@ bool cudaEmbeddingBackward(ObjTensor* dy, ObjTensor* indices, ObjTensor* dw) {
     int ok = g_cudaEmbeddingBwd(pdY, pIdx, pdW, num_indices, D, V);
     if (!ok) return false;
 
-    if (dw->gpuPointer != NULL) {
-        cudaTensorSyncToHost(dw);
-    }
+    dw->onGpu = true;
     return true;
 }
 
@@ -380,9 +415,9 @@ bool cudaAdamWStep(ObjTensor* p, ObjTensor* g, ObjTensor* m, ObjTensor* v,
     int ok = g_cudaAdamWStep(pdP, pdG, pdM, pdV, N, lr, beta1, beta2, eps, weight_decay, (int)stepCount);
     if (!ok) return false;
 
-    if (p->gpuPointer != NULL) cudaTensorSyncToHost(p);
-    if (m->gpuPointer != NULL) cudaTensorSyncToHost(m);
-    if (v->gpuPointer != NULL) cudaTensorSyncToHost(v);
+    p->onGpu = true;
+    m->onGpu = true;
+    v->onGpu = true;
     return true;
 }
 
@@ -456,9 +491,6 @@ bool cudaLayerNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, ObjTe
     if (!ok) return false;
 
     out->onGpu = true;
-    if (out->gpuPointer != NULL) {
-        cudaTensorSyncToHost(out);
-    }
     return true;
 }
 
@@ -484,9 +516,9 @@ bool cudaLayerNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
     int ok = g_cudaLayerNormBwd(pX, pG, pdY, pdX, pdG, pdB, batches, D, eps, has_beta);
     if (!ok) return false;
 
-    if (dx && dx->gpuPointer) cudaTensorSyncToHost(dx);
-    if (dgamma && dgamma->gpuPointer) cudaTensorSyncToHost(dgamma);
-    if (dbeta && dbeta->gpuPointer) cudaTensorSyncToHost(dbeta);
+    if (dx) dx->onGpu = true;
+    if (dgamma) dgamma->onGpu = true;
+    if (dbeta) dbeta->onGpu = true;
     return true;
 }
 
@@ -505,9 +537,6 @@ bool cudaActivationForward(ObjTensor* x, ObjTensor* out, int act_type) {
     if (!ok) return false;
 
     out->onGpu = true;
-    if (out->gpuPointer != NULL) {
-        cudaTensorSyncToHost(out);
-    }
     return true;
 }
 
@@ -525,9 +554,7 @@ bool cudaActivationBackward(ObjTensor* x, ObjTensor* dy, ObjTensor* dx, int act_
     int ok = g_cudaActivationBwd(pX, pdY, pdX, N, act_type);
     if (!ok) return false;
 
-    if (dx->gpuPointer != NULL) {
-        cudaTensorSyncToHost(dx);
-    }
+    dx->onGpu = true;
     return true;
 }
 
@@ -570,9 +597,7 @@ bool cudaCrossEntropyBackward(ObjTensor* x, ObjTensor* target, ObjTensor* grad_l
     int ok = g_cudaCrossEntropyBwd(pX, pT, pG, pdX, B, C);
     if (!ok) return false;
 
-    if (dx->gpuPointer != NULL) {
-        cudaTensorSyncToHost(dx);
-    }
+    dx->onGpu = true;
     return true;
 }
 
@@ -591,8 +616,8 @@ bool cudaSGDStep(ObjTensor* p, ObjTensor* g, ObjTensor* v,
     int ok = g_cudaSGDStep(pdP, pdG, pdV, N, lr, momentum, weight_decay, has_v ? 1 : 0);
     if (!ok) return false;
 
-    if (p->gpuPointer != NULL) cudaTensorSyncToHost(p);
-    if (has_v && v && v->gpuPointer != NULL) cudaTensorSyncToHost(v);
+    p->onGpu = true;
+    if (has_v && v) v->onGpu = true;
     return true;
 }
 
@@ -610,9 +635,6 @@ bool cudaRoPEForward(ObjTensor* x, ObjTensor* cos_tab, ObjTensor* sin_tab, ObjTe
     if (!ok) return false;
 
     out->onGpu = true;
-    if (out->gpuPointer != NULL) {
-        cudaTensorSyncToHost(out);
-    }
     return true;
 }
 

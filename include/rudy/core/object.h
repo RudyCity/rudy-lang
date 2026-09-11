@@ -208,7 +208,8 @@ typedef enum {
     AUTOGRAD_MAXPOOL2D,
     AUTOGRAD_ATTENTION,
     AUTOGRAD_TRANSPOSE,
-    AUTOGRAD_SOFTMAX
+    AUTOGRAD_SOFTMAX,
+    AUTOGRAD_RESHAPE
 } AutogradOp;
 
 typedef struct ObjTensor {
@@ -401,6 +402,7 @@ ObjModule* newModule(ObjString* name);
 ObjTensor* newTensor(int ndim, const int64_t* shape);
 ObjTensor* newQuantizedTensor(int ndim, const int64_t* shape, uint32_t quantFlags, float scale, void* rawBytes, int ownData);
 ObjTensor* tensorZeros(int ndim, const int64_t* shape);
+ObjTensor* tensorZerosGpu(int ndim, const int64_t* shape);
 ObjTensor* tensorOnes(int ndim, const int64_t* shape);
 ObjTensor* tensorRandn(int ndim, const int64_t* shape);
 ObjTensor* tensorRand(int ndim, const int64_t* shape);

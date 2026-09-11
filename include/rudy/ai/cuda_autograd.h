@@ -14,12 +14,15 @@ void* cudaAutogradAlloc(size_t bytes);
 void cudaAutogradFree(void* ptr);
 bool cudaAutogradMemcpyH2D(void* dst, const void* src, size_t bytes);
 bool cudaAutogradMemcpyD2H(void* dst, const void* src, size_t bytes);
+bool cudaAutogradMemcpyD2D(void* dst, const void* src, size_t bytes);
+bool cudaAutogradMemset(void* dptr, int value, size_t bytes);
 void cudaAutogradSync(void);
 
 // Tensor Device Synchronization
 bool cudaTensorEnsureGpuBuffer(ObjTensor* t);
 bool cudaTensorSyncToHost(ObjTensor* t);
 bool cudaTensorSyncToDevice(ObjTensor* t);
+bool cudaTranspose(ObjTensor* in, ObjTensor* out);
 
 // High-Level GPU Autograd Neural Forward Operations
 bool cudaLinearForward(ObjTensor* x, ObjTensor* w, ObjTensor* b, ObjTensor* out);

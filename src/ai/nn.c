@@ -341,8 +341,7 @@ Value optimSGDNative(int argCount, Value* args) {
     for (int i = 0; i < params->items.count; i++) {
         if (IS_TENSOR(params->items.values[i])) {
             ObjTensor* p = AS_TENSOR(params->items.values[i]);
-            ObjTensor* v = tensorZeros(p->ndim, p->shape);
-            if (p->onGpu) v->onGpu = true;
+            ObjTensor* v = (p->onGpu && cudaAutogradIsAvailable()) ? tensorZerosGpu(p->ndim, p->shape) : tensorZeros(p->ndim, p->shape);
             listAppend(vList, OBJ_VAL(v));
         }
     }
@@ -380,8 +379,10 @@ Value optimAdamNative(int argCount, Value* args) {
     for (int i = 0; i < params->items.count; i++) {
         if (IS_TENSOR(params->items.values[i])) {
             ObjTensor* p = AS_TENSOR(params->items.values[i]);
-            listAppend(mList, OBJ_VAL(tensorZeros(p->ndim, p->shape)));
-            listAppend(vList, OBJ_VAL(tensorZeros(p->ndim, p->shape)));
+            ObjTensor* m = (p->onGpu && cudaAutogradIsAvailable()) ? tensorZerosGpu(p->ndim, p->shape) : tensorZeros(p->ndim, p->shape);
+            ObjTensor* v = (p->onGpu && cudaAutogradIsAvailable()) ? tensorZerosGpu(p->ndim, p->shape) : tensorZeros(p->ndim, p->shape);
+            listAppend(mList, OBJ_VAL(m));
+            listAppend(vList, OBJ_VAL(v));
         }
     }
 

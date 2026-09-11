@@ -500,7 +500,14 @@ bool vmInvokeDunder0(Value receiver, const char* name, Value* outResult) {
     nameStr = copyString(name, (int)strlen(name));
     if (invokeFromClass(inst->klass, nameStr, 0)) {
         if (IS_CLOSURE(methodVal)) {
-            if (run() == INTERPRET_OK) {
+            ObjClosure* cl = AS_CLOSURE(methodVal);
+            if (!cl->function->isGenerator) {
+                if (run() == INTERPRET_OK) {
+                    if (outResult) *outResult = pop();
+                    else pop();
+                    return true;
+                }
+            } else {
                 if (outResult) *outResult = pop();
                 else pop();
                 return true;

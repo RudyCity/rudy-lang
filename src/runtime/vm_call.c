@@ -33,6 +33,7 @@ static bool vmSetupCallFrame(ObjClosure* closure, int totalSlots) {
     frame->ip = closure->function->chunk.code;
     frame->slots = vm.stackTop - totalSlots - 1;
     frame->globals = (closure->module != NULL) ? &closure->module->globals : &vm.globals;
+    frame->generator = NULL;
     return true;
 }
 
@@ -104,6 +105,18 @@ bool vmCall(ObjClosure* closure, int argCount) {
     }
 
     return vmSetupCallFrame(closure, argCount);
+}
+
+static inline bool invokeNativeMethod(ObjNative* native, int argCount) {
+    int totalArgs = argCount + 1;
+    if (native->arity != -1 && argCount != native->arity && totalArgs != native->arity) {
+        runtimeError("Expected %d arguments but got %d.", native->arity, argCount);
+        return false;
+    }
+    Value result = native->function(totalArgs, vm.stackTop - totalArgs);
+    vm.stackTop -= totalArgs;
+    push(result);
+    return true;
 }
 
 bool callValue(Value callee, int argCount) {
@@ -213,14 +226,18 @@ bool callValue(Value callee, int argCount) {
             }
             case OBJ_INSTANCE: {
                 ObjInstance* inst = AS_INSTANCE(callee);
-                Value callMethod;
-                if (tableGet(&inst->klass->methods, copyString("__call__", 8), &callMethod)) {
-                    vm.stackTop[-argCount - 1] = callee;
-                    return vmCall(AS_CLOSURE(callMethod), argCount);
-                }
-                if (tableGet(&inst->klass->methods, copyString("forward", 7), &callMethod)) {
-                    vm.stackTop[-argCount - 1] = callee;
-                    return vmCall(AS_CLOSURE(callMethod), argCount);
+                ObjClass* k = inst->klass;
+                ObjString* cName = copyString("__call__", 8);
+                ObjString* fName = copyString("forward", 7);
+                Value m = NONE_VAL;
+                while (k != NULL) {
+                    if (tableGet(&k->methods, cName, &m) || tableGet(&k->methods, fName, &m)) {
+                        vm.stackTop[-argCount - 1] = callee;
+                        if (IS_CLOSURE(m)) return vmCall(AS_CLOSURE(m), argCount);
+                        if (IS_NATIVE(m)) return invokeNativeMethod(AS_NATIVE(m), argCount);
+                        break;
+                    }
+                    k = k->superclass;
                 }
                 break;
             }
@@ -231,18 +248,6 @@ bool callValue(Value callee, int argCount) {
 
     runtimeError("Can only call functions and classes.");
     return false;
-}
-
-static inline bool invokeNativeMethod(ObjNative* native, int argCount) {
-    int totalArgs = argCount + 1;
-    if (native->arity != -1 && argCount != native->arity && totalArgs != native->arity) {
-        runtimeError("Expected %d arguments but got %d.", native->arity, argCount);
-        return false;
-    }
-    Value result = native->function(totalArgs, vm.stackTop - totalArgs);
-    vm.stackTop -= totalArgs;
-    push(result);
-    return true;
 }
 
 bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {

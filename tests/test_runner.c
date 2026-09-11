@@ -229,6 +229,7 @@ static const TestCase testCases[] = {
     {"testCudaNeuralAutogradSuite", testCudaNeuralAutogradSuite},
     {"testDeepSeekNativeArchSuite", testDeepSeekNativeArchSuite},
     {"testLanguageCoreFeaturesSuite", testLanguageCoreFeaturesSuite},
+    {"testLanguageProtocolsAndItertoolsSuite", testLanguageProtocolsAndItertoolsSuite},
     {"testVersionSync", testVersionSync},
 };
 

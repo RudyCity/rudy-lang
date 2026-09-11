@@ -385,7 +385,7 @@ static Value socketserverTCPServerNative(int argCount, Value* args) {
 void registerBuiltinStdlibSys(void) {
     defineNativeInTable(&vm.globals, "dir", builtinDir, -1);
     defineNativeInTable(&vm.globals, "globals", builtinGlobals, 0);
-    defineNativeInTable(&vm.globals, "next", builtinNext, 1);
+    defineNativeInTable(&vm.globals, "next", builtinNext, -1);
 
     ObjModule* dfMod = getOrCreateModule("dataframe");
     defineNativeInTable(&dfMod->globals, "DataFrame", dataframeDataFrameNative, 1);

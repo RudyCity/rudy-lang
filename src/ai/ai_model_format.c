@@ -294,6 +294,9 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     // Write weights stream according to per-tensor flags
     for (int t = 0; t < tensorCount; t++) {
         ObjTensor* tens = sTensors[t].tensor;
+        if (tens->data == NULL) {
+            tensorGetDataOrDequant(tens);
+        }
         uint32_t tFlags = (flags & RMDL_FLAG_MIXED_PRECISION) ?
             rmdlGetTensorPrecision(sTensors[t].name, flags, sTensors[t].ndim, sTensors[t].totalElements) :
             (flags & ~RMDL_FLAG_OPTIMIZED_MASK);

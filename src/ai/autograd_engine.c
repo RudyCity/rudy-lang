@@ -2,48 +2,82 @@
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
+#include "rudy/ai/ai_quant_stream.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+static double getProcMemMb(void) {
+    PROCESS_MEMORY_COUNTERS pmc;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        return (double)pmc.WorkingSetSize / (1024.0 * 1024.0);
+    }
+    return 0.0;
+}
+#else
+static double getProcMemMb(void) { return 0.0; }
+#endif
+
 static void ensureGrad(ObjTensor* t) {
     if (t == NULL) return;
     if (t->grad == NULL) {
         push(OBJ_VAL(t));
-        t->grad = tensorZeros(t->ndim, t->shape);
+        if (t->onGpu && cudaAutogradIsAvailable()) {
+            t->grad = tensorZerosGpu(t->ndim, t->shape);
+        } else {
+            t->grad = tensorZeros(t->ndim, t->shape);
+        }
         pop();
         gcWriteBarrier((Obj*)t, OBJ_VAL(t->grad));
     }
 }
 
-
 void autogradZeroGrad(ObjTensor* tensor) {
     if (tensor == NULL || tensor->grad == NULL) return;
-    for (int64_t i = 0; i < tensor->grad->totalElements; i++) {
-        tensor->grad->data[i] = 0.0;
-    }
     if (tensor->grad->onGpu && tensor->grad->gpuPointer != NULL && cudaAutogradIsAvailable()) {
-        cudaAutogradMemcpyH2D(tensor->grad->gpuPointer, tensor->grad->data, (size_t)tensor->grad->totalElements * sizeof(double));
+        cudaAutogradMemset(tensor->grad->gpuPointer, 0, (size_t)tensor->grad->totalElements * sizeof(double));
+        if (tensor->grad->data != NULL) {
+            FREE_ARRAY(double, tensor->grad->data, tensor->grad->totalElements > 0 ? tensor->grad->totalElements : 1);
+            tensor->grad->data = NULL;
+        }
+        return;
+    }
+    if (tensor->grad->data != NULL) {
+        for (int64_t i = 0; i < tensor->grad->totalElements; i++) {
+            tensor->grad->data[i] = 0.0;
+        }
     }
 }
 
 void autogradAccumulateGrad(ObjTensor* target, const double* gradData, int64_t count) {
     if (target == NULL || !target->requiresGrad || gradData == NULL) return;
     ensureGrad(target);
-    if (target->totalElements == count) {
-        for (int64_t i = 0; i < count; i++) {
-            target->grad->data[i] += gradData[i];
+    if (target->grad->onGpu && target->grad->data == NULL) {
+        cudaTensorSyncToHost(target->grad);
+    }
+    if (target->grad->data != NULL) {
+        if (target->totalElements == count) {
+            for (int64_t i = 0; i < count; i++) {
+                target->grad->data[i] += gradData[i];
+            }
+        } else if (target->totalElements > 0 && count % target->totalElements == 0) {
+            int64_t T = target->totalElements;
+            for (int64_t i = 0; i < count; i++) {
+                target->grad->data[i % T] += gradData[i];
+            }
+        } else {
+            int64_t n = target->totalElements < count ? target->totalElements : count;
+            for (int64_t i = 0; i < n; i++) {
+                target->grad->data[i] += gradData[i];
+            }
         }
-    } else if (target->totalElements > 0 && count % target->totalElements == 0) {
-        int64_t T = target->totalElements;
-        for (int64_t i = 0; i < count; i++) {
-            target->grad->data[i % T] += gradData[i];
-        }
-    } else {
-        int64_t n = target->totalElements < count ? target->totalElements : count;
-        for (int64_t i = 0; i < n; i++) {
-            target->grad->data[i] += gradData[i];
+        if (target->grad->onGpu && target->grad->gpuPointer != NULL) {
+            cudaTensorSyncToDevice(target->grad);
         }
     }
 }
@@ -89,12 +123,61 @@ static void buildTopo(ObjTensor* node, TensorList* list) {
     list->items[list->count++] = node;
 }
 
+static inline void syncHostData(ObjTensor* t) {
+    if (t != NULL && t->onGpu && cudaAutogradIsAvailable()) {
+        cudaTensorSyncToHost(t);
+    }
+}
+
+static inline void syncHostGrad(ObjTensor* t) {
+    if (t != NULL && t->grad != NULL && t->grad->onGpu && cudaAutogradIsAvailable()) {
+        cudaTensorSyncToHost(t->grad);
+    }
+}
+
+static inline void ensureHostGrad(ObjTensor* t) {
+    if (t == NULL) return;
+    ensureGrad(t);
+    if (t->grad != NULL && t->grad->onGpu && t->grad->data == NULL && cudaAutogradIsAvailable()) {
+        cudaTensorSyncToHost(t->grad);
+    }
+}
+
+static inline void syncDeviceGrad(ObjTensor* t) {
+    if (t != NULL && t->grad != NULL && t->grad->onGpu && cudaAutogradIsAvailable()) {
+        if (t->grad->gpuPointer == NULL) cudaTensorEnsureGpuBuffer(t->grad);
+        if (t->grad->gpuPointer != NULL && t->grad->data != NULL) cudaTensorSyncToDevice(t->grad);
+    }
+}
+
 void autogradBackward(ObjTensor* root) {
     if (root == NULL || !root->requiresGrad) return;
 
     ensureGrad(root);
-    for (int64_t i = 0; i < root->grad->totalElements; i++) {
-        root->grad->data[i] = 1.0;
+    if (root->grad->onGpu && root->grad->gpuPointer != NULL && cudaAutogradIsAvailable()) {
+        int64_t n = root->grad->totalElements;
+        if (n == 1) {
+            double one = 1.0;
+            cudaAutogradMemcpyH2D(root->grad->gpuPointer, &one, sizeof(double));
+        } else {
+            double ones[64];
+            if (n <= 64) {
+                for (int64_t i = 0; i < n; i++) ones[i] = 1.0;
+                cudaAutogradMemcpyH2D(root->grad->gpuPointer, ones, (size_t)n * sizeof(double));
+            } else {
+                double* h_ones = (double*)malloc(sizeof(double) * n);
+                if (h_ones) {
+                    for (int64_t i = 0; i < n; i++) h_ones[i] = 1.0;
+                    cudaAutogradMemcpyH2D(root->grad->gpuPointer, h_ones, (size_t)n * sizeof(double));
+                    free(h_ones);
+                }
+            }
+        }
+    }
+    if (root->grad->data != NULL) {
+        for (int64_t i = 0; i < root->grad->totalElements; i++) {
+            root->grad->data[i] = 1.0;
+        }
     }
 
     TensorList list = {NULL, 0, 0, NULL, 0, 0};
@@ -106,7 +189,33 @@ void autogradBackward(ObjTensor* root) {
 
     for (int i = list.count - 1; i >= 0; i--) {
         ObjTensor* node = list.items[i];
-        if (node == NULL || node->grad == NULL) continue;
+        if (node == NULL || node->grad == NULL || node->op == AUTOGRAD_NONE) {
+            continue;
+        }
+
+        // For operations that don't have dedicated CUDA kernels, ensure host buffers
+        if (node->op != AUTOGRAD_MATMUL &&
+            node->op != AUTOGRAD_CROSS_ENTROPY &&
+            node->op != AUTOGRAD_EMBEDDING &&
+            node->op != AUTOGRAD_RMSNORM &&
+            node->op != AUTOGRAD_LAYERNORM &&
+            node->op != AUTOGRAD_TRANSPOSE &&
+            node->op != AUTOGRAD_RESHAPE) {
+            syncHostGrad(node);
+            if (node->prev1) {
+                syncHostData(node->prev1);
+                if (node->prev1->requiresGrad) ensureHostGrad(node->prev1);
+            }
+            if (node->prev2) {
+                syncHostData(node->prev2);
+                if (node->prev2->requiresGrad) ensureHostGrad(node->prev2);
+            }
+            if (node->prev3) {
+                syncHostData(node->prev3);
+                if (node->prev3->requiresGrad) ensureHostGrad(node->prev3);
+            }
+            syncHostData(node);
+        }
 
         switch (node->op) {
             case AUTOGRAD_ADD: {
@@ -117,7 +226,7 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_SUB: {
                 if (node->prev1) autogradAccumulateGrad(node->prev1, node->grad->data, node->grad->totalElements);
                 if (node->prev2 && node->prev2->requiresGrad) {
-                    ensureGrad(node->prev2);
+                    ensureHostGrad(node->prev2);
                     int64_t n2 = node->prev2->totalElements;
                     int64_t nG = node->grad->totalElements;
                     if (n2 == 1 && nG > 1) {
@@ -135,7 +244,7 @@ void autogradBackward(ObjTensor* root) {
             }
             case AUTOGRAD_MUL: {
                 if (node->prev1 && node->prev1->requiresGrad && node->prev2) {
-                    ensureGrad(node->prev1);
+                    ensureHostGrad(node->prev1);
                     int64_t n1 = node->prev1->totalElements;
                     int64_t n2 = node->prev2->totalElements;
                     if (n2 > 0) {
@@ -146,7 +255,7 @@ void autogradBackward(ObjTensor* root) {
                     }
                 }
                 if (node->prev2 && node->prev2->requiresGrad && node->prev1) {
-                    ensureGrad(node->prev2);
+                    ensureHostGrad(node->prev2);
                     int64_t n1 = node->prev1->totalElements;
                     int64_t n2 = node->prev2->totalElements;
                     int64_t nG = node->grad->totalElements;
@@ -174,7 +283,7 @@ void autogradBackward(ObjTensor* root) {
             }
             case AUTOGRAD_DIV: {
                 if (node->prev1 && node->prev1->requiresGrad && node->prev2) {
-                    ensureGrad(node->prev1);
+                    ensureHostGrad(node->prev1);
                     int64_t n1 = node->prev1->totalElements;
                     int64_t n2 = node->prev2->totalElements;
                     if (n2 > 0) {
@@ -188,7 +297,7 @@ void autogradBackward(ObjTensor* root) {
                     }
                 }
                 if (node->prev2 && node->prev2->requiresGrad && node->prev1) {
-                    ensureGrad(node->prev2);
+                    ensureHostGrad(node->prev2);
                     int64_t n1 = node->prev1->totalElements;
                     int64_t n2 = node->prev2->totalElements;
                     int64_t nG = node->grad->totalElements;
@@ -262,7 +371,7 @@ void autogradBackward(ObjTensor* root) {
             }
             case AUTOGRAD_POW: {
                 if (node->prev1 && node->prev1->requiresGrad) {
-                    ensureGrad(node->prev1);
+                    ensureHostGrad(node->prev1);
                     double p = node->scalarParam;
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         node->prev1->grad->data[k] += node->grad->data[k] * p * pow(node->prev1->data[k], p - 1.0);
@@ -277,6 +386,7 @@ void autogradBackward(ObjTensor* root) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 0);
                         break;
                     }
+                    ensureHostGrad(node->prev1);
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         if (node->prev1->data[k] > 0.0) {
                             node->prev1->grad->data[k] += node->grad->data[k];
@@ -292,6 +402,7 @@ void autogradBackward(ObjTensor* root) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 3);
                         break;
                     }
+                    ensureHostGrad(node->prev1);
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         double s = node->data[k];
                         node->prev1->grad->data[k] += node->grad->data[k] * s * (1.0 - s);
@@ -306,6 +417,7 @@ void autogradBackward(ObjTensor* root) {
                         cudaActivationBackward(node->prev1, node->grad, node->prev1->grad, 4);
                         break;
                     }
+                    ensureHostGrad(node->prev1);
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         double th = node->data[k];
                         node->prev1->grad->data[k] += node->grad->data[k] * (1.0 - th * th);
@@ -315,7 +427,7 @@ void autogradBackward(ObjTensor* root) {
             }
             case AUTOGRAD_SUM: {
                 if (node->prev1 && node->prev1->requiresGrad) {
-                    ensureGrad(node->prev1);
+                    ensureHostGrad(node->prev1);
                     double g = node->grad->data[0];
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         node->prev1->grad->data[k] += g;
@@ -325,7 +437,7 @@ void autogradBackward(ObjTensor* root) {
             }
             case AUTOGRAD_MEAN: {
                 if (node->prev1 && node->prev1->requiresGrad) {
-                    ensureGrad(node->prev1);
+                    ensureHostGrad(node->prev1);
                     double g = node->grad->data[0] / (double)(node->prev1->totalElements > 0 ? node->prev1->totalElements : 1);
                     for (int64_t k = 0; k < node->prev1->totalElements; k++) {
                         node->prev1->grad->data[k] += g;
@@ -337,20 +449,27 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* pred = node->prev1;
                 ObjTensor* target = node->prev2;
                 if (pred && pred->requiresGrad) {
-                    ensureGrad(pred);
+                    ensureHostGrad(pred);
+                    syncHostData(pred);
+                    syncHostData(target);
                     int64_t count = pred->totalElements;
-                    double g = node->grad->data[0];
+                    double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
                     double factor = 2.0 * g / (double)(count > 0 ? count : 1);
-                    for (int64_t k = 0; k < count; k++) {
-                        double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
-                        pred->grad->data[k] += factor * (pred->data[k] - t);
+                    const double* pData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+                    const double* tData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+                    if (pData != NULL) {
+                        for (int64_t k = 0; k < count; k++) {
+                            double t = (tData && k < target->totalElements) ? tData[k] : 0.0;
+                            pred->grad->data[k] += factor * (pData[k] - t);
+                        }
                     }
+                    syncDeviceGrad(pred);
                 }
                 break;
             }
             case AUTOGRAD_SOFTMAX: {
                 if (node->prev1 && node->prev1->requiresGrad) {
-                    ensureGrad(node->prev1);
+                    ensureHostGrad(node->prev1);
                     if (node->ndim == 2) {
                         int64_t rows = node->shape[0];
                         int64_t cols = node->shape[1];
@@ -467,18 +586,25 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* pred = node->prev1;
                 ObjTensor* target = node->prev2;
                 if (pred && pred->requiresGrad) {
-                    ensureGrad(pred);
+                    ensureHostGrad(pred);
+                    syncHostData(pred);
+                    syncHostData(target);
                     int64_t count = pred->totalElements;
-                    double g = node->grad->data[0];
-                    for (int64_t k = 0; k < count; k++) {
-                        double p = pred->data[k];
-                        if (p < 1e-12) p = 1e-12;
-                        if (p > 1.0 - 1e-12) p = 1.0 - 1e-12;
-                        double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
-                        double grad_val = g * (p - t) / (double)(count > 0 ? count : 1);
-                        if (!isfinite(grad_val)) grad_val = 0.0;
-                        pred->grad->data[k] += grad_val;
+                    double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
+                    const double* pData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+                    const double* tData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+                    if (pData != NULL) {
+                        for (int64_t k = 0; k < count; k++) {
+                            double p = pData[k];
+                            if (p < 1e-12) p = 1e-12;
+                            if (p > 1.0 - 1e-12) p = 1.0 - 1e-12;
+                            double t = (tData && k < target->totalElements) ? tData[k] : 0.0;
+                            double grad_val = g * (p - t) / (double)(count > 0 ? count : 1);
+                            if (!isfinite(grad_val)) grad_val = 0.0;
+                            pred->grad->data[k] += grad_val;
+                        }
                     }
+                    syncDeviceGrad(pred);
                 }
                 break;
             }
@@ -624,16 +750,23 @@ void autogradBackward(ObjTensor* root) {
                 ObjTensor* pred = node->prev1;
                 ObjTensor* target = node->prev2;
                 if (pred && pred->requiresGrad) {
-                    ensureGrad(pred);
+                    ensureHostGrad(pred);
+                    syncHostData(pred);
+                    syncHostData(target);
                     int64_t count = pred->totalElements;
-                    double g = node->grad->data[0];
+                    double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
                     double scale = g / (double)(count > 0 ? count : 1);
-                    for (int64_t k = 0; k < count; k++) {
-                        double t = (target && k < target->totalElements) ? target->data[k] : 0.0;
-                        double diff = pred->data[k] - t;
-                        double sign = diff > 0.0 ? 1.0 : (diff < 0.0 ? -1.0 : 0.0);
-                        pred->grad->data[k] += scale * sign;
+                    const double* pData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+                    const double* tData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+                    if (pData != NULL) {
+                        for (int64_t k = 0; k < count; k++) {
+                            double t = (tData && k < target->totalElements) ? tData[k] : 0.0;
+                            double diff = pData[k] - t;
+                            double sign = diff > 0.0 ? 1.0 : (diff < 0.0 ? -1.0 : 0.0);
+                            pred->grad->data[k] += scale * sign;
+                        }
                     }
+                    syncDeviceGrad(pred);
                 }
                 break;
             }
@@ -795,10 +928,39 @@ void autogradBackward(ObjTensor* root) {
             case AUTOGRAD_TRANSPOSE: {
                 if (node->prev1 && node->prev1->requiresGrad && node->grad) {
                     ensureGrad(node->prev1);
-                    int64_t rows = node->shape[0], cols = node->shape[1];
-                    for (int64_t r = 0; r < rows; r++) {
-                        for (int64_t c = 0; c < cols; c++) {
-                            node->prev1->grad->data[c * rows + r] += node->grad->data[r * cols + c];
+                    if (node->grad->onGpu && node->prev1->grad->onGpu && cudaAutogradIsAvailable()) {
+                        cudaTranspose(node->grad, node->prev1->grad);
+                    } else {
+                        syncHostGrad(node);
+                        syncHostGrad(node->prev1);
+                        if (node->grad->data && node->prev1->grad->data) {
+                            int64_t rows = node->shape[0], cols = node->shape[1];
+                            for (int64_t r = 0; r < rows; r++) {
+                                for (int64_t c = 0; c < cols; c++) {
+                                    node->prev1->grad->data[c * rows + r] += node->grad->data[r * cols + c];
+                                }
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            case AUTOGRAD_RESHAPE: {
+                if (node->prev1 && node->prev1->requiresGrad && node->grad) {
+                    ensureGrad(node->prev1);
+                    if (node->grad->onGpu && node->prev1->grad->onGpu && cudaAutogradIsAvailable()) {
+                        cudaAutogradMemcpyD2D(node->prev1->grad->gpuPointer, node->grad->gpuPointer, (size_t)node->grad->totalElements * sizeof(double));
+                    } else {
+                        syncHostGrad(node);
+                        syncHostGrad(node->prev1);
+                        if (node->grad->data && node->prev1->grad->data) {
+                            int64_t n = node->grad->totalElements < node->prev1->grad->totalElements ? node->grad->totalElements : node->prev1->grad->totalElements;
+                            for (int64_t k = 0; k < n; k++) {
+                                node->prev1->grad->data[k] += node->grad->data[k];
+                            }
+                        }
+                        if (node->prev1->grad->onGpu && node->prev1->grad->gpuPointer) {
+                            cudaTensorSyncToDevice(node->prev1->grad);
                         }
                     }
                 }
@@ -806,6 +968,19 @@ void autogradBackward(ObjTensor* root) {
             }
             default:
                 break;
+        }
+
+        if (node->op != AUTOGRAD_MATMUL &&
+            node->op != AUTOGRAD_CROSS_ENTROPY &&
+            node->op != AUTOGRAD_EMBEDDING &&
+            node->op != AUTOGRAD_RMSNORM &&
+            node->op != AUTOGRAD_LAYERNORM &&
+            node->op != AUTOGRAD_TRANSPOSE &&
+            node->op != AUTOGRAD_RESHAPE) {
+            if (node->prev1 && node->prev1->requiresGrad) syncDeviceGrad(node->prev1);
+            if (node->prev2 && node->prev2->requiresGrad) syncDeviceGrad(node->prev2);
+            if (node->prev3 && node->prev3->requiresGrad) syncDeviceGrad(node->prev3);
+            syncDeviceGrad(node);
         }
     }
 

@@ -106,6 +106,56 @@ ObjTensor* tensorZeros(int ndim, const int64_t* shape) {
     return newTensor(ndim, shape);
 }
 
+ObjTensor* tensorZerosGpu(int ndim, const int64_t* shape) {
+    ObjTensor* tensor = ALLOCATE_OBJ(ObjTensor, OBJ_TENSOR);
+    tensor->ndim = ndim;
+    tensor->shape = NULL;
+    tensor->strides = NULL;
+    tensor->data = NULL; // Zero FP64 host allocation!
+    tensor->totalElements = 0;
+    tensor->onGpu = true;
+    tensor->gpuPointer = NULL;
+    tensor->requiresGrad = false;
+    tensor->grad = NULL;
+    tensor->op = AUTOGRAD_NONE;
+    tensor->prev1 = NULL;
+    tensor->prev2 = NULL;
+    tensor->prev3 = NULL;
+    tensor->scalarParam = 0.0;
+    tensor->intParam1 = 0;
+    tensor->intParam2 = 0;
+    tensor->intParam3 = 1; // On-device tensor
+
+    push(OBJ_VAL(tensor));
+    tensor->shape = ALLOCATE(int64_t, ndim);
+    tensor->strides = ALLOCATE(int64_t, ndim);
+
+    int64_t total = 1;
+    for (int i = 0; i < ndim; i++) {
+        tensor->shape[i] = shape[i];
+        total *= shape[i];
+    }
+    tensor->totalElements = total;
+
+    int64_t stride = 1;
+    for (int i = ndim - 1; i >= 0; i--) {
+        tensor->strides[i] = stride;
+        stride *= shape[i];
+    }
+
+    size_t bytes = (size_t)total * sizeof(double);
+    if (bytes == 0) bytes = sizeof(double);
+    if (cudaAutogradIsAvailable()) {
+        tensor->gpuPointer = cudaAutogradAlloc(bytes);
+        if (tensor->gpuPointer != NULL) {
+            cudaAutogradMemset(tensor->gpuPointer, 0, bytes);
+        }
+    }
+
+    pop();
+    return tensor;
+}
+
 ObjTensor* tensorOnes(int ndim, const int64_t* shape) {
     ObjTensor* t = newTensor(ndim, shape);
     for (int64_t i = 0; i < t->totalElements; i++) t->data[i] = 1.0;
@@ -198,7 +248,9 @@ ObjTensor* tensorAdd(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    gpuVectorOp(GPU_OP_ADD, a->data, b->data, out->data, a->totalElements);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    gpuVectorOp(GPU_OP_ADD, aData, bData, out->data, a->totalElements);
     if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
@@ -209,7 +261,9 @@ ObjTensor* tensorSubtract(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    gpuVectorOp(GPU_OP_SUB, a->data, b->data, out->data, a->totalElements);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    gpuVectorOp(GPU_OP_SUB, aData, bData, out->data, a->totalElements);
     if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
@@ -220,7 +274,9 @@ ObjTensor* tensorMultiply(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    gpuVectorOp(GPU_OP_MUL, a->data, b->data, out->data, a->totalElements);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    gpuVectorOp(GPU_OP_MUL, aData, bData, out->data, a->totalElements);
     if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
@@ -231,13 +287,15 @@ ObjTensor* tensorDivide(ObjTensor* a, ObjTensor* b) {
         return NULL;
     }
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        if (b->data[i] == 0.0) {
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    for (int64_t i = 0; i < b->totalElements; i++) {
+        if (bData[i] == 0.0) {
             runtimeError("Tensor division by zero.");
             return NULL;
         }
     }
-    gpuVectorOp(GPU_OP_DIV, a->data, b->data, out->data, a->totalElements);
+    gpuVectorOp(GPU_OP_DIV, aData, bData, out->data, a->totalElements);
     if (a->onGpu || b->onGpu) tensorToGpu(out);
     return out;
 }
@@ -251,7 +309,22 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
     int64_t cols = a->shape[1];
     int64_t newShape[] = {cols, rows};
     ObjTensor* out = newTensor(2, newShape);
-    simdMatrixTranspose(a->data, out->data, (size_t)rows, (size_t)cols);
+
+    if (a->onGpu && cudaAutogradIsAvailable()) {
+        if (cudaTranspose(a, out)) {
+            out->onGpu = true;
+            if (a->requiresGrad) {
+                out->requiresGrad = true;
+                out->op = AUTOGRAD_TRANSPOSE;
+                out->prev1 = a;
+                out->onGpu = true;
+            }
+            return out;
+        }
+    }
+
+    const double* aData = tensorGetDataOrDequant(a);
+    simdMatrixTranspose(aData, out->data, (size_t)rows, (size_t)cols);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_TRANSPOSE;
@@ -268,28 +341,51 @@ ObjTensor* tensorToGpu(ObjTensor* t) {
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (bytes == 0) bytes = sizeof(double);
 
+    const double* srcData = t->data;
+    void* oldRaw = NULL;
+    if (srcData == NULL) {
+        if (t->gpuPointer != NULL && t->intParam3 == 0) {
+            oldRaw = t->gpuPointer;
+        }
+        srcData = tensorGetDataOrDequant(t);
+    }
+    if (srcData == NULL) return t;
+
     if (cudaAutogradIsAvailable()) {
-        if (t->gpuPointer != NULL) {
+        if (t->gpuPointer != NULL && (t->intParam3 == 1 || t->intParam3 == 2)) {
             if (t->intParam3 == 1) cudaAutogradFree(t->gpuPointer);
             else gpuFree(t->gpuPointer);
             t->gpuPointer = NULL;
         }
         t->gpuPointer = cudaAutogradAlloc(bytes);
         if (t->gpuPointer != NULL) {
-            cudaAutogradMemcpyH2D(t->gpuPointer, t->data, bytes);
+            cudaAutogradMemcpyH2D(t->gpuPointer, srcData, bytes);
             t->onGpu = true;
             t->intParam3 = 1;
+            t->intParam1 = 0;
+            if (oldRaw != NULL && t->intParam2 == 1) {
+                free(oldRaw);
+            }
+            // FREE host buffer — data now lives exclusively on VRAM, halves RAM usage
+            if (t->data != NULL) {
+                FREE_ARRAY(double, t->data, t->totalElements > 0 ? t->totalElements : 1);
+                t->data = NULL;
+            }
             return t;
         }
     }
 
     // Host fallback buffer if CUDA runtime unavailable
-    if (t->gpuPointer == NULL) {
+    if (t->gpuPointer == NULL || t->intParam3 == 0) {
         t->gpuPointer = gpuAlloc(bytes);
         if (t->gpuPointer != NULL) {
-            gpuCopyToDevice(t->gpuPointer, t->data, bytes);
+            gpuCopyToDevice(t->gpuPointer, srcData, bytes);
             t->onGpu = true;
             t->intParam3 = 2;
+            t->intParam1 = 0;
+            if (oldRaw != NULL && t->intParam2 == 1) {
+                free(oldRaw);
+            }
             aiDeviceTrackCudaAlloc(bytes);
         }
     } else {
@@ -305,11 +401,18 @@ ObjTensor* tensorToCpu(ObjTensor* t) {
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (t->gpuPointer != NULL && bytes > 0) {
         if (t->intParam3 == 1) {
+            // Re-allocate host buffer if it was freed when tensor moved to GPU
+            if (t->data == NULL && t->totalElements > 0) {
+                t->data = ALLOCATE(double, t->totalElements);
+            }
             cudaAutogradMemcpyD2H(t->data, t->gpuPointer, bytes);
             cudaAutogradFree(t->gpuPointer);
             t->gpuPointer = NULL;
             aiDeviceTrackCudaFree(bytes);
         } else {
+            if (t->data == NULL && t->totalElements > 0) {
+                t->data = ALLOCATE(double, t->totalElements);
+            }
             gpuCopyFromDevice(t->data, t->gpuPointer, bytes);
             gpuFree(t->gpuPointer);
             t->gpuPointer = NULL;
@@ -474,10 +577,27 @@ ObjTensor* tensorReshape(ObjTensor* t, int ndim, const int64_t* shape) {
     }
     ObjTensor* out = newTensor(ndim, newShape);
     int64_t count = t->totalElements < out->totalElements ? t->totalElements : out->totalElements;
-    memcpy(out->data, t->data, sizeof(double) * (size_t)count);
-    out->requiresGrad = t->requiresGrad;
     free(newShape);
-    if (t->onGpu) tensorToGpu(out);
+
+    if (t->onGpu && cudaAutogradIsAvailable() && t->gpuPointer != NULL) {
+        cudaTensorEnsureGpuBuffer(out);
+        cudaAutogradMemcpyD2D(out->gpuPointer, t->gpuPointer, sizeof(double) * (size_t)count);
+        out->onGpu = true;
+        if (out->data != NULL) {
+            FREE_ARRAY(double, out->data, out->totalElements > 0 ? out->totalElements : 1);
+            out->data = NULL;
+        }
+    } else {
+        const double* tData = tensorGetDataOrDequant(t);
+        if (tData && out->data) memcpy(out->data, tData, sizeof(double) * (size_t)count);
+        if (t->onGpu) tensorToGpu(out);
+    }
+    if (t->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_RESHAPE;
+        out->prev1 = t;
+        out->onGpu = t->onGpu;
+    }
     return out;
 }
 

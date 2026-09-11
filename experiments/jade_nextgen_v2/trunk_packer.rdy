@@ -38,8 +38,9 @@ class QwenTrunkPacker:
             # Auto-discover layers
             layer_indices = []
             for i in range(64):
-                p = os.path.join(chunk_dir, "layer_" + str(i).zfill(2) + ".bitlora.json")
-                if os.path.exists(p):
+                p = chunk_dir + "/layer_" + str(i).zfill(2) + ".bitlora.json"
+                has_p = os.exists(p)
+                if has_p:
                     layer_indices.append(i)
 
         if len(layer_indices) == 0:
@@ -87,7 +88,11 @@ class QwenTrunkPacker:
         }
 
         # Pack each layer
-        for l_idx in layer_indices:
+        li_idx = 0
+        num_layers_to_pack = len(layer_indices)
+        while li_idx < num_layers_to_pack:
+            l_idx = layer_indices[li_idx]
+            li_idx += 1
             src_json = chunk_dir + "/layer_" + str(l_idx).zfill(2) + ".bitlora.json"
             has_sj = os.exists(src_json)
             if not has_sj:
@@ -95,8 +100,9 @@ class QwenTrunkPacker:
                 continue
 
             f_src = open(src_json, "r")
-            layer_data = json.loads(f_src.read())
+            src_content = f_src.read()
             f_src.close()
+            layer_data = json.loads(src_content)
 
             # Align layer start to 4KB sector boundary
             pad = calculate_padding(current_offset, self.alignment)
@@ -116,7 +122,12 @@ class QwenTrunkPacker:
             # Map per-tensor offsets within this layer
             tensor_map = {}
             tensors_in = layer_data.get("tensors", {})
-            for tname in tensors_in.keys():
+            t_names = list(tensors_in.keys())
+            tn_idx = 0
+            num_t_names = len(t_names)
+            while tn_idx < num_t_names:
+                tname = t_names[tn_idx]
+                tn_idx += 1
                 tinfo = tensors_in[tname]
                 tensor_map[tname] = {
                     "type": tinfo.get("type", "bitlora_projection"),
@@ -202,7 +213,11 @@ class QwenTrunkPacker:
             "total_bytes": 0
         }
 
-        for l_idx in layer_indices:
+        li_idx2 = 0
+        num_layers2 = len(layer_indices)
+        while li_idx2 < num_layers2:
+            l_idx = layer_indices[li_idx2]
+            li_idx2 += 1
             src_file = chunk_dir + "/layer_" + str(l_idx).zfill(2) + ".safetensors"
             has_sf2 = os.exists(src_file)
             if not has_sf2:
@@ -279,10 +294,12 @@ class QwenTrunkReader:
         assert self.alignment == ALIGNMENT, "Trunk alignment mismatch"
 
         if bin_path is None:
-            bin_path = manifest_path.replace("_manifest.json", ".rtrunk")
-            has_bp = os.exists(bin_path)
-            if not has_bp:
+            if manifest_path.endswith("_manifest.json"):
+                bin_path = manifest_path.replace("_manifest.json", ".rtrunk")
+            elif manifest_path.endswith(".json"):
                 bin_path = manifest_path.replace(".json", ".rtrunk")
+            else:
+                bin_path = manifest_path + ".rtrunk"
 
         self.bin_path = bin_path
         self.config = self.manifest.get("config", {})
@@ -301,12 +318,11 @@ class QwenTrunkReader:
             assert off % self.alignment == 0, "Layer " + s_idx + " offset " + str(off) + " is not 4KB aligned!"
 
     def open(self):
-        has_bin = os.exists(self.bin_path) if self.bin_path else False
-        if self.f_bin is None and has_bin:
+        if self.f_bin == None:
             self.f_bin = open(self.bin_path, "rb")
 
     def close(self):
-        if self.f_bin is not None:
+        if self.f_bin != None:
             self.f_bin.close()
             self.f_bin = None
 
@@ -318,18 +334,20 @@ class QwenTrunkReader:
 
     def is_layer_aligned(self, layer_idx):
         info = self.get_layer_info(layer_idx)
-        if info is None:
+        if info == None:
             return False
         return (int(info["start_offset"]) % self.alignment == 0)
 
     def read_layer_bytes(self, layer_idx):
         """Direct O(1) seek and read layer data from .rtrunk."""
         info = self.get_layer_info(layer_idx)
-        if info is None:
+        if info == None:
+            print("DIAG: info is None for layer", layer_idx)
             return None
 
         self.open()
-        if self.f_bin is None:
+        if self.f_bin == None:
+            print("DIAG: f_bin is None, bin_path is", self.bin_path, "exists?", os.exists(self.bin_path))
             return None
 
         off = int(info["start_offset"])
@@ -346,7 +364,7 @@ class QwenTrunkReader:
     def read_layer_parsed(self, layer_idx):
         """Reads layer and parses payload (JSON for BitLoRA or raw for SafeTensors)."""
         raw = self.read_layer_bytes(layer_idx)
-        if raw is None:
+        if raw == None:
             return None
         if self.format == "bitlora":
             return json.loads(raw)

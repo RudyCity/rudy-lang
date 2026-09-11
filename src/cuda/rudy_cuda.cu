@@ -591,8 +591,56 @@ RUDY_CUDA_EXPORT int rudy_cuda_memcpy_d2h(void* dst_host, const void* src_device
     return (cudaMemcpy(dst_host, src_device, bytes, cudaMemcpyDeviceToHost) == cudaSuccess) ? 1 : 0;
 }
 
+RUDY_CUDA_EXPORT int rudy_cuda_memcpy_d2d(void* dst_device, const void* src_device, size_t bytes) {
+    if (!dst_device || !src_device || bytes == 0) return 0;
+    return (cudaMemcpy(dst_device, src_device, bytes, cudaMemcpyDeviceToDevice) == cudaSuccess) ? 1 : 0;
+}
+
 RUDY_CUDA_EXPORT void rudy_cuda_device_sync(void) {
     cudaDeviceSynchronize();
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_device_memset(void* dst_device, int value, size_t bytes) {
+    if (!dst_device || bytes == 0) return 0;
+    return (cudaMemset(dst_device, value, bytes) == cudaSuccess) ? 1 : 0;
+}
+
+__global__ void transpose_f64_kernel(const double* in, double* out, int rows, int cols) {
+    int r = blockIdx.y * blockDim.y + threadIdx.y;
+    int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (r < rows && c < cols) {
+        out[c * rows + r] = in[r * cols + c];
+    }
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_transpose_f64(const double* in, double* out, int rows, int cols) {
+    if (!in || !out || rows <= 0 || cols <= 0) return 0;
+    size_t sz = (size_t)rows * cols * sizeof(double);
+    bool free_in = false, free_out = false;
+    double* d_in = (double*)in;
+    double* d_out = out;
+    if (!is_cuda_device_ptr(in)) {
+        if (cudaMalloc(&d_in, sz) != cudaSuccess) return 0;
+        cudaMemcpy(d_in, in, sz, cudaMemcpyHostToDevice);
+        free_in = true;
+    }
+    if (!is_cuda_device_ptr(out)) {
+        if (cudaMalloc(&d_out, sz) != cudaSuccess) {
+            if (free_in) cudaFree(d_in);
+            return 0;
+        }
+        free_out = true;
+    }
+    dim3 threads(16, 16);
+    dim3 blocks((cols + 15) / 16, (rows + 15) / 16);
+    transpose_f64_kernel<<<blocks, threads>>>(d_in, d_out, rows, cols);
+    cudaDeviceSynchronize();
+    if (free_out) {
+        cudaMemcpy(out, d_out, sz, cudaMemcpyDeviceToHost);
+        cudaFree(d_out);
+    }
+    if (free_in) cudaFree(d_in);
+    return 1;
 }
 
 RUDY_CUDA_EXPORT int rudy_cuda_linear_forward_f64(const double* X, const double* W, const double* B,

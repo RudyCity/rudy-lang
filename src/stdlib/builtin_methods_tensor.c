@@ -1,6 +1,8 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/torch_tensor_ops.h"
+#include "rudy/ai/cuda_autograd.h"
+#include "rudy/ai/ai_quant_stream.h"
 
 bool callTensorMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
     if (IS_TENSOR(receiver)) {
@@ -100,28 +102,38 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
                 runtimeError("only one element tensors can be converted to Python/Rudy scalars.");
                 return false;
             }
-            *outResult = FLOAT_VAL(t->data[0]);
+            if (t->onGpu && cudaAutogradIsAvailable()) {
+                cudaTensorSyncToHost(t);
+            }
+            const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
+            *outResult = FLOAT_VAL(tData ? tData[0] : 0.0);
             return true;
         }
 
         if (strcmp(methodName, "tolist") == 0 || strcmp(methodName, "numpy") == 0 || strcmp(methodName, "data") == 0) {
+            if (t->onGpu && cudaAutogradIsAvailable()) {
+                cudaTensorSyncToHost(t);
+            }
+            const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
             ObjList* list = newList();
             push(OBJ_VAL(list));
-            if (t->ndim == 2) {
-                int64_t rows = t->shape[0];
-                int64_t cols = t->shape[1];
-                for (int64_t r = 0; r < rows; r++) {
-                    ObjList* row = newList();
-                    push(OBJ_VAL(row));
-                    for (int64_t c = 0; c < cols; c++) {
-                        listAppend(row, FLOAT_VAL(t->data[r * cols + c]));
+            if (tData != NULL) {
+                if (t->ndim == 2) {
+                    int64_t rows = t->shape[0];
+                    int64_t cols = t->shape[1];
+                    for (int64_t r = 0; r < rows; r++) {
+                        ObjList* row = newList();
+                        push(OBJ_VAL(row));
+                        for (int64_t c = 0; c < cols; c++) {
+                            listAppend(row, FLOAT_VAL(tData[r * cols + c]));
+                        }
+                        pop();
+                        listAppend(list, OBJ_VAL(row));
                     }
-                    pop();
-                    listAppend(list, OBJ_VAL(row));
-                }
-            } else {
-                for (int64_t i = 0; i < t->totalElements; i++) {
-                    listAppend(list, FLOAT_VAL(t->data[i]));
+                } else {
+                    for (int64_t i = 0; i < t->totalElements; i++) {
+                        listAppend(list, FLOAT_VAL(tData[i]));
+                    }
                 }
             }
             pop();
@@ -213,6 +225,10 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
                 runtimeError("tensor.row(index) requires an integer index.");
                 return false;
             }
+            if (t->onGpu && cudaAutogradIsAvailable()) {
+                cudaTensorSyncToHost(t);
+            }
+            const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
             int64_t r = (int64_t)AS_NUMBER(args[0]);
             if (t->ndim == 2) {
                 int64_t rows = t->shape[0];
@@ -224,7 +240,7 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
                 }
                 int64_t outShape[] = {cols};
                 ObjTensor* out = newTensor(1, outShape);
-                memcpy(out->data, t->data + r * cols, (size_t)cols * sizeof(double));
+                if (tData && out->data) memcpy(out->data, tData + r * cols, (size_t)cols * sizeof(double));
                 *outResult = OBJ_VAL(out);
                 return true;
             } else if (t->ndim == 1) {
@@ -236,11 +252,15 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
         }
 
         if (strcmp(methodName, "get_at") == 0 || strcmp(methodName, "get") == 0) {
+            if (t->onGpu && cudaAutogradIsAvailable()) {
+                cudaTensorSyncToHost(t);
+            }
+            const double* tData = t->data ? t->data : tensorGetDataOrDequant(t);
             if (argCount == 1 && IS_NUMBER(args[0])) {
                 int64_t idx = (int64_t)AS_NUMBER(args[0]);
                 if (idx < 0) idx += t->totalElements;
                 if (idx >= 0 && idx < t->totalElements) {
-                    *outResult = FLOAT_VAL(t->data[idx]);
+                    *outResult = FLOAT_VAL(tData ? tData[idx] : 0.0);
                     return true;
                 }
             } else if (argCount >= 2 && IS_NUMBER(args[0]) && IS_NUMBER(args[1]) && t->ndim == 2) {
@@ -249,7 +269,7 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
                 if (r < 0) r += t->shape[0];
                 if (c < 0) c += t->shape[1];
                 if (r >= 0 && r < t->shape[0] && c >= 0 && c < t->shape[1]) {
-                    *outResult = FLOAT_VAL(t->data[r * t->shape[1] + c]);
+                    *outResult = FLOAT_VAL(tData ? tData[r * t->shape[1] + c] : 0.0);
                     return true;
                 }
             }

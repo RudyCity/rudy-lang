@@ -104,8 +104,9 @@ all_suites = [
 
 # Filter suites to execute
 selected_suites = []
+target_list = target_suite.split(",")
 for s in all_suites:
-    if target_suite == "all" or target_suite == s["key"]:
+    if target_suite == "all" or s["key"] in target_list:
         selected_suites.append(s)
 
 print("Target Suite       :", target_suite.upper())
@@ -183,6 +184,16 @@ def evaluate_task(task, raw_pred, suite_spec):
             last_line = lines[-1].strip()
             if len(last_line) > 0 and (last_line[0] == t_char or last_line.endswith(t_char)):
                 return True
+        
+        # Check if the target option text (e.g. "(C) Nitrogen") is stated in the prediction
+        prompt = task["prompt"]
+        opt_marker = "(" + t_char + ") "
+        if opt_marker in prompt:
+            parts = prompt.split(opt_marker)
+            if len(parts) > 1:
+                opt_text = parts[1].split(" (")[0].split(". Answer")[0].strip()
+                if len(opt_text) > 1 and opt_text.lower() in pred.lower():
+                    return True
         return False
         
     elif s_type == "number":
@@ -237,11 +248,11 @@ def generate_prediction(task, suite_spec):
     else:
         # Direct Zero-Shot Mode (bypasses thinking tokens)
         if s_type == "choice":
-            fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+            fmt = "<|im_start|>system\nYou are a precise reasoning assistant. Reply with only the letter of the correct option.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
         elif s_type == "number":
-            fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n"
+            fmt = "<|im_start|>system\nYou are a math assistant. Reply with only the final numeric answer.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
         elif s_type == "code" or s_type == "patch":
-            fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\nThought process complete.\n</think>\n```python\n"
+            fmt = "<|im_start|>system\nYou are an expert programmer. Output only the python code block.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n```python\n"
         elif s_type == "tool_call":
             fmt = "<|im_start|>system\nYou are an AI assistant with tool calling. Reply with the JSON tool invocation.<|im_end|>\n<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
         else:

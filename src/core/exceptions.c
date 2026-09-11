@@ -198,6 +198,11 @@ bool vmExceptionMatches(Value exVal, const char* typePattern) {
                 matches = true;
                 break;
             }
+        } else if (IS_CLASS(exVal)) {
+            if (isClassOrSubclass(AS_CLASS(exVal), p, segLen)) {
+                matches = true;
+                break;
+            }
         } else if (catClass != NULL) {
             if (isClassOrSubclass(catClass, p, segLen)) {
                 matches = true;

@@ -552,7 +552,8 @@ InterpretResult run(void) {
                 Value result = vm.stackTop[-1];
                 if (UNLIKELY(vm.openUpvalues != NULL)) closeUpvalues(frame->slots);
                 if (UNLIKELY(frame->closure->function->isGenerator)) {
-                    if (IS_GENERATOR(frame->slots[0])) AS_GENERATOR(frame->slots[0])->isCompleted = true;
+                    if (frame->generator != NULL) frame->generator->isCompleted = true;
+                    else if (IS_GENERATOR(frame->slots[0])) AS_GENERATOR(frame->slots[0])->isCompleted = true;
                     vm.frameCount--;
                     while (vm.tryHandlerCount > 0 && vm.tryHandlers[vm.tryHandlerCount - 1].frameIndex > vm.frameCount) {
                         vm.tryHandlerCount--;
@@ -573,9 +574,9 @@ InterpretResult run(void) {
             }
             case OP_YIELD: {
                 Value yieldVal = pop();
-                Value genReceiver = frame->slots[0];
-                if (IS_GENERATOR(genReceiver)) {
-                    ObjGenerator* gen = AS_GENERATOR(genReceiver);
+                ObjGenerator* gen = frame->generator;
+                if (gen == NULL && IS_GENERATOR(frame->slots[0])) gen = AS_GENERATOR(frame->slots[0]);
+                if (gen != NULL) {
                     gen->ipOffset = (int)(frame->ip - frame->closure->function->chunk.code);
                     int currentSlots = (int)(vm.stackTop - frame->slots);
                     if (currentSlots > gen->slotCount) {

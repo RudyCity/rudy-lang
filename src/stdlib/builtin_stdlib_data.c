@@ -1,4 +1,6 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/stdlib/builtin_stdlib_heapq.h"
+#include "rudy/stdlib/builtin_stdlib_itertools.h"
 // 48. calendar module
 static Value calendarIsLeapNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_INT(args[0])) return BOOL_VAL(false);
@@ -96,89 +98,6 @@ static Value graphlibTopologicalSorterNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("TopologicalSorter", 17)));
     pop();
     return OBJ_VAL(d);
-}
-
-// 54. heapq module (Min-Heap Priority Queue)
-static Value heapqHeappushNative(int argCount, Value* args) {
-    if (argCount < 2 || !IS_LIST(args[0])) {
-        runtimeError("heappush() requires (list, item).");
-        return NONE_VAL;
-    }
-    ObjList* list = AS_LIST(args[0]);
-    listAppend(list, args[1]);
-    int i = list->items.count - 1;
-    while (i > 0) {
-        int parent = (i - 1) / 2;
-        if (IS_NUMBER(list->items.values[i]) && IS_NUMBER(list->items.values[parent])) {
-            if (AS_NUMBER(list->items.values[i]) < AS_NUMBER(list->items.values[parent])) {
-                Value temp = list->items.values[i];
-                list->items.values[i] = list->items.values[parent];
-                list->items.values[parent] = temp;
-                i = parent;
-            } else break;
-        } else break;
-    }
-    return NONE_VAL;
-}
-
-static Value heapqHeappopNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        runtimeError("heappop() requires a list.");
-        return NONE_VAL;
-    }
-    ObjList* list = AS_LIST(args[0]);
-    if (list->items.count == 0) return NONE_VAL;
-    Value minVal = list->items.values[0];
-    Value last;
-    listRemove(list, list->items.count - 1, &last);
-    if (list->items.count > 0) {
-        list->items.values[0] = last;
-        int i = 0;
-        while (2 * i + 1 < list->items.count) {
-            int left = 2 * i + 1;
-            int right = 2 * i + 2;
-            int smallest = left;
-            if (right < list->items.count && IS_NUMBER(list->items.values[right]) && IS_NUMBER(list->items.values[left])) {
-                if (AS_NUMBER(list->items.values[right]) < AS_NUMBER(list->items.values[left])) {
-                    smallest = right;
-                }
-            }
-            if (IS_NUMBER(list->items.values[smallest]) && IS_NUMBER(list->items.values[i])) {
-                if (AS_NUMBER(list->items.values[smallest]) < AS_NUMBER(list->items.values[i])) {
-                    Value temp = list->items.values[i];
-                    list->items.values[i] = list->items.values[smallest];
-                    list->items.values[smallest] = temp;
-                    i = smallest;
-                } else break;
-            } else break;
-        }
-    }
-    return minVal;
-}
-
-static Value heapqHeapifyNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
-    ObjList* list = AS_LIST(args[0]);
-    for (int i = (list->items.count - 2) / 2; i >= 0; i--) {
-        int cur = i;
-        while (2 * cur + 1 < list->items.count) {
-            int left = 2 * cur + 1;
-            int right = 2 * cur + 2;
-            int smallest = left;
-            if (right < list->items.count && IS_NUMBER(list->items.values[right]) && IS_NUMBER(list->items.values[left])) {
-                if (AS_NUMBER(list->items.values[right]) < AS_NUMBER(list->items.values[left])) smallest = right;
-            }
-            if (IS_NUMBER(list->items.values[smallest]) && IS_NUMBER(list->items.values[cur])) {
-                if (AS_NUMBER(list->items.values[smallest]) < AS_NUMBER(list->items.values[cur])) {
-                    Value temp = list->items.values[cur];
-                    list->items.values[cur] = list->items.values[smallest];
-                    list->items.values[smallest] = temp;
-                    cur = smallest;
-                } else break;
-            } else break;
-        }
-    }
-    return NONE_VAL;
 }
 
 // 55. ipaddress module
@@ -295,116 +214,6 @@ static Value typingIterableNative(int argCount, Value* args) {
     return OBJ_VAL(copyString("Iterable", 8));
 }
 
-
-// 60. itertools module
-static Value itertoolsPermutations(int argCount, Value* args) {
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    if (argCount >= 1 && IS_LIST(args[0])) {
-        ObjList* in = AS_LIST(args[0]);
-        for (int i = 0; i < in->items.count; i++) {
-            for (int j = 0; j < in->items.count; j++) {
-                if (i != j) {
-                    ObjList* pair = newList();
-                    push(OBJ_VAL(pair));
-                    listAppend(pair, in->items.values[i]);
-                    listAppend(pair, in->items.values[j]);
-                    listAppend(res, OBJ_VAL(pair));
-                    pop();
-                }
-            }
-        }
-    }
-    pop();
-    return OBJ_VAL(res);
-}
-
-static Value itertoolsCombinations(int argCount, Value* args) {
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    if (argCount >= 1 && IS_LIST(args[0])) {
-        ObjList* in = AS_LIST(args[0]);
-        for (int i = 0; i < in->items.count; i++) {
-            for (int j = i + 1; j < in->items.count; j++) {
-                ObjList* pair = newList();
-                push(OBJ_VAL(pair));
-                listAppend(pair, in->items.values[i]);
-                listAppend(pair, in->items.values[j]);
-                listAppend(res, OBJ_VAL(pair));
-                pop();
-            }
-        }
-    }
-    pop();
-    return OBJ_VAL(res);
-}
-
-static Value itertoolsProduct(int argCount, Value* args) {
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    if (argCount >= 2 && IS_LIST(args[0]) && IS_LIST(args[1])) {
-        ObjList* a = AS_LIST(args[0]);
-        ObjList* b = AS_LIST(args[1]);
-        for (int i = 0; i < a->items.count; i++) {
-            for (int j = 0; j < b->items.count; j++) {
-                ObjList* pair = newList();
-                push(OBJ_VAL(pair));
-                listAppend(pair, a->items.values[i]);
-                listAppend(pair, b->items.values[j]);
-                listAppend(res, OBJ_VAL(pair));
-                pop();
-            }
-        }
-    }
-    pop();
-    return OBJ_VAL(res);
-}
-
-static Value itertoolsAccumulate(int argCount, Value* args) {
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    if (argCount >= 1 && IS_LIST(args[0])) {
-        ObjList* in = AS_LIST(args[0]);
-        double total = 0.0;
-        for (int i = 0; i < in->items.count; i++) {
-            if (IS_NUMBER(in->items.values[i])) {
-                total += AS_NUMBER(in->items.values[i]);
-                listAppend(res, FLOAT_VAL(total));
-            }
-        }
-    }
-    pop();
-    return OBJ_VAL(res);
-}
-
-static Value itertoolsChain(int argCount, Value* args) {
-    ObjList* res = newList();
-    push(OBJ_VAL(res));
-    for (int a = 0; a < argCount; a++) {
-        if (IS_LIST(args[a])) {
-            ObjList* l = AS_LIST(args[a]);
-            for (int i = 0; i < l->items.count; i++) {
-                listAppend(res, l->items.values[i]);
-            }
-        }
-    }
-    pop();
-    return OBJ_VAL(res);
-}
-
-static Value itertoolsRepeatNative(int argCount, Value* args) {
-    if (argCount < 1) return OBJ_VAL(newList());
-    Value item = args[0];
-    int times = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 1;
-    if (times < 0) times = 0;
-    ObjList* list = newList();
-    push(OBJ_VAL(list));
-    for (int i = 0; i < times; i++) {
-        listAppend(list, item);
-    }
-    pop();
-    return OBJ_VAL(list);
-}
 
 static Value functoolsReduceNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[1])) {
@@ -911,10 +720,7 @@ void registerBuiltinStdlibData(void) {
     ObjModule* graphMod = getOrCreateModule("graphlib");
     defineNativeInTable(&graphMod->globals, "TopologicalSorter", graphlibTopologicalSorterNative, 0);
 
-    ObjModule* heapMod = getOrCreateModule("heapq");
-    defineNativeInTable(&heapMod->globals, "heappush", heapqHeappushNative, 2);
-    defineNativeInTable(&heapMod->globals, "heappop", heapqHeappopNative, 1);
-    defineNativeInTable(&heapMod->globals, "heapify", heapqHeapifyNative, 1);
+    initHeapqModule();
 
     ObjModule* ipMod = getOrCreateModule("ipaddress");
     defineNativeInTable(&ipMod->globals, "ip_network", ipaddressIpNetworkNative, 1);
@@ -951,13 +757,7 @@ void registerBuiltinStdlibData(void) {
     defineNativeInTable(&vm.globals, "Callable", typingCallableNative, -1);
     defineNativeInTable(&vm.globals, "TypeVar", typingTypeVarNative, -1);
 
-    ObjModule* iterMod = getOrCreateModule("itertools");
-    defineNativeInTable(&iterMod->globals, "permutations", itertoolsPermutations, -1);
-    defineNativeInTable(&iterMod->globals, "combinations", itertoolsCombinations, -1);
-    defineNativeInTable(&iterMod->globals, "product", itertoolsProduct, -1);
-    defineNativeInTable(&iterMod->globals, "accumulate", itertoolsAccumulate, -1);
-    defineNativeInTable(&iterMod->globals, "chain", itertoolsChain, -1);
-    defineNativeInTable(&iterMod->globals, "repeat", itertoolsRepeatNative, -1);
+    initItertoolsModule();
 
     ObjModule* funcMod = getOrCreateModule("functools");
     defineNativeInTable(&funcMod->globals, "reduce", functoolsReduceNative, -1);

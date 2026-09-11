@@ -156,6 +156,8 @@ set(RUDY_CORE_SOURCES
     src/stdlib/builtin_stdlib_dataset.c
     src/stdlib/builtin_stdlib_io.c
     src/stdlib/builtin_stdlib_data.c
+    src/stdlib/builtin_stdlib_heapq.c
+    src/stdlib/builtin_stdlib_itertools.c
     src/stdlib/builtin_stdlib_formats.c
     src/stdlib/builtin_stdlib_ext.c
     src/stdlib/builtin_url.c
@@ -336,6 +338,7 @@ add_executable(rudy_test
     tests/test_suite_cuda_neural_autograd.c
     tests/test_suite_deepseek_native_arch.c
     tests/test_suite_language_core_features.c
+    tests/test_suite_language_protocols_and_itertools.c
     tests/test_version_sync.c)
 
 if(WIN32)

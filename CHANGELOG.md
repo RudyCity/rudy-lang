@@ -1,5 +1,27 @@
 # Changelog
 
+## [7.197.0] - 2026-09-11
+
+### Added
+- **Advanced User-Defined Class Protocols (`src/runtime/vm_call.c`, `src/runtime/vm_ops_collections.c`, `src/stdlib/builtin_core.c`, `src/core/exceptions.c`)**:
+  - Implemented callable instance protocol `__call__` allowing class instances to be called directly as functions (`obj(*args, **kwargs)`), with full inheritance dispatch and native method support.
+  - Implemented iteration protocol `__iter__` and `__next__` for user-defined classes, enabling custom iterable and iterator objects to seamlessly drive `for ... in` loops, `iter()`, `next(it, default)`, and `list(it)`.
+  - Added generator receiver slot-0 preservation in `CallFrame.generator` to prevent generator resume clobbering instance `self`.
+  - Enhanced `vmExceptionMatches()` to support class-level exception types (`raise StopIteration` without parentheses).
+  - Implemented custom membership protocol `__contains__` (`x in obj`) with graceful fallback to sequence and iterable iteration.
+- **Modular ANSI C11 `heapq` Module (`src/stdlib/builtin_stdlib_heapq.c`, `include/rudy/stdlib/builtin_stdlib_heapq.h`)**:
+  - Fully decoupled and expanded min-heap priority queue algorithms in dedicated <= 1,000 LOC module.
+  - Implemented `heappush`, `heappop`, `heapify`, `heappushpop`, `heapreplace`, `nsmallest`, and `nlargest`.
+  - Generalized `heapCompare` supporting integers, floating-point numbers, strings, nested lists/tuples, and custom class instances implementing `__lt__`.
+- **Modular ANSI C11 `itertools` Module (`src/stdlib/builtin_stdlib_itertools.c`, `include/rudy/stdlib/builtin_stdlib_itertools.h`)**:
+  - Fully decoupled and expanded iterator combinator library in dedicated <= 1,000 LOC module.
+  - Infinite iterators: `count(start, step)`, `cycle(iterable)`, `repeat(object, times)`.
+  - Terminating iterators: `chain(*iterables)`, `islice(iterable, start, stop, step)`, `accumulate(iterable, func)`, `compress(data, selectors)`, `filterfalse(predicate, iterable)`.
+  - Combinatoric iterators: `product(*iterables)`, `permutations(iterable, r)`, `combinations(iterable, r)`.
+  - Integrated `callRudyFunction` for stack-safe closure execution and rooted iterator classes in module globals for deterministic GC protection.
+- **Automated Test Suite #207 (`tests/test_suite_language_protocols_and_itertools.c`)**:
+  - Added comprehensive C unit test suite validating user class protocols, min-heap invariants, and iterator combinators.
+
 ## [7.196.0] - 2026-09-11
 
 ### Added

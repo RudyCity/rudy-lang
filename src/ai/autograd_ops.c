@@ -15,7 +15,9 @@ ObjTensor* autogradAdd(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    simdVectorAdd(a->data, b->data, out->data, (size_t)count);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    simdVectorAdd(aData, bData, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_ADD;
@@ -32,7 +34,9 @@ ObjTensor* autogradSub(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    simdVectorSub(a->data, b->data, out->data, (size_t)count);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    simdVectorSub(aData, bData, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SUB;
@@ -49,7 +53,9 @@ ObjTensor* autogradMul(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    simdVectorMul(a->data, b->data, out->data, (size_t)count);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    simdVectorMul(aData, bData, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_MUL;
@@ -66,7 +72,9 @@ ObjTensor* autogradDiv(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    simdVectorDiv(a->data, b->data, out->data, (size_t)count);
+    const double* aData = tensorGetDataOrDequant(a);
+    const double* bData = tensorGetDataOrDequant(b);
+    simdVectorDiv(aData, bData, out->data, (size_t)count);
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_DIV;
@@ -115,8 +123,9 @@ ObjTensor* autogradMatMul(ObjTensor* a, ObjTensor* b) {
 ObjTensor* autogradPow(ObjTensor* a, double power) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
+    const double* aData = tensorGetDataOrDequant(a);
     for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = pow(a->data[i], power);
+        out->data[i] = pow(aData[i], power);
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -133,7 +142,8 @@ ObjTensor* autogradReLU(ObjTensor* a) {
     if (a->onGpu && cudaAutogradIsAvailable()) {
         cudaActivationForward(a, out, 0);
     } else {
-        simdVectorRelu(a->data, out->data, (size_t)a->totalElements);
+        const double* aData = tensorGetDataOrDequant(a);
+        simdVectorRelu(aData, out->data, (size_t)a->totalElements);
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -150,7 +160,8 @@ ObjTensor* autogradSigmoid(ObjTensor* a) {
     if (a->onGpu && cudaAutogradIsAvailable()) {
         cudaActivationForward(a, out, 3);
     } else {
-        simdVectorSigmoid(a->data, out->data, (size_t)a->totalElements);
+        const double* aData = tensorGetDataOrDequant(a);
+        simdVectorSigmoid(aData, out->data, (size_t)a->totalElements);
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -167,7 +178,8 @@ ObjTensor* autogradTanh(ObjTensor* a) {
     if (a->onGpu && cudaAutogradIsAvailable()) {
         cudaActivationForward(a, out, 4);
     } else {
-        simdVectorTanh(a->data, out->data, (size_t)a->totalElements);
+        const double* aData = tensorGetDataOrDequant(a);
+        simdVectorTanh(aData, out->data, (size_t)a->totalElements);
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -182,17 +194,18 @@ ObjTensor* autogradSoftmax(ObjTensor* a, int dim) {
     (void)dim;
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
+    const double* aData = tensorGetDataOrDequant(a);
     if (a->ndim == 2) {
         int64_t rows = a->shape[0];
         int64_t cols = a->shape[1];
         for (int64_t r = 0; r < rows; r++) {
-            double maxVal = a->data[r * cols];
+            double maxVal = aData[r * cols];
             for (int64_t c = 1; c < cols; c++) {
-                if (a->data[r * cols + c] > maxVal) maxVal = a->data[r * cols + c];
+                if (aData[r * cols + c] > maxVal) maxVal = aData[r * cols + c];
             }
             double sumExp = 0.0;
             for (int64_t c = 0; c < cols; c++) {
-                out->data[r * cols + c] = exp(a->data[r * cols + c] - maxVal);
+                out->data[r * cols + c] = exp(aData[r * cols + c] - maxVal);
                 sumExp += out->data[r * cols + c];
             }
             for (int64_t c = 0; c < cols; c++) {
@@ -200,13 +213,13 @@ ObjTensor* autogradSoftmax(ObjTensor* a, int dim) {
             }
         }
     } else {
-        double maxVal = a->data[0];
+        double maxVal = aData[0];
         for (int64_t i = 1; i < a->totalElements; i++) {
-            if (a->data[i] > maxVal) maxVal = a->data[i];
+            if (aData[i] > maxVal) maxVal = aData[i];
         }
         double sumExp = 0.0;
         for (int64_t i = 0; i < a->totalElements; i++) {
-            out->data[i] = exp(a->data[i] - maxVal);
+            out->data[i] = exp(aData[i] - maxVal);
             sumExp += out->data[i];
         }
         for (int64_t i = 0; i < a->totalElements; i++) {
@@ -225,7 +238,8 @@ ObjTensor* autogradSum(ObjTensor* a) {
     if (a == NULL) return NULL;
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
-    out->data[0] = simdVectorSum(a->data, (size_t)a->totalElements);
+    const double* aData = tensorGetDataOrDequant(a);
+    out->data[0] = simdVectorSum(aData, (size_t)a->totalElements);
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SUM;
@@ -250,13 +264,19 @@ ObjTensor* autogradMean(ObjTensor* a) {
 
 ObjTensor* autogradMSELoss(ObjTensor* pred, ObjTensor* target) {
     if (pred == NULL || target == NULL) return NULL;
+    if (pred->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(pred);
+    if (target->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(target);
+    const double* predData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+    const double* targetData = target->data ? target->data : tensorGetDataOrDequant(target);
     int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
     double sumSq = 0.0;
-    for (int64_t i = 0; i < count; i++) {
-        double diff = pred->data[i] - target->data[i];
-        sumSq += diff * diff;
+    if (predData != NULL && targetData != NULL) {
+        for (int64_t i = 0; i < count; i++) {
+            double diff = predData[i] - targetData[i];
+            sumSq += diff * diff;
+        }
     }
     out->data[0] = count > 0 ? (sumSq / (double)count) : 0.0;
     if (pred->requiresGrad || target->requiresGrad) {
@@ -279,25 +299,27 @@ ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
     double loss = 0.0;
+    const double* predData = tensorGetDataOrDequant(pred);
+    const double* targetData = tensorGetDataOrDequant(target);
 
     // Case 1: pred is 2D (seq, vocab) and target is 1D (seq) of class indices
     if (pred->ndim == 2 && target->ndim == 1 && pred->shape[0] == target->shape[0]) {
         int64_t seq = pred->shape[0];
         int64_t vocab = pred->shape[1];
         for (int64_t r = 0; r < seq; r++) {
-            int64_t c = (int64_t)target->data[r];
+            int64_t c = (int64_t)targetData[r];
             if (c < 0) c = 0;
             if (c >= vocab) c = vocab - 1;
             double maxVal = -1e30;
             for (int64_t k = 0; k < vocab; k++) {
-                if (pred->data[r * vocab + k] > maxVal) maxVal = pred->data[r * vocab + k];
+                if (predData[r * vocab + k] > maxVal) maxVal = predData[r * vocab + k];
             }
             double sumExp = 0.0;
             for (int64_t k = 0; k < vocab; k++) {
-                sumExp += exp(pred->data[r * vocab + k] - maxVal);
+                sumExp += exp(predData[r * vocab + k] - maxVal);
             }
             double logSumExp = maxVal + log(sumExp > 0.0 ? sumExp : 1.0);
-            loss += (logSumExp - pred->data[r * vocab + c]);
+            loss += (logSumExp - predData[r * vocab + c]);
         }
         out->data[0] = seq > 0 ? (loss / (double)seq) : 0.0;
     } else if (pred->ndim == 2 && target->ndim == 2 && pred->shape[0] == target->shape[0] && pred->shape[1] == target->shape[1]) {
@@ -307,17 +329,17 @@ ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
         for (int64_t r = 0; r < seq; r++) {
             double maxVal = -1e30;
             for (int64_t k = 0; k < vocab; k++) {
-                if (pred->data[r * vocab + k] > maxVal) maxVal = pred->data[r * vocab + k];
+                if (predData[r * vocab + k] > maxVal) maxVal = predData[r * vocab + k];
             }
             double sumExp = 0.0;
             for (int64_t k = 0; k < vocab; k++) {
-                sumExp += exp(pred->data[r * vocab + k] - maxVal);
+                sumExp += exp(predData[r * vocab + k] - maxVal);
             }
             double logSumExp = maxVal + log(sumExp > 0.0 ? sumExp : 1.0);
             for (int64_t k = 0; k < vocab; k++) {
-                double t = target->data[r * vocab + k];
+                double t = targetData[r * vocab + k];
                 if (t > 0.0) {
-                    loss += t * (logSumExp - pred->data[r * vocab + k]);
+                    loss += t * (logSumExp - predData[r * vocab + k]);
                 }
             }
         }
@@ -327,18 +349,18 @@ ObjTensor* autogradCrossEntropyLoss(ObjTensor* pred, ObjTensor* target) {
         int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
         double maxVal = -1e30;
         for (int64_t i = 0; i < count; i++) {
-            if (pred->data[i] > maxVal) maxVal = pred->data[i];
+            if (predData[i] > maxVal) maxVal = predData[i];
         }
         double sumExp = 0.0;
         for (int64_t i = 0; i < count; i++) {
-            sumExp += exp(pred->data[i] - maxVal);
+            sumExp += exp(predData[i] - maxVal);
         }
         double logSumExp = maxVal + log(sumExp > 0.0 ? sumExp : 1.0);
         double sum_t = 0.0;
         for (int64_t i = 0; i < count; i++) {
-            double t = target ? target->data[i] : 0.0;
+            double t = targetData ? targetData[i] : 0.0;
             if (t > 0.0) {
-                loss += t * (logSumExp - pred->data[i]);
+                loss += t * (logSumExp - predData[i]);
                 sum_t += t;
             }
         }
@@ -555,12 +577,18 @@ ObjTensor* autogradBCELoss(ObjTensor* pred, ObjTensor* target) {
 
 ObjTensor* autogradL1Loss(ObjTensor* pred, ObjTensor* target) {
     if (pred == NULL || target == NULL) return NULL;
+    if (pred->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(pred);
+    if (target->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(target);
+    const double* predData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+    const double* targetData = target->data ? target->data : tensorGetDataOrDequant(target);
     int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
     int64_t shape[] = {1};
     ObjTensor* out = newTensor(1, shape);
     double sum = 0.0;
-    for (int64_t i = 0; i < count; i++) {
-        sum += fabs(pred->data[i] - target->data[i]);
+    if (predData != NULL && targetData != NULL) {
+        for (int64_t i = 0; i < count; i++) {
+            sum += fabs(predData[i] - targetData[i]);
+        }
     }
     out->data[0] = count > 0 ? (sum / (double)count) : 0.0;
     if (pred->requiresGrad || target->requiresGrad) {

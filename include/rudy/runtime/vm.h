@@ -14,6 +14,7 @@ typedef struct {
     uint8_t* ip;
     Value* slots;
     Table* globals;
+    ObjGenerator* generator;
 } CallFrame;
 
 typedef struct {

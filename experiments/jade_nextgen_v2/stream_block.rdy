@@ -79,16 +79,18 @@ class StreamLayer:
         else:
             self.use_cuda = False
 
-        # Load genuine BitLoRA binary weights if present
+        # Load genuine BitLoRA binary weights if present (only when dim matches full model 5120)
         self.real_weights = None
-        if bcf is not None and os.path.getsize(bcf) > 10000:
+        if bcf is not None and os.path.getsize(bcf) > 10000 and self.dim == 5120:
             mpath = bcf + ".json"
             if os.path.exists(mpath):
                 try:
                     f_m = open(mpath, "r")
-                    meta = json.loads(f_m.read())
+                    m_content = f_m.read()
                     f_m.close()
-                    if meta.get("magic") == "BITLORA2":
+                    meta = json.loads(m_content)
+                    magic = meta.get("magic")
+                    if magic == "BITLORA2":
                         f_bin = open(bcf, "rb")
 
                         # 1. Read RMSNorms

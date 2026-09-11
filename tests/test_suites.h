@@ -211,5 +211,6 @@ void testAiBpeMergesSuite(void);
 void testCudaNeuralAutogradSuite(void);
 void testDeepSeekNativeArchSuite(void);
 void testLanguageCoreFeaturesSuite(void);
+void testLanguageProtocolsAndItertoolsSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
