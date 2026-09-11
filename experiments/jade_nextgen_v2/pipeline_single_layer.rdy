@@ -1,0 +1,106 @@
+# =============================================================================
+# JADE NextGen v2 — Single Layer Pipeline (pipeline_single_layer.rdy)
+# Extracts and quantizes exactly ONE layer in an isolated process to guarantee
+# zero heap accumulation and 100% memory reclamation by the OS.
+# =============================================================================
+import json
+import os
+import sys
+import time
+
+sys.path.append("experiments/jade_nextgen_v2")
+import convert_layer_to_bitlora as cvt
+import layer_chunker as lc
+
+
+def process_single_layer(l_idx, chunk_dir="experiments/jade_nextgen_v2/chunks", clean_safetensors=True):
+    has_dir = os.exists(chunk_dir)
+    if not has_dir:
+        os.makedirs(chunk_dir)
+
+    l_str = str(l_idx).zfill(2)
+    bitlora_bin = chunk_dir + "/layer_" + l_str + ".bitlora"
+    bitlora_json = chunk_dir + "/layer_" + l_str + ".bitlora.json"
+    sf_file = chunk_dir + "/layer_" + l_str + ".safetensors"
+
+    # Check if already completed and valid
+    has_bin = os.exists(bitlora_bin)
+    has_json = os.exists(bitlora_json)
+    if has_bin and has_json:
+        bin_sz = os.getsize(bitlora_bin)
+        if bin_sz > 10000:
+            try:
+                f_chk = open(bitlora_json, "r")
+                chk_meta = json.loads(f_chk.read())
+                f_chk.close()
+                magic_val = chk_meta.get("magic")
+                if magic_val == "BITLORA2":
+                    c_mb = round(bin_sz / 1024 / 1024, 2)
+                    print("Layer " + l_str + " already exists: " + str(c_mb) + " MB -> Skipping")
+                    return True
+            except Exception as e:
+                pass
+
+    t0 = time.time()
+    print(">>> [Process Layer " + l_str + "] Starting isolated extraction & quantization...")
+
+    # Step 1: Extract SafeTensors chunk
+    has_sf = os.exists(sf_file)
+    if not has_sf:
+        print("  Extracting SafeTensors shard chunk for Layer " + str(l_idx) + "...")
+        sf_out = lc.extract_layer_safetensors(l_idx, out_dir=chunk_dir)
+        sf_ok = os.exists(sf_out) if sf_out is not None else False
+        if not sf_ok:
+            print("  ERROR: Failed to extract SafeTensors for Layer", l_idx)
+            return False
+        sf_mb = round(os.getsize(sf_out) / 1024 / 1024, 2)
+        print("  Extracted SafeTensors: " + str(sf_mb) + " MB")
+    else:
+        sf_mb = round(os.getsize(sf_file) / 1024 / 1024, 2)
+        print("  Using existing SafeTensors chunk: " + str(sf_mb) + " MB")
+
+    # Step 2: Convert SafeTensors to BitLoRA
+    print("  Converting to genuine BitLoRA v2...")
+    ok = cvt.convert_layer(l_idx, in_file=sf_file, out_file=bitlora_bin)
+    if not ok:
+        print("  ERROR: BitLoRA conversion failed for Layer", l_idx)
+        return False
+
+    # Step 3: Validate output
+    valid_bin = os.exists(bitlora_bin)
+    valid_json = os.exists(bitlora_json)
+    if not valid_bin or not valid_json:
+        print("  ERROR: BitLoRA files missing after conversion for Layer", l_idx)
+        return False
+
+    f_meta = open(bitlora_json, "r")
+    meta = json.loads(f_meta.read())
+    f_meta.close()
+    c_bytes = meta.get("compressed_bytes", 0)
+    c_mb = round(c_bytes / 1024 / 1024, 2)
+    ratio = meta.get("compression_factor", 1.0)
+    print("  BitLoRA Layer " + l_str + " Ready: " + str(c_mb) + " MB (Compressed " + str(ratio) + "x)")
+
+    # Step 4: Delete intermediate SafeTensors
+    if clean_safetensors:
+        sf_exists = os.exists(sf_file)
+        if sf_exists:
+            try:
+                os.remove(sf_file)
+                print("  Cleaned intermediate SafeTensors chunk (freed " + str(sf_mb) + " MB)")
+            except Exception as e:
+                print("  Warning: could not delete", sf_file, ":", e)
+
+    t_elapsed = round(time.time() - t0, 2)
+    print("  Layer " + l_str + " completed successfully in " + str(t_elapsed) + " s")
+    return True
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print("Usage: rudy pipeline_single_layer.rdy <layer_index>")
+        sys.exit(1)
+    l_idx = int(sys.argv[1])
+    success = process_single_layer(l_idx)
+    if not success:
+        sys.exit(1)

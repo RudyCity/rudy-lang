@@ -1,9 +1,6 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/runtime/vm_internal.h"
 #include "rudy/polyglot/python_bridge.h"
-// 1. Built-in Global Functions
-// ==========================================
-
 static Value builtinPrint(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) {
         printValue(args[i]);
@@ -33,11 +30,7 @@ static Value builtinInput(int argCount, Value* args) {
 }
 
 static Value builtinLen(int argCount, Value* args) {
-    if (argCount != 1) {
-        runtimeError("len() takes exactly 1 argument (%d given).", argCount);
-        return NONE_VAL;
-    }
-
+    if (argCount != 1) { runtimeError("len() takes exactly 1 argument (%d given).", argCount); return NONE_VAL; }
     Value val = args[0];
     if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
@@ -48,15 +41,23 @@ static Value builtinLen(int argCount, Value* args) {
             if (sz >= 0) return INT_VAL(sz);
         }
         Value typeVal;
-        if (dictGet(d, OBJ_VAL(copyString("_type", 5)), &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "Set") == 0) {
-            Value elemVal;
-            if (dictGet(d, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
-                return INT_VAL(AS_DICT(elemVal)->count);
+        if (dictGetByCString(d, "_type", &typeVal) && IS_STRING(typeVal)) {
+            const char* ts = AS_CSTRING(typeVal);
+            if (strcmp(ts, "Set") == 0) {
+                Value elemVal;
+                if (dictGetByCString(d, "elements", &elemVal) && IS_DICT(elemVal)) return INT_VAL(AS_DICT(elemVal)->count);
+            } else if (strcmp(ts, "deque") == 0) {
+                Value rbVal;
+                if (dictGetByCString(d, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) return INT_VAL(AS_RING_BUFFER(rbVal)->count);
             }
         }
         return INT_VAL(d->count);
     }
     if (IS_TENSOR(val)) return INT_VAL(AS_TENSOR(val)->shape[0]);
+    if (IS_INSTANCE(val)) {
+        Value lenRes;
+        if (vmInvokeDunder0(val, "__len__", &lenRes)) return lenRes;
+    }
 
     runtimeError("Object of this type has no len().");
     return NONE_VAL;

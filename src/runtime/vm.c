@@ -7,11 +7,9 @@ InterpretResult run(void) {
 
 #define READ_BYTE() (*frame->ip++)
 #define READ_SHORT() vmReadShort(frame)
-#define READ_CONSTANT() \
-    (frame->closure->function->chunk.constants.values[READ_BYTE()])
+#define READ_CONSTANT() (frame->closure->function->chunk.constants.values[READ_BYTE()])
 #define READ_STRING() AS_STRING(READ_CONSTANT())
-#define READ_SHORT_CONSTANT() \
-    (frame->closure->function->chunk.constants.values[READ_SHORT()])
+#define READ_SHORT_CONSTANT() (frame->closure->function->chunk.constants.values[READ_SHORT()])
 #define READ_SHORT_STRING() AS_STRING(READ_SHORT_CONSTANT())
 
 #define RUNTIME_ERROR(...) do { \
@@ -131,6 +129,10 @@ InterpretResult run(void) {
 
             case OP_EQUAL: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INSTANCE(a) || IS_INSTANCE(b)) {
+                    if (!vmExecuteEqual()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    break;
+                }
                 if (a.type == b.type) {
                     if (a.type == VAL_INT) { vm.stackTop[-2] = BOOL_VAL(a.as.integer == b.as.integer); vm.stackTop--; break; }
                     if (a.type == VAL_BOOL) { vm.stackTop[-2] = BOOL_VAL(a.as.boolean == b.as.boolean); vm.stackTop--; break; }
@@ -143,6 +145,10 @@ InterpretResult run(void) {
             }
             case OP_NOT_EQUAL: {
                 Value b = vm.stackTop[-1], a = vm.stackTop[-2];
+                if (IS_INSTANCE(a) || IS_INSTANCE(b)) {
+                    if (!vmExecuteNotEqual()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                    break;
+                }
                 if (a.type == b.type) {
                     if (a.type == VAL_INT) { vm.stackTop[-2] = BOOL_VAL(a.as.integer != b.as.integer); vm.stackTop--; break; }
                     if (a.type == VAL_BOOL) { vm.stackTop[-2] = BOOL_VAL(a.as.boolean != b.as.boolean); vm.stackTop--; break; }

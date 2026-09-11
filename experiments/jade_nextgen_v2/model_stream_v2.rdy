@@ -34,6 +34,13 @@ class QwenStreamPipeline:
             self.head = nn.Linear(dim, vsz)
         self.norm_final = nn.RMSNorm(dim, eps)
 
+        self.use_adapter = cfg.get("use_adapter", False)
+        self.adapter = None
+        if self.use_adapter:
+            import adapter
+            adapter_path = cfg.get("adapter_path", "experiments/jade_nextgen_v2/checkpoints/jade_adapter_sft.json")
+            self.adapter = adapter.BitLoRAAdapter(adapter_path)
+
         # Build lazy stream layer descriptors (no weight matrices in RAM initially)
         self.layers = []
         for i in range(num_blocks):
@@ -66,13 +73,8 @@ class QwenStreamPipeline:
             h_list = h.tolist() if hasattr(h, "tolist") else h
             is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
             h_vec = h_list[-1] if is_batch else h_list
-            if self.device == "cuda":
-                try:
-                    import cuda
-                    if cuda.is_available():
-                        h_vec = cuda.rms_norm(h_vec, 0.000001)
-                except Exception as e:
-                    pass
+            if self.adapter is not None:
+                h_vec = self.adapter.apply(h_vec)
             best_tok = self.real_head.predict_best_token(h_vec)
             return best_tok
 
@@ -111,6 +113,8 @@ class QwenStreamPipeline:
             h_list = h.tolist() if hasattr(h, "tolist") else h
             is_batch = len(h_list) > 0 and isinstance(h_list[0], list)
             h_vec = h_list[-1] if is_batch else h_list
+            if self.adapter is not None:
+                h_vec = self.adapter.apply(h_vec)
             return self.real_head.predict_best_token(h_vec)
         return self.head(self.norm_final(h))
 

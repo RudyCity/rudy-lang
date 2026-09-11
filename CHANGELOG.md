@@ -1,5 +1,26 @@
 # Changelog
 
+## [7.196.0] - 2026-09-11
+
+### Added
+- **Dunder Operator Overloading Protocols for User-Defined Classes (`src/runtime/vm_ops_oop.c`, `src/runtime/vm_ops_arith.c`, `src/runtime/vm_ops_collections.c`, `src/stdlib/builtin_core.c`, `src/core/object_print.c`)**:
+  - Implemented complete arithmetic and comparison dunder protocols on class instances: `__add__`/`__radd__`, `__sub__`/`__rsub__`, `__mul__`/`__rmul__`, `__truediv__`/`__rtruediv__`, `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__`.
+  - Added container collection dunders `__getitem__` and `__setitem__` for custom class bracket subscripting and index assignment (`obj[key]`, `obj[key] = val`).
+  - Added `__len__` protocol integrated seamlessly into built-in `len(obj)`.
+  - Added `__str__` and `__repr__` string conversion protocols integrated into `str()`, `print()`, and string interpolation.
+  - Added helpers `vmInvokeDunder0`, `vmInvokeDunder1`, `vmInvokeDunder2` with VM stack protection.
+- **High-Performance ANSI C11 `collections.deque` Module (`src/stdlib/builtin_stdlib_data.c`, `src/stdlib/builtin_methods_dict.c`, `src/runtime/vm_ops_collections.c`, `src/core/object_print.c`)**:
+  - Implemented circular ring-buffer backed double-ended queue `collections.deque` with $O(1)$ amortized operations: `append`, `appendleft`, `pop`, `popleft`, `extend`, `extendleft`.
+  - Added bounded deque support (`maxlen`) with automatic overflow eviction from the opposing end.
+  - Implemented `rotate(n)` (positive right, negative left), `reverse()`, `count(x)`, `index(x)`, and `clear()`.
+  - Added native bracket subscripting (`dq[i]`, `dq[-1]`), item assignment (`dq[i] = v`), `len(dq)`, membership testing (`x in dq`), and for-in loop iteration.
+  - Clean representation formatting: `deque([1, 2, 3])` and `deque([1, 2, 3], maxlen=N)`.
+
+### Performance
+- **Compile-Time Constant Folding Optimizer with Instruction Boundary Verification (`src/frontend/compiler_expr.c`, `src/frontend/compiler_compare.c`, `src/frontend/compiler_core.c`)**:
+  - Implemented Pratt-parser level compile-time constant folding for binary arithmetic (`+`, `-`, `*`, `/`, `//`, `%`, `**`, `&`, `|`, `^`, `<<`, `>>`), compile-time string concatenation, unary operators (`-`, `not`, `~`), and literal comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`, `is`, `is not`).
+  - Added strict instruction boundary tracking (`lhsStartOffset`, `rhsStartOffset`, operand lengths) to guarantee constant folding only executes on isolated compile-time literals and prevents bytecode operand aliasing with preceding instructions.
+
 ## [7.195.0] - 2026-09-11
 
 ### Added

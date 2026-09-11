@@ -6,6 +6,7 @@
 #include "rudy/core/table.h"
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
+#include "rudy/runtime/vm_internal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,15 @@ void printObject(Value value) {
         }
         case OBJ_DICT: {
             ObjDict* dict = AS_DICT(value);
+            Value typeVal;
+            if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+                char* s = objectToStringAlloc(value);
+                if (s) {
+                    printf("%s", s);
+                    free(s);
+                    break;
+                }
+            }
             printf("{");
             int printed = 0;
             for (int i = 0; i < dict->capacity; i++) {
@@ -97,7 +107,14 @@ void printObject(Value value) {
                 }
                 printf(")");
             } else {
-                printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+                Value strRes;
+                if (vmInvokeDunder0(value, "__str__", &strRes) && IS_STRING(strRes)) {
+                    printf("%s", AS_CSTRING(strRes));
+                } else if (vmInvokeDunder0(value, "__repr__", &strRes) && IS_STRING(strRes)) {
+                    printf("%s", AS_CSTRING(strRes));
+                } else {
+                    printf("<%s object at %p>", inst->klass->name->chars, (void*)inst);
+                }
             }
             break;
         }
@@ -337,6 +354,42 @@ char* objectToStringAlloc(Value value) {
         }
         case OBJ_DICT: {
             ObjDict* dict = AS_DICT(value);
+            Value typeVal;
+            if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+                Value rbVal;
+                if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
+                    ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
+                    size_t cap = 64;
+                    char* buf = (char*)malloc(cap);
+                    strcpy(buf, "deque([");
+                    size_t len = 7;
+                    for (int i = 0; i < rb->count; i++) {
+                        char* el = valueToStringAlloc(rb->buffer[(rb->head + i) % rb->capacity]);
+                        size_t elLen = el ? strlen(el) : 4;
+                        bool isStr = IS_STRING(rb->buffer[(rb->head + i) % rb->capacity]);
+                        size_t need = len + elLen + (isStr ? 2 : 0) + 4;
+                        if (need > cap) {
+                            cap = need * 2 + 32;
+                            buf = (char*)realloc(buf, cap);
+                        }
+                        if (i > 0) len += sprintf(buf + len, ", ");
+                        if (isStr) len += sprintf(buf + len, "'%s'", el ? el : "null");
+                        else len += sprintf(buf + len, "%s", el ? el : "null");
+                        if (el) free(el);
+                    }
+                    Value maxlenVal;
+                    if (dictGetByCString(dict, "maxlen", &maxlenVal) && IS_INT(maxlenVal)) {
+                        size_t need = len + 32;
+                        if (need > cap) { cap = need + 32; buf = (char*)realloc(buf, cap); }
+                        len += sprintf(buf + len, "], maxlen=%lld)", (long long)AS_INT(maxlenVal));
+                    } else {
+                        size_t need = len + 4;
+                        if (need > cap) { cap = need + 16; buf = (char*)realloc(buf, cap); }
+                        len += sprintf(buf + len, "])");
+                    }
+                    return buf;
+                }
+            }
             size_t cap = 64;
             char* buffer = (char*)malloc(cap);
             buffer[0] = '{';
@@ -417,6 +470,13 @@ char* objectToStringAlloc(Value value) {
             Value msgVal;
             if (tableGet(&inst->fields, copyString("message", 7), &msgVal) && IS_STRING(msgVal)) {
                 return _strdup(AS_CSTRING(msgVal));
+            }
+            Value strRes;
+            if (vmInvokeDunder0(value, "__str__", &strRes) && IS_STRING(strRes)) {
+                return _strdup(AS_CSTRING(strRes));
+            }
+            if (vmInvokeDunder0(value, "__repr__", &strRes) && IS_STRING(strRes)) {
+                return _strdup(AS_CSTRING(strRes));
             }
             char* buffer = (char*)malloc(inst->klass->name->length + 64);
             sprintf(buffer, "<%s object at %p>", inst->klass->name->chars, (void*)inst);

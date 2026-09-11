@@ -4,6 +4,20 @@
 bool vmExecuteEqual(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__eq__", b, &res)) {
+            push(res);
+            return true;
+        }
+    }
+    if (IS_INSTANCE(b)) {
+        Value res;
+        if (vmInvokeDunder1(b, "__eq__", a, &res)) {
+            push(res);
+            return true;
+        }
+    }
     push(BOOL_VAL(valuesEqual(a, b)));
     return true;
 }
@@ -11,6 +25,28 @@ bool vmExecuteEqual(void) {
 bool vmExecuteNotEqual(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__ne__", b, &res)) {
+            push(res);
+            return true;
+        }
+        if (vmInvokeDunder1(a, "__eq__", b, &res)) {
+            push(BOOL_VAL(!isTruthy(res)));
+            return true;
+        }
+    }
+    if (IS_INSTANCE(b)) {
+        Value res;
+        if (vmInvokeDunder1(b, "__ne__", a, &res)) {
+            push(res);
+            return true;
+        }
+        if (vmInvokeDunder1(b, "__eq__", a, &res)) {
+            push(BOOL_VAL(!isTruthy(res)));
+            return true;
+        }
+    }
     push(BOOL_VAL(!valuesEqual(a, b)));
     return true;
 }
@@ -18,6 +54,13 @@ bool vmExecuteNotEqual(void) {
 bool vmExecuteGreater(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__gt__", b, &res)) {
+            push(res);
+            return true;
+        }
+    }
     if (IS_INT(a) && IS_INT(b)) {
         push(BOOL_VAL(AS_INT(a) > AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -32,6 +75,13 @@ bool vmExecuteGreater(void) {
 bool vmExecuteGreaterEqual(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__ge__", b, &res)) {
+            push(res);
+            return true;
+        }
+    }
     if (IS_INT(a) && IS_INT(b)) {
         push(BOOL_VAL(AS_INT(a) >= AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -46,6 +96,13 @@ bool vmExecuteGreaterEqual(void) {
 bool vmExecuteLess(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__lt__", b, &res)) {
+            push(res);
+            return true;
+        }
+    }
     if (IS_INT(a) && IS_INT(b)) {
         push(BOOL_VAL(AS_INT(a) < AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -60,6 +117,13 @@ bool vmExecuteLess(void) {
 bool vmExecuteLessEqual(void) {
     Value b = pop();
     Value a = pop();
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__le__", b, &res)) {
+            push(res);
+            return true;
+        }
+    }
     if (IS_INT(a) && IS_INT(b)) {
         push(BOOL_VAL(AS_INT(a) <= AS_INT(b)));
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -74,6 +138,23 @@ bool vmExecuteLessEqual(void) {
 bool vmExecuteAdd(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
+
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__add__", b, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
+    if (IS_INSTANCE(b)) {
+        Value res;
+        if (vmInvokeDunder1(b, "__radd__", a, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
 
     if (IS_LIST(a) && IS_LIST(b)) {
         ObjList* listA = AS_LIST(a);
@@ -192,6 +273,23 @@ bool vmExecuteSubtract(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
 
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__sub__", b, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
+    if (IS_INSTANCE(b)) {
+        Value res;
+        if (vmInvokeDunder1(b, "__rsub__", a, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
+
     if (a.type == VAL_INT && b.type == VAL_INT) {
         vm.stackTop--;
         vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
@@ -225,6 +323,23 @@ bool vmExecuteSubtract(void) {
 bool vmExecuteMultiply(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
+
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__mul__", b, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
+    if (IS_INSTANCE(b)) {
+        Value res;
+        if (vmInvokeDunder1(b, "__rmul__", a, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
 
     if (a.type == VAL_INT && b.type == VAL_INT) {
         vm.stackTop--;
@@ -289,6 +404,23 @@ bool vmExecuteMultiply(void) {
 bool vmExecuteDivide(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
+
+    if (IS_INSTANCE(a)) {
+        Value res;
+        if (vmInvokeDunder1(a, "__truediv__", b, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
+    if (IS_INSTANCE(b)) {
+        Value res;
+        if (vmInvokeDunder1(b, "__rtruediv__", a, &res)) {
+            vm.stackTop[-2] = res;
+            vm.stackTop--;
+            return true;
+        }
+    }
 
     if (IS_NUMBER(b) && AS_NUMBER(b) == 0) {
         runtimeError("ZeroDivisionError: division by zero");

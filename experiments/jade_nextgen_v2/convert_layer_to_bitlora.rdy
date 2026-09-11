@@ -20,11 +20,12 @@ def convert_layer(layer_idx, in_file=None, out_file=None, rank=16):
     if out_file is None:
         out_file = chunk_dir + "/layer_" + str(layer_idx).zfill(2) + ".bitlora"
 
-    if not os.path.exists(in_file):
+    has_in = os.exists(in_file)
+    if not has_in:
         print("Error: Input chunk file does not exist:", in_file)
         return False
 
-    orig_size = os.path.getsize(in_file)
+    orig_size = os.getsize(in_file)
     print("==================================================================")
     print("   CONVERTING LAYER " + str(layer_idx) + " SAFETENSORS -> GENUINE BITLORA   ")
     print("==================================================================")
@@ -149,7 +150,8 @@ def convert_layer(layer_idx, in_file=None, out_file=None, rank=16):
     print("Original SafeTensors Size :", round(orig_size / 1024 / 1024, 2), "MB")
     print("BitLoRA Compressed Size   :", round(total_bitlora_bytes / 1024 / 1024, 2), "MB")
     print("Compression Factor        :", bitlora_meta["compression_factor"], "x")
-    print("Binary Output File        :", out_file, "(" + str(round(os.path.getsize(out_file) / 1024 / 1024, 2)) + " MB)")
+    out_sz = os.getsize(out_file)
+    print("Binary Output File        :", out_file, "(" + str(round(out_sz / 1024 / 1024, 2)) + " MB)")
     print("Meta Manifest File        :", meta_path)
     print("Elapsed Time              :", elapsed, "s")
     return True

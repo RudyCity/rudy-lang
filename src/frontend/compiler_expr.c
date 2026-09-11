@@ -1,14 +1,103 @@
 #include "rudy/frontend/compiler_internal.h"
+#include <math.h>
+
+static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rhsStartOffset) {
+    int rhsEndOffset = chunk->count;
+    Value rVal; int rLen = 0;
+    if (!inspectConstant(chunk, rhsEndOffset, &rVal, &rLen)) return false;
+    if (rLen != (rhsEndOffset - rhsStartOffset)) return false;
+
+    Value lVal; int lLen = 0;
+    if (!inspectConstant(chunk, rhsStartOffset, &lVal, &lLen)) return false;
+    if (lLen != (rhsStartOffset - lhsStartOffset)) return false;
+
+    Value folded = NONE_VAL;
+    bool canFold = false;
+
+    if (IS_INT(lVal) && IS_INT(rVal)) {
+        int64_t l = AS_INT(lVal);
+        int64_t r = AS_INT(rVal);
+        switch (op) {
+            case TOKEN_PLUS:        folded = INT_VAL(l + r); canFold = true; break;
+            case TOKEN_MINUS:       folded = INT_VAL(l - r); canFold = true; break;
+            case TOKEN_STAR:        folded = INT_VAL(l * r); canFold = true; break;
+            case TOKEN_SLASH:
+                if (r != 0) { folded = FLOAT_VAL((double)l / (double)r); canFold = true; }
+                break;
+            case TOKEN_SLASH_SLASH:
+                if (r != 0) { folded = INT_VAL(l / r); canFold = true; }
+                break;
+            case TOKEN_PERCENT:
+                if (r != 0) { folded = INT_VAL(l % r); canFold = true; }
+                break;
+            case TOKEN_STAR_STAR:
+                if (r >= 0) { folded = INT_VAL((int64_t)pow((double)l, (double)r)); canFold = true; }
+                break;
+            case TOKEN_AMP:         folded = INT_VAL(l & r); canFold = true; break;
+            case TOKEN_PIPE:        folded = INT_VAL(l | r); canFold = true; break;
+            case TOKEN_CARET:       folded = INT_VAL(l ^ r); canFold = true; break;
+            case TOKEN_LEFT_SHIFT:
+                if (r >= 0 && r < 64) { folded = INT_VAL(l << r); canFold = true; }
+                break;
+            case TOKEN_RIGHT_SHIFT:
+                if (r >= 0 && r < 64) { folded = INT_VAL(l >> r); canFold = true; }
+                break;
+            default: break;
+        }
+    } else if (IS_NUMBER(lVal) && IS_NUMBER(rVal)) {
+        double l = AS_NUMBER(lVal);
+        double r = AS_NUMBER(rVal);
+        switch (op) {
+            case TOKEN_PLUS:        folded = FLOAT_VAL(l + r); canFold = true; break;
+            case TOKEN_MINUS:       folded = FLOAT_VAL(l - r); canFold = true; break;
+            case TOKEN_STAR:        folded = FLOAT_VAL(l * r); canFold = true; break;
+            case TOKEN_SLASH:
+                if (r != 0.0) { folded = FLOAT_VAL(l / r); canFold = true; }
+                break;
+            case TOKEN_SLASH_SLASH:
+                if (r != 0.0) { folded = FLOAT_VAL(floor(l / r)); canFold = true; }
+                break;
+            case TOKEN_PERCENT:
+                if (r != 0.0) { folded = FLOAT_VAL(fmod(l, r)); canFold = true; }
+                break;
+            case TOKEN_STAR_STAR:   folded = FLOAT_VAL(pow(l, r)); canFold = true; break;
+            default: break;
+        }
+    } else if (IS_STRING(lVal) && IS_STRING(rVal) && op == TOKEN_PLUS) {
+        ObjString* ls = AS_STRING(lVal);
+        ObjString* rs = AS_STRING(rVal);
+        int len = ls->length + rs->length;
+        char* buf = ALLOCATE(char, len + 1);
+        memcpy(buf, ls->chars, ls->length);
+        memcpy(buf + ls->length, rs->chars, rs->length);
+        buf[len] = '\0';
+        folded = OBJ_VAL(takeString(buf, len));
+        canFold = true;
+    }
+
+    if (canFold) {
+        chunk->count -= (lLen + rLen);
+        emitConstant(folded);
+        return true;
+    }
+    return false;
+}
 
 void binary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
     ParseRule* rule = getRule(operatorType);
+    int lhsStartOffset = current->exprStartChunkOffset;
+    int rhsStartOffset = currentChunk()->count;
 
     if (operatorType == TOKEN_STAR_STAR) {
         parsePrecedence((Precedence)(rule->precedence));
     } else {
         parsePrecedence((Precedence)(rule->precedence + 1));
+    }
+
+    if (tryFoldBinary(operatorType, currentChunk(), lhsStartOffset, rhsStartOffset)) {
+        return;
     }
 
     switch (operatorType) {
@@ -728,11 +817,51 @@ void super_(bool canAssign) {
     }
 }
 
+static bool tryFoldUnary(TokenType op, Chunk* chunk, int operandStartOffset) {
+    int operandEndOffset = chunk->count;
+    Value rVal; int rLen = 0;
+    if (!inspectConstant(chunk, operandEndOffset, &rVal, &rLen)) return false;
+    if (rLen != (operandEndOffset - operandStartOffset)) return false;
+
+    Value folded = NONE_VAL;
+    bool canFold = false;
+
+    switch (op) {
+        case TOKEN_MINUS:
+            if (IS_INT(rVal)) { folded = INT_VAL(-AS_INT(rVal)); canFold = true; }
+            else if (IS_FLOAT(rVal)) { folded = FLOAT_VAL(-AS_FLOAT(rVal)); canFold = true; }
+            break;
+        case TOKEN_NOT:
+            folded = BOOL_VAL(!isTruthy(rVal));
+            canFold = true;
+            break;
+        case TOKEN_TILDE:
+            if (IS_INT(rVal)) { folded = INT_VAL(~AS_INT(rVal)); canFold = true; }
+            break;
+        case TOKEN_PLUS:
+            if (IS_NUMBER(rVal)) { folded = rVal; canFold = true; }
+            break;
+        default: break;
+    }
+
+    if (canFold) {
+        chunk->count -= rLen;
+        emitConstant(folded);
+        return true;
+    }
+    return false;
+}
+
 void unary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
+    int operandStartOffset = currentChunk()->count;
 
     parsePrecedence(operatorType == TOKEN_NOT ? PREC_NOT : PREC_UNARY);
+
+    if (tryFoldUnary(operatorType, currentChunk(), operandStartOffset)) {
+        return;
+    }
 
     switch (operatorType) {
         case TOKEN_NOT:   emitByte(OP_NOT); break;

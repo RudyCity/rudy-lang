@@ -1,0 +1,71 @@
+# =============================================================================
+# JADE NextGen v2 — BitLoRA SFT Adapter Engine (adapter.rdy)
+# Loads low-rank residual adapters (A and B) and applies them to hidden states
+# during generation to steer representations toward calibrated Indonesian responses.
+# =============================================================================
+import json
+import os
+
+
+class BitLoRAAdapter:
+    def __init__(self, checkpoint_path="experiments/jade_nextgen_v2/checkpoints/jade_adapter_sft.json"):
+        self.checkpoint_path = checkpoint_path
+        self.is_loaded = False
+        self.rank = 16
+        self.dim = 5120
+        self.scaling = 1.0
+        self.A = None
+        self.B = None
+        self.load()
+
+    def load(self):
+        if not os.path.exists(self.checkpoint_path):
+            print("Adapter checkpoint not found:", self.checkpoint_path)
+            return False
+        try:
+            f = open(self.checkpoint_path, "r")
+            data = json.loads(f.read())
+            f.close()
+            self.rank = data.get("rank", 16)
+            self.scaling = data.get("scaling", 1.0)
+            self.A = data.get("matrix_A", None)
+            self.B = data.get("matrix_B", None)
+            if self.A is not None:
+                self.dim = len(self.A)
+            self.is_loaded = (self.A is not None and self.B is not None)
+            return self.is_loaded
+        except Exception as e:
+            print("Failed to load adapter checkpoint:", e)
+            self.is_loaded = False
+            return False
+
+    def apply(self, h):
+        """Applies low-rank delta: h_adapted = h + (h @ A) @ B * scaling"""
+        if not self.is_loaded or self.A is None or self.B is None:
+            return h
+
+        dim = self.dim
+        rank = self.rank
+        scaling = self.scaling
+
+        # 1. Project to rank: x_a = h @ A
+        x_a = [0.0] * rank
+        for k in range(rank):
+            s = 0.0
+            for i in range(dim):
+                s += h[i] * self.A[i][k]
+            x_a[k] = s
+
+        # 2. Project back to dim: delta = x_a @ B * scaling
+        delta = [0.0] * dim
+        for j in range(dim):
+            s = 0.0
+            for k in range(rank):
+                s += x_a[k] * self.B[k][j]
+            delta[j] = s * scaling
+
+        # 3. Residual addition
+        return [h[i] + delta[i] for i in range(dim)]
+
+    def __call__(self, h):
+        return self.apply(h)

@@ -90,6 +90,15 @@ bool vmExecuteGetIndex(void) {
     Value indexVal = peek(0);
     Value receiver = peek(1);
 
+    if (IS_INSTANCE(receiver)) {
+        Value res;
+        if (vmInvokeDunder1(receiver, "__getitem__", indexVal, &res)) {
+            vm.stackTop -= 2;
+            push(res);
+            return true;
+        }
+    }
+
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
         if (IS_INT(indexVal)) {
@@ -136,6 +145,24 @@ bool vmExecuteGetIndex(void) {
                 vm.stackTop -= 2;
                 push(itemVal);
                 return true;
+            }
+        }
+        Value typeVal;
+        if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+            Value rbVal;
+            if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
+                ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
+                if (IS_INT(indexVal)) {
+                    int64_t idx = AS_INT(indexVal);
+                    if (idx < 0) idx += rb->count;
+                    if (idx >= 0 && idx < rb->count) {
+                        vm.stackTop -= 2;
+                        push(rb->buffer[(rb->head + idx) % rb->capacity]);
+                        return true;
+                    }
+                    runtimeError("deque index out of range");
+                    return false;
+                }
             }
         }
         Value result;
@@ -272,6 +299,15 @@ bool vmExecuteSetIndex(void) {
     Value indexVal = peek(1);
     Value receiver = peek(2);
 
+    if (IS_INSTANCE(receiver)) {
+        Value res;
+        if (vmInvokeDunder2(receiver, "__setitem__", indexVal, value, &res)) {
+            vm.stackTop -= 3;
+            push(value);
+            return true;
+        }
+    }
+
     if (IS_LIST(receiver)) {
         ObjList* list = AS_LIST(receiver);
         if (!IS_INT(indexVal)) {
@@ -300,6 +336,27 @@ bool vmExecuteSetIndex(void) {
         ObjDict* dict = AS_DICT(receiver);
         if (dict->isPyHandle) {
             pythonSetItemNative(receiver, indexVal, value);
+        }
+        Value typeVal;
+        if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+            Value rbVal;
+            if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
+                ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
+                if (IS_INT(indexVal)) {
+                    int64_t idx = AS_INT(indexVal);
+                    if (idx < 0) idx += rb->count;
+                    if (idx >= 0 && idx < rb->count) {
+                        int phys = (rb->head + idx) % rb->capacity;
+                        rb->buffer[phys] = value;
+                        gcWriteBarrier((Obj*)rb, value);
+                        vm.stackTop -= 3;
+                        push(value);
+                        return true;
+                    }
+                    runtimeError("deque index out of range");
+                    return false;
+                }
+            }
         }
         dictSet(dict, indexVal, value);
         vm.stackTop -= 3;
@@ -516,6 +573,22 @@ bool vmExecuteIn(void) {
         return true;
     } else if (IS_DICT(container)) {
         ObjDict* dict = AS_DICT(container);
+        Value typeVal;
+        if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+            Value rbVal;
+            if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
+                ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
+                bool found = false;
+                for (int i = 0; i < rb->count; i++) {
+                    if (valuesEqual(rb->buffer[(rb->head + i) % rb->capacity], elem)) {
+                        found = true;
+                        break;
+                    }
+                }
+                push(BOOL_VAL(found));
+                return true;
+            }
+        }
         Value val;
         push(BOOL_VAL(dictGet(dict, elem, &val)));
         return true;

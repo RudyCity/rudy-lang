@@ -96,6 +96,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
         }
 
         if (callRandomDictMethod(receiver, methodName, argCount, args, outResult)) return true;
+        if (callDequeDictMethod(receiver, methodName, argCount, args, outResult)) return true;
 
         if (dictGetByCString(dict, "routes", &tVal)) {
             if (webAppDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;

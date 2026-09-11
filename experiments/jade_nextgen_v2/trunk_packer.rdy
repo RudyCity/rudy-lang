@@ -62,7 +62,8 @@ class QwenTrunkPacker:
             }
 
         out_dir = os.path.dirname(output_path)
-        if out_dir and not os.path.exists(out_dir):
+        has_od = os.exists(out_dir) if len(out_dir) > 0 else True
+        if not has_od:
             os.makedirs(out_dir)
 
         print("=== PACKING QWEN 27B BITLORA TRUNK ===")
@@ -87,8 +88,9 @@ class QwenTrunkPacker:
 
         # Pack each layer
         for l_idx in layer_indices:
-            src_json = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora.json")
-            if not os.path.exists(src_json):
+            src_json = chunk_dir + "/layer_" + str(l_idx).zfill(2) + ".bitlora.json"
+            has_sj = os.exists(src_json)
+            if not has_sj:
                 print("Warning: Missing chunk for layer", l_idx, ", skipping")
                 continue
 
@@ -178,7 +180,8 @@ class QwenTrunkPacker:
             return None
 
         out_dir = os.path.dirname(output_path)
-        if out_dir and not os.path.exists(out_dir):
+        has_od2 = os.exists(out_dir) if len(out_dir) > 0 else True
+        if not has_od2:
             os.makedirs(out_dir)
 
         print("=== PACKING QWEN 27B SAFETENSORS TRUNK ===")
@@ -200,8 +203,9 @@ class QwenTrunkPacker:
         }
 
         for l_idx in layer_indices:
-            src_file = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".safetensors")
-            if not os.path.exists(src_file):
+            src_file = chunk_dir + "/layer_" + str(l_idx).zfill(2) + ".safetensors"
+            has_sf2 = os.exists(src_file)
+            if not has_sf2:
                 continue
 
             src_size = os.path.getsize(src_file)
@@ -261,7 +265,8 @@ class QwenTrunkReader:
     adjacent layers into RAM.
     """
     def __init__(self, manifest_path, bin_path=None):
-        if not os.path.exists(manifest_path):
+        has_mf = os.exists(manifest_path)
+        if not has_mf:
             raise Exception("Manifest file not found: " + str(manifest_path))
 
         f = open(manifest_path, "r")
@@ -275,7 +280,8 @@ class QwenTrunkReader:
 
         if bin_path is None:
             bin_path = manifest_path.replace("_manifest.json", ".rtrunk")
-            if not os.path.exists(bin_path):
+            has_bp = os.exists(bin_path)
+            if not has_bp:
                 bin_path = manifest_path.replace(".json", ".rtrunk")
 
         self.bin_path = bin_path
@@ -295,7 +301,8 @@ class QwenTrunkReader:
             assert off % self.alignment == 0, "Layer " + s_idx + " offset " + str(off) + " is not 4KB aligned!"
 
     def open(self):
-        if self.f_bin is None and os.path.exists(self.bin_path):
+        has_bin = os.exists(self.bin_path) if self.bin_path else False
+        if self.f_bin is None and has_bin:
             self.f_bin = open(self.bin_path, "rb")
 
     def close(self):

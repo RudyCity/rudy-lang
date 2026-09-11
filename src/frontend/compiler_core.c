@@ -142,6 +142,43 @@ void emitConstant(Value value) {
     }
 }
 
+bool inspectConstant(Chunk* chunk, int endOffset, Value* outVal, int* outLen) {
+    if (endOffset <= 0) return false;
+    uint8_t op1 = chunk->code[endOffset - 1];
+    if (op1 == OP_TRUE) {
+        *outVal = BOOL_VAL(true);
+        *outLen = 1;
+        return true;
+    }
+    if (op1 == OP_FALSE) {
+        *outVal = BOOL_VAL(false);
+        *outLen = 1;
+        return true;
+    }
+    if (op1 == OP_NONE) {
+        *outVal = NONE_VAL;
+        *outLen = 1;
+        return true;
+    }
+    if (endOffset >= 2 && chunk->code[endOffset - 2] == OP_CONSTANT) {
+        uint8_t cIdx = chunk->code[endOffset - 1];
+        if (cIdx < chunk->constants.count) {
+            *outVal = chunk->constants.values[cIdx];
+            *outLen = 2;
+            return true;
+        }
+    }
+    if (endOffset >= 3 && chunk->code[endOffset - 3] == OP_CONSTANT_16) {
+        uint16_t cIdx = ((uint16_t)chunk->code[endOffset - 2] << 8) | chunk->code[endOffset - 1];
+        if (cIdx < chunk->constants.count) {
+            *outVal = chunk->constants.values[cIdx];
+            *outLen = 3;
+            return true;
+        }
+    }
+    return false;
+}
+
 void initCompiler(Compiler* compiler, FunctionType type) {
     compiler->enclosing = current;
     compiler->function = NULL;

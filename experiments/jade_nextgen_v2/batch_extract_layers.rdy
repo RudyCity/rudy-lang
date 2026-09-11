@@ -18,7 +18,8 @@ import trunk_packer as tp
 
 def batch_extract_and_convert(start_layer=4, end_layer=15, clean_safetensors=True,
                               pack_trunk=True, chunk_dir="experiments/jade_nextgen_v2/chunks"):
-    if not os.path.exists(chunk_dir):
+    has_cd = os.exists(chunk_dir)
+    if not has_cd:
         os.makedirs(chunk_dir)
 
     print("==================================================================")
@@ -34,83 +35,30 @@ def batch_extract_and_convert(start_layer=4, end_layer=15, clean_safetensors=Tru
     results = []
 
     for l_idx in range(start_layer, end_layer + 1):
-        print("\n>>> [Layer " + str(l_idx).zfill(2) + " / " + str(end_layer).zfill(2) + "] Processing...")
+        print("\n>>> [Layer " + str(l_idx).zfill(2) + " / " + str(end_layer).zfill(2) + "] Invoking isolated worker...")
         t_layer_start = time.time()
 
-        bitlora_json = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora.json")
-        sf_file = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".safetensors")
-
-        bitlora_bin = os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora")
-        is_real = False
-        if os.path.exists(bitlora_bin) and os.path.getsize(bitlora_bin) > 10000 and os.path.exists(bitlora_json):
-            try:
-                f_chk = open(bitlora_json, "r")
-                chk_meta = json.loads(f_chk.read())
-                f_chk.close()
-                if chk_meta.get("magic") == "BITLORA2":
-                    is_real = True
-            except Exception as e:
-                is_real = False
-
-        if is_real:
-            c_mb = round(os.path.getsize(bitlora_bin) / 1024 / 1024, 2)
-            print("  Genuine BitLoRA layer already exists:", bitlora_bin, "(" + str(c_mb) + " MB) -> Skipping")
-            results.append({"layer": l_idx, "status": "already_exists"})
-            continue
-
-        # Step 2: Extract SafeTensors layer chunk from Qwen 27B shards
-        if not os.path.exists(sf_file):
-            print("  Extracting SafeTensors shard chunk for Layer " + str(l_idx) + "...")
-            sf_out = lc.extract_layer_safetensors(l_idx, out_dir=chunk_dir)
-            if sf_out is None or not os.path.exists(sf_out):
-                print("  ERROR: Failed to extract SafeTensors for Layer", l_idx)
+        cmd = ".\\build\\Release\\rudy_runner.exe experiments/jade_nextgen_v2/pipeline_single_layer.rdy " + str(l_idx)
+        ret = os.system(cmd)
+        if ret != 0:
+            print("  Warning: First attempt returned code " + str(ret) + ", retrying layer " + str(l_idx) + "...")
+            time.sleep(2)
+            ret = os.system(cmd)
+            if ret != 0:
+                print("  ERROR: Layer " + str(l_idx) + " failed on retry with code " + str(ret))
                 return False
-            sf_size_mb = round(os.path.getsize(sf_out) / 1024 / 1024, 2)
-            print("  Extracted: " + sf_out + " (" + str(sf_size_mb) + " MB)")
-        else:
-            sf_size_mb = round(os.path.getsize(sf_file) / 1024 / 1024, 2)
-            print("  Using existing SafeTensors chunk: " + sf_file + " (" + str(sf_size_mb) + " MB)")
-
-        # Step 3: Convert SafeTensors to BitLoRA
-        print("  Converting to BitLoRA representation...")
-        ok = cvt.convert_layer(l_idx, in_file=sf_file, out_file=os.path.join(chunk_dir, "layer_" + str(l_idx).zfill(2) + ".bitlora"))
-        if not ok:
-            print("  ERROR: Conversion failed for Layer", l_idx)
-            return False
-
-        # Step 4: Verify BitLoRA output
-        if not os.path.exists(bitlora_json):
-            print("  ERROR: BitLoRA json missing after conversion for Layer", l_idx)
-            return False
-
-        f_meta = open(bitlora_json, "r")
-        meta = json.loads(f_meta.read())
-        f_meta.close()
-        c_bytes = meta.get("compressed_bytes", 0)
-        c_mb = round(c_bytes / 1024 / 1024, 2)
-        ratio = meta.get("compression_factor", 1.0)
-        print("  BitLoRA Layer " + str(l_idx).zfill(2) + " Ready: " + str(c_mb) + " MB (Compressed " + str(ratio) + "x)")
-
-        # Step 5: Clean intermediate SafeTensors to conserve disk space
-        if clean_safetensors and os.path.exists(sf_file):
-            print("  Cleaning intermediate SafeTensors chunk: " + sf_file)
-            try:
-                os.remove(sf_file)
-                print("   intermediate SafeTensors removed cleanly (freed " + str(sf_size_mb) + " MB).")
-            except Exception as e:
-                print("  Warning: could not delete", sf_file, ":", e)
 
         t_elapsed = round(time.time() - t_layer_start, 2)
-        print("  Layer " + str(l_idx).zfill(2) + " completed in " + str(t_elapsed) + " s")
-        results.append({"layer": l_idx, "status": "converted", "compressed_mb": c_mb, "time_s": t_elapsed})
+        print("  Layer " + str(l_idx).zfill(2) + " verified in " + str(t_elapsed) + " s")
+        results.append({"layer": l_idx, "status": "converted", "time_s": t_elapsed})
 
     # Step 6: Repack unified .rtrunk container with all layers 0..end_layer
     if pack_trunk:
         print("\n==================================================================")
         print("   Repacking Unified 4KB Sector-Aligned .rtrunk Container         ")
         print("==================================================================")
-        trunk_file = os.path.join(chunk_dir, "qwen27b_stream.rtrunk")
-        manifest_file = os.path.join(chunk_dir, "qwen27b_stream_manifest.json")
+        trunk_file = chunk_dir + "/qwen27b_stream.rtrunk"
+        manifest_file = chunk_dir + "/qwen27b_stream_manifest.json"
 
         packer = tp.QwenTrunkPacker(alignment=4096)
         all_layers = list(range(0, end_layer + 1))

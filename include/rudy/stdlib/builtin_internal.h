@@ -125,6 +125,7 @@ bool callSqliteMethod(Value receiver, const char* methodName, int argCount, Valu
 bool callConcurrencyMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callExtraMethods(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callRandomDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool callDequeDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool datetimeDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callRegexMatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callArgParserMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

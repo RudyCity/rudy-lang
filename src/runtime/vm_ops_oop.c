@@ -479,3 +479,108 @@ bool vmExecuteDeleteProperty(ObjString* name) {
     runtimeError("Only instances have deletable properties.");
     return false;
 }
+
+bool vmInvokeDunder0(Value receiver, const char* name, Value* outResult) {
+    if (!IS_INSTANCE(receiver)) return false;
+    ObjInstance* inst = AS_INSTANCE(receiver);
+    ObjString* nameStr = copyString(name, (int)strlen(name));
+    push(OBJ_VAL(nameStr));
+    Value methodVal = NONE_VAL;
+    bool found = false;
+    for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+        if (tableGet(&k->methods, nameStr, &methodVal)) {
+            found = true;
+            break;
+        }
+    }
+    pop();
+    if (!found) return false;
+
+    push(receiver);
+    nameStr = copyString(name, (int)strlen(name));
+    if (invokeFromClass(inst->klass, nameStr, 0)) {
+        if (IS_CLOSURE(methodVal)) {
+            if (run() == INTERPRET_OK) {
+                if (outResult) *outResult = pop();
+                else pop();
+                return true;
+            }
+        } else {
+            if (outResult) *outResult = pop();
+            else pop();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool vmInvokeDunder1(Value receiver, const char* name, Value arg, Value* outResult) {
+    if (!IS_INSTANCE(receiver)) return false;
+    ObjInstance* inst = AS_INSTANCE(receiver);
+    ObjString* nameStr = copyString(name, (int)strlen(name));
+    push(OBJ_VAL(nameStr));
+    Value methodVal = NONE_VAL;
+    bool found = false;
+    for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+        if (tableGet(&k->methods, nameStr, &methodVal)) {
+            found = true;
+            break;
+        }
+    }
+    pop();
+    if (!found) return false;
+
+    push(receiver);
+    push(arg);
+    nameStr = copyString(name, (int)strlen(name));
+    if (invokeFromClass(inst->klass, nameStr, 1)) {
+        if (IS_CLOSURE(methodVal)) {
+            if (run() == INTERPRET_OK) {
+                if (outResult) *outResult = pop();
+                else pop();
+                return true;
+            }
+        } else {
+            if (outResult) *outResult = pop();
+            else pop();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool vmInvokeDunder2(Value receiver, const char* name, Value arg1, Value arg2, Value* outResult) {
+    if (!IS_INSTANCE(receiver)) return false;
+    ObjInstance* inst = AS_INSTANCE(receiver);
+    ObjString* nameStr = copyString(name, (int)strlen(name));
+    push(OBJ_VAL(nameStr));
+    Value methodVal = NONE_VAL;
+    bool found = false;
+    for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+        if (tableGet(&k->methods, nameStr, &methodVal)) {
+            found = true;
+            break;
+        }
+    }
+    pop();
+    if (!found) return false;
+
+    push(receiver);
+    push(arg1);
+    push(arg2);
+    nameStr = copyString(name, (int)strlen(name));
+    if (invokeFromClass(inst->klass, nameStr, 2)) {
+        if (IS_CLOSURE(methodVal)) {
+            if (run() == INTERPRET_OK) {
+                if (outResult) *outResult = pop();
+                else pop();
+                return true;
+            }
+        } else {
+            if (outResult) *outResult = pop();
+            else pop();
+            return true;
+        }
+    }
+    return false;
+}

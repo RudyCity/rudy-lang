@@ -470,6 +470,325 @@ static Value collectionsOrderedDict(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+static void dequeEnsureCapacity(ObjRingBuffer* rb) {
+    if (rb->count < rb->capacity) return;
+    int oldCap = rb->capacity;
+    int newCap = oldCap < 8 ? 8 : oldCap * 2;
+    Value* newBuf = ALLOCATE(Value, newCap);
+    for (int i = 0; i < newCap; i++) newBuf[i] = NONE_VAL;
+    for (int i = 0; i < rb->count; i++) {
+        newBuf[i] = rb->buffer[(rb->head + i) % oldCap];
+    }
+    FREE_ARRAY(Value, rb->buffer, oldCap);
+    rb->buffer = newBuf;
+    rb->capacity = newCap;
+    rb->head = 0;
+    rb->tail = rb->count;
+}
+
+static void dequeAppendInternal(ObjRingBuffer* rb, Value val, int maxlen) {
+    if (maxlen == 0) return;
+    if (maxlen > 0 && rb->count >= maxlen) {
+        rb->buffer[rb->head] = NONE_VAL;
+        rb->head = (rb->head + 1) % rb->capacity;
+        rb->count--;
+    }
+    dequeEnsureCapacity(rb);
+    rb->buffer[rb->tail] = val;
+    rb->tail = (rb->tail + 1) % rb->capacity;
+    rb->count++;
+    gcWriteBarrier((Obj*)rb, val);
+}
+
+static void dequeAppendLeftInternal(ObjRingBuffer* rb, Value val, int maxlen) {
+    if (maxlen == 0) return;
+    if (maxlen > 0 && rb->count >= maxlen) {
+        rb->tail = (rb->tail - 1 + rb->capacity) % rb->capacity;
+        rb->buffer[rb->tail] = NONE_VAL;
+        rb->count--;
+    }
+    dequeEnsureCapacity(rb);
+    rb->head = (rb->head - 1 + rb->capacity) % rb->capacity;
+    rb->buffer[rb->head] = val;
+    rb->count++;
+    gcWriteBarrier((Obj*)rb, val);
+}
+
+static bool dequePopInternal(ObjRingBuffer* rb, Value* outVal) {
+    if (rb->count == 0) return false;
+    rb->tail = (rb->tail - 1 + rb->capacity) % rb->capacity;
+    *outVal = rb->buffer[rb->tail];
+    rb->buffer[rb->tail] = NONE_VAL;
+    rb->count--;
+    return true;
+}
+
+static bool dequePopLeftInternal(ObjRingBuffer* rb, Value* outVal) {
+    if (rb->count == 0) return false;
+    *outVal = rb->buffer[rb->head];
+    rb->buffer[rb->head] = NONE_VAL;
+    rb->head = (rb->head + 1) % rb->capacity;
+    rb->count--;
+    return true;
+}
+
+static Value collectionsDeque(int argCount, Value* args) {
+    int maxlen = -1;
+    Value iterVal = NONE_VAL;
+
+    if (argCount == 1) {
+        if (IS_INT(args[0])) {
+            maxlen = (int)AS_INT(args[0]);
+        } else {
+            iterVal = args[0];
+        }
+    } else if (argCount >= 2) {
+        iterVal = args[0];
+        if (IS_INT(args[1])) {
+            maxlen = (int)AS_INT(args[1]);
+        }
+    }
+
+    int initialCap = 16;
+    if (maxlen > 0 && maxlen < 16) initialCap = maxlen;
+    ObjRingBuffer* rb = newRingBuffer(initialCap);
+    push(OBJ_VAL(rb));
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("deque", 5)));
+    dictSet(d, OBJ_VAL(copyString("_rb", 3)), OBJ_VAL(rb));
+    dictSet(d, OBJ_VAL(copyString("maxlen", 6)), maxlen >= 0 ? INT_VAL(maxlen) : NONE_VAL);
+
+    if (IS_LIST(iterVal)) {
+        ObjList* list = AS_LIST(iterVal);
+        for (int i = 0; i < list->items.count; i++) {
+            dequeAppendInternal(rb, list->items.values[i], maxlen);
+        }
+    } else if (IS_STRING(iterVal)) {
+        ObjString* str = AS_STRING(iterVal);
+        for (int i = 0; i < str->length; i++) {
+            dequeAppendInternal(rb, OBJ_VAL(copyString(&str->chars[i], 1)), maxlen);
+        }
+    }
+
+    pop();
+    pop();
+    return OBJ_VAL(d);
+}
+
+bool callDequeDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (!IS_DICT(receiver)) return false;
+    ObjDict* dict = AS_DICT(receiver);
+    Value typeVal;
+    if (!dictGetByCString(dict, "_type", &typeVal) || !IS_STRING(typeVal) ||
+        strcmp(AS_CSTRING(typeVal), "deque") != 0) {
+        return false;
+    }
+    Value rbVal;
+    if (!dictGetByCString(dict, "_rb", &rbVal) || !IS_RING_BUFFER(rbVal)) {
+        return false;
+    }
+    ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
+
+    int maxlen = -1;
+    Value maxlenVal;
+    if (dictGetByCString(dict, "maxlen", &maxlenVal) && IS_INT(maxlenVal)) {
+        maxlen = (int)AS_INT(maxlenVal);
+    }
+
+    if (strcmp(methodName, "append") == 0) {
+        if (argCount < 1) { runtimeError("append() takes exactly 1 argument (0 given)"); return false; }
+        dequeAppendInternal(rb, args[0], maxlen);
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "appendleft") == 0) {
+        if (argCount < 1) { runtimeError("appendleft() takes exactly 1 argument (0 given)"); return false; }
+        dequeAppendLeftInternal(rb, args[0], maxlen);
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "pop") == 0) {
+        Value val;
+        if (!dequePopInternal(rb, &val)) {
+            runtimeError("pop from an empty deque");
+            return false;
+        }
+        *outResult = val;
+        return true;
+    }
+    if (strcmp(methodName, "popleft") == 0) {
+        Value val;
+        if (!dequePopLeftInternal(rb, &val)) {
+            runtimeError("pop from an empty deque");
+            return false;
+        }
+        *outResult = val;
+        return true;
+    }
+    if (strcmp(methodName, "extend") == 0) {
+        if (argCount < 1) { runtimeError("extend() takes exactly 1 argument"); return false; }
+        if (IS_LIST(args[0])) {
+            ObjList* list = AS_LIST(args[0]);
+            for (int i = 0; i < list->items.count; i++) {
+                dequeAppendInternal(rb, list->items.values[i], maxlen);
+            }
+        } else if (IS_DICT(args[0])) {
+            Value typeVal2;
+            if (dictGetByCString(AS_DICT(args[0]), "_type", &typeVal2) && IS_STRING(typeVal2) && strcmp(AS_CSTRING(typeVal2), "deque") == 0) {
+                Value otherRbVal;
+                if (dictGetByCString(AS_DICT(args[0]), "_rb", &otherRbVal) && IS_RING_BUFFER(otherRbVal)) {
+                    ObjRingBuffer* orb = AS_RING_BUFFER(otherRbVal);
+                    for (int i = 0; i < orb->count; i++) {
+                        dequeAppendInternal(rb, orb->buffer[(orb->head + i) % orb->capacity], maxlen);
+                    }
+                }
+            }
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "extendleft") == 0) {
+        if (argCount < 1) { runtimeError("extendleft() takes exactly 1 argument"); return false; }
+        if (IS_LIST(args[0])) {
+            ObjList* list = AS_LIST(args[0]);
+            for (int i = 0; i < list->items.count; i++) {
+                dequeAppendLeftInternal(rb, list->items.values[i], maxlen);
+            }
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "rotate") == 0) {
+        int n = (argCount >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
+        if (rb->count > 1) {
+            n = n % rb->count;
+            if (n > 0) {
+                for (int i = 0; i < n; i++) {
+                    Value v;
+                    if (dequePopInternal(rb, &v)) {
+                        dequeAppendLeftInternal(rb, v, maxlen);
+                    }
+                }
+            } else if (n < 0) {
+                for (int i = 0; i < -n; i++) {
+                    Value v;
+                    if (dequePopLeftInternal(rb, &v)) {
+                        dequeAppendInternal(rb, v, maxlen);
+                    }
+                }
+            }
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "clear") == 0) {
+        for (int i = 0; i < rb->capacity; i++) rb->buffer[i] = NONE_VAL;
+        rb->head = 0;
+        rb->tail = 0;
+        rb->count = 0;
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "reverse") == 0) {
+        int half = rb->count / 2;
+        for (int i = 0; i < half; i++) {
+            int idx1 = (rb->head + i) % rb->capacity;
+            int idx2 = (rb->head + rb->count - 1 - i) % rb->capacity;
+            Value tmp = rb->buffer[idx1];
+            rb->buffer[idx1] = rb->buffer[idx2];
+            rb->buffer[idx2] = tmp;
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "count") == 0) {
+        if (argCount < 1) { *outResult = INT_VAL(0); return true; }
+        Value target = args[0];
+        int matches = 0;
+        for (int i = 0; i < rb->count; i++) {
+            Value cur = rb->buffer[(rb->head + i) % rb->capacity];
+            if (valuesEqual(cur, target)) matches++;
+        }
+        *outResult = INT_VAL(matches);
+        return true;
+    }
+    if (strcmp(methodName, "index") == 0) {
+        if (argCount < 1) { runtimeError("index() takes at least 1 argument"); return false; }
+        Value target = args[0];
+        for (int i = 0; i < rb->count; i++) {
+            Value cur = rb->buffer[(rb->head + i) % rb->capacity];
+            if (valuesEqual(cur, target)) {
+                *outResult = INT_VAL(i);
+                return true;
+            }
+        }
+        runtimeError("ValueError: tuple.index(x): x not in deque");
+        return false;
+    }
+    if (strcmp(methodName, "remove") == 0) {
+        if (argCount < 1) { runtimeError("remove() takes exactly 1 argument"); return false; }
+        Value target = args[0];
+        int targetIdx = -1;
+        for (int i = 0; i < rb->count; i++) {
+            Value cur = rb->buffer[(rb->head + i) % rb->capacity];
+            if (valuesEqual(cur, target)) {
+                targetIdx = i;
+                break;
+            }
+        }
+        if (targetIdx == -1) {
+            runtimeError("ValueError: deque.remove(x): x not in deque");
+            return false;
+        }
+        for (int i = targetIdx; i < rb->count - 1; i++) {
+            int curPhys = (rb->head + i) % rb->capacity;
+            int nextPhys = (rb->head + i + 1) % rb->capacity;
+            rb->buffer[curPhys] = rb->buffer[nextPhys];
+        }
+        rb->tail = (rb->tail - 1 + rb->capacity) % rb->capacity;
+        rb->buffer[rb->tail] = NONE_VAL;
+        rb->count--;
+        *outResult = NONE_VAL;
+        return true;
+    }
+    if (strcmp(methodName, "copy") == 0) {
+        ObjRingBuffer* newRb = newRingBuffer(rb->capacity);
+        push(OBJ_VAL(newRb));
+        for (int i = 0; i < rb->count; i++) {
+            newRb->buffer[i] = rb->buffer[(rb->head + i) % rb->capacity];
+        }
+        newRb->head = 0;
+        newRb->tail = rb->count;
+        newRb->count = rb->count;
+        ObjDict* newD = newDict();
+        push(OBJ_VAL(newD));
+        dictSet(newD, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("deque", 5)));
+        dictSet(newD, OBJ_VAL(copyString("_rb", 3)), OBJ_VAL(newRb));
+        dictSet(newD, OBJ_VAL(copyString("maxlen", 6)), maxlen >= 0 ? INT_VAL(maxlen) : NONE_VAL);
+        pop(); pop();
+        *outResult = OBJ_VAL(newD);
+        return true;
+    }
+    if (strcmp(methodName, "len") == 0) {
+        *outResult = INT_VAL(rb->count);
+        return true;
+    }
+    if (strcmp(methodName, "tolist") == 0 || strcmp(methodName, "to_list") == 0) {
+        ObjList* list = newList();
+        push(OBJ_VAL(list));
+        for (int i = 0; i < rb->count; i++) {
+            listAppend(list, rb->buffer[(rb->head + i) % rb->capacity]);
+        }
+        pop();
+        *outResult = OBJ_VAL(list);
+        return true;
+    }
+    return false;
+}
+
 
 // 67. cookies module
 static Value cookiesSimpleCookie(int argCount, Value* args) {
@@ -647,6 +966,8 @@ void registerBuiltinStdlibData(void) {
     defineNativeInTable(&collMod->globals, "Counter", collectionsCounter, 1);
     defineNativeInTable(&collMod->globals, "defaultdict", collectionsDefaultdict, -1);
     defineNativeInTable(&collMod->globals, "OrderedDict", collectionsOrderedDict, -1);
+    defineNativeInTable(&collMod->globals, "deque", collectionsDeque, -1);
+    defineNativeInTable(&vm.globals, "deque", collectionsDeque, -1);
 
     ObjModule* cookMod = getOrCreateModule("cookies");
     defineNativeInTable(&cookMod->globals, "SimpleCookie", cookiesSimpleCookie, 0);

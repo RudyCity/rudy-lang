@@ -1,4 +1,4 @@
-﻿#include "rudy/frontend/compiler_internal.h"
+#include "rudy/frontend/compiler_internal.h"
 
 static bool isComparisonToken(TokenType type) {
     return type == TOKEN_LESS ||
@@ -55,15 +55,65 @@ static void emitComparisonOp(TokenType type) {
     }
 }
 
+static bool tryFoldComparison(TokenType op, Chunk* chunk, int lhsStartOffset, int rhsStartOffset) {
+    int rhsEndOffset = chunk->count;
+    Value rVal; int rLen = 0;
+    if (!inspectConstant(chunk, rhsEndOffset, &rVal, &rLen)) return false;
+    if (rLen != (rhsEndOffset - rhsStartOffset)) return false;
+
+    Value lVal; int lLen = 0;
+    if (!inspectConstant(chunk, rhsStartOffset, &lVal, &lLen)) return false;
+    if (lLen != (rhsStartOffset - lhsStartOffset)) return false;
+
+    bool result = false;
+    bool canFold = false;
+
+    if (IS_NUMBER(lVal) && IS_NUMBER(rVal)) {
+        double l = AS_NUMBER(lVal);
+        double r = AS_NUMBER(rVal);
+        switch (op) {
+            case TOKEN_LESS:          result = (l < r);  canFold = true; break;
+            case TOKEN_LESS_EQUAL:    result = (l <= r); canFold = true; break;
+            case TOKEN_GREATER:       result = (l > r);  canFold = true; break;
+            case TOKEN_GREATER_EQUAL: result = (l >= r); canFold = true; break;
+            case TOKEN_EQUAL_EQUAL:
+            case TOKEN_IS:            result = (l == r); canFold = true; break;
+            case TOKEN_BANG_EQUAL:
+            case TOKEN_IS_NOT:        result = (l != r); canFold = true; break;
+            default: break;
+        }
+    } else {
+        switch (op) {
+            case TOKEN_EQUAL_EQUAL:
+            case TOKEN_IS:            result = valuesEqual(lVal, rVal);  canFold = true; break;
+            case TOKEN_BANG_EQUAL:
+            case TOKEN_IS_NOT:        result = !valuesEqual(lVal, rVal); canFold = true; break;
+            default: break;
+        }
+    }
+
+    if (canFold) {
+        chunk->count -= (lLen + rLen);
+        emitByte(result ? OP_TRUE : OP_FALSE);
+        return true;
+    }
+    return false;
+}
+
 void comparison(bool canAssign) {
     (void)canAssign;
     TokenType firstOp = parser.previous.type;
+    int lhsStartOffset = current->exprStartChunkOffset;
+    int rhsStartOffset = currentChunk()->count;
 
     // Parse the right operand with higher precedence than comparison
     parsePrecedence(PREC_COMPARISON + 1);
 
     // If next token is not a comparison operator, this is a standard binary comparison
     if (!isComparisonToken(parser.current.type)) {
+        if (tryFoldComparison(firstOp, currentChunk(), lhsStartOffset, rhsStartOffset)) {
+            return;
+        }
         emitComparisonOp(firstOp);
         return;
     }

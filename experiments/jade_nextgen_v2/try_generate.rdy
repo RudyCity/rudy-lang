@@ -61,7 +61,9 @@ if use_real:
         "ffn_mult": 3.4,
         "full_every": 4,
         "device": device,
-        "use_real_weights": True
+        "use_real_weights": True,
+        "use_adapter": use_adapter,
+        "adapter_path": adapter_path
     }
 else:
     cfg = {

@@ -100,4 +100,8 @@ bool vmExecuteImportFrom(ObjString* moduleName, ObjString* symName, ObjString* a
 ObjModule* vmGetOrLoadModule(ObjString* name);
 void vmExecutePrint(uint8_t count);
 
+bool vmInvokeDunder0(Value receiver, const char* name, Value* outResult);
+bool vmInvokeDunder1(Value receiver, const char* name, Value arg, Value* outResult);
+bool vmInvokeDunder2(Value receiver, const char* name, Value arg1, Value arg2, Value* outResult);
+
 #endif // RUDY_VM_INTERNAL_H

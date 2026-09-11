@@ -335,6 +335,7 @@ add_executable(rudy_test
     tests/test_suite_ai_bpe_merges.c
     tests/test_suite_cuda_neural_autograd.c
     tests/test_suite_deepseek_native_arch.c
+    tests/test_suite_language_core_features.c
     tests/test_version_sync.c)
 
 if(WIN32)

@@ -136,7 +136,8 @@ def export_layer_spec(manifest, layer_idx, out_dir="experiments/jade_nextgen_v2/
         "shards": shards,
         "tensors": ltensors,
     }
-    if not os.path.exists(out_dir):
+    has_d1 = os.exists(out_dir)
+    if not has_d1:
         os.makedirs(out_dir)
     fname = out_dir + "/layer_" + str(layer_idx) + "_spec.json"
     f = open(fname, "w")
@@ -148,7 +149,8 @@ def export_layer_spec(manifest, layer_idx, out_dir="experiments/jade_nextgen_v2/
 def extract_layer_safetensors(layer_idx, out_dir="experiments/jade_nextgen_v2/chunks", model_dir=None):
     if model_dir is None:
         model_dir = DEFAULT_MODEL_DIR
-    if not os.path.exists(out_dir):
+    has_d2 = os.exists(out_dir)
+    if not has_d2:
         os.makedirs(out_dir)
 
     out_file = out_dir + "/layer_" + str(layer_idx).zfill(2) + ".safetensors"
