@@ -27,6 +27,12 @@ typedef struct {
     ObjTensor* up_proj;
     ObjTensor* down_proj;
 
+    /* Pre-dequantized static norm weights for zero runtime dequant overhead */
+    float* attn_norm_f;
+    float* ffn_norm_f;
+    float* q_norm_f;
+    float* k_norm_f;
+
     /* SSM / Mamba hybrid layer weights (Qwen3.8 hybrid) */
     ObjTensor* ssm_conv1d;
     ObjTensor* ssm_a;
@@ -37,7 +43,7 @@ typedef struct {
     ObjTensor* ssm_norm;    /* SSM pre-projection norm weight */
 
     /* Pre-dequantized static SSM weights */
-    float* ssm_conv1d_f;    /* [4 * 8192 = 32768 floats] */
+    float* ssm_conv1d_f;    /* [4 * ssm_conv_channels floats] */
     float  ssm_a_f[32];
     float  ssm_dt_f[32];
     float  ssm_norm_f[128];
@@ -61,6 +67,14 @@ typedef struct {
     ObjTensor* embd_weight;
     ObjTensor* out_norm;
     ObjTensor* lm_head_weight;
+    float* out_norm_f;      /* Pre-dequantized final output norm [dim] */
+
+    /* Dynamic SSM / GDN geometry */
+    int64_t ssm_qkv_dim;
+    int64_t ssm_z_dim;
+    int32_t ssm_num_heads;
+    int32_t ssm_head_dim;
+    int64_t ssm_conv_channels;
 
     RmdlLayerWeights layers[RMDL_MAX_LAYERS];
 
@@ -68,9 +82,9 @@ typedef struct {
     float* k_cache;
     float* v_cache;
 
-    /* SSM / Recurrent states (Qwen3.8 hybrid Linear Attention) */
-    float* ssm_conv_state;      /* [n_layers * 3 * 8192] */
-    float* ssm_recurrent_state; /* [n_layers * 32 * 128 * 128] */
+    /* SSM / Recurrent states (Qwen3.8 / MiniCPM hybrid Linear Attention) */
+    float* ssm_conv_state;      /* [n_layers * 3 * ssm_conv_channels] */
+    float* ssm_recurrent_state; /* [n_layers * ssm_num_heads * 128 * 128] */
 
     /* Preallocated working buffers (zero-allocation per-token forward pass) */
     float* h_buf;
@@ -86,11 +100,11 @@ typedef struct {
     float* logits_buf;
 
     /* GDN working buffers */
-    float* ssm_qkv_buf;     /* [8192] */
-    float* ssm_conv_buf;    /* [8192] */
-    float* ssm_z_buf;       /* [4096] */
-    float* ssm_alpha_buf;   /* [32] */
-    float* ssm_beta_buf;    /* [32] */
+    float* ssm_qkv_buf;     /* [ssm_qkv_dim] */
+    float* ssm_conv_buf;    /* [ssm_conv_channels] */
+    float* ssm_z_buf;       /* [ssm_z_dim] */
+    float* ssm_alpha_buf;   /* [ssm_num_heads] */
+    float* ssm_beta_buf;    /* [ssm_num_heads] */
 
     int current_pos;
     struct RmdlVocab* vocab;

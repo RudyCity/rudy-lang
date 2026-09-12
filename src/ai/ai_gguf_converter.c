@@ -243,14 +243,13 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
     bool optNoise = false;
     uint32_t cleanBase = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
-    bool isLowBit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 |
-                                 RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0 | RMDL_FLAG_INT4 |
-                                 RMDL_FLAG_INT3 | RMDL_FLAG_INT2 | RMDL_FLAG_TERNARY |
-                                 RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 |
-                                 RMDL_FLAG_BIT0125)) != 0;
+    bool isSubBit = (cleanBase & (RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0 |
+                                  RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 |
+                                  RMDL_FLAG_BIT0125)) != 0;
     bool forcePure = precision && (strstr(precision, "pure") || strstr(precision, "force_pure") || strstr(precision, "raw"));
-    if ((isLowBit && !forcePure) || (precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
-                                                  strstr(precision, "preserve") || strstr(precision, "mixed")))) {
+    bool reqMixed = precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
+                                  strstr(precision, "preserve") || strstr(precision, "mixed"));
+    if ((isSubBit && !forcePure) || reqMixed) {
         optNoise = true;
         rmdlFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
@@ -270,8 +269,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Prepare metadata buffer
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;format=RMDL_V1;noise_opt=%s",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false");
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;source_gguf=%s;format=RMDL_V1;noise_opt=%s",
+        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, ggufPath, optNoise ? "true" : "false");
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));

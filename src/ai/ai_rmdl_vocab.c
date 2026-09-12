@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_rmdl_vocab.h"
+#include "rudy/ai/ai_model_format.h"
 #include "rudy/core/object.h"
 #include "rudy/core/table.h"
 #include "rudy/core/path_util.h"
@@ -151,6 +152,36 @@ RmdlVocab* rmdlVocabLoadCompanion(const char* modelFilepath) {
     if (!modelFilepath) return NULL;
 
     char pathBuf[1024];
+
+    // 0. Check source_gguf recorded in RMDL container metadata
+    FILE* fRmdl = fopen(modelFilepath, "rb");
+    if (fRmdl) {
+        RmdlHeader h;
+        if (fread(&h, sizeof(RmdlHeader), 1, fRmdl) == 1 && memcmp(h.magic, "RMDL", 4) == 0 &&
+            h.metadataLen > 0 && h.metadataLen < 8192) {
+            char* mbuf = (char*)malloc(h.metadataLen + 1);
+            if (mbuf && fread(mbuf, 1, h.metadataLen, fRmdl) == h.metadataLen) {
+                mbuf[h.metadataLen] = '\0';
+                char* sg = strstr(mbuf, "source_gguf=");
+                if (sg) {
+                    sg += 12;
+                    char* semi = strchr(sg, ';');
+                    size_t plen = semi ? (size_t)(semi - sg) : strlen(sg);
+                    if (plen < sizeof(pathBuf)) {
+                        memcpy(pathBuf, sg, plen);
+                        pathBuf[plen] = '\0';
+                        if (fileExists(pathBuf)) {
+                            free(mbuf);
+                            fclose(fRmdl);
+                            return rmdlVocabParseFromGguf(pathBuf);
+                        }
+                    }
+                }
+            }
+            if (mbuf) free(mbuf);
+        }
+        fclose(fRmdl);
+    }
 
     // 1. Check direct .rmdl -> .gguf replacement
     strncpy(pathBuf, modelFilepath, sizeof(pathBuf) - 1);

@@ -25,6 +25,12 @@ static ObjTensor* findTensorByName(ObjDict* stateDict, const char* name) {
     return NULL;
 }
 
+static ObjTensor* findLayerTensor(ObjDict* stateDict, int layer, const char* suffix) {
+    char nameBuf[128];
+    snprintf(nameBuf, sizeof(nameBuf), "blk.%d.%s", layer, suffix);
+    return findTensorByName(stateDict, nameBuf);
+}
+
 static inline float stable_sigmoid(float x) {
     if (x <= -80.0f) return 0.0f;
     if (x >= 80.0f) return 1.0f;
@@ -105,92 +111,54 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 
     /* 3. Resolve Per-Layer Tensors (Qwen3.8 hybrid SSM + Attention weights) */
     for (int32_t i = 0; i < nLayers; i++) {
-        char nameBuf[128];
         RmdlLayerWeights* lw = &ctx->layers[i];
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_norm.weight", i);
-        lw->attn_norm = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_qkv.weight", i);
-        lw->qkv_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_q.weight", i);
-        lw->q_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_k.weight", i);
-        lw->k_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_v.weight", i);
-        lw->v_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_q_norm.weight", i);
-        lw->q_norm = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_k_norm.weight", i);
-        lw->k_norm = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_output.weight", i);
-        lw->out_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.attn_gate.weight", i);
-        lw->attn_gate = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.post_attention_norm.weight", i);
-        lw->ffn_norm = findTensorByName(stateDict, nameBuf);
-        if (!lw->ffn_norm) {
-            snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ffn_norm.weight", i);
-            lw->ffn_norm = findTensorByName(stateDict, nameBuf);
-        }
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ffn_gate.weight", i);
-        lw->gate_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ffn_up.weight", i);
-        lw->up_proj = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ffn_down.weight", i);
-        lw->down_proj = findTensorByName(stateDict, nameBuf);
-
-        /* SSM / GDN weights */
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_out.weight", i);
-        lw->ssm_out = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_conv1d.weight", i);
-        lw->ssm_conv1d = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_a", i);
-        lw->ssm_a = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_alpha.weight", i);
-        lw->ssm_alpha = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_beta.weight", i);
-        lw->ssm_beta = findTensorByName(stateDict, nameBuf);
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_dt.bias", i);
-        lw->ssm_dt = findTensorByName(stateDict, nameBuf);
-        if (!lw->ssm_dt) {
-            snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_dt.weight", i);
-            lw->ssm_dt = findTensorByName(stateDict, nameBuf);
-        }
-
-        snprintf(nameBuf, sizeof(nameBuf), "blk.%d.ssm_norm.weight", i);
-        lw->ssm_norm = findTensorByName(stateDict, nameBuf);
+        lw->attn_norm  = findLayerTensor(stateDict, i, "attn_norm.weight");
+        lw->qkv_proj   = findLayerTensor(stateDict, i, "attn_qkv.weight");
+        lw->q_proj     = findLayerTensor(stateDict, i, "attn_q.weight");
+        lw->k_proj     = findLayerTensor(stateDict, i, "attn_k.weight");
+        lw->v_proj     = findLayerTensor(stateDict, i, "attn_v.weight");
+        lw->q_norm     = findLayerTensor(stateDict, i, "attn_q_norm.weight");
+        lw->k_norm     = findLayerTensor(stateDict, i, "attn_k_norm.weight");
+        lw->out_proj   = findLayerTensor(stateDict, i, "attn_output.weight");
+        lw->attn_gate  = findLayerTensor(stateDict, i, "attn_gate.weight");
+        lw->ffn_norm   = findLayerTensor(stateDict, i, "post_attention_norm.weight");
+        if (!lw->ffn_norm) lw->ffn_norm = findLayerTensor(stateDict, i, "ffn_norm.weight");
+        lw->gate_proj  = findLayerTensor(stateDict, i, "ffn_gate.weight");
+        lw->up_proj    = findLayerTensor(stateDict, i, "ffn_up.weight");
+        lw->down_proj  = findLayerTensor(stateDict, i, "ffn_down.weight");
+        lw->ssm_out    = findLayerTensor(stateDict, i, "ssm_out.weight");
+        lw->ssm_conv1d = findLayerTensor(stateDict, i, "ssm_conv1d.weight");
+        lw->ssm_a      = findLayerTensor(stateDict, i, "ssm_a");
+        lw->ssm_alpha  = findLayerTensor(stateDict, i, "ssm_alpha.weight");
+        lw->ssm_beta   = findLayerTensor(stateDict, i, "ssm_beta.weight");
+        lw->ssm_dt     = findLayerTensor(stateDict, i, "ssm_dt.bias");
+        if (!lw->ssm_dt) lw->ssm_dt = findLayerTensor(stateDict, i, "ssm_dt.weight");
+        lw->ssm_norm   = findLayerTensor(stateDict, i, "ssm_norm.weight");
 
         /* Pre-dequantize static SSM parameters for rapid token generation */
         if (lw->ssm_conv1d != NULL) {
-            lw->ssm_conv1d_f = (float*)calloc(32768, sizeof(float));
-            if (lw->ssm_conv1d_f) {
-                dequantize1DToFloat(lw->ssm_conv1d, lw->ssm_conv1d_f, 32768);
-            }
+            int64_t convElems = (lw->ssm_conv1d->totalElements > 0) ? lw->ssm_conv1d->totalElements : 32768;
+            lw->ssm_conv1d_f = (float*)calloc((size_t)convElems, sizeof(float));
+            if (lw->ssm_conv1d_f) dequantize1DToFloat(lw->ssm_conv1d, lw->ssm_conv1d_f, convElems);
         }
-        if (lw->ssm_a != NULL) {
-            dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
-        }
-        if (lw->ssm_dt != NULL) {
-            dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
-        }
+        if (lw->ssm_a != NULL) dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
+        if (lw->ssm_dt != NULL) dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
         if (lw->ssm_norm != NULL) dequantize1DToFloat(lw->ssm_norm, lw->ssm_norm_f, 128);
+
+        /* Pre-dequantize static norm weights for zero runtime dequant overhead */
+        if (lw->attn_norm != NULL) {
+            lw->attn_norm_f = (float*)malloc((size_t)dim * sizeof(float));
+            if (lw->attn_norm_f) dequantize1DToFloat(lw->attn_norm, lw->attn_norm_f, dim);
+        }
+        if (lw->ffn_norm != NULL) {
+            lw->ffn_norm_f = (float*)malloc((size_t)dim * sizeof(float));
+            if (lw->ffn_norm_f) dequantize1DToFloat(lw->ffn_norm, lw->ffn_norm_f, dim);
+        }
+    }
+
+    if (ctx->out_norm != NULL) {
+        ctx->out_norm_f = (float*)malloc((size_t)dim * sizeof(float));
+        if (ctx->out_norm_f) dequantize1DToFloat(ctx->out_norm, ctx->out_norm_f, dim);
     }
 
     /* Dynamically inspect layer 0 tensors to detect architecture & head dimensions */
@@ -202,7 +170,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         ctx->intermediate_dim = intermediateDim;
     }
 
-    bool hasQGate = (lw0->attn_gate != NULL) || (qOutDim > 0 && qOutDim == (int64_t)nHeads * 512);
+    bool hasQGate = (lw0->attn_gate != NULL && lw0->q_proj != NULL) || (qOutDim > 0 && qOutDim == (int64_t)nHeads * 512);
     ctx->has_q_gate = hasQGate;
 
     if (hasQGate) {
@@ -219,14 +187,42 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         ctx->rope_dim = ctx->head_dim;
     }
 
+    /* Pre-dequantize per-head Q/K norm weights once */
+    for (int32_t i = 0; i < nLayers; i++) {
+        RmdlLayerWeights* lw = &ctx->layers[i];
+        if (lw->q_norm != NULL) {
+            lw->q_norm_f = (float*)malloc((size_t)ctx->head_dim * sizeof(float));
+            if (lw->q_norm_f) dequantize1DToFloat(lw->q_norm, lw->q_norm_f, ctx->head_dim);
+        }
+        if (lw->k_norm != NULL) {
+            lw->k_norm_f = (float*)malloc((size_t)ctx->head_dim * sizeof(float));
+            if (lw->k_norm_f) dequantize1DToFloat(lw->k_norm, lw->k_norm_f, ctx->head_dim);
+        }
+    }
+
+    /* Dynamic SSM / GDN geometry (MiniCPM-V-4.6 vs Qwen3.8) */
+    int64_t ssmQkvDim = (lw0->qkv_proj && lw0->qkv_proj->ndim >= 2) ? lw0->qkv_proj->shape[1] : 8192;
+    int64_t ssmZDim   = (lw0->attn_gate && lw0->attn_gate->ndim >= 2) ? lw0->attn_gate->shape[1] : 4096;
+    int32_t ssmHeads  = (lw0->ssm_a && lw0->ssm_a->ndim >= 1) ? (int32_t)lw0->ssm_a->shape[0] : 32;
+    if (ssmHeads <= 0) ssmHeads = 32;
+    int32_t ssmHDim   = (ssmHeads > 0 && ssmZDim > 0) ? (int32_t)(ssmZDim / ssmHeads) : 128;
+    if (ssmHDim <= 0) ssmHDim = 128;
+    int64_t ssmConvCh = (lw0->ssm_conv1d && lw0->ssm_conv1d->ndim >= 2) ? lw0->ssm_conv1d->shape[1] : ssmQkvDim;
+
+    ctx->ssm_qkv_dim = ssmQkvDim;
+    ctx->ssm_z_dim = ssmZDim;
+    ctx->ssm_num_heads = ssmHeads;
+    ctx->ssm_head_dim = ssmHDim;
+    ctx->ssm_conv_channels = ssmConvCh;
+
     /* 4. Allocate KV-Cache: [n_layers * max_seq_len * kv_dim] (GQA-correct) */
     size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)ctx->kv_dim * sizeof(float);
     ctx->k_cache = (float*)calloc(1, kvCacheSize);
     ctx->v_cache = (float*)calloc(1, kvCacheSize);
 
     /* 5. Allocate SSM / GDN States */
-    size_t ssmConvSize = (size_t)nLayers * 3 * 8192 * sizeof(float);
-    size_t ssmRecSize  = (size_t)nLayers * 32 * 16384 * sizeof(float);
+    size_t ssmConvSize = (size_t)nLayers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float);
+    size_t ssmRecSize  = (size_t)nLayers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float);
     ctx->ssm_conv_state = (float*)calloc(1, ssmConvSize);
     ctx->ssm_recurrent_state = (float*)calloc(1, ssmRecSize);
 
@@ -243,7 +239,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     if (kvCap < 1024) kvCap = 1024;
 
     size_t attnOutCap = (size_t)nHeads * (size_t)ctx->head_dim;
-    if (attnOutCap < 8192) attnOutCap = 8192;
+    if (attnOutCap < (size_t)ctx->ssm_z_dim) attnOutCap = (size_t)ctx->ssm_z_dim;
     if (attnOutCap < (size_t)dim) attnOutCap = (size_t)dim;
 
     ctx->h_buf           = (float*)calloc(1, (size_t)dim * sizeof(float));
@@ -253,38 +249,32 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     ctx->k_buf           = (float*)calloc(1, kvCap * sizeof(float));
     ctx->v_buf           = (float*)calloc(1, kvCap * sizeof(float));
     ctx->attn_out_buf    = (float*)calloc(1, attnOutCap * sizeof(float));
-    ctx->gate_buf        = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
+    ctx->gate_buf        = (float*)calloc(1, ((size_t)ctx->intermediate_dim > qCap ? (size_t)ctx->intermediate_dim : qCap) * sizeof(float));
     ctx->up_buf          = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
-    ctx->ffn_out_buf     = (float*)calloc(1, (size_t)dim * sizeof(float));
-    ctx->logits_buf      = (float*)calloc(1, (size_t)vocabSize * sizeof(float));
+    ctx->ffn_out_buf     = (float*)calloc(1, ((size_t)dim > (size_t)ctx->intermediate_dim ? (size_t)dim : (size_t)ctx->intermediate_dim) * sizeof(float));
+    ctx->logits_buf      = (float*)calloc(1, (size_t)ctx->vocab_size * sizeof(float));
 
-    ctx->ssm_qkv_buf     = (float*)calloc(1, 8192 * sizeof(float));
-    ctx->ssm_conv_buf    = (float*)calloc(1, 8192 * sizeof(float));
-    ctx->ssm_z_buf       = (float*)calloc(1, 4096 * sizeof(float));
-    ctx->ssm_alpha_buf   = (float*)calloc(1, 32 * sizeof(float));
-    ctx->ssm_beta_buf    = (float*)calloc(1, 32 * sizeof(float));
+    ctx->ssm_qkv_buf     = (float*)calloc(1, (size_t)ctx->ssm_qkv_dim * sizeof(float));
+    ctx->ssm_conv_buf    = (float*)calloc(1, (size_t)ctx->ssm_conv_channels * sizeof(float));
+    ctx->ssm_z_buf       = (float*)calloc(1, (size_t)ctx->ssm_z_dim * sizeof(float));
+    ctx->ssm_alpha_buf   = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
+    ctx->ssm_beta_buf    = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
 
     ctx->current_pos = 0;
 
-    /* 7. Load companion vocabulary if available */
+    /* Attach Companion Tokenizer Vocab if present */
     Value fpVal;
-    if (dictGetByCString(modelDict, "filepath", &fpVal) && IS_STRING(fpVal)) {
+    if ((dictGetByCString(modelDict, "__filepath__", &fpVal) || dictGetByCString(modelDict, "filepath", &fpVal)) && IS_STRING(fpVal)) {
+        ctx->vocab = rmdlVocabLoadCompanion(AS_CSTRING(fpVal));
+    }
+    if (ctx->vocab == NULL && dictGetByCString(modelDict, "source_gguf", &fpVal) && IS_STRING(fpVal)) {
         ctx->vocab = rmdlVocabLoadCompanion(AS_CSTRING(fpVal));
     }
 
-    /* 8. Load companion or explicitly configured LoRA adapter */
+    /* Attach Optional LoRA Adapter */
     Value loraVal;
-    if (dictGetByCString(modelDict, "lora", &loraVal) && IS_STRING(loraVal)) {
-        ctx->lora = rmdlLoraLoad(AS_CSTRING(loraVal));
-    } else if (dictGetByCString(modelDict, "filepath", &fpVal) && IS_STRING(fpVal)) {
-        char loraPath[512];
-        snprintf(loraPath, sizeof(loraPath), "%s.lora", AS_CSTRING(fpVal));
-        ctx->lora = rmdlLoraLoad(loraPath);
-    }
-
-    if (ctx->lora != NULL) {
-        printf("[LoRA Engine] Active residual adapter loaded: rank=%d, alpha=%.1f, layers=%d\n",
-               ctx->lora->rank, ctx->lora->alpha, ctx->lora->n_layers);
+    if (dictGetByCString(modelDict, "lora", &loraVal) && IS_INT(loraVal)) {
+        ctx->lora = (RmdlLoraAdapter*)(uintptr_t)AS_INT(loraVal);
     }
 
     return ctx;
@@ -306,50 +296,34 @@ void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
         memset(ctx->v_cache, 0, kvCacheSize);
     }
     if (ctx->ssm_conv_state) {
-        memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * 8192 * sizeof(float));
+        memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float));
     }
     if (ctx->ssm_recurrent_state) {
-        memset(ctx->ssm_recurrent_state, 0, (size_t)ctx->n_layers * 32 * 16384 * sizeof(float));
+        size_t ssmRecSize = (size_t)ctx->n_layers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float);
+        memset(ctx->ssm_recurrent_state, 0, ssmRecSize);
     }
     ctx->current_pos = 0;
 }
 
 void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (!ctx) return;
-    if (ctx->vocab) {
-        rmdlVocabFree(ctx->vocab);
-        ctx->vocab = NULL;
-    }
-    if (ctx->lora) {
-        rmdlLoraFree(ctx->lora);
-        ctx->lora = NULL;
-    }
+    if (ctx->vocab) { rmdlVocabFree(ctx->vocab); ctx->vocab = NULL; }
+    if (ctx->lora)  { rmdlLoraFree(ctx->lora); ctx->lora = NULL; }
     for (int32_t i = 0; i < ctx->n_layers; i++) {
-        if (ctx->layers[i].ssm_conv1d_f) {
-            free(ctx->layers[i].ssm_conv1d_f);
-            ctx->layers[i].ssm_conv1d_f = NULL;
-        }
+        RmdlLayerWeights* lw = &ctx->layers[i];
+        free(lw->attn_norm_f); free(lw->ffn_norm_f);
+        free(lw->q_norm_f); free(lw->k_norm_f);
+        free(lw->ssm_conv1d_f);
     }
-    if (ctx->k_cache) free(ctx->k_cache);
-    if (ctx->v_cache) free(ctx->v_cache);
-    if (ctx->ssm_conv_state) free(ctx->ssm_conv_state);
-    if (ctx->ssm_recurrent_state) free(ctx->ssm_recurrent_state);
-    if (ctx->h_buf) free(ctx->h_buf);
-    if (ctx->norm_buf) free(ctx->norm_buf);
-    if (ctx->norm_weight_buf) free(ctx->norm_weight_buf);
-    if (ctx->q_buf) free(ctx->q_buf);
-    if (ctx->k_buf) free(ctx->k_buf);
-    if (ctx->v_buf) free(ctx->v_buf);
-    if (ctx->attn_out_buf) free(ctx->attn_out_buf);
-    if (ctx->gate_buf) free(ctx->gate_buf);
-    if (ctx->up_buf) free(ctx->up_buf);
-    if (ctx->ffn_out_buf) free(ctx->ffn_out_buf);
-    if (ctx->logits_buf) free(ctx->logits_buf);
-    if (ctx->ssm_qkv_buf) free(ctx->ssm_qkv_buf);
-    if (ctx->ssm_conv_buf) free(ctx->ssm_conv_buf);
-    if (ctx->ssm_z_buf) free(ctx->ssm_z_buf);
-    if (ctx->ssm_alpha_buf) free(ctx->ssm_alpha_buf);
-    if (ctx->ssm_beta_buf) free(ctx->ssm_beta_buf);
+    free(ctx->out_norm_f);
+    free(ctx->k_cache); free(ctx->v_cache);
+    free(ctx->ssm_conv_state); free(ctx->ssm_recurrent_state);
+    free(ctx->h_buf); free(ctx->norm_buf); free(ctx->norm_weight_buf);
+    free(ctx->q_buf); free(ctx->k_buf); free(ctx->v_buf);
+    free(ctx->attn_out_buf); free(ctx->gate_buf); free(ctx->up_buf);
+    free(ctx->ffn_out_buf); free(ctx->logits_buf);
+    free(ctx->ssm_qkv_buf); free(ctx->ssm_conv_buf);
+    free(ctx->ssm_z_buf); free(ctx->ssm_alpha_buf); free(ctx->ssm_beta_buf);
     free(ctx);
 }
 
@@ -377,7 +351,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         RmdlLayerWeights* lw = &ctx->layers[l];
 
         /* Input RMSNorm */
-        if (lw->attn_norm) {
+        if (lw->attn_norm_f) {
+            rmdlRMSNorm(ctx->h_buf, lw->attn_norm_f, ctx->norm_buf, dim, ctx->norm_eps);
+        } else if (lw->attn_norm) {
             dequantize1DToFloat(lw->attn_norm, ctx->norm_weight_buf, dim);
             rmdlRMSNorm(ctx->h_buf, ctx->norm_weight_buf, ctx->norm_buf, dim, ctx->norm_eps);
         } else {
@@ -424,14 +400,24 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             }
 
             /* Per-Head Q & K RMSNorm */
-            if (lw->q_norm != NULL) {
+            if (lw->q_norm_f) {
+                for (int32_t h = 0; h < nHeads; h++) {
+                    float* qHead = ctx->q_buf + (int64_t)h * hDim;
+                    rmdlRMSNorm(qHead, lw->q_norm_f, qHead, hDim, ctx->norm_eps);
+                }
+            } else if (lw->q_norm != NULL) {
                 dequantize1DToFloat(lw->q_norm, ctx->norm_weight_buf, hDim);
                 for (int32_t h = 0; h < nHeads; h++) {
                     float* qHead = ctx->q_buf + (int64_t)h * hDim;
                     rmdlRMSNorm(qHead, ctx->norm_weight_buf, qHead, hDim, ctx->norm_eps);
                 }
             }
-            if (lw->k_norm != NULL) {
+            if (lw->k_norm_f) {
+                for (int32_t h = 0; h < nKvHeads; h++) {
+                    float* kHead = ctx->k_buf + (int64_t)h * hDim;
+                    rmdlRMSNorm(kHead, lw->k_norm_f, kHead, hDim, ctx->norm_eps);
+                }
+            } else if (lw->k_norm != NULL) {
                 dequantize1DToFloat(lw->k_norm, ctx->norm_weight_buf, hDim);
                 for (int32_t h = 0; h < nKvHeads; h++) {
                     float* kHead = ctx->k_buf + (int64_t)h * hDim;
@@ -512,41 +498,46 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             /* ----------------------------------------------------------------
              * Type B: Gated Delta Net (GDN / Linear Attention / SSM)
              * ---------------------------------------------------------------- */
+            int64_t qkvDim = ctx->ssm_qkv_dim > 0 ? ctx->ssm_qkv_dim : 8192;
+            int64_t zDim   = ctx->ssm_z_dim > 0 ? ctx->ssm_z_dim : 4096;
+            int32_t ssmH   = ctx->ssm_num_heads > 0 ? ctx->ssm_num_heads : 32;
+            int64_t convCh = ctx->ssm_conv_channels > 0 ? ctx->ssm_conv_channels : qkvDim;
+
             /* 1. Projections */
             if (lw->qkv_proj != NULL) {
-                rmdlDispatchGemv(ctx->norm_buf, lw->qkv_proj, ctx->ssm_qkv_buf, dim, 8192);
+                rmdlDispatchGemv(ctx->norm_buf, lw->qkv_proj, ctx->ssm_qkv_buf, dim, qkvDim);
                 if (ctx->lora && l < ctx->lora->n_layers) {
                     rmdlLoraApply(&ctx->lora->layers[l].qkv_proj, ctx->norm_buf, ctx->ssm_qkv_buf);
                 }
             } else {
-                memset(ctx->ssm_qkv_buf, 0, 8192 * sizeof(float));
+                memset(ctx->ssm_qkv_buf, 0, (size_t)qkvDim * sizeof(float));
             }
 
             if (lw->attn_gate != NULL) {
-                rmdlDispatchGemv(ctx->norm_buf, lw->attn_gate, ctx->ssm_z_buf, dim, 4096);
+                rmdlDispatchGemv(ctx->norm_buf, lw->attn_gate, ctx->ssm_z_buf, dim, zDim);
             } else {
-                memset(ctx->ssm_z_buf, 0, 4096 * sizeof(float));
+                memset(ctx->ssm_z_buf, 0, (size_t)zDim * sizeof(float));
             }
 
             if (lw->ssm_alpha != NULL) {
-                rmdlDispatchGemv(ctx->norm_buf, lw->ssm_alpha, ctx->ssm_alpha_buf, dim, 32);
+                rmdlDispatchGemv(ctx->norm_buf, lw->ssm_alpha, ctx->ssm_alpha_buf, dim, ssmH);
             } else {
-                memset(ctx->ssm_alpha_buf, 0, 32 * sizeof(float));
+                memset(ctx->ssm_alpha_buf, 0, (size_t)ssmH * sizeof(float));
             }
 
             if (lw->ssm_beta != NULL) {
-                rmdlDispatchGemv(ctx->norm_buf, lw->ssm_beta, ctx->ssm_beta_buf, dim, 32);
+                rmdlDispatchGemv(ctx->norm_buf, lw->ssm_beta, ctx->ssm_beta_buf, dim, ssmH);
             } else {
-                memset(ctx->ssm_beta_buf, 0, 32 * sizeof(float));
+                memset(ctx->ssm_beta_buf, 0, (size_t)ssmH * sizeof(float));
             }
 
-            /* 2. Causal 1D Depthwise Convolution (Kernel Size 4) on 8192 Channels */
-            float* conv_hist = ctx->ssm_conv_state + (size_t)l * 3 * 8192;
+            /* 2. Causal 1D Depthwise Convolution (Kernel Size 4) on convCh Channels */
+            float* conv_hist = ctx->ssm_conv_state + (size_t)l * 3 * (size_t)convCh;
             const float* W_conv = lw->ssm_conv1d_f;
-            for (int64_t c = 0; c < 8192; c++) {
-                float c0 = conv_hist[0 * 8192 + c];
-                float c1 = conv_hist[1 * 8192 + c];
-                float c2 = conv_hist[2 * 8192 + c];
+            for (int64_t c = 0; c < convCh; c++) {
+                float c0 = conv_hist[0 * convCh + c];
+                float c1 = conv_hist[1 * convCh + c];
+                float c2 = conv_hist[2 * convCh + c];
                 float c3 = ctx->ssm_qkv_buf[c];
                 float sum = c3;
                 if (W_conv != NULL) {
@@ -555,57 +546,50 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                           c2 * W_conv[c * 4 + 2] +
                           c3 * W_conv[c * 4 + 3];
                 }
-                /* SiLU activation */
                 ctx->ssm_conv_buf[c] = stable_silu(sum);
-
-                /* Update history */
-                conv_hist[0 * 8192 + c] = c1;
-                conv_hist[1 * 8192 + c] = c2;
-                conv_hist[2 * 8192 + c] = c3;
+                conv_hist[0 * convCh + c] = c1;
+                conv_hist[1 * convCh + c] = c2;
+                conv_hist[2 * convCh + c] = c3;
             }
 
-            /* 3. L2 Normalization on Q (16x128) and K (16x128) */
-            for (int h = 0; h < 16; h++) {
-                float* q_h = ctx->ssm_conv_buf + h * 128;
+            /* 3. L2 Normalization on Q and K */
+            int qkHeads = ssmH / 2;
+            if (qkHeads <= 0) qkHeads = ssmH;
+            int64_t qkHDim = 128;
+            int64_t kOffset = (int64_t)qkHeads * qkHDim;
+            for (int h = 0; h < qkHeads; h++) {
+                float* q_h = ctx->ssm_conv_buf + h * qkHDim;
                 float sum_sq_q = 0.0f;
-                for (int i = 0; i < 128; i++) sum_sq_q += q_h[i] * q_h[i];
+                for (int i = 0; i < qkHDim; i++) sum_sq_q += q_h[i] * q_h[i];
                 float scale_q = 1.0f / fmaxf(sqrtf(sum_sq_q), 1e-6f);
-                for (int i = 0; i < 128; i++) q_h[i] *= scale_q;
+                for (int i = 0; i < qkHDim; i++) q_h[i] *= scale_q;
 
-                float* k_h = ctx->ssm_conv_buf + 2048 + h * 128;
+                float* k_h = ctx->ssm_conv_buf + kOffset + h * qkHDim;
                 float sum_sq_k = 0.0f;
-                for (int i = 0; i < 128; i++) sum_sq_k += k_h[i] * k_h[i];
+                for (int i = 0; i < qkHDim; i++) sum_sq_k += k_h[i] * k_h[i];
                 float scale_k = 1.0f / fmaxf(sqrtf(sum_sq_k), 1e-6f);
-                for (int i = 0; i < 128; i++) k_h[i] *= scale_k;
+                for (int i = 0; i < qkHDim; i++) k_h[i] *= scale_k;
             }
 
-            /* 4. Recurrent Gated Delta Net Step across 32 Heads */
-            const float gdn_scale = 1.0f / sqrtf(128.0f);
-            float* rec_state_layer = ctx->ssm_recurrent_state + (size_t)l * 32 * 16384;
+            /* 4. Recurrent Gated Delta Net Step across ssmH Heads */
+            const float gdn_scale = 1.0f / sqrtf((float)qkHDim);
+            float* rec_state_layer = ctx->ssm_recurrent_state + (size_t)l * (size_t)ssmH * 16384;
+            int64_t vOffset = kOffset * 2;
 
-            for (int h = 0; h < 32; h++) {
-                /* Beta */
+            for (int h = 0; h < ssmH; h++) {
                 float beta_val = stable_sigmoid(ctx->ssm_beta_buf[h]);
-
-                /* Alpha biased & softplus */
-                float a_biased = ctx->ssm_alpha_buf[h] + lw->ssm_dt_f[h];
+                float a_biased = ctx->ssm_alpha_buf[h] + lw->ssm_dt_f[h % 32];
                 float a_softplus = (a_biased > 20.0f) ? a_biased : ((a_biased < -80.0f) ? 0.0f : logf(1.0f + expf(a_biased)));
-                float gate_val = a_softplus * lw->ssm_a_f[h];
+                float gate_val = a_softplus * lw->ssm_a_f[h % 32];
                 float decay = (gate_val < -80.0f) ? 0.0f : ((gate_val > 0.0f) ? 1.0f : expf(gate_val));
-
                 float* Sh = rec_state_layer + (size_t)h * 16384;
 
-                /* State decay */
-                for (int elem = 0; elem < 16384; elem++) {
-                    Sh[elem] *= decay;
-                }
+                for (int elem = 0; elem < 16384; elem++) Sh[elem] *= decay;
 
-                /* Q, K (repeated across 16 heads: head h uses h % 16) */
-                const float* q_ptr = ctx->ssm_conv_buf + (h % 16) * 128;
-                const float* k_ptr = ctx->ssm_conv_buf + 2048 + (h % 16) * 128;
-                const float* v_ptr = ctx->ssm_conv_buf + 4096 + h * 128;
+                const float* q_ptr = ctx->ssm_conv_buf + (h % qkHeads) * qkHDim;
+                const float* k_ptr = ctx->ssm_conv_buf + kOffset + (h % qkHeads) * qkHDim;
+                const float* v_ptr = ctx->ssm_conv_buf + vOffset + h * qkHDim;
 
-                /* Delta: delta = (v - S * k) * beta */
                 float delta[128];
                 for (int j = 0; j < 128; j++) {
                     float dot = 0.0f;
@@ -613,15 +597,11 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     for (int i = 0; i < 128; i++) dot += row[i] * k_ptr[i];
                     delta[j] = (v_ptr[j] - dot) * beta_val;
                 }
-
-                /* State update: S += outer(delta, k) */
                 for (int j = 0; j < 128; j++) {
                     float d = delta[j];
                     float* row = Sh + j * 128;
                     for (int i = 0; i < 128; i++) row[i] += d * k_ptr[i];
                 }
-
-                /* Output: attn_out = (S * q) * scale */
                 float* out_h = ctx->attn_out_buf + h * 128;
                 for (int j = 0; j < 128; j++) {
                     float dot = 0.0f;
@@ -632,18 +612,17 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             }
 
             /* 5. Gated Normalization: RMSNorm per head + SiLU(z) gating */
-            for (int h = 0; h < 32; h++) {
+            for (int h = 0; h < ssmH; h++) {
                 float* out_h = ctx->attn_out_buf + h * 128;
                 rmdlRMSNorm(out_h, lw->ssm_norm_f, out_h, 128, ctx->norm_eps);
             }
-
-            for (int64_t d = 0; d < 4096; d++) {
+            for (int64_t d = 0; d < zDim; d++) {
                 ctx->attn_out_buf[d] *= stable_silu(ctx->ssm_z_buf[d]);
             }
 
             /* 6. Output projection & residual */
             if (lw->ssm_out != NULL) {
-                rmdlDispatchGemv(ctx->attn_out_buf, lw->ssm_out, ctx->ffn_out_buf, 4096, dim);
+                rmdlDispatchGemv(ctx->attn_out_buf, lw->ssm_out, ctx->ffn_out_buf, zDim, dim);
                 if (ctx->lora && l < ctx->lora->n_layers) {
                     rmdlLoraApply(&ctx->lora->layers[l].ssm_out, ctx->attn_out_buf, ctx->ffn_out_buf);
                 }
@@ -652,7 +631,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         }
 
         /* Post-Attention FFN (SwiGLU) */
-        if (lw->ffn_norm) {
+        if (lw->ffn_norm_f) {
+            rmdlRMSNorm(ctx->h_buf, lw->ffn_norm_f, ctx->norm_buf, dim, ctx->norm_eps);
+        } else if (lw->ffn_norm) {
             dequantize1DToFloat(lw->ffn_norm, ctx->norm_weight_buf, dim);
             rmdlRMSNorm(ctx->h_buf, ctx->norm_weight_buf, ctx->norm_buf, dim, ctx->norm_eps);
         } else {
@@ -676,34 +657,24 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             }
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
         }
-
-        if (getenv("RUDY_DEBUG_INFERENCE") && pos == 0) {
-            float l2 = 0.0f;
-            for (int64_t d = 0; d < dim; d++) l2 += ctx->h_buf[d] * ctx->h_buf[d];
-            l2 = sqrtf(l2);
-            if (l % 8 == 0 || l == ctx->n_layers - 1) {
-                fprintf(stderr, "  [L%2d pos 0] ||h||_2 = %8.3f | h[0]=%8.4f\n", l, l2, ctx->h_buf[0]);
-            }
-        }
-
-        if (getenv("RUDY_DEBUG_INFERENCE") && (isnan(ctx->h_buf[0]) || isinf(ctx->h_buf[0]))) {
-            fprintf(stderr, "[NaN DETECTED] at layer %d! pos=%d\n", l, pos);
-            break;
-        }
     }
 
     /* Final Output RMSNorm */
-    if (ctx->out_norm) {
+    if (ctx->out_norm_f) {
+        rmdlRMSNorm(ctx->h_buf, ctx->out_norm_f, ctx->norm_buf, dim, ctx->norm_eps);
+    } else if (ctx->out_norm) {
         dequantize1DToFloat(ctx->out_norm, ctx->norm_weight_buf, dim);
         rmdlRMSNorm(ctx->h_buf, ctx->norm_weight_buf, ctx->norm_buf, dim, ctx->norm_eps);
     } else {
         rmdlRMSNorm(ctx->h_buf, NULL, ctx->norm_buf, dim, ctx->norm_eps);
     }
 
-    /* LM Head Logits */
-    ObjTensor* lmHead = ctx->lm_head_weight ? ctx->lm_head_weight : ctx->embd_weight;
-    if (lmHead && outLogits) {
-        rmdlDispatchGemv(ctx->norm_buf, lmHead, outLogits, dim, ctx->vocab_size);
+    /* LM Head Logits: only computed when caller actually requests them */
+    if (outLogits != NULL) {
+        ObjTensor* lmHead = ctx->lm_head_weight ? ctx->lm_head_weight : ctx->embd_weight;
+        if (lmHead) {
+            rmdlDispatchGemv(ctx->norm_buf, lmHead, outLogits, dim, ctx->vocab_size);
+        }
     }
     return true;
 }
@@ -796,9 +767,9 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         rmdlTransformerClearKV(ctx);
     }
 
-    /* 3. Prefill Prompt Tokens */
+    /* 3. Prefill Prompt Tokens (skip LM Head GEMV except on the final token) */
     for (int p = 0; p < promptLen; p++) {
-        rmdlTransformerForwardToken(ctx, seq[p], p, ctx->logits_buf);
+        rmdlTransformerForwardToken(ctx, seq[p], p, (p == promptLen - 1) ? ctx->logits_buf : NULL);
     }
 
     if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {

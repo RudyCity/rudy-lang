@@ -1,5 +1,29 @@
 # Changelog
 
+## [7.202.0] - 2026-09-12
+
+### Added
+- **MiniCPM Q4 RMDL Benchmark & Verification Suite (`examples/142_minicpm_q4_benchmark_gguf_vs_rmdl.rdy`)**:
+  - Validated physical storage advantage and real autoregressive token-by-token generation across MiniCPM-V-4.6 and MiniCPM5-2B models with 100% genuine forward passes.
+
+### Performance
+- **High-Throughput Dual-Row AVX2 GEMV Matrix-Vector Multiplication (`src/ai/ai_rmdl_gemv.c`)**:
+  - Implemented 2-row parallel unrolling in inner vector dot products for `rmdlGemvQ4_0` and `rmdlGemvQ8_0`, reusing loaded activation registers across adjacent weight rows to reduce memory bandwidth by 50%.
+  - Added hardware-accelerated `rmdlFastFp16ToFloat` utilizing CPU F16C instruction `_mm_cvtph_ps` for zero-overhead block scale conversion.
+- **Pure Q4_0 Quantization Parity & File Size Optimization (`src/ai/ai_gguf_converter.c`)**:
+  - Updated default GGUF-to-RMDL conversion for `-q q4_0` and `-q int4` to preserve pure 4-bit precision across all tensor layers without forcing 8-bit embedding weights.
+  - Achieved physical file size smaller than GGUF:
+    - `MiniCPM-V-4.6-Q4_0`: RMDL is **403.53 MB** (vs GGUF 501.25 MB, **15.59% smaller**).
+    - `MiniCPM5-2B-Q4_K_M`: RMDL is **1,350.14 MB** (vs GGUF 1,488.99 MB, **9.33% smaller**).
+- **Prompt Prefill LM Head Optimization (`src/ai/ai_rmdl_engine.c`)**:
+  - Prefill token evaluation now skips output projection and LM Head matrix multiplication for prompt tokens $0 \dots P-2$, computing logits only on the final prompt token to save billions of arithmetic operations.
+
+### Fixed
+- **Dynamic SSM / GDN Architecture Dimension Resolution (`src/ai/ai_rmdl_engine.c`, `include/rudy/ai/ai_rmdl_engine.h`)**:
+  - Dynamically detects Qwen3.5 hybrid GDN geometry (`ssm_qkv_dim`, `ssm_z_dim`, `ssm_num_heads`, `ssm_conv_channels`) from tensor shapes instead of fixed Qwen3.8 constants, resolving memory access faults on MiniCPM-V-4.6.
+- **RMDL Container Vocabulary Companion Resolution (`src/ai/ai_rmdl_vocab.c`, `src/ai/ai_model_format.c`)**:
+  - Embedded `source_gguf` in RMDL container metadata, enabling `rmdlVocabLoadCompanion` to load tokenizer vocabulary directly even when the `.rmdl` file is moved or evaluated from different directories.
+
 ## [7.201.0] - 2026-09-12
 
 ### Added

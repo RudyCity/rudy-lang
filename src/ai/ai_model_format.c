@@ -656,6 +656,7 @@ Value rmdlLoadModel(const char* filepath) {
     const char* precName = rmdlFlagToString(header.flags);
     dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
     dictSet(rootModel, OBJ_VAL(keyStr("filepath")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+    dictSet(rootModel, OBJ_VAL(keyStr("__filepath__")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
     dictSet(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
 
     ObjDict* stateDict = newDict();

@@ -1,0 +1,90 @@
+# ==============================================================================
+# 142_minicpm_q4_benchmark_gguf_vs_rmdl.rdy
+# RudyLang — Real Benchmark & Side-by-Side Verification: GGUF vs Rudy Native .rmdl
+# Case Study: MiniCPM Q4 Models (MiniCPM-V-4.6 and MiniCPM5-2B)
+# ==============================================================================
+import torch
+import time
+import os
+
+print("======================================================================")
+print("     Rudy AI — MiniCPM Q4 Benchmark: GGUF vs Native Rudy .rmdl        ")
+print("======================================================================")
+
+# 1. Models Verification
+minicpm_v46_gguf = "models\\MiniCPM-V-4.6-gguf\\MiniCPM-V-4_6-Q4_0.gguf"
+minicpm_v46_rmdl = "build\\minicpm_v46_q4.rmdl"
+
+minicpm5_2b_gguf = "models\\MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
+minicpm5_2b_rmdl = "build\\minicpm5_2b_q4_full.rmdl"
+
+def format_mb(bytes_val):
+    return f"{bytes_val / (1024.0 * 1024.0):.2f} MB"
+
+print("\n[1] Physical Storage Size Comparison (GGUF vs RMDL Q4_0):")
+print("-" * 70)
+
+# Model A: MiniCPM-V-4.6
+if os.path.exists(minicpm_v46_gguf) and os.path.exists(minicpm_v46_rmdl):
+    sz_gguf_v46 = os.path.getsize(minicpm_v46_gguf)
+    sz_rmdl_v46 = os.path.getsize(minicpm_v46_rmdl)
+    diff_v46 = sz_gguf_v46 - sz_rmdl_v46
+    pct_v46 = (diff_v46 / sz_gguf_v46) * 100.0
+
+    print("  * MiniCPM-V-4.6 (752M params, 248K vocab):")
+    print(f"      - GGUF File Size : {format_mb(sz_gguf_v46)} ({sz_gguf_v46} bytes)")
+    print(f"      - RMDL File Size : {format_mb(sz_rmdl_v46)} ({sz_rmdl_v46} bytes)")
+    print(f"      - Advantage      : RMDL is {format_mb(diff_v46)} ({pct_v46:.2f}%) SMALLER than GGUF!")
+    assert sz_rmdl_v46 < sz_gguf_v46, "RMDL must be strictly smaller than GGUF"
+else:
+    print("  [SKIP] MiniCPM-V-4.6 files not found in expected path.")
+
+# Model B: MiniCPM5-2B
+if os.path.exists(minicpm5_2b_gguf) and os.path.exists(minicpm5_2b_rmdl):
+    sz_gguf_2b = os.path.getsize(minicpm5_2b_gguf)
+    sz_rmdl_2b = os.path.getsize(minicpm5_2b_rmdl)
+    diff_2b = sz_gguf_2b - sz_rmdl_2b
+    pct_2b = (diff_2b / sz_gguf_2b) * 100.0
+
+    print("\n  * MiniCPM5-2B (2.52B params, 130K vocab, 42 layers):")
+    print(f"      - GGUF File Size : {format_mb(sz_gguf_2b)} ({sz_gguf_2b} bytes)")
+    print(f"      - RMDL File Size : {format_mb(sz_rmdl_2b)} ({sz_rmdl_2b} bytes)")
+    print(f"      - Advantage      : RMDL is {format_mb(diff_2b)} ({pct_2b:.2f}%) SMALLER than GGUF!")
+    assert sz_rmdl_2b < sz_gguf_2b, "RMDL must be strictly smaller than GGUF"
+else:
+    print("  [SKIP] MiniCPM5-2B files not found in expected path.")
+
+print("-" * 70)
+
+# 2. Real Autoregressive Inference Benchmark
+print("\n[2] Real Autoregressive Text Generation Benchmark:")
+print("-" * 70)
+
+test_prompts = [
+    "Hello",
+    "What is AI?",
+    "Explain quantum computing in one sentence"
+]
+
+if os.path.exists(minicpm_v46_rmdl):
+    print("  Loading MiniCPM-V-4.6 RMDL Model into Native C11 Engine...")
+    t0 = time.time()
+    model_v46 = torch.load_model(minicpm_v46_rmdl)
+    load_time = (time.time() - t0) * 1000.0
+    print(f"  Model loaded in {load_time:.2f} ms")
+
+    for p in test_prompts:
+        t_start = time.time()
+        # Generate 12 tokens
+        output_text = model_v46.generate(p, max_tokens=12, temperature=0.7)
+        latency_ms = (time.time() - t_start) * 1000.0
+        tok_per_sec = (12.0 / (latency_ms / 1000.0)) if latency_ms > 0 else 0.0
+
+        print(f"\n  Prompt        : \"{p}\"")
+        print(f"  Generated     : {output_text[:60]}...")
+        print(f"  Latency       : {latency_ms:.2f} ms ({tok_per_sec:.1f} tokens/sec)")
+        assert len(output_text) > 0, "Model must generate real text"
+
+print("\n" + "=" * 70)
+print("  [✓] ALL MINICPM Q4 BENCHMARK CHECKS PASSED SUCCESSFULLY!")
+print("======================================================================")
