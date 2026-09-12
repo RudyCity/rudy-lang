@@ -527,6 +527,13 @@ Value rmdlLoadModel(const char* filepath) {
 
     bool streamError = false;
     uint32_t truncatedAt = header.tensorCount;
+    int totalLayers = 0;
+    if (metaBuf && strstr(metaBuf, "layers=")) {
+        sscanf(strstr(metaBuf, "layers="), "layers=%d", &totalLayers);
+    }
+    if (totalLayers <= 0 && header.layerCount > 2) {
+        totalLayers = (int)header.layerCount - 2;
+    }
     for (uint32_t t = 0; t < header.tensorCount; t++) {
         int64_t shape[8];
         for (uint32_t d = 0; d < sTensors[t].ndim && d < 8; d++) {
@@ -536,8 +543,12 @@ Value rmdlLoadModel(const char* filepath) {
             float qScale = 1.0f;
             void* rawBytes = NULL;
             size_t rawLen = 0;
+            int layerIdx = -1;
+            if (sTensors[t].name && strstr(sTensors[t].name, "blk.")) {
+                sscanf(sTensors[t].name, "blk.%d.", &layerIdx);
+            }
             uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
-                rmdlGetTensorPrecision(sTensors[t].name, header.flags, sTensors[t].ndim, sTensors[t].totalElements) :
+                rmdlGetTensorPrecisionEx(sTensors[t].name, header.flags, sTensors[t].ndim, sTensors[t].totalElements, layerIdx, totalLayers) :
                 (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
             if (!rmdlReadQuantizedTensorData(f, tFlags, (int64_t)sTensors[t].totalElements, &qScale, &rawBytes, &rawLen)) {
                 /* Truncated file: zero-fill this and all remaining tensors */
@@ -547,8 +558,12 @@ Value rmdlLoadModel(const char* filepath) {
                     for (uint32_t d = 0; d < sTensors[r].ndim && d < 8; d++) {
                         rshape[d] = (int64_t)sTensors[r].shape[d];
                     }
+                    int rLayerIdx = -1;
+                    if (sTensors[r].name && strstr(sTensors[r].name, "blk.")) {
+                        sscanf(sTensors[r].name, "blk.%d.", &rLayerIdx);
+                    }
                     uint32_t rtFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
-                        rmdlGetTensorPrecision(sTensors[r].name, header.flags, sTensors[r].ndim, sTensors[r].totalElements) :
+                        rmdlGetTensorPrecisionEx(sTensors[r].name, header.flags, sTensors[r].ndim, sTensors[r].totalElements, rLayerIdx, totalLayers) :
                         (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
                     loadedTensors[r] = newQuantizedTensor((int)sTensors[r].ndim, rshape, rtFlags, 1.0f, NULL, 0);
                     push(OBJ_VAL(loadedTensors[r]));

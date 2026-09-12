@@ -355,15 +355,15 @@ static inline uint32_t rmdlGetTensorPrecisionEx(const char* name, uint32_t baseF
         if (ndim <= 1 || (name && (strstr(name, "norm") || strstr(name, "bias")))) {
             return RMDL_FLAG_FP16;
         }
-        return (cleanBase == RMDL_FLAG_Q4_0) ? RMDL_FLAG_Q4_0 : RMDL_FLAG_Q8_0;
+        return (cleanBase == RMDL_FLAG_Q4_0 || cleanBase == RMDL_FLAG_Q3_0) ? RMDL_FLAG_Q4_0 : RMDL_FLAG_Q8_0;
     }
 
     // Attention & K-Quant Layer Preservation (Smart Hybrid Low-Bit):
-    // In ultra-low bit models (Q1_0, Q2_0, sub-bit), preserving attention projections
+    // In low-bit models (Q3_0, Q2_0, Q1_0, sub-bit), preserving attention projections at Q4_0
     // prevents attention entropy collapse and restores context routing, while the heavy
-    // FFN layers (54% of parameters) remain at 1-bit or 2-bit for extreme compression.
+    // FFN layers remain at 3-bit or 2-bit for extreme compression.
     if ((baseFlags & RMDL_FLAG_MIXED_PRECISION) &&
-        (cleanBase & (RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_TERNARY))) {
+        (cleanBase & (RMDL_FLAG_Q3_0 | RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q2_0 | RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_TERNARY))) {
         if (rmdlIsAttentionTensor(name)) {
             return (cleanBase & (RMDL_FLAG_Q1_0 | RMDL_FLAG_BIT1)) ? RMDL_FLAG_Q3_0 : RMDL_FLAG_Q4_0;
         }

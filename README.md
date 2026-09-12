@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.204.0
+## 🚀 Key Features of Rudy v7.205.0
 
 ### 0. Native Python Syntax Parity for Real Python Libraries (v7.199.0)
 Rudy v7.199.0 enables executing real, installed Python libraries (`numpy`, `diffusers`, `torch`, `scipy`, etc.) using direct, native Python syntax without extra boilerplate:

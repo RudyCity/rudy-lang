@@ -112,13 +112,19 @@ void quantizeRowQ3_0(const float* x, void* vy, int64_t k) {
         const float* src = x + i * 32;
         int count = (k - i * 32 < 32) ? (int)(k - i * 32) : 32;
         float sumAbs = 0.0f;
-        for (int j = 0; j < count; j++) sumAbs += fabsf(src[j]);
-        float baseD = (count > 0) ? (sumAbs / ((float)count * 2.0f)) : 0.0f;
+        float amax = 0.0f;
+        for (int j = 0; j < count; j++) {
+            float av = fabsf(src[j]);
+            sumAbs += av;
+            if (av > amax) amax = av;
+        }
+        float baseD = (count > 0) ? (sumAbs / ((float)count * 1.85f)) : 0.0f;
+        float dMax = (amax > 1e-12f) ? (amax / 3.5f) : baseD;
 
         float bestD = baseD;
         float bestErr = 1e30f;
-        for (int a = 0; a < 5; a++) {
-            float candD = baseD * alphas[a];
+        for (int a = 0; a < 6; a++) {
+            float candD = (a < 5) ? (baseD * alphas[a]) : dMax;
             if (candD < 1e-12f) candD = 1e-6f;
             float invD = 1.0f / candD;
             float err = 0.0f;
@@ -135,7 +141,8 @@ void quantizeRowQ3_0(const float* x, void* vy, int64_t k) {
         }
 
         y[i].d = rmdlFloatToFp16(bestD);
-        float invD = (bestD > 1e-12f) ? (1.0f / bestD) : 0.0f;
+        float actualD = rmdlFp16ToFloat(y[i].d);
+        float invD = (actualD > 1e-12f) ? (1.0f / actualD) : 0.0f;
         for (int g = 0; g < 4; g++) {
             uint8_t q[8];
             for (int p = 0; p < 8; p++) {

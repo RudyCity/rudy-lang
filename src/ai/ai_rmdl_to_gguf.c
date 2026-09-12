@@ -497,8 +497,13 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
             scratchFp32 = (float*)malloc(scratchCap * sizeof(float));
         }
 
+        int layerIdx = -1;
+        if (tensors[t].name && strstr(tensors[t].name, "blk.")) {
+            sscanf(tensors[t].name, "blk.%d.", &layerIdx);
+        }
+        int totalLayers = (header.layerCount > 2) ? (int)header.layerCount - 2 : (int)header.layerCount;
         uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
-            rmdlGetTensorPrecision(tensors[t].name, header.flags, tensors[t].ndim, tensors[t].totalElements) :
+            rmdlGetTensorPrecisionEx(tensors[t].name, header.flags, tensors[t].ndim, tensors[t].totalElements, layerIdx, totalLayers) :
             (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
 
         if (!dequantRmdlTensorToFp32(fIn, tFlags, (int64_t)total, scratchFp32)) {
