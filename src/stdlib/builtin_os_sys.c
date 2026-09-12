@@ -224,7 +224,11 @@ static Value osPathJoin(int argc, Value* args) {
             const char* s = AS_CSTRING(args[i]);
             int len = (int)strlen(s);
             if (offset > 0 && buf[offset - 1] != '/' && buf[offset - 1] != '\\' && len > 0 && s[0] != '/' && s[0] != '\\') {
+#if defined(_WIN32) || defined(_WIN64)
+                buf[offset++] = '\\';
+#else
                 buf[offset++] = '/';
+#endif
             }
             if (offset + len < (int)sizeof(buf) - 1) {
                 memcpy(buf + offset, s, len);
@@ -283,19 +287,33 @@ static Value osPathSplitext(int argc, Value* args) {
 
 static Value osPathIsdir(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+#if defined(_WIN32) || defined(_WIN64)
+    struct _stat64 st;
+    if (_stat64(AS_CSTRING(args[0]), &st) == 0) {
+        return BOOL_VAL((st.st_mode & S_IFDIR) != 0);
+    }
+#else
     struct stat st;
     if (stat(AS_CSTRING(args[0]), &st) == 0) {
         return BOOL_VAL((st.st_mode & S_IFDIR) != 0);
     }
+#endif
     return BOOL_VAL(false);
 }
 
 static Value osPathIsfile(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
+#if defined(_WIN32) || defined(_WIN64)
+    struct _stat64 st;
+    if (_stat64(AS_CSTRING(args[0]), &st) == 0) {
+        return BOOL_VAL((st.st_mode & S_IFREG) != 0);
+    }
+#else
     struct stat st;
     if (stat(AS_CSTRING(args[0]), &st) == 0) {
         return BOOL_VAL((st.st_mode & S_IFREG) != 0);
     }
+#endif
     return BOOL_VAL(false);
 }
 
@@ -305,19 +323,32 @@ static Value osPathGetsize(int argc, Value* args) {
         return NONE_VAL;
     }
     const char* path = AS_CSTRING(args[0]);
+#if defined(_WIN32) || defined(_WIN64)
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0) {
+        runtimeError("FileNotFoundError: [Errno 2] No such file or directory: '%s'", path);
+        return NONE_VAL;
+    }
+#else
     struct stat st;
     if (stat(path, &st) != 0) {
         runtimeError("FileNotFoundError: [Errno 2] No such file or directory: '%s'", path);
         return NONE_VAL;
     }
+#endif
     return INT_VAL((int64_t)st.st_size);
 }
 
 static Value osPathGetmtime(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
     const char* path = AS_CSTRING(args[0]);
+#if defined(_WIN32) || defined(_WIN64)
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0) return NONE_VAL;
+#else
     struct stat st;
     if (stat(path, &st) != 0) return NONE_VAL;
+#endif
     return FLOAT_VAL((double)st.st_mtime);
 }
 

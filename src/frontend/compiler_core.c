@@ -396,6 +396,7 @@ uint8_t argumentList(bool* outHasVarargs, bool* outHasKwargs) {
 
     if (!check(TOKEN_RPAREN)) {
         do {
+            if (check(TOKEN_RPAREN)) break;
             if (match(TOKEN_STAR)) {
                 hasVarargs = true;
                 expression();

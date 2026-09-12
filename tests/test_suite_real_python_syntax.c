@@ -1,4 +1,4 @@
-﻿#include "rudy/common.h"
+#include "rudy/common.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
@@ -11,6 +11,9 @@
 
 void testRealPythonLibrarySyntaxSuite(void) {
     printf("Running Real Python Library Syntax & Polyglot Parity Suite (v7.199.0)...\n");
+#ifdef _WIN32
+    _putenv_s("KMP_DUPLICATE_LIB_OK", "TRUE");
+#endif
     initVM();
 
     const char* code =

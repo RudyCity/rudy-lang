@@ -157,7 +157,7 @@ typedef struct {
     PyObjectPtr pyDictType;
 } CPythonRuntime;
 
-#define MAX_PY_HANDLES 2048
+#define MAX_PY_HANDLES 65536
 extern PyObjectPtr g_pyHandles[MAX_PY_HANDLES];
 extern int g_pyHandleCount;
 
@@ -172,7 +172,9 @@ void pyInsertModuleCache(const char* name, Value val);
 Value pythonGetItemNative(Value receiver, Value indexVal);
 bool pythonSetItemNative(Value receiver, Value indexVal, Value value);
 int64_t pythonSizeNative(Value receiver);
-Value pythonCallKwNative(int argCount, Value* args);
-Value pythonDirNative(int argCount, Value* args);
+void pyClearModuleCache(void);
+void pyResetHandles(void);
+void pyResetBridge(void);
+void pyMarkRoots(void);
 
 #endif // RUDY_PYTHON_BRIDGE_INTERNAL_H

@@ -323,18 +323,12 @@ static Value builtinRound(int argCount, Value* args) {
 Value builtinClock(int argCount, Value* args) {
     (void)argCount; (void)args;
 #ifdef _WIN32
-    static LARGE_INTEGER freq;
-    static int initialized = 0;
-    if (!initialized) {
-        QueryPerformanceFrequency(&freq);
-        initialized = 1;
-    }
-    LARGE_INTEGER count;
-    QueryPerformanceCounter(&count);
+    static LARGE_INTEGER freq; static int init = 0;
+    if (!init) { QueryPerformanceFrequency(&freq); init = 1; }
+    LARGE_INTEGER count; QueryPerformanceCounter(&count);
     return FLOAT_VAL((double)count.QuadPart / (double)freq.QuadPart);
 #elif defined(__APPLE__) || defined(__linux__)
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     return FLOAT_VAL((double)ts.tv_sec + (double)ts.tv_nsec * 1e-9);
 #else
     return FLOAT_VAL((double)clock() / CLOCKS_PER_SEC);
@@ -343,18 +337,21 @@ Value builtinClock(int argCount, Value* args) {
 
 Value builtinTime(int argCount, Value* args) {
     (void)argCount; (void)args;
+#ifdef _WIN32
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+    return FLOAT_VAL((double)(u.QuadPart - 116444736000000000ULL) / 1e7);
+#elif defined(__APPLE__) || defined(__linux__)
+    struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+    return FLOAT_VAL((double)ts.tv_sec + (double)ts.tv_nsec * 1e-9);
+#else
     return FLOAT_VAL((double)time(NULL));
+#endif
 }
 
 static Value builtinOpen(int argCount, Value* args) {
-    if (argCount < 1) {
-        runtimeError("open() requires at least 1 argument.");
-        return NONE_VAL;
-    }
-    if (!IS_STRING(args[0])) {
-        runtimeError("open() path must be a string.");
-        return NONE_VAL;
-    }
+    if (argCount < 1) { runtimeError("open() requires at least 1 argument."); return NONE_VAL; }
+    if (!IS_STRING(args[0])) { runtimeError("open() path must be a string."); return NONE_VAL; }
     const char* path = AS_CSTRING(args[0]);
     const char* mode = "r";
     const char* encoding = NULL;

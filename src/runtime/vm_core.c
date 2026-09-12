@@ -2,6 +2,7 @@
 #include "rudy/core/exceptions.h"
 #include "rudy/core/diagnostic.h"
 #include "rudy/web/http_server.h"
+#include "rudy/polyglot/python_bridge.h"
 
 VM vm;
 
@@ -165,6 +166,7 @@ void initVM(void) {
 
     initJsEngine();
     initFlutterBridge();
+    pyResetBridge();
 
     registerBuiltins();
     initExceptions();
@@ -175,6 +177,7 @@ void freeVM(void) {
     validateObjects("in freeVM start");
     freeJsEngine();
     freeFlutterBridge();
+    pyResetBridge();
     validateObjects("in freeVM before freeTable");
     freeTable(&vm.globals);
     freeTable(&vm.strings);

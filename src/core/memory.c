@@ -8,6 +8,7 @@
 #include "rudy/core/table.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/web/http_server.h"
+#include "rudy/polyglot/python_bridge.h"
 
 #define GC_HEAP_GROW_FACTOR 2
 
@@ -451,6 +452,7 @@ static void markRoots(void) {
     if (!IS_NONE(httpRouter)) {
         markValue(httpRouter);
     }
+    pyMarkRoots();
 
     /* C-1: Re-mark containers in the remembered set so their young
      * references are traced. Trace from each by marking it; blackenObject

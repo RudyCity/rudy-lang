@@ -4,6 +4,7 @@
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/ai_lora_svd.h"
 #include "rudy/ai/ai_lora_train.h"
+#include "rudy/ai/ai_gguf_cli.h"
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
@@ -320,6 +321,27 @@ int handleModelCommand(int argc, const char** argv) {
         else if (strcmp(verb, "to-asm") == 0 || strcmp(verb, "asm") == 0) isToAsm = true;
         else if (strcmp(verb, "svd-lora") == 0 || strcmp(verb, "svd") == 0) isSvd = true;
         else if (strcmp(verb, "train-lora") == 0 || strcmp(verb, "train") == 0) isTrain = true;
+    }
+
+    char resolvedModelPath[1024];
+    resolveModelPath(modelPath, resolvedModelPath, sizeof(resolvedModelPath));
+    modelPath = resolvedModelPath;
+
+    if (isGgufFile(resolvedModelPath)) {
+        if (isInfo) {
+            return ggufInspectCli(resolvedModelPath);
+        }
+        if (isRun) {
+            const char* prompt = NULL;
+            bool benchFlag = isBench;
+            int benchIters = 5;
+            for (int i = 2; i < argc; i++) {
+                if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) prompt = argv[++i];
+                else if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
+                else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);
+            }
+            return ggufRunModelCli(resolvedModelPath, prompt, benchFlag, benchIters);
+        }
     }
 
     if (isSvd) {

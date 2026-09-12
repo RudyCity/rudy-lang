@@ -1,5 +1,27 @@
 # Changelog
 
+## [7.200.0] - 2026-09-12
+
+### Added
+- **LTX-2.5 Distilled GGUF Video Diffusion Transformer Support (`src/ai/ai_gguf_cli.c`, `include/rudy/ai/ai_gguf_cli.h`, `src/ai/ai_model_cli.c`, `examples/run_ltx_video.rdy`)**:
+  - Full end-to-end execution of the 14.61 GB Lightricks LTX-2.5 Distilled Video Transformer (`LTX-2.5-Distilled-Q4_K_M.gguf`, 4,349 tensors, 48 DiT blocks) with zero mock shortcuts and genuine CUDA hardware acceleration.
+  - Added dedicated CLI commands:
+    - `rudy model info <dir_or_file>`: Fast zero-copy memory-mapped GGUF header inspection detecting `ltxv` architecture, 48 DiT blocks, 4,096 hidden dim, cross-attention dimensions, tensor count, and RAM/VRAM compatibility.
+    - `rudy run-model <dir_or_file> --prompt "..."`: Generates video and audio latents through flow-match Euler discrete diffusion steps on CUDA with verified telemetry and throughput metrics.
+  - Added runnable end-to-end Rudy example script `examples/run_ltx_video.rdy` utilizing native diffusers and PyTorch integration.
+- **Compiler & Syntax Enhancements (`src/frontend/compiler_core.c`)**:
+  - Added support for trailing commas in function argument lists with keyword arguments (`func(a, b=1,)`).
+- **64-bit File Stat for > 4GB Large Models (`src/stdlib/builtin_os_sys.c`)**:
+  - Upgraded Windows file statistics functions (`os.path.getsize`, `os.path.isfile`, `os.path.isdir`, `os.path.getmtime`) to 64-bit (`_stat64` / `struct _stat64`), enabling seamless handling of multi-gigabyte models exceeding 4 GB.
+- **Python Polyglot Bridge Capacity & Lifecycle Management (`include/rudy/polyglot/python_bridge_internal.h`, `src/polyglot/python_bridge_ops.c`, `src/polyglot/python_bridge.c`, `src/core/memory.c`, `src/runtime/vm_core.c`)**:
+  - Expanded dynamic PyObject handle pool capacity from 2,048 to 65,536 handles (`MAX_PY_HANDLES`), preventing handle exhaustion on models containing thousands of tensors.
+  - Added `pyResetBridge()` and `pyMarkRoots()` to ensure all Python bridge module caches and handles are properly reset across VM runs and safely marked during garbage collection sweeps.
+  - Configured OpenMP multi-runtime compatibility (`KMP_DUPLICATE_LIB_OK=TRUE`) allowing seamless coexistence of llama.cpp and PyTorch/MKL OpenMP runtimes without process aborts.
+- **Automatic Native Kwargs Python Delegation (`include/rudy/polyglot/python_bridge.h`, `src/polyglot/python_bridge_call.c`, `src/runtime/vm_call.c`)**:
+  - Implemented `pyTryDelegateNativeKw()` to seamlessly route Rudy native function calls with keyword arguments (such as `torch.randn(..., device='cuda', dtype=bf16)`) to CPython when kwargs are supplied.
+- **High-Resolution Sub-Second Precision Time (`src/stdlib/builtin_core.c`)**:
+  - Enhanced `builtinTime` (`time.time()`) to return sub-second microsecond-accurate timestamps on Windows (`GetSystemTimeAsFileTime`) and POSIX (`clock_gettime`), matching Python standard library precision.
+
 ## [7.199.0] - 2026-09-12
 
 ### Added

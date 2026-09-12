@@ -40,5 +40,8 @@ Value pyModuleResolveAttr(ObjModule* module, ObjString* name);
 bool pyHandleModuleInvoke(ObjModule* module, ObjString* name, int argCount);
 bool pyHandleCallKw(Value callee, ObjDict* kwDict, int posArgCount);
 bool pyHandleInvokeKw(Value receiver, ObjString* method, int posArgCount);
+bool pyTryDelegateNativeKw(ObjNative* nat, ObjDict* kwDict, int posArgCount);
+void pyResetBridge(void);
+void pyMarkRoots(void);
 
 #endif // RUDY_PYTHON_BRIDGE_H

@@ -40,6 +40,37 @@ void pyInsertModuleCache(const char* name, Value val) {
     g_modCacheCount++;
 }
 
+void pyClearModuleCache(void) {
+    memset(g_modCache, 0, sizeof(g_modCache));
+    g_modCacheCount = 0;
+}
+
+void pyMarkRoots(void) {
+    for (int i = 0; i < g_modCacheCount; i++) {
+        if (g_modCache[i].isSet) {
+            markValue(g_modCache[i].cachedVal);
+        }
+    }
+}
+
+void pyResetHandles(void) {
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (rt && rt->isInitialized && rt->Py_DecRef) {
+        for (int i = 0; i < g_pyHandleCount; i++) {
+            if (g_pyHandles[i]) {
+                rt->Py_DecRef(g_pyHandles[i]);
+                g_pyHandles[i] = NULL;
+            }
+        }
+    }
+    g_pyHandleCount = 0;
+}
+
+void pyResetBridge(void) {
+    pyClearModuleCache();
+    pyResetHandles();
+}
+
 // ---------------------------------------------------------------------------
 // Tensor Interop: py.to_tensor(py_obj) & py.from_tensor(tensor_obj)
 // ---------------------------------------------------------------------------

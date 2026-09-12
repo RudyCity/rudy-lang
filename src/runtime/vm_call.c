@@ -631,11 +631,10 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             }
         }
         vm.stackTop -= posArgCount;
-        push(slots[0]);
-        push(slots[1]);
-        push(slots[2]);
+        push(slots[0]); push(slots[1]); push(slots[2]);
         return callValue(OBJ_VAL(nat), 3);
     } else {
+        if (pyTryDelegateNativeKw(nat, kwDict, posArgCount)) return true;
         for (int i = 0; i < kwDict->capacity; i++) {
             DictEntry* entry = &kwDict->entries[i];
             if (!entry->isOccupied) continue;

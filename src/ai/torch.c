@@ -957,17 +957,12 @@ void registerTorchModule(void) {
     defineNativeInTable(&safeMod->globals, "save", safetensorsSaveNative, 2);
     defineNativeInTable(&safeMod->globals, "load", safetensorsLoadNative, 1);
 
-    // Module: plot
     ObjModule* plotMod = getOrCreateModule("plot");
     defineNativeInTable(&plotMod->globals, "plot_loss", plotLossNative, -1);
-
-    // AI Hardware Device Management (torch.device, torch.cuda, torch.cpu, torch.ram)
     registerAiDeviceModules(torchMod);
-
-    // AI Training Engine (torch.training, optimizers, schedulers, amp, model lifecycle)
     registerAiTrainingModules(torchMod);
 
-    // Binary Model Serialization (.rmdl container)
+    // Model Serialization (.rmdl container)
     defineNativeInTable(&torchMod->globals, "export_model", torchExportModelNative, -1);
     defineNativeInTable(&torchMod->globals, "save_model", torchExportModelNative, -1);
     defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, 1);
@@ -988,13 +983,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "rmdl_to_asm", torchConvertRmdlToAsmNative, -1);
     defineNativeInTable(&torchMod->globals, "convert_rmdl_to_asm", torchConvertRmdlToAsmNative, -1);
 
-    // AI Generation & Tokenization Engine (torch.tokenizer, torch.generation)
     registerAiGenerationModules(torchMod);
-
-    // AI Serving & OpenAI-Compatible Streaming (torch.serving)
     registerAiServingModules(torchMod);
     registerAiLoraModules(torchMod);
-
-    // Extended PyTorch Tensor Manipulation & Functional Operations
     registerTorchOpsModule(torchMod);
 }

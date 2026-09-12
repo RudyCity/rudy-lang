@@ -137,6 +137,9 @@ static bool initCPython(CPythonRuntime* rt) {
         rt->lib = NULL;
         return false;
     }
+#ifdef _WIN32
+    _putenv_s("KMP_DUPLICATE_LIB_OK", "TRUE");
+#endif
 
     if (rt->pythonHome[0] != '\0' && rt->Py_SetPythonHome) {
         wchar_t wHome[512];

@@ -13,6 +13,22 @@ Value pyModuleResolveAttr(ObjModule* module, ObjString* name) {
     bool hasPy = tableGet(&module->globals, pyKey, &pyModVal);
     pop();
 
+    if (!hasPy || !IS_DICT(pyModVal)) {
+        if (module->name != NULL) {
+            Value pyArgs[1] = { OBJ_VAL(module->name) };
+            Value imported = pythonImportModuleNative(1, pyArgs);
+            if (IS_DICT(imported)) {
+                ObjDict* d = AS_DICT(imported);
+                Value instVal;
+                if (!dictGetByCString(d, "installed", &instVal) || AS_BOOL(instVal)) {
+                    pyModVal = imported;
+                    tableSet(&module->globals, copyString("__py__", 6), pyModVal);
+                    hasPy = true;
+                }
+            }
+        }
+    }
+
     if (!hasPy || !IS_DICT(pyModVal)) return NONE_VAL;
 
     Value getArgs[2] = { pyModVal, OBJ_VAL(name) };
@@ -147,4 +163,20 @@ bool pyHandleInvokeKw(Value receiver, ObjString* method, int posArgCount) {
 
     vm.stackTop[-posArgCount - 2] = fnVal;
     return vmExecuteCallKw(posArgCount);
+}
+
+bool pyTryDelegateNativeKw(ObjNative* nat, ObjDict* kwDict, int posArgCount) {
+    if (!nat || !nat->name) return false;
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt || !rt->isInitialized) return false;
+
+    Value pyTorch;
+    if (pyLookupModuleCache("torch", &pyTorch) && IS_DICT(pyTorch)) {
+        Value getArgs[2] = { pyTorch, OBJ_VAL(nat->name) };
+        Value pyFn = pythonGetAttrNative(2, getArgs);
+        if (IS_DICT(pyFn) && AS_DICT(pyFn)->isPyHandle) {
+            return pyHandleCallKw(pyFn, kwDict, posArgCount);
+        }
+    }
+    return false;
 }

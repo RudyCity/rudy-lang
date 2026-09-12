@@ -192,6 +192,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_lora_train.c
     src/ai/ai_model_asm.c
     src/ai/ai_model_cli.c
+    src/ai/ai_gguf_cli.c
     src/ai/ai_model_format.c
     src/ai/ai_pure_engine.c
     src/ai/ai_quant_stream.c
