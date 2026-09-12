@@ -434,8 +434,9 @@ int handleModelCommand(int argc, const char** argv) {
     int benchIters = 100;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
-            int maxT = 32; double tmp = 0.7;
+            int maxT = 256; double tmp = 0.7;
             bool pureFlag = false;
+
             const char* loraPath = NULL;
             for (int j = 2; j < argc; j++) {
                 if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);

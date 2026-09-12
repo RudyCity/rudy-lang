@@ -117,24 +117,19 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         }
     }
 
-    /* 1b. Override from RMDL metadata (dim, layers, heads, vocab_size) */
     Value vVal;
     if (dictGetByCString(modelDict, "dim", &vVal) && IS_INT(vVal)) dim = AS_INT(vVal);
     else if (dictGetByCString(modelDict, "dim", &vVal) && IS_STRING(vVal)) dim = atoll(AS_CSTRING(vVal));
-
     if (dictGetByCString(modelDict, "layers", &vVal) && IS_INT(vVal)) nLayers = (int32_t)AS_INT(vVal);
     else if (dictGetByCString(modelDict, "layers", &vVal) && IS_STRING(vVal)) nLayers = atoi(AS_CSTRING(vVal));
-    /* If 33 layers, layer 32 is MTP speculative draft; trunk is 32 layers */
-    if (nLayers == 33) nLayers = 32;
-
+    if (nLayers == 33) nLayers = 32; /* 33 layers = MTP speculative draft; trunk is 32 layers */
     if (dictGetByCString(modelDict, "heads", &vVal) && IS_INT(vVal)) nHeads = (int32_t)AS_INT(vVal);
     else if (dictGetByCString(modelDict, "heads", &vVal) && IS_STRING(vVal)) nHeads = atoi(AS_CSTRING(vVal));
-
     if (dictGetByCString(modelDict, "vocab_size", &vVal) && IS_INT(vVal)) vocabSize = AS_INT(vVal);
     else if (dictGetByCString(modelDict, "vocab_size", &vVal) && IS_STRING(vVal)) vocabSize = atoll(AS_CSTRING(vVal));
-
     if (dictGetByCString(modelDict, "intermediate_dim", &vVal) && IS_INT(vVal)) intermediateDim = AS_INT(vVal);
     else if (dictGetByCString(modelDict, "intermediate_dim", &vVal) && IS_STRING(vVal)) intermediateDim = atoll(AS_CSTRING(vVal));
+
 
     /* 1c. Commit hyperparameters to context */
     ctx->dim = dim;
@@ -943,10 +938,31 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         if (ctx->vocab != NULL) {
             char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, generatedCount);
             if (decStr != NULL) {
-                resultStr = copyString(decStr, (int)strlen(decStr));
+                char* tp = strstr(decStr, "</think>");
+                if (tp != NULL) {
+                    const char* ans = tp + 8;
+                    while (*ans == '\n' || *ans == '\r' || *ans == ' ') ans++;
+                    char* fmt = (char*)malloc(strlen(decStr) + 64);
+                    if (fmt) {
+                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s",
+                                 (int)(tp - decStr), decStr, ans);
+                        resultStr = copyString(fmt, (int)strlen(fmt));
+                        free(fmt);
+                    } else resultStr = copyString(decStr, (int)strlen(decStr));
+                } else if (autoPrompt && strstr(autoPrompt, "<think>")) {
+                    char* fmt = (char*)malloc(strlen(decStr) + 64);
+                    if (fmt) {
+                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%s\n\n[Thinking in progress...]", decStr);
+                        resultStr = copyString(fmt, (int)strlen(fmt));
+                        free(fmt);
+                    } else resultStr = copyString(decStr, (int)strlen(decStr));
+                } else {
+                    resultStr = copyString(decStr, (int)strlen(decStr));
+                }
                 free(decStr);
             }
         } else if (tokDict != NULL) {
+
             int64_t genCount = totalLen - promptLen;
             int64_t genShape[] = {genCount};
             ObjTensor* genTensor = newTensor(1, genShape);
