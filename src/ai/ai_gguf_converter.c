@@ -243,16 +243,20 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
     bool optNoise = false;
     uint32_t cleanBase = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
-    bool isSubBit = (cleanBase & (RMDL_FLAG_Q05_0 | RMDL_FLAG_Q025_0 |
-                                  RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 |
-                                  RMDL_FLAG_BIT0125)) != 0;
+    bool isSub8Bit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 |
+                                   RMDL_FLAG_Q1_58_0 | RMDL_FLAG_Q1_0 | RMDL_FLAG_Q05_0 |
+                                   RMDL_FLAG_Q025_0 | RMDL_FLAG_INT4 | RMDL_FLAG_INT3 |
+                                   RMDL_FLAG_INT2 | RMDL_FLAG_BIT1 | RMDL_FLAG_BIT05 |
+                                   RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125 | RMDL_FLAG_TERNARY)) != 0;
     bool forcePure = precision && (strstr(precision, "pure") || strstr(precision, "force_pure") || strstr(precision, "raw"));
     bool reqMixed = precision && (strstr(precision, "opt") || strstr(precision, "noise") ||
                                   strstr(precision, "preserve") || strstr(precision, "mixed"));
-    if ((isSubBit && !forcePure) || reqMixed) {
+    if ((isSub8Bit && !forcePure) || reqMixed) {
         optNoise = true;
         rmdlFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
+
+
 
     // Open destination RMDL file
     FILE* fOut = fopen(rmdlPath, "wb");

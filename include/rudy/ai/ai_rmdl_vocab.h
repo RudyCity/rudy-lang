@@ -21,10 +21,28 @@ typedef struct RmdlVocab {
     int32_t bos_id;
 } RmdlVocab;
 
-RmdlVocab* rmdlVocabLoadCompanion(const char* modelFilepath);
-void rmdlVocabFree(RmdlVocab* vocab);
-int32_t rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len);
-int rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens);
-char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCount);
+/* Architecture hyperparameters parsed from companion GGUF */
+typedef struct {
+    int64_t dim;              /* embedding_length / hidden_size */
+    int64_t intermediate_dim; /* feed_forward_length */
+    int32_t n_layers;         /* block_count */
+    int32_t n_heads;          /* attention.head_count */
+    int32_t n_kv_heads;       /* attention.head_count_kv */
+    int32_t head_dim;         /* dim / n_heads (or explicit rope dim) */
+    int32_t rope_dim;         /* rope.dimension_count */
+    float   rope_theta;       /* rope.freq_base */
+    int64_t vocab_size;       /* tokenizer token count */
+    char    arch[32];         /* general.architecture (e.g. "llama", "minicpm", "qwen2") */
+    bool    valid;            /* true if params were successfully loaded */
+} RmdlArchParams;
 
-#endif // RUDY_AI_RMDL_VOCAB_H
+RmdlVocab*     rmdlVocabLoadCompanion(const char* modelFilepath);
+void           rmdlVocabFree(RmdlVocab* vocab);
+int32_t        rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len);
+int            rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens);
+char*          rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCount);
+
+/* Load architecture hyperparams from companion GGUF (uses same path search as vocab) */
+RmdlArchParams rmdlLoadArchFromGguf(const char* modelFilepath);
+
+#endif /* RUDY_AI_RMDL_VOCAB_H */

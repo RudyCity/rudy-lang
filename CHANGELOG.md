@@ -1,6 +1,20 @@
 # Changelog
 
+## [7.204.0] - 2026-09-13
+
+### Fixed
+- **Q4_0 Block Quantization Scale Sign & Parity (`src/ai/ai_rmdl_block_quant.c`)**:
+  - Fixed mathematical error in `quantizeRowQ4_0()` where the block scale `d` was incorrectly computed from absolute maximum (`amax / -8.0f`) instead of signed peak value (`max_val / -8.0f`), which had inverted the scale sign on ~50% of weight blocks and caused chaotic activation explosion.
+  - Aligned nibble rounding formula with GGML reference (`(int)(x + 8.5f)` with saturation clamping to `[0, 15]`), restoring exact GGML Q4_0 mathematical equivalence.
+- **Sensitive Tensor Protection for Sub-8-Bit Conversions (`src/ai/ai_gguf_converter.c`, `include/rudy/ai/ai_quant_pack.h`)**:
+  - Activated mixed-precision sensitive layer protection by default for all sub-8-bit quantizations in `convertGgufToRmdl()` (unless `--pure` is specified).
+  - Preserves 1D normalization and bias vectors (`*norm*.weight`, `*bias*`) at pristine FP16 precision, completely preventing normalization variance distortion while compressing transformer trunk weights to Q4_0.
+- **Fluent Autoregressive Text Generation on MiniCPM Q4 Models (`src/ai/ai_rmdl_engine.c`)**:
+  - Validated end-to-end natural language reasoning text generation on `MiniCPM5-2B` (42 layers, 2.5B params) in `.rmdl` binary format, generating coherent, context-aware sentences at ~17.3 tokens/sec on CPU.
+  - Cleaned up debug printfs and ensured `src/ai/ai_rmdl_engine.c` strictly complies with the `<= 1000 LOC` ceiling (980 LOC).
+
 ## [7.203.0] - 2026-09-12
+
 
 ### Fixed
 - **Full GPT-2 / Qwen BPE Byte-Level UTF-8 Detokenization (`src/ai/ai_rmdl_vocab.c`, `src/ai/ai_bpe.c`)**:

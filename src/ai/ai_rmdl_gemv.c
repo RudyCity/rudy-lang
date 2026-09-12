@@ -74,10 +74,10 @@ void rmdlApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim, int64_t rop
             float cosVal = cosf(val);
             float sinVal = sinf(val);
 
-            float q0 = qH[ic];
-            float q1 = qH[ic + half];
-            qH[ic]        = q0 * cosVal - q1 * sinVal;
-            qH[ic + half] = q0 * sinVal + q1 * cosVal;
+            float q0 = qH[2 * ic];
+            float q1 = qH[2 * ic + 1];
+            qH[2 * ic]     = q0 * cosVal - q1 * sinVal;
+            qH[2 * ic + 1] = q0 * sinVal + q1 * cosVal;
         }
     }
 
@@ -90,10 +90,10 @@ void rmdlApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim, int64_t rop
                 float cosVal = cosf(val);
                 float sinVal = sinf(val);
 
-                float k0 = kH[ic];
-                float k1 = kH[ic + half];
-                kH[ic]        = k0 * cosVal - k1 * sinVal;
-                kH[ic + half] = k0 * sinVal + k1 * cosVal;
+                float k0 = kH[2 * ic];
+                float k1 = kH[2 * ic + 1];
+                kH[2 * ic]     = k0 * cosVal - k1 * sinVal;
+                kH[2 * ic + 1] = k0 * sinVal + k1 * cosVal;
             }
         }
     }

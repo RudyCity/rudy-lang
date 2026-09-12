@@ -543,3 +543,176 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
     }
     return buf;
 }
+
+/* ============================================================
+ * rmdlLoadArchFromGguf - Parse architecture hyperparameters
+ * from the companion GGUF file (same path search as vocab).
+ * ============================================================ */
+
+/* Shared helper: resolve companion GGUF path from RMDL path */
+static bool resolveCompanionGgufPath(const char* modelFilepath, char* outPath, size_t outSz) {
+    if (!modelFilepath || !outPath) return false;
+
+    /* 0. Check source_gguf in RMDL metadata.
+     * RmdlHeader (packed, 64 bytes):
+     *  [0] magic[4]  [4] version u32  [8] flags u32  [12] timestamp u64
+     *  [20] layerCount u32  [24] tensorCount u32  [28] totalElements u64
+     *  [36] metadataLen u32  [40] graphLen u32  [44] weightsLen u64
+     *  [52] checksum u32  [56] reserved[8]  total=64
+     */
+    FILE* fRmdl = fopen(modelFilepath, "rb");
+    if (fRmdl) {
+        uint8_t hdr[64];
+        if (fread(hdr, 1, 64, fRmdl) == 64 && memcmp(hdr, "RMDL", 4) == 0) {
+            uint32_t ml;
+            memcpy(&ml, hdr + 36, 4);
+            if (ml > 0 && ml < 65536) {
+                char* mbuf = (char*)malloc(ml + 1);
+                if (mbuf && fread(mbuf, 1, ml, fRmdl) == ml) {
+                    mbuf[ml] = '\0';
+                    char* sg = strstr(mbuf, "source_gguf=");
+                    if (sg) {
+                        sg += 12;
+                        char* semi = strchr(sg, ';');
+                        size_t pl = semi ? (size_t)(semi - sg) : strlen(sg);
+                        if (pl > 0 && pl < outSz) {
+                            memcpy(outPath, sg, pl);
+                            outPath[pl] = '\0';
+                            free(mbuf); fclose(fRmdl);
+                            if (fileExists(outPath)) return true;
+                        }
+                    }
+                }
+                free(mbuf);
+            }
+        }
+        fclose(fRmdl);
+    }
+
+    /* 1. Same dir, .gguf extension */
+    strncpy(outPath, modelFilepath, outSz - 1); outPath[outSz - 1] = '\0';
+    char* dot = strrchr(outPath, '.');
+    if (dot) { strcpy(dot, ".gguf"); if (fileExists(outPath)) return true; }
+
+    /* 2. Scan directory for any *.gguf */
+    strncpy(outPath, modelFilepath, outSz - 1); outPath[outSz - 1] = '\0';
+    char* sl = strrchr(outPath, '/');
+    if (!sl) sl = strrchr(outPath, '\\');
+    if (sl) {
+        *sl = '\0';
+        char pat[1024];
+        snprintf(pat, sizeof(pat), "%s\\*.gguf", outPath);
+        WIN32_FIND_DATAA fd;
+        HANDLE h2 = FindFirstFileA(pat, &fd);
+        if (h2 != INVALID_HANDLE_VALUE) {
+            snprintf(outPath, outSz, "%s\\%s", outPath, fd.cFileName);
+            FindClose(h2);
+            if (fileExists(outPath)) return true;
+        }
+    }
+    return false;
+}
+
+/* Read architecture hyperparameters from a GGUF file */
+static RmdlArchParams ggufParseArchParams(const char* ggufPath) {
+    RmdlArchParams p;
+    memset(&p, 0, sizeof(p));
+    p.rope_theta = 10000.0f; /* sensible default */
+
+    FILE* f = fopen(ggufPath, "rb");
+    if (!f) return p;
+
+    uint32_t magic = 0, version = 0;
+    uint64_t nTensors = 0, nMeta = 0;
+    if (fread(&magic, 4, 1, f) != 1 || magic != 0x46554747) { fclose(f); return p; }
+    if (fread(&version, 4, 1, f) != 1 ||
+        fread(&nTensors, 8, 1, f) != 1 ||
+        fread(&nMeta, 8, 1, f) != 1) { fclose(f); return p; }
+
+    for (uint64_t m = 0; m < nMeta; m++) {
+        uint64_t klen = 0;
+        if (fread(&klen, 8, 1, f) != 1 || klen > 256) break;
+        char key[257];
+        if (fread(key, 1, (size_t)klen, f) != (size_t)klen) break;
+        key[klen] = '\0';
+
+        uint32_t vtype = 0;
+        if (fread(&vtype, 4, 1, f) != 1) break;
+
+        if (vtype == 8) { /* string */
+            uint64_t sl = 0;
+            if (fread(&sl, 8, 1, f) != 1) break;
+            if (strcmp(key, "general.architecture") == 0 && sl < sizeof(p.arch)) {
+                if (fread(p.arch, 1, (size_t)sl, f) == (size_t)sl) {
+                    p.arch[sl] = '\0';
+                }
+            } else {
+                FSEEK64(f, (int64_t)sl, SEEK_CUR);
+            }
+        } else if (vtype == 4 || vtype == 5) { /* u32/i32 */
+            uint32_t uv = 0;
+            if (fread(&uv, 4, 1, f) != 1) break;
+            if (strstr(key, "embedding_length"))    p.dim = (int64_t)uv;
+            else if (strstr(key, "feed_forward_length")) p.intermediate_dim = (int64_t)uv;
+            else if (strstr(key, "block_count"))    p.n_layers = (int32_t)uv;
+            else if (strstr(key, "head_count_kv"))  p.n_kv_heads = (int32_t)uv;
+            else if (strstr(key, "head_count") && !strstr(key, "kv")) p.n_heads = (int32_t)uv;
+            else if (strstr(key, "rope.dimension_count")) p.rope_dim = (int32_t)uv;
+        } else if (vtype == 10 || vtype == 11) { /* u64/i64 */
+            uint64_t uv = 0;
+            if (fread(&uv, 8, 1, f) != 1) break;
+            if (strstr(key, "embedding_length"))    p.dim = (int64_t)uv;
+            else if (strstr(key, "feed_forward_length")) p.intermediate_dim = (int64_t)uv;
+            else if (strstr(key, "block_count"))    p.n_layers = (int32_t)(uint32_t)uv;
+            else if (strstr(key, "head_count_kv"))  p.n_kv_heads = (int32_t)(uint32_t)uv;
+            else if (strstr(key, "head_count") && !strstr(key, "kv")) p.n_heads = (int32_t)(uint32_t)uv;
+            else if (strstr(key, "rope.dimension_count")) p.rope_dim = (int32_t)(uint32_t)uv;
+        } else if (vtype == 6) { /* f32 */
+            float fv = 0.0f;
+            if (fread(&fv, 4, 1, f) != 1) break;
+            if (strstr(key, "rope.freq_base")) p.rope_theta = fv;
+        } else if (vtype == 12) { /* f64 */
+            double dv = 0.0;
+            if (fread(&dv, 8, 1, f) != 1) break;
+            if (strstr(key, "rope.freq_base")) p.rope_theta = (float)dv;
+        } else if (vtype == 0 || vtype == 1 || vtype == 7) {
+            FSEEK64(f, 1, SEEK_CUR);
+        } else if (vtype == 2 || vtype == 3) {
+            FSEEK64(f, 2, SEEK_CUR);
+        } else if (vtype == 9) { /* array */
+            uint32_t etype = 0; uint64_t alen = 0;
+            if (fread(&etype, 4, 1, f) != 1 || fread(&alen, 8, 1, f) != 1) break;
+            if (strstr(key, "tokenizer.ggml.tokens")) p.vocab_size = (int64_t)alen;
+            if (etype == 8) {
+                for (uint64_t a = 0; a < alen; a++) {
+                    uint64_t sl2 = 0;
+                    if (fread(&sl2, 8, 1, f) != 1) break;
+                    FSEEK64(f, (int64_t)sl2, SEEK_CUR);
+                }
+            } else if (etype == 4 || etype == 5 || etype == 6) FSEEK64(f, (int64_t)(alen * 4), SEEK_CUR);
+            else if (etype == 10 || etype == 11 || etype == 12) FSEEK64(f, (int64_t)(alen * 8), SEEK_CUR);
+            else if (etype == 0 || etype == 1 || etype == 7) FSEEK64(f, (int64_t)alen, SEEK_CUR);
+            else if (etype == 2 || etype == 3) FSEEK64(f, (int64_t)(alen * 2), SEEK_CUR);
+        } else {
+            FSEEK64(f, 4, SEEK_CUR);
+        }
+    }
+    fclose(f);
+
+    /* Derive head_dim from available info */
+    if (p.n_heads > 0 && p.dim > 0) p.head_dim = (int32_t)(p.dim / p.n_heads);
+    if (p.rope_dim > 0 && p.head_dim <= 0) p.head_dim = p.rope_dim;
+    /* Mark as valid when we have at least dim + n_layers */
+    p.valid = (p.dim > 0 && p.n_layers > 0);
+    return p;
+}
+
+RmdlArchParams rmdlLoadArchFromGguf(const char* modelFilepath) {
+    RmdlArchParams empty;
+    memset(&empty, 0, sizeof(empty));
+    char ggufPath[1024];
+    if (!resolveCompanionGgufPath(modelFilepath, ggufPath, sizeof(ggufPath))) return empty;
+    fprintf(stderr, "[RMDL Arch] Loading arch params from: %s\n", ggufPath);
+    return ggufParseArchParams(ggufPath);
+}
+

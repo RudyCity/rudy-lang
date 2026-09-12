@@ -85,6 +85,25 @@ if os.path.exists(minicpm_v46_rmdl):
         print(f"  Latency       : {latency_ms:.2f} ms ({tok_per_sec:.1f} tokens/sec)")
         assert len(output_text) > 0, "Model must generate real text"
 
+if os.path.exists(minicpm5_2b_rmdl):
+    print("\n  Loading MiniCPM5-2B RMDL Model into Native C11 Engine...")
+    t0 = time.time()
+    model_2b = torch.load_model(minicpm5_2b_rmdl)
+    load_time = (time.time() - t0) * 1000.0
+    print(f"  Model loaded in {load_time:.2f} ms")
+
+    for p in test_prompts:
+        t_start = time.time()
+        output_text = model_2b.generate(p, max_tokens=16, temperature=0.7)
+        latency_ms = (time.time() - t_start) * 1000.0
+        tok_per_sec = (16.0 / (latency_ms / 1000.0)) if latency_ms > 0 else 0.0
+
+        print(f"\n  Prompt        : \"{p}\"")
+        print(f"  Generated     : {output_text[:80]}...")
+        print(f"  Latency       : {latency_ms:.2f} ms ({tok_per_sec:.1f} tokens/sec)")
+        assert len(output_text) > 0, "Model must generate real text"
+
+
 print("\n" + "=" * 70)
 print("  [✓] ALL MINICPM Q4 BENCHMARK CHECKS PASSED SUCCESSFULLY!")
 print("======================================================================")

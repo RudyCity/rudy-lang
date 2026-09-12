@@ -62,6 +62,9 @@ typedef struct {
     int32_t max_seq_len;
     float rope_theta;
     float norm_eps;
+    float scale_embd;       /* MiniCPM scale_emb (12.0f default) */
+    float scale_res;        /* MiniCPM residual_scale (1.4 / sqrt(n_layers)) */
+    float scale_lmhead;     /* MiniCPM logit_scale (256.0 / dim) */
     bool has_q_gate;
 
     ObjTensor* embd_weight;

@@ -63,23 +63,23 @@ void quantizeRowQ4_0(const float* x, void* vy, int64_t k) {
             float v = fabsf(src[j]);
             if (v > amax) { amax = v; max_val = src[j]; }
         }
-        const float d = amax / -8.0f;
+        const float d = max_val / -8.0f;
         const float id = (d != 0.0f) ? (1.0f / d) : 0.0f;
-        (void)max_val;
         y[i].d = rmdlFloatToFp16(d);
         for (int j = 0; j < 16; j++) {
             int idx0 = j;
             int idx1 = j + 16;
             float x0 = (idx0 < count) ? src[idx0] * id : 0.0f;
             float x1 = (idx1 < count) ? src[idx1] * id : 0.0f;
-            int q0 = (int)roundf(x0 + 8.5f) - 1;
-            int q1 = (int)roundf(x1 + 8.5f) - 1;
+            int q0 = (int)(x0 + 8.5f);
+            int q1 = (int)(x1 + 8.5f);
             if (q0 < 0) q0 = 0; else if (q0 > 15) q0 = 15;
             if (q1 < 0) q1 = 0; else if (q1 > 15) q1 = 15;
             y[i].qs[j] = (uint8_t)(q0 | (q1 << 4));
         }
     }
 }
+
 
 void dequantizeRowQ4_0(const RmdlBlockQ4_0* x, float* y, int64_t k) {
     if (!x || !y || k <= 0) return;
