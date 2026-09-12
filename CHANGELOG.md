@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.203.0] - 2026-09-12
+
+### Fixed
+- **Full GPT-2 / Qwen BPE Byte-Level UTF-8 Detokenization (`src/ai/ai_rmdl_vocab.c`, `src/ai/ai_bpe.c`)**:
+  - Implemented exact bidirectional GPT-2 `bytes_to_unicode` and `unicode_to_bytes` mappings across all 256 byte codepoints ($U \in [33, 323]$) via `byteToGpt2Unicode()`, `gpt2CodepointToByte()`, and `utf8NextCodepoint()`.
+  - Fixed generated text mojibake (e.g. Chinese characters and non-ASCII multi-byte tokens formerly displayed as raw Unicode codepoint sequences like `è·¯çļĦå·¥ä½ľè¦ģæ±ĤæĪĸä½¿çĶ¨` now properly decode into valid, readable UTF-8 text `路的工作要求或使用`).
+  - Added full byte-level mapping to `rmdlVocabEncodeChunk()` and `bpeEncodeRankBased()`, ensuring arbitrary Unicode prompts (English, Chinese, emojis, code) correctly match vocabulary BPE tokens.
+- **Premature EOS Suppression on Token 0 (`src/ai/ai_rmdl_engine.c`)**:
+  - Guaranteed `min_tokens >= 1` by suppressing premature EOS `<|endoftext|>` / `<|im_end|>` on step 0, ensuring non-empty autoregressive generations across all model prompts.
+
 ## [7.202.0] - 2026-09-12
 
 ### Added

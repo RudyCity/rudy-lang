@@ -275,34 +275,87 @@ int32_t rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len) {
     return -1;
 }
 
+static inline int byteToGpt2Unicode(uint8_t b) {
+    if ((b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174 && b <= 255)) {
+        return (int)b;
+    }
+    if (b <= 32) {
+        return 256 + (int)b;
+    }
+    if (b >= 127 && b <= 160) {
+        return 256 + 33 + ((int)b - 127);
+    }
+    if (b == 173) {
+        return 256 + 67;
+    }
+    return (int)b;
+}
+
+static inline int gpt2CodepointToByte(int cp) {
+    if ((cp >= 33 && cp <= 126) || (cp >= 161 && cp <= 172) || (cp >= 174 && cp <= 255)) {
+        return cp;
+    }
+    if (cp >= 256 && cp <= 323) {
+        int n = cp - 256;
+        if (n < 33) return n;
+        if (n < 67) return 127 + (n - 33);
+        return 173;
+    }
+    return -1;
+}
+
+static inline int utf8NextCodepoint(const char* s, size_t len, size_t* pos, size_t* outCharLen) {
+    if (*pos >= len) {
+        *outCharLen = 0;
+        return -1;
+    }
+    size_t start = *pos;
+    unsigned char c0 = (unsigned char)s[(*pos)++];
+    if (c0 < 0x80) {
+        *outCharLen = 1;
+        return (int)c0;
+    } else if ((c0 & 0xE0) == 0xC0) {
+        if (*pos < len) {
+            unsigned char c1 = (unsigned char)s[(*pos)++];
+            *outCharLen = 2;
+            return ((c0 & 0x1F) << 6) | (c1 & 0x3F);
+        }
+    } else if ((c0 & 0xF0) == 0xE0) {
+        if (*pos + 1 < len) {
+            unsigned char c1 = (unsigned char)s[(*pos)++];
+            unsigned char c2 = (unsigned char)s[(*pos)++];
+            *outCharLen = 3;
+            return ((c0 & 0x0F) << 12) | ((c1 & 0x3F) << 6) | (c2 & 0x3F);
+        }
+    } else if ((c0 & 0xF8) == 0xF0) {
+        if (*pos + 2 < len) {
+            unsigned char c1 = (unsigned char)s[(*pos)++];
+            unsigned char c2 = (unsigned char)s[(*pos)++];
+            unsigned char c3 = (unsigned char)s[(*pos)++];
+            *outCharLen = 4;
+            return ((c0 & 0x07) << 18) | ((c1 & 0x3F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F);
+        }
+    }
+    *outCharLen = *pos - start;
+    return (int)c0;
+}
+
 static void rmdlVocabEncodeChunk(const RmdlVocab* vocab, const char* text, size_t inLen, int64_t* outTokens, int* pCount, int maxTokens) {
     if (inLen == 0 || *pCount >= maxTokens) return;
 
-    /* Convert ASCII whitespace to GPT-2/Qwen BPE unicode characters:
-     * ' '  (0x20) -> 0xC4 0xA0 (Ġ)
-     * '\n' (0x0A) -> 0xC4 0x8A (Ċ)
-     * '\t' (0x09) -> 0xC4 0x89 (ĉ)
-     * '\r' (0x0D) -> 0xC4 0x8D (č) */
+    /* Convert all input bytes to GPT-2/Qwen BPE Unicode representation */
     char* bpeBuf = (char*)malloc(inLen * 2 + 1);
     if (!bpeBuf) return;
 
     size_t bpeLen = 0;
     for (size_t i = 0; i < inLen; i++) {
-        unsigned char c = (unsigned char)text[i];
-        if (c == ' ') {
-            bpeBuf[bpeLen++] = '\xC4';
-            bpeBuf[bpeLen++] = '\xA0';
-        } else if (c == '\n') {
-            bpeBuf[bpeLen++] = '\xC4';
-            bpeBuf[bpeLen++] = '\x8A';
-        } else if (c == '\t') {
-            bpeBuf[bpeLen++] = '\xC4';
-            bpeBuf[bpeLen++] = '\x89';
-        } else if (c == '\r') {
-            bpeBuf[bpeLen++] = '\xC4';
-            bpeBuf[bpeLen++] = '\x8D';
+        uint8_t b = (uint8_t)text[i];
+        int cp = byteToGpt2Unicode(b);
+        if (cp < 128) {
+            bpeBuf[bpeLen++] = (char)cp;
         } else {
-            bpeBuf[bpeLen++] = (char)c;
+            bpeBuf[bpeLen++] = (char)(0xC0 | (cp >> 6));
+            bpeBuf[bpeLen++] = (char)(0x80 | (cp & 0x3F));
         }
     }
     bpeBuf[bpeLen] = '\0';
@@ -438,21 +491,33 @@ char* rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCo
                 buf[len] = '\0';
             } else {
                 size_t plen = strlen(piece);
-                if (len + plen + 16 >= cap) {
-                    cap = (cap * 2) + plen + 32;
-                    buf = (char*)realloc(buf, cap);
+                if (len + plen * 2 + 32 >= cap) {
+                    cap = (cap * 2) + plen * 2 + 64;
+                    char* newBuf = (char*)realloc(buf, cap);
+                    if (!newBuf) { free(buf); return NULL; }
+                    buf = newBuf;
                 }
-                /* Convert GPT-2/Qwen BPE characters back to normal ASCII */
-                for (size_t p = 0; p < plen; p++) {
-                    unsigned char c0 = (unsigned char)piece[p];
-                    if (c0 == 0xC4 && p + 1 < plen) {
-                        unsigned char c1 = (unsigned char)piece[p + 1];
-                        if (c1 == 0xA0) { buf[len++] = ' ';  p++; continue; }
-                        if (c1 == 0x8A) { buf[len++] = '\n'; p++; continue; }
-                        if (c1 == 0x89) { buf[len++] = '\t'; p++; continue; }
-                        if (c1 == 0x8D) { buf[len++] = '\r'; p++; continue; }
+                /* Convert GPT-2/Qwen BPE unicode codepoints back to raw bytes (producing valid UTF-8) */
+                size_t p = 0;
+                while (p < plen) {
+                    size_t charLen = 0;
+                    size_t startByte = p;
+                    int cp = utf8NextCodepoint(piece, plen, &p, &charLen);
+                    if (cp < 0) break;
+                    int b = gpt2CodepointToByte(cp);
+                    if (b >= 0) {
+                        buf[len++] = (char)(uint8_t)b;
+                    } else {
+                        for (size_t k = 0; k < charLen; k++) {
+                            buf[len++] = piece[startByte + k];
+                        }
                     }
-                    buf[len++] = (char)c0;
+                    if (len + 16 >= cap) {
+                        cap = cap * 2 + 32;
+                        char* newBuf = (char*)realloc(buf, cap);
+                        if (!newBuf) { free(buf); return NULL; }
+                        buf = newBuf;
+                    }
                 }
                 buf[len] = '\0';
             }

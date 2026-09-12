@@ -919,7 +919,17 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 }
             }
         }
-        if (isEos) break;
+        if (isEos) {
+            if (generatedCount == 0) {
+                for (int r = 0; r < k; r++) {
+                    int64_t cand = topIdx[r];
+                    if (cand != nextId && cand != 248044 && cand != 248046 && cand != 151643) {
+                        nextId = cand; isEos = false; break;
+                    }
+                }
+            }
+            if (isEos) break;
+        }
 
         seq[totalLen] = nextId;
         totalLen++;
