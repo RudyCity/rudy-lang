@@ -335,16 +335,17 @@ Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj) {
         return NUMBER_VAL(rt->PyFloat_AsDouble(obj));
     }
     bool isTensor = false;
-    if (rt->PyObject_GetAttrString) {
-        PyObjectPtr shapeObj = rt->PyObject_GetAttrString(obj, "shape");
-        if (shapeObj) {
-            Py_ssize_t_shim sz = rt->PyObject_Size ? rt->PyObject_Size(shapeObj) : 0;
-            if (sz > 0) isTensor = true;
-            rt->Py_DecRef(shapeObj);
-        } else if (rt->PyErr_Clear) {
-            rt->PyErr_Clear();
+    if (rt->PyCallable_Check && !rt->PyCallable_Check(obj)) {
+        if (rt->PyObject_GetAttrString) {
+            PyObjectPtr shapeObj = rt->PyObject_GetAttrString(obj, "shape");
+            if (shapeObj) {
+                Py_ssize_t_shim sz = rt->PyObject_Size ? rt->PyObject_Size(shapeObj) : 0;
+                if (sz > 0) isTensor = true;
+                rt->Py_DecRef(shapeObj);
+            }
         }
     }
+    if (rt->PyErr_Clear) rt->PyErr_Clear();
     if (!isTensor && rt->PyNumber_Check && rt->PyNumber_Check(obj)) {
         if (rt->PyNumber_Long) {
             PyObjectPtr l = rt->PyNumber_Long(obj);
@@ -452,11 +453,7 @@ PyObjectPtr rudyValueToPyObject(CPythonRuntime* rt, Value val) {
     if (IS_DICT(val)) {
         ObjDict* dict = AS_DICT(val);
         Value handleVal;
-        ObjString* hk = copyString("__handle__", 10);
-        push(OBJ_VAL(hk));
-        bool hasHandle = dictGet(dict, OBJ_VAL(hk), &handleVal);
-        pop();
-        if (hasHandle && IS_INT(handleVal)) {
+        if (dictGetByCString(dict, "__handle__", &handleVal) && IS_INT(handleVal)) {
             PyObjectPtr raw = getPyHandle((int)AS_INT(handleVal));
             if (raw) {
                 if (rt->Py_IncRef) rt->Py_IncRef(raw);
@@ -466,9 +463,9 @@ PyObjectPtr rudyValueToPyObject(CPythonRuntime* rt, Value val) {
         PyObjectPtr pyDict = rt->PyDict_New();
         for (int i = 0; i < dict->capacity; i++) {
             DictEntry* entry = &dict->entries[i];
-            if (entry->isOccupied && !entry->isTombstone) {
-                if (IS_STRING(entry->key)) {
-                    PyObjectPtr pyVal = rudyValueToPyObject(rt, entry->value);
+            if (entry->isOccupied && !entry->isTombstone && IS_STRING(entry->key)) {
+                PyObjectPtr pyVal = rudyValueToPyObject(rt, entry->value);
+                if (pyVal) {
                     rt->PyDict_SetItemString(pyDict, AS_CSTRING(entry->key), pyVal);
                     rt->Py_DecRef(pyVal);
                 }
@@ -826,6 +823,7 @@ Value pythonCallNative(int argCount, Value* args) {
         rt->PyTuple_SetItem(pyArgs, i, a);
     }
 
+    if (rt->PyErr_Clear) rt->PyErr_Clear();
     PyObjectPtr res = rt->PyObject_CallObject(target, pyArgs);
     rt->Py_DecRef(pyArgs);
     rt->Py_DecRef(target);
@@ -884,6 +882,7 @@ Value pythonCallMethodNative(int argCount, Value* args) {
         rt->PyTuple_SetItem(pyArgs, i, a);
     }
 
+    if (rt->PyErr_Clear) rt->PyErr_Clear();
     PyObjectPtr res = rt->PyObject_CallObject(method, pyArgs);
     rt->Py_DecRef(pyArgs);
     rt->Py_DecRef(method);

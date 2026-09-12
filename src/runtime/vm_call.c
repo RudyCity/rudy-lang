@@ -198,25 +198,23 @@ bool callValue(Value callee, int argCount) {
                 Value typeVal;
                 if (dictGetByCString(d, "type", &typeVal) && IS_STRING(typeVal)) {
                     Value result = nnForwardDict(d, argCount, vm.stackTop - argCount);
+                    if (vm.frameCount == 0) return false;
                     vm.stackTop -= argCount + 1;
                     push(result);
                     return true;
                 }
                 Value forwardVal;
-                if (dictGetByCString(d, "forward", &forwardVal)) {
-                    return callValue(forwardVal, argCount);
-                }
+                if (dictGetByCString(d, "forward", &forwardVal)) return callValue(forwardVal, argCount);
                 Value handleVal;
                 if (dictGetByCString(d, "__handle__", &handleVal) && IS_INT(handleVal)) {
                     Value stackBuf[16];
                     Value* callArgs = (argCount + 1 <= 16) ? stackBuf : (Value*)malloc((argCount + 1) * sizeof(Value));
                     if (callArgs) {
                         callArgs[0] = callee;
-                        for (int i = 0; i < argCount; i++) {
-                            callArgs[1 + i] = vm.stackTop[-argCount + i];
-                        }
+                        for (int i = 0; i < argCount; i++) callArgs[1 + i] = vm.stackTop[-argCount + i];
                         Value result = pythonCallNative(argCount + 1, callArgs);
                         if (callArgs != stackBuf) free(callArgs);
+                        if (vm.frameCount == 0) return false;
                         vm.stackTop -= argCount + 1;
                         push(result);
                         return true;

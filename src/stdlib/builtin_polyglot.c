@@ -65,6 +65,7 @@ void registerBuiltinPolyglot(void) {
         REG_NAT(pyMod, "is_instance", pythonIsInstanceNative, 2);
         REG_NAT(pyMod, "isinstance", pythonIsInstanceNative, 2);
         REG_NAT(pyMod, "to_rudy", pythonToRudyNative, 1);
+        REG_NAT(pyMod, "tuple", pythonTupleNative, -1);
         REG_NAT(pyMod, "set_global", pythonSetGlobalNative, 2);
         REG_NAT(pyMod, "get_global", pythonGetGlobalNative, 1);
     }

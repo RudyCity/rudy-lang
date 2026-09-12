@@ -106,6 +106,7 @@ bool pyHandleCallKw(Value callee, ObjDict* kwDict, int posArgCount) {
     if (!pyArgsTuple) pyArgsTuple = rt->PyTuple_New ? rt->PyTuple_New(0) : NULL;
     if (!pyKwDict) pyKwDict = rt->PyDict_New ? rt->PyDict_New() : NULL;
 
+    if (rt->PyErr_Clear) rt->PyErr_Clear();
     PyObjectPtr res = rt->PyObject_Call(target, pyArgsTuple, pyKwDict);
     if (pyArgsTuple && rt->Py_DecRef) rt->Py_DecRef(pyArgsTuple);
     if (pyKwDict && rt->Py_DecRef) rt->Py_DecRef(pyKwDict);

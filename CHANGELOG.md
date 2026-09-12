@@ -1,5 +1,31 @@
 # Changelog
 
+## [7.201.0] - 2026-09-12
+
+### Added
+- **Complete Python Ecosystem Parity across Top 10 Data Science & AI Tiers (`src/polyglot/python_bridge.c`, `src/polyglot/python_bridge_ops.c`, `src/polyglot/python_bridge_call.c`, `src/stdlib/builtin_polyglot.c`, `include/rudy/polyglot/python_bridge.h`)**:
+  - Full end-to-end operational compatibility verified across:
+    1. `numpy` (array operations, vector math, sum, tolist)
+    2. `pandas` (`DataFrame` instantiation, dict-to-frame conversion, tabular formatting)
+    3. `torch` (CUDA hardware acceleration, tensor ops, forward passes)
+    4. `scipy` (special functions, gamma, linear algebra)
+    5. `sklearn` (linear models, estimators, ML pipelines)
+    6. `cv2` (`opencv-python` computer vision library)
+    7. `PIL` / `Pillow` (image creation, RGB tuples, format manipulation)
+    8. `requests` (HTTP requests, sessions)
+    9. `transformers` (Hugging Face models and tokenizers)
+    10. `diffusers` (diffusion schedulers, video and image generative pipelines)
+  - Added native `py.tuple(...)` helper (`pythonTupleNative`) allowing Rudy scripts to construct real Python tuples directly (from list or variable arguments) for libraries like Pillow, OpenCV, and PyTorch that strictly enforce tuple types.
+
+### Fixed
+- **CPython Exception Indicator Leak on Property Descriptors (`src/polyglot/python_bridge.c`)**:
+  - Fixed an issue where accessing class descriptors (e.g. `pandas.DataFrame.shape`) raised an internal `TypeError` during shape length checks without clearing `PyErr_Occurred()`, causing subsequent CPython calls to report `<class 'pandas.core.frame.DataFrame'> returned a result with an exception set`.
+  - Added strict `!PyCallable_Check(obj)` guard before tensor shape inspection and ensured `PyErr_Clear()` is unconditionally invoked before and after CPython calls.
+- **Stack Underflow & SIGSEGV on Unhandled Exceptions (`src/runtime/vm_call.c`)**:
+  - Added `if (vm.frameCount == 0) return false;` guards to `case OBJ_DICT` in `callValue()`, preventing invalid stack pointer adjustments (`vm.stackTop -= argCount + 1`) and crashes when an unhandled exception resets the VM stack.
+- **Python Object String Representation & Formatting (`src/core/object_print.c`)**:
+  - Updated `printObject()` and `objectToStringAlloc()` to detect `dict->isPyHandle` and print the object's native Python `__repr__` directly (e.g. pretty-printed pandas DataFrame tables, PyTorch tensor descriptions) instead of raw internal handle dictionaries.
+
 ## [7.200.0] - 2026-09-12
 
 ### Added

@@ -464,6 +464,7 @@ Value pythonCallKwNative(int argCount, Value* args) {
     if (!pyArgsTuple) pyArgsTuple = rt->PyTuple_New ? rt->PyTuple_New(0) : NULL;
     if (!pyKwDict) pyKwDict = rt->PyDict_New ? rt->PyDict_New() : NULL;
 
+    if (rt->PyErr_Clear) rt->PyErr_Clear();
     PyObjectPtr res = rt->PyObject_Call(target, pyArgsTuple, pyKwDict);
     if (pyArgsTuple) rt->Py_DecRef(pyArgsTuple);
     if (pyKwDict) rt->Py_DecRef(pyKwDict);
@@ -881,3 +882,43 @@ Value pythonToRudyNative(int argCount, Value* args) {
     }
     return args[0];
 }
+
+Value pythonTupleNative(int argCount, Value* args) {
+    CPythonRuntime* rt = getCPythonRuntime();
+    if (!rt || !rt->isInitialized || !rt->PyTuple_New) {
+        runtimeError("CPython runtime not initialized.");
+        return NONE_VAL;
+    }
+    PyObjectPtr tupleObj = NULL;
+    if (argCount == 1 && IS_LIST(args[0])) {
+        ObjList* list = AS_LIST(args[0]);
+        tupleObj = rt->PyTuple_New((Py_ssize_t_shim)list->items.count);
+        for (int i = 0; i < list->items.count; i++) {
+            PyObjectPtr item = rudyValueToPyObject(rt, list->items.values[i]);
+            rt->PyTuple_SetItem(tupleObj, (Py_ssize_t_shim)i, item);
+        }
+    } else {
+        tupleObj = rt->PyTuple_New((Py_ssize_t_shim)argCount);
+        for (int i = 0; i < argCount; i++) {
+            PyObjectPtr item = rudyValueToPyObject(rt, args[i]);
+            rt->PyTuple_SetItem(tupleObj, (Py_ssize_t_shim)i, item);
+        }
+    }
+    int h = registerPyHandle(rt, tupleObj);
+    ObjDict* dict = newDict();
+    dict->isPyHandle = true;
+    push(OBJ_VAL(dict));
+    dictSet(dict, OBJ_VAL(copyString("__type__", 8)), OBJ_VAL(copyString("PyTuple", 7)));
+    dictSet(dict, OBJ_VAL(copyString("__handle__", 10)), INT_VAL(h));
+    if (rt->PyObject_Str) {
+        PyObjectPtr strObj = rt->PyObject_Str(tupleObj);
+        if (strObj) {
+            const char* s = rt->PyUnicode_AsUTF8(strObj);
+            if (s) dictSet(dict, OBJ_VAL(copyString("__repr__", 8)), OBJ_VAL(copyString(s, (int)strlen(s))));
+            rt->Py_DecRef(strObj);
+        }
+    }
+    pop();
+    return OBJ_VAL(dict);
+}
+

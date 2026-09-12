@@ -37,6 +37,13 @@ void printObject(Value value) {
         }
         case OBJ_DICT: {
             ObjDict* dict = AS_DICT(value);
+            if (dict->isPyHandle) {
+                Value reprVal;
+                if (dictGetByCString(dict, "__repr__", &reprVal) && IS_STRING(reprVal)) {
+                    printf("%s", AS_CSTRING(reprVal));
+                    break;
+                }
+            }
             Value typeVal;
             if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
                 char* s = objectToStringAlloc(value);
@@ -354,6 +361,12 @@ char* objectToStringAlloc(Value value) {
         }
         case OBJ_DICT: {
             ObjDict* dict = AS_DICT(value);
+            if (dict->isPyHandle) {
+                Value reprVal;
+                if (dictGetByCString(dict, "__repr__", &reprVal) && IS_STRING(reprVal)) {
+                    return _strdup(AS_CSTRING(reprVal));
+                }
+            }
             Value typeVal;
             if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
                 Value rbVal;

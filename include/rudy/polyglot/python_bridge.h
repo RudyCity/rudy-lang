@@ -31,6 +31,7 @@ Value pythonReprNative(int argCount, Value* args);
 Value pythonLenNative(int argCount, Value* args);
 Value pythonIsInstanceNative(int argCount, Value* args);
 Value pythonToRudyNative(int argCount, Value* args);
+Value pythonTupleNative(int argCount, Value* args);
 Value pythonGetItemNative(Value receiver, Value indexVal);
 bool pythonSetItemNative(Value receiver, Value indexVal, Value value);
 int64_t pythonSizeNative(Value receiver);
