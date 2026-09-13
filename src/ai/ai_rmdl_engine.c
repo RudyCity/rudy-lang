@@ -133,7 +133,6 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     vocabSize = getDictInt(modelDict, "vocab_size", vocabSize);
     intermediateDim = getDictInt(modelDict, "intermediate_dim", intermediateDim);
 
-
     /* 1c. Commit hyperparameters to context */
     ctx->dim = dim;
     ctx->vocab_size = vocabSize;
@@ -215,8 +214,10 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 
     /* Dynamically inspect layer 0 tensors to confirm/refine architecture dims */
     RmdlLayerWeights* lw0 = &ctx->layers[0];
-    int64_t qOutDim = (lw0->q_proj && lw0->q_proj->ndim >= 2) ? lw0->q_proj->shape[0] : 0;
-    int64_t kOutDim = (lw0->k_proj && lw0->k_proj->ndim >= 2) ? lw0->k_proj->shape[0] : 0;
+    int64_t qOutDim = (lw0->q_proj && lw0->q_proj->ndim >= 2) ?
+        ((lw0->q_proj->shape[0] == dim) ? lw0->q_proj->shape[1] : lw0->q_proj->shape[0]) : 0;
+    int64_t kOutDim = (lw0->k_proj && lw0->k_proj->ndim >= 2) ?
+        ((lw0->k_proj->shape[0] == dim) ? lw0->k_proj->shape[1] : lw0->k_proj->shape[0]) : 0;
     /* Refine intermediate_dim from actual gate_proj shape (more reliable than metadata) */
     if (lw0->gate_proj && lw0->gate_proj->ndim >= 2) {
         intermediateDim = (lw0->gate_proj->shape[0] != dim) ? lw0->gate_proj->shape[0] : lw0->gate_proj->shape[1];
@@ -434,7 +435,6 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         rmdlRMSNorm(ctx->h_buf, lw->attn_norm_f, ctx->norm_buf, dim, ctx->norm_eps);
 
         bool isAttn = (lw->q_proj != NULL);
-
 
         if (isAttn) {
             /* ----------------------------------------------------------------
