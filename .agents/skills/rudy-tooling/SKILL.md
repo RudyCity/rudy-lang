@@ -35,7 +35,7 @@ Usage: rudy [options] [script [args]]
   model-to-asm <in> [-o <out>]  Compile binary model (.rmdl) to standalone assembly (.rasm)
   run-asm <file.rasm> [options] Execute inference directly from assembly container
   train-asm <file.rasm> [opts]  Train model directly in assembly via in-place SGD optimizer
-  run-model <file.rmdl> [opts]  Generate text or execute inference (--gpu, --mmap, --nvme-cache)
+  run-model <file.rmdl> [opts]  Generate text or execute inference (--gpu, --mmap, --nvme-cache, --fast, --no-think)
   model <info|bench|compress>   Inspect, benchmark, or compress neural models (v7.142.0)
   compress-model <in> -o <out>  Compress model weights (int4, int8, bit1, ternary)
   mlx-to-rmdl <in> -o <out>     Convert Apple MLX SafeTensors to .rmdl format (v7.185.0)

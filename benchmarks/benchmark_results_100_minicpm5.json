@@ -1,23 +1,160 @@
 {
-  "total_duration_sec": 14.800438400009,
-  "avg_latency_ms": 2959.8620000063,
-  "think_ratio": 1.5789473684211,
+  "total_duration_sec": 291.45750030002,
+  "avg_latency_ms": 2914.3394119974,
+  "think_ratio": 0.16247940691928,
   "category_stats": {
-    "Math & Arithmetic": {
-      "passed": 5,
-      "total": 5,
+    "Coding & Algorithms": {
+      "passed": 9,
+      "total": 15,
       "latencies": [
-        3356.6188000259,
-        3011.7456999724,
-        3074.5227999869,
-        3007.6304000104,
-        2348.7923000357
+        2697.9234999744,
+        2678.6468999926,
+        2705.7876000181,
+        2692.238699994,
+        2648.357899976,
+        2754.3019999866,
+        2678.7554000039,
+        2752.9446999542,
+        2755.9635000071,
+        2704.5608999906,
+        2708.5807999829,
+        2684.6574000083,
+        2742.7336000255,
+        2659.5420999802,
+        2660.2146000369
+      ]
+    },
+    "Computer Science": {
+      "passed": 14,
+      "total": 15,
+      "latencies": [
+        2760.4916999699,
+        2723.5928999726,
+        2667.3537000315,
+        2655.3255000035,
+        2697.3225999973,
+        2687.3914999887,
+        2704.5229999931,
+        2777.4637999828,
+        2732.1936999797,
+        2705.2877999959,
+        2663.8294999721,
+        2686.2500999705,
+        2669.5550000295,
+        2663.9062999748,
+        2726.0949999909
+      ]
+    },
+    "Structured Data": {
+      "passed": 10,
+      "total": 10,
+      "latencies": [
+        2937.8199999919,
+        2843.4708000277,
+        2666.2785999943,
+        2769.7500999784,
+        2759.8218999919,
+        2739.3695999635,
+        2704.8950000317,
+        2710.9650999773,
+        2807.6866000192,
+        2889.9469000171
+      ]
+    },
+    "Language & Semantics": {
+      "passed": 10,
+      "total": 10,
+      "latencies": [
+        2915.8339000423,
+        2901.2354000006,
+        3045.1438999735,
+        2917.1523000114,
+        2846.6190999607,
+        2919.4333000341,
+        2995.3438999946,
+        2901.6755000339,
+        2831.697000016,
+        2920.5023999675
+      ]
+    },
+    "Factual & Geography": {
+      "passed": 15,
+      "total": 15,
+      "latencies": [
+        1592.0957000344,
+        2691.5429999935,
+        2659.9449000205,
+        2684.3526000157,
+        2672.7946999599,
+        2687.3000999913,
+        2701.5515999519,
+        2702.7177999844,
+        2734.1031000251,
+        2672.9965999839,
+        2680.8049000101,
+        2802.7883999748,
+        2826.8182000029,
+        2919.1724000266,
+        2823.9905000082
+      ]
+    },
+    "Math & Arithmetic": {
+      "passed": 15,
+      "total": 15,
+      "latencies": [
+        3328.0635999981,
+        3067.2966000275,
+        3089.2105000094,
+        3011.5929999738,
+        2443.794300023,
+        2912.2039999929,
+        2937.6322999597,
+        3020.4709999962,
+        3208.7017999729,
+        15158.608299971,
+        3310.2398000192,
+        2951.1736000422,
+        3022.479599982,
+        3034.7825000063,
+        2870.8285999601
+      ]
+    },
+    "Science & Physics": {
+      "passed": 10,
+      "total": 10,
+      "latencies": [
+        2665.9908000147,
+        2007.9395999783,
+        2795.3939000145,
+        2796.0793999955,
+        2773.5865000286,
+        3025.3779999912,
+        2785.6284999871,
+        2700.5090999883,
+        2698.9891999983,
+        2698.38419999
+      ]
+    },
+    "Logic & Reasoning": {
+      "passed": 9,
+      "total": 10,
+      "latencies": [
+        2909.7617000225,
+        3037.108700024,
+        2967.621400021,
+        2977.3528999649,
+        2930.0800999627,
+        2964.4239000045,
+        2976.8795000273,
+        2926.5905999928,
+        2817.5431999844,
+        2688.2130000158
       ]
     }
   },
-  "avg_tps": 13.998112134002,
-  "total_resp_tokens": 76,
-  "total_think_tokens": 120,
+  "avg_tps": 20.908450177876,
+  "total_resp_tokens": 4856,
+  "total_think_tokens": 789,
   "results": [
     {
       "id": "MATH-01",
@@ -28,10 +165,10 @@
       "question": "What is 15 multiplied by 14?",
       "think_text": "",
       "think_tokens": 0,
-      "tps": 12.512591539938,
+      "tps": 12.619951133152,
       "category": "Math & Arithmetic",
       "passed": true,
-      "latency_ms": 3356.6188000259,
+      "latency_ms": 3328.0635999981,
       "resp_text": "We need to answer: \"What is 15 multiplied by 14?\" That's a simple multiplication: 15 * 14 = ? Let's compute: 15*10=150, 15*4=60, sum=210. So answer is 210.
 
 We need to respond concisely with brief reasoning and state final answer clearly.
@@ -50,10 +187,10 @@ Thus:",
 
 We need to respond concisely with brief reasoning and state the final answer clearly.",
       "think_tokens": 49,
-      "tps": 17.597767301697,
+      "tps": 17.279059351328,
       "category": "Math & Arithmetic",
       "passed": true,
-      "latency_ms": 3011.7456999724,
+      "latency_ms": 3067.2966000275,
       "resp_text": "250 ÷",
       "resp_tokens": 2
     },
@@ -66,10 +203,10 @@ We need to respond concisely with brief reasoning and state the final answer cle
       "question": "What is the square root of 144?",
       "think_text": "We are asked: \"What is the square root of 144?\" This is a simple math question. The square root of 144 is 12, because 12*12=144. Also -12 is a square root but typically the principal square root is positive. The question likely expects 12. So answer: 12.",
       "think_tokens": 47,
-      "tps": 17.238447540615,
+      "tps": 17.156487070026,
       "category": "Math & Arithmetic",
       "passed": true,
-      "latency_ms": 3074.5227999869,
+      "latency_ms": 3089.2105000094,
       "resp_text": "The square root of",
       "resp_tokens": 4
     },
@@ -82,10 +219,10 @@ We need to respond concisely with brief reasoning and state the final answer cle
       "question": "What is 2 to the power of 8?",
       "think_text": "",
       "think_tokens": 0,
-      "tps": 7.3147285650272,
+      "tps": 7.3051039765969,
       "category": "Math & Arithmetic",
       "passed": true,
-      "latency_ms": 3007.6304000104,
+      "latency_ms": 3011.5929999738,
       "resp_text": "We need to compute 2^8. That's 256? Wait, 2^8 = 256? Let's check: 2^1=2, 2^2=4, 2^3=8, 2^4=16, 2^5=32, 2^6=64, 2^7=",
       "resp_tokens": 20
     },
@@ -98,18 +235,1833 @@ We need to respond concisely with brief reasoning and state the final answer cle
       "question": "What is 17 plus 38?",
       "think_text": "We need to answer the question: \"What is 17 plus 38?\" That's a simple addition. 17 + 38 = 55. So final answer: 55.",
       "think_tokens": 24,
-      "tps": 15.327025722731,
+      "tps": 14.731190755155,
       "category": "Math & Arithmetic",
       "passed": true,
-      "latency_ms": 2348.7923000357,
+      "latency_ms": 2443.794300023,
       "resp_text": "The sum of 17 and 38 is 55.
 
 **Final Answer:** 55",
       "resp_tokens": 10
+    },
+    {
+      "id": "MATH-06",
+      "targets": [
+        "63"
+      ],
+      "prediction": "We need to solve the problem: \"What is 100 minus 37?\" That's a simple arithmetic subtraction. 100 - 37 = 63. So answer is 63.  We need to respond concisely with brief reasoning and state final answer clearly.  Thus: Reasoning: Subtract 37 from 100. 100 - 30 = 70,",
+      "question": "What is 100 minus 37?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 16.825744350368,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 2912.2039999929,
+      "resp_text": "We need to solve the problem: \"What is 100 minus 37?\" That's a simple arithmetic subtraction. 100 - 37 = 63. So answer is 63.
+
+We need to respond concisely with brief reasoning and state final answer clearly.
+
+Thus: Reasoning: Subtract 37 from 100. 100 - 30 = 70,",
+      "resp_tokens": 47
+    },
+    {
+      "id": "MATH-07",
+      "targets": [
+        "81"
+      ],
+      "prediction": "We need to answer the question \"What is 9 squared?\" This is a simple arithmetic problem: 9 squared means 9^2 = 81. The user asks for a concise answer with brief reasoning and then the final answer clearly.  We need to respond in the format: \"Reasoning: ...\" then \"Final Answer: ...\". The assistant should be concise",
+      "question": "What is 9 squared?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.403381424143,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 2937.6322999597,
+      "resp_text": "We need to answer the question \"What is 9 squared?\" This is a simple arithmetic problem: 9 squared means 9^2 = 81. The user asks for a concise answer with brief reasoning and then the final answer clearly.
+
+We need to respond in the format: \"Reasoning: ...\" then \"Final Answer: ...\". The assistant should be concise",
+      "resp_tokens": 55
+    },
+    {
+      "id": "MATH-08",
+      "targets": [
+        "30"
+      ],
+      "prediction": "We need to compute 15% of 200. That's 0.15 * 200 = 30. So answer: 30.  But the user asks \"What is 15% of 200?\" Straightforward calculation. Provide final answer clearly.  We need to follow instruction: \"Solve concisely with brief reasoning and state the final answer clearly.\"",
+      "question": "What is 15% of 200?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 15.560487089616,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3020.4709999962,
+      "resp_text": "We need to compute 15% of 200. That's 0.15 * 200 = 30. So answer: 30.
+
+But the user asks \"What is 15% of 200?\" Straightforward calculation. Provide final answer clearly.
+
+We need to follow instruction: \"Solve concisely with brief reasoning and state the final answer clearly.\"",
+      "resp_tokens": 45
+    },
+    {
+      "id": "MATH-09",
+      "targets": [
+        "2"
+      ],
+      "prediction": "We need to compute 100 modulo 7. That is, find the remainder when 100 is divided by 7. Compute 7*14 = 98, remainder = 2. So answer: 2.  But the user asks \"What is 100 modulo 7?\" The assistant should respond with the final answer clearly, maybe a brief reasoning. The",
+      "question": "What is 100 modulo 7?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 16.205931009369,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3208.7017999729,
+      "resp_text": "We need to compute 100 modulo 7. That is, find the remainder when 100 is divided by 7. Compute 7*14 = 98, remainder = 2. So answer: 2.
+
+But the user asks \"What is 100 modulo 7?\" The assistant should respond with the final answer clearly, maybe a brief reasoning. The",
+      "resp_tokens": 50
+    },
+    {
+      "id": "MATH-10",
+      "targets": [
+        "120"
+      ],
+      "prediction": "We need to compute factorial of 5: 5! = 5 * 4 * 3 * 2 * 1 = 120. So answer is 120.  We need to respond concisely with brief reasoning and state final answer clearly.  Thus: \"5! = 5 × 4 × 3 × 2 × 1 =",
+      "question": "What is the factorial of 5 (5!)?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 3.2984558351637,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 15158.608299971,
+      "resp_text": "We need to compute factorial of 5: 5! = 5 * 4 * 3 * 2 * 1 = 120. So answer is 120.
+
+We need to respond concisely with brief reasoning and state final answer clearly.
+
+Thus: \"5! = 5 × 4 × 3 × 2 × 1 =",
+      "resp_tokens": 48
+    },
+    {
+      "id": "MATH-11",
+      "targets": [
+        "50",
+        "$50"
+      ],
+      "prediction": "We need to solve a simple proportion problem. If 3 books cost $30, then the price per book is $30 / 3 = $10 per book. So 5 books would cost 5 * $10 = $50. Answer: $50.  But the user might want a step-by-step reasoning? The instruction says \"Solve concisely with brief",
+      "question": "If 3 books cost 30 dollars, what is the price of 5 books?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 16.313017564373,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3310.2398000192,
+      "resp_text": "We need to solve a simple proportion problem. If 3 books cost $30, then the price per book is $30 / 3 = $10 per book. So 5 books would cost 5 * $10 = $50. Answer: $50.
+
+But the user might want a step-by-step reasoning? The instruction says \"Solve concisely with brief",
+      "resp_tokens": 52
+    },
+    {
+      "id": "MATH-12",
+      "targets": [
+        "12"
+      ],
+      "prediction": "We need to solve x + 8 = 20. Subtract 8 from both sides: x = 12. So answer is 12.  But the user asks \"Solve for x: x + 8 = 20. What is x?\" So we need to provide final answer clearly.  We should follow the instruction: \"Solve concisely with brief reasoning",
+      "question": "Solve for x: x + 8 = 20. What is x?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.297805320306,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 2951.1736000422,
+      "resp_text": "We need to solve x + 8 = 20. Subtract 8 from both sides: x = 12. So answer is 12.
+
+But the user asks \"Solve for x: x + 8 = 20. What is x?\" So we need to provide final answer clearly.
+
+We should follow the instruction: \"Solve concisely with brief reasoning",
+      "resp_tokens": 52
+    },
+    {
+      "id": "MATH-13",
+      "targets": [
+        "90"
+      ],
+      "prediction": "We are asked: \"How many degrees are in a right angle?\" This is a basic geometry question. A right angle is defined as 90 degrees. So the answer is 90.  We need to provide a concise reasoning and then state the final answer clearly.  So I'll say: A right angle is exactly 90 degrees. Therefore, the answer is",
+      "question": "How many degrees are in a right angle?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.18954225542,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3022.479599982,
+      "resp_text": "We are asked: \"How many degrees are in a right angle?\" This is a basic geometry question. A right angle is defined as 90 degrees. So the answer is 90.
+
+We need to provide a concise reasoning and then state the final answer clearly.
+
+So I'll say: A right angle is exactly 90 degrees. Therefore, the answer is ",
+      "resp_tokens": 56
+    },
+    {
+      "id": "MATH-14",
+      "targets": [
+        "24"
+      ],
+      "prediction": "We need to answer: \"What is the perimeter of a square with side length 6?\" This is a simple geometry question. The perimeter of a square is 4 times the side length. So for side length 6, perimeter = 4 * 6 = 24.  We need to provide a concise answer with brief reasoning and state the final answer clearly.",
+      "question": "What is the perimeter of a square with side length 6?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.100287252834,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3034.7825000063,
+      "resp_text": "We need to answer: \"What is the perimeter of a square with side length 6?\" This is a simple geometry question. The perimeter of a square is 4 times the side length. So for side length 6, perimeter = 4 * 6 = 24.
+
+We need to provide a concise answer with brief reasoning and state the final answer clearly.
+",
+      "resp_tokens": 59
+    },
+    {
+      "id": "MATH-15",
+      "targets": [
+        "30"
+      ],
+      "prediction": "The sum of -20 and 50 is 30.  Final answer:",
+      "question": "What is -20 + 50?",
+      "think_text": "We are asked: \"What is -20 + 50?\" This is a simple arithmetic problem. We need to compute -20 + 50. That equals 30. So the answer is 30.
+
+We should provide reasoning briefly and then state the final answer clearly.",
+      "think_tokens": 40,
+      "tps": 17.764905923227,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 2870.8285999601,
+      "resp_text": "The sum of -20 and 50 is 30.
+
+Final answer:",
+      "resp_tokens": 9
+    },
+    {
+      "id": "LOGIC-01",
+      "targets": [
+        "yes",
+        "Yes"
+      ],
+      "prediction": "We are given a logical reasoning question: \"If all roses are flowers and all flowers are plants, are all roses plants? Yes or No.\"  We need to answer Yes or No. This is a simple syllogism: All A are B, all B are C. Therefore, all A are C. Here, A = roses, B = flowers, C = plants",
+      "question": "If all roses are flowers and all flowers are plants, are all roses plants? Yes or No.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.620245293467,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2909.7617000225,
+      "resp_text": "We are given a logical reasoning question: \"If all roses are flowers and all flowers are plants, are all roses plants? Yes or No.\"
+
+We need to answer Yes or No. This is a simple syllogism: All A are B, all B are C. Therefore, all A are C. Here, A = roses, B = flowers, C = plants",
+      "resp_tokens": 58
+    },
+    {
+      "id": "LOGIC-02",
+      "targets": [
+        "Thursday",
+        "thursday"
+      ],
+      "prediction": "We need to answer: \"If today is Monday, what day of the week will it be in 3 days?\" This is a simple day-of-week calculation. If today is Monday, then in 1 day it's Tuesday, in 2 days it's Wednesday, in 3 days it's Thursday. So answer: Thursday.  We need to provide reasoning briefly",
+      "question": "If today is Monday, what day of the week will it be in 3 days?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.109328783512,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 3037.108700024,
+      "resp_text": "We need to answer: \"If today is Monday, what day of the week will it be in 3 days?\" This is a simple day-of-week calculation. If today is Monday, then in 1 day it's Tuesday, in 2 days it's Wednesday, in 3 days it's Thursday. So answer: Thursday.
+
+We need to provide reasoning briefly",
+      "resp_tokens": 53
+    },
+    {
+      "id": "LOGIC-03",
+      "targets": [
+        "32"
+      ],
+      "prediction": "We are given a sequence: 2, 4, 8, 16, ... The pattern is clear: each term is double the previous term. So 2 * 2 = 4, 4 * 2 = 8, 8 * 2 = 16. The next number would be 16 * 2 = 32. So",
+      "question": "Complete the sequence: 2, 4, 8, 16, ... What is the next number?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 16.84851039275,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2967.621400021,
+      "resp_text": "We are given a sequence: 2, 4, 8, 16, ... The pattern is clear: each term is double the previous term. So 2 * 2 = 4, 4 * 2 = 8, 8 * 2 = 16. The next number would be 16 * 2 = 32. So",
+      "resp_tokens": 48
+    },
+    {
+      "id": "LOGIC-04",
+      "targets": [
+        "25"
+      ],
+      "prediction": "We are given a sequence: 5, 10, 15, 20, ... The pattern is clearly adding 5 each time. So the next number would be 25. The question asks: \"What is the next number?\" So answer: 25.  But we need to follow the instruction: \"Solve concisely with brief reasoning and state the final",
+      "question": "Complete the sequence: 5, 10, 15, 20, ... What is the next number?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 17.801047366815,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2977.3528999649,
+      "resp_text": "We are given a sequence: 5, 10, 15, 20, ... The pattern is clearly adding 5 each time. So the next number would be 25. The question asks: \"What is the next number?\" So answer: 25.
+
+But we need to follow the instruction: \"Solve concisely with brief reasoning and state the final",
+      "resp_tokens": 51
+    },
+    {
+      "id": "LOGIC-05",
+      "targets": [
+        "A",
+        "a"
+      ],
+      "prediction": "We are given a simple logic puzzle: \"If A is taller than B, and B is taller than C, who is the tallest?\" This is a classic transitive property question. If A > B and B > C, then by transitivity, A > C. So A is taller than both B and C. But we need to consider if there are other persons?",
+      "question": "If A is taller than B, and B is taller than C, who is the tallest?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.18369388633,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2930.0800999627,
+      "resp_text": "We are given a simple logic puzzle: \"If A is taller than B, and B is taller than C, who is the tallest?\" This is a classic transitive property question. If A > B and B > C, then by transitivity, A > C. So A is taller than both B and C. But we need to consider if there are other persons?",
+      "resp_tokens": 63
+    },
+    {
+      "id": "LOGIC-06",
+      "targets": [
+        "False",
+        "false"
+      ],
+      "prediction": "We need to answer: \"What is the opposite of True in boolean logic?\" This is a simple question about boolean logic. The opposite (logical negation) of True is False. So answer: False.  But the user might be expecting a concise answer. I'll provide reasoning briefly and then state final answer clearly.  Reasoning: In boolean logic, True is a",
+      "question": "What is the opposite of True in boolean logic?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.565352984744,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2964.4239000045,
+      "resp_text": "We need to answer: \"What is the opposite of True in boolean logic?\" This is a simple question about boolean logic. The opposite (logical negation) of True is False. So answer: False.
+
+But the user might be expecting a concise answer. I'll provide reasoning briefly and then state final answer clearly.
+
+Reasoning: In boolean logic, True is a",
+      "resp_tokens": 56
+    },
+    {
+      "id": "LOGIC-07",
+      "targets": [
+        "no",
+        "No"
+      ],
+      "prediction": "We are given a logical puzzle: \"If it rains, the ground is wet. The ground is dry. Did it rain? Yes or No.\"  We need to reason step by step and then provide a final answer.  Let's parse the statements: 1. If it rains, the ground is wet. (Rain -> Wet) 2. The ground is dry.",
+      "question": "If it rains, the ground is wet. The ground is dry. Did it rain? Yes or No.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.139800418359,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2976.8795000273,
+      "resp_text": "We are given a logical puzzle: \"If it rains, the ground is wet. The ground is dry. Did it rain? Yes or No.\"
+
+We need to reason step by step and then provide a final answer.
+
+Let's parse the statements:
+1. If it rains, the ground is wet. (Rain -> Wet)
+2. The ground is dry.",
+      "resp_tokens": 52
+    },
+    {
+      "id": "LOGIC-08",
+      "targets": [
+        "5",
+        "five"
+      ],
+      "prediction": "We have a puzzle: \"A father has 4 daughters, and each daughter has 1 brother. How many children does the father have?\" The typical answer is that the father has 5 children: 4 daughters + 1 brother (the brother is shared among all daughters). However, we need to consider if there are any other children? The puzzle says \"A",
+      "question": "A father has 4 daughters, and each daughter has 1 brother. How many children does the father have?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.843366339026,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2926.5905999928,
+      "resp_text": "We have a puzzle: \"A father has 4 daughters, and each daughter has 1 brother. How many children does the father have?\" The typical answer is that the father has 5 children: 4 daughters + 1 brother (the brother is shared among all daughters). However, we need to consider if there are any other children? The puzzle says \"A",
+      "resp_tokens": 59
+    },
+    {
+      "id": "LOGIC-09",
+      "targets": [
+        "11"
+      ],
+      "prediction": "We need to answer: \"What is the next prime number after 7?\" This is a simple math question. The prime numbers are 2,3,5,7,11,... So the next prime after 7 is 11. We need to provide reasoning briefly and then final answer clearly.  We must follow instructions: \"Solve concisely with brief reasoning and",
+      "question": "What is the next prime number after 7?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.810714242214,
+      "category": "Logic & Reasoning",
+      "passed": true,
+      "latency_ms": 2817.5431999844,
+      "resp_text": "We need to answer: \"What is the next prime number after 7?\" This is a simple math question. The prime numbers are 2,3,5,7,11,... So the next prime after 7 is 11. We need to provide reasoning briefly and then final answer clearly.
+
+We must follow instructions: \"Solve concisely with brief reasoning and",
+      "resp_tokens": 51
+    },
+    {
+      "id": "LOGIC-10",
+      "targets": [
+        "13"
+      ],
+      "prediction": "We are asked to complete the sequence: 1, 1, 2, 3, 5, 8, ... What is the next Fibonacci number?  The sequence given is the Fibonacci sequence: each number after the first two is the sum of the previous two. The given terms: 1, 1, 2, 3, 5",
+      "question": "Complete the sequence: 1, 1, 2, 3, 5, 8, ... What is the next Fibonacci number?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.227722282316,
+      "category": "Logic & Reasoning",
+      "passed": false,
+      "latency_ms": 2688.2130000158,
+      "resp_text": "We are asked to complete the sequence: 1, 1, 2, 3, 5, 8, ... What is the next Fibonacci number?
+
+The sequence given is the Fibonacci sequence: each number after the first two is the sum of the previous two. The given terms: 1, 1, 2, 3, 5",
+      "resp_tokens": 47
+    },
+    {
+      "id": "CS-01",
+      "targets": [
+        "Central Processing Unit",
+        "central processing unit"
+      ],
+      "prediction": "We need to answer: \"What does CPU stand for?\" This is a straightforward question. The user asks what CPU stands for. I should provide the full form: Central Processing Unit. Then maybe briefly explain? The instruction says \"Solve concisely with brief reasoning and state the final answer clearly.\" So I'll just give the answer: CPU stands for Central Processing Unit. That",
+      "question": "What does CPU stand for?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.822021164087,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2760.4916999699,
+      "resp_text": "We need to answer: \"What does CPU stand for?\" This is a straightforward question. The user asks what CPU stands for. I should provide the full form: Central Processing Unit. Then maybe briefly explain? The instruction says \"Solve concisely with brief reasoning and state the final answer clearly.\" So I'll just give the answer: CPU stands for Central Processing Unit. That",
+      "resp_tokens": 61
+    },
+    {
+      "id": "CS-02",
+      "targets": [
+        "Random Access Memory",
+        "random access memory"
+      ],
+      "prediction": "We need to answer: \"What does RAM stand for?\" The user is asking a simple factual question. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.  RAM stands for Random Access Memory. It's a type of computer memory used to store data that the CPU can access quickly. I'll just state that. </think>",
+      "question": "What does RAM stand for?",
+      "think_text": "We need to answer: \"What does RAM stand for?\" The user is asking a simple factual question. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.
+
+RAM stands for Random Access Memory. It's a type of computer memory used to store data that the CPU can access quickly. I'll just state that.",
+      "think_tokens": 61,
+      "tps": 45.528096361702,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2723.5928999726,
+      "resp_text": "We need to answer: \"What does RAM stand for?\" The user is asking a simple factual question. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.
+
+RAM stands for Random Access Memory. It's a type of computer memory used to store data that the CPU can access quickly. I'll just state that.
+</think>",
+      "resp_tokens": 61
+    },
+    {
+      "id": "CS-03",
+      "targets": [
+        "Graphics Processing Unit",
+        "graphics processing unit"
+      ],
+      "prediction": "We need to answer: \"What does GPU stand for?\" The user is asking a simple definition question. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.  GPU stands for Graphics Processing Unit. It's a specialized processor designed for rendering graphics in applications like video games, 3D modeling, and other visual computing tasks",
+      "question": "What does GPU stand for?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.618914881538,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2667.3537000315,
+      "resp_text": "We need to answer: \"What does GPU stand for?\" The user is asking a simple definition question. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.
+
+GPU stands for Graphics Processing Unit. It's a specialized processor designed for rendering graphics in applications like video games, 3D modeling, and other visual computing tasks",
+      "resp_tokens": 61
+    },
+    {
+      "id": "CS-04",
+      "targets": [
+        "Application Programming Interface",
+        "application programming interface"
+      ],
+      "prediction": "We need to answer: \"What does API stand for in software?\" The user is asking a straightforward question. I should provide the answer concisely, with brief reasoning and state the final answer clearly.  API stands for Application Programming Interface. It's a set of rules that define how software components interact. I'll give a short explanation and then the final answer.  The",
+      "question": "What does API stand for in software?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.9727014635,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2655.3255000035,
+      "resp_text": "We need to answer: \"What does API stand for in software?\" The user is asking a straightforward question. I should provide the answer concisely, with brief reasoning and state the final answer clearly.
+
+API stands for Application Programming Interface. It's a set of rules that define how software components interact. I'll give a short explanation and then the final answer.
+
+The",
+      "resp_tokens": 59
+    },
+    {
+      "id": "CS-05",
+      "targets": [
+        "Hypertext Transfer Protocol",
+        "hypertext transfer protocol"
+      ],
+      "prediction": "HTTP stands for **Hypertext Transfer Protocol**.",
+      "question": "What does HTTP stand for in networking?",
+      "think_text": "We need to answer: \"What does HTTP stand for in networking?\" The user is asking for the meaning of HTTP. HTTP stands for Hypertext Transfer Protocol. It's a protocol for transferring hypertext (like HTML) over the web. So answer: Hypertext Transfer Protocol. Provide brief reasoning and final answer clearly.",
+      "think_tokens": 49,
+      "tps": 21.132066294205,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2697.3225999973,
+      "resp_text": "HTTP stands for **Hypertext Transfer Protocol**.",
+      "resp_tokens": 6
+    },
+    {
+      "id": "CS-06",
+      "targets": [
+        "Hypertext Markup Language",
+        "hypertext markup language"
+      ],
+      "prediction": "We need to answer the question: \"What does HTML stand for in web development?\" The user is asking for an explanation. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.  HTML stands for HyperText Markup Language. It's the standard markup language used to structure, format, and display web pages. I should",
+      "question": "What does HTML stand for in web development?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.070698854357,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2687.3914999887,
+      "resp_text": "We need to answer the question: \"What does HTML stand for in web development?\" The user is asking for an explanation. As an expert assistant, I should provide a concise answer with brief reasoning and state the final answer clearly.
+
+HTML stands for HyperText Markup Language. It's the standard markup language used to structure, format, and display web pages. I should",
+      "resp_tokens": 60
+    },
+    {
+      "id": "CS-07",
+      "targets": [
+        "Structured Query Language",
+        "structured query language"
+      ],
+      "prediction": "We need to answer: \"What does SQL stand for in databases?\" The user is asking a straightforward question about the acronym SQL. We need to provide a concise answer with brief reasoning and state the final answer clearly.  SQL stands for Structured Query Language. It's a standard programming language used to manage data in relational databases. So we can just say that.  The instruction",
+      "question": "What does SQL stand for in databases?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.664062017651,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2704.5229999931,
+      "resp_text": "We need to answer: \"What does SQL stand for in databases?\" The user is asking a straightforward question about the acronym SQL. We need to provide a concise answer with brief reasoning and state the final answer clearly.
+
+SQL stands for Structured Query Language. It's a standard programming language used to manage data in relational databases. So we can just say that.
+
+The instruction",
+      "resp_tokens": 62
+    },
+    {
+      "id": "CS-08",
+      "targets": [
+        "Uniform Resource Locator",
+        "uniform resource locator"
+      ],
+      "prediction": "We need to answer: \"What does URL stand for in web browsers?\" The user is asking about the acronym of \"URL\" in the context of web browsers. I need to provide a concise answer with brief reasoning and then state the final answer clearly.  The question: \"What does URL stand for in web browsers?\" The acronym is \"Uniform Resource Locator\". I",
+      "question": "What does URL stand for in web browsers?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.322523159576,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2777.4637999828,
+      "resp_text": "We need to answer: \"What does URL stand for in web browsers?\" The user is asking about the acronym of \"URL\" in the context of web browsers. I need to provide a concise answer with brief reasoning and then state the final answer clearly.
+
+The question: \"What does URL stand for in web browsers?\" The acronym is \"Uniform Resource Locator\". I",
+      "resp_tokens": 60
+    },
+    {
+      "id": "CS-09",
+      "targets": [
+        "Queue",
+        "queue"
+      ],
+      "prediction": "We need to answer the question: \"What data structure operates on a First-In-First-Out (FIFO) principle?\" The answer is a queue. We should provide brief reasoning and then state the final answer clearly.  The user asks: \"What data structure operates on a First-In-First-Out (FIFO) principle?\" So we need to identify the data structure",
+      "question": "What data structure operates on a First-In-First-Out (FIFO) principle?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.398331824129,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2732.1936999797,
+      "resp_text": "We need to answer the question: \"What data structure operates on a First-In-First-Out (FIFO) principle?\" The answer is a queue. We should provide brief reasoning and then state the final answer clearly.
+
+The user asks: \"What data structure operates on a First-In-First-Out (FIFO) principle?\" So we need to identify the data structure",
+      "resp_tokens": 51
+    },
+    {
+      "id": "CS-10",
+      "targets": [
+        "Stack",
+        "stack"
+      ],
+      "prediction": "The data structure that follows the Last-In-First-Out (LIFO) principle is a **stack**. It allows elements to be added and removed from the top only",
+      "question": "What data structure operates on a Last-In-First-Out (LIFO) principle?",
+      "think_text": "We need to answer: \"What data structure operates on a Last-In-First-Out (LIFO) principle?\" The answer is a stack. I'll provide brief reasoning and then state the final answer clearly.",
+      "think_tokens": 29,
+      "tps": 20.330554109653,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2705.2877999959,
+      "resp_text": "The data structure that follows the Last-In-First-Out (LIFO) principle is a **stack**. It allows elements to be added and removed from the top only",
+      "resp_tokens": 24
+    },
+    {
+      "id": "CS-11",
+      "targets": [
+        "404"
+      ],
+      "prediction": "We need to answer: \"What is the standard HTTP status code for Not Found?\" The user asks a straightforward question. I need to provide the answer concisely, with brief reasoning, and state the final answer clearly.  The standard HTTP status code for \"Not Found\" is 404. I'll explain briefly: HTTP status codes are defined in RFC 2616 (",
+      "question": "What is the standard HTTP status code for Not Found?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.148564688776,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2663.8294999721,
+      "resp_text": "We need to answer: \"What is the standard HTTP status code for Not Found?\" The user asks a straightforward question. I need to provide the answer concisely, with brief reasoning, and state the final answer clearly.
+
+The standard HTTP status code for \"Not Found\" is 404. I'll explain briefly: HTTP status codes are defined in RFC 2616 (",
+      "resp_tokens": 57
+    },
+    {
+      "id": "CS-12",
+      "targets": [
+        "200"
+      ],
+      "prediction": "We need to answer the question: \"What is the standard HTTP status code for Success/OK?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.  The standard HTTP status code for success/ok is 200 OK. So I'll provide that.  But let's think: The question might be a trick? No, it",
+      "question": "What is the standard HTTP status code for Success/OK?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.219170918086,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2686.2500999705,
+      "resp_text": "We need to answer the question: \"What is the standard HTTP status code for Success/OK?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.
+
+The standard HTTP status code for success/ok is 200 OK. So I'll provide that.
+
+But let's think: The question might be a trick? No, it",
+      "resp_tokens": 55
+    },
+    {
+      "id": "CS-13",
+      "targets": [
+        "10"
+      ],
+      "prediction": "We need to interpret the user's question: \"In binary representation, what is the decimal value of 1010?\" The user asks for the decimal value of the binary number 1010. So we need to convert binary 1010 to decimal.  Binary 1010: bits from left (most significant) to right (least significant). Positions: starting from rightmost",
+      "question": "In binary representation, what is the decimal value of 1010?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.228090449308,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2669.5550000295,
+      "resp_text": "We need to interpret the user's question: \"In binary representation, what is the decimal value of 1010?\" The user asks for the decimal value of the binary number 1010. So we need to convert binary 1010 to decimal.
+
+Binary 1010: bits from left (most significant) to right (least significant). Positions: starting from rightmost",
+      "resp_tokens": 52
+    },
+    {
+      "id": "CS-14",
+      "targets": [
+        "O(log n)",
+        "O(logn)",
+        "log n",
+        "log(n)"
+      ],
+      "prediction": "We need to answer: \"What is the time complexity of binary search on a sorted array of length n? Big-O notation.\"  The user asks for the time complexity of binary search on a sorted array of length n, in Big-O notation.  We need to provide a concise answer with brief reasoning and state the final answer clearly.  The assistant should respond directly:",
+      "question": "What is the time complexity of binary search on a sorted array of length n? Big-O notation.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.898703306711,
+      "category": "Computer Science",
+      "passed": false,
+      "latency_ms": 2663.9062999748,
+      "resp_text": "We need to answer: \"What is the time complexity of binary search on a sorted array of length n? Big-O notation.\"
+
+The user asks for the time complexity of binary search on a sorted array of length n, in Big-O notation.
+
+We need to provide a concise answer with brief reasoning and state the final answer clearly.
+
+The assistant should respond directly:",
+      "resp_tokens": 59
+    },
+    {
+      "id": "CS-15",
+      "targets": [
+        "Domain Name System",
+        "domain name system"
+      ],
+      "prediction": "We need to answer: \"What does DNS stand for in internet infrastructure?\" The user is asking for the expansion of DNS. It's a straightforward question. I should provide the answer concisely, with brief reasoning and state the final answer clearly.  DNS stands for Domain Name System. It's a system that translates domain names (like example.com) into IP addresses so",
+      "question": "What does DNS stand for in internet infrastructure?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.00950443774,
+      "category": "Computer Science",
+      "passed": true,
+      "latency_ms": 2726.0949999909,
+      "resp_text": "We need to answer: \"What does DNS stand for in internet infrastructure?\" The user is asking for the expansion of DNS. It's a straightforward question. I should provide the answer concisely, with brief reasoning and state the final answer clearly.
+
+DNS stands for Domain Name System. It's a system that translates domain names (like example.com) into IP addresses so",
+      "resp_tokens": 58
+    },
+    {
+      "id": "CODE-01",
+      "targets": [
+        "def is_prime",
+        "return"
+      ],
+      "prediction": "We need to write a Python function named is_prime(n) that returns True if n is prime. The user asks: \"Write a Python function named is_prime(n) that returns True if n is prime.\" So we need to provide the code for the function. The assistant should be concise, brief reasoning, and state final answer clearly.  We must produce",
+      "question": "Write a Python function named `is_prime(n)` that returns True if n is prime.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.498015047702,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2697.9234999744,
+      "resp_text": "We need to write a Python function named is_prime(n) that returns True if n is prime. The user asks: \"Write a Python function named `is_prime(n)` that returns True if n is prime.\" So we need to provide the code for the function. The assistant should be concise, brief reasoning, and state final answer clearly.
+
+We must produce",
+      "resp_tokens": 56
+    },
+    {
+      "id": "CODE-02",
+      "targets": [
+        "def fibonacci",
+        "return"
+      ],
+      "prediction": "We are asked: \"Write a Python function named fibonacci(n) that computes the nth Fibonacci number.\" The user wants us to provide a solution. We need to output just the code? The instruction says: \"You are an expert assistant. Solve concisely with brief reasoning and state the final answer clearly.\" So we should provide a short explanation, then the function definition",
+      "question": "Write a Python function named `fibonacci(n)` that computes the nth Fibonacci number.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.146014504626,
+      "category": "Coding & Algorithms",
+      "passed": false,
+      "latency_ms": 2678.6468999926,
+      "resp_text": "We are asked: \"Write a Python function named `fibonacci(n)` that computes the nth Fibonacci number.\" The user wants us to provide a solution. We need to output just the code? The instruction says: \"You are an expert assistant. Solve concisely with brief reasoning and state the final answer clearly.\" So we should provide a short explanation, then the function definition",
+      "resp_tokens": 60
+    },
+    {
+      "id": "CODE-03",
+      "targets": [
+        "def factorial",
+        "return"
+      ],
+      "prediction": "We need to write a Python function named factorial(n) that computes n factorial. The user asks: \"Write a Python function named factorial(n) that computes n factorial.\" So we need to provide the code for the function.  We should consider edge cases: negative numbers? Typically factorial is defined for non-negative integers. Could raise ValueError for negative input, or return",
+      "question": "Write a Python function named `factorial(n)` that computes n factorial.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.805111384059,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2705.7876000181,
+      "resp_text": "We need to write a Python function named factorial(n) that computes n factorial. The user asks: \"Write a Python function named `factorial(n)` that computes n factorial.\" So we need to provide the code for the function.
+
+We should consider edge cases: negative numbers? Typically factorial is defined for non-negative integers. Could raise ValueError for negative input, or return",
+      "resp_tokens": 57
+    },
+    {
+      "id": "CODE-04",
+      "targets": [
+        "def reverse",
+        "[::-1]"
+      ],
+      "prediction": "We need to write a Python function named reverse_str(s) that reverses a string.  The user asks: \"Write a Python function named reverse_str(s) to reverse a string.\"  We need to provide the code. The assistant should respond with the final answer: the function definition.  The user wants a concise solution, brief reasoning, and then state the final",
+      "question": "Write a Python function named `reverse_str(s)` to reverse a string.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.429094938767,
+      "category": "Coding & Algorithms",
+      "passed": false,
+      "latency_ms": 2692.238699994,
+      "resp_text": "We need to write a Python function named reverse_str(s) that reverses a string.
+
+The user asks: \"Write a Python function named `reverse_str(s)` to reverse a string.\"
+
+We need to provide the code. The assistant should respond with the final answer: the function definition.
+
+The user wants a concise solution, brief reasoning, and then state the final",
+      "resp_tokens": 53
+    },
+    {
+      "id": "CODE-05",
+      "targets": [
+        "def is_even",
+        "% 2 == 0"
+      ],
+      "prediction": "We need to write a Python function named is_even(n) that returns True if n is even. The user asks: \"Write a Python function named is_even(n) that returns True if n is even.\" So we need to provide the code for this function. The assistant should respond with just the code? The instruction says \"Solve concisely with brief reasoning",
+      "question": "Write a Python function named `is_even(n)` that returns True if n is even.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.655548179702,
+      "category": "Coding & Algorithms",
+      "passed": false,
+      "latency_ms": 2648.357899976,
+      "resp_text": "We need to write a Python function named is_even(n) that returns True if n is even. The user asks: \"Write a Python function named `is_even(n)` that returns True if n is even.\" So we need to provide the code for this function. The assistant should respond with just the code? The instruction says \"Solve concisely with brief reasoning",
+      "resp_tokens": 58
+    },
+    {
+      "id": "CODE-06",
+      "targets": [
+        "def max",
+        "return"
+      ],
+      "prediction": "We have a user request: \"Write a Python function named max_num(a, b) that returns the maximum of two numbers.\" The assistant should respond with code. The instruction says to be concise and brief reasoning, then state final answer clearly.  We need to produce a function max_num(a, b) that returns the maximum of two numbers. The code should",
+      "question": "Write a Python function named `max_num(a, b)` that returns the maximum of two numbers.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.057966773535,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2754.3019999866,
+      "resp_text": "We have a user request: \"Write a Python function named `max_num(a, b)` that returns the maximum of two numbers.\" The assistant should respond with code. The instruction says to be concise and brief reasoning, then state final answer clearly.
+
+We need to produce a function `max_num(a, b)` that returns the maximum of two numbers. The code should",
+      "resp_tokens": 56
+    },
+    {
+      "id": "CODE-07",
+      "targets": [
+        "def square",
+        "x * x",
+        "x ** 2",
+        "x**2"
+      ],
+      "prediction": "We need to write a Python function named square(x) that returns the square of x. The user asks: \"Write a Python function named square(x) that returns the square of x.\" We need to provide the code. The assistant should respond with the function definition.  We must be concise, brief reasoning, then final answer clearly.  So we can write:",
+      "question": "Write a Python function named `square(x)` that returns the square of x.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.905230839635,
+      "category": "Coding & Algorithms",
+      "passed": false,
+      "latency_ms": 2678.7554000039,
+      "resp_text": "We need to write a Python function named square(x) that returns the square of x.
+The user asks: \"Write a Python function named `square(x)` that returns the square of x.\"
+We need to provide the code. The assistant should respond with the function definition.
+
+We must be concise, brief reasoning, then final answer clearly.
+
+So we can write:
+",
+      "resp_tokens": 54
+    },
+    {
+      "id": "CODE-08",
+      "targets": [
+        "def sum_list",
+        "sum("
+      ],
+      "prediction": "We need to produce a Python function named sum_list(arr) that returns the sum of a list of numbers. The user asks: \"Write a Python function named sum_list(arr) that returns the sum of a list of numbers.\" So we need to provide code for this function. The assistant should respond with just the code? The instruction says: \"You are an expert",
+      "question": "Write a Python function named `sum_list(arr)` that returns the sum of a list of numbers.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.521338696353,
+      "category": "Coding & Algorithms",
+      "passed": false,
+      "latency_ms": 2752.9446999542,
+      "resp_text": "We need to produce a Python function named sum_list(arr) that returns the sum of a list of numbers. The user asks: \"Write a Python function named `sum_list(arr)` that returns the sum of a list of numbers.\" So we need to provide code for this function. The assistant should respond with just the code? The instruction says: \"You are an expert",
+      "resp_tokens": 60
+    },
+    {
+      "id": "CODE-09",
+      "targets": [
+        "def"
+      ],
+      "prediction": "We need to answer: \"What keyword is used in Python to define a function?\" This is a straightforward question about Python syntax. The keyword is \"def\". So we need to provide the answer concisely, with brief reasoning and state final answer clearly.  The user asks: \"What keyword is used in Python to define a function?\" So we need to output the keyword",
+      "question": "What keyword is used in Python to define a function?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.859519003005,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2755.9635000071,
+      "resp_text": "We need to answer: \"What keyword is used in Python to define a function?\" This is a straightforward question about Python syntax. The keyword is \"def\". So we need to provide the answer concisely, with brief reasoning and state final answer clearly.
+
+The user asks: \"What keyword is used in Python to define a function?\" So we need to output the keyword",
+      "resp_tokens": 61
+    },
+    {
+      "id": "CODE-10",
+      "targets": [
+        "import"
+      ],
+      "prediction": "We need to answer: \"What keyword is used in Python to import an external module?\" The user asks for a concise answer with brief reasoning and state final answer clearly.  We need to think: In Python, you use the keyword \"import\" to import modules. For example: import os. There's also from ... import ... but the basic keyword is",
+      "question": "What keyword is used in Python to import an external module?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.184747254243,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2704.5608999906,
+      "resp_text": "We need to answer: \"What keyword is used in Python to import an external module?\" The user asks for a concise answer with brief reasoning and state final answer clearly.
+
+We need to think: In Python, you use the keyword \"import\" to import modules. For example: `import os`. There's also `from ... import ...` but the basic keyword is",
+      "resp_tokens": 58
+    },
+    {
+      "id": "CODE-11",
+      "targets": [
+        "print(",
+        "Hello"
+      ],
+      "prediction": "We need to respond with a Python one-liner that prints 'Hello World'. The user asks: \"Write a Python one-liner to print 'Hello World'.\" So we need to provide the code. Probably something like print('Hello World'). That's a one-liner. We should also give brief reasoning and then final answer clearly.  We need to",
+      "question": "Write a Python one-liner to print 'Hello World'.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.567442846946,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2708.5807999829,
+      "resp_text": "We need to respond with a Python one-liner that prints 'Hello World'. The user asks: \"Write a Python one-liner to print 'Hello World'.\" So we need to provide the code. Probably something like `print('Hello World')`. That's a one-liner. We should also give brief reasoning and then final answer clearly.
+
+We need to",
+      "resp_tokens": 51
+    },
+    {
+      "id": "CODE-12",
+      "targets": [
+        "len",
+        "len("
+      ],
+      "prediction": "We need to answer: \"What Python built-in function returns the length of a list or string?\" The user asks for a concise answer with brief reasoning and final answer clearly.  We need to identify the built-in function that returns length of a list or string. In Python, len() is the built-in function that returns the length of an object (list, string,",
+      "question": "What Python built-in function returns the length of a list or string?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.094194439785,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2684.6574000083,
+      "resp_text": "We need to answer: \"What Python built-in function returns the length of a list or string?\" The user asks for a concise answer with brief reasoning and final answer clearly.
+
+We need to identify the built-in function that returns length of a list or string. In Python, len() is the built-in function that returns the length of an object (list, string,",
+      "resp_tokens": 60
+    },
+    {
+      "id": "CODE-13",
+      "targets": [
+        "append",
+        "append("
+      ],
+      "prediction": "To",
+      "question": "In Python, how do you add an element to the end of a list `lst`? Name the method.",
+      "think_text": "We need to answer: \"In Python, how do you add an element to the end of a list `lst`? Name the method.\" The user asks for the method name. In Python, to add an element to the end of a list, you use `append()`. So answer: `append()` method. Provide brief reasoning and final answer.",
+      "think_tokens": 54,
+      "tps": 20.782186064104,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2742.7336000255,
+      "resp_text": "To",
+      "resp_tokens": 1
+    },
+    {
+      "id": "CODE-14",
+      "targets": [
+        "#",
+        "hash",
+        "hashtag"
+      ],
+      "prediction": "We need to parse the user's question: \"What symbol is used for single-line comments in Python and Rudy?\" The user asks about a symbol used for single-line comments in Python and \"Rudy\". Possibly \"Rudy\" is a programming language or a specific context? Could be a typo: maybe \"Rudy\" refers to something else? Or perhaps it's",
+      "question": "What symbol is used for single-line comments in Python and Rudy?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.432260839347,
+      "category": "Coding & Algorithms",
+      "passed": false,
+      "latency_ms": 2659.5420999802,
+      "resp_text": "We need to parse the user's question: \"What symbol is used for single-line comments in Python and Rudy?\" The user asks about a symbol used for single-line comments in Python and \"Rudy\". Possibly \"Rudy\" is a programming language or a specific context? Could be a typo: maybe \"Rudy\" refers to something else? Or perhaps it's",
+      "resp_tokens": 55
+    },
+    {
+      "id": "CODE-15",
+      "targets": [
+        "dict",
+        "dictionary",
+        "Dictionary"
+      ],
+      "prediction": "We need to answer the question: \"What data type in Python represents a mapping of key-value pairs enclosed in braces {}?\" The user is asking about a data type that represents a mapping of key-value pairs, with the notation using curly braces. In Python, dictionaries are represented with curly braces {} and they map key-value pairs. So the answer is dict.",
+      "question": "What data type in Python represents a mapping of key-value pairs enclosed in braces `{}`?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.682299916378,
+      "category": "Coding & Algorithms",
+      "passed": true,
+      "latency_ms": 2660.2146000369,
+      "resp_text": "We need to answer the question: \"What data type in Python represents a mapping of key-value pairs enclosed in braces `{}`?\" The user is asking about a data type that represents a mapping of key-value pairs, with the notation using curly braces. In Python, dictionaries are represented with curly braces {} and they map key-value pairs. So the answer is `dict`.",
+      "resp_tokens": 61
+    },
+    {
+      "id": "SCI-01",
+      "targets": [
+        "H2O",
+        "H₂O"
+      ],
+      "prediction": "We need to answer: \"What is the chemical formula for water?\" The user asks a simple question. As an expert assistant, I should solve concisely with brief reasoning and state the final answer clearly.  The chemical formula for water is H2O. That's it. So I'll provide a short answer: The chemical formula for water is H₂O.",
+      "question": "What is the chemical formula for water?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.380418867044,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2665.9908000147,
+      "resp_text": "We need to answer: \"What is the chemical formula for water?\" The user asks a simple question. As an expert assistant, I should solve concisely with brief reasoning and state the final answer clearly.
+
+The chemical formula for water is H2O. That's it. So I'll provide a short answer: The chemical formula for water is H₂O.
+
+",
+      "resp_tokens": 55
+    },
+    {
+      "id": "SCI-02",
+      "targets": [
+        "Au",
+        "AU"
+      ],
+      "prediction": "The chemical symbol for Gold is **Au**.",
+      "question": "What is the chemical symbol for Gold?",
+      "think_text": "We need to answer the question: \"What is the chemical symbol for Gold?\" This is a straightforward factual question. The chemical symbol for gold is Au (from Latin \"aurum\"). So answer: Au.",
+      "think_tokens": 32,
+      "tps": 20.418940888682,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2007.9395999783,
+      "resp_text": "The chemical symbol for Gold is **Au**.",
+      "resp_tokens": 7
+    },
+    {
+      "id": "SCI-03",
+      "targets": [
+        "Fe",
+        "FE"
+      ],
+      "prediction": "We need to answer the question: \"What is the chemical symbol for Iron?\" The user asks a simple factual question. I need to provide the answer concisely, with brief reasoning and state the final answer clearly.  The chemical symbol for Iron is Fe (from Latin \"ferrum\"). So I'll answer: The chemical symbol for Iron is Fe. Provide brief reasoning:",
+      "question": "What is the chemical symbol for Iron?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.463880278085,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2795.3939000145,
+      "resp_text": "We need to answer the question: \"What is the chemical symbol for Iron?\" The user asks a simple factual question. I need to provide the answer concisely, with brief reasoning and state the final answer clearly.
+
+The chemical symbol for Iron is Fe (from Latin \"ferrum\"). So I'll answer: The chemical symbol for Iron is Fe. Provide brief reasoning:",
+      "resp_tokens": 58
+    },
+    {
+      "id": "SCI-04",
+      "targets": [
+        "100",
+        "100°C",
+        "100 C"
+      ],
+      "prediction": "The boiling point of pure",
+      "question": "What is the boiling point of pure water at standard atmospheric pressure in Celsius?",
+      "think_text": "We need to answer the question: \"What is the boiling point of pure water at standard atmospheric pressure in Celsius?\" This is a straightforward factual question. The boiling point of pure water at standard atmospheric pressure (1 atm) is 100°C. I should provide the answer concisely, with brief reasoning and then state the final answer clearly.",
+      "think_tokens": 56,
+      "tps": 22.531548996821,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2796.0793999955,
+      "resp_text": "The boiling point of pure",
+      "resp_tokens": 5
+    },
+    {
+      "id": "SCI-05",
+      "targets": [
+        "0",
+        "0°C",
+        "0 C"
+      ],
+      "prediction": "We need to answer: \"What is the freezing point of water in Celsius?\" This is a straightforward factual question. The freezing point of water at standard atmospheric pressure is 0°C. I should answer concisely, with brief reasoning, and state the final answer clearly.  The user asks: \"What is the freezing point of water in Celsius?\" I need to provide the",
+      "question": "What is the freezing point of water in Celsius?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.993184636344,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2773.5865000286,
+      "resp_text": "We need to answer: \"What is the freezing point of water in Celsius?\" This is a straightforward factual question. The freezing point of water at standard atmospheric pressure is 0°C. I should answer concisely, with brief reasoning, and state the final answer clearly.
+
+The user asks: \"What is the freezing point of water in Celsius?\" I need to provide the",
+      "resp_tokens": 59
+    },
+    {
+      "id": "SCI-06",
+      "targets": [
+        "electron",
+        "Electron"
+      ],
+      "prediction": "We need to answer: \"What subatomic particle carries a negative electric charge?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.  We need to identify the subatomic particle that carries a negative electric charge. The options: electron? Electron has a negative charge. Also, proton is positive, neutron neutral. So answer: electron.",
+      "question": "What subatomic particle carries a negative electric charge?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.832232534306,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 3025.3779999912,
+      "resp_text": "We need to answer: \"What subatomic particle carries a negative electric charge?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.
+
+We need to identify the subatomic particle that carries a negative electric charge. The options: electron? Electron has a negative charge. Also, proton is positive, neutron neutral. So answer: electron.
+",
+      "resp_tokens": 58
+    },
+    {
+      "id": "SCI-07",
+      "targets": [
+        "proton",
+        "Proton"
+      ],
+      "prediction": "We need to answer the question: \"What subatomic particle carries a positive electric charge?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.  We need to identify which subatomic particle has a positive electric charge. The options: protons, neutrons, electrons, etc. Protons have a positive charge (+1). Electrons have negative",
+      "question": "What subatomic particle carries a positive electric charge?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.180139419264,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2785.6284999871,
+      "resp_text": "We need to answer the question: \"What subatomic particle carries a positive electric charge?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.
+
+We need to identify which subatomic particle has a positive electric charge. The options: protons, neutrons, electrons, etc. Protons have a positive charge (+1). Electrons have negative",
+      "resp_tokens": 57
+    },
+    {
+      "id": "SCI-08",
+      "targets": [
+        "CO2",
+        "CO₂"
+      ],
+      "prediction": "The chemical formula for carbon dioxide is derived from its composition: one carbon atom and two oxygen atoms",
+      "question": "What is the chemical formula for Carbon Dioxide?",
+      "think_text": "We need to answer the question: \"What is the chemical formula for Carbon Dioxide?\" This is a straightforward chemistry question. The chemical formula for carbon dioxide is CO2. I need to provide a concise answer with brief reasoning and then state the final answer clearly.",
+      "think_tokens": 45,
+      "tps": 24.069535629516,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2700.5090999883,
+      "resp_text": "The chemical formula for carbon dioxide is derived from its composition: one carbon atom and two oxygen atoms",
+      "resp_tokens": 18
+    },
+    {
+      "id": "SCI-09",
+      "targets": [
+        "Sun",
+        "sun",
+        "The Sun"
+      ],
+      "prediction": "We need to answer: \"What is the closest star to planet Earth?\" This is a simple astronomy question. The closest star to Earth (excluding the Sun itself) is Proxima Centauri, which is part of the Alpha Centauri system. Actually, the closest star to Earth is Proxima Centauri (the red dwarf in the Alpha Centauri system). But",
+      "question": "What is the closest star to planet Earth?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.489526523499,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2698.9891999983,
+      "resp_text": "We need to answer: \"What is the closest star to planet Earth?\" This is a simple astronomy question. The closest star to Earth (excluding the Sun itself) is Proxima Centauri, which is part of the Alpha Centauri system. Actually, the closest star to Earth is Proxima Centauri (the red dwarf in the Alpha Centauri system). But",
+      "resp_tokens": 56
+    },
+    {
+      "id": "SCI-10",
+      "targets": [
+        "carbon dioxide",
+        "Carbon dioxide",
+        "CO2"
+      ],
+      "prediction": "We need to answer: \"What gas do plants absorb from the atmosphere during photosynthesis?\" The question is straightforward: plants absorb carbon dioxide (CO2) from the atmosphere during photosynthesis. They also absorb water (H2O) and sunlight, but the gas that is absorbed from the atmosphere is carbon dioxide. The question specifically asks \"What gas do plants absorb from the atmosphere during",
+      "question": "What gas do plants absorb from the atmosphere during photosynthesis?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.976713249444,
+      "category": "Science & Physics",
+      "passed": true,
+      "latency_ms": 2698.38419999,
+      "resp_text": "We need to answer: \"What gas do plants absorb from the atmosphere during photosynthesis?\" The question is straightforward: plants absorb carbon dioxide (CO2) from the atmosphere during photosynthesis. They also absorb water (H2O) and sunlight, but the gas that is absorbed from the atmosphere is carbon dioxide. The question specifically asks \"What gas do plants absorb from the atmosphere during",
+      "resp_tokens": 60
+    },
+    {
+      "id": "FACT-01",
+      "targets": [
+        "Paris",
+        "paris"
+      ],
+      "prediction": "The capital city of France is Paris.",
+      "question": "What is the capital city of France?",
+      "think_text": "We need to answer: \"What is the capital city of France?\" This is a straightforward factual question. The capital of France is Paris. So answer: Paris.",
+      "think_tokens": 26,
+      "tps": 21.98360312087,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 1592.0957000344,
+      "resp_text": "The capital city of France is Paris.",
+      "resp_tokens": 7
+    },
+    {
+      "id": "FACT-02",
+      "targets": [
+        "Tokyo",
+        "tokyo"
+      ],
+      "prediction": "We need to answer the question: \"What is the capital city of Japan?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly. This is a straightforward factual question. The capital city of Japan is Tokyo. I should provide a brief reasoning: Japan's capital has been Tokyo since ancient times, and it remains the political, economic, and",
+      "question": "What is the capital city of Japan?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 24.521250450079,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2691.5429999935,
+      "resp_text": "We need to answer the question: \"What is the capital city of Japan?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly. This is a straightforward factual question. The capital city of Japan is Tokyo. I should provide a brief reasoning: Japan's capital has been Tokyo since ancient times, and it remains the political, economic, and",
+      "resp_tokens": 64
+    },
+    {
+      "id": "FACT-03",
+      "targets": [
+        "Jakarta",
+        "IKN",
+        "Nusantara"
+      ],
+      "prediction": "We need to answer: \"What is the capital city of Indonesia?\" The user asks a straightforward factual question. I should provide the answer concisely with brief reasoning and state the final answer clearly.  The capital city of Indonesia is Jakarta. However, note that there's been some discussion about moving the capital to another city due to sea-level rise or other reasons, but as",
+      "question": "What is the capital city of Indonesia?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 24.060648774908,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2659.9449000205,
+      "resp_text": "We need to answer: \"What is the capital city of Indonesia?\" The user asks a straightforward factual question. I should provide the answer concisely with brief reasoning and state the final answer clearly.
+
+The capital city of Indonesia is Jakarta. However, note that there's been some discussion about moving the capital to another city due to sea-level rise or other reasons, but as",
+      "resp_tokens": 62
+    },
+    {
+      "id": "FACT-04",
+      "targets": [
+        "Berlin",
+        "berlin"
+      ],
+      "prediction": "We need to answer: \"What is the capital city of Germany?\" The user asks a simple factual question. I should provide the answer concisely with brief reasoning and state the final answer clearly.  The capital city of Germany is Berlin. That's a well-known fact. I'll just answer: The capital city of Germany is Berlin. No need for extra reasoning. </think>",
+      "question": "What is the capital city of Germany?",
+      "think_text": "We need to answer: \"What is the capital city of Germany?\" The user asks a simple factual question. I should provide the answer concisely with brief reasoning and state the final answer clearly.
+
+The capital city of Germany is Berlin. That's a well-known fact. I'll just answer: The capital city of Germany is Berlin. No need for extra reasoning.",
+      "think_tokens": 58,
+      "tps": 43.958457618165,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2684.3526000157,
+      "resp_text": "We need to answer: \"What is the capital city of Germany?\" The user asks a simple factual question. I should provide the answer concisely with brief reasoning and state the final answer clearly.
+
+The capital city of Germany is Berlin. That's a well-known fact. I'll just answer: The capital city of Germany is Berlin. No need for extra reasoning.
+</think>",
+      "resp_tokens": 58
+    },
+    {
+      "id": "FACT-05",
+      "targets": [
+        "London",
+        "london"
+      ],
+      "prediction": "The United Kingdom's capital is London, as it has been the political and administrative center since the medieval period.",
+      "question": "What is the capital city of the United Kingdom?",
+      "think_text": "We are asked: \"What is the capital city of the United Kingdom?\" This is a straightforward factual question. The capital of the United Kingdom is London. I need to provide a concise answer with brief reasoning and then state the final answer clearly.",
+      "think_tokens": 43,
+      "tps": 23.94497415045,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2672.7946999599,
+      "resp_text": "The United Kingdom's capital is London, as it has been the political and administrative center since the medieval period.",
+      "resp_tokens": 19
+    },
+    {
+      "id": "FACT-06",
+      "targets": [
+        "Rome",
+        "rome"
+      ],
+      "prediction": "The capital city of Italy is Rome. This is a well-known fact about Italy's geography and politics.  **Final Answer:** Rome",
+      "question": "What is the capital city of Italy?",
+      "think_text": "We need to answer: \"What is the capital city of Italy?\" This is a straightforward factual question. The capital city of Italy is Rome. I should provide a concise answer with brief reasoning and then state the final answer clearly.",
+      "think_tokens": 40,
+      "tps": 22.699362828959,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2687.3000999913,
+      "resp_text": "The capital city of Italy is Rome. This is a well-known fact about Italy's geography and politics.
+
+**Final Answer:** Rome",
+      "resp_tokens": 19
+    },
+    {
+      "id": "FACT-07",
+      "targets": [
+        "Washington",
+        "Washington D.C.",
+        "Washington, D.C."
+      ],
+      "prediction": "The capital city of the United States",
+      "question": "What is the capital city of the United States?",
+      "think_text": "We need to answer: \"What is the capital city of the United States?\" The user asks a straightforward factual question. I should provide the answer concisely, with brief reasoning and state the final answer clearly.
+
+The capital of the United States is Washington, D.C. (District of Columbia). I'll just answer that.",
+      "think_tokens": 50,
+      "tps": 21.839301533626,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2701.5515999519,
+      "resp_text": "The capital city of the United States",
+      "resp_tokens": 7
+    },
+    {
+      "id": "FACT-08",
+      "targets": [
+        "Pacific",
+        "pacific",
+        "Pacific Ocean"
+      ],
+      "prediction": "We need to answer: \"What is the largest ocean on Earth?\" The user asks a simple factual question. As an expert assistant, I should solve concisely with brief reasoning and state the final answer clearly.  The largest ocean on Earth is the Pacific Ocean. It covers more area than any other ocean, about 63% of the Earth's surface. I'll answer",
+      "question": "What is the largest ocean on Earth?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.569873924815,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2702.7177999844,
+      "resp_text": "We need to answer: \"What is the largest ocean on Earth?\" The user asks a simple factual question. As an expert assistant, I should solve concisely with brief reasoning and state the final answer clearly.
+
+The largest ocean on Earth is the Pacific Ocean. It covers more area than any other ocean, about 63% of the Earth's surface. I'll answer",
+      "resp_tokens": 59
+    },
+    {
+      "id": "FACT-09",
+      "targets": [
+        "Everest",
+        "Mount Everest",
+        "everest"
+      ],
+      "prediction": "We need to answer: \"What is the highest mountain peak in the world above sea level?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.  We need to think: The highest mountain peak in the world above sea level is Mount Everest? Or is it something else? Actually, \"highest mountain peak\" typically refers to the highest",
+      "question": "What is the highest mountain peak in the world above sea level?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.773792582805,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2734.1031000251,
+      "resp_text": "We need to answer: \"What is the highest mountain peak in the world above sea level?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.
+
+We need to think: The highest mountain peak in the world above sea level is Mount Everest? Or is it something else? Actually, \"highest mountain peak\" typically refers to the highest",
+      "resp_tokens": 63
+    },
+    {
+      "id": "FACT-10",
+      "targets": [
+        "7",
+        "seven"
+      ],
+      "prediction": "We need to answer: \"How many continents are there on Earth?\" This is a common question with varying answers depending on definition. Typically, there are 7 continents: Africa, Antarctica, Asia, Europe, North America, South America, Australia (or Oceania). But sometimes Europe and Asia are combined as Eurasia, or North and South America are combined. The question",
+      "question": "How many continents are there on Earth?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.698493743071,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2672.9965999839,
+      "resp_text": "We need to answer: \"How many continents are there on Earth?\" This is a common question with varying answers depending on definition. Typically, there are 7 continents: Africa, Antarctica, Asia, Europe, North America, South America, Australia (or Oceania). But sometimes Europe and Asia are combined as Eurasia, or North and South America are combined. The question",
+      "resp_tokens": 56
+    },
+    {
+      "id": "FACT-11",
+      "targets": [
+        "Africa",
+        "africa"
+      ],
+      "prediction": "We need to answer: \"Which continent is the country of Egypt located in?\" This is a straightforward geography question. Egypt is a country in Africa. So the answer is Africa. The user wants a concise solution with brief reasoning and then state the final answer clearly.  I'll provide: Reasoning: Egypt is located in North Africa, which is part of the continent of Africa",
+      "question": "Which continent is the country of Egypt located in?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.873426969549,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2680.8049000101,
+      "resp_text": "We need to answer: \"Which continent is the country of Egypt located in?\" This is a straightforward geography question. Egypt is a country in Africa. So the answer is Africa. The user wants a concise solution with brief reasoning and then state the final answer clearly.
+
+I'll provide: Reasoning: Egypt is located in North Africa, which is part of the continent of Africa",
+      "resp_tokens": 62
+    },
+    {
+      "id": "FACT-12",
+      "targets": [
+        "South America",
+        "south america"
+      ],
+      "prediction": "We need to answer: \"Which continent is Brazil located in?\" The user asks a simple geography question. I should provide a concise answer with brief reasoning and state the final answer clearly.  Brazil is a country in South America. So the continent is South America. I'll answer: Brazil is located in South America. Reasoning: Brazil is a nation on the mainland of South",
+      "question": "Which continent is Brazil located in?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.834403053964,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2802.7883999748,
+      "resp_text": "We need to answer: \"Which continent is Brazil located in?\" The user asks a simple geography question. I should provide a concise answer with brief reasoning and state the final answer clearly.
+
+Brazil is a country in South America. So the continent is South America. I'll answer: Brazil is located in South America. Reasoning: Brazil is a nation on the mainland of South",
+      "resp_tokens": 62
+    },
+    {
+      "id": "FACT-13",
+      "targets": [
+        "Nile",
+        "nile",
+        "Amazon"
+      ],
+      "prediction": "We need to answer: \"What is the longest river in the world generally accepted as?\" The user asks for the answer. I need to provide a concise answer with brief reasoning and state the final answer clearly.  The question: \"What is the longest river in the world generally accepted as?\" The commonly accepted answer is the Nile River? Or the Amazon? There's debate",
+      "question": "What is the longest river in the world generally accepted as?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.640295721859,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2826.8182000029,
+      "resp_text": "We need to answer: \"What is the longest river in the world generally accepted as?\" The user asks for the answer. I need to provide a concise answer with brief reasoning and state the final answer clearly.
+
+The question: \"What is the longest river in the world generally accepted as?\" The commonly accepted answer is the Nile River? Or the Amazon? There's debate",
+      "resp_tokens": 62
+    },
+    {
+      "id": "FACT-14",
+      "targets": [
+        "Yen",
+        "yen",
+        "JPY"
+      ],
+      "prediction": "We need to answer: \"What is the currency used in Japan?\" This is a straightforward factual question. The currency of Japan is the Japanese Yen (JPY). I should provide a concise answer with brief reasoning and then state the final answer clearly.  The user asks: \"What is the currency used in Japan?\" So I need to answer that. Reasoning: The Japanese",
+      "question": "What is the currency used in Japan?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.238896339057,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2919.1724000266,
+      "resp_text": "We need to answer: \"What is the currency used in Japan?\" This is a straightforward factual question. The currency of Japan is the Japanese Yen (JPY). I should provide a concise answer with brief reasoning and then state the final answer clearly.
+
+The user asks: \"What is the currency used in Japan?\" So I need to answer that. Reasoning: The Japanese",
+      "resp_tokens": 60
+    },
+    {
+      "id": "FACT-15",
+      "targets": [
+        "Canberra",
+        "canberra"
+      ],
+      "prediction": "The capital city of Australia is Canberra, which was chosen as a compromise between Melbourne and Sydney.   Final answer: Canberra",
+      "question": "What is the capital city of Australia?",
+      "think_text": "We are asked: \"What is the capital city of Australia?\" This is a straightforward factual question. The capital of Australia is Canberra. I need to provide a concise answer with brief reasoning and then state the final answer clearly.",
+      "think_tokens": 39,
+      "tps": 21.600639237215,
+      "category": "Factual & Geography",
+      "passed": true,
+      "latency_ms": 2823.9905000082,
+      "resp_text": "The capital city of Australia is Canberra, which was chosen as a compromise between Melbourne and Sydney. 
+
+Final answer: Canberra",
+      "resp_tokens": 20
+    },
+    {
+      "id": "DATA-01",
+      "targets": [
+        "[",
+        "]",
+        "square bracket",
+        "square brackets"
+      ],
+      "prediction": "We need to answer the question: \"In JSON, what bracket characters enclose an array?\" The user is asking about JSON syntax. In JSON, arrays are enclosed by square brackets []. So the answer should be square brackets. But let's make sure: The question says \"what bracket characters enclose an array?\" It might be a trick: In JSON, arrays are represented with",
+      "question": "In JSON, what bracket characters enclose an array?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.444472431998,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2937.8199999919,
+      "resp_text": "We need to answer the question: \"In JSON, what bracket characters enclose an array?\" The user is asking about JSON syntax. In JSON, arrays are enclosed by square brackets []. So the answer should be square brackets. But let's make sure: The question says \"what bracket characters enclose an array?\" It might be a trick: In JSON, arrays are represented with",
+      "resp_tokens": 61
+    },
+    {
+      "id": "DATA-02",
+      "targets": [
+        "{",
+        "}",
+        "curly brace",
+        "curly braces",
+        "braces",
+        "curly bracket"
+      ],
+      "prediction": "We need to answer the question: \"In JSON, what bracket characters enclose an object?\" The user is asking about JSON syntax. In JSON, objects are enclosed in curly braces {}. So the answer should be curly braces. But let's make sure: \"bracket characters\" might refer to parentheses, square brackets, curly braces. In JSON, an object is enclosed by",
+      "question": "In JSON, what bracket characters enclose an object?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.100972796842,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2843.4708000277,
+      "resp_text": "We need to answer the question: \"In JSON, what bracket characters enclose an object?\" The user is asking about JSON syntax. In JSON, objects are enclosed in curly braces {}. So the answer should be curly braces. But let's make sure: \"bracket characters\" might refer to parentheses, square brackets, curly braces. In JSON, an object is enclosed by",
+      "resp_tokens": 58
+    },
+    {
+      "id": "DATA-03",
+      "targets": [
+        "Alice",
+        "alice"
+      ],
+      "prediction": "We need to answer the question: Given JSON {\"name\": \"Alice\", \"age\": 30}, what is the value of key \"name\"? The answer is \"Alice\". The user asks to solve concisely with brief reasoning and state final answer clearly. So we should output something like: The value of key \"name\" is \"Alice\". Provide reasoning: In JSON",
+      "question": "Given JSON `{\"name\": \"Alice\", \"age\": 30}`, what is the value of key \"name\"?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.003056469838,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2666.2785999943,
+      "resp_text": "We need to answer the question: Given JSON {\"name\": \"Alice\", \"age\": 30}, what is the value of key \"name\"? The answer is \"Alice\". The user asks to solve concisely with brief reasoning and state final answer clearly. So we should output something like: The value of key \"name\" is \"Alice\". Provide reasoning: In JSON",
+      "resp_tokens": 54
+    },
+    {
+      "id": "DATA-04",
+      "targets": [
+        "200"
+      ],
+      "prediction": "We need to answer the question: Given JSON {\"status\": \"ok\", \"code\": 200}, what is the value of key \"code\"? The answer is 200. Straightforward.  But we need to follow instructions: \"Solve concisely with brief reasoning and state the final answer clearly.\" So I'll provide a short answer: The value is 200.",
+      "question": "Given JSON `{\"status\": \"ok\", \"code\": 200}`, what is the value of key \"code\"?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.774256926791,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2769.7500999784,
+      "resp_text": "We need to answer the question: Given JSON {\"status\": \"ok\", \"code\": 200}, what is the value of key \"code\"? The answer is 200. Straightforward.
+
+But we need to follow instructions: \"Solve concisely with brief reasoning and state the final answer clearly.\" So I'll provide a short answer: The value is 200.
+",
+      "resp_tokens": 50
+    },
+    {
+      "id": "DATA-05",
+      "targets": [
+        "Comma-Separated Values",
+        "comma separated values",
+        "Comma Separated Values"
+      ],
+      "prediction": "We need to answer: \"What does CSV stand for in file formats?\" This is a straightforward question about the acronym. CSV stands for Comma-Separated Values. It's a format for storing tabular data, where values are separated by commas. The user asks \"What does CSV stand for in file formats?\" So I should answer concisely: CSV stands for Com",
+      "question": "What does CSV stand for in file formats?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.740533329406,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2759.8218999919,
+      "resp_text": "We need to answer: \"What does CSV stand for in file formats?\" This is a straightforward question about the acronym. CSV stands for Comma-Separated Values. It's a format for storing tabular data, where values are separated by commas. The user asks \"What does CSV stand for in file formats?\" So I should answer concisely: CSV stands for Com",
+      "resp_tokens": 58
+    },
+    {
+      "id": "DATA-06",
+      "targets": [
+        "WHERE",
+        "where"
+      ],
+      "prediction": "We need to answer the question: \"What SQL clause is used to filter records in a SELECT query?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.  We need to identify the SQL clause that filters records in a SELECT statement. In SQL, the WHERE clause is used to filter rows from a table. So answer: WHERE clause",
+      "question": "What SQL clause is used to filter records in a SELECT query?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 24.45818191196,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2739.3695999635,
+      "resp_text": "We need to answer the question: \"What SQL clause is used to filter records in a SELECT query?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.
+
+We need to identify the SQL clause that filters records in a SELECT statement. In SQL, the WHERE clause is used to filter rows from a table. So answer: WHERE clause",
+      "resp_tokens": 65
+    },
+    {
+      "id": "DATA-07",
+      "targets": [
+        "INSERT",
+        "insert",
+        "INSERT INTO"
+      ],
+      "prediction": "We need to answer: \"What SQL statement is used to insert new rows into a database table?\" The user asks for the SQL statement. It's straightforward: INSERT INTO ... VALUES (...). So answer: INSERT INTO table_name column1, column2, ... VALUES (value1, value2, ...); Or simply \"INSERT\" statement. Provide brief reasoning",
+      "question": "What SQL statement is used to insert new rows into a database table?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.224406122748,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2704.8950000317,
+      "resp_text": "We need to answer: \"What SQL statement is used to insert new rows into a database table?\" The user asks for the SQL statement. It's straightforward: INSERT INTO ... VALUES (...). So answer: INSERT INTO table_name column1, column2, ... VALUES (value1, value2, ...); Or simply \"INSERT\" statement. Provide brief reasoning",
+      "resp_tokens": 50
+    },
+    {
+      "id": "DATA-08",
+      "targets": [
+        "DELETE",
+        "delete"
+      ],
+      "prediction": "We need to answer: \"What SQL statement is used to remove rows from a database table?\" The user asks for the SQL statement that removes rows. That's DELETE. Possibly also mention FROM clause: DELETE FROM table_name; But the question is straightforward: \"What SQL statement is used to remove rows from a database table?\" Answer: DELETE. Provide brief reasoning",
+      "question": "What SQL statement is used to remove rows from a database table?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 22.132339512782,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2710.9650999773,
+      "resp_text": "We need to answer: \"What SQL statement is used to remove rows from a database table?\" The user asks for the SQL statement that removes rows. That's DELETE. Possibly also mention FROM clause: DELETE FROM table_name; But the question is straightforward: \"What SQL statement is used to remove rows from a database table?\" Answer: DELETE. Provide brief reasoning",
+      "resp_tokens": 58
+    },
+    {
+      "id": "DATA-09",
+      "targets": [
+        "ORDER BY",
+        "order by"
+      ],
+      "prediction": "We need to answer: \"What SQL keyword is used to sort the result set?\" The user asks for a concise answer with brief reasoning and final answer clearly. So we need to state the SQL keyword for sorting results, which is \"ORDER BY\". Provide reasoning: In SQL, to sort rows in a result set, you use the ORDER BY clause. Then final answer:",
+      "question": "What SQL keyword is used to sort the result set?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 23.150731993932,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2807.6866000192,
+      "resp_text": "We need to answer: \"What SQL keyword is used to sort the result set?\" The user asks for a concise answer with brief reasoning and final answer clearly. So we need to state the SQL keyword for sorting results, which is \"ORDER BY\". Provide reasoning: In SQL, to sort rows in a result set, you use the ORDER BY clause. Then final answer:",
+      "resp_tokens": 63
+    },
+    {
+      "id": "DATA-10",
+      "targets": [
+        "yes",
+        "Yes",
+        "valid",
+        "true"
+      ],
+      "prediction": "We need to answer: \"Is null a valid data type in standard JSON? Yes or No.\"  We must reason briefly and then state the final answer clearly.  First, recall that JSON (JavaScript Object Notation) is a subset of JavaScript. In JSON specification, null is not a valid data type; JSON does not have a null type. JSON data types are:",
+      "question": "Is null a valid data type in standard JSON? Yes or No.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.761627142577,
+      "category": "Structured Data",
+      "passed": true,
+      "latency_ms": 2889.9469000171,
+      "resp_text": "We need to answer: \"Is null a valid data type in standard JSON? Yes or No.\"
+
+We must reason briefly and then state the final answer clearly.
+
+First, recall that JSON (JavaScript Object Notation) is a subset of JavaScript. In JSON specification, null is not a valid data type; JSON does not have a null type. JSON data types are:",
+      "resp_tokens": 58
+    },
+    {
+      "id": "LANG-01",
+      "targets": [
+        "cold",
+        "Cold"
+      ],
+      "prediction": "We need to answer the question: \"What is the opposite (antonym) of 'hot'?\" The user asks for a concise solution with brief reasoning and then state the final answer clearly.  We need to provide an antonym of \"hot\". Typically, the opposite of hot is cold. So answer: cold.  But we must follow instructions: \"Solve",
+      "question": "What is the opposite (antonym) of 'hot'?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.51957342262,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2915.8339000423,
+      "resp_text": "We need to answer the question: \"What is the opposite (antonym) of 'hot'?\" The user asks for a concise solution with brief reasoning and then state the final answer clearly.
+
+We need to provide an antonym of \"hot\". Typically, the opposite of hot is cold. So answer: cold.
+
+But we must follow instructions: \"Solve",
+      "resp_tokens": 52
+    },
+    {
+      "id": "LANG-02",
+      "targets": [
+        "slow",
+        "Slow"
+      ],
+      "prediction": "We need to respond to a user query: \"What is the opposite (antonym) of 'fast'?\" The assistant should solve concisely with brief reasoning and state final answer clearly.  We need to provide an answer: the opposite (antonym) of 'fast' is 'slow'. But we should also consider if there are other possible answers? The question is",
+      "question": "What is the opposite (antonym) of 'fast'?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.302122123558,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2901.2354000006,
+      "resp_text": "We need to respond to a user query: \"What is the opposite (antonym) of 'fast'?\" The assistant should solve concisely with brief reasoning and state final answer clearly.
+
+We need to provide an answer: the opposite (antonym) of 'fast' is 'slow'. But we should also consider if there are other possible answers? The question is",
+      "resp_tokens": 54
+    },
+    {
+      "id": "LANG-03",
+      "targets": [
+        "joyful",
+        "glad",
+        "cheerful",
+        "content",
+        "pleased",
+        "delighted"
+      ],
+      "prediction": "We need to answer: \"What is a synonym for 'happy'?\" The user asks for a synonym. As an expert assistant, I should solve concisely with brief reasoning and state the final answer clearly.  I need to provide a synonym for \"happy\". Common synonyms: joyful, glad, pleased, content, etc. I can just give one. The instruction says",
+      "question": "What is a synonym for 'happy'?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.718327235864,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 3045.1438999735,
+      "resp_text": "We need to answer: \"What is a synonym for 'happy'?\" The user asks for a synonym. As an expert assistant, I should solve concisely with brief reasoning and state the final answer clearly.
+
+I need to provide a synonym for \"happy\". Common synonyms: joyful, glad, pleased, content, etc. I can just give one. The instruction says",
+      "resp_tokens": 55
+    },
+    {
+      "id": "LANG-04",
+      "targets": [
+        "adverb",
+        "Adverb"
+      ],
+      "prediction": "We are asked: \"What part of speech is the word 'quickly' in 'She ran quickly'?\" We need to answer concisely with brief reasoning and state the final answer clearly.  The sentence: \"She ran quickly.\" The word \"quickly\" is an adverb. It modifies the verb \"ran\" by indicating how she ran (in haste, with",
+      "question": "What part of speech is the word 'quickly' in 'She ran quickly'?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.511203545934,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2917.1523000114,
+      "resp_text": "We are asked: \"What part of speech is the word 'quickly' in 'She ran quickly'?\" We need to answer concisely with brief reasoning and state the final answer clearly.
+
+The sentence: \"She ran quickly.\" The word \"quickly\" is an adverb. It modifies the verb \"ran\" by indicating how she ran (in haste, with",
+      "resp_tokens": 52
+    },
+    {
+      "id": "LANG-05",
+      "targets": [
+        "noun",
+        "Noun"
+      ],
+      "prediction": "We need to answer: \"What part of speech is the word 'apple'?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.  We need to determine the part of speech of \"apple\". It's a common noun (a fruit). So it's a noun. Could also be used as a verb? No, apple is",
+      "question": "What part of speech is the word 'apple'?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 21.077635571555,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2846.6190999607,
+      "resp_text": "We need to answer: \"What part of speech is the word 'apple'?\" The user asks for a concise answer with brief reasoning and then state the final answer clearly.
+
+We need to determine the part of speech of \"apple\". It's a common noun (a fruit). So it's a noun. Could also be used as a verb? No, apple is",
+      "resp_tokens": 58
+    },
+    {
+      "id": "LANG-06",
+      "targets": [
+        "children",
+        "Children"
+      ],
+      "prediction": "The plural form of \"child\"",
+      "question": "What is the plural form of 'child'?",
+      "think_text": "We need to answer: \"What is the plural form of 'child'?\" This is a simple English grammar question. The singular is \"child\". The plural is \"children\". So answer: children.
+
+But the user might be testing something? No, just a straightforward question. I'll provide concise reasoning and final answer.",
+      "think_tokens": 47,
+      "tps": 18.496740445952,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2919.4333000341,
+      "resp_text": "The plural form of \"child\"",
+      "resp_tokens": 5
+    },
+    {
+      "id": "LANG-07",
+      "targets": [
+        "mice",
+        "Mice"
+      ],
+      "prediction": "We need to answer: \"What is the plural form of 'mouse' (the animal)?\" The user asks for the plural form of 'mouse' as the animal. In English, the plural of \"mouse\" can be tricky because it's often used in singular and plural forms interchangeably (e.g., \"mice\" vs \"mice\"? Actually, the animal is",
+      "question": "What is the plural form of 'mouse' (the animal)?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 18.027980025965,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2995.3438999946,
+      "resp_text": "We need to answer: \"What is the plural form of 'mouse' (the animal)?\" The user asks for the plural form of 'mouse' as the animal. In English, the plural of \"mouse\" can be tricky because it's often used in singular and plural forms interchangeably (e.g., \"mice\" vs \"mice\"? Actually, the animal is",
+      "resp_tokens": 52
+    },
+    {
+      "id": "LANG-08",
+      "targets": [
+        "went",
+        "Went"
+      ],
+      "prediction": "We need to answer: \"What is the past tense of the verb 'go'?\" The user asks for the past tense of the verb 'go'. This is a simple grammar question. The past tense of \"go\" (as in go to somewhere) is \"went\". So answer: went.  But the instruction says: \"You are an expert assistant. Solve",
+      "question": "What is the past tense of the verb 'go'?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.299194551336,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2901.6755000339,
+      "resp_text": "We need to answer: \"What is the past tense of the verb 'go'?\" The user asks for the past tense of the verb 'go'. This is a simple grammar question. The past tense of \"go\" (as in go to somewhere) is \"went\". So answer: went.
+
+But the instruction says: \"You are an expert assistant. Solve",
+      "resp_tokens": 54
+    },
+    {
+      "id": "LANG-09",
+      "targets": [
+        "26",
+        "twenty-six",
+        "twenty six"
+      ],
+      "prediction": "We need to answer: \"How many letters are in the standard English alphabet?\" The user asks a simple question. We need to provide a concise answer with brief reasoning and state the final answer clearly.  The standard English alphabet has 26 letters (A-Z). So answer: 26.  We need to follow instructions: \"Solve concisely with brief reasoning and state",
+      "question": "How many letters are in the standard English alphabet?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 20.48241743367,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2831.697000016,
+      "resp_text": "We need to answer: \"How many letters are in the standard English alphabet?\" The user asks a simple question. We need to provide a concise answer with brief reasoning and state the final answer clearly.
+
+The standard English alphabet has 26 letters (A-Z). So answer: 26.
+
+We need to follow instructions: \"Solve concisely with brief reasoning and state",
+      "resp_tokens": 56
+    },
+    {
+      "id": "LANG-10",
+      "targets": [
+        "a, e, i, o, u",
+        "a, e, i, o, and u",
+        "a, e, i, o and u",
+        "a,e,i,o,u",
+        "aeiou",
+        "A, E, I, O, U"
+      ],
+      "prediction": "We are asked: \"Name the five vowels in the English alphabet.\" This is a straightforward question. The English alphabet has 5 vowels? Actually, there are more than 5 vowels if we consider letters like 'y' sometimes, but typically the five vowels are A, E, I, O, U. The question likely expects those five. So answer: A,",
+      "question": "Name the five vowels in the English alphabet.",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 19.859596760011,
+      "category": "Language & Semantics",
+      "passed": true,
+      "latency_ms": 2920.5023999675,
+      "resp_text": "We are asked: \"Name the five vowels in the English alphabet.\" This is a straightforward question. The English alphabet has 5 vowels? Actually, there are more than 5 vowels if we consider letters like 'y' sometimes, but typically the five vowels are A, E, I, O, U. The question likely expects those five. So answer: A,",
+      "resp_tokens": 56
     }
   ],
-  "passed": 5,
+  "passed": 92,
   "model": "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf",
-  "accuracy_pct": 100,
-  "total_questions": 5
+  "accuracy_pct": 92,
+  "total_questions": 100
 }

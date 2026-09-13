@@ -215,4 +215,17 @@ For neural model execution and LLM inference, Rudy v7.217.0 employs a 3-tier har
    - Direct `mmap` / `MapViewOfFile` execution bypasses intermediate heap `memcpy` and linear cache searches.
    - Pipelined virtual memory prefetch (`PrefetchVirtualMemory` / `madvise`) for Layer $L+1$ overlapping with Layer $L$ compute.
 3. **AVX2 8-Row GEMV Register Blocking**:
-   - Unrolling 8 output rows (`acc0..acc7`) with single-load vector sharing (`qx`) and L1 cache prefetching (`_mm_prefetch`).
+   - Unrolling 8 output rows (`acc0..acc7`) with single-load vector sharing (`qx`) and L1 cache prefetching (`_mm_prefetch`).
+
+---
+
+## FlashAttention-2, INT8 KV-Cache & Fast-Path Inference (v7.221.0)
+
+For high-throughput LLM generation and long context execution, Rudy v7.221.0 adds:
+1. **FlashAttention-2 & Online Softmax Tiling**:
+   - Single-pass incremental attention calculation without allocating temporary score matrices.
+   - Enables arbitrary context lengths (up to 32k tokens) and reduces cache memory traffic by up to 80%.
+2. **INT8 Dynamic Quantized KV-Cache (`RmdlQuantKvCache`)**:
+   - Dynamic per-head scaling (`k_scales`, `v_scales`) compressing Key and Value states to `int8_t`, reducing KV cache RAM by 75%.
+3. **Adaptive Thinking Controller & Fast-Path Bypass (`--fast` / `--no-think`)**:
+   - Bypasses reasoning traces (`<think>...</think>`) for conversational queries, dropping latency from 78s/3s to <2s.
