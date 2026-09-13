@@ -452,15 +452,18 @@ Value rsiGetTelemetryNative(int argCount, Value* args) {
 
     Value vGen = NUMBER_VAL(0.0);
     Value vScore = NUMBER_VAL(0.0);
+    Value vBest = NUMBER_VAL(0.0);
     Value vProm = NUMBER_VAL(0.0);
     Value vRoll = NUMBER_VAL(0.0);
     dictGetStr(session, "generation", &vGen);
     dictGetStr(session, "current_score", &vScore);
+    dictGetStr(session, "best_score", &vBest);
     dictGetStr(session, "promotions", &vProm);
     dictGetStr(session, "rollbacks", &vRoll);
 
     dictSetStr(telemetry, "generation", vGen);
     dictSetStr(telemetry, "current_score", vScore);
+    dictSetStr(telemetry, "best_score", vBest);
     dictSetStr(telemetry, "promotions", vProm);
     dictSetStr(telemetry, "rollbacks", vRoll);
     dictSetStr(telemetry, "history", vHist);

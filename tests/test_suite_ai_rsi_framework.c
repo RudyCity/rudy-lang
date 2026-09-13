@@ -118,6 +118,7 @@ void testAiRsiFrameworkSuite(void) {
         "assert summary['promotions'] >= 1, 'Should have promoted generations'\n"
         "telemetry = rsi.get_telemetry(session)\n"
         "assert telemetry['generation'] == 3, 'Telemetry generation mismatch'\n"
+        "assert telemetry['best_score'] > 0.70, 'Telemetry best_score should be positive'\n"
         "assert len(telemetry['history']) == 3, 'Telemetry should have 3 history records'\n"
         "assert telemetry['history'][0]['generation'] == 1, 'First history record generation mismatch'\n"
         "assert telemetry['history'][2]['generation'] == 3, 'Third history record generation mismatch'\n";

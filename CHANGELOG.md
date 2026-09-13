@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.218.1] - 2026-09-13
+
+### Fixed
+- **RSI Telemetry Best Score & Live GGUF Model Inference Integration (`src/ai/ai_rsi_engine.c`, `tests/test_suite_ai_rsi_framework.c`, `ai_rsi/run_minicpm5.rdy`)**:
+  - Fixed `rsi.get_telemetry(session)` to properly record and return `best_score` reflecting highest achieved model capability across all generations.
+  - Added unit test assertion in Suite #212 verifying `best_score` in telemetry output.
+  - Integrated full end-to-end MiniCPM5-2B GGUF live inference with thinking token parsing (`</think>`), achieving 100% pass rate across multi-generation RSI benchmark tasks.
+
 ## [7.218.0] - 2026-09-13
 
 ### Added

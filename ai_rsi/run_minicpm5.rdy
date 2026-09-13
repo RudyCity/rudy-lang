@@ -1,0 +1,167 @@
+# ai_rsi/run_minicpm5.rdy
+# Rudy AI Recursive Self-Improvement (RSI) with MiniCPM5-2B-Q4_K_M.gguf
+# Real GGUF Inference with Explicit Thinking vs Response Token Separation
+
+import llama
+import rsi
+import time
+from ai_rsi.evaluator import split_thinking, verify_solution
+
+MODEL_PATH  = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
+GENERATIONS = 3
+MAX_TOKENS  = 160
+N_CTX       = 2048
+TEMPERATURE = 0.4
+TOP_P       = 0.9
+N_THREADS   = 8
+
+TASKS = [
+    {"id": "math_basic",      "domain": "math",      "difficulty": 0.3, "prompt": "What is 17 multiplied by 8? Answer with the number only.",                                            "target": "136"},
+    {"id": "python_fib",      "domain": "coding",    "difficulty": 0.5, "prompt": "Write a Python one-liner that returns the 10th Fibonacci number (0-indexed). Answer with code only.", "target": "fib"},
+    {"id": "logic_syllogism", "domain": "logic",     "difficulty": 0.4, "prompt": "All humans are mortal. Socrates is a human. Therefore, what is Socrates?",                            "target": "mortal"},
+    {"id": "geo_area",        "domain": "math",      "difficulty": 0.4, "prompt": "What is the area of a circle with radius 7? Use pi=3.14159. Round to 2 decimal places.",              "target": "153.94"},
+    {"id": "sort_algo",       "domain": "coding",    "difficulty": 0.6, "prompt": "Name the sorting algorithm with worst-case O(n log n) that uses divide and conquer.",                  "target": "merge sort"},
+    {"id": "capital_city",    "domain": "knowledge", "difficulty": 0.2, "prompt": "What is the capital city of Indonesia? One word answer.",                                              "target": "Jakarta"}
+]
+
+def run_generation(ctx, tasks, gen_idx, token_stats):
+    trajectories = []
+    print(f"\n>>> [Generation {gen_idx}/{GENERATIONS}] - Executing {len(tasks)} Benchmark Tasks:")
+    print("--------------------------------------------------------------------------------")
+    
+    for t in tasks:
+        prompt = t["prompt"]
+        t0 = time.time()
+        raw_output = ctx.generate(prompt, MAX_TOKENS)
+        dur = (time.time() - t0) * 1000.0
+
+        parsed = split_thinking(raw_output)
+        thinking = parsed["thinking"]
+        response = parsed["response"]
+        th_tokens = parsed["thinking_tokens"]
+        res_tokens = parsed["response_tokens"]
+
+        token_stats["total_thinking_tokens"] = token_stats["total_thinking_tokens"] + th_tokens
+        token_stats["total_response_tokens"] = token_stats["total_response_tokens"] + res_tokens
+        token_stats["total_tokens"] = token_stats["total_tokens"] + th_tokens + res_tokens
+
+        verified, score_val = verify_solution(t, raw_output)
+
+        traj = {
+            "task_id": t["id"],
+            "prompt": prompt,
+            "solution": response if len(response) > 0 else raw_output,
+            "thinking": thinking,
+            "thinking_tokens": th_tokens,
+            "response_tokens": res_tokens,
+            "score": score_val,
+            "verified": verified,
+            "latency_ms": dur
+        }
+        trajectories.append(traj)
+
+        status_tag = "PASS" if verified else "FAIL"
+        print(f"  [{status_tag}] Task: {t['id']} | Total Dur: {dur:.0f} ms | Score: {score_val:.2f}")
+        
+        if len(thinking) > 0:
+            preview_think = thinking.replace("\n", " ")[:90]
+            print(f"         [THINKING] ({th_tokens} tokens): '{preview_think}...'")
+        else:
+            print("         [THINKING] (0 tokens): [Direct Response / No Reasoning Block]")
+
+        preview_res = response.replace("\n", " ").strip()
+        if len(preview_res) == 0:
+            preview_res = "[Incomplete - cut off before final answer]"
+        print(f"         [RESPONSE] ({res_tokens} tokens): '{preview_res[:100]}'")
+        print("--------------------------------------------------------------------------------")
+
+    return trajectories
+
+print("================================================================================")
+print("     Rudy AI Recursive Self-Improvement (RSI) - MiniCPM5-2B GGUF Live Demo      ")
+print("================================================================================")
+print(f"Model Path    : {MODEL_PATH}")
+print(f"Generations   : {GENERATIONS}")
+print(f"Task Count    : {len(TASKS)}")
+print(f"Max Tokens    : {MAX_TOKENS}")
+print(f"Temperature   : {TEMPERATURE}")
+print("Token Mode    : Explicit Separation ([THINKING] vs [RESPONSE])")
+print("--------------------------------------------------------------------------------")
+
+print("Loading MiniCPM5-2B model via native llama engine...")
+t_load = time.time()
+model  = llama.load(MODEL_PATH, 0)
+info   = model.info()
+print(f"  Model Loaded in {(time.time() - t_load)*1000.0:.0f} ms")
+print(f"  Vocab Size : {info['vocab_size']} | Ctx Window: {info['context_length']} | Layers: {info['layer_count']}")
+print(f"  Engine     : {info['backend']}")
+print("--------------------------------------------------------------------------------")
+
+ctx = model.create_context(N_CTX, 512, N_THREADS, TEMPERATURE, TOP_P)
+
+session = rsi.create_session({
+    "model_path":            MODEL_PATH,
+    "max_generations":       GENERATIONS,
+    "baseline_score":        0.60,
+    "convergence_threshold": 0.90,
+    "regression_tolerance":  0.03,
+    "learning_rate":         0.001
+})
+
+print("RSI Session Initialized | Baseline Accuracy Score: 60.0%")
+print("================================================================================")
+
+token_stats = {
+    "total_thinking_tokens": 0,
+    "total_response_tokens": 0,
+    "total_tokens": 0
+}
+
+for gen in range(1, GENERATIONS + 1):
+    trajs       = run_generation(ctx, TASKS, gen, token_stats)
+    step_result = rsi.step(session, TASKS)
+    promoted    = step_result.get("promoted", False)
+    score       = step_result.get("score", 0.0) * 100.0
+    loss        = step_result.get("loss", 0.0)
+    curated     = step_result.get("curated_count", 0)
+    action      = "PROMOTED (New Best Checkpoint)" if promoted else "ROLLBACK (Regression Guard)"
+    
+    print(f"\n  >> GENERATION {gen} RESULT: {action}")
+    print(f"     Capability Score : {score:.2f}%")
+    print(f"     Objective Loss   : {loss:.5f}")
+    print(f"     Curated Dataset  : {curated} high-confidence trajectories")
+    print("================================================================================")
+
+print("\n================================================================================")
+print("              RSI MULTI-GENERATION TELEMETRY & TOKEN BREAKDOWN                  ")
+print("================================================================================")
+tel         = rsi.get_telemetry(session)
+final_score = tel.get("current_score", 0.0) * 100.0
+best_score  = tel.get("best_score", 0.0) * 100.0
+promotions  = int(tel.get("promotions", 0))
+rollbacks   = int(tel.get("rollbacks", 0))
+gen_done    = int(tel.get("generation", 0))
+
+th_toks = token_stats["total_thinking_tokens"]
+res_toks = token_stats["total_response_tokens"]
+tot_toks = token_stats["total_tokens"]
+ratio = (th_toks / res_toks) if res_toks > 0 else 0.0
+th_pct = (th_toks / tot_toks * 100.0) if tot_toks > 0 else 0.0
+res_pct = (res_toks / tot_toks * 100.0) if tot_toks > 0 else 0.0
+
+print(f"  Total Generations Executed : {gen_done}")
+print(f"  Final Capability Score     : {final_score:.2f}%")
+print(f"  Best Capability Score      : {best_score:.2f}%")
+print(f"  Total Promotions           : {promotions}")
+print(f"  Total Rollbacks (Guarded)  : {rollbacks}")
+print("  ----------------------------------------------------------------------------")
+print("  TOKEN METRICS (Thinking vs Response):")
+print(f"  * Total Thinking Tokens    : {th_toks} tokens ({th_pct:.1f}%)")
+print(f"  * Total Response Tokens    : {res_toks} tokens ({res_pct:.1f}%)")
+print(f"  * Total Output Tokens      : {tot_toks} tokens")
+print(f"  * Thinking / Response Ratio: {ratio:.2f}x (reasoning density)")
+print("================================================================================")
+
+ctx.close()
+model.close()
+print("MiniCPM5-2B RSI session finished cleanly.")
