@@ -244,6 +244,7 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     bool addTopicIndex = false;
     int numTopics = 8;
     float coreRatio = 0.25f;
+    int finalTopK = 2;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -268,6 +269,8 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "gate_rank", &v) && (IS_NUMBER(v) || IS_INT(v))) gateRank = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "num_topics", &v) && (IS_NUMBER(v) || IS_INT(v))) numTopics = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "core_ratio", &v) && IS_NUMBER(v)) coreRatio = (float)AS_NUMBER(v);
+        finalTopK = (numTopics >= 32) ? 4 : 2;
+        if (dictGetByCString(cfg, "top_k", &v) && (IS_NUMBER(v) || IS_INT(v))) finalTopK = (int)AS_NUMBER(v);
     }
 
     snprintf(fullPrec, sizeof(fullPrec), "%s", prec);
@@ -278,7 +281,7 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     }
     if (addTopicIndex && !strstr(fullPrec, "topic-index")) {
         char tiBuf[128];
-        snprintf(tiBuf, sizeof(tiBuf), ";topic-index;num-topics=%d;core-ratio=%.2f", numTopics, coreRatio);
+        snprintf(tiBuf, sizeof(tiBuf), ";topic-index;num-topics=%d;core-ratio=%.2f;top-k=%d", numTopics, coreRatio, finalTopK);
         strncat(fullPrec, tiBuf, sizeof(fullPrec) - strlen(fullPrec) - 1);
     }
     prec = fullPrec;

@@ -217,5 +217,6 @@ void testRealPythonLibrarySyntaxSuite(void);
 void testAiTopicIndexSuite(void);
 void testAiRmdlMmapSuite(void);
 void testAiRsiFrameworkSuite(void);
+void testDendriticArchSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

@@ -539,6 +539,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         const char* tkStr = strstr(precision, "top-k=");
         if (!tkStr) tkStr = strstr(precision, "top_k=");
         if (tkStr) { int val = atoi(tkStr + 6); if (val > 0 && val <= numTopics) topK = val; }
+        else if (numTopics >= 32) { topK = 4; }
         const char* thStr = strstr(precision, "threshold=");
         if (thStr) threshold = (float)atof(thStr + 10);
     }

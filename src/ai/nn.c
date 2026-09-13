@@ -4,6 +4,7 @@
 #include "rudy/ai/ai_advanced_arch.h"
 #include "rudy/ai/ai_frontier_arch.h"
 #include "rudy/ai/ai_deepseek_arch.h"
+#include "rudy/ai/ai_dendritic_arch.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
@@ -839,6 +840,11 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     Value deepseekResult;
     if (nnForwardDeepSeekArch(typeName, dict, argCount, args, &deepseekResult)) {
         return deepseekResult;
+    }
+
+    Value dendriticResult;
+    if (nnForwardDendriticArch(typeName, dict, argCount, args, &dendriticResult)) {
+        return dendriticResult;
     }
 
     return args[0];

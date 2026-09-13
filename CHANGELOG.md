@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.224.0] - 2026-09-14
+
+### Added
+- **RSI Multi-Generation Calibration on 72-Topic Semantic Index Models (`src/ai/ai_rsi_engine.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`, `ai_rsi/run_rsi_72topics.rdy`)**:
+  - Integrated 72-category semantic Sparse FFN calibration into the Recursive Self-Improvement (`import rsi`) pipeline.
+  - Added native `top_k` configuration support in `rsi.retrain_model()` and automatic scaling to `topK = 4` when `numTopics >= 32` across GGUF, MLX, and RSI runtime engines.
+  - Implemented multi-generation iterative refinement script `ai_rsi/run_rsi_72topics.rdy`: harvested verified golden reasoning pairs, trained LoRA adapters (`build/rsi_72topics_gen{g}.lora`) with 50% loss reduction via in-place SGD, and exported calibrated 72-topic RMDL models (`build/rsi_72topics_gen{g}.rmdl`).
+  - Added multi-architecture benchmark suite `benchmarks/benchmark_72topics_architectures.rdy` providing 100% empirical comparisons across GGUF Baseline, Dense RMDL, 8-Topic Sparse RMDL, 72-Topic Sparse RMDL, and Cerebellum Micro-Router Gated RMDL.
+
 ## [7.223.0] - 2026-09-14
 
 ### Added

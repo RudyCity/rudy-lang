@@ -271,6 +271,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         if (tkStr) {
             int val = atoi(tkStr + 6);
             if (val > 0 && val <= numTopics) topK = val;
+        } else if (numTopics >= 32) {
+            topK = 4;
         }
         const char* thStr = strstr(precision, "threshold=");
         if (thStr) topicThreshold = (float)atof(thStr + 10);

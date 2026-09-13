@@ -8,6 +8,7 @@
 #include "rudy/ai/ai_advanced_arch.h"
 #include "rudy/ai/ai_frontier_arch.h"
 #include "rudy/ai/ai_deepseek_arch.h"
+#include "rudy/ai/ai_dendritic_arch.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/ai_serving.h"
 #include "rudy/ai/ai_gguf_converter.h"
@@ -897,6 +898,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "AgenticToolCaller", nnAgenticToolCallerNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
     registerDeepSeekArchModule(torchMod, nnMod);
+    registerDendriticArchModule(torchMod, nnMod);
     tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
 
     // Submodules: torch.nn.functional
@@ -961,7 +963,6 @@ void registerTorchModule(void) {
     defineNativeInTable(&plotMod->globals, "plot_loss", plotLossNative, -1);
     registerAiDeviceModules(torchMod);
     registerAiTrainingModules(torchMod);
-
     // Model Serialization (.rmdl container)
     defineNativeInTable(&torchMod->globals, "export_model", torchExportModelNative, -1);
     defineNativeInTable(&torchMod->globals, "save_model", torchExportModelNative, -1);
@@ -976,7 +977,6 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "export_gguf", torchExportGgufNative, -1);
     defineNativeInTable(&torchMod->globals, "compress_model", torchCompressModelNative, -1);
     defineNativeInTable(&torchMod->globals, "retrain_model", torchRetrainModelNative, -1);
-
     // Neural Assembly Serialization (.rasm container) & Training
     defineNativeInTable(&torchMod->globals, "export_asm", torchExportAsmNative, -1);
     defineNativeInTable(&torchMod->globals, "load_asm", torchLoadAsmNative, 1);

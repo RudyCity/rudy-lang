@@ -12,6 +12,7 @@
 
 void testDistillRetrainSuite(void) {
     printf("Running Model Distillation & Calibration Retrain Suite...\n");
+    initVM();
 
     /* ========================================================================
      * 1. Argument Validation Test for torchRetrainModelNative

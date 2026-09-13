@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.223.0
+## 🚀 Key Features of Rudy v7.224.0
 
 ### 0. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN Routing (v7.223.0)
 Rudy v7.223.0 expands semantic category clustering in the RMDL neural engine from 16 to **72 fine-grained topic categories** across 8 core domains:
