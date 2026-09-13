@@ -534,6 +534,8 @@ This fails the build on any unformatted file, so PRs that touch
 | Execute native inference from assembly            | `rudy run-asm model.rasm --bench`                                              |
 | Train model directly in assembly via SGD          | `rudy train-asm model.rasm --epochs 20 --lr 0.01 --bench`                       |
 | Generate text from .rmdl model                    | `rudy run-model model.rmdl --prompt "Hello"`                                   |
+| Generate text with NVIDIA CUDA GPU acceleration   | `rudy run-model model.rmdl --prompt "Hello" --gpu`                             |
+| Run zero-copy NVMe SSD mmap text generation       | `rudy run-model model.rmdl --prompt "Hello" --mmap --nvme-cache 256`            |
 | Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |
 | Compress model weights (int4, bit1, ternary)      | `rudy model compress in.rmdl -o out.rmdl --quant int4`                          |
 | Convert GGUF to RMDL with topic indexing          | `rudy gguf-to-rmdl in.gguf -o out.rmdl --topic-index`                          |
