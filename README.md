@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.208.0
+## 🚀 Key Features of Rudy v7.209.0
 
 ### 0. Semantic Topic Indexing & Category-Aware Sparse FFN (v7.206.0)
 Rudy v7.206.0 introduces brain-inspired semantic topic and category indexing during model conversion and execution:

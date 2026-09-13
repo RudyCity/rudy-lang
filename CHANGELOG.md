@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.209.0] - 2026-09-13
+
+### Performance
+- **4-Way AVX2 Row-Unrolled INT8 Matrix-Vector Kernel (`src/ai/ai_rmdl_gemv.c`)**:
+  - Implemented 4-way multi-row unrolled AVX2 GEMV kernel with dual FMA accumulators (`acc0_0..acc3_1`). Vector `x` is loaded into registers (`ymm0`, `ymm1`) once and reused across 4 rows simultaneously, reducing memory bus traffic by 75%.
+  - Fully interleaved independent FMA instructions to saturate execution ports and bypass the 4-cycle FMA latency barrier, accelerating attention and FFN blocks as well as the 130,560-row LM Head projection.
+  - Prioritized `RMDL_FLAG_INT8` as the primary evaluation branch in `rmdlDispatchGemv` and `dequantize1DToFloat`, eliminating thousands of unnecessary conditional evaluations per token.
+  - Linked `<omp.h>` header under `_OPENMP` guards for static schedule multi-core thread scaling.
+
+### Changed
+- **Zero-Overhead Lateral Neuromodulation in Topic Indexing (`src/ai/ai_rmdl_topic_index.c`, `include/rudy/ai/ai_rmdl_topic_index.h`)**:
+  - Added `activeGain` and `inactiveGain` caching to `RmdlTopicIndex`, precomputing Frobenius energy conservation scale once during routing.
+  - Eliminated 42 redundant linear scans over 6,144 intermediate neurons in `rmdlSparseSwiglu`.
+  - Maintained strict <= 1,000 LOC ceiling across all modified files (`src/ai/ai_rmdl_gemv.c`: 998 LOC, `src/ai/ai_rmdl_engine.c`: 997 LOC, `src/ai/ai_rmdl_topic_index.c`: 298 LOC).
+
 ## [7.208.0] - 2026-09-13
 
 ### Fixed

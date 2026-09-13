@@ -701,7 +701,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
-                rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask);
+                rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask, ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
             } else {
                 rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
                 rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);

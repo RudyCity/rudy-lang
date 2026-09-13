@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
+
 #if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
 #include <immintrin.h>
 #define RUDY_HAS_AVX2 1
@@ -160,34 +164,65 @@ static void rmdlGemvInt8(const float* x, const int8_t* raw, float scale,
     long nRows = (long)outDim;
     long j;
 #pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows; j++) {
+    for (j = 0; j <= nRows - 4; j += 4) {
 #else
-    for (int64_t j = 0; j < outDim; j++) {
+    for (int64_t j = 0; j <= outDim - 4; j += 4) {
 #endif
-        const int8_t* row = raw + (int64_t)j * inDim;
-        float dot = 0.0f;
+        const int8_t* r0 = raw + (int64_t)(j + 0) * inDim;
+        const int8_t* r1 = raw + (int64_t)(j + 1) * inDim;
+        const int8_t* r2 = raw + (int64_t)(j + 2) * inDim;
+        const int8_t* r3 = raw + (int64_t)(j + 3) * inDim;
 #if defined(RUDY_HAS_AVX2)
-        __m256 vacc0 = _mm256_setzero_ps();
-        __m256 vacc1 = _mm256_setzero_ps();
+        __m256 acc0 = _mm256_setzero_ps(), acc1 = _mm256_setzero_ps();
+        __m256 acc2 = _mm256_setzero_ps(), acc3 = _mm256_setzero_ps();
         int64_t i = 0;
         for (; i + 16 <= inDim; i += 16) {
-            __m128i q = _mm_loadu_si128((const __m128i*)(row + i));
-            __m256 f_lo = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q));
-            __m256 f_hi = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q, 8)));
             __m256 vx_lo = _mm256_loadu_ps(x + i);
             __m256 vx_hi = _mm256_loadu_ps(x + i + 8);
-            vacc0 = _mm256_fmadd_ps(vx_lo, f_lo, vacc0);
-            vacc1 = _mm256_fmadd_ps(vx_hi, f_hi, vacc1);
+            __m128i q0 = _mm_loadu_si128((const __m128i*)(r0 + i));
+            __m128i q1 = _mm_loadu_si128((const __m128i*)(r1 + i));
+            __m128i q2 = _mm_loadu_si128((const __m128i*)(r2 + i));
+            __m128i q3 = _mm_loadu_si128((const __m128i*)(r3 + i));
+            acc0 = _mm256_fmadd_ps(vx_lo, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q0)), acc0);
+            acc0 = _mm256_fmadd_ps(vx_hi, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q0, 8))), acc0);
+            acc1 = _mm256_fmadd_ps(vx_lo, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q1)), acc1);
+            acc1 = _mm256_fmadd_ps(vx_hi, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q1, 8))), acc1);
+            acc2 = _mm256_fmadd_ps(vx_lo, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q2)), acc2);
+            acc2 = _mm256_fmadd_ps(vx_hi, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q2, 8))), acc2);
+            acc3 = _mm256_fmadd_ps(vx_lo, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q3)), acc3);
+            acc3 = _mm256_fmadd_ps(vx_hi, _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q3, 8))), acc3);
         }
-        __m256 vacc = _mm256_add_ps(vacc0, vacc1);
-        __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(vacc), _mm256_extractf128_ps(vacc, 1));
-        hsum = _mm_hadd_ps(hsum, hsum);
-        hsum = _mm_hadd_ps(hsum, hsum);
-        dot = _mm_cvtss_f32(hsum);
-        for (; i < inDim; i++) dot += x[i] * (float)row[i];
+        __m128 h0 = _mm_add_ps(_mm256_castps256_ps128(acc0), _mm256_extractf128_ps(acc0, 1));
+        __m128 h1 = _mm_add_ps(_mm256_castps256_ps128(acc1), _mm256_extractf128_ps(acc1, 1));
+        __m128 h2 = _mm_add_ps(_mm256_castps256_ps128(acc2), _mm256_extractf128_ps(acc2, 1));
+        __m128 h3 = _mm_add_ps(_mm256_castps256_ps128(acc3), _mm256_extractf128_ps(acc3, 1));
+        h0 = _mm_hadd_ps(h0, h0); h0 = _mm_hadd_ps(h0, h0);
+        h1 = _mm_hadd_ps(h1, h1); h1 = _mm_hadd_ps(h1, h1);
+        h2 = _mm_hadd_ps(h2, h2); h2 = _mm_hadd_ps(h2, h2);
+        h3 = _mm_hadd_ps(h3, h3);
+        float d0 = _mm_cvtss_f32(h0), d1 = _mm_cvtss_f32(h1);
+        float d2 = _mm_cvtss_f32(h2), d3 = _mm_cvtss_f32(h3);
+        for (; i < inDim; i++) {
+            float xi = x[i];
+            d0 += xi * (float)r0[i]; d1 += xi * (float)r1[i];
+            d2 += xi * (float)r2[i]; d3 += xi * (float)r3[i];
+        }
+        y[j + 0] = d0 * scale; y[j + 1] = d1 * scale;
+        y[j + 2] = d2 * scale; y[j + 3] = d3 * scale;
 #else
-        for (int64_t i = 0; i < inDim; i++) dot += x[i] * (float)row[i];
+        float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f, d3 = 0.0f;
+        for (int64_t i = 0; i < inDim; i++) {
+            float xi = x[i];
+            d0 += xi * (float)r0[i]; d1 += xi * (float)r1[i];
+            d2 += xi * (float)r2[i]; d3 += xi * (float)r3[i];
+        }
+        y[j + 0] = d0 * scale; y[j + 1] = d1 * scale;
+        y[j + 2] = d2 * scale; y[j + 3] = d3 * scale;
 #endif
+    }
+    for (j = (long)((outDim / 4) * 4); j < nRows; j++) {
+        const int8_t* row = raw + (int64_t)j * inDim; float dot = 0.0f;
+        for (int64_t i = 0; i < inDim; i++) dot += x[i] * (float)row[i];
         y[j] = dot * scale;
     }
 }
@@ -732,10 +767,8 @@ static void rmdlGemvInt4(const float* x, const uint8_t* raw, float scale,
         int64_t i = 0;
         for (; i + 1 < inDim; i += 2) {
             uint8_t b = row[i >> 1];
-            int q0 = (int)(b & 0x0F);
-            if (q0 >= 8) q0 -= 16;
-            int q1 = (int)((b >> 4) & 0x0F);
-            if (q1 >= 8) q1 -= 16;
+            int q0 = (int)(b & 0x0F); if (q0 >= 8) q0 -= 16;
+            int q1 = (int)((b >> 4) & 0x0F); if (q1 >= 8) q1 -= 16;
             dot += x[i] * (float)q0 + x[i + 1] * (float)q1;
         }
         if (i < inDim) {
@@ -843,41 +876,23 @@ void rmdlDispatchGemv(const float* x, ObjTensor* W, float* y, int64_t inDim, int
     float scale = (float)W->scalarParam;
     if (scale == 0.0f) scale = 1.0f;
 
-    if (flags & RMDL_FLAG_Q8_0) {
-        rmdlGemvQ8_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q4_0) {
-        rmdlGemvQ4_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q3_0) {
-        rmdlGemvQ3_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q2_0) {
-        rmdlGemvQ2_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q1_58_0) {
-        rmdlGemvQ1_58_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q1_0) {
-        rmdlGemvQ1_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q05_0) {
-        rmdlGemvQ05_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_Q025_0) {
-        rmdlGemvQ025_0(x, W->gpuPointer, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_BIT1) {
-        rmdlGemv1Bit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
-        rmdlGemvSubBit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim, flags);
-    } else if (flags & RMDL_FLAG_TERNARY) {
-        rmdlGemvTernary(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_INT4) {
-        rmdlGemvInt4(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_INT2) {
-        rmdlGemvInt2(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (flags & RMDL_FLAG_INT8) {
-        rmdlGemvInt8(x, (const int8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    } else if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
-        rmdlGemvFp16(x, (const uint16_t*)W->gpuPointer, y, inDim, outDim);
-    } else if (W->data != NULL) {
-        rmdlGemvFloat(x, W->data, NULL, y, inDim, outDim);
-    } else if (W->gpuPointer != NULL) {
-        rmdlGemvFloat(x, NULL, (const float*)W->gpuPointer, y, inDim, outDim);
-    }
+    if (flags & RMDL_FLAG_INT8) rmdlGemvInt8(x, (const int8_t*)W->gpuPointer, scale, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q8_0) rmdlGemvQ8_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q4_0) rmdlGemvQ4_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q3_0) rmdlGemvQ3_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q2_0) rmdlGemvQ2_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q1_58_0) rmdlGemvQ1_58_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q1_0) rmdlGemvQ1_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q05_0) rmdlGemvQ05_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_Q025_0) rmdlGemvQ025_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_BIT1) rmdlGemv1Bit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
+    else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) rmdlGemvSubBit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim, flags);
+    else if (flags & RMDL_FLAG_TERNARY) rmdlGemvTernary(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_INT4) rmdlGemvInt4(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
+    else if (flags & RMDL_FLAG_INT2) rmdlGemvInt2(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
+    else if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) rmdlGemvFp16(x, (const uint16_t*)W->gpuPointer, y, inDim, outDim);
+    else if (W->data != NULL) rmdlGemvFloat(x, W->data, NULL, y, inDim, outDim);
+    else if (W->gpuPointer != NULL) rmdlGemvFloat(x, NULL, (const float*)W->gpuPointer, y, inDim, outDim);
 }
 
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
@@ -891,6 +906,11 @@ void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
         return;
     }
     if (!t->gpuPointer) return;
+    if (flags & RMDL_FLAG_INT8) {
+        const int8_t* p8 = (const int8_t*)t->gpuPointer;
+        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (float)p8[i] * scale;
+        return;
+    }
     if (rmdlIsBlockQuantized(flags)) {
         dequantizeRowBlock(flags, t->gpuPointer, out, count);
         return;
@@ -907,27 +927,20 @@ void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
         }
     } else if (flags & RMDL_FLAG_INT2) {
         static const float qTable[4] = { 0.0f, 1.0f, -2.0f, -1.0f };
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) {
-            out[i] = qTable[(raw[i >> 2] >> ((i & 3) * 2)) & 0x03] * scale;
-        }
+        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = qTable[(raw[i >> 2] >> ((i & 3) * 2)) & 0x03] * scale;
     } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
         int wPerBit = rmdlSubBitWeightsPerBit(flags);
         for (int64_t i = 0; i < count && i < t->totalElements; i++) {
             int64_t bitIdx = i / wPerBit;
             out[i] = (raw[bitIdx >> 3] & (1 << (int)(bitIdx & 7))) ? scale : -scale;
         }
-    } else if (flags & RMDL_FLAG_INT8) {
-        const int8_t* p8 = (const int8_t*)raw;
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (float)p8[i] * scale;
     } else if (flags & RMDL_FLAG_TERNARY) {
         for (int64_t i = 0; i < count && i < t->totalElements; i++) {
             uint8_t c = (raw[i >> 2] >> ((i & 3) * 2)) & 0x03;
             out[i] = ((c == 1) ? 1.0f : ((c == 2) ? -1.0f : 0.0f)) * scale;
         }
     } else if (flags & RMDL_FLAG_BIT1) {
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) {
-            out[i] = (raw[i / 8] & (1 << (i % 8))) ? scale : -scale;
-        }
+        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (raw[i / 8] & (1 << (i % 8))) ? scale : -scale;
     } else {
         const float* fraw = (const float*)raw;
         for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = fraw[i];
@@ -943,47 +956,42 @@ void rmdlDequantizeEmbeddingRow(ObjTensor* emb, int64_t tokenId, float* out, int
     if (emb->data != NULL) {
         const double* row = emb->data + tokenId * dim;
         for (int64_t d = 0; d < dim; d++) out[d] = (float)row[d];
-    } else if (rmdlIsBlockQuantized(flags) && emb->gpuPointer != NULL) {
-        size_t bBytes = rmdlBlockBytes(flags);
-        int64_t nbPerRow = (dim + rmdlBlockSize(flags) - 1) / rmdlBlockSize(flags);
-        const uint8_t* rowBytes = ((const uint8_t*)emb->gpuPointer) + (size_t)tokenId * (size_t)nbPerRow * bBytes;
-        dequantizeRowBlock(flags, rowBytes, out, dim);
-    } else if ((flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) && emb->gpuPointer != NULL) {
-        const uint16_t* row = ((const uint16_t*)emb->gpuPointer) + tokenId * dim;
-        for (int64_t d = 0; d < dim; d++) out[d] = fp16ToFp32Val(row[d]);
-    } else if ((flags & RMDL_FLAG_INT8) && emb->gpuPointer != NULL) {
+        return;
+    }
+    if (!emb->gpuPointer) { memset(out, 0, (size_t)dim * sizeof(float)); return; }
+    if (flags & RMDL_FLAG_INT8) {
         const int8_t* row = ((const int8_t*)emb->gpuPointer) + tokenId * dim;
         for (int64_t d = 0; d < dim; d++) out[d] = (float)row[d] * scale;
-    } else if ((flags & RMDL_FLAG_INT4) && emb->gpuPointer != NULL) {
+        return;
+    }
+    if (rmdlIsBlockQuantized(flags)) {
+        size_t bBytes = rmdlBlockBytes(flags), nbPerRow = (dim + rmdlBlockSize(flags) - 1) / rmdlBlockSize(flags);
+        dequantizeRowBlock(flags, ((const uint8_t*)emb->gpuPointer) + (size_t)tokenId * (size_t)nbPerRow * bBytes, out, dim);
+    } else if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
+        const uint16_t* row = ((const uint16_t*)emb->gpuPointer) + tokenId * dim;
+        for (int64_t d = 0; d < dim; d++) out[d] = fp16ToFp32Val(row[d]);
+    } else if (flags & RMDL_FLAG_INT4) {
         const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * ((dim + 1) / 2);
         for (int64_t d = 0; d < dim; d++) {
             int q = (d % 2 == 0) ? (int)(row[d / 2] & 0x0F) : (int)(row[d / 2] >> 4);
             out[d] = (float)(q >= 8 ? q - 16 : q) * scale;
         }
-    } else if ((flags & RMDL_FLAG_INT2) && emb->gpuPointer != NULL) {
-        const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * ((dim + 3) / 4);
+    } else if (flags & RMDL_FLAG_INT2) {
         static const float qTable[4] = { 0.0f, 1.0f, -2.0f, -1.0f };
-        for (int64_t d = 0; d < dim; d++) out[d] = qTable[(row[d >> 2] >> ((d & 3) * 2)) & 0x03] * scale;
-    } else if ((flags & RMDL_FLAG_TERNARY) && emb->gpuPointer != NULL) {
         const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * ((dim + 3) / 4);
-        for (int64_t d = 0; d < dim; d++) {
-            uint8_t c = (row[d / 4] >> ((d % 4) * 2)) & 0x03;
-            out[d] = (c == 1) ? scale : ((c == 2) ? -scale : 0.0f);
-        }
-    } else if ((flags & RMDL_FLAG_BIT1) && emb->gpuPointer != NULL) {
+        for (int64_t d = 0; d < dim; d++) out[d] = qTable[(row[d >> 2] >> ((d & 3) * 2)) & 0x03] * scale;
+    } else if (flags & RMDL_FLAG_TERNARY) {
+        const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * ((dim + 3) / 4);
+        for (int64_t d = 0; d < dim; d++) { uint8_t c = (row[d / 4] >> ((d % 4) * 2)) & 0x03; out[d] = (c == 1) ? scale : ((c == 2) ? -scale : 0.0f); }
+    } else if (flags & RMDL_FLAG_BIT1) {
         const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * ((dim + 7) / 8);
         for (int64_t d = 0; d < dim; d++) out[d] = (row[d / 8] & (1 << (d % 8))) ? scale : -scale;
-    } else if ((flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) && emb->gpuPointer != NULL) {
+    } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
         int wPerBit = rmdlSubBitWeightsPerBit(flags);
         const uint8_t* row = ((const uint8_t*)emb->gpuPointer) + tokenId * (((dim + wPerBit - 1) / wPerBit + 7) / 8);
-        for (int64_t d = 0; d < dim; d++) {
-            int64_t bitIdx = d / wPerBit;
-            out[d] = (row[bitIdx >> 3] & (1 << (int)(bitIdx & 7))) ? scale : -scale;
-        }
-    } else if (emb->gpuPointer != NULL) {
+        for (int64_t d = 0; d < dim; d++) { int64_t bitIdx = d / wPerBit; out[d] = (row[bitIdx >> 3] & (1 << (int)(bitIdx & 7))) ? scale : -scale; }
+    } else {
         const float* row = ((const float*)emb->gpuPointer) + tokenId * dim;
         for (int64_t d = 0; d < dim; d++) out[d] = row[d];
-    } else {
-        memset(out, 0, (size_t)dim * sizeof(float));
     }
 }

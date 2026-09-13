@@ -31,6 +31,8 @@ typedef struct {
     int64_t universalCount; // Number of universal core neurons (always active)
     float coreRatio;
     float threshold;
+    float activeGain;       // Precomputed lateral excitatory neuromodulation gain
+    float inactiveGain;     // Precomputed resting baseline manifold gain
     RmdlTopicCategory categories[RMDL_MAX_TOPICS];
     float* projMatrix;      // [hiddenDim * centroidDim] projection weights
 } RmdlTopicIndex;
@@ -60,8 +62,8 @@ void rmdlTopicIndexGetSummary(const RmdlTopicIndex* idx, char* outBuf, size_t ma
 // Category-aware Sparse GEMV kernel: only compute outputs for active rows/neurons
 void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* activeMask);
 
-// Category-aware Sparse SwiGLU activation & fusion
-void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask);
+// Category-aware Sparse SwiGLU activation & fusion with precomputed lateral gains
+void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask, float activeGain, float inactiveGain);
 
 #ifdef __cplusplus
 }

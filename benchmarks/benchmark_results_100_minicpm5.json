@@ -1,0 +1,84 @@
+{
+  "total_duration_sec": 24.022566,
+  "avg_tps": 3.0170566690079,
+  "avg_latency_ms": 4804.2962600011,
+  "results": [
+    {
+      "id": "MATH-01",
+      "category": "Math & Arithmetic",
+      "targets": [
+        "210"
+      ],
+      "prediction": "To multiply numbers, we use multiplication. So, \\(15 \\times 14 = (10+5) \\",
+      "question": "What is 15 multiplied by 14?",
+      "passed": false,
+      "latency_ms": 5030.2458000078,
+      "tps": 3.1807590794023
+    },
+    {
+      "id": "MATH-02",
+      "category": "Math & Arithmetic",
+      "targets": [
+        "50"
+      ],
+      "prediction": "The calculation is straightforward: \\[ \\frac{250}{5} = 50",
+      "question": "What is 250 divided by 5?",
+      "passed": true,
+      "latency_ms": 5145.0968999998,
+      "tps": 2.1379577904549
+    },
+    {
+      "id": "MATH-03",
+      "category": "Math & Arithmetic",
+      "targets": [
+        "12"
+      ],
+      "prediction": "The square root of 144 is **12** (and also **-12**, but we usually take the principal",
+      "question": "What is the square root of 144?",
+      "passed": true,
+      "latency_ms": 5172.1479000116,
+      "tps": 3.673522174406
+    },
+    {
+      "id": "MATH-04",
+      "category": "Math & Arithmetic",
+      "targets": [
+        "256"
+      ],
+      "prediction": "The answer is **256**.",
+      "question": "What is 2 to the power of 8?",
+      "passed": true,
+      "latency_ms": 3634.3971999886,
+      "tps": 1.9260415454926
+    },
+    {
+      "id": "MATH-05",
+      "category": "Math & Arithmetic",
+      "targets": [
+        "55"
+      ],
+      "prediction": "To solve this, we perform the addition: \\[ (17 + (38 - 10)) = (47) \\quad \\text{(since }",
+      "question": "What is 17 plus 38?",
+      "passed": false,
+      "latency_ms": 5039.5934999979,
+      "tps": 4.1670027552835
+    }
+  ],
+  "passed": 3,
+  "model": "build/minicpm5_2b_topic_indexed.rmdl",
+  "category_stats": {
+    "Math & Arithmetic": {
+      "passed": 3,
+      "total": 5,
+      "latencies": [
+        5030.2458000078,
+        5145.0968999998,
+        5172.1479000116,
+        3634.3971999886,
+        5039.5934999979
+      ]
+    }
+  },
+  "accuracy_pct": 60,
+  "total_questions": 5
+}

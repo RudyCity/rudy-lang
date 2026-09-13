@@ -93,7 +93,7 @@ void testAiTopicIndexSuite(void) {
             upBuf[i] = 2.0f;
         }
 
-        rmdlSparseSwiglu(gateBuf, upBuf, intermediateDim, activeMask);
+        rmdlSparseSwiglu(gateBuf, upBuf, intermediateDim, activeMask, 1.0f, 0.0f);
 
         for (int64_t i = 0; i < intermediateDim; i++) {
             if (activeMask[i]) {

@@ -197,6 +197,17 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
             scores[bestIdx] = -1e9f; // Mark as selected
         }
     }
+
+    // Precompute lateral neuromodulation energy conservation gains once per routing
+    int64_t activeCount = 0;
+    for (int64_t d = 0; d < idx->intermediateDim; d++) {
+        if (activeMask[d]) activeCount++;
+    }
+    float gamma = 0.50f;
+    float baseEnergy = (float)activeCount + gamma * gamma * (float)(idx->intermediateDim - activeCount);
+    float scale = (baseEnergy > 0.0f) ? sqrtf((float)idx->intermediateDim / baseEnergy) : 1.0f;
+    ((RmdlTopicIndex*)idx)->activeGain = scale;
+    ((RmdlTopicIndex*)idx)->inactiveGain = scale * gamma;
 }
 
 size_t rmdlTopicIndexSerialize(const RmdlTopicIndex* idx, uint8_t* buffer, size_t maxLen) {
@@ -255,26 +266,15 @@ void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t i
     rmdlDispatchGemv(in, t, out, inDim, outDim);
 }
 
-void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask) {
+void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask,
+                      float activeGain, float inactiveGain) {
     if (!gateBuf || !upBuf) return;
 
     if (activeMask != NULL) {
-        int64_t activeCount = 0;
-        for (int64_t d = 0; d < ffnDim; d++) {
-            if (activeMask[d]) activeCount++;
+        if (activeGain <= 0.0f) {
+            activeGain = 1.0f;
+            inactiveGain = 0.5f;
         }
-        /* Brain-inspired lateral neuromodulation:
-         * Relevant category neurons receive excitatory stimulation (activeGain).
-         * Background neurons operate at resting potential (gamma = 0.50f) to preserve
-         * syntactic and grammatical manifold integrity without residual collapse.
-         * Energy scale ensures Frobenius norm is strictly conserved into down_proj.
-         */
-        float gamma = 0.50f;
-        float baseEnergy = (float)activeCount + gamma * gamma * (float)(ffnDim - activeCount);
-        float scale = (baseEnergy > 0.0f) ? sqrtf((float)ffnDim / baseEnergy) : 1.0f;
-        float activeGain = scale;
-        float inactiveGain = scale * gamma;
-
         for (int64_t d = 0; d < ffnDim; d++) {
             float prod = fastSilu(gateBuf[d]) * upBuf[d];
             gateBuf[d] = prod * (activeMask[d] ? activeGain : inactiveGain);
