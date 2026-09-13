@@ -83,7 +83,7 @@ rudy test tests/ --json
 
 ## 2. Menjalankan C Unit Test Suite (`tests/test_runner.c`)
 
-Rudy memiliki test suite komprehensif berbasis C yang mencakup 38 test suites dan 5 test case format:
+Rudy memiliki test suite komprehensif berbasis C yang mencakup **212 test suites** (Suite #1 s/d #212):
 
 ```powershell
 # 1. Build project dalam konfigurasi Release
@@ -93,7 +93,7 @@ cmake -B build ; cmake --build build --config Release
 .\build\Release\rudy_test.exe
 ```
 
-### Daftar Test Suite yang Dicakup:
+### Daftar Test Suite Utama yang Dicakup (212 total):
 1. Lexer & Token Indentation Stack
 2. Compiler & Bytecode Generation
 3. Tagged Union `Value` Operations
@@ -112,6 +112,20 @@ cmake -B build ; cmake --build build --config Release
 16. `jit` Loop Native Emission
 17. Auto-formatter Comment Preservation
 18. Version Synchronization Guard (`rudy_version_check`)
+... *(Suite #19 s/d #199 — fitur lanjutan: JSX/React, WebSocket, GGUF, RMDL, Neural Assembly, Topic Indexing, Mmap)*
+200. Neural Assembly Suite (`testNeuralAssemblySuite`)
+201. Knowledge Distillation & Calibration Retrain Suite (`testDistillRetrainSuite`)
+202. BPE Rank-Priority Merges & Tokenizer Parity Suite (`testAiBpeMergesSuite`)
+203. Native CUDA GPU Autograd & Neural Engine Suite (`testCudaNeuralAutogradSuite`)
+204. DeepSeek V4.1-Flash Native Architectures Suite (`testDeepSeekNativeArchSuite`)
+205. Language Core Features Suite (`testLanguageCoreFeaturesSuite`)
+206. Language Protocols and Itertools Suite (`testLanguageProtocolsAndItertoolsSuite`)
+207. Default Runtime Init Script Suite (`testCliInitRuntimeSuite`)
+208. Real Python Library Syntax & Polyglot Parity Suite (`testRealPythonLibrarySyntaxSuite`)
+209. Semantic Topic Indexing & Category-Aware Sparse FFN Suite (`testAiTopicIndexSuite`)
+210. NVMe SSD Zero-Copy Mmap & Active Neuron LRU Cache Suite (`testAiRmdlMmapSuite`)
+211. 3-Tier Neural Engine (NVIDIA CUDA GPU Offload & AVX2 GEMV Tuning) Suite (`testAiCudaGpuOffloadSuite`)
+212. **AI Recursive Self-Improvement (RSI) Framework Suite (`testAiRsiFrameworkSuite`)**
 
 ---
 

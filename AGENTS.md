@@ -21,11 +21,11 @@ agent system when to route to it.
 | `rudy-internals` | Compiler (Pratt, ParseRule), VM (frames, IP, dispatch), GC (Gen 0/1, write barriers), opcodes (64 incl. super-instructions), object model, JIT page, GPU dispatch. |
 | `rudy-enterprise` | OpenTelemetry distributed tracing, Prometheus metrics, RFC 7519 HMAC-SHA256 JWT, RBAC, tamper-evident hash-chained audit logging, ring-buffer FIFO queues with Dead-Letter Queue (DLQ), topic pub/sub, circuit breakers, rate limiters, exponential retry, L1 LRU cache with TTL, Redlock distributed mutual exclusion, and single-flight stampede defense. |
 | `rudy-edge` | Cloudflare Workers, Serverless Edge computing, KV, D1, R2, Vectorize, Workers AI, Queues, Cron, CDN Cache, Geolocation, Streaming SSE, Durable Objects, Hyperdrive, Analytics, Service Bindings, and Browser Rendering. |
-| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd with hardware SIMD acceleration, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, Semantic Topic Indexing & Category-Aware Sparse FFN, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), autonomous in-memory E2E testing (`e2e`), and Neural Assembly (`.rasm`) AOT compilation & assembly-level training. |
+| `rudy-ai-and-deep-learning` | PyTorch native parity (`torch`), autograd with hardware SIMD acceleration, neural architectures (BitNet 1-bit, K3-Silicon, MRL, MoE, FlashAttention), GGUF inference, BPE tokenizer, `.rmdl` models, Semantic Topic Indexing & Category-Aware Sparse FFN, semantic AST embedding (`ast_embed`), auto-healing (`autoheal`), autonomous in-memory E2E testing (`e2e`), Neural Assembly (`.rasm`) AOT compilation & assembly-level training, and Recursive Self-Improvement (`rsi`) closed-loop autonomous refinement framework. |
 | `rudy-c-extension-embedding` | Native C API SDK (`include/rudy/`), `NativeFn` signature, `registerBuiltin()` module registration, GC safety discipline (`push(OBJ_VAL(x))`), and embedding Rudy interpreter into host C/C++ applications. |
 | `rudy-mobile-and-crossplatform` | Flutter Engine embedder & 2-way platform channels (`import flutter`), embedding Rudy runtime in Android via NDK/JNI, embedding in iOS via Swift/Objective-C frameworks, and mobile lifecycle management. |
 | `rudy-polyglot-and-web` | Polyglot JavaScript/TypeScript engine (`import js`, QuickJS-NG/V8), React JSX VDOM parsing, SSR (`render_to_string`), Node.js module shims (`fs`, `path`, `events`), RFC 6455 WebSocket Server (`import websocket`), WebGPU compute backend, and WebAssembly engine (`import wasm`). |
-| `rudy-testing-and-benchmarking` | Native `unittest` module (`TestCase` & runner), 200 C unit test suites (`tests/test_runner.c`), micro-benchmark suites (`benchmarks/*.rdy`), ASan/Valgrind memory leak verification, and automated CI test pipelines. |
+| `rudy-testing-and-benchmarking` | Native `unittest` module (`TestCase` & runner), 212 C unit test suites (`tests/test_runner.c`), micro-benchmark suites (`benchmarks/*.rdy`), ASan/Valgrind memory leak verification, and automated CI test pipelines. |
 | `rudy-lang` | Master overview and orchestrator for the entire Rudy ecosystem, 14 specialized skills map, architecture standards, mandatory 6-step AGENTS.md workflow, standard library cheatsheet, and cross-domain navigation. |
 
 All fourteen skills live under `.agents/skills/<name>/SKILL.md`. They
@@ -118,7 +118,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     ```powershell
     cmake -B build ; cmake --build build --config Release
     ```
-  - **Build & Run Full Test Suite (200 test suites)**:
+  - **Build & Run Full Test Suite (212 test suites)**:
     ```powershell
     cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
     ```
@@ -186,6 +186,7 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy --profile <file.rdy>` | VM opcode & memory performance profiling | `.\build\Release\rudy.exe --profile bench.rdy` |
 | `rudy --debug <file.rdy>` / `rdb` | Interactive step debugger | `.\build\Release\rudy.exe --debug script.rdy` |
 | `rudy benchmarks/ai_benchmark_system.rdy` | Grand 11-Suite AI Benchmarking System (1,000 questions each, 11,000 total) | `.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --tier 1000 --limit 100` |
+| `rudy ai_rsi/cli.rdy <tasks\|run\|eval\|benchmark>` | Recursive Self-Improvement (RSI) multi-generation runner & evaluation | `.\build\Release\rudy.exe ai_rsi/cli.rdy run --generations 5` |
 | `rudy model-to-asm <file.rmdl> -o <bin>` | Compile binary model to standalone x86-64 assembly | `.\build\Release\rudy.exe model-to-asm model.rmdl -o model.rasm` |
 | `rudy run-asm <file.rasm>` | High-performance standalone neural assembly runner | `.\build\Release\rudy.exe run-asm model.rasm --bench` |
 | `rudy train-asm <file.rasm>` | Standalone assembly-level training engine with in-place SGD | `.\build\Release\rudy.exe train-asm model.rasm --epochs 10 --lr 0.01 --bench` |
@@ -217,7 +218,7 @@ graph TD
 Follow best practices, maintain modular separation in `src/` and `include/rudy/`. Ensure all new and modified source files respect the strict **1,000 LOC ceiling**.
 
 ### Step 2: Build & Automated Verification
-Rebuild the project and execute all unit tests (200 suites) and example scripts:
+Rebuild the project and execute all unit tests (212 suites) and example scripts:
 ```powershell
 cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
 ```
@@ -280,7 +281,7 @@ Before completing any task, verify:
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
 - [ ] All GC write barriers (`gcWriteBarrier()`) are invoked when mutating heap object references.
-- [ ] All 200 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
+- [ ] All 212 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
 - [ ] Single source of truth version guard passes (`.\build\Release\rudy_version_check.exe`).
 - [ ] Example files in `examples/` execute properly.
 - [ ] Version number in `include/rudy/common.h` was updated according to SemVer.
