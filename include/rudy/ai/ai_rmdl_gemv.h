@@ -29,6 +29,18 @@ void rmdlGemvQ1_0(const float* x, const void* weightBlocks, float* y, int64_t in
 void rmdlGemvQ05_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim);
 void rmdlGemvQ025_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim);
 
+void rmdlGemvInt4(const float* x, const uint8_t* raw, float scale, float* y, int64_t inDim, int64_t outDim);
+void rmdlGemvTernary(const float* x, const uint8_t* raw, float scale, float* y, int64_t inDim, int64_t outDim);
+void rmdlGemvInt2(const float* x, const uint8_t* raw, float scale, float* y, int64_t inDim, int64_t outDim);
+void rmdlGemvSubBit(const float* x, const uint8_t* raw, float scale, float* y, int64_t inDim, int64_t outDim, uint32_t flags);
+void rmdlGemvFp16(const float* x, const uint16_t* raw, float* y, int64_t inDim, int64_t outDim);
+void rmdlGemv1Bit(const float* x, const uint8_t* raw, float scale, float* y, int64_t inDim, int64_t outDim);
+
+// CUDA GPU Acceleration
+bool rmdlCudaIsAvailable(void);
+bool rmdlTensorUploadToGpu(ObjTensor* t);
+void rmdlCudaFreeWeights(void* devPtr);
+
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);
 void rmdlDequantizeEmbeddingRow(ObjTensor* emb, int64_t tokenId, float* out, int64_t dim);
 

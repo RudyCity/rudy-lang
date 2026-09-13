@@ -307,6 +307,7 @@ int handleModelCommand(int argc, const char** argv) {
                "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
+               "  --gpu / --cuda     Offload quantized GEMV weights to NVIDIA CUDA GPU (e.g. RTX 3070)\n"
                "  --pure             Force Pure C11 (AVX2 SIMD) execution without external backends\n"
                "  --bench            Run 100-iteration inference benchmark\n"
                "  --iterations <N>   Set benchmark iteration count (default: 100)\n"
@@ -462,12 +463,14 @@ int handleModelCommand(int argc, const char** argv) {
 
             const char* loraPath = NULL;
             int nThreads = 8;
+            bool gpuFlag = false;
             for (int j = 2; j < argc; j++) {
                 if ((strcmp(argv[j], "--max-tokens") == 0 || strcmp(argv[j], "--tokens") == 0) && j + 1 < argc) maxT = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
                 else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
                 else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
                 else if ((strcmp(argv[j], "--threads") == 0 || strcmp(argv[j], "-t") == 0) && j + 1 < argc) nThreads = atoi(argv[++j]);
+                else if (strcmp(argv[j], "--gpu") == 0 || strcmp(argv[j], "--cuda") == 0) gpuFlag = true;
             }
 #if defined(_OPENMP)
             if (nThreads > 0) omp_set_num_threads(nThreads);
@@ -476,9 +479,9 @@ int handleModelCommand(int argc, const char** argv) {
                 return rmdlRunTextGenerationCliPure(modelPath, argv[i + 1], maxT, tmp);
             }
             if (mmapFlag) {
-                return rmdlRunTextGenerationCliMmap(modelPath, argv[i + 1], maxT, tmp, loraPath, true, nvmeCacheMb);
+                return rmdlRunTextGenerationCliMmap(modelPath, argv[i + 1], maxT, tmp, loraPath, true, nvmeCacheMb, gpuFlag);
             }
-            return rmdlRunTextGenerationCliEx(modelPath, argv[i + 1], maxT, tmp, loraPath);
+            return rmdlRunTextGenerationCliEx(modelPath, argv[i + 1], maxT, tmp, loraPath, gpuFlag);
         }
         if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
         if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);

@@ -99,7 +99,10 @@ def run_rmdl_gen(model_file, prompt, max_tokens):
         os.remove(tmp_out)
 
     clean_prompt = prompt.replace('"', '\\"')
-    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean_prompt}\" --max-tokens {max_tokens} --threads 8 > {tmp_out} 2>&1"
+    extra_flags = ""
+    if "cerebellum" in model_file:
+        extra_flags = "--mmap --nvme-cache 256"
+    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean_prompt}\" --max-tokens {max_tokens} --threads 8 {extra_flags} > {tmp_out} 2>&1"
 
     t0 = time.clock()
     os.system(cmd)

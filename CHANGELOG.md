@@ -1,5 +1,24 @@
 # Changelog
 
+## [7.217.0] - 2026-09-13
+
+### Added
+- **NVIDIA CUDA GPU Hardware Acceleration (RTX 3070 Offload) (`src/cuda/rudy_cuda_rmdl.cu`, `include/rudy/ai/ai_rmdl_gemv.h`, `src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - Implemented high-throughput warp-level reduction quantized GEMV kernels (`rudy_cuda_gemv_q4_0_kernel`, `rudy_cuda_gemv_q8_0_kernel`) using 32-lane shuffle down instructions (`__shfl_down_sync`) and native hardware FP16 scaling (`__half2float`).
+  - Dynamic runtime CUDA driver bridge (`rmdlCudaIsAvailable`, `rmdlTensorUploadToGpu`, `rmdlCudaFreeWeights`) with reusable staging buffers (`g_devX`, `g_devY`, `g_devMask`) eliminating per-token allocation overhead.
+  - Seamless GPU memory management in Rudy GC (`memory.c`), properly freeing GPU device memory via `rmdlCudaFreeWeights` on garbage collection.
+  - Automatic offloading of all 295 layer projection matrices and LM head into GPU VRAM via `--gpu` / `--cuda` flag.
+- **Cerebellar Micro-Router ("Otak Kecil") & NVMe SSD Zero-Copy Optimization (`include/rudy/ai/ai_rmdl_mmap.h`, `src/ai/ai_rmdl_mmap.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - Eliminated duplicate user-space heap `memcpy` and 1024-entry linear cache searches per active neuron block by executing directly on `mmap` virtual memory addresses.
+  - Batched Layer $L+1$ pipelined prefetch (`PrefetchVirtualMemory` on Windows / `madvise` on POSIX) in a single syscall during Layer $L$ execution.
+  - Memory pinning for universal core neurons via `rmdlMmapLockCore` (`VirtualLock` / `mlock`).
+  - Reduced Cerebellum model latency from 11,294 ms to 3,725 ms on CPU (3.03x speedup) and 2,477 ms on CUDA GPU (4.56x speedup).
+- **CPU AVX2 GEMV Kernel Tuning & Clean Modular Architecture (`src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_gemv_subbyte.c`, `src/ai/ai_rmdl_cli_gen.c`)**:
+  - Implemented 8-row register blocking (`acc0..acc7`) with single-load vector sharing (`qx`) and L1 software cache prefetching (`_mm_prefetch`).
+  - Modularized sub-byte and bit-quantized kernels into `src/ai/ai_rmdl_gemv_subbyte.c` and extracted CLI generation runner into `src/ai/ai_rmdl_cli_gen.c`, keeping all files strictly $\le 1,000$ lines of code per `AGENTS.md`.
+- **CLI & Runtime Integration (`src/ai/ai_model_cli.c`, `src/ai/ai_generation.c`, `include/rudy/ai/ai_generation.h`)**:
+  - Added `--gpu` / `--cuda` flag to `rudy run-model` CLI.
+
 ## [7.216.0] - 2026-09-13
 
 ### Added

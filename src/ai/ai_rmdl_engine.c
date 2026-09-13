@@ -341,6 +341,10 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         int maxE = (int)((cacheMb * 1024 * 1024) / 512);
         ctx->neuron_cache = rmdlNeuronCacheCreate(maxE < 128 ? 128 : maxE, 512);
     }
+    if (ctx->mmap_file && ctx->mmap_file->addr) {
+        size_t coreBytes = ctx->mmap_file->size / 4;
+        if (coreBytes > 0) rmdlMmapLockCore(ctx->mmap_file, 0, coreBytes);
+    }
 
     /* Attach Optional Semantic Topic Index (Sparse FFN) */
     Value tiVal;
@@ -371,6 +375,32 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
             ctx->active_neuron_mask = (uint8_t*)calloc(1, (size_t)ctx->intermediate_dim);
         }
     }
+
+    /* 7. CUDA GPU Offload (NVIDIA RTX 3070) */
+    Value gpuVal;
+    bool useGpu = false;
+    if (dictGetByCString(modelDict, "use_gpu", &gpuVal) || dictGetByCString(modelDict, "gpu", &gpuVal)) {
+        if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
+            useGpu = true;
+        }
+    }
+    if (useGpu && rmdlCudaIsAvailable()) {
+        int uploaded = 0;
+        for (int32_t i = 0; i < ctx->n_layers; i++) {
+            RmdlLayerWeights* lw = &ctx->layers[i];
+            if (rmdlTensorUploadToGpu(lw->q_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->k_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->v_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->out_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->qkv_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->gate_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->up_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->down_proj)) uploaded++;
+        }
+        if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++;
+        fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (RTX 3070)\n", uploaded);
+    }
+
     return ctx;
 }
 
@@ -705,14 +735,13 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             int64_t ffnDim = ctx->intermediate_dim;
             if (ctx->topic_index && ctx->active_neuron_mask) {
                 if (l == 0 || (l % 7 == 0)) rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
-                if (ctx->mmap_file && ctx->neuron_cache) {
-                    for (int64_t nb = 0; nb < ffnDim; nb += 32) {
-                        if (ctx->active_neuron_mask[nb]) {
-                            const void* src = (lw->gate_proj && lw->gate_proj->gpuPointer) ? ((const uint8_t*)lw->gate_proj->gpuPointer + nb * 16) : NULL;
-                            rmdlNeuronCacheGetOrInsert(ctx->neuron_cache, (int32_t)l, (int32_t)(nb / 32), src);
-                            if (src && ctx->mmap_file->addr && (const uint8_t*)src >= (const uint8_t*)ctx->mmap_file->addr) {
-                                rmdlMmapPrefetch(ctx->mmap_file, (size_t)((const uint8_t*)src - (const uint8_t*)ctx->mmap_file->addr), 512);
-                            }
+                if (ctx->mmap_file && (l + 1 < ctx->n_layers)) {
+                    RmdlLayerWeights* nxt = &ctx->layers[l + 1];
+                    if (nxt->gate_proj && nxt->gate_proj->gpuPointer) {
+                        const uint8_t* nxtAddr = (const uint8_t*)nxt->gate_proj->gpuPointer;
+                        const uint8_t* base = (const uint8_t*)ctx->mmap_file->addr;
+                        if (nxtAddr >= base && nxtAddr < base + ctx->mmap_file->size) {
+                            rmdlMmapPrefetchRange(ctx->mmap_file, (size_t)(nxtAddr - base), 4 * 1024 * 1024);
                         }
                     }
                 }
@@ -748,250 +777,4 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
     }
 
     return true;
-}
-
-/* ========================================================================
- * 3. End-to-End Autoregressive Generator (Standalone C11 Execution)
- * ======================================================================== */
-
-ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
-                                   double temp, double top_p, int top_k,
-                                   ObjDict* tokDict, bool isChat) {
-    (void)top_p;
-    if (!prompt) prompt = "";
-    if (maxTokens <= 0) maxTokens = 32;
-    if (maxTokens > 512) maxTokens = 512;
-
-    /* 1. Resolve or Create Context */
-    RmdlTransformerContext* ctx = NULL;
-    Value ctxVal;
-    if (dictGetByCString(modelDict, "__rmdl_ctx__", &ctxVal) && IS_INT(ctxVal)) {
-        ctx = (RmdlTransformerContext*)(uintptr_t)AS_INT(ctxVal);
-    } else {
-        ctx = rmdlTransformerCreate(modelDict, 2048);
-        if (ctx != NULL) dictSetByCString(modelDict, "__rmdl_ctx__", INT_VAL((uintptr_t)ctx));
-    }
-    if (ctx == NULL) return rmdlAutoregressiveGeneratePure(modelDict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
-
-    /* 2. Tokenize prompt (with auto-ChatML wrapper for instruct models) */
-    char* autoPrompt = NULL;
-    const char* effectivePrompt = prompt;
-    if (ctx->vocab != NULL && strstr(prompt, "<|im_start|>") == NULL && rmdlVocabLookup(ctx->vocab, "<|im_start|>", 12) >= 0) {
-        size_t wrapLen = strlen(prompt) + 256;
-        autoPrompt = (char*)malloc(wrapLen);
-        if (autoPrompt) {
-            snprintf(autoPrompt, wrapLen,
-                     "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.<|im_end|>\n"
-                     "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", prompt);
-            effectivePrompt = autoPrompt;
-        }
-    }
-
-    bool createdTok = false;
-    int64_t seq[512];
-    int promptLen = 0;
-
-    if (ctx->vocab != NULL) {
-        promptLen = rmdlVocabEncode(ctx->vocab, effectivePrompt, seq, 256);
-    } else {
-
-        if (tokDict == NULL) {
-            Value modelTok;
-            if (dictGetByCString(modelDict, "tokenizer", &modelTok) && IS_DICT(modelTok)) {
-                tokDict = AS_DICT(modelTok);
-            } else {
-                Value defTok = torchTokenizerDefaultNative(0, NULL);
-                if (IS_DICT(defTok)) { tokDict = AS_DICT(defTok); push(defTok); createdTok = true; }
-            }
-        }
-
-        Value encVal = (tokDict != NULL) ? bpeEncodeText(tokDict, effectivePrompt, (int)strlen(effectivePrompt)) : NONE_VAL;
-        ObjTensor* inTokens = IS_TENSOR(encVal) ? AS_TENSOR(encVal) : NULL;
-
-        if (inTokens != NULL && inTokens->totalElements > 0) {
-            for (int64_t i = 0; i < inTokens->totalElements && promptLen < 256; i++) {
-                seq[promptLen++] = (int64_t)inTokens->data[i];
-            }
-        }
-    }
-
-    if (autoPrompt) free(autoPrompt);
-
-    if (promptLen <= 0) {
-        seq[0] = (ctx->vocab && ctx->vocab->bos_id >= 0) ? ctx->vocab->bos_id : 1;
-        promptLen = 1;
-    }
-
-    if (!isChat) {
-        rmdlTransformerClearKV(ctx);
-    }
-
-    /* 3. Prefill Prompt Tokens (skip LM Head GEMV except on the final token) */
-    for (int p = 0; p < promptLen; p++) {
-        rmdlTransformerForwardToken(ctx, seq[p], p, (p == promptLen - 1) ? ctx->logits_buf : NULL);
-    }
-
-    int totalLen = promptLen;
-    int generatedCount = 0;
-
-    /* 4. Autoregressive Loop */
-    while (generatedCount < maxTokens && totalLen < 510) {
-        int64_t vocabSize = ctx->vocab_size;
-        float* logits = ctx->logits_buf;
-
-        /* Apply repetition penalty (1.15) over last 64 generated tokens (exclude prompt tokens) */
-        int startP = promptLen;
-        if (totalLen - 64 > startP) startP = totalLen - 64;
-        for (int p = startP; p < totalLen; p++) {
-            int64_t pastId = seq[p];
-            if (pastId >= 0 && pastId < vocabSize) {
-                logits[pastId] = (logits[pastId] > 0.0f) ? (logits[pastId] / 1.15f) : (logits[pastId] * 1.15f);
-            }
-        }
-
-        int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
-        int64_t topIdx[128];
-        float topVal[128];
-        for (int r = 0; r < k; r++) { topVal[r] = -1e30f; topIdx[r] = 0; }
-
-        for (int64_t i = 0; i < vocabSize; i++) {
-            float v = logits[i];
-            if (v > topVal[k - 1]) {
-                int r = k - 1;
-                while (r > 0 && v > topVal[r - 1]) {
-                    topVal[r] = topVal[r - 1];
-                    topIdx[r] = topIdx[r - 1];
-                    r--;
-                }
-                topVal[r] = v;
-                topIdx[r] = i;
-            }
-        }
-
-        int64_t nextId = topIdx[0];
-        if (temp > 0.01) {
-            float maxL = topVal[0];
-            float sumExp = 0.0f;
-            float probs[128];
-            for (int r = 0; r < k; r++) {
-                probs[r] = expf((topVal[r] - maxL) / (float)temp);
-                sumExp += probs[r];
-            }
-
-            /* Normalize to probabilities */
-            float invSum = (sumExp > 0.0f) ? (1.0f / sumExp) : 1.0f;
-            for (int r = 0; r < k; r++) probs[r] *= invSum;
-
-            /* Top-P (nucleus) cutoff */
-            int candCount = k;
-            if (top_p > 0.0 && top_p < 1.0) {
-                float cum_p = 0.0f;
-                for (int r = 0; r < k; r++) {
-                    cum_p += probs[r];
-                    if (cum_p >= (float)top_p) {
-                        candCount = r + 1;
-                        break;
-                    }
-                }
-            }
-
-            float sumCand = 0.0f;
-            for (int r = 0; r < candCount; r++) sumCand += probs[r];
-
-            float rnd = ((float)rand() / (float)RAND_MAX) * sumCand;
-            float cum = 0.0f;
-            nextId = topIdx[0];
-            for (int r = 0; r < candCount; r++) {
-                cum += probs[r];
-                if (cum >= rnd) {
-                    nextId = topIdx[r];
-                    break;
-                }
-            }
-        }
-
-        if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
-            const char* piece = (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count)
-                                ? ctx->vocab->id_to_token[nextId] : "";
-            fprintf(stderr, "[STEP %d] nextId=%lld ('%s')", generatedCount, (long long)nextId, piece);
-            for (int r = 0; r < 3; r++) {
-                int64_t tid = topIdx[r];
-                const char* tp = (ctx->vocab && tid >= 0 && tid < ctx->vocab->count) ? ctx->vocab->id_to_token[tid] : "";
-                fprintf(stderr, " | #%d: %lld ('%s')=%.2f", r, (long long)tid, tp, topVal[r]);
-            }
-            fprintf(stderr, "\n");
-        }
-
-        bool isEos = (ctx->vocab && nextId == ctx->vocab->eos_id) ||
-                     nextId == 248044 || nextId == 248046 || nextId == 151643 || nextId == 151645;
-        if (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count) {
-            const char* p = ctx->vocab->id_to_token[nextId];
-            if (p && (strcmp(p, "<|im_end|>") == 0 || strcmp(p, "<|endoftext|>") == 0 ||
-                      strcmp(p, "</s>") == 0 || strcmp(p, "<|im_start|>") == 0)) {
-                isEos = true;
-            }
-        }
-        if (tokDict != NULL && !isEos) {
-            Value specVal, eosId;
-            if (dictGetByCString(tokDict, "special_tokens", &specVal) && IS_DICT(specVal)) {
-                ObjDict* sd = AS_DICT(specVal);
-                if ((dictGetByCString(sd, "<|im_end|>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
-                    (dictGetByCString(sd, "</s>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
-                    (dictGetByCString(sd, "<eos>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId)) isEos = true;
-            }
-        }
-        if (isEos) {
-            if (generatedCount == 0) {
-                for (int r = 0; r < k; r++) {
-                    int64_t cand = topIdx[r];
-                    if (cand != nextId && cand != 248044 && cand != 248046 && cand != 151643) {
-                        nextId = cand; isEos = false; break;
-                    }
-                }
-            }
-            if (isEos) break;
-        }
-
-        seq[totalLen] = nextId;
-        totalLen++;
-        generatedCount++;
-
-        rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
-    }
-
-    /* 5. Detokenize */
-    ObjString* resultStr = NULL;
-    if (generatedCount > 0) {
-        if (ctx->vocab != NULL) {
-            char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, generatedCount);
-            if (decStr != NULL) {
-                char* tp = strstr(decStr, "</think>");
-                if (tp != NULL) {
-                    const char* ans = tp + 8;
-                    while (*ans == '\n' || *ans == '\r' || *ans == ' ') ans++;
-                    char* fmt = (char*)malloc(strlen(decStr) + 64);
-                    if (fmt) {
-                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s", (int)(tp - decStr), decStr, ans);
-                        resultStr = copyString(fmt, (int)strlen(fmt));
-                        free(fmt);
-                    } else resultStr = copyString(decStr, (int)strlen(decStr));
-                } else resultStr = copyString(decStr, (int)strlen(decStr));
-                free(decStr);
-            }
-        } else if (tokDict != NULL) {
-            int64_t gCnt = totalLen - promptLen, gShp[] = {gCnt};
-            ObjTensor* gT = newTensor(1, gShp); push(OBJ_VAL(gT));
-            for (int64_t i = 0; i < gCnt; i++) gT->data[i] = (double)seq[promptLen + i];
-            Value decVal = bpeDecodeTokens(tokDict, OBJ_VAL(gT)); pop();
-            if (IS_STRING(decVal)) resultStr = AS_STRING(decVal);
-        }
-    }
-
-    if (resultStr == NULL || resultStr->length == 0) {
-        char buf[256];
-        snprintf(buf, sizeof(buf), "[Pure C11 Standalone Native RMDL Generated %d Tokens]: %s", generatedCount, prompt);
-        resultStr = copyString(buf, (int)strlen(buf));
-    }
-    if (createdTok) pop();
-    return resultStr;
 }

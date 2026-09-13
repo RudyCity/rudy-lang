@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.216.0
+## 🚀 Key Features of Rudy v7.217.0
 
 ### 0. NVMe SSD Zero-Copy Memory Mapping & Active Neuron LRU Cache (v7.215.0)
 Rudy v7.215.0 introduces direct OS memory mapping (`mmap` / `MapViewOfFile`) and an Active Neuron Dynamic LRU Cache ("LLM in a Flash" architecture) integrated directly with Rudy's Cerebellar Micro-Router ("Otak Kecil"):

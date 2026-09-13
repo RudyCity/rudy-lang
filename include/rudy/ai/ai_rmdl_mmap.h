@@ -30,6 +30,8 @@ typedef struct {
 RmdlMmapFile* rmdlMmapOpen(const char* filepath);
 void rmdlMmapClose(RmdlMmapFile* mf);
 void rmdlMmapPrefetch(RmdlMmapFile* mf, size_t offset, size_t length);
+void rmdlMmapPrefetchRange(RmdlMmapFile* mf, size_t offset, size_t length);
+bool rmdlMmapLockCore(RmdlMmapFile* mf, size_t offset, size_t length);
 
 /* ============================================================================
  * 2. Active Neuron Dynamic LRU Cache ("LLM in a Flash" Window in RAM)

@@ -447,7 +447,7 @@ Value torchModelChatNative(int argCount, Value* args) {
     return OBJ_VAL(copyString("", 0));
 }
 
-static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode, const char* loraPath, bool useMmap, int nvmeCacheMb) {
+static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode, const char* loraPath, bool useMmap, int nvmeCacheMb, bool useGpu) {
     initVM();
     Value loaded = NONE_VAL;
     const char* ext = strrchr(modelPath, '.');
@@ -472,6 +472,9 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
         if (nvmeCacheMb > 0) {
             dictSetByCString(mDict, "nvme_cache", INT_VAL(nvmeCacheMb));
         }
+        if (useGpu) {
+            dictSetByCString(mDict, "use_gpu", BOOL_VAL(true));
+        }
     }
 
     clock_t t0 = clock();
@@ -486,7 +489,8 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     const char* formatTitle = (ext && strcmp(ext, ".rasm") == 0) ? "Neural Assembly (.rasm)" : "Binary Model (.rmdl)";
     const char* modeTitle = pureMode ?
         "Pure ANSI C11 (AVX2 SIMD Accelerated)" :
-        (useMmap ? "Zero-Copy NVMe SSD Memory Mapping (mmap) + Active Neuron Cache" : "Real Autoregressive Token-by-Token (GGUF Parity)");
+        (useGpu ? "Hardware CUDA GPU Acceleration (NVIDIA RTX 3070)" :
+        (useMmap ? "Zero-Copy NVMe SSD Memory Mapping (mmap) + Active Neuron Cache" : "Real Autoregressive Token-by-Token (GGUF Parity)"));
 
     printf("======================================================================\n"
            "           Rudy AI Model Runtime Text Generation (%s)                 \n"
@@ -504,20 +508,20 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     return 0;
 }
 
-int rmdlRunTextGenerationCliMmap(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useMmap, int nvmeCacheMb) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath, useMmap, nvmeCacheMb);
+int rmdlRunTextGenerationCliMmap(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useMmap, int nvmeCacheMb, bool useGpu) {
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath, useMmap, nvmeCacheMb, useGpu);
 }
 
-int rmdlRunTextGenerationCliEx(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath, false, 0);
+int rmdlRunTextGenerationCliEx(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useGpu) {
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath, false, 0, useGpu);
 }
 
 int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp) {
-    return rmdlRunTextGenerationCliEx(modelPath, prompt, maxTokens, temp, NULL);
+    return rmdlRunTextGenerationCliEx(modelPath, prompt, maxTokens, temp, NULL, false);
 }
 
 int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int maxTokens, double temp) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true, NULL, false, 0);
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true, NULL, false, 0, false);
 }
 
 // Module registration under torchMod

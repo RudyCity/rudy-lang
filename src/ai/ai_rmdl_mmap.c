@@ -125,6 +125,26 @@ void rmdlMmapPrefetch(RmdlMmapFile* mf, size_t offset, size_t length) {
 #endif
 }
 
+void rmdlMmapPrefetchRange(RmdlMmapFile* mf, size_t offset, size_t length) {
+    rmdlMmapPrefetch(mf, offset, length);
+}
+
+bool rmdlMmapLockCore(RmdlMmapFile* mf, size_t offset, size_t length) {
+    if (!mf || !mf->addr || offset >= mf->size) return false;
+    size_t validLen = (offset + length <= mf->size) ? length : (mf->size - offset);
+    if (validLen == 0) return false;
+
+#ifdef _WIN32
+    return VirtualLock((uint8_t*)mf->addr + offset, validLen) != 0;
+#else
+#if defined(_POSIX_MEMLOCK) || defined(MCL_CURRENT)
+    return mlock((uint8_t*)mf->addr + offset, validLen) == 0;
+#else
+    return false;
+#endif
+#endif
+}
+
 /* ============================================================================
  * 2. Active Neuron Dynamic LRU Cache ("LLM in a Flash" Window in RAM)
  * ============================================================================ */
