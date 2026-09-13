@@ -765,10 +765,9 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         size_t wrapLen = strlen(prompt) + 256;
         autoPrompt = (char*)malloc(wrapLen);
         if (autoPrompt) {
-            bool hasThink = rmdlVocabLookup(ctx->vocab, "<think>", 7) >= 0;
-            snprintf(autoPrompt, wrapLen, hasThink ?
-                     "<s><|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n" :
-                     "<s><|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", prompt);
+            snprintf(autoPrompt, wrapLen,
+                     "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.<|im_end|>\n"
+                     "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", prompt);
             effectivePrompt = autoPrompt;
         }
     }

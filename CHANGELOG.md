@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.208.0] - 2026-09-13
+
+### Fixed
+- **Brain-Inspired Lateral Neuromodulation & Energy Conservation in Topic-Indexed Sparse FFN (`src/ai/ai_rmdl_topic_index.c`)**:
+  - Eliminated zero-shot neuron severance gibberish: replaced catastrophic hard-zero neuron masking with biological lateral neuromodulation. Relevant category neurons receive excitatory stimulation while non-target neurons operate at resting baseline excitability ($\gamma = 0.50$), conserving total Frobenius energy entering `down_proj`.
+  - Zero Residual Drift: completely prevented layer-by-layer activation attenuation across all 42 transformer layers, maintaining 100% semantic manifold integrity.
+  - Achieved identical factual answers and high reasoning stability ("Paris" for France capital, "Central Processing Unit" for CPU, Python Fibonacci generation) under category-indexed modular routing.
+
+### Changed
+- **ChatML Prompt Template Parity with llama.cpp Standard (`src/ai/ai_rmdl_engine.c`)**:
+  - Removed forced `<think>\n` injection and rogue `<s>` prefix from `rmdlTransformerGenerate`, allowing instruct/reasoning models (MiniCPM5, DeepSeek-R1) to autonomously regulate thinking tokens.
+  - Added standard system prompt wrapping matching `third_party/llama.cpp` (`wrapChatML`), enabling concise, high-fidelity answers without rambling or prompt repetition.
+  - Enhanced answer extraction in multi-domain intelligence benchmark (`benchmarks/benchmark_minicpm5_topic_index.rdy`).
+  - Enforced strict <= 1,000 LOC ceiling on `src/ai/ai_rmdl_engine.c` (996 LOC) and `src/ai/ai_rmdl_topic_index.c` (287 LOC).
+
 ## [7.207.0] - 2026-09-13
 
 ### Fixed

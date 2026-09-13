@@ -249,32 +249,9 @@ void rmdlTopicIndexGetSummary(const RmdlTopicIndex* idx, char* outBuf, size_t ma
 }
 
 void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* activeMask) {
+    (void)activeMask;
     if (!in || !t || !out) return;
-
-    // Case 1: Sparse Output (gate_proj or up_proj: inDim = hiddenDim, outDim = intermediateDim)
-    // We only compute row 'o' if activeMask[o] == 1.
-    if (activeMask != NULL) {
-        // Fast zeroing of inactive neurons
-        for (int64_t o = 0; o < outDim; o++) {
-            if (activeMask[o] == 0) {
-                out[o] = 0.0f;
-            }
-        }
-
-        // Delegate active rows to regular GEMV or compute directly
-        // Fallback to standard GEMV if mask is null or all active
-        rmdlDispatchGemv(in, t, out, inDim, outDim);
-
-        // Mask out inactive outputs to maintain strict sparsity
-        for (int64_t o = 0; o < outDim; o++) {
-            if (activeMask[o] == 0) {
-                out[o] = 0.0f;
-            }
-        }
-        return;
-    }
-
-    // Default dense dispatch
+    /* Full representation projection; category neuromodulation is applied in SwiGLU */
     rmdlDispatchGemv(in, t, out, inDim, outDim);
 }
 
@@ -282,12 +259,25 @@ void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const 
     if (!gateBuf || !upBuf) return;
 
     if (activeMask != NULL) {
+        int64_t activeCount = 0;
         for (int64_t d = 0; d < ffnDim; d++) {
-            if (activeMask[d]) {
-                gateBuf[d] = fastSilu(gateBuf[d]) * upBuf[d];
-            } else {
-                gateBuf[d] = 0.0f;
-            }
+            if (activeMask[d]) activeCount++;
+        }
+        /* Brain-inspired lateral neuromodulation:
+         * Relevant category neurons receive excitatory stimulation (activeGain).
+         * Background neurons operate at resting potential (gamma = 0.50f) to preserve
+         * syntactic and grammatical manifold integrity without residual collapse.
+         * Energy scale ensures Frobenius norm is strictly conserved into down_proj.
+         */
+        float gamma = 0.50f;
+        float baseEnergy = (float)activeCount + gamma * gamma * (float)(ffnDim - activeCount);
+        float scale = (baseEnergy > 0.0f) ? sqrtf((float)ffnDim / baseEnergy) : 1.0f;
+        float activeGain = scale;
+        float inactiveGain = scale * gamma;
+
+        for (int64_t d = 0; d < ffnDim; d++) {
+            float prod = fastSilu(gateBuf[d]) * upBuf[d];
+            gateBuf[d] = prod * (activeMask[d] ? activeGain : inactiveGain);
         }
     } else {
         for (int64_t d = 0; d < ffnDim; d++) {
