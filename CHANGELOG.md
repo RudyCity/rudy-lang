@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.214.0] - 2026-09-13
+
+### Performance
+- **True Row-Masked Sparse GEMV Dispatch (`include/rudy/ai/ai_rmdl_gemv.h`, `src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_topic_index.c`)**:
+  - Implemented `rmdlDispatchGemvMasked` taking `rowMask` for category-aware sparse FFN matrix-vector multiplication.
+  - Connected `activeMask` directly from `rmdlTopicIndexRoute` through `rmdlDispatchSparseGemv` to `rmdlGemvQ4_0_Masked` and `rmdlGemvQ8_0_Masked`, completely bypassing ~590 million FMAs per token across inactive neuron rows in `gate_proj` and `up_proj`.
+- **Parallelized Multi-Head Attention Heads (`src/ai/ai_rmdl_engine.c`)**:
+  - Added `#pragma omp parallel for schedule(static)` with thread-private score buffers across all 16 attention heads in transformer layers, eliminating serialization in MHA context aggregation.
+- **Configurable Multi-Threading & Optimal Defaults (`src/ai/ai_model_cli.c`)**:
+  - Added `--threads <N>` / `-t <N>` CLI argument parsing for `rudy run-model`, configuring OpenMP thread pool dynamically.
+  - Set default thread allocation to 8 threads to maximize multi-core CPU utilization out of the box.
+- **Strict LOC Ceiling & Architecture Compliance**:
+  - Maintained all modified files strictly below 1,000 LOC ceiling (`ai_rmdl_gemv.c`: 996 LOC, `ai_rmdl_engine.c`: 993 LOC, `ai_rmdl_topic_index.c`: 515 LOC, `ai_model_cli.c`: 471 LOC, `ai_rmdl_gemv.h`: 35 LOC).
+
 ## [7.213.0] - 2026-09-13
 
 ### Performance

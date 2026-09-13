@@ -873,29 +873,35 @@ void rmdlVecAddScaled(float* dst, const float* src, float scale, int64_t n) {
 #endif
 }
 
-void rmdlDispatchGemv(const float* x, ObjTensor* W, float* y, int64_t inDim, int64_t outDim) {
+void rmdlDispatchGemvMasked(const float* x, ObjTensor* W, float* y, int64_t inDim, int64_t outDim, const uint8_t* rowMask) {
     if (!W || !x || !y) return;
-    uint32_t flags = (uint32_t)W->intParam1;
-    float scale = (float)W->scalarParam;
-    if (scale == 0.0f) scale = 1.0f;
-
-    if (flags & RMDL_FLAG_INT8) rmdlGemvInt8(x, (const int8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q8_0) rmdlGemvQ8_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q4_0) rmdlGemvQ4_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q3_0) rmdlGemvQ3_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q2_0) rmdlGemvQ2_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q1_58_0) rmdlGemvQ1_58_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q1_0) rmdlGemvQ1_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q05_0) rmdlGemvQ05_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_Q025_0) rmdlGemvQ025_0(x, W->gpuPointer, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_BIT1) rmdlGemv1Bit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) rmdlGemvSubBit(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim, flags);
-    else if (flags & RMDL_FLAG_TERNARY) rmdlGemvTernary(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_INT4) rmdlGemvInt4(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    else if (flags & RMDL_FLAG_INT2) rmdlGemvInt2(x, (const uint8_t*)W->gpuPointer, scale, y, inDim, outDim);
-    else if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) rmdlGemvFp16(x, (const uint16_t*)W->gpuPointer, y, inDim, outDim);
+    uint32_t f = (uint32_t)W->intParam1;
+    float sc = (float)W->scalarParam; if (sc == 0.0f) sc = 1.0f;
+    if (rowMask) {
+        if (f & RMDL_FLAG_Q4_0) { rmdlGemvQ4_0_Masked(x, W->gpuPointer, y, inDim, outDim, rowMask); return; }
+        if (f & RMDL_FLAG_Q8_0) { rmdlGemvQ8_0_Masked(x, W->gpuPointer, y, inDim, outDim, rowMask); return; }
+    }
+    if (f & RMDL_FLAG_INT8) rmdlGemvInt8(x, (const int8_t*)W->gpuPointer, sc, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q8_0) rmdlGemvQ8_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q4_0) rmdlGemvQ4_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q3_0) rmdlGemvQ3_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q2_0) rmdlGemvQ2_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q1_58_0) rmdlGemvQ1_58_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q1_0) rmdlGemvQ1_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q05_0) rmdlGemvQ05_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_Q025_0) rmdlGemvQ025_0(x, W->gpuPointer, y, inDim, outDim);
+    else if (f & RMDL_FLAG_BIT1) rmdlGemv1Bit(x, (const uint8_t*)W->gpuPointer, sc, y, inDim, outDim);
+    else if (f & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) rmdlGemvSubBit(x, (const uint8_t*)W->gpuPointer, sc, y, inDim, outDim, f);
+    else if (f & RMDL_FLAG_TERNARY) rmdlGemvTernary(x, (const uint8_t*)W->gpuPointer, sc, y, inDim, outDim);
+    else if (f & RMDL_FLAG_INT4) rmdlGemvInt4(x, (const uint8_t*)W->gpuPointer, sc, y, inDim, outDim);
+    else if (f & RMDL_FLAG_INT2) rmdlGemvInt2(x, (const uint8_t*)W->gpuPointer, sc, y, inDim, outDim);
+    else if (f & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) rmdlGemvFp16(x, (const uint16_t*)W->gpuPointer, y, inDim, outDim);
     else if (W->data != NULL) rmdlGemvFloat(x, W->data, NULL, y, inDim, outDim);
     else if (W->gpuPointer != NULL) rmdlGemvFloat(x, NULL, (const float*)W->gpuPointer, y, inDim, outDim);
+}
+
+void rmdlDispatchGemv(const float* x, ObjTensor* W, float* y, int64_t inDim, int64_t outDim) {
+    rmdlDispatchGemvMasked(x, W, y, inDim, outDim, NULL);
 }
 
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
@@ -920,12 +926,10 @@ void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
     }
     const uint8_t* raw = (const uint8_t*)t->gpuPointer;
     if (flags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
-        const uint16_t* p16 = (const uint16_t*)raw;
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = fp16ToFp32Val(p16[i]);
+        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = fp16ToFp32Val(((const uint16_t*)raw)[i]);
     } else if (flags & RMDL_FLAG_INT4) {
         for (int64_t i = 0; i < count && i < t->totalElements; i++) {
-            uint8_t b = raw[i >> 1];
-            int q = (i & 1) ? (int)((b >> 4) & 0x0F) : (int)(b & 0x0F);
+            uint8_t b = raw[i >> 1]; int q = (i & 1) ? (int)((b >> 4) & 0x0F) : (int)(b & 0x0F);
             out[i] = (float)(q >= 8 ? q - 16 : q) * scale;
         }
     } else if (flags & RMDL_FLAG_INT2) {
@@ -933,20 +937,15 @@ void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
         for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = qTable[(raw[i >> 2] >> ((i & 3) * 2)) & 0x03] * scale;
     } else if (flags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
         int wPerBit = rmdlSubBitWeightsPerBit(flags);
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) {
-            int64_t bitIdx = i / wPerBit;
-            out[i] = (raw[bitIdx >> 3] & (1 << (int)(bitIdx & 7))) ? scale : -scale;
-        }
+        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (raw[(i / wPerBit) >> 3] & (1 << (int)((i / wPerBit) & 7))) ? scale : -scale;
     } else if (flags & RMDL_FLAG_TERNARY) {
         for (int64_t i = 0; i < count && i < t->totalElements; i++) {
-            uint8_t c = (raw[i >> 2] >> ((i & 3) * 2)) & 0x03;
-            out[i] = ((c == 1) ? 1.0f : ((c == 2) ? -1.0f : 0.0f)) * scale;
+            uint8_t c = (raw[i >> 2] >> ((i & 3) * 2)) & 0x03; out[i] = ((c == 1) ? 1.0f : ((c == 2) ? -1.0f : 0.0f)) * scale;
         }
     } else if (flags & RMDL_FLAG_BIT1) {
         for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = (raw[i / 8] & (1 << (i % 8))) ? scale : -scale;
     } else {
-        const float* fraw = (const float*)raw;
-        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = fraw[i];
+        for (int64_t i = 0; i < count && i < t->totalElements; i++) out[i] = ((const float*)raw)[i];
     }
 }
 

@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
 
 static ObjTensor* findTensorByName(ObjDict* stateDict, const char* name) {
     if (!stateDict || !name) return NULL;
@@ -503,36 +506,34 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             if (evalLen > 512) evalLen = 512;
             int gqaRatio = (nKvHeads > 0) ? (nHeads / nKvHeads) : 1;
             if (gqaRatio <= 0) gqaRatio = 1;
-            float scores[512];
-
-            for (int32_t h = 0; h < nHeads; h++) {
+            int32_t h;
+#if defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+            for (h = 0; h < nHeads; h++) {
+                float scores[512];
                 int32_t kvHead = h / gqaRatio;
                 const float* qH = ctx->q_buf + (int64_t)h * hDim;
                 float* outH = ctx->attn_out_buf + (int64_t)h * hDim;
 
                 float maxScore = -1e30f;
                 for (int t = 0; t < evalLen; t++) {
-                    size_t tKOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim
-                                   + (size_t)kvHead * (size_t)hDim;
-                    const float* kT = ctx->k_cache + tKOff;
-                    scores[t] = rmdlVecDot(qH, kT, hDim) * qkScale;
+                    size_t tKOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim + (size_t)kvHead * (size_t)hDim;
+                    scores[t] = rmdlVecDot(qH, ctx->k_cache + tKOff, hDim) * qkScale;
                     if (scores[t] > maxScore) maxScore = scores[t];
                 }
 
                 float sumExp = 0.0f;
                 for (int t = 0; t < evalLen; t++) {
                     float ev = expf(scores[t] - maxScore);
-                    scores[t] = ev;
-                    sumExp += ev;
+                    scores[t] = ev; sumExp += ev;
                 }
                 float invSum = sumExp > 0.0f ? 1.0f / sumExp : 0.0f;
                 for (int64_t d = 0; d < hDim; d++) outH[d] = 0.0f;
 
                 for (int t = 0; t < evalLen; t++) {
-                    size_t tVOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim
-                                   + (size_t)kvHead * (size_t)hDim;
-                    const float* vT = ctx->v_cache + tVOff;
-                    rmdlVecAddScaled(outH, vT, scores[t] * invSum, hDim);
+                    size_t tVOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim + (size_t)kvHead * (size_t)hDim;
+                    rmdlVecAddScaled(outH, ctx->v_cache + tVOff, scores[t] * invSum, hDim);
                 }
             }
 

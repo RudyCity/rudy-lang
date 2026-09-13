@@ -99,7 +99,7 @@ def run_rmdl_gen(model_file, prompt, max_tokens):
         os.remove(tmp_out)
 
     clean_prompt = prompt.replace('"', '\\"')
-    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean_prompt}\" --max-tokens {max_tokens} > {tmp_out} 2>&1"
+    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean_prompt}\" --max-tokens {max_tokens} --threads 8 > {tmp_out} 2>&1"
 
     t0 = time.clock()
     os.system(cmd)

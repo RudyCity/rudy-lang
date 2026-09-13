@@ -9,8 +9,10 @@
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <time.h>
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
 
 // Forward declaration from ai_model_format
 typedef struct {
@@ -445,12 +447,17 @@ int handleModelCommand(int argc, const char** argv) {
             bool pureFlag = false;
 
             const char* loraPath = NULL;
+            int nThreads = 8;
             for (int j = 2; j < argc; j++) {
                 if ((strcmp(argv[j], "--max-tokens") == 0 || strcmp(argv[j], "--tokens") == 0) && j + 1 < argc) maxT = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
                 else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
                 else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
+                else if ((strcmp(argv[j], "--threads") == 0 || strcmp(argv[j], "-t") == 0) && j + 1 < argc) nThreads = atoi(argv[++j]);
             }
+#if defined(_OPENMP)
+            if (nThreads > 0) omp_set_num_threads(nThreads);
+#endif
             if (pureFlag) {
                 return rmdlRunTextGenerationCliPure(modelPath, argv[i + 1], maxT, tmp);
             }

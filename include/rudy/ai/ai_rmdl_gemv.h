@@ -13,6 +13,7 @@ void rmdlApplyRoPE(float* q, float* k, int64_t pos, int64_t headDim, int64_t rop
                    int32_t nHeads, int32_t nKvHeads, float theta);
 
 void rmdlDispatchGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim);
+void rmdlDispatchGemvMasked(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* rowMask);
 
 // Block GEMV kernels
 void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim);
