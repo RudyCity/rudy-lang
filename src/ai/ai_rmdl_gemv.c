@@ -199,7 +199,7 @@ static void rmdlGemvInt8(const float* x, const int8_t* raw, float scale,
         h0 = _mm_hadd_ps(h0, h0); h0 = _mm_hadd_ps(h0, h0);
         h1 = _mm_hadd_ps(h1, h1); h1 = _mm_hadd_ps(h1, h1);
         h2 = _mm_hadd_ps(h2, h2); h2 = _mm_hadd_ps(h2, h2);
-        h3 = _mm_hadd_ps(h3, h3);
+        h3 = _mm_hadd_ps(h3, h3); h3 = _mm_hadd_ps(h3, h3);
         float d0 = _mm_cvtss_f32(h0), d1 = _mm_cvtss_f32(h1);
         float d2 = _mm_cvtss_f32(h2), d3 = _mm_cvtss_f32(h3);
         for (; i < inDim; i++) {
@@ -311,81 +311,76 @@ void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t in
 
     const RmdlBlockQ8_0* wBlocks = (const RmdlBlockQ8_0*)weightBlocks;
 
+    int64_t nRows4 = outDim / 4;
 #if defined(_OPENMP)
-    long nRows = (long)outDim;
     long j;
 #pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows - 1; j += 2) {
+    for (j = 0; j < (long)nRows4; j++) {
 #else
-    for (int64_t j = 0; j < outDim - 1; j += 2) {
+    for (int64_t j = 0; j < nRows4; j++) {
 #endif
-        const RmdlBlockQ8_0* row0 = wBlocks + (int64_t)j * nb;
-        const RmdlBlockQ8_0* row1 = wBlocks + (int64_t)(j + 1) * nb;
-
+        int64_t r = (int64_t)j * 4;
+        const RmdlBlockQ8_0* row0 = wBlocks + (r + 0) * nb;
+        const RmdlBlockQ8_0* row1 = wBlocks + (r + 1) * nb;
+        const RmdlBlockQ8_0* row2 = wBlocks + (r + 2) * nb;
+        const RmdlBlockQ8_0* row3 = wBlocks + (r + 3) * nb;
 #if defined(RUDY_HAS_AVX2)
-        __m256 acc0 = _mm256_setzero_ps();
-        __m256 acc1 = _mm256_setzero_ps();
+        __m256 acc0 = _mm256_setzero_ps(), acc1 = _mm256_setzero_ps();
+        __m256 acc2 = _mm256_setzero_ps(), acc3 = _mm256_setzero_ps();
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
             float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx;
             float d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
-            const __m256 d_vec0 = _mm256_set1_ps(d0);
-            const __m256 d_vec1 = _mm256_set1_ps(d1);
+            float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx;
+            float d3 = rmdlFastFp16ToFloat(row3[b].d) * dx;
             __m256i qw0 = _mm256_loadu_si256((const __m256i*)row0[b].qs);
             __m256i qw1 = _mm256_loadu_si256((const __m256i*)row1[b].qs);
+            __m256i qw2 = _mm256_loadu_si256((const __m256i*)row2[b].qs);
+            __m256i qw3 = _mm256_loadu_si256((const __m256i*)row3[b].qs);
             __m256i qx  = _mm256_loadu_si256((const __m256i*)q8_x[b].qs);
-            __m256 q0 = mul_sum_i8_pairs_float_avx2(qw0, qx);
-            __m256 q1 = mul_sum_i8_pairs_float_avx2(qw1, qx);
-            acc0 = _mm256_fmadd_ps(d_vec0, q0, acc0);
-            acc1 = _mm256_fmadd_ps(d_vec1, q1, acc1);
+            acc0 = _mm256_fmadd_ps(_mm256_set1_ps(d0), mul_sum_i8_pairs_float_avx2(qw0, qx), acc0);
+            acc1 = _mm256_fmadd_ps(_mm256_set1_ps(d1), mul_sum_i8_pairs_float_avx2(qw1, qx), acc1);
+            acc2 = _mm256_fmadd_ps(_mm256_set1_ps(d2), mul_sum_i8_pairs_float_avx2(qw2, qx), acc2);
+            acc3 = _mm256_fmadd_ps(_mm256_set1_ps(d3), mul_sum_i8_pairs_float_avx2(qw3, qx), acc3);
         }
-        __m128 hsum0 = _mm_add_ps(_mm256_castps256_ps128(acc0), _mm256_extractf128_ps(acc0, 1));
-        hsum0 = _mm_hadd_ps(hsum0, hsum0);
-        hsum0 = _mm_hadd_ps(hsum0, hsum0);
-        y[j] = _mm_cvtss_f32(hsum0);
-
-        __m128 hsum1 = _mm_add_ps(_mm256_castps256_ps128(acc1), _mm256_extractf128_ps(acc1, 1));
-        hsum1 = _mm_hadd_ps(hsum1, hsum1);
-        hsum1 = _mm_hadd_ps(hsum1, hsum1);
-        y[j + 1] = _mm_cvtss_f32(hsum1);
+        __m128 h0 = _mm_add_ps(_mm256_castps256_ps128(acc0), _mm256_extractf128_ps(acc0, 1));
+        __m128 h1 = _mm_add_ps(_mm256_castps256_ps128(acc1), _mm256_extractf128_ps(acc1, 1));
+        __m128 h2 = _mm_add_ps(_mm256_castps256_ps128(acc2), _mm256_extractf128_ps(acc2, 1));
+        __m128 h3 = _mm_add_ps(_mm256_castps256_ps128(acc3), _mm256_extractf128_ps(acc3, 1));
+        h0 = _mm_hadd_ps(h0, h0); y[r + 0] = _mm_cvtss_f32(_mm_hadd_ps(h0, h0));
+        h1 = _mm_hadd_ps(h1, h1); y[r + 1] = _mm_cvtss_f32(_mm_hadd_ps(h1, h1));
+        h2 = _mm_hadd_ps(h2, h2); y[r + 2] = _mm_cvtss_f32(_mm_hadd_ps(h2, h2));
+        h3 = _mm_hadd_ps(h3, h3); y[r + 3] = _mm_cvtss_f32(_mm_hadd_ps(h3, h3));
 #else
-        float total0 = 0.0f;
-        float total1 = 0.0f;
+        float t0 = 0.0f, t1 = 0.0f, t2 = 0.0f, t3 = 0.0f;
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
-            float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx;
-            float d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
-            int32_t dot0 = 0, dot1 = 0;
+            float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx, d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
+            float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx, d3 = rmdlFastFp16ToFloat(row3[b].d) * dx;
+            int32_t dot0 = 0, dot1 = 0, dot2 = 0, dot3 = 0;
             for (int k = 0; k < 32; k++) {
                 int32_t xk = (int32_t)q8_x[b].qs[k];
-                dot0 += (int32_t)row0[b].qs[k] * xk;
-                dot1 += (int32_t)row1[b].qs[k] * xk;
+                dot0 += (int32_t)row0[b].qs[k] * xk; dot1 += (int32_t)row1[b].qs[k] * xk;
+                dot2 += (int32_t)row2[b].qs[k] * xk; dot3 += (int32_t)row3[b].qs[k] * xk;
             }
-            total0 += (float)dot0 * d0;
-            total1 += (float)dot1 * d1;
+            t0 += (float)dot0 * d0; t1 += (float)dot1 * d1;
+            t2 += (float)dot2 * d2; t3 += (float)dot3 * d3;
         }
-        y[j] = total0;
-        y[j + 1] = total1;
+        y[r + 0] = t0; y[r + 1] = t1; y[r + 2] = t2; y[r + 3] = t3;
 #endif
     }
-
-    if (outDim & 1) {
-        int64_t lastJ = outDim - 1;
-        const RmdlBlockQ8_0* row = wBlocks + lastJ * nb;
+    for (int64_t remJ = nRows4 * 4; remJ < outDim; remJ++) {
+        const RmdlBlockQ8_0* row = wBlocks + remJ * nb;
 #if defined(RUDY_HAS_AVX2)
         __m256 acc = _mm256_setzero_ps();
         for (int64_t b = 0; b < nb; b++) {
             float d = rmdlFastFp16ToFloat(row[b].d) * d_x[b];
-            const __m256 d_vec = _mm256_set1_ps(d);
             __m256i qw = _mm256_loadu_si256((const __m256i*)row[b].qs);
             __m256i qx = _mm256_loadu_si256((const __m256i*)q8_x[b].qs);
-            __m256 q = mul_sum_i8_pairs_float_avx2(qw, qx);
-            acc = _mm256_fmadd_ps(d_vec, q, acc);
+            acc = _mm256_fmadd_ps(_mm256_set1_ps(d), mul_sum_i8_pairs_float_avx2(qw, qx), acc);
         }
-        __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(acc), _mm256_extractf128_ps(acc, 1));
-        hsum = _mm_hadd_ps(hsum, hsum);
-        hsum = _mm_hadd_ps(hsum, hsum);
-        y[lastJ] = _mm_cvtss_f32(hsum);
+        __m128 h = _mm_add_ps(_mm256_castps256_ps128(acc), _mm256_extractf128_ps(acc, 1));
+        h = _mm_hadd_ps(h, h); y[remJ] = _mm_cvtss_f32(_mm_hadd_ps(h, h));
 #else
         float total = 0.0f;
         for (int64_t b = 0; b < nb; b++) {
@@ -394,7 +389,7 @@ void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t in
             for (int k = 0; k < 32; k++) dot += (int32_t)row[b].qs[k] * (int32_t)q8_x[b].qs[k];
             total += (float)dot * d;
         }
-        y[lastJ] = total;
+        y[remJ] = total;
 #endif
     }
 
@@ -421,88 +416,82 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
     for (int64_t b = 0; b < nb; b++) d_x[b] = rmdlFastFp16ToFloat(q8_x[b].d);
 
     const RmdlBlockQ4_0* wBlocks = (const RmdlBlockQ4_0*)weightBlocks;
+    int64_t nRows4 = outDim / 4;
 
 #if defined(_OPENMP)
-    long nRows = (long)outDim;
     long j;
 #pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows - 1; j += 2) {
+    for (j = 0; j < (long)nRows4; j++) {
 #else
-    for (int64_t j = 0; j < outDim - 1; j += 2) {
+    for (int64_t j = 0; j < nRows4; j++) {
 #endif
-        const RmdlBlockQ4_0* row0 = wBlocks + (int64_t)j * nb;
-        const RmdlBlockQ4_0* row1 = wBlocks + (int64_t)(j + 1) * nb;
+        int64_t r = (int64_t)j * 4;
+        const RmdlBlockQ4_0* row0 = wBlocks + (r + 0) * nb;
+        const RmdlBlockQ4_0* row1 = wBlocks + (r + 1) * nb;
+        const RmdlBlockQ4_0* row2 = wBlocks + (r + 2) * nb;
+        const RmdlBlockQ4_0* row3 = wBlocks + (r + 3) * nb;
 
 #if defined(RUDY_HAS_AVX2)
-        __m256 acc0 = _mm256_setzero_ps();
-        __m256 acc1 = _mm256_setzero_ps();
+        __m256 acc0 = _mm256_setzero_ps(), acc1 = _mm256_setzero_ps();
+        __m256 acc2 = _mm256_setzero_ps(), acc3 = _mm256_setzero_ps();
         const __m256i off = _mm256_set1_epi8(8);
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
             float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx;
             float d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
-            const __m256 d_vec0 = _mm256_set1_ps(d0);
-            const __m256 d_vec1 = _mm256_set1_ps(d1);
-
+            float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx;
+            float d3 = rmdlFastFp16ToFloat(row3[b].d) * dx;
             __m256i qw0 = _mm256_sub_epi8(bytes_from_nibbles_32(row0[b].qs), off);
             __m256i qw1 = _mm256_sub_epi8(bytes_from_nibbles_32(row1[b].qs), off);
+            __m256i qw2 = _mm256_sub_epi8(bytes_from_nibbles_32(row2[b].qs), off);
+            __m256i qw3 = _mm256_sub_epi8(bytes_from_nibbles_32(row3[b].qs), off);
             __m256i qx  = _mm256_loadu_si256((const __m256i*)q8_x[b].qs);
-
-            __m256 q0 = mul_sum_i8_pairs_float_avx2(qw0, qx);
-            __m256 q1 = mul_sum_i8_pairs_float_avx2(qw1, qx);
-
-            acc0 = _mm256_fmadd_ps(d_vec0, q0, acc0);
-            acc1 = _mm256_fmadd_ps(d_vec1, q1, acc1);
+            acc0 = _mm256_fmadd_ps(_mm256_set1_ps(d0), mul_sum_i8_pairs_float_avx2(qw0, qx), acc0);
+            acc1 = _mm256_fmadd_ps(_mm256_set1_ps(d1), mul_sum_i8_pairs_float_avx2(qw1, qx), acc1);
+            acc2 = _mm256_fmadd_ps(_mm256_set1_ps(d2), mul_sum_i8_pairs_float_avx2(qw2, qx), acc2);
+            acc3 = _mm256_fmadd_ps(_mm256_set1_ps(d3), mul_sum_i8_pairs_float_avx2(qw3, qx), acc3);
         }
-        __m128 hsum0 = _mm_add_ps(_mm256_castps256_ps128(acc0), _mm256_extractf128_ps(acc0, 1));
-        hsum0 = _mm_hadd_ps(hsum0, hsum0);
-        hsum0 = _mm_hadd_ps(hsum0, hsum0);
-        y[j] = _mm_cvtss_f32(hsum0);
-
-        __m128 hsum1 = _mm_add_ps(_mm256_castps256_ps128(acc1), _mm256_extractf128_ps(acc1, 1));
-        hsum1 = _mm_hadd_ps(hsum1, hsum1);
-        hsum1 = _mm_hadd_ps(hsum1, hsum1);
-        y[j + 1] = _mm_cvtss_f32(hsum1);
+        __m128 h0 = _mm_add_ps(_mm256_castps256_ps128(acc0), _mm256_extractf128_ps(acc0, 1));
+        __m128 h1 = _mm_add_ps(_mm256_castps256_ps128(acc1), _mm256_extractf128_ps(acc1, 1));
+        __m128 h2 = _mm_add_ps(_mm256_castps256_ps128(acc2), _mm256_extractf128_ps(acc2, 1));
+        __m128 h3 = _mm_add_ps(_mm256_castps256_ps128(acc3), _mm256_extractf128_ps(acc3, 1));
+        h0 = _mm_hadd_ps(h0, h0); y[r + 0] = _mm_cvtss_f32(_mm_hadd_ps(h0, h0));
+        h1 = _mm_hadd_ps(h1, h1); y[r + 1] = _mm_cvtss_f32(_mm_hadd_ps(h1, h1));
+        h2 = _mm_hadd_ps(h2, h2); y[r + 2] = _mm_cvtss_f32(_mm_hadd_ps(h2, h2));
+        h3 = _mm_hadd_ps(h3, h3); y[r + 3] = _mm_cvtss_f32(_mm_hadd_ps(h3, h3));
 #else
-        float total0 = 0.0f;
-        float total1 = 0.0f;
+        float t0 = 0.0f, t1 = 0.0f, t2 = 0.0f, t3 = 0.0f;
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
-            float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx;
-            float d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
-            int32_t dot0 = 0, dot1 = 0;
+            float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx, d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
+            float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx, d3 = rmdlFastFp16ToFloat(row3[b].d) * dx;
+            int32_t dot0 = 0, dot1 = 0, dot2 = 0, dot3 = 0;
             for (int k = 0; k < 16; k++) {
-                int32_t x0 = (int32_t)q8_x[b].qs[k];
-                int32_t x1 = (int32_t)q8_x[b].qs[k + 16];
+                int32_t x0 = (int32_t)q8_x[b].qs[k], x1 = (int32_t)q8_x[b].qs[k + 16];
                 dot0 += ((int32_t)(row0[b].qs[k] & 0x0F) - 8) * x0 + ((int32_t)(row0[b].qs[k] >> 4) - 8) * x1;
                 dot1 += ((int32_t)(row1[b].qs[k] & 0x0F) - 8) * x0 + ((int32_t)(row1[b].qs[k] >> 4) - 8) * x1;
+                dot2 += ((int32_t)(row2[b].qs[k] & 0x0F) - 8) * x0 + ((int32_t)(row2[b].qs[k] >> 4) - 8) * x1;
+                dot3 += ((int32_t)(row3[b].qs[k] & 0x0F) - 8) * x0 + ((int32_t)(row3[b].qs[k] >> 4) - 8) * x1;
             }
-            total0 += (float)dot0 * d0;
-            total1 += (float)dot1 * d1;
+            t0 += (float)dot0 * d0; t1 += (float)dot1 * d1;
+            t2 += (float)dot2 * d2; t3 += (float)dot3 * d3;
         }
-        y[j] = total0;
-        y[j + 1] = total1;
+        y[r + 0] = t0; y[r + 1] = t1; y[r + 2] = t2; y[r + 3] = t3;
 #endif
     }
-
-    if (outDim & 1) {
-        int64_t lastJ = outDim - 1;
-        const RmdlBlockQ4_0* row = wBlocks + lastJ * nb;
+    for (int64_t remJ = nRows4 * 4; remJ < outDim; remJ++) {
+        const RmdlBlockQ4_0* row = wBlocks + remJ * nb;
 #if defined(RUDY_HAS_AVX2)
         __m256 acc = _mm256_setzero_ps();
         const __m256i off = _mm256_set1_epi8(8);
         for (int64_t b = 0; b < nb; b++) {
             float d = rmdlFastFp16ToFloat(row[b].d) * d_x[b];
-            const __m256 d_vec = _mm256_set1_ps(d);
             __m256i qw = _mm256_sub_epi8(bytes_from_nibbles_32(row[b].qs), off);
             __m256i qx = _mm256_loadu_si256((const __m256i*)q8_x[b].qs);
-            __m256 q = mul_sum_i8_pairs_float_avx2(qw, qx);
-            acc = _mm256_fmadd_ps(d_vec, q, acc);
+            acc = _mm256_fmadd_ps(_mm256_set1_ps(d), mul_sum_i8_pairs_float_avx2(qw, qx), acc);
         }
-        __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(acc), _mm256_extractf128_ps(acc, 1));
-        hsum = _mm_hadd_ps(hsum, hsum);
-        hsum = _mm_hadd_ps(hsum, hsum);
-        y[lastJ] = _mm_cvtss_f32(hsum);
+        __m128 h = _mm_add_ps(_mm256_castps256_ps128(acc), _mm256_extractf128_ps(acc, 1));
+        h = _mm_hadd_ps(h, h); y[remJ] = _mm_cvtss_f32(_mm_hadd_ps(h, h));
 #else
         float total = 0.0f;
         for (int64_t b = 0; b < nb; b++) {
@@ -514,7 +503,7 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
             }
             total += (float)dot * d;
         }
-        y[lastJ] = total;
+        y[remJ] = total;
 #endif
     }
 

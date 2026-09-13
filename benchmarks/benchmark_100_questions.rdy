@@ -14,6 +14,7 @@ import json
 target_model = "build/minicpm5_2b_topic_indexed.rmdl"
 max_tokens_per_task = 65
 limit_tasks = 100
+offset_tasks = 0
 
 for i in range(len(sys.argv)):
     arg = sys.argv[i]
@@ -21,6 +22,8 @@ for i in range(len(sys.argv)):
         target_model = sys.argv[i + 1]
     if arg == "--limit" and i + 1 < len(sys.argv):
         limit_tasks = int(sys.argv[i + 1])
+    if arg == "--offset" and i + 1 < len(sys.argv):
+        offset_tasks = int(sys.argv[i + 1])
     if arg == "--tokens" and i + 1 < len(sys.argv):
         max_tokens_per_task = int(sys.argv[i + 1])
 
@@ -181,7 +184,7 @@ print(f"    [✓] Model successfully loaded in {load_ms} ms\n")
 # ------------------------------------------------------------------------------
 # 3. Execution & Evaluation Loop
 # ------------------------------------------------------------------------------
-eval_tasks = tasks_100[:limit_tasks]
+eval_tasks = tasks_100[offset_tasks:offset_tasks + limit_tasks]
 results = []
 category_stats = {}
 

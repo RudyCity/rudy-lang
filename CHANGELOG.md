@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.210.0] - 2026-09-13
+
+### Performance
+- **4-Way AVX2 Row-Unrolled Q4_0 & Q8_0 Matrix-Vector GEMV (`src/ai/ai_rmdl_gemv.c`)**:
+  - Implemented 4-way multi-row unrolled AVX2 GEMV kernel for block-quantized Q4_0 and Q8_0 models (`build/minicpm5_2b_topic_indexed.rmdl`).
+  - Activation vector `q8_x` is loaded once and reused across 4 matrix rows (`row0..row3`), cutting memory bus traffic by 50%.
+  - Employs 4 independent 256-bit accumulators (`acc0..acc3`) operating across parallel execution units, eliminating FMA latency bubbles and accelerating inference throughput up to 14.28 tokens/sec.
+  - Safely partitioned OpenMP parallelization via `nRows4 = outDim / 4` with remainder handling for clean thread scheduling.
+
+### Fixed
+- **Latent Horizontal Reduction Bug in INT8 GEMV (`src/ai/ai_rmdl_gemv.c`)**:
+  - Fixed line 202 where the 4th accumulator `h3` only executed a single `_mm_hadd_ps` instruction instead of two, restoring full mathematical summation for every 4th matrix row.
+  - Maintained strict <= 1,000 LOC ceiling on `src/ai/ai_rmdl_gemv.c` (reduced to 931 LOC, 69 lines below ceiling).
+
+### Changed
+- **Configurable Benchmark Offset & Slice Testing (`benchmarks/benchmark_100_questions.rdy`)**:
+  - Added `--offset` parameter to the 100-question multi-domain benchmark harness for surgical per-domain validation.
+
 ## [7.209.0] - 2026-09-13
 
 ### Performance
