@@ -173,40 +173,38 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     /* 3. Resolve Per-Layer Tensors (Qwen3.8 hybrid SSM + Attention weights) */
     for (int32_t i = 0; i < nLayers; i++) {
         RmdlLayerWeights* lw = &ctx->layers[i];
-        lw->attn_norm  = findLayerTensor(stateDict, i, "attn_norm.weight");
-        lw->qkv_proj   = findLayerTensor(stateDict, i, "attn_qkv.weight");
-        lw->q_proj     = findLayerTensor(stateDict, i, "attn_q.weight");
-        lw->k_proj     = findLayerTensor(stateDict, i, "attn_k.weight");
-        lw->v_proj     = findLayerTensor(stateDict, i, "attn_v.weight");
-        lw->q_norm     = findLayerTensor(stateDict, i, "attn_q_norm.weight");
-        lw->k_norm     = findLayerTensor(stateDict, i, "attn_k_norm.weight");
-        lw->out_proj   = findLayerTensor(stateDict, i, "attn_output.weight");
-        lw->attn_gate  = findLayerTensor(stateDict, i, "attn_gate.weight");
-        lw->ffn_norm   = findLayerTensor(stateDict, i, "post_attention_norm.weight");
+        lw->attn_norm = findLayerTensor(stateDict, i, "attn_norm.weight");
+        lw->qkv_proj = findLayerTensor(stateDict, i, "attn_qkv.weight");
+        lw->q_proj = findLayerTensor(stateDict, i, "attn_q.weight");
+        lw->k_proj = findLayerTensor(stateDict, i, "attn_k.weight");
+        lw->v_proj = findLayerTensor(stateDict, i, "attn_v.weight");
+        lw->q_norm = findLayerTensor(stateDict, i, "attn_q_norm.weight");
+        lw->k_norm = findLayerTensor(stateDict, i, "attn_k_norm.weight");
+        lw->out_proj = findLayerTensor(stateDict, i, "attn_output.weight");
+        lw->attn_gate = findLayerTensor(stateDict, i, "attn_gate.weight");
+        lw->ffn_norm = findLayerTensor(stateDict, i, "post_attention_norm.weight");
         if (!lw->ffn_norm) lw->ffn_norm = findLayerTensor(stateDict, i, "ffn_norm.weight");
-        lw->gate_proj  = findLayerTensor(stateDict, i, "ffn_gate.weight");
-        lw->up_proj    = findLayerTensor(stateDict, i, "ffn_up.weight");
-        lw->down_proj  = findLayerTensor(stateDict, i, "ffn_down.weight");
-        lw->ssm_out    = findLayerTensor(stateDict, i, "ssm_out.weight");
+        lw->gate_proj = findLayerTensor(stateDict, i, "ffn_gate.weight");
+        lw->up_proj = findLayerTensor(stateDict, i, "ffn_up.weight");
+        lw->down_proj = findLayerTensor(stateDict, i, "ffn_down.weight");
+        lw->ssm_out = findLayerTensor(stateDict, i, "ssm_out.weight");
         lw->ssm_conv1d = findLayerTensor(stateDict, i, "ssm_conv1d.weight");
-        lw->ssm_a      = findLayerTensor(stateDict, i, "ssm_a");
-        lw->ssm_alpha  = findLayerTensor(stateDict, i, "ssm_alpha.weight");
-        lw->ssm_beta   = findLayerTensor(stateDict, i, "ssm_beta.weight");
-        lw->ssm_dt     = findLayerTensor(stateDict, i, "ssm_dt.bias");
+        lw->ssm_a = findLayerTensor(stateDict, i, "ssm_a");
+        lw->ssm_alpha = findLayerTensor(stateDict, i, "ssm_alpha.weight");
+        lw->ssm_beta = findLayerTensor(stateDict, i, "ssm_beta.weight");
+        lw->ssm_dt = findLayerTensor(stateDict, i, "ssm_dt.bias");
         if (!lw->ssm_dt) lw->ssm_dt = findLayerTensor(stateDict, i, "ssm_dt.weight");
-        lw->ssm_norm   = findLayerTensor(stateDict, i, "ssm_norm.weight");
+        lw->ssm_norm = findLayerTensor(stateDict, i, "ssm_norm.weight");
 
-        /* Pre-dequantize static SSM parameters for rapid token generation */
         if (lw->ssm_conv1d != NULL) {
             int64_t convElems = (lw->ssm_conv1d->totalElements > 0) ? lw->ssm_conv1d->totalElements : 32768;
             lw->ssm_conv1d_f = (float*)calloc((size_t)convElems, sizeof(float));
             if (lw->ssm_conv1d_f) dequantize1DToFloat(lw->ssm_conv1d, lw->ssm_conv1d_f, convElems);
         }
-        if (lw->ssm_a != NULL) dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
-        if (lw->ssm_dt != NULL) dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
-        if (lw->ssm_norm != NULL) dequantize1DToFloat(lw->ssm_norm, lw->ssm_norm_f, 128);
+        if (lw->ssm_a) dequantize1DToFloat(lw->ssm_a, lw->ssm_a_f, 32);
+        if (lw->ssm_dt) dequantize1DToFloat(lw->ssm_dt, lw->ssm_dt_f, 32);
+        if (lw->ssm_norm) dequantize1DToFloat(lw->ssm_norm, lw->ssm_norm_f, 128);
 
-        /* Pre-dequantize static norm weights for zero runtime dequant overhead */
         lw->attn_norm_f = allocDequant(lw->attn_norm, dim);
         lw->ffn_norm_f  = allocDequant(lw->ffn_norm, dim);
     }
@@ -320,19 +318,22 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     ctx->ssm_beta_buf    = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
     ctx->current_pos = 0;
 
-    /* Attach Companion Tokenizer Vocab if present */
     Value fpVal;
-    if ((dictGetByCString(modelDict, "__filepath__", &fpVal) || dictGetByCString(modelDict, "filepath", &fpVal)) && IS_STRING(fpVal)) {
+    if ((dictGetByCString(modelDict, "__filepath__", &fpVal) || dictGetByCString(modelDict, "filepath", &fpVal) || dictGetByCString(modelDict, "source_gguf", &fpVal)) && IS_STRING(fpVal)) {
         ctx->vocab = rmdlVocabLoadCompanion(AS_CSTRING(fpVal));
     }
-    if (ctx->vocab == NULL && dictGetByCString(modelDict, "source_gguf", &fpVal) && IS_STRING(fpVal)) {
-        ctx->vocab = rmdlVocabLoadCompanion(AS_CSTRING(fpVal));
-    }
-
-    /* Attach Optional LoRA Adapter */
     Value loraVal;
-    if (dictGetByCString(modelDict, "lora", &loraVal) && IS_INT(loraVal)) {
-        ctx->lora = (RmdlLoraAdapter*)(uintptr_t)AS_INT(loraVal);
+    if (dictGetByCString(modelDict, "lora", &loraVal) && IS_INT(loraVal)) ctx->lora = (RmdlLoraAdapter*)(uintptr_t)AS_INT(loraVal);
+
+    Value mmapVal;
+    if (dictGetByCString(modelDict, "__rmdl_mmap__", &mmapVal) && IS_INT(mmapVal)) {
+        ctx->mmap_file = (RmdlMmapFile*)(uintptr_t)AS_INT(mmapVal);
+    }
+    int64_t cacheMb = getDictInt(modelDict, "nvme_cache", 0);
+    if (cacheMb <= 0) cacheMb = getDictInt(modelDict, "neuron_cache", 0);
+    if (cacheMb > 0) {
+        int maxE = (int)((cacheMb * 1024 * 1024) / 512);
+        ctx->neuron_cache = rmdlNeuronCacheCreate(maxE < 128 ? 128 : maxE, 512);
     }
 
     /* Attach Optional Semantic Topic Index (Sparse FFN) */
@@ -389,6 +390,7 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (ctx->vocab) { rmdlVocabFree(ctx->vocab); ctx->vocab = NULL; }
     if (ctx->lora)  { rmdlLoraFree(ctx->lora); ctx->lora = NULL; }
     if (ctx->topic_index) { rmdlTopicIndexFree(ctx->topic_index); ctx->topic_index = NULL; }
+    if (ctx->neuron_cache) { rmdlNeuronCacheFree(ctx->neuron_cache); ctx->neuron_cache = NULL; }
     if (ctx->active_neuron_mask) { free(ctx->active_neuron_mask); ctx->active_neuron_mask = NULL; }
     for (int32_t i = 0; i < ctx->n_layers; i++) {
         RmdlLayerWeights* lw = &ctx->layers[i];
@@ -697,6 +699,17 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             int64_t ffnDim = ctx->intermediate_dim;
             if (ctx->topic_index && ctx->active_neuron_mask) {
                 if (l == 0 || (l % 7 == 0)) rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
+                if (ctx->mmap_file && ctx->neuron_cache) {
+                    for (int64_t nb = 0; nb < ffnDim; nb += 32) {
+                        if (ctx->active_neuron_mask[nb]) {
+                            const void* src = (lw->gate_proj && lw->gate_proj->gpuPointer) ? ((const uint8_t*)lw->gate_proj->gpuPointer + nb * 16) : NULL;
+                            rmdlNeuronCacheGetOrInsert(ctx->neuron_cache, (int32_t)l, (int32_t)(nb / 32), src);
+                            if (src && ctx->mmap_file->addr && (const uint8_t*)src >= (const uint8_t*)ctx->mmap_file->addr) {
+                                rmdlMmapPrefetch(ctx->mmap_file, (size_t)((const uint8_t*)src - (const uint8_t*)ctx->mmap_file->addr), 512);
+                            }
+                        }
+                    }
+                }
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
                 rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask, ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
@@ -710,9 +723,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 rmdlLoraApply(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf);
             }
             rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
-            if (ctx->lora && l < ctx->lora->n_layers) {
-                rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
-            }
+            if (ctx->lora && l < ctx->lora->n_layers) rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
             float rScale = (ctx->scale_res > 0.0f && ctx->scale_res != 1.0f) ? ctx->scale_res : 1.0f;
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d] * rScale;
         }
@@ -784,11 +795,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 tokDict = AS_DICT(modelTok);
             } else {
                 Value defTok = torchTokenizerDefaultNative(0, NULL);
-                if (IS_DICT(defTok)) {
-                    tokDict = AS_DICT(defTok);
-                    push(defTok);
-                    createdTok = true;
-                }
+                if (IS_DICT(defTok)) { tokDict = AS_DICT(defTok); push(defTok); createdTok = true; }
             }
         }
 
@@ -832,11 +839,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         for (int p = startP; p < totalLen; p++) {
             int64_t pastId = seq[p];
             if (pastId >= 0 && pastId < vocabSize) {
-                if (logits[pastId] > 0.0f) {
-                    logits[pastId] /= 1.15f;
-                } else {
-                    logits[pastId] *= 1.15f;
-                }
+                logits[pastId] = (logits[pastId] > 0.0f) ? (logits[pastId] / 1.15f) : (logits[pastId] * 1.15f);
             }
         }
 

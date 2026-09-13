@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/ai_rmdl_topic_index.h"
+#include "rudy/ai/ai_rmdl_mmap.h"
 
 #define RMDL_MAX_LAYERS 64
 #define RMDL_DEFAULT_MAX_SEQ 2048
@@ -115,6 +116,8 @@ typedef struct {
     RmdlLoraAdapter* lora;
     RmdlTopicIndex* topic_index;
     uint8_t* active_neuron_mask; /* [intermediate_dim] active neuron mask */
+    RmdlMmapFile* mmap_file;
+    RmdlNeuronCache* neuron_cache;
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API

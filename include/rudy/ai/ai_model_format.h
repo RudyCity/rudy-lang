@@ -42,6 +42,7 @@
 #define RMDL_FLAG_Q1_58_0         0x10000000 // Block-level 32-element BitNet b1.58 Ternary with FP16 scale (10 bytes/block)
 #define RMDL_FLAG_TOPIC_INDEXED   0x20000000 // Semantic topic/category indexed neural clusters (Sparse FFN)
 #define RMDL_FLAG_CEREBELLUM      0x40000000 // Dynamic Cerebellar micro-router gating network (Sparse FFN)
+#define RMDL_FLAG_MMAP            0x80000000 // Zero-Copy Memory-Mapped NVMe SSD Streaming
 #define RMDL_CEREBELLUM_DEFAULT_RANK 16       // Low-rank bottleneck dimension for cerebellar micro-router
 #define RMDL_FLAG_OPTIMIZED_MASK  0x000F0000 // Mask for all optimization flags
 
@@ -118,12 +119,16 @@ typedef struct {
 bool rmdlExportModel(ObjDict* model, const char* filepath, ObjDict* extraMeta);
 bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta, uint32_t flags);
 Value rmdlLoadModel(const char* filepath);
+Value rmdlLoadModelMmap(const char* filepath);
+bool rmdlUnmapModel(ObjDict* modelDict);
 Value rmdlGetModelInfo(const char* filepath);
 bool rmdlCompressModel(const char* inputPath, const char* outputPath, uint32_t targetFlags);
 
 // Native bindings for Rudy language (torch.export_model, torch.load_model, etc.)
 Value torchExportModelNative(int argCount, Value* args);
 Value torchLoadModelNative(int argCount, Value* args);
+Value torchLoadModelMmapNative(int argCount, Value* args);
+Value torchCloseModelNative(int argCount, Value* args);
 Value torchModelInfoNative(int argCount, Value* args);
 Value torchCompressModelNative(int argCount, Value* args);
 

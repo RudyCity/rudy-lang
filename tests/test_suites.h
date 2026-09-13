@@ -215,5 +215,6 @@ void testLanguageProtocolsAndItertoolsSuite(void);
 void testCliInitRuntimeSuite(void);
 void testRealPythonLibrarySyntaxSuite(void);
 void testAiTopicIndexSuite(void);
+void testAiRmdlMmapSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

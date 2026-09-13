@@ -447,12 +447,14 @@ Value torchModelChatNative(int argCount, Value* args) {
     return OBJ_VAL(copyString("", 0));
 }
 
-static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode, const char* loraPath) {
+static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode, const char* loraPath, bool useMmap, int nvmeCacheMb) {
     initVM();
     Value loaded = NONE_VAL;
     const char* ext = strrchr(modelPath, '.');
     if (ext && strcmp(ext, ".rasm") == 0) {
         loaded = rasmLoadModel(modelPath);
+    } else if (useMmap) {
+        loaded = rmdlLoadModelMmap(modelPath);
     } else {
         loaded = rmdlLoadModel(modelPath);
     }
@@ -466,6 +468,9 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
         dictSet(mDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(modelPath, (int)strlen(modelPath))));
         if (loraPath && strlen(loraPath) > 0) {
             dictSet(mDict, OBJ_VAL(copyString("lora", 4)), OBJ_VAL(copyString(loraPath, (int)strlen(loraPath))));
+        }
+        if (nvmeCacheMb > 0) {
+            dictSetByCString(mDict, "nvme_cache", INT_VAL(nvmeCacheMb));
         }
     }
 
@@ -481,7 +486,7 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     const char* formatTitle = (ext && strcmp(ext, ".rasm") == 0) ? "Neural Assembly (.rasm)" : "Binary Model (.rmdl)";
     const char* modeTitle = pureMode ?
         "Pure ANSI C11 (AVX2 SIMD Accelerated)" :
-        "Real Autoregressive Token-by-Token (GGUF Parity)";
+        (useMmap ? "Zero-Copy NVMe SSD Memory Mapping (mmap) + Active Neuron Cache" : "Real Autoregressive Token-by-Token (GGUF Parity)");
 
     printf("======================================================================\n"
            "           Rudy AI Model Runtime Text Generation (%s)                 \n"
@@ -494,12 +499,17 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
            "  Status          : TEXT GENERATION COMPLETED SUCCESSFULLY\n"
            "======================================================================\n",
            formatTitle, modelPath, prompt, outText, elapsedMs, modeTitle);
+    if (useMmap) rmdlUnmapModel(mDict);
     pop(); // loaded
     return 0;
 }
 
+int rmdlRunTextGenerationCliMmap(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useMmap, int nvmeCacheMb) {
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath, useMmap, nvmeCacheMb);
+}
+
 int rmdlRunTextGenerationCliEx(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath);
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, false, loraPath, false, 0);
 }
 
 int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp) {
@@ -507,7 +517,7 @@ int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxT
 }
 
 int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int maxTokens, double temp) {
-    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true, NULL);
+    return rmdlRunTextGenerationCliInternal(modelPath, prompt, maxTokens, temp, true, NULL, false, 0);
 }
 
 // Module registration under torchMod

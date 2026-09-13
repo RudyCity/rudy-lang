@@ -8,7 +8,19 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.214.0
+## 🚀 Key Features of Rudy v7.215.0
+
+### 0. NVMe SSD Zero-Copy Memory Mapping & Active Neuron LRU Cache (v7.215.0)
+Rudy v7.215.0 introduces direct OS memory mapping (`mmap` / `MapViewOfFile`) and an Active Neuron Dynamic LRU Cache ("LLM in a Flash" architecture) integrated directly with Rudy's Cerebellar Micro-Router ("Otak Kecil"):
+1. **Instantaneous Zero-Copy Loading**:
+   - Maps multi-gigabyte `.rmdl` model weights directly from NVMe SSD into virtual address space without copying weights into heap RAM (`RMDL_FLAG_MMAP = 0x80000000`).
+   - Model startup latency drops to $< 1\text{ ms}$ with minimal initial resident set size (RSS).
+2. **Active Neuron Dynamic LRU Block Cache**:
+   - Retains universal core neurons in RAM while streaming only activated 32-neuron specialist blocks from NVMe SSD on demand.
+   - Background OS virtual memory prefetch hints (`PrefetchVirtualMemory` on Windows / `madvise(MADV_WILLNEED)` on POSIX) anticipate required circuits ahead of tensor operations.
+3. **CLI & Torch API**:
+   - Use `--mmap` and `--nvme-cache <MB>` flags with `rudy run-model`.
+   - Programmatic access via `torch.load_model_mmap(path)` and `torch.close_model(model_dict)`.
 
 ### 0. Semantic Topic Indexing & Category-Aware Sparse FFN (v7.211.0)
 Rudy v7.211.0 introduces brain-inspired semantic topic and category indexing during model conversion and execution:

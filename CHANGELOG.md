@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.215.0] - 2026-09-13
+
+### Added
+- **NVMe SSD / Direct I/O Zero-Copy Memory Mapping (`include/rudy/ai/ai_rmdl_mmap.h`, `src/ai/ai_rmdl_mmap.c`, `include/rudy/ai/ai_model_format.h`, `src/ai/ai_model_format.c`)**:
+  - Implemented cross-platform OS-level memory mapping (`MapViewOfFile` on Windows, `mmap` on POSIX) for `.rmdl` neural models with `RMDL_FLAG_MMAP = 0x80000000`.
+  - Enables near-instantaneous model loading without copying multi-gigabyte weight tensors into heap RAM.
+  - Added safe GC unmapping (`rmdlUnmapModel`, `torch.close_model`) and zero-overhead tensor pointer referencing (`intParam2 = 0` preventing premature GC reclamation).
+- **Active Neuron Dynamic LRU Block Cache ("LLM in a Flash" Architecture) (`include/rudy/ai/ai_rmdl_mmap.h`, `src/ai/ai_rmdl_mmap.c`, `include/rudy/ai/ai_rmdl_engine.h`, `src/ai/ai_rmdl_engine.c`)**:
+  - Implemented 32-neuron block LRU streaming cache (`RmdlNeuronCache`) for sparse FFN active neurons.
+  - Configurable RAM working window (e.g. `--nvme-cache 256` or `--cache 64`) with background OS virtual memory prefetch hints (`PrefetchVirtualMemory` on Windows, `madvise(MADV_WILLNEED)` on POSIX).
+  - Integrated directly with Cerebellar Micro-Router ("Otak Kecil") gating, keeping universal core neurons resident while streaming only active specialist neuron blocks on demand from NVMe SSD.
+- **Rudy CLI & Torch Integration (`src/ai/ai_model_cli.c`, `src/ai/torch.c`, `src/ai/ai_generation.c`, `include/rudy/ai/ai_generation.h`)**:
+  - Added CLI flags `--mmap` and `--nvme-cache <MB>` (alias `--cache <MB>`) to `rudy run-model` for both inference benchmarks and full autoregressive text generation.
+  - Exposed `torch.load_model_mmap(path)` and `torch.close_model(model_dict)` to the Rudy runtime.
+- **Unit Test Suite #211 (`tests/test_suite_ai_rmdl_mmap.c`)**:
+  - Comprehensive unit test suite covering LRU cache insertion/hit/miss/eviction, zero-copy mmap scratch file validation, prefetch hints, and end-to-end model mmap context initialization.
+
 ## [7.214.0] - 2026-09-13
 
 ### Performance

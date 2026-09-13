@@ -1,4 +1,6 @@
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_rmdl_mmap.h"
+#include "rudy/ai/ai_rmdl_block_quant.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_rmdl_gemv.h"
@@ -126,27 +128,14 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         }
 
         Value inF, outF, epsV, momV, dropV, dimV, latV, ntV;
-        if (dictGetByCString(lDict, "in_features", &inF) && IS_NUMBER(inF)) {
-            sLayers[i].inFeatures = (int32_t)AS_NUMBER(inF);
-        } else if (dictGetByCString(lDict, "dim", &dimV) && IS_NUMBER(dimV)) {
-            sLayers[i].inFeatures = sLayers[i].outFeatures = (int32_t)AS_NUMBER(dimV);
-        } else if (dictGetByCString(lDict, "latent_dim", &latV) && IS_NUMBER(latV)) {
-            sLayers[i].inFeatures = (int32_t)AS_NUMBER(latV);
-        }
-        if (dictGetByCString(lDict, "out_features", &outF) && IS_NUMBER(outF)) {
-            sLayers[i].outFeatures = (int32_t)AS_NUMBER(outF);
-        } else if (dictGetByCString(lDict, "num_tools", &ntV) && IS_NUMBER(ntV)) {
-            sLayers[i].outFeatures = (int32_t)AS_NUMBER(ntV);
-        }
-        if (dictGetByCString(lDict, "eps", &epsV) && IS_NUMBER(epsV)) {
-            sLayers[i].eps = AS_NUMBER(epsV);
-        }
-        if (dictGetByCString(lDict, "momentum", &momV) && IS_NUMBER(momV)) {
-            sLayers[i].momentum = AS_NUMBER(momV);
-        }
-        if (dictGetByCString(lDict, "p", &dropV) && IS_NUMBER(dropV)) {
-            sLayers[i].dropoutP = AS_NUMBER(dropV);
-        }
+        if (dictGetByCString(lDict, "in_features", &inF) && IS_NUMBER(inF)) sLayers[i].inFeatures = (int32_t)AS_NUMBER(inF);
+        else if (dictGetByCString(lDict, "dim", &dimV) && IS_NUMBER(dimV)) sLayers[i].inFeatures = sLayers[i].outFeatures = (int32_t)AS_NUMBER(dimV);
+        else if (dictGetByCString(lDict, "latent_dim", &latV) && IS_NUMBER(latV)) sLayers[i].inFeatures = (int32_t)AS_NUMBER(latV);
+        if (dictGetByCString(lDict, "out_features", &outF) && IS_NUMBER(outF)) sLayers[i].outFeatures = (int32_t)AS_NUMBER(outF);
+        else if (dictGetByCString(lDict, "num_tools", &ntV) && IS_NUMBER(ntV)) sLayers[i].outFeatures = (int32_t)AS_NUMBER(ntV);
+        if (dictGetByCString(lDict, "eps", &epsV) && IS_NUMBER(epsV)) sLayers[i].eps = AS_NUMBER(epsV);
+        if (dictGetByCString(lDict, "momentum", &momV) && IS_NUMBER(momV)) sLayers[i].momentum = AS_NUMBER(momV);
+        if (dictGetByCString(lDict, "p", &dropV) && IS_NUMBER(dropV)) sLayers[i].dropoutP = AS_NUMBER(dropV);
 
         // Check bound tensors across standard and frontier layer architectures
         static const char* kSlot0[] = {"weight", "w_gate", "w_real", "w_word", "w_q", "w_router", "enc_w", "q_proj", NULL};
@@ -452,6 +441,123 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
 // 2. Model Deserialization & Inference Graph Loading (.rmdl)
 // ============================================================================
 
+static void buildModelDicts(ObjList* layersList, ObjList* allParameters,
+                            const SerializedLayer* sLayers, uint32_t layerCount,
+                            ObjTensor** loadedTensors, uint32_t tensorCount) {
+    static const char* kSlots[][8] = {
+        {"weight", "w_gate", "w_real", "w_word", "w_q", "w_router", "enc_w", "q_proj"},
+        {"bias", "w_imag", "w_ngram", "w_k", "proj_w", "kv_a_proj", NULL, NULL},
+        {"running_mean", "w_v", "pred_w", "kv_b_proj", NULL, NULL, NULL, NULL},
+        {"running_var", "w_out", "w_beta", "out_proj", NULL, NULL, NULL, NULL}
+    };
+    for (uint32_t i = 0; i < layerCount; i++) {
+        ObjDict* layer = newDict();
+        push(OBJ_VAL(layer));
+        dictSet(layer, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr(sLayers[i].typeName)));
+        if (sLayers[i].inFeatures > 0) { dictSet(layer, OBJ_VAL(keyStr("in_features")), INT_VAL(sLayers[i].inFeatures)); dictSet(layer, OBJ_VAL(keyStr("dim")), INT_VAL(sLayers[i].inFeatures)); dictSet(layer, OBJ_VAL(keyStr("latent_dim")), INT_VAL(sLayers[i].inFeatures)); }
+        if (sLayers[i].outFeatures > 0) { dictSet(layer, OBJ_VAL(keyStr("out_features")), INT_VAL(sLayers[i].outFeatures)); dictSet(layer, OBJ_VAL(keyStr("num_tools")), INT_VAL(sLayers[i].outFeatures)); }
+        if (sLayers[i].eps > 0) dictSet(layer, OBJ_VAL(keyStr("eps")), NUMBER_VAL(sLayers[i].eps));
+        if (sLayers[i].momentum > 0) dictSet(layer, OBJ_VAL(keyStr("momentum")), NUMBER_VAL(sLayers[i].momentum));
+        if (sLayers[i].dropoutP > 0) dictSet(layer, OBJ_VAL(keyStr("p")), NUMBER_VAL(sLayers[i].dropoutP));
+
+        ObjList* layerParams = newList();
+        push(OBJ_VAL(layerParams));
+        int sIdxs[4] = { sLayers[i].weightTensorIdx, sLayers[i].biasTensorIdx, sLayers[i].meanTensorIdx, sLayers[i].varTensorIdx };
+        for (int sk = 0; sk < 4; sk++) {
+            int tIdx = sIdxs[sk];
+            if (tIdx >= 0 && (uint32_t)tIdx < tensorCount) {
+                ObjTensor* wt = loadedTensors[tIdx];
+                for (int si = 0; si < 8 && kSlots[sk][si] != NULL; si++) {
+                    dictSet(layer, OBJ_VAL(keyStr(kSlots[sk][si])), OBJ_VAL(wt));
+                }
+                listAppend(layerParams, OBJ_VAL(wt));
+                listAppend(allParameters, OBJ_VAL(wt));
+            }
+        }
+        dictSet(layer, OBJ_VAL(keyStr("parameters")), OBJ_VAL(layerParams));
+        pop(); // layerParams
+        listAppend(layersList, OBJ_VAL(layer));
+        pop(); // layer
+    }
+}
+
+static void parseModelMetadata(ObjDict* rootModel, const char* metaBuf) {
+    if (!metaBuf) return;
+    dictSet(rootModel, OBJ_VAL(keyStr("metadata")), OBJ_VAL(keyStr(metaBuf)));
+    dictSet(rootModel, OBJ_VAL(keyStr("metadata_raw")), OBJ_VAL(keyStr(metaBuf)));
+    char* copyMeta = (char*)malloc(strlen(metaBuf) + 1);
+    if (copyMeta) {
+        strcpy(copyMeta, metaBuf);
+        char* ctxPtr = NULL;
+#if defined(_WIN32)
+        char* token = strtok_s(copyMeta, ";", &ctxPtr);
+#else
+        char* token = strtok_r(copyMeta, ";", &ctxPtr);
+#endif
+        while (token != NULL) {
+            char* eq = strchr(token, '=');
+            if (eq != NULL) {
+                *eq = '\0';
+                dictSet(rootModel, OBJ_VAL(keyStr(token)), OBJ_VAL(keyStr(eq + 1)));
+            }
+#if defined(_WIN32)
+            token = strtok_s(NULL, ";", &ctxPtr);
+#else
+            token = strtok_r(NULL, ";", &ctxPtr);
+#endif
+        }
+        free(copyMeta);
+    }
+}
+
+static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
+                               const SerializedLayer* sLayers, const SerializedTensor* sTensors,
+                               ObjTensor** loadedTensors, char* metaBuf,
+                               RmdlMmapFile* mf) {
+    ObjList* layersList = newList();
+    push(OBJ_VAL(layersList));
+    ObjList* allParameters = newList();
+    push(OBJ_VAL(allParameters));
+    buildModelDicts(layersList, allParameters, sLayers, header->layerCount, loadedTensors, header->tensorCount);
+
+    ObjDict* rootModel = newDict();
+    push(OBJ_VAL(rootModel));
+    dictSet(rootModel, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sequential")));
+    dictSet(rootModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(layersList));
+    dictSet(rootModel, OBJ_VAL(keyStr("parameters")), OBJ_VAL(allParameters));
+    dictSet(rootModel, OBJ_VAL(keyStr("device")), OBJ_VAL(keyStr("cpu")));
+    dictSet(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
+    const char* precName = rmdlFlagToString(header->flags);
+    dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
+    dictSet(rootModel, OBJ_VAL(keyStr("filepath")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+    dictSet(rootModel, OBJ_VAL(keyStr("__filepath__")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+    dictSet(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header->flags | (mf ? RMDL_FLAG_MMAP : 0)));
+    if (mf) {
+        dictSetByCString(rootModel, "__rmdl_mmap__", INT_VAL((uintptr_t)mf));
+        dictSetByCString(rootModel, "mmap", BOOL_VAL(true));
+    }
+
+    ObjDict* stateDict = newDict();
+    push(OBJ_VAL(stateDict));
+    for (uint32_t t = 0; t < header->tensorCount; t++) {
+        dictSet(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
+    }
+    dictSet(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
+    dictSet(rootModel, OBJ_VAL(keyStr("tensors")), OBJ_VAL(stateDict));
+    pop(); // stateDict
+
+    parseModelMetadata(rootModel, metaBuf);
+    if (metaBuf != NULL) free(metaBuf);
+
+    Value resultModel = OBJ_VAL(rootModel);
+    pop(); // rootModel
+    pop(); // allParameters
+    pop(); // layersList
+    for (uint32_t t = 0; t < header->tensorCount; t++) pop();
+
+    return resultModel;
+}
+
 Value rmdlLoadModel(const char* filepath) {
     if (filepath == NULL) return NONE_VAL;
 
@@ -555,13 +661,9 @@ Value rmdlLoadModel(const char* filepath) {
                 truncatedAt = t;
                 for (uint32_t r = t; r < header.tensorCount; r++) {
                     int64_t rshape[8];
-                    for (uint32_t d = 0; d < sTensors[r].ndim && d < 8; d++) {
-                        rshape[d] = (int64_t)sTensors[r].shape[d];
-                    }
+                    for (uint32_t d = 0; d < sTensors[r].ndim && d < 8; d++) rshape[d] = (int64_t)sTensors[r].shape[d];
                     int rLayerIdx = -1;
-                    if (sTensors[r].name && strstr(sTensors[r].name, "blk.")) {
-                        sscanf(sTensors[r].name, "blk.%d.", &rLayerIdx);
-                    }
+                    if (sTensors[r].name && strstr(sTensors[r].name, "blk.")) sscanf(sTensors[r].name, "blk.%d.", &rLayerIdx);
                     uint32_t rtFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
                         rmdlGetTensorPrecisionEx(sTensors[r].name, header.flags, sTensors[r].ndim, sTensors[r].totalElements, rLayerIdx, totalLayers) :
                         (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
@@ -601,134 +703,157 @@ Value rmdlLoadModel(const char* filepath) {
     if (streamBuf) free(streamBuf);
     fclose(f);
 
-    // Reconstruct neural network model dictionary
-    ObjList* layersList = newList();
-    push(OBJ_VAL(layersList));
-
-    ObjList* allParameters = newList();
-    push(OBJ_VAL(allParameters));
-
-    for (uint32_t i = 0; i < header.layerCount; i++) {
-        ObjDict* layer = newDict();
-        push(OBJ_VAL(layer));
-
-        dictSet(layer, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr(sLayers[i].typeName)));
-        if (sLayers[i].inFeatures > 0) {
-            dictSet(layer, OBJ_VAL(keyStr("in_features")), INT_VAL(sLayers[i].inFeatures));
-            dictSet(layer, OBJ_VAL(keyStr("dim")), INT_VAL(sLayers[i].inFeatures));
-            dictSet(layer, OBJ_VAL(keyStr("latent_dim")), INT_VAL(sLayers[i].inFeatures));
-        }
-        if (sLayers[i].outFeatures > 0) {
-            dictSet(layer, OBJ_VAL(keyStr("out_features")), INT_VAL(sLayers[i].outFeatures));
-            dictSet(layer, OBJ_VAL(keyStr("num_tools")), INT_VAL(sLayers[i].outFeatures));
-        }
-        if (sLayers[i].eps > 0) {
-            dictSet(layer, OBJ_VAL(keyStr("eps")), NUMBER_VAL(sLayers[i].eps));
-        }
-        if (sLayers[i].momentum > 0) {
-            dictSet(layer, OBJ_VAL(keyStr("momentum")), NUMBER_VAL(sLayers[i].momentum));
-        }
-        if (sLayers[i].dropoutP > 0) {
-            dictSet(layer, OBJ_VAL(keyStr("p")), NUMBER_VAL(sLayers[i].dropoutP));
-        }
-
-        ObjList* layerParams = newList();
-        push(OBJ_VAL(layerParams));
-
-        static const char* kSlots[][8] = {
-            {"weight", "w_gate", "w_real", "w_word", "w_q", "w_router", "enc_w", "q_proj"},
-            {"bias", "w_imag", "w_ngram", "w_k", "proj_w", "kv_a_proj", NULL, NULL},
-            {"running_mean", "w_v", "pred_w", "kv_b_proj", NULL, NULL, NULL, NULL},
-            {"running_var", "w_out", "w_beta", "out_proj", NULL, NULL, NULL, NULL}
-        };
-        int sIdxs[4] = { sLayers[i].weightTensorIdx, sLayers[i].biasTensorIdx, sLayers[i].meanTensorIdx, sLayers[i].varTensorIdx };
-        for (int sk = 0; sk < 4; sk++) {
-            int tIdx = sIdxs[sk];
-            if (tIdx >= 0 && (uint32_t)tIdx < header.tensorCount) {
-                ObjTensor* wt = loadedTensors[tIdx];
-                for (int si = 0; si < 8 && kSlots[sk][si] != NULL; si++) {
-                    dictSet(layer, OBJ_VAL(keyStr(kSlots[sk][si])), OBJ_VAL(wt));
-                }
-                listAppend(layerParams, OBJ_VAL(wt));
-                listAppend(allParameters, OBJ_VAL(wt));
-            }
-        }
-
-        dictSet(layer, OBJ_VAL(keyStr("parameters")), OBJ_VAL(layerParams));
-        pop(); // layerParams
-
-        listAppend(layersList, OBJ_VAL(layer));
-        pop(); // layer
-    }
-
-    ObjDict* rootModel = newDict();
-    push(OBJ_VAL(rootModel));
-    dictSet(rootModel, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Sequential")));
-    dictSet(rootModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(layersList));
-    dictSet(rootModel, OBJ_VAL(keyStr("parameters")), OBJ_VAL(allParameters));
-    dictSet(rootModel, OBJ_VAL(keyStr("device")), OBJ_VAL(keyStr("cpu")));
-    dictSet(rootModel, OBJ_VAL(keyStr("training")), BOOL_VAL(false));
-    const char* precName = rmdlFlagToString(header.flags);
-    dictSet(rootModel, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
-    dictSet(rootModel, OBJ_VAL(keyStr("filepath")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
-    dictSet(rootModel, OBJ_VAL(keyStr("__filepath__")), OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
-    dictSet(rootModel, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
-
-    ObjDict* stateDict = newDict();
-    push(OBJ_VAL(stateDict));
-    for (uint32_t t = 0; t < header.tensorCount; t++) {
-        dictSet(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
-    }
-    dictSet(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
-    dictSet(rootModel, OBJ_VAL(keyStr("tensors")), OBJ_VAL(stateDict));
-    pop(); // stateDict
-
-    if (metaBuf != NULL) {
-        dictSet(rootModel, OBJ_VAL(keyStr("metadata")), OBJ_VAL(keyStr(metaBuf)));
-        dictSet(rootModel, OBJ_VAL(keyStr("metadata_raw")), OBJ_VAL(keyStr(metaBuf)));
-        char* copyMeta = (char*)malloc(strlen(metaBuf) + 1);
-        if (copyMeta) {
-            strcpy(copyMeta, metaBuf);
-            char* ctxPtr = NULL;
-#if defined(_WIN32)
-            char* token = strtok_s(copyMeta, ";", &ctxPtr);
-#else
-            char* token = strtok_r(copyMeta, ";", &ctxPtr);
-#endif
-            while (token != NULL) {
-                char* eq = strchr(token, '=');
-                if (eq != NULL) {
-                    *eq = '\0';
-                    const char* k = token;
-                    const char* v = eq + 1;
-                    dictSet(rootModel, OBJ_VAL(keyStr(k)), OBJ_VAL(keyStr(v)));
-                }
-#if defined(_WIN32)
-                token = strtok_s(NULL, ";", &ctxPtr);
-#else
-                token = strtok_r(NULL, ";", &ctxPtr);
-#endif
-            }
-            free(copyMeta);
-        }
-        free(metaBuf);
-    }
-
-    Value resultModel = OBJ_VAL(rootModel);
-
-    // Pop rootModel, allParameters, layersList, and all loadedTensors
-    pop(); // rootModel
-    pop(); // allParameters
-    pop(); // layersList
-    for (uint32_t t = 0; t < header.tensorCount; t++) {
-        pop();
-    }
-
+    Value resultModel = assembleModelDict(filepath, &header, sLayers, sTensors, loadedTensors, metaBuf, NULL);
     free(loadedTensors);
     free(sLayers);
     free(sTensors);
-
     return resultModel;
+}
+
+Value rmdlLoadModelMmap(const char* filepath) {
+    if (filepath == NULL) return NONE_VAL;
+
+    RmdlMmapFile* mf = rmdlMmapOpen(filepath);
+    if (!mf) {
+        runtimeError("Could not mmap Rudy model file: '%s'", filepath);
+        return NONE_VAL;
+    }
+
+    if (mf->size < sizeof(RmdlHeader)) {
+        rmdlMmapClose(mf);
+        runtimeError("File too small for RMDL header: '%s'", filepath);
+        return NONE_VAL;
+    }
+
+    const RmdlHeader* pHeader = (const RmdlHeader*)mf->addr;
+    if (memcmp(pHeader->magic, RMDL_MAGIC, 4) != 0) {
+        rmdlMmapClose(mf);
+        runtimeError("Invalid model format in '%s': expected magic 'RMDL'", filepath);
+        return NONE_VAL;
+    }
+    RmdlHeader header = *pHeader;
+    size_t curOff = sizeof(RmdlHeader);
+
+    char* metaBuf = NULL;
+    if (header.metadataLen > 0 && curOff + header.metadataLen <= mf->size) {
+        metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
+        if (metaBuf) {
+            memcpy(metaBuf, (const char*)mf->addr + curOff, header.metadataLen);
+            metaBuf[header.metadataLen] = '\0';
+        }
+        curOff += header.metadataLen;
+    }
+
+    size_t layersByteSize = (size_t)header.layerCount * sizeof(SerializedLayer);
+    if (curOff + layersByteSize > mf->size) {
+        if (metaBuf) free(metaBuf);
+        rmdlMmapClose(mf);
+        runtimeError("Corrupted layer graph in mmap model '%s'", filepath);
+        return NONE_VAL;
+    }
+    const SerializedLayer* sLayers = (const SerializedLayer*)((const uint8_t*)mf->addr + curOff);
+    curOff += layersByteSize;
+
+    SerializedTensor* sTensors = (SerializedTensor*)malloc(header.tensorCount * sizeof(SerializedTensor));
+    if (sTensors == NULL && header.tensorCount > 0) {
+        if (metaBuf) free(metaBuf);
+        rmdlMmapClose(mf);
+        return NONE_VAL;
+    }
+
+    for (uint32_t t = 0; t < header.tensorCount; t++) {
+        if (curOff + sizeof(uint32_t) > mf->size) break;
+        uint32_t nameLen = *(const uint32_t*)((const uint8_t*)mf->addr + curOff);
+        curOff += sizeof(uint32_t);
+        if (nameLen >= sizeof(sTensors[t].name) || curOff + nameLen > mf->size) break;
+        memcpy(sTensors[t].name, (const char*)mf->addr + curOff, nameLen);
+        sTensors[t].name[nameLen] = '\0';
+        curOff += nameLen;
+
+        if (curOff + sizeof(uint32_t) + 10 * sizeof(uint64_t) > mf->size) break;
+        sTensors[t].ndim = *(const uint32_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint32_t);
+        memcpy(sTensors[t].shape, (const uint8_t*)mf->addr + curOff, 8 * sizeof(uint64_t)); curOff += 8 * sizeof(uint64_t);
+        sTensors[t].totalElements = *(const uint64_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
+        sTensors[t].offset = *(const uint64_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
+    }
+
+    ObjTensor** loadedTensors = (ObjTensor**)malloc(header.tensorCount * sizeof(ObjTensor*));
+    if (loadedTensors == NULL && header.tensorCount > 0) {
+        if (metaBuf) free(metaBuf);
+        free(sTensors);
+        rmdlMmapClose(mf);
+        return NONE_VAL;
+    }
+
+    int totalLayers = 0;
+    if (metaBuf && strstr(metaBuf, "layers=")) sscanf(strstr(metaBuf, "layers="), "layers=%d", &totalLayers);
+    if (totalLayers <= 0 && header.layerCount > 2) totalLayers = (int)header.layerCount - 2;
+
+    for (uint32_t t = 0; t < header.tensorCount; t++) {
+        int64_t shape[8];
+        for (uint32_t d = 0; d < sTensors[t].ndim && d < 8; d++) shape[d] = (int64_t)sTensors[t].shape[d];
+        int layerIdx = -1;
+        if (sTensors[t].name && strstr(sTensors[t].name, "blk.")) sscanf(sTensors[t].name, "blk.%d.", &layerIdx);
+        uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
+            rmdlGetTensorPrecisionEx(sTensors[t].name, header.flags, sTensors[t].ndim, sTensors[t].totalElements, layerIdx, totalLayers) :
+            (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+
+        float qScale = 1.0f;
+        size_t rawLen = 0;
+        if (rmdlIsBlockQuantized(tFlags)) {
+            int bSize = rmdlBlockSize(tFlags);
+            rawLen = ((size_t)sTensors[t].totalElements + (size_t)bSize - 1) / (size_t)bSize * rmdlBlockBytes(tFlags);
+        } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
+            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            int wPerByte = rmdlSubBitWeightsPerBit(tFlags) * 8;
+            rawLen = ((size_t)sTensors[t].totalElements + (size_t)wPerByte - 1) / (size_t)wPerByte;
+        } else if (tFlags & RMDL_FLAG_BIT1) {
+            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            rawLen = ((size_t)sTensors[t].totalElements + 7) / 8;
+        } else if (tFlags & RMDL_FLAG_TERNARY) {
+            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            rawLen = ((size_t)sTensors[t].totalElements + 3) / 4;
+        } else if (tFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
+            rawLen = (size_t)sTensors[t].totalElements * sizeof(uint16_t);
+        } else if (tFlags & RMDL_FLAG_FP32) {
+            rawLen = (size_t)sTensors[t].totalElements * sizeof(float);
+        } else if (tFlags & RMDL_FLAG_FP64) {
+            rawLen = (size_t)sTensors[t].totalElements * sizeof(double);
+        } else {
+            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            int nBits = rmdlFlagToBits(tFlags);
+            if (nBits <= 0) nBits = 4;
+            rawLen = ((size_t)sTensors[t].totalElements * (size_t)nBits + 7) / 8;
+        }
+
+        void* rawBytes = NULL;
+        if (curOff + rawLen <= mf->size) {
+            rawBytes = (void*)((uint8_t*)mf->addr + curOff);
+            curOff += rawLen;
+        }
+
+        loadedTensors[t] = newQuantizedTensor((int)sTensors[t].ndim, shape, tFlags, qScale, rawBytes, 0);
+        push(OBJ_VAL(loadedTensors[t]));
+    }
+
+    Value resultModel = assembleModelDict(filepath, &header, sLayers, sTensors, loadedTensors, metaBuf, mf);
+    free(loadedTensors);
+    free(sTensors);
+    return resultModel;
+}
+
+bool rmdlUnmapModel(ObjDict* modelDict) {
+    if (!modelDict) return false;
+    Value mmapVal;
+    if (dictGetByCString(modelDict, "__rmdl_mmap__", &mmapVal) && IS_INT(mmapVal)) {
+        RmdlMmapFile* mf = (RmdlMmapFile*)(uintptr_t)AS_INT(mmapVal);
+        if (mf) {
+            rmdlMmapClose(mf);
+            dictSetByCString(modelDict, "__rmdl_mmap__", NONE_VAL);
+            return true;
+        }
+    }
+    return false;
 }
 
 // ============================================================================
@@ -759,8 +884,7 @@ Value rmdlGetModelInfo(const char* filepath) {
     dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("RMDL")));
     dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(header.version));
     dictSet(info, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
-    const char* precName = rmdlFlagToString(header.flags);
-    dictSet(info, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(precName)));
+    dictSet(info, OBJ_VAL(keyStr("precision")), OBJ_VAL(keyStr(rmdlFlagToString(header.flags))));
     dictSet(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(header.layerCount));
     dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(header.tensorCount));
     dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)header.totalElements));
@@ -810,6 +934,22 @@ Value torchLoadModelNative(int argCount, Value* args) {
         return NONE_VAL;
     }
     return rmdlLoadModel(AS_CSTRING(args[0]));
+}
+
+Value torchLoadModelMmapNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("torch.load_model_mmap(filepath) requires a string path.");
+        return NONE_VAL;
+    }
+    return rmdlLoadModelMmap(AS_CSTRING(args[0]));
+}
+
+Value torchCloseModelNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("torch.close_model(model) requires a model dict.");
+        return BOOL_VAL(false);
+    }
+    return BOOL_VAL(rmdlUnmapModel(AS_DICT(args[0])));
 }
 
 Value torchModelInfoNative(int argCount, Value* args) {

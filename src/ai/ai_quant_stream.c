@@ -201,6 +201,11 @@ const double* tensorGetDataOrDequant(ObjTensor* t) {
         for (size_t i = 0; i < total; i++) {
             s_dequantScratch[i] = (double)fraw[i];
         }
+    } else if (flags & RMDL_FLAG_FP64) {
+        const double* draw = (const double*)raw;
+        for (size_t i = 0; i < total; i++) {
+            s_dequantScratch[i] = draw[i];
+        }
     } else {
         // Generic N-bit
         int nBits = rmdlFlagToBits(flags);

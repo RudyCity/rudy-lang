@@ -31,6 +31,7 @@ Value torchModelChatNative(int argCount, Value* args);
 bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, Value* args, Value* outResult);
 int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxTokens, double temp);
 int rmdlRunTextGenerationCliEx(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath);
+int rmdlRunTextGenerationCliMmap(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useMmap, int nvmeCacheMb);
 int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int maxTokens, double temp);
 
 // Register torch.tokenizer, torch.generation, torch.generate and torch.chat under torchMod

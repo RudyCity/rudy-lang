@@ -202,6 +202,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_rmdl_gemv.c
     src/ai/ai_rmdl_topic_index.c
     src/ai/ai_rmdl_lora.c
+    src/ai/ai_rmdl_mmap.c
     src/ai/ai_rmdl_to_gguf.c
     src/ai/ai_rmdl_vocab.c
     src/ai/ai_serving.c
@@ -346,6 +347,7 @@ add_executable(rudy_test
     tests/test_suite_language_protocols_and_itertools.c
     tests/test_suite_cli_init_runtime.c
     tests/test_suite_real_python_syntax.c
+    tests/test_suite_ai_rmdl_mmap.c
     tests/test_version_sync.c)
 
 if(WIN32)

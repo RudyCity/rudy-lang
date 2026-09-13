@@ -122,12 +122,14 @@ static int rmdlInspectCli(const char* modelPath) {
     return 0;
 }
 
-static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchIters) {
+static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchIters, bool useMmap, int nvmeCacheMb) {
     clock_t tLoad0 = clock();
     Value loaded = NONE_VAL;
     const char* ext = strrchr(modelPath, '.');
     if (ext && strcmp(ext, ".rasm") == 0) {
         loaded = rasmLoadModel(modelPath);
+    } else if (useMmap) {
+        loaded = rmdlLoadModelMmap(modelPath);
     } else {
         loaded = rmdlLoadModel(modelPath);
     }
@@ -140,6 +142,7 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
     }
     push(loaded);
     ObjDict* mDict = AS_DICT(loaded);
+    if (nvmeCacheMb > 0) dictSetByCString(mDict, "nvme_cache", INT_VAL(nvmeCacheMb));
 
     // Determine input dimensions from first layer
     int64_t inDim = 896;
@@ -202,6 +205,7 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
                "  Status           : BENCHMARK COMPLETED SUCCESSFULLY\n"
                "======================================================================\n",
                 modelPath, loadMs, (long long)sampleInput->shape[1], iters, totalMs, avgMs, infPerSec);
+        if (useMmap) rmdlUnmapModel(mDict);
         pop(); // sampleInput
         pop(); // loaded
         return 0;
@@ -230,6 +234,7 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
     }
     printf("  Status          : INFERENCE COMPLETED SUCCESSFULLY\n"
            "======================================================================\n");
+    if (useMmap) rmdlUnmapModel(mDict);
     pop(); // sampleInput
     pop(); // loaded
     return 0;
@@ -441,6 +446,15 @@ int handleModelCommand(int argc, const char** argv) {
     // Check for --prompt or --bench options
     bool benchFlag = isBench;
     int benchIters = 100;
+    bool mmapFlag = false;
+    int nvmeCacheMb = 0;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--mmap") == 0) mmapFlag = true;
+        else if ((strcmp(argv[i], "--nvme-cache") == 0 || strcmp(argv[i], "--cache") == 0) && i + 1 < argc) {
+            nvmeCacheMb = atoi(argv[++i]);
+        }
+    }
+
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--prompt") == 0 && i + 1 < argc) {
             int maxT = 256; double tmp = 0.7;
@@ -461,11 +475,14 @@ int handleModelCommand(int argc, const char** argv) {
             if (pureFlag) {
                 return rmdlRunTextGenerationCliPure(modelPath, argv[i + 1], maxT, tmp);
             }
+            if (mmapFlag) {
+                return rmdlRunTextGenerationCliMmap(modelPath, argv[i + 1], maxT, tmp, loraPath, true, nvmeCacheMb);
+            }
             return rmdlRunTextGenerationCliEx(modelPath, argv[i + 1], maxT, tmp, loraPath);
         }
         if (strcmp(argv[i], "--bench") == 0) benchFlag = true;
         if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) benchIters = atoi(argv[++i]);
     }
 
-    return rmdlRunInferenceCli(modelPath, benchFlag, benchIters);
+    return rmdlRunInferenceCli(modelPath, benchFlag, benchIters, mmapFlag, nvmeCacheMb);
 }
