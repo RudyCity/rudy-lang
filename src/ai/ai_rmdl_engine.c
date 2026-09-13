@@ -338,7 +338,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     if (dictGetByCString(modelDict, "topic_index", &tiVal)) {
         if ((IS_STRING(tiVal) && strcmp(AS_CSTRING(tiVal), "true") == 0) || (IS_BOOL(tiVal) && AS_BOOL(tiVal))) hasTopic = true;
     }
-    if (!hasTopic && (getDictInt(modelDict, "flags", 0) & RMDL_FLAG_TOPIC_INDEXED)) hasTopic = true;
+    if (!hasTopic && (getDictInt(modelDict, "flags", 0) & (RMDL_FLAG_TOPIC_INDEXED | RMDL_FLAG_CEREBELLUM))) hasTopic = true;
     if (hasTopic) {
         int numTopics = (int)getDictInt(modelDict, "num_topics", 8);
         float coreRatio = 0.25f;
@@ -348,9 +348,16 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         }
         ctx->topic_index = rmdlTopicIndexCreate(ctx->dim, ctx->intermediate_dim, numTopics, coreRatio);
         if (ctx->topic_index) {
-            Value tkVal, thVal;
+            Value tkVal, thVal, cbVal;
             if (dictGetByCString(modelDict, "top_k", &tkVal)) ctx->topic_index->topK = IS_INT(tkVal) ? (int)AS_INT(tkVal) : atoi(AS_CSTRING(tkVal));
             if (dictGetByCString(modelDict, "threshold", &thVal)) ctx->topic_index->threshold = IS_NUMBER(thVal) ? (float)AS_NUMBER(thVal) : (float)atof(AS_CSTRING(thVal));
+            bool hasCb = (getDictInt(modelDict, "flags", 0) & RMDL_FLAG_CEREBELLUM) != 0;
+            if (!hasCb && dictGetByCString(modelDict, "cerebellum", &cbVal)) hasCb = (IS_STRING(cbVal) && strcmp(AS_CSTRING(cbVal), "true") == 0) || (IS_BOOL(cbVal) && AS_BOOL(cbVal));
+            if (hasCb) {
+                int rank = (int)getDictInt(modelDict, "gate_rank", RMDL_CEREBELLUM_DEFAULT_RANK);
+                RmdlCerebellumGate* cb = rmdlCerebellumCreate(ctx->dim, ctx->intermediate_dim, rank, ctx->topic_index->threshold);
+                if (cb) rmdlTopicIndexAttachCerebellum(ctx->topic_index, cb);
+            }
             ctx->active_neuron_mask = (uint8_t*)calloc(1, (size_t)ctx->intermediate_dim);
         }
     }
@@ -367,13 +374,10 @@ void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
     if (!ctx) return;
     if (ctx->k_cache && ctx->v_cache) {
         size_t kvCacheSize = (size_t)ctx->n_layers * (size_t)ctx->max_seq_len * (size_t)ctx->kv_dim * sizeof(float);
-        memset(ctx->k_cache, 0, kvCacheSize);
-        memset(ctx->v_cache, 0, kvCacheSize);
+        memset(ctx->k_cache, 0, kvCacheSize); memset(ctx->v_cache, 0, kvCacheSize);
     }
     if (ctx->ssm_conv_state) memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float));
-    if (ctx->ssm_recurrent_state) {
-        memset(ctx->ssm_recurrent_state, 0, (size_t)ctx->n_layers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float));
-    }
+    if (ctx->ssm_recurrent_state) memset(ctx->ssm_recurrent_state, 0, (size_t)ctx->n_layers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float));
     ctx->current_pos = 0;
 }
 

@@ -92,6 +92,9 @@ static int rmdlInspectCli(const char* modelPath) {
     if (h.flags & RMDL_FLAG_TOPIC_INDEXED) {
         printf("  Topic Indexing  : ENABLED (Semantic Category Clusters / Sparse FFN Active)\n");
     }
+    if (h.flags & RMDL_FLAG_CEREBELLUM) {
+        printf("  Cerebellum Gate : ENABLED (Dynamic Micro-Router Low-Rank Block Sparsity)\n");
+    }
 
     if (h.layerCount > 0) {
         fseek(f, sizeof(RmdlHeader) + h.metadataLen, SEEK_SET);

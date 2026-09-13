@@ -1,58 +1,159 @@
 {
-  "total_duration_sec": 14.245760500024,
-  "avg_tps": 2.7356910853291,
-  "avg_latency_ms": 4748.4087666671,
+  "total_duration_sec": 44.481921600003,
+  "avg_tps": 7.9544302791669,
+  "avg_latency_ms": 4447.9361600039,
   "results": [
     {
-      "id": "MATH-01",
-      "category": "Math & Arithmetic",
+      "id": "CODE-01",
+      "category": "Coding & Algorithms",
       "targets": [
-        "210"
+        "def is_prime",
+        "return"
       ],
-      "prediction": "The calculation yields:  \\[ 15 \\times",
-      "question": "What is 15 multiplied by 14?",
+      "prediction": "<think> We need to solve a problem: \"Write a Python function named",
+      "question": "Write a Python function named `is_prime(n)` that returns True if n is prime.",
       "passed": false,
-      "latency_ms": 5271.6350000119,
-      "tps": 1.8969446860372
+      "latency_ms": 2850.6522000243,
+      "tps": 5.2619537381207
     },
     {
-      "id": "MATH-02",
-      "category": "Math & Arithmetic",
+      "id": "CODE-02",
+      "category": "Coding & Algorithms",
       "targets": [
-        "50"
+        "def fibonacci",
+        "return"
       ],
-      "prediction": "The answer is **50**.  **Final Answer:** The final answer is \\boxed{50}.",
-      "question": "What is 250 divided by 5?",
+      "prediction": "<think> We have a conversation. The user says: \"Write a Python function named fibonacci(n) that computes the nth Fibonacci number.\" There's no further instruction or context. We need to produce an answer in the requested format, which is just楚良 (the assistant) and then we are told to put our final",
+      "question": "Write a Python function named `fibonacci(n)` that computes the nth Fibonacci number.",
+      "passed": false,
+      "latency_ms": 5044.5729999919,
+      "tps": 10.50634017985
+    },
+    {
+      "id": "CODE-03",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "def factorial",
+        "return"
+      ],
+      "prediction": "<think> We have a conversation about the function \"factorial(n)\" that computes n factorial. The user asks to write a Python function named factorial(n) that computes n factorial. The assistant is asked to provide an answer in the format of just giving the final solution clearly, without any extra text. But we need",
+      "question": "Write a Python function named `factorial(n)` that computes n factorial.",
+      "passed": false,
+      "latency_ms": 5081.1620999884,
+      "tps": 10.824295489436
+    },
+    {
+      "id": "CODE-04",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "def reverse",
+        "[::-1]"
+      ],
+      "prediction": "<think> We have a conversation where the user asks: \"Write a Python function named reverse_str(s) to reverse a string.\" The assistant is supposed to provide the final answer. However, we are not given any context or previous messages in this prompt; it's just an instruction. We need to produce code for reversing strings",
+      "question": "Write a Python function named `reverse_str(s)` to reverse a string.",
+      "passed": false,
+      "latency_ms": 4948.7928000162,
+      "tps": 11.31589101888
+    },
+    {
+      "id": "CODE-05",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "def is_even",
+        "% 2 == 0"
+      ],
+      "prediction": "<think> We are given a task to write a Python function named",
+      "question": "Write a Python function named `is_even(n)` that returns True if n is even.",
+      "passed": false,
+      "latency_ms": 2700.8675999823,
+      "tps": 5.553770943862
+    },
+    {
+      "id": "CODE-06",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "def max",
+        "return"
+      ],
+      "prediction": "<think> We need to write a Python function named max_num(a, b) that returns the maximum of two numbers. The user asks: \"Write a Python function named max_num(a, b) that returns the maximum of two numbers.\" We are an AI assistant. We must respond with concise reasoning and then provide",
+      "question": "Write a Python function named `max_num(a, b)` that returns the maximum of two numbers.",
       "passed": true,
-      "latency_ms": 4148.1351999973,
-      "tps": 3.6160827159177
+      "latency_ms": 5215.9542000154,
+      "tps": 9.969412691516
     },
     {
-      "id": "MATH-03",
-      "category": "Math & Arithmetic",
+      "id": "CODE-07",
+      "category": "Coding & Algorithms",
       "targets": [
-        "12"
+        "def square",
+        "x * x",
+        "x ** 2",
+        "x**2"
       ],
-      "prediction": "The square root of 144 is either positive or negative:",
-      "question": "What is the square root of 144?",
+      "prediction": "def square(x):     return x ** 2",
+      "question": "Write a Python function named `square(x)` that returns the square of x.",
+      "passed": true,
+      "latency_ms": 4675.8215000154,
+      "tps": 2.7802601104334
+    },
+    {
+      "id": "CODE-08",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "def sum_list",
+        "sum("
+      ],
+      "prediction": "<think> We need to write a Python function named sum_list(arr) that returns the sum of a list of numbers. The user asks: \"Write a Python function...\" So we need to provide code for this. The instruction is from the system prompt, but it's about writing code. We are asked as an AI",
+      "question": "Write a Python function named `sum_list(arr)` that returns the sum of a list of numbers.",
       "passed": false,
-      "latency_ms": 4825.4560999922,
-      "tps": 2.6940458540326
+      "latency_ms": 5471.1270999978,
+      "tps": 10.052773221083
+    },
+    {
+      "id": "CODE-09",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "def"
+      ],
+      "prediction": "A) def",
+      "question": "What keyword is used in Python to define a function?",
+      "passed": true,
+      "latency_ms": 3713.8604000211,
+      "tps": 1.3463080087694
+    },
+    {
+      "id": "CODE-10",
+      "category": "Coding & Algorithms",
+      "targets": [
+        "import"
+      ],
+      "prediction": "<think> We need to solve the problem. The user asks: \"What keyword is used in Python to import an external module?\" This seems like a question about programming languages, but I'm supposed to be ChatGPT based on the system prompt that says I'm a large language model trained by OpenAI. However, there's no actual",
+      "question": "What keyword is used in Python to import an external module?",
+      "passed": true,
+      "latency_ms": 4776.5506999858,
+      "tps": 11.933297389719
     }
   ],
-  "passed": 1,
-  "model": "build\\minicpm5_2b_topic_indexed.rmdl",
+  "passed": 4,
+  "model": "build/minicpm5_2b_topic_indexed.rmdl",
   "category_stats": {
-    "Math & Arithmetic": {
-      "passed": 1,
-      "total": 3,
+    "Coding & Algorithms": {
+      "passed": 4,
+      "total": 10,
       "latencies": [
-        5271.6350000119,
-        4148.1351999973,
-        4825.4560999922
+        2850.6522000243,
+        5044.5729999919,
+        5081.1620999884,
+        4948.7928000162,
+        2700.8675999823,
+        5215.9542000154,
+        4675.8215000154,
+        5471.1270999978,
+        3713.8604000211,
+        4776.5506999858
       ]
     }
   },
-  "accuracy_pct": 33.333333333333,
-  "total_questions": 3
+  "accuracy_pct": 40,
+  "total_questions": 10
 }

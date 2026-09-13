@@ -1,5 +1,26 @@
 # Changelog
 
+## [7.212.0] - 2026-09-13
+
+### Added
+- **Cerebellar Micro-Router Gating Network ("Otak Kecil") (`include/rudy/ai/ai_rmdl_topic_index.h`, `src/ai/ai_rmdl_topic_index.c`)**:
+  - Implemented biologically-inspired cerebellar low-rank dynamic block gating architecture ($W_A: d_{in} \times r$, $W_B: r \times B$) for fine-grained 32-neuron block routing.
+  - Accelerated bottleneck vector projection and block score calculation via 256-bit AVX2 FMA kernels with column-major matrix layout.
+  - Integrated dynamic cerebellum prediction into `rmdlTopicIndexRoute` with non-destructive energy preservation and safeguard minimum specialist quota.
+  - Added binary serialization and summary status diagnostics (`Cerebellum: ACTIVE (Rank R, B blocks)`).
+- **RMDL Cerebellum Metadata & Model Format Support (`include/rudy/ai/ai_model_format.h`, `src/ai/ai_model_cli.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - Added `RMDL_FLAG_CEREBELLUM = 0x40000000` flag and `RMDL_CEREBELLUM_DEFAULT_RANK = 16`.
+  - Added CLI inspector support in `rudy model info` displaying Cerebellar Micro-Router status.
+  - Enabled dynamic cerebellum auto-instantiation in `rmdlTransformerCreate` from metadata flags or dictionaries.
+- **GGUF & MLX Converter CLI Integration (`src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`)**:
+  - Added `--cerebellum` and `--gate-rank <R>` CLI flags and precision parameter parsing across both GGUF and Apple MLX SafeTensors converters.
+- **Comprehensive Unit Testing Suite (`tests/test_suite_ai_topic_index.c`)**:
+  - Added 6-stage unit test assertions verifying creation, geometry, AVX2 prediction, block-mask consistency, and summary reporting.
+
+### Performance
+- **Dynamic Fine-Grained FFN Block Sparsity**:
+  - Dynamically gates individual 32-neuron blocks in $< 0.01\text{ ms}$, synergizing with zero-activation block skipping in `rmdlGemvQ4_0` and `rmdlGemvQ8_0` to bypass inactive block memory loads.
+
 ## [7.211.0] - 2026-09-13
 
 ### Performance

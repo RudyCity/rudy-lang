@@ -131,6 +131,49 @@ void testAiTopicIndexSuite(void) {
         assert(strstr(summary, "Semantic Topics: 8") != NULL);
         printf("  [PASS] Binary Serialization & Deserialization Roundtrip (Restored Summary: %s)\n", summary);
 
+        /* ========================================================================
+         * 4b. Cerebellar Micro-Router Gating Network Verification
+         * ======================================================================== */
+        RmdlCerebellumGate* cb = rmdlCerebellumCreate(hiddenDim, intermediateDim, 16, 0.05f);
+        assert(cb != NULL && "Cerebellum creation must succeed");
+        assert(cb->rank == 16 && "Rank must be 16");
+        assert(cb->numBlocks == (int32_t)(intermediateDim / 32) && "Blocks must be 128");
+        assert(cb->hiddenDim == hiddenDim && "Hidden dim must match");
+        assert(cb->threshold == 0.05f && "Threshold must match");
+
+        uint8_t cbBlockMask[128] = {0};
+        int64_t coreBlocks = idx->universalCount / 32;
+        rmdlCerebellumPredict(cb, hiddenState, cbBlockMask, coreBlocks);
+
+        for (int64_t b = 0; b < coreBlocks; b++) {
+            assert(cbBlockMask[b] == 1 && "Core blocks must be active in cerebellum");
+        }
+
+        int activeBlocks = 0;
+        for (int32_t b = 0; b < cb->numBlocks; b++) {
+            if (cbBlockMask[b]) activeBlocks++;
+        }
+        assert(activeBlocks >= coreBlocks && "Active blocks must include core blocks");
+        assert(activeBlocks < cb->numBlocks && "Cerebellum must enforce block sparsity");
+
+        rmdlTopicIndexAttachCerebellum(idx, cb);
+        assert(idx->cerebellum == cb && "Cerebellum must be attached");
+
+        memset(activeMask, 0, (size_t)intermediateDim);
+        rmdlTopicIndexRoute(idx, hiddenState, activeMask, topicScores);
+
+        int64_t cbActiveNeurons = 0;
+        for (int64_t i = 0; i < intermediateDim; i++) {
+            if (activeMask[i]) cbActiveNeurons++;
+        }
+        assert(cbActiveNeurons == (int64_t)activeBlocks * 32 && "Active neurons must match active blocks * 32");
+
+        char cbSummary[256];
+        rmdlTopicIndexGetSummary(idx, cbSummary, sizeof(cbSummary));
+        assert(strstr(cbSummary, "Cerebellum: ACTIVE") != NULL && "Summary must indicate active cerebellum");
+        printf("  [PASS] Cerebellar Micro-Router Gating: %d/%d blocks active (Summary: %s)\n",
+               activeBlocks, cb->numBlocks, cbSummary);
+
         // Cleanup
         free(gateBuf);
         free(upBuf);

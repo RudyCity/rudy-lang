@@ -21,6 +21,19 @@ typedef struct {
     float lastScore;
 } RmdlTopicCategory;
 
+#ifndef RMDL_CEREBELLUM_DEFAULT_RANK
+#define RMDL_CEREBELLUM_DEFAULT_RANK 16
+#endif
+
+typedef struct {
+    int32_t rank;          // Low-rank bottleneck dimension (default 16)
+    int32_t numBlocks;     // Total 32-neuron blocks in FFN = intermediateDim / 32
+    int64_t hiddenDim;     // Input dimension (e.g. 2048)
+    float threshold;       // Activation gate threshold (default 0.05)
+    float* weightA;        // [hiddenDim * rank] projection weights
+    float* weightB;        // [rank * numBlocks] projection weights
+} RmdlCerebellumGate;
+
 typedef struct {
     uint32_t magic;
     int32_t numTopics;
@@ -35,6 +48,7 @@ typedef struct {
     float inactiveGain;     // Precomputed resting baseline manifold gain
     RmdlTopicCategory categories[RMDL_MAX_TOPICS];
     float* projMatrix;      // [hiddenDim * centroidDim] projection weights
+    RmdlCerebellumGate* cerebellum; // Optional micro-cerebellar dynamic gating network
 } RmdlTopicIndex;
 
 #ifdef __cplusplus
@@ -46,6 +60,19 @@ RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim,
 
 // Destroy topic index and free allocated resources
 void rmdlTopicIndexFree(RmdlTopicIndex* idx);
+
+// Create an initialized Cerebellar Micro-Router Gating Network
+RmdlCerebellumGate* rmdlCerebellumCreate(int64_t hiddenDim, int64_t intermediateDim, int rank, float threshold);
+
+// Destroy cerebellar micro-router and free allocated weights
+void rmdlCerebellumFree(RmdlCerebellumGate* cb);
+
+// Predict active blocks using low-rank AVX2 projection: WA -> ReLU -> WB -> blockMask
+// blockMask: byte array of size cb->numBlocks (1 = compute, 0 = skip)
+void rmdlCerebellumPredict(const RmdlCerebellumGate* cb, const float* hiddenState, uint8_t* blockMask, int64_t coreBlocks);
+
+// Attach a cerebellar micro-router to a topic index
+void rmdlTopicIndexAttachCerebellum(RmdlTopicIndex* idx, RmdlCerebellumGate* cb);
 
 // Route a hidden state vector to active topic categories and generate active neuron mask
 // activeMask: byte array of size intermediateDim (1 = compute, 0 = skip)

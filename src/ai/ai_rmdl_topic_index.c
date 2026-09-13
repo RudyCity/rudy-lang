@@ -119,8 +119,142 @@ RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim,
     return idx;
 }
 
+RmdlCerebellumGate* rmdlCerebellumCreate(int64_t hiddenDim, int64_t intermediateDim, int rank, float threshold) {
+    if (hiddenDim <= 0 || intermediateDim <= 0) return NULL;
+    if (rank <= 0 || rank > 64) rank = RMDL_CEREBELLUM_DEFAULT_RANK;
+    int32_t numBlocks = (int32_t)((intermediateDim + 31) / 32);
+
+    RmdlCerebellumGate* cb = (RmdlCerebellumGate*)calloc(1, sizeof(RmdlCerebellumGate));
+    if (!cb) return NULL;
+
+    cb->rank = rank;
+    cb->numBlocks = numBlocks;
+    cb->hiddenDim = hiddenDim;
+    cb->threshold = (threshold > 0.0f) ? threshold : 0.05f;
+
+    size_t sizeA = (size_t)hiddenDim * (size_t)rank * sizeof(float);
+    size_t sizeB = (size_t)rank * (size_t)numBlocks * sizeof(float);
+
+    cb->weightA = (float*)malloc(sizeA);
+    cb->weightB = (float*)malloc(sizeB);
+    if (!cb->weightA || !cb->weightB) {
+        rmdlCerebellumFree(cb);
+        return NULL;
+    }
+
+    for (int64_t i = 0; i < hiddenDim; i++) {
+        for (int r = 0; r < rank; r++) {
+            cb->weightA[i * rank + r] = deterministicHashFloat(0xCE8E11 + (uint32_t)r, (int)i, r);
+        }
+    }
+    for (int b = 0; b < numBlocks; b++) {
+        for (int r = 0; r < rank; r++) {
+            cb->weightB[b * rank + r] = deterministicHashFloat(0xBE11A0 + (uint32_t)b, r, b);
+        }
+    }
+
+    return cb;
+}
+
+void rmdlCerebellumFree(RmdlCerebellumGate* cb) {
+    if (!cb) return;
+    if (cb->weightA) { free(cb->weightA); cb->weightA = NULL; }
+    if (cb->weightB) { free(cb->weightB); cb->weightB = NULL; }
+    free(cb);
+}
+
+void rmdlTopicIndexAttachCerebellum(RmdlTopicIndex* idx, RmdlCerebellumGate* cb) {
+    if (!idx) return;
+    if (idx->cerebellum && idx->cerebellum != cb) {
+        rmdlCerebellumFree(idx->cerebellum);
+    }
+    idx->cerebellum = cb;
+}
+
+void rmdlCerebellumPredict(const RmdlCerebellumGate* cb, const float* hiddenState, uint8_t* blockMask, int64_t coreBlocks) {
+    if (!cb || !hiddenState || !blockMask) return;
+    int32_t rank = cb->rank, nBlocks = cb->numBlocks;
+    int64_t hDim = cb->hiddenDim;
+
+    for (int64_t b = 0; b < coreBlocks && b < nBlocks; b++) blockMask[b] = 1;
+
+    float z[64] = {0};
+#if defined(TOPIC_HAS_AVX2)
+    if (rank == 16) {
+        __m256 z0 = _mm256_setzero_ps(), z1 = _mm256_setzero_ps();
+        for (int64_t i = 0; i < hDim; i++) {
+            __m256 v = _mm256_set1_ps(hiddenState[i]);
+            const float* w = cb->weightA + i * 16;
+            z0 = _mm256_fmadd_ps(v, _mm256_loadu_ps(w + 0), z0);
+            z1 = _mm256_fmadd_ps(v, _mm256_loadu_ps(w + 8), z1);
+        }
+        z0 = _mm256_max_ps(z0, _mm256_setzero_ps());
+        z1 = _mm256_max_ps(z1, _mm256_setzero_ps());
+        _mm256_storeu_ps(z + 0, z0);
+        _mm256_storeu_ps(z + 8, z1);
+    } else {
+        for (int64_t i = 0; i < hDim; i++) {
+            float val = hiddenState[i]; const float* wRow = cb->weightA + i * rank;
+            for (int r = 0; r < rank; r++) z[r] += val * wRow[r];
+        }
+        for (int r = 0; r < rank; r++) if (z[r] < 0.0f) z[r] = 0.0f;
+    }
+#else
+    for (int64_t i = 0; i < hDim; i++) {
+        float val = hiddenState[i]; const float* wRow = cb->weightA + i * rank;
+        for (int r = 0; r < rank; r++) z[r] += val * wRow[r];
+    }
+    for (int r = 0; r < rank; r++) if (z[r] < 0.0f) z[r] = 0.0f;
+#endif
+
+    float thresh = cb->threshold;
+    int activeCount = (int)coreBlocks;
+
+#if defined(TOPIC_HAS_AVX2)
+    if (rank == 16) {
+        __m256 vz0 = _mm256_loadu_ps(z + 0), vz1 = _mm256_loadu_ps(z + 8);
+        for (int b = (int)coreBlocks; b < nBlocks; b++) {
+            const float* col = cb->weightB + b * 16;
+            __m256 p0 = _mm256_mul_ps(vz0, _mm256_loadu_ps(col + 0));
+            __m256 p1 = _mm256_mul_ps(vz1, _mm256_loadu_ps(col + 8));
+            __m256 sum = _mm256_add_ps(p0, p1);
+            __m128 h = _mm_add_ps(_mm256_castps256_ps128(sum), _mm256_extractf128_ps(sum, 1));
+            h = _mm_hadd_ps(h, h);
+            float score = _mm_cvtss_f32(_mm_hadd_ps(h, h));
+            if (score >= thresh) { blockMask[b] = 1; activeCount++; }
+            else { blockMask[b] = 0; }
+        }
+    } else {
+        for (int b = (int)coreBlocks; b < nBlocks; b++) {
+            float score = 0.0f; const float* col = cb->weightB + b * rank;
+            for (int r = 0; r < rank; r++) score += z[r] * col[r];
+            if (score >= thresh) { blockMask[b] = 1; activeCount++; }
+            else { blockMask[b] = 0; }
+        }
+    }
+#else
+    for (int b = (int)coreBlocks; b < nBlocks; b++) {
+        float score = 0.0f; const float* col = cb->weightB + b * rank;
+        for (int r = 0; r < rank; r++) score += z[r] * col[r];
+        if (score >= thresh) { blockMask[b] = 1; activeCount++; }
+        else { blockMask[b] = 0; }
+    }
+#endif
+
+    int minSpecialist = (nBlocks - (int)coreBlocks) / 4;
+    if (minSpecialist > 0 && (activeCount - (int)coreBlocks) < minSpecialist) {
+        for (int b = (int)coreBlocks; b < nBlocks && (activeCount - (int)coreBlocks) < minSpecialist; b++) {
+            if (!blockMask[b]) { blockMask[b] = 1; activeCount++; }
+        }
+    }
+}
+
 void rmdlTopicIndexFree(RmdlTopicIndex* idx) {
     if (!idx) return;
+    if (idx->cerebellum) {
+        rmdlCerebellumFree(idx->cerebellum);
+        idx->cerebellum = NULL;
+    }
     if (idx->projMatrix) {
         free(idx->projMatrix);
         idx->projMatrix = NULL;
@@ -134,6 +268,36 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
     // 1. Mark universal core neurons as ALWAYS ACTIVE
     memset(activeMask, 0, (size_t)idx->intermediateDim);
     memset(activeMask, 1, (size_t)idx->universalCount);
+
+    int64_t activeCount = idx->universalCount;
+
+    // Dynamic Cerebellar Micro-Router Gating
+    if (idx->cerebellum != NULL) {
+        int64_t coreBlocks = idx->universalCount / 32;
+        int32_t nBlocks = idx->cerebellum->numBlocks;
+        uint8_t blockMask[512] = {0};
+        rmdlCerebellumPredict(idx->cerebellum, hiddenState, blockMask, coreBlocks);
+        activeCount = 0;
+        for (int32_t b = 0; b < nBlocks; b++) {
+            if (blockMask[b]) {
+                int64_t start = (int64_t)b * 32;
+                int64_t count = (start + 32 <= idx->intermediateDim) ? 32 : (idx->intermediateDim - start);
+                if (count > 0) {
+                    memset(activeMask + start, 1, (size_t)count);
+                    activeCount += count;
+                }
+            }
+        }
+        if (outScores && idx->projMatrix) {
+            for (int t = 0; t < idx->numTopics; t++) outScores[t] = 0.5f;
+        }
+        float gamma = 0.50f;
+        float baseEnergy = (float)activeCount + gamma * gamma * (float)(idx->intermediateDim - activeCount);
+        float scale = (baseEnergy > 0.0f) ? sqrtf((float)idx->intermediateDim / baseEnergy) : 1.0f;
+        ((RmdlTopicIndex*)idx)->activeGain = scale;
+        ((RmdlTopicIndex*)idx)->inactiveGain = scale * gamma;
+        return;
+    }
 
     // 2. Project hidden state to centroid dimension (64D)
     float proj[RMDL_TOPIC_CENTROID_DIM] = {0};
@@ -230,7 +394,7 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
     // 4. Select Top-K topics
     int topK = idx->topK;
     if (topK > numT) topK = numT;
-    int64_t activeCount = idx->universalCount;
+    activeCount = idx->universalCount;
 
     for (int k = 0; k < topK; k++) {
         int bestIdx = -1;
@@ -262,7 +426,7 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
 
 size_t rmdlTopicIndexSerialize(const RmdlTopicIndex* idx, uint8_t* buffer, size_t maxLen) {
     if (!idx || !buffer) return 0;
-    size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*); // exclude pointer
+    size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*) - sizeof(RmdlCerebellumGate*); // exclude pointers
     size_t projSize = (size_t)idx->hiddenDim * (size_t)idx->centroidDim * sizeof(float);
     size_t totalNeeded = headerSize + projSize;
     if (maxLen < totalNeeded) return 0;
@@ -279,7 +443,7 @@ RmdlTopicIndex* rmdlTopicIndexDeserialize(const uint8_t* data, size_t len) {
     uint32_t magic = *(const uint32_t*)data;
     if (magic != RMDL_TOPIC_INDEX_MAGIC) return NULL;
 
-    size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*);
+    size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*) - sizeof(RmdlCerebellumGate*);
     if (len < headerSize) return NULL;
 
     RmdlTopicIndex* idx = (RmdlTopicIndex*)calloc(1, sizeof(RmdlTopicIndex));
@@ -287,6 +451,7 @@ RmdlTopicIndex* rmdlTopicIndexDeserialize(const uint8_t* data, size_t len) {
 
     memcpy(idx, data, headerSize);
     idx->projMatrix = NULL;
+    idx->cerebellum = NULL;
 
     size_t projSize = (size_t)idx->hiddenDim * (size_t)idx->centroidDim * sizeof(float);
     if (len >= headerSize + projSize && projSize > 0) {
@@ -303,10 +468,18 @@ void rmdlTopicIndexGetSummary(const RmdlTopicIndex* idx, char* outBuf, size_t ma
     int64_t activeNeurons = idx->universalCount + (idx->intermediateDim - idx->universalCount) * idx->topK / idx->numTopics;
     float savingsPct = 100.0f * (1.0f - (float)activeNeurons / (float)idx->intermediateDim);
 
-    snprintf(outBuf, maxLen,
-        "Semantic Topics: %d | Core Ratio: %.0f%% (%lld core neurons) | Top-K: %d | Active: ~%lld/%lld neurons (%.1f%% FLOPs saved)",
-        idx->numTopics, idx->coreRatio * 100.0f, (long long)idx->universalCount,
-        idx->topK, (long long)activeNeurons, (long long)idx->intermediateDim, savingsPct);
+    if (idx->cerebellum) {
+        snprintf(outBuf, maxLen,
+            "Semantic Topics: %d | Core: %.0f%% (%lld neurons) | Cerebellum: ACTIVE (Rank %d, %d blocks) | Active: ~%lld/%lld neurons (%.1f%% FLOPs saved)",
+            idx->numTopics, idx->coreRatio * 100.0f, (long long)idx->universalCount,
+            idx->cerebellum->rank, idx->cerebellum->numBlocks,
+            (long long)activeNeurons, (long long)idx->intermediateDim, savingsPct);
+    } else {
+        snprintf(outBuf, maxLen,
+            "Semantic Topics: %d | Core Ratio: %.0f%% (%lld core neurons) | Top-K: %d | Active: ~%lld/%lld neurons (%.1f%% FLOPs saved)",
+            idx->numTopics, idx->coreRatio * 100.0f, (long long)idx->universalCount,
+            idx->topK, (long long)activeNeurons, (long long)idx->intermediateDim, savingsPct);
+    }
 }
 
 void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* activeMask) {
