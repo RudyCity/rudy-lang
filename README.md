@@ -8,7 +8,26 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.217.0
+## 🚀 Key Features of Rudy v7.218.0
+
+### 0. Native Recursive Self-Improvement (RSI) Framework (`import rsi`) (v7.218.0)
+Rudy v7.218.0 introduces an enterprise-grade, closed-loop **Recursive Self-Improvement (RSI)** framework in native ANSI C11 (`import rsi`) with modular high-level orchestrators (`ai_rsi/`):
+1. **Native ANSI C11 RSI Runtime Module (`import rsi`)**:
+   - `rsi.create_session(config)`: Initializes an isolated multi-generation self-improvement session with target threshold, loss history, and baseline score tracking.
+   - `rsi.step(session, candidates, eval_fn)`: Evaluates trajectory candidates against rigorous contracts, calculates pass rates and empirical loss, checks safety/regression guardrails, and promotes improved models with automatic rollback on degradation.
+   - `rsi.run(config, task_catalog, eval_fn)`: Executes autonomous closed-loop recursive iterations until achieving target convergence or maximum generations.
+   - `rsi.curate_dataset(trajectories, score_threshold)`: High-throughput filtering of generated trajectories into high-quality fine-tuning corpora with metadata tracking.
+   - `rsi.evaluate(model_or_fn, task_catalog)`: Comprehensive multi-domain benchmarking returning accuracy, task details, and pass/fail status.
+   - `rsi.telemetry(session)` & `rsi.version()`: Detailed real-time tracking of generation metrics, loss trajectories, and runtime capabilities.
+2. **Modular Architecture & CLI Tooling (`ai_rsi/`)**:
+   - `ai_rsi/tasks.rdy`: Standardized benchmark task catalog spanning algorithmic coding, symbolic math, logical deduction, and agent tool execution.
+   - `ai_rsi/evaluator.rdy`: Pure contract-based candidate verification.
+   - `ai_rsi/loop.rdy`: High-level recursive feedback orchestrator loop with generation telemetry.
+   - `ai_rsi/cli.rdy`: Unified CLI runner (`tasks`, `run`, `eval`, `benchmark`, `version`).
+   - `ai_rsi/README.md`: Complete architectural guide, mathematical formulations, and API specifications.
+3. **Rigorous Verification & Unit Test Suite #212**:
+   - Automated unit test suite #212 (`tests/test_suite_ai_rsi_framework.c`) verifying session lifecycle, curation filtering, multi-task contracts, rollback guards, and convergence.
+   - Strictly adheres to the $\le 1000$ LOC ceiling per file and "Wajib Jujur Apa Adanya" anti-fake benchmark standard.
 
 ### 0. 3-Tier Neural Engine: NVIDIA CUDA GPU Hardware Offload & AVX2 8-Row GEMV (v7.217.0)
 Rudy v7.217.0 introduces an enterprise 3-tier neural execution architecture combining NVIDIA CUDA GPU tensor offloading, NVMe SSD zero-copy virtual memory streaming, and 8-row unrolled AVX2 SIMD GEMV kernels:

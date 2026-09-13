@@ -1,0 +1,48 @@
+// include/rudy/ai/ai_rsi_engine.h
+// Rudy Dedicated AI Recursive Self-Improvement (RSI) Framework Engine
+#ifndef RUDY_AI_RSI_ENGINE_H
+#define RUDY_AI_RSI_ENGINE_H
+
+#include "rudy/core/value.h"
+#include "rudy/core/object.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Creates an RSI session with target hyperparameters & guardrails
+// rsi.create_session(config) -> session dict
+Value rsiCreateSessionNative(int argCount, Value* args);
+
+// Executes a single recursive improvement step (generate -> evaluate -> curate -> update -> guard)
+// rsi.step(session, tasks) -> step result dict
+Value rsiStepNative(int argCount, Value* args);
+
+// Executes the complete self-improvement loop until convergence or max generations
+// rsi.run(session, tasks) -> loop summary dict
+Value rsiRunNative(int argCount, Value* args);
+
+// Evaluates a candidate model or session against benchmark tasks
+// rsi.evaluate(model_or_session, tasks) -> metrics dict
+Value rsiEvaluateNative(int argCount, Value* args);
+
+// Filters and synthesizes verified high-quality trajectories into fine-tuning dataset
+// rsi.curate_dataset(trajectories, [min_score]) -> list of training pairs
+Value rsiCurateDatasetNative(int argCount, Value* args);
+
+// Retrieves generation progression telemetry and rollback history
+// rsi.get_telemetry(session) -> telemetry dict
+Value rsiGetTelemetryNative(int argCount, Value* args);
+
+// Returns the RSI Framework engine version
+// rsi.version() -> string
+Value rsiVersionNative(int argCount, Value* args);
+
+// Registers the 'rsi' module in the Rudy runtime
+void registerBuiltinRsi(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // RUDY_AI_RSI_ENGINE_H

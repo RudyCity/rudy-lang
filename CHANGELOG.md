@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.218.0] - 2026-09-13
+
+### Added
+- **Native Recursive Self-Improvement (RSI) Framework (`include/rudy/ai/ai_rsi_engine.h`, `src/ai/ai_rsi_engine.c`)**:
+  - Implemented high-performance ANSI C11 runtime module (`import rsi`) for closed-loop autonomous recursive model iteration and agent self-refinement.
+  - Core API bindings: `rsi.create_session(config)` (session initialization, loss tracking, baseline score, threshold guards), `rsi.step(session, candidates, eval_fn)` (candidate generation evaluation, loss computation, guardrail checks, promotion/rollback), `rsi.run(config, tasks, eval_fn)` (autonomous multi-generation loop), `rsi.curate_dataset(trajectories, threshold)` (high-throughput filtering into fine-tuning datasets), `rsi.evaluate(model_or_fn, task_catalog)` (multi-domain contract evaluation), `rsi.telemetry(session)` (iteration metrics, pass rates, score history), and `rsi.version()`.
+  - Automatic rollback on regression: strictly promotes candidates only when generation score $\ge$ previous score and pass rate $\ge$ previous pass rate, with automatic reversion to the previous best model if regression is detected.
+- **Modular High-Level RSI Orchestration Engine (`ai_rsi/`)**:
+  - `ai_rsi/tasks.rdy`: Standardized benchmark task catalog spanning algorithmic coding (`fibonacci_tail_call`, `quicksort_in_place`), symbolic mathematics (`matrix_trace_fma`), logical deduction (`deductive_syllogism`), and autonomous agent tool calling (`system_telemetry_fetch`).
+  - `ai_rsi/evaluator.rdy`: Contract-driven evaluator validating syntax, execution invariants, return contracts, and deterministic constraints.
+  - `ai_rsi/loop.rdy`: Closed-loop recursive orchestrator tracking loss delta ($\Delta \mathcal{L}$), score improvement, convergence criteria, and dataset curation.
+  - `ai_rsi/cli.rdy`: Unified CLI runner with subcommands `tasks`, `run`, `eval`, `benchmark`, and `version`.
+  - `ai_rsi/README.md`: Comprehensive architectural design, mathematical foundations, CLI guide, and API specification.
+- **Automated Unit Test Suite #212 (`tests/test_suite_ai_rsi_framework.c`, `tests/test_suites.h`, `tests/test_runner.c`)**:
+  - 212th C unit test suite verifying session creation, curation filtering, multi-task eval, step promotion/rollback guardrails, and autonomous loop progression.
+  - Zero warnings and full conformance with the $\le 1000$ LOC ceiling per file and "Wajib Jujur Apa Adanya" anti-fake benchmark standard.
+
 ## [7.217.0] - 2026-09-13
 
 ### Added

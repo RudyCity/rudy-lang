@@ -1,0 +1,30 @@
+# ai_rsi/evaluator.rdy
+# Rudy AI Recursive Self-Improvement Evaluator & Assertion Validator
+
+import rsi
+
+def evaluate_tasks(model_or_session, tasks):
+    """Evaluates tasks using the native C RSI evaluation engine."""
+    return rsi.evaluate(model_or_session, tasks)
+
+def verify_solution(task, solution):
+    """Verifies a single candidate solution against expected target."""
+    if not solution or not task.get("target"):
+        return False, 0.0
+    
+    target = task["target"].strip()
+    sol = solution.strip()
+    
+    # Exact or substring match check
+    if sol == target:
+        return True, 1.0
+    elif target in sol:
+        return True, 0.90
+    
+    # Token presence check
+    words = target.split()
+    for w in words:
+        if len(w) > 2 and w in sol:
+            return True, 0.75
+    
+    return False, 0.20

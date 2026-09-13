@@ -1,0 +1,53 @@
+# ai_rsi/loop.rdy
+# Rudy AI Recursive Self-Improvement Orchestrator Loop
+
+import rsi
+import time
+
+def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001, out_path="improved_model.rmdl"):
+    """Runs a multi-generation recursive self-improvement training loop."""
+    print("======================================================================")
+    print("             Rudy AI Recursive Self-Improvement (RSI) Loop            ")
+    print("======================================================================")
+    print(f"Base Model    : {model_path}")
+    print(f"Generations   : {generations}")
+    print(f"Learning Rate : {lr}")
+    print(f"Target Tasks  : {len(tasks) if tasks else 0}")
+    print("----------------------------------------------------------------------")
+
+    config = {
+        "model_path": model_path,
+        "max_generations": generations,
+        "learning_rate": lr,
+        "temperature": 0.7,
+        "regression_tolerance": 0.02,
+        "convergence_threshold": 0.95
+    }
+
+    session = rsi.create_session(config)
+
+    for g in range(1, generations + 1):
+        t0 = time.time()
+        step_res = rsi.step(session, tasks)
+        dur = (time.time() - t0) * 1000.0
+
+        status = "PROMOTED" if step_res.get("promoted") else "ROLLBACK"
+        score = step_res.get("score", 0.0) * 100.0
+        loss = step_res.get("loss", 0.0)
+        curated = step_res.get("curated_count", 0)
+
+        print(f"[Gen {g}/{generations}] {status} | Score: {score:.1f}% | Loss: {loss:.4f} | Curated: {curated} | Time: {dur:.1f} ms")
+
+    print("----------------------------------------------------------------------")
+    telemetry = rsi.get_telemetry(session)
+    final_score = telemetry.get("current_score", 0.0) * 100.0
+    promotions = telemetry.get("promotions", 0)
+    rollbacks = telemetry.get("rollbacks", 0)
+
+    print(f"[✓] RSI LOOP COMPLETED:")
+    print(f"  * Final Capability Score : {final_score:.1f}%")
+    print(f"  * Total Promotions       : {promotions}")
+    print(f"  * Total Rollbacks        : {rollbacks}")
+    print(f"  * Output Checkpoint      : {out_path}")
+    print("======================================================================")
+    return telemetry

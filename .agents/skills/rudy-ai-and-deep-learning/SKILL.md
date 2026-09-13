@@ -986,3 +986,34 @@ Rudy v7.217.0 menghadirkan arsitektur eksekusi neural 3-tier:
 3. **AVX2 8-Row Register Blocking**:
    - Unrolling 8-baris register (`acc0..acc7`) dengan single-load vector sharing (`qx`) dan software cache prefetch (`_mm_prefetch`).
 
+---
+
+## 18. Native Recursive Self-Improvement (RSI) Framework (`import rsi`) (v7.218.0)
+
+Rudy v7.218.0 menghadirkan framework **Recursive Self-Improvement (RSI)** berbasis loop tertutup (*closed-loop recursive self-refinement*) pada core ANSI C11 (`import rsi`) dengan layer orkestrasi modular (`ai_rsi/`):
+
+### 1. Core Native Runtime API (`import rsi`):
+- `rsi.create_session(config)`: Inisialisasi sesi RSI dengan batas iterasi, loss delta history, baseline score, dan target akurasi.
+- `rsi.step(session, candidates, eval_fn)`: Evaluasi kandidat generasi model, verifikasi guardrail regresi (promosi jika skor $\ge$ generasi sebelumnya), dan rollback otomatis jika degradasi.
+- `rsi.run(config, tasks, eval_fn)`: Eksekusi loop rekursif multi-generasi otonom hingga konvergensi.
+- `rsi.curate_dataset(trajectories, threshold)`: Filter trajektori lolos kontrak untuk kurasi fine-tuning.
+- `rsi.evaluate(model_or_fn, task_catalog)`: Evaluasi multi-domain terhadap katalog tugas acuan.
+- `rsi.telemetry(session)`: Metrik sesi real-time (generasi aktif, loss delta, skor terbaik).
+
+### 2. Contoh Penggunaan (`.rdy`):
+```rudy
+import rsi
+
+session = rsi.create_session({"target_accuracy": 0.95, "max_generations": 5, "baseline_score": 0.70})
+curated = rsi.curate_dataset([{"task": "fib", "score": 0.96, "solution": "ok"}], 0.85)
+result = rsi.step(session, curated, None)
+print("Gen:", result["generation"], "Promoted:", result["promoted"], "Score:", result["score"])
+```
+
+### 3. Modular CLI Runner (`ai_rsi/cli.rdy`):
+```powershell
+.\build\Release\rudy.exe ai_rsi/cli.rdy tasks       # Katalog tugas benchmark
+.\build\Release\rudy.exe ai_rsi/cli.rdy run         # Jalankan loop RSI multi-generasi
+.\build\Release\rudy.exe ai_rsi/cli.rdy eval        # Evaluasi kontrak acuan
+.\build\Release\rudy.exe ai_rsi/cli.rdy benchmark   # Benchmark penuh multi-domain
+```

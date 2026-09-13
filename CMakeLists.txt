@@ -180,6 +180,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_advanced_arch.c
     src/ai/ai_deepseek_arch.c
     src/ai/ai_autoheal_engine.c
+    src/ai/ai_rsi_engine.c
     src/ai/ai_bpe.c
     src/ai/ai_device.c
     src/ai/ai_frontier_arch.c
@@ -350,6 +351,7 @@ add_executable(rudy_test
     tests/test_suite_cli_init_runtime.c
     tests/test_suite_real_python_syntax.c
     tests/test_suite_ai_rmdl_mmap.c
+    tests/test_suite_ai_rsi_framework.c
     tests/test_version_sync.c)
 
 if(WIN32)

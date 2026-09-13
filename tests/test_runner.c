@@ -234,6 +234,7 @@ static const TestCase testCases[] = {
     {"testRealPythonLibrarySyntaxSuite", testRealPythonLibrarySyntaxSuite},
     {"testAiTopicIndexSuite", testAiTopicIndexSuite},
     {"testAiRmdlMmapSuite", testAiRmdlMmapSuite},
+    {"testAiRsiFrameworkSuite", testAiRsiFrameworkSuite},
     {"testVersionSync", testVersionSync},
 };
 

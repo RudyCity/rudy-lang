@@ -1,5 +1,6 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/ai/ai_autoheal_engine.h"
+#include "rudy/ai/ai_rsi_engine.h"
 
 #include "rudy/runtime/gpu.h"
 #include "rudy/runtime/jit.h"
@@ -105,6 +106,7 @@ void registerStandardModules(void) {
     registerBuiltinTraceback();
     registerBuiltinReact();
     registerBuiltinAutoHeal();
+    registerBuiltinRsi();
     registerBuiltinSemanticAstEmbed();
     registerBuiltinE2ERunner();
 

@@ -1,0 +1,69 @@
+# ai_rsi/tasks.rdy
+# Rudy AI Recursive Self-Improvement Task Registry & Benchmark Generator
+
+TASKS_CATALOG = [
+    {
+        "id": "RSI_CODE_01",
+        "domain": "coding",
+        "prompt": "Write a function def is_palindrome(s: str) -> bool: checking if string is palindrome ignoring non-alphanumeric chars.",
+        "target": "def is_palindrome(s):\n    clean = [c.lower() for c in s if c.isalnum()]\n    return clean == clean[::-1]",
+        "difficulty": 0.3
+    },
+    {
+        "id": "RSI_CODE_02",
+        "domain": "coding",
+        "prompt": "Implement binary search def binary_search(arr: list, target: int) -> int: returning index or -1.",
+        "target": "def binary_search(arr, target):\n    low = 0; high = len(arr) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if arr[mid] == target: return mid\n        elif arr[mid] < target: low = mid + 1\n        else: high = mid - 1\n    return -1",
+        "difficulty": 0.5
+    },
+    {
+        "id": "RSI_MATH_01",
+        "domain": "math",
+        "prompt": "Calculate prime factors of 84. Output only as sorted list.",
+        "target": "[2, 2, 3, 7]",
+        "difficulty": 0.4
+    },
+    {
+        "id": "RSI_MATH_02",
+        "domain": "math",
+        "prompt": "Solve quadratic equation 2*x^2 - 4*x - 6 = 0 for roots. Output list [x1, x2].",
+        "target": "[-1.0, 3.0]",
+        "difficulty": 0.6
+    },
+    {
+        "id": "RSI_LOGIC_01",
+        "domain": "reasoning",
+        "prompt": "Three switches A, B, C outside a closed room control three bulbs 1, 2, 3 inside. How to identify switches with only one entry?",
+        "target": "Turn on A for 5 mins, turn off A, turn on B. Enter: lit is B, warm off is A, cold off is C.",
+        "difficulty": 0.7
+    },
+    {
+        "id": "RSI_AGENT_01",
+        "domain": "agent_tools",
+        "prompt": "Format a tool call invocation to fetch weather in Jakarta with unit Celsius.",
+        "target": "{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Jakarta\", \"unit\": \"celsius\"}}",
+        "difficulty": 0.4
+    }
+]
+
+def get_default_tasks(count=None):
+    if count is None or count >= len(TASKS_CATALOG):
+        return TASKS_CATALOG
+    return TASKS_CATALOG[:count]
+
+def generate_custom_tasks(domain="all", count=6):
+    results = []
+    for t in TASKS_CATALOG:
+        if domain == "all" or t["domain"] == domain:
+            results.append(t)
+    while len(results) < count:
+        # Augment with synthetic variations
+        idx = len(results) + 1
+        results.append({
+            "id": f"RSI_SYN_{idx}",
+            "domain": domain,
+            "prompt": f"Synthetic task #{idx} for domain {domain}",
+            "target": f"output_{idx} = True",
+            "difficulty": 0.5
+        })
+    return results[:count]
