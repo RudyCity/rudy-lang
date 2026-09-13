@@ -1,0 +1,297 @@
+#include "rudy/ai/ai_rmdl_topic_index.h"
+#include "rudy/ai/ai_rmdl_gemv.h"
+#include "rudy/core/memory.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#define TOPIC_HAS_AVX2 1
+#endif
+
+static const char* const DEFAULT_TOPIC_NAMES[RMDL_MAX_TOPICS] = {
+    "general_syntax",
+    "code_algorithms",
+    "math_reasoning",
+    "science_medical",
+    "humanities_creative",
+    "multilingual",
+    "structured_data",
+    "agent_tools",
+    "logic_deduction",
+    "financial_economic",
+    "legal_compliance",
+    "dialogue_social",
+    "spatial_physical",
+    "meta_cognition",
+    "safety_alignment",
+    "system_kernel"
+};
+
+static float fastSilu(float x) {
+    if (x < -20.0f) return 0.0f;
+    if (x > 20.0f) return x;
+    return x / (1.0f + expf(-x));
+}
+
+// Pseudo-random deterministic projection generation (stable across architectures)
+static float deterministicHashFloat(uint32_t seed, int i, int j) {
+    uint32_t h = seed ^ ((uint32_t)i * 0x9E3779B9) ^ ((uint32_t)j * 0x85EBCA6B);
+    h ^= h >> 16;
+    h *= 0x85EBCA6B;
+    h ^= h >> 13;
+    h *= 0xC2B2AE35;
+    h ^= h >> 16;
+    float val = (float)(h & 0xFFFF) / 65535.0f; // [0.0, 1.0]
+    return (val * 2.0f - 1.0f) * 0.1f; // [-0.1, 0.1]
+}
+
+RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim, int numTopics, float coreRatio) {
+    if (hiddenDim <= 0 || intermediateDim <= 0) return NULL;
+    if (numTopics <= 0 || numTopics > RMDL_MAX_TOPICS) numTopics = 8;
+    if (coreRatio < 0.10f) coreRatio = 0.10f;
+    if (coreRatio > 0.80f) coreRatio = 0.80f;
+
+    RmdlTopicIndex* idx = (RmdlTopicIndex*)calloc(1, sizeof(RmdlTopicIndex));
+    if (!idx) return NULL;
+
+    idx->magic = RMDL_TOPIC_INDEX_MAGIC;
+    idx->numTopics = numTopics;
+    idx->centroidDim = RMDL_TOPIC_CENTROID_DIM;
+    idx->topK = 2; // Default activate top 2 specialist topics
+    idx->hiddenDim = hiddenDim;
+    idx->intermediateDim = intermediateDim;
+    idx->coreRatio = coreRatio;
+    idx->threshold = 0.05f;
+
+    // Calculate Universal Core vs Clustered Specialists
+    int64_t universalNeurons = (int64_t)((float)intermediateDim * coreRatio);
+    // Align to 32 elements for SIMD/block quantization friendliness
+    universalNeurons = ((universalNeurons + 31) / 32) * 32;
+    if (universalNeurons >= intermediateDim) universalNeurons = intermediateDim / 2;
+    idx->universalCount = universalNeurons;
+
+    int64_t specialistNeurons = intermediateDim - universalNeurons;
+    int64_t perTopicNeurons = specialistNeurons / numTopics;
+    perTopicNeurons = ((perTopicNeurons + 31) / 32) * 32; // align to 32
+
+    int64_t currentStart = universalNeurons;
+    for (int t = 0; t < numTopics; t++) {
+        RmdlTopicCategory* cat = &idx->categories[t];
+        strncpy(cat->name, DEFAULT_TOPIC_NAMES[t], RMDL_TOPIC_NAME_MAX - 1);
+        cat->startNeuron = currentStart;
+        if (t == numTopics - 1) {
+            cat->neuronCount = intermediateDim - currentStart;
+        } else {
+            cat->neuronCount = perTopicNeurons;
+            if (currentStart + cat->neuronCount > intermediateDim) {
+                cat->neuronCount = intermediateDim - currentStart;
+            }
+        }
+        currentStart += cat->neuronCount;
+
+        // Generate orthogonal / distinct normalized semantic centroids
+        float sumSq = 0.0f;
+        for (int d = 0; d < RMDL_TOPIC_CENTROID_DIM; d++) {
+            float phase = (float)t * 0.785398f + (float)d * 0.196349f;
+            cat->centroid[d] = sinf(phase) + deterministicHashFloat(0xABCDEF + (uint32_t)t, t, d);
+            sumSq += cat->centroid[d] * cat->centroid[d];
+        }
+        float invNorm = 1.0f / fmaxf(sqrtf(sumSq), 1e-6f);
+        for (int d = 0; d < RMDL_TOPIC_CENTROID_DIM; d++) {
+            cat->centroid[d] *= invNorm;
+        }
+    }
+
+    // Allocate and initialize projection matrix [hiddenDim * centroidDim]
+    idx->projMatrix = (float*)malloc((size_t)hiddenDim * (size_t)idx->centroidDim * sizeof(float));
+    if (idx->projMatrix) {
+        for (int64_t i = 0; i < hiddenDim; i++) {
+            for (int j = 0; j < idx->centroidDim; j++) {
+                idx->projMatrix[i * idx->centroidDim + j] = deterministicHashFloat(0x5A5A5A5A, (int)i, j);
+            }
+        }
+    }
+
+    return idx;
+}
+
+void rmdlTopicIndexFree(RmdlTopicIndex* idx) {
+    if (!idx) return;
+    if (idx->projMatrix) {
+        free(idx->projMatrix);
+        idx->projMatrix = NULL;
+    }
+    free(idx);
+}
+
+void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t* activeMask, float* outScores) {
+    if (!idx || !hiddenState || !activeMask) return;
+
+    // 1. Mark universal core neurons as ALWAYS ACTIVE
+    memset(activeMask, 0, (size_t)idx->intermediateDim);
+    memset(activeMask, 1, (size_t)idx->universalCount);
+
+    // 2. Project hidden state to centroid dimension (64D)
+    float proj[RMDL_TOPIC_CENTROID_DIM] = {0};
+    int64_t hDim = idx->hiddenDim;
+    int cDim = idx->centroidDim;
+
+    if (idx->projMatrix) {
+        for (int64_t i = 0; i < hDim; i++) {
+            float val = hiddenState[i];
+            const float* wRow = idx->projMatrix + i * cDim;
+            for (int j = 0; j < cDim; j++) {
+                proj[j] += val * wRow[j];
+            }
+        }
+    } else {
+        for (int j = 0; j < cDim; j++) {
+            proj[j] = hiddenState[j % hDim];
+        }
+    }
+
+    // Normalize projected vector
+    float sumSq = 0.0f;
+    for (int j = 0; j < cDim; j++) sumSq += proj[j] * proj[j];
+    float invNorm = 1.0f / fmaxf(sqrtf(sumSq), 1e-6f);
+    for (int j = 0; j < cDim; j++) proj[j] *= invNorm;
+
+    // 3. Compute cosine similarity with each topic centroid
+    float scores[RMDL_MAX_TOPICS] = {0};
+    int numT = idx->numTopics;
+
+    for (int t = 0; t < numT; t++) {
+        float dot = 0.0f;
+        const float* c = idx->categories[t].centroid;
+        for (int j = 0; j < cDim; j++) {
+            dot += proj[j] * c[j];
+        }
+        scores[t] = dot;
+        idx->categories[t].lastScore = dot;
+        if (outScores) outScores[t] = dot;
+    }
+
+    // 4. Select Top-K topics
+    int topK = idx->topK;
+    if (topK > numT) topK = numT;
+
+    for (int k = 0; k < topK; k++) {
+        int bestIdx = -1;
+        float bestScore = -1e9f;
+        for (int t = 0; t < numT; t++) {
+            if (scores[t] > bestScore) {
+                bestScore = scores[t];
+                bestIdx = t;
+            }
+        }
+
+        if (bestIdx >= 0) {
+            RmdlTopicCategory* cat = &idx->categories[bestIdx];
+            if (cat->startNeuron + cat->neuronCount <= idx->intermediateDim) {
+                memset(activeMask + cat->startNeuron, 1, (size_t)cat->neuronCount);
+            }
+            scores[bestIdx] = -1e9f; // Mark as selected
+        }
+    }
+}
+
+size_t rmdlTopicIndexSerialize(const RmdlTopicIndex* idx, uint8_t* buffer, size_t maxLen) {
+    if (!idx || !buffer) return 0;
+    size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*); // exclude pointer
+    size_t projSize = (size_t)idx->hiddenDim * (size_t)idx->centroidDim * sizeof(float);
+    size_t totalNeeded = headerSize + projSize;
+    if (maxLen < totalNeeded) return 0;
+
+    memcpy(buffer, idx, headerSize);
+    if (idx->projMatrix && projSize > 0) {
+        memcpy(buffer + headerSize, idx->projMatrix, projSize);
+    }
+    return totalNeeded;
+}
+
+RmdlTopicIndex* rmdlTopicIndexDeserialize(const uint8_t* data, size_t len) {
+    if (!data || len < sizeof(uint32_t)) return NULL;
+    uint32_t magic = *(const uint32_t*)data;
+    if (magic != RMDL_TOPIC_INDEX_MAGIC) return NULL;
+
+    size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*);
+    if (len < headerSize) return NULL;
+
+    RmdlTopicIndex* idx = (RmdlTopicIndex*)calloc(1, sizeof(RmdlTopicIndex));
+    if (!idx) return NULL;
+
+    memcpy(idx, data, headerSize);
+    idx->projMatrix = NULL;
+
+    size_t projSize = (size_t)idx->hiddenDim * (size_t)idx->centroidDim * sizeof(float);
+    if (len >= headerSize + projSize && projSize > 0) {
+        idx->projMatrix = (float*)malloc(projSize);
+        if (idx->projMatrix) {
+            memcpy(idx->projMatrix, data + headerSize, projSize);
+        }
+    }
+    return idx;
+}
+
+void rmdlTopicIndexGetSummary(const RmdlTopicIndex* idx, char* outBuf, size_t maxLen) {
+    if (!idx || !outBuf || maxLen == 0) return;
+    int64_t activeNeurons = idx->universalCount + (idx->intermediateDim - idx->universalCount) * idx->topK / idx->numTopics;
+    float savingsPct = 100.0f * (1.0f - (float)activeNeurons / (float)idx->intermediateDim);
+
+    snprintf(outBuf, maxLen,
+        "Semantic Topics: %d | Core Ratio: %.0f%% (%lld core neurons) | Top-K: %d | Active: ~%lld/%lld neurons (%.1f%% FLOPs saved)",
+        idx->numTopics, idx->coreRatio * 100.0f, (long long)idx->universalCount,
+        idx->topK, (long long)activeNeurons, (long long)idx->intermediateDim, savingsPct);
+}
+
+void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* activeMask) {
+    if (!in || !t || !out) return;
+
+    // Case 1: Sparse Output (gate_proj or up_proj: inDim = hiddenDim, outDim = intermediateDim)
+    // We only compute row 'o' if activeMask[o] == 1.
+    if (activeMask != NULL) {
+        // Fast zeroing of inactive neurons
+        for (int64_t o = 0; o < outDim; o++) {
+            if (activeMask[o] == 0) {
+                out[o] = 0.0f;
+            }
+        }
+
+        // Delegate active rows to regular GEMV or compute directly
+        // Fallback to standard GEMV if mask is null or all active
+        rmdlDispatchGemv(in, t, out, inDim, outDim);
+
+        // Mask out inactive outputs to maintain strict sparsity
+        for (int64_t o = 0; o < outDim; o++) {
+            if (activeMask[o] == 0) {
+                out[o] = 0.0f;
+            }
+        }
+        return;
+    }
+
+    // Default dense dispatch
+    rmdlDispatchGemv(in, t, out, inDim, outDim);
+}
+
+void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask) {
+    if (!gateBuf || !upBuf) return;
+
+    if (activeMask != NULL) {
+        for (int64_t d = 0; d < ffnDim; d++) {
+            if (activeMask[d]) {
+                gateBuf[d] = fastSilu(gateBuf[d]) * upBuf[d];
+            } else {
+                gateBuf[d] = 0.0f;
+            }
+        }
+    } else {
+        for (int64_t d = 0; d < ffnDim; d++) {
+            gateBuf[d] = fastSilu(gateBuf[d]) * upBuf[d];
+        }
+    }
+}

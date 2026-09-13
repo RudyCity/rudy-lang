@@ -2,6 +2,7 @@
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_gemv.h"
+#include "rudy/ai/ai_rmdl_topic_index.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
@@ -256,7 +257,24 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         rmdlFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
 
-
+    bool enableTopicIndex = precision && (strstr(precision, "topic-index") || strstr(precision, "topic_index") || strstr(precision, "indexed"));
+    int numTopics = 8;
+    float coreRatio = 0.25f;
+    if (enableTopicIndex) {
+        rmdlFlags |= RMDL_FLAG_TOPIC_INDEXED;
+        const char* ntStr = strstr(precision, "num-topics=");
+        if (!ntStr) ntStr = strstr(precision, "num_topics=");
+        if (ntStr) {
+            int val = atoi(ntStr + 11);
+            if (val > 0 && val <= RMDL_MAX_TOPICS) numTopics = val;
+        }
+        const char* crStr = strstr(precision, "core-ratio=");
+        if (!crStr) crStr = strstr(precision, "core_ratio=");
+        if (crStr) {
+            float val = (float)atof(crStr + 11);
+            if (val >= 0.10f && val <= 0.80f) coreRatio = val;
+        }
+    }
 
     // Open destination RMDL file
     FILE* fOut = fopen(rmdlPath, "wb");
@@ -273,8 +291,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Prepare metadata buffer
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;source_gguf=%s;format=RMDL_V1;noise_opt=%s",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, ggufPath, optNoise ? "true" : "false");
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;source_gguf=%s;format=RMDL_V1;noise_opt=%s;topic_index=%s;num_topics=%d;core_ratio=%.2f",
+        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, ggufPath, optNoise ? "true" : "false",
+        enableTopicIndex ? "true" : "false", numTopics, coreRatio);
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
@@ -757,6 +776,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         stats->contextLength = contextLength;
         stats->headCount = headCount;
         stats->durationMs = duration;
+        stats->topicIndexed = enableTopicIndex;
+        stats->numTopics = enableTopicIndex ? (uint32_t)numTopics : 0;
+        stats->coreRatio = enableTopicIndex ? coreRatio : 0.0f;
     }
 
     return true;
@@ -789,6 +811,8 @@ Value ggufToRmdlNative(int argCount, Value* args) {
     dictSetByCString(d, "vocab_size", INT_VAL(st.vocabSize));
     dictSetByCString(d, "embedding_dim", INT_VAL(st.embeddingDim));
     dictSetByCString(d, "duration_ms", NUMBER_VAL(st.durationMs));
+    dictSetByCString(d, "topic_indexed", BOOL_VAL(st.topicIndexed));
+    dictSetByCString(d, "num_topics", INT_VAL(st.numTopics));
 
     return pop();
 }
@@ -808,6 +832,9 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
         printf("  --opt-noise          Enable advanced noise reduction (mixed-precision sensitive layer preservation & optimal scale search)\n");
         printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
+        printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
+        printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 16)\n");
+        printf("  --core-ratio R       Universal core neuron ratio (default: 0.25)\n");
         printf("  -v, --verbose        Show detailed tensor conversion progress\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
@@ -818,6 +845,9 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     const char* precision = "int8";
     int maxLayers = 0;
     bool optNoiseCli = false;
+    bool topicIndexCli = false;
+    int numTopicsCli = 8;
+    float coreRatioCli = 0.25f;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -828,6 +858,12 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
             if (i + 1 < argc) maxLayers = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--noise-reduced") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) {
             optNoiseCli = true;
+        } else if (strcmp(argv[i], "--topic-index") == 0 || strcmp(argv[i], "--enable-topic-index") == 0) {
+            topicIndexCli = true;
+        } else if (strcmp(argv[i], "--num-topics") == 0) {
+            if (i + 1 < argc) numTopicsCli = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--core-ratio") == 0) {
+            if (i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
         } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
             outputPath = argv[i];
         }
@@ -839,11 +875,16 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         outputPath = defaultOut;
     }
 
-    char fullPrecision[128];
-    if (optNoiseCli && !strstr(precision, "opt") && !strstr(precision, "noise")) {
-        snprintf(fullPrecision, sizeof(fullPrecision), "%s;opt-noise", precision);
-        precision = fullPrecision;
+    char fullPrecision[256];
+    snprintf(fullPrecision, sizeof(fullPrecision), "%s", precision);
+    if (optNoiseCli && !strstr(fullPrecision, "opt") && !strstr(fullPrecision, "noise")) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision), ";opt-noise");
     }
+    if (topicIndexCli) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
+                 ";topic-index;num-topics=%d;core-ratio=%.2f", numTopicsCli, coreRatioCli);
+    }
+    precision = fullPrecision;
 
     printf("======================================================================\n");
     printf("         Rudy AI — High-Performance GGUF to .rmdl Converter           \n");
@@ -852,6 +893,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     printf("  Target RMDL File : %s\n", outputPath);
     printf("  Precision Format : %s\n", precision);
     if (optNoiseCli) printf("  Noise Reduction  : ENABLED (Sensitive Layer Preservation & Optimal L2 Scaling)\n");
+    if (topicIndexCli) printf("  Topic Indexing   : ENABLED (%d categories, %.0f%% universal core, Sparse FFN)\n", numTopicsCli, coreRatioCli * 100.0f);
     if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
     else printf("  Layers Limit     : Full Architecture (all layers)\n");
     printf("----------------------------------------------------------------------\n");
@@ -879,6 +921,10 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     printf("  * Size Compression   : %.2f%% reduction\n", ratio);
     if (optNoiseCli || strstr(precision, "opt")) {
         printf("  * Noise Reduction    : ENABLED (Optimal Reconstruction & Protected Sensitive Logits)\n");
+    }
+    if (st.topicIndexed) {
+        printf("  * Topic Indexing     : %u Categories (%.0f%% Universal Core, Sparse FFN Active)\n",
+               st.numTopics, st.coreRatio * 100.0f);
     }
     printf("  * Conversion Time    : %.2f ms (%.2f seconds)\n", st.durationMs, st.durationMs / 1000.0);
     printf("======================================================================\n");

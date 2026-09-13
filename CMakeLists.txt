@@ -200,6 +200,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_rmdl_block_quant.c
     src/ai/ai_rmdl_engine.c
     src/ai/ai_rmdl_gemv.c
+    src/ai/ai_rmdl_topic_index.c
     src/ai/ai_rmdl_lora.c
     src/ai/ai_rmdl_to_gguf.c
     src/ai/ai_rmdl_vocab.c
@@ -336,6 +337,7 @@ add_executable(rudy_test
     tests/test_suite_ai_e2e_semantic.c
     tests/test_suite_model_assembly.c
     tests/test_suite_rmdl_lora_q3.c
+    tests/test_suite_ai_topic_index.c
     tests/test_suite_distill_retrain.c
     tests/test_suite_ai_bpe_merges.c
     tests/test_suite_cuda_neural_autograd.c

@@ -24,6 +24,9 @@ typedef struct {
     uint32_t contextLength;
     uint32_t headCount;
     double durationMs;
+    bool topicIndexed;
+    uint32_t numTopics;
+    float coreRatio;
 } GgufConvertStats;
 
 // Core C API for GGUF to RMDL conversion

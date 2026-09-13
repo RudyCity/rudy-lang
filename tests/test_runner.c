@@ -232,6 +232,7 @@ static const TestCase testCases[] = {
     {"testLanguageProtocolsAndItertoolsSuite", testLanguageProtocolsAndItertoolsSuite},
     {"testCliInitRuntimeSuite", testCliInitRuntimeSuite},
     {"testRealPythonLibrarySyntaxSuite", testRealPythonLibrarySyntaxSuite},
+    {"testAiTopicIndexSuite", testAiTopicIndexSuite},
     {"testVersionSync", testVersionSync},
 };
 

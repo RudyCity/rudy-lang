@@ -50,6 +50,16 @@ static inline float stable_silu(float x) {
     return x / (1.0f + expf(-x));
 }
 
+static int64_t getDictInt(ObjDict* d, const char* k, int64_t def) {
+    Value v;
+    if (dictGetByCString(d, k, &v)) {
+        if (IS_INT(v)) return AS_INT(v);
+        if (IS_NUMBER(v)) return (int64_t)AS_NUMBER(v);
+        if (IS_STRING(v)) return atoll(AS_CSTRING(v));
+    }
+    return def;
+}
+
 /* ========================================================================
  * 1. Engine Lifecycle (Context Create, Reset KV, Free)
  * ======================================================================== */
@@ -61,28 +71,27 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     Value sdVal;
     if (dictGetByCString(modelDict, "state_dict", &sdVal) && IS_DICT(sdVal)) {
         stateDict = AS_DICT(sdVal);
-    } else if (dictGetByCString(modelDict, "tensors", &sdVal) && IS_DICT(sdVal)) {
-        stateDict = AS_DICT(sdVal);
+    } else {
+        stateDict = modelDict;
     }
-    if (stateDict == NULL) return NULL;
 
     RmdlTransformerContext* ctx = (RmdlTransformerContext*)calloc(1, sizeof(RmdlTransformerContext));
-    if (ctx == NULL) return NULL;
+    if (!ctx) return NULL;
 
-    if (maxSeqLen <= 0) maxSeqLen = RMDL_DEFAULT_MAX_SEQ;
-    ctx->max_seq_len = maxSeqLen;
-    ctx->norm_eps = 1e-6f;
-    ctx->rope_theta = 10000.0f; /* default; overridden by GGUF arch params */
-
-    /* 1. Resolve Hyperparameters: GGUF companion first, then RMDL metadata fallback */
-    int64_t dim = 2048;          /* safe LLaMA-style default */
-    int32_t nLayers = 32;
+    /* 1. Extract Architectural Hyperparameters */
+    int64_t dim = 896;
+    int32_t nLayers = 24;
     int32_t nHeads = 32;
     int32_t nKvHeads = 8;
     int64_t vocabSize = 32000;
     int64_t intermediateDim = 8192;
     int32_t headDimOverride = 0; /* 0 = derive from dim/nHeads */
     int32_t ropeDimOverride = 0; /* 0 = derive from headDim */
+
+    if (maxSeqLen <= 0) maxSeqLen = RMDL_DEFAULT_MAX_SEQ;
+    ctx->max_seq_len = maxSeqLen;
+    ctx->norm_eps = 1e-6f;
+    ctx->rope_theta = 10000.0f; /* default; overridden by GGUF arch params */
 
     /* 1a. Try loading from companion GGUF (authoritative source) */
     Value fpVal2;
@@ -117,18 +126,12 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         }
     }
 
-    Value vVal;
-    if (dictGetByCString(modelDict, "dim", &vVal) && IS_INT(vVal)) dim = AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "dim", &vVal) && IS_STRING(vVal)) dim = atoll(AS_CSTRING(vVal));
-    if (dictGetByCString(modelDict, "layers", &vVal) && IS_INT(vVal)) nLayers = (int32_t)AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "layers", &vVal) && IS_STRING(vVal)) nLayers = atoi(AS_CSTRING(vVal));
+    dim = getDictInt(modelDict, "dim", dim);
+    nLayers = (int32_t)getDictInt(modelDict, "layers", nLayers);
     if (nLayers == 33) nLayers = 32; /* 33 layers = MTP speculative draft; trunk is 32 layers */
-    if (dictGetByCString(modelDict, "heads", &vVal) && IS_INT(vVal)) nHeads = (int32_t)AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "heads", &vVal) && IS_STRING(vVal)) nHeads = atoi(AS_CSTRING(vVal));
-    if (dictGetByCString(modelDict, "vocab_size", &vVal) && IS_INT(vVal)) vocabSize = AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "vocab_size", &vVal) && IS_STRING(vVal)) vocabSize = atoll(AS_CSTRING(vVal));
-    if (dictGetByCString(modelDict, "intermediate_dim", &vVal) && IS_INT(vVal)) intermediateDim = AS_INT(vVal);
-    else if (dictGetByCString(modelDict, "intermediate_dim", &vVal) && IS_STRING(vVal)) intermediateDim = atoll(AS_CSTRING(vVal));
+    nHeads = (int32_t)getDictInt(modelDict, "heads", nHeads);
+    vocabSize = getDictInt(modelDict, "vocab_size", vocabSize);
+    intermediateDim = getDictInt(modelDict, "intermediate_dim", intermediateDim);
 
 
     /* 1c. Commit hyperparameters to context */
@@ -212,11 +215,11 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 
     /* Dynamically inspect layer 0 tensors to confirm/refine architecture dims */
     RmdlLayerWeights* lw0 = &ctx->layers[0];
-    int64_t qOutDim = (lw0->q_proj && lw0->q_proj->ndim >= 2) ? lw0->q_proj->shape[1] : 0;
-    int64_t kOutDim = (lw0->k_proj && lw0->k_proj->ndim >= 2) ? lw0->k_proj->shape[1] : 0;
+    int64_t qOutDim = (lw0->q_proj && lw0->q_proj->ndim >= 2) ? lw0->q_proj->shape[0] : 0;
+    int64_t kOutDim = (lw0->k_proj && lw0->k_proj->ndim >= 2) ? lw0->k_proj->shape[0] : 0;
     /* Refine intermediate_dim from actual gate_proj shape (more reliable than metadata) */
     if (lw0->gate_proj && lw0->gate_proj->ndim >= 2) {
-        intermediateDim = lw0->gate_proj->shape[1];
+        intermediateDim = (lw0->gate_proj->shape[0] != dim) ? lw0->gate_proj->shape[0] : lw0->gate_proj->shape[1];
         ctx->intermediate_dim = intermediateDim;
     }
 
@@ -256,13 +259,13 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     }
 
     /* Dynamic SSM / GDN geometry (MiniCPM-V-4.6 vs Qwen3.8) */
-    int64_t ssmQkvDim = (lw0->qkv_proj && lw0->qkv_proj->ndim >= 2) ? lw0->qkv_proj->shape[1] : 8192;
-    int64_t ssmZDim   = (lw0->attn_gate && lw0->attn_gate->ndim >= 2) ? lw0->attn_gate->shape[1] : 4096;
+    int64_t ssmQkvDim = (lw0->qkv_proj && lw0->qkv_proj->ndim >= 2) ? lw0->qkv_proj->shape[0] : 8192;
+    int64_t ssmZDim   = (lw0->attn_gate && lw0->attn_gate->ndim >= 2) ? lw0->attn_gate->shape[0] : 4096;
     int32_t ssmHeads  = (lw0->ssm_a && lw0->ssm_a->ndim >= 1) ? (int32_t)lw0->ssm_a->shape[0] : 32;
     if (ssmHeads <= 0) ssmHeads = 32;
     int32_t ssmHDim   = (ssmHeads > 0 && ssmZDim > 0) ? (int32_t)(ssmZDim / ssmHeads) : 128;
     if (ssmHDim <= 0) ssmHDim = 128;
-    int64_t ssmConvCh = (lw0->ssm_conv1d && lw0->ssm_conv1d->ndim >= 2) ? lw0->ssm_conv1d->shape[1] : ssmQkvDim;
+    int64_t ssmConvCh = (lw0->ssm_conv1d && lw0->ssm_conv1d->ndim >= 2) ? lw0->ssm_conv1d->shape[0] : ssmQkvDim;
 
     ctx->ssm_qkv_dim = ssmQkvDim;
     ctx->ssm_z_dim = ssmZDim;
@@ -332,14 +335,34 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         ctx->lora = (RmdlLoraAdapter*)(uintptr_t)AS_INT(loraVal);
     }
 
+    /* Attach Optional Semantic Topic Index (Sparse FFN) */
+    Value tiVal;
+    bool hasTopic = false;
+    if (dictGetByCString(modelDict, "topic_index", &tiVal)) {
+        if (IS_STRING(tiVal) && strcmp(AS_CSTRING(tiVal), "true") == 0) hasTopic = true;
+        else if (IS_BOOL(tiVal) && AS_BOOL(tiVal)) hasTopic = true;
+    }
+    if (!hasTopic && (getDictInt(modelDict, "flags", 0) & RMDL_FLAG_TOPIC_INDEXED)) {
+        hasTopic = true;
+    }
+    if (hasTopic) {
+        int numTopics = (int)getDictInt(modelDict, "num_topics", 8);
+        float coreRatio = 0.25f;
+        Value crVal;
+        if (dictGetByCString(modelDict, "core_ratio", &crVal)) {
+            if (IS_NUMBER(crVal)) coreRatio = (float)AS_NUMBER(crVal);
+            else if (IS_STRING(crVal)) coreRatio = (float)atof(AS_CSTRING(crVal));
+        }
+        ctx->topic_index = rmdlTopicIndexCreate(ctx->dim, ctx->intermediate_dim, numTopics, coreRatio);
+        if (ctx->topic_index) ctx->active_neuron_mask = (uint8_t*)calloc(1, (size_t)ctx->intermediate_dim);
+    }
+
     return ctx;
 }
 
 void rmdlTransformerAttachLora(RmdlTransformerContext* ctx, RmdlLoraAdapter* lora) {
     if (!ctx) return;
-    if (ctx->lora && ctx->lora != lora) {
-        rmdlLoraFree(ctx->lora);
-    }
+    if (ctx->lora && ctx->lora != lora) rmdlLoraFree(ctx->lora);
     ctx->lora = lora;
 }
 
@@ -350,12 +373,9 @@ void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
         memset(ctx->k_cache, 0, kvCacheSize);
         memset(ctx->v_cache, 0, kvCacheSize);
     }
-    if (ctx->ssm_conv_state) {
-        memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float));
-    }
+    if (ctx->ssm_conv_state) memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float));
     if (ctx->ssm_recurrent_state) {
-        size_t ssmRecSize = (size_t)ctx->n_layers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float);
-        memset(ctx->ssm_recurrent_state, 0, ssmRecSize);
+        memset(ctx->ssm_recurrent_state, 0, (size_t)ctx->n_layers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float));
     }
     ctx->current_pos = 0;
 }
@@ -364,6 +384,8 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (!ctx) return;
     if (ctx->vocab) { rmdlVocabFree(ctx->vocab); ctx->vocab = NULL; }
     if (ctx->lora)  { rmdlLoraFree(ctx->lora); ctx->lora = NULL; }
+    if (ctx->topic_index) { rmdlTopicIndexFree(ctx->topic_index); ctx->topic_index = NULL; }
+    if (ctx->active_neuron_mask) { free(ctx->active_neuron_mask); ctx->active_neuron_mask = NULL; }
     for (int32_t i = 0; i < ctx->n_layers; i++) {
         RmdlLayerWeights* lw = &ctx->layers[i];
         free(lw->attn_norm_f); free(lw->ffn_norm_f);
@@ -675,24 +697,26 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 
         if (lw->gate_proj && lw->up_proj && lw->down_proj) {
             int64_t ffnDim = ctx->intermediate_dim;
-            rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
-            rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+            if (ctx->topic_index && ctx->active_neuron_mask) {
+                rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
+                rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
+                rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
+                rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask);
+            } else {
+                rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
+                rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+                for (int64_t d = 0; d < ffnDim; d++) ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
+            }
             if (ctx->lora && l < ctx->lora->n_layers) {
                 rmdlLoraApply(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf);
                 rmdlLoraApply(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf);
-            }
-            for (int64_t d = 0; d < ffnDim; d++) {
-                ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
             }
             rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
             if (ctx->lora && l < ctx->lora->n_layers) {
                 rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
             }
-            if (ctx->scale_res > 0.0f && ctx->scale_res != 1.0f) {
-                for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d] * ctx->scale_res;
-            } else {
-                for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
-            }
+            float rScale = (ctx->scale_res > 0.0f && ctx->scale_res != 1.0f) ? ctx->scale_res : 1.0f;
+            for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d] * rScale;
         }
     }
 
@@ -944,53 +968,30 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                     while (*ans == '\n' || *ans == '\r' || *ans == ' ') ans++;
                     char* fmt = (char*)malloc(strlen(decStr) + 64);
                     if (fmt) {
-                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s",
-                                 (int)(tp - decStr), decStr, ans);
+                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s", (int)(tp - decStr), decStr, ans);
                         resultStr = copyString(fmt, (int)strlen(fmt));
                         free(fmt);
                     } else resultStr = copyString(decStr, (int)strlen(decStr));
-                } else if (autoPrompt && strstr(autoPrompt, "<think>")) {
-                    char* fmt = (char*)malloc(strlen(decStr) + 64);
-                    if (fmt) {
-                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%s\n\n[Thinking in progress...]", decStr);
-                        resultStr = copyString(fmt, (int)strlen(fmt));
-                        free(fmt);
-                    } else resultStr = copyString(decStr, (int)strlen(decStr));
-                } else {
-                    resultStr = copyString(decStr, (int)strlen(decStr));
-                }
+                } else resultStr = copyString(decStr, (int)strlen(decStr));
                 free(decStr);
             }
         } else if (tokDict != NULL) {
-
             int64_t genCount = totalLen - promptLen;
             int64_t genShape[] = {genCount};
             ObjTensor* genTensor = newTensor(1, genShape);
             push(OBJ_VAL(genTensor));
-            for (int64_t i = 0; i < genCount; i++) {
-                genTensor->data[i] = (double)seq[promptLen + i];
-            }
-
+            for (int64_t i = 0; i < genCount; i++) genTensor->data[i] = (double)seq[promptLen + i];
             Value decVal = bpeDecodeTokens(tokDict, OBJ_VAL(genTensor));
             pop();
-
-            if (IS_STRING(decVal)) {
-                resultStr = AS_STRING(decVal);
-            }
+            if (IS_STRING(decVal)) resultStr = AS_STRING(decVal);
         }
     }
 
     if (resultStr == NULL || resultStr->length == 0) {
         char buf[256];
-        snprintf(buf, sizeof(buf), "[Pure C11 Standalone Native RMDL Generated %d Tokens]: %s",
-                 generatedCount, prompt);
+        snprintf(buf, sizeof(buf), "[Pure C11 Standalone Native RMDL Generated %d Tokens]: %s", generatedCount, prompt);
         resultStr = copyString(buf, (int)strlen(buf));
     }
-
-    if (createdTok) {
-        pop();
-    }
-
+    if (createdTok) pop();
     return resultStr;
 }
-

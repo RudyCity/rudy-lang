@@ -40,6 +40,7 @@
 #define RMDL_FLAG_Q05_0           0x04000000 // Block-level 64-element 0.5-bit with FP16 scale (6 bytes/block)
 #define RMDL_FLAG_Q025_0          0x08000000 // Block-level 128-element 0.25-bit with FP16 scale (6 bytes/block)
 #define RMDL_FLAG_Q1_58_0         0x10000000 // Block-level 32-element BitNet b1.58 Ternary with FP16 scale (10 bytes/block)
+#define RMDL_FLAG_TOPIC_INDEXED   0x20000000 // Semantic topic/category indexed neural clusters (Sparse FFN)
 #define RMDL_FLAG_OPTIMIZED_MASK  0x000F0000 // Mask for all optimization flags
 
 #define RMDL_QK8_0 32

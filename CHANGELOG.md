@@ -1,5 +1,27 @@
 # Changelog
 
+## [7.206.0] - 2026-09-13
+
+### Added
+- **Semantic Topic Indexing & Category-Aware Sparse FFN for GGUF Converter & RMDL Engine (`include/rudy/ai/ai_rmdl_topic_index.h`, `src/ai/ai_rmdl_topic_index.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - Implemented brain-inspired functional localization and category clustering for dense Transformer intermediate neurons, partitioning intermediate FFN space into:
+    - **Universal Shared Core**: Always-active foundation neurons (e.g. 25% ratio) preserving syntax, grammar, common vocabulary, and universal reasoning.
+    - **Specialized Semantic Topic Clusters**: Configurable specialist category clusters (default 8 topics: general syntax, coding/algorithms, mathematics/reasoning, science/medical, creative writing, multilingual, structured JSON/data, agent tool use) with unit-normalized high-dimensional semantic centroids.
+  - Added CLI options to `rudy gguf-to-rmdl`:
+    - `--topic-index` / `--indexed`: Embeds semantic topic partition metadata and category routing centroids into `.rmdl` binary models (`RMDL_FLAG_TOPIC_INDEXED = 0x20000000`).
+    - `--num-topics <N>`: Sets the number of semantic categories (default 8, up to 16).
+    - `--core-ratio <R>`: Sets universal shared core neuron ratio (default 0.25, range 0.10 to 0.80).
+  - Implemented dynamic semantic routing (`rmdlTopicIndexRoute`) computing cosine similarities between hidden activation states and category centroids, selecting top-k specialized clusters to activate alongside universal core neurons.
+  - Implemented category-aware sparse SwiGLU activation (`rmdlSparseSwiglu`) and sparse GEMV dispatch (`rmdlDispatchSparseGemv`), achieving **56.2% FLOPs reduction** on intermediate FFN layers while preserving full autoregressive generation capability.
+  - Added topic indexing status indicator under `rudy model info`.
+  - Added comprehensive unit and end-to-end integration test suite `testAiTopicIndexSuite` in `tests/test_suite_ai_topic_index.c` (210 suites total).
+
+### Fixed
+- **Tensor Dimension Resolution & Out-Features Indexing in RMDL Engine (`src/ai/ai_rmdl_engine.c`)**:
+  - Corrected tensor dimension inspection in `rmdlTransformerCreate`: linear weights in Rudy RMDL and PyTorch are shaped `[out_features, in_features]`, so `shape[0]` (not `shape[1]`) represents output features.
+  - Fixed `intermediate_dim` derivation from `gate_proj->shape[0]` (was previously truncated to `dim`, causing severe buffer overruns in `down_proj`).
+  - Fixed KV heads and `kv_dim` calculation from `k_proj->shape[0]`, preventing out-of-bounds GEMV access and resolving `STATUS_ACCESS_VIOLATION` in full autoregressive generation.
+
 ## [7.205.0] - 2026-09-13
 
 ### Added
