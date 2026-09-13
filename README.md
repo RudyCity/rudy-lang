@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.221.0
+## 🚀 Key Features of Rudy v7.222.0
 
 ### 0. SOTA Neural Engine: FlashAttention-2, INT8 Quantized KV-Cache & Adaptive Fast-Path (v7.221.0)
 Rudy v7.221.0 delivers major algorithmic, memory, and kernel optimizations to the native ANSI C11 RMDL neural inference engine:

@@ -238,6 +238,12 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     const char* dsPath = NULL;
     int maxLayers = 2; // Default 2 layers for distilled student QAT calibration in RSI loop
     int maxTokens = 8;
+    char fullPrec[256] = "";
+    bool addCerebellum = false;
+    int gateRank = 16;
+    bool addTopicIndex = false;
+    int numTopics = 8;
+    float coreRatio = 0.25f;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -251,7 +257,31 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "max_layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "max_tokens", &v) && (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
+
+        if (dictGetByCString(cfg, "architecture", &v) && IS_STRING(v)) {
+            const char* archStr = AS_CSTRING(v);
+            if (strstr(archStr, "cerebellum") || strstr(archStr, "ceblure")) addCerebellum = true;
+            if (strstr(archStr, "topic")) addTopicIndex = true;
+        }
+        if (dictGetByCString(cfg, "cerebellum", &v) && (IS_BOOL(v) ? AS_BOOL(v) : true)) addCerebellum = true;
+        if (dictGetByCString(cfg, "topic_index", &v) && (IS_BOOL(v) ? AS_BOOL(v) : true)) addTopicIndex = true;
+        if (dictGetByCString(cfg, "gate_rank", &v) && (IS_NUMBER(v) || IS_INT(v))) gateRank = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "num_topics", &v) && (IS_NUMBER(v) || IS_INT(v))) numTopics = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "core_ratio", &v) && IS_NUMBER(v)) coreRatio = (float)AS_NUMBER(v);
     }
+
+    snprintf(fullPrec, sizeof(fullPrec), "%s", prec);
+    if (addCerebellum && !strstr(fullPrec, "cerebellum")) {
+        char cbBuf[64];
+        snprintf(cbBuf, sizeof(cbBuf), ";cerebellum;gate-rank=%d", gateRank);
+        strncat(fullPrec, cbBuf, sizeof(fullPrec) - strlen(fullPrec) - 1);
+    }
+    if (addTopicIndex && !strstr(fullPrec, "topic-index")) {
+        char tiBuf[128];
+        snprintf(tiBuf, sizeof(tiBuf), ";topic-index;num-topics=%d;core-ratio=%.2f", numTopics, coreRatio);
+        strncat(fullPrec, tiBuf, sizeof(fullPrec) - strlen(fullPrec) - 1);
+    }
+    prec = fullPrec;
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));

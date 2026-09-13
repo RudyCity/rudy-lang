@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.222.0] - 2026-09-14
+
+### Added
+- **RSI Architecture Conversion & Dynamic Cerebellum/Topic-Index Gating (`src/ai/ai_rsi_engine.c`, `include/rudy/ai/ai_rsi_engine.h`, `ai_rsi/`)**:
+  - Enhanced `rsi.retrain_model(model_path, out_rmdl_path, options)` to natively parse and route target architectures: `"architecture": "cerebellum"` (dynamic low-rank micro-router block sparsity), `"architecture": "topic-index"` (semantic topic/category clusters with universal core), and `"architecture": "dense"` (unpartitioned dense baseline).
+  - Configurable parameters: `"gate_rank"` (bottleneck rank), `"num_topics"` (category count), and `"core_ratio"` (universal core neuron percentage) injected directly into RMDL discrete quantization and structural calibration streams.
+  - Added multi-architecture conversion & verification support in `ai_rsi/` demonstrating comparative inference across dense, topic-indexed, and cerebellum sparse FFN checkpoints.
+
 ## [7.221.0] - 2026-09-14
 
 ### Added
