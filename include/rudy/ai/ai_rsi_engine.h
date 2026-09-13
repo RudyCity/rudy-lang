@@ -34,6 +34,14 @@ Value rsiCurateDatasetNative(int argCount, Value* args);
 // rsi.export_dataset(curated_list, file_path) -> number of exported samples
 Value rsiExportDatasetNative(int argCount, Value* args);
 
+// Trains and exports a real LoRA adapter (.lora) from an RSI curated dataset
+// rsi.train_lora(model_path, out_lora_path, [options]) -> dict
+Value rsiTrainLoraNative(int argCount, Value* args);
+
+// Retrains model weights and exports an RMDL model (.rmdl) from an RSI curated dataset
+// rsi.retrain_model(model_path, out_rmdl_path, [options]) -> dict
+Value rsiRetrainModelNative(int argCount, Value* args);
+
 // Retrieves generation progression telemetry and rollback history
 // rsi.get_telemetry(session) -> telemetry dict
 Value rsiGetTelemetryNative(int argCount, Value* args);

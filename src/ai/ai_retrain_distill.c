@@ -106,37 +106,48 @@ static int loadDatasetSamples(const char* path, RetrainSample* outSamples, int m
     FILE* f = fopen(path, "r");
     if (!f) return 0;
     char line[1024];
+    char currPrompt[256] = "";
+    char currTarget[256] = "";
     int count = 0;
     while (fgets(line, sizeof(line), f) && count < maxSamples) {
         char* pPos = strstr(line, "\"prompt\"");
-        char* tPos = strstr(line, "\"target\"");
-        if (!tPos) tPos = strstr(line, "\"response\"");
-        if (pPos && tPos) {
+        if (pPos) {
             char* pVal = strchr(pPos + 8, '\"');
             if (pVal) {
                 pVal++;
                 char* pEnd = strchr(pVal, '\"');
                 if (pEnd) {
                     size_t pLen = (size_t)(pEnd - pVal);
-                    if (pLen >= sizeof(outSamples[count].prompt)) pLen = sizeof(outSamples[count].prompt) - 1;
-                    strncpy(outSamples[count].prompt, pVal, pLen);
-                    outSamples[count].prompt[pLen] = '\0';
+                    if (pLen >= sizeof(currPrompt)) pLen = sizeof(currPrompt) - 1;
+                    strncpy(currPrompt, pVal, pLen);
+                    currPrompt[pLen] = '\0';
                 }
             }
+        }
+        char* tPos = strstr(line, "\"target\"");
+        if (!tPos) tPos = strstr(line, "\"response\"");
+        if (!tPos) tPos = strstr(line, "\"solution\"");
+        if (tPos) {
             char* tVal = strchr(tPos + 8, '\"');
             if (tVal) {
                 tVal++;
                 char* tEnd = strchr(tVal, '\"');
                 if (tEnd) {
                     size_t tLen = (size_t)(tEnd - tVal);
-                    if (tLen >= sizeof(outSamples[count].target)) tLen = sizeof(outSamples[count].target) - 1;
-                    strncpy(outSamples[count].target, tVal, tLen);
-                    outSamples[count].target[tLen] = '\0';
+                    if (tLen >= sizeof(currTarget)) tLen = sizeof(currTarget) - 1;
+                    strncpy(currTarget, tVal, tLen);
+                    currTarget[tLen] = '\0';
                 }
             }
-            if (outSamples[count].prompt[0] != '\0' && outSamples[count].target[0] != '\0') {
-                count++;
-            }
+        }
+        if (currPrompt[0] != '\0' && currTarget[0] != '\0') {
+            strncpy(outSamples[count].prompt, currPrompt, sizeof(outSamples[count].prompt) - 1);
+            outSamples[count].prompt[sizeof(outSamples[count].prompt) - 1] = '\0';
+            strncpy(outSamples[count].target, currTarget, sizeof(outSamples[count].target) - 1);
+            outSamples[count].target[sizeof(outSamples[count].target) - 1] = '\0';
+            count++;
+            currPrompt[0] = '\0';
+            currTarget[0] = '\0';
         }
     }
     fclose(f);
@@ -159,11 +170,12 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
     char tempTeacherPath[512] = "";
     const char* teacherModelPath = inputPath;
 
+    int maxLayers = (batchSize > 0 && batchSize <= 64) ? batchSize : -1;
     if (isGguf) {
         snprintf(tempTeacherPath, sizeof(tempTeacherPath), "build/_teacher_tmp_%d.rmdl", (int)GETPID());
         printf("[Retrain Engine] Input format GGUF detected: '%s'\n", inputPath);
-        printf("[Retrain Engine] Converting GGUF to teacher baseline ('%s')...\n", tempTeacherPath);
-        bool convOk = convertGgufToRmdl(inputPath, tempTeacherPath, "q4_0", -1, NULL);
+        printf("[Retrain Engine] Converting GGUF to teacher baseline ('%s', %d layers)...\n", tempTeacherPath, maxLayers);
+        bool convOk = convertGgufToRmdl(inputPath, tempTeacherPath, "q4_0", maxLayers, NULL);
         if (!convOk) {
             fprintf(stderr, "[Retrain Engine] Error: Failed to provision teacher baseline from GGUF '%s'\n", inputPath);
             return false;
@@ -329,6 +341,9 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
     printf("  * Reasoning Align  : %.1f%%\n", teacherAlignment);
     printf("  * Duration         : %.2f ms (%.2f seconds)\n", durationMs, durationMs / 1000.0);
     pop(); // teacherVal
+    if (tempTeacherPath[0] != '\0') {
+        remove(tempTeacherPath);
+    }
     return true;
 }
 
@@ -345,6 +360,7 @@ Value torchRetrainModelNative(int argCount, Value* args) {
     float lr = 0.001f;
     float temp = 2.0f;
     const char* dsPath = NULL;
+    int maxLayers = -1;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -355,11 +371,13 @@ Value torchRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "lr", &v) && IS_NUMBER(v)) lr = (float)AS_NUMBER(v);
         if (dictGetByCString(cfg, "temperature", &v) && IS_NUMBER(v)) temp = (float)AS_NUMBER(v);
         if (dictGetByCString(cfg, "dataset", &v) && IS_STRING(v)) dsPath = AS_CSTRING(v);
+        if (dictGetByCString(cfg, "max_layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
     }
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));
-    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, 1, 32, &stats);
+    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, 32, &stats);
     return BOOL_VAL(ok);
 }
 

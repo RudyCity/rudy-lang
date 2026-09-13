@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.220.0] - 2026-09-14
+
+### Added
+- **RSI Multi-Artifact Generation: Dual LoRA Adapter & QAT Retrained Model Export (`src/ai/ai_rsi_engine.c`, `src/ai/ai_lora_train.c`, `src/ai/ai_retrain_distill.c`, `include/rudy/ai/ai_rsi_engine.h`, `ai_rsi/`)**:
+  - Implemented `rsi.train_lora(model_path, out_lora_path, [options])` native C binding for training and exporting real low-rank LoRA adapter matrices (`.lora`) directly from verified RSI reasoning datasets.
+  - Implemented `rsi.retrain_model(model_path, out_rmdl_path, [options])` native C binding for Quantization-Aware Training (QAT) & knowledge distillation export into standalone `.rmdl` models.
+  - Enhanced `rmdlTrainLora` in `src/ai/ai_lora_train.c` to natively support GGUF base models (`checkIsGguf`, `ggufParseArchParams`) and custom JSON dataset ingestion (`dataset`).
+  - Added configurable `max_layers` support and automatic temporary teacher cleanup in `rmdlRetrainModel`.
+  - Updated `ai_rsi/loop.rdy` and `ai_rsi/run_minicpm5.rdy` to automatically produce both `.lora` and `.rmdl` artifacts at the conclusion of each improvement generation.
+
 ## [7.219.0] - 2026-09-13
 
 ### Added

@@ -136,6 +136,16 @@ for gen in range(1, GENERATIONS + 1):
         curated_pairs = rsi.curate_dataset(trajs, 0.70)
         exported = rsi.export_dataset(curated_pairs, dataset_file)
         print(f"     [DATASET] Harvested {exported} verified reasoning pairs -> {dataset_file}")
+
+        # Feature 1: LoRA Adapter Training (.lora)
+        lora_file = f"build/rsi_minicpm5_gen{gen}.lora"
+        rsi.train_lora(MODEL_PATH, lora_file, {"dataset": dataset_file, "epochs": 2, "rank": 4, "learning_rate": 0.005})
+        print(f"     [LORA ADAPTER] Trained & exported adapter: {lora_file} (Rank 4)")
+
+        # Feature 2: Retrained Distilled Model (.rmdl)
+        rmdl_file = f"build/rsi_minicpm5_gen{gen}.rmdl"
+        rsi.retrain_model(MODEL_PATH, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": 0.001, "max_layers": 2})
+        print(f"     [RMDL MODEL] Retrained & exported discrete model: {rmdl_file} (Q4_0)")
     print("================================================================================")
 
 print("\n================================================================================")

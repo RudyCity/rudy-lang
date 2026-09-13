@@ -143,7 +143,9 @@ void testAiRsiFrameworkSuite(void) {
         "assert step_res['curated_count'] == 2, 'Both genuine trajectories should be curated'\n"
         "curated = rsi.curate_dataset(real_trajectories, 0.70)\n"
         "exported_count = rsi.export_dataset(curated, 'build/test_curated_dataset.json')\n"
-        "assert exported_count == 2, 'Should export 2 curated samples'\n";
+        "assert exported_count == 2, 'Should export 2 curated samples'\n"
+        "assert rsi.train_lora != None, 'rsi.train_lora function must be exposed'\n"
+        "assert rsi.retrain_model != None, 'rsi.retrain_model function must be exposed'\n";
 
     CHECK_OK(interpret(empiricalScript), "Empirical trajectory step and export test failed!");
     printf("  [PASS] 100%% Empirical Trajectory Step & JSON Dataset Export Verified\n");

@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.219.0
+## 🚀 Key Features of Rudy v7.220.0
 
 ### 0. Native Recursive Self-Improvement (RSI) Framework (`import rsi`) (v7.218.0)
 Rudy v7.218.0 introduces an enterprise-grade, closed-loop **Recursive Self-Improvement (RSI)** framework in native ANSI C11 (`import rsi`) with modular high-level orchestrators (`ai_rsi/`):

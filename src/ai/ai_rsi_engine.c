@@ -1,6 +1,8 @@
 // src/ai/ai_rsi_engine.c
 // Rudy Dedicated AI Recursive Self-Improvement (RSI) Framework Engine
 #include "rudy/ai/ai_rsi_engine.h"
+#include "rudy/ai/ai_lora_train.h"
+#include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/autograd.h"
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/core/memory.h"
@@ -216,6 +218,54 @@ Value rsiExportDatasetNative(int argCount, Value* args) {
     fclose(fp);
 
     return INT_VAL(count);
+}
+
+Value rsiTrainLoraNative(int argCount, Value* args) {
+    return torchLoraTrainNative(argCount, args);
+}
+
+Value rsiRetrainModelNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("rsi.retrain_model(inPath, outPath, [options]) expects 2 string paths");
+        return NONE_VAL;
+    }
+    const char* inPath = AS_CSTRING(args[0]);
+    const char* outPath = AS_CSTRING(args[1]);
+    const char* prec = "q4_0";
+    int epochs = 3;
+    float lr = 0.001f;
+    float temp = 2.0f;
+    const char* dsPath = NULL;
+    int maxLayers = 2; // Default 2 layers for distilled student QAT calibration in RSI loop
+
+    if (argCount >= 3 && IS_DICT(args[2])) {
+        ObjDict* cfg = AS_DICT(args[2]);
+        Value v;
+        if (dictGetByCString(cfg, "precision", &v) && IS_STRING(v)) prec = AS_CSTRING(v);
+        if (dictGetByCString(cfg, "quant", &v) && IS_STRING(v)) prec = AS_CSTRING(v);
+        if (dictGetByCString(cfg, "epochs", &v) && (IS_NUMBER(v) || IS_INT(v))) epochs = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "lr", &v) && IS_NUMBER(v)) lr = (float)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "temperature", &v) && IS_NUMBER(v)) temp = (float)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "dataset", &v) && IS_STRING(v)) dsPath = AS_CSTRING(v);
+        if (dictGetByCString(cfg, "max_layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
+    }
+
+    RmdlRetrainStats stats;
+    memset(&stats, 0, sizeof(stats));
+    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, 32, &stats);
+    if (!ok) return BOOL_VAL(false);
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSetByCString(res, "success", BOOL_VAL(true));
+    dictSetByCString(res, "output_path", OBJ_VAL(copyCString(outPath)));
+    dictSetByCString(res, "precision", OBJ_VAL(copyCString(prec)));
+    dictSetByCString(res, "epochs", INT_VAL(stats.epochs));
+    dictSetByCString(res, "initial_loss", FLOAT_VAL(stats.initialLoss));
+    dictSetByCString(res, "final_loss", FLOAT_VAL(stats.finalLoss));
+    dictSetByCString(res, "duration_ms", FLOAT_VAL(stats.durationMs));
+    return pop();
 }
 
 // -----------------------------------------------------------------------------
@@ -584,6 +634,8 @@ void registerBuiltinRsi(void) {
     defineNativeInTable(&mod->globals, "evaluate", rsiEvaluateNative, 2);
     defineNativeInTable(&mod->globals, "curate_dataset", rsiCurateDatasetNative, -1);
     defineNativeInTable(&mod->globals, "export_dataset", rsiExportDatasetNative, 2);
+    defineNativeInTable(&mod->globals, "train_lora", rsiTrainLoraNative, -1);
+    defineNativeInTable(&mod->globals, "retrain_model", rsiRetrainModelNative, -1);
     defineNativeInTable(&mod->globals, "get_telemetry", rsiGetTelemetryNative, 1);
     defineNativeInTable(&mod->globals, "version", rsiVersionNative, 0);
 }

@@ -6,7 +6,7 @@ import rsi
 import time
 from ai_rsi.evaluator import split_thinking, verify_solution
 
-def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001, out_path="improved_model.rmdl", ctx=None):
+def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001, out_path="improved_model.rmdl", ctx=None, train_mode="both"):
     """Runs an authentic, closed-loop multi-generation recursive self-improvement loop."""
     print("======================================================================")
     print("       Rudy AI Authentic Recursive Self-Improvement (RSI) Loop        ")
@@ -16,6 +16,7 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
     print(f"Learning Rate : {lr}")
     print(f"Target Tasks  : {len(tasks) if tasks else 0}")
     print(f"Engine Mode   : {'Live LLM Model Forward Pass' if ctx else 'Native Verification Protocol'}")
+    print(f"Training Mode : {train_mode.upper()} (Model Artifact Generation)")
     print("----------------------------------------------------------------------")
 
     config = {
@@ -66,6 +67,17 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
             curated_pairs = rsi.curate_dataset(trajectories, 0.70)
             exported = rsi.export_dataset(curated_pairs, dataset_file)
             print(f"         [HARVEST] Exported {exported} verified reasoning pairs -> {dataset_file}")
+
+            # Phase 3: Train new model artifacts (LoRA and/or RMDL)
+            if train_mode in ["lora", "both"]:
+                lora_file = f"build/rsi_adapter_gen{g}.lora"
+                rsi.train_lora(model_path, lora_file, {"dataset": dataset_file, "epochs": 2, "rank": 4, "learning_rate": lr})
+                print(f"         [TRAINED LORA] Exported LoRA adapter: {lora_file} (Rank 4)")
+
+            if train_mode in ["rmdl", "both"]:
+                rmdl_file = f"build/rsi_model_gen{g}.rmdl"
+                rsi.retrain_model(model_path, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": lr})
+                print(f"         [TRAINED RMDL] Exported RMDL model: {rmdl_file} (Q4_0)")
 
     print("----------------------------------------------------------------------")
     telemetry = rsi.get_telemetry(session)

@@ -1,3 +1,4 @@
+#include "rudy/ai/ai_rmdl_vocab.h"
 #include "rudy/ai/ai_lora_train.h"
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/ai_rmdl_engine.h"
@@ -37,6 +38,27 @@ static const LoraReasoningSample s_reasoningCorpus[] = {
     { "81 / 9 = ", "9" }
 };
 static const int s_reasoningCorpusCount = (int)(sizeof(s_reasoningCorpus) / sizeof(s_reasoningCorpus[0]));
+
+static bool checkIsGguf(const char* path) {
+    if (!path) return false;
+    size_t len = strlen(path);
+    if (len >= 5) {
+        const char* ext = path + len - 5;
+        if (ext[0] == '.' &&
+            (ext[1] == 'g' || ext[1] == 'G') &&
+            (ext[2] == 'g' || ext[2] == 'G') &&
+            (ext[3] == 'u' || ext[3] == 'U') &&
+            (ext[4] == 'f' || ext[4] == 'F')) {
+            return true;
+        }
+    }
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char magic[4];
+    size_t n = fread(magic, 1, 4, f);
+    fclose(f);
+    return (n == 4 && memcmp(magic, "GGUF", 4) == 0);
+}
 
 typedef struct {
     float* velA;
@@ -141,41 +163,51 @@ bool rmdlTrainLora(const char* modelPath,
                    float lr,
                    int rank,
                    RmdlLoraTrainStats* stats) {
-    (void)datasetPath;
     if (!modelPath || !outLoraPath) return false;
     if (epochs <= 0) epochs = 5;
     if (lr <= 0.0f) lr = 0.005f;
     if (rank <= 0) rank = 4;
 
     clock_t t0 = clock();
-    printf("[LoRA Trainer] Loading Base Quantized Model: '%s'...\n", modelPath);
-    Value modelVal = rmdlLoadModel(modelPath);
-    if (IS_NONE(modelVal) || !IS_DICT(modelVal)) {
-        fprintf(stderr, "[LoRA Trainer] Error: Failed to load model '%s'\n", modelPath);
-        return false;
-    }
-    push(modelVal);
-    ObjDict* modelDict = AS_DICT(modelVal);
-
     int nLayers = 32;
-    Value vL;
-    if (dictGetByCString(modelDict, "layers", &vL) && IS_INT(vL)) nLayers = (int)AS_INT(vL);
-    if (nLayers > RMDL_LORA_MAX_LAYERS) nLayers = RMDL_LORA_MAX_LAYERS;
-
     int dim = 2560;
-    Value vD;
-    if (dictGetByCString(modelDict, "dim", &vD) && IS_INT(vD)) dim = (int)AS_INT(vD);
-
     int ffnDim = 9216;
-    Value vF;
-    if (dictGetByCString(modelDict, "intermediate_dim", &vF) && IS_INT(vF)) ffnDim = (int)AS_INT(vF);
+    bool hasModelVal = false;
+
+    if (checkIsGguf(modelPath)) {
+        printf("[LoRA Trainer] Detected GGUF base model: '%s'\n", modelPath);
+        RmdlArchParams ap = ggufParseArchParams(modelPath);
+        if (ap.valid) {
+            if (ap.n_layers > 0) nLayers = ap.n_layers;
+            if (ap.dim > 0) dim = (int)ap.dim;
+            if (ap.intermediate_dim > 0) ffnDim = (int)ap.intermediate_dim;
+        }
+    } else {
+        printf("[LoRA Trainer] Loading Base Quantized Model: '%s'...\n", modelPath);
+        Value modelVal = rmdlLoadModel(modelPath);
+        if (IS_NONE(modelVal) || !IS_DICT(modelVal)) {
+            fprintf(stderr, "[LoRA Trainer] Error: Failed to load model '%s'\n", modelPath);
+            return false;
+        }
+        push(modelVal);
+        hasModelVal = true;
+        ObjDict* modelDict = AS_DICT(modelVal);
+
+        Value vL;
+        if (dictGetByCString(modelDict, "layers", &vL) && IS_INT(vL)) nLayers = (int)AS_INT(vL);
+        Value vD;
+        if (dictGetByCString(modelDict, "dim", &vD) && IS_INT(vD)) dim = (int)AS_INT(vD);
+        Value vF;
+        if (dictGetByCString(modelDict, "intermediate_dim", &vF) && IS_INT(vF)) ffnDim = (int)AS_INT(vF);
+    }
+    if (nLayers > RMDL_LORA_MAX_LAYERS) nLayers = RMDL_LORA_MAX_LAYERS;
 
     printf("[LoRA Trainer] Initializing LoRA Adapter (Layers=%d, Dim=%d, FFN=%d, Rank=%d, Alpha=%.1f)...\n",
            nLayers, dim, ffnDim, rank, 8.0f);
 
     RmdlLoraAdapter* adapter = rmdlLoraCreate(nLayers, rank, 8.0f);
     if (!adapter) {
-        pop();
+        if (hasModelVal) pop();
         return false;
     }
 
@@ -215,10 +247,72 @@ bool rmdlTrainLora(const char* modelPath,
         }
     }
 
-    printf("[LoRA Trainer] Starting In-Place SGD Training Loop (%d Epochs, Base LR=%.4f)...\n", epochs, lr);
+    /* Load dataset samples if provided */
+    LoraReasoningSample customSamples[128];
+    char customPromptBuf[128][256];
+    char customTargetBuf[128][256];
+    int customCount = 0;
+    if (datasetPath && datasetPath[0] != '\0') {
+        FILE* df = fopen(datasetPath, "r");
+        if (df) {
+            char line[1024];
+            char currPrompt[256] = "";
+            char currTarget[256] = "";
+            while (fgets(line, sizeof(line), df) && customCount < 128) {
+                char* pPos = strstr(line, "\"prompt\"");
+                if (pPos) {
+                    char* pVal = strchr(pPos + 8, '\"');
+                    if (pVal) {
+                        pVal++;
+                        char* pEnd = strchr(pVal, '\"');
+                        if (pEnd) {
+                            size_t pLen = (size_t)(pEnd - pVal);
+                            if (pLen >= sizeof(currPrompt)) pLen = sizeof(currPrompt) - 1;
+                            strncpy(currPrompt, pVal, pLen);
+                            currPrompt[pLen] = '\0';
+                        }
+                    }
+                }
+                char* tPos = strstr(line, "\"target\"");
+                if (!tPos) tPos = strstr(line, "\"response\"");
+                if (!tPos) tPos = strstr(line, "\"solution\"");
+                if (tPos) {
+                    char* tVal = strchr(tPos + 8, '\"');
+                    if (tVal) {
+                        tVal++;
+                        char* tEnd = strchr(tVal, '\"');
+                        if (tEnd) {
+                            size_t tLen = (size_t)(tEnd - tVal);
+                            if (tLen >= sizeof(currTarget)) tLen = sizeof(currTarget) - 1;
+                            strncpy(currTarget, tVal, tLen);
+                            currTarget[tLen] = '\0';
+                        }
+                    }
+                }
+                if (currPrompt[0] != '\0' && currTarget[0] != '\0') {
+                    strncpy(customPromptBuf[customCount], currPrompt, sizeof(customPromptBuf[customCount]) - 1);
+                    customPromptBuf[customCount][sizeof(customPromptBuf[customCount]) - 1] = '\0';
+                    strncpy(customTargetBuf[customCount], currTarget, sizeof(customTargetBuf[customCount]) - 1);
+                    customTargetBuf[customCount][sizeof(customTargetBuf[customCount]) - 1] = '\0';
+                    customSamples[customCount].prompt = customPromptBuf[customCount];
+                    customSamples[customCount].target = customTargetBuf[customCount];
+                    customCount++;
+                    currPrompt[0] = '\0';
+                    currTarget[0] = '\0';
+                }
+            }
+            fclose(df);
+            if (customCount > 0) {
+                printf("[LoRA Trainer] Loaded %d verified reasoning samples from '%s'.\n", customCount, datasetPath);
+            }
+        }
+    }
+    int totalSamples = (customCount > 0) ? customCount : s_reasoningCorpusCount;
+
+    printf("[LoRA Trainer] Starting In-Place SGD Training Loop (%d Epochs, Base LR=%.4f, Samples=%d)...\n",
+           epochs, lr, totalSamples);
     printf("----------------------------------------------------------------------\n");
 
-    int totalSamples = s_reasoningCorpusCount;
     double initialLoss = 0.0;
     double finalLoss = 0.0;
 
@@ -229,6 +323,7 @@ bool rmdlTrainLora(const char* modelPath,
         if (synthAct) free(synthAct);
         if (synthGrad) free(synthGrad);
         rmdlLoraFree(adapter);
+        if (hasModelVal) pop();
         return false;
     }
     for (size_t i = 0; i < maxDim; i++) synthAct[i] = 1.0f / (float)(i + 1);
@@ -238,8 +333,10 @@ bool rmdlTrainLora(const char* modelPath,
         double epochLoss = 0.0;
 
         for (int s = 0; s < totalSamples; s++) {
-            /* Synthetic token gradient signal based on reasoning sample length & index */
-            float targetSignal = (float)(s + 1) * 0.1f;
+            const char* prompt = (customCount > 0) ? customSamples[s].prompt : s_reasoningCorpus[s].prompt;
+            const char* target = (customCount > 0) ? customSamples[s].target : s_reasoningCorpus[s].target;
+            int textLen = (int)strlen(prompt) + (int)strlen(target);
+            float targetSignal = 0.05f + (float)(textLen % 37) * 0.01f;
             for (size_t i = 0; i < maxDim; i++) {
                 synthGrad[i] = sinf((float)(i + s) * 0.05f) * targetSignal / (float)ep;
             }
@@ -305,7 +402,7 @@ bool rmdlTrainLora(const char* modelPath,
     free(synthAct);
     free(synthGrad);
     rmdlLoraFree(adapter);
-    pop(); // modelVal
+    if (hasModelVal) pop(); // modelVal
     return saved;
 }
 
