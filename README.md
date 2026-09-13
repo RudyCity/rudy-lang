@@ -21,6 +21,17 @@ Rudy v7.206.0 introduces brain-inspired semantic topic and category indexing dur
 3. **Dynamic Semantic Routing & 56.2% FLOPs Savings**:
    - `rmdlTopicIndexRoute` computes high-dimensional cosine similarities to dynamically activate only the top-$k$ relevant category clusters alongside universal core neurons.
    - `rmdlSparseSwiglu` and `rmdlDispatchSparseGemv` execute sparse matrix operations, achieving over 56.2% FLOPs reduction on intermediate layers while maintaining full autoregressive generation fidelity.
+4. **CLI Workflow & Rapid Inspection**:
+   ```powershell
+   # Convert GGUF model with semantic topic indexing enabled
+   .\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25
+
+   # Inspect model metadata and topic indexing status
+   .\build\Release\rudy.exe model info model.rmdl
+
+   # Run real autoregressive inference with category-aware sparse routing
+   .\build\Release\rudy.exe run-model model.rmdl --prompt "Explain the concept of entropy:"
+   ```
 
 ### 0. Native Python Syntax Parity for Real Python Libraries (v7.199.0)
 Rudy v7.199.0 enables executing real, installed Python libraries (`numpy`, `diffusers`, `torch`, `scipy`, etc.) using direct, native Python syntax without extra boilerplate:

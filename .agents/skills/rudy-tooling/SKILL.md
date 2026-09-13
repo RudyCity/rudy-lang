@@ -40,6 +40,7 @@ Usage: rudy [options] [script [args]]
   compress-model <in> -o <out>  Compress model weights (int4, int8, bit1, ternary)
   mlx-to-rmdl <in> -o <out>     Convert Apple MLX SafeTensors to .rmdl format (v7.185.0)
   safetensors-to-rmdl <in> -o <out> Convert SafeTensors model to .rmdl format (v7.185.0)
+  gguf-to-rmdl <in> -o <out>    Convert GGUF v3 to .rmdl with topic indexing & quantization (v7.206.0)
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
   --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
@@ -352,6 +353,9 @@ Rudy provides a dedicated CLI suite for inspecting, running, benchmarking, and c
 
 # 6. Standalone alias for model compression
 .\build\Release\rudy.exe compress-model model.rmdl -o model_int8.rmdl --quant int8
+
+# 7. Convert GGUF to RMDL with semantic topic indexing (v7.206.0)
+.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25
 ```
 
 ## 8. `rudy --profile` — Profiler
@@ -530,5 +534,6 @@ This fails the build on any unformatted file, so PRs that touch
 | Generate text from .rmdl model                    | `rudy run-model model.rmdl --prompt "Hello"`                                   |
 | Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |
 | Compress model weights (int4, bit1, ternary)      | `rudy model compress in.rmdl -o out.rmdl --quant int4`                          |
+| Convert GGUF to RMDL with topic indexing          | `rudy gguf-to-rmdl in.gguf -o out.rmdl --topic-index`                          |
 
 For deeper coverage of the language, see the other `rudy-*` skills.
