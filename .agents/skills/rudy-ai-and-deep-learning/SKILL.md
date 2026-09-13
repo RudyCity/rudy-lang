@@ -988,32 +988,61 @@ Rudy v7.217.0 menghadirkan arsitektur eksekusi neural 3-tier:
 
 ---
 
-## 18. Native Recursive Self-Improvement (RSI) Framework (`import rsi`) (v7.218.0)
+## 18. Native Recursive Self-Improvement (RSI) Framework (`import rsi`) (v7.218.0 - v7.220.0)
 
-Rudy v7.218.0 menghadirkan framework **Recursive Self-Improvement (RSI)** berbasis loop tertutup (*closed-loop recursive self-refinement*) pada core ANSI C11 (`import rsi`) dengan layer orkestrasi modular (`ai_rsi/`):
+Rudy v7.218.0+ menghadirkan framework **Recursive Self-Improvement (RSI)** berbasis loop tertutup (*closed-loop recursive self-refinement*) pada core ANSI C11 (`import rsi`) dengan layer orkestrasi modular (`ai_rsi/`) dan ekspor artefak model fisik:
 
-### 1. Core Native Runtime API (`import rsi`):
+### 18.1 Core Native Runtime API (`import rsi`):
 - `rsi.create_session(config)`: Inisialisasi sesi RSI dengan batas iterasi, loss delta history, baseline score, dan target akurasi.
-- `rsi.step(session, candidates, eval_fn)`: Evaluasi kandidat generasi model, verifikasi guardrail regresi (promosi jika skor $\ge$ generasi sebelumnya), dan rollback otomatis jika degradasi.
+- `rsi.step(session, candidates[, empirical_trajectories])`: Evaluasi kandidat generasi model dengan skor empiris murni ($\frac{1}{N}\sum s_i$), loss berbasis negative log-likelihood ($-\frac{1}{N}\sum \ln(s_i)$), verifikasi guardrail regresi, dan rollback otomatis jika degradasi.
 - `rsi.run(config, tasks, eval_fn)`: Eksekusi loop rekursif multi-generasi otonom hingga konvergensi.
 - `rsi.curate_dataset(trajectories, threshold)`: Filter trajektori lolos kontrak untuk kurasi fine-tuning.
+- `rsi.export_dataset(curated_list, file_path)`: Ekspor trajektori penalaran terverifikasi ke file dataset JSON.
+- `rsi.train_lora(model_path, out_lora_path, [options])`: Melatih dan mengekspor matriks adapter LoRA (`.lora`) langsung dari dataset kurasi RSI. Mendukung model base GGUF maupun RMDL.
+- `rsi.retrain_model(model_path, out_rmdl_path, [options])`: Melatih ulang model via QAT & Knowledge Distillation dan mengekspor model diskrit `.rmdl` mandiri terkalibrasi.
 - `rsi.evaluate(model_or_fn, task_catalog)`: Evaluasi multi-domain terhadap katalog tugas acuan.
-- `rsi.telemetry(session)`: Metrik sesi real-time (generasi aktif, loss delta, skor terbaik).
+- `rsi.get_telemetry(session)`: Metrik sesi real-time (generasi aktif, loss delta, skor terbaik, total promosi, total rollback).
 
-### 2. Contoh Penggunaan (`.rdy`):
+### 18.2 Pemisahan Token Penalaran vs Respons (`[THINKING]` vs `[RESPONSE]`):
+Modul `ai_rsi/evaluator.rdy` memisahkan secara eksplisit blok penalaran internal model (`<think>...</think>`) dari respons jawaban final, melacak metrik kepadatan penalaran (*reasoning density*):
+```rudy
+from ai_rsi.evaluator import split_thinking, verify_solution
+
+raw = "<think>17 * 8 = 136</think>136"
+parsed = split_thinking(raw)
+print("Thinking :", parsed["thinking"])        # "17 * 8 = 136"
+print("Response :", parsed["response"])        # "136"
+print("Tokens   :", parsed["thinking_tokens"], "vs", parsed["response_tokens"])
+```
+
+### 18.3 Ekspor Artefak Model Fisik (Dual Outputs: `.lora` & `.rmdl`):
+Setiap generasi yang dipromosikan dapat langsung menghasilkan dua tipe artefak model di disk:
 ```rudy
 import rsi
 
-session = rsi.create_session({"target_accuracy": 0.95, "max_generations": 5, "baseline_score": 0.70})
-curated = rsi.curate_dataset([{"task": "fib", "score": 0.96, "solution": "ok"}], 0.85)
-result = rsi.step(session, curated, None)
-print("Gen:", result["generation"], "Promoted:", result["promoted"], "Score:", result["score"])
+# 1. Latih adapter LoRA dari dataset reasoning generasi ini
+rsi.train_lora("model.gguf", "build/model_gen1.lora", {
+    "dataset": "build/curated_gen1.json",
+    "epochs": 2,
+    "rank": 4,
+    "learning_rate": 0.005
+})
+
+# 2. Retrain model utuh melalui QAT Distillation ke format RMDL
+rsi.retrain_model("model.gguf", "build/model_gen1.rmdl", {
+    "dataset": "build/curated_gen1.json",
+    "epochs": 2,
+    "precision": "q4_0",
+    "lr": 0.001,
+    "max_layers": 2
+})
 ```
 
-### 3. Modular CLI Runner (`ai_rsi/cli.rdy`):
+### 18.4 Modular CLI Runner & Live GGUF Demo (`ai_rsi/`):
 ```powershell
 .\build\Release\rudy.exe ai_rsi/cli.rdy tasks       # Katalog tugas benchmark
 .\build\Release\rudy.exe ai_rsi/cli.rdy run         # Jalankan loop RSI multi-generasi
 .\build\Release\rudy.exe ai_rsi/cli.rdy eval        # Evaluasi kontrak acuan
 .\build\Release\rudy.exe ai_rsi/cli.rdy benchmark   # Benchmark penuh multi-domain
+.\build\Release\rudy.exe ai_rsi/run_minicpm5.rdy    # Live demo inferensi GGUF + Dual Artifact Export
 ```

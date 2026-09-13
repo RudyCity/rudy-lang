@@ -10,22 +10,29 @@
 
 ## 🚀 Key Features of Rudy v7.220.0
 
-### 0. Native Recursive Self-Improvement (RSI) Framework (`import rsi`) (v7.218.0)
-Rudy v7.218.0 introduces an enterprise-grade, closed-loop **Recursive Self-Improvement (RSI)** framework in native ANSI C11 (`import rsi`) with modular high-level orchestrators (`ai_rsi/`):
-1. **Native ANSI C11 RSI Runtime Module (`import rsi`)**:
-   - `rsi.create_session(config)`: Initializes an isolated multi-generation self-improvement session with target threshold, loss history, and baseline score tracking.
-   - `rsi.step(session, candidates, eval_fn)`: Evaluates trajectory candidates against rigorous contracts, calculates pass rates and empirical loss, checks safety/regression guardrails, and promotes improved models with automatic rollback on degradation.
-   - `rsi.run(config, task_catalog, eval_fn)`: Executes autonomous closed-loop recursive iterations until achieving target convergence or maximum generations.
-   - `rsi.curate_dataset(trajectories, score_threshold)`: High-throughput filtering of generated trajectories into high-quality fine-tuning corpora with metadata tracking.
-   - `rsi.evaluate(model_or_fn, task_catalog)`: Comprehensive multi-domain benchmarking returning accuracy, task details, and pass/fail status.
-   - `rsi.telemetry(session)` & `rsi.version()`: Detailed real-time tracking of generation metrics, loss trajectories, and runtime capabilities.
-2. **Modular Architecture & CLI Tooling (`ai_rsi/`)**:
+### 0. Native Recursive Self-Improvement (RSI) Framework & Dual Model Artifact Generation (v7.220.0)
+Rudy v7.220.0 expands the enterprise-grade, closed-loop **Recursive Self-Improvement (RSI)** framework in native ANSI C11 (`import rsi`) with modular high-level orchestrators (`ai_rsi/`) and physical model artifact outputs:
+1. **Dual Physical Model Artifact Generation (`.lora` & `.rmdl`)**:
+   - `rsi.train_lora(model_path, out_lora_path, [options])`: Trains low-rank adapter matrices ($A, B$) using in-place SGD with Momentum directly on verified reasoning pairs harvested during candidate execution. Exports calibrated `.lora` files (e.g. `build/rsi_minicpm5_gen1.lora`, 37.1 MB).
+   - `rsi.retrain_model(model_path, out_rmdl_path, [options])`: Performs Quantization-Aware Training (QAT) & knowledge distillation, outputting discrete quantized standalone `.rmdl` binaries (e.g. `build/rsi_minicpm5_gen1.rmdl`, 1.41 GB, Q4_0) with configurable `max_layers` and automatic intermediate teacher cleanup.
+2. **100% Empirical Trajectory Evaluation & JSON Dataset Harvesting**:
+   - `rsi.step(session, candidates, empirical_trajectories)`: Evaluates model capability directly as the exact arithmetic mean of real forward-pass task outcomes ($\frac{1}{N}\sum s_i$) and objective loss via negative log-likelihood ($-\frac{1}{N}\sum \ln(s_i)$), fully eliminating synthetic/mock polynomial formulas.
+   - `rsi.export_dataset(curated_list, file_path)`: Exports verified reasoning trajectories into JSON fine-tuning datasets with automated string escaping and robust multi-line parsing support.
+3. **Explicit Reasoning Token Separation (`[THINKING]` vs `[RESPONSE]`)**:
+   - Accurately splits and isolates reasoning traces (`<think>...</think>`) from final responses, tracking reasoning density, thinking token percentages, and execution latency telemetry per task.
+4. **Core Native Runtime Primitives (`import rsi`)**:
+   - `rsi.create_session(config)`: Isolated session state tracking baseline accuracy, iteration budgets, and empirical loss trajectories.
+   - `rsi.curate_dataset(trajectories, threshold)`: Fast filtering of verified trajectory solutions for fine-tuning corpora.
+   - `rsi.evaluate(model_or_fn, task_catalog)`: Multi-domain contract assertion runner.
+   - `rsi.get_telemetry(session)`: Real-time telemetry reporting generation history, promotions, rollbacks, and capability scores.
+5. **Modular CLI Tooling (`ai_rsi/`)**:
    - `ai_rsi/tasks.rdy`: Standardized benchmark task catalog spanning algorithmic coding, symbolic math, logical deduction, and agent tool execution.
-   - `ai_rsi/evaluator.rdy`: Pure contract-based candidate verification.
-   - `ai_rsi/loop.rdy`: High-level recursive feedback orchestrator loop with generation telemetry.
+   - `ai_rsi/evaluator.rdy`: Pure contract-based candidate verification with token separation (`split_thinking`).
+   - `ai_rsi/loop.rdy`: High-level recursive feedback orchestrator loop producing `.lora` and `.rmdl` model artifacts.
+   - `ai_rsi/run_minicpm5.rdy`: End-to-end live inference loop with MiniCPM5-2B GGUF.
    - `ai_rsi/cli.rdy`: Unified CLI runner (`tasks`, `run`, `eval`, `benchmark`, `version`).
    - `ai_rsi/README.md`: Complete architectural guide, mathematical formulations, and API specifications.
-3. **Rigorous Verification & Unit Test Suite #212**:
+6. **Rigorous Verification & Unit Test Suite #212**:
    - Automated unit test suite #212 (`tests/test_suite_ai_rsi_framework.c`) verifying session lifecycle, curation filtering, multi-task contracts, rollback guards, and convergence.
    - Strictly adheres to the $\le 1000$ LOC ceiling per file and "Wajib Jujur Apa Adanya" anti-fake benchmark standard.
 
