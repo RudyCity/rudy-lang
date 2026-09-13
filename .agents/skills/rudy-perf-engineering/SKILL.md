@@ -202,3 +202,17 @@ Use the GPU tier when the workload meets at least one of these thresholds (below
 In all three cases, pin the tensors to the device once with `t.to_gpu()`, run all ops on the device, and copy back to CPU once at the end. For workloads below those thresholds, the GPU path is slower than the interpreted CPU path because the PCIe roundtrip is the bottleneck.
 
 Gotcha: small reductions (`.sum()` on a 100-element vector) cross the device boundary twice and call a tiny kernel - the CPU version will be faster. Use the GPU only for batched reductions.
+
+---
+
+## 3-Tier Neural Engine Architecture (v7.217.0)
+
+For neural model execution and LLM inference, Rudy v7.217.0 employs a 3-tier hardware-optimized pipeline:
+1. **NVIDIA CUDA GPU Hardware Offload (`--gpu` / `--cuda`)**:
+   - Quantized GEMV warp-level reduction kernels (`rudy_cuda_gemv_q4_0_kernel`, `rudy_cuda_gemv_q8_0_kernel`) using 32-lane shuffle down instructions (`__shfl_down_sync`) and native hardware FP16 scaling (`__half2float`).
+   - Static device staging buffers (`g_devX`, `g_devY`, `g_devMask`) eliminating per-token GPU malloc/free overhead.
+2. **NVMe SSD Zero-Copy Memory Mapping & Dynamic LRU Block Cache**:
+   - Direct `mmap` / `MapViewOfFile` execution bypasses intermediate heap `memcpy` and linear cache searches.
+   - Pipelined virtual memory prefetch (`PrefetchVirtualMemory` / `madvise`) for Layer $L+1$ overlapping with Layer $L$ compute.
+3. **AVX2 8-Row GEMV Register Blocking**:
+   - Unrolling 8 output rows (`acc0..acc7`) with single-load vector sharing (`qx`) and L1 cache prefetching (`_mm_prefetch`).

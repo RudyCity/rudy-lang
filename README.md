@@ -10,6 +10,30 @@
 
 ## 🚀 Key Features of Rudy v7.217.0
 
+### 0. 3-Tier Neural Engine: NVIDIA CUDA GPU Hardware Offload & AVX2 8-Row GEMV (v7.217.0)
+Rudy v7.217.0 introduces an enterprise 3-tier neural execution architecture combining NVIDIA CUDA GPU tensor offloading, NVMe SSD zero-copy virtual memory streaming, and 8-row unrolled AVX2 SIMD GEMV kernels:
+1. **NVIDIA CUDA GPU Hardware Acceleration (`--gpu` / `--cuda`)**:
+   - High-throughput warp-level reduction quantized GEMV kernels (`rudy_cuda_gemv_q4_0_kernel`, `rudy_cuda_gemv_q8_0_kernel`) leveraging 32-lane shuffle down instructions (`__shfl_down_sync`) and native hardware FP16 scaling (`__half2float`).
+   - Dynamic runtime CUDA driver bridge (`rudy_cuda.dll`) with reusable staging device buffers (`g_devX`, `g_devY`, `g_devMask`) eliminating per-token allocation overhead.
+   - Automatic offloading of all layer projection matrices and LM head into GPU VRAM.
+   - Seamless integration with Rudy's Generational GC (`memory.c`), ensuring GPU device memory is properly reclaimed upon object destruction.
+2. **Cerebellar Micro-Router ("Otak Kecil") & NVMe Zero-Copy Acceleration**:
+   - Direct execution on memory-mapped virtual memory addresses, eliminating duplicate heap copies and linear cache searches.
+   - Batched Layer $L+1$ pipelined prefetch (`PrefetchVirtualMemory` on Windows / `madvise` on POSIX) executed concurrently with Layer $L$ tensor operations.
+   - Reduces Cerebellum model latency from 11,294 ms to 3,725 ms on CPU (3.03x speedup) and 2,477 ms on CUDA GPU (4.56x speedup).
+3. **AVX2 8-Row GEMV Register Blocking & Modular Architecture**:
+   - 8-row register blocking (`acc0..acc7`) with single-load vector sharing (`qx`) and L1 cache prefetching (`_mm_prefetch`).
+   - Clean modular decomposition: `src/ai/ai_rmdl_gemv_subbyte.c`, `src/ai/ai_rmdl_cli_gen.c`, and `src/cuda/rudy_cuda_rmdl.cu`, strictly adhering to the $\le 1000$ LOC standard.
+
+### 0. Embedded Tokenizer Vocabulary & Standalone Native RMDL Binaries (v7.216.0)
+Rudy v7.216.0 transforms `.rmdl` into a 100% standalone, fully self-contained neural binary model container:
+1. **Directly Embedded BPE Tokenizer Vocabulary**:
+   - Embeds complete tokenizer vocabularies directly into the `.rmdl` container (`header.vocabCount` and `header.vocabLen`), preserving the 64-byte header size.
+   - Compact binary vocabulary serialization (`VOCB` magic, length-prefixed strings, ~1.45 MB for 130,560 tokens) with zero-copy memory deserialization (`rmdlVocabDeserializeFromMemory`) for instant `mmap`.
+2. **Complete Architecture Hyperparameters in RMDL Metadata**:
+   - Preserves all model parameters (`kv_heads`, `head_dim`, `rope_dim`, `rope_theta`, `intermediate_dim`, `vocab_size`) in `.rmdl` metadata.
+   - Eliminates any dependency on companion `.gguf` or tokenizer files during inference or deployment.
+
 ### 0. NVMe SSD Zero-Copy Memory Mapping & Active Neuron LRU Cache (v7.215.0)
 Rudy v7.215.0 introduces direct OS memory mapping (`mmap` / `MapViewOfFile`) and an Active Neuron Dynamic LRU Cache ("LLM in a Flash" architecture) integrated directly with Rudy's Cerebellar Micro-Router ("Otak Kecil"):
 1. **Instantaneous Zero-Copy Loading**:
@@ -1313,7 +1337,7 @@ rudy-lang\
 │   ├── 94_neural_assembly_training_and_research.rdy # Neural Assembly & Assembly-Level Training Pipeline
 │   └── 95_simd_and_torch_advancements.rdy # Hardware SIMD Acceleration & PyTorch Parity Pipeline
 └── tests\
-    └── test_runner.c                  # Automated unit test suite (204 test suites)
+    └── test_runner.c                  # Automated unit test suite (211 test suites)
 ```
 
 ---
@@ -1322,7 +1346,11 @@ rudy-lang\
 
 ### 1. Building with CMake (Windows / Linux / macOS)
 ```powershell
+# Standard Release Build (CPU + AVX2 SIMD + JIT):
 cmake -B build ; cmake --build build --config Release
+
+# NVIDIA CUDA GPU Hardware Build (Windows with NVCC):
+.\build_cuda.bat
 ```
 
 ### 2. Installing to PATH (optional)
@@ -1502,7 +1530,7 @@ $env:RUDY_INIT = "C:\my_project\startup.rdy"
 
 ### 9.1. Native Core Test Runner Profiling & CI Flags
 ```powershell
-.\build\Release\rudy_test.exe --list                              # List all 200 test suites
+.\build\Release\rudy_test.exe --list                              # List all 211 test suites
 .\build\Release\rudy_test.exe --filter=Unittest                   # Run specific matching test suites
 .\build\Release\rudy_test.exe --json=report.json                  # Export JSON test results with timings
 .\build\Release\rudy_test.exe --junit=junit.xml                   # Export JUnit XML for CI pipelines

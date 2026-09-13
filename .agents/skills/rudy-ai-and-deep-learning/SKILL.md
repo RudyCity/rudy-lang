@@ -933,3 +933,56 @@ Rudy v7.206.0 menghadirkan lokalisasi fungsional neuron terinspirasi anatomi ota
 # 3. Eksekusi inferensi generatif autoregresif token-demi-token
 .\build\Release\rudy.exe run-model model.rmdl --prompt "Hello Rudy"
 ```
+
+---
+
+## 15. NVMe SSD Zero-Copy Memory Mapping & Active Neuron LRU Cache (v7.215.0)
+
+Rudy v7.215.0 menghadirkan arsitektur "LLM in a Flash" yang memungkinkan eksekusi model multi-gigabyte langsung dari NVMe SSD:
+1. **OS Zero-Copy Memory Mapping (`mmap` / `MapViewOfFile`)**:
+   - Memetakan bobot tensor `.rmdl` langsung ke ruang alamat virtual proses tanpa alokasi duplikat pada heap RAM (`RMDL_FLAG_MMAP = 0x80000000`).
+   - Latensi startup model $< 1\text{ ms}$ dengan initial Resident Set Size (RSS) minimal.
+2. **Active Neuron Dynamic LRU Block Cache**:
+   - Mempertahankan neuron universal core di RAM fisik, sementara blok neuron spesialis (32-neuron blocks) dimuat secara dinamis saat diaktifkan oleh Cerebellar Micro-Router.
+   - Pipelined background prefetch (`PrefetchVirtualMemory` pada Windows / `madvise` pada POSIX).
+3. **CLI Flags & Torch API**:
+   ```powershell
+   # Jalankan inferensi generatif dengan mmap dan NVMe LRU cache
+   .\build\Release\rudy.exe run-model model.rmdl --prompt "Halo" --mmap --nvme-cache 256
+   ```
+   ```rudy
+   import torch
+   model = torch.load_model_mmap("model.rmdl")
+   # Eksekusi forward pass ...
+   torch.close_model(model)
+   ```
+
+---
+
+## 16. Embedded Tokenizer Vocabulary & Standalone Native RMDL Binaries (v7.216.0)
+
+Rudy v7.216.0 menjadikan format binary `.rmdl` sebagai model mandiri (*standalone self-contained*):
+1. **Embedded BPE Tokenizer Vocabulary**:
+   - Menyematkan seluruh kosakata BPE ke dalam wadah binary `.rmdl` (`header.vocabCount`, `header.vocabLen`, format biner kompak dengan magic `VOCB`, ~1.45 MB untuk 130,560 tokens).
+   - Deserialisasi memori zero-copy (`rmdlVocabDeserializeFromMemory`) untuk akses instan via `mmap`.
+2. **Architecture Hyperparameters Terintegrasi**:
+   - Parameter model (`kv_heads`, `head_dim`, `rope_dim`, `rope_theta`, `intermediate_dim`, `vocab_size`) tersimpan langsung pada metadata RMDL.
+   - Menghilangkan ketergantungan pada file eksternal companion `.gguf` saat runtime.
+
+---
+
+## 17. 3-Tier Neural Engine Architecture: NVIDIA CUDA GPU Offload & AVX2 GEMV Tuning (v7.217.0)
+
+Rudy v7.217.0 menghadirkan arsitektur eksekusi neural 3-tier:
+1. **NVIDIA CUDA GPU Hardware Offload (`--gpu` / `--cuda`)**:
+   - Kernel GEMV terkuantisasi berbasis warp shuffle (`__shfl_down_sync`) dan hardware FP16 scaling (`__half2float`).
+   - Staging buffers reusable (`g_devX`, `g_devY`, `g_devMask`) menghilangkan alokasi dinamis GPU per-token.
+   - Offload otomatis 295 matriks proyeksi transformer dan LM head ke GPU VRAM:
+     ```powershell
+     .\build\Release\rudy.exe run-model model.rmdl --prompt "Jelaskan komputasi kuantum:" --gpu
+     ```
+2. **Cerebellar Micro-Router ("Otak Kecil") & NVMe Zero-Copy**:
+   - Pointer arithmetic langsung ke virtual address mmap, memangkas latensi inferensi dari 11,294 ms menjadi 3,725 ms pada CPU (3.03x speedup) dan 2,477 ms pada CUDA GPU (4.56x speedup).
+3. **AVX2 8-Row Register Blocking**:
+   - Unrolling 8-baris register (`acc0..acc7`) dengan single-load vector sharing (`qx`) dan software cache prefetch (`_mm_prefetch`).
+

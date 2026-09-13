@@ -189,7 +189,8 @@ Rudy provides a unified CLI binary (`rudy.exe`) supporting diverse operational m
 | `rudy model-to-asm <file.rmdl> -o <bin>` | Compile binary model to standalone x86-64 assembly | `.\build\Release\rudy.exe model-to-asm model.rmdl -o model.rasm` |
 | `rudy run-asm <file.rasm>` | High-performance standalone neural assembly runner | `.\build\Release\rudy.exe run-asm model.rasm --bench` |
 | `rudy train-asm <file.rasm>` | Standalone assembly-level training engine with in-place SGD | `.\build\Release\rudy.exe train-asm model.rasm --epochs 10 --lr 0.01 --bench` |
-| `rudy run-model <file.rmdl>` | Generate natural language text or run inference on .rmdl | `.\build\Release\rudy.exe run-model model.rmdl --prompt "Hello"` |
+| `rudy run-model <file.rmdl>` | Generate natural language text or run inference on .rmdl | `.\build\Release\rudy.exe run-model model.rmdl --prompt "Hello" --gpu` |
+| `rudy skills [install\|examples]` | Inspect, list, and install all 14 AI agent skills | `.\build\Release\rudy.exe skills install --examples` |
 | `rudy model <info\|bench\|compress>` | Inspect, benchmark, or compress neural models | `.\build\Release\rudy.exe model compress in.rmdl -o out.rmdl --quant int4` |
 | `rudy rmdl-to-gguf <in> -o <out>` | High-performance .rmdl to GGUF v3 converter | `.\build\Release\rudy.exe rmdl-to-gguf model.rmdl -o model.gguf -q q8_0` |
 | `rudy gguf-to-rmdl <in> -o <out>` | High-performance GGUF to .rmdl converter with topic indexing | `.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index -q int8` |

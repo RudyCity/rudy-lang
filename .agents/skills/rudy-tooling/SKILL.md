@@ -35,12 +35,14 @@ Usage: rudy [options] [script [args]]
   model-to-asm <in> [-o <out>]  Compile binary model (.rmdl) to standalone assembly (.rasm)
   run-asm <file.rasm> [options] Execute inference directly from assembly container
   train-asm <file.rasm> [opts]  Train model directly in assembly via in-place SGD optimizer
-  run-model <file.rmdl> [opts]  Generate text or execute inference on .rmdl model (v7.142.0)
+  run-model <file.rmdl> [opts]  Generate text or execute inference (--gpu, --mmap, --nvme-cache)
   model <info|bench|compress>   Inspect, benchmark, or compress neural models (v7.142.0)
   compress-model <in> -o <out>  Compress model weights (int4, int8, bit1, ternary)
   mlx-to-rmdl <in> -o <out>     Convert Apple MLX SafeTensors to .rmdl format (v7.185.0)
   safetensors-to-rmdl <in> -o <out> Convert SafeTensors model to .rmdl format (v7.185.0)
   gguf-to-rmdl <in> -o <out>    Convert GGUF v3 to .rmdl with topic indexing & quantization (v7.206.0)
+  skills [install|examples]     List, inspect, and install 14 AI agent skills (v7.135.0+)
+  skill <name>                  Display reference manual for an AI skill from terminal
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
   --ai-errors                   Emit structured AI-remediation error blocks
   pkg init [name]               Initialize a new rudy_package.json manifest
