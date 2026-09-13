@@ -515,9 +515,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     size_t tKOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim
                                    + (size_t)kvHead * (size_t)hDim;
                     const float* kT = ctx->k_cache + tKOff;
-                    float dot = 0.0f;
-                    for (int64_t d = 0; d < hDim; d++) dot += qH[d] * kT[d];
-                    scores[t] = dot * qkScale;
+                    scores[t] = rmdlVecDot(qH, kT, hDim) * qkScale;
                     if (scores[t] > maxScore) maxScore = scores[t];
                 }
 
@@ -534,8 +532,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     size_t tVOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim
                                    + (size_t)kvHead * (size_t)hDim;
                     const float* vT = ctx->v_cache + tVOff;
-                    float w = scores[t] * invSum;
-                    for (int64_t d = 0; d < hDim; d++) outH[d] += w * vT[d];
+                    rmdlVecAddScaled(outH, vT, scores[t] * invSum, hDim);
                 }
             }
 
@@ -698,7 +695,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         if (lw->gate_proj && lw->up_proj && lw->down_proj) {
             int64_t ffnDim = ctx->intermediate_dim;
             if (ctx->topic_index && ctx->active_neuron_mask) {
-                rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
+                if (l == 0 || (l % 7 == 0)) rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
                 rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask, ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);

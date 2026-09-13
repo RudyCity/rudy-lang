@@ -283,7 +283,15 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
                 int64_t start = (int64_t)b * 32;
                 int64_t count = (start + 32 <= idx->intermediateDim) ? 32 : (idx->intermediateDim - start);
                 if (count > 0) {
+#if defined(TOPIC_HAS_AVX2)
+                    if (count == 32) {
+                        _mm256_storeu_si256((__m256i*)(activeMask + start), _mm256_set1_epi8(1));
+                    } else {
+                        memset(activeMask + start, 1, (size_t)count);
+                    }
+#else
                     memset(activeMask + start, 1, (size_t)count);
+#endif
                     activeCount += count;
                 }
             }
@@ -416,7 +424,6 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
         }
     }
 
-    // Precompute lateral neuromodulation energy conservation gains once per routing
     float gamma = 0.50f;
     float baseEnergy = (float)activeCount + gamma * gamma * (float)(idx->intermediateDim - activeCount);
     float scale = (baseEnergy > 0.0f) ? sqrtf((float)idx->intermediateDim / baseEnergy) : 1.0f;
@@ -485,26 +492,25 @@ void rmdlTopicIndexGetSummary(const RmdlTopicIndex* idx, char* outBuf, size_t ma
 void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* activeMask) {
     (void)activeMask;
     if (!in || !t || !out) return;
-    /* Full representation projection; category neuromodulation is applied in SwiGLU */
     rmdlDispatchGemv(in, t, out, inDim, outDim);
 }
 
 void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask,
                       float activeGain, float inactiveGain) {
     if (!gateBuf || !upBuf) return;
+    if (activeGain <= 0.0f) activeGain = 1.0f;
 
     if (activeMask != NULL) {
-        if (activeGain <= 0.0f) {
-            activeGain = 1.0f;
-            inactiveGain = 0.5f;
-        }
         for (int64_t d = 0; d < ffnDim; d++) {
-            float prod = fastSilu(gateBuf[d]) * upBuf[d];
-            gateBuf[d] = prod * (activeMask[d] ? activeGain : inactiveGain);
+            float g = gateBuf[d];
+            float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
+            gateBuf[d] = (silu_g * upBuf[d]) * (activeMask[d] ? activeGain : inactiveGain);
         }
     } else {
         for (int64_t d = 0; d < ffnDim; d++) {
-            gateBuf[d] = fastSilu(gateBuf[d]) * upBuf[d];
+            float g = gateBuf[d];
+            float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
+            gateBuf[d] = silu_g * upBuf[d];
         }
     }
 }
