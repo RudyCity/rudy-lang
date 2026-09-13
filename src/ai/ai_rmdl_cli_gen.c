@@ -1,4 +1,4 @@
-#include "rudy/ai/ai_rmdl_engine.h"
+﻿#include "rudy/ai/ai_rmdl_engine.h"
 #include "rudy/ai/ai_rmdl_vocab.h"
 #include "rudy/ai/ai_pure_engine.h"
 #include "rudy/ai/ai_generation.h"
@@ -14,13 +14,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Maximum thinking tokens allowed before forcing end-of-think.
+ * This prevents thinking models from exhausting context in the think phase. */
+#define THINK_TOKEN_BUDGET 1536
+/* Maximum output (non-thinking) tokens. Raised from 512 to 2048. */
+#define MAX_OUTPUT_TOKENS_CAP 2048
+/* Sequence buffer: prompt(<=256) + think(<=1536) + output(<=2048) + margin */
+#define SEQ_BUF_SIZE 4096
+
 ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
                                    double temp, double top_p, int top_k,
                                    ObjDict* tokDict, bool isChat) {
     (void)top_p;
     if (!prompt) prompt = "";
-    if (maxTokens <= 0) maxTokens = 32;
-    if (maxTokens > 512) maxTokens = 512;
+    /* Default raised 32->256, cap raised 512->2048 for thinking models. */
+    if (maxTokens <= 0) maxTokens = 256;
+    if (maxTokens > MAX_OUTPUT_TOKENS_CAP) maxTokens = MAX_OUTPUT_TOKENS_CAP;
 
     /* 1. Resolve or Create Context */
     RmdlTransformerContext* ctx = NULL;
@@ -48,7 +57,8 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     }
 
     bool createdTok = false;
-    int64_t seq[512];
+    /* Enlarged buffer. Old size 512 was exhausted by <think> blocks alone. */
+    int64_t seq[SEQ_BUF_SIZE];
     int promptLen = 0;
 
     if (ctx->vocab != NULL) {
@@ -85,20 +95,32 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         rmdlTransformerClearKV(ctx);
     }
 
-    /* 3. Prefill Prompt Tokens (skip LM Head GEMV except on the final token) */
+    /* 3. Prefill Prompt Tokens */
     for (int p = 0; p < promptLen; p++) {
         rmdlTransformerForwardToken(ctx, seq[p], p, (p == promptLen - 1) ? ctx->logits_buf : NULL);
     }
 
     int totalLen = promptLen;
-    int generatedCount = 0;
+    int generatedCount = 0; /* NON-thinking output tokens only */
+
+    /* Thinking model support:
+     * - inThinkBlock=true while decoding tokens inside <think>...</think>
+     * - Thinking tokens count against thinkTokensUsed, NOT generatedCount
+     * - maxTokens applies only to the actual response text after </think> */
+    bool inThinkBlock = false;
+    int thinkTokensUsed = 0;
 
     /* 4. Autoregressive Loop */
-    while (generatedCount < maxTokens && totalLen < 510) {
+    while ((generatedCount < maxTokens || inThinkBlock) && totalLen < (SEQ_BUF_SIZE - 4)) {
+        /* Safety: bail from think mode if budget exhausted */
+        if (inThinkBlock && thinkTokensUsed >= THINK_TOKEN_BUDGET) {
+            inThinkBlock = false;
+        }
+
         int64_t vocabSize = ctx->vocab_size;
         float* logits = ctx->logits_buf;
 
-        /* Apply repetition penalty (1.15) over last 64 generated tokens */
+        /* Repetition penalty (1.15) over last 64 tokens */
         int startP = promptLen;
         if (totalLen - 64 > startP) startP = totalLen - 64;
         for (int p = startP; p < totalLen; p++) {
@@ -145,10 +167,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 float cum_p = 0.0f;
                 for (int r = 0; r < k; r++) {
                     cum_p += probs[r];
-                    if (cum_p >= (float)top_p) {
-                        candCount = r + 1;
-                        break;
-                    }
+                    if (cum_p >= (float)top_p) { candCount = r + 1; break; }
                 }
             }
 
@@ -160,23 +179,36 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             nextId = topIdx[0];
             for (int r = 0; r < candCount; r++) {
                 cum += probs[r];
-                if (cum >= rnd) {
-                    nextId = topIdx[r];
-                    break;
-                }
+                if (cum >= rnd) { nextId = topIdx[r]; break; }
             }
         }
 
         if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
             const char* piece = (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count)
                                 ? ctx->vocab->id_to_token[nextId] : "";
-            fprintf(stderr, "[STEP %d] nextId=%lld ('%s')", generatedCount, (long long)nextId, piece);
+            fprintf(stderr, "[STEP out=%d think=%d] nextId=%lld ('%s')",
+                    generatedCount, thinkTokensUsed, (long long)nextId, piece);
             for (int r = 0; r < 3; r++) {
                 int64_t tid = topIdx[r];
                 const char* tp = (ctx->vocab && tid >= 0 && tid < ctx->vocab->count) ? ctx->vocab->id_to_token[tid] : "";
                 fprintf(stderr, " | #%d: %lld ('%s')=%.2f", r, (long long)tid, tp, topVal[r]);
             }
             fprintf(stderr, "\n");
+        }
+
+        /* Detect <think>/<\/think> boundaries from decoded token piece */
+        if (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count && ctx->vocab->id_to_token[nextId] != NULL) {
+            const char* piece = ctx->vocab->id_to_token[nextId];
+            if (!inThinkBlock && strstr(piece, "<think>") != NULL) {
+                inThinkBlock = true;
+            } else if (inThinkBlock && strstr(piece, "</think>") != NULL) {
+                inThinkBlock = false;
+                /* Charge </think> token to thinking budget, then continue */
+                thinkTokensUsed++;
+                seq[totalLen++] = nextId;
+                rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
+                continue;
+            }
         }
 
         bool isEos = (ctx->vocab && nextId == ctx->vocab->eos_id) ||
@@ -198,7 +230,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             }
         }
         if (isEos) {
-            if (generatedCount == 0) {
+            if (generatedCount == 0 && !inThinkBlock) {
                 for (int r = 0; r < k; r++) {
                     int64_t cand = topIdx[r];
                     if (cand != nextId && cand != 248044 && cand != 248046 && cand != 151643) {
@@ -211,16 +243,23 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
 
         seq[totalLen] = nextId;
         totalLen++;
-        generatedCount++;
+
+        /* Thinking tokens do not count toward the user-facing output quota */
+        if (inThinkBlock) {
+            thinkTokensUsed++;
+        } else {
+            generatedCount++;
+        }
 
         rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
     }
 
-    /* 5. Detokenize */
+    /* 5. Detokenize (decode all tokens: thinking + output) */
+    int totalGenerated = totalLen - promptLen;
     ObjString* resultStr = NULL;
-    if (generatedCount > 0) {
+    if (totalGenerated > 0) {
         if (ctx->vocab != NULL) {
-            char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, generatedCount);
+            char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, totalGenerated);
             if (decStr != NULL) {
                 char* tp = strstr(decStr, "</think>");
                 if (tp != NULL) {
