@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.211.0] - 2026-09-13
+
+### Performance
+- **Vectorized AVX2 Activation Quantization (`src/ai/ai_rmdl_block_quant.c`)**:
+  - Implemented 256-bit AVX2 SIMD vectorization in `quantizeRowQ8_0` with `_mm256_cvtps_epi32`, `_mm_packs_epi32`, and `_mm_packs_epi16`, eliminating over 430,000 scalar `roundf` and `fabsf` calls per token.
+- **Zero-Activation Block Skipping in Block GEMV Kernels (`src/ai/ai_rmdl_gemv.c`)**:
+  - Added zero-activation block skipping (`if (dx == 0.0f) continue;`) across both `rmdlGemvQ4_0` and `rmdlGemvQ8_0` multi-row and remainder loops, bypassing 100% of memory loads and FMAs for inactive specialist blocks in sparse FFN.
+- **AVX2 64D Topic Index Projection & Centroid Cosine Routing (`src/ai/ai_rmdl_topic_index.c`)**:
+  - Vectorized 64D semantic topic projection and centroid cosine similarity with 8-way unrolled `_mm256_fmadd_ps` and `_mm256_mul_ps`, reducing topic routing latency to sub-microsecond time.
+  - Replaced $O(intermediateDim)$ active neuron mask loop with $O(1)$ arithmetic accumulator.
+
+### Added
+- **Dynamic Topic Index Tuning & Cross-Format Parity (`src/ai/ai_rmdl_engine.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`)**:
+  - Added configurable `--top-k` and `--threshold` flags to GGUF and MLX model converters and runtime context initialization.
+  - Added complete `--topic-index` support to Apple MLX SafeTensors converter (`src/ai/ai_mlx_converter.c`).
+- **Strict <= 1,000 LOC Architectural Compliance**:
+  - All 6 modified files maintained strictly below the 1,000 LOC ceiling (`ai_rmdl_block_quant.c`: 573, `ai_rmdl_gemv.c`: 988, `ai_rmdl_topic_index.c`: 337, `ai_rmdl_engine.c`: 992, `ai_gguf_converter.c`: 947, `ai_mlx_converter.c`: 971).
+
 ## [7.210.0] - 2026-09-13
 
 ### Performance

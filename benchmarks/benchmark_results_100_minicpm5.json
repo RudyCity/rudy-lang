@@ -1,164 +1,58 @@
 {
-  "total_duration_sec": 47.035149800009,
-  "avg_tps": 5.7436436797546,
-  "avg_latency_ms": 4703.326019994,
+  "total_duration_sec": 14.245760500024,
+  "avg_tps": 2.7356910853291,
+  "avg_latency_ms": 4748.4087666671,
   "results": [
     {
-      "id": "CS-11",
-      "category": "Computer Science",
+      "id": "MATH-01",
+      "category": "Math & Arithmetic",
       "targets": [
-        "404"
+        "210"
       ],
-      "prediction": "404",
-      "question": "What is the standard HTTP status code for Not Found?",
-      "passed": true,
-      "latency_ms": 4296.2784999982,
-      "tps": 0.93103833934456
-    },
-    {
-      "id": "CS-12",
-      "category": "Computer Science",
-      "targets": [
-        "200"
-      ],
-      "prediction": "<think> We are talking about HTTP status codes. The standard for a successful response is 200 OK, but the question asks \"What is the standard HTTP status code for Success/OK?\" This might be referring to the fact that many APIs return 200 with an OK message body. However, I need to answer based on",
-      "question": "What is the standard HTTP status code for Success/OK?",
-      "passed": true,
-      "latency_ms": 5103.6906999943,
-      "tps": 11.168388397844
-    },
-    {
-      "id": "CS-13",
-      "category": "Computer Science",
-      "targets": [
-        "10"
-      ],
-      "prediction": "**Explanation:**   To",
-      "question": "In binary representation, what is the decimal value of 1010?",
-      "passed": true,
-      "latency_ms": 5290.7250999997,
-      "tps": 1.3230700646307
-    },
-    {
-      "id": "CS-14",
-      "category": "Computer Science",
-      "targets": [
-        "O(log n)",
-        "O(logn)",
-        "log n",
-        "log(n)"
-      ],
-      "prediction": "<think> We need to answer: \"What is the time complexity of binary search on a sorted array of length n? Big-O notation.\" The user asks: \"What is the time complexity...?\" We are ChatGPT, but we must follow system instructions. The system says: \"You are an AI assistant. You were given",
-      "question": "What is the time complexity of binary search on a sorted array of length n? Big-O notation.",
+      "prediction": "The calculation yields:  \\[ 15 \\times",
+      "question": "What is 15 multiplied by 14?",
       "passed": false,
-      "latency_ms": 5433.873699978,
-      "tps": 9.7536311895167
+      "latency_ms": 5271.6350000119,
+      "tps": 1.8969446860372
     },
     {
-      "id": "CS-15",
-      "category": "Computer Science",
+      "id": "MATH-02",
+      "category": "Math & Arithmetic",
       "targets": [
-        "Domain Name System",
-        "domain name system"
+        "50"
       ],
-      "prediction": "<think> We are being asked about the \"DNS\" (Domain Name System) in internet infrastructure. The user is asking what DNS stands for. The question: \"What does DNS stand for in internet infrastructure?\" This seems like a trick or a misprint, but I need to answer it correctly. I should provide the",
-      "question": "What does DNS stand for in internet infrastructure?",
+      "prediction": "The answer is **50**.  **Final Answer:** The final answer is \\boxed{50}.",
+      "question": "What is 250 divided by 5?",
       "passed": true,
-      "latency_ms": 4946.286499995,
-      "tps": 10.91728107542
+      "latency_ms": 4148.1351999973,
+      "tps": 3.6160827159177
     },
     {
-      "id": "CODE-01",
-      "category": "Coding & Algorithms",
+      "id": "MATH-03",
+      "category": "Math & Arithmetic",
       "targets": [
-        "def is_prime",
-        "return"
+        "12"
       ],
-      "prediction": "<think> We need to solve a problem: \"Write a Python function named",
-      "question": "Write a Python function named `is_prime(n)` that returns True if n is prime.",
+      "prediction": "The square root of 144 is either positive or negative:",
+      "question": "What is the square root of 144?",
       "passed": false,
-      "latency_ms": 3015.348099987,
-      "tps": 4.9745500362179
-    },
-    {
-      "id": "CODE-02",
-      "category": "Coding & Algorithms",
-      "targets": [
-        "def fibonacci",
-        "return"
-      ],
-      "prediction": "Sure, here is an example:",
-      "question": "Write a Python function named `fibonacci(n)` that computes the nth Fibonacci number.",
-      "passed": true,
-      "latency_ms": 5514.1005000041,
-      "tps": 1.4508259325331
-    },
-    {
-      "id": "CODE-03",
-      "category": "Coding & Algorithms",
-      "targets": [
-        "def factorial",
-        "return"
-      ],
-      "prediction": "The given question is about defining",
-      "question": "Write a Python function named `factorial(n)` that computes n factorial.",
-      "passed": false,
-      "latency_ms": 5244.4871999905,
-      "tps": 1.7160877044406
-    },
-    {
-      "id": "CODE-04",
-      "category": "Coding & Algorithms",
-      "targets": [
-        "def reverse",
-        "[::-1]"
-      ],
-      "prediction": "<think> We need to solve the problem: \"Write a Python function named reverse_str(s) that reverses a string.\" The user asks us to write this function. We are ChatGPT, an AI assistant. But we must follow the system's instructions: \"You are an AI assistant created by OpenAI, you don't have access",
-      "question": "Write a Python function named `reverse_str(s)` to reverse a string.",
-      "passed": false,
-      "latency_ms": 5241.5948999987,
-      "tps": 10.111426199688
-    },
-    {
-      "id": "CODE-05",
-      "category": "Coding & Algorithms",
-      "targets": [
-        "def is_even",
-        "% 2 == 0"
-      ],
-      "prediction": "<think> We need to solve a problem: \"Write a Python function named",
-      "question": "Write a Python function named `is_even(n)` that returns True if n is even.",
-      "passed": false,
-      "latency_ms": 2946.8749999942,
-      "tps": 5.0901378579104
+      "latency_ms": 4825.4560999922,
+      "tps": 2.6940458540326
     }
   ],
-  "passed": 5,
-  "model": "build/minicpm5_2b_topic_indexed.rmdl",
+  "passed": 1,
+  "model": "build\\minicpm5_2b_topic_indexed.rmdl",
   "category_stats": {
-    "Coding & Algorithms": {
+    "Math & Arithmetic": {
       "passed": 1,
-      "total": 5,
+      "total": 3,
       "latencies": [
-        3015.348099987,
-        5514.1005000041,
-        5244.4871999905,
-        5241.5948999987,
-        2946.8749999942
-      ]
-    },
-    "Computer Science": {
-      "passed": 4,
-      "total": 5,
-      "latencies": [
-        4296.2784999982,
-        5103.6906999943,
-        5290.7250999997,
-        5433.873699978,
-        4946.286499995
+        5271.6350000119,
+        4148.1351999973,
+        4825.4560999922
       ]
     }
   },
-  "accuracy_pct": 50,
-  "total_questions": 10
+  "accuracy_pct": 33.333333333333,
+  "total_questions": 3
 }

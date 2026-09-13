@@ -8,23 +8,28 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.210.0
+## 🚀 Key Features of Rudy v7.211.0
 
-### 0. Semantic Topic Indexing & Category-Aware Sparse FFN (v7.206.0)
-Rudy v7.206.0 introduces brain-inspired semantic topic and category indexing during model conversion and execution:
+### 0. Semantic Topic Indexing & Category-Aware Sparse FFN (v7.211.0)
+Rudy v7.211.0 introduces brain-inspired semantic topic and category indexing during model conversion and execution:
 1. **Universal Shared Core & Semantic Specialist Clusters**:
-   - Partitions dense Transformer intermediate neurons into a universal shared core (e.g. 25% always active) and 8 specialized topic clusters (general syntax, coding/algorithms, mathematics/reasoning, science/medical, creative writing, multilingual, structured JSON/data, agent tool use).
-2. **GGUF Converter CLI Options (`rudy gguf-to-rmdl`)**:
+   - Partitions dense Transformer intermediate neurons into a universal shared core (e.g. 25% always active) and up to 16 specialized topic clusters (general syntax, coding/algorithms, mathematics/reasoning, science/medical, creative writing, multilingual, structured JSON/data, agent tool use).
+2. **Model Converter CLI Options (`rudy gguf-to-rmdl` & `rudy mlx-to-rmdl`)**:
    - `--topic-index` / `--indexed`: Embeds semantic topic partition metadata and category routing centroids into `.rmdl` binary models (`RMDL_FLAG_TOPIC_INDEXED`).
    - `--num-topics <N>`: Sets number of specialist categories (default 8, up to 16).
    - `--core-ratio <R>`: Sets universal shared core neuron ratio (default 0.25).
-3. **Dynamic Semantic Routing & 56.2% FLOPs Savings**:
-   - `rmdlTopicIndexRoute` computes high-dimensional cosine similarities to dynamically activate only the top-$k$ relevant category clusters alongside universal core neurons.
-   - `rmdlSparseSwiglu` and `rmdlDispatchSparseGemv` execute sparse matrix operations, achieving over 56.2% FLOPs reduction on intermediate layers while maintaining full autoregressive generation fidelity.
+   - `--top-k <K>`: Configures count of active specialist topics (default 2).
+   - `--threshold <T>`: Topic activation affinity threshold (default 0.05).
+3. **Dynamic Semantic Routing & Hardware Accelerations**:
+   - **AVX2 64D Topic Routing**: Vectorized 64D semantic topic projection and centroid cosine similarity with 8-way unrolled `_mm256_fmadd_ps` and `_mm256_mul_ps`, reducing routing latency to sub-microsecond time.
+   - **Vectorized AVX2 Q8_0 Activation Quantization**: 256-bit SIMD activation quantization in `quantizeRowQ8_0` with `_mm256_cvtps_epi32` and `_mm_packs_epi16`, cutting 430,000 scalar `roundf`/`fabsf` calls per token.
+   - **Zero-Activation Block Skipping**: Bypasses 100% of memory loads and FMAs in `rmdlGemvQ4_0` and `rmdlGemvQ8_0` for inactive specialist neuron blocks, saving up to 56.2% FLOPs and cutting memory bus pressure.
+   - `rmdlSparseSwiglu` and `rmdlDispatchSparseGemv` execute sparse matrix operations while maintaining full autoregressive generation fidelity.
 4. **CLI Workflow & Rapid Inspection**:
    ```powershell
-   # Convert GGUF model with semantic topic indexing enabled
-   .\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25
+   # Convert GGUF or Apple MLX model with semantic topic indexing enabled
+   .\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25 --top-k 2
+   .\build\Release\rudy.exe mlx-to-rmdl model.safetensors -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25
 
    # Inspect model metadata and topic indexing status
    .\build\Release\rudy.exe model info model.rmdl

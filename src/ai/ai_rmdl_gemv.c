@@ -329,6 +329,7 @@ void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t in
         __m256 acc2 = _mm256_setzero_ps(), acc3 = _mm256_setzero_ps();
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
+            if (dx == 0.0f) continue;
             float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx;
             float d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
             float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx;
@@ -374,6 +375,7 @@ void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t in
 #if defined(RUDY_HAS_AVX2)
         __m256 acc = _mm256_setzero_ps();
         for (int64_t b = 0; b < nb; b++) {
+            if (d_x[b] == 0.0f) continue;
             float d = rmdlFastFp16ToFloat(row[b].d) * d_x[b];
             __m256i qw = _mm256_loadu_si256((const __m256i*)row[b].qs);
             __m256i qx = _mm256_loadu_si256((const __m256i*)q8_x[b].qs);
@@ -437,6 +439,7 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
         const __m256i off = _mm256_set1_epi8(8);
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
+            if (dx == 0.0f) continue;
             float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx;
             float d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
             float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx;
@@ -463,6 +466,7 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
         float t0 = 0.0f, t1 = 0.0f, t2 = 0.0f, t3 = 0.0f;
         for (int64_t b = 0; b < nb; b++) {
             float dx = d_x[b];
+            if (dx == 0.0f) continue;
             float d0 = rmdlFastFp16ToFloat(row0[b].d) * dx, d1 = rmdlFastFp16ToFloat(row1[b].d) * dx;
             float d2 = rmdlFastFp16ToFloat(row2[b].d) * dx, d3 = rmdlFastFp16ToFloat(row3[b].d) * dx;
             int32_t dot0 = 0, dot1 = 0, dot2 = 0, dot3 = 0;
@@ -485,7 +489,9 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
         __m256 acc = _mm256_setzero_ps();
         const __m256i off = _mm256_set1_epi8(8);
         for (int64_t b = 0; b < nb; b++) {
-            float d = rmdlFastFp16ToFloat(row[b].d) * d_x[b];
+            float dx = d_x[b];
+            if (dx == 0.0f) continue;
+            float d = rmdlFastFp16ToFloat(row[b].d) * dx;
             __m256i qw = _mm256_sub_epi8(bytes_from_nibbles_32(row[b].qs), off);
             __m256i qx = _mm256_loadu_si256((const __m256i*)q8_x[b].qs);
             acc = _mm256_fmadd_ps(_mm256_set1_ps(d), mul_sum_i8_pairs_float_avx2(qw, qx), acc);
@@ -495,7 +501,9 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
 #else
         float total = 0.0f;
         for (int64_t b = 0; b < nb; b++) {
-            float d = rmdlFastFp16ToFloat(row[b].d) * d_x[b];
+            float dx = d_x[b];
+            if (dx == 0.0f) continue;
+            float d = rmdlFastFp16ToFloat(row[b].d) * dx;
             int32_t dot = 0;
             for (int k = 0; k < 16; k++) {
                 dot += ((int32_t)(row[b].qs[k] & 0x0F) - 8) * (int32_t)q8_x[b].qs[k];
@@ -506,24 +514,18 @@ void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t in
         y[remJ] = total;
 #endif
     }
-
     if (d_x != stack_dx) free(d_x);
     if (q8_x != stack_q8_x) free(q8_x);
 }
-
 
 #if defined(RUDY_HAS_AVX2)
 static inline void unpack_q3_0_32(const uint8_t* qs, int8_t* out) {
     for (int g = 0; g < 4; g++) {
         uint8_t b0 = qs[g * 3 + 0], b1 = qs[g * 3 + 1], b2 = qs[g * 3 + 2];
-        out[g * 8 + 0] = (int8_t)(2 * (b0 & 7) - 7);
-        out[g * 8 + 1] = (int8_t)(2 * ((b0 >> 3) & 7) - 7);
-        out[g * 8 + 2] = (int8_t)(2 * ((b0 >> 6) | ((b1 & 1) << 2)) - 7);
-        out[g * 8 + 3] = (int8_t)(2 * ((b1 >> 1) & 7) - 7);
-        out[g * 8 + 4] = (int8_t)(2 * ((b1 >> 4) & 7) - 7);
-        out[g * 8 + 5] = (int8_t)(2 * ((b1 >> 7) | ((b2 & 3) << 1)) - 7);
-        out[g * 8 + 6] = (int8_t)(2 * ((b2 >> 2) & 7) - 7);
-        out[g * 8 + 7] = (int8_t)(2 * ((b2 >> 5) & 7) - 7);
+        out[g * 8 + 0] = (int8_t)(2 * (b0 & 7) - 7); out[g * 8 + 1] = (int8_t)(2 * ((b0 >> 3) & 7) - 7);
+        out[g * 8 + 2] = (int8_t)(2 * ((b0 >> 6) | ((b1 & 1) << 2)) - 7); out[g * 8 + 3] = (int8_t)(2 * ((b1 >> 1) & 7) - 7);
+        out[g * 8 + 4] = (int8_t)(2 * ((b1 >> 4) & 7) - 7); out[g * 8 + 5] = (int8_t)(2 * ((b1 >> 7) | ((b2 & 3) << 1)) - 7);
+        out[g * 8 + 6] = (int8_t)(2 * ((b2 >> 2) & 7) - 7); out[g * 8 + 7] = (int8_t)(2 * ((b2 >> 5) & 7) - 7);
     }
 }
 #endif

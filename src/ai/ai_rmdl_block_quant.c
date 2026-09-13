@@ -5,6 +5,11 @@
 #include <string.h>
 #include <math.h>
 
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#define BQ_HAS_AVX2 1
+#endif
+
 // ============================================================================
 // 1. Q8_0: 32 int8 weights + 1 FP16 scale (34 bytes / 32 elements)
 // ============================================================================
@@ -14,9 +19,40 @@ void quantizeRowQ8_0(const float* x, void* vy, int64_t k) {
     int64_t nb = (k + 31) / 32;
     RmdlBlockQ8_0* y = (RmdlBlockQ8_0*)vy;
     for (int64_t i = 0; i < nb; i++) {
-        float amax = 0.0f;
         const float* src = x + i * 32;
         int count = (k - i * 32 < 32) ? (int)(k - i * 32) : 32;
+#if defined(BQ_HAS_AVX2)
+        if (count == 32) {
+            __m256 v0 = _mm256_loadu_ps(src + 0);
+            __m256 v1 = _mm256_loadu_ps(src + 8);
+            __m256 v2 = _mm256_loadu_ps(src + 16);
+            __m256 v3 = _mm256_loadu_ps(src + 24);
+            __m256 signMask = _mm256_set1_ps(-0.0f);
+            __m256 max01 = _mm256_max_ps(_mm256_andnot_ps(signMask, v0), _mm256_andnot_ps(signMask, v1));
+            __m256 max23 = _mm256_max_ps(_mm256_andnot_ps(signMask, v2), _mm256_andnot_ps(signMask, v3));
+            __m256 max_all = _mm256_max_ps(max01, max23);
+            __m128 m128 = _mm_max_ps(_mm256_castps256_ps128(max_all), _mm256_extractf128_ps(max_all, 1));
+            m128 = _mm_max_ps(m128, _mm_movehl_ps(m128, m128));
+            m128 = _mm_max_ss(m128, _mm_shuffle_ps(m128, m128, 1));
+            float amax = _mm_cvtss_f32(m128);
+            const float d = amax / 127.0f;
+            const float id = (d > 1e-12f) ? (1.0f / d) : 0.0f;
+            y[i].d = rmdlFloatToFp16(d);
+            __m256 vid = _mm256_set1_ps(id);
+            __m256i q0 = _mm256_cvtps_epi32(_mm256_mul_ps(v0, vid));
+            __m256i q1 = _mm256_cvtps_epi32(_mm256_mul_ps(v1, vid));
+            __m256i q2 = _mm256_cvtps_epi32(_mm256_mul_ps(v2, vid));
+            __m256i q3 = _mm256_cvtps_epi32(_mm256_mul_ps(v3, vid));
+            __m128i p0 = _mm_packs_epi32(_mm256_castsi256_si128(q0), _mm256_extractf128_si256(q0, 1));
+            __m128i p1 = _mm_packs_epi32(_mm256_castsi256_si128(q1), _mm256_extractf128_si256(q1, 1));
+            __m128i p2 = _mm_packs_epi32(_mm256_castsi256_si128(q2), _mm256_extractf128_si256(q2, 1));
+            __m128i p3 = _mm_packs_epi32(_mm256_castsi256_si128(q3), _mm256_extractf128_si256(q3, 1));
+            _mm_storeu_si128((__m128i*)y[i].qs, _mm_packs_epi16(p0, p1));
+            _mm_storeu_si128((__m128i*)(y[i].qs + 16), _mm_packs_epi16(p2, p3));
+            continue;
+        }
+#endif
+        float amax = 0.0f;
         for (int j = 0; j < count; j++) {
             float v = fabsf(src[j]);
             if (v > amax) amax = v;

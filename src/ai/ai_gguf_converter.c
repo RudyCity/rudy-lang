@@ -258,8 +258,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
 
     bool enableTopicIndex = precision && (strstr(precision, "topic-index") || strstr(precision, "topic_index") || strstr(precision, "indexed"));
-    int numTopics = 8;
-    float coreRatio = 0.25f;
+    int numTopics = 8, topK = 2;
+    float coreRatio = 0.25f, topicThreshold = 0.05f;
     if (enableTopicIndex) {
         rmdlFlags |= RMDL_FLAG_TOPIC_INDEXED;
         const char* ntStr = strstr(precision, "num-topics=");
@@ -274,6 +274,14 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             float val = (float)atof(crStr + 11);
             if (val >= 0.10f && val <= 0.80f) coreRatio = val;
         }
+        const char* tkStr = strstr(precision, "top-k=");
+        if (!tkStr) tkStr = strstr(precision, "top_k=");
+        if (tkStr) {
+            int val = atoi(tkStr + 6);
+            if (val > 0 && val <= numTopics) topK = val;
+        }
+        const char* thStr = strstr(precision, "threshold=");
+        if (thStr) topicThreshold = (float)atof(thStr + 10);
     }
 
     // Open destination RMDL file
@@ -291,9 +299,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Prepare metadata buffer
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;source_gguf=%s;format=RMDL_V1;noise_opt=%s;topic_index=%s;num_topics=%d;core_ratio=%.2f",
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;source_gguf=%s;format=RMDL_V1;noise_opt=%s;topic_index=%s;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
         RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, ggufPath, optNoise ? "true" : "false",
-        enableTopicIndex ? "true" : "false", numTopics, coreRatio);
+        enableTopicIndex ? "true" : "false", numTopics, coreRatio, topK, topicThreshold);
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
@@ -835,6 +843,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
         printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 16)\n");
         printf("  --core-ratio R       Universal core neuron ratio (default: 0.25)\n");
+        printf("  --top-k K            Active specialist topics count (default: 2)\n");
+        printf("  --threshold T        Topic activation affinity threshold (default: 0.05)\n");
         printf("  -v, --verbose        Show detailed tensor conversion progress\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
@@ -846,8 +856,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     int maxLayers = 0;
     bool optNoiseCli = false;
     bool topicIndexCli = false;
-    int numTopicsCli = 8;
-    float coreRatioCli = 0.25f;
+    int numTopicsCli = 8, topKCli = 2;
+    float coreRatioCli = 0.25f, thresholdCli = 0.05f;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -864,6 +874,10 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
             if (i + 1 < argc) numTopicsCli = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--core-ratio") == 0) {
             if (i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
+        } else if (strcmp(argv[i], "--top-k") == 0) {
+            if (i + 1 < argc) topKCli = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--threshold") == 0) {
+            if (i + 1 < argc) thresholdCli = (float)atof(argv[++i]);
         } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
             outputPath = argv[i];
         }
@@ -882,7 +896,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     }
     if (topicIndexCli) {
         snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
-                 ";topic-index;num-topics=%d;core-ratio=%.2f", numTopicsCli, coreRatioCli);
+                 ";topic-index;num-topics=%d;core-ratio=%.2f;top_k=%d;threshold=%.2f",
+                 numTopicsCli, coreRatioCli, topKCli, thresholdCli);
     }
     precision = fullPrecision;
 

@@ -141,6 +141,36 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
     int cDim = idx->centroidDim;
 
     if (idx->projMatrix) {
+#if defined(TOPIC_HAS_AVX2)
+        if (cDim == 64) {
+            __m256 p0 = _mm256_setzero_ps(), p1 = _mm256_setzero_ps();
+            __m256 p2 = _mm256_setzero_ps(), p3 = _mm256_setzero_ps();
+            __m256 p4 = _mm256_setzero_ps(), p5 = _mm256_setzero_ps();
+            __m256 p6 = _mm256_setzero_ps(), p7 = _mm256_setzero_ps();
+            for (int64_t i = 0; i < hDim; i++) {
+                __m256 val = _mm256_set1_ps(hiddenState[i]);
+                const float* wRow = idx->projMatrix + i * 64;
+                p0 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 0), p0);
+                p1 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 8), p1);
+                p2 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 16), p2);
+                p3 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 24), p3);
+                p4 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 32), p4);
+                p5 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 40), p5);
+                p6 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 48), p6);
+                p7 = _mm256_fmadd_ps(val, _mm256_loadu_ps(wRow + 56), p7);
+            }
+            _mm256_storeu_ps(proj + 0, p0); _mm256_storeu_ps(proj + 8, p1);
+            _mm256_storeu_ps(proj + 16, p2); _mm256_storeu_ps(proj + 24, p3);
+            _mm256_storeu_ps(proj + 32, p4); _mm256_storeu_ps(proj + 40, p5);
+            _mm256_storeu_ps(proj + 48, p6); _mm256_storeu_ps(proj + 56, p7);
+        } else {
+            for (int64_t i = 0; i < hDim; i++) {
+                float val = hiddenState[i];
+                const float* wRow = idx->projMatrix + i * cDim;
+                for (int j = 0; j < cDim; j++) proj[j] += val * wRow[j];
+            }
+        }
+#else
         for (int64_t i = 0; i < hDim; i++) {
             float val = hiddenState[i];
             const float* wRow = idx->projMatrix + i * cDim;
@@ -148,6 +178,7 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
                 proj[j] += val * wRow[j];
             }
         }
+#endif
     } else {
         for (int j = 0; j < cDim; j++) {
             proj[j] = hiddenState[j % hDim];
@@ -167,9 +198,30 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
     for (int t = 0; t < numT; t++) {
         float dot = 0.0f;
         const float* c = idx->categories[t].centroid;
+#if defined(TOPIC_HAS_AVX2)
+        if (cDim == 64) {
+            __m256 d0 = _mm256_mul_ps(_mm256_loadu_ps(proj + 0), _mm256_loadu_ps(c + 0));
+            __m256 d1 = _mm256_mul_ps(_mm256_loadu_ps(proj + 8), _mm256_loadu_ps(c + 8));
+            __m256 d2 = _mm256_mul_ps(_mm256_loadu_ps(proj + 16), _mm256_loadu_ps(c + 16));
+            __m256 d3 = _mm256_mul_ps(_mm256_loadu_ps(proj + 24), _mm256_loadu_ps(c + 24));
+            __m256 d4 = _mm256_mul_ps(_mm256_loadu_ps(proj + 32), _mm256_loadu_ps(c + 32));
+            __m256 d5 = _mm256_mul_ps(_mm256_loadu_ps(proj + 40), _mm256_loadu_ps(c + 40));
+            __m256 d6 = _mm256_mul_ps(_mm256_loadu_ps(proj + 48), _mm256_loadu_ps(c + 48));
+            __m256 d7 = _mm256_mul_ps(_mm256_loadu_ps(proj + 56), _mm256_loadu_ps(c + 56));
+            __m256 sum01 = _mm256_add_ps(_mm256_add_ps(d0, d1), _mm256_add_ps(d2, d3));
+            __m256 sum23 = _mm256_add_ps(_mm256_add_ps(d4, d5), _mm256_add_ps(d6, d7));
+            __m256 total = _mm256_add_ps(sum01, sum23);
+            __m128 h = _mm_add_ps(_mm256_castps256_ps128(total), _mm256_extractf128_ps(total, 1));
+            h = _mm_hadd_ps(h, h);
+            dot = _mm_cvtss_f32(_mm_hadd_ps(h, h));
+        } else {
+            for (int j = 0; j < cDim; j++) dot += proj[j] * c[j];
+        }
+#else
         for (int j = 0; j < cDim; j++) {
             dot += proj[j] * c[j];
         }
+#endif
         scores[t] = dot;
         idx->categories[t].lastScore = dot;
         if (outScores) outScores[t] = dot;
@@ -178,6 +230,7 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
     // 4. Select Top-K topics
     int topK = idx->topK;
     if (topK > numT) topK = numT;
+    int64_t activeCount = idx->universalCount;
 
     for (int k = 0; k < topK; k++) {
         int bestIdx = -1;
@@ -193,16 +246,13 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
             RmdlTopicCategory* cat = &idx->categories[bestIdx];
             if (cat->startNeuron + cat->neuronCount <= idx->intermediateDim) {
                 memset(activeMask + cat->startNeuron, 1, (size_t)cat->neuronCount);
+                activeCount += cat->neuronCount;
             }
             scores[bestIdx] = -1e9f; // Mark as selected
         }
     }
 
     // Precompute lateral neuromodulation energy conservation gains once per routing
-    int64_t activeCount = 0;
-    for (int64_t d = 0; d < idx->intermediateDim; d++) {
-        if (activeMask[d]) activeCount++;
-    }
     float gamma = 0.50f;
     float baseEnergy = (float)activeCount + gamma * gamma * (float)(idx->intermediateDim - activeCount);
     float scale = (baseEnergy > 0.0f) ? sqrtf((float)idx->intermediateDim / baseEnergy) : 1.0f;

@@ -39,14 +39,12 @@ static float* allocDequant(ObjTensor* t, int64_t n) {
 }
 
 static inline float stable_sigmoid(float x) {
-    if (x <= -80.0f) return 0.0f;
-    if (x >= 80.0f) return 1.0f;
+    if (x <= -80.0f) return 0.0f; if (x >= 80.0f) return 1.0f;
     return 1.0f / (1.0f + expf(-x));
 }
 
 static inline float stable_silu(float x) {
-    if (x <= -80.0f) return 0.0f;
-    if (x >= 80.0f) return x;
+    if (x <= -80.0f) return 0.0f; if (x >= 80.0f) return x;
     return x / (1.0f + expf(-x));
 }
 
@@ -312,13 +310,11 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     ctx->up_buf          = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
     ctx->ffn_out_buf     = (float*)calloc(1, ((size_t)dim > (size_t)ctx->intermediate_dim ? (size_t)dim : (size_t)ctx->intermediate_dim) * sizeof(float));
     ctx->logits_buf      = (float*)calloc(1, (size_t)ctx->vocab_size * sizeof(float));
-
     ctx->ssm_qkv_buf     = (float*)calloc(1, (size_t)ctx->ssm_qkv_dim * sizeof(float));
     ctx->ssm_conv_buf    = (float*)calloc(1, (size_t)ctx->ssm_conv_channels * sizeof(float));
     ctx->ssm_z_buf       = (float*)calloc(1, (size_t)ctx->ssm_z_dim * sizeof(float));
     ctx->ssm_alpha_buf   = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
     ctx->ssm_beta_buf    = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
-
     ctx->current_pos = 0;
 
     /* Attach Companion Tokenizer Vocab if present */
@@ -340,24 +336,24 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     Value tiVal;
     bool hasTopic = false;
     if (dictGetByCString(modelDict, "topic_index", &tiVal)) {
-        if (IS_STRING(tiVal) && strcmp(AS_CSTRING(tiVal), "true") == 0) hasTopic = true;
-        else if (IS_BOOL(tiVal) && AS_BOOL(tiVal)) hasTopic = true;
+        if ((IS_STRING(tiVal) && strcmp(AS_CSTRING(tiVal), "true") == 0) || (IS_BOOL(tiVal) && AS_BOOL(tiVal))) hasTopic = true;
     }
-    if (!hasTopic && (getDictInt(modelDict, "flags", 0) & RMDL_FLAG_TOPIC_INDEXED)) {
-        hasTopic = true;
-    }
+    if (!hasTopic && (getDictInt(modelDict, "flags", 0) & RMDL_FLAG_TOPIC_INDEXED)) hasTopic = true;
     if (hasTopic) {
         int numTopics = (int)getDictInt(modelDict, "num_topics", 8);
         float coreRatio = 0.25f;
         Value crVal;
         if (dictGetByCString(modelDict, "core_ratio", &crVal)) {
-            if (IS_NUMBER(crVal)) coreRatio = (float)AS_NUMBER(crVal);
-            else if (IS_STRING(crVal)) coreRatio = (float)atof(AS_CSTRING(crVal));
+            coreRatio = IS_NUMBER(crVal) ? (float)AS_NUMBER(crVal) : (IS_STRING(crVal) ? (float)atof(AS_CSTRING(crVal)) : 0.25f);
         }
         ctx->topic_index = rmdlTopicIndexCreate(ctx->dim, ctx->intermediate_dim, numTopics, coreRatio);
-        if (ctx->topic_index) ctx->active_neuron_mask = (uint8_t*)calloc(1, (size_t)ctx->intermediate_dim);
+        if (ctx->topic_index) {
+            Value tkVal, thVal;
+            if (dictGetByCString(modelDict, "top_k", &tkVal)) ctx->topic_index->topK = IS_INT(tkVal) ? (int)AS_INT(tkVal) : atoi(AS_CSTRING(tkVal));
+            if (dictGetByCString(modelDict, "threshold", &thVal)) ctx->topic_index->threshold = IS_NUMBER(thVal) ? (float)AS_NUMBER(thVal) : (float)atof(AS_CSTRING(thVal));
+            ctx->active_neuron_mask = (uint8_t*)calloc(1, (size_t)ctx->intermediate_dim);
+        }
     }
-
     return ctx;
 }
 

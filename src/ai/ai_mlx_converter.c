@@ -525,6 +525,23 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         optNoise = true;
         rmdlFlags |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
+    bool enableTopicIndex = precision && (strstr(precision, "topic-index") || strstr(precision, "topic_index") || strstr(precision, "indexed"));
+    int numTopics = 8, topK = 2;
+    float coreRatio = 0.25f, threshold = 0.05f;
+    if (enableTopicIndex) {
+        rmdlFlags |= RMDL_FLAG_TOPIC_INDEXED;
+        const char* ntStr = strstr(precision, "num-topics=");
+        if (!ntStr) ntStr = strstr(precision, "num_topics=");
+        if (ntStr) { int val = atoi(ntStr + 11); if (val > 0 && val <= 16) numTopics = val; }
+        const char* crStr = strstr(precision, "core-ratio=");
+        if (!crStr) crStr = strstr(precision, "core_ratio=");
+        if (crStr) { float val = (float)atof(crStr + 11); if (val >= 0.10f && val <= 0.80f) coreRatio = val; }
+        const char* tkStr = strstr(precision, "top-k=");
+        if (!tkStr) tkStr = strstr(precision, "top_k=");
+        if (tkStr) { int val = atoi(tkStr + 6); if (val > 0 && val <= numTopics) topK = val; }
+        const char* thStr = strstr(precision, "threshold=");
+        if (thStr) threshold = (float)atof(thStr + 10);
+    }
 
     FILE* fOut = fopen(rmdlPath, "wb");
     if (!fOut) {
@@ -538,8 +555,9 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
 
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=MLX;format=RMDL_V1;noise_opt=%s",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false");
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=MLX;format=RMDL_V1;noise_opt=%s;topic_index=%s;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
+        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false",
+        enableTopicIndex ? "true" : "false", numTopics, coreRatio, topK, threshold);
 
     uint32_t totalRmdlLayers = blockCount + 2;
     MlxSerializedLayer* sLayers = (MlxSerializedLayer*)calloc(totalRmdlLayers, sizeof(MlxSerializedLayer));
@@ -850,6 +868,11 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
         printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
         printf("  --opt-noise          Enable noise reduction (preserves sensitive embeddings & norms at INT8/FP16)\n");
         printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
+        printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
+        printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 16)\n");
+        printf("  --core-ratio R       Universal core neuron ratio (default: 0.25)\n");
+        printf("  --top-k K            Active specialist topics count (default: 2)\n");
+        printf("  --threshold T        Topic activation affinity threshold (default: 0.05)\n");
         printf("  -v, --verbose        Show detailed tensor conversion progress\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
@@ -860,6 +883,9 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     const char* precision = "int8";
     int maxLayers = 0;
     bool optNoiseCli = false;
+    bool topicIndexCli = false;
+    int numTopicsCli = 8, topKCli = 2;
+    float coreRatioCli = 0.25f, thresholdCli = 0.05f;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -870,6 +896,16 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
             if (i + 1 < argc) maxLayers = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) {
             optNoiseCli = true;
+        } else if (strcmp(argv[i], "--topic-index") == 0 || strcmp(argv[i], "--enable-topic-index") == 0) {
+            topicIndexCli = true;
+        } else if (strcmp(argv[i], "--num-topics") == 0) {
+            if (i + 1 < argc) numTopicsCli = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--core-ratio") == 0) {
+            if (i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
+        } else if (strcmp(argv[i], "--top-k") == 0) {
+            if (i + 1 < argc) topKCli = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--threshold") == 0) {
+            if (i + 1 < argc) thresholdCli = (float)atof(argv[++i]);
         } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
             outputPath = argv[i];
         }
@@ -881,11 +917,17 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
         outputPath = defaultOut;
     }
 
-    char fullPrecision[128];
-    if (optNoiseCli && !strstr(precision, "opt") && !strstr(precision, "noise")) {
-        snprintf(fullPrecision, sizeof(fullPrecision), "%s;opt-noise", precision);
-        precision = fullPrecision;
+    char fullPrecision[256];
+    snprintf(fullPrecision, sizeof(fullPrecision), "%s", precision);
+    if (optNoiseCli && !strstr(fullPrecision, "opt") && !strstr(fullPrecision, "noise")) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision), ";opt-noise");
     }
+    if (topicIndexCli) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
+                 ";topic-index;num-topics=%d;core-ratio=%.2f;top_k=%d;threshold=%.2f",
+                 numTopicsCli, coreRatioCli, topKCli, thresholdCli);
+    }
+    precision = fullPrecision;
 
     printf("======================================================================\n");
     printf("     Rudy AI — Apple MLX / SafeTensors to Native .rmdl Converter      \n");
