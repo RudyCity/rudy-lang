@@ -237,6 +237,7 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     float temp = 2.0f;
     const char* dsPath = NULL;
     int maxLayers = 2; // Default 2 layers for distilled student QAT calibration in RSI loop
+    int maxTokens = 8;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -249,11 +250,12 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "dataset", &v) && IS_STRING(v)) dsPath = AS_CSTRING(v);
         if (dictGetByCString(cfg, "max_layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "max_tokens", &v) && (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
     }
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));
-    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, 32, &stats);
+    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, &stats);
     if (!ok) return BOOL_VAL(false);
 
     ObjDict* res = newDict();

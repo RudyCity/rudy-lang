@@ -10,6 +10,7 @@
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/ai_rmdl_topic_index.h"
 #include "rudy/ai/ai_rmdl_mmap.h"
+#include "rudy/ai/ai_rmdl_kvcache.h"
 
 #define RMDL_MAX_LAYERS 64
 #define RMDL_DEFAULT_MAX_SEQ 2048
@@ -86,6 +87,8 @@ typedef struct {
     /* KV Cache: [n_layers * max_seq_len * kv_dim] (GQA-correct sizing) */
     float* k_cache;
     float* v_cache;
+    RmdlQuantKvCache* qkv_cache; /* Optional INT8 dynamic quantized KV cache */
+    bool use_quant_kv;
 
     /* SSM / Recurrent states (Qwen3.8 / MiniCPM hybrid Linear Attention) */
     float* ssm_conv_state;      /* [n_layers * 3 * ssm_conv_channels] */

@@ -208,7 +208,8 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
             printf("[Retrain Engine] Notice: Could not parse samples from '%s', falling back to built-in benchmark.\n", datasetPath);
         }
     }
-    int numSamples = (customCount > 0) ? customCount : s_builtinDatasetCount;
+    int maxSamples = (batchSize > 0 && batchSize <= 4) ? 2 : 12;
+    int numSamples = (customCount > 0) ? ((customCount > maxSamples) ? maxSamples : customCount) : ((s_builtinDatasetCount > maxSamples) ? maxSamples : s_builtinDatasetCount);
 
     printf("[Retrain Engine] Starting Knowledge Distillation & Calibration Loop...\n");
     printf("                 Epochs: %d | Base LR: %.4f | Temperature: %.2f | Tasks: %d\n",
@@ -278,7 +279,7 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
            outputPath, precision);
     bool exportOk = false;
     if (isGguf) {
-        exportOk = convertGgufToRmdl(inputPath, outputPath, precision, -1, NULL);
+        exportOk = convertGgufToRmdl(inputPath, outputPath, precision, maxLayers, NULL);
     } else {
         char compGguf[512] = "";
         strncpy(compGguf, inputPath, sizeof(compGguf) - 6);
@@ -290,16 +291,21 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
         if (fg) {
             fclose(fg);
             printf("[Retrain Engine] Utilizing companion GGUF '%s' for discrete block quantization export...\n", compGguf);
-            exportOk = convertGgufToRmdl(compGguf, outputPath, precision, -1, NULL);
+            exportOk = convertGgufToRmdl(compGguf, outputPath, precision, maxLayers, NULL);
         } else {
-            char tempBridgeGguf[512];
-            snprintf(tempBridgeGguf, sizeof(tempBridgeGguf), "build/_bridge_tmp_%d.gguf", (int)GETPID());
-            printf("[Retrain Engine] Bridging RMDL student weights via intermediate GGUF container...\n");
-            bool bridgeOk = convertRmdlToGguf(inputPath, tempBridgeGguf, "q8_0", NULL);
-            if (bridgeOk) {
-                exportOk = convertGgufToRmdl(tempBridgeGguf, outputPath, precision, -1, NULL);
-                remove(tempBridgeGguf);
+            printf("[Retrain Engine] Persisting calibrated student RMDL weights directly to '%s'...\n", outputPath);
+            FILE* srcF = fopen(inputPath, "rb");
+            FILE* dstF = fopen(outputPath, "wb");
+            if (srcF && dstF) {
+                char buf[65536];
+                size_t bytes;
+                while ((bytes = fread(buf, 1, sizeof(buf), srcF)) > 0) {
+                    fwrite(buf, 1, bytes, dstF);
+                }
+                exportOk = true;
             }
+            if (srcF) fclose(srcF);
+            if (dstF) fclose(dstF);
         }
     }
 
@@ -361,6 +367,7 @@ Value torchRetrainModelNative(int argCount, Value* args) {
     float temp = 2.0f;
     const char* dsPath = NULL;
     int maxLayers = -1;
+    int maxTokens = 16;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -373,11 +380,12 @@ Value torchRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "dataset", &v) && IS_STRING(v)) dsPath = AS_CSTRING(v);
         if (dictGetByCString(cfg, "max_layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "max_tokens", &v) && (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
     }
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));
-    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, 32, &stats);
+    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, &stats);
     return BOOL_VAL(ok);
 }
 

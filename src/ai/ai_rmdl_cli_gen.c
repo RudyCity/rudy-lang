@@ -1,4 +1,4 @@
-﻿#include "rudy/ai/ai_rmdl_engine.h"
+#include "rudy/ai/ai_rmdl_engine.h"
 #include "rudy/ai/ai_rmdl_vocab.h"
 #include "rudy/ai/ai_pure_engine.h"
 #include "rudy/ai/ai_generation.h"
@@ -42,16 +42,43 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     }
     if (ctx == NULL) return rmdlAutoregressiveGeneratePure(modelDict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
 
-    /* 2. Tokenize prompt (with auto-ChatML wrapper for instruct models) */
+    /* 2. Adaptive Thinking Controller & Fast-Path Bypass */
+    bool fastMode = false;
+    Value fastVal;
+    if (dictGetByCString(modelDict, "fast_path", &fastVal) && (IS_BOOL(fastVal) ? AS_BOOL(fastVal) : true)) fastMode = true;
+    if (getenv("RUDY_FAST") != NULL || getenv("RUDY_FAST_PATH") != NULL) fastMode = true;
+
+    /* Heuristic detection: simple greetings or direct question where thinking overhead is unnecessary */
+    if (!fastMode && strlen(prompt) > 0 && strlen(prompt) < 40) {
+        char lowerP[64];
+        int pl = (int)strlen(prompt);
+        if (pl < 63) {
+            for (int i = 0; i < pl; i++) lowerP[i] = (prompt[i] >= 'A' && prompt[i] <= 'Z') ? (char)(prompt[i] + 32) : prompt[i];
+            lowerP[pl] = '\0';
+            if (strcmp(lowerP, "hi") == 0 || strcmp(lowerP, "hello") == 0 || strcmp(lowerP, "halo") == 0 ||
+                strcmp(lowerP, "hai") == 0 || strstr(lowerP, "good morning") || strstr(lowerP, "selamat pagi") ||
+                strstr(lowerP, "who are you") || strstr(lowerP, "siapa kamu")) {
+                fastMode = true;
+            }
+        }
+    }
+
+    /* Tokenize prompt (with auto-ChatML wrapper for instruct models) */
     char* autoPrompt = NULL;
     const char* effectivePrompt = prompt;
     if (ctx->vocab != NULL && strstr(prompt, "<|im_start|>") == NULL && rmdlVocabLookup(ctx->vocab, "<|im_start|>", 12) >= 0) {
         size_t wrapLen = strlen(prompt) + 256;
         autoPrompt = (char*)malloc(wrapLen);
         if (autoPrompt) {
-            snprintf(autoPrompt, wrapLen,
-                     "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.<|im_end|>\n"
-                     "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", prompt);
+            if (fastMode) {
+                snprintf(autoPrompt, wrapLen,
+                         "<|im_start|>system\nYou are a helpful, accurate assistant. Answer directly and concisely.<|im_end|>\n"
+                         "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n", prompt);
+            } else {
+                snprintf(autoPrompt, wrapLen,
+                         "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.<|im_end|>\n"
+                         "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", prompt);
+            }
             effectivePrompt = autoPrompt;
         }
     }
@@ -109,11 +136,12 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
      * - maxTokens applies only to the actual response text after </think> */
     bool inThinkBlock = false;
     int thinkTokensUsed = 0;
+    int thinkTokensBudget = fastMode ? 0 : THINK_TOKEN_BUDGET;
 
     /* 4. Autoregressive Loop */
     while ((generatedCount < maxTokens || inThinkBlock) && totalLen < (SEQ_BUF_SIZE - 4)) {
         /* Safety: bail from think mode if budget exhausted */
-        if (inThinkBlock && thinkTokensUsed >= THINK_TOKEN_BUDGET) {
+        if (inThinkBlock && thinkTokensUsed >= thinkTokensBudget) {
             inThinkBlock = false;
         }
 

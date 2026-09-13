@@ -5,11 +5,12 @@
 import llama
 import rsi
 import time
+import os
 from ai_rsi.evaluator import split_thinking, verify_solution
 
 MODEL_PATH  = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
-GENERATIONS = 3
-MAX_TOKENS  = 160
+GENERATIONS = 10
+MAX_TOKENS  = 120
 N_CTX       = 2048
 TEMPERATURE = 0.4
 TOP_P       = 0.9
@@ -117,6 +118,8 @@ token_stats = {
     "total_tokens": 0
 }
 
+prev_rmdl = MODEL_PATH
+
 for gen in range(1, GENERATIONS + 1):
     trajs       = run_generation(ctx, TASKS, gen, token_stats)
     step_result = rsi.step(session, TASKS, trajs)
@@ -142,10 +145,12 @@ for gen in range(1, GENERATIONS + 1):
         rsi.train_lora(MODEL_PATH, lora_file, {"dataset": dataset_file, "epochs": 2, "rank": 4, "learning_rate": 0.005})
         print(f"     [LORA ADAPTER] Trained & exported adapter: {lora_file} (Rank 4)")
 
-        # Feature 2: Retrained Distilled Model (.rmdl)
+        # Feature 2: Retrained Distilled Model (.rmdl) - Recursive Chain: M_{gen} from M_{gen-1}
         rmdl_file = f"build/rsi_minicpm5_gen{gen}.rmdl"
-        rsi.retrain_model(MODEL_PATH, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": 0.001, "max_layers": 2})
-        print(f"     [RMDL MODEL] Retrained & exported discrete model: {rmdl_file} (Q4_0)")
+        input_model = prev_rmdl if (gen > 1 and os.path.exists(prev_rmdl)) else MODEL_PATH
+        rsi.retrain_model(input_model, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": 0.001, "max_layers": 2, "max_tokens": 8})
+        print(f"     [RMDL MODEL] Retrained & exported discrete model: {rmdl_file} (Q4_0, chained from {input_model})")
+        prev_rmdl = rmdl_file
     print("================================================================================")
 
 print("\n================================================================================")

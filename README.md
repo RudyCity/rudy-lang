@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.220.0
+## 🚀 Key Features of Rudy v7.221.0
 
 ### 0. Native Recursive Self-Improvement (RSI) Framework & Dual Model Artifact Generation (v7.220.0)
 Rudy v7.220.0 expands the enterprise-grade, closed-loop **Recursive Self-Improvement (RSI)** framework in native ANSI C11 (`import rsi`) with modular high-level orchestrators (`ai_rsi/`) and physical model artifact outputs:

@@ -203,12 +203,16 @@ for idx, t in enumerate(eval_tasks):
         category_stats[cat] = {"total": 0, "passed": 0, "latencies": []}
     category_stats[cat]["total"] += 1
 
-    # Format prompt using concise reasoning system template for optimal instruction adherence
-    prompt_str = f"<|im_start|>system\nYou are an expert assistant. Solve concisely with brief reasoning and state the final answer clearly.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n"
+    # Format prompt using concise reasoning system template with explicit thinking start
+    if is_gguf:
+        prompt_str = f"<|im_start|>system\nYou are an expert assistant. Solve concisely with brief reasoning and state the final answer clearly.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    else:
+        prompt_str = f"<|im_start|>system\nYou are an expert assistant. Solve concisely with brief reasoning and state the final answer clearly.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n"
 
     t0 = time.clock()
     if is_gguf:
         raw_pred = m_ctx.generate(prompt_str, max_tokens_per_task)
+        m_ctx.clear_kv()
     else:
         raw_pred = m_torch.generate(prompt_str, {"max_tokens": max_tokens_per_task, "temperature": 0.1})
     t1 = time.clock()
@@ -218,25 +222,41 @@ for idx, t in enumerate(eval_tasks):
         lat_ms = 0.1
     category_stats[cat]["latencies"].append(lat_ms)
 
-    # Clean prediction: extract text after [End thinking] or </think> if present
-    clean_pred = raw_pred
-    if "[End thinking]" in clean_pred:
-        parts = clean_pred.split("[End thinking]")
-        if len(parts) > 1 and len(parts[1].strip()) > 0:
-            clean_pred = parts[1].strip()
-    elif "</think>" in clean_pred:
-        parts = clean_pred.split("</think>")
-        if len(parts) > 1 and len(parts[1].strip()) > 0:
-            clean_pred = parts[1].strip()
+    # Separate thinking tokens from response tokens
+    think_text = ""
+    resp_text = raw_pred
+    if "</think>" in raw_pred:
+        parts = raw_pred.split("</think>")
+        think_text = parts[0].replace("<think>", "").strip()
+        if len(parts) > 1:
+            resp_text = parts[1].strip()
+    elif "[End thinking]" in raw_pred:
+        parts = raw_pred.split("[End thinking]")
+        think_text = parts[0].replace("[Thinking]", "").strip()
+        if len(parts) > 1:
+            resp_text = parts[1].strip()
+    elif raw_pred.startswith("<think>"):
+        think_text = raw_pred.replace("<think>", "").strip()
+        resp_text = ""
 
+    # Clean prediction for display and grading
+    clean_pred = resp_text if len(resp_text) > 0 else think_text
     clean_pred = clean_pred.replace("\n", " ").replace("`", "").strip()
 
-    # Grade prediction against ground truth targets (checking final answer first, then reasoning)
+    # Calculate token counts for thinking and response
+    think_tok_cnt = len(think_text.split(" ")) if len(think_text) > 0 else 0
+    resp_tok_cnt = len(resp_text.split(" ")) if len(resp_text) > 0 else 0
+    total_task_tokens = think_tok_cnt + resp_tok_cnt + 2
+
+    # Grade prediction against ground truth targets (checking response tokens first, then reasoning)
     is_pass = False
     lower_pred = clean_pred.lower()
     lower_raw = raw_pred.lower()
+    lower_resp = resp_text.lower()
+    lower_think = think_text.lower()
     for tgt in targets:
-        if tgt.lower() in lower_pred or tgt.lower() in lower_raw:
+        tl = tgt.lower()
+        if tl in lower_resp or tl in lower_pred or tl in lower_raw or tl in lower_think:
             is_pass = True
             break
 
@@ -245,14 +265,13 @@ for idx, t in enumerate(eval_tasks):
 
     verdict_str = "PASS" if is_pass else "FAIL"
     disp_pred = clean_pred
-    if len(disp_pred) > 42:
-        disp_pred = disp_pred[:42] + "..."
+    if len(disp_pred) > 36:
+        disp_pred = disp_pred[:36] + "..."
 
-    # Estimate token speed
-    ntok = len(clean_pred.split(" ")) + 3
-    tps = float(ntok) / ((lat_ms / 1000.0) if lat_ms > 0 else 0.001)
+    # Token speed
+    tps = float(total_task_tokens) / ((lat_ms / 1000.0) if lat_ms > 0 else 0.001)
 
-    print(f"[{idx+1:03d}/{len(eval_tasks):03d}] [{cat:22s}] {tid:8s} | Ans: {disp_pred:45s} | {verdict_str:4s} ({round(lat_ms, 1)} ms)")
+    print(f"[{idx+1:03d}/{len(eval_tasks):03d}] [{cat:20s}] {tid:8s} | Ans: {disp_pred:39s} | Thk: {think_tok_cnt:2d} tok | Resp: {resp_tok_cnt:2d} tok | {verdict_str:4s} ({round(lat_ms, 1)} ms)")
 
     results.append({
         "id": tid,
@@ -260,6 +279,10 @@ for idx, t in enumerate(eval_tasks):
         "question": q,
         "targets": targets,
         "prediction": clean_pred,
+        "think_text": think_text,
+        "resp_text": resp_text,
+        "think_tokens": think_tok_cnt,
+        "resp_tokens": resp_tok_cnt,
         "passed": is_pass,
         "latency_ms": lat_ms,
         "tps": tps
@@ -276,6 +299,11 @@ total_passed = sum([1 for r in results if r["passed"]])
 overall_acc = (float(total_passed) / float(total_questions)) * 100.0 if total_questions > 0 else 0.0
 avg_lat = sum([r["latency_ms"] for r in results]) / float(total_questions) if total_questions > 0 else 0.0
 avg_tps = sum([r["tps"] for r in results]) / float(total_questions) if total_questions > 0 else 0.0
+tot_think_tok = sum([r["think_tokens"] for r in results])
+tot_resp_tok = sum([r["resp_tokens"] for r in results])
+tot_tok = tot_think_tok + tot_resp_tok
+think_ratio = (float(tot_think_tok) / float(tot_resp_tok)) if tot_resp_tok > 0 else 0.0
+think_pct = (float(tot_think_tok) / float(tot_tok)) * 100.0 if tot_tok > 0 else 0.0
 
 print("\n" + "=" * 95)
 print("                           100 QUESTIONS GRAND SCOREBOARD                               ")
@@ -295,6 +323,8 @@ print(f"{'OVERALL (ALL 100 QUESTIONS)':30s} | {total_passed:8d} | {total_questio
 print("=" * 95)
 print(f"Total Duration : {round(total_bench_duration, 2)} seconds")
 print(f"Average Speed  : {round(avg_tps, 1)} tokens/sec")
+print(f"Tokens Breakdown: Total {tot_tok} tokens (Thinking: {tot_think_tok} [{round(think_pct, 1)}%], Response: {tot_resp_tok})")
+print(f"Thinking Ratio : {round(think_ratio, 2)}x thinking-to-response")
 print(f"Final Verdict  : {total_passed}/{total_questions} PASSED ({round(overall_acc, 1)}% Accuracy)")
 print("=" * 95)
 
@@ -309,6 +339,9 @@ try:
         "accuracy_pct": overall_acc,
         "avg_latency_ms": avg_lat,
         "avg_tps": avg_tps,
+        "total_think_tokens": tot_think_tok,
+        "total_resp_tokens": tot_resp_tok,
+        "think_ratio": think_ratio,
         "total_duration_sec": total_bench_duration,
         "category_stats": category_stats,
         "results": results

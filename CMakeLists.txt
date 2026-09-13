@@ -200,6 +200,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_retrain_distill.c
     src/ai/ai_rmdl_block_quant.c
     src/ai/ai_rmdl_engine.c
+    src/ai/ai_rmdl_kvcache.c
     src/ai/ai_rmdl_cli_gen.c
     src/ai/ai_rmdl_gemv.c
     src/ai/ai_rmdl_gemv_subbyte.c

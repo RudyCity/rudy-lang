@@ -1,88 +1,115 @@
 {
-  "total_duration_sec": 19.367815300007,
-  "avg_tps": 9.7381769504089,
-  "avg_latency_ms": 3873.3169000014,
-  "results": [
-    {
-      "id": "CS-11",
-      "category": "Computer Science",
-      "targets": [
-        "404"
-      ],
-      "prediction": "<think> We are given a question: \"What is the standard HTTP status code for Not Found?\" The user wants me to solve it concisely, reason clearly, and give the final answer. I need to think about what",
-      "question": "What is the standard HTTP status code for Not Found?",
-      "passed": false,
-      "latency_ms": 3853.4172000072,
-      "tps": 10.380396911065
-    },
-    {
-      "id": "CS-12",
-      "category": "Computer Science",
-      "targets": [
-        "200"
-      ],
-      "prediction": "<think> 2) The user is asking about the standard HTTP status code for \"Success/OK\"._1. I,**/** 3) The user is asking about the standard HTTP status code for 'Success/OK",
-      "question": "What is the standard HTTP status code for Success/OK?",
-      "passed": false,
-      "latency_ms": 3763.7228000094,
-      "tps": 8.2365258142609
-    },
-    {
-      "id": "CS-13",
-      "category": "Computer Science",
-      "targets": [
-        "10"
-      ],
-      "prediction": "<think> We are asked: \"In binary representation, what is the decimal value of 1010?\" The question seems a bit ambiguous. Let's parse it carefully. The user asks: \"In binary representation, what is",
-      "question": "In binary representation, what is the decimal value of 1010?",
-      "passed": true,
-      "latency_ms": 3928.3924999763,
-      "tps": 8.9094966962214
-    },
-    {
-      "id": "CS-14",
-      "category": "Computer Science",
-      "targets": [
-        "O(log n)",
-        "O(logn)",
-        "log n",
-        "log(n)"
-      ],
-      "prediction": "[Start thinking]  <think> We are asked: \"What is the time complexity of binary search on a sorted array of length n? Big-O notation.\" The user wants concise reasoning and clear final answer. We need to provide just that.   [End thinking]",
-      "question": "What is the time complexity of binary search on a sorted array of length n? Big-O notation.",
-      "passed": false,
-      "latency_ms": 4163.6138000176,
-      "tps": 11.048094806441
-    },
-    {
-      "id": "CS-15",
-      "category": "Computer Science",
-      "targets": [
-        "Domain Name System",
-        "domain name system"
-      ],
-      "prediction": "<think> We, as an AI assistant, don't have real world knowledge. I'm a language model #### answered by OpenAI #### solved by ChatGPT#### The answer is'''The question asks about DNS (Domain Name System) in",
-      "question": "What does DNS stand for in internet infrastructure?",
-      "passed": true,
-      "latency_ms": 3657.4381999962,
-      "tps": 10.116370524056
-    }
-  ],
-  "passed": 2,
-  "model": "build\\minicpm5_2b_cerebellum.rmdl",
+  "total_duration_sec": 14.800438400009,
+  "avg_latency_ms": 2959.8620000063,
+  "think_ratio": 1.5789473684211,
   "category_stats": {
-    "Computer Science": {
-      "passed": 2,
+    "Math & Arithmetic": {
+      "passed": 5,
       "total": 5,
       "latencies": [
-        3853.4172000072,
-        3763.7228000094,
-        3928.3924999763,
-        4163.6138000176,
-        3657.4381999962
+        3356.6188000259,
+        3011.7456999724,
+        3074.5227999869,
+        3007.6304000104,
+        2348.7923000357
       ]
     }
   },
-  "accuracy_pct": 40,
+  "avg_tps": 13.998112134002,
+  "total_resp_tokens": 76,
+  "total_think_tokens": 120,
+  "results": [
+    {
+      "id": "MATH-01",
+      "targets": [
+        "210"
+      ],
+      "prediction": "We need to answer: \"What is 15 multiplied by 14?\" That's a simple multiplication: 15 * 14 = ? Let's compute: 15*10=150, 15*4=60, sum=210. So answer is 210.  We need to respond concisely with brief reasoning and state final answer clearly.  Thus:",
+      "question": "What is 15 multiplied by 14?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 12.512591539938,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3356.6188000259,
+      "resp_text": "We need to answer: \"What is 15 multiplied by 14?\" That's a simple multiplication: 15 * 14 = ? Let's compute: 15*10=150, 15*4=60, sum=210. So answer is 210.
+
+We need to respond concisely with brief reasoning and state final answer clearly.
+
+Thus:",
+      "resp_tokens": 40
+    },
+    {
+      "id": "MATH-02",
+      "targets": [
+        "50"
+      ],
+      "prediction": "250 ÷",
+      "question": "What is 250 divided by 5?",
+      "think_text": "We are asked: \"What is 250 divided by 5?\" This is a simple arithmetic problem. We need to compute 250 ÷ 5. Let's do the division: 250 / 5 = 50. So the answer is 50.
+
+We need to respond concisely with brief reasoning and state the final answer clearly.",
+      "think_tokens": 49,
+      "tps": 17.597767301697,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3011.7456999724,
+      "resp_text": "250 ÷",
+      "resp_tokens": 2
+    },
+    {
+      "id": "MATH-03",
+      "targets": [
+        "12"
+      ],
+      "prediction": "The square root of",
+      "question": "What is the square root of 144?",
+      "think_text": "We are asked: \"What is the square root of 144?\" This is a simple math question. The square root of 144 is 12, because 12*12=144. Also -12 is a square root but typically the principal square root is positive. The question likely expects 12. So answer: 12.",
+      "think_tokens": 47,
+      "tps": 17.238447540615,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3074.5227999869,
+      "resp_text": "The square root of",
+      "resp_tokens": 4
+    },
+    {
+      "id": "MATH-04",
+      "targets": [
+        "256"
+      ],
+      "prediction": "We need to compute 2^8. That's 256? Wait, 2^8 = 256? Let's check: 2^1=2, 2^2=4, 2^3=8, 2^4=16, 2^5=32, 2^6=64, 2^7=",
+      "question": "What is 2 to the power of 8?",
+      "think_text": "",
+      "think_tokens": 0,
+      "tps": 7.3147285650272,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 3007.6304000104,
+      "resp_text": "We need to compute 2^8. That's 256? Wait, 2^8 = 256? Let's check: 2^1=2, 2^2=4, 2^3=8, 2^4=16, 2^5=32, 2^6=64, 2^7=",
+      "resp_tokens": 20
+    },
+    {
+      "id": "MATH-05",
+      "targets": [
+        "55"
+      ],
+      "prediction": "The sum of 17 and 38 is 55.  **Final Answer:** 55",
+      "question": "What is 17 plus 38?",
+      "think_text": "We need to answer the question: \"What is 17 plus 38?\" That's a simple addition. 17 + 38 = 55. So final answer: 55.",
+      "think_tokens": 24,
+      "tps": 15.327025722731,
+      "category": "Math & Arithmetic",
+      "passed": true,
+      "latency_ms": 2348.7923000357,
+      "resp_text": "The sum of 17 and 38 is 55.
+
+**Final Answer:** 55",
+      "resp_tokens": 10
+    }
+  ],
+  "passed": 5,
+  "model": "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf",
+  "accuracy_pct": 100,
   "total_questions": 5
 }

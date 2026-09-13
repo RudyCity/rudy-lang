@@ -274,6 +274,10 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)ctx->kv_dim * sizeof(float);
     ctx->k_cache = (float*)calloc(1, kvCacheSize);
     ctx->v_cache = (float*)calloc(1, kvCacheSize);
+    if (getDictInt(modelDict, "quant_kv", 0) != 0) {
+        ctx->qkv_cache = rmdlQuantKvCacheCreate(nLayers, maxSeqLen, ctx->kv_dim, nKvHeads);
+        ctx->use_quant_kv = (ctx->qkv_cache != NULL);
+    }
 
     /* 5. Allocate SSM / GDN States */
     size_t ssmConvSize = (size_t)nLayers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float);
@@ -416,6 +420,10 @@ void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
         size_t kvCacheSize = (size_t)ctx->n_layers * (size_t)ctx->max_seq_len * (size_t)ctx->kv_dim * sizeof(float);
         memset(ctx->k_cache, 0, kvCacheSize); memset(ctx->v_cache, 0, kvCacheSize);
     }
+    if (ctx->qkv_cache) {
+        int32_t nKvH = (ctx->n_kv_heads > 0) ? ctx->n_kv_heads : 1;
+        rmdlQuantKvCacheReset(ctx->qkv_cache, ctx->n_layers, ctx->max_seq_len, ctx->kv_dim, nKvH);
+    }
     if (ctx->ssm_conv_state) memset(ctx->ssm_conv_state, 0, (size_t)ctx->n_layers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float));
     if (ctx->ssm_recurrent_state) memset(ctx->ssm_recurrent_state, 0, (size_t)ctx->n_layers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float));
     ctx->current_pos = 0;
@@ -428,6 +436,7 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (ctx->topic_index) { rmdlTopicIndexFree(ctx->topic_index); ctx->topic_index = NULL; }
     if (ctx->neuron_cache) { rmdlNeuronCacheFree(ctx->neuron_cache); ctx->neuron_cache = NULL; }
     if (ctx->active_neuron_mask) { free(ctx->active_neuron_mask); ctx->active_neuron_mask = NULL; }
+    if (ctx->qkv_cache) { rmdlQuantKvCacheFree(ctx->qkv_cache); ctx->qkv_cache = NULL; }
     for (int32_t i = 0; i < ctx->n_layers; i++) {
         RmdlLayerWeights* lw = &ctx->layers[i];
         free(lw->attn_norm_f); free(lw->ffn_norm_f);
@@ -532,46 +541,35 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             /* RoPE Rotary Embedding */
             rmdlApplyRoPE(ctx->q_buf, ctx->k_buf, pos, hDim, ctx->rope_dim, nHeads, nKvHeads, ctx->rope_theta);
 
-            /* Store in KV Cache */
-            size_t kvOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)pos) * (size_t)kvDim;
-            memcpy(ctx->k_cache + kvOff, ctx->k_buf, (size_t)kvDim * sizeof(float));
-            memcpy(ctx->v_cache + kvOff, ctx->v_buf, (size_t)kvDim * sizeof(float));
+            /* Store in KV Cache (Quantized INT8 or Full FP32) */
+            if (ctx->use_quant_kv && ctx->qkv_cache) {
+                rmdlQuantKvCacheStoreToken(ctx->qkv_cache, l, pos, ctx->max_seq_len, kvDim, nKvHeads, hDim, ctx->k_buf, ctx->v_buf);
+            } else {
+                size_t kvOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)pos) * (size_t)kvDim;
+                memcpy(ctx->k_cache + kvOff, ctx->k_buf, (size_t)kvDim * sizeof(float));
+                memcpy(ctx->v_cache + kvOff, ctx->v_buf, (size_t)kvDim * sizeof(float));
+            }
 
-            /* Multi-Head Attention */
+            /* FlashAttention-2 Online Softmax Multi-Head Attention (arbitrary context length, zero scratch allocations) */
             float qkScale = 1.0f / sqrtf((float)hDim);
             int evalLen = pos + 1;
             if (evalLen > ctx->max_seq_len) evalLen = ctx->max_seq_len;
-            if (evalLen > 512) evalLen = 512;
             int gqaRatio = (nKvHeads > 0) ? (nHeads / nKvHeads) : 1;
             if (gqaRatio <= 0) gqaRatio = 1;
+            size_t layerKvOffset = (size_t)l * (size_t)ctx->max_seq_len * (size_t)kvDim;
             int32_t h;
 #if defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
             for (h = 0; h < nHeads; h++) {
-                float scores[512];
                 int32_t kvHead = h / gqaRatio;
                 const float* qH = ctx->q_buf + (int64_t)h * hDim;
                 float* outH = ctx->attn_out_buf + (int64_t)h * hDim;
 
-                float maxScore = -1e30f;
-                for (int t = 0; t < evalLen; t++) {
-                    size_t tKOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim + (size_t)kvHead * (size_t)hDim;
-                    scores[t] = rmdlVecDot(qH, ctx->k_cache + tKOff, hDim) * qkScale;
-                    if (scores[t] > maxScore) maxScore = scores[t];
-                }
-
-                float sumExp = 0.0f;
-                for (int t = 0; t < evalLen; t++) {
-                    float ev = expf(scores[t] - maxScore);
-                    scores[t] = ev; sumExp += ev;
-                }
-                float invSum = sumExp > 0.0f ? 1.0f / sumExp : 0.0f;
-                for (int64_t d = 0; d < hDim; d++) outH[d] = 0.0f;
-
-                for (int t = 0; t < evalLen; t++) {
-                    size_t tVOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)t) * (size_t)kvDim + (size_t)kvHead * (size_t)hDim;
-                    rmdlVecAddScaled(outH, ctx->v_cache + tVOff, scores[t] * invSum, hDim);
+                if (ctx->use_quant_kv && ctx->qkv_cache) {
+                    rmdlFlashAttentionOnlineSoftmaxI8(qH, ctx->qkv_cache, l, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, outH);
+                } else {
+                    rmdlFlashAttentionOnlineSoftmaxF32(qH, ctx->k_cache, ctx->v_cache, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, layerKvOffset, outH);
                 }
             }
 

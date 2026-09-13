@@ -463,15 +463,22 @@ int handleModelCommand(int argc, const char** argv) {
 
             const char* loraPath = NULL;
             int nThreads = 8;
+            bool fastFlag = false;
             bool gpuFlag = false;
             for (int j = 2; j < argc; j++) {
                 if ((strcmp(argv[j], "--max-tokens") == 0 || strcmp(argv[j], "--tokens") == 0) && j + 1 < argc) maxT = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
                 else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
+                else if (strcmp(argv[j], "--fast") == 0 || strcmp(argv[j], "--no-think") == 0) fastFlag = true;
                 else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
                 else if ((strcmp(argv[j], "--threads") == 0 || strcmp(argv[j], "-t") == 0) && j + 1 < argc) nThreads = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--gpu") == 0 || strcmp(argv[j], "--cuda") == 0) gpuFlag = true;
             }
+#if defined(_WIN32)
+            if (fastFlag) _putenv("RUDY_FAST=1"); else _putenv("RUDY_FAST=");
+#else
+            if (fastFlag) setenv("RUDY_FAST", "1", 1); else unsetenv("RUDY_FAST");
+#endif
 #if defined(_OPENMP)
             if (nThreads > 0) omp_set_num_threads(nThreads);
 #endif
