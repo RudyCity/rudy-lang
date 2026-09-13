@@ -443,7 +443,7 @@ int handleModelCommand(int argc, const char** argv) {
 
             const char* loraPath = NULL;
             for (int j = 2; j < argc; j++) {
-                if (strcmp(argv[j], "--max-tokens") == 0 && j + 1 < argc) maxT = atoi(argv[++j]);
+                if ((strcmp(argv[j], "--max-tokens") == 0 || strcmp(argv[j], "--tokens") == 0) && j + 1 < argc) maxT = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--temp") == 0 && j + 1 < argc) tmp = atof(argv[++j]);
                 else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
                 else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
