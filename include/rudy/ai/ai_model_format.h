@@ -111,7 +111,8 @@ typedef struct {
     uint32_t graphLen;          // Length of graph description
     uint64_t weightsLen;        // Length of raw weights payload
     uint32_t checksum;          // Checksum of payload
-    char reserved[8];           // Reserved for future extensions
+    uint32_t vocabCount;        // Number of embedded vocabulary tokens (0 if none)
+    uint32_t vocabLen;          // Byte length of embedded vocabulary payload
 } RmdlHeader;
 #pragma pack(pop)
 

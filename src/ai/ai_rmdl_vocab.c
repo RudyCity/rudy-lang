@@ -11,15 +11,17 @@
 #if defined(_WIN32)
 #include <windows.h>
 #define FSEEK64 _fseeki64
+#define FTELL64 _ftelli64
 #else
 #include <dirent.h>
 #define FSEEK64 fseeko
+#define FTELL64 ftello
 #endif
 
 #define GGUF_MAGIC 0x46554747
 
 
-static RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
+RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
     if (!ggufPath) return NULL;
     FILE* f = fopen(ggufPath, "rb");
     if (!f) return NULL;
@@ -243,6 +245,166 @@ RmdlVocab* rmdlVocabLoadCompanion(const char* modelFilepath) {
     }
 
     return NULL;
+}
+
+#define RMDL_VOCAB_MAGIC 0x564F4342 /* "VOCB" */
+
+bool rmdlVocabSerialize(const RmdlVocab* vocab, FILE* outF, uint32_t* outLen) {
+    if (!vocab || !outF) return false;
+
+    uint32_t magic = RMDL_VOCAB_MAGIC;
+    int32_t eos = vocab->eos_id;
+    int32_t bos = vocab->bos_id;
+    uint32_t count = (uint32_t)vocab->count;
+
+    fwrite(&magic, sizeof(uint32_t), 1, outF);
+    fwrite(&eos, sizeof(int32_t), 1, outF);
+    fwrite(&bos, sizeof(int32_t), 1, outF);
+
+    uint32_t totalBytes = 12;
+    for (uint32_t i = 0; i < count; i++) {
+        const char* s = vocab->id_to_token[i] ? vocab->id_to_token[i] : "";
+        uint16_t slen = (uint16_t)strlen(s);
+        fwrite(&slen, sizeof(uint16_t), 1, outF);
+        if (slen > 0) fwrite(s, 1, (size_t)slen, outF);
+        totalBytes += 2 + (uint32_t)slen;
+    }
+
+    if (outLen) *outLen = totalBytes;
+    return true;
+}
+
+RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen) {
+    (void)byteLen;
+    if (!inF || tokenCount == 0) return NULL;
+
+    uint32_t magic = 0;
+    int32_t eos = -1, bos = -1;
+    if (fread(&magic, sizeof(uint32_t), 1, inF) != 1 || magic != RMDL_VOCAB_MAGIC) return NULL;
+    if (fread(&eos, sizeof(int32_t), 1, inF) != 1 || fread(&bos, sizeof(int32_t), 1, inF) != 1) return NULL;
+
+    RmdlVocab* vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
+    if (!vocab) return NULL;
+
+    vocab->count = (int32_t)tokenCount;
+    vocab->eos_id = eos;
+    vocab->bos_id = bos;
+    vocab->id_to_token = (char**)calloc(tokenCount, sizeof(char*));
+
+    uint32_t cap = 16;
+    while (cap < (tokenCount * 2)) cap *= 2;
+    vocab->mask = cap - 1;
+    vocab->entries = (RmdlVocabEntry*)calloc(cap, sizeof(RmdlVocabEntry));
+
+    for (uint32_t i = 0; i < tokenCount; i++) {
+        uint16_t slen = 0;
+        if (fread(&slen, sizeof(uint16_t), 1, inF) != 1) break;
+        char* s = (char*)malloc((size_t)slen + 1);
+        if (!s) break;
+        if (slen > 0) {
+            if (fread(s, 1, (size_t)slen, inF) != (size_t)slen) {
+                free(s);
+                break;
+            }
+        }
+        s[slen] = '\0';
+        vocab->id_to_token[i] = s;
+
+        if (vocab->entries) {
+            uint32_t h = hashString(s, (int)slen);
+            uint32_t idx = h & vocab->mask;
+            while (vocab->entries[idx].str != NULL) {
+                idx = (idx + 1) & vocab->mask;
+            }
+            vocab->entries[idx].hash = h;
+            vocab->entries[idx].len = (uint32_t)slen;
+            vocab->entries[idx].str = s;
+            vocab->entries[idx].id = (int32_t)i;
+        }
+    }
+
+    return vocab;
+}
+
+RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCount, uint32_t byteLen) {
+    if (!data || tokenCount == 0 || byteLen < 12) return NULL;
+
+    uint32_t magic = *(const uint32_t*)data;
+    if (magic != RMDL_VOCAB_MAGIC) return NULL;
+    int32_t eos = *(const int32_t*)(data + 4);
+    int32_t bos = *(const int32_t*)(data + 8);
+    size_t cur = 12;
+
+    RmdlVocab* vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
+    if (!vocab) return NULL;
+
+    vocab->count = (int32_t)tokenCount;
+    vocab->eos_id = eos;
+    vocab->bos_id = bos;
+    vocab->id_to_token = (char**)calloc(tokenCount, sizeof(char*));
+
+    uint32_t cap = 16;
+    while (cap < (tokenCount * 2)) cap *= 2;
+    vocab->mask = cap - 1;
+    vocab->entries = (RmdlVocabEntry*)calloc(cap, sizeof(RmdlVocabEntry));
+
+    for (uint32_t i = 0; i < tokenCount; i++) {
+        if (cur + 2 > byteLen) break;
+        uint16_t slen = *(const uint16_t*)(data + cur);
+        cur += 2;
+        if (cur + slen > byteLen) break;
+
+        char* s = (char*)malloc((size_t)slen + 1);
+        if (!s) break;
+        if (slen > 0) memcpy(s, data + cur, slen);
+        s[slen] = '\0';
+        cur += slen;
+        vocab->id_to_token[i] = s;
+
+        if (vocab->entries) {
+            uint32_t h = hashString(s, (int)slen);
+            uint32_t idx = h & vocab->mask;
+            while (vocab->entries[idx].str != NULL) {
+                idx = (idx + 1) & vocab->mask;
+            }
+            vocab->entries[idx].hash = h;
+            vocab->entries[idx].len = (uint32_t)slen;
+            vocab->entries[idx].str = s;
+            vocab->entries[idx].id = (int32_t)i;
+        }
+    }
+
+    return vocab;
+}
+
+RmdlVocab* rmdlVocabLoad(const char* modelFilepath) {
+    if (!modelFilepath) return NULL;
+
+    FILE* f = fopen(modelFilepath, "rb");
+    if (f) {
+        RmdlHeader h;
+        if (fread(&h, sizeof(RmdlHeader), 1, f) == 1 && memcmp(h.magic, "RMDL", 4) == 0) {
+            if (h.vocabCount > 0 && h.vocabLen > 0) {
+                int64_t vocabOffset = (int64_t)sizeof(RmdlHeader) + (int64_t)h.metadataLen +
+                                      (int64_t)h.graphLen + (int64_t)h.weightsLen;
+                FSEEK64(f, vocabOffset, SEEK_SET);
+                RmdlVocab* v = rmdlVocabDeserialize(f, h.vocabCount, h.vocabLen);
+                if (!v) {
+                    FSEEK64(f, 0, SEEK_END);
+                    int64_t fsz = FTELL64(f);
+                    if (fsz > (int64_t)(h.vocabLen + 4)) {
+                        FSEEK64(f, fsz - 4 - (int64_t)h.vocabLen, SEEK_SET);
+                        v = rmdlVocabDeserialize(f, h.vocabCount, h.vocabLen);
+                    }
+                }
+                fclose(f);
+                if (v) return v;
+            }
+        }
+        fclose(f);
+    }
+
+    return rmdlVocabLoadCompanion(modelFilepath);
 }
 
 void rmdlVocabFree(RmdlVocab* vocab) {
@@ -614,7 +776,7 @@ static bool resolveCompanionGgufPath(const char* modelFilepath, char* outPath, s
 }
 
 /* Read architecture hyperparameters from a GGUF file */
-static RmdlArchParams ggufParseArchParams(const char* ggufPath) {
+RmdlArchParams ggufParseArchParams(const char* ggufPath) {
     RmdlArchParams p;
     memset(&p, 0, sizeof(p));
     p.rope_theta = 10000.0f; /* sensible default */

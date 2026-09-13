@@ -36,7 +36,12 @@ typedef struct {
     bool    valid;            /* true if params were successfully loaded */
 } RmdlArchParams;
 
+RmdlVocab*     rmdlVocabLoad(const char* modelFilepath);
 RmdlVocab*     rmdlVocabLoadCompanion(const char* modelFilepath);
+RmdlVocab*     rmdlVocabParseFromGguf(const char* ggufPath);
+bool           rmdlVocabSerialize(const RmdlVocab* vocab, FILE* outF, uint32_t* outLen);
+RmdlVocab*     rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen);
+RmdlVocab*     rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCount, uint32_t byteLen);
 void           rmdlVocabFree(RmdlVocab* vocab);
 int32_t        rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len);
 int            rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens);
@@ -44,5 +49,6 @@ char*          rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, in
 
 /* Load architecture hyperparams from companion GGUF (uses same path search as vocab) */
 RmdlArchParams rmdlLoadArchFromGguf(const char* modelFilepath);
+RmdlArchParams ggufParseArchParams(const char* ggufPath);
 
 #endif /* RUDY_AI_RMDL_VOCAB_H */

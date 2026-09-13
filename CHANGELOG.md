@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.216.0] - 2026-09-13
+
+### Added
+- **Embedded Tokenizer Vocabulary & Standalone Native RMDL Binary (`include/rudy/ai/ai_model_format.h`, `include/rudy/ai/ai_rmdl_vocab.h`, `src/ai/ai_rmdl_vocab.c`)**:
+  - Embedded the full BPE tokenizer vocabulary section directly into the `.rmdl` binary container format via `header.vocabCount` and `header.vocabLen` in `RmdlHeader`, preserving the 64-byte header size.
+  - Implemented compact binary vocabulary serialization (`rmdlVocabSerialize`) with `VOCB` magic, `eos_id`, `bos_id`, and length-prefixed token strings (~1.45 MB for 130,560 tokens).
+  - Implemented zero-copy memory deserialization (`rmdlVocabDeserializeFromMemory`) for `mmap` and streaming deserialization (`rmdlVocabDeserialize`) with open-addressing hash table lookup (`rmdlVocabLookup`).
+- **Complete Architecture Hyperparameters in RMDL Metadata (`src/ai/ai_gguf_converter.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - Embedded full model hyperparameters (`kv_heads`, `head_dim`, `rope_dim`, `rope_theta`, `intermediate_dim`, `vocab_size`) directly into the RMDL metadata string during conversion.
+  - Runtime loads all architecture parameters natively from `modelDict`, eliminating any reliance on companion `.gguf` files and operating as a 100% self-contained standalone binary model.
+- **Robust Graph Length & Vocab Offset Alignment (`src/ai/ai_gguf_converter.c`, `src/ai/ai_rmdl_vocab.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - Patched `header.graphLen` with the exact written byte length of the layer graph and tensor descriptor table, ensuring byte-precise pointer alignment to the embedded vocabulary section.
+  - Added dual fallback resolution (header offset + trailer-relative `fileSize - 4 - vocabLen`) for maximum backward and forward compatibility across memory-mapped and streaming execution modes.
+
 ## [7.215.0] - 2026-09-13
 
 ### Added

@@ -3,6 +3,7 @@
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_gemv.h"
 #include "rudy/ai/ai_rmdl_topic_index.h"
+#include "rudy/ai/ai_rmdl_vocab.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
@@ -151,21 +152,12 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             if (strcmp(keyBuf, "tokenizer.ggml.tokens") == 0) {
                 vocabSize = (uint32_t)alen;
             }
-            if (etype == 8) { // string array
-                for (uint64_t a = 0; a < alen; a++) {
-                    uint64_t strLen = 0;
-                    if (fread(&strLen, sizeof(uint64_t), 1, fIn) != 1) break;
-                    FSEEK64(fIn, (int64_t)strLen, SEEK_CUR);
-                }
-            } else if (etype == 4 || etype == 5 || etype == 6) {
-                FSEEK64(fIn, (int64_t)(alen * 4), SEEK_CUR);
-            } else if (etype == 10 || etype == 11 || etype == 12) {
-                FSEEK64(fIn, (int64_t)(alen * 8), SEEK_CUR);
-            } else if (etype == 0 || etype == 1 || etype == 7) {
-                FSEEK64(fIn, (int64_t)alen, SEEK_CUR);
-            } else if (etype == 2 || etype == 3) {
-                FSEEK64(fIn, (int64_t)(alen * 2), SEEK_CUR);
-            }
+            if (etype == 8) {
+                for (uint64_t a = 0; a < alen; a++) { uint64_t sl = 0; if (fread(&sl, 8, 1, fIn) != 1) break; FSEEK64(fIn, (int64_t)sl, SEEK_CUR); }
+            } else if (etype == 4 || etype == 5 || etype == 6) { FSEEK64(fIn, (int64_t)(alen * 4), SEEK_CUR);
+            } else if (etype == 10 || etype == 11 || etype == 12) { FSEEK64(fIn, (int64_t)(alen * 8), SEEK_CUR);
+            } else if (etype == 0 || etype == 1 || etype == 7) { FSEEK64(fIn, (int64_t)alen, SEEK_CUR);
+            } else if (etype == 2 || etype == 3) { FSEEK64(fIn, (int64_t)(alen * 2), SEEK_CUR); }
         } else {
             FSEEK64(fIn, 4, SEEK_CUR);
         }
@@ -305,32 +297,38 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     char* outStreamBuf = (char*)malloc(GGUF_STREAM_IO_BUF);
     if (outStreamBuf) setvbuf(fOut, outStreamBuf, _IOFBF, GGUF_STREAM_IO_BUF);
 
-    // Prepare metadata buffer
+    // Parse arch params & vocab for 100% standalone RMDL
+    RmdlArchParams ap = ggufParseArchParams(ggufPath);
+    RmdlVocab* vocab = rmdlVocabParseFromGguf(ggufPath);
+    uint32_t vBytes = 0;
+    if (vocab) {
+        vBytes = 12;
+        for (int32_t i = 0; i < vocab->count; i++) {
+            vBytes += 2 + (uint32_t)strlen(vocab->id_to_token[i]);
+        }
+    }
+
+    // Prepare metadata buffer with complete hyperparameters
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=GGUF;source_gguf=%s;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, ggufPath, optNoise ? "true" : "false",
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
+        RUDY_VERSION, arch, blockCount, embeddingLength, headCount,
+        ap.n_kv_heads > 0 ? ap.n_kv_heads : (int32_t)headCount,
+        ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
+        ap.rope_dim > 0 ? ap.rope_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
+        ap.rope_theta > 0.0f ? ap.rope_theta : 10000.0f,
+        ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4),
+        vocabSize, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold);
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
     if (sLayers) {
-        // Layer 0: Embedding
-        strcpy(sLayers[0].typeName, "Embedding");
-        sLayers[0].inFeatures = (int32_t)vocabSize;
-        sLayers[0].outFeatures = (int32_t)embeddingLength;
-        sLayers[0].weightTensorIdx = 0;
-        // Layers 1..blockCount: TransformerBlock
+        strcpy(sLayers[0].typeName, "Embedding"); sLayers[0].inFeatures = (int32_t)vocabSize; sLayers[0].outFeatures = (int32_t)embeddingLength;
         for (uint32_t b = 1; b <= blockCount; b++) {
-            strcpy(sLayers[b].typeName, "TransformerBlock");
-            sLayers[b].inFeatures = (int32_t)embeddingLength;
-            sLayers[b].outFeatures = (int32_t)embeddingLength;
-            sLayers[b].weightTensorIdx = (int32_t)b;
+            strcpy(sLayers[b].typeName, "TransformerBlock"); sLayers[b].inFeatures = sLayers[b].outFeatures = (int32_t)embeddingLength; sLayers[b].weightTensorIdx = (int32_t)b;
         }
-        // Final Layer: LM Head
-        strcpy(sLayers[totalRmdlLayers - 1].typeName, "Linear");
-        sLayers[totalRmdlLayers - 1].inFeatures = (int32_t)embeddingLength;
-        sLayers[totalRmdlLayers - 1].outFeatures = (int32_t)vocabSize;
+        strcpy(sLayers[totalRmdlLayers - 1].typeName, "Linear"); sLayers[totalRmdlLayers - 1].inFeatures = (int32_t)embeddingLength; sLayers[totalRmdlLayers - 1].outFeatures = (int32_t)vocabSize;
         sLayers[totalRmdlLayers - 1].weightTensorIdx = (int32_t)(convertedTensors > 0 ? convertedTensors - 1 : 0);
     }
 
@@ -360,6 +358,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     header.graphLen = graphLen;
     header.weightsLen = weightsLen;
     header.checksum = adler32Checksum(metaBuf, (size_t)metaLen);
+    header.vocabCount = vocab ? (uint32_t)vocab->count : 0;
+    header.vocabLen = vBytes;
 
     fwrite(&header, sizeof(RmdlHeader), 1, fOut);
     fwrite(metaBuf, 1, (size_t)metaLen, fOut);
@@ -749,17 +749,26 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     if (writeBuf) free(writeBuf);
     if (sampleBuf) free(sampleBuf);
 
-    /* Compute actual weight bytes written and patch header if needed */
+    /* Compute actual weight bytes written and serialize embedded vocab */
     int64_t weightDataEndPos = FTELL64(fOut);
-    uint64_t actualWeightsLen = (uint64_t)(weightDataEndPos - weightDataStartPos);
-    if (actualWeightsLen != weightsLen) {
-        header.weightsLen = actualWeightsLen;
-        fflush(fOut);
-        FSEEK64(fOut, 0, SEEK_SET);
-        fwrite(&header, sizeof(RmdlHeader), 1, fOut);
-        fflush(fOut);
-        FSEEK64(fOut, weightDataEndPos, SEEK_SET);
+    header.graphLen = (uint32_t)(weightDataStartPos - (int64_t)sizeof(RmdlHeader) - (int64_t)metaLen);
+    header.weightsLen = (uint64_t)(weightDataEndPos - weightDataStartPos);
+
+    if (vocab != NULL) {
+        uint32_t writtenVocabBytes = 0;
+        rmdlVocabSerialize(vocab, fOut, &writtenVocabBytes);
+        header.vocabCount = (uint32_t)vocab->count;
+        header.vocabLen = writtenVocabBytes;
+        rmdlVocabFree(vocab);
+        vocab = NULL;
     }
+
+    int64_t fileEndPos = FTELL64(fOut);
+    fflush(fOut);
+    FSEEK64(fOut, 0, SEEK_SET);
+    fwrite(&header, sizeof(RmdlHeader), 1, fOut);
+    fflush(fOut);
+    FSEEK64(fOut, fileEndPos, SEEK_SET);
 
     // Append trailer
     fwrite(RMDL_TRAILER, 1, 4, fOut);
