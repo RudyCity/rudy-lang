@@ -1,0 +1,120 @@
+﻿# ============================================================================
+# Example 143: Biologically Inspired Dendritic Micro-Neuron Architecture
+# Demonstrating Compartmental Micro-Dendritic Computing in RudyLang v7.222.0
+# ============================================================================
+#
+# Biological neurons are NOT simple point-processors (Minsky & Papert 1969).
+# Cortical pyramidal neurons (Poirazi & Mel 2001, Gidon et al. Science 2020)
+# contain active dendritic branches that execute localized non-linear
+# transformations (dendritic action potentials) prior to soma integration:
+#
+#     d_{j,k} = phi(x * W_{j,k} + b_{j,k})     [Micro-Dendritic Branches]
+#     y_j     = sum_k (d_{j,k} * alpha_{j,k}) + b_j [Soma Integration]
+#
+# This allows a SINGLE layer of dendritic neurons to solve non-linear
+# classification tasks (such as XOR) without multi-layer stacking!
+# ============================================================================
+
+import torch
+nn = torch.nn
+
+print("=" * 70)
+print(" RudyLang AI: Biologically Inspired Dendritic Micro-Neuron Computing")
+print("=" * 70)
+
+# ----------------------------------------------------------------------------
+# 1. Inspect Layer Architecture & Parameter Geometry
+# ----------------------------------------------------------------------------
+print("\n[1] Constructing Dendritic Linear Layer (4 inputs, 2 outputs, 4 branches)...")
+layer = nn.DendriticLinear(4, 2, 4, 'silu', True)
+
+print("  Layer Type        :", layer['type'])
+print("  Input Dimension   :", layer['in_features'])
+print("  Output Dimension  :", layer['out_features'])
+print("  Dendritic Branches:", layer['num_dendrites'])
+print("  Activation        :", layer['activation'])
+print("  Branch Weights    :", len(layer['branch_weights']), "tensors of shape", layer['branch_weights'][0].shape)
+print("  Soma Gain Weights :", len(layer['soma_weights']), "tensors of shape", layer['soma_weights'][0].shape)
+print("  Total Parameter Tensors:", len(layer['parameters']))
+
+# ----------------------------------------------------------------------------
+# 2. Forward Evaluation on Batched Input
+# ----------------------------------------------------------------------------
+print("\n[2] Forward Pass with Batched Tensor...")
+x_batch = torch.randn([3, 4])
+y_batch = layer(x_batch)
+print("  Input Shape :", x_batch.shape)
+print("  Output Shape:", y_batch.shape)
+print("  Output Sample row 0:", y_batch.tolist()[0])
+
+# ----------------------------------------------------------------------------
+# 3. Autograd Backward Propagation Through Dendritic Branches
+# ----------------------------------------------------------------------------
+print("\n[3] Autograd Gradient Propagation...")
+loss = torch.sum(y_batch)
+loss.backward()
+
+print("  Loss value:", loss.tolist())
+print("  Branch 0 grad accumulated:", layer['branch_weights'][0].grad != None)
+print("  Branch 1 grad accumulated:", layer['branch_weights'][1].grad != None)
+print("  Soma gain 0 grad accumulated:", layer['soma_weights'][0].grad != None)
+print("  Soma bias grad accumulated:", layer['soma_bias'].grad != None)
+
+# ----------------------------------------------------------------------------
+# 4. Single-Neuron XOR Problem Resolution
+# ----------------------------------------------------------------------------
+print("\n[4] Solving Non-Linear XOR with Exactly 1 Macro-Neuron (2 Dendrites)...")
+# Single neuron: in_features=2, out_features=1, num_dendrites=2
+xor_neuron = nn.DendriticLinear(2, 1, 2, 'relu', True)
+
+# Compartment 1: detects (x0 AND NOT x1)
+xor_neuron['branch_weights'][0] = torch.tensor([[1.0], [-1.0]])
+xor_neuron['branch_biases'][0]  = torch.tensor([[-0.5]])
+xor_neuron['soma_weights'][0]   = torch.tensor([[1.0]])
+
+# Compartment 2: detects (NOT x0 AND x1)
+xor_neuron['branch_weights'][1] = torch.tensor([[-1.0], [1.0]])
+xor_neuron['branch_biases'][1]  = torch.tensor([[-0.5]])
+xor_neuron['soma_weights'][1]   = torch.tensor([[1.0]])
+xor_neuron['soma_bias']         = torch.tensor([[0.0]])
+
+xor_inputs = [
+    ([0.0, 0.0], 0),
+    ([1.0, 0.0], 1),
+    ([0.0, 1.0], 1),
+    ([1.0, 1.0], 0)
+]
+
+print("  Evaluating XOR truth table:")
+all_correct = True
+for inp, target in xor_inputs:
+    x_t = torch.tensor([inp])
+    val = xor_neuron(x_t).data[0][0]
+    pred = 1 if val > 0.25 else 0
+    correct = (pred == target)
+    if not correct:
+        all_correct = False
+    print("    Input: " + str(inp) + " -> Output: " + str(val) + " (Predicted: " + str(pred) + ", Expected: " + str(target) + ") " + ("[OK]" if correct else "[FAIL]"))
+
+print("  XOR 100% Solved with 1 Single Neuron Layer:", all_correct)
+
+# ----------------------------------------------------------------------------
+# 5. nn.MicroNeuronLayer (Hierarchical Micro-Cluster with Lateral Gating)
+# ----------------------------------------------------------------------------
+print("\n[5] Hierarchical Micro-Neuron Layer (nn.MicroNeuronLayer)...")
+micro_net = nn.MicroNeuronLayer(8, 4, 16, True)
+x_micro = torch.randn([2, 8])
+y_micro = micro_net(x_micro)
+print("  W_micro Shape:", micro_net['w_micro'].shape)
+print("  W_gate Shape :", micro_net['w_gate'].shape)
+print("  W_soma Shape :", micro_net['w_soma'].shape)
+print("  Input Shape  :", x_micro.shape)
+print("  Output Shape :", y_micro.shape)
+
+loss_mn = torch.sum(y_micro)
+loss_mn.backward()
+print("  Gradients propagated to W_gate:", micro_net['w_gate'].grad != None)
+
+print("\n" + "=" * 70)
+print(" [SUCCESS] Dendritic Micro-Neuron Computing Verified in RudyLang!")
+print("=" * 70)

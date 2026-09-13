@@ -1,6 +1,18 @@
 # Changelog
 
-## [7.224.0] - 2026-09-14
+## [7.225.0] - 2026-09-14
+
+### Added
+- **Biologically Inspired Dendritic Micro-Neuron Architecture (`include/rudy/ai/ai_dendritic_arch.h`, `src/ai/ai_dendritic_arch.c`, `src/ai/nn.c`, `src/ai/torch.c`)**:
+  - Implemented `nn.DendriticLinear(in_features, out_features, num_dendrites=4, activation='silu', bias=True)`:
+    - Compartmental micro-dendritic computing based on biological cortical pyramidal neurons (Poirazi & Mel 2001, Gidon et al. *Science* 2020).
+    - Each macro-neuron contains $K$ independent dendritic branch compartments computing localized non-linear transformations ($d_{j,k} = \phi(x \cdot W_{j,k} + b_{j,k})$) prior to soma integration ($y_j = \sum_k d_{j,k} \alpha_{j,k} + b_j$).
+    - Enables solving complex non-linear problems (such as the XOR non-linear decision boundary) **with a single layer of neurons**, overcoming the classical Minsky & Papert (1969) single-layer perceptron limitation.
+  - Implemented `nn.MicroNeuronLayer(in_features, out_features, micro_dim=16, bias=True)`:
+    - Hierarchical micro-circuit layer featuring lateral dendritic spine gating (NMDA spike modeling) and soma projection: $H = \text{SiLU}(X W_{\text{micro}} + b_{\text{micro}}) \odot \sigma(X W_{\text{gate}})$, $Y = H W_{\text{soma}} + b_{\text{soma}}$.
+  - Fully integrated with Rudy's native tensor autograd engine: reverse-mode automatic differentiation propagates exact gradients back through all dendritic branch weights, branch biases, soma gain modulations, and soma biases via `loss.backward()`.
+  - Added unit test Suite #213 in `tests/test_suite_dendritic_arch.c` verifying layer construction, forward execution, autograd backward pass, and 100% accurate 1-layer XOR solution.
+  - Added runnable example `examples/143_dendritic_micro_neurons.rdy`.
 
 ### Added
 - **RSI Multi-Generation Calibration on 72-Topic Semantic Index Models (`src/ai/ai_rsi_engine.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`, `ai_rsi/run_rsi_72topics.rdy`)**:

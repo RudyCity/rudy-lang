@@ -8,9 +8,20 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.224.0
+## 🚀 Key Features of Rudy v7.225.0
 
-### 0. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN Routing (v7.223.0)
+### 0. Biologically Inspired Dendritic Micro-Neuron Computing (v7.225.0)
+Rudy v7.225.0 introduces **Dendritic Micro-Neuron Computing** to Rudy's native deep learning library (`import torch`, `nn`):
+- **Active Dendritic Branch Compartments (`nn.DendriticLinear`)**:
+  - Implements cortical pyramidal neuron mechanics (Poirazi & Mel 2001, Gidon et al. *Science* 2020) where each macro-neuron contains $K$ internal dendritic branches executing local non-linear transformations ($d_{j,k} = \text{SiLU}(x \cdot W_{j,k} + b_{j,k})$) before soma integration ($y_j = \sum_k d_{j,k} \alpha_{j,k} + b_j$).
+  - **Overcomes Single-Layer Perceptron Limits**: A single `nn.DendriticLinear` layer solves non-linear decision boundaries (such as the XOR problem) **in exactly 1 layer**, overcoming the classic Minsky & Papert (1969) limitation without deep network stacking.
+- **Hierarchical Micro-Cluster Architecture (`nn.MicroNeuronLayer`)**:
+  - Models dendritic spine clusters with lateral NMDA spike gating and soma projection: $H = \text{SiLU}(X W_{\text{micro}} + b_{\text{micro}}) \odot \sigma(X W_{\text{gate}})$, $Y = H W_{\text{soma}} + b_{\text{soma}}$.
+- **Full Reverse-Mode Autograd Differentiation**:
+  - Reverse-mode autograd propagates exact gradients through all branch weights, branch biases, soma gains, and soma biases seamlessly via `loss.backward()`.
+- **See**: `examples/143_dendritic_micro_neurons.rdy`.
+
+### 1. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN Routing (v7.223.0)
 Rudy v7.223.0 expands semantic category clustering in the RMDL neural engine from 16 to **72 fine-grained topic categories** across 8 core domains:
 - **8 Core Domains & 72 Specialized Clusters**:
   - *Code & Software Engineering (10)*: algorithms, data structures, frontend, backend, database/SQL, systems (C/Rust), Python/data, mobile/Flutter, DevOps/cloud, testing/QA.
