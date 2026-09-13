@@ -861,7 +861,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
         printf("  --cerebellum         Enable cerebellar micro-router low-rank dynamic block gating\n");
         printf("  --gate-rank R        Cerebellar bottleneck rank (default: 16)\n");
-        printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 16)\n");
+        printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 72)\n");
         printf("  --core-ratio R       Universal core neuron ratio (default: 0.25)\n");
         printf("  --top-k K            Active specialist topics count (default: 2)\n");
         printf("  --threshold T        Topic activation affinity threshold (default: 0.05)\n");

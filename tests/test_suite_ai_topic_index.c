@@ -53,6 +53,27 @@ void testAiTopicIndexSuite(void) {
         assert(totalAccounted == intermediateDim && "Sum of neurons must equal intermediateDim");
         printf("  [PASS] Topic Index Creation & Partition Geometry (1024 universal, 8x384 specialist neurons)\n");
 
+        /* Test 72 Fine-Grained Topic Categories */
+        {
+            int64_t hDim72 = 2048;
+            int64_t interDim72 = 6144;
+            RmdlTopicIndex* idx72 = rmdlTopicIndexCreate(hDim72, interDim72, 72, 0.25f);
+            assert(idx72 != NULL && "72 topics index creation must succeed");
+            assert(idx72->numTopics == 72 && "Must have 72 topics");
+            assert(idx72->universalCount == 1536 && "25% core of 6144 must be 1536");
+            int64_t acc72 = idx72->universalCount;
+            for (int t = 0; t < 72; t++) {
+                RmdlTopicCategory* c72 = &idx72->categories[t];
+                assert(strlen(c72->name) > 0 && "Topic name must not be empty");
+                assert(c72->neuronCount > 0 && "Each of 72 topics must have non-zero specialist neurons");
+                assert(c72->startNeuron == acc72 && "Contiguous neuron start");
+                acc72 += c72->neuronCount;
+            }
+            assert(acc72 == interDim72 && "Sum of 72 topics must equal intermediateDim");
+            rmdlTopicIndexFree(idx72);
+            printf("  [PASS] Fine-Grained 72-Category Topic Index Verified (1536 core, 72x64 specialist neurons)\n");
+        }
+
         /* ========================================================================
          * 2. Semantic Routing & Sparsity Mask Generation
          * ======================================================================== */

@@ -13,22 +13,93 @@
 #endif
 
 static const char* const DEFAULT_TOPIC_NAMES[RMDL_MAX_TOPICS] = {
-    "general_syntax",
+    // 1. Code & Software Engineering (10 categories)
     "code_algorithms",
-    "math_reasoning",
-    "science_medical",
-    "humanities_creative",
-    "multilingual",
-    "structured_data",
-    "agent_tools",
-    "logic_deduction",
-    "financial_economic",
-    "legal_compliance",
-    "dialogue_social",
-    "spatial_physical",
-    "meta_cognition",
-    "safety_alignment",
-    "system_kernel"
+    "code_data_structures",
+    "code_web_frontend",
+    "code_web_backend",
+    "code_database_sql",
+    "code_systems_c_rust",
+    "code_python_data",
+    "code_mobile_flutter",
+    "code_devops_cloud",
+    "code_testing_qa",
+
+    // 2. Mathematics & Formal Computation (10 categories)
+    "math_arithmetic",
+    "math_algebra",
+    "math_calculus_analysis",
+    "math_geometry_trig",
+    "math_statistics_prob",
+    "math_linear_algebra",
+    "math_discrete_logic",
+    "math_number_theory",
+    "math_optimization",
+    "math_combinatorics",
+
+    // 3. Natural Sciences & Medicine (10 categories)
+    "science_physics_classical",
+    "science_quantum_optics",
+    "science_chemistry_organic",
+    "science_biochemistry",
+    "science_genetics_genomics",
+    "science_cellular_biology",
+    "science_medicine_clinical",
+    "science_pharmacology",
+    "science_astronomy_space",
+    "science_earth_climate",
+
+    // 4. Language, Linguistics & Semantics (8 categories)
+    "lang_grammar_syntax",
+    "lang_semantics_pragmatics",
+    "lang_multilingual_asian",
+    "lang_multilingual_european",
+    "lang_multilingual_semitic",
+    "lang_translation",
+    "lang_etymology_idioms",
+    "lang_phonetics_morphology",
+
+    // 5. Logic, Reasoning & Cognition (8 categories)
+    "logic_deductive",
+    "logic_inductive_analogical",
+    "logic_abductive_causal",
+    "logic_spatial_geometric",
+    "logic_temporal_sequential",
+    "logic_puzzles_riddles",
+    "meta_cognition_planning",
+    "epistemic_uncertainty",
+
+    // 6. Structured Data, AI & Machine Learning (8 categories)
+    "data_json_yaml_formats",
+    "data_tables_csv_analytics",
+    "ai_neural_architectures",
+    "ai_nlp_llm_inference",
+    "ai_computer_vision",
+    "ai_reinforcement_learning",
+    "ai_agentic_tool_use",
+    "ai_knowledge_graphs",
+
+    // 7. Humanities, Arts & Society (9 categories)
+    "humanities_world_history",
+    "humanities_philosophy_ethics",
+    "humanities_creative_literature",
+    "humanities_visual_arts_music",
+    "society_psychology",
+    "society_sociology_culture",
+    "society_geography_demography",
+    "society_civics_governance",
+    "society_anthropology",
+
+    // 8. Economics, Finance, Law & Systems (9 categories)
+    "econ_macroeconomics",
+    "econ_microeconomics",
+    "finance_banking_investing",
+    "finance_accounting_audit",
+    "legal_constitutional_statutes",
+    "legal_contracts_compliance",
+    "security_cryptography",
+    "security_cyber_threats",
+    "system_kernel_architecture"
 };
 
 static float fastSilu(float x) {
@@ -61,7 +132,7 @@ RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim,
     idx->magic = RMDL_TOPIC_INDEX_MAGIC;
     idx->numTopics = numTopics;
     idx->centroidDim = RMDL_TOPIC_CENTROID_DIM;
-    idx->topK = 2; // Default activate top 2 specialist topics
+    idx->topK = (numTopics >= 32) ? 4 : 2; // Scale top-K for fine-grained 72-category configurations
     idx->hiddenDim = hiddenDim;
     idx->intermediateDim = intermediateDim;
     idx->coreRatio = coreRatio;
@@ -75,8 +146,9 @@ RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim,
     idx->universalCount = universalNeurons;
 
     int64_t specialistNeurons = intermediateDim - universalNeurons;
-    int64_t perTopicNeurons = specialistNeurons / numTopics;
-    perTopicNeurons = ((perTopicNeurons + 31) / 32) * 32; // align to 32
+    int64_t basePerTopic = specialistNeurons / numTopics;
+    if (basePerTopic < 1) basePerTopic = 1;
+    int64_t remainder = specialistNeurons - (basePerTopic * numTopics);
 
     int64_t currentStart = universalNeurons;
     for (int t = 0; t < numTopics; t++) {
@@ -86,7 +158,7 @@ RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim,
         if (t == numTopics - 1) {
             cat->neuronCount = intermediateDim - currentStart;
         } else {
-            cat->neuronCount = perTopicNeurons;
+            cat->neuronCount = basePerTopic + (t < remainder ? 1 : 0);
             if (currentStart + cat->neuronCount > intermediateDim) {
                 cat->neuronCount = intermediateDim - currentStart;
             }

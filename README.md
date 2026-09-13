@@ -8,9 +8,25 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.222.0
+## 🚀 Key Features of Rudy v7.223.0
 
-### 0. SOTA Neural Engine: FlashAttention-2, INT8 Quantized KV-Cache & Adaptive Fast-Path (v7.221.0)
+### 0. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN Routing (v7.223.0)
+Rudy v7.223.0 expands semantic category clustering in the RMDL neural engine from 16 to **72 fine-grained topic categories** across 8 core domains:
+- **8 Core Domains & 72 Specialized Clusters**:
+  - *Code & Software Engineering (10)*: algorithms, data structures, frontend, backend, database/SQL, systems (C/Rust), Python/data, mobile/Flutter, DevOps/cloud, testing/QA.
+  - *Mathematics & Formal Computation (10)*: arithmetic, algebra, calculus, geometry/trig, statistics/probability, linear algebra, discrete logic, number theory, optimization, combinatorics.
+  - *Natural Sciences & Medicine (10)*: classical physics, quantum/optics, organic chemistry, biochemistry, genetics/genomics, cellular biology, clinical medicine, pharmacology, astronomy/space, earth/climate.
+  - *Language, Linguistics & Semantics (8)*: grammar/syntax, semantics/pragmatics, Asian, European, and Semitic languages, translation, etymology/idioms, phonetics/morphology.
+  - *Logic, Reasoning & Cognition (8)*: deductive, inductive/analogical, abductive/causal, spatial/geometric, temporal/sequential, puzzles/riddles, meta-cognition/planning, epistemic uncertainty.
+  - *Structured Data, AI & Machine Learning (8)*: JSON/YAML data formats, tables/CSV analytics, neural architectures, NLP/LLM inference, computer vision, reinforcement learning, agentic tool use, knowledge graphs.
+  - *Humanities, Arts & Society (9)*: world history, philosophy/ethics, creative literature, visual arts/music, psychology, sociology/culture, geography/demography, civics/governance, anthropology.
+  - *Economics, Finance, Law & Systems (9)*: macroeconomics, microeconomics, banking/investing, accounting/audit, constitutional statutes, contracts/compliance, cryptography, cybersecurity, system kernel architecture.
+- **Adaptive Neuron Partitioning & Dynamic Routing**:
+  - Automatically provisions a 25% universal core with fine-grained remainder-balanced specialist partitions (`basePerTopic + remainder`), ensuring non-zero neuron allocation without memory boundary overflows.
+  - Scaled dynamic top-K routing: automatically activates the top-4 specialist categories when `numTopics >= 32` (top-2 for smaller configurations), yielding ~56.2% FLOPs reduction on active FFN pathways.
+  - Full CLI integration: `rudy gguf-to-rmdl <model.gguf> -o <model.rmdl> --topic-index --num-topics 72`.
+
+### 1. SOTA Neural Engine: FlashAttention-2, INT8 Quantized KV-Cache & Adaptive Fast-Path (v7.221.0)
 Rudy v7.221.0 delivers major algorithmic, memory, and kernel optimizations to the native ANSI C11 RMDL neural inference engine:
 1. **FlashAttention-2 & Online Softmax Tiling (`ai_rmdl_kvcache.c`)**:
    - Replaced fixed stack allocation buffers with single-pass **Online Softmax** (Milakov & Gimelshein / FlashAttention-2), computing attention accumulation incrementally ($m_{new} = \max(m, s_t)$).

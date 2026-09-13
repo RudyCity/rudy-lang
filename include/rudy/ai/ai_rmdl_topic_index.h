@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define RMDL_MAX_TOPICS 16
+#define RMDL_MAX_TOPICS 72
 #define RMDL_TOPIC_CENTROID_DIM 64
 #define RMDL_TOPIC_NAME_MAX 32
 #define RMDL_TOPIC_INDEX_MAGIC 0x544F5043 // "TOPC"

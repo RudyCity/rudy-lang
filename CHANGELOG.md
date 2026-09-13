@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.223.0] - 2026-09-14
+
+### Added
+- **Fine-Grained 72-Category Semantic Topic Indexing (`include/rudy/ai/ai_rmdl_topic_index.h`, `src/ai/ai_rmdl_topic_index.c`, `src/ai/ai_gguf_converter.c`, `tests/test_suite_ai_topic_index.c`)**:
+  - Expanded `RMDL_MAX_TOPICS` from 16 to 72 categories, enabling ultra-fine semantic neuron clustering across 8 domains:
+    - *Code & Software Engineering* (10): algorithms, data structures, frontend, backend, database/SQL, systems (C/Rust), Python/data, mobile/Flutter, DevOps/cloud, testing/QA.
+    - *Mathematics & Formal Computation* (10): arithmetic, algebra, calculus, geometry/trig, statistics/probability, linear algebra, discrete logic, number theory, optimization, combinatorics.
+    - *Natural Sciences & Medicine* (10): classical physics, quantum/optics, organic chemistry, biochemistry, genetics/genomics, cellular biology, clinical medicine, pharmacology, astronomy/space, earth/climate.
+    - *Language, Linguistics & Semantics* (8): grammar/syntax, semantics/pragmatics, Asian, European, and Semitic languages, translation, etymology/idioms, phonetics/morphology.
+    - *Logic, Reasoning & Cognition* (8): deductive, inductive/analogical, abductive/causal, spatial/geometric, temporal/sequential, puzzles/riddles, meta-cognition/planning, epistemic uncertainty.
+    - *Structured Data, AI & Machine Learning* (8): JSON/YAML data formats, tables/CSV analytics, neural architectures, NLP/LLM inference, computer vision, reinforcement learning, agentic tool use, knowledge graphs.
+    - *Humanities, Arts & Society* (9): world history, philosophy/ethics, creative literature, visual arts/music, psychology, sociology/culture, geography/demography, civics/governance, anthropology.
+    - *Economics, Finance, Law & Systems* (9): macroeconomics, microeconomics, banking/investing, accounting/audit, constitutional statutes, contracts/compliance, cryptography, cybersecurity, system kernel architecture.
+  - Adaptive neuron partitioning: implemented `basePerTopic` + `remainder` distribution algorithm ensuring every category receives non-zero specialist neurons without boundary overflow.
+  - Scaled dynamic `topK`: automatically activates top-4 specialist categories when `numTopics >= 32` (top-2 for smaller configurations).
+  - Updated CLI `--num-topics` argument description to reflect `(default: 8, max: 72)`.
+  - Added full test coverage in `tests/test_suite_ai_topic_index.c` verifying 72-topic geometry and contiguous neuron allocation.
+
 ## [7.222.0] - 2026-09-14
 
 ### Added
