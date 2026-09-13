@@ -119,7 +119,7 @@ token_stats = {
 
 for gen in range(1, GENERATIONS + 1):
     trajs       = run_generation(ctx, TASKS, gen, token_stats)
-    step_result = rsi.step(session, TASKS)
+    step_result = rsi.step(session, TASKS, trajs)
     promoted    = step_result.get("promoted", False)
     score       = step_result.get("score", 0.0) * 100.0
     loss        = step_result.get("loss", 0.0)
@@ -127,9 +127,15 @@ for gen in range(1, GENERATIONS + 1):
     action      = "PROMOTED (New Best Checkpoint)" if promoted else "ROLLBACK (Regression Guard)"
     
     print(f"\n  >> GENERATION {gen} RESULT: {action}")
-    print(f"     Capability Score : {score:.2f}%")
-    print(f"     Objective Loss   : {loss:.5f}")
+    print(f"     Capability Score : {score:.2f}% (Empirical Mean)")
+    print(f"     Objective Loss   : {loss:.5f} (NLL Loss)")
     print(f"     Curated Dataset  : {curated} high-confidence trajectories")
+
+    if curated > 0:
+        dataset_file = f"build/rsi_minicpm5_curated_gen{gen}.json"
+        curated_pairs = rsi.curate_dataset(trajs, 0.70)
+        exported = rsi.export_dataset(curated_pairs, dataset_file)
+        print(f"     [DATASET] Harvested {exported} verified reasoning pairs -> {dataset_file}")
     print("================================================================================")
 
 print("\n================================================================================")

@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.219.0] - 2026-09-13
+
+### Added
+- **Authentic Empirical RSI Evaluation & Dataset Harvesting (`src/ai/ai_rsi_engine.c`, `include/rudy/ai/ai_rsi_engine.h`, `ai_rsi/`)**:
+  - Implemented 100% empirical trajectory scoring in `rsi.step(session, tasks[, empirical_trajectories])`: candidate capability score is computed directly as the exact arithmetic mean of actual forward pass task outcomes ($\frac{1}{N}\sum s_i$), and loss is computed directly via negative log-likelihood ($-\frac{1}{N}\sum \ln(\max(0.01, s_i))$), eliminating all synthetic/simulated polynomial formulas.
+  - Implemented `rsi.export_dataset(curated_list, file_path)` native C binding with automated JSON escaping for exporting verified reasoning trajectories to fine-tuning datasets.
+  - Updated Suite #212 with Test 6 verifying empirical trajectory step calculation and JSON dataset export.
+  - Upgraded orchestration loop in `ai_rsi/loop.rdy` and `ai_rsi/run_minicpm5.rdy` to automatically harvest and export verified reasoning trajectories per generation.
+
 ## [7.218.1] - 2026-09-13
 
 ### Fixed

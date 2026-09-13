@@ -126,6 +126,28 @@ void testAiRsiFrameworkSuite(void) {
     CHECK_OK(interpret(runScript), "Full RSI run & telemetry test failed!");
     printf("  [PASS] Full RSI Loop Progression & Telemetry Records Verified\n");
 
+    // -------------------------------------------------------------------------
+    // Test 6: 100% Empirical Trajectory Step & JSON Dataset Export
+    // -------------------------------------------------------------------------
+    const char* empiricalScript =
+        "import rsi\n"
+        "session = rsi.create_session({'baseline_score': 0.50, 'regression_tolerance': 0.05})\n"
+        "tasks = [{'prompt': 'P1', 'target': 'T1'}, {'prompt': 'P2', 'target': 'T2'}]\n"
+        "real_trajectories = [\n"
+        "    {'prompt': 'P1', 'solution': 'T1', 'score': 1.0, 'verified': True},\n"
+        "    {'prompt': 'P2', 'solution': 'T2', 'score': 0.8, 'verified': True}\n"
+        "]\n"
+        "step_res = rsi.step(session, tasks, real_trajectories)\n"
+        "assert step_res['promoted'] == True, 'Empirical step with high score should be promoted'\n"
+        "assert step_res['score'] == 0.9, 'Empirical candidate score should be exactly mean (1.0+0.8)/2 = 0.9'\n"
+        "assert step_res['curated_count'] == 2, 'Both genuine trajectories should be curated'\n"
+        "curated = rsi.curate_dataset(real_trajectories, 0.70)\n"
+        "exported_count = rsi.export_dataset(curated, 'build/test_curated_dataset.json')\n"
+        "assert exported_count == 2, 'Should export 2 curated samples'\n";
+
+    CHECK_OK(interpret(empiricalScript), "Empirical trajectory step and export test failed!");
+    printf("  [PASS] 100%% Empirical Trajectory Step & JSON Dataset Export Verified\n");
+
     freeVM();
     printf("All AI Recursive Self-Improvement (RSI) Framework tests PASSED successfully!\n");
 }

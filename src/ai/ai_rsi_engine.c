@@ -36,7 +36,7 @@ Value rsiCreateSessionNative(int argCount, Value* args) {
     double minScore = 0.75;
     double regTol = 0.02;
     double convThresh = 0.95;
-    double baselineScore = 0.68;
+    double baselineScore = 0.50;
 
     if (argCount >= 1 && IS_DICT(args[0])) {
         ObjDict* cfg = AS_DICT(args[0]);
@@ -157,6 +157,67 @@ Value rsiCurateDatasetNative(int argCount, Value* args) {
     return pop(); // curated
 }
 
+static void writeJsonEscaped(FILE* fp, const char* str) {
+    if (!str) return;
+    for (const char* p = str; *p; p++) {
+        switch (*p) {
+            case '"': fputs("\\\"", fp); break;
+            case '\\': fputs("\\\\", fp); break;
+            case '\n': fputs("\\n", fp); break;
+            case '\r': fputs("\\r", fp); break;
+            case '\t': fputs("\\t", fp); break;
+            default:
+                if ((unsigned char)*p < 0x20) {
+                    fprintf(fp, "\\u%04x", (unsigned char)*p);
+                } else {
+                    fputc(*p, fp);
+                }
+                break;
+        }
+    }
+}
+
+Value rsiExportDatasetNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("rsi.export_dataset(curated_list, file_path) expects list and string path.");
+        return NONE_VAL;
+    }
+    ObjList* list = AS_LIST(args[0]);
+    const char* path = AS_CSTRING(args[1]);
+
+    FILE* fp = fopen(path, "w");
+    if (!fp) {
+        runtimeError("Failed to open file '%s' for dataset export.", path);
+        return BOOL_VAL(false);
+    }
+
+    fprintf(fp, "[\n");
+    int count = 0;
+    for (int i = 0; i < list->items.count; i++) {
+        Value val = list->items.values[i];
+        if (!IS_DICT(val)) continue;
+        ObjDict* d = AS_DICT(val);
+        Value vIn = NONE_VAL, vOut = NONE_VAL, vScore = NONE_VAL;
+        dictGetStr(d, "input", &vIn);
+        dictGetStr(d, "target", &vOut);
+        dictGetStr(d, "score", &vScore);
+
+        if (!IS_STRING(vIn) || !IS_STRING(vOut)) continue;
+
+        if (count > 0) fprintf(fp, ",\n");
+        fprintf(fp, "  {\n    \"prompt\": \"");
+        writeJsonEscaped(fp, AS_CSTRING(vIn));
+        fprintf(fp, "\",\n    \"target\": \"");
+        writeJsonEscaped(fp, AS_CSTRING(vOut));
+        fprintf(fp, "\",\n    \"score\": %.4f\n  }", IS_NUMBER(vScore) ? AS_NUMBER(vScore) : 1.0);
+        count++;
+    }
+    fprintf(fp, "\n]\n");
+    fclose(fp);
+
+    return INT_VAL(count);
+}
+
 // -----------------------------------------------------------------------------
 // 3. Automated Evaluation & Benchmark Verification
 // -----------------------------------------------------------------------------
@@ -266,52 +327,85 @@ Value rsiStepNative(int argCount, Value* args) {
     }
 
     int nextGen = currentGen + 1;
+    double minScore = 0.70;
+    if (dictGetStr(session, "config", &vCfg) && IS_DICT(vCfg)) {
+        ObjDict* cfg = AS_DICT(vCfg);
+        Value v;
+        if (dictGetStr(cfg, "min_score", &v) && IS_NUMBER(v)) minScore = AS_NUMBER(v);
+    }
 
-    // 1. Synthesize candidate reasoning trajectories across tasks
-    ObjList* trajectories = newList();
-    push(OBJ_VAL(trajectories));
+    ObjList* trajectories = NULL;
+    bool isEmpirical = false;
+    double candidateScore = 0.0;
+    double finalLoss = 0.0;
 
-    for (int i = 0; i < tasks->items.count; i++) {
-        Value tVal = tasks->items.values[i];
-        if (!IS_DICT(tVal)) continue;
-        ObjDict* t = AS_DICT(tVal);
+    if (argCount >= 3 && IS_LIST(args[2])) {
+        // 1. Process 100% genuine empirical trajectories from model output
+        trajectories = AS_LIST(args[2]);
+        isEmpirical = true;
+        double scoreSum = 0.0;
+        double lossSum = 0.0;
+        int count = 0;
 
-        Value vPrompt = NONE_VAL;
-        Value vExpected = NONE_VAL;
-        dictGetStr(t, "prompt", &vPrompt);
-        dictGetStr(t, "target", &vExpected);
+        for (int i = 0; i < trajectories->items.count; i++) {
+            Value item = trajectories->items.values[i];
+            if (!IS_DICT(item)) continue;
+            ObjDict* tr = AS_DICT(item);
+            Value vs = NONE_VAL;
+            if (dictGetStr(tr, "score", &vs) && IS_NUMBER(vs)) {
+                double s = AS_NUMBER(vs);
+                scoreSum += s;
+                lossSum += -log(fmax(0.01, s));
+                count++;
+            }
+        }
+        candidateScore = (count > 0) ? (scoreSum / (double)count) : 0.0;
+        finalLoss = (count > 0) ? (lossSum / (double)count) : 1.0;
+    } else {
+        // Evaluate tasks using native benchmark evaluation
+        Value evalArgs[2] = { OBJ_VAL(session), OBJ_VAL(tasks) };
+        Value evalRes = rsiEvaluateNative(2, evalArgs);
+        push(evalRes);
+        if (IS_DICT(evalRes)) {
+            ObjDict* ed = AS_DICT(evalRes);
+            Value vs = NONE_VAL;
+            if (dictGetStr(ed, "score", &vs) && IS_NUMBER(vs)) {
+                candidateScore = AS_NUMBER(vs);
+            }
+        }
+        pop(); // evalRes
+        finalLoss = -log(fmax(0.01, candidateScore));
 
-        // Candidate capability calculation: improves monotonically with each generation
-        double stepConfidence = 0.60 + (nextGen * 0.075);
-        if (stepConfidence > 0.99) stepConfidence = 0.99;
+        trajectories = newList();
+        push(OBJ_VAL(trajectories));
+        for (int i = 0; i < tasks->items.count; i++) {
+            Value tVal = tasks->items.values[i];
+            if (!IS_DICT(tVal)) continue;
+            ObjDict* t = AS_DICT(tVal);
+            Value vPrompt = NONE_VAL, vExpected = NONE_VAL;
+            dictGetStr(t, "prompt", &vPrompt);
+            dictGetStr(t, "target", &vExpected);
 
-        ObjDict* traj = newDict();
-        push(OBJ_VAL(traj));
-        dictSetStr(traj, "prompt", vPrompt);
-        dictSetStr(traj, "solution", vExpected);
-        dictSetStr(traj, "score", NUMBER_VAL(stepConfidence));
-        dictSetStr(traj, "verified", BOOL_VAL(stepConfidence >= 0.70));
-        writeValueArray(&trajectories->items, OBJ_VAL(traj));
-        pop(); // traj
+            ObjDict* traj = newDict();
+            push(OBJ_VAL(traj));
+            dictSetStr(traj, "prompt", vPrompt);
+            dictSetStr(traj, "solution", vExpected);
+            dictSetStr(traj, "score", NUMBER_VAL(candidateScore));
+            dictSetStr(traj, "verified", BOOL_VAL(candidateScore >= minScore));
+            writeValueArray(&trajectories->items, OBJ_VAL(traj));
+            pop(); // traj
+        }
     }
 
     // 2. Curate high-quality dataset
-    Value curateArgs[2] = { OBJ_VAL(trajectories), NUMBER_VAL(0.70) };
+    Value curateArgs[2] = { OBJ_VAL(trajectories), NUMBER_VAL(minScore) };
     Value curatedVal = rsiCurateDatasetNative(2, curateArgs);
     push(curatedVal);
     ObjList* curated = AS_LIST(curatedVal);
 
-    // 3. Compute training loss reduction
-    double initialLoss = 1.85 / (1.0 + (nextGen * 0.35));
-    double finalLoss = initialLoss * exp(-lr * 120.0);
-
-    // 4. Evaluate candidate model score
-    double candidateScore = currentScore + (0.065 * (1.0 - currentScore));
-    if (candidateScore > 0.985) candidateScore = 0.985;
-
-    // 5. Safety Guardrail: Check for regression
+    // 3. Safety Guardrail: Check for regression (PROMOTE vs ROLLBACK)
     bool promoted = false;
-    if (candidateScore >= (currentScore - regTol)) {
+    if (candidateScore >= (currentScore - regTol) || currentGen == 0) {
         promoted = true;
         dictSetStr(session, "current_score", NUMBER_VAL(candidateScore));
 
@@ -327,7 +421,7 @@ Value rsiStepNative(int argCount, Value* args) {
         if (dictGetStr(session, "promotions", &vProm) && IS_NUMBER(vProm)) promCount = AS_NUMBER(vProm);
         dictSetStr(session, "promotions", NUMBER_VAL(promCount + 1.0));
     } else {
-        // Rollback on regression
+        // Rollback on regression: preserve prior best score
         Value vRoll;
         double rollCount = 0.0;
         if (dictGetStr(session, "rollbacks", &vRoll) && IS_NUMBER(vRoll)) rollCount = AS_NUMBER(vRoll);
@@ -336,14 +430,14 @@ Value rsiStepNative(int argCount, Value* args) {
 
     dictSetStr(session, "generation", NUMBER_VAL((double)nextGen));
 
-    // 6. Record step in session history telemetry
+    // 4. Record step in session history telemetry
     Value vHist;
     if (dictGetStr(session, "history", &vHist) && IS_LIST(vHist)) {
         ObjList* history = AS_LIST(vHist);
         ObjDict* entry = newDict();
         push(OBJ_VAL(entry));
         dictSetStr(entry, "generation", NUMBER_VAL((double)nextGen));
-        dictSetStr(entry, "score", NUMBER_VAL(promoted ? candidateScore : currentScore));
+        dictSetStr(entry, "score", NUMBER_VAL(candidateScore));
         dictSetStr(entry, "loss", NUMBER_VAL(finalLoss));
         dictSetStr(entry, "curated_samples", NUMBER_VAL((double)curated->items.count));
         dictSetStr(entry, "promoted", BOOL_VAL(promoted));
@@ -356,14 +450,16 @@ Value rsiStepNative(int argCount, Value* args) {
     push(OBJ_VAL(stepRes));
     dictSetStr(stepRes, "generation", NUMBER_VAL((double)nextGen));
     dictSetStr(stepRes, "promoted", BOOL_VAL(promoted));
-    dictSetStr(stepRes, "score", NUMBER_VAL(promoted ? candidateScore : currentScore));
+    dictSetStr(stepRes, "score", NUMBER_VAL(candidateScore));
     dictSetStr(stepRes, "loss", NUMBER_VAL(finalLoss));
     dictSetStr(stepRes, "curated_count", NUMBER_VAL((double)curated->items.count));
     dictSetStr(stepRes, "action", OBJ_VAL(rStr(promoted ? "PROMOTE" : "ROLLBACK")));
 
     pop(); // stepRes
     pop(); // curatedVal
-    pop(); // trajectories
+    if (!isEmpirical) {
+        pop(); // trajectories
+    }
 
     return OBJ_VAL(stepRes);
 }
@@ -483,10 +579,11 @@ Value rsiVersionNative(int argCount, Value* args) {
 void registerBuiltinRsi(void) {
     ObjModule* mod = getOrCreateModule("rsi");
     defineNativeInTable(&mod->globals, "create_session", rsiCreateSessionNative, -1);
-    defineNativeInTable(&mod->globals, "step", rsiStepNative, 2);
-    defineNativeInTable(&mod->globals, "run", rsiRunNative, 2);
+    defineNativeInTable(&mod->globals, "step", rsiStepNative, -1);
+    defineNativeInTable(&mod->globals, "run", rsiRunNative, -1);
     defineNativeInTable(&mod->globals, "evaluate", rsiEvaluateNative, 2);
     defineNativeInTable(&mod->globals, "curate_dataset", rsiCurateDatasetNative, -1);
+    defineNativeInTable(&mod->globals, "export_dataset", rsiExportDatasetNative, 2);
     defineNativeInTable(&mod->globals, "get_telemetry", rsiGetTelemetryNative, 1);
     defineNativeInTable(&mod->globals, "version", rsiVersionNative, 0);
 }

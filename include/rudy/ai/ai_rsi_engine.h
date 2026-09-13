@@ -30,6 +30,10 @@ Value rsiEvaluateNative(int argCount, Value* args);
 // rsi.curate_dataset(trajectories, [min_score]) -> list of training pairs
 Value rsiCurateDatasetNative(int argCount, Value* args);
 
+// Exports curated trajectories to disk as structured JSON fine-tuning dataset
+// rsi.export_dataset(curated_list, file_path) -> number of exported samples
+Value rsiExportDatasetNative(int argCount, Value* args);
+
 // Retrieves generation progression telemetry and rollback history
 // rsi.get_telemetry(session) -> telemetry dict
 Value rsiGetTelemetryNative(int argCount, Value* args);
