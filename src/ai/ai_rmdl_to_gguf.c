@@ -173,6 +173,16 @@ static bool dequantRmdlTensorToFp32(FILE* fIn, uint32_t flags, int64_t totalElem
                 outFp32[idx++] = (float)blocks[b].qs[k] * d;
             }
         }
+    } else if (flags & RMDL_FLAG_Q4_0) {
+        dequantizeRowQ4_0((const RmdlBlockQ4_0*)raw, outFp32, totalElements);
+    } else if (flags & RMDL_FLAG_Q3_0) {
+        dequantizeRowQ3_0((const RmdlBlockQ3_0*)raw, outFp32, totalElements);
+    } else if (flags & RMDL_FLAG_Q2_0) {
+        dequantizeRowQ2_0((const RmdlBlockQ2_0*)raw, outFp32, totalElements);
+    } else if (flags & RMDL_FLAG_Q1_0) {
+        dequantizeRowQ1_0((const RmdlBlockQ1_0*)raw, outFp32, totalElements);
+    } else if (flags & RMDL_FLAG_Q1_58_0) {
+        dequantizeRowQ1_58_0((const RmdlBlockQ1_58_0*)raw, outFp32, totalElements);
     } else if (flags & RMDL_FLAG_INT4) {
         size_t half = (size_t)totalElements / 2;
         size_t i = 0;
@@ -505,6 +515,36 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
         uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
             rmdlGetTensorPrecisionEx(tensors[t].name, header.flags, tensors[t].ndim, tensors[t].totalElements, layerIdx, totalLayers) :
             (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+        uint32_t tType = tensors[t].ggufType;
+
+        /* Direct block stream copy if source and destination quantization formats match */
+        if (((tFlags & RMDL_FLAG_Q4_0) && tType == GGUF_QT_Q4_0) ||
+            ((tFlags & RMDL_FLAG_Q8_0) && tType == GGUF_QT_Q8_0) ||
+            ((tFlags & RMDL_FLAG_FP32) && tType == GGUF_QT_F32)) {
+            size_t bytesLeft = tensors[t].ggufBytes;
+            char streamBuf[65536];
+            while (bytesLeft > 0) {
+                size_t toRead = bytesLeft < sizeof(streamBuf) ? bytesLeft : sizeof(streamBuf);
+                if (fread(streamBuf, 1, toRead, fIn) != toRead) break;
+                fwrite(streamBuf, 1, toRead, fOut);
+                bytesLeft -= toRead;
+            }
+            size_t padLen = ((tensors[t].ggufBytes + alignment - 1) & ~((size_t)alignment - 1)) - tensors[t].ggufBytes;
+            if (padLen > 0) {
+                uint8_t pad[64] = {0};
+                fwrite(pad, 1, padLen, fOut);
+            }
+            continue;
+        }
+
+        if (scratchCap < total) {
+            float* newBuf = (float*)realloc(scratchFp32, (total + 4096) * sizeof(float));
+            if (newBuf) {
+                scratchFp32 = newBuf;
+                scratchCap = total + 4096;
+            }
+        }
+        if (!scratchFp32) continue;
 
         if (!dequantRmdlTensorToFp32(fIn, tFlags, (int64_t)total, scratchFp32)) {
             memset(scratchFp32, 0, total * sizeof(float));
@@ -516,7 +556,6 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
             quantBuf = malloc(quantCap);
         }
 
-        uint32_t tType = tensors[t].ggufType;
         if (tType == GGUF_QT_F32) {
             fwrite(scratchFp32, sizeof(float), total, fOut);
         } else if (tType == GGUF_QT_F16) {

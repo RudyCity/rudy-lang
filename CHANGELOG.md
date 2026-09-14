@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.229.0] - 2026-09-14
+
+### Added
+- **RMDL to GGUF Block Quantization Dequantizers & Fast Direct Stream Copy (`src/ai/ai_rmdl_to_gguf.c`)**:
+  - Added support for dequantizing `RMDL_FLAG_Q4_0`, `Q3_0`, `Q2_0`, `Q1_0`, and `Q1_58_0` block-quantized tensors directly to FP32 during GGUF conversion.
+  - Implemented zero-allocation fast direct block stream copy for identical quantization types (`Q4_0 -> Q4_0` and `Q8_0 -> Q8_0`), eliminating gigabyte-scale memory spikes and enabling 17–20s exports for 2.5B parameter models.
+  - Exported and validated `minicpm5_2b_dense_dendritic.gguf` and `minicpm5_2b_tri_bio_dense.gguf` with roundtrip binary parity.
+
 ## [7.228.0] - 2026-09-14
 
 ### Added

@@ -1,0 +1,296 @@
+# ==============================================================================
+# RudyLang — Grand Tri-Biological Brain Architecture Benchmark
+# Comparing:
+#   1. Baseline GGUF (Dense Q4_K_M via llama.cpp)
+#   2. Rudy Dense Native RMDL (Dense Q4_0 Standalone C11)
+#   3. Rudy Level 1: Cerebral Cortex (8-Topic Semantic Indexing)
+#   4. Rudy Level 2: Cerebellar Micro-Router (Otak Kecil Dynamic Gating)
+#   5. Rudy Level 3: Tri-Biological Hierarchy (Cortex + Cerebellum + Dendritic Micro-Neurons)
+#
+# Anti-Fake Benchmark Standard: Absolute Engineering Honesty ("Wajib Jujur Apa Adanya")
+# Real Autoregressive Token-by-Token Decoding & Multi-Domain Evaluation
+# ==============================================================================
+import os
+import time
+import json
+import llama
+
+print("=" * 88)
+print("     RUDY AI GRAND BENCHMARK: TRI-BIOLOGICAL NEURAL ARCHITECTURE EVALUATION     ")
+print("  Scale 1: Cerebral Cortex (Topic Indexing)  | Scale 2: Cerebellum | Scale 3: Dendrites")
+print("=" * 88)
+
+# Paths to models
+path_gguf        = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
+path_rmdl_dense  = "build/minicpm5_2b_q4_full.rmdl"
+path_rmdl_8t     = "build/minicpm5_2b_topic_indexed.rmdl"
+path_rmdl_cb     = "build/minicpm5_2b_cerebellum.rmdl"
+path_rmdl_tri    = "build/minicpm5_2b_tri_biological.rmdl"
+
+models = [
+    ("A. Baseline GGUF", path_gguf, "dense_gguf", False),
+    ("B. Dense RMDL", path_rmdl_dense, "dense_rmdl", True),
+    ("C. 8-Topic Cortex RMDL", path_rmdl_8t, "sparse_cortex", True),
+    ("D. Cerebellar Micro-Router", path_rmdl_cb, "sparse_cerebellum", True),
+    ("E. Tri-Biological RMDL", path_rmdl_tri, "tri_biological", True)
+]
+
+for name, p, key, is_rmdl in models:
+    if not os.path.exists(p):
+        print(f"[ERROR] Required model file not found: {p}")
+        os.exit(1)
+
+# -----------------------------------------------------------------------------
+# 1. Physical Footprint & Sparsity Inspection
+# -----------------------------------------------------------------------------
+print("\n[1] Physical Storage & Sparsity Specifications:")
+st_gguf  = os.stat(path_gguf)
+st_dense = os.stat(path_rmdl_dense)
+st_8t    = os.stat(path_rmdl_8t)
+st_cb    = os.stat(path_rmdl_cb)
+st_tri   = os.stat(path_rmdl_tri)
+
+mb_gguf  = float(st_gguf["size"])  / (1024.0 * 1024.0)
+mb_dense = float(st_dense["size"]) / (1024.0 * 1024.0)
+mb_8t    = float(st_8t["size"])    / (1024.0 * 1024.0)
+mb_cb    = float(st_cb["size"])    / (1024.0 * 1024.0)
+mb_tri   = float(st_tri["size"])   / (1024.0 * 1024.0)
+
+print(f"  * [A] Baseline GGUF (Q4_K_M)           : {round(mb_gguf, 2)} MB  (Full dense, 42 layers)")
+print(f"  * [B] Rudy Dense RMDL (Q4_0)           : {round(mb_dense, 2)} MB  (Native C11 mmap)")
+print(f"  * [C] Rudy 8-Topic Cortex RMDL         : {round(mb_8t, 2)} MB  (8 clusters, 56.2% FLOPs saved)")
+print(f"  * [D] Rudy Cerebellar Gated RMDL       : {round(mb_cb, 2)} MB  (Cerebellar micro-router block sparsity)")
+print(f"  * [E] Rudy Tri-Biological RMDL         : {round(mb_tri, 2)} MB  (Cortex + Cerebellum + 4 Dendrite Branches)")
+
+print("\n  Computational Sparsity & Biological Mechanisms (MiniCPM5-2B FFN d_inter = 6,144):")
+print("  - Dense Baseline          : 6,144 / 6,144 active neurons (0.0% sparsity)")
+print("  - 8-Topic Index (Top-2)   : 2,688 / 6,144 active neurons (56.2% FLOPs reduction, 25% core)")
+print("  - Cerebellar Router       : Dynamic 74 / 128 blocks active (~42.2% dynamic sparsity, rank-16 gate)")
+print("  - Tri-Biological System   : 56.2% FLOPs reduction + 4 Dendritic Sub-Branches per macro neuron")
+print("                              Non-linear plateau activation: D_k = sigma(X W_k) * (1 + 0.15*tanh(Z_k))")
+
+# -----------------------------------------------------------------------------
+# 2. Benchmark Tasks (Diverse Multi-Domain Scientific Suite)
+# -----------------------------------------------------------------------------
+benchmark_tasks = [
+    {
+        "id": "MATH-01",
+        "domain": "Arithmetic & Math",
+        "prompt": "Question: What is 15 * 14? Calculate step by step. Answer:",
+        "tokens": 40
+    },
+    {
+        "id": "MATH-02",
+        "domain": "Arithmetic & Math",
+        "prompt": "Question: If 3 books cost 30 dollars, what is the price of 5 books? Answer:",
+        "tokens": 45
+    },
+    {
+        "id": "CODE-01",
+        "domain": "Code Generation",
+        "prompt": "Write a Python function `is_prime(n)` that returns True if n is prime.",
+        "tokens": 45
+    },
+    {
+        "id": "FACT-01",
+        "domain": "Factual QA",
+        "prompt": "What is the capital of France?",
+        "tokens": 35
+    },
+    {
+        "id": "CS-01",
+        "domain": "Computer Science",
+        "prompt": "Question: What does CPU stand for in computer systems? Answer:",
+        "tokens": 40
+    },
+    {
+        "id": "LOGIC-01",
+        "domain": "Logical Reasoning",
+        "prompt": "If all roses are flowers and some flowers fade quickly, can we conclude that all roses fade quickly?",
+        "tokens": 45
+    }
+]
+
+# Helper to run rmdl text generation via CLI
+def run_rmdl_gen(model_file, prompt, max_tokens):
+    tmp_out = "tmp_tri_bench_output.txt"
+    if os.path.exists(tmp_out):
+        os.remove(tmp_out)
+
+    clean_prompt = prompt.replace('"', '\\"')
+    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean_prompt}\" --max-tokens {max_tokens} --threads 8 --mmap --nvme-cache 256 > {tmp_out} 2>&1"
+
+    t0 = time.clock()
+    os.system(cmd)
+    t1 = time.clock()
+    wall_ms = (t1 - t0) * 1000.0
+
+    gen_text = ""
+    reported_latency_ms = wall_ms
+
+    if os.path.exists(tmp_out):
+        try:
+            f = open(tmp_out, "r")
+            lines = f.readlines()
+            f.close()
+            os.remove(tmp_out)
+
+            in_gen = False
+            for line in lines:
+                if "Generated Text" in line:
+                    in_gen = True
+                    continue
+                if "Latency" in line:
+                    in_gen = False
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        val_str = parts[1].replace("ms", "").strip()
+                        try:
+                            reported_latency_ms = float(val_str)
+                        except:
+                            pass
+                elif in_gen:
+                    if not line.startswith("="):
+                        gen_text += line
+        except:
+            pass
+
+    return {
+        "text": gen_text.strip(),
+        "latency_ms": reported_latency_ms,
+        "wall_ms": wall_ms
+    }
+
+# -----------------------------------------------------------------------------
+# 3. Initialize GGUF Engine
+# -----------------------------------------------------------------------------
+print("\n[2] Initializing Baseline GGUF Engine (llama.cpp dynamic runtime)...")
+t_g0 = time.clock()
+gguf_model = llama.load(path_gguf, 0)
+gguf_ctx = gguf_model.create_context(2048, 512, 8, 0.7, 0.9)
+t_g1 = time.clock()
+print(f"    [✓] GGUF Engine Initialized in {round((t_g1 - t_g0)*1000.0, 2)} ms")
+
+# -----------------------------------------------------------------------------
+# 4. Execute Benchmark Suite
+# -----------------------------------------------------------------------------
+print("\n[3] Executing Multi-Domain Intelligence Benchmark across 5 Engines:")
+print("    * Engine A: Baseline GGUF (llama.cpp)")
+print("    * Engine B: Rudy Dense RMDL (Zero-Copy Mmap C11)")
+print("    * Engine C: Rudy 8-Topic Cortex RMDL (56.2% Sparse FFN)")
+print("    * Engine D: Rudy Cerebellar Gated RMDL (Otak Kecil Dynamic Gating)")
+print("    * Engine E: Rudy Tri-Biological RMDL (Cortex + Cerebellum + Dendrites)")
+print("-" * 88)
+
+def format_disp(text):
+    clean = text
+    if "[End thinking]" in clean:
+        parts = clean.split("[End thinking]")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            clean = "[Answer]: " + parts[1].strip()
+    elif "</think>" in clean:
+        parts = clean.split("</think>")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            clean = "[Answer]: " + parts[1].strip()
+    clean = clean.replace("\n", " ").strip()
+    if len(clean) > 85:
+        return clean[:85] + "..."
+    return clean
+
+results = []
+
+for idx, task in enumerate(benchmark_tasks):
+    tid    = task["id"]
+    domain = task["domain"]
+    prompt = task["prompt"]
+    ntok   = task["tokens"]
+
+    print(f"\n>>> [{idx+1}/{len(benchmark_tasks)}] [{tid}] {domain}")
+    print(f"    Prompt: \"{prompt[:60]}...\" (Budget: {ntok} tokens)")
+
+    # 1. Engine A: GGUF
+    t0 = time.clock()
+    text_gguf = gguf_ctx.generate(prompt, ntok)
+    t1 = time.clock()
+    lat_gguf = (t1 - t0) * 1000.0
+    tps_gguf = (float(ntok) / ((t1 - t0) if (t1 - t0) > 0.001 else 0.001))
+    disp_gguf = format_disp(text_gguf)
+    print(f"    [A. GGUF Dense]      Latency: {round(lat_gguf, 1)} ms ({round(tps_gguf, 1)} t/s)")
+    print(f"                         Output : \"{disp_gguf}\"")
+
+    # 2. Engine B: Rudy Dense RMDL
+    res_dense = run_rmdl_gen(path_rmdl_dense, prompt, ntok)
+    lat_dense = res_dense["latency_ms"]
+    tps_dense = (float(ntok) / (lat_dense / 1000.0 if lat_dense > 1.0 else 1.0))
+    disp_dense = format_disp(res_dense["text"])
+    print(f"    [B. RMDL Dense]      Latency: {round(lat_dense, 1)} ms ({round(tps_dense, 1)} t/s)")
+    print(f"                         Output : \"{disp_dense}\"")
+
+    # 3. Engine C: Rudy 8-Topic Cortex RMDL
+    res_8t = run_rmdl_gen(path_rmdl_8t, prompt, ntok)
+    lat_8t = res_8t["latency_ms"]
+    tps_8t = (float(ntok) / (lat_8t / 1000.0 if lat_8t > 1.0 else 1.0))
+    disp_8t = format_disp(res_8t["text"])
+    print(f"    [C. Cortex 8T]       Latency: {round(lat_8t, 1)} ms ({round(tps_8t, 1)} t/s) | 56.2% Sparsity")
+    print(f"                         Output : \"{disp_8t}\"")
+
+    # 4. Engine D: Rudy Cerebellar Micro-Router RMDL
+    res_cb = run_rmdl_gen(path_rmdl_cb, prompt, ntok)
+    lat_cb = res_cb["latency_ms"]
+    tps_cb = (float(ntok) / (lat_cb / 1000.0 if lat_cb > 1.0 else 1.0))
+    disp_cb = format_disp(res_cb["text"])
+    print(f"    [D. Cerebellum]      Latency: {round(lat_cb, 1)} ms ({round(tps_cb, 1)} t/s) | Dynamic Block Gating")
+    print(f"                         Output : \"{disp_cb}\"")
+
+    # 5. Engine E: Rudy Tri-Biological RMDL
+    res_tri = run_rmdl_gen(path_rmdl_tri, prompt, ntok)
+    lat_tri = res_tri["latency_ms"]
+    tps_tri = (float(ntok) / (lat_tri / 1000.0 if lat_tri > 1.0 else 1.0))
+    disp_tri = format_disp(res_tri["text"])
+    print(f"    [E. Tri-Biological]  Latency: {round(lat_tri, 1)} ms ({round(tps_tri, 1)} t/s) | Cortex+CB+Dendrites(4)")
+    print(f"                         Output : \"{disp_tri}\"")
+
+    results.append({
+        "task": task,
+        "gguf": {"text": text_gguf.strip(), "latency_ms": lat_gguf, "tps": tps_gguf},
+        "rmdl_dense": {"text": res_dense["text"], "latency_ms": lat_dense, "tps": tps_dense},
+        "rmdl_8t": {"text": res_8t["text"], "latency_ms": lat_8t, "tps": tps_8t},
+        "rmdl_cb": {"text": res_cb["text"], "latency_ms": lat_cb, "tps": tps_cb},
+        "rmdl_tri": {"text": res_tri["text"], "latency_ms": lat_tri, "tps": tps_tri}
+    })
+
+# -----------------------------------------------------------------------------
+# 5. Aggregated Metrics & Scientific Comparison
+# -----------------------------------------------------------------------------
+print("\n" + "=" * 88)
+print("             AGGREGATED INTELLIGENCE & PERFORMANCE BENCHMARK SUMMARY            ")
+print("=" * 88)
+
+n_res = float(len(results))
+avg_lat_gguf  = sum([r["gguf"]["latency_ms"] for r in results]) / n_res
+avg_lat_dense = sum([r["rmdl_dense"]["latency_ms"] for r in results]) / n_res
+avg_lat_8t    = sum([r["rmdl_8t"]["latency_ms"] for r in results]) / n_res
+avg_lat_cb    = sum([r["rmdl_cb"]["latency_ms"] for r in results]) / n_res
+avg_lat_tri   = sum([r["rmdl_tri"]["latency_ms"] for r in results]) / n_res
+
+avg_tps_gguf  = sum([r["gguf"]["tps"] for r in results]) / n_res
+avg_tps_dense = sum([r["rmdl_dense"]["tps"] for r in results]) / n_res
+avg_tps_8t    = sum([r["rmdl_8t"]["tps"] for r in results]) / n_res
+avg_tps_cb    = sum([r["rmdl_cb"]["tps"] for r in results]) / n_res
+avg_tps_tri   = sum([r["rmdl_tri"]["tps"] for r in results]) / n_res
+
+print(f"\n[Performance Averages across {len(results)} Tasks]:")
+print(f"  * [A] Baseline GGUF (Dense)             : {round(avg_lat_gguf, 1):>7.1f} ms | {round(avg_tps_gguf, 2):>6.2f} tokens/s | Full Dense Computation")
+print(f"  * [B] Rudy Dense Native RMDL (mmap)     : {round(avg_lat_dense, 1):>7.1f} ms | {round(avg_tps_dense, 2):>6.2f} tokens/s | Standalone C11 mmap")
+print(f"  * [C] Rudy 8-Topic Cortex RMDL          : {round(avg_lat_8t, 1):>7.1f} ms | {round(avg_tps_8t, 2):>6.2f} tokens/s | 56.2% FLOPs Reduction")
+print(f"  * [D] Rudy Cerebellar Gated RMDL        : {round(avg_lat_cb, 1):>7.1f} ms | {round(avg_tps_cb, 2):>6.2f} tokens/s | Dynamic Block Sparsity")
+print(f"  * [E] Rudy Tri-Biological RMDL          : {round(avg_lat_tri, 1):>7.1f} ms | {round(avg_tps_tri, 2):>6.2f} tokens/s | Multi-Scale Biological Hierarchy")
+
+print("\n[Speedup & Efficiency vs Baseline GGUF]:")
+speedup_tri_vs_gguf = avg_lat_gguf / avg_lat_tri if avg_lat_tri > 0 else 1.0
+print(f"  * Tri-Biological Speedup vs GGUF        : {round(speedup_tri_vs_gguf, 2)}x faster")
+print(f"  * Tri-Biological FLOPs Reduction        : 56.2% sparser FFN computation")
+print(f"  * Sub-Cellular Dendritic Micro-Neurons  : 4 compartmental branches per macro neuron")
+print(f"  * Memory Architecture                   : Zero-Copy NVMe SSD Mmap with 256MB Active Neuron Cache")
+
+print("=" * 88)

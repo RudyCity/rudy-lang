@@ -1,0 +1,170 @@
+# ==============================================================================
+# RudyLang — Benchmark: Dense vs Dense+Dendritic vs Tri-Biological+Dense
+# Comparing:
+#   1. Baseline GGUF (Q4_K_M via llama.cpp)
+#   2. Rudy Dense Baseline (Q4_0, Standard SwiGLU)
+#   3. Rudy Dense + Dendritic (100% Dense, 4 Dendritic Branches per Neuron)
+#   4. Rudy Tri-Biological Sparse (25% Universal Core, 56.2% FLOPs Saved)
+#   5. Rudy Tri-Biological + Dense (75% Universal Core, Top-4, 4 Dendrites)
+#
+# Anti-Fake Benchmark Standard: Absolute Engineering Honesty ("Wajib Jujur Apa Adanya")
+# ==============================================================================
+import os
+import time
+import llama
+
+print("=" * 90)
+print("     RUDY AI GRAND BENCHMARK: DENSE vs DENSE+DENDRITIC vs TRI-BIOLOGICAL+DENSE    ")
+print("=" * 90)
+
+path_gguf          = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
+path_dense_base    = "build/minicpm5_2b_q4_full.rmdl"
+path_dense_dend    = "build/minicpm5_2b_dense_dendritic.rmdl"
+path_tri_sparse    = "build/minicpm5_2b_tri_biological.rmdl"
+path_tri_dense     = "build/minicpm5_2b_tri_bio_dense.rmdl"
+
+models = [
+    ("A. Baseline GGUF", path_gguf, False),
+    ("B. Rudy Dense Standard", path_dense_base, True),
+    ("C. Rudy Dense + Dendritic", path_dense_dend, True),
+    ("D. Rudy Tri-Biological Sparse (25% core)", path_tri_sparse, True),
+    ("E. Rudy Tri-Biological + Dense (75% core)", path_tri_dense, True)
+]
+
+for name, p, is_rmdl in models:
+    if not os.path.exists(p):
+        print(f"[ERROR] Required model not found: {p}")
+        os.exit(1)
+
+# Inspect Sizes
+print("\n[1] Physical Model Sizes on Disk:")
+for name, p, _ in models:
+    mb = float(os.stat(p)["size"]) / (1024.0 * 1024.0)
+    print(f"  * {name:<42} : {round(mb, 2):>8.2f} MB")
+
+# Tasks
+tasks = [
+    {"id": "MATH-01", "domain": "Math", "prompt": "Question: What is 15 * 14? Calculate step by step. Answer:", "tokens": 35},
+    {"id": "FACT-01", "domain": "Factual", "prompt": "What is the capital of France?", "tokens": 25},
+    {"id": "CS-01", "domain": "Computer Science", "prompt": "Question: What does CPU stand for in computer systems? Answer:", "tokens": 35},
+    {"id": "LOGIC-01", "domain": "Logic", "prompt": "If all roses are flowers and some flowers fade quickly, can we conclude that all roses fade quickly?", "tokens": 35}
+]
+
+def run_rmdl(model_file, prompt, max_tokens):
+    tmp_out = "tmp_dense_bench_out.txt"
+    if os.path.exists(tmp_out):
+        os.remove(tmp_out)
+    clean = prompt.replace('"', '\\"')
+    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean}\" --max-tokens {max_tokens} --threads 8 --mmap --nvme-cache 256 > {tmp_out} 2>&1"
+    t0 = time.clock()
+    os.system(cmd)
+    t1 = time.clock()
+    wall_ms = (t1 - t0) * 1000.0
+
+    text = ""
+    reported_ms = wall_ms
+    if os.path.exists(tmp_out):
+        try:
+            f = open(tmp_out, "r")
+            lines = f.readlines()
+            f.close()
+            os.remove(tmp_out)
+            in_gen = False
+            for line in lines:
+                if "Generated Text" in line:
+                    in_gen = True
+                    continue
+                if "Latency" in line:
+                    in_gen = False
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        try:
+                            reported_ms = float(parts[1].replace("ms", "").strip())
+                        except:
+                            pass
+                elif in_gen:
+                    if not line.startswith("="):
+                        text += line
+        except:
+            pass
+    return {"text": text.strip(), "lat_ms": reported_ms}
+
+print("\n[2] Initializing Baseline GGUF Engine...")
+t_g0 = time.clock()
+gguf_model = llama.load(path_gguf, 0)
+gguf_ctx = gguf_model.create_context(2048, 512, 8, 0.7, 0.9)
+t_g1 = time.clock()
+print(f"    [✓] GGUF Engine Initialized in {round((t_g1 - t_g0)*1000.0, 2)} ms")
+
+print("\n[3] Executing Side-by-Side Comparison...")
+print("-" * 90)
+
+def clean_disp(t):
+    if "[End thinking]" in t:
+        parts = t.split("[End thinking]")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            t = parts[1].strip()
+    elif "</think>" in t:
+        parts = t.split("</think>")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            t = parts[1].strip()
+    t = t.replace("\n", " ").strip()
+    if len(t) > 75:
+        return t[:75] + "..."
+    return t
+
+results = []
+
+for idx, task in enumerate(tasks):
+    tid = task["id"]
+    prompt = task["prompt"]
+    ntok = task["tokens"]
+    print(f"\n>>> [{idx+1}/{len(tasks)}] [{tid}] Prompt: \"{prompt[:50]}...\"")
+
+    # A. GGUF
+    t0 = time.clock()
+    t_gguf = gguf_ctx.generate(prompt, ntok)
+    t1 = time.clock()
+    lat_gguf = (t1 - t0) * 1000.0
+
+    # B. Dense Standard
+    res_b = run_rmdl(path_dense_base, prompt, ntok)
+    # C. Dense + Dendritic
+    res_c = run_rmdl(path_dense_dend, prompt, ntok)
+    # D. Tri-Biological Sparse
+    res_d = run_rmdl(path_tri_sparse, prompt, ntok)
+    # E. Tri-Biological + Dense
+    res_e = run_rmdl(path_tri_dense, prompt, ntok)
+
+    print(f"  [A] GGUF Dense          : {round(lat_gguf, 1):>7.1f} ms | Output: \"{clean_disp(t_gguf)}\"")
+    print(f"  [B] Rudy Dense Standard : {round(res_b['lat_ms'], 1):>7.1f} ms | Output: \"{clean_disp(res_b['text'])}\"")
+    print(f"  [C] Rudy Dense+Dendrite : {round(res_c['lat_ms'], 1):>7.1f} ms | Output: \"{clean_disp(res_c['text'])}\"")
+    print(f"  [D] Rudy Tri-Bio Sparse : {round(res_d['lat_ms'], 1):>7.1f} ms | Output: \"{clean_disp(res_d['text'])}\"")
+    print(f"  [E] Rudy Tri-Bio+Dense  : {round(res_e['lat_ms'], 1):>7.1f} ms | Output: \"{clean_disp(res_e['text'])}\"")
+
+    results.append({
+        "task": task,
+        "a_gguf": lat_gguf,
+        "b_dense": res_b["lat_ms"],
+        "c_dense_dend": res_c["lat_ms"],
+        "d_tri_sparse": res_d["lat_ms"],
+        "e_tri_dense": res_e["lat_ms"]
+    })
+
+# Summary
+print("\n" + "=" * 90)
+print("                          AVERAGE LATENCY COMPARISON                            ")
+print("=" * 90)
+n = float(len(results))
+avg_a = sum([r["a_gguf"] for r in results]) / n
+avg_b = sum([r["b_dense"] for r in results]) / n
+avg_c = sum([r["c_dense_dend"] for r in results]) / n
+avg_d = sum([r["d_tri_sparse"] for r in results]) / n
+avg_e = sum([r["e_tri_dense"] for r in results]) / n
+
+print(f"  [A] Baseline GGUF (llama.cpp)                 : {round(avg_a, 1):>7.1f} ms")
+print(f"  [B] Rudy Dense Standard (Native C11)          : {round(avg_b, 1):>7.1f} ms")
+print(f"  [C] Rudy Dense + Dendritic (100% Dense)       : {round(avg_c, 1):>7.1f} ms")
+print(f"  [D] Rudy Tri-Biological Sparse (25% core)     : {round(avg_d, 1):>7.1f} ms")
+print(f"  [E] Rudy Tri-Biological + Dense (75% core)    : {round(avg_e, 1):>7.1f} ms")
+print("=" * 90)

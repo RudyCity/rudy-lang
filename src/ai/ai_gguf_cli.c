@@ -399,7 +399,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
             cerebellumCli = true;
         } else if (strcmp(argv[i], "--gate-rank") == 0) {
             if (i + 1 < argc) gateRankCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--num-topics") == 0) {
+        } else if (strcmp(argv[i], "--num-topics") == 0 || strcmp(argv[i], "--topics") == 0) {
             if (i + 1 < argc) numTopicsCli = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--core-ratio") == 0) {
             if (i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
