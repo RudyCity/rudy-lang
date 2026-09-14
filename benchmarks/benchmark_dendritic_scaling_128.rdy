@@ -1,0 +1,121 @@
+﻿import os
+import time
+
+print("=" * 88)
+print("     RUDY AI GRAND BENCHMARK: DENDRITIC SCALING (0 vs 4 vs 8 vs 128 BRANCHES)     ")
+print("=" * 88)
+
+models = [
+    ("Dense Standard (0 Branches)", "build/minicpm5_2b_q4_full.rmdl"),
+    ("Dense + 4 Dendritic Branches", "build/minicpm5_2b_dense_dendritic.rmdl"),
+    ("Dense + 8 Dendritic Branches", "build/minicpm5_2b_dense_dendritic8.rmdl"),
+    ("Dense + 128 Dendritic Branches", "build/minicpm5_2b_dense_dendritic128.rmdl"),
+    ("Tri-Biological Sparse (25% Core)", "build/minicpm5_2b_tri_biological.rmdl"),
+    ("Tri-Biological + Dense (75% Core)", "build/minicpm5_2b_tri_bio_dense.rmdl")
+]
+
+for name, p in models:
+    if not os.path.exists(p):
+        print(f"[ERROR] Required model not found: {p}")
+        os.exit(1)
+
+print("\n[1] Physical Model Files & Precision:")
+for name, p in models:
+    mb = float(os.stat(p)["size"]) / (1024.0 * 1024.0)
+    print(f"  * {name:<36} : {round(mb, 2):>8.2f} MB")
+
+tasks = [
+    {"id": "FACT-01", "name": "Factual QA", "prompt": "What is the capital of France?", "tokens": 20},
+    {"id": "MATH-01", "name": "Arithmetic", "prompt": "What is 15 * 14?", "tokens": 20},
+    {"id": "CS-01",   "name": "Computer Science", "prompt": "What does CPU stand for?", "tokens": 20}
+]
+
+def run_rmdl(model_file, prompt, max_tokens):
+    tmp_out = f"tmp_bench_{os.getpid()}.txt"
+    if os.path.exists(tmp_out):
+        os.remove(tmp_out)
+    clean = prompt.replace('"', '\\"')
+    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean}\" --max-tokens {max_tokens} --threads 8 --mmap --nvme-cache 256 > {tmp_out} 2>&1"
+    t0 = time.clock()
+    os.system(cmd)
+    t1 = time.clock()
+    wall_ms = (t1 - t0) * 1000.0
+
+    text = ""
+    reported_ms = wall_ms
+    if os.path.exists(tmp_out):
+        try:
+            f = open(tmp_out, "r")
+            lines = f.readlines()
+            f.close()
+            os.remove(tmp_out)
+            in_gen = False
+            for line in lines:
+                if "Generated Text" in line:
+                    in_gen = True
+                    continue
+                if "Latency" in line:
+                    in_gen = False
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        try:
+                            reported_ms = float(parts[1].replace("ms", "").strip())
+                        except:
+                            pass
+                elif in_gen:
+                    if not line.startswith("="):
+                        text += line
+        except:
+            pass
+    return {"text": text.strip(), "lat_ms": reported_ms}
+
+def clean_disp(t):
+    if "[End thinking]" in t:
+        parts = t.split("[End thinking]")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            t = parts[1].strip()
+    elif "</think>" in t:
+        parts = t.split("</think>")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            t = parts[1].strip()
+    t = t.replace("\n", " ").strip()
+    if len(t) > 60:
+        return t[:60] + "..."
+    return t
+
+print("\n[2] Executing Empirical Multi-Domain Benchmark...")
+print("-" * 88)
+
+results = {}
+for name, p in models:
+    results[name] = []
+
+for idx, task in enumerate(tasks):
+    tid = task["id"]
+    tname = task["name"]
+    prompt = task["prompt"]
+    ntok = task["tokens"]
+    print(f"\n>>> [{idx+1}/{len(tasks)}] [{tid}] ({tname}) Prompt: \"{prompt}\"")
+
+    for name, p in models:
+        res = run_rmdl(p, prompt, ntok)
+        ms = res["lat_ms"]
+        txt = clean_disp(res["text"])
+        print(f"  * {name:<36} : {round(ms, 1):>7.1f} ms | Output: \"{txt}\"")
+        results[name].append({"task": tid, "ms": ms, "text": res["text"]})
+
+print("\n" + "=" * 88)
+print("                           BENCHMARK SUMMARY REPORT                             ")
+print("=" * 88)
+print(f"  {'Model Architecture':<36} | {'FACT-01':>9} | {'MATH-01':>9} | {'CS-01':>9} | {'Average':>9}")
+print("-" * 88)
+
+for name, p in models:
+    m_res = results[name]
+    lat_f = m_res[0]["ms"]
+    lat_m = m_res[1]["ms"]
+    lat_c = m_res[2]["ms"]
+    lat_avg = (lat_f + lat_m + lat_c) / 3.0
+    print(f"  {name:<36} | {round(lat_f, 1):>7.1f}ms | {round(lat_m, 1):>7.1f}ms | {round(lat_c, 1):>7.1f}ms | {round(lat_avg, 1):>7.1f}ms")
+
+print("=" * 88)
