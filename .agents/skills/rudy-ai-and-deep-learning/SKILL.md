@@ -1381,12 +1381,15 @@ dpo_res = rsi.train_dpo("base_model.rmdl", "build/dpo_adapter.lora", dpo_cfg)
 print(f"DPO Training Selesai: Loss {dpo_res['initial_loss']:.4f} -> {dpo_res['final_loss']:.4f} ({dpo_res['duration_ms']:.2f} ms)")
 
 # 4. Ekspor Dashboard Telemetri HTML/SVG Interaktif
-rsi.export_dashboard("build/rsi_session.json", "build/rsi_dashboard.html")
+rsi.export_dashboard(session, "build/rsi_dashboard.html")
 ```
 
 ### C. Contoh Perintah CLI
 
 ```powershell
+# Jalankan skrip demonstrasi terintegrasi Example 146
+rudy examples/146_rsi_advanced_alignment_suite.rdy
+
 # Jalankan loop RSI otonom lengkap (Refleksi, DPO, Kurikulum, Jangkar & Dashboard)
 rudy ai_rsi/cli.rdy run --generations 5 --reflection --curriculum --dpo --anchor-guard --dashboard
 
