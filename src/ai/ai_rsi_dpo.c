@@ -17,12 +17,57 @@
 
 #define rStr copyCString
 
+static ObjString* s_keyPrompt = NULL;
+static ObjString* s_keyChosen = NULL;
+static ObjString* s_keyRejected = NULL;
+static ObjString* s_keyScore = NULL;
+static ObjString* s_keySolution = NULL;
+static ObjString* s_keyTarget = NULL;
+static ObjString* s_keyMargin = NULL;
+static ObjString* s_keyWeight = NULL;
+
+static ObjString* getCachedKey(const char* key) {
+    if (strcmp(key, "prompt") == 0) {
+        if (!s_keyPrompt) s_keyPrompt = copyCString("prompt");
+        return s_keyPrompt;
+    }
+    if (strcmp(key, "chosen") == 0) {
+        if (!s_keyChosen) s_keyChosen = copyCString("chosen");
+        return s_keyChosen;
+    }
+    if (strcmp(key, "rejected") == 0) {
+        if (!s_keyRejected) s_keyRejected = copyCString("rejected");
+        return s_keyRejected;
+    }
+    if (strcmp(key, "score") == 0) {
+        if (!s_keyScore) s_keyScore = copyCString("score");
+        return s_keyScore;
+    }
+    if (strcmp(key, "solution") == 0) {
+        if (!s_keySolution) s_keySolution = copyCString("solution");
+        return s_keySolution;
+    }
+    if (strcmp(key, "target") == 0) {
+        if (!s_keyTarget) s_keyTarget = copyCString("target");
+        return s_keyTarget;
+    }
+    if (strcmp(key, "margin") == 0) {
+        if (!s_keyMargin) s_keyMargin = copyCString("margin");
+        return s_keyMargin;
+    }
+    if (strcmp(key, "weight") == 0) {
+        if (!s_keyWeight) s_keyWeight = copyCString("weight");
+        return s_keyWeight;
+    }
+    return copyCString(key);
+}
+
 static void dictSetStr(ObjDict* dict, const char* key, Value val) {
-    dictSet(dict, OBJ_VAL(rStr(key)), val);
+    dictSet(dict, OBJ_VAL(getCachedKey(key)), val);
 }
 
 static bool dictGetStr(ObjDict* dict, const char* key, Value* out) {
-    return dictGet(dict, OBJ_VAL(rStr(key)), out);
+    return dictGet(dict, OBJ_VAL(getCachedKey(key)), out);
 }
 
 static void writeJsonEscaped(FILE* fp, const char* str) {
@@ -156,9 +201,10 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
     }
 
     // Pair up items with the same prompt or cross-match verified vs unverified
-    bool used[512] = {false};
     int totalCount = trajectories->items.count;
-    if (totalCount > 512) totalCount = 512;
+    bool stack_used[256] = {false};
+    bool* used = (totalCount <= 256) ? stack_used : (bool*)calloc((size_t)totalCount, sizeof(bool));
+    if (!used) used = stack_used;
 
     for (int i = 0; i < totalCount; i++) {
         if (used[i]) continue;
@@ -220,6 +266,7 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
         }
     }
 
+    if (used != stack_used) free(used);
     return pop(); // prefPairs
 }
 

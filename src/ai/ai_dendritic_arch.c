@@ -15,8 +15,13 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#define DENDRITIC_HAS_AVX2 1
+#endif
+
 // ============================================================================
-// Internal Broadcasting & Activation Helpers
+// Internal Broadcasting & Activation Helpers (Modulo-Free AVX2 SIMD)
 // ============================================================================
 
 static ObjTensor* autogradBroadcastMul(ObjTensor* a, ObjTensor* b) {
@@ -27,8 +32,21 @@ static ObjTensor* autogradBroadcastMul(ObjTensor* a, ObjTensor* b) {
         ObjTensor* out = newTensor(a->ndim, a->shape);
         const double* aData = tensorGetDataOrDequant(a);
         const double* bData = tensorGetDataOrDequant(b);
-        for (int64_t i = 0; i < nA; i++) {
-            out->data[i] = aData[i] * bData[i % nB];
+        int64_t chunks = nA / nB;
+        for (int64_t c = 0; c < chunks; c++) {
+            const double* aChunk = aData + c * nB;
+            double* outChunk = out->data + c * nB;
+            int64_t j = 0;
+#if defined(DENDRITIC_HAS_AVX2)
+            for (; j + 4 <= nB; j += 4) {
+                __m256d va = _mm256_loadu_pd(aChunk + j);
+                __m256d vb = _mm256_loadu_pd(bData + j);
+                _mm256_storeu_pd(outChunk + j, _mm256_mul_pd(va, vb));
+            }
+#endif
+            for (; j < nB; j++) {
+                outChunk[j] = aChunk[j] * bData[j];
+            }
         }
         if (a->requiresGrad || b->requiresGrad) {
             out->requiresGrad = true;
@@ -49,8 +67,21 @@ static ObjTensor* autogradBroadcastAdd(ObjTensor* a, ObjTensor* b) {
         ObjTensor* out = newTensor(a->ndim, a->shape);
         const double* aData = tensorGetDataOrDequant(a);
         const double* bData = tensorGetDataOrDequant(b);
-        for (int64_t i = 0; i < nA; i++) {
-            out->data[i] = aData[i] + bData[i % nB];
+        int64_t chunks = nA / nB;
+        for (int64_t c = 0; c < chunks; c++) {
+            const double* aChunk = aData + c * nB;
+            double* outChunk = out->data + c * nB;
+            int64_t j = 0;
+#if defined(DENDRITIC_HAS_AVX2)
+            for (; j + 4 <= nB; j += 4) {
+                __m256d va = _mm256_loadu_pd(aChunk + j);
+                __m256d vb = _mm256_loadu_pd(bData + j);
+                _mm256_storeu_pd(outChunk + j, _mm256_add_pd(va, vb));
+            }
+#endif
+            for (; j < nB; j++) {
+                outChunk[j] = aChunk[j] + bData[j];
+            }
         }
         if (a->requiresGrad || b->requiresGrad) {
             out->requiresGrad = true;

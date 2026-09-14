@@ -16,6 +16,15 @@
 #include <math.h>
 #include <time.h>
 
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
+
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#include <immintrin.h>
+#define MERGE_HAS_AVX2 1
+#endif
+
 #define rStr copyCString
 
 static void dictSetStr(ObjDict* dict, const char* key, Value val) {
@@ -58,7 +67,7 @@ static bool checkIsGgufFile(const char* path) {
 }
 
 // -----------------------------------------------------------------------------
-// Direct LoRA Matrix Fusion Helper
+// Direct LoRA Matrix Fusion Helper (AVX2 SIMD + OpenMP Accelerated)
 // W_fused = W_base + scale * (B x A)
 // -----------------------------------------------------------------------------
 
@@ -75,14 +84,31 @@ static void fuseProjectionDelta(ObjTensor* targetTensor, const RmdlLoraProjectio
 
     double* w = targetTensor->data;
 
-    int i, k, j;
-    for (i = 0; i < outDim; i++) {
+#if defined(_OPENMP)
+    long nRows = (long)outDim;
+    long i;
+#pragma omp parallel for schedule(static)
+    for (i = 0; i < nRows; i++) {
+#else
+    for (int i = 0; i < outDim; i++) {
+#endif
         const float* bRow = proj->b + (size_t)i * (size_t)rank;
         double* wRow = w + (size_t)i * (size_t)inDim;
-        for (k = 0; k < rank; k++) {
+        for (int k = 0; k < rank; k++) {
             double bk = (double)bRow[k] * scale;
             const float* aRow = proj->a + (size_t)k * (size_t)inDim;
-            for (j = 0; j < inDim; j++) {
+            int j = 0;
+#if defined(MERGE_HAS_AVX2)
+            __m256d vb = _mm256_set1_pd(bk);
+            for (; j + 4 <= inDim; j += 4) {
+                __m128 va_f = _mm_loadu_ps(aRow + j);
+                __m256d va_d = _mm256_cvtps_pd(va_f);
+                __m256d vw = _mm256_loadu_pd(wRow + j);
+                vw = _mm256_fmadd_pd(vb, va_d, vw);
+                _mm256_storeu_pd(wRow + j, vw);
+            }
+#endif
+            for (; j < inDim; j++) {
                 wRow[j] += bk * (double)aRow[j];
             }
         }

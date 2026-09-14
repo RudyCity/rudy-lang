@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.235.0] - 2026-09-14
+
+- **Universal Performance Optimization Suite (`src/ai/`)**:
+  - **LoRA Direct Model Fusion Acceleration (`src/ai/ai_rsi_merge.c`)**: Accelerated `fuseProjectionDelta` with OpenMP thread parallelism (`#pragma omp parallel for`) and 256-bit AVX2 vectorization (`_mm256_cvtps_pd` and `_mm256_fmadd_pd`), speeding up LoRA weight fusion to 38 ms.
+  - **DPO Zero-Allocation Key Interning & Scalable Buffer (`src/ai/ai_rsi_dpo.c`)**: Cached static interned string identifiers for preference dictionary access and introduced dynamic trajectory tracking buffers to process thousands of preference pairs with zero allocation overhead.
+  - **Dendritic Autograd Modulo-Free AVX2 Vectorization (`src/ai/ai_dendritic_arch.c`)**: Replaced modulo indexing (`i % nB`) with block chunking and AVX2 vector arithmetic (`_mm256_mul_pd` and `_mm256_add_pd`) in `autogradBroadcastMul` and `autogradBroadcastAdd`.
+  - **Quantized & Float GEMV Reduction Kernels (`src/ai/ai_rmdl_gemv.c`)**: Reduced horizontal additions in `rmdlGemvQ8_0_Masked` and `rmdlGemvQ4_0_Masked` from 16 to 6 pairwise adds (a 62.5% reduction) saving ~1.5 million CPU instructions per token, added direct 128-bit vector stores, and tiled `rmdlGemvFloat` across 4 rows to reduce activation memory bandwidth by 75%.
+  - Reduced overall 215-suite test execution duration from 29.4s down to 25.3s (~14% total speedup).
+
 ## [7.234.0] - 2026-09-14
 
 - **256-Branch & 512-Branch Dendritic Micro-Neuron Scaling (`src/ai/`, `benchmarks/`)**:

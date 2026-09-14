@@ -207,34 +207,88 @@ static void rmdlGemvInt8(const float* x, const int8_t* raw, float scale,
 
 static void rmdlGemvFloat(const float* x, const double* rawDouble, const float* rawFloat,
                           float* y, int64_t inDim, int64_t outDim) {
+    if (rawDouble) {
 #if defined(_OPENMP)
-    long nRows = (long)outDim;
-    long j;
+        long nRows = (long)outDim;
+        long j;
 #pragma omp parallel for schedule(static)
-    for (j = 0; j < nRows; j++) {
+        for (j = 0; j < nRows; j++) {
 #else
-    for (int64_t j = 0; j < outDim; j++) {
+        for (int64_t j = 0; j < outDim; j++) {
 #endif
-        float dot = 0.0f;
-        if (rawDouble) {
             const double* row = rawDouble + j * inDim;
+            float dot = 0.0f;
             for (int64_t i = 0; i < inDim; i++) dot += x[i] * (float)row[i];
-        } else if (rawFloat) {
-            const float* row = rawFloat + j * inDim;
+            y[j] = dot;
+        }
+        return;
+    }
+
+    if (rawFloat) {
 #if defined(RUDY_HAS_AVX2)
-            __m256 vacc = _mm256_setzero_ps();
+        int64_t nRows4 = (outDim / 4) * 4;
+#if defined(_OPENMP)
+        long j;
+#pragma omp parallel for schedule(static)
+        for (j = 0; j < (long)nRows4; j += 4) {
+#else
+        for (int64_t j = 0; j < nRows4; j += 4) {
+#endif
+            const float* r0 = rawFloat + (j + 0) * inDim;
+            const float* r1 = rawFloat + (j + 1) * inDim;
+            const float* r2 = rawFloat + (j + 2) * inDim;
+            const float* r3 = rawFloat + (j + 3) * inDim;
+
+            __m256 acc0 = _mm256_setzero_ps();
+            __m256 acc1 = _mm256_setzero_ps();
+            __m256 acc2 = _mm256_setzero_ps();
+            __m256 acc3 = _mm256_setzero_ps();
             int64_t i = 0;
             for (; i + 8 <= inDim; i += 8) {
-                vacc = _mm256_fmadd_ps(_mm256_loadu_ps(x + i), _mm256_loadu_ps(row + i), vacc);
+                __m256 vx = _mm256_loadu_ps(x + i);
+                acc0 = _mm256_fmadd_ps(vx, _mm256_loadu_ps(r0 + i), acc0);
+                acc1 = _mm256_fmadd_ps(vx, _mm256_loadu_ps(r1 + i), acc1);
+                acc2 = _mm256_fmadd_ps(vx, _mm256_loadu_ps(r2 + i), acc2);
+                acc3 = _mm256_fmadd_ps(vx, _mm256_loadu_ps(r3 + i), acc3);
             }
-            __m128 hsum = _mm_add_ps(_mm256_castps256_ps128(vacc), _mm256_extractf128_ps(vacc, 1));
-            hsum = _mm_hadd_ps(hsum, hsum); hsum = _mm_hadd_ps(hsum, hsum); dot = _mm_cvtss_f32(hsum);
-            for (; i < inDim; i++) dot += x[i] * row[i];
-#else
-            for (int64_t i = 0; i < inDim; i++) dot += x[i] * row[i];
-#endif
+            __m128 h0 = _mm_add_ps(_mm256_castps256_ps128(acc0), _mm256_extractf128_ps(acc0, 1));
+            __m128 h1 = _mm_add_ps(_mm256_castps256_ps128(acc1), _mm256_extractf128_ps(acc1, 1));
+            __m128 h2 = _mm_add_ps(_mm256_castps256_ps128(acc2), _mm256_extractf128_ps(acc2, 1));
+            __m128 h3 = _mm_add_ps(_mm256_castps256_ps128(acc3), _mm256_extractf128_ps(acc3, 1));
+            __m128 sum01 = _mm_hadd_ps(h0, h1);
+            __m128 sum23 = _mm_hadd_ps(h2, h3);
+            __m128 sum0123 = _mm_hadd_ps(sum01, sum23);
+            float d[4];
+            _mm_storeu_ps(d, sum0123);
+            for (; i < inDim; i++) {
+                float xi = x[i];
+                d[0] += xi * r0[i]; d[1] += xi * r1[i];
+                d[2] += xi * r2[i]; d[3] += xi * r3[i];
+            }
+            y[j + 0] = d[0]; y[j + 1] = d[1];
+            y[j + 2] = d[2]; y[j + 3] = d[3];
         }
-        y[j] = dot;
+        for (int64_t rem = nRows4; rem < outDim; rem++) {
+            const float* row = rawFloat + rem * inDim;
+            float dot = 0.0f;
+            for (int64_t i = 0; i < inDim; i++) dot += x[i] * row[i];
+            y[rem] = dot;
+        }
+#else
+#if defined(_OPENMP)
+        long nRows = (long)outDim;
+        long j;
+#pragma omp parallel for schedule(static)
+        for (j = 0; j < nRows; j++) {
+#else
+        for (int64_t j = 0; j < outDim; j++) {
+#endif
+            const float* row = rawFloat + j * inDim;
+            float dot = 0.0f;
+            for (int64_t i = 0; i < inDim; i++) dot += x[i] * row[i];
+            y[j] = dot;
+        }
+#endif
     }
 }
 
@@ -364,14 +418,24 @@ void rmdlGemvQ8_0_Masked(const float* x, const void* weightBlocks, float* y, int
         __m128 h6 = _mm_add_ps(_mm256_castps256_ps128(acc6), _mm256_extractf128_ps(acc6, 1));
         __m128 h7 = _mm_add_ps(_mm256_castps256_ps128(acc7), _mm256_extractf128_ps(acc7, 1));
 
-        h0 = _mm_hadd_ps(h0, h0); y[r + 0] = (rowMask && !rowMask[r + 0]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h0, h0));
-        h1 = _mm_hadd_ps(h1, h1); y[r + 1] = (rowMask && !rowMask[r + 1]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h1, h1));
-        h2 = _mm_hadd_ps(h2, h2); y[r + 2] = (rowMask && !rowMask[r + 2]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h2, h2));
-        h3 = _mm_hadd_ps(h3, h3); y[r + 3] = (rowMask && !rowMask[r + 3]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h3, h3));
-        h4 = _mm_hadd_ps(h4, h4); y[r + 4] = (rowMask && !rowMask[r + 4]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h4, h4));
-        h5 = _mm_hadd_ps(h5, h5); y[r + 5] = (rowMask && !rowMask[r + 5]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h5, h5));
-        h6 = _mm_hadd_ps(h6, h6); y[r + 6] = (rowMask && !rowMask[r + 6]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h6, h6));
-        h7 = _mm_hadd_ps(h7, h7); y[r + 7] = (rowMask && !rowMask[r + 7]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h7, h7));
+        __m128 sum01 = _mm_hadd_ps(h0, h1);
+        __m128 sum23 = _mm_hadd_ps(h2, h3);
+        __m128 sum45 = _mm_hadd_ps(h4, h5);
+        __m128 sum67 = _mm_hadd_ps(h6, h7);
+        __m128 sum0123 = _mm_hadd_ps(sum01, sum23);
+        __m128 sum4567 = _mm_hadd_ps(sum45, sum67);
+
+        if (rowMask) {
+            float r_out[8];
+            _mm_storeu_ps(r_out, sum0123);
+            _mm_storeu_ps(r_out + 4, sum4567);
+            for (int k = 0; k < 8; k++) {
+                y[r + k] = rowMask[r + k] ? r_out[k] : 0.0f;
+            }
+        } else {
+            _mm_storeu_ps(y + r, sum0123);
+            _mm_storeu_ps(y + r + 4, sum4567);
+        }
 #else
         for (int k = 0; k < 8; k++) {
             int64_t rk = r + k;
@@ -525,14 +589,24 @@ void rmdlGemvQ4_0_Masked(const float* x, const void* weightBlocks, float* y, int
         __m128 h6 = _mm_add_ps(_mm256_castps256_ps128(acc6), _mm256_extractf128_ps(acc6, 1));
         __m128 h7 = _mm_add_ps(_mm256_castps256_ps128(acc7), _mm256_extractf128_ps(acc7, 1));
 
-        h0 = _mm_hadd_ps(h0, h0); y[r + 0] = (rowMask && !rowMask[r + 0]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h0, h0));
-        h1 = _mm_hadd_ps(h1, h1); y[r + 1] = (rowMask && !rowMask[r + 1]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h1, h1));
-        h2 = _mm_hadd_ps(h2, h2); y[r + 2] = (rowMask && !rowMask[r + 2]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h2, h2));
-        h3 = _mm_hadd_ps(h3, h3); y[r + 3] = (rowMask && !rowMask[r + 3]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h3, h3));
-        h4 = _mm_hadd_ps(h4, h4); y[r + 4] = (rowMask && !rowMask[r + 4]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h4, h4));
-        h5 = _mm_hadd_ps(h5, h5); y[r + 5] = (rowMask && !rowMask[r + 5]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h5, h5));
-        h6 = _mm_hadd_ps(h6, h6); y[r + 6] = (rowMask && !rowMask[r + 6]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h6, h6));
-        h7 = _mm_hadd_ps(h7, h7); y[r + 7] = (rowMask && !rowMask[r + 7]) ? 0.0f : _mm_cvtss_f32(_mm_hadd_ps(h7, h7));
+        __m128 sum01 = _mm_hadd_ps(h0, h1);
+        __m128 sum23 = _mm_hadd_ps(h2, h3);
+        __m128 sum45 = _mm_hadd_ps(h4, h5);
+        __m128 sum67 = _mm_hadd_ps(h6, h7);
+        __m128 sum0123 = _mm_hadd_ps(sum01, sum23);
+        __m128 sum4567 = _mm_hadd_ps(sum45, sum67);
+
+        if (rowMask) {
+            float r_out[8];
+            _mm_storeu_ps(r_out, sum0123);
+            _mm_storeu_ps(r_out + 4, sum4567);
+            for (int k = 0; k < 8; k++) {
+                y[r + k] = rowMask[r + k] ? r_out[k] : 0.0f;
+            }
+        } else {
+            _mm_storeu_ps(y + r, sum0123);
+            _mm_storeu_ps(y + r + 4, sum4567);
+        }
 #else
         for (int k = 0; k < 8; k++) {
             int64_t rk = r + k;
