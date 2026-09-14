@@ -1468,6 +1468,47 @@ rudy gguf-to-rmdl model.gguf -o model_q4.rmdl -q q4_0 --prune 0.30 --low-rank 16
 .\build\Release\rudy_test.exe
 ```
 
+---
 
+## 30. Teacher-Supervised RSI Distillation & Uniform Stride Layer Pruning (v7.237.0 - v7.238.0)
 
+Rudy v7.237.0 - v7.238.0 menghadirkan integrasi pemangkasan arsitektur terstruktur matematis (*Uniform Stride Middle-Layer Pruning*), kalibrasi energi aktif bobot ternary BitNet b1.58, dan loop pembelajaran mandiri terpandu Teacher (*Teacher-Supervised Recursive Self-Improvement / RSI*):
 
+### A. Uniform Stride Middle-Layer Pruning (`-l <N>` / `--layers <N>`)
+1. **Preservasi Batas Kritis & Stride Merata**:
+   - Lapisan Input/Embedding (`blk.0`) dan Lapisan Output/Sintesis Terakhir (`blk.N-1`) selalu dipertahankan utuh untuk menjaga proyeksi representasi token dan stabilitas output.
+   - Lapisan tengah dipangkas secara seragam dengan rumus:
+     $$k_j = \text{round}\left(j \times \frac{N_{\text{orig}} - 1}{M_{\text{target}} - 1}\right), \quad j \in [1, M-2]$$
+2. **Re-Indexing Sekensial Tanpa Celah**:
+   - Tensor dari lapisan terpilih dinomori ulang secara otomatis (`blk.0`..`blk.M-1`), menjamin kompatibilitas runtime tanpa celah indeks tensor.
+3. **Preservasi Residual Scaling MiniCPM**:
+   - Model MiniCPM menggunakan skala residual $\text{scale\_res} = 1.4 / \sqrt{N_{\text{layers}}}$.
+   - Saat dipangkas (misal dari 42 layer ke 8 layer), nilai asli disimpan ke metadata kontainer RMDL (`orig_layers=42`, `scale_res=0.216025`), mencegah sinyal aktivasi meledak atau runtuh saat inferensi.
+
+### B. BitNet b1.58 Active-Weight Energy Scale Calibration
+1. **Masalah Zero-Averaging Bias**:
+   - Rata-rata absolut konvensional $\frac{1}{N} \sum |w_i|$ pada bobot ternary terkuantisasi (yang didominasi nilai 0 hingga 80%+) menyebabkan skala energi terdilusi drastis ($0.001$ vs $0.05+$), memicu degenerasi logits dan pengulangan token kosong (*repetition collapse*).
+2. **Formulasi Skala Energi Aktif**:
+   - Skala dihitung khusus dari bobot aktif non-nol ($S_{\text{act}} = \{w \mid |w| > 0\}$):
+     $$\text{scale} = \frac{1}{|S_{\text{act}}|} \sum_{w \in S_{\text{act}}} |w_i|$$
+   - Menjaga daya proyeksi kuantisasi ternary $\{-1, 0, +1\}$ tetap tajam dan representatif.
+
+### C. Teacher-Supervised RSI Distillation Engine
+1. **Integrasi `--teacher <path.rmdl>` di `ai_rsi/cli.rdy`**:
+   - Model Teacher berkapasitas besar memandu model Student yang ringkas/dipangkas selama loop perbaikan mandiri multi-generasi.
+   - Mengambil trajektori penalaran berkualitas tinggi dari Teacher, mengevaluasi konsistensi langkah demi langkah, dan mendistilasi target probabilitas lembut (*soft targets*).
+2. **Skrip Contoh Terpadu**:
+   - `examples/148_uniform_stride_pruning_and_teacher_rsi.rdy` memvalidasi end-to-end: perhitungan indeks stride, kalibrasi energi aktif BitNet, mitigasi varians residual, dan loop distilasi Teacher.
+
+### D. Contoh Penggunaan CLI
+
+```powershell
+# Jalankan verifikasi terintegrasi Example 148
+rudy examples/148_uniform_stride_pruning_and_teacher_rsi.rdy
+
+# Konversi model GGUF ke RMDL dengan Uniform Stride Pruning ke 8 layer
+rudy gguf-to-rmdl minicpm.gguf -o minicpm_8l.rmdl -l 8 -q int8
+
+# Jalankan RSI terpandu Teacher model untuk melatih kembali student hasil pruning
+rudy ai_rsi/cli.rdy run --generations 5 --teacher models/teacher_minicpm.rmdl --reflection --curriculum
+```

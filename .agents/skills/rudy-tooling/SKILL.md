@@ -537,6 +537,9 @@ This fails the build on any unformatted file, so PRs that touch
 | Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |
 | Compress model (quant, prune, low-rank, kv-quant) | `rudy model compress in.rmdl -o out.rmdl --quant int4 --prune 0.25 --low-rank 16`|
 | Convert GGUF to RMDL with 5-pillar compression     | `rudy gguf-to-rmdl in.gguf -o out.rmdl -q q4_0 --prune 0.30 --low-rank 16`    |
+| Convert GGUF with Uniform Stride Layer Pruning    | `rudy gguf-to-rmdl in.gguf -o out.rmdl -l 8 -q int8`                          |
+| Run Teacher-Supervised RSI refinement loop        | `rudy ai_rsi/cli.rdy run --teacher teacher.rmdl --generations 5`               |
+| Run Uniform Stride Pruning & Teacher RSI demo     | `rudy examples/148_uniform_stride_pruning_and_teacher_rsi.rdy`                |
 | Convert RMDL to GGUF with block streaming         | `rudy rmdl-to-gguf in.rmdl -o out.gguf -q q4_0`                                |
 
 For deeper coverage of the language, see the other `rudy-*` skills.

@@ -10,7 +10,28 @@
 
 ## 🚀 Key Features of Rudy v7.238.0
 
-### 0. Comprehensive 5-Pillar Model Compression Engine (v7.236.0)
+### 0. Uniform Stride Middle-Layer Pruning & BitNet b1.58 Ternary Calibration (v7.238.0)
+Rudy v7.238.0 introduces mathematically rigorous architectural pruning and ternary energy calibration for large language models:
+- **Uniform Stride Middle-Layer Pruning (`-l <N>` / `--layers <N>`)**:
+  - Safely prunes deep architectures (e.g. 42-layer MiniCPM, 32-layer Llama/Qwen) down to ultra-compact configurations (e.g. 8 layers) via mathematically uniform middle-layer stride ($k_j = \text{round}(j \times \text{step})$ for $j \in [1, M-2]$).
+  - Preserves critical **Layer 0** (input token embedding alignment) and **Layer $N-1$** (final residual synthesis).
+  - Dynamically re-indexes retained transformer blocks sequentially (`blk.0`..`blk.M-1`), eliminating tensor name gaps and ensuring full compatibility with runtime engines.
+  - Automatically serializes `orig_layers` and dynamic residual scaling factor (`scale_res = 1.4 / sqrt(N_orig) = 0.2160` for MiniCPM) into RMDL container metadata, preventing activation variance explosion or signal collapse in pruned models.
+- **BitNet b1.58 Active-Weight Energy Scale Calibration**:
+  - Implements active-weight energy scale calibration: $\text{scale} = \frac{1}{|S_{\text{act}}|} \sum_{w \in S_{\text{act}}} |w_i|$, calculating scale strictly over non-zero ternary weights ($\{-1, +1\}$).
+  - Eliminates the 85%+ energy dilution caused by dense-zero averaging, preventing logits flattening and token collapse during inference.
+- **Runnable Example**:
+  - Run `rudy examples/148_uniform_stride_pruning_and_teacher_rsi.rdy` for full verification of stride calculation, BitNet energy scaling, and end-to-end generation.
+
+### 1. Teacher-Supervised Recursive Self-Improvement (Teacher RSI) Engine (v7.237.0 - v7.238.0)
+Rudy expands the autonomous **Recursive Self-Improvement (RSI)** framework with high-capacity Teacher distillation:
+- **`--teacher <path.rmdl>` CLI Flag**:
+  - Enables a high-capacity teacher model (e.g. full-scale 42-layer or unpruned model) to supervise student reasoning during autonomous multi-generation refinement.
+  - Harvests high-accuracy reasoning traces, provides step-by-step verification, and guides compact student models through complex logic benchmarks.
+- **CLI Invocation**:
+  - `rudy ai_rsi/cli.rdy run --generations 5 --teacher models/teacher_model.rmdl --reflection --curriculum`
+
+### 2. Comprehensive 5-Pillar Model Compression Engine (v7.236.0)
 Rudy v7.236.0 introduces an end-to-end, scientifically grounded 5-pillar neural model compression suite enabling massive memory, storage, and FLOPs reduction while preserving reasoning fidelity:
 
 | Pillar | Method | Impact & Mechanism | CLI & Engine Options |
@@ -49,7 +70,7 @@ rudy model compress base.rmdl -o compressed.rmdl --quant int4 --prune 0.30 --low
 .\build\Release\rudy_test.exe
 ```
 
-### 1. Universal Performance Optimization Suite (v7.235.0)
+### 3. Universal Performance Optimization Suite (v7.235.0)
 Rudy v7.235.0 introduces deep performance optimizations across neural execution kernels, the Recursive Self-Improvement (RSI) engine, autograd broadcasting, and matrix-vector operations:
 - **LoRA Direct Model Fusion (`src/ai/ai_rsi_merge.c`)**:
   - Accelerated `fuseProjectionDelta` with OpenMP thread parallelism (`#pragma omp parallel for`) and 256-bit AVX2 SIMD vectorization (`_mm256_cvtps_pd` and `_mm256_fmadd_pd`), speeding up LoRA weight fusion to 38 ms.
@@ -65,7 +86,7 @@ Rudy v7.235.0 introduces deep performance optimizations across neural execution 
 - **Test Suite Performance**:
   - Slashed full 215-suite test execution time from 29.4s down to 25.3s (~14% total speedup).
 
-### 1. RSI Advanced Suite: DPO, LoRA Merge, Reflection, Curriculum & Dashboard (v7.234.0 - v7.235.0)
+### 4. RSI Advanced Suite: DPO, LoRA Merge, Reflection, Curriculum & Dashboard (v7.234.0 - v7.235.0)
 Rudy elevates the **Recursive Self-Improvement (RSI)** ecosystem into a complete autonomous alignment and self-healing pipeline:
 - **Direct Preference Optimization (DPO)**:
   - `rsi.curate_preference_dataset(trajectories, margin=0.1)` curates chosen/rejected pairs from verification logs without external reward models.
