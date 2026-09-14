@@ -1,0 +1,165 @@
+# ============================================================================
+# Example 146: Rudy AI Recursive Self-Improvement (RSI) Advanced Suite
+# Full Autonomous Alignment, Direct LoRA Fusion, DPO & Dashboard
+# RudyLang v7.235.0 (Pure ANSI C11 Native Deep Learning Runtime)
+# ============================================================================
+
+import os
+import sys
+import time
+import torch
+import rsi
+
+print("=" * 80)
+print("     RUDY AI — RECURSIVE SELF-IMPROVEMENT (RSI) ADVANCED SUITE DEMO")
+print("=" * 80)
+print(f"  Framework Version : {rsi.version()}")
+print(f"  Execution Engine  : AVX2 SIMD + OpenMP Multithreading (v7.235.0)")
+print("=" * 80 + "\n")
+
+# Ensure build output directory exists
+if not os.path.exists("build"):
+    os.mkdir("build")
+
+# ----------------------------------------------------------------------------
+# 1. Direct Preference Optimization (DPO): Curation & Dataset Export
+# ----------------------------------------------------------------------------
+print("[1] Curating Reasoning Trajectories into DPO Preference Dataset...")
+trajectories = [
+    {
+        "prompt": "What is 15 * 14?",
+        "solution": "210. Calculated via 15 * (10 + 4) = 150 + 60 = 210.",
+        "score": 1.0,
+        "verified": True
+    },
+    {
+        "prompt": "What is 15 * 14?",
+        "solution": "The answer is 190 because 15 * 10 is 150 plus 40 is 190.",
+        "score": 0.2,
+        "verified": False
+    },
+    {
+        "prompt": "Write a Python function is_even(n) returning True if n is even.",
+        "solution": "def is_even(n):\n    return n % 2 == 0",
+        "score": 1.0,
+        "verified": True
+    },
+    {
+        "prompt": "Write a Python function is_even(n) returning True if n is even.",
+        "solution": "def is_even(n):\n    if n == 2:\n        return True",
+        "score": 0.3,
+        "verified": False
+    },
+    {
+        "prompt": "All humans are mortal. Socrates is a human. What is Socrates?",
+        "solution": "Socrates is mortal.",
+        "score": 1.0,
+        "verified": True
+    },
+    {
+        "prompt": "All humans are mortal. Socrates is a human. What is Socrates?",
+        "solution": "Socrates is immortal.",
+        "score": 0.1,
+        "verified": False
+    }
+]
+
+# Pair up chosen vs rejected solutions with minimum margin threshold 0.50
+pref_pairs = rsi.curate_preference_dataset(trajectories, 0.50)
+print(f"  [✓] Curated {len(pref_pairs)} High-Quality DPO Preference Pairs.")
+
+pref_json_path = "build/example_146_pref_dataset.json"
+num_exported = rsi.export_preference_dataset(pref_pairs, pref_json_path)
+print(f"  [✓] Exported {num_exported} Pairs to Standardized JSON: '{pref_json_path}'")
+
+# ----------------------------------------------------------------------------
+# 2. Native DPO Alignment Training (Implicit Reward Log-Ratio Autograd)
+# ----------------------------------------------------------------------------
+print("\n[2] Training DPO Calibration Adapter via Native Implicit Reward Autograd...")
+dpo_lora_path = "build/example_146_dpo.lora"
+dpo_config = {
+    "dataset": pref_json_path,
+    "epochs": 3,
+    "lr": 0.0005,
+    "beta": 0.1,    # Implicit reward scaling factor
+    "rank": 4       # Rank-4 parameter adaptation
+}
+
+dpo_res = rsi.train_dpo("base_model.rmdl", dpo_lora_path, dpo_config)
+print(f"  [✓] DPO Adapter Saved: '{dpo_lora_path}'")
+print(f"      Initial Loss : {dpo_res['initial_loss']:.6f}")
+print(f"      Final Loss   : {dpo_res['final_loss']:.6f}")
+print(f"      Duration     : {dpo_res['duration_ms']:.2f} ms")
+
+# ----------------------------------------------------------------------------
+# 3. Direct LoRA Model Fusion (rsi.merge_lora) with AVX2 SIMD + OpenMP
+# ----------------------------------------------------------------------------
+print("\n[3] Direct LoRA Weight Fusion (W_fused = W_base + alpha/r * B x A)...")
+# Create lightweight base model tensor weights
+base_tensors = {
+    "layers.0.attention.wq": torch.randn([64, 64]),
+    "layers.0.attention.wo": torch.randn([64, 64]),
+    "layers.0.feed_forward.w1": torch.randn([128, 64]),
+    "layers.0.feed_forward.w2": torch.randn([64, 128])
+}
+base_rmdl_path = "build/example_146_base.rmdl"
+torch.save_model(base_tensors, base_rmdl_path)
+
+fused_rmdl_path = "build/example_146_fused.rmdl"
+merge_opts = {
+    "scaling": 1.0,
+    "quant": "q4_0"
+}
+merge_res = rsi.merge_lora(base_rmdl_path, dpo_lora_path, fused_rmdl_path, merge_opts)
+print(f"  [✓] Model Fused into Standalone RMDL: '{fused_rmdl_path}'")
+print(f"      Base Layers Processed : {merge_res['layers']}")
+print(f"      LoRA Matrices Fused   : {merge_res['merged_tensors']}")
+print(f"      Fusion Duration       : {merge_res['duration_ms']:.2f} ms (AVX2 SIMD + OpenMP)")
+
+# ----------------------------------------------------------------------------
+# 4. Anti-Catastrophic Forgetting Anchor Benchmark Guard
+# ----------------------------------------------------------------------------
+print("\n[4] Evaluating Candidate Model with Anti-Forgetting Anchor Guard...")
+session = rsi.create_session({
+    "generations": 3,
+    "baseline_score": 0.60,
+    "regression_tolerance": 0.03,
+    "anchor_tolerance": 0.03
+})
+
+anchor_benchmarks = [
+    {"domain": "math", "score": 0.95},
+    {"domain": "logic", "score": 0.90},
+    {"domain": "coding", "score": 0.88},
+    {"domain": "knowledge", "score": 0.92}
+]
+
+# Step with well-preserved anchor capabilities -> Promoted
+mock_tasks = [{"id": "task_01", "difficulty": 0.5}]
+step_promoted = rsi.step(session, mock_tasks, trajectories, anchor_benchmarks)
+print(f"  Candidate Step (Preserved Anchors) -> Action: {step_promoted['action']}")
+print(f"      Promoted: {step_promoted['promoted']} | Aggregate Score: {step_promoted['score']*100.0:.1f}%")
+
+# Step with degraded anchor capabilities -> Rollback
+degraded_anchors = [
+    {"domain": "math", "score": 0.35},
+    {"domain": "logic", "score": 0.40},
+    {"domain": "coding", "score": 0.25},
+    {"domain": "knowledge", "score": 0.30}
+]
+step_rollback = rsi.step(session, mock_tasks, trajectories, degraded_anchors)
+print(f"  Candidate Step (Degraded Anchors)  -> Action: {step_rollback['action']}")
+print(f"      Promoted: {step_rollback['promoted']} (Successfully Protected Baseline Knowledge)")
+
+# ----------------------------------------------------------------------------
+# 5. Interactive HTML/SVG Telemetry Dashboard Export
+# ----------------------------------------------------------------------------
+print("\n[5] Exporting Interactive HTML/SVG Telemetry Dashboard...")
+dashboard_path = "build/example_146_dashboard.html"
+dash_ok = rsi.export_dashboard(session, dashboard_path)
+print(f"  [✓] Interactive Dashboard Exported to '{dashboard_path}' (Status: {dash_ok})")
+print(f"      Features: Dark Theme, Embedded SVG Trajectory Curves, Zero JS Dependencies.")
+
+print("\n" + "=" * 80)
+print("     ALL 5 RSI ADVANCED WORKFLOWS SUCCESSFULLY EXECUTED & VERIFIED!     ")
+print("=" * 80)

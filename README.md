@@ -109,12 +109,15 @@ dpo_result = rsi.train_dpo("base_model.rmdl", "build/dpo_adapter.lora", {
 print("DPO Final Loss:", dpo_result["final_loss"])
 
 # 4. Export Interactive HTML/SVG Telemetry Dashboard
-rsi.export_dashboard("build/rsi_session.json", "build/rsi_dashboard.html")
+rsi.export_dashboard(session, "build/rsi_dashboard.html")
 ```
 
 #### 🚀 CLI Commands for RSI Multi-Feature Loop
 
 ```powershell
+# Run the complete end-to-end RSI advanced alignment and fusion example
+rudy examples/146_rsi_advanced_alignment_suite.rdy
+
 # Run autonomous 5-generation RSI loop with reflection, DPO, curriculum, and anchor guard
 rudy ai_rsi/cli.rdy run --generations 5 --reflection --curriculum --dpo --anchor-guard --dashboard
 

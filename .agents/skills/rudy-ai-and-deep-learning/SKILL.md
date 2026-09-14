@@ -634,18 +634,45 @@ chat_res = model.chat(messages, {"temperature": 0.5, "max_tokens": 150})
 print("Chat:", chat_res)
 ```
 
-### B. Mesin Kompresi Model Otomatis (`torch.compress_model()`)
-Mengompresi model bobot FP32/FP64 ke mode kuantisasi sub-byte langsung ke berkas `.rmdl` baru:
+### B. Mesin Kompresi Model 5-Pilar (`torch.compress_model()` / v7.236.0+)
+Rudy v7.236.0 mengintegrasikan arsitektur kompresi model neural 5-pilar secara komprehensif:
+
+| No | Pilar Teknik | Yang Berubah | Dampak Utama | Opsi CLI & Engine |
+|---|---|---|---|---|
+| 1 | **Kuantisasi** | Presisi tipe data (bits) | VRAM turun drastis, arsitektur utuh | `-q, --quant <q8_0\|q4_0\|int8..int2\|bit1\|ternary>` |
+| 2 | **Pruning** | Jumlah bobot aktif / rasio sparsity | Beban FLOPs berkurang, matriks jarang (sparse) | `--prune <ratio>` (contoh: `--prune 0.30`) |
+| 3 | **Distilasi** | Metadata & retrain student model | Model ringan mandiri, retensi penalaran tinggi | `--distill <teacher>` |
+| 4 | **Low-Rank Factorization** | Bentuk faktorisasi matriks ($W \approx A \cdot B$) | Matriks berukuran lebih kecil secara komputasi | `--low-rank <rank>` (contoh: `--low-rank 16`) |
+| 5 | **KV Cache Compression** | Data aktivasi konteks aktif | VRAM konteks panjang terkontrol (>70% memori hemat) | `--kv-quant <int8\|int4\|fp16>` |
+
+#### 1. Kuantisasi Presisi (Sub-Byte & Block-Scaled):
+- `"q8_0"`, `"q4_0"`: Block-scaled GGML parity (32 elemen/blok dengan FP16 scale factor).
 - `"int8"`: Symmetric 8-bit quantization (rasio kompresi 4.0x vs FP32, 87.5% hemat).
 - `"int4"`: Symmetric 4-bit nibble quantization (rasio kompresi 8.0x vs FP32, 93.75% hemat).
 - `"bit1"` / `"binary"`: Sign-bit binary packing (rasio kompresi 31.9x vs FP32, 98.44% hemat).
 - `"ternary"` / `"bit1.58"`: BitNet 1.58-bit ternary quantization (rasio kompresi 16.0x vs FP32).
+- `"bit0.5"`, `"bit0.25"`, `"bit0.125"`: Ultra-low Vector Quantization.
+
+#### 2. Magnitude Weight Pruning (`--prune`):
+- Menghitung ambang quantile magnitude via `rmdlCalculateMagnitudeThreshold()`.
+- Menggunakan vektor 256-bit AVX2 SIMD (`_mm256_blendv_ps`, `_mm256_cmp_ps`) untuk men-zero bobot non-kritis secara in-place tanpa mengubah arsitektur layer.
+
+#### 3. Knowledge Distillation (`--distill`):
+- Melacak referensi model guru (teacher model), metadata status distilasi, dan parameter autograd transfer pada kalibrasi student model.
+
+#### 4. Low-Rank Matrix Factorization (`--low-rank`):
+- Melakukan dekomposisi matriks bobot $W \approx A \times B$ via Truncated SVD (Power-Iteration & Gram-Schmidt orthogonalization).
+- Mengurangi kompleksitas perkalian matriks dari $O(M \times N)$ menjadi $O(R \times (M + N))$.
+
+#### 5. KV Cache Activation Compression (`--kv-quant`):
+- Mengompresi aktivasi Key & Value dari FP32 (4 bytes) ke INT8 (1 byte) via `RmdlQuantKvCache`.
+- Terintegrasi dengan FlashAttention-2 Online Softmax untuk menghemat >70% memori VRAM/RAM pada konteks panjang.
 
 ```rudy
 import torch
 
-# Kompresi model FP32 menjadi INT4 (8.0x lebih hemat memori)
-stats = torch.compress_model("models/llama3_fp32.rmdl", "models/llama3_int4.rmdl", "int4")
+# Kompresi model FP32 menjadi INT4 dengan 25% pruning dan low-rank factorization rank-16
+stats = torch.compress_model("models/llama3_fp32.rmdl", "models/llama3_opt.rmdl", "int4;prune=0.25;low-rank=16;kv-quant=int8")
 print("Original Size  :", stats["original_bytes"], "bytes")
 print("Compressed Size:", stats["compressed_bytes"], "bytes")
 print("Compression    :", stats["compression_ratio"], "x")
@@ -656,8 +683,8 @@ print("Compression    :", stats["compression_ratio"], "x")
 - **Fast 64KB Block Stream Buffering**: Deserialisasi bobot berkecepatan 3.5+ GB/s dengan meminimalkan pemanggilan system call disk.
 - **Branchless Nibble Sign-Extension**: Unpacking nibble 4-bit secara branchless: `(val ^ 0x08) - 0x08`.
 
-### D. CLI Tooling: Benchmarking, Generation & Compression
-Rudy CLI menyediakan utilitas terpadu untuk mengeksekusi model generatif dari terminal:
+### D. CLI Tooling: Benchmarking, Generation & 5-Pillar Compression
+Rudy CLI menyediakan utilitas terpadu untuk mengeksekusi dan mengompresi model generatif dari terminal:
 ```powershell
 # 1. Text generation langsung dari command line
 rudy run-model models/llama3.rmdl --prompt "What is the capital of France?"
@@ -665,10 +692,13 @@ rudy run-model models/llama3.rmdl --prompt "What is the capital of France?"
 # 2. Benchmarking throughput token & latensi inferensi
 rudy model bench models/llama3.rmdl --iterations 50
 
-# 3. Kompresi model dari command line
-rudy model compress models/llama3.rmdl -o models/llama3_int4.rmdl --quant int4
+# 3. Kompresi model 5-pilar dari command line
+rudy model compress models/llama3.rmdl -o models/llama3_opt.rmdl --quant int4 --prune 0.25 --low-rank 16 --kv-quant int8
 
-# 4. Inspeksi struktur dan metadata model
+# 4. Konversi GGUF ke RMDL dengan kombinasi 5 pilar kompresi
+rudy gguf-to-rmdl model.gguf -o model.rmdl -q q4_0 --prune 0.30 --low-rank 16 --kv-quant int8 --distill "meta-llama/Llama-3-8B"
+
+# 5. Inspeksi struktur dan metadata model
 rudy model info models/llama3.rmdl
 ```
 

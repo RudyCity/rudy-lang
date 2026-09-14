@@ -348,17 +348,14 @@ Rudy provides a dedicated CLI suite for inspecting, running, benchmarking, and c
 # 3. Micro-benchmark inference throughput (tokens/sec and latency ms)
 .\build\Release\rudy.exe model bench model.rmdl --iterations 50
 
-# 4. Compress FP32 model to 4-bit INT4 (8.0x compression)
-.\build\Release\rudy.exe model compress model.rmdl -o model_int4.rmdl --quant int4
+# 4. Compress model with 5-pillar suite (Quantization, Pruning, Low-Rank, KV-Quant)
+.\build\Release\rudy.exe model compress model.rmdl -o model_opt.rmdl --quant int4 --prune 0.25 --low-rank 16 --kv-quant int8
 
 # 5. Compress FP32 model to 1-bit binary (31.9x compression)
 .\build\Release\rudy.exe model compress model.rmdl -o model_bit1.rmdl --quant bit1
 
-# 6. Standalone alias for model compression
-.\build\Release\rudy.exe compress-model model.rmdl -o model_int8.rmdl --quant int8
-
-# 7. Convert GGUF to RMDL with semantic topic indexing (v7.206.0)
-.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25
+# 6. Convert GGUF to RMDL with topic indexing, pruning, and low-rank factorization
+.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl -q q4_0 --prune 0.30 --low-rank 16 --kv-quant int8 --distill "meta-llama/Llama-3-8B"
 ```
 
 ## 8. `rudy --profile` — Profiler
@@ -538,8 +535,8 @@ This fails the build on any unformatted file, so PRs that touch
 | Generate text with NVIDIA CUDA GPU acceleration   | `rudy run-model model.rmdl --prompt "Hello" --gpu`                             |
 | Run zero-copy NVMe SSD mmap text generation       | `rudy run-model model.rmdl --prompt "Hello" --mmap --nvme-cache 256`            |
 | Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |
-| Compress model weights (int4, bit1, ternary)      | `rudy model compress in.rmdl -o out.rmdl --quant int4`                          |
-| Convert GGUF to RMDL with topic indexing          | `rudy gguf-to-rmdl in.gguf -o out.rmdl --topic-index`                          |
+| Compress model (quant, prune, low-rank, kv-quant) | `rudy model compress in.rmdl -o out.rmdl --quant int4 --prune 0.25 --low-rank 16`|
+| Convert GGUF to RMDL with 5-pillar compression     | `rudy gguf-to-rmdl in.gguf -o out.rmdl -q q4_0 --prune 0.30 --low-rank 16`    |
 | Convert RMDL to GGUF with block streaming         | `rudy rmdl-to-gguf in.rmdl -o out.gguf -q q4_0`                                |
 
 For deeper coverage of the language, see the other `rudy-*` skills.
