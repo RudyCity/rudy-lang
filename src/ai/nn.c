@@ -5,6 +5,8 @@
 #include "rudy/ai/ai_frontier_arch.h"
 #include "rudy/ai/ai_deepseek_arch.h"
 #include "rudy/ai/ai_dendritic_arch.h"
+#include "rudy/ai/ai_dendritic_transformer.h"
+#include "rudy/ai/ai_dendritic_lora.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
@@ -845,6 +847,16 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     Value dendriticResult;
     if (nnForwardDendriticArch(typeName, dict, argCount, args, &dendriticResult)) {
         return dendriticResult;
+    }
+
+    Value dendriticTransResult;
+    if (nnForwardDendriticTransformer(typeName, dict, argCount, args, &dendriticTransResult)) {
+        return dendriticTransResult;
+    }
+
+    Value dendriticLoRAResult;
+    if (nnForwardDendriticLoRA(typeName, dict, argCount, args, &dendriticLoRAResult)) {
+        return dendriticLoRAResult;
     }
 
     return args[0];

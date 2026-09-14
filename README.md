@@ -8,9 +8,23 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.226.0
+## 🚀 Key Features of Rudy v7.227.0
 
-### 0. Optimized 72-Topic Semantic Sparsity & Neuromodulation Calibration (v7.226.0)
+### 0. Comprehensive Biologically Inspired Dendritic AI Ecosystem (v7.227.0)
+Rudy v7.227.0 expands cortical compartmental computing across the entire deep learning stack:
+- **Dendritic Transformer Block & FFN (`nn.DendriticTransformerBlock`, `nn.DendriticFFN`)**:
+  - Replaces traditional multi-layer FFNs with single-layer compartmental dendritic circuits, maintaining full non-linear representational capacity while compressing transformer depth.
+  - Complete integration with multi-head self-attention, dual RMSNorm, residual connections, and full autograd reverse-mode backpropagation.
+- **Dendritic-LoRA (`nn.DendriticLoRA`)**:
+  - Next-generation parameter-efficient non-linear adapter leveraging micro-dendritic branches with lateral spine gating.
+  - Initialized with zero-perturbation ($W_{\text{up}} = 0$) and supports fast in-place weight merging (`merge()`).
+- **Biologically Plausible Local Learning (`torch.plasticity`)**:
+  - On-device synaptic plasticity without global backpropagation: Oja's stabilized Hebbian rule, Spike-Timing-Dependent Plasticity (STDP), and BCM sliding threshold.
+- **Dendritic Neural Assembly (.rasm) Compilation**:
+  - Direct x86-64 machine assembly export and AVX2 SIMD sub-millisecond execution (`torch.export_dendritic_asm`, `torch.run_dendritic_asm`).
+- **See**: `examples/144_dendritic_deep_ecosystem.rdy`, Suite #214 (`tests/test_suite_dendritic_ecosystem.c`).
+
+### 1. Optimized 72-Topic Semantic Sparsity & Neuromodulation Calibration (v7.226.0)
 Rudy v7.226.0 refines high-cardinality semantic routing and neuromodulation mechanics across RMDL, GGUF converter, MLX converter, and RSI retraining:
 - **Balanced Universal Core Scaling (45% Core)**: Automatically tunes universal core to 45% ($d_{\text{core}}=2,784$ on $d_{\text{inter}}=6,144$) when `numTopics >= 32`, eliminating neuron starvation and anchoring cross-domain reasoning.
 - **Dynamic Multi-Domain Top-K Expansion (Top-8)**: Expands active specialist domains to top-8 when `numTopics >= 48` (~3,152 active neurons with 48.6% FLOPs reduction).

@@ -25,7 +25,7 @@ agent system when to route to it.
 | `rudy-c-extension-embedding` | Native C API SDK (`include/rudy/`), `NativeFn` signature, `registerBuiltin()` module registration, GC safety discipline (`push(OBJ_VAL(x))`), and embedding Rudy interpreter into host C/C++ applications. |
 | `rudy-mobile-and-crossplatform` | Flutter Engine embedder & 2-way platform channels (`import flutter`), embedding Rudy runtime in Android via NDK/JNI, embedding in iOS via Swift/Objective-C frameworks, and mobile lifecycle management. |
 | `rudy-polyglot-and-web` | Polyglot JavaScript/TypeScript engine (`import js`, QuickJS-NG/V8), React JSX VDOM parsing, SSR (`render_to_string`), Node.js module shims (`fs`, `path`, `events`), RFC 6455 WebSocket Server (`import websocket`), WebGPU compute backend, and WebAssembly engine (`import wasm`). |
-| `rudy-testing-and-benchmarking` | Native `unittest` module (`TestCase` & runner), 213 C unit test suites (`tests/test_runner.c`), micro-benchmark suites (`benchmarks/*.rdy`), ASan/Valgrind memory leak verification, and automated CI test pipelines. |
+| `rudy-testing-and-benchmarking` | Native `unittest` module (`TestCase` & runner), 214 C unit test suites (`tests/test_runner.c`), micro-benchmark suites (`benchmarks/*.rdy`), ASan/Valgrind memory leak verification, and automated CI test pipelines. |
 | `rudy-lang` | Master overview and orchestrator for the entire Rudy ecosystem, 14 specialized skills map, architecture standards, mandatory 6-step AGENTS.md workflow, standard library cheatsheet, and cross-domain navigation. |
 
 All fourteen skills live under `.agents/skills/<name>/SKILL.md`. They
@@ -118,7 +118,7 @@ Every contribution to RudyLang must adhere to these four foundational pillars:
     ```powershell
     cmake -B build ; cmake --build build --config Release
     ```
-  - **Build & Run Full Test Suite (213 test suites)**:
+  - **Build & Run Full Test Suite (214 test suites)**:
     ```powershell
     cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
     ```
@@ -218,7 +218,7 @@ graph TD
 Follow best practices, maintain modular separation in `src/` and `include/rudy/`. Ensure all new and modified source files respect the strict **1,000 LOC ceiling**.
 
 ### Step 2: Build & Automated Verification
-Rebuild the project and execute all unit tests (213 suites) and example scripts:
+Rebuild the project and execute all unit tests (214 suites) and example scripts:
 ```powershell
 cmake -B build ; cmake --build build --config Release ; .\build\Release\rudy_test.exe
 ```
@@ -281,7 +281,7 @@ Before completing any task, verify:
 - [ ] All source and header files adhere to the maximum 1,000 lines limit (split/modularize if >= 1,000 LOC; exempt for dedicated constant/lookup tables).
 - [ ] Newly allocated GC objects are anchored to the VM stack (`push(OBJ_VAL(obj))`) before allocation triggers GC.
 - [ ] All GC write barriers (`gcWriteBarrier()`) are invoked when mutating heap object references.
-- [ ] All 213 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
+- [ ] All 214 test suites in `tests/test_runner.c` pass (`.\build\Release\rudy_test.exe`).
 - [ ] Single source of truth version guard passes (`.\build\Release\rudy_version_check.exe`).
 - [ ] Example files in `examples/` execute properly.
 - [ ] Version number in `include/rudy/common.h` was updated according to SemVer.

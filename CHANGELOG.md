@@ -1,5 +1,25 @@
 # Changelog
 
+## [7.227.0] - 2026-09-14
+
+### Added
+- **Comprehensive Biologically Inspired Dendritic Micro-Neuron Ecosystem (`include/rudy/ai/`, `src/ai/`)**:
+  - **Dendritic Transformer Block & FFN (`nn.DendriticFFN`, `nn.DendriticTransformerBlock`)**:
+    - Replaces conventional multi-layer SwiGLU FFN with compact single-layer dendritic compartmental non-linear networks ($H = \text{DendriticLinear}(X) \cdot W_{\text{down}} + b_{\text{down}}$).
+    - Full Transformer block composing multi-head self-attention, dual RMSNorm, residual skip connections, and dendritic FFN with complete reverse-mode autograd backward pass differentiation.
+  - **Dendritic-LoRA (D-LoRA: `nn.DendriticLoRA`) Non-Linear Adapters**:
+    - Next-generation parameter-efficient fine-tuning adapter augmenting base weights with localized non-linear dendritic micro-circuits: $Y = X W_{\text{base}} + \frac{\alpha}{r} \text{DendriticLinear}(X, r) W_{\text{up}}$.
+    - Zero perturbation at initialization ($W_{\text{up}} = 0$) with full gradient accumulation and weight merging support.
+  - **Biologically Plausible Local Learning (`torch.plasticity`)**:
+    - On-device lifelong learning without global backpropagation graph allocations.
+    - Oja's stabilized Hebbian synaptic plasticity rule: $\Delta W = \eta (x \cdot d - d^2 W)$ and soma gain plasticity.
+    - Spike-Timing-Dependent Plasticity (STDP) with exponential causal/acausal temporal kernels (LTP / LTD).
+    - Bienenstock-Cooper-Munro (BCM) sliding threshold plasticity.
+  - **Dendritic Neural Assembly (.rasm) & Standalone SIMD Runner**:
+    - Standalone machine assembly export (`torch.export_dendritic_asm`) and sub-millisecond vectorized inference runner (`torch.run_dendritic_asm`) with AVX2 FMA instruction synthesis.
+  - Added unit test Suite #214 (`tests/test_suite_dendritic_ecosystem.c`).
+  - Added runnable example `examples/144_dendritic_deep_ecosystem.rdy`.
+
 ## [7.226.0] - 2026-09-14
 
 ### Added

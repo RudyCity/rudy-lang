@@ -1,4 +1,8 @@
 #include "rudy/ai/ai_dendritic_arch.h"
+#include "rudy/ai/ai_dendritic_transformer.h"
+#include "rudy/ai/ai_dendritic_lora.h"
+#include "rudy/ai/ai_dendritic_plasticity.h"
+#include "rudy/ai/ai_dendritic_asm.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/autograd.h"
 #include "rudy/ai/torch_ops.h"
@@ -479,7 +483,11 @@ bool nnForwardDendriticArch(const char* typeName, ObjDict* dict, int argCount, V
 // ============================================================================
 
 void registerDendriticArchModule(ObjModule* torchMod, ObjModule* nnMod) {
-    (void)torchMod;
     defineNativeInTable(&nnMod->globals, "DendriticLinear", nnDendriticLinearNative, -1);
     defineNativeInTable(&nnMod->globals, "MicroNeuronLayer", nnMicroNeuronLayerNative, -1);
+
+    registerDendriticTransformerModule(torchMod, nnMod);
+    registerDendriticLoRAModule(torchMod, nnMod);
+    registerDendriticPlasticityModule(torchMod);
+    registerDendriticAsmModule(torchMod);
 }

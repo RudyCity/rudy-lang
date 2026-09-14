@@ -1,0 +1,94 @@
+# ============================================================================
+# Example 144: Comprehensive Biologically Inspired Dendritic AI Ecosystem
+# Demonstrating Dendritic FFN, Transformer, D-LoRA, Plasticity, and .rasm
+# RudyLang v7.227.0 (Pure ANSI C11 Native Deep Learning Engine)
+# ============================================================================
+
+import torch
+nn = torch.nn
+optim = torch.optim
+
+print("=" * 76)
+print(" RudyLang AI: Biologically Inspired Dendritic Micro-Neuron Ecosystem")
+print("=" * 76)
+
+# ----------------------------------------------------------------------------
+# 1. Dendritic FFN & Transformer Block (nn.DendriticFFN, nn.DendriticTransformerBlock)
+# ----------------------------------------------------------------------------
+print("\n[1] Dendritic Transformer Block with Compartmental Non-Linear FFN...")
+d_model = 16
+n_heads = 2
+d_ffn = 32
+num_dendrites = 4
+
+block = nn.DendriticTransformerBlock(d_model, n_heads, d_ffn, num_dendrites)
+print("  Block Type        :", block['type'])
+print("  Model Dimension   :", block['d_model'])
+print("  Attention Heads   :", block['n_heads'])
+print("  FFN Intermediate  :", block['d_ffn'])
+print("  FFN Dendrites     :", block['num_dendrites'])
+print("  Total Parameters  :", len(block['parameters']))
+
+x_seq = torch.randn([2, d_model])
+y_block = block(x_seq)
+print("  Input Sequence    :", x_seq.shape)
+print("  Block Output      :", y_block.shape)
+
+loss_block = torch.sum(y_block)
+loss_block.backward()
+print("  Autograd Backward : Gradients flowed through Attn, RMSNorm & Dendritic FFN [OK]")
+
+# ----------------------------------------------------------------------------
+# 2. Dendritic-LoRA (D-LoRA: nn.DendriticLoRA)
+# ----------------------------------------------------------------------------
+print("\n[2] Dendritic-LoRA (D-LoRA): Non-Linear Parameter-Efficient Adapter...")
+dlora = nn.DendriticLoRA(32, 16, 4, 2, 2.0)
+print("  Adapter Type      :", dlora['type'])
+print("  Base Dimensions   :", dlora['in_features'], "->", dlora['out_features'])
+print("  Adapter Rank      :", dlora['rank'])
+print("  Adapter Dendrites :", dlora['num_dendrites'])
+print("  Adapter Scale     :", dlora['scale'])
+print("  Merged Status     :", dlora['merged'])
+
+x_lora = torch.randn([4, 32])
+y_lora = dlora(x_lora)
+print("  Forward Pass      :", x_lora.shape, "->", y_lora.shape)
+
+loss_lora = torch.sum(y_lora)
+loss_lora.backward()
+print("  Adapter Backward  : Gradients accumulated in W_up and dendritic compartments [OK]")
+
+# ----------------------------------------------------------------------------
+# 3. Biologically Plausible Local Learning (torch.plasticity)
+# ----------------------------------------------------------------------------
+print("\n[3] Biologically Plausible Local Learning & Synaptic Plasticity...")
+macro_neuron = nn.DendriticLinear(4, 2, 2, 'silu', True)
+x_pre = torch.randn([1, 4])
+
+# Oja's Stabilized Hebbian Learning
+w_initial = macro_neuron['branch_weights'][0].tolist()[0][0]
+ok_hebbian = torch.plasticity.hebbian_step(macro_neuron, x_pre, None, 0.05, 'oja')
+w_hebbian = macro_neuron['branch_weights'][0].tolist()[0][0]
+print("  Oja's Hebbian Step: Success =", ok_hebbian)
+print("  Weight Adaptation :", w_initial, "->", w_hebbian, "(Zero-Graph In-Place Update) [OK]")
+
+# Spike-Timing-Dependent Plasticity (STDP)
+pre_spikes = torch.tensor([1.0, 0.0, 1.0, 0.0])
+post_spikes = torch.tensor([1.0, 0.0])
+ok_stdp = torch.plasticity.stdp_step(macro_neuron, pre_spikes, post_spikes, 15.0, 0.02)
+print("  STDP Learning Step: Success =", ok_stdp, "(Long-Term Potentiation LTP Applied) [OK]")
+
+# ----------------------------------------------------------------------------
+# 4. Dendritic Neural Assembly (.rasm) & Standalone SIMD Runner
+# ----------------------------------------------------------------------------
+print("\n[4] Dendritic Neural Assembly (.rasm) Compilation & SIMD Inference...")
+asm_path = "build/dendritic_model.rasm"
+ok_export = torch.export_dendritic_asm(macro_neuron, asm_path)
+print("  Assembly Export   : Saved to", asm_path, "(Status:", ok_export, ") [OK]")
+
+out_simd = torch.run_dendritic_asm(asm_path, x_pre)
+print("  SIMD Runner Output:", out_simd.shape, "Sample:", out_simd.tolist())
+
+print("\n" + "=" * 76)
+print(" [SUCCESS] All 4 Dendritic Micro-Neuron Ecosystem Subsystems Operational!")
+print("=" * 76)

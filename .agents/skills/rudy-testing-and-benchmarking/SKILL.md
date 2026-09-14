@@ -83,7 +83,7 @@ rudy test tests/ --json
 
 ## 2. Menjalankan C Unit Test Suite (`tests/test_runner.c`)
 
-Rudy memiliki test suite komprehensif berbasis C yang mencakup **213 test suites** (Suite #1 s/d #213):
+Rudy memiliki test suite komprehensif berbasis C yang mencakup **214 test suites** (Suite #1 s/d #214):
 
 ```powershell
 # 1. Build project dalam konfigurasi Release
@@ -93,7 +93,7 @@ cmake -B build ; cmake --build build --config Release
 .\build\Release\rudy_test.exe
 ```
 
-### Daftar Test Suite Utama yang Dicakup (213 total):
+### Daftar Test Suite Utama yang Dicakup (214 total):
 1. Lexer & Token Indentation Stack
 2. Compiler & Bytecode Generation
 3. Tagged Union `Value` Operations
@@ -126,7 +126,8 @@ cmake -B build ; cmake --build build --config Release
 210. NVMe SSD Zero-Copy Mmap & Active Neuron LRU Cache Suite (`testAiRmdlMmapSuite`)
 211. 3-Tier Neural Engine (NVIDIA CUDA GPU Offload & AVX2 GEMV Tuning) Suite (`testAiCudaGpuOffloadSuite`)
 212. AI Recursive Self-Improvement (RSI) Framework Suite (`testAiRsiFrameworkSuite`)
-213. **Biologically Inspired Dendritic Micro-Neuron Architecture Suite (`testDendriticArchSuite`)**
+213. Biologically Inspired Dendritic Micro-Neuron Architecture Suite (`testDendriticArchSuite`)
+214. **Comprehensive Dendritic Micro-Neuron Ecosystem Suite (`testDendriticEcosystemSuite`)**
 
 ---
 
@@ -145,6 +146,7 @@ Selalu pastikan seluruh skrip contoh resmi dapat dieksekusi tanpa error:
 .\build\Release\rudy.exe examples\27_asyncio_coroutines.rdy
 .\build\Release\rudy.exe examples\28_actor_model_concurrency.rdy
 .\build\Release\rudy.exe examples\143_dendritic_micro_neurons.rdy
+.\build\Release\rudy.exe examples\144_dendritic_deep_ecosystem.rdy
 ```
 
 ---
