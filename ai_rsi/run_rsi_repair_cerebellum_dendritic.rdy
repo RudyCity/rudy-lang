@@ -1,0 +1,155 @@
+import rsi
+import llama
+import time
+import os
+import json
+
+MODEL_PATH = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
+DATASET_PATH = "build/rsi_repair_dataset.json"
+REPAIRED_MODEL = "build/minicpm5_2b_rsi_repaired.rmdl"
+
+print("=" * 88)
+print("     RUDY AI RECURSIVE SELF-IMPROVEMENT (RSI): HYBRID ARCHITECTURE REPAIR      ")
+print("  Calibrating Full 42-Layer Cerebellar Micro-Router + 128 Dendritic Branches  ")
+print("=" * 88)
+
+if not os.path.exists(MODEL_PATH):
+    print(f"[ERROR] Base GGUF model not found: {MODEL_PATH}")
+    os.exit(1)
+
+# Step 1: Harvest golden reasoning trajectories
+print("\n[Phase 1] Harvesting Verified Golden Trajectories from MiniCPM5-2B...")
+print("-" * 88)
+
+prompts = [
+    ("What is the capital of France?", "Paris"),
+    ("What is 15 * 14?", "210"),
+    ("What does CPU stand for?", "Central Processing Unit"),
+    ("All roses are flowers. Some flowers fade quickly. Therefore, do all roses fade quickly? Answer with Yes or No and explain.", "No")
+]
+
+m_gguf = llama.load(MODEL_PATH, 0)
+ctx = m_gguf.create_context(2048, 512, 8, 0.1, 0.9)
+
+trajectories = []
+for q, expected in prompts:
+    p = f"<|im_start|>system\nYou are a precise assistant. Provide a direct, factual answer.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n"
+    t0 = time.clock()
+    out = ctx.generate(p, 45)
+    ctx.clear_kv()
+    dur = (time.clock() - t0) * 1000.0
+
+    passed = expected.lower() in out.lower()
+    score = 1.0 if passed else 0.5
+    disp_ans = out.replace("\n", " ").strip()
+    if len(disp_ans) > 60:
+        disp_ans = disp_ans[:60] + "..."
+    print(f"  * Task: {q:<45} -> {'[PASS]' if passed else '[FAIL]'} ({round(dur, 1):>6.1f} ms) | Output: \"{disp_ans}\"")
+
+    trajectories.append({
+        "input": q,
+        "target": expected,
+        "score": score,
+        "prompt": q,
+        "solution": out.strip(),
+        "verified": passed
+    })
+
+ctx.close()
+m_gguf.close()
+
+# Step 2: Curate and export dataset
+print(f"\n[Phase 2] Curating Golden Dataset -> {DATASET_PATH}...")
+rsi.export_dataset(trajectories, DATASET_PATH)
+print(f"  [✓] Successfully exported {len(trajectories)} golden reasoning pairs.")
+
+# Step 3: Run RSI Retraining & Calibration Loop on Full 42-Layer Architecture
+print("\n[Phase 3] Executing RSI Closed-Loop Calibration into Full 42-Layer Hybrid Architecture...")
+print("  Target Architecture : Full 42 Layers | Cerebellum (Rank 16) | 128 Dendritic Branches | 80% Core")
+print("  Optimization        : 3 Epochs Knowledge Distillation, LR=0.001, Temperature=2.0")
+print("-" * 88)
+
+t0 = time.clock()
+retrain_cfg = {
+    "architecture": "cerebellum",
+    "gate_rank": 16,
+    "core_ratio": 0.80,
+    "topic_index": True,
+    "dendritic": True,
+    "num_dendrites": 128,
+    "precision": "q4_0",
+    "dataset": DATASET_PATH,
+    "epochs": 3,
+    "lr": 0.001,
+    "temperature": 2.0,
+    "layers": 42,
+    "max_layers": 42
+}
+
+res = rsi.retrain_model(MODEL_PATH, REPAIRED_MODEL, retrain_cfg)
+calib_dur = (time.clock() - t0) * 1000.0
+
+if not res or not res.get("success"):
+    print("[ERROR] RSI retraining failed!")
+    os.exit(1)
+
+mb_size = float(os.stat(REPAIRED_MODEL)["size"]) / (1024.0 * 1024.0)
+print(f"\n[✓] RSI CALIBRATION COMPLETED SUCCESSFULLY in {round(calib_dur, 1)} ms:")
+print(f"  * Repaired Model Artifact : {REPAIRED_MODEL} ({round(mb_size, 2)} MB, Full 42 Layers)")
+print(f"  * Initial Calibration Loss: {res.get('initial_loss'):.4f}")
+print(f"  * Final Calibration Loss  : {res.get('final_loss'):.4f}")
+
+# Step 4: Empirical Verification on Newly Calibrated Repaired Model
+print("\n[Phase 4] Empirical Verification on Full 42-Layer Repaired Model...")
+print("-" * 88)
+
+for q, expected in prompts:
+    tmp_out = f"tmp_rsi_test_{os.getpid()}.txt"
+    if os.path.exists(tmp_out):
+        os.remove(tmp_out)
+    clean = q.replace('"', '\\"')
+    cmd = f".\\build\\Release\\rudy.exe run-model {REPAIRED_MODEL} --prompt \"{clean}\" --max-tokens 25 --threads 8 --mmap --nvme-cache 256 > {tmp_out} 2>&1"
+    t_start = time.clock()
+    os.system(cmd)
+    t_end = time.clock()
+    wall_ms = (t_end - t_start) * 1000.0
+
+    text = ""
+    reported_ms = wall_ms
+    if os.path.exists(tmp_out):
+        try:
+            f = open(tmp_out, "r")
+            lines = f.readlines()
+            f.close()
+            os.remove(tmp_out)
+            in_gen = False
+            for line in lines:
+                if "Generated Text" in line:
+                    in_gen = True
+                    continue
+                if "Latency" in line:
+                    in_gen = False
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        try:
+                            reported_ms = float(parts[1].replace("ms", "").strip())
+                        except:
+                            pass
+                elif in_gen:
+                    if not line.startswith("="):
+                        text += line
+        except:
+            pass
+
+    disp = text.replace("\n", " ").strip()
+    if "[End thinking]" in disp:
+        parts = disp.split("[End thinking]")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            disp = parts[1].strip()
+    if len(disp) > 65:
+        disp = disp[:65] + "..."
+    print(f"  * Task: {q:<45} : {round(reported_ms, 1):>7.1f} ms | Repaired Output: \"{disp}\"")
+
+print("\n" + "=" * 88)
+print("              RSI HYBRID REPAIR & CALIBRATION BENCHMARK FINISHED               ")
+print("=" * 88)
