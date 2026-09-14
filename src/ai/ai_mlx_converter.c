@@ -3,6 +3,7 @@
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"
+#include "rudy/ai/ai_rmdl_topic_index.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 
@@ -532,14 +533,14 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         rmdlFlags |= RMDL_FLAG_TOPIC_INDEXED;
         const char* ntStr = strstr(precision, "num-topics=");
         if (!ntStr) ntStr = strstr(precision, "num_topics=");
-        if (ntStr) { int val = atoi(ntStr + 11); if (val > 0 && val <= 16) numTopics = val; }
+        if (ntStr) { int val = atoi(ntStr + 11); if (val > 0 && val <= RMDL_MAX_TOPICS) numTopics = val; }
+        if (numTopics >= 32) { coreRatio = 0.45f; topK = 8; }
         const char* crStr = strstr(precision, "core-ratio=");
         if (!crStr) crStr = strstr(precision, "core_ratio=");
         if (crStr) { float val = (float)atof(crStr + 11); if (val >= 0.10f && val <= 0.80f) coreRatio = val; }
         const char* tkStr = strstr(precision, "top-k=");
         if (!tkStr) tkStr = strstr(precision, "top_k=");
         if (tkStr) { int val = atoi(tkStr + 6); if (val > 0 && val <= numTopics) topK = val; }
-        else if (numTopics >= 32) { topK = 4; }
         const char* thStr = strstr(precision, "threshold=");
         if (thStr) threshold = (float)atof(thStr + 10);
     }
@@ -896,8 +897,8 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     bool topicIndexCli = false;
     bool cerebellumCli = false;
     int gateRankCli = RMDL_CEREBELLUM_DEFAULT_RANK;
-    int numTopicsCli = 8, topKCli = 2;
-    float coreRatioCli = 0.25f, thresholdCli = 0.05f;
+    int numTopicsCli = 8, topKCli = 0;
+    float coreRatioCli = 0.0f, thresholdCli = 0.05f;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -939,6 +940,8 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
         snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision), ";opt-noise");
     }
     if (topicIndexCli) {
+        if (coreRatioCli <= 0.0f) coreRatioCli = (numTopicsCli >= 32) ? 0.45f : 0.25f;
+        if (topKCli <= 0) topKCli = (numTopicsCli >= 48) ? 8 : ((numTopicsCli >= 16) ? 4 : 2);
         snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
                  ";topic-index;num-topics=%d;core-ratio=%.2f;top_k=%d;threshold=%.2f",
                  numTopicsCli, coreRatioCli, topKCli, thresholdCli);

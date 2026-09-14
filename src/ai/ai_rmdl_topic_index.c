@@ -132,7 +132,7 @@ RmdlTopicIndex* rmdlTopicIndexCreate(int64_t hiddenDim, int64_t intermediateDim,
     idx->magic = RMDL_TOPIC_INDEX_MAGIC;
     idx->numTopics = numTopics;
     idx->centroidDim = RMDL_TOPIC_CENTROID_DIM;
-    idx->topK = (numTopics >= 32) ? 4 : 2; // Scale top-K for fine-grained 72-category configurations
+    idx->topK = (numTopics >= 48) ? 8 : ((numTopics >= 16) ? 4 : 2); // Dynamic top-K scaling for fine-grained configurations
     idx->hiddenDim = hiddenDim;
     idx->intermediateDim = intermediateDim;
     idx->coreRatio = coreRatio;
@@ -371,7 +371,7 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
         if (outScores && idx->projMatrix) {
             for (int t = 0; t < idx->numTopics; t++) outScores[t] = 0.5f;
         }
-        float gamma = 0.50f;
+        float gamma = (idx->numTopics >= 32) ? 0.60f : 0.50f;
         float baseEnergy = (float)activeCount + gamma * gamma * (float)(idx->intermediateDim - activeCount);
         float scale = (baseEnergy > 0.0f) ? sqrtf((float)idx->intermediateDim / baseEnergy) : 1.0f;
         ((RmdlTopicIndex*)idx)->activeGain = scale;
@@ -496,7 +496,7 @@ void rmdlTopicIndexRoute(RmdlTopicIndex* idx, const float* hiddenState, uint8_t*
         }
     }
 
-    float gamma = 0.50f;
+    float gamma = (idx->numTopics >= 32) ? 0.60f : 0.50f;
     float baseEnergy = (float)activeCount + gamma * gamma * (float)(idx->intermediateDim - activeCount);
     float scale = (baseEnergy > 0.0f) ? sqrtf((float)idx->intermediateDim / baseEnergy) : 1.0f;
     ((RmdlTopicIndex*)idx)->activeGain = scale;

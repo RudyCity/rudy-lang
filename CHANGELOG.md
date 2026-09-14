@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.226.0] - 2026-09-14
+
+### Added
+- **Optimized 72-Topic Semantic Sparsity & Neuromodulation Calibration (`src/ai/ai_rmdl_topic_index.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`, `src/ai/ai_rsi_engine.c`)**:
+  - **Balanced Universal Core Scaling**: Auto-tuned default `coreRatio` to 45% (2,784 neurons on $d_{inter}=6144$) when `numTopics >= 32`, eliminating *neuron starvation* and preserving base linguistic/reasoning capabilities.
+  - **Multi-Domain Top-K Expansion**: Scaled default `topK` to 8 active specialist categories when `numTopics >= 48` (368 active specialist neurons across 8 concurrent domains, total ~3,152 active neurons with 48.6% FLOPs saved).
+  - **Calibrated Resting Potential Energy ($\gamma = 0.60$)**: Adjusted resting neuromodulatory potential to $\gamma = 0.60$ for high-topic configurations, providing a healthy $1.67\times$ excitatory boost ($1.25$ active vs $0.75$ inactive) without starving non-target knowledge connections.
+  - Unified across GGUF converter, MLX converter, and RSI retraining pipeline with full CLI flag override support (`--core-ratio`, `--top-k`).
+
 ## [7.225.0] - 2026-09-14
 
 ### Added

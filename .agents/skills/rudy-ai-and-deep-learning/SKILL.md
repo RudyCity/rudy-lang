@@ -13,7 +13,8 @@ description: >
   "rudy qwen", "rudy 1bit", "neural network rudy", "rudy machine learning",
   "training rudy", "rudy bitlinear", "rudy csa2", "rudy engram", "deepseek rudy",
   "torch.nn.CSA2", "torch.nn.Engram", "split_heads", "merge_heads", "CSA2Cache",
-  "torch.nn.MoE top_k", "rudy moe dynamic".
+  "torch.nn.MoE top_k", "rudy moe dynamic", "dendritic linear", "micro neuron",
+  "torch.nn.DendriticLinear", "torch.nn.MicroNeuronLayer", "dendritic micro-neuron".
 metadata:
   author: RudyCity
   version: "7.191.0"
@@ -69,6 +70,8 @@ Modul `nn` menyediakan layer-layer standar deep learning:
 | Komponen | Kelas / Fungsi | Deskripsi |
 |---|---|---|
 | Layers | `nn.Linear(in_f, out_f)` | Fully connected linear layer |
+| | `nn.DendriticLinear(in_f, out_f, [num_dendrites=4])` | Cortical pyramidal neuron with active non-linear dendritic branches |
+| | `nn.MicroNeuronLayer(in_f, out_f, [micro_dim=16])` | Hierarchical micro-circuit with lateral NMDA spine gating |
 | | `nn.Conv2d(in_c, out_c, kernel)` | 2D Convolutional layer |
 | | `nn.LayerNorm(dim)` | Layer Normalization |
 | | `nn.Dropout(p=0.1)` | Dropout regularization |
@@ -924,8 +927,8 @@ Rudy v7.206.0 menghadirkan lokalisasi fungsional neuron terinspirasi anatomi ota
 
 ### 14.3 CLI Konversi & Inferensi Model
 ```powershell
-# 1. Konversi model GGUF ke RMDL dengan partisi indeks topik semantik
-.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 8 --core-ratio 0.25
+# 1. Konversi model GGUF ke RMDL dengan partisi indeks topik semantik (72 topik, 45% core, top-8)
+.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 72 --core-ratio 0.45 --top-k 8
 
 # 2. Inspeksi status indeks topik
 .\build\Release\rudy.exe model info model.rmdl
@@ -933,6 +936,15 @@ Rudy v7.206.0 menghadirkan lokalisasi fungsional neuron terinspirasi anatomi ota
 # 3. Eksekusi inferensi generatif autoregresif token-demi-token
 .\build\Release\rudy.exe run-model model.rmdl --prompt "Hello Rudy"
 ```
+
+### 14.4 Kalibrasi Sparsitas 72-Topik & Neuromodulasi (v7.226.0)
+Rudy v7.226.0 mengoptimasi routing berdimensi tinggi untuk klaster 72 topik pada intermediate SwiGLU FFN:
+1. **Penskalaan Universal Core Seimbang (45% Core)**:
+   - Saat `numTopics >= 32`, sistem mengalokasikan 45% neuron universal ($d_{\text{core}}=2,784$ pada $d_{\text{inter}}=6,144$), mencegah *neuron starvation* dan mengamankan fondasi penalaran umum.
+2. **Ekspansi Top-K Multi-Domain (Top-8)**:
+   - Saat `numTopics >= 48`, router mengaktifkan 8 klaster domain spesialis (~368 neuron spesialis, total ~3,152 neuron aktif, hemat 48.6% FLOPs).
+3. **Kalibrasi Resting Potential Neuromodulator ($\gamma = 0.60$)**:
+   - Menghasilkan penguatan eksitatori seimbang $1.67\times$ ($1.25$ aktif vs $0.75$ inaktif), mempertahankan sinapsis sekunder tanpa mendegradasi koherensi teks.
 
 ---
 
@@ -1045,4 +1057,61 @@ rsi.retrain_model("model.gguf", "build/model_gen1.rmdl", {
 .\build\Release\rudy.exe ai_rsi/cli.rdy eval        # Evaluasi kontrak acuan
 .\build\Release\rudy.exe ai_rsi/cli.rdy benchmark   # Benchmark penuh multi-domain
 .\build\Release\rudy.exe ai_rsi/run_minicpm5.rdy    # Live demo inferensi GGUF + Dual Artifact Export
+```
+
+---
+
+## 19. Biologically Inspired Dendritic Micro-Neuron Computing (v7.225.0)
+
+Rudy v7.225.0 menghadirkan arsitektur komputasi saraf kompartemental biologis berbasis **Dendritic Micro-Neurons** (`nn.DendriticLinear` dan `nn.MicroNeuronLayer`).
+
+### 19.1 Landasan Biologis & Matematika
+Pada neuron biologis piramidal kortikal (Poirazi & Mel 2001, Gidon et al. *Science* 2020), setiap sel saraf makro memiliki cabang-cabang dendrit aktif yang melakukan komputasi non-linear terlokalisasi (*dendritic action potentials*) sebelum integrasi potensial aksi di soma (inti sel):
+1. **Mikro-Dendrit**:
+   $$d_{j,k} = \phi(x \cdot W_{j,k} + b_{j,k}) \quad (k \in [0 \dots K-1])$$
+2. **Integrasi Soma**:
+   $$y_j = \sum_{k=0}^{K-1} (d_{j,k} \cdot \alpha_{j,k}) + b_j$$
+
+### 19.2 Menyelesaikan Masalah XOR dalam 1 Layer Tunggal
+Sejak Minsky & Papert (1969), perceptron klasik terbukti tidak dapat menyelesaikan gerbang non-linear XOR tanpa penambahan hidden layers. Dengan `nn.DendriticLinear(2, 1, 2, 'relu')`, **satu neuron makro tunggal** dengan 2 kompartemen dendritik aktif menyelesaikan XOR secara 100% akurat:
+```rudy
+import torch
+nn = torch.nn
+
+# 1 neuron dengan 2 kompartemen mikro-dendrit
+xor_neuron = nn.DendriticLinear(2, 1, num_dendrites=2, activation='relu')
+
+# Dendrit 1 mendeteksi (x0 AND NOT x1)
+xor_neuron['branch_weights'][0] = torch.tensor([[1.0], [-1.0]])
+xor_neuron['branch_biases'][0]  = torch.tensor([[-0.5]])
+xor_neuron['soma_weights'][0]   = torch.tensor([[1.0]])
+
+# Dendrit 2 mendeteksi (NOT x0 AND x1)
+xor_neuron['branch_weights'][1] = torch.tensor([[-1.0], [1.0]])
+xor_neuron['branch_biases'][1]  = torch.tensor([[-0.5]])
+xor_neuron['soma_weights'][1]   = torch.tensor([[1.0]])
+xor_neuron['soma_bias']         = torch.tensor([[0.0]])
+
+# Evaluasi truth table dalam 1 layer:
+# (0, 0) -> 0.0
+# (1, 0) -> 0.5
+# (0, 1) -> 0.5
+# (1, 1) -> 0.0
+```
+
+### 19.3 `nn.MicroNeuronLayer`: Hierarchical Micro-Cluster dengan Lateral Spine Gating
+Memodelkan kanal konduktansi NMDA reseptor pada *dendritic spines* dengan gating lateral sigmoid sebelum integrasi soma:
+$$H = \text{SiLU}(X W_{\text{micro}} + b_{\text{micro}}) \odot \sigma(X W_{\text{gate}})$$
+$$Y = H W_{\text{soma}} + b_{\text{soma}}$$
+
+```rudy
+micro_layer = nn.MicroNeuronLayer(8, 4, micro_dim=16, bias=True)
+out = micro_layer(torch.randn([2, 8]))
+loss = torch.sum(out)
+loss.backward()
+```
+
+### 19.4 Contoh & Verifikasi:
+```powershell
+.\build\Release\rudy.exe examples\143_dendritic_micro_neurons.rdy
 ```

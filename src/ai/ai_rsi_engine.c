@@ -268,8 +268,11 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "topic_index", &v) && (IS_BOOL(v) ? AS_BOOL(v) : true)) addTopicIndex = true;
         if (dictGetByCString(cfg, "gate_rank", &v) && (IS_NUMBER(v) || IS_INT(v))) gateRank = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "num_topics", &v) && (IS_NUMBER(v) || IS_INT(v))) numTopics = (int)AS_NUMBER(v);
+        if (numTopics >= 32) {
+            coreRatio = 0.45f;
+            finalTopK = 8;
+        }
         if (dictGetByCString(cfg, "core_ratio", &v) && IS_NUMBER(v)) coreRatio = (float)AS_NUMBER(v);
-        finalTopK = (numTopics >= 32) ? 4 : 2;
         if (dictGetByCString(cfg, "top_k", &v) && (IS_NUMBER(v) || IS_INT(v))) finalTopK = (int)AS_NUMBER(v);
     }
 

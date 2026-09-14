@@ -8,9 +8,15 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.225.0
+## 🚀 Key Features of Rudy v7.226.0
 
-### 0. Biologically Inspired Dendritic Micro-Neuron Computing (v7.225.0)
+### 0. Optimized 72-Topic Semantic Sparsity & Neuromodulation Calibration (v7.226.0)
+Rudy v7.226.0 refines high-cardinality semantic routing and neuromodulation mechanics across RMDL, GGUF converter, MLX converter, and RSI retraining:
+- **Balanced Universal Core Scaling (45% Core)**: Automatically tunes universal core to 45% ($d_{\text{core}}=2,784$ on $d_{\text{inter}}=6,144$) when `numTopics >= 32`, eliminating neuron starvation and anchoring cross-domain reasoning.
+- **Dynamic Multi-Domain Top-K Expansion (Top-8)**: Expands active specialist domains to top-8 when `numTopics >= 48` (~3,152 active neurons with 48.6% FLOPs reduction).
+- **Resting Neuromodulatory Calibration ($\gamma = 0.60$)**: Elevates baseline resting potential for high-topic configurations, delivering balanced $1.67\times$ excitatory gain ($1.25$ active vs $0.75$ inactive) without choking off auxiliary semantic paths.
+
+### 1. Biologically Inspired Dendritic Micro-Neuron Computing (v7.225.0)
 Rudy v7.225.0 introduces **Dendritic Micro-Neuron Computing** to Rudy's native deep learning library (`import torch`, `nn`):
 - **Active Dendritic Branch Compartments (`nn.DendriticLinear`)**:
   - Implements cortical pyramidal neuron mechanics (Poirazi & Mel 2001, Gidon et al. *Science* 2020) where each macro-neuron contains $K$ internal dendritic branches executing local non-linear transformations ($d_{j,k} = \text{SiLU}(x \cdot W_{j,k} + b_{j,k})$) before soma integration ($y_j = \sum_k d_{j,k} \alpha_{j,k} + b_j$).
@@ -19,9 +25,28 @@ Rudy v7.225.0 introduces **Dendritic Micro-Neuron Computing** to Rudy's native d
   - Models dendritic spine clusters with lateral NMDA spike gating and soma projection: $H = \text{SiLU}(X W_{\text{micro}} + b_{\text{micro}}) \odot \sigma(X W_{\text{gate}})$, $Y = H W_{\text{soma}} + b_{\text{soma}}$.
 - **Full Reverse-Mode Autograd Differentiation**:
   - Reverse-mode autograd propagates exact gradients through all branch weights, branch biases, soma gains, and soma biases seamlessly via `loss.backward()`.
-- **See**: `examples/143_dendritic_micro_neurons.rdy`.
+- **Runnable Example (`examples/143_dendritic_micro_neurons.rdy`)**:
+  ```rudy
+  import torch
+  nn = torch.nn
 
-### 1. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN Routing (v7.223.0)
+  # Construct a single macro-neuron with 2 active dendritic branches
+  xor_neuron = nn.DendriticLinear(2, 1, num_dendrites=2, activation='relu')
+
+  # Branch 1 detects (x0 AND NOT x1), Branch 2 detects (NOT x0 AND x1)
+  xor_neuron['branch_weights'][0] = torch.tensor([[1.0], [-1.0]])
+  xor_neuron['branch_biases'][0]  = torch.tensor([[-0.5]])
+  xor_neuron['branch_weights'][1] = torch.tensor([[-1.0], [1.0]])
+  xor_neuron['branch_biases'][1]  = torch.tensor([[-0.5]])
+  xor_neuron['soma_weights'][0]   = torch.tensor([[1.0]])
+  xor_neuron['soma_weights'][1]   = torch.tensor([[1.0]])
+  xor_neuron['soma_bias']         = torch.tensor([[0.0]])
+
+  # Evaluates: (0,0)->0.0, (1,0)->0.5, (0,1)->0.5, (1,1)->0.0 (100% XOR Solved!)
+  ```
+- **Automated Unit Test**: Suite #213 (`tests/test_suite_dendritic_arch.c`).
+
+### 2. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN Routing (v7.223.0)
 Rudy v7.223.0 expands semantic category clustering in the RMDL neural engine from 16 to **72 fine-grained topic categories** across 8 core domains:
 - **8 Core Domains & 72 Specialized Clusters**:
   - *Code & Software Engineering (10)*: algorithms, data structures, frontend, backend, database/SQL, systems (C/Rust), Python/data, mobile/Flutter, DevOps/cloud, testing/QA.

@@ -260,6 +260,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             int val = atoi(ntStr + 11);
             if (val > 0 && val <= RMDL_MAX_TOPICS) numTopics = val;
         }
+        if (numTopics >= 32) {
+            coreRatio = 0.45f;
+            topK = 8;
+        }
         const char* crStr = strstr(precision, "core-ratio=");
         if (!crStr) crStr = strstr(precision, "core_ratio=");
         if (crStr) {
@@ -271,8 +275,6 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         if (tkStr) {
             int val = atoi(tkStr + 6);
             if (val > 0 && val <= numTopics) topK = val;
-        } else if (numTopics >= 32) {
-            topK = 4;
         }
         const char* thStr = strstr(precision, "threshold=");
         if (thStr) topicThreshold = (float)atof(thStr + 10);
@@ -880,8 +882,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     bool topicIndexCli = false;
     bool cerebellumCli = false;
     int gateRankCli = RMDL_CEREBELLUM_DEFAULT_RANK;
-    int numTopicsCli = 8, topKCli = 2;
-    float coreRatioCli = 0.25f, thresholdCli = 0.05f;
+    int numTopicsCli = 8, topKCli = 0;
+    float coreRatioCli = 0.0f, thresholdCli = 0.05f;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -923,6 +925,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision), ";opt-noise");
     }
     if (topicIndexCli) {
+        if (coreRatioCli <= 0.0f) coreRatioCli = (numTopicsCli >= 32) ? 0.45f : 0.25f;
+        if (topKCli <= 0) topKCli = (numTopicsCli >= 48) ? 8 : ((numTopicsCli >= 16) ? 4 : 2);
         snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
                  ";topic-index;num-topics=%d;core-ratio=%.2f;top_k=%d;threshold=%.2f",
                  numTopicsCli, coreRatioCli, topKCli, thresholdCli);
