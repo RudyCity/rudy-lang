@@ -8,9 +8,29 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.232.0
+## 🚀 Key Features of Rudy v7.233.0
 
-### 0. 1,000-Branch Biological Arborization & 2048-Branch Bound Expansion (v7.232.0)
+### 0. RSI Multi-Architecture Calibration & Micro-Neuron Retraining Pipeline (v7.233.0)
+Rudy v7.233.0 integrates full closed-loop **Recursive Self-Improvement (RSI)** calibration directly into the hybrid cerebellar micro-router and dendritic micro-neuron architecture:
+- **Calibrated Multi-Architecture Distillation**:
+  - `rsi.retrain_model()` now natively accepts `dendritic=True` and `num_dendrites=128..2048` options alongside Cerebellum and Topic-Index configurations.
+  - Automatically aligns student model layer representations against golden teacher forward passes during distillation, preventing representational drift in sparse gating.
+- **CLI & Scripting Usage**:
+  ```python
+  import rsi
+  # Calibrate student model with 128 dendritic branches & cerebellar gating
+  rsi.retrain_model("model.gguf", "calibrated.rmdl", {
+      "architecture": "cerebellum",
+      "gate_rank": 16,
+      "core_ratio": 0.80,
+      "dendritic": True,
+      "num_dendrites": 128,
+      "epochs": 3,
+      "dataset": "build/rsi_curated.json"
+  })
+  ```
+
+### 1. 1,000-Branch Biological Arborization & 2048-Branch Bound Expansion (v7.232.0)
 Rudy v7.232.0 scales the sub-cellular dendritic compartmental hierarchy to match human neocortical pyramidal arborization (**1,000 to 2,048 active branches per macro-neuron**):
 - **Neocortical Scale (1,000 Branches)**:
   - Expanded branch limits up to 2,048 in `nn.DendriticLinear` and GGUF-to-RMDL converter CLI (`--num-dendrites 1000`).

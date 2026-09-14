@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.233.0] - 2026-09-14
+
+### Added
+- **RSI Multi-Architecture Retraining & Micro-Neuron Calibration Pipeline (`src/ai/`)**:
+  - Integrated native `dendritic` and `num_dendrites` configuration parsing into `rsi.retrain_model` (`rsiRetrainModelNative`).
+  - Enabled closed-loop distillation and calibration for hybrid cerebellar micro-router and high-density dendritic compartmental models.
+  - Added autonomous RSI repair pipeline for calibrated knowledge preservation during dynamic sparse block gating.
+
 ## [7.232.0] - 2026-09-14
 
 ### Added

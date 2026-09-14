@@ -245,6 +245,8 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     int numTopics = 8;
     float coreRatio = 0.25f;
     int finalTopK = 2;
+    bool addDendritic = false;
+    int numDendrites = 128;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -263,11 +265,15 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
             const char* archStr = AS_CSTRING(v);
             if (strstr(archStr, "cerebellum") || strstr(archStr, "ceblure")) addCerebellum = true;
             if (strstr(archStr, "topic")) addTopicIndex = true;
+            if (strstr(archStr, "dendritic") || strstr(archStr, "dendrite")) addDendritic = true;
         }
         if (dictGetByCString(cfg, "cerebellum", &v) && (IS_BOOL(v) ? AS_BOOL(v) : true)) addCerebellum = true;
         if (dictGetByCString(cfg, "topic_index", &v) && (IS_BOOL(v) ? AS_BOOL(v) : true)) addTopicIndex = true;
+        if (dictGetByCString(cfg, "dendritic", &v) && (IS_BOOL(v) ? AS_BOOL(v) : true)) addDendritic = true;
         if (dictGetByCString(cfg, "gate_rank", &v) && (IS_NUMBER(v) || IS_INT(v))) gateRank = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "num_topics", &v) && (IS_NUMBER(v) || IS_INT(v))) numTopics = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "num_dendrites", &v) && (IS_NUMBER(v) || IS_INT(v))) numDendrites = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "dendrites", &v) && (IS_NUMBER(v) || IS_INT(v))) numDendrites = (int)AS_NUMBER(v);
         if (numTopics >= 32) {
             coreRatio = 0.45f;
             finalTopK = 8;
@@ -286,6 +292,11 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
         char tiBuf[128];
         snprintf(tiBuf, sizeof(tiBuf), ";topic-index;num-topics=%d;core-ratio=%.2f;top-k=%d", numTopics, coreRatio, finalTopK);
         strncat(fullPrec, tiBuf, sizeof(fullPrec) - strlen(fullPrec) - 1);
+    }
+    if (addDendritic && !strstr(fullPrec, "dendritic")) {
+        char denBuf[64];
+        snprintf(denBuf, sizeof(denBuf), ";dendritic;num-dendrites=%d", numDendrites);
+        strncat(fullPrec, denBuf, sizeof(fullPrec) - strlen(fullPrec) - 1);
     }
     prec = fullPrec;
 
