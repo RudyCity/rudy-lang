@@ -9,6 +9,7 @@
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_frontier_arch.h"
 #include "rudy/ai/ai_generation.h"
+#include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/autograd.h"
 #include <math.h>
 #include <stdlib.h>
@@ -877,6 +878,7 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&functionalMod->globals, "sdpa", torchScaledDotProductAttentionNative, -1);
     defineNativeInTable(&functionalMod->globals, "swiglu", torchSwiGLUNative, 2);
     defineNativeInTable(&functionalMod->globals, "glu", torchGLUNative, -1);
+    defineNativeInTable(&functionalMod->globals, "distill_step", torchDistillStepNative, -1);
 
     ObjModule* quantMod = getOrCreateModule("torch.quant");
     defineNativeInTable(&quantMod->globals, "gemv", torchQuantGemvNative, -1);

@@ -600,6 +600,10 @@ ObjTensor* autogradL1Loss(ObjTensor* pred, ObjTensor* target) {
     return out;
 }
 
+#if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_AMD64) || defined(_M_X64)))
+#include <immintrin.h>
+#endif
+
 ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
@@ -608,7 +612,22 @@ ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a) {
 
     if (aData != NULL && count > 0) {
         double absSum = 0.0;
-        for (int64_t i = 0; i < count; i++) {
+        int64_t i = 0;
+#if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_AMD64) || defined(_M_X64)))
+        if (simdIsAvx2Supported() && count >= 4) {
+            __m256d vSignMask = _mm256_set1_pd(-0.0);
+            __m256d vSum = _mm256_setzero_pd();
+            for (; i + 3 < count; i += 4) {
+                __m256d val = _mm256_loadu_pd(aData + i);
+                __m256d valAbs = _mm256_andnot_pd(vSignMask, val);
+                vSum = _mm256_add_pd(vSum, valAbs);
+            }
+            double tmp[4];
+            _mm256_storeu_pd(tmp, vSum);
+            absSum = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+        }
+#endif
+        for (; i < count; i++) {
             absSum += fabs(aData[i]);
         }
         double meanAbs = absSum / (double)count;
@@ -616,7 +635,30 @@ ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a) {
 
         double activeSum = 0.0;
         int64_t activeCount = 0;
-        for (int64_t i = 0; i < count; i++) {
+        i = 0;
+#if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_AMD64) || defined(_M_X64)))
+        if (simdIsAvx2Supported() && count >= 4) {
+            __m256d vSignMask = _mm256_set1_pd(-0.0);
+            __m256d vTau = _mm256_set1_pd(tau);
+            __m256d vActSum = _mm256_setzero_pd();
+            __m256d vActCnt = _mm256_setzero_pd();
+            __m256d vOne = _mm256_set1_pd(1.0);
+            for (; i + 3 < count; i += 4) {
+                __m256d val = _mm256_loadu_pd(aData + i);
+                __m256d valAbs = _mm256_andnot_pd(vSignMask, val);
+                __m256d mask = _mm256_cmp_pd(valAbs, vTau, _CMP_GE_OQ);
+                __m256d activeVals = _mm256_and_pd(mask, valAbs);
+                vActSum = _mm256_add_pd(vActSum, activeVals);
+                vActCnt = _mm256_add_pd(vActCnt, _mm256_and_pd(mask, vOne));
+            }
+            double tmpSum[4], tmpCnt[4];
+            _mm256_storeu_pd(tmpSum, vActSum);
+            _mm256_storeu_pd(tmpCnt, vActCnt);
+            activeSum = tmpSum[0] + tmpSum[1] + tmpSum[2] + tmpSum[3];
+            activeCount = (int64_t)(tmpCnt[0] + tmpCnt[1] + tmpCnt[2] + tmpCnt[3]);
+        }
+#endif
+        for (; i < count; i++) {
             double v = fabs(aData[i]);
             if (v >= tau) {
                 activeSum += v;
@@ -625,7 +667,25 @@ ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a) {
         }
         double scale = (activeCount > 0) ? (activeSum / (double)activeCount) : (meanAbs > 1e-7 ? meanAbs : 1.0);
 
-        for (int64_t i = 0; i < count; i++) {
+        i = 0;
+#if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_AMD64) || defined(_M_X64)))
+        if (simdIsAvx2Supported() && count >= 4) {
+            __m256d vTau = _mm256_set1_pd(tau);
+            __m256d vNegTau = _mm256_set1_pd(-tau);
+            __m256d vScale = _mm256_set1_pd(scale);
+            __m256d vNegScale = _mm256_set1_pd(-scale);
+            __m256d vZero = _mm256_setzero_pd();
+            for (; i + 3 < count; i += 4) {
+                __m256d val = _mm256_loadu_pd(aData + i);
+                __m256d maskPos = _mm256_cmp_pd(val, vTau, _CMP_GT_OQ);
+                __m256d maskNeg = _mm256_cmp_pd(val, vNegTau, _CMP_LT_OQ);
+                __m256d res = _mm256_blendv_pd(vZero, vScale, maskPos);
+                res = _mm256_blendv_pd(res, vNegScale, maskNeg);
+                _mm256_storeu_pd(out->data + i, res);
+            }
+        }
+#endif
+        for (; i < count; i++) {
             double v = aData[i];
             if (v > tau) {
                 out->data[i] = scale;
@@ -644,5 +704,41 @@ ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a) {
     }
     return out;
 }
+
+void autogradBackwardTernarySTE(ObjTensor* node) {
+    if (node == NULL || node->prev1 == NULL || !node->prev1->requiresGrad) return;
+    if (node->prev1->grad == NULL) {
+        node->prev1->grad = newTensor(node->prev1->ndim, node->prev1->shape);
+        memset(node->prev1->grad->data, 0, sizeof(double) * (size_t)node->prev1->totalElements);
+    }
+    int64_t n = node->grad->totalElements < node->prev1->totalElements ? node->grad->totalElements : node->prev1->totalElements;
+    const double* wData = node->prev1->data;
+    const double* gData = node->grad->data;
+    double* targetGrad = node->prev1->grad->data;
+    int64_t i = 0;
+
+#if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_AMD64) || defined(_M_X64)))
+    if (simdIsAvx2Supported() && n >= 4) {
+        __m256d vSignMask = _mm256_set1_pd(-0.0);
+        __m256d vOne = _mm256_set1_pd(1.0);
+        for (; i + 3 < n; i += 4) {
+            __m256d w = _mm256_loadu_pd(wData + i);
+            __m256d g = _mm256_loadu_pd(gData + i);
+            __m256d curG = _mm256_loadu_pd(targetGrad + i);
+            __m256d wAbs = _mm256_andnot_pd(vSignMask, w);
+            __m256d mask = _mm256_cmp_pd(wAbs, vOne, _CMP_LE_OQ);
+            __m256d passG = _mm256_and_pd(mask, g);
+            _mm256_storeu_pd(targetGrad + i, _mm256_add_pd(curG, passG));
+        }
+    }
+#endif
+
+    for (; i < n; i++) {
+        if (fabs(wData[i]) <= 1.0) {
+            targetGrad[i] += gData[i];
+        }
+    }
+}
+
 
 

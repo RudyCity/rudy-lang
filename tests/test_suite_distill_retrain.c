@@ -108,4 +108,35 @@ void testDistillRetrainSuite(void) {
         printf("  [PASS] End-to-end retraining calibration verified. (Loss: %.4f, Dur: %.2f ms)\n",
                stats.finalLoss, stats.durationMs);
     }
+
+    /* ========================================================================
+     * 4. Token-level Soft Distillation (torch.distill_step & computeTokenKlDivergence)
+     * ======================================================================== */
+    {
+        double teacherLogits[4] = { 2.0, 1.0, 0.1, -1.0 };
+        double studentLogits[4] = { 1.8, 0.9, 0.2, -0.8 };
+        double kl = computeTokenKlDivergence(teacherLogits, studentLogits, 4, 2.0);
+        assert(kl >= 0.0 && "KL divergence must be non-negative");
+
+        int64_t shape[2] = { 2, 4 };
+        ObjTensor* tL = newTensor(2, shape);
+        push(OBJ_VAL(tL));
+        ObjTensor* sL = newTensor(2, shape);
+        push(OBJ_VAL(sL));
+        for (int i = 0; i < 8; i++) {
+            tL->data[i] = 1.0 + 0.1 * i;
+            sL->data[i] = 0.9 + 0.1 * i;
+        }
+        sL->requiresGrad = true;
+
+        Value args[3] = { OBJ_VAL(sL), OBJ_VAL(tL), FLOAT_VAL(2.0) };
+        Value stepLoss = torchDistillStepNative(3, args);
+        assert(IS_TENSOR(stepLoss) && "torchDistillStepNative must return tensor");
+        ObjTensor* lossT = AS_TENSOR(stepLoss);
+        assert(lossT->data[0] >= 0.0 && "Distill step loss must be non-negative");
+
+        pop(); // sL
+        pop(); // tL
+        printf("  [PASS] Token-level soft distillation verified (KL: %.6f, Loss: %.6f).\n", kl, lossT->data[0]);
+    }
 }

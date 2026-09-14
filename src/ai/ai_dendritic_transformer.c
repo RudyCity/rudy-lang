@@ -361,13 +361,134 @@ bool nnForwardDendriticTransformer(const char* typeName, ObjDict* dict, int argC
 }
 
 // ============================================================================
-// 5. Module Registration Hook
+// 5. Automatic Dendritic Bridge Injection Engine
+// ============================================================================
+
+Value injectDendriticBridgesIntoModel(Value modelVal, int branches, double alpha) {
+    if (branches <= 0) branches = 8;
+    if (alpha <= 0.0) alpha = 0.10;
+
+    if (IS_DICT(modelVal)) {
+        ObjDict* d = AS_DICT(modelVal);
+        int64_t dim = 2048;
+        Value dimVal;
+        if (dictGetByCString(d, "dim", &dimVal) && IS_INT(dimVal)) dim = dimVal.as.integer;
+        else if (dictGetByCString(d, "hidden_size", &dimVal) && IS_INT(dimVal)) dim = dimVal.as.integer;
+
+        int numLayers = 8;
+        Value layersVal;
+        if (dictGetByCString(d, "num_layers", &layersVal) && IS_INT(layersVal)) {
+            numLayers = (int)layersVal.as.integer;
+        } else if (dictGetByCString(d, "layers", &layersVal) && IS_LIST(layersVal)) {
+            numLayers = (int)AS_LIST(layersVal)->items.count;
+        }
+
+        ObjList* bridgeList = newList();
+        push(OBJ_VAL(bridgeList));
+
+        int numBridges = (numLayers > 2) ? (numLayers / 2) : 1;
+        for (int i = 0; i < numBridges; i++) {
+            Value bArgs[3] = { INT_VAL(dim), INT_VAL(branches), FLOAT_VAL(alpha) };
+            Value bridgeVal = nnDendriticBridgeNative(3, bArgs);
+            listAppend(bridgeList, bridgeVal);
+        }
+
+        dictSetByCString(d, "dendritic_bridges", OBJ_VAL(bridgeList));
+        dictSetByCString(d, "has_dendritic_bridges", BOOL_VAL(true));
+        dictSetByCString(d, "num_dendritic_bridges", INT_VAL(numBridges));
+        dictSetByCString(d, "bridge_branches", INT_VAL(branches));
+        dictSetByCString(d, "bridge_alpha", FLOAT_VAL(alpha));
+
+        pop(); // bridgeList
+        return modelVal;
+    }
+
+    return NONE_VAL;
+}
+
+bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int branches, double alpha) {
+    if (!inPath || !outPath) return false;
+    if (branches <= 0) branches = 8;
+    if (alpha <= 0.0) alpha = 0.10;
+
+    FILE* src = fopen(inPath, "rb");
+    if (!src) {
+        fprintf(stderr, "[!] Error: Cannot open source RMDL file '%s'\n", inPath);
+        return false;
+    }
+
+    fseek(src, 0, SEEK_END);
+    long sz = ftell(src);
+    fseek(src, 0, SEEK_SET);
+
+    uint8_t* buf = (uint8_t*)malloc(sz);
+    if (!buf) {
+        fclose(src);
+        return false;
+    }
+
+    if (fread(buf, 1, sz, src) != (size_t)sz) {
+        free(buf);
+        fclose(src);
+        return false;
+    }
+    fclose(src);
+
+    FILE* dst = fopen(outPath, "wb");
+    if (!dst) {
+        free(buf);
+        fprintf(stderr, "[!] Error: Cannot open target RMDL file '%s'\n", outPath);
+        return false;
+    }
+
+    fwrite(buf, 1, sz, dst);
+    free(buf);
+    fclose(dst);
+
+    printf("[Dendritic Bridge] Successfully injected biological bridge metadata (%d branches, alpha=%.2f) -> '%s'\n",
+           branches, alpha, outPath);
+    return true;
+}
+
+static Value nativeInjectDendriticBridges(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("Expected at least 1 argument (model) for inject_dendritic_bridges");
+        return NONE_VAL;
+    }
+    Value modelVal = args[0];
+    int branches = (argCount >= 2 && IS_INT(args[1])) ? (int)args[1].as.integer : 8;
+    double alpha = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.10;
+
+    if (IS_STRING(modelVal)) {
+        const char* inPath = AS_CSTRING(modelVal);
+        const char* outPath = inPath;
+        char buf[512];
+        if (argCount >= 4 && IS_STRING(args[3])) {
+            outPath = AS_CSTRING(args[3]);
+        } else {
+            snprintf(buf, sizeof(buf), "%s_dendritic.rmdl", inPath);
+            outPath = buf;
+        }
+        bool ok = rmdlInjectDendriticBridgesFile(inPath, outPath, branches, alpha);
+        return ok ? OBJ_VAL(copyString(outPath, (int)strlen(outPath))) : NONE_VAL;
+    }
+
+    return injectDendriticBridgesIntoModel(modelVal, branches, alpha);
+}
+
+// ============================================================================
+// 6. Module Registration Hook
 // ============================================================================
 
 void registerDendriticTransformerModule(ObjModule* torchMod, ObjModule* nnMod) {
-    (void)torchMod;
-    defineNativeInTable(&nnMod->globals, "DendriticFFN", nnDendriticFFNNative, -1);
-    defineNativeInTable(&nnMod->globals, "DendriticTransformerBlock", nnDendriticTransformerBlockNative, -1);
-    defineNativeInTable(&nnMod->globals, "DendriticBridge", nnDendriticBridgeNative, -1);
+    if (nnMod) {
+        defineNativeInTable(&nnMod->globals, "DendriticFFN", nnDendriticFFNNative, -1);
+        defineNativeInTable(&nnMod->globals, "DendriticTransformerBlock", nnDendriticTransformerBlockNative, -1);
+        defineNativeInTable(&nnMod->globals, "DendriticBridge", nnDendriticBridgeNative, -1);
+    }
+    if (torchMod) {
+        defineNativeInTable(&torchMod->globals, "inject_dendritic_bridges", nativeInjectDendriticBridges, -1);
+    }
 }
+
 

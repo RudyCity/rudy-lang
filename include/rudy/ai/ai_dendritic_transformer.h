@@ -21,6 +21,10 @@ Value nnDendriticBridgeNative(int argCount, Value* args);
 // Forward evaluation dispatch hook
 bool nnForwardDendriticTransformer(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult);
 
+// Automatic Dendritic Bridge injection into models
+Value injectDendriticBridgesIntoModel(Value modelVal, int branches, double alpha);
+bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int branches, double alpha);
+
 // Registration hook into torch.nn
 void registerDendriticTransformerModule(ObjModule* torchMod, ObjModule* nnMod);
 

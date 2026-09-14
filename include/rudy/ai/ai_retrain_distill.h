@@ -35,8 +35,10 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
                       int epochs, float lr, float temperature, const char* datasetPath,
                       int batchSize, int maxTokens, RmdlRetrainStats* stats);
 
-// Native bindings for Rudy language (torch.retrain_model)
+// Native bindings for Rudy language (torch.retrain_model & torch.distill_step)
 Value torchRetrainModelNative(int argCount, Value* args);
+Value torchDistillStepNative(int argCount, Value* args);
+double computeTokenKlDivergence(const double* teacherLogits, const double* studentLogits, int64_t vocabSize, double temperature);
 
 // CLI handler for `rudy retrain-model` and `rudy retrain`
 int handleRetrainCommand(int argc, const char** argv);

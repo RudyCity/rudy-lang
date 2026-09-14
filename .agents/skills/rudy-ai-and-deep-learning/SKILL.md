@@ -1560,3 +1560,35 @@ x = torch.randn([2, 2048], requires_grad=True)
 out = bridge(x)
 ```
 
+---
+
+## 32. Automatic Dendritic Injection, Token-Level Soft Distillation & AVX2 STE Acceleration (v7.240.0)
+
+Rudy v7.240.0 melengkapi ekosistem AI dengan kemampuan otomatisasi injeksi jembatan biologis, distilasi lembut tingkat token berakselerasi AVX2 SIMD, dan *preference harvesting* otonom terpandu Teacher:
+
+### A. Automatic Biological Dendritic Bridge Injection
+1. **Injeksi Terprogram**:
+   - `torch.inject_dendritic_bridges(model, branches=4, alpha=0.5)` secara otomatis menginspeksi geometri model (`dim`, `num_layers`), lalu menyuntikkan modul `nn.DendriticBridge` antar layer untuk mengembalikan kapasitas representasi non-linear model hasil pruning.
+2. **CLI Subcommand**:
+   ```powershell
+   rudy model inject-dendritic model_pruned.rmdl -o model_dendritic.rmdl --branches 4 --alpha 0.25
+   ```
+
+### B. Token-Level Soft Knowledge Distillation (`torch.distill_step`)
+1. **Formulasi Distilasi Hinton & KL-Divergence**:
+   $$\mathcal{L} = \alpha \cdot T^2 \cdot \text{KL}(p_{\text{teacher}} \parallel p_{\text{student}}) + (1 - \alpha) \cdot \text{CE}(z_{\text{student}}, y)$$
+   di mana $p_i = \text{softmax}(z_i / T)$ dengan temperature scaling $T \ge 1.0$.
+2. **Autograd Integration**:
+   - `loss = torch.distill_step(student_logits, teacher_logits, targets, temp=2.0, alpha=0.6)`
+   - `loss.backward()` mengalirkan gradien eksak $\frac{\partial \mathcal{L}}{\partial z_S} = \alpha T (q - p) + (1 - \alpha)(q - y)$ secara langsung ke grafik autograd student.
+3. **C API Stabil**: `computeTokenKlDivergence()` dengan stabilisasi numerik $\max(z)$ dan akselerasi loop.
+
+### C. Akselerasi Hardware AVX2 SIMD untuk STE Ternary
+- Operator `autogradQuantizeTernarySTE` dan `autogradBackwardTernarySTE` dipercepat dengan instruksi 256-bit AVX2 SIMD (`_mm256_loadu_pd`, `_mm256_cmp_pd`, `_mm256_blendv_pd`, `_mm256_andnot_pd`), memproses 4 elemen `double` sekaligus per siklus CPU.
+
+### D. Automated Teacher-Student DPO Preference Harvesting
+- Pada loop RSI (`ai_rsi/loop.rdy`), saat `teacher_ctx` aktif dan penalaran student divergen dari target kebenaran, sistem secara otonom memanen pasangan preferensi:
+  `{"prompt": prompt, "chosen": teacher_sol, "rejected": student_raw, "margin": 1.0}`
+  yang langsung dilatihkan via `rsi.train_dpo()` untuk penyesuaian bobot LoRA adaptif.
+
+

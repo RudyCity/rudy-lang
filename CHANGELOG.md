@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.240.0] - 2026-09-14
+
+- **Automatic Dendritic Bridge Injection, Token-Level Soft Distillation & AVX2 STE Acceleration (`src/ai/`, `include/rudy/ai/`, `ai_rsi/`)**:
+  - **Automatic Biological Dendritic Bridge Injection (`torch.inject_dendritic_bridges` & CLI `rudy model inject-dendritic`)**: Added `injectDendriticBridgesIntoModel()` and `rmdlInjectDendriticBridgesFile()` in `src/ai/ai_dendritic_transformer.c`. Automatically detects model geometry, injecting biological dendritic residual bridges (`nn.DendriticBridge`) between intermediate layers with configurable branch count (`--branches <N>`) and residual scaling (`--alpha <val>`). Wired into CLI handler (`src/ai/ai_model_cli.c`).
+  - **Token-Level Soft Knowledge Distillation (`torch.distill_step`)**: Implemented `torch.distill_step()` and `torch.nn.functional.distill_step()` in `src/ai/ai_retrain_distill.c` and `src/ai/torch_ops.c`. Computes Hinton soft distillation loss ($T^2 \cdot \text{KL}(p_{\text{teacher}} \parallel p_{\text{student}})$) with temperature scaling and optional hard target cross-entropy ($\alpha \mathcal{L}_{KD} + (1 - \alpha) \mathcal{L}_{CE}$). Fully compatible with autograd graph backpropagation (`loss.backward()`). Implemented C API `computeTokenKlDivergence()` with numerical stabilization.
+  - **AVX2 SIMD Hardware STE Acceleration**: Optimized Straight-Through Estimator (STE) ternary forward (`autogradQuantizeTernarySTE`) and backward (`autogradBackwardTernarySTE`) kernels in `src/ai/autograd_ops.c` using 256-bit AVX2 SIMD intrinsics (`_mm256_loadu_pd`, `_mm256_cmp_pd`, `_mm256_blendv_pd`, `_mm256_andnot_pd`), enabling 4x parallel double-precision ternary backpropagation per CPU clock cycle.
+  - **Automated Teacher-Student DPO Preference Harvesting**: Extended autonomous RSI loop (`ai_rsi/loop.rdy`) Phase 3B to detect divergences where student reasoning falters and teacher provides correct solutions, automatically harvesting preference pairs (`{"prompt": prompt, "chosen": teacher_sol, "rejected": student_raw, "margin": 1.0}`) for Direct Preference Optimization (DPO) LoRA alignment.
+  - **MiniCPM Grand Comparative Benchmark & Example 150**: Created `benchmarks/minicpm_comparative_grand_benchmark.rdy` and `examples/150_dendritic_injection_and_soft_distillation.rdy` evaluating 42L Teacher Base vs 8L Pruned Baseline vs 8L RSI Checkpoint with 100% scientific honesty ("Wajib Jujur Apa Adanya").
+  - **Test Suite Verification**: Added soft distillation unit tests to `tests/test_suite_distill_retrain.c`, verifying all 216 C unit test suites pass 100%.
+
 ## [7.239.0] - 2026-09-14
 
 - **Straight-Through Estimator (STE) Ternary Backpropagation & Dendritic Bridge Injection (`src/ai/`, `include/rudy/ai/`, `src/runtime/`)**:

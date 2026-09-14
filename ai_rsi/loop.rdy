@@ -110,10 +110,12 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
                         "task_id": t.get("id", "task"),
                         "prompt": prompt,
                         "solution": sol_chosen,
+                        "student_raw": raw_ans,
                         "teacher_solution": teacher_sol,
                         "thinking": parsed["thinking"],
                         "score": score,
-                        "verified": verified or (len(teacher_sol) > 0)
+                        "verified": verified or (len(teacher_sol) > 0),
+                        "student_verified": verified
                     })
 
             # Evaluate anchor tasks if anchor guard active
@@ -162,8 +164,25 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
                 latest_lora = lora_file
 
             # Phase 3B: Train DPO preference alignment
-            if use_dpo:
-                pref_pairs = rsi.curate_preference_dataset(trajectories, 0.10)
+            if use_dpo or teacher_ctx is not None:
+                pref_pairs = rsi.curate_preference_dataset(trajectories, 0.10) if use_dpo else []
+                if teacher_ctx is not None:
+                    harvested_count = 0
+                    for traj in trajectories:
+                        t_sol = traj.get("teacher_solution", "")
+                        s_raw = traj.get("student_raw", "")
+                        p_txt = traj.get("prompt", "")
+                        if len(t_sol) > 0 and len(s_raw) > 0 and t_sol != s_raw and not traj.get("student_verified", False):
+                            pref_pairs.append({
+                                "prompt": p_txt,
+                                "chosen": t_sol,
+                                "rejected": s_raw,
+                                "margin": 1.0
+                            })
+                            harvested_count = harvested_count + 1
+                    if harvested_count > 0:
+                        print(f"         [TEACHER-DPO] Harvested {harvested_count} Teacher-Student divergence preference pairs")
+
                 if len(pref_pairs) > 0:
                     pref_file = f"build/rsi_dpo_pairs_gen{g}.json"
                     rsi.export_preference_dataset(pref_pairs, pref_file)

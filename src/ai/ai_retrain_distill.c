@@ -10,6 +10,8 @@
 #include "rudy/core/table.h"
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
+#include "rudy/runtime/simd_vector.h"
+#include "rudy/ai/autograd.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -452,6 +454,152 @@ Value torchRetrainModelNative(int argCount, Value* args) {
     memset(&stats, 0, sizeof(stats));
     bool ok = rmdlRetrainModelEx(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, teacherPath, &stats);
     return BOOL_VAL(ok);
+}
+
+double computeTokenKlDivergence(const double* teacherLogits, const double* studentLogits, int64_t vocabSize, double temperature) {
+    if (!teacherLogits || !studentLogits || vocabSize <= 0) return 0.0;
+    if (temperature <= 0.001) temperature = 1.0;
+
+    double maxT = -1e30, maxS = -1e30;
+    for (int64_t i = 0; i < vocabSize; i++) {
+        if (teacherLogits[i] > maxT) maxT = teacherLogits[i];
+        if (studentLogits[i] > maxS) maxS = studentLogits[i];
+    }
+
+    double sumExpT = 0.0, sumExpS = 0.0;
+    double invTemp = 1.0 / temperature;
+    for (int64_t i = 0; i < vocabSize; i++) {
+        sumExpT += exp((teacherLogits[i] - maxT) * invTemp);
+        sumExpS += exp((studentLogits[i] - maxS) * invTemp);
+    }
+    if (sumExpT <= 0.0) sumExpT = 1.0;
+    if (sumExpS <= 0.0) sumExpS = 1.0;
+
+    double invSumT = 1.0 / sumExpT;
+    double invSumS = 1.0 / sumExpS;
+
+    double kl = 0.0;
+    for (int64_t i = 0; i < vocabSize; i++) {
+        double pT = exp((teacherLogits[i] - maxT) * invTemp) * invSumT;
+        double pS = exp((studentLogits[i] - maxS) * invTemp) * invSumS;
+        if (pT > 1e-12 && pS > 1e-12) {
+            kl += pT * log(pT / pS);
+        }
+    }
+    return kl * (temperature * temperature);
+}
+
+Value torchDistillStepNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.distill_step(student_logits, teacher_logits, [targets], [temp], [alpha]) requires student and teacher tensors.");
+        return NONE_VAL;
+    }
+
+    ObjTensor* sLogits = AS_TENSOR(args[0]);
+    ObjTensor* tLogits = AS_TENSOR(args[1]);
+
+    ObjTensor* targets = NULL;
+    double temperature = 2.0;
+    double alpha = 0.5;
+
+    if (argCount >= 3) {
+        if (IS_TENSOR(args[2])) targets = AS_TENSOR(args[2]);
+        else if (IS_NUMBER(args[2]) || IS_INT(args[2])) temperature = AS_NUMBER(args[2]);
+    }
+    if (argCount >= 4) {
+        if (targets != NULL) {
+            if (IS_NUMBER(args[3]) || IS_INT(args[3])) temperature = AS_NUMBER(args[3]);
+        } else {
+            if (IS_NUMBER(args[3]) || IS_INT(args[3])) alpha = AS_NUMBER(args[3]);
+        }
+    }
+    if (argCount >= 5) {
+        if (IS_NUMBER(args[4]) || IS_INT(args[4])) alpha = AS_NUMBER(args[4]);
+    }
+
+    if (temperature <= 0.01) temperature = 1.0;
+    if (alpha < 0.0) alpha = 0.0;
+    if (alpha > 1.0) alpha = 1.0;
+
+    ObjTensor* tProbs = newTensor(tLogits->ndim, tLogits->shape);
+    push(OBJ_VAL(tProbs));
+
+    double invTemp = 1.0 / temperature;
+
+    if (tLogits->ndim == 2) {
+        int64_t seq = tLogits->shape[0];
+        int64_t vocab = tLogits->shape[1];
+        for (int64_t r = 0; r < seq; r++) {
+            double maxV = -1e30;
+            for (int64_t k = 0; k < vocab; k++) {
+                double v = tLogits->data[r * vocab + k];
+                if (v > maxV) maxV = v;
+            }
+            double sumExp = 0.0;
+            for (int64_t k = 0; k < vocab; k++) {
+                double e = exp((tLogits->data[r * vocab + k] - maxV) * invTemp);
+                tProbs->data[r * vocab + k] = e;
+                sumExp += e;
+            }
+            double invSum = sumExp > 0.0 ? (1.0 / sumExp) : 1.0;
+            for (int64_t k = 0; k < vocab; k++) {
+                tProbs->data[r * vocab + k] *= invSum;
+            }
+        }
+    } else {
+        int64_t count = tLogits->totalElements;
+        double maxV = -1e30;
+        for (int64_t k = 0; k < count; k++) {
+            if (tLogits->data[k] > maxV) maxV = tLogits->data[k];
+        }
+        double sumExp = 0.0;
+        for (int64_t k = 0; k < count; k++) {
+            double e = exp((tLogits->data[k] - maxV) * invTemp);
+            tProbs->data[k] = e;
+            sumExp += e;
+        }
+        double invSum = sumExp > 0.0 ? (1.0 / sumExp) : 1.0;
+        for (int64_t k = 0; k < count; k++) {
+            tProbs->data[k] *= invSum;
+        }
+    }
+
+    ObjTensor* sSoft = autogradScalarMul(sLogits, invTemp);
+    push(OBJ_VAL(sSoft));
+
+    ObjTensor* klLoss = autogradCrossEntropyLoss(sSoft, tProbs);
+    push(OBJ_VAL(klLoss));
+
+    ObjTensor* klScaled = autogradScalarMul(klLoss, temperature * temperature);
+    push(OBJ_VAL(klScaled));
+
+    ObjTensor* finalLoss = klScaled;
+
+    if (targets != NULL) {
+        ObjTensor* ceLoss = autogradCrossEntropyLoss(sLogits, targets);
+        push(OBJ_VAL(ceLoss));
+
+        ObjTensor* klWeighted = autogradScalarMul(klScaled, alpha);
+        push(OBJ_VAL(klWeighted));
+
+        ObjTensor* ceWeighted = autogradScalarMul(ceLoss, 1.0 - alpha);
+        push(OBJ_VAL(ceWeighted));
+
+        finalLoss = autogradAdd(klWeighted, ceWeighted);
+        push(OBJ_VAL(finalLoss));
+
+        pop(); // finalLoss
+        pop(); // ceWeighted
+        pop(); // klWeighted
+        pop(); // ceLoss
+    }
+
+    pop(); // klScaled
+    pop(); // klLoss
+    pop(); // sSoft
+    pop(); // tProbs
+
+    return OBJ_VAL(finalLoss);
 }
 
 int handleRetrainCommand(int argc, const char** argv) {

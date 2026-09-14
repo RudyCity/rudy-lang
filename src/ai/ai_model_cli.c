@@ -5,6 +5,7 @@
 #include "rudy/ai/ai_lora_svd.h"
 #include "rudy/ai/ai_lora_train.h"
 #include "rudy/ai/ai_gguf_cli.h"
+#include "rudy/ai/ai_dendritic_transformer.h"
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
@@ -301,16 +302,18 @@ static int rmdlCompressCli(const char* inPath, const char* outPath, const char* 
 
 int handleModelCommand(int argc, const char** argv) {
     if (argc < 3) {
-        printf("Usage: rudy model <info|run|compress|bench|to-asm> <file.rmdl> [options]\n"
+        printf("Usage: rudy model <info|run|compress|bench|to-asm|inject-dendritic> <file.rmdl> [options]\n"
                "       rudy run-model <file.rmdl> [--prompt <text>] [--bench]\n"
                "       rudy compress-model <input.rmdl> -o <output.rmdl> [--quant <type>]\n"
-               "       rudy model to-asm <input.rmdl> [-o <output.rasm>]\n\n"
+               "       rudy model to-asm <input.rmdl> [-o <output.rasm>]\n"
+               "       rudy model inject-dendritic <input.rmdl> [-o <out.rmdl>] [--branches <N>] [--alpha <val>]\n\n"
                "Commands:\n"
                "  info <file>        Inspect model architecture, parameters and layers\n"
                "  run <file>         Load model and execute forward inference\n"
                "  compress <in> -o <out> Compress/quantize model to bit0.125, bit0.25, bit0.5, bit1, ternary, int2-8, fp16, bf16, fp32\n"
                "  bench <file>       Benchmark inference latency and throughput\n"
-               "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n\n"
+               "  to-asm <in> [-o <out>] Convert/compile binary model to x86-64 assembly (.rasm)\n"
+               "  inject-dendritic <in> [-o <out>] Inject biological dendritic residual bridges\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
                "  --gpu / --cuda     Offload quantized GEMV weights to NVIDIA CUDA GPU (e.g. RTX 3070)\n"
@@ -331,6 +334,7 @@ int handleModelCommand(int argc, const char** argv) {
     bool isToAsm = (strcmp(subCmd, "model-to-asm") == 0 || strcmp(subCmd, "to-asm") == 0);
     bool isSvd = (strcmp(subCmd, "svd-lora") == 0 || strcmp(subCmd, "lora-svd") == 0);
     bool isTrain = (strcmp(subCmd, "train-lora") == 0 || strcmp(subCmd, "lora-train") == 0);
+    bool isInjectDendritic = (strcmp(subCmd, "inject-dendritic") == 0 || strcmp(subCmd, "dendritic") == 0);
 
     if (strcmp(subCmd, "model") == 0 && argc >= 4) {
         const char* verb = argv[2];
@@ -342,6 +346,7 @@ int handleModelCommand(int argc, const char** argv) {
         else if (strcmp(verb, "to-asm") == 0 || strcmp(verb, "asm") == 0) isToAsm = true;
         else if (strcmp(verb, "svd-lora") == 0 || strcmp(verb, "svd") == 0) isSvd = true;
         else if (strcmp(verb, "train-lora") == 0 || strcmp(verb, "train") == 0) isTrain = true;
+        else if (strcmp(verb, "inject-dendritic") == 0 || strcmp(verb, "dendritic") == 0) isInjectDendritic = true;
     }
 
     char resolvedModelPath[1024];
@@ -397,6 +402,35 @@ int handleModelCommand(int argc, const char** argv) {
         }
         bool ok = rmdlTrainLora(modelPath, outPath, datasetPath, epochs, lr, rank, NULL);
         return ok ? 0 : 1;
+    }
+
+    if (isInjectDendritic) {
+        const char* outPath = NULL;
+        int branches = 4;
+        double alpha = 0.5;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) outPath = argv[++i];
+            else if (strcmp(argv[i], "--branches") == 0 && i + 1 < argc) branches = atoi(argv[++i]);
+            else if (strcmp(argv[i], "--alpha") == 0 && i + 1 < argc) alpha = atof(argv[++i]);
+        }
+        char destPath[512] = "";
+        if (outPath) {
+            strncpy(destPath, outPath, sizeof(destPath) - 1);
+        } else {
+            strncpy(destPath, modelPath, sizeof(destPath) - 16);
+            char* dot = strrchr(destPath, '.');
+            if (dot) *dot = '\0';
+            strcat(destPath, "_dendritic.rmdl");
+        }
+        printf("[DENDRITIC] Injecting biologically-inspired dendritic bridges into '%s' -> '%s' (branches=%d, alpha=%.3f)...\n",
+               modelPath, destPath, branches, alpha);
+        bool ok = rmdlInjectDendriticBridgesFile(modelPath, destPath, branches, alpha);
+        if (!ok) {
+            fprintf(stderr, "[ERROR] Failed to inject dendritic bridges into '%s'\n", modelPath);
+            return 1;
+        }
+        printf("[SUCCESS] Injected dendritic bridges into '%s'\n", destPath);
+        return 0;
     }
 
     if (isInfo) {
