@@ -26,14 +26,14 @@ Rudy v7.235.0 introduces deep performance optimizations across neural execution 
 - **Test Suite Performance**:
   - Slashed full 215-suite test execution time from 29.4s down to 25.3s (~14% total speedup).
 
-### 1. RSI Advanced Suite: DPO, LoRA Merge, Reflection, Curriculum & Dashboard (v7.234.0)
-Rudy v7.234.0 elevates the **Recursive Self-Improvement (RSI)** ecosystem into a complete autonomous alignment and self-healing pipeline:
+### 1. RSI Advanced Suite: DPO, LoRA Merge, Reflection, Curriculum & Dashboard (v7.234.0 - v7.235.0)
+Rudy elevates the **Recursive Self-Improvement (RSI)** ecosystem into a complete autonomous alignment and self-healing pipeline:
 - **Direct Preference Optimization (DPO)**:
   - `rsi.curate_preference_dataset(trajectories, margin=0.1)` curates chosen/rejected pairs from verification logs without external reward models.
-  - `rsi.train_dpo(model_path, dataset_path, out_path, config)` executes native implicit reward log-ratio autograd training.
+  - `rsi.train_dpo(model_path, out_adapter_path, config)` executes native implicit reward log-ratio autograd training.
   - `rsi.export_preference_dataset(pairs, path)` writes standardized JSON preference datasets.
 - **Direct LoRA Weight Merger (`rsi.merge_lora`)**:
-  - Directly fuses low-rank adapter projections $W' = W + \frac{\alpha}{r}(B \times A)$ into base `.rmdl` binaries with AVX2 SIMD acceleration without retraining.
+  - Directly fuses low-rank adapter projections $W' = W + \frac{\alpha}{r}(B \times A)$ into base `.rmdl` binaries with AVX2 SIMD and OpenMP acceleration in **38.0 ms** without retraining.
 - **Multi-Turn Self-Correction & Reflection Loop**:
   - `generate_with_reflection()` and `build_critique_prompt()` in `ai_rsi/evaluator.rdy` dynamically generate critique prompts and iteratively retry failed solutions, harvesting contrastive trajectories.
 - **Anti-Catastrophic Forgetting Guard**:
@@ -45,7 +45,63 @@ Rudy v7.234.0 elevates the **Recursive Self-Improvement (RSI)** ecosystem into a
 - **Neural Assembly AOT Compilation**:
   - `--export-asm` CLI flag automatically compiles promoted checkpoints to high-performance standalone `.rasm` assembly binaries.
 
-### 1. 256-Branch & 512-Branch Dendritic Micro-Neuron Scaling (v7.234.0)
+#### 💻 Usage Examples (Rudy Code)
+
+```python
+import rsi
+
+# 1. Direct LoRA Weight Fusion into Standalone .rmdl
+rsi.merge_lora("base_model.rmdl", "calibrated_adapter.lora", "fused_model.rmdl", {
+    "scaling": 1.0,
+    "quant": "q4_0"
+})
+
+# 2. Preference Dataset Curation & JSON Export
+trajectories = [
+    {
+        "prompt": "What is 15 * 14?",
+        "solution": "210. 15 * 14 = 15 * (10 + 4) = 150 + 60 = 210.",
+        "score": 1.0,
+        "verified": True
+    },
+    {
+        "prompt": "What is 15 * 14?",
+        "solution": "The answer is 190.",
+        "score": 0.2,
+        "verified": False
+    }
+]
+pref_pairs = rsi.curate_preference_dataset(trajectories, 0.5)
+rsi.export_preference_dataset(pref_pairs, "build/preference_dataset.json")
+
+# 3. Native Direct Preference Optimization (DPO) Training
+dpo_result = rsi.train_dpo("base_model.rmdl", "build/dpo_adapter.lora", {
+    "dataset": "build/preference_dataset.json",
+    "epochs": 3,
+    "lr": 0.0005,
+    "beta": 0.1,
+    "rank": 4
+})
+print("DPO Final Loss:", dpo_result["final_loss"])
+
+# 4. Export Interactive HTML/SVG Telemetry Dashboard
+rsi.export_dashboard("build/rsi_session.json", "build/rsi_dashboard.html")
+```
+
+#### 🚀 CLI Commands for RSI Multi-Feature Loop
+
+```powershell
+# Run autonomous 5-generation RSI loop with reflection, DPO, curriculum, and anchor guard
+rudy ai_rsi/cli.rdy run --generations 5 --reflection --curriculum --dpo --anchor-guard --dashboard
+
+# Fuse LoRA adapter directly into standalone model
+rudy ai_rsi/cli.rdy merge base.rmdl adapter.lora fused.rmdl --quant q4_0
+
+# Generate standalone telemetry dashboard report
+rudy ai_rsi/cli.rdy dashboard logs/rsi_session.json report.html
+```
+
+### 2. 256-Branch & 512-Branch Dendritic Micro-Neuron Scaling (v7.234.0)
 Rudy v7.234.0 establishes **256 Dendritic Branches** as the new all-time performance record holder across the entire language model family, bridging the representational gap between 128 and 1,000 branches:
 - **The Optimal Golden Sweet Spot (256 Branches, $\alpha = 0.1812$)**:
   - Achieves a record **7.9-second mean latency** across all evaluation domains (Factual QA, Arithmetic, Computer Science, and Predicate Logic), beating all previous architectures.

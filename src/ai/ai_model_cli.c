@@ -246,6 +246,12 @@ static uint32_t parsePrecisionCli(const char* s) {
     if (strstr(s, "opt") || strstr(s, "noise") || strstr(s, "preserve") || strstr(s, "mixed")) {
         f |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
+    if (strstr(s, "prune")) {
+        f |= RMDL_FLAG_PRUNED;
+    }
+    if (strstr(s, "low-rank") || strstr(s, "svd")) {
+        f |= RMDL_FLAG_CEREBELLUM;
+    }
     return f;
 }
 
@@ -429,6 +435,7 @@ int handleModelCommand(int argc, const char** argv) {
         const char* outPath = "compressed_model.rmdl";
         const char* quantType = "int4";
         bool optNoiseFlag = false;
+        char fullQuant[512];
         for (int i = 2; i < argc; i++) {
             if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) outPath = argv[++i];
             else if (strcmp(argv[i], "--quant") == 0 && i + 1 < argc) quantType = argv[++i];
@@ -436,12 +443,22 @@ int handleModelCommand(int argc, const char** argv) {
             else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--noise-reduced") == 0 ||
                      strcmp(argv[i], "--preserve-sensitive") == 0) optNoiseFlag = true;
         }
-        char fullQuant[128];
-        if (optNoiseFlag && !strstr(quantType, "opt") && !strstr(quantType, "noise")) {
-            snprintf(fullQuant, sizeof(fullQuant), "%s;opt-noise", quantType);
-            quantType = fullQuant;
+        snprintf(fullQuant, sizeof(fullQuant), "%s", quantType);
+        if (optNoiseFlag && !strstr(fullQuant, "opt") && !strstr(fullQuant, "noise")) {
+            strncat(fullQuant, ";opt-noise", sizeof(fullQuant) - strlen(fullQuant) - 1);
         }
-        return rmdlCompressCli(modelPath, outPath, quantType);
+        for (int i = 2; i < argc; i++) {
+            if ((strcmp(argv[i], "--prune") == 0 || strcmp(argv[i], "--prune-ratio") == 0) && i + 1 < argc) {
+                snprintf(fullQuant + strlen(fullQuant), sizeof(fullQuant) - strlen(fullQuant), ";prune=%s", argv[++i]);
+            } else if ((strcmp(argv[i], "--low-rank") == 0 || strcmp(argv[i], "--svd-rank") == 0) && i + 1 < argc) {
+                snprintf(fullQuant + strlen(fullQuant), sizeof(fullQuant) - strlen(fullQuant), ";low-rank=%s", argv[++i]);
+            } else if (strcmp(argv[i], "--kv-quant") == 0 && i + 1 < argc) {
+                snprintf(fullQuant + strlen(fullQuant), sizeof(fullQuant) - strlen(fullQuant), ";kv-quant=%s", argv[++i]);
+            } else if (strcmp(argv[i], "--distill") == 0 && i + 1 < argc) {
+                snprintf(fullQuant + strlen(fullQuant), sizeof(fullQuant) - strlen(fullQuant), ";distill=%s", argv[++i]);
+            }
+        }
+        return rmdlCompressCli(modelPath, outPath, fullQuant);
     }
 
     // Check for --prompt or --bench options

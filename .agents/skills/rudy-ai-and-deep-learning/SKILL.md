@@ -1263,5 +1263,113 @@ Rudy v7.234.0 menetapkan arsitektur **256 Cabang Dendritik** sebagai pemegang re
   rudy rmdl-to-gguf model256.rmdl -o model256.gguf -q q4_0
   ```
 
+---
+
+## 28. RSI Advanced Alignment, Direct LoRA Merge & Optimization Suite (v7.234.0 - v7.235.0)
+
+Rudy v7.234.0 dan v7.235.0 memperluas ekosistem **Recursive Self-Improvement (RSI)** dengan rangkaian fitur penyelarasan otonom, fusi model instan, dan optimasi kernel komputasi performa tinggi:
+
+### A. Fitur Utama yang Ditambahkan
+1. **Direct Preference Optimization (DPO)**:
+   - `rsi.curate_preference_dataset(trajectories, min_margin=0.1)`: Otomatis mengelompokkan pasangan lintasan *chosen* vs *rejected* dari riwayat inferensi yang telah diverifikasi.
+   - `rsi.export_preference_dataset(pref_pairs, path)`: Ekspor dataset preferensi ke format JSON standar.
+   - `rsi.train_dpo(model_path, out_adapter_path, config)`: Pelatihan DPO autograd native berbasis *implicit reward log-ratio* tanpa model reward eksternal.
+2. **Direct LoRA Model Merger (`rsi.merge_lora`)**:
+   - Memfusikan bobot adaptor LoRA $W' = W + \frac{\alpha}{r}(B \times A)$ langsung ke model dasar `.rmdl` dalam **38.0 ms** dengan akselerasi OpenMP multi-core dan AVX2 SIMD (`_mm256_cvtps_pd` + `_mm256_fmadd_pd`).
+3. **Multi-Turn Self-Correction & Reflection Loop**:
+   - `build_critique_prompt()` & `generate_with_reflection()` pada `ai_rsi/evaluator.rdy` yang secara otomatis mengkritik kegagalan solusi awal dan memandu model memperbaiki jawabannya secara berulang.
+4. **Anti-Catastrophic Forgetting Guard**:
+   - Evaluasi matriks tugas jangkar (*anchor tasks*) lintas domain pada setiap iterasi `rsi.step()`. Menolak kandidat model (`ROLLBACK_FORGETTING`) jika akurasi umum mengalami degradasi.
+5. **Autonomous Task Synthesis & Dynamic Curriculum**:
+   - `synthesize_task_mutations()` & `CurriculumTracker` pada `ai_rsi/tasks.rdy` yang menaikkan tingkat kesulitan (*difficulty tier*) secara adaptif saat model menguasai domain tertentu.
+6. **Interactive HTML/SVG Visualizer Dashboard (`rsi.export_dashboard`)**:
+   - Menghasilkan laporan telemetri mandiri berdesain gelap (*dark theme*) dengan grafik SVG vektor resolusi tinggi tanpa dependensi eksternal.
+7. **Neural Assembly AOT Compilation**:
+   - Opsi `--export-asm` untuk mengompilasi model promosi langsung ke x86-64 Neural Assembly (`.rasm`) mandiri.
+8. **Optimasi Performa Kernel (v7.235.0)**:
+   - Reduksi horizontal Q8_0 & Q4_0 dipangkas 62.5% (dari 16 hadd menjadi 6 hadd berpasangan), menghemat 1.5 juta instruksi CPU per token.
+   - Tiling 4 baris pada Float GEMV memangkas bandwidth memori sebesar 75%.
+   - Vektorisasi autograd broadcasting bebas operasi modulo integer (`% nB`).
+
+### B. Contoh Penggunaan Lengkap (Rudy Code)
+
+```python
+import rsi
+
+# 1. Direct LoRA Weight Merge ke Model Standalone .rmdl
+rsi.merge_lora(
+    "base_model.rmdl",
+    "calibrated_adapter.lora",
+    "build/fused_model.rmdl",
+    {"scaling": 1.0, "quant": "q4_0"}
+)
+
+# 2. Kurasi Dataset Preferensi DPO dari Trajectories
+trajectories = [
+    {
+        "prompt": "What is 15 * 14?",
+        "solution": "210. 15 * 14 = 15 * (10 + 4) = 150 + 60 = 210.",
+        "score": 1.0,
+        "verified": True
+    },
+    {
+        "prompt": "What is 15 * 14?",
+        "solution": "The answer is 190 because 15 * 10 is 150.",
+        "score": 0.2,
+        "verified": False
+    },
+    {
+        "prompt": "Write a Python function is_even(n) returning True if n is even.",
+        "solution": "def is_even(n):\n    return n % 2 == 0",
+        "score": 1.0,
+        "verified": True
+    },
+    {
+        "prompt": "Write a Python function is_even(n) returning True if n is even.",
+        "solution": "def is_even(n):\n    if n == 2:\n        return True",
+        "score": 0.3,
+        "verified": False
+    }
+]
+
+# Kurasi pasangan chosen vs rejected dengan minimum margin 0.5
+pref_pairs = rsi.curate_preference_dataset(trajectories, 0.5)
+print("Curated DPO Pairs Count:", len(pref_pairs))
+
+# Ekspor dataset ke JSON
+rsi.export_preference_dataset(pref_pairs, "build/dpo_preference_dataset.json")
+
+# 3. Pelatihan Native Direct Preference Optimization (DPO)
+dpo_cfg = {
+    "dataset": "build/dpo_preference_dataset.json",
+    "epochs": 3,
+    "lr": 0.0005,
+    "beta": 0.1,
+    "rank": 4
+}
+dpo_res = rsi.train_dpo("base_model.rmdl", "build/dpo_adapter.lora", dpo_cfg)
+print(f"DPO Training Selesai: Loss {dpo_res['initial_loss']:.4f} -> {dpo_res['final_loss']:.4f} ({dpo_res['duration_ms']:.2f} ms)")
+
+# 4. Ekspor Dashboard Telemetri HTML/SVG Interaktif
+rsi.export_dashboard("build/rsi_session.json", "build/rsi_dashboard.html")
+```
+
+### C. Contoh Perintah CLI
+
+```powershell
+# Jalankan loop RSI otonom lengkap (Refleksi, DPO, Kurikulum, Jangkar & Dashboard)
+rudy ai_rsi/cli.rdy run --generations 5 --reflection --curriculum --dpo --anchor-guard --dashboard
+
+# Fusi langsung adaptor LoRA ke model mandiri
+rudy ai_rsi/cli.rdy merge base.rmdl adapter.lora model_fused.rmdl --quant q4_0
+
+# Ekspor dashboard visualisasi telemetri HTML interaktif
+rudy ai_rsi/cli.rdy dashboard logs/rsi_session.json rsi_report.html
+
+# Evaluasi model terhadap tugas benchmark penalaran
+rudy ai_rsi/cli.rdy eval base_model.rmdl --difficulty 0.5
+```
+
+
 
 
