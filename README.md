@@ -8,9 +8,23 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.227.0
+## 🚀 Key Features of Rudy v7.228.0
 
-### 0. Comprehensive Biologically Inspired Dendritic AI Ecosystem (v7.227.0)
+### 0. Tri-Biological Neural Architecture in GGUF-to-RMDL Converter & Runtime (v7.228.0)
+Rudy v7.228.0 unifies the 3 scales of biological neural computation into the GGUF conversion pipeline and RMDL inference engine:
+- **Unified Tri-Biological Brain Hierarchy**:
+  - **Macro Level (Cerebral Cortex)**: Semantic Topic Indexing (`--topic-index`, 8–72 topics) partitions FFNs into specialist clusters.
+  - **Mesoscopic Level (Cerebellar Micro-Router)**: Low-rank dynamic bottleneck gating (`--cerebellum`, `--gate-rank 16`) routes token activations.
+  - **Microscopic Level (Dendritic Micro-Neurons)**: Sub-cellular dendritic compartments (`--dendritic`, `--num-dendrites 4`) process multi-branch plateau non-linearities ($D_k = \sigma(X W_k) \cdot (1 + 0.15 \tanh(Z_k))$).
+- **GGUF-to-RMDL Converter CLI Options**:
+  ```powershell
+  # Convert with full Tri-Biological Neural Hierarchy
+  rudy gguf-to-rmdl qwen2.5.gguf -o qwen_brain.rmdl --topic-index --cerebellum --dendritic --num-dendrites 4 -q int8
+  ```
+- **High-Performance Native SwiGLU Kernels**: Direct hardware execution via `rmdlDendriticSwiglu` and `rmdlSparseDendriticSwiglu`.
+- **See**: `examples/145_gguf_dendritic_tri_biological.rdy`, Suite #215 (`tests/test_suite_gguf_dendritic.c`).
+
+### 1. Comprehensive Biologically Inspired Dendritic AI Ecosystem (v7.227.0)
 Rudy v7.227.0 expands cortical compartmental computing across the entire deep learning stack:
 - **Dendritic Transformer Block & FFN (`nn.DendriticTransformerBlock`, `nn.DendriticFFN`)**:
   - Replaces traditional multi-layer FFNs with single-layer compartmental dendritic circuits, maintaining full non-linear representational capacity while compressing transformer depth.

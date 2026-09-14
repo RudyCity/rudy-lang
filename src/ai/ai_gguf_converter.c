@@ -289,6 +289,21 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         if (grStr) { int val = atoi(grStr + 10); if (val > 0 && val <= 64) gateRank = val; }
     }
 
+    bool enableDendritic = precision && (strstr(precision, "dendritic") || strstr(precision, "dendrite") || strstr(precision, "micro-neuron"));
+    int numDendrites = 4;
+    if (enableDendritic) {
+        const char* ndStr = strstr(precision, "num-dendrites=");
+        if (!ndStr) ndStr = strstr(precision, "num_dendrites=");
+        if (!ndStr) ndStr = strstr(precision, "dendrites=");
+        if (ndStr) {
+            const char* eq = strchr(ndStr, '=');
+            if (eq) {
+                int val = atoi(eq + 1);
+                if (val > 0 && val <= 32) numDendrites = val;
+            }
+        }
+    }
+
     // Open destination RMDL file
     FILE* fOut = fopen(rmdlPath, "wb");
     if (!fOut) {
@@ -315,7 +330,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     // Prepare metadata buffer with complete hyperparameters
     char metaBuf[1024];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu",
         RUDY_VERSION, arch, blockCount, embeddingLength, headCount,
         ap.n_kv_heads > 0 ? ap.n_kv_heads : (int32_t)headCount,
         ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
@@ -323,7 +338,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         ap.rope_theta > 0.0f ? ap.rope_theta : 10000.0f,
         ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4),
         vocabSize, optNoise ? "true" : "false",
-        enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold);
+        enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold,
+        enableDendritic ? "true" : "false", numDendrites);
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
@@ -809,6 +825,8 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         stats->topicIndexed = enableTopicIndex;
         stats->numTopics = enableTopicIndex ? (uint32_t)numTopics : 0;
         stats->coreRatio = enableTopicIndex ? coreRatio : 0.0f;
+        stats->dendritic = enableDendritic;
+        stats->numDendrites = enableDendritic ? (uint32_t)numDendrites : 0;
     }
 
     return true;
@@ -843,142 +861,12 @@ Value ggufToRmdlNative(int argCount, Value* args) {
     dictSetByCString(d, "duration_ms", NUMBER_VAL(st.durationMs));
     dictSetByCString(d, "topic_indexed", BOOL_VAL(st.topicIndexed));
     dictSetByCString(d, "num_topics", INT_VAL(st.numTopics));
+    dictSetByCString(d, "dendritic", BOOL_VAL(st.dendritic));
+    dictSetByCString(d, "num_dendrites", INT_VAL(st.numDendrites));
 
     return pop();
 }
 
 Value torchConvertGgufNative(int argCount, Value* args) {
     return ggufToRmdlNative(argCount, args);
-}
-
-int handleGgufToRmdlCommand(int argc, const char** argv) {
-    if (argc < 3) {
-        printf("Usage: rudy gguf-to-rmdl <input.gguf> -o <output.rmdl> [options]\n");
-        printf("       rudy convert <input.gguf> -o <output.rmdl> [options]\n\n");
-        printf("High-Performance GGUF to Native Rudy Binary Model (.rmdl) Converter.\n\n");
-        printf("Options:\n");
-        printf("  -o, --output FILE    Output .rmdl file path (required)\n");
-        printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0 [block-scaled GGML parity], fp16, bf16, fp32\n");
-        printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
-        printf("  --opt-noise          Enable advanced noise reduction (mixed-precision sensitive layer preservation & optimal scale search)\n");
-        printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
-        printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
-        printf("  --cerebellum         Enable cerebellar micro-router low-rank dynamic block gating\n");
-        printf("  --gate-rank R        Cerebellar bottleneck rank (default: 16)\n");
-        printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 72)\n");
-        printf("  --core-ratio R       Universal core neuron ratio (default: 0.25)\n");
-        printf("  --top-k K            Active specialist topics count (default: 2)\n");
-        printf("  --threshold T        Topic activation affinity threshold (default: 0.05)\n");
-        printf("  -v, --verbose        Show detailed tensor conversion progress\n");
-        printf("  -h, --help           Show this help message\n");
-        return 0;
-    }
-
-    const char* inputPath = argv[2];
-    const char* outputPath = NULL;
-    const char* precision = "int8";
-    int maxLayers = 0;
-    bool optNoiseCli = false;
-    bool topicIndexCli = false;
-    bool cerebellumCli = false;
-    int gateRankCli = RMDL_CEREBELLUM_DEFAULT_RANK;
-    int numTopicsCli = 8, topKCli = 0;
-    float coreRatioCli = 0.0f, thresholdCli = 0.05f;
-
-    for (int i = 2; i < argc; i++) {
-        if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
-            if (i + 1 < argc) outputPath = argv[++i];
-        } else if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) {
-            if (i + 1 < argc) precision = argv[++i];
-        } else if (strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0) {
-            if (i + 1 < argc) maxLayers = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--noise-reduced") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) {
-            optNoiseCli = true;
-        } else if (strcmp(argv[i], "--topic-index") == 0 || strcmp(argv[i], "--enable-topic-index") == 0) {
-            topicIndexCli = true;
-        } else if (strcmp(argv[i], "--cerebellum") == 0 || strcmp(argv[i], "--micro-router") == 0) {
-            cerebellumCli = true;
-        } else if (strcmp(argv[i], "--gate-rank") == 0) {
-            if (i + 1 < argc) gateRankCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--num-topics") == 0) {
-            if (i + 1 < argc) numTopicsCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--core-ratio") == 0) {
-            if (i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
-        } else if (strcmp(argv[i], "--top-k") == 0) {
-            if (i + 1 < argc) topKCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--threshold") == 0) {
-            if (i + 1 < argc) thresholdCli = (float)atof(argv[++i]);
-        } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
-            outputPath = argv[i];
-        }
-    }
-
-    char defaultOut[512];
-    if (!outputPath) {
-        snprintf(defaultOut, sizeof(defaultOut), "%s.rmdl", inputPath);
-        outputPath = defaultOut;
-    }
-
-    char fullPrecision[256];
-    snprintf(fullPrecision, sizeof(fullPrecision), "%s", precision);
-    if (optNoiseCli && !strstr(fullPrecision, "opt") && !strstr(fullPrecision, "noise")) {
-        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision), ";opt-noise");
-    }
-    if (topicIndexCli) {
-        if (coreRatioCli <= 0.0f) coreRatioCli = (numTopicsCli >= 32) ? 0.45f : 0.25f;
-        if (topKCli <= 0) topKCli = (numTopicsCli >= 48) ? 8 : ((numTopicsCli >= 16) ? 4 : 2);
-        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
-                 ";topic-index;num-topics=%d;core-ratio=%.2f;top_k=%d;threshold=%.2f",
-                 numTopicsCli, coreRatioCli, topKCli, thresholdCli);
-    }
-    if (cerebellumCli) {
-        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
-                 ";cerebellum;gate-rank=%d", gateRankCli);
-    }
-    precision = fullPrecision;
-
-    printf("======================================================================\n");
-    printf("         Rudy AI — High-Performance GGUF to .rmdl Converter           \n");
-    printf("======================================================================\n");
-    printf("  Input GGUF File  : %s\n", inputPath);
-    printf("  Target RMDL File : %s\n", outputPath);
-    printf("  Precision Format : %s\n", precision);
-    if (optNoiseCli) printf("  Noise Reduction  : ENABLED (Sensitive Layer Preservation & Optimal L2 Scaling)\n");
-    if (topicIndexCli) printf("  Topic Indexing   : ENABLED (%d categories, %.0f%% universal core, Sparse FFN)\n", numTopicsCli, coreRatioCli * 100.0f);
-    if (cerebellumCli) printf("  Cerebellum Gate  : ENABLED (Rank %d, dynamic block sparsity)\n", gateRankCli);
-    if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
-    else printf("  Layers Limit     : Full Architecture (all layers)\n");
-    printf("----------------------------------------------------------------------\n");
-    printf("Streaming & converting neural layers, attention heads and weights...\n");
-
-    GgufConvertStats st;
-    memset(&st, 0, sizeof(st));
-    bool ok = convertGgufToRmdl(inputPath, outputPath, precision, maxLayers, &st);
-    if (!ok) {
-        fprintf(stderr, "\n[FAIL] GGUF to RMDL conversion failed!\n");
-        return 1;
-    }
-
-    double ratio = (st.inputBytes > 0) ? (1.0 - (double)st.outputBytes / (double)st.inputBytes) * 100.0 : 0.0;
-    printf("\n[✓] CONVERSION SUCCESSFUL:\n");
-    printf("  * Model Architecture : %s (GGUF v%u -> RMDL v1)\n", st.architecture, st.version);
-    printf("  * Transformer Layers : %u layers\n", st.convertedLayers);
-    printf("  * Converted Tensors  : %u / %u tensors\n", st.convertedTensors, st.totalTensors);
-    printf("  * Total Parameters   : %.2f Million (%.0f total elements)\n", (double)st.totalParameters / 1e6, (double)st.totalParameters);
-    printf("  * Vocabulary Size    : %u tokens\n", st.vocabSize);
-    printf("  * Embedding Dim      : %u\n", st.embeddingDim);
-    printf("  * Context Window     : %u tokens\n", st.contextLength);
-    printf("  * Input GGUF Size    : %.2f MB (%llu bytes)\n", (double)st.inputBytes / (1024.0 * 1024.0), (unsigned long long)st.inputBytes);
-    printf("  * Output RMDL Size   : %.2f MB (%llu bytes)\n", (double)st.outputBytes / (1024.0 * 1024.0), (unsigned long long)st.outputBytes);
-    printf("  * Size Compression   : %.2f%% reduction\n", ratio);
-    if (optNoiseCli || strstr(precision, "opt")) {
-        printf("  * Noise Reduction    : ENABLED (Optimal Reconstruction & Protected Sensitive Logits)\n");
-    }
-    if (st.topicIndexed) {
-        printf("  * Topic Indexing     : %u Categories (%.0f%% Universal Core, Sparse FFN Active)\n",
-               st.numTopics, st.coreRatio * 100.0f);
-    }
-    printf("  * Conversion Time    : %.2f ms (%.2f seconds)\n", st.durationMs, st.durationMs / 1000.0);
-    printf("======================================================================\n");
-    return 0;
 }

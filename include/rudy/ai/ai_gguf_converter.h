@@ -27,6 +27,8 @@ typedef struct {
     bool topicIndexed;
     uint32_t numTopics;
     float coreRatio;
+    bool dendritic;
+    uint32_t numDendrites;
 } GgufConvertStats;
 
 // Core C API for GGUF to RMDL conversion

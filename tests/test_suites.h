@@ -219,5 +219,6 @@ void testAiRmdlMmapSuite(void);
 void testAiRsiFrameworkSuite(void);
 void testDendriticArchSuite(void);
 void testDendriticEcosystemSuite(void);
+void testGgufDendriticSuite(void);
 
 #endif // RUDY_TEST_SUITES_H

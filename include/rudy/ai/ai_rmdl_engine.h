@@ -121,6 +121,8 @@ typedef struct {
     uint8_t* active_neuron_mask; /* [intermediate_dim] active neuron mask */
     RmdlMmapFile* mmap_file;
     RmdlNeuronCache* neuron_cache;
+    bool has_dendritic;
+    int num_dendrites;
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API
@@ -132,5 +134,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
                                   double temp, double top_p, int top_k,
                                   ObjDict* tokDict, bool isChat);
+
+// Biologically Inspired Dendritic SwiGLU Kernels
+void rmdlDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, int numDendrites);
+void rmdlSparseDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask, float activeGain, float inactiveGain, int numDendrites);
 
 #endif // RUDY_AI_RMDL_ENGINE_H

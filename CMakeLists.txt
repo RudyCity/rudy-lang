@@ -360,6 +360,7 @@ add_executable(rudy_test
     tests/test_suite_ai_rsi_framework.c
     tests/test_suite_dendritic_arch.c
     tests/test_suite_dendritic_ecosystem.c
+    tests/test_suite_gguf_dendritic.c
     tests/test_version_sync.c)
 
 if(WIN32)

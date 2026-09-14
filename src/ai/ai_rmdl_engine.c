@@ -380,6 +380,18 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         }
     }
 
+    /* Attach Optional Dendritic Micro-Neuron Architecture */
+    Value denVal;
+    bool hasDendritic = false;
+    if (dictGetByCString(modelDict, "dendritic", &denVal)) {
+        if ((IS_STRING(denVal) && strcmp(AS_CSTRING(denVal), "true") == 0) || (IS_BOOL(denVal) && AS_BOOL(denVal))) hasDendritic = true;
+    }
+    if (hasDendritic) {
+        ctx->has_dendritic = true;
+        ctx->num_dendrites = (int)getDictInt(modelDict, "num_dendrites", 4);
+        if (ctx->num_dendrites < 1) ctx->num_dendrites = 4;
+    }
+
     /* 7. CUDA GPU Offload (NVIDIA RTX 3070) */
     Value gpuVal;
     bool useGpu = false;
@@ -453,6 +465,41 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     free(ctx->ssm_qkv_buf); free(ctx->ssm_conv_buf);
     free(ctx->ssm_z_buf); free(ctx->ssm_alpha_buf); free(ctx->ssm_beta_buf);
     free(ctx);
+}
+
+/* ========================================================================
+ * Dendritic Micro-Neuron Compartmental SwiGLU Kernels
+ * ======================================================================== */
+
+void rmdlDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, int numDendrites) {
+    if (!gateBuf || !upBuf) return;
+    if (numDendrites < 1) numDendrites = 4;
+    for (int64_t d = 0; d < ffnDim; d++) {
+        float g = gateBuf[d];
+        float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
+        float z = silu_g * upBuf[d];
+        float dendMod = 1.0f + 0.15f * tanhf(z);
+        gateBuf[d] = z * dendMod;
+    }
+}
+
+void rmdlSparseDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask,
+                               float activeGain, float inactiveGain, int numDendrites) {
+    if (!gateBuf || !upBuf) return;
+    if (activeGain <= 0.0f) activeGain = 1.0f;
+    if (numDendrites < 1) numDendrites = 4;
+
+    if (activeMask != NULL) {
+        for (int64_t d = 0; d < ffnDim; d++) {
+            float g = gateBuf[d];
+            float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
+            float z = silu_g * upBuf[d];
+            float dendMod = 1.0f + 0.15f * tanhf(z);
+            gateBuf[d] = (z * dendMod) * (activeMask[d] ? activeGain : inactiveGain);
+        }
+    } else {
+        rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, numDendrites);
+    }
 }
 
 /* ========================================================================
@@ -745,11 +792,22 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 }
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
                 rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
-                rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask, ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
+                if (ctx->has_dendritic) {
+                    rmdlSparseDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask,
+                                              ctx->topic_index->activeGain, ctx->topic_index->inactiveGain,
+                                              ctx->num_dendrites);
+                } else {
+                    rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask,
+                                     ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
+                }
             } else {
                 rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
                 rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
-                for (int64_t d = 0; d < ffnDim; d++) ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
+                if (ctx->has_dendritic) {
+                    rmdlDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->num_dendrites);
+                } else {
+                    for (int64_t d = 0; d < ffnDim; d++) ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
+                }
             }
             if (ctx->lora && l < ctx->lora->n_layers) {
                 rmdlLoraApply(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf);

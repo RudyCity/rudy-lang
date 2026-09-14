@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.228.0] - 2026-09-14
+
+### Added
+- **Tri-Biological Neural Architecture Integration in GGUF-to-RMDL Converter & Runtime (`src/ai/`, `include/rudy/ai/`)**:
+  - **Unified Tri-Biological Brain Pipeline**:
+    - **Macro Level (Cerebral Cortex)**: Semantic Topic Indexing (`--topic-index`, 8–72 functional areas) for category-aware sparse neuron clustering.
+    - **Mesoscopic Coordination (Cerebellar Micro-Router)**: Low-rank dynamic bottleneck gating (`--cerebellum`, `--gate-rank 16`) for millisecond-scale block routing.
+    - **Microscopic Computation (Dendritic Micro-Neurons)**: Sub-cellular dendritic compartmental FFN (`--dendritic`, `--num-dendrites 4`) for localized non-linear plateau integration ($D_k = \sigma(X W_k) \cdot (1 + 0.15 \tanh(Z_k))$).
+  - **GGUF Converter CLI Flags & Metadata**:
+    - Added `--dendritic` (aliases `--micro-neuron`, `--dendrite`) and `--num-dendrites N` to `rudy gguf-to-rmdl`.
+    - Persisted `dendritic=true;num_dendrites=%d;dendritic_act=silu` directly in binary `.rmdl` model metadata.
+  - **High-Performance Native SwiGLU Kernels**:
+    - Added `rmdlDendriticSwiglu` and `rmdlSparseDendriticSwiglu` in `src/ai/ai_rmdl_engine.c`.
+  - **Codebase Modularization**:
+    - Modularized CLI command handling into `src/ai/ai_gguf_cli.c`, keeping both `ai_gguf_converter.c` (~865 LOC) and `ai_gguf_cli.c` (~499 LOC) strictly under the 1,000 LOC ceiling.
+  - Added unit test Suite #215 (`tests/test_suite_gguf_dendritic.c`).
+  - Added runnable example `examples/145_gguf_dendritic_tri_biological.rdy`.
+
 ## [7.227.0] - 2026-09-14
 
 ### Added

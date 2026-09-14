@@ -128,6 +128,7 @@ cmake -B build ; cmake --build build --config Release
 212. AI Recursive Self-Improvement (RSI) Framework Suite (`testAiRsiFrameworkSuite`)
 213. Biologically Inspired Dendritic Micro-Neuron Architecture Suite (`testDendriticArchSuite`)
 214. **Comprehensive Dendritic Micro-Neuron Ecosystem Suite (`testDendriticEcosystemSuite`)**
+215. **GGUF Dendritic Micro-Neuron Conversion & Tri-Biological Architecture Suite (`testGgufDendriticSuite`)**
 
 ---
 
@@ -147,6 +148,7 @@ Selalu pastikan seluruh skrip contoh resmi dapat dieksekusi tanpa error:
 .\build\Release\rudy.exe examples\28_actor_model_concurrency.rdy
 .\build\Release\rudy.exe examples\143_dendritic_micro_neurons.rdy
 .\build\Release\rudy.exe examples\144_dendritic_deep_ecosystem.rdy
+.\build\Release\rudy.exe examples\145_gguf_dendritic_tri_biological.rdy
 ```
 
 ---
