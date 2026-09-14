@@ -3,6 +3,7 @@
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/ai_gguf_metadata.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
@@ -23,14 +24,6 @@
 #endif
 
 #define GGUF_STREAM_BUF (2 * 1024 * 1024)
-
-/* GGUF Metadata Value Types */
-#define GGUF_TYPE_UINT32  4
-#define GGUF_TYPE_INT32   5
-#define GGUF_TYPE_FLOAT32 6
-#define GGUF_TYPE_STRING  8
-#define GGUF_TYPE_ARRAY   9
-#define GGUF_TYPE_UINT64 10
 
 typedef struct {
     char typeName[64];
@@ -63,72 +56,6 @@ static void convertRowF16(const float* x, uint16_t* y, int64_t k) {
     }
 }
 
-/* GGUF Metadata Serialization Helpers */
-static void writeGgufStr(FILE* f, const char* s) {
-    uint64_t len = (uint64_t)strlen(s);
-    fwrite(&len, sizeof(uint64_t), 1, f);
-    fwrite(s, 1, (size_t)len, f);
-}
-
-static void writeGgufKvString(FILE* f, const char* key, const char* val) {
-    writeGgufStr(f, key);
-    uint32_t type = GGUF_TYPE_STRING;
-    fwrite(&type, sizeof(uint32_t), 1, f);
-    writeGgufStr(f, val);
-}
-
-static void writeGgufKvU32(FILE* f, const char* key, uint32_t val) {
-    writeGgufStr(f, key);
-    uint32_t type = GGUF_TYPE_UINT32;
-    fwrite(&type, sizeof(uint32_t), 1, f);
-    fwrite(&val, sizeof(uint32_t), 1, f);
-}
-
-static void writeGgufKvU64(FILE* f, const char* key, uint64_t val) {
-    writeGgufStr(f, key);
-    uint32_t type = GGUF_TYPE_UINT64;
-    fwrite(&type, sizeof(uint32_t), 1, f);
-    fwrite(&val, sizeof(uint64_t), 1, f);
-}
-
-static void writeGgufKvF32(FILE* f, const char* key, float val) {
-    writeGgufStr(f, key);
-    uint32_t type = GGUF_TYPE_FLOAT32;
-    fwrite(&type, sizeof(uint32_t), 1, f);
-    fwrite(&val, sizeof(float), 1, f);
-}
-
-static void writeGgufKvTokens(FILE* f, const char* key, uint32_t vocabSize) {
-    writeGgufStr(f, key);
-    uint32_t type = GGUF_TYPE_ARRAY;
-    fwrite(&type, sizeof(uint32_t), 1, f);
-    uint32_t itemType = GGUF_TYPE_STRING;
-    fwrite(&itemType, sizeof(uint32_t), 1, f);
-    uint64_t count = (uint64_t)vocabSize;
-    fwrite(&count, sizeof(uint64_t), 1, f);
-
-    char tokenBuf[64];
-    for (uint32_t i = 0; i < vocabSize; i++) {
-        if (i == 0) snprintf(tokenBuf, sizeof(tokenBuf), "<unk>");
-        else if (i == 1) snprintf(tokenBuf, sizeof(tokenBuf), "<s>");
-        else if (i == 2) snprintf(tokenBuf, sizeof(tokenBuf), "</s>");
-        else snprintf(tokenBuf, sizeof(tokenBuf), "<t_%u>", i);
-        writeGgufStr(f, tokenBuf);
-    }
-}
-
-static void writeGgufKvI32Array(FILE* f, const char* key, const int32_t* vals, uint64_t count) {
-    writeGgufStr(f, key);
-    uint32_t type = GGUF_TYPE_ARRAY;
-    fwrite(&type, sizeof(uint32_t), 1, f);
-    uint32_t itemType = GGUF_TYPE_INT32;
-    fwrite(&itemType, sizeof(uint32_t), 1, f);
-    fwrite(&count, sizeof(uint64_t), 1, f);
-    for (uint64_t i = 0; i < count; i++) {
-        int32_t v = vals[i];
-        fwrite(&v, sizeof(int32_t), 1, f);
-    }
-}
 
 static uint32_t parseGgufTargetType(const char* prec) {
     if (!prec) return GGUF_QT_Q8_0;
@@ -317,6 +244,11 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
     uint32_t contextLength = 4096;
     uint32_t embeddingDim = 512;
     uint32_t headCount = 8;
+    uint32_t kvHeads = 0;
+    uint32_t headDim = 0;
+    uint32_t ropeDim = 0;
+    float ropeTheta = 10000.0f;
+    uint32_t ffnDim = 0;
     uint32_t vocabSize = 32000;
     uint32_t alignment = 32;
 
@@ -339,11 +271,27 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
         if (p) sscanf(p + 4, "%u", &embeddingDim);
         p = strstr(metaBuf, "heads=");
         if (p) sscanf(p + 6, "%u", &headCount);
+        p = strstr(metaBuf, "kv_heads=");
+        if (p) sscanf(p + 9, "%u", &kvHeads);
+        p = strstr(metaBuf, "head_dim=");
+        if (p) sscanf(p + 9, "%u", &headDim);
+        p = strstr(metaBuf, "rope_dim=");
+        if (p) sscanf(p + 9, "%u", &ropeDim);
+        p = strstr(metaBuf, "rope_theta=");
+        if (p) sscanf(p + 11, "%f", &ropeTheta);
+        p = strstr(metaBuf, "intermediate_dim=");
+        if (p) sscanf(p + 17, "%u", &ffnDim);
+        p = strstr(metaBuf, "context_length=");
+        if (p) sscanf(p + 15, "%u", &contextLength);
         p = strstr(metaBuf, "vocab_size=");
         if (p) sscanf(p + 11, "%u", &vocabSize);
         p = strstr(metaBuf, "task=");
         if (p) sscanf(p + 5, "%63[^;]", modelName);
     }
+
+    if (kvHeads == 0) kvHeads = headCount > 4 ? headCount / 4 : headCount;
+    if (headDim == 0 && headCount > 0) headDim = embeddingDim / headCount;
+    if (ropeDim == 0) ropeDim = headDim;
 
     uint32_t defaultGgufType = parseGgufTargetType(precision);
 
@@ -351,10 +299,10 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
     uint64_t currentDataOffset = 0;
     for (uint32_t t = 0; t < header.tensorCount; t++) {
         uint32_t tType = defaultGgufType;
-        /* In GGUF/GGML, the first dimension (ne[0] in GGML, which is shape[ndim-1] in RMDL)
+        /* In GGUF/GGML, the first dimension (ne[0] in GGML, which is shape[0] in RMDL)
          * must be a multiple of block size (32). Otherwise GGML cannot partition rows into blocks.
          * Preserve 1D vectors or unaligned innermost dimensions as FP32. */
-        uint64_t ggufDim0 = (tensors[t].ndim > 0) ? tensors[t].shape[tensors[t].ndim - 1] : tensors[t].totalElements;
+        uint64_t ggufDim0 = (tensors[t].ndim > 0) ? tensors[t].shape[0] : tensors[t].totalElements;
         if (tensors[t].ndim <= 1 || (ggufDim0 % 32 != 0) || (tensors[t].totalElements % 32 != 0)) {
             tType = GGUF_QT_F32;
         }
@@ -389,85 +337,53 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
     if (outBuf) setvbuf(fOut, outBuf, _IOFBF, GGUF_STREAM_BUF);
 
     bool isQwen35 = (strncmp(arch, "qwen35", 6) == 0);
-    uint32_t ffnDim = (isQwen35 && embeddingDim == 2560) ? 9216 : (embeddingDim * 4);
+    if (ffnDim == 0) ffnDim = (isQwen35 && embeddingDim == 2560) ? 9216 : (embeddingDim * 4);
     if (isQwen35 && contextLength < 32768) contextLength = 32768;
 
-    /* Write GGUF Header */
+    /* Check for companion GGUF file to preserve complete vocabulary, merges & architecture config */
+    char compPath[1024] = {0};
+    bool hasCompanion = findCompanionGgufPath(rmdlPath, metaBuf, ggufPath, compPath, sizeof(compPath));
+    FILE* fComp = hasCompanion ? fopen(compPath, "rb") : NULL;
+    uint32_t cMagic = 0, cVersion = 0;
+    uint64_t cTensorCount = 0, cMetaCount = 0;
+    if (fComp) {
+        if (fread(&cMagic, sizeof(uint32_t), 1, fComp) != 1 || cMagic != GGUF_MAGIC ||
+            fread(&cVersion, sizeof(uint32_t), 1, fComp) != 1 ||
+            fread(&cTensorCount, sizeof(uint64_t), 1, fComp) != 1 ||
+            fread(&cMetaCount, sizeof(uint64_t), 1, fComp) != 1) {
+            fclose(fComp);
+            fComp = NULL;
+            hasCompanion = false;
+        }
+    }
+
     uint32_t ggufMagic = GGUF_MAGIC;
     uint32_t ggufVersion = 3;
     uint64_t ggufTensorCount = (uint64_t)header.tensorCount;
-    uint64_t ggufMetaCount = 12 + (isQwen35 ? 13 : 0);
 
-    fwrite(&ggufMagic, sizeof(uint32_t), 1, fOut);
-    fwrite(&ggufVersion, sizeof(uint32_t), 1, fOut);
-    fwrite(&ggufTensorCount, sizeof(uint64_t), 1, fOut);
-    fwrite(&ggufMetaCount, sizeof(uint64_t), 1, fOut);
+    if (fComp && hasCompanion) {
+        printf("[RMDL->GGUF] Preserving full metadata & tokenizer merges from companion: %s\n", compPath);
+        uint64_t ggufMetaCount = cMetaCount;
+        fwrite(&ggufMagic, sizeof(uint32_t), 1, fOut);
+        fwrite(&ggufVersion, sizeof(uint32_t), 1, fOut);
+        fwrite(&ggufTensorCount, sizeof(uint64_t), 1, fOut);
+        fwrite(&ggufMetaCount, sizeof(uint64_t), 1, fOut);
 
-    /* Write Metadata Key-Values */
-    writeGgufKvString(fOut, "general.architecture", arch);
-    writeGgufKvString(fOut, "general.name", modelName);
-    writeGgufKvU32(fOut, "general.alignment", alignment);
+        cloneCompanionMetadata(fComp, fOut, blockCount, alignment, cMetaCount);
+        fclose(fComp);
+    } else {
+        printf("[RMDL->GGUF] Generating standalone metadata & vocabulary table...\n");
+        RmdlVocab* vocab = rmdlVocabLoad(rmdlPath);
+        uint64_t ggufMetaCount = 25 + (isQwen35 ? 8 : 0);
+        fwrite(&ggufMagic, sizeof(uint32_t), 1, fOut);
+        fwrite(&ggufVersion, sizeof(uint32_t), 1, fOut);
+        fwrite(&ggufTensorCount, sizeof(uint64_t), 1, fOut);
+        fwrite(&ggufMetaCount, sizeof(uint64_t), 1, fOut);
 
-    char archBlockKey[128], archCtxKey[128], archDimKey[128], archHeadKey[128];
-    char archNormEpsKey[128], archFfKey[128], archHeadKvKey[128];
-    snprintf(archBlockKey, sizeof(archBlockKey), "%s.block_count", arch);
-    snprintf(archCtxKey, sizeof(archCtxKey), "%s.context_length", arch);
-    snprintf(archDimKey, sizeof(archDimKey), "%s.embedding_length", arch);
-    snprintf(archHeadKey, sizeof(archHeadKey), "%s.attention.head_count", arch);
-    snprintf(archNormEpsKey, sizeof(archNormEpsKey), "%s.attention.layer_norm_rms_epsilon", arch);
-    snprintf(archFfKey, sizeof(archFfKey), "%s.feed_forward_length", arch);
-    snprintf(archHeadKvKey, sizeof(archHeadKvKey), "%s.attention.head_count_kv", arch);
-
-    writeGgufKvU32(fOut, archBlockKey, blockCount);
-    writeGgufKvU32(fOut, archCtxKey, contextLength);
-    writeGgufKvU32(fOut, archDimKey, embeddingDim);
-    writeGgufKvU32(fOut, archHeadKey, headCount);
-    writeGgufKvF32(fOut, archNormEpsKey, 1e-6f);
-    writeGgufKvU32(fOut, archFfKey, ffnDim);
-    writeGgufKvU32(fOut, archHeadKvKey, headCount > 4 ? headCount / 4 : headCount);
-    writeGgufKvString(fOut, "tokenizer.ggml.model", "gpt2");
-    writeGgufKvTokens(fOut, "tokenizer.ggml.tokens", vocabSize > 256 ? 256 : vocabSize);
-
-    if (isQwen35) {
-        char k[128];
-        int32_t rope_sections[4] = {11, 11, 10, 0};
-        snprintf(k, sizeof(k), "%s.rope.dimension_sections", arch);
-        writeGgufKvI32Array(fOut, k, rope_sections, 4);
-
-        snprintf(k, sizeof(k), "%s.rope.freq_base", arch);
-        writeGgufKvF32(fOut, k, 10000000.0f);
-
-        snprintf(k, sizeof(k), "%s.attention.key_length", arch);
-        writeGgufKvU32(fOut, k, 256);
-
-        snprintf(k, sizeof(k), "%s.attention.value_length", arch);
-        writeGgufKvU32(fOut, k, 256);
-
-        snprintf(k, sizeof(k), "%s.nextn_predict_layers", arch);
-        writeGgufKvU32(fOut, k, 1);
-
-        snprintf(k, sizeof(k), "%s.ssm.conv_kernel", arch);
-        writeGgufKvU32(fOut, k, 4);
-
-        snprintf(k, sizeof(k), "%s.ssm.state_size", arch);
-        writeGgufKvU32(fOut, k, 128);
-
-        snprintf(k, sizeof(k), "%s.ssm.group_count", arch);
-        writeGgufKvU32(fOut, k, 16);
-
-        snprintf(k, sizeof(k), "%s.ssm.time_step_rank", arch);
-        writeGgufKvU32(fOut, k, 32);
-
-        snprintf(k, sizeof(k), "%s.ssm.inner_size", arch);
-        writeGgufKvU32(fOut, k, 4096);
-
-        snprintf(k, sizeof(k), "%s.full_attention_interval", arch);
-        writeGgufKvU32(fOut, k, 4);
-
-        snprintf(k, sizeof(k), "%s.rope.dimension_count", arch);
-        writeGgufKvU32(fOut, k, 64);
-
-        writeGgufKvString(fOut, "tokenizer.ggml.pre", "qwen35");
+        writeStandaloneGgufMetadata(fOut, arch, modelName, blockCount, contextLength,
+                                    embeddingDim, headCount, kvHeads, headDim, ropeDim,
+                                    ropeTheta, ffnDim, vocabSize, alignment, vocab, isQwen35);
+        if (vocab) rmdlVocabFree(vocab);
     }
 
     /* Write Tensor Info Descriptors */
@@ -476,9 +392,9 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
         uint32_t ndims = tensors[t].ndim;
         fwrite(&ndims, sizeof(uint32_t), 1, fOut);
 
-        /* Reverse dimensions for GGUF/GGML column-major layout */
+        /* Write dimensions in native GGUF/GGML column-major layout */
         for (uint32_t d = 0; d < ndims; d++) {
-            uint64_t dimVal = tensors[t].shape[ndims - 1 - d];
+            uint64_t dimVal = tensors[t].shape[d];
             fwrite(&dimVal, sizeof(uint64_t), 1, fOut);
         }
         fwrite(&tensors[t].ggufType, sizeof(uint32_t), 1, fOut);

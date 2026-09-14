@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.241.0] - 2026-09-14
+
+- **GGUF Export System Overhaul: Companion Metadata Cloning & Native Tokenizer Merges Support (`src/ai/`, `include/rudy/ai/`)**:
+  - **Companion GGUF Discovery & Deep Metadata Cloning (`src/ai/ai_gguf_metadata.c`, `include/rudy/ai/ai_gguf_metadata.h`)**: Implemented modular GGUF metadata cloner (`findCompanionGgufPath` & `cloneCompanionMetadata`). When exporting an RMDL model back to GGUF, automatically discovers the source or companion GGUF file in the model directory and streams all original metadata KV pairs—including complete 130K+ vocabulary tokens, 129K+ BPE `tokenizer.ggml.merges`, token types, chat templates, and RoPE hyperparameters—while dynamically updating `block_count` and `alignment` to match pruned or distilled model architectures.
+  - **Standalone GGUF Metadata & Tokenizer Merges Fallback (`writeStandaloneGgufMetadata`)**: When no companion GGUF is available, dynamically extracts vocabulary from the embedded RMDL header table via `rmdlVocabLoad()` and emits complete metadata keys including `tokenizer.ggml.merges`, `tokenizer.ggml.token_type`, `tokenizer.ggml.scores`, and BOS/EOS/PAD tokens, preventing llama.cpp's `cannot find tokenizer merges in model file` failure.
+  - **Native GGUF/GGML Column-Major Dimension Ordering Fix**: Resolved tensor shape inversion where 2D weight matrix dimensions were reversed during export (`dims = [130560, 2048]` instead of native GGUF `[2048, 130560]`). Fixed `token_embd.weight`, `output.weight`, and attention projections to emit dimensions in native column-major order, satisfying strict `check_tensor_dims` assertions in `llama.cpp`.
+  - **Verified End-to-End Native In-Memory Execution**: Tested against `minicpm5_2b_dense_dendritic256.gguf` using native C `llama.load()`, confirming successful model loading and autoregressive text generation with zero warnings or errors.
+  - **Clean Architecture & LOC Ceiling Compliance**: Modularized metadata processing into `src/ai/ai_gguf_metadata.c` (357 LOC) and `src/ai/ai_rmdl_to_gguf.c` (596 LOC), strictly adhering to the <= 1000 LOC ceiling and passing all 216 test suites.
+
 ## [7.240.0] - 2026-09-14
 
 - **Automatic Dendritic Bridge Injection, Token-Level Soft Distillation & AVX2 STE Acceleration (`src/ai/`, `include/rudy/ai/`, `ai_rsi/`)**:

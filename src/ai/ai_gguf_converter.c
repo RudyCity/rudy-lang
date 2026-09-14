@@ -420,14 +420,14 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     float scaleRes = (strcmp(arch, "minicpm") == 0 && originalBlockCount > 0) ? (1.4f / sqrtf((float)originalBlockCount)) : 1.0f;
     char metaBuf[2048];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;orig_layers=%u;scale_res=%.4f;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu;pruned=%s;prune_ratio=%.2f;low_rank=%s;svd_rank=%d;kv_quant=%s;distilled=%s;teacher=%s",
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;orig_layers=%u;scale_res=%.4f;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;source_gguf=%s;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu;pruned=%s;prune_ratio=%.2f;low_rank=%s;svd_rank=%d;kv_quant=%s;distilled=%s;teacher=%s",
         RUDY_VERSION, arch, blockCount, originalBlockCount, scaleRes, embeddingLength, headCount,
         ap.n_kv_heads > 0 ? ap.n_kv_heads : (int32_t)headCount,
         ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_dim > 0 ? ap.rope_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_theta > 0.0f ? ap.rope_theta : 10000.0f,
         ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4),
-        vocabSize, optNoise ? "true" : "false",
+        vocabSize, ggufPath, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold,
         enableDendritic ? "true" : "false", numDendrites,
         (pruneRatio > 0.0f) ? "true" : "false", pruneRatio,
