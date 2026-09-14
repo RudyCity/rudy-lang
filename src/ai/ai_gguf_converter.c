@@ -273,6 +273,16 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
     // Resolve target RMDL quantization flags
     uint32_t rmdlFlags = rmdlStringToFlag(precision);
+    /* Raw single-scale INT2/INT3/INT4 collapse real weights into garbage (see
+     * rmdlExportModelEx). Serve every 2/3/4-bit request via the block-scaled,
+     * fidelity-preserving GGML-parity codecs instead. */
+    {
+        uint32_t cleanR = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
+        uint32_t optR = rmdlFlags & RMDL_FLAG_OPTIMIZED_MASK;
+        if ((cleanR & RMDL_FLAG_INT4) && !(cleanR & RMDL_FLAG_Q4_0)) rmdlFlags = optR | RMDL_FLAG_Q4_0;
+        else if ((cleanR & RMDL_FLAG_INT3) && !(cleanR & RMDL_FLAG_Q3_0)) rmdlFlags = optR | RMDL_FLAG_Q3_0;
+        else if ((cleanR & RMDL_FLAG_INT2) && !(cleanR & RMDL_FLAG_Q2_0)) rmdlFlags = optR | RMDL_FLAG_Q2_0;
+    }
     bool optNoise = false;
     uint32_t cleanBase = rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK;
     bool isSub8Bit = (cleanBase & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q3_0 | RMDL_FLAG_Q2_0 |
@@ -434,6 +444,20 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         (lowRankDim > 0) ? "true" : "false", lowRankDim,
         (strlen(kvQuant) > 0) ? kvQuant : "none",
         (strlen(teacherModel) > 0) ? "true" : "false", teacherModel);
+    /* Router (topic-index/cerebellum) weights are deterministic noise until trained.
+     * Mark explicitly so the inference engine runs dense FFN and preserves quality. */
+    /* snprintf() returns the WOULD-BE length; clamp to the actual buffer content
+     * so subsequent appends and header.metadataLen never exceed metaBuf. */
+    if (metaLen < 0) metaLen = 0;
+    if (metaLen >= (int)sizeof(metaBuf)) metaLen = (int)sizeof(metaBuf) - 1;
+    {
+        const char* rtTag = ";router_trained=false";
+        int rtLen = (int)strlen(rtTag);
+        if (metaLen + rtLen < (int)sizeof(metaBuf)) {
+            memcpy(metaBuf + metaLen, rtTag, (size_t)rtLen + 1);
+            metaLen += rtLen;
+        }
+    }
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
@@ -859,15 +883,34 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
                 size_t packedBytes = ((size_t)chunkElems * (size_t)nBits + 7) / 8;
                 memset(writeBuf, 0, packedBytes + 4);
-                RudyBitWriter bw;
-                rmdlBitWriterInit(&bw, (uint8_t*)writeBuf);
-                for (uint64_t k = 0; k < chunkElems; k++) {
-                    float scaled = fp32Buf[k] * invScale;
-                    int q = (int)roundf(scaled);
-                    if (q > maxQ) q = maxQ;
-                    if (q < minQ) q = minQ;
-                    uint32_t code = rmdlQuantizeInt(q, nBits);
-                    rmdlBitWriterWrite(&bw, code, nBits);
+                uint8_t* wb = (uint8_t*)writeBuf;
+                /* INT2/INT4 must use compact per-byte packing (low-field/LSB first)
+                 * to match dequant & GEMV consumers; odd widths use the bit-stream. */
+                if (nBits == 4) {
+                    for (uint64_t k = 0; k < chunkElems; k++) {
+                        int q = (int)roundf(fp32Buf[k] * invScale);
+                        if (q > 7) q = 7; else if (q < -8) q = -8;
+                        uint8_t code = (uint8_t)(((uint32_t)q) & 0x0Fu);
+                        if (k & 1) wb[k >> 1] |= (uint8_t)(code << 4);
+                        else       wb[k >> 1] = code;
+                    }
+                } else if (nBits == 2) {
+                    for (uint64_t k = 0; k < chunkElems; k++) {
+                        int q = (int)roundf(fp32Buf[k] * invScale);
+                        if (q > 1) q = 1; else if (q < -2) q = -2;
+                        uint8_t code = (uint8_t)(((uint32_t)q) & 0x03u);
+                        wb[k >> 2] |= (uint8_t)(code << (int)((k & 3) * 2));
+                    }
+                } else {
+                    RudyBitWriter bw;
+                    rmdlBitWriterInit(&bw, wb);
+                    for (uint64_t k = 0; k < chunkElems; k++) {
+                        float scaled = fp32Buf[k] * invScale;
+                        int q = (int)roundf(scaled);
+                        if (q > maxQ) q = maxQ;
+                        if (q < minQ) q = minQ;
+                        rmdlBitWriterWrite(&bw, rmdlQuantizeInt(q, nBits), nBits);
+                    }
                 }
                 fwrite(writeBuf, 1, packedBytes, fOut);
                 processedElems += chunkElems;

@@ -618,13 +618,30 @@ int handleRmdlToGgufCommand(int argc, const char** argv) {
     const char* outputPath = NULL;
     const char* precision = "q8_0";
 
-    for (int i = 2; i < argc; i++) {
+    /* NOTE: argv[2] is ALWAYS the input path, so scanning starts at i = 3.
+     * Starting at i = 2 previously turned the input path into the default
+     * output path and destroyed the source RMDL model. */
+    for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
             if (i + 1 < argc) outputPath = argv[++i];
         } else if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) {
             if (i + 1 < argc) precision = argv[++i];
-        } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
-            outputPath = argv[i];
+        } else if (argv[i][0] == '-') {
+            fprintf(stderr, "[WARN] Unrecognized option '%s' ignored. Run 'rudy rmdl-to-gguf --help' for valid flags.\n", argv[i]);
+        } else if (outputPath == NULL) {
+            /* Guard: a bare number is almost certainly a swallowed flag value
+             * (e.g. "--unknown 4"), never an intended output path. */
+            bool numericOnly = true;
+            for (const char* p = argv[i]; *p; p++) {
+                if (*p < '0' || *p > '9') { numericOnly = false; break; }
+            }
+            if (numericOnly) {
+                fprintf(stderr, "[WARN] Refusing numeric-only argument '%s' as output path; use -o <file.gguf>.\n", argv[i]);
+            } else {
+                outputPath = argv[i];
+            }
+        } else {
+            fprintf(stderr, "[WARN] Unexpected argument '%s' ignored (output already set to '%s').\n", argv[i], outputPath);
         }
     }
 
@@ -632,6 +649,12 @@ int handleRmdlToGgufCommand(int argc, const char** argv) {
     if (!outputPath) {
         snprintf(defaultOut, sizeof(defaultOut), "%s.gguf", inputPath);
         outputPath = defaultOut;
+    }
+
+    /* Data-loss guard: never write the converted model over its own source. */
+    if (strcmp(inputPath, outputPath) == 0) {
+        fprintf(stderr, "[ERROR] Refusing to overwrite the input RMDL '%s'. Pass a distinct output path via -o <file.gguf>.\n", inputPath);
+        return 1;
     }
 
     printf("======================================================================\n");

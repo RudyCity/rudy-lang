@@ -92,11 +92,33 @@ static int rmdlInspectCli(const char* modelPath) {
            h.layerCount, h.tensorCount, (unsigned long long)h.totalElements,
            (double)h.weightsLen / 1024.0, precStr);
 
-    if (h.flags & RMDL_FLAG_TOPIC_INDEXED) {
-        printf("  Topic Indexing  : ENABLED (Semantic Category Clusters / Sparse FFN Active)\n");
-    }
-    if (h.flags & RMDL_FLAG_CEREBELLUM) {
-        printf("  Cerebellum Gate : ENABLED (Dynamic Micro-Router Low-Rank Block Sparsity)\n");
+    if (h.flags & RMDL_FLAG_TOPIC_INDEXED || h.flags & RMDL_FLAG_CEREBELLUM) {
+        /* Honesty guard: report actual router training status from metadata.
+         * Untrained (hash-noise) routers run dense at inference time. */
+        bool routerTrained = true;
+        char* metaBuf = (char*)malloc((size_t)h.metadataLen + 1);
+        if (metaBuf) {
+            fseek(f, (long)sizeof(RmdlHeader), SEEK_SET);
+            if (fread(metaBuf, 1, h.metadataLen, f) == h.metadataLen) {
+                metaBuf[h.metadataLen] = '\0';
+                routerTrained = (strstr(metaBuf, "router_trained=false") == NULL);
+            } else {
+                routerTrained = false;
+            }
+            free(metaBuf);
+        } else {
+            routerTrained = false;
+        }
+        if (h.flags & RMDL_FLAG_TOPIC_INDEXED) {
+            printf("  Topic Indexing  : %s (Semantic Category Clusters / %s)\n",
+                   routerTrained ? "ENABLED" : "STAGED",
+                   routerTrained ? "Sparse FFN Active" : "Router Untrained - Dense Fallback at Inference");
+        }
+        if (h.flags & RMDL_FLAG_CEREBELLUM) {
+            printf("  Cerebellum Gate : %s (Dynamic Micro-Router Low-Rank Block Sparsity / %s)\n",
+                   routerTrained ? "ENABLED" : "STAGED",
+                   routerTrained ? "Gating Active" : "Router Untrained - Dense Fallback at Inference");
+        }
     }
 
     if (h.layerCount > 0) {

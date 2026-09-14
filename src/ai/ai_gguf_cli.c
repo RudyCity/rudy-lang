@@ -354,7 +354,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("Options:\n");
         printf("  -o, --output FILE    Output .rmdl file path (required)\n");
         printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0 [block-scaled GGML parity], fp16, bf16, fp32\n");
-        printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
+        printf("  -l, --layers N       Convert first N layers (default: 0 = all layers; aliases: --max-layers, -n)\n");
         printf("  --opt-noise          Enable advanced noise reduction (mixed-precision sensitive layer preservation & optimal scale search)\n");
         printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
         printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
@@ -392,12 +392,18 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     const char* kvQuantCli = NULL;
     const char* distillCli = NULL;
 
-    for (int i = 2; i < argc; i++) {
+    /* NOTE: the loop starts at i = 3 because argv[2] is ALWAYS the input
+     * model path. Previously it started at i = 2, so the input path itself
+     * was parsed as a positional argument and silently became the default
+     * output path — which overwrote (destroyed) the source GGUF file. */
+    for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
             if (i + 1 < argc) outputPath = argv[++i];
         } else if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) {
             if (i + 1 < argc) precision = argv[++i];
-        } else if (strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0) {
+        } else if (strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0 ||
+                   strcmp(argv[i], "--max-layers") == 0 || strcmp(argv[i], "--num-layers") == 0 ||
+                   strcmp(argv[i], "-n") == 0) {
             if (i + 1 < argc) maxLayers = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--noise-reduced") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) {
             optNoiseCli = true;
@@ -428,8 +434,22 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
             if (i + 1 < argc) kvQuantCli = argv[++i];
         } else if (strcmp(argv[i], "--distill") == 0 || strcmp(argv[i], "--distilled") == 0) {
             if (i + 1 < argc) distillCli = argv[++i];
-        } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
-            outputPath = argv[i];
+        } else if (argv[i][0] == '-') {
+            fprintf(stderr, "[WARN] Unrecognized option '%s' ignored. Run 'rudy gguf-to-rmdl --help' for valid flags.\n", argv[i]);
+        } else if (outputPath == NULL) {
+            /* Guard: a bare number is almost certainly a swallowed flag value
+             * (e.g. "--unknown 4"), never an intended output path. */
+            bool numericOnly = true;
+            for (const char* p = argv[i]; *p; p++) {
+                if (*p < '0' || *p > '9') { numericOnly = false; break; }
+            }
+            if (numericOnly) {
+                fprintf(stderr, "[WARN] Refusing numeric-only argument '%s' as output path; use -o <file.rmdl>.\n", argv[i]);
+            } else {
+                outputPath = argv[i];
+            }
+        } else {
+            fprintf(stderr, "[WARN] Unexpected argument '%s' ignored (output already set to '%s').\n", argv[i], outputPath);
         }
     }
 
@@ -437,6 +457,12 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     if (!outputPath) {
         snprintf(defaultOut, sizeof(defaultOut), "%s.rmdl", inputPath);
         outputPath = defaultOut;
+    }
+
+    /* Data-loss guard: never write the converted model over its own source. */
+    if (strcmp(inputPath, outputPath) == 0) {
+        fprintf(stderr, "[ERROR] Refusing to overwrite the input GGUF '%s'. Pass a distinct output path via -o <file.rmdl>.\n", inputPath);
+        return 1;
     }
 
     char fullPrecision[256];
@@ -484,8 +510,8 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     printf("  Target RMDL File : %s\n", outputPath);
     printf("  Precision Format : %s\n", precision);
     if (optNoiseCli) printf("  Noise Reduction  : ENABLED (Sensitive Layer Preservation & Optimal L2 Scaling)\n");
-    if (topicIndexCli) printf("  Topic Indexing   : ENABLED (%d categories, %.0f%% universal core, Sparse FFN)\n", numTopicsCli, coreRatioCli * 100.0f);
-    if (cerebellumCli) printf("  Cerebellum Gate  : ENABLED (Rank %d, dynamic block sparsity)\n", gateRankCli);
+    if (topicIndexCli) printf("  Topic Indexing   : STAGED (%d categories, %.0f%% universal core, Sparse FFN - router UNTRAINED, dense fallback until calibrated)\n", numTopicsCli, coreRatioCli * 100.0f);
+    if (cerebellumCli) printf("  Cerebellum Gate  : STAGED (Rank %d, block gating - router UNTRAINED, dense fallback until calibrated)\n", gateRankCli);
     if (dendriticCli) printf("  Dendritic Neurons: ENABLED (%d branches/macro-neuron, sub-cellular non-linear integration)\n", numDendritesCli);
     if (pruneRatioCli > 0.0f) printf("  Pruning Ratio    : ENABLED (%.1f%% magnitude threshold zeroing)\n", pruneRatioCli * 100.0f);
     if (lowRankCli > 0) printf("  Low-Rank Factor  : ENABLED (Truncated SVD Rank %d)\n", lowRankCli);
@@ -515,12 +541,16 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     printf("  * Context Window     : %u tokens\n", st.contextLength);
     printf("  * Input GGUF Size    : %.2f MB (%llu bytes)\n", (double)st.inputBytes / (1024.0 * 1024.0), (unsigned long long)st.inputBytes);
     printf("  * Output RMDL Size   : %.2f MB (%llu bytes)\n", (double)st.outputBytes / (1024.0 * 1024.0), (unsigned long long)st.outputBytes);
-    printf("  * Size Compression   : %.2f%% reduction\n", ratio);
+    if (ratio >= 0.0) {
+        printf("  * Size Compression   : %.2f%% reduction\n", ratio);
+    } else {
+        printf("  * Size Compression   : %.2f%% increase (architecture metadata & router overhead)\n", -ratio);
+    }
     if (optNoiseCli || strstr(precision, "opt")) {
         printf("  * Noise Reduction    : ENABLED (Optimal Reconstruction & Protected Sensitive Logits)\n");
     }
     if (st.topicIndexed) {
-        printf("  * Topic Indexing     : %u Categories (%.0f%% Universal Core, Sparse FFN Active)\n",
+        printf("  * Topic Indexing     : %u Categories (%.0f%% Universal Core, STAGED - router untrained, dense fallback at inference)\n",
                st.numTopics, st.coreRatio * 100.0f);
     }
     if (st.dendritic) {

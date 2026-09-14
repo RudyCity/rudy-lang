@@ -366,6 +366,24 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if ((IS_STRING(tiVal) && strcmp(AS_CSTRING(tiVal), "true") == 0) || (IS_BOOL(tiVal) && AS_BOOL(tiVal))) hasTopic = true;
     }
     if (!hasTopic && (getDictInt(modelDict, "flags", 0) & (RMDL_FLAG_TOPIC_INDEXED | RMDL_FLAG_CEREBELLUM))) hasTopic = true;
+    /* Honesty guard: sparse routing only makes sense with a TRAINED router.
+     * Converted GGUF/MLX models carry hash-noise routers until they are
+     * distilled, and they are tagged `router_trained=false`. The topic-index and
+     * cerebellum structures are still created (so context introspection and
+     * downstream tooling keep working), but the FFN compute path stays dense
+     * until the router has genuinely been trained. Absent metadata defaults to
+     * trained = true, so existing trained models are unaffected. */
+    ctx->router_trained = true;
+    {
+        Value rtVal;
+        if (dictGetByCString(modelDict, "router_trained", &rtVal)) {
+            if (IS_BOOL(rtVal) && !AS_BOOL(rtVal)) ctx->router_trained = false;
+            else if (IS_STRING(rtVal)) {
+                const char* rt = AS_CSTRING(rtVal);
+                if (strcmp(rt, "false") == 0 || strcmp(rt, "0") == 0) ctx->router_trained = false;
+            }
+        }
+    }
     if (hasTopic) {
         int numTopics = (int)getDictInt(modelDict, "num_topics", 8);
         float coreRatio = 0.25f;
@@ -828,7 +846,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 
         if (lw->gate_proj && lw->up_proj && lw->down_proj) {
             int64_t ffnDim = ctx->intermediate_dim;
-            if (ctx->topic_index && ctx->active_neuron_mask) {
+            if (ctx->topic_index && ctx->active_neuron_mask && ctx->router_trained) {
                 if (l == 0 || (l % 7 == 0)) rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
                 if (ctx->mmap_file && (l + 1 < ctx->n_layers)) {
                     RmdlLayerWeights* nxt = &ctx->layers[l + 1];

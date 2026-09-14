@@ -452,14 +452,9 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 int64_t batchCount = (total - i < 8192) ? (total - i) : 8192;
                 size_t packedBytes = ((size_t)batchCount * (size_t)nBits + 7) / 8;
                 memset(chunk, 0, packedBytes + 4);
-                RudyBitWriter bw;
-                rmdlBitWriterInit(&bw, chunk);
-                for (int64_t k = 0; k < batchCount; k++) {
-                    int q = (int)round(tData[i++] * invScale);
-                    uint32_t code = rmdlQuantizeInt(q, nBits);
-                    rmdlBitWriterWrite(&bw, code, nBits);
-                }
+                rmdlPackIntData(chunk, tData + i, batchCount, invScale, nBits);
                 fwrite(chunk, 1, packedBytes, f);
+                i += batchCount;
             }
         }
     }

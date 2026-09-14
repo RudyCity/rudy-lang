@@ -123,6 +123,7 @@ typedef struct {
     RmdlNeuronCache* neuron_cache;
     bool has_dendritic;
     int num_dendrites;
+    bool router_trained;  /* false => untrained (hash-noise) router: run dense FFN */
     int n_gpu_tensors;    // Q4_0/Q8_0 weights resident in CUDA VRAM
     int n_cpu_tensors;    // remaining weights served from CPU (AVX2/OpenMP)
     bool gpu_resident;    // activations stay in VRAM between GEMVs (needs new DLL)

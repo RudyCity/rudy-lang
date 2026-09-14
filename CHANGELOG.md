@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.244.0] - 2026-09-14
+
+### Fixed
+- **Integer Codec Packing Mismatch (INT2/INT4) (`src/ai/ai_quant_pack.h`, `src/ai/ai_model_format.c`, `src/ai/ai_gguf_converter.c`)**: The universal N-bit encoder wrote INT2/INT4 with an LSB-first bit-stream (`RudyBitWriter`), but every downstream consumer (`tensorGetDataOrDequant`, `tensorDequantSlice`, `dequantize1DToFloat`, `rmdlGemvInt4`, `rmdl_to_gguf`, `torch_ops`) decoded them as compact per-byte nibbles/2-bit-fields. The mismatch silently corrupted quantized weights. Added a shared `rmdlPackIntData` helper and updated both encoders to the per-byte layout so save→load round-trips decode bit-exactly.
+- **`-q int4`/`int3`/`int2` Catastrophic Collapse in `gguf-to-rmdl` (`src/ai/ai_gguf_converter.c`)**: Raw single per-tensor-scale INT2–INT4 destroyed full-size weight tensors (outlier collapse → nearly all weights quantized to zero → garbage `<t_N>` output), while `q4_0`/`q8_0`/`int8`/`fp` stayed faithful. Every 2/3/4-bit GGUF conversion request is now served by the block-scaled, fidelity-preserving GGML-parity codecs (`Q2_0`/`Q3_0`/`Q4_0`). Verified end-to-end: `-q int4` now answers correctly (`15*14` → `210`); previously it emitted only meta-token noise.
+- **Untrained Router Destroying Converted Models (`src/ai/ai_rmdl_engine.c`, `src/ai/ai_model_cli.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`)**: `--topic-index`/`--cerebellum` created hash-noise router weights (never trained) that zeroed ~75% of pretrained FFN neurons at inference, producing garbage text. Converters now tag `router_trained=false` in metadata; the engine falls back to dense FFN compute for untrained routers while retaining the requested architecture in metadata; `model info` honestly reports `STAGED` + "Dense Fallback at Inference".
+- **Source-Model Data-Loss in All Three Converters (`src/ai/ai_gguf_cli.c`, `src/ai/ai_mlx_converter.c`, `src/ai/ai_rmdl_to_gguf.c`)**: The option loops started at `i = 2`, so `argv[2]` (always the *input* path) was re-parsed as a positional argument and became the default output path — any conversion run without `-o` silently overwrote (destroyed) its own source model. Loops now start at `i = 3`, unrecognized `-` flags emit a warning, bare numeric arguments (swallowed flag values such as `--unknown 4`) are refused as output paths, and a hard data-loss guard rejects any invocation where the resolved output path equals the input path.
+
 ## [7.243.1] - 2026-09-14
 
 ### Fixed

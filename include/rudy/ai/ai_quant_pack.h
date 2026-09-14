@@ -83,6 +83,42 @@ static inline int rmdlDequantizeInt(uint32_t code, int nBits) {
 }
 
 // ============================================================================
+// 3. Universal N-bit Integer Packing (matched to dequant & GEMV consumers)
+// ============================================================================
+//
+// CRITICAL format contract: every downstream reader of packed integer weights
+// (tensorGetDataOrDequant, tensorDequantSlice, dequantize1DToFloat, rmdlGemvInt4,
+// rmdlGemvSubBit, ai_rmdl_to_gguf.c, torch_ops.c) expects:
+//   * INT2  -> 4 values packed per byte, 2-bit fields (LSB field first)
+//   * INT4  -> 2 values packed per byte, low nibble first
+//   * other N-bit widths -> LSB-first bit-stream (RudyBitWriter)
+// This helper MUST mirror that layout; an encoder/decoder mismatch here silently
+// corrupts quantized model output into garbage text.
+static inline void rmdlPackIntData(uint8_t* rawBytes, const double* data, int64_t count,
+                                   double invScale, int nBits) {
+    if (nBits == 4) {
+        for (int64_t i = 0; i < count; i++) {
+            uint32_t code = rmdlQuantizeInt((int)round(data[i] * invScale), 4) & 0x0Fu;
+            uint8_t* b = &rawBytes[i >> 1];
+            if (i & 1) *b |= (uint8_t)(code << 4);
+            else       *b = (uint8_t)code; /* byte is pre-zeroed */
+        }
+    } else if (nBits == 2) {
+        for (int64_t i = 0; i < count; i++) {
+            uint32_t code = rmdlQuantizeInt((int)round(data[i] * invScale), 2) & 0x03u;
+            rawBytes[i >> 2] |= (uint8_t)(code << (int)((i & 3) * 2));
+        }
+    } else {
+        RudyBitWriter bw;
+        rmdlBitWriterInit(&bw, rawBytes);
+        for (int64_t i = 0; i < count; i++) {
+            int q = (int)round(data[i] * invScale);
+            rmdlBitWriterWrite(&bw, rmdlQuantizeInt(q, nBits), nBits);
+        }
+    }
+}
+
+// ============================================================================
 // 3. Half Precision FP16 & BF16 Conversion
 // ============================================================================
 

@@ -585,6 +585,18 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
         "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;vocab_size=%u;source=MLX;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f",
         RUDY_VERSION, arch, blockCount, embeddingLength, headCount, vocabSize, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, threshold);
+    /* Router (topic-index/cerebellum) weights are deterministic noise until trained. */
+    /* Clamp snprintf's would-be length to the actual buffer content first. */
+    if (metaLen < 0) metaLen = 0;
+    if (metaLen >= (int)sizeof(metaBuf)) metaLen = (int)sizeof(metaBuf) - 1;
+    {
+        const char* rtTag = ";router_trained=false";
+        int rtLen = (int)strlen(rtTag);
+        if (metaLen + rtLen < (int)sizeof(metaBuf)) {
+            memcpy(metaBuf + metaLen, rtTag, (size_t)rtLen + 1);
+            metaLen += rtLen;
+        }
+    }
 
     uint32_t totalRmdlLayers = blockCount + 2;
     MlxSerializedLayer* sLayers = (MlxSerializedLayer*)calloc(totalRmdlLayers, sizeof(MlxSerializedLayer));
@@ -884,7 +896,7 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
                "Options:\n"
                "  -o, --output FILE    Output .rmdl file path (required)\n"
                "  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0, q4_0, fp16, bf16, fp32\n"
-               "  -l, --layers N       Convert first N layers (default: 0 = all layers)\n"
+               "  -l, --layers N       Convert first N layers (default: 0 = all layers; aliases: --max-layers, -n)\n"
                "  --opt-noise          Enable noise reduction (preserves sensitive embeddings & norms at INT8/FP16)\n"
                "  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n"
                "  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n"
@@ -910,10 +922,15 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     int numTopicsCli = 8, topKCli = 0;
     float coreRatioCli = 0.0f, thresholdCli = 0.05f;
 
-    for (int i = 2; i < argc; i++) {
+    /* NOTE: argv[2] is ALWAYS the input path, so scanning starts at i = 3.
+     * Starting at i = 2 previously turned the input path into the default
+     * output path and destroyed the source model. */
+    for (int i = 3; i < argc; i++) {
         if ((strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) && i + 1 < argc) outputPath = argv[++i];
         else if ((strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) && i + 1 < argc) precision = argv[++i];
-        else if ((strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0) && i + 1 < argc) maxLayers = atoi(argv[++i]);
+        else if ((strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0 ||
+                  strcmp(argv[i], "--max-layers") == 0 || strcmp(argv[i], "--num-layers") == 0 ||
+                  strcmp(argv[i], "-n") == 0) && i + 1 < argc) maxLayers = atoi(argv[++i]);
         else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) optNoiseCli = true;
         else if (strcmp(argv[i], "--topic-index") == 0 || strcmp(argv[i], "--enable-topic-index") == 0) topicIndexCli = true;
         else if (strcmp(argv[i], "--cerebellum") == 0 || strcmp(argv[i], "--micro-router") == 0) cerebellumCli = true;
@@ -922,13 +939,28 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
         else if (strcmp(argv[i], "--core-ratio") == 0 && i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
         else if (strcmp(argv[i], "--top-k") == 0 && i + 1 < argc) topKCli = atoi(argv[++i]);
         else if (strcmp(argv[i], "--threshold") == 0 && i + 1 < argc) thresholdCli = (float)atof(argv[++i]);
-        else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) outputPath = argv[i];
+        else if (argv[i][0] == '-') fprintf(stderr, "[WARN] Unrecognized option '%s' ignored. Run 'rudy mlx-to-rmdl --help' for valid flags.\n", argv[i]);
+        else if (outputPath == NULL) {
+            bool numericOnly = true;
+            for (const char* p = argv[i]; *p; p++) {
+                if (*p < '0' || *p > '9') { numericOnly = false; break; }
+            }
+            if (numericOnly) fprintf(stderr, "[WARN] Refusing numeric-only argument '%s' as output path; use -o <file.rmdl>.\n", argv[i]);
+            else outputPath = argv[i];
+        }
+        else fprintf(stderr, "[WARN] Unexpected argument '%s' ignored (output already set to '%s').\n", argv[i], outputPath);
     }
 
     char defaultOut[512];
     if (!outputPath) {
         snprintf(defaultOut, sizeof(defaultOut), "%s.rmdl", inputPath);
         outputPath = defaultOut;
+    }
+
+    /* Data-loss guard: never write the converted model over its own source. */
+    if (strcmp(inputPath, outputPath) == 0) {
+        fprintf(stderr, "[ERROR] Refusing to overwrite the input model '%s'. Pass a distinct output path via -o <file.rmdl>.\n", inputPath);
+        return 1;
     }
 
     char fullPrecision[256];
@@ -955,8 +987,8 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
            "  Input Source     : %s\n  Target RMDL File : %s\n  Precision Format : %s\n",
            inputPath, outputPath, precision);
     if (optNoiseCli) printf("  Noise Reduction  : ENABLED (Sensitive Layer Protection Active)\n");
-    if (topicIndexCli) printf("  Topic Indexing   : ENABLED (%d categories, %.0f%% universal core, Sparse FFN)\n", numTopicsCli, coreRatioCli * 100.0f);
-    if (cerebellumCli) printf("  Cerebellum Gate  : ENABLED (Rank %d, dynamic block sparsity)\n", gateRankCli);
+    if (topicIndexCli) printf("  Topic Indexing   : STAGED (%d categories, %.0f%% universal core, Sparse FFN - router UNTRAINED, dense fallback until calibrated)\n", numTopicsCli, coreRatioCli * 100.0f);
+    if (cerebellumCli) printf("  Cerebellum Gate  : STAGED (Rank %d, block gating - router UNTRAINED, dense fallback until calibrated)\n", gateRankCli);
     if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
     printf("----------------------------------------------------------------------\n"
            "Streaming shards, dequantizing MLX affine rows in constant memory...\n");
