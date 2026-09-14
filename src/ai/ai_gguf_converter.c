@@ -299,7 +299,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             const char* eq = strchr(ndStr, '=');
             if (eq) {
                 int val = atoi(eq + 1);
-                if (val > 0 && val <= 512) numDendrites = val;
+                if (val > 0 && val <= 2048) numDendrites = val;
             }
         }
     }

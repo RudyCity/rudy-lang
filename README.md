@@ -8,9 +8,21 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.231.0
+## 🚀 Key Features of Rudy v7.232.0
 
-### 0. 128-Branch High-Capacity Dendritic Architecture & Logarithmic Cable Scaling (v7.231.0)
+### 0. 1,000-Branch Biological Arborization & 2048-Branch Bound Expansion (v7.232.0)
+Rudy v7.232.0 scales the sub-cellular dendritic compartmental hierarchy to match human neocortical pyramidal arborization (**1,000 to 2,048 active branches per macro-neuron**):
+- **Neocortical Scale (1,000 Branches)**:
+  - Expanded branch limits up to 2,048 in `nn.DendriticLinear` and GGUF-to-RMDL converter CLI (`--num-dendrites 1000`).
+- **Stable Logarithmic Saturation**:
+  - Cable theory scaling yields $\alpha(1000) \approx 0.1914$, providing robust non-linear plateau saturation within the pre-trained weight basin ($1 \pm 0.1914$) with zero runtime memory overhead.
+- **CLI Usage**:
+  ```powershell
+  # Convert GGUF model with 1,000 dendritic branches
+  rudy gguf-to-rmdl model.gguf -o model_dendritic1000.rmdl --dendritic --num-dendrites 1000 -q q4_0
+  ```
+
+### 1. 128-Branch High-Capacity Dendritic Architecture & Logarithmic Cable Scaling (v7.231.0)
 Rudy v7.231.0 scales the sub-cellular dendritic compartmental hierarchy up to **128–512 active branches per macro-neuron**:
 - **Logarithmic Dendritic Cable Theory Scaling**:
   - Implements biologically inspired cable theory attenuation ($\alpha(K) = 0.15 \cdot (1 + 0.05 \ln(K/4))$ with $\alpha \in [0.05, 0.35]$), preventing hyper-excitatory saturation on high branch counts while maintaining exact backwards parity ($\alpha = 0.15$ for $K=4$).

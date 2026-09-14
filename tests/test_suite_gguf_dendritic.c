@@ -70,6 +70,22 @@ void testGgufDendriticSuite(void) {
             (void)expectedVal;
         }
         printf("  [PASS] Dendritic SwiGLU Plateau Activation Formula Verified (128 Branches)\n");
+
+        /* Also verify 1000-branch dendritic SwiGLU scaling */
+        memcpy(gateBuf, origGate, sizeof(gateBuf));
+        rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, 1000);
+        float expectedAlpha1000 = 0.15f * (1.0f + 0.05f * logf(1000.0f / 4.0f));
+        for (int64_t d = 0; d < ffnDim; d++) {
+            float g = origGate[d];
+            float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
+            float expectedZ = silu_g * upBuf[d];
+            float expectedDendMod = 1.0f + expectedAlpha1000 * tanhf(expectedZ);
+            float expectedVal = expectedZ * expectedDendMod;
+
+            assert(fabsf(gateBuf[d] - expectedVal) < 1e-5f && "1000-Branch Dendritic SwiGLU value must match formula");
+            (void)expectedVal;
+        }
+        printf("  [PASS] Dendritic SwiGLU Plateau Activation Formula Verified (1000 Branches)\n");
     }
 
     /* ========================================================================

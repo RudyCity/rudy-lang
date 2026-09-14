@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.232.0] - 2026-09-14
+
+### Added
+- **1,000-Branch Biological Arborization Support & 2048-Branch Bound Expansion (`src/ai/`)**:
+  - Expanded dendritic branch bounds from 512 to 2048 in `nn.DendriticLinear` and `convertGgufToRmdl`.
+  - Validated logarithmic cable theory attenuation $\alpha(1000) = 0.19141$, delivering stable non-linear plateau saturation within the pre-trained weight basin ($1 \pm 0.1914$).
+  - Verified 1,000-branch SwiGLU formula and mathematical scaling in unit test suite #215 (`tests/test_suite_gguf_dendritic.c`).
+  - Converted and exported `build/minicpm5_2b_dense_dendritic1000.rmdl` and verified real generative inference.
+
 ## [7.231.0] - 2026-09-14
 
 ### Added
