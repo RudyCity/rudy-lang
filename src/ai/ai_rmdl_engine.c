@@ -85,6 +85,8 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 
     RmdlTransformerContext* ctx = (RmdlTransformerContext*)calloc(1, sizeof(RmdlTransformerContext));
     if (!ctx) return NULL;
+    ctx->n_gpu_tensors = 0;
+    ctx->n_cpu_tensors = -1; // unknown until GPU offload pass runs
 
     /* 1. Extract Architectural Hyperparameters */
     int64_t dim = 896;
@@ -408,20 +410,26 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         }
     }
     if (useGpu && rmdlCudaIsAvailable()) {
-        int uploaded = 0;
+        int uploaded = 0, skipped = 0;
         for (int32_t i = 0; i < ctx->n_layers; i++) {
             RmdlLayerWeights* lw = &ctx->layers[i];
-            if (rmdlTensorUploadToGpu(lw->q_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->k_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->v_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->out_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->qkv_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->gate_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->up_proj)) uploaded++;
-            if (rmdlTensorUploadToGpu(lw->down_proj)) uploaded++;
+            if (rmdlTensorUploadToGpu(lw->q_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->k_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->v_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->out_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->qkv_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->gate_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->up_proj)) uploaded++; else skipped++;
+            if (rmdlTensorUploadToGpu(lw->down_proj)) uploaded++; else skipped++;
         }
-        if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++;
-        fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (RTX 3070)\n", uploaded);
+        if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++; else skipped++;
+        ctx->n_gpu_tensors = uploaded;
+        ctx->n_cpu_tensors = skipped;
+        fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (Q4_0/Q8_0); %d tensors stay on CPU (unsupported quant or mmap-shared)\n", uploaded, skipped);
+    } else if (useGpu) {
+        ctx->n_gpu_tensors = 0;
+        ctx->n_cpu_tensors = -1; // unknown: CUDA backend missing
+        fprintf(stderr, "[RMDL CUDA] GPU requested (--gpu) but rudy_cuda backend unavailable; running on CPU (AVX2/OpenMP)\n");
     }
 
     return ctx;

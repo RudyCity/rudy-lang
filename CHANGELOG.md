@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.242.0] - 2026-09-14
+
+- **CUDA GPU Offload Honesty Fix (`src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_engine.c`, `src/ai/ai_generation.c`, `src/core/`)**:
+  - **Root-cause fix**: device copy now lives in new `ObjTensor.gpuDevice`; host quantized buffer retained for CPU fallback (previously overwritten, causing zero-output on kernel failure). `rmdlDispatchGemvMasked()` falls through to AVX2 CPU kernels instead of `memset(y, 0)`.
+  - **Honest banner**: prints live `N VRAM + M CPU fallback` counts, or `CPU Fallback` when CUDA unavailable. Non-Q4/Q8 quants stay on CPU by design.
+  - **Portable CUDA discovery**: `RUDY_CUDA_LIB` env, exe directory, `%LOCALAPPDATA%\rudy\bin`; removed hardcoded dev paths. Verified 295 tensors offloaded to RTX 3070 on Q4_0 MiniCPM.
+
 ## [7.241.0] - 2026-09-14
 
 - **GGUF Export System Overhaul: Companion Metadata Cloning & Native Tokenizer Merges Support (`src/ai/`, `include/rudy/ai/`)**:

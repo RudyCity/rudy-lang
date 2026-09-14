@@ -41,6 +41,9 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         if (ctx != NULL) dictSetByCString(modelDict, "__rmdl_ctx__", INT_VAL((uintptr_t)ctx));
     }
     if (ctx == NULL) return rmdlAutoregressiveGeneratePure(modelDict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
+    // Publish live GPU/CPU residency counters for CLI banners and torch introspection.
+    dictSetByCString(modelDict, "gpu_tensors", INT_VAL(ctx->n_gpu_tensors));
+    dictSetByCString(modelDict, "cpu_tensors", INT_VAL(ctx->n_cpu_tensors));
 
     /* 2. Adaptive Thinking Controller & Fast-Path Bypass */
     bool fastMode = false;

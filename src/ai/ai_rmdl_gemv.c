@@ -12,6 +12,10 @@
 #include <omp.h>
 #endif
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
 #include <immintrin.h>
 #define RUDY_HAS_AVX2 1
@@ -727,10 +731,34 @@ bool rmdlCudaIsAvailable(void) {
     g_rmdlCudaInitAttempted = true;
 
 #ifdef _WIN32
-    g_rmdlCudaDll = LoadLibraryA("rudy_cuda.dll");
+    const char* envLib = getenv("RUDY_CUDA_LIB");
+    if (envLib && envLib[0] != '\0') g_rmdlCudaDll = LoadLibraryA(envLib);
+    if (!g_rmdlCudaDll) g_rmdlCudaDll = LoadLibraryA("rudy_cuda.dll");
+    if (!g_rmdlCudaDll) {
+        // Same directory as rudy.exe (portable install layout)
+        char exeDir[MAX_PATH]; char cand[MAX_PATH];
+        DWORD n = GetModuleFileNameA(NULL, exeDir, (DWORD)sizeof(exeDir));
+        if (n > 0 && n < (DWORD)sizeof(exeDir)) {
+            char* slash = strrchr(exeDir, '\\');
+            if (slash) {
+                *slash = '\0';
+                _snprintf(cand, sizeof(cand), "%s\\rudy_cuda.dll", exeDir);
+                cand[sizeof(cand) - 1] = '\0';
+                g_rmdlCudaDll = LoadLibraryA(cand);
+            }
+        }
+    }
+    // %LOCALAPPDATA%\rudy\bin\rudy_cuda.dll (per-user install, no admin needed)
+    if (!g_rmdlCudaDll) {
+        const char* localApp = getenv("LOCALAPPDATA");
+        if (localApp && localApp[0] != '\0') {
+            char cand2[MAX_PATH];
+            _snprintf(cand2, sizeof(cand2), "%s\\rudy\\bin\\rudy_cuda.dll", localApp);
+            cand2[sizeof(cand2) - 1] = '\0';
+            g_rmdlCudaDll = LoadLibraryA(cand2);
+        }
+    }
     if (!g_rmdlCudaDll) g_rmdlCudaDll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
-    if (!g_rmdlCudaDll) g_rmdlCudaDll = LoadLibraryA("C:\\Users\\<user>\\.local\\bin\\rudy_cuda.dll");
-    if (!g_rmdlCudaDll) g_rmdlCudaDll = LoadLibraryA("a sibling project folder\\rudy_cuda.dll");
 
     if (g_rmdlCudaDll != NULL) {
         g_cudaRmdlIsAvail = (fn_cuda_is_avail)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_is_available");
@@ -773,10 +801,14 @@ void rmdlCudaFreeWeights(void* devPtr) {
 }
 
 bool rmdlTensorUploadToGpu(ObjTensor* t) {
-    if (!t || t->onGpu || !rmdlCudaIsAvailable()) return false;
+    if (!t || !rmdlCudaIsAvailable()) return false;
+    if (t->gpuDevice != NULL) return true; // already uploaded
     if (!t->gpuPointer) return false;
 
     uint32_t flags = (uint32_t)t->intParam1;
+    // CUDA kernels currently cover Q4_0 and Q8_0 only. Other quant types
+    // stay on CPU — dispatch falls back to the AVX2 kernels below.
+    if (!(flags & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q8_0))) return false;
     size_t rawLen = 0;
     if (rmdlIsBlockQuantized(flags)) {
         int bSize = rmdlBlockSize(flags);
@@ -796,12 +828,10 @@ bool rmdlTensorUploadToGpu(ObjTensor* t) {
         return false;
     }
 
-    if (t->intParam2 && t->gpuPointer) {
-        free(t->gpuPointer);
-        t->intParam2 = 0;
-    }
-
-    t->gpuPointer = devPtr;
+    // Keep host quantized buffer (t->gpuPointer) alive so CPU fallback,
+    // dequantize paths, and mmap tensors keep working. Only the device
+    // copy is tracked in gpuDevice and freed by the GC.
+    t->gpuDevice = devPtr;
     t->onGpu = true;
     t->intParam3 = 2; // Tag 2: RMDL CUDA weights
     return true;
@@ -812,16 +842,16 @@ void rmdlDispatchGemvMasked(const float* x, ObjTensor* W, float* y, int64_t inDi
     uint32_t f = (uint32_t)W->intParam1;
     float sc = (float)W->scalarParam; if (sc == 0.0f) sc = 1.0f;
 
-    if (W->onGpu) {
+    if (W->onGpu && W->gpuDevice != NULL) {
         if (rmdlCudaIsAvailable()) {
             if (f & RMDL_FLAG_Q4_0) {
-                if (g_cudaRmdlGemvQ4(x, W->gpuPointer, y, (int)inDim, (int)outDim, rowMask)) return;
+                if (g_cudaRmdlGemvQ4(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
             } else if (f & RMDL_FLAG_Q8_0) {
-                if (g_cudaRmdlGemvQ8(x, W->gpuPointer, y, (int)inDim, (int)outDim, rowMask)) return;
+                if (g_cudaRmdlGemvQ8(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
             }
         }
-        memset(y, 0, (size_t)outDim * sizeof(float));
-        return;
+        // CUDA unavailable or kernel failed: fall through to CPU AVX2
+        // kernels on the retained host buffer instead of zeroing output.
     }
 
     if (rowMask) {

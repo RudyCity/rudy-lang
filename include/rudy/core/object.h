@@ -221,7 +221,8 @@ typedef struct ObjTensor {
     int64_t totalElements;
     double* data;
     bool onGpu;
-    void* gpuPointer;
+    void* gpuPointer;   // Host quantized buffer (RMDL) or FP64 device mirror
+    void* gpuDevice;    // CUDA device pointer for RMDL Q4_0/Q8_0 weights (NULL = on CPU)
     bool requiresGrad;
     struct ObjTensor* grad;
     AutogradOp op;

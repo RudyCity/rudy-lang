@@ -123,6 +123,8 @@ typedef struct {
     RmdlNeuronCache* neuron_cache;
     bool has_dendritic;
     int num_dendrites;
+    int n_gpu_tensors;    // Q4_0/Q8_0 weights resident in CUDA VRAM
+    int n_cpu_tensors;    // remaining weights served from CPU (AVX2/OpenMP)
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API

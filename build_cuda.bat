@@ -5,8 +5,10 @@ echo Compiling rudy_cuda.dll with NVCC CUDA 12.6...
 nvcc -shared -O3 -arch=sm_86 src\cuda\rudy_cuda.cu src\cuda\rudy_cuda_ext.cu src\cuda\rudy_cuda_rmdl.cu -o build\Release\rudy_cuda.dll
 if %ERRORLEVEL% equ 0 (
     echo [SUCCESS] rudy_cuda.dll successfully compiled!
-    copy /Y build\Release\rudy_cuda.dll a user-local bin\rudy_cuda.dll
-    copy /Y build\Release\rudy_cuda.dll a sibling project folder\rudy_cuda.dll
+    if defined LOCALAPPDATA (
+        if not exist "%LOCALAPPDATA%\rudy\bin" mkdir "%LOCALAPPDATA%\rudy\bin"
+        copy /Y build\Release\rudy_cuda.dll "%LOCALAPPDATA%\rudy\bin\rudy_cuda.dll"
+    )
 ) else (
     echo [ERROR] CUDA Compilation failed!
 )

@@ -3,6 +3,7 @@
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_device.h"
 #include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/ai_rmdl_gemv.h"
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/table.h"
@@ -22,6 +23,7 @@ ObjTensor* newTensor(int ndim, const int64_t* shape) {
     tensor->totalElements = 0;
     tensor->onGpu = false;
     tensor->gpuPointer = NULL;
+    tensor->gpuDevice = NULL;
     tensor->requiresGrad = false;
     tensor->grad = NULL;
     tensor->op = AUTOGRAD_NONE;
@@ -68,6 +70,7 @@ ObjTensor* newQuantizedTensor(int ndim, const int64_t* shape, uint32_t quantFlag
     tensor->totalElements = 0;
     tensor->onGpu = false;
     tensor->gpuPointer = rawBytes; // Points to compact quantized buffer
+    tensor->gpuDevice = NULL; // No CUDA device copy yet
     tensor->requiresGrad = false;
     tensor->grad = NULL;
     tensor->op = AUTOGRAD_NONE;
@@ -115,6 +118,7 @@ ObjTensor* tensorZerosGpu(int ndim, const int64_t* shape) {
     tensor->totalElements = 0;
     tensor->onGpu = true;
     tensor->gpuPointer = NULL;
+    tensor->gpuDevice = NULL;
     tensor->requiresGrad = false;
     tensor->grad = NULL;
     tensor->op = AUTOGRAD_NONE;
@@ -336,6 +340,10 @@ ObjTensor* tensorTranspose(ObjTensor* a) {
 
 ObjTensor* tensorToGpu(ObjTensor* t) {
     if (t == NULL) return NULL;
+    // Quantized RMDL weights (data == NULL, raw bits in gpuPointer) are
+    // managed exclusively by rmdlTensorUploadToGpu() with a gpuDevice copy.
+    // The FP64 path below must never touch them.
+    if (t->data == NULL && t->intParam1 != 0) return t;
     if (t->onGpu && t->gpuPointer != NULL) return t; // Already on GPU
 
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
@@ -396,6 +404,11 @@ ObjTensor* tensorToGpu(ObjTensor* t) {
 
 ObjTensor* tensorToCpu(ObjTensor* t) {
     if (t == NULL) return NULL;
+    // Release the RMDL CUDA device copy; the host quantized buffer stays.
+    if (t->gpuDevice != NULL) {
+        rmdlCudaFreeWeights(t->gpuDevice);
+        t->gpuDevice = NULL;
+    }
     if (!t->onGpu) return t; // Already on CPU
 
     size_t bytes = (size_t)(t->totalElements * sizeof(double));

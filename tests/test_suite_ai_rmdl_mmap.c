@@ -2,6 +2,8 @@
 #include "rudy/ai/ai_rmdl_mmap.h"
 #include "rudy/ai/ai_rmdl_engine.h"
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_rmdl_gemv.h"
+#include "rudy/ai/ai_model_format.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
@@ -13,6 +15,36 @@
 
 void testAiRmdlMmapSuite(void) {
     printf("Running NVMe SSD Zero-Copy Mmap & Active Neuron LRU Cache Suite...\n");
+
+    /* ========================================================================
+     * 0. CUDA GPU-offload residency invariant (host buffer retained for CPU fallback)
+     * ======================================================================== */
+    {
+        initVM();
+        int64_t shape2[2] = { 64, 64 };
+        // Fake Q4_0 tensor: 64*64 elems / 32 per block, 18 bytes per block
+        size_t nBlocks = (size_t)(64 * 64) / 32;
+        uint8_t* raw = (uint8_t*)calloc(nBlocks * 18 + 16, 1);
+        assert(raw != NULL && "Host quant buffer must allocate");
+        ObjTensor* t = newQuantizedTensor(2, shape2, RMDL_FLAG_Q4_0, 1.0f, raw, 1);
+        push(OBJ_VAL(t));
+        bool uploaded = rmdlTensorUploadToGpu(t);
+        if (rmdlCudaIsAvailable()) {
+            assert(uploaded && "Q4_0 tensor must upload when CUDA backend is present");
+            assert(t->gpuDevice != NULL && "Device copy must be tracked separately");
+            assert(t->gpuPointer == (void*)raw && "Host buffer must be retained for CPU fallback");
+            assert(t->onGpu && "Tensor must be flagged GPU-resident");
+        } else {
+            assert(!uploaded && "Upload must fail cleanly without CUDA backend");
+            assert(t->gpuDevice == NULL && "No device copy without CUDA backend");
+            assert(t->onGpu == false && "Tensor must stay on CPU without CUDA backend");
+        }
+        pop(); // t
+        freeVM();
+        printf("  [PASS] GPU upload %s (CUDA %s)\n",
+               uploaded ? "retained host buffer + device copy" : "cleanly skipped",
+               rmdlCudaIsAvailable() ? "available" : "unavailable");
+    }
 
     /* ========================================================================
      * 1. Neuron LRU Block Cache Verification

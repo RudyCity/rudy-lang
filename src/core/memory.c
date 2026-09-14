@@ -572,6 +572,11 @@ static void freeObject(Obj* object) {
         }
         case OBJ_TENSOR: {
             ObjTensor* tensor = (ObjTensor*)object;
+            if (tensor->gpuDevice != NULL) {
+                // RMDL Q4_0/Q8_0 CUDA device copy — host buffer stays alive for CPU fallback
+                rmdlCudaFreeWeights(tensor->gpuDevice);
+                tensor->gpuDevice = NULL;
+            }
             if (tensor->onGpu && tensor->gpuPointer != NULL) {
                 size_t bytes = (size_t)(tensor->totalElements * sizeof(double));
                 aiDeviceTrackCudaFree(bytes);

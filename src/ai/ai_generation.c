@@ -487,10 +487,30 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
 
     const char* outText = (ok && IS_STRING(resultVal)) ? AS_CSTRING(resultVal) : "";
     const char* formatTitle = (ext && strcmp(ext, ".rasm") == 0) ? "Neural Assembly (.rasm)" : "Binary Model (.rmdl)";
-    const char* modeTitle = pureMode ?
-        "Pure ANSI C11 (AVX2 SIMD Accelerated)" :
-        (useGpu ? "Hardware CUDA GPU Acceleration (NVIDIA RTX 3070)" :
-        (useMmap ? "Zero-Copy NVMe SSD Memory Mapping (mmap) + Active Neuron Cache" : "Real Autoregressive Token-by-Token (GGUF Parity)"));
+    // Prefer live residency counters from the engine over the raw CLI flag,
+    // so the banner reflects what actually ran on VRAM vs CPU fallback.
+    int nGpuT = -1, nCpuT = -1;
+    Value gv;
+    if (!pureMode && useGpu && dictGetByCString(mDict, "gpu_tensors", &gv) && IS_INT(gv)) nGpuT = (int)AS_INT(gv);
+    if (!pureMode && dictGetByCString(mDict, "cpu_tensors", &gv) && IS_INT(gv)) nCpuT = (int)AS_INT(gv);
+    bool gpuActive = (!pureMode && useGpu && nGpuT > 0);
+    char modeBuf[160];
+    const char* modeTitle;
+    if (pureMode) {
+        modeTitle = "Pure ANSI C11 (AVX2 SIMD Accelerated)";
+    } else if (gpuActive) {
+        if (nCpuT > 0) snprintf(modeBuf, sizeof(modeBuf),
+            "Hardware CUDA GPU Acceleration (%d VRAM + %d CPU fallback)", nGpuT, nCpuT);
+        else snprintf(modeBuf, sizeof(modeBuf),
+            "Hardware CUDA GPU Acceleration (%d tensors in VRAM)", nGpuT);
+        modeTitle = modeBuf;
+    } else if (useGpu) {
+        modeTitle = "CPU Fallback (GPU requested, CUDA unavailable) — AVX2/OpenMP";
+    } else if (useMmap) {
+        modeTitle = "Zero-Copy NVMe SSD Memory Mapping (mmap) + Active Neuron Cache";
+    } else {
+        modeTitle = "Real Autoregressive Token-by-Token (GGUF Parity)";
+    }
 
     printf("======================================================================\n"
            "           Rudy AI Model Runtime Text Generation (%s)                 \n"
