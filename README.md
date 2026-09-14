@@ -23,12 +23,27 @@ Rudy v7.236.0 introduces an end-to-end, scientifically grounded 5-pillar neural 
 
 #### 💻 5-Pillar Compression Usage Examples
 
+```python
+import torch
+
+# 1. Kuantisasi: Compress FP64/FP32 model to INT4, INT8, or Q8_0
+torch.compress_model("base.rmdl", "quantized_int4.rmdl", "int4")
+
+# 2. Pruning & 3. Low-Rank Factorization & 4. Distillation & 5. KV Quant via Unified CLI
+# Or export with custom compression flags:
+info = torch.model_info("quantized_int4.rmdl")
+print("Target Precision:", info["precision"])
+```
+
 ```bash
+# Run the complete end-to-end 5-Pillar Model Compression demonstration:
+rudy examples/147_five_pillar_model_compression.rdy
+
 # Convert GGUF to RMDL applying Block Quantization (Q4_0), 30% Magnitude Pruning, and Low-Rank SVD (Rank 16):
 rudy gguf-to-rmdl model.gguf -o model_compressed.rmdl -q q4_0 --prune 0.30 --low-rank 16 --kv-quant int8
 
-# Compress an existing RMDL model with pruning and low-rank factorization:
-rudy model compress base.rmdl -o compressed.rmdl --quant int4 --prune 0.25 --low-rank 16
+# Compress an existing RMDL model with pruning, low-rank factorization, and teacher distillation:
+rudy model compress base.rmdl -o compressed.rmdl --quant int4 --prune 0.30 --low-rank 16 --kv-quant int8 --distill teacher.rmdl
 
 # Run full 216-suite automated verification including testModelCompressionSuite:
 .\build\Release\rudy_test.exe

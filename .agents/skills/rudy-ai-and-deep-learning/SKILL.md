@@ -1403,6 +1403,71 @@ rudy ai_rsi/cli.rdy dashboard logs/rsi_session.json rsi_report.html
 rudy ai_rsi/cli.rdy eval base_model.rmdl --difficulty 0.5
 ```
 
+---
+
+## 29. Comprehensive 5-Pillar Neural Model Compression Suite (v7.236.0)
+
+Rudy v7.236.0 menghadirkan arsitektur kompresi model neural 5 pilar terpadu (*5-Pillar Model Compression Engine*) yang mengombinasikan kuantisasi presisi, pemangkasan magnitude, distilasi pengetahuan, faktorisasi *low-rank*, dan kompresi memori KV cache tanpa mengorbankan akurasi penalaran:
+
+### A. 5 Pilar Utama Kompresi
+
+1. **Pilar 1: Kuantisasi (Precision Quantization)**:
+   - Dukungan penuh format blok terkuantisasi GGML (`q8_0`, `q4_0`), integer sub-byte (`int2`..`int8`), ternary BitNet (`q1_58_0`), hingga vektor ultra-rendah (`bit0.5`, `bit0.25`, `bit0.125`).
+   - Mereduksi ukuran model dari FP64/FP32 hingga 14x lipat dalam hitungan milidetik.
+2. **Pilar 2: Pruning (Magnitude Sparsity Reduction)**:
+   - Eliminasi bobot tidak signifikan di bawah ambang batas (*threshold*) menggunakan instruksi vektor AVX2 SIMD (`_mm256_blendv_ps`, `_mm256_cmp_ps`).
+   - Flag `--prune <ratio>` (misal `--prune 0.30` untuk 30% penghematan operasi perkalian matriks / FLOPs).
+3. **Pilar 3: Distilasi (Knowledge Distillation)**:
+   - Transfer probabilitas *dark knowledge* dari model Teacher berkapasitas besar ke Student yang ultra-ringkas menggunakan *temperature-scaled softmax* dan *Kullback-Leibler (KL) divergence*.
+   - Otomatis mencatat metadata silsilah distilasi ke dalam kontainer `.rmdl` (`distilled=true`, `teacher=<model>`).
+4. **Pilar 4: Low-Rank Factorization (Truncated SVD / Matrix Decomposition)**:
+   - Dekomposisi matriks bobot berdimensi tinggi $W \approx A \cdot B$ melalui *Power-Iteration Truncated SVD* dan *Gram-Schmidt orthogonalization*.
+   - Flag `--low-rank <rank>` memangkas parameter hingga 75% ($4\times$) dan mempercepat latensi inferensi.
+5. **Pilar 5: KV Cache Compression (Activation Quantization)**:
+   - Kuantisasi dinamis INT8 pada aktivasi Key dan Value saat inferensi autoregresif (`RmdlQuantKvCache`, `--kv-quant int8`).
+   - Memangkas penggunaan RAM/VRAM KV cache lebih dari 70% dengan error rekonstruksi yang sangat rendah ($\text{MSE} < 0.0001$).
+
+### B. Contoh Penggunaan Lengkap (Rudy Code)
+
+```python
+import os
+import torch
+nn = torch.nn
+
+# 1. Kuantisasi Model Neural ke Format INT4 & Q8_0
+ok = torch.compress_model("base_model.rmdl", "model_int4.rmdl", "int4")
+print("Kuantisasi Berhasil:", ok)
+
+# 2. Periksa Informasi & Metadata Kontainer Model
+info = torch.model_info("model_int4.rmdl")
+print(f"Format: {info['precision']} | Layer: {info['layer_count']}")
+
+# 3. Ekspor Model dengan Metadata Distilasi
+distill_meta = {
+    "distilled": True,
+    "teacher_model": "Llama-3-8B-Teacher",
+    "temperature": 2.0
+}
+student_model = nn.Sequential([nn.Linear(32, 32)])
+student_model.export("student_distilled.rmdl", distill_meta)
+```
+
+### C. Contoh Perintah CLI
+
+```powershell
+# Jalankan demonstrasi terintegrasi 5 pilar kompresi Example 147
+rudy examples/147_five_pillar_model_compression.rdy
+
+# Kompresi model RMDL dengan kombinasi seluruh 5 pilar kompresi
+rudy model compress base.rmdl -o compressed.rmdl --quant int4 --prune 0.30 --low-rank 16 --kv-quant int8 --distill teacher.rmdl
+
+# Konversi model GGUF ke RMDL dengan kuantisasi Q4_0, pruning 30%, dan SVD rank 16
+rudy gguf-to-rmdl model.gguf -o model_q4.rmdl -q q4_0 --prune 0.30 --low-rank 16 --kv-quant int8
+
+# Jalankan 216 test suite lengkap verifikasi C11
+.\build\Release\rudy_test.exe
+```
+
 
 
 
