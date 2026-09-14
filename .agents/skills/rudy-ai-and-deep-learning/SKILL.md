@@ -1115,3 +1115,36 @@ loss.backward()
 ```powershell
 .\build\Release\rudy.exe examples\143_dendritic_micro_neurons.rdy
 ```
+
+---
+
+## 20. Fine-Grained 72-Category Semantic Topic Indexing & Sparse FFN (v7.223.0 - v7.226.0)
+
+Rudy v7.223.0 - v7.226.0 mengintegrasikan **Semantic Topic Indexing & Category-Aware Sparse FFN** ke dalam format biner RMDL dan pipeline konversi (GGUF/MLX) serta Recursive Self-Improvement (`rsi`):
+
+### 20.1 Partisi Geometri Saraf & Universal Core Scaling
+- **Universal Core (`core_ratio`)**:
+  - Konfigurasi $\le 16$ topik: `core_ratio = 0.25` (25% neuron universal aktif untuk seluruh token).
+  - Konfigurasi tinggi $\ge 32$ topik (hingga 72 topik): `core_ratio` di-auto-scale ke **`0.45` (45% neuron universal)** untuk mencegah *neuron starvation* dan mempertahankan integritas gramatikal serta penalaran dasar lintas domain.
+- **Kluster Spesialis 72 Topik Terdistribusi**:
+  - $55\%$ neuron dialokasikan merata ke 72 kluster domain spesialis ($d_{\text{topic}} \approx 47$ neuron per topik pada model MiniCPM5-2B $d_{\text{inter}} = 6.144$).
+- **Multi-Domain Top-K Dynamic Routing**:
+  - Jika `num_topics >= 48`: routing otomatis mengaktifkan **Top-8** domain spesialis teratas (~376 neuron spesialis aktif, total ~3.160 neuron aktif atau $51.4\%$).
+  - Menghasilkan pemangkasan komputasi **$48.6\%$ FLOPs** per forward pass FFN.
+
+### 20.2 Kalibrasi Neuromodulasi Potensial Istirahat ($\gamma = 0.60$)
+- Pada jalur inferensi `rmdlSparseSwiglu`, neuron spesialis non-aktif diberi baseline resting potential $\gamma = 0.60$:
+  $$\text{Gain}_{\text{aktif}} = 1.25, \quad \text{Gain}_{\text{inaktif}} = 1.25 \times \gamma = 0.75$$
+- Memberikan eksitasi selektif **$1.67\times$ SNR** (Signal-to-Noise Ratio) pada domain terpilih tanpa mematikan total jalur latar belakang (*anti-catastrophic forgetting*).
+
+### 20.3 CLI Converter & Runtime Commands:
+```powershell
+# Konversi GGUF ke RMDL 72-Topic Optimized (otomatis core-ratio=0.45, top-k=8)
+.\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl --topic-index --num-topics 72
+
+# Konversi MLX SafeTensors ke RMDL 72-Topic
+.\build\Release\rudy.exe mlx-to-rmdl model.safetensors -o model.rmdl --topic-index --num-topics 72
+
+# Jalankan inferensi autoregresif native
+.\build\Release\rudy.exe run-model model.rmdl --prompt "What is the capital of France?" --fast
+```

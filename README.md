@@ -147,9 +147,9 @@ Rudy v7.211.0 introduces brain-inspired semantic topic and category indexing dur
    - `--topic-index` / `--indexed`: Embeds semantic topic partition metadata and category routing centroids into `.rmdl` binary models (`RMDL_FLAG_TOPIC_INDEXED`).
    - `--cerebellum` / `--micro-router`: Embeds and activates the Cerebellar Micro-Router low-rank dynamic block gating network (`RMDL_FLAG_CEREBELLUM`).
    - `--gate-rank <R>`: Cerebellar bottleneck rank dimension (default 16).
-   - `--num-topics <N>`: Sets number of specialist categories (default 8, up to 16).
-   - `--core-ratio <R>`: Sets universal shared core neuron ratio (default 0.25).
-   - `--top-k <K>`: Configures count of active specialist topics (default 2).
+   - `--num-topics <N>`: Sets number of specialist categories (default 8, up to 72).
+   - `--core-ratio <R>`: Sets universal shared core neuron ratio (default: 0.25 for $\le 16$ topics, auto-scaled to 0.45 for $\ge 32$ topics).
+   - `--top-k <K>`: Configures count of active specialist topics (default: 2 for $\le 16$, auto-scaled to 8 for $\ge 48$ topics).
    - `--threshold <T>`: Topic activation affinity threshold (default 0.05).
 3. **Dynamic Semantic Routing & Hardware Accelerations**:
    - **Cerebellar Micro-Router Gating Network ("Otak Kecil")**: Low-rank factored projection ($d_{in} \to r \to B$) executing fine-grained 32-neuron block gating in $< 0.01\text{ ms}$ via AVX2 SIMD, dynamically determining which neural circuits to activate per token.
