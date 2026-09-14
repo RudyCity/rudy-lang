@@ -156,7 +156,12 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
     }
 
     // Pair up items with the same prompt or cross-match verified vs unverified
-    for (int i = 0; i < trajectories->items.count; i++) {
+    bool used[512] = {false};
+    int totalCount = trajectories->items.count;
+    if (totalCount > 512) totalCount = 512;
+
+    for (int i = 0; i < totalCount; i++) {
+        if (used[i]) continue;
         Value valI = trajectories->items.values[i];
         if (!IS_DICT(valI)) continue;
         ObjDict* dictI = AS_DICT(valI);
@@ -168,7 +173,8 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
         if (!IS_STRING(solI)) dictGetStr(dictI, "target", &solI);
         double scoreI = IS_NUMBER(sI) ? AS_NUMBER(sI) : 0.0;
 
-        for (int j = i + 1; j < trajectories->items.count; j++) {
+        for (int j = i + 1; j < totalCount; j++) {
+            if (used[j]) continue;
             Value valJ = trajectories->items.values[j];
             if (!IS_DICT(valJ)) continue;
             ObjDict* dictJ = AS_DICT(valJ);
@@ -186,7 +192,7 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
                 matchPrompt = (strcmp(AS_CSTRING(pI), AS_CSTRING(pJ)) == 0);
             }
 
-            if (matchPrompt || (scoreI >= 0.70 && scoreJ < 0.50) || (scoreJ >= 0.70 && scoreI < 0.50)) {
+            if (matchPrompt || ((scoreI >= 0.70 && scoreJ < 0.50) || (scoreJ >= 0.70 && scoreI < 0.50))) {
                 Value chosenSol = (scoreI >= scoreJ) ? solI : solJ;
                 Value rejectedSol = (scoreI >= scoreJ) ? solJ : solI;
                 double chosenScore = (scoreI >= scoreJ) ? scoreI : scoreJ;
@@ -205,6 +211,9 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
                     dictSetStr(pair, "weight", NUMBER_VAL(margin * 1.5));
                     writeValueArray(&prefPairs->items, OBJ_VAL(pair));
                     pop(); // pair
+
+                    used[i] = true;
+                    used[j] = true;
                     break;
                 }
             }

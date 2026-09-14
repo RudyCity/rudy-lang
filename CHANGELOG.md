@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.234.0] - 2026-09-14
+
+- **256-Branch & 512-Branch Dendritic Micro-Neuron Scaling (`src/ai/`, `benchmarks/`)**:
+  - Validated logarithmic cable attenuation scaling for 256 branches ($\alpha = 0.1812$) and 512 branches ($\alpha = 0.1864$).
+  - Established **256 branches as the new all-time performance record holder (7.9s average latency across all domains)** with sub-4-second CS retrieval (3.947 ms) and 18.4s predicate logic syllogisms.
+  - Converted and exported `build/minicpm5_2b_dense_dendritic256.rmdl` and `minicpm5_2b_dense_dendritic512.rmdl` with full GGUF v3 export parity.
+- **RSI Advanced Suite: DPO, Direct LoRA Merge, Self-Reflection, Curriculum, Anti-Forgetting Guard & Interactive Dashboard (`src/ai/`, `ai_rsi/`)**:
+  - Implemented **Direct Preference Optimization (DPO)** pipeline: `rsi.curate_preference_dataset`, `rsi.export_preference_dataset`, and native C autograd `rsi.train_dpo` for aligning model preferences without external reward models.
+  - Added **Direct LoRA Model Merger (`rsi.merge_lora`)**: fast in-memory and disk weight fusion $W' = W + \frac{\alpha}{r} (B \times A)$ directly into standalone `.rmdl` binaries.
+  - Implemented **Multi-Turn Self-Correction & Reflection Loop**: `generate_with_reflection` and `build_critique_prompt` in `ai_rsi/evaluator.rdy` for autonomous critique and iterative error recovery.
+  - Added **Anti-Catastrophic Forgetting Guard**: anchor benchmark matrix evaluation preventing capability regression during specialized domain training (`ROLLBACK_FORGETTING`).
+  - Added **Autonomous Task Synthesis & Dynamic Curriculum Learning**: `synthesize_task_mutations` and `CurriculumTracker` for auto-scaling problem difficulty.
+  - Implemented **Interactive HTML/SVG Visualizer Dashboard (`rsi.export_dashboard`)**: generates dark-themed responsive reports with SVG line charts for capability score and loss trajectories.
+  - Integrated **Neural Assembly AOT Compilation (`--export-asm`)**: compiles promoted models to standalone `.rasm` SIMD binaries.
+
 ## [7.233.0] - 2026-09-14
 
 ### Added

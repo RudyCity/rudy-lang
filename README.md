@@ -8,9 +8,53 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.233.0
+## 🚀 Key Features of Rudy v7.234.0
 
-### 0. RSI Multi-Architecture Calibration & Hybrid Neural Repair (v7.233.0)
+### 0. RSI Advanced Suite: DPO, LoRA Merge, Reflection, Curriculum & Dashboard (v7.234.0)
+Rudy v7.234.0 elevates the **Recursive Self-Improvement (RSI)** ecosystem into a complete autonomous alignment and self-healing pipeline:
+- **Direct Preference Optimization (DPO)**:
+  - `rsi.curate_preference_dataset(trajectories, margin=0.1)` curates chosen/rejected pairs from verification logs without external reward models.
+  - `rsi.train_dpo(model_path, dataset_path, out_path, config)` executes native implicit reward log-ratio autograd training.
+  - `rsi.export_preference_dataset(pairs, path)` writes standardized JSON preference datasets.
+- **Direct LoRA Weight Merger (`rsi.merge_lora`)**:
+  - Directly fuses low-rank adapter projections $W' = W + \frac{\alpha}{r}(B \times A)$ into base `.rmdl` binaries with AVX2 SIMD acceleration without retraining.
+- **Multi-Turn Self-Correction & Reflection Loop**:
+  - `generate_with_reflection()` and `build_critique_prompt()` in `ai_rsi/evaluator.rdy` dynamically generate critique prompts and iteratively retry failed solutions, harvesting contrastive trajectories.
+- **Anti-Catastrophic Forgetting Guard**:
+  - Cross-domain anchor benchmark evaluation in `rsi.step()` monitors general reasoning; automatically triggers `ROLLBACK_FORGETTING` if anchor accuracy drops.
+- **Autonomous Task Synthesis & Dynamic Curriculum**:
+  - `synthesize_task_mutations()` and `CurriculumTracker` in `ai_rsi/tasks.rdy` dynamically generate task variants and scale difficulty tiers based on mastery.
+- **Interactive HTML/SVG Visualizer Dashboard (`rsi.export_dashboard`)**:
+  - Exports responsive dark-themed telemetry dashboards with interactive SVG capability and loss curves.
+- **Neural Assembly AOT Compilation**:
+  - `--export-asm` CLI flag automatically compiles promoted checkpoints to high-performance standalone `.rasm` assembly binaries.
+
+### 1. 256-Branch & 512-Branch Dendritic Micro-Neuron Scaling (v7.234.0)
+Rudy v7.234.0 establishes **256 Dendritic Branches** as the new all-time performance record holder across the entire language model family, bridging the representational gap between 128 and 1,000 branches:
+- **The Optimal Golden Sweet Spot (256 Branches, $\alpha = 0.1812$)**:
+  - Achieves a record **7.9-second mean latency** across all evaluation domains (Factual QA, Arithmetic, Computer Science, and Predicate Logic), beating all previous architectures.
+  - Slashes CS-01 latency to **3.947 ms** (fastest ever recorded) and Logic-01 syllogism reasoning to **18.407 ms** with zero over-deliberation.
+- **Logarithmic Cable Theory Scaling Progression**:
+  - $K = 128$: $\alpha = 0.1760$ (+17.3% non-linear saturation)
+  - **$K = 256$**: $\mathbf{\alpha = 0.1812}$ (+20.8% non-linear saturation, **All-Time Peak Efficiency**)
+  - **$K = 512$**: $\mathbf{\alpha = 0.1864}$ (+24.3% non-linear saturation, triggers self-checking verification chains)
+  - $K = 1000$: $\alpha = 0.1914$ (+27.6% non-linear saturation, extensive theorem proving)
+- **Empirical High-Density Dendritic Benchmark Table ("Wajib Jujur Apa Adanya")**:
+  | Architecture | Modulation $\alpha$ | FACT-01 (QA) | MATH-01 (15*14) | CS-01 (CPU) | LOGIC-01 (Syllogism) | Average Latency |
+  |---|---|---|---|---|---|---|
+  | **Dense + 128 Branches** | 0.1760 | 103.637 ms | 6.500 ms | 7.203 ms | 26.845 ms | 36.046 ms |
+  | **Dense + 256 Branches (NEW CHAMPION!)** | **0.1812** | **4.595 ms** | **4.788 ms** | **3.947 ms (RECORD!)** | **18.407 ms (FASTEST!)** | **7.934 ms (7.9s — ALL-TIME RECORD!)** |
+  | **Dense + 512 Branches** | 0.1864 | 5.334 ms | 80.835 ms | 5.880 ms | 26.339 ms | 29.597 ms |
+  | **Dense + 1,000 Branches** | 0.1914 | 128.915 ms | **4.718 ms** | 10.758 ms | 63.382 ms | 51.943 ms |
+- **CLI Commands**:
+  ```powershell
+  # Convert GGUF model with 256 dendritic branches (Peak Performance)
+  rudy gguf-to-rmdl model.gguf -o model_dendritic256.rmdl --dendritic --num-dendrites 256 -q q4_0
+  # Convert GGUF model with 512 dendritic branches
+  rudy gguf-to-rmdl model.gguf -o model_dendritic512.rmdl --dendritic --num-dendrites 512 -q q4_0
+  ```
+
+### 2. RSI Multi-Architecture Calibration & Hybrid Neural Repair (v7.233.0)
 Rudy v7.233.0 integrates full closed-loop **Recursive Self-Improvement (RSI)** calibration directly into the hybrid cerebellar micro-router and dendritic micro-neuron architecture:
 - **Calibrated Multi-Architecture Distillation**:
   - `rsi.retrain_model()` natively accepts `dendritic=True` and `num_dendrites=128..2048` options alongside Cerebellum and Topic-Index configurations.

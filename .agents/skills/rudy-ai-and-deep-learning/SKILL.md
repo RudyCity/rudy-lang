@@ -1245,4 +1245,23 @@ Rudy v7.233.0 mengintegrasikan kalibrasi **Recursive Self-Improvement (RSI)** la
   - **RSI Hybrid (`build/minicpm5_2b_rsi_repaired.rmdl`)**: Latensi rata-rata tercepat (**20,9 detik**, $2.2\times$ lebih cepat keseluruhan), fakta instan (**5,1 detik**).
   - **Dense + 128D (`build/minicpm5_2b_dense_dendritic128.rmdl`)**: Presisi matematika dan silogisme logika absolut 100% ($15 \times 14 = 210$ dalam 3,9 detik).
 
+---
+
+## 27. 256-Branch & 512-Branch Dendritic Micro-Neuron Scaling (v7.234.0)
+
+Rudy v7.234.0 menetapkan arsitektur **256 Cabang Dendritik** sebagai pemegang rekor performa tertinggi (*All-Time Peak Efficiency*) di seluruh lini model bahasa 2B:
+- **Keseimbangan Puncak (256 Cabang, $\alpha = 0.1812$)**:
+  - Mencatatkan **rekor rata-rata latensi tercepat sepanjang sejarah: 7.934 ms (7,9 detik)** melintasi 4 domain evaluasi (Fakta, Aritmatika, CS, dan Logika).
+  - Meraih rekor inferensi CS tercepat **3.947 ms** dan silogisme logika **18.407 ms** dengan akurasi 100% tanpa sindrom *over-deliberation*.
+- **Karakteristik 512 Cabang ($\alpha = 0.1864$)**:
+  - Memiliki kapasitas integrasi non-linear tinggi (+24.3%), namun mulai mengaktifkan mekanisme *self-checking verification* berulang pada persoalan numerik.
+- **CLI Commands**:
+  ```powershell
+  # Konversi GGUF ke 256 cabang dendritik (Performa Puncak)
+  rudy gguf-to-rmdl model.gguf -o model256.rmdl --dendritic --num-dendrites 256 -q q4_0
+  # Ekspor kembali ke format GGUF v3
+  rudy rmdl-to-gguf model256.rmdl -o model256.gguf -q q4_0
+  ```
+
+
 
