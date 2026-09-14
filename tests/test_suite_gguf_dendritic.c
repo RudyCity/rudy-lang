@@ -42,7 +42,7 @@ void testGgufDendriticSuite(void) {
         /* Also verify 8-branch dendritic SwiGLU scaling */
         memcpy(gateBuf, origGate, sizeof(gateBuf));
         rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, 8);
-        float expectedAlpha8 = 0.15f * sqrtf(8.0f / 4.0f);
+        float expectedAlpha8 = 0.15f * (1.0f + 0.05f * logf(8.0f / 4.0f));
         for (int64_t d = 0; d < ffnDim; d++) {
             float g = origGate[d];
             float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
@@ -54,6 +54,22 @@ void testGgufDendriticSuite(void) {
             (void)expectedVal;
         }
         printf("  [PASS] Dendritic SwiGLU Plateau Activation Formula Verified (8 Branches)\n");
+
+        /* Also verify 128-branch dendritic SwiGLU scaling */
+        memcpy(gateBuf, origGate, sizeof(gateBuf));
+        rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, 128);
+        float expectedAlpha128 = 0.15f * (1.0f + 0.05f * logf(128.0f / 4.0f));
+        for (int64_t d = 0; d < ffnDim; d++) {
+            float g = origGate[d];
+            float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
+            float expectedZ = silu_g * upBuf[d];
+            float expectedDendMod = 1.0f + expectedAlpha128 * tanhf(expectedZ);
+            float expectedVal = expectedZ * expectedDendMod;
+
+            assert(fabsf(gateBuf[d] - expectedVal) < 1e-5f && "128-Branch Dendritic SwiGLU value must match formula");
+            (void)expectedVal;
+        }
+        printf("  [PASS] Dendritic SwiGLU Plateau Activation Formula Verified (128 Branches)\n");
     }
 
     /* ========================================================================

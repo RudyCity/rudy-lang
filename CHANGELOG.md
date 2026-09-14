@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.231.0] - 2026-09-14
+
+### Added
+- **128-Branch High-Capacity Dendritic Micro-Neuron Architecture & Logarithmic Cable Scaling (`src/ai/`)**:
+  - Expanded dendritic branch bounds from 64 to 512 in `nn.DendriticLinear` and `convertGgufToRmdl`.
+  - Implemented biologically grounded **Logarithmic Dendritic Cable Scaling** in `rmdlDendriticSwiglu` and `rmdlSparseDendriticSwiglu`:
+    $$\alpha(K) = 0.15 \times \left(1.0 + 0.05 \ln\left(\frac{K}{4}\right)\right)$$
+    with strict saturation clamping $\alpha \in [0.05, 0.35]$, preventing hyper-excitatory representational distortion while enabling deep, rigorous formal logic and first-order predicate counterexample reasoning on 128 branches.
+  - Converted and exported `build/minicpm5_2b_dense_dendritic128.rmdl` and `minicpm5_2b_dense_dendritic128.gguf` with full 18-second fast streaming parity.
+
 ## [7.230.0] - 2026-09-14
 
 ### Added

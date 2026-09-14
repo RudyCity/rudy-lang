@@ -474,7 +474,12 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
 void rmdlDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, int numDendrites) {
     if (!gateBuf || !upBuf) return;
     if (numDendrites < 1) numDendrites = 8;
-    float alpha = (numDendrites > 0) ? (0.15f * (float)sqrt((double)numDendrites / 4.0)) : 0.15f;
+    float ratio = (float)numDendrites / 4.0f;
+    if (ratio < 0.25f) ratio = 0.25f;
+    float alpha = 0.15f * (1.0f + 0.05f * logf(ratio));
+    if (alpha < 0.05f) alpha = 0.05f;
+    if (alpha > 0.35f) alpha = 0.35f;
+
     for (int64_t d = 0; d < ffnDim; d++) {
         float g = gateBuf[d];
         float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
@@ -489,7 +494,11 @@ void rmdlSparseDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDi
     if (!gateBuf || !upBuf) return;
     if (activeGain <= 0.0f) activeGain = 1.0f;
     if (numDendrites < 1) numDendrites = 8;
-    float alpha = (numDendrites > 0) ? (0.15f * (float)sqrt((double)numDendrites / 4.0)) : 0.15f;
+    float ratio = (float)numDendrites / 4.0f;
+    if (ratio < 0.25f) ratio = 0.25f;
+    float alpha = 0.15f * (1.0f + 0.05f * logf(ratio));
+    if (alpha < 0.05f) alpha = 0.05f;
+    if (alpha > 0.35f) alpha = 0.35f;
 
     if (activeMask != NULL) {
         for (int64_t d = 0; d < ffnDim; d++) {

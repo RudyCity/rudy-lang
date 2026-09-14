@@ -290,7 +290,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
 
     bool enableDendritic = precision && (strstr(precision, "dendritic") || strstr(precision, "dendrite") || strstr(precision, "micro-neuron"));
-    int numDendrites = 4;
+    int numDendrites = 8;
     if (enableDendritic) {
         const char* ndStr = strstr(precision, "num-dendrites=");
         if (!ndStr) ndStr = strstr(precision, "num_dendrites=");
@@ -299,7 +299,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             const char* eq = strchr(ndStr, '=');
             if (eq) {
                 int val = atoi(eq + 1);
-                if (val > 0 && val <= 32) numDendrites = val;
+                if (val > 0 && val <= 512) numDendrites = val;
             }
         }
     }

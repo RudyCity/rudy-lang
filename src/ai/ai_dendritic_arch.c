@@ -104,7 +104,7 @@ Value nnDendriticLinearNative(int argCount, Value* args) {
         }
     }
     if (num_dendrites < 1) num_dendrites = 1;
-    if (num_dendrites > 64) num_dendrites = 64;
+    if (num_dendrites > 512) num_dendrites = 512;
 
     ObjList* params = newList();
     push(OBJ_VAL(params));
