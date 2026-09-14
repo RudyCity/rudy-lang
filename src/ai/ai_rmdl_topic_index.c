@@ -562,9 +562,11 @@ void rmdlTopicIndexGetSummary(const RmdlTopicIndex* idx, char* outBuf, size_t ma
 }
 
 void rmdlDispatchSparseGemv(const float* in, ObjTensor* t, float* out, int64_t inDim, int64_t outDim, const uint8_t* activeMask) {
-    (void)activeMask;
     if (!in || !t || !out) return;
-    rmdlDispatchGemv(in, t, out, inDim, outDim);
+    // Sparse path is only a win when the mask actually deactivates rows AND
+    // the weight type has a masked kernel (Q4_0/Q8_0). Otherwise the mask
+    // check per row is pure overhead — run dense.
+    rmdlDispatchGemvMasked(in, t, out, inDim, outDim, activeMask);
 }
 
 void rmdlSparseSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, const uint8_t* activeMask,

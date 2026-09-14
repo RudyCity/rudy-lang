@@ -125,6 +125,8 @@ typedef struct {
     int num_dendrites;
     int n_gpu_tensors;    // Q4_0/Q8_0 weights resident in CUDA VRAM
     int n_cpu_tensors;    // remaining weights served from CPU (AVX2/OpenMP)
+    bool gpu_resident;    // activations stay in VRAM between GEMVs (needs new DLL)
+    bool gpu_fallback_cpu; // resident path failed mid-flight -> use CPU GEMV
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API

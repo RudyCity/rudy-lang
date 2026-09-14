@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.243.0] - 2026-09-14
+
+- **Grouped-GEMV GPU Batching + CPU Scratch-Cache Speedup (`src/cuda/rudy_cuda_rmdl.cu`, `src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_engine.c`)**:
+  - **Batched shared-input GEMV**: new `rudy_cuda_rmdl_gemv_{q4_0,q8_0}_group` DLL entry points run N GEMVs sharing one input (q/k/v, gate/up) with one H2D upload + N queued kernels + one stream sync. Engine batches q/k/v (3x) and gate/up (2x) via `rmdlCudaGroupGemv()`; any mixed-quant group falls back to per-tensor dispatch with identical numerics.
+  - **Per-member device outputs**: group pool (`g_grpY[4]`) lets N kernels queue back-to-back; single sync per group instead of per GEMV. SM util during decode now spikes to ~54% (was ~30%).
+  - **Thread-local CPU GEMV scratch**: `rmdlGemvScratchForThread()` caches Q8-activation/scale/active-list buffers per OpenMP thread (2x headroom, realloc on growth), eliminating ~340 malloc/free pairs per token in `rmdlGemvQ4_0/Q8_0_Masked`.
+  - **CUDA kernel micro-opts**: `__launch_bounds__(128,8)`, `__ldg` read-only activation loads, branchless nibble select, `-maxrregcount=32` for higher occupancy.
+  - **Measured (MiniCPM 2B Q4_0, 42L, RTX 3070, 8 tok)**: GPU 885ms -> ~660ms latency (~25% faster); CPU 431ms -> ~420ms. GPU still trails CPU on this small-batch decode (kernel-bound, not PCIe-bound); next step is device-side norm/act fusion.
+  - **Safety**: 216/216 C suites pass; `--temp 0` GPU output byte-identical before/after.
+
 ## [7.242.0] - 2026-09-14
 
 - **CUDA GPU Offload Honesty Fix (`src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_engine.c`, `src/ai/ai_generation.c`, `src/core/`)**:

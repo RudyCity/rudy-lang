@@ -425,7 +425,12 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++; else skipped++;
         ctx->n_gpu_tensors = uploaded;
         ctx->n_cpu_tensors = skipped;
-        fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (Q4_0/Q8_0); %d tensors stay on CPU (unsupported quant or mmap-shared)\n", uploaded, skipped);
+        // Resident-activation path needs the new DLL symbols (stage/res/fetch);
+        // otherwise per-GEMV host staging is still used.
+        ctx->gpu_resident = rmdlCudaResidentAvailable();
+        ctx->gpu_fallback_cpu = false;
+        fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (Q4_0/Q8_0); %d tensors stay on CPU (unsupported quant or mmap-shared)%s\n", uploaded, skipped,
+                ctx->gpu_resident ? "; resident VRAM activations ON" : "; resident VRAM activations OFF (update rudy_cuda.dll)");
     } else if (useGpu) {
         ctx->n_gpu_tensors = 0;
         ctx->n_cpu_tensors = -1; // unknown: CUDA backend missing
@@ -550,6 +555,11 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         memset(ctx->h_buf, 0, (size_t)dim * sizeof(float));
     }
 
+    // Grouped-GEMV VRAM path: norms/attention/act-fns run on CPU staging
+    // buffers while GEMV weights stay resident in VRAM. GEMVs sharing one
+    // input (q/k/v, gate/up, ...) are batched: one H2D upload + N device
+    // kernels + one sync per group. See rmdlCudaGroupGemv().
+
     /* 2. Layer-by-Layer Forward Pass */
     for (int32_t l = 0; l < nLayers; l++) {
         RmdlLayerWeights* lw = &ctx->layers[l];
@@ -582,15 +592,29 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             } else {
                 /* Standard Multi-Head / Grouped-Query Attention (LLaMA / MiniCPM) */
                 int64_t qDim = (int64_t)nHeads * hDim;
-                rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->q_buf, dim, qDim);
+                ObjTensor* qkvW[3] = { lw->q_proj, lw->k_proj, lw->v_proj };
+                float* qkvO[3] = { ctx->q_buf, ctx->k_buf, ctx->v_buf };
+                int64_t qkvD[3] = { qDim, kvDim, kvDim };
+                if (!rmdlCudaGroupGemv(ctx->norm_buf, dim, qkvW, qkvO, qkvD, NULL, 3)) {
+                    rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->q_buf, dim, qDim);
+                    rmdlDispatchGemv(ctx->norm_buf, lw->k_proj, ctx->k_buf, dim, kvDim);
+                    rmdlDispatchGemv(ctx->norm_buf, lw->v_proj, ctx->v_buf, dim, kvDim);
+                }
                 if (ctx->lora && l < ctx->lora->n_layers) {
                     rmdlLoraApply(&ctx->lora->layers[l].q_proj, ctx->norm_buf, ctx->q_buf);
                 }
             }
 
-            /* K & V Projections */
-            rmdlDispatchGemv(ctx->norm_buf, lw->k_proj, ctx->k_buf, dim, kvDim);
-            rmdlDispatchGemv(ctx->norm_buf, lw->v_proj, ctx->v_buf, dim, kvDim);
+            /* K & V Projections (Q-gate path only; standard path already grouped above) */
+            if (ctx->has_q_gate) {
+                ObjTensor* kvW[2] = { lw->k_proj, lw->v_proj };
+                float* kvO[2] = { ctx->k_buf, ctx->v_buf };
+                int64_t kvD[2] = { kvDim, kvDim };
+                if (!rmdlCudaGroupGemv(ctx->norm_buf, dim, kvW, kvO, kvD, NULL, 2)) {
+                    rmdlDispatchGemv(ctx->norm_buf, lw->k_proj, ctx->k_buf, dim, kvDim);
+                    rmdlDispatchGemv(ctx->norm_buf, lw->v_proj, ctx->v_buf, dim, kvDim);
+                }
+            }
             if (ctx->lora && l < ctx->lora->n_layers) {
 
                 rmdlLoraApply(&ctx->lora->layers[l].k_proj, ctx->norm_buf, ctx->k_buf);
@@ -827,8 +851,13 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                                      ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
                 }
             } else {
-                rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
-                rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+                ObjTensor* guW[2] = { lw->gate_proj, lw->up_proj };
+                float* guO[2] = { ctx->gate_buf, ctx->up_buf };
+                int64_t guD[2] = { ffnDim, ffnDim };
+                if (!rmdlCudaGroupGemv(ctx->norm_buf, dim, guW, guO, guD, NULL, 2)) {
+                    rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
+                    rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+                }
                 if (ctx->has_dendritic) {
                     rmdlDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->num_dendrites);
                 } else {

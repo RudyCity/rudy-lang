@@ -41,6 +41,15 @@ bool rmdlCudaIsAvailable(void);
 bool rmdlTensorUploadToGpu(ObjTensor* t);
 void rmdlCudaFreeWeights(void* devPtr);
 
+// Resident-device grouped GEMV path: activations stay in VRAM between calls.
+// One host upload per shared input (norm_buf, gate_buf, attn_out_buf),
+// then N weight matrices stream through the same stream with one sync.
+// Returns false when the new DLL symbols are unavailable (old rudy_cuda.dll).
+bool rmdlCudaResidentAvailable(void);
+bool rmdlCudaGroupGemv(const float* h_x, int64_t inDim,
+                        ObjTensor** weights, float** h_outs,
+                        int64_t* outDims, const uint8_t** masks, int n);
+
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);
 void rmdlDequantizeEmbeddingRow(ObjTensor* emb, int64_t tokenId, float* out, int64_t dim);
 

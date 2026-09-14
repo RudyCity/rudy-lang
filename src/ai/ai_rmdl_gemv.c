@@ -307,6 +307,45 @@ static inline float rmdlFastFp16ToFloat(uint16_t h) {
 #endif
 #define fp16ToFp32Val rmdlFastFp16ToFloat
 
+// Thread-local GEMV scratch: quantizeRowQ8_0 output + scales + active list.
+// Heap malloc per GEMV was ~340 malloc/free pairs per token; cache per
+// OpenMP thread and reuse (largest nb wins, 2x headroom).
+#if defined(_OPENMP)
+#define RMDL_SCRATCH_THREADS 64
+#else
+#define RMDL_SCRATCH_THREADS 1
+#endif
+typedef struct { RmdlBlockQ8_0* q8; float* dx; int16_t* act; int64_t cap; } RmdlScratch;
+static RmdlScratch s_gemvScratch[RMDL_SCRATCH_THREADS];
+
+static RmdlScratch rmdlGemvScratchForThread(int64_t nb) {
+    RmdlScratch empty = { NULL, NULL, NULL, 0 };
+    if (nb <= 0) return empty;
+#if defined(_OPENMP)
+    int tid = omp_get_thread_num();
+    if (tid < 0 || tid >= RMDL_SCRATCH_THREADS) tid = 0;
+#else
+    int tid = 0;
+#endif
+    RmdlScratch* sc = &s_gemvScratch[tid];
+    if (sc->cap < nb) {
+        free(sc->q8); free(sc->dx); free(sc->act);
+        int64_t ncap = nb * 2;
+        sc->q8 = (RmdlBlockQ8_0*)malloc((size_t)ncap * sizeof(RmdlBlockQ8_0));
+        sc->dx = (float*)malloc((size_t)ncap * sizeof(float));
+        sc->act = (int16_t*)malloc((size_t)ncap * sizeof(int16_t));
+        if (!sc->q8 || !sc->dx || !sc->act) {
+            free(sc->q8); free(sc->dx); free(sc->act);
+            sc->q8 = NULL; sc->dx = NULL; sc->act = NULL; sc->cap = 0;
+            return empty;
+        }
+        sc->cap = ncap;
+    }
+    RmdlScratch out;
+    out.q8 = sc->q8; out.dx = sc->dx; out.act = sc->act; out.cap = sc->cap;
+    return out;
+}
+
 #if defined(RUDY_HAS_AVX2)
 static inline __m256 mul_sum_i8_pairs_float_avx2(const __m256i x, const __m256i y) {
     const __m256i ax = _mm256_sign_epi8(x, x);
@@ -330,27 +369,19 @@ void rmdlGemvQ8_0_Masked(const float* x, const void* weightBlocks, float* y, int
     int64_t nb = inDim / 32;
     if (nb <= 0) return;
 
-    RmdlBlockQ8_0 stack_q8_x[512];
-    RmdlBlockQ8_0* q8_x = (nb <= 512) ? stack_q8_x : (RmdlBlockQ8_0*)malloc((size_t)nb * sizeof(RmdlBlockQ8_0));
-    if (!q8_x) return;
+    RmdlScratch sc = rmdlGemvScratchForThread(nb);
+    if (!sc.q8 || !sc.dx || !sc.act) return;
+    RmdlBlockQ8_0* q8_x = sc.q8;
+    float* d_x = sc.dx;
+    int16_t* act_b = sc.act;
     quantizeRowQ8_0(x, q8_x, inDim);
-
-    float stack_dx[512];
-    float* d_x = (nb <= 512) ? stack_dx : (float*)malloc((size_t)nb * sizeof(float));
-    if (!d_x) { if (q8_x != stack_q8_x) free(q8_x); return; }
-
-    int16_t stack_act[512];
-    int16_t* act_b = (nb <= 512) ? stack_act : (int16_t*)malloc((size_t)nb * sizeof(int16_t));
     int64_t n_act = 0;
     for (int64_t b = 0; b < nb; b++) {
         d_x[b] = rmdlFastFp16ToFloat(q8_x[b].d);
-        if (d_x[b] != 0.0f && act_b) act_b[n_act++] = (int16_t)b;
+        if (d_x[b] != 0.0f) act_b[n_act++] = (int16_t)b;
     }
     if (n_act == 0) {
         memset(y, 0, (size_t)outDim * sizeof(float));
-        if (d_x != stack_dx) free(d_x);
-        if (q8_x != stack_q8_x) free(q8_x);
-        if (act_b && act_b != stack_act) free(act_b);
         return;
     }
 
@@ -482,9 +513,7 @@ void rmdlGemvQ8_0_Masked(const float* x, const void* weightBlocks, float* y, int
         y[remJ] = total;
 #endif
     }
-    if (d_x != stack_dx) free(d_x);
-    if (q8_x != stack_q8_x) free(q8_x);
-    if (act_b && act_b != stack_act) free(act_b);
+    // Scratch buffers are thread-local and reused — no free here.
 }
 
 void rmdlGemvQ8_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim) {
@@ -496,27 +525,21 @@ void rmdlGemvQ4_0_Masked(const float* x, const void* weightBlocks, float* y, int
     int64_t nb = inDim / 32;
     if (nb <= 0) return;
 
-    RmdlBlockQ8_0 stack_q8_x[512];
-    RmdlBlockQ8_0* q8_x = (nb <= 512) ? stack_q8_x : (RmdlBlockQ8_0*)malloc((size_t)nb * sizeof(RmdlBlockQ8_0));
-    if (!q8_x) return;
-    quantizeRowQ8_0(x, q8_x, inDim);
-
-    float stack_dx[512];
-    float* d_x = (nb <= 512) ? stack_dx : (float*)malloc((size_t)nb * sizeof(float));
-    if (!d_x) { if (q8_x != stack_q8_x) free(q8_x); return; }
-
-    int16_t stack_act[512];
-    int16_t* act_b = (nb <= 512) ? stack_act : (int16_t*)malloc((size_t)nb * sizeof(int16_t));
+    // Shared thread-local scratch cache (defined at file scope above the
+    // Q8_0 kernel). Same layout, no per-call malloc.
+    RmdlScratch sc4 = rmdlGemvScratchForThread(nb);
+    if (!sc4.q8 || !sc4.dx || !sc4.act) return;
+#define q8_x (sc4.q8)
+#define d_x (sc4.dx)
+#define act_b (sc4.act)
+    quantizeRowQ8_0(x, sc4.q8, inDim);
     int64_t n_act = 0;
     for (int64_t b = 0; b < nb; b++) {
-        d_x[b] = rmdlFastFp16ToFloat(q8_x[b].d);
-        if (d_x[b] != 0.0f && act_b) act_b[n_act++] = (int16_t)b;
+        sc4.dx[b] = rmdlFastFp16ToFloat(sc4.q8[b].d);
+        if (sc4.dx[b] != 0.0f) sc4.act[n_act++] = (int16_t)b;
     }
     if (n_act == 0) {
         memset(y, 0, (size_t)outDim * sizeof(float));
-        if (d_x != stack_dx) free(d_x);
-        if (q8_x != stack_q8_x) free(q8_x);
-        if (act_b && act_b != stack_act) free(act_b);
         return;
     }
 
@@ -660,9 +683,10 @@ void rmdlGemvQ4_0_Masked(const float* x, const void* weightBlocks, float* y, int
         y[remJ] = total;
 #endif
     }
-    if (d_x != stack_dx) free(d_x);
-    if (q8_x != stack_q8_x) free(q8_x);
-    if (act_b && act_b != stack_act) free(act_b);
+    // Scratch buffers are thread-local and reused — no free here.
+#undef q8_x
+#undef d_x
+#undef act_b
 }
 
 void rmdlGemvQ4_0(const float* x, const void* weightBlocks, float* y, int64_t inDim, int64_t outDim) {
@@ -709,6 +733,7 @@ typedef void* (*fn_cuda_rmdl_alloc)(size_t);
 typedef void (*fn_cuda_rmdl_free)(void*);
 typedef int (*fn_cuda_rmdl_upload)(void*, const void*, size_t);
 typedef int (*fn_cuda_rmdl_gemv)(const float*, const void*, float*, int, int, const unsigned char*);
+typedef int (*fn_cuda_rmdl_group)(const float*, int, const void**, float**, const int*, const unsigned char**, int, int);
 
 #ifdef _WIN32
 static HMODULE g_rmdlCudaDll = NULL;
@@ -722,6 +747,10 @@ static fn_cuda_rmdl_free g_cudaRmdlFree = NULL;
 static fn_cuda_rmdl_upload g_cudaRmdlUpload = NULL;
 static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ4 = NULL;
 static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ8 = NULL;
+static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ4Fast = NULL;
+static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ8Fast = NULL;
+static fn_cuda_rmdl_group g_cudaRmdlGemvQ4Group = NULL;
+static fn_cuda_rmdl_group g_cudaRmdlGemvQ8Group = NULL;
 
 static bool g_rmdlCudaInitAttempted = false;
 static bool g_rmdlCudaReady = false;
@@ -767,6 +796,14 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaRmdlUpload = (fn_cuda_rmdl_upload)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_upload");
         g_cudaRmdlGemvQ4 = (fn_cuda_rmdl_gemv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0");
         g_cudaRmdlGemvQ8 = (fn_cuda_rmdl_gemv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0");
+        // Fast path (pinned staging + dedicated stream, no attr probing).
+        // Optional: old rudy_cuda.dll keeps working via the legacy symbols above.
+        g_cudaRmdlGemvQ4Fast = (fn_cuda_rmdl_gemv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_fast");
+        g_cudaRmdlGemvQ8Fast = (fn_cuda_rmdl_gemv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_fast");
+        // Resident device path (zero host traffic between GEMVs).
+        // Optional: old rudy_cuda.dll keeps working via the legacy symbols above.
+        g_cudaRmdlGemvQ4Group = (fn_cuda_rmdl_group)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_group");
+        g_cudaRmdlGemvQ8Group = (fn_cuda_rmdl_group)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_group");
 
         if (g_cudaRmdlIsAvail && g_cudaRmdlIsAvail() && g_cudaRmdlAlloc && g_cudaRmdlFree &&
             g_cudaRmdlUpload && g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ8) {
@@ -783,6 +820,10 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaRmdlUpload = (fn_cuda_rmdl_upload)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_upload");
         g_cudaRmdlGemvQ4 = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0");
         g_cudaRmdlGemvQ8 = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0");
+        g_cudaRmdlGemvQ4Fast = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_fast");
+        g_cudaRmdlGemvQ8Fast = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_fast");
+        g_cudaRmdlGemvQ4Group = (fn_cuda_rmdl_group)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_group");
+        g_cudaRmdlGemvQ8Group = (fn_cuda_rmdl_group)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_group");
 
         if (g_cudaRmdlIsAvail && g_cudaRmdlIsAvail() && g_cudaRmdlAlloc && g_cudaRmdlFree &&
             g_cudaRmdlUpload && g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ8) {
@@ -843,12 +884,14 @@ void rmdlDispatchGemvMasked(const float* x, ObjTensor* W, float* y, int64_t inDi
     float sc = (float)W->scalarParam; if (sc == 0.0f) sc = 1.0f;
 
     if (W->onGpu && W->gpuDevice != NULL) {
-        if (rmdlCudaIsAvailable()) {
-            if (f & RMDL_FLAG_Q4_0) {
-                if (g_cudaRmdlGemvQ4(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
-            } else if (f & RMDL_FLAG_Q8_0) {
-                if (g_cudaRmdlGemvQ8(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
-            }
+        // Fast path first: engine buffers (h_buf/norm_buf/...) are pageable
+        // host, weights are device — skip cudaPointerGetAttributes probing.
+        if (f & RMDL_FLAG_Q4_0) {
+            if (g_cudaRmdlGemvQ4Fast && g_cudaRmdlGemvQ4Fast(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
+            if (g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ4(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
+        } else if (f & RMDL_FLAG_Q8_0) {
+            if (g_cudaRmdlGemvQ8Fast && g_cudaRmdlGemvQ8Fast(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
+            if (g_cudaRmdlGemvQ8 && g_cudaRmdlGemvQ8(x, W->gpuDevice, y, (int)inDim, (int)outDim, rowMask)) return;
         }
         // CUDA unavailable or kernel failed: fall through to CPU AVX2
         // kernels on the retained host buffer instead of zeroing output.
@@ -879,6 +922,42 @@ void rmdlDispatchGemvMasked(const float* x, ObjTensor* W, float* y, int64_t inDi
 
 void rmdlDispatchGemv(const float* x, ObjTensor* W, float* y, int64_t inDim, int64_t outDim) {
     rmdlDispatchGemvMasked(x, W, y, inDim, outDim, NULL);
+}
+
+bool rmdlCudaResidentAvailable(void) {
+    return rmdlCudaIsAvailable() && g_cudaRmdlGemvQ4Group && g_cudaRmdlGemvQ8Group;
+}
+
+// Grouped GEMV: N (weight, out) pairs sharing one input vector. One H2D
+// upload + N device GEMVs + N D2H downloads + ONE stream sync. Callers pass
+// only GPU-resident Q4_0/Q8_0 tensors; any mixed/other-quant entry returns
+// false so the engine falls back to per-tensor dispatch (identical numerics).
+bool rmdlCudaGroupGemv(const float* h_x, int64_t inDim,
+                        ObjTensor** weights, float** h_outs,
+                        int64_t* outDims, const uint8_t** masks, int n) {
+    if (!h_x || !weights || !h_outs || !outDims || inDim <= 0 || n <= 0 || n > 16) return false;
+    if (!rmdlCudaResidentAvailable()) return false;
+    if (inDim > INT_MAX) return false;
+    const void* devW[16];
+    float* devY[16];
+    int outs[16];
+    const unsigned char* devM[16];
+    int kind = 0; // 4 or 8 once first weight is inspected
+    for (int i = 0; i < n; i++) {
+        ObjTensor* W = weights[i];
+        if (!W || !W->gpuDevice || !h_outs[i] || outDims[i] <= 0 || outDims[i] > INT_MAX) return false;
+        uint32_t f = (uint32_t)W->intParam1;
+        int k = (f & RMDL_FLAG_Q4_0) ? 4 : ((f & RMDL_FLAG_Q8_0) ? 8 : 0);
+        if (!k) return false;
+        if (!kind) kind = k;
+        else if (kind != k) return false; // one kernel type per group
+        devW[i] = W->gpuDevice;
+        devY[i] = h_outs[i]; // DLL aliases device staging internally; treats as host out
+        outs[i] = (int)outDims[i];
+        devM[i] = masks ? masks[i] : NULL;
+    }
+    fn_cuda_rmdl_group fn = (kind == 4) ? g_cudaRmdlGemvQ4Group : g_cudaRmdlGemvQ8Group;
+    return fn(h_x, (int)inDim, devW, (float**)devY, outs, devM, n, 0) != 0;
 }
 
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
