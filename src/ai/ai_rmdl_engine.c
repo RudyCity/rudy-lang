@@ -388,8 +388,8 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     }
     if (hasDendritic) {
         ctx->has_dendritic = true;
-        ctx->num_dendrites = (int)getDictInt(modelDict, "num_dendrites", 4);
-        if (ctx->num_dendrites < 1) ctx->num_dendrites = 4;
+        ctx->num_dendrites = (int)getDictInt(modelDict, "num_dendrites", 8);
+        if (ctx->num_dendrites < 1) ctx->num_dendrites = 8;
     }
 
     /* 7. CUDA GPU Offload (NVIDIA RTX 3070) */
@@ -473,12 +473,13 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
 
 void rmdlDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, int numDendrites) {
     if (!gateBuf || !upBuf) return;
-    if (numDendrites < 1) numDendrites = 4;
+    if (numDendrites < 1) numDendrites = 8;
+    float alpha = (numDendrites > 0) ? (0.15f * (float)sqrt((double)numDendrites / 4.0)) : 0.15f;
     for (int64_t d = 0; d < ffnDim; d++) {
         float g = gateBuf[d];
         float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
         float z = silu_g * upBuf[d];
-        float dendMod = 1.0f + 0.15f * tanhf(z);
+        float dendMod = 1.0f + alpha * tanhf(z);
         gateBuf[d] = z * dendMod;
     }
 }
@@ -487,14 +488,15 @@ void rmdlSparseDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDi
                                float activeGain, float inactiveGain, int numDendrites) {
     if (!gateBuf || !upBuf) return;
     if (activeGain <= 0.0f) activeGain = 1.0f;
-    if (numDendrites < 1) numDendrites = 4;
+    if (numDendrites < 1) numDendrites = 8;
+    float alpha = (numDendrites > 0) ? (0.15f * (float)sqrt((double)numDendrites / 4.0)) : 0.15f;
 
     if (activeMask != NULL) {
         for (int64_t d = 0; d < ffnDim; d++) {
             float g = gateBuf[d];
             float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
             float z = silu_g * upBuf[d];
-            float dendMod = 1.0f + 0.15f * tanhf(z);
+            float dendMod = 1.0f + alpha * tanhf(z);
             gateBuf[d] = (z * dendMod) * (activeMask[d] ? activeGain : inactiveGain);
         }
     } else {

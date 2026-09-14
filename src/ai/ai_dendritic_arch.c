@@ -85,12 +85,12 @@ static ObjTensor* applyDendriticActivation(ObjTensor* z, const char* act) {
 
 Value nnDendriticLinearNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
-        runtimeError("nn.DendriticLinear(in_features, out_features, [num_dendrites=4], [activation='silu'], [bias=True]) requires in_features and out_features.");
+        runtimeError("nn.DendriticLinear(in_features, out_features, [num_dendrites=8], [activation='silu'], [bias=True]) requires in_features and out_features.");
         return NONE_VAL;
     }
     int64_t in_features = (int64_t)AS_NUMBER(args[0]);
     int64_t out_features = (int64_t)AS_NUMBER(args[1]);
-    int64_t num_dendrites = 4;
+    int64_t num_dendrites = 8;
     const char* act = "silu";
     bool use_bias = true;
 

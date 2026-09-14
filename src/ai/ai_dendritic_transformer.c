@@ -17,12 +17,12 @@
 
 Value nnDendriticFFNNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
-        runtimeError("nn.DendriticFFN(d_model, d_ffn, [num_dendrites=4], [activation='silu']) requires d_model and d_ffn.");
+        runtimeError("nn.DendriticFFN(d_model, d_ffn, [num_dendrites=8], [activation='silu']) requires d_model and d_ffn.");
         return NONE_VAL;
     }
     int64_t d_model = (int64_t)AS_NUMBER(args[0]);
     int64_t d_ffn = (int64_t)AS_NUMBER(args[1]);
-    int64_t num_dendrites = 4;
+    int64_t num_dendrites = 8;
     const char* act = "silu";
 
     if (argCount >= 3 && IS_NUMBER(args[2])) {
@@ -101,13 +101,13 @@ Value nnDendriticFFNNative(int argCount, Value* args) {
 
 Value nnDendriticTransformerBlockNative(int argCount, Value* args) {
     if (argCount < 3 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
-        runtimeError("nn.DendriticTransformerBlock(d_model, n_heads, d_ffn, [num_dendrites=4]) requires dimensions.");
+        runtimeError("nn.DendriticTransformerBlock(d_model, n_heads, d_ffn, [num_dendrites=8]) requires dimensions.");
         return NONE_VAL;
     }
     int64_t d_model = (int64_t)AS_NUMBER(args[0]);
     int64_t n_heads = (int64_t)AS_NUMBER(args[1]);
     int64_t d_ffn = (int64_t)AS_NUMBER(args[2]);
-    int64_t num_dendrites = 4;
+    int64_t num_dendrites = 8;
     if (argCount >= 4 && IS_NUMBER(args[3])) {
         num_dendrites = (int64_t)AS_NUMBER(args[3]);
     }

@@ -379,7 +379,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     bool topicIndexCli = false;
     bool cerebellumCli = false;
     bool dendriticCli = false;
-    int numDendritesCli = 4;
+    int numDendritesCli = 8;
     int gateRankCli = RMDL_CEREBELLUM_DEFAULT_RANK;
     int numTopicsCli = 8, topKCli = 0;
     float coreRatioCli = 0.0f, thresholdCli = 0.05f;

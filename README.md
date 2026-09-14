@@ -8,9 +8,22 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.229.0
+## 🚀 Key Features of Rudy v7.230.0
 
-### 0. High-Speed GGUF Export with Block Dequantization & Direct Streaming (v7.229.0)
+### 0. 8-Branch Dendritic Micro-Neuron Architecture & Dynamically Scaled Plateau Modulation (v7.230.0)
+Rudy v7.230.0 elevates the dendritic compartmental computing hierarchy from 4 to **8 active dendritic branches per macro-neuron**:
+- **8-Branch Cortical Pyramidal Structure**:
+  - Sets default `num_dendrites = 8` across `nn.DendriticLinear`, `nn.DendriticFFN`, `nn.DendriticTransformerBlock`, Neural Assembly (`.rasm`), and GGUF-to-RMDL converter CLI (`--dendritic`).
+- **Dynamically Scaled Plateau Activation**:
+  - The non-linear plateau modulation strength in `rmdlDendriticSwiglu` scales dynamically with the number of branches: $\alpha = 0.15 \times \sqrt{K / 4}$.
+  - For $K=8$ branches, $\alpha \approx 0.212$, providing enhanced non-linear saturation capacity and NMDA-like plateau amplification while preserving exact backward compatibility for $K=4$ ($\alpha = 0.15$).
+- **CLI Usage**:
+  ```powershell
+  # Convert GGUF model with 8 dendritic branches
+  rudy gguf-to-rmdl model.gguf -o model_dendritic8.rmdl --dendritic --num-dendrites 8 -q q4_0
+  ```
+
+### 1. High-Speed GGUF Export with Block Dequantization & Direct Streaming (v7.229.0)
 Rudy v7.229.0 introduces high-speed direct model export from native `.rmdl` containers back to the industry-standard GGUF v3 format (`rudy rmdl-to-gguf`):
 - **Universal Block Dequantizers (`src/ai/ai_rmdl_to_gguf.c`)**:
   - Added native dequantizers for sub-byte and block-quantized formats (`RMDL_FLAG_Q4_0`, `Q3_0`, `Q2_0`, `Q1_0`, and `Q1_58_0`) into FP32, allowing full precision conversion to GGUF `q8_0`, `f16`, or `f32`.

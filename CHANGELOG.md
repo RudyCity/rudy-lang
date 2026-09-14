@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.230.0] - 2026-09-14
+
+### Added
+- **8-Branch Dendritic Micro-Neuron Expansion & Dynamically Scaled Plateau Modulation (`src/ai/`)**:
+  - Elevated default dendritic branch count from 4 to 8 across all cortical architectures (`nn.DendriticLinear`, `nn.DendriticFFN`, `nn.DendriticTransformerBlock`, Neural Assembly `.rasm`, and GGUF-to-RMDL converter CLI `--dendritic`).
+  - Scaled non-linear plateau modulation strength in `rmdlDendriticSwiglu` and `rmdlSparseDendriticSwiglu` dynamically as $\alpha = 0.15 \times \sqrt{K / 4}$, delivering richer non-linear representational capacity for 8-compartment pyramidal macro-neurons while maintaining 100% backward mathematical parity for $K=4$.
+  - Expanded unit test suite #215 (`tests/test_suite_gguf_dendritic.c`) with 8-branch dendritic SwiGLU formula and scaling verification.
+
 ## [7.229.0] - 2026-09-14
 
 ### Added

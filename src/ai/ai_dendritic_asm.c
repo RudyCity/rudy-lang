@@ -29,7 +29,7 @@ bool rasmExportDendriticModel(ObjDict* model, const char* filepath, ObjDict* ext
     const char* typeStr = AS_CSTRING(typeVal);
     int64_t in_features = (int64_t)AS_NUMBER(inFVal);
     int64_t out_features = (int64_t)AS_NUMBER(outFVal);
-    int64_t num_dendrites = 4;
+    int64_t num_dendrites = 8;
     Value ndVal;
     if (dictGetByCString(model, "num_dendrites", &ndVal) && IS_NUMBER(ndVal)) {
         num_dendrites = (int64_t)AS_NUMBER(ndVal);
