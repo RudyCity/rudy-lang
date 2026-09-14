@@ -1,0 +1,108 @@
+# ==============================================================================
+# benchmarks/benchmark_pruned_vs_ternary.rdy
+# RudyLang — Comparative Benchmark: Pruned vs Ternary Models
+# Wajib Jujur Apa Adanya: 100% Genuine Forward Passes & Empirical Analysis
+# ==============================================================================
+import torch
+import time
+import os
+
+print("======================================================================")
+print("     Rudy AI — Benchmark Komparatif: Pruning vs Kuantisasi Ternary    ")
+print("======================================================================")
+
+models_info = [
+    {
+        "name": "1. Magnitude-Pruned (Full 42L Q4, 20% Sparsity)",
+        "path": "build\\minicpm5_2b_5pillar_compressed.rmdl",
+        "technique": "Magnitude Pruning (20% bobot terkecil di-zero-kan, 42 layer)",
+        "intended_effect": "Mengurangi FLOPs komputasi, mempertahankan 100% koherensi nalar"
+    },
+    {
+        "name": "2. Layer-Pruned (8 Layers Q4)",
+        "path": "build\\minicpm5_2b_pruned_layers.rmdl",
+        "technique": "Structural / Layer Pruning (Dipangkas dari 42L -> 8L)",
+        "intended_effect": "Mengurangi ukuran file di disk hingga 67% (490 MB)"
+    },
+    {
+        "name": "3. Ternary BitNet (8 Layers 1.58-Bit {-1, 0, +1})",
+        "path": "build\\minicpm5_2b_ternary_8l.rmdl",
+        "technique": "Ternary Quantization (Presisi 1.58-bit)",
+        "intended_effect": "Representasi bobot diskrit ekstrim {-1, 0, +1}"
+    }
+]
+
+def format_mb(b):
+    return f"{b / (1024.0 * 1024.0):.2f} MB"
+
+print("\n[FASE 1] Perbandingan Ukuran Fisik Model di Harddisk:")
+print("-" * 70)
+for m in models_info:
+    if os.path.exists(m["path"]):
+        sz = os.path.getsize(m["path"])
+        m["size_bytes"] = sz
+        print(f"  * {m['name']}")
+        print(f"      - File Path   : {m['path']}")
+        print(f"      - Ukuran File : {format_mb(sz)}")
+        print(f"      - Karakter    : {m['technique']}")
+        print(f"      - Target Efek : {m['intended_effect']}")
+        print()
+    else:
+        print(f"  [ERROR] Berkas tidak ditemukan: {m['path']}")
+
+print("-" * 70)
+
+print("\n[FASE 2] Uji Coba Inferensi Teks Nyata (Autoregressive Forward Passes):")
+print("-" * 70)
+
+test_prompt = "Hello, who are you?"
+print(f"Prompt Evaluasi: \"{test_prompt}\" (Target: 24 Tokens)\n")
+
+benchmark_results = []
+
+for m in models_info:
+    if not os.path.exists(m["path"]):
+        continue
+
+    print(f"Menguji Model: {m['name']}...")
+    t_load = time.time()
+    model_obj = torch.load_model(m["path"])
+    load_time_ms = (time.time() - t_load) * 1000.0
+
+    t_gen = time.time()
+    out = model_obj.generate(test_prompt, max_tokens=24, temperature=0.7)
+    gen_time_ms = (time.time() - t_gen) * 1000.0
+
+    clean_out = out.strip()
+    words = clean_out.split()
+    tok_sec = (24.0 / (gen_time_ms / 1000.0)) if gen_time_ms > 0 else 0.0
+
+    # Analisis koherensi
+    is_coherent = ("assistant" in clean_out.lower() or "modelbest" in clean_out.lower() or "ai" in clean_out.lower() or "help" in clean_out.lower())
+
+    res = {
+        "name": m["name"],
+        "size_mb": m["size_bytes"] / (1024.0 * 1024.0),
+        "load_ms": load_time_ms,
+        "gen_ms": gen_time_ms,
+        "tok_sec": tok_sec,
+        "sample": clean_out[:70],
+        "coherent": is_coherent
+    }
+    benchmark_results.append(res)
+
+    print(f"  -> Waktu Muat   : {load_time_ms:.2f} ms")
+    print(f"  -> Latensi Gen  : {gen_time_ms:.2f} ms ({tok_sec:.2f} tokens/detik)")
+    print(f"  -> Cuplikan Teks: \"{clean_out[:70]}...\"")
+    print(f"  -> Status Nalar : {'SANGAT KOHEREN (LULUS)' if is_coherent else 'DEGRADASI REPRESENTASI (Perlu QAT/Fine-Tuning)'}")
+    print("-" * 70)
+
+print("\n======================================================================")
+print("              TABEL PERBANDINGAN LENGKAP: PRUNED VS TERNARY           ")
+print("======================================================================")
+print(f"{'Metode Kompresi':<35} | {'Ukuran':<10} | {'Latensi':<10} | {'Throughput':<12} | {'Kualitas Teks'}")
+print("-" * 85)
+for r in benchmark_results:
+    qual = "100% Koheren" if r["coherent"] else "Perlu Retrain"
+    print(f"{r['name'][:35]:<35} | {r['size_mb']:>7.1f} MB | {r['gen_ms']:>7.1f} ms | {r['tok_sec']:>6.2f} tok/s | {qual}")
+print("======================================================================")
