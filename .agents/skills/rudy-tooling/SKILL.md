@@ -41,6 +41,7 @@ Usage: rudy [options] [script [args]]
   mlx-to-rmdl <in> -o <out>     Convert Apple MLX SafeTensors to .rmdl format (v7.185.0)
   safetensors-to-rmdl <in> -o <out> Convert SafeTensors model to .rmdl format (v7.185.0)
   gguf-to-rmdl <in> -o <out>    Convert GGUF v3 to .rmdl with topic indexing & quantization (v7.206.0)
+  rmdl-to-gguf <in> -o <out>    Convert .rmdl to GGUF v3 with block dequantization & streaming (v7.229.0)
   skills [install|examples]     List, inspect, and install 14 AI agent skills (v7.135.0+)
   skill <name>                  Display reference manual for an AI skill from terminal
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
@@ -539,5 +540,6 @@ This fails the build on any unformatted file, so PRs that touch
 | Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |
 | Compress model weights (int4, bit1, ternary)      | `rudy model compress in.rmdl -o out.rmdl --quant int4`                          |
 | Convert GGUF to RMDL with topic indexing          | `rudy gguf-to-rmdl in.gguf -o out.rmdl --topic-index`                          |
+| Convert RMDL to GGUF with block streaming         | `rudy rmdl-to-gguf in.rmdl -o out.gguf -q q4_0`                                |
 
 For deeper coverage of the language, see the other `rudy-*` skills.
