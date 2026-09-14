@@ -209,6 +209,8 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_rmdl_block_quant.c
     src/ai/ai_rmdl_engine.c
     src/ai/ai_rmdl_kvcache.c
+    src/ai/ai_rmdl_prune.c
+    src/ai/ai_rmdl_lowrank.c
     src/ai/ai_rmdl_cli_gen.c
     src/ai/ai_rmdl_gemv.c
     src/ai/ai_rmdl_gemv_subbyte.c
@@ -364,6 +366,7 @@ add_executable(rudy_test
     tests/test_suite_dendritic_arch.c
     tests/test_suite_dendritic_ecosystem.c
     tests/test_suite_gguf_dendritic.c
+    tests/test_suite_model_compression.c
     tests/test_version_sync.c)
 
 if(WIN32)

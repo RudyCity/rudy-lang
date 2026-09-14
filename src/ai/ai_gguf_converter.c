@@ -4,6 +4,8 @@
 #include "rudy/ai/ai_rmdl_gemv.h"
 #include "rudy/ai/ai_rmdl_topic_index.h"
 #include "rudy/ai/ai_rmdl_vocab.h"
+#include "rudy/ai/ai_rmdl_prune.h"
+#include "rudy/ai/ai_rmdl_lowrank.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/gguf_dequant.h"
 #include "rudy/core/memory.h"
@@ -63,6 +65,19 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
     return (b << 16) | a;
 }
 
+
+static inline void rmdlProcessTensorTransform(float* buf, uint64_t count, const GgufInternalTensor* t, float pruneRatio, int lowRankDim) {
+    if (pruneRatio > 0.0f && t->name && strstr(t->name, "weight") && !strstr(t->name, "norm")) {
+        rmdlApplyMagnitudePruning(buf, (size_t)count, pruneRatio, NULL);
+    }
+    if (lowRankDim > 0 && t->ndim == 2 && count == t->totalElements && t->name && strstr(t->name, "weight") && !strstr(t->name, "norm") && !strstr(t->name, "embd")) {
+        int rows = (int)t->shape[0];
+        int cols = (int)t->shape[1];
+        if (rows > 0 && cols > 0 && (size_t)rows * (size_t)cols == (size_t)count) {
+            rmdlApplyLowRankCompression(buf, rows, cols, lowRankDim, NULL);
+        }
+    }
+}
 
 bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* precision, int maxLayers, GgufConvertStats* stats) {
     if (!ggufPath || !rmdlPath) return false;
@@ -304,6 +319,56 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         }
     }
 
+    float pruneRatio = 0.0f;
+    const char* prStr = precision ? strstr(precision, "prune=") : NULL;
+    if (!prStr && precision) prStr = strstr(precision, "prune_ratio=");
+    if (!prStr && precision) prStr = strstr(precision, "prune-ratio=");
+    if (prStr) {
+        const char* eq = strchr(prStr, '=');
+        if (eq) pruneRatio = (float)atof(eq + 1);
+        if (pruneRatio > 0.0f) rmdlFlags |= RMDL_FLAG_PRUNED;
+    }
+
+    int lowRankDim = 0;
+    const char* lrStr = precision ? strstr(precision, "low-rank=") : NULL;
+    if (!lrStr && precision) lrStr = strstr(precision, "low_rank=");
+    if (!lrStr && precision) lrStr = strstr(precision, "svd-rank=");
+    if (!lrStr && precision) lrStr = strstr(precision, "svd_rank=");
+    if (lrStr) {
+        const char* eq = strchr(lrStr, '=');
+        if (eq) lowRankDim = atoi(eq + 1);
+    }
+
+    char kvQuant[16] = "";
+    const char* kvStr = precision ? strstr(precision, "kv-quant=") : NULL;
+    if (!kvStr && precision) kvStr = strstr(precision, "kv_quant=");
+    if (kvStr) {
+        const char* eq = strchr(kvStr, '=');
+        if (eq) {
+            int ki = 0;
+            const char* cur = eq + 1;
+            while (*cur && *cur != ';' && *cur != ',' && ki < 15) {
+                kvQuant[ki++] = *cur++;
+            }
+            kvQuant[ki] = '\0';
+        }
+    }
+
+    char teacherModel[64] = "";
+    const char* dtStr = precision ? strstr(precision, "distill=") : NULL;
+    if (!dtStr && precision) dtStr = strstr(precision, "distilled=");
+    if (dtStr) {
+        const char* eq = strchr(dtStr, '=');
+        if (eq) {
+            int di = 0;
+            const char* cur = eq + 1;
+            while (*cur && *cur != ';' && *cur != ',' && di < 63) {
+                teacherModel[di++] = *cur++;
+            }
+            teacherModel[di] = '\0';
+        }
+    }
+
     // Open destination RMDL file
     FILE* fOut = fopen(rmdlPath, "wb");
     if (!fOut) {
@@ -328,9 +393,9 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
 
     // Prepare metadata buffer with complete hyperparameters
-    char metaBuf[1024];
+    char metaBuf[2048];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu",
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu;pruned=%s;prune_ratio=%.2f;low_rank=%s;svd_rank=%d;kv_quant=%s;distilled=%s;teacher=%s",
         RUDY_VERSION, arch, blockCount, embeddingLength, headCount,
         ap.n_kv_heads > 0 ? ap.n_kv_heads : (int32_t)headCount,
         ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
@@ -339,7 +404,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4),
         vocabSize, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold,
-        enableDendritic ? "true" : "false", numDendrites);
+        enableDendritic ? "true" : "false", numDendrites,
+        (pruneRatio > 0.0f) ? "true" : "false", pruneRatio,
+        (lowRankDim > 0) ? "true" : "false", lowRankDim,
+        (strlen(kvQuant) > 0) ? kvQuant : "none",
+        (strlen(teacherModel) > 0) ? "true" : "false", teacherModel);
 
     uint32_t totalRmdlLayers = blockCount + 2; // +1 embedding, +1 lm_head
     GgufSerializedLayer* sLayers = (GgufSerializedLayer*)calloc(totalRmdlLayers, sizeof(GgufSerializedLayer));
@@ -477,6 +546,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
 
             ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+            rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
             /* Track absmax and sum of absolute values */
             for (uint64_t k = 0; k < chunkElems; k++) {
@@ -520,6 +590,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
                 fwrite(fp32Buf, sizeof(float), (size_t)chunkElems, fOut);
                 processedElems += chunkElems;
             }
@@ -534,6 +605,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
                 for (uint64_t k = 0; k < chunkElems; k++) {
                     halfBuf[k] = (tFlags & RMDL_FLAG_FP16)
                         ? rmdlFloatToFp16(fp32Buf[k])
@@ -554,6 +626,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
                 int64_t numBlocks = (chunkElems + (uint64_t)bSize - 1) / (uint64_t)bSize;
                 quantizeRowBlock(tFlags, fp32Buf, writeBuf, chunkElems);
@@ -576,6 +649,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
                 size_t packedBytes = ((size_t)chunkElems + wPerByte - 1) / (size_t)wPerByte;
                 for (size_t k = 0; k < packedBytes; k++) {
@@ -631,6 +705,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
                 size_t packedBytes = ((size_t)chunkElems + 7) / 8;
                 for (size_t k = 0; k < packedBytes; k++) {
@@ -681,6 +756,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
                 size_t packedBytes = ((size_t)chunkElems + 3) / 4;
                 for (size_t k = 0; k < packedBytes; k++) {
@@ -715,6 +791,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
                 for (uint64_t k = 0; k < chunkElems; k++) {
                     int q = (int)roundf(fp32Buf[k] * invScale);
@@ -745,6 +822,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                 }
                 size_t rawOffset = ggufTypeBytes(ggufType, processedElems);
                 ggufDequantToFp32(rawBuf + rawOffset, fp32Buf, chunkElems, ggufType);
+                rmdlProcessTensorTransform(fp32Buf, chunkElems, &tensors[t], pruneRatio, lowRankDim);
 
                 size_t packedBytes = ((size_t)chunkElems * (size_t)nBits + 7) / 8;
                 memset(writeBuf, 0, packedBytes + 4);
@@ -827,6 +905,14 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         stats->coreRatio = enableTopicIndex ? coreRatio : 0.0f;
         stats->dendritic = enableDendritic;
         stats->numDendrites = enableDendritic ? (uint32_t)numDendrites : 0;
+        stats->pruned = (pruneRatio > 0.0f);
+        stats->pruneRatio = pruneRatio;
+        stats->lowRank = (lowRankDim > 0);
+        stats->lowRankDim = (uint32_t)lowRankDim;
+        stats->kvCompressed = (strlen(kvQuant) > 0);
+        strncpy(stats->kvQuant, kvQuant, sizeof(stats->kvQuant) - 1);
+        stats->distilled = (strlen(teacherModel) > 0);
+        strncpy(stats->teacherModel, teacherModel, sizeof(stats->teacherModel) - 1);
     }
 
     return true;
@@ -863,6 +949,14 @@ Value ggufToRmdlNative(int argCount, Value* args) {
     dictSetByCString(d, "num_topics", INT_VAL(st.numTopics));
     dictSetByCString(d, "dendritic", BOOL_VAL(st.dendritic));
     dictSetByCString(d, "num_dendrites", INT_VAL(st.numDendrites));
+    dictSetByCString(d, "pruned", BOOL_VAL(st.pruned));
+    dictSetByCString(d, "prune_ratio", NUMBER_VAL((double)st.pruneRatio));
+    dictSetByCString(d, "low_rank", BOOL_VAL(st.lowRank));
+    dictSetByCString(d, "low_rank_dim", INT_VAL(st.lowRankDim));
+    dictSetByCString(d, "kv_compressed", BOOL_VAL(st.kvCompressed));
+    dictSetByCString(d, "kv_quant", OBJ_VAL(copyString(st.kvQuant, (int)strlen(st.kvQuant))));
+    dictSetByCString(d, "distilled", BOOL_VAL(st.distilled));
+    dictSetByCString(d, "teacher_model", OBJ_VAL(copyString(st.teacherModel, (int)strlen(st.teacherModel))));
 
     return pop();
 }

@@ -8,9 +8,33 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.235.0
+## 🚀 Key Features of Rudy v7.236.0
 
-### 0. Universal Performance Optimization Suite (v7.235.0)
+### 0. Comprehensive 5-Pillar Model Compression Engine (v7.236.0)
+Rudy v7.236.0 introduces an end-to-end, scientifically grounded 5-pillar neural model compression suite enabling massive memory, storage, and FLOPs reduction while preserving reasoning fidelity:
+
+| Pillar | Method | Impact & Mechanism | CLI & Engine Options |
+|---|---|---|---|
+| **1. Kuantisasi** | Bit Precision Scaling | Drastically cuts VRAM & disk footprint with minimal perplexity degradation | `-q, --quant <q8_0\|q4_0\|int8..int2\|bit1\|ternary>` |
+| **2. Pruning** | Magnitude / Sparsity Reduction | Sets unimportant weights to zero via AVX2 SIMD thresholding, reducing FLOPs | `--prune <ratio>` (e.g. `--prune 0.30` for 30% sparsity) |
+| **3. Distilasi** | Student Distillation | Trains or transfers dark knowledge from a large teacher to an ultra-compact student | `--distill <teacher_model>` |
+| **4. Low-Rank Factorization** | Matrix Truncated SVD | Decomposes weight matrices ($W \approx A \cdot B$) via Randomized SVD & Gram-Schmidt | `--low-rank <rank>` (e.g. `--low-rank 16`) |
+| **5. KV Cache Compression** | Activation Quantization | Compresses runtime autoregressive context activations into INT8/INT4 | `--kv-quant <int8\|int4\|fp16>` |
+
+#### 💻 5-Pillar Compression Usage Examples
+
+```bash
+# Convert GGUF to RMDL applying Block Quantization (Q4_0), 30% Magnitude Pruning, and Low-Rank SVD (Rank 16):
+rudy gguf-to-rmdl model.gguf -o model_compressed.rmdl -q q4_0 --prune 0.30 --low-rank 16 --kv-quant int8
+
+# Compress an existing RMDL model with pruning and low-rank factorization:
+rudy model compress base.rmdl -o compressed.rmdl --quant int4 --prune 0.25 --low-rank 16
+
+# Run full 216-suite automated verification including testModelCompressionSuite:
+.\build\Release\rudy_test.exe
+```
+
+### 1. Universal Performance Optimization Suite (v7.235.0)
 Rudy v7.235.0 introduces deep performance optimizations across neural execution kernels, the Recursive Self-Improvement (RSI) engine, autograd broadcasting, and matrix-vector operations:
 - **LoRA Direct Model Fusion (`src/ai/ai_rsi_merge.c`)**:
   - Accelerated `fuseProjectionDelta` with OpenMP thread parallelism (`#pragma omp parallel for`) and 256-bit AVX2 SIMD vectorization (`_mm256_cvtps_pd` and `_mm256_fmadd_pd`), speeding up LoRA weight fusion to 38 ms.

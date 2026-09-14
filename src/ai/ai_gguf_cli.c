@@ -366,6 +366,10 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         printf("  --threshold T        Topic activation affinity threshold (default: 0.05)\n");
         printf("  --dendritic          Enable biologically inspired dendritic micro-neuron compartmental FFN\n");
         printf("  --num-dendrites N    Number of dendritic branches per macro-neuron (default: 4)\n");
+        printf("  --prune RATIO        Apply magnitude weight pruning (e.g. 0.25 = 25%% zeroed weights)\n");
+        printf("  --low-rank RANK      Apply matrix low-rank factorization (Truncated SVD rank, e.g. 16, 32)\n");
+        printf("  --kv-quant TYPE      KV cache activation compression precision (int8, int4, fp16)\n");
+        printf("  --distill TEACHER    Student distillation teacher model reference or path\n");
         printf("  -v, --verbose        Show detailed tensor conversion progress\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
@@ -383,6 +387,10 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     int gateRankCli = RMDL_CEREBELLUM_DEFAULT_RANK;
     int numTopicsCli = 8, topKCli = 0;
     float coreRatioCli = 0.0f, thresholdCli = 0.05f;
+    float pruneRatioCli = 0.0f;
+    int lowRankCli = 0;
+    const char* kvQuantCli = NULL;
+    const char* distillCli = NULL;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
@@ -412,6 +420,14 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         } else if (strcmp(argv[i], "--num-dendrites") == 0 || strcmp(argv[i], "--dendrites") == 0) {
             dendriticCli = true;
             if (i + 1 < argc) numDendritesCli = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--prune") == 0 || strcmp(argv[i], "--prune-ratio") == 0) {
+            if (i + 1 < argc) pruneRatioCli = (float)atof(argv[++i]);
+        } else if (strcmp(argv[i], "--low-rank") == 0 || strcmp(argv[i], "--svd-rank") == 0) {
+            if (i + 1 < argc) lowRankCli = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--kv-quant") == 0) {
+            if (i + 1 < argc) kvQuantCli = argv[++i];
+        } else if (strcmp(argv[i], "--distill") == 0 || strcmp(argv[i], "--distilled") == 0) {
+            if (i + 1 < argc) distillCli = argv[++i];
         } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
             outputPath = argv[i];
         }
@@ -443,6 +459,22 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
         snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
                  ";dendritic;num-dendrites=%d", numDendritesCli);
     }
+    if (pruneRatioCli > 0.0f) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
+                 ";prune=%.2f", pruneRatioCli);
+    }
+    if (lowRankCli > 0) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
+                 ";low-rank=%d", lowRankCli);
+    }
+    if (kvQuantCli && strlen(kvQuantCli) > 0) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
+                 ";kv-quant=%s", kvQuantCli);
+    }
+    if (distillCli && strlen(distillCli) > 0) {
+        snprintf(fullPrecision + strlen(fullPrecision), sizeof(fullPrecision) - strlen(fullPrecision),
+                 ";distill=%s", distillCli);
+    }
     precision = fullPrecision;
 
     printf("======================================================================\n");
@@ -455,6 +487,10 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     if (topicIndexCli) printf("  Topic Indexing   : ENABLED (%d categories, %.0f%% universal core, Sparse FFN)\n", numTopicsCli, coreRatioCli * 100.0f);
     if (cerebellumCli) printf("  Cerebellum Gate  : ENABLED (Rank %d, dynamic block sparsity)\n", gateRankCli);
     if (dendriticCli) printf("  Dendritic Neurons: ENABLED (%d branches/macro-neuron, sub-cellular non-linear integration)\n", numDendritesCli);
+    if (pruneRatioCli > 0.0f) printf("  Pruning Ratio    : ENABLED (%.1f%% magnitude threshold zeroing)\n", pruneRatioCli * 100.0f);
+    if (lowRankCli > 0) printf("  Low-Rank Factor  : ENABLED (Truncated SVD Rank %d)\n", lowRankCli);
+    if (kvQuantCli) printf("  KV Cache Quant   : ENABLED (%s runtime compression)\n", kvQuantCli);
+    if (distillCli) printf("  Knowledge Distill: ENABLED (Teacher: %s)\n", distillCli);
     if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
     else printf("  Layers Limit     : Full Architecture (all layers)\n");
     printf("----------------------------------------------------------------------\n");
@@ -489,6 +525,18 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
     }
     if (st.dendritic) {
         printf("  * Dendritic Units    : %u Branches per Macro-Neuron (Sub-Cellular Non-Linear FFN)\n", st.numDendrites);
+    }
+    if (st.pruned) {
+        printf("  * Weight Pruning     : ENABLED (%.1f%% Sparsity achieved)\n", st.pruneRatio * 100.0f);
+    }
+    if (st.lowRank) {
+        printf("  * Low-Rank Factor    : ENABLED (Rank %u SVD Projection)\n", st.lowRankDim);
+    }
+    if (st.kvCompressed) {
+        printf("  * KV Cache Quant     : ENABLED (%s Runtime Activation Compression)\n", st.kvQuant);
+    }
+    if (st.distilled) {
+        printf("  * Distilled Student  : ENABLED (Teacher: %s)\n", st.teacherModel);
     }
     printf("  * Conversion Time    : %.2f ms (%.2f seconds)\n", st.durationMs, st.durationMs / 1000.0);
     printf("======================================================================\n");

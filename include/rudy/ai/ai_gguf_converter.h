@@ -29,6 +29,14 @@ typedef struct {
     float coreRatio;
     bool dendritic;
     uint32_t numDendrites;
+    bool pruned;
+    float pruneRatio;
+    bool lowRank;
+    uint32_t lowRankDim;
+    bool kvCompressed;
+    char kvQuant[16];
+    bool distilled;
+    char teacherModel[64];
 } GgufConvertStats;
 
 // Core C API for GGUF to RMDL conversion

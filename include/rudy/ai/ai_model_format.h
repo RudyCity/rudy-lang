@@ -32,6 +32,7 @@
 #define RMDL_FLAG_BLOCK_SCALED    0x00020000 // Fine-grained block/group scaling (e.g. 64 or 128 elements per scale)
 #define RMDL_FLAG_OUTLIER_FILTER  0x00040000 // Outlier deadzone & clipping applied
 #define RMDL_FLAG_NOISE_OPTIMIZED 0x00080000 // Full noise-reduction pipeline active
+#define RMDL_FLAG_PRUNED          0x00100000 // Model has magnitude or structured weight pruning applied
 #define RMDL_FLAG_Q8_0            0x00200000 // Block-level 32-element INT8 with FP16 scale (GGML Q8_0 parity)
 #define RMDL_FLAG_Q4_0            0x00400000 // Block-level 32-element 4-bit with FP16 scale (GGML Q4_0 parity)
 #define RMDL_FLAG_Q3_0            0x00800000 // Block-level 32-element 3-bit with FP16 scale (14 bytes/block)

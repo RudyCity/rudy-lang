@@ -220,5 +220,6 @@ void testAiRsiFrameworkSuite(void);
 void testDendriticArchSuite(void);
 void testDendriticEcosystemSuite(void);
 void testGgufDendriticSuite(void);
+void testModelCompressionSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
