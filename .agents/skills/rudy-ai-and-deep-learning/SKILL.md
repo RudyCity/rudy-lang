@@ -1512,3 +1512,51 @@ rudy gguf-to-rmdl minicpm.gguf -o minicpm_8l.rmdl -l 8 -q int8
 # Jalankan RSI terpandu Teacher model untuk melatih kembali student hasil pruning
 rudy ai_rsi/cli.rdy run --generations 5 --teacher models/teacher_minicpm.rmdl --reflection --curriculum
 ```
+
+---
+
+## 31. Straight-Through Estimator (STE) Ternary Backpropagation & Dendritic Bridge (v7.239.0)
+
+Rudy v7.239.0 menghadirkan implementasi komputasi diferensiasi biner/ternary tingkat lanjut melalui Straight-Through Estimator (STE) terintegrasi pada autograd engine, serta arsitektur modul biologis `nn.DendriticBridge` untuk injeksi kapasitas ekspresi non-linear ke model transformer hasil pemangkasan (*pruned models*):
+
+### A. Straight-Through Estimator (STE) Ternary Backpropagation
+1. **Dilema Diferensiasi Diskrit**:
+   - Fungsi kuantisasi ternary $W_{\text{discrete}} = \text{sign}(W) \cdot \mathbb{I}(|W| \ge \tau)$ memiliki turunan nol hampir di semua titik ($\frac{\partial W_d}{\partial W} = 0$), menyebabkan bobot laten kontinu macet total saat optimasi backpropagation konvensional.
+2. **Formulasi STE Native Rudy (`AUTOGRAD_TERNARY_STE`)**:
+   - Pada **Forward Pass**: Bobot laten FP kontinu $W_{\text{latent}}$ di-quantize ke discrete ternary $\{-s, 0, +s\}$ dengan skala aktif $s = \frac{1}{|S_{\text{act}}|} \sum |w_i|$ dan ambang batas $\tau = 0.7 \cdot s$.
+   - Pada **Backward Pass**: Gradien loss terhadap bobot ternarisasi diteruskan langsung (*straight-through*) ke bobot laten kontinu dalam rentang dinamis $[-1, +1]$:
+     $$\frac{\partial L}{\partial W_{\text{latent}}} = \frac{\partial L}{\partial W_{\text{discrete}}} \cdot \mathbb{I}(|W_{\text{latent}}| \le 1)$$
+   - Mengaktifkan fine-tuning kontinu pada layer `nn.BitLinear` dan modul terkuantisasi via in-place SGD optimizer.
+3. **API & Operator**:
+   - `torch.quantize_ternary_ste(tensor)`: Menghasilkan autograd computation node `AUTOGRAD_TERNARY_STE`.
+   - `nn.BitLinear`: Terintegrasi secara native dengan STE backpropagation dan pembiasan adaptif.
+
+### B. Modul Biologis `nn.DendriticBridge`
+1. **Konsep & Motivasi**:
+   - Model hasil pemangkasan lapisan (misal MiniCPM 42L ke 8L) sering kali kehilangan kapasitas modulasi non-linear intermediate.
+   - `nn.DendriticBridge` bertindak sebagai "jembatan komputasi sinaptik" biologis dengan percabangan mikro-dendritik independen yang diinjeksikan secara residual:
+     $$y = x + \alpha \cdot \text{DendriticLinear}(x)$$
+2. **Preservasi Aliran Identitas**:
+   - Parameter skala residual $\alpha$ (default `0.1`) menjamin sinyal identitas residual tidak terdistorsi sembari menambahkan cabang pemrosesan non-linear berdensitas tinggi.
+   - Mendukung pembelajaran in-place via backpropagation autograd untuk adaptasi representasi tanpa menambah dimensi layer utama.
+
+### C. Contoh Penggunaan
+
+```rudy
+import torch
+import nn
+
+# 1. Kuantisasi STE Ternary dengan Aliran Gradien Kontinu
+w_latent = torch.randn([64, 64], requires_grad=True)
+w_ternary = torch.quantize_ternary_ste(w_latent)
+
+loss = (w_ternary * 2.0).sum()
+loss.backward()
+# w_latent.grad terisi gradien STE non-nol secara mulus!
+
+# 2. Injeksi Dendritic Bridge pada Arsitektur
+bridge = nn.DendriticBridge(in_features=2048, branches=8, alpha=0.1)
+x = torch.randn([2, 2048], requires_grad=True)
+out = bridge(x)
+```
+

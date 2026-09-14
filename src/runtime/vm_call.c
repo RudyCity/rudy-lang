@@ -114,6 +114,8 @@ static inline bool invokeNativeMethod(ObjNative* native, int argCount) {
         return false;
     }
     Value result = native->function(totalArgs, vm.stackTop - totalArgs);
+    if (vm.frameCount == 0) return false;
+    if (vm.exceptionRaised) return true;
     vm.stackTop -= totalArgs;
     push(result);
     return true;
@@ -141,6 +143,8 @@ bool callValue(Value callee, int argCount) {
                     } else if (IS_NATIVE(initVal)) {
                         ObjNative* nat = AS_NATIVE(initVal);
                         nat->function(argCount + 1, vm.stackTop - argCount - 1);
+                        if (vm.frameCount == 0) return false;
+                        if (vm.exceptionRaised) return true;
                         vm.stackTop -= argCount;
                         return true;
                     }
@@ -189,6 +193,7 @@ bool callValue(Value callee, int argCount) {
                 }
                 Value result = native->function(argCount, vm.stackTop - argCount);
                 if (vm.frameCount == 0) return false;
+                if (vm.exceptionRaised) return true;
                 vm.stackTop -= argCount + 1;
                 push(result);
                 return true;
@@ -199,6 +204,7 @@ bool callValue(Value callee, int argCount) {
                 if (dictGetByCString(d, "type", &typeVal) && IS_STRING(typeVal)) {
                     Value result = nnForwardDict(d, argCount, vm.stackTop - argCount);
                     if (vm.frameCount == 0) return false;
+                    if (vm.exceptionRaised) return true;
                     vm.stackTop -= argCount + 1;
                     push(result);
                     return true;
@@ -215,6 +221,7 @@ bool callValue(Value callee, int argCount) {
                         Value result = pythonCallNative(argCount + 1, callArgs);
                         if (callArgs != stackBuf) free(callArgs);
                         if (vm.frameCount == 0) return false;
+                        if (vm.exceptionRaised) return true;
                         vm.stackTop -= argCount + 1;
                         push(result);
                         return true;
@@ -362,6 +369,8 @@ bool invoke(ObjString* name, int argCount) {
 
     Value result;
     if (callObjectMethod(receiver, name, argCount, vm.stackTop - argCount, &result)) {
+        if (vm.frameCount == 0) return false;
+        if (vm.exceptionRaised) return true;
         vm.stackTop -= argCount + 1;
         push(result);
         return true;

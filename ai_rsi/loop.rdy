@@ -5,8 +5,9 @@
 import rsi
 import time
 import os
+import torch
 from ai_rsi.evaluator import split_thinking, verify_solution, generate_with_reflection
-from ai_rsi.tasks import get_anchor_tasks, CurriculumTracker, generate_custom_tasks
+from ai_rsi.tasks import get_anchor_tasks, CurriculumTracker, generate_custom_tasks, get_default_tasks
 
 def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001,
                  out_path="improved_model.rmdl", ctx=None, train_mode="both",
@@ -14,6 +15,22 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
                  use_curriculum=False, export_asm=False, export_dashboard=True,
                  teacher_path=None, teacher_ctx=None):
     """Runs an authentic, closed-loop multi-generation recursive self-improvement loop with full capability suite."""
+    if tasks is None:
+        try:
+            tasks = get_default_tasks()[:4]
+        except:
+            tasks = []
+    if ctx is None and model_path and os.path.exists(model_path):
+        try:
+            ctx = torch.load_model(model_path)
+        except:
+            pass
+    if teacher_ctx is None and teacher_path and os.path.exists(teacher_path):
+        try:
+            teacher_ctx = torch.load_model(teacher_path)
+        except:
+            pass
+
     print("======================================================================")
     print("       Rudy AI Authentic Recursive Self-Improvement (RSI) Loop        ")
     print("======================================================================")
@@ -49,7 +66,9 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
     latest_lora = None
     latest_model = None
 
-    for g in range(1, generations + 1):
+    g = 1
+    while g <= generations:
+        print(f"--- RUNNING GENERATION {g}/{generations} ---")
         t0 = time.time()
         trajectories = []
         gen_tasks = tasks
@@ -159,10 +178,14 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
                 print(f"         [TRAINED RMDL] Exported RMDL model: {rmdl_file} (Q4_0)")
                 latest_model = rmdl_file
 
+        g = g + 1
+
     print("----------------------------------------------------------------------")
     telemetry = rsi.get_telemetry(session)
     final_score = telemetry.get("current_score", 0.0) * 100.0
     best_score = telemetry.get("best_score", 0.0) * 100.0
+    telemetry["final_score"] = final_score
+    telemetry["best_score"] = best_score
     promotions = int(telemetry.get("promotions", 0))
     rollbacks = int(telemetry.get("rollbacks", 0))
 
@@ -171,6 +194,16 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
         merged_file = out_path
         rsi.merge_lora(latest_model, latest_lora, merged_file, {"precision": "q4_0", "scaling": 1.0})
         print(f"[MERGER] Fused LoRA adapter into standalone RMDL: {merged_file}")
+    elif latest_model and os.path.exists(latest_model):
+        with open(latest_model, "rb") as f_in:
+            with open(out_path, "wb") as f_out:
+                f_out.write(f_in.read())
+        print(f"[EXPORT] Saved promoted RMDL checkpoint: {out_path}")
+    elif out_path and os.path.exists(model_path) and not os.path.exists(out_path):
+        with open(model_path, "rb") as f_in:
+            with open(out_path, "wb") as f_out:
+                f_out.write(f_in.read())
+        print(f"[EXPORT] Saved checkpoint: {out_path}")
 
     # Phase 5: AOT Neural Assembly Compilation
     if export_asm and latest_model and os.path.exists(latest_model):

@@ -323,7 +323,7 @@ int resolveUpvalue(Compiler* compiler, Token* name) {
 }
 
 void addLocal(Token name) {
-    if (current->localCount == UINT8_COUNT) {
+    if (current->localCount >= UINT8_COUNT) {
         error("Too many local variables in function.");
         return;
     }

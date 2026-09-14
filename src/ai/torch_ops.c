@@ -840,6 +840,16 @@ Value torchMergeHeadsNative(int argCount, Value* args) {
     return pop();
 }
 
+Value torchQuantizeTernarySTENative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.quantize_ternary_ste(tensor) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* t = AS_TENSOR(args[0]);
+    ObjTensor* q = autogradQuantizeTernarySTE(t);
+    return OBJ_VAL(q);
+}
+
 void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "split", torchSplitNative, -1);
     defineNativeInTable(&torchMod->globals, "chunk", torchChunkNative, -1);
@@ -848,6 +858,7 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "var", torchVarNative, -1);
     defineNativeInTable(&torchMod->globals, "std", torchStdNative, -1);
     defineNativeInTable(&torchMod->globals, "cumsum", torchCumsumNative, -1);
+    defineNativeInTable(&torchMod->globals, "quantize_ternary_ste", torchQuantizeTernarySTENative, 1);
 
     // Register extended tensor manipulation operations (triu, tril, masked_fill, permute, gather, full)
     registerTorchTensorOpsModule(torchMod);

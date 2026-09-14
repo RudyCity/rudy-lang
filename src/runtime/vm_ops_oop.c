@@ -425,6 +425,8 @@ bool vmExecuteCallMethod(ObjString* name, int argCount) {
     Value receiver = peek(argCount);
     Value result;
     if (callObjectMethod(receiver, name, argCount, vm.stackTop - argCount, &result)) {
+        if (vm.frameCount == 0) return false;
+        if (vm.exceptionRaised) return true;
         vm.stackTop -= (argCount + 1);
         push(result);
         return true;

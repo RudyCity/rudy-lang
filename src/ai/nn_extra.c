@@ -656,28 +656,20 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         Value wVal;
         if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
         ObjTensor* W = AS_TENSOR(wVal);
-        const double* wData = tensorGetDataOrDequant(W);
 
-        // Absmean quantization to {-1, 0, 1}
-        double absSum = 0.0;
-        for (int64_t i = 0; i < W->totalElements; i++) absSum += fabs(wData[i]);
-        double gamma = (absSum / (double)W->totalElements) + 1e-7;
-
-        ObjTensor* W_ternary = newTensor(W->ndim, W->shape);
+        ObjTensor* W_ternary = autogradQuantizeTernarySTE(W);
         push(OBJ_VAL(W_ternary));
-        for (int64_t i = 0; i < W->totalElements; i++) {
-            double scaled = wData[i] / gamma;
-            double rounded = round(scaled);
-            if (rounded > 1.0) rounded = 1.0;
-            if (rounded < -1.0) rounded = -1.0;
-            W_ternary->data[i] = rounded;
+
+        ObjTensor* out = autogradMatMul(x, W_ternary);
+        pop(); // W_ternary
+
+        Value biasVal;
+        if (dictGet(dict, OBJ_VAL(keyStr("bias")), &biasVal) && IS_TENSOR(biasVal)) {
+            push(OBJ_VAL(out));
+            out = autogradAdd(out, AS_TENSOR(biasVal));
+            pop();
         }
 
-        ObjTensor* outMat = autogradMatMul(x, W_ternary);
-        push(OBJ_VAL(outMat));
-        ObjTensor* out = autogradScalarMul(outMat, gamma);
-        pop(); // outMat
-        pop(); // W_ternary
         *outResult = OBJ_VAL(out);
         return true;
     }

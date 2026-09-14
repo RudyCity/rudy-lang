@@ -19,17 +19,22 @@ InterpretResult run(void) {
     goto loop_start; \
 } while (0)
 
+#define CHECK_EXCEPTION_RAISED() do { \
+    if (UNLIKELY(vm.exceptionRaised)) { \
+        if (vm.frameCount <= targetFrameCount) return INTERPRET_RUNTIME_ERROR; \
+        frame = &vm.frames[vm.frameCount - 1]; \
+        goto loop_start; \
+    } \
+} while (0)
+
     for (;;) {
     loop_start: ;
-        uint8_t instruction = READ_BYTE();
-        if (UNLIKELY(vm.isProfiling)) {
-            vm.opcodeCounts[instruction]++;
+        if (UNLIKELY(vm.exceptionRaised)) {
+            vm.exceptionRaised = false;
         }
+        uint8_t instruction = READ_BYTE();
         switch (instruction) {
-            case OP_CONSTANT: {
-                *vm.stackTop++ = READ_CONSTANT();
-                break;
-            }
+            case OP_CONSTANT: *vm.stackTop++ = READ_CONSTANT(); break;
             case OP_CONSTANT_16: {
                 uint16_t constIdx = (uint16_t)(READ_BYTE() << 8);
                 constIdx |= READ_BYTE();
@@ -412,6 +417,7 @@ InterpretResult run(void) {
                     }
                 }
                 if (!callValue(callee, argCount)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -431,12 +437,14 @@ InterpretResult run(void) {
                         if (nat->arity == 0 || nat->arity == -1) {
                             Value res = nat->function(0, vm.stackTop);
                             if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            CHECK_EXCEPTION_RAISED();
                             vm.stackTop[-1] = res;
                             break;
                         }
                     }
                 }
                 if (!callValue(callee, 0)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -456,6 +464,7 @@ InterpretResult run(void) {
                         if (nat->arity == 1 || nat->arity == -1) {
                             Value res = nat->function(1, vm.stackTop - 1);
                             if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            CHECK_EXCEPTION_RAISED();
                             vm.stackTop[-2] = res;
                             vm.stackTop--;
                             break;
@@ -463,6 +472,7 @@ InterpretResult run(void) {
                     }
                 }
                 if (!callValue(callee, 1)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -482,6 +492,7 @@ InterpretResult run(void) {
                         if (nat->arity == 2 || nat->arity == -1) {
                             Value res = nat->function(2, vm.stackTop - 2);
                             if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            CHECK_EXCEPTION_RAISED();
                             vm.stackTop[-3] = res;
                             vm.stackTop -= 2;
                             break;
@@ -489,6 +500,7 @@ InterpretResult run(void) {
                     }
                 }
                 if (!callValue(callee, 2)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -508,6 +520,7 @@ InterpretResult run(void) {
                         if (nat->arity == 3 || nat->arity == -1) {
                             Value res = nat->function(3, vm.stackTop - 3);
                             if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                            CHECK_EXCEPTION_RAISED();
                             vm.stackTop[-4] = res;
                             vm.stackTop -= 3;
                             break;
@@ -515,15 +528,18 @@ InterpretResult run(void) {
                     }
                 }
                 if (!callValue(callee, 3)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
             case OP_CALL_VARARGS:
                 if (!vmExecuteCallVarargs(READ_BYTE())) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             case OP_CALL_KW:
                 if (!vmExecuteCallKw(READ_BYTE())) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             case OP_CLOSURE:
@@ -551,16 +567,10 @@ InterpretResult run(void) {
             case OP_RETURN: {
                 Value result = vm.stackTop[-1];
                 if (UNLIKELY(vm.openUpvalues != NULL)) closeUpvalues(frame->slots);
-                if (UNLIKELY(frame->closure->function->isGenerator)) {
+                bool isGen = UNLIKELY(frame->closure->function->isGenerator);
+                if (isGen) {
                     if (frame->generator != NULL) frame->generator->isCompleted = true;
                     else if (IS_GENERATOR(frame->slots[0])) AS_GENERATOR(frame->slots[0])->isCompleted = true;
-                    vm.frameCount--;
-                    while (vm.tryHandlerCount > 0 && vm.tryHandlers[vm.tryHandlerCount - 1].frameIndex > vm.frameCount) {
-                        vm.tryHandlerCount--;
-                    }
-                    frame->slots[0] = result;
-                    vm.stackTop = frame->slots + 1;
-                    return INTERPRET_OK;
                 }
                 vm.frameCount--;
                 while (vm.tryHandlerCount > 0 && vm.tryHandlers[vm.tryHandlerCount - 1].frameIndex > vm.frameCount) {
@@ -568,7 +578,7 @@ InterpretResult run(void) {
                 }
                 frame->slots[0] = result;
                 vm.stackTop = frame->slots + 1;
-                if (UNLIKELY(vm.frameCount <= targetFrameCount)) return INTERPRET_OK;
+                if (isGen || UNLIKELY(vm.frameCount <= targetFrameCount)) return INTERPRET_OK;
                 frame--;
                 break;
             }
@@ -718,6 +728,7 @@ InterpretResult run(void) {
                     }
                 }
                 if (!invoke(method, argCount)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -725,6 +736,7 @@ InterpretResult run(void) {
             case OP_INVOKE_KW_16: {
                 ObjString* method = (instruction == OP_INVOKE_KW_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteInvokeKw(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -732,6 +744,7 @@ InterpretResult run(void) {
             case OP_INVOKE_VARARGS_16: {
                 ObjString* method = (instruction == OP_INVOKE_VARARGS_16) ? READ_SHORT_STRING() : READ_STRING();
                 if (!vmExecuteInvokeVarargs(method, READ_BYTE())) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -739,6 +752,7 @@ InterpretResult run(void) {
                 ObjString* method = READ_STRING();
                 int argCount = READ_BYTE();
                 if (!invokeFromClass(AS_CLASS(pop()), method, argCount)) return INTERPRET_RUNTIME_ERROR;
+                CHECK_EXCEPTION_RAISED();
                 frame = &vm.frames[vm.frameCount - 1];
                 break;
             }
@@ -923,6 +937,7 @@ InterpretResult run(void) {
                     frame = &vm.frames[vm.frameCount - 1];
                     goto loop_start;
                 }
+                CHECK_EXCEPTION_RAISED();
                 break;
             }
             case OP_GET_ATTR: {

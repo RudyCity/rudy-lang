@@ -218,6 +218,10 @@ void autogradBackward(ObjTensor* root) {
         }
 
         switch (node->op) {
+            case AUTOGRAD_TERNARY_STE: {
+                if (node->prev1) autogradAccumulateGrad(node->prev1, node->grad->data, node->grad->totalElements);
+                break;
+            }
             case AUTOGRAD_ADD: {
                 if (node->prev1) autogradAccumulateGrad(node->prev1, node->grad->data, node->grad->totalElements);
                 if (node->prev2) autogradAccumulateGrad(node->prev2, node->grad->data, node->grad->totalElements);

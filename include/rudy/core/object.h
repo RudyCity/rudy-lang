@@ -209,7 +209,8 @@ typedef enum {
     AUTOGRAD_ATTENTION,
     AUTOGRAD_TRANSPOSE,
     AUTOGRAD_SOFTMAX,
-    AUTOGRAD_RESHAPE
+    AUTOGRAD_RESHAPE,
+    AUTOGRAD_TERNARY_STE
 } AutogradOp;
 
 typedef struct ObjTensor {

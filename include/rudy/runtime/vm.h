@@ -61,6 +61,7 @@ typedef struct {
     Value activeExceptionStack[32];
     int activeExceptionCount;
     Value lastTraceback;
+    bool exceptionRaised;
 
     size_t bytesAllocated;
     size_t nextGC;

@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.239.0] - 2026-09-14
+
+- **Straight-Through Estimator (STE) Ternary Backpropagation & Dendritic Bridge Injection (`src/ai/`, `include/rudy/ai/`, `src/runtime/`)**:
+  - **Straight-Through Estimator (STE) Ternary Autograd Node (`AUTOGRAD_TERNARY_STE`)**: Added dedicated `autogradQuantizeTernarySTE()` kernel and backward operator in `src/ai/autograd_engine.c`. Enables computing continuous gradient updates ($\frac{\partial L}{\partial W_{\text{latent}}} = \frac{\partial L}{\partial W_{\text{ternary}}} \cdot \mathbb{I}(|w| \le 1)$) across non-differentiable discrete ternary weights $\{-s, 0, +s\}$, solving weight stagnation during BitNet/ternary fine-tuning.
+  - **BitLinear In-Place STE Quantization**: Upgraded `nn.BitLinear` forward execution in `src/ai/nn_extra.c` to bind continuous latent weights to discrete ternary states with active-weight scaling and bias support.
+  - **Biologically Inspired Dendritic Bridge Module (`nn.DendriticBridge`)**: Implemented residual micro-neuron bridge module in `src/ai/ai_dendritic_transformer.c` ($y = x + \alpha \cdot \text{DendriticLinear}(x)$) allowing non-linear biological branch expressivity to be injected between pruned transformer layers with calibrated residual scaling $\alpha$.
+  - **VM Exception Handler Stack Preservation Fix**: Resolved stack pointer corruption where native C function errors caught inside `try: ... except:` popped caller frame local variables. Added `vm.exceptionRaised` state guard to `vm_core.c`, `vm_call.c`, `vm_ops_oop.c`, and opcode dispatch loops (`OP_CALL_0..3`, `OP_CALL`, `OP_INVOKE`).
+  - **Authentic 5-Generation Teacher RSI Verification**: Successfully ran 5-generation teacher-supervised autonomous RSI on 8-layer pruned MiniCPM model (`ai_rsi/run_minicpm5_teacher_rsi.rdy`), generating interactive telemetry dashboard (`build/rsi_dashboard.html`) and exporting checkpoint `build/minicpm5_2b_teacher_rsi_5gen.rmdl`.
+  - **Example 149**: Added `examples/149_ste_ternary_and_dendritic_bridge.rdy` demonstrating STE ternary training and dendritic bridge residual flow.
+
 ## [7.238.0] - 2026-09-14
 
 - **Uniform Stride Middle-Layer Pruning & BitNet Mixed-Precision Ternary Calibration (`src/ai/`, `ai_rsi/`)**:

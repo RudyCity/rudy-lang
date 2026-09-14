@@ -600,3 +600,49 @@ ObjTensor* autogradL1Loss(ObjTensor* pred, ObjTensor* target) {
     return out;
 }
 
+ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a) {
+    if (a == NULL) return NULL;
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    const double* aData = tensorGetDataOrDequant(a);
+    int64_t count = a->totalElements;
+
+    if (aData != NULL && count > 0) {
+        double absSum = 0.0;
+        for (int64_t i = 0; i < count; i++) {
+            absSum += fabs(aData[i]);
+        }
+        double meanAbs = absSum / (double)count;
+        double tau = 0.5 * meanAbs;
+
+        double activeSum = 0.0;
+        int64_t activeCount = 0;
+        for (int64_t i = 0; i < count; i++) {
+            double v = fabs(aData[i]);
+            if (v >= tau) {
+                activeSum += v;
+                activeCount++;
+            }
+        }
+        double scale = (activeCount > 0) ? (activeSum / (double)activeCount) : (meanAbs > 1e-7 ? meanAbs : 1.0);
+
+        for (int64_t i = 0; i < count; i++) {
+            double v = aData[i];
+            if (v > tau) {
+                out->data[i] = scale;
+            } else if (v < -tau) {
+                out->data[i] = -scale;
+            } else {
+                out->data[i] = 0.0;
+            }
+        }
+    }
+
+    if (a->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_TERNARY_STE;
+        out->prev1 = a;
+    }
+    return out;
+}
+
+

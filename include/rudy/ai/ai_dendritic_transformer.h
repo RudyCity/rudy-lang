@@ -15,6 +15,9 @@ Value nnDendriticFFNNative(int argCount, Value* args);
 // nn.DendriticTransformerBlock(d_model, n_heads, d_ffn, [num_dendrites=4])
 Value nnDendriticTransformerBlockNative(int argCount, Value* args);
 
+// nn.DendriticBridge(dim, [num_dendrites=4], [alpha=0.1])
+Value nnDendriticBridgeNative(int argCount, Value* args);
+
 // Forward evaluation dispatch hook
 bool nnForwardDendriticTransformer(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult);
 

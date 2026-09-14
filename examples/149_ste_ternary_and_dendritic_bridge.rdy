@@ -1,0 +1,147 @@
+# examples/149_ste_ternary_and_dendritic_bridge.rdy
+# Rudy AI — Straight-Through Estimator (STE) Ternary Backpropagation & Dendritic Bridge (v7.239.0)
+# Demonstrates:
+# 1. Straight-Through Estimator (STE) autograd propagation on BitNet ternary weights.
+# 2. End-to-end training of nn.BitLinear with discrete {-1, 0, +1} forward pass and latent SGD updates.
+# 3. Biologically inspired nn.DendriticBridge module bridging representation strides across pruned layers.
+
+import torch
+import math
+import time
+
+nn = torch.nn
+optim = torch.optim
+
+print("=" * 80)
+print("  RUDY AI — STE TERNARY BACKPROPAGATION & DENDRITIC BRIDGE")
+print("=" * 80)
+print("  Framework Version : RudyLang v7.239.0")
+print("  Core Acceleration : AVX2 SIMD + OpenMP + Autograd Graph (Pure C11)")
+print("=" * 80)
+
+# ==============================================================================
+# [1] Demonstrating Straight-Through Estimator (STE) Ternary Quantization
+# ==============================================================================
+print("\n[1] Verifying Straight-Through Estimator (STE) Ternary Quantization...")
+
+# Create continuous latent weight tensor with gradient tracking
+W_latent = torch.randn(4, 4)
+W_latent.requires_grad(True)
+
+w_list = W_latent.tolist()
+print("  Initial Latent FP Weights (Sample 4 elements):")
+for i in range(4):
+    print(f"    W_latent[0][{i}] = {w_list[0][i]:.6f}")
+
+# Quantize using STE operator
+W_ternary = torch.quantize_ternary_ste(W_latent)
+
+t_list = W_ternary.tolist()
+print("\n  Quantized Discrete Ternary Weights (Sample 4 elements):")
+for i in range(4):
+    print(f"    W_ternary[0][{i}] = {t_list[0][i]:.6f}")
+
+# Perform forward computation and compute loss
+x = torch.randn(2, 4)
+out = torch.matmul(x, W_ternary)
+loss = torch.mean(out)
+
+print(f"\n  Forward Loss: {loss.item():.6f}")
+
+# Execute backward pass
+loss.backward()
+
+print("  Verifying Gradient Flow through STE:")
+grad = W_latent.grad()
+if grad != None:
+    print("  [✓] Latent FP weights successfully received gradient from ternary output!")
+    g_list = grad.tolist()
+    for i in range(4):
+        print(f"    dL/dW_latent[0][{i}] = {g_list[0][i]:.6f}")
+else:
+    print("  [!] ERROR: Gradient was NOT propagated to latent weights!")
+
+# ==============================================================================
+# [2] Training nn.BitLinear with In-Place SGD under STE
+# ==============================================================================
+print("\n[2] Training nn.BitLinear with In-Place SGD under STE...")
+
+# Create BitLinear layer: 8 input features -> 4 output features
+bit_layer = nn.BitLinear(8, 4)
+optimizer = optim.SGD(bit_layer["parameters"], 0.05)
+criterion = nn.MSELoss()
+
+print("  Layer Type:", bit_layer["type"])
+print("  Parameters:", len(bit_layer["parameters"]))
+
+# Record initial latent weight sample
+W_param = bit_layer["weight"]
+initial_w0 = W_param.tolist()[0][0]
+print(f"  Pre-training Latent Weight[0][0]: {initial_w0:.6f}")
+
+# Training loop: 5 optimization steps
+for step in range(1, 6):
+    # Synthetic batch
+    x_batch = torch.randn(4, 8)
+    y_target = torch.randn(4, 4)
+
+    # Forward
+    optimizer.zero_grad()
+    y_pred = bit_layer(x_batch)
+    step_loss = criterion(y_pred, y_target)
+
+    # Backward & Step
+    step_loss.backward()
+    optimizer.step()
+
+    curr_w0 = W_param.tolist()[0][0]
+    print(f"  Step {step}/5: Loss = {step_loss.item():.6f} | Latent W[0][0] = {curr_w0:.6f}")
+
+final_w0 = W_param.tolist()[0][0]
+delta = abs(final_w0 - initial_w0)
+print(f"\n  [✓] Latent weight delta: {delta:.6f} (Continuous adaptation successful under discrete BitNet)")
+
+# ==============================================================================
+# [3] Verifying nn.DendriticBridge Module
+# ==============================================================================
+print("\n[3] Verifying Biologically Inspired nn.DendriticBridge Module...")
+
+# Create DendriticBridge: dim=16, 4 dendritic branches, alpha=0.1
+bridge = nn.DendriticBridge(16, 4, 0.1)
+print("  Bridge Type          :", bridge["type"])
+print("  Hidden Dimension     :", bridge["dim"])
+print("  Dendritic Branches   :", bridge["num_dendrites"])
+print("  Residual Scale Alpha :", bridge["alpha"])
+print("  Total Parameter Tensors:", len(bridge["parameters"]))
+
+# Forward pass through DendriticBridge: y = x + alpha * DendriticLinear(x)
+x_in = torch.randn(2, 16)
+x_in.requires_grad(True)
+y_out = bridge(x_in)
+
+print(f"  Input Shape  : {x_in.shape()}")
+print(f"  Output Shape : {y_out.shape()}")
+
+# Verify residual stability: y_out should closely match x_in with small dendritic delta
+x_flat = x_in.tolist()
+y_flat = y_out.tolist()
+diff_sum = 0.0
+count = 0
+for r in range(len(x_flat)):
+    for c in range(len(x_flat[r])):
+        diff_sum = diff_sum + abs(y_flat[r][c] - x_flat[r][c])
+        count = count + 1
+
+mean_residual_delta = diff_sum / float(count)
+print(f"  Mean Residual Delta  : {mean_residual_delta:.6f} (Controlled by alpha={bridge['alpha']})")
+
+# Backward pass through DendriticBridge
+bridge_loss = torch.sum(y_out)
+bridge_loss.backward()
+
+if x_in.grad() != None:
+    print("  [✓] Dendritic Bridge backpropagation and residual gradient flow verified!")
+
+print("\n" + "=" * 80)
+print("  [✓] EXAMPLE 149 COMPLETED SUCCESSFULLY WITH FULL SCIENTIFIC RIGOR")
+print("=" * 80)

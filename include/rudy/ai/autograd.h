@@ -41,6 +41,7 @@ ObjTensor* autogradConv2d(ObjTensor* input, ObjTensor* weight, ObjTensor* bias, 
 ObjTensor* autogradMaxPool2d(ObjTensor* input, int kernel_size, int stride, int padding);
 ObjTensor* autogradAvgPool2d(ObjTensor* input, int kernel_size, int stride, int padding);
 ObjTensor* autogradAttention(ObjTensor* Q, ObjTensor* K, ObjTensor* V, ObjTensor* mask, bool is_causal);
+ObjTensor* autogradQuantizeTernarySTE(ObjTensor* a);
 
 // Backward pass: executes reverse topological traversal & gradient propagation
 void autogradBackward(ObjTensor* root);

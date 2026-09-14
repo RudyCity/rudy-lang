@@ -174,7 +174,68 @@ Value nnDendriticTransformerBlockNative(int argCount, Value* args) {
 }
 
 // ============================================================================
-// 3. Forward Evaluation Dispatch Hook
+// 3. nn.DendriticBridge Constructor (Biological Residual Bridging Adapter)
+// ============================================================================
+
+Value nnDendriticBridgeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_NUMBER(args[0])) {
+        runtimeError("nn.DendriticBridge(dim, [num_dendrites=4], [alpha=0.1]) requires dim.");
+        return NONE_VAL;
+    }
+    int64_t dim = (int64_t)AS_NUMBER(args[0]);
+    int64_t num_dendrites = 4;
+    double alpha = 0.1;
+
+    if (argCount >= 2 && IS_NUMBER(args[1])) {
+        num_dendrites = (int64_t)AS_NUMBER(args[1]);
+    }
+    if (argCount >= 3 && IS_NUMBER(args[2])) {
+        alpha = AS_NUMBER(args[2]);
+    }
+    if (num_dendrites < 1) num_dendrites = 1;
+
+    // Internal DendriticLinear module (dim -> dim)
+    Value dlArgs[4];
+    dlArgs[0] = NUMBER_VAL((double)dim);
+    dlArgs[1] = NUMBER_VAL((double)dim);
+    dlArgs[2] = NUMBER_VAL((double)num_dendrites);
+    dlArgs[3] = OBJ_VAL(copyString("silu", 4));
+    push(dlArgs[3]);
+
+    Value dlVal = nnDendriticLinearNative(4, dlArgs);
+    pop(); // dlArgs[3]
+    if (!IS_DICT(dlVal)) return NONE_VAL;
+    push(dlVal);
+    ObjDict* dlDict = AS_DICT(dlVal);
+
+    // Aggregate parameters
+    ObjList* params = newList();
+    push(OBJ_VAL(params));
+    Value dlParamsVal;
+    if (dictGetByCString(dlDict, "parameters", &dlParamsVal) && IS_LIST(dlParamsVal)) {
+        ObjList* dlParams = AS_LIST(dlParamsVal);
+        for (int i = 0; i < dlParams->items.count; i++) {
+            listAppend(params, dlParams->items.values[i]);
+        }
+    }
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("DendriticBridge", 15)));
+    dictSetByCString(d, "dim", INT_VAL(dim));
+    dictSetByCString(d, "num_dendrites", INT_VAL(num_dendrites));
+    dictSetByCString(d, "alpha", FLOAT_VAL(alpha));
+    dictSetByCString(d, "dendritic_layer", dlVal);
+    dictSetByCString(d, "parameters", OBJ_VAL(params));
+
+    pop(); // d
+    pop(); // params
+    pop(); // dlVal
+    return OBJ_VAL(d);
+}
+
+// ============================================================================
+// 4. Forward Evaluation Dispatch Hook
 // ============================================================================
 
 bool nnForwardDendriticTransformer(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult) {
@@ -265,15 +326,48 @@ bool nnForwardDendriticTransformer(const char* typeName, ObjDict* dict, int argC
         return true;
     }
 
+    if (strcmp(typeName, "DendriticBridge") == 0) {
+        Value dlVal, alphaVal;
+        if (!dictGetByCString(dict, "dendritic_layer", &dlVal) || !IS_DICT(dlVal)) {
+            return false;
+        }
+        double alpha = 0.1;
+        if (dictGetByCString(dict, "alpha", &alphaVal) && IS_NUMBER(alphaVal)) {
+            alpha = AS_NUMBER(alphaVal);
+        }
+
+        // 1. Forward through dendritic spine layer: h_bridge = DendriticLinear(x)
+        Value xVal = OBJ_VAL(x);
+        Value hVal = nnForwardDict(AS_DICT(dlVal), 1, &xVal);
+        if (!IS_TENSOR(hVal)) return false;
+        push(hVal);
+
+        // 2. Scale by alpha: h_scaled = alpha * h_bridge
+        ObjTensor* hScaled = autogradScalarMul(AS_TENSOR(hVal), alpha);
+        pop(); // hVal
+        if (!hScaled) return false;
+        push(OBJ_VAL(hScaled));
+
+        // 3. Biological residual bridge: y = x + h_scaled
+        ObjTensor* y = autogradAdd(x, hScaled);
+        pop(); // hScaled
+        if (!y) return false;
+
+        *outResult = OBJ_VAL(y);
+        return true;
+    }
+
     return false;
 }
 
 // ============================================================================
-// 4. Module Registration Hook
+// 5. Module Registration Hook
 // ============================================================================
 
 void registerDendriticTransformerModule(ObjModule* torchMod, ObjModule* nnMod) {
     (void)torchMod;
     defineNativeInTable(&nnMod->globals, "DendriticFFN", nnDendriticFFNNative, -1);
     defineNativeInTable(&nnMod->globals, "DendriticTransformerBlock", nnDendriticTransformerBlockNative, -1);
+    defineNativeInTable(&nnMod->globals, "DendriticBridge", nnDendriticBridgeNative, -1);
 }
+

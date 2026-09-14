@@ -12,6 +12,7 @@ void resetStack(void) {
     vm.openUpvalues = NULL;
     vm.tryHandlerCount = 0;
     vm.activeExceptionCount = 0;
+    vm.exceptionRaised = false;
     vm.lastTraceback = NONE_VAL;
     for (int i = 0; i < 32; i++) vm.activeExceptionStack[i] = NONE_VAL;
     memset(vm.frames, 0, sizeof(vm.frames));
@@ -42,6 +43,7 @@ void raiseException(Value exceptionVal) {
                 frame->ip = handler->catchIp;
             }
             push(exceptionVal);
+            vm.exceptionRaised = true;
             return;
         }
         // Type didn't match — pop handler and try the next one
