@@ -57,7 +57,6 @@ def generate_custom_tasks(domain="all", count=6):
         if domain == "all" or t["domain"] == domain:
             results.append(t)
     while len(results) < count:
-        # Augment with synthetic variations
         idx = len(results) + 1
         results.append({
             "id": f"RSI_SYN_{idx}",
@@ -67,3 +66,104 @@ def generate_custom_tasks(domain="all", count=6):
             "difficulty": 0.5
         })
     return results[:count]
+
+# -----------------------------------------------------------------------------
+# Anti-Catastrophic Forgetting Guard: Multi-Domain Anchor Benchmark Matrix
+# -----------------------------------------------------------------------------
+
+ANCHOR_BENCHMARK_TASKS = [
+    {
+        "id": "anchor_math_mult",
+        "domain": "math",
+        "difficulty": 0.3,
+        "prompt": "What is 15 * 14? Calculate step by step. Answer:",
+        "target": "210"
+    },
+    {
+        "id": "anchor_logic_socrates",
+        "domain": "logic",
+        "difficulty": 0.3,
+        "prompt": "All humans are mortal. Socrates is a human. Therefore, what is Socrates?",
+        "target": "mortal"
+    },
+    {
+        "id": "anchor_code_even",
+        "domain": "coding",
+        "difficulty": 0.4,
+        "prompt": "Write a Python function is_even(n) returning True if n is even.",
+        "target": "% 2"
+    },
+    {
+        "id": "anchor_fact_paris",
+        "domain": "knowledge",
+        "difficulty": 0.2,
+        "prompt": "What is the capital city of France?",
+        "target": "Paris"
+    }
+]
+
+def get_anchor_tasks():
+    """Returns fixed cross-domain anchor tasks for Anti-Catastrophic Forgetting verification."""
+    return ANCHOR_BENCHMARK_TASKS
+
+def synthesize_task_mutations(seed_tasks, difficulty_delta=0.15, count=4):
+    """Synthesizes autonomous task mutations with elevated difficulty tiers (Curriculum Learning)."""
+    mutated = []
+    for idx, t in enumerate(seed_tasks):
+        if len(mutated) >= count:
+            break
+        d = t.get("domain", "coding")
+        diff = min(1.0, t.get("difficulty", 0.4) + difficulty_delta)
+
+        if d == "math":
+            mutated.append({
+                "id": f"{t['id']}_MUT_T{idx+1}",
+                "domain": "math",
+                "difficulty": diff,
+                "prompt": f"{t['prompt']} Also calculate the square of the result plus 15.",
+                "target": t.get("target", "0")
+            })
+        elif d == "coding":
+            mutated.append({
+                "id": f"{t['id']}_MUT_T{idx+1}",
+                "domain": "coding",
+                "difficulty": diff,
+                "prompt": f"{t['prompt']} Optimize for O(1) auxiliary memory and handle empty input gracefully.",
+                "target": t.get("target", "return")
+            })
+        else:
+            mutated.append({
+                "id": f"{t['id']}_MUT_T{idx+1}",
+                "domain": d,
+                "difficulty": diff,
+                "prompt": f"{t['prompt']} Explain the root cause or deductive basis in one concise sentence.",
+                "target": t.get("target", "")
+            })
+    return mutated
+
+class CurriculumTracker:
+    """Manages autonomous difficulty progression across recursive generations."""
+    def __init__(self, initial_level=1, advance_threshold=0.85):
+        self.level = initial_level
+        self.advance_threshold = advance_threshold
+        self.history = []
+
+    def update(self, generation, mean_score):
+        promoted = (mean_score >= self.advance_threshold)
+        self.history.append({
+            "generation": generation,
+            "score": mean_score,
+            "level": self.level,
+            "promoted": promoted
+        })
+        if promoted and self.level < 5:
+            self.level = self.level + 1
+            return True
+        return False
+
+    def get_tasks_for_generation(self, gen_idx, count=6):
+        base = generate_custom_tasks("all", count)
+        if self.level > 1:
+            return synthesize_task_mutations(base, 0.12 * (self.level - 1), count)
+        return base
+

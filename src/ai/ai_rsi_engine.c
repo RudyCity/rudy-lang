@@ -502,10 +502,59 @@ Value rsiStepNative(int argCount, Value* args) {
     push(curatedVal);
     ObjList* curated = AS_LIST(curatedVal);
 
-    // 3. Safety Guardrail: Check for regression (PROMOTE vs ROLLBACK)
+    // 3. Safety Guardrail: Check for regression & Anti-Catastrophic Forgetting
+    bool anchorFailed = false;
+    double anchorScore = 1.0;
+    if (argCount >= 4 && IS_LIST(args[3])) {
+        ObjList* anchorList = AS_LIST(args[3]);
+        if (anchorList->items.count > 0) {
+            double aSum = 0.0;
+            int aCount = 0;
+            for (int k = 0; k < anchorList->items.count; k++) {
+                Value at = anchorList->items.values[k];
+                if (IS_DICT(at)) {
+                    Value as = NONE_VAL;
+                    if (dictGetStr(AS_DICT(at), "score", &as) && IS_NUMBER(as)) {
+                        aSum += AS_NUMBER(as);
+                        aCount++;
+                    }
+                }
+            }
+            if (aCount > 0) anchorScore = aSum / (double)aCount;
+            Value vAnchorBase = NONE_VAL;
+            double anchorBase = 0.70;
+            if (dictGetStr(session, "anchor_baseline_score", &vAnchorBase) && IS_NUMBER(vAnchorBase)) {
+                anchorBase = AS_NUMBER(vAnchorBase);
+            } else {
+                dictSetStr(session, "anchor_baseline_score", NUMBER_VAL(anchorScore));
+                anchorBase = anchorScore;
+            }
+            double anchorTol = 0.03;
+            if (dictGetStr(session, "config", &vCfg) && IS_DICT(vCfg)) {
+                Value va;
+                if (dictGetStr(AS_DICT(vCfg), "anchor_tolerance", &va) && IS_NUMBER(va)) {
+                    anchorTol = AS_NUMBER(va);
+                }
+            }
+            if (anchorScore < (anchorBase - anchorTol)) {
+                anchorFailed = true;
+            }
+        }
+    }
+
     bool promoted = false;
-    if (candidateScore >= (currentScore - regTol) || currentGen == 0) {
+    const char* actionName = "ROLLBACK_REGRESSION";
+
+    if (anchorFailed) {
+        promoted = false;
+        actionName = "ROLLBACK_FORGETTING";
+        Value vRoll;
+        double rollCount = 0.0;
+        if (dictGetStr(session, "rollbacks", &vRoll) && IS_NUMBER(vRoll)) rollCount = AS_NUMBER(vRoll);
+        dictSetStr(session, "rollbacks", NUMBER_VAL(rollCount + 1.0));
+    } else if (candidateScore >= (currentScore - regTol) || currentGen == 0) {
         promoted = true;
+        actionName = "PROMOTE_CHECKPOINT";
         dictSetStr(session, "current_score", NUMBER_VAL(candidateScore));
 
         Value vBest;
@@ -521,6 +570,8 @@ Value rsiStepNative(int argCount, Value* args) {
         dictSetStr(session, "promotions", NUMBER_VAL(promCount + 1.0));
     } else {
         // Rollback on regression: preserve prior best score
+        promoted = false;
+        actionName = "ROLLBACK_REGRESSION";
         Value vRoll;
         double rollCount = 0.0;
         if (dictGetStr(session, "rollbacks", &vRoll) && IS_NUMBER(vRoll)) rollCount = AS_NUMBER(vRoll);
@@ -540,7 +591,7 @@ Value rsiStepNative(int argCount, Value* args) {
         dictSetStr(entry, "loss", NUMBER_VAL(finalLoss));
         dictSetStr(entry, "curated_samples", NUMBER_VAL((double)curated->items.count));
         dictSetStr(entry, "promoted", BOOL_VAL(promoted));
-        dictSetStr(entry, "action", OBJ_VAL(rStr(promoted ? "PROMOTE_CHECKPOINT" : "ROLLBACK_REGRESSION")));
+        dictSetStr(entry, "action", OBJ_VAL(rStr(actionName)));
         writeValueArray(&history->items, OBJ_VAL(entry));
         pop(); // entry
     }
@@ -552,7 +603,7 @@ Value rsiStepNative(int argCount, Value* args) {
     dictSetStr(stepRes, "score", NUMBER_VAL(candidateScore));
     dictSetStr(stepRes, "loss", NUMBER_VAL(finalLoss));
     dictSetStr(stepRes, "curated_count", NUMBER_VAL((double)curated->items.count));
-    dictSetStr(stepRes, "action", OBJ_VAL(rStr(promoted ? "PROMOTE" : "ROLLBACK")));
+    dictSetStr(stepRes, "action", OBJ_VAL(rStr(promoted ? "PROMOTE" : (anchorFailed ? "ROLLBACK_FORGETTING" : "ROLLBACK"))));
 
     pop(); // stepRes
     pop(); // curatedVal
@@ -683,8 +734,13 @@ void registerBuiltinRsi(void) {
     defineNativeInTable(&mod->globals, "evaluate", rsiEvaluateNative, 2);
     defineNativeInTable(&mod->globals, "curate_dataset", rsiCurateDatasetNative, -1);
     defineNativeInTable(&mod->globals, "export_dataset", rsiExportDatasetNative, 2);
+    defineNativeInTable(&mod->globals, "curate_preference_dataset", rsiCuratePreferenceDatasetNative, -1);
+    defineNativeInTable(&mod->globals, "export_preference_dataset", rsiExportPreferenceDatasetNative, 2);
     defineNativeInTable(&mod->globals, "train_lora", rsiTrainLoraNative, -1);
+    defineNativeInTable(&mod->globals, "train_dpo", rsiTrainDpoNative, -1);
+    defineNativeInTable(&mod->globals, "merge_lora", rsiMergeLoraNative, -1);
     defineNativeInTable(&mod->globals, "retrain_model", rsiRetrainModelNative, -1);
+    defineNativeInTable(&mod->globals, "export_dashboard", rsiExportDashboardNative, 2);
     defineNativeInTable(&mod->globals, "get_telemetry", rsiGetTelemetryNative, 1);
     defineNativeInTable(&mod->globals, "version", rsiVersionNative, 0);
 }

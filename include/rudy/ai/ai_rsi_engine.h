@@ -50,6 +50,26 @@ Value rsiGetTelemetryNative(int argCount, Value* args);
 // rsi.version() -> string
 Value rsiVersionNative(int argCount, Value* args);
 
+// Curates positive (chosen) and negative (rejected) preference pairs for Direct Preference Optimization
+// rsi.curate_preference_dataset(trajectories, [min_margin]) -> list of preference pairs
+Value rsiCuratePreferenceDatasetNative(int argCount, Value* args);
+
+// Exports preference pairs to disk as structured JSON for DPO training
+// rsi.export_preference_dataset(preference_pairs, file_path) -> number of exported samples
+Value rsiExportPreferenceDatasetNative(int argCount, Value* args);
+
+// Trains and exports a DPO-aligned adapter (.lora) directly from an RSI preference dataset
+// rsi.train_dpo(model_path, out_adapter_path, [options]) -> dict
+Value rsiTrainDpoNative(int argCount, Value* args);
+
+// Fuses/merges a LoRA adapter directly into a base model (.rmdl) without full retraining
+// rsi.merge_lora(base_model_path, lora_adapter_path, out_model_path, [options]) -> dict
+Value rsiMergeLoraNative(int argCount, Value* args);
+
+// Exports an interactive HTML & SVG visualizer dashboard from an RSI session
+// rsi.export_dashboard(session, out_html_path) -> int/bool
+Value rsiExportDashboardNative(int argCount, Value* args);
+
 // Registers the 'rsi' module in the Rudy runtime
 void registerBuiltinRsi(void);
 

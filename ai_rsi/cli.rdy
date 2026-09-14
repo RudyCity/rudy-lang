@@ -18,7 +18,9 @@ def print_help():
     print("  run          Execute multi-generation recursive self-improvement loop")
     print("  eval         Evaluate capability score across benchmark tasks")
     print("  benchmark    Run end-to-end multi-generation benchmark")
+    print("  merge        Fuse LoRA adapter into base model weights (rsi.merge_lora)")
     print("  tasks        List or inspect registered benchmark tasks")
+    print("  dashboard    Export interactive HTML visualizer from an existing session")
     print("  version      Print RSI engine version")
     print("")
     print("Options:")
@@ -28,6 +30,12 @@ def print_help():
     print("  --out <file>         Output checkpoint file path")
     print("  --count <int>        Task count for benchmark")
     print("  --domain <str>       Task domain filter")
+    print("  --reflection         Enable multi-turn self-critique and error reflection")
+    print("  --dpo                Enable Direct Preference Optimization (DPO) training")
+    print("  --curriculum         Enable dynamic difficulty scaling across generations")
+    print("  --anchor-guard       Enable Anti-Catastrophic Forgetting anchor task guard")
+    print("  --export-asm         Compile promoted checkpoint to Neural Assembly (.rasm)")
+    print("  --dashboard          Export interactive HTML dashboard to build/rsi_dashboard.html")
     print("======================================================================")
 
 def main():
@@ -68,12 +76,44 @@ def main():
         print(f"  Mean Score  : {metrics.get('score', 0.0):.4f}")
         return
 
+    if cmd == "merge":
+        base = "base_model.rmdl"
+        lora = "build/model.lora"
+        out_file = "build/fused_model.rmdl"
+        for i in range(len(args)):
+            if args[i] == "--model" and i + 1 < len(args):
+                base = args[i + 1]
+            elif args[i] == "--lora" and i + 1 < len(args):
+                lora = args[i + 1]
+            elif args[i] == "--out" and i + 1 < len(args):
+                out_file = args[i + 1]
+        res = rsi.merge_lora(base, lora, out_file)
+        print("LoRA Merge Outcome:", res)
+        return
+
+    if cmd == "dashboard":
+        out_html = "build/rsi_dashboard.html"
+        for i in range(len(args)):
+            if args[i] == "--out" and i + 1 < len(args):
+                out_html = args[i + 1]
+        sess = rsi.create_session({"generations": 3, "baseline_score": 0.65})
+        rsi.step(sess, get_default_tasks()[:2])
+        rsi.export_dashboard(sess, out_html)
+        print(f"Exported interactive dashboard to: {out_html}")
+        return
+
     if cmd in ["run", "benchmark"]:
         model = "base_model.rmdl"
         generations = 5 if cmd == "run" else 3
         lr = 0.001
         out_file = "improved_model.rmdl"
         count = 6
+        reflection = False
+        dpo = False
+        curriculum = False
+        anchor_guard = False
+        export_asm = False
+        dashboard = True
 
         for i in range(len(args)):
             if args[i] == "--model" and i + 1 < len(args):
@@ -86,9 +126,24 @@ def main():
                 out_file = args[i + 1]
             elif args[i] == "--count" and i + 1 < len(args):
                 count = int(args[i + 1])
+            elif args[i] == "--reflection":
+                reflection = True
+            elif args[i] == "--dpo":
+                dpo = True
+            elif args[i] == "--curriculum":
+                curriculum = True
+            elif args[i] == "--anchor-guard":
+                anchor_guard = True
+            elif args[i] == "--export-asm":
+                export_asm = True
+            elif args[i] == "--no-dashboard":
+                dashboard = False
 
         tasks = generate_custom_tasks("all", count)
-        run_rsi_loop(model, tasks, generations, lr, out_file)
+        run_rsi_loop(model, tasks, generations, lr, out_file,
+                     use_reflection=reflection, use_dpo=dpo,
+                     use_anchor_guard=anchor_guard, use_curriculum=curriculum,
+                     export_asm=export_asm, export_dashboard=dashboard)
         return
 
     print("Unknown command:")

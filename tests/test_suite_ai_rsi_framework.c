@@ -150,6 +150,82 @@ void testAiRsiFrameworkSuite(void) {
     CHECK_OK(interpret(empiricalScript), "Empirical trajectory step and export test failed!");
     printf("  [PASS] 100%% Empirical Trajectory Step & JSON Dataset Export Verified\n");
 
+    // -------------------------------------------------------------------------
+    // Test 7: Direct Preference Optimization (DPO) Dataset & Training
+    // -------------------------------------------------------------------------
+    const char* dpoScript =
+        "import rsi\n"
+        "trajectories = [\n"
+        "    {'prompt': 'Solve X', 'solution': 'Sol_Correct', 'score': 1.0, 'verified': True},\n"
+        "    {'prompt': 'Solve X', 'solution': 'Sol_Wrong', 'score': 0.2, 'verified': False},\n"
+        "    {'prompt': 'Code Y', 'solution': 'Sol_Good', 'score': 0.9, 'verified': True},\n"
+        "    {'prompt': 'Code Y', 'solution': 'Sol_Bad', 'score': 0.1, 'verified': False},\n"
+        "]\n"
+        "pref_pairs = rsi.curate_preference_dataset(trajectories, 0.20)\n"
+        "assert len(pref_pairs) == 2, 'Should curate 2 preference pairs'\n"
+        "assert pref_pairs[0]['chosen'] == 'Sol_Correct', 'Chosen mismatch'\n"
+        "assert pref_pairs[0]['rejected'] == 'Sol_Wrong', 'Rejected mismatch'\n"
+        "assert pref_pairs[0]['margin'] >= 0.7, 'Margin mismatch'\n"
+        "exported_pref = rsi.export_preference_dataset(pref_pairs, 'build/test_pref_dataset.json')\n"
+        "assert exported_pref == 2, 'Should export 2 preference pairs'\n"
+        "dpo_res = rsi.train_dpo('test_base.rmdl', 'build/test_dpo.lora', {'dataset': 'build/test_pref_dataset.json', 'epochs': 2, 'rank': 4, 'beta': 0.1})\n"
+        "assert dpo_res['success'] == True, 'DPO training should succeed'\n"
+        "assert dpo_res['method'] == 'DPO', 'DPO method mismatch'\n"
+        "assert dpo_res['epochs'] == 2, 'DPO epochs mismatch'\n";
+
+    CHECK_OK(interpret(dpoScript), "DPO curation and training test failed!");
+    printf("  [PASS] DPO Preference Harvesting, Export & Alignment Training Verified\n");
+
+    // -------------------------------------------------------------------------
+    // Test 8: Anti-Catastrophic Forgetting Anchor Benchmark Guard
+    // -------------------------------------------------------------------------
+    const char* anchorScript =
+        "import rsi\n"
+        "session = rsi.create_session({'generations': 2, 'baseline_score': 0.60, 'anchor_tolerance': 0.05})\n"
+        "tasks = [{'prompt': 'T1', 'target': 'A1'}]\n"
+        "trajectories = [{'prompt': 'T1', 'solution': 'A1', 'score': 0.95, 'verified': True}]\n"
+        "# Case A: Stable anchor tasks -> PROMOTED\n"
+        "stable_anchors = [{'score': 0.90}, {'score': 0.85}]\n"
+        "step_ok = rsi.step(session, tasks, trajectories, stable_anchors)\n"
+        "assert step_ok['promoted'] == True, 'Step with stable anchors should promote'\n"
+        "# Case B: Degraded anchor tasks -> ROLLBACK_FORGETTING\n"
+        "degraded_anchors = [{'score': 0.20}, {'score': 0.30}]\n"
+        "step_fail = rsi.step(session, tasks, trajectories, degraded_anchors)\n"
+        "assert step_fail['promoted'] == False, 'Step with degraded anchors must rollback'\n"
+        "assert 'FORGETTING' in step_fail['action'], 'Action must indicate forgetting rollback'\n";
+
+    CHECK_OK(interpret(anchorScript), "Anti-Catastrophic Forgetting Guard test failed!");
+    printf("  [PASS] Anti-Catastrophic Forgetting Anchor Benchmark Guard Verified\n");
+
+    // -------------------------------------------------------------------------
+    // Test 9: Direct LoRA Model Fusion & Merge (rsi.merge_lora)
+    // -------------------------------------------------------------------------
+    const char* mergeScript =
+        "import rsi\n"
+        "import torch\n"
+        "toy = {'layers.0.attention.wq': torch.randn([32, 32]), 'layers.0.attention.wo': torch.randn([32, 32])}\n"
+        "torch.save_model(toy, 'build/test_merge_base.rmdl')\n"
+        "merge_res = rsi.merge_lora('build/test_merge_base.rmdl', 'build/test_dpo.lora', 'build/test_merged.rmdl', {'precision': 'q4_0', 'scaling': 1.0})\n"
+        "assert merge_res['success'] == True, 'LoRA merge must succeed'\n"
+        "assert merge_res['output_path'] == 'build/test_merged.rmdl', 'Output path mismatch'\n";
+
+    CHECK_OK(interpret(mergeScript), "Direct LoRA Model Merge test failed!");
+    printf("  [PASS] Direct LoRA Model Fusion & Merge Verified\n");
+
+    // -------------------------------------------------------------------------
+    // Test 10: Interactive HTML & SVG Dashboard Export (rsi.export_dashboard)
+    // -------------------------------------------------------------------------
+    const char* dashScript =
+        "import rsi\n"
+        "session = rsi.create_session({'generations': 2, 'baseline_score': 0.60})\n"
+        "tasks = [{'prompt': 'Task 1', 'target': 'T1'}]\n"
+        "rsi.step(session, tasks)\n"
+        "dash_ok = rsi.export_dashboard(session, 'build/test_rsi_dashboard.html')\n"
+        "assert dash_ok == True, 'Dashboard export must succeed'\n";
+
+    CHECK_OK(interpret(dashScript), "Dashboard export test failed!");
+    printf("  [PASS] Interactive HTML & SVG Telemetry Dashboard Export Verified\n");
+
     freeVM();
     printf("All AI Recursive Self-Improvement (RSI) Framework tests PASSED successfully!\n");
 }

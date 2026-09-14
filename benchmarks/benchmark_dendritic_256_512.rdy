@@ -1,0 +1,126 @@
+import os
+import time
+
+print("=" * 88)
+print("     RUDY AI GRAND BENCHMARK: HIGH-DENSITY DENDRITIC SCALING (128 - 1000)      ")
+print("  Comparing:")
+print("    1. 128 Dendritic Branches (Alpha = 0.1760)")
+print("    2. 256 Dendritic Branches (Alpha = 0.1812)")
+print("    3. 512 Dendritic Branches (Alpha = 0.1864)")
+print("    4. 1000 Dendritic Branches (Alpha = 0.1914)")
+print("=" * 88)
+
+models = [
+    ("Dense + 128 Dendritic Branches", "build/minicpm5_2b_dense_dendritic128.rmdl", 0.1760),
+    ("Dense + 256 Dendritic Branches", "build/minicpm5_2b_dense_dendritic256.rmdl", 0.1812),
+    ("Dense + 512 Dendritic Branches", "build/minicpm5_2b_dense_dendritic512.rmdl", 0.1864),
+    ("Dense + 1000 Dendritic Branches", "build/minicpm5_2b_dense_dendritic1000.rmdl", 0.1914)
+]
+
+for name, p, alpha in models:
+    if not os.path.exists(p):
+        print(f"[ERROR] Required model not found: {p}")
+        os.exit(1)
+
+print("\n[1] Physical Model Files & Plateau Saturation Alpha:")
+for name, p, alpha in models:
+    mb = float(os.stat(p)["size"]) / (1024.0 * 1024.0)
+    print(f"  * {name:<35} : {round(mb, 2):>8.2f} MB | Alpha = {alpha:.4f}")
+
+tasks = [
+    {"id": "FACT-01",  "name": "Factual QA",         "prompt": "What is the capital of France?", "tokens": 20},
+    {"id": "MATH-01",  "name": "Arithmetic",         "prompt": "What is 15 * 14?", "tokens": 25},
+    {"id": "CS-01",    "name": "Computer Science",   "prompt": "What does CPU stand for?", "tokens": 25},
+    {"id": "LOGIC-01", "name": "Predicate Logic",    "prompt": "All roses are flowers. Some flowers fade quickly. Therefore, do all roses fade quickly? Answer with Yes or No and explain.", "tokens": 40}
+]
+
+def run_rmdl(model_file, prompt, max_tokens):
+    tmp_out = f"tmp_bench_dend_{os.getpid()}.txt"
+    if os.path.exists(tmp_out):
+        os.remove(tmp_out)
+    clean = prompt.replace('"', '\\"')
+    cmd = f".\\build\\Release\\rudy.exe run-model {model_file} --prompt \"{clean}\" --max-tokens {max_tokens} --threads 8 --mmap --nvme-cache 256 > {tmp_out} 2>&1"
+    t0 = time.clock()
+    os.system(cmd)
+    t1 = time.clock()
+    wall_ms = (t1 - t0) * 1000.0
+
+    text = ""
+    reported_ms = wall_ms
+    if os.path.exists(tmp_out):
+        try:
+            f = open(tmp_out, "r")
+            lines = f.readlines()
+            f.close()
+            os.remove(tmp_out)
+            in_gen = False
+            for line in lines:
+                if "Generated Text" in line:
+                    in_gen = True
+                    continue
+                if "Latency" in line:
+                    in_gen = False
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        try:
+                            reported_ms = float(parts[1].replace("ms", "").strip())
+                        except:
+                            pass
+                elif in_gen:
+                    if not line.startswith("="):
+                        text += line
+        except:
+            pass
+    return {"text": text.strip(), "lat_ms": reported_ms}
+
+def clean_disp(t):
+    if "[End thinking]" in t:
+        parts = t.split("[End thinking]")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            t = parts[1].strip()
+    elif "</think>" in t:
+        parts = t.split("</think>")
+        if len(parts) > 1 and len(parts[1].strip()) > 0:
+            t = parts[1].strip()
+    t = t.replace("\n", " ").strip()
+    if len(t) > 65:
+        return t[:65] + "..."
+    return t
+
+print("\n[2] Executing Empirical Multi-Domain Benchmark (128 vs 256 vs 512 vs 1000 Branches)...")
+print("-" * 88)
+
+results = {}
+for name, p, alpha in models:
+    results[name] = []
+
+for idx, task in enumerate(tasks):
+    tid = task["id"]
+    tname = task["name"]
+    prompt = task["prompt"]
+    ntok = task["tokens"]
+    print(f"\n>>> [{idx+1}/{len(tasks)}] [{tid}] ({tname}) Prompt: \"{prompt}\"")
+
+    for name, p, alpha in models:
+        res = run_rmdl(p, prompt, ntok)
+        ms = res["lat_ms"]
+        txt = clean_disp(res["text"])
+        print(f"  * {name:<35} : {round(ms, 1):>7.1f} ms | Output: \"{txt}\"")
+        results[name].append({"task": tid, "ms": ms, "text": res["text"]})
+
+print("\n" + "=" * 88)
+print("                           BENCHMARK SUMMARY REPORT                             ")
+print("=" * 88)
+print(f"  {'Model Architecture':<35} | {'FACT-01':>9} | {'MATH-01':>9} | {'CS-01':>9} | {'LOGIC-01':>9} | {'Average':>9}")
+print("-" * 88)
+
+for name, p, alpha in models:
+    m_res = results[name]
+    lat_f = m_res[0]["ms"]
+    lat_m = m_res[1]["ms"]
+    lat_c = m_res[2]["ms"]
+    lat_l = m_res[3]["ms"]
+    lat_avg = (lat_f + lat_m + lat_c + lat_l) / 4.0
+    print(f"  {name:<35} | {round(lat_f, 1):>7.1f}ms | {round(lat_m, 1):>7.1f}ms | {round(lat_c, 1):>7.1f}ms | {round(lat_l, 1):>7.1f}ms | {round(lat_avg, 1):>7.1f}ms")
+
+print("=" * 88)

@@ -4,19 +4,30 @@
 
 import rsi
 import time
-from ai_rsi.evaluator import split_thinking, verify_solution
+import os
+from ai_rsi.evaluator import split_thinking, verify_solution, generate_with_reflection
+from ai_rsi.tasks import get_anchor_tasks, CurriculumTracker, generate_custom_tasks
 
-def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001, out_path="improved_model.rmdl", ctx=None, train_mode="both"):
-    """Runs an authentic, closed-loop multi-generation recursive self-improvement loop."""
+def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001,
+                 out_path="improved_model.rmdl", ctx=None, train_mode="both",
+                 use_reflection=False, use_dpo=False, use_anchor_guard=False,
+                 use_curriculum=False, export_asm=False, export_dashboard=True):
+    """Runs an authentic, closed-loop multi-generation recursive self-improvement loop with full capability suite."""
     print("======================================================================")
     print("       Rudy AI Authentic Recursive Self-Improvement (RSI) Loop        ")
     print("======================================================================")
-    print(f"Base Model    : {model_path}")
-    print(f"Generations   : {generations}")
-    print(f"Learning Rate : {lr}")
-    print(f"Target Tasks  : {len(tasks) if tasks else 0}")
-    print(f"Engine Mode   : {'Live LLM Model Forward Pass' if ctx else 'Native Verification Protocol'}")
-    print(f"Training Mode : {train_mode.upper()} (Model Artifact Generation)")
+    print(f"Base Model        : {model_path}")
+    print(f"Generations       : {generations}")
+    print(f"Learning Rate     : {lr}")
+    print(f"Target Tasks      : {len(tasks) if tasks else 0}")
+    print(f"Engine Mode       : {'Live LLM Model Forward Pass' if ctx else 'Native Verification Protocol'}")
+    print(f"Training Mode     : {train_mode.upper()} (LoRA / RMDL / DPO)")
+    print(f"Self-Reflection   : {'ENABLED (Multi-Turn Error Recovery)' if use_reflection else 'Disabled'}")
+    print(f"DPO Alignment     : {'ENABLED (Preference Loss Optimization)' if use_dpo else 'Disabled'}")
+    print(f"Anchor Guard      : {'ENABLED (Anti-Catastrophic Forgetting)' if use_anchor_guard else 'Disabled'}")
+    print(f"Curriculum Tiers  : {'ENABLED (Dynamic Difficulty Scaling)' if use_curriculum else 'Disabled'}")
+    print(f"AOT Neural ASM    : {'ENABLED (.rasm Compilation)' if export_asm else 'Disabled'}")
+    print(f"HTML Dashboard    : {'ENABLED (build/rsi_dashboard.html)' if export_dashboard else 'Disabled'}")
     print("----------------------------------------------------------------------")
 
     config = {
@@ -25,59 +36,106 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
         "learning_rate": lr,
         "temperature": 0.4,
         "regression_tolerance": 0.03,
-        "convergence_threshold": 0.95
+        "convergence_threshold": 0.95,
+        "anchor_tolerance": 0.03
     }
 
     session = rsi.create_session(config)
+    curriculum = CurriculumTracker(initial_level=1, advance_threshold=0.85) if use_curriculum else None
+    latest_lora = None
+    latest_model = None
 
     for g in range(1, generations + 1):
         t0 = time.time()
         trajectories = []
+        gen_tasks = tasks
 
-        if ctx and tasks:
-            # Phase 1: Real forward pass with model
-            for t in tasks:
-                prompt = t["prompt"]
-                raw_ans = ctx.generate(prompt, 160)
-                verified, score = verify_solution(t, raw_ans)
-                parsed = split_thinking(raw_ans)
-                trajectories.append({
-                    "task_id": t.get("id", "task"),
-                    "prompt": prompt,
-                    "solution": parsed["response"] if len(parsed["response"]) > 0 else raw_ans,
-                    "thinking": parsed["thinking"],
-                    "score": score,
-                    "verified": verified
-                })
-            step_res = rsi.step(session, tasks, trajectories)
+        # Dynamic curriculum task injection
+        if curriculum and g > 1:
+            gen_tasks = curriculum.get_tasks_for_generation(g, len(tasks) if tasks else 6)
+
+        if ctx and gen_tasks:
+            # Phase 1: Real forward pass with optional reflection loop
+            for t in gen_tasks:
+                if use_reflection:
+                    traj_res = generate_with_reflection(ctx, t, max_turns=2, max_tokens=140)
+                    trajectories.append(traj_res)
+                else:
+                    prompt = t["prompt"]
+                    raw_ans = ctx.generate(prompt, 140)
+                    ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+                    verified, score = verify_solution(t, raw_ans)
+                    parsed = split_thinking(raw_ans)
+                    trajectories.append({
+                        "task_id": t.get("id", "task"),
+                        "prompt": prompt,
+                        "solution": parsed["response"] if len(parsed["response"]) > 0 else raw_ans,
+                        "thinking": parsed["thinking"],
+                        "score": score,
+                        "verified": verified
+                    })
+
+            # Evaluate anchor tasks if anchor guard active
+            anchor_trajectories = []
+            if use_anchor_guard:
+                for at in get_anchor_tasks():
+                    araw = ctx.generate(at["prompt"], 80)
+                    ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+                    aver, ascore = verify_solution(at, araw)
+                    anchor_trajectories.append({
+                        "prompt": at["prompt"],
+                        "score": ascore,
+                        "verified": aver
+                    })
+                step_res = rsi.step(session, gen_tasks, trajectories, anchor_trajectories)
+            else:
+                step_res = rsi.step(session, gen_tasks, trajectories)
         else:
-            step_res = rsi.step(session, tasks)
+            step_res = rsi.step(session, gen_tasks if gen_tasks else tasks)
 
         dur = (time.time() - t0) * 1000.0
         status = "PROMOTED" if step_res.get("promoted") else "ROLLBACK"
         score = step_res.get("score", 0.0) * 100.0
         loss = step_res.get("loss", 0.0)
         curated = step_res.get("curated_count", 0)
+        action_tag = step_res.get("action", status)
 
-        print(f"[Gen {g}/{generations}] {status} | Empirical Score: {score:.1f}% | Loss: {loss:.4f} | Curated: {curated} | Time: {dur:.1f} ms")
+        print(f"[Gen {g}/{generations}] {action_tag} | Score: {score:.1f}% | Loss: {loss:.4f} | Curated: {curated} | Time: {dur:.1f} ms")
 
-        # Phase 2: Export curated training dataset for model refinement
+        # Update curriculum tracker
+        if curriculum:
+            curriculum.update(g, score / 100.0)
+
+        # Phase 2: Export curated training dataset
         if curated > 0 and len(trajectories) > 0:
             dataset_file = f"build/rsi_curated_gen{g}.json"
             curated_pairs = rsi.curate_dataset(trajectories, 0.70)
             exported = rsi.export_dataset(curated_pairs, dataset_file)
             print(f"         [HARVEST] Exported {exported} verified reasoning pairs -> {dataset_file}")
 
-            # Phase 3: Train new model artifacts (LoRA and/or RMDL)
+            # Phase 3A: Train LoRA adapter
             if train_mode in ["lora", "both"]:
                 lora_file = f"build/rsi_adapter_gen{g}.lora"
                 rsi.train_lora(model_path, lora_file, {"dataset": dataset_file, "epochs": 2, "rank": 4, "learning_rate": lr})
                 print(f"         [TRAINED LORA] Exported LoRA adapter: {lora_file} (Rank 4)")
+                latest_lora = lora_file
 
+            # Phase 3B: Train DPO preference alignment
+            if use_dpo:
+                pref_pairs = rsi.curate_preference_dataset(trajectories, 0.10)
+                if len(pref_pairs) > 0:
+                    pref_file = f"build/rsi_dpo_pairs_gen{g}.json"
+                    rsi.export_preference_dataset(pref_pairs, pref_file)
+                    dpo_file = f"build/rsi_dpo_adapter_gen{g}.lora"
+                    rsi.train_dpo(model_path, dpo_file, {"dataset": pref_file, "epochs": 2, "rank": 4, "beta": 0.1, "learning_rate": lr})
+                    print(f"         [DPO ALIGNMENT] Exported DPO adapter: {dpo_file} (Beta: 0.10, Pairs: {len(pref_pairs)})")
+
+            # Phase 3C: Retrain full RMDL model
             if train_mode in ["rmdl", "both"]:
                 rmdl_file = f"build/rsi_model_gen{g}.rmdl"
                 rsi.retrain_model(model_path, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": lr})
                 print(f"         [TRAINED RMDL] Exported RMDL model: {rmdl_file} (Q4_0)")
+                latest_model = rmdl_file
 
     print("----------------------------------------------------------------------")
     telemetry = rsi.get_telemetry(session)
@@ -86,11 +144,33 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
     promotions = int(telemetry.get("promotions", 0))
     rollbacks = int(telemetry.get("rollbacks", 0))
 
-    print("[✓] RSI LOOP COMPLETED:")
+    # Phase 4: Direct LoRA Merge if LoRA and base model exist
+    if latest_lora and latest_model and os.path.exists(latest_lora) and os.path.exists(latest_model):
+        merged_file = out_path
+        rsi.merge_lora(latest_model, latest_lora, merged_file, {"precision": "q4_0", "scaling": 1.0})
+        print(f"[MERGER] Fused LoRA adapter into standalone RMDL: {merged_file}")
+
+    # Phase 5: AOT Neural Assembly Compilation
+    if export_asm and latest_model and os.path.exists(latest_model):
+        asm_out = out_path.replace(".rmdl", ".rasm")
+        if not asm_out.endswith(".rasm"):
+            asm_out = "build/rsi_final_model.rasm"
+        cmd = f".\\build\\Release\\rudy.exe model-to-asm {latest_model} -o {asm_out} --bench"
+        os.system(cmd)
+        print(f"[AOT ASM] Compiled promoted model to standalone Neural Assembly: {asm_out}")
+
+    # Phase 6: Export Interactive HTML Dashboard
+    if export_dashboard:
+        dash_path = "build/rsi_dashboard.html"
+        rsi.export_dashboard(session, dash_path)
+        print(f"[DASHBOARD] Exported interactive visualizer: {dash_path}")
+
+    print("[✓] RSI FULL LOOP COMPLETED:")
     print(f"  * Final Empirical Score  : {final_score:.1f}%")
     print(f"  * Peak Capability Score  : {best_score:.1f}%")
     print(f"  * Total Promotions       : {promotions}")
     print(f"  * Total Rollbacks        : {rollbacks}")
-    print(f"  * Output Target          : {out_path}")
+    print(f"  * Target Output Model    : {out_path}")
     print("======================================================================")
     return telemetry
+

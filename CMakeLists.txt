@@ -186,6 +186,9 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_dendritic_asm.c
     src/ai/ai_autoheal_engine.c
     src/ai/ai_rsi_engine.c
+    src/ai/ai_rsi_dpo.c
+    src/ai/ai_rsi_merge.c
+    src/ai/ai_rsi_dashboard.c
     src/ai/ai_bpe.c
     src/ai/ai_device.c
     src/ai/ai_frontier_arch.c

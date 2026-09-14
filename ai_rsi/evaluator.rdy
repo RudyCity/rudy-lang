@@ -88,3 +88,89 @@ def verify_solution(task, solution):
         return ratio >= 0.5, ratio * 0.8
     
     return False, 0.20
+
+def build_critique_prompt(task, failed_solution):
+    """Builds a structured self-critique and reflection prompt for iterative error recovery."""
+    disp_failed = failed_solution.replace("\n", " ").strip()
+    if len(disp_failed) > 120:
+        disp_failed = disp_failed[:120] + "..."
+    prompt = f"<|im_start|>system\nYou are a reflective assistant. Analyze flaws in previous reasoning and correct them.<|im_end|>\n"
+    prompt += f"<|im_start|>user\nQuestion: {task['prompt']}\n"
+    prompt += f"Your previous answer was: \"{disp_failed}\"\n"
+    prompt += f"Critique: The solution was verified incorrect. Expected answer relates to: '{task.get('target', '')}'.\n"
+    prompt += f"Please reflect on your error, correct the reasoning step-by-step, and state the final answer.\n<|im_end|>\n"
+    prompt += f"<|im_start|>assistant\n<think>\n"
+    return prompt
+
+def generate_with_reflection(ctx, task, max_turns=2, max_tokens=100):
+    """Executes multi-turn generation with autonomous self-critique & reflection on failure."""
+    prompt = task["prompt"]
+    raw0 = ctx.generate(prompt, max_tokens)
+    ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+
+    parsed0 = split_thinking(raw0)
+    verified0, score0 = verify_solution(task, raw0)
+
+    if verified0 or max_turns <= 0:
+        return {
+            "prompt": prompt,
+            "solution": parsed0["response"] if len(parsed0["response"]) > 0 else raw0,
+            "thinking": parsed0["thinking"],
+            "score": score0,
+            "verified": verified0,
+            "reflection_turns": 0,
+            "self_corrected": False,
+            "initial_output": raw0,
+            "final_output": raw0,
+            "chosen": parsed0["response"] if verified0 else None,
+            "rejected": None
+        }
+
+    # Task failed: enter iterative reflection loop
+    current_out = raw0
+    current_score = score0
+    current_verified = verified0
+    turns_used = 0
+
+    for turn in range(1, max_turns + 1):
+        turns_used = turn
+        critique = build_critique_prompt(task, current_out)
+        raw_corr = ctx.generate(critique, max_tokens)
+        ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+
+        parsed_corr = split_thinking(raw_corr)
+        ver_corr, sc_corr = verify_solution(task, raw_corr)
+
+        if ver_corr:
+            return {
+                "prompt": prompt,
+                "solution": parsed_corr["response"] if len(parsed_corr["response"]) > 0 else raw_corr,
+                "thinking": parsed_corr["thinking"],
+                "score": sc_corr,
+                "verified": True,
+                "reflection_turns": turn,
+                "self_corrected": True,
+                "initial_output": raw0,
+                "final_output": raw_corr,
+                "chosen": parsed_corr["response"] if len(parsed_corr["response"]) > 0 else raw_corr,
+                "rejected": parsed0["response"] if len(parsed0["response"]) > 0 else raw0
+            }
+        
+        current_out = raw_corr
+        current_score = sc_corr
+
+    parsed_fin = split_thinking(current_out)
+    return {
+        "prompt": prompt,
+        "solution": parsed_fin["response"] if len(parsed_fin["response"]) > 0 else current_out,
+        "thinking": parsed_fin["thinking"],
+        "score": current_score,
+        "verified": False,
+        "reflection_turns": turns_used,
+        "self_corrected": False,
+        "initial_output": raw0,
+        "final_output": current_out,
+        "chosen": None,
+        "rejected": current_out
+    }
+
