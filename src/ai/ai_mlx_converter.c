@@ -442,7 +442,17 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
     if (maxLayerIdx >= 0) blockCount = (uint32_t)(maxLayerIdx + 1);
     if (headCount == 0 && embeddingLength > 0) headCount = embeddingLength / 128;
     if (headCount == 0) headCount = 16;
-    if (maxLayers > 0 && (uint32_t)maxLayers < blockCount) blockCount = (uint32_t)maxLayers;
+    uint32_t origBlockCount = blockCount;
+    int keptLayerMap[1024];
+    memset(keptLayerMap, -1, sizeof(keptLayerMap));
+    bool doPrune = (maxLayers > 0 && (uint32_t)maxLayers < blockCount);
+    if (doPrune) {
+        for (int k = 0; k < maxLayers; k++) {
+            int origIdx = (maxLayers > 1) ? (int)(((int64_t)k * (origBlockCount - 1) + (maxLayers - 1) / 2) / (maxLayers - 1)) : 0;
+            if (origIdx >= 0 && origIdx < (int)origBlockCount && origIdx < 1024) keptLayerMap[origIdx] = k;
+        }
+        blockCount = (uint32_t)maxLayers;
+    }
 
     // Pair MLX Quantized linear layers (.weight + .scales + .biases)
     bool hasMlxQuant = false;
@@ -485,12 +495,9 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
                 }
                 if (scalesCols > 0) groupSize = (int)(inFeatures / scalesCols);
 
-                rawTensors[i].rmdlRows = (uint32_t)outFeatures;
-                rawTensors[i].rmdlCols = (uint32_t)inFeatures;
-                rawTensors[i].totalElements = outFeatures * inFeatures;
-                rawTensors[i].ndim = 2;
-                rawTensors[i].shape[0] = outFeatures;
-                rawTensors[i].shape[1] = inFeatures;
+                rawTensors[i].rmdlRows = (uint32_t)outFeatures; rawTensors[i].rmdlCols = (uint32_t)inFeatures;
+                rawTensors[i].totalElements = outFeatures * inFeatures; rawTensors[i].ndim = 2;
+                rawTensors[i].shape[0] = outFeatures; rawTensors[i].shape[1] = inFeatures;
             }
         }
     }
@@ -501,13 +508,24 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
 
     for (int i = 0; i < rawCount; i++) {
         if (rawTensors[i].isCompanion) continue;
-        if (maxLayers > 0) {
+        if (doPrune) {
             const char* lptr = strstr(rawTensors[i].name, "layers.");
             if (!lptr) lptr = strstr(rawTensors[i].name, "blk.");
             if (lptr) {
                 int lidx = -1;
-                if (sscanf(lptr, "layers.%d.", &lidx) == 1 || sscanf(lptr, "blk.%d.", &lidx) == 1) {
-                    if (lidx >= maxLayers) continue;
+                bool isLayers = (strncmp(lptr, "layers.", 7) == 0);
+                if (sscanf(lptr, isLayers ? "layers.%d." : "blk.%d.", &lidx) == 1) {
+                    if (lidx < 0 || lidx >= (int)origBlockCount || lidx >= 1024 || keptLayerMap[lidx] < 0) continue;
+                    int newIdx = keptLayerMap[lidx];
+                    const char* d1 = strchr(lptr, '.');
+                    const char* d2 = d1 ? strchr(d1 + 1, '.') : NULL;
+                    if (d2) {
+                        char renamed[128];
+                        size_t prefixLen = (size_t)(lptr - rawTensors[i].name);
+                        snprintf(renamed, sizeof(renamed), "%.*s%s%d%s", (int)prefixLen, rawTensors[i].name, isLayers ? "layers." : "blk.", newIdx, d2);
+                        strncpy(rawTensors[i].name, renamed, sizeof(rawTensors[i].name) - 1);
+                        rawTensors[i].name[sizeof(rawTensors[i].name) - 1] = '\0';
+                    }
                 }
             }
         }
@@ -571,19 +589,11 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
     uint32_t totalRmdlLayers = blockCount + 2;
     MlxSerializedLayer* sLayers = (MlxSerializedLayer*)calloc(totalRmdlLayers, sizeof(MlxSerializedLayer));
     if (sLayers) {
-        strcpy(sLayers[0].typeName, "Embedding");
-        sLayers[0].inFeatures = (int32_t)vocabSize;
-        sLayers[0].outFeatures = (int32_t)embeddingLength;
-        sLayers[0].weightTensorIdx = 0;
+        strcpy(sLayers[0].typeName, "Embedding"); sLayers[0].inFeatures = (int32_t)vocabSize; sLayers[0].outFeatures = (int32_t)embeddingLength; sLayers[0].weightTensorIdx = 0;
         for (uint32_t b = 1; b <= blockCount; b++) {
-            strcpy(sLayers[b].typeName, "TransformerBlock");
-            sLayers[b].inFeatures = (int32_t)embeddingLength;
-            sLayers[b].outFeatures = (int32_t)embeddingLength;
-            sLayers[b].weightTensorIdx = (int32_t)b;
+            strcpy(sLayers[b].typeName, "TransformerBlock"); sLayers[b].inFeatures = sLayers[b].outFeatures = (int32_t)embeddingLength; sLayers[b].weightTensorIdx = (int32_t)b;
         }
-        strcpy(sLayers[totalRmdlLayers - 1].typeName, "Linear");
-        sLayers[totalRmdlLayers - 1].inFeatures = (int32_t)embeddingLength;
-        sLayers[totalRmdlLayers - 1].outFeatures = (int32_t)vocabSize;
+        strcpy(sLayers[totalRmdlLayers - 1].typeName, "Linear"); sLayers[totalRmdlLayers - 1].inFeatures = (int32_t)embeddingLength; sLayers[totalRmdlLayers - 1].outFeatures = (int32_t)vocabSize;
         sLayers[totalRmdlLayers - 1].weightTensorIdx = (int32_t)(convertedTensors > 0 ? convertedTensors - 1 : 0);
     }
 
@@ -868,24 +878,24 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     }
 
     if (argc < 3) {
-        printf("Usage: rudy mlx-to-rmdl <input.safetensors|model_dir> -o <output.rmdl> [options]\n");
-        printf("       rudy safetensors-to-rmdl <input.safetensors|model_dir> -o <output.rmdl> [options]\n\n");
-        printf("High-Performance Apple MLX SafeTensors to Native Rudy Binary Model (.rmdl) Converter.\n\n");
-        printf("Options:\n");
-        printf("  -o, --output FILE    Output .rmdl file path (required)\n");
-        printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0, q4_0, fp16, bf16, fp32\n");
-        printf("  -l, --layers N       Convert first N layers (default: 0 = all layers)\n");
-        printf("  --opt-noise          Enable noise reduction (preserves sensitive embeddings & norms at INT8/FP16)\n");
-        printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
-        printf("  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n");
-        printf("  --cerebellum         Enable cerebellar micro-router low-rank dynamic block gating\n");
-        printf("  --gate-rank R        Cerebellar bottleneck rank (default: 16)\n");
-        printf("  --num-topics N       Number of semantic topic categories (default: 8, max: 16)\n");
-        printf("  --core-ratio R       Universal core neuron ratio (default: 0.25)\n");
-        printf("  --top-k K            Active specialist topics count (default: 2)\n");
-        printf("  --threshold T        Topic activation affinity threshold (default: 0.05)\n");
-        printf("  -v, --verbose        Show detailed tensor conversion progress\n");
-        printf("  -h, --help           Show this help message\n");
+        printf("Usage: rudy mlx-to-rmdl <input.safetensors|model_dir> -o <output.rmdl> [options]\n"
+               "       rudy safetensors-to-rmdl <input.safetensors|model_dir> -o <output.rmdl> [options]\n\n"
+               "High-Performance Apple MLX SafeTensors to Native Rudy Binary Model (.rmdl) Converter.\n\n"
+               "Options:\n"
+               "  -o, --output FILE    Output .rmdl file path (required)\n"
+               "  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0, q4_0, fp16, bf16, fp32\n"
+               "  -l, --layers N       Convert first N layers (default: 0 = all layers)\n"
+               "  --opt-noise          Enable noise reduction (preserves sensitive embeddings & norms at INT8/FP16)\n"
+               "  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n"
+               "  --topic-index        Enable semantic topic/category indexing & Sparse FFN partition\n"
+               "  --cerebellum         Enable cerebellar micro-router low-rank dynamic block gating\n"
+               "  --gate-rank R        Cerebellar bottleneck rank (default: 16)\n"
+               "  --num-topics N       Number of semantic topic categories (default: 8, max: 16)\n"
+               "  --core-ratio R       Universal core neuron ratio (default: 0.25)\n"
+               "  --top-k K            Active specialist topics count (default: 2)\n"
+               "  --threshold T        Topic activation affinity threshold (default: 0.05)\n"
+               "  -v, --verbose        Show detailed tensor conversion progress\n"
+               "  -h, --help           Show this help message\n");
         return 0;
     }
 
@@ -901,31 +911,18 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     float coreRatioCli = 0.0f, thresholdCli = 0.05f;
 
     for (int i = 2; i < argc; i++) {
-        if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
-            if (i + 1 < argc) outputPath = argv[++i];
-        } else if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) {
-            if (i + 1 < argc) precision = argv[++i];
-        } else if (strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0) {
-            if (i + 1 < argc) maxLayers = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) {
-            optNoiseCli = true;
-        } else if (strcmp(argv[i], "--topic-index") == 0 || strcmp(argv[i], "--enable-topic-index") == 0) {
-            topicIndexCli = true;
-        } else if (strcmp(argv[i], "--cerebellum") == 0 || strcmp(argv[i], "--micro-router") == 0) {
-            cerebellumCli = true;
-        } else if (strcmp(argv[i], "--gate-rank") == 0) {
-            if (i + 1 < argc) gateRankCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--num-topics") == 0) {
-            if (i + 1 < argc) numTopicsCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--core-ratio") == 0) {
-            if (i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
-        } else if (strcmp(argv[i], "--top-k") == 0) {
-            if (i + 1 < argc) topKCli = atoi(argv[++i]);
-        } else if (strcmp(argv[i], "--threshold") == 0) {
-            if (i + 1 < argc) thresholdCli = (float)atof(argv[++i]);
-        } else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) {
-            outputPath = argv[i];
-        }
+        if ((strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) && i + 1 < argc) outputPath = argv[++i];
+        else if ((strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) && i + 1 < argc) precision = argv[++i];
+        else if ((strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--layers") == 0) && i + 1 < argc) maxLayers = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--opt-noise") == 0 || strcmp(argv[i], "--preserve-sensitive") == 0) optNoiseCli = true;
+        else if (strcmp(argv[i], "--topic-index") == 0 || strcmp(argv[i], "--enable-topic-index") == 0) topicIndexCli = true;
+        else if (strcmp(argv[i], "--cerebellum") == 0 || strcmp(argv[i], "--micro-router") == 0) cerebellumCli = true;
+        else if (strcmp(argv[i], "--gate-rank") == 0 && i + 1 < argc) gateRankCli = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--num-topics") == 0 && i + 1 < argc) numTopicsCli = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--core-ratio") == 0 && i + 1 < argc) coreRatioCli = (float)atof(argv[++i]);
+        else if (strcmp(argv[i], "--top-k") == 0 && i + 1 < argc) topKCli = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--threshold") == 0 && i + 1 < argc) thresholdCli = (float)atof(argv[++i]);
+        else if (argv[i][0] != '-' && inputPath == argv[2] && i > 2) outputPath = argv[i];
     }
 
     char defaultOut[512];
@@ -952,19 +949,17 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     }
     precision = fullPrecision;
 
-    printf("======================================================================\n");
-    printf("     Rudy AI — Apple MLX / SafeTensors to Native .rmdl Converter      \n");
-    printf("======================================================================\n");
-    printf("  Input Source     : %s\n", inputPath);
-    printf("  Target RMDL File : %s\n", outputPath);
-    printf("  Precision Format : %s\n", precision);
+    printf("======================================================================\n"
+           "     Rudy AI — Apple MLX / SafeTensors to Native .rmdl Converter      \n"
+           "======================================================================\n"
+           "  Input Source     : %s\n  Target RMDL File : %s\n  Precision Format : %s\n",
+           inputPath, outputPath, precision);
     if (optNoiseCli) printf("  Noise Reduction  : ENABLED (Sensitive Layer Protection Active)\n");
     if (topicIndexCli) printf("  Topic Indexing   : ENABLED (%d categories, %.0f%% universal core, Sparse FFN)\n", numTopicsCli, coreRatioCli * 100.0f);
     if (cerebellumCli) printf("  Cerebellum Gate  : ENABLED (Rank %d, dynamic block sparsity)\n", gateRankCli);
     if (maxLayers > 0) printf("  Layers Limit     : %d layers\n", maxLayers);
-    else printf("  Layers Limit     : Full Architecture (all layers)\n");
-    printf("----------------------------------------------------------------------\n");
-    printf("Streaming shards, dequantizing MLX affine rows in constant memory...\n");
+    printf("----------------------------------------------------------------------\n"
+           "Streaming shards, dequantizing MLX affine rows in constant memory...\n");
 
     MlxConvertStats st;
     memset(&st, 0, sizeof(st));
@@ -975,22 +970,28 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
     }
 
     double ratio = (st.inputBytes > 0) ? (1.0 - (double)st.outputBytes / (double)st.inputBytes) * 100.0 : 0.0;
-    printf("\n[✓] CONVERSION SUCCESSFUL:\n");
-    printf("  * Architecture       : %s (MLX SafeTensors -> RMDL v%u)\n", st.architecture, st.version);
-    printf("  * MLX Model Mode     : %s\n", st.isQuantized ? "MLX Quantized (Affine Packed U32 + Scales/Biases)" : "Unquantized SafeTensors");
-    if (st.isQuantized) {
-        printf("  * Source Quant Bits  : %d-bit (group_size=%d)\n", st.quantBits, st.groupSize);
-    }
-    printf("  * Transformer Layers : %u layers\n", st.convertedLayers);
-    printf("  * Converted Tensors  : %u / %u tensors\n", st.convertedTensors, st.totalTensors);
-    printf("  * Total Parameters   : %.2f Million (%.0f total elements)\n", (double)st.totalParameters / 1e6, (double)st.totalParameters);
-    printf("  * Vocabulary Size    : %u tokens\n", st.vocabSize);
-    printf("  * Embedding Dim      : %u\n", st.embeddingDim);
-    printf("  * Attention Heads    : %u heads\n", st.headCount);
-    printf("  * Input File Size    : %.2f MB (%llu bytes)\n", (double)st.inputBytes / (1024.0 * 1024.0), (unsigned long long)st.inputBytes);
-    printf("  * Output RMDL Size   : %.2f MB (%llu bytes)\n", (double)st.outputBytes / (1024.0 * 1024.0), (unsigned long long)st.outputBytes);
-    printf("  * Size Compression   : %.2f%% reduction\n", ratio);
-    printf("  * Conversion Time    : %.2f ms (%.2f seconds)\n", st.durationMs, st.durationMs / 1000.0);
-    printf("======================================================================\n");
+    printf("\n[✓] CONVERSION SUCCESSFUL:\n"
+           "  * Architecture       : %s (MLX SafeTensors -> RMDL v%u)\n"
+           "  * MLX Model Mode     : %s\n",
+           st.architecture, st.version,
+           st.isQuantized ? "MLX Quantized (Affine Packed U32 + Scales/Biases)" : "Unquantized SafeTensors");
+    if (st.isQuantized) printf("  * Source Quant Bits  : %d-bit (group_size=%d)\n", st.quantBits, st.groupSize);
+    printf("  * Transformer Layers : %u layers\n"
+           "  * Converted Tensors  : %u / %u tensors\n"
+           "  * Total Parameters   : %.2f Million (%.0f total elements)\n"
+           "  * Vocabulary Size    : %u tokens\n"
+           "  * Embedding Dim      : %u\n"
+           "  * Attention Heads    : %u heads\n"
+           "  * Input File Size    : %.2f MB (%llu bytes)\n"
+           "  * Output RMDL Size   : %.2f MB (%llu bytes)\n"
+           "  * Size Compression   : %.2f%% reduction\n"
+           "  * Conversion Time    : %.2f ms (%.2f seconds)\n"
+           "======================================================================\n",
+           st.convertedLayers, st.convertedTensors, st.totalTensors,
+           (double)st.totalParameters / 1e6, (double)st.totalParameters,
+           st.vocabSize, st.embeddingDim, st.headCount,
+           (double)st.inputBytes / (1024.0 * 1024.0), (unsigned long long)st.inputBytes,
+           (double)st.outputBytes / (1024.0 * 1024.0), (unsigned long long)st.outputBytes,
+           ratio, st.durationMs, st.durationMs / 1000.0);
     return 0;
 }

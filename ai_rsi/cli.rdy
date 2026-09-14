@@ -25,6 +25,7 @@ def print_help():
     print("")
     print("Options:")
     print("  --model <file>       Base model file path")
+    print("  --teacher <file>     Teacher guide model (GGUF/RMDL) for supervised distillation")
     print("  --generations <int>  Number of recursive generations")
     print("  --lr <float>         Learning rate for weight calibration")
     print("  --out <file>         Output checkpoint file path")
@@ -114,10 +115,13 @@ def main():
         anchor_guard = False
         export_asm = False
         dashboard = True
+        teacher_path = None
 
         for i in range(len(args)):
             if args[i] == "--model" and i + 1 < len(args):
                 model = args[i + 1]
+            elif args[i] == "--teacher" and i + 1 < len(args):
+                teacher_path = args[i + 1]
             elif args[i] == "--generations" and i + 1 < len(args):
                 generations = int(args[i + 1])
             elif args[i] == "--lr" and i + 1 < len(args):
@@ -143,7 +147,8 @@ def main():
         run_rsi_loop(model, tasks, generations, lr, out_file,
                      use_reflection=reflection, use_dpo=dpo,
                      use_anchor_guard=anchor_guard, use_curriculum=curriculum,
-                     export_asm=export_asm, export_dashboard=dashboard)
+                     export_asm=export_asm, export_dashboard=dashboard,
+                     teacher_path=teacher_path)
         return
 
     print("Unknown command:")

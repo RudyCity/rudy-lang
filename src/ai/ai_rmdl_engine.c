@@ -162,10 +162,17 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     if (strcmp(modelArch, "minicpm") == 0) isMiniCPM = true;
     if (isMiniCPM) {
         ctx->scale_embd = 12.0f;
-        ctx->scale_res = 1.4f / sqrtf((float)ctx->n_layers);
+        int origLayers = (int)getDictInt(modelDict, "orig_layers", ctx->n_layers);
+        if (origLayers <= 0) origLayers = ctx->n_layers;
+        double metaScaleRes = getDictDouble(modelDict, "scale_res", 0.0);
+        if (metaScaleRes > 0.0) {
+            ctx->scale_res = (float)metaScaleRes;
+        } else {
+            ctx->scale_res = 1.4f / sqrtf((float)origLayers);
+        }
         ctx->scale_lmhead = 256.0f / (float)ctx->dim;
-        fprintf(stderr, "[RMDL Arch] MiniCPM scaling active: scale_embd=%.1f, scale_res=%.4f, scale_lmhead=%.4f\n",
-                ctx->scale_embd, ctx->scale_res, ctx->scale_lmhead);
+        fprintf(stderr, "[RMDL Arch] MiniCPM scaling active: scale_embd=%.1f, scale_res=%.4f (orig_layers=%d), scale_lmhead=%.4f\n",
+                ctx->scale_embd, ctx->scale_res, origLayers, ctx->scale_lmhead);
     } else {
         ctx->scale_embd = 1.0f; ctx->scale_res = 1.0f; ctx->scale_lmhead = 1.0f;
     }

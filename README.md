@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.237.0
+## 🚀 Key Features of Rudy v7.238.0
 
 ### 0. Comprehensive 5-Pillar Model Compression Engine (v7.236.0)
 Rudy v7.236.0 introduces an end-to-end, scientifically grounded 5-pillar neural model compression suite enabling massive memory, storage, and FLOPs reduction while preserving reasoning fidelity:

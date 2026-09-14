@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.238.0] - 2026-09-14
+
+- **Uniform Stride Middle-Layer Pruning & BitNet Mixed-Precision Ternary Calibration (`src/ai/`, `ai_rsi/`)**:
+  - **Uniform Stride Layer Pruning**: Replaced naive prefix truncation with uniform stride middle-layer pruning across `ai_gguf_converter.c` and `ai_mlx_converter.c`. Preserves initial layer 0 (embedding projection) and final layer $N-1$ (LM head interface) while evenly sampling intermediate representations, re-indexing retained layers sequentially (`blk.0`..`blk.M-1`) to prevent representation mismatch.
+  - **MiniCPM Residual Dynamics Preservation**: Embedded `orig_layers` and precomputed `scale_res` ($1.4 / \sqrt{N_{\text{orig}}}$) into RMDL metadata and transformer engine (`ai_rmdl_engine.c`), preserving pretrained residual scales across pruned architectures.
+  - **BitNet b1.58 Active-Weight Ternary Calibration**: Fixed ternary scale computation by evaluating energy over active non-zero weights ($|w| \ge \tau$) rather than the full zero-diluted distribution, preventing signal decay across transformer blocks and restoring coherent token generation.
+  - **RSI CLI Teacher Integration (`ai_rsi/cli.rdy`)**: Added `--teacher <path>` flag to CLI orchestrator, passing teacher models directly into multi-generation autonomous RSI distillation.
+
 ## [7.237.0] - 2026-09-14
 
 - **Teacher-Supervised Recursive Self-Improvement (Teacher RSI) Engine (`src/ai/`, `include/rudy/ai/`, `ai_rsi/`)**:

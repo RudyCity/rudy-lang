@@ -178,7 +178,19 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         }
     }
 
-    if (maxLayers > 0 && (uint32_t)maxLayers < blockCount) {
+    uint32_t originalBlockCount = blockCount;
+    int keptLayerMap[1024];
+    memset(keptLayerMap, -1, sizeof(keptLayerMap));
+    bool doPrune = (maxLayers > 0 && (uint32_t)maxLayers < blockCount);
+    if (doPrune) {
+        for (int k = 0; k < maxLayers; k++) {
+            int origIdx = (maxLayers > 1)
+                ? (int)(((int64_t)k * (originalBlockCount - 1) + (maxLayers - 1) / 2) / (maxLayers - 1))
+                : 0;
+            if (origIdx >= 0 && origIdx < (int)originalBlockCount && origIdx < 1024) {
+                keptLayerMap[origIdx] = k;
+            }
+        }
         blockCount = (uint32_t)maxLayers;
     }
 
@@ -221,11 +233,23 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         if (fread(&ttype, sizeof(uint32_t), 1, fIn) != 1 ||
             fread(&toffset, sizeof(uint64_t), 1, fIn) != 1) break;
 
-        // Layer filtering if maxLayers specified
-        if (maxLayers > 0 && strstr(nameBuf, "blk.")) {
+        // Uniform Stride Middle-Layer Pruning with sequential layer re-indexing
+        if (doPrune && strstr(nameBuf, "blk.")) {
             int layerIdx = -1;
-            sscanf(nameBuf, "blk.%d.", &layerIdx);
-            if (layerIdx >= maxLayers) continue;
+            if (sscanf(nameBuf, "blk.%d.", &layerIdx) == 1) {
+                if (layerIdx < 0 || layerIdx >= (int)originalBlockCount || layerIdx >= 1024 || keptLayerMap[layerIdx] < 0) {
+                    continue; // Layer pruned
+                }
+                int newIdx = keptLayerMap[layerIdx];
+                const char* dot1 = strchr(nameBuf, '.');
+                const char* dot2 = dot1 ? strchr(dot1 + 1, '.') : NULL;
+                if (dot2) {
+                    char renamed[128];
+                    snprintf(renamed, sizeof(renamed), "blk.%d%s", newIdx, dot2);
+                    strncpy(nameBuf, renamed, sizeof(nameBuf) - 1);
+                    nameBuf[sizeof(nameBuf) - 1] = '\0';
+                }
+            }
         }
 
         GgufInternalTensor* cur = &tensors[convertedTensors];
@@ -393,10 +417,11 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
     }
 
     // Prepare metadata buffer with complete hyperparameters
+    float scaleRes = (strcmp(arch, "minicpm") == 0 && originalBlockCount > 0) ? (1.4f / sqrtf((float)originalBlockCount)) : 1.0f;
     char metaBuf[2048];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
-        "framework=RudyLang;version=%s;architecture=%s;layers=%u;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu;pruned=%s;prune_ratio=%.2f;low_rank=%s;svd_rank=%d;kv_quant=%s;distilled=%s;teacher=%s",
-        RUDY_VERSION, arch, blockCount, embeddingLength, headCount,
+        "framework=RudyLang;version=%s;architecture=%s;layers=%u;orig_layers=%u;scale_res=%.4f;dim=%u;heads=%u;kv_heads=%d;head_dim=%d;rope_dim=%d;rope_theta=%.0f;intermediate_dim=%lld;vocab_size=%u;source=RMDL_Standalone;format=RMDL_V1;noise_opt=%s;topic_index=%s;cerebellum=%s;gate_rank=%d;num_topics=%d;core_ratio=%.2f;top_k=%d;threshold=%.2f;dendritic=%s;num_dendrites=%d;dendritic_act=silu;pruned=%s;prune_ratio=%.2f;low_rank=%s;svd_rank=%d;kv_quant=%s;distilled=%s;teacher=%s",
+        RUDY_VERSION, arch, blockCount, originalBlockCount, scaleRes, embeddingLength, headCount,
         ap.n_kv_heads > 0 ? ap.n_kv_heads : (int32_t)headCount,
         ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_dim > 0 ? ap.rope_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
@@ -744,6 +769,14 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
                     }
                 }
                 threshold = bestThresh;
+                // Preserve activation variance: compute scale from active (non-zero) weights
+                double activeSum = 0.0;
+                size_t activeCount = 0;
+                for (size_t si = 0; si < sampleCount; si++) {
+                    float av = fabsf(sampleBuf[si]);
+                    if (av >= threshold) { activeSum += (double)av; activeCount++; }
+                }
+                if (activeCount > 0) scale = (float)(activeSum / (double)activeCount);
             }
             fwrite(&scale, sizeof(float), 1, fOut);
 
@@ -887,28 +920,17 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
     if (stats) {
         strncpy(stats->architecture, arch, sizeof(stats->architecture) - 1);
-        stats->version = version;
-        stats->totalLayers = blockCount;
-        stats->convertedLayers = blockCount;
-        stats->totalTensors = (uint32_t)tensorCount;
-        stats->convertedTensors = convertedTensors;
-        stats->totalParameters = totalParams;
-        stats->inputBytes = (uint64_t)inSizeBytes;
-        stats->outputBytes = (uint64_t)outSizeBytes;
-        stats->vocabSize = vocabSize;
-        stats->embeddingDim = embeddingLength;
-        stats->contextLength = contextLength;
-        stats->headCount = headCount;
-        stats->durationMs = duration;
-        stats->topicIndexed = enableTopicIndex;
-        stats->numTopics = enableTopicIndex ? (uint32_t)numTopics : 0;
-        stats->coreRatio = enableTopicIndex ? coreRatio : 0.0f;
-        stats->dendritic = enableDendritic;
+        stats->version = version; stats->totalLayers = blockCount; stats->convertedLayers = blockCount;
+        stats->totalTensors = (uint32_t)tensorCount; stats->convertedTensors = convertedTensors;
+        stats->totalParameters = totalParams; stats->inputBytes = (uint64_t)inSizeBytes;
+        stats->outputBytes = (uint64_t)outSizeBytes; stats->vocabSize = vocabSize;
+        stats->embeddingDim = embeddingLength; stats->contextLength = contextLength;
+        stats->headCount = headCount; stats->durationMs = duration;
+        stats->topicIndexed = enableTopicIndex; stats->numTopics = enableTopicIndex ? (uint32_t)numTopics : 0;
+        stats->coreRatio = enableTopicIndex ? coreRatio : 0.0f; stats->dendritic = enableDendritic;
         stats->numDendrites = enableDendritic ? (uint32_t)numDendrites : 0;
-        stats->pruned = (pruneRatio > 0.0f);
-        stats->pruneRatio = pruneRatio;
-        stats->lowRank = (lowRankDim > 0);
-        stats->lowRankDim = (uint32_t)lowRankDim;
+        stats->pruned = (pruneRatio > 0.0f); stats->pruneRatio = pruneRatio;
+        stats->lowRank = (lowRankDim > 0); stats->lowRankDim = (uint32_t)lowRankDim;
         stats->kvCompressed = (strlen(kvQuant) > 0);
         strncpy(stats->kvQuant, kvQuant, sizeof(stats->kvQuant) - 1);
         stats->distilled = (strlen(teacherModel) > 0);
