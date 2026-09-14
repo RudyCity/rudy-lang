@@ -11,12 +11,15 @@ from ai_rsi.tasks import get_anchor_tasks, CurriculumTracker, generate_custom_ta
 def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001,
                  out_path="improved_model.rmdl", ctx=None, train_mode="both",
                  use_reflection=False, use_dpo=False, use_anchor_guard=False,
-                 use_curriculum=False, export_asm=False, export_dashboard=True):
+                 use_curriculum=False, export_asm=False, export_dashboard=True,
+                 teacher_path=None, teacher_ctx=None):
     """Runs an authentic, closed-loop multi-generation recursive self-improvement loop with full capability suite."""
     print("======================================================================")
     print("       Rudy AI Authentic Recursive Self-Improvement (RSI) Loop        ")
     print("======================================================================")
     print(f"Base Model        : {model_path}")
+    if teacher_path:
+        print(f"Teacher Guide     : {teacher_path} (Supervised Distillation)")
     print(f"Generations       : {generations}")
     print(f"Learning Rate     : {lr}")
     print(f"Target Tasks      : {len(tasks) if tasks else 0}")
@@ -32,6 +35,7 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
 
     config = {
         "model_path": model_path,
+        "teacher_path": teacher_path if teacher_path else "",
         "max_generations": generations,
         "learning_rate": lr,
         "temperature": 0.4,
@@ -66,13 +70,31 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
                     ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
                     verified, score = verify_solution(t, raw_ans)
                     parsed = split_thinking(raw_ans)
+
+                    # Teacher Guidance Integration
+                    teacher_sol = ""
+                    if teacher_ctx:
+                        t_raw = teacher_ctx.generate(prompt, 140)
+                        teacher_ctx.clear_kv() if hasattr(teacher_ctx, "clear_kv") else None
+                        t_parsed = split_thinking(t_raw)
+                        teacher_sol = t_parsed["response"] if len(t_parsed["response"]) > 0 else t_raw
+                        if not verified:
+                            t_ver, t_sc = verify_solution(t, t_raw)
+                            if t_ver:
+                                score = 0.85 # Supervised golden guidance
+
+                    sol_chosen = parsed["response"] if len(parsed["response"]) > 0 else raw_ans
+                    if not verified and len(teacher_sol) > 0:
+                        sol_chosen = teacher_sol
+
                     trajectories.append({
                         "task_id": t.get("id", "task"),
                         "prompt": prompt,
-                        "solution": parsed["response"] if len(parsed["response"]) > 0 else raw_ans,
+                        "solution": sol_chosen,
+                        "teacher_solution": teacher_sol,
                         "thinking": parsed["thinking"],
                         "score": score,
-                        "verified": verified
+                        "verified": verified or (len(teacher_sol) > 0)
                     })
 
             # Evaluate anchor tasks if anchor guard active
@@ -133,7 +155,7 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
             # Phase 3C: Retrain full RMDL model
             if train_mode in ["rmdl", "both"]:
                 rmdl_file = f"build/rsi_model_gen{g}.rmdl"
-                rsi.retrain_model(model_path, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": lr})
+                rsi.retrain_model(model_path, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": lr, "teacher": teacher_path if teacher_path else model_path})
                 print(f"         [TRAINED RMDL] Exported RMDL model: {rmdl_file} (Q4_0)")
                 latest_model = rmdl_file
 

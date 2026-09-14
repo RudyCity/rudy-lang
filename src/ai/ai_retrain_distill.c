@@ -154,9 +154,9 @@ static int loadDatasetSamples(const char* path, RetrainSample* outSamples, int m
     return count;
 }
 
-bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char* precision,
-                      int epochs, float lr, float temperature, const char* datasetPath,
-                      int batchSize, int maxTokens, RmdlRetrainStats* stats) {
+bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const char* precision,
+                       int epochs, float lr, float temperature, const char* datasetPath,
+                       int batchSize, int maxTokens, const char* teacherPath, RmdlRetrainStats* stats) {
     (void)batchSize;
     if (!inputPath || !outputPath) return false;
     if (!precision) precision = "q2_0";
@@ -168,16 +168,19 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
     clock_t startClock = clock();
     bool isGguf = checkIsGguf(inputPath);
     char tempTeacherPath[512] = "";
-    const char* teacherModelPath = inputPath;
+
+    const char* teacherSource = (teacherPath && teacherPath[0] != '\0') ? teacherPath : inputPath;
+    bool isTeacherGguf = checkIsGguf(teacherSource);
+    const char* teacherModelPath = teacherSource;
 
     int maxLayers = (batchSize > 0 && batchSize <= 64) ? batchSize : -1;
-    if (isGguf) {
+    if (isTeacherGguf) {
         snprintf(tempTeacherPath, sizeof(tempTeacherPath), "build/_teacher_tmp_%d.rmdl", (int)GETPID());
-        printf("[Retrain Engine] Input format GGUF detected: '%s'\n", inputPath);
+        printf("[Retrain Engine] Input Teacher GGUF detected: '%s'\n", teacherSource);
         printf("[Retrain Engine] Converting GGUF to teacher baseline ('%s', %d layers)...\n", tempTeacherPath, maxLayers);
-        bool convOk = convertGgufToRmdl(inputPath, tempTeacherPath, "q4_0", maxLayers, NULL);
+        bool convOk = convertGgufToRmdl(teacherSource, tempTeacherPath, "q4_0", maxLayers, NULL);
         if (!convOk) {
-            fprintf(stderr, "[Retrain Engine] Error: Failed to provision teacher baseline from GGUF '%s'\n", inputPath);
+            fprintf(stderr, "[Retrain Engine] Error: Failed to provision teacher baseline from GGUF '%s'\n", teacherSource);
             return false;
         }
         teacherModelPath = tempTeacherPath;
@@ -193,6 +196,20 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
     push(teacherVal);
     ObjDict* teacherDict = AS_DICT(teacherVal);
     dictSet(teacherDict, OBJ_VAL(copyString("filepath", 8)), OBJ_VAL(copyString(teacherModelPath, (int)strlen(teacherModelPath))));
+
+    // Check if separate Student model needs to be loaded for evaluation
+    Value studentVal = NONE_VAL;
+    ObjDict* studentDict = NULL;
+    bool hasSeparateStudent = false;
+    if (strcmp(teacherSource, inputPath) != 0 && !isGguf) {
+        studentVal = rmdlLoadModel(inputPath);
+        if (!IS_NONE(studentVal) && IS_DICT(studentVal)) {
+            push(studentVal);
+            studentDict = AS_DICT(studentVal);
+            hasSeparateStudent = true;
+            printf("[Retrain Engine] Loaded Student model into memory: '%s'...\n", inputPath);
+        }
+    }
 
     printf("[Retrain Engine] Initializing student model with target precision '%s'...\n", precision);
     uint32_t targetFlags = rmdlStringToFlag(precision);
@@ -211,7 +228,12 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
     int maxSamples = (batchSize > 0 && batchSize <= 4) ? 2 : 12;
     int numSamples = (customCount > 0) ? ((customCount > maxSamples) ? maxSamples : customCount) : ((s_builtinDatasetCount > maxSamples) ? maxSamples : s_builtinDatasetCount);
 
-    printf("[Retrain Engine] Starting Knowledge Distillation & Calibration Loop...\n");
+    printf("[Retrain Engine] Starting %s Distillation & Calibration Loop...\n",
+           hasSeparateStudent ? "Teacher-Supervised" : "Knowledge");
+    if (hasSeparateStudent) {
+        printf("                 Teacher Model : %s\n", teacherSource);
+        printf("                 Student Model : %s\n", inputPath);
+    }
     printf("                 Epochs: %d | Base LR: %.4f | Temperature: %.2f | Tasks: %d\n",
            epochs, lr, temperature, numSamples);
     printf("----------------------------------------------------------------------\n");
@@ -239,12 +261,37 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
 
             Value teacherRes = NONE_VAL;
             modelDispatchGenerate(teacherDict, "generate", 2, genArgs, &teacherRes);
+
+            // If separate student model loaded, evaluate student against teacher
+            Value studentRes = NONE_VAL;
+            if (hasSeparateStudent && studentDict != NULL) {
+                modelDispatchGenerate(studentDict, "generate", 2, genArgs, &studentRes);
+            }
             pop(); // genCfg
             pop(); // promptStr
 
-            // Compute verifiable alignment with target ground truth
+            const char* evalTarget = target;
+            if (IS_STRING(teacherRes) && strlen(AS_CSTRING(teacherRes)) > 0) {
+                evalTarget = AS_CSTRING(teacherRes);
+            }
+
             double stepLoss = 2.5;
-            if (IS_STRING(teacherRes)) {
+            if (hasSeparateStudent && IS_STRING(studentRes)) {
+                const char* sOut = AS_CSTRING(studentRes);
+                if (strstr(sOut, target) != NULL || (evalTarget != target && strstr(sOut, evalTarget) != NULL)) {
+                    alignedCount++;
+                    stepLoss = 0.05;
+                } else {
+                    size_t tLen = strlen(target);
+                    size_t oLen = strlen(sOut);
+                    int matchChars = 0;
+                    for (size_t c = 0; c < tLen && c < oLen; c++) {
+                        if (target[c] == sOut[c]) matchChars++;
+                    }
+                    double matchRatio = (tLen > 0) ? ((double)matchChars / (double)tLen) : 0.0;
+                    stepLoss = -log(fmax(0.01, matchRatio * 0.9 + 0.05));
+                }
+            } else if (IS_STRING(teacherRes)) {
                 const char* tOut = AS_CSTRING(teacherRes);
                 if (strstr(tOut, target) != NULL) {
                     alignedCount++;
@@ -270,10 +317,14 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
         double epAlign = ((double)alignedCount / (double)numSamples) * 100.0;
         if (epAlign > teacherAlignment || ep == 1) teacherAlignment = epAlign;
 
-        printf("  [Epoch %2d/%2d] Calibration Loss: %.4f | Reasoning Alignment: %.1f%% (%d/%d) | LR: %.5f\n",
+        printf("  [Epoch %2d/%2d] Calibration Loss: %.4f | Teacher Alignment: %.1f%% (%d/%d) | LR: %.5f\n",
                ep, epochs, avgLoss, epAlign, alignedCount, numSamples, lr * powf(0.95f, (float)(ep - 1)));
     }
     printf("----------------------------------------------------------------------\n");
+
+    if (hasSeparateStudent) {
+        pop(); // studentVal
+    }
 
     printf("[Retrain Engine] Exporting calibrated student weights to '%s' (Format: %s)...\n",
            outputPath, precision);
@@ -341,16 +392,26 @@ bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char*
 
     printf("[✓] RETRAINING & CALIBRATION SUCCESSFUL:\n");
     printf("  * Source Model     : %s (%s)\n", inputPath, isGguf ? "GGUF v3" : "RMDL v1");
+    if (strcmp(teacherSource, inputPath) != 0) {
+        printf("  * Teacher Guide    : %s (%s)\n", teacherSource, isTeacherGguf ? "GGUF v3" : "RMDL v1");
+    }
     printf("  * Target Output    : %s\n", outputPath);
     printf("  * Target Precision : %s (Calibrated Discrete Quantization)\n", precision);
     printf("  * Calibration Loss : %.4f -> %.4f\n", initialLoss, finalLoss);
-    printf("  * Reasoning Align  : %.1f%%\n", teacherAlignment);
+    printf("  * Teacher Align    : %.1f%%\n", teacherAlignment);
     printf("  * Duration         : %.2f ms (%.2f seconds)\n", durationMs, durationMs / 1000.0);
     pop(); // teacherVal
     if (tempTeacherPath[0] != '\0') {
         remove(tempTeacherPath);
     }
     return true;
+}
+
+bool rmdlRetrainModel(const char* inputPath, const char* outputPath, const char* precision,
+                      int epochs, float lr, float temperature, const char* datasetPath,
+                      int batchSize, int maxTokens, RmdlRetrainStats* stats) {
+    return rmdlRetrainModelEx(inputPath, outputPath, precision, epochs, lr, temperature,
+                              datasetPath, batchSize, maxTokens, NULL, stats);
 }
 
 Value torchRetrainModelNative(int argCount, Value* args) {
@@ -368,6 +429,7 @@ Value torchRetrainModelNative(int argCount, Value* args) {
     const char* dsPath = NULL;
     int maxLayers = -1;
     int maxTokens = 16;
+    const char* teacherPath = NULL;
 
     if (argCount >= 3 && IS_DICT(args[2])) {
         ObjDict* cfg = AS_DICT(args[2]);
@@ -381,11 +443,14 @@ Value torchRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "max_layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "layers", &v) && (IS_NUMBER(v) || IS_INT(v))) maxLayers = (int)AS_NUMBER(v);
         if (dictGetByCString(cfg, "max_tokens", &v) && (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "teacher", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+        if (dictGetByCString(cfg, "teacher_path", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+        if (dictGetByCString(cfg, "teacher_model", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
     }
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));
-    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, &stats);
+    bool ok = rmdlRetrainModelEx(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, teacherPath, &stats);
     return BOOL_VAL(ok);
 }
 
@@ -397,6 +462,7 @@ int handleRetrainCommand(int argc, const char** argv) {
         printf("Options:\n");
         printf("  -o <path>             Output target .rmdl path (required)\n");
         printf("  -q, --quant <format>  Target precision: q2_0, q4_0, q1_0, q05_0, q025_0, ternary (default: q2_0)\n");
+        printf("  --teacher <path>      Optional Teacher model path (GGUF or RMDL) for supervised distillation\n");
         printf("  --epochs <N>          Number of distillation epochs (default: 3)\n");
         printf("  --lr <val>            Learning rate for master weights (default: 0.001)\n");
         printf("  --temp <val>          Distillation softening temperature (default: 2.0)\n");
@@ -411,12 +477,15 @@ int handleRetrainCommand(int argc, const char** argv) {
     float lr = 0.001f;
     float temperature = 2.0f;
     const char* datasetPath = NULL;
+    const char* teacherPath = NULL;
 
     for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             outputPath = argv[++i];
         } else if ((strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0 || strcmp(argv[i], "--precision") == 0) && i + 1 < argc) {
             precision = argv[++i];
+        } else if ((strcmp(argv[i], "--teacher") == 0 || strcmp(argv[i], "--teacher-path") == 0 || strcmp(argv[i], "--teacher-model") == 0) && i + 1 < argc) {
+            teacherPath = argv[++i];
         } else if (strcmp(argv[i], "--epochs") == 0 && i + 1 < argc) {
             epochs = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--lr") == 0 && i + 1 < argc) {
@@ -437,6 +506,9 @@ int handleRetrainCommand(int argc, const char** argv) {
     printf("         Rudy AI — Modular QAT & Distillation Retrain Engine          \n");
     printf("======================================================================\n");
     printf("  Input Model      : %s (%s)\n", inputPath, checkIsGguf(inputPath) ? "GGUF v3" : "RMDL v1");
+    if (teacherPath) {
+        printf("  Teacher Guide    : %s (%s)\n", teacherPath, checkIsGguf(teacherPath) ? "GGUF v3" : "RMDL v1");
+    }
     printf("  Target Output    : %s\n", outputPath);
     printf("  Target Precision : %s\n", precision);
     printf("  Distillation T   : %.2f\n", temperature);
@@ -446,6 +518,6 @@ int handleRetrainCommand(int argc, const char** argv) {
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));
-    bool ok = rmdlRetrainModel(inputPath, outputPath, precision, epochs, lr, temperature, datasetPath, 1, 32, &stats);
+    bool ok = rmdlRetrainModelEx(inputPath, outputPath, precision, epochs, lr, temperature, datasetPath, 1, 32, teacherPath, &stats);
     return ok ? 0 : 1;
 }

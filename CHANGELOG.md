@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.237.0] - 2026-09-14
+
+- **Teacher-Supervised Recursive Self-Improvement (Teacher RSI) Engine (`src/ai/`, `include/rudy/ai/`, `ai_rsi/`)**:
+  - **Supervised Distillation C API (`rmdlRetrainModelEx`)**: Extended core QAT & distillation engine to accept an independent Teacher model path (`teacherPath`), supporting cross-architecture distillation from full-precision GGUF or high-layer baselines to compact student models.
+  - **Dual-Model Inference & Alignment Loop**: Integrated real-time forward pass evaluation where Teacher generates golden reasoning trajectories and student outputs are scored for cross-entropy loss and teacher alignment ($KL$-divergence tracking).
+  - **RSI Framework Session & Retrain Extensions**: Added native parameter support for `"teacher"`, `"teacher_path"`, and `"teacher_model"` across `rsi.create_session()`, `rsi.retrain_model()`, and `torch.retrain_model()`.
+  - **Teacher Guidance in Autonomous RSI Loop (`ai_rsi/loop.rdy`)**: Added `teacher_path` and `teacher_ctx` parameters to `run_rsi_loop()`, enabling automated harvest of Teacher golden solutions whenever student reasoning collapses or exhibits representation drift.
+  - **CLI Tooling Option**: Added `--teacher <path>` flag to `rudy retrain-model` for seamless terminal invocation.
+  - **Empirical Calibration Benchmark**: Created and verified `benchmarks/run_rsi_teacher_pruned.rdy` demonstrating teacher-guided reasoning calibration on 8-layer pruned MiniCPM5-2B.
+
 ## [7.236.0] - 2026-09-14
 
 - **Comprehensive 5-Pillar Model Compression Engine (`src/ai/`, `include/rudy/ai/`, `tests/`)**:

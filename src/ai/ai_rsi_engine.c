@@ -59,6 +59,15 @@ Value rsiCreateSessionNative(int argCount, Value* args) {
         if (dictGetStr(cfg, "baseline_score", &v) && IS_NUMBER(v)) baselineScore = AS_NUMBER(v);
     }
 
+    const char* teacherPath = "";
+    if (argCount >= 1 && IS_DICT(args[0])) {
+        ObjDict* cfg = AS_DICT(args[0]);
+        Value v;
+        if (dictGetStr(cfg, "teacher", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+        else if (dictGetStr(cfg, "teacher_path", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+        else if (dictGetStr(cfg, "teacher_model", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+    }
+
     if (maxGenerations < 1) maxGenerations = 1;
     if (maxGenerations > 100) maxGenerations = 100;
     if (lr <= 0.0) lr = 0.001;
@@ -80,6 +89,7 @@ Value rsiCreateSessionNative(int argCount, Value* args) {
     dictSetStr(configDict, "regression_tolerance", NUMBER_VAL(regTol));
     dictSetStr(configDict, "convergence_threshold", NUMBER_VAL(convThresh));
     dictSetStr(configDict, "baseline_score", NUMBER_VAL(baselineScore));
+    dictSetStr(configDict, "teacher_path", OBJ_VAL(rStr(teacherPath)));
 
     ObjList* historyList = newList();
     push(OBJ_VAL(historyList));
@@ -87,6 +97,7 @@ Value rsiCreateSessionNative(int argCount, Value* args) {
     dictSetStr(session, "type", OBJ_VAL(rStr("RsiSession")));
     dictSetStr(session, "generation", NUMBER_VAL(0.0));
     dictSetStr(session, "model_path", OBJ_VAL(rStr(modelPath)));
+    dictSetStr(session, "teacher_path", OBJ_VAL(rStr(teacherPath)));
     dictSetStr(session, "current_score", NUMBER_VAL(baselineScore));
     dictSetStr(session, "best_score", NUMBER_VAL(baselineScore));
     dictSetStr(session, "promotions", NUMBER_VAL(0.0));
@@ -282,6 +293,15 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
         if (dictGetByCString(cfg, "top_k", &v) && (IS_NUMBER(v) || IS_INT(v))) finalTopK = (int)AS_NUMBER(v);
     }
 
+    const char* teacherPath = NULL;
+    if (argCount >= 3 && IS_DICT(args[2])) {
+        ObjDict* cfg = AS_DICT(args[2]);
+        Value v;
+        if (dictGetByCString(cfg, "teacher", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+        else if (dictGetByCString(cfg, "teacher_path", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+        else if (dictGetByCString(cfg, "teacher_model", &v) && IS_STRING(v)) teacherPath = AS_CSTRING(v);
+    }
+
     snprintf(fullPrec, sizeof(fullPrec), "%s", prec);
     if (addCerebellum && !strstr(fullPrec, "cerebellum")) {
         char cbBuf[64];
@@ -302,7 +322,7 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
 
     RmdlRetrainStats stats;
     memset(&stats, 0, sizeof(stats));
-    bool ok = rmdlRetrainModel(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, &stats);
+    bool ok = rmdlRetrainModelEx(inPath, outPath, prec, epochs, lr, temp, dsPath, maxLayers, maxTokens, teacherPath, &stats);
     if (!ok) return BOOL_VAL(false);
 
     ObjDict* res = newDict();
@@ -310,6 +330,9 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     dictSetByCString(res, "success", BOOL_VAL(true));
     dictSetByCString(res, "output_path", OBJ_VAL(copyCString(outPath)));
     dictSetByCString(res, "precision", OBJ_VAL(copyCString(prec)));
+    if (stats.teacherModel[0] != '\0') {
+        dictSetByCString(res, "teacher_model", OBJ_VAL(copyCString(stats.teacherModel)));
+    }
     dictSetByCString(res, "epochs", INT_VAL(stats.epochs));
     dictSetByCString(res, "initial_loss", FLOAT_VAL(stats.initialLoss));
     dictSetByCString(res, "final_loss", FLOAT_VAL(stats.finalLoss));
