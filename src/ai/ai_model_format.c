@@ -215,6 +215,41 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 }
             }
         }
+
+        // Generic fallback #2: export any direct tensor-valued dict entry under its
+        // original dotted key (e.g. "layers.0.attention.wq") so round-trips through
+        // save/load preserve exact state_dict names for tools like rsi.merge_lora.
+        if (tensorCount < 256) {
+            for (int e = 0; e < lDict->capacity && tensorCount < 256; e++) {
+                if (!lDict->entries[e].isOccupied || !IS_STRING(lDict->entries[e].key)) continue;
+                if (!IS_TENSOR(lDict->entries[e].value)) continue;
+                ObjTensor* t = AS_TENSOR(lDict->entries[e].value);
+                bool alreadyBound = false;
+                for (int k = 0; k < 4; k++) {
+                    int bi = *tensorIndices[k];
+                    if (bi >= 0 && sTensors[bi].tensor == t) { alreadyBound = true; break; }
+                }
+                for (int s = 0; s < tensorCount && !alreadyBound; s++) {
+                    if (sTensors[s].tensor == t) alreadyBound = true;
+                }
+                if (alreadyBound) continue;
+                const char* kstr = AS_CSTRING(lDict->entries[e].key);
+                snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name), "%s", kstr);
+                sTensors[tensorCount].ndim = (uint32_t)t->ndim;
+                for (int d = 0; d < t->ndim && d < 8; d++) {
+                    sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+                }
+                sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
+                sTensors[tensorCount].offset = currentOffset;
+                sTensors[tensorCount].tensor = t;
+                if (*tensorIndices[0] < 0 && tensorCount >= 0) {
+                    /* first exported tensor doubles as the layer weight slot */
+                    if (sLayers[i].weightTensorIdx < 0) sLayers[i].weightTensorIdx = tensorCount;
+                }
+                currentOffset += (uint64_t)t->totalElements;
+                tensorCount++;
+            }
+        }
     }
 
     FILE* f = fopen(filepath, "wb");

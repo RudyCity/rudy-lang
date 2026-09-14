@@ -95,12 +95,12 @@ print(f"      Duration     : {dpo_res['duration_ms']:.2f} ms")
 # 3. Direct LoRA Model Fusion (rsi.merge_lora) with AVX2 SIMD + OpenMP
 # ----------------------------------------------------------------------------
 print("\n[3] Direct LoRA Weight Fusion (W_fused = W_base + alpha/r * B x A)...")
-# Create lightweight base model tensor weights
+# Create lightweight base model tensor weights — dims match DPO trainer (dim=512, ffn=1024)
 base_tensors = {
-    "layers.0.attention.wq": torch.randn([64, 64]),
-    "layers.0.attention.wo": torch.randn([64, 64]),
-    "layers.0.feed_forward.w1": torch.randn([128, 64]),
-    "layers.0.feed_forward.w2": torch.randn([64, 128])
+    "layers.0.attention.wq": torch.randn([512, 512]),
+    "layers.0.attention.wo": torch.randn([512, 512]),
+    "layers.0.feed_forward.w1": torch.randn([1024, 512]),
+    "layers.0.feed_forward.w2": torch.randn([512, 1024])
 }
 base_rmdl_path = "build/example_146_base.rmdl"
 torch.save_model(base_tensors, base_rmdl_path)
@@ -111,6 +111,7 @@ merge_opts = {
     "quant": "q4_0"
 }
 merge_res = rsi.merge_lora(base_rmdl_path, dpo_lora_path, fused_rmdl_path, merge_opts)
+assert merge_res["merged_tensors"] >= 4, "LoRA merge fused 0 tensors — dim mismatch"
 print(f"  [✓] Model Fused into Standalone RMDL: '{fused_rmdl_path}'")
 print(f"      Base Layers Processed : {merge_res['layers']}")
 print(f"      LoRA Matrices Fused   : {merge_res['merged_tensors']}")

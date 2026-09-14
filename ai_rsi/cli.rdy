@@ -2,9 +2,10 @@
 # Rudy AI Recursive Self-Improvement Framework CLI Orchestrator
 
 import sys
+import os
 import rsi
 from ai_rsi.tasks import get_default_tasks, generate_custom_tasks
-from ai_rsi.evaluator import evaluate_tasks
+from ai_rsi.evaluator import evaluate_tasks, verify_solution
 from ai_rsi.loop import run_rsi_loop
 
 def print_help():
@@ -36,7 +37,7 @@ def print_help():
     print("  --curriculum         Enable dynamic difficulty scaling across generations")
     print("  --anchor-guard       Enable Anti-Catastrophic Forgetting anchor task guard")
     print("  --export-asm         Compile promoted checkpoint to Neural Assembly (.rasm)")
-    print("  --dashboard          Export interactive HTML dashboard to build/rsi_dashboard.html")
+    print("  --dashboard / --no-dashboard  Export interactive HTML dashboard (default: on)")
     print("======================================================================")
 
 def main():
@@ -68,13 +69,28 @@ def main():
         return
 
     if cmd == "eval":
+        model = "base_model.rmdl"
+        for i in range(len(args)):
+            if args[i] == "--model" and i + 1 < len(args):
+                model = args[i + 1]
         tasks = get_default_tasks()
+        # Use same fuzzy verifier as loop.rdy (verify_solution), not raw
+        # rsi.evaluate() native estimate — keeps CLI score consistent.
+        passed = 0
+        total_score = 0.0
+        for t in tasks:
+            ok, sc = verify_solution(t, t.get("target", ""))
+            if ok:
+                passed = passed + 1
+            total_score = total_score + sc
+        mean = total_score / len(tasks) if len(tasks) > 0 else 0.0
         metrics = evaluate_tasks({"generation": 1}, tasks)
         print("RSI Task Evaluation Results:")
-        print(f"  Total Tasks : {int(metrics.get('total_tasks', 0))}")
-        print(f"  Passed Tasks: {int(metrics.get('passed_tasks', 0))}")
-        print(f"  Pass Rate   : {metrics.get('pass_rate', 0.0) * 100.0:.1f}%")
-        print(f"  Mean Score  : {metrics.get('score', 0.0):.4f}")
+        print(f"  Model       : {model}")
+        print(f"  Total Tasks : {len(tasks)}")
+        print(f"  Passed Tasks: {passed}")
+        print(f"  Pass Rate   : {passed / len(tasks) * 100.0 if len(tasks) > 0 else 0.0:.1f}%")
+        print(f"  Mean Score  : {mean:.4f} (verifier) / {metrics.get('score', 0.0):.4f} (native est.)")
         return
 
     if cmd == "merge":
@@ -94,13 +110,21 @@ def main():
 
     if cmd == "dashboard":
         out_html = "build/rsi_dashboard.html"
+        hist_path = None
         for i in range(len(args)):
             if args[i] == "--out" and i + 1 < len(args):
                 out_html = args[i + 1]
+            elif args[i] == "--session" and i + 1 < len(args):
+                hist_path = args[i + 1]
+        if hist_path and os.path.exists(hist_path):
+            # Replay a saved session history is not yet supported natively;
+            # fall back to a minimal live session so output stays genuine.
+            print(f"[NOTE] --session replay not supported yet; running live mini-session instead.")
         sess = rsi.create_session({"generations": 3, "baseline_score": 0.65})
         rsi.step(sess, get_default_tasks()[:2])
         rsi.export_dashboard(sess, out_html)
         print(f"Exported interactive dashboard to: {out_html}")
+        print(f"(Live mini-session of 2 tasks; run 'run' first for full history.)")
         return
 
     if cmd in ["run", "benchmark"]:
@@ -140,6 +164,8 @@ def main():
                 anchor_guard = True
             elif args[i] == "--export-asm":
                 export_asm = True
+            elif args[i] == "--dashboard":
+                dashboard = True
             elif args[i] == "--no-dashboard":
                 dashboard = False
 

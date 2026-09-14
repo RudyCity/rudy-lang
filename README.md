@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.243.0
+## 🚀 Key Features of Rudy v7.243.1
 
 ### 0. Uniform Stride Middle-Layer Pruning & BitNet b1.58 Ternary Calibration (v7.238.0)
 Rudy v7.238.0 introduces mathematically rigorous architectural pruning and ternary energy calibration for large language models:

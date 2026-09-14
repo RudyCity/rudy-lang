@@ -40,10 +40,10 @@ prompts = [
 trajs = []
 for q, expected in prompts:
     p = f"<|im_start|>system\nYou are an expert assistant. Solve concisely.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n<think>\n"
-    t0 = time.clock()
+    t0 = time.time()
     out = ctx.generate(p, 50)
     ctx.clear_kv()
-    dur = (time.clock() - t0) * 1000.0
+    dur = (time.time() - t0) * 1000.0
 
     passed = expected.lower() in out.lower()
     score = 1.0 if passed else 0.5
@@ -69,7 +69,7 @@ print("-" * 85)
 # Target 1: Dense Baseline RMDL
 out_dense = "build/rsi_model_dense.rmdl"
 print("\n>>> [A] Generating Architecture 1: DENSE BASELINE (.rmdl)...")
-t0 = time.clock()
+t0 = time.time()
 res_dense = rsi.retrain_model(MODEL_PATH, out_dense, {
     "architecture": "dense",
     "precision": "q4_0",
@@ -78,14 +78,14 @@ res_dense = rsi.retrain_model(MODEL_PATH, out_dense, {
     "max_layers": 2,
     "max_tokens": 8
 })
-t_dense_ms = (time.clock() - t0) * 1000.0
+t_dense_ms = (time.time() - t0) * 1000.0
 sz_dense = float(os.stat(out_dense)["size"]) / (1024.0 * 1024.0)
 print(f"    [✓] Dense Model Exported: {out_dense} ({round(sz_dense, 2)} MB in {round(t_dense_ms, 1)} ms)")
 
 # Target 2: Cerebellar Micro-Router Gated Sparse RMDL ("Ceblure")
 out_cb = "build/rsi_model_cerebellum.rmdl"
 print("\n>>> [B] Generating Architecture 2: CEREBELLAR MICRO-ROUTER GATED (.rmdl)...")
-t0 = time.clock()
+t0 = time.time()
 res_cb = rsi.retrain_model(MODEL_PATH, out_cb, {
     "architecture": "cerebellum",
     "gate_rank": 16,
@@ -95,14 +95,14 @@ res_cb = rsi.retrain_model(MODEL_PATH, out_cb, {
     "max_layers": 2,
     "max_tokens": 8
 })
-t_cb_ms = (time.clock() - t0) * 1000.0
+t_cb_ms = (time.time() - t0) * 1000.0
 sz_cb = float(os.stat(out_cb)["size"]) / (1024.0 * 1024.0)
 print(f"    [✓] Cerebellum Model Exported: {out_cb} ({round(sz_cb, 2)} MB in {round(t_cb_ms, 1)} ms)")
 
 # Target 3: Semantic Category-Aware Topic-Indexed Sparse RMDL
 out_topic = "build/rsi_model_topic_indexed.rmdl"
 print("\n>>> [C] Generating Architecture 3: SEMANTIC TOPIC-INDEXED SPARSE FFN (.rmdl)...")
-t0 = time.clock()
+t0 = time.time()
 res_topic = rsi.retrain_model(MODEL_PATH, out_topic, {
     "architecture": "topic-index",
     "num_topics": 8,
@@ -113,7 +113,7 @@ res_topic = rsi.retrain_model(MODEL_PATH, out_topic, {
     "max_layers": 2,
     "max_tokens": 8
 })
-t_topic_ms = (time.clock() - t0) * 1000.0
+t_topic_ms = (time.time() - t0) * 1000.0
 sz_topic = float(os.stat(out_topic)["size"]) / (1024.0 * 1024.0)
 print(f"    [✓] Topic-Indexed Model Exported: {out_topic} ({round(sz_topic, 2)} MB in {round(t_topic_ms, 1)} ms)")
 

@@ -1,5 +1,6 @@
 #include "rudy/ai/ai_model_asm.h"
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/autograd.h"
 #include "rudy/core/memory.h"
@@ -129,6 +130,8 @@ bool rasmExportModelFromDict(ObjDict* model, const char* filepath, ObjDict* extr
             Value pVal;
             if (dictGetByCString(lDict, pNames[k], &pVal) && IS_TENSOR(pVal)) {
                 ObjTensor* t = AS_TENSOR(pVal);
+                const double* tData = tensorGetDataOrDequant(t);
+                if (!tData) continue;
                 fprintf(f, "align 32\n");
                 fprintf(f, "layer_%d_%s: ; Total elements: %lld\n", i, pLabels[k], (long long)t->totalElements);
                 for (int64_t e = 0; e < t->totalElements; e++) {
@@ -138,7 +141,7 @@ bool rasmExportModelFromDict(ObjDict* model, const char* filepath, ObjDict* extr
                     } else {
                         fprintf(f, ", ");
                     }
-                    fprintf(f, "%.8ef", t->data[e]);
+                    fprintf(f, "%.8ef", tData[e]);
                 }
                 fprintf(f, "\n\n");
             }

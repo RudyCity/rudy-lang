@@ -65,6 +65,8 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
     curriculum = CurriculumTracker(initial_level=1, advance_threshold=0.85) if use_curriculum else None
     latest_lora = None
     latest_model = None
+    import random
+    random.seed(42)
 
     g = 1
     while g <= generations:
@@ -144,6 +146,12 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
         action_tag = step_res.get("action", status)
 
         print(f"[Gen {g}/{generations}] {action_tag} | Score: {score:.1f}% | Loss: {loss:.4f} | Curated: {curated} | Time: {dur:.1f} ms")
+
+        # Early-stop on convergence threshold
+        if score / 100.0 >= config.get("convergence_threshold", 0.95):
+            print(f"         [CONVERGED] Score {score:.1f}% >= threshold {config.get('convergence_threshold', 0.95)*100.0:.1f}% — stopping early.")
+            g = g + 1
+            break
 
         # Update curriculum tracker
         if curriculum:

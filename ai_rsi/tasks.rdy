@@ -51,20 +51,38 @@ def get_default_tasks(count=None):
         return TASKS_CATALOG
     return TASKS_CATALOG[:count]
 
+DOMAIN_TASK_TEMPLATES = [
+    {"domain": "coding", "prompt": "Write a function def add(a, b): returning a + b with type hints.", "target": "def add(a, b):\n    return a + b", "difficulty": 0.3},
+    {"domain": "coding", "prompt": "Write a function def factorial(n: int) -> int: using iteration.", "target": "def factorial(n):\n    r = 1\n    for i in range(1, n + 1):\n        r *= i\n    return r", "difficulty": 0.5},
+    {"domain": "math", "prompt": "What is 12 * 12? Answer with the number only.", "target": "144", "difficulty": 0.2},
+    {"domain": "math", "prompt": "What is 100 / 4? Answer with the number only.", "target": "25", "difficulty": 0.2},
+    {"domain": "math", "prompt": "What is 7^3? Answer with the number only.", "target": "343", "difficulty": 0.4},
+    {"domain": "reasoning", "prompt": "If all Bloops are Razzies and all Razzies are Lazzies, are all Bloops Lazzies? Answer Yes or No.", "target": "Yes", "difficulty": 0.4},
+    {"domain": "agent_tools", "prompt": "Format a tool call to get stock price for ticker AAPL.", "target": "{\"name\": \"get_stock_price\", \"arguments\": {\"ticker\": \"AAPL\"}}", "difficulty": 0.4},
+    {"domain": "knowledge", "prompt": "What is the capital city of Japan? One word answer.", "target": "Tokyo", "difficulty": 0.2},
+]
+
 def generate_custom_tasks(domain="all", count=6):
     results = []
     for t in TASKS_CATALOG:
         if domain == "all" or t["domain"] == domain:
             results.append(t)
+    # Fill remainder with real rotating domain templates (no dummy placeholders)
+    pool = [t for t in DOMAIN_TASK_TEMPLATES if domain == "all" or t["domain"] == domain]
+    if len(pool) == 0:
+        pool = DOMAIN_TASK_TEMPLATES
+    k = 0
     while len(results) < count:
+        base = pool[k % len(pool)]
         idx = len(results) + 1
         results.append({
-            "id": f"RSI_SYN_{idx}",
-            "domain": domain,
-            "prompt": f"Synthetic task #{idx} for domain {domain}",
-            "target": f"output_{idx} = True",
-            "difficulty": 0.5
+            "id": f"{base.get('id', 'RSI_TMPL')}_{idx}",
+            "domain": base["domain"],
+            "prompt": base["prompt"],
+            "target": base["target"],
+            "difficulty": base["difficulty"]
         })
+        k = k + 1
     return results[:count]
 
 # -----------------------------------------------------------------------------

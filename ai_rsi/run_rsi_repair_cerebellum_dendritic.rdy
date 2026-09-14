@@ -34,10 +34,10 @@ ctx = m_gguf.create_context(2048, 512, 8, 0.1, 0.9)
 trajectories = []
 for q, expected in prompts:
     p = f"<|im_start|>system\nYou are a precise assistant. Provide a direct, factual answer.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n"
-    t0 = time.clock()
+    t0 = time.time()
     out = ctx.generate(p, 45)
     ctx.clear_kv()
-    dur = (time.clock() - t0) * 1000.0
+    dur = (time.time() - t0) * 1000.0
 
     passed = expected.lower() in out.lower()
     score = 1.0 if passed else 0.5
@@ -69,7 +69,7 @@ print("  Target Architecture : Full 42 Layers | Cerebellum (Rank 16) | 128 Dendr
 print("  Optimization        : 3 Epochs Knowledge Distillation, LR=0.001, Temperature=2.0")
 print("-" * 88)
 
-t0 = time.clock()
+t0 = time.time()
 retrain_cfg = {
     "architecture": "cerebellum",
     "gate_rank": 16,
@@ -87,7 +87,7 @@ retrain_cfg = {
 }
 
 res = rsi.retrain_model(MODEL_PATH, REPAIRED_MODEL, retrain_cfg)
-calib_dur = (time.clock() - t0) * 1000.0
+calib_dur = (time.time() - t0) * 1000.0
 
 if not res or not res.get("success"):
     print("[ERROR] RSI retraining failed!")
@@ -109,9 +109,9 @@ for q, expected in prompts:
         os.remove(tmp_out)
     clean = q.replace('"', '\\"')
     cmd = f".\\build\\Release\\rudy.exe run-model {REPAIRED_MODEL} --prompt \"{clean}\" --max-tokens 25 --threads 8 --mmap --nvme-cache 256 > {tmp_out} 2>&1"
-    t_start = time.clock()
+    t_start = time.time()
     os.system(cmd)
-    t_end = time.clock()
+    t_end = time.time()
     wall_ms = (t_end - t_start) * 1000.0
 
     text = ""

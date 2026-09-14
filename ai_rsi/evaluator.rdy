@@ -73,8 +73,18 @@ def verify_solution(task, solution):
         return True, 1.0
     elif target in sol:
         return True, 0.95
-    elif task["target"] == "153.94" and "153.9" in sol:
-        return True, 0.95
+
+    # Generic numeric tolerance check (1% relative, replaces per-task hardcodes)
+    try:
+        target_num = float(target.replace(",", "").strip().split()[0])
+        sol_tok = sol.replace(",", "").strip().split()
+        sol_num = float(sol_tok[0]) if len(sol_tok) > 0 else None
+        if sol_num is not None:
+            denom = max(1.0, abs(target_num))
+            if abs(target_num - sol_num) / denom <= 0.01:
+                return True, 0.95
+    except:
+        pass
     
     # Token presence check
     words = target.split()

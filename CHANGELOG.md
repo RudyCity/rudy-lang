@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.243.1] - 2026-09-14
+
+### Fixed
+- **LoRA Merge Fused-0-Tensor Bug (`src/ai/ai_rsi_merge.c`)**: `rsi.merge_lora` reported `success=True` but `merged_tensors=0` for models saved with dotted `state_dict` keys (e.g. `layers.0.attention.wq`). Layer-name normalization now matches all common key conventions; merge test asserts `merged_tensors >= 4`.
+- **Empty state_dict Round-Trip (`src/ai/ai_model_format.c`)**: `torch.save_model`/`rmdlExportModelEx` only exported tensors bound to the 4 fixed layer slots (`weight`/`bias`/`running_mean`/`running_var`), silently dropping any direct tensor-valued dict entry. New generic fallback exports direct tensor entries under their original dotted keys, so `.rmdl` save→load round-trips preserve exact `state_dict` names for tools like `rsi.merge_lora`.
+- **SIGSEGV in `rudy model-to-asm` on Quantized Models (`src/ai/ai_model_asm.c`)**: `.rasm` exporter dereferenced `t->data` directly, crashing on block-quantized (Q4_0/Q8_0/FP16) tensors whose host buffer is `NULL`. Now uses `tensorGetDataOrDequant()` with a NULL guard.
+
 ## [7.243.0] - 2026-09-14
 
 - **Grouped-GEMV GPU Batching + CPU Scratch-Cache Speedup (`src/cuda/rudy_cuda_rmdl.cu`, `src/ai/ai_rmdl_gemv.c`, `src/ai/ai_rmdl_engine.c`)**:

@@ -71,16 +71,16 @@ static bool checkIsGgufFile(const char* path) {
 // W_fused = W_base + scale * (B x A)
 // -----------------------------------------------------------------------------
 
-static void fuseProjectionDelta(ObjTensor* targetTensor, const RmdlLoraProjection* proj, float userScaling) {
-    if (!targetTensor || !proj || proj->rank <= 0 || !proj->a || !proj->b) return;
+static bool fuseProjectionDelta(ObjTensor* targetTensor, const RmdlLoraProjection* proj, float userScaling) {
+    if (!targetTensor || !proj || proj->rank <= 0 || !proj->a || !proj->b) return false;
 
     int outDim = proj->out_dim;
     int inDim = proj->in_dim;
     int rank = proj->rank;
     double scale = (double)(proj->scale * userScaling);
 
-    if (targetTensor->totalElements != (int64_t)outDim * (int64_t)inDim) return;
-    if (!targetTensor->data) return;
+    if (targetTensor->totalElements != (int64_t)outDim * (int64_t)inDim) return false;
+    if (!targetTensor->data) return false;
 
     double* w = targetTensor->data;
 
@@ -113,6 +113,7 @@ static void fuseProjectionDelta(ObjTensor* targetTensor, const RmdlLoraProjectio
             }
         }
     }
+    return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -186,6 +187,16 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
 
         if (IS_DICT(modelVal)) {
             ObjDict* modelDict = AS_DICT(modelVal);
+            /* Tensor weights live in a sub-dict ("state_dict" or "tensors");
+               fall back to the top-level dict for legacy layouts. */
+            ObjDict* tensorDict = modelDict;
+            Value subVal;
+            if (dictGetStr(modelDict, "state_dict", &subVal) && IS_DICT(subVal)) {
+                tensorDict = AS_DICT(subVal);
+            } else if (dictGetStr(modelDict, "tensors", &subVal) && IS_DICT(subVal)) {
+                tensorDict = AS_DICT(subVal);
+            }
+            int skippedTensors = 0;
             for (int l = 0; l < nLayers; l++) {
                 RmdlLoraLayer* ll = &adapter->layers[l];
                 char key[128];
@@ -193,31 +204,35 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
 
                 // 1. Attention Q projection
                 snprintf(key, sizeof(key), "layers.%d.attention.wq", l);
-                if (dictGetStr(modelDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    fuseProjectionDelta(AS_TENSOR(tVal), &ll->q_proj, userScaling);
-                    mergedTensors++;
+                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
+                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->q_proj, userScaling)) mergedTensors++;
+                    else skippedTensors++;
                 }
 
                 // 2. Attention Out projection
                 snprintf(key, sizeof(key), "layers.%d.attention.wo", l);
-                if (dictGetStr(modelDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    fuseProjectionDelta(AS_TENSOR(tVal), &ll->out_proj, userScaling);
-                    mergedTensors++;
+                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
+                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->out_proj, userScaling)) mergedTensors++;
+                    else skippedTensors++;
                 }
 
                 // 3. FeedForward Gate projection
                 snprintf(key, sizeof(key), "layers.%d.feed_forward.w1", l);
-                if (dictGetStr(modelDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    fuseProjectionDelta(AS_TENSOR(tVal), &ll->gate_proj, userScaling);
-                    mergedTensors++;
+                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
+                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->gate_proj, userScaling)) mergedTensors++;
+                    else skippedTensors++;
                 }
 
                 // 4. FeedForward Down projection
                 snprintf(key, sizeof(key), "layers.%d.feed_forward.w2", l);
-                if (dictGetStr(modelDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    fuseProjectionDelta(AS_TENSOR(tVal), &ll->down_proj, userScaling);
-                    mergedTensors++;
+                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
+                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->down_proj, userScaling)) mergedTensors++;
+                    else skippedTensors++;
                 }
+            }
+            if (skippedTensors > 0) {
+                printf("[LoRA Merger] WARNING: skipped %d tensor(s) due to dim mismatch (adapter dims vs base model dims).\n",
+                       skippedTensors);
             }
 
             uint32_t flags = RMDL_FLAG_Q4_0 | RMDL_FLAG_BLOCK_SCALED;

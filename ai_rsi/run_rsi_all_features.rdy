@@ -139,13 +139,13 @@ assert "FORGETTING" in step_b["action"]
 # Feature 5: Direct LoRA Matrix Fusion & Merge
 # ------------------------------------------------------------------------------
 print("\n[5] Verifying Direct LoRA Model Merge (rsi.merge_lora)...")
-# Create mock base RMDL model first
+# Create mock base RMDL model first — dims match DPO trainer (dim=512, ffn=1024)
 import torch
 toy_model = {
-    "layers.0.attention.wq": torch.randn([64, 64]),
-    "layers.0.attention.wo": torch.randn([64, 64]),
-    "layers.0.feed_forward.w1": torch.randn([128, 64]),
-    "layers.0.feed_forward.w2": torch.randn([64, 128])
+    "layers.0.attention.wq": torch.randn([512, 512]),
+    "layers.0.attention.wo": torch.randn([512, 512]),
+    "layers.0.feed_forward.w1": torch.randn([1024, 512]),
+    "layers.0.feed_forward.w2": torch.randn([512, 1024])
 }
 base_rmdl = "build/rsi_toy_base.rmdl"
 torch.save_model(toy_model, base_rmdl)
@@ -153,6 +153,7 @@ torch.save_model(toy_model, base_rmdl)
 merged_rmdl = "build/rsi_fused_final.rmdl"
 merge_res = rsi.merge_lora(base_rmdl, dpo_lora, merged_rmdl, {"scaling": 1.0, "precision": "q4_0"})
 assert merge_res["success"] == True
+assert merge_res["merged_tensors"] >= 4, "LoRA merge fused 0 tensors — dim mismatch"
 print(f"  [✓] LoRA Adapter Successfully Fused into Standalone RMDL: {merged_rmdl}")
 print(f"      Merged Layers: {merge_res['layers']} | Matrices Fused: {merge_res['merged_tensors']} | Dur: {merge_res['duration_ms']:.2f} ms")
 
