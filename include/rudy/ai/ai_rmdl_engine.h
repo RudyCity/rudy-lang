@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/ai_rmdl_topic_index.h"
+#include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_rmdl_mmap.h"
 #include "rudy/ai/ai_rmdl_kvcache.h"
 

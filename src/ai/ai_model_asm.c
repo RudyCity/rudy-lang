@@ -608,6 +608,32 @@ Value torchConvertRmdlToAsmNative(int argCount, Value* args) {
     return BOOL_VAL(ok);
 }
 
+Value torchAsmToModelNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("torch.asm_to_model(rasm_path, rmdl_path) requires source .rasm and target .rmdl paths.");
+        return BOOL_VAL(false);
+    }
+    return BOOL_VAL(rasmToRmdl(AS_CSTRING(args[0]), AS_CSTRING(args[1])));
+}
+
+// Reverse AOT: load a standalone .rasm container back into a portable .rmdl.
+bool rasmToRmdl(const char* rasmPath, const char* rmdlPath) {
+    if (!rasmPath || !rmdlPath) return false;
+    if (strcmp(rasmPath, rmdlPath) == 0) {
+        fprintf(stderr, "[ERROR] Refusing to overwrite the input .rasm ('%s')\n", rasmPath);
+        return false;
+    }
+    Value loaded = rasmLoadModel(rasmPath);
+    if (IS_NONE(loaded) || !IS_DICT(loaded)) {
+        fprintf(stderr, "[ERROR] Failed to parse neural assembly '%s'\n", rasmPath);
+        return false;
+    }
+    push(loaded); // anchor against GC during export
+    bool ok = rmdlExportModelEx(AS_DICT(loaded), rmdlPath, NULL, RMDL_FLAG_FP32);
+    pop();
+    return ok;
+}
+
 Value torchTrainAsmStepNative(int argCount, Value* args) {
     if (argCount < 3 || !IS_DICT(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
         runtimeError("train_step(model, x, y, [lr]) requires model dict, input tensor, target tensor, and optional lr.");
@@ -703,6 +729,42 @@ int handleModelToAsmCommand(int argc, const char** argv) {
 
     printf("[SUCCESS] Generated standalone x86-64 Neural Assembly: '%s'\n", destPath);
     printf("           Ready for execution via 'rudy run-asm %s' or NASM/GCC compilation!\n", destPath);
+    return 0;
+}
+
+int handleAsmToModelCommand(int argc, const char** argv) {
+    if (argc < 3) {
+        printf("Usage: rudy asm-to-model <input.rasm> [-o <output.rmdl>]\n\n");
+        printf("Reverse AOT: reconstruct a portable binary .rmdl from a standalone .rasm.\n");
+        return 1;
+    }
+    const char* srcPath = argv[2];
+    char destPath[512] = "";
+    bool explicitOut = false;
+    for (int i = 3; i < argc; i++) {
+        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+            strncpy(destPath, argv[++i], sizeof(destPath) - 1);
+            explicitOut = true;
+        } else {
+            fprintf(stderr, "[WARN] Unknown argument '%s' ignored.\n", argv[i]);
+        }
+    }
+    if (!explicitOut) {
+        strncpy(destPath, srcPath, sizeof(destPath) - 6);
+        char* dot = strrchr(destPath, '.');
+        if (dot) *dot = '\0';
+        strcat(destPath, ".rmdl");
+    }
+    if (strcmp(srcPath, destPath) == 0) {
+        fprintf(stderr, "[ERROR] Refusing to overwrite the input .rasm ('%s'). Use -o <output.rmdl>.\n", srcPath);
+        return 1;
+    }
+    printf("[RUDY REVERSE AOT] Reconstructing .rmdl from '%s' -> '%s'...\n", srcPath, destPath);
+    if (!rasmToRmdl(srcPath, destPath)) {
+        fprintf(stderr, "[ERROR] Failed to reconstruct .rmdl from assembly.\n");
+        return 1;
+    }
+    printf("[SUCCESS] Portable binary model reconstructed: '%s'\n", destPath);
     return 0;
 }
 

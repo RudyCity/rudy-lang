@@ -404,6 +404,68 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
                 if (cb) rmdlTopicIndexAttachCerebellum(ctx->topic_index, cb);
             }
             ctx->active_neuron_mask = (uint8_t*)calloc(1, (size_t)ctx->intermediate_dim);
+            /* Load trained router weights (written by `rudy train-router`).
+             * Falls back to hash-noise init when absent (router_trained=false
+             * keeps the compute path dense via the honesty guard). */
+            {
+                Value sdVal2, rcVal, rpVal, cbaVal, cbbVal;
+                if (dictGetByCString(modelDict, "state_dict", &sdVal2) && IS_DICT(sdVal2)) {
+                    ObjDict* sd2 = AS_DICT(sdVal2);
+                    if (dictGetByCString(sd2, "router_centroids", &rcVal) && IS_TENSOR(rcVal)) {
+                        ObjTensor* rtc = AS_TENSOR(rcVal);
+                        const double* cd = tensorGetDataOrDequant(rtc);
+                        if (cd && rtc->ndim >= 2) {
+                            int64_t rows = rtc->shape[0], cols = rtc->shape[1];
+                            if (rows > ctx->topic_index->numTopics) rows = ctx->topic_index->numTopics;
+                            if (cols > ctx->topic_index->centroidDim) cols = ctx->topic_index->centroidDim;
+                            for (int64_t t = 0; t < rows; t++)
+                                for (int64_t j = 0; j < cols; j++)
+                                    ctx->topic_index->categories[t].centroid[j] =
+                                        (float)cd[t * rtc->shape[1] + j];
+                        }
+                    }
+                    if (dictGetByCString(sd2, "router_proj", &rpVal) && IS_TENSOR(rpVal)) {
+                        ObjTensor* rtp = AS_TENSOR(rpVal);
+                        const double* pd = tensorGetDataOrDequant(rtp);
+                        if (pd && rtp->ndim >= 2 && ctx->topic_index->projMatrix) {
+                            int64_t rows = rtp->shape[0], cols = rtp->shape[1];
+                            if (rows > ctx->topic_index->hiddenDim) rows = ctx->topic_index->hiddenDim;
+                            if (cols > ctx->topic_index->centroidDim) cols = ctx->topic_index->centroidDim;
+                            for (int64_t i = 0; i < rows; i++)
+                                for (int64_t j = 0; j < cols; j++)
+                                    ctx->topic_index->projMatrix[i * ctx->topic_index->centroidDim + j] =
+                                        (float)pd[i * rtp->shape[1] + j];
+                        }
+                    }
+                    if (ctx->topic_index->cerebellum &&
+                        dictGetByCString(sd2, "cb_weightA", &cbaVal) && IS_TENSOR(cbaVal) &&
+                        dictGetByCString(sd2, "cb_weightB", &cbbVal) && IS_TENSOR(cbbVal)) {
+                        RmdlCerebellumGate* cb2 = ctx->topic_index->cerebellum;
+                        ObjTensor* tA = AS_TENSOR(cbaVal);
+                        ObjTensor* tB = AS_TENSOR(cbbVal);
+                        const double* dA = tensorGetDataOrDequant(tA);
+                        const double* dB = tensorGetDataOrDequant(tB);
+                        if (dA && tA->ndim >= 2) {
+                            int64_t rows = tA->shape[0], cols = tA->shape[1];
+                            if (rows > cb2->hiddenDim) rows = cb2->hiddenDim;
+                            if (cols > cb2->rank) cols = cb2->rank;
+                            for (int64_t i = 0; i < rows; i++)
+                                for (int64_t r = 0; r < cols; r++)
+                                    cb2->weightA[i * cb2->rank + r] =
+                                        (float)dA[i * tA->shape[1] + r];
+                        }
+                        if (dB && tB->ndim >= 2) {
+                            int64_t rows = tB->shape[0], cols = tB->shape[1];
+                            if (rows > cb2->numBlocks) rows = cb2->numBlocks;
+                            if (cols > cb2->rank) cols = cb2->rank;
+                            for (int64_t b = 0; b < rows; b++)
+                                for (int64_t r = 0; r < cols; r++)
+                                    cb2->weightB[b * cb2->rank + r] =
+                                        (float)dB[b * tB->shape[1] + r];
+                        }
+                    }
+                }
+            }
         }
     }
 

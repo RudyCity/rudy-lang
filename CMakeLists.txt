@@ -216,6 +216,7 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_rmdl_gemv.c
     src/ai/ai_rmdl_gemv_subbyte.c
     src/ai/ai_rmdl_topic_index.c
+    src/ai/ai_router_train.c
     src/ai/ai_rmdl_lora.c
     src/ai/ai_rmdl_mmap.c
     src/ai/ai_rmdl_to_gguf.c

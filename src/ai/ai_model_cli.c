@@ -30,6 +30,14 @@ typedef struct {
     int32_t varTensorIdx;
 } SerializedLayerCli;
 
+typedef struct {
+    char name[128];
+    uint32_t ndim;
+    uint64_t shape[8];
+    uint64_t totalElements;
+    uint64_t offset;
+} SerializedTensorCli;
+
 static const char* getPrecisionDescription(uint32_t flags) {
     if (flags & RMDL_FLAG_Q8_0) return "Q8_0 8-Bit Block Quantized (GGML Parity)";
     if (flags & RMDL_FLAG_Q4_0) return "Q4_0 4-Bit Block Quantized (GGML Parity)";
@@ -108,6 +116,33 @@ static int rmdlInspectCli(const char* modelPath) {
             free(metaBuf);
         } else {
             routerTrained = false;
+        }
+        // Router weights in state_dict (written by `rudy train-router`) are the
+        // ground truth: a calibrated model stays ENABLED even if a stale
+        // `router_trained=false` metadata tag lingers in the container.
+        {
+            long descPos = ftell(f);
+            if (descPos >= 0) {
+                size_t graphOff = (size_t)sizeof(RmdlHeader) + (size_t)h.metadataLen;
+                if (fseek(f, (long)graphOff, SEEK_SET) == 0) {
+                    SerializedTensorCli probe;
+                    bool foundRouter = false;
+                    for (uint32_t t = 0; t < h.tensorCount && !foundRouter; t++) {
+                        uint32_t nameLen = 0;
+                        if (fread(&nameLen, sizeof(uint32_t), 1, f) != 1) break;
+                        if (nameLen == 0 || nameLen > 127) break;
+                        char nm[128];
+                        if (fread(nm, 1, nameLen, f) != nameLen) break;
+                        nm[nameLen] = '\0';
+                        if (strcmp(nm, "router_centroids") == 0) foundRouter = true;
+                        if (fseek(f, (long)(sizeof(uint32_t) + 8 * sizeof(uint64_t) +
+                                            sizeof(uint64_t) + sizeof(uint64_t)), SEEK_CUR) != 0) break;
+                        (void)probe;
+                    }
+                    if (foundRouter) routerTrained = true;
+                }
+                fseek(f, descPos, SEEK_SET);
+            }
         }
         if (h.flags & RMDL_FLAG_TOPIC_INDEXED) {
             printf("  Topic Indexing  : %s (Semantic Category Clusters / %s)\n",

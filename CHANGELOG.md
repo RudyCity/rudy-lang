@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.244.1] - 2026-09-15
+
+### Added
+- **`.rasm` → `.rmdl` Reverse AOT (`src/ai/ai_model_asm.c`, `src/ai/ai_model_cli.c`, `src/tooling/main.c`)**: New `rudy asm-to-model <file.rasm> -o <out.rmdl>` command closes the AOT round-trip: `model-to-asm` → edit/execute assembly → reconstruct a fully loadable `.rmdl` (layers, state_dict, precision restored). Verified end-to-end round-trip.
+
+### Fixed
+- **Router Training Not Persisted (`src/ai/ai_model_format.c`, `src/ai/ai_router_train.c`)**: `rmdlExportModelEx` never exported tensors stored in the model's top-level `state_dict` that were not bound to a layer, so `train-router` produced models that silently lost `router_centroids`/`router_proj`/cerebellar gate weights on save (engine fell back to dense). The exporter now (a) exports any unbound `state_dict` tensor under its own name, and (b) auto-persists all top-level scalar configuration (`router_trained`, `num_topics`, `dim`, ...) into the RMDL metadata block. `train-router` also writes `num_topics` explicitly. Verified: `train-router` → save → load yields `router_trained=true`, `num_topics=8`, router tensors intact.
+- **CLI Test Sensitivity to Warning Environment (`tests/test_suite_7.c`)**: `initCliOptions()` inherits `PYTHONWARNINGS`/`RUDYWARNINGS` from the environment (Python-compat feature), so a developer shell with `PYTHONWARNINGS` set made `testPythonCliFlags` fail its deterministic `warnOptionCount` assertion. The test now clears both variables at startup.
+
 ## [7.244.0] - 2026-09-14
 
 ### Fixed

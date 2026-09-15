@@ -250,6 +250,35 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 tensorCount++;
             }
         }
+        // Generic fallback #3: export any tensor stored in the top-level
+        // "state_dict" that was not bound by the layers loop (e.g. router
+        // centroids/projection, cerebellar gate weights from train-router,
+        // or flat GGUF-style checkpoints without a layers list).
+        Value sdExportVal;
+        if (tensorCount < 256 && dictGetByCString(model, "state_dict", &sdExportVal) && IS_DICT(sdExportVal)) {
+            ObjDict* sdExport = AS_DICT(sdExportVal);
+            for (int e = 0; e < sdExport->capacity && tensorCount < 256; e++) {
+                if (!sdExport->entries[e].isOccupied || !IS_STRING(sdExport->entries[e].key)) continue;
+                if (!IS_TENSOR(sdExport->entries[e].value)) continue;
+                ObjTensor* t = AS_TENSOR(sdExport->entries[e].value);
+                bool alreadyBound = false;
+                for (int s = 0; s < tensorCount; s++) {
+                    if (sTensors[s].tensor == t) { alreadyBound = true; break; }
+                }
+                if (alreadyBound) continue;
+                const char* kstr = AS_CSTRING(sdExport->entries[e].key);
+                snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name), "%s", kstr);
+                sTensors[tensorCount].ndim = (uint32_t)t->ndim;
+                for (int d = 0; d < t->ndim && d < 8; d++) {
+                    sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+                }
+                sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
+                sTensors[tensorCount].offset = currentOffset;
+                sTensors[tensorCount].tensor = t;
+                currentOffset += (uint64_t)t->totalElements;
+                tensorCount++;
+            }
+        }
     }
 
     FILE* f = fopen(filepath, "wb");
@@ -259,7 +288,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     }
 
     // Build metadata payload
-    char metaBuf[1024];
+    char metaBuf[4096];
     int metaLen = snprintf(metaBuf, sizeof(metaBuf),
         "framework=RudyLang;version=%s;architecture=%s;format=RMDL_V1",
         RUDY_VERSION, layersList ? "Sequential" : "Module");
@@ -273,6 +302,48 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                                         ";%s=%s", k, AS_CSTRING(extraMeta->entries[i].value));
                 }
             }
+        }
+    }
+
+    // Auto-persist top-level scalar configuration (dim, num_topics, heads,
+    // router_trained, intermediate_dim, ...) so any model round-trip keeps its
+    // full config — the loader parses these key=value pairs back into the model
+    // dict. Structural/derived keys are skipped; extraMeta wins on conflicts.
+    {
+        static const char* kSkip[] = {
+            "type", "layers", "state_dict", "tensors", "parameters", "device",
+            "training", "filepath", "__filepath__", "__rmdl_mmap__", "mmap",
+            "metadata", "metadata_raw", "precision", "flags", NULL
+        };
+        for (int e = 0; e < model->capacity; e++) {
+            if (!model->entries[e].isOccupied || !IS_STRING(model->entries[e].key)) continue;
+            Value v = model->entries[e].value;
+            if (IS_TENSOR(v) || IS_DICT(v) || IS_LIST(v)) continue;
+            const char* k = AS_CSTRING(model->entries[e].key);
+            bool skip = false;
+            for (int s = 0; kSkip[s]; s++) {
+                if (strcmp(k, kSkip[s]) == 0) { skip = true; break; }
+            }
+            if (!skip && extraMeta != NULL) {
+                Value dup;
+                if (dictGetByCString(extraMeta, k, &dup)) skip = true;
+            }
+            if (skip) continue;
+            char scalarBuf[256];
+            if (IS_STRING(v)) {
+                snprintf(scalarBuf, sizeof(scalarBuf), "%s", AS_CSTRING(v));
+            } else if (IS_INT(v)) {
+                snprintf(scalarBuf, sizeof(scalarBuf), "%lld", (long long)AS_INT(v));
+            } else if (IS_BOOL(v)) {
+                snprintf(scalarBuf, sizeof(scalarBuf), "%s", AS_BOOL(v) ? "true" : "false");
+            } else if (IS_NUMBER(v)) {
+                snprintf(scalarBuf, sizeof(scalarBuf), "%.17g", AS_NUMBER(v));
+            } else {
+                continue;
+            }
+            if (metaLen < 0 || (size_t)metaLen > sizeof(metaBuf) - 300) break;
+            metaLen += snprintf(metaBuf + metaLen, sizeof(metaBuf) - (size_t)metaLen,
+                                ";%s=%s", k, scalarBuf);
         }
     }
 

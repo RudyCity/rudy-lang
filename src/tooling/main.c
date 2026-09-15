@@ -29,6 +29,7 @@
 #include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/ai/ai_rmdl_to_gguf.h"
 #include "rudy/ai/ai_retrain_distill.h"
+#include "rudy/ai/ai_router_train.h"
 #include "rudy/ai/semantic_ast_embed.h"
 #include "rudy/tooling/e2e_runner.h"
 #include <signal.h>
@@ -828,8 +829,20 @@ int main(int argc, const char* argv[]) {
         return r;
     }
 
+    if (argc >= 2 && (strcmp(argv[1], "asm-to-model") == 0 || strcmp(argv[1], "asm2rmdl") == 0)) {
+        int r = handleAsmToModelCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
     if (argc >= 2 && (strcmp(argv[1], "run-asm") == 0 || strcmp(argv[1], "asm") == 0)) {
         int r = handleRunAsmCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "train-router") == 0 || strcmp(argv[1], "router-train") == 0)) {
+        int r = handleTrainRouterCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

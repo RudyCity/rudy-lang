@@ -985,6 +985,8 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "train_asm_step", torchTrainAsmStepNative, -1);
     defineNativeInTable(&torchMod->globals, "rmdl_to_asm", torchConvertRmdlToAsmNative, -1);
     defineNativeInTable(&torchMod->globals, "convert_rmdl_to_asm", torchConvertRmdlToAsmNative, -1);
+    // Reverse AOT: .rasm -> .rmdl
+    defineNativeInTable(&torchMod->globals, "asm_to_model", torchAsmToModelNative, 2);
 
     registerAiGenerationModules(torchMod);
     registerAiServingModules(torchMod);
