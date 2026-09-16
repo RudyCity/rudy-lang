@@ -223,3 +223,4 @@ void testGgufDendriticSuite(void);
 void testModelCompressionSuite(void);
 
 #endif // RUDY_TEST_SUITES_H
+void testEvalExecSuite(void);

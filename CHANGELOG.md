@@ -1,5 +1,10 @@
 # Changelog
 
+## [7.248.0] - 2026-09-17
+
+### Added
+- **Dynamic Execution**: Added native support for eval() and exec() allowing execution of dynamic strings at runtime.
+
 ## [7.247.0] - 2026-09-17
 
 ### Added

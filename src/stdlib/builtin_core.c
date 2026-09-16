@@ -1,5 +1,6 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/runtime/vm_internal.h"
+#include "rudy/frontend/compiler.h"
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/core/exceptions.h"
 static Value builtinPrint(int argCount, Value* args) {
@@ -984,6 +985,68 @@ static Value builtinFilter(int argCount, Value* args) {
     pop();
     return OBJ_VAL(res);
 }
+static Value builtinEval(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("eval() requires a string argument.");
+        return NONE_VAL;
+    }
+    const char* source = AS_CSTRING(args[0]);
+    
+    ObjFunction* function = compileExpression(source);
+    if (function == NULL) {
+        runtimeError("eval() failed to compile expression.");
+        return NONE_VAL;
+    }
+    
+    push(OBJ_VAL(function));
+    ObjClosure* closure = newClosure(function);
+    pop(); // function
+    
+    push(OBJ_VAL(closure));
+    if (!vmCall(closure, 0)) {
+        return NONE_VAL;
+    }
+    
+    // We expect run() to return exactly when targetFrameCount is reached.
+    if (run() != INTERPRET_OK) {
+        return NONE_VAL;
+    }
+    
+    // The result is left on the stack at slots[0].
+    return pop();
+}
+
+static Value builtinExec(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("exec() requires a string argument.");
+        return NONE_VAL;
+    }
+    const char* source = AS_CSTRING(args[0]);
+    
+    ObjFunction* function = compile(source);
+    if (function == NULL) {
+        runtimeError("exec() failed to compile source.");
+        return NONE_VAL;
+    }
+    
+    push(OBJ_VAL(function));
+    ObjClosure* closure = newClosure(function);
+    pop(); // function
+    
+    push(OBJ_VAL(closure));
+    if (!vmCall(closure, 0)) {
+        return NONE_VAL;
+    }
+    
+    if (run() != INTERPRET_OK) {
+        return NONE_VAL;
+    }
+    
+    // Discard the script's implicit NONE_VAL return.
+    pop();
+    return NONE_VAL;
+}
+
 void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "print", builtinPrint, -1);
     defineNativeInTable(&vm.globals, "input", builtinInput, -1);
@@ -1021,4 +1084,6 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "reversed", builtinReversed, 1);
     defineNativeInTable(&vm.globals, "map", builtinMap, -1);
     defineNativeInTable(&vm.globals, "filter", builtinFilter, -1);
+    defineNativeInTable(&vm.globals, "eval", builtinEval, -1);
+    defineNativeInTable(&vm.globals, "exec", builtinExec, -1);
 }

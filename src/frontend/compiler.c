@@ -21,6 +21,24 @@ ObjFunction* compile(const char* source) {
     return parser.hadError ? NULL : function;
 }
 
+ObjFunction* compileExpression(const char* source) {
+    initLexer(source);
+    Compiler compiler;
+    initCompiler(&compiler, TYPE_SCRIPT);
+
+    parser.hadError = false;
+    parser.panicMode = false;
+
+    advance();
+    expression();
+    consume(TOKEN_EOF, "Expected end of expression in eval().");
+    
+    emitByte(OP_RETURN);
+    
+    ObjFunction* function = endCompiler();
+    return parser.hadError ? NULL : function;
+}
+
 void markCompilerRoots(void) {
     Compiler* compiler = current;
     while (compiler != NULL) {

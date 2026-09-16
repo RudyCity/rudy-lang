@@ -327,6 +327,7 @@ add_executable(rudy ${RUDY_CORE_SOURCES} src/tooling/main.c)
 add_executable(rudy_test
     ${RUDY_CORE_SOURCES}
     tests/test_runner.c
+    tests/test_suite_eval_exec.c
     tests/test_suite_1.c
     tests/test_suite_2.c
     tests/test_suite_3.c
