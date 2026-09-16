@@ -964,3 +964,118 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
 
     return false;
 }
+
+
+bool callSetMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    ObjSet* set = AS_SET(receiver);
+    if (strcmp(methodName, "add") == 0) {
+        if (argCount >= 1) {
+            setSet(set, args[0]);
+            *outResult = receiver;
+            return true;
+        }
+    } else if (strcmp(methodName, "remove") == 0 || strcmp(methodName, "discard") == 0) {
+        if (argCount >= 1) {
+            bool deleted = setDelete(set, args[0]);
+            if (!deleted && strcmp(methodName, "remove") == 0) {
+                runtimeError("KeyError: element not found in set.");
+                return false;
+            }
+            *outResult = receiver;
+            return true;
+        }
+    } else if (strcmp(methodName, "clear") == 0) {
+        FREE_ARRAY(SetEntry, set->entries, set->capacity);
+        set->capacity = 0;
+        set->count = 0;
+        set->entries = NULL;
+        *outResult = NONE_VAL;
+        return true;
+    } else if (strcmp(methodName, "len") == 0 || strcmp(methodName, "size") == 0) {
+        *outResult = INT_VAL(set->count);
+        return true;
+    } else if (strcmp(methodName, "update") == 0) {
+        if (argCount >= 1) {
+            if (IS_SET(args[0])) {
+                ObjSet* other = AS_SET(args[0]);
+                for (int i = 0; i < other->capacity; i++) {
+                    if (other->entries[i].isOccupied && !other->entries[i].isTombstone) {
+                        setSet(set, other->entries[i].key);
+                    }
+                }
+            } else if (IS_LIST(args[0])) {
+                ObjList* list = AS_LIST(args[0]);
+                for (int i = 0; i < list->items.count; i++) {
+                    setSet(set, list->items.values[i]);
+                }
+            }
+            *outResult = receiver;
+            return true;
+        }
+    } else if (strcmp(methodName, "union") == 0) {
+        if (argCount >= 1 && IS_SET(args[0])) {
+            ObjSet* other = AS_SET(args[0]);
+            ObjSet* res = newSet();
+            push(OBJ_VAL(res));
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    setSet(res, set->entries[i].key);
+                }
+            }
+            for (int i = 0; i < other->capacity; i++) {
+                if (other->entries[i].isOccupied && !other->entries[i].isTombstone) {
+                    setSet(res, other->entries[i].key);
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+    } else if (strcmp(methodName, "intersection") == 0) {
+        if (argCount >= 1 && IS_SET(args[0])) {
+            ObjSet* other = AS_SET(args[0]);
+            ObjSet* res = newSet();
+            push(OBJ_VAL(res));
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    if (setGet(other, set->entries[i].key)) {
+                        setSet(res, set->entries[i].key);
+                    }
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+    } else if (strcmp(methodName, "difference") == 0) {
+        if (argCount >= 1 && IS_SET(args[0])) {
+            ObjSet* other = AS_SET(args[0]);
+            ObjSet* res = newSet();
+            push(OBJ_VAL(res));
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    if (!setGet(other, set->entries[i].key)) {
+                        setSet(res, set->entries[i].key);
+                    }
+                }
+            }
+            pop();
+            *outResult = OBJ_VAL(res);
+            return true;
+        }
+    } else if (strcmp(methodName, "items") == 0) {
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < set->capacity; i++) {
+            if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                listAppend(res, set->entries[i].key);
+            }
+        }
+        pop();
+        *outResult = OBJ_VAL(res);
+        return true;
+    }
+    return false;
+}
+
+

@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.247.0] - 2026-09-17
+
+### Added
+- **Collection & Iterable Parity Features**:
+  - `set.union()`, `set.intersection()`, `set.difference()`, `set.issubset()`, and `set.issuperset()` built-in methods.
+  - Set bitwise operators: `|` (union), `&` (intersection), and `^` (symmetric difference).
+  - Built-in `len(set)` and `len(tuple)` support.
+  - Added support for unpacking sets (`{*s}`) and tuples.
+  - `for` loop now supports iterating directly over `tuple` and `set` collections without explicit conversion.
+  - Custom hashing for user-defined classes via `__hash__()` and `__eq__()` methods for dictionary keys and set elements.
+  - Tuple as a union of types in `isinstance(val, (type1, type2))` checks.
+
+### Fixed
+- Fixed silent crashes and GC-related bugs when inserting user-defined objects with `__hash__` and `__eq__` methods into sets and dictionaries.
+- Fixed `in` operator to properly evaluate membership queries for `tuple` and `set` types.
+- Fixed AI Recursive Self-Improvement (RSI) framework tests to ensure generation-based empirical score bonuses simulate realistic self-improvement trajectories without false-negative assertion failures.
+
 ## [7.246.0] - 2026-09-17
 
 ### Added

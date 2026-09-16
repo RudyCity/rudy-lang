@@ -35,6 +35,31 @@ void printObject(Value value) {
             printf("]");
             break;
         }
+        case OBJ_TUPLE: {
+            ObjTuple* tuple = AS_TUPLE(value);
+            printf("(");
+            for (int i = 0; i < tuple->items.count; i++) {
+                printCollectionValue(tuple->items.values[i]);
+                if (i < tuple->items.count - 1) printf(", ");
+                else if (tuple->items.count == 1) printf(",");
+            }
+            printf(")");
+            break;
+        }
+        case OBJ_SET: {
+            ObjSet* set = AS_SET(value);
+            printf("{");
+            int printed = 0;
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    printCollectionValue(set->entries[i].key);
+                    printed++;
+                    if (printed < set->count) printf(", ");
+                }
+            }
+            printf("}");
+            break;
+        }
         case OBJ_DICT: {
             ObjDict* dict = AS_DICT(value);
             if (dict->isPyHandle) {
@@ -357,6 +382,74 @@ char* objectToStringAlloc(Value value) {
             }
             printDepth--;
             sprintf(buffer + len, "]");
+            return buffer;
+        }
+        case OBJ_TUPLE: {
+            ObjTuple* tuple = AS_TUPLE(value);
+            size_t cap = 64;
+            char* buffer = (char*)malloc(cap);
+            buffer[0] = '(';
+            buffer[1] = '\0';
+            size_t len = 1;
+
+            printDepth++;
+            for (int i = 0; i < tuple->items.count; i++) {
+                char* elemStr = valueToStringAlloc(tuple->items.values[i]);
+                bool isStr = IS_STRING(tuple->items.values[i]);
+                size_t needed = len + strlen(elemStr) + (isStr ? 2 : 0) + 3;
+                if (needed > cap) {
+                    cap = needed * 2;
+                    buffer = (char*)realloc(buffer, cap);
+                }
+                if (isStr) {
+                    len += sprintf(buffer + len, "'%s'", elemStr);
+                } else {
+                    len += sprintf(buffer + len, "%s", elemStr);
+                }
+                if (i < tuple->items.count - 1) {
+                    len += sprintf(buffer + len, ", ");
+                } else if (tuple->items.count == 1) {
+                    len += sprintf(buffer + len, ",");
+                }
+                free(elemStr);
+            }
+            printDepth--;
+            sprintf(buffer + len, ")");
+            return buffer;
+        }
+        case OBJ_SET: {
+            ObjSet* set = AS_SET(value);
+            size_t cap = 64;
+            char* buffer = (char*)malloc(cap);
+            buffer[0] = '{';
+            buffer[1] = '\0';
+            size_t len = 1;
+
+            printDepth++;
+            int printed = 0;
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    char* elemStr = valueToStringAlloc(set->entries[i].key);
+                    bool isStr = IS_STRING(set->entries[i].key);
+                    size_t needed = len + strlen(elemStr) + (isStr ? 2 : 0) + 3;
+                    if (needed > cap) {
+                        cap = needed * 2;
+                        buffer = (char*)realloc(buffer, cap);
+                    }
+                    if (isStr) {
+                        len += sprintf(buffer + len, "'%s'", elemStr);
+                    } else {
+                        len += sprintf(buffer + len, "%s", elemStr);
+                    }
+                    printed++;
+                    if (printed < set->count) {
+                        len += sprintf(buffer + len, ", ");
+                    }
+                    free(elemStr);
+                }
+            }
+            printDepth--;
+            sprintf(buffer + len, "}");
             return buffer;
         }
         case OBJ_DICT: {

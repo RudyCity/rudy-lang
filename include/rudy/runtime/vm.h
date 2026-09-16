@@ -86,6 +86,8 @@ typedef struct {
 
     // Cache common string method names for fast dispatch
     ObjString* initString;
+    ObjString* hashStringDunder;
+    ObjString* eqStringDunder;
     ObjString* asciiChars[256];
 #define SMALL_INT_CACHE_MAX 1024
     ObjString* smallIntStrs[SMALL_INT_CACHE_MAX];

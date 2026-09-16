@@ -832,6 +832,11 @@ InterpretResult run(void) {
                 vmExecuteBuildList(count);
                 break;
             }
+            case OP_BUILD_TUPLE: {
+                uint8_t count = READ_BYTE();
+                vmExecuteBuildTuple(count);
+                break;
+            }
             case OP_BUILD_DICT: {
                 uint8_t count = READ_BYTE();
                 vmExecuteBuildDict(count);

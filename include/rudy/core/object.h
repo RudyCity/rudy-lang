@@ -10,6 +10,8 @@ typedef enum {
     OBJ_STRING,
     OBJ_LIST,
     OBJ_DICT,
+    OBJ_TUPLE,
+    OBJ_SET,
     OBJ_FUNCTION,
     OBJ_CLOSURE,
     OBJ_UPVALUE,
@@ -87,6 +89,31 @@ typedef struct {
     DictEntry* entries;
     bool isPyHandle;
 } ObjDict;
+
+typedef struct {
+    Value key;
+    uint32_t hash;
+    bool isOccupied;
+    bool isTombstone;
+} SetEntry;
+
+typedef struct {
+    Obj obj;
+    int count;
+    int capacity;
+    SetEntry* entries;
+} ObjSet;
+
+typedef struct {
+    Obj obj;
+    ValueArray items;
+} ObjTuple;
+
+ObjTuple* newTuple(int count);
+ObjSet* newSet(void);
+bool setSet(ObjSet* set, Value key);
+bool setGet(ObjSet* set, Value key);
+bool setDelete(ObjSet* set, Value key);
 
 #define MAX_FUNCTION_PARAMS 128
 
@@ -295,6 +322,8 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_STRING(value)         isObjType(value, OBJ_STRING)
 #define IS_LIST(value)           isObjType(value, OBJ_LIST)
 #define IS_DICT(value)           isObjType(value, OBJ_DICT)
+#define IS_TUPLE(value)          isObjType(value, OBJ_TUPLE)
+#define IS_SET(value)            isObjType(value, OBJ_SET)
 #define IS_FUNCTION(value)       isObjType(value, OBJ_FUNCTION)
 #define IS_CLOSURE(value)        isObjType(value, OBJ_CLOSURE)
 #define IS_UPVALUE(value)        isObjType(value, OBJ_UPVALUE)
@@ -318,6 +347,8 @@ static inline bool isObjType(Value value, ObjType type) {
 #define AS_CSTRING(value)        (((ObjString*)AS_OBJ(value))->chars)
 #define AS_LIST(value)           ((ObjList*)AS_OBJ(value))
 #define AS_DICT(value)           ((ObjDict*)AS_OBJ(value))
+#define AS_TUPLE(value)          ((ObjTuple*)AS_OBJ(value))
+#define AS_SET(value)            ((ObjSet*)AS_OBJ(value))
 #define AS_FUNCTION(value)       ((ObjFunction*)AS_OBJ(value))
 #define AS_CLOSURE(value)        ((ObjClosure*)AS_OBJ(value))
 #define AS_UPVALUE(value)        ((ObjUpvalue*)AS_OBJ(value))
@@ -352,6 +383,8 @@ static inline ObjString* copyCString(const char* chars) {
     return copyString(chars, (int)strlen(chars));
 }
 
+uint32_t hashObjectComplex(Obj* obj);
+
 static inline uint32_t hashValue(Value value) {
     if (value.type == VAL_OBJ) {
         Obj* obj = value.as.obj;
@@ -367,6 +400,7 @@ static inline uint32_t hashValue(Value value) {
                 }
                 return hash;
             }
+            return hashObjectComplex(obj);
         }
         uintptr_t ptr = (uintptr_t)obj;
         return (uint32_t)(ptr ^ (ptr >> 16));
@@ -387,6 +421,8 @@ static inline uint32_t hashValue(Value value) {
 }
 
 ObjList* newList(void);
+ObjTuple* newTuple(int count);
+ObjSet* newSet(void);
 void listAppend(ObjList* list, Value value);
 bool listPop(ObjList* list, Value* outValue);
 bool listInsert(ObjList* list, int index, Value value);
@@ -398,6 +434,10 @@ bool dictGet(ObjDict* dict, Value key, Value* outValue);
 bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue);
 bool dictSetByCString(ObjDict* dict, const char* strKey, Value value);
 bool dictDelete(ObjDict* dict, Value key);
+
+bool setSet(ObjSet* set, Value key);
+bool setGet(ObjSet* set, Value key);
+bool setDelete(ObjSet* set, Value key);
 
 ObjFunction* newFunction(void);
 ObjClosure* newClosure(ObjFunction* function);

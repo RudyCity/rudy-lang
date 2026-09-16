@@ -343,7 +343,7 @@ void grouping(bool canAssign) {
     (void)canAssign;
     if (check(TOKEN_RPAREN)) {
         advance();
-        emitBytes(OP_BUILD_LIST, 0);
+        emitBytes(OP_BUILD_TUPLE, 0);
         return;
     }
     expression();
@@ -355,7 +355,7 @@ void grouping(bool canAssign) {
             if (!match(TOKEN_COMMA)) break;
         }
         consume(TOKEN_RPAREN, "Expected ')' after tuple elements.");
-        emitBytes(OP_BUILD_LIST, (uint8_t)count);
+        emitBytes(OP_BUILD_TUPLE, (uint8_t)count);
         return;
     }
     consume(TOKEN_RPAREN, "Expected ')' after expression.");

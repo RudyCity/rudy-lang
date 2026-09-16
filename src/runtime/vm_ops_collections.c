@@ -17,6 +17,20 @@ void vmExecuteBuildList(int count) {
     *vm.stackTop++ = OBJ_VAL(list);
 }
 
+void vmExecuteBuildTuple(int count) {
+    ObjTuple* tuple = newTuple(0);
+    push(OBJ_VAL(tuple));
+    if (count > 0) {
+        tuple->items.values = ALLOCATE(Value, count);
+        tuple->items.capacity = count;
+        tuple->items.count = count;
+        memcpy(tuple->items.values, vm.stackTop - 1 - count, (size_t)count * sizeof(Value));
+    }
+    pop();
+    vm.stackTop -= count;
+    *vm.stackTop++ = OBJ_VAL(tuple);
+}
+
 void vmExecuteBuildDict(int count) {
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
@@ -137,6 +151,45 @@ bool vmExecuteGetIndex(void) {
             if (s) free(s);
             return false;
         }
+    } else if (IS_TUPLE(receiver)) {
+        ObjTuple* tuple = AS_TUPLE(receiver);
+        if (IS_INT(indexVal)) {
+            int64_t index = AS_INT(indexVal);
+            if ((uint64_t)index < (uint64_t)tuple->items.count) {
+                vm.stackTop -= 2;
+                push(tuple->items.values[index]);
+                return true;
+            }
+            if (index < 0) index += tuple->items.count;
+            if ((uint64_t)index >= (uint64_t)tuple->items.count) {
+                runtimeError("Tuple index out of range (index %lld, len %d).", (long long)index, tuple->items.count);
+                return false;
+            }
+            vm.stackTop -= 2;
+            push(tuple->items.values[index]);
+            return true;
+        } else {
+            runtimeError("Tuple index must be an integer.");
+            return false;
+        }
+    } else if (IS_SET(receiver)) {
+        ObjSet* set = AS_SET(receiver);
+        if (IS_INT(indexVal)) {
+            int64_t targetIdx = AS_INT(indexVal);
+            int currentIdx = 0;
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    if (currentIdx == targetIdx) {
+                        vm.stackTop -= 2;
+                        push(set->entries[i].key);
+                        return true;
+                    }
+                    currentIdx++;
+                }
+            }
+        }
+        runtimeError("Set iteration index out of range or not an integer.");
+        return false;
     } else if (IS_DICT(receiver)) {
         ObjDict* dict = AS_DICT(receiver);
         if (dict->isPyHandle) {
@@ -488,6 +541,20 @@ bool vmExecuteUnpack(uint8_t count) {
             push(list->items.values[i]);
         }
         return true;
+    } else if (IS_TUPLE(val)) {
+        ObjTuple* tuple = AS_TUPLE(val);
+        if (tuple->items.count < count) {
+            runtimeError("not enough values to unpack (expected %d, got %d)", count, tuple->items.count);
+            return false;
+        }
+        if (tuple->items.count > count) {
+            runtimeError("too many values to unpack (expected %d, got %d)", count, tuple->items.count);
+            return false;
+        }
+        for (int i = count - 1; i >= 0; i--) {
+            push(tuple->items.values[i]);
+        }
+        return true;
     } else if (IS_STRING(val)) {
         ObjString* str = AS_STRING(val);
         if (str->length < count) {
@@ -538,7 +605,33 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after) {
         for (int i = (int)before - 1; i >= 0; i--) {
             push(list->items.values[i]);
         }
+        return true;
+    } else if (IS_TUPLE(val)) {
+        ObjTuple* tuple = AS_TUPLE(val);
+        int total = tuple->items.count;
+        if (total < minNeeded) {
+            runtimeError("not enough values to unpack (expected at least %d, got %d)", minNeeded, total);
+            return false;
+        }
 
+        int starCount = total - minNeeded;
+
+        // 1. Push trailing fixed items in reverse order
+        for (int i = total - 1; i >= total - (int)after; i--) {
+            push(tuple->items.values[i]);
+        }
+
+        // 2. Build and push star list
+        ObjList* starList = newList();
+        push(OBJ_VAL(starList));
+        for (int i = (int)before; i < (int)before + starCount; i++) {
+            listAppend(starList, tuple->items.values[i]);
+        }
+
+        // 3. Push leading fixed items in reverse order
+        for (int i = (int)before - 1; i >= 0; i--) {
+            push(tuple->items.values[i]);
+        }
         return true;
     } else if (IS_STRING(val)) {
         ObjString* str = AS_STRING(val);
@@ -612,6 +705,21 @@ bool vmExecuteIn(void) {
         }
         Value val;
         push(BOOL_VAL(dictGet(dict, elem, &val)));
+        return true;
+    } else if (IS_SET(container)) {
+        ObjSet* set = AS_SET(container);
+        push(BOOL_VAL(setGet(set, elem)));
+        return true;
+    } else if (IS_TUPLE(container)) {
+        ObjTuple* tuple = AS_TUPLE(container);
+        bool found = false;
+        for (int i = 0; i < tuple->items.count; i++) {
+            if (valuesEqual(tuple->items.values[i], elem)) {
+                found = true;
+                break;
+            }
+        }
+        push(BOOL_VAL(found));
         return true;
     } else if (IS_STRING(container) && IS_STRING(elem)) {
         ObjString* haystack = AS_STRING(container);
@@ -716,11 +824,11 @@ bool vmExecuteIter(void) {
 }
 
 void vmExecuteBuildSet(int count) {
-    ObjDict* set = newDict();
+    ObjSet* set = newSet();
     push(OBJ_VAL(set));
     for (int i = count; i > 0; i--) {
         Value key = vm.stackTop[-1 - i];
-        dictSet(set, key, BOOL_VAL(true));
+        setSet(set, key);
     }
     pop();
     vm.stackTop -= count;

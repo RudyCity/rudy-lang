@@ -35,6 +35,8 @@ static Value builtinLen(int argCount, Value* args) {
     Value val = args[0];
     if (IS_STRING(val)) return INT_VAL(AS_STRING(val)->length);
     if (IS_LIST(val)) return INT_VAL(AS_LIST(val)->items.count);
+    if (IS_TUPLE(val)) return INT_VAL(AS_TUPLE(val)->items.count);
+    if (IS_SET(val)) return INT_VAL(AS_SET(val)->count);
     if (IS_DICT(val)) {
         ObjDict* d = AS_DICT(val);
         if (d->isPyHandle) {
@@ -148,7 +150,9 @@ static Value builtinType(int argCount, Value* args) {
             switch (OBJ_TYPE(val)) {
                 case OBJ_STRING:       typeName = "str"; break;
                 case OBJ_LIST:         typeName = "list"; break;
+                case OBJ_TUPLE:        typeName = "tuple"; break;
                 case OBJ_DICT:         typeName = "dict"; break;
+                case OBJ_SET:          typeName = "set"; break;
                 case OBJ_FUNCTION:
                 case OBJ_CLOSURE:      typeName = "function"; break;
                 case OBJ_NATIVE:       typeName = "builtin_function"; break;
@@ -673,39 +677,70 @@ static Value builtinDict(int argCount, Value* args) {
     return OBJ_VAL(dict);
 }
 
+static Value builtinTuple(int argCount, Value* args) {
+    if (argCount == 0) {
+        return OBJ_VAL(newTuple(0));
+    }
+    if (argCount == 1) {
+        if (IS_LIST(args[0])) {
+            ObjList* list = AS_LIST(args[0]);
+            ObjTuple* tuple = newTuple(list->items.count);
+            for (int i = 0; i < list->items.count; i++) {
+                tuple->items.values[i] = list->items.values[i];
+            }
+            return OBJ_VAL(tuple);
+        }
+        if (IS_TUPLE(args[0])) {
+            return args[0];
+        }
+        if (IS_SET(args[0])) {
+            ObjSet* set = AS_SET(args[0]);
+            ObjTuple* tuple = newTuple(set->count);
+            int idx = 0;
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                    tuple->items.values[idx++] = set->entries[i].key;
+                }
+            }
+            return OBJ_VAL(tuple);
+        }
+        if (IS_STRING(args[0])) {
+            ObjString* str = AS_STRING(args[0]);
+            ObjTuple* tuple = newTuple(str->length);
+            for (int i = 0; i < str->length; i++) {
+                tuple->items.values[i] = OBJ_VAL(copyString(&str->chars[i], 1));
+            }
+            return OBJ_VAL(tuple);
+        }
+    }
+    return OBJ_VAL(newTuple(0));
+}
+
 static Value builtinSet(int argCount, Value* args) {
-    ObjDict* setDict = newDict();
-    push(OBJ_VAL(setDict));
-    dictSet(setDict, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Set", 3)));
-    ObjDict* elements = newDict();
-    push(OBJ_VAL(elements));
-    dictSet(setDict, OBJ_VAL(copyString("elements", 8)), OBJ_VAL(elements));
+    ObjSet* set = newSet();
+    push(OBJ_VAL(set));
 
     if (argCount >= 1) {
         if (IS_LIST(args[0])) {
             ObjList* list = AS_LIST(args[0]);
-            for (int i = 0; i < list->items.count; i++) dictSet(elements, list->items.values[i], BOOL_VAL(true));
-        } else if (IS_STRING(args[0])) {
-            ObjString* str = AS_STRING(args[0]);
-            for (int i = 0; i < str->length; i++) dictSet(elements, OBJ_VAL(copyString(&str->chars[i], 1)), BOOL_VAL(true));
-        } else if (IS_DICT(args[0])) {
-            ObjDict* src = AS_DICT(args[0]);
-            Value elemVal;
-            if (dictGet(src, OBJ_VAL(copyString("elements", 8)), &elemVal) && IS_DICT(elemVal)) {
-                ObjDict* srcElem = AS_DICT(elemVal);
-                for (int i = 0; i < srcElem->capacity; i++) {
-                    if (srcElem->entries[i].isOccupied && !srcElem->entries[i].isTombstone) dictSet(elements, srcElem->entries[i].key, BOOL_VAL(true));
-                }
-            } else {
-                for (int i = 0; i < src->capacity; i++) {
-                    if (src->entries[i].isOccupied && !src->entries[i].isTombstone) dictSet(elements, src->entries[i].key, BOOL_VAL(true));
+            for (int i = 0; i < list->items.count; i++) setSet(set, list->items.values[i]);
+        } else if (IS_TUPLE(args[0])) {
+            ObjTuple* tuple = AS_TUPLE(args[0]);
+            for (int i = 0; i < tuple->items.count; i++) setSet(set, tuple->items.values[i]);
+        } else if (IS_SET(args[0])) {
+            ObjSet* src = AS_SET(args[0]);
+            for (int i = 0; i < src->capacity; i++) {
+                if (src->entries[i].isOccupied && !src->entries[i].isTombstone) {
+                    setSet(set, src->entries[i].key);
                 }
             }
+        } else if (IS_STRING(args[0])) {
+            ObjString* str = AS_STRING(args[0]);
+            for (int i = 0; i < str->length; i++) setSet(set, OBJ_VAL(copyString(&str->chars[i], 1)));
         }
     }
-    pop(); // elements
-    pop(); // setDict
-    return OBJ_VAL(setDict);
+    pop(); // set
+    return OBJ_VAL(set);
 }
 
 static Value builtinEnumerate(int argCount, Value* args) {
@@ -776,22 +811,34 @@ static Value builtinAll(int argCount, Value* args) {
 }
 
 static bool checkIsInstance(Value val, Value typeVal) {
+    // Handle tuple-as-type-union: isinstance(x, (int, str)) where typeVal is OBJ_TUPLE
+    if (IS_TUPLE(typeVal)) {
+        ObjTuple* typeTup = AS_TUPLE(typeVal);
+        for (int i = 0; i < typeTup->items.count; i++) {
+            if (checkIsInstance(val, typeTup->items.values[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
     if (IS_LIST(typeVal)) {
         ObjList* typeList = AS_LIST(typeVal);
-        // Direct candidate match (tuple / union of types)
+        // Direct candidate match (list / union of types)
         for (int i = 0; i < typeList->items.count; i++) {
             if (checkIsInstance(val, typeList->items.values[i])) {
                 return true;
             }
         }
-        // If val is a list, check if all elements match element type specification (e.g. [int], [[int]], [list])
-        if (IS_LIST(val) && typeList->items.count > 0) {
-            ObjList* valList = AS_LIST(val);
+        // If val is a list or tuple, check element type specification (e.g. [int], [[int]])
+        ObjList* valItems = NULL;
+        if (IS_LIST(val)) valItems = AS_LIST(val);
+        else if (IS_TUPLE(val)) valItems = (ObjList*)AS_TUPLE(val); // ObjTuple has items first
+        if (valItems != NULL && typeList->items.count > 0) {
             bool allMatch = true;
-            for (int j = 0; j < valList->items.count; j++) {
+            for (int j = 0; j < valItems->items.count; j++) {
                 bool itemMatch = false;
                 for (int i = 0; i < typeList->items.count; i++) {
-                    if (checkIsInstance(valList->items.values[j], typeList->items.values[i])) {
+                    if (checkIsInstance(valItems->items.values[j], typeList->items.values[i])) {
                         itemMatch = true;
                         break;
                     }
@@ -813,23 +860,14 @@ static bool checkIsInstance(Value val, Value typeVal) {
         if (strcmp(t, "number") == 0) return IS_INT(val) || IS_FLOAT(val) || IS_BOOL(val);
         if (strcmp(t, "str") == 0 || strcmp(t, "string") == 0) return IS_STRING(val);
         if (strcmp(t, "bool") == 0) return IS_BOOL(val);
-        if (strcmp(t, "list") == 0 || strcmp(t, "tuple") == 0 || strcmp(t, "List") == 0 || strncmp(t, "List[", 5) == 0 || strcmp(t, "Tuple") == 0 || strncmp(t, "Tuple[", 6) == 0) return IS_LIST(val);
+        if (strcmp(t, "list") == 0 || strcmp(t, "List") == 0 || strncmp(t, "List[", 5) == 0) return IS_LIST(val);
+        if (strcmp(t, "tuple") == 0 || strcmp(t, "Tuple") == 0 || strncmp(t, "Tuple[", 6) == 0) return IS_TUPLE(val) || IS_LIST(val);
         if (strcmp(t, "dict") == 0 || strcmp(t, "Dict") == 0 || strncmp(t, "Dict[", 5) == 0) return IS_DICT(val);
+        if (strcmp(t, "set") == 0 || strcmp(t, "Set") == 0) return IS_SET(val);
         if (strcmp(t, "tensor") == 0) return IS_TENSOR(val);
         if (strcmp(t, "none") == 0 || strcmp(t, "NoneType") == 0) return IS_NONE(val);
         if (strcmp(t, "function") == 0) return IS_CLOSURE(val) || IS_NATIVE(val) || IS_FUNCTION(val);
         if (strcmp(t, "object") == 0) return IS_INSTANCE(val);
-        if (strcmp(t, "set") == 0) {
-            if (IS_DICT(val)) {
-                Value typeKey;
-                ObjString* tk = copyString("_type", 5);
-                push(OBJ_VAL(tk));
-                bool has = dictGet(AS_DICT(val), OBJ_VAL(tk), &typeKey);
-                pop();
-                if (has && IS_STRING(typeKey) && strcmp(AS_CSTRING(typeKey), "Set") == 0) return true;
-            }
-            return false;
-        }
         return false;
     }
 
@@ -840,21 +878,12 @@ static bool checkIsInstance(Value val, Value typeVal) {
         if (strcmp(name, "float") == 0) return IS_FLOAT(val);
         if (strcmp(name, "str") == 0) return IS_STRING(val);
         if (strcmp(name, "bool") == 0) return IS_BOOL(val);
-        if (strcmp(name, "list") == 0 || strcmp(name, "tuple") == 0 || strcmp(name, "List") == 0 || strcmp(name, "Tuple") == 0) return IS_LIST(val);
+        if (strcmp(name, "list") == 0 || strcmp(name, "List") == 0) return IS_LIST(val);
+        if (strcmp(name, "tuple") == 0 || strcmp(name, "Tuple") == 0) return IS_TUPLE(val) || IS_LIST(val);
         if (strcmp(name, "dict") == 0 || strcmp(name, "Dict") == 0) return IS_DICT(val);
+        if (strcmp(name, "set") == 0 || strcmp(name, "Set") == 0) return IS_SET(val);
         if (strcmp(name, "Any") == 0) return true;
         if (strcmp(name, "tensor") == 0) return IS_TENSOR(val);
-        if (strcmp(name, "set") == 0) {
-            if (IS_DICT(val)) {
-                Value typeKey;
-                ObjString* tk = copyString("_type", 5);
-                push(OBJ_VAL(tk));
-                bool has = dictGet(AS_DICT(val), OBJ_VAL(tk), &typeKey);
-                pop();
-                if (has && IS_STRING(typeKey) && strcmp(AS_CSTRING(typeKey), "Set") == 0) return true;
-            }
-            return false;
-        }
         return false;
     }
 
@@ -979,7 +1008,7 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "next", builtinNext, -1);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
     defineNativeInTable(&vm.globals, "list", builtinList, -1);
-    defineNativeInTable(&vm.globals, "tuple", builtinList, -1);
+    defineNativeInTable(&vm.globals, "tuple", builtinTuple, -1);
     defineNativeInTable(&vm.globals, "iter", builtinIter, -1);
     defineNativeInTable(&vm.globals, "dict", builtinDict, -1);
     defineNativeInTable(&vm.globals, "set", builtinSet, -1);

@@ -183,6 +183,20 @@ static void blackenObject(Obj* object) {
             markArray(&list->items);
             break;
         }
+        case OBJ_TUPLE: {
+            ObjTuple* tuple = (ObjTuple*)object;
+            markArray(&tuple->items);
+            break;
+        }
+        case OBJ_SET: {
+            ObjSet* set = (ObjSet*)object;
+            for (int i = 0; i < set->capacity; i++) {
+                if (set->entries[i].isOccupied) {
+                    markValue(set->entries[i].key);
+                }
+            }
+            break;
+        }
         case OBJ_DICT: {
             ObjDict* dict = (ObjDict*)object;
             for (int i = 0; i < dict->capacity; i++) {
@@ -433,7 +447,9 @@ static void markRoots(void) {
 
     markTable(&vm.globals);
     markTable(&vm.modules);
-    markObject((Obj*)vm.initString);
+    if (vm.initString != NULL) markObject((Obj*)vm.initString);
+    if (vm.hashStringDunder != NULL) markObject((Obj*)vm.hashStringDunder);
+    if (vm.eqStringDunder != NULL) markObject((Obj*)vm.eqStringDunder);
     for (int i = 0; i < vm.activeExceptionCount; i++) {
         markValue(vm.activeExceptionStack[i]);
     }
@@ -511,6 +527,20 @@ static void freeObject(Obj* object) {
             freeValueArray(&list->items);
             if (pushObjToFreelist(object)) break;
             FREE(ObjList, object);
+            break;
+        }
+        case OBJ_TUPLE: {
+            ObjTuple* tuple = (ObjTuple*)object;
+            freeValueArray(&tuple->items);
+            if (pushObjToFreelist(object)) break;
+            FREE(ObjTuple, object);
+            break;
+        }
+        case OBJ_SET: {
+            ObjSet* set = (ObjSet*)object;
+            FREE_ARRAY(SetEntry, set->entries, set->capacity);
+            if (pushObjToFreelist(object)) break;
+            FREE(ObjSet, object);
             break;
         }
         case OBJ_DICT: {

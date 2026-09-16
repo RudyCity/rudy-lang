@@ -78,6 +78,7 @@ bool vmExecuteUnpackEx(uint8_t before, uint8_t after);
 bool vmExecuteIn(void);
 bool vmExecuteIter(void);
 void vmExecuteBuildList(int count);
+void vmExecuteBuildTuple(int count);
 void vmExecuteBuildDict(int count);
 void vmExecuteBuildSet(int count);
 

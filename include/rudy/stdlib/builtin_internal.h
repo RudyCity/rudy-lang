@@ -120,6 +120,7 @@ void registerBuiltinTraceback(void);
 bool callStringMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callListMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callDictMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool callSetMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callTensorMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callFileMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callSqliteMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

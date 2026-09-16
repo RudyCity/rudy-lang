@@ -613,6 +613,18 @@ bool vmExecuteBitAnd(void) {
             }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
+    } else if (IS_SET(a) && IS_SET(b)) {
+        ObjSet* sa = AS_SET(a); ObjSet* sb = AS_SET(b);
+        ObjSet* res = newSet();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < sa->capacity; i++) {
+            if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone) {
+                if (setGet(sb, sa->entries[i].key)) {
+                    setSet(res, sa->entries[i].key);
+                }
+            }
+        }
+        pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
     } else {
         runtimeError("Operands must be integers or sets for &.");
         return false;
@@ -636,6 +648,19 @@ bool vmExecuteBitOr(void) {
         for (int i = 0; i < db->capacity; i++) {
             if (db->entries[i].isOccupied && !db->entries[i].isTombstone)
                 dictSet(res, db->entries[i].key, BOOL_VAL(true));
+        }
+        pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
+    } else if (IS_SET(a) && IS_SET(b)) {
+        ObjSet* sa = AS_SET(a); ObjSet* sb = AS_SET(b);
+        ObjSet* res = newSet();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < sa->capacity; i++) {
+            if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone)
+                setSet(res, sa->entries[i].key);
+        }
+        for (int i = 0; i < sb->capacity; i++) {
+            if (sb->entries[i].isOccupied && !sb->entries[i].isTombstone)
+                setSet(res, sb->entries[i].key);
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
     } else {
@@ -666,6 +691,23 @@ bool vmExecuteBitXor(void) {
                 Value dummy;
                 if (!dictGet(da, db->entries[i].key, &dummy))
                     dictSet(res, db->entries[i].key, BOOL_VAL(true));
+            }
+        }
+        pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;
+    } else if (IS_SET(a) && IS_SET(b)) {
+        ObjSet* sa = AS_SET(a); ObjSet* sb = AS_SET(b);
+        ObjSet* res = newSet();
+        push(OBJ_VAL(res));
+        for (int i = 0; i < sa->capacity; i++) {
+            if (sa->entries[i].isOccupied && !sa->entries[i].isTombstone) {
+                if (!setGet(sb, sa->entries[i].key))
+                    setSet(res, sa->entries[i].key);
+            }
+        }
+        for (int i = 0; i < sb->capacity; i++) {
+            if (sb->entries[i].isOccupied && !sb->entries[i].isTombstone) {
+                if (!setGet(sa, sb->entries[i].key))
+                    setSet(res, sb->entries[i].key);
             }
         }
         pop(); vm.stackTop[0] = OBJ_VAL(res); vm.stackTop++;

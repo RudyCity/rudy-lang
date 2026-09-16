@@ -139,6 +139,10 @@ void initVM(void) {
 
     vm.initString = NULL;
     vm.initString = copyString("__init__", 8);
+    vm.hashStringDunder = NULL;
+    vm.hashStringDunder = copyString("__hash__", 8);
+    vm.eqStringDunder = NULL;
+    vm.eqStringDunder = copyString("__eq__", 6);
 
     for (int i = 0; i < 256; i++) {
         char c = (char)i;
@@ -186,6 +190,8 @@ void freeVM(void) {
     freeTable(&vm.modules);
     validateObjects("in freeVM after freeTable");
     vm.initString = NULL;
+    vm.hashStringDunder = NULL;
+    vm.eqStringDunder = NULL;
     for (int i = 0; i < 256; i++) {
         vm.asciiChars[i] = NULL;
     }
@@ -319,6 +325,7 @@ void printProfileSummary(void) {
         [OP_YIELD] = "OP_YIELD",
         [OP_AWAIT] = "OP_AWAIT",
         [OP_BUILD_LIST] = "OP_BUILD_LIST",
+        [OP_BUILD_TUPLE] = "OP_BUILD_TUPLE",
         [OP_BUILD_DICT] = "OP_BUILD_DICT",
         [OP_BUILD_SET] = "OP_BUILD_SET",
         [OP_GET_INDEX] = "OP_GET_INDEX",

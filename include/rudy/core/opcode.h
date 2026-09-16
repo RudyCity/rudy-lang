@@ -115,6 +115,7 @@ typedef enum {
 
     // Collections & Indexing
     OP_BUILD_LIST,
+    OP_BUILD_TUPLE,
     OP_BUILD_DICT,
     OP_BUILD_SET,
     OP_GET_INDEX,

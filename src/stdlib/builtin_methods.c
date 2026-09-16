@@ -6,7 +6,15 @@ bool callObjectMethod(Value receiver, ObjString* name, int argCount, Value* args
     if (IS_TENSOR(receiver)) return callTensorMethod(receiver, methodName, argCount, args, outResult);
     if (IS_STRING(receiver)) return callStringMethod(receiver, methodName, argCount, args, outResult);
     if (IS_LIST(receiver)) return callListMethod(receiver, methodName, argCount, args, outResult);
+    if (IS_TUPLE(receiver)) {
+        if (strcmp(methodName, "len") == 0 || strcmp(methodName, "size") == 0) {
+            *outResult = INT_VAL(AS_TUPLE(receiver)->items.count);
+            return true;
+        }
+        return false;
+    }
     if (IS_DICT(receiver)) return callDictMethod(receiver, methodName, argCount, args, outResult);
+    if (IS_SET(receiver)) return callSetMethod(receiver, methodName, argCount, args, outResult);
     if (IS_FILE(receiver)) return callFileMethod(receiver, methodName, argCount, args, outResult);
     if (IS_SQLITE_DB(receiver)) return callSqliteMethod(receiver, methodName, argCount, args, outResult);
     if (IS_THREAD(receiver) || IS_LOCK(receiver) || IS_ACTOR(receiver) || IS_TASK(receiver) ||

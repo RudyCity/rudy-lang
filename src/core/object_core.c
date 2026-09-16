@@ -9,6 +9,55 @@
 #include <stdlib.h>
 #include <string.h>
 
+uint32_t hashObjectComplex(Obj* obj) {
+    if (obj->type == OBJ_DICT) {
+        ObjDict* dict = (ObjDict*)obj;
+        uint32_t hash = 0;
+        for (int i = 0; i < dict->capacity; i++) {
+            if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone) {
+                uint32_t kvHash = hashValue(dict->entries[i].key);
+                kvHash *= 16777619u;
+                kvHash ^= hashValue(dict->entries[i].value);
+                hash += kvHash;
+            }
+        }
+        return hash;
+    }
+    if (obj->type == OBJ_SET) {
+        ObjSet* set = (ObjSet*)obj;
+        uint32_t hash = 0;
+        for (int i = 0; i < set->capacity; i++) {
+            if (set->entries[i].isOccupied && !set->entries[i].isTombstone) {
+                hash += hashValue(set->entries[i].key);
+            }
+        }
+        return hash;
+    }
+    if (obj->type == OBJ_TUPLE) {
+        ObjTuple* tuple = (ObjTuple*)obj;
+        uint32_t hash = 2166136261u;
+        for (int i = 0; i < tuple->items.count; i++) {
+            hash ^= hashValue(tuple->items.values[i]);
+            hash *= 16777619u;
+        }
+        return hash;
+    }
+    if (obj->type == OBJ_INSTANCE) {
+        ObjInstance* instance = (ObjInstance*)obj;
+        Value hashMethod;
+        if (vm.hashStringDunder != NULL && tableGet(&instance->klass->methods, vm.hashStringDunder, &hashMethod)) {
+            if (IS_CLOSURE(hashMethod)) {
+                ObjBoundMethod* bound = newBoundMethod(OBJ_VAL(instance), AS_CLOSURE(hashMethod));
+                Value result = vmInvokeCallable(OBJ_VAL(bound), 0, NULL);
+                if (IS_INT(result)) return (uint32_t)AS_INT(result);
+                if (IS_FLOAT(result)) return (uint32_t)AS_FLOAT(result);
+            }
+        }
+    }
+    uintptr_t ptr = (uintptr_t)obj;
+    return (uint32_t)(ptr ^ (ptr >> 16));
+}
+
 Obj* allocateObject(size_t size, ObjType type) {
     Obj* object = popObjFromFreelist(type);
     if (object == NULL) {
@@ -168,6 +217,15 @@ ObjList* newList(void) {
     return list;
 }
 
+ObjTuple* newTuple(int count) {
+    ObjTuple* tuple = ALLOCATE_OBJ(ObjTuple, OBJ_TUPLE);
+    initValueArray(&tuple->items);
+    for (int i = 0; i < count; i++) {
+        writeValueArray(&tuple->items, NONE_VAL);
+    }
+    return tuple;
+}
+
 void listAppend(ObjList* list, Value value) {
     if (list->items.count < list->items.capacity) {
         list->items.values[list->items.count++] = value;
@@ -221,6 +279,14 @@ ObjDict* newDict(void) {
     dict->entries = NULL;
     dict->isPyHandle = false;
     return dict;
+}
+
+ObjSet* newSet(void) {
+    ObjSet* set = ALLOCATE_OBJ(ObjSet, OBJ_SET);
+    set->count = 0;
+    set->capacity = 0;
+    set->entries = NULL;
+    return set;
 }
 
 static inline DictEntry* findDictEntry(DictEntry* entries, int capacity, Value key, uint32_t hash) {
@@ -294,6 +360,96 @@ static void adjustDictCapacity(ObjDict* dict, int capacity) {
     FREE_ARRAY(DictEntry, dict->entries, dict->capacity);
     dict->entries = entries;
     dict->capacity = capacity;
+}
+
+bool setSet(ObjSet* set, Value key) {
+    if (set->count + 1 > (set->capacity * 3) / 4) {
+        int capacity = GROW_CAPACITY(set->capacity);
+        SetEntry* entries = ALLOCATE(SetEntry, capacity);
+        memset(entries, 0, sizeof(SetEntry) * (size_t)capacity);
+        int oldCount = set->count;
+        set->count = 0;
+        for (int i = 0; i < set->capacity; i++) {
+            SetEntry* entry = &set->entries[i];
+            if (!entry->isOccupied) continue;
+            uint32_t hash = entry->hash;
+            uint32_t index = hash & (capacity - 1);
+            for (;;) {
+                SetEntry* dest = &entries[index];
+                if (!dest->isOccupied) {
+                    if (!dest->isTombstone) {
+                        dest->key = entry->key;
+                        dest->hash = entry->hash;
+                        dest->isOccupied = true;
+                        dest->isTombstone = false;
+                        set->count++;
+                        break;
+                    }
+                }
+                index = (index + 1) & (capacity - 1);
+            }
+        }
+        FREE_ARRAY(SetEntry, set->entries, set->capacity);
+        set->entries = entries;
+        set->capacity = capacity;
+    }
+
+    uint32_t hash = hashValue(key);
+    uint32_t index = hash & (set->capacity - 1);
+    SetEntry* tombstone = NULL;
+    for (;;) {
+        SetEntry* entry = &set->entries[index];
+        if (!entry->isOccupied) {
+            if (!entry->isTombstone) {
+                entry = tombstone != NULL ? tombstone : entry;
+                entry->key = key;
+                entry->hash = hash;
+                entry->isOccupied = true;
+                entry->isTombstone = false;
+                if (tombstone == NULL) set->count++;
+                if (IS_OBJ(key)) gcWriteBarrier((Obj*)set, key);
+                return true;
+            } else {
+                if (tombstone == NULL) tombstone = entry;
+            }
+        } else if (entry->hash == hash && valuesEqual(entry->key, key)) {
+            return false;
+        }
+        index = (index + 1) & (set->capacity - 1);
+    }
+}
+
+bool setGet(ObjSet* set, Value key) {
+    if (set->count == 0) return false;
+    uint32_t hash = hashValue(key);
+    uint32_t index = hash & (set->capacity - 1);
+    for (;;) {
+        SetEntry* entry = &set->entries[index];
+        if (!entry->isOccupied) {
+            if (!entry->isTombstone) return false;
+        } else if (entry->hash == hash && valuesEqual(entry->key, key)) {
+            return true;
+        }
+        index = (index + 1) & (set->capacity - 1);
+    }
+}
+
+bool setDelete(ObjSet* set, Value key) {
+    if (set->count == 0) return false;
+    uint32_t hash = hashValue(key);
+    uint32_t index = hash & (set->capacity - 1);
+    for (;;) {
+        SetEntry* entry = &set->entries[index];
+        if (!entry->isOccupied) {
+            if (!entry->isTombstone) return false;
+        } else if (entry->hash == hash && valuesEqual(entry->key, key)) {
+            entry->isOccupied = false;
+            entry->isTombstone = true;
+            entry->key = NONE_VAL;
+            return true;
+        }
+        index = (index + 1) & (set->capacity - 1);
+    }
 }
 
 bool dictSet(ObjDict* dict, Value key, Value value) {

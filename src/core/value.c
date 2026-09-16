@@ -1,6 +1,7 @@
 #include "rudy/core/value.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
+#include "rudy/runtime/vm.h"
 
 void initValueArray(ValueArray* array) {
     array->values = NULL;
@@ -77,6 +78,41 @@ bool valuesEqual(Value a, Value b) {
                 return true;
             }
 
+            if (objA->type == OBJ_TUPLE) {
+                ObjTuple* tupleA = (ObjTuple*)objA;
+                ObjTuple* tupleB = (ObjTuple*)objB;
+                if (tupleA->items.count != tupleB->items.count) return false;
+                for (int i = 0; i < tupleA->items.count; i++) {
+                    if (!valuesEqual(tupleA->items.values[i], tupleB->items.values[i])) return false;
+                }
+                return true;
+            }
+
+            if (objA->type == OBJ_SET) {
+                ObjSet* setA = (ObjSet*)objA;
+                ObjSet* setB = (ObjSet*)objB;
+                if (setA->count != setB->count) return false;
+                for (int i = 0; i < setA->capacity; i++) {
+                    if (setA->entries[i].isOccupied && !setA->entries[i].isTombstone) {
+                        if (!setGet(setB, setA->entries[i].key)) return false;
+                    }
+                }
+                return true;
+            }
+
+            if (objA->type == OBJ_INSTANCE) {
+                ObjInstance* instance = (ObjInstance*)objA;
+                Value eqMethod;
+                if (vm.eqStringDunder != NULL && tableGet(&instance->klass->methods, vm.eqStringDunder, &eqMethod)) {
+                    if (IS_CLOSURE(eqMethod)) {
+                        ObjBoundMethod* bound = newBoundMethod(a, AS_CLOSURE(eqMethod));
+                        Value args[1] = { b };
+                        Value result = vmInvokeCallable(OBJ_VAL(bound), 1, args);
+                        return IS_BOOL(result) && AS_BOOL(result);
+                    }
+                }
+            }
+
             return false;
         }
         default: return false;
@@ -97,8 +133,14 @@ bool isTruthy(Value value) {
             if (obj->type == OBJ_LIST) {
                 return ((ObjList*)obj)->items.count > 0;
             }
+            if (obj->type == OBJ_TUPLE) {
+                return ((ObjTuple*)obj)->items.count > 0;
+            }
             if (obj->type == OBJ_DICT) {
                 return ((ObjDict*)obj)->count > 0;
+            }
+            if (obj->type == OBJ_SET) {
+                return ((ObjSet*)obj)->count > 0;
             }
             return true;
         }
