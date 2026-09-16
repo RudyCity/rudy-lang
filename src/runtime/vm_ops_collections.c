@@ -189,6 +189,27 @@ bool vmExecuteGetIndex(void) {
         runtimeError("KeyError: %s", kStr ? kStr : "unknown");
         if (kStr) free(kStr);
         return false;
+    } else if (IS_RECORD(receiver)) {
+        ObjRecord* rec = AS_RECORD(receiver);
+        if (IS_INT(indexVal)) {
+            int64_t index = AS_INT(indexVal);
+            if ((uint64_t)index < (uint64_t)rec->def->fieldCount) {
+                vm.stackTop -= 2;
+                push(rec->fields[index]);
+                return true;
+            }
+            if (index < 0) index += rec->def->fieldCount;
+            if ((uint64_t)index >= (uint64_t)rec->def->fieldCount) {
+                runtimeError("Record index out of range (index %lld, len %d).", (long long)index, rec->def->fieldCount);
+                return false;
+            }
+            vm.stackTop -= 2;
+            push(rec->fields[index]);
+            return true;
+        } else {
+            runtimeError("Record index must be an integer.");
+            return false;
+        }
     } else if (IS_STRING(receiver)) {
         ObjString* str = AS_STRING(receiver);
         if (!IS_INT(indexVal)) {

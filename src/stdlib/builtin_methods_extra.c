@@ -689,6 +689,17 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
             return true;
         }
 
+        if (strcmp(methodName, "load_lora") == 0 || strcmp(methodName, "apply_lora") == 0) {
+            if (argCount < 1 || !IS_STRING(args[0])) {
+                runtimeError("ctx.load_lora(path, [scale]) requires a path string.");
+                return false;
+            }
+            const char* lpath = AS_CSTRING(args[0]);
+            double scale = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+            *outResult = llamaContextLoadLora(lc, lpath, scale);
+            return true;
+        }
+
         if (strcmp(methodName, "close") == 0) {
             lc->isClosed = true;
             *outResult = BOOL_VAL(true);

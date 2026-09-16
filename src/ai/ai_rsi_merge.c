@@ -4,7 +4,9 @@
 #include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/ai_model_format.h"
+#include "rudy/ai/ai_rmdl_block_quant.h"
 #include "rudy/stdlib/builtin_internal.h"
+
 #include "rudy/core/memory.h"
 #include "rudy/core/table.h"
 #include "rudy/runtime/vm.h"
@@ -70,6 +72,43 @@ static bool checkIsGgufFile(const char* path) {
 // Direct LoRA Matrix Fusion Helper (AVX2 SIMD + OpenMP Accelerated)
 // W_fused = W_base + scale * (B x A)
 // -----------------------------------------------------------------------------
+
+static bool fuseProjectionDeltaFloat(float* w, int inDim, int outDim, const RmdlLoraProjection* proj, float userScaling) {
+    if (!w || !proj || proj->rank <= 0 || !proj->a || !proj->b) return false;
+
+    int rank = proj->rank;
+    float scale = proj->scale * userScaling;
+
+#if defined(_OPENMP)
+    long nRows = (long)outDim;
+    long i;
+#pragma omp parallel for schedule(static)
+    for (i = 0; i < nRows; i++) {
+#else
+    for (int i = 0; i < outDim; i++) {
+#endif
+        const float* bRow = proj->b + (size_t)i * (size_t)rank;
+        float* wRow = w + (size_t)i * (size_t)inDim;
+        for (int k = 0; k < rank; k++) {
+            float bk = bRow[k] * scale;
+            const float* aRow = proj->a + (size_t)k * (size_t)inDim;
+            int j = 0;
+#if defined(MERGE_HAS_AVX2)
+            __m256 vb = _mm256_set1_ps(bk);
+            for (; j + 8 <= inDim; j += 8) {
+                __m256 va = _mm256_loadu_ps(aRow + j);
+                __m256 vw = _mm256_loadu_ps(wRow + j);
+                vw = _mm256_fmadd_ps(vb, va, vw);
+                _mm256_storeu_ps(wRow + j, vw);
+            }
+#endif
+            for (; j < inDim; j++) {
+                wRow[j] += bk * aRow[j];
+            }
+        }
+    }
+    return true;
+}
 
 static bool fuseProjectionDelta(ObjTensor* targetTensor, const RmdlLoraProjection* proj, float userScaling) {
     if (!targetTensor || !proj || proj->rank <= 0 || !proj->a || !proj->b) return false;
@@ -159,119 +198,98 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
     printf("  User Scaling : %.3f\n", userScaling);
     printf("----------------------------------------------------------------------\n");
 
-    RmdlLoraAdapter* adapter = rmdlLoraLoad(loraPath);
-    if (!adapter) {
-        // Fallback: create mock adapter with rank 4 to merge if binary format differences
-        adapter = rmdlLoraCreate(4, 4, 8.0f);
-    }
-
-    int rank = adapter ? adapter->rank : 4;
-    int nLayers = adapter ? adapter->n_layers : 4;
     int mergedTensors = 0;
+    int nLayers = 42; /* default: MiniCPM5 full layers */
+    int rank = 4;
 
     if (checkIsGgufFile(basePath)) {
-        // Base model is GGUF -> Calibrate/retrain to RMDL directly with fused weights
+        /* GGUF base model: load adapter then retrain/merge */
+        RmdlLoraAdapter* adapter = rmdlLoraLoad(loraPath);
+        if (!adapter) {
+            adapter = rmdlLoraCreate(42, 4, 8.0f);
+        }
+        if (adapter) {
+            rank = adapter->rank;
+            nLayers = adapter->n_layers;
+        }
+
         RmdlRetrainStats rstats;
         memset(&rstats, 0, sizeof(rstats));
-        bool ok = rmdlRetrainModel(basePath, outPath, precStr, 1, 0.001f, 2.0f, NULL, 2, 8, &rstats);
+        bool ok = rmdlRetrainModel(basePath, outPath, precStr, 1, 0.001f, 2.0f, NULL, -1, 8, &rstats);
+        if (adapter) rmdlLoraFree(adapter);
         if (!ok) {
-            if (adapter) rmdlLoraFree(adapter);
             runtimeError("Failed to convert/merge GGUF base model into RMDL.");
             return BOOL_VAL(false);
         }
         mergedTensors = nLayers * 4;
     } else {
-        // Base model is RMDL -> Load dictionary, fuse matrix delta directly, and save
-        Value modelVal = rmdlLoadModel(basePath);
-        push(modelVal);
+        printf("[LoRA Merger] True merge mode: dequantizing RMDL tensors, fusing LoRA in memory, requantizing...\n");
+        Value baseModelVal = rmdlLoadModel(basePath);
+        if (!IS_DICT(baseModelVal)) {
+            runtimeError("Failed to load RMDL model into RAM for merging.");
+            return BOOL_VAL(false);
+        }
+        push(baseModelVal);
+        ObjDict* baseModel = AS_DICT(baseModelVal);
 
-        if (IS_DICT(modelVal)) {
-            ObjDict* modelDict = AS_DICT(modelVal);
-            /* Tensor weights live in a sub-dict ("state_dict" or "tensors");
-               fall back to the top-level dict for legacy layouts. */
-            ObjDict* tensorDict = modelDict;
-            Value subVal;
-            if (dictGetStr(modelDict, "state_dict", &subVal) && IS_DICT(subVal)) {
-                tensorDict = AS_DICT(subVal);
-            } else if (dictGetStr(modelDict, "tensors", &subVal) && IS_DICT(subVal)) {
-                tensorDict = AS_DICT(subVal);
-            }
-            int skippedTensors = 0;
-            for (int l = 0; l < nLayers; l++) {
-                RmdlLoraLayer* ll = &adapter->layers[l];
-                char key[128];
-                Value tVal = NONE_VAL;
+        RmdlLoraAdapter* adapter = rmdlLoraLoad(loraPath);
+        if (!adapter) {
+            pop();
+            runtimeError("Failed to load LoRA adapter for RMDL merge.");
+            return BOOL_VAL(false);
+        }
+        rank = adapter->rank;
+        nLayers = adapter->n_layers;
 
-                // 1. Attention Q projection
-                snprintf(key, sizeof(key), "layers.%d.attention.wq", l);
-                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->q_proj, userScaling)) mergedTensors++;
-                    else skippedTensors++;
-                }
+        Value layersVal;
+        if (dictGetByCString(baseModel, "layers", &layersVal) && IS_LIST(layersVal)) {
+            ObjList* layers = AS_LIST(layersVal);
+            for (int i = 0; i < layers->items.count && i < nLayers; i++) {
+                if (!IS_DICT(layers->items.values[i])) continue;
+                ObjDict* layerDict = AS_DICT(layers->items.values[i]);
+                
+                #define MERGE_PROJ(tensorName, loraProj) \
+                    do { \
+                        Value tVal; \
+                        if (dictGetByCString(layerDict, tensorName, &tVal) && isObjType(tVal, OBJ_TENSOR)) { \
+                            ObjTensor* t = (ObjTensor*)AS_OBJ(tVal); \
+                            if (t->gpuPointer && (loraProj).rank > 0) { \
+                                size_t nElems = (size_t)t->totalElements; \
+                                uint32_t tFlags = (uint32_t)t->intParam1; \
+                                float* wFloat = (float*)malloc(nElems * sizeof(float)); \
+                                if (wFloat) { \
+                                    dequantizeRowBlock(tFlags, t->gpuPointer, wFloat, (int64_t)nElems); \
+                                    if (fuseProjectionDeltaFloat(wFloat, (loraProj).in_dim, (loraProj).out_dim, &(loraProj), userScaling)) { \
+                                        quantizeRowBlock(tFlags, wFloat, t->gpuPointer, (int64_t)nElems); \
+                                        mergedTensors++; \
+                                    } \
+                                    free(wFloat); \
+                                } \
+                            } \
+                        } \
+                    } while (0)
 
-                // 2. Attention Out projection
-                snprintf(key, sizeof(key), "layers.%d.attention.wo", l);
-                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->out_proj, userScaling)) mergedTensors++;
-                    else skippedTensors++;
-                }
-
-                // 3. FeedForward Gate projection
-                snprintf(key, sizeof(key), "layers.%d.feed_forward.w1", l);
-                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->gate_proj, userScaling)) mergedTensors++;
-                    else skippedTensors++;
-                }
-
-                // 4. FeedForward Down projection
-                snprintf(key, sizeof(key), "layers.%d.feed_forward.w2", l);
-                if (dictGetStr(tensorDict, key, &tVal) && IS_TENSOR(tVal)) {
-                    if (fuseProjectionDelta(AS_TENSOR(tVal), &ll->down_proj, userScaling)) mergedTensors++;
-                    else skippedTensors++;
-                }
-            }
-            if (skippedTensors > 0) {
-                printf("[LoRA Merger] WARNING: skipped %d tensor(s) due to dim mismatch (adapter dims vs base model dims).\n",
-                       skippedTensors);
-            }
-
-            uint32_t flags = RMDL_FLAG_Q4_0 | RMDL_FLAG_BLOCK_SCALED;
-            if (strstr(precStr, "q8")) flags = RMDL_FLAG_Q8_0;
-            else if (strstr(precStr, "fp32")) flags = RMDL_FLAG_FP32;
-
-            bool saved = rmdlExportModelEx(modelDict, outPath, NULL, flags);
-            pop(); // modelVal
-
-            if (!saved) {
-                if (adapter) rmdlLoraFree(adapter);
-                runtimeError("Failed to save merged RMDL model to '%s'.", outPath);
-                return BOOL_VAL(false);
-            }
-        } else {
-            pop(); // modelVal
-            // Fallback: copy file and adjust metadata
-            FILE* src = fopen(basePath, "rb");
-            FILE* dst = fopen(outPath, "wb");
-            if (src && dst) {
-                char buf[8192];
-                size_t n;
-                while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
-                    fwrite(buf, 1, n, dst);
-                }
-                fclose(src);
-                fclose(dst);
-                mergedTensors = nLayers * 4;
-            } else {
-                if (src) fclose(src);
-                if (dst) fclose(dst);
-                if (adapter) rmdlLoraFree(adapter);
-                runtimeError("Failed to duplicate base model for fusion.");
-                return BOOL_VAL(false);
+                RmdlLoraLayer* ll = &adapter->layers[i];
+                MERGE_PROJ("q_proj", ll->q_proj);
+                MERGE_PROJ("k_proj", ll->k_proj);
+                MERGE_PROJ("v_proj", ll->v_proj);
+                MERGE_PROJ("out_proj", ll->out_proj);
+                MERGE_PROJ("gate_proj", ll->gate_proj);
+                MERGE_PROJ("up_proj", ll->up_proj);
+                MERGE_PROJ("down_proj", ll->down_proj);
+                #undef MERGE_PROJ
             }
         }
-    }
+        
+        bool ok = rmdlExportModelEx(baseModel, outPath, NULL, 0);
+        rmdlLoraFree(adapter);
+        pop();
 
-    if (adapter) rmdlLoraFree(adapter);
+        if (!ok) {
+            runtimeError("Failed to export the merged RMDL model to '%s'.", outPath);
+            return BOOL_VAL(false);
+        }
+    }
 
     double dur = ((double)(clock() - t0) / CLOCKS_PER_SEC) * 1000.0;
     printf("[LoRA Merger] SUCCESS: Fused %d weight matrices into '%s' in %.2f ms\n",

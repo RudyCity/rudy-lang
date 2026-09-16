@@ -16,11 +16,16 @@ extern "C" {
 Value torchServingCreateServerNative(int argCount, Value* args);
 Value torchServingHandleRequestNative(int argCount, Value* args);
 Value torchServingStartNative(int argCount, Value* args);
+Value openaiServeNative(int argCount, Value* args);
 
 bool servingDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 
 // CLI handler for `rudy serve <model.rmdl> [--port 8080]`
 int handleServeCommand(int argc, const char** argv);
+
+// Core HTTP & SSE Streaming Server Runner
+int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
+                    int nGpuLayers, int nCtx, int nThreads);
 
 // Register torch.serving under torchMod
 void registerAiServingModules(ObjModule* torchMod);

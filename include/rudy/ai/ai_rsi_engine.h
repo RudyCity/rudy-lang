@@ -73,6 +73,9 @@ Value rsiExportDashboardNative(int argCount, Value* args);
 // Registers the 'rsi' module in the Rudy runtime
 void registerBuiltinRsi(void);
 
+// CLI handler for 'rudy rsi' subcommand
+int handleRsiCommand(int argc, const char** argv);
+
 #ifdef __cplusplus
 }
 #endif

@@ -8,6 +8,7 @@
 #include "rudy/core/table.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/common.h"
+#include "rudy/core/path_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,7 +145,7 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
     }
 
     ObjList* trajectories = AS_LIST(args[0]);
-    double minMargin = 0.10;
+    double minMargin = 0.05;  /* Lowered from 0.10: more DPO pairs on small datasets */
     if (argCount >= 2 && IS_NUMBER(args[1])) {
         minMargin = AS_NUMBER(args[1]);
     }
@@ -238,7 +239,7 @@ Value rsiCuratePreferenceDatasetNative(int argCount, Value* args) {
                 matchPrompt = (strcmp(AS_CSTRING(pI), AS_CSTRING(pJ)) == 0);
             }
 
-            if (matchPrompt || ((scoreI >= 0.70 && scoreJ < 0.50) || (scoreJ >= 0.70 && scoreI < 0.50))) {
+            if (matchPrompt || ((scoreI >= 0.60 && scoreJ < 0.40) || (scoreJ >= 0.60 && scoreI < 0.40))) {
                 Value chosenSol = (scoreI >= scoreJ) ? solI : solJ;
                 Value rejectedSol = (scoreI >= scoreJ) ? solJ : solI;
                 double chosenScore = (scoreI >= scoreJ) ? scoreI : scoreJ;
@@ -283,6 +284,7 @@ Value rsiExportPreferenceDatasetNative(int argCount, Value* args) {
     ObjList* list = AS_LIST(args[0]);
     const char* path = AS_CSTRING(args[1]);
 
+    ensureParentDir(path);
     FILE* fp = fopen(path, "w");
     if (!fp) {
         runtimeError("Failed to open file '%s' for preference dataset export.", path);

@@ -28,10 +28,10 @@ static const RudySkillInfo SKILLS[] = {
       "Tier-2 optimizing JIT, CUDA GPU compute, SIMD 256-bit vectorization, multi-byte super-instructions, generational GC (Gen 0/1), write barriers, and --profile opcode analysis.",
       "When optimizing numerical algorithms, matrix multiplication, GC latency, or low-level runtime speed." },
     { "rudy-stdlib", "stdlib", "Standard Library Reference",
-      "Complete module APIs for math, json, os, sys, time, random, hashlib, sqlite3, traceback, unittest, url, glob, re, argparse, base64, csv, socket, and http.",
+      "Complete module APIs for math, json, os, sys, time, random, hashlib, sqlite3, traceback, unittest, url, glob, re, argparse, base64, csv, socket, http, copy, io, requests, contextlib, pathlib, subprocess, tempfile, functools, collections, statistics, and logging.",
       "When looking up standard library APIs, file I/O operations, cryptographic functions, database persistence, command-line arguments, or regular expressions." },
     { "rudy-tooling", "tooling", "Rudy CLI Tooling & Workflows",
-      "Unified CLI commands: run, build (.exe), transpile (C11/WASM), format, test (unittest runner), doctor, skills (AI agent skills), pkg, dev, rdb debugger, and REPL.",
+      "Unified CLI commands: run, build (.exe), transpile (C11/WASM), format, test (unittest runner), serve (OpenAI API server), doctor, skills (AI agent skills), pkg, dev, rdb debugger, and REPL.",
       "When managing Rudy projects, packaging binaries, formatting code, managing dependencies, or setting up build automation." },
     { "rudy-internals", "internals", "Compiler & Virtual Machine Internals",
       "Pratt expression parser, AST statement parsing, bytecode emission, call frame stack, dispatch loop, mark-and-sweep GC with write barriers, object tagged union, and C extension embedding.",
@@ -43,8 +43,8 @@ static const RudySkillInfo SKILLS[] = {
       "Cloudflare Workers runtime, Edge KV, D1 SQL database, R2 object storage, Vectorize vector DB, Workers AI inference, Queues, Cron triggers, SSE streaming, Durable Objects, and Hyperdrive.",
       "When building edge functions, serverless microservices, CDN edge caching, or Cloudflare Workers." },
     { "rudy-ai-and-deep-learning", "ai", "AI, Deep Learning & Neural Assembly",
-      "PyTorch native parity (torch), autograd differentiation with SIMD AVX2 acceleration, neural layers, loss functions, GGUF LLM inference, 1-bit BitNet ternary quantization, semantic AST embedding, e2e testing, and Neural Assembly (.rasm) AOT compilation & training.",
-      "When designing or training neural models, running local LLMs, compiling models to assembly, or building autonomous AI testing pipelines." },
+      "PyTorch native parity (torch), autograd differentiation with SIMD AVX2 acceleration, neural layers, loss functions, GGUF LLM inference, native OpenAI-compatible server (rudy serve & openai.serve), 1-bit BitNet ternary quantization, semantic AST embedding, e2e testing, and Neural Assembly (.rasm) AOT compilation & training.",
+      "When designing or training neural models, running local LLMs, serving OpenAI-compatible APIs, compiling models to assembly, or building autonomous AI testing pipelines." },
     { "rudy-c-extension-embedding", "c-ext", "Native C Extensions & Host Embedding",
       "Native C API SDK (include/rudy/), NativeFn signature, registerBuiltin() module registration, C data type conversions, GC safety discipline (push(OBJ_VAL(x))), and embedding Rudy into host C/C++ applications.",
       "When writing native C extension modules, interfacing with C libraries, or embedding Rudy into existing C/C++ games or desktop engines." },
@@ -120,6 +120,8 @@ const RudySkillInfo* findRudySkill(const char* query) {
         {"torch", "rudy-ai-and-deep-learning"}, {"deeplearning", "rudy-ai-and-deep-learning"},
         {"deep-learning", "rudy-ai-and-deep-learning"}, {"nn", "rudy-ai-and-deep-learning"},
         {"autograd", "rudy-ai-and-deep-learning"}, {"neural", "rudy-ai-and-deep-learning"},
+        {"openai", "rudy-ai-and-deep-learning"}, {"llm", "rudy-ai-and-deep-learning"},
+        {"serve", "rudy-tooling"},
         {"cloudflare", "rudy-edge"}, {"workers", "rudy-edge"}, {"serverless", "rudy-edge"},
         {"simd", "rudy-perf-engineering"}, {"jit", "rudy-perf-engineering"},
         {"gpu", "rudy-perf-engineering"}, {"benchmark", "rudy-perf-engineering"},
@@ -435,6 +437,7 @@ static bool generateAgentsMd(const char* targetDir) {
         "- **Run tests:** `rudy test tests/`\n"
         "- **Neural assembly runner:** `rudy run-asm model.rasm --bench`\n"
         "- **Generative text inference:** `rudy run-model model.rmdl --prompt \"Hello\"`\n"
+        "- **Serve OpenAI-compatible API:** `rudy serve model.gguf --port 8000 --gpu-layers 42`\n"
         "- **Install skills & examples:** `rudy skills install --examples` or `--rudy-examples`\n"
         "- **Download or set examples:** `rudy skills examples` or `rudy skills rudy-examples`\n\n---\n\n"
         "## 🐍 Python Syntax Compatibility Quick Reference\n\n"

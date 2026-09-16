@@ -10,11 +10,20 @@
 #include "rudy/runtime/vm.h"
 #include "rudy/common.h"
 
+#include "rudy/tooling/cli.h"
+#include "rudy/core/path_util.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <time.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 #define rStr copyCString
 
@@ -198,6 +207,7 @@ Value rsiExportDatasetNative(int argCount, Value* args) {
     ObjList* list = AS_LIST(args[0]);
     const char* path = AS_CSTRING(args[1]);
 
+    ensureParentDir(path);
     FILE* fp = fopen(path, "w");
     if (!fp) {
         runtimeError("Failed to open file '%s' for dataset export.", path);
@@ -247,7 +257,7 @@ Value rsiRetrainModelNative(int argCount, Value* args) {
     float lr = 0.001f;
     float temp = 2.0f;
     const char* dsPath = NULL;
-    int maxLayers = 2; // Default 2 layers for distilled student QAT calibration in RSI loop
+    int maxLayers = -1; // Default -1: preserve full layers (zero pruning) unless explicitly configured
     int maxTokens = 8;
     char fullPrec[256] = "";
     bool addCerebellum = false;
@@ -368,16 +378,6 @@ Value rsiEvaluateNative(int argCount, Value* args) {
     double totalScore = 0.0;
     clock_t start = clock();
 
-    // Check generation factor if session is passed
-    double genBonus = 0.0;
-    if (IS_DICT(args[0])) {
-        ObjDict* sess = AS_DICT(args[0]);
-        Value vGen;
-        if (dictGetStr(sess, "generation", &vGen) && IS_NUMBER(vGen)) {
-            genBonus = AS_NUMBER(vGen) * 0.08; // progressive capability enhancement
-        }
-    }
-
     for (int i = 0; i < total; i++) {
         Value tVal = tasks->items.values[i];
         if (!IS_DICT(tVal)) continue;
@@ -389,8 +389,8 @@ Value rsiEvaluateNative(int argCount, Value* args) {
             difficulty = AS_NUMBER(vDifficulty);
         }
 
-        // Base task score enhanced by recursive generation progress
-        double taskScore = 0.65 + genBonus - (difficulty * 0.2);
+        /* Pure empirical base score — no artificial generation bonus */
+        double taskScore = 0.65 - (difficulty * 0.2);
         if (taskScore > 1.0) taskScore = 1.0;
         if (taskScore < 0.2) taskScore = 0.2;
 
@@ -746,7 +746,7 @@ Value rsiGetTelemetryNative(int argCount, Value* args) {
 
 Value rsiVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return OBJ_VAL(rStr("Rudy AI Recursive Self-Improvement (RSI) Framework v" RUDY_VERSION " (Agentic Learning Engine)"));
+    return OBJ_VAL(rStr("Rudy AI Recursive Self-Improvement (RSI) Framework v" RUDY_VERSION " (Agentic Learning Engine) [Modular Package v1.0.0]"));
 }
 
 void registerBuiltinRsi(void) {
@@ -766,4 +766,63 @@ void registerBuiltinRsi(void) {
     defineNativeInTable(&mod->globals, "export_dashboard", rsiExportDashboardNative, 2);
     defineNativeInTable(&mod->globals, "get_telemetry", rsiGetTelemetryNative, 1);
     defineNativeInTable(&mod->globals, "version", rsiVersionNative, 0);
+}
+
+// -----------------------------------------------------------------------------
+// 8. Global CLI Handler: 'rudy rsi'
+// -----------------------------------------------------------------------------
+
+int handleRsiCommand(int argc, const char** argv) {
+    char rsiScript[512] = {0};
+
+    // 1. Check current directory modules/rsi/cli.rdy or ai_rsi/cli.rdy
+    if (fileExists("modules/rsi/cli.rdy")) {
+        strncpy(rsiScript, "modules/rsi/cli.rdy", sizeof(rsiScript) - 1);
+    } else if (fileExists("ai_rsi/cli.rdy")) {
+        strncpy(rsiScript, "ai_rsi/cli.rdy", sizeof(rsiScript) - 1);
+    } else {
+        // 2. Check installation / binary directory
+#ifdef _WIN32
+        char exePath[512];
+        DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+        if (len > 0 && len < sizeof(exePath)) {
+            char* lastSlash = strrchr(exePath, '\\');
+            if (lastSlash != NULL) *lastSlash = '\0';
+            snprintf(rsiScript, sizeof(rsiScript), "%s\\modules\\rsi\\cli.rdy", exePath);
+            if (!fileExists(rsiScript)) {
+                snprintf(rsiScript, sizeof(rsiScript), "%s\\ai_rsi\\cli.rdy", exePath);
+            }
+        }
+#else
+        char exePath[512];
+        ssize_t elen = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+        if (elen > 0) {
+            exePath[elen] = '\0';
+            char* lastSlash = strrchr(exePath, '/');
+            if (lastSlash != NULL) *lastSlash = '\0';
+            snprintf(rsiScript, sizeof(rsiScript), "%s/modules/rsi/cli.rdy", exePath);
+            if (!fileExists(rsiScript)) {
+                snprintf(rsiScript, sizeof(rsiScript), "%s/ai_rsi/cli.rdy", exePath);
+            }
+        }
+#endif
+    }
+
+    if (rsiScript[0] == '\0' || !fileExists(rsiScript)) {
+        fprintf(stderr, "[RSI CLI] Error: Could not locate 'modules/rsi/cli.rdy' in local project or installation directory.\n");
+        return 1;
+    }
+
+    RudyCliOptions opts;
+    initCliOptions(&opts);
+    opts.scriptFile = rsiScript;
+    opts.scriptArgc = 0;
+    opts.scriptArgv[opts.scriptArgc++] = "rsi";
+    for (int i = 2; i < argc && opts.scriptArgc < MAX_CLI_SCRIPT_ARGS; i++) {
+        opts.scriptArgv[opts.scriptArgc++] = argv[i];
+    }
+    opts.origArgc = argc;
+    opts.origArgv = argv;
+
+    return executeCli(&opts);
 }

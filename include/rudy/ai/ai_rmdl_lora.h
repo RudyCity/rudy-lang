@@ -45,6 +45,7 @@ RmdlLoraAdapter* rmdlLoraLoad(const char* path);
 
 /* Save to binary .lora */
 bool rmdlLoraSave(const RmdlLoraAdapter* adapter, const char* path);
+bool rmdlLoraSaveGguf(const RmdlLoraAdapter* adapter, const char* path, const char* arch);
 
 /* Evaluation: adds alpha/rank * B * (A * in) to out (in-place accumulation) */
 void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out);

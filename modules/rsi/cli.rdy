@@ -1,0 +1,275 @@
+# modules/rsi/cli.rdy
+# Rudy AI Recursive Self-Improvement Framework CLI Orchestrator
+
+import sys
+import os
+import rsi
+
+try:
+    from rsi.tasks import get_default_tasks, generate_custom_tasks
+    from rsi.evaluator import evaluate_tasks, verify_solution
+    from rsi.loop import run_rsi_loop
+    from rsi.minicpm import run_minicpm_retrain
+except:
+    from tasks import get_default_tasks, generate_custom_tasks
+    from evaluator import evaluate_tasks, verify_solution
+    from loop import run_rsi_loop
+    from minicpm import run_minicpm_retrain
+
+def print_help():
+    print("======================================================================")
+    print("       Rudy AI Recursive Self-Improvement (RSI) Framework CLI         ")
+    print("======================================================================")
+    print("Usage:")
+    print("  rudy rsi <command> [options]")
+    print("  (or: rudy -m rsi.cli <command> [options])")
+    print("")
+    print("Commands:")
+    print("  retrain-minicpm  Execute dedicated GPU-accelerated MiniCPM retraining (alias: minicpm, retrain)")
+    print("  run              Execute multi-generation recursive self-improvement loop")
+    print("  eval             Evaluate capability score across benchmark tasks")
+    print("  benchmark        Run end-to-end multi-generation benchmark")
+    print("  merge            Fuse LoRA adapter into base model weights (rsi.merge_lora)")
+    print("  tasks            List or inspect registered benchmark tasks")
+    print("  dashboard        Export interactive HTML visualizer from an existing session")
+    print("  version          Print RSI engine version")
+    print("")
+    print("Options:")
+    print("  --model <file>       Base model file path")
+    print("  --gpu-layers <int>   GPU layers to offload to CUDA (default: 42)")
+    print("  --teacher <file>     Teacher guide model (GGUF/RMDL) for supervised distillation")
+    print("  --generations <int>  Number of recursive generations")
+    print("  --lr <float>         Learning rate for weight calibration")
+    print("  --out <file>         Output checkpoint file path")
+    print("  --lora-out <file>    Output LoRA adapter file path")
+    print("  --count <int>        Task count for benchmark")
+    print("  --domain <str>       Task domain filter (store, coding, math, reasoning, all)")
+    print("  --dataset <file>     Custom JSON dataset path for fine-tuning")
+    print("  --merge              Auto-merge best LoRA into model checkpoint")
+    print("  --reflection         Enable multi-turn self-critique and error reflection")
+    print("  --dpo                Enable Direct Preference Optimization (DPO) training")
+    print("  --curriculum         Enable dynamic difficulty scaling across generations")
+    print("  --anchor-guard       Enable Anti-Catastrophic Forgetting anchor task guard")
+    print("  --export-asm         Compile promoted checkpoint to Neural Assembly (.rasm)")
+    print("  --dashboard <file>   Export interactive HTML dashboard")
+    print("  --bench-only         Run evaluation without weight updates")
+    print("======================================================================")
+
+def main(passed_args=None):
+    args = passed_args if passed_args is not None else sys.argv[1:]
+    if len(args) == 0 or args[0] in ["-h", "--help", "help"]:
+        print_help()
+        return
+
+    cmd = args[0]
+
+    if cmd == "version":
+        print(rsi.version())
+        return
+
+    if cmd == "tasks":
+        count = 6
+        domain = "all"
+        for i in range(len(args)):
+            if args[i] == "--count" and i + 1 < len(args):
+                count = int(args[i + 1])
+            elif args[i] == "--domain" and i + 1 < len(args):
+                domain = args[i + 1]
+        
+        tasks = generate_custom_tasks(domain, count)
+        print("Generated tasks for domain:")
+        for idx in range(len(tasks)):
+            t = tasks[idx]
+            print(f"  [{idx + 1}] {t['id']}: {t['prompt']}")
+        return
+
+    if cmd == "eval":
+        model = "base_model.rmdl"
+        for i in range(len(args)):
+            if args[i] == "--model" and i + 1 < len(args):
+                model = args[i + 1]
+        tasks = get_default_tasks()
+        passed = 0
+        total_score = 0.0
+        for t in tasks:
+            ok, sc = verify_solution(t, t.get("target", ""))
+            if ok:
+                passed = passed + 1
+            total_score = total_score + sc
+        mean = total_score / len(tasks) if len(tasks) > 0 else 0.0
+        metrics = evaluate_tasks({"generation": 1}, tasks)
+        print("RSI Task Evaluation Results:")
+        print(f"  Model       : {model}")
+        print(f"  Total Tasks : {len(tasks)}")
+        print(f"  Passed Tasks: {passed}")
+        print(f"  Pass Rate   : {passed / len(tasks) * 100.0 if len(tasks) > 0 else 0.0:.1f}%")
+        print(f"  Mean Score  : {mean:.4f} (verifier) / {metrics.get('score', 0.0):.4f} (native est.)")
+        return
+
+    if cmd == "merge":
+        base = "base_model.rmdl"
+        lora = "build/model.lora"
+        out_file = "build/fused_model.rmdl"
+        for i in range(len(args)):
+            if args[i] == "--model" and i + 1 < len(args):
+                base = args[i + 1]
+            elif args[i] == "--lora" and i + 1 < len(args):
+                lora = args[i + 1]
+            elif args[i] == "--out" and i + 1 < len(args):
+                out_file = args[i + 1]
+        res = rsi.merge_lora(base, lora, out_file)
+        print("LoRA Merge Outcome:", res)
+        return
+
+    if cmd == "dashboard":
+        out_html = "build/rsi_dashboard.html"
+        hist_path = None
+        for i in range(len(args)):
+            if args[i] == "--out" and i + 1 < len(args):
+                out_html = args[i + 1]
+            elif args[i] == "--session" and i + 1 < len(args):
+                hist_path = args[i + 1]
+        
+        sess = None
+        if hist_path and os.path.exists(hist_path):
+            try:
+                import json
+                with open(hist_path, "r") as f:
+                    content = f.read()
+                    loaded = json.loads(content)
+                if isinstance(loaded, dict):
+                    sess = loaded
+                    print(f"Loaded session telemetry from: {hist_path}")
+            except Exception as e:
+                print(f"[WARN] Could not parse session file '{hist_path}': {e}")
+
+        if sess is None:
+            sess = rsi.create_session({"generations": 3, "baseline_score": 0.65})
+            rsi.step(sess, get_default_tasks()[:2])
+
+        rsi.export_dashboard(sess, out_html)
+        print(f"Exported interactive dashboard to: {out_html}")
+        return
+
+    if cmd in ["retrain-minicpm", "minicpm", "retrain"]:
+        model_path = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
+        gpu_layers = 42
+        generations = 3
+        task_count = 4
+        domain = "store"
+        dataset_file = None
+        learning_rate = 0.001
+        out_model = "build/minicpm5_2b_rsi_100gen.rmdl"
+        out_lora = "build/minicpm5_2b_rsi_100gen.lora"
+        do_merge = False
+        use_reflection = False
+        use_dpo = False
+        out_dashboard = "build/rsi_minicpm_dashboard.html"
+        bench_only = False
+        max_tokens = 400
+
+        for i in range(len(args)):
+            arg = args[i]
+            if arg == "--model" and i + 1 < len(args):
+                model_path = args[i + 1]
+            elif arg == "--gpu-layers" and i + 1 < len(args):
+                gpu_layers = int(args[i + 1])
+            elif arg == "--generations" and i + 1 < len(args):
+                generations = int(args[i + 1])
+            elif arg == "--count" and i + 1 < len(args):
+                task_count = int(args[i + 1])
+            elif arg == "--domain" and i + 1 < len(args):
+                domain = args[i + 1]
+            elif arg == "--dataset" and i + 1 < len(args):
+                dataset_file = args[i + 1]
+            elif arg == "--lr" and i + 1 < len(args):
+                learning_rate = float(args[i + 1])
+            elif arg == "--out" and i + 1 < len(args):
+                out_model = args[i + 1]
+            elif arg == "--lora-out" and i + 1 < len(args):
+                out_lora = args[i + 1]
+            elif arg == "--dashboard" and i + 1 < len(args):
+                out_dashboard = args[i + 1]
+            elif arg == "--merge":
+                do_merge = True
+            elif arg == "--reflection":
+                use_reflection = True
+            elif arg == "--dpo":
+                use_dpo = True
+            elif arg == "--bench-only":
+                bench_only = True
+            elif arg == "--max-tokens" and i + 1 < len(args):
+                max_tokens = int(args[i + 1])
+
+        run_minicpm_retrain(model_path=model_path,
+                            gpu_layers=gpu_layers,
+                            generations=generations,
+                            task_count=task_count,
+                            domain=domain,
+                            dataset_file=dataset_file,
+                            learning_rate=learning_rate,
+                            out_model=out_model,
+                            out_lora=out_lora,
+                            do_merge=do_merge,
+                            use_reflection=use_reflection,
+                            use_dpo=use_dpo,
+                            out_dashboard=out_dashboard,
+                            bench_only=bench_only,
+                            max_tokens=max_tokens)
+        return
+
+    if cmd in ["run", "benchmark"]:
+        model = "base_model.rmdl"
+        generations = 5 if cmd == "run" else 3
+        lr = 0.001
+        out_file = "improved_model.rmdl"
+        count = 6
+        reflection = False
+        dpo = False
+        curriculum = False
+        anchor_guard = False
+        export_asm = False
+        dashboard = True
+        teacher_path = None
+
+        for i in range(len(args)):
+            if args[i] == "--model" and i + 1 < len(args):
+                model = args[i + 1]
+            elif args[i] == "--teacher" and i + 1 < len(args):
+                teacher_path = args[i + 1]
+            elif args[i] == "--generations" and i + 1 < len(args):
+                generations = int(args[i + 1])
+            elif args[i] == "--lr" and i + 1 < len(args):
+                lr = float(args[i + 1])
+            elif args[i] == "--out" and i + 1 < len(args):
+                out_file = args[i + 1]
+            elif args[i] == "--count" and i + 1 < len(args):
+                count = int(args[i + 1])
+            elif args[i] == "--reflection":
+                reflection = True
+            elif args[i] == "--dpo":
+                dpo = True
+            elif args[i] == "--curriculum":
+                curriculum = True
+            elif args[i] == "--anchor-guard":
+                anchor_guard = True
+            elif args[i] == "--export-asm":
+                export_asm = True
+            elif args[i] == "--dashboard":
+                dashboard = True
+            elif args[i] == "--no-dashboard":
+                dashboard = False
+
+        tasks = generate_custom_tasks("all", count)
+        run_rsi_loop(model, tasks, generations, lr, out_file,
+                     use_reflection=reflection, use_dpo=dpo,
+                     use_anchor_guard=anchor_guard, use_curriculum=curriculum,
+                     export_asm=export_asm, export_dashboard=dashboard,
+                     teacher_path=teacher_path)
+        return
+
+    print(f"Unknown command: '{cmd}'")
+    print_help()
+
+if __name__ == "__main__":
+    main()

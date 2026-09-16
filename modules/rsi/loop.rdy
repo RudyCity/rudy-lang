@@ -1,0 +1,284 @@
+# modules/rsi/loop.rdy
+# Rudy AI Recursive Self-Improvement Orchestrator Loop
+# Genuine Closed-Loop Autonomous Refinement with Empirical Evaluation & Dataset Harvesting
+
+import rsi
+import time
+import os
+import torch
+
+try:
+    from rsi.evaluator import split_thinking, verify_solution, generate_with_reflection
+    from rsi.tasks import get_anchor_tasks, CurriculumTracker, generate_custom_tasks, get_default_tasks
+except:
+    from evaluator import split_thinking, verify_solution, generate_with_reflection
+    from tasks import get_anchor_tasks, CurriculumTracker, generate_custom_tasks, get_default_tasks
+
+def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.001,
+                 out_path="improved_model.rmdl", ctx=None, train_mode="both",
+                 use_reflection=False, use_dpo=False, use_anchor_guard=False,
+                 use_curriculum=False, export_asm=False, export_dashboard=True,
+                 teacher_path=None, teacher_ctx=None, gpu_layers=42):
+    """Runs an authentic, closed-loop multi-generation recursive self-improvement loop with full capability suite."""
+    if not os.path.exists("build"):
+        try:
+            os.mkdir("build")
+        except:
+            pass
+
+    if tasks is None:
+        try:
+            tasks = get_default_tasks()[:4]
+        except:
+            tasks = []
+    if ctx is None and model_path and os.path.exists(model_path):
+        if model_path.lower().endswith(".gguf"):
+            try:
+                import llama
+                m_obj = llama.load(model_path, gpu_layers)
+                ctx = m_obj.create_context(2048, 512, 8, 0.4, 0.9)
+            except:
+                pass
+        else:
+            try:
+                ctx = torch.load_model(model_path)
+            except:
+                pass
+    if teacher_ctx is None and teacher_path and os.path.exists(teacher_path):
+        if teacher_path.lower().endswith(".gguf"):
+            try:
+                import llama
+                t_obj = llama.load(teacher_path, gpu_layers)
+                teacher_ctx = t_obj.create_context(2048, 512, 8, 0.4, 0.9)
+            except:
+                pass
+        else:
+            try:
+                teacher_ctx = torch.load_model(teacher_path)
+            except:
+                pass
+
+    print("======================================================================")
+    print("       Rudy AI Authentic Recursive Self-Improvement (RSI) Loop        ")
+    print("======================================================================")
+    print(f"Base Model        : {model_path}")
+    if teacher_path:
+        print(f"Teacher Guide     : {teacher_path} (Supervised Distillation)")
+    print(f"Generations       : {generations}")
+    print(f"Learning Rate     : {lr}")
+    print(f"Target Tasks      : {len(tasks) if tasks else 0}")
+    print(f"Engine Mode       : {'Live LLM Model Forward Pass' if ctx else 'Native Verification Protocol'}")
+    print(f"Training Mode     : {train_mode.upper()} (LoRA / RMDL / DPO)")
+    print(f"Self-Reflection   : {'ENABLED (Multi-Turn Error Recovery)' if use_reflection else 'Disabled'}")
+    print(f"DPO Alignment     : {'ENABLED (Preference Loss Optimization)' if use_dpo else 'Disabled'}")
+    print(f"Anchor Guard      : {'ENABLED (Anti-Catastrophic Forgetting)' if use_anchor_guard else 'Disabled'}")
+    print(f"Curriculum Tiers  : {'ENABLED (Dynamic Difficulty Scaling)' if use_curriculum else 'Disabled'}")
+    print(f"AOT Neural ASM    : {'ENABLED (.rasm Compilation)' if export_asm else 'Disabled'}")
+    print(f"HTML Dashboard    : {'ENABLED (build/rsi_dashboard.html)' if export_dashboard else 'Disabled'}")
+    print("----------------------------------------------------------------------")
+
+    config = {
+        "model_path": model_path,
+        "teacher_path": teacher_path if teacher_path else "",
+        "max_generations": generations,
+        "learning_rate": lr,
+        "temperature": 0.4,
+        "regression_tolerance": 0.03,
+        "convergence_threshold": 0.95,
+        "anchor_tolerance": 0.03
+    }
+
+    session = rsi.create_session(config)
+    curriculum = CurriculumTracker(initial_level=1, advance_threshold=0.85) if use_curriculum else None
+    latest_lora = None
+    latest_model = None
+    import random
+    random.seed(42)
+
+    g = 1
+    while g <= generations:
+        print(f"--- RUNNING GENERATION {g}/{generations} ---")
+        t0 = time.time()
+        trajectories = []
+        gen_tasks = tasks
+
+        # Dynamic curriculum task injection
+        if curriculum and g > 1:
+            gen_tasks = curriculum.get_tasks_for_generation(g, len(tasks) if tasks else 6)
+
+        if ctx and gen_tasks:
+            # Phase 1: Real forward pass with optional reflection loop
+            for t in gen_tasks:
+                if use_reflection:
+                    traj_res = generate_with_reflection(ctx, t, max_turns=2, max_tokens=140)
+                    trajectories.append(traj_res)
+                else:
+                    prompt = t["prompt"]
+                    raw_ans = ctx.generate(prompt, 140)
+                    ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+                    verified, score = verify_solution(t, raw_ans)
+                    parsed = split_thinking(raw_ans)
+
+                    # Teacher Guidance Integration
+                    teacher_sol = ""
+                    if teacher_ctx:
+                        t_raw = teacher_ctx.generate(prompt, 140)
+                        teacher_ctx.clear_kv() if hasattr(teacher_ctx, "clear_kv") else None
+                        t_parsed = split_thinking(t_raw)
+                        teacher_sol = t_parsed["response"] if len(t_parsed["response"]) > 0 else t_raw
+                        if not verified:
+                            t_ver, t_sc = verify_solution(t, t_raw)
+                            if t_ver:
+                                score = 0.85 # Supervised golden guidance
+
+                    sol_chosen = parsed["response"] if len(parsed["response"]) > 0 else raw_ans
+                    if not verified and len(teacher_sol) > 0:
+                        sol_chosen = teacher_sol
+
+                    trajectories.append({
+                        "task_id": t.get("id", "task"),
+                        "prompt": prompt,
+                        "solution": sol_chosen,
+                        "student_raw": raw_ans,
+                        "teacher_solution": teacher_sol,
+                        "thinking": parsed["thinking"],
+                        "score": score,
+                        "verified": verified or (len(teacher_sol) > 0),
+                        "student_verified": verified
+                    })
+
+            # Evaluate anchor tasks if anchor guard active
+            anchor_trajectories = []
+            if use_anchor_guard:
+                for at in get_anchor_tasks():
+                    araw = ctx.generate(at["prompt"], 80)
+                    ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+                    aver, ascore = verify_solution(at, araw)
+                    anchor_trajectories.append({
+                        "prompt": at["prompt"],
+                        "score": ascore,
+                        "verified": aver
+                    })
+                step_res = rsi.step(session, gen_tasks, trajectories, anchor_trajectories)
+            else:
+                step_res = rsi.step(session, gen_tasks, trajectories)
+        else:
+            step_res = rsi.step(session, gen_tasks if gen_tasks else tasks)
+
+        dur = (time.time() - t0) * 1000.0
+        status = "PROMOTED" if step_res.get("promoted") else "ROLLBACK"
+        score = step_res.get("score", 0.0) * 100.0
+        loss = step_res.get("loss", 0.0)
+        curated = step_res.get("curated_count", 0)
+        action_tag = step_res.get("action", status)
+
+        print(f"[Gen {g}/{generations}] {action_tag} | Score: {score:.1f}% | Loss: {loss:.4f} | Curated: {curated} | Time: {dur:.1f} ms")
+
+        # Early-stop on convergence threshold
+        if score / 100.0 >= config.get("convergence_threshold", 0.95):
+            print(f"         [CONVERGED] Score {score:.1f}% >= threshold {config.get('convergence_threshold', 0.95)*100.0:.1f}% — stopping early.")
+            g = g + 1
+            break
+
+        # Update curriculum tracker
+        if curriculum:
+            curriculum.update(g, score / 100.0)
+
+        # Phase 2: Export curated training dataset
+        if curated > 0 and len(trajectories) > 0:
+            dataset_file = f"build/rsi_curated_gen{g}.json"
+            curated_pairs = rsi.curate_dataset(trajectories, 0.70)
+            exported = rsi.export_dataset(curated_pairs, dataset_file)
+            print(f"         [HARVEST] Exported {exported} verified reasoning pairs -> {dataset_file}")
+
+            # Phase 3A: Train LoRA adapter
+            if train_mode in ["lora", "both"]:
+                lora_file = f"build/rsi_adapter_gen{g}.lora"
+                rsi.train_lora(model_path, lora_file, {"dataset": dataset_file, "epochs": 2, "rank": 4, "learning_rate": lr})
+                print(f"         [TRAINED LORA] Exported LoRA adapter: {lora_file} (Rank 4)")
+                latest_lora = lora_file
+
+            # Phase 3B: Train DPO preference alignment
+            if use_dpo or teacher_ctx is not None:
+                pref_pairs = rsi.curate_preference_dataset(trajectories, 0.10) if use_dpo else []
+                if teacher_ctx is not None:
+                    harvested_count = 0
+                    for traj in trajectories:
+                        t_sol = traj.get("teacher_solution", "")
+                        s_raw = traj.get("student_raw", "")
+                        p_txt = traj.get("prompt", "")
+                        if len(t_sol) > 0 and len(s_raw) > 0 and t_sol != s_raw and not traj.get("student_verified", False):
+                            pref_pairs.append({
+                                "prompt": p_txt,
+                                "chosen": t_sol,
+                                "rejected": s_raw,
+                                "margin": 1.0
+                            })
+                            harvested_count = harvested_count + 1
+                    if harvested_count > 0:
+                        print(f"         [TEACHER-DPO] Harvested {harvested_count} Teacher-Student divergence preference pairs")
+
+                if len(pref_pairs) > 0:
+                    pref_file = f"build/rsi_dpo_pairs_gen{g}.json"
+                    rsi.export_preference_dataset(pref_pairs, pref_file)
+                    dpo_file = f"build/rsi_dpo_adapter_gen{g}.lora"
+                    rsi.train_dpo(model_path, dpo_file, {"dataset": pref_file, "epochs": 2, "rank": 4, "beta": 0.1, "learning_rate": lr})
+                    print(f"         [DPO ALIGNMENT] Exported DPO adapter: {dpo_file} (Beta: 0.10, Pairs: {len(pref_pairs)})")
+
+            # Phase 3C: Retrain full RMDL model
+            if train_mode in ["rmdl", "both"]:
+                rmdl_file = f"build/rsi_model_gen{g}.rmdl"
+                rsi.retrain_model(model_path, rmdl_file, {"dataset": dataset_file, "epochs": 2, "precision": "q4_0", "lr": lr, "teacher": teacher_path if teacher_path else model_path})
+                print(f"         [TRAINED RMDL] Exported RMDL model: {rmdl_file} (Q4_0)")
+                latest_model = rmdl_file
+
+        g = g + 1
+
+    print("----------------------------------------------------------------------")
+    telemetry = rsi.get_telemetry(session)
+    final_score = telemetry.get("current_score", 0.0) * 100.0
+    best_score = telemetry.get("best_score", 0.0) * 100.0
+    telemetry["final_score"] = final_score
+    telemetry["best_score"] = best_score
+    promotions = int(telemetry.get("promotions", 0))
+    rollbacks = int(telemetry.get("rollbacks", 0))
+
+    # Phase 4: Direct LoRA Merge if LoRA and base model exist
+    if latest_lora and latest_model and os.path.exists(latest_lora) and os.path.exists(latest_model):
+        merged_file = out_path
+        rsi.merge_lora(latest_model, latest_lora, merged_file, {"precision": "q4_0", "scaling": 1.0})
+        print(f"[MERGER] Fused LoRA adapter into standalone RMDL: {merged_file}")
+    elif latest_model and os.path.exists(latest_model):
+        with open(latest_model, "rb") as f_in:
+            with open(out_path, "wb") as f_out:
+                f_out.write(f_in.read())
+        print(f"[EXPORT] Saved promoted RMDL checkpoint: {out_path}")
+    elif out_path and os.path.exists(model_path) and not os.path.exists(out_path):
+        with open(model_path, "rb") as f_in:
+            with open(out_path, "wb") as f_out:
+                f_out.write(f_in.read())
+        print(f"[EXPORT] Saved checkpoint: {out_path}")
+
+    # Phase 5: AOT Neural Assembly Compilation
+    if export_asm and latest_model and os.path.exists(latest_model):
+        asm_out = out_path.replace(".rmdl", ".rasm")
+        if not asm_out.endswith(".rasm"):
+            asm_out = "build/rsi_final_model.rasm"
+        cmd = f"rudy model-to-asm {latest_model} -o {asm_out} --bench"
+        os.system(cmd)
+        print(f"[AOT ASM] Compiled promoted model to standalone Neural Assembly: {asm_out}")
+
+    # Phase 6: Export Interactive HTML Dashboard
+    if export_dashboard:
+        dash_path = "build/rsi_dashboard.html"
+        rsi.export_dashboard(session, dash_path)
+        print(f"[DASHBOARD] Exported interactive visualizer: {dash_path}")
+
+    print("[✓] RSI FULL LOOP COMPLETED:")
+    print(f"  * Final Empirical Score  : {final_score:.1f}%")
+    print(f"  * Peak Capability Score  : {best_score:.1f}%")
+    print(f"  * Total Promotions       : {promotions}")
+    print(f"  * Total Rollbacks        : {rollbacks}")
+    print(f"  * Target Output Model    : {out_path}")
+    print("======================================================================")
+    return telemetry

@@ -1,0 +1,357 @@
+# modules/rsi/minicpm.rdy
+# Rudy AI Recursive Self-Improvement (RSI) & Retraining System for MiniCPM / LLM Models
+# Hardware-Accelerated GGUF Inference, Token Segregation, LoRA Fine-Tuning & Weight Calibration
+
+import sys
+import os
+import time
+import json
+import llama
+import rsi
+
+try:
+    from rsi.evaluator import split_thinking, verify_solution, build_critique_prompt
+    from rsi.tasks import generate_custom_tasks, get_default_tasks
+except:
+    from evaluator import split_thinking, verify_solution, build_critique_prompt
+    from tasks import generate_custom_tasks, get_default_tasks
+
+def load_custom_dataset(path):
+    if not os.path.exists(path):
+        print(f"[!] Warning: Dataset file '{path}' not found. Falling back to dynamic tasks.")
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.loads(f.read())
+            if isinstance(data, list):
+                tasks = []
+                for idx in range(len(data)):
+                    item = data[idx]
+                    p = item.get("prompt", item.get("input", item.get("instruction", "")))
+                    t = item.get("target", item.get("output", item.get("response", "")))
+                    if len(p) > 0:
+                        tasks.append({
+                            "id": item.get("id", f"CUSTOM_{idx+1}"),
+                            "domain": item.get("domain", "custom"),
+                            "prompt": p,
+                            "target": t,
+                            "difficulty": float(item.get("difficulty", 0.5))
+                        })
+                return tasks
+    except Exception as e:
+        print(f"[!] Error parsing dataset '{path}': {e}")
+    return []
+
+def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf",
+                         gpu_layers=42,
+                         generations=3,
+                         task_count=4,
+                         domain="store",
+                         dataset_file=None,
+                         learning_rate=0.001,
+                         out_model="build/minicpm5_2b_rsi_100gen.rmdl",
+                         out_lora="build/minicpm5_2b_rsi_100gen.lora",
+                         do_merge=False,
+                         use_reflection=False,
+                         use_dpo=False,
+                         out_dashboard="build/rsi_minicpm_dashboard.html",
+                         bench_only=False,
+                         max_tokens=400,
+                         n_ctx=4096,
+                         temperature=0.4,
+                         top_p=0.9,
+                         n_threads=8):
+
+    if not os.path.exists("build"):
+        try:
+            os.mkdir("build")
+        except:
+            pass
+
+    print("================================================================================")
+    print("      Rudy AI Recursive Self-Improvement (RSI) - MiniCPM Retraining System      ")
+    print("================================================================================")
+    print(f"Target Model      : {model_path}")
+    print(f"Hardware Engine   : llama.cpp CUDA hardware C-ABI (GPU Layers: {gpu_layers})")
+    print(f"RSI Cycle Mode    : {'Benchmark Only (No Weight Update)' if bench_only else 'Closed-Loop Calibration & Retraining'}")
+    print(f"Generations       : {1 if bench_only else generations}")
+    print(f"Task Domain       : {domain.upper()}")
+    print(f"Task Count / Gen  : {task_count}")
+    print(f"Learning Rate     : {learning_rate}")
+    print(f"Self-Reflection   : {'ENABLED' if use_reflection else 'Disabled'}")
+    print(f"DPO Alignment     : {'ENABLED' if use_dpo else 'Disabled'}")
+    print(f"Adapter Merging   : {'ENABLED' if do_merge else 'Disabled'}")
+    print(f"HTML Dashboard    : {out_dashboard}")
+    print("--------------------------------------------------------------------------------")
+
+    if not os.path.exists(model_path):
+        print(f"[ERROR] MiniCPM model file not found at: '{model_path}'")
+        return
+
+    print(f"[*] Loading MiniCPM model into memory (GPU Layers: {gpu_layers})...")
+    t0_load = time.time()
+    try:
+        model = llama.load(model_path, gpu_layers)
+    except Exception as e:
+        print(f"[!] Failed to load model with GPU offload: {e}. Retrying with CPU...")
+        model = llama.load(model_path, 0)
+
+    load_time_ms = (time.time() - t0_load) * 1000.0
+    info = model.info()
+    print(f"    Loaded in {load_time_ms:.1f} ms | Vocab: {info['vocab_size']} | Ctx Window: {info['context_length']} | Layers: {info['layer_count']}")
+    print("--------------------------------------------------------------------------------")
+
+    ctx = model.create_context(n_ctx, 512, n_threads, temperature, top_p)
+
+    tasks = []
+    if dataset_file:
+        tasks = load_custom_dataset(dataset_file)
+    if len(tasks) == 0:
+        tasks = generate_custom_tasks(domain, task_count)
+
+    session_cfg = {
+        "model_path": model_path,
+        "max_generations": 1 if bench_only else generations,
+        "baseline_score": 0.60,
+        "convergence_threshold": 0.95,
+        "regression_tolerance": 0.03,
+        "learning_rate": learning_rate
+    }
+    session = rsi.create_session(session_cfg)
+
+    token_stats = {
+        "thinking_tokens": 0,
+        "response_tokens": 0,
+        "total_tokens": 0
+    }
+
+    latest_lora = None
+    latest_rmdl = None
+    prev_rmdl = model_path
+    num_gens = 1 if bench_only else generations
+
+    for gen in range(1, num_gens + 1):
+        if dataset_file is None:
+            tasks = generate_custom_tasks(domain, task_count, offset=(gen - 1) * task_count)
+
+        print(f"\n>>> [GENERATION {gen}/{num_gens}] - Executing {len(tasks)} Benchmark Tasks:")
+        print("--------------------------------------------------------------------------------")
+        trajectories = []
+        gen_start_time = time.time()
+
+        for t_idx in range(len(tasks)):
+            t = tasks[t_idx]
+            prompt = t["prompt"]
+            formatted_prompt = f"<|im_start|>system\nYou are a helpful and accurate assistant. Think concisely in <think> tags before answering.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+            t_task_start = time.time()
+            raw_output = ctx.generate(formatted_prompt, max_tokens)
+            dur_ms = (time.time() - t_task_start) * 1000.0
+
+            if "<|im_end|>" in raw_output:
+                raw_output = raw_output.split("<|im_end|>")[0].strip()
+
+            parsed = split_thinking(raw_output)
+            th_str = parsed["thinking"]
+            res_str = parsed["response"]
+            th_cnt = parsed["thinking_tokens"]
+            res_cnt = parsed["response_tokens"]
+
+            token_stats["thinking_tokens"] = token_stats["thinking_tokens"] + th_cnt
+            token_stats["response_tokens"] = token_stats["response_tokens"] + res_cnt
+            token_stats["total_tokens"] = token_stats["total_tokens"] + th_cnt + res_cnt
+
+            verified, score_val = verify_solution(t, raw_output)
+
+            # Optional multi-turn reflection if verification failed
+            if not verified and use_reflection:
+                refl_prompt = build_critique_prompt(t, raw_output)
+                refl_output = ctx.generate(refl_prompt, max_tokens)
+                if "<|im_end|>" in refl_output:
+                    refl_output = refl_output.split("<|im_end|>")[0].strip()
+                refl_verified, refl_score = verify_solution(t, refl_output)
+                if refl_score > score_val:
+                    raw_output = refl_output
+                    verified = refl_verified
+                    score_val = refl_score
+                    parsed = split_thinking(raw_output)
+                    th_str = parsed["thinking"]
+                    res_str = parsed["response"]
+
+            status_tag = "PASS" if verified else "FAIL"
+            print(f"  [{status_tag}] Task {t_idx+1}/{len(tasks)} ({t['id']}) | Time: {dur_ms:.0f} ms | Score: {score_val:.2f}")
+
+            C_THINK = chr(27) + "[35m"
+            C_REPLY = chr(27) + "[32m"
+            C_RESET = chr(27) + "[0m"
+
+            if len(th_str) > 0:
+                p_think = th_str.replace("\n", " ")[:85]
+                print(f"         {C_THINK}[THINK]{C_RESET} ({th_cnt} tokens): '{p_think}...'")
+            else:
+                print(f"         {C_THINK}[THINK]{C_RESET} (0 tokens): [Direct Response]")
+
+            p_reply = res_str.replace("\n", " ").strip()
+            if len(p_reply) == 0:
+                p_reply = "[Direct output: cut off before reply]"
+            print(f"         {C_REPLY}[REPLY]{C_RESET} ({res_cnt} tokens): '{p_reply[:95]}'")
+            print("  ----------------------------------------------------------------------------")
+
+            traj = {
+                "task_id": t["id"],
+                "prompt": prompt,
+                "solution": res_str if len(res_str) > 0 else raw_output,
+                "thinking": th_str,
+                "thinking_tokens": th_cnt,
+                "response_tokens": res_cnt,
+                "score": score_val,
+                "verified": verified,
+                "latency_ms": dur_ms
+            }
+            trajectories.append(traj)
+
+        step_res = rsi.step(session, tasks, trajectories)
+        promoted = step_res.get("promoted", False)
+        mean_score = step_res.get("score", 0.0) * 100.0
+        curated_count = step_res.get("curated_count", 0)
+        action_msg = "PROMOTED (Accuracy Improved)" if promoted else "ROLLBACK (Safety Guardrail Kept)"
+
+        print(f"\n  >> GENERATION {gen} OUTCOME: {action_msg}")
+        print(f"     Empirical Score : {mean_score:.2f}%")
+        print(f"     Curated Dataset : {curated_count} verified reasoning trajectories")
+
+        # Retraining steps if not in bench-only mode
+        if not bench_only and curated_count > 0:
+            dataset_file_gen = f"build/rsi_minicpm_curated_gen{gen}.json"
+            curated_pairs = rsi.curate_dataset(trajectories, 0.70)
+            exported_n = rsi.export_dataset(curated_pairs, dataset_file_gen)
+            print(f"     [DATASET] Harvested {exported_n} reasoning trajectories -> {dataset_file_gen}")
+
+            # 1. Train LoRA Adapter
+            lora_file_gen = f"build/rsi_minicpm_gen{gen}.lora"
+            rsi.train_lora(model_path, lora_file_gen, {
+                "dataset": dataset_file_gen,
+                "epochs": 2,
+                "rank": 4,
+                "learning_rate": learning_rate
+            })
+            print(f"     [LORA ADAPTER] Trained LoRA adapter: {lora_file_gen} (Rank 4)")
+            latest_lora = lora_file_gen
+            try:
+                attached = ctx.load_lora(lora_file_gen)
+                if attached:
+                    print(f"     [LORA ATTACH] Attached LoRA adapter to live CUDA context: {lora_file_gen}")
+                else:
+                    print(f"     [LORA ATTACH] Warning: Could not attach LoRA adapter: {lora_file_gen}")
+            except:
+                pass
+
+            # 2. DPO Preference Training
+            if use_dpo:
+                pref_pairs = rsi.curate_preference_dataset(trajectories, 0.05)
+                if len(pref_pairs) > 0:
+                    pref_file = f"build/rsi_minicpm_dpo_gen{gen}.json"
+                    rsi.export_preference_dataset(pref_pairs, pref_file)
+                    dpo_adapter = f"build/rsi_minicpm_dpo_gen{gen}.lora"
+                    rsi.train_dpo(model_path, dpo_adapter, {
+                        "dataset": pref_file,
+                        "epochs": 2,
+                        "rank": 4,
+                        "beta": 0.1,
+                        "learning_rate": learning_rate
+                    })
+                    print(f"     [DPO ADAPTER] Trained DPO preference adapter: {dpo_adapter}")
+
+            # 3. Model Weight Calibration (Only at final generation from pristine base model)
+            should_calibrate = (gen == num_gens)
+            if should_calibrate:
+                rmdl_file_gen = f"build/rsi_minicpm_gen{gen}.rmdl"
+                input_m = model_path
+                rsi.retrain_model(input_m, rmdl_file_gen, {
+                    "dataset": dataset_file_gen,
+                    "epochs": 2,
+                    "precision": "q4_0",
+                    "lr": learning_rate,
+                    "max_layers": -1,
+                    "max_tokens": 32
+                })
+                print(f"     [RMDL MODEL] Retrained & calibrated discrete model (Full 42 Layers): {rmdl_file_gen}")
+                latest_rmdl = rmdl_file_gen
+
+        # Live telemetry export every 5 generations
+        if gen % 5 == 0:
+            try:
+                rsi.export_dashboard(session, out_dashboard)
+                print(f"     [LIVE DASHBOARD] Updated {out_dashboard} (Generation {gen})")
+            except:
+                pass
+
+        print("================================================================================")
+
+    # Post-run actions
+    if not bench_only and latest_lora and os.path.exists(latest_lora):
+        try:
+            with open(latest_lora, "rb") as f_in:
+                with open(out_lora, "wb") as f_out:
+                    f_out.write(f_in.read())
+            print(f"[LORA EXPORT] Canonical LoRA adapter exported to: {out_lora}")
+        except:
+            pass
+
+        if do_merge and latest_rmdl and os.path.exists(latest_rmdl):
+            print(f"[*] Fusing LoRA adapter '{latest_lora}' into base model '{latest_rmdl}'...")
+            fuse_res = rsi.merge_lora(latest_rmdl, latest_lora, out_model, {"precision": "q4_0", "scaling": 1.0})
+            print(f"[MERGE SUCCESS] Fused model exported to: {out_model} ({fuse_res})")
+        elif latest_rmdl and os.path.exists(latest_rmdl):
+            try:
+                with open(latest_rmdl, "rb") as f_in:
+                    with open(out_model, "wb") as f_out:
+                        f_out.write(f_in.read())
+                print(f"[RMDL EXPORT] Promoted model checkpoint exported to: {out_model}")
+            except:
+                pass
+
+    try:
+        rsi.export_dashboard(session, out_dashboard)
+        print(f"[DASHBOARD] Interactive SVG/HTML dashboard generated: {out_dashboard}")
+    except Exception as e:
+        print(f"[!] Warning: Could not export HTML dashboard: {e}")
+
+    telemetry = rsi.get_telemetry(session)
+    final_score = telemetry.get("current_score", 0.0) * 100.0
+    best_score = telemetry.get("best_score", 0.0) * 100.0
+    promotions = int(telemetry.get("promotions", 0))
+    rollbacks = int(telemetry.get("rollbacks", 0))
+
+    tot_th = token_stats["thinking_tokens"]
+    tot_resp = token_stats["response_tokens"]
+    tot_all = token_stats["total_tokens"]
+    th_pct = (tot_th / tot_all * 100.0) if tot_all > 0 else 0.0
+    resp_pct = (tot_resp / tot_all * 100.0) if tot_all > 0 else 0.0
+    ratio_th = (tot_th / tot_resp) if tot_resp > 0 else 0.0
+
+    print("\n================================================================================")
+    print("                   MINICPM RSI RETRAINING SUMMARY & METRICS                     ")
+    print("================================================================================")
+    print(f"  Target Model                : {model_path}")
+    print(f"  Total Generations Evaluated : {num_gens}")
+    print(f"  Final Capability Score      : {final_score:.2f}%")
+    print(f"  Peak Best Capability Score  : {best_score:.2f}%")
+    print(f"  Promotions / Checkpoints    : {promotions}")
+    print(f"  Guarded Rollbacks           : {rollbacks}")
+    print("  ----------------------------------------------------------------------------")
+    print("  TOKEN METRICS (Reasoning Density):")
+    print(f"  * Thinking Tokens Emitted   : {tot_th} ({th_pct:.2f}%)")
+    print(f"  * Response Tokens Emitted   : {tot_resp} ({resp_pct:.2f}%)")
+    print(f"  * Total Output Tokens       : {tot_all}")
+    print(f"  * Thinking / Response Ratio : {ratio_th:.2f}x")
+    print("================================================================================")
+    print(f"[✓] MiniCPM RSI Retraining Session Completed Successfully!\n")
+
+    return {
+        "final_score": final_score,
+        "best_score": best_score,
+        "promotions": promotions,
+        "rollbacks": rollbacks,
+        "token_stats": token_stats,
+        "telemetry": telemetry
+    }

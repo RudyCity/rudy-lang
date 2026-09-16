@@ -42,6 +42,7 @@ Usage: rudy [options] [script [args]]
   safetensors-to-rmdl <in> -o <out> Convert SafeTensors model to .rmdl format (v7.185.0)
   gguf-to-rmdl <in> -o <out>    Convert GGUF v3 to .rmdl with topic indexing & quantization (v7.206.0)
   rmdl-to-gguf <in> -o <out>    Convert .rmdl to GGUF v3 with block dequantization & streaming (v7.229.0)
+  serve <model.gguf> [opts]     Run OpenAI-compatible HTTP & SSE streaming inference server (v7.245.0)
   skills [install|examples]     List, inspect, and install 14 AI agent skills (v7.135.0+)
   skill <name>                  Display reference manual for an AI skill from terminal
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
@@ -358,6 +359,35 @@ Rudy provides a dedicated CLI suite for inspecting, running, benchmarking, and c
 .\build\Release\rudy.exe gguf-to-rmdl model.gguf -o model.rmdl -q q4_0 --prune 0.30 --low-rank 16 --kv-quant int8 --distill "meta-llama/Llama-3-8B"
 ```
 
+## 7.3. OpenAI-Compatible Model Serving (`rudy serve`) (v7.245.0)
+
+Rudy provides a native high-performance HTTP & SSE streaming inference server compatible with the OpenAI API specification:
+
+```powershell
+# 1. Start server with GPU acceleration:
+rudy serve "models/MiniCPM5-2B-Q4_K_M.gguf" --port 8000 --model-name "minicpm5-2b" --gpu-layers 42
+
+# 2. CLI Options:
+#   --port <N>         : HTTP listening port (default: 8000)
+#   --host <ip>        : Host address (default: 127.0.0.1)
+#   --model-name <str> : Model identifier returned in /v1/models (alias: --alias)
+#   --gpu-layers <N>   : Offload N layers to GPU CUDA/Metal (default: 33)
+#   --ctx <N>          : Context window token limit (default: 4096)
+#   --threads <N>      : Compute thread pool size (default: 8)
+
+# 3. Test non-streaming Chat Completion via cURL:
+curl.exe -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{"model":"minicpm5-2b","messages":[{"role":"user","content":"Hello!"}]}'
+
+# 4. Test Real-time SSE Token Streaming:
+curl.exe -N -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{"model":"minicpm5-2b","messages":[{"role":"user","content":"Write a haiku"}],"stream":true}'
+```
+
+Compatible with **Vercel AI SDK** (`@ai-sdk/openai`), Cursor, Cline, OpenWebUI, and official OpenAI Python/Node SDKs.
+
 ## 8. `rudy --profile` — Profiler
 
 ```powershell
@@ -541,5 +571,6 @@ This fails the build on any unformatted file, so PRs that touch
 | Run Teacher-Supervised RSI refinement loop        | `rudy ai_rsi/cli.rdy run --teacher teacher.rmdl --generations 5`               |
 | Run Uniform Stride Pruning & Teacher RSI demo     | `rudy examples/148_uniform_stride_pruning_and_teacher_rsi.rdy`                |
 | Convert RMDL to GGUF with block streaming         | `rudy rmdl-to-gguf in.rmdl -o out.gguf -q q4_0`                                |
+| Serve OpenAI-compatible API (SSE + GPU)           | `rudy serve model.gguf --port 8000 --gpu-layers 42`                           |
 
 For deeper coverage of the language, see the other `rudy-*` skills.

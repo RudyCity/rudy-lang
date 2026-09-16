@@ -13,23 +13,45 @@ def run_rsi_loop(model_path="base_model.rmdl", tasks=None, generations=5, lr=0.0
                  out_path="improved_model.rmdl", ctx=None, train_mode="both",
                  use_reflection=False, use_dpo=False, use_anchor_guard=False,
                  use_curriculum=False, export_asm=False, export_dashboard=True,
-                 teacher_path=None, teacher_ctx=None):
+                 teacher_path=None, teacher_ctx=None, gpu_layers=42):
     """Runs an authentic, closed-loop multi-generation recursive self-improvement loop with full capability suite."""
+    if not os.path.exists("build"):
+        try:
+            os.mkdir("build")
+        except:
+            pass
+
     if tasks is None:
         try:
             tasks = get_default_tasks()[:4]
         except:
             tasks = []
     if ctx is None and model_path and os.path.exists(model_path):
-        try:
-            ctx = torch.load_model(model_path)
-        except:
-            pass
+        if model_path.lower().endswith(".gguf"):
+            try:
+                import llama
+                m_obj = llama.load(model_path, gpu_layers)
+                ctx = m_obj.create_context(2048, 512, 8, 0.4, 0.9)
+            except:
+                pass
+        else:
+            try:
+                ctx = torch.load_model(model_path)
+            except:
+                pass
     if teacher_ctx is None and teacher_path and os.path.exists(teacher_path):
-        try:
-            teacher_ctx = torch.load_model(teacher_path)
-        except:
-            pass
+        if teacher_path.lower().endswith(".gguf"):
+            try:
+                import llama
+                t_obj = llama.load(teacher_path, gpu_layers)
+                teacher_ctx = t_obj.create_context(2048, 512, 8, 0.4, 0.9)
+            except:
+                pass
+        else:
+            try:
+                teacher_ctx = torch.load_model(teacher_path)
+            except:
+                pass
 
     print("======================================================================")
     print("       Rudy AI Authentic Recursive Self-Improvement (RSI) Loop        ")

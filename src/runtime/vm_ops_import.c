@@ -7,6 +7,12 @@
 #include <string.h>
 #include <stdbool.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 static char vmScriptDirBuf[1024] = {0};
 
 void setVmScriptDir(const char* dir) {
@@ -60,7 +66,7 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
     const char* lastSlash = strrchr(relPath, '/');
     const char* baseName = (lastSlash != NULL) ? lastSlash + 1 : relPath;
 
-    const char* dirs[32];
+    const char* dirs[64];
     int dirCount = 0;
 
     const char* scriptDir = getVmScriptDir();
@@ -75,7 +81,7 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
         Value pathVal;
         if (tableGet(&sysMod->globals, copyString("path", 4), &pathVal) && IS_LIST(pathVal)) {
             ObjList* pathList = AS_LIST(pathVal);
-            for (int i = 0; i < pathList->items.count && dirCount < 26; i++) {
+            for (int i = 0; i < pathList->items.count && dirCount < 36; i++) {
                 if (IS_STRING(pathList->items.values[i])) {
                     const char* p = AS_CSTRING(pathList->items.values[i]);
                     if (p[0] != '\0') dirs[dirCount++] = p;
@@ -90,7 +96,7 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
         strncpy(envCopy, envPath, sizeof(envCopy) - 1);
         envCopy[sizeof(envCopy) - 1] = '\0';
         char* tok = strtok(envCopy, ";:");
-        while (tok != NULL && dirCount < 28) {
+        while (tok != NULL && dirCount < 45) {
             dirs[dirCount++] = tok;
             tok = strtok(NULL, ";:");
         }
@@ -98,6 +104,51 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
 
     dirs[dirCount++] = "./rudy_packages";
     dirs[dirCount++] = "./stdlib";
+    dirs[dirCount++] = "./modules";
+
+    // Global / Binary installation directory modules lookup
+#ifdef _WIN32
+    static char exeModulesDir[512] = {0};
+    static char exeRudyModulesDir[512] = {0};
+    static char exeStdlibDir[512] = {0};
+    static bool exeDirsInited = false;
+    if (!exeDirsInited) {
+        char exePath[512];
+        DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+        if (len > 0 && len < sizeof(exePath)) {
+            char* lastSlash = strrchr(exePath, '\\');
+            if (lastSlash != NULL) *lastSlash = '\0';
+            snprintf(exeModulesDir, sizeof(exeModulesDir), "%s/modules", exePath);
+            snprintf(exeRudyModulesDir, sizeof(exeRudyModulesDir), "%s/rudy_modules", exePath);
+            snprintf(exeStdlibDir, sizeof(exeStdlibDir), "%s/stdlib", exePath);
+        }
+        exeDirsInited = true;
+    }
+    if (exeModulesDir[0] != '\0' && dirCount < 60) dirs[dirCount++] = exeModulesDir;
+    if (exeRudyModulesDir[0] != '\0' && dirCount < 60) dirs[dirCount++] = exeRudyModulesDir;
+    if (exeStdlibDir[0] != '\0' && dirCount < 60) dirs[dirCount++] = exeStdlibDir;
+#else
+    static char exeModulesDir[512] = {0};
+    static char exeRudyModulesDir[512] = {0};
+    static char exeStdlibDir[512] = {0};
+    static bool exeDirsInited = false;
+    if (!exeDirsInited) {
+        char exePath[512];
+        ssize_t elen = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+        if (elen > 0) {
+            exePath[elen] = '\0';
+            char* lastSlash = strrchr(exePath, '/');
+            if (lastSlash != NULL) *lastSlash = '\0';
+            snprintf(exeModulesDir, sizeof(exeModulesDir), "%s/modules", exePath);
+            snprintf(exeRudyModulesDir, sizeof(exeRudyModulesDir), "%s/rudy_modules", exePath);
+            snprintf(exeStdlibDir, sizeof(exeStdlibDir), "%s/stdlib", exePath);
+        }
+        exeDirsInited = true;
+    }
+    if (exeModulesDir[0] != '\0' && dirCount < 60) dirs[dirCount++] = exeModulesDir;
+    if (exeRudyModulesDir[0] != '\0' && dirCount < 60) dirs[dirCount++] = exeRudyModulesDir;
+    if (exeStdlibDir[0] != '\0' && dirCount < 60) dirs[dirCount++] = exeStdlibDir;
+#endif
 
     for (int i = 0; i < dirCount; i++) {
         const char* d = dirs[i];
@@ -120,8 +171,13 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
 
 ObjModule* vmGetOrLoadModule(ObjString* name) {
     Value modVal;
-    if (tableGet(&vm.modules, name, &modVal)) {
-        if (IS_MODULE(modVal)) return AS_MODULE(modVal);
+    ObjModule* existingMod = NULL;
+    if (tableGet(&vm.modules, name, &modVal) && IS_MODULE(modVal)) {
+        existingMod = AS_MODULE(modVal);
+        Value companionLoaded;
+        if (tableGet(&existingMod->globals, copyString("__companion_loaded__", 20), &companionLoaded)) {
+            return existingMod;
+        }
     }
 
     char resolvedPath[1024];
@@ -132,14 +188,17 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
         if (!isPython) {
             char* source = readModuleFile(resolvedPath);
             if (source == NULL) {
+                if (existingMod != NULL) return existingMod;
                 runtimeError("Could not read module file '%s'.", resolvedPath);
                 return NULL;
             }
 
-            ObjModule* module = newModule(name);
+            ObjModule* module = (existingMod != NULL) ? existingMod : newModule(name);
             push(OBJ_VAL(module));
-            tableSet(&vm.modules, name, OBJ_VAL(module));
-
+            if (existingMod == NULL) {
+                tableSet(&vm.modules, name, OBJ_VAL(module));
+            }
+            tableSet(&module->globals, copyString("__companion_loaded__", 20), BOOL_VAL(true));
             tableSet(&module->globals, copyString("__name__", 8), OBJ_VAL(name));
             tableSet(&module->globals, copyString("__file__", 8), OBJ_VAL(copyString(resolvedPath, (int)strlen(resolvedPath))));
 
@@ -147,7 +206,7 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
             free(source);
             if (function == NULL) {
                 pop();
-                tableDelete(&vm.modules, name);
+                if (existingMod == NULL) tableDelete(&vm.modules, name);
                 runtimeError("Syntax error in module '%s'.", name->chars);
                 return NULL;
             }
@@ -161,7 +220,7 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
             if (!vmCall(closure, 0)) {
                 pop();
                 pop();
-                tableDelete(&vm.modules, name);
+                if (existingMod == NULL) tableDelete(&vm.modules, name);
                 return NULL;
             }
 
@@ -169,11 +228,15 @@ ObjModule* vmGetOrLoadModule(ObjString* name) {
             pop();
             pop();
             if (res != INTERPRET_OK) {
-                tableDelete(&vm.modules, name);
+                if (existingMod == NULL) tableDelete(&vm.modules, name);
                 return NULL;
             }
             return module;
         }
+    }
+
+    if (existingMod != NULL) {
+        return existingMod;
     }
 
     Value pyArgs[1] = { OBJ_VAL(name) };

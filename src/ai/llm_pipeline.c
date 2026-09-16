@@ -1,5 +1,6 @@
 #include "rudy/ai/llm_pipeline.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/ai/ai_serving.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -521,7 +522,12 @@ void initLlmPipelineModules(void) {
         defineNativeInTable(&mod->globals, "models", llmModelsNative, 0);
         defineNativeInTable(&mod->globals, "messages", anthropicMessagesNative, -1);
         defineNativeInTable(&mod->globals, "generate_content", geminiGenerateContentNative, -1);
+        defineNativeInTable(&mod->globals, "serve", openaiServeNative, -1);
     }
+
+    // 1b. Dedicated openai_server Module (import openai_server)
+    ObjModule* serverMod = getOrCreateModule("openai_server");
+    defineNativeInTable(&serverMod->globals, "serve", openaiServeNative, -1);
 
     // 2. Anthropic Module (import anthropic)
     ObjModule* anthropicMod = getOrCreateModule("anthropic");

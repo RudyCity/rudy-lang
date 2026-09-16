@@ -1,5 +1,24 @@
 # Changelog
 
+## [7.246.0] - 2026-09-17
+
+### Added
+- **Dictionary Multi-Key Support (`include/rudy/core/object.h`)**: `OBJ_LIST` elements are now properly hashed in `hashValue()` based on their content, allowing array multiple string key syntaxes (`dict["a", "b"]` which is translated to `dict[['a', 'b']]`) to hash consistently and function flawlessly as dictionary keys. This fixes the previous `KeyError` failures when utilizing multi-dimensional string key syntax for dictionaries.
+
+## [7.245.0] - 2026-09-15
+
+### Added
+- **Modular Recursive Self-Improvement (RSI) Framework & First-Class CLI (`modules/rsi/`, `include/rudy/ai/ai_rsi_engine.h`, `src/ai/ai_rsi_engine.c`, `src/ai/ai_rsi_dashboard.c`, `src/ai/ai_rsi_dpo.c`, `src/frontend/compiler_stmt_import.c`, `src/runtime/vm_ops_import.c`)**:
+  - Full modularization of the RSI framework into a self-contained, distributable package `modules/rsi/` with package manifest `rudy.toml` and comprehensive documentation `README.md`.
+  - First-class global CLI subcommand `rudy rsi` supporting `tasks`, `eval`, `run`, `benchmark`, `retrain-minicpm`, `merge`, `dashboard`, and `version`.
+  - Companion script loading in VM runtime (`vm_ops_import.c`) seamlessly merging native C engine primitives with high-level Rudy abstractions into unified module globals without code duplication.
+  - Python-compatible parenthesized import list parsing (`compiler_stmt_import.c`) for `from module import (a, b, c)` with multi-line and trailing comma support.
+  - Cross-platform automatic parent directory creation (`path_util.h:ensureParentDir`) for nested dataset, checkpoint, and dashboard exports.
+  - End-to-end regression test suite `tests/test_rsi_modular_full.rdy` verifying C engine primitives, `<think>` boundary parser, token estimation, fuzzy solution assertion, curriculum learning, and HTML telemetry visualizer.
+- **Native OpenAI-Compatible Server & Real-Time SSE Streaming (`src/ai/ai_serving.c`, `include/rudy/ai/ai_serving.h`, `src/ai/llm_pipeline.c`)**: Standalone `rudy serve <model.gguf>` CLI and programmatic `import openai; openai.serve(...)` / `import openai_server` engine. High-performance native socket server (Winsock2/POSIX) with non-blocking HTTP parsing, CORS preflight 204 handler, endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/models`, `/health`), and token-by-token SSE streaming. Built-in multi-part message array parsing and EOS stop token handling (`<|im_end|>`, `<|endoftext|>`, `</s>`). Verified 100% compatible with Vercel AI SDK (`@ai-sdk/openai`: `generateText`, `streamText`, structured multi-part messages).
+- **Dependency-Free ONNX Importer (`src/ai/onnx_import.c`, `include/rudy/ai/onnx_import.h`)**: New `rudy onnx-to-rmdl <model.onnx> -o <out.rmdl>` command (alias `convert-onnx`) closes the ONNX gap — previously export-only. A lightweight protobuf wire-format parser (no external dependency) extracts `ModelProto.graph` nodes → mapped layer list (`Gemm`/`MatMul` → `Linear`, `ReLU`, `Conv`, `BatchNormalization`, ...) and all initializer tensors → `state_dict` (float32/double/int32/int64 payloads). Weights verified bit-identical against the ONNX reference. Input-overwrite data-loss guard included.
+- **Generic `.rmdl` Exporter Completeness (`src/ai/ai_model_format.c`)**: `rmdlExportModelEx` now exports any unbound top-level `state_dict` tensors (router centroids/projection, cerebellar gates, flat checkpoints) and auto-persists all top-level scalar config (`router_trained`, `num_topics`, `dim`, ...) into RMDL metadata — every model round-trip now preserves its full configuration.
+
 ## [7.244.1] - 2026-09-15
 
 ### Added

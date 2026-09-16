@@ -130,6 +130,15 @@ bool callDequeDictMethod(Value receiver, const char* methodName, int argCount, V
 bool datetimeDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callRegexMatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
 bool callArgParserMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool pathlibDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool ioDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool contextlibDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool completedProcessDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool tempDirDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool responseDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+bool loggerDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);
+Value makePathObj(ObjString* pathStr);
+Value jsonLoads(int argc, Value* args);
 
 #endif // RUDY_BUILTIN_INTERNAL_H
 

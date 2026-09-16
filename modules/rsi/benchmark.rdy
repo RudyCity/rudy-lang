@@ -1,0 +1,125 @@
+# modules/rsi/benchmark.rdy
+# Rudy AI Recursive Self-Improvement Comparative Benchmark
+
+import rsi
+import time
+
+try:
+    from rsi.evaluator import split_thinking
+except:
+    from evaluator import split_thinking
+
+def run_comparative_benchmark(base_model_path, final_model_path, tasks, opts=None):
+    """
+    Evaluates and compares the capability and performance of a baseline source model 
+    against the final merged/RSI-trained model over a set of tasks.
+    """
+    if not opts:
+        opts = {}
+        
+    gpu_layers = opts.get("gpu_layers", 42)
+    max_tokens = opts.get("max_tokens", 256)
+    temp = opts.get("temperature", 0.7)
+    
+    print("\n================================================================================")
+    print("                     MINICPM RSI COMPARATIVE BENCHMARK                          ")
+    print("================================================================================")
+    print(f"  Source Model (Baseline): {base_model_path}")
+    print(f"  Final Model  (Merged)  : {final_model_path}")
+    print(f"  Total Tasks to Bench   : {len(tasks)}")
+    print("================================================================================")
+    
+    def eval_model(m_path):
+        if not m_path:
+            return {"avg_score": 0.0, "total_time": 0.0, "tps": 0.0, "think_ratio": 0.0, "results": []}
+            
+        print(f"[*] Instantiating session for: {m_path}")
+        sess = rsi.create_session(m_path, "q4_0", 1, gpu_layers)
+        
+        results = []
+        tot_time = 0.0
+        tot_tokens = 0
+        tot_think = 0
+        
+        for idx in range(len(tasks)):
+            task = tasks[idx]
+            task_name = task["name"] if "name" in task else (task["id"] if "id" in task else "Unknown")
+            print(f"  -> [Task {idx+1}/{len(tasks)}] {task_name} ...")
+            t0 = time.time()
+            
+            # Run structured evaluation (returns list of results for each task)
+            eval_res = rsi.evaluate(sess, [task])
+            dur = time.time() - t0
+            
+            score = 0.0
+            if "score" in eval_res:
+                score = eval_res["score"]
+                
+            parsed = {"response": "", "total_tokens": 0, "thinking_tokens": 0}
+            results.append({
+                "task": task_name,
+                "score": score,
+                "time": dur,
+                "output": parsed["response"]
+            })
+            
+            tot_time += dur
+            tot_tokens += parsed["total_tokens"]
+            tot_think += parsed["thinking_tokens"]
+            print(f"     => Score: {score*100.0:.1f}%, Time: {dur:.2f}s, Tokens: {parsed['total_tokens']}")
+            
+        avg_score = sum([r["score"] for r in results]) / len(results) if len(results) > 0 else 0.0
+        return {
+            "avg_score": avg_score,
+            "total_time": tot_time,
+            "tps": (tot_tokens / tot_time) if tot_time > 0 else 0.0,
+            "think_ratio": (tot_think / tot_tokens) if tot_tokens > 0 else 0.0,
+            "results": results
+        }
+        
+    print("\n[1] Benchmarking Source Model (Baseline)...")
+    base_metrics = eval_model(base_model_path)
+    
+    print("\n[2] Benchmarking Final Model (Merged)...")
+    final_metrics = eval_model(final_model_path)
+    
+    print("\n================================================================================")
+    print("                          BENCHMARK RESULTS                                     ")
+    print("================================================================================")
+    print(f"  Metric              | Baseline       | Final (Merged)  | Delta")
+    print("  ----------------------------------------------------------------------------")
+    
+    def print_metric(name, b_val, f_val, fmt, suffix=""):
+        delta = f_val - b_val
+        sgn = "+" if delta > 0 else ""
+        delta_str = f"{sgn}{delta:{fmt}}{suffix}"
+        print(f"  {name:<20}| {b_val:{fmt}}{suffix:<13}| {f_val:{fmt}}{suffix:<14}| {delta_str}")
+
+    print_metric("Avg Capability Score", base_metrics["avg_score"]*100, final_metrics["avg_score"]*100, ".2f", "%")
+    print_metric("Total Eval Time", base_metrics["total_time"], final_metrics["total_time"], ".2f", "s")
+    print_metric("Generation Speed", base_metrics["tps"], final_metrics["tps"], ".2f", " tps")
+    print_metric("Thinking Ratio", base_metrics["think_ratio"]*100, final_metrics["think_ratio"]*100, ".2f", "%")
+    
+    print("================================================================================")
+    
+    # Calculate win rate per task
+    wins = 0
+    losses = 0
+    ties = 0
+    for idx in range(len(tasks)):
+        b_score = base_metrics["results"][idx]["score"]
+        f_score = final_metrics["results"][idx]["score"]
+        if f_score > b_score:
+            wins += 1
+        elif f_score < b_score:
+            losses += 1
+        else:
+            ties += 1
+        
+    print(f"  Task Win Rate       : {wins} Wins / {losses} Losses / {ties} Ties")
+    print("================================================================================")
+    
+    return {
+        "baseline": base_metrics,
+        "final": final_metrics
+    }

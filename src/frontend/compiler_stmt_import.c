@@ -28,7 +28,9 @@ int parseDottedModuleName(void) {
 
 void importStatement(void) {
     consume(TOKEN_IMPORT, "Expected 'import'.");
+    bool hasParen = match(TOKEN_LPAREN);
     do {
+        if (hasParen && check(TOKEN_RPAREN)) break;
         int nameConst = parseDottedModuleName();
         int aliasConst = nameConst;
         if (match(TOKEN_AS)) {
@@ -47,6 +49,9 @@ void importStatement(void) {
             emitByte((uint8_t)(aliasConst & 0xff));
         }
     } while (match(TOKEN_COMMA));
+    if (hasParen) {
+        consume(TOKEN_RPAREN, "Expected ')' after import list.");
+    }
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {
         if (match(TOKEN_SEMICOLON)) {} else { match(TOKEN_NEWLINE); }
@@ -65,7 +70,9 @@ void fromStatement(void) {
         emitBytes(OP_IMPORT_FROM, (uint8_t)modConst);
         emitBytes(starConst, starConst);
     } else {
+        bool hasParen = match(TOKEN_LPAREN);
         do {
+            if (hasParen && check(TOKEN_RPAREN)) break;
             consume(TOKEN_IDENTIFIER, "Expected symbol name to import.");
             Token symName = parser.previous;
             uint8_t symConst = (uint8_t)identifierConstant(&symName);
@@ -80,6 +87,10 @@ void fromStatement(void) {
             emitBytes(OP_IMPORT_FROM, (uint8_t)modConst);
             emitBytes(symConst, aliasConst);
         } while (match(TOKEN_COMMA));
+
+        if (hasParen) {
+            consume(TOKEN_RPAREN, "Expected ')' after import list.");
+        }
     }
 
     if (!check(TOKEN_EOF) && !check(TOKEN_DEDENT)) {

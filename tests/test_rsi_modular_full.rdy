@@ -1,0 +1,181 @@
+# tests/test_rsi_modular_full.rdy
+# Comprehensive End-to-End Regression Test Suite for Rudy AI Modular RSI Framework
+
+import os
+import rsi
+from rsi import (
+    split_thinking,
+    estimate_tokens,
+    verify_solution,
+    build_critique_prompt,
+    generate_with_reflection,
+    TASKS_CATALOG,
+    DOMAIN_TASK_TEMPLATES,
+    ANCHOR_BENCHMARK_TASKS,
+    get_default_tasks,
+    generate_custom_tasks,
+    get_anchor_tasks,
+    synthesize_task_mutations,
+    CurriculumTracker,
+    run_rsi_loop
+)
+
+print("================================================================")
+print("     RUDY AI MODULAR RSI FULL REGRESSION TEST SUITE            ")
+print("================================================================")
+
+# ----------------------------------------------------------------------
+# 1. Native C Engine Primitives & Version Check
+# ----------------------------------------------------------------------
+print("[TEST 1/6] Native C Engine & Version Verification...")
+v = rsi.version()
+print(f"  * RSI Version: {v}")
+assert "RSI" in v, "RSI string missing in version!"
+assert "Modular Package" in v, "Modular Package label missing in version!"
+
+# ----------------------------------------------------------------------
+# 2. Tokenizer & Thinking Boundary Parser
+# ----------------------------------------------------------------------
+print("[TEST 2/6] Tokenizer & Thinking Boundary Parser...")
+sample_raw = """<think>
+Step 1: Check warehouse stock for item SKU-99.
+Step 2: Calculate 10% discount on Rp 150.000.
+Final calculation yields Rp 135.000.
+</think>
+Stok tersedia sebanyak 15 pcs dengan harga promo Rp 135.000."""
+
+parsed = split_thinking(sample_raw)
+print(f"  * Thinking Tokens : {parsed['thinking_tokens']}")
+print(f"  * Response Tokens : {parsed['response_tokens']}")
+print(f"  * Total Tokens    : {parsed['total_tokens']}")
+
+assert "Check warehouse stock" in parsed["thinking"], "Thinking content mismatch!"
+assert "Rp 135.000" in parsed["response"], "Response content mismatch!"
+assert parsed["thinking_tokens"] > 5, "Thinking tokens too low!"
+assert parsed["response_tokens"] > 5, "Response tokens too low!"
+assert parsed["total_tokens"] == parsed["thinking_tokens"] + parsed["response_tokens"], "Token sum mismatch!"
+
+# Test empty & edge cases
+empty_parsed = split_thinking("")
+assert empty_parsed["total_tokens"] == 0, "Empty input must yield 0 tokens!"
+
+# ----------------------------------------------------------------------
+# 3. Fuzzy Assertion & Solution Verifier
+# ----------------------------------------------------------------------
+print("[TEST 3/6] Fuzzy Assertion & Solution Verifier...")
+task_math = {
+    "id": "MATH_01",
+    "domain": "math",
+    "prompt": "Hitung 250 x 4",
+    "target": "1000"
+}
+ok, score = verify_solution(task_math, "<think>250 kali 4 adalah 1000</think>Jawabannya adalah 1000.")
+print(f"  * Math Solution Verified: {ok}, Score: {score:.2f}")
+assert ok == True, "Math target 1000 should be verified!"
+assert score >= 0.9, "Score should be >= 0.9"
+
+# Negative test
+ok_neg, score_neg = verify_solution(task_math, "Jawabannya adalah 500.")
+assert ok_neg == False, "Incorrect answer must not be verified!"
+
+# ----------------------------------------------------------------------
+# 4. Task Registry, Custom Generators & Curriculum Tracker
+# ----------------------------------------------------------------------
+print("[TEST 4/6] Task Registry, Mutation & Curriculum Tracker...")
+default_tasks = get_default_tasks()
+print(f"  * Default Task Catalog Count : {len(default_tasks)}")
+assert len(default_tasks) >= 5, "Default task count should be at least 5!"
+
+store_tasks = generate_custom_tasks("store", count=3)
+assert len(store_tasks) == 3, "Store task count mismatch!"
+print(f"  * Sample Store Task          : '{store_tasks[0]['prompt'][:50]}...'")
+
+coding_tasks = generate_custom_tasks("coding", count=2)
+assert len(coding_tasks) == 2, "Coding task count mismatch!"
+
+anchors = get_anchor_tasks()
+assert len(anchors) >= 3, "Anchor tasks should have at least 3 tasks!"
+
+# Test mutation generator
+mutations = synthesize_task_mutations(store_tasks, difficulty_delta=0.15, count=3)
+print(f"  * Synthesized Task Mutations : {len(mutations)}")
+assert len(mutations) == 3, "Mutations count should be 3!"
+
+# Test curriculum tracker
+tracker = CurriculumTracker(initial_level=1, advance_threshold=0.8)
+promoted_tier1 = tracker.update(1, 0.95)
+print(f"  * Curriculum Advancement     : Level {tracker.level} (Promoted={promoted_tier1})")
+assert tracker.level == 2, "Curriculum level should advance to level 2!"
+assert promoted_tier1 == True, "Promotion flag should be True!"
+
+# ----------------------------------------------------------------------
+# 5. Session Management, Step Execution & History Telemetry
+# ----------------------------------------------------------------------
+print("[TEST 5/6] Native Session Lifecycle & Step Execution...")
+session = rsi.create_session({
+    "model_path": "test_base.rmdl",
+    "max_generations": 3,
+    "lr": 0.001,
+    "min_score": 0.60,
+    "convergence_threshold": 0.95,
+    "baseline_score": 0.50
+})
+
+assert session["type"] == "RsiSession", "Invalid session object type!"
+assert session["current_score"] == 0.50, "Baseline score mismatch!"
+
+step_res = rsi.step(session, store_tasks)
+print(f"  * Step Action   : {step_res['action']}")
+print(f"  * Step Score    : {step_res['score']:.2f}")
+print(f"  * Step Loss     : {step_res['loss']:.4f}")
+assert "action" in step_res, "Step action key missing!"
+assert step_res["score"] > 0.0, "Step score must be > 0.0"
+
+telemetry = rsi.get_telemetry(session)
+print(f"  * Telemetry Gen : {telemetry['generation']}")
+assert telemetry["generation"] == 1.0, "Generation count should be 1.0!"
+assert len(telemetry["history"]) == 1, "History entries should have 1 item!"
+
+# ----------------------------------------------------------------------
+# 6. Nested Parent Directory Export (Datasets & HTML Dashboard)
+# ----------------------------------------------------------------------
+print("[TEST 6/6] Auto Parent Directory Creation & Dashboard Export...")
+nested_ds_path = "build/test_nested_rsi/sub/curated.json"
+nested_dpo_path = "build/test_nested_rsi/sub/preference.json"
+nested_dash_path = "build/test_nested_rsi/sub/dashboard.html"
+
+# Dataset curation & export
+mock_trajectories = [
+    {"prompt": "Tanya stok", "solution": "Stok ada 10", "score": 0.95, "verified": True},
+    {"prompt": "Hitung harga", "solution": "Rp 50.000", "score": 0.88, "verified": True}
+]
+curated = rsi.curate_dataset(mock_trajectories, 0.70)
+assert len(curated) == 2, "Curated items count mismatch!"
+
+exported_count = rsi.export_dataset(curated, nested_ds_path)
+print(f"  * Exported Dataset Samples   : {exported_count}")
+assert exported_count == 2, "Exported count should be 2!"
+assert os.path.exists(nested_ds_path), "Nested dataset file was not created!"
+
+# Preference dataset export
+mock_prefs = [
+    {"prompt": "Q", "chosen": "Good response", "rejected": "Bad response", "margin": 0.4}
+]
+exp_pref_count = rsi.export_preference_dataset(mock_prefs, nested_dpo_path)
+print(f"  * Exported Preference Count  : {exp_pref_count}")
+assert exp_pref_count == 1, "Preference count should be 1!"
+assert os.path.exists(nested_dpo_path), "Nested preference file was not created!"
+
+# Dashboard export
+dash_ok = rsi.export_dashboard(session, nested_dash_path)
+print(f"  * Exported HTML Dashboard    : {nested_dash_path}")
+assert os.path.exists(nested_dash_path), "Nested dashboard HTML was not created!"
+
+with open(nested_dash_path, "r") as f:
+    html_content = f.read()
+assert "Rudy AI RSI" in html_content, "Dashboard title missing in HTML!"
+assert "Telemetry Dashboard" in html_content, "Dashboard header missing in HTML!"
+
+print("----------------------------------------------------------------")
+print("[✓] SUCCESS: All 6/6 Modular RSI regression tests passed 100%!")
+print("================================================================")

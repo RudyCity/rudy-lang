@@ -1,0 +1,1 @@
+arr = {}; arr["a", "b"] = 42; print(arr["a", "c"]);

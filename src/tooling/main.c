@@ -30,6 +30,7 @@
 #include "rudy/ai/ai_rmdl_to_gguf.h"
 #include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/ai_router_train.h"
+#include "rudy/ai/ai_rsi_engine.h"
 #include "rudy/ai/semantic_ast_embed.h"
 #include "rudy/tooling/e2e_runner.h"
 #include <signal.h>
@@ -847,6 +848,12 @@ int main(int argc, const char* argv[]) {
         return r;
     }
 
+    if (argc >= 2 && (strcmp(argv[1], "onnx-to-rmdl") == 0 || strcmp(argv[1], "convert-onnx") == 0)) {
+        int r = handleOnnxToRmdlCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
     if (argc >= 2 && (strcmp(argv[1], "train-asm") == 0 || strcmp(argv[1], "train-rasm") == 0)) {
         int r = handleTrainAsmCommand(argc, (const char**)argv);
         freeVM();
@@ -876,7 +883,15 @@ int main(int argc, const char* argv[]) {
         return r;
     }
 
-    if (argc >= 2 && strcmp(argv[1], "serve") == 0) {
+    if (argc >= 2 && strcmp(argv[1], "rsi") == 0) {
+        int r = handleRsiCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "serve") == 0 ||
+                      strcmp(argv[1], "openai-serve") == 0 ||
+                      strcmp(argv[1], "ai-serve") == 0)) {
         int r = handleServeCommand(argc - 2, (const char**)(argv + 2));
         freeVM();
         return r;

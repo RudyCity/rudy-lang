@@ -1,0 +1,67 @@
+# modules/rsi/__init__.rdy
+# Rudy AI Recursive Self-Improvement (RSI) Modular Framework Entrypoint
+# Unifies native C engine primitives with high-level evaluation, task curriculum, and loop orchestration
+
+# Note: Native C engine primitives (create_session, step, run, evaluate,
+# curate_dataset, export_dataset, curate_preference_dataset, export_preference_dataset,
+# train_lora, train_dpo, merge_lora, retrain_model, export_dashboard, get_telemetry, version)
+# are pre-populated into module globals by the Rudy runtime engine.
+
+def package_version():
+    """Returns the modular package version string."""
+    return "1.0.0"
+
+# Import & re-export high-level evaluation suite
+try:
+    from rsi.evaluator import (
+        split_thinking,
+        verify_solution,
+        detect_corruption,
+        estimate_tokens,
+        build_critique_prompt,
+        generate_with_reflection
+    )
+except:
+    from evaluator import (
+        split_thinking,
+        verify_solution,
+        detect_corruption,
+        estimate_tokens,
+        build_critique_prompt,
+        generate_with_reflection
+    )
+
+# Import & re-export task registry & curriculum
+try:
+    from rsi.tasks import (
+        TASKS_CATALOG,
+        DOMAIN_TASK_TEMPLATES,
+        ANCHOR_BENCHMARK_TASKS,
+        get_default_tasks,
+        generate_custom_tasks,
+        get_anchor_tasks,
+        synthesize_task_mutations,
+        CurriculumTracker
+    )
+except:
+    from tasks import (
+        TASKS_CATALOG,
+        DOMAIN_TASK_TEMPLATES,
+        ANCHOR_BENCHMARK_TASKS,
+        get_default_tasks,
+        generate_custom_tasks,
+        get_anchor_tasks,
+        synthesize_task_mutations,
+        CurriculumTracker
+    )
+
+# Import & re-export loop and model retrain runners
+try:
+    from rsi.loop import run_rsi_loop
+    from rsi.minicpm import run_minicpm_retrain, load_custom_dataset
+    from rsi.benchmark import run_comparative_benchmark
+except:
+    from loop import run_rsi_loop
+    from minicpm import run_minicpm_retrain, load_custom_dataset
+    from benchmark import run_comparative_benchmark
+

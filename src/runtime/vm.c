@@ -860,6 +860,14 @@ InterpretResult run(void) {
                         vm.stackTop--;
                         break;
                     }
+                } else if (IS_RECORD(receiver) && IS_INT(indexVal)) {
+                    ObjRecord* rec = AS_RECORD(receiver);
+                    uint64_t idx = (uint64_t)AS_INT(indexVal);
+                    if (idx < (uint64_t)rec->def->fieldCount) {
+                        vm.stackTop[-2] = rec->fields[idx];
+                        vm.stackTop--;
+                        break;
+                    }
                 }
                 if (!vmExecuteGetIndex()) { if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR; frame = &vm.frames[vm.frameCount - 1]; goto loop_start; }
                 break;

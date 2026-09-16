@@ -10,11 +10,22 @@
 #include "rudy/core/table.h"
 #include "rudy/core/object.h"
 #include "rudy/stdlib/builtin.h"
+#include "rudy/ai/ai_gguf_metadata.h"
+#include "rudy/ai/gguf.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#define FSEEK64 _fseeki64
+#define FTELL64 _ftelli64
+#else
+#define FSEEK64 fseeko
+#define FTELL64 ftello
+#endif
 
 #define RLOR_MAGIC "RLOR"
 #define RLOR_VERSION 1
@@ -215,8 +226,131 @@ bool rmdlLoraSave(const RmdlLoraAdapter* adapter, const char* path) {
     return true;
 }
 
+typedef struct {
+    char name[128];
+    uint64_t ne[2];
+    uint64_t size_bytes;
+    const float* data;
+    uint64_t offset;
+} GgufLoraTensorEntry;
+
+static void addLoraTensorPair(GgufLoraTensorEntry* entries, size_t* count, size_t maxCount,
+                              const char* baseName, const RmdlLoraProjection* p) {
+    if (!p || p->rank <= 0 || p->in_dim <= 0 || p->out_dim <= 0 || !p->a || !p->b) return;
+    if (*count + 2 > maxCount) return;
+
+    // Tensor A: shape (ne[0] = in_dim, ne[1] = rank)
+    GgufLoraTensorEntry* ta = &entries[(*count)++];
+    snprintf(ta->name, sizeof(ta->name), "%s.lora_a", baseName);
+    ta->ne[0] = (uint64_t)p->in_dim;
+    ta->ne[1] = (uint64_t)p->rank;
+    ta->size_bytes = (uint64_t)p->in_dim * (uint64_t)p->rank * sizeof(float);
+    ta->data = p->a;
+    ta->offset = 0;
+
+    // Tensor B: shape (ne[0] = rank, ne[1] = out_dim)
+    GgufLoraTensorEntry* tb = &entries[(*count)++];
+    snprintf(tb->name, sizeof(tb->name), "%s.lora_b", baseName);
+    tb->ne[0] = (uint64_t)p->rank;
+    tb->ne[1] = (uint64_t)p->out_dim;
+    tb->size_bytes = (uint64_t)p->rank * (uint64_t)p->out_dim * sizeof(float);
+    tb->data = p->b;
+    tb->offset = 0;
+}
+
+bool rmdlLoraSaveGguf(const RmdlLoraAdapter* adapter, const char* path, const char* arch) {
+    if (!adapter || !path) return false;
+    const char* mArch = (arch && arch[0] != '\0') ? arch : "llama";
+
+    FILE* f = fopen(path, "wb");
+    if (!f) return false;
+
+    size_t maxTensors = (size_t)adapter->n_layers * 18;
+    if (maxTensors == 0) maxTensors = 18;
+    GgufLoraTensorEntry* entries = (GgufLoraTensorEntry*)calloc(maxTensors, sizeof(GgufLoraTensorEntry));
+    if (!entries) {
+        fclose(f);
+        return false;
+    }
+
+    size_t tensorCount = 0;
+    char bName[128];
+    for (int32_t l = 0; l < adapter->n_layers; l++) {
+        const RmdlLoraLayer* lay = &adapter->layers[l];
+        snprintf(bName, sizeof(bName), "blk.%d.attn_q.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->q_proj);
+
+        snprintf(bName, sizeof(bName), "blk.%d.attn_k.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->k_proj);
+
+        snprintf(bName, sizeof(bName), "blk.%d.attn_v.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->v_proj);
+
+        snprintf(bName, sizeof(bName), "blk.%d.attn_output.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->out_proj);
+
+        snprintf(bName, sizeof(bName), "blk.%d.ffn_gate.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->gate_proj);
+
+        snprintf(bName, sizeof(bName), "blk.%d.ffn_up.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->up_proj);
+
+        snprintf(bName, sizeof(bName), "blk.%d.ffn_down.weight", l);
+        addLoraTensorPair(entries, &tensorCount, maxTensors, bName, &lay->down_proj);
+    }
+
+    // 1. GGUF Header
+    char magic[4] = {'G', 'G', 'U', 'F'};
+    uint32_t ver = 3;
+    uint64_t nTensors = (uint64_t)tensorCount;
+    uint64_t nKv = 4;
+
+    fwrite(magic, 1, 4, f);
+    fwrite(&ver, sizeof(uint32_t), 1, f);
+    fwrite(&nTensors, sizeof(uint64_t), 1, f);
+    fwrite(&nKv, sizeof(uint64_t), 1, f);
+
+    // 2. Metadata KV pairs
+    writeGgufKvString(f, "general.type", "adapter");
+    writeGgufKvString(f, "general.architecture", mArch);
+    writeGgufKvString(f, "adapter.type", "lora");
+    writeGgufKvF32(f, "adapter.lora.alpha", adapter->alpha > 0.0f ? adapter->alpha : 8.0f);
+
+    // 3. Tensor Info section
+    uint64_t currentOffset = 0;
+    for (size_t i = 0; i < tensorCount; i++) {
+        entries[i].offset = currentOffset;
+        currentOffset += entries[i].size_bytes;
+
+        writeGgufStr(f, entries[i].name);
+        uint32_t ndims = 2;
+        fwrite(&ndims, sizeof(uint32_t), 1, f);
+        fwrite(entries[i].ne, sizeof(uint64_t), 2, f);
+        uint32_t type = 0; // GGUF_TYPE_F32 (GGML_TYPE_F32)
+        fwrite(&type, sizeof(uint32_t), 1, f);
+        fwrite(&entries[i].offset, sizeof(uint64_t), 1, f);
+    }
+
+    // 4. Alignment padding to 32 bytes
+    long long headerEnd = FTELL64(f);
+    long long pad = (32 - (headerEnd % 32)) % 32;
+    if (pad > 0) {
+        uint8_t zeros[32] = {0};
+        fwrite(zeros, 1, (size_t)pad, f);
+    }
+
+    // 5. Binary tensor data
+    for (size_t i = 0; i < tensorCount; i++) {
+        fwrite(entries[i].data, 1, (size_t)entries[i].size_bytes, f);
+    }
+
+    free(entries);
+    fclose(f);
+    return true;
+}
+
 /* ============================================================================
- * 4. Deserialization (.lora Binary & .rmdl Adapter Loading)
+ * 4. Deserialization (.lora Binary, GGUF & .rmdl Adapter Loading)
  * ============================================================================ */
 
 static RmdlLoraAdapter* loadLoraBinary(FILE* f) {
@@ -325,6 +459,145 @@ static RmdlLoraAdapter* loadLoraFromRmdlDict(ObjDict* mDict) {
     return adapter;
 }
 
+static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
+    uint32_t ver = 0;
+    uint64_t n_tensors = 0, n_kv = 0;
+    if (fread(&ver, sizeof(uint32_t), 1, f) != 1) return NULL;
+    if (fread(&n_tensors, sizeof(uint64_t), 1, f) != 1) return NULL;
+    if (fread(&n_kv, sizeof(uint64_t), 1, f) != 1) return NULL;
+
+    float alpha = 8.0f;
+    for (uint64_t k = 0; k < n_kv; k++) {
+        uint64_t klen = 0;
+        if (fread(&klen, sizeof(uint64_t), 1, f) != 1) return NULL;
+        char key[128];
+        size_t toRead = (klen < 127) ? (size_t)klen : 127;
+        if (fread(key, 1, toRead, f) != toRead) return NULL;
+        key[toRead] = '\0';
+        if (klen > toRead) FSEEK64(f, (int64_t)(klen - toRead), SEEK_CUR);
+
+        uint32_t vtype = 0;
+        if (fread(&vtype, sizeof(uint32_t), 1, f) != 1) return NULL;
+
+        if (vtype == 6) { // f32
+            float fval = 0.0f;
+            if (fread(&fval, sizeof(float), 1, f) != 1) return NULL;
+            if (strcmp(key, "adapter.lora.alpha") == 0) alpha = fval;
+        } else if (vtype == 8) { // string
+            uint64_t slen = 0;
+            if (fread(&slen, sizeof(uint64_t), 1, f) != 1) return NULL;
+            FSEEK64(f, (int64_t)slen, SEEK_CUR);
+        } else if (vtype == 4 || vtype == 5) {
+            FSEEK64(f, 4, SEEK_CUR);
+        } else if (vtype == 10 || vtype == 11) {
+            FSEEK64(f, 8, SEEK_CUR);
+        } else {
+            FSEEK64(f, 4, SEEK_CUR);
+        }
+    }
+
+    typedef struct {
+        char name[128];
+        uint32_t ndims;
+        uint64_t dims[4];
+        uint32_t type;
+        uint64_t offset;
+    } TempTensorInfo;
+
+    TempTensorInfo* tinfo = (TempTensorInfo*)malloc((size_t)n_tensors * sizeof(TempTensorInfo));
+    if (!tinfo) return NULL;
+
+    int maxLayer = 0;
+    int maxRank = 4;
+
+    for (uint64_t t = 0; t < n_tensors; t++) {
+        uint64_t nlen = 0;
+        if (fread(&nlen, sizeof(uint64_t), 1, f) != 1) { free(tinfo); return NULL; }
+        size_t toRead = (nlen < 127) ? (size_t)nlen : 127;
+        if (fread(tinfo[t].name, 1, toRead, f) != toRead) { free(tinfo); return NULL; }
+        tinfo[t].name[toRead] = '\0';
+        if (nlen > toRead) FSEEK64(f, (int64_t)(nlen - toRead), SEEK_CUR);
+
+        uint32_t ndims = 0;
+        if (fread(&ndims, sizeof(uint32_t), 1, f) != 1) { free(tinfo); return NULL; }
+        tinfo[t].ndims = ndims;
+        for (uint32_t d = 0; d < ndims && d < 4; d++) {
+            if (fread(&tinfo[t].dims[d], sizeof(uint64_t), 1, f) != 1) { free(tinfo); return NULL; }
+        }
+        for (uint32_t d = 4; d < ndims; d++) {
+            uint64_t dummy = 0;
+            if (fread(&dummy, sizeof(uint64_t), 1, f) != 1) { free(tinfo); return NULL; }
+        }
+
+        uint32_t ttype = 0;
+        uint64_t toff = 0;
+        if (fread(&ttype, sizeof(uint32_t), 1, f) != 1 || fread(&toff, sizeof(uint64_t), 1, f) != 1) {
+            free(tinfo); return NULL;
+        }
+        tinfo[t].type = ttype;
+        tinfo[t].offset = toff;
+
+        int lIdx = 0;
+        if (sscanf(tinfo[t].name, "blk.%d.", &lIdx) == 1) {
+            if (lIdx > maxLayer) maxLayer = lIdx;
+        }
+        if (strstr(tinfo[t].name, ".lora_a") && ndims >= 2) {
+            if ((int)tinfo[t].dims[1] > maxRank) maxRank = (int)tinfo[t].dims[1];
+        }
+    }
+
+    int nLayers = maxLayer + 1;
+    if (nLayers <= 0) nLayers = 32;
+    RmdlLoraAdapter* adapter = rmdlLoraCreate(nLayers, maxRank, alpha);
+    if (!adapter) { free(tinfo); return NULL; }
+
+    long long hEnd = FTELL64(f);
+    long long pad = (32 - (hEnd % 32)) % 32;
+    int64_t dataOffset = (int64_t)(hEnd + pad);
+
+    for (uint64_t t = 0; t < n_tensors; t++) {
+        int lIdx = 0;
+        if (sscanf(tinfo[t].name, "blk.%d.", &lIdx) != 1 || lIdx >= nLayers) continue;
+        RmdlLoraLayer* lay = &adapter->layers[lIdx];
+
+        RmdlLoraProjection* p = resolveProjSlot(lay, tinfo[t].name);
+        if (!p) continue;
+
+        bool isA = (strstr(tinfo[t].name, ".lora_a") != NULL);
+        bool isB = (strstr(tinfo[t].name, ".lora_b") != NULL);
+        if (!isA && !isB) continue;
+
+        if (isA) {
+            int inDim = (int)tinfo[t].dims[0];
+            int r = (int)tinfo[t].dims[1];
+            if (!p->a) {
+                rmdlLoraInitProjection(p, inDim, p->out_dim > 0 ? p->out_dim : inDim, r, alpha / (float)r);
+            }
+            FSEEK64(f, dataOffset + (int64_t)tinfo[t].offset, SEEK_SET);
+            size_t nElems = (size_t)inDim * (size_t)r;
+            if (p->a) {
+                size_t readCount = fread(p->a, sizeof(float), nElems, f);
+                (void)readCount;
+            }
+        } else if (isB) {
+            int r = (int)tinfo[t].dims[0];
+            int outDim = (int)tinfo[t].dims[1];
+            if (!p->b) {
+                rmdlLoraInitProjection(p, p->in_dim > 0 ? p->in_dim : outDim, outDim, r, alpha / (float)r);
+            }
+            FSEEK64(f, dataOffset + (int64_t)tinfo[t].offset, SEEK_SET);
+            size_t nElems = (size_t)r * (size_t)outDim;
+            if (p->b) {
+                size_t readCount = fread(p->b, sizeof(float), nElems, f);
+                (void)readCount;
+            }
+        }
+    }
+
+    free(tinfo);
+    return adapter;
+}
+
 RmdlLoraAdapter* rmdlLoraLoad(const char* path) {
     if (!path) return NULL;
     FILE* f = fopen(path, "rb");
@@ -338,6 +611,12 @@ RmdlLoraAdapter* rmdlLoraLoad(const char* path) {
 
     if (memcmp(magic, RLOR_MAGIC, 4) == 0) {
         RmdlLoraAdapter* ad = loadLoraBinary(f);
+        fclose(f);
+        return ad;
+    }
+
+    if (memcmp(magic, "GGUF", 4) == 0) {
+        RmdlLoraAdapter* ad = loadLoraGguf(f);
         fclose(f);
         return ad;
     }

@@ -173,14 +173,23 @@ bool rmdlTrainLora(const char* modelPath,
     int dim = 2560;
     int ffnDim = 9216;
     bool hasModelVal = false;
+    int kvDim = -1; /* will be set from GGUF arch params if available */
 
-    if (checkIsGguf(modelPath)) {
+    char ggufArch[32] = "llama";
+    bool isGguf = checkIsGguf(modelPath);
+    if (isGguf) {
         printf("[LoRA Trainer] Detected GGUF base model: '%s'\n", modelPath);
         RmdlArchParams ap = ggufParseArchParams(modelPath);
         if (ap.valid) {
+            if (ap.arch[0] != '\0') strncpy(ggufArch, ap.arch, sizeof(ggufArch) - 1);
             if (ap.n_layers > 0) nLayers = ap.n_layers;
             if (ap.dim > 0) dim = (int)ap.dim;
             if (ap.intermediate_dim > 0) ffnDim = (int)ap.intermediate_dim;
+            /* Compute real KV head output dimension (GQA-aware) */
+            if (ap.n_kv_heads > 0 && ap.head_dim > 0)
+                kvDim = (int)(ap.n_kv_heads * ap.head_dim);
+            else if (ap.n_kv_heads > 0 && ap.dim > 0 && ap.n_heads > 0)
+                kvDim = (int)(ap.n_kv_heads * (ap.dim / ap.n_heads));
         }
     } else {
         printf("[LoRA Trainer] Loading Base Quantized Model: '%s'...\n", modelPath);
@@ -220,8 +229,8 @@ bool rmdlTrainLora(const char* modelPath,
         LoraLayerMomentum* lm = &momentum[l];
 
         rmdlLoraInitProjection(&ll->q_proj, dim, dim, rank, 8.0f / (float)rank);
-        rmdlLoraInitProjection(&ll->k_proj, dim, 1024, rank, 8.0f / (float)rank);
-        rmdlLoraInitProjection(&ll->v_proj, dim, 1024, rank, 8.0f / (float)rank);
+        rmdlLoraInitProjection(&ll->k_proj, dim, kvDim > 0 ? kvDim : dim, rank, 8.0f / (float)rank);
+        rmdlLoraInitProjection(&ll->v_proj, dim, kvDim > 0 ? kvDim : dim, rank, 8.0f / (float)rank);
         rmdlLoraInitProjection(&ll->qkv_proj, dim, 8192, rank, 8.0f / (float)rank);
         rmdlLoraInitProjection(&ll->out_proj, dim, dim, rank, 8.0f / (float)rank);
         rmdlLoraInitProjection(&ll->ssm_out, 4096, dim, rank, 8.0f / (float)rank);
@@ -368,8 +377,14 @@ bool rmdlTrainLora(const char* modelPath,
     }
 
     printf("----------------------------------------------------------------------\n");
-    printf("[LoRA Trainer] Saving Calibrated Adapter to '%s'...\n", outLoraPath);
-    bool saved = rmdlLoraSave(adapter, outLoraPath);
+    printf("[LoRA Trainer] Saving Calibrated Adapter to '%s' (Format: %s)...\n",
+           outLoraPath, isGguf ? "GGUF LoRA" : "Rudy Native RLOR");
+    bool saved = false;
+    if (isGguf) {
+        saved = rmdlLoraSaveGguf(adapter, outLoraPath, ggufArch);
+    } else {
+        saved = rmdlLoraSave(adapter, outLoraPath);
+    }
 
     double dur = ((double)(clock() - t0) / CLOCKS_PER_SEC) * 1000.0;
     if (stats) {

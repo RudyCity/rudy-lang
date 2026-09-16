@@ -122,6 +122,43 @@ static Value mathIsclose(int argCount, Value* args) {
     return BOOL_VAL(diff <= 1e-9);
 }
 
+static Value mathProd(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return INT_VAL(1);
+    ObjList* list = AS_LIST(args[0]);
+    double start = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    bool hasFloat = (argCount >= 2 && IS_FLOAT(args[1]));
+    int64_t intProd = (int64_t)start;
+    double floatProd = start;
+
+    for (int i = 0; i < list->items.count; i++) {
+        Value val = list->items.values[i];
+        if (IS_INT(val)) {
+            intProd *= AS_INT(val);
+            floatProd *= (double)AS_INT(val);
+        } else if (IS_FLOAT(val)) {
+            hasFloat = true;
+            floatProd *= AS_FLOAT(val);
+        }
+    }
+    if (hasFloat) return FLOAT_VAL(floatProd);
+    return INT_VAL(intProd);
+}
+
+static Value mathDist(int argCount, Value* args) {
+    if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return FLOAT_VAL(0.0);
+    ObjList* p = AS_LIST(args[0]);
+    ObjList* q = AS_LIST(args[1]);
+    int n = p->items.count < q->items.count ? p->items.count : q->items.count;
+    double sumSq = 0.0;
+    for (int i = 0; i < n; i++) {
+        double pi = IS_NUMBER(p->items.values[i]) ? AS_NUMBER(p->items.values[i]) : 0.0;
+        double qi = IS_NUMBER(q->items.values[i]) ? AS_NUMBER(q->items.values[i]) : 0.0;
+        double diff = pi - qi;
+        sumSq += diff * diff;
+    }
+    return FLOAT_VAL(sqrt(sumSq));
+}
+
 void registerBuiltinMath(void) {
     ObjModule* mathMod = getOrCreateModule("math");
     defineNativeInTable(&mathMod->globals, "sin", mathSin, 1);
@@ -159,6 +196,8 @@ void registerBuiltinMath(void) {
     defineNativeInTable(&mathMod->globals, "isnan", mathIsnan, 1);
     defineNativeInTable(&mathMod->globals, "isinf", mathIsinf, 1);
     defineNativeInTable(&mathMod->globals, "isfinite", mathIsfinite, 1);
+    defineNativeInTable(&mathMod->globals, "prod", mathProd, -1);
+    defineNativeInTable(&mathMod->globals, "dist", mathDist, 2);
 
     tableSet(&mathMod->globals, copyString("pi", 2), FLOAT_VAL(3.14159265358979323846));
     tableSet(&mathMod->globals, copyString("e", 1), FLOAT_VAL(2.71828182845904523536));

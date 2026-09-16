@@ -32,8 +32,13 @@ Value llamaModelLoadLora(ObjLlamaModel* model, const char* loraPath, double scal
 Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens);
 Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP, ObjList* stopTokens, const char* grammar);
 Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP);
+typedef bool (*LlamaStreamTokenCallback)(const char* piece, int pieceLen, void* userData);
+int llamaContextStreamWithCallback(ObjLlamaContext* ctx, const char* prompt, int maxTokens,
+                                   double temp, double topP, ObjList* stopTokens,
+                                   LlamaStreamTokenCallback callback, void* userData);
 Value llamaContextEmbeddings(ObjLlamaContext* ctx, const char* text);
 Value llamaContextStats(ObjLlamaContext* ctx);
 Value llamaContextClearKV(ObjLlamaContext* ctx);
+Value llamaContextLoadLora(ObjLlamaContext* ctx, const char* loraPath, double scale);
 
 #endif // RUDY_LLAMA_ENGINE_H

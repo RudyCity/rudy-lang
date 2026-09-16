@@ -19,6 +19,12 @@ Function | Description
 `math.asin` / `acos` / `atan` / `atan2` | Inverse trig
 `math.floor` / `ceil` / `round` | Rounding helpers
 `math.log` / `log2` / `log10` / `exp` | Logarithms / exponent
+`math.prod(iterable[, start])` | Product of elements in iterable
+`math.dist(p, q)` | Euclidean distance between points p and q
+`math.gcd(a, b)` / `math.lcm(a, b)` | Greatest common divisor / Least common multiple
+`math.factorial(n)` | Factorial of n
+`math.comb(n, k)` / `math.perm(n, k)` | Combinations / Permutations
+`math.degrees(rad)` / `math.radians(deg)` | Angle conversions
 `math.abs(x)` | Absolute value
 `math.pi` / `math.e` / `math.inf` / `math.nan` | Constants
 
@@ -923,6 +929,328 @@ ff = itertools.filterfalse(lambda x: x > 2, [1, 2, 3, 4]) # [1, 2]
 prod = itertools.product([1, 2], ["a", "b"])  # [[1, 'a'], [1, 'b'], [2, 'a'], [2, 'b']]
 perms = itertools.permutations([1, 2, 3], 2)   # 6 permutations of length 2
 combs = itertools.combinations([1, 2, 3], 2)   # [[1, 2], [1, 3], [2, 3]]
+```
+
+## openai / openai_server (OpenAI-Compatible Inference Server) (v7.245.0)
+
+Built-in native server module for launching OpenAI-compatible HTTP & SSE streaming inference endpoints:
+
+Function | Description
+---|---
+`openai.serve(model_path, [port=8000], [host="127.0.0.1"], [model_name=""], [gpu_layers=33], [context_size=4096], [threads=8])` | Starts synchronous OpenAI-compatible HTTP and SSE streaming server.
+
+```rudy
+import openai
+
+# Start server serving GGUF model with GPU offloading:
+openai.serve(
+    model_path = "models/MiniCPM5-2B-Q4_K_M.gguf",
+    port = 8000,
+    host = "127.0.0.1",
+    model_name = "minicpm5-2b",
+    gpu_layers = 42,
+    context_size = 4096,
+    threads = 8
+)
+```
+
+Both `import openai` and `import openai_server` are available as built-in native modules.
+
+## pathlib (v7.245.0+)
+
+Object-oriented filesystem path operations in pure ANSI C11 with `/` operator path joining and auto-populated properties.
+
+Function / Property | Description
+---|---
+`pathlib.Path(path)` | Create a Path object representing a filesystem path
+`p / "child"` | Join paths using the division operator (`/`)
+`p.name` | The final path component (e.g. `"file.txt"`)
+`p.stem` | The final path component without suffix (e.g. `"file"`)
+`p.suffix` | The file extension with dot (e.g. `".txt"`)
+`p.parent` | The logical parent directory as a Path
+`p.exists()` | Returns True if the path points to an existing file or directory
+`p.is_file()` / `p.is_dir()` | Return True if path is a regular file or directory
+`p.read_text()` / `p.write_text(s)` | Read or write entire file contents as string
+`p.read_bytes()` / `p.write_bytes(b)` | Read or write entire file contents as bytes/string
+`p.unlink()` | Remove/delete this file
+`p.mkdir([parents=False, exist_ok=False])` | Create this directory
+`p.rmdir()` | Remove this directory (must be empty)
+`p.resolve()` / `p.absolute()` | Return absolute resolved Path
+`p.as_posix()` / `str(p)` | Forward-slash POSIX representation or system string
+
+```rudy
+import pathlib
+
+p = pathlib.Path("data") / "logs" / "app.log"
+if not p.parent.exists():
+    p.parent.mkdir(parents=True, exist_ok=True)
+
+p.write_text("Initialization complete.\n")
+print("File name:", p.name, "Stem:", p.stem, "Suffix:", p.suffix)
+print("Content:", p.read_text())
+```
+
+## io (v7.245.0+)
+
+In-memory stream and buffer I/O implementations in pure ANSI C11.
+
+Class / Function | Description
+---|---
+`io.StringIO([initial_value=""])` | Text I/O stream using an in-memory buffer
+`io.BytesIO([initial_bytes=""])` | Binary I/O stream using an in-memory byte buffer
+`stream.write(s)` | Write string or bytes to stream; returns number of characters written
+`stream.read([n=-1])` | Read at most n characters/bytes (or all if omitted/negative)
+`stream.readline()` | Read one line up to and including the next newline
+`stream.getvalue()` | Return the entire buffer contents without changing stream position
+`stream.seek(offset, [whence=0])` | Change stream position (`SEEK_SET=0`, `SEEK_CUR=1`, `SEEK_END=2`)
+`stream.tell()` | Return the current stream position integer
+`stream.truncate([size])` | Truncate buffer to given size (or current position)
+`stream.close()` | Close stream and mark as closed
+`stream.flush()` | Flush stream (no-op for memory streams)
+`with stream:` | Context manager automatically closing stream on exit
+
+```rudy
+import io
+
+buf = io.StringIO()
+buf.write("line 1\nline 2\n")
+print("Buffer size:", buf.tell())
+buf.seek(0)
+print("First line:", buf.readline().strip())
+print("Full text:", buf.getvalue())
+buf.close()
+```
+
+## requests (v7.245.0+)
+
+Ergonomic HTTP client for network requests, JSON decoding, and status verification.
+
+Function / Attribute | Description
+---|---
+`requests.get(url, [headers])` | Perform HTTP GET request returning a Response object
+`requests.post(url, [data, headers])` | Perform HTTP POST request
+`requests.put` / `delete` / `patch` / `head` | HTTP PUT, DELETE, PATCH, HEAD requests
+`requests.request(method, url, [data, headers])` | Custom HTTP request
+`requests.codes` | Status code constants (`OK=200`, `CREATED=201`, `NOT_FOUND=404`, etc.)
+`response.status_code` | Integer HTTP response status code (e.g. 200, 404)
+`response.ok` | Boolean True if `status_code < 400`
+`response.text` | Decoded string body of the HTTP response
+`response.content` | Raw body data of the HTTP response
+`response.headers` | Dictionary of HTTP response headers
+`response.json()` | Parse response body directly into a Rudy dict or list
+`response.raise_for_status()` | Raise `HTTPError` if `response.ok` is False; caught by `try...except`
+
+```rudy
+import requests
+
+resp = requests.get("https://httpbin.org/get")
+if resp.ok:
+    data = resp.json()
+    print("Origin IP:", data["origin"])
+
+# Status error handling
+try:
+    bad = requests.get("https://httpbin.org/status/404")
+    bad.raise_for_status()
+except:
+    print("Caught 404 Not Found error successfully!")
+```
+
+## copy (v7.245.0+)
+
+Shallow and deep object duplication in pure ANSI C11.
+
+Function | Description
+---|---
+`copy.copy(obj)` | Return a shallow copy of lists, dictionaries, records, or instances
+`copy.deepcopy(obj)` | Return a recursive deep copy with recursion depth guard
+
+```rudy
+import copy
+
+nested = [1, [2, 3], {"key": "val"}]
+shallow = copy.copy(nested)
+deep = copy.deepcopy(nested)
+
+nested[1][0] = 999
+print(shallow[1][0])  # 999 (shares inner list)
+print(deep[1][0])     # 2   (independent duplicate)
+```
+
+## contextlib (v7.245.0+)
+
+Utilities for `with`-statement context managers in pure ANSI C11.
+
+Function | Description
+---|---
+`contextlib.closing(thing)` | Wraps any object with a `.close()` method into a context manager
+`contextlib.nullcontext([enter_result=None])` | No-op context manager returning `enter_result`
+`contextlib.suppress(*exceptions)` | Suppress specified exceptions occurring inside the `with` block
+`contextlib.contextmanager` | Decorator to construct custom context managers
+
+```rudy
+import contextlib
+
+class ManagedResource:
+    def __init__(self):
+        self.active = True
+    def close(self):
+        self.active = False
+        print("Resource closed!")
+
+res = ManagedResource()
+with contextlib.closing(res):
+    print("Inside with-block: active =", res.active)
+print("After with-block: active =", res.active)
+```
+
+## subprocess (v7.245.0+)
+
+Execute external system processes and capture output.
+
+Function / Constant | Description
+---|---
+`subprocess.run(args)` | Execute command and return a `CompletedProcess` object
+`subprocess.check_output(args)` | Execute command and return standard output string (raises on non-zero exit)
+`subprocess.check_call(args)` | Execute command and verify exit code 0
+`subprocess.PIPE` | Special value (-1) indicating standard stream should be captured
+`subprocess.DEVNULL` | Special value (-3) redirecting stream to null device
+`subprocess.STDOUT` | Special value (-2) redirecting stderr into stdout
+`proc.args` / `proc.returncode` | Executed arguments and process returncode
+`proc.stdout` / `proc.stderr` | Captured standard output and error strings
+`proc.check_returncode()` | Raise exception if `returncode != 0`
+
+```rudy
+import subprocess
+
+output = subprocess.check_output(["cmd.exe", "/c", "echo", "Hello from Rudy!"])
+print("Process output:", output.strip())
+```
+
+## tempfile (v7.245.0+)
+
+Generate temporary files and directories.
+
+Function | Description
+---|---
+`tempfile.gettempdir()` | Return the system directory for temporary files
+`tempfile.mkdtemp([suffix, prefix, dir])` | Create a uniquely-named temporary directory and return its path
+`tempfile.mkstemp([suffix, prefix, dir])` | Create a secure temporary file
+`tempfile.TemporaryDirectory()` | Context manager that creates and auto-deletes a temporary directory
+
+```rudy
+import tempfile
+import pathlib
+
+with tempfile.TemporaryDirectory() as temp_dir:
+    p = pathlib.Path(temp_dir) / "scratch.txt"
+    p.write_text("Ephemeral data")
+    print("Temporary file written to:", p)
+# Directory and files automatically cleaned up
+```
+
+## collections (v7.245.0+)
+
+Specialized container datatypes in pure ANSI C11.
+
+Class / Function | Description
+---|---
+`collections.namedtuple(typename, field_names)` | Factory for tuple-like records with named fields and O(1) attribute/index access
+`collections.Counter([iterable])` | Dict subclass for counting hashable elements
+`collections.defaultdict(default_factory)` | Dict calling default factory when key is missing
+`collections.OrderedDict()` | Dict subclass remembering insertion order
+`collections.deque([iterable])` | Double-ended queue with $O(1)$ appends and pops on both sides
+
+```rudy
+import collections
+
+Point = collections.namedtuple("Point", ["x", "y", "z"])
+pt = Point(10, 20, 30)
+print(pt.x, pt.y, pt.z)  # Attribute access
+print(pt[0], pt[1])      # Index subscripting
+print("Length:", len(pt))# len(pt) == 3
+
+counter = collections.Counter(["apple", "banana", "apple", "cherry", "banana", "apple"])
+print("Apple count:", counter["apple"])
+```
+
+## functools (v7.245.0+)
+
+Higher-order functions and operations on callable objects in pure ANSI C11.
+
+Function | Description
+---|---
+`functools.partial(func, *args)` | Return partial function object freezing initial positional arguments
+`functools.wraps(func)` | Decorator preserving function metadata
+`functools.lru_cache([maxsize=128])` | Memoizing decorator caching recent function call results
+`functools.reduce(func, iterable[, init])` | Apply binary function cumulatively across elements
+`functools.total_ordering` | Class decorator auto-generating remaining comparison methods
+
+```rudy
+import functools
+
+def multiply(a, b):
+    return a * b
+
+double = functools.partial(multiply, 2)
+print("Double 21:", double(21))
+
+@functools.lru_cache(maxsize=64)
+def fib(n):
+    if n < 2: return n
+    return fib(n - 1) + fib(n - 2)
+
+print("Fibonacci 30:", fib(30))
+```
+
+## statistics (v7.245.0+)
+
+Mathematical statistics and variance calculations in pure ANSI C11.
+
+Function | Description
+---|---
+`statistics.mean(data)` | Arithmetic mean ("average") of numbers
+`statistics.median(data)` | Median (middle value) of numbers (interpolates average if even length)
+`statistics.mode(data)` | Most common single value in discrete dataset
+`statistics.variance(data)` | Sample variance ($N-1$ denominator)
+`statistics.pvariance(data)` | Population variance ($N$ denominator)
+`statistics.stdev(data)` | Sample standard deviation
+`statistics.pstdev(data)` | Population standard deviation
+
+```rudy
+import statistics
+
+data = [2, 4, 4, 4, 5, 5, 7, 9]
+print("Mean:", statistics.mean(data))         # 5.0
+print("Median:", statistics.median(data))     # 4.5
+print("Mode:", statistics.mode(data))         # 4
+print("Pop Variance:", statistics.pvariance(data)) # 4.0
+print("Pop Stdev:", statistics.pstdev(data))       # 2.0
+```
+
+## logging (v7.245.0+)
+
+Flexible event logging system in pure ANSI C11.
+
+Function / Constant | Description
+---|---
+`logging.getLogger([name])` | Return a Logger instance for designated module
+`logging.basicConfig([level=20])` | Configure global logging threshold
+`logging.debug(msg)` / `logger.debug` | Log diagnostic message (Level 10)
+`logging.info(msg)` / `logger.info` | Log informational confirmation (Level 20)
+`logging.warning(msg)` / `logger.warning` | Log warning of unexpected event (Level 30)
+`logging.error(msg)` / `logger.error` | Log runtime error (Level 40)
+`logging.critical(msg)` / `logger.critical` | Log severe failure (Level 50)
+Constants | `DEBUG` (10), `INFO` (20), `WARNING` (30), `ERROR` (40), `CRITICAL` (50)
+
+```rudy
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("auth_service")
+
+logger.info("User login attempt: alice")
+logger.warning("Rate limit approaching for client")
 ```
 
 ## Module path resolution

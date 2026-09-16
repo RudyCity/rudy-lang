@@ -1,0 +1,249 @@
+# modules/rsi/evaluator.rdy
+# Rudy AI Recursive Self-Improvement Evaluator & Assertion Validator
+
+import rsi
+
+def evaluate_tasks(model_or_session, tasks):
+    """Evaluates tasks using the native C RSI evaluation engine."""
+    return rsi.evaluate(model_or_session, tasks)
+
+def estimate_tokens(text):
+    """Estimates BPE token count based on character and word density."""
+    if not text:
+        return 0
+    words = text.split()
+    chars = len(text)
+    w_est = len(words) * 1.3
+    c_est = chars / 3.8
+    est = int((w_est + c_est) / 2.0)
+    return max(1, est)
+
+def split_thinking(raw_output):
+    """Separates thinking process (<think>...</think>) from final response, returning distinct text and token counts.
+    Handles MiniCPM5 format where output may be truncated before </think>.
+    """
+    if not raw_output:
+        return {
+            "thinking": "",
+            "response": "",
+            "thinking_tokens": 0,
+            "response_tokens": 0,
+            "total_tokens": 0
+        }
+    
+    text = raw_output.strip()
+    thinking = ""
+    response = text
+
+    if "<think>" in text:
+        if "</think>" in text:
+            # Clean split: extract thinking and everything after </think>
+            idx_open = text.find("<think>")
+            idx_close = text.find("</think>")
+            thinking = text[idx_open + 7 : idx_close].strip()
+            # Reply is everything after </think>, stripped of leading whitespace
+            after = text[idx_close + 8:].strip()
+            # Remove <|im_end|> and other control tokens
+            for tok in ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]:
+                after = after.replace(tok, "").strip()
+            response = after
+        else:
+            # Truncated: model started thinking but output was cut off before </think>
+            # Treat everything inside <think> as thinking, response is empty
+            idx_open = text.find("<think>")
+            thinking = text[idx_open + 7:].strip()
+            response = ""
+    else:
+        # No think tags — entire output is the response
+        thinking = ""
+        response = text
+        # Clean control tokens from response
+        for tok in ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]:
+            response = response.replace(tok, "").strip()
+
+    # If response is empty but raw output has content after thinking, try to extract
+    if len(response) == 0 and len(thinking) > 0:
+        # Check if there's content after the thinking in the raw text (safety fallback)
+        if "</think>" in text:
+            after_close = text.split("</think>", 1)
+            if len(after_close) > 1:
+                fb = after_close[1].strip()
+                if len(fb) > 0:
+                    response = fb
+
+    think_tokens = estimate_tokens(thinking) if len(thinking) > 0 else 0
+    resp_tokens = estimate_tokens(response) if len(response) > 0 else 0
+
+    return {
+        "thinking": thinking,
+        "response": response,
+        "thinking_tokens": think_tokens,
+        "response_tokens": resp_tokens,
+        "total_tokens": think_tokens + resp_tokens
+    }
+
+
+def detect_corruption(text):
+    """Detects degenerate token collapse, leaking control tokens, or corrupted syntax."""
+    if not text:
+        return True
+
+    control_tokens = [
+        "<|fim_middle|>", "<|fim_prefix|>", "<|fim_suffix|>",
+        "<|im_sep|>", "</tool_response>", "<tool_response>",
+        "</tool_call><think>", "<arguments></tool_response>"
+    ]
+    for ct in control_tokens:
+        if ct in text:
+            return True
+
+    tag_spam_patterns = [
+        "<tools><think>",
+        "<parameters></tools>",
+        "<param</arguments>",
+        "<param</function>"
+    ]
+    for tsp in tag_spam_patterns:
+        if tsp in text:
+            return True
+
+    if len(text) > 20:
+        punct_count = 0
+        symbols = "*#$@&^%[]{}|/<>~_"
+        for c in text:
+            if c in symbols:
+                punct_count += 1
+        if (float(punct_count) / float(len(text))) > 0.40:
+            return True
+
+    return False
+
+def verify_solution(task, solution):
+    """Verifies candidate solution against target, evaluating cleanly against final response."""
+    if not solution or not task.get("target"):
+        return False, 0.0
+
+    if detect_corruption(solution):
+        return False, 0.0
+    
+    parsed = split_thinking(solution)
+    eval_target = parsed["response"] if len(parsed["response"]) > 0 else solution
+    
+    target = task["target"].strip().lower()
+    sol = eval_target.strip().lower()
+    
+    # Exact or substring match check
+    if sol == target:
+        return True, 1.0
+    elif target in sol:
+        return True, 0.95
+
+    # Generic numeric tolerance check (1% relative)
+    try:
+        target_num = float(target.replace(",", "").strip().split()[0])
+        sol_tok = sol.replace(",", "").strip().split()
+        sol_num = float(sol_tok[0]) if len(sol_tok) > 0 else None
+        if sol_num is not None:
+            denom = max(1.0, abs(target_num))
+            if abs(target_num - sol_num) / denom <= 0.01:
+                return True, 0.95
+    except:
+        pass
+    
+    # Token presence check
+    words = target.split()
+    matched = 0
+    for w in words:
+        if len(w) > 2 and w in sol:
+            matched = matched + 1
+    
+    if len(words) > 0 and matched > 0:
+        ratio = matched / len(words)
+        return ratio >= 0.5, ratio * 0.8
+    
+    return False, 0.20
+
+def build_critique_prompt(task, failed_solution):
+    """Builds a structured self-critique and reflection prompt for iterative error recovery."""
+    disp_failed = failed_solution.replace("\n", " ").strip()
+    if len(disp_failed) > 120:
+        disp_failed = disp_failed[:120] + "..."
+    prompt = f"<|im_start|>system\nYou are a reflective assistant. Analyze flaws in previous reasoning and correct them.<|im_end|>\n"
+    prompt += f"<|im_start|>user\nQuestion: {task['prompt']}\n"
+    prompt += f"Your previous answer was: \"{disp_failed}\"\n"
+    prompt += f"Critique: The solution was verified incorrect. Expected answer relates to: '{task.get('target', '')}'.\n"
+    prompt += f"Please reflect on your error, correct the reasoning step-by-step, and state the final answer.\n<|im_end|>\n"
+    prompt += f"<|im_start|>assistant\n<think>\n"
+    return prompt
+
+def generate_with_reflection(ctx, task, max_turns=2, max_tokens=100):
+    """Executes multi-turn generation with autonomous self-critique & reflection on failure."""
+    prompt = task["prompt"]
+    raw0 = ctx.generate(prompt, max_tokens)
+    ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+
+    parsed0 = split_thinking(raw0)
+    verified0, score0 = verify_solution(task, raw0)
+
+    if verified0 or max_turns <= 0:
+        return {
+            "prompt": prompt,
+            "solution": parsed0["response"] if len(parsed0["response"]) > 0 else raw0,
+            "thinking": parsed0["thinking"],
+            "score": score0,
+            "verified": verified0,
+            "reflection_turns": 0,
+            "self_corrected": False,
+            "initial_output": raw0,
+            "final_output": raw0,
+            "chosen": parsed0["response"] if verified0 else None,
+            "rejected": None
+        }
+
+    # Task failed: enter iterative reflection loop
+    current_out = raw0
+    current_score = score0
+    current_verified = verified0
+    turns_used = 0
+
+    for turn in range(1, max_turns + 1):
+        turns_used = turn
+        critique = build_critique_prompt(task, current_out)
+        raw_corr = ctx.generate(critique, max_tokens)
+        ctx.clear_kv() if hasattr(ctx, "clear_kv") else None
+
+        parsed_corr = split_thinking(raw_corr)
+        ver_corr, sc_corr = verify_solution(task, raw_corr)
+
+        if ver_corr:
+            return {
+                "prompt": prompt,
+                "solution": parsed_corr["response"] if len(parsed_corr["response"]) > 0 else raw_corr,
+                "thinking": parsed_corr["thinking"],
+                "score": sc_corr,
+                "verified": True,
+                "reflection_turns": turn,
+                "self_corrected": True,
+                "initial_output": raw0,
+                "final_output": raw_corr,
+                "chosen": parsed_corr["response"] if len(parsed_corr["response"]) > 0 else raw_corr,
+                "rejected": parsed0["response"] if len(parsed0["response"]) > 0 else raw0
+            }
+        
+        current_out = raw_corr
+        current_score = sc_corr
+
+    parsed_fin = split_thinking(current_out)
+    return {
+        "prompt": prompt,
+        "solution": parsed_fin["response"] if len(parsed_fin["response"]) > 0 else current_out,
+        "thinking": parsed_fin["thinking"],
+        "score": current_score,
+        "verified": False,
+        "reflection_turns": turns_used,
+        "self_corrected": False,
+        "initial_output": raw0,
+        "final_output": current_out,
+        "chosen": None,
+        "rejected": current_out
+    }

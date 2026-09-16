@@ -7,6 +7,7 @@ import rsi
 from ai_rsi.tasks import get_default_tasks, generate_custom_tasks
 from ai_rsi.evaluator import evaluate_tasks, verify_solution
 from ai_rsi.loop import run_rsi_loop
+from ai_rsi.retrain_minicpm import run_minicpm_retrain
 
 def print_help():
     print("======================================================================")
@@ -16,28 +17,34 @@ def print_help():
     print("  rudy ai_rsi/cli.rdy <command> [options]")
     print("")
     print("Commands:")
-    print("  run          Execute multi-generation recursive self-improvement loop")
-    print("  eval         Evaluate capability score across benchmark tasks")
-    print("  benchmark    Run end-to-end multi-generation benchmark")
-    print("  merge        Fuse LoRA adapter into base model weights (rsi.merge_lora)")
-    print("  tasks        List or inspect registered benchmark tasks")
-    print("  dashboard    Export interactive HTML visualizer from an existing session")
-    print("  version      Print RSI engine version")
+    print("  retrain-minicpm  Execute dedicated GPU-accelerated MiniCPM retraining (alias: minicpm)")
+    print("  run              Execute multi-generation recursive self-improvement loop")
+    print("  eval             Evaluate capability score across benchmark tasks")
+    print("  benchmark        Run end-to-end multi-generation benchmark")
+    print("  merge            Fuse LoRA adapter into base model weights (rsi.merge_lora)")
+    print("  tasks            List or inspect registered benchmark tasks")
+    print("  dashboard        Export interactive HTML visualizer from an existing session")
+    print("  version          Print RSI engine version")
     print("")
     print("Options:")
     print("  --model <file>       Base model file path")
+    print("  --gpu-layers <int>   GPU layers to offload to CUDA (default: 42)")
     print("  --teacher <file>     Teacher guide model (GGUF/RMDL) for supervised distillation")
     print("  --generations <int>  Number of recursive generations")
     print("  --lr <float>         Learning rate for weight calibration")
     print("  --out <file>         Output checkpoint file path")
+    print("  --lora-out <file>    Output LoRA adapter file path")
     print("  --count <int>        Task count for benchmark")
-    print("  --domain <str>       Task domain filter")
+    print("  --domain <str>       Task domain filter (store, coding, math, reasoning, all)")
+    print("  --dataset <file>     Custom JSON dataset path for fine-tuning")
+    print("  --merge              Auto-merge best LoRA into model checkpoint")
     print("  --reflection         Enable multi-turn self-critique and error reflection")
     print("  --dpo                Enable Direct Preference Optimization (DPO) training")
     print("  --curriculum         Enable dynamic difficulty scaling across generations")
     print("  --anchor-guard       Enable Anti-Catastrophic Forgetting anchor task guard")
     print("  --export-asm         Compile promoted checkpoint to Neural Assembly (.rasm)")
-    print("  --dashboard / --no-dashboard  Export interactive HTML dashboard (default: on)")
+    print("  --dashboard <file>   Export interactive HTML dashboard")
+    print("  --bench-only         Run evaluation without weight updates")
     print("======================================================================")
 
 def main():
@@ -125,6 +132,73 @@ def main():
         rsi.export_dashboard(sess, out_html)
         print(f"Exported interactive dashboard to: {out_html}")
         print(f"(Live mini-session of 2 tasks; run 'run' first for full history.)")
+        return
+
+    if cmd in ["retrain-minicpm", "minicpm"]:
+        model_path = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
+        gpu_layers = 42
+        generations = 3
+        task_count = 4
+        domain = "store"
+        dataset_file = None
+        learning_rate = 0.001
+        out_model = "build/minicpm5_2b_rsi_100gen.rmdl"
+        out_lora = "build/minicpm5_2b_rsi_100gen.lora"
+        do_merge = False
+        use_reflection = False
+        use_dpo = False
+        out_dashboard = "build/rsi_minicpm_dashboard.html"
+        bench_only = False
+        max_tokens = 400
+
+        for i in range(len(args)):
+            arg = args[i]
+            if arg == "--model" and i + 1 < len(args):
+                model_path = args[i + 1]
+            elif arg == "--gpu-layers" and i + 1 < len(args):
+                gpu_layers = int(args[i + 1])
+            elif arg == "--generations" and i + 1 < len(args):
+                generations = int(args[i + 1])
+            elif arg == "--count" and i + 1 < len(args):
+                task_count = int(args[i + 1])
+            elif arg == "--domain" and i + 1 < len(args):
+                domain = args[i + 1]
+            elif arg == "--dataset" and i + 1 < len(args):
+                dataset_file = args[i + 1]
+            elif arg == "--lr" and i + 1 < len(args):
+                learning_rate = float(args[i + 1])
+            elif arg == "--out" and i + 1 < len(args):
+                out_model = args[i + 1]
+            elif arg == "--lora-out" and i + 1 < len(args):
+                out_lora = args[i + 1]
+            elif arg == "--dashboard" and i + 1 < len(args):
+                out_dashboard = args[i + 1]
+            elif arg == "--merge":
+                do_merge = True
+            elif arg == "--reflection":
+                use_reflection = True
+            elif arg == "--dpo":
+                use_dpo = True
+            elif arg == "--bench-only":
+                bench_only = True
+            elif arg == "--max-tokens" and i + 1 < len(args):
+                max_tokens = int(args[i + 1])
+
+        run_minicpm_retrain(model_path=model_path,
+                            gpu_layers=gpu_layers,
+                            generations=generations,
+                            task_count=task_count,
+                            domain=domain,
+                            dataset_file=dataset_file,
+                            learning_rate=learning_rate,
+                            out_model=out_model,
+                            out_lora=out_lora,
+                            do_merge=do_merge,
+                            use_reflection=use_reflection,
+                            use_dpo=use_dpo,
+                            out_dashboard=out_dashboard,
+                            bench_only=bench_only,
+                            max_tokens=max_tokens)
         return
 
     if cmd in ["run", "benchmark"]:

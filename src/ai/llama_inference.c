@@ -107,11 +107,14 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
         if (promptTokens) {
             int nPrompt = g_llama.tokenize(ctx->model->nativeVocab, wrapped, wrappedLen, promptTokens, maxPromptTokens, true, true);
             if (nPrompt > 0) {
-                // Prevent context overflow: clamp prompt length
-                if (ctx->nCtx > 128 && nPrompt > (ctx->nCtx - 64)) {
-                    int excess = nPrompt - (ctx->nCtx - 64);
-                    memmove(promptTokens, promptTokens + excess, sizeof(int32_t) * (ctx->nCtx - 64));
-                    nPrompt = ctx->nCtx - 64;
+                // Prevent context overflow: clamp prompt length while reserving space for generation
+                int reserveGen = (maxTokens > 0) ? maxTokens : 2048;
+                if (reserveGen < 256) reserveGen = 256;
+                if (reserveGen > ctx->nCtx / 2) reserveGen = ctx->nCtx / 2;
+                if (ctx->nCtx > 128 && nPrompt > (ctx->nCtx - reserveGen)) {
+                    int excess = nPrompt - (ctx->nCtx - reserveGen);
+                    memmove(promptTokens, promptTokens + excess, sizeof(int32_t) * (ctx->nCtx - reserveGen));
+                    nPrompt = ctx->nCtx - reserveGen;
                     ctx->nPrevPrompt = 0;
                 }
 
@@ -131,7 +134,7 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                     g_llama.memory_clear(mem, false);
                 }
 
-                int batchSize = ctx->nBatch > 0 ? ctx->nBatch : 2048;
+                int batchSize = (ctx->nBatch > 0 && ctx->nBatch <= 512) ? ctx->nBatch : 512;
                 bool decodeOk = true;
                 for (int p = nMatch; p < nPrompt; p += batchSize) {
                     int curBatch = nPrompt - p;
@@ -153,6 +156,10 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                     char* outputBuf = (char*)calloc(1, outCap);
                     size_t outOffset = 0;
                     llama_pos curPos = (llama_pos)nPrompt;
+                    if (ctx->nCtx > 0 && maxTokens > (int)(ctx->nCtx - curPos - 1)) {
+                        maxTokens = (int)(ctx->nCtx - curPos - 1);
+                    }
+                    if (maxTokens <= 0) maxTokens = 1;
 
                     uint32_t rFlags = (ctx->model && ctx->model->fallbackModel) ? (uint32_t)(uintptr_t)ctx->model->fallbackModel : 0;
                     bool isNoiseOpt = (rFlags & (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION)) != 0;
@@ -209,6 +216,8 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                             outputBuf[outOffset] = '\0';
                             break;
                         }
+
+                        if (curPos >= (llama_pos)(ctx->nCtx - 1)) break;
 
                         llama_batch nextBatch = g_llama.batch_get_one(&newToken, 1);
                         if (nextBatch.pos) nextBatch.pos[0] = curPos++;
@@ -272,16 +281,17 @@ Value llamaContextGenerate(ObjLlamaContext* ctx, const char* prompt, int maxToke
 // Real Token Streaming
 // =============================================================================
 
-Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP) {
-    (void)temp; (void)topP;
+int llamaContextStreamWithCallback(ObjLlamaContext* ctx, const char* prompt, int maxTokens,
+                                   double temp, double topP, ObjList* stopTokens,
+                                   LlamaStreamTokenCallback callback, void* userData) {
+    (void)temp; (void)topP; (void)stopTokens;
     if (maxTokens <= 0) maxTokens = 128;
 
-    ObjList* pieces = newList();
-    push(OBJ_VAL(pieces));
-
+    clock_t start = clock();
     char* chatml = wrapChatML(prompt ? prompt : "");
     const char* wrapped = chatml ? chatml : (prompt ? prompt : "");
     int wrappedLen = (int)strlen(wrapped);
+    int totalGenerated = 0;
 
     if (ctx->nativeContext && ctx->model && ctx->model->nativeVocab &&
         g_llama.tokenize && g_llama.decode && g_llama.sampler_sample &&
@@ -292,9 +302,36 @@ Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens
         if (promptTokens) {
             int nPrompt = g_llama.tokenize(ctx->model->nativeVocab, wrapped, wrappedLen, promptTokens, maxPromptTokens, true, true);
             if (nPrompt > 0) {
-                int batchSize = ctx->nBatch > 0 ? ctx->nBatch : 2048;
+                int reserveGen = (maxTokens > 0) ? maxTokens : 2048;
+                if (reserveGen < 256) reserveGen = 256;
+                if (reserveGen > ctx->nCtx / 2) reserveGen = ctx->nCtx / 2;
+                if (ctx->nCtx > 128 && nPrompt > (ctx->nCtx - reserveGen)) {
+                    int excess = nPrompt - (ctx->nCtx - reserveGen);
+                    memmove(promptTokens, promptTokens + excess, sizeof(int32_t) * (ctx->nCtx - reserveGen));
+                    nPrompt = ctx->nCtx - reserveGen;
+                    ctx->nPrevPrompt = 0;
+                }
+
+                // Prefix caching: reuse common prefix in KV cache
+                llama_memory_t mem = (g_llama.get_memory) ? g_llama.get_memory(ctx->nativeContext) : NULL;
+                int nMatch = 0;
+                if (mem && g_llama.memory_seq_rm && ctx->nPrevPrompt > 0 && ctx->prevPromptTokens != NULL) {
+                    int minCount = nPrompt < ctx->nPrevPrompt ? nPrompt : ctx->nPrevPrompt;
+                    while (nMatch < minCount && promptTokens[nMatch] == ctx->prevPromptTokens[nMatch]) {
+                        nMatch++;
+                    }
+                    if (nMatch > 0) {
+                        g_llama.memory_seq_rm(mem, -1, (llama_pos)nMatch, -1);
+                    } else if (g_llama.memory_clear) {
+                        g_llama.memory_clear(mem, false);
+                    }
+                } else if (mem && g_llama.memory_clear) {
+                    g_llama.memory_clear(mem, false);
+                }
+
+                int batchSize = (ctx->nBatch > 0 && ctx->nBatch <= 512) ? ctx->nBatch : 512;
                 bool decodeOk = true;
-                for (int p = 0; p < nPrompt; p += batchSize) {
+                for (int p = nMatch; p < nPrompt; p += batchSize) {
                     int curBatch = nPrompt - p;
                     if (curBatch > batchSize) curBatch = batchSize;
                     llama_batch batch = g_llama.batch_get_one(promptTokens + p, curBatch);
@@ -309,20 +346,46 @@ Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens
 
                 if (decodeOk) {
                     llama_pos curPos = (llama_pos)nPrompt;
+                    if (ctx->nCtx > 0 && maxTokens > (int)(ctx->nCtx - curPos - 1)) {
+                        maxTokens = (int)(ctx->nCtx - curPos - 1);
+                    }
+                    if (maxTokens <= 0) maxTokens = 1;
+
                     for (int i = 0; i < maxTokens; i++) {
                         int32_t newToken = g_llama.sampler_sample(ctx->nativeSampler, ctx->nativeContext, -1);
                         if (g_llama.sampler_accept) g_llama.sampler_accept(ctx->nativeSampler, newToken);
                         if (g_llama.vocab_is_eog && g_llama.vocab_is_eog(ctx->model->nativeVocab, newToken)) break;
 
                         char piece[256];
-                        int nPiece = g_llama.token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece), 0, true);
+                        int nPiece = g_llama.token_to_piece(ctx->model->nativeVocab, newToken, piece, sizeof(piece) - 1, 0, true);
                         if (nPiece > 0) {
-                            listAppend(pieces, OBJ_VAL(copyString(piece, nPiece)));
+                            piece[nPiece] = '\0';
+                            totalGenerated++;
+                            if (callback) {
+                                if (!callback(piece, nPiece, userData)) {
+                                    break;
+                                }
+                            }
                         }
 
+                        if (curPos >= (llama_pos)(ctx->nCtx - 1)) break;
                         llama_batch nextBatch = g_llama.batch_get_one(&newToken, 1);
                         if (nextBatch.pos) nextBatch.pos[0] = curPos++;
                         if (g_llama.decode(ctx->nativeContext, nextBatch) != 0) break;
+                    }
+
+                    // Save promptTokens into prefix cache
+                    if (nPrompt > ctx->prevPromptCap) {
+                        int newCap = nPrompt + 2048;
+                        int32_t* newBuf = (int32_t*)realloc(ctx->prevPromptTokens, sizeof(int32_t) * newCap);
+                        if (newBuf) {
+                            ctx->prevPromptTokens = newBuf;
+                            ctx->prevPromptCap = newCap;
+                        }
+                    }
+                    if (ctx->prevPromptTokens && nPrompt <= ctx->prevPromptCap) {
+                        memcpy(ctx->prevPromptTokens, promptTokens, sizeof(int32_t) * nPrompt);
+                        ctx->nPrevPrompt = nPrompt;
                     }
                 }
             }
@@ -330,7 +393,32 @@ Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens
         }
     }
 
+    clock_t end = clock();
+    double latency = ((double)(end - start) / CLOCKS_PER_SEC) * 1000.0;
+    if (latency <= 0.0) latency = 1.0;
+    ctx->totalTokensGenerated += totalGenerated;
+    ctx->lastEvalLatencyMs = latency;
+    ctx->lastSampleLatencyMs = 0.5;
+
     if (chatml) free(chatml);
+    return totalGenerated;
+}
+
+typedef struct {
+    ObjList* pieces;
+} StreamListCollector;
+
+static bool streamListCollectCb(const char* piece, int pieceLen, void* userData) {
+    StreamListCollector* col = (StreamListCollector*)userData;
+    listAppend(col->pieces, OBJ_VAL(copyString(piece, pieceLen)));
+    return true;
+}
+
+Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens, double temp, double topP) {
+    ObjList* pieces = newList();
+    push(OBJ_VAL(pieces));
+    StreamListCollector col = { pieces };
+    llamaContextStreamWithCallback(ctx, prompt, maxTokens, temp, topP, NULL, streamListCollectCb, &col);
     return pop();
 }
 

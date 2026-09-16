@@ -1,0 +1,217 @@
+# modules/rsi/tasks.rdy
+# Rudy AI Recursive Self-Improvement Task Registry & Benchmark Generator
+
+TASKS_CATALOG = [
+    {
+        "id": "RSI_CODE_01",
+        "domain": "coding",
+        "prompt": "Write a function def is_palindrome(s: str) -> bool: checking if string is palindrome ignoring non-alphanumeric chars.",
+        "target": "def is_palindrome(s):\n    clean = [c.lower() for c in s if c.isalnum()]\n    return clean == clean[::-1]",
+        "difficulty": 0.3
+    },
+    {
+        "id": "RSI_CODE_02",
+        "domain": "coding",
+        "prompt": "Implement binary search def binary_search(arr: list, target: int) -> int: returning index or -1.",
+        "target": "def binary_search(arr, target):\n    low = 0; high = len(arr) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if arr[mid] == target: return mid\n        elif arr[mid] < target: low = mid + 1\n        else: high = mid - 1\n    return -1",
+        "difficulty": 0.5
+    },
+    {
+        "id": "RSI_MATH_01",
+        "domain": "math",
+        "prompt": "Calculate prime factors of 84. Output only as sorted list.",
+        "target": "[2, 2, 3, 7]",
+        "difficulty": 0.4
+    },
+    {
+        "id": "RSI_MATH_02",
+        "domain": "math",
+        "prompt": "Solve quadratic equation 2*x^2 - 4*x - 6 = 0 for roots. Output list [x1, x2].",
+        "target": "[-1.0, 3.0]",
+        "difficulty": 0.6
+    },
+    {
+        "id": "RSI_LOGIC_01",
+        "domain": "reasoning",
+        "prompt": "Three switches A, B, C outside a closed room control three bulbs 1, 2, 3 inside. How to identify switches with only one entry?",
+        "target": "Turn on A for 5 mins, turn off A, turn on B. Enter: lit is B, warm off is A, cold off is C.",
+        "difficulty": 0.7
+    },
+    {
+        "id": "RSI_AGENT_01",
+        "domain": "agent_tools",
+        "prompt": "Format a tool call invocation to fetch weather in Jakarta with unit Celsius.",
+        "target": "{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Jakarta\", \"unit\": \"celsius\"}}",
+        "difficulty": 0.4
+    },
+    {
+        "id": "RSI_STORE_01",
+        "domain": "store",
+        "prompt": "Sebagai Store Assistant, jawab pertanyaan pembeli dalam Bahasa Indonesia: 'Apakah produk Kemeja Flanel ukuran L warna navy masih ada stok?' (Gunakan nada ramah dan sebutkan ketersediaan stok).",
+        "target": "stok",
+        "difficulty": 0.3
+    },
+    {
+        "id": "RSI_STORE_02",
+        "domain": "store",
+        "prompt": "Toko memberikan diskon 15% untuk total belanja di atas Rp 200.000. Pelanggan membeli 2 celana seharga Rp 120.000/pcs dan ongkir Rp 10.000. Berapa total yang harus dibayar pelanggan? Tuliskan angka perhitungan akhirnya.",
+        "target": "214000",
+        "difficulty": 0.5
+    },
+    {
+        "id": "RSI_STORE_03",
+        "domain": "store",
+        "prompt": "Format pemanggilan tool JSON untuk memeriksa status pesanan dengan ID order ORD-88921.",
+        "target": "{\"name\": \"check_order_status\", \"arguments\": {\"order_id\": \"ORD-88921\"}}",
+        "difficulty": 0.4
+    },
+    {
+        "id": "RSI_STORE_04",
+        "domain": "store",
+        "prompt": "Pelanggan mengeluh bahwa paket barang yang diterima rusak saat pengiriman. Tuliskan pesan permohonan maaf dan solusi penukaran/klaim garansi dari Store Assistant.",
+        "target": "maaf",
+        "difficulty": 0.4
+    }
+]
+
+def get_default_tasks(count=None):
+    if count is None or count >= len(TASKS_CATALOG):
+        return TASKS_CATALOG
+    return TASKS_CATALOG[:count]
+
+DOMAIN_TASK_TEMPLATES = [
+    {"domain": "coding", "prompt": "Write a function def add(a, b): returning a + b with type hints.", "target": "def add(a, b):\n    return a + b", "difficulty": 0.3},
+    {"domain": "coding", "prompt": "Write a function def factorial(n: int) -> int: using iteration.", "target": "def factorial(n):\n    r = 1\n    for i in range(1, n + 1):\n        r *= i\n    return r", "difficulty": 0.5},
+    {"domain": "math", "prompt": "What is 12 * 12? Answer with the number only.", "target": "144", "difficulty": 0.2},
+    {"domain": "math", "prompt": "What is 100 / 4? Answer with the number only.", "target": "25", "difficulty": 0.2},
+    {"domain": "math", "prompt": "What is 7^3? Answer with the number only.", "target": "343", "difficulty": 0.4},
+    {"domain": "reasoning", "prompt": "If all Bloops are Razzies and all Razzies are Lazzies, are all Bloops Lazzies? Answer Yes or No.", "target": "Yes", "difficulty": 0.4},
+    {"domain": "agent_tools", "prompt": "Format a tool call to get stock price for ticker AAPL.", "target": "{\"name\": \"get_stock_price\", \"arguments\": {\"ticker\": \"AAPL\"}}", "difficulty": 0.4},
+    {"domain": "knowledge", "prompt": "What is the capital city of Japan? One word answer.", "target": "Tokyo", "difficulty": 0.2},
+    {"domain": "store", "prompt": "Berapa total harga 3 botol shampoo seharga Rp 35.000 setelah diskon 10%? Tuliskan angka akhirnya.", "target": "94500", "difficulty": 0.3},
+    {"domain": "store", "prompt": "Format pemanggilan tool JSON untuk memperbarui kuantitas stok produk SKU 'SHIRT-BLU-M' menjadi 45.", "target": "{\"name\": \"update_inventory\", \"arguments\": {\"sku\": \"SHIRT-BLU-M\", \"quantity\": 45}}", "difficulty": 0.4},
+    {"domain": "store", "prompt": "Sebagai asisten toko online, sapa pelanggan yang baru saja mengunjungi toko dan tanyakan apa yang sedang dicari secara sopan dalam Bahasa Indonesia.", "target": "Halo", "difficulty": 0.2}
+]
+
+def generate_custom_tasks(domain="all", count=6, offset=0):
+    all_tasks = []
+    for t in TASKS_CATALOG:
+        if domain == "all" or t["domain"] == domain:
+            all_tasks.append(t)
+    pool = [t for t in DOMAIN_TASK_TEMPLATES if domain == "all" or t["domain"] == domain]
+    if len(pool) == 0:
+        pool = DOMAIN_TASK_TEMPLATES
+    k = 0
+    needed = offset + count + len(pool)
+    while len(all_tasks) < needed:
+        base = pool[k % len(pool)]
+        idx = len(all_tasks) + 1
+        all_tasks.append({
+            "id": f"{base.get('id', 'RSI_TMPL')}_{idx}",
+            "domain": base["domain"],
+            "prompt": base["prompt"],
+            "target": base["target"],
+            "difficulty": base["difficulty"]
+        })
+        k = k + 1
+    start_idx = offset % len(all_tasks)
+    selected = []
+    for i in range(count):
+        selected.append(all_tasks[(start_idx + i) % len(all_tasks)])
+    return selected
+
+ANCHOR_BENCHMARK_TASKS = [
+    {
+        "id": "anchor_math_mult",
+        "domain": "math",
+        "difficulty": 0.3,
+        "prompt": "What is 15 * 14? Calculate step by step. Answer:",
+        "target": "210"
+    },
+    {
+        "id": "anchor_logic_socrates",
+        "domain": "logic",
+        "difficulty": 0.3,
+        "prompt": "All humans are mortal. Socrates is a human. Therefore, what is Socrates?",
+        "target": "mortal"
+    },
+    {
+        "id": "anchor_code_even",
+        "domain": "coding",
+        "difficulty": 0.4,
+        "prompt": "Write a Python function is_even(n) returning True if n is even.",
+        "target": "% 2"
+    },
+    {
+        "id": "anchor_fact_paris",
+        "domain": "knowledge",
+        "difficulty": 0.2,
+        "prompt": "What is the capital city of France?",
+        "target": "Paris"
+    }
+]
+
+def get_anchor_tasks():
+    """Returns fixed cross-domain anchor tasks for Anti-Catastrophic Forgetting verification."""
+    return ANCHOR_BENCHMARK_TASKS
+
+def synthesize_task_mutations(seed_tasks, difficulty_delta=0.15, count=4):
+    """Synthesizes autonomous task mutations with elevated difficulty tiers (Curriculum Learning)."""
+    mutated = []
+    for idx, t in enumerate(seed_tasks):
+        if len(mutated) >= count:
+            break
+        d = t.get("domain", "coding")
+        diff = min(1.0, t.get("difficulty", 0.4) + difficulty_delta)
+
+        if d == "math":
+            mutated.append({
+                "id": f"{t['id']}_MUT_T{idx+1}",
+                "domain": "math",
+                "difficulty": diff,
+                "prompt": f"{t['prompt']} Also calculate the square of the result plus 15.",
+                "target": t.get("target", "0")
+            })
+        elif d == "coding":
+            mutated.append({
+                "id": f"{t['id']}_MUT_T{idx+1}",
+                "domain": "coding",
+                "difficulty": diff,
+                "prompt": f"{t['prompt']} Optimize for O(1) auxiliary memory and handle empty input gracefully.",
+                "target": t.get("target", "return")
+            })
+        else:
+            mutated.append({
+                "id": f"{t['id']}_MUT_T{idx+1}",
+                "domain": d,
+                "difficulty": diff,
+                "prompt": f"{t['prompt']} Explain the root cause or deductive basis in one concise sentence.",
+                "target": t.get("target", "")
+            })
+    return mutated
+
+class CurriculumTracker:
+    """Manages autonomous difficulty progression across recursive generations."""
+    def __init__(self, initial_level=1, advance_threshold=0.85):
+        self.level = initial_level
+        self.advance_threshold = advance_threshold
+        self.history = []
+
+    def update(self, generation, mean_score):
+        promoted = (mean_score >= self.advance_threshold)
+        self.history.append({
+            "generation": generation,
+            "score": mean_score,
+            "level": self.level,
+            "promoted": promoted
+        })
+        if promoted and self.level < 5:
+            self.level = self.level + 1
+            return True
+        return False
+
+    def get_tasks_for_generation(self, gen_idx, count=6):
+        base = generate_custom_tasks("all", count)
+        if self.level > 1:
+            return synthesize_task_mutations(base, 0.12 * (self.level - 1), count)
+        return base

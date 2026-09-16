@@ -239,6 +239,7 @@ set(RUDY_CORE_SOURCES
     src/ai/torch_ops.c
     src/ai/torch_tensor_ops.c
     src/ai/onnx_engine.c
+    src/ai/onnx_import.c
     src/ai/llm_pipeline.c
     src/ai/vectordb.c
     src/ai/semantic_ast_embed.c

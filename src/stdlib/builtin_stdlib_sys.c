@@ -238,8 +238,19 @@ static Value queueLifoNewNative(int argCount, Value* args) {
 
 
 // 38. logging module
+static int s_globalLogLevel = 20; // INFO by default
+
+static Value loggingDebugNative(int argCount, Value* args) {
+    if (s_globalLogLevel <= 10 && argCount >= 1) {
+        char* msg = valueToStringAlloc(args[0]);
+        printf("[DEBUG] %s\n", msg);
+        free(msg);
+    }
+    return NONE_VAL;
+}
+
 static Value loggingInfoNative(int argCount, Value* args) {
-    if (argCount >= 1) {
+    if (s_globalLogLevel <= 20 && argCount >= 1) {
         char* msg = valueToStringAlloc(args[0]);
         printf("[INFO] %s\n", msg);
         free(msg);
@@ -248,16 +259,16 @@ static Value loggingInfoNative(int argCount, Value* args) {
 }
 
 static Value loggingWarnNative(int argCount, Value* args) {
-    if (argCount >= 1) {
+    if (s_globalLogLevel <= 30 && argCount >= 1) {
         char* msg = valueToStringAlloc(args[0]);
-        printf("[WARN] %s\n", msg);
+        printf("[WARNING] %s\n", msg);
         free(msg);
     }
     return NONE_VAL;
 }
 
 static Value loggingErrorNative(int argCount, Value* args) {
-    if (argCount >= 1) {
+    if (s_globalLogLevel <= 40 && argCount >= 1) {
         char* msg = valueToStringAlloc(args[0]);
         printf("[ERROR] %s\n", msg);
         free(msg);
@@ -265,13 +276,46 @@ static Value loggingErrorNative(int argCount, Value* args) {
     return NONE_VAL;
 }
 
-static Value loggingDebugNative(int argCount, Value* args) {
-    if (argCount >= 1) {
+static Value loggingCriticalNative(int argCount, Value* args) {
+    if (s_globalLogLevel <= 50 && argCount >= 1) {
         char* msg = valueToStringAlloc(args[0]);
-        printf("[DEBUG] %s\n", msg);
+        printf("[CRITICAL] %s\n", msg);
         free(msg);
     }
     return NONE_VAL;
+}
+
+static Value loggingBasicConfigNative(int argCount, Value* args) {
+    if (argCount >= 1 && IS_INT(args[0])) {
+        s_globalLogLevel = (int)AS_INT(args[0]);
+    }
+    return NONE_VAL;
+}
+
+static Value loggingGetLoggerNative(int argCount, Value* args) {
+    const char* name = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "root";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Logger", 6)));
+    dictSet(d, OBJ_VAL(copyString("name", 4)), OBJ_VAL(copyString(name, (int)strlen(name))));
+    dictSet(d, OBJ_VAL(copyString("level", 5)), INT_VAL(s_globalLogLevel));
+    pop();
+    return OBJ_VAL(d);
+}
+
+bool loggerDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    (void)receiver;
+    if (strcmp(methodName, "info") == 0) { *outResult = loggingInfoNative(argCount, args); return true; }
+    if (strcmp(methodName, "debug") == 0) { *outResult = loggingDebugNative(argCount, args); return true; }
+    if (strcmp(methodName, "warn") == 0 || strcmp(methodName, "warning") == 0) { *outResult = loggingWarnNative(argCount, args); return true; }
+    if (strcmp(methodName, "error") == 0) { *outResult = loggingErrorNative(argCount, args); return true; }
+    if (strcmp(methodName, "critical") == 0 || strcmp(methodName, "fatal") == 0) { *outResult = loggingCriticalNative(argCount, args); return true; }
+    if (strcmp(methodName, "setLevel") == 0) {
+        if (argCount >= 1 && IS_INT(args[0])) s_globalLogLevel = (int)AS_INT(args[0]);
+        *outResult = NONE_VAL;
+        return true;
+    }
+    return false;
 }
 
 
@@ -425,8 +469,21 @@ void registerBuiltinStdlibSys(void) {
     ObjModule* logMod = getOrCreateModule("logging");
     defineNativeInTable(&logMod->globals, "info", loggingInfoNative, -1);
     defineNativeInTable(&logMod->globals, "warn", loggingWarnNative, -1);
+    defineNativeInTable(&logMod->globals, "warning", loggingWarnNative, -1);
     defineNativeInTable(&logMod->globals, "error", loggingErrorNative, -1);
     defineNativeInTable(&logMod->globals, "debug", loggingDebugNative, -1);
+    defineNativeInTable(&logMod->globals, "critical", loggingCriticalNative, -1);
+    defineNativeInTable(&logMod->globals, "fatal", loggingCriticalNative, -1);
+    defineNativeInTable(&logMod->globals, "basicConfig", loggingBasicConfigNative, -1);
+    defineNativeInTable(&logMod->globals, "getLogger", loggingGetLoggerNative, -1);
+    tableSet(&logMod->globals, copyString("CRITICAL", 8), INT_VAL(50));
+    tableSet(&logMod->globals, copyString("FATAL", 5), INT_VAL(50));
+    tableSet(&logMod->globals, copyString("ERROR", 5), INT_VAL(40));
+    tableSet(&logMod->globals, copyString("WARNING", 7), INT_VAL(30));
+    tableSet(&logMod->globals, copyString("WARN", 4), INT_VAL(30));
+    tableSet(&logMod->globals, copyString("INFO", 4), INT_VAL(20));
+    tableSet(&logMod->globals, copyString("DEBUG", 5), INT_VAL(10));
+    tableSet(&logMod->globals, copyString("NOTSET", 6), INT_VAL(0));
 
     ObjModule* platMod = getOrCreateModule("platform");
     defineNativeInTable(&platMod->globals, "system", platformSystemNative, 0);

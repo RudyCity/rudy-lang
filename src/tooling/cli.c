@@ -12,6 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 static inline const char* getRudyEnv(const char* rudyKey, const char* pyKey) {
     const char* val = getenv(rudyKey);
     return val ? val : getenv(pyKey);
@@ -378,6 +384,32 @@ void setupSysModule(const RudyCliOptions* opts) {
 
     Value libDir = OBJ_VAL(copyString("./lib", 5));
     writeValueArray(&pathList->items, libDir);
+
+    Value localModDir = OBJ_VAL(copyString("./modules", 9));
+    writeValueArray(&pathList->items, localModDir);
+
+#ifdef _WIN32
+    char exePathBuf[512];
+    DWORD exeLen = GetModuleFileNameA(NULL, exePathBuf, (DWORD)sizeof(exePathBuf));
+    if (exeLen > 0 && exeLen < sizeof(exePathBuf)) {
+        char* lastSlash = strrchr(exePathBuf, '\\');
+        if (lastSlash != NULL) *lastSlash = '\0';
+        char exeModDir[512];
+        snprintf(exeModDir, sizeof(exeModDir), "%s/modules", exePathBuf);
+        writeValueArray(&pathList->items, OBJ_VAL(copyString(exeModDir, (int)strlen(exeModDir))));
+    }
+#else
+    char exePathBuf[512];
+    ssize_t exeLen = readlink("/proc/self/exe", exePathBuf, sizeof(exePathBuf) - 1);
+    if (exeLen > 0) {
+        exePathBuf[exeLen] = '\0';
+        char* lastSlash = strrchr(exePathBuf, '/');
+        if (lastSlash != NULL) *lastSlash = '\0';
+        char exeModDir[512];
+        snprintf(exeModDir, sizeof(exeModDir), "%s/modules", exePathBuf);
+        writeValueArray(&pathList->items, OBJ_VAL(copyString(exeModDir, (int)strlen(exeModDir))));
+    }
+#endif
 
     tableSet(&sysMod->globals, copyString("path", 4), OBJ_VAL(pathList));
     pop();
@@ -812,6 +844,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  e2e [dir] [options] : Autonomous in-memory headless AI E2E test runner\n"
            "  model <info|bench>  : Inspect, benchmark, or compress neural models\n"
            "  run-model <f.rmdl>  : Generate text or execute inference on .rmdl/.rasm\n"
+           "  serve <model> [opts]: Launch OpenAI-compatible HTTP & SSE streaming inference server\n"
            "  model-to-asm <f> -o : AOT Neural Assembly compiler (.rmdl to .rasm)\n"
            "  run-asm <f.rasm>    : Standalone assembly neural inference runner\n"
            "  train-asm <f.rasm>  : In-place SGD neural assembly trainer\n"
@@ -821,6 +854,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  rn <file>           : Execute React Native mobile application\n"
            "  web                 : Micro-web framework, route guards & middlewares\n"
            "  edge [init|build|dev: Serverless Edge & Cloudflare Workers runtime\n"
+           "  rsi <cmd> [options] : Recursive Self-Improvement (retrain, eval, tasks, benchmark)\n"
            "  unpack              : Tuple, sequence & extended star unpacking reference\n");
 
     if (showAll) {
@@ -834,6 +868,22 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
 void printSubcommandHelp(const char* sub) {
     if (sub == NULL || strlen(sub) == 0) {
         printCliHelp(false, false, false);
+        return;
+    }
+
+    if (strcmp(sub, "rsi") == 0) {
+        printf("Rudy Recursive Self-Improvement Framework (`rudy rsi`):\n\n"
+               "Usage:\n"
+               "  rudy rsi <command> [options]\n\n"
+               "Commands:\n"
+               "  retrain-minicpm    : Dedicated GPU-accelerated MiniCPM retraining (alias: retrain)\n"
+               "  run                : Multi-generation recursive self-improvement loop\n"
+               "  eval               : Evaluate capability score across benchmark tasks\n"
+               "  benchmark          : End-to-end multi-generation benchmark\n"
+               "  merge              : Fuse LoRA adapter into base model weights\n"
+               "  tasks              : List or inspect registered benchmark tasks\n"
+               "  dashboard          : Export interactive HTML visualizer\n"
+               "  version            : Print RSI engine version\n");
         return;
     }
 

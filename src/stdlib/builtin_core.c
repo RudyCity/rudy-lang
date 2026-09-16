@@ -55,6 +55,7 @@ static Value builtinLen(int argCount, Value* args) {
         return INT_VAL(d->count);
     }
     if (IS_TENSOR(val)) return INT_VAL(AS_TENSOR(val)->shape[0]);
+    if (IS_RECORD(val)) return INT_VAL(AS_RECORD(val)->def->fieldCount);
     if (IS_INSTANCE(val)) {
         Value lenRes;
         if (vmInvokeDunder0(val, "__len__", &lenRes)) return lenRes;

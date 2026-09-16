@@ -355,8 +355,18 @@ static inline ObjString* copyCString(const char* chars) {
 static inline uint32_t hashValue(Value value) {
     if (value.type == VAL_OBJ) {
         Obj* obj = value.as.obj;
-        if (obj != NULL && obj->type == OBJ_STRING) {
-            return ((ObjString*)obj)->hash;
+        if (obj != NULL) {
+            if (obj->type == OBJ_STRING) {
+                return ((ObjString*)obj)->hash;
+            } else if (obj->type == OBJ_LIST) {
+                ObjList* list = (ObjList*)obj;
+                uint32_t hash = 2166136261u;
+                for (int i = 0; i < list->items.count; i++) {
+                    hash ^= hashValue(list->items.values[i]);
+                    hash *= 16777619u;
+                }
+                return hash;
+            }
         }
         uintptr_t ptr = (uintptr_t)obj;
         return (uint32_t)(ptr ^ (ptr >> 16));

@@ -539,6 +539,21 @@ Value llamaModelLoadLora(ObjLlamaModel* model, const char* loraPath, double scal
     return BOOL_VAL(true);
 }
 
+Value llamaContextLoadLora(ObjLlamaContext* ctx, const char* loraPath, double scale) {
+    if (!ctx || !ctx->nativeContext || !ctx->model || !ctx->model->nativeModel) {
+        return BOOL_VAL(false);
+    }
+    if (!g_llama.adapter_lora_init || !g_llama.set_adapters_lora) {
+        return BOOL_VAL(false);
+    }
+    struct llama_adapter_lora* lora = g_llama.adapter_lora_init(ctx->model->nativeModel, loraPath);
+    if (!lora) return BOOL_VAL(false);
+
+    float fscale = (float)scale;
+    int res = g_llama.set_adapters_lora(ctx->nativeContext, &lora, 1, &fscale);
+    return BOOL_VAL(res == 0);
+}
+
 // =============================================================================
 // Native Module Entrypoints: import llama
 // =============================================================================

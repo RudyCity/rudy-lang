@@ -14,10 +14,12 @@ description: >
   "training rudy", "rudy bitlinear", "rudy csa2", "rudy engram", "deepseek rudy",
   "torch.nn.CSA2", "torch.nn.Engram", "split_heads", "merge_heads", "CSA2Cache",
   "torch.nn.MoE top_k", "rudy moe dynamic", "dendritic linear", "micro neuron",
-  "torch.nn.DendriticLinear", "torch.nn.MicroNeuronLayer", "dendritic micro-neuron".
+  "torch.nn.DendriticLinear", "torch.nn.MicroNeuronLayer", "dendritic micro-neuron",
+  "rudy rsi", "import rsi", "recursive self improvement", "rsi loop", "rsi minicpm",
+  "split_thinking", "CurriculumTracker", "rsi benchmark", "rudy rsi retrain".
 metadata:
   author: RudyCity
-  version: "7.191.0"
+  version: "7.245.0"
   category: Artificial Intelligence & Machine Learning
 ---
 
@@ -450,20 +452,81 @@ think_id = tok.token_to_id("<think>")
 print("Special token <think> ID:", think_id)
 ```
 
-### B. OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server
+### B. OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server (`rudy serve` & `import openai`) (v7.245.0)
+
+Rudy v7.245.0 menyertakan server inferensi OpenAI-compatible native C berkecepatan tinggi dengan dukungan penuh akselerasi hardware GPU (CUDA/Metal via llama.cpp), streaming real-time token-by-token via Server-Sent Events (SSE), dan 100% kompatibilitas dengan **Vercel AI SDK** (`@ai-sdk/openai`), Cursor, Cline, dan cURL:
+
+#### 1. Eksekusi via Standalone CLI (`rudy serve`)
+```powershell
+# Jalankan server inferensi AI langsung dari command line:
+rudy serve "models/MiniCPM5-2B-Q4_K_M.gguf" --port 8000 --model-name "minicpm5-2b" --gpu-layers 42
+
+# Opsi CLI:
+#   --port <N>         : Port HTTP (default: 8000)
+#   --host <ip>        : Host listening (default: 127.0.0.1)
+#   --model-name <str> : Model ID / Alias yang didaftarkan (alias: --alias)
+#   --gpu-layers <N>   : Jumlah layer yang di-offload ke GPU CUDA (default: 33)
+#   --ctx <N>          : Ukuran context window tokens (default: 4096)
+#   --threads <N>      : Jumlah komputasi thread CPU (default: 8)
+```
+
+#### 2. Eksekusi Programmatic dalam Rudy (`import openai`)
 ```rudy
-import torch
+import openai
 
-# Jalankan server inferensi lokal OpenAI-compatible
-server = torch.serving.start(model, host="127.0.0.1", port=8080)
+# Jalankan server inferensi OpenAI-compatible terintegrasi:
+openai.serve(
+    model_path = "models/MiniCPM5-2B-Q4_K_M.gguf",
+    port = 8000,
+    host = "127.0.0.1",
+    model_name = "minicpm5-2b",
+    gpu_layers = 42,
+    context_size = 4096,
+    threads = 8
+)
+```
 
-# Endpoints aktif:
-# GET  /health              -> Health check & engine status
-# GET  /v1/models           -> Daftar model terdaftar
-# POST /v1/chat/completions -> JSON completion & SSE streaming ("text/event-stream")
+#### 3. Endpoint Standar OpenAI yang Didukung
+| Endpoint | Method | Deskripsi |
+|---|---|---|
+| `/v1/chat/completions` | `POST` | Chat completions format standar OpenAI (mendukung `stream: false` mode JSON dan `stream: true` mode SSE token-by-token). |
+| `/v1/completions` | `POST` | Legacy text completions format. |
+| `/v1/embeddings` | `POST` | Representasi vektor dimensi tinggi. |
+| `/v1/models` | `GET` | Metadata daftar model aktif terdaftar. |
+| `/health` | `GET` | Probe status liveness & metadata engine C native. |
+| `*` | `OPTIONS` | CORS preflight handler (HTTP 204 No Content, header permissive). |
 
-# Stop server saat selesai
-server.stop()
+#### 4. Fitur Arsitektur & Kompatibilitas Vercel AI SDK
+- **Multi-Part Message Support**: Menangani format pesan Vercel AI SDK baik berupa plain string maupun array objek (`messages: [{role: "user", content: [{type: "text", text: "..."}]}]`).
+- **Real-Time Token-by-Token SSE**: Mengirim stream chunk per-token berurutan (`role: "assistant"`, delta tokens, `finish_reason: "stop"`, dan terminator `data: [DONE]\n\n`).
+- **Stop Tokens Management**: Otomatis mendeteksi token penutup (`<|im_end|>`, `<|endoftext|>`, `</s>`) sehingga inferensi langsung selesai tanpa menghabiskan `max_tokens`.
+- **Zero-Allocation Socket Loop**: Menggunakan OS native socket non-blocking parser tanpa overhead runtime external.
+
+#### 5. Contoh Integrasi Vercel AI SDK (Node.js / Next.js)
+```javascript
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText, streamText } from 'ai';
+
+const rudy = createOpenAI({
+  baseURL: 'http://127.0.0.1:8000/v1',
+  apiKey: 'rudy-local',
+});
+
+// Non-streaming:
+const { text } = await generateText({
+  model: rudy('minicpm5-2b'),
+  prompt: 'Berapa 10 + 20?',
+});
+console.log('Output:', text);
+
+// Real-time Streaming:
+const result = streamText({
+  model: rudy('minicpm5-2b'),
+  prompt: 'Jelaskan konsep machine learning.',
+});
+for await (const delta of result.textStream) {
+  process.stdout.write(delta);
+}
 ```
 
 ---
@@ -1590,5 +1653,63 @@ Rudy v7.240.0 melengkapi ekosistem AI dengan kemampuan otomatisasi injeksi jemba
 - Pada loop RSI (`ai_rsi/loop.rdy`), saat `teacher_ctx` aktif dan penalaran student divergen dari target kebenaran, sistem secara otonom memanen pasangan preferensi:
   `{"prompt": prompt, "chosen": teacher_sol, "rejected": student_raw, "margin": 1.0}`
   yang langsung dilatihkan via `rsi.train_dpo()` untuk penyesuaian bobot LoRA adaptif.
+
+---
+
+## 33. Modular Recursive Self-Improvement (RSI) Framework & CLI (`import rsi` & `rudy rsi`)
+
+Rudy v7.245.0+ mengemas kapabilitas Recursive Self-Improvement (RSI) menjadi modul first-class global `modules/rsi/` yang dapat di-import langsung dari proyek mana pun tanpa perlu menyalin kode lokal, serta menyediakan CLI terpadu `rudy rsi`.
+
+### A. First-Class Global CLI Commands (`rudy rsi`)
+
+| Subcommand | Deskripsi | Contoh Perintah |
+|---|---|---|
+| `tasks` | Inspeksi katalog tugas atau buat tugas dinamis | `rudy rsi tasks --domain store --count 5` |
+| `eval` | Evaluasi skor kemampuan model terhadap benchmark | `rudy rsi eval --model models/base.rmdl` |
+| `run` / `benchmark` | Jalankan multi-generation closed-loop self-improvement | `rudy rsi run --model base.rmdl --generations 5 --lr 0.001 --dashboard` |
+| `retrain-minicpm` | Retraining hardware-accelerated (CUDA GPU) MiniCPM5 | `rudy rsi retrain-minicpm --model MiniCPM5-2B.gguf --gpu-layers 42 --generations 3` |
+| `merge` | Fusi bobot adapter LoRA ke model base RMDL | `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl` |
+| `dashboard` | Ekspor visualizer interaktif HTML & SVG | `rudy rsi dashboard --session history.json --out build/dashboard.html` |
+| `version` | Tampilkan versi engine C dan paket modular RSI | `rudy rsi version` |
+
+### B. Arsitektur Modul Rudy (`import rsi`)
+
+```python
+import rsi
+from rsi import (
+    split_thinking,
+    verify_solution,
+    generate_custom_tasks,
+    CurriculumTracker,
+    run_rsi_loop
+)
+
+# 1. Parsing Token Berpikir (<think>...</think>)
+res = split_thinking("<think>Analisa keuangan kuartal 3...</think>Omset tumbuh 25%.")
+print(res["thinking"])        # 'Analisa keuangan kuartal 3...'
+print(res["response"])        # 'Omset tumbuh 25%.'
+print(res["thinking_tokens"]) # Estimasi token penalaran
+print(res["response_tokens"]) # Estimasi token jawaban
+
+# 2. Pembuatan Tugas Otonom & Curriculum Learning
+store_tasks = generate_custom_tasks("store", count=4)
+tracker = CurriculumTracker(initial_level=1, advance_threshold=0.85)
+tracker.update(generation=1, mean_score=0.92) # Auto promote to Level 2!
+
+# 3. Native C Session & Guardrail Auto-Rollback
+session = rsi.create_session({
+    "model_path": "models/base.rmdl",
+    "max_generations": 5,
+    "lr": 0.001,
+    "min_score": 0.70,
+    "regression_tolerance": 0.03
+})
+step_res = rsi.step(session, store_tasks)
+# Menghasilkan status: PROMOTE_CHECKPOINT atau ROLLBACK_REGRESSION / ROLLBACK_FORGETTING
+
+# 4. Ekspor Dashboard Telemetri (Otomatis Buat Subdirektori)
+rsi.export_dashboard(session, "build/analytics/rsi_dashboard.html")
+```
+
 
 

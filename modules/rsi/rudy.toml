@@ -1,0 +1,13 @@
+[package]
+name = "rsi"
+version = "1.0.0"
+authors = ["Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>", "RudyLang Core Team <core@rudy.lang>"]
+entry = "__init__.rdy"
+license = "MIT"
+repository = "https://github.com/RudyCity/rudy-lang"
+homepage = "https://rudylang.org"
+keywords = ["ai", "rsi", "self-improvement", "agentic-learning", "minicpm", "lora", "dpo", "curriculum"]
+description = "Rudy AI Recursive Self-Improvement (RSI) Framework — Closed-Loop Autonomous Agentic Learning, QAT Calibration, LoRA/DPO Training & Curriculum Distillation Engine"
+
+[dependencies]
+# Native module powered by Rudy C Core Engine and standard library

@@ -43,6 +43,34 @@ TASKS_CATALOG = [
         "prompt": "Format a tool call invocation to fetch weather in Jakarta with unit Celsius.",
         "target": "{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Jakarta\", \"unit\": \"celsius\"}}",
         "difficulty": 0.4
+    },
+    {
+        "id": "RSI_STORE_01",
+        "domain": "store",
+        "prompt": "Sebagai Store Assistant, jawab pertanyaan pembeli dalam Bahasa Indonesia: 'Apakah produk Kemeja Flanel ukuran L warna navy masih ada stok?' (Gunakan nada ramah dan sebutkan ketersediaan stok).",
+        "target": "stok",
+        "difficulty": 0.3
+    },
+    {
+        "id": "RSI_STORE_02",
+        "domain": "store",
+        "prompt": "Toko memberikan diskon 15% untuk total belanja di atas Rp 200.000. Pelanggan membeli 2 celana seharga Rp 120.000/pcs dan ongkir Rp 10.000. Berapa total yang harus dibayar pelanggan? Tuliskan angka perhitungan akhirnya.",
+        "target": "214000",
+        "difficulty": 0.5
+    },
+    {
+        "id": "RSI_STORE_03",
+        "domain": "store",
+        "prompt": "Format pemanggilan tool JSON untuk memeriksa status pesanan dengan ID order ORD-88921.",
+        "target": "{\"name\": \"check_order_status\", \"arguments\": {\"order_id\": \"ORD-88921\"}}",
+        "difficulty": 0.4
+    },
+    {
+        "id": "RSI_STORE_04",
+        "domain": "store",
+        "prompt": "Pelanggan mengeluh bahwa paket barang yang diterima rusak saat pengiriman. Tuliskan pesan permohonan maaf dan solusi penukaran/klaim garansi dari Store Assistant.",
+        "target": "maaf",
+        "difficulty": 0.4
     }
 ]
 
@@ -60,22 +88,26 @@ DOMAIN_TASK_TEMPLATES = [
     {"domain": "reasoning", "prompt": "If all Bloops are Razzies and all Razzies are Lazzies, are all Bloops Lazzies? Answer Yes or No.", "target": "Yes", "difficulty": 0.4},
     {"domain": "agent_tools", "prompt": "Format a tool call to get stock price for ticker AAPL.", "target": "{\"name\": \"get_stock_price\", \"arguments\": {\"ticker\": \"AAPL\"}}", "difficulty": 0.4},
     {"domain": "knowledge", "prompt": "What is the capital city of Japan? One word answer.", "target": "Tokyo", "difficulty": 0.2},
+    {"domain": "store", "prompt": "Berapa total harga 3 botol shampoo seharga Rp 35.000 setelah diskon 10%? Tuliskan angka akhirnya.", "target": "94500", "difficulty": 0.3},
+    {"domain": "store", "prompt": "Format pemanggilan tool JSON untuk memperbarui kuantitas stok produk SKU 'SHIRT-BLU-M' menjadi 45.", "target": "{\"name\": \"update_inventory\", \"arguments\": {\"sku\": \"SHIRT-BLU-M\", \"quantity\": 45}}", "difficulty": 0.4},
+    {"domain": "store", "prompt": "Sebagai asisten toko online, sapa pelanggan yang baru saja mengunjungi toko dan tanyakan apa yang sedang dicari secara sopan dalam Bahasa Indonesia.", "target": "Halo", "difficulty": 0.2}
 ]
 
-def generate_custom_tasks(domain="all", count=6):
-    results = []
+def generate_custom_tasks(domain="all", count=6, offset=0):
+    all_tasks = []
     for t in TASKS_CATALOG:
         if domain == "all" or t["domain"] == domain:
-            results.append(t)
+            all_tasks.append(t)
     # Fill remainder with real rotating domain templates (no dummy placeholders)
     pool = [t for t in DOMAIN_TASK_TEMPLATES if domain == "all" or t["domain"] == domain]
     if len(pool) == 0:
         pool = DOMAIN_TASK_TEMPLATES
     k = 0
-    while len(results) < count:
+    needed = offset + count + len(pool)
+    while len(all_tasks) < needed:
         base = pool[k % len(pool)]
-        idx = len(results) + 1
-        results.append({
+        idx = len(all_tasks) + 1
+        all_tasks.append({
             "id": f"{base.get('id', 'RSI_TMPL')}_{idx}",
             "domain": base["domain"],
             "prompt": base["prompt"],
@@ -83,7 +115,11 @@ def generate_custom_tasks(domain="all", count=6):
             "difficulty": base["difficulty"]
         })
         k = k + 1
-    return results[:count]
+    start_idx = offset % len(all_tasks)
+    selected = []
+    for i in range(count):
+        selected.append(all_tasks[(start_idx + i) % len(all_tasks)])
+    return selected
 
 # -----------------------------------------------------------------------------
 # Anti-Catastrophic Forgetting Guard: Multi-Domain Anchor Benchmark Matrix

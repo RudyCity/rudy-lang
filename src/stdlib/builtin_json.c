@@ -472,7 +472,7 @@ static Value jsonParseValue(JsonParser* p) {
     return NONE_VAL;
 }
 
-static Value jsonLoads(int argc, Value* args) {
+Value jsonLoads(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) {
         runtimeError("json.loads() requires 1 string argument.");
         return NONE_VAL;

@@ -1,4 +1,5 @@
 #include "rudy/runtime/vm_internal.h"
+#include "rudy/stdlib/builtin_internal.h"
 
 
 bool vmExecuteEqual(void) {
@@ -419,6 +420,37 @@ bool vmExecuteDivide(void) {
             vm.stackTop[-2] = res;
             vm.stackTop--;
             return true;
+        }
+    }
+
+    if (IS_DICT(a)) {
+        Value typeVal;
+        if (dictGetByCString(AS_DICT(a), "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "Path") == 0) {
+            Value pVal;
+            if (dictGetByCString(AS_DICT(a), "path", &pVal) && IS_STRING(pVal)) {
+                const char* baseP = AS_CSTRING(pVal);
+                const char* subP = NULL;
+                if (IS_STRING(b)) {
+                    subP = AS_CSTRING(b);
+                } else if (IS_DICT(b)) {
+                    Value subPVal;
+                    if (dictGetByCString(AS_DICT(b), "path", &subPVal) && IS_STRING(subPVal)) {
+                        subP = AS_CSTRING(subPVal);
+                    }
+                }
+                if (subP != NULL) {
+                    char buf[2048];
+                    int blen = (int)strlen(baseP);
+                    if (blen > 0 && (baseP[blen - 1] == '/' || baseP[blen - 1] == '\\')) {
+                        snprintf(buf, sizeof(buf), "%s%s", baseP, subP);
+                    } else {
+                        snprintf(buf, sizeof(buf), "%s/%s", baseP, subP);
+                    }
+                    vm.stackTop -= 2;
+                    push(makePathObj(copyString(buf, (int)strlen(buf))));
+                    return true;
+                }
+            }
         }
     }
 

@@ -818,9 +818,16 @@ static Value executeHttpRequest(const char* method, const char* rawUrl, Value bo
     ObjDict* result = newDict();
     push(OBJ_VAL(result));
 
+    ObjString* bodyObj = copyString(respBody ? respBody : "", respBodyLen);
+    push(OBJ_VAL(bodyObj));
+
+    dictSet(result, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("Response", 8)));
     dictSet(result, OBJ_VAL(copyString("status", 6)), INT_VAL(statusCode));
+    dictSet(result, OBJ_VAL(copyString("status_code", 11)), INT_VAL(statusCode));
     dictSet(result, OBJ_VAL(copyString("ok", 2)), BOOL_VAL(statusCode >= 200 && statusCode < 300));
-    dictSet(result, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString(respBody ? respBody : "", respBodyLen)));
+    dictSet(result, OBJ_VAL(copyString("body", 4)), OBJ_VAL(bodyObj));
+    dictSet(result, OBJ_VAL(copyString("text", 4)), OBJ_VAL(bodyObj));
+    dictSet(result, OBJ_VAL(copyString("content", 7)), OBJ_VAL(bodyObj));
     if (respBody != NULL) {
         free(respBody);
         respBody = NULL;
@@ -829,9 +836,39 @@ static Value executeHttpRequest(const char* method, const char* rawUrl, Value bo
     dictSet(result, OBJ_VAL(copyString("url", 3)), OBJ_VAL(copyString(rawUrl, (int)strlen(rawUrl))));
     dictSet(result, OBJ_VAL(copyString("reason", 6)), OBJ_VAL(copyString(reasonPhrase, (int)strlen(reasonPhrase))));
 
+    pop(); // bodyObj
     pop(); // result
     pop(); // respHeaders
     return OBJ_VAL(result);
+}
+
+bool responseDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    (void)argCount; (void)args;
+    if (!IS_DICT(receiver)) return false;
+    ObjDict* d = AS_DICT(receiver);
+
+    if (strcmp(methodName, "json") == 0) {
+        Value textVal;
+        if (!dictGetByCString(d, "text", &textVal) || !IS_STRING(textVal)) {
+            *outResult = NONE_VAL;
+            return true;
+        }
+        Value jsonArg[1] = { textVal };
+        *outResult = jsonLoads(1, jsonArg);
+        return true;
+    }
+    if (strcmp(methodName, "raise_for_status") == 0) {
+        Value okVal, statusVal;
+        if (dictGetByCString(d, "ok", &okVal) && !isTruthy(okVal)) {
+            int64_t sc = (dictGetByCString(d, "status_code", &statusVal) && IS_INT(statusVal)) ? AS_INT(statusVal) : 0;
+            runtimeError("HTTPError: %lld Client/Server Error", (long long)sc);
+            *outResult = NONE_VAL;
+            return true;
+        }
+        *outResult = NONE_VAL;
+        return true;
+    }
+    return false;
 }
 
 // ----------------------------------------------------------------------------
@@ -929,4 +966,31 @@ void registerBuiltinNet(void) {
     defineNativeInTable(&httpMod->globals, "patch", httpPatch, -1);
     defineNativeInTable(&httpMod->globals, "head", httpHead, -1);
     defineNativeInTable(&httpMod->globals, "request", httpRequestNative, -1);
+
+    ObjModule* reqMod = getOrCreateModule("requests");
+    defineNativeInTable(&reqMod->globals, "get", httpGet, -1);
+    defineNativeInTable(&reqMod->globals, "post", httpPost, -1);
+    defineNativeInTable(&reqMod->globals, "put", httpPut, -1);
+    defineNativeInTable(&reqMod->globals, "delete", httpDelete, -1);
+    defineNativeInTable(&reqMod->globals, "patch", httpPatch, -1);
+    defineNativeInTable(&reqMod->globals, "head", httpHead, -1);
+    defineNativeInTable(&reqMod->globals, "request", httpRequestNative, -1);
+
+    ObjDict* codes = newDict();
+    push(OBJ_VAL(codes));
+    dictSet(codes, OBJ_VAL(copyString("OK", 2)), INT_VAL(200));
+    dictSet(codes, OBJ_VAL(copyString("CREATED", 7)), INT_VAL(201));
+    dictSet(codes, OBJ_VAL(copyString("ACCEPTED", 8)), INT_VAL(202));
+    dictSet(codes, OBJ_VAL(copyString("NO_CONTENT", 10)), INT_VAL(204));
+    dictSet(codes, OBJ_VAL(copyString("MOVED_PERMANENTLY", 17)), INT_VAL(301));
+    dictSet(codes, OBJ_VAL(copyString("FOUND", 5)), INT_VAL(302));
+    dictSet(codes, OBJ_VAL(copyString("BAD_REQUEST", 11)), INT_VAL(400));
+    dictSet(codes, OBJ_VAL(copyString("UNAUTHORIZED", 12)), INT_VAL(401));
+    dictSet(codes, OBJ_VAL(copyString("FORBIDDEN", 9)), INT_VAL(403));
+    dictSet(codes, OBJ_VAL(copyString("NOT_FOUND", 9)), INT_VAL(404));
+    dictSet(codes, OBJ_VAL(copyString("INTERNAL_SERVER_ERROR", 21)), INT_VAL(500));
+    dictSet(codes, OBJ_VAL(copyString("BAD_GATEWAY", 11)), INT_VAL(502));
+    dictSet(codes, OBJ_VAL(copyString("SERVICE_UNAVAILABLE", 19)), INT_VAL(503));
+    tableSet(&reqMod->globals, copyString("codes", 5), OBJ_VAL(codes));
+    pop();
 }

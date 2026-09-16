@@ -201,13 +201,36 @@ bool callValue(Value callee, int argCount) {
             case OBJ_DICT: {
                 ObjDict* d = AS_DICT(callee);
                 Value typeVal;
-                if (dictGetByCString(d, "type", &typeVal) && IS_STRING(typeVal)) {
+                if ((dictGetByCString(d, "_type", &typeVal) || dictGetByCString(d, "type", &typeVal)) && IS_STRING(typeVal)) {
+                    if (strcmp(AS_CSTRING(typeVal), "partial") == 0) {
+                        Value funcVal;
+                        Value argsVal;
+                        if (dictGetByCString(d, "func", &funcVal) && dictGetByCString(d, "args", &argsVal) && IS_LIST(argsVal)) {
+                            ObjList* baseArgs = AS_LIST(argsVal);
+                            int baseCount = baseArgs->items.count;
+                            int totalCount = baseCount + argCount;
+                            Value stackBuf[16];
+                            Value* callBuf = (argCount <= 16) ? stackBuf : (Value*)malloc((argCount > 0 ? argCount : 1) * sizeof(Value));
+                            for (int i = 0; i < argCount; i++) callBuf[i] = vm.stackTop[-argCount + i];
+                            vm.stackTop -= (argCount + 1);
+                            push(funcVal);
+                            for (int i = 0; i < baseCount; i++) push(baseArgs->items.values[i]);
+                            for (int i = 0; i < argCount; i++) push(callBuf[i]);
+                            if (callBuf != stackBuf) free(callBuf);
+                            return callValue(funcVal, totalCount);
+                        }
+                    }
                     Value result = nnForwardDict(d, argCount, vm.stackTop - argCount);
                     if (vm.frameCount == 0) return false;
                     if (vm.exceptionRaised) return true;
                     vm.stackTop -= argCount + 1;
                     push(result);
                     return true;
+                }
+                Value callVal;
+                if (dictGetByCString(d, "__call__", &callVal)) {
+                    vm.stackTop[-argCount - 1] = callVal;
+                    return callValue(callVal, argCount);
                 }
                 Value forwardVal;
                 if (dictGetByCString(d, "forward", &forwardVal)) return callValue(forwardVal, argCount);
@@ -376,6 +399,7 @@ bool invoke(ObjString* name, int argCount) {
         return true;
     }
 
+    if (vm.exceptionRaised) return false;
     runtimeError("Object has no method '%s'.", name->chars);
     return false;
 }

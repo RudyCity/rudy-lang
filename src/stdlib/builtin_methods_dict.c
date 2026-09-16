@@ -85,6 +85,20 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 if (edgeBrowserDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             } else if (strcmp(typeStr, "datetime") == 0 || strcmp(typeStr, "date") == 0) {
                 if (datetimeDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "Path") == 0) {
+                if (pathlibDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "StringIO") == 0 || strcmp(typeStr, "BytesIO") == 0) {
+                if (ioDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "closing") == 0 || strcmp(typeStr, "nullcontext") == 0 || strcmp(typeStr, "suppress") == 0) {
+                if (contextlibDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "CompletedProcess") == 0) {
+                if (completedProcessDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "TemporaryDirectory") == 0) {
+                if (tempDirDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "Response") == 0) {
+                if (responseDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
+            } else if (strcmp(typeStr, "Logger") == 0) {
+                if (loggerDispatchMethod(receiver, methodName, argCount, args, outResult)) return true;
             }
         }
 

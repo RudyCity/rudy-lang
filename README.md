@@ -4,13 +4,152 @@
 
 > Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)** by **Rudy Hermawan**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Recursive Self-Improvement Framework (`rsi`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`rsi`, `asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`)**, and a **Standalone Binary Bundler**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)** by **Rudy Hermawan**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Recursive Self-Improvement Framework (`rsi`)**, **Native OpenAI-Compatible Inference Server & Real-Time SSE (`rudy serve` & `import openai`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`rsi`, `asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`, `openai`, `pathlib`, `io`, `requests`, `copy`, `contextlib`, `subprocess`, `tempfile`, `functools`, `collections`, `statistics`, `logging`)**, and a **Standalone Binary Bundler**.
 
 ---
 
-## 🚀 Key Features of Rudy v7.244.1
+## 🚀 Key Features of Rudy v7.246.0
 
-### 0. Uniform Stride Middle-Layer Pruning & BitNet b1.58 Ternary Calibration (v7.238.0)
+### 0. Native OpenAI-Compatible Inference Server & Real-Time SSE Streaming (`rudy serve`) (v7.245.0)
+Rudy v7.245.0 introduces a production-ready, standalone **OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server** implemented in native ANSI C:
+- **Zero-Dependency CLI (`rudy serve <model.gguf>`)**:
+  - Serves any GGUF transformer model (Llama, Qwen, MiniCPM, Mistral, DeepSeek) over standard OpenAI HTTP REST and streaming protocols without Python, Node.js, or external gateway proxies.
+  - Native socket server runs directly on the main OS thread, eliminating thread-context detachment and delivering ultra-low request latency (~600 ms).
+  - CLI options: `--port <8000>`, `--host <127.0.0.1>`, `--model-name <str>` (alias `--alias`), `--gpu-layers <N>` (CUDA/Metal offload), `--ctx <N>` (context window size), and `--threads <N>`.
+- **100% Vercel AI SDK Compatibility (`@ai-sdk/openai`)**:
+  - Fully compatible with Vercel AI SDK functions `generateText()` and `streamText()`.
+  - Supports multi-part structured message payloads (`messages: [{role: "user", content: [{type: "text", text: "..."}]}]`).
+  - Compatible with Cursor, Cline, OpenWebUI, and official OpenAI Python/TypeScript SDKs (`baseURL: "http://127.0.0.1:8000/v1"`).
+- **Real-Time Token Streaming (Server-Sent Events)**:
+  - Emits chunked HTTP `text/event-stream` tokens in real-time with role header, content deltas, finish reasons, and `data: [DONE]\n\n` termination.
+  - Built-in EOS / stop tokens filtering (`<|im_end|>`, `<|endoftext|>`, `</s>`) prevents infinite generation loops.
+- **Programmatic Serving API (`import openai`)**:
+  - Embed and start the serving engine directly from Rudy scripts via `openai.serve(...)` or `openai_server.serve(...)`.
+- **Comprehensive API Endpoints**:
+  - `POST /v1/chat/completions` — Chat completions with JSON and SSE streaming (`stream: true`).
+  - `POST /v1/completions` — Legacy text completions.
+  - `POST /v1/embeddings` — High-dimensional vector representations.
+  - `GET /v1/models` — Registered model IDs and metadata.
+  - `GET /health` — Liveness and engine status probe.
+  - `OPTIONS *` — Full CORS preflight handling (HTTP 204 No Content).
+
+#### 💻 OpenAI Serving Usage Examples
+
+```powershell
+# 1. Start server with GPU acceleration (offload 42 layers to CUDA):
+rudy serve "models/MiniCPM5-2B-Q4_K_M.gguf" --port 8000 --model-name "minicpm5-2b" --gpu-layers 42
+
+# 2. Test Non-Streaming Chat Completion via cURL:
+curl.exe -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{"model":"minicpm5-2b","messages":[{"role":"user","content":"Explain gravity in one sentence."}]}'
+
+# 3. Test Real-time SSE Token Streaming:
+curl.exe -N -X POST http://127.0.0.1:8000/v1/chat/completions `
+  -H "Content-Type: application/json" `
+  -d '{"model":"minicpm5-2b","messages":[{"role":"user","content":"Write a poem about the sea."}],"stream":true}'
+```
+
+```rudy
+# Run programmatically in Rudy:
+import openai
+
+openai.serve(
+    model_path = "models/MiniCPM5-2B-Q4_K_M.gguf",
+    port = 8000,
+    model_name = "minicpm5-2b",
+    gpu_layers = 42
+)
+```
+
+```javascript
+// Connect from Next.js / Node.js using Vercel AI SDK:
+import { createOpenAI } from '@ai-sdk/openai';
+import { streamText } from 'ai';
+
+const rudyAi = createOpenAI({
+  baseURL: 'http://127.0.0.1:8000/v1',
+  apiKey: 'rudy-local',
+});
+
+const result = streamText({
+  model: rudyAi('minicpm5-2b'),
+  prompt: 'Why is the sky blue?',
+});
+
+for await (const chunk of result.textStream) {
+  process.stdout.write(chunk);
+}
+```
+
+```bash
+# Run verified example script:
+rudy examples/78_openai_server.rdy
+```
+
+### 1. Complete Pure ANSI C11 Native Standard Library Suite (v7.245.0)
+Rudy v7.245.0 enriches the standard library with comprehensive, 100% pure ANSI C11 implementations of essential modules, completely removing any reliance on external runtimes while offering full Python syntax compatibility:
+
+- **`pathlib`**: Object-oriented filesystem paths supporting division operator `/` (`path / "sub" / "file.txt"`), properties (`.name`, `.stem`, `.suffix`, `.parent`), and methods (`exists`, `is_file`, `is_dir`, `read_text`, `write_text`, `read_bytes`, `write_bytes`, `unlink`, `mkdir`, `rmdir`, `resolve`, `absolute`, `joinpath`, `with_name`, `with_suffix`, `as_posix`).
+- **`io`**: In-memory stream and buffer I/O (`io.StringIO`, `io.BytesIO`) with complete buffering API (`write`, `read`, `readline`, `getvalue`, `seek`, `tell`, `truncate`, `close`, `flush`, and context manager support).
+- **`requests`**: Ergonomic HTTP client featuring `get()`, `post()`, `put()`, `delete()`, `patch()`, `head()`, `request()`, status code table `requests.codes`, and full `Response` objects (`status_code`, `ok`, `text`, `content`, `json()`, `raise_for_status()`).
+- **`copy`**: High-performance object cloning via `copy.copy()` (shallow copy of lists, dicts, records, instances) and recursion-guarded `copy.deepcopy()`.
+- **`contextlib`**: Context manager utilities including `contextlib.closing()` (auto-close resources), `nullcontext()`, `suppress(*exceptions)`, and `contextmanager` decorator.
+- **`subprocess`**: Process spawning and output capture via `subprocess.check_output()`, `subprocess.check_call()`, `subprocess.run()`, `CompletedProcess.check_returncode()`, and standard stream constants (`PIPE`, `DEVNULL`, `STDOUT`).
+- **`tempfile`**: Secure temporary file and directory management (`gettempdir()`, `mkdtemp()`, `mkstemp()`, and auto-cleaning `TemporaryDirectory()` context manager).
+- **`collections`**: Native `collections.namedtuple()` with fast-path tuple indexing (`rec[0]`) and property access (`rec.field`), alongside `Counter`, `defaultdict`, `OrderedDict`, and `deque`.
+- **`functools`**: Function decorators and utilities including `functools.partial()`, `wraps()`, `lru_cache()`, `total_ordering`, and `reduce()`.
+- **`statistics`**: Mathematical statistics suite featuring `mean()`, `median()` (with sorting and even-length interpolation), `mode()`, `variance()`, `pvariance()`, `stdev()`, and `pstdev()`.
+- **`logging`**: Production logging system with `getLogger()`, `basicConfig()`, log levels (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`), and root logger functions.
+- **`math`**: Extended mathematical primitives including `math.prod()`, `math.dist()`, `math.comb()`, `math.perm()`, `math.gcd()`, `math.lcm()`, `math.factorial()`, `degrees()`, and `radians()`.
+
+#### 💻 Standard Library Usage Example
+
+```python
+import pathlib
+import io
+import requests
+import copy
+import collections
+import statistics
+import functools
+import logging
+
+# 1. Pathlib with / operator & file operations
+log_path = pathlib.Path("logs") / "app.log"
+log_path.parent.mkdir(parents=True, exist_ok=True)
+log_path.write_text("System startup complete.\n")
+print(f"Path: {log_path.name}, Stem: {log_path.stem}, Ext: {log_path.suffix}")
+
+# 2. In-memory StringIO stream
+stream = io.StringIO()
+stream.write("Telemetry: CPU 12% | RAM 4.2GB")
+print("Buffer:", stream.getvalue())
+
+# 3. Ergonomic HTTP requests & JSON
+resp = requests.get("https://httpbin.org/get")
+if resp.ok:
+    data = resp.json()
+    print("Origin:", data.get("origin"))
+
+# 4. Namedtuple with O(1) attribute and index access
+Point = collections.namedtuple("Point", ["x", "y", "z"])
+pt = Point(10, 20, 30)
+print(f"Point: x={pt.x}, y={pt.y}, pt[0]={pt[0]}, len={len(pt)}")
+
+# 5. Exact mathematical statistics
+metrics = [2, 4, 4, 4, 5, 5, 7, 9]
+print("Mean:", statistics.mean(metrics))       # 5.0
+print("Median:", statistics.median(metrics))   # 4.5
+print("Mode:", statistics.mode(metrics))       # 4
+```
+
+```bash
+# Run verified standard library test suite:
+rudy tests/verify_enriched_stdlib.rdy
+```
+
+### 2. Uniform Stride Middle-Layer Pruning & BitNet b1.58 Ternary Calibration (v7.238.0)
 Rudy v7.238.0 introduces mathematically rigorous architectural pruning and ternary energy calibration for large language models:
 - **Uniform Stride Middle-Layer Pruning (`-l <N>` / `--layers <N>`)**:
   - Safely prunes deep architectures (e.g. 42-layer MiniCPM, 32-layer Llama/Qwen) down to ultra-compact configurations (e.g. 8 layers) via mathematically uniform middle-layer stride ($k_j = \text{round}(j \times \text{step})$ for $j \in [1, M-2]$).
@@ -23,15 +162,27 @@ Rudy v7.238.0 introduces mathematically rigorous architectural pruning and terna
 - **Runnable Example**:
   - Run `rudy examples/148_uniform_stride_pruning_and_teacher_rsi.rdy` for full verification of stride calculation, BitNet energy scaling, and end-to-end generation.
 
-### 1. Teacher-Supervised Recursive Self-Improvement (Teacher RSI) Engine (v7.237.0 - v7.238.0)
-Rudy expands the autonomous **Recursive Self-Improvement (RSI)** framework with high-capacity Teacher distillation:
-- **`--teacher <path.rmdl>` CLI Flag**:
-  - Enables a high-capacity teacher model (e.g. full-scale 42-layer or unpruned model) to supervise student reasoning during autonomous multi-generation refinement.
-  - Harvests high-accuracy reasoning traces, provides step-by-step verification, and guides compact student models through complex logic benchmarks.
-- **CLI Invocation**:
-  - `rudy ai_rsi/cli.rdy run --generations 5 --teacher models/teacher_model.rmdl --reflection --curriculum`
+### 2. Autonomous Modular Recursive Self-Improvement (RSI) Engine & CLI (v7.245.0)
+Rudy elevates the **Recursive Self-Improvement (RSI)** framework to a first-class modular package (`modules/rsi/`) and global CLI subcommand `rudy rsi`:
+- **First-Class Global Subcommand (`rudy rsi`)**:
+  - Run autonomous improvement loops: `rudy rsi run --model base.rmdl --generations 5 --dashboard`
+  - GPU-accelerated MiniCPM retraining: `rudy rsi retrain-minicpm --model MiniCPM5-2B.gguf --gpu-layers 42`
+  - Dynamic task generator & benchmarks: `rudy rsi tasks --domain store --count 5` and `rudy rsi eval`
+  - Auto-merging LoRA weights: `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl`
+  - Telemetry visualizer: `rudy rsi dashboard --session history.json --out build/dashboard.html`
+- **Zero-Copy Cross-Project Import (`import rsi`)**:
+  - Available across all projects globally with automatic runtime companion loader combining C primitives with high-level evaluation tools:
+    ```python
+    import rsi
+    from rsi import split_thinking, verify_solution, generate_custom_tasks, CurriculumTracker
+    ```
+- **Guaranteed Safety & Auto-Rollback**:
+  - Auto-rollback on performance regression and Anti-Catastrophic Forgetting anchor task verification.
+  - Cross-platform automatic parent directory creation ensures nested checkpoints, datasets, and dashboards never fail.
+- **Runnable Regression Suite**:
+  - Run `rudy tests/test_rsi_modular_full.rdy` for full end-to-end verification.
 
-### 2. Comprehensive 5-Pillar Model Compression Engine (v7.236.0)
+### 3. Comprehensive 5-Pillar Model Compression Engine (v7.236.0)
 Rudy v7.236.0 introduces an end-to-end, scientifically grounded 5-pillar neural model compression suite enabling massive memory, storage, and FLOPs reduction while preserving reasoning fidelity:
 
 | Pillar | Method | Impact & Mechanism | CLI & Engine Options |

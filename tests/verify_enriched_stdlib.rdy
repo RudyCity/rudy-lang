@@ -1,0 +1,194 @@
+# Verify Enriched RudyLang Native Standard Library Modules
+print("=== VERIFYING ENRICHED RUDY STANDARD LIBRARY ===")
+
+# 1. copy module
+import copy
+print("[TEST] 1. copy module...")
+original = [1, 2, [3, 4]]
+shallow = copy.copy(original)
+deep = copy.deepcopy(original)
+assert shallow[0] == 1
+assert deep[2][0] == 3
+assert len(deep) == 3
+print("  -> copy.copy and copy.deepcopy passed")
+
+# 2. io module
+import io
+print("[TEST] 2. io module...")
+s = io.StringIO()
+s.write("hello ")
+s.write("world")
+assert s.getvalue() == "hello world"
+assert s.tell() == 11
+s.seek(0)
+assert s.read() == "hello world"
+s.close()
+
+b = io.BytesIO()
+b.write("bytes payload")
+assert b.getvalue() == "bytes payload"
+b.close()
+print("  -> io.StringIO and io.BytesIO passed")
+
+# 3. pathlib module
+import pathlib
+print("[TEST] 3. pathlib module...")
+p = pathlib.Path("test_pathlib_tmp.txt")
+p.write_text("rudy native pathlib")
+assert p.exists() == True
+assert p.is_file() == True
+assert p.read_text() == "rudy native pathlib"
+assert p.name == "test_pathlib_tmp.txt"
+assert p.stem == "test_pathlib_tmp"
+assert p.suffix == ".txt"
+p.unlink()
+assert p.exists() == False
+
+base = pathlib.Path("folder")
+child = base / "sub" / "file.txt"
+child_str = str(child)
+assert "folder" in child_str and "file.txt" in child_str
+print("  -> pathlib.Path with / operator, properties and file I/O passed")
+
+# 4. tempfile module
+import tempfile
+print("[TEST] 4. tempfile module...")
+tdir = tempfile.gettempdir()
+assert len(tdir) > 0
+d = tempfile.mkdtemp()
+assert len(d) > 0
+with tempfile.TemporaryDirectory() as temp_d:
+    assert len(temp_d) > 0
+print("  -> tempfile.gettempdir, mkdtemp, TemporaryDirectory passed")
+
+# 5. subprocess module
+import subprocess
+print("[TEST] 5. subprocess module...")
+out = subprocess.check_output(["cmd.exe", "/c", "echo", "rudy_subproc_ok"])
+assert "rudy_subproc_ok" in out
+assert subprocess.PIPE == -1
+assert subprocess.DEVNULL == -3
+print("  -> subprocess.check_output and constants passed")
+
+# 6. collections module
+import collections
+print("[TEST] 6. collections module...")
+Point = collections.namedtuple("Point", ["x", "y", "z"])
+pt = Point(10, 20, 30)
+assert pt.x == 10
+assert pt.y == 20
+assert pt.z == 30
+assert pt[0] == 10
+assert pt[1] == 20
+assert pt[2] == 30
+assert len(pt) == 3
+print("  -> collections.namedtuple attribute & index access passed")
+
+# 7. functools module
+import functools
+print("[TEST] 7. functools module...")
+def add3(a, b, c):
+    return a + b + c
+
+add_ten = functools.partial(add3, 10)
+assert add_ten(20, 30) == 60
+
+@functools.lru_cache(maxsize=128)
+def square(x):
+    return x * x
+
+assert square(5) == 25
+
+@functools.wraps(add3)
+def wrapped_fn(x):
+    return x
+
+assert wrapped_fn(100) == 100
+print("  -> functools.partial, lru_cache, wraps passed")
+
+# 8. statistics module
+import statistics
+print("[TEST] 8. statistics module...")
+dataset = [2, 4, 4, 4, 5, 5, 7, 9]
+assert statistics.mean(dataset) == 5.0
+assert statistics.median(dataset) == 4.5
+assert statistics.mode(dataset) == 4
+assert statistics.pvariance(dataset) == 4.0
+assert statistics.pstdev(dataset) == 2.0
+assert statistics.stdev(dataset) > 0
+print("  -> statistics.mean, median, mode, pvariance, pstdev, stdev passed")
+
+# 9. logging module
+import logging
+print("[TEST] 9. logging module...")
+logging.basicConfig(level=logging.INFO)
+assert logging.DEBUG == 10
+assert logging.INFO == 20
+assert logging.WARNING == 30
+assert logging.ERROR == 40
+assert logging.CRITICAL == 50
+logger = logging.getLogger("rudy_test")
+logger.info("Logger test message")
+logging.info("Root logger test message")
+print("  -> logging constants and methods passed")
+
+# 10. math module
+import math
+print("[TEST] 10. math module...")
+assert math.prod([2, 3, 4, 5]) == 120
+assert math.prod([2, 3], 10) == 60
+assert math.dist([0, 0], [3, 4]) == 5.0
+print("  -> math.prod and math.dist passed")
+
+# 11. contextlib module
+import contextlib
+print("[TEST] 11. contextlib module...")
+class Resource:
+    def __init__(self):
+        self.is_closed = False
+    def close(self):
+        self.is_closed = True
+
+res = Resource()
+with contextlib.closing(res):
+    assert res.is_closed == False
+assert res.is_closed == True
+
+with contextlib.nullcontext(999) as val:
+    assert val == 999
+print("  -> contextlib.closing and nullcontext passed")
+
+# 12. requests module
+import requests
+print("[TEST] 12. requests module...")
+assert requests.codes.OK == 200
+assert requests.codes.CREATED == 201
+assert requests.codes.NOT_FOUND == 404
+
+mock_resp = {
+    "_type": "Response",
+    "status_code": 200,
+    "ok": True,
+    "text": '{"message": "success", "status": 1}'
+}
+assert mock_resp.status_code == 200
+assert mock_resp.ok == True
+resp_data = mock_resp.json()
+assert resp_data["message"] == "success"
+mock_resp.raise_for_status()
+
+err_resp = {
+    "_type": "Response",
+    "status_code": 404,
+    "ok": False,
+    "text": "Not Found"
+}
+err_caught = False
+try:
+    err_resp.raise_for_status()
+except:
+    err_caught = True
+assert err_caught == True
+print("  -> requests.codes, Response object, json(), and raise_for_status passed")
+
+print("\n=== ALL 12 ENRICHED STANDARD LIBRARY MODULES VERIFIED 100% SUCCESSFULLY! ===")

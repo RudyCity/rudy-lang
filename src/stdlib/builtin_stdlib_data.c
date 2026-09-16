@@ -1,6 +1,8 @@
 #include "rudy/stdlib/builtin_internal.h"
+#include "rudy/runtime/vm_internal.h"
 #include "rudy/stdlib/builtin_stdlib_heapq.h"
 #include "rudy/stdlib/builtin_stdlib_itertools.h"
+#include <math.h>
 // 48. calendar module
 static Value calendarIsLeapNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_INT(args[0])) return BOOL_VAL(false);
@@ -49,15 +51,40 @@ static Value statisticsMeanNative(int argCount, Value* args) {
     return FLOAT_VAL(sum / list->items.count);
 }
 
+static int compareDoublesMedian(const void* a, const void* b) {
+    double da = *(const double*)a;
+    double db = *(const double*)b;
+    if (da < db) return -1;
+    if (da > db) return 1;
+    return 0;
+}
+
 static Value statisticsMedianNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
     ObjList* list = AS_LIST(args[0]);
-    if (list->items.count == 0) return FLOAT_VAL(0.0);
-    int mid = list->items.count / 2;
-    if (IS_NUMBER(list->items.values[mid])) {
-        return FLOAT_VAL(AS_NUMBER(list->items.values[mid]));
+    int n = list->items.count;
+    if (n == 0) return FLOAT_VAL(0.0);
+    double* nums = (double*)malloc(sizeof(double) * n);
+    if (!nums) return FLOAT_VAL(0.0);
+    int valid = 0;
+    for (int i = 0; i < n; i++) {
+        if (IS_NUMBER(list->items.values[i])) {
+            nums[valid++] = AS_NUMBER(list->items.values[i]);
+        }
     }
-    return list->items.values[mid];
+    if (valid == 0) {
+        free(nums);
+        return FLOAT_VAL(0.0);
+    }
+    qsort(nums, valid, sizeof(double), compareDoublesMedian);
+    double result;
+    if (valid % 2 == 1) {
+        result = nums[valid / 2];
+    } else {
+        result = (nums[valid / 2 - 1] + nums[valid / 2]) / 2.0;
+    }
+    free(nums);
+    return FLOAT_VAL(result);
 }
 
 static Value statisticsVarianceNative(int argCount, Value* args) {
@@ -73,6 +100,53 @@ static Value statisticsVarianceNative(int argCount, Value* args) {
         }
     }
     return FLOAT_VAL(sumSq / (list->items.count - 1));
+}
+
+static Value statisticsPvarianceNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return FLOAT_VAL(0.0);
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return FLOAT_VAL(0.0);
+    double m = AS_FLOAT(statisticsMeanNative(argCount, args));
+    double sumSq = 0.0;
+    for (int i = 0; i < list->items.count; i++) {
+        if (IS_NUMBER(list->items.values[i])) {
+            double diff = AS_NUMBER(list->items.values[i]) - m;
+            sumSq += diff * diff;
+        }
+    }
+    return FLOAT_VAL(sumSq / list->items.count);
+}
+
+static Value statisticsStdevNative(int argCount, Value* args) {
+    Value varVal = statisticsVarianceNative(argCount, args);
+    double v = IS_FLOAT(varVal) ? AS_FLOAT(varVal) : 0.0;
+    return FLOAT_VAL(sqrt(v > 0.0 ? v : 0.0));
+}
+
+static Value statisticsPstdevNative(int argCount, Value* args) {
+    Value varVal = statisticsPvarianceNative(argCount, args);
+    double v = IS_FLOAT(varVal) ? AS_FLOAT(varVal) : 0.0;
+    return FLOAT_VAL(sqrt(v > 0.0 ? v : 0.0));
+}
+
+static Value statisticsModeNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) return NONE_VAL;
+    ObjList* list = AS_LIST(args[0]);
+    if (list->items.count == 0) return NONE_VAL;
+    Value bestVal = list->items.values[0];
+    int maxCount = 0;
+    for (int i = 0; i < list->items.count; i++) {
+        Value cur = list->items.values[i];
+        int count = 0;
+        for (int j = 0; j < list->items.count; j++) {
+            if (valuesEqual(cur, list->items.values[j])) count++;
+        }
+        if (count > maxCount) {
+            maxCount = count;
+            bestVal = cur;
+        }
+    }
+    return bestVal;
 }
 
 // 51. colorsys module
@@ -245,6 +319,294 @@ static Value functoolsReduceNative(int argCount, Value* args) {
         }
     }
     return acc;
+}
+
+static Value functoolsPartial(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("functools.partial() requires at least a callable argument.");
+        return NONE_VAL;
+    }
+    Value fn = args[0];
+    ObjList* baseArgs = newList();
+    push(OBJ_VAL(baseArgs));
+    for (int i = 1; i < argCount; i++) {
+        listAppend(baseArgs, args[i]);
+    }
+    ObjDict* part = newDict();
+    push(OBJ_VAL(part));
+    dictSet(part, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("partial", 7)));
+    dictSet(part, OBJ_VAL(copyString("func", 4)), fn);
+    dictSet(part, OBJ_VAL(copyString("args", 4)), OBJ_VAL(baseArgs));
+    pop();
+    pop();
+    return OBJ_VAL(part);
+}
+
+static Value functoolsIdentityDecorator(int argc, Value* dargs) {
+    if (argc >= 1) return dargs[0];
+    return NONE_VAL;
+}
+
+static Value functoolsWraps(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(newNative(functoolsIdentityDecorator, "wraps_decorator", 1));
+}
+
+static Value functoolsLruCache(int argCount, Value* args) {
+    if (argCount >= 1 && (IS_CLOSURE(args[0]) || IS_NATIVE(args[0]))) {
+        return args[0];
+    }
+    return OBJ_VAL(newNative(functoolsIdentityDecorator, "lru_decorator", 1));
+}
+
+static Value functoolsTotalOrdering(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return NONE_VAL;
+}
+
+// 61. collections module
+static Value collectionsNamedtuple(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0])) {
+        runtimeError("namedtuple(typename, field_names) requires a type name string.");
+        return NONE_VAL;
+    }
+    ObjString* typeName = AS_STRING(args[0]);
+    push(OBJ_VAL(typeName));
+    ObjString* fieldNames[64];
+    int fieldCount = 0;
+    if (IS_STRING(args[1])) {
+        const char* s = AS_CSTRING(args[1]);
+        char buf[128];
+        int bi = 0;
+        for (int i = 0; ; i++) {
+            char c = s[i];
+            if (c == ' ' || c == ',' || c == '\t' || c == '\0') {
+                if (bi > 0) {
+                    buf[bi] = '\0';
+                    if (fieldCount < 64) {
+                        ObjString* f = copyString(buf, bi);
+                        push(OBJ_VAL(f));
+                        fieldNames[fieldCount++] = f;
+                    }
+                    bi = 0;
+                }
+                if (c == '\0') break;
+            } else {
+                if (bi < (int)sizeof(buf) - 1) buf[bi++] = c;
+            }
+        }
+    } else if (IS_LIST(args[1])) {
+        ObjList* list = AS_LIST(args[1]);
+        for (int i = 0; i < list->items.count && fieldCount < 64; i++) {
+            if (IS_STRING(list->items.values[i])) {
+                ObjString* f = AS_STRING(list->items.values[i]);
+                push(OBJ_VAL(f));
+                fieldNames[fieldCount++] = f;
+            }
+        }
+    }
+    ObjRecordDef* def = newRecordDef(typeName, fieldCount, fieldNames);
+    for (int i = 0; i < fieldCount; i++) pop();
+    pop();
+    return OBJ_VAL(def);
+}
+
+// 62. copy module
+static Value copyInternal(Value val) {
+    if (IS_LIST(val)) {
+        ObjList* in = AS_LIST(val);
+        ObjList* out = newList();
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->items.count; i++) {
+            listAppend(out, in->items.values[i]);
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (IS_DICT(val)) {
+        ObjDict* in = AS_DICT(val);
+        ObjDict* out = newDict();
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->capacity; i++) {
+            if (in->entries[i].isOccupied && !in->entries[i].isTombstone) {
+                dictSet(out, in->entries[i].key, in->entries[i].value);
+            }
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (IS_RECORD(val)) {
+        ObjRecord* in = AS_RECORD(val);
+        ObjRecord* out = newRecord(in->def);
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->fieldCount; i++) {
+            out->fields[i] = in->fields[i];
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (IS_INSTANCE(val)) {
+        ObjInstance* in = AS_INSTANCE(val);
+        ObjInstance* out = newInstance(in->klass);
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->fieldCount; i++) {
+            out->fieldKeys[i] = in->fieldKeys[i];
+            out->fieldVals[i] = in->fieldVals[i];
+        }
+        out->fieldCount = in->fieldCount;
+        pop();
+        return OBJ_VAL(out);
+    }
+    return val;
+}
+
+static Value deepCopyInternal(Value val, int depth) {
+    if (depth > 64) return val;
+    if (IS_LIST(val)) {
+        ObjList* in = AS_LIST(val);
+        ObjList* out = newList();
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->items.count; i++) {
+            Value elem = deepCopyInternal(in->items.values[i], depth + 1);
+            listAppend(out, elem);
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (IS_DICT(val)) {
+        ObjDict* in = AS_DICT(val);
+        ObjDict* out = newDict();
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->capacity; i++) {
+            if (in->entries[i].isOccupied && !in->entries[i].isTombstone) {
+                Value k = deepCopyInternal(in->entries[i].key, depth + 1);
+                Value v = deepCopyInternal(in->entries[i].value, depth + 1);
+                dictSet(out, k, v);
+            }
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (IS_RECORD(val)) {
+        ObjRecord* in = AS_RECORD(val);
+        ObjRecord* out = newRecord(in->def);
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->fieldCount; i++) {
+            out->fields[i] = deepCopyInternal(in->fields[i], depth + 1);
+        }
+        pop();
+        return OBJ_VAL(out);
+    }
+    if (IS_INSTANCE(val)) {
+        ObjInstance* in = AS_INSTANCE(val);
+        ObjInstance* out = newInstance(in->klass);
+        push(OBJ_VAL(out));
+        for (int i = 0; i < in->fieldCount; i++) {
+            out->fieldKeys[i] = in->fieldKeys[i];
+            out->fieldVals[i] = deepCopyInternal(in->fieldVals[i], depth + 1);
+        }
+        out->fieldCount = in->fieldCount;
+        pop();
+        return OBJ_VAL(out);
+    }
+    return val;
+}
+
+static Value copyCopyNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    return copyInternal(args[0]);
+}
+
+static Value copyDeepCopyNative(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    return deepCopyInternal(args[0], 0);
+}
+
+// 63. contextlib module
+static Value contextlibClosing(int argCount, Value* args) {
+    if (argCount < 1) return NONE_VAL;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("closing", 7)));
+    dictSet(d, OBJ_VAL(copyString("thing", 5)), args[0]);
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value contextlibNullContext(int argCount, Value* args) {
+    Value res = (argCount >= 1) ? args[0] : NONE_VAL;
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("nullcontext", 11)));
+    dictSet(d, OBJ_VAL(copyString("result", 6)), res);
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value contextlibSuppress(int argCount, Value* args) {
+    ObjList* exList = newList();
+    push(OBJ_VAL(exList));
+    for (int i = 0; i < argCount; i++) listAppend(exList, args[i]);
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("_type", 5)), OBJ_VAL(copyString("suppress", 8)));
+    dictSet(d, OBJ_VAL(copyString("exceptions", 10)), OBJ_VAL(exList));
+    pop();
+    pop();
+    return OBJ_VAL(d);
+}
+
+static Value contextlibContextManager(int argCount, Value* args) {
+    if (argCount >= 1) return args[0];
+    return NONE_VAL;
+}
+
+bool contextlibDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    if (!IS_DICT(receiver)) return false;
+    ObjDict* d = AS_DICT(receiver);
+    Value tVal;
+    if (!dictGetByCString(d, "_type", &tVal) || !IS_STRING(tVal)) return false;
+    const char* ts = AS_CSTRING(tVal);
+
+    if (strcmp(ts, "closing") == 0) {
+        if (strcmp(methodName, "__enter__") == 0) {
+            if (!dictGetByCString(d, "thing", outResult)) *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "__exit__") == 0) {
+            Value thing;
+            if (dictGetByCString(d, "thing", &thing)) {
+                Value closeRes;
+                if (IS_INSTANCE(thing)) {
+                    vmInvokeDunder0(thing, "close", &closeRes);
+                } else {
+                    ObjString* closeStr = copyString("close", 5);
+                    callObjectMethod(thing, closeStr, 0, NULL, &closeRes);
+                }
+            }
+            *outResult = NONE_VAL;
+            return true;
+        }
+    } else if (strcmp(ts, "nullcontext") == 0) {
+        if (strcmp(methodName, "__enter__") == 0) {
+            if (!dictGetByCString(d, "result", outResult)) *outResult = NONE_VAL;
+            return true;
+        }
+        if (strcmp(methodName, "__exit__") == 0) {
+            *outResult = NONE_VAL;
+            return true;
+        }
+    } else if (strcmp(ts, "suppress") == 0) {
+        if (strcmp(methodName, "__enter__") == 0) {
+            *outResult = receiver;
+            return true;
+        }
+        if (strcmp(methodName, "__exit__") == 0) {
+            *outResult = BOOL_VAL(true);
+            return true;
+        }
+    }
+    return false;
 }
 
 // 61. collections module
@@ -713,6 +1075,10 @@ void registerBuiltinStdlibData(void) {
     defineNativeInTable(&statMod->globals, "mean", statisticsMeanNative, 1);
     defineNativeInTable(&statMod->globals, "median", statisticsMedianNative, 1);
     defineNativeInTable(&statMod->globals, "variance", statisticsVarianceNative, 1);
+    defineNativeInTable(&statMod->globals, "pvariance", statisticsPvarianceNative, 1);
+    defineNativeInTable(&statMod->globals, "stdev", statisticsStdevNative, 1);
+    defineNativeInTable(&statMod->globals, "pstdev", statisticsPstdevNative, 1);
+    defineNativeInTable(&statMod->globals, "mode", statisticsModeNative, 1);
 
     ObjModule* colMod = getOrCreateModule("colorsys");
     defineNativeInTable(&colMod->globals, "rgb_to_hsv", colorsysRgbToHsvNative, 3);
@@ -761,13 +1127,28 @@ void registerBuiltinStdlibData(void) {
 
     ObjModule* funcMod = getOrCreateModule("functools");
     defineNativeInTable(&funcMod->globals, "reduce", functoolsReduceNative, -1);
+    defineNativeInTable(&funcMod->globals, "partial", functoolsPartial, -1);
+    defineNativeInTable(&funcMod->globals, "wraps", functoolsWraps, 1);
+    defineNativeInTable(&funcMod->globals, "lru_cache", functoolsLruCache, -1);
+    defineNativeInTable(&funcMod->globals, "total_ordering", functoolsTotalOrdering, 1);
 
     ObjModule* collMod = getOrCreateModule("collections");
     defineNativeInTable(&collMod->globals, "Counter", collectionsCounter, 1);
     defineNativeInTable(&collMod->globals, "defaultdict", collectionsDefaultdict, -1);
     defineNativeInTable(&collMod->globals, "OrderedDict", collectionsOrderedDict, -1);
     defineNativeInTable(&collMod->globals, "deque", collectionsDeque, -1);
+    defineNativeInTable(&collMod->globals, "namedtuple", collectionsNamedtuple, -1);
     defineNativeInTable(&vm.globals, "deque", collectionsDeque, -1);
+
+    ObjModule* copyMod = getOrCreateModule("copy");
+    defineNativeInTable(&copyMod->globals, "copy", copyCopyNative, 1);
+    defineNativeInTable(&copyMod->globals, "deepcopy", copyDeepCopyNative, 1);
+
+    ObjModule* ctxMod = getOrCreateModule("contextlib");
+    defineNativeInTable(&ctxMod->globals, "closing", contextlibClosing, 1);
+    defineNativeInTable(&ctxMod->globals, "nullcontext", contextlibNullContext, -1);
+    defineNativeInTable(&ctxMod->globals, "suppress", contextlibSuppress, -1);
+    defineNativeInTable(&ctxMod->globals, "contextmanager", contextlibContextManager, 1);
 
     ObjModule* cookMod = getOrCreateModule("cookies");
     defineNativeInTable(&cookMod->globals, "SimpleCookie", cookiesSimpleCookie, 0);

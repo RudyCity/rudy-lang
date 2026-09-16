@@ -8,6 +8,8 @@
 #include "rudy/runtime/vm.h"
 #include "rudy/common.h"
 
+#include "rudy/core/path_util.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +47,7 @@ Value rsiExportDashboardNative(int argCount, Value* args) {
     int promotions = (int)(IS_NUMBER(vProm) ? AS_NUMBER(vProm) : 0);
     int rollbacks = (int)(IS_NUMBER(vRoll) ? AS_NUMBER(vRoll) : 0);
 
+    ensureParentDir(outPath);
     FILE* fp = fopen(outPath, "w");
     if (!fp) {
         runtimeError("Failed to open file '%s' for dashboard export.", outPath);
