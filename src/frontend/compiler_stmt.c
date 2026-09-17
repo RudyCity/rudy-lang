@@ -787,8 +787,6 @@ void statement(void) {
         raiseStatement();
     } else if (check(TOKEN_MATCH)) {
         matchStatement();
-    } else if (check(TOKEN_YIELD)) {
-        yieldStatement();
     } else if (check(TOKEN_BREAK)) {
         breakStatement();
     } else if (check(TOKEN_CONTINUE)) {

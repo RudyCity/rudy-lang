@@ -1,0 +1,9 @@
+def subgen():
+    yield 1
+    yield 2
+
+def gen():
+    yield from subgen()
+
+for x in gen():
+    print(x)

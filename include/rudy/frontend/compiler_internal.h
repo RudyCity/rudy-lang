@@ -204,7 +204,7 @@ void breakStatement(void);
 void continueStatement(void);
 void returnStatement(void);
 void passStatement(void);
-void yieldStatement(void);
+void yieldExpression(bool canAssign);
 void assertStatement(void);
 void delStatement(void);
 void globalStatement(void);

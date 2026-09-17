@@ -1,0 +1,14 @@
+def sub():
+    yield 10
+    yield 20
+    return 30
+
+def gen():
+    res = yield from sub()
+    print("Sub returned:", res)
+    yield 40
+
+g = gen()
+print(next(g))
+print(next(g))
+print(next(g))

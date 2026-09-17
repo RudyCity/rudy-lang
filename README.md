@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.249.0
+## 🚀 Key Features of Rudy v7.250.0
 
 ### 0. Native OpenAI-Compatible Inference Server & Real-Time SSE Streaming (`rudy serve`) (v7.245.0)
 Rudy v7.245.0 introduces a production-ready, standalone **OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server** implemented in native ANSI C:

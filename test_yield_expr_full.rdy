@@ -1,0 +1,11 @@
+def gen():
+    x = yield 1
+    print("Received:", x)
+    y = yield 2
+    print("Received:", y)
+    return "Done!"
+
+g = gen()
+print("First:", next(g))
+print("Second:", next(g))
+print("Third:", next(g))
