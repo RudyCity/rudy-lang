@@ -10,6 +10,14 @@
 
 ## 🚀 Key Features of Rudy v7.251.0
 
+### 0. Complete Advanced Python Parity (v7.248.0 - v7.251.0)
+Rudy v7.251.0 achieves complete parity with Python's most advanced runtime features, natively implemented in the C-core VM:
+1. **Dynamic Execution (eval & exec)**: Execute dynamic code strings securely within specific namespace scopes (eval("x + 1", globals, locals)).
+2. **Binary Data Types (ytes & ytearray)**: Complete low-level memory manipulation, byte-level bitwise operations, UTF-8 decoding, and zero-copy transformations.
+3. **Complex Numbers (complex)**: Native VM support for mathematical complex numbers (1+2j) including algebraic operations and properties (.real, .imag).
+4. **Generator Delegation (yield from)**: Seamless sub-generator chaining via the OP_YIELD_FROM bytecode instruction, enabling nested coroutines and complex async state machines.
+5. **Multiple Inheritance & C3 Linearization (MRO)**: Complete object-oriented multiple inheritance class D(B, C):, calculating the proper Method Resolution Order using the standard Python C3 Linearization algorithm. Features monomorphic inline caching and complete super() support.
+
 ### 0. Native OpenAI-Compatible Inference Server & Real-Time SSE Streaming (`rudy serve`) (v7.245.0)
 Rudy v7.245.0 introduces a production-ready, standalone **OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server** implemented in native ANSI C:
 - **Zero-Dependency CLI (`rudy serve <model.gguf>`)**:
