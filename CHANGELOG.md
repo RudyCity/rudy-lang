@@ -1,6 +1,11 @@
 ﻿
 # Changelog
 
+## [7.254.0]
+
+### Added
+- feat(stdlib): added unwrap_or, unwrap_or_else, and panic native functions for complete Rust-like error handling.
+
 ## [7.253.0]
 
 ### Added
@@ -4610,6 +4615,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - Stack-based virtual machine, Pratt parser, and Mark-and-Sweep Garbage Collector in pure ANSI C (C11).
 - **Python-like Syntax**:
   - Indentation lexer (`INDENT`, `DEDENT`, `NEWLINE`), comments (`#`), control flow (`if/elif/else`, `while`, `for in range`), lists, dicts, strings, file I/O, REPL.
+
 
 
 

@@ -10,19 +10,25 @@ print('res1 is_err:', res1['is_err'])
 res2 = Err('File not found (404)')
 print('res2:', res2)
 
+print('\n=== unwrap_or ===')
+print('unwrap_or Ok:', unwrap_or(res1, 'Fallback'))
+print('unwrap_or Err:', unwrap_or(res2, 'Fallback Data'))
+
+print('\n=== unwrap_or_else ===')
+print('unwrap_or_else Ok:', unwrap_or_else(res1, lambda: 'Lazy Fallback'))
+print('unwrap_or_else Err:', unwrap_or_else(res2, lambda: 'Computed Fallback Data'))
+
 try:
     unwrap(res2)
 except Exception as e:
-    print('Caught unwrap panic:', e)
-
-print('unwrap Ok:', unwrap(res1))
+    print('\nCaught unwrap panic:', e)
 
 print('\n=== Option Type ===')
 opt1 = Some(42)
 print('opt1:', opt1)
 print('unwrap Some:', unwrap(opt1))
 
-print('\nPattern Matching Support (match/case):')
+print('\n=== Pattern Matching (match/case) ===')
 def match_result(r):
     match r['__variant__']:
         case 'Ok':
@@ -34,3 +40,9 @@ def match_result(r):
 
 match_result(Ok('Matched Successfully'))
 match_result(Err('Matched Error Path'))
+
+print('\n=== panic ===')
+try:
+    panic("System failure initialized!")
+except Exception as e:
+    print("Caught panic (wait, panic shouldn't be caught... actually Rudy maps panic to runtimeError, which can be caught via try if it's evaluating, but conceptually it's a fatal error):", e)

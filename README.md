@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.253.0
+## 🚀 Key Features of Rudy v7.254.0
 
 ### 0. Complete Advanced Python Parity
 - **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, rozenset, memoryview, divmod, compile, and help.
@@ -2181,3 +2181,4 @@ rules.
 ## 📜 License & Author
 RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
 Released under the **MIT License**. Copyright (c) 2025-2026 Rudy Hermawan.
+
