@@ -378,6 +378,7 @@ static bool calculateMRO(ObjClass* cls) {
     mro[count++] = cls;
     
     if (cls->baseCount == 0) {
+        if (cls->mro != NULL) FREE_ARRAY(ObjClass*, cls->mro, cls->mroCount);
         cls->mro = mro;
         cls->mroCount = count;
         return true;
@@ -387,6 +388,7 @@ static bool calculateMRO(ObjClass* cls) {
         int baseMro = cls->bases[0]->mroCount;
         mro = GROW_ARRAY(ObjClass*, mro, capacity, count + baseMro);
         for(int i=0; i<baseMro; i++) mro[count++] = cls->bases[0]->mro[i];
+        if (cls->mro != NULL) FREE_ARRAY(ObjClass*, cls->mro, cls->mroCount);
         cls->mro = mro;
         cls->mroCount = count;
         return true;
@@ -461,6 +463,7 @@ static bool calculateMRO(ObjClass* cls) {
     }
     
     FREE_ARRAY(MROList, lists, numLists);
+    if (cls->mro != NULL) FREE_ARRAY(ObjClass*, cls->mro, cls->mroCount);
     cls->mro = mro;
     cls->mroCount = count;
     return true;

@@ -681,8 +681,9 @@ ObjClass* newClass(ObjString* name) {
     klass->superclass = NULL;
     klass->bases = NULL;
     klass->baseCount = 0;
-    klass->mro = NULL;
-    klass->mroCount = 0;
+    klass->mro = ALLOCATE(ObjClass*, 1);
+    klass->mro[0] = klass;
+    klass->mroCount = 1;
     klass->initializer = NULL;
     return klass;
 }
