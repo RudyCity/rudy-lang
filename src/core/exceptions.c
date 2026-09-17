@@ -89,6 +89,16 @@ static ObjClass* createExClass(const char* name, ObjClass* superclass) {
     if (superclass != NULL) {
         klass->superclass = superclass;
         tableAddAll(&superclass->methods, &klass->methods);
+        klass->baseCount = 1;
+        klass->bases = ALLOCATE(ObjClass*, 1);
+        klass->bases[0] = superclass;
+        if (klass->mro != NULL) FREE_ARRAY(ObjClass*, klass->mro, klass->mroCount);
+        klass->mroCount = superclass->mroCount + 1;
+        klass->mro = ALLOCATE(ObjClass*, klass->mroCount);
+        klass->mro[0] = klass;
+        for(int i=0; i<superclass->mroCount; i++) {
+            klass->mro[i+1] = superclass->mro[i];
+        }
     }
 
     tableSet(&vm.globals, strName, OBJ_VAL(klass));

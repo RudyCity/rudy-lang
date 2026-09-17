@@ -595,11 +595,14 @@ static void parseModelMetadata(ObjDict* rootModel, const char* metaBuf) {
 #else
         char* token = strtok_r(copyMeta, ";", &ctxPtr);
 #endif
+        ObjDict* metaDict = newDict();
+        push(OBJ_VAL(metaDict));
+        
         while (token != NULL) {
             char* eq = strchr(token, '=');
             if (eq != NULL) {
                 *eq = '\0';
-                dictSet(rootModel, OBJ_VAL(keyStr(token)), OBJ_VAL(keyStr(eq + 1)));
+                dictSet(metaDict, OBJ_VAL(keyStr(token)), OBJ_VAL(keyStr(eq + 1)));
             }
 #if defined(_WIN32)
             token = strtok_s(NULL, ";", &ctxPtr);
@@ -607,6 +610,9 @@ static void parseModelMetadata(ObjDict* rootModel, const char* metaBuf) {
             token = strtok_r(NULL, ";", &ctxPtr);
 #endif
         }
+        
+        dictSet(rootModel, OBJ_VAL(keyStr("metadata_dict")), OBJ_VAL(metaDict));
+        pop(); // metaDict
         free(copyMeta);
     }
 }
