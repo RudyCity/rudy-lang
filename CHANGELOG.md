@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [7.251.0] - 2026-09-17
+### Added
+- Implemented Python-compatible Method Resolution Order (MRO) using C3 Linearization for Multiple Inheritance.
+
 ## [7.250.0] - 2026-09-17
 
 ### Added
@@ -4587,4 +4591,5 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - Stack-based virtual machine, Pratt parser, and Mark-and-Sweep Garbage Collector in pure ANSI C (C11).
 - **Python-like Syntax**:
   - Indentation lexer (`INDENT`, `DEDENT`, `NEWLINE`), comments (`#`), control flow (`if/elif/else`, `while`, `for in range`), lists, dicts, strings, file I/O, REPL.
+
 

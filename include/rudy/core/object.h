@@ -196,7 +196,11 @@ typedef struct ObjClass {
     Obj obj;
     ObjString* name;
     Table methods;
-    struct ObjClass* superclass;
+    struct ObjClass* superclass; // First superclass (for fast-paths)
+    struct ObjClass** bases;     // Direct base classes
+    int baseCount;
+    struct ObjClass** mro;       // Method Resolution Order (C3 Linearization)
+    int mroCount;
     ObjClosure* initializer;
 } ObjClass;
 

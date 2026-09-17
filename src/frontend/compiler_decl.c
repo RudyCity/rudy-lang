@@ -601,30 +601,38 @@ void classDeclaration(void) {
     classCompiler.methodCount = 0;
     currentClass = &classCompiler;
 
-    // Inheritance: class Dog(Animal):
+    // Inheritance: class Dog(Animal, Pet):
+    int baseCount = 0;
     if (match(TOKEN_LPAREN)) {
-        consume(TOKEN_IDENTIFIER, "Expected superclass name.");
-        variable(false);
-
-        while (match(TOKEN_DOT)) {
-            consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
-            int propName = identifierConstant(&parser.previous);
-            emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, propName);
+        if (!check(TOKEN_RPAREN)) {
+            do {
+                if (baseCount >= 255) {
+                    error("Too many superclasses.");
+                }
+                consume(TOKEN_IDENTIFIER, "Expected superclass name.");
+                variable(false);
+                while (match(TOKEN_DOT)) {
+                    consume(TOKEN_IDENTIFIER, "Expected property name after '.'.");
+                    int propName = identifierConstant(&parser.previous);
+                    emitConstOp(OP_GET_PROPERTY, OP_GET_PROPERTY_16, propName);
+                }
+                if (identifiersEqual(&className, &parser.previous)) {
+                    error("A class can't inherit from itself.");
+                }
+                baseCount++;
+            } while (match(TOKEN_COMMA));
         }
-
-        if (identifiersEqual(&className, &parser.previous)) {
-            error("A class can't inherit from itself.");
+        consume(TOKEN_RPAREN, "Expected ')' after superclass list.");
+        
+        if (baseCount > 0) {
+            beginScope();
+            addLocal((Token){.start = "super", .length = 5});
+            markInitialized();
+            
+            namedVariable(className, false);
+            emitBytes(OP_INHERIT, baseCount);
+            classCompiler.hasSuperclass = true;
         }
-
-        beginScope();
-        addLocal((Token){.start = "super", .length = 5});
-        markInitialized();
-
-        namedVariable(className, false);
-        emitByte(OP_INHERIT);
-        classCompiler.hasSuperclass = true;
-
-        consume(TOKEN_RPAREN, "Expected ')' after superclass.");
     }
 
     namedVariable(className, false);

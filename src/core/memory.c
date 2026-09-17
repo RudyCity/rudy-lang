@@ -215,8 +215,15 @@ static void blackenObject(Obj* object) {
         case OBJ_CLASS: {
             ObjClass* klass = (ObjClass*)object;
             markObject((Obj*)klass->name);
-            markObject((Obj*)klass->superclass);
             markTable(&klass->methods);
+            markObject((Obj*)klass->superclass);
+            for (int i = 0; i < klass->baseCount; i++) {
+                markObject((Obj*)klass->bases[i]);
+            }
+            for (int i = 0; i < klass->mroCount; i++) {
+                markObject((Obj*)klass->mro[i]);
+            }
+            if (klass->initializer != NULL) markObject((Obj*)klass->initializer);
             break;
         }
         case OBJ_INSTANCE: {
@@ -588,6 +595,12 @@ static void freeObject(Obj* object) {
         case OBJ_CLASS: {
             ObjClass* klass = (ObjClass*)object;
             freeTable(&klass->methods);
+            if (klass->bases != NULL) {
+                FREE_ARRAY(ObjClass*, klass->bases, klass->baseCount);
+            }
+            if (klass->mro != NULL) {
+                FREE_ARRAY(ObjClass*, klass->mro, klass->mroCount);
+            }
             FREE(ObjClass, object);
             break;
         }

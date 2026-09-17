@@ -444,7 +444,7 @@ int disassembleInstruction(Chunk* chunk, int offset) {
             return offset + 3;
         }
         case OP_CLASS: return constantInstruction("OP_CLASS", chunk, offset);
-        case OP_INHERIT: return simpleInstruction("OP_INHERIT", offset);
+        case OP_INHERIT: return byteInstruction("OP_INHERIT", chunk, offset);
         case OP_METHOD: return constantInstruction("OP_METHOD", chunk, offset);
         case OP_GET_PROPERTY: return constantInstruction("OP_GET_PROPERTY", chunk, offset);
         case OP_SET_PROPERTY: return constantInstruction("OP_SET_PROPERTY", chunk, offset);

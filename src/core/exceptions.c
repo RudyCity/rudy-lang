@@ -171,7 +171,8 @@ ObjInstance* newExceptionInstance(const char* className, const char* message) {
 }
 
 static bool isClassOrSubclass(ObjClass* k, const char* name, size_t nameLen) {
-    for (ObjClass* cur = k; cur != NULL; cur = cur->superclass) {
+    for (int _i = 0; _i < k->mroCount; _i++) {
+        ObjClass* cur = k->mro[_i];
         if (cur->name && strncmp(cur->name->chars, name, nameLen) == 0 && cur->name->chars[nameLen] == '\0') {
             return true;
         }
@@ -234,8 +235,9 @@ bool vmExceptionMatchesTypeVal(Value exVal, Value typeVal) {
     if (IS_CLASS(typeVal)) {
         ObjClass* targetKlass = AS_CLASS(typeVal);
         if (IS_INSTANCE(exVal)) {
-            for (ObjClass* k = AS_INSTANCE(exVal)->klass; k != NULL; k = k->superclass) {
-                if (k == targetKlass) return true;
+            ObjClass* exKlass = AS_INSTANCE(exVal)->klass;
+            for (int _i = 0; _i < exKlass->mroCount; _i++) {
+                if (exKlass->mro[_i] == targetKlass) return true;
             }
         } else {
             char* errStr = valueToStringAlloc(exVal);
@@ -243,8 +245,8 @@ bool vmExceptionMatchesTypeVal(Value exVal, Value typeVal) {
             if (errStr) free(errStr);
             const char* catName = diagnosticCategoryName(cat);
             ObjClass* catClass = getExceptionClass(catName);
-            for (ObjClass* k = catClass; k != NULL; k = k->superclass) {
-                if (k == targetKlass) return true;
+            for (int _i = 0; _i < catClass->mroCount; _i++) {
+                if (catClass->mro[_i] == targetKlass) return true;
             }
         }
         return false;

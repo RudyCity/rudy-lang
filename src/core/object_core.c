@@ -677,9 +677,13 @@ ObjFile* newFile(FILE* handle, const char* path, const char* mode) {
 ObjClass* newClass(ObjString* name) {
     ObjClass* klass = ALLOCATE_OBJ(ObjClass, OBJ_CLASS);
     klass->name = name;
-    klass->superclass = NULL;
-    klass->initializer = NULL;
     initTable(&klass->methods);
+    klass->superclass = NULL;
+    klass->bases = NULL;
+    klass->baseCount = 0;
+    klass->mro = NULL;
+    klass->mroCount = 0;
+    klass->initializer = NULL;
     return klass;
 }
 

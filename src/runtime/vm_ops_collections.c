@@ -732,13 +732,12 @@ bool vmExecuteIn(void) {
         push(OBJ_VAL(containsName));
         Value method = NONE_VAL;
         bool hasContains = false;
-        ObjClass* klass = inst->klass;
-        while (klass != NULL) {
+        for (int _i = 0; _i < inst->klass->mroCount; _i++) {
+            ObjClass* klass = inst->klass->mro[_i];
             if (tableGet(&klass->methods, containsName, &method)) {
                 hasContains = true;
                 break;
             }
-            klass = klass->superclass;
         }
         pop();
         if (hasContains) {

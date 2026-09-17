@@ -258,14 +258,14 @@ bool callValue(Value callee, int argCount) {
                 ObjString* cName = copyString("__call__", 8);
                 ObjString* fName = copyString("forward", 7);
                 Value m = NONE_VAL;
-                while (k != NULL) {
-                    if (tableGet(&k->methods, cName, &m) || tableGet(&k->methods, fName, &m)) {
+                for (int _idx = 0; _idx < k->mroCount; _idx++) {
+                    ObjClass* current_k = k->mro[_idx];
+                    if (tableGet(&current_k->methods, cName, &m) || tableGet(&current_k->methods, fName, &m)) {
                         vm.stackTop[-argCount - 1] = callee;
                         if (IS_CLOSURE(m)) return vmCall(AS_CLOSURE(m), argCount);
                         if (IS_NATIVE(m)) return invokeNativeMethod(AS_NATIVE(m), argCount);
                         break;
                     }
-                    k = k->superclass;
                 }
                 break;
             }
@@ -285,8 +285,9 @@ bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
     }
 
     Value method;
-    ObjClass* currentClass = klass;
-    while (currentClass != NULL) {
+    ObjClass* _mstart_currentClass = klass;
+        for (int _idx_currentClass = 0; _idx_currentClass < _mstart_currentClass->mroCount; _idx_currentClass++) {
+            ObjClass* currentClass = _mstart_currentClass->mro[_idx_currentClass];
         if (tableGet(&currentClass->methods, name, &method)) {
             vm.lastGetPropClass = klass;
             vm.lastGetPropName = name;
@@ -294,8 +295,7 @@ bool invokeFromClass(ObjClass* klass, ObjString* name, int argCount) {
             if (IS_NATIVE(method)) return invokeNativeMethod(AS_NATIVE(method), argCount);
             return vmCall(AS_CLOSURE(method), argCount);
         }
-        currentClass = currentClass->superclass;
-    }
+        }
 
     runtimeError("Undefined method '%s' on class '%s'.", name->chars, klass->name->chars);
     return false;
@@ -331,15 +331,15 @@ bool invoke(ObjString* name, int argCount) {
             return callValue(value, argCount);
         }
 
-        ObjClass* currentClass = instance->klass;
         bool hasMethod = false;
-        while (currentClass != NULL) {
+        ObjClass* _mstart_currentClass = instance->klass;
+        for (int _idx_currentClass = 0; _idx_currentClass < _mstart_currentClass->mroCount; _idx_currentClass++) {
+            ObjClass* currentClass = _mstart_currentClass->mro[_idx_currentClass];
             Value mVal;
             if (tableGet(&currentClass->methods, name, &mVal)) {
                 hasMethod = true;
                 break;
             }
-            currentClass = currentClass->superclass;
         }
 
         if (hasMethod) {
@@ -347,8 +347,9 @@ bool invoke(ObjString* name, int argCount) {
         }
 
         if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
-            ObjClass* gaKlass = instance->klass;
-            while (gaKlass != NULL) {
+            ObjClass* _mstart_gaKlass = instance->klass;
+        for (int _idx_gaKlass = 0; _idx_gaKlass < _mstart_gaKlass->mroCount; _idx_gaKlass++) {
+            ObjClass* gaKlass = _mstart_gaKlass->mro[_idx_gaKlass];
                 Value getattrMethod;
                 ObjString* getattrName = copyString("__getattr__", 11);
                 if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
@@ -366,8 +367,7 @@ bool invoke(ObjString* name, int argCount) {
                     }
                     break;
                 }
-                gaKlass = gaKlass->superclass;
-            }
+                }
         }
 
         return invokeFromClass(instance->klass, name, argCount);
@@ -406,8 +406,9 @@ bool invoke(ObjString* name, int argCount) {
 
 bool bindMethod(ObjClass* klass, ObjString* name) {
     Value method;
-    ObjClass* currentClass = klass;
-    while (currentClass != NULL) {
+    ObjClass* _mstart_currentClass = klass;
+        for (int _idx_currentClass = 0; _idx_currentClass < _mstart_currentClass->mroCount; _idx_currentClass++) {
+            ObjClass* currentClass = _mstart_currentClass->mro[_idx_currentClass];
         if (tableGet(&currentClass->methods, name, &method)) {
             Value receiver = pop();
             if (IS_CLOSURE(method)) {
@@ -417,8 +418,7 @@ bool bindMethod(ObjClass* klass, ObjString* name) {
             }
             return true;
         }
-        currentClass = currentClass->superclass;
-    }
+        }
 
     runtimeError("Undefined property or method '%s'.", name->chars);
     return false;
@@ -871,7 +871,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
         ObjInstance* inst = AS_INSTANCE(receiver);
         bool found = tableGet(&inst->fields, method, &fnVal);
         if (!found) {
-            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+            for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
                 if (tableGet(&k->methods, method, &fnVal)) {
                     found = true;
                     break;
@@ -883,7 +883,7 @@ bool vmExecuteInvokeKw(ObjString* method, int argCount) {
             push(OBJ_VAL(gaName));
             Value gaMethod = NONE_VAL;
             bool hasGa = false;
-            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+            for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
                 if (tableGet(&k->methods, gaName, &gaMethod)) {
                     hasGa = true;
                     break;
@@ -972,7 +972,7 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
         ObjInstance* inst = AS_INSTANCE(receiver);
         bool found = tableGet(&inst->fields, method, &fnVal);
         if (!found) {
-            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+            for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
                 if (tableGet(&k->methods, method, &fnVal)) {
                     found = true;
                     break;
@@ -984,7 +984,7 @@ bool vmExecuteInvokeVarargs(ObjString* method, int argCount) {
             push(OBJ_VAL(gaName));
             Value gaMethod = NONE_VAL;
             bool hasGa = false;
-            for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+            for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
                 if (tableGet(&k->methods, gaName, &gaMethod)) {
                     hasGa = true;
                     break;

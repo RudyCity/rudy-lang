@@ -6,8 +6,9 @@ bool vmExecuteGetProperty(ObjString* name) {
 
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
-        ObjClass* curKlass = instance->klass;
-        while (curKlass != NULL) {
+        ObjClass* _mstart_curKlass = instance->klass;
+        for (int _idx_curKlass = 0; _idx_curKlass < _mstart_curKlass->mroCount; _idx_curKlass++) {
+            ObjClass* curKlass = _mstart_curKlass->mro[_idx_curKlass];
             Value propVal;
             if (tableGet(&curKlass->methods, name, &propVal)) {
                 if (IS_PROPERTY(propVal)) {
@@ -24,7 +25,7 @@ bool vmExecuteGetProperty(ObjString* name) {
                     ObjString* getName = copyString("__get__", 7);
                     push(OBJ_VAL(getName));
                     bool hasGet = false;
-                    for (ObjClass* dk = desc->klass; dk != NULL; dk = dk->superclass) {
+                    for (int _mroIdx_dk = 0; _mroIdx_dk < (desc->klass)->mroCount; _mroIdx_dk++) { ObjClass* dk = (desc->klass)->mro[_mroIdx_dk];
                         if (tableGet(&dk->methods, getName, &getMethod)) {
                             hasGet = true;
                             break;
@@ -46,8 +47,7 @@ bool vmExecuteGetProperty(ObjString* name) {
                 }
                 break;
             }
-            curKlass = curKlass->superclass;
-        }
+            }
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 vm.stackTop[-1] = instance->fieldVals[i];
@@ -99,8 +99,9 @@ bool vmExecuteGetProperty(ObjString* name) {
         }
 
         if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
-            ObjClass* gaKlass = instance->klass;
-            while (gaKlass != NULL) {
+            ObjClass* _mstart_gaKlass = instance->klass;
+        for (int _idx_gaKlass = 0; _idx_gaKlass < _mstart_gaKlass->mroCount; _idx_gaKlass++) {
+            ObjClass* gaKlass = _mstart_gaKlass->mro[_idx_gaKlass];
                 Value getattrMethod;
                 ObjString* getattrName = copyString("__getattr__", 11);
                 if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
@@ -110,8 +111,7 @@ bool vmExecuteGetProperty(ObjString* name) {
                     }
                     break;
                 }
-                gaKlass = gaKlass->superclass;
-            }
+                }
         }
 
         runtimeError("Undefined property '%s'.", name->chars);
@@ -208,8 +208,9 @@ bool vmExecuteSetProperty(ObjString* name) {
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
         Value value = peek(0);
-        ObjClass* curKlass = instance->klass;
-        while (curKlass != NULL) {
+        ObjClass* _mstart_curKlass = instance->klass;
+        for (int _idx_curKlass = 0; _idx_curKlass < _mstart_curKlass->mroCount; _idx_curKlass++) {
+            ObjClass* curKlass = _mstart_curKlass->mro[_idx_curKlass];
             Value propVal;
             if (tableGet(&curKlass->methods, name, &propVal)) {
                 if (IS_PROPERTY(propVal)) {
@@ -226,7 +227,7 @@ bool vmExecuteSetProperty(ObjString* name) {
                     ObjString* setName = copyString("__set__", 7);
                     push(OBJ_VAL(setName));
                     bool hasSet = false;
-                    for (ObjClass* dk = desc->klass; dk != NULL; dk = dk->superclass) {
+                    for (int _mroIdx_dk = 0; _mroIdx_dk < (desc->klass)->mroCount; _mroIdx_dk++) { ObjClass* dk = (desc->klass)->mro[_mroIdx_dk];
                         if (tableGet(&dk->methods, setName, &setMethod)) {
                             hasSet = true;
                             break;
@@ -251,8 +252,7 @@ bool vmExecuteSetProperty(ObjString* name) {
                 }
                 break;
             }
-            curKlass = curKlass->superclass;
-        }
+            }
 
         // __slots__ enforcement
         ObjClass* slotKlass = instance->klass;
@@ -260,9 +260,10 @@ bool vmExecuteSetProperty(ObjString* name) {
         bool slotAllowed = false;
         ObjString* slotsName = copyString("__slots__", 9);
         push(OBJ_VAL(slotsName));
-        while (slotKlass != NULL) {
+        for (int _idx = 0; _idx < slotKlass->mroCount; _idx++) {
+            ObjClass* current_slotKlass = slotKlass->mro[_idx];
             Value slotsVal;
-            if (tableGet(&slotKlass->methods, slotsName, &slotsVal)) {
+            if (tableGet(&current_slotKlass->methods, slotsName, &slotsVal)) {
                 hasSlots = true;
                 if (IS_LIST(slotsVal)) {
                     ObjList* sl = AS_LIST(slotsVal);
@@ -278,7 +279,6 @@ bool vmExecuteSetProperty(ObjString* name) {
                 }
                 break;
             }
-            slotKlass = slotKlass->superclass;
         }
         pop();
         if (hasSlots && !slotAllowed) {
@@ -345,7 +345,7 @@ bool vmExecuteSetProperty(ObjString* name) {
             ObjString* snName = copyString("__set_name__", 12);
             push(OBJ_VAL(snName));
             bool hasSetName = false;
-            for (ObjClass* dk = desc->klass; dk != NULL; dk = dk->superclass) {
+            for (int _mroIdx_dk = 0; _mroIdx_dk < (desc->klass)->mroCount; _mroIdx_dk++) { ObjClass* dk = (desc->klass)->mro[_mroIdx_dk];
                 if (tableGet(&dk->methods, snName, &setNameMethod)) {
                     hasSetName = true;
                     break;
@@ -371,27 +371,146 @@ bool vmExecuteSetProperty(ObjString* name) {
     return false;
 }
 
-bool vmExecuteInherit(void) {
-    Value superclass = peek(1);
-    if (!IS_CLASS(superclass)) {
-        runtimeError("Superclass must be a class.");
-        return false;
+static bool calculateMRO(ObjClass* cls) {
+    int capacity = 8;
+    int count = 0;
+    ObjClass** mro = ALLOCATE(ObjClass*, capacity);
+    mro[count++] = cls;
+    
+    if (cls->baseCount == 0) {
+        cls->mro = mro;
+        cls->mroCount = count;
+        return true;
     }
-    ObjClass* subclass = AS_CLASS(peek(0));
-    subclass->superclass = AS_CLASS(superclass);
-    tableAddAll(&AS_CLASS(superclass)->methods, &subclass->methods);
+    
+    if (cls->baseCount == 1 && cls->bases[0]->mroCount > 0) {
+        int baseMro = cls->bases[0]->mroCount;
+        mro = GROW_ARRAY(ObjClass*, mro, capacity, count + baseMro);
+        for(int i=0; i<baseMro; i++) mro[count++] = cls->bases[0]->mro[i];
+        cls->mro = mro;
+        cls->mroCount = count;
+        return true;
+    }
+    
+    int numLists = cls->baseCount + 1;
+    typedef struct {
+        ObjClass** classes;
+        int length;
+        int index;
+    } MROList;
+    MROList* lists = ALLOCATE(MROList, numLists);
+    
+    for (int i = 0; i < cls->baseCount; i++) {
+        lists[i].classes = cls->bases[i]->mro;
+        lists[i].length = cls->bases[i]->mroCount;
+        lists[i].index = 0;
+    }
+    lists[cls->baseCount].classes = cls->bases;
+    lists[cls->baseCount].length = cls->baseCount;
+    lists[cls->baseCount].index = 0;
+    
+    while (true) {
+        bool allEmpty = true;
+        for (int i = 0; i < numLists; i++) {
+            if (lists[i].index < lists[i].length) {
+                allEmpty = false;
+                break;
+            }
+        }
+        if (allEmpty) break;
+        
+        ObjClass* candidate = NULL;
+        for (int i = 0; i < numLists; i++) {
+            if (lists[i].index >= lists[i].length) continue;
+            ObjClass* cand = lists[i].classes[lists[i].index];
+            bool inTail = false;
+            for (int j = 0; j < numLists; j++) {
+                for (int k = lists[j].index + 1; k < lists[j].length; k++) {
+                    if (lists[j].classes[k] == cand) {
+                        inTail = true;
+                        break;
+                    }
+                }
+                if (inTail) break;
+            }
+            if (!inTail) {
+                candidate = cand;
+                break;
+            }
+        }
+        
+        if (candidate == NULL) {
+            FREE_ARRAY(MROList, lists, numLists);
+            FREE_ARRAY(ObjClass*, mro, capacity);
+            runtimeError("Cannot create a consistent method resolution order (MRO) for bases.");
+            return false;
+        }
+        
+        if (capacity < count + 1) {
+            int oldCapacity = capacity;
+            capacity = GROW_CAPACITY(oldCapacity);
+            mro = GROW_ARRAY(ObjClass*, mro, oldCapacity, capacity);
+        }
+        mro[count++] = candidate;
+        
+        for (int i = 0; i < numLists; i++) {
+            if (lists[i].index < lists[i].length && lists[i].classes[lists[i].index] == candidate) {
+                lists[i].index++;
+            }
+        }
+    }
+    
+    FREE_ARRAY(MROList, lists, numLists);
+    cls->mro = mro;
+    cls->mroCount = count;
+    return true;
+}
 
+bool vmExecuteInherit(uint8_t baseCount) {
+    ObjClass* subclass = AS_CLASS(peek(0));
+    
+    if (baseCount > 0) {
+        subclass->baseCount = baseCount;
+        subclass->bases = ALLOCATE(ObjClass*, baseCount);
+        for (int i = 0; i < baseCount; i++) {
+            Value sup = peek(baseCount - i);
+            if (!IS_CLASS(sup)) {
+                runtimeError("Superclass must be a class.");
+                return false;
+            }
+            subclass->bases[i] = AS_CLASS(sup);
+        }
+        subclass->superclass = subclass->bases[0];
+    } else {
+        // Inherit from Object implicitly if needed, but currently Ruby doesn't force an Object base class
+        subclass->baseCount = 0;
+        subclass->bases = NULL;
+        subclass->superclass = NULL;
+    }
+    
+    if (!calculateMRO(subclass)) return false;
+    
+    // tableAddAll should theoretically just copy from all bases, 
+    // but with MRO we don't even strictly need tableAddAll for method lookup because we loop over mro.
+    // However, for super() and other fast paths, copying from bases in reverse MRO order ensures correct overrides in subclass.methods
+    for (int i = subclass->mroCount - 1; i >= 1; i--) {
+        tableAddAll(&subclass->mro[i]->methods, &subclass->methods);
+    }
+    
     Value initSubclass = NONE_VAL;
     ObjString* isName = copyString("__init_subclass__", 17);
     push(OBJ_VAL(isName));
     bool hasInitSub = false;
-    for (ObjClass* sk = AS_CLASS(superclass); sk != NULL; sk = sk->superclass) {
+    
+    for (int i = 1; i < subclass->mroCount; i++) {
+        ObjClass* sk = subclass->mro[i];
         if (tableGet(&sk->methods, isName, &initSubclass)) {
             hasInitSub = true;
             break;
         }
     }
-    pop();
+    pop(); // isName
+    
     if (hasInitSub) {
         if (IS_CLOSURE(initSubclass) && AS_CLOSURE(initSubclass)->function->arity == 0) {
             push(OBJ_VAL(subclass));
@@ -400,7 +519,7 @@ bool vmExecuteInherit(void) {
                 pop();
             }
         } else {
-            push(superclass);
+            push(OBJ_VAL(subclass->superclass)); // Mock superclass value
             push(OBJ_VAL(subclass));
             if (callValue(initSubclass, 1)) {
                 run();
@@ -408,10 +527,20 @@ bool vmExecuteInherit(void) {
             }
         }
     }
-
-    pop(); // Subclass
+    
+    // Now pop the bases
+    for (int i = 0; i < baseCount; i++) {
+        // Wait, the stack is: [base1] [base2] ... [baseCount] [subclass]
+        // We can just slide the subclass down.
+    }
+    // Actually, pop subclass
+    Value subclassVal = pop();
+    for (int i = 0; i < baseCount; i++) pop();
+    push(subclassVal);
+    
     return true;
 }
+
 
 bool vmExecuteSafeGetProperty(ObjString* name) {
     Value receiver = peek(0);
@@ -450,8 +579,9 @@ bool vmExecuteDeleteProperty(ObjString* name) {
     Value receiver = peek(0);
     if (IS_INSTANCE(receiver)) {
         ObjInstance* instance = AS_INSTANCE(receiver);
-        ObjClass* curKlass = instance->klass;
-        while (curKlass != NULL) {
+        ObjClass* _mstart_curKlass = instance->klass;
+        for (int _idx_curKlass = 0; _idx_curKlass < _mstart_curKlass->mroCount; _idx_curKlass++) {
+            ObjClass* curKlass = _mstart_curKlass->mro[_idx_curKlass];
             Value propVal;
             if (tableGet(&curKlass->methods, name, &propVal)) {
                 if (IS_PROPERTY(propVal)) {
@@ -464,8 +594,7 @@ bool vmExecuteDeleteProperty(ObjString* name) {
                 }
                 break;
             }
-            curKlass = curKlass->superclass;
-        }
+            }
         for (int i = 0; i < instance->fieldCount; i++) {
             if (instance->fieldKeys[i] == name) {
                 for (int j = i; j < instance->fieldCount - 1; j++) {
@@ -495,7 +624,7 @@ bool vmInvokeDunder0(Value receiver, const char* name, Value* outResult) {
     push(OBJ_VAL(nameStr));
     Value methodVal = NONE_VAL;
     bool found = false;
-    for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+    for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
         if (tableGet(&k->methods, nameStr, &methodVal)) {
             found = true;
             break;
@@ -536,7 +665,7 @@ bool vmInvokeDunder1(Value receiver, const char* name, Value arg, Value* outResu
     push(OBJ_VAL(nameStr));
     Value methodVal = NONE_VAL;
     bool found = false;
-    for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+    for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
         if (tableGet(&k->methods, nameStr, &methodVal)) {
             found = true;
             break;
@@ -571,7 +700,7 @@ bool vmInvokeDunder2(Value receiver, const char* name, Value arg1, Value arg2, V
     push(OBJ_VAL(nameStr));
     Value methodVal = NONE_VAL;
     bool found = false;
-    for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+    for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
         if (tableGet(&k->methods, nameStr, &methodVal)) {
             found = true;
             break;

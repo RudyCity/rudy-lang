@@ -207,7 +207,7 @@ static Value builtinStr(int argCount, Value* args) {
         ObjInstance* inst = AS_INSTANCE(val);
         ObjString* strName = copyString("__str__", 7);
         Value method;
-        for (ObjClass* k = inst->klass; k != NULL; k = k->superclass) {
+        for (int _mroIdx_k = 0; _mroIdx_k < (inst->klass)->mroCount; _mroIdx_k++) { ObjClass* k = (inst->klass)->mro[_mroIdx_k];
             if (tableGet(&k->methods, strName, &method)) {
                 if (IS_NATIVE(method)) {
                     Value selfArg = val;
@@ -529,7 +529,8 @@ Value builtinNext(int argc, Value* args) {
         ObjClass* k = inst->klass;
         ObjString* nextName = copyString("__next__", 8);
         Value m = NONE_VAL;
-        while (k != NULL) {
+        for (int _i = 0; _i < inst->klass->mroCount; _i++) {
+            ObjClass* k = inst->klass->mro[_i];
             if (tableGet(&k->methods, nextName, &m)) {
                 Value* before = vm.stackTop;
                 int savedHandlers = vm.tryHandlerCount;
@@ -558,7 +559,6 @@ Value builtinNext(int argc, Value* args) {
                 runtimeError("StopIteration: iterator is exhausted.");
                 return NONE_VAL;
             }
-            k = k->superclass;
         }
     }
     if (!IS_GENERATOR(args[0])) {
@@ -978,10 +978,10 @@ static bool checkIsInstance(Value val, Value typeVal) {
 
     if (IS_CLASS(typeVal) && IS_INSTANCE(val)) {
         ObjClass* targetClass = AS_CLASS(typeVal);
-        ObjClass* k = AS_INSTANCE(val)->klass;
-        while (k != NULL) {
+        ObjClass* _kstart = AS_INSTANCE(val)->klass;
+        for (int _i = 0; _i < _kstart->mroCount; _i++) {
+            ObjClass* k = _kstart->mro[_i];
             if (k == targetClass) return true;
-            k = k->superclass;
         }
         return false;
     }

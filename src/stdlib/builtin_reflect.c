@@ -19,8 +19,9 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
         if (instance->fields.count > 0) {
             if (tableGet(&instance->fields, name, outVal)) return true;
         }
-        ObjClass* klass = instance->klass;
-        while (klass != NULL) {
+        ObjClass* _startClass = instance->klass;
+        for (int _mIdx = 0; _mIdx < _startClass->mroCount; _mIdx++) {
+            ObjClass* klass = _startClass->mro[_mIdx];
             Value method;
             if (tableGet(&klass->methods, name, &method)) {
                 if (IS_CLOSURE(method)) {
@@ -30,12 +31,13 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
                 }
                 return true;
             }
-            klass = klass->superclass;
+            
         }
 
         if (name->length != 11 || memcmp(name->chars, "__getattr__", 11) != 0) {
-            ObjClass* gaKlass = instance->klass;
-            while (gaKlass != NULL) {
+            ObjClass* _startClass2 = instance->klass;
+            for (int _mIdx = 0; _mIdx < _startClass2->mroCount; _mIdx++) {
+                ObjClass* gaKlass = _startClass2->mro[_mIdx];
                 Value getattrMethod;
                 ObjString* getattrName = copyString("__getattr__", 11);
                 if (tableGet(&gaKlass->methods, getattrName, &getattrMethod)) {
@@ -51,20 +53,21 @@ static bool getObjectAttr(Value receiver, ObjString* name, Value* outVal) {
                     }
                     break;
                 }
-                gaKlass = gaKlass->superclass;
+                
             }
         }
 
         return false;
     } else if (IS_CLASS(receiver)) {
-        ObjClass* klass = AS_CLASS(receiver);
-        while (klass != NULL) {
+        ObjClass* _mstart_klass = AS_CLASS(receiver);
+        for (int _idx = 0; _idx < _mstart_klass->mroCount; _idx++) {
+            ObjClass* klass = _mstart_klass->mro[_idx];
             Value val;
             if (tableGet(&klass->methods, name, &val)) {
                 *outVal = val;
                 return true;
             }
-            klass = klass->superclass;
+            
         }
         return false;
     } else if (IS_MODULE(receiver)) {
@@ -289,24 +292,24 @@ static Value builtinCallable(int argCount, Value* args) {
     }
     if (IS_INSTANCE(v)) {
         ObjInstance* inst = AS_INSTANCE(v);
-        ObjClass* klass = inst->klass;
-        while (klass != NULL) {
+        ObjClass* _mstart_klass = inst->klass;
+        for (int _idx = 0; _idx < _mstart_klass->mroCount; _idx++) {
+            ObjClass* klass = _mstart_klass->mro[_idx];
             for (int i = 0; i < klass->methods.capacity; i++) {
                 Entry* e = &klass->methods.entries[i];
                 if (e->key != NULL && e->key->length == 8 && memcmp(e->key->chars, "__call__", 8) == 0) {
                     return BOOL_VAL(true);
                 }
             }
-            klass = klass->superclass;
+            
         }
     }
     return BOOL_VAL(false);
 }
 
 static bool isSubclassInternal(ObjClass* sub, ObjClass* sup) {
-    while (sub != NULL) {
-        if (sub == sup) return true;
-        sub = sub->superclass;
+    for (int _i = 0; _i < sub->mroCount; _i++) {
+        if (sub->mro[_i] == sup) return true;
     }
     return false;
 }
@@ -721,22 +724,23 @@ static Value builtinDirExt(int argCount, Value* args) {
                 Entry* e = &inst->fields.entries[i];
                 if (e->key != NULL) dirAppendUnique(list, e->key);
             }
-            ObjClass* klass = inst->klass;
-            while (klass != NULL) {
+            ObjClass* _mstart_klass = inst->klass;
+        for (int _idx = 0; _idx < _mstart_klass->mroCount; _idx++) {
+            ObjClass* klass = _mstart_klass->mro[_idx];
                 for (int i = 0; i < klass->methods.capacity; i++) {
                     Entry* e = &klass->methods.entries[i];
                     if (e->key != NULL) dirAppendUnique(list, e->key);
                 }
-                klass = klass->superclass;
+                
             }
         } else if (IS_CLASS(v)) {
-            ObjClass* klass = AS_CLASS(v);
-            while (klass != NULL) {
+            ObjClass* _startClass = AS_CLASS(v);
+            for (int _i = 0; _i < _startClass->mroCount; _i++) {
+                ObjClass* klass = _startClass->mro[_i];
                 for (int i = 0; i < klass->methods.capacity; i++) {
                     Entry* e = &klass->methods.entries[i];
                     if (e->key != NULL) dirAppendUnique(list, e->key);
                 }
-                klass = klass->superclass;
             }
         } else if (IS_MODULE(v)) {
             ObjModule* mod = AS_MODULE(v);

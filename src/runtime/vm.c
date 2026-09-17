@@ -641,7 +641,12 @@ InterpretResult run(void) {
                 push(OBJ_VAL(newClass((instruction == OP_CLASS_16) ? READ_SHORT_STRING() : READ_STRING())));
                 break;
             case OP_INHERIT: {
-                if (!vmExecuteInherit()) return INTERPRET_RUNTIME_ERROR;
+                uint8_t baseCount = READ_BYTE();
+                if (!vmExecuteInherit(baseCount)) {
+                    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
                 break;
             }
             case OP_METHOD:

@@ -585,13 +585,12 @@ static bool callDunderBinary(Value a, Value b, const char* name) {
         push(OBJ_VAL(mName));
         Value method = NONE_VAL;
         bool found = false;
-        ObjClass* klass = inst->klass;
-        while (klass != NULL) {
+        for (int _i = 0; _i < inst->klass->mroCount; _i++) {
+            ObjClass* klass = inst->klass->mro[_i];
             if (tableGet(&klass->methods, mName, &method)) {
                 found = true;
                 break;
             }
-            klass = klass->superclass;
         }
         pop();
         if (found) {
