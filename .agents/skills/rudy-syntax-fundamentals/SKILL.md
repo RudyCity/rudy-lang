@@ -851,3 +851,35 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | format active exception traceback            | `traceback.format_exc()`                              |
 
 For deeper coverage, see the other `rudy-*` skills.
+
+## 9. Rust-Like Error Handling (v7.254.0+)
+
+Rudy incorporates Rust's paradigm of *fearless error handling* through native Result and Option primitives in the core VM globals.
+
+### Option & Result Types
+- Some(value): Wraps a definite value.
+- Ok(value): Wraps a successful result.
+- Err(error): Wraps an error object or message.
+
+### Safe Unwrapping
+- unwrap(obj): Extracts the value from Ok or Some. Panics immediately if called on an Err.
+- unwrap_or(obj, fallback): Extracts the value, or returns allback if Err or None.
+- unwrap_or_else(obj, callback): Extracts the value, or executes the callback (lazy evaluation) and returns its result if Err or None.
+- panic(msg): Halts the VM instantly without triggering standard 	ry/except chains, similar to Rust's panic! macro.
+
+`python
+# Pattern Matching over Result
+res = Ok("Data connected")
+
+match res['__variant__']:
+    case 'Ok':
+        print("Success:", unwrap(res))
+    case 'Err':
+        print("Error:", res['error'])
+
+# Safe extraction with unwrap_or
+val = unwrap_or(Err("Network lost"), "Local Cache") # Returns "Local Cache"
+
+# Lazy extraction with unwrap_or_else
+val2 = unwrap_or_else(Err("DB Dead"), lambda: reconnect_db())
+`

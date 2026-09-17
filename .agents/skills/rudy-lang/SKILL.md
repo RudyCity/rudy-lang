@@ -201,3 +201,6 @@ $env:RUDY_INIT = "init.rdy" ; .\build\Release\rudy.exe
 4. **Update CHANGELOG.md**: Catat perubahan di bawah versi baru (`Added`, `Changed`, `Fixed`, `Performance`).
 5. **Update README.md**: Dokumentasikan fitur baru, sintaks baru, atau opsi CLI baru.
 6. **Git Commit**: Commit dengan Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`).
+
+## Rust-Like Fearless Error Handling (v7.254.0+)
+Rudy incorporates native C-core Result and Option primitives to handle errors and absences safely, avoiding the null-pointer paradigm. Functions include Ok(val), Err(msg), Some(val), unwrap(obj), unwrap_or(obj, fallback), unwrap_or_else(obj, lambda_fn), and panic(msg).
