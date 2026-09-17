@@ -52,6 +52,25 @@ bool valuesEqual(Value a, Value b) {
                 return memcmp(strA->chars, strB->chars, strA->length) == 0;
             }
 
+            if (objA->type == OBJ_BYTES) {
+                ObjBytes* bA = (ObjBytes*)objA;
+                ObjBytes* bB = (ObjBytes*)objB;
+                if (bA->length != bB->length) return false;
+                if (bA->length == 0) return true;
+                return memcmp(bA->bytes, bB->bytes, bA->length) == 0;
+            }
+            if (objA->type == OBJ_BYTEARRAY) {
+                ObjByteArray* bA = (ObjByteArray*)objA;
+                ObjByteArray* bB = (ObjByteArray*)objB;
+                if (bA->count != bB->count) return false;
+                if (bA->count == 0) return true;
+                return memcmp(bA->bytes, bB->bytes, bA->count) == 0;
+            }
+            if (objA->type == OBJ_COMPLEX) {
+                ObjComplex* cA = (ObjComplex*)objA;
+                ObjComplex* cB = (ObjComplex*)objB;
+                return cA->real == cB->real && cA->imag == cB->imag;
+            }
             if (objA->type == OBJ_LIST) {
                 ObjList* listA = (ObjList*)objA;
                 ObjList* listB = (ObjList*)objB;
@@ -129,6 +148,16 @@ bool isTruthy(Value value) {
             Obj* obj = AS_OBJ(value);
             if (obj->type == OBJ_STRING) {
                 return ((ObjString*)obj)->length > 0;
+            }
+            if (obj->type == OBJ_BYTES) {
+                return ((ObjBytes*)obj)->length > 0;
+            }
+            if (obj->type == OBJ_BYTEARRAY) {
+                return ((ObjByteArray*)obj)->count > 0;
+            }
+            if (obj->type == OBJ_COMPLEX) {
+                ObjComplex* c = (ObjComplex*)obj;
+                return c->real != 0.0 || c->imag != 0.0;
             }
             if (obj->type == OBJ_LIST) {
                 return ((ObjList*)obj)->items.count > 0;

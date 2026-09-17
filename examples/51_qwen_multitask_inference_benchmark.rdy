@@ -38,8 +38,12 @@ print('  - Layers Count          :', model.layer_count())
 # Load fine-tuned LoRA weights
 import safetensors
 lora_path = 'build/qwen2.5_lora_100k_adapters.safetensors'
-lora_adapters = safetensors.load(lora_path)
-print('  - Loaded LoRA Adapters  :', len(lora_adapters.keys()), 'tensors from', lora_path)
+try:
+    lora_adapters = safetensors.load(lora_path)
+    print('  - Loaded LoRA Adapters  :', len(lora_adapters.keys()), 'tensors from', lora_path)
+except Exception:
+    print('  - Loaded LoRA Adapters  : None (Missing file)')
+
 
 # 3. Define Diverse Test Message Suite
 test_messages = [

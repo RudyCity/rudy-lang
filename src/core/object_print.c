@@ -22,6 +22,43 @@ static void printCollectionValue(Value val) {
 
 void printObject(Value value) {
     switch (OBJ_TYPE(value)) {
+        case OBJ_BYTES: {
+            ObjBytes* b = AS_BYTES(value);
+            printf("b'");
+            for (int i = 0; i < b->length; i++) {
+                uint8_t c = b->bytes[i];
+                if (c >= 32 && c <= 126 && c != '\'' && c != '\\') {
+                    printf("%c", c);
+                } else {
+                    printf("\\x%02x", c);
+                }
+            }
+            printf("'");
+            break;
+        }
+        case OBJ_BYTEARRAY: {
+            ObjByteArray* b = AS_BYTEARRAY(value);
+            printf("bytearray(b'");
+            for (int i = 0; i < b->count; i++) {
+                uint8_t c = b->bytes[i];
+                if (c >= 32 && c <= 126 && c != '\'' && c != '\\') {
+                    printf("%c", c);
+                } else {
+                    printf("\\x%02x", c);
+                }
+            }
+            printf("')");
+            break;
+        }
+        case OBJ_COMPLEX: {
+            ObjComplex* c = AS_COMPLEX(value);
+            if (c->real == 0.0) {
+                printf("%gj", c->imag);
+            } else {
+                printf("(%g+%gj)", c->real, c->imag);
+            }
+            break;
+        }
         case OBJ_STRING:
             printf("%s", AS_CSTRING(value));
             break;
@@ -346,6 +383,48 @@ char* objectToStringAlloc(Value value) {
         return str;
     }
     switch (OBJ_TYPE(value)) {
+        case OBJ_BYTES: {
+            ObjBytes* b = AS_BYTES(value);
+            int capacity = b->length * 4 + 4;
+            char* str = (char*)malloc(capacity);
+            int len = snprintf(str, capacity, "b'");
+            for (int i = 0; i < b->length; i++) {
+                uint8_t c = b->bytes[i];
+                if (c >= 32 && c <= 126 && c != '\'' && c != '\\') {
+                    len += snprintf(str + len, capacity - len, "%c", c);
+                } else {
+                    len += snprintf(str + len, capacity - len, "\\x%02x", c);
+                }
+            }
+            snprintf(str + len, capacity - len, "'");
+            return str;
+        }
+        case OBJ_BYTEARRAY: {
+            ObjByteArray* b = AS_BYTEARRAY(value);
+            int capacity = b->count * 4 + 14;
+            char* str = (char*)malloc(capacity);
+            int len = snprintf(str, capacity, "bytearray(b'");
+            for (int i = 0; i < b->count; i++) {
+                uint8_t c = b->bytes[i];
+                if (c >= 32 && c <= 126 && c != '\'' && c != '\\') {
+                    len += snprintf(str + len, capacity - len, "%c", c);
+                } else {
+                    len += snprintf(str + len, capacity - len, "\\x%02x", c);
+                }
+            }
+            snprintf(str + len, capacity - len, "')");
+            return str;
+        }
+        case OBJ_COMPLEX: {
+            ObjComplex* c = AS_COMPLEX(value);
+            char* str = (char*)malloc(64);
+            if (c->real == 0.0) {
+                snprintf(str, 64, "%gj", c->imag);
+            } else {
+                snprintf(str, 64, "(%g+%gj)", c->real, c->imag);
+            }
+            return str;
+        }
         case OBJ_STRING: {
             ObjString* s = AS_STRING(value);
             char* str = (char*)malloc(s->length + 1);

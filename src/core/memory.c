@@ -147,6 +147,9 @@ static void blackenObject(Obj* object) {
 #endif
 
     switch (object->type) {
+        case OBJ_BYTES:
+        case OBJ_BYTEARRAY:
+        case OBJ_COMPLEX:
         case OBJ_STRING:
             break;
         case OBJ_UPVALUE:
@@ -495,6 +498,26 @@ static void freeObject(Obj* object) {
 #endif
 
     switch (object->type) {
+        case OBJ_BYTES: {
+            ObjBytes* bytes = (ObjBytes*)object;
+            if (bytes->bytes != NULL) {
+                FREE_ARRAY(uint8_t, bytes->bytes, bytes->length);
+            }
+            FREE(ObjBytes, object);
+            break;
+        }
+        case OBJ_BYTEARRAY: {
+            ObjByteArray* ba = (ObjByteArray*)object;
+            if (ba->bytes != NULL) {
+                FREE_ARRAY(uint8_t, ba->bytes, ba->capacity);
+            }
+            FREE(ObjByteArray, object);
+            break;
+        }
+        case OBJ_COMPLEX: {
+            FREE(ObjComplex, object);
+            break;
+        }
         case OBJ_STRING: {
             ObjString* string = (ObjString*)object;
             if (string->chars != string->ssoBuffer && string->chars != NULL) {

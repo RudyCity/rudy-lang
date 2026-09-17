@@ -24,7 +24,10 @@ typedef struct {
 } TestCase;
 
 static const TestCase testCases[] = {
-    {"testEvalExecSuite", testEvalExecSuite},`n    {"testBasic", testBasic},
+    {"testEvalExecSuite", testEvalExecSuite},
+    {"testBytesByteArraySuite", testBytesByteArraySuite},
+    {"testComplexSuite", testComplexSuite},
+    {"testBasic", testBasic},
     {"testIsNotAndNotIn", testIsNotAndNotIn},
     {"testPythonPortingBugFixes", testPythonPortingBugFixes},
     {"testChainedComparisons", testChainedComparisons},

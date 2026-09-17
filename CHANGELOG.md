@@ -1,4 +1,11 @@
-# Changelog
+
+# Changelog
+
+## [7.249.0] - 2026-09-17
+
+### Added
+- **Murni Binary Data**: Full Python parity for `bytes` and `bytearray` binary sequence types, including literals `b"..."`, built-in constructors, mutability (bytearray), and truthiness.
+- **Tipe Bilangan Kompleks**: Full Python parity for `complex` numbers, including imaginary literals `j`, `complex()` built-in, and full arithmetic (`+`, `-`, `*`, `/`).
 
 ## [7.248.0] - 2026-09-17
 
@@ -980,7 +987,9 @@
           "second part "
           "third part")   # => "first part second part third part"
   `
-  Supports all string prefixes (raw "...", byte "...", b"...") and full escape sequences in every segment. Zero runtime overhead — concatenation happens in the compiler.
+  Supports all string prefixes (raw 
+"...", byte "...", 
+b"...") and full escape sequences in every segment. Zero runtime overhead — concatenation happens in the compiler.
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 

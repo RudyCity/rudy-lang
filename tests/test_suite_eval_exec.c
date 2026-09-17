@@ -28,7 +28,7 @@ void testEvalExecSuite(void) {
         "print(\"  [PASS] Eval & Exec Dynamic Execution Verified\")\n"
         ;
 
-    initVM(NULL);
+    initVM();
     InterpretResult result = interpret(code);
     if (result != INTERPRET_OK) {
         printf("testEvalExecSuite FAILED with result %d\n", result);

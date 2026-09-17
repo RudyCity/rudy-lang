@@ -1,4 +1,7 @@
 #include "rudy/runtime/vm_internal.h"
+static bool isNumberOrComplex(Value v);
+static void getComplex(Value v, double* r, double* i);
+
 #include "rudy/stdlib/builtin_internal.h"
 
 
@@ -136,6 +139,19 @@ bool vmExecuteLessEqual(void) {
     return true;
 }
 
+static bool isNumberOrComplex(Value v) {
+    return IS_NUMBER(v) || IS_COMPLEX(v);
+}
+static void getComplex(Value v, double* r, double* i) {
+    if (IS_COMPLEX(v)) {
+        ObjComplex* c = AS_COMPLEX(v);
+        *r = c->real;
+        *i = c->imag;
+    } else {
+        *r = AS_NUMBER(v);
+        *i = 0.0;
+    }
+}
 bool vmExecuteAdd(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
@@ -176,6 +192,13 @@ bool vmExecuteAdd(void) {
         }
         pop();
         vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
+        return true;
+    } else if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
+        double r1, i1, r2, i2;
+        getComplex(a, &r1, &i1);
+        getComplex(b, &r2, &i2);
+        vm.stackTop[-2] = OBJ_VAL(allocateComplex(r1 + r2, i1 + i2));
         vm.stackTop--;
         return true;
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
@@ -298,6 +321,13 @@ bool vmExecuteSubtract(void) {
     } else if (IS_INT(a) && IS_INT(b)) {
         vm.stackTop--;
         vm.stackTop[-1] = INT_VAL(a.as.integer - b.as.integer);
+    } else if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
+        double r1, i1, r2, i2;
+        getComplex(a, &r1, &i1);
+        getComplex(b, &r2, &i2);
+        vm.stackTop[-2] = OBJ_VAL(allocateComplex(r1 - r2, i1 - i2));
+        vm.stackTop--;
+        return true;
     } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
         vm.stackTop--;
         vm.stackTop[-1] = FLOAT_VAL(AS_NUMBER(a) - AS_NUMBER(b));
@@ -324,6 +354,15 @@ bool vmExecuteSubtract(void) {
 bool vmExecuteMultiply(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
+
+    if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
+        double r1, i1, r2, i2;
+        getComplex(a, &r1, &i1);
+        getComplex(b, &r2, &i2);
+        vm.stackTop[-2] = OBJ_VAL(allocateComplex(r1*r2 - i1*i2, r1*i2 + i1*r2));
+        vm.stackTop--;
+        return true;
+    }
 
     if (IS_INSTANCE(a)) {
         Value res;
@@ -405,6 +444,20 @@ bool vmExecuteMultiply(void) {
 bool vmExecuteDivide(void) {
     Value b = vm.stackTop[-1];
     Value a = vm.stackTop[-2];
+
+    if ((IS_COMPLEX(a) && isNumberOrComplex(b)) || (isNumberOrComplex(a) && IS_COMPLEX(b))) {
+        double r1, i1, r2, i2;
+        getComplex(a, &r1, &i1);
+        getComplex(b, &r2, &i2);
+        double denom = r2*r2 + i2*i2;
+        if (denom == 0.0) {
+            runtimeError("ZeroDivisionError: complex division by zero");
+            return false;
+        }
+        vm.stackTop[-2] = OBJ_VAL(allocateComplex((r1*r2 + i1*i2)/denom, (i1*r2 - r1*i2)/denom));
+        vm.stackTop--;
+        return true;
+    }
 
     if (IS_INSTANCE(a)) {
         Value res;

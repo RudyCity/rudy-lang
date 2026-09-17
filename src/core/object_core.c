@@ -10,6 +10,33 @@
 #include <string.h>
 
 uint32_t hashObjectComplex(Obj* obj) {
+    if (obj->type == OBJ_BYTES) {
+        ObjBytes* bytesObj = (ObjBytes*)obj;
+        uint32_t hash = 2166136261u;
+        for (int i = 0; i < bytesObj->length; i++) {
+            hash ^= bytesObj->bytes[i];
+            hash *= 16777619u;
+        }
+        return hash;
+    }
+    if (obj->type == OBJ_COMPLEX) {
+        ObjComplex* c = (ObjComplex*)obj;
+        // Simple hash combination
+        uint32_t hr = hashValue(NUMBER_VAL(c->real));
+        uint32_t hi = hashValue(NUMBER_VAL(c->imag));
+        return hr ^ (hi * 16777619u);
+    }
+    if (obj->type == OBJ_BYTEARRAY) {
+        // bytearray is unhashable in Python, but we'll return ptr hash or 0, or just hash it.
+        // Actually, Rudy allows hashing lists. So let's hash bytearrays.
+        ObjByteArray* ba = (ObjByteArray*)obj;
+        uint32_t hash = 2166136261u;
+        for (int i = 0; i < ba->count; i++) {
+            hash ^= ba->bytes[i];
+            hash *= 16777619u;
+        }
+        return hash;
+    }
     if (obj->type == OBJ_DICT) {
         ObjDict* dict = (ObjDict*)obj;
         uint32_t hash = 0;
@@ -209,6 +236,41 @@ ObjString* takeDynamicString(char* chars, int length) {
         return res;
     }
     return allocateDynamicString(chars, length, hash);
+}
+
+ObjBytes* allocateBytes(const uint8_t* bytes, int length) {
+    ObjBytes* obj = ALLOCATE_OBJ(ObjBytes, OBJ_BYTES);
+    obj->length = length;
+    if (length > 0 && bytes != NULL) {
+        obj->bytes = ALLOCATE(uint8_t, length);
+        memcpy(obj->bytes, bytes, length);
+    } else if (length > 0) {
+        obj->bytes = ALLOCATE(uint8_t, length);
+        memset(obj->bytes, 0, length);
+    } else {
+        obj->bytes = NULL;
+    }
+    return obj;
+}
+
+ObjByteArray* allocateByteArray(int capacity) {
+    ObjByteArray* obj = ALLOCATE_OBJ(ObjByteArray, OBJ_BYTEARRAY);
+    obj->count = 0;
+    obj->capacity = capacity;
+    if (capacity > 0) {
+        obj->bytes = ALLOCATE(uint8_t, capacity);
+        memset(obj->bytes, 0, capacity);
+    } else {
+        obj->bytes = NULL;
+    }
+    return obj;
+}
+
+ObjComplex* allocateComplex(double real, double imag) {
+    ObjComplex* obj = ALLOCATE_OBJ(ObjComplex, OBJ_COMPLEX);
+    obj->real = real;
+    obj->imag = imag;
+    return obj;
 }
 
 ObjList* newList(void) {

@@ -604,6 +604,94 @@ static Value builtinIter(int argc, Value* args) {
     return v;
 }
 
+Value builtinBytes(int argCount, Value* args) {
+    if (argCount == 0) {
+        return OBJ_VAL(allocateBytes(NULL, 0));
+    }
+    Value arg = args[0];
+    if (IS_INT(arg)) {
+        int length = (int)AS_NUMBER(arg);
+        if (length < 0) { runtimeError("ValueError: negative count"); return NONE_VAL; }
+        return OBJ_VAL(allocateBytes(NULL, length));
+    } else if (IS_STRING(arg)) {
+        ObjString* str = AS_STRING(arg);
+        return OBJ_VAL(allocateBytes((const uint8_t*)str->chars, str->length));
+    } else if (IS_BYTES(arg)) {
+        ObjBytes* src = AS_BYTES(arg);
+        return OBJ_VAL(allocateBytes(src->bytes, src->length));
+    } else if (IS_BYTEARRAY(arg)) {
+        ObjByteArray* src = AS_BYTEARRAY(arg);
+        return OBJ_VAL(allocateBytes(src->bytes, src->count));
+    } else if (IS_LIST(arg)) {
+        ObjList* list = AS_LIST(arg);
+        ObjBytes* b = allocateBytes(NULL, list->items.count);
+        for (int i = 0; i < list->items.count; i++) {
+            b->bytes[i] = (uint8_t)AS_NUMBER(list->items.values[i]);
+        }
+        return OBJ_VAL(b);
+    }
+    { runtimeError("TypeError: cannot convert argument to bytes"); return NONE_VAL; }
+}
+
+
+Value builtinComplex(int argCount, Value* args) {
+    if (argCount == 0) return OBJ_VAL(allocateComplex(0.0, 0.0));
+    if (argCount == 1) {
+        if (IS_NUMBER(args[0])) return OBJ_VAL(allocateComplex(AS_NUMBER(args[0]), 0.0));
+        if (IS_COMPLEX(args[0])) return args[0];
+        runtimeError("complex() arg must be a string or a number");
+        return NONE_VAL;
+    }
+    if (argCount == 2) {
+        if (IS_NUMBER(args[0]) && IS_NUMBER(args[1])) return OBJ_VAL(allocateComplex(AS_NUMBER(args[0]), AS_NUMBER(args[1])));
+        runtimeError("complex() args must be numbers");
+        return NONE_VAL;
+    }
+    runtimeError("complex() takes at most 2 arguments");
+    return NONE_VAL;
+}
+
+Value builtinByteArray(int argCount, Value* args) {
+    if (argCount == 0) {
+        return OBJ_VAL(allocateByteArray(0));
+    }
+    Value arg = args[0];
+    if (IS_INT(arg)) {
+        int length = (int)AS_NUMBER(arg);
+        if (length < 0) { runtimeError("ValueError: negative count"); return NONE_VAL; }
+        ObjByteArray* ba = allocateByteArray(length);
+        ba->count = length;
+        return OBJ_VAL(ba);
+    } else if (IS_STRING(arg)) {
+        ObjString* str = AS_STRING(arg);
+        ObjByteArray* ba = allocateByteArray(str->length);
+        ba->count = str->length;
+        memcpy(ba->bytes, str->chars, str->length);
+        return OBJ_VAL(ba);
+    } else if (IS_BYTES(arg)) {
+        ObjBytes* src = AS_BYTES(arg);
+        ObjByteArray* ba = allocateByteArray(src->length);
+        ba->count = src->length;
+        if (src->length > 0) memcpy(ba->bytes, src->bytes, src->length);
+        return OBJ_VAL(ba);
+    } else if (IS_BYTEARRAY(arg)) {
+        ObjByteArray* src = AS_BYTEARRAY(arg);
+        ObjByteArray* ba = allocateByteArray(src->count);
+        ba->count = src->count;
+        if (src->count > 0) memcpy(ba->bytes, src->bytes, src->count);
+        return OBJ_VAL(ba);
+    } else if (IS_LIST(arg)) {
+        ObjList* list = AS_LIST(arg);
+        ObjByteArray* ba = allocateByteArray(list->items.count);
+        ba->count = list->items.count;
+        for (int i = 0; i < list->items.count; i++) {
+            ba->bytes[i] = (uint8_t)AS_NUMBER(list->items.values[i]);
+        }
+        return OBJ_VAL(ba);
+    }
+    { runtimeError("TypeError: cannot convert argument to bytearray"); return NONE_VAL; }
+}
+
 Value builtinList(int argCount, Value* args) {
     ObjList* list = newList();
     push(OBJ_VAL(list));
@@ -1071,6 +1159,9 @@ void registerBuiltinCore(void) {
     defineNativeInTable(&vm.globals, "next", builtinNext, -1);
     defineNativeInTable(&vm.globals, "exit", builtinExit, -1);
     defineNativeInTable(&vm.globals, "list", builtinList, -1);
+    defineNativeInTable(&vm.globals, "bytes", builtinBytes, -1);
+    defineNativeInTable(&vm.globals, "bytearray", builtinByteArray, -1);
+    defineNativeInTable(&vm.globals, "complex", builtinComplex, -1);
     defineNativeInTable(&vm.globals, "tuple", builtinTuple, -1);
     defineNativeInTable(&vm.globals, "iter", builtinIter, -1);
     defineNativeInTable(&vm.globals, "dict", builtinDict, -1);

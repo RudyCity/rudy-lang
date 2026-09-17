@@ -50,9 +50,11 @@ const char* tokenTypeToString(TokenType type) {
         case TOKEN_GREATER_EQUAL: return ">=";
         case TOKEN_IDENTIFIER: return "identifier";
         case TOKEN_STRING: return "string";
+        case TOKEN_BYTES: return "bytes";
         case TOKEN_FSTRING: return "f-string";
         case TOKEN_INT: return "integer";
         case TOKEN_FLOAT: return "float";
+        case TOKEN_IMAGINARY: return "imaginary";
         case TOKEN_AND: return "and";
         case TOKEN_AS: return "as";
         case TOKEN_ASSERT: return "assert";
@@ -316,6 +318,24 @@ static TokenType identifierType(void) {
     return TOKEN_IDENTIFIER;
 }
 
+static Token bytesToken(char quote) {
+    while (peek() != quote && !isAtEnd()) {
+        if (peek() == '\\') {
+            advance();
+            advance();
+        } else if (peek() == '\n') {
+            lexer.line++;
+            lexer.column = 0;
+            advance();
+        } else {
+            advance();
+        }
+    }
+    if (isAtEnd()) return errorToken("Unterminated bytes literal.");
+    advance();
+    return makeToken(TOKEN_BYTES);
+}
+
 static Token stringToken(char quote, bool isFString) {
     bool isTriple = false;
     if (peek() == quote && peekNext() == quote) {
@@ -372,7 +392,7 @@ static Token identifier(void) {
     // Check if it's b"..." or b'...' (bytes literal)
     if ((lexer.start[0] == 'b' || lexer.start[0] == 'B') && (peek() == '"' || peek() == '\'')) {
         char quote = advance();
-        return stringToken(quote, false);
+        return bytesToken(quote);
     }
 
     // Check if it's rb"..." or br"..." (raw bytes literal)
@@ -450,6 +470,11 @@ static Token number(void) {
         advance();
         if (peek() == '+' || peek() == '-') advance();
         while (isDigit(peek()) || peek() == '_') advance();
+    }
+
+    if (peek() == 'j' || peek() == 'J') {
+        type = TOKEN_IMAGINARY;
+        advance();
     }
 
     return makeToken(type);

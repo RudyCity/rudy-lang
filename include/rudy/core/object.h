@@ -12,6 +12,9 @@ typedef enum {
     OBJ_DICT,
     OBJ_TUPLE,
     OBJ_SET,
+    OBJ_BYTES,
+    OBJ_BYTEARRAY,
+    OBJ_COMPLEX,
     OBJ_FUNCTION,
     OBJ_CLOSURE,
     OBJ_UPVALUE,
@@ -106,8 +109,28 @@ typedef struct {
 
 typedef struct {
     Obj obj;
+    double real;
+    double imag;
+} ObjComplex;
+
+typedef struct {
+    Obj obj;
     ValueArray items;
 } ObjTuple;
+
+typedef struct {
+    Obj obj;
+    int length;
+    uint8_t* bytes;
+} ObjBytes;
+
+typedef struct {
+    Obj obj;
+    int count;
+    int capacity;
+    uint8_t* bytes;
+} ObjByteArray;
+
 
 ObjTuple* newTuple(int count);
 ObjSet* newSet(void);
@@ -324,6 +347,9 @@ static inline bool isObjType(Value value, ObjType type) {
 #define IS_DICT(value)           isObjType(value, OBJ_DICT)
 #define IS_TUPLE(value)          isObjType(value, OBJ_TUPLE)
 #define IS_SET(value)            isObjType(value, OBJ_SET)
+#define IS_BYTES(value)          isObjType(value, OBJ_BYTES)
+#define IS_BYTEARRAY(value)      isObjType(value, OBJ_BYTEARRAY)
+#define IS_COMPLEX(value)        isObjType(value, OBJ_COMPLEX)
 #define IS_FUNCTION(value)       isObjType(value, OBJ_FUNCTION)
 #define IS_CLOSURE(value)        isObjType(value, OBJ_CLOSURE)
 #define IS_UPVALUE(value)        isObjType(value, OBJ_UPVALUE)
@@ -349,6 +375,11 @@ static inline bool isObjType(Value value, ObjType type) {
 #define AS_DICT(value)           ((ObjDict*)AS_OBJ(value))
 #define AS_TUPLE(value)          ((ObjTuple*)AS_OBJ(value))
 #define AS_SET(value)            ((ObjSet*)AS_OBJ(value))
+#define AS_BYTES(value)          ((ObjBytes*)AS_OBJ(value))
+#define AS_BYTEARRAY(value)      ((ObjByteArray*)AS_OBJ(value))
+#define AS_CBYTES(value)         (((ObjBytes*)AS_OBJ(value))->bytes)
+#define AS_CBYTEARRAY(value)     (((ObjByteArray*)AS_OBJ(value))->bytes)
+#define AS_COMPLEX(value)        ((ObjComplex*)AS_OBJ(value))
 #define AS_FUNCTION(value)       ((ObjFunction*)AS_OBJ(value))
 #define AS_CLOSURE(value)        ((ObjClosure*)AS_OBJ(value))
 #define AS_UPVALUE(value)        ((ObjUpvalue*)AS_OBJ(value))
@@ -420,6 +451,9 @@ static inline uint32_t hashValue(Value value) {
     return 0;
 }
 
+ObjBytes* allocateBytes(const uint8_t* bytes, int length);
+ObjByteArray* allocateByteArray(int capacity);
+ObjComplex* allocateComplex(double real, double imag);
 ObjList* newList(void);
 ObjTuple* newTuple(int count);
 ObjSet* newSet(void);
