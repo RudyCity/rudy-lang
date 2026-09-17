@@ -1,4 +1,4 @@
----
+﻿---
 name: rudy-syntax-fundamentals
 description: Core Rudy (RudyLang) syntax reference - variables, types, operators, control flow, functions, OOP, comprehensions, pattern matching, lambdas, decorators, context managers, and multi-assignment. Use when writing, reviewing, or refactoring Rudy (.rdy) source code, or when the user asks about Rudy language syntax, semantics, or idioms. Do NOT use for: concurrency/async (use rudy-concurrency), performance/JIT/GPU (use rudy-perf-engineering), stdlib module APIs (use rudy-stdlib), build/CLI tooling (use rudy-tooling), or compiler/VM internals (use rudy-internals).
 ---
@@ -108,7 +108,7 @@ Rudy is dynamically typed. A `Value` is a tagged union over:
 
 **Truthy / falsy rules:** `None`, `0`, `0.0`, `""`, `[]`, `{}` are
 falsy. Everything else is truthy. There is no `__bool__` protocol yet
-— wrap in `bool(x)` for explicit conversion.
+â€” wrap in `bool(x)` for explicit conversion.
 
 ## 3. Variables and assignment
 
@@ -259,7 +259,7 @@ def main_counter():
 **Closures & `nonlocal` scoping.** A function captures enclosing locals as upvalues; they
 persist after the enclosing frame returns. Use `nonlocal x, y` to rebind enclosing non-global variables. See `examples/03_functions.rdy`.
 
-**Arguments** support positional, positional-only parameters with `/` separator (`def f(a, b, /, c=0, d=0):` — calling with `f(a=1)` raises `TypeError`), default values (`def f(x, eps=1e-6)`), non-literal defaults (tuples `betas=(0.9, 0.95)`, lists `[1, 2]`, dicts `{}`), bare `*` keyword-only parameter separators (`def f(a, *, kw=1):`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`, `1e-8`), int, string, bool, None, and collection literals. Functions and classes support up to 128 parameters (`MAX_FUNCTION_PARAMS = 128`) with full keyword matching and defaults (ideal for machine learning configs and dataclasses). Class constructors and factory functions fully support `**kwargs` forwarding and mixing explicit keywords with unpacked dicts (`f(a=1, **kw)` and `f(**kw, a=1)`). Providing duplicate values for the same parameter raises `TypeError: got multiple values for argument`.
+**Arguments** support positional, positional-only parameters with `/` separator (`def f(a, b, /, c=0, d=0):` â€” calling with `f(a=1)` raises `TypeError`), default values (`def f(x, eps=1e-6)`), non-literal defaults (tuples `betas=(0.9, 0.95)`, lists `[1, 2]`, dicts `{}`), bare `*` keyword-only parameter separators (`def f(a, *, kw=1):`), variadics (`*args`, `**kwargs`), keyword calls (`f(x=10)`), and unpacking (`*list`, `**dict`). Default arguments accept literals of float (including scientific notation like `1e-6`, `1e-8`), int, string, bool, None, and collection literals. Functions and classes support up to 128 parameters (`MAX_FUNCTION_PARAMS = 128`) with full keyword matching and defaults (ideal for machine learning configs and dataclasses). Class constructors and factory functions fully support `**kwargs` forwarding and mixing explicit keywords with unpacked dicts (`f(a=1, **kw)` and `f(**kw, a=1)`). Providing duplicate values for the same parameter raises `TypeError: got multiple values for argument`.
 
 **Scope Isolation**: Prescan of local assignments strictly isolates outer function scopes from keyword arguments passed in calls (`f(config=config)`) and nested `def`/`class` blocks. Global and module-level variables are never unintentionally rebound or shadowed.
 
@@ -509,8 +509,8 @@ msg = "Hello {}, your score is {score}".format("Alice", score=100)
 pos = "{0} + {1} = {0}".format("A", "B")
 ```
 
-String concatenation with `+` is fine; repeated `+` in a loop is O(n²)
-— build a list and `"".join()` it. Alternatively use `str.format()` or f-strings.
+String concatenation with `+` is fine; repeated `+` in a loop is O(nÂ²)
+â€” build a list and `"".join()` it. Alternatively use `str.format()` or f-strings.
 
 ## 9. Pattern matching (v3.0+)
 
@@ -655,32 +655,32 @@ Rudy implements a modern, Python 3.12-compatible exception subsystem with a comp
 
 ```text
 BaseException
-└── Exception
-    ├── TypeError
-    ├── ValueError
-    ├── NameError
-    │   └── UnboundLocalError
-    ├── AttributeError
-    ├── ArgumentError
-    ├── LookupError
-    │   ├── IndexError
-    │   └── KeyError
-    ├── ArithmeticError
-    │   ├── ZeroDivisionError
-    │   └── OverflowError
-    ├── RuntimeError
-    │   ├── NotImplementedError
-    │   └── RecursionError
-    ├── AssertionError
-    ├── ImportError
-    │   └── ModuleNotFoundError
-    ├── OSError
-    │   ├── FileNotFoundError
-    │   ├── PermissionError
-    │   └── TimeoutError
-    ├── StopIteration
-    ├── SyntaxError
-    └── ExceptionGroup
+â””â”€â”€ Exception
+    â”œâ”€â”€ TypeError
+    â”œâ”€â”€ ValueError
+    â”œâ”€â”€ NameError
+    â”‚   â””â”€â”€ UnboundLocalError
+    â”œâ”€â”€ AttributeError
+    â”œâ”€â”€ ArgumentError
+    â”œâ”€â”€ LookupError
+    â”‚   â”œâ”€â”€ IndexError
+    â”‚   â””â”€â”€ KeyError
+    â”œâ”€â”€ ArithmeticError
+    â”‚   â”œâ”€â”€ ZeroDivisionError
+    â”‚   â””â”€â”€ OverflowError
+    â”œâ”€â”€ RuntimeError
+    â”‚   â”œâ”€â”€ NotImplementedError
+    â”‚   â””â”€â”€ RecursionError
+    â”œâ”€â”€ AssertionError
+    â”œâ”€â”€ ImportError
+    â”‚   â””â”€â”€ ModuleNotFoundError
+    â”œâ”€â”€ OSError
+    â”‚   â”œâ”€â”€ FileNotFoundError
+    â”‚   â”œâ”€â”€ PermissionError
+    â”‚   â””â”€â”€ TimeoutError
+    â”œâ”€â”€ StopIteration
+    â”œâ”€â”€ SyntaxError
+    â””â”€â”€ ExceptionGroup
 ```
 
 ### Multi-Clause Try-Except-Else-Finally
@@ -779,7 +779,7 @@ modules; modules are cached after first import.
 - `0` is falsy, but `0.0` is also falsy. Don't compare with `==`; use
   `if not x:` for "is zero or empty".
 - `[] == []` is `True`, but `[] is []` is `False` (different objects).
-- `None` is a singleton — always use `x is None` / `x is not None`.
+- `None` is a singleton â€” always use `x is None` / `x is not None`.
 
 ## 16. Style conventions
 
@@ -818,9 +818,9 @@ rather than syntax. See `rudy-tooling` for the formatter.
 | parallel iteration                           | `for a, b in zip(xs, ys):`                            |
 | sorted copy (ascending)                      | `sorted(xs)` or `sorted(xs, True)` for descending    |
 | in-place sort                                | `xs.sort()` or `xs.sort(reverse=True)`                |
-| reverse a list                               | `reversed(xs)` → new list; `xs.reverse()` in-place   |
-| apply fn to all elements                     | `map(fn, xs)` → list; or `[fn(x) for x in xs]`       |
-| keep elements matching predicate             | `filter(fn, xs)` → list; or `[x for x in xs if p(x)]` |
+| reverse a list                               | `reversed(xs)` â†’ new list; `xs.reverse()` in-place   |
+| apply fn to all elements                     | `map(fn, xs)` â†’ list; or `[fn(x) for x in xs]`       |
+| keep elements matching predicate             | `filter(fn, xs)` â†’ list; or `[x for x in xs if p(x)]` |
 | any/all test                                 | `any(xs)` / `all(xs)` (accepts list of booleans)      |
 | type check                                   | `isinstance(x, MyClass)`                              |
 | filter                                       | `[x for x in xs if p(x)]`                             |
@@ -854,20 +854,20 @@ For deeper coverage, see the other `rudy-*` skills.
 
 ## 9. Rust-Like Error Handling (v7.254.0+)
 
-Rudy incorporates Rust's paradigm of *fearless error handling* through native Result and Option primitives in the core VM globals.
+Rudy incorporates Rust's paradigm of *fearless error handling* through native `Result` and `Option` primitives in the core VM globals.
 
 ### Option & Result Types
-- Some(value): Wraps a definite value.
-- Ok(value): Wraps a successful result.
-- Err(error): Wraps an error object or message.
+- `Some(value)`: Wraps a definite value.
+- `Ok(value)`: Wraps a successful result.
+- `Err(error)`: Wraps an error object or message.
 
 ### Safe Unwrapping
-- unwrap(obj): Extracts the value from Ok or Some. Panics immediately if called on an Err.
-- unwrap_or(obj, fallback): Extracts the value, or returns allback if Err or None.
-- unwrap_or_else(obj, callback): Extracts the value, or executes the callback (lazy evaluation) and returns its result if Err or None.
-- panic(msg): Halts the VM instantly without triggering standard 	ry/except chains, similar to Rust's panic! macro.
+- `unwrap(obj)`: Extracts the value from `Ok` or `Some`. Panics immediately if called on an `Err`.
+- `unwrap_or(obj, fallback)`: Extracts the value, or returns `fallback` if `Err` or `None`.
+- `unwrap_or_else(obj, callback)`: Extracts the value, or executes the `callback` (lazy evaluation) and returns its result if `Err` or `None`.
+- `panic(msg)`: Halts the VM instantly without triggering standard `try/except` chains, similar to Rust's `panic!` macro.
 
-`python
+```python
 # Pattern Matching over Result
 res = Ok("Data connected")
 
@@ -882,4 +882,4 @@ val = unwrap_or(Err("Network lost"), "Local Cache") # Returns "Local Cache"
 
 # Lazy extraction with unwrap_or_else
 val2 = unwrap_or_else(Err("DB Dead"), lambda: reconnect_db())
-`
+```
