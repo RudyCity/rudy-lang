@@ -1,0 +1,36 @@
+﻿# 150_rust_like_result_option.rdy
+# Demonstrating Rust-like Option and Result types natively injected into Rudy
+
+print('=== Result Type ===')
+res1 = Ok('Data loaded successfully')
+print('res1:', res1)
+print('res1 is_ok:', res1['is_ok'])
+print('res1 is_err:', res1['is_err'])
+
+res2 = Err('File not found (404)')
+print('res2:', res2)
+
+try:
+    unwrap(res2)
+except Exception as e:
+    print('Caught unwrap panic:', e)
+
+print('unwrap Ok:', unwrap(res1))
+
+print('\n=== Option Type ===')
+opt1 = Some(42)
+print('opt1:', opt1)
+print('unwrap Some:', unwrap(opt1))
+
+print('\nPattern Matching Support (match/case):')
+def match_result(r):
+    match r['__variant__']:
+        case 'Ok':
+            print('Success!', unwrap(r))
+        case 'Err':
+            print('Failed with error:', r['error'])
+        case _:
+            print('Unknown variant')
+
+match_result(Ok('Matched Successfully'))
+match_result(Err('Matched Error Path'))

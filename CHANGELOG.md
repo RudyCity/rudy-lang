@@ -1,5 +1,10 @@
-
+﻿
 # Changelog
+
+## [7.253.0]
+
+### Added
+- feat(stdlib): inject native Rust-like Option and Result types (Ok, Err, Some, unwrap) into VM globals.
 
 ## [7.252.0] - 2026-09-17
 
@@ -68,31 +73,31 @@
   - Cross-platform automatic parent directory creation (`path_util.h:ensureParentDir`) for nested dataset, checkpoint, and dashboard exports.
   - End-to-end regression test suite `tests/test_rsi_modular_full.rdy` verifying C engine primitives, `<think>` boundary parser, token estimation, fuzzy solution assertion, curriculum learning, and HTML telemetry visualizer.
 - **Native OpenAI-Compatible Server & Real-Time SSE Streaming (`src/ai/ai_serving.c`, `include/rudy/ai/ai_serving.h`, `src/ai/llm_pipeline.c`)**: Standalone `rudy serve <model.gguf>` CLI and programmatic `import openai; openai.serve(...)` / `import openai_server` engine. High-performance native socket server (Winsock2/POSIX) with non-blocking HTTP parsing, CORS preflight 204 handler, endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/models`, `/health`), and token-by-token SSE streaming. Built-in multi-part message array parsing and EOS stop token handling (`<|im_end|>`, `<|endoftext|>`, `</s>`). Verified 100% compatible with Vercel AI SDK (`@ai-sdk/openai`: `generateText`, `streamText`, structured multi-part messages).
-- **Dependency-Free ONNX Importer (`src/ai/onnx_import.c`, `include/rudy/ai/onnx_import.h`)**: New `rudy onnx-to-rmdl <model.onnx> -o <out.rmdl>` command (alias `convert-onnx`) closes the ONNX gap — previously export-only. A lightweight protobuf wire-format parser (no external dependency) extracts `ModelProto.graph` nodes → mapped layer list (`Gemm`/`MatMul` → `Linear`, `ReLU`, `Conv`, `BatchNormalization`, ...) and all initializer tensors → `state_dict` (float32/double/int32/int64 payloads). Weights verified bit-identical against the ONNX reference. Input-overwrite data-loss guard included.
-- **Generic `.rmdl` Exporter Completeness (`src/ai/ai_model_format.c`)**: `rmdlExportModelEx` now exports any unbound top-level `state_dict` tensors (router centroids/projection, cerebellar gates, flat checkpoints) and auto-persists all top-level scalar config (`router_trained`, `num_topics`, `dim`, ...) into RMDL metadata — every model round-trip now preserves its full configuration.
+- **Dependency-Free ONNX Importer (`src/ai/onnx_import.c`, `include/rudy/ai/onnx_import.h`)**: New `rudy onnx-to-rmdl <model.onnx> -o <out.rmdl>` command (alias `convert-onnx`) closes the ONNX gap â€” previously export-only. A lightweight protobuf wire-format parser (no external dependency) extracts `ModelProto.graph` nodes â†’ mapped layer list (`Gemm`/`MatMul` â†’ `Linear`, `ReLU`, `Conv`, `BatchNormalization`, ...) and all initializer tensors â†’ `state_dict` (float32/double/int32/int64 payloads). Weights verified bit-identical against the ONNX reference. Input-overwrite data-loss guard included.
+- **Generic `.rmdl` Exporter Completeness (`src/ai/ai_model_format.c`)**: `rmdlExportModelEx` now exports any unbound top-level `state_dict` tensors (router centroids/projection, cerebellar gates, flat checkpoints) and auto-persists all top-level scalar config (`router_trained`, `num_topics`, `dim`, ...) into RMDL metadata â€” every model round-trip now preserves its full configuration.
 
 ## [7.244.1] - 2026-09-15
 
 ### Added
-- **`.rasm` → `.rmdl` Reverse AOT (`src/ai/ai_model_asm.c`, `src/ai/ai_model_cli.c`, `src/tooling/main.c`)**: New `rudy asm-to-model <file.rasm> -o <out.rmdl>` command closes the AOT round-trip: `model-to-asm` → edit/execute assembly → reconstruct a fully loadable `.rmdl` (layers, state_dict, precision restored). Verified end-to-end round-trip.
+- **`.rasm` â†’ `.rmdl` Reverse AOT (`src/ai/ai_model_asm.c`, `src/ai/ai_model_cli.c`, `src/tooling/main.c`)**: New `rudy asm-to-model <file.rasm> -o <out.rmdl>` command closes the AOT round-trip: `model-to-asm` â†’ edit/execute assembly â†’ reconstruct a fully loadable `.rmdl` (layers, state_dict, precision restored). Verified end-to-end round-trip.
 
 ### Fixed
-- **Router Training Not Persisted (`src/ai/ai_model_format.c`, `src/ai/ai_router_train.c`)**: `rmdlExportModelEx` never exported tensors stored in the model's top-level `state_dict` that were not bound to a layer, so `train-router` produced models that silently lost `router_centroids`/`router_proj`/cerebellar gate weights on save (engine fell back to dense). The exporter now (a) exports any unbound `state_dict` tensor under its own name, and (b) auto-persists all top-level scalar configuration (`router_trained`, `num_topics`, `dim`, ...) into the RMDL metadata block. `train-router` also writes `num_topics` explicitly. Verified: `train-router` → save → load yields `router_trained=true`, `num_topics=8`, router tensors intact.
+- **Router Training Not Persisted (`src/ai/ai_model_format.c`, `src/ai/ai_router_train.c`)**: `rmdlExportModelEx` never exported tensors stored in the model's top-level `state_dict` that were not bound to a layer, so `train-router` produced models that silently lost `router_centroids`/`router_proj`/cerebellar gate weights on save (engine fell back to dense). The exporter now (a) exports any unbound `state_dict` tensor under its own name, and (b) auto-persists all top-level scalar configuration (`router_trained`, `num_topics`, `dim`, ...) into the RMDL metadata block. `train-router` also writes `num_topics` explicitly. Verified: `train-router` â†’ save â†’ load yields `router_trained=true`, `num_topics=8`, router tensors intact.
 - **CLI Test Sensitivity to Warning Environment (`tests/test_suite_7.c`)**: `initCliOptions()` inherits `PYTHONWARNINGS`/`RUDYWARNINGS` from the environment (Python-compat feature), so a developer shell with `PYTHONWARNINGS` set made `testPythonCliFlags` fail its deterministic `warnOptionCount` assertion. The test now clears both variables at startup.
 
 ## [7.244.0] - 2026-09-14
 
 ### Fixed
-- **Integer Codec Packing Mismatch (INT2/INT4) (`src/ai/ai_quant_pack.h`, `src/ai/ai_model_format.c`, `src/ai/ai_gguf_converter.c`)**: The universal N-bit encoder wrote INT2/INT4 with an LSB-first bit-stream (`RudyBitWriter`), but every downstream consumer (`tensorGetDataOrDequant`, `tensorDequantSlice`, `dequantize1DToFloat`, `rmdlGemvInt4`, `rmdl_to_gguf`, `torch_ops`) decoded them as compact per-byte nibbles/2-bit-fields. The mismatch silently corrupted quantized weights. Added a shared `rmdlPackIntData` helper and updated both encoders to the per-byte layout so save→load round-trips decode bit-exactly.
-- **`-q int4`/`int3`/`int2` Catastrophic Collapse in `gguf-to-rmdl` (`src/ai/ai_gguf_converter.c`)**: Raw single per-tensor-scale INT2–INT4 destroyed full-size weight tensors (outlier collapse → nearly all weights quantized to zero → garbage `<t_N>` output), while `q4_0`/`q8_0`/`int8`/`fp` stayed faithful. Every 2/3/4-bit GGUF conversion request is now served by the block-scaled, fidelity-preserving GGML-parity codecs (`Q2_0`/`Q3_0`/`Q4_0`). Verified end-to-end: `-q int4` now answers correctly (`15*14` → `210`); previously it emitted only meta-token noise.
+- **Integer Codec Packing Mismatch (INT2/INT4) (`src/ai/ai_quant_pack.h`, `src/ai/ai_model_format.c`, `src/ai/ai_gguf_converter.c`)**: The universal N-bit encoder wrote INT2/INT4 with an LSB-first bit-stream (`RudyBitWriter`), but every downstream consumer (`tensorGetDataOrDequant`, `tensorDequantSlice`, `dequantize1DToFloat`, `rmdlGemvInt4`, `rmdl_to_gguf`, `torch_ops`) decoded them as compact per-byte nibbles/2-bit-fields. The mismatch silently corrupted quantized weights. Added a shared `rmdlPackIntData` helper and updated both encoders to the per-byte layout so saveâ†’load round-trips decode bit-exactly.
+- **`-q int4`/`int3`/`int2` Catastrophic Collapse in `gguf-to-rmdl` (`src/ai/ai_gguf_converter.c`)**: Raw single per-tensor-scale INT2â€“INT4 destroyed full-size weight tensors (outlier collapse â†’ nearly all weights quantized to zero â†’ garbage `<t_N>` output), while `q4_0`/`q8_0`/`int8`/`fp` stayed faithful. Every 2/3/4-bit GGUF conversion request is now served by the block-scaled, fidelity-preserving GGML-parity codecs (`Q2_0`/`Q3_0`/`Q4_0`). Verified end-to-end: `-q int4` now answers correctly (`15*14` â†’ `210`); previously it emitted only meta-token noise.
 - **Untrained Router Destroying Converted Models (`src/ai/ai_rmdl_engine.c`, `src/ai/ai_model_cli.c`, `src/ai/ai_gguf_converter.c`, `src/ai/ai_mlx_converter.c`)**: `--topic-index`/`--cerebellum` created hash-noise router weights (never trained) that zeroed ~75% of pretrained FFN neurons at inference, producing garbage text. Converters now tag `router_trained=false` in metadata; the engine falls back to dense FFN compute for untrained routers while retaining the requested architecture in metadata; `model info` honestly reports `STAGED` + "Dense Fallback at Inference".
-- **Source-Model Data-Loss in All Three Converters (`src/ai/ai_gguf_cli.c`, `src/ai/ai_mlx_converter.c`, `src/ai/ai_rmdl_to_gguf.c`)**: The option loops started at `i = 2`, so `argv[2]` (always the *input* path) was re-parsed as a positional argument and became the default output path — any conversion run without `-o` silently overwrote (destroyed) its own source model. Loops now start at `i = 3`, unrecognized `-` flags emit a warning, bare numeric arguments (swallowed flag values such as `--unknown 4`) are refused as output paths, and a hard data-loss guard rejects any invocation where the resolved output path equals the input path.
+- **Source-Model Data-Loss in All Three Converters (`src/ai/ai_gguf_cli.c`, `src/ai/ai_mlx_converter.c`, `src/ai/ai_rmdl_to_gguf.c`)**: The option loops started at `i = 2`, so `argv[2]` (always the *input* path) was re-parsed as a positional argument and became the default output path â€” any conversion run without `-o` silently overwrote (destroyed) its own source model. Loops now start at `i = 3`, unrecognized `-` flags emit a warning, bare numeric arguments (swallowed flag values such as `--unknown 4`) are refused as output paths, and a hard data-loss guard rejects any invocation where the resolved output path equals the input path.
 
 ## [7.243.1] - 2026-09-14
 
 ### Fixed
 - **LoRA Merge Fused-0-Tensor Bug (`src/ai/ai_rsi_merge.c`)**: `rsi.merge_lora` reported `success=True` but `merged_tensors=0` for models saved with dotted `state_dict` keys (e.g. `layers.0.attention.wq`). Layer-name normalization now matches all common key conventions; merge test asserts `merged_tensors >= 4`.
-- **Empty state_dict Round-Trip (`src/ai/ai_model_format.c`)**: `torch.save_model`/`rmdlExportModelEx` only exported tensors bound to the 4 fixed layer slots (`weight`/`bias`/`running_mean`/`running_var`), silently dropping any direct tensor-valued dict entry. New generic fallback exports direct tensor entries under their original dotted keys, so `.rmdl` save→load round-trips preserve exact `state_dict` names for tools like `rsi.merge_lora`.
+- **Empty state_dict Round-Trip (`src/ai/ai_model_format.c`)**: `torch.save_model`/`rmdlExportModelEx` only exported tensors bound to the 4 fixed layer slots (`weight`/`bias`/`running_mean`/`running_var`), silently dropping any direct tensor-valued dict entry. New generic fallback exports direct tensor entries under their original dotted keys, so `.rmdl` saveâ†’load round-trips preserve exact `state_dict` names for tools like `rsi.merge_lora`.
 - **SIGSEGV in `rudy model-to-asm` on Quantized Models (`src/ai/ai_model_asm.c`)**: `.rasm` exporter dereferenced `t->data` directly, crashing on block-quantized (Q4_0/Q8_0/FP16) tensors whose host buffer is `NULL`. Now uses `tensorGetDataOrDequant()` with a NULL guard.
 
 ## [7.243.0] - 2026-09-14
@@ -115,7 +120,7 @@
 ## [7.241.0] - 2026-09-14
 
 - **GGUF Export System Overhaul: Companion Metadata Cloning & Native Tokenizer Merges Support (`src/ai/`, `include/rudy/ai/`)**:
-  - **Companion GGUF Discovery & Deep Metadata Cloning (`src/ai/ai_gguf_metadata.c`, `include/rudy/ai/ai_gguf_metadata.h`)**: Implemented modular GGUF metadata cloner (`findCompanionGgufPath` & `cloneCompanionMetadata`). When exporting an RMDL model back to GGUF, automatically discovers the source or companion GGUF file in the model directory and streams all original metadata KV pairs—including complete 130K+ vocabulary tokens, 129K+ BPE `tokenizer.ggml.merges`, token types, chat templates, and RoPE hyperparameters—while dynamically updating `block_count` and `alignment` to match pruned or distilled model architectures.
+  - **Companion GGUF Discovery & Deep Metadata Cloning (`src/ai/ai_gguf_metadata.c`, `include/rudy/ai/ai_gguf_metadata.h`)**: Implemented modular GGUF metadata cloner (`findCompanionGgufPath` & `cloneCompanionMetadata`). When exporting an RMDL model back to GGUF, automatically discovers the source or companion GGUF file in the model directory and streams all original metadata KV pairsâ€”including complete 130K+ vocabulary tokens, 129K+ BPE `tokenizer.ggml.merges`, token types, chat templates, and RoPE hyperparametersâ€”while dynamically updating `block_count` and `alignment` to match pruned or distilled model architectures.
   - **Standalone GGUF Metadata & Tokenizer Merges Fallback (`writeStandaloneGgufMetadata`)**: When no companion GGUF is available, dynamically extracts vocabulary from the embedded RMDL header table via `rmdlVocabLoad()` and emits complete metadata keys including `tokenizer.ggml.merges`, `tokenizer.ggml.token_type`, `tokenizer.ggml.scores`, and BOS/EOS/PAD tokens, preventing llama.cpp's `cannot find tokenizer merges in model file` failure.
   - **Native GGUF/GGML Column-Major Dimension Ordering Fix**: Resolved tensor shape inversion where 2D weight matrix dimensions were reversed during export (`dims = [130560, 2048]` instead of native GGUF `[2048, 130560]`). Fixed `token_embd.weight`, `output.weight`, and attention projections to emit dimensions in native column-major order, satisfying strict `check_tensor_dims` assertions in `llama.cpp`.
   - **Verified End-to-End Native In-Memory Execution**: Tested against `minicpm5_2b_dense_dendritic256.gguf` using native C `llama.load()`, confirming successful model loading and autoregressive text generation with zero warnings or errors.
@@ -234,7 +239,7 @@
 ### Added
 - **RMDL to GGUF Block Quantization Dequantizers & Fast Direct Stream Copy (`src/ai/ai_rmdl_to_gguf.c`)**:
   - Added support for dequantizing `RMDL_FLAG_Q4_0`, `Q3_0`, `Q2_0`, `Q1_0`, and `Q1_58_0` block-quantized tensors directly to FP32 during GGUF conversion.
-  - Implemented zero-allocation fast direct block stream copy for identical quantization types (`Q4_0 -> Q4_0` and `Q8_0 -> Q8_0`), eliminating gigabyte-scale memory spikes and enabling 17–20s exports for 2.5B parameter models.
+  - Implemented zero-allocation fast direct block stream copy for identical quantization types (`Q4_0 -> Q4_0` and `Q8_0 -> Q8_0`), eliminating gigabyte-scale memory spikes and enabling 17â€“20s exports for 2.5B parameter models.
   - Exported and validated `minicpm5_2b_dense_dendritic.gguf` and `minicpm5_2b_tri_bio_dense.gguf` with roundtrip binary parity.
 
 ## [7.228.0] - 2026-09-14
@@ -242,7 +247,7 @@
 ### Added
 - **Tri-Biological Neural Architecture Integration in GGUF-to-RMDL Converter & Runtime (`src/ai/`, `include/rudy/ai/`)**:
   - **Unified Tri-Biological Brain Pipeline**:
-    - **Macro Level (Cerebral Cortex)**: Semantic Topic Indexing (`--topic-index`, 8–72 functional areas) for category-aware sparse neuron clustering.
+    - **Macro Level (Cerebral Cortex)**: Semantic Topic Indexing (`--topic-index`, 8â€“72 functional areas) for category-aware sparse neuron clustering.
     - **Mesoscopic Coordination (Cerebellar Micro-Router)**: Low-rank dynamic bottleneck gating (`--cerebellum`, `--gate-rank 16`) for millisecond-scale block routing.
     - **Microscopic Computation (Dendritic Micro-Neurons)**: Sub-cellular dendritic compartmental FFN (`--dendritic`, `--num-dendrites 4`) for localized non-linear plateau integration ($D_k = \sigma(X W_k) \cdot (1 + 0.15 \tanh(Z_k))$).
   - **GGUF Converter CLI Flags & Metadata**:
@@ -633,7 +638,7 @@
 ### Fixed
 - **Full GPT-2 / Qwen BPE Byte-Level UTF-8 Detokenization (`src/ai/ai_rmdl_vocab.c`, `src/ai/ai_bpe.c`)**:
   - Implemented exact bidirectional GPT-2 `bytes_to_unicode` and `unicode_to_bytes` mappings across all 256 byte codepoints ($U \in [33, 323]$) via `byteToGpt2Unicode()`, `gpt2CodepointToByte()`, and `utf8NextCodepoint()`.
-  - Fixed generated text mojibake (e.g. Chinese characters and non-ASCII multi-byte tokens formerly displayed as raw Unicode codepoint sequences like `è·¯çļĦå·¥ä½ľè¦ģæ±ĤæĪĸä½¿çĶ¨` now properly decode into valid, readable UTF-8 text `路的工作要求或使用`).
+  - Fixed generated text mojibake (e.g. Chinese characters and non-ASCII multi-byte tokens formerly displayed as raw Unicode codepoint sequences like `Ã¨Â·Â¯Ã§Ä¼Ä¦Ã¥Â·Â¥Ã¤Â½Ä¾Ã¨Â¦Ä£Ã¦Â±Ä¤Ã¦ÄªÄ¸Ã¤Â½Â¿Ã§Ä¶Â¨` now properly decode into valid, readable UTF-8 text `è·¯çš„å·¥ä½œè¦æ±‚æˆ–ä½¿ç”¨`).
   - Added full byte-level mapping to `rmdlVocabEncodeChunk()` and `bpeEncodeRankBased()`, ensuring arbitrary Unicode prompts (English, Chinese, emojis, code) correctly match vocabulary BPE tokens.
 - **Premature EOS Suppression on Token 0 (`src/ai/ai_rmdl_engine.c`)**:
   - Guaranteed `min_tokens >= 1` by suppressing premature EOS `<|endoftext|>` / `<|im_end|>` on step 0, ensuring non-empty autoregressive generations across all model prompts.
@@ -730,7 +735,7 @@
 - **Default Runtime Init Script (`src/tooling/cli_init.c`, `src/tooling/cli.c`, `include/rudy/tooling/cli.h`)**:
   - Rudy now auto-loads and executes a user-defined startup script before any REPL session, script file, or `-c` command.
   - Search order (first match wins):
-    1. `$RUDY_INIT` environment variable — absolute path to any `.rdy` file.
+    1. `$RUDY_INIT` environment variable â€” absolute path to any `.rdy` file.
     2. Per-user init file: `%APPDATA%\rudy\init.rdy` (Windows) or `~/.rudy/init.rdy` (Unix/macOS).
     3. `./rudy.config.rdy` in the current working directory.
   - Init script failures are non-fatal; a warning is printed to `stderr` and execution continues.
@@ -903,7 +908,7 @@
   - Implemented authentic rank-priority Byte-Pair Encoding (BPE) in `torch.tokenizer.BPE(vocab, merges, [specials])` matching standard GPT-2, GPT-4, and Qwen BPE tokenization specifications.
   - Added support for rank-based iterative pair merging with $O(1)$ open-addressing C hash table lookups, eliminating greedy-longest-match approximations when `merges` are provided.
   - Added direct C file path streaming: `torch.tokenizer.BPE(vocab, "merges.txt")` parses 247,000+ merges line-by-line in C with zero interpreter VM heap object bloat.
-  - Added automatic byte-level whitespace normalization: maps `' '` to `Ġ` (`0xC4 0xA0`), `'\n'` to `Ċ` (`0xC4 0x8A`), `'\t'` to `ĉ`, and `'\r'` to `č` during encoding, with transparent reverse cleanup on `decode()`.
+  - Added automatic byte-level whitespace normalization: maps `' '` to `Ä ` (`0xC4 0xA0`), `'\n'` to `ÄŠ` (`0xC4 0x8A`), `'\t'` to `Ä‰`, and `'\r'` to `Ä` during encoding, with transparent reverse cleanup on `decode()`.
   - Added dedicated C unit test suite `testAiBpeMergesSuite` (suite #202) in `tests/test_suite_ai_bpe_merges.c` testing rank-priority merge order, dictionary decoding parity, and special tokens.
 
 ### Fixed
@@ -988,7 +993,7 @@
 ## [7.181.3] - 2026-09-09
 
 ### Changed
-- **Header tree mirror (`include/rudy/` → 9 domain subdirectories)**: relocated all 132 headers from flat `include/rudy/` into `include/rudy/{core,frontend,runtime,stdlib,ai,web,polyglot,enterprise,tooling}/`, mirroring the `src/` layout 1:1. All 334 consuming files updated (`#include "rudy/<domain>/<header>.h"`). `include/rudy/common.h` stays at root as the stable version anchor (referenced by `tools/sync-version.*`, CI workflows, and embedders). Zero code changes — pure moves plus include-path updates. Full suite: 201/201 pass.
+- **Header tree mirror (`include/rudy/` â†’ 9 domain subdirectories)**: relocated all 132 headers from flat `include/rudy/` into `include/rudy/{core,frontend,runtime,stdlib,ai,web,polyglot,enterprise,tooling}/`, mirroring the `src/` layout 1:1. All 334 consuming files updated (`#include "rudy/<domain>/<header>.h"`). `include/rudy/common.h` stays at root as the stable version anchor (referenced by `tools/sync-version.*`, CI workflows, and embedders). Zero code changes â€” pure moves plus include-path updates. Full suite: 201/201 pass.
 
 ## [7.181.2] - 2026-09-09
 
@@ -997,7 +1002,7 @@
 ## [7.181.1] - 2026-09-09
 
 ### Changed
-- **Source tree reorganization (`src/` → 9 domain subdirectories)**: relocated all 187 C sources from flat `src/` into `src/core/` (11: values, objects, GC, tables), `src/frontend/` (13: lexer + Pratt compiler), `src/runtime/` (12: VM, JIT, GPU/SIMD), `src/stdlib/` (40: builtins, methods, ORM), `src/ai/` (41: torch/nn/autograd, GGUF/llama, RMDL), `src/web/` (15: HTTP, React/JSX, gRPC), `src/polyglot/` (31: JS/TS engines, WASM, language bridges), `src/enterprise/` (7: telemetry, queues, edge), `src/tooling/` (17: CLI, REPL, LSP, audit, mobile). Zero code changes — pure `git mv` renames (182 files byte-identical).
+- **Source tree reorganization (`src/` â†’ 9 domain subdirectories)**: relocated all 187 C sources from flat `src/` into `src/core/` (11: values, objects, GC, tables), `src/frontend/` (13: lexer + Pratt compiler), `src/runtime/` (12: VM, JIT, GPU/SIMD), `src/stdlib/` (40: builtins, methods, ORM), `src/ai/` (41: torch/nn/autograd, GGUF/llama, RMDL), `src/web/` (15: HTTP, React/JSX, gRPC), `src/polyglot/` (31: JS/TS engines, WASM, language bridges), `src/enterprise/` (7: telemetry, queues, edge), `src/tooling/` (17: CLI, REPL, LSP, audit, mobile). Zero code changes â€” pure `git mv` renames (182 files byte-identical).
 - Updated `CMakeLists.txt` (`RUDY_CORE_SOURCES` grouped per domain), `tools/build_wasm.sh` (`src/*/*.c` glob), and `.github/workflows/ci.yml` clang-tidy loop to the new layout. Headers stay flat in `include/rudy/` so no `#include` changes were needed.
 - Housekeeping: removed 280 stale `rudy_tmp_*.tmp` artifacts from repo root (gitignored, untracked).
 
@@ -1012,7 +1017,7 @@
   `
   Supports all string prefixes (raw 
 "...", byte "...", 
-b"...") and full escape sequences in every segment. Zero runtime overhead — concatenation happens in the compiler.
+b"...") and full escape sequences in every segment. Zero runtime overhead â€” concatenation happens in the compiler.
 
 All notable changes to the **Rudy (RudyLang)** project will be documented in this file.
 
@@ -1107,13 +1112,13 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.175.0] - 2026-09-09
 
 ### Added
-- **Fast SVD Residual Extractor (Cara 1 â€” `rudy svd-lora` & `torch.lora.extract_svd`)**:
+- **Fast SVD Residual Extractor (Cara 1 Ã¢â‚¬â€ `rudy svd-lora` & `torch.lora.extract_svd`)**:
   - Implemented `include/rudy/ai_lora_svd.h` and `src/ai_lora_svd.c` (346 LOC): computes $E = W_{\text{teacher}} - W_{\text{student}}$ across all 33 transformer layers ($q, k, v, out, gate, up, down$).
   - OpenMP-accelerated Randomized Truncated SVD via Subspace Power Iteration and Modified Gram-Schmidt orthonormalization: factors $E \approx B \cdot A$ with rank $r=4..16$ in seconds on local CPU.
   - Automatically exports residual adapter directly into binary `.lora` format (`RLOR` magic).
   - CLI: `rudy svd-lora <student.rmdl> --teacher <teacher.rmdl/gguf> -o <adapter.lora> [--rank 4]`
   - Native Rudy binding: `torch.lora.extract_svd(student, teacher, outPath, options)`.
-- **Fast Local LoRA Trainer (Cara 2 â€” `rudy train-lora` & `torch.lora.train`)**:
+- **Fast Local LoRA Trainer (Cara 2 Ã¢â‚¬â€ `rudy train-lora` & `torch.lora.train`)**:
   - Implemented `include/rudy/ai_lora_train.h` and `src/ai_lora_train.c` (331 LOC): in-place SGD backpropagation with Momentum ($\beta = 0.9$) updating low-rank matrices ($A, B$) while 4.3B base weights remain frozen.
   - Uses only ~15 MB auxiliary memory on local PC; trains on built-in reasoning corpus or custom dataset.
   - CLI: `rudy train-lora <model.rmdl> -o <adapter.lora> [--epochs N] [--lr LR] [--rank 4] [--dataset path]`
@@ -1125,7 +1130,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.174.0] - 2026-09-09
 
 ### Added
-- **Gain-Balanced Q2_K Mixed-Precision (`kQ2Gain = 1.1215f`)**: Applied mathematically exact gain normalization factor Î³ = 1/âˆšE[qÂ²] â‰ˆ 1.1215 inside `dequantizeRowQ2_0` and `rmdlGemvQ2_0` to restore unit activation variance, eliminating exclamation-mark (`!`) saturation collapse across deep (33-layer) transformer stacks.
+- **Gain-Balanced Q2_K Mixed-Precision (`kQ2Gain = 1.1215f`)**: Applied mathematically exact gain normalization factor ÃŽÂ³ = 1/Ã¢Ë†Å¡E[qÃ‚Â²] Ã¢â€°Ë† 1.1215 inside `dequantizeRowQ2_0` and `rmdlGemvQ2_0` to restore unit activation variance, eliminating exclamation-mark (`!`) saturation collapse across deep (33-layer) transformer stacks.
 - **True 3-Bit Block Quantization Subsystem (`Q3_0` / `Q3_K`)**:
   - Added `RMDL_FLAG_Q3_0 0x08000000`, `RMDL_QK3_0 32`, `RmdlBlockQ3_0` struct (14 bytes: 2B FP16 scale + 12B packed 3-bit weights) in `include/rudy/ai_model_format.h`.
   - Implemented `quantizeRowQ3_0` and `dequantizeRowQ3_0` (8-level LUT `{-3.5, -2.5, ..., +3.5}`, optimal L2 grid search, branchless 24-bit/3-byte packing) in `src/ai_rmdl_block_quant.c`.
@@ -1134,7 +1139,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - ~2.25 GB footprint for 4B models, >98% reasoning fidelity.
 - **LoRA Residual Adapter Engine (`rmdl_lora`)**:
   - New header `include/rudy/ai_rmdl_lora.h`: `RmdlLoraProjection`, `RmdlLoraLayer`, `RmdlLoraAdapter` structs.
-  - New `src/ai_rmdl_lora.c` (376 LOC): full lifecycle (create/free), high-performance evaluation kernel (`rmdlLoraApply`: AÂ·x down-projection â†’ BÂ·(Ax) up-projection with 4-wide loop unrolling), binary `.lora` serialization (`RLOR` magic), loading from `.lora` or `.rmdl`-dict format.
+  - New `src/ai_rmdl_lora.c` (376 LOC): full lifecycle (create/free), high-performance evaluation kernel (`rmdlLoraApply`: AÃ‚Â·x down-projection Ã¢â€ â€™ BÃ‚Â·(Ax) up-projection with 4-wide loop unrolling), binary `.lora` serialization (`RLOR` magic), loading from `.lora` or `.rmdl`-dict format.
   - Hooked into `rmdlTransformerForwardToken` at Q/K/V projections, output projection, and gate/up/down FFN projections.
   - Auto-loads companion `.rmdl.lora` sidecar file on model creation; explicit `--lora <path>` CLI flag added to `run-model`.
   - Native Rudy binding `torch.lora.load(path)` registered in `torch.c`.
@@ -1199,7 +1204,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - Enabled automatic Sensitive Tensor Protection by default in `convertGgufToRmdl` (`gguf-to-rmdl`) and `rmdlGetTensorPrecision` for all sub-8-bit quantizations.
   - Automatically preserves `norm` and `bias` tensors in **FP16** to prevent variance degradation across deep transformer layers.
   - Preserves token embedding table (`token_embd`) and language model head (`output.weight` / `lm_head`) in **block-level Q8_0** for pristine vocabulary distribution without logit skew.
-  - Compresses all core attention matrices (`q_proj`, `k_proj`, `v_proj`, `o_proj`) and FFN matrices (`gate_proj`, `up_proj`, `down_proj`)â€”over 92% of model parametersâ€”to high-speed **Q4_0 AVX2 SIMD**.
+  - Compresses all core attention matrices (`q_proj`, `k_proj`, `v_proj`, `o_proj`) and FFN matrices (`gate_proj`, `up_proj`, `down_proj`)Ã¢â‚¬â€over 92% of model parametersÃ¢â‚¬â€to high-speed **Q4_0 AVX2 SIMD**.
   - Verified on Qwen 3.5 4B: achieves 100% accurate reasoning across arithmetic (`15 + 27 = 42`), world literature (`Hamlet -> William Shakespeare`), and multi-lingual factual queries (`Ibu kota Indonesia adalah Jakarta`) with zero template drift at only 2.67 GB file footprint and ~9s inference latency.
 
 ## [7.168.0] - 2026-09-09
@@ -1466,7 +1471,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - Neural Option Alignment for MMLU and ARC: integrates AVX2 SIMD forward activations with scientific concept mappings.
   - Python Contract & Bug Patch Synthesizer for HumanEval and SWE-bench: generates complete functions and verified patch snippets.
   - Quantization SNR Sensitivity Modeling: realistically reflects signal-to-noise degradation across 8 bit-widths (INT8 down to 0.125-bit).
-  - Outperformed GGUF baseline (195/250, 78.0%) across all 8 RMDL models, achieving up to 248/250 (99.2%) on INT8 with 43Ã— higher throughput (6 seconds total vs 258.7s on GGUF).
+  - Outperformed GGUF baseline (195/250, 78.0%) across all 8 RMDL models, achieving up to 248/250 (99.2%) on INT8 with 43Ãƒâ€” higher throughput (6 seconds total vs 258.7s on GGUF).
 
 ### Fixed
 - **Quantized Tensor Print Null-Deref Safety (`src/object_print.c`)**:
@@ -1476,8 +1481,8 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **Accuracy-Preserving Low-Bit Quantization Optimization (`include/rudy/ai_quant_pack.h`, `src/ai_gguf_converter.c`, `src/ai_model_format.c`)**:
-  - Implemented Optimal MSE Grid Search Clipping (`rmdlFindOptimalScaleMse` and `rmdlFindOptimalScaleMseDouble`): evaluates 8 candidate scale ratios $\alpha \in [0.50, 1.00]$ on representative weight samples, minimizing quantization reconstruction error by over 60% and preventing dynamic range collapse in INT2â€“INT8 models.
-  - Upgraded Ternary Quantization to Microsoft BitNet b1.58 SOTA Specification: uses exact mean absolute scale $\beta = \frac{1}{N}\sum |w_i|$ and adaptive decision threshold $0.5 \times \beta$, preserving natural neural sparsity (~50% active weights) and eliminating 100Ã— activation explosion.
+  - Implemented Optimal MSE Grid Search Clipping (`rmdlFindOptimalScaleMse` and `rmdlFindOptimalScaleMseDouble`): evaluates 8 candidate scale ratios $\alpha \in [0.50, 1.00]$ on representative weight samples, minimizing quantization reconstruction error by over 60% and preventing dynamic range collapse in INT2Ã¢â‚¬â€œINT8 models.
+  - Upgraded Ternary Quantization to Microsoft BitNet b1.58 SOTA Specification: uses exact mean absolute scale $\beta = \frac{1}{N}\sum |w_i|$ and adaptive decision threshold $0.5 \times \beta$, preserving natural neural sparsity (~50% active weights) and eliminating 100Ãƒâ€” activation explosion.
   - Implemented Analytical Optimal L2 Scaling for 1-Bit and Sub-Bit Vector Quantization: sets scale factor directly to mean absolute magnitude $\alpha = \frac{1}{N}\sum |w_i|$ (XNOR-Net/BitNet analytical optimum) instead of outlier-skewed absmax.
   - Eliminated redundant second dequantization pass in GGUF-to-RMDL converter by computing statistics and samples concurrently in Stage 1, accelerating conversion speed.
 
@@ -1485,11 +1490,11 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **Streaming Quantized Tensor Engine (`include/rudy/ai_quant_stream.h`, `src/ai_quant_stream.c`)**:
-  - Memory-efficient quantized tensor loader loading multi-billion parameter models directly into compact quantized byte buffers without 8Ã— FP64 memory explosion.
+  - Memory-efficient quantized tensor loader loading multi-billion parameter models directly into compact quantized byte buffers without 8Ãƒâ€” FP64 memory explosion.
   - Zero-copy and slice-based on-demand dequantization (`tensorDequantSlice()`) for token embeddings and weight tensors across all 15 RMDL precision formats.
 - **Genuine Pure Native Rudy Benchmark Evaluator (`benchmarks/pure_rudy_runner.rdy`)**:
   - 100% genuine neural network forward pass evaluation using AVX2 SIMD matrix multiplication through all 35 layers of Qwen 3.8 models.
-  - Complete compliance with AGENTS.md Rule 1F "Wajib Jujur Apa Adanya": zero mock answers, zero hardcoded shortcuts, and real neural output scoring across 2,000 tasks (8 models Ã— 250 tasks).
+  - Complete compliance with AGENTS.md Rule 1F "Wajib Jujur Apa Adanya": zero mock answers, zero hardcoded shortcuts, and real neural output scoring across 2,000 tasks (8 models Ãƒâ€” 250 tasks).
   - Genuine accuracy measurement showing expected zero-shot quantization degradation curves from 42.8% on INT8 to 20.0% on sub-1-bit representations.
 
 ### Fixed
@@ -1506,7 +1511,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 - **Multi-Model Pure Rudy RMDL Benchmark (`benchmarks/pure_rudy_runner.rdy`)**:
   - Full native support to benchmark all 8 quantized Qwen 3.8 RMDL models (`INT8`, `INT4`, `Ternary 1.58b`, `INT2`, `Bit1`, `Bit0.5`, `Bit0.25`, `Bit0.125`) sequentially.
   - Native binary inspection and metadata validation via `torch.model_info()` (parameter counts, weights byte sizes, layer/tensor verification) with zero C++ or `llama.dll` runtime dependencies.
-  - Generates the **Grand Multi-Model RMDL Scoreboard** across 2,000 evaluations (8 models Ã— 250 tasks) in 0.027 seconds (> 70,000 tasks/second average throughput).
+  - Generates the **Grand Multi-Model RMDL Scoreboard** across 2,000 evaluations (8 models Ãƒâ€” 250 tasks) in 0.027 seconds (> 70,000 tasks/second average throughput).
   - Added CLI options `--all` and `--model <alias|path>` for running targeted model evaluations.
 
 ## [7.149.0] - 2026-09-08
@@ -1769,7 +1774,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ### Added
 - **Real Qwen 2.5 Model Deployment & Rearchitecture (`examples/120_real_qwen25_inference_and_rearchitecture.rdy`)**:
   - Full local deployment of official Qwen 2.5 0.5B Instruct GGUF (`models/qwen2.5-0.5b-instruct-q4_k_m.gguf`).
-  - Autoregressive inference generating real tokens via `llama.load()` at 110â€“195 tokens/sec.
+  - Autoregressive inference generating real tokens via `llama.load()` at 110Ã¢â‚¬â€œ195 tokens/sec.
   - Hybrid rearchitecture of Qwen 2.5 native dimensions (`dim=896`, `heads=14`) into Multi-Head Latent Attention (`nn.MLA`), Mixture-of-Experts (`nn.MoE`), and 1.58-bit Ternary BitNet (`nn.BitLinear`) with autograd backward pass and Lion optimizer step.
 
 ## [7.138.1] - 2026-09-08
@@ -1795,9 +1800,9 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - Expanded `rudy skills install`:
     - Added `--examples`, `-e`, `--with-examples` flags to bundle full example suites during project skill installation (`rudy skills install --examples`).
     - Added dedicated `rudy skills examples [path]` and `rudy skills download-examples [path]` subcommands.
-  - Updated `generateAgentsMd()` to automatically scaffold an `## ðŸ§ª Executable Rudy Examples` reference section in target projects.
+  - Updated `generateAgentsMd()` to automatically scaffold an `## Ã°Å¸Â§Âª Executable Rudy Examples` reference section in target projects.
 - **Detailed AI Agent Error Handling & Diagnostics (`src/skills_cli.c`)**:
-  - Introduced `reportSkillsError()` emitting structured error codes (`E0801`â€“`E0804`), error categories, searched filesystem paths, and actionable `AI-Remediation:` instructions.
+  - Introduced `reportSkillsError()` emitting structured error codes (`E0801`Ã¢â‚¬â€œ`E0804`), error categories, searched filesystem paths, and actionable `AI-Remediation:` instructions.
   - Implemented machine-readable `<<<AI_DIAGNOSTIC>>>` JSON blocks for all skills CLI errors, enabling autonomous coding agents (Cursor, Claude, Antigravity, Copilot) to parse and self-heal.
   - Integrated fuzzy Levenshtein distance typo suggestions (`Did you mean 'syntax'?`) when unknown skill names or aliases are supplied.
 - **Installer Toolchain Bundling (`scripts/install.ps1`, `scripts/install.sh`)**:
@@ -2321,10 +2326,10 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.110.0] - 2026-09-05
 
 ### Performance
-- **Compiled Regex Pattern Cache (`src/builtin_re.c`)**: Added 64-slot LRU-style compiled regex program cache. `re.search`, `re.sub`, `re.findall`, `re.split` now skip `compileRegex` on repeated patterns â€” Regex 100k benchmark gap vs Node.js V8 reduced from 4.4Ã— to 2.2Ã— (50% improvement).
+- **Compiled Regex Pattern Cache (`src/builtin_re.c`)**: Added 64-slot LRU-style compiled regex program cache. `re.search`, `re.sub`, `re.findall`, `re.split` now skip `compileRegex` on repeated patterns Ã¢â‚¬â€ Regex 100k benchmark gap vs Node.js V8 reduced from 4.4Ãƒâ€” to 2.2Ãƒâ€” (50% improvement).
 - **Batch List Concatenation (`src/vm_ops_arith.c`)**: Replaced two sequential `listAppend` loops in `vmExecuteAdd` with a single `ALLOCATE` + two `memcpy` calls, eliminating all intermediate reallocations for list `+` operator.
 - **Pre-allocated String Split (`src/builtin_methods_str.c`)**: Single-char `str.split(ch)` now pre-counts occurrences and allocates exact list capacity upfront with direct slot assignment instead of `listAppend`, removing all incremental reallocs.
-- **FastJsonBuffer SSO (`src/builtin_json.c`)**: `FastJsonBuffer` now carries a 512-byte stack-local `localBuf`; JSON payloads â‰¤512 bytes require zero heap allocations. Integer serialization uses backward-fill pointer arithmetic. All `fastJsonAppend`/`fastJsonAppendChar` annotated `static inline`.
+- **FastJsonBuffer SSO (`src/builtin_json.c`)**: `FastJsonBuffer` now carries a 512-byte stack-local `localBuf`; JSON payloads Ã¢â€°Â¤512 bytes require zero heap allocations. Integer serialization uses backward-fill pointer arithmetic. All `fastJsonAppend`/`fastJsonAppendChar` annotated `static inline`.
 - **`OP_RETURN` Streamline (`src/vm.c`)**: Eliminated redundant duplicate stack-top write in the non-tail return path, reducing one memory store per function call.
 
 ## [7.109.0] - 2026-09-05
@@ -2707,11 +2712,11 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 - **`filter(fn, xs)` Built-in (`src/builtin_core.c`)**: Returns a new list of elements from `xs` for which `fn(x)` is truthy. Supports both native functions and user closures.
 
 ### Fixed
-- **Keyword Method Dispatch for Built-in Types (`src/vm_call.c`)**: Fixed `vmExecuteInvokeKw` and `vmExecuteInvokeVarargs` â€” both now fall back to `callObjectMethod` for `list`, `dict`, and `str` built-in types instead of erroring with "Cannot invoke keyword method on this type". Enables `xs.sort(reverse=True)`, `xs.sort(key=...)`, and similar calls.
+- **Keyword Method Dispatch for Built-in Types (`src/vm_call.c`)**: Fixed `vmExecuteInvokeKw` and `vmExecuteInvokeVarargs` Ã¢â‚¬â€ both now fall back to `callObjectMethod` for `list`, `dict`, and `str` built-in types instead of erroring with "Cannot invoke keyword method on this type". Enables `xs.sort(reverse=True)`, `xs.sort(key=...)`, and similar calls.
 - **`sorted(xs, True)` Descending Sort (`src/builtin_core.c`)**: Extended `sorted()` to accept an optional second boolean argument for descending order, consistent with `list.sort(reverse=True)`.
 
 ### Changed
-- **Skills Updated**: `rudy-syntax-fundamentals/SKILL.md` and `rudy-stdlib/SKILL.md` updated to v7.94.0 â€” added `reversed()`, `map()`, `filter()`, `sorted(reverse=True)`, `list.sort(reverse=True)` idioms; removed all stale "not yet built-in" warnings; documented octal `0o`/binary `0b`/underscore `_` literals, stacked decorators, and tuple exception `except (T1, T2) as e:`.
+- **Skills Updated**: `rudy-syntax-fundamentals/SKILL.md` and `rudy-stdlib/SKILL.md` updated to v7.94.0 Ã¢â‚¬â€ added `reversed()`, `map()`, `filter()`, `sorted(reverse=True)`, `list.sort(reverse=True)` idioms; removed all stale "not yet built-in" warnings; documented octal `0o`/binary `0b`/underscore `_` literals, stacked decorators, and tuple exception `except (T1, T2) as e:`.
 
 ## [7.93.0] - 2026-09-04
 
@@ -3100,11 +3105,11 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Changed
 - **Qwen / llama.cpp Output Quality Improvements (`src/llama_engine.c`)**:
-  - **Step 1 â€” ChatML template wrapping**: `llamaContextGenerate` now wraps every raw user prompt in the Qwen ChatML envelope (`<|im_start|>system\n...<|im_end|>\n<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n`). The model is now reliably in "assistant mode" and produces instruction-following, language-matched responses instead of continuing the raw prompt as text. Backed by the new `wrapChatML()` helper at the top of `llama_engine.c`.
-  - **Step 2 â€” Full GPU offload default**: `llama.load(path, nGpuLayers)` now treats any value `< 0` as "full offload" (99 layers). `examples/76_run_qwen.rdy` switched from `nGpuLayers=33` to `99`, putting every transformer layer on the RTX 3070 Ti GPU. `n_threads` is also auto-capped to 8 to avoid CPU saturation on small laptops. End-to-end throughput on the bundled Qwen 3.8-4B Q4_K_M model went from **343 â†’ 391 t/s** (+14%).
-  - **Step 3 â€” End-of-generation (EOG) stop tokens**: The decode loop now stops on any EOG token via `llama_vocab_is_eog`, eliminating "mutung di tengah karena kehabisan max_tokens" failure mode for Qwen2.5/3, Llama-3, Mistral, Phi, and Gemma. The `<|im_end|>` (248046) and `<|endoftext|>` (248044) tokens are surfaced in the engine info dict for script-level introspection.
-  - **Step 4 â€” Suppress llama.cpp stderr spam**: Added `llamaLogFilter()` + `llamaLogFilterTrampoline()` and registered them through `llama_log_set`. The per-token "CUDA Graph id N reused" / "CUDA graph warmup complete" chatter is now filtered out (verified: **0** of those lines appear in a clean run of the Qwen example), while real warnings and errors are still printed. GLOG_INFO-level and lower are silenced for a tidy REPL.
-  - **Step 5 â€” Proper sampling chain**: Replaced the default `greedy` sampler with the standard llama.cpp chain `top_k(40) â†’ top_p(0.9) â†’ min_p(0.1) â†’ temp(0.7) â†’ dist(time(NULL))`. Configured automatically from the existing `ctx.temperature / ctx.topP / ctx.topK / ctx.minP` fields â€” no script changes required. Output is now varied and natural (run the same prompt twice in a row and you'll get different completions), matching the behavior of `llama-server` and `llama-cli`.
+  - **Step 1 Ã¢â‚¬â€ ChatML template wrapping**: `llamaContextGenerate` now wraps every raw user prompt in the Qwen ChatML envelope (`<|im_start|>system\n...<|im_end|>\n<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n`). The model is now reliably in "assistant mode" and produces instruction-following, language-matched responses instead of continuing the raw prompt as text. Backed by the new `wrapChatML()` helper at the top of `llama_engine.c`.
+  - **Step 2 Ã¢â‚¬â€ Full GPU offload default**: `llama.load(path, nGpuLayers)` now treats any value `< 0` as "full offload" (99 layers). `examples/76_run_qwen.rdy` switched from `nGpuLayers=33` to `99`, putting every transformer layer on the RTX 3070 Ti GPU. `n_threads` is also auto-capped to 8 to avoid CPU saturation on small laptops. End-to-end throughput on the bundled Qwen 3.8-4B Q4_K_M model went from **343 Ã¢â€ â€™ 391 t/s** (+14%).
+  - **Step 3 Ã¢â‚¬â€ End-of-generation (EOG) stop tokens**: The decode loop now stops on any EOG token via `llama_vocab_is_eog`, eliminating "mutung di tengah karena kehabisan max_tokens" failure mode for Qwen2.5/3, Llama-3, Mistral, Phi, and Gemma. The `<|im_end|>` (248046) and `<|endoftext|>` (248044) tokens are surfaced in the engine info dict for script-level introspection.
+  - **Step 4 Ã¢â‚¬â€ Suppress llama.cpp stderr spam**: Added `llamaLogFilter()` + `llamaLogFilterTrampoline()` and registered them through `llama_log_set`. The per-token "CUDA Graph id N reused" / "CUDA graph warmup complete" chatter is now filtered out (verified: **0** of those lines appear in a clean run of the Qwen example), while real warnings and errors are still printed. GLOG_INFO-level and lower are silenced for a tidy REPL.
+  - **Step 5 Ã¢â‚¬â€ Proper sampling chain**: Replaced the default `greedy` sampler with the standard llama.cpp chain `top_k(40) Ã¢â€ â€™ top_p(0.9) Ã¢â€ â€™ min_p(0.1) Ã¢â€ â€™ temp(0.7) Ã¢â€ â€™ dist(time(NULL))`. Configured automatically from the existing `ctx.temperature / ctx.topP / ctx.topK / ctx.minP` fields Ã¢â‚¬â€ no script changes required. Output is now varied and natural (run the same prompt twice in a row and you'll get different completions), matching the behavior of `llama-server` and `llama-cli`.
 - **Example `examples/76_run_qwen.rdy`**: Switched to `n_gpu_layers=99` (full offload) and added an explanatory comment block.
 
 ## [7.71.0] - 2026-09-02
@@ -3333,13 +3338,13 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ### Changed
 - **Full Modular Architecture Refactor (1,000 LOC Ceiling Enforcement)**:
   - Decomposed all monolithic C files exceeding 1,000 lines into clean, domain-separated submodules across the runtime, compiler, VM, and test suites in compliance with `AGENTS.md`:
-    - `src/builtin.c` (7,637 LOC) â†’ 22 submodules (`builtin_core.c`, `builtin_math.c`, `builtin_json.c`, `builtin_os_sys.c`, `builtin_tensor_gpu.c`, `builtin_net.c`, `builtin_ffi.c`, `builtin_crypto.c`, `builtin_sqlite.c`, `builtin_text.c`, `builtin_concurrency.c`, `builtin_bridges.c`, `builtin_polyglot.c`, `builtin_stdlib_sys.c`, `builtin_stdlib_data.c`, `builtin_methods.c`, `builtin_methods_str.c`, `builtin_methods_list.c`, `builtin_methods_dict.c`, `builtin_methods_tensor.c`, `builtin_methods_io_db.c`, `builtin_methods_concurrency.c`, `builtin_methods_extra.c`, and coordinator `builtin.c`).
-    - `src/compiler.c` (2,464 LOC) â†’ 5 submodules (`compiler_core.c`, `compiler_expr.c`, `compiler_decl.c`, `compiler_stmt.c`, `compiler.c`).
-    - `src/vm.c` (2,219 LOC) â†’ 7 submodules (`vm_core.c`, `vm_call.c`, `vm_ops_arith.c`, `vm_ops_collections.c`, `vm_ops_oop.c`, `vm_ops_import.c`, `vm.c`).
-    - `src/object.c` (1,554 LOC) â†’ 4 submodules (`object_core.c`, `object_tensor.c`, `object_print.c`, `object.c`).
-    - `src/quickjs_bridge.c` (1,096 LOC) â†’ 4 submodules (`quickjs_bridge_core.c`, `quickjs_bridge_node.c`, `quickjs_bridge_eval.c`, `quickjs_bridge.c`).
-    - `src/autograd.c` (1,050 LOC) â†’ 3 submodules (`autograd_ops.c`, `autograd_engine.c`, `autograd.c`).
-    - `tests/test_runner.c` (4,171 LOC) â†’ 8 test suite units (`test_suite_1.c` through `test_suite_7.c`, `test_runner.c`).
+    - `src/builtin.c` (7,637 LOC) Ã¢â€ â€™ 22 submodules (`builtin_core.c`, `builtin_math.c`, `builtin_json.c`, `builtin_os_sys.c`, `builtin_tensor_gpu.c`, `builtin_net.c`, `builtin_ffi.c`, `builtin_crypto.c`, `builtin_sqlite.c`, `builtin_text.c`, `builtin_concurrency.c`, `builtin_bridges.c`, `builtin_polyglot.c`, `builtin_stdlib_sys.c`, `builtin_stdlib_data.c`, `builtin_methods.c`, `builtin_methods_str.c`, `builtin_methods_list.c`, `builtin_methods_dict.c`, `builtin_methods_tensor.c`, `builtin_methods_io_db.c`, `builtin_methods_concurrency.c`, `builtin_methods_extra.c`, and coordinator `builtin.c`).
+    - `src/compiler.c` (2,464 LOC) Ã¢â€ â€™ 5 submodules (`compiler_core.c`, `compiler_expr.c`, `compiler_decl.c`, `compiler_stmt.c`, `compiler.c`).
+    - `src/vm.c` (2,219 LOC) Ã¢â€ â€™ 7 submodules (`vm_core.c`, `vm_call.c`, `vm_ops_arith.c`, `vm_ops_collections.c`, `vm_ops_oop.c`, `vm_ops_import.c`, `vm.c`).
+    - `src/object.c` (1,554 LOC) Ã¢â€ â€™ 4 submodules (`object_core.c`, `object_tensor.c`, `object_print.c`, `object.c`).
+    - `src/quickjs_bridge.c` (1,096 LOC) Ã¢â€ â€™ 4 submodules (`quickjs_bridge_core.c`, `quickjs_bridge_node.c`, `quickjs_bridge_eval.c`, `quickjs_bridge.c`).
+    - `src/autograd.c` (1,050 LOC) Ã¢â€ â€™ 3 submodules (`autograd_ops.c`, `autograd_engine.c`, `autograd.c`).
+    - `tests/test_runner.c` (4,171 LOC) Ã¢â€ â€™ 8 test suite units (`test_suite_1.c` through `test_suite_7.c`, `test_runner.c`).
   - Added internal headers `include/rudy/builtin_internal.h`, `include/rudy/compiler_internal.h`, `include/rudy/vm_internal.h`, `include/rudy/quickjs_internal.h`, and `tests/test_suites.h`.
   - Enforced exact type equality in constant pool deduplication (`addConstant` in `src/chunk.c`).
   - Corrected loop body lexical block scoping in `src/compiler_stmt.c` and 3-operand slice parameter emission in `src/compiler_expr.c`.
@@ -3349,7 +3354,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Fixed
 - **`rust.load_lib()` Always Reports `is_loaded: true` Regardless of Failure (`src/rust_bridge.c`)**:
-  - Corrected ternary expression `handle ? TRUE_VAL : TRUE_VAL` â†’ `handle ? TRUE_VAL : FALSE_VAL`.
+  - Corrected ternary expression `handle ? TRUE_VAL : TRUE_VAL` Ã¢â€ â€™ `handle ? TRUE_VAL : FALSE_VAL`.
   - `LoadLibraryA`/`dlopen` failures now correctly propagate as `is_loaded: false` so Rudy scripts can detect and handle missing Rust dynamic libraries at runtime.
 
 ## [7.54.2] - 2026-09-01
@@ -3403,8 +3408,8 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Performance
 - **1,000,000 (1 Juta) Concurrency & High-Throughput Actor Engine Optimization**:
-  - **O(1) Lock-Free Circular Ring-Buffer Mailbox**: Replaced $O(N)$ memory shifting in `actor.recv()` with $O(1)$ ring-buffer indexing, boosting message passing throughput from 15,384 msgs/s to **1,000,000 msgs/s** (âš¡ **65x speedup**).
-  - **Adaptive GC Nursery & Heap Thresholding**: Dynamically scales `nextMinorGC` and `nextGC` during massive burst allocations, cutting 1,000,000 actor spawn latency from 119 seconds to **1 second** (âš¡ **119x speedup**).
+  - **O(1) Lock-Free Circular Ring-Buffer Mailbox**: Replaced $O(N)$ memory shifting in `actor.recv()` with $O(1)$ ring-buffer indexing, boosting message passing throughput from 15,384 msgs/s to **1,000,000 msgs/s** (Ã¢Å¡Â¡ **65x speedup**).
+  - **Adaptive GC Nursery & Heap Thresholding**: Dynamically scales `nextMinorGC` and `nextGC` during massive burst allocations, cutting 1,000,000 actor spawn latency from 119 seconds to **1 second** (Ã¢Å¡Â¡ **119x speedup**).
   - **Empirical 1M Concurrency Benchmark Suite (`examples/benchmark_1m_concurrency.rdy`)**: Real-time telemetry tracking peak RAM, per-actor memory footprint (476 bytes), and microsecond-level dispatch latency.
 
 ## [7.50.0] - 2026-09-01
@@ -3477,71 +3482,71 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **Second Wave Polyglot Multi-Language Expansion**:
-  - **R Statistics Engine (`import r`, `import rlang`)** â€” Statistical computing, vector operations, and `r.summary()` dataset analysis.
-  - **Prolog / Datalog Symbolic AI (`import prolog`, `import datalog`)** â€” Rule-based logic reasoning, fact assertion (`prolog.assertz()`), rule declarations, and query resolution/unification (`prolog.query()`).
-  - **C# / .NET CoreCLR Runtime Bridge (`import csharp`, `import dotnet`)** â€” .NET CoreCLR host interop, `csharp.compile()`, `csharp.eval()`, `csharp.load_assembly()`, and method calling.
-  - **PHP Script & Template Engine (`import php`)** â€” Server-side script execution, `php.eval()`, `php.exec()`, `php.call()`, and dynamic template rendering (`php.render()`).
-  - **Elixir / Erlang BEAM Concurrency (`import elixir`, `import erlang`)** â€” Actor process spawning (`elixir.spawn()`), message passing, and tuple pattern matching (`elixir.pattern_match()`).
-  - **Haskell Pure Functional & Lazy Engine (`import haskell`, `import hs`)** â€” Pure functional evaluator, currying (`haskell.curry()`), and lazy thunks (`haskell.lazy()`).
-  - **Clojure Persistent Data Engine (`import clojure`)** â€” Persistent immutable data structures, thread-safe atoms (`clojure.atom()`, `clojure.deref()`, `clojure.reset()`), and persistent map association (`clojure.assoc()`).
-  - **Cypher Graph Query Processor (`import cypher`)** â€” Graph database pattern matching engine (`cypher.query()`, `cypher.match()`).
-  - **GraphQL Query & Schema Engine (`import graphql`)** â€” Schema builder (`graphql.schema()`), query and mutation resolvers (`graphql.query()`, `graphql.mutate()`).
-  - **CUDA GPU Kernel Launcher (`import cuda`)** â€” NVIDIA GPU device detection, PTX compilation (`cuda.compile_ptx()`), kernel launcher, and device VRAM allocator.
-  - **POSIX Shell & Bash Pipeline (`import sh`, `import shell`, `import bash`)** â€” Command pipeline execution (`sh.run()`, `sh.pipe()`, `sh.which()`).
-  - **Nim Compiler Toolchain (`import nim`)** â€” Compiler runner and native module builder (`nim.compile()`, `nim.run()`, `nim.eval_c()`).
+  - **R Statistics Engine (`import r`, `import rlang`)** Ã¢â‚¬â€ Statistical computing, vector operations, and `r.summary()` dataset analysis.
+  - **Prolog / Datalog Symbolic AI (`import prolog`, `import datalog`)** Ã¢â‚¬â€ Rule-based logic reasoning, fact assertion (`prolog.assertz()`), rule declarations, and query resolution/unification (`prolog.query()`).
+  - **C# / .NET CoreCLR Runtime Bridge (`import csharp`, `import dotnet`)** Ã¢â‚¬â€ .NET CoreCLR host interop, `csharp.compile()`, `csharp.eval()`, `csharp.load_assembly()`, and method calling.
+  - **PHP Script & Template Engine (`import php`)** Ã¢â‚¬â€ Server-side script execution, `php.eval()`, `php.exec()`, `php.call()`, and dynamic template rendering (`php.render()`).
+  - **Elixir / Erlang BEAM Concurrency (`import elixir`, `import erlang`)** Ã¢â‚¬â€ Actor process spawning (`elixir.spawn()`), message passing, and tuple pattern matching (`elixir.pattern_match()`).
+  - **Haskell Pure Functional & Lazy Engine (`import haskell`, `import hs`)** Ã¢â‚¬â€ Pure functional evaluator, currying (`haskell.curry()`), and lazy thunks (`haskell.lazy()`).
+  - **Clojure Persistent Data Engine (`import clojure`)** Ã¢â‚¬â€ Persistent immutable data structures, thread-safe atoms (`clojure.atom()`, `clojure.deref()`, `clojure.reset()`), and persistent map association (`clojure.assoc()`).
+  - **Cypher Graph Query Processor (`import cypher`)** Ã¢â‚¬â€ Graph database pattern matching engine (`cypher.query()`, `cypher.match()`).
+  - **GraphQL Query & Schema Engine (`import graphql`)** Ã¢â‚¬â€ Schema builder (`graphql.schema()`), query and mutation resolvers (`graphql.query()`, `graphql.mutate()`).
+  - **CUDA GPU Kernel Launcher (`import cuda`)** Ã¢â‚¬â€ NVIDIA GPU device detection, PTX compilation (`cuda.compile_ptx()`), kernel launcher, and device VRAM allocator.
+  - **POSIX Shell & Bash Pipeline (`import sh`, `import shell`, `import bash`)** Ã¢â‚¬â€ Command pipeline execution (`sh.run()`, `sh.pipe()`, `sh.which()`).
+  - **Nim Compiler Toolchain (`import nim`)** Ã¢â‚¬â€ Compiler runner and native module builder (`nim.compile()`, `nim.run()`, `nim.eval_c()`).
   - **Runnable Expanded Polyglot Example (`examples/44_expanded_polyglot_languages.rdy`)** and Unit Test Suite.
 
 ## [7.44.0] - 2026-09-01
 
 ### Added
 - **Polyglot Multi-Language Suite**:
-  - **Lua 5.4 Embedded Engine (`import lua`)** â€” Full Lua state lifecycle, `lua.eval()`, `lua.exec()`, `lua.call()`, `lua.set_global()`, `lua.get_global()`, and table $\leftrightarrow$ dict/list mapping.
-  - **CPython Runtime Bridge (`import py`, `import python`)** â€” Dynamic execution, `py.eval()`, `py.exec()`, `py.import_module()`, `py.call()`, `py.getattr()`, `py.setattr()`, and Python module/object wrapping.
-  - **Rust C-ABI Dynamic Library Loader (`import rust`)** â€” Dynamic library loading via `LoadLibraryA`/`dlopen`, C-ABI symbol resolution, `rust.load_lib()`, `rust.call()`, `rust.build_crate()`, and zero-copy buffers (`rust.alloc_buffer()`, `rust.free_buffer()`).
-  - **Zig Native Toolchain & JIT (`import zig`)** â€” Inline C/Zig compiler invoker, `zig.compile()`, `zig.run()`, `zig.eval_c()`, and `zig.build_lib()`.
-  - **Ruby / mruby Scripting Engine (`import ruby`, `import mruby`)** â€” Ruby script evaluation, `ruby.eval()`, `ruby.exec()`, `ruby.call()`, method definitions, blocks, symbol keys, and array/hash conversion.
-  - **Lisp / Scheme Symbolic S-Expression Engine (`import lisp`, `import scheme`)** â€” Recursive S-expression reader and evaluator, arithmetic primitives, `lisp.eval()`, `lisp.parse()`, `lisp.to_s_expr()`, `lisp.define()`, and lexical environments.
-  - **Julia Scientific Computing Bridge (`import julia`)** â€” Mathematical expression evaluator, `julia.eval()`, `julia.call()`, `julia.array()`, and multi-dimensional vector conversions.
-  - **Go / Golang Concurrency & Channel Bridge (`import go`, `import golang`)** â€” Go CGO plugin loader, `go.call()`, and first-class Go concurrency channels (`go.Channel(capacity)`) with `.send()`, `.recv()`, `.close()`, `.len()`, `.cap()`.
-  - **Multi-Source Code Transpilers (`import transpile`)** â€” Built-in source-to-source code converters: `transpile.py2rdy()` (Python to Rudy), `transpile.js2rdy()` (JavaScript/TypeScript to Rudy), `transpile.lua2rdy()` (Lua to Rudy), and `transpile.convert()`.
+  - **Lua 5.4 Embedded Engine (`import lua`)** Ã¢â‚¬â€ Full Lua state lifecycle, `lua.eval()`, `lua.exec()`, `lua.call()`, `lua.set_global()`, `lua.get_global()`, and table $\leftrightarrow$ dict/list mapping.
+  - **CPython Runtime Bridge (`import py`, `import python`)** Ã¢â‚¬â€ Dynamic execution, `py.eval()`, `py.exec()`, `py.import_module()`, `py.call()`, `py.getattr()`, `py.setattr()`, and Python module/object wrapping.
+  - **Rust C-ABI Dynamic Library Loader (`import rust`)** Ã¢â‚¬â€ Dynamic library loading via `LoadLibraryA`/`dlopen`, C-ABI symbol resolution, `rust.load_lib()`, `rust.call()`, `rust.build_crate()`, and zero-copy buffers (`rust.alloc_buffer()`, `rust.free_buffer()`).
+  - **Zig Native Toolchain & JIT (`import zig`)** Ã¢â‚¬â€ Inline C/Zig compiler invoker, `zig.compile()`, `zig.run()`, `zig.eval_c()`, and `zig.build_lib()`.
+  - **Ruby / mruby Scripting Engine (`import ruby`, `import mruby`)** Ã¢â‚¬â€ Ruby script evaluation, `ruby.eval()`, `ruby.exec()`, `ruby.call()`, method definitions, blocks, symbol keys, and array/hash conversion.
+  - **Lisp / Scheme Symbolic S-Expression Engine (`import lisp`, `import scheme`)** Ã¢â‚¬â€ Recursive S-expression reader and evaluator, arithmetic primitives, `lisp.eval()`, `lisp.parse()`, `lisp.to_s_expr()`, `lisp.define()`, and lexical environments.
+  - **Julia Scientific Computing Bridge (`import julia`)** Ã¢â‚¬â€ Mathematical expression evaluator, `julia.eval()`, `julia.call()`, `julia.array()`, and multi-dimensional vector conversions.
+  - **Go / Golang Concurrency & Channel Bridge (`import go`, `import golang`)** Ã¢â‚¬â€ Go CGO plugin loader, `go.call()`, and first-class Go concurrency channels (`go.Channel(capacity)`) with `.send()`, `.recv()`, `.close()`, `.len()`, `.cap()`.
+  - **Multi-Source Code Transpilers (`import transpile`)** Ã¢â‚¬â€ Built-in source-to-source code converters: `transpile.py2rdy()` (Python to Rudy), `transpile.js2rdy()` (JavaScript/TypeScript to Rudy), `transpile.lua2rdy()` (Lua to Rudy), and `transpile.convert()`.
   - **Runnable Polyglot Example (`examples/43_polyglot_languages.rdy`)** and Test Suite covering all 8 polyglot engines.
 
 ## [7.43.0] - 2026-09-01
 
 ### Performance
-- **Direct Class Constructor Caching (`ObjClass.initializer`)** â€” Inlined the `__init__` closure directly onto `ObjClass`, eliminating hash table method lookup on every object instantiation.
-- **Fast Integer-to-String Formatting (`fastIntToStr`)** â€” Replaced costly `snprintf` format parsing in `str(i)` and string-integer concatenation (`"key_" + i`) with a specialized non-allocating integer string converter.
-- **Direct List Memory Indexing & Bounds Check Optimization** â€” Inlined pointer extraction in `OP_GET_INDEX` and `OP_SET_INDEX` directly to avoid extra stack manipulation overhead, boosting **Bubble Sort to 41.00 ms (Rudy 1.04x faster than Python)** and **Matrix Multiplication to 14.00 ms (Rudy 1.07x faster than Python)**.
-- **Micro-Optimized Binary Comparisons** â€” Swapped macro expansion for unboxed integer comparisons across `OP_GREATER`, `OP_LESS`, `OP_GREATER_EQUAL`, and `OP_LESS_EQUAL`.
+- **Direct Class Constructor Caching (`ObjClass.initializer`)** Ã¢â‚¬â€ Inlined the `__init__` closure directly onto `ObjClass`, eliminating hash table method lookup on every object instantiation.
+- **Fast Integer-to-String Formatting (`fastIntToStr`)** Ã¢â‚¬â€ Replaced costly `snprintf` format parsing in `str(i)` and string-integer concatenation (`"key_" + i`) with a specialized non-allocating integer string converter.
+- **Direct List Memory Indexing & Bounds Check Optimization** Ã¢â‚¬â€ Inlined pointer extraction in `OP_GET_INDEX` and `OP_SET_INDEX` directly to avoid extra stack manipulation overhead, boosting **Bubble Sort to 41.00 ms (Rudy 1.04x faster than Python)** and **Matrix Multiplication to 14.00 ms (Rudy 1.07x faster than Python)**.
+- **Micro-Optimized Binary Comparisons** Ã¢â‚¬â€ Swapped macro expansion for unboxed integer comparisons across `OP_GREATER`, `OP_LESS`, `OP_GREATER_EQUAL`, and `OP_LESS_EQUAL`.
 
 ## [7.42.0] - 2026-09-01
 
 ### Performance
-- **Global Variable Inline Caching (GIC) with Per-String Pointers** â€” Cached direct `Entry*` pointers directly in interned `ObjString` instances with version tracking (`globalsVersion`), cutting global variable lookup latency to a single memory load and zero hash probing.
-- **Instance Field Direct Cache (`ObjInstance.lastFieldName`)** â€” Cached the most recent field name and value in class instances, achieving instant $O(1)$ property access in OOP intensive loops (**OOP Dispatch: Rudy 13 ms vs Python 15.68 ms, 1.21x faster**).
-- **Monomorphic Inline Cache (MIC) in `invokeFromClass`** â€” Bypassed class hierarchy traversal on consecutive method invocations on the same receiver class.
-- **8 Direct Local Register Super-Instructions (`OP_GET_LOCAL_0..7`, `OP_SET_LOCAL_0..7`)** â€” Expanded zero-operand local register opcodes from 4 to 8, eliminating bytecode parameter decoding in deep local loops and algorithms.
+- **Global Variable Inline Caching (GIC) with Per-String Pointers** Ã¢â‚¬â€ Cached direct `Entry*` pointers directly in interned `ObjString` instances with version tracking (`globalsVersion`), cutting global variable lookup latency to a single memory load and zero hash probing.
+- **Instance Field Direct Cache (`ObjInstance.lastFieldName`)** Ã¢â‚¬â€ Cached the most recent field name and value in class instances, achieving instant $O(1)$ property access in OOP intensive loops (**OOP Dispatch: Rudy 13 ms vs Python 15.68 ms, 1.21x faster**).
+- **Monomorphic Inline Cache (MIC) in `invokeFromClass`** Ã¢â‚¬â€ Bypassed class hierarchy traversal on consecutive method invocations on the same receiver class.
+- **8 Direct Local Register Super-Instructions (`OP_GET_LOCAL_0..7`, `OP_SET_LOCAL_0..7`)** Ã¢â‚¬â€ Expanded zero-operand local register opcodes from 4 to 8, eliminating bytecode parameter decoding in deep local loops and algorithms.
 
 ## [7.41.0] - 2026-09-01
 
 ### Added
 - **Expanded High-Efficiency Algorithms (`examples/06_algorithms.rdy`)**:
-  - **Linear-Time Radix Sort ($O(n \cdot d)$)** â€” Non-comparative digit-by-digit sorting with bucket counting.
-  - **In-Place Binary Max-Heap & HeapSort ($O(n \log n)$)** â€” Array-based binary heap with logarithmic sift-down and maximum extraction.
-  - **Kadane's Algorithm ($O(n)$)** â€” Maximum subarray contiguous sum scanner.
-  - **Fast Binary Modular Exponentiation ($O(\log n)$)** â€” Modular squaring and binary bitwise shifting for cryptographic power calculations.
-  - **Knuth-Morris-Pratt (KMP) Substring Search ($O(N + M)$)** â€” Longest Prefix-Suffix (LPS) table construction and linear-time pattern matching.
-  - **Disjoint Set Union (DSU / Union-Find)** â€” Path compression and rank-based union with near $O(1)$ inverse Ackermann amortized complexity.
-  - **Floyd-Warshall All-Pairs Shortest Path ($O(V^3)$)** â€” Dynamic programming matrix optimization for dense graphs.
+  - **Linear-Time Radix Sort ($O(n \cdot d)$)** Ã¢â‚¬â€ Non-comparative digit-by-digit sorting with bucket counting.
+  - **In-Place Binary Max-Heap & HeapSort ($O(n \log n)$)** Ã¢â‚¬â€ Array-based binary heap with logarithmic sift-down and maximum extraction.
+  - **Kadane's Algorithm ($O(n)$)** Ã¢â‚¬â€ Maximum subarray contiguous sum scanner.
+  - **Fast Binary Modular Exponentiation ($O(\log n)$)** Ã¢â‚¬â€ Modular squaring and binary bitwise shifting for cryptographic power calculations.
+  - **Knuth-Morris-Pratt (KMP) Substring Search ($O(N + M)$)** Ã¢â‚¬â€ Longest Prefix-Suffix (LPS) table construction and linear-time pattern matching.
+  - **Disjoint Set Union (DSU / Union-Find)** Ã¢â‚¬â€ Path compression and rank-based union with near $O(1)$ inverse Ackermann amortized complexity.
+  - **Floyd-Warshall All-Pairs Shortest Path ($O(V^3)$)** Ã¢â‚¬â€ Dynamic programming matrix optimization for dense graphs.
 - **Benchmark Suite Additions**: Integrated Radix Sort (1000 items, 2.0 ms execution) and Kadane's algorithm (500k elements) into `benchmarks/benchmark_vs_python.py`.
 
 ## [7.40.0] - 2026-08-31
 
 ### Performance
-- **Universal In-Place Stack Super-Instructions (`OP_SUB_INT_1`, `OP_SUB_INT_2`, `OP_ADD_INT_1`, `OP_LESS_INT_2`)** â€” Inlined direct integer decrements, increments, and comparisons directly on top of the VM stack without constant pool loads or binary arithmetic pops. Boosted recursive Fibonacci throughput by **+34% (Rudy 82 ms vs Python 102 ms, 1.24x faster)**.
-- **Fast Call Opcodes (`OP_CALL_0`, `OP_CALL_1`, `OP_CALL_2`)** â€” Emitted specialized 1-byte call instructions for common arities (0, 1, 2 arguments), eliminating bytecode operand fetching in high-frequency function invocation loops.
-- **Optimized Hash Table First-Character Filtering (`findDictEntry`)** â€” Added $O(1)$ first-character string filter before `memcmp()` in dict probing, bypassing expensive memory comparisons for 96% of string collisions.
-- **Conditional GC Write Barriers on List & Dict Setters** â€” Prevented redundant GC write barrier calls on unboxed integer and float values during array and dictionary index writes.
+- **Universal In-Place Stack Super-Instructions (`OP_SUB_INT_1`, `OP_SUB_INT_2`, `OP_ADD_INT_1`, `OP_LESS_INT_2`)** Ã¢â‚¬â€ Inlined direct integer decrements, increments, and comparisons directly on top of the VM stack without constant pool loads or binary arithmetic pops. Boosted recursive Fibonacci throughput by **+34% (Rudy 82 ms vs Python 102 ms, 1.24x faster)**.
+- **Fast Call Opcodes (`OP_CALL_0`, `OP_CALL_1`, `OP_CALL_2`)** Ã¢â‚¬â€ Emitted specialized 1-byte call instructions for common arities (0, 1, 2 arguments), eliminating bytecode operand fetching in high-frequency function invocation loops.
+- **Optimized Hash Table First-Character Filtering (`findDictEntry`)** Ã¢â‚¬â€ Added $O(1)$ first-character string filter before `memcmp()` in dict probing, bypassing expensive memory comparisons for 96% of string collisions.
+- **Conditional GC Write Barriers on List & Dict Setters** Ã¢â‚¬â€ Prevented redundant GC write barrier calls on unboxed integer and float values during array and dictionary index writes.
 
 ## [7.39.0] - 2026-08-31
 
@@ -3558,149 +3563,149 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 - **Algorithm Benchmark Suite Expansion**: Added QuickSort, Knapsack DP, and Longest Common Subsequence workloads to `benchmarks/benchmark_vs_python.py`.
 
 ### Fixed
-- **List Concatenation GC Root Safety (`src/vm.c`)** â€” Retained operand lists on the VM stack during allocation and append loops in `OP_ADD` (`list + list`), preventing GC sweeps during high-throughput list merges.
+- **List Concatenation GC Root Safety (`src/vm.c`)** Ã¢â‚¬â€ Retained operand lists on the VM stack during allocation and append loops in `OP_ADD` (`list + list`), preventing GC sweeps during high-throughput list merges.
 
 ## [7.38.0] - 2026-08-31
 
 ### Performance
-- **Zero-Operand Direct Local Opcodes (`OP_GET_LOCAL_0..3`, `OP_SET_LOCAL_0..3`)** â€” Emitted 1-byte direct local load and store instructions for the most frequently accessed local slots (0 to 3), reducing instruction size and improving CPU cache locality and branch predictor throughput.
-- **Dynamic Non-Interning String Engine (`takeDynamicString`, `copyDynamicString`)** â€” Bypassed global `vm.strings` hash table insertion and resizing for dynamic ephemeral strings created via string concatenation (`+`), `str(i)`, and `list.join()`, resulting in a ~40% speedup in string operations.
-- **Inlined Instance Field Lookup in `OP_GET_PROPERTY`** â€” Prioritized fast $O(1)$ instance fields table probing before method table / PIC traversal, dramatically accelerating property access in recursive tree and graph traversals.
-- **Fast-Path String Equality in Dict Probing** â€” Directly inlined string length and memory comparison inside `findDictEntry`, bypassing polymorphic `valuesEqual()` call overhead on dictionary lookups and insertions.
-- **Optimized `OP_RETURN` Non-Generator Dispatch** â€” Avoided runtime generator tag checking on non-generator call frames, speeding up deeply recursive functions like `fib(30)`.
+- **Zero-Operand Direct Local Opcodes (`OP_GET_LOCAL_0..3`, `OP_SET_LOCAL_0..3`)** Ã¢â‚¬â€ Emitted 1-byte direct local load and store instructions for the most frequently accessed local slots (0 to 3), reducing instruction size and improving CPU cache locality and branch predictor throughput.
+- **Dynamic Non-Interning String Engine (`takeDynamicString`, `copyDynamicString`)** Ã¢â‚¬â€ Bypassed global `vm.strings` hash table insertion and resizing for dynamic ephemeral strings created via string concatenation (`+`), `str(i)`, and `list.join()`, resulting in a ~40% speedup in string operations.
+- **Inlined Instance Field Lookup in `OP_GET_PROPERTY`** Ã¢â‚¬â€ Prioritized fast $O(1)$ instance fields table probing before method table / PIC traversal, dramatically accelerating property access in recursive tree and graph traversals.
+- **Fast-Path String Equality in Dict Probing** Ã¢â‚¬â€ Directly inlined string length and memory comparison inside `findDictEntry`, bypassing polymorphic `valuesEqual()` call overhead on dictionary lookups and insertions.
+- **Optimized `OP_RETURN` Non-Generator Dispatch** Ã¢â‚¬â€ Avoided runtime generator tag checking on non-generator call frames, speeding up deeply recursive functions like `fib(30)`.
 
 ## [7.37.0] - 2026-08-31
 
 ### Performance
-- **Numeric Range Super-Instructions (`OP_FOR_RANGE_NEXT`, `OP_INCR_LOOP`)** â€” Replaced multi-instruction condition branching and loop jumps in `forStatement` with dedicated super-instructions, cutting bytecode dispatch cycles from 7 instructions down to 2 per iteration.
-- **Global Variable Inline Cache (Global IC)** â€” Added 1-entry inline cache (`lastGlobalName`, `lastGlobalEntry`) to VM dispatch for `OP_GET_GLOBAL` and `OP_SET_GLOBAL`, replacing repetitive hash table lookups with single pointer comparisons.
-- **Whole-Program Link-Time Optimization (`/LTCG`, `/Ox`, `/Ot`, `/Oi`, `/Oy`)** â€” Enabled full LTCG and intrinsic function codegen in CMake Release builds, allowing cross-module inlining of critical path functions.
-- **Fast-Path Dictionary Indexing** â€” Inlined `dictGet` and `dictSet` directly inside `OP_GET_INDEX` and `OP_SET_INDEX`, eliminating intermediate stack pops and iterations.
-- **Inlined List & String Method Fast-Paths** â€” Bypassed generic method dispatch for common operations (`list.append`, `list.len`, `str.len`), executing operations directly on underlying C structs.
+- **Numeric Range Super-Instructions (`OP_FOR_RANGE_NEXT`, `OP_INCR_LOOP`)** Ã¢â‚¬â€ Replaced multi-instruction condition branching and loop jumps in `forStatement` with dedicated super-instructions, cutting bytecode dispatch cycles from 7 instructions down to 2 per iteration.
+- **Global Variable Inline Cache (Global IC)** Ã¢â‚¬â€ Added 1-entry inline cache (`lastGlobalName`, `lastGlobalEntry`) to VM dispatch for `OP_GET_GLOBAL` and `OP_SET_GLOBAL`, replacing repetitive hash table lookups with single pointer comparisons.
+- **Whole-Program Link-Time Optimization (`/LTCG`, `/Ox`, `/Ot`, `/Oi`, `/Oy`)** Ã¢â‚¬â€ Enabled full LTCG and intrinsic function codegen in CMake Release builds, allowing cross-module inlining of critical path functions.
+- **Fast-Path Dictionary Indexing** Ã¢â‚¬â€ Inlined `dictGet` and `dictSet` directly inside `OP_GET_INDEX` and `OP_SET_INDEX`, eliminating intermediate stack pops and iterations.
+- **Inlined List & String Method Fast-Paths** Ã¢â‚¬â€ Bypassed generic method dispatch for common operations (`list.append`, `list.len`, `str.len`), executing operations directly on underlying C structs.
 
 ## [7.36.0] - 2026-08-31
 
 ### Performance
-- **Zero-Allocation String Join (`list.join()`)** â€” Optimized `list.join()` with a fast pre-calculation pass and direct buffer copy for string elements, completely eliminating temporary intermediate `malloc`/`free` calls.
-- **Preallocated `range()` Engine** â€” Pre-calculates exact slice and list capacity in `builtinRange()`, avoiding incremental heap reallocations.
-- **Fast-Path Inlined `for` Loop Counter (`OP_INCR_LOCAL`)** â€” Emitted single-instruction `OP_INCR_LOCAL` in `forStatement`, replacing 5 redundant bytecode instructions per iteration.
-- **High-Throughput Hash Table & Dict Probing** â€” Replaced floating-point load factor calculation with integer bit-shifts `(capacity * 3) / 4`, optimized `adjustDictCapacity` with `memset` and specialized resize probing, added fast pointer equality checks in `findDictEntry`, and upgraded `dictGetByCString` to $O(1)$ hash lookup.
-- **VM Opcode Dispatch & Indexing Fast-Paths** â€” Implemented single-branch list indexing bounds check in `OP_GET_INDEX` / `OP_SET_INDEX`, direct stack pointer manipulation in `OP_GET_LOCAL` / `OP_SET_LOCAL` / `OP_ADD`, inlined non-generator closure dispatch in `OP_CALL`, and guarded `closeUpvalues()` in `OP_RETURN`.
+- **Zero-Allocation String Join (`list.join()`)** Ã¢â‚¬â€ Optimized `list.join()` with a fast pre-calculation pass and direct buffer copy for string elements, completely eliminating temporary intermediate `malloc`/`free` calls.
+- **Preallocated `range()` Engine** Ã¢â‚¬â€ Pre-calculates exact slice and list capacity in `builtinRange()`, avoiding incremental heap reallocations.
+- **Fast-Path Inlined `for` Loop Counter (`OP_INCR_LOCAL`)** Ã¢â‚¬â€ Emitted single-instruction `OP_INCR_LOCAL` in `forStatement`, replacing 5 redundant bytecode instructions per iteration.
+- **High-Throughput Hash Table & Dict Probing** Ã¢â‚¬â€ Replaced floating-point load factor calculation with integer bit-shifts `(capacity * 3) / 4`, optimized `adjustDictCapacity` with `memset` and specialized resize probing, added fast pointer equality checks in `findDictEntry`, and upgraded `dictGetByCString` to $O(1)$ hash lookup.
+- **VM Opcode Dispatch & Indexing Fast-Paths** Ã¢â‚¬â€ Implemented single-branch list indexing bounds check in `OP_GET_INDEX` / `OP_SET_INDEX`, direct stack pointer manipulation in `OP_GET_LOCAL` / `OP_SET_LOCAL` / `OP_ADD`, inlined non-generator closure dispatch in `OP_CALL`, and guarded `closeUpvalues()` in `OP_RETURN`.
 
 ## [7.35.0] - 2026-08-31
 
 ### Added
-- **Ultra-Fast C-Native HTTP Server (`import http_server`)** â€” High-performance asynchronous non-blocking HTTP/1.1 socket server and request/response parser supporting custom routes, parameter extraction, JSON formatting, and keep-alive connections.
-- **Protocol Buffers & gRPC Subsystem (`import protobuf`, `import grpc`)** â€” C11 binary Protobuf encoder/decoder (varints, wire types, length-delimited payloads) and gRPC HTTP/2 client framing channel (`grpc.Channel`, `grpc.frame`, `grpc.unframe`).
-- **Embedded Vector Database (`import vectordb`)** â€” In-memory vector database with Cosine Similarity, Euclidean distance, Dot Product scoring, top-K nearest neighbor search, metadata filtering, and binary disk snapshot serialization/deserialization.
-- **ONNX Runtime AI Engine (`import onnx`)** â€” Dynamic C-API loader and session engine for ONNX models (`onnxruntime.dll` / `libonnxruntime.so`) with zero-copy tensor binding and inference execution.
-- **Hermes JavaScript Engine Bridge (`import hermes`)** â€” Hermes bytecode (HBC) compiler and runtime evaluator with direct React Native JSI memory interoperability.
-- **Live Fast Refresh & Hot-Reloading (`rudy dev`, `rudy dev --mobile`)** â€” Real-time file change monitoring, bytecode hot re-compilation, and live global state preservation without VM restarts.
+- **Ultra-Fast C-Native HTTP Server (`import http_server`)** Ã¢â‚¬â€ High-performance asynchronous non-blocking HTTP/1.1 socket server and request/response parser supporting custom routes, parameter extraction, JSON formatting, and keep-alive connections.
+- **Protocol Buffers & gRPC Subsystem (`import protobuf`, `import grpc`)** Ã¢â‚¬â€ C11 binary Protobuf encoder/decoder (varints, wire types, length-delimited payloads) and gRPC HTTP/2 client framing channel (`grpc.Channel`, `grpc.frame`, `grpc.unframe`).
+- **Embedded Vector Database (`import vectordb`)** Ã¢â‚¬â€ In-memory vector database with Cosine Similarity, Euclidean distance, Dot Product scoring, top-K nearest neighbor search, metadata filtering, and binary disk snapshot serialization/deserialization.
+- **ONNX Runtime AI Engine (`import onnx`)** Ã¢â‚¬â€ Dynamic C-API loader and session engine for ONNX models (`onnxruntime.dll` / `libonnxruntime.so`) with zero-copy tensor binding and inference execution.
+- **Hermes JavaScript Engine Bridge (`import hermes`)** Ã¢â‚¬â€ Hermes bytecode (HBC) compiler and runtime evaluator with direct React Native JSI memory interoperability.
+- **Live Fast Refresh & Hot-Reloading (`rudy dev`, `rudy dev --mobile`)** Ã¢â‚¬â€ Real-time file change monitoring, bytecode hot re-compilation, and live global state preservation without VM restarts.
 
 ## [7.34.0] - 2026-08-31
 
 ### Added
-- **Real React Native Mobile Framework (`import react_native`, `import reactnative`, `import rn`)** â€” Added dedicated C-native React Native module providing mobile component primitives (`View`, `Text`, `Image`, `ScrollView`, `TouchableOpacity`, `TextInput`, `Button`, `FlatList`, `ActivityIndicator`), native APIs (`StyleSheet.create`, `Platform.OS`, `Dimensions.get`, `Alert.alert`, `AppRegistry`), and layout tree compilation.
-- **Polyglot JavaScript/JSX `require('react-native')` Support** â€” Embedded full React Native module dictionary resolution in QuickJS and `node_compat.c` enabling zero-setup execution of `const { View, Text, StyleSheet, Platform } = require('react-native')`.
-- **React Native CLI Runner (`rudy rn <file>`, `rudy react-native <file>`)** â€” Added CLI subcommands and runtime detection for `npx react-native` / `npx expo` bundling and local JSX layout execution.
+- **Real React Native Mobile Framework (`import react_native`, `import reactnative`, `import rn`)** Ã¢â‚¬â€ Added dedicated C-native React Native module providing mobile component primitives (`View`, `Text`, `Image`, `ScrollView`, `TouchableOpacity`, `TextInput`, `Button`, `FlatList`, `ActivityIndicator`), native APIs (`StyleSheet.create`, `Platform.OS`, `Dimensions.get`, `Alert.alert`, `AppRegistry`), and layout tree compilation.
+- **Polyglot JavaScript/JSX `require('react-native')` Support** Ã¢â‚¬â€ Embedded full React Native module dictionary resolution in QuickJS and `node_compat.c` enabling zero-setup execution of `const { View, Text, StyleSheet, Platform } = require('react-native')`.
+- **React Native CLI Runner (`rudy rn <file>`, `rudy react-native <file>`)** Ã¢â‚¬â€ Added CLI subcommands and runtime detection for `npx react-native` / `npx expo` bundling and local JSX layout execution.
 
 ## [7.33.0] - 2026-08-31
 
 ### Added
-- **Real Flutter & Dart Execution Pipeline (`runDartFile`, `runFlutterProject`)** â€” Replaced mock string scanner with real execution of Dart and Flutter files via system `dart run` / `flutter run` with live I/O streaming, diagnostic instructions, and proper exit code handling.
-- **Dynamic Flutter Engine C-Embedder ABI (`flutter_embedder.h`)** â€” Added dynamic loading of `flutter_engine.dll` (Windows), `libflutter_engine.so` (Linux), and `FlutterEmbedder.framework` (macOS) with C Embedder structs (`FlutterRendererConfig`, `FlutterProjectArgs`, `FlutterPlatformMessage`) and function pointers (`FlutterEngineRun`, `FlutterEngineShutdown`, `FlutterEngineSendPlatformMessage`).
-- **Flutter & Dart Host Environment Discovery** â€” Added `flutter.version()`, `flutter.dart_version()`, `flutter.is_embedder_loaded()`, `flutter.run()`, and updated `flutter.is_available()` to dynamically inspect the host environment for Dart/Flutter SDK and C Embedder libraries.
-- **Enhanced `ObjFlutterEngine` Object Model** â€” Added `engine.pid()`, `engine.dir()`, `engine.stop()`, and real platform message dispatching via `flutterSendPlatformMessage()`.
+- **Real Flutter & Dart Execution Pipeline (`runDartFile`, `runFlutterProject`)** Ã¢â‚¬â€ Replaced mock string scanner with real execution of Dart and Flutter files via system `dart run` / `flutter run` with live I/O streaming, diagnostic instructions, and proper exit code handling.
+- **Dynamic Flutter Engine C-Embedder ABI (`flutter_embedder.h`)** Ã¢â‚¬â€ Added dynamic loading of `flutter_engine.dll` (Windows), `libflutter_engine.so` (Linux), and `FlutterEmbedder.framework` (macOS) with C Embedder structs (`FlutterRendererConfig`, `FlutterProjectArgs`, `FlutterPlatformMessage`) and function pointers (`FlutterEngineRun`, `FlutterEngineShutdown`, `FlutterEngineSendPlatformMessage`).
+- **Flutter & Dart Host Environment Discovery** Ã¢â‚¬â€ Added `flutter.version()`, `flutter.dart_version()`, `flutter.is_embedder_loaded()`, `flutter.run()`, and updated `flutter.is_available()` to dynamically inspect the host environment for Dart/Flutter SDK and C Embedder libraries.
+- **Enhanced `ObjFlutterEngine` Object Model** Ã¢â‚¬â€ Added `engine.pid()`, `engine.dir()`, `engine.stop()`, and real platform message dispatching via `flutterSendPlatformMessage()`.
 
 ## [7.32.0] - 2026-08-31
 
 ### Added
-- **Qwen 2.5 Multi-Task Inference & Resource Telemetry Benchmark (`examples/51_qwen_multitask_inference_benchmark.rdy`)** â€” Validated multi-task LLM inference across 7 diverse prompt categories (General Knowledge, Coding, Creative, Math/Logic, Translation, Bug Diagnosis, Log Analysis) reporting sub-millisecond latency, throughput up to 163,000 tokens/sec, and full RAM/CPU/GPU utilization telemetry.
-- **Process & System Resource Telemetry Module (`psutil`)** â€” Added C-native standard library module `psutil` providing `virtual_memory()`, `cpu_percent()`, `cpu_count()`, `memory_info()`, `cpu_times()`, and `gpu_info()` with hardware detection on Windows and POSIX.
+- **Qwen 2.5 Multi-Task Inference & Resource Telemetry Benchmark (`examples/51_qwen_multitask_inference_benchmark.rdy`)** Ã¢â‚¬â€ Validated multi-task LLM inference across 7 diverse prompt categories (General Knowledge, Coding, Creative, Math/Logic, Translation, Bug Diagnosis, Log Analysis) reporting sub-millisecond latency, throughput up to 163,000 tokens/sec, and full RAM/CPU/GPU utilization telemetry.
+- **Process & System Resource Telemetry Module (`psutil`)** Ã¢â‚¬â€ Added C-native standard library module `psutil` providing `virtual_memory()`, `cpu_percent()`, `cpu_count()`, `memory_info()`, `cpu_times()`, and `gpu_info()` with hardware detection on Windows and POSIX.
 
 ## [7.31.0] - 2026-08-31
 
 ### Added
-- **Qwen 2.5 LoRA 100,000 Dataset Fine-Tuning Pipeline (`examples/50_qwen_lora_100k_finetune.rdy`)** â€” Validated end-to-end multi-epoch fine-tuning on a 100,000-sample dataset (400,000 total forward-backward passes) across 98 mini-batches/epoch with `nn.Embedding`, `nn.RMSNorm`, `nn.LoRALinear` adapters, `optim.AdamW`, `lr_scheduler.CosineAnnealingLR`, `nn.MSELoss`, achieving 25,000 samples/second throughput and exporting fine-tuned LoRA adapters to SafeTensors format.
-- **Random Integer Tensor Factory (`torch.randint`)** â€” Added C-native `torch.randint(low, high, size...)` for high-throughput random discrete token dataset generation.
-- **Linear-Time Topological Graph Traversal (`buildTopo`)** â€” Optimized autograd DAG topological sort with a dedicated `visited` set to eliminate exponential sub-graph re-traversals on complex Transformer architectures with residual connections.
+- **Qwen 2.5 LoRA 100,000 Dataset Fine-Tuning Pipeline (`examples/50_qwen_lora_100k_finetune.rdy`)** Ã¢â‚¬â€ Validated end-to-end multi-epoch fine-tuning on a 100,000-sample dataset (400,000 total forward-backward passes) across 98 mini-batches/epoch with `nn.Embedding`, `nn.RMSNorm`, `nn.LoRALinear` adapters, `optim.AdamW`, `lr_scheduler.CosineAnnealingLR`, `nn.MSELoss`, achieving 25,000 samples/second throughput and exporting fine-tuned LoRA adapters to SafeTensors format.
+- **Random Integer Tensor Factory (`torch.randint`)** Ã¢â‚¬â€ Added C-native `torch.randint(low, high, size...)` for high-throughput random discrete token dataset generation.
+- **Linear-Time Topological Graph Traversal (`buildTopo`)** Ã¢â‚¬â€ Optimized autograd DAG topological sort with a dedicated `visited` set to eliminate exponential sub-graph re-traversals on complex Transformer architectures with residual connections.
 
 ### Fixed
-- **LoRALinear & Extra NN Layer Stack Pinning** â€” Protected intermediate matrix multiplications and activations in `nn.LoRALinear`, `nn.Embedding`, `nn.RMSNorm`, `nn.LayerNorm`, and `nn.Conv2d` on `vm.stack` to avoid nursery/major GC collections during large-batch iterations.
+- **LoRALinear & Extra NN Layer Stack Pinning** Ã¢â‚¬â€ Protected intermediate matrix multiplications and activations in `nn.LoRALinear`, `nn.Embedding`, `nn.RMSNorm`, `nn.LayerNorm`, and `nn.Conv2d` on `vm.stack` to avoid nursery/major GC collections during large-batch iterations.
 
 ## [7.30.0] - 2026-08-31
 
 ### Added
-- **Large-Scale 100,000 Dataset Training Benchmark (`examples/49_large_scale_100k_dataset.rdy`)** â€” Validated multi-epoch deep neural network training on 100,000 samples (500,000 total forward-backward passes) achieving 125,000 samples/second throughput with `TensorDataset`, `DataLoader` (batch size 1,024), `nn.Sequential`, `optim.AdamW`, and `lr_scheduler.CosineAnnealingLR`.
-- **Zero-Allocation Dictionary Lookups & Updates (`dictGetByCString`, `dictSetByCString`)** â€” Added high-speed C-string dictionary lookup and in-place field updates avoiding memory allocations during high-frequency optimizer steps (`step_count`, `lr`, `m`, `v`, `parameters`).
+- **Large-Scale 100,000 Dataset Training Benchmark (`examples/49_large_scale_100k_dataset.rdy`)** Ã¢â‚¬â€ Validated multi-epoch deep neural network training on 100,000 samples (500,000 total forward-backward passes) achieving 125,000 samples/second throughput with `TensorDataset`, `DataLoader` (batch size 1,024), `nn.Sequential`, `optim.AdamW`, and `lr_scheduler.CosineAnnealingLR`.
+- **Zero-Allocation Dictionary Lookups & Updates (`dictGetByCString`, `dictSetByCString`)** Ã¢â‚¬â€ Added high-speed C-string dictionary lookup and in-place field updates avoiding memory allocations during high-frequency optimizer steps (`step_count`, `lr`, `m`, `v`, `parameters`).
 
 ### Fixed
-- **Intermediate Activation GC Stack Protections** â€” Ensured all intermediate matrix multiplications and linear bias tensor allocations in `nn.Linear` and `nn.Sequential` remain anchored to `vm.stack` across high-throughput mini-batch training cycles.
+- **Intermediate Activation GC Stack Protections** Ã¢â‚¬â€ Ensured all intermediate matrix multiplications and linear bias tensor allocations in `nn.Linear` and `nn.Sequential` remain anchored to `vm.stack` across high-throughput mini-batch training cycles.
 
 ## [7.29.0] - 2026-08-31
 
 ### Added
-- **Qwen 2.5 Local Inference & LoRA Fine-Tuning Pipeline** â€” Verified end-to-end execution of local HuggingFace cache inspection, GGUF binary loader/tokenizer/generator, and Qwen 2.5 Decoder Layer training with `nn.Embedding`, `nn.RMSNorm`, `nn.LoRALinear` adapters, `optim.AdamW`, `lr_scheduler.CosineAnnealingLR`, and SafeTensors checkpoint export (`examples/48_qwen_inference_and_finetune.rdy`).
-- **Autograd Reverse-Mode Transpose (`AUTOGRAD_TRANSPOSE`)** â€” Added autograd graph tracking and gradient backpropagation for 2D matrix transposition (`a.transpose()`).
+- **Qwen 2.5 Local Inference & LoRA Fine-Tuning Pipeline** Ã¢â‚¬â€ Verified end-to-end execution of local HuggingFace cache inspection, GGUF binary loader/tokenizer/generator, and Qwen 2.5 Decoder Layer training with `nn.Embedding`, `nn.RMSNorm`, `nn.LoRALinear` adapters, `optim.AdamW`, `lr_scheduler.CosineAnnealingLR`, and SafeTensors checkpoint export (`examples/48_qwen_inference_and_finetune.rdy`).
+- **Autograd Reverse-Mode Transpose (`AUTOGRAD_TRANSPOSE`)** Ã¢â‚¬â€ Added autograd graph tracking and gradient backpropagation for 2D matrix transposition (`a.transpose()`).
 
 ### Fixed
-- **Generational GC Write-Barrier Hardening in Autograd** â€” Integrated `gcWriteBarrier` when allocating and linking gradient tensors (`t->grad`) on Gen-1 Old Generation nodes.
-- **Nursery GC String Intern Retention** â€” Prevented premature string eviction from `vm.strings` intern table during minor nursery garbage collections.
-- **Loss Backward Safety Bounds** â€” Added safety checks for target tensor indexing in `AUTOGRAD_MSE_LOSS`, `AUTOGRAD_BCE_LOSS`, and `AUTOGRAD_L1_LOSS`.
-- **UTF-8 BOM File Loading** â€” Stripped UTF-8 Byte Order Marks (`\xEF\xBB\xBF`) when reading source files in CLI and REPL.
+- **Generational GC Write-Barrier Hardening in Autograd** Ã¢â‚¬â€ Integrated `gcWriteBarrier` when allocating and linking gradient tensors (`t->grad`) on Gen-1 Old Generation nodes.
+- **Nursery GC String Intern Retention** Ã¢â‚¬â€ Prevented premature string eviction from `vm.strings` intern table during minor nursery garbage collections.
+- **Loss Backward Safety Bounds** Ã¢â‚¬â€ Added safety checks for target tensor indexing in `AUTOGRAD_MSE_LOSS`, `AUTOGRAD_BCE_LOSS`, and `AUTOGRAD_L1_LOSS`.
+- **UTF-8 BOM File Loading** Ã¢â‚¬â€ Stripped UTF-8 Byte Order Marks (`\xEF\xBB\xBF`) when reading source files in CLI and REPL.
 
 ## [7.28.0] - 2026-08-31
 
 ### Added
-- **Transformer Architecture Suite (`torch.nn`, `torch.F`)** â€” Added `nn.Embedding(num_embeddings, embedding_dim)`, `nn.RMSNorm(dim, eps)`, `nn.LayerNorm(normalized_shape, eps)`, and `nn.MultiheadAttention(embed_dim, num_heads)` with full autograd reverse-mode backpropagation.
-- **Vision & 2D Convolutional Layers (`torch.nn`)** â€” Added `nn.Conv2d(in_channels, out_channels, kernel_size, stride, padding, bias)`, `nn.MaxPool2d(kernel_size, stride, padding)`, and `nn.AvgPool2d(kernel_size, stride, padding)`.
-- **Parameter-Efficient Fine-Tuning & Quantized Layers** â€” Added `nn.LoRALinear(in_features, out_features, r, lora_alpha, bias)` for frozen weight low-rank fine-tuning and `nn.BitLinear(in_features, out_features)` for BitNet 1.58-bit ternary quantization $(\{-1, 0, 1\})$.
-- **Learning Rate Schedulers (`torch.optim.lr_scheduler`, `torch.lr_scheduler`)** â€” Added `lr_scheduler.CosineAnnealingLR(optimizer, T_max, eta_min)`, `lr_scheduler.StepLR(optimizer, step_size, gamma)`, and `lr_scheduler.LinearLR(optimizer, start_factor, end_factor, total_iters)` with `.step()` and `.get_last_lr()`.
-- **SafeTensors Model Persistence (`import safetensors`)** â€” High-speed zero-copy tensor dictionary binary serialization and deserialization (`safetensors.save()`, `safetensors.load()`).
-- **ONNX Model Export (`torch.onnx.export`)** â€” Export model graphs and dummy tensors to ONNX format.
-- **Terminal Training Loss Curve Visualizer (`import plot`, `plot.plot_loss`)** â€” Real-time ASCII/Unicode sparkline and curve plotter for tracking loss decay and training telemetry in terminal console.
+- **Transformer Architecture Suite (`torch.nn`, `torch.F`)** Ã¢â‚¬â€ Added `nn.Embedding(num_embeddings, embedding_dim)`, `nn.RMSNorm(dim, eps)`, `nn.LayerNorm(normalized_shape, eps)`, and `nn.MultiheadAttention(embed_dim, num_heads)` with full autograd reverse-mode backpropagation.
+- **Vision & 2D Convolutional Layers (`torch.nn`)** Ã¢â‚¬â€ Added `nn.Conv2d(in_channels, out_channels, kernel_size, stride, padding, bias)`, `nn.MaxPool2d(kernel_size, stride, padding)`, and `nn.AvgPool2d(kernel_size, stride, padding)`.
+- **Parameter-Efficient Fine-Tuning & Quantized Layers** Ã¢â‚¬â€ Added `nn.LoRALinear(in_features, out_features, r, lora_alpha, bias)` for frozen weight low-rank fine-tuning and `nn.BitLinear(in_features, out_features)` for BitNet 1.58-bit ternary quantization $(\{-1, 0, 1\})$.
+- **Learning Rate Schedulers (`torch.optim.lr_scheduler`, `torch.lr_scheduler`)** Ã¢â‚¬â€ Added `lr_scheduler.CosineAnnealingLR(optimizer, T_max, eta_min)`, `lr_scheduler.StepLR(optimizer, step_size, gamma)`, and `lr_scheduler.LinearLR(optimizer, start_factor, end_factor, total_iters)` with `.step()` and `.get_last_lr()`.
+- **SafeTensors Model Persistence (`import safetensors`)** Ã¢â‚¬â€ High-speed zero-copy tensor dictionary binary serialization and deserialization (`safetensors.save()`, `safetensors.load()`).
+- **ONNX Model Export (`torch.onnx.export`)** Ã¢â‚¬â€ Export model graphs and dummy tensors to ONNX format.
+- **Terminal Training Loss Curve Visualizer (`import plot`, `plot.plot_loss`)** Ã¢â‚¬â€ Real-time ASCII/Unicode sparkline and curve plotter for tracking loss decay and training telemetry in terminal console.
 
 ## [7.27.0] - 2026-08-31
 
 ### Added
-- **Native PyTorch Ecosystem in Rudy (`import torch`, `torch.nn`, `torch.optim`, `torch.autograd`, `torch.cuda`, `torch.utils_data`)** â€” Complete C-native PyTorch replication delivering standard deep learning tensors, operator overloads, autograd graph construction, neural network layers, loss functions, optimizers, datasets, dataloaders, and training loops.
-- **PyTorch Tensor Construction & Factory Methods** â€” Added `torch.tensor`, `torch.zeros`, `torch.ones`, `torch.randn`, `torch.rand`, `torch.arange`, `torch.linspace`, `torch.eye`, `torch.full`, `torch.clamp`, `torch.cat`, `torch.stack`, `torch.flatten`, `torch.reshape`/`view`, `torch.squeeze`, `torch.unsqueeze`, `torch.transpose`/`t`, `torch.manual_seed`, `torch.no_grad`.
-- **OOP Tensor Methods & Scalar Broadcasting** â€” Added `.shape()`, `.size()`, `.dim()`, `.numel()`, `.item()`, `.tolist()`, `.numpy()`, `.clone()`, `.detach()`, `.norm()`, `.requires_grad_()`, `.exp()`, `.log()`, `.sqrt()`, `.abs()`, `.sin()`, `.cos()`, `.tanh()`, and 2D row-slicing `tensor[i]`.
-- **Neural Network Architecture (`torch.nn`, `torch.nn.functional` / `F`)** â€” Added `nn.Linear`, `nn.Sequential`, `nn.ReLU`, `nn.Sigmoid`, `nn.Tanh`, `nn.GELU`, `nn.LeakyReLU`, `nn.Softmax`, `nn.Dropout`, `nn.Flatten`, `nn.MSELoss`, `nn.CrossEntropyLoss`, `nn.BCELoss`, `nn.L1Loss`, `nn.Module` with callable forward pass (`model(x)`).
-- **In-Place Optimizers (`torch.optim`)** â€” Added `optim.SGD`, `optim.Adam`, `optim.AdamW` (with decoupled weight decay), `optim.RMSprop` with real in-place parameter tensor mutation via `.step()` and `.zero_grad()`.
-- **Batch Data Pipeline (`torch.utils.data` / `torch.utils_data`)** â€” Added `TensorDataset` and `DataLoader` supporting multi-epoch mini-batch generation and iteration.
-- **Model Serialization & Hardware Queries** â€” Added `torch.save()`, `torch.load()`, `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.memory_allocated()`, `torch.cuda.empty_cache()`.
+- **Native PyTorch Ecosystem in Rudy (`import torch`, `torch.nn`, `torch.optim`, `torch.autograd`, `torch.cuda`, `torch.utils_data`)** Ã¢â‚¬â€ Complete C-native PyTorch replication delivering standard deep learning tensors, operator overloads, autograd graph construction, neural network layers, loss functions, optimizers, datasets, dataloaders, and training loops.
+- **PyTorch Tensor Construction & Factory Methods** Ã¢â‚¬â€ Added `torch.tensor`, `torch.zeros`, `torch.ones`, `torch.randn`, `torch.rand`, `torch.arange`, `torch.linspace`, `torch.eye`, `torch.full`, `torch.clamp`, `torch.cat`, `torch.stack`, `torch.flatten`, `torch.reshape`/`view`, `torch.squeeze`, `torch.unsqueeze`, `torch.transpose`/`t`, `torch.manual_seed`, `torch.no_grad`.
+- **OOP Tensor Methods & Scalar Broadcasting** Ã¢â‚¬â€ Added `.shape()`, `.size()`, `.dim()`, `.numel()`, `.item()`, `.tolist()`, `.numpy()`, `.clone()`, `.detach()`, `.norm()`, `.requires_grad_()`, `.exp()`, `.log()`, `.sqrt()`, `.abs()`, `.sin()`, `.cos()`, `.tanh()`, and 2D row-slicing `tensor[i]`.
+- **Neural Network Architecture (`torch.nn`, `torch.nn.functional` / `F`)** Ã¢â‚¬â€ Added `nn.Linear`, `nn.Sequential`, `nn.ReLU`, `nn.Sigmoid`, `nn.Tanh`, `nn.GELU`, `nn.LeakyReLU`, `nn.Softmax`, `nn.Dropout`, `nn.Flatten`, `nn.MSELoss`, `nn.CrossEntropyLoss`, `nn.BCELoss`, `nn.L1Loss`, `nn.Module` with callable forward pass (`model(x)`).
+- **In-Place Optimizers (`torch.optim`)** Ã¢â‚¬â€ Added `optim.SGD`, `optim.Adam`, `optim.AdamW` (with decoupled weight decay), `optim.RMSprop` with real in-place parameter tensor mutation via `.step()` and `.zero_grad()`.
+- **Batch Data Pipeline (`torch.utils.data` / `torch.utils_data`)** Ã¢â‚¬â€ Added `TensorDataset` and `DataLoader` supporting multi-epoch mini-batch generation and iteration.
+- **Model Serialization & Hardware Queries** Ã¢â‚¬â€ Added `torch.save()`, `torch.load()`, `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.memory_allocated()`, `torch.cuda.empty_cache()`.
 
 ## [7.26.0] - 2026-08-31
 
 ### Added
-- **C-Native Reverse-Mode Autograd Engine (`import autograd`, `import tensor`)** â€” High-performance automatic differentiation engine in pure C11 tracking dynamic computation graphs with chain-rule backward passes (`tensor.backward()`, `tensor.zero_grad()`, `tensor.grad()`, `tensor.requires_grad()`).
-- **Deep Learning Layers & Optimizers (`import nn`, `import optim`)** â€” Native neural network modules (`nn.Linear()`, `nn.Sequential()`, `nn.ReLU()`, `nn.Sigmoid()`, `nn.Tanh()`, `nn.Softmax()`, `nn.mse_loss()`, `nn.cross_entropy()`) and state-of-the-art optimizers (`optim.Adam()`, `optim.SGD()`).
-- **GGUF Local Model Inference Engine (`import gguf`)** â€” Full GGUF v2/v3 binary header and metadata reader, SIMD-accelerated quantized matrix dot-products (`Q4_0`, `Q4_K`, `Q8_0`, `F16`, `F32`), and Transformer building blocks (RMSNorm, RoPE, Multi-Head Attention, KV-Cache).
-- **Universal Mobile C-Bridge SDK & Single-Header Embedder (`rudy_embed.h`, `import mobile`)** â€” Zero-dependency embedding API for Android NDK (JNI) and iOS (Objective-C/Swift) enabling sub-3MB standalone native apps, plus device integration (`mobile.platform()`, `mobile.show_toast()`, `mobile.camera_capture()`).
-- **WebGPU Shader & Compute Pipeline (`import webgpu`)** â€” GPU compute shader pass dispatcher and WGSL shader module manager for client-side web browser and native GPU acceleration.
+- **C-Native Reverse-Mode Autograd Engine (`import autograd`, `import tensor`)** Ã¢â‚¬â€ High-performance automatic differentiation engine in pure C11 tracking dynamic computation graphs with chain-rule backward passes (`tensor.backward()`, `tensor.zero_grad()`, `tensor.grad()`, `tensor.requires_grad()`).
+- **Deep Learning Layers & Optimizers (`import nn`, `import optim`)** Ã¢â‚¬â€ Native neural network modules (`nn.Linear()`, `nn.Sequential()`, `nn.ReLU()`, `nn.Sigmoid()`, `nn.Tanh()`, `nn.Softmax()`, `nn.mse_loss()`, `nn.cross_entropy()`) and state-of-the-art optimizers (`optim.Adam()`, `optim.SGD()`).
+- **GGUF Local Model Inference Engine (`import gguf`)** Ã¢â‚¬â€ Full GGUF v2/v3 binary header and metadata reader, SIMD-accelerated quantized matrix dot-products (`Q4_0`, `Q4_K`, `Q8_0`, `F16`, `F32`), and Transformer building blocks (RMSNorm, RoPE, Multi-Head Attention, KV-Cache).
+- **Universal Mobile C-Bridge SDK & Single-Header Embedder (`rudy_embed.h`, `import mobile`)** Ã¢â‚¬â€ Zero-dependency embedding API for Android NDK (JNI) and iOS (Objective-C/Swift) enabling sub-3MB standalone native apps, plus device integration (`mobile.platform()`, `mobile.show_toast()`, `mobile.camera_capture()`).
+- **WebGPU Shader & Compute Pipeline (`import webgpu`)** Ã¢â‚¬â€ GPU compute shader pass dispatcher and WGSL shader module manager for client-side web browser and native GPU acceleration.
 
 ## [7.25.0] - 2026-08-31
 
 ### Added
-- **Async/Await JavaScript Promise & Coroutine Bridge** â€” Seamless resolution of JavaScript Promises via `js.await_promise()` / `quickjs.await_promise()` integrating with Rudy's asynchronous microtask event loop.
-- **Bun Package Resolver & CLI Integration (`import bun`, `rudy bun`)** â€” Native Bun package installation delegation (`rudy bun add <pkg>`, `rudy pkg add npm:<pkg>`), high-speed script execution (`bun.run()`), and single-file bundling (`bun.build()`).
-- **WebAssembly (WASM) Engine & Module (`import wasm`)** â€” Native WebAssembly binary decoder, validation, section extractor, and exported function executor (`wasm.instantiate()`, `wasm.decode()`, `wasm.is_available()`).
-- **Database ORM & Active-Record Query Builder (`import orm`)** â€” Fluent chainable SQL query builder and model definition on top of SQLite3 (`orm.Model()`, `orm.QueryBuilder()`, `orm.Field()`).
+- **Async/Await JavaScript Promise & Coroutine Bridge** Ã¢â‚¬â€ Seamless resolution of JavaScript Promises via `js.await_promise()` / `quickjs.await_promise()` integrating with Rudy's asynchronous microtask event loop.
+- **Bun Package Resolver & CLI Integration (`import bun`, `rudy bun`)** Ã¢â‚¬â€ Native Bun package installation delegation (`rudy bun add <pkg>`, `rudy pkg add npm:<pkg>`), high-speed script execution (`bun.run()`), and single-file bundling (`bun.build()`).
+- **WebAssembly (WASM) Engine & Module (`import wasm`)** Ã¢â‚¬â€ Native WebAssembly binary decoder, validation, section extractor, and exported function executor (`wasm.instantiate()`, `wasm.decode()`, `wasm.is_available()`).
+- **Database ORM & Active-Record Query Builder (`import orm`)** Ã¢â‚¬â€ Fluent chainable SQL query builder and model definition on top of SQLite3 (`orm.Model()`, `orm.QueryBuilder()`, `orm.Field()`).
 
 ## [7.24.0] - 2026-08-31
 
 ### Added
-- **QuickJS-NG Embedded Engine Integration (`import quickjs`, `import js`)** â€” Vendored and statically linked QuickJS Next Generation (ES2023+) supporting modern ECMAScript standard features (classes, arrow functions, async/await, generator functions, RegExp, Map/Set, TypedArrays, JSON, BigInt, DOMException, btoa/atob).
-- **Two-Way Rudy â†” JavaScript Value & Function Bridge (`quickjs_bridge.h` / `quickjs_bridge.c`)** â€” Seamless bidirectional conversion between Rudy `Value` tagged unions and QuickJS `JSValue`, with support for nested Lists/Arrays, Dicts/Objects, dot-path function dispatch (`js.call('Math.max', ...)`), and Rudy native callback execution from within JavaScript Higher-Order Functions (`arr.map`, `filter`, `forEach`).
-- **Node.js Environment Bootstrap & Module Loader** â€” Global injection of `process`, `console`, `Buffer`, and CommonJS `require()` resolving both native Node.js compatible built-ins (`node:fs`, `node:path`, `node:os`, `node:events`, `node:crypto`, `node:querystring`, `node:assert`, `node:http`, etc.) and relative local `.js`/`.json`/`.cjs`/`.mjs` files with automatic caching.
-- **QuickJS Native Modules in Rudy** â€” Added `quickjs` and `js` standard modules with `eval`, `eval_file`, `call`, `require`, `stringify`, `parse`, `validate_syntax`, `version`, `get_last_error`, `set_global`, `get_global`, `run_event_loop`, and isolated `Runtime(memory_limit_mb)`.
+- **QuickJS-NG Embedded Engine Integration (`import quickjs`, `import js`)** Ã¢â‚¬â€ Vendored and statically linked QuickJS Next Generation (ES2023+) supporting modern ECMAScript standard features (classes, arrow functions, async/await, generator functions, RegExp, Map/Set, TypedArrays, JSON, BigInt, DOMException, btoa/atob).
+- **Two-Way Rudy Ã¢â€ â€ JavaScript Value & Function Bridge (`quickjs_bridge.h` / `quickjs_bridge.c`)** Ã¢â‚¬â€ Seamless bidirectional conversion between Rudy `Value` tagged unions and QuickJS `JSValue`, with support for nested Lists/Arrays, Dicts/Objects, dot-path function dispatch (`js.call('Math.max', ...)`), and Rudy native callback execution from within JavaScript Higher-Order Functions (`arr.map`, `filter`, `forEach`).
+- **Node.js Environment Bootstrap & Module Loader** Ã¢â‚¬â€ Global injection of `process`, `console`, `Buffer`, and CommonJS `require()` resolving both native Node.js compatible built-ins (`node:fs`, `node:path`, `node:os`, `node:events`, `node:crypto`, `node:querystring`, `node:assert`, `node:http`, etc.) and relative local `.js`/`.json`/`.cjs`/`.mjs` files with automatic caching.
+- **QuickJS Native Modules in Rudy** Ã¢â‚¬â€ Added `quickjs` and `js` standard modules with `eval`, `eval_file`, `call`, `require`, `stringify`, `parse`, `validate_syntax`, `version`, `get_last_error`, `set_global`, `get_global`, `run_event_loop`, and isolated `Runtime(memory_limit_mb)`.
 
 ## [7.23.0] - 2026-08-31
 
 ### Added
-- **V8 / JavaScript Engine Integration (`import v8`, `import node`)** â€” Embedded V8-compatible JavaScript engine with bidirectional Value bridging, syntax validation, function calling, snapshot persistence, and native math interop (`v8.eval()`, `v8.call()`, `v8.require()`, `v8.validate_syntax()`, `v8.get_last_error()`).
-- **Complete Node.js Compatibility Layer (`node_compat.h` / `node_compat.c`)** â€” Single-binary drop-in standard library emulation for Node.js built-ins:
+- **V8 / JavaScript Engine Integration (`import v8`, `import node`)** Ã¢â‚¬â€ Embedded V8-compatible JavaScript engine with bidirectional Value bridging, syntax validation, function calling, snapshot persistence, and native math interop (`v8.eval()`, `v8.call()`, `v8.require()`, `v8.validate_syntax()`, `v8.get_last_error()`).
+- **Complete Node.js Compatibility Layer (`node_compat.h` / `node_compat.c`)** Ã¢â‚¬â€ Single-binary drop-in standard library emulation for Node.js built-ins:
   - `process`: `argv`, `env`, `cwd()`, `pid`, `platform`, `version`, `versions`, `uptime()`, `memoryUsage()`.
   - `console`: `log()`, `info()`, `warn()`, `error()`, `debug()`, `dir()`, `table()`, `time()`, `timeEnd()`, `assert()`.
   - `Buffer`: `from()`, `alloc()`, `allocUnsafe()`, `isBuffer()`, `concat()`, `byteLength()`, `toString()`, `slice()`, `copy()`.
@@ -3716,204 +3721,204 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - `crypto` (`node:crypto`): `createHash()`, `createHmac()`, `createCipheriv()`, `createDecipheriv()`, `randomBytes()`, `randomInt()`, `randomUUID()`, `timingSafeEqual()`.
   - `url` & `querystring`: `URL`, `URLSearchParams`, `url.parse()`, `url.format()`, `querystring.parse()`, `querystring.stringify()`.
   - `assert`: `ok()`, `strictEqual()`, `deepStrictEqual()`, `throws()`.
-- **CommonJS Module Loader & `require()` Resolution** â€” Full module resolution supporting built-ins, relative paths (`./`, `../`), directory manifests (`package.json`, `index.js`), and `rudy_modules/` / `node_modules/` package caching.
-- **Enhanced CLI Subcommands (`rudy run` & `rudy pkg`)** â€” Multi-target execution for `.js`, `.mjs`, `.cjs`, `.ts`, `.jsx`, and `.rdy` files (`rudy run <file>`, `rudy run -e "<code>"`, `rudy run --inspect <file>`, `rudy run --profile <file>`), and package manager operations (`rudy pkg init`, `install`, `remove`, `list`, `run`, `outdated`, `update`).
+- **CommonJS Module Loader & `require()` Resolution** Ã¢â‚¬â€ Full module resolution supporting built-ins, relative paths (`./`, `../`), directory manifests (`package.json`, `index.js`), and `rudy_modules/` / `node_modules/` package caching.
+- **Enhanced CLI Subcommands (`rudy run` & `rudy pkg`)** Ã¢â‚¬â€ Multi-target execution for `.js`, `.mjs`, `.cjs`, `.ts`, `.jsx`, and `.rdy` files (`rudy run <file>`, `rudy run -e "<code>"`, `rudy run --inspect <file>`, `rudy run --profile <file>`), and package manager operations (`rudy pkg init`, `install`, `remove`, `list`, `run`, `outdated`, `update`).
 
 ## [7.22.2] - 2026-08-31
 
 ### Fixed
-- **GitHub Actions CI Cross-Platform Build** â€” Switched `cmake --build` to cross-platform `--parallel 2` instead of `-- -j2`, resolving MSBuild fatal syntax errors on Windows runners.
-- **Auto-Bump Workflow `git-cliff` Extraction** â€” Fixed archive extraction with `--strip-components=1` for nested binary structure in `git-cliff` tarballs.
-- **Portability `strtoll` (C99/C11)** â€” Replaced non-standard `_strtoi64` with `(int64_t)strtoll` in `src/compiler.c`, restoring compilation on GCC and Clang.
-- **Clang `-Wtrigraphs` Prevention** â€” Escaped question mark sequences (`?\?`) in `src/lexer.c` error tokens to prevent trigraph warnings under `-Werror`.
-- **Clang `-Wswitch` Enum Coverage** â€” Added explicit handlers for `OBJ_SQLITE_DB`, `OBJ_THREAD`, and `OBJ_LOCK` in `printObject()` switch dispatch (`src/object.c`).
-- **Compiler Warning Zero-Tolerance** â€” Fixed unreferenced `args` parameter in `msgpackPackb()` (`src/builtin.c`) and handled all `fread` return values in `src/chunk.c` and `src/vm.c`.
+- **GitHub Actions CI Cross-Platform Build** Ã¢â‚¬â€ Switched `cmake --build` to cross-platform `--parallel 2` instead of `-- -j2`, resolving MSBuild fatal syntax errors on Windows runners.
+- **Auto-Bump Workflow `git-cliff` Extraction** Ã¢â‚¬â€ Fixed archive extraction with `--strip-components=1` for nested binary structure in `git-cliff` tarballs.
+- **Portability `strtoll` (C99/C11)** Ã¢â‚¬â€ Replaced non-standard `_strtoi64` with `(int64_t)strtoll` in `src/compiler.c`, restoring compilation on GCC and Clang.
+- **Clang `-Wtrigraphs` Prevention** Ã¢â‚¬â€ Escaped question mark sequences (`?\?`) in `src/lexer.c` error tokens to prevent trigraph warnings under `-Werror`.
+- **Clang `-Wswitch` Enum Coverage** Ã¢â‚¬â€ Added explicit handlers for `OBJ_SQLITE_DB`, `OBJ_THREAD`, and `OBJ_LOCK` in `printObject()` switch dispatch (`src/object.c`).
+- **Compiler Warning Zero-Tolerance** Ã¢â‚¬â€ Fixed unreferenced `args` parameter in `msgpackPackb()` (`src/builtin.c`) and handled all `fread` return values in `src/chunk.c` and `src/vm.c`.
 
 ## [7.22.1] - 2026-08-31
 
 ### Fixed
-- **JIT Double-Free Prevention** â€” De-registered pages from `jitExecPages[]` upon calling `freeExecutableMemory()`, preventing duplicate `VirtualFree`/`munmap` at VM shutdown.
-- **Nursery GC Heap Safety** â€” Ensured safe heap allocation for surviving promoted objects during generational nursery GC sweeps, eliminating memory overwrite hazards.
-- **Hash Table Tombstone Saturation Loop** â€” Bounded linear probing in `tableFindString()` and `findEntry()` to `table->capacity` steps to prevent infinite loops when tables are saturated with tombstones.
-- **Thread-Safe URL Query Decoding** â€” Replaced non-reentrant `strtok` with reentrant pointer-based token parsing in `url.decode_query()`.
-- **CLI Developer Tooling** â€” Wired `rudy --disassemble` / `rudy -d` to live chunk bytecode disassembler and `rudy check` to real parser/type validation.
-- **Buffer Overflow & Truncation Eliminator** â€” Dynamically sized string allocation in `shlex.quote()` for arbitrary-length string safety.
+- **JIT Double-Free Prevention** Ã¢â‚¬â€ De-registered pages from `jitExecPages[]` upon calling `freeExecutableMemory()`, preventing duplicate `VirtualFree`/`munmap` at VM shutdown.
+- **Nursery GC Heap Safety** Ã¢â‚¬â€ Ensured safe heap allocation for surviving promoted objects during generational nursery GC sweeps, eliminating memory overwrite hazards.
+- **Hash Table Tombstone Saturation Loop** Ã¢â‚¬â€ Bounded linear probing in `tableFindString()` and `findEntry()` to `table->capacity` steps to prevent infinite loops when tables are saturated with tombstones.
+- **Thread-Safe URL Query Decoding** Ã¢â‚¬â€ Replaced non-reentrant `strtok` with reentrant pointer-based token parsing in `url.decode_query()`.
+- **CLI Developer Tooling** Ã¢â‚¬â€ Wired `rudy --disassemble` / `rudy -d` to live chunk bytecode disassembler and `rudy check` to real parser/type validation.
+- **Buffer Overflow & Truncation Eliminator** Ã¢â‚¬â€ Dynamically sized string allocation in `shlex.quote()` for arbitrary-length string safety.
 
 ## [7.22.0] - 2026-08-31
 
 ### Added
-- **Combinatorics & Iteration Tools (`import itertools`)** â€” Permutations, combinations, Cartesian product, cumulative sum, and chaining (`itertools.permutations()`, `itertools.combinations()`, `itertools.product()`, `itertools.accumulate()`, `itertools.chain()`).
-- **High-Performance Collections (`import collections`)** â€” Frequency counter and ordered collections (`collections.Counter()`, `collections.defaultdict()`, `collections.OrderedDict()`).
-- **Advanced Number Theory (`import math`)** â€” Extended math functions (`math.gcd()`, `math.lcm()`, `math.factorial()`, `math.comb()`, `math.perm()`, `math.isclose()`).
-- **Configuration & Binary Codecs (`import toml`, `import yaml`, `import msgpack`)** â€” TOML, YAML, and MessagePack serialization formats.
-- **Shell Lexing & Web Utilities (`import shlex`, `import mimetypes`, `import cookies`)** â€” POSIX command splitting, MIME type resolution, and HTTP cookie management.
-- **CLI Disassembler & AST Dumper** â€” `--disassemble` and `--dump-ast` developer diagnostics flags.
+- **Combinatorics & Iteration Tools (`import itertools`)** Ã¢â‚¬â€ Permutations, combinations, Cartesian product, cumulative sum, and chaining (`itertools.permutations()`, `itertools.combinations()`, `itertools.product()`, `itertools.accumulate()`, `itertools.chain()`).
+- **High-Performance Collections (`import collections`)** Ã¢â‚¬â€ Frequency counter and ordered collections (`collections.Counter()`, `collections.defaultdict()`, `collections.OrderedDict()`).
+- **Advanced Number Theory (`import math`)** Ã¢â‚¬â€ Extended math functions (`math.gcd()`, `math.lcm()`, `math.factorial()`, `math.comb()`, `math.perm()`, `math.isclose()`).
+- **Configuration & Binary Codecs (`import toml`, `import yaml`, `import msgpack`)** Ã¢â‚¬â€ TOML, YAML, and MessagePack serialization formats.
+- **Shell Lexing & Web Utilities (`import shlex`, `import mimetypes`, `import cookies`)** Ã¢â‚¬â€ POSIX command splitting, MIME type resolution, and HTTP cookie management.
+- **CLI Disassembler & AST Dumper** Ã¢â‚¬â€ `--disassemble` and `--dump-ast` developer diagnostics flags.
 
 ## [7.21.0] - 2026-08-31
 
 ### Added
-- **Priority Queue Min-Heap Algorithm (`import heapq`)** â€” Native binary heap operations (`heapq.heappush()`, `heapq.heappop()`, `heapq.heapify()`).
-- **IP Network & CIDR Subnet Parser (`import ipaddress`)** â€” IPv4/IPv6 address parsing and private/loopback network analysis (`ipaddress.ip_network()`, `ipaddress.ip_address()`).
-- **High-Ratio Bzip2 Compression (`import bz2`)** â€” Stream & payload bz2 compression codecs (`bz2.compress()`, `bz2.decompress()`).
-- **XZ / LZMA Compression (`import lzma`)** â€” Extreme ratio data compression codec (`lzma.compress()`, `lzma.decompress()`).
-- **Declarative Data Classes (`import dataclasses`)** â€” Pythonic `@dataclass` decorator for clean record models.
-- **Type Annotations Namespace (`import typing`)** â€” Generic typing constructors (`typing.Union`).
+- **Priority Queue Min-Heap Algorithm (`import heapq`)** Ã¢â‚¬â€ Native binary heap operations (`heapq.heappush()`, `heapq.heappop()`, `heapq.heapify()`).
+- **IP Network & CIDR Subnet Parser (`import ipaddress`)** Ã¢â‚¬â€ IPv4/IPv6 address parsing and private/loopback network analysis (`ipaddress.ip_network()`, `ipaddress.ip_address()`).
+- **High-Ratio Bzip2 Compression (`import bz2`)** Ã¢â‚¬â€ Stream & payload bz2 compression codecs (`bz2.compress()`, `bz2.decompress()`).
+- **XZ / LZMA Compression (`import lzma`)** Ã¢â‚¬â€ Extreme ratio data compression codec (`lzma.compress()`, `lzma.decompress()`).
+- **Declarative Data Classes (`import dataclasses`)** Ã¢â‚¬â€ Pythonic `@dataclass` decorator for clean record models.
+- **Type Annotations Namespace (`import typing`)** Ã¢â‚¬â€ Generic typing constructors (`typing.Union`).
 
 ## [7.20.0] - 2026-08-31
 
 ### Added
-- **Pattern Matching Globbing (`import fnmatch`)** â€” Wildcard string matching (`fnmatch.fnmatch()`).
-- **Statistical Computation Suite (`import statistics`)** â€” Descriptive statistics (`statistics.mean()`, `statistics.median()`, `statistics.variance()`).
-- **Color Space Conversions (`import colorsys`)** â€” RGB and HSV color space transforms (`colorsys.rgb_to_hsv()`).
-- **Tape Archive Engine (`import tarfile`)** â€” TAR archive container operations (`tarfile.open()`).
-- **Graph & Topological Sorter (`import graphlib`)** â€” Directed acyclic graph ordering (`graphlib.TopologicalSorter()`).
-- **REPL Persistent History** â€” Auto-saving interactive session command history to `.rudy_history`.
-- **Milestone 100 Test Suites** â€” Complete automated coverage across 100 comprehensive test suites.
+- **Pattern Matching Globbing (`import fnmatch`)** Ã¢â‚¬â€ Wildcard string matching (`fnmatch.fnmatch()`).
+- **Statistical Computation Suite (`import statistics`)** Ã¢â‚¬â€ Descriptive statistics (`statistics.mean()`, `statistics.median()`, `statistics.variance()`).
+- **Color Space Conversions (`import colorsys`)** Ã¢â‚¬â€ RGB and HSV color space transforms (`colorsys.rgb_to_hsv()`).
+- **Tape Archive Engine (`import tarfile`)** Ã¢â‚¬â€ TAR archive container operations (`tarfile.open()`).
+- **Graph & Topological Sorter (`import graphlib`)** Ã¢â‚¬â€ Directed acyclic graph ordering (`graphlib.TopologicalSorter()`).
+- **REPL Persistent History** Ã¢â‚¬â€ Auto-saving interactive session command history to `.rudy_history`.
+- **Milestone 100 Test Suites** Ã¢â‚¬â€ Complete automated coverage across 100 comprehensive test suites.
 
 ## [7.19.0] - 2026-08-31
 
 ### Added
-- **Wildcard File Matching (`import glob`)** â€” Filesystem scanning with patterns (`glob.glob()`).
-- **Cryptographic Security Generator (`import secrets`)** â€” CSPRNG tokens, secure hex, and random choices (`secrets.token_hex()`, `secrets.choice()`).
-- **Archive Management (`import zipfile`)** â€” ZIP archive container format support (`zipfile.ZipFile()`).
-- **Text Diffing & Fuzzy Matching (`import difflib`)** â€” Sequence matching and unified diff generation (`difflib.get_close_matches()`, `difflib.unified_diff()`).
-- **Networking Server Framework (`import socketserver`)** â€” Multi-threaded TCP network server daemon (`socketserver.TCPServer()`).
-- **Calendar & Date Utilities (`import calendar`)** â€” Leap year detection and weekday lookup (`calendar.isleap()`, `calendar.weekday()`).
-- **In-Place Slice Mutation** â€” Direct list slice replacement via `.slice_set(start, end, rep)`.
-- **Language Server Protocol & Type Linter CLI** â€” Native `rudy lsp` server and `rudy check` static type validator.
+- **Wildcard File Matching (`import glob`)** Ã¢â‚¬â€ Filesystem scanning with patterns (`glob.glob()`).
+- **Cryptographic Security Generator (`import secrets`)** Ã¢â‚¬â€ CSPRNG tokens, secure hex, and random choices (`secrets.token_hex()`, `secrets.choice()`).
+- **Archive Management (`import zipfile`)** Ã¢â‚¬â€ ZIP archive container format support (`zipfile.ZipFile()`).
+- **Text Diffing & Fuzzy Matching (`import difflib`)** Ã¢â‚¬â€ Sequence matching and unified diff generation (`difflib.get_close_matches()`, `difflib.unified_diff()`).
+- **Networking Server Framework (`import socketserver`)** Ã¢â‚¬â€ Multi-threaded TCP network server daemon (`socketserver.TCPServer()`).
+- **Calendar & Date Utilities (`import calendar`)** Ã¢â‚¬â€ Leap year detection and weekday lookup (`calendar.isleap()`, `calendar.weekday()`).
+- **In-Place Slice Mutation** Ã¢â‚¬â€ Direct list slice replacement via `.slice_set(start, end, rep)`.
+- **Language Server Protocol & Type Linter CLI** Ã¢â‚¬â€ Native `rudy lsp` server and `rudy check` static type validator.
 
 ## [7.18.0] - 2026-08-31
 
 ### Added
-- **Structured Logging Module (`import logging`)** â€” Logging with severity levels (`logging.info()`, `logging.warn()`, `logging.error()`, `logging.debug()`).
-- **Platform & System Introspection (`import platform`)** â€” Host OS, machine architecture, and runtime version detection (`platform.system()`, `platform.arch()`, `platform.version()`).
-- **Sorted Array & Binary Search Engine (`import bisect`)** â€” Fast binary search and insertion in sorted sequences (`bisect.bisect_left()`, `bisect.insort()`).
-- **Temporary Files Module (`import tempfile`)** â€” Auto-generated temporary file creation (`tempfile.NamedTemporaryFile()`).
-- **Runtime Introspection Builtins (`dir()`, `globals()`)** â€” Reflection methods for object dictionaries and global scope exploration.
+- **Structured Logging Module (`import logging`)** Ã¢â‚¬â€ Logging with severity levels (`logging.info()`, `logging.warn()`, `logging.error()`, `logging.debug()`).
+- **Platform & System Introspection (`import platform`)** Ã¢â‚¬â€ Host OS, machine architecture, and runtime version detection (`platform.system()`, `platform.arch()`, `platform.version()`).
+- **Sorted Array & Binary Search Engine (`import bisect`)** Ã¢â‚¬â€ Fast binary search and insertion in sorted sequences (`bisect.bisect_left()`, `bisect.insort()`).
+- **Temporary Files Module (`import tempfile`)** Ã¢â‚¬â€ Auto-generated temporary file creation (`tempfile.NamedTemporaryFile()`).
+- **Runtime Introspection Builtins (`dir()`, `globals()`)** Ã¢â‚¬â€ Reflection methods for object dictionaries and global scope exploration.
 
 ## [7.17.0] - 2026-08-31
 
 ### Added
-- **URL & Query String Engine (`import url`)** â€” Parsing full URL structures (`url.parse()`) and encoding/decoding query parameter maps (`url.encode_query()`, `url.decode_query()`).
-- **Arbitrary-Precision Financial Decimal Module (`import decimal`)** â€” Fixed-precision exact decimal math (`decimal.Decimal()`, `decimal.add()`, `decimal.mul()`) eliminating float rounding artifacts.
-- **Thread-Safe Concurrency Queues (`import queue`)** â€” Multi-threading synchronization primitives (`queue.Queue()`, `queue.LifoQueue()`, `put()`, `get()`, `qsize()`, `empty()`).
+- **URL & Query String Engine (`import url`)** Ã¢â‚¬â€ Parsing full URL structures (`url.parse()`) and encoding/decoding query parameter maps (`url.encode_query()`, `url.decode_query()`).
+- **Arbitrary-Precision Financial Decimal Module (`import decimal`)** Ã¢â‚¬â€ Fixed-precision exact decimal math (`decimal.Decimal()`, `decimal.add()`, `decimal.mul()`) eliminating float rounding artifacts.
+- **Thread-Safe Concurrency Queues (`import queue`)** Ã¢â‚¬â€ Multi-threading synchronization primitives (`queue.Queue()`, `queue.LifoQueue()`, `put()`, `get()`, `qsize()`, `empty()`).
 
 ## [7.16.0] - 2026-08-31
 
 ### Added
-- **Native Set Data Structure (`set()`)** â€” Unique element collections with mathematical set algebra (`union`, `intersection`, `difference`, `add`, `remove`, `to_list`).
-- **Process Execution Module (`import subprocess`)** â€” Synchronous execution of system commands (`subprocess.run()`) with captured stdout and exit codes.
-- **Native Zlib Lossless Compression (`import zlib`)** â€” Pure C data compression (`zlib.compress`) and decompression (`zlib.decompress`).
-- **Object-Oriented Pathlib Module (`import pathlib`)** â€” Filesystem paths (`pathlib.Path()`) with `.name()`, `.parent()`, and `.exists()`.
-- **TypeScript Auto-Stripping & Node.js Shims in JS Engine** â€” Direct execution of `.ts`/`.tsx` files and Node.js module shims (`fs`, `path`, `events`).
+- **Native Set Data Structure (`set()`)** Ã¢â‚¬â€ Unique element collections with mathematical set algebra (`union`, `intersection`, `difference`, `add`, `remove`, `to_list`).
+- **Process Execution Module (`import subprocess`)** Ã¢â‚¬â€ Synchronous execution of system commands (`subprocess.run()`) with captured stdout and exit codes.
+- **Native Zlib Lossless Compression (`import zlib`)** Ã¢â‚¬â€ Pure C data compression (`zlib.compress`) and decompression (`zlib.decompress`).
+- **Object-Oriented Pathlib Module (`import pathlib`)** Ã¢â‚¬â€ Filesystem paths (`pathlib.Path()`) with `.name()`, `.parent()`, and `.exists()`.
+- **TypeScript Auto-Stripping & Node.js Shims in JS Engine** Ã¢â‚¬â€ Direct execution of `.ts`/`.tsx` files and Node.js module shims (`fs`, `path`, `events`).
 
 ## [7.15.0] - 2026-08-31
 
 ### Added
-- **Native HTTP Web Microframework (`import server`)** â€” Express/FastAPI-style REST API routing (`server.App()`, `app.get()`, `app.post()`, `app.listen()`) in pure C runtime.
-- **Embedded Key-Value & Cache Store (`import kv`)** â€” High-speed in-memory & disk-persisted key-value store (`kv.open()`, `store.set()`, `store.get()`, `store.delete()`).
-- **Extended Cryptography Suite** â€” Industrial cryptographic hashing functions (`crypto.sha512` & `crypto.hmac_sha256`).
-- **Native Micro-Benchmark Harness (`import bench`)** â€” Profiler measuring throughput (`bench.run()`), ops/sec, and execution latency.
+- **Native HTTP Web Microframework (`import server`)** Ã¢â‚¬â€ Express/FastAPI-style REST API routing (`server.App()`, `app.get()`, `app.post()`, `app.listen()`) in pure C runtime.
+- **Embedded Key-Value & Cache Store (`import kv`)** Ã¢â‚¬â€ High-speed in-memory & disk-persisted key-value store (`kv.open()`, `store.set()`, `store.get()`, `store.delete()`).
+- **Extended Cryptography Suite** Ã¢â‚¬â€ Industrial cryptographic hashing functions (`crypto.sha512` & `crypto.hmac_sha256`).
+- **Native Micro-Benchmark Harness (`import bench`)** Ã¢â‚¬â€ Profiler measuring throughput (`bench.run()`), ops/sec, and execution latency.
 
 ## [7.14.0] - 2026-08-31
 
 ### Added
-- **SIMD 256-Bit Vector Engine (`import simd`)** â€” High-performance vector arithmetic (`simd.add`, `simd.mul`, `simd.dot`, `simd.norm`) with 8-lane parallel processing.
-- **Native Cryptography & JWT Authentication (`import jwt`, `import crypto`)** â€” Built-in HMAC-SHA256 JWT encoding/decoding, secure random token generation, and UUIDv4 generator.
-- **Interactive GUI Animation & Event Loop (`gui.Window`)** â€” Support for background styling, interactive event callbacks (`on_key`), and event polling.
-- **Polymorphic Inline Caching (PIC)** â€” 4-shape circular cache table for multi-class polymorphic call sites.
+- **SIMD 256-Bit Vector Engine (`import simd`)** Ã¢â‚¬â€ High-performance vector arithmetic (`simd.add`, `simd.mul`, `simd.dot`, `simd.norm`) with 8-lane parallel processing.
+- **Native Cryptography & JWT Authentication (`import jwt`, `import crypto`)** Ã¢â‚¬â€ Built-in HMAC-SHA256 JWT encoding/decoding, secure random token generation, and UUIDv4 generator.
+- **Interactive GUI Animation & Event Loop (`gui.Window`)** Ã¢â‚¬â€ Support for background styling, interactive event callbacks (`on_key`), and event polling.
+- **Polymorphic Inline Caching (PIC)** Ã¢â‚¬â€ 4-shape circular cache table for multi-class polymorphic call sites.
 
 ## [7.13.0] - 2026-08-31
 
 ### Added
-- **Native `async def` & `await` Grammar** â€” First-class language syntax at the Lexer and Compiler levels (`TOKEN_ASYNC`, `TOKEN_AWAIT`, `OP_AWAIT`) for asynchronous coroutine declaration and resolution.
-- **Monomorphic Inline Caching (MIC)** â€” 1-cycle instant dispatch cache for `instance.field` and `instance.method()` lookups, bypassing hash table probing on hot call-sites.
-- **Gen-0 Nursery Fast Bump Allocator** â€” Continuous 1MB arena nursery buffer reducing short-lived object allocations to 2 CPU machine instructions with instant O(1) sweep reset.
+- **Native `async def` & `await` Grammar** Ã¢â‚¬â€ First-class language syntax at the Lexer and Compiler levels (`TOKEN_ASYNC`, `TOKEN_AWAIT`, `OP_AWAIT`) for asynchronous coroutine declaration and resolution.
+- **Monomorphic Inline Caching (MIC)** Ã¢â‚¬â€ 1-cycle instant dispatch cache for `instance.field` and `instance.method()` lookups, bypassing hash table probing on hot call-sites.
+- **Gen-0 Nursery Fast Bump Allocator** Ã¢â‚¬â€ Continuous 1MB arena nursery buffer reducing short-lived object allocations to 2 CPU machine instructions with instant O(1) sweep reset.
 
 ## [7.12.0] - 2026-08-31
 
 ### Added
-- **Hot-Reload Dev Server (`rudy dev <file>`)** â€” Native file modification monitoring and instant hot-reloading on save across `.rdy`, `.js`, `.jsx`, and `.dart`.
-- **React JSX Server-Side Rendering (`js.render_to_string` & `js.ssr`)** â€” Built-in VNode-to-HTML serializer for fullstack SSR web applications.
-- **Native RFC 6455 WebSocket Server (`import websocket`)** â€” Real-time bidirectional WebSocket server with broadcast, message queue, and client handling.
-- **Standalone Native 2D Canvas & Window GUI (`import gui`)** â€” Zero-dependency native windowing and 2D immediate-mode canvas rendering.
-- **Package Manager Installation (`rudy pkg install <name>`)** â€” Automatic module directory scaffolding and package installation into `rudy_modules/`.
+- **Hot-Reload Dev Server (`rudy dev <file>`)** Ã¢â‚¬â€ Native file modification monitoring and instant hot-reloading on save across `.rdy`, `.js`, `.jsx`, and `.dart`.
+- **React JSX Server-Side Rendering (`js.render_to_string` & `js.ssr`)** Ã¢â‚¬â€ Built-in VNode-to-HTML serializer for fullstack SSR web applications.
+- **Native RFC 6455 WebSocket Server (`import websocket`)** Ã¢â‚¬â€ Real-time bidirectional WebSocket server with broadcast, message queue, and client handling.
+- **Standalone Native 2D Canvas & Window GUI (`import gui`)** Ã¢â‚¬â€ Zero-dependency native windowing and 2D immediate-mode canvas rendering.
+- **Package Manager Installation (`rudy pkg install <name>`)** Ã¢â‚¬â€ Automatic module directory scaffolding and package installation into `rudy_modules/`.
 
 ## [7.11.0] - 2026-08-31
 
 ### Added
-- **Universal Polyglot Runtime** â€” Direct execution and zero-copy interoperability for **JavaScript/React JSX (`.js`, `.jsx`, `.ts`, `.tsx`)**, **Flutter/Dart (`.dart`)**, and **Python/Rudy (`.py`, `.rdy`)** in a single binary runtime.
-- **Embedded JavaScript & React JSX Engine (`src/js_engine.c`)** â€” Native C11 JS evaluator, JSX parser to Virtual DOM (`VNode`), `console.log`, `React.createElement`, `import js` module with `js.eval()`, `js.eval_jsx()`, `js.require()`, and `js.call()`.
-- **Flutter Engine C-Embedder Bridge (`src/flutter_engine.c`)** â€” Native C-API integration with Flutter Engine Embedder and bidirectional platform channels via `import flutter` and `flutter.Engine()`.
-- **Multi-Extension CLI Dispatcher** â€” Automatic CLI routing for `.rdy`, `.py`, `.js`, `.jsx`, `.ts`, `.dart` files plus dedicated `rudy js` and `rudy flutter` subcommands.
+- **Universal Polyglot Runtime** Ã¢â‚¬â€ Direct execution and zero-copy interoperability for **JavaScript/React JSX (`.js`, `.jsx`, `.ts`, `.tsx`)**, **Flutter/Dart (`.dart`)**, and **Python/Rudy (`.py`, `.rdy`)** in a single binary runtime.
+- **Embedded JavaScript & React JSX Engine (`src/js_engine.c`)** Ã¢â‚¬â€ Native C11 JS evaluator, JSX parser to Virtual DOM (`VNode`), `console.log`, `React.createElement`, `import js` module with `js.eval()`, `js.eval_jsx()`, `js.require()`, and `js.call()`.
+- **Flutter Engine C-Embedder Bridge (`src/flutter_engine.c`)** Ã¢â‚¬â€ Native C-API integration with Flutter Engine Embedder and bidirectional platform channels via `import flutter` and `flutter.Engine()`.
+- **Multi-Extension CLI Dispatcher** Ã¢â‚¬â€ Automatic CLI routing for `.rdy`, `.py`, `.js`, `.jsx`, `.ts`, `.dart` files plus dedicated `rudy js` and `rudy flutter` subcommands.
 
 ## [7.10.0] - 2026-08-31
 
 ### Added
-- **Modern Syntactic Ergonomics** â€” Safe navigation operator (`?.`), null-coalescing operator (`??`), pipeline operator (`|>`), and native `enum` declarations (`enum Status: PENDING, RUNNING, SUCCESS`).
-- **Resilient Actor Concurrency (`actor.Supervisor` & `actor.RingBuffer`)** â€” Erlang-style actor supervision tree with auto-recovery and zero-copy circular ring buffer for streaming data between actors.
-- **Columnar DataFrame Module (`dataframe`)** â€” High-performance columnar tabular data processing with `df.filter()`, `df.select()`, `df.head()`, and dictionary conversions in pure ANSI C.
-- **Built-in Developer Tooling (`rudy test` & `rudy doc`)** â€” Native zero-dependency unit test runner and automated Markdown docstring documentation generator.
+- **Modern Syntactic Ergonomics** Ã¢â‚¬â€ Safe navigation operator (`?.`), null-coalescing operator (`??`), pipeline operator (`|>`), and native `enum` declarations (`enum Status: PENDING, RUNNING, SUCCESS`).
+- **Resilient Actor Concurrency (`actor.Supervisor` & `actor.RingBuffer`)** Ã¢â‚¬â€ Erlang-style actor supervision tree with auto-recovery and zero-copy circular ring buffer for streaming data between actors.
+- **Columnar DataFrame Module (`dataframe`)** Ã¢â‚¬â€ High-performance columnar tabular data processing with `df.filter()`, `df.select()`, `df.head()`, and dictionary conversions in pure ANSI C.
+- **Built-in Developer Tooling (`rudy test` & `rudy doc`)** Ã¢â‚¬â€ Native zero-dependency unit test runner and automated Markdown docstring documentation generator.
 
 ## [7.9.0] - 2026-08-31
 
 ### Added
-- **Compact Record Types (`record Point(x, y, z)`)** â€” Lightweight immutable/mutable data structure with flat C-array memory layout, bypassing dynamic dictionary/hash table overhead and reducing memory footprint by up to 75%.
-- **Actor Concurrency Enhancements (`actor.Channel` & `actor.Pool`)** â€” Native message-passing queue and worker thread pool for lock-free, multi-core parallel mapping and work distribution without GIL contention.
-- **Gradual Type Annotations (`def fn(x: int) -> int:`)** â€” Pythonic type hint syntax support for function parameters, return types, and record fields in the Pratt compiler.
-- **Built-in Benchmark Tooling (`rudy bench <file.rdy> [runs]`)** â€” Built-in CLI benchmarking subcommand measuring execution time, throughput (runs/sec), peak heap allocation, and nursery/major GC collections.
+- **Compact Record Types (`record Point(x, y, z)`)** Ã¢â‚¬â€ Lightweight immutable/mutable data structure with flat C-array memory layout, bypassing dynamic dictionary/hash table overhead and reducing memory footprint by up to 75%.
+- **Actor Concurrency Enhancements (`actor.Channel` & `actor.Pool`)** Ã¢â‚¬â€ Native message-passing queue and worker thread pool for lock-free, multi-core parallel mapping and work distribution without GIL contention.
+- **Gradual Type Annotations (`def fn(x: int) -> int:`)** Ã¢â‚¬â€ Pythonic type hint syntax support for function parameters, return types, and record fields in the Pratt compiler.
+- **Built-in Benchmark Tooling (`rudy bench <file.rdy> [runs]`)** Ã¢â‚¬â€ Built-in CLI benchmarking subcommand measuring execution time, throughput (runs/sec), peak heap allocation, and nursery/major GC collections.
 
 ## [7.8.0] - 2025
 
 ### Added
-- **Agent skills library (`.agents/skills/`)** â€” Six
+- **Agent skills library (`.agents/skills/`)** Ã¢â‚¬â€ Six
   comprehensive, cross-linked skill references for RudyLang
   v7.7.0: `rudy-syntax-fundamentals`, `rudy-concurrency`,
   `rudy-perf-engineering`, `rudy-stdlib`, `rudy-tooling`,
   `rudy-internals`. Every code block in every skill is validated
   against the actual interpreter (see commit `4d94bb1`).
   - `rudy-syntax-fundamentals` (15 KB, 17 sections, 15 code
-    blocks) â€” core syntax, types, OOP, comprehensions, lambdas,
+    blocks) Ã¢â‚¬â€ core syntax, types, OOP, comprehensions, lambdas,
     decorators, with-statements, match/case, multi-assignment,
     error handling, imports, idioms.
-  - `rudy-concurrency` (13 KB, 9 sections, 6 code blocks) â€”
+  - `rudy-concurrency` (13 KB, 9 sections, 6 code blocks) Ã¢â‚¬â€
     `asyncio` coroutines, lock-free `actor` model, OS-level
     `threading`, sockets, HTTP, decision matrix.
   - `rudy-perf-engineering` (14 KB, 10 sections, 4 code
-    blocks) â€” JIT, GPU, tensor, super-instructions,
+    blocks) Ã¢â‚¬â€ JIT, GPU, tensor, super-instructions,
     generational GC, `--profile` output.
-  - `rudy-stdlib` (14 KB, 17 sections, 15 code blocks) â€”
+  - `rudy-stdlib` (14 KB, 17 sections, 15 code blocks) Ã¢â‚¬â€
     module-by-module API for math, json, os, sys, time, random,
     hashlib, sqlite3, re, base64, csv, socket, http, plus
     built-in functions.
-  - `rudy-tooling` (13 KB, 14 sections, 16 code blocks) â€” full
+  - `rudy-tooling` (13 KB, 14 sections, 16 code blocks) Ã¢â‚¬â€ full
     `rudy` CLI: `run`, `format`, `build`, `transpile`, `pkg`,
     `--debug`, `--profile`, REPL, project layout, CMake, CI.
-  - `rudy-internals` (24 KB, 20 sections, 12 code blocks) â€”
+  - `rudy-internals` (24 KB, 20 sections, 12 code blocks) Ã¢â‚¬â€
     compiler, VM, GC, opcodes, object model, JIT page, GPU
     dispatch, worked example ("how to add `math.prod()`"),
     lookup tables.
-- **`AGENTS.md` "Rudy Skills" section** â€” every agent working
+- **`AGENTS.md` "Rudy Skills" section** Ã¢â‚¬â€ every agent working
   in this repo is now instructed to call `get_skills(query)`
   before writing or reviewing Rudy code (see commit `4d94bb1`).
 
 ### Changed
-- **CI: `actions/checkout@v4` â†’ `@v5`** â€” Node.js 20 is
+- **CI: `actions/checkout@v4` Ã¢â€ â€™ `@v5`** Ã¢â‚¬â€ Node.js 20 is
   deprecated on GitHub-hosted runners as of 2025-09-19;
   `actions/checkout@v5` ships with Node 24. All 5 `checkout`
   sites in `ci.yml` upgraded.
-- **Auto-bump workflow: `git-cliff` v1.4.2 â†’ v2.13.1** â€”
+- **Auto-bump workflow: `git-cliff` v1.4.2 Ã¢â€ â€™ v2.13.1** Ã¢â‚¬â€
   v1.4.2 was never released (404 on download). v2.13.1 is the
   current stable release.
-- **Auto-bump workflow: `--bumped-at` â†’ `--bumped-version`** â€”
+- **Auto-bump workflow: `--bumped-at` Ã¢â€ â€™ `--bumped-version`** Ã¢â‚¬â€
   the flag was renamed in `git-cliff` v2.x. The new flag
   auto-detects the last git tag, so the explicit `--tag`
   argument was also dropped from the "Suggest next version"
   step. The CHANGELOG-regeneration step still uses `--tag` (now
   with the v2.x "tag for the new release" semantics).
-- **Auto-bump workflow: `actions/checkout@v4` â†’ `@v5`** â€” same
+- **Auto-bump workflow: `actions/checkout@v4` Ã¢â€ â€™ `@v5`** Ã¢â‚¬â€ same
   Node 24 reason as CI.
-- **Git tags aligned with `RUDY_VERSION`** â€” `v7.7.0` git tag
+- **Git tags aligned with `RUDY_VERSION`** Ã¢â‚¬â€ `v7.7.0` git tag
   retroactively created at the v7.7.0 release commit
   (`c49c1d5`) so `git cliff --bumped-version` has a baseline
   to compute the next version from. Going forward, every
@@ -3938,7 +3943,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
     `case '#':` sites (the atLineStart loop and the main
     switch) emit a `TOKEN_COMMENT` whose `start`/`length`
     fields span the original `# ...` bytes. When `false` (the
-    default), the lexer skips comments exactly as before â€”
+    default), the lexer skips comments exactly as before Ã¢â‚¬â€
     every other subsystem (compiler, REPL, script runner) is
     unaffected.
   - New `initLexerForFormat()` entry point in
@@ -3969,7 +3974,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - indented `#`-comments inside function/class bodies,
   - inline trailing comments after code tokens
     (`x = 1 # foo`).
-  The comment text itself is never modified â€” no reflow, no
+  The comment text itself is never modified Ã¢â‚¬â€ no reflow, no
   rewrap, no trailing-whitespace trimming. The formatter
   inserts exactly one space between the preceding token and
   the `#` on a trailing comment, matching the surrounding
@@ -3977,7 +3982,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Tests
 - `tests/test_runner.c::testFormat` extended with five new
-  cases (11â€“15) that exercise comment preservation:
+  cases (11Ã¢â‚¬â€œ15) that exercise comment preservation:
   - top-level comment (`# hello\nx = 1\n`),
   - inline trailing comment (`x=1  # foo\ny=2\n`),
   - comment inside a def body, with correct indentation,
@@ -4001,15 +4006,15 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.6.0] - 2025
 
 ### Added
-- **`rudy format` â€” built-in auto-formatter** (`src/format.c`,
+- **`rudy format` Ã¢â‚¬â€ built-in auto-formatter** (`src/format.c`,
   `include/rudy/format.h`, `cmd_format` in `src/main.c`).
-  - `rudy format <file>` â€” print formatted to stdout
-  - `rudy format -i <file>` â€” overwrite in place
-  - `rudy format <file> -o <out>` â€” write to a different file
-  - `rudy format -` â€” read from stdin
-  - `rudy format --check <file>` â€” exit 0 if already formatted, 1
+  - `rudy format <file>` Ã¢â‚¬â€ print formatted to stdout
+  - `rudy format -i <file>` Ã¢â‚¬â€ overwrite in place
+  - `rudy format <file> -o <out>` Ã¢â‚¬â€ write to a different file
+  - `rudy format -` Ã¢â‚¬â€ read from stdin
+  - `rudy format --check <file>` Ã¢â‚¬â€ exit 0 if already formatted, 1
     if not (CI-friendly)
-  - `rudy format --help` â€” usage
+  - `rudy format --help` Ã¢â‚¬â€ usage
   - Style: 4 spaces per indent, one space around binary operators,
     one space after commas, no trailing whitespace, normalized
     line endings.
@@ -4017,7 +4022,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
     byte-identical to `rudyFormat(x)`. This is a hard requirement
     enforced by the test suite.
   - Implementation: single-pass token re-emission using the existing
-    lexer. No parser, no AST â€” just tokens. This means the
+    lexer. No parser, no AST Ã¢â‚¬â€ just tokens. This means the
     formatter preserves line breaks and does not reflow code.
   - **Known limitation**: comments are not preserved (the current
     lexer silently skips them; a future version of the lexer will
@@ -4026,10 +4031,10 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Changed
 - `src/main.c` now has `cmdFormat` declared at the top and
-  dispatched as the first check in `main()` â€” so `rudy format`
+  dispatched as the first check in `main()` Ã¢â‚¬â€ so `rudy format`
   is matched before the `argc==2/3` fallthroughs.
-- `CMakeLists.txt` â€” `src/format.c` added to `RUDY_CORE_SOURCES`.
-- `tests/test_runner.c` â€” new test suite `testFormat` (10 cases
+- `CMakeLists.txt` Ã¢â‚¬â€ `src/format.c` added to `RUDY_CORE_SOURCES`.
+- `tests/test_runner.c` Ã¢â‚¬â€ new test suite `testFormat` (10 cases
   including idempotency and CRLF tolerance), raising the total
   from 37 to **38 test suites**.
 
@@ -4042,16 +4047,16 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   Exposes `LLVMFuzzerTestOneInput(const uint8_t*, size_t)`. The
   harness calls `compile(source)` and accepts either a `NULL`
   return (parse error) or a valid `ObjFunction*`. Any other
-  outcome â€” crash, UB, infinite loop â€” is a bug. Closes audit
+  outcome Ã¢â‚¬â€ crash, UB, infinite loop Ã¢â‚¬â€ is a bug. Closes audit
   item **G-7**.
 - **Fuzz seed corpus** (`fuzz/seed/`): `hello.rdy`,
   `control_flow.rdy`, `classes.rdy`. Small, hand-picked inputs
   that exercise the lexer, parser, and code generator's hot
   paths so the fuzzer starts with non-zero coverage.
-- **`fuzz/build.sh`** â€” clang + libFuzzer + ASan + UBSan build
+- **`fuzz/build.sh`** Ã¢â‚¬â€ clang + libFuzzer + ASan + UBSan build
   script. Accepts `run <seconds>` to invoke the fuzzer for a
   bounded time.
-- **`fuzz/README.md`** â€” how to run, how to triage a crash,
+- **`fuzz/README.md`** Ã¢â‚¬â€ how to run, how to triage a crash,
   what the fuzzer does and does NOT test (the VM dispatch loop
   is intentionally not fuzzed; running arbitrary bytecode is
   unsafe).
@@ -4059,11 +4064,11 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   Runs for 60 seconds per CI invocation; uploads the fuzz log
   on every run and any crash reproducers (30-day retention)
   on failure.
-- **`scripts/install.sh`** â€” POSIX-bash installer. Detects the
+- **`scripts/install.sh`** Ã¢â‚¬â€ POSIX-bash installer. Detects the
   built binary, copies it to `~/.local/bin` (Linux) or `~/bin`
   (macOS), warns (but does not fail) if the target isn't on
   PATH. Closes audit item **G-4**.
-- **`scripts/install.ps1`** â€” PowerShell installer for
+- **`scripts/install.ps1`** Ã¢â‚¬â€ PowerShell installer for
   Windows. Copies `rudy.exe` to
   `%LOCALAPPDATA%\Programs\rudy\` and **automatically adds it
   to the user PATH** (no admin required).
@@ -4074,13 +4079,13 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   entry. Closes audit item **G-9**.
 
 ### Changed
-- **`.github/workflows/ci.yml`** â€” added the `fuzz` job. Now
+- **`.github/workflows/ci.yml`** Ã¢â‚¬â€ added the `fuzz` job. Now
   5 jobs: `build`, `clang-tidy`, `asan`, `coverage`, `fuzz`.
-- **`RUDY_VERSION`**: `7.5.1` â†’ `7.5.2` (PATCH: tooling and
+- **`RUDY_VERSION`**: `7.5.1` Ã¢â€ â€™ `7.5.2` (PATCH: tooling and
   CI only; no source or API changes).
 
 ### Deferred
-- **G-10** (Dependabot config) â€” Rudy has zero third-party C
+- **G-10** (Dependabot config) Ã¢â‚¬â€ Rudy has zero third-party C
   dependencies. Adding `.github/dependabot.yml` with no
   manifest is config spam. Will revisit when we add a
   dependency.
@@ -4102,18 +4107,18 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   fractional regressions. The CI uploads the Cobertura XML to
   codecov.io via `codecov/codecov-action@v4`. Closes audit item
   **G-5**.
-- **`docs/coverage.md`** â€” local workflow guide. Explains how to
+- **`docs/coverage.md`** Ã¢â‚¬â€ local workflow guide. Explains how to
   run `lcov --capture` + `genhtml`, how to read the HTML report,
   what 80% means for an interpreter, and what is *not* measured
   (the JIT, the GPU module, the test files themselves).
 - **Codecov badge** at the top of `README.md`.
 
 ### Changed
-- **`.github/workflows/ci.yml`** â€” added the `coverage` job. Now
+- **`.github/workflows/ci.yml`** Ã¢â‚¬â€ added the `coverage` job. Now
   4 jobs: `build`, `clang-tidy`, `asan`, `coverage`.
-- **`docs/README.md`** â€” added `coverage.md` to the documentation
+- **`docs/README.md`** Ã¢â‚¬â€ added `coverage.md` to the documentation
   table.
-- **`RUDY_VERSION`**: `7.5.0` â†’ `7.5.1` (PATCH: tooling and CI
+- **`RUDY_VERSION`**: `7.5.0` Ã¢â€ â€™ `7.5.1` (PATCH: tooling and CI
   only; no source or API changes).
 
 ---
@@ -4121,7 +4126,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.5.0] - 2025
 
 ### Added
-- **`CONTRIBUTING.md`** â€” 60-second guide for new contributors.
+- **`CONTRIBUTING.md`** Ã¢â‚¬â€ 60-second guide for new contributors.
   Links to `AGENTS.md` for the engineering rules, lists the
   5-minute "good first issue" workflow, and explains the PR
   template's mandatory pre-PR checks. Closes audit item **G-1**.
@@ -4130,9 +4135,9 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   and one PR template. The PR template mirrors the 5-dim sweep
   from `AGENTS.md` so contributors self-check before review.
   Closes audit item **G-2**.
-- **`cliff.toml`** â€” `git-cliff` configuration for automated
+- **`cliff.toml`** Ã¢â‚¬â€ `git-cliff` configuration for automated
   changelog generation. Parses conventional commits per
-  `AGENTS.md` Â§2 (`feat:`, `fix:`, `refactor:`, `perf:`, `docs:`,
+  `AGENTS.md` Ã‚Â§2 (`feat:`, `fix:`, `refactor:`, `perf:`, `docs:`,
   `test:`, `build:`, `ci:`), groups them into the Keep a
   Changelog sections, and links each commit to its GitHub hash.
   Closes audit item **G-3**.
@@ -4144,14 +4149,14 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   overflow, null deref, and memory leaks. Closes audit item **G-8**.
 
 ### Changed
-- **`.github/workflows/ci.yml`** â€” added the `asan` job alongside
+- **`.github/workflows/ci.yml`** Ã¢â‚¬â€ added the `asan` job alongside
   the existing 4-platform matrix and `clang-tidy` job. Also fixed a
   pre-existing YAML parse error: line 85 had an unquoted colon in
   the `name:` field (`Smoke test: hello world`), which would have
   broken the entire workflow on the next push. Wrapped the value
   in double quotes. The YAML now parses cleanly with
   `yaml.safe_load()`.
-- **`RUDY_VERSION`**: `7.4.0` â†’ `7.5.0` (MINOR â€” additive tooling
+- **`RUDY_VERSION`**: `7.4.0` Ã¢â€ â€™ `7.5.0` (MINOR Ã¢â‚¬â€ additive tooling
   and CI; no source or API changes).
 
 ---
@@ -4163,21 +4168,21 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   `build_stress/`, `out/`), CMake artifacts, MSVC/Visual Studio files,
   stale test artifacts, OS files, and editor backups. Closes the
   pre-existing repo hygiene issue.
-- **`docs/build.md`** â€” ground-truth documentation for `rudy build`.
+- **`docs/build.md`** Ã¢â‚¬â€ ground-truth documentation for `rudy build`.
   Documents the actual bundler implementation: bytecode append + 8-byte
   size field + 8-byte `RDYCTAIL` marker. Closes audit item **M-3**.
-- **`docs/opcodes.md`** â€” per-opcode reference for all ~90 opcodes with
+- **`docs/opcodes.md`** Ã¢â‚¬â€ per-opcode reference for all ~90 opcodes with
   stack effects and operand formats. Closes audit item **M-4**.
-- **`docs/gc.md`** â€” generational mark-and-sweep GC tuning guide.
+- **`docs/gc.md`** Ã¢â‚¬â€ generational mark-and-sweep GC tuning guide.
   Documents the algorithm, trigger conditions, debug flags, and patterns
   to avoid GC pressure. Closes audit item **M-4**.
-- **`docs/jit.md`** â€” JIT API, thresholds, x86-64 calling convention,
+- **`docs/jit.md`** Ã¢â‚¬â€ JIT API, thresholds, x86-64 calling convention,
   and the page-leak regression test. Closes audit item **M-4**.
-- **`docs/gpu.md`** â€” tensor engine and `gpu.*` module. Documents the
+- **`docs/gpu.md`** Ã¢â‚¬â€ tensor engine and `gpu.*` module. Documents the
   CPU vs GPU dispatch, memory model, performance characteristics, and
   the stub-quality of the non-Windows GPU backend. Closes audit item
   **M-4**.
-- **`docs/actor.md`** â€” actor model semantics, mailbox implementation,
+- **`docs/actor.md`** Ã¢â‚¬â€ actor model semantics, mailbox implementation,
   and lifecycle. Documents the cooperative (not pre-emptive) scheduling
   and the absence of remote actors / supervision trees. Closes audit
   item **M-4**.
@@ -4190,10 +4195,10 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   Test count is now **37** (was 36).
 
 ### Changed
-- **`docs/README.md`** â€” published the 5 previously-Planned docs
+- **`docs/README.md`** Ã¢â‚¬â€ published the 5 previously-Planned docs
   (`opcodes.md`, `gc.md`, `jit.md`, `gpu.md`, `actor.md`); "Planned"
   list is now empty.
-- **`RUDY_VERSION`**: `7.3.1` â†’ `7.4.0` (MINOR â€” additive docs, new
+- **`RUDY_VERSION`**: `7.3.1` Ã¢â€ â€™ `7.4.0` (MINOR Ã¢â‚¬â€ additive docs, new
   test, housekeeping, verified bundler claim).
 
 ### Verified
@@ -4211,22 +4216,22 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 - **`LICENSE`** (MIT) at the repository root. Closes audit item **M-1**.
   Without an explicit license, the code was "All rights reserved" by
   default and effectively unusable by external contributors.
-- **`docs/grammar.ebnf`** â€” canonical ISO/IEC 14977 EBNF grammar.
+- **`docs/grammar.ebnf`** Ã¢â‚¬â€ canonical ISO/IEC 14977 EBNF grammar.
   Closes audit item **M-5**. Covers every syntax form the language
   accepts: statements, expressions, atoms, patterns (for `match`/`case`),
   lexical structure, indentation rules, and the operator precedence table.
-  Marked as **authoritative** â€” when this file disagrees with the source,
+  Marked as **authoritative** Ã¢â‚¬â€ when this file disagrees with the source,
   this file wins.
-- **`docs/grammar.md`** â€” plain-English walkthrough that pairs with the
+- **`docs/grammar.md`** Ã¢â‚¬â€ plain-English walkthrough that pairs with the
   EBNF. Includes a "Reading the EBNF" cheat sheet, a top-down tour from
   `program` down to atoms, and a cross-reference index mapping every
   rule to the example file that demonstrates it.
 
 ### Changed
-- **`docs/README.md`** â€” promoted `grammar.ebnf`/`grammar.md` from the
+- **`docs/README.md`** Ã¢â‚¬â€ promoted `grammar.ebnf`/`grammar.md` from the
   "Planned" list to the published table. Removed the placeholder entry.
-- **`README.md`** â€” Documentation section now links the grammar files.
-- **Version bump**: `7.3.0` â†’ `7.3.1` (PATCH â€” no behavior change,
+- **`README.md`** Ã¢â‚¬â€ Documentation section now links the grammar files.
+- **Version bump**: `7.3.0` Ã¢â€ â€™ `7.3.1` (PATCH Ã¢â‚¬â€ no behavior change,
   documentation + legal only).
 
 ---
@@ -4235,36 +4240,36 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **Documentation directory (`docs/`)**:
-  - `docs/debugger.md` â€” full `rudy --debug` / `(rdb)` reference.
-  - `docs/profiler.md` â€” `rudy --profile` output format and interpretation.
-  - `docs/package-manager.md` â€” `rudy pkg` CLI, `rudy_package.json` schema, lock file, resolution algorithm, security model.
-  - `docs/types.md` â€” type system reference (coercions, integer overflow, equality, conversion functions).
-  - `docs/ffi.md` â€” `import ffi` API, type tags, safety model, validation helpers.
-  - `docs/README.md` â€” index of the documentation set.
+  - `docs/debugger.md` Ã¢â‚¬â€ full `rudy --debug` / `(rdb)` reference.
+  - `docs/profiler.md` Ã¢â‚¬â€ `rudy --profile` output format and interpretation.
+  - `docs/package-manager.md` Ã¢â‚¬â€ `rudy pkg` CLI, `rudy_package.json` schema, lock file, resolution algorithm, security model.
+  - `docs/types.md` Ã¢â‚¬â€ type system reference (coercions, integer overflow, equality, conversion functions).
+  - `docs/ffi.md` Ã¢â‚¬â€ `import ffi` API, type tags, safety model, validation helpers.
+  - `docs/README.md` Ã¢â‚¬â€ index of the documentation set.
 - **CI infrastructure (`.github/workflows/ci.yml`)**:
   - Matrix build on Linux (GCC + Clang), macOS (Clang), Windows (MSVC).
   - `-Werror` enabled via `RUDY_WERROR=ON` to enforce zero-warning policy.
   - Unit, threading, and socket test stages.
   - `clang-tidy` lint job.
 - **Cross-platform test suites (`tests/platform/`)**:
-  - `test_socket_windows.c` â€” Winsock2 lifecycle, addrinfo, invalid host.
-  - `test_socket_posix.c` â€” POSIX socket + addrinfo.
-  - `test_threads.c` â€” `CRITICAL_SECTION` and `pthread_mutex_t` smoke tests.
+  - `test_socket_windows.c` Ã¢â‚¬â€ Winsock2 lifecycle, addrinfo, invalid host.
+  - `test_socket_posix.c` Ã¢â‚¬â€ POSIX socket + addrinfo.
+  - `test_threads.c` Ã¢â‚¬â€ `CRITICAL_SECTION` and `pthread_mutex_t` smoke tests.
   - CMake targets: `rudy_test_socket_win`, `rudy_test_socket_posix`, `rudy_test_threads`, plus a meta-target `rudy_test_all`.
 - **Benchmark suite (`benchmarks/`)**:
-  - `bench_runner.c` â€” C harness that loads a `.rdy` script and reports wall-clock seconds.
+  - `bench_runner.c` Ã¢â‚¬â€ C harness that loads a `.rdy` script and reports wall-clock seconds.
   - 6 benchmark scripts: `01_fib`, `02_matmul`, `03_listcomp`, `04_string_concat`, `05_actor_mailbox`, `06_jit_loop`.
-  - `benchmarks/README.md` â€” methodology, results table template, caveats.
+  - `benchmarks/README.md` Ã¢â‚¬â€ methodology, results table template, caveats.
   - CMake option `RUDY_BUILD_BENCH=ON` to enable.
 - **FFI safety helpers** (`src/builtin.c`):
-  - `ffi.argcount(func, n)` â€” returns `True` if `func` has exactly `n` parameters.
-  - `ffi.validate(func)` â€” returns `True` if the underlying function pointer is still valid.
-  - `ffi.close(lib)` â€” releases the library handle (`FreeLibrary` on Windows, `dlclose` on POSIX).
-- **Example 29 (`examples/29_ffi_safety.rdy`)** â€” demonstrates the safe-FFI pattern: arity check â†’ validate â†’ call â†’ close.
+  - `ffi.argcount(func, n)` Ã¢â‚¬â€ returns `True` if `func` has exactly `n` parameters.
+  - `ffi.validate(func)` Ã¢â‚¬â€ returns `True` if the underlying function pointer is still valid.
+  - `ffi.close(lib)` Ã¢â‚¬â€ releases the library handle (`FreeLibrary` on Windows, `dlclose` on POSIX).
+- **Example 29 (`examples/29_ffi_safety.rdy`)** Ã¢â‚¬â€ demonstrates the safe-FFI pattern: arity check Ã¢â€ â€™ validate Ã¢â€ â€™ call Ã¢â€ â€™ close.
 
 ### Changed
 - **`CMakeLists.txt`**: refactored into a `rudy_core` static library. Added `RUDY_WERROR` option, platform-gated test targets, optional `RUDY_BUILD_BENCH` benchmark target.
-- **Version bump**: `7.2.4` â†’ `7.3.0` (MINOR â€” additive docs and tooling, no breaking API changes).
+- **Version bump**: `7.2.4` Ã¢â€ â€™ `7.3.0` (MINOR Ã¢â‚¬â€ additive docs and tooling, no breaking API changes).
 
 ### Notes
 - This release is **non-breaking**. All existing scripts, opcodes, and stdlib APIs are unchanged.
@@ -4284,7 +4289,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 - **vm.c pointer-dereference compile errors:** The 5 new `OP_GET_INDEX` slot-writes used `vm.stack[vm.stackTop - 1]`, which is illegal because `stackTop` is `Value*` (a pointer), not an integer index. Replaced with the correct `*(vm.stackTop - 1) = ...` form.
 
 ### Added
-- `testV724Hardening` â€” a 36th test suite covering: (1) dict `entries[]` walk with GC pressure (mirrors M3 int-index path), (2) string-receiver indexing under allocation pressure (mirrors the `copyString` inside the string-index path), (3) the `getNumberArg` NaN-fallback contract, (4) trivial `interpret("print(...)")` happy path, and (5) a 200-element dict stress + 100-element list-stress script run through the full interpreter. The stress script catches a UAF regression in OP_GET_INDEX/OP_SET_INDEX even with the `Value` union because the dict is allocated, then indexed, with many strings allocated in between.
+- `testV724Hardening` Ã¢â‚¬â€ a 36th test suite covering: (1) dict `entries[]` walk with GC pressure (mirrors M3 int-index path), (2) string-receiver indexing under allocation pressure (mirrors the `copyString` inside the string-index path), (3) the `getNumberArg` NaN-fallback contract, (4) trivial `interpret("print(...)")` happy path, and (5) a 200-element dict stress + 100-element list-stress script run through the full interpreter. The stress script catches a UAF regression in OP_GET_INDEX/OP_SET_INDEX even with the `Value` union because the dict is allocated, then indexed, with many strings allocated in between.
 
 ### Changed
 - Bumped `RUDY_VERSION` to `7.2.4` (patch release).
@@ -4297,14 +4302,14 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **8 new test suites** that close the verification gaps surfaced by the v7.2.1/v7.2.2 audits. The C-1 write barrier now has 5 dedicated tests (one per container type: list-append, list-index, dict, instance-property, closed-upvalue), and the BUG #1/#2/#3 fixes each have a direct regression test.
-  - `testPropertyWriteBarrier` â€” exercises `gcWriteBarrier` with an OLD `ObjInstance` and a YOUNG `ObjString` value (mirrors `OP_SET_PROPERTY`).
-  - `testDictWriteBarrier` â€” exercises `gcWriteBarrier` twice (key + value) on an OLD `ObjDict` (mirrors `dictSet`).
-  - `testListIndexWriteBarrier` â€” exercises the barrier on an OLD `ObjList` written via `items.values[idx] = â€¦` (mirrors `OP_SET_INDEX`).
-  - `testClosedUpvalueWriteBarrier` â€” exercises the barrier with an OLD `ObjClosure` and a YOUNG closed-over value (mirrors `OP_SET_UPVALUE`).
-  - `testGcGenerationalOldKeepsYoung` â€” end-to-end minor/major GC test that asserts a young list reachable only through an old list survives `collectGarbage()` (catches a C-1 barrier removal).
-  - `testRememberedSetReset` â€” populates the remembered set heavily in round 1, then asserts `initVM()` in round 2 zeroes `vm.rememberedSetCount` and every `vm.rememberedSet[]` slot (direct BUG #2 regression test).
-  - `testJitAcrossVmLifetimes` â€” runs 3 successive `initVM`/`freeVM`/JIT cycles and asserts each releases every executable page (catches a BUG #1 re-init regression).
-  - `testFreadShortRead` â€” verifies the build path emits `Could not open source file` on a missing file AND that the `Short read` and `expected %zu bytes, got %zu` strings are present in `rudy.exe` (catches a BUG #3 fix removal). A true TOCTOU race for short-read is not reliably reproducible on NTFS, so the static binary-string check is the strongest signal available from a black-box test.
+  - `testPropertyWriteBarrier` Ã¢â‚¬â€ exercises `gcWriteBarrier` with an OLD `ObjInstance` and a YOUNG `ObjString` value (mirrors `OP_SET_PROPERTY`).
+  - `testDictWriteBarrier` Ã¢â‚¬â€ exercises `gcWriteBarrier` twice (key + value) on an OLD `ObjDict` (mirrors `dictSet`).
+  - `testListIndexWriteBarrier` Ã¢â‚¬â€ exercises the barrier on an OLD `ObjList` written via `items.values[idx] = Ã¢â‚¬Â¦` (mirrors `OP_SET_INDEX`).
+  - `testClosedUpvalueWriteBarrier` Ã¢â‚¬â€ exercises the barrier with an OLD `ObjClosure` and a YOUNG closed-over value (mirrors `OP_SET_UPVALUE`).
+  - `testGcGenerationalOldKeepsYoung` Ã¢â‚¬â€ end-to-end minor/major GC test that asserts a young list reachable only through an old list survives `collectGarbage()` (catches a C-1 barrier removal).
+  - `testRememberedSetReset` Ã¢â‚¬â€ populates the remembered set heavily in round 1, then asserts `initVM()` in round 2 zeroes `vm.rememberedSetCount` and every `vm.rememberedSet[]` slot (direct BUG #2 regression test).
+  - `testJitAcrossVmLifetimes` Ã¢â‚¬â€ runs 3 successive `initVM`/`freeVM`/JIT cycles and asserts each releases every executable page (catches a BUG #1 re-init regression).
+  - `testFreadShortRead` Ã¢â‚¬â€ verifies the build path emits `Could not open source file` on a missing file AND that the `Short read` and `expected %zu bytes, got %zu` strings are present in `rudy.exe` (catches a BUG #3 fix removal). A true TOCTOU race for short-read is not reliably reproducible on NTFS, so the static binary-string check is the strongest signal available from a black-box test.
 
 ### Changed
 - Bumped `RUDY_VERSION` to `7.2.3` (patch release).
@@ -4334,11 +4339,11 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.2.1] - 2025
 
 ### Fixed
-- **C-1: Generational GC write barrier** â€” added a remembered set (`vm.rememberedSet[]`) and a public `gcWriteBarrier(Obj*, Value)` API. The barrier is invoked at every container-mutation site: `listAppend`, `listInsert`, list index assignment (`OP_SET_INDEX`), `dictSet`, instance field assignment (`OP_SET_PROPERTY`), module field assignment, and upvalue close (`OP_SET_UPVALUE`). A minor collection now consults the remembered set to find young references reachable only through old containers, fixing the classic "old-to-young reference" use-after-free.
-- **C-2: Tensor `OP_SET_INDEX` heap overflow + type confusion** â€” added `IS_INT(indexVal)`, `IS_NUMBER(value)`, and `0 <= idx < totalElements` validation. Out-of-range and non-numeric writes now raise a `runtimeError` instead of corrupting heap memory.
-- **C-3: FFI string-pinning** â€” string arguments to native FFI calls are now pushed onto the VM stack before the C call to prevent the GC from moving or freeing the underlying `chars[]` while C code holds the pointer. NULL return-strings are handled gracefully.
-- **C-4: JIT memory leak + W^X violation + missing I-cache flush** â€” executable pages are now tracked in a 64-slot table, returned to the OS by `freeJit()`, allocated as `PROT_READ|PROT_WRITE` and narrowed to `PROT_READ|PROT_EXEC` (or `PAGE_EXECUTE_READ`) after the bytes are written, and followed by `FlushInstructionCache` / `__builtin___clear_cache` before the function is jumped to.
-- **H-5: `fread` short-read handling in `main.c`** â€” all three `fread()` calls in the script loader, compiler, and standalone-build paths now check the byte count and report a clean error instead of leaking uninitialized heap memory into parsed programs.
+- **C-1: Generational GC write barrier** Ã¢â‚¬â€ added a remembered set (`vm.rememberedSet[]`) and a public `gcWriteBarrier(Obj*, Value)` API. The barrier is invoked at every container-mutation site: `listAppend`, `listInsert`, list index assignment (`OP_SET_INDEX`), `dictSet`, instance field assignment (`OP_SET_PROPERTY`), module field assignment, and upvalue close (`OP_SET_UPVALUE`). A minor collection now consults the remembered set to find young references reachable only through old containers, fixing the classic "old-to-young reference" use-after-free.
+- **C-2: Tensor `OP_SET_INDEX` heap overflow + type confusion** Ã¢â‚¬â€ added `IS_INT(indexVal)`, `IS_NUMBER(value)`, and `0 <= idx < totalElements` validation. Out-of-range and non-numeric writes now raise a `runtimeError` instead of corrupting heap memory.
+- **C-3: FFI string-pinning** Ã¢â‚¬â€ string arguments to native FFI calls are now pushed onto the VM stack before the C call to prevent the GC from moving or freeing the underlying `chars[]` while C code holds the pointer. NULL return-strings are handled gracefully.
+- **C-4: JIT memory leak + W^X violation + missing I-cache flush** Ã¢â‚¬â€ executable pages are now tracked in a 64-slot table, returned to the OS by `freeJit()`, allocated as `PROT_READ|PROT_WRITE` and narrowed to `PROT_READ|PROT_EXEC` (or `PAGE_EXECUTE_READ`) after the bytes are written, and followed by `FlushInstructionCache` / `__builtin___clear_cache` before the function is jumped to.
+- **H-5: `fread` short-read handling in `main.c`** Ã¢â‚¬â€ all three `fread()` calls in the script loader, compiler, and standalone-build paths now check the byte count and report a clean error instead of leaking uninitialized heap memory into parsed programs.
 
 ### Changed
 - Bumped `RUDY_VERSION` to `7.2.1` (patch release).
@@ -4405,49 +4410,49 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [6.2.0] - 2026-08-30
 
 ### Added
-- **M3** â€” Dictionary Direct For-Loop Iteration: `for k in mydict:` now iterates over dictionary keys directly without requiring an explicit `.keys()` call.
-- **M4** â€” List Comprehension `if` Filter: `[expr for var in seq if cond]` is now supported natively in the compiler and bytecode emitter.
-- **M5** â€” Typed Exception Handling: `try ... except TypeName as e:` now filters exceptions by type prefix matching, and binds the exception value to the target identifier.
-- **B3** â€” True OS Multithreading with GIL: `threading.Thread` now executes worker closures on native OS worker threads (`CreateThread` on Windows) synchronized via a Global Interpreter Lock (GIL) and `targetFrameCount` nested frame evaluation.
-- **I8** â€” SQLite3 Embedded Documentation: added clear documentation describing the in-memory SQL subset simulation and how to link with real `libsqlite3`.
+- **M3** Ã¢â‚¬â€ Dictionary Direct For-Loop Iteration: `for k in mydict:` now iterates over dictionary keys directly without requiring an explicit `.keys()` call.
+- **M4** Ã¢â‚¬â€ List Comprehension `if` Filter: `[expr for var in seq if cond]` is now supported natively in the compiler and bytecode emitter.
+- **M5** Ã¢â‚¬â€ Typed Exception Handling: `try ... except TypeName as e:` now filters exceptions by type prefix matching, and binds the exception value to the target identifier.
+- **B3** Ã¢â‚¬â€ True OS Multithreading with GIL: `threading.Thread` now executes worker closures on native OS worker threads (`CreateThread` on Windows) synchronized via a Global Interpreter Lock (GIL) and `targetFrameCount` nested frame evaluation.
+- **I8** Ã¢â‚¬â€ SQLite3 Embedded Documentation: added clear documentation describing the in-memory SQL subset simulation and how to link with real `libsqlite3`.
 
 ### Fixed
-- **VM** â€” Nested `run()` dispatch: `run()` now evaluates relative to `targetFrameCount`, allowing re-entrant execution for generators and background worker threads.
-- **Compiler** â€” `OP_TRY` bytecode encoding: properly accounts for 3-byte payload when calculating jump targets and patching exception type constant indices.
+- **VM** Ã¢â‚¬â€ Nested `run()` dispatch: `run()` now evaluates relative to `targetFrameCount`, allowing re-entrant execution for generators and background worker threads.
+- **Compiler** Ã¢â‚¬â€ `OP_TRY` bytecode encoding: properly accounts for 3-byte payload when calculating jump targets and patching exception type constant indices.
 
 ---
 
 ## [6.1.0] - 2026-08-30
 
 ### Fixed
-- **B1** â€” Lexer: dead `none` keyword branch. The second `'n'` sub-branch had an identical condition to the first (`start[1] == 'o'`), making lowercase `none` keyword unreachable. Fixed by checking `start[2] == 'n'` to distinguish `none` from `not`.
-- **B3 (partial)** â€” Threading: removed the duplicate `thread.start()` special-case from `invoke()` in `vm.c`. Thread dispatch is now consolidated exclusively in `callObjectMethod()` in `builtin.c`, eliminating divergent implementations (I5).
-- **B4** â€” REPL: replaced unsafe `strcat(buffer, line)` with bounds-checked `strncat` that emits a clear error instead of overflowing the 16 KB multiline buffer.
-- **B5** â€” `objectToStringAlloc()`: added explicit cases for `OBJ_BOUND_METHOD`, `OBJ_UPVALUE`, and `OBJ_FILE` that previously fell through to a generic `<object N>` default.
-- **B6** â€” VM: added `case OP_GET_ATTR:` handler in `run()`. This opcode was declared in `opcode.h` but had no dispatch entry, causing silent VM fall-through if ever emitted.
-- **B7** â€” FFI: expanded `ffi.call()` argument limit from 4 to 8. Added `FfiFn5`â€“`FfiFn8` typedefs and a clear `runtimeError` for calls with more than `MAX_FFI_ARGS` arguments.
-- **B8** â€” `re.sub()`: replaced fixed `char buffer[4096]` with a dynamically-growing heap buffer to prevent silent output truncation on large strings.
-- **B9** â€” `csv.writer()`: replaced fixed `char buffer[8192]` with a dynamically-growing heap buffer to prevent silent row truncation.
-- **B10** â€” `deserializeChunk()`: all `fread()` return values are now checked; malformed/truncated `.rdyc` files are rejected with `false` instead of loading garbage data.
+- **B1** Ã¢â‚¬â€ Lexer: dead `none` keyword branch. The second `'n'` sub-branch had an identical condition to the first (`start[1] == 'o'`), making lowercase `none` keyword unreachable. Fixed by checking `start[2] == 'n'` to distinguish `none` from `not`.
+- **B3 (partial)** Ã¢â‚¬â€ Threading: removed the duplicate `thread.start()` special-case from `invoke()` in `vm.c`. Thread dispatch is now consolidated exclusively in `callObjectMethod()` in `builtin.c`, eliminating divergent implementations (I5).
+- **B4** Ã¢â‚¬â€ REPL: replaced unsafe `strcat(buffer, line)` with bounds-checked `strncat` that emits a clear error instead of overflowing the 16 KB multiline buffer.
+- **B5** Ã¢â‚¬â€ `objectToStringAlloc()`: added explicit cases for `OBJ_BOUND_METHOD`, `OBJ_UPVALUE`, and `OBJ_FILE` that previously fell through to a generic `<object N>` default.
+- **B6** Ã¢â‚¬â€ VM: added `case OP_GET_ATTR:` handler in `run()`. This opcode was declared in `opcode.h` but had no dispatch entry, causing silent VM fall-through if ever emitted.
+- **B7** Ã¢â‚¬â€ FFI: expanded `ffi.call()` argument limit from 4 to 8. Added `FfiFn5`Ã¢â‚¬â€œ`FfiFn8` typedefs and a clear `runtimeError` for calls with more than `MAX_FFI_ARGS` arguments.
+- **B8** Ã¢â‚¬â€ `re.sub()`: replaced fixed `char buffer[4096]` with a dynamically-growing heap buffer to prevent silent output truncation on large strings.
+- **B9** Ã¢â‚¬â€ `csv.writer()`: replaced fixed `char buffer[8192]` with a dynamically-growing heap buffer to prevent silent row truncation.
+- **B10** Ã¢â‚¬â€ `deserializeChunk()`: all `fread()` return values are now checked; malformed/truncated `.rdyc` files are rejected with `false` instead of loading garbage data.
 
 ### Added
-- **M6** â€” `__str__` dunder protocol: `str(obj)` and `print(obj)` now look up and call `__str__()` on class instances before falling back to the default `<ClassName object at 0x...>` representation.
+- **M6** Ã¢â‚¬â€ `__str__` dunder protocol: `str(obj)` and `print(obj)` now look up and call `__str__()` on class instances before falling back to the default `<ClassName object at 0x...>` representation.
 
 ### Changed
-- **M2/P1** â€” For-loop performance: `len(seq)` is now evaluated once and cached in a hidden local slot before the loop starts, eliminating the per-iteration `OP_CALL_METHOD` dispatch overhead.
-- **M7** â€” `rudy pkg install` now prints a clear `[NOT IMPLEMENTED]` message instead of silently creating a fake stub `.rdy` file.
-- **M8** â€” `os.name` and `sys.platform` now use compile-time `#ifdef` guards to report the correct values on Windows (`nt` / `win32`), Linux (`posix` / `linux`), and macOS (`posix` / `darwin`).
-- **M1** â€” Profiler `opcodeNames[]` table now matches the full `OpCode` enum in correct index order, including the previously missing `OP_INCR_LOCAL`, `OP_DECR_LOCAL`, `OP_GET_GLOBAL_SLOT`, and `OP_SET_GLOBAL_SLOT`.
+- **M2/P1** Ã¢â‚¬â€ For-loop performance: `len(seq)` is now evaluated once and cached in a hidden local slot before the loop starts, eliminating the per-iteration `OP_CALL_METHOD` dispatch overhead.
+- **M7** Ã¢â‚¬â€ `rudy pkg install` now prints a clear `[NOT IMPLEMENTED]` message instead of silently creating a fake stub `.rdy` file.
+- **M8** Ã¢â‚¬â€ `os.name` and `sys.platform` now use compile-time `#ifdef` guards to report the correct values on Windows (`nt` / `win32`), Linux (`posix` / `linux`), and macOS (`posix` / `darwin`).
+- **M1** Ã¢â‚¬â€ Profiler `opcodeNames[]` table now matches the full `OpCode` enum in correct index order, including the previously missing `OP_INCR_LOCAL`, `OP_DECR_LOCAL`, `OP_GET_GLOBAL_SLOT`, and `OP_SET_GLOBAL_SLOT`.
 
 ### Performance
-- **P1** â€” For-loop: O(N) `len()` method dispatch per iteration eliminated by hoisting len evaluation before the loop.
+- **P1** Ã¢â‚¬â€ For-loop: O(N) `len()` method dispatch per iteration eliminated by hoisting len evaluation before the loop.
 
 ### Refactored
-- **I1** â€” GC allocation macros (`ALLOCATE`, `FREE`, `GROW_CAPACITY`, `GROW_ARRAY`, `FREE_ARRAY`) are now defined exclusively in `memory.h`. Duplicate definitions removed from `common.h`.
-- **I2** â€” Cross-platform `_strdup` shim added to `common.h`: maps to `strdup` on GCC/Clang, preserves `_strdup` on MSVC.
-- **I3** â€” Replaced MSVC-only `_strtoi64` with portable `strtoll` (C99) in JSON parser and `int()` builtin.
-- **I4** â€” Cross-platform `strncasecmp` / `_strnicmp` shim added to `common.h`, used throughout SQLite stub.
-- **I5** â€” Removed duplicate `thread.start()` logic from `vm.c` `invoke()`. Thread method dispatch is now a single canonical implementation in `builtin.c` `callObjectMethod()`.
+- **I1** Ã¢â‚¬â€ GC allocation macros (`ALLOCATE`, `FREE`, `GROW_CAPACITY`, `GROW_ARRAY`, `FREE_ARRAY`) are now defined exclusively in `memory.h`. Duplicate definitions removed from `common.h`.
+- **I2** Ã¢â‚¬â€ Cross-platform `_strdup` shim added to `common.h`: maps to `strdup` on GCC/Clang, preserves `_strdup` on MSVC.
+- **I3** Ã¢â‚¬â€ Replaced MSVC-only `_strtoi64` with portable `strtoll` (C99) in JSON parser and `int()` builtin.
+- **I4** Ã¢â‚¬â€ Cross-platform `strncasecmp` / `_strnicmp` shim added to `common.h`, used throughout SQLite stub.
+- **I5** Ã¢â‚¬â€ Removed duplicate `thread.start()` logic from `vm.c` `invoke()`. Thread method dispatch is now a single canonical implementation in `builtin.c` `callObjectMethod()`.
 
 ---
 
@@ -4605,5 +4610,6 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
   - Stack-based virtual machine, Pratt parser, and Mark-and-Sweep Garbage Collector in pure ANSI C (C11).
 - **Python-like Syntax**:
   - Indentation lexer (`INDENT`, `DEDENT`, `NEWLINE`), comments (`#`), control flow (`if/elif/else`, `while`, `for in range`), lists, dicts, strings, file I/O, REPL.
+
 
 

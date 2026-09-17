@@ -1,4 +1,4 @@
-#ifndef RUDY_COMMON_H
+﻿#ifndef RUDY_COMMON_H
 #define RUDY_COMMON_H
 
 #include <stdbool.h>
@@ -10,7 +10,7 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "7.252.0"
+#define RUDY_VERSION "7.253.0"
 #define RUDY_NAME    "Rudy"
 #define RUDY_AUTHOR  "Rudy Hermawan"
 #define RUDY_EMAIL   "82188919+RudyCity@users.noreply.github.com"
@@ -29,7 +29,7 @@
 #endif
 
 // ---------------------------------------------------------------------------
-// Portability shims — unify MSVC vs GCC/Clang APIs (fixes I2, I4)
+// Portability shims â€” unify MSVC vs GCC/Clang APIs (fixes I2, I4)
 // ---------------------------------------------------------------------------
 
 // _strdup: MSVC built-in; map to POSIX strdup on GCC/Clang
@@ -52,7 +52,8 @@
 #endif
 
 // Note: GC allocation macros (ALLOCATE, FREE, GROW_CAPACITY, GROW_ARRAY,
-// FREE_ARRAY) are defined ONLY in memory.h — the single authoritative
+// FREE_ARRAY) are defined ONLY in memory.h â€” the single authoritative
 // source. Do NOT redefine them here. (fixes I1)
 
 #endif // RUDY_COMMON_H
+
