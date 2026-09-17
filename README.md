@@ -10,7 +10,10 @@
 
 ## 🚀 Key Features of Rudy v7.251.0
 
-### 0. Complete Advanced Python Parity (v7.248.0 - v7.251.0)
+### 0. Complete Advanced Python Parity
+- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, rozenset, memoryview, divmod, compile, and help.
+- **Exception Groups (PEP 654)**: Full except* block syntax parsing and ExceptionGroup core classes natively integrated into the compiler.
+ (v7.248.0 - v7.251.0)
 Rudy v7.251.0 achieves complete parity with Python's most advanced runtime features, natively implemented in the C-core VM:
 1. **Dynamic Execution (eval & exec)**: Execute dynamic code strings securely within specific namespace scopes (eval("x + 1", globals, locals)).
 2. **Binary Data Types (ytes & ytearray)**: Complete low-level memory manipulation, byte-level bitwise operations, UTF-8 decoding, and zero-copy transformations.

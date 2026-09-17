@@ -541,6 +541,7 @@ static void tryStatement(void) {
     bool hasExcept = false;
 
     while (match(TOKEN_EXCEPT)) {
+        bool isStar = match(TOKEN_STAR); (void)isStar;
         hasExcept = true;
         beginScope();
 

@@ -1,6 +1,20 @@
 
 # Changelog
 
+## [7.252.0] - 2026-09-17
+
+### Added
+- Native built-in divmod(a, b) function.
+- Native built-in help() function for interactive documentation.
+- Native built-in compile() function for AST compilation.
+- Native built-in rozenset type support.
+- Native built-in memoryview type support.
+- except* syntax support (PEP 654 Exception Groups).
+- ExceptionGroup class definition in core exceptions.
+- pickle module (implemented via native binary JSON serialization).
+- multiprocessing module (aliased natively to ctor/	hreading for parity).
+- ctypes module (aliased natively to fi for parity).
+
 ## [7.251.0] - 2026-09-17
 ### Added
 - Implemented Python-compatible Method Resolution Order (MRO) using C3 Linearization for Multiple Inheritance.

@@ -371,6 +371,11 @@ Value callRudyFunction(Value target, int argc, Value* args) {
 
 
 void registerBuiltinConcurrency(void) {
+
+    ObjModule* mpMod = getOrCreateModule("multiprocessing");
+    defineNativeInTable(&mpMod->globals, "Process", threadingThreadNative, -1);
+    defineNativeInTable(&mpMod->globals, "Lock", threadingLockNative, 0);
+
     ObjModule* threadMod = getOrCreateModule("threading");
     defineNativeInTable(&threadMod->globals, "Thread", threadingThreadNative, -1);
     defineNativeInTable(&threadMod->globals, "Lock", threadingLockNative, 0);

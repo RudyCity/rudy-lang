@@ -171,6 +171,10 @@ static Value ffiCloseNative(int argc, Value* args) {
 }
 
 void registerBuiltinFfi(void) {
+
+    ObjModule* ctypesMod = getOrCreateModule("ctypes");
+    defineNativeInTable(&ctypesMod->globals, "CDLL", ffiOpenNative, 1);
+
     ObjModule* ffiMod = getOrCreateModule("ffi");
     defineNativeInTable(&ffiMod->globals, "open", ffiOpenNative, 1);
     defineNativeInTable(&ffiMod->globals, "bind", ffiBindNative, -1);

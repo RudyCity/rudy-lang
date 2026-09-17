@@ -501,10 +501,38 @@ static Value jsonLoadFile(int argc, Value* args) {
     return res;
 }
 
+
+extern Value builtinBytes(int argCount, Value* args);
+static Value pickleDumps(int argCount, Value* args) {
+    Value jsonStr = jsonDumps(argCount, args);
+    if (!IS_STRING(jsonStr)) return NONE_VAL;
+    Value bytesArgs[1] = { jsonStr };
+    return builtinBytes(1, bytesArgs);
+}
+
+static Value pickleLoads(int argCount, Value* args) {
+    if (argCount < 1 || !IS_BYTES(args[0])) {
+        runtimeError("pickle.loads() requires bytes argument.");
+        return NONE_VAL;
+    }
+    ObjBytes* b = AS_BYTES(args[0]);
+    ObjString* str = copyString((const char*)b->bytes, b->length);
+    push(OBJ_VAL(str));
+    Value jsonArgs[1] = { OBJ_VAL(str) };
+    Value res = jsonLoads(1, jsonArgs);
+    pop();
+    return res;
+}
+
 void registerBuiltinJson(void) {
     ObjModule* jsonMod = getOrCreateModule("json");
     defineNativeInTable(&jsonMod->globals, "dumps", jsonDumps, -1);
     defineNativeInTable(&jsonMod->globals, "loads", jsonLoads, 1);
+
+    ObjModule* pickleMod = getOrCreateModule("pickle");
+    defineNativeInTable(&pickleMod->globals, "dumps", pickleDumps, -1);
+    defineNativeInTable(&pickleMod->globals, "loads", pickleLoads, -1);
+
     defineNativeInTable(&jsonMod->globals, "dump", jsonDumpFile, 2);
     defineNativeInTable(&jsonMod->globals, "load", jsonLoadFile, 1);
 }
