@@ -291,7 +291,7 @@ def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.g
                 rsi.retrain_model(input_m, rmdl_file_gen, {
                     "dataset": dataset_file_gen,
                     "epochs": 2,
-                    "precision": "q4_0",
+                    "precision": "q4_k_m",
                     "lr": learning_rate,
                     "max_layers": -1,
                     "max_tokens": 32
@@ -321,7 +321,7 @@ def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.g
 
         if do_merge and latest_rmdl and os.path.exists(latest_rmdl):
             print(f"[*] Fusing LoRA adapter '{latest_lora}' into base model '{latest_rmdl}'...")
-            fuse_res = rsi.merge_lora(latest_rmdl, latest_lora, out_model, {"precision": "q4_0", "scaling": 1.0})
+            fuse_res = rsi.merge_lora(latest_rmdl, latest_lora, out_model, {"precision": "q4_k_m", "scaling": 1.0})
             print(f"[MERGE SUCCESS] Fused model exported to: {out_model} ({fuse_res})")
         elif latest_rmdl and os.path.exists(latest_rmdl):
             try:
