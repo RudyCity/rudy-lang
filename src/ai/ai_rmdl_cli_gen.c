@@ -22,6 +22,92 @@
 /* Sequence buffer: prompt(<=256) + think(<=1536) + output(<=2048) + margin */
 #define SEQ_BUF_SIZE 4096
 
+static char* normalizeThinkingOutput(const char* decStr) {
+    if (!decStr) return NULL;
+
+    const char* startTag = strstr(decStr, "<think>");
+    int startTagLen = 7;
+    if (!startTag) {
+        startTag = strstr(decStr, "[Start thinking]");
+        if (startTag) startTagLen = 16;
+    }
+
+    const char* endTag = strstr(decStr, "</think>");
+    int endTagLen = 8;
+    if (!endTag) {
+        endTag = strstr(decStr, "[End thinking]");
+        if (endTag) endTagLen = 14;
+    }
+
+    /* Heuristic boundary if no closing tag found, but has startTag and concludes */
+    if (!endTag && startTag) {
+        const char* p = startTag + startTagLen;
+        const char* markers[] = {"\n\nAnswer:", "\nAnswer:", "\n\nTherefore,", "\nTherefore,", "\n\nResult:", "\nResult:"};
+        for (int m = 0; m < 6; m++) {
+            const char* f = strstr(p, markers[m]);
+            if (f && (endTag == NULL || f < endTag)) {
+                endTag = f;
+                endTagLen = 0; /* The answer starts directly at marker */
+            }
+        }
+    }
+
+    if (endTag != NULL) {
+        const char* thinkStart = startTag ? (startTag + startTagLen) : decStr;
+        const char* thinkEnd = endTag;
+
+        /* Skip leading whitespace in thinkStart */
+        while (thinkStart < thinkEnd && (*thinkStart == '\n' || *thinkStart == '\r' || *thinkStart == ' ')) {
+            thinkStart++;
+        }
+        /* If thinkStart starts with redundant <think> or [Start thinking], skip it */
+        if (strncmp(thinkStart, "<think>", 7) == 0) thinkStart += 7;
+        else if (strncmp(thinkStart, "[Start thinking]", 16) == 0) thinkStart += 16;
+        while (thinkStart < thinkEnd && (*thinkStart == '\n' || *thinkStart == '\r' || *thinkStart == ' ')) {
+            thinkStart++;
+        }
+
+        /* Trim trailing whitespace in thinkEnd */
+        while (thinkEnd > thinkStart && (*(thinkEnd - 1) == '\n' || *(thinkEnd - 1) == '\r' || *(thinkEnd - 1) == ' ')) {
+            thinkEnd--;
+        }
+
+        const char* ansStart = endTag + endTagLen;
+        while (*ansStart == '\n' || *ansStart == '\r' || *ansStart == ' ') {
+            ansStart++;
+        }
+
+        int thinkLen = (int)(thinkEnd - thinkStart);
+        if (thinkLen > 0) {
+            size_t totalAlloc = thinkLen + strlen(ansStart) + 32;
+            char* out = (char*)malloc(totalAlloc);
+            if (out) {
+                if (strlen(ansStart) > 0) {
+                    snprintf(out, totalAlloc, "<think>\n%.*s\n</think>\n\n%s", thinkLen, thinkStart, ansStart);
+                } else {
+                    snprintf(out, totalAlloc, "<think>\n%.*s\n</think>", thinkLen, thinkStart);
+                }
+                return out;
+            }
+        }
+    } else if (startTag != NULL) {
+        /* Only startTag found (cut off before closing) */
+        const char* thinkStart = startTag + startTagLen;
+        while (*thinkStart == '\n' || *thinkStart == '\r' || *thinkStart == ' ') thinkStart++;
+        size_t totalAlloc = strlen(thinkStart) + 32;
+        char* out = (char*)malloc(totalAlloc);
+        if (out) {
+            snprintf(out, totalAlloc, "<think>\n%s\n</think>", thinkStart);
+            return out;
+        }
+    }
+
+    /* No thinking block detected, return exact copy */
+    char* out = (char*)malloc(strlen(decStr) + 1);
+    if (out) strcpy(out, decStr);
+    return out;
+}
+
 ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
                                    double temp, double top_p, int top_k,
                                    ObjDict* tokDict, bool isChat) {
@@ -308,34 +394,13 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         if (ctx->vocab != NULL) {
             char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, totalGenerated);
             if (decStr != NULL) {
-                char* tp = strstr(decStr, "</think>");
-                if (tp == NULL) tp = strstr(decStr, "[End thinking]");
-                if (tp != NULL) {
-                    int tagLen = (strncmp(tp, "</think>", 8) == 0) ? 8 : 14;
-                    const char* ans = tp + tagLen;
-                    while (*ans == '\n' || *ans == '\r' || *ans == ' ') ans++;
-                    char* fmt = (char*)malloc(strlen(decStr) + 64);
-                    if (fmt) {
-                        snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s", (int)(tp - decStr), decStr, ans);
-                        resultStr = copyString(fmt, (int)strlen(fmt));
-                        free(fmt);
-                    } else resultStr = copyString(decStr, (int)strlen(decStr));
-                } else if (strstr(decStr, "<think>") != NULL) {
-                    char* startT = strstr(decStr, "<think>");
-                    char* endT = strstr(startT, "\n\nAnswer");
-                    if (!endT) endT = strstr(startT, "\nAnswer:");
-                    if (!endT) endT = strstr(startT, "\nTherefore");
-                    if (endT != NULL) {
-                        char* fmt = (char*)malloc(strlen(decStr) + 64);
-                        if (fmt) {
-                            snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s", (int)(endT - startT - 7), startT + 7, endT);
-                            resultStr = copyString(fmt, (int)strlen(fmt));
-                            free(fmt);
-                        } else resultStr = copyString(decStr, (int)strlen(decStr));
-                    } else {
-                        resultStr = copyString(decStr, (int)strlen(decStr));
-                    }
-                } else resultStr = copyString(decStr, (int)strlen(decStr));
+                char* cleanStr = normalizeThinkingOutput(decStr);
+                if (cleanStr != NULL) {
+                    resultStr = copyString(cleanStr, (int)strlen(cleanStr));
+                    free(cleanStr);
+                } else {
+                    resultStr = copyString(decStr, (int)strlen(decStr));
+                }
                 free(decStr);
             }
         } else if (tokDict != NULL) {
