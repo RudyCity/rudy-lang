@@ -207,6 +207,7 @@ static inline int rmdlSubBitWeightsPerBit(uint32_t flags) {
 }
 
 static inline const char* rmdlFlagToString(uint32_t flags) {
+    if ((flags & RMDL_FLAG_Q4_0) && (flags & RMDL_FLAG_MIXED_PRECISION)) return "q4_k_m";
     if (flags & RMDL_FLAG_Q8_0) return "q8_0";
     if (flags & RMDL_FLAG_Q4_0) return "q4_0";
     if (flags & RMDL_FLAG_Q3_0) return "q3_0";
@@ -234,7 +235,7 @@ static inline const char* rmdlFlagToString(uint32_t flags) {
 }
 
 static inline uint32_t rmdlStringToFlag(const char* s) {
-    if (!s) return RMDL_FLAG_INT8;
+    if (!s || !*s) return RMDL_FLAG_Q4_0 | RMDL_FLAG_MIXED_PRECISION | RMDL_FLAG_NOISE_OPTIMIZED;
     char base[32];
     size_t len = strcspn(s, ";, +");
     if (len >= sizeof(base)) len = sizeof(base) - 1;
@@ -242,6 +243,10 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
     base[len] = '\0';
     const char* p = base;
 
+    if (strstr(p, "k_m") || strstr(p, "q4_k_m") || strstr(p, "q4_k") || strstr(p, "k-m"))
+        return RMDL_FLAG_Q4_0 | RMDL_FLAG_MIXED_PRECISION | RMDL_FLAG_NOISE_OPTIMIZED;
+    if (strcmp(p, "default") == 0 || strcmp(p, "def") == 0)
+        return RMDL_FLAG_Q4_0 | RMDL_FLAG_MIXED_PRECISION | RMDL_FLAG_NOISE_OPTIMIZED;
     if (strstr(p, "q025_0") || strstr(p, "block_0.25") || strstr(p, "q025")) return RMDL_FLAG_Q025_0;
     if (strstr(p, "q05_0") || strstr(p, "block_0.5") || strstr(p, "q05")) return RMDL_FLAG_Q05_0;
     if (strstr(p, "q1_58_0") || strstr(p, "q1_58") || strstr(p, "q1.58") || strstr(p, "b1.58_block") || strstr(p, "b1.58") || strstr(p, "bit1.58_block")) return RMDL_FLAG_Q1_58_0;
@@ -266,7 +271,7 @@ static inline uint32_t rmdlStringToFlag(const char* s) {
     if (strstr(p, "fp16") || strstr(p, "16bit") || strstr(p, "half") || strstr(p, "float16")) return RMDL_FLAG_FP16;
     if (strstr(p, "fp32") || strstr(p, "32bit") || strstr(p, "float") || strstr(p, "float32")) return RMDL_FLAG_FP32;
     if (strstr(p, "fp64") || strstr(p, "64bit") || strstr(p, "double")) return RMDL_FLAG_FP64;
-    return RMDL_FLAG_INT8;
+    return RMDL_FLAG_Q4_0 | RMDL_FLAG_MIXED_PRECISION | RMDL_FLAG_NOISE_OPTIMIZED;
 }
 
 static inline bool rmdlIsBlockQuantized(uint32_t flags) {

@@ -205,27 +205,9 @@ Gotcha: small reductions (`.sum()` on a 100-element vector) cross the device bou
 
 ---
 
-## 3-Tier Neural Engine Architecture (v7.217.0)
+## RMDL LLM Inference Optimization & GPU Auto-Detection
 
-For neural model execution and LLM inference, Rudy v7.217.0 employs a 3-tier hardware-optimized pipeline:
-1. **NVIDIA CUDA GPU Hardware Offload (`--gpu` / `--cuda`)**:
-   - Quantized GEMV warp-level reduction kernels (`rudy_cuda_gemv_q4_0_kernel`, `rudy_cuda_gemv_q8_0_kernel`) using 32-lane shuffle down instructions (`__shfl_down_sync`) and native hardware FP16 scaling (`__half2float`).
-   - Static device staging buffers (`g_devX`, `g_devY`, `g_devMask`) eliminating per-token GPU malloc/free overhead.
-2. **NVMe SSD Zero-Copy Memory Mapping & Dynamic LRU Block Cache**:
-   - Direct `mmap` / `MapViewOfFile` execution bypasses intermediate heap `memcpy` and linear cache searches.
-   - Pipelined virtual memory prefetch (`PrefetchVirtualMemory` / `madvise`) for Layer $L+1$ overlapping with Layer $L$ compute.
-3. **AVX2 8-Row GEMV Register Blocking**:
-   - Unrolling 8 output rows (`acc0..acc7`) with single-load vector sharing (`qx`) and L1 cache prefetching (`_mm_prefetch`).
-
----
-
-## FlashAttention-2, INT8 KV-Cache & Fast-Path Inference (v7.221.0)
-
-For high-throughput LLM generation and long context execution, Rudy v7.221.0 adds:
-1. **FlashAttention-2 & Online Softmax Tiling**:
-   - Single-pass incremental attention calculation without allocating temporary score matrices.
-   - Enables arbitrary context lengths (up to 32k tokens) and reduces cache memory traffic by up to 80%.
-2. **INT8 Dynamic Quantized KV-Cache (`RmdlQuantKvCache`)**:
-   - Dynamic per-head scaling (`k_scales`, `v_scales`) compressing Key and Value states to `int8_t`, reducing KV cache RAM by 75%.
-3. **Adaptive Thinking Controller & Fast-Path Bypass (`--fast` / `--no-think`)**:
-   - Bypasses reasoning traces (`<think>...</think>`) for conversational queries, dropping latency from 78s/3s to <2s.
+Pada model generative `.rmdl` (`torch.load_model`):
+- **Auto-Detect CUDA GPU Offload by Default**: Runtime secara otomatis mendeteksi ketersediaan NVIDIA GPU VRAM (`rmdlCudaIsAvailable()`) dan mengunggah 295 tensor proyeksi kuantisasi ke VRAM dengan resident activations ON (~110–120 tok/s).
+- **Explicit CPU Fallback**: Jika ingin menguji arsitektur CPU AVX2 SIMD murni, lewatkan `gpu=False` (`torch.load_model("model.rmdl", False)`) atau gunakan environment variable `RUDY_NO_GPU=1`.
+- **Early Think Termination Heuristic**: Engine inferensi C (`ai_rmdl_cli_gen.c`) mendeteksi pencapaian kesimpulan jawaban pada fase berpikir (`<think>`) dan menyuntikkan token `</think>\n\n` secara anggun untuk mencegah runaway loop serta menghemat hingga 66–95% token komputasi.

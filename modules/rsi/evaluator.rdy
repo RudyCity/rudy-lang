@@ -35,23 +35,29 @@ def split_thinking(raw_output):
     thinking = ""
     response = text
 
-    if "<think>" in text:
-        if "</think>" in text:
-            # Clean split: extract thinking and everything after </think>
-            idx_open = text.find("<think>")
-            idx_close = text.find("</think>")
-            thinking = text[idx_open + 7 : idx_close].strip()
-            # Reply is everything after </think>, stripped of leading whitespace
-            after = text[idx_close + 8:].strip()
+    if "<think>" in text or "[Start thinking]" in text:
+        has_think_tag = "<think>" in text
+        open_tag = "<think>" if has_think_tag else "[Start thinking]"
+        close_tag = "</think>"
+        if "[End thinking]" in text:
+            close_tag = "[End thinking]"
+            
+        if close_tag in text:
+            # Clean split: extract thinking and everything after close_tag
+            idx_open = text.find(open_tag)
+            idx_close = text.find(close_tag)
+            thinking = text[idx_open + len(open_tag) : idx_close].strip()
+            # Reply is everything after close_tag, stripped of leading whitespace
+            after = text[idx_close + len(close_tag):].strip()
             # Remove <|im_end|> and other control tokens
             for tok in ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]:
                 after = after.replace(tok, "").strip()
             response = after
         else:
-            # Truncated: model started thinking but output was cut off before </think>
-            # Treat everything inside <think> as thinking, response is empty
-            idx_open = text.find("<think>")
-            thinking = text[idx_open + 7:].strip()
+            # Truncated: model started thinking but output was cut off before close_tag
+            # Treat everything inside open_tag as thinking, response is empty
+            idx_open = text.find(open_tag)
+            thinking = text[idx_open + len(open_tag):].strip()
             response = ""
     else:
         # No think tags — entire output is the response

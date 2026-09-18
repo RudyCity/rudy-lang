@@ -985,12 +985,12 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
 
 Value ggufToRmdlNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
-        runtimeError("gguf.to_rmdl(gguf_path, rmdl_path, [precision='int8'], [max_layers=0]) requires input and output paths.");
+        runtimeError("gguf.to_rmdl(gguf_path, rmdl_path, [precision='q4_k_m'], [max_layers=0]) requires input and output paths.");
         return NONE_VAL;
     }
     const char* ggufPath = AS_CSTRING(args[0]);
     const char* rmdlPath = AS_CSTRING(args[1]);
-    const char* precision = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "int8";
+    const char* precision = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "q4_k_m";
     int maxLayers = (argCount >= 4 && IS_NUMBER(args[3])) ? (int)AS_NUMBER(args[3]) : 0;
 
     GgufConvertStats st;

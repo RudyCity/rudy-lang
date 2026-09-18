@@ -5,6 +5,8 @@
 #include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"
+#include "rudy/ai/ai_quant_pack.h"
+#include "rudy/ai/ai_quant_stream.h"
 #include "rudy/stdlib/builtin_internal.h"
 
 #include "rudy/core/memory.h"
@@ -69,7 +71,142 @@ static bool checkIsGgufFile(const char* path) {
 }
 
 // -----------------------------------------------------------------------------
+// RMDL Round-Trip Exporter
+// Reads the exact binary structure from the base RMDL file (header, metadata,
+// layer table, tensor names/shapes), then writes a new file updating only the
+// tensor data from the in-memory state_dict (post-LoRA-merge). This preserves
+// the original layer count, tensor count, and all blk.X.* tensor names so the
+// inference engine can correctly reconstruct the transformer computation graph.
+// -----------------------------------------------------------------------------
+// RMDL Round-Trip Exporter
+// Clones the base RMDL file byte-for-byte (preserving exact header, metadata,
+// layer graph, tensor table, FP16 norms, embedded BCOV vocabulary, and trailer),
+// then in-place overwrites ONLY the 294 fused attention/FFN projection tensors
+// directly at their exact file offsets.
+// -----------------------------------------------------------------------------
+#if defined(_WIN32)
+#define rmdl_fseek64 _fseeki64
+#define rmdl_ftell64 _ftelli64
+#else
+#define rmdl_fseek64 fseeko
+#define rmdl_ftell64 ftello
+#endif
+
+typedef struct {
+    char name[128];
+    uint32_t ndim;
+    uint64_t totalElements;
+} RtTensorInfo;
+
+static bool rmdlRoundTripExport(const char* basePath, const char* outPath,
+                                ObjDict* stateDict, uint32_t outFlags) {
+    if (!basePath || !outPath || !stateDict) return false;
+
+    // 1. Copy base model file to destination if paths are different
+    if (strcmp(basePath, outPath) != 0) {
+        FILE* src = fopen(basePath, "rb");
+        if (!src) {
+            fprintf(stderr, "[RoundTrip] Failed to open base file '%s'\n", basePath);
+            return false;
+        }
+        FILE* dst = fopen(outPath, "wb");
+        if (!dst) {
+            fclose(src);
+            fprintf(stderr, "[RoundTrip] Failed to create output file '%s'\n", outPath);
+            return false;
+        }
+        char chunk[65536];
+        size_t n;
+        while ((n = fread(chunk, 1, sizeof(chunk), src)) > 0) {
+            if (fwrite(chunk, 1, n, dst) != n) {
+                fclose(src);
+                fclose(dst);
+                return false;
+            }
+        }
+        fclose(src);
+        fclose(dst);
+    }
+
+    // 2. Open outPath for in-place read/write
+    FILE* f = fopen(outPath, "r+b");
+    if (!f) return false;
+
+    // Read header to get structure offsets
+    uint8_t hdr[64];
+    if (fread(hdr, 1, 64, f) != 64) { fclose(f); return false; }
+
+    uint32_t flags, layerCount, tensorCount, metadataLen;
+    memcpy(&flags,       hdr +  8, 4);
+    memcpy(&layerCount,  hdr + 20, 4);
+    memcpy(&tensorCount, hdr + 24, 4);
+    memcpy(&metadataLen, hdr + 36, 4);
+
+    // Seek past metadata and layer table directly to the tensor descriptor table
+    int64_t tensorTableOffset = 64 + (int64_t)metadataLen + (int64_t)layerCount * 120;
+    rmdl_fseek64(f, tensorTableOffset, SEEK_SET);
+
+    RtTensorInfo* tinfo = (RtTensorInfo*)malloc(tensorCount * sizeof(RtTensorInfo));
+    if (!tinfo) { fclose(f); return false; }
+
+    for (uint32_t t = 0; t < tensorCount; t++) {
+        uint32_t nameLen = 0;
+        fread(&nameLen, sizeof(uint32_t), 1, f);
+        if (nameLen >= 128) nameLen = 127;
+        fread(tinfo[t].name, 1, nameLen, f);
+        tinfo[t].name[nameLen] = '\0';
+        fread(&tinfo[t].ndim, sizeof(uint32_t), 1, f);
+        uint64_t shapeDummy[8];
+        fread(shapeDummy, sizeof(uint64_t), 8, f);
+        fread(&tinfo[t].totalElements, sizeof(uint64_t), 1, f);
+        uint64_t offsetDummy;
+        fread(&offsetDummy, sizeof(uint64_t), 1, f);
+    }
+
+    // Current file position is now the exact start of the weights payload!
+    int64_t curWeightOffset = rmdl_ftell64(f);
+    int updatedCount = 0;
+
+    for (uint32_t t = 0; t < tensorCount; t++) {
+        int layerIdx = -1;
+        if (strstr(tinfo[t].name, "blk.")) {
+            sscanf(strstr(tinfo[t].name, "blk."), "blk.%d.", &layerIdx);
+        }
+        uint32_t tFlags = (flags & RMDL_FLAG_MIXED_PRECISION) ?
+            rmdlGetTensorPrecisionEx(tinfo[t].name, flags, tinfo[t].ndim, tinfo[t].totalElements, layerIdx, 42) :
+            (flags & ~RMDL_FLAG_OPTIMIZED_MASK);
+
+        uint64_t rawLen = rmdlCalculateTensorWeightBytes(tinfo[t].totalElements, tFlags);
+
+        // Check if this tensor exists in state_dict and has modified gpuPointer
+        Value tv;
+        if (dictGetByCString(stateDict, tinfo[t].name, &tv) && isObjType(tv, OBJ_TENSOR)) {
+            ObjTensor* tens = (ObjTensor*)AS_OBJ(tv);
+            // Only overwrite if it was an attention/FFN projection (has gpuPointer)
+            if (tens && tens->gpuPointer &&
+                (strstr(tinfo[t].name, "blk.") || strstr(tinfo[t].name, "layers.")) &&
+                (strstr(tinfo[t].name, "attn") || strstr(tinfo[t].name, "ffn") || strstr(tinfo[t].name, "feed_forward")) &&
+                !strstr(tinfo[t].name, "norm")) {
+                rmdl_fseek64(f, curWeightOffset, SEEK_SET);
+                fwrite(tens->gpuPointer, 1, (size_t)rawLen, f);
+                updatedCount++;
+            }
+        }
+        curWeightOffset += (int64_t)rawLen;
+    }
+
+    free(tinfo);
+    fclose(f);
+    printf("[RoundTrip] Successfully in-place updated %d fused projection tensors in '%s'\n",
+           updatedCount, outPath);
+    fflush(stdout);
+    return true;
+}
+
+// -----------------------------------------------------------------------------
 // Direct LoRA Matrix Fusion Helper (AVX2 SIMD + OpenMP Accelerated)
+
+
 // W_fused = W_base + scale * (B x A)
 // -----------------------------------------------------------------------------
 
@@ -170,7 +307,7 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
     const char* outPath = AS_CSTRING(args[2]);
 
     float userScaling = 1.0f;
-    const char* precStr = "q4_0";
+    const char* precStr = "q4_k_m";
     if (argCount >= 4 && IS_DICT(args[3])) {
         ObjDict* opt = AS_DICT(args[3]);
         Value v;
@@ -241,47 +378,91 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
         rank = adapter->rank;
         nLayers = adapter->n_layers;
 
-        Value layersVal;
-        if (dictGetByCString(baseModel, "layers", &layersVal) && IS_LIST(layersVal)) {
-            ObjList* layers = AS_LIST(layersVal);
-            for (int i = 0; i < layers->items.count && i < nLayers; i++) {
-                if (!IS_DICT(layers->items.values[i])) continue;
-                ObjDict* layerDict = AS_DICT(layers->items.values[i]);
-                
-                #define MERGE_PROJ(tensorName, loraProj) \
-                    do { \
-                        Value tVal; \
-                        if (dictGetByCString(layerDict, tensorName, &tVal) && isObjType(tVal, OBJ_TENSOR)) { \
-                            ObjTensor* t = (ObjTensor*)AS_OBJ(tVal); \
-                            if (t->gpuPointer && (loraProj).rank > 0) { \
-                                size_t nElems = (size_t)t->totalElements; \
-                                uint32_t tFlags = (uint32_t)t->intParam1; \
-                                float* wFloat = (float*)malloc(nElems * sizeof(float)); \
-                                if (wFloat) { \
-                                    dequantizeRowBlock(tFlags, t->gpuPointer, wFloat, (int64_t)nElems); \
-                                    if (fuseProjectionDeltaFloat(wFloat, (loraProj).in_dim, (loraProj).out_dim, &(loraProj), userScaling)) { \
-                                        quantizeRowBlock(tFlags, wFloat, t->gpuPointer, (int64_t)nElems); \
-                                        mergedTensors++; \
-                                    } \
-                                    free(wFloat); \
+        Value sdVal;
+        if (!dictGetByCString(baseModel, "state_dict", &sdVal) || !IS_DICT(sdVal)) {
+            runtimeError("Base model does not contain a valid 'state_dict'.");
+            return BOOL_VAL(false);
+        }
+        ObjDict* stateDict = AS_DICT(sdVal);
+        printf("[Debug] stateDict has %d entries.\n", stateDict->count); fflush(stdout);
+
+        for (int i = 0; i < nLayers; i++) {
+            RmdlLoraLayer* ll = &adapter->layers[i];
+            
+            #define MERGE_PROJ(tensorName, loraProj) \
+                do { \
+                    Value tVal; \
+                    printf("  -> Attempting merge for %s...\n", tensorName); fflush(stdout); \
+                    if (dictGetByCString(stateDict, tensorName, &tVal) && isObjType(tVal, OBJ_TENSOR)) { \
+                        ObjTensor* t = (ObjTensor*)AS_OBJ(tVal); \
+                        if (t->gpuPointer && (loraProj).rank > 0) { \
+                            size_t nElems = (size_t)t->totalElements; \
+                            uint32_t tFlags = (uint32_t)t->intParam1; \
+                            printf("    -> Dequantizing %zu elements...\n", nElems); fflush(stdout); \
+                            float* wFloat = (float*)malloc(nElems * sizeof(float)); \
+                            if (wFloat) { \
+                                dequantizeRowBlock(tFlags, t->gpuPointer, wFloat, (int64_t)nElems); \
+                                printf("    -> Fusing projection (in: %d, out: %d)...\n", (loraProj).in_dim, (loraProj).out_dim); fflush(stdout); \
+                                if (fuseProjectionDeltaFloat(wFloat, (loraProj).in_dim, (loraProj).out_dim, &(loraProj), userScaling)) { \
+                                    printf("    -> Quantizing back...\n"); fflush(stdout); \
+                                    quantizeRowBlock(tFlags, wFloat, t->gpuPointer, (int64_t)nElems); \
+                                    mergedTensors++; \
                                 } \
+                                free(wFloat); \
+                            } else { \
+                                printf("    -> MALLOC FAILED!\n"); fflush(stdout); \
                             } \
                         } \
-                    } while (0)
+                    } \
+                    printf("  -> Finished %s\n", tensorName); fflush(stdout); \
+                } while(0)
 
-                RmdlLoraLayer* ll = &adapter->layers[i];
-                MERGE_PROJ("q_proj", ll->q_proj);
-                MERGE_PROJ("k_proj", ll->k_proj);
-                MERGE_PROJ("v_proj", ll->v_proj);
-                MERGE_PROJ("out_proj", ll->out_proj);
-                MERGE_PROJ("gate_proj", ll->gate_proj);
-                MERGE_PROJ("up_proj", ll->up_proj);
-                MERGE_PROJ("down_proj", ll->down_proj);
-                #undef MERGE_PROJ
-            }
+            char tName[128];
+            snprintf(tName, sizeof(tName), "blk.%d.attn_q.weight", i);
+            MERGE_PROJ(tName, ll->q_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.attention.wq", i);
+            MERGE_PROJ(tName, ll->q_proj);
+
+            snprintf(tName, sizeof(tName), "blk.%d.attn_k.weight", i);
+            MERGE_PROJ(tName, ll->k_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.attention.wk", i);
+            MERGE_PROJ(tName, ll->k_proj);
+
+            snprintf(tName, sizeof(tName), "blk.%d.attn_v.weight", i);
+            MERGE_PROJ(tName, ll->v_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.attention.wv", i);
+            MERGE_PROJ(tName, ll->v_proj);
+
+            snprintf(tName, sizeof(tName), "blk.%d.attn_output.weight", i);
+            MERGE_PROJ(tName, ll->out_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.attention.wo", i);
+            MERGE_PROJ(tName, ll->out_proj);
+
+            snprintf(tName, sizeof(tName), "blk.%d.ffn_gate.weight", i);
+            MERGE_PROJ(tName, ll->gate_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.feed_forward.w1", i);
+            MERGE_PROJ(tName, ll->gate_proj);
+
+            snprintf(tName, sizeof(tName), "blk.%d.ffn_up.weight", i);
+            MERGE_PROJ(tName, ll->up_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.feed_forward.w3", i);
+            MERGE_PROJ(tName, ll->up_proj);
+
+            snprintf(tName, sizeof(tName), "blk.%d.ffn_down.weight", i);
+            MERGE_PROJ(tName, ll->down_proj);
+            snprintf(tName, sizeof(tName), "layers.%d.feed_forward.w2", i);
+            MERGE_PROJ(tName, ll->down_proj);
+
+            #undef MERGE_PROJ
         }
-        
-        bool ok = rmdlExportModelEx(baseModel, outPath, NULL, 0);
+
+        printf("[Debug] Calling rmdlRoundTripExport...\n"); fflush(stdout);
+        // Use round-trip exporter: reads base RMDL structure (layers:44, tensor
+        // names blk.X.*) and rewrites with merged tensor data from state_dict.
+        // This avoids the 15x tensor duplication bug in rmdlExportModelEx when
+        // re-exporting GGUF-origin models with reconstructed layer graphs.
+        uint32_t outFlags = rmdlStringToFlag(precStr);
+        bool ok = rmdlRoundTripExport(basePath, outPath, stateDict, outFlags);
         rmdlLoraFree(adapter);
         pop();
 
@@ -307,3 +488,5 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
 
     return pop();
 }
+
+

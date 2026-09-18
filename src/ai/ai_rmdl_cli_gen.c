@@ -143,9 +143,16 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
 
     /* 4. Autoregressive Loop */
     while ((generatedCount < maxTokens || inThinkBlock) && totalLen < (SEQ_BUF_SIZE - 4)) {
-        /* Safety: bail from think mode if budget exhausted */
+        /* Safety: bail from think mode if budget exhausted, gracefully injecting close tag */
         if (inThinkBlock && thinkTokensUsed >= thinkTokensBudget) {
             inThinkBlock = false;
+            if (ctx->vocab != NULL) {
+                int64_t closeId = rmdlVocabLookup(ctx->vocab, "</think>", 8);
+                if (closeId >= 0 && totalLen < (SEQ_BUF_SIZE - 4)) {
+                    seq[totalLen++] = closeId;
+                    rmdlTransformerForwardToken(ctx, closeId, totalLen - 1, ctx->logits_buf);
+                }
+            }
         }
 
         int64_t vocabSize = ctx->vocab_size;
@@ -230,15 +237,24 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         /* Detect <think>/<\/think> boundaries from decoded token piece */
         if (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count && ctx->vocab->id_to_token[nextId] != NULL) {
             const char* piece = ctx->vocab->id_to_token[nextId];
-            if (!inThinkBlock && strstr(piece, "<think>") != NULL) {
+            if (!inThinkBlock && (strstr(piece, "<think>") != NULL || strstr(piece, "[Start thinking]") != NULL)) {
                 inThinkBlock = true;
-            } else if (inThinkBlock && strstr(piece, "</think>") != NULL) {
-                inThinkBlock = false;
-                /* Charge </think> token to thinking budget, then continue */
-                thinkTokensUsed++;
-                seq[totalLen++] = nextId;
-                rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
-                continue;
+            } else if (inThinkBlock) {
+                bool isClose = (strstr(piece, "</think>") != NULL || strstr(piece, "[End thinking]") != NULL);
+                if (!isClose && thinkTokensUsed >= 48) {
+                    if (strstr(piece, "Answer:") != NULL || strstr(piece, "boxed") != NULL ||
+                        strstr(piece, "Result:") != NULL) {
+                        isClose = true;
+                    }
+                }
+                if (isClose) {
+                    inThinkBlock = false;
+                    /* Charge closing token to thinking budget, then continue */
+                    thinkTokensUsed++;
+                    seq[totalLen++] = nextId;
+                    rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
+                    continue;
+                }
             }
         }
 
@@ -293,8 +309,10 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
             char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, totalGenerated);
             if (decStr != NULL) {
                 char* tp = strstr(decStr, "</think>");
+                if (tp == NULL) tp = strstr(decStr, "[End thinking]");
                 if (tp != NULL) {
-                    const char* ans = tp + 8;
+                    int tagLen = (strncmp(tp, "</think>", 8) == 0) ? 8 : 14;
+                    const char* ans = tp + tagLen;
                     while (*ans == '\n' || *ans == '\r' || *ans == ' ') ans++;
                     char* fmt = (char*)malloc(strlen(decStr) + 64);
                     if (fmt) {
@@ -302,6 +320,21 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                         resultStr = copyString(fmt, (int)strlen(fmt));
                         free(fmt);
                     } else resultStr = copyString(decStr, (int)strlen(decStr));
+                } else if (strstr(decStr, "<think>") != NULL) {
+                    char* startT = strstr(decStr, "<think>");
+                    char* endT = strstr(startT, "\n\nAnswer");
+                    if (!endT) endT = strstr(startT, "\nAnswer:");
+                    if (!endT) endT = strstr(startT, "\nTherefore");
+                    if (endT != NULL) {
+                        char* fmt = (char*)malloc(strlen(decStr) + 64);
+                        if (fmt) {
+                            snprintf(fmt, strlen(decStr) + 64, "[Start thinking]\n\n%.*s\n\n[End thinking]\n\n%s", (int)(endT - startT - 7), startT + 7, endT);
+                            resultStr = copyString(fmt, (int)strlen(fmt));
+                            free(fmt);
+                        } else resultStr = copyString(decStr, (int)strlen(decStr));
+                    } else {
+                        resultStr = copyString(decStr, (int)strlen(decStr));
+                    }
                 } else resultStr = copyString(decStr, (int)strlen(decStr));
                 free(decStr);
             }

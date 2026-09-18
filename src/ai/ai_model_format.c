@@ -97,7 +97,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
     SerializedLayer* sLayers = (SerializedLayer*)calloc((size_t)layerCount, sizeof(SerializedLayer));
     if (sLayers == NULL) return false;
 
-    SerializedTensor sTensors[256];
+    SerializedTensor sTensors[2048];
     int tensorCount = 0;
     uint64_t currentOffset = 0;
 
@@ -156,7 +156,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 Value tensorVal;
                 if (dictGetByCString(lDict, allSlots[k][s], &tensorVal) && IS_TENSOR(tensorVal)) {
                     ObjTensor* t = AS_TENSOR(tensorVal);
-                    if (tensorCount < 256) {
+                    if (tensorCount < 2048) {
                         snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name),
                                  "layer_%d_%s", i, allSlots[k][s]);
                         sTensors[tensorCount].ndim = (uint32_t)t->ndim;
@@ -195,7 +195,7 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                     }
                     if (!alreadyBound) {
                         while (slotIdx < 4 && *tensorIndices[slotIdx] != -1) slotIdx++;
-                        if (slotIdx < 4 && tensorCount < 256) {
+                        if (slotIdx < 4 && tensorCount < 2048) {
                             snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name),
                                      "layer_%d_param_%d", i, p);
                             sTensors[tensorCount].ndim = (uint32_t)t->ndim;
@@ -219,8 +219,8 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         // Generic fallback #2: export any direct tensor-valued dict entry under its
         // original dotted key (e.g. "layers.0.attention.wq") so round-trips through
         // save/load preserve exact state_dict names for tools like rsi.merge_lora.
-        if (tensorCount < 256) {
-            for (int e = 0; e < lDict->capacity && tensorCount < 256; e++) {
+        if (tensorCount < 2048) {
+            for (int e = 0; e < lDict->capacity && tensorCount < 2048; e++) {
                 if (!lDict->entries[e].isOccupied || !IS_STRING(lDict->entries[e].key)) continue;
                 if (!IS_TENSOR(lDict->entries[e].value)) continue;
                 ObjTensor* t = AS_TENSOR(lDict->entries[e].value);
@@ -255,9 +255,9 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
         // centroids/projection, cerebellar gate weights from train-router,
         // or flat GGUF-style checkpoints without a layers list).
         Value sdExportVal;
-        if (tensorCount < 256 && dictGetByCString(model, "state_dict", &sdExportVal) && IS_DICT(sdExportVal)) {
+        if (tensorCount < 2048 && dictGetByCString(model, "state_dict", &sdExportVal) && IS_DICT(sdExportVal)) {
             ObjDict* sdExport = AS_DICT(sdExportVal);
-            for (int e = 0; e < sdExport->capacity && tensorCount < 256; e++) {
+            for (int e = 0; e < sdExport->capacity && tensorCount < 2048; e++) {
                 if (!sdExport->entries[e].isOccupied || !IS_STRING(sdExport->entries[e].key)) continue;
                 if (!IS_TENSOR(sdExport->entries[e].value)) continue;
                 ObjTensor* t = AS_TENSOR(sdExport->entries[e].value);
@@ -267,6 +267,32 @@ bool rmdlExportModelEx(ObjDict* model, const char* filepath, ObjDict* extraMeta,
                 }
                 if (alreadyBound) continue;
                 const char* kstr = AS_CSTRING(sdExport->entries[e].key);
+                snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name), "%s", kstr);
+                sTensors[tensorCount].ndim = (uint32_t)t->ndim;
+                for (int d = 0; d < t->ndim && d < 8; d++) {
+                    sTensors[tensorCount].shape[d] = (uint64_t)t->shape[d];
+                }
+                sTensors[tensorCount].totalElements = (uint64_t)t->totalElements;
+                sTensors[tensorCount].offset = currentOffset;
+                sTensors[tensorCount].tensor = t;
+                currentOffset += (uint64_t)t->totalElements;
+                tensorCount++;
+            }
+        }
+    }
+
+    // Top-level Fallback: if no tensors collected (e.g. layers=[] was set to
+    // force de-duplication), drain the state_dict directly. This preserves
+    // exact tensor names (blk.X.attn_q.weight etc) from GGUF-origin models.
+    if (tensorCount == 0) {
+        Value sdTopVal;
+        if (dictGetByCString(model, "state_dict", &sdTopVal) && IS_DICT(sdTopVal)) {
+            ObjDict* sdTop = AS_DICT(sdTopVal);
+            for (int e = 0; e < sdTop->capacity && tensorCount < 2048; e++) {
+                if (!sdTop->entries[e].isOccupied || !IS_STRING(sdTop->entries[e].key)) continue;
+                if (!IS_TENSOR(sdTop->entries[e].value)) continue;
+                ObjTensor* t = AS_TENSOR(sdTop->entries[e].value);
+                const char* kstr = AS_CSTRING(sdTop->entries[e].key);
                 snprintf(sTensors[tensorCount].name, sizeof(sTensors[tensorCount].name), "%s", kstr);
                 sTensors[tensorCount].ndim = (uint32_t)t->ndim;
                 for (int d = 0; d < t->ndim && d < 8; d++) {
@@ -621,6 +647,7 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
                                const SerializedLayer* sLayers, const SerializedTensor* sTensors,
                                ObjTensor** loadedTensors, char* metaBuf,
                                RmdlMmapFile* mf) {
+    printf("\n\n\n[!!!] ASSEMBLE MODEL DICT CALLED [!!!]\n\n\n"); fflush(stdout);
     ObjList* layersList = newList();
     push(OBJ_VAL(layersList));
     ObjList* allParameters = newList();
@@ -647,6 +674,11 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
     ObjDict* stateDict = newDict();
     push(OBJ_VAL(stateDict));
     for (uint32_t t = 0; t < header->tensorCount; t++) {
+        if (t < 10) { printf("[Debug] Tensor %d name from file: '%s'\n", t, sTensors[t].name); fflush(stdout); }
+        Value existing;
+        if (dictGetByCString(stateDict, sTensors[t].name, &existing)) {
+            printf("[WARN] DUPLICATE TENSOR NAME in RMDL: %s\n", sTensors[t].name); fflush(stdout);
+        }
         dictSet(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
     }
     dictSet(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
@@ -1037,10 +1069,22 @@ Value torchExportModelNative(int argCount, Value* args) {
 
 Value torchLoadModelNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("torch.load_model(filepath) requires a string path.");
+        runtimeError("torch.load_model(filepath, [gpu=True]) requires a string path.");
         return NONE_VAL;
     }
-    return rmdlLoadModel(AS_CSTRING(args[0]));
+    Value loaded = rmdlLoadModel(AS_CSTRING(args[0]));
+    if (IS_DICT(loaded) && argCount >= 2) {
+        ObjDict* dict = AS_DICT(loaded);
+        if (IS_BOOL(args[1])) {
+            dictSetByCString(dict, "use_gpu", args[1]);
+        } else if (IS_DICT(args[1])) {
+            ObjDict* opt = AS_DICT(args[1]);
+            Value v;
+            if (dictGetByCString(opt, "gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+            if (dictGetByCString(opt, "use_gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+        }
+    }
+    return loaded;
 }
 
 Value torchLoadModelMmapNative(int argCount, Value* args) {

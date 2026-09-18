@@ -200,7 +200,7 @@ bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const cha
                        int batchSize, int maxTokens, const char* teacherPath, RmdlRetrainStats* stats) {
     (void)batchSize;
     if (!inputPath || !outputPath) return false;
-    if (!precision) precision = "q2_0";
+    if (!precision) precision = "q4_k_m";
     if (epochs <= 0) epochs = 3;
     if (lr <= 0.0f) lr = 0.001f;
     if (temperature <= 0.0f) temperature = 2.0f;
@@ -219,7 +219,7 @@ bool rmdlRetrainModelEx(const char* inputPath, const char* outputPath, const cha
         snprintf(tempTeacherPath, sizeof(tempTeacherPath), "build/_teacher_tmp_%d.rmdl", (int)GETPID());
         printf("[Retrain Engine] Input Teacher GGUF detected: '%s'\n", teacherSource);
         printf("[Retrain Engine] Converting GGUF to teacher baseline ('%s', full layers)...\n", tempTeacherPath);
-        bool convOk = convertGgufToRmdl(teacherSource, tempTeacherPath, "q4_0", -1, NULL);
+        bool convOk = convertGgufToRmdl(teacherSource, tempTeacherPath, "q4_k_m", -1, NULL);
         if (!convOk) {
             fprintf(stderr, "[Retrain Engine] Error: Failed to provision teacher baseline from GGUF '%s'\n", teacherSource);
             return false;

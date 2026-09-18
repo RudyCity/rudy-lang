@@ -202,12 +202,45 @@ bool rmdlTrainLora(const char* modelPath,
         hasModelVal = true;
         ObjDict* modelDict = AS_DICT(modelVal);
 
-        Value vL;
-        if (dictGetByCString(modelDict, "layers", &vL) && IS_INT(vL)) nLayers = (int)AS_INT(vL);
-        Value vD;
-        if (dictGetByCString(modelDict, "dim", &vD) && IS_INT(vD)) dim = (int)AS_INT(vD);
-        Value vF;
-        if (dictGetByCString(modelDict, "intermediate_dim", &vF) && IS_INT(vF)) ffnDim = (int)AS_INT(vF);
+        Value metaVal;
+        if (dictGetByCString(modelDict, "metadata_dict", &metaVal) && IS_DICT(metaVal)) {
+            ObjDict* metaDict = AS_DICT(metaVal);
+            Value vL, vD, vF;
+            if (dictGetByCString(metaDict, "layers", &vL)) {
+                if (IS_INT(vL)) nLayers = (int)AS_INT(vL);
+                else if (IS_STRING(vL)) nLayers = atoi(AS_CSTRING(vL));
+            }
+            if (dictGetByCString(metaDict, "dim", &vD)) {
+                if (IS_INT(vD)) dim = (int)AS_INT(vD);
+                else if (IS_STRING(vD)) dim = atoi(AS_CSTRING(vD));
+            }
+            if (dictGetByCString(metaDict, "intermediate_dim", &vF)) {
+                if (IS_INT(vF)) ffnDim = (int)AS_INT(vF);
+                else if (IS_STRING(vF)) ffnDim = atoi(AS_CSTRING(vF));
+            }
+            
+            int metaKvHeads = -1;
+            int metaHeadDim = -1;
+            Value vKvHeads, vHeadDim;
+            if (dictGetByCString(metaDict, "kv_heads", &vKvHeads)) {
+                if (IS_INT(vKvHeads)) metaKvHeads = (int)AS_INT(vKvHeads);
+                else if (IS_STRING(vKvHeads)) metaKvHeads = atoi(AS_CSTRING(vKvHeads));
+            }
+            if (dictGetByCString(metaDict, "head_dim", &vHeadDim)) {
+                if (IS_INT(vHeadDim)) metaHeadDim = (int)AS_INT(vHeadDim);
+                else if (IS_STRING(vHeadDim)) metaHeadDim = atoi(AS_CSTRING(vHeadDim));
+            }
+            if (metaKvHeads > 0 && metaHeadDim > 0) {
+                kvDim = metaKvHeads * metaHeadDim;
+            }
+        } else {
+            Value vL;
+            if (dictGetByCString(modelDict, "layers", &vL) && IS_INT(vL)) nLayers = (int)AS_INT(vL);
+            Value vD;
+            if (dictGetByCString(modelDict, "dim", &vD) && IS_INT(vD)) dim = (int)AS_INT(vD);
+            Value vF;
+            if (dictGetByCString(modelDict, "intermediate_dim", &vF) && IS_INT(vF)) ffnDim = (int)AS_INT(vF);
+        }
     }
     if (nLayers > RMDL_LORA_MAX_LAYERS) nLayers = RMDL_LORA_MAX_LAYERS;
 

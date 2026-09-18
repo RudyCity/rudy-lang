@@ -481,13 +481,23 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if (ctx->num_dendrites < 1) ctx->num_dendrites = 8;
     }
 
-    /* 7. CUDA GPU Offload (NVIDIA RTX 3070) */
+    /* 7. CUDA GPU Offload (Auto-detect by default if CUDA available, unless disabled) */
     Value gpuVal;
     bool useGpu = false;
+    bool gpuExplicitlyDisabled = false;
+    if (getenv("RUDY_NO_GPU") != NULL || (getenv("CUDA_VISIBLE_DEVICES") != NULL && strcmp(getenv("CUDA_VISIBLE_DEVICES"), "-1") == 0)) {
+        gpuExplicitlyDisabled = true;
+    }
     if (dictGetByCString(modelDict, "use_gpu", &gpuVal) || dictGetByCString(modelDict, "gpu", &gpuVal)) {
-        if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
+        if ((IS_BOOL(gpuVal) && !AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "false") == 0 || strcmp(AS_CSTRING(gpuVal), "0") == 0))) {
+            gpuExplicitlyDisabled = true;
+            useGpu = false;
+        } else if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
             useGpu = true;
         }
+    }
+    if (!gpuExplicitlyDisabled && !useGpu && rmdlCudaIsAvailable()) {
+        useGpu = true;
     }
     if (useGpu && rmdlCudaIsAvailable()) {
         int uploaded = 0, skipped = 0;

@@ -24,6 +24,22 @@
 static void testQuantizationPillar(void) {
     printf("  [PILLAR 1] Verifying Quantization Precision Flags & Formats...\n");
 
+    uint32_t f_km = rmdlStringToFlag("q4_k_m");
+    TEST_ASSERT((f_km & RMDL_FLAG_Q4_0) != 0);
+    TEST_ASSERT((f_km & RMDL_FLAG_MIXED_PRECISION) != 0);
+    TEST_ASSERT((f_km & RMDL_FLAG_NOISE_OPTIMIZED) != 0);
+
+    uint32_t f_km_alias = rmdlStringToFlag("k_m");
+    TEST_ASSERT((f_km_alias & RMDL_FLAG_Q4_0) != 0);
+    TEST_ASSERT((f_km_alias & RMDL_FLAG_MIXED_PRECISION) != 0);
+
+    uint32_t f_def = rmdlStringToFlag(NULL);
+    TEST_ASSERT((f_def & RMDL_FLAG_Q4_0) != 0);
+    TEST_ASSERT((f_def & RMDL_FLAG_MIXED_PRECISION) != 0);
+
+    const char* str_km = rmdlFlagToString(f_km);
+    TEST_ASSERT(strcmp(str_km, "q4_k_m") == 0);
+
     uint32_t f_q8 = rmdlStringToFlag("q8_0");
     TEST_ASSERT((f_q8 & RMDL_FLAG_Q8_0) != 0);
 
@@ -42,7 +58,7 @@ static void testQuantizationPillar(void) {
     uint32_t f_ternary = rmdlStringToFlag("ternary");
     TEST_ASSERT((f_ternary & RMDL_FLAG_TERNARY) != 0);
 
-    printf("  [PASS] Quantization Precision Mapping Verified (q8_0, q4_0, int8, int4, bit1, ternary)\n");
+    printf("  [PASS] Quantization Precision Mapping Verified (q4_k_m [default], k_m, q8_0, q4_0, int8, int4, bit1, ternary)\n");
 }
 
 /* ============================================================================

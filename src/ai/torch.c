@@ -966,8 +966,8 @@ void registerTorchModule(void) {
     // Model Serialization (.rmdl container)
     defineNativeInTable(&torchMod->globals, "export_model", torchExportModelNative, -1);
     defineNativeInTable(&torchMod->globals, "save_model", torchExportModelNative, -1);
-    defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, 1);
-    defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, 1);
+    defineNativeInTable(&torchMod->globals, "load_model", torchLoadModelNative, -1);
+    defineNativeInTable(&torchMod->globals, "import_model", torchLoadModelNative, -1);
     defineNativeInTable(&torchMod->globals, "load_model_mmap", torchLoadModelMmapNative, 1);
     defineNativeInTable(&torchMod->globals, "close_model", torchCloseModelNative, 1);
     defineNativeInTable(&torchMod->globals, "model_info", torchModelInfoNative, 1);

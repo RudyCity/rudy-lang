@@ -347,13 +347,20 @@ int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, in
 }
 
 int handleGgufToRmdlCommand(int argc, const char** argv) {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            argc = 2;
+            break;
+        }
+    }
+
     if (argc < 3) {
         printf("Usage: rudy gguf-to-rmdl <input.gguf> -o <output.rmdl> [options]\n");
         printf("       rudy convert <input.gguf> -o <output.rmdl> [options]\n\n");
         printf("High-Performance GGUF to Native Rudy Binary Model (.rmdl) Converter.\n\n");
         printf("Options:\n");
         printf("  -o, --output FILE    Output .rmdl file path (required)\n");
-        printf("  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0 [block-scaled GGML parity], fp16, bf16, fp32\n");
+        printf("  -q, --quant TYPE     Quantization precision: q4_k_m (k_m) [default], bit1, ternary, int2..int8, q8_0, fp16, bf16, fp32\n");
         printf("  -l, --layers N       Convert first N layers (default: 0 = all layers; aliases: --max-layers, -n)\n");
         printf("  --opt-noise          Enable advanced noise reduction (mixed-precision sensitive layer preservation & optimal scale search)\n");
         printf("  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n");
@@ -377,7 +384,7 @@ int handleGgufToRmdlCommand(int argc, const char** argv) {
 
     const char* inputPath = argv[2];
     const char* outputPath = NULL;
-    const char* precision = "int8";
+    const char* precision = "q4_k_m";
     int maxLayers = 0;
     bool optNoiseCli = false;
     bool topicIndexCli = false;

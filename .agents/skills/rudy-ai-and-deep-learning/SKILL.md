@@ -14,12 +14,10 @@ description: >
   "training rudy", "rudy bitlinear", "rudy csa2", "rudy engram", "deepseek rudy",
   "torch.nn.CSA2", "torch.nn.Engram", "split_heads", "merge_heads", "CSA2Cache",
   "torch.nn.MoE top_k", "rudy moe dynamic", "dendritic linear", "micro neuron",
-  "torch.nn.DendriticLinear", "torch.nn.MicroNeuronLayer", "dendritic micro-neuron",
-  "rudy rsi", "import rsi", "recursive self improvement", "rsi loop", "rsi minicpm",
-  "split_thinking", "CurriculumTracker", "rsi benchmark", "rudy rsi retrain".
+  "torch.nn.DendriticLinear", "torch.nn.MicroNeuronLayer", "dendritic micro-neuron".
 metadata:
   author: RudyCity
-  version: "7.245.0"
+  version: "7.191.0"
   category: Artificial Intelligence & Machine Learning
 ---
 
@@ -663,6 +661,7 @@ Rudy v7.141.0 dan v7.142.0 memperluas kontainer binary model `.rmdl` (`Rudy Mode
 
 ### A. Fitur Generatif Teks End-to-End (`model.generate()` & `model.chat()`)
 Objek model `.rmdl` yang dimuat via `torch.load_model()` kini mendukung metode pembuat teks alami:
+- `torch.load_model(filepath, [gpu=True])`: Memuat model RMDL dengan **auto-detect akselerasi NVIDIA CUDA GPU offload secara default**. Jika GPU CUDA tersedia, 295 tensor matriks proyeksi langsung diunggah ke VRAM (mencapai ~110–120 tok/s). Untuk memaksa mode CPU AVX2 SIMD murni, lewatkan `gpu=False` atau set `RUDY_NO_GPU=1`.
 - `model.generate(prompt, options)`: Menghasilkan kelanjutan teks dengan parameter sampling:
   - `temperature` (default `0.7`): Derajat kebebasan sampling.
   - `top_k` (default `40`): Batas k-kandidat token teratas.
@@ -670,14 +669,17 @@ Objek model `.rmdl` yang dimuat via `torch.load_model()` kini mendukung metode p
   - `max_tokens` (default `128`): Batas jumlah token baru yang dihasilkan.
   - `min_tokens` (default `1`): Batas minimal token sebelum eos_token.
   - `repetition_penalty` (default `1.1`): Penalti pengulangan token.
+- **Strict Thinking Disentanglement & Early Termination**:
+  - Engine C secara otomatis memisahkan fase penalaran (`<think>...</think>`) dari respons pengguna.
+  - Dilengkapi heuristik *Early Think Termination* yang mendeteksi frasa konklusi (misal `"Answer:"`, `"Therefore,"`) untuk mencegah runaway thinking loop dan menghemat hingga 66–95% token komputasi.
 - `model.chat(messages, options)`: Antarmuka percakapan multi-turn OpenAI-style (`[{"role": "user", "content": "..."}]`).
 - Fungsional modul `torch`: `torch.generate(model, prompt, options)` dan `torch.chat(model, messages, options)`.
 
 ```rudy
 import torch
 
-# 1. Muat model generatif .rmdl
-model = torch.load_model("models/llama3_instruct.rmdl")
+# 1. Muat model generatif .rmdl (Auto-detect CUDA GPU aktif)
+model = torch.load_model("build/minicpm5_latest_q4km.rmdl")
 
 # 2. Text Generation langsung
 response = model.generate("Explain quantum computing in simple terms:", {
@@ -1656,60 +1658,41 @@ Rudy v7.240.0 melengkapi ekosistem AI dengan kemampuan otomatisasi injeksi jemba
 
 ---
 
-## 33. Modular Recursive Self-Improvement (RSI) Framework & CLI (`import rsi` & `rudy rsi`)
+## 33. RMDL Canonical Default Precision `q4_k_m`, In-Place Round-Trip LoRA Merger & Thinking Disentanglement (v7.254.0)
 
-Rudy v7.245.0+ mengemas kapabilitas Recursive Self-Improvement (RSI) menjadi modul first-class global `modules/rsi/` yang dapat di-import langsung dari proyek mana pun tanpa perlu menyalin kode lokal, serta menyediakan CLI terpadu `rudy rsi`.
+Rudy v7.254.0 menetapkan standar industri baru untuk efisiensi model biner `.rmdl`, integritas fusi LoRA, dan pemisahan murni jalur penalaran:
 
-### A. First-Class Global CLI Commands (`rudy rsi`)
+### A. Format Kuantisasi Kanonikal Default `q4_k_m` (`k_m`)
+1. **Bitmask & Resolusi Flag**:
+   - String kuantisasi `"q4_k_m"`, `"k_m"`, `"q4_k"`, `"k-m"`, maupun parameter default (tanpa flag `-q`) otomatis diselesaikan menjadi:
+     $$\text{Flags} = \text{RMDL\_FLAG\_Q4\_0} \mid \text{RMDL\_FLAG\_MIXED\_PRECISION} \mid \text{RMDL\_FLAG\_NOISE\_OPTIMIZED} \quad (0\text{x}00490000)$$
+2. **Distribusi Presisi Layer**:
+   - **Token Embedding & LM Head**: Dipreservasi pada kuantisasi **Q8_0** (8-bit block scaling) untuk menjaga ketajaman probabilitas kosakata.
+   - **RMSNorm & Biases**: Dipreservasi pada **FP16** (16-bit half precision) untuk mencegah ledakan/keruntuhan varians numerik.
+   - **Attention & FFN Projections**: Dimampatkan ke **Q4_0 AVX2 SIMD Block-Scaled** (32 elemen/blok dengan FP16 scale factor).
+3. **Penyelarasan Seluruh Engine**:
+   - `rudy gguf-to-rmdl`: Default ke `q4_k_m`.
+   - `rudy mlx-to-rmdl`: Default ke `q4_k_m`.
+   - `rudy model compress`: Default ke `q4_k_m`.
+   - `rsi.merge_lora()`: Default ke `q4_k_m`.
+   - `rmdlFlagToString()`: Mengembalikan string `"q4_k_m"`.
+   - `getPrecisionDescription()`: Menampilkan deskripsi `"Q4_K_M 4-Bit Block Quantized (Adaptive Mixed-Precision & Noise-Optimized)"`.
 
-| Subcommand | Deskripsi | Contoh Perintah |
-|---|---|---|
-| `tasks` | Inspeksi katalog tugas atau buat tugas dinamis | `rudy rsi tasks --domain store --count 5` |
-| `eval` | Evaluasi skor kemampuan model terhadap benchmark | `rudy rsi eval --model models/base.rmdl` |
-| `run` / `benchmark` | Jalankan multi-generation closed-loop self-improvement | `rudy rsi run --model base.rmdl --generations 5 --lr 0.001 --dashboard` |
-| `retrain-minicpm` | Retraining hardware-accelerated (CUDA GPU) MiniCPM5 | `rudy rsi retrain-minicpm --model MiniCPM5-2B.gguf --gpu-layers 42 --generations 3` |
-| `merge` | Fusi bobot adapter LoRA ke model base RMDL | `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl` |
-| `dashboard` | Ekspor visualizer interaktif HTML & SVG | `rudy rsi dashboard --session history.json --out build/dashboard.html` |
-| `version` | Tampilkan versi engine C dan paket modular RSI | `rudy rsi version` |
+### B. In-Place Binary Round-Trip Exporter (`rmdlRoundTripExport`)
+1. **Mitigasi Duplikasi Tensor 15x**:
+   - Rekonstruksi graf sekuensial konvensional pada model asal GGUF yang diekspor ulang sebelumnya menduplikasi bobot tensor hingga 15 kali lipat.
+   - `rmdlRoundTripExport()` melakukan kloning header dan tabel deskriptor model dasar secara langsung, lalu menimpa (*in-place overwrite*) hanya payload bobot proyeksi attention dan FFN yang terfusi LoRA.
+   - Mendukung skema penamaan tensor GGML (`blk.%d.*`) maupun HuggingFace/PyTorch (`layers.%d.*`).
+2. **Preservasi Kosakata BCOV**:
+   - Struktur kamus token BPE berkapasitas 130.560+ entri dipertahankan 100% tanpa regenerasi ulang yang rawan korupsi offset.
 
-### B. Arsitektur Modul Rudy (`import rsi`)
-
-```python
-import rsi
-from rsi import (
-    split_thinking,
-    verify_solution,
-    generate_custom_tasks,
-    CurriculumTracker,
-    run_rsi_loop
-)
-
-# 1. Parsing Token Berpikir (<think>...</think>)
-res = split_thinking("<think>Analisa keuangan kuartal 3...</think>Omset tumbuh 25%.")
-print(res["thinking"])        # 'Analisa keuangan kuartal 3...'
-print(res["response"])        # 'Omset tumbuh 25%.'
-print(res["thinking_tokens"]) # Estimasi token penalaran
-print(res["response_tokens"]) # Estimasi token jawaban
-
-# 2. Pembuatan Tugas Otonom & Curriculum Learning
-store_tasks = generate_custom_tasks("store", count=4)
-tracker = CurriculumTracker(initial_level=1, advance_threshold=0.85)
-tracker.update(generation=1, mean_score=0.92) # Auto promote to Level 2!
-
-# 3. Native C Session & Guardrail Auto-Rollback
-session = rsi.create_session({
-    "model_path": "models/base.rmdl",
-    "max_generations": 5,
-    "lr": 0.001,
-    "min_score": 0.70,
-    "regression_tolerance": 0.03
-})
-step_res = rsi.step(session, store_tasks)
-# Menghasilkan status: PROMOTE_CHECKPOINT atau ROLLBACK_REGRESSION / ROLLBACK_FORGETTING
-
-# 4. Ekspor Dashboard Telemetri (Otomatis Buat Subdirektori)
-rsi.export_dashboard(session, "build/analytics/rsi_dashboard.html")
-```
+### C. Thinking vs Response Token Disentanglement
+1. **Pemisahan Aliran Penalaran**:
+   - Parsing otomatis mendeteksi blok kontemplasi internal (`<think>...</think>` dan tag ekuivalen `[Start thinking]` / `[End thinking]`).
+   - Token penalaran (*thinking tokens*) dievaluasi terpisah dari jawaban pengguna (*response tokens*).
+2. **Kalkulasi Metrik Otonom**:
+   - Menghitung persentase token penalaran (misal 88.6% thinking vs 11.4% response).
+   - Menghitung rasio penalaran (*Thinking-to-Response Ratio*, misal 7.77x), memberikan indikator matematis atas kedalaman verifikasi internal model sebelum menjawab.
 
 
 

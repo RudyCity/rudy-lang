@@ -90,18 +90,33 @@ def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.g
 
     print(f"[*] Loading MiniCPM model into memory (GPU Layers: {gpu_layers})...")
     t0_load = time.time()
+    is_native = False
     try:
-        model = llama.load(model_path, gpu_layers)
+        if model_path.endswith(".rmdl") or model_path.endswith(".rasm"):
+            import torch
+            model = torch.load_model(model_path)
+            is_native = True
+        else:
+            model = llama.load(model_path, gpu_layers)
     except Exception as e:
         print(f"[!] Failed to load model with GPU offload: {e}. Retrying with CPU...")
-        model = llama.load(model_path, 0)
+        if model_path.endswith(".rmdl") or model_path.endswith(".rasm"):
+            import torch
+            model = torch.load_model(model_path)
+            is_native = True
+        else:
+            model = llama.load(model_path, 0)
 
     load_time_ms = (time.time() - t0_load) * 1000.0
-    info = model.info()
-    print(f"    Loaded in {load_time_ms:.1f} ms | Vocab: {info['vocab_size']} | Ctx Window: {info['context_length']} | Layers: {info['layer_count']}")
+    if is_native:
+        print(f"    Loaded Native RMDL in {load_time_ms:.1f} ms")
+        ctx = model # torch models don't have separate context
+    else:
+        info = model.info()
+        print(f"    Loaded in {load_time_ms:.1f} ms | Vocab: {info['vocab_size']} | Ctx Window: {info['context_length']} | Layers: {info['layer_count']}")
+        ctx = model.create_context(n_ctx, 512, n_threads, temperature, top_p)
+    
     print("--------------------------------------------------------------------------------")
-
-    ctx = model.create_context(n_ctx, 512, n_threads, temperature, top_p)
 
     tasks = []
     if dataset_file:
@@ -144,7 +159,10 @@ def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.g
             prompt = t["prompt"]
             formatted_prompt = f"<|im_start|>system\nYou are a helpful and accurate assistant. Think concisely in <think> tags before answering.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
             t_task_start = time.time()
-            raw_output = ctx.generate(formatted_prompt, max_tokens)
+            if is_native:
+                raw_output = ctx.generate(formatted_prompt, {"max_tokens": max_tokens, "temperature": temperature, "top_p": top_p})
+            else:
+                raw_output = ctx.generate(formatted_prompt, max_tokens)
             dur_ms = (time.time() - t_task_start) * 1000.0
 
             if "<|im_end|>" in raw_output:
@@ -165,7 +183,10 @@ def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.g
             # Optional multi-turn reflection if verification failed
             if not verified and use_reflection:
                 refl_prompt = build_critique_prompt(t, raw_output)
-                refl_output = ctx.generate(refl_prompt, max_tokens)
+                if is_native:
+                    refl_output = ctx.generate(refl_prompt, {"max_tokens": max_tokens, "temperature": temperature, "top_p": top_p})
+                else:
+                    refl_output = ctx.generate(refl_prompt, max_tokens)
                 if "<|im_end|>" in refl_output:
                     refl_output = refl_output.split("<|im_end|>")[0].strip()
                 refl_verified, refl_score = verify_solution(t, refl_output)
@@ -237,11 +258,12 @@ def run_minicpm_retrain(model_path="models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.g
             print(f"     [LORA ADAPTER] Trained LoRA adapter: {lora_file_gen} (Rank 4)")
             latest_lora = lora_file_gen
             try:
-                attached = ctx.load_lora(lora_file_gen)
-                if attached:
-                    print(f"     [LORA ATTACH] Attached LoRA adapter to live CUDA context: {lora_file_gen}")
-                else:
-                    print(f"     [LORA ATTACH] Warning: Could not attach LoRA adapter: {lora_file_gen}")
+                if not is_native:
+                    attached = ctx.load_lora(lora_file_gen)
+                    if attached:
+                        print(f"     [LORA ATTACH] Attached LoRA adapter to live CUDA context: {lora_file_gen}")
+                    else:
+                        print(f"     [LORA ATTACH] Warning: Could not attach LoRA adapter: {lora_file_gen}")
             except:
                 pass
 

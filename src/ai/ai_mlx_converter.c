@@ -851,7 +851,7 @@ Value mlxToRmdlNative(int argCount, Value* args) {
     }
     const char* inPath = AS_CSTRING(args[0]);
     const char* outPath = AS_CSTRING(args[1]);
-    const char* prec = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "int8";
+    const char* prec = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "q4_k_m";
     int maxLayers = (argCount >= 4 && IS_INT(args[3])) ? (int)AS_INT(args[3]) : 0;
 
     MlxConvertStats st;
@@ -895,7 +895,7 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
                "High-Performance Apple MLX SafeTensors to Native Rudy Binary Model (.rmdl) Converter.\n\n"
                "Options:\n"
                "  -o, --output FILE    Output .rmdl file path (required)\n"
-               "  -q, --quant TYPE     Quantization precision: bit1, ternary, int2..int8, q8_0, q4_0, fp16, bf16, fp32\n"
+               "  -q, --quant TYPE     Quantization precision: q4_k_m (k_m) [default], bit1, ternary, int2..int8, q8_0, q4_0, fp16, bf16, fp32\n"
                "  -l, --layers N       Convert first N layers (default: 0 = all layers; aliases: --max-layers, -n)\n"
                "  --opt-noise          Enable noise reduction (preserves sensitive embeddings & norms at INT8/FP16)\n"
                "  --preserve-sensitive Keep embeddings, lm_head, and norm layers at INT8/FP16\n"
@@ -913,7 +913,7 @@ int handleMlxToRmdlCommand(int argc, const char** argv) {
 
     const char* inputPath = argv[2];
     const char* outputPath = NULL;
-    const char* precision = "int8";
+    const char* precision = "q4_k_m";
     int maxLayers = 0;
     bool optNoiseCli = false;
     bool topicIndexCli = false;

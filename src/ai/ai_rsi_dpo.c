@@ -13,6 +13,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+Value rmdlLoadModel(const char* filepath);
 #include <math.h>
 #include <time.h>
 
@@ -452,6 +454,32 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
     int nLayers = 4;
     int dim = 512;
     int ffnDim = 1024;
+    
+    FILE* checkF = fopen(modelPath, "rb");
+    if (checkF) {
+        fclose(checkF);
+        Value modelVal = rmdlLoadModel(modelPath);
+        if (IS_DICT(modelVal)) {
+            ObjDict* modelDict = AS_DICT(modelVal);
+            Value metaVal;
+            if (dictGetByCString(modelDict, "metadata_dict", &metaVal) && IS_DICT(metaVal)) {
+                ObjDict* metaDict = AS_DICT(metaVal);
+                Value vL, vD, vF;
+                if (dictGetByCString(metaDict, "layers", &vL)) {
+                    if (IS_INT(vL)) nLayers = (int)AS_INT(vL);
+                    else if (IS_STRING(vL)) nLayers = atoi(AS_CSTRING(vL));
+                }
+                if (dictGetByCString(metaDict, "dim", &vD)) {
+                    if (IS_INT(vD)) dim = (int)AS_INT(vD);
+                    else if (IS_STRING(vD)) dim = atoi(AS_CSTRING(vD));
+                }
+                if (dictGetByCString(metaDict, "intermediate_dim", &vF)) {
+                    if (IS_INT(vF)) ffnDim = (int)AS_INT(vF);
+                    else if (IS_STRING(vF)) ffnDim = atoi(AS_CSTRING(vF));
+                }
+            }
+        }
+    }
     RmdlLoraAdapter* adapter = rmdlLoraCreate(nLayers, rank, 8.0f);
     if (!adapter) {
         runtimeError("Failed to initialize LoRA adapter for DPO.");

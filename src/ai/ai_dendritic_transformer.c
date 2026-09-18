@@ -1,5 +1,6 @@
 #include "rudy/ai/ai_dendritic_transformer.h"
 #include "rudy/ai/ai_dendritic_arch.h"
+#include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/nn.h"
 #include "rudy/ai/autograd.h"
 #include "rudy/ai/torch_ops.h"
@@ -417,33 +418,59 @@ bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int
         return false;
     }
 
+    RmdlHeader header;
+    if (fread(&header, sizeof(RmdlHeader), 1, src) != 1) { fclose(src); return false; }
+    if (memcmp(header.magic, "RMDL", 4) != 0) { fclose(src); return false; }
+
+    char* oldMeta = (char*)malloc(header.metadataLen + 1);
+    fread(oldMeta, 1, header.metadataLen, src);
+    oldMeta[header.metadataLen] = '\0';
+
+    long currentPos = ftell(src);
     fseek(src, 0, SEEK_END);
-    long sz = ftell(src);
-    fseek(src, 0, SEEK_SET);
+    long totalSz = ftell(src);
+    long restSz = totalSz - currentPos;
+    fseek(src, currentPos, SEEK_SET);
 
-    uint8_t* buf = (uint8_t*)malloc(sz);
-    if (!buf) {
-        fclose(src);
-        return false;
-    }
-
-    if (fread(buf, 1, sz, src) != (size_t)sz) {
-        free(buf);
-        fclose(src);
-        return false;
-    }
+    uint8_t* restBuf = (uint8_t*)malloc(restSz);
+    fread(restBuf, 1, restSz, src);
     fclose(src);
+
+    char appendStr[256];
+    snprintf(appendStr, sizeof(appendStr), ";dendritic=true;num_dendrites=%d;dendritic_act=silu;dendritic_alpha=%.4f", branches, alpha);
+    
+    if (strstr(oldMeta, "dendritic=true")) {
+        FILE* dst = fopen(outPath, "wb");
+        fwrite(&header, sizeof(RmdlHeader), 1, dst);
+        fwrite(oldMeta, 1, header.metadataLen, dst);
+        fwrite(restBuf, 1, restSz, dst);
+        fclose(dst);
+        free(oldMeta); free(restBuf);
+        return true;
+    }
+
+    uint32_t newMetaLen = header.metadataLen + (uint32_t)strlen(appendStr);
+    char* newMeta = (char*)malloc(newMetaLen + 1);
+    strcpy(newMeta, oldMeta);
+    strcat(newMeta, appendStr);
+
+    header.metadataLen = newMetaLen;
 
     FILE* dst = fopen(outPath, "wb");
     if (!dst) {
-        free(buf);
+        free(oldMeta); free(newMeta); free(restBuf);
         fprintf(stderr, "[!] Error: Cannot open target RMDL file '%s'\n", outPath);
         return false;
     }
 
-    fwrite(buf, 1, sz, dst);
-    free(buf);
+    fwrite(&header, sizeof(RmdlHeader), 1, dst);
+    fwrite(newMeta, 1, newMetaLen, dst);
+    fwrite(restBuf, 1, restSz, dst);
     fclose(dst);
+
+    free(oldMeta);
+    free(newMeta);
+    free(restBuf);
 
     printf("[Dendritic Bridge] Successfully injected biological bridge metadata (%d branches, alpha=%.2f) -> '%s'\n",
            branches, alpha, outPath);

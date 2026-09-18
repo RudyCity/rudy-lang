@@ -39,6 +39,7 @@ typedef struct {
 } SerializedTensorCli;
 
 static const char* getPrecisionDescription(uint32_t flags) {
+    if ((flags & RMDL_FLAG_Q4_0) && (flags & RMDL_FLAG_MIXED_PRECISION)) return "Q4_K_M 4-Bit Block Quantized (Adaptive Mixed-Precision & Noise-Optimized)";
     if (flags & RMDL_FLAG_Q8_0) return "Q8_0 8-Bit Block Quantized (GGML Parity)";
     if (flags & RMDL_FLAG_Q4_0) return "Q4_0 4-Bit Block Quantized (GGML Parity)";
     if (flags & RMDL_FLAG_Q3_0) return "Q3_0 3-Bit Block Quantized (14 bytes/block)";
@@ -299,9 +300,10 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
 }
 
 static uint32_t parsePrecisionCli(const char* s) {
-    if (s == NULL) return RMDL_FLAG_INT4;
+    if (s == NULL) return rmdlStringToFlag(NULL);
     uint32_t f = rmdlStringToFlag(s);
-    if (strstr(s, "opt") || strstr(s, "noise") || strstr(s, "preserve") || strstr(s, "mixed")) {
+    if (strstr(s, "opt") || strstr(s, "noise") || strstr(s, "preserve") || strstr(s, "mixed") ||
+        strstr(s, "k_m") || strstr(s, "q4_k")) {
         f |= (RMDL_FLAG_NOISE_OPTIMIZED | RMDL_FLAG_MIXED_PRECISION);
     }
     if (strstr(s, "prune")) {
@@ -322,7 +324,7 @@ static int rmdlCompressCli(const char* inPath, const char* outPath, const char* 
            "  Input Model     : %s\n"
            "  Target Output   : %s\n"
            "  Precision Mode  : %s%s\n",
-           inPath, outPath, quantType ? quantType : "int4",
+           inPath, outPath, quantType ? quantType : "q4_k_m",
            optNoise ? " (Noise Reduction & Sensitive Layer Preservation ENABLED)" : "");
 
     clock_t t0 = clock();
