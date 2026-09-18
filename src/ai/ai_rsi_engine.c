@@ -222,7 +222,9 @@ Value rsiExportDatasetNative(int argCount, Value* args) {
         ObjDict* d = AS_DICT(val);
         Value vIn = NONE_VAL, vOut = NONE_VAL, vScore = NONE_VAL;
         dictGetStr(d, "input", &vIn);
+        if (!IS_STRING(vIn)) dictGetStr(d, "prompt", &vIn);
         dictGetStr(d, "target", &vOut);
+        if (!IS_STRING(vOut)) dictGetStr(d, "solution", &vOut);
         dictGetStr(d, "score", &vScore);
 
         if (!IS_STRING(vIn) || !IS_STRING(vOut)) continue;
