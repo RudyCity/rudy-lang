@@ -14,9 +14,32 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rudy/ai/ai_rmdl_vocab.h"
+
 Value rmdlLoadModel(const char* filepath);
 #include <math.h>
 #include <time.h>
+
+static bool checkIsGguf(const char* path) {
+    if (!path) return false;
+    size_t len = strlen(path);
+    if (len >= 5) {
+        const char* ext = path + len - 5;
+        if (ext[0] == '.' &&
+            (ext[1] == 'g' || ext[1] == 'G') &&
+            (ext[2] == 'g' || ext[2] == 'G') &&
+            (ext[3] == 'u' || ext[3] == 'U') &&
+            (ext[4] == 'f' || ext[4] == 'F')) {
+            return true;
+        }
+    }
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char magic[4];
+    size_t n = fread(magic, 1, 4, f);
+    fclose(f);
+    return (n == 4 && memcmp(magic, "GGUF", 4) == 0);
+}
 
 #define rStr copyCString
 
@@ -451,15 +474,28 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
 
     printf("[DPO Trainer] Loaded %d preference pairs for alignment training.\n", sampleCount);
 
-    int nLayers = 4;
-    int dim = 512;
-    int ffnDim = 1024;
-    
-    FILE* checkF = fopen(modelPath, "rb");
-    if (checkF) {
-        fclose(checkF);
+    int nLayers = 32;
+    int dim = 2048;
+    int ffnDim = 6144;
+    int kvDim = -1;
+    bool hasModelVal = false;
+
+    if (checkIsGguf(modelPath)) {
+        RmdlArchParams ap = ggufParseArchParams(modelPath);
+        if (ap.valid) {
+            if (ap.n_layers > 0) nLayers = ap.n_layers;
+            if (ap.dim > 0) dim = (int)ap.dim;
+            if (ap.intermediate_dim > 0) ffnDim = (int)ap.intermediate_dim;
+            if (ap.n_kv_heads > 0 && ap.head_dim > 0)
+                kvDim = (int)(ap.n_kv_heads * ap.head_dim);
+            else if (ap.n_kv_heads > 0 && ap.dim > 0 && ap.n_heads > 0)
+                kvDim = (int)(ap.n_kv_heads * (ap.dim / ap.n_heads));
+        }
+    } else {
         Value modelVal = rmdlLoadModel(modelPath);
         if (IS_DICT(modelVal)) {
+            push(modelVal);
+            hasModelVal = true;
             ObjDict* modelDict = AS_DICT(modelVal);
             Value metaVal;
             if (dictGetByCString(modelDict, "metadata_dict", &metaVal) && IS_DICT(metaVal)) {
@@ -477,11 +513,36 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
                     if (IS_INT(vF)) ffnDim = (int)AS_INT(vF);
                     else if (IS_STRING(vF)) ffnDim = atoi(AS_CSTRING(vF));
                 }
+
+                int metaKvHeads = -1;
+                int metaHeadDim = -1;
+                Value vKvHeads, vHeadDim;
+                if (dictGetByCString(metaDict, "kv_heads", &vKvHeads)) {
+                    if (IS_INT(vKvHeads)) metaKvHeads = (int)AS_INT(vKvHeads);
+                    else if (IS_STRING(vKvHeads)) metaKvHeads = atoi(AS_CSTRING(vKvHeads));
+                }
+                if (dictGetByCString(metaDict, "head_dim", &vHeadDim)) {
+                    if (IS_INT(vHeadDim)) metaHeadDim = (int)AS_INT(vHeadDim);
+                    else if (IS_STRING(vHeadDim)) metaHeadDim = atoi(AS_CSTRING(vHeadDim));
+                }
+                if (metaKvHeads > 0 && metaHeadDim > 0) {
+                    kvDim = metaKvHeads * metaHeadDim;
+                }
+            } else {
+                Value vL;
+                if (dictGetByCString(modelDict, "layers", &vL) && IS_INT(vL)) nLayers = (int)AS_INT(vL);
+                Value vD;
+                if (dictGetByCString(modelDict, "dim", &vD) && IS_INT(vD)) dim = (int)AS_INT(vD);
+                Value vF;
+                if (dictGetByCString(modelDict, "intermediate_dim", &vF) && IS_INT(vF)) ffnDim = (int)AS_INT(vF);
             }
         }
     }
+
+    if (nLayers > RMDL_LORA_MAX_LAYERS) nLayers = RMDL_LORA_MAX_LAYERS;
     RmdlLoraAdapter* adapter = rmdlLoraCreate(nLayers, rank, 8.0f);
     if (!adapter) {
+        if (hasModelVal) pop();
         runtimeError("Failed to initialize LoRA adapter for DPO.");
         return BOOL_VAL(false);
     }
@@ -489,10 +550,11 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
     for (int l = 0; l < nLayers; l++) {
         RmdlLoraLayer* ll = &adapter->layers[l];
         rmdlLoraInitProjection(&ll->q_proj, dim, dim, rank, 8.0f / (float)rank);
-        rmdlLoraInitProjection(&ll->k_proj, dim, dim, rank, 8.0f / (float)rank);
-        rmdlLoraInitProjection(&ll->v_proj, dim, dim, rank, 8.0f / (float)rank);
+        rmdlLoraInitProjection(&ll->k_proj, dim, kvDim > 0 ? kvDim : dim, rank, 8.0f / (float)rank);
+        rmdlLoraInitProjection(&ll->v_proj, dim, kvDim > 0 ? kvDim : dim, rank, 8.0f / (float)rank);
         rmdlLoraInitProjection(&ll->out_proj, dim, dim, rank, 8.0f / (float)rank);
         rmdlLoraInitProjection(&ll->gate_proj, dim, ffnDim, rank, 8.0f / (float)rank);
+        rmdlLoraInitProjection(&ll->up_proj, dim, ffnDim, rank, 8.0f / (float)rank);
         rmdlLoraInitProjection(&ll->down_proj, ffnDim, dim, rank, 8.0f / (float)rank);
     }
 
@@ -544,6 +606,8 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
     printf("  * DPO Loss Convergence: %.6f -> %.6f (%.1f%% reduction)\n",
            initialLoss, finalLoss, initialLoss > 0 ? (1.0 - finalLoss / initialLoss) * 100.0 : 0.0);
     printf("  * Training Duration   : %.2f ms\n", dur);
+
+    if (hasModelVal) pop();
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));

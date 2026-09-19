@@ -398,19 +398,25 @@ Value rsiMergeLoraNative(int argCount, Value* args) {
                         if (t->gpuPointer && (loraProj).rank > 0) { \
                             size_t nElems = (size_t)t->totalElements; \
                             uint32_t tFlags = (uint32_t)t->intParam1; \
-                            printf("    -> Dequantizing %zu elements...\n", nElems); fflush(stdout); \
-                            float* wFloat = (float*)malloc(nElems * sizeof(float)); \
-                            if (wFloat) { \
-                                dequantizeRowBlock(tFlags, t->gpuPointer, wFloat, (int64_t)nElems); \
-                                printf("    -> Fusing projection (in: %d, out: %d)...\n", (loraProj).in_dim, (loraProj).out_dim); fflush(stdout); \
-                                if (fuseProjectionDeltaFloat(wFloat, (loraProj).in_dim, (loraProj).out_dim, &(loraProj), userScaling)) { \
-                                    printf("    -> Quantizing back...\n"); fflush(stdout); \
-                                    quantizeRowBlock(tFlags, wFloat, t->gpuPointer, (int64_t)nElems); \
-                                    mergedTensors++; \
-                                } \
-                                free(wFloat); \
+                            if ((size_t)(loraProj).in_dim * (size_t)(loraProj).out_dim != nElems) { \
+                                printf("    -> Dimension mismatch for %s: lora (%d x %d = %zu) vs tensor (%zu). Skipping projection.\n", \
+                                       tensorName, (loraProj).in_dim, (loraProj).out_dim, (size_t)(loraProj).in_dim * (size_t)(loraProj).out_dim, nElems); \
+                                fflush(stdout); \
                             } else { \
-                                printf("    -> MALLOC FAILED!\n"); fflush(stdout); \
+                                printf("    -> Dequantizing %zu elements...\n", nElems); fflush(stdout); \
+                                float* wFloat = (float*)malloc(nElems * sizeof(float)); \
+                                if (wFloat) { \
+                                    dequantizeRowBlock(tFlags, t->gpuPointer, wFloat, (int64_t)nElems); \
+                                    printf("    -> Fusing projection (in: %d, out: %d)...\n", (loraProj).in_dim, (loraProj).out_dim); fflush(stdout); \
+                                    if (fuseProjectionDeltaFloat(wFloat, (loraProj).in_dim, (loraProj).out_dim, &(loraProj), userScaling)) { \
+                                        printf("    -> Quantizing back...\n"); fflush(stdout); \
+                                        quantizeRowBlock(tFlags, wFloat, t->gpuPointer, (int64_t)nElems); \
+                                        mergedTensors++; \
+                                    } \
+                                    free(wFloat); \
+                                } else { \
+                                    printf("    -> MALLOC FAILED!\n"); fflush(stdout); \
+                                } \
                             } \
                         } \
                     } \
