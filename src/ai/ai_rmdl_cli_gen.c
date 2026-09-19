@@ -123,7 +123,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     if (dictGetByCString(modelDict, "__rmdl_ctx__", &ctxVal) && IS_INT(ctxVal)) {
         ctx = (RmdlTransformerContext*)(uintptr_t)AS_INT(ctxVal);
     } else {
-        ctx = rmdlTransformerCreate(modelDict, 2048);
+        ctx = rmdlTransformerCreate(modelDict, SEQ_BUF_SIZE);
         if (ctx != NULL) dictSetByCString(modelDict, "__rmdl_ctx__", INT_VAL((uintptr_t)ctx));
     }
     if (ctx == NULL) return rmdlAutoregressiveGeneratePure(modelDict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
@@ -207,13 +207,34 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         promptLen = 1;
     }
 
-    if (!isChat) {
+    int nMatch = 0;
+    if (ctx->prev_prompt_tokens != NULL && ctx->n_prev_prompt > 0) {
+        int minCount = promptLen < ctx->n_prev_prompt ? promptLen : ctx->n_prev_prompt;
+        while (nMatch < minCount && (int32_t)seq[nMatch] == ctx->prev_prompt_tokens[nMatch]) {
+            nMatch++;
+        }
+    }
+    if (nMatch == 0 && !isChat) {
         rmdlTransformerClearKV(ctx);
     }
 
-    /* 3. Prefill Prompt Tokens */
-    for (int p = 0; p < promptLen; p++) {
+    /* 3. Prefill Prompt Tokens (Reusing KV cache for first nMatch matching tokens) */
+    for (int p = nMatch; p < promptLen; p++) {
         rmdlTransformerForwardToken(ctx, seq[p], p, (p == promptLen - 1) ? ctx->logits_buf : NULL);
+    }
+
+    /* Update Prefix Prompt Cache for subsequent conversational turns */
+    if (promptLen > ctx->prev_prompt_cap) {
+        int newCap = promptLen + 512;
+        int32_t* newBuf = (int32_t*)realloc(ctx->prev_prompt_tokens, sizeof(int32_t) * newCap);
+        if (newBuf) {
+            ctx->prev_prompt_tokens = newBuf;
+            ctx->prev_prompt_cap = newCap;
+        }
+    }
+    if (ctx->prev_prompt_tokens && promptLen <= ctx->prev_prompt_cap) {
+        for (int i = 0; i < promptLen; i++) ctx->prev_prompt_tokens[i] = (int32_t)seq[i];
+        ctx->n_prev_prompt = promptLen;
     }
 
     int totalLen = promptLen;
@@ -226,15 +247,17 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     bool inThinkBlock = false;
     int thinkTokensUsed = 0;
     int thinkTokensBudget = fastMode ? 0 : THINK_TOKEN_BUDGET;
+    int maxContextTokens = ctx->max_seq_len - 4;
+    if (maxContextTokens > (SEQ_BUF_SIZE - 4)) maxContextTokens = SEQ_BUF_SIZE - 4;
 
     /* 4. Autoregressive Loop */
-    while ((generatedCount < maxTokens || inThinkBlock) && totalLen < (SEQ_BUF_SIZE - 4)) {
+    while ((generatedCount < maxTokens || inThinkBlock) && totalLen < maxContextTokens) {
         /* Safety: bail from think mode if budget exhausted, gracefully injecting close tag */
         if (inThinkBlock && thinkTokensUsed >= thinkTokensBudget) {
             inThinkBlock = false;
             if (ctx->vocab != NULL) {
                 int64_t closeId = rmdlVocabLookup(ctx->vocab, "</think>", 8);
-                if (closeId >= 0 && totalLen < (SEQ_BUF_SIZE - 4)) {
+                if (closeId >= 0 && totalLen < maxContextTokens) {
                     seq[totalLen++] = closeId;
                     rmdlTransformerForwardToken(ctx, closeId, totalLen - 1, ctx->logits_buf);
                 }

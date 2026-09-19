@@ -347,7 +347,41 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if (ctx->vocab) fprintf(stderr, "[RMDL Vocab] Loaded embedded vocabulary (%d tokens, Standalone Native RMDL)\n", ctx->vocab->count);
     }
     Value loraVal;
-    if (dictGetByCString(modelDict, "lora", &loraVal) && IS_INT(loraVal)) ctx->lora = (RmdlLoraAdapter*)(uintptr_t)AS_INT(loraVal);
+    if (dictGetByCString(modelDict, "lora", &loraVal)) {
+        if (IS_INT(loraVal)) {
+            ctx->lora = (RmdlLoraAdapter*)(uintptr_t)AS_INT(loraVal);
+        } else if (IS_STRING(loraVal)) {
+            const char* lp = AS_CSTRING(loraVal);
+            if (lp && strlen(lp) > 0) {
+                ctx->lora = rmdlLoraLoad(lp);
+                if (ctx->lora) {
+                    fprintf(stderr, "[RMDL LoRA] Attached dynamic LoRA adapter: '%s' (rank=%d, alpha=%.1f, layers=%d)\n",
+                            lp, ctx->lora->rank, ctx->lora->alpha, ctx->lora->n_layers);
+                } else {
+                    fprintf(stderr, "[RMDL LoRA] Warning: Failed to load LoRA adapter from '%s'\n", lp);
+                }
+            }
+        }
+    }
+    if (!ctx->lora) {
+        // Auto-detect companion sidecar: <modelPath>.lora
+        Value fpSidecar;
+        if ((dictGetByCString(modelDict, "__filepath__", &fpSidecar) ||
+             dictGetByCString(modelDict, "filepath", &fpSidecar) ||
+             dictGetByCString(modelDict, "source_gguf", &fpSidecar)) && IS_STRING(fpSidecar)) {
+            char sidecarPath[512];
+            snprintf(sidecarPath, sizeof(sidecarPath), "%s.lora", AS_CSTRING(fpSidecar));
+            FILE* sf = fopen(sidecarPath, "rb");
+            if (sf) {
+                fclose(sf);
+                ctx->lora = rmdlLoraLoad(sidecarPath);
+                if (ctx->lora) {
+                    fprintf(stderr, "[RMDL LoRA] Auto-detected companion adapter: '%s' (rank=%d, alpha=%.1f)\n",
+                            sidecarPath, ctx->lora->rank, ctx->lora->alpha);
+                }
+            }
+        }
+    }
     int64_t cacheMb = getDictInt(modelDict, "nvme_cache", 0);
     if (cacheMb <= 0) cacheMb = getDictInt(modelDict, "neuron_cache", 0);
     if (cacheMb > 0) {
@@ -574,6 +608,7 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     free(ctx->ffn_out_buf); free(ctx->logits_buf);
     free(ctx->ssm_qkv_buf); free(ctx->ssm_conv_buf);
     free(ctx->ssm_z_buf); free(ctx->ssm_alpha_buf); free(ctx->ssm_beta_buf);
+    if (ctx->prev_prompt_tokens) free(ctx->prev_prompt_tokens);
     free(ctx);
 }
 
@@ -729,10 +764,11 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             rmdlApplyRoPE(ctx->q_buf, ctx->k_buf, pos, hDim, ctx->rope_dim, nHeads, nKvHeads, ctx->rope_theta);
 
             /* Store in KV Cache (Quantized INT8 or Full FP32) */
+            int safePos = (pos >= ctx->max_seq_len) ? (ctx->max_seq_len - 1) : pos;
             if (ctx->use_quant_kv && ctx->qkv_cache) {
-                rmdlQuantKvCacheStoreToken(ctx->qkv_cache, l, pos, ctx->max_seq_len, kvDim, nKvHeads, hDim, ctx->k_buf, ctx->v_buf);
+                rmdlQuantKvCacheStoreToken(ctx->qkv_cache, l, safePos, ctx->max_seq_len, kvDim, nKvHeads, hDim, ctx->k_buf, ctx->v_buf);
             } else {
-                size_t kvOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)pos) * (size_t)kvDim;
+                size_t kvOff = ((size_t)l * (size_t)ctx->max_seq_len + (size_t)safePos) * (size_t)kvDim;
                 memcpy(ctx->k_cache + kvOff, ctx->k_buf, (size_t)kvDim * sizeof(float));
                 memcpy(ctx->v_cache + kvOff, ctx->v_buf, (size_t)kvDim * sizeof(float));
             }
