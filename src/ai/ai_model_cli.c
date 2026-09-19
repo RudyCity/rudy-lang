@@ -6,6 +6,13 @@
 #include "rudy/ai/ai_lora_train.h"
 #include "rudy/ai/ai_gguf_cli.h"
 #include "rudy/ai/ai_dendritic_transformer.h"
+#include "rudy/ai/ai_gguf_converter.h"
+#include "rudy/ai/ai_mlx_converter.h"
+#include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_rmdl_to_safetensors.h"
+#include "rudy/ai/ai_rmdl_to_mlx.h"
+#include "rudy/ai/ai_rmdl_lora.h"
+#include "rudy/ai/onnx_import.h"
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
@@ -75,6 +82,109 @@ static const char* getPrecisionDescription(uint32_t flags) {
 }
 
 static int rmdlInspectCli(const char* modelPath) {
+    if (isGgufFile(modelPath)) {
+        return ggufInspectCli(modelPath);
+    }
+
+    const char* ext = strrchr(modelPath, '.');
+    if (ext && (strcmp(ext, ".safetensors") == 0 || strcmp(ext, ".sft") == 0)) {
+        Value pVal = OBJ_VAL(copyCString(modelPath));
+        push(pVal);
+        Value infoVal = torchModelInfoNative(1, &pVal);
+        pop();
+        if (IS_DICT(infoVal)) {
+            ObjDict* d = AS_DICT(infoVal);
+            Value tCountVal = INT_VAL(0), totParamsVal = NUMBER_VAL(0), dtypesVal = NONE_VAL, fszVal = NUMBER_VAL(0), hdrVal = NUMBER_VAL(0);
+            dictGetByCString(d, "tensor_count", &tCountVal);
+            dictGetByCString(d, "total_parameters", &totParamsVal);
+            dictGetByCString(d, "dtypes", &dtypesVal);
+            dictGetByCString(d, "file_size", &fszVal);
+            dictGetByCString(d, "header_bytes", &hdrVal);
+
+            printf("======================================================================\n"
+                   "              SafeTensors AI Model Inspector (.safetensors)           \n"
+                   "======================================================================\n"
+                   "  Model File      : %s\n"
+                   "  Format          : Hugging Face SafeTensors\n"
+                   "  Header Size     : %.0f bytes\n"
+                   "  Tensor Count    : %d tensors\n"
+                   "  Parameters      : %.0f total scalar parameters\n"
+                   "  Data Types      : %s\n"
+                   "  File Size       : %.2f MB\n"
+                   "----------------------------------------------------------------------\n"
+                   "  Status          : VALID SAFETENSORS MODEL READY FOR INFERENCE\n"
+                   "======================================================================\n",
+                   modelPath, AS_NUMBER(hdrVal), (int)AS_INT(tCountVal),
+                   AS_NUMBER(totParamsVal), IS_STRING(dtypesVal) ? AS_CSTRING(dtypesVal) : "F32",
+                   AS_NUMBER(fszVal) / (1024.0 * 1024.0));
+            return 0;
+        }
+    }
+
+    if (ext && strcmp(ext, ".onnx") == 0) {
+        Value pVal = OBJ_VAL(copyCString(modelPath));
+        push(pVal);
+        Value infoVal = torchModelInfoNative(1, &pVal);
+        pop();
+        if (IS_DICT(infoVal)) {
+            ObjDict* d = AS_DICT(infoVal);
+            Value tCountVal = INT_VAL(0), totParamsVal = NUMBER_VAL(0), lCountVal = INT_VAL(0), fszVal = NUMBER_VAL(0);
+            dictGetByCString(d, "tensor_count", &tCountVal);
+            dictGetByCString(d, "total_parameters", &totParamsVal);
+            dictGetByCString(d, "layer_count", &lCountVal);
+            dictGetByCString(d, "file_size", &fszVal);
+
+            printf("======================================================================\n"
+                   "                ONNX Protobuf AI Graph Inspector (.onnx)              \n"
+                   "======================================================================\n"
+                   "  Model File      : %s\n"
+                   "  Format          : Open Neural Network Exchange (Protobuf Graph)\n"
+                   "  Graph Layers    : %d computational nodes\n"
+                   "  Tensor Weights  : %d tensors\n"
+                   "  Parameters      : %.0f total scalar parameters\n"
+                   "  File Size       : %.2f MB\n"
+                   "----------------------------------------------------------------------\n"
+                   "  Status          : VALID ONNX GRAPH READY FOR INFERENCE\n"
+                   "======================================================================\n",
+                   modelPath, (int)AS_INT(lCountVal), (int)AS_INT(tCountVal),
+                   AS_NUMBER(totParamsVal), AS_NUMBER(fszVal) / (1024.0 * 1024.0));
+            return 0;
+        }
+    }
+
+    {
+        char cfgCheck[512];
+        snprintf(cfgCheck, sizeof(cfgCheck), "%s/config.json", modelPath);
+        FILE* fC = fopen(cfgCheck, "rb");
+        if (fC) {
+            fclose(fC);
+            Value pVal = OBJ_VAL(copyCString(modelPath));
+            push(pVal);
+            Value infoVal = torchModelInfoNative(1, &pVal);
+            pop();
+            if (IS_DICT(infoVal)) {
+                ObjDict* d = AS_DICT(infoVal);
+                Value tCountVal = INT_VAL(0), totParamsVal = NUMBER_VAL(0);
+                dictGetByCString(d, "tensor_count", &tCountVal);
+                dictGetByCString(d, "total_parameters", &totParamsVal);
+
+                printf("======================================================================\n"
+                       "                Apple MLX AI Model Inspector (Directory)              \n"
+                       "======================================================================\n"
+                       "  Directory       : %s\n"
+                       "  Format          : Apple MLX Transformer Model\n"
+                       "  Config File     : %s\n"
+                       "  Tensor Count    : %d tensors\n"
+                       "  Parameters      : %.0f total scalar parameters\n"
+                       "----------------------------------------------------------------------\n"
+                       "  Status          : VALID APPLE MLX MODEL READY FOR INFERENCE\n"
+                       "======================================================================\n",
+                       modelPath, cfgCheck, (int)AS_INT(tCountVal), AS_NUMBER(totParamsVal));
+                return 0;
+            }
+        }
+    }
+
     FILE* f = fopen(modelPath, "rb");
     if (!f) {
         fprintf(stderr, "Error: Cannot open model file '%s'\n", modelPath);
@@ -187,10 +297,13 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
     const char* ext = strrchr(modelPath, '.');
     if (ext && strcmp(ext, ".rasm") == 0) {
         loaded = rasmLoadModel(modelPath);
-    } else if (useMmap) {
+    } else if (useMmap && (!ext || strcmp(ext, ".rmdl") == 0)) {
         loaded = rmdlLoadModelMmap(modelPath);
     } else {
-        loaded = rmdlLoadModel(modelPath);
+        Value pVal = OBJ_VAL(copyCString(modelPath));
+        push(pVal);
+        loaded = torchLoadModelNative(1, &pVal);
+        pop();
     }
     clock_t tLoad1 = clock();
     double loadMs = ((double)(tLoad1 - tLoad0) / (double)CLOCKS_PER_SEC) * 1000.0;
@@ -202,6 +315,17 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
     push(loaded);
     ObjDict* mDict = AS_DICT(loaded);
     if (nvmeCacheMb > 0) dictSetByCString(mDict, "nvme_cache", INT_VAL(nvmeCacheMb));
+
+    const char* formatName = "Rudy Binary (.rmdl)";
+    if (ext && strcmp(ext, ".onnx") == 0) formatName = "ONNX Protobuf (.onnx)";
+    else if (ext && (strcmp(ext, ".safetensors") == 0 || strcmp(ext, ".sft") == 0)) formatName = "SafeTensors (.safetensors)";
+    else if (ext && strcmp(ext, ".rasm") == 0) formatName = "Neural Assembly (.rasm)";
+    else {
+        char testCfg[512];
+        snprintf(testCfg, sizeof(testCfg), "%s/config.json", modelPath);
+        FILE* fT = fopen(testCfg, "rb");
+        if (fT) { fclose(fT); formatName = "Apple MLX (Directory)"; }
+    }
 
     // Determine input dimensions from first layer
     int64_t inDim = 896;
@@ -251,9 +375,10 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
         double infPerSec = ((double)iters / totalMs) * 1000.0;
 
         printf("======================================================================\n"
-               "        Rudy Binary Model Benchmark Telemetry (.rmdl)                 \n"
+               "        Rudy Universal Model Benchmark Telemetry                      \n"
                "======================================================================\n"
                "  Model File       : %s\n"
+               "  Model Format     : %s\n"
                "  Load Time        : %.2f ms\n"
                "  Input Shape      : [1, %lld]\n"
                "  Iterations       : %d passes\n"
@@ -263,7 +388,7 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
                "  Kernel Backend   : AVX2 SIMD FMA Accelerated (Pure C11)\n"
                "  Status           : BENCHMARK COMPLETED SUCCESSFULLY\n"
                "======================================================================\n",
-                modelPath, loadMs, (long long)sampleInput->shape[1], iters, totalMs, avgMs, infPerSec);
+                modelPath, formatName, loadMs, (long long)sampleInput->shape[1], iters, totalMs, avgMs, infPerSec);
         if (useMmap) rmdlUnmapModel(mDict);
         pop(); // sampleInput
         pop(); // loaded
@@ -276,13 +401,14 @@ static int rmdlRunInferenceCli(const char* modelPath, bool benchMode, int benchI
     double elapsedMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
 
     printf("======================================================================\n"
-           "           Rudy Binary Model Runtime Inference (.rmdl)               \n"
+           "           Rudy Universal Model Runtime Inference                     \n"
            "======================================================================\n"
            "  Model File      : %s\n"
+           "  Model Format    : %s\n"
            "  Load Time       : %.2f ms\n"
            "  Input Shape     : [1, %lld]\n"
            "  Inference Time  : %.3f ms\n",
-           modelPath, loadMs, (long long)sampleInput->shape[1], elapsedMs);
+           modelPath, formatName, loadMs, (long long)sampleInput->shape[1], elapsedMs);
     if (IS_TENSOR(outVal)) {
         ObjTensor* outT = AS_TENSOR(outVal);
         printf("  Output Shape    : [");
@@ -375,6 +501,7 @@ int handleModelCommand(int argc, const char** argv) {
                "  inject-dendritic <in> [-o <out>] Inject biological dendritic residual bridges\n\n"
                "Options:\n"
                "  --prompt <text>    Generate text response from natural language prompt\n"
+               "  --draft <file>     Accelerate generation using draft model speculative decoding\n"
                "  --gpu / --cuda     Offload quantized GEMV weights to NVIDIA CUDA GPU (e.g. RTX 3070)\n"
                "  --pure             Force Pure C11 (AVX2 SIMD) execution without external backends\n"
                "  --bench            Run 100-iteration inference benchmark\n"
@@ -416,7 +543,7 @@ int handleModelCommand(int argc, const char** argv) {
         if (isInfo) {
             return ggufInspectCli(resolvedModelPath);
         }
-        if (isRun) {
+        if (isRun || isBench) {
             const char* prompt = NULL;
             bool benchFlag = isBench;
             int benchIters = 5;
@@ -572,6 +699,7 @@ int handleModelCommand(int argc, const char** argv) {
             bool pureFlag = false;
 
             const char* loraPath = NULL;
+            const char* draftPath = NULL;
             int nThreads = 8;
             bool fastFlag = false;
             bool gpuFlag = false;
@@ -581,6 +709,7 @@ int handleModelCommand(int argc, const char** argv) {
                 else if (strcmp(argv[j], "--pure") == 0) pureFlag = true;
                 else if (strcmp(argv[j], "--fast") == 0 || strcmp(argv[j], "--no-think") == 0) fastFlag = true;
                 else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
+                else if (strcmp(argv[j], "--draft") == 0 && j + 1 < argc) draftPath = argv[++j];
                 else if ((strcmp(argv[j], "--threads") == 0 || strcmp(argv[j], "-t") == 0) && j + 1 < argc) nThreads = atoi(argv[++j]);
                 else if (strcmp(argv[j], "--gpu") == 0 || strcmp(argv[j], "--cuda") == 0) gpuFlag = true;
             }
@@ -595,6 +724,9 @@ int handleModelCommand(int argc, const char** argv) {
             if (pureFlag) {
                 return rmdlRunTextGenerationCliPure(modelPath, argv[i + 1], maxT, tmp);
             }
+            if (draftPath) {
+                return rmdlRunTextGenerationCliSpeculative(modelPath, draftPath, argv[i + 1], maxT, tmp, loraPath, gpuFlag);
+            }
             if (mmapFlag) {
                 return rmdlRunTextGenerationCliMmap(modelPath, argv[i + 1], maxT, tmp, loraPath, true, nvmeCacheMb, gpuFlag);
             }
@@ -605,4 +737,228 @@ int handleModelCommand(int argc, const char** argv) {
     }
 
     return rmdlRunInferenceCli(modelPath, benchFlag, benchIters, mmapFlag, nvmeCacheMb);
+}
+
+enum RudyModelFormat {
+    RUDY_FMT_UNKNOWN = -1,
+    RUDY_FMT_RMDL = 0,
+    RUDY_FMT_GGUF = 1,
+    RUDY_FMT_SAFETENSORS = 2,
+    RUDY_FMT_ONNX = 3,
+    RUDY_FMT_MLX = 4
+};
+
+static int detectModelFormat(const char* path) {
+    if (!path) return RUDY_FMT_UNKNOWN;
+    size_t len = strlen(path);
+    if (len >= 5 && (strcmp(path + len - 5, ".rmdl") == 0 || strcmp(path + len - 5, ".RMDL") == 0)) return RUDY_FMT_RMDL;
+    if (len >= 5 && (strcmp(path + len - 5, ".gguf") == 0 || strcmp(path + len - 5, ".GGUF") == 0)) return RUDY_FMT_GGUF;
+    if (len >= 12 && (strcmp(path + len - 12, ".safetensors") == 0 || strcmp(path + len - 12, ".SAFETENSORS") == 0)) return RUDY_FMT_SAFETENSORS;
+    if (len >= 5 && (strcmp(path + len - 5, ".onnx") == 0 || strcmp(path + len - 5, ".ONNX") == 0)) return RUDY_FMT_ONNX;
+    return RUDY_FMT_MLX;
+}
+
+static const char* formatName(int fmt) {
+    switch (fmt) {
+        case RUDY_FMT_RMDL: return "RMDL";
+        case RUDY_FMT_GGUF: return "GGUF";
+        case RUDY_FMT_SAFETENSORS: return "SafeTensors";
+        case RUDY_FMT_ONNX: return "ONNX";
+        case RUDY_FMT_MLX: return "Apple MLX";
+        default: return "Unknown";
+    }
+}
+
+int handleConvertCommand(int argc, const char** argv) {
+    if (argc < 3 || strcmp(argv[2], "--help") == 0 || strcmp(argv[2], "-h") == 0) {
+        printf("Usage: rudy convert <input> -o <output> [options]\n\n"
+               "Unified auto-detecting model converter for the Rudy AI ecosystem.\n"
+               "Seamlessly converts between .rmdl, .gguf, .safetensors, .onnx, and Apple MLX.\n\n"
+               "Options:\n"
+               "  -o, --out, --output <path>  Target file or directory path (required)\n"
+               "  -q, --quant <format>        Quantization precision (q4_k_m, q8_0, q4_0, f16, f32, 8bit)\n"
+               "  --lora <adapter.lora>       LoRA adapter to fuse during conversion\n"
+               "  --lora-scale <float>        LoRA scale multiplier (default: 1.0)\n"
+               "  --dynamic                   Enable dynamic batch/sequence axes for ONNX\n"
+               "  -h, --help                  Show this help message\n");
+        return 0;
+    }
+
+    const char* inPath = NULL;
+    const char* outPath = NULL;
+    const char* extraFlags[64];
+    int extraCount = 0;
+
+    for (int i = 2; i < argc; i++) {
+        if ((strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--out") == 0 || strcmp(argv[i], "--output") == 0) && i + 1 < argc) {
+            outPath = argv[++i];
+        } else if (argv[i][0] != '-' && inPath == NULL) {
+            inPath = argv[i];
+        } else {
+            if (extraCount < 60) {
+                extraFlags[extraCount++] = argv[i];
+            }
+        }
+    }
+
+    if (!inPath) {
+        fprintf(stderr, "Error: Input model path is required.\n"
+                        "Usage: rudy convert <input> -o <output> [options]\n");
+        return 1;
+    }
+    if (!outPath) {
+        fprintf(stderr, "Error: Output path (-o <output>) is required.\n"
+                        "Usage: rudy convert <input> -o <output> [options]\n");
+        return 1;
+    }
+
+    size_t inLen = strlen(inPath);
+    bool inIsLora = (inLen >= 5 && strcmp(inPath + inLen - 5, ".lora") == 0);
+    size_t outLen = strlen(outPath);
+    bool outIsLora = (outLen >= 5 && strcmp(outPath + outLen - 5, ".lora") == 0);
+
+    if (inIsLora) {
+        printf("[Rudy LoRA Converter] Exporting adapter '%s' -> '%s'...\n", inPath, outPath);
+        RmdlLoraAdapter* adapter = rmdlLoraLoad(inPath);
+        if (!adapter) {
+            fprintf(stderr, "Error: Failed to load LoRA adapter '%s'\n", inPath);
+            return 1;
+        }
+        bool ok = false;
+        int outFmtCheck = detectModelFormat(outPath);
+        if (outFmtCheck == RUDY_FMT_GGUF) {
+            ok = rmdlLoraSaveGguf(adapter, outPath, "llama");
+        } else {
+            ok = rmdlLoraExportPeft(adapter, outPath, "rudy-base-model");
+        }
+        rmdlLoraFree(adapter);
+        if (!ok) {
+            fprintf(stderr, "Error: Failed to export LoRA adapter to '%s'\n", outPath);
+            return 1;
+        }
+        printf("[LoRA Export] SUCCESS: '%s' -> '%s' (Hugging Face PEFT / Apple MLX format)\n", inPath, outPath);
+        return 0;
+    } else if (outIsLora) {
+        printf("[Rudy LoRA Converter] Importing adapter '%s' -> '%s'...\n", inPath, outPath);
+        RmdlLoraAdapter* adapter = rmdlLoraImportPeft(inPath);
+        if (!adapter) {
+            adapter = rmdlLoraLoad(inPath);
+        }
+        if (!adapter) {
+            fprintf(stderr, "Error: Failed to import LoRA adapter from '%s'\n", inPath);
+            return 1;
+        }
+        bool ok = rmdlLoraSave(adapter, outPath);
+        rmdlLoraFree(adapter);
+        if (!ok) {
+            fprintf(stderr, "Error: Failed to save native LoRA adapter to '%s'\n", outPath);
+            return 1;
+        }
+        printf("[LoRA Import] SUCCESS: '%s' -> '%s' (Native Rudy LoRA format)\n", inPath, outPath);
+        return 0;
+    }
+
+    int inFmt = detectModelFormat(inPath);
+    int outFmt = detectModelFormat(outPath);
+
+    printf("[Rudy Universal Converter] %s (%s) -> %s (%s)\n",
+           inPath, formatName(inFmt), outPath, formatName(outFmt));
+
+    typedef int (*ConverterFn)(int, const char**);
+    ConverterFn directFn = NULL;
+    const char* subCmdName = NULL;
+
+    if (inFmt == RUDY_FMT_RMDL) {
+        switch (outFmt) {
+            case RUDY_FMT_GGUF: directFn = handleRmdlToGgufCommand; subCmdName = "rmdl-to-gguf"; break;
+            case RUDY_FMT_SAFETENSORS: directFn = handleRmdlToSafetensorsCommand; subCmdName = "rmdl-to-safetensors"; break;
+            case RUDY_FMT_MLX: directFn = handleRmdlToMlxCommand; subCmdName = "rmdl-to-mlx"; break;
+            case RUDY_FMT_ONNX: directFn = handleRmdlToOnnxCommand; subCmdName = "rmdl-to-onnx"; break;
+            default: break;
+        }
+    } else if (outFmt == RUDY_FMT_RMDL) {
+        switch (inFmt) {
+            case RUDY_FMT_GGUF: directFn = handleGgufToRmdlCommand; subCmdName = "gguf-to-rmdl"; break;
+            case RUDY_FMT_SAFETENSORS:
+            case RUDY_FMT_MLX: directFn = handleMlxToRmdlCommand; subCmdName = "mlx-to-rmdl"; break;
+            case RUDY_FMT_ONNX: directFn = handleOnnxToRmdlCommand; subCmdName = "onnx-to-rmdl"; break;
+            default: break;
+        }
+    }
+
+    if (directFn != NULL) {
+        const char* callArgv[128];
+        int callArgc = 0;
+        callArgv[callArgc++] = "rudy";
+        callArgv[callArgc++] = subCmdName;
+        callArgv[callArgc++] = inPath;
+        callArgv[callArgc++] = "-o";
+        callArgv[callArgc++] = outPath;
+        for (int k = 0; k < extraCount; k++) {
+            callArgv[callArgc++] = extraFlags[k];
+        }
+        return directFn(callArgc, callArgv);
+    }
+
+    char tempRmdl[512];
+    snprintf(tempRmdl, sizeof(tempRmdl), "%s.tmp_%u.rmdl", outPath, (unsigned int)time(NULL));
+
+    ConverterFn step1Fn = NULL;
+    const char* step1Name = NULL;
+    switch (inFmt) {
+        case RUDY_FMT_GGUF: step1Fn = handleGgufToRmdlCommand; step1Name = "gguf-to-rmdl"; break;
+        case RUDY_FMT_SAFETENSORS:
+        case RUDY_FMT_MLX: step1Fn = handleMlxToRmdlCommand; step1Name = "mlx-to-rmdl"; break;
+        case RUDY_FMT_ONNX: step1Fn = handleOnnxToRmdlCommand; step1Name = "onnx-to-rmdl"; break;
+        default: break;
+    }
+
+    ConverterFn step2Fn = NULL;
+    const char* step2Name = NULL;
+    switch (outFmt) {
+        case RUDY_FMT_GGUF: step2Fn = handleRmdlToGgufCommand; step2Name = "rmdl-to-gguf"; break;
+        case RUDY_FMT_SAFETENSORS: step2Fn = handleRmdlToSafetensorsCommand; step2Name = "rmdl-to-safetensors"; break;
+        case RUDY_FMT_MLX: step2Fn = handleRmdlToMlxCommand; step2Name = "rmdl-to-mlx"; break;
+        case RUDY_FMT_ONNX: step2Fn = handleRmdlToOnnxCommand; step2Name = "rmdl-to-onnx"; break;
+        default: break;
+    }
+
+    if (!step1Fn || !step2Fn) {
+        fprintf(stderr, "Error: Unsupported conversion path from %s to %s.\n", formatName(inFmt), formatName(outFmt));
+        return 1;
+    }
+
+    printf("[Rudy Universal Converter] Cross-format bridge via intermediate RMDL...\n");
+
+    const char* s1Argv[128];
+    int s1Argc = 0;
+    s1Argv[s1Argc++] = "rudy";
+    s1Argv[s1Argc++] = step1Name;
+    s1Argv[s1Argc++] = inPath;
+    s1Argv[s1Argc++] = "-o";
+    s1Argv[s1Argc++] = tempRmdl;
+    int r1 = step1Fn(s1Argc, s1Argv);
+    if (r1 != 0) {
+        fprintf(stderr, "Error: Intermediate conversion step 1 failed.\n");
+        remove(tempRmdl);
+        return r1;
+    }
+
+    const char* s2Argv[128];
+    int s2Argc = 0;
+    s2Argv[s2Argc++] = "rudy";
+    s2Argv[s2Argc++] = step2Name;
+    s2Argv[s2Argc++] = tempRmdl;
+    s2Argv[s2Argc++] = "-o";
+    s2Argv[s2Argc++] = outPath;
+    for (int k = 0; k < extraCount; k++) {
+        s2Argv[s2Argc++] = extraFlags[k];
+    }
+    int r2 = step2Fn(s2Argc, s2Argv);
+    remove(tempRmdl);
+
+    if (r2 == 0) {
+        printf("[Rudy Universal Converter] SUCCESS: '%s' -> '%s' (Cross-format bridge complete)\n", inPath, outPath);
+    }
+    return r2;
 }

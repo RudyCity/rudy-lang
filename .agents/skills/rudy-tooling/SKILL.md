@@ -35,14 +35,24 @@ Usage: rudy [options] [script [args]]
   model-to-asm <in> [-o <out>]  Compile binary model (.rmdl) to standalone assembly (.rasm)
   run-asm <file.rasm> [options] Execute inference directly from assembly container
   train-asm <file.rasm> [opts]  Train model directly in assembly via in-place SGD optimizer
-  run-model <file.rmdl> [opts]  Generate text or execute inference (--gpu, --mmap, --nvme-cache, --fast, --no-think)
-  model <info|bench|compress>   Inspect, benchmark, or compress neural models (v7.142.0)
+  run-model <file.rmdl> [opts]  Generate text or execute inference (--gpu, --lora <path>, --draft <d.rmdl>, --mmap, --nvme-cache, --fast, --no-think)
+  convert <in> -o <out> [opts]  Unified auto-detecting converter (.rmdl, .gguf, .safetensors, .onnx, Apple MLX, .lora <-> PEFT)
+  train-lora <in> -o <out.lora> Train low-rank adapter matrices directly on CPU via SGD
+  svd-lora <student> --teacher <t> -o <a> Extract residual LoRA via Truncated SVD
+  rsi merge --model <b> --lora <a> -o <f> Fuse LoRA adapter directly into base weights (v7.234.0)
+  model info <file>             Universal inspector for .onnx, .safetensors, Apple MLX, .gguf, .rmdl
+  model bench <file> [opts]     Universal benchmark across .onnx, .safetensors, Apple MLX, .gguf, .rmdl
+  model compress <in> -o <out>  Compress model weights (q4_k_m, int4, int8, bit1, ternary)
   compress-model <in> -o <out>  Compress model weights (int4, int8, bit1, ternary)
   mlx-to-rmdl <in> -o <out>     Convert Apple MLX SafeTensors to .rmdl format (v7.185.0)
   safetensors-to-rmdl <in> -o <out> Convert SafeTensors model to .rmdl format (v7.185.0)
   gguf-to-rmdl <in> -o <out>    Convert GGUF v3 to .rmdl with topic indexing & quantization (v7.206.0)
   rmdl-to-gguf <in> -o <out>    Convert .rmdl to GGUF v3 with block dequantization & streaming (v7.229.0)
-  serve <model.gguf> [opts]     Run OpenAI-compatible HTTP & SSE streaming inference server (v7.245.0)
+  rmdl-to-safetensors <in> -o <out> Convert .rmdl to standard SafeTensors (-q f16|bf16|f32)
+  rmdl-to-mlx <in> -o <out_dir> Convert .rmdl to Apple MLX model directory (-q f16|8bit|4bit|f32)
+  onnx-to-rmdl <in> -o <out>    Convert ONNX Protobuf graph to .rmdl format
+  rmdl-to-onnx <in> -o <out>    Convert .rmdl to standard ONNX Protobuf graph (--dynamic)
+  serve <model.gguf|model.rmdl> Run OpenAI-compatible HTTP & SSE server (--api-key, --rate-limit, tools)
   skills [install|examples]     List, inspect, and install 14 AI agent skills (v7.135.0+)
   skill <name>                  Display reference manual for an AI skill from terminal
   --error-format=<fmt>          Diagnostic error format: rich | ai | json | plain
@@ -361,7 +371,7 @@ Rudy provides a dedicated CLI suite for inspecting, running, benchmarking, and c
 
 ## 7.3. OpenAI-Compatible Model Serving (`rudy serve`) (v7.245.0)
 
-Rudy provides a native high-performance HTTP & SSE streaming inference server compatible with the OpenAI API specification:
+Rudy provides a native high-performance HTTP & SSE streaming inference server compatible with the OpenAI API specification. Supports `.gguf`, `.rmdl`, `.safetensors`, Apple MLX directories, and `.onnx` models natively via automatic multi-tier ephemeral bridging, structured JSON mode, and SSE stream usage tracking:
 
 ```powershell
 # 1. Start server with GPU acceleration:
@@ -570,7 +580,16 @@ This fails the build on any unformatted file, so PRs that touch
 | Convert GGUF with Uniform Stride Layer Pruning    | `rudy gguf-to-rmdl in.gguf -o out.rmdl -l 8 -q int8`                          |
 | Run Teacher-Supervised RSI refinement loop        | `rudy ai_rsi/cli.rdy run --teacher teacher.rmdl --generations 5`               |
 | Run Uniform Stride Pruning & Teacher RSI demo     | `rudy examples/148_uniform_stride_pruning_and_teacher_rsi.rdy`                |
-| Convert RMDL to GGUF with block streaming         | `rudy rmdl-to-gguf in.rmdl -o out.gguf -q q4_0`                                |
-| Serve OpenAI-compatible API (SSE + GPU)           | `rudy serve model.gguf --port 8000 --gpu-layers 42`                           |
+| Generate text with Speculative Decoding           | `rudy run-model model.rmdl --draft draft.rmdl --prompt "Hello"`                |
+| Unified Auto-Detect Model Converter               | `rudy convert input -o output [options]`                                       |
+| Convert RMDL to SafeTensors (BF16/FP16/FP32)       | `rudy rmdl-to-safetensors model.rmdl -o model.safetensors -q bf16`             |
+| Convert RMDL to Apple MLX (8-bit/FP16/4-bit)      | `rudy rmdl-to-mlx model.rmdl -o mlx_model/ -q 8bit`                            |
+| Convert RMDL to ONNX (Dynamic Batch/Seq Axes)     | `rudy rmdl-to-onnx model.rmdl -o model.onnx --dynamic`                         |
+| Convert LoRA adapter to Hugging Face PEFT          | `rudy convert adapter.lora -o peft_dir/`                                       |
+| Convert Hugging Face PEFT adapter to Native LoRA   | `rudy convert peft_dir/ -o adapter.lora`                                       |
+| Serve OpenAI-compatible API (Universal Formats)   | `rudy serve model.safetensors --port 8000 --gpu-layers 42`                    |
+| Serve OpenAI API with Auth & Rate Limiting        | `rudy serve model.rmdl --port 8000 --api-key secret --rate-limit 60`          |
+| Universal Model Inspector (ONNX/SafeTensors/MLX)  | `rudy model info model.safetensors`                                            |
+| Universal Model Benchmark (Multi-Format)          | `rudy model bench model.onnx --iterations 10`                                 |
 
 For deeper coverage of the language, see the other `rudy-*` skills.

@@ -47,8 +47,15 @@ RmdlLoraAdapter* rmdlLoraLoad(const char* path);
 bool rmdlLoraSave(const RmdlLoraAdapter* adapter, const char* path);
 bool rmdlLoraSaveGguf(const RmdlLoraAdapter* adapter, const char* path, const char* arch);
 
+/* Hugging Face PEFT & Apple MLX LoRA interoperability */
+bool rmdlLoraExportPeft(const RmdlLoraAdapter* adapter, const char* outDir, const char* baseModelName);
+RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath);
+
 /* Evaluation: adds alpha/rank * B * (A * in) to out (in-place accumulation) */
 void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out);
+
+/* Direct matrix fusion: W += scale * (B * A) */
+bool rmdlLoraFuseTensor(float* w, int inDim, int outDim, const char* tensorName, const RmdlLoraAdapter* adapter, float userScaling);
 
 /* Initialization helper for a single projection */
 void rmdlLoraInitProjection(RmdlLoraProjection* proj, int32_t in_dim, int32_t out_dim, int32_t rank, float scale);

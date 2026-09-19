@@ -137,4 +137,7 @@ Value torchCompressModelNative(int argCount, Value* args);
 // CLI handler for `rudy run-model` and `rudy model`
 int handleModelCommand(int argc, const char** argv);
 
+// Universal model format converter CLI: `rudy convert <in> -o <out> [options]`
+int handleConvertCommand(int argc, const char** argv);
+
 #endif // RUDY_AI_MODEL_FORMAT_H

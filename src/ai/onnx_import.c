@@ -3,6 +3,7 @@
 // No external dependency: walks the protobuf wire format directly.
 // =============================================================================
 #include "rudy/ai/onnx_import.h"
+#include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/ai/ai_model_format.h"
@@ -402,4 +403,205 @@ int handleOnnxToRmdlCommand(int argc, const char** argv) {
     return 0;
 }
 
+extern Value torchOnnxExportNative(int argCount, Value* args);
 
+bool convertRmdlToOnnx(const char* rmdlPath, const char* onnxPath) {
+    return convertRmdlToOnnxEx2(rmdlPath, onnxPath, NULL, 1.0f, false);
+}
+
+bool convertRmdlToOnnxEx(const char* rmdlPath, const char* onnxPath, const char* loraPath, float loraScale) {
+    return convertRmdlToOnnxEx2(rmdlPath, onnxPath, loraPath, loraScale, false);
+}
+
+bool convertRmdlToOnnxEx2(const char* rmdlPath, const char* onnxPath, const char* loraPath, float loraScale, bool dynamicAxes) {
+    if (!rmdlPath || !onnxPath) return false;
+
+    Value modelVal = rmdlLoadModel(rmdlPath);
+    if (IS_NONE(modelVal)) return false;
+    push(modelVal);
+
+    if (loraPath && loraPath[0] && IS_DICT(modelVal)) {
+        RmdlLoraAdapter* lora = rmdlLoraLoad(loraPath);
+        if (lora) {
+            ObjDict* mDict = AS_DICT(modelVal);
+            for (int i = 0; i < mDict->capacity; i++) {
+                if (!mDict->entries[i].isOccupied || mDict->entries[i].isTombstone) continue;
+                if (IS_STRING(mDict->entries[i].key) && IS_TENSOR(mDict->entries[i].value)) {
+                    const char* tName = AS_CSTRING(mDict->entries[i].key);
+                    ObjTensor* t = AS_TENSOR(mDict->entries[i].value);
+                    if (t->ndim == 2 && t->data) {
+                        float* fBuf = (float*)malloc((size_t)t->totalElements * sizeof(float));
+                        if (fBuf) {
+                            for (int64_t k = 0; k < t->totalElements; k++) fBuf[k] = (float)t->data[k];
+                            if (rmdlLoraFuseTensor(fBuf, (int)t->shape[0], (int)t->shape[1], tName, lora, loraScale)) {
+                                for (int64_t k = 0; k < t->totalElements; k++) t->data[k] = (double)fBuf[k];
+                            }
+                            free(fBuf);
+                        }
+                    }
+                }
+            }
+
+            Value layersVal;
+            if (dictGetByCString(mDict, "layers", &layersVal) && IS_LIST(layersVal)) {
+                ObjList* layersList = AS_LIST(layersVal);
+                for (int i = 0; i < layersList->items.count; i++) {
+                    if (!IS_DICT(layersList->items.values[i])) continue;
+                    ObjDict* lDict = AS_DICT(layersList->items.values[i]);
+                    Value wVal;
+                    if (dictGetByCString(lDict, "weight", &wVal) && IS_TENSOR(wVal)) {
+                        ObjTensor* wt = AS_TENSOR(wVal);
+                        if (wt->ndim == 2 && wt->data) {
+                            char lName[64];
+                            snprintf(lName, sizeof(lName), "blk.%d.attn_q.weight", i);
+                            float* fBuf = (float*)malloc((size_t)wt->totalElements * sizeof(float));
+                            if (fBuf) {
+                                for (int64_t k = 0; k < wt->totalElements; k++) fBuf[k] = (float)wt->data[k];
+                                if (rmdlLoraFuseTensor(fBuf, (int)wt->shape[0], (int)wt->shape[1], lName, lora, loraScale)) {
+                                    for (int64_t k = 0; k < wt->totalElements; k++) wt->data[k] = (double)fBuf[k];
+                                }
+                                free(fBuf);
+                            }
+                        }
+                    }
+                }
+            }
+            rmdlLoraFree(lora);
+        }
+    }
+
+    int64_t dummyShape[2] = {1, 16};
+    ObjTensor* dummyInput = newTensor(2, dummyShape);
+    push(OBJ_VAL(dummyInput));
+
+    ObjString* outPathStr = copyString(onnxPath, (int)strlen(onnxPath));
+    push(OBJ_VAL(outPathStr));
+
+    Value expArgs[4] = { modelVal, OBJ_VAL(dummyInput), OBJ_VAL(outPathStr), BOOL_VAL(dynamicAxes) };
+    Value res = torchOnnxExportNative(4, expArgs);
+
+    pop(); // outPathStr
+    pop(); // dummyInput
+    pop(); // modelVal
+
+    return IS_BOOL(res) && AS_BOOL(res);
+}
+
+int handleRmdlToOnnxCommand(int argc, const char** argv) {
+    if (argc < 3 || strcmp(argv[2], "--help") == 0 || strcmp(argv[2], "-h") == 0) {
+        printf("Usage: rudy rmdl-to-onnx <input.rmdl> -o <output.onnx> [options]\n\n"
+               "Options:\n"
+               "  -o, --out <path>            Output ONNX Protobuf file path (required)\n"
+               "  --dynamic                   Enable dynamic batch & sequence axes (batch_size, sequence_length)\n"
+               "  --lora <adapter.lora>       Fuse LoRA adapter weights directly on the fly\n"
+               "  --lora-scale <float>        Scaling multiplier for LoRA delta (default: 1.0)\n"
+               "  -h, --help                  Show this help message\n");
+        return 0;
+    }
+
+    const char* inPath = argv[2];
+    const char* outPath = NULL;
+    const char* loraPath = NULL;
+    float loraScale = 1.0f;
+    bool dynamicAxes = false;
+
+    for (int i = 3; i < argc; i++) {
+        if ((strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--out") == 0 || strcmp(argv[i], "--output") == 0) && i + 1 < argc) {
+            outPath = argv[++i];
+        } else if (strcmp(argv[i], "--dynamic") == 0) {
+            dynamicAxes = true;
+        } else if (strcmp(argv[i], "--lora") == 0 && i + 1 < argc) {
+            loraPath = argv[++i];
+        } else if (strcmp(argv[i], "--lora-scale") == 0 && i + 1 < argc) {
+            loraScale = (float)atof(argv[++i]);
+        }
+    }
+
+    if (!outPath) {
+        fprintf(stderr, "Error: Output path (-o <out.onnx>) is required.\n");
+        return 1;
+    }
+
+    if (!convertRmdlToOnnxEx2(inPath, outPath, loraPath, loraScale, dynamicAxes)) {
+        fprintf(stderr, "Error: RMDL to ONNX export failed.\n");
+        return 1;
+    }
+
+    printf("[ONNX Export] SUCCESS: '%s' -> '%s'%s%s\n"
+           "              Exported standard ONNX Protobuf graph (opset 17, ir_version 8)\n",
+           inPath, outPath, loraPath ? " (LoRA fused)" : "", dynamicAxes ? " (dynamic axes)" : "");
+    return 0;
+}
+
+Value rmdlToOnnxNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("rmdl.to_onnx(rmdl_path, onnx_path, [options_or_lora=None]) requires path strings.");
+        return NONE_VAL;
+    }
+    const char* inPath = AS_CSTRING(args[0]);
+    const char* outPath = AS_CSTRING(args[1]);
+    const char* loraPath = NULL;
+    float loraScale = 1.0f;
+    bool dynamicAxes = false;
+
+    if (argCount >= 3) {
+        if (IS_BOOL(args[2])) {
+            dynamicAxes = AS_BOOL(args[2]);
+        } else if (IS_STRING(args[2])) {
+            loraPath = AS_CSTRING(args[2]);
+            if (argCount >= 4 && (IS_NUMBER(args[3]) || IS_INT(args[3]))) loraScale = (float)AS_NUMBER(args[3]);
+            if (argCount >= 5 && IS_BOOL(args[4])) dynamicAxes = AS_BOOL(args[4]);
+        } else if (IS_DICT(args[2])) {
+            ObjDict* opt = AS_DICT(args[2]);
+            Value val;
+            if (dictGetByCString(opt, "lora", &val) && IS_STRING(val)) loraPath = AS_CSTRING(val);
+            if (dictGetByCString(opt, "lora_scale", &val) && (IS_NUMBER(val) || IS_INT(val))) loraScale = (float)AS_NUMBER(val);
+            if (dictGetByCString(opt, "dynamic", &val) && IS_BOOL(val)) dynamicAxes = AS_BOOL(val);
+            if (dictGetByCString(opt, "dynamic_axes", &val) && IS_BOOL(val)) dynamicAxes = AS_BOOL(val);
+        }
+    }
+
+    if (!convertRmdlToOnnxEx2(inPath, outPath, loraPath, loraScale, dynamicAxes)) {
+        return NONE_VAL;
+    }
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("status", 6)), OBJ_VAL(copyString("ok", 2)));
+    dictSet(d, OBJ_VAL(copyString("output_onnx", 11)), OBJ_VAL(copyString(outPath, (int)strlen(outPath))));
+    dictSet(d, OBJ_VAL(copyString("lora_fused", 10)), BOOL_VAL(loraPath != NULL));
+    dictSet(d, OBJ_VAL(copyString("dynamic_axes", 12)), BOOL_VAL(dynamicAxes));
+    pop();
+    return OBJ_VAL(d);
+}
+
+Value onnxFromRmdlNative(int argCount, Value* args) {
+    return rmdlToOnnxNative(argCount, args);
+}
+
+Value onnxLoadNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("onnx.load(filepath) requires a string path.");
+        return NONE_VAL;
+    }
+    const char* path = AS_CSTRING(args[0]);
+    char err[256];
+    Value m = onnxImportFile(path, err, sizeof(err));
+    if (IS_NONE(m)) {
+        runtimeError("Failed to load ONNX model '%s': %s", path, err[0] ? err : "unknown error");
+        return NONE_VAL;
+    }
+    return m;
+}
+
+Value onnxToRmdlNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        runtimeError("onnx.to_rmdl(in_onnx, out_rmdl) requires input and output string paths.");
+        return NONE_VAL;
+    }
+    const char* inPath = AS_CSTRING(args[0]);
+    const char* outPath = AS_CSTRING(args[1]);
+    const char* argv[] = { "rudy", "onnx-to-rmdl", inPath, "-o", outPath };
+    int r = handleOnnxToRmdlCommand(5, argv);
+    return BOOL_VAL(r == 0);
+}

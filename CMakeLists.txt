@@ -220,6 +220,8 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_rmdl_lora.c
     src/ai/ai_rmdl_mmap.c
     src/ai/ai_rmdl_to_gguf.c
+    src/ai/ai_rmdl_to_safetensors.c
+    src/ai/ai_rmdl_to_mlx.c
     src/ai/ai_rmdl_vocab.c
     src/ai/ai_serving.c
     src/ai/ai_trainer.c

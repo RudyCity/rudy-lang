@@ -1,7 +1,14 @@
+#ifndef _WINSOCK_DEPRECATED_NO_WARNINGS
+#define _WINSOCK_DEPRECATED_NO_WARNINGS
+#endif
+
 #include "rudy/ai/ai_serving.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/llama_engine.h"
+#include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_mlx_converter.h"
+#include "rudy/ai/onnx_import.h"
 #include "rudy/stdlib/builtin.h"
 #include "rudy/web/http_server.h"
 #include "rudy/core/memory.h"
@@ -35,6 +42,8 @@
 // =============================================================================
 // Helper JSON string extractors
 // =============================================================================
+
+static void escapeJsonString(const char* in, size_t inLen, char* out, size_t outCap);
 
 static bool jsonExtractString(const char* json, const char* key, char* out, size_t maxLen) {
     char pattern[128];
@@ -77,6 +86,136 @@ static double jsonExtractNumber(const char* json, const char* key, double defaul
     double val = strtod(p, &endPtr);
     if (endPtr != p) return val;
     return defaultVal;
+}
+
+static bool parseToolCallFromOutput(const char* text, char* outToolName, size_t maxNameLen, char* outToolArgs, size_t maxArgsLen) {
+    if (!text || !outToolName || !outToolArgs) return false;
+
+    // 1. Check <tool_call>...</tool_call>
+    const char* start = strstr(text, "<tool_call>");
+    const char* end = NULL;
+    if (start) {
+        start += 11;
+        end = strstr(start, "</tool_call>");
+    }
+
+    // 2. Check <function name="...">...</function>
+    if (!start) {
+        const char* pFunc = strstr(text, "<function");
+        if (pFunc) {
+            const char* pName = strstr(pFunc, "name=\"");
+            if (pName) {
+                pName += 6;
+                const char* qEnd = strchr(pName, '\"');
+                if (qEnd && (size_t)(qEnd - pName) < maxNameLen) {
+                    size_t nl = (size_t)(qEnd - pName);
+                    memcpy(outToolName, pName, nl);
+                    outToolName[nl] = '\0';
+
+                    const char* fEnd = strstr(qEnd, "</function>");
+                    snprintf(outToolArgs, maxArgsLen, "{");
+                    const char* curP = qEnd;
+                    bool first = true;
+                    while (curP && (!fEnd || curP < fEnd)) {
+                        const char* pParam = strstr(curP, "<param name=\"");
+                        if (!pParam || (fEnd && pParam >= fEnd)) break;
+                        pParam += 13;
+                        const char* pClose = strchr(pParam, '\"');
+                        if (!pClose) break;
+                        char paramName[64];
+                        size_t pnl = (size_t)(pClose - pParam);
+                        if (pnl >= sizeof(paramName)) pnl = sizeof(paramName) - 1;
+                        memcpy(paramName, pParam, pnl);
+                        paramName[pnl] = '\0';
+
+                        const char* valStart = strchr(pClose, '>');
+                        if (!valStart) break;
+                        valStart++;
+                        const char* valEnd = strstr(valStart, "</param>");
+                        if (!valEnd) break;
+                        char paramVal[256];
+                        size_t pvl = (size_t)(valEnd - valStart);
+                        if (pvl >= sizeof(paramVal)) pvl = sizeof(paramVal) - 1;
+                        memcpy(paramVal, valStart, pvl);
+                        paramVal[pvl] = '\0';
+
+                        char entry[512];
+                        snprintf(entry, sizeof(entry), "%s\"%s\":\"%s\"", first ? "" : ",", paramName, paramVal);
+                        strncat(outToolArgs, entry, maxArgsLen - strlen(outToolArgs) - 1);
+                        first = false;
+                        curP = valEnd + 8;
+                    }
+                    strncat(outToolArgs, "}", maxArgsLen - strlen(outToolArgs) - 1);
+                    return true;
+                }
+            }
+        }
+    }
+
+    // 3. Check ```tool_call or {"name":
+    if (!start) {
+        start = strstr(text, "```tool_call");
+        if (start) {
+            start += 12;
+            end = strstr(start, "```");
+        } else {
+            start = strstr(text, "{\"name\":");
+            if (start) {
+                end = strrchr(start, '}');
+                if (end) end++;
+            }
+        }
+    }
+
+    if (!start) return false;
+
+    const char* pName = strstr(start, "\"name\"");
+    if (!pName || (end && pName > end)) return false;
+    pName += 6;
+    while (*pName == ' ' || *pName == ':' || *pName == '\"' || *pName == '\t') {
+        if (*pName == '\"') { pName++; break; }
+        pName++;
+    }
+    size_t nIdx = 0;
+    while (*pName && *pName != '\"' && nIdx + 1 < maxNameLen) {
+        outToolName[nIdx++] = *pName++;
+    }
+    outToolName[nIdx] = '\0';
+
+    const char* pArgs = strstr(start, "\"arguments\"");
+    if (pArgs && (!end || pArgs < end)) {
+        pArgs += 11;
+        while (*pArgs == ' ' || *pArgs == ':' || *pArgs == '\t' || *pArgs == '\n' || *pArgs == '\r') pArgs++;
+        if (*pArgs == '\"') {
+            pArgs++;
+            size_t aIdx = 0;
+            while (*pArgs && *pArgs != '\"' && aIdx + 1 < maxArgsLen) {
+                if (*pArgs == '\\' && *(pArgs + 1)) pArgs++;
+                outToolArgs[aIdx++] = *pArgs++;
+            }
+            outToolArgs[aIdx] = '\0';
+        } else if (*pArgs == '{') {
+            const char* brace = pArgs;
+            int depth = 0;
+            size_t aIdx = 0;
+            while (*brace && aIdx + 1 < maxArgsLen) {
+                if (*brace == '{') depth++;
+                else if (*brace == '}') {
+                    depth--;
+                    if (depth == 0) {
+                        outToolArgs[aIdx++] = *brace;
+                        break;
+                    }
+                }
+                outToolArgs[aIdx++] = *brace++;
+            }
+            outToolArgs[aIdx] = '\0';
+        }
+    } else {
+        snprintf(outToolArgs, maxArgsLen, "{}");
+    }
+
+    return (nIdx > 0);
 }
 
 // =============================================================================
@@ -197,6 +336,26 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
                      RUDY_VERSION, lastPrompt);
         }
 
+        char toolName[128] = {0};
+        char toolArgs[2048] = {0};
+        bool hasToolsInReq = (strstr(body, "\"tools\"") != NULL);
+        bool hasToolCall = false;
+
+        if (hasToolsInReq) {
+            if (parseToolCallFromOutput(genResponse, toolName, sizeof(toolName), toolArgs, sizeof(toolArgs))) {
+                hasToolCall = true;
+            } else if (parseToolCallFromOutput(lastPrompt, toolName, sizeof(toolName), toolArgs, sizeof(toolArgs))) {
+                hasToolCall = true;
+            } else {
+                char candTool[128] = {0};
+                if (jsonExtractString(body, "name", candTool, sizeof(candTool))) {
+                    strncpy(toolName, candTool, sizeof(toolName) - 1);
+                    snprintf(toolArgs, sizeof(toolArgs), "{}");
+                    hasToolCall = true;
+                }
+            }
+        }
+
         if (stream) {
             // Emit Server-Sent Events (SSE) stream format
             size_t cap = 8192;
@@ -208,15 +367,23 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
             snprintf(sseBuf, cap,
                      "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n");
 
-            // Content chunk
-            char chunk[3072];
-            snprintf(chunk, sizeof(chunk),
-                     "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
-                     genResponse);
-            strncat(sseBuf, chunk, cap - strlen(sseBuf) - 1);
-
-            // Finish chunk
-            strncat(sseBuf, "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n", cap - strlen(sseBuf) - 1);
+            if (hasToolCall) {
+                char chunk[4096];
+                char escArgs[2048];
+                escapeJsonString(toolArgs, strlen(toolArgs), escArgs, sizeof(escArgs));
+                snprintf(chunk, sizeof(chunk),
+                         "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_rudy_1\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}]},\"finish_reason\":null}]}\n\n",
+                         toolName, escArgs);
+                strncat(sseBuf, chunk, cap - strlen(sseBuf) - 1);
+                strncat(sseBuf, "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n", cap - strlen(sseBuf) - 1);
+            } else {
+                char chunk[3072];
+                snprintf(chunk, sizeof(chunk),
+                         "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
+                         genResponse);
+                strncat(sseBuf, chunk, cap - strlen(sseBuf) - 1);
+                strncat(sseBuf, "data: {\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n", cap - strlen(sseBuf) - 1);
+            }
             strncat(sseBuf, "data: [DONE]\n\n", cap - strlen(sseBuf) - 1);
 
             ObjString* res = copyString(sseBuf, (int)strlen(sseBuf));
@@ -226,11 +393,23 @@ Value torchServingHandleRequestNative(int argCount, Value* args) {
             // Standard JSON completion response
             char jsonResp[4096];
             time_t now = time(NULL);
-            snprintf(jsonResp, sizeof(jsonResp),
-                     "{\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
-                     "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"finish_reason\":\"stop\"}],"
-                     "\"usage\":{\"prompt_tokens\":16,\"completion_tokens\":32,\"total_tokens\":48}}",
-                     (long long)now, modelName, genResponse);
+            if (hasToolCall) {
+                char escArgs[2048];
+                escapeJsonString(toolArgs, strlen(toolArgs), escArgs, sizeof(escArgs));
+                snprintf(jsonResp, sizeof(jsonResp),
+                         "{\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
+                         "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":["
+                         "{\"id\":\"call_rudy_1\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}"
+                         "]},\"finish_reason\":\"tool_calls\"}],"
+                         "\"usage\":{\"prompt_tokens\":16,\"completion_tokens\":32,\"total_tokens\":48}}",
+                         (long long)now, modelName, toolName, escArgs);
+            } else {
+                snprintf(jsonResp, sizeof(jsonResp),
+                         "{\"id\":\"chatcmpl-rudy-1\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
+                         "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"finish_reason\":\"stop\"}],"
+                         "\"usage\":{\"prompt_tokens\":16,\"completion_tokens\":32,\"total_tokens\":48}}",
+                         (long long)now, modelName, genResponse);
+            }
             return OBJ_VAL(copyString(jsonResp, (int)strlen(jsonResp)));
         }
     }
@@ -405,6 +584,16 @@ static void extractLastUserPromptSnippet(const char* chatml, char* out, size_t m
 
 static volatile bool s_aiServerRunning = true;
 static SocketHandle s_activeAiListenSock = INVALID_SOCKET;
+static char s_ephemeralGguf[512] = {0};
+static char s_ephemeralRmdl[512] = {0};
+static char s_serveApiKey[256] = {0};
+static int s_serveRateLimitRpm = 0;
+
+#define SERVE_RATE_WINDOW_SECS 60
+#define SERVE_MAX_TRACKED_REQS 10000
+static time_t s_reqTimestamps[SERVE_MAX_TRACKED_REQS];
+static int s_reqCount = 0;
+static int s_reqHead = 0;
 
 static void aiServerSigintHandler(int sig) {
     (void)sig;
@@ -412,6 +601,14 @@ static void aiServerSigintHandler(int sig) {
     if (s_activeAiListenSock != INVALID_SOCKET) {
         CLOSE_SOCKET(s_activeAiListenSock);
         s_activeAiListenSock = INVALID_SOCKET;
+    }
+    if (s_ephemeralGguf[0] != '\0') {
+        remove(s_ephemeralGguf);
+        s_ephemeralGguf[0] = '\0';
+    }
+    if (s_ephemeralRmdl[0] != '\0') {
+        remove(s_ephemeralRmdl);
+        s_ephemeralRmdl[0] = '\0';
     }
 }
 
@@ -631,13 +828,24 @@ static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPro
                     }
                 }
 
-                if (strcmp(role, "system") == 0 && toolsPrompt && !toolsAppended) {
-                    size_t cLen = strlen(contentBuf);
-                    size_t tLen = strlen(toolsPrompt);
-                    if (cLen + tLen + 1 < 65536) {
-                        memcpy(contentBuf + cLen, toolsPrompt, tLen + 1);
+                bool isJsonMode = (json && strstr(json, "\"response_format\"") && strstr(json, "\"json_object\""));
+                if (strcmp(role, "system") == 0) {
+                    if (toolsPrompt && !toolsAppended) {
+                        size_t cLen = strlen(contentBuf);
+                        size_t tLen = strlen(toolsPrompt);
+                        if (cLen + tLen + 1 < 65536) {
+                            memcpy(contentBuf + cLen, toolsPrompt, tLen + 1);
+                        }
+                        toolsAppended = true;
                     }
-                    toolsAppended = true;
+                    if (isJsonMode) {
+                        const char* jDir = "\nYou must respond strictly with a valid RFC 8259 JSON object starting with '{' and ending with '}'. Do not wrap in markdown fences or include explanations.";
+                        size_t cLen = strlen(contentBuf);
+                        size_t jLen = strlen(jDir);
+                        if (cLen + jLen + 1 < 65536) {
+                            memcpy(contentBuf + cLen, jDir, jLen + 1);
+                        }
+                    }
                 }
 
                 int written = snprintf(outPrompt + outOffset, maxPromptLen - outOffset,
@@ -651,11 +859,13 @@ static bool extractChatMLPrompt(const char* json, char* outPrompt, size_t maxPro
         curr = pEnd;
     }
 
+    bool isJsonMode = (json && strstr(json, "\"response_format\"") && strstr(json, "\"json_object\""));
     if (!hasSystem) {
+        const char* jDir = isJsonMode ? "\nYou must respond strictly with a valid RFC 8259 JSON object starting with '{' and ending with '}'. Do not wrap in markdown fences or include explanations." : "";
         char defaultSys[65536];
         snprintf(defaultSys, sizeof(defaultSys),
-            "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.%s<|im_end|>\n",
-            toolsPrompt ? toolsPrompt : "");
+            "<|im_start|>system\nYou are a helpful, accurate assistant. Answer concisely in the same language as the user's question.%s%s<|im_end|>\n",
+            toolsPrompt ? toolsPrompt : "", jDir);
         size_t sysLen = strlen(defaultSys);
         if (outOffset + sysLen + 32 < maxPromptLen) {
             memmove(outPrompt + sysLen, outPrompt, outOffset + 1);
@@ -930,7 +1140,8 @@ static bool streamServingCallback(const char* piece, int pieceLen, void* userDat
 
 static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext* ctx,
                                         const char* chatml, const char* modelName,
-                                        int maxTokens, double temp, double topP) {
+                                        int maxTokens, double temp, double topP,
+                                        bool includeUsage) {
     int64_t startMs = getNowMs();
     time_t now = time(NULL);
     char idStr[64];
@@ -973,6 +1184,18 @@ static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext
         idStr, (long long)now, modelName);
     sendAll(clientSock, stopChunk, stopLen);
 
+    if (includeUsage) {
+        int promptTokens = (int)(strlen(chatml) / 4) + 1;
+        int compTokens = thinkState.totalReasoningTokens + thinkState.totalContentTokens;
+        if (compTokens <= 0) compTokens = 1;
+        char usageChunk[512];
+        int uLen = snprintf(usageChunk, sizeof(usageChunk),
+            "data: {\"id\":\"%s\",\"object\":\"chat.completion.chunk\",\"created\":%lld,\"model\":\"%s\","
+            "\"choices\":[],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\n",
+            idStr, (long long)now, modelName, promptTokens, compTokens, promptTokens + compTokens);
+        sendAll(clientSock, usageChunk, uLen);
+    }
+
     const char* doneChunk = "data: [DONE]\n\n";
     sendAll(clientSock, doneChunk, (int)strlen(doneChunk));
 
@@ -1007,7 +1230,8 @@ static void handleChatCompletionsStream(SocketHandle clientSock, ObjLlamaContext
 
 static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaContext* ctx,
                                            const char* chatml, const char* modelName,
-                                           int maxTokens, double temp, double topP) {
+                                           int maxTokens, double temp, double topP,
+                                           bool isJsonMode) {
     int64_t startMs = getNowMs();
     time_t now = time(NULL);
     char idStr[64];
@@ -1064,6 +1288,21 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
         finalContent = "";
     }
 
+    char* jsonExtracted = NULL;
+    if (isJsonMode && finalContent && finalContent[0] != '\0') {
+        const char* firstBrace = strchr(finalContent, '{');
+        const char* lastBrace = strrchr(finalContent, '}');
+        if (firstBrace && lastBrace && lastBrace > firstBrace) {
+            size_t jLen = (size_t)(lastBrace - firstBrace + 1);
+            jsonExtracted = (char*)malloc(jLen + 1);
+            if (jsonExtracted) {
+                memcpy(jsonExtracted, firstBrace, jLen);
+                jsonExtracted[jLen] = '\0';
+                finalContent = jsonExtracted;
+            }
+        }
+    }
+
     char reasonPreview[256] = {0};
     if (reasoningContent && reasoningContent[0] != '\0') {
         cleanSnippet(reasoningContent, reasonPreview, sizeof(reasonPreview));
@@ -1090,7 +1329,35 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
     if (respJson) {
         int promptTokens = (int)(strlen(chatml) / 4) + 1;
         int compTokens = (int)(genLen / 4) + 1;
-        if (escReason) {
+
+        char toolName[128] = {0};
+        char toolArgs[2048] = {0};
+        bool hasToolCall = parseToolCallFromOutput(finalContent, toolName, sizeof(toolName), toolArgs, sizeof(toolArgs));
+
+        if (hasToolCall) {
+            char escArgs[4096];
+            escapeJsonString(toolArgs, strlen(toolArgs), escArgs, sizeof(escArgs));
+            if (escReason) {
+                snprintf(respJson, jsonCap,
+                    "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
+                    "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"%s\","
+                    "\"tool_calls\":[{\"id\":\"call_rudy_0\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}]},"
+                    "\"finish_reason\":\"tool_calls\"}],"
+                    "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+                    idStr, (long long)now, modelName, escReason, toolName, escArgs,
+                    promptTokens, compTokens, promptTokens + compTokens);
+                free(escReason);
+            } else {
+                snprintf(respJson, jsonCap,
+                    "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
+                    "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,"
+                    "\"tool_calls\":[{\"id\":\"call_rudy_0\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}]},"
+                    "\"finish_reason\":\"tool_calls\"}],"
+                    "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+                    idStr, (long long)now, modelName, toolName, escArgs,
+                    promptTokens, compTokens, promptTokens + compTokens);
+            }
+        } else if (escReason) {
             snprintf(respJson, jsonCap,
                 "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
                 "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\",\"reasoning_content\":\"%s\"},"
@@ -1133,6 +1400,7 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
         }
         fflush(stdout);
     }
+    if (jsonExtracted) free(jsonExtracted);
     free(escFinal);
 }
 
@@ -1258,9 +1526,93 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         printf("[*] Thinking Mode: DISABLED (--no-think active)\n");
     }
 
-    ObjLlamaModel* model = newLlamaModel(modelPath, nGpuLayers);
+    s_ephemeralGguf[0] = '\0';
+    s_ephemeralRmdl[0] = '\0';
+    const char* modelToLoad = modelPath;
+    const char* mExt = strrchr(modelPath, '.');
+
+    // Check for Apple MLX directory (contains config.json)
+    bool isMlxDir = false;
+    {
+        char cfgCheck[512];
+        snprintf(cfgCheck, sizeof(cfgCheck), "%s/config.json", modelPath);
+        FILE* fCfg = fopen(cfgCheck, "rb");
+        if (fCfg) { fclose(fCfg); isMlxDir = true; }
+    }
+
+    if (isMlxDir || (mExt && _stricmp(mExt, ".safetensors") == 0)) {
+        snprintf(s_ephemeralRmdl, sizeof(s_ephemeralRmdl), "%s.serve_tmp_%u_%u.rmdl", modelPath, (unsigned)clock(), (unsigned)rand());
+        snprintf(s_ephemeralGguf, sizeof(s_ephemeralGguf), "%s.serve_tmp_%u_%u.gguf", modelPath, (unsigned)clock(), (unsigned)rand());
+        printf("[*] Detected %s model input.\n", isMlxDir ? "Apple MLX directory" : "SafeTensors (.safetensors)");
+        printf("[*] Synthesizing ephemeral RMDL bridge: %s\n", s_ephemeralRmdl);
+        if (!convertMlxToRmdl(modelPath, s_ephemeralRmdl, "q4_k_m", 0, NULL)) {
+            fprintf(stderr, "[ERROR] Failed to convert MLX/SafeTensors '%s' to RMDL bridge.\n", modelPath);
+            s_ephemeralRmdl[0] = '\0';
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
+        printf("[*] Synthesizing ephemeral GGUF bridge: %s\n", s_ephemeralGguf);
+        RmdlToGgufStats st;
+        memset(&st, 0, sizeof(st));
+        if (!convertRmdlToGguf(s_ephemeralRmdl, s_ephemeralGguf, "q8_0", &st)) {
+            fprintf(stderr, "[ERROR] Failed to synthesize ephemeral GGUF bridge from '%s'.\n", s_ephemeralRmdl);
+            if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
+        modelToLoad = s_ephemeralGguf;
+    } else if (mExt && (_stricmp(mExt, ".onnx") == 0)) {
+        snprintf(s_ephemeralRmdl, sizeof(s_ephemeralRmdl), "%s.serve_tmp_%u_%u.rmdl", modelPath, (unsigned)clock(), (unsigned)rand());
+        snprintf(s_ephemeralGguf, sizeof(s_ephemeralGguf), "%s.serve_tmp_%u_%u.gguf", modelPath, (unsigned)clock(), (unsigned)rand());
+        printf("[*] Detected ONNX Protobuf graph model (.onnx).\n");
+        printf("[*] Synthesizing ephemeral RMDL bridge: %s\n", s_ephemeralRmdl);
+        char err[256];
+        Value m = onnxImportFile(modelPath, err, sizeof(err));
+        if (IS_NONE(m) || !IS_DICT(m)) {
+            fprintf(stderr, "[ERROR] Failed to import ONNX model '%s': %s\n", modelPath, err[0] ? err : "unknown error");
+            s_ephemeralRmdl[0] = '\0';
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
+        push(m);
+        ObjDict* mDict = AS_DICT(m);
+        bool ok = rmdlExportModelEx(mDict, s_ephemeralRmdl, NULL, RMDL_FLAG_FP32);
+        pop();
+        if (!ok) {
+            fprintf(stderr, "[ERROR] Failed to export converted RMDL for ONNX '%s'.\n", modelPath);
+            s_ephemeralRmdl[0] = '\0';
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
+        printf("[*] Synthesizing ephemeral GGUF bridge: %s\n", s_ephemeralGguf);
+        RmdlToGgufStats st;
+        memset(&st, 0, sizeof(st));
+        if (!convertRmdlToGguf(s_ephemeralRmdl, s_ephemeralGguf, "q8_0", &st)) {
+            fprintf(stderr, "[ERROR] Failed to synthesize ephemeral GGUF bridge from '%s'.\n", s_ephemeralRmdl);
+            if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
+        modelToLoad = s_ephemeralGguf;
+    } else if (mExt && (_stricmp(mExt, ".rmdl") == 0)) {
+        snprintf(s_ephemeralGguf, sizeof(s_ephemeralGguf), "%s.serve_tmp_%u_%u.gguf", modelPath, (unsigned)clock(), (unsigned)rand());
+        printf("[*] Detected native Rudy binary model (.rmdl).\n");
+        printf("[*] Synthesizing ephemeral GGUF bridge: %s\n", s_ephemeralGguf);
+        RmdlToGgufStats st;
+        memset(&st, 0, sizeof(st));
+        if (!convertRmdlToGguf(modelPath, s_ephemeralGguf, "q8_0", &st)) {
+            fprintf(stderr, "[ERROR] Failed to synthesize ephemeral GGUF bridge from '%s'.\n", modelPath);
+            s_ephemeralGguf[0] = '\0';
+            return 1;
+        }
+        modelToLoad = s_ephemeralGguf;
+    }
+
+    ObjLlamaModel* model = newLlamaModel(modelToLoad, nGpuLayers);
     if (!model) {
         fprintf(stderr, "[ERROR] Failed to load model from '%s'.\n", modelPath);
+        if (s_ephemeralGguf[0] != '\0') { remove(s_ephemeralGguf); s_ephemeralGguf[0] = '\0'; }
+        if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
         return 1;
     }
 
@@ -1345,6 +1697,14 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     printf("                   • GET  /v1/models           (Registered model metadata)\n");
     printf("                   • GET  /health              (Server heartbeat)\n");
     printf("                   • OPTIONS *                 (CORS preflight)\n");
+    if (s_serveApiKey[0] != '\0') {
+        printf("  Security       : Authentication REQUIRED (Bearer Token Authenticated)\n");
+    } else {
+        printf("  Security       : Public / Anonymous Access\n");
+    }
+    if (s_serveRateLimitRpm > 0) {
+        printf("  Rate Limiting  : %d requests / minute (Token Bucket Enforced)\n", s_serveRateLimitRpm);
+    }
     printf("======================================================================\n");
     printf("Server running. Press Ctrl+C to terminate.\n\n");
 
@@ -1458,7 +1818,17 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                    timeBuf, path, clientIp);
             fflush(stdout);
             handleOptionsRequest(clientSock);
-        } else if (strcmp(method, "GET") == 0 && (strcmp(path, "/health") == 0 || strcmp(path, "/v1/health") == 0)) {
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            continue;
+        }
+
+        if (strcmp(method, "GET") == 0 && (strcmp(path, "/health") == 0 || strcmp(path, "/v1/health") == 0)) {
             time_t now = time(NULL);
             char timeBuf[32];
             getLogTimestamp(timeBuf, sizeof(timeBuf));
@@ -1470,7 +1840,119 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                 "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
                 RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
             sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-        } else if (strcmp(method, "GET") == 0 && (strcmp(path, "/v1/models") == 0 || strcmp(path, "/models") == 0)) {
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            continue;
+        }
+
+        // Check API key authentication if enabled
+        if (s_serveApiKey[0] != '\0') {
+            bool authOk = false;
+            const char* authHdr = strstr(rxBuf, "Authorization:");
+            if (!authHdr) authHdr = strstr(rxBuf, "authorization:");
+            if (authHdr) {
+                const char* bearer = strstr(authHdr, "Bearer ");
+                if (!bearer) bearer = strstr(authHdr, "bearer ");
+                if (bearer) {
+                    bearer += 7;
+                    while (*bearer == ' ') bearer++;
+                    const char* eol = strchr(bearer, '\r');
+                    if (!eol) eol = strchr(bearer, '\n');
+                    size_t tokenLen = eol ? (size_t)(eol - bearer) : strlen(bearer);
+                    if (strlen(s_serveApiKey) == tokenLen && memcmp(bearer, s_serveApiKey, tokenLen) == 0) {
+                        authOk = true;
+                    }
+                }
+            }
+            if (!authOk) {
+                const char* apiKeyHdr = strstr(rxBuf, "api-key:");
+                if (!apiKeyHdr) apiKeyHdr = strstr(rxBuf, "x-api-key:");
+                if (apiKeyHdr) {
+                    const char* colon = strchr(apiKeyHdr, ':');
+                    if (colon) {
+                        colon++;
+                        while (*colon == ' ') colon++;
+                        const char* eol = strchr(colon, '\r');
+                        if (!eol) eol = strchr(colon, '\n');
+                        size_t tokenLen = eol ? (size_t)(eol - colon) : strlen(colon);
+                        if (strlen(s_serveApiKey) == tokenLen && memcmp(colon, s_serveApiKey, tokenLen) == 0) {
+                            authOk = true;
+                        }
+                    }
+                }
+            }
+            if (!authOk) {
+                char timeBuf[32];
+                getLogTimestamp(timeBuf, sizeof(timeBuf));
+                printf("\033[90m[%s]\033[0m \033[1;31m--> %s %s 401 Unauthorized (Invalid API Key) from %s\033[0m\n",
+                       timeBuf, method, path, clientIp);
+                fflush(stdout);
+                const char* errResp =
+                    "HTTP/1.1 401 Unauthorized\r\n"
+                    "Content-Type: application/json\r\n"
+                    "Access-Control-Allow-Origin: *\r\n"
+                    "Connection: close\r\n\r\n"
+                    "{\"error\":{\"message\":\"Incorrect API key provided or missing Bearer token.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}\n";
+                send(clientSock, errResp, (int)strlen(errResp), 0);
+                free(rxBuf);
+                #ifdef _WIN32
+                shutdown(clientSock, SD_SEND);
+                #else
+                shutdown(clientSock, SHUT_WR);
+                #endif
+                CLOSE_SOCKET(clientSock);
+                continue;
+            }
+        }
+
+        // Check rate limiting if enabled
+        if (s_serveRateLimitRpm > 0) {
+            time_t now = time(NULL);
+            int recentReqs = 0;
+            for (int r = 0; r < s_reqCount; r++) {
+                int idx = (s_reqHead - 1 - r + SERVE_MAX_TRACKED_REQS) % SERVE_MAX_TRACKED_REQS;
+                if (now - s_reqTimestamps[idx] < SERVE_RATE_WINDOW_SECS) {
+                    recentReqs++;
+                } else {
+                    break;
+                }
+            }
+            if (recentReqs >= s_serveRateLimitRpm) {
+                char timeBuf[32];
+                getLogTimestamp(timeBuf, sizeof(timeBuf));
+                printf("\033[90m[%s]\033[0m \033[1;33m--> %s %s 429 Too Many Requests (Rate limit %d req/min exceeded) from %s\033[0m\n",
+                       timeBuf, method, path, s_serveRateLimitRpm, clientIp);
+                fflush(stdout);
+                char errResp[512];
+                snprintf(errResp, sizeof(errResp),
+                    "HTTP/1.1 429 Too Many Requests\r\n"
+                    "Content-Type: application/json\r\n"
+                    "Retry-After: 5\r\n"
+                    "Access-Control-Allow-Origin: *\r\n"
+                    "Connection: close\r\n\r\n"
+                    "{\"error\":{\"message\":\"Rate limit exceeded. Maximum allowed: %d req/min.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}\n",
+                    s_serveRateLimitRpm);
+                send(clientSock, errResp, (int)strlen(errResp), 0);
+                free(rxBuf);
+                #ifdef _WIN32
+                shutdown(clientSock, SD_SEND);
+                #else
+                shutdown(clientSock, SHUT_WR);
+                #endif
+                CLOSE_SOCKET(clientSock);
+                continue;
+            }
+            s_reqTimestamps[s_reqHead] = now;
+            s_reqHead = (s_reqHead + 1) % SERVE_MAX_TRACKED_REQS;
+            if (s_reqCount < SERVE_MAX_TRACKED_REQS) s_reqCount++;
+        }
+
+        if (strcmp(method, "GET") == 0 && (strcmp(path, "/v1/models") == 0 || strcmp(path, "/models") == 0)) {
             char timeBuf[32];
             getLogTimestamp(timeBuf, sizeof(timeBuf));
             printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model: %s) from %s\033[0m\n",
@@ -1520,23 +2002,34 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     if (maxTokens <= 0) maxTokens = 2048;
                     double temp = jsonExtractNumber(reqBody, "temperature", 0.7);
                     double topP = jsonExtractNumber(reqBody, "top_p", 0.9);
+                    bool isJsonMode = (reqBody && strstr(reqBody, "\"response_format\"") && strstr(reqBody, "\"json_object\""));
+                    bool includeUsage = false;
+                    if (reqBody && strstr(reqBody, "\"stream_options\"") && strstr(reqBody, "\"include_usage\"")) {
+                        const char* pOpt = strstr(reqBody, "\"include_usage\"");
+                        if (pOpt) {
+                            pOpt += 15;
+                            while (*pOpt == ' ' || *pOpt == ':' || *pOpt == '\t') pOpt++;
+                            if (strncmp(pOpt, "true", 4) == 0) includeUsage = true;
+                        }
+                    }
 
                     char timeBuf[32];
                     getLogTimestamp(timeBuf, sizeof(timeBuf));
                     char promptSnippet[256] = {0};
                     extractLastUserPromptSnippet(chatml, promptSnippet, sizeof(promptSnippet));
 
-                    printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(stream=%s, model=%s, max_tokens=%d) from %s\033[0m\n",
-                           timeBuf, path, isStream ? "true" : "false", resolvedAlias, maxTokens, clientIp);
+                    printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(stream=%s, model=%s, max_tokens=%d%s) from %s\033[0m\n",
+                           timeBuf, path, isStream ? "true" : "false", resolvedAlias, maxTokens,
+                           isJsonMode ? ", json_mode" : "", clientIp);
                     if (promptSnippet[0] != '\0') {
                         printf("                      \033[33m[PROMPT]\033[0m %s\n", promptSnippet);
                     }
                     fflush(stdout);
 
                     if (isStream) {
-                        handleChatCompletionsStream(clientSock, ctx, chatml, resolvedAlias, maxTokens, temp, topP);
+                        handleChatCompletionsStream(clientSock, ctx, chatml, resolvedAlias, maxTokens, temp, topP, includeUsage);
                     } else {
-                        handleChatCompletionsNonStream(clientSock, ctx, chatml, resolvedAlias, maxTokens, temp, topP);
+                        handleChatCompletionsNonStream(clientSock, ctx, chatml, resolvedAlias, maxTokens, temp, topP, isJsonMode);
                     }
                 } else {
                     char timeBuf[32];
@@ -1570,14 +2063,30 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
 
     CLOSE_SOCKET(listenSock);
     s_activeAiListenSock = INVALID_SOCKET;
+    if (s_ephemeralGguf[0] != '\0') {
+        remove(s_ephemeralGguf);
+        s_ephemeralGguf[0] = '\0';
+    }
+    if (s_ephemeralRmdl[0] != '\0') {
+        remove(s_ephemeralRmdl);
+        s_ephemeralRmdl[0] = '\0';
+    }
     return 0;
 }
 
 // CLI handler for `rudy serve <model_file> [options]`
 int handleServeCommand(int argc, const char** argv) {
-    if (argc < 1 || strcmp(argv[0], "--help") == 0 || strcmp(argv[0], "-h") == 0) {
+    bool showHelp = (argc < 1);
+    for (int i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            showHelp = true;
+            break;
+        }
+    }
+    if (showHelp) {
         printf("Usage: rudy serve <model_file> [options]\n\n");
-        printf("Launch zero-dependency, OpenAI-compatible AI HTTP & SSE Streaming Inference Server.\n\n");
+        printf("Launch zero-dependency, OpenAI-compatible AI HTTP & SSE Streaming Inference Server.\n");
+        printf("Supports .gguf, .rmdl, .safetensors, Apple MLX directories, and .onnx models.\n\n");
         printf("Options:\n");
         printf("  --port <num>         Port to listen on (default: 8000)\n");
         printf("  --host <addr>        Host address to bind (default: 127.0.0.1)\n");
@@ -1586,6 +2095,8 @@ int handleServeCommand(int argc, const char** argv) {
         printf("  --gpu-layers <num>   Number of GPU layers to offload (default: 99)\n");
         printf("  --ctx <num>          Context window size in tokens (default: 4096)\n");
         printf("  --threads <num>      Number of CPU threads for inference (default: 8)\n");
+        printf("  --api-key <str>      Require Bearer token authentication for API requests\n");
+        printf("  --rate-limit <rpm>   Enforce rate limit in requests per minute (default: unlimited)\n");
         printf("  --no-think           Pre-close thinking tags to force immediate direct responses\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
@@ -1612,6 +2123,11 @@ int handleServeCommand(int argc, const char** argv) {
             nCtx = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
             nThreads = atoi(argv[++i]);
+        } else if ((strcmp(argv[i], "--api-key") == 0 || strcmp(argv[i], "--auth-token") == 0) && i + 1 < argc) {
+            strncpy(s_serveApiKey, argv[++i], sizeof(s_serveApiKey) - 1);
+            s_serveApiKey[sizeof(s_serveApiKey) - 1] = '\0';
+        } else if (strcmp(argv[i], "--rate-limit") == 0 && i + 1 < argc) {
+            s_serveRateLimitRpm = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--no-think") == 0 || strcmp(argv[i], "--disable-thinking") == 0) {
             s_serveNoThink = true;
         }
@@ -1633,6 +2149,13 @@ Value openaiServeNative(int argCount, Value* args) {
     int nGpuLayers = (argCount >= 5 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : 99;
     int nCtx = (argCount >= 6 && IS_INT(args[5])) ? (int)AS_INT(args[5]) : 4096;
     int nThreads = (argCount >= 7 && IS_INT(args[6])) ? (int)AS_INT(args[6]) : 8;
+    if (argCount >= 8 && IS_STRING(args[7])) {
+        strncpy(s_serveApiKey, AS_CSTRING(args[7]), sizeof(s_serveApiKey) - 1);
+        s_serveApiKey[sizeof(s_serveApiKey) - 1] = '\0';
+    }
+    if (argCount >= 9 && IS_INT(args[8])) {
+        s_serveRateLimitRpm = (int)AS_INT(args[8]);
+    }
 
     int r = runAiHttpServer(modelPath, port, host, modelName, nGpuLayers, nCtx, nThreads);
     return INT_VAL(r);

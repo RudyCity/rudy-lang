@@ -32,9 +32,10 @@ typedef struct {
 // Core C API for MLX / SafeTensors to RMDL conversion
 bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* precision, int maxLayers, MlxConvertStats* stats);
 
-// Native bindings for Rudy language (safetensors.to_rmdl, mlx.to_rmdl, torch.convert_mlx)
+// Native bindings for Rudy language (safetensors.to_rmdl, mlx.to_rmdl, mlx.load, torch.convert_mlx)
 Value mlxToRmdlNative(int argCount, Value* args);
 Value safetensorsToRmdlNative(int argCount, Value* args);
+Value mlxLoadNative(int argCount, Value* args);
 
 // CLI handler for `rudy mlx-to-rmdl` and `rudy safetensors-to-rmdl`
 int handleMlxToRmdlCommand(int argc, const char** argv);

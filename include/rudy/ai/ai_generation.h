@@ -33,6 +33,7 @@ int rmdlRunTextGenerationCli(const char* modelPath, const char* prompt, int maxT
 int rmdlRunTextGenerationCliEx(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useGpu);
 int rmdlRunTextGenerationCliMmap(const char* modelPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useMmap, int nvmeCacheMb, bool useGpu);
 int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int maxTokens, double temp);
+int rmdlRunTextGenerationCliSpeculative(const char* modelPath, const char* draftPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useGpu);
 
 // Register torch.tokenizer, torch.generation, torch.generate and torch.chat under torchMod
 void registerAiGenerationModules(ObjModule* torchMod);

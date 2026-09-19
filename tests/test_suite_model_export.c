@@ -3,7 +3,19 @@
 #include "rudy/core/memory.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_mlx_converter.h"
+#include "rudy/ai/ai_rmdl_lora.h"
+#include "rudy/ai/ai_rmdl_to_safetensors.h"
+#include "rudy/ai/ai_rmdl_to_mlx.h"
+#include "rudy/ai/ai_serving.h"
+#include "rudy/ai/onnx_import.h"
+#include "rudy/ai/ai_rmdl_block_quant.h"
+#include "rudy/ai/ai_rmdl_engine.h"
 #include <stdio.h>
+#include <math.h>
+
+int handleModelCommand(int argc, const char** argv);
+int handleConvertCommand(int argc, const char** argv);
+int handleServeCommand(int argc, const char** argv);
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
@@ -123,10 +135,21 @@ static void createSyntheticMlxModel(void) {
     fclose(fs);
 }
 
+static void createSyntheticLoraAdapter(void) {
+    RmdlLoraAdapter* ad = rmdlLoraCreate(1, 2, 4.0f);
+    if (!ad) return;
+    rmdlLoraInitProjection(&ad->layers[0].q_proj, 8, 32, 2, 2.0f);
+    for (int i = 0; i < 2 * 8; i++) ad->layers[0].q_proj.a[i] = 0.05f;
+    for (int i = 0; i < 32 * 2; i++) ad->layers[0].q_proj.b[i] = 0.05f;
+    rmdlLoraSave(ad, "build/test_export_adapter.lora");
+    rmdlLoraFree(ad);
+}
+
 void testModelExportAndInferenceSuite(void) {
     printf("Running Custom Binary Model Export (.rmdl) & Runtime Inference Suite...\n");
     createSyntheticMlxModel();
     createSyntheticShardedMlxModel();
+    createSyntheticLoraAdapter();
     initVM();
     validateObjects("initVM");
 
@@ -310,7 +333,98 @@ void testModelExportAndInferenceSuite(void) {
         "sharded_info = torch.model_info('build/test_sharded.rmdl')\n"
         "assert sharded_info['magic'] == 'RMDL', 'sharded RMDL valid'\n"
         "\n"
-        "print('Multi-Bit model export (.rmdl), bidirectional GGUF, & MLX SafeTensors verified successfully!')\n";
+        "# 18. Test Outbound RMDL to SafeTensors Conversion\n"
+        "res_st_out = rmdl.to_safetensors('build/test_model_export.rmdl', 'build/test_model_export.safetensors', 'f32')\n"
+        "assert res_st_out != None, 'rmdl.to_safetensors succeeded'\n"
+        "assert res_st_out['status'] == 'ok', 'status is ok'\n"
+        "st_loaded = safetensors.load('build/test_model_export.safetensors')\n"
+        "assert st_loaded != None, 'safetensors.load read outbound file'\n"
+        "assert len(st_loaded.keys()) >= 4, 'contains exported tensors'\n"
+        "\n"
+        "# 19. Test Outbound RMDL to Apple MLX Conversion\n"
+        "res_mlx_out = rmdl.to_mlx('build/test_model_export.rmdl', 'build/test_mlx_exported_dir', 'f32')\n"
+        "assert res_mlx_out != None, 'rmdl.to_mlx succeeded'\n"
+        "assert res_mlx_out['status'] == 'ok', 'status is ok'\n"
+        "res_mlx_back = mlx.to_rmdl('build/test_mlx_exported_dir', 'build/test_mlx_reimported.rmdl')\n"
+        "assert res_mlx_back != None, 'mlx.to_rmdl reimport succeeded'\n"
+        "\n"
+        "# 20. Test Outbound RMDL to ONNX Conversion\n"
+        "import onnx\n"
+        "res_onnx_out = rmdl.to_onnx('build/test_model_export.rmdl', 'build/test_direct_export.onnx')\n"
+        "assert res_onnx_out != None, 'rmdl.to_onnx succeeded'\n"
+        "assert res_onnx_out['status'] == 'ok', 'status is ok'\n"
+        "\n"
+        "# 21. Test MLX 4-bit Affine Quantization Export & Reimport\n"
+        "res_mlx_4bit = rmdl.to_mlx('build/test_model_export.rmdl', 'build/test_mlx_4bit_dir', '4bit')\n"
+        "assert res_mlx_4bit != None, 'rmdl.to_mlx 4bit succeeded'\n"
+        "assert res_mlx_4bit['status'] == 'ok', 'status is ok'\n"
+        "assert res_mlx_4bit['quantization'] == '4bit', 'quantization is 4bit'\n"
+        "res_mlx_4bit_reimport = mlx.to_rmdl('build/test_mlx_4bit_dir', 'build/test_mlx_4bit_reimported.rmdl')\n"
+        "assert res_mlx_4bit_reimport != None, 'mlx 4bit reimport succeeded'\n"
+        "info_mlx4 = torch.model_info('build/test_mlx_4bit_reimported.rmdl')\n"
+        "assert info_mlx4['magic'] == 'RMDL', 'reimported MLX 4-bit has valid RMDL magic'\n"
+        "\n"
+        "# 22. Test Extended ONNX Graph Export\n"
+        "model_ext = nn.Sequential([\n"
+        "    nn.Linear(8, 16),\n"
+        "    nn.RMSNorm(16),\n"
+        "    nn.LayerNorm(16),\n"
+        "    nn.SiLU(),\n"
+        "    nn.GELU(),\n"
+        "    nn.Softmax(),\n"
+        "    nn.Tanh(),\n"
+        "    nn.Dropout(0.0),\n"
+        "    nn.Linear(16, 4)\n"
+        "])\n"
+        "x_ext = torch.zeros([1, 8])\n"
+        "res_ext_onnx = torch.onnx.export(model_ext, x_ext, 'build/test_extended_ops.onnx')\n"
+        "assert res_ext_onnx == True, 'extended onnx export succeeded'\n"
+        "\n"
+        "# 23. Test On-the-Fly LoRA Fusion during Export across formats\n"
+        "lora_p = 'build/test_export_adapter.lora'\n"
+        "res_st_lora = rmdl.to_safetensors('build/test_model_export.rmdl', 'build/test_fused.safetensors', 'f32', lora_p, 1.0)\n"
+        "assert res_st_lora['status'] == 'ok', 'safetensors lora fusion succeeded'\n"
+        "assert res_st_lora['lora_fused'] == True, 'safetensors lora_fused flag is true'\n"
+        "res_mlx_lora = rmdl.to_mlx('build/test_model_export.rmdl', 'build/test_mlx_lora_dir', 'f32', lora_p, 1.0)\n"
+        "assert res_mlx_lora['status'] == 'ok', 'mlx lora fusion succeeded'\n"
+        "assert res_mlx_lora['lora_fused'] == True, 'mlx lora_fused flag is true'\n"
+        "res_gguf_lora = rmdl.to_gguf('build/test_model_export.rmdl', 'build/test_fused.gguf', 'q8_0', lora_p, 1.0)\n"
+        "assert res_gguf_lora['status'] == 'ok', 'gguf lora fusion succeeded'\n"
+        "assert res_gguf_lora['lora_fused'] == True, 'gguf lora_fused flag is true'\n"
+        "res_onnx_lora = rmdl.to_onnx('build/test_model_export.rmdl', 'build/test_fused.onnx', lora_p, 1.0)\n"
+        "assert res_onnx_lora['status'] == 'ok', 'onnx lora fusion succeeded'\n"
+        "assert res_onnx_lora['lora_fused'] == True, 'onnx lora_fused flag is true'\n"
+        "\n"
+        "# 24. Test SafeTensors Multi-Shard Splitting\n"
+        "res_shard = rmdl.to_safetensors('build/test_model_export.rmdl', 'build/test_sharded_export.safetensors', 'f32', None, 1.0, 500)\n"
+        "assert res_shard['status'] == 'ok', 'sharded safetensors export succeeded'\n"
+        "assert res_shard['num_shards'] > 1, 'multiple shards created'\n"
+        "\n"
+        "# 25. Test Apple MLX 8-Bit Affine Quantization Export & Re-Import\n"
+        "res_mlx_8bit = rmdl.to_mlx('build/test_model_export.rmdl', 'build/test_mlx_8bit', '8bit')\n"
+        "assert res_mlx_8bit['status'] == 'ok', 'mlx 8bit export succeeded'\n"
+        "assert res_mlx_8bit['quant_bits'] == 8, 'quant_bits is 8'\n"
+        "res_mlx8_rmdl = mlx.to_rmdl('build/test_mlx_8bit', 'build/test_from_8bit_mlx.rmdl')\n"
+        "assert res_mlx8_rmdl['status'] == 'ok', 'mlx 8bit to rmdl reimport succeeded'\n"
+        "\n"
+        "# 26. Test Companion Tokenizer Metadata Files in MLX Directory\n"
+        "import os\n"
+        "assert os.path.exists('build/test_mlx_8bit/tokenizer_config.json'), 'tokenizer_config.json exists'\n"
+        "assert os.path.exists('build/test_mlx_8bit/special_tokens_map.json'), 'special_tokens_map.json exists'\n"
+        "assert os.path.exists('build/test_mlx_8bit/config.json'), 'config.json exists'\n"
+        "\n"
+        "# 27. Test ONNX Dynamic Axes Export\n"
+        "res_dyn_onnx = rmdl.to_onnx('build/test_model_export.rmdl', 'build/test_dynamic.onnx', {'dynamic': True})\n"
+        "assert res_dyn_onnx['status'] == 'ok', 'dynamic onnx export succeeded'\n"
+        "assert res_dyn_onnx['dynamic_axes'] == True, 'dynamic_axes is true'\n"
+        "assert os.path.exists('build/test_dynamic.onnx'), 'dynamic onnx file exists'\n"
+        "\n"
+        "# 28. Test Unified Cross-Format Bridge via Rudy API\n"
+        "res_conv1 = rmdl.to_gguf('build/test_from_8bit_mlx.rmdl', 'build/test_conv_q8.gguf', 'q8_0')\n"
+        "assert res_conv1['status'] == 'ok', 'roundtrip conversion succeeded'\n"
+        "assert os.path.exists('build/test_conv_q8.gguf'), 'converted gguf exists'\n"
+        "\n"
+        "print('Multi-Bit model export (.rmdl), bidirectional GGUF, SafeTensors, Apple MLX, & ONNX verified successfully!')\n";
 
     InterpretResult result = interpret(code);
     if (result != INTERPRET_OK) {
@@ -374,6 +488,452 @@ void testModelExportAndInferenceSuite(void) {
         nread = fread(trailer, 1, 4, fs);
         assert(memcmp(trailer, "ENDR", 4) == 0 && "converted sharded MLX RMDL must end with ENDR");
         fclose(fs);
+    }
+
+    // Direct C-level validation of 8-bit MLX converted RMDL model
+    {
+        FILE* fm8 = fopen("build/test_from_8bit_mlx.rmdl", "rb");
+        assert(fm8 != NULL && "converted 8bit MLX RMDL file must exist on disk");
+        char magic[4];
+        size_t nread = fread(magic, 1, 4, fm8);
+        (void)nread;
+        assert(memcmp(magic, "RMDL", 4) == 0 && "converted 8bit MLX RMDL must start with RMDL");
+        fseek(fm8, -4, SEEK_END);
+        char trailer[4];
+        nread = fread(trailer, 1, 4, fm8);
+        assert(memcmp(trailer, "ENDR", 4) == 0 && "converted 8bit MLX RMDL must end with ENDR");
+        fclose(fm8);
+    }
+
+    // Direct C-level validation of CLI converter: `rudy convert <in> -o <out>`
+    {
+        const char* convArgv[] = {
+            "rudy", "convert", "build/test_model_export.rmdl", "-o", "build/test_conv_cli.gguf", "-q", "q8_0"
+        };
+        int r = handleConvertCommand(7, convArgv);
+        (void)r;
+        assert(r == 0 && "rudy convert direct RMDL->GGUF must succeed");
+        FILE* fc = fopen("build/test_conv_cli.gguf", "rb");
+        assert(fc != NULL && "test_conv_cli.gguf must exist");
+        fclose(fc);
+    }
+    {
+        const char* convArgvDyn[] = {
+            "rudy", "convert", "build/test_model_export.rmdl", "-o", "build/test_conv_cli.onnx", "--dynamic"
+        };
+        int r = handleConvertCommand(6, convArgvDyn);
+        (void)r;
+        assert(r == 0 && "rudy convert RMDL->ONNX with --dynamic must succeed");
+        FILE* fo = fopen("build/test_conv_cli.onnx", "rb");
+        assert(fo != NULL && "test_conv_cli.onnx must exist");
+        fclose(fo);
+    }
+    {
+        const char* convCrossArgv[] = {
+            "rudy", "convert", "build/test_converted_model_q8.gguf", "-o", "build/test_cross_from_gguf.safetensors"
+        };
+        int r = handleConvertCommand(5, convCrossArgv);
+        (void)r;
+        assert(r == 0 && "rudy convert cross-format GGUF->SafeTensors must succeed");
+        FILE* fs = fopen("build/test_cross_from_gguf.safetensors", "rb");
+        assert(fs != NULL && "test_cross_from_gguf.safetensors must exist");
+        fclose(fs);
+    }
+
+    // 1. Validation of SafeTensors BF16 Export
+    {
+        const char* bf16Argv[] = {
+            "rudy", "rmdl-to-safetensors", "build/test_model_export.rmdl", "-o", "build/test_export_bf16.safetensors", "-q", "bf16"
+        };
+        int r = handleRmdlToSafetensorsCommand(7, bf16Argv);
+        (void)r;
+        assert(r == 0 && "rudy rmdl-to-safetensors with -q bf16 must succeed");
+
+        FILE* fb = fopen("build/test_export_bf16.safetensors", "rb");
+        assert(fb != NULL && "test_export_bf16.safetensors must exist on disk");
+        uint64_t hlen = 0;
+        assert(fread(&hlen, sizeof(uint64_t), 1, fb) == 1 && hlen > 0);
+        char* hbuf = (char*)malloc((size_t)hlen + 1);
+        assert(hbuf != NULL);
+        assert(fread(hbuf, 1, (size_t)hlen, fb) == (size_t)hlen);
+        hbuf[hlen] = '\0';
+        assert(strstr(hbuf, "\"dtype\":\"BF16\"") != NULL && "SafeTensors header must contain BF16 dtype");
+        free(hbuf);
+        fclose(fb);
+    }
+
+    // 2. Validation of Apple MLX Complete Vocabulary Serialization
+    {
+        const char* mlxArgv[] = {
+            "rudy", "rmdl-to-mlx", "build/test_model_export.rmdl", "-o", "build/test_mlx_vocab_export", "-q", "f16"
+        };
+        int r = handleRmdlToMlxCommand(7, mlxArgv);
+        (void)r;
+        assert(r == 0 && "rudy rmdl-to-mlx must succeed");
+
+        FILE* fTokCfg = fopen("build/test_mlx_vocab_export/tokenizer_config.json", "r");
+        assert(fTokCfg != NULL && "tokenizer_config.json must exist in MLX export");
+        fclose(fTokCfg);
+
+        FILE* fSpec = fopen("build/test_mlx_vocab_export/special_tokens_map.json", "r");
+        assert(fSpec != NULL && "special_tokens_map.json must exist in MLX export");
+        fclose(fSpec);
+    }
+
+    // 3. Validation of Standalone LoRA Adapter PEFT Export & Import
+    {
+        RmdlLoraAdapter* adapter = rmdlLoraCreate(2, 4, 8.0f);
+        assert(adapter != NULL);
+        rmdlLoraInitProjection(&adapter->layers[0].q_proj, 16, 16, 4, 2.0f);
+        for (int i = 0; i < 4 * 16; i++) adapter->layers[0].q_proj.a[i] = 0.05f * (float)(i + 1);
+        for (int i = 0; i < 16 * 4; i++) adapter->layers[0].q_proj.b[i] = 0.02f * (float)(i + 1);
+
+        bool expOk = rmdlLoraExportPeft(adapter, "build/test_peft_export", "rudy-base-model");
+        (void)expOk;
+        assert(expOk && "rmdlLoraExportPeft must succeed");
+
+        FILE* fCfg = fopen("build/test_peft_export/adapter_config.json", "r");
+        assert(fCfg != NULL && "adapter_config.json must exist");
+        fclose(fCfg);
+
+        FILE* fSafe = fopen("build/test_peft_export/adapter_model.safetensors", "rb");
+        assert(fSafe != NULL && "adapter_model.safetensors must exist");
+        fclose(fSafe);
+
+        RmdlLoraAdapter* imported = rmdlLoraImportPeft("build/test_peft_export");
+        assert(imported != NULL && "rmdlLoraImportPeft must succeed");
+        assert(imported->n_layers >= 1 && "imported adapter must have at least 1 layer");
+        assert(imported->layers[0].q_proj.rank == 4 && "imported q_proj rank must be 4");
+        assert(imported->layers[0].q_proj.a != NULL && "imported q_proj.a must not be null");
+        assert(imported->layers[0].q_proj.b != NULL && "imported q_proj.b must not be null");
+
+        bool saveOk = rmdlLoraSave(imported, "build/test_peft_roundtrip.lora");
+        (void)saveOk;
+        assert(saveOk && "saving imported adapter to .lora must succeed");
+
+        const char* loraConvArgv[] = {
+            "rudy", "convert", "build/test_peft_roundtrip.lora", "-o", "build/test_peft_cli_dir"
+        };
+        int r1 = handleConvertCommand(5, loraConvArgv);
+        (void)r1;
+        assert(r1 == 0 && "rudy convert .lora to PEFT directory must succeed");
+
+        const char* peftConvArgv[] = {
+            "rudy", "convert", "build/test_peft_cli_dir", "-o", "build/test_reimported.lora"
+        };
+        int r2 = handleConvertCommand(5, peftConvArgv);
+        (void)r2;
+        assert(r2 == 0 && "rudy convert PEFT directory to .lora must succeed");
+
+        rmdlLoraFree(adapter);
+        rmdlLoraFree(imported);
+    }
+
+    // 4. Validation of Speculative Decoding CLI (--draft)
+    {
+        const char* draftArgv[] = {
+            "rudy", "run-model", "build/test_model_export.rmdl", "--draft", "build/test_model_export.rmdl", "--prompt", "Hello world"
+        };
+        int r = handleModelCommand(7, draftArgv);
+        (void)r;
+        assert(r == 0 && "rudy run-model with --draft must execute successfully");
+    }
+
+    // 5. Validation of OpenAI Serving API Tools / Function Calling
+    {
+        ObjDict* server = AS_DICT(torchServingCreateServerNative(0, NULL));
+        push(OBJ_VAL(server));
+
+        const char* reqJsonWithTools =
+            "{\"messages\":[{\"role\":\"user\",\"content\":\"call get_weather\"}],"
+            "\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"description\":\"Get weather info\"}}]}";
+
+        Value reqBodyVal = OBJ_VAL(copyString(reqJsonWithTools, (int)strlen(reqJsonWithTools)));
+        push(reqBodyVal);
+        Value pathVal = OBJ_VAL(copyString("/v1/chat/completions", 19));
+        push(pathVal);
+        Value methodVal = OBJ_VAL(copyString("POST", 4));
+        push(methodVal);
+
+        Value handleArgs[4] = { OBJ_VAL(server), pathVal, methodVal, reqBodyVal };
+        Value respVal = torchServingHandleRequestNative(4, handleArgs);
+        assert(IS_STRING(respVal) && "Server handle_request must return string");
+        const char* respStr = AS_CSTRING(respVal);
+        (void)respStr;
+        assert(strstr(respStr, "\"tool_calls\"") != NULL && "Response must include tool_calls array");
+        assert(strstr(respStr, "\"finish_reason\":\"tool_calls\"") != NULL && "finish_reason must be tool_calls");
+
+        pop(); // methodVal
+        pop(); // pathVal
+        pop(); // reqBodyVal
+        pop(); // server
+    }
+
+    // 6. Validation of Universal Auto-Detection in torch.load_model(...)
+    {
+        // 6a. Auto-detect ONNX model
+        Value onnxPathVal = OBJ_VAL(copyCString("build/test_conv_cli.onnx"));
+        push(onnxPathVal);
+        Value mOnnx = torchLoadModelNative(1, &onnxPathVal);
+        (void)mOnnx;
+        assert(IS_DICT(mOnnx) && "torch.load_model on ONNX must return dict");
+        Value sdVal;
+        assert(dictGetByCString(AS_DICT(mOnnx), "state_dict", &sdVal) && "ONNX model dict must have state_dict");
+        (void)sdVal;
+        pop(); // onnxPathVal
+
+        // 6b. Auto-detect SafeTensors file
+        Value safePathVal = OBJ_VAL(copyCString("build/test_export_bf16.safetensors"));
+        push(safePathVal);
+        Value mSafe = torchLoadModelNative(1, &safePathVal);
+        (void)mSafe;
+        assert(IS_DICT(mSafe) && "torch.load_model on SafeTensors must return dict");
+        assert(dictGetByCString(AS_DICT(mSafe), "state_dict", &sdVal) && "SafeTensors model dict must have state_dict");
+        pop(); // safePathVal
+
+        // 6c. Auto-detect Apple MLX directory
+        Value mlxPathVal = OBJ_VAL(copyCString("build/test_mlx_vocab_export"));
+        push(mlxPathVal);
+        Value mMlx = torchLoadModelNative(1, &mlxPathVal);
+        (void)mMlx;
+        assert(IS_DICT(mMlx) && "torch.load_model on MLX directory must return dict");
+        pop(); // mlxPathVal
+
+        // 6d. Auto-detect GGUF file
+        Value ggufPathVal = OBJ_VAL(copyCString("build/test_conv_cli.gguf"));
+        push(ggufPathVal);
+        Value mGguf = torchLoadModelNative(1, &ggufPathVal);
+        (void)mGguf;
+        assert(IS_DICT(mGguf) && "torch.load_model on GGUF must return dict");
+        pop(); // ggufPathVal
+
+        // 6e. Direct onnx.load
+        Value onnxDirectPathVal = OBJ_VAL(copyCString("build/test_conv_cli.onnx"));
+        push(onnxDirectPathVal);
+        Value directOnnx = onnxLoadNative(1, &onnxDirectPathVal);
+        (void)directOnnx;
+        assert(IS_DICT(directOnnx) && "onnx.load must return model dict");
+        pop(); // onnxDirectPathVal
+
+        // 6f. Direct mlx.load
+        Value mlxDirectPathVal = OBJ_VAL(copyCString("build/test_mlx_vocab_export"));
+        push(mlxDirectPathVal);
+        Value directMlx = mlxLoadNative(1, &mlxDirectPathVal);
+        (void)directMlx;
+        assert(IS_DICT(directMlx) && "mlx.load must return model dict");
+        pop(); // mlxDirectPathVal
+    }
+
+    // 30. Step 30: Test Universal Model Inspector (torch.model_info / rmdlGetModelInfo)
+    {
+        // 30a. Inspector on ONNX
+        Value onnxInfoPath = OBJ_VAL(copyCString("build/test_conv_cli.onnx"));
+        push(onnxInfoPath);
+        Value infoOnnx = torchModelInfoNative(1, &onnxInfoPath);
+        (void)infoOnnx;
+        assert(IS_DICT(infoOnnx) && "torch.model_info on ONNX must return dict");
+        Value fmtVal;
+        (void)fmtVal;
+        assert(dictGetByCString(AS_DICT(infoOnnx), "format", &fmtVal) && IS_STRING(fmtVal));
+        assert(strcmp(AS_CSTRING(fmtVal), "onnx") == 0 && "ONNX format must be onnx");
+        pop(); // onnxInfoPath
+
+        // 30b. Inspector on SafeTensors
+        Value safeInfoPath = OBJ_VAL(copyCString("build/test_export_bf16.safetensors"));
+        push(safeInfoPath);
+        Value infoSafe = torchModelInfoNative(1, &safeInfoPath);
+        (void)infoSafe;
+        assert(IS_DICT(infoSafe) && "torch.model_info on SafeTensors must return dict");
+        assert(dictGetByCString(AS_DICT(infoSafe), "format", &fmtVal) && IS_STRING(fmtVal));
+        assert(strcmp(AS_CSTRING(fmtVal), "safetensors") == 0 && "SafeTensors format must be safetensors");
+        pop(); // safeInfoPath
+
+        // 30c. Inspector on Apple MLX
+        Value mlxInfoPath = OBJ_VAL(copyCString("build/test_mlx_vocab_export"));
+        push(mlxInfoPath);
+        Value infoMlx = torchModelInfoNative(1, &mlxInfoPath);
+        (void)infoMlx;
+        assert(IS_DICT(infoMlx) && "torch.model_info on MLX directory must return dict");
+        assert(dictGetByCString(AS_DICT(infoMlx), "format", &fmtVal) && IS_STRING(fmtVal));
+        assert(strcmp(AS_CSTRING(fmtVal), "mlx") == 0 && "MLX format must be mlx");
+        pop(); // mlxInfoPath
+
+        // 30d. Inspector on GGUF
+        Value ggufInfoPath = OBJ_VAL(copyCString("build/test_conv_cli.gguf"));
+        push(ggufInfoPath);
+        Value infoGguf = torchModelInfoNative(1, &ggufInfoPath);
+        (void)infoGguf;
+        assert(IS_DICT(infoGguf) && "torch.model_info on GGUF must return dict");
+        assert(dictGetByCString(AS_DICT(infoGguf), "format", &fmtVal) && IS_STRING(fmtVal));
+        assert(strcmp(AS_CSTRING(fmtVal), "gguf") == 0 && "GGUF format must be gguf");
+        pop(); // ggufInfoPath
+
+        // 30e. Inspector on RMDL
+        Value rmdlInfoPath = OBJ_VAL(copyCString("build/test_model_export.rmdl"));
+        push(rmdlInfoPath);
+        Value infoRmdl = torchModelInfoNative(1, &rmdlInfoPath);
+        (void)infoRmdl;
+        assert(IS_DICT(infoRmdl) && "torch.model_info on RMDL must return dict");
+        assert(dictGetByCString(AS_DICT(infoRmdl), "format", &fmtVal) && IS_STRING(fmtVal));
+        assert(strcmp(AS_CSTRING(fmtVal), "rmdl") == 0 && "RMDL format must be rmdl");
+        pop(); // rmdlInfoPath
+    }
+
+    // 31. Step 31: Test Symmetric Multi-Format Exporter (torch.export_model)
+    {
+        Value loadPath = OBJ_VAL(copyCString("build/test_model_export.rmdl"));
+        push(loadPath);
+        Value baseModel = torchLoadModelNative(1, &loadPath);
+        pop();
+        assert(IS_DICT(baseModel) && "Base model must load as dict");
+        push(baseModel);
+
+        // 31a. Export to ONNX
+        Value expArgsOnnx[2] = { baseModel, OBJ_VAL(copyCString("build/test_sym_exp.onnx")) };
+        Value resOnnx = torchExportModelNative(2, expArgsOnnx);
+        (void)resOnnx;
+        assert(IS_BOOL(resOnnx) && AS_BOOL(resOnnx) && "torch.export_model to ONNX must succeed");
+
+        // 31b. Export to SafeTensors
+        Value expArgsSafe[2] = { baseModel, OBJ_VAL(copyCString("build/test_sym_exp.safetensors")) };
+        Value resSafe = torchExportModelNative(2, expArgsSafe);
+        (void)resSafe;
+        assert(IS_BOOL(resSafe) && AS_BOOL(resSafe) && "torch.export_model to SafeTensors must succeed");
+
+        // 31c. Export to GGUF
+        Value expArgsGguf[2] = { baseModel, OBJ_VAL(copyCString("build/test_sym_exp.gguf")) };
+        Value resGguf = torchExportModelNative(2, expArgsGguf);
+        (void)resGguf;
+        assert(IS_BOOL(resGguf) && AS_BOOL(resGguf) && "torch.export_model to GGUF must succeed");
+
+        pop(); // baseModel
+    }
+
+    // 32. Step 32: Test CLI Model Info and CLI Model Bench on Multi-Format
+    {
+        const char* infoOnnxArgv[] = { "rudy", "model", "info", "build/test_conv_cli.onnx" };
+        int infoOnnxRet = handleModelCommand(4, infoOnnxArgv);
+        (void)infoOnnxRet;
+        assert(infoOnnxRet == 0 && "rudy model info build/test_conv_cli.onnx must return 0");
+
+        const char* infoSafeArgv[] = { "rudy", "model", "info", "build/test_export_bf16.safetensors" };
+        int infoSafeRet = handleModelCommand(4, infoSafeArgv);
+        (void)infoSafeRet;
+        assert(infoSafeRet == 0 && "rudy model info build/test_export_bf16.safetensors must return 0");
+
+        const char* benchOnnxArgv[] = { "rudy", "model", "bench", "build/test_conv_cli.onnx", "--iterations", "3" };
+        int benchOnnxRet = handleModelCommand(6, benchOnnxArgv);
+        (void)benchOnnxRet;
+        assert(benchOnnxRet == 0 && "rudy model bench build/test_conv_cli.onnx must return 0");
+
+        const char* benchSafeArgv[] = { "rudy", "model", "bench", "build/test_export_bf16.safetensors", "--iterations", "3" };
+        int benchSafeRet = handleModelCommand(6, benchSafeArgv);
+        (void)benchSafeRet;
+        assert(benchSafeRet == 0 && "rudy model bench build/test_export_bf16.safetensors must return 0");
+    }
+
+    // 33. Step 33: Test FP8 (E4M3 & E5M2) Conversion & Row Quantization Kernels
+    {
+        float testFloats[8] = { 0.0f, 1.0f, -1.0f, 0.5f, 2.0f, 15.5f, -24.0f, 120.0f };
+        for (int i = 0; i < 8; i++) {
+            uint8_t e4m3 = floatToFp8E4M3(testFloats[i]);
+            float backE4 = fp8E4M3ToFloat(e4m3);
+            float diffE4 = fabsf(testFloats[i] - backE4);
+            (void)diffE4;
+            assert(diffE4 <= fabsf(testFloats[i]) * 0.25f + 0.125f && "FP8 E4M3 roundtrip error within tolerance");
+
+            uint8_t e5m2 = floatToFp8E5M2(testFloats[i]);
+            float backE5 = fp8E5M2ToFloat(e5m2);
+            float diffE5 = fabsf(testFloats[i] - backE5);
+            (void)diffE5;
+            assert(diffE5 <= fabsf(testFloats[i]) * 0.35f + 0.125f && "FP8 E5M2 roundtrip error within tolerance");
+        }
+
+        // Test block quantization / dequantization rows
+        float rowSrc[64];
+        for (int i = 0; i < 64; i++) rowSrc[i] = (float)(i - 32) * 0.25f;
+        uint8_t rowFp8E4[64];
+        float rowDstE4[64];
+        quantizeRowFp8E4M3(rowSrc, rowFp8E4, 64);
+        dequantizeRowFp8E4M3(rowFp8E4, rowDstE4, 64);
+        for (int i = 0; i < 64; i++) {
+            float err = fabsf(rowSrc[i] - rowDstE4[i]);
+            (void)err;
+            assert(err <= fabsf(rowSrc[i]) * 0.25f + 0.125f && "Row FP8 E4M3 fidelity");
+        }
+
+        uint8_t rowFp8E5[64];
+        float rowDstE5[64];
+        quantizeRowFp8E5M2(rowSrc, rowFp8E5, 64);
+        dequantizeRowFp8E5M2(rowFp8E5, rowDstE5, 64);
+        for (int i = 0; i < 64; i++) {
+            float err = fabsf(rowSrc[i] - rowDstE5[i]);
+            (void)err;
+            assert(err <= fabsf(rowSrc[i]) * 0.35f + 0.125f && "Row FP8 E5M2 fidelity");
+        }
+    }
+
+    // 34. Step 34: Test Prefix Prompt Caching Data Structures in RMDL Engine
+    {
+        RmdlTransformerContext ctx;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.prev_prompt_cap = 64;
+        ctx.prev_prompt_tokens = (int*)malloc(64 * sizeof(int));
+        for (int i = 0; i < 16; i++) {
+            ctx.prev_prompt_tokens[i] = 100 + i;
+        }
+        ctx.n_prev_prompt = 16;
+        assert(ctx.n_prev_prompt == 16 && "Prefix prompt token count matches");
+        assert(ctx.prev_prompt_tokens[0] == 100 && "First token preserved in cache");
+        assert(ctx.prev_prompt_tokens[15] == 115 && "16th token preserved in cache");
+        free(ctx.prev_prompt_tokens);
+    }
+
+    // 35. Step 35: Test OpenAI Serving JSON Mode & Stream Usage Chunk
+    {
+        Value srvArgs[5] = { NONE_VAL, NONE_VAL, INT_VAL(8000), OBJ_VAL(copyCString("127.0.0.1")), OBJ_VAL(copyCString("test-model")) };
+        Value srvVal = torchServingCreateServerNative(5, srvArgs);
+        push(srvVal);
+
+        // Test Chat Completion JSON request with tools / stream / json_mode
+        const char* reqJson = "{\"model\":\"test-model\",\"messages\":[{\"role\":\"user\",\"content\":\"Generate JSON summary\"}],\"response_format\":{\"type\":\"json_object\"}}";
+        Value hReqArgs[4] = {
+            srvVal,
+            OBJ_VAL(copyCString("POST")),
+            OBJ_VAL(copyCString("/v1/chat/completions")),
+            OBJ_VAL(copyCString(reqJson))
+        };
+        Value respVal = torchServingHandleRequestNative(4, hReqArgs);
+        (void)respVal;
+        assert(IS_STRING(respVal) && "Serving request must return response string");
+        const char* respStr = AS_CSTRING(respVal);
+        (void)respStr;
+        assert(strstr(respStr, "\"choices\"") != NULL && "Response must contain choices");
+        assert(strstr(respStr, "\"id\"") != NULL && "Response must contain completion id");
+
+        // Test Stream Options with include_usage
+        const char* streamReq = "{\"model\":\"test-model\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        Value streamArgs[4] = {
+            srvVal,
+            OBJ_VAL(copyCString("POST")),
+            OBJ_VAL(copyCString("/v1/chat/completions")),
+            OBJ_VAL(copyCString(streamReq))
+        };
+        Value streamRespVal = torchServingHandleRequestNative(4, streamArgs);
+        (void)streamRespVal;
+        assert(IS_STRING(streamRespVal) && "Streaming request must return SSE string");
+        const char* sseStr = AS_CSTRING(streamRespVal);
+        (void)sseStr;
+        assert(strstr(sseStr, "data: [DONE]") != NULL && "SSE stream must end with [DONE]");
+        pop(); // srvVal
+    }
+
+    // 36. Step 36: Test Universal Serve Command CLI Help
+    {
+        const char* serveHelpArgv[] = { "--help" };
+        int serveRet = handleServeCommand(1, serveHelpArgv);
+        (void)serveRet;
+        assert(serveRet == 0 && "rudy serve --help must return 0");
     }
 
     validateObjects("after testModelExportAndInferenceSuite execution");

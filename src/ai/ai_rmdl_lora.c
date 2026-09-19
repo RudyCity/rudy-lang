@@ -12,6 +12,7 @@
 #include "rudy/stdlib/builtin.h"
 #include "rudy/ai/ai_gguf_metadata.h"
 #include "rudy/ai/gguf.h"
+#include "rudy/ai/ai_quant_pack.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,9 +21,13 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <direct.h>
+#define MKDIR(dir) _mkdir(dir)
 #define FSEEK64 _fseeki64
 #define FTELL64 _ftelli64
 #else
+#include <sys/stat.h>
+#define MKDIR(dir) mkdir(dir, 0777)
 #define FSEEK64 fseeko
 #define FTELL64 ftello
 #endif
@@ -155,6 +160,70 @@ void rmdlLoraApply(const RmdlLoraProjection* proj, const float* in, float* out) 
     }
 
     if (v != stack_v) free(v);
+}
+
+/* ============================================================================
+ * 2b. Direct Matrix Fusion Kernel: W += scale * (B * A)
+ * ============================================================================ */
+
+bool rmdlLoraFuseTensor(float* w, int inDim, int outDim, const char* tensorName, const RmdlLoraAdapter* adapter, float userScaling) {
+    if (!w || !tensorName || !adapter || adapter->n_layers <= 0 || inDim <= 0 || outDim <= 0) return false;
+
+    // Detect layer index
+    int layerIdx = -1;
+    const char* lptr = strstr(tensorName, "blk.");
+    if (lptr) {
+        sscanf(lptr, "blk.%d.", &layerIdx);
+    } else if ((lptr = strstr(tensorName, "layers.")) != NULL) {
+        sscanf(lptr, "layers.%d.", &layerIdx);
+    } else if ((lptr = strstr(tensorName, "layer_")) != NULL) {
+        sscanf(lptr, "layer_%d", &layerIdx);
+    }
+
+    if (layerIdx < 0 || layerIdx >= adapter->n_layers) return false;
+    const RmdlLoraLayer* ll = &adapter->layers[layerIdx];
+    const RmdlLoraProjection* proj = NULL;
+
+    if (strstr(tensorName, "attn_q") || strstr(tensorName, "q_proj") || strstr(tensorName, "wq")) {
+        proj = &ll->q_proj;
+    } else if (strstr(tensorName, "attn_k") || strstr(tensorName, "k_proj") || strstr(tensorName, "wk")) {
+        proj = &ll->k_proj;
+    } else if (strstr(tensorName, "attn_v") || strstr(tensorName, "v_proj") || strstr(tensorName, "wv")) {
+        proj = &ll->v_proj;
+    } else if (strstr(tensorName, "attn_output") || strstr(tensorName, "o_proj") || strstr(tensorName, "out_proj") || strstr(tensorName, "wo")) {
+        proj = &ll->out_proj;
+    } else if (strstr(tensorName, "ffn_gate") || strstr(tensorName, "gate_proj") || strstr(tensorName, "w1")) {
+        proj = &ll->gate_proj;
+    } else if (strstr(tensorName, "ffn_up") || strstr(tensorName, "up_proj") || strstr(tensorName, "w3")) {
+        proj = &ll->up_proj;
+    } else if (strstr(tensorName, "ffn_down") || strstr(tensorName, "down_proj") || strstr(tensorName, "w2")) {
+        proj = &ll->down_proj;
+    } else if (strstr(tensorName, "weight")) {
+        if (ll->q_proj.rank > 0) proj = &ll->q_proj;
+    }
+
+    if (!proj || !proj->a || !proj->b || proj->rank <= 0) return false;
+    int actualIn = proj->in_dim;
+    int actualOut = proj->out_dim;
+    if (!((inDim == actualIn && outDim == actualOut) || (inDim == actualOut && outDim == actualIn))) {
+        if ((size_t)inDim * (size_t)outDim != (size_t)actualIn * (size_t)actualOut) return false;
+    }
+
+    int rank = proj->rank;
+    float scale = proj->scale * userScaling;
+
+    for (int i = 0; i < actualOut; i++) {
+        const float* bRow = proj->b + (size_t)i * (size_t)rank;
+        float* wRow = w + (size_t)i * (size_t)actualIn;
+        for (int k = 0; k < rank; k++) {
+            float bk = bRow[k] * scale;
+            const float* aRow = proj->a + (size_t)k * (size_t)actualIn;
+            for (int j = 0; j < actualIn; j++) {
+                wRow[j] += bk * aRow[j];
+            }
+        }
+    }
+    return true;
 }
 
 /* ============================================================================
@@ -598,15 +667,342 @@ static RmdlLoraAdapter* loadLoraGguf(FILE* f) {
     return adapter;
 }
 
+/* ============================================================================
+ * Hugging Face PEFT & Apple MLX LoRA Interoperability
+ * ============================================================================ */
+
+typedef struct {
+    char name[160];
+    uint64_t shape[2];
+    const float* data;
+    size_t numElements;
+    uint64_t offset;
+} PeftTensorEntry;
+
+static void addPeftTensorPair(PeftTensorEntry* entries, size_t* count, size_t maxCount,
+                              int layer, const char* modName, const RmdlLoraProjection* p) {
+    if (!p || p->rank <= 0 || p->in_dim <= 0 || p->out_dim <= 0 || !p->a || !p->b) return;
+    if (*count + 2 > maxCount) return;
+
+    // lora_A: [rank, in_dim]
+    PeftTensorEntry* ta = &entries[(*count)++];
+    snprintf(ta->name, sizeof(ta->name), "base_model.model.model.layers.%d.%s.lora_A.weight", layer, modName);
+    ta->shape[0] = (uint64_t)p->rank;
+    ta->shape[1] = (uint64_t)p->in_dim;
+    ta->data = p->a;
+    ta->numElements = (size_t)p->rank * (size_t)p->in_dim;
+    ta->offset = 0;
+
+    // lora_B: [out_dim, rank]
+    PeftTensorEntry* tb = &entries[(*count)++];
+    snprintf(tb->name, sizeof(tb->name), "base_model.model.model.layers.%d.%s.lora_B.weight", layer, modName);
+    tb->shape[0] = (uint64_t)p->out_dim;
+    tb->shape[1] = (uint64_t)p->rank;
+    tb->data = p->b;
+    tb->numElements = (size_t)p->out_dim * (size_t)p->rank;
+    tb->offset = 0;
+}
+
+bool rmdlLoraExportPeft(const RmdlLoraAdapter* adapter, const char* outDir, const char* baseModelName) {
+    if (!adapter || !outDir) return false;
+    MKDIR(outDir);
+
+    const char* baseModel = (baseModelName && baseModelName[0]) ? baseModelName : "rudy-base-model";
+
+    char cfgPath[512];
+    snprintf(cfgPath, sizeof(cfgPath), "%s/adapter_config.json", outDir);
+    FILE* fCfg = fopen(cfgPath, "w");
+    if (!fCfg) return false;
+
+    fprintf(fCfg, "{\n"
+                  "  \"base_model_name_or_path\": \"%s\",\n"
+                  "  \"bias\": \"none\",\n"
+                  "  \"fan_in_fan_out\": false,\n"
+                  "  \"init_lora_weights\": true,\n"
+                  "  \"lora_alpha\": %.1f,\n"
+                  "  \"lora_dropout\": 0.0,\n"
+                  "  \"modules_to_save\": null,\n"
+                  "  \"peft_type\": \"LORA\",\n"
+                  "  \"r\": %d,\n"
+                  "  \"target_modules\": [\n"
+                  "    \"q_proj\",\n"
+                  "    \"k_proj\",\n"
+                  "    \"v_proj\",\n"
+                  "    \"o_proj\",\n"
+                  "    \"gate_proj\",\n"
+                  "    \"up_proj\",\n"
+                  "    \"down_proj\"\n"
+                  "  ],\n"
+                  "  \"task_type\": \"CAUSAL_LM\"\n"
+                  "}\n",
+                  baseModel, adapter->alpha > 0 ? adapter->alpha : (float)adapter->rank, adapter->rank);
+    fclose(fCfg);
+
+    size_t maxTensors = (size_t)adapter->n_layers * 16;
+    if (maxTensors == 0) maxTensors = 16;
+    PeftTensorEntry* entries = (PeftTensorEntry*)calloc(maxTensors, sizeof(PeftTensorEntry));
+    if (!entries) return false;
+
+    size_t tensorCount = 0;
+    for (int32_t l = 0; l < adapter->n_layers; l++) {
+        const RmdlLoraLayer* lay = &adapter->layers[l];
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "self_attn.q_proj", &lay->q_proj);
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "self_attn.k_proj", &lay->k_proj);
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "self_attn.v_proj", &lay->v_proj);
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "self_attn.o_proj", &lay->out_proj);
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "mlp.gate_proj", &lay->gate_proj);
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "mlp.up_proj", &lay->up_proj);
+        addPeftTensorPair(entries, &tensorCount, maxTensors, l, "mlp.down_proj", &lay->down_proj);
+    }
+
+    size_t jsonCap = 8192;
+    char* jsonBuf = (char*)malloc(jsonCap);
+    if (!jsonBuf) { free(entries); return false; }
+    strcpy(jsonBuf, "{\"__metadata__\":{\"format\":\"pt\"}");
+    size_t jsonLen = strlen(jsonBuf);
+
+    uint64_t currentOffset = 0;
+    for (size_t i = 0; i < tensorCount; i++) {
+        entries[i].offset = currentOffset;
+        uint64_t tBytes = entries[i].numElements * sizeof(float);
+        uint64_t offEnd = currentOffset + tBytes;
+
+        char entry[512];
+        snprintf(entry, sizeof(entry), ",\"%s\":{\"dtype\":\"F32\",\"shape\":[%llu,%llu],\"data_offsets\":[%llu,%llu]}",
+                 entries[i].name,
+                 (unsigned long long)entries[i].shape[0], (unsigned long long)entries[i].shape[1],
+                 (unsigned long long)currentOffset, (unsigned long long)offEnd);
+        currentOffset = offEnd;
+
+        size_t elen = strlen(entry);
+        if (jsonLen + elen + 2 >= jsonCap) {
+            jsonCap = (jsonCap + elen + 8192) * 2;
+            char* nb = (char*)realloc(jsonBuf, jsonCap);
+            if (!nb) { free(jsonBuf); free(entries); return false; }
+            jsonBuf = nb;
+        }
+        strcat(jsonBuf, entry);
+        jsonLen += elen;
+    }
+    strcat(jsonBuf, "}");
+    jsonLen = strlen(jsonBuf);
+
+    char safePath[512];
+    snprintf(safePath, sizeof(safePath), "%s/adapter_model.safetensors", outDir);
+    FILE* fSafe = fopen(safePath, "wb");
+    if (!fSafe) { free(jsonBuf); free(entries); return false; }
+
+    uint64_t headerLen = (uint64_t)jsonLen;
+    fwrite(&headerLen, sizeof(uint64_t), 1, fSafe);
+    fwrite(jsonBuf, 1, jsonLen, fSafe);
+    free(jsonBuf);
+
+    for (size_t i = 0; i < tensorCount; i++) {
+        fwrite(entries[i].data, sizeof(float), entries[i].numElements, fSafe);
+    }
+    fclose(fSafe);
+    free(entries);
+    return true;
+}
+
+RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
+    if (!inDirOrPath) return NULL;
+    char safeFile[512] = {0};
+    char cfgFile[512] = {0};
+
+    FILE* testF = fopen(inDirOrPath, "rb");
+    if (testF) {
+        fclose(testF);
+        strncpy(safeFile, inDirOrPath, sizeof(safeFile) - 1);
+        const char* lastSlash = strrchr(inDirOrPath, '/');
+        if (!lastSlash) lastSlash = strrchr(inDirOrPath, '\\');
+        if (lastSlash) {
+            size_t dlen = (size_t)(lastSlash - inDirOrPath);
+            char dir[512];
+            strncpy(dir, inDirOrPath, dlen);
+            dir[dlen] = '\0';
+            snprintf(cfgFile, sizeof(cfgFile), "%s/adapter_config.json", dir);
+        } else {
+            snprintf(cfgFile, sizeof(cfgFile), "adapter_config.json");
+        }
+    } else {
+        snprintf(safeFile, sizeof(safeFile), "%s/adapter_model.safetensors", inDirOrPath);
+        testF = fopen(safeFile, "rb");
+        if (!testF) {
+            snprintf(safeFile, sizeof(safeFile), "%s/adapters.safetensors", inDirOrPath);
+            testF = fopen(safeFile, "rb");
+        }
+        if (!testF) {
+            snprintf(safeFile, sizeof(safeFile), "%s/model.safetensors", inDirOrPath);
+            testF = fopen(safeFile, "rb");
+        }
+        if (!testF) return NULL;
+        fclose(testF);
+        snprintf(cfgFile, sizeof(cfgFile), "%s/adapter_config.json", inDirOrPath);
+    }
+
+    float alpha = 16.0f;
+    int cfgRank = 16;
+    FILE* fC = fopen(cfgFile, "r");
+    if (fC) {
+        char cBuf[2048] = {0};
+        size_t n = fread(cBuf, 1, sizeof(cBuf) - 1, fC);
+        cBuf[n] = '\0';
+        fclose(fC);
+        const char* pA = strstr(cBuf, "\"lora_alpha\"");
+        if (pA) {
+            const char* colon = strchr(pA, ':');
+            if (colon) alpha = (float)atof(colon + 1);
+        }
+        const char* pR = strstr(cBuf, "\"r\"");
+        if (pR) {
+            const char* colon = strchr(pR, ':');
+            if (colon) cfgRank = atoi(colon + 1);
+        }
+    }
+
+    FILE* fIn = fopen(safeFile, "rb");
+    if (!fIn) return NULL;
+
+    uint64_t headerLen = 0;
+    if (fread(&headerLen, sizeof(uint64_t), 1, fIn) != 1 || headerLen == 0 || headerLen > 50 * 1024 * 1024) {
+        fclose(fIn);
+        return NULL;
+    }
+
+    char* header = (char*)malloc((size_t)headerLen + 1);
+    if (!header) { fclose(fIn); return NULL; }
+    if (fread(header, 1, (size_t)headerLen, fIn) != (size_t)headerLen) {
+        free(header);
+        fclose(fIn);
+        return NULL;
+    }
+    header[headerLen] = '\0';
+    uint64_t dataOffsetBase = 8 + headerLen;
+
+    int maxLayer = 0;
+    const char* cur = header;
+    while ((cur = strstr(cur, "layers.")) != NULL) {
+        int lIdx = -1;
+        sscanf(cur + 7, "%d", &lIdx);
+        if (lIdx > maxLayer) maxLayer = lIdx;
+        cur += 7;
+    }
+
+    RmdlLoraAdapter* adapter = rmdlLoraCreate(maxLayer + 1, cfgRank, alpha);
+    if (!adapter) {
+        free(header);
+        fclose(fIn);
+        return NULL;
+    }
+
+    cur = header;
+    while ((cur = strchr(cur, '\"')) != NULL) {
+        cur++;
+        const char* nameStart = cur;
+        const char* nameEnd = strchr(nameStart, '\"');
+        if (!nameEnd) break;
+        size_t nlen = (size_t)(nameEnd - nameStart);
+        if (nlen == 0 || nlen >= 160) { cur = nameEnd + 1; continue; }
+
+        char tName[160];
+        memcpy(tName, nameStart, nlen);
+        tName[nlen] = '\0';
+        cur = nameEnd + 1;
+
+        if (strcmp(tName, "__metadata__") == 0) continue;
+
+        const char* pShape = strstr(cur, "\"shape\"");
+        const char* pOffsets = strstr(cur, "\"data_offsets\"");
+        const char* pDtype = strstr(cur, "\"dtype\"");
+        const char* nextEntry = strstr(cur, "},\"");
+        if (pShape && nextEntry && pShape > nextEntry) pShape = NULL;
+        if (pOffsets && nextEntry && pOffsets > nextEntry) pOffsets = NULL;
+
+        if (!pShape || !pOffsets) continue;
+
+        bool isF16 = (pDtype && strstr(pDtype, "\"F16\"") && (!nextEntry || pDtype < nextEntry));
+        bool isBF16 = (pDtype && strstr(pDtype, "\"BF16\"") && (!nextEntry || pDtype < nextEntry));
+
+        uint64_t d0 = 0, d1 = 0;
+        const char* ob = strchr(pShape, '[');
+        if (ob) sscanf(ob + 1, "%llu,%llu", (unsigned long long*)&d0, (unsigned long long*)&d1);
+
+        uint64_t offStart = 0, offEnd = 0;
+        ob = strchr(pOffsets, '[');
+        if (ob) sscanf(ob + 1, "%llu,%llu", (unsigned long long*)&offStart, (unsigned long long*)&offEnd);
+
+        int layerIdx = -1;
+        const char* pl = strstr(tName, "layers.");
+        if (pl) sscanf(pl + 7, "%d", &layerIdx);
+        if (layerIdx < 0 || layerIdx >= adapter->n_layers) continue;
+
+        RmdlLoraLayer* lay = &adapter->layers[layerIdx];
+        RmdlLoraProjection* proj = resolveProjSlot(lay, tName);
+        if (!proj) continue;
+
+        bool isA = (strstr(tName, "lora_A") || strstr(tName, "lora_a") || strstr(tName, "loraA"));
+        bool isB = (strstr(tName, "lora_B") || strstr(tName, "lora_b") || strstr(tName, "loraB"));
+
+        if (isA && d0 > 0 && d1 > 0) {
+            int r = (int)d0;
+            int inDim = (int)d1;
+            if (proj->rank <= 0 || !proj->a) {
+                rmdlLoraInitProjection(proj, inDim, proj->out_dim > 0 ? proj->out_dim : inDim, r, alpha / (float)r);
+            }
+            FSEEK64(fIn, (int64_t)(dataOffsetBase + offStart), SEEK_SET);
+            size_t total = (size_t)r * inDim;
+            if (isF16 || isBF16) {
+                uint16_t* tmp = (uint16_t*)malloc(total * sizeof(uint16_t));
+                if (tmp) {
+                    fread(tmp, sizeof(uint16_t), total, fIn);
+                    for (size_t k = 0; k < total; k++) {
+                        proj->a[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
+                    }
+                    free(tmp);
+                }
+            } else {
+                fread(proj->a, sizeof(float), total, fIn);
+            }
+        } else if (isB && d0 > 0 && d1 > 0) {
+            int outDim = (int)d0;
+            int r = (int)d1;
+            if (proj->rank <= 0 || !proj->b) {
+                rmdlLoraInitProjection(proj, proj->in_dim > 0 ? proj->in_dim : outDim, outDim, r, alpha / (float)r);
+            }
+            FSEEK64(fIn, (int64_t)(dataOffsetBase + offStart), SEEK_SET);
+            size_t total = (size_t)outDim * r;
+            if (isF16 || isBF16) {
+                uint16_t* tmp = (uint16_t*)malloc(total * sizeof(uint16_t));
+                if (tmp) {
+                    fread(tmp, sizeof(uint16_t), total, fIn);
+                    for (size_t k = 0; k < total; k++) {
+                        proj->b[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
+                    }
+                    free(tmp);
+                }
+            } else {
+                fread(proj->b, sizeof(float), total, fIn);
+            }
+        }
+    }
+
+    free(header);
+    fclose(fIn);
+    return adapter;
+}
+
 RmdlLoraAdapter* rmdlLoraLoad(const char* path) {
     if (!path) return NULL;
     FILE* f = fopen(path, "rb");
-    if (!f) return NULL;
+    if (!f) {
+        return rmdlLoraImportPeft(path);
+    }
 
     char magic[4] = {0};
     if (fread(magic, 1, 4, f) != 4) {
         fclose(f);
-        return NULL;
+        return rmdlLoraImportPeft(path);
     }
 
     if (memcmp(magic, RLOR_MAGIC, 4) == 0) {
@@ -628,7 +1024,8 @@ RmdlLoraAdapter* rmdlLoraLoad(const char* path) {
             return loadLoraFromRmdlDict(AS_DICT(loaded));
         }
     }
-    return NULL;
+
+    return rmdlLoraImportPeft(path);
 }
 
 /* ============================================================================

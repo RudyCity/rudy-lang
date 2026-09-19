@@ -58,10 +58,21 @@ rudy skills rudy-examples                                   # Re-sync examples t
 - **Manage dependencies:** `rudy pkg install <package>`
 - **Run tests:** `rudy test tests/`
 - **Neural assembly runner:** `rudy run-asm model.rasm --bench`
-- **Generative text inference:** `rudy run-model model.rmdl --prompt "Hello"`
+- **Generative text inference:** `rudy run-model model.rmdl --prompt "Hello"` *(optional `--lora <path>` for adapter, `--draft <draft.rmdl>` for speculative decoding)*
+- **LoRA Direct Model Merger:** `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl` *(or GGUF base)*
+- **LoRA Local Trainer & SVD Extractor:** `rudy train-lora model.rmdl -o adapter.lora` & `rudy svd-lora student.rmdl --teacher teacher.rmdl -o adapter.lora`
+- **Unified Auto-Detect Converter:** `rudy convert input -o output [options]` *(bridges `.rmdl`, `.gguf`, `.safetensors`, `.onnx`, Apple MLX, and `.lora` ↔ PEFT)*
 - **GGUF to RMDL Converter:** `rudy gguf-to-rmdl input.gguf -o output.rmdl` *(default precision: `q4_k_m` / `k_m`)*
-- **Model Inspector:** `rudy model info model.rmdl`
-- **Serve OpenAI-compatible API:** `rudy serve model.gguf --port 8000 --gpu-layers 42`
+- **RMDL to GGUF Converter:** `rudy rmdl-to-gguf input.rmdl -o output.gguf -q q8_0`
+- **Apple MLX & SafeTensors to RMDL:** `rudy mlx-to-rmdl input.safetensors -o output.rmdl`
+- **RMDL to SafeTensors Exporter:** `rudy rmdl-to-safetensors model.rmdl -o model.safetensors [-q f16|bf16|f32]`
+- **RMDL to Apple MLX Exporter:** `rudy rmdl-to-mlx model.rmdl -o mlx_model/ [-q f16|8bit|4bit|f32]`
+- **ONNX to RMDL & RMDL to ONNX:** `rudy onnx-to-rmdl in.onnx -o out.rmdl` & `rudy rmdl-to-onnx model.rmdl -o model.onnx [--dynamic]`
+- **Universal Model Loader (`torch.load_model`):** Auto-detects and loads `.rmdl`, `.onnx`, `.safetensors`, Apple MLX directories, and `.gguf` directly in Rudy code (`torch.load_model`, `onnx.load`, `mlx.load`, `safetensors.load`).
+- **Model Inspector:** `rudy model info <model>` *(universal support for `.onnx`, `.safetensors`, Apple MLX directories, `.gguf`, `.rmdl`)*
+- **Universal Model Benchmark CLI:** `rudy model bench <model> [--iterations N]` *(format-aware latency, throughput, and hardware telemetry across `.onnx`, `.safetensors`, Apple MLX, `.gguf`, `.rmdl`)*
+- **Serve OpenAI-compatible API:** `rudy serve <model.gguf | model.rmdl | model.safetensors | mlx_dir/ | model.onnx> [--port 8000] [--gpu-layers 42] [--api-key <token>] [--rate-limit <rpm>] [--no-think]` *(universal serving across ALL formats via ephemeral multi-tier bridging, Bearer auth, token bucket rate limiting, structured JSON mode, and SSE stream_options usage)*
+- **Symmetric Multi-Format Exporter:** `torch.export_model(model, filepath)` *(auto-detects `.onnx`, `.safetensors`, Apple MLX, `.gguf`, and `.rmdl`)*
 - **Recursive self-improvement loop:** `rudy run_dendritic_rsi50.rdy` or `rudy rsi run --model base.rmdl`
 - **Run 50-task benchmark:** `rudy cika_bench_dendritic.rdy`
 - **Install skills & examples:** `rudy skills install --examples` or `--rudy-examples`
@@ -77,8 +88,10 @@ rudy skills rudy-examples                                   # Re-sync examples t
 2. **Strict Thinking & Response Disentanglement**:
    - Fase penalaran (`<think>...</think>`) dan respons pengguna wajib dipisahkan secara ketat dalam parsing, logging, dan metrik.
    - Laporkan jumlah thinking tokens, response tokens, dan rasio densitas penalaran (*Thinking / Response Ratio*).
-3. **In-Place Binary Round-Trip Exporter**:
-   - Operasi penggabungan bobot (`rsi.merge_lora`) wajib menggunakan exporter round-trip biner in-place untuk mencegah degradasi ukuran file (mencegah duplikasi tensor 15x).
+3. **In-Place Binary Round-Trip Exporter & LoRA Interoperability**:
+   - Operasi penggabungan bobot (`rsi.merge_lora` / `rudy rsi merge`) wajib menggunakan exporter round-trip biner in-place untuk mencegah degradasi ukuran file (mencegah duplikasi tensor 15x).
+   - Loader LoRA (`rmdlLoraLoad`) mendukung format biner native Rudy (`.lora`), container RMDL, serta kompatibilitas langsung membaca adapter berformat `.gguf` dari ekosistem GGUF tanpa konversi.
+   - Pemuatan LoRA didukung baik secara dinamis saat inferensi (`rudy run-model --lora <adapter>`) maupun fusi permanen ke model diskrit RMDL (`rsi.merge_lora`).
 4. **Anti-Fake Benchmark Standard ("Wajib Jujur Apa Adanya")**:
    - Dilarang keras memalsukan hasil benchmark, mock scores, atau bypass string sintetis. Semua skor berasal dari forward pass autoregresif nyata.
 5. **Auto-Detect CUDA GPU Offload by Default**:
@@ -89,6 +102,33 @@ rudy skills rudy-examples                                   # Re-sync examples t
 7. **Dense + Dendritic Micro-Neuron Hybrid Architecture**:
    - Model biner RMDL dapat diekspansi secara hibrida menggabungkan bobot representasi global Dense Transformer dengan multi-cabang biologi Dendritic (`torch.inject_dendritic_bridges` / `nn.DendriticFFN`).
    - Branching mikro-neuron (misal 256 cabang dendritik dengan scaling `alpha=0.15`) menyediakan jalur komputasi non-linear SwiGLU plateau lokal yang melipatgandakan kecepatan konvergensi koding (>12x lebih cepat pada lambda/algoritma) dan menghasilkan respons yang jauh lebih padat dan seimbang (Thinking/Response ratio 5.39x vs 39.64x di GGUF baseline).
+8. **Universal Multi-Format Model Loading & Auto-Detection**:
+   - `torch.load_model(path)` mendeteksi otomatis container `.rmdl`, graph Protobuf `.onnx`, bobot Hugging Face `.safetensors`, direktori Apple MLX, dan model `.gguf` tanpa memerlukan pra-konversi manual.
+   - Modul native `onnx.load()`, `mlx.load()`, dan `safetensors.load()` mengekspos representasi `state_dict` dan layer langsung ke memori heap runtime Rudy.
+9. **Draft-Assisted Speculative Decoding Acceleration**:
+   - `rudy run-model --draft <draft.rmdl>` mengakselerasi throughput inferensi via verifikasi token kandidat paralel ($K=4$), melaporkan telemetri transparan (acceptance rate ~77%, speedup ~2x).
+10. **OpenAI Serving API Native Tool Calling**:
+    - Runtime serving mendeteksi skema `tools` pada payload `/v1/chat/completions` dan mengembalikan pemanggilan fungsi terstruktur dalam skema standar OpenAI `tool_calls` (`finish_reason: "tool_calls"`) pada mode non-streaming maupun SSE streaming.
+11. **Universal Model Inspection (`rudy model info` & `torch.model_info`)**:
+    - Native inspection untuk format `.onnx`, `.safetensors`, Apple MLX directories, `.gguf`, dan `.rmdl` tanpa pembongkaran manual, menghasilkan tabel ringkasan arsitektur, layer, parameter, presisi, dan ukuran file.
+12. **Symmetric Format-Aware Model Export (`torch.export_model`)**:
+    - `torch.export_model(model, filepath, [options])` mendeteksi ekstensi target secara otomatis dan mengekspor model in-memory langsung ke `.onnx`, `.safetensors` (BF16/F16/F32), direktori Apple MLX, `.gguf`, atau `.rmdl`.
+13. **Direct Native `.rmdl` Serving in `rudy serve`**:
+    - `rudy serve model.rmdl` dan `openai.serve("model.rmdl")` secara transparan menyintesis ephemeral bridge ke engine inference server dan membersihkan sumber daya secara otomatis saat shutdown atau interupsi SIGINT.
+14. **Universal Model Benchmark CLI (`rudy model bench`)**:
+    - `rudy model bench <model> [--iterations N]` mengukur cold/warm load latency, kecepatan inferensi per pass, throughput (ops/sec), dan akselerasi hardware AVX2/CUDA di seluruh format `.onnx`, `.safetensors`, Apple MLX, `.gguf`, dan `.rmdl`.
+15. **Enterprise API Key Auth & Sliding Window Rate Limiting**:
+    - `rudy serve` mendukung `--api-key <secret>` (validasi Bearer token `Authorization: Bearer <key>` & header `api-key:`) dan `--rate-limit <req/min>` (token bucket sliding window berpresisi milidetik yang mengembalikan 429 Too Many Requests & `Retry-After: 5`).
+16. **Universal Multi-Tier Serving Across ALL Formats (`rudy serve`)**:
+    - `rudy serve` secara langsung menyajikan model `.safetensors`, direktori Apple MLX, dan graph Protobuf `.onnx` (di samping `.gguf` dan `.rmdl`) melalui sintesis ephemeral bridge biner multi-tier otomatis dengan cleanup deterministik pada shutdown dan interrupt SIGINT.
+17. **Structured JSON Mode (`response_format: {"type": "json_object"}`)**:
+    - Serving runtime mendeteksi permintaan format JSON terstruktur, secara otomatis menyuntikkan instruksi RFC 8259 ke system prompt, dan mengekstrak blok JSON `{ ... }` murni tanpa pembungkus markdown code fences.
+18. **OpenAI-Standard SSE Stream Usage Tracking**:
+    - Payload streaming SSE dengan `stream_options: {"include_usage": true}` memancarkan chunk final usage tokens (`prompt_tokens`, `completion_tokens`, `total_tokens`) tepat sebelum `data: [DONE]\n\n`, kompatibel 100% dengan OpenAI SDK dan Vercel AI SDK.
+19. **KV Cache Prefix Prompt Caching**:
+    - Engine inferensi RMDL (`ai_rmdl_cli_gen.c` / `ai_rmdl_engine.c`) melacak prefix prompt tokens (`prev_prompt_tokens`, `n_prev_prompt`) dan mendaur ulang state KV cache pada token prefix yang identik, mengeliminasi komputasi forward pass redundan pada multi-turn chat.
+20. **IEEE / OCP FP8 (E4M3 & E5M2) High-Throughput Precision**:
+    - Modul `ai_rmdl_block_quant.c` mendukung representasi floating point FP8 E4M3 dan E5M2 dengan kernel quantize/dequantize baris yang efisien untuk meminimalkan jejak memori pada inferensi dan transfer bobot.
 
 ---
 

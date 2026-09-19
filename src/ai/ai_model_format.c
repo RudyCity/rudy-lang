@@ -10,6 +10,14 @@
 #include "rudy/core/memory.h"
 #include "rudy/ai/nn.h"
 #include "rudy/runtime/vm.h"
+#include "rudy/ai/onnx_import.h"
+#include "rudy/ai/ai_mlx_converter.h"
+#include "rudy/ai/ai_gguf_converter.h"
+#include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_rmdl_to_safetensors.h"
+#include "rudy/ai/ai_rmdl_to_mlx.h"
+
+extern Value safetensorsLoadNative(int argCount, Value* args);
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -995,6 +1003,126 @@ bool rmdlUnmapModel(ObjDict* modelDict) {
     return false;
 }
 
+static bool hasModelExt(const char* path, const char* ext) {
+    if (!path || !ext) return false;
+    size_t plen = strlen(path);
+    size_t elen = strlen(ext);
+    if (plen < elen) return false;
+    const char* tail = path + plen - elen;
+#ifdef _WIN32
+    return _stricmp(tail, ext) == 0;
+#else
+    return strcasecmp(tail, ext) == 0;
+#endif
+}
+
+#ifndef GGUF_MAGIC
+#define GGUF_MAGIC 0x46554747
+#endif
+
+static bool parseSafetensorsHeaderInfo(const char* jsonBuf, uint64_t jsonLen, uint32_t* outTensorCount, uint64_t* outTotalParams, char* outDtypes, size_t outDtypesSz) {
+    if (!jsonBuf || jsonLen == 0) return false;
+    uint32_t tCount = 0;
+    uint64_t totalParams = 0;
+    char dtypeList[256] = {0};
+    const char* p = jsonBuf;
+    const char* end = jsonBuf + jsonLen;
+
+    while (p < end && *p != '{') p++;
+    if (p < end && *p == '{') p++;
+
+    while (p < end) {
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',')) p++;
+        if (p >= end || *p == '}') break;
+        if (*p != '"') { p++; continue; }
+        p++;
+        const char* keyStart = p;
+        while (p < end && *p != '"') {
+            if (*p == '\\' && p + 1 < end) p += 2;
+            else p++;
+        }
+        size_t klen = (size_t)(p - keyStart);
+        if (p < end && *p == '"') p++;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == ':')) p++;
+
+        bool isMeta = (klen == 12 && strncmp(keyStart, "__metadata__", 12) == 0);
+        if (isMeta) {
+            int depth = 0;
+            while (p < end) {
+                if (*p == '{') depth++;
+                else if (*p == '}') { depth--; if (depth <= 0) { p++; break; } }
+                p++;
+            }
+            continue;
+        }
+
+        if (p >= end || *p != '{') break;
+        p++;
+
+        tCount++;
+        uint64_t tParams = 1;
+        bool hasShape = false;
+        char curDtype[32] = {0};
+
+        while (p < end && *p != '}') {
+            while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',')) p++;
+            if (p >= end || *p == '}') break;
+            if (*p != '"') { p++; continue; }
+            p++;
+            const char* propStart = p;
+            while (p < end && *p != '"') p++;
+            size_t plen = (size_t)(p - propStart);
+            if (p < end && *p == '"') p++;
+            while (p < end && (*p == ' ' || *p == '\t' || *p == ':')) p++;
+
+            if (plen == 5 && strncmp(propStart, "dtype", 5) == 0 && *p == '"') {
+                p++;
+                const char* dtStart = p;
+                while (p < end && *p != '"') p++;
+                size_t dtlen = (size_t)(p - dtStart);
+                if (p < end && *p == '"') p++;
+                if (dtlen < sizeof(curDtype)) {
+                    strncpy(curDtype, dtStart, dtlen);
+                    curDtype[dtlen] = '\0';
+                    if (!strstr(dtypeList, curDtype)) {
+                        if (dtypeList[0] != '\0') strncat(dtypeList, ", ", sizeof(dtypeList) - strlen(dtypeList) - 1);
+                        strncat(dtypeList, curDtype, sizeof(dtypeList) - strlen(dtypeList) - 1);
+                    }
+                }
+            } else if (plen == 5 && strncmp(propStart, "shape", 5) == 0 && *p == '[') {
+                p++;
+                hasShape = true;
+                while (p < end && *p != ']') {
+                    while (p < end && (*p == ' ' || *p == '\t' || *p == ',')) p++;
+                    if (p < end && *p >= '0' && *p <= '9') {
+                        uint64_t dim = 0;
+                        while (p < end && *p >= '0' && *p <= '9') {
+                            dim = dim * 10 + (*p - '0');
+                            p++;
+                        }
+                        if (dim > 0) tParams *= dim;
+                    } else if (p < end && *p != ']') {
+                        p++;
+                    }
+                }
+                if (p < end && *p == ']') p++;
+            } else {
+                while (p < end && *p != ',' && *p != '}') p++;
+            }
+        }
+        if (p < end && *p == '}') p++;
+        if (hasShape) totalParams += tParams;
+    }
+
+    if (outTensorCount) *outTensorCount = tCount;
+    if (outTotalParams) *outTotalParams = totalParams;
+    if (outDtypes && outDtypesSz > 0) {
+        strncpy(outDtypes, dtypeList[0] ? dtypeList : "F32", outDtypesSz - 1);
+        outDtypes[outDtypesSz - 1] = '\0';
+    }
+    return true;
+}
+
 // ============================================================================
 // 3. Model Inspection Info API
 // ============================================================================
@@ -1002,6 +1130,189 @@ bool rmdlUnmapModel(ObjDict* modelDict) {
 Value rmdlGetModelInfo(const char* filepath) {
     if (filepath == NULL) return NONE_VAL;
 
+    // 1. Check if GGUF format
+    if (hasModelExt(filepath, ".gguf")) {
+        FILE* f = fopen(filepath, "rb");
+        if (f) {
+            uint32_t magic = 0, version = 0;
+            uint64_t tensorCount = 0, metadataCount = 0;
+            if (fread(&magic, sizeof(uint32_t), 1, f) == 1 && magic == GGUF_MAGIC &&
+                fread(&version, sizeof(uint32_t), 1, f) == 1 &&
+                fread(&tensorCount, sizeof(uint64_t), 1, f) == 1 &&
+                fread(&metadataCount, sizeof(uint64_t), 1, f) == 1) {
+                fseek(f, 0, SEEK_END);
+                long fsz = ftell(f);
+                fclose(f);
+
+                ObjDict* info = newDict();
+                push(OBJ_VAL(info));
+                dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("gguf")));
+                dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("GGUF")));
+                dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(version));
+                dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL((int)tensorCount));
+                dictSet(info, OBJ_VAL(keyStr("metadata_count")), INT_VAL((int)metadataCount));
+                dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+                return pop();
+            }
+            fclose(f);
+        }
+    }
+
+    // 2. Check if SafeTensors format (.safetensors)
+    if (hasModelExt(filepath, ".safetensors")) {
+        FILE* f = fopen(filepath, "rb");
+        if (f) {
+            uint8_t magic[8];
+            if (fread(magic, 1, 8, f) == 8) {
+                fseek(f, 0, SEEK_END);
+                long fsz = ftell(f);
+                fseek(f, 8, SEEK_SET);
+
+                if (memcmp(magic, "SAFETENS", 8) == 0) {
+                    uint32_t count = 0;
+                    if (fread(&count, sizeof(uint32_t), 1, f) == 1) {
+                        fclose(f);
+                        ObjDict* info = newDict();
+                        push(OBJ_VAL(info));
+                        dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("safetensors")));
+                        dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(count));
+                        dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+                        return pop();
+                    }
+                } else {
+                    uint64_t headerLen = 0;
+                    memcpy(&headerLen, magic, 8);
+                    if (headerLen > 0 && headerLen < 64 * 1024 * 1024) {
+                        char* jsonBuf = (char*)malloc((size_t)headerLen + 1);
+                        if (jsonBuf && fread(jsonBuf, 1, (size_t)headerLen, f) == headerLen) {
+                            jsonBuf[headerLen] = '\0';
+                            fclose(f);
+                            uint32_t tCount = 0;
+                            uint64_t totalParams = 0;
+                            char dtypesBuf[256] = {0};
+                            parseSafetensorsHeaderInfo(jsonBuf, headerLen, &tCount, &totalParams, dtypesBuf, sizeof(dtypesBuf));
+                            free(jsonBuf);
+
+                            ObjDict* info = newDict();
+                            push(OBJ_VAL(info));
+                            dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("safetensors")));
+                            dictSet(info, OBJ_VAL(keyStr("header_bytes")), NUMBER_VAL((double)headerLen));
+                            dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
+                            dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
+                            dictSet(info, OBJ_VAL(keyStr("dtypes")), OBJ_VAL(keyStr(dtypesBuf[0] ? dtypesBuf : "F32")));
+                            dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+                            return pop();
+                        }
+                        if (jsonBuf) free(jsonBuf);
+                    }
+                }
+            }
+            fclose(f);
+        }
+    }
+
+    // 3. Check if ONNX format (.onnx)
+    if (hasModelExt(filepath, ".onnx")) {
+        char errBuf[256];
+        Value loaded = onnxImportFile(filepath, errBuf, sizeof(errBuf));
+        if (!IS_NONE(loaded) && IS_DICT(loaded)) {
+            ObjDict* mDict = AS_DICT(loaded);
+            uint32_t tCount = 0;
+            uint64_t totalParams = 0;
+            uint32_t layerCount = 0;
+
+            Value sdVal;
+            if (dictGetByCString(mDict, "state_dict", &sdVal) && IS_DICT(sdVal)) {
+                ObjDict* sd = AS_DICT(sdVal);
+                for (int i = 0; i < sd->capacity; i++) {
+                    if (sd->entries[i].isOccupied && !sd->entries[i].isTombstone) {
+                        tCount++;
+                        if (IS_TENSOR(sd->entries[i].value)) {
+                            totalParams += (uint64_t)AS_TENSOR(sd->entries[i].value)->totalElements;
+                        }
+                    }
+                }
+            }
+            Value lVal;
+            if (dictGetByCString(mDict, "layers", &lVal) && IS_LIST(lVal)) {
+                layerCount = (uint32_t)AS_LIST(lVal)->items.count;
+            }
+
+            long fsz = 0;
+            FILE* f = fopen(filepath, "rb");
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                fsz = ftell(f);
+                fclose(f);
+            }
+
+            ObjDict* info = newDict();
+            push(OBJ_VAL(info));
+            dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("onnx")));
+            dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
+            dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
+            dictSet(info, OBJ_VAL(keyStr("layer_count")), INT_VAL(layerCount));
+            dictSet(info, OBJ_VAL(keyStr("file_size")), NUMBER_VAL((double)fsz));
+            return pop();
+        }
+    }
+
+    // 4. Check if Apple MLX directory (contains config.json)
+    {
+        char cfgPath[512];
+        snprintf(cfgPath, sizeof(cfgPath), "%s/config.json", filepath);
+        FILE* fCfg = fopen(cfgPath, "rb");
+        if (fCfg) {
+            fseek(fCfg, 0, SEEK_END);
+            long cfgLen = ftell(fCfg);
+            fseek(fCfg, 0, SEEK_SET);
+            char* cfgBuf = (char*)malloc((size_t)cfgLen + 1);
+            if (cfgBuf && fread(cfgBuf, 1, (size_t)cfgLen, fCfg) == (size_t)cfgLen) {
+                cfgBuf[cfgLen] = '\0';
+                fclose(fCfg);
+
+                ObjDict* info = newDict();
+                push(OBJ_VAL(info));
+                dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("mlx")));
+
+                // Scan weights safetensors in mlx directory
+                char stPath[512];
+                snprintf(stPath, sizeof(stPath), "%s/model.safetensors", filepath);
+                FILE* fSt = fopen(stPath, "rb");
+                if (!fSt) {
+                    snprintf(stPath, sizeof(stPath), "%s/weights.safetensors", filepath);
+                    fSt = fopen(stPath, "rb");
+                }
+                if (fSt) {
+                    uint8_t hMagic[8];
+                    if (fread(hMagic, 1, 8, fSt) == 8) {
+                        uint64_t hLen = 0;
+                        memcpy(&hLen, hMagic, 8);
+                        if (hLen > 0 && hLen < 64 * 1024 * 1024) {
+                            char* jBuf = (char*)malloc((size_t)hLen + 1);
+                            if (jBuf && fread(jBuf, 1, (size_t)hLen, fSt) == hLen) {
+                                jBuf[hLen] = '\0';
+                                uint32_t tCount = 0;
+                                uint64_t totalParams = 0;
+                                char dtBuf[64] = {0};
+                                parseSafetensorsHeaderInfo(jBuf, hLen, &tCount, &totalParams, dtBuf, sizeof(dtBuf));
+                                dictSet(info, OBJ_VAL(keyStr("tensor_count")), INT_VAL(tCount));
+                                dictSet(info, OBJ_VAL(keyStr("total_parameters")), NUMBER_VAL((double)totalParams));
+                                free(jBuf);
+                            }
+                        }
+                    }
+                    fclose(fSt);
+                }
+                free(cfgBuf);
+                return pop();
+            }
+            if (cfgBuf) free(cfgBuf);
+            fclose(fCfg);
+        }
+    }
+
+    // 5. Default Native Rudy RMDL binary model (.rmdl)
     FILE* f = fopen(filepath, "rb");
     if (!f) return NONE_VAL;
 
@@ -1020,6 +1331,7 @@ Value rmdlGetModelInfo(const char* filepath) {
 
     ObjDict* info = newDict();
     push(OBJ_VAL(info));
+    dictSet(info, OBJ_VAL(keyStr("format")), OBJ_VAL(keyStr("rmdl")));
     dictSet(info, OBJ_VAL(keyStr("magic")), OBJ_VAL(keyStr("RMDL")));
     dictSet(info, OBJ_VAL(keyStr("version")), INT_VAL(header.version));
     dictSet(info, OBJ_VAL(keyStr("flags")), INT_VAL(header.flags));
@@ -1044,27 +1356,103 @@ Value rmdlGetModelInfo(const char* filepath) {
 
 Value torchExportModelNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_DICT(args[0]) || !IS_STRING(args[1])) {
-        runtimeError("torch.export_model(model, filepath, [meta_dict], [precision]) requires model dict and string path.");
+        runtimeError("torch.export_model(model, filepath, [meta_dict/options], [precision]) requires model dict and string path.");
         return BOOL_VAL(false);
     }
     ObjDict* model = AS_DICT(args[0]);
     const char* filepath = AS_CSTRING(args[1]);
     ObjDict* meta = NULL;
     uint32_t flags = 0;
+    const char* precStr = NULL;
+    bool dynamicAxes = false;
+    const char* loraPath = NULL;
+    float loraScale = 1.0f;
 
     if (argCount >= 3) {
         if (IS_DICT(args[2])) {
             meta = AS_DICT(args[2]);
+            Value v;
+            if (dictGetByCString(meta, "precision", &v) && IS_STRING(v)) precStr = AS_CSTRING(v);
+            if (dictGetByCString(meta, "dynamic_axes", &v) && IS_BOOL(v)) dynamicAxes = AS_BOOL(v);
+            if (dictGetByCString(meta, "lora", &v) && IS_STRING(v)) loraPath = AS_CSTRING(v);
+            if (dictGetByCString(meta, "lora_scale", &v) && IS_NUMBER(v)) loraScale = (float)AS_NUMBER(v);
             if (argCount >= 4 && IS_STRING(args[3])) {
-                flags = parsePrecisionFlag(AS_CSTRING(args[3]));
+                precStr = AS_CSTRING(args[3]);
+                flags = parsePrecisionFlag(precStr);
             }
         } else if (IS_STRING(args[2])) {
-            flags = parsePrecisionFlag(AS_CSTRING(args[2]));
+            precStr = AS_CSTRING(args[2]);
+            flags = parsePrecisionFlag(precStr);
+            if (argCount >= 4 && IS_BOOL(args[3])) {
+                dynamicAxes = AS_BOOL(args[3]);
+            }
         }
     }
+    if (precStr && flags == 0) {
+        flags = parsePrecisionFlag(precStr);
+    }
 
-    bool ok = rmdlExportModelEx(model, filepath, meta, flags);
-    return BOOL_VAL(ok);
+    // 1. Check if ONNX format (.onnx)
+    if (hasModelExt(filepath, ".onnx")) {
+        char tmpRmdl[512];
+        snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+        if (!rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
+            remove(tmpRmdl);
+            return BOOL_VAL(false);
+        }
+        bool ok = convertRmdlToOnnxEx2(tmpRmdl, filepath, loraPath, loraScale, dynamicAxes);
+        remove(tmpRmdl);
+        return BOOL_VAL(ok);
+    }
+    // 2. Check if SafeTensors format (.safetensors)
+    else if (hasModelExt(filepath, ".safetensors")) {
+        char tmpRmdl[512];
+        snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+        if (!rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
+            remove(tmpRmdl);
+            return BOOL_VAL(false);
+        }
+        RmdlToSafetensorsStats st;
+        memset(&st, 0, sizeof(st));
+        bool ok = convertRmdlToSafetensorsEx(tmpRmdl, filepath, precStr ? precStr : "bf16", loraPath, loraScale, 0, &st);
+        remove(tmpRmdl);
+        return BOOL_VAL(ok);
+    }
+    // 3. Check if GGUF format (.gguf)
+    else if (hasModelExt(filepath, ".gguf")) {
+        RmdlToGgufStats st;
+        memset(&st, 0, sizeof(st));
+        bool ok = exportDictToGguf(model, filepath, precStr ? precStr : "q8_0", meta, &st);
+        if (!ok) {
+            char tmpRmdl[512];
+            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
+                ok = convertRmdlToGgufEx(tmpRmdl, filepath, precStr ? precStr : "q8_0", loraPath, loraScale, &st);
+                remove(tmpRmdl);
+            }
+        }
+        return BOOL_VAL(ok);
+    }
+    // 4. Check if Apple MLX directory (ends in / or \ or .mlx)
+    else {
+        size_t fLen = strlen(filepath);
+        if ((fLen > 0 && (filepath[fLen - 1] == '/' || filepath[fLen - 1] == '\\')) || hasModelExt(filepath, ".mlx")) {
+            char tmpRmdl[512];
+            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s/tmp_exp_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            if (!rmdlExportModelEx(model, tmpRmdl, meta, flags)) {
+                remove(tmpRmdl);
+                return BOOL_VAL(false);
+            }
+            RmdlToMlxStats st;
+            memset(&st, 0, sizeof(st));
+            bool ok = convertRmdlToMlxEx(tmpRmdl, filepath, precStr ? precStr : "bf16", loraPath, loraScale, &st);
+            remove(tmpRmdl);
+            return BOOL_VAL(ok);
+        }
+        // 5. Default Native Rudy RMDL binary container
+        bool ok = rmdlExportModelEx(model, filepath, meta, flags);
+        return BOOL_VAL(ok);
+    }
 }
 
 Value torchLoadModelNative(int argCount, Value* args) {
@@ -1072,7 +1460,114 @@ Value torchLoadModelNative(int argCount, Value* args) {
         runtimeError("torch.load_model(filepath, [gpu=True]) requires a string path.");
         return NONE_VAL;
     }
-    Value loaded = rmdlLoadModel(AS_CSTRING(args[0]));
+    const char* filepath = AS_CSTRING(args[0]);
+    Value loaded = NONE_VAL;
+
+    // 1. Check if ONNX format (.onnx)
+    if (hasModelExt(filepath, ".onnx")) {
+        char errBuf[256];
+        loaded = onnxImportFile(filepath, errBuf, sizeof(errBuf));
+        if (IS_NONE(loaded)) {
+            runtimeError("torch.load_model failed to load ONNX file '%s': %s", filepath, errBuf[0] ? errBuf : "invalid model");
+            return NONE_VAL;
+        }
+    }
+    // 2. Check if SafeTensors format (.safetensors)
+    else if (hasModelExt(filepath, ".safetensors")) {
+        char dirBuf[512];
+        strncpy(dirBuf, filepath, sizeof(dirBuf) - 1);
+        dirBuf[sizeof(dirBuf) - 1] = '\0';
+        char* lastSlash = strrchr(dirBuf, '/');
+        if (!lastSlash) lastSlash = strrchr(dirBuf, '\\');
+        char configPath[512];
+        if (lastSlash) {
+            *lastSlash = '\0';
+            snprintf(configPath, sizeof(configPath), "%s/config.json", dirBuf);
+        } else {
+            snprintf(configPath, sizeof(configPath), "config.json");
+        }
+
+        FILE* fCfg = fopen(configPath, "rb");
+        bool convertedTransformer = false;
+        if (fCfg) {
+            fclose(fCfg);
+            char tmpRmdl[512];
+            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_st_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            MlxConvertStats st;
+            memset(&st, 0, sizeof(st));
+            if (convertMlxToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
+                loaded = rmdlLoadModel(tmpRmdl);
+                remove(tmpRmdl);
+                if (!IS_NONE(loaded)) {
+                    convertedTransformer = true;
+                }
+            } else {
+                remove(tmpRmdl);
+            }
+        }
+
+        if (!convertedTransformer) {
+            Value rawLoaded = safetensorsLoadNative(1, args);
+            if (IS_DICT(rawLoaded)) {
+                ObjDict* stDict = AS_DICT(rawLoaded);
+                ObjDict* modelDict = newDict();
+                push(OBJ_VAL(modelDict));
+                dictSetByCString(modelDict, "type", OBJ_VAL(copyCString("Module")));
+                dictSetByCString(modelDict, "source", OBJ_VAL(copyCString("safetensors")));
+                dictSetByCString(modelDict, "source_path", OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+                dictSetByCString(modelDict, "state_dict", rawLoaded);
+                for (int i = 0; i < stDict->capacity; i++) {
+                    if (stDict->entries[i].isOccupied && !stDict->entries[i].isTombstone) {
+                        dictSet(modelDict, stDict->entries[i].key, stDict->entries[i].value);
+                    }
+                }
+                pop();
+                loaded = OBJ_VAL(modelDict);
+            } else {
+                loaded = rawLoaded;
+            }
+        }
+    }
+    // 3. Check if GGUF format (.gguf)
+    else if (hasModelExt(filepath, ".gguf")) {
+        char tmpRmdl[512];
+        snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_gguf_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+        GgufConvertStats st;
+        memset(&st, 0, sizeof(st));
+        if (convertGgufToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
+            loaded = rmdlLoadModel(tmpRmdl);
+            remove(tmpRmdl);
+        } else {
+            remove(tmpRmdl);
+            runtimeError("torch.load_model failed to convert and load GGUF model '%s'", filepath);
+            return NONE_VAL;
+        }
+    }
+    // 4. Check if Apple MLX Directory (contains config.json)
+    else {
+        char testCfg[512];
+        snprintf(testCfg, sizeof(testCfg), "%s/config.json", filepath);
+        FILE* fTest = fopen(testCfg, "rb");
+        if (fTest) {
+            fclose(fTest);
+            char tmpRmdl[512];
+            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s/tmp_mlx_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            MlxConvertStats st;
+            memset(&st, 0, sizeof(st));
+            if (convertMlxToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
+                loaded = rmdlLoadModel(tmpRmdl);
+                remove(tmpRmdl);
+            } else {
+                remove(tmpRmdl);
+                runtimeError("torch.load_model failed to convert and load Apple MLX model from '%s'", filepath);
+                return NONE_VAL;
+            }
+        } else {
+            // 5. Native Rudy RMDL binary container
+            loaded = rmdlLoadModel(filepath);
+        }
+    }
+
     if (IS_DICT(loaded) && argCount >= 2) {
         ObjDict* dict = AS_DICT(loaded);
         if (IS_BOOL(args[1])) {

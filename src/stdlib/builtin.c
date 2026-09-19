@@ -8,6 +8,9 @@
 #include "rudy/ai/gguf.h"
 #include "rudy/ai/ai_gguf_converter.h"
 #include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_rmdl_to_safetensors.h"
+#include "rudy/ai/ai_rmdl_to_mlx.h"
+#include "rudy/ai/onnx_import.h"
 #include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/tooling/mobile.h"
 #include "rudy/tooling/mobile_toolchain.h"
@@ -145,15 +148,26 @@ void registerStandardModules(void) {
     ObjModule* rmdlMod = getOrCreateModule("rmdl");
     defineNativeInTable(&rmdlMod->globals, "to_gguf", rmdlToGgufNative, -1);
     defineNativeInTable(&rmdlMod->globals, "convert_to_gguf", rmdlToGgufNative, -1);
+    defineNativeInTable(&rmdlMod->globals, "to_safetensors", rmdlToSafetensorsNative, -1);
+    defineNativeInTable(&rmdlMod->globals, "to_mlx", rmdlToMlxNative, -1);
+    defineNativeInTable(&rmdlMod->globals, "to_onnx", rmdlToOnnxNative, -1);
 
-    // 68b. safetensors & mlx converters to rmdl
+    // 68b. safetensors & mlx converters to rmdl & from rmdl
     ObjModule* safeMod = getOrCreateModule("safetensors");
     defineNativeInTable(&safeMod->globals, "to_rmdl", safetensorsToRmdlNative, -1);
     defineNativeInTable(&safeMod->globals, "convert_to_rmdl", safetensorsToRmdlNative, -1);
+    defineNativeInTable(&safeMod->globals, "from_rmdl", safetensorsFromRmdlNative, -1);
 
     ObjModule* mlxMod = getOrCreateModule("mlx");
     defineNativeInTable(&mlxMod->globals, "to_rmdl", mlxToRmdlNative, -1);
     defineNativeInTable(&mlxMod->globals, "convert_to_rmdl", mlxToRmdlNative, -1);
+    defineNativeInTable(&mlxMod->globals, "from_rmdl", mlxFromRmdlNative, -1);
+    defineNativeInTable(&mlxMod->globals, "load", mlxLoadNative, -1);
+
+    ObjModule* onnxMod = getOrCreateModule("onnx");
+    defineNativeInTable(&onnxMod->globals, "from_rmdl", onnxFromRmdlNative, -1);
+    defineNativeInTable(&onnxMod->globals, "to_rmdl", onnxToRmdlNative, -1);
+    defineNativeInTable(&onnxMod->globals, "load", onnxLoadNative, 1);
 
     // 68. mobile module
     ObjModule* mobileMod = getOrCreateModule("mobile");

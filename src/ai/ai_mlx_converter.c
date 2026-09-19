@@ -489,7 +489,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
                 if (strcmp(rawTensors[i].dtype, "U32") == 0) {
                     inFeatures = rawTensors[i].shape[1] * 8;
                 } else if (strcmp(rawTensors[i].dtype, "U8") == 0) {
-                    inFeatures = rawTensors[i].shape[1] * 2;
+                    inFeatures = (quantBits == 8) ? rawTensors[i].shape[1] : (rawTensors[i].shape[1] * 2);
                 } else {
                     inFeatures = scalesCols * (uint64_t)groupSize;
                 }
@@ -687,7 +687,7 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
             uint32_t scalesCols = (uint32_t)rawTensors[sIdx].shape[rawTensors[sIdx].ndim - 1];
             int gSize = (scalesCols > 0) ? (int)(cols / scalesCols) : groupSize;
 
-            size_t wRowBytes = (wDType == MLX_DTYPE_U32) ? (cols / 8) * sizeof(uint32_t) : (cols / 2);
+            size_t wRowBytes = (wDType == MLX_DTYPE_U32) ? (cols / 8) * sizeof(uint32_t) : ((quantBits == 8) ? cols : (cols / 2));
             size_t sRowBytes = (size_t)scalesCols * (sDType == MLX_DTYPE_F32 ? 4 : 2);
             size_t bRowBytes = (bIdx >= 0) ? (size_t)scalesCols * (bDType == MLX_DTYPE_F32 ? 4 : 2) : 0;
 
@@ -861,6 +861,7 @@ Value mlxToRmdlNative(int argCount, Value* args) {
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyCString("status")), OBJ_VAL(copyCString("ok")));
     dictSet(d, OBJ_VAL(copyCString("architecture")), OBJ_VAL(copyCString(st.architecture)));
     dictSet(d, OBJ_VAL(copyCString("total_layers")), INT_VAL(st.totalLayers));
     dictSet(d, OBJ_VAL(copyCString("total_tensors")), INT_VAL(st.convertedTensors));
@@ -879,6 +880,46 @@ Value mlxToRmdlNative(int argCount, Value* args) {
 
 Value safetensorsToRmdlNative(int argCount, Value* args) {
     return mlxToRmdlNative(argCount, args);
+}
+
+Value mlxLoadNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("mlx.load(path, [precision, gpu=True]) requires a string path.");
+        return NONE_VAL;
+    }
+    const char* inPath = AS_CSTRING(args[0]);
+    const char* prec = "q4_k_m";
+    if (argCount >= 2 && IS_STRING(args[1])) {
+        prec = AS_CSTRING(args[1]);
+    }
+
+    char tmpRmdl[512];
+    snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_mlx_%u_%u.rmdl", inPath, (unsigned)clock(), (unsigned)rand());
+
+    MlxConvertStats st;
+    memset(&st, 0, sizeof(st));
+    if (!convertMlxToRmdl(inPath, tmpRmdl, prec, 0, &st)) {
+        remove(tmpRmdl);
+        runtimeError("Failed to load Apple MLX model from '%s'", inPath);
+        return NONE_VAL;
+    }
+
+    Value model = rmdlLoadModel(tmpRmdl);
+    remove(tmpRmdl);
+
+    if (IS_DICT(model) && argCount >= 2) {
+        ObjDict* dict = AS_DICT(model);
+        Value lastArg = args[argCount - 1];
+        if (IS_BOOL(lastArg)) {
+            dictSetByCString(dict, "use_gpu", lastArg);
+        } else if (IS_DICT(lastArg)) {
+            ObjDict* opt = AS_DICT(lastArg);
+            Value v;
+            if (dictGetByCString(opt, "gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+            if (dictGetByCString(opt, "use_gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+        }
+    }
+    return model;
 }
 
 int handleMlxToRmdlCommand(int argc, const char** argv) {

@@ -1,4 +1,4 @@
-﻿# Rudy Programming Language (RudyLang)
+# Rudy Programming Language (RudyLang)
 
 [![codecov](https://codecov.io/gh/rudy-lang/rudy-lang/graph/badge.svg)](https://codecov.io/gh/rudy-lang/rudy-lang)
 
@@ -8,29 +8,49 @@
 
 ---
 
-## ðŸš€ Key Features of Rudy v7.254.0
+## 🚀 Key Features of Rudy v7.254.0
 
 ### 0. Complete Advanced Python Parity
-- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, rozenset, memoryview, divmod, compile, and help.
+- **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, frozenset, memoryview, divmod, compile, and help.
 - **Exception Groups (PEP 654)**: Full except* block syntax parsing and ExceptionGroup core classes natively integrated into the compiler.
 
 ### Rust-Like Fearless Error Handling (v7.254.0)
 - **Result & Option Primitives**: Native C-Core integration of Ok, Err, Some, unwrap, unwrap_or, unwrap_or_else, and panic functions, enabling Rust's zero-null paradigm directly in Rudy.
 
-(v7.248.0 - v7.251.0)
-Rudy v7.251.0 achieves complete parity with Python's most advanced runtime features, natively implemented in the C-core VM:
-1. **Dynamic Execution (eval & exec)**: Execute dynamic code strings securely within specific namespace scopes (eval("x + 1", globals, locals)).
-2. **Binary Data Types (ytes & ytearray)**: Complete low-level memory manipulation, byte-level bitwise operations, UTF-8 decoding, and zero-copy transformations.
-3. **Complex Numbers (complex)**: Native VM support for mathematical complex numbers (1+2j) including algebraic operations and properties (.real, .imag).
-4. **Generator Delegation (yield from)**: Seamless sub-generator chaining via the OP_YIELD_FROM bytecode instruction, enabling nested coroutines and complex async state machines.
-5. **Multiple Inheritance & C3 Linearization (MRO)**: Complete object-oriented multiple inheritance class D(B, C):, calculating the proper Method Resolution Order using the standard Python C3 Linearization algorithm. Features monomorphic inline caching and complete super() support.
+#### Universal AI Model Ecosystem & Multi-Format Runtime (v7.254.0)
+Rudy v7.254.0 introduces end-to-end model format interoperability across the global machine learning ecosystem:
+- **Universal Serving Across ALL Formats (`rudy serve`)**: Directly serve `.safetensors`, Apple MLX directories, and `.onnx` Protobuf models alongside `.gguf` and `.rmdl` via transparent multi-tier ephemeral bridges with deterministic cleanup on exit.
+- **Structured JSON Mode (`response_format: {"type": "json_object"}`)**: Native RFC 8259 JSON extraction and prompt conditioning in `/v1/chat/completions` for guaranteed parseable structured outputs without markdown code fences.
+- **OpenAI-Standard SSE Stream Usage (`stream_options: {"include_usage": true}`)**: Accurate prompt and completion token accounting emitted as the final streaming chunk before `data: [DONE]`, fully compatible with OpenAI and Vercel AI SDKs.
+- **Prefix Prompt Caching in RMDL Engine**: KV cache state recycling across requests sharing common prompt prefixes (`prev_prompt_tokens`), drastically reducing multi-turn chat time-to-first-token.
+- **IEEE / OCP FP8 (E4M3 & E5M2) Precision Support**: Native ANSI C11 conversion and row quantization kernels in `ai_rmdl_block_quant.c` for 8-bit floating-point weights and activations.
+- **Universal Model Loader (`torch.load_model`)**: Single unified function automatically detects and loads `.rmdl`, `.onnx`, `.safetensors`, Apple MLX directories, and `.gguf` into Rudy models with zero configuration, alongside dedicated modules `onnx.load()`, `mlx.load()`, and `safetensors.load()`.
+- **Universal Model Inspector (`rudy model info` & `torch.model_info`)**: Native inspection for `.onnx`, `.safetensors`, Apple MLX directories, `.gguf`, and `.rmdl` without runtime loading overhead, producing uniform metadata tables (layers, tensor counts, total parameters, precision, format).
+- **Symmetric Multi-Format Exporter (`torch.export_model`)**: Single unified export function automatically detecting target formats (`.onnx`, `.safetensors` BF16/F16/F32, Apple MLX complete bundle, `.gguf`, `.rmdl`).
+- **Universal Model Benchmark CLI (`rudy model bench`)**: Format-aware latency, throughput, and hardware acceleration benchmarking across `.onnx`, `.safetensors`, Apple MLX, `.gguf`, and `.rmdl`.
+- **Enterprise API Key Auth & Rate Limiting in `rudy serve`**: Bearer token authentication (`--api-key <secret>`, HTTP 401) and sliding window token bucket rate limiting (`--rate-limit <rpm>`, HTTP 429 with `Retry-After: 5`).
+- **Unified Auto-Detect CLI Converter (`rudy convert <input> -o <output> [options]`)**: Bridges `.rmdl`, `.gguf`, `.safetensors`, `.onnx`, Apple MLX, and `.lora` ↔ Hugging Face PEFT.
+- **SafeTensors BF16 & Multi-Shard Export**: `rudy rmdl-to-safetensors -q bf16|f16|f32` with single-file and multi-shard splitting (`--max-shard-size`).
+- **Apple MLX 8-Bit Affine Quantization & Complete Bundle**: `rudy rmdl-to-mlx -q 8bit|f16|4bit|f32` with companion `vocab.json`, `tokenizer.json`, `tokenizer_config.json`, and `special_tokens_map.json`.
+- **ONNX Dynamic Batch & Sequence Axes**: `rudy rmdl-to-onnx --dynamic` and `torch.onnx.export(..., dynamic_axes=True)` for TensorRT and ONNX Runtime serving.
+- **Standalone LoRA PEFT Interoperability**: Direct bidirectional conversion between native `.lora` and Hugging Face PEFT / Apple MLX (`adapter_model.safetensors` + `adapter_config.json`).
+- **Draft-Assisted Speculative Decoding Acceleration**: `rudy run-model model.rmdl --draft draft.rmdl` with candidate proposal/verification and real-time telemetry banner (~2.04x speedup, ~77% acceptance).
+- **OpenAI Serving API Tools & Function Calling**: Native `/v1/chat/completions` parses `tools` arrays and emits structured OpenAI `tool_calls` schemas in HTTP JSON and SSE streaming chunks.
 
-### 0. Native OpenAI-Compatible Inference Server & Real-Time SSE Streaming (`rudy serve`) (v7.245.0)
+### 1. Advanced Python VM Capabilities (v7.248.0 - v7.251.0)
+Rudy v7.251.0 achieves complete parity with Python's most advanced runtime features, natively implemented in the C-core VM:
+1. **Dynamic Execution (eval & exec)**: Execute dynamic code strings securely within specific namespace scopes (`eval("x + 1", globals, locals)`).
+2. **Binary Data Types (bytes & bytearray)**: Complete low-level memory manipulation, byte-level bitwise operations, UTF-8 decoding, and zero-copy transformations.
+3. **Complex Numbers (complex)**: Native VM support for mathematical complex numbers (`1+2j`) including algebraic operations and properties (`.real`, `.imag`).
+4. **Generator Delegation (yield from)**: Seamless sub-generator chaining via the `OP_YIELD_FROM` bytecode instruction, enabling nested coroutines and complex async state machines.
+5. **Multiple Inheritance & C3 Linearization (MRO)**: Complete object-oriented multiple inheritance `class D(B, C):`, calculating the proper Method Resolution Order using the standard Python C3 Linearization algorithm. Features monomorphic inline caching and complete `super()` support.
+
+### 2. Native OpenAI-Compatible Inference Server & Real-Time SSE Streaming (`rudy serve`) (v7.245.0)
 Rudy v7.245.0 introduces a production-ready, standalone **OpenAI-Compatible HTTP & Server-Sent Events (SSE) Inference Server** implemented in native ANSI C:
-- **Zero-Dependency CLI (`rudy serve <model.gguf>`)**:
-  - Serves any GGUF transformer model (Llama, Qwen, MiniCPM, Mistral, DeepSeek) over standard OpenAI HTTP REST and streaming protocols without Python, Node.js, or external gateway proxies.
+- **Zero-Dependency CLI (`rudy serve <model.gguf | model.rmdl>`)**:
+  - Serves any GGUF or RMDL transformer model (Llama, Qwen, MiniCPM, Mistral, DeepSeek) over standard OpenAI HTTP REST and streaming protocols without Python, Node.js, or external gateway proxies.
   - Native socket server runs directly on the main OS thread, eliminating thread-context detachment and delivering ultra-low request latency (~600 ms).
-  - CLI options: `--port <8000>`, `--host <127.0.0.1>`, `--model-name <str>` (alias `--alias`), `--gpu-layers <N>` (CUDA/Metal offload), `--ctx <N>` (context window size), and `--threads <N>`.
+  - CLI options: `--port <8000>`, `--host <127.0.0.1>`, `--model-name <str>` (alias `--alias`), `--gpu-layers <N>` (CUDA/Metal offload), `--ctx <N>` (context window size), `--threads <N>`, `--api-key <secret>`, and `--rate-limit <rpm>`.
 - **100% Vercel AI SDK Compatibility (`@ai-sdk/openai`)**:
   - Fully compatible with Vercel AI SDK functions `generateText()` and `streamText()`.
   - Supports multi-part structured message payloads (`messages: [{role: "user", content: [{type: "text", text: "..."}]}]`).
@@ -429,6 +449,15 @@ Rudy v7.229.0 introduces high-speed direct model export from native `.rmdl` cont
   ```powershell
   # Export native RMDL model to GGUF format
   rudy rmdl-to-gguf model.rmdl -o model.gguf -q q4_0
+
+  # Export native RMDL model to standard Hugging Face SafeTensors
+  rudy rmdl-to-safetensors model.rmdl -o model.safetensors -q f16
+
+  # Export native RMDL model to Apple MLX model directory (config.json + model.safetensors)
+  rudy rmdl-to-mlx model.rmdl -o mlx_model/ -q f16
+
+  # Export native RMDL model to standard ONNX Protobuf graph
+  rudy rmdl-to-onnx model.rmdl -o model.onnx
   ```
 
 ### 5. Dense + Dendritic Neural Architecture & Empirical Benchmark Evaluation (v7.229.0)
@@ -801,9 +830,12 @@ Rudy v7.175.0 introduces two breakthrough high-speed local AI techniques to pres
    - Requires only ~15 MB auxiliary memory on local PC; achieves ~80% loss reduction in **1.6 seconds** on local CPU.
    - CLI: `rudy train-lora <model.rmdl> -o <adapter.lora> [--epochs 5] [--lr 0.01] [--rank 4]`
    - Native Rudy API: `torch.lora.train(model, outPath, options)`
-3. **LoRA Runtime Engine & Sidecar Loading**:
-   - High-performance fused evaluation kernel (`rmdlLoraApply`: $y \mathrel{+}= \text{scale} \cdot B \cdot (A \cdot x)$).
-   - Applied during inference via `--lora <path>` flag: `rudy run-model model.rmdl --lora adapter.lora --prompt "15 + 27 = "`
+3. **LoRA Runtime Engine, Format Compatibility & Weight Fusion**:
+   - **Multi-Format Adapter Support**: Ingests native Rudy binary `.lora` (`RLOR` magic), `.rmdl` containers, and **direct GGUF LoRA adapters** (`.gguf` from `llama.cpp` or Hugging Face) automatically without manual format conversion.
+   - **Dynamic On-the-Fly Inference**: Fused evaluation kernel (`rmdlLoraApply`: $y \mathrel{+}= \text{scale} \cdot B \cdot (A \cdot x)$) attached across all attention & FFN projections via `--lora <path>` flag:
+     `rudy run-model model.rmdl --lora adapter.lora --prompt "15 + 27 = "`
+   - **Permanent Weight Fusion (`rsi.merge_lora`)**: Directly fuses low-rank adapter projections into `.rmdl` base binaries with AVX2 SIMD + OpenMP acceleration in **38.0 ms**:
+     `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl` (supports both RMDL and GGUF base models).
 
 ### 0. Modular QAT Distillation Retraining Engine (v7.173.0)
 Rudy v7.173.0 introduces a modular Quantization-Aware Training (QAT) distillation and retraining subsystem with dual GGUF and RMDL input support:

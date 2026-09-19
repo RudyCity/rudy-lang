@@ -28,6 +28,7 @@ typedef struct {
 
 /* Core C API for RMDL to GGUF conversion */
 bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* precision, RmdlToGgufStats* stats);
+bool convertRmdlToGgufEx(const char* rmdlPath, const char* ggufPath, const char* precision, const char* loraPath, float loraScale, RmdlToGgufStats* stats);
 bool exportDictToGguf(ObjDict* model, const char* ggufPath, const char* precision, ObjDict* extraMeta, RmdlToGgufStats* stats);
 
 /* Native language bindings for Rudy */

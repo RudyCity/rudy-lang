@@ -129,6 +129,11 @@ typedef struct {
     int n_cpu_tensors;    // remaining weights served from CPU (AVX2/OpenMP)
     bool gpu_resident;    // activations stay in VRAM between GEMVs (needs new DLL)
     bool gpu_fallback_cpu; // resident path failed mid-flight -> use CPU GEMV
+
+    /* Prefix Prompt Cache: reuse KV cache for shared multi-turn prefix tokens */
+    int32_t* prev_prompt_tokens;
+    int32_t  n_prev_prompt;
+    int32_t  prev_prompt_cap;
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API

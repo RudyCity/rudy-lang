@@ -951,7 +951,7 @@ void registerTorchModule(void) {
 
     // Submodules: torch.onnx
     ObjModule* onnxMod = getOrCreateModule("torch.onnx");
-    defineNativeInTable(&onnxMod->globals, "export", torchOnnxExportNative, 3);
+    defineNativeInTable(&onnxMod->globals, "export", torchOnnxExportNative, -1);
     tableSet(&torchMod->globals, copyString("onnx", 4), OBJ_VAL(onnxMod));
 
     // Module: safetensors

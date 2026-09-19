@@ -4,6 +4,7 @@
 #include "rudy/core/memory.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_quant_stream.h"
+#include "rudy/ai/ai_quant_pack.h"
 #include "rudy/core/value.h"
 #include "rudy/runtime/vm.h"
 #include <math.h>
@@ -819,36 +820,110 @@ Value safetensorsSaveNative(int argCount, Value* args) {
     FILE* f = fopen(path, "wb");
     if (!f) return BOOL_VAL(false);
 
-    // Write header: number of tensors
-    uint32_t count = 0;
-    for (int i = 0; i < dict->capacity; i++) {
-        if (dict->entries[i].isOccupied && IS_TENSOR(dict->entries[i].value)) count++;
-    }
-    fwrite("SAFETENS", 1, 8, f);
-    fwrite(&count, sizeof(uint32_t), 1, f);
+    // Build JSON metadata header for Hugging Face standard SafeTensors
+    size_t jsonCap = 4096;
+    size_t jsonLen = 0;
+    char* jsonBuf = (char*)malloc(jsonCap);
+    if (!jsonBuf) { fclose(f); return BOOL_VAL(false); }
 
+    strcpy(jsonBuf, "{\"__metadata__\":{\"format\":\"pt\",\"producer\":\"RudyLang\"}");
+    jsonLen = strlen(jsonBuf);
+
+    uint64_t currentOffset = 0;
     for (int i = 0; i < dict->capacity; i++) {
-        if (dict->entries[i].isOccupied && IS_TENSOR(dict->entries[i].value)) {
+        if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone && IS_TENSOR(dict->entries[i].value)) {
             char* name = valueToStringAlloc(dict->entries[i].key);
-            uint32_t nameLen = (uint32_t)strlen(name);
-            fwrite(&nameLen, sizeof(uint32_t), 1, f);
-            fwrite(name, 1, nameLen, f);
+            ObjTensor* t = AS_TENSOR(dict->entries[i].value);
+            uint64_t tBytes = (uint64_t)t->totalElements * sizeof(float);
+            uint64_t offStart = currentOffset;
+            uint64_t offEnd = currentOffset + tBytes;
+            currentOffset = offEnd;
+
+            char shapeStr[128] = "[";
+            for (int d = 0; d < t->ndim; d++) {
+                char dimBuf[32];
+                snprintf(dimBuf, sizeof(dimBuf), "%lld%s", (long long)t->shape[d], (d + 1 < t->ndim) ? "," : "");
+                strncat(shapeStr, dimBuf, sizeof(shapeStr) - strlen(shapeStr) - 1);
+            }
+            strncat(shapeStr, "]", sizeof(shapeStr) - strlen(shapeStr) - 1);
+
+            char entry[512];
+            snprintf(entry, sizeof(entry), ",\"%s\":{\"dtype\":\"F32\",\"shape\":%s,\"data_offsets\":[%llu,%llu]}",
+                     name, shapeStr, (unsigned long long)offStart, (unsigned long long)offEnd);
             free(name);
 
-            ObjTensor* t = AS_TENSOR(dict->entries[i].value);
-            uint32_t ndim = (uint32_t)t->ndim;
-            fwrite(&ndim, sizeof(uint32_t), 1, f);
-            for (int d = 0; d < t->ndim; d++) {
-                uint64_t s = (uint64_t)t->shape[d];
-                fwrite(&s, sizeof(uint64_t), 1, f);
+            size_t elen = strlen(entry);
+            if (jsonLen + elen + 2 >= jsonCap) {
+                jsonCap = (jsonCap + elen + 4096) * 2;
+                char* nb = (char*)realloc(jsonBuf, jsonCap);
+                if (!nb) { free(jsonBuf); fclose(f); return BOOL_VAL(false); }
+                jsonBuf = nb;
             }
-            uint64_t total = (uint64_t)t->totalElements;
-            fwrite(&total, sizeof(uint64_t), 1, f);
-            fwrite(t->data, sizeof(double), (size_t)t->totalElements, f);
+            strcat(jsonBuf, entry);
+            jsonLen += elen;
         }
     }
+    strcat(jsonBuf, "}");
+    jsonLen = strlen(jsonBuf);
+
+    uint64_t headerLen = (uint64_t)jsonLen;
+    fwrite(&headerLen, sizeof(uint64_t), 1, f);
+    fwrite(jsonBuf, 1, jsonLen, f);
+    free(jsonBuf);
+
+    // Write binary tensor buffers in standard IEEE 754 float32
+    for (int i = 0; i < dict->capacity; i++) {
+        if (dict->entries[i].isOccupied && !dict->entries[i].isTombstone && IS_TENSOR(dict->entries[i].value)) {
+            ObjTensor* t = AS_TENSOR(dict->entries[i].value);
+            size_t nElems = (size_t)t->totalElements;
+            float* fBuf = (float*)malloc(nElems * sizeof(float));
+            if (fBuf) {
+                for (size_t k = 0; k < nElems; k++) fBuf[k] = (float)t->data[k];
+                fwrite(fBuf, sizeof(float), nElems, f);
+                free(fBuf);
+            }
+        }
+    }
+
     fclose(f);
     return BOOL_VAL(true);
+}
+
+static const char* stSkipWs(const char* s, const char* end) {
+    while (s < end && ((unsigned char)*s <= ' ' || *s == ',')) s++;
+    return s;
+}
+
+static bool stParseString(const char** p, const char* end, char* out, size_t maxLen) {
+    const char* s = stSkipWs(*p, end);
+    if (s >= end || *s != '"') return false;
+    s++;
+    size_t i = 0;
+    while (s < end && *s != '"') {
+        if (*s == '\\' && s + 1 < end) s++;
+        if (i + 1 < maxLen) out[i++] = *s;
+        s++;
+    }
+    out[i] = '\0';
+    if (s < end && *s == '"') s++;
+    *p = s;
+    return true;
+}
+
+static bool stParseInt64(const char** p, const char* end, int64_t* out) {
+    const char* s = stSkipWs(*p, end);
+    if (s >= end) return false;
+    bool neg = false;
+    if (*s == '-') { neg = true; s++; }
+    if (*s < '0' || *s > '9') return false;
+    int64_t v = 0;
+    while (s < end && *s >= '0' && *s <= '9') {
+        v = v * 10 + (*s - '0');
+        s++;
+    }
+    *out = neg ? -v : v;
+    *p = s;
+    return true;
 }
 
 Value safetensorsLoadNative(int argCount, Value* args) {
@@ -863,62 +938,636 @@ Value safetensorsLoadNative(int argCount, Value* args) {
         return NONE_VAL;
     }
 
-    char magic[8];
-    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "SAFETENS", 8) != 0) {
+    uint8_t magic[8];
+    if (fread(magic, 1, 8, f) != 8) {
         fclose(f);
-        runtimeError("Invalid SafeTensors header in file.");
+        runtimeError("Invalid SafeTensors file: too short.");
         return NONE_VAL;
     }
 
-    uint32_t count = 0;
-    if (fread(&count, sizeof(uint32_t), 1, f) != 1) {
+    if (memcmp(magic, "SAFETENS", 8) == 0) {
+        // Native Rudy proprietary binary format
+        uint32_t count = 0;
+        if (fread(&count, sizeof(uint32_t), 1, f) != 1) {
+            fclose(f);
+            return NONE_VAL;
+        }
+
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+
+        for (uint32_t i = 0; i < count; i++) {
+            uint32_t nameLen = 0;
+            if (fread(&nameLen, sizeof(uint32_t), 1, f) != 1) break;
+            char* nameBuf = (char*)malloc(nameLen + 1);
+            if (fread(nameBuf, 1, nameLen, f) != nameLen) { free(nameBuf); break; }
+            nameBuf[nameLen] = '\0';
+
+            uint32_t ndim = 0;
+            if (fread(&ndim, sizeof(uint32_t), 1, f) != 1) { free(nameBuf); break; }
+            int64_t shape[8];
+            for (uint32_t k = 0; k < ndim && k < 8; k++) {
+                uint64_t s = 0;
+                if (fread(&s, sizeof(uint64_t), 1, f) != 1) break;
+                shape[k] = (int64_t)s;
+            }
+            uint64_t total = 0;
+            if (fread(&total, sizeof(uint64_t), 1, f) != 1) { free(nameBuf); break; }
+
+            ObjTensor* t = newTensor((int)ndim, shape);
+            if (fread(t->data, sizeof(double), (size_t)total, f) != total) { free(nameBuf); break; }
+
+            dictSet(d, OBJ_VAL(copyString(nameBuf, (int)nameLen)), OBJ_VAL(t));
+            free(nameBuf);
+        }
+
         fclose(f);
+        pop();
+        return OBJ_VAL(d);
+    }
+
+    // Standard Hugging Face SafeTensors Format (8-byte header size + JSON + raw tensors)
+    uint64_t headerLen = 0;
+    memcpy(&headerLen, magic, 8);
+    if (headerLen == 0 || headerLen > 64 * 1024 * 1024) {
+        fclose(f);
+        runtimeError("Invalid SafeTensors header size: %llu bytes.", (unsigned long long)headerLen);
         return NONE_VAL;
     }
+
+    char* jsonBuf = (char*)malloc((size_t)headerLen + 1);
+    if (!jsonBuf || fread(jsonBuf, 1, (size_t)headerLen, f) != headerLen) {
+        if (jsonBuf) free(jsonBuf);
+        fclose(f);
+        runtimeError("Failed to read SafeTensors JSON header.");
+        return NONE_VAL;
+    }
+    jsonBuf[headerLen] = '\0';
 
     ObjDict* d = newDict();
     push(OBJ_VAL(d));
 
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t nameLen = 0;
-        if (fread(&nameLen, sizeof(uint32_t), 1, f) != 1) break;
-        char* nameBuf = (char*)malloc(nameLen + 1);
-        if (fread(nameBuf, 1, nameLen, f) != nameLen) { free(nameBuf); break; }
-        nameBuf[nameLen] = '\0';
+    int64_t dataOffsetBase = 8 + (int64_t)headerLen;
+    const char* p = jsonBuf;
+    const char* end = jsonBuf + headerLen;
 
-        uint32_t ndim = 0;
-        if (fread(&ndim, sizeof(uint32_t), 1, f) != 1) { free(nameBuf); break; }
-        int64_t shape[8];
-        for (uint32_t k = 0; k < ndim && k < 8; k++) {
-            uint64_t s = 0;
-            if (fread(&s, sizeof(uint64_t), 1, f) != 1) break;
-            shape[k] = (int64_t)s;
+    p = stSkipWs(p, end);
+    if (p < end && *p == '{') p++;
+
+    while (p < end) {
+        p = stSkipWs(p, end);
+        if (p >= end || *p == '}') break;
+
+        char tName[128];
+        if (!stParseString(&p, end, tName, sizeof(tName))) { p++; continue; }
+        p = stSkipWs(p, end);
+        if (p < end && *p == ':') p++;
+        p = stSkipWs(p, end);
+
+        if (strcmp(tName, "__metadata__") == 0) {
+            int depth = 0;
+            while (p < end) {
+                if (*p == '{') depth++;
+                else if (*p == '}') {
+                    depth--;
+                    if (depth <= 0) { p++; break; }
+                }
+                p++;
+            }
+            continue;
         }
-        uint64_t total = 0;
-        if (fread(&total, sizeof(uint64_t), 1, f) != 1) { free(nameBuf); break; }
 
-        ObjTensor* t = newTensor((int)ndim, shape);
-        if (fread(t->data, sizeof(double), (size_t)total, f) != total) { free(nameBuf); break; }
+        if (p >= end || *p != '{') break;
+        p++;
 
-        dictSet(d, OBJ_VAL(copyString(nameBuf, (int)nameLen)), OBJ_VAL(t));
-        free(nameBuf);
+        char dtype[16] = {0};
+        int ndim = 0;
+        int64_t shape[8] = {0};
+        int64_t offStart = 0, offEnd = 0;
+        uint64_t total = 1;
+
+        while (p < end && *p != '}') {
+            p = stSkipWs(p, end);
+            char prop[32];
+            if (!stParseString(&p, end, prop, sizeof(prop))) { p++; continue; }
+            p = stSkipWs(p, end);
+            if (p < end && *p == ':') p++;
+            p = stSkipWs(p, end);
+
+            if (strcmp(prop, "dtype") == 0) {
+                stParseString(&p, end, dtype, sizeof(dtype));
+            } else if (strcmp(prop, "shape") == 0 && *p == '[') {
+                p++;
+                ndim = 0; total = 1;
+                while (p < end && *p != ']') {
+                    int64_t dval = 0;
+                    if (stParseInt64(&p, end, &dval)) {
+                        if (ndim < 8) shape[ndim++] = dval;
+                        total *= (uint64_t)dval;
+                    }
+                    p = stSkipWs(p, end);
+                }
+                if (p < end && *p == ']') p++;
+            } else if (strcmp(prop, "data_offsets") == 0 && *p == '[') {
+                p++;
+                stParseInt64(&p, end, &offStart);
+                p = stSkipWs(p, end);
+                stParseInt64(&p, end, &offEnd);
+                p = stSkipWs(p, end);
+                if (p < end && *p == ']') p++;
+            } else {
+                while (p < end && *p != ',' && *p != '}') p++;
+            }
+        }
+        if (p < end && *p == '}') p++;
+
+        ObjTensor* t = newTensor(ndim > 0 ? ndim : 1, shape);
+        push(OBJ_VAL(t));
+        #if defined(_WIN32)
+        _fseeki64(f, dataOffsetBase + offStart, SEEK_SET);
+        #else
+        fseeko(f, dataOffsetBase + offStart, SEEK_SET);
+        #endif
+
+        if (strcmp(dtype, "F32") == 0) {
+            float* fBuf = (float*)malloc(total * sizeof(float));
+            if (fBuf) {
+                fread(fBuf, sizeof(float), total, f);
+                for (uint64_t k = 0; k < total; k++) t->data[k] = (double)fBuf[k];
+                free(fBuf);
+            }
+        } else if (strcmp(dtype, "F64") == 0) {
+            fread(t->data, sizeof(double), total, f);
+        } else if (strcmp(dtype, "F16") == 0 || strcmp(dtype, "BF16") == 0) {
+            uint16_t* hBuf = (uint16_t*)malloc(total * sizeof(uint16_t));
+            if (hBuf) {
+                fread(hBuf, sizeof(uint16_t), total, f);
+                for (uint64_t k = 0; k < total; k++) {
+                    t->data[k] = (double)rmdlFp16ToFloat(hBuf[k]);
+                }
+                free(hBuf);
+            }
+        } else {
+            int32_t* iBuf = (int32_t*)malloc(total * sizeof(int32_t));
+            if (iBuf) {
+                fread(iBuf, sizeof(int32_t), total, f);
+                for (uint64_t k = 0; k < total; k++) t->data[k] = (double)iBuf[k];
+                free(iBuf);
+            }
+        }
+
+        dictSet(d, OBJ_VAL(copyString(tName, (int)strlen(tName))), OBJ_VAL(t));
+        pop(); // tensor
     }
 
+    free(jsonBuf);
     fclose(f);
-    pop();
+    pop(); // d
     return OBJ_VAL(d);
+}
+
+// ============================================================================
+// Real Protobuf Wire-Format Builder for ONNX Serialization (ModelProto)
+// ============================================================================
+
+typedef struct {
+    uint8_t* data;
+    size_t size;
+    size_t cap;
+} PbOut;
+
+static void pbOutInit(PbOut* b) {
+    b->cap = 1024;
+    b->size = 0;
+    b->data = (uint8_t*)malloc(b->cap);
+}
+
+static void pbOutFree(PbOut* b) {
+    if (b->data) free(b->data);
+    b->data = NULL;
+    b->size = b->cap = 0;
+}
+
+static void pbOutEnsure(PbOut* b, size_t extra) {
+    if (b->size + extra > b->cap) {
+        while (b->size + extra > b->cap) b->cap = (b->cap < 1024 ? 1024 : b->cap * 2);
+        b->data = (uint8_t*)realloc(b->data, b->cap);
+    }
+}
+
+static void pbWriteVarint(PbOut* b, uint64_t v) {
+    pbOutEnsure(b, 10);
+    while (v >= 0x80) {
+        b->data[b->size++] = (uint8_t)((v & 0x7F) | 0x80);
+        v >>= 7;
+    }
+    b->data[b->size++] = (uint8_t)v;
+}
+
+static void pbWriteTag(PbOut* b, uint32_t fieldNum, int wireType) {
+    pbWriteVarint(b, ((uint64_t)fieldNum << 3) | (uint64_t)(wireType & 0x7));
+}
+
+static void pbWriteRaw(PbOut* b, const void* src, size_t len) {
+    if (len == 0) return;
+    pbOutEnsure(b, len);
+    memcpy(b->data + b->size, src, len);
+    b->size += len;
+}
+
+static void pbWriteSub(PbOut* b, uint32_t fieldNum, const PbOut* sub) {
+    if (!sub || sub->size == 0) return;
+    pbWriteTag(b, fieldNum, 2);
+    pbWriteVarint(b, (uint64_t)sub->size);
+    pbWriteRaw(b, sub->data, sub->size);
+}
+
+static void pbWriteString(PbOut* b, uint32_t fieldNum, const char* s) {
+    if (!s) s = "";
+    size_t len = strlen(s);
+    pbWriteTag(b, fieldNum, 2);
+    pbWriteVarint(b, (uint64_t)len);
+    pbWriteRaw(b, s, len);
+}
+
+static void pbWriteInt64(PbOut* b, uint32_t fieldNum, int64_t val) {
+    pbWriteTag(b, fieldNum, 0);
+    pbWriteVarint(b, (uint64_t)val);
+}
+
+static void pbWriteTensorProto(PbOut* graphOut, const char* name, ObjTensor* t) {
+    if (!t) return;
+    PbOut tp;
+    pbOutInit(&tp);
+    for (int d = 0; d < t->ndim; d++) {
+        pbWriteInt64(&tp, 1, t->shape[d]);
+    }
+    pbWriteInt64(&tp, 2, 1); // 1 = FLOAT
+    pbWriteString(&tp, 8, name);
+    size_t nElems = (size_t)t->totalElements;
+    float* fData = (float*)malloc(nElems * sizeof(float));
+    if (fData) {
+        for (size_t i = 0; i < nElems; i++) fData[i] = (float)t->data[i];
+        pbWriteTag(&tp, 9, 2);
+        pbWriteVarint(&tp, (uint64_t)(nElems * sizeof(float)));
+        pbWriteRaw(&tp, fData, nElems * sizeof(float));
+        free(fData);
+    }
+    pbWriteSub(graphOut, 5, &tp); // 5 = initializer
+    pbOutFree(&tp);
+}
+
+static void pbWriteNodeProto(PbOut* graphOut, const char* opType, const char* nodeName,
+                             const char* const* inNames, int nIn,
+                             const char* const* outNames, int nOut) {
+    PbOut np;
+    pbOutInit(&np);
+    for (int i = 0; i < nIn; i++) {
+        pbWriteString(&np, 1, inNames[i]);
+    }
+    for (int i = 0; i < nOut; i++) {
+        pbWriteString(&np, 2, outNames[i]);
+    }
+    pbWriteString(&np, 3, nodeName);
+    pbWriteString(&np, 4, opType);
+    pbWriteSub(graphOut, 1, &np); // 1 = node
+    pbOutFree(&np);
+}
+
+static void pbWriteValueInfoProtoDynamic(PbOut* graphOut, uint32_t fieldNum, const char* name, int elemType, const int64_t* shape, int ndim, const char* const* dimParams) {
+    PbOut vip, typeP, tensorTypeP, shapeP;
+    pbOutInit(&vip);
+    pbWriteString(&vip, 1, name);
+
+    pbOutInit(&typeP);
+    pbOutInit(&tensorTypeP);
+    pbWriteInt64(&tensorTypeP, 1, elemType);
+
+    pbOutInit(&shapeP);
+    for (int d = 0; d < ndim; d++) {
+        PbOut dimP;
+        pbOutInit(&dimP);
+        if (dimParams && dimParams[d] && dimParams[d][0] != '\0') {
+            pbWriteString(&dimP, 2, dimParams[d]); // 2 = dim_param
+        } else if (shape[d] < 0) {
+            char autoParam[32];
+            snprintf(autoParam, sizeof(autoParam), "dim_%d", d);
+            pbWriteString(&dimP, 2, autoParam);
+        } else {
+            pbWriteInt64(&dimP, 1, shape[d]); // 1 = dim_value
+        }
+        pbWriteSub(&shapeP, 1, &dimP);
+        pbOutFree(&dimP);
+    }
+    pbWriteSub(&tensorTypeP, 2, &shapeP);
+    pbOutFree(&shapeP);
+
+    pbWriteSub(&typeP, 1, &tensorTypeP);
+    pbOutFree(&tensorTypeP);
+
+    pbWriteSub(&vip, 2, &typeP);
+    pbOutFree(&typeP);
+
+    pbWriteSub(graphOut, fieldNum, &vip);
+    pbOutFree(&vip);
+}
+
+static void pbWriteValueInfoProto(PbOut* graphOut, uint32_t fieldNum, const char* name, int elemType, const int64_t* shape, int ndim) {
+    pbWriteValueInfoProtoDynamic(graphOut, fieldNum, name, elemType, shape, ndim, NULL);
 }
 
 Value torchOnnxExportNative(int argCount, Value* args) {
     if (argCount < 3 || !IS_STRING(args[2])) {
-        runtimeError("torch.onnx.export(model, dummy_input, filepath) requires 3 arguments.");
+        runtimeError("torch.onnx.export(model, dummy_input, filepath, [dynamic_axes=None]) requires at least 3 arguments.");
         return BOOL_VAL(false);
     }
     const char* path = AS_CSTRING(args[2]);
     FILE* f = fopen(path, "wb");
-    if (!f) return BOOL_VAL(false);
-    fwrite("ONNX_RDY_v1", 1, 11, f);
+    if (!f) {
+        runtimeError("Failed to open '%s' for ONNX export.", path);
+        return BOOL_VAL(false);
+    }
+
+    bool isDynamic = false;
+    const char* inDimParams[4] = {NULL, NULL, NULL, NULL};
+    const char* outDimParams[4] = {NULL, NULL, NULL, NULL};
+
+    if (argCount >= 4) {
+        if (IS_BOOL(args[3])) {
+            isDynamic = AS_BOOL(args[3]);
+        } else if (IS_STRING(args[3])) {
+            isDynamic = (strstr(AS_CSTRING(args[3]), "dynamic") != NULL);
+        } else if (IS_DICT(args[3])) {
+            isDynamic = true;
+            ObjDict* dynDict = AS_DICT(args[3]);
+            Value subVal;
+            if (dictGetByCString(dynDict, "dynamic_axes", &subVal) && IS_DICT(subVal)) {
+                dynDict = AS_DICT(subVal);
+            }
+            Value inVal;
+            if (dictGetByCString(dynDict, "input", &inVal)) {
+                if (IS_DICT(inVal)) {
+                    ObjDict* d = AS_DICT(inVal);
+                    for (int k = 0; k < 4; k++) {
+                        Value kv;
+                        if (dictGet(d, INT_VAL(k), &kv) && IS_STRING(kv)) {
+                            inDimParams[k] = AS_CSTRING(kv);
+                        } else if (dictGet(d, NUMBER_VAL(k), &kv) && IS_STRING(kv)) {
+                            inDimParams[k] = AS_CSTRING(kv);
+                        }
+                    }
+                } else if (IS_LIST(inVal)) {
+                    ObjList* l = AS_LIST(inVal);
+                    for (int k = 0; k < l->items.count && k < 4; k++) {
+                        if (IS_STRING(l->items.values[k])) inDimParams[k] = AS_CSTRING(l->items.values[k]);
+                    }
+                }
+            }
+            Value outVal;
+            if (dictGetByCString(dynDict, "output", &outVal)) {
+                if (IS_DICT(outVal)) {
+                    ObjDict* d = AS_DICT(outVal);
+                    for (int k = 0; k < 4; k++) {
+                        Value kv;
+                        if (dictGet(d, INT_VAL(k), &kv) && IS_STRING(kv)) {
+                            outDimParams[k] = AS_CSTRING(kv);
+                        } else if (dictGet(d, NUMBER_VAL(k), &kv) && IS_STRING(kv)) {
+                            outDimParams[k] = AS_CSTRING(kv);
+                        }
+                    }
+                } else if (IS_LIST(outVal)) {
+                    ObjList* l = AS_LIST(outVal);
+                    for (int k = 0; k < l->items.count && k < 4; k++) {
+                        if (IS_STRING(l->items.values[k])) outDimParams[k] = AS_CSTRING(l->items.values[k]);
+                    }
+                }
+            }
+        }
+    }
+
+    PbOut graphProto;
+    pbOutInit(&graphProto);
+    pbWriteString(&graphProto, 2, "rudy_model");
+
+    int64_t inShape[4] = {1, 16, 0, 0};
+    int inNdim = 2;
+    if (argCount >= 2 && IS_TENSOR(args[1])) {
+        ObjTensor* dt = AS_TENSOR(args[1]);
+        inNdim = dt->ndim > 0 ? dt->ndim : 2;
+        for (int d = 0; d < inNdim && d < 4; d++) inShape[d] = dt->shape[d];
+    }
+
+    if (isDynamic) {
+        if (!inDimParams[0]) inDimParams[0] = "batch_size";
+        if (inNdim > 1 && !inDimParams[1]) inDimParams[1] = "sequence_length";
+        if (!outDimParams[0]) outDimParams[0] = "batch_size";
+        if (outDimParams[1] == NULL) outDimParams[1] = "sequence_length";
+    }
+
+    pbWriteValueInfoProtoDynamic(&graphProto, 11, "input", 1, inShape, inNdim, isDynamic ? inDimParams : NULL);
+
+    char lastOutName[64] = "input";
+    int64_t outShape[4] = {1, 16, 0, 0};
+    int outNdim = 2;
+
+    if (IS_DICT(args[0])) {
+        ObjDict* modelDict = AS_DICT(args[0]);
+        Value layersVal;
+        if (dictGetByCString(modelDict, "layers", &layersVal) && IS_LIST(layersVal)) {
+            ObjList* layersList = AS_LIST(layersVal);
+            for (int i = 0; i < layersList->items.count; i++) {
+                if (!IS_DICT(layersList->items.values[i])) continue;
+                ObjDict* lDict = AS_DICT(layersList->items.values[i]);
+
+                Value typeVal;
+                const char* typeName = "Linear";
+                if (dictGetByCString(lDict, "type", &typeVal) && IS_STRING(typeVal)) {
+                    typeName = AS_CSTRING(typeVal);
+                }
+
+                char nodeOut[64];
+                snprintf(nodeOut, sizeof(nodeOut), "layer_%d_out", i);
+                char nodeName[64];
+                snprintf(nodeName, sizeof(nodeName), "node_%d", i);
+
+                if (strcmp(typeName, "Linear") == 0) {
+                    char wName[64], bName[64];
+                    snprintf(wName, sizeof(wName), "layer_%d.weight", i);
+                    snprintf(bName, sizeof(bName), "layer_%d.bias", i);
+
+                    Value wVal, bVal;
+                    bool hasW = dictGetByCString(lDict, "weight", &wVal) && IS_TENSOR(wVal);
+                    bool hasB = dictGetByCString(lDict, "bias", &bVal) && IS_TENSOR(bVal);
+
+                    if (hasW) {
+                        ObjTensor* wt = AS_TENSOR(wVal);
+                        pbWriteTensorProto(&graphProto, wName, wt);
+                        if (wt->ndim >= 1) outShape[1] = wt->shape[0];
+                    }
+
+                    if (hasB) {
+                        ObjTensor* bt = AS_TENSOR(bVal);
+                        pbWriteTensorProto(&graphProto, bName, bt);
+                        const char* ins[3] = {lastOutName, wName, bName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "Gemm", nodeName, ins, 3, outs, 1);
+                    } else if (hasW) {
+                        const char* ins[2] = {lastOutName, wName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "MatMul", nodeName, ins, 2, outs, 1);
+                    }
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "ReLU") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Relu", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "Sigmoid") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Sigmoid", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "GELU") == 0 || strcmp(typeName, "Gelu") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Gelu", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "SiLU") == 0 || strcmp(typeName, "silu") == 0 || strcmp(typeName, "Swish") == 0) {
+                    char sigOut[64], sigNode[64];
+                    snprintf(sigOut, sizeof(sigOut), "layer_%d_sig", i);
+                    snprintf(sigNode, sizeof(sigNode), "node_%d_sig", i);
+                    const char* sIns[1] = {lastOutName};
+                    const char* sOuts[1] = {sigOut};
+                    pbWriteNodeProto(&graphProto, "Sigmoid", sigNode, sIns, 1, sOuts, 1);
+                    const char* mIns[2] = {lastOutName, sigOut};
+                    const char* mOuts[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Mul", nodeName, mIns, 2, mOuts, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "Softmax") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Softmax", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "Tanh") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Tanh", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "LeakyReLU") == 0 || strcmp(typeName, "LeakyRelu") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "LeakyRelu", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "RMSNorm") == 0 || strcmp(typeName, "rmsnorm") == 0) {
+                    char wName[64];
+                    snprintf(wName, sizeof(wName), "layer_%d.scale", i);
+                    Value wVal;
+                    if (dictGetByCString(lDict, "weight", &wVal) && IS_TENSOR(wVal)) {
+                        pbWriteTensorProto(&graphProto, wName, AS_TENSOR(wVal));
+                        const char* ins[2] = {lastOutName, wName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "RMSNorm", nodeName, ins, 2, outs, 1);
+                    } else {
+                        const char* ins[1] = {lastOutName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "RMSNorm", nodeName, ins, 1, outs, 1);
+                    }
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "LayerNorm") == 0 || strcmp(typeName, "LayerNormalization") == 0) {
+                    char wName[64], bName[64];
+                    snprintf(wName, sizeof(wName), "layer_%d.scale", i);
+                    snprintf(bName, sizeof(bName), "layer_%d.bias", i);
+                    Value wVal, bVal;
+                    bool hasW = dictGetByCString(lDict, "weight", &wVal) && IS_TENSOR(wVal);
+                    bool hasB = dictGetByCString(lDict, "bias", &bVal) && IS_TENSOR(bVal);
+                    if (hasW) pbWriteTensorProto(&graphProto, wName, AS_TENSOR(wVal));
+                    if (hasB) pbWriteTensorProto(&graphProto, bName, AS_TENSOR(bVal));
+
+                    if (hasW && hasB) {
+                        const char* ins[3] = {lastOutName, wName, bName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "LayerNormalization", nodeName, ins, 3, outs, 1);
+                    } else if (hasW) {
+                        const char* ins[2] = {lastOutName, wName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "LayerNormalization", nodeName, ins, 2, outs, 1);
+                    } else {
+                        const char* ins[1] = {lastOutName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "LayerNormalization", nodeName, ins, 1, outs, 1);
+                    }
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "BatchNorm") == 0 || strcmp(typeName, "BatchNorm1d") == 0 || strcmp(typeName, "BatchNormalization") == 0) {
+                    char sName[64], bName[64], mName[64], vName[64];
+                    snprintf(sName, sizeof(sName), "layer_%d.scale", i);
+                    snprintf(bName, sizeof(bName), "layer_%d.bias", i);
+                    snprintf(mName, sizeof(mName), "layer_%d.mean", i);
+                    snprintf(vName, sizeof(vName), "layer_%d.var", i);
+                    Value sVal, bVal, mVal, vVal;
+                    bool hasS = dictGetByCString(lDict, "weight", &sVal) && IS_TENSOR(sVal);
+                    bool hasB = dictGetByCString(lDict, "bias", &bVal) && IS_TENSOR(bVal);
+                    bool hasM = dictGetByCString(lDict, "running_mean", &mVal) && IS_TENSOR(mVal);
+                    bool hasV = dictGetByCString(lDict, "running_var", &vVal) && IS_TENSOR(vVal);
+
+                    if (hasS) pbWriteTensorProto(&graphProto, sName, AS_TENSOR(sVal));
+                    if (hasB) pbWriteTensorProto(&graphProto, bName, AS_TENSOR(bVal));
+                    if (hasM) pbWriteTensorProto(&graphProto, mName, AS_TENSOR(mVal));
+                    if (hasV) pbWriteTensorProto(&graphProto, vName, AS_TENSOR(vVal));
+
+                    if (hasS && hasB && hasM && hasV) {
+                        const char* ins[5] = {lastOutName, sName, bName, mName, vName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "BatchNormalization", nodeName, ins, 5, outs, 1);
+                    } else {
+                        const char* ins[1] = {lastOutName};
+                        const char* outs[1] = {nodeOut};
+                        pbWriteNodeProto(&graphProto, "Identity", nodeName, ins, 1, outs, 1);
+                    }
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                } else if (strcmp(typeName, "Dropout") == 0 || strcmp(typeName, "Identity") == 0) {
+                    const char* ins[1] = {lastOutName};
+                    const char* outs[1] = {nodeOut};
+                    pbWriteNodeProto(&graphProto, "Identity", nodeName, ins, 1, outs, 1);
+                    strncpy(lastOutName, nodeOut, sizeof(lastOutName) - 1);
+                }
+            }
+        } else {
+            // Plain state_dict export
+            for (int i = 0; i < modelDict->capacity; i++) {
+                if (!modelDict->entries[i].isOccupied || modelDict->entries[i].isTombstone) continue;
+                if (IS_TENSOR(modelDict->entries[i].value)) {
+                    char* tName = valueToStringAlloc(modelDict->entries[i].key);
+                    pbWriteTensorProto(&graphProto, tName, AS_TENSOR(modelDict->entries[i].value));
+                    free(tName);
+                }
+            }
+        }
+    }
+
+    pbWriteValueInfoProtoDynamic(&graphProto, 12, "output", 1, outShape, outNdim, isDynamic ? outDimParams : NULL);
+
+    PbOut modelProto;
+    pbOutInit(&modelProto);
+    pbWriteInt64(&modelProto, 1, 8); // ir_version = 8
+
+    PbOut opsetProto;
+    pbOutInit(&opsetProto);
+    pbWriteString(&opsetProto, 1, "");
+    pbWriteInt64(&opsetProto, 2, 17); // opset 17
+    pbWriteSub(&modelProto, 2, &opsetProto);
+    pbOutFree(&opsetProto);
+
+    pbWriteString(&modelProto, 3, "RudyLang");
+    pbWriteString(&modelProto, 4, RUDY_VERSION);
+    pbWriteInt64(&modelProto, 6, 1);
+
+    pbWriteSub(&modelProto, 7, &graphProto);
+    pbOutFree(&graphProto);
+
+    fwrite(modelProto.data, 1, modelProto.size, f);
     fclose(f);
+    pbOutFree(&modelProto);
+
     return BOOL_VAL(true);
 }
 

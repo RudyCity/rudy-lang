@@ -28,6 +28,9 @@
 #include "rudy/ai/ai_gguf_converter.h"
 #include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_rmdl_to_safetensors.h"
+#include "rudy/ai/ai_rmdl_to_mlx.h"
+#include "rudy/ai/onnx_import.h"
 #include "rudy/ai/ai_retrain_distill.h"
 #include "rudy/ai/ai_router_train.h"
 #include "rudy/ai/ai_rsi_engine.h"
@@ -860,6 +863,12 @@ int main(int argc, const char* argv[]) {
         return r;
     }
 
+    if (argc >= 2 && (strcmp(argv[1], "convert") == 0 || strcmp(argv[1], "model-convert") == 0)) {
+        int r = handleConvertCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
     if (argc >= 2 && (strcmp(argv[1], "gguf-to-rmdl") == 0 || strcmp(argv[1], "convert-gguf") == 0)) {
         int r = handleGgufToRmdlCommand(argc, (const char**)argv);
         freeVM();
@@ -873,6 +882,24 @@ int main(int argc, const char* argv[]) {
 
     if (argc >= 2 && (strcmp(argv[1], "rmdl-to-gguf") == 0 || strcmp(argv[1], "to-gguf") == 0)) {
         int r = handleRmdlToGgufCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "rmdl-to-safetensors") == 0 || strcmp(argv[1], "to-safetensors") == 0)) {
+        int r = handleRmdlToSafetensorsCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "rmdl-to-mlx") == 0 || strcmp(argv[1], "to-mlx") == 0)) {
+        int r = handleRmdlToMlxCommand(argc, (const char**)argv);
+        freeVM();
+        return r;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "rmdl-to-onnx") == 0 || strcmp(argv[1], "to-onnx") == 0)) {
+        int r = handleRmdlToOnnxCommand(argc, (const char**)argv);
         freeVM();
         return r;
     }

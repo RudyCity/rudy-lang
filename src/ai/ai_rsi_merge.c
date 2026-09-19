@@ -100,6 +100,7 @@ typedef struct {
 
 static bool rmdlRoundTripExport(const char* basePath, const char* outPath,
                                 ObjDict* stateDict, uint32_t outFlags) {
+    (void)outFlags;
     if (!basePath || !outPath || !stateDict) return false;
 
     // 1. Copy base model file to destination if paths are different

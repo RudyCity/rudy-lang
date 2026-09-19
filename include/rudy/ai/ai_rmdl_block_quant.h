@@ -42,6 +42,17 @@ void dequantizeRowQ05_0(const RmdlBlockQ05_0* x, float* y, int64_t k);
 void quantizeRowQ025_0(const float* x, void* vy, int64_t k);
 void dequantizeRowQ025_0(const RmdlBlockQ025_0* x, float* y, int64_t k);
 
+// FP8 (E4M3 & E5M2) SOTA 8-bit floating point precision
+uint8_t floatToFp8E4M3(float val);
+float fp8E4M3ToFloat(uint8_t b);
+uint8_t floatToFp8E5M2(float val);
+float fp8E5M2ToFloat(uint8_t b);
+
+void quantizeRowFp8E4M3(const float* x, uint8_t* y, int64_t k);
+void dequantizeRowFp8E4M3(const uint8_t* x, float* y, int64_t k);
+void quantizeRowFp8E5M2(const float* x, uint8_t* y, int64_t k);
+void dequantizeRowFp8E5M2(const uint8_t* x, float* y, int64_t k);
+
 // Unified row block quantizer / dequantizer dispatch
 void quantizeRowBlock(uint32_t flags, const float* src, void* dst, int64_t k);
 void dequantizeRowBlock(uint32_t flags, const void* src, float* dst, int64_t k);

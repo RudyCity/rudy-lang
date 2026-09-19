@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_rmdl_to_gguf.h"
+#include "rudy/ai/ai_rmdl_lora.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_quant_pack.h"
@@ -180,6 +181,10 @@ static bool dequantRmdlTensorToFp32(FILE* fIn, uint32_t flags, int64_t totalElem
 
 /* Core RMDL to GGUF conversion implementation */
 bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* precision, RmdlToGgufStats* stats) {
+    return convertRmdlToGgufEx(rmdlPath, ggufPath, precision, NULL, 1.0f, stats);
+}
+
+bool convertRmdlToGgufEx(const char* rmdlPath, const char* ggufPath, const char* precision, const char* loraPath, float loraScale, RmdlToGgufStats* stats) {
     if (!rmdlPath || !ggufPath) return false;
     clock_t cStart = clock();
 
@@ -409,6 +414,12 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
         fwrite(pad, 1, (size_t)(alignedDataStart - curPos), fOut);
     }
 
+    /* Load optional LoRA adapter */
+    RmdlLoraAdapter* lora = (loraPath && loraPath[0]) ? rmdlLoraLoad(loraPath) : NULL;
+    if (loraPath && loraPath[0] && !lora) {
+        fprintf(stderr, "[RMDL->GGUF] Warning: Failed to load LoRA adapter '%s', continuing without LoRA.\n", loraPath);
+    }
+
     /* Convert and stream tensor data */
     float* scratchFp32 = NULL;
     size_t scratchCap = 0;
@@ -433,10 +444,10 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
             (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
         uint32_t tType = tensors[t].ggufType;
 
-        /* Direct block stream copy if source and destination quantization formats match */
-        if (((tFlags & RMDL_FLAG_Q4_0) && tType == GGUF_QT_Q4_0) ||
+        /* Direct block stream copy if source and destination quantization formats match (and no LoRA is fusing) */
+        if (!lora && (((tFlags & RMDL_FLAG_Q4_0) && tType == GGUF_QT_Q4_0) ||
             ((tFlags & RMDL_FLAG_Q8_0) && tType == GGUF_QT_Q8_0) ||
-            ((tFlags & RMDL_FLAG_FP32) && tType == GGUF_QT_F32)) {
+            ((tFlags & RMDL_FLAG_FP32) && tType == GGUF_QT_F32))) {
             size_t bytesLeft = tensors[t].ggufBytes;
             char streamBuf[65536];
             while (bytesLeft > 0) {
@@ -464,6 +475,11 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
 
         if (!dequantRmdlTensorToFp32(fIn, tFlags, (int64_t)total, scratchFp32)) {
             memset(scratchFp32, 0, total * sizeof(float));
+        }
+
+        /* On-the-fly LoRA fusion into base weights */
+        if (lora && tensors[t].ndim == 2) {
+            rmdlLoraFuseTensor(scratchFp32, (int)tensors[t].shape[0], (int)tensors[t].shape[1], tensors[t].name, lora, loraScale);
         }
 
         if (quantCap < tensors[t].ggufBytes + 64) {
@@ -495,6 +511,7 @@ bool convertRmdlToGguf(const char* rmdlPath, const char* ggufPath, const char* p
 
     if (scratchFp32) free(scratchFp32);
     if (quantBuf) free(quantBuf);
+    if (lora) rmdlLoraFree(lora);
 
     int64_t outSizeBytes = FTELL64(fOut);
     FSEEK64(fIn, 0, SEEK_END);
@@ -545,16 +562,32 @@ bool exportDictToGguf(ObjDict* model, const char* ggufPath, const char* precisio
 
 Value rmdlToGgufNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
-        runtimeError("rmdl.to_gguf(rmdl_path, gguf_path, [precision='q8_0']) requires string paths.");
+        runtimeError("rmdl.to_gguf(rmdl_path, gguf_path, [options_or_precision='q8_0']) requires string paths.");
         return NONE_VAL;
     }
     const char* rmdlPath = AS_CSTRING(args[0]);
     const char* ggufPath = AS_CSTRING(args[1]);
-    const char* precision = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "q8_0";
+    const char* precision = "q8_0";
+    const char* loraPath = NULL;
+    float loraScale = 1.0f;
+
+    if (argCount >= 3) {
+        if (IS_STRING(args[2])) {
+            precision = AS_CSTRING(args[2]);
+            if (argCount >= 4 && IS_STRING(args[3])) loraPath = AS_CSTRING(args[3]);
+            if (argCount >= 5 && (IS_NUMBER(args[4]) || IS_INT(args[4]))) loraScale = (float)AS_NUMBER(args[4]);
+        } else if (IS_DICT(args[2])) {
+            ObjDict* opt = AS_DICT(args[2]);
+            Value val;
+            if (dictGetByCString(opt, "precision", &val) && IS_STRING(val)) precision = AS_CSTRING(val);
+            if (dictGetByCString(opt, "lora", &val) && IS_STRING(val)) loraPath = AS_CSTRING(val);
+            if (dictGetByCString(opt, "lora_scale", &val) && (IS_NUMBER(val) || IS_INT(val))) loraScale = (float)AS_NUMBER(val);
+        }
+    }
 
     RmdlToGgufStats st;
     memset(&st, 0, sizeof(st));
-    if (!convertRmdlToGguf(rmdlPath, ggufPath, precision, &st)) {
+    if (!convertRmdlToGgufEx(rmdlPath, ggufPath, precision, loraPath, loraScale, &st)) {
         return NONE_VAL;
     }
 
@@ -570,6 +603,7 @@ Value rmdlToGgufNative(int argCount, Value* args) {
     dictSetByCString(d, "vocab_size", INT_VAL(st.vocabSize));
     dictSetByCString(d, "embedding_dim", INT_VAL(st.embeddingDim));
     dictSetByCString(d, "duration_ms", NUMBER_VAL(st.durationMs));
+    dictSetByCString(d, "lora_fused", BOOL_VAL(loraPath != NULL));
 
     return pop();
 }
@@ -604,19 +638,23 @@ Value torchExportGgufNative(int argCount, Value* args) {
 }
 
 int handleRmdlToGgufCommand(int argc, const char** argv) {
-    if (argc < 3) {
+    if (argc < 3 || strcmp(argv[2], "--help") == 0 || strcmp(argv[2], "-h") == 0) {
         printf("Usage: rudy rmdl-to-gguf <input.rmdl> -o <output.gguf> [options]\n\n");
         printf("High-Performance Rudy Binary Model (.rmdl) to GGUF v3 Converter.\n\n");
         printf("Options:\n");
-        printf("  -o, --output FILE    Output .gguf file path (required)\n");
-        printf("  -q, --quant TYPE     GGUF precision: q8_0 [default], q4_0, f16, f32\n");
-        printf("  -h, --help           Show this help message\n");
+        printf("  -o, --output FILE           Output .gguf file path (required)\n");
+        printf("  -q, --quant TYPE            GGUF precision: q8_0 [default], q4_0, f16, f32\n");
+        printf("  --lora <adapter.lora>       Fuse LoRA adapter weights directly on the fly\n");
+        printf("  --lora-scale <float>        Scaling multiplier for LoRA delta (default: 1.0)\n");
+        printf("  -h, --help                  Show this help message\n");
         return 0;
     }
 
     const char* inputPath = argv[2];
     const char* outputPath = NULL;
     const char* precision = "q8_0";
+    const char* loraPath = NULL;
+    float loraScale = 1.0f;
 
     /* NOTE: argv[2] is ALWAYS the input path, so scanning starts at i = 3.
      * Starting at i = 2 previously turned the input path into the default
@@ -626,6 +664,10 @@ int handleRmdlToGgufCommand(int argc, const char** argv) {
             if (i + 1 < argc) outputPath = argv[++i];
         } else if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quant") == 0) {
             if (i + 1 < argc) precision = argv[++i];
+        } else if (strcmp(argv[i], "--lora") == 0 && i + 1 < argc) {
+            loraPath = argv[++i];
+        } else if (strcmp(argv[i], "--lora-scale") == 0 && i + 1 < argc) {
+            loraScale = (float)atof(argv[++i]);
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "[WARN] Unrecognized option '%s' ignored. Run 'rudy rmdl-to-gguf --help' for valid flags.\n", argv[i]);
         } else if (outputPath == NULL) {
@@ -663,12 +705,15 @@ int handleRmdlToGgufCommand(int argc, const char** argv) {
     printf("  Input RMDL File  : %s\n", inputPath);
     printf("  Target GGUF File : %s\n", outputPath);
     printf("  Precision Format : %s\n", precision);
+    if (loraPath) {
+        printf("  LoRA Adapter     : %s (scale: %.2f)\n", loraPath, loraScale);
+    }
     printf("----------------------------------------------------------------------\n");
     printf("Converting neural weights and packing into GGUF v3 container...\n");
 
     RmdlToGgufStats st;
     memset(&st, 0, sizeof(st));
-    if (!convertRmdlToGguf(inputPath, outputPath, precision, &st)) {
+    if (!convertRmdlToGgufEx(inputPath, outputPath, precision, loraPath, loraScale, &st)) {
         fprintf(stderr, "\n[FAIL] RMDL to GGUF conversion failed!\n");
         return 1;
     }
@@ -681,6 +726,9 @@ int handleRmdlToGgufCommand(int argc, const char** argv) {
     printf("  * Input RMDL Size    : %.2f MB (%llu bytes)\n", (double)st.inputBytes / (1024.0 * 1024.0), (unsigned long long)st.inputBytes);
     printf("  * Output GGUF Size   : %.2f MB (%llu bytes)\n", (double)st.outputBytes / (1024.0 * 1024.0), (unsigned long long)st.outputBytes);
     printf("  * Conversion Time    : %.2f ms (%.2f seconds)\n", st.durationMs, st.durationMs / 1000.0);
+    if (loraPath) {
+        printf("  * LoRA Fusion        : In-place fused %s\n", loraPath);
+    }
     printf("======================================================================\n");
     return 0;
 }

@@ -24,6 +24,20 @@ Value onnxImportFile(const char* onnxPath, char* errBuf, size_t errBufSize);
 // CLI entry: `rudy onnx-to-rmdl <in.onnx> -o <out.rmdl>` (alias: convert-onnx)
 int handleOnnxToRmdlCommand(int argc, const char** argv);
 
+// Core C API: Convert .rmdl container to standard Protobuf .onnx
+bool convertRmdlToOnnx(const char* rmdlPath, const char* onnxPath);
+bool convertRmdlToOnnxEx(const char* rmdlPath, const char* onnxPath, const char* loraPath, float loraScale);
+bool convertRmdlToOnnxEx2(const char* rmdlPath, const char* onnxPath, const char* loraPath, float loraScale, bool dynamicAxes);
+
+// CLI entry: `rudy rmdl-to-onnx <in.rmdl> -o <out.onnx>` (alias: to-onnx)
+int handleRmdlToOnnxCommand(int argc, const char** argv);
+
+// Native language binding (onnx.from_rmdl, rmdl.to_onnx, onnx.load, onnx.to_rmdl)
+Value rmdlToOnnxNative(int argCount, Value* args);
+Value onnxFromRmdlNative(int argCount, Value* args);
+Value onnxLoadNative(int argCount, Value* args);
+Value onnxToRmdlNative(int argCount, Value* args);
+
 #ifdef __cplusplus
 }
 #endif

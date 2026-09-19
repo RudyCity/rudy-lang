@@ -571,3 +571,144 @@ void dequantizeRowBlock(uint32_t flags, const void* src, float* dst, int64_t k) 
         dequantizeRowQ025_0((const RmdlBlockQ025_0*)src, dst, k);
     }
 }
+
+// ============================================================================
+// 9. FP8 (E4M3 & E5M2) SOTA Floating-Point 8-Bit Precision
+// ============================================================================
+
+uint8_t floatToFp8E4M3(float val) {
+    if (isnan(val)) return 0x7F; // standard NaN
+    uint32_t fBits;
+    memcpy(&fBits, &val, 4);
+    uint32_t sign = (fBits >> 31) & 1;
+    uint32_t exp = (fBits >> 23) & 0xFF;
+    uint32_t frac = fBits & 0x7FFFFF;
+
+    if (exp == 0 && frac == 0) {
+        return (uint8_t)(sign << 7);
+    }
+    int realExp = (int)exp - 127;
+    if (realExp < -6) {
+        int shift = -6 - realExp;
+        if (shift > 4) return (uint8_t)(sign << 7);
+        uint32_t mant = (1 << 3) | (frac >> 20);
+        mant = mant >> shift;
+        return (uint8_t)((sign << 7) | (mant & 0x07));
+    }
+    if (realExp > 8) {
+        return (uint8_t)((sign << 7) | (15 << 3) | 6); // Clamp to max finite (448.0)
+    }
+    uint32_t e8 = (uint32_t)(realExp + 7);
+    uint32_t m8 = (frac >> 20) & 0x07;
+    if ((frac >> 19) & 1) {
+        m8++;
+        if (m8 > 7) {
+            m8 = 0;
+            e8++;
+            if (e8 > 15 || (e8 == 15 && m8 > 6)) {
+                e8 = 15; m8 = 6;
+            }
+        }
+    }
+    return (uint8_t)((sign << 7) | ((e8 & 0x0F) << 3) | (m8 & 0x07));
+}
+
+float fp8E4M3ToFloat(uint8_t b) {
+    uint32_t sign = (b >> 7) & 1;
+    uint32_t e = (b >> 3) & 0x0F;
+    uint32_t m = b & 0x07;
+
+    if (e == 15 && m == 7) {
+        return NAN;
+    }
+    float s = sign ? -1.0f : 1.0f;
+    if (e == 0) {
+        if (m == 0) return sign ? -0.0f : 0.0f;
+        return s * ldexpf((float)m / 8.0f, -6);
+    }
+    int exp = (int)e - 7;
+    return s * ldexpf(1.0f + (float)m / 8.0f, exp);
+}
+
+uint8_t floatToFp8E5M2(float val) {
+    if (isnan(val)) return 0x7E;
+    if (isinf(val)) return val < 0.0f ? 0xFC : 0x7C;
+    uint32_t fBits;
+    memcpy(&fBits, &val, 4);
+    uint32_t sign = (fBits >> 31) & 1;
+    uint32_t exp = (fBits >> 23) & 0xFF;
+    uint32_t frac = fBits & 0x7FFFFF;
+
+    if (exp == 0 && frac == 0) return (uint8_t)(sign << 7);
+    int realExp = (int)exp - 127;
+    if (realExp < -14) {
+        int shift = -14 - realExp;
+        if (shift > 3) return (uint8_t)(sign << 7);
+        uint32_t mant = (1 << 2) | (frac >> 21);
+        mant = mant >> shift;
+        return (uint8_t)((sign << 7) | (mant & 0x03));
+    }
+    if (realExp > 15) {
+        return (uint8_t)((sign << 7) | (30 << 2) | 3); // Clamp to max finite (57344.0)
+    }
+    uint32_t e8 = (uint32_t)(realExp + 15);
+    uint32_t m8 = (frac >> 21) & 0x03;
+    if ((frac >> 20) & 1) {
+        m8++;
+        if (m8 > 3) {
+            m8 = 0;
+            e8++;
+            if (e8 > 30) { e8 = 30; m8 = 3; }
+        }
+    }
+    return (uint8_t)((sign << 7) | ((e8 & 0x1F) << 2) | (m8 & 0x03));
+}
+
+float fp8E5M2ToFloat(uint8_t b) {
+    uint32_t sign = (b >> 7) & 1;
+    uint32_t e = (b >> 2) & 0x1F;
+    uint32_t m = b & 0x03;
+
+    if (e == 31) {
+        uint32_t infBits = (sign << 31) | 0x7F800000;
+        if (m != 0) infBits |= 0x00400000;
+        float res;
+        memcpy(&res, &infBits, sizeof(res));
+        return res;
+    }
+    float s = sign ? -1.0f : 1.0f;
+    if (e == 0) {
+        if (m == 0) return sign ? -0.0f : 0.0f;
+        return s * ldexpf((float)m / 4.0f, -14);
+    }
+    int exp = (int)e - 15;
+    return s * ldexpf(1.0f + (float)m / 4.0f, exp);
+}
+
+void quantizeRowFp8E4M3(const float* x, uint8_t* y, int64_t k) {
+    if (!x || !y || k <= 0) return;
+    for (int64_t i = 0; i < k; i++) {
+        y[i] = floatToFp8E4M3(x[i]);
+    }
+}
+
+void dequantizeRowFp8E4M3(const uint8_t* x, float* y, int64_t k) {
+    if (!x || !y || k <= 0) return;
+    for (int64_t i = 0; i < k; i++) {
+        y[i] = fp8E4M3ToFloat(x[i]);
+    }
+}
+
+void quantizeRowFp8E5M2(const float* x, uint8_t* y, int64_t k) {
+    if (!x || !y || k <= 0) return;
+    for (int64_t i = 0; i < k; i++) {
+        y[i] = floatToFp8E5M2(x[i]);
+    }
+}
+
+void dequantizeRowFp8E5M2(const uint8_t* x, float* y, int64_t k) {
+    if (!x || !y || k <= 0) return;
+    for (int64_t i = 0; i < k; i++) {
+        y[i] = fp8E5M2ToFloat(x[i]);
+    }
+}

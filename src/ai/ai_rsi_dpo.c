@@ -491,12 +491,15 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
             else if (ap.n_kv_heads > 0 && ap.dim > 0 && ap.n_heads > 0)
                 kvDim = (int)(ap.n_kv_heads * (ap.dim / ap.n_heads));
         }
-    } else {
-        Value modelVal = rmdlLoadModel(modelPath);
-        if (IS_DICT(modelVal)) {
-            push(modelVal);
-            hasModelVal = true;
-            ObjDict* modelDict = AS_DICT(modelVal);
+    } else if (modelPath && modelPath[0] != '\0') {
+        FILE* fp = fopen(modelPath, "rb");
+        if (fp) {
+            fclose(fp);
+            Value modelVal = rmdlLoadModel(modelPath);
+            if (IS_DICT(modelVal)) {
+                push(modelVal);
+                hasModelVal = true;
+                ObjDict* modelDict = AS_DICT(modelVal);
             Value metaVal;
             if (dictGetByCString(modelDict, "metadata_dict", &metaVal) && IS_DICT(metaVal)) {
                 ObjDict* metaDict = AS_DICT(metaVal);
@@ -538,6 +541,7 @@ Value rsiTrainDpoNative(int argCount, Value* args) {
             }
         }
     }
+}
 
     if (nLayers > RMDL_LORA_MAX_LAYERS) nLayers = RMDL_LORA_MAX_LAYERS;
     RmdlLoraAdapter* adapter = rmdlLoraCreate(nLayers, rank, 8.0f);
