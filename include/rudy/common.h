@@ -1,4 +1,4 @@
-﻿#ifndef RUDY_COMMON_H
+#ifndef RUDY_COMMON_H
 #define RUDY_COMMON_H
 
 #include <stdbool.h>
@@ -10,7 +10,7 @@
 #include <math.h>
 #include <time.h>
 
-#define RUDY_VERSION "7.254.0"
+#define RUDY_VERSION "7.255.0"
 #define RUDY_NAME    "Rudy"
 #define RUDY_AUTHOR  "Rudy Hermawan"
 #define RUDY_EMAIL   "82188919+RudyCity@users.noreply.github.com"

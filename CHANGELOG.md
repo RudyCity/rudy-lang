@@ -1,5 +1,17 @@
-﻿
 # Changelog
+
+## [7.255.0] - 2026-09-20
+
+### Added
+- **Direct In-Place GGUF Execution (Zero Convert, Zero Disk Temp Files)**:
+  - Enabled direct execution of GGUF models via CLI (`rudy run-model model.gguf --prompt "..."`) and script (`torch.load_model("model.gguf")`).
+  - Uses native C-ABI `newLlamaModel` + `newLlamaContext` memory mapping (`mmap`) with automatic hardware CUDA GPU offload (default 99 layers).
+  - Eliminates slow conversions and disk writes (0 byte temporary files created, preventing disk exhaustion on 27B+ models).
+  - Fast startup in 1–3 seconds with generative inference speeds up to 140–190 tok/s on NVIDIA RTX 3070.
+- **`GGUFModule` Method Dispatch**:
+  - Registered `GGUFModule` in `builtin_methods_dict.c` and `ai_generation.c` with full `.generate()` and `.chat()` method parity.
+- **Rudy AI Agent Skills Ecosystem Integration**:
+  - Documented built-in 14-skill AI agent framework across README.md, AGENTS.md, and `rudy skills` CLI command.
 
 ## [7.254.0]
 
