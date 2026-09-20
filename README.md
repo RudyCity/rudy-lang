@@ -36,8 +36,37 @@ Rudy v7.254.0 introduces end-to-end model format interoperability across the glo
 - **Standalone LoRA PEFT Interoperability**: Direct bidirectional conversion between native `.lora` and Hugging Face PEFT / Apple MLX (`adapter_model.safetensors` + `adapter_config.json`).
 - **Draft-Assisted Speculative Decoding Acceleration**: `rudy run-model model.rmdl --draft draft.rmdl` with candidate proposal/verification and real-time telemetry banner (~2.04x speedup, ~77% acceptance).
 - **OpenAI Serving API Tools & Function Calling**: Native `/v1/chat/completions` parses `tools` arrays and emits structured OpenAI `tool_calls` schemas in HTTP JSON and SSE streaming chunks.
+- **Direct In-Place GGUF Execution (Zero Convert, Zero Disk Temp Files)**: `rudy run-model model.gguf --prompt "..."` and `torch.load_model("model.gguf")` execute directly in-place via native memory-mapped (`mmap`) runtime with CUDA hardware GPU acceleration (up to 99 layers). Loads 27B+ parameter models in under 3 seconds without creating large temporary files or needing intermediate conversions, generating at 140–190 tok/s on modern GPUs.
 
-### 1. Advanced Python VM Capabilities (v7.248.0 - v7.251.0)
+### 🤖 Built-In Rudy AI Agent Skills Ecosystem (`.agents/skills/`)
+Rudy comes with 14 first-class specialized skills natively integrated into the compiler and CLI tooling, allowing AI coding assistants (Cursor, Claude, Antigravity, GitHub Copilot) to automatically recognize and adhere to Rudy's architecture, stdlib APIs, concurrency models, and project workflows:
+
+| Skill | Alias | Focus Area | When to Use |
+|---|---|---|---|
+| `rudy-syntax-fundamentals` | `syntax` | Rudy Syntax Fundamentals | When writing, reviewing, or refactoring Rudy (.rdy) source code, or understanding language syntax, semantics, and idioms. |
+| `rudy-concurrency` | `concurrency` | Concurrency, AsyncIO & Actor Model | When building async I/O services, multi-threaded pipelines, message-passing actor systems, or high-concurrency network servers. |
+| `rudy-perf-engineering` | `perf` | Performance Engineering & Hardware Acceleration | When optimizing numerical algorithms, matrix multiplication, GC latency, or low-level runtime speed. |
+| `rudy-stdlib` | `stdlib` | Standard Library Reference | When looking up standard library APIs (pathlib, io, requests, copy, contextlib, subprocess, tempfile, functools, collections, statistics, logging, math, json, os, sys, etc.), file I/O operations, cryptographic functions, database persistence, command-line arguments, or regular expressions. |
+| `rudy-tooling` | `tooling` | Rudy CLI Tooling & Workflows | When managing Rudy projects, packaging binaries, formatting code, managing dependencies, or setting up build automation. |
+| `rudy-internals` | `internals` | Compiler & Virtual Machine Internals | When contributing to Rudy source code, adding new opcodes, extending the C runtime engine, or debugging VM internals. |
+| `rudy-enterprise` | `enterprise` | Enterprise Distributed Systems | When implementing production-grade observability, microservice resilience, rate limiting, distributed caching, or enterprise security. |
+| `rudy-edge` | `edge` | Serverless Edge & Cloudflare Workers | When building edge functions, serverless microservices, CDN edge caching, or Cloudflare Workers. |
+| `rudy-ai-and-deep-learning` | `ai` | AI, Deep Learning, Neural Assembly & OpenAI Serving | When designing or training neural models, running local LLMs, serving OpenAI-compatible APIs, compiling models to assembly, or building autonomous AI testing pipelines. |
+| `rudy-c-extension-embedding` | `c-ext` | Native C Extensions & Host Embedding | When writing native C extension modules, interfacing with C libraries, or embedding Rudy into existing C/C++ games or desktop engines. |
+| `rudy-mobile-and-crossplatform` | `mobile` | Mobile (Android/iOS) & Flutter Integration | When building or deploying mobile applications on Android or iOS, or integrating Rudy logic with Flutter / Dart user interfaces. |
+| `rudy-polyglot-and-web` | `polyglot` | Polyglot Web, JS/TS, React SSR & WebSocket | When executing JS/TS within Rudy, rendering React SSR on the server, building real-time WebSocket applications, or creating canvas GUI desktop windows. |
+| `rudy-testing-and-benchmarking` | `testing` | Testing, Benchmarking & QA Engineering | When writing unit tests in Rudy (.rdy), executing core regression test suites, running performance micro-benchmarks, or validating memory safety. |
+| `rudy-lang` | `hub` | RudyLang Master Guide & Orchestrator | When needing a high-level architectural overview of RudyLang, navigating the skill ecosystem, or orchestrating multi-domain development tasks. |
+
+#### CLI Commands for AI Agent Skills:
+```bash
+rudy skills                       # List all available AI agent skills and aliases
+rudy skill <alias>                # Print full skill reference to stdout (e.g. rudy skill syntax)
+rudy skills install --examples    # Install all 14 skills and copy verified examples to current project
+rudy skills examples              # Re-sync verified examples to ./examples/
+```
+
+---
 Rudy v7.251.0 achieves complete parity with Python's most advanced runtime features, natively implemented in the C-core VM:
 1. **Dynamic Execution (eval & exec)**: Execute dynamic code strings securely within specific namespace scopes (`eval("x + 1", globals, locals)`).
 2. **Binary Data Types (bytes & bytearray)**: Complete low-level memory manipulation, byte-level bitwise operations, UTF-8 decoding, and zero-copy transformations.

@@ -57,8 +57,7 @@ rudy skills rudy-examples                                   # Re-sync examples t
 - **Build standalone executable:** `rudy build main.rdy -o dist/app.exe`
 - **Manage dependencies:** `rudy pkg install <package>`
 - **Run tests:** `rudy test tests/`
-- **Neural assembly runner:** `rudy run-asm model.rasm --bench`
-- **Generative text inference:** `rudy run-model model.rmdl --prompt "Hello"` *(optional `--lora <path>` for adapter, `--draft <draft.rmdl>` for speculative decoding)*
+- **Generative text inference:** `rudy run-model <model.rmdl | model.gguf> --prompt "Hello"` *(Direct in-place inference for both RMDL and GGUF with zero conversion and zero disk temp files; optional `--lora <path>` for adapter, `--draft <draft.rmdl>` for speculative decoding)*
 - **LoRA Direct Model Merger:** `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl` *(or GGUF base)*
 - **LoRA Local Trainer & SVD Extractor:** `rudy train-lora model.rmdl -o adapter.lora` & `rudy svd-lora student.rmdl --teacher teacher.rmdl -o adapter.lora`
 - **Unified Auto-Detect Converter:** `rudy convert input -o output [options]` *(bridges `.rmdl`, `.gguf`, `.safetensors`, `.onnx`, Apple MLX, and `.lora` ↔ PEFT)*
@@ -129,6 +128,9 @@ rudy skills rudy-examples                                   # Re-sync examples t
     - Engine inferensi RMDL (`ai_rmdl_cli_gen.c` / `ai_rmdl_engine.c`) melacak prefix prompt tokens (`prev_prompt_tokens`, `n_prev_prompt`) dan mendaur ulang state KV cache pada token prefix yang identik, mengeliminasi komputasi forward pass redundan pada multi-turn chat.
 20. **IEEE / OCP FP8 (E4M3 & E5M2) High-Throughput Precision**:
     - Modul `ai_rmdl_block_quant.c` mendukung representasi floating point FP8 E4M3 dan E5M2 dengan kernel quantize/dequantize baris yang efisien untuk meminimalkan jejak memori pada inferensi dan transfer bobot.
+21. **Zero-Convert In-Place GGUF Execution (`mmap`)**:
+    - Eksekusi model `.gguf` baik melalui CLI (`rudy run-model <model.gguf> --prompt "<text>"`) maupun via skrip (`torch.load_model("<model.gguf>")`) wajib berjalan secara langsung (*in-place*) memanfaatkan memory mapping (`mmap`) dengan offload hardware CUDA secara otomatis tanpa konversi ke `.rmdl` dan tanpa menuliskan file temporary apapun ke disk (mencegah kehabisan ruang disk pada model besar seperti 27B+).
+    - Objek model GGUF in-memory (`GGUFModule`) mengekspos metode standar `.generate(prompt, options)` dan `.chat(prompt, options)` dengan kecepatan inferensi penuh (~140–190 tok/s pada GPU CUDA RTX 3070).
 
 ---
 

@@ -571,7 +571,8 @@ This fails the build on any unformatted file, so PRs that touch
 | Compile binary model to assembly                  | `rudy model-to-asm model.rmdl -o model.rasm`                                   |
 | Execute native inference from assembly            | `rudy run-asm model.rasm --bench`                                              |
 | Train model directly in assembly via SGD          | `rudy train-asm model.rasm --epochs 20 --lr 0.01 --bench`                       |
-| Generate text from .rmdl model                    | `rudy run-model model.rmdl --prompt "Hello"`                                   |
+| Generate text from .rmdl or .gguf model           | `rudy run-model <model.rmdl | model.gguf> --prompt "Hello"`                   |
+| Direct in-place GGUF execution (zero temp files)  | `rudy run-model model.gguf --prompt "Hello"`                                   |
 | Generate text with NVIDIA CUDA GPU acceleration   | `rudy run-model model.rmdl --prompt "Hello" --gpu`                             |
 | Run zero-copy NVMe SSD mmap text generation       | `rudy run-model model.rmdl --prompt "Hello" --mmap --nvme-cache 256`            |
 | Benchmark model inference & throughput            | `rudy model bench model.rmdl --iterations 50`                                  |

@@ -189,6 +189,10 @@ $env:RUDY_INIT = "init.rdy" ; .\build\Release\rudy.exe
 
 # Jalankan OpenAI-compatible HTTP & SSE streaming inference server
 .\build\Release\rudy.exe serve "models\model.gguf" --port 8000 --gpu-layers 42
+
+# Jalankan inferensi generatif model RMDL atau GGUF (in-place zero convert)
+.\build\Release\rudy.exe run-model "models\model.gguf" --prompt "Halo!"
+.\build\Release\rudy.exe run-model "models\model.rmdl" --prompt "Halo!"
 ```
 
 ---
@@ -201,3 +205,5 @@ $env:RUDY_INIT = "init.rdy" ; .\build\Release\rudy.exe
 4. **Update CHANGELOG.md**: Catat perubahan di bawah versi baru (`Added`, `Changed`, `Fixed`, `Performance`).
 5. **Update README.md**: Dokumentasikan fitur baru, sintaks baru, atau opsi CLI baru.
 6. **Git Commit**: Commit dengan Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`).
+7. **Zero-Convert In-Place GGUF Standard**: Eksekusi GGUF via `run-model` atau `torch.load_model` wajib berjalan in-place tanpa konversi dan tanpa file temporary disk.
+
