@@ -1277,6 +1277,26 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_upload(void* devDst, const void* hostSrc, si
     return (cudaMemcpy(devDst, hostSrc, bytes, cudaMemcpyHostToDevice) == cudaSuccess) ? 1 : 0;
 }
 
+static cudaStream_t g_uploadStream = NULL;
+
+RUDY_CUDA_EXPORT int rudy_cuda_rmdl_upload_async(void* devDst, const void* hostSrc, size_t bytes) {
+    if (!devDst || !hostSrc || bytes == 0) return 0;
+    if (g_uploadStream == NULL) {
+        if (cudaStreamCreateWithFlags(&g_uploadStream, cudaStreamNonBlocking) != cudaSuccess) {
+            return (cudaMemcpy(devDst, hostSrc, bytes, cudaMemcpyHostToDevice) == cudaSuccess) ? 1 : 0;
+        }
+    }
+    return (cudaMemcpyAsync(devDst, hostSrc, bytes, cudaMemcpyHostToDevice, g_uploadStream) == cudaSuccess) ? 1 : 0;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_rmdl_upload_sync(void) {
+    if (g_uploadStream != NULL) {
+        cudaError_t err = cudaStreamSynchronize(g_uploadStream);
+        return (err == cudaSuccess) ? 1 : 0;
+    }
+    return (cudaDeviceSynchronize() == cudaSuccess) ? 1 : 0;
+}
+
 RUDY_CUDA_EXPORT int rudy_cuda_rmdl_download(void* hostDst, const void* devSrc, size_t bytes) {
     if (!hostDst || !devSrc || bytes == 0) return 0;
     return (cudaMemcpy(hostDst, devSrc, bytes, cudaMemcpyDeviceToHost) == cudaSuccess) ? 1 : 0;

@@ -39,6 +39,7 @@ void rmdlGemv1Bit(const float* x, const uint8_t* raw, float scale, float* y, int
 // CUDA GPU Acceleration
 bool rmdlCudaIsAvailable(void);
 bool rmdlTensorUploadToGpu(ObjTensor* t);
+void rmdlCudaUploadSync(void);
 void rmdlCudaFreeWeights(void* devPtr);
 
 // Resident-device grouped GEMV path: activations stay in VRAM between calls.

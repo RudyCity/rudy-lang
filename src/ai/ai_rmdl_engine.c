@@ -90,6 +90,15 @@ static double getDictDouble(ObjDict* d, const char* k, double def) {
  * 1. Engine Lifecycle (Context Create, Reset KV, Free)
  * ======================================================================== */
 
+static void ensureCpuKvCache(RmdlTransformerContext* ctx) {
+    if (!ctx) return;
+    if (!ctx->k_cache || !ctx->v_cache) {
+        size_t kvCacheSize = (size_t)ctx->n_layers * (size_t)ctx->max_seq_len * (size_t)ctx->kv_dim * sizeof(float);
+        if (!ctx->k_cache) ctx->k_cache = (float*)calloc(1, kvCacheSize);
+        if (!ctx->v_cache) ctx->v_cache = (float*)calloc(1, kvCacheSize);
+    }
+}
+
 RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen) {
     if (modelDict == NULL) return NULL;
 
@@ -204,6 +213,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     if (!ctx->lm_head_weight) ctx->lm_head_weight = findTensorByName(stateDict, "lm_head.weight");
 
     /* 3. Resolve Per-Layer Tensors (Qwen3.8 hybrid SSM + Attention weights) */
+    bool hasSsm = false;
     for (int32_t i = 0; i < nLayers; i++) {
         RmdlLayerWeights* lw = &ctx->layers[i];
         lw->attn_norm = findLayerTensor(stateDict, i, "attn_norm.weight"); lw->qkv_proj = findLayerTensor(stateDict, i, "attn_qkv.weight");
@@ -219,6 +229,10 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         lw->ssm_beta = findLayerTensor(stateDict, i, "ssm_beta.weight"); lw->ssm_norm = findLayerTensor(stateDict, i, "ssm_norm.weight");
         lw->ssm_dt = findLayerTensor(stateDict, i, "ssm_dt.bias");
         if (!lw->ssm_dt) lw->ssm_dt = findLayerTensor(stateDict, i, "ssm_dt.weight");
+
+        if (lw->ssm_conv1d != NULL || lw->ssm_a != NULL || lw->ssm_out != NULL) {
+            hasSsm = true;
+        }
 
         if (lw->ssm_conv1d != NULL) {
             int64_t convElems = (lw->ssm_conv1d->totalElements > 0) ? lw->ssm_conv1d->totalElements : 32768;
@@ -297,20 +311,51 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     ctx->ssm_head_dim = ssmHDim;
     ctx->ssm_conv_channels = ssmConvCh;
 
+    /* Auto-detect GPU offload capability early for memory management & KV-cache allocation */
+    Value gpuVal;
+    bool useGpu = false;
+    bool gpuExplicitlyDisabled = false;
+    if (getenv("RUDY_NO_GPU") != NULL || (getenv("CUDA_VISIBLE_DEVICES") != NULL && strcmp(getenv("CUDA_VISIBLE_DEVICES"), "-1") == 0)) {
+        gpuExplicitlyDisabled = true;
+    }
+    if (dictGetByCString(modelDict, "use_gpu", &gpuVal) || dictGetByCString(modelDict, "gpu", &gpuVal)) {
+        if ((IS_BOOL(gpuVal) && !AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "false") == 0 || strcmp(AS_CSTRING(gpuVal), "0") == 0))) {
+            gpuExplicitlyDisabled = true;
+            useGpu = false;
+        } else if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
+            useGpu = true;
+        }
+    }
+    if (!gpuExplicitlyDisabled && !useGpu && rmdlCudaIsAvailable()) {
+        useGpu = true;
+    }
+
     /* 4. Allocate KV-Cache: [n_layers * max_seq_len * kv_dim] (GQA-correct) */
-    size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)ctx->kv_dim * sizeof(float);
-    ctx->k_cache = (float*)calloc(1, kvCacheSize);
-    ctx->v_cache = (float*)calloc(1, kvCacheSize);
+    if (useGpu && rmdlCudaFullResidentAvailable()) {
+        /* In 100% GPU Resident mode, KV-cache resides in GPU VRAM (d_k_cache, d_v_cache).
+         * Skip ~176 MB host allocation; lazily allocated via ensureCpuKvCache() if CPU fallback triggers. */
+        ctx->k_cache = NULL;
+        ctx->v_cache = NULL;
+    } else {
+        size_t kvCacheSize = (size_t)nLayers * (size_t)maxSeqLen * (size_t)ctx->kv_dim * sizeof(float);
+        ctx->k_cache = (float*)calloc(1, kvCacheSize);
+        ctx->v_cache = (float*)calloc(1, kvCacheSize);
+    }
     if (getDictInt(modelDict, "quant_kv", 0) != 0) {
         ctx->qkv_cache = rmdlQuantKvCacheCreate(nLayers, maxSeqLen, ctx->kv_dim, nKvHeads);
         ctx->use_quant_kv = (ctx->qkv_cache != NULL);
     }
 
-    /* 5. Allocate SSM / GDN States */
-    size_t ssmConvSize = (size_t)nLayers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float);
-    size_t ssmRecSize  = (size_t)nLayers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float);
-    ctx->ssm_conv_state = (float*)calloc(1, ssmConvSize);
-    ctx->ssm_recurrent_state = (float*)calloc(1, ssmRecSize);
+    /* 5. Allocate SSM / GDN States (only when model contains SSM/recurrent layers) */
+    if (hasSsm) {
+        size_t ssmConvSize = (size_t)nLayers * 3 * (size_t)ctx->ssm_conv_channels * sizeof(float);
+        size_t ssmRecSize  = (size_t)nLayers * (size_t)ctx->ssm_num_heads * (size_t)ctx->ssm_head_dim * (size_t)ctx->ssm_head_dim * sizeof(float);
+        ctx->ssm_conv_state = (float*)calloc(1, ssmConvSize);
+        ctx->ssm_recurrent_state = (float*)calloc(1, ssmRecSize);
+    } else {
+        ctx->ssm_conv_state = NULL;
+        ctx->ssm_recurrent_state = NULL;
+    }
 
     /* 6. Preallocate Working Activation Buffers */
     size_t normCap = (size_t)dim;
@@ -337,11 +382,19 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     ctx->up_buf          = (float*)calloc(1, (size_t)ctx->intermediate_dim * sizeof(float));
     ctx->ffn_out_buf     = (float*)calloc(1, ((size_t)dim > (size_t)ctx->intermediate_dim ? (size_t)dim : (size_t)ctx->intermediate_dim) * sizeof(float));
     ctx->logits_buf      = (float*)calloc(1, (size_t)ctx->vocab_size * sizeof(float));
-    ctx->ssm_qkv_buf     = (float*)calloc(1, (size_t)ctx->ssm_qkv_dim * sizeof(float));
-    ctx->ssm_conv_buf    = (float*)calloc(1, (size_t)ctx->ssm_conv_channels * sizeof(float));
-    ctx->ssm_z_buf       = (float*)calloc(1, (size_t)ctx->ssm_z_dim * sizeof(float));
-    ctx->ssm_alpha_buf   = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
-    ctx->ssm_beta_buf    = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
+    if (hasSsm) {
+        ctx->ssm_qkv_buf     = (float*)calloc(1, (size_t)ctx->ssm_qkv_dim * sizeof(float));
+        ctx->ssm_conv_buf    = (float*)calloc(1, (size_t)ctx->ssm_conv_channels * sizeof(float));
+        ctx->ssm_z_buf       = (float*)calloc(1, (size_t)ctx->ssm_z_dim * sizeof(float));
+        ctx->ssm_alpha_buf   = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
+        ctx->ssm_beta_buf    = (float*)calloc(1, (size_t)ctx->ssm_num_heads * sizeof(float));
+    } else {
+        ctx->ssm_qkv_buf     = NULL;
+        ctx->ssm_conv_buf    = NULL;
+        ctx->ssm_z_buf       = NULL;
+        ctx->ssm_alpha_buf   = NULL;
+        ctx->ssm_beta_buf    = NULL;
+    }
     ctx->current_pos = 0;
 
     Value mmapVal;
@@ -411,24 +464,6 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
     if (cacheMb > 0) {
         int maxE = (int)((cacheMb * 1024 * 1024) / 512);
         ctx->neuron_cache = rmdlNeuronCacheCreate(maxE < 128 ? 128 : maxE, 512);
-    }
-    /* Auto-detect GPU offload capability for memory management */
-    Value gpuVal;
-    bool useGpu = false;
-    bool gpuExplicitlyDisabled = false;
-    if (getenv("RUDY_NO_GPU") != NULL || (getenv("CUDA_VISIBLE_DEVICES") != NULL && strcmp(getenv("CUDA_VISIBLE_DEVICES"), "-1") == 0)) {
-        gpuExplicitlyDisabled = true;
-    }
-    if (dictGetByCString(modelDict, "use_gpu", &gpuVal) || dictGetByCString(modelDict, "gpu", &gpuVal)) {
-        if ((IS_BOOL(gpuVal) && !AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "false") == 0 || strcmp(AS_CSTRING(gpuVal), "0") == 0))) {
-            gpuExplicitlyDisabled = true;
-            useGpu = false;
-        } else if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
-            useGpu = true;
-        }
-    }
-    if (!gpuExplicitlyDisabled && !useGpu && rmdlCudaIsAvailable()) {
-        useGpu = true;
     }
 
     if (!useGpu && ctx->mmap_file && ctx->mmap_file->addr) {
@@ -579,6 +614,9 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if (ctx->lm_head_weight && ctx->lm_head_weight != ctx->embd_weight) {
             if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++; else skipped++;
         }
+        /* Wait for all asynchronous DMA tensor uploads to finish before layer registration */
+        rmdlCudaUploadSync();
+
         ctx->n_gpu_tensors = uploaded;
         ctx->n_cpu_tensors = skipped;
         ctx->gpu_resident = rmdlCudaResidentAvailable();
@@ -839,6 +877,9 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         }
         return ok;
     }
+
+    /* Fallback / Standard CPU execution path: lazily allocate host KV-cache if not yet present */
+    ensureCpuKvCache(ctx);
 
     /* 1. Token Embedding Lookup */
     if (do_prof) t0 = rmdl_now_ms();

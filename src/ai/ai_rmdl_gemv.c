@@ -745,6 +745,10 @@ static fn_cuda_is_avail g_cudaRmdlIsAvail = NULL;
 static fn_cuda_rmdl_alloc g_cudaRmdlAlloc = NULL;
 static fn_cuda_rmdl_free g_cudaRmdlFree = NULL;
 static fn_cuda_rmdl_upload g_cudaRmdlUpload = NULL;
+typedef int (*fn_cuda_rmdl_upload_async)(void* devDst, const void* hostSrc, size_t bytes);
+typedef int (*fn_cuda_rmdl_upload_sync)(void);
+static fn_cuda_rmdl_upload_async g_cudaRmdlUploadAsync = NULL;
+static fn_cuda_rmdl_upload_sync g_cudaRmdlUploadSync = NULL;
 static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ4 = NULL;
 static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ8 = NULL;
 static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ4Fast = NULL;
@@ -844,6 +848,8 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaRmdlAlloc = (fn_cuda_rmdl_alloc)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_alloc");
         g_cudaRmdlFree = (fn_cuda_rmdl_free)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_free");
         g_cudaRmdlUpload = (fn_cuda_rmdl_upload)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_upload");
+        g_cudaRmdlUploadAsync = (fn_cuda_rmdl_upload_async)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_upload_async");
+        g_cudaRmdlUploadSync = (fn_cuda_rmdl_upload_sync)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_upload_sync");
         g_cudaRmdlGemvQ4 = (fn_cuda_rmdl_gemv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0");
         g_cudaRmdlGemvQ8 = (fn_cuda_rmdl_gemv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0");
         // Fast path (pinned staging + dedicated stream, no attr probing).
@@ -885,6 +891,8 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaRmdlAlloc = (fn_cuda_rmdl_alloc)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_alloc");
         g_cudaRmdlFree = (fn_cuda_rmdl_free)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_free");
         g_cudaRmdlUpload = (fn_cuda_rmdl_upload)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_upload");
+        g_cudaRmdlUploadAsync = (fn_cuda_rmdl_upload_async)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_upload_async");
+        g_cudaRmdlUploadSync = (fn_cuda_rmdl_upload_sync)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_upload_sync");
         g_cudaRmdlGemvQ4 = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0");
         g_cudaRmdlGemvQ8 = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0");
         g_cudaRmdlGemvQ4Fast = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_fast");
@@ -947,7 +955,14 @@ bool rmdlTensorUploadToGpu(ObjTensor* t) {
     void* devPtr = g_cudaRmdlAlloc(rawLen);
     if (!devPtr) return false;
 
-    if (!g_cudaRmdlUpload(devPtr, t->gpuPointer, rawLen)) {
+    bool uploaded = false;
+    if (g_cudaRmdlUploadAsync != NULL) {
+        uploaded = (g_cudaRmdlUploadAsync(devPtr, t->gpuPointer, rawLen) != 0);
+    } else if (g_cudaRmdlUpload != NULL) {
+        uploaded = (g_cudaRmdlUpload(devPtr, t->gpuPointer, rawLen) != 0);
+    }
+
+    if (!uploaded) {
         g_cudaRmdlFree(devPtr);
         return false;
     }
@@ -959,6 +974,12 @@ bool rmdlTensorUploadToGpu(ObjTensor* t) {
     t->onGpu = true;
     t->intParam3 = 2; // Tag 2: RMDL CUDA weights
     return true;
+}
+
+void rmdlCudaUploadSync(void) {
+    if (g_cudaRmdlUploadSync != NULL) {
+        g_cudaRmdlUploadSync();
+    }
 }
 
 void rmdlDispatchGemvMasked(const float* x, ObjTensor* W, float* y, int64_t inDim, int64_t outDim, const uint8_t* rowMask) {
