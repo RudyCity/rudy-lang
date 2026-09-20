@@ -180,7 +180,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 strcmp(typeStr, "GatedResidual") == 0 || strcmp(typeStr, "LNSNorm") == 0 ||
                 strcmp(typeStr, "ComplexLinear") == 0 || strcmp(typeStr, "NGramEmbedding") == 0 ||
                 strcmp(typeStr, "CrossAttention") == 0 || strcmp(typeStr, "HybridModel") == 0 ||
-                strcmp(typeStr, "TextJEPA") == 0 || strcmp(typeStr, "AgenticToolCaller") == 0) {
+                strcmp(typeStr, "TextJEPA") == 0 || strcmp(typeStr, "AgenticToolCaller") == 0 ||
+                strcmp(typeStr, "GGUFModule") == 0) {
                 if (strcmp(methodName, "forward") == 0) {
                     *outResult = nnForwardDict(dict, argCount, args);
                     return true;

@@ -22,6 +22,25 @@
 /* Sequence buffer: prompt(<=256) + think(<=1536) + output(<=2048) + margin */
 #define SEQ_BUF_SIZE 4096
 
+#if defined(_WIN32)
+#include <windows.h>
+static double rmdl_now_ms(void) {
+    static LARGE_INTEGER freq;
+    static int init = 0;
+    if (!init) { QueryPerformanceFrequency(&freq); init = 1; }
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return (double)c.QuadPart * 1000.0 / (double)freq.QuadPart;
+}
+#else
+#include <time.h>
+static double rmdl_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+}
+#endif
+
 static char* normalizeThinkingOutput(const char* decStr) {
     if (!decStr) return NULL;
 
@@ -178,7 +197,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     int promptLen = 0;
 
     if (ctx->vocab != NULL) {
-        promptLen = rmdlVocabEncode(ctx->vocab, effectivePrompt, seq, 256);
+        promptLen = rmdlVocabEncode(ctx->vocab, effectivePrompt, seq, SEQ_BUF_SIZE);
     } else {
         if (tokDict == NULL) {
             Value modelTok;
@@ -194,13 +213,19 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         ObjTensor* inTokens = IS_TENSOR(encVal) ? AS_TENSOR(encVal) : NULL;
 
         if (inTokens != NULL && inTokens->totalElements > 0) {
-            for (int64_t i = 0; i < inTokens->totalElements && promptLen < 256; i++) {
+            for (int64_t i = 0; i < inTokens->totalElements && promptLen < SEQ_BUF_SIZE; i++) {
                 seq[promptLen++] = (int64_t)inTokens->data[i];
             }
         }
     }
 
     if (autoPrompt) free(autoPrompt);
+
+    if (getenv("RMDL_PROFILE") != NULL) {
+        fprintf(stderr, "[RMDL PROMPT TOKENS count=%d]\n[", promptLen);
+        for (int i = 0; i < promptLen; i++) fprintf(stderr, "%lld, ", (long long)seq[i]);
+        fprintf(stderr, "]\n");
+    }
 
     if (promptLen <= 0) {
         seq[0] = (ctx->vocab && ctx->vocab->bos_id >= 0) ? ctx->vocab->bos_id : 1;
@@ -213,19 +238,34 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
         while (nMatch < minCount && (int32_t)seq[nMatch] == ctx->prev_prompt_tokens[nMatch]) {
             nMatch++;
         }
+        if (nMatch >= promptLen) {
+            nMatch = promptLen - 1;
+        }
     }
-    if (nMatch == 0 && !isChat) {
+
+    if (!isChat && nMatch < 8) {
         rmdlTransformerClearKV(ctx);
+        ctx->n_prev_prompt = 0;
+        nMatch = 0;
+    } else if (isChat && nMatch == 0) {
+        rmdlTransformerClearKV(ctx);
+        ctx->n_prev_prompt = 0;
+    }
+
+    if (nMatch > 0 && (getenv("RUDY_DEBUG_INFERENCE") != NULL || getenv("RMDL_PROFILE") != NULL)) {
+        fprintf(stderr, "[RMDL PREFIX CACHE] Reusing %d KV-cache tokens (prefill remaining: %d / %d)\n",
+                nMatch, promptLen - nMatch, promptLen);
     }
 
     /* 3. Prefill Prompt Tokens (Reusing KV cache for first nMatch matching tokens) */
-    for (int p = nMatch; p < promptLen; p++) {
-        rmdlTransformerForwardToken(ctx, seq[p], p, (p == promptLen - 1) ? ctx->logits_buf : NULL);
+    int prefillCount = promptLen - nMatch;
+    if (prefillCount > 0) {
+        rmdlTransformerPrefillSequence(ctx, seq + nMatch, prefillCount, nMatch, ctx->logits_buf);
     }
 
     /* Update Prefix Prompt Cache for subsequent conversational turns */
     if (promptLen > ctx->prev_prompt_cap) {
-        int newCap = promptLen + 512;
+        int newCap = promptLen + 1024;
         int32_t* newBuf = (int32_t*)realloc(ctx->prev_prompt_tokens, sizeof(int32_t) * newCap);
         if (newBuf) {
             ctx->prev_prompt_tokens = newBuf;
@@ -238,66 +278,142 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
     }
 
     int totalLen = promptLen;
-    int generatedCount = 0; /* NON-thinking output tokens only */
-
-    /* Thinking model support:
-     * - inThinkBlock=true while decoding tokens inside <think>...</think>
-     * - Thinking tokens count against thinkTokensUsed, NOT generatedCount
-     * - maxTokens applies only to the actual response text after </think> */
-    bool inThinkBlock = false;
-    int thinkTokensUsed = 0;
-    int thinkTokensBudget = fastMode ? 0 : THINK_TOKEN_BUDGET;
+    int generatedCount = 0;
     int maxContextTokens = ctx->max_seq_len - 4;
     if (maxContextTokens > (SEQ_BUF_SIZE - 4)) maxContextTokens = SEQ_BUF_SIZE - 4;
 
-    /* 4. Autoregressive Loop */
-    while ((generatedCount < maxTokens || inThinkBlock) && totalLen < maxContextTokens) {
-        /* Safety: bail from think mode if budget exhausted, gracefully injecting close tag */
-        if (inThinkBlock && thinkTokensUsed >= thinkTokensBudget) {
-            inThinkBlock = false;
-            if (ctx->vocab != NULL) {
-                int64_t closeId = rmdlVocabLookup(ctx->vocab, "</think>", 8);
-                if (closeId >= 0 && totalLen < maxContextTokens) {
-                    seq[totalLen++] = closeId;
-                    rmdlTransformerForwardToken(ctx, closeId, totalLen - 1, ctx->logits_buf);
+    bool isLooping = false;
+    bool isEos = false;
+
+    bool do_prof = (getenv("RMDL_PROFILE") != NULL);
+
+    /* 4. Autoregressive Loop (Pure GGUF Parity: clean sampling, dynamic EOS, zero logit corruption) */
+    while (generatedCount < maxTokens && totalLen < maxContextTokens) {
+        double t_loop0 = 0, t_cb = 0, t_s0 = 0, t_sample = 0, t_e0 = 0, t_eos = 0;
+        if (do_prof) t_loop0 = rmdl_now_ms();
+
+        /* Attractor loop circuit-breaker: detect if a contiguous block of k tokens (k in 6..48) repeats consecutively */
+        if (totalLen - promptLen >= 16) {
+            for (int k = 6; k <= 48 && totalLen - promptLen >= 2 * k; k++) {
+                // Fast early reject: if the last token doesn't match, block k cannot match
+                if (seq[totalLen - 1] != seq[totalLen - 1 - k]) continue;
+                bool match = true;
+                for (int j = 0; j < k - 1; j++) {
+                    if (seq[totalLen - k + j] != seq[totalLen - 2 * k + j]) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    isLooping = true;
+                    break;
                 }
             }
+        }
+        if (isLooping) {
+            break;
+        }
+        if (do_prof) {
+            t_cb = rmdl_now_ms() - t_loop0;
+            t_s0 = rmdl_now_ms();
         }
 
         int64_t vocabSize = ctx->vocab_size;
         float* logits = ctx->logits_buf;
 
-        /* Repetition penalty (1.15) over last 64 tokens */
-        int startP = promptLen;
-        if (totalLen - 64 > startP) startP = totalLen - 64;
-        for (int p = startP; p < totalLen; p++) {
-            int64_t pastId = seq[p];
-            if (pastId >= 0 && pastId < vocabSize) {
-                logits[pastId] = (logits[pastId] > 0.0f) ? (logits[pastId] / 1.15f) : (logits[pastId] * 1.15f);
-            }
-        }
-
-        int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
-        int64_t topIdx[128];
-        float topVal[128];
-        for (int r = 0; r < k; r++) { topVal[r] = -1e30f; topIdx[r] = 0; }
-
-        for (int64_t i = 0; i < vocabSize; i++) {
-            float v = logits[i];
-            if (v > topVal[k - 1]) {
-                int r = k - 1;
-                while (r > 0 && v > topVal[r - 1]) {
-                    topVal[r] = topVal[r - 1];
-                    topIdx[r] = topIdx[r - 1];
-                    r--;
+        int64_t nextId = 0;
+        if (temp <= 0.01) {
+            /* Pure Greedy Argmax (fast linear scan) */
+            float maxVal = logits[0];
+            nextId = 0;
+            for (int64_t i = 1; i < vocabSize; i++) {
+                if (logits[i] > maxVal) {
+                    maxVal = logits[i];
+                    nextId = i;
                 }
-                topVal[r] = v;
-                topIdx[r] = i;
             }
-        }
+        } else {
+            /* Exact High-Speed Binary Min-Heap Top-K Sampling */
+            int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
+            if (k > vocabSize) k = (int)vocabSize;
 
-        int64_t nextId = topIdx[0];
-        if (temp > 0.01) {
+            float heapVal[128];
+            int64_t heapIdx[128];
+
+            // Initialize heap with first k elements
+            for (int i = 0; i < k; i++) {
+                heapVal[i] = logits[i];
+                heapIdx[i] = i;
+            }
+            // Heapify
+            for (int i = (k - 2) / 2; i >= 0; i--) {
+                int curr = i;
+                while (1) {
+                    int left = 2 * curr + 1;
+                    int right = 2 * curr + 2;
+                    int smallest = curr;
+                    if (left < k && heapVal[left] < heapVal[smallest]) smallest = left;
+                    if (right < k && heapVal[right] < heapVal[smallest]) smallest = right;
+                    if (smallest != curr) {
+                        float tv = heapVal[curr]; heapVal[curr] = heapVal[smallest]; heapVal[smallest] = tv;
+                        int64_t ti = heapIdx[curr]; heapIdx[curr] = heapIdx[smallest]; heapIdx[smallest] = ti;
+                        curr = smallest;
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            // Stream remaining elements through min-heap (99.9% rejected with single comparison)
+            for (int64_t i = k; i < vocabSize; i++) {
+                float v = logits[i];
+                if (v > heapVal[0]) {
+                    heapVal[0] = v;
+                    heapIdx[0] = i;
+                    int curr = 0;
+                    while (1) {
+                        int left = 2 * curr + 1;
+                        int right = 2 * curr + 2;
+                        int smallest = curr;
+                        if (left < k && heapVal[left] < heapVal[smallest]) smallest = left;
+                        if (right < k && heapVal[right] < heapVal[smallest]) smallest = right;
+                        if (smallest != curr) {
+                            float tv = heapVal[curr]; heapVal[curr] = heapVal[smallest]; heapVal[smallest] = tv;
+                            int64_t ti = heapIdx[curr]; heapIdx[curr] = heapIdx[smallest]; heapIdx[smallest] = ti;
+                            curr = smallest;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Extract elements from min-heap in descending order into topVal/topIdx
+            float topVal[128];
+            int64_t topIdx[128];
+            for (int r = k - 1; r >= 0; r--) {
+                topVal[r] = heapVal[0];
+                topIdx[r] = heapIdx[0];
+                heapVal[0] = heapVal[r];
+                heapIdx[0] = heapIdx[r];
+                int curr = 0;
+                while (1) {
+                    int left = 2 * curr + 1;
+                    int right = 2 * curr + 2;
+                    int smallest = curr;
+                    if (left < r && heapVal[left] < heapVal[smallest]) smallest = left;
+                    if (right < r && heapVal[right] < heapVal[smallest]) smallest = right;
+                    if (smallest != curr) {
+                        float tv = heapVal[curr]; heapVal[curr] = heapVal[smallest]; heapVal[smallest] = tv;
+                        int64_t ti = heapIdx[curr]; heapIdx[curr] = heapIdx[smallest]; heapIdx[smallest] = ti;
+                        curr = smallest;
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            // Softmax over top candidates
             float maxL = topVal[0];
             float sumExp = 0.0f;
             float probs[128];
@@ -329,101 +445,86 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 if (cum >= rnd) { nextId = topIdx[r]; break; }
             }
         }
+        if (do_prof) {
+            t_sample = rmdl_now_ms() - t_s0;
+            t_e0 = rmdl_now_ms();
+        }
 
         if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
             const char* piece = (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count)
                                 ? ctx->vocab->id_to_token[nextId] : "";
-            fprintf(stderr, "[STEP out=%d think=%d] nextId=%lld ('%s')",
-                    generatedCount, thinkTokensUsed, (long long)nextId, piece);
-            for (int r = 0; r < 3; r++) {
-                int64_t tid = topIdx[r];
-                const char* tp = (ctx->vocab && tid >= 0 && tid < ctx->vocab->count) ? ctx->vocab->id_to_token[tid] : "";
-                fprintf(stderr, " | #%d: %lld ('%s')=%.2f", r, (long long)tid, tp, topVal[r]);
-            }
-            fprintf(stderr, "\n");
+            fprintf(stderr, "[STEP out=%d] nextId=%lld ('%s')\n",
+                    generatedCount, (long long)nextId, piece);
         }
 
-        /* Detect <think>/<\/think> boundaries from decoded token piece */
-        if (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count && ctx->vocab->id_to_token[nextId] != NULL) {
-            const char* piece = ctx->vocab->id_to_token[nextId];
-            if (!inThinkBlock && (strstr(piece, "<think>") != NULL || strstr(piece, "[Start thinking]") != NULL)) {
-                inThinkBlock = true;
-            } else if (inThinkBlock) {
-                bool isClose = (strstr(piece, "</think>") != NULL || strstr(piece, "[End thinking]") != NULL);
-                if (!isClose && thinkTokensUsed >= 48) {
-                    if (strstr(piece, "Answer:") != NULL || strstr(piece, "boxed") != NULL ||
-                        strstr(piece, "Result:") != NULL) {
-                        isClose = true;
-                    }
-                }
-                if (isClose) {
-                    inThinkBlock = false;
-                    /* Charge closing token to thinking budget, then continue */
-                    thinkTokensUsed++;
-                    seq[totalLen++] = nextId;
-                    rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
-                    continue;
-                }
-            }
-        }
-
-        bool isEos = (ctx->vocab && nextId == ctx->vocab->eos_id) ||
-                     nextId == 248044 || nextId == 248046 || nextId == 151643 || nextId == 151645;
-        if (ctx->vocab && nextId >= 0 && nextId < ctx->vocab->count) {
-            const char* p = ctx->vocab->id_to_token[nextId];
-            if (p && (strcmp(p, "<|im_end|>") == 0 || strcmp(p, "<|endoftext|>") == 0 ||
-                      strcmp(p, "</s>") == 0 || strcmp(p, "<|im_start|>") == 0)) {
-                isEos = true;
-            }
-        }
-        if (tokDict != NULL && !isEos) {
+        /* Dynamic EOS check */
+        isEos = false;
+        if (ctx->vocab != NULL) {
+            isEos = rmdlVocabIsEos(ctx->vocab, nextId);
+        } else if (tokDict != NULL) {
             Value specVal, eosId;
             if (dictGetByCString(tokDict, "special_tokens", &specVal) && IS_DICT(specVal)) {
                 ObjDict* sd = AS_DICT(specVal);
                 if ((dictGetByCString(sd, "<|im_end|>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
                     (dictGetByCString(sd, "</s>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
-                    (dictGetByCString(sd, "<eos>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId)) isEos = true;
-            }
-        }
-        if (isEos) {
-            if (generatedCount == 0 && !inThinkBlock) {
-                for (int r = 0; r < k; r++) {
-                    int64_t cand = topIdx[r];
-                    if (cand != nextId && cand != 248044 && cand != 248046 && cand != 151643) {
-                        nextId = cand; isEos = false; break;
-                    }
+                    (dictGetByCString(sd, "<|endoftext|>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
+                    (dictGetByCString(sd, "<eos>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId) ||
+                    (dictGetByCString(sd, "<|eot_id|>", &eosId) && IS_INT(eosId) && AS_INT(eosId) == nextId)) {
+                    isEos = true;
                 }
             }
-            if (isEos) break;
+        }
+        if (do_prof) t_eos = rmdl_now_ms() - t_e0;
+        if (isEos) {
+            break;
         }
 
         seq[totalLen] = nextId;
         totalLen++;
+        generatedCount++;
 
-        /* Thinking tokens do not count toward the user-facing output quota */
-        if (inThinkBlock) {
-            thinkTokensUsed++;
-        } else {
-            generatedCount++;
+        if (generatedCount < maxTokens && totalLen < maxContextTokens) {
+            double t_f0 = 0;
+            if (do_prof) t_f0 = rmdl_now_ms();
+            rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
+            if (do_prof && (generatedCount % 20) == 0) {
+                double t_fwd = rmdl_now_ms() - t_f0;
+                double t_iter_total = rmdl_now_ms() - t_loop0;
+                fprintf(stderr, "[STEP_PROFILE out=%d] Total: %.2f ms | CB: %.3f | Sample: %.3f | EOS: %.3f | FWD: %.2f\n",
+                        generatedCount, t_iter_total, t_cb, t_sample, t_eos, t_fwd);
+            }
         }
-
-        rmdlTransformerForwardToken(ctx, nextId, totalLen - 1, ctx->logits_buf);
     }
 
-    /* 5. Detokenize (decode all tokens: thinking + output) */
+    if (getenv("RUDY_DEBUG_INFERENCE") != NULL) {
+        fprintf(stderr, "[LOOP END] generatedCount=%d isLooping=%d isEos=%d totalLen=%d promptLen=%d\n",
+                generatedCount, isLooping, isEos, totalLen, promptLen);
+    }
+
+    /* Multi-turn Chat Prefix Cache: record full sequence (prompt + generated response) */
+    if (isChat || nMatch > 0) {
+        if (totalLen > ctx->prev_prompt_cap) {
+            int newCap = totalLen + 1024;
+            int32_t* newBuf = (int32_t*)realloc(ctx->prev_prompt_tokens, sizeof(int32_t) * newCap);
+            if (newBuf) {
+                ctx->prev_prompt_tokens = newBuf;
+                ctx->prev_prompt_cap = newCap;
+            }
+        }
+        if (ctx->prev_prompt_tokens && totalLen <= ctx->prev_prompt_cap) {
+            for (int i = 0; i < totalLen; i++) ctx->prev_prompt_tokens[i] = (int32_t)seq[i];
+            ctx->n_prev_prompt = totalLen;
+        }
+    }
+
+    /* 5. Detokenize (decode generated tokens cleanly without artificial string manipulation) */
     int totalGenerated = totalLen - promptLen;
     ObjString* resultStr = NULL;
     if (totalGenerated > 0) {
         if (ctx->vocab != NULL) {
             char* decStr = rmdlVocabDecode(ctx->vocab, seq + promptLen, totalGenerated);
             if (decStr != NULL) {
-                char* cleanStr = normalizeThinkingOutput(decStr);
-                if (cleanStr != NULL) {
-                    resultStr = copyString(cleanStr, (int)strlen(cleanStr));
-                    free(cleanStr);
-                } else {
-                    resultStr = copyString(decStr, (int)strlen(decStr));
-                }
+                resultStr = copyString(decStr, (int)strlen(decStr));
                 free(decStr);
             }
         } else if (tokDict != NULL) {

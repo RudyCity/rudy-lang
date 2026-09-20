@@ -12,6 +12,13 @@ typedef struct {
     int32_t id;
 } RmdlVocabEntry;
 
+typedef struct {
+    uint32_t hash;
+    uint32_t len;
+    char* str;
+    int32_t rank;
+} RmdlMergeEntry;
+
 typedef struct RmdlVocab {
     int32_t count;
     char** id_to_token;
@@ -19,6 +26,13 @@ typedef struct RmdlVocab {
     uint32_t mask;
     int32_t eos_id;
     int32_t bos_id;
+    int32_t eos_ids[16];
+    int32_t n_eos_ids;
+
+    /* BPE Merges */
+    int32_t n_merges;
+    RmdlMergeEntry* merges;
+    uint32_t merges_mask;
 } RmdlVocab;
 
 /* Architecture hyperparameters parsed from companion GGUF */
@@ -44,6 +58,10 @@ RmdlVocab*     rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byt
 RmdlVocab*     rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCount, uint32_t byteLen);
 void           rmdlVocabFree(RmdlVocab* vocab);
 int32_t        rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len);
+int32_t        rmdlVocabLookupMerge(const RmdlVocab* vocab, const char* str, uint32_t len);
+bool           rmdlVocabLoadMergesCompanion(RmdlVocab* vocab, const char* modelFilepath);
+void           rmdlVocabAddEosId(RmdlVocab* vocab, int32_t eosId);
+bool           rmdlVocabIsEos(const RmdlVocab* vocab, int64_t tokenId);
 int            rmdlVocabEncode(const RmdlVocab* vocab, const char* text, int64_t* outTokens, int maxTokens);
 char*          rmdlVocabDecode(const RmdlVocab* vocab, const int64_t* tokens, int tokenCount);
 

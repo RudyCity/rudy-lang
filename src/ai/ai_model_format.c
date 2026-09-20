@@ -4,6 +4,7 @@
 #include "rudy/ai/ai_quant_pack.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_rmdl_gemv.h"
+#include "rudy/ai/ai_rmdl_engine.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
@@ -16,6 +17,7 @@
 #include "rudy/ai/ai_rmdl_to_gguf.h"
 #include "rudy/ai/ai_rmdl_to_safetensors.h"
 #include "rudy/ai/ai_rmdl_to_mlx.h"
+#include "rudy/ai/llama_engine.h"
 
 extern Value safetensorsLoadNative(int argCount, Value* args);
 
@@ -655,7 +657,6 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
                                const SerializedLayer* sLayers, const SerializedTensor* sTensors,
                                ObjTensor** loadedTensors, char* metaBuf,
                                RmdlMmapFile* mf) {
-    printf("\n\n\n[!!!] ASSEMBLE MODEL DICT CALLED [!!!]\n\n\n"); fflush(stdout);
     ObjList* layersList = newList();
     push(OBJ_VAL(layersList));
     ObjList* allParameters = newList();
@@ -682,11 +683,6 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
     ObjDict* stateDict = newDict();
     push(OBJ_VAL(stateDict));
     for (uint32_t t = 0; t < header->tensorCount; t++) {
-        if (t < 10) { printf("[Debug] Tensor %d name from file: '%s'\n", t, sTensors[t].name); fflush(stdout); }
-        Value existing;
-        if (dictGetByCString(stateDict, sTensors[t].name, &existing)) {
-            printf("[WARN] DUPLICATE TENSOR NAME in RMDL: %s\n", sTensors[t].name); fflush(stdout);
-        }
         dictSet(stateDict, OBJ_VAL(copyString(sTensors[t].name, (int)strlen(sTensors[t].name))), OBJ_VAL(loadedTensors[t]));
     }
     dictSet(rootModel, OBJ_VAL(keyStr("state_dict")), OBJ_VAL(stateDict));
@@ -1528,18 +1524,25 @@ Value torchLoadModelNative(int argCount, Value* args) {
             }
         }
     }
-    // 3. Check if GGUF format (.gguf)
+    // 3. Check if GGUF format (.gguf) - Direct In-Place Memory-Mapped (Zero Convert, Zero Disk Temp Files)
     else if (hasModelExt(filepath, ".gguf")) {
-        char tmpRmdl[512];
-        snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_gguf_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
-        GgufConvertStats st;
-        memset(&st, 0, sizeof(st));
-        if (convertGgufToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
-            loaded = rmdlLoadModel(tmpRmdl);
-            remove(tmpRmdl);
+        int nGpu = 99;
+        if (argCount >= 2 && IS_BOOL(args[1]) && !AS_BOOL(args[1])) nGpu = 0;
+        ObjLlamaModel* lModel = newLlamaModel(filepath, nGpu);
+        if (lModel && lModel->nativeModel) {
+            ObjLlamaContext* lCtx = newLlamaContext(lModel, 4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1);
+            ObjDict* mDict = newDict();
+            push(OBJ_VAL(mDict));
+            dictSetByCString(mDict, "type", OBJ_VAL(copyCString("GGUFModule")));
+            dictSetByCString(mDict, "format", OBJ_VAL(copyCString("gguf")));
+            dictSetByCString(mDict, "source", OBJ_VAL(copyCString("gguf_inplace")));
+            dictSetByCString(mDict, "source_path", OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+            dictSetByCString(mDict, "__llama_model__", OBJ_VAL(lModel));
+            if (lCtx) dictSetByCString(mDict, "__llama_ctx__", OBJ_VAL(lCtx));
+            pop();
+            loaded = OBJ_VAL(mDict);
         } else {
-            remove(tmpRmdl);
-            runtimeError("torch.load_model failed to convert and load GGUF model '%s'", filepath);
+            runtimeError("torch.load_model failed to load GGUF model '%s'", filepath);
             return NONE_VAL;
         }
     }
@@ -1568,15 +1571,38 @@ Value torchLoadModelNative(int argCount, Value* args) {
         }
     }
 
-    if (IS_DICT(loaded) && argCount >= 2) {
+    if (IS_DICT(loaded)) {
         ObjDict* dict = AS_DICT(loaded);
-        if (IS_BOOL(args[1])) {
-            dictSetByCString(dict, "use_gpu", args[1]);
-        } else if (IS_DICT(args[1])) {
-            ObjDict* opt = AS_DICT(args[1]);
-            Value v;
-            if (dictGetByCString(opt, "gpu", &v)) dictSetByCString(dict, "use_gpu", v);
-            if (dictGetByCString(opt, "use_gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+        if (argCount >= 2) {
+            if (IS_BOOL(args[1])) {
+                dictSetByCString(dict, "use_gpu", args[1]);
+            } else if (IS_DICT(args[1])) {
+                ObjDict* opt = AS_DICT(args[1]);
+                Value v;
+                if (dictGetByCString(opt, "gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+                if (dictGetByCString(opt, "use_gpu", &v)) dictSetByCString(dict, "use_gpu", v);
+            }
+        }
+
+        // Eagerly instantiate Transformer context and prime GPU Resident CUDA Graph
+        // This eliminates the 0.5s lazy load latency spike on the first inference turn.
+        Value typeVal;
+        if (dictGetByCString(dict, "type", &typeVal) && IS_STRING(typeVal) &&
+            strcmp(AS_CSTRING(typeVal), "Sequential") == 0) {
+            Value ctxVal;
+            if (!dictGetByCString(dict, "__rmdl_ctx__", &ctxVal)) {
+                RmdlTransformerContext* ctx = rmdlTransformerCreate(dict, 4096);
+                if (ctx != NULL) {
+                    dictSetByCString(dict, "__rmdl_ctx__", INT_VAL((uintptr_t)ctx));
+                    dictSetByCString(dict, "gpu_tensors", INT_VAL(ctx->n_gpu_tensors));
+                    dictSetByCString(dict, "cpu_tensors", INT_VAL(ctx->n_cpu_tensors));
+                    // 1-token warm-up to pre-prime CUDA execution pipeline
+                    if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
+                        rmdlTransformerForwardToken(ctx, 1, 0, NULL);
+                        rmdlTransformerClearKV(ctx);
+                    }
+                }
+            }
         }
     }
     return loaded;

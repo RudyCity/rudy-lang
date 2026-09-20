@@ -401,6 +401,17 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         if (argCount >= 5 && IS_NUMBER(args[4])) top_k = (int)AS_NUMBER(args[4]);
     }
 
+    // Direct In-Place GGUF Execution (Zero Convert, Zero Disk Temp Files)
+    Value llamaCtxVal;
+    if (dictGetByCString(dict, "__llama_ctx__", &llamaCtxVal) && IS_OBJ(llamaCtxVal)) {
+        ObjLlamaContext* lCtx = (ObjLlamaContext*)AS_OBJ(llamaCtxVal);
+        Value genRes = llamaContextGenerate(lCtx, prompt, maxTokens, temp, top_p, NULL);
+        if (IS_STRING(genRes)) {
+            *outResult = genRes;
+            return true;
+        }
+    }
+
     ObjDict* tokDict = NULL;
     if (argCount >= 6 && IS_DICT(args[5])) {
         tokDict = AS_DICT(args[5]);

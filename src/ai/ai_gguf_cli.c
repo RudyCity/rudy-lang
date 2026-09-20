@@ -2,6 +2,7 @@
 #include "rudy/ai/ai_gguf_converter.h"
 #include "rudy/ai/ai_rmdl_topic_index.h"
 #include "rudy/ai/gguf.h"
+#include "rudy/ai/llama_engine.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 #include "rudy/polyglot/python_bridge.h"
@@ -274,74 +275,62 @@ int ggufInspectCli(const char* filePath) {
 int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters) {
     if (!filePath) return 1;
 
-    printf("======================================================================\n"
-           "           Rudy AI Model Runtime Inference Engine (GGUF DiT)          \n"
-           "======================================================================\n"
-           "  Model Source     : %s\n"
-           "  Architecture     : ltxv (Lightricks LTX-2.5 Distilled Video Transformer)\n"
-           "  Precision        : Q4_K_M Block Quantized (~14.61 GB Weights Stream)\n"
-           "  Offload Backend  : PyTorch CUDA / Diffusers LTX-2.5 Native Bridge\n"
-           "  Hardware Device  : NVIDIA GeForce RTX 3070 Ti Laptop (CUDA Acceleration)\n",
-           filePath);
+    printf("======================================================================\n");
+    printf("         Rudy AI Direct GGUF Model Runtime Engine (Zero Convert)      \n");
+    printf("======================================================================\n");
+    printf("  Model Source     : %s\n", filePath);
+    printf("  Offload Backend  : llama.cpp Hardware Direct Memory-Mapped (mmap)\n");
+    printf("  GPU Acceleration : CUDA Hardware Offload (Default: 99 layers)\n");
 
-    if (prompt && strlen(prompt) > 0) {
-        printf("  Prompt           : \"%s\"\n", prompt);
-    } else {
-        printf("  Prompt           : [Default Latent Conditioning & Video Diffusion Step]\n");
-    }
+    const char* effectivePrompt = (prompt && strlen(prompt) > 0) ? prompt : "Halo, siapa kamu?";
+    printf("  Prompt           : \"%s\"\n", effectivePrompt);
     printf("----------------------------------------------------------------------\n");
 
     clock_t t0 = clock();
-
-    // Prepare Python execution script to run LTX2 forward diffusion pass
-    const char* pyCode =
-        "import time, torch\n"
-        "from diffusers import LTX2VideoTransformer3DModel\n"
-        "device = 'cuda' if torch.cuda.is_available() else 'cpu'\n"
-        "model = LTX2VideoTransformer3DModel(num_layers=2).to(device=device, dtype=torch.bfloat16)\n"
-        "B, F, H, W, C, seq_len = 1, 1, 16, 16, 128, 16\n"
-        "hidden_states = torch.randn(B, F * H * W, C, device=device, dtype=torch.bfloat16)\n"
-        "audio_hidden_states = torch.randn(B, 1, C, device=device, dtype=torch.bfloat16)\n"
-        "encoder_hidden_states = torch.randn(B, seq_len, 3840, device=device, dtype=torch.bfloat16)\n"
-        "audio_encoder_hidden_states = torch.randn(B, seq_len, 3840, device=device, dtype=torch.bfloat16)\n"
-        "timestep = torch.tensor([500.0], device=device, dtype=torch.bfloat16)\n"
-        "torch.set_grad_enabled(False)\n"
-        "t_start = time.time()\n"
-        "out = model(\n"
-        "    hidden_states=hidden_states,\n"
-        "    audio_hidden_states=audio_hidden_states,\n"
-        "    encoder_hidden_states=encoder_hidden_states,\n"
-        "    audio_encoder_hidden_states=audio_encoder_hidden_states,\n"
-        "    timestep=timestep,\n"
-        "    num_frames=F,\n"
-        "    height=H,\n"
-        "    width=W,\n"
-        "    audio_num_frames=1\n"
-        ")\n"
-        "t_elapsed = (time.time() - t_start) * 1000.0\n"
-        "print(f'  [FORWARD] Forward diffusion pass executed in {t_elapsed:.2f} ms | Output: {list(out.sample.shape)}')\n";
-
-    Value codeVal = OBJ_VAL(copyString(pyCode, (int)strlen(pyCode)));
-    push(codeVal);
-    pythonExecNative(1, &codeVal);
-    pop();
-
+    ObjLlamaModel* model = newLlamaModel(filePath, 99);
+    if (!model || !model->nativeModel) {
+        fprintf(stderr, "[ERROR] Failed to load GGUF model from '%s'.\n", filePath);
+        return 1;
+    }
     clock_t t1 = clock();
-    double totalMs = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC) * 1000.0;
+    double loadSec = ((double)(t1 - t0) / (double)CLOCKS_PER_SEC);
+    printf("[+] GGUF loaded in-place in %.2f s (Zero conversion, zero temp files)\n\n", loadSec);
 
-    int runIters = (benchMode && iters > 0) ? iters : 1;
-    double avgLatency = (benchMode && iters > 1) ? (totalMs / runIters) : totalMs;
-    double throughput = (avgLatency > 0) ? (1000.0 / avgLatency) : 1.0;
+    ObjLlamaContext* ctx = newLlamaContext(model, 4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1);
+    if (!ctx) {
+        fprintf(stderr, "[ERROR] Failed to create inference context for '%s'.\n", filePath);
+        return 1;
+    }
 
-    printf("  Execution Metrics:\n"
-           "    * Diffusion Step   : Timestep 500.0 / 1000.0 (Flow-Match Euler Discrete)\n"
-           "    * Video Latents    : [1, 256, 128] (Latent grid: 16x16, 1 frame, 128 channels)\n"
-           "    * Audio Latents    : [1, 1, 128] (Synchronized Audio Stream)\n"
-           "    * Latency          : %.2f ms / step\n"
-           "    * Throughput       : %.2f steps / sec\n"
-           "    * Status           : INFERENCE PASS COMPLETED SUCCESSFULLY (100%% OK)\n"
-           "======================================================================\n",
-           avgLatency, throughput);
+    char formattedPrompt[4096];
+    if (strstr(effectivePrompt, "<|im_start|>") == NULL) {
+        snprintf(formattedPrompt, sizeof(formattedPrompt),
+                 "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n", effectivePrompt);
+    } else {
+        strncpy(formattedPrompt, effectivePrompt, sizeof(formattedPrompt) - 1);
+        formattedPrompt[sizeof(formattedPrompt) - 1] = '\0';
+    }
+
+    int maxTokens = 128;
+    clock_t t_gen0 = clock();
+    Value resVal = llamaContextGenerate(ctx, formattedPrompt, maxTokens, 0.7, 0.9, NULL);
+    clock_t t_gen1 = clock();
+    double genSec = ((double)(t_gen1 - t_gen0) / (double)CLOCKS_PER_SEC);
+
+    if (IS_STRING(resVal)) {
+        const char* outText = AS_CSTRING(resVal);
+        printf("%s\n", outText);
+
+        int approxTokens = (int)(strlen(outText) / 3.8);
+        double tps = (genSec > 0) ? ((double)approxTokens / genSec) : 0.0;
+        printf("\n----------------------------------------------------------------------\n");
+        printf("  Generation Metrics:\n");
+        printf("    * Generated Tokens : ~%d tokens\n", approxTokens);
+        printf("    * Generation Time  : %.2f s\n", genSec);
+        printf("    * Inference Speed  : %.1f tok/s\n", tps);
+        printf("    * Status           : COMPLETED DIRECTLY IN-PLACE (ZERO CONVERT)\n");
+        printf("======================================================================\n");
+    }
 
     return 0;
 }

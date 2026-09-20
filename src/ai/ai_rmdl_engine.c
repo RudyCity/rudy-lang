@@ -18,6 +18,24 @@
 #if defined(_OPENMP)
 #include <omp.h>
 #endif
+#if defined(_WIN32)
+#include <windows.h>
+static double rmdl_now_ms(void) {
+    static LARGE_INTEGER freq;
+    static int init = 0;
+    if (!init) { QueryPerformanceFrequency(&freq); init = 1; }
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return (double)c.QuadPart * 1000.0 / (double)freq.QuadPart;
+}
+#else
+#include <time.h>
+static double rmdl_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+}
+#endif
 
 static ObjTensor* findTensorByName(ObjDict* stateDict, const char* name) {
     if (!stateDict || !name) return NULL;
@@ -344,7 +362,13 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
             }
         }
         if (!ctx->vocab) ctx->vocab = rmdlVocabLoad(AS_CSTRING(fpVal));
-        if (ctx->vocab) fprintf(stderr, "[RMDL Vocab] Loaded embedded vocabulary (%d tokens, Standalone Native RMDL)\n", ctx->vocab->count);
+        if (ctx->vocab) {
+            if (ctx->vocab->n_merges == 0) {
+                rmdlVocabLoadMergesCompanion(ctx->vocab, AS_CSTRING(fpVal));
+            }
+            fprintf(stderr, "[RMDL Vocab] Loaded vocabulary (%d tokens, %d merges, Standalone Native RMDL)\n",
+                    ctx->vocab->count, ctx->vocab->n_merges);
+        }
     }
     Value loraVal;
     if (dictGetByCString(modelDict, "lora", &loraVal)) {
@@ -537,24 +561,91 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         int uploaded = 0, skipped = 0;
         for (int32_t i = 0; i < ctx->n_layers; i++) {
             RmdlLayerWeights* lw = &ctx->layers[i];
-            if (rmdlTensorUploadToGpu(lw->q_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->k_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->v_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->out_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->qkv_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->gate_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->up_proj)) uploaded++; else skipped++;
-            if (rmdlTensorUploadToGpu(lw->down_proj)) uploaded++; else skipped++;
+            if (lw->q_proj) { if (rmdlTensorUploadToGpu(lw->q_proj)) uploaded++; else skipped++; }
+            if (lw->k_proj) { if (rmdlTensorUploadToGpu(lw->k_proj)) uploaded++; else skipped++; }
+            if (lw->v_proj) { if (rmdlTensorUploadToGpu(lw->v_proj)) uploaded++; else skipped++; }
+            if (lw->out_proj) { if (rmdlTensorUploadToGpu(lw->out_proj)) uploaded++; else skipped++; }
+            if (lw->qkv_proj) { if (rmdlTensorUploadToGpu(lw->qkv_proj)) uploaded++; else skipped++; }
+            if (lw->gate_proj) { if (rmdlTensorUploadToGpu(lw->gate_proj)) uploaded++; else skipped++; }
+            if (lw->up_proj) { if (rmdlTensorUploadToGpu(lw->up_proj)) uploaded++; else skipped++; }
+            if (lw->down_proj) { if (rmdlTensorUploadToGpu(lw->down_proj)) uploaded++; else skipped++; }
+            if (lw->attn_gate) { if (rmdlTensorUploadToGpu(lw->attn_gate)) uploaded++; else skipped++; }
         }
-        if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++; else skipped++;
+        if (ctx->embd_weight) {
+            if (rmdlTensorUploadToGpu(ctx->embd_weight)) uploaded++; else skipped++;
+        }
+        if (ctx->lm_head_weight && ctx->lm_head_weight != ctx->embd_weight) {
+            if (rmdlTensorUploadToGpu(ctx->lm_head_weight)) uploaded++; else skipped++;
+        }
         ctx->n_gpu_tensors = uploaded;
         ctx->n_cpu_tensors = skipped;
-        // Resident-activation path needs the new DLL symbols (stage/res/fetch);
-        // otherwise per-GEMV host staging is still used.
         ctx->gpu_resident = rmdlCudaResidentAvailable();
         ctx->gpu_fallback_cpu = false;
-        fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (Q4_0/Q8_0); %d tensors stay on CPU (unsupported quant or mmap-shared)%s\n", uploaded, skipped,
-                ctx->gpu_resident ? "; resident VRAM activations ON" : "; resident VRAM activations OFF (update rudy_cuda.dll)");
+
+        // Initialize 100% VRAM Resident Pipeline if available
+        if (rmdlCudaFullResidentAvailable() && ctx->n_gpu_tensors > 0) {
+            if (rmdlCudaFullResidentInit(ctx->n_layers, ctx->max_seq_len, (int)ctx->dim,
+                                         ctx->n_heads, ctx->n_kv_heads, (int)ctx->head_dim, (int)ctx->kv_dim,
+                                         (int)ctx->rope_dim, (int)ctx->intermediate_dim, (int)ctx->vocab_size,
+                                         ctx->norm_eps, ctx->rope_theta, ctx->scale_res, ctx->scale_embd, ctx->scale_lmhead)) {
+                for (int32_t i = 0; i < ctx->n_layers; i++) {
+                    RmdlLayerWeights* lw = &ctx->layers[i];
+                    rmdlCudaFullResidentUploadLayerNorms(i, lw->attn_norm_f, lw->ffn_norm_f, lw->q_norm_f, lw->k_norm_f);
+                    float dendAlpha = 0.0f;
+                    if (ctx->has_dendritic) {
+                        int nd = ctx->num_dendrites < 1 ? 8 : ctx->num_dendrites;
+                        float ratio = (float)nd / 4.0f;
+                        if (ratio < 0.25f) ratio = 0.25f;
+                        dendAlpha = 0.05f * (1.0f + 0.02f * logf(ratio));
+                        if (dendAlpha < 0.02f) dendAlpha = 0.02f;
+                        if (dendAlpha > 0.08f) dendAlpha = 0.08f;
+                    }
+                    int is_out_q4 = (lw->out_proj && ((uint32_t)lw->out_proj->intParam1 & RMDL_FLAG_Q4_0)) ? 1 : 0;
+                    int is_down_q4 = (lw->down_proj && ((uint32_t)lw->down_proj->intParam1 & RMDL_FLAG_Q4_0)) ? 1 : 0;
+                    rmdlCudaFullResidentRegisterLayer(
+                        i,
+                        lw->q_proj ? lw->q_proj->gpuDevice : NULL,
+                        lw->k_proj ? lw->k_proj->gpuDevice : NULL,
+                        lw->v_proj ? lw->v_proj->gpuDevice : NULL,
+                        lw->out_proj ? lw->out_proj->gpuDevice : NULL,
+                        lw->gate_proj ? lw->gate_proj->gpuDevice : NULL,
+                        lw->up_proj ? lw->up_proj->gpuDevice : NULL,
+                        lw->down_proj ? lw->down_proj->gpuDevice : NULL,
+                        dendAlpha, is_out_q4, is_down_q4);
+                }
+                if (ctx->out_norm_f) {
+                    rmdlCudaFullResidentUploadOutNorm(ctx->out_norm_f);
+                }
+                ObjTensor* lmHead = ctx->lm_head_weight ? ctx->lm_head_weight : ctx->embd_weight;
+                int is_lmhead_q4 = (lmHead && ((uint32_t)lmHead->intParam1 & RMDL_FLAG_Q4_0)) ? 1 : 0;
+                ObjTensor* emb = ctx->embd_weight;
+                int is_embd_q8 = (emb && ((uint32_t)emb->intParam1 & RMDL_FLAG_Q8_0)) ? 1 : 0;
+                rmdlCudaFullResidentRegisterHead(
+                    lmHead ? lmHead->gpuDevice : NULL,
+                    is_lmhead_q4,
+                    emb ? emb->gpuDevice : NULL,
+                    is_embd_q8);
+                ctx->gpu_resident = true;
+                float* pinLogits = rmdlCudaFullResidentGetPinnedLogits();
+                if (pinLogits != NULL) {
+                    if (ctx->logits_buf && !ctx->logits_buf_is_pinned) {
+                        free(ctx->logits_buf);
+                    }
+                    ctx->logits_buf = pinLogits;
+                    ctx->logits_buf_is_pinned = true;
+                }
+            }
+        }
+
+        if (skipped > 0) {
+            fprintf(stderr, "[RMDL CUDA] Uploaded %d quantized weight matrices to NVIDIA GPU VRAM (Q4_0/Q8_0); %d tensors stay on CPU (unsupported quant or mmap-shared)%s\n",
+                    uploaded, skipped,
+                    ctx->gpu_resident ? "; 100% Full VRAM Resident Pipeline ON" : "; resident VRAM activations OFF");
+        } else {
+            fprintf(stderr, "[RMDL CUDA] 100%% GPU Offload: Uploaded all %d quantized weight matrices to NVIDIA GPU VRAM (Q4_0/Q8_0)%s\n",
+                    uploaded,
+                    ctx->gpu_resident ? "; 100% Full VRAM Resident Pipeline ON" : "; resident VRAM activations OFF");
+        }
     } else if (useGpu) {
         ctx->n_gpu_tensors = 0;
         ctx->n_cpu_tensors = -1; // unknown: CUDA backend missing
@@ -572,6 +663,9 @@ void rmdlTransformerAttachLora(RmdlTransformerContext* ctx, RmdlLoraAdapter* lor
 
 void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
     if (!ctx) return;
+    if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
+        rmdlCudaFullResidentClearKv();
+    }
     if (ctx->k_cache && ctx->v_cache) {
         size_t kvCacheSize = (size_t)ctx->n_layers * (size_t)ctx->max_seq_len * (size_t)ctx->kv_dim * sizeof(float);
         memset(ctx->k_cache, 0, kvCacheSize); memset(ctx->v_cache, 0, kvCacheSize);
@@ -587,6 +681,9 @@ void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
 
 void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (!ctx) return;
+    if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
+        rmdlCudaFullResidentFree();
+    }
     if (ctx->vocab) { rmdlVocabFree(ctx->vocab); ctx->vocab = NULL; }
     if (ctx->lora)  { rmdlLoraFree(ctx->lora); ctx->lora = NULL; }
     if (ctx->topic_index) { rmdlTopicIndexFree(ctx->topic_index); ctx->topic_index = NULL; }
@@ -605,7 +702,8 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     free(ctx->h_buf); free(ctx->norm_buf); free(ctx->norm_weight_buf);
     free(ctx->q_buf); free(ctx->k_buf); free(ctx->v_buf);
     free(ctx->attn_out_buf); free(ctx->gate_buf); free(ctx->up_buf);
-    free(ctx->ffn_out_buf); free(ctx->logits_buf);
+    free(ctx->ffn_out_buf);
+    if (!ctx->logits_buf_is_pinned) free(ctx->logits_buf);
     free(ctx->ssm_qkv_buf); free(ctx->ssm_conv_buf);
     free(ctx->ssm_z_buf); free(ctx->ssm_alpha_buf); free(ctx->ssm_beta_buf);
     if (ctx->prev_prompt_tokens) free(ctx->prev_prompt_tokens);
@@ -621,9 +719,9 @@ void rmdlDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDim, int
     if (numDendrites < 1) numDendrites = 8;
     float ratio = (float)numDendrites / 4.0f;
     if (ratio < 0.25f) ratio = 0.25f;
-    float alpha = 0.15f * (1.0f + 0.05f * logf(ratio));
-    if (alpha < 0.05f) alpha = 0.05f;
-    if (alpha > 0.35f) alpha = 0.35f;
+    float alpha = 0.05f * (1.0f + 0.02f * logf(ratio));
+    if (alpha < 0.02f) alpha = 0.02f;
+    if (alpha > 0.08f) alpha = 0.08f;
 
     for (int64_t d = 0; d < ffnDim; d++) {
         float g = gateBuf[d];
@@ -662,12 +760,82 @@ void rmdlSparseDendriticSwiglu(float* gateBuf, const float* upBuf, int64_t ffnDi
  * 2. Forward Single Token (Hybrid Qwen3Next Architecture)
  * ======================================================================== */
 
+bool rmdlTransformerPrefillSequence(RmdlTransformerContext* ctx, const int64_t* tokenIds, int count, int startPos, float* outLogits) {
+    if (!ctx || !tokenIds || count <= 0) return false;
+    double t0 = 0;
+    bool do_prof = (getenv("RMDL_PROFILE") != NULL);
+    if (do_prof) t0 = rmdl_now_ms();
+
+    bool ok = false;
+    if (count == 1) {
+        ok = rmdlTransformerForwardToken(ctx, tokenIds[0], startPos, outLogits);
+    } else if (ctx->gpu_resident && rmdlCudaFullResidentAvailable() && !ctx->lora && !ctx->has_q_gate &&
+        ctx->layers[0].q_proj && ctx->layers[0].q_proj->gpuDevice) {
+        ObjTensor* emb = ctx->embd_weight;
+        if (emb && emb->gpuDevice && ((uint32_t)emb->intParam1 & RMDL_FLAG_Q8_0)) {
+            // Hardware Zero-Host-Sync Native Batch Prefill Sequence Pipeline
+            ok = rmdlCudaFullResidentPrefillSequence(tokenIds, count, startPos, outLogits);
+        }
+    }
+
+    if (!ok && count > 1) {
+        // Fallback: sequential token-by-token
+        for (int i = 0; i < count; i++) {
+            if (!rmdlTransformerForwardToken(ctx, tokenIds[i], startPos + i, (i == count - 1) ? outLogits : NULL)) {
+                return false;
+            }
+        }
+        ok = true;
+    }
+
+    if (do_prof) {
+        double dur = rmdl_now_ms() - t0;
+        fprintf(stderr, "[RMDL_PREFILL_PROFILE count=%d startPos=%d] Total prefill: %.2f ms (%.1f tok/s)\n",
+                count, startPos, dur, (count > 0 && dur > 0) ? (count / (dur / 1000.0)) : 0.0);
+    }
+    return ok;
+}
+
 bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, int pos, float* outLogits) {
     if (!ctx) return false;
     int64_t dim = ctx->dim;
     int32_t nLayers = ctx->n_layers;
 
+    bool do_prof = (getenv("RMDL_PROFILE") != NULL);
+    double t_start = 0, t0 = 0;
+    double t_embd = 0, t_qkv = 0, t_attn = 0, t_out = 0, t_ffn = 0, t_lmhead = 0;
+    if (do_prof) t_start = rmdl_now_ms();
+
+    if (ctx->gpu_resident && rmdlCudaFullResidentAvailable() && !ctx->lora && !ctx->has_q_gate &&
+        ctx->layers[0].q_proj && ctx->layers[0].q_proj->gpuDevice) {
+        // Fast 100% VRAM Resident Pipeline (Zero intermediate CPU-GPU syncs, Single-Dispatch Token Forward)
+        if (do_prof) t0 = rmdl_now_ms();
+
+        ObjTensor* emb = ctx->embd_weight;
+        if (!(emb && emb->gpuDevice && ((uint32_t)emb->intParam1 & RMDL_FLAG_Q8_0))) {
+            if (tokenId < 0 || (ctx->vocab_size > 0 && tokenId >= ctx->vocab_size)) tokenId = 0;
+            rmdlDequantizeEmbeddingRow(emb, tokenId, ctx->h_buf, dim);
+            if (ctx->scale_embd > 0.0f && ctx->scale_embd != 1.0f) {
+                for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] *= ctx->scale_embd;
+            }
+            rmdlCudaFullResidentStageH(ctx->h_buf);
+        }
+
+        bool ok = rmdlCudaFullResidentForwardToken(tokenId, pos, outLogits);
+
+        if (do_prof && outLogits != NULL) {
+            double total_ms = rmdl_now_ms() - t_start;
+            static int prof_count = 0;
+            if ((prof_count++ % 10) == 0) {
+                fprintf(stderr, "[RMDL_RESIDENT_PROFILE pos=%d] Total forward: %.2f ms (Single-Dispatch Full GPU Pipeline)\n",
+                        pos, total_ms);
+            }
+        }
+        return ok;
+    }
+
     /* 1. Token Embedding Lookup */
+    if (do_prof) t0 = rmdl_now_ms();
     if (ctx->embd_weight) {
         if (tokenId < 0 || (ctx->vocab_size > 0 && tokenId >= ctx->vocab_size)) {
             tokenId = 0;
@@ -679,6 +847,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
     } else {
         memset(ctx->h_buf, 0, (size_t)dim * sizeof(float));
     }
+    if (do_prof) t_embd += (rmdl_now_ms() - t0);
 
     // Grouped-GEMV VRAM path: norms/attention/act-fns run on CPU staging
     // buffers while GEMV weights stay resident in VRAM. GEMVs sharing one
@@ -703,6 +872,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             int32_t nKvHeads = ctx->n_kv_heads;
             int64_t kvDim = ctx->kv_dim;
 
+            if (do_prof) t0 = rmdl_now_ms();
             if (ctx->has_q_gate) {
                 /* Q & Gate Projection (Qwen3.8 Gated Attention) */
                 rmdlDispatchGemv(ctx->norm_buf, lw->q_proj, ctx->attn_out_buf, dim, 8192);
@@ -741,10 +911,12 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 }
             }
             if (ctx->lora && l < ctx->lora->n_layers) {
-
                 rmdlLoraApply(&ctx->lora->layers[l].k_proj, ctx->norm_buf, ctx->k_buf);
                 rmdlLoraApply(&ctx->lora->layers[l].v_proj, ctx->norm_buf, ctx->v_buf);
             }
+            if (do_prof) t_qkv += (rmdl_now_ms() - t0);
+
+            if (do_prof) t0 = rmdl_now_ms();
 
             /* Per-Head Q & K RMSNorm */
             if (lw->q_norm_f) {
@@ -782,8 +954,33 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             size_t layerKvOffset = (size_t)l * (size_t)ctx->max_seq_len * (size_t)kvDim;
             int32_t h;
 #if defined(_OPENMP)
+            if (evalLen > 512) {
 #pragma omp parallel for schedule(static)
-#endif
+                for (h = 0; h < nHeads; h++) {
+                    int32_t kvHead = h / gqaRatio;
+                    const float* qH = ctx->q_buf + (int64_t)h * hDim;
+                    float* outH = ctx->attn_out_buf + (int64_t)h * hDim;
+
+                    if (ctx->use_quant_kv && ctx->qkv_cache) {
+                        rmdlFlashAttentionOnlineSoftmaxI8(qH, ctx->qkv_cache, l, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, outH);
+                    } else {
+                        rmdlFlashAttentionOnlineSoftmaxF32(qH, ctx->k_cache, ctx->v_cache, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, layerKvOffset, outH);
+                    }
+                }
+            } else {
+                for (h = 0; h < nHeads; h++) {
+                    int32_t kvHead = h / gqaRatio;
+                    const float* qH = ctx->q_buf + (int64_t)h * hDim;
+                    float* outH = ctx->attn_out_buf + (int64_t)h * hDim;
+
+                    if (ctx->use_quant_kv && ctx->qkv_cache) {
+                        rmdlFlashAttentionOnlineSoftmaxI8(qH, ctx->qkv_cache, l, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, outH);
+                    } else {
+                        rmdlFlashAttentionOnlineSoftmaxF32(qH, ctx->k_cache, ctx->v_cache, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, layerKvOffset, outH);
+                    }
+                }
+            }
+#else
             for (h = 0; h < nHeads; h++) {
                 int32_t kvHead = h / gqaRatio;
                 const float* qH = ctx->q_buf + (int64_t)h * hDim;
@@ -795,7 +992,10 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                     rmdlFlashAttentionOnlineSoftmaxF32(qH, ctx->k_cache, ctx->v_cache, evalLen, ctx->max_seq_len, kvDim, kvHead, hDim, qkScale, layerKvOffset, outH);
                 }
             }
+#endif
+            if (do_prof) t_attn += (rmdl_now_ms() - t0);
 
+            if (do_prof) t0 = rmdl_now_ms();
             if (ctx->has_q_gate) {
                 /* Elementwise Gating: attn_out *= sigmoid(gate) */
                 for (int64_t d = 0; d < 4096; d++) {
@@ -817,6 +1017,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             } else {
                 for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
             }
+            if (do_prof) t_out += (rmdl_now_ms() - t0);
         } else {
             /* ----------------------------------------------------------------
              * Type B: Gated Delta Net (GDN / Linear Attention / SSM)
@@ -943,6 +1144,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
         }
 
         /* Post-Attention FFN (SwiGLU) */
+        if (do_prof) t0 = rmdl_now_ms();
         if (lw->ffn_norm_f) {
             rmdlRMSNorm(ctx->h_buf, lw->ffn_norm_f, ctx->norm_buf, dim, ctx->norm_eps);
         } else if (lw->ffn_norm) {
@@ -954,54 +1156,74 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 
         if (lw->gate_proj && lw->up_proj && lw->down_proj) {
             int64_t ffnDim = ctx->intermediate_dim;
-            if (ctx->topic_index && ctx->active_neuron_mask && ctx->router_trained) {
-                if (l == 0 || (l % 7 == 0)) rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
-                if (ctx->mmap_file && (l + 1 < ctx->n_layers)) {
-                    RmdlLayerWeights* nxt = &ctx->layers[l + 1];
-                    if (nxt->gate_proj && nxt->gate_proj->gpuPointer) {
-                        const uint8_t* nxtAddr = (const uint8_t*)nxt->gate_proj->gpuPointer;
-                        const uint8_t* base = (const uint8_t*)ctx->mmap_file->addr;
-                        if (nxtAddr >= base && nxtAddr < base + ctx->mmap_file->size) {
-                            rmdlMmapPrefetchRange(ctx->mmap_file, (size_t)(nxtAddr - base), 4 * 1024 * 1024);
+            float dendAlpha = 0.0f;
+            if (ctx->has_dendritic) {
+                int nd = ctx->num_dendrites < 1 ? 8 : ctx->num_dendrites;
+                float ratio = (float)nd / 4.0f;
+                if (ratio < 0.25f) ratio = 0.25f;
+                dendAlpha = 0.05f * (1.0f + 0.02f * logf(ratio));
+                if (dendAlpha < 0.02f) dendAlpha = 0.02f;
+                if (dendAlpha > 0.08f) dendAlpha = 0.08f;
+            }
+
+            bool ffnFused = false;
+            if (!ctx->lora && !(ctx->topic_index && ctx->active_neuron_mask && ctx->router_trained)) {
+                ffnFused = rmdlCudaFfnQ4(ctx->norm_buf, lw->gate_proj, lw->up_proj, lw->down_proj,
+                                         ctx->ffn_out_buf, dim, ffnDim, dendAlpha);
+            }
+
+            if (!ffnFused) {
+                if (ctx->topic_index && ctx->active_neuron_mask && ctx->router_trained) {
+                    if (l == 0 || (l % 7 == 0)) rmdlTopicIndexRoute(ctx->topic_index, ctx->norm_buf, ctx->active_neuron_mask, NULL);
+                    if (ctx->mmap_file && (l + 1 < ctx->n_layers)) {
+                        RmdlLayerWeights* nxt = &ctx->layers[l + 1];
+                        if (nxt->gate_proj && nxt->gate_proj->gpuPointer) {
+                            const uint8_t* nxtAddr = (const uint8_t*)nxt->gate_proj->gpuPointer;
+                            const uint8_t* base = (const uint8_t*)ctx->mmap_file->addr;
+                            if (nxtAddr >= base && nxtAddr < base + ctx->mmap_file->size) {
+                                rmdlMmapPrefetchRange(ctx->mmap_file, (size_t)(nxtAddr - base), 4 * 1024 * 1024);
+                            }
                         }
                     }
-                }
-                rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
-                rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
-                if (ctx->has_dendritic) {
-                    rmdlSparseDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask,
-                                              ctx->topic_index->activeGain, ctx->topic_index->inactiveGain,
-                                              ctx->num_dendrites);
+                    rmdlDispatchSparseGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim, ctx->active_neuron_mask);
+                    rmdlDispatchSparseGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim, ctx->active_neuron_mask);
+                    if (ctx->has_dendritic) {
+                        rmdlSparseDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask,
+                                                  ctx->topic_index->activeGain, ctx->topic_index->inactiveGain,
+                                                  ctx->num_dendrites);
+                    } else {
+                        rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask,
+                                         ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
+                    }
                 } else {
-                    rmdlSparseSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->active_neuron_mask,
-                                     ctx->topic_index->activeGain, ctx->topic_index->inactiveGain);
+                    ObjTensor* guW[2] = { lw->gate_proj, lw->up_proj };
+                    float* guO[2] = { ctx->gate_buf, ctx->up_buf };
+                    int64_t guD[2] = { ffnDim, ffnDim };
+                    if (!rmdlCudaGroupGemv(ctx->norm_buf, dim, guW, guO, guD, NULL, 2)) {
+                        rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
+                        rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+                    }
+                    if (ctx->has_dendritic) {
+                        rmdlDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->num_dendrites);
+                    } else {
+                        for (int64_t d = 0; d < ffnDim; d++) ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
+                    }
                 }
-            } else {
-                ObjTensor* guW[2] = { lw->gate_proj, lw->up_proj };
-                float* guO[2] = { ctx->gate_buf, ctx->up_buf };
-                int64_t guD[2] = { ffnDim, ffnDim };
-                if (!rmdlCudaGroupGemv(ctx->norm_buf, dim, guW, guO, guD, NULL, 2)) {
-                    rmdlDispatchGemv(ctx->norm_buf, lw->gate_proj, ctx->gate_buf, dim, ffnDim);
-                    rmdlDispatchGemv(ctx->norm_buf, lw->up_proj, ctx->up_buf, dim, ffnDim);
+                if (ctx->lora && l < ctx->lora->n_layers) {
+                    rmdlLoraApply(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf);
+                    rmdlLoraApply(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf);
                 }
-                if (ctx->has_dendritic) {
-                    rmdlDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->num_dendrites);
-                } else {
-                    for (int64_t d = 0; d < ffnDim; d++) ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
-                }
+                rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
+                if (ctx->lora && l < ctx->lora->n_layers) rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
             }
-            if (ctx->lora && l < ctx->lora->n_layers) {
-                rmdlLoraApply(&ctx->lora->layers[l].gate_proj, ctx->norm_buf, ctx->gate_buf);
-                rmdlLoraApply(&ctx->lora->layers[l].up_proj, ctx->norm_buf, ctx->up_buf);
-            }
-            rmdlDispatchGemv(ctx->gate_buf, lw->down_proj, ctx->ffn_out_buf, ffnDim, dim);
-            if (ctx->lora && l < ctx->lora->n_layers) rmdlLoraApply(&ctx->lora->layers[l].down_proj, ctx->gate_buf, ctx->ffn_out_buf);
             float rScale = (ctx->scale_res > 0.0f && ctx->scale_res != 1.0f) ? ctx->scale_res : 1.0f;
             for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d] * rScale;
         }
+        if (do_prof) t_ffn += (rmdl_now_ms() - t0);
     }
 
-    /* Final Output RMSNorm */
+    /* Final Output RMSNorm & LM Head */
+    if (do_prof) t0 = rmdl_now_ms();
     rmdlRMSNorm(ctx->h_buf, ctx->out_norm_f, ctx->norm_buf, dim, ctx->norm_eps);
     if (outLogits != NULL) {
         ObjTensor* lmHead = ctx->lm_head_weight ? ctx->lm_head_weight : ctx->embd_weight;
@@ -1010,6 +1232,15 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
             if (ctx->scale_lmhead > 0.0f && ctx->scale_lmhead != 1.0f) {
                 for (int64_t v = 0; v < ctx->vocab_size; v++) outLogits[v] *= ctx->scale_lmhead;
             }
+        }
+    }
+    if (do_prof) {
+        t_lmhead += (rmdl_now_ms() - t0);
+        double total_ms = rmdl_now_ms() - t_start;
+        static int prof_count = 0;
+        if ((prof_count++ % 10) == 0) {
+            fprintf(stderr, "[RMDL_PROFILE pos=%d] Total: %.2f ms | Embd: %.2f | QKV: %.2f | Attn(CPU): %.2f | OutProj: %.2f | FFN: %.2f | LMHead: %.2f\n",
+                    pos, total_ms, t_embd, t_qkv, t_attn, t_out, t_ffn, t_lmhead);
         }
     }
 

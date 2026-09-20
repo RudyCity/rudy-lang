@@ -751,6 +751,56 @@ static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ4Fast = NULL;
 static fn_cuda_rmdl_gemv g_cudaRmdlGemvQ8Fast = NULL;
 static fn_cuda_rmdl_group g_cudaRmdlGemvQ4Group = NULL;
 static fn_cuda_rmdl_group g_cudaRmdlGemvQ8Group = NULL;
+typedef int (*fn_cuda_rmdl_ffn_q4)(const float* h_norm, const void* d_wGate, const void* d_wUp, const void* d_wDown, float* h_out, int inDim, int ffnDim, float dendAlpha);
+static fn_cuda_rmdl_ffn_q4 g_cudaRmdlFfnQ4 = NULL;
+
+typedef int (*fn_cuda_rmdl_resident_init)(
+    int n_layers, int max_seq_len, int dim,
+    int n_heads, int n_kv_heads, int head_dim, int kv_dim,
+    int rope_dim, int ffn_dim, int vocab_size,
+    float norm_eps, float rope_theta, float scale_res, float scale_embd, float scale_lmhead);
+typedef void (*fn_cuda_rmdl_resident_free)(void);
+typedef void (*fn_cuda_rmdl_resident_clear_kv)(void);
+typedef int (*fn_cuda_rmdl_resident_upload_layer_norms)(
+    int layer, const float* h_attn_norm, const float* h_ffn_norm,
+    const float* h_q_norm, const float* h_k_norm);
+typedef int (*fn_cuda_rmdl_resident_upload_out_norm)(const float* h_out_norm);
+typedef int (*fn_cuda_rmdl_resident_stage_h)(const float* h_embd);
+typedef int (*fn_cuda_rmdl_resident_dequant_embd)(const void* d_embd, int64_t tokenId);
+typedef int (*fn_cuda_rmdl_resident_forward_layer)(
+    int layer, int pos,
+    const void* d_wQ, const void* d_wK, const void* d_wV, const void* d_wOut,
+    const void* d_wGate, const void* d_wUp, const void* d_wDown, float dendAlpha,
+    int is_out_q4, int is_down_q4);
+typedef int (*fn_cuda_rmdl_resident_forward_finish)(
+    const void* d_lmhead, int is_q4, float* h_logits);
+typedef int (*fn_cuda_rmdl_resident_register_layer)(
+    int layer,
+    const void* d_wQ, const void* d_wK, const void* d_wV, const void* d_wOut,
+    const void* d_wGate, const void* d_wUp, const void* d_wDown, float dendAlpha,
+    int is_out_q4, int is_down_q4);
+typedef int (*fn_cuda_rmdl_resident_register_head)(
+    const void* d_lmhead, int is_lmhead_q4, const void* d_embd, int is_embd_q8);
+typedef int (*fn_cuda_rmdl_resident_forward_token)(
+    int64_t tokenId, int pos, float* outLogits);
+typedef int (*fn_cuda_rmdl_resident_prefill_sequence)(
+    const int64_t* tokenIds, int count, int startPos, float* outLogits);
+typedef float* (*fn_cuda_rmdl_resident_get_pinned_logits)(void);
+
+static fn_cuda_rmdl_resident_init g_cudaResidentInit = NULL;
+static fn_cuda_rmdl_resident_free g_cudaResidentFree = NULL;
+static fn_cuda_rmdl_resident_clear_kv g_cudaResidentClearKv = NULL;
+static fn_cuda_rmdl_resident_upload_layer_norms g_cudaResidentUploadLayerNorms = NULL;
+static fn_cuda_rmdl_resident_upload_out_norm g_cudaResidentUploadOutNorm = NULL;
+static fn_cuda_rmdl_resident_stage_h g_cudaResidentStageH = NULL;
+static fn_cuda_rmdl_resident_dequant_embd g_cudaResidentDequantEmbd = NULL;
+static fn_cuda_rmdl_resident_forward_layer g_cudaResidentForwardLayer = NULL;
+static fn_cuda_rmdl_resident_forward_finish g_cudaResidentForwardFinish = NULL;
+static fn_cuda_rmdl_resident_register_layer g_cudaResidentRegisterLayer = NULL;
+static fn_cuda_rmdl_resident_register_head g_cudaResidentRegisterHead = NULL;
+static fn_cuda_rmdl_resident_forward_token g_cudaResidentForwardToken = NULL;
+static fn_cuda_rmdl_resident_prefill_sequence g_cudaResidentPrefillSequence = NULL;
+static fn_cuda_rmdl_resident_get_pinned_logits g_cudaResidentGetPinnedLogits = NULL;
 
 static bool g_rmdlCudaInitAttempted = false;
 static bool g_rmdlCudaReady = false;
@@ -804,6 +854,23 @@ bool rmdlCudaIsAvailable(void) {
         // Optional: old rudy_cuda.dll keeps working via the legacy symbols above.
         g_cudaRmdlGemvQ4Group = (fn_cuda_rmdl_group)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_group");
         g_cudaRmdlGemvQ8Group = (fn_cuda_rmdl_group)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_group");
+        g_cudaRmdlFfnQ4 = (fn_cuda_rmdl_ffn_q4)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_ffn_q4_0");
+
+        // 100% Resident VRAM Pipeline symbols
+        g_cudaResidentInit = (fn_cuda_rmdl_resident_init)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_init");
+        g_cudaResidentFree = (fn_cuda_rmdl_resident_free)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_free");
+        g_cudaResidentClearKv = (fn_cuda_rmdl_resident_clear_kv)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_clear_kv");
+        g_cudaResidentUploadLayerNorms = (fn_cuda_rmdl_resident_upload_layer_norms)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_upload_layer_norms");
+        g_cudaResidentUploadOutNorm = (fn_cuda_rmdl_resident_upload_out_norm)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_upload_out_norm");
+        g_cudaResidentStageH = (fn_cuda_rmdl_resident_stage_h)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_stage_h");
+        g_cudaResidentDequantEmbd = (fn_cuda_rmdl_resident_dequant_embd)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_dequant_embd");
+        g_cudaResidentForwardLayer = (fn_cuda_rmdl_resident_forward_layer)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_layer");
+        g_cudaResidentForwardFinish = (fn_cuda_rmdl_resident_forward_finish)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_finish");
+        g_cudaResidentRegisterLayer = (fn_cuda_rmdl_resident_register_layer)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_register_layer");
+        g_cudaResidentRegisterHead = (fn_cuda_rmdl_resident_register_head)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_register_head");
+        g_cudaResidentForwardToken = (fn_cuda_rmdl_resident_forward_token)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_token");
+        g_cudaResidentPrefillSequence = (fn_cuda_rmdl_resident_prefill_sequence)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_prefill_sequence");
+        g_cudaResidentGetPinnedLogits = (fn_cuda_rmdl_resident_get_pinned_logits)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_get_pinned_logits");
 
         if (g_cudaRmdlIsAvail && g_cudaRmdlIsAvail() && g_cudaRmdlAlloc && g_cudaRmdlFree &&
             g_cudaRmdlUpload && g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ8) {
@@ -824,6 +891,22 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaRmdlGemvQ8Fast = (fn_cuda_rmdl_gemv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_fast");
         g_cudaRmdlGemvQ4Group = (fn_cuda_rmdl_group)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q4_0_group");
         g_cudaRmdlGemvQ8Group = (fn_cuda_rmdl_group)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_gemv_q8_0_group");
+        g_cudaRmdlFfnQ4 = (fn_cuda_rmdl_ffn_q4)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_ffn_q4_0");
+
+        g_cudaResidentInit = (fn_cuda_rmdl_resident_init)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_init");
+        g_cudaResidentFree = (fn_cuda_rmdl_resident_free)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_free");
+        g_cudaResidentClearKv = (fn_cuda_rmdl_resident_clear_kv)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_clear_kv");
+        g_cudaResidentUploadLayerNorms = (fn_cuda_rmdl_resident_upload_layer_norms)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_upload_layer_norms");
+        g_cudaResidentUploadOutNorm = (fn_cuda_rmdl_resident_upload_out_norm)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_upload_out_norm");
+        g_cudaResidentStageH = (fn_cuda_rmdl_resident_stage_h)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_stage_h");
+        g_cudaResidentDequantEmbd = (fn_cuda_rmdl_resident_dequant_embd)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_dequant_embd");
+        g_cudaResidentForwardLayer = (fn_cuda_rmdl_resident_forward_layer)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_layer");
+        g_cudaResidentForwardFinish = (fn_cuda_rmdl_resident_forward_finish)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_finish");
+        g_cudaResidentRegisterLayer = (fn_cuda_rmdl_resident_register_layer)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_register_layer");
+        g_cudaResidentRegisterHead = (fn_cuda_rmdl_resident_register_head)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_register_head");
+        g_cudaResidentForwardToken = (fn_cuda_rmdl_resident_forward_token)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_token");
+        g_cudaResidentPrefillSequence = (fn_cuda_rmdl_resident_prefill_sequence)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_prefill_sequence");
+        g_cudaResidentGetPinnedLogits = (fn_cuda_rmdl_resident_get_pinned_logits)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_get_pinned_logits");
 
         if (g_cudaRmdlIsAvail && g_cudaRmdlIsAvail() && g_cudaRmdlAlloc && g_cudaRmdlFree &&
             g_cudaRmdlUpload && g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ8) {
@@ -959,6 +1042,104 @@ bool rmdlCudaGroupGemv(const float* h_x, int64_t inDim,
     fn_cuda_rmdl_group fn = (kind == 4) ? g_cudaRmdlGemvQ4Group : g_cudaRmdlGemvQ8Group;
     return fn(h_x, (int)inDim, devW, (float**)devY, outs, devM, n, 0) != 0;
 }
+
+bool rmdlCudaFfnQ4(const float* h_norm, ObjTensor* wGate, ObjTensor* wUp, ObjTensor* wDown,
+                   float* h_out, int64_t inDim, int64_t ffnDim, float dendAlpha) {
+    if (!h_norm || !wGate || !wUp || !wDown || !h_out || inDim <= 0 || ffnDim <= 0) return false;
+    if (!g_cudaRmdlFfnQ4) return false;
+    if (!wGate->onGpu || !wGate->gpuDevice) return false;
+    if (!wUp->onGpu || !wUp->gpuDevice) return false;
+    if (!wDown->onGpu || !wDown->gpuDevice) return false;
+    uint32_t fg = (uint32_t)wGate->intParam1;
+    uint32_t fu = (uint32_t)wUp->intParam1;
+    uint32_t fd = (uint32_t)wDown->intParam1;
+    if (!(fg & RMDL_FLAG_Q4_0) || !(fu & RMDL_FLAG_Q4_0) || !(fd & RMDL_FLAG_Q4_0)) return false;
+    return g_cudaRmdlFfnQ4(h_norm, wGate->gpuDevice, wUp->gpuDevice, wDown->gpuDevice, h_out, (int)inDim, (int)ffnDim, dendAlpha) != 0;
+}
+
+bool rmdlCudaFullResidentAvailable(void) {
+    return rmdlCudaIsAvailable() && g_cudaResidentInit && g_cudaResidentForwardLayer && g_cudaResidentForwardFinish;
+}
+
+bool rmdlCudaFullResidentInit(int n_layers, int max_seq_len, int dim,
+                              int n_heads, int n_kv_heads, int head_dim, int kv_dim,
+                              int rope_dim, int ffn_dim, int vocab_size,
+                              float norm_eps, float rope_theta, float scale_res, float scale_embd, float scale_lmhead) {
+    if (!g_cudaResidentInit) return false;
+    return g_cudaResidentInit(n_layers, max_seq_len, dim, n_heads, n_kv_heads, head_dim, kv_dim,
+                              rope_dim, ffn_dim, vocab_size, norm_eps, rope_theta, scale_res, scale_embd, scale_lmhead) != 0;
+}
+
+void rmdlCudaFullResidentFree(void) {
+    if (g_cudaResidentFree) g_cudaResidentFree();
+}
+
+void rmdlCudaFullResidentClearKv(void) {
+    if (g_cudaResidentClearKv) g_cudaResidentClearKv();
+}
+
+bool rmdlCudaFullResidentUploadLayerNorms(int layer, const float* h_attn_norm, const float* h_ffn_norm,
+                                          const float* h_q_norm, const float* h_k_norm) {
+    if (!g_cudaResidentUploadLayerNorms) return false;
+    return g_cudaResidentUploadLayerNorms(layer, h_attn_norm, h_ffn_norm, h_q_norm, h_k_norm) != 0;
+}
+
+bool rmdlCudaFullResidentUploadOutNorm(const float* h_out_norm) {
+    if (!g_cudaResidentUploadOutNorm) return false;
+    return g_cudaResidentUploadOutNorm(h_out_norm) != 0;
+}
+
+bool rmdlCudaFullResidentStageH(const float* h_embd) {
+    if (!g_cudaResidentStageH) return false;
+    return g_cudaResidentStageH(h_embd) != 0;
+}
+
+bool rmdlCudaFullResidentDequantEmbd(const void* d_embd, int64_t tokenId) {
+    if (!g_cudaResidentDequantEmbd) return false;
+    return g_cudaResidentDequantEmbd(d_embd, tokenId) != 0;
+}
+
+bool rmdlCudaFullResidentForwardLayer(int layer, int pos,
+                                      const void* d_wQ, const void* d_wK, const void* d_wV, const void* d_wOut,
+                                      const void* d_wGate, const void* d_wUp, const void* d_wDown, float dendAlpha,
+                                      int is_out_q4, int is_down_q4) {
+    if (!g_cudaResidentForwardLayer) return false;
+    return g_cudaResidentForwardLayer(layer, pos, d_wQ, d_wK, d_wV, d_wOut, d_wGate, d_wUp, d_wDown, dendAlpha, is_out_q4, is_down_q4) != 0;
+}
+
+bool rmdlCudaFullResidentForwardFinish(const void* d_lmhead, int is_q4, float* h_logits) {
+    if (!g_cudaResidentForwardFinish) return false;
+    return g_cudaResidentForwardFinish(d_lmhead, is_q4, h_logits) != 0;
+}
+
+bool rmdlCudaFullResidentRegisterLayer(int layer,
+                                      const void* d_wQ, const void* d_wK, const void* d_wV, const void* d_wOut,
+                                      const void* d_wGate, const void* d_wUp, const void* d_wDown, float dendAlpha,
+                                      int is_out_q4, int is_down_q4) {
+    if (!g_cudaResidentRegisterLayer) return false;
+    return g_cudaResidentRegisterLayer(layer, d_wQ, d_wK, d_wV, d_wOut, d_wGate, d_wUp, d_wDown, dendAlpha, is_out_q4, is_down_q4) != 0;
+}
+
+bool rmdlCudaFullResidentRegisterHead(const void* d_lmhead, int is_lmhead_q4, const void* d_embd, int is_embd_q8) {
+    if (!g_cudaResidentRegisterHead) return false;
+    return g_cudaResidentRegisterHead(d_lmhead, is_lmhead_q4, d_embd, is_embd_q8) != 0;
+}
+
+bool rmdlCudaFullResidentForwardToken(int64_t tokenId, int pos, float* outLogits) {
+    if (!g_cudaResidentForwardToken) return false;
+    return g_cudaResidentForwardToken(tokenId, pos, outLogits) != 0;
+}
+
+bool rmdlCudaFullResidentPrefillSequence(const int64_t* tokenIds, int count, int startPos, float* outLogits) {
+    if (!g_cudaResidentPrefillSequence) return false;
+    return g_cudaResidentPrefillSequence(tokenIds, count, startPos, outLogits) != 0;
+}
+
+float* rmdlCudaFullResidentGetPinnedLogits(void) {
+    if (!g_cudaResidentGetPinnedLogits) return NULL;
+    return g_cudaResidentGetPinnedLogits();
+}
+
 
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t count) {
     if (!t || !out || count <= 0) return;

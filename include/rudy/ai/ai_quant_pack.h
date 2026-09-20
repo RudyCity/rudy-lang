@@ -396,7 +396,7 @@ static inline uint32_t rmdlGetTensorPrecisionEx(const char* name, uint32_t baseF
         if (ndim <= 1 || (name && (strstr(name, "norm") || strstr(name, "bias")))) {
             return RMDL_FLAG_FP16;
         }
-        return (cleanBase == RMDL_FLAG_Q4_0 || cleanBase == RMDL_FLAG_Q3_0) ? RMDL_FLAG_Q4_0 : RMDL_FLAG_Q8_0;
+        return RMDL_FLAG_Q8_0;
     }
 
     // Attention & K-Quant Layer Preservation (Smart Hybrid Low-Bit):

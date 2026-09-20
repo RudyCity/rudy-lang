@@ -628,6 +628,17 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
             rmdlGetTensorPrecisionEx(tensors[t].name, rmdlFlags, tensors[t].ndim, tensors[t].totalElements, layerIdx, (int)blockCount) :
             (rmdlFlags & ~RMDL_FLAG_OPTIMIZED_MASK);
 
+        if (pruneRatio == 0.0f && lowRankDim == 0) {
+            if (((tFlags & RMDL_FLAG_FP32) && ggufType == 0) ||
+                ((tFlags & RMDL_FLAG_FP16) && ggufType == 1) ||
+                ((tFlags & RMDL_FLAG_Q8_0) && ggufType == 8) ||
+                ((tFlags & RMDL_FLAG_Q4_0) && ggufType == 2)) {
+                /* Zero-Loss 1:1 Direct Binary Passthrough */
+                fwrite(rawBuf, 1, totalRawBytes, fOut);
+                continue;
+            }
+        }
+
         if (tFlags & RMDL_FLAG_FP32) {
             /* FP32 passthrough: just write dequantized values */
             while (processedElems < elems) {

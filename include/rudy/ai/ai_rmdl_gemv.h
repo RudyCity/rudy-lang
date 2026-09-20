@@ -49,6 +49,36 @@ bool rmdlCudaResidentAvailable(void);
 bool rmdlCudaGroupGemv(const float* h_x, int64_t inDim,
                         ObjTensor** weights, float** h_outs,
                         int64_t* outDims, const uint8_t** masks, int n);
+bool rmdlCudaFfnQ4(const float* h_norm, ObjTensor* wGate, ObjTensor* wUp, ObjTensor* wDown,
+                   float* h_out, int64_t inDim, int64_t ffnDim, float dendAlpha);
+
+// 100% Resident VRAM Pipeline (Zero Intermediate CPU-GPU Syncs)
+bool rmdlCudaFullResidentAvailable(void);
+bool rmdlCudaFullResidentInit(int n_layers, int max_seq_len, int dim,
+                              int n_heads, int n_kv_heads, int head_dim, int kv_dim,
+                              int rope_dim, int ffn_dim, int vocab_size,
+                              float norm_eps, float rope_theta, float scale_res, float scale_embd, float scale_lmhead);
+void rmdlCudaFullResidentFree(void);
+void rmdlCudaFullResidentClearKv(void);
+bool rmdlCudaFullResidentUploadLayerNorms(int layer, const float* h_attn_norm, const float* h_ffn_norm,
+                                          const float* h_q_norm, const float* h_k_norm);
+bool rmdlCudaFullResidentUploadOutNorm(const float* h_out_norm);
+bool rmdlCudaFullResidentStageH(const float* h_embd);
+bool rmdlCudaFullResidentDequantEmbd(const void* d_embd, int64_t tokenId);
+bool rmdlCudaFullResidentForwardLayer(int layer, int pos,
+                                      const void* d_wQ, const void* d_wK, const void* d_wV, const void* d_wOut,
+                                      const void* d_wGate, const void* d_wUp, const void* d_wDown, float dendAlpha,
+                                      int is_out_q4, int is_down_q4);
+bool rmdlCudaFullResidentForwardFinish(const void* d_lmhead, int is_q4, float* h_logits);
+bool rmdlCudaFullResidentRegisterLayer(int layer,
+                                      const void* d_wQ, const void* d_wK, const void* d_wV, const void* d_wOut,
+                                      const void* d_wGate, const void* d_wUp, const void* d_wDown, float dendAlpha,
+                                      int is_out_q4, int is_down_q4);
+bool rmdlCudaFullResidentRegisterHead(const void* d_lmhead, int is_lmhead_q4, const void* d_embd, int is_embd_q8);
+bool rmdlCudaFullResidentForwardToken(int64_t tokenId, int pos, float* outLogits);
+bool rmdlCudaFullResidentPrefillSequence(const int64_t* tokenIds, int count, int startPos, float* outLogits);
+float* rmdlCudaFullResidentGetPinnedLogits(void);
+
 
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);
 void rmdlDequantizeEmbeddingRow(ObjTensor* emb, int64_t tokenId, float* out, int64_t dim);

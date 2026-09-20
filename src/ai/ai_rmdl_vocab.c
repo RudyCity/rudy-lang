@@ -20,6 +20,35 @@
 
 #define GGUF_MAGIC 0x46554747
 
+void rmdlVocabAddEosId(RmdlVocab* vocab, int32_t eosId) {
+    if (!vocab || eosId < 0) return;
+    for (int i = 0; i < vocab->n_eos_ids; i++) {
+        if (vocab->eos_ids[i] == eosId) return;
+    }
+    if (vocab->n_eos_ids < 16) {
+        vocab->eos_ids[vocab->n_eos_ids++] = eosId;
+    }
+    if (vocab->eos_id < 0) vocab->eos_id = eosId;
+}
+
+bool rmdlVocabIsEos(const RmdlVocab* vocab, int64_t tokenId) {
+    if (!vocab || tokenId < 0) return false;
+    if (tokenId == (int64_t)vocab->eos_id) return true;
+    for (int i = 0; i < vocab->n_eos_ids; i++) {
+        if (tokenId == (int64_t)vocab->eos_ids[i]) return true;
+    }
+    if (tokenId < vocab->count && vocab->id_to_token && vocab->id_to_token[tokenId] != NULL) {
+        const char* p = vocab->id_to_token[tokenId];
+        if (strcmp(p, "<|im_end|>") == 0 ||
+            strcmp(p, "</s>") == 0 ||
+            strcmp(p, "<|endoftext|>") == 0 ||
+            strcmp(p, "<eos>") == 0 ||
+            strcmp(p, "<|eot_id|>") == 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
     if (!ggufPath) return NULL;
@@ -87,10 +116,10 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                 vocab->id_to_token[i] = s;
 
                 // Check EOS / BOS
-                if (strcmp(s, "<|im_end|>") == 0 || strcmp(s, "<|endoftext|>") == 0) {
-                    vocab->eos_id = (int32_t)i;
-                } else if (strcmp(s, "</s>") == 0 && vocab->eos_id < 0) {
-                    vocab->eos_id = (int32_t)i;
+                if (strcmp(s, "<|im_end|>") == 0 || strcmp(s, "<|endoftext|>") == 0 ||
+                    strcmp(s, "</s>") == 0 || strcmp(s, "<eos>") == 0 ||
+                    strcmp(s, "<|eot_id|>") == 0) {
+                    rmdlVocabAddEosId(vocab, (int32_t)i);
                 } else if (strcmp(s, "<|im_start|>") == 0 || strcmp(s, "<s>") == 0) {
                     vocab->bos_id = (int32_t)i;
                 }
@@ -108,14 +137,77 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                     vocab->entries[idx].id = (int32_t)i;
                 }
             }
-            break; // Finished reading tokens
+        } else if (strcmp(keyBuf, "tokenizer.ggml.merges") == 0 && vtype == 9) {
+            uint32_t etype = 0;
+            uint64_t alen = 0;
+            if (fread(&etype, sizeof(uint32_t), 1, f) == 1 &&
+                fread(&alen, sizeof(uint64_t), 1, f) == 1 && etype == 8) {
+                if (!vocab) {
+                    vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
+                    if (vocab) { vocab->eos_id = -1; vocab->bos_id = -1; }
+                }
+                if (vocab) {
+                    uint32_t cap = 16;
+                    while (cap < (uint32_t)(alen * 2)) cap *= 2;
+                    vocab->merges = (RmdlMergeEntry*)calloc(cap, sizeof(RmdlMergeEntry));
+                    vocab->merges_mask = cap - 1;
+                    vocab->n_merges = (int32_t)alen;
+
+                    for (uint64_t i = 0; i < alen; i++) {
+                        uint64_t slen = 0;
+                        if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
+                        char* s = (char*)malloc((size_t)slen + 1);
+                        if (!s) break;
+                        if (slen > 0) {
+                            if (fread(s, 1, (size_t)slen, f) != (size_t)slen) {
+                                free(s);
+                                break;
+                            }
+                        }
+                        s[slen] = '\0';
+                        if (i < 5) {
+                            fprintf(stderr, "[DEBUG MERGE %llu] len=%llu str='%s'\n", (unsigned long long)i, (unsigned long long)slen, s);
+                        }
+
+                        uint32_t h = hashString(s, (int)slen);
+                        uint32_t idx = h & vocab->merges_mask;
+                        while (vocab->merges[idx].str != NULL) {
+                            idx = (idx + 1) & vocab->merges_mask;
+                        }
+                        vocab->merges[idx].hash = h;
+                        vocab->merges[idx].len = (uint32_t)slen;
+                        vocab->merges[idx].str = s;
+                        vocab->merges[idx].rank = (int32_t)i;
+                    }
+                }
+            }
         } else if (vtype == 8) {
             uint64_t slen = 0;
             if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
             FSEEK64(f, (int64_t)slen, SEEK_CUR);
-        } else if (vtype == 4 || vtype == 5 || vtype == 6) {
+        } else if (vtype == 4 || vtype == 5) {
+            uint32_t uval = 0;
+            if (fread(&uval, sizeof(uint32_t), 1, f) != 1) break;
+            if (vocab != NULL) {
+                if (strstr(keyBuf, "eos_token_id") != NULL) {
+                    rmdlVocabAddEosId(vocab, (int32_t)uval);
+                } else if (strstr(keyBuf, "bos_token_id") != NULL) {
+                    vocab->bos_id = (int32_t)uval;
+                }
+            }
+        } else if (vtype == 10 || vtype == 11) {
+            uint64_t u64val = 0;
+            if (fread(&u64val, sizeof(uint64_t), 1, f) != 1) break;
+            if (vocab != NULL) {
+                if (strstr(keyBuf, "eos_token_id") != NULL) {
+                    rmdlVocabAddEosId(vocab, (int32_t)u64val);
+                } else if (strstr(keyBuf, "bos_token_id") != NULL) {
+                    vocab->bos_id = (int32_t)u64val;
+                }
+            }
+        } else if (vtype == 6) {
             FSEEK64(f, 4, SEEK_CUR);
-        } else if (vtype == 10 || vtype == 11 || vtype == 12) {
+        } else if (vtype == 12) {
             FSEEK64(f, 8, SEEK_CUR);
         } else if (vtype == 0 || vtype == 1 || vtype == 7) {
             FSEEK64(f, 1, SEEK_CUR);
@@ -247,6 +339,210 @@ RmdlVocab* rmdlVocabLoadCompanion(const char* modelFilepath) {
     return NULL;
 }
 
+bool rmdlVocabLoadMergesFromGguf(RmdlVocab* vocab, const char* ggufPath) {
+    if (!vocab || !ggufPath) return false;
+    if (vocab->n_merges > 0 && vocab->merges != NULL) return true;
+
+    FILE* f = fopen(ggufPath, "rb");
+    if (!f) return false;
+
+    uint32_t magic = 0, version = 0;
+    uint64_t tensorCount = 0, metadataCount = 0;
+    if (fread(&magic, sizeof(uint32_t), 1, f) != 1 || magic != GGUF_MAGIC ||
+        fread(&version, sizeof(uint32_t), 1, f) != 1 ||
+        fread(&tensorCount, sizeof(uint64_t), 1, f) != 1 ||
+        fread(&metadataCount, sizeof(uint64_t), 1, f) != 1) {
+        fclose(f);
+        return false;
+    }
+
+    bool loaded = false;
+    for (uint64_t m = 0; m < metadataCount; m++) {
+        uint64_t klen = 0;
+        if (fread(&klen, sizeof(uint64_t), 1, f) != 1 || klen > 256) break;
+        char keyBuf[257];
+        if (fread(keyBuf, 1, (size_t)klen, f) != (size_t)klen) break;
+        keyBuf[klen] = '\0';
+
+        uint32_t vtype = 0;
+        if (fread(&vtype, sizeof(uint32_t), 1, f) != 1) break;
+
+        if (strcmp(keyBuf, "tokenizer.ggml.merges") == 0 && vtype == 9) {
+            uint32_t etype = 0;
+            uint64_t alen = 0;
+            if (fread(&etype, sizeof(uint32_t), 1, f) == 1 &&
+                fread(&alen, sizeof(uint64_t), 1, f) == 1 && etype == 8) {
+                uint32_t cap = 16;
+                while (cap < (uint32_t)(alen * 2)) cap *= 2;
+                vocab->merges = (RmdlMergeEntry*)calloc(cap, sizeof(RmdlMergeEntry));
+                if (!vocab->merges) break;
+                vocab->merges_mask = cap - 1;
+                vocab->n_merges = (int32_t)alen;
+
+                for (uint64_t i = 0; i < alen; i++) {
+                    uint64_t slen = 0;
+                    if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
+                    char* s = (char*)malloc((size_t)slen + 1);
+                    if (!s) break;
+                    if (slen > 0) {
+                        if (fread(s, 1, (size_t)slen, f) != (size_t)slen) {
+                            free(s);
+                            break;
+                        }
+                    }
+                    s[slen] = '\0';
+
+                    uint32_t h = hashString(s, (int)slen);
+                    uint32_t idx = h & vocab->merges_mask;
+                    while (vocab->merges[idx].str != NULL) {
+                        idx = (idx + 1) & vocab->merges_mask;
+                    }
+                    vocab->merges[idx].hash = h;
+                    vocab->merges[idx].len = (uint32_t)slen;
+                    vocab->merges[idx].str = s;
+                    vocab->merges[idx].rank = (int32_t)i;
+                }
+                loaded = true;
+                break;
+            }
+        } else if (vtype == 8) {
+            uint64_t slen = 0;
+            if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
+            FSEEK64(f, (int64_t)slen, SEEK_CUR);
+        } else if (vtype == 4 || vtype == 5 || vtype == 6) {
+            FSEEK64(f, 4, SEEK_CUR);
+        } else if (vtype == 10 || vtype == 11 || vtype == 12) {
+            FSEEK64(f, 8, SEEK_CUR);
+        } else if (vtype == 0 || vtype == 1 || vtype == 7) {
+            FSEEK64(f, 1, SEEK_CUR);
+        } else if (vtype == 2 || vtype == 3) {
+            FSEEK64(f, 2, SEEK_CUR);
+        } else if (vtype == 9) {
+            uint32_t etype = 0;
+            uint64_t alen = 0;
+            if (fread(&etype, sizeof(uint32_t), 1, f) != 1 ||
+                fread(&alen, sizeof(uint64_t), 1, f) != 1) break;
+            if (etype == 8) {
+                for (uint64_t a = 0; a < alen; a++) {
+                    uint64_t slen = 0;
+                    if (fread(&slen, sizeof(uint64_t), 1, f) != 1) break;
+                    FSEEK64(f, (int64_t)slen, SEEK_CUR);
+                }
+            } else if (etype == 4 || etype == 5 || etype == 6) {
+                FSEEK64(f, (int64_t)(alen * 4), SEEK_CUR);
+            } else if (etype == 10 || etype == 11 || etype == 12) {
+                FSEEK64(f, (int64_t)(alen * 8), SEEK_CUR);
+            } else if (etype == 0 || etype == 1 || etype == 7) {
+                FSEEK64(f, (int64_t)alen, SEEK_CUR);
+            } else if (etype == 2 || etype == 3) {
+                FSEEK64(f, (int64_t)(alen * 2), SEEK_CUR);
+            }
+        } else {
+            FSEEK64(f, 4, SEEK_CUR);
+        }
+    }
+    fclose(f);
+    return loaded;
+}
+
+bool rmdlVocabLoadMergesCompanion(RmdlVocab* vocab, const char* modelFilepath) {
+    if (!vocab || !modelFilepath) return false;
+    if (vocab->n_merges > 0 && vocab->merges != NULL) return true;
+
+    char pathBuf[1024];
+
+    // 0. Check source_gguf recorded in RMDL container metadata
+    FILE* fRmdl = fopen(modelFilepath, "rb");
+    if (fRmdl) {
+        RmdlHeader h;
+        if (fread(&h, sizeof(RmdlHeader), 1, fRmdl) == 1 && memcmp(h.magic, "RMDL", 4) == 0 &&
+            h.metadataLen > 0 && h.metadataLen < 8192) {
+            char* mbuf = (char*)malloc(h.metadataLen + 1);
+            if (mbuf && fread(mbuf, 1, h.metadataLen, fRmdl) == h.metadataLen) {
+                mbuf[h.metadataLen] = '\0';
+                char* sg = strstr(mbuf, "source_gguf=");
+                if (sg) {
+                    sg += 12;
+                    char* semi = strchr(sg, ';');
+                    size_t plen = semi ? (size_t)(semi - sg) : strlen(sg);
+                    if (plen < sizeof(pathBuf)) {
+                        memcpy(pathBuf, sg, plen);
+                        pathBuf[plen] = '\0';
+                        if (fileExists(pathBuf)) {
+                            free(mbuf);
+                            fclose(fRmdl);
+                            return rmdlVocabLoadMergesFromGguf(vocab, pathBuf);
+                        }
+                    }
+                }
+            }
+            if (mbuf) free(mbuf);
+        }
+        fclose(fRmdl);
+    }
+
+    // 1. Check direct .rmdl -> .gguf replacement
+    strncpy(pathBuf, modelFilepath, sizeof(pathBuf) - 1);
+    char* dot = strrchr(pathBuf, '.');
+    if (dot != NULL) {
+        strcpy(dot, ".gguf");
+        if (fileExists(pathBuf)) {
+            return rmdlVocabLoadMergesFromGguf(vocab, pathBuf);
+        }
+    }
+
+    // 2. Check _bit1.rmdl -> -Q4_K_M.gguf replacement
+    strncpy(pathBuf, modelFilepath, sizeof(pathBuf) - 1);
+    char* bitPos = strstr(pathBuf, "_bit1.rmdl");
+    if (bitPos != NULL) {
+        strcpy(bitPos, "-Q4_K_M.gguf");
+        if (fileExists(pathBuf)) {
+            return rmdlVocabLoadMergesFromGguf(vocab, pathBuf);
+        }
+    }
+
+    // 3. Scan directory of model file for any companion .gguf file
+    char dirBuf[1024];
+    strncpy(dirBuf, modelFilepath, sizeof(dirBuf) - 1);
+    char* lastSlash = strrchr(dirBuf, '/');
+    if (!lastSlash) lastSlash = strrchr(dirBuf, '\\');
+    if (lastSlash != NULL) {
+        *lastSlash = '\0';
+#if defined(_WIN32)
+        char pattern[1024];
+        snprintf(pattern, sizeof(pattern), "%s\\*.gguf", dirBuf);
+        WIN32_FIND_DATAA fd;
+        HANDLE hFind = FindFirstFileA(pattern, &fd);
+        if (hFind != INVALID_HANDLE_VALUE) {
+            snprintf(pathBuf, sizeof(pathBuf), "%s\\%s", dirBuf, fd.cFileName);
+            FindClose(hFind);
+            if (fileExists(pathBuf)) {
+                return rmdlVocabLoadMergesFromGguf(vocab, pathBuf);
+            }
+        }
+#else
+        DIR* d = opendir(dirBuf);
+        if (d != NULL) {
+            struct dirent* entry;
+            while ((entry = readdir(d)) != NULL) {
+                if (strstr(entry->d_name, ".gguf") != NULL) {
+                    snprintf(pathBuf, sizeof(pathBuf), "%s/%s", dirBuf, entry->d_name);
+                    closedir(d);
+                    if (fileExists(pathBuf)) {
+                        return rmdlVocabLoadMergesFromGguf(vocab, pathBuf);
+                    }
+                    d = NULL;
+                    break;
+                }
+            }
+            if (d) closedir(d);
+        }
+#endif
+    }
+
+    return false;
+}
+
 #define RMDL_VOCAB_MAGIC 0x564F4342 /* "VOCB" */
 
 bool rmdlVocabSerialize(const RmdlVocab* vocab, FILE* outF, uint32_t* outLen) {
@@ -309,6 +605,11 @@ RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen
         }
         s[slen] = '\0';
         vocab->id_to_token[i] = s;
+        if (strcmp(s, "<|im_end|>") == 0 || strcmp(s, "</s>") == 0 ||
+            strcmp(s, "<|endoftext|>") == 0 || strcmp(s, "<eos>") == 0 ||
+            strcmp(s, "<|eot_id|>") == 0) {
+            rmdlVocabAddEosId(vocab, (int32_t)i);
+        }
 
         if (vocab->entries) {
             uint32_t h = hashString(s, (int)slen);
@@ -360,6 +661,11 @@ RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCou
         s[slen] = '\0';
         cur += slen;
         vocab->id_to_token[i] = s;
+        if (strcmp(s, "<|im_end|>") == 0 || strcmp(s, "</s>") == 0 ||
+            strcmp(s, "<|endoftext|>") == 0 || strcmp(s, "<eos>") == 0 ||
+            strcmp(s, "<|eot_id|>") == 0) {
+            rmdlVocabAddEosId(vocab, (int32_t)i);
+        }
 
         if (vocab->entries) {
             uint32_t h = hashString(s, (int)slen);
@@ -398,7 +704,10 @@ RmdlVocab* rmdlVocabLoad(const char* modelFilepath) {
                     }
                 }
                 fclose(f);
-                if (v) return v;
+                if (v) {
+                    rmdlVocabLoadMergesCompanion(v, modelFilepath);
+                    return v;
+                }
             }
         }
         fclose(f);
@@ -416,6 +725,13 @@ void rmdlVocabFree(RmdlVocab* vocab) {
         free(vocab->id_to_token);
     }
     if (vocab->entries) free(vocab->entries);
+    if (vocab->merges) {
+        uint32_t cap = vocab->merges_mask + 1;
+        for (uint32_t i = 0; i < cap; i++) {
+            if (vocab->merges[i].str) free(vocab->merges[i].str);
+        }
+        free(vocab->merges);
+    }
     free(vocab);
 }
 
@@ -432,6 +748,24 @@ int32_t rmdlVocabLookup(const RmdlVocab* vocab, const char* str, uint32_t len) {
             return vocab->entries[idx].id;
         }
         idx = (idx + 1) & vocab->mask;
+        if (idx == start) break;
+    }
+    return -1;
+}
+
+int32_t rmdlVocabLookupMerge(const RmdlVocab* vocab, const char* str, uint32_t len) {
+    if (!vocab || !vocab->merges || vocab->n_merges <= 0 || !str || len == 0) return -1;
+    uint32_t h = hashString(str, (int)len);
+    uint32_t idx = h & vocab->merges_mask;
+    uint32_t start = idx;
+
+    while (vocab->merges[idx].str != NULL) {
+        if (vocab->merges[idx].hash == h &&
+            vocab->merges[idx].len == len &&
+            memcmp(vocab->merges[idx].str, str, (size_t)len) == 0) {
+            return vocab->merges[idx].rank;
+        }
+        idx = (idx + 1) & vocab->merges_mask;
         if (idx == start) break;
     }
     return -1;
@@ -502,6 +836,109 @@ static inline int utf8NextCodepoint(const char* s, size_t len, size_t* pos, size
     return (int)c0;
 }
 
+#define BPE_MAX_SYMBOLS_PER_CHUNK 512
+
+typedef struct {
+    int start;
+    int len;
+} RmdlBpeSymbol;
+
+static void bpeEncodeChunkRankBased(const RmdlVocab* vocab,
+                                    const char* chunk, int chunkLen,
+                                    int64_t* tokenBuf, int* pTokenCount, int maxTokens) {
+    if (chunkLen <= 0 || *pTokenCount >= maxTokens) return;
+
+    RmdlBpeSymbol symbols[BPE_MAX_SYMBOLS_PER_CHUNK];
+    int numSymbols = 0;
+
+    int idx = 0;
+    while (idx < chunkLen && numSymbols < BPE_MAX_SYMBOLS_PER_CHUNK) {
+        unsigned char c = (unsigned char)chunk[idx];
+        int charLen = 1;
+        if ((c & 0xE0) == 0xC0) charLen = 2;
+        else if ((c & 0xF0) == 0xE0) charLen = 3;
+        else if ((c & 0xF8) == 0xF0) charLen = 4;
+        if (idx + charLen > chunkLen) charLen = chunkLen - idx;
+
+        symbols[numSymbols].start = idx;
+        symbols[numSymbols].len = charLen;
+        numSymbols++;
+        idx += charLen;
+    }
+
+    char pairBuf[512];
+
+    while (numSymbols > 1) {
+        int bestIdx = -1;
+        int bestRank = 2147483647;
+
+        for (int j = 0; j < numSymbols - 1; j++) {
+            int l1 = symbols[j].len;
+            int l2 = symbols[j + 1].len;
+            if (l1 + 1 + l2 < (int)sizeof(pairBuf)) {
+                memcpy(pairBuf, chunk + symbols[j].start, l1);
+                pairBuf[l1] = ' ';
+                memcpy(pairBuf + l1 + 1, chunk + symbols[j + 1].start, l2);
+                int pairLen = l1 + 1 + l2;
+
+                int32_t rank = rmdlVocabLookupMerge(vocab, pairBuf, (uint32_t)pairLen);
+                if (rank >= 0 && rank < bestRank) {
+                    bestRank = rank;
+                    bestIdx = j;
+                }
+            }
+        }
+
+        if (bestIdx < 0) break;
+
+        symbols[bestIdx].len += symbols[bestIdx + 1].len;
+        for (int j = bestIdx + 1; j < numSymbols - 1; j++) {
+            symbols[j] = symbols[j + 1];
+        }
+        numSymbols--;
+    }
+
+    for (int j = 0; j < numSymbols && *pTokenCount < maxTokens; j++) {
+        int slen = symbols[j].len;
+        const char* sptr = chunk + symbols[j].start;
+        int32_t id = rmdlVocabLookup(vocab, sptr, (uint32_t)slen);
+        if (id >= 0) {
+            tokenBuf[(*pTokenCount)++] = (int64_t)id;
+        } else {
+            for (int b = 0; b < slen && *pTokenCount < maxTokens; b++) {
+                uint8_t byteVal = (uint8_t)sptr[b];
+                char bBuf[8];
+                snprintf(bBuf, sizeof(bBuf), "<0x%02X>", byteVal);
+                int32_t bId = rmdlVocabLookup(vocab, bBuf, (uint32_t)strlen(bBuf));
+                if (bId >= 0) {
+                    tokenBuf[(*pTokenCount)++] = (int64_t)bId;
+                } else {
+                    tokenBuf[(*pTokenCount)++] = (int64_t)byteVal;
+                }
+            }
+        }
+    }
+}
+
+static inline bool isAsciiAlpha(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+static inline bool isAsciiDigit(unsigned char c) {
+    return (c >= '0' && c <= '9');
+}
+
+static inline bool isAsciiPunct(unsigned char c) {
+    return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126);
+}
+
+static inline bool isBpeWhitespaceMarker(unsigned char c0, unsigned char c1) {
+    if (c0 == 0xC4) {
+        return (c1 == 0xA0 || c1 == 0x8A || c1 == 0x89 || c1 == 0x8D);
+    }
+    return false;
+}
+
 static void rmdlVocabEncodeChunk(const RmdlVocab* vocab, const char* text, size_t inLen, int64_t* outTokens, int* pCount, int maxTokens) {
     if (inLen == 0 || *pCount >= maxTokens) return;
 
@@ -522,37 +959,92 @@ static void rmdlVocabEncodeChunk(const RmdlVocab* vocab, const char* text, size_
     }
     bpeBuf[bpeLen] = '\0';
 
-    int cursor = 0;
-    while (cursor < (int)bpeLen && *pCount < maxTokens) {
-        int maxLookahead = 32;
-        if (cursor + maxLookahead > (int)bpeLen) maxLookahead = (int)bpeLen - cursor;
-        int bestLen = 0;
-        int32_t bestId = -1;
+    if (vocab->n_merges > 0) {
+        int cIdx = 0;
+        while (cIdx < (int)bpeLen && *pCount < maxTokens) {
+            int chunkStart = cIdx;
+            unsigned char c0 = (unsigned char)bpeBuf[cIdx];
+            unsigned char c1 = (cIdx + 1 < (int)bpeLen) ? (unsigned char)bpeBuf[cIdx + 1] : 0;
 
-        for (int l = maxLookahead; l >= 1; l--) {
-            int32_t id = rmdlVocabLookup(vocab, bpeBuf + cursor, (uint32_t)l);
-            if (id >= 0) {
-                bestLen = l;
-                bestId = id;
-                break;
-            }
-        }
-
-        if (bestLen > 0 && bestId >= 0) {
-            outTokens[(*pCount)++] = (int64_t)bestId;
-            cursor += bestLen;
-        } else {
-            // Check byte token <0xXX>
-            uint8_t b = (uint8_t)bpeBuf[cursor];
-            char hexBuf[8];
-            snprintf(hexBuf, sizeof(hexBuf), "<0x%02X>", b);
-            int32_t bId = rmdlVocabLookup(vocab, hexBuf, 6);
-            if (bId >= 0) {
-                outTokens[(*pCount)++] = (int64_t)bId;
+            // Check leading space Ġ (0xC4 0xA0)
+            if (c0 == 0xC4 && c1 == 0xA0) {
+                if (cIdx + 2 < (int)bpeLen) {
+                    unsigned char n0 = (unsigned char)bpeBuf[cIdx + 2];
+                    if (isAsciiAlpha(n0)) {
+                        // Word with leading space
+                        cIdx += 3;
+                        while (cIdx < (int)bpeLen && isAsciiAlpha((unsigned char)bpeBuf[cIdx])) {
+                            cIdx++;
+                        }
+                    } else if (isAsciiPunct(n0)) {
+                        // Punctuation with leading space (e.g. " *")
+                        cIdx += 3;
+                        while (cIdx < (int)bpeLen && isAsciiPunct((unsigned char)bpeBuf[cIdx])) {
+                            cIdx++;
+                        }
+                    } else {
+                        // Just the space (e.g. before digit or another space)
+                        cIdx += 2;
+                    }
+                } else {
+                    cIdx += 2;
+                }
+            } else if (isAsciiAlpha(c0)) {
+                cIdx++;
+                while (cIdx < (int)bpeLen && isAsciiAlpha((unsigned char)bpeBuf[cIdx])) {
+                    cIdx++;
+                }
+            } else if (isAsciiDigit(c0)) {
+                cIdx++;
+                while (cIdx < (int)bpeLen && isAsciiDigit((unsigned char)bpeBuf[cIdx])) {
+                    cIdx++;
+                }
+            } else if (isAsciiPunct(c0)) {
+                cIdx++;
+                while (cIdx < (int)bpeLen && isAsciiPunct((unsigned char)bpeBuf[cIdx])) {
+                    cIdx++;
+                }
+            } else if (isBpeWhitespaceMarker(c0, c1)) {
+                cIdx += 2;
             } else {
-                outTokens[(*pCount)++] = (int64_t)b;
+                cIdx++;
             }
-            cursor++;
+
+            int chunkLen = cIdx - chunkStart;
+            bpeEncodeChunkRankBased(vocab, bpeBuf + chunkStart, chunkLen, outTokens, pCount, maxTokens);
+        }
+    } else {
+        int cursor = 0;
+        while (cursor < (int)bpeLen && *pCount < maxTokens) {
+            int maxLookahead = 32;
+            if (cursor + maxLookahead > (int)bpeLen) maxLookahead = (int)bpeLen - cursor;
+            int bestLen = 0;
+            int32_t bestId = -1;
+
+            for (int l = maxLookahead; l >= 1; l--) {
+                int32_t id = rmdlVocabLookup(vocab, bpeBuf + cursor, (uint32_t)l);
+                if (id >= 0) {
+                    bestLen = l;
+                    bestId = id;
+                    break;
+                }
+            }
+
+            if (bestLen > 0 && bestId >= 0) {
+                outTokens[(*pCount)++] = (int64_t)bestId;
+                cursor += bestLen;
+            } else {
+                uint8_t b = (uint8_t)bpeBuf[cursor];
+                char hexBuf[8];
+                snprintf(hexBuf, sizeof(hexBuf), "<0x%02X>", b);
+                int32_t bId = rmdlVocabLookup(vocab, hexBuf, 6);
+                if (bId >= 0) {
+                    outTokens[(*pCount)++] = (int64_t)bId;
+                } else {
+                    outTokens[(*pCount)++] = (int64_t)b;
+                }
+                cursor++;
+            }
         }
     }
     free(bpeBuf);

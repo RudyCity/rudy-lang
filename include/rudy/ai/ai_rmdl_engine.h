@@ -129,6 +129,7 @@ typedef struct {
     int n_cpu_tensors;    // remaining weights served from CPU (AVX2/OpenMP)
     bool gpu_resident;    // activations stay in VRAM between GEMVs (needs new DLL)
     bool gpu_fallback_cpu; // resident path failed mid-flight -> use CPU GEMV
+    bool logits_buf_is_pinned; // logits_buf is zero-copy pinned GPU staging memory
 
     /* Prefix Prompt Cache: reuse KV cache for shared multi-turn prefix tokens */
     int32_t* prev_prompt_tokens;
@@ -142,6 +143,7 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx);
 void rmdlTransformerClearKV(RmdlTransformerContext* ctx);
 void rmdlTransformerAttachLora(RmdlTransformerContext* ctx, RmdlLoraAdapter* lora);
 bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, int pos, float* outLogits);
+bool rmdlTransformerPrefillSequence(RmdlTransformerContext* ctx, const int64_t* tokenIds, int count, int startPos, float* outLogits);
 ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int maxTokens,
                                   double temp, double top_p, int top_k,
                                   ObjDict* tokDict, bool isChat);
