@@ -1501,6 +1501,10 @@ Value torchLoadModelNative(int argCount, Value* args) {
     double minP = 0.05;
     double repPenalty = 1.1;
     bool fastPath = true;
+    float neuronSparsity = 0.0f;
+    uint64_t layerSkipMask = 0;
+    int layerSkipInterval = 0;
+    int earlyExitLayer = 0;
 
     if (argCount >= 2) {
         if (IS_BOOL(args[1])) {
@@ -1547,6 +1551,18 @@ Value torchLoadModelNative(int argCount, Value* args) {
             }
             if (dictGetByCString(opt, "fast_path", &v) && IS_BOOL(v)) {
                 fastPath = AS_BOOL(v);
+            }
+            if ((dictGetByCString(opt, "neuron_sparsity", &v) || dictGetByCString(opt, "sparsity_threshold", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                neuronSparsity = (float)AS_NUMBER(v);
+            }
+            if (dictGetByCString(opt, "layer_skip_mask", &v) && (IS_INT(v) || IS_NUMBER(v))) {
+                layerSkipMask = (uint64_t)AS_NUMBER(v);
+            }
+            if ((dictGetByCString(opt, "layer_skip_interval", &v) || dictGetByCString(opt, "layer_skip", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                layerSkipInterval = (int)AS_NUMBER(v);
+            }
+            if (dictGetByCString(opt, "early_exit_layer", &v) && (IS_INT(v) || IS_NUMBER(v))) {
+                earlyExitLayer = (int)AS_NUMBER(v);
             }
         }
     }
@@ -1677,6 +1693,10 @@ Value torchLoadModelNative(int argCount, Value* args) {
         if (nCtx > 0) dictSetByCString(dict, "n_ctx", INT_VAL(nCtx));
         if (nThreads > 0) dictSetByCString(dict, "n_threads", INT_VAL(nThreads));
         dictSetByCString(dict, "fast_path", BOOL_VAL(fastPath));
+        if (neuronSparsity > 0.0f) dictSetByCString(dict, "neuron_sparsity", NUMBER_VAL(neuronSparsity));
+        if (layerSkipMask > 0) dictSetByCString(dict, "layer_skip_mask", INT_VAL(layerSkipMask));
+        if (layerSkipInterval > 0) dictSetByCString(dict, "layer_skip_interval", INT_VAL(layerSkipInterval));
+        if (earlyExitLayer > 0) dictSetByCString(dict, "early_exit_layer", INT_VAL(earlyExitLayer));
 
         // Eagerly instantiate Transformer context and prime GPU Resident CUDA Graph
         // This eliminates the 0.5s lazy load latency spike on the first inference turn.
@@ -1742,7 +1762,22 @@ Value torchCloseModelNative(int argCount, Value* args) {
         ok = true;
     }
 
-    // 4. Unmap mmap memory if mapped
+    // 4. Free GPU tensors in state_dict if present
+    Value stVal;
+    if (dictGetByCString(modelDict, "state_dict", &stVal) && IS_DICT(stVal)) {
+        ObjDict* st = AS_DICT(stVal);
+        for (int i = 0; i < st->capacity; i++) {
+            if (st->entries[i].isOccupied && !st->entries[i].isTombstone && IS_TENSOR(st->entries[i].value)) {
+                ObjTensor* t = AS_TENSOR(st->entries[i].value);
+                if (t && t->gpuDevice) {
+                    rmdlCudaFreeWeights(t->gpuDevice);
+                    t->gpuDevice = NULL;
+                }
+            }
+        }
+    }
+
+    // 5. Unmap mmap memory if mapped
     if (rmdlUnmapModel(modelDict)) {
         ok = true;
     }

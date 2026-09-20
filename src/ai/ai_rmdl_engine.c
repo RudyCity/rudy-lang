@@ -206,6 +206,18 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         ctx->scale_embd = 1.0f; ctx->scale_res = 1.0f; ctx->scale_lmhead = 1.0f;
     }
 
+    /* Passive-Active Dense Architecture Controls */
+    ctx->neuron_sparsity = (float)getDictDouble(modelDict, "neuron_sparsity", 0.0);
+    if (ctx->neuron_sparsity == 0.0f) {
+        ctx->neuron_sparsity = (float)getDictDouble(modelDict, "sparsity_threshold", 0.0);
+    }
+    ctx->layer_skip_mask = (uint64_t)getDictInt(modelDict, "layer_skip_mask", 0);
+    ctx->layer_skip_interval = (int32_t)getDictInt(modelDict, "layer_skip_interval", 0);
+    if (ctx->layer_skip_interval == 0) {
+        ctx->layer_skip_interval = (int32_t)getDictInt(modelDict, "layer_skip", 0);
+    }
+    ctx->early_exit_layer = (int32_t)getDictInt(modelDict, "early_exit_layer", 0);
+
     /* 2. Resolve Global Tensors */
     ctx->embd_weight = findTensorByName(stateDict, "token_embd.weight");
     ctx->out_norm = findTensorByName(stateDict, "output_norm.weight");
@@ -629,11 +641,15 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 
         ctx->n_gpu_tensors = uploaded;
         ctx->n_cpu_tensors = skipped;
-        ctx->gpu_resident = rmdlCudaResidentAvailable();
-        ctx->gpu_fallback_cpu = false;
+        ctx->gpu_resident = (rmdlCudaResidentAvailable() && skipped == 0);
+        ctx->gpu_fallback_cpu = (skipped > 0);
+
+        if (skipped > 0) {
+            ensureCpuKvCache(ctx);
+        }
 
         // Initialize 100% VRAM Resident Pipeline if available
-        if (rmdlCudaFullResidentAvailable() && ctx->n_gpu_tensors > 0) {
+        if (rmdlCudaFullResidentAvailable() && ctx->n_gpu_tensors > 0 && skipped == 0) {
             if (rmdlCudaFullResidentInit(ctx->n_layers, ctx->max_seq_len, (int)ctx->dim,
                                          ctx->n_heads, ctx->n_kv_heads, (int)ctx->head_dim, (int)ctx->kv_dim,
                                          (int)ctx->rope_dim, (int)ctx->intermediate_dim, (int)ctx->vocab_size,
@@ -687,6 +703,15 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
                     }
                     ctx->logits_buf = pinLogits;
                     ctx->logits_buf_is_pinned = true;
+                }
+                if (ctx->neuron_sparsity > 0.0f || ctx->layer_skip_mask > 0 ||
+                    ctx->layer_skip_interval > 0 || ctx->early_exit_layer > 0) {
+                    rmdlCudaFullResidentSetPassiveActive(
+                        ctx->neuron_sparsity, ctx->layer_skip_mask,
+                        ctx->layer_skip_interval, ctx->early_exit_layer);
+                    fprintf(stderr, "[RMDL PASSIVE-ACTIVE] Configured GPU: neuron_sparsity=%.4f, layer_skip_mask=0x%llx, layer_skip_interval=%d, early_exit=%d\n",
+                            ctx->neuron_sparsity, (unsigned long long)ctx->layer_skip_mask,
+                            ctx->layer_skip_interval, ctx->early_exit_layer);
                 }
                 // Hardware warm-up turn to prime GPU instruction caches & eliminate 1st-turn cold slump
                 if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
@@ -751,9 +776,26 @@ void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (ctx->qkv_cache) { rmdlQuantKvCacheFree(ctx->qkv_cache); ctx->qkv_cache = NULL; }
     for (int32_t i = 0; i < ctx->n_layers; i++) {
         RmdlLayerWeights* lw = &ctx->layers[i];
+        if (lw->q_proj && lw->q_proj->gpuDevice) { rmdlCudaFreeWeights(lw->q_proj->gpuDevice); lw->q_proj->gpuDevice = NULL; }
+        if (lw->k_proj && lw->k_proj->gpuDevice) { rmdlCudaFreeWeights(lw->k_proj->gpuDevice); lw->k_proj->gpuDevice = NULL; }
+        if (lw->v_proj && lw->v_proj->gpuDevice) { rmdlCudaFreeWeights(lw->v_proj->gpuDevice); lw->v_proj->gpuDevice = NULL; }
+        if (lw->out_proj && lw->out_proj->gpuDevice) { rmdlCudaFreeWeights(lw->out_proj->gpuDevice); lw->out_proj->gpuDevice = NULL; }
+        if (lw->qkv_proj && lw->qkv_proj->gpuDevice) { rmdlCudaFreeWeights(lw->qkv_proj->gpuDevice); lw->qkv_proj->gpuDevice = NULL; }
+        if (lw->gate_proj && lw->gate_proj->gpuDevice) { rmdlCudaFreeWeights(lw->gate_proj->gpuDevice); lw->gate_proj->gpuDevice = NULL; }
+        if (lw->up_proj && lw->up_proj->gpuDevice) { rmdlCudaFreeWeights(lw->up_proj->gpuDevice); lw->up_proj->gpuDevice = NULL; }
+        if (lw->down_proj && lw->down_proj->gpuDevice) { rmdlCudaFreeWeights(lw->down_proj->gpuDevice); lw->down_proj->gpuDevice = NULL; }
+        if (lw->attn_gate && lw->attn_gate->gpuDevice) { rmdlCudaFreeWeights(lw->attn_gate->gpuDevice); lw->attn_gate->gpuDevice = NULL; }
         free(lw->attn_norm_f); free(lw->ffn_norm_f);
         free(lw->q_norm_f); free(lw->k_norm_f);
         free(lw->ssm_conv1d_f);
+    }
+    if (ctx->embd_weight && ctx->embd_weight->gpuDevice) {
+        rmdlCudaFreeWeights(ctx->embd_weight->gpuDevice);
+        ctx->embd_weight->gpuDevice = NULL;
+    }
+    if (ctx->lm_head_weight && ctx->lm_head_weight->gpuDevice && ctx->lm_head_weight != ctx->embd_weight) {
+        rmdlCudaFreeWeights(ctx->lm_head_weight->gpuDevice);
+        ctx->lm_head_weight->gpuDevice = NULL;
     }
     free(ctx->out_norm_f);
     free(ctx->k_cache); free(ctx->v_cache);
@@ -918,6 +960,17 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
 
     /* 2. Layer-by-Layer Forward Pass */
     for (int32_t l = 0; l < nLayers; l++) {
+        /* Passive-Active Layer Skipping on CPU */
+        bool is_passive = false;
+        if (ctx->early_exit_layer > 0 && l >= ctx->early_exit_layer) {
+            break;
+        } else if (ctx->layer_skip_mask != 0 && (l < 64) && ((ctx->layer_skip_mask & (1ULL << l)) != 0)) {
+            is_passive = true;
+        } else if (ctx->layer_skip_interval > 1 && (l % ctx->layer_skip_interval) == 1 && l != 0 && l != nLayers - 1) {
+            is_passive = true;
+        }
+        if (is_passive) continue;
+
         RmdlLayerWeights* lw = &ctx->layers[l];
 
         /* Input RMSNorm */
@@ -1269,6 +1322,11 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                         rmdlDendriticSwiglu(ctx->gate_buf, ctx->up_buf, ffnDim, ctx->num_dendrites);
                     } else {
                         for (int64_t d = 0; d < ffnDim; d++) ctx->gate_buf[d] = stable_silu(ctx->gate_buf[d]) * ctx->up_buf[d];
+                    }
+                    if (ctx->neuron_sparsity > 0.0f) {
+                        for (int64_t d = 0; d < ffnDim; d++) {
+                            if (fabsf(ctx->gate_buf[d]) < ctx->neuron_sparsity) ctx->gate_buf[d] = 0.0f;
+                        }
                     }
                 }
                 if (ctx->lora && l < ctx->lora->n_layers) {

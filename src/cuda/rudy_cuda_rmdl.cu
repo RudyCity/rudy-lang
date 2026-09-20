@@ -842,7 +842,7 @@ __global__ void __launch_bounds__(128, 8) rudy_cuda_gemv_q4_0_gate_up_swiglu_ker
     const RmdlBlockQ4_0_gpu* __restrict__ d_wGate,
     const RmdlBlockQ4_0_gpu* __restrict__ d_wUp,
     float* __restrict__ d_swiglu_out,
-    int inDim, int ffnDim, float alpha) {
+    int inDim, int ffnDim, float alpha, float sparsity_threshold = 0.0f) {
     int warpId = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
     int lane = threadIdx.x & 31;
 
@@ -905,11 +905,15 @@ __global__ void __launch_bounds__(128, 8) rudy_cuda_gemv_q4_0_gate_up_swiglu_ker
     if (lane == 0) {
         float silu_g = (acc_gate < -10.0f) ? 0.0f : ((acc_gate > 10.0f) ? acc_gate : (acc_gate / (1.0f + __expf(-acc_gate))));
         float z = silu_g * acc_up;
+        float out_val = z;
         if (alpha > 0.0f) {
             float dendMod = 1.0f + alpha * tanhf(z);
-            d_swiglu_out[warpId] = z * dendMod;
+            out_val = z * dendMod;
+        }
+        if (sparsity_threshold > 0.0f && fabsf(out_val) < sparsity_threshold) {
+            d_swiglu_out[warpId] = 0.0f;
         } else {
-            d_swiglu_out[warpId] = z;
+            d_swiglu_out[warpId] = out_val;
         }
     }
 }
@@ -922,7 +926,7 @@ __global__ void __launch_bounds__(128, 12) rudy_cuda_gemv_q4_0_gate_up_swiglu_2w
     const RmdlBlockQ4_0_gpu* __restrict__ d_wGate,
     const RmdlBlockQ4_0_gpu* __restrict__ d_wUp,
     float* __restrict__ d_swiglu_out,
-    int inDim, int ffnDim, float alpha) {
+    int inDim, int ffnDim, float alpha, float sparsity_threshold = 0.0f) {
     int warpId = threadIdx.x >> 5; // 0, 1, 2, 3
     int rowInBlock = warpId >> 1;  // 0 or 1
     int warpInRow  = warpId & 1;   // 0 or 1
@@ -998,11 +1002,15 @@ __global__ void __launch_bounds__(128, 12) rudy_cuda_gemv_q4_0_gate_up_swiglu_2w
         float total_up   = s_up[rowInBlock][0] + s_up[rowInBlock][1];
         float silu_g = (total_gate < -10.0f) ? 0.0f : ((total_gate > 10.0f) ? total_gate : (total_gate / (1.0f + __expf(-total_gate))));
         float z = silu_g * total_up;
+        float out_val = z;
         if (alpha > 0.0f) {
             float dendMod = 1.0f + alpha * tanhf(z);
-            d_swiglu_out[rowId] = z * dendMod;
+            out_val = z * dendMod;
+        }
+        if (sparsity_threshold > 0.0f && fabsf(out_val) < sparsity_threshold) {
+            d_swiglu_out[rowId] = 0.0f;
         } else {
-            d_swiglu_out[rowId] = z;
+            d_swiglu_out[rowId] = out_val;
         }
     }
 }
@@ -1039,12 +1047,16 @@ __global__ void __launch_bounds__(64, 16) rudy_cuda_gemv_q4_0_down_2warp_kernel(
     for (int step = 0; step < num_steps; step++) {
         int b = warp_start_b + (step << 2) + b_in_warp;
 
-        float d_scale = __half2float(*reinterpret_cast<const half*>(&row[b].d));
-        uint16_t qs16 = *reinterpret_cast<const uint16_t*>(&row[b].qs[g_lane * 2]);
-
         size_t b_off = (size_t)b * 32;
         float2 x_low  = *reinterpret_cast<const float2*>(&d_x[b_off + g_lane * 2]);
         float2 x_high = *reinterpret_cast<const float2*>(&d_x[b_off + 16 + g_lane * 2]);
+
+        if (x_low.x == 0.0f && x_low.y == 0.0f && x_high.x == 0.0f && x_high.y == 0.0f) {
+            continue;
+        }
+
+        float d_scale = __half2float(*reinterpret_cast<const half*>(&row[b].d));
+        uint16_t qs16 = *reinterpret_cast<const uint16_t*>(&row[b].qs[g_lane * 2]);
 
         uint8_t byte0 = (uint8_t)(qs16 & 0xFF);
         uint8_t byte1 = (uint8_t)(qs16 >> 8);
@@ -1102,12 +1114,16 @@ __global__ void __launch_bounds__(128, 12) rudy_cuda_gemv_q4_0_down_4warp_kernel
     for (int step = 0; step < num_steps; step++) {
         int b = warp_start_b + (step << 2) + b_in_warp;
 
-        float d_scale = __half2float(*reinterpret_cast<const half*>(&row[b].d));
-        uint16_t qs16 = *reinterpret_cast<const uint16_t*>(&row[b].qs[g_lane * 2]);
-
         size_t b_off = (size_t)b * 32;
         float2 x_low  = *reinterpret_cast<const float2*>(&d_x[b_off + g_lane * 2]);
         float2 x_high = *reinterpret_cast<const float2*>(&d_x[b_off + 16 + g_lane * 2]);
+
+        if (x_low.x == 0.0f && x_low.y == 0.0f && x_high.x == 0.0f && x_high.y == 0.0f) {
+            continue;
+        }
+
+        float d_scale = __half2float(*reinterpret_cast<const half*>(&row[b].d));
+        uint16_t qs16 = *reinterpret_cast<const uint16_t*>(&row[b].qs[g_lane * 2]);
 
         uint8_t byte0 = (uint8_t)(qs16 & 0xFF);
         uint8_t byte1 = (uint8_t)(qs16 >> 8);
@@ -1260,9 +1276,11 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_gemv_q8_0_fast(const float* h_x, const void*
 RUDY_CUDA_EXPORT void* rudy_cuda_rmdl_alloc(size_t bytes) {
     if (bytes == 0) return NULL;
     void* devPtr = NULL;
-    if (cudaMalloc(&devPtr, bytes) == cudaSuccess) {
+    cudaError_t err = cudaMalloc(&devPtr, bytes);
+    if (err == cudaSuccess) {
         return devPtr;
     }
+    fprintf(stderr, "[CUDA_MALLOC_FAIL] bytes=%zu: %s (code %d)\n", bytes, cudaGetErrorString(err), (int)err);
     return NULL;
 }
 
@@ -1534,6 +1552,12 @@ struct RmdlResidentGpuContext {
     float* d_batch_swiglu;
     float* d_batch_ffn_out;
     int batch_cap;
+
+    // Passive-Active Architecture Controls
+    float neuron_sparsity_threshold;
+    uint64_t layer_skip_mask;
+    int layer_skip_interval;
+    int early_exit_layer;
 };
 
 static RmdlResidentGpuContext g_resGpu = { 0 };
@@ -2858,6 +2882,10 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_init(
     g_resGpu.scale_embd = scale_embd;
     g_resGpu.scale_lmhead = scale_lmhead;
     g_resGpu.has_qk_norm = 0;
+    g_resGpu.neuron_sparsity_threshold = 0.0f;
+    g_resGpu.layer_skip_mask = 0;
+    g_resGpu.layer_skip_interval = 0;
+    g_resGpu.early_exit_layer = 0;
 
     float h_freq[128];
     int half_rope = rope_dim >> 1;
@@ -3098,6 +3126,32 @@ static int resident_forward_layer_impl(
         cudaEventRecord(g_ev_start, g_stream);
     }
 
+    // Passive-Active Layer Skipping
+    bool is_passive = false;
+    if (g_resGpu.early_exit_layer > 0 && layer >= g_resGpu.early_exit_layer) {
+        is_passive = true;
+    } else if (g_resGpu.layer_skip_mask != 0 && (layer < 64) && ((g_resGpu.layer_skip_mask & (1ULL << layer)) != 0)) {
+        is_passive = true;
+    } else if (g_resGpu.layer_skip_interval > 1 && (layer % g_resGpu.layer_skip_interval) == 1 && layer != 0 && layer != g_resGpu.n_layers - 1) {
+        is_passive = true;
+    }
+
+    if (is_passive) {
+        if (layer < g_resGpu.n_layers - 1) {
+            rudy_cuda_rmsnorm_dev_kernel<<<1, 256, 0, g_stream>>>(
+                g_resGpu.d_h, g_resGpu.d_attn_norms[layer + 1], g_resGpu.d_norm,
+                g_resGpu.dim, g_resGpu.norm_eps);
+        }
+        if (layer == g_resGpu.n_layers - 1 && d_pos_ptr == NULL && g_ev_layers_done) {
+            cudaEventRecord(g_ev_layers_done, g_stream);
+        }
+        return 1;
+    }
+
+    if (!d_wQ || !d_wK || !d_wV || !d_wOut || !d_wGate || !d_wUp || !d_wDown) {
+        return 0;
+    }
+
     // 1. Input RMSNorm: d_h -> d_norm (only on layer 0; subsequent layers were fused at Step 12!)
     if (layer == 0) {
         rudy_cuda_rmsnorm_dev_kernel<<<1, 256, 0, g_stream>>>(
@@ -3195,12 +3249,12 @@ static int resident_forward_layer_impl(
         int blocksFfn2Row = (g_resGpu.ffn_dim + 1) >> 1;
         rudy_cuda_gemv_q4_0_gate_up_swiglu_2warp_kernel<<<blocksFfn2Row, 128, 0, g_stream>>>(
             g_resGpu.d_norm, (const RmdlBlockQ4_0_gpu*)d_wGate, (const RmdlBlockQ4_0_gpu*)d_wUp,
-            g_resGpu.d_ffn_swiglu, g_resGpu.dim, g_resGpu.ffn_dim, dendAlpha);
+            g_resGpu.d_ffn_swiglu, g_resGpu.dim, g_resGpu.ffn_dim, dendAlpha, g_resGpu.neuron_sparsity_threshold);
     } else {
         int blocksFfn = (g_resGpu.ffn_dim * 32 + 127) / 128;
         rudy_cuda_gemv_q4_0_gate_up_swiglu_kernel<<<blocksFfn, 128, 0, g_stream>>>(
             g_resGpu.d_norm, (const RmdlBlockQ4_0_gpu*)d_wGate, (const RmdlBlockQ4_0_gpu*)d_wUp,
-            g_resGpu.d_ffn_swiglu, g_resGpu.dim, g_resGpu.ffn_dim, dendAlpha);
+            g_resGpu.d_ffn_swiglu, g_resGpu.dim, g_resGpu.ffn_dim, dendAlpha, g_resGpu.neuron_sparsity_threshold);
     }
 
     // 11. FFN Down Projection: d_ffn_swiglu -> d_ffn_out (Multi-Warp 4-Warp / 2-Warp Q4_0 or Q8_0)
@@ -3351,6 +3405,10 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_register_layer(
 
 static int captureResidentGraph(void) {
     if (!g_resGpu.initialized || !g_resGpu.d_lmhead || !g_resGpu.d_embd) return 0;
+    for (int l = 0; l < g_resGpu.n_layers; l++) {
+        if (!g_resGpu.d_wQ[l] || !g_resGpu.d_wK[l] || !g_resGpu.d_wV[l] || !g_resGpu.d_wOut[l] ||
+            !g_resGpu.d_wGate[l] || !g_resGpu.d_wUp[l] || !g_resGpu.d_wDown[l]) return 0;
+    }
     if (g_resGpu.graph_captured) {
         if (g_resGpu.graphExecPrefill) cudaGraphExecDestroy(g_resGpu.graphExecPrefill);
         if (g_resGpu.graphPrefill) cudaGraphDestroy(g_resGpu.graphPrefill);
@@ -3459,6 +3517,21 @@ static int captureResidentGraph(void) {
     g_resGpu.graph_captured = 1;
     fprintf(stderr, "[RMDL CUDA GRAPH] 100%% Hardware CUDA Dual-Graph instantiated! (Prefill Graph + Full Generation Graph)\n");
     return 1;
+}
+
+RUDY_CUDA_EXPORT void rudy_cuda_rmdl_resident_set_passive_active(
+    float neuron_thresh, uint64_t skip_mask, int skip_interval, int early_exit) {
+    int changed = (g_resGpu.neuron_sparsity_threshold != neuron_thresh ||
+                   g_resGpu.layer_skip_mask != skip_mask ||
+                   g_resGpu.layer_skip_interval != skip_interval ||
+                   g_resGpu.early_exit_layer != early_exit);
+    g_resGpu.neuron_sparsity_threshold = neuron_thresh;
+    g_resGpu.layer_skip_mask = skip_mask;
+    g_resGpu.layer_skip_interval = skip_interval;
+    g_resGpu.early_exit_layer = early_exit;
+    if (changed && g_resGpu.graph_captured && getenv("RUDY_NO_CUDA_GRAPH") == NULL) {
+        captureResidentGraph();
+    }
 }
 
 RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_register_head(

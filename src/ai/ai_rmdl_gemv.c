@@ -790,6 +790,8 @@ typedef int (*fn_cuda_rmdl_resident_forward_token)(
 typedef int (*fn_cuda_rmdl_resident_prefill_sequence)(
     const int64_t* tokenIds, int count, int startPos, float* outLogits);
 typedef float* (*fn_cuda_rmdl_resident_get_pinned_logits)(void);
+typedef void (*fn_cuda_rmdl_resident_set_passive_active)(
+    float neuron_thresh, uint64_t skip_mask, int skip_interval, int early_exit);
 
 static fn_cuda_rmdl_resident_init g_cudaResidentInit = NULL;
 static fn_cuda_rmdl_resident_free g_cudaResidentFree = NULL;
@@ -805,6 +807,7 @@ static fn_cuda_rmdl_resident_register_head g_cudaResidentRegisterHead = NULL;
 static fn_cuda_rmdl_resident_forward_token g_cudaResidentForwardToken = NULL;
 static fn_cuda_rmdl_resident_prefill_sequence g_cudaResidentPrefillSequence = NULL;
 static fn_cuda_rmdl_resident_get_pinned_logits g_cudaResidentGetPinnedLogits = NULL;
+static fn_cuda_rmdl_resident_set_passive_active g_cudaResidentSetPassiveActive = NULL;
 
 static bool g_rmdlCudaInitAttempted = false;
 static bool g_rmdlCudaReady = false;
@@ -877,6 +880,7 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaResidentForwardToken = (fn_cuda_rmdl_resident_forward_token)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_token");
         g_cudaResidentPrefillSequence = (fn_cuda_rmdl_resident_prefill_sequence)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_prefill_sequence");
         g_cudaResidentGetPinnedLogits = (fn_cuda_rmdl_resident_get_pinned_logits)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_get_pinned_logits");
+        g_cudaResidentSetPassiveActive = (fn_cuda_rmdl_resident_set_passive_active)GetProcAddress(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_set_passive_active");
 
         if (g_cudaRmdlIsAvail && g_cudaRmdlIsAvail() && g_cudaRmdlAlloc && g_cudaRmdlFree &&
             g_cudaRmdlUpload && g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ8) {
@@ -915,6 +919,7 @@ bool rmdlCudaIsAvailable(void) {
         g_cudaResidentForwardToken = (fn_cuda_rmdl_resident_forward_token)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_forward_token");
         g_cudaResidentPrefillSequence = (fn_cuda_rmdl_resident_prefill_sequence)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_prefill_sequence");
         g_cudaResidentGetPinnedLogits = (fn_cuda_rmdl_resident_get_pinned_logits)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_get_pinned_logits");
+        g_cudaResidentSetPassiveActive = (fn_cuda_rmdl_resident_set_passive_active)dlsym(g_rmdlCudaDll, "rudy_cuda_rmdl_resident_set_passive_active");
 
         if (g_cudaRmdlIsAvail && g_cudaRmdlIsAvail() && g_cudaRmdlAlloc && g_cudaRmdlFree &&
             g_cudaRmdlUpload && g_cudaRmdlGemvQ4 && g_cudaRmdlGemvQ8) {
@@ -935,12 +940,20 @@ void rmdlCudaFreeWeights(void* devPtr) {
 bool rmdlTensorUploadToGpu(ObjTensor* t) {
     if (!t || !rmdlCudaIsAvailable()) return false;
     if (t->gpuDevice != NULL) return true; // already uploaded
-    if (!t->gpuPointer) return false;
+    if (!t->gpuPointer) {
+        static int gp_warn = 0;
+        if (gp_warn++ < 3) fprintf(stderr, "[GPU_UPLOAD_FAIL] tensor has no gpuPointer! (t=%p)\n", (void*)t);
+        return false;
+    }
 
     uint32_t flags = (uint32_t)t->intParam1;
     // CUDA kernels currently cover Q4_0 and Q8_0 only. Other quant types
     // stay on CPU — dispatch falls back to the AVX2 kernels below.
-    if (!(flags & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q8_0))) return false;
+    if (!(flags & (RMDL_FLAG_Q4_0 | RMDL_FLAG_Q8_0))) {
+        static int f_warn = 0;
+        if (f_warn++ < 3) fprintf(stderr, "[GPU_UPLOAD_FAIL] unsupported flags=0x%08x (t=%p)\n", flags, (void*)t);
+        return false;
+    }
     size_t rawLen = 0;
     if (rmdlIsBlockQuantized(flags)) {
         int bSize = rmdlBlockSize(flags);
@@ -953,7 +966,11 @@ bool rmdlTensorUploadToGpu(ObjTensor* t) {
     if (rawLen == 0) return false;
 
     void* devPtr = g_cudaRmdlAlloc(rawLen);
-    if (!devPtr) return false;
+    if (!devPtr) {
+        static int a_warn = 0;
+        if (a_warn++ < 3) fprintf(stderr, "[GPU_UPLOAD_FAIL] g_cudaRmdlAlloc failed for rawLen=%zu\n", rawLen);
+        return false;
+    }
 
     bool uploaded = false;
     if (g_cudaRmdlUploadAsync != NULL) {
@@ -1159,6 +1176,12 @@ bool rmdlCudaFullResidentPrefillSequence(const int64_t* tokenIds, int count, int
 float* rmdlCudaFullResidentGetPinnedLogits(void) {
     if (!g_cudaResidentGetPinnedLogits) return NULL;
     return g_cudaResidentGetPinnedLogits();
+}
+
+void rmdlCudaFullResidentSetPassiveActive(float neuron_thresh, uint64_t skip_mask, int skip_interval, int early_exit) {
+    if (g_cudaResidentSetPassiveActive) {
+        g_cudaResidentSetPassiveActive(neuron_thresh, skip_mask, skip_interval, early_exit);
+    }
 }
 
 

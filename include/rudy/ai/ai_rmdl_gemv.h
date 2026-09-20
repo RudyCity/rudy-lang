@@ -79,6 +79,7 @@ bool rmdlCudaFullResidentRegisterHead(const void* d_lmhead, int is_lmhead_q4, co
 bool rmdlCudaFullResidentForwardToken(int64_t tokenId, int pos, float* outLogits);
 bool rmdlCudaFullResidentPrefillSequence(const int64_t* tokenIds, int count, int startPos, float* outLogits);
 float* rmdlCudaFullResidentGetPinnedLogits(void);
+void rmdlCudaFullResidentSetPassiveActive(float neuron_thresh, uint64_t skip_mask, int skip_interval, int early_exit);
 
 
 void dequantize1DToFloat(ObjTensor* t, float* out, int64_t maxCount);

@@ -135,6 +135,12 @@ typedef struct {
     int32_t* prev_prompt_tokens;
     int32_t  n_prev_prompt;
     int32_t  prev_prompt_cap;
+
+    /* Passive-Active Dense Architecture Controls */
+    float neuron_sparsity;
+    uint64_t layer_skip_mask;
+    int32_t layer_skip_interval;
+    int32_t early_exit_layer;
 } RmdlTransformerContext;
 
 // Engine Lifecycle & Autoregressive API
