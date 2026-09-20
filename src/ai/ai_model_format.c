@@ -727,6 +727,14 @@ static Value assembleModelDict(const char* filepath, const RmdlHeader* header,
 Value rmdlLoadModel(const char* filepath) {
     if (filepath == NULL) return NONE_VAL;
 
+    // 1. Try Zero-Copy Memory-Mapped Loading by Default (GGUF Mode)
+    // Eliminates ~1.5-2GB of heap allocations in host RAM.
+    Value mmapLoaded = rmdlLoadModelMmap(filepath);
+    if (!IS_NONE(mmapLoaded)) {
+        return mmapLoaded;
+    }
+
+    // 2. Fallback to buffered file stream if mmap is unavailable
     FILE* f = fopen(filepath, "rb");
     if (!f) {
         runtimeError("Could not open Rudy model file: '%s'", filepath);

@@ -412,7 +412,26 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         int maxE = (int)((cacheMb * 1024 * 1024) / 512);
         ctx->neuron_cache = rmdlNeuronCacheCreate(maxE < 128 ? 128 : maxE, 512);
     }
-    if (ctx->mmap_file && ctx->mmap_file->addr) {
+    /* Auto-detect GPU offload capability for memory management */
+    Value gpuVal;
+    bool useGpu = false;
+    bool gpuExplicitlyDisabled = false;
+    if (getenv("RUDY_NO_GPU") != NULL || (getenv("CUDA_VISIBLE_DEVICES") != NULL && strcmp(getenv("CUDA_VISIBLE_DEVICES"), "-1") == 0)) {
+        gpuExplicitlyDisabled = true;
+    }
+    if (dictGetByCString(modelDict, "use_gpu", &gpuVal) || dictGetByCString(modelDict, "gpu", &gpuVal)) {
+        if ((IS_BOOL(gpuVal) && !AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "false") == 0 || strcmp(AS_CSTRING(gpuVal), "0") == 0))) {
+            gpuExplicitlyDisabled = true;
+            useGpu = false;
+        } else if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
+            useGpu = true;
+        }
+    }
+    if (!gpuExplicitlyDisabled && !useGpu && rmdlCudaIsAvailable()) {
+        useGpu = true;
+    }
+
+    if (!useGpu && ctx->mmap_file && ctx->mmap_file->addr) {
         size_t coreBytes = ctx->mmap_file->size / 4;
         if (coreBytes > 0) rmdlMmapLockCore(ctx->mmap_file, 0, coreBytes);
     }
@@ -539,24 +558,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         if (ctx->num_dendrites < 1) ctx->num_dendrites = 8;
     }
 
-    /* 7. CUDA GPU Offload (Auto-detect by default if CUDA available, unless disabled) */
-    Value gpuVal;
-    bool useGpu = false;
-    bool gpuExplicitlyDisabled = false;
-    if (getenv("RUDY_NO_GPU") != NULL || (getenv("CUDA_VISIBLE_DEVICES") != NULL && strcmp(getenv("CUDA_VISIBLE_DEVICES"), "-1") == 0)) {
-        gpuExplicitlyDisabled = true;
-    }
-    if (dictGetByCString(modelDict, "use_gpu", &gpuVal) || dictGetByCString(modelDict, "gpu", &gpuVal)) {
-        if ((IS_BOOL(gpuVal) && !AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "false") == 0 || strcmp(AS_CSTRING(gpuVal), "0") == 0))) {
-            gpuExplicitlyDisabled = true;
-            useGpu = false;
-        } else if ((IS_BOOL(gpuVal) && AS_BOOL(gpuVal)) || (IS_STRING(gpuVal) && (strcmp(AS_CSTRING(gpuVal), "true") == 0 || strcmp(AS_CSTRING(gpuVal), "1") == 0))) {
-            useGpu = true;
-        }
-    }
-    if (!gpuExplicitlyDisabled && !useGpu && rmdlCudaIsAvailable()) {
-        useGpu = true;
-    }
+    /* 7. CUDA GPU Offload */
     if (useGpu && rmdlCudaIsAvailable()) {
         int uploaded = 0, skipped = 0;
         for (int32_t i = 0; i < ctx->n_layers; i++) {
@@ -626,6 +628,10 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
                     emb ? emb->gpuDevice : NULL,
                     is_embd_q8);
                 ctx->gpu_resident = true;
+#ifdef _WIN32
+                // Trim transient DMA staging pages from host working set now that weights reside in VRAM
+                SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+#endif
                 float* pinLogits = rmdlCudaFullResidentGetPinnedLogits();
                 if (pinLogits != NULL) {
                     if (ctx->logits_buf && !ctx->logits_buf_is_pinned) {
