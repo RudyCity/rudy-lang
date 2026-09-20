@@ -607,6 +607,12 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
             if (lw->up_proj) { if (rmdlTensorUploadToGpu(lw->up_proj)) uploaded++; else skipped++; }
             if (lw->down_proj) { if (rmdlTensorUploadToGpu(lw->down_proj)) uploaded++; else skipped++; }
             if (lw->attn_gate) { if (rmdlTensorUploadToGpu(lw->attn_gate)) uploaded++; else skipped++; }
+#ifdef _WIN32
+            // Paced working-set eviction: periodically flush mmap staging pages every 2 layers (~14 tensors)
+            if ((i % 2) == 1) {
+                SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+            }
+#endif
         }
         if (ctx->embd_weight) {
             if (rmdlTensorUploadToGpu(ctx->embd_weight)) uploaded++; else skipped++;
@@ -616,6 +622,10 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         }
         /* Wait for all asynchronous DMA tensor uploads to finish before layer registration */
         rmdlCudaUploadSync();
+#ifdef _WIN32
+        // Flush transient embd/lm_head staging pages immediately after DMA upload
+        SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+#endif
 
         ctx->n_gpu_tensors = uploaded;
         ctx->n_cpu_tensors = skipped;
@@ -677,6 +687,11 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
                     }
                     ctx->logits_buf = pinLogits;
                     ctx->logits_buf_is_pinned = true;
+                }
+                // Hardware warm-up turn to prime GPU instruction caches & eliminate 1st-turn cold slump
+                if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
+                    rmdlCudaFullResidentForwardToken(1, 0, ctx->logits_buf);
+                    rmdlCudaFullResidentClearKv();
                 }
             }
         }

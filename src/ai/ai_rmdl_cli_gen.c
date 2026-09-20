@@ -41,6 +41,47 @@ static double rmdl_now_ms(void) {
 }
 #endif
 
+#if defined(__AVX2__) || defined(_M_AMD64) || defined(_M_X64)
+#include <immintrin.h>
+#define HAS_AVX2_SAMPLING 1
+#endif
+
+static inline int64_t fastArgmaxSimd(const float* logits, int64_t vocabSize) {
+    if (vocabSize <= 0) return 0;
+#if defined(HAS_AVX2_SAMPLING)
+    int64_t limit = vocabSize - (vocabSize % 8);
+    __m256 max_val_v = _mm256_set1_ps(-1e30f);
+    for (int64_t i = 0; i < limit; i += 8) {
+        __m256 v = _mm256_loadu_ps(logits + i);
+        max_val_v = _mm256_max_ps(max_val_v, v);
+    }
+    float fbuf[8];
+    _mm256_storeu_ps(fbuf, max_val_v);
+    float global_max = fbuf[0];
+    for (int k = 1; k < 8; k++) {
+        if (fbuf[k] > global_max) global_max = fbuf[k];
+    }
+    for (int64_t i = limit; i < vocabSize; i++) {
+        if (logits[i] > global_max) global_max = logits[i];
+    }
+    // Return first matching index
+    for (int64_t i = 0; i < vocabSize; i++) {
+        if (logits[i] == global_max) return i;
+    }
+    return 0;
+#else
+    float maxVal = logits[0];
+    int64_t nextId = 0;
+    for (int64_t i = 1; i < vocabSize; i++) {
+        if (logits[i] > maxVal) {
+            maxVal = logits[i];
+            nextId = i;
+        }
+    }
+    return nextId;
+#endif
+}
+
 static char* normalizeThinkingOutput(const char* decStr) {
     if (!decStr) return NULL;
 
@@ -323,15 +364,8 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
 
         int64_t nextId = 0;
         if (temp <= 0.01) {
-            /* Pure Greedy Argmax (fast linear scan) */
-            float maxVal = logits[0];
-            nextId = 0;
-            for (int64_t i = 1; i < vocabSize; i++) {
-                if (logits[i] > maxVal) {
-                    maxVal = logits[i];
-                    nextId = i;
-                }
-            }
+            /* Pure Greedy Argmax (fast AVX2 SIMD scan) */
+            nextId = fastArgmaxSimd(logits, vocabSize);
         } else {
             /* Exact High-Speed Binary Min-Heap Top-K Sampling */
             int k = (top_k > 0 && top_k <= 128) ? top_k : 40;
@@ -364,7 +398,66 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                 }
             }
 
-            // Stream remaining elements through min-heap (99.9% rejected with single comparison)
+            // Stream remaining elements through min-heap with AVX2 8-wide rejection filtering
+#if defined(HAS_AVX2_SAMPLING)
+            int64_t i = k;
+            int64_t limit = vocabSize - (vocabSize % 8);
+            while (i < limit) {
+                __m256 v8 = _mm256_loadu_ps(logits + i);
+                __m256 min_v = _mm256_set1_ps(heapVal[0]);
+                __m256 cmp = _mm256_cmp_ps(v8, min_v, _CMP_GT_OQ);
+                int mask = _mm256_movemask_ps(cmp);
+                if (mask == 0) {
+                    // All 8 logits are <= current min-heap minimum: skip all 8 in 1 instruction
+                    i += 8;
+                    continue;
+                }
+                for (int b = 0; b < 8; b++) {
+                    if ((mask & (1 << b)) && logits[i + b] > heapVal[0]) {
+                        heapVal[0] = logits[i + b];
+                        heapIdx[0] = i + b;
+                        int curr = 0;
+                        while (1) {
+                            int left = 2 * curr + 1;
+                            int right = 2 * curr + 2;
+                            int smallest = curr;
+                            if (left < k && heapVal[left] < heapVal[smallest]) smallest = left;
+                            if (right < k && heapVal[right] < heapVal[smallest]) smallest = right;
+                            if (smallest != curr) {
+                                float tv = heapVal[curr]; heapVal[curr] = heapVal[smallest]; heapVal[smallest] = tv;
+                                int64_t ti = heapIdx[curr]; heapIdx[curr] = heapIdx[smallest]; heapIdx[smallest] = ti;
+                                curr = smallest;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                i += 8;
+            }
+            for (; i < vocabSize; i++) {
+                float v = logits[i];
+                if (v > heapVal[0]) {
+                    heapVal[0] = v;
+                    heapIdx[0] = i;
+                    int curr = 0;
+                    while (1) {
+                        int left = 2 * curr + 1;
+                        int right = 2 * curr + 2;
+                        int smallest = curr;
+                        if (left < k && heapVal[left] < heapVal[smallest]) smallest = left;
+                        if (right < k && heapVal[right] < heapVal[smallest]) smallest = right;
+                        if (smallest != curr) {
+                            float tv = heapVal[curr]; heapVal[curr] = heapVal[smallest]; heapVal[smallest] = tv;
+                            int64_t ti = heapIdx[curr]; heapIdx[curr] = heapIdx[smallest]; heapIdx[smallest] = ti;
+                            curr = smallest;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+#else
             for (int64_t i = k; i < vocabSize; i++) {
                 float v = logits[i];
                 if (v > heapVal[0]) {
@@ -387,6 +480,7 @@ ObjString* rmdlTransformerGenerate(ObjDict* modelDict, const char* prompt, int m
                     }
                 }
             }
+#endif
 
             // Extract elements from min-heap in descending order into topVal/topIdx
             float topVal[128];

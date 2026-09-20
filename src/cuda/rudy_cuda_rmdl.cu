@@ -1481,6 +1481,7 @@ struct RmdlResidentGpuContext {
     float* d_v_cache;
 
     // Resident Layer Norm weights
+    float* d_norms_arena;
     float** d_attn_norms;
     float** d_ffn_norms;
     float** d_q_norms;
@@ -2888,18 +2889,23 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_init(
     cudaMemsetAsync(g_resGpu.d_k_cache, 0, kvCacheSize, g_stream);
     cudaMemsetAsync(g_resGpu.d_v_cache, 0, kvCacheSize, g_stream);
 
-    // Allocate norm weight arrays
+    // Allocate contiguous norm weight arena (1 single cudaMalloc replaces 169 separate allocations)
+    size_t layerNormFloats = ((size_t)dim * 2 + (size_t)head_dim * 2);
+    size_t totalNormFloats = (size_t)n_layers * layerNormFloats + (size_t)dim;
+    cudaMalloc(&g_resGpu.d_norms_arena, totalNormFloats * sizeof(float));
+
     g_resGpu.d_attn_norms = (float**)calloc((size_t)n_layers, sizeof(float*));
-    g_resGpu.d_ffn_norms = (float**)calloc((size_t)n_layers, sizeof(float*));
-    g_resGpu.d_q_norms = (float**)calloc((size_t)n_layers, sizeof(float*));
-    g_resGpu.d_k_norms = (float**)calloc((size_t)n_layers, sizeof(float*));
+    g_resGpu.d_ffn_norms  = (float**)calloc((size_t)n_layers, sizeof(float*));
+    g_resGpu.d_q_norms    = (float**)calloc((size_t)n_layers, sizeof(float*));
+    g_resGpu.d_k_norms    = (float**)calloc((size_t)n_layers, sizeof(float*));
     for (int l = 0; l < n_layers; l++) {
-        cudaMalloc(&g_resGpu.d_attn_norms[l], (size_t)dim * sizeof(float));
-        cudaMalloc(&g_resGpu.d_ffn_norms[l], (size_t)dim * sizeof(float));
-        cudaMalloc(&g_resGpu.d_q_norms[l], (size_t)head_dim * sizeof(float));
-        cudaMalloc(&g_resGpu.d_k_norms[l], (size_t)head_dim * sizeof(float));
+        size_t base = (size_t)l * layerNormFloats;
+        g_resGpu.d_attn_norms[l] = g_resGpu.d_norms_arena + base;
+        g_resGpu.d_ffn_norms[l]  = g_resGpu.d_norms_arena + base + dim;
+        g_resGpu.d_q_norms[l]    = g_resGpu.d_norms_arena + base + dim * 2;
+        g_resGpu.d_k_norms[l]    = g_resGpu.d_norms_arena + base + dim * 2 + head_dim;
     }
-    cudaMalloc(&g_resGpu.d_out_norm, (size_t)dim * sizeof(float));
+    g_resGpu.d_out_norm = g_resGpu.d_norms_arena + (size_t)n_layers * layerNormFloats;
 
     // Allocate layer registration pointer arrays
     g_resGpu.d_wQ = (const void**)calloc((size_t)n_layers, sizeof(void*));
@@ -2993,18 +2999,15 @@ RUDY_CUDA_EXPORT void rudy_cuda_rmdl_resident_free(void) {
     g_resGpu.d_batch_ffn_out = NULL;
     g_resGpu.batch_cap = 0;
 
-    if (g_resGpu.d_attn_norms) {
-        for (int l = 0; l < g_resGpu.n_layers; l++) {
-            cudaFree(g_resGpu.d_attn_norms[l]);
-            cudaFree(g_resGpu.d_ffn_norms[l]);
-            cudaFree(g_resGpu.d_q_norms[l]);
-            cudaFree(g_resGpu.d_k_norms[l]);
-        }
-        free(g_resGpu.d_attn_norms);
-        free(g_resGpu.d_ffn_norms);
-        free(g_resGpu.d_q_norms);
-        free(g_resGpu.d_k_norms);
+    if (g_resGpu.d_norms_arena) {
+        cudaFree(g_resGpu.d_norms_arena);
+        g_resGpu.d_norms_arena = NULL;
     }
+    if (g_resGpu.d_attn_norms) free(g_resGpu.d_attn_norms);
+    if (g_resGpu.d_ffn_norms)  free(g_resGpu.d_ffn_norms);
+    if (g_resGpu.d_q_norms)    free(g_resGpu.d_q_norms);
+    if (g_resGpu.d_k_norms)    free(g_resGpu.d_k_norms);
+    g_resGpu.d_out_norm = NULL;
     if (g_resGpu.d_wQ) free(g_resGpu.d_wQ);
     if (g_resGpu.d_wK) free(g_resGpu.d_wK);
     if (g_resGpu.d_wV) free(g_resGpu.d_wV);
@@ -3015,7 +3018,6 @@ RUDY_CUDA_EXPORT void rudy_cuda_rmdl_resident_free(void) {
     if (g_resGpu.layer_dend_alpha) free(g_resGpu.layer_dend_alpha);
     if (g_resGpu.layer_is_out_q4) free(g_resGpu.layer_is_out_q4);
     if (g_resGpu.layer_is_down_q4) free(g_resGpu.layer_is_down_q4);
-    cudaFree(g_resGpu.d_out_norm);
     memset(&g_resGpu, 0, sizeof(g_resGpu));
 }
 
@@ -3030,18 +3032,19 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_upload_layer_norms(
     int layer, const float* h_attn_norm, const float* h_ffn_norm,
     const float* h_q_norm, const float* h_k_norm) {
     if (!g_resGpu.initialized || layer < 0 || layer >= g_resGpu.n_layers) return 0;
+    cudaStream_t st = g_stream ? g_stream : 0;
     if (h_attn_norm && g_resGpu.d_attn_norms[layer]) {
-        cudaMemcpy(g_resGpu.d_attn_norms[layer], h_attn_norm, (size_t)g_resGpu.dim * sizeof(float), cudaMemcpyHostToDevice);
+        cudaMemcpyAsync(g_resGpu.d_attn_norms[layer], h_attn_norm, (size_t)g_resGpu.dim * sizeof(float), cudaMemcpyHostToDevice, st);
     }
     if (h_ffn_norm && g_resGpu.d_ffn_norms[layer]) {
-        cudaMemcpy(g_resGpu.d_ffn_norms[layer], h_ffn_norm, (size_t)g_resGpu.dim * sizeof(float), cudaMemcpyHostToDevice);
+        cudaMemcpyAsync(g_resGpu.d_ffn_norms[layer], h_ffn_norm, (size_t)g_resGpu.dim * sizeof(float), cudaMemcpyHostToDevice, st);
     }
     if (h_q_norm && g_resGpu.d_q_norms[layer]) {
-        cudaMemcpy(g_resGpu.d_q_norms[layer], h_q_norm, (size_t)g_resGpu.head_dim * sizeof(float), cudaMemcpyHostToDevice);
+        cudaMemcpyAsync(g_resGpu.d_q_norms[layer], h_q_norm, (size_t)g_resGpu.head_dim * sizeof(float), cudaMemcpyHostToDevice, st);
         g_resGpu.has_qk_norm = 1;
     }
     if (h_k_norm && g_resGpu.d_k_norms[layer]) {
-        cudaMemcpy(g_resGpu.d_k_norms[layer], h_k_norm, (size_t)g_resGpu.head_dim * sizeof(float), cudaMemcpyHostToDevice);
+        cudaMemcpyAsync(g_resGpu.d_k_norms[layer], h_k_norm, (size_t)g_resGpu.head_dim * sizeof(float), cudaMemcpyHostToDevice, st);
         g_resGpu.has_qk_norm = 1;
     }
     return 1;
@@ -3049,7 +3052,9 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_upload_layer_norms(
 
 RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_upload_out_norm(const float* h_out_norm) {
     if (!g_resGpu.initialized || !g_resGpu.d_out_norm || !h_out_norm) return 0;
-    cudaMemcpy(g_resGpu.d_out_norm, h_out_norm, (size_t)g_resGpu.dim * sizeof(float), cudaMemcpyHostToDevice);
+    cudaStream_t st = g_stream ? g_stream : 0;
+    cudaMemcpyAsync(g_resGpu.d_out_norm, h_out_norm, (size_t)g_resGpu.dim * sizeof(float), cudaMemcpyHostToDevice, st);
+    cudaStreamSynchronize(st);
     return 1;
 }
 
