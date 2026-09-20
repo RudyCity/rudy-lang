@@ -3568,10 +3568,17 @@ RUDY_CUDA_EXPORT int rudy_cuda_rmdl_resident_prefill_sequence(
             if (g_resGpu.h_pinPrefillTokens) cudaFreeHost(g_resGpu.h_pinPrefillTokens);
             if (g_resGpu.h_pinPrefillPos) cudaFreeHost(g_resGpu.h_pinPrefillPos);
 
-            cudaMalloc(&g_resGpu.d_prefillTokens, (size_t)newCap * sizeof(int64_t));
-            cudaMalloc(&g_resGpu.d_prefillPos, (size_t)newCap * sizeof(int));
-            cudaHostAlloc((void**)&g_resGpu.h_pinPrefillTokens, (size_t)newCap * sizeof(int64_t), cudaHostAllocDefault);
-            cudaHostAlloc((void**)&g_resGpu.h_pinPrefillPos, (size_t)newCap * sizeof(int), cudaHostAllocDefault);
+            cudaError_t e1 = cudaMalloc(&g_resGpu.d_prefillTokens, (size_t)newCap * sizeof(int64_t));
+            cudaError_t e2 = cudaMalloc(&g_resGpu.d_prefillPos, (size_t)newCap * sizeof(int));
+            cudaError_t e3 = cudaHostAlloc((void**)&g_resGpu.h_pinPrefillTokens, (size_t)newCap * sizeof(int64_t), cudaHostAllocDefault);
+            cudaError_t e4 = cudaHostAlloc((void**)&g_resGpu.h_pinPrefillPos, (size_t)newCap * sizeof(int), cudaHostAllocDefault);
+            (void)e1; (void)e2;
+            if (e3 != cudaSuccess || !g_resGpu.h_pinPrefillTokens) {
+                g_resGpu.h_pinPrefillTokens = (int64_t*)malloc((size_t)newCap * sizeof(int64_t));
+            }
+            if (e4 != cudaSuccess || !g_resGpu.h_pinPrefillPos) {
+                g_resGpu.h_pinPrefillPos = (int*)malloc((size_t)newCap * sizeof(int));
+            }
             g_resGpu.prefill_cap = newCap;
         }
 

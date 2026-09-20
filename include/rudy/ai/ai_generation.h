@@ -24,6 +24,7 @@ ObjTensor* prepareModelInputTensor(ObjDict* dict, ObjTensor* inTokens);
 Value torchGenerationSampleNative(int argCount, Value* args);
 Value torchGenerationChatTemplateNative(int argCount, Value* args);
 Value torchGenerationExtractThinkingNative(int argCount, Value* args);
+Value torchStripThinkingNative(int argCount, Value* args);
 
 // End-to-End Autoregressive Model Generation (.rmdl & Native Models)
 Value torchModelGenerateNative(int argCount, Value* args);

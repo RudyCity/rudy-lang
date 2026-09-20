@@ -165,9 +165,6 @@ RmdlVocab* rmdlVocabParseFromGguf(const char* ggufPath) {
                             }
                         }
                         s[slen] = '\0';
-                        if (i < 5) {
-                            fprintf(stderr, "[DEBUG MERGE %llu] len=%llu str='%s'\n", (unsigned long long)i, (unsigned long long)slen, s);
-                        }
 
                         uint32_t h = hashString(s, (int)slen);
                         uint32_t idx = h & vocab->merges_mask;

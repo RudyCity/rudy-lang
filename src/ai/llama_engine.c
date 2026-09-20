@@ -20,6 +20,7 @@ LlamaDriver g_llama = {0};
 static struct llama_model* s_cachedNativeModel = NULL;
 static char s_cachedModelPath[1024] = {0};
 static struct llama_context* s_cachedNativeContext = NULL;
+static struct llama_model* s_cachedContextModel = NULL;
 static ObjLlamaContext* s_cachedRudyContext = NULL;
 
 void initLlamaDriver(void) {
@@ -273,27 +274,43 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
             if (g_llama.model_n_layer) model->layerCount = (int64_t)g_llama.model_n_layer(model->nativeModel);
             if (g_llama.model_n_head) model->headCount = (int64_t)g_llama.model_n_head(model->nativeModel);
         }
-    } else if (g_llama.isDllLoaded && g_llama.model_load_from_file && g_llama.model_default_params) {
-        struct llama_model_params mparams = g_llama.model_default_params();
-        mparams.n_gpu_layers = nGpuLayers;
-        mparams.check_tensors = false;
-        mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
-        model->nativeModel = g_llama.model_load_from_file(resolvedPath, mparams);
-        if (!model->nativeModel) {
-            fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", resolvedPath);
-        } else {
-            s_cachedNativeModel = model->nativeModel;
-            strncpy(s_cachedModelPath, resolvedPath, sizeof(s_cachedModelPath) - 1);
-        }
-        if (model->nativeModel && g_llama.model_get_vocab) {
-            model->nativeVocab = (void*)g_llama.model_get_vocab(model->nativeModel);
-            if (g_llama.vocab_n_tokens && model->nativeVocab) {
-                model->vocabSize = (int64_t)g_llama.vocab_n_tokens(model->nativeVocab);
+    } else {
+        // Free previously cached model and context when loading a different model to avoid VRAM leaks
+        if (s_cachedNativeModel) {
+            if (s_cachedNativeContext && g_llama.context_free) {
+                g_llama.context_free(s_cachedNativeContext);
+                s_cachedNativeContext = NULL;
+                s_cachedContextModel = NULL;
             }
-            if (g_llama.model_n_ctx_train) model->contextLength = (int64_t)g_llama.model_n_ctx_train(model->nativeModel);
-            if (g_llama.model_n_embd) model->embeddingLength = (int64_t)g_llama.model_n_embd(model->nativeModel);
-            if (g_llama.model_n_layer) model->layerCount = (int64_t)g_llama.model_n_layer(model->nativeModel);
-            if (g_llama.model_n_head) model->headCount = (int64_t)g_llama.model_n_head(model->nativeModel);
+            if (g_llama.model_free) {
+                g_llama.model_free(s_cachedNativeModel);
+            }
+            s_cachedNativeModel = NULL;
+            s_cachedModelPath[0] = '\0';
+        }
+
+        if (g_llama.isDllLoaded && g_llama.model_load_from_file && g_llama.model_default_params) {
+            struct llama_model_params mparams = g_llama.model_default_params();
+            mparams.n_gpu_layers = nGpuLayers;
+            mparams.check_tensors = false;
+            mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
+            model->nativeModel = g_llama.model_load_from_file(resolvedPath, mparams);
+            if (!model->nativeModel) {
+                fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", resolvedPath);
+            } else {
+                s_cachedNativeModel = model->nativeModel;
+                strncpy(s_cachedModelPath, resolvedPath, sizeof(s_cachedModelPath) - 1);
+            }
+            if (model->nativeModel && g_llama.model_get_vocab) {
+                model->nativeVocab = (void*)g_llama.model_get_vocab(model->nativeModel);
+                if (g_llama.vocab_n_tokens && model->nativeVocab) {
+                    model->vocabSize = (int64_t)g_llama.vocab_n_tokens(model->nativeVocab);
+                }
+                if (g_llama.model_n_ctx_train) model->contextLength = (int64_t)g_llama.model_n_ctx_train(model->nativeModel);
+                if (g_llama.model_n_embd) model->embeddingLength = (int64_t)g_llama.model_n_embd(model->nativeModel);
+                if (g_llama.model_n_layer) model->layerCount = (int64_t)g_llama.model_n_layer(model->nativeModel);
+                if (g_llama.model_n_head) model->headCount = (int64_t)g_llama.model_n_head(model->nativeModel);
+            }
         }
     }
 
@@ -317,14 +334,29 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
     return model;
 }
 
-void freeLlamaModel(ObjLlamaModel* model) {
-    if (!model->isClosed) {
-        if (model->nativeModel && g_llama.model_free && model->nativeModel != s_cachedNativeModel) {
-            g_llama.model_free(model->nativeModel);
-            model->nativeModel = NULL;
+void closeLlamaModel(ObjLlamaModel* model) {
+    if (!model || model->isClosed) return;
+    if (model->nativeModel && g_llama.model_free) {
+        if (model->nativeModel == s_cachedNativeModel) {
+            if (s_cachedNativeContext && g_llama.context_free) {
+                g_llama.context_free(s_cachedNativeContext);
+                s_cachedNativeContext = NULL;
+                s_cachedContextModel = NULL;
+            }
+            s_cachedNativeModel = NULL;
+            s_cachedModelPath[0] = '\0';
         }
-        model->isClosed = true;
+        g_llama.model_free(model->nativeModel);
+        model->nativeModel = NULL;
     }
+    if (s_cachedRudyContext && s_cachedRudyContext->model == model) {
+        s_cachedRudyContext = NULL;
+    }
+    model->isClosed = true;
+}
+
+void freeLlamaModel(ObjLlamaModel* model) {
+    closeLlamaModel(model);
     FREE(ObjLlamaModel, model);
 }
 
@@ -365,11 +397,19 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cparams.kv_unified = true;
 
-        if (s_cachedNativeContext) {
+        if (s_cachedNativeContext && s_cachedContextModel == model->nativeModel) {
             ctx->nativeContext = s_cachedNativeContext;
         } else {
+            if (s_cachedNativeContext && g_llama.context_free) {
+                g_llama.context_free(s_cachedNativeContext);
+                s_cachedNativeContext = NULL;
+                s_cachedContextModel = NULL;
+            }
             ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
-            if (ctx->nativeContext) s_cachedNativeContext = ctx->nativeContext;
+            if (ctx->nativeContext) {
+                s_cachedNativeContext = ctx->nativeContext;
+                s_cachedContextModel = model->nativeModel;
+            }
         }
 
         // Full Sampler Chain with Penalties: top_k -> top_p -> min_p -> temp -> penalties -> dist(seed)
@@ -401,23 +441,79 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
     return ctx;
 }
 
-void freeLlamaContext(ObjLlamaContext* ctx) {
-    if (!ctx->isClosed) {
-        if (ctx->nativeSampler && g_llama.sampler_free) {
-            g_llama.sampler_free(ctx->nativeSampler);
-            ctx->nativeSampler = NULL;
-        }
-        if (ctx->nativeContext && g_llama.context_free && ctx->nativeContext != s_cachedNativeContext) {
-            g_llama.context_free(ctx->nativeContext);
-            ctx->nativeContext = NULL;
-        }
-        if (ctx->prevPromptTokens) {
-            free(ctx->prevPromptTokens);
-            ctx->prevPromptTokens = NULL;
-        }
-        ctx->isClosed = true;
+void closeLlamaContext(ObjLlamaContext* ctx) {
+    if (!ctx || ctx->isClosed) return;
+    if (ctx->nativeSampler && g_llama.sampler_free) {
+        g_llama.sampler_free(ctx->nativeSampler);
+        ctx->nativeSampler = NULL;
     }
+    if (ctx->nativeContext && g_llama.context_free) {
+        if (ctx->nativeContext == s_cachedNativeContext) {
+            s_cachedNativeContext = NULL;
+            s_cachedContextModel = NULL;
+        }
+        g_llama.context_free(ctx->nativeContext);
+        ctx->nativeContext = NULL;
+    }
+    if (ctx->prevPromptTokens) {
+        free(ctx->prevPromptTokens);
+        ctx->prevPromptTokens = NULL;
+    }
+    if (s_cachedRudyContext == ctx) {
+        s_cachedRudyContext = NULL;
+    }
+    ctx->isClosed = true;
+}
+
+void freeLlamaContext(ObjLlamaContext* ctx) {
+    closeLlamaContext(ctx);
     FREE(ObjLlamaContext, ctx);
+}
+
+void llamaContextUpdateSampler(ObjLlamaContext* ctx, double temp, double topP, int topK, double minP, double repeatPenalty) {
+    if (!ctx || ctx->isClosed || !ctx->model) return;
+
+    bool same = (fabs(ctx->temperature - temp) < 1e-6) &&
+                (fabs(ctx->topP - topP) < 1e-6) &&
+                (ctx->topK == topK) &&
+                (fabs(ctx->minP - minP) < 1e-6) &&
+                (fabs(ctx->repeatPenalty - repeatPenalty) < 1e-6);
+    if (same && ctx->nativeSampler) return;
+
+    ctx->temperature = temp;
+    ctx->topP = topP;
+    ctx->topK = topK;
+    ctx->minP = minP;
+    ctx->repeatPenalty = repeatPenalty;
+
+    if (!g_llama.isDllLoaded) return;
+
+    if (ctx->nativeSampler && g_llama.sampler_free) {
+        g_llama.sampler_free(ctx->nativeSampler);
+        ctx->nativeSampler = NULL;
+    }
+
+    if (g_llama.sampler_chain_init && g_llama.sampler_chain_add &&
+        g_llama.sampler_init_top_k && g_llama.sampler_init_top_p &&
+        g_llama.sampler_init_temp && g_llama.sampler_init_dist) {
+        struct llama_sampler_chain_params sparams = {0};
+        ctx->nativeSampler = g_llama.sampler_chain_init(sparams);
+        if (ctx->nativeSampler) {
+            int k = (topK > 0) ? topK : 40;
+            float p = (topP > 0.0 && topP <= 1.0) ? (float)topP : 0.9f;
+            float t = (temp > 0.0) ? (float)temp : 0.7f;
+            if (g_llama.sampler_init_top_k) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_top_k(k));
+            if (g_llama.sampler_init_top_p) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_top_p(p, 1));
+            if (g_llama.sampler_init_min_p && minP > 0.0) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_min_p((float)minP, 1));
+            if (g_llama.sampler_init_temp) g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_temp(t));
+            if (g_llama.sampler_init_penalties && repeatPenalty > 1.0) {
+                g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_penalties((int32_t)ctx->model->vocabSize, 64, (float)repeatPenalty, 0.0f, 0.0f));
+            }
+            g_llama.sampler_chain_add(ctx->nativeSampler, g_llama.sampler_init_dist((uint32_t)time(NULL)));
+        }
+    } else if (g_llama.sampler_init_greedy) {
+        ctx->nativeSampler = g_llama.sampler_init_greedy();
+    }
 }
 
 // =============================================================================

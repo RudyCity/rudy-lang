@@ -295,6 +295,62 @@ Value torchGenerationExtractThinkingNative(int argCount, Value* args) {
     return pop();
 }
 
+static ObjString* stripThinkingFromText(const char* text) {
+    if (!text) return copyString("", 0);
+    const char* startTag = "<think>";
+    const char* endTag = "</think>";
+    const char* pStart = strstr(text, startTag);
+    const char* pEnd = strstr(text, endTag);
+    if (pStart != NULL && pEnd != NULL && pEnd > pStart) {
+        size_t fullLen = strlen(text);
+        char* remBuf = (char*)malloc(fullLen + 1);
+        if (!remBuf) return copyString(text, (int)fullLen);
+        int prefixLen = (int)(pStart - text);
+        memcpy(remBuf, text, prefixLen);
+        const char* afterEnd = pEnd + strlen(endTag);
+        size_t suffixLen = strlen(afterEnd);
+        memcpy(remBuf + prefixLen, afterEnd, suffixLen);
+        remBuf[prefixLen + suffixLen] = '\0';
+        char* trimmed = remBuf;
+        while (*trimmed == ' ' || *trimmed == '\n' || *trimmed == '\r' || *trimmed == '\t') trimmed++;
+        ObjString* res = copyString(trimmed, (int)strlen(trimmed));
+        free(remBuf);
+        return res;
+    }
+    if (pEnd != NULL && pStart == NULL) {
+        const char* afterEnd = pEnd + strlen(endTag);
+        while (*afterEnd == ' ' || *afterEnd == '\n' || *afterEnd == '\r' || *afterEnd == '\t') afterEnd++;
+        return copyString(afterEnd, (int)strlen(afterEnd));
+    }
+    return copyString(text, (int)strlen(text));
+}
+
+static ObjString* extractThinkingFromText(const char* text) {
+    if (!text) return copyString("", 0);
+    const char* startTag = "<think>";
+    const char* endTag = "</think>";
+    const char* pStart = strstr(text, startTag);
+    const char* pEnd = strstr(text, endTag);
+    if (pStart != NULL && pEnd != NULL && pEnd > pStart) {
+        const char* thinkContentStart = pStart + strlen(startTag);
+        int thinkLen = (int)(pEnd - thinkContentStart);
+        while (thinkLen > 0 && (*thinkContentStart == ' ' || *thinkContentStart == '\n' || *thinkContentStart == '\r')) {
+            thinkContentStart++;
+            thinkLen--;
+        }
+        return copyString(thinkContentStart, thinkLen);
+    }
+    return copyString("", 0);
+}
+
+Value torchStripThinkingNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        runtimeError("torch.strip_thinking(text) requires a string.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(stripThinkingFromText(AS_CSTRING(args[0])));
+}
+
 // =============================================================================
 // 3. End-to-End Autoregressive Model Text Generation (.rmdl & Native Models)
 // =============================================================================
@@ -382,18 +438,55 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         if (IS_STRING(formatted)) prompt = AS_CSTRING(formatted);
     }
 
-    int maxTokens = 32;
+    int maxTokens = 256;
     double temp = 0.7;
     double top_p = 0.9;
     int top_k = 40;
+    double min_p = 0.05;
+    double rep_penalty = 1.1;
+    bool noThink = false;
+    bool thinkingOnly = false;
+    bool fastPath = false;
+    const char* grammarStr = NULL;
+    ObjList* stopList = NULL;
 
     if (argCount >= 2 && IS_DICT(args[1])) {
         ObjDict* cfg = AS_DICT(args[1]);
         Value v;
-        if (dictGetByCString(cfg, "max_tokens", &v) && (IS_NUMBER(v) || IS_INT(v))) maxTokens = (int)AS_NUMBER(v);
-        if (dictGetByCString(cfg, "temperature", &v) && (IS_NUMBER(v) || IS_INT(v))) temp = AS_NUMBER(v);
+        if ((dictGetByCString(cfg, "max_tokens", &v) || dictGetByCString(cfg, "max_new_tokens", &v) || dictGetByCString(cfg, "max_len", &v)) && (IS_NUMBER(v) || IS_INT(v))) {
+            maxTokens = (int)AS_NUMBER(v);
+        }
+        if ((dictGetByCString(cfg, "temperature", &v) || dictGetByCString(cfg, "temp", &v)) && (IS_NUMBER(v) || IS_INT(v))) {
+            temp = AS_NUMBER(v);
+        }
         if (dictGetByCString(cfg, "top_p", &v) && (IS_NUMBER(v) || IS_INT(v))) top_p = AS_NUMBER(v);
         if (dictGetByCString(cfg, "top_k", &v) && (IS_NUMBER(v) || IS_INT(v))) top_k = (int)AS_NUMBER(v);
+        if (dictGetByCString(cfg, "min_p", &v) && (IS_NUMBER(v) || IS_INT(v))) min_p = AS_NUMBER(v);
+        if ((dictGetByCString(cfg, "repeat_penalty", &v) || dictGetByCString(cfg, "repetition_penalty", &v)) && (IS_NUMBER(v) || IS_INT(v))) {
+            rep_penalty = AS_NUMBER(v);
+        }
+        if ((dictGetByCString(cfg, "no_think", &v) || dictGetByCString(cfg, "strip_thinking", &v)) && IS_BOOL(v)) {
+            noThink = AS_BOOL(v);
+        }
+        if (dictGetByCString(cfg, "thinking_only", &v) && IS_BOOL(v)) {
+            thinkingOnly = AS_BOOL(v);
+        }
+        if (dictGetByCString(cfg, "fast_path", &v) && IS_BOOL(v)) {
+            fastPath = AS_BOOL(v);
+        }
+        if (dictGetByCString(cfg, "grammar", &v) && IS_STRING(v)) {
+            grammarStr = AS_CSTRING(v);
+        }
+        if (dictGetByCString(cfg, "stop", &v) || dictGetByCString(cfg, "stop_tokens", &v)) {
+            if (IS_LIST(v)) {
+                stopList = AS_LIST(v);
+            } else if (IS_STRING(v)) {
+                stopList = newList();
+                push(OBJ_VAL(stopList));
+                listAppend(stopList, v);
+                pop();
+            }
+        }
     } else {
         if (argCount >= 2 && IS_NUMBER(args[1])) maxTokens = (int)AS_NUMBER(args[1]);
         if (argCount >= 3 && IS_NUMBER(args[2])) temp = AS_NUMBER(args[2]);
@@ -403,11 +496,30 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
 
     // Direct In-Place GGUF Execution (Zero Convert, Zero Disk Temp Files)
     Value llamaCtxVal;
+    if (!dictGetByCString(dict, "__llama_ctx__", &llamaCtxVal) || !IS_OBJ(llamaCtxVal)) {
+        Value lmVal;
+        if (dictGetByCString(dict, "__llama_model__", &lmVal) && IS_OBJ(lmVal)) {
+            ObjLlamaModel* lm = (ObjLlamaModel*)AS_OBJ(lmVal);
+            ObjLlamaContext* newCtx = newLlamaContext(lm, 4096, 512, 8, temp, top_p, top_k, min_p, rep_penalty);
+            if (newCtx) {
+                dictSetByCString(dict, "__llama_ctx__", OBJ_VAL(newCtx));
+                llamaCtxVal = OBJ_VAL(newCtx);
+            }
+        }
+    }
     if (dictGetByCString(dict, "__llama_ctx__", &llamaCtxVal) && IS_OBJ(llamaCtxVal)) {
         ObjLlamaContext* lCtx = (ObjLlamaContext*)AS_OBJ(llamaCtxVal);
-        Value genRes = llamaContextGenerate(lCtx, prompt, maxTokens, temp, top_p, NULL);
+        llamaContextUpdateSampler(lCtx, temp, top_p, top_k, min_p, rep_penalty);
+        Value genRes = llamaContextGenerateEx(lCtx, prompt, maxTokens, temp, top_p, stopList, grammarStr);
         if (IS_STRING(genRes)) {
-            *outResult = genRes;
+            const char* resCStr = AS_CSTRING(genRes);
+            if (noThink) {
+                *outResult = OBJ_VAL(stripThinkingFromText(resCStr));
+            } else if (thinkingOnly) {
+                *outResult = OBJ_VAL(extractThinkingFromText(resCStr));
+            } else {
+                *outResult = genRes;
+            }
             return true;
         }
     }
@@ -430,7 +542,13 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         rmdlAutoregressiveGeneratePure(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat) :
         generateRmdlText(dict, prompt, maxTokens, temp, top_p, top_k, tokDict, isChat);
     if (!resStr) resStr = copyString("", 0);
-    *outResult = OBJ_VAL(resStr);
+    if (noThink) {
+        *outResult = OBJ_VAL(stripThinkingFromText(resStr->chars));
+    } else if (thinkingOnly) {
+        *outResult = OBJ_VAL(extractThinkingFromText(resStr->chars));
+    } else {
+        *outResult = OBJ_VAL(resStr);
+    }
     return true;
 }
 
@@ -639,9 +757,12 @@ void registerAiGenerationModules(ObjModule* torchMod) {
     defineNativeInTable(&genMod->globals, "sample", torchGenerationSampleNative, -1);
     defineNativeInTable(&genMod->globals, "chat_template", torchGenerationChatTemplateNative, -1);
     defineNativeInTable(&genMod->globals, "extract_thinking", torchGenerationExtractThinkingNative, 1);
+    defineNativeInTable(&genMod->globals, "strip_thinking", torchStripThinkingNative, 1);
     tableSet(&torchMod->globals, copyString("generation", 10), OBJ_VAL(genMod));
 
-    // 3. torch.generate & torch.chat
+    // 3. torch.generate, torch.chat, torch.extract_thinking, torch.strip_thinking
     defineNativeInTable(&torchMod->globals, "generate", torchModelGenerateNative, -1);
     defineNativeInTable(&torchMod->globals, "chat", torchModelChatNative, -1);
+    defineNativeInTable(&torchMod->globals, "extract_thinking", torchGenerationExtractThinkingNative, 1);
+    defineNativeInTable(&torchMod->globals, "strip_thinking", torchStripThinkingNative, 1);
 }

@@ -30,6 +30,29 @@ extern Value safetensorsLoadNative(int argCount, Value* args);
 #include <immintrin.h>
 #endif
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+static int getHardwareThreadCount(void) {
+#ifdef _WIN32
+    SYSTEM_INFO sysinfo;
+    GetSystemInfo(&sysinfo);
+    int n = (int)sysinfo.dwNumberOfProcessors;
+    return n > 0 ? n : 4;
+#elif defined(_SC_NPROCESSORS_ONLN)
+    int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? n : 4;
+#else
+    return 4;
+#endif
+}
+
 #define keyStr copyCString
 
 static uint32_t calcChecksum(const void* data, size_t len) {
@@ -1459,6 +1482,70 @@ Value torchLoadModelNative(int argCount, Value* args) {
     const char* filepath = AS_CSTRING(args[0]);
     Value loaded = NONE_VAL;
 
+    bool useGpu = true;
+    int nGpuLayers = 99;
+    int nCtx = 4096;
+    int nBatch = 512;
+    int nThreads = 0;
+    double temp = 0.7;
+    double topP = 0.9;
+    int topK = 40;
+    double minP = 0.05;
+    double repPenalty = 1.1;
+    bool fastPath = true;
+
+    if (argCount >= 2) {
+        if (IS_BOOL(args[1])) {
+            useGpu = AS_BOOL(args[1]);
+            nGpuLayers = useGpu ? 99 : 0;
+        } else if (IS_DICT(args[1])) {
+            ObjDict* opt = AS_DICT(args[1]);
+            Value v;
+            if (dictGetByCString(opt, "gpu", &v) && IS_BOOL(v)) {
+                useGpu = AS_BOOL(v);
+                nGpuLayers = useGpu ? 99 : 0;
+            }
+            if (dictGetByCString(opt, "use_gpu", &v) && IS_BOOL(v)) {
+                useGpu = AS_BOOL(v);
+                nGpuLayers = useGpu ? 99 : 0;
+            }
+            if ((dictGetByCString(opt, "gpu_layers", &v) || dictGetByCString(opt, "n_gpu_layers", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                nGpuLayers = (int)AS_NUMBER(v);
+                useGpu = (nGpuLayers > 0);
+            }
+            if ((dictGetByCString(opt, "ctx", &v) || dictGetByCString(opt, "n_ctx", &v) || dictGetByCString(opt, "context_size", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                nCtx = (int)AS_NUMBER(v);
+            }
+            if ((dictGetByCString(opt, "batch", &v) || dictGetByCString(opt, "n_batch", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                nBatch = (int)AS_NUMBER(v);
+            }
+            if ((dictGetByCString(opt, "threads", &v) || dictGetByCString(opt, "n_threads", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                nThreads = (int)AS_NUMBER(v);
+            }
+            if ((dictGetByCString(opt, "temp", &v) || dictGetByCString(opt, "temperature", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                temp = AS_NUMBER(v);
+            }
+            if (dictGetByCString(opt, "top_p", &v) && (IS_INT(v) || IS_NUMBER(v))) {
+                topP = AS_NUMBER(v);
+            }
+            if (dictGetByCString(opt, "top_k", &v) && (IS_INT(v) || IS_NUMBER(v))) {
+                topK = (int)AS_NUMBER(v);
+            }
+            if (dictGetByCString(opt, "min_p", &v) && (IS_INT(v) || IS_NUMBER(v))) {
+                minP = AS_NUMBER(v);
+            }
+            if ((dictGetByCString(opt, "repeat_penalty", &v) || dictGetByCString(opt, "repetition_penalty", &v)) && (IS_INT(v) || IS_NUMBER(v))) {
+                repPenalty = AS_NUMBER(v);
+            }
+            if (dictGetByCString(opt, "fast_path", &v) && IS_BOOL(v)) {
+                fastPath = AS_BOOL(v);
+            }
+        }
+    }
+    if (nThreads <= 0) {
+        nThreads = getHardwareThreadCount();
+    }
+
     // 1. Check if ONNX format (.onnx)
     if (hasModelExt(filepath, ".onnx")) {
         char errBuf[256];
@@ -1526,17 +1613,22 @@ Value torchLoadModelNative(int argCount, Value* args) {
     }
     // 3. Check if GGUF format (.gguf) - Direct In-Place Memory-Mapped (Zero Convert, Zero Disk Temp Files)
     else if (hasModelExt(filepath, ".gguf")) {
-        int nGpu = 99;
-        if (argCount >= 2 && IS_BOOL(args[1]) && !AS_BOOL(args[1])) nGpu = 0;
+        int nGpu = useGpu ? nGpuLayers : 0;
         ObjLlamaModel* lModel = newLlamaModel(filepath, nGpu);
         if (lModel && lModel->nativeModel) {
-            ObjLlamaContext* lCtx = newLlamaContext(lModel, 4096, 512, 8, 0.7, 0.9, 40, 0.05, 1.1);
+            ObjLlamaContext* lCtx = newLlamaContext(lModel, nCtx, nBatch, nThreads, temp, topP, topK, minP, repPenalty);
             ObjDict* mDict = newDict();
             push(OBJ_VAL(mDict));
             dictSetByCString(mDict, "type", OBJ_VAL(copyCString("GGUFModule")));
             dictSetByCString(mDict, "format", OBJ_VAL(copyCString("gguf")));
             dictSetByCString(mDict, "source", OBJ_VAL(copyCString("gguf_inplace")));
             dictSetByCString(mDict, "source_path", OBJ_VAL(copyString(filepath, (int)strlen(filepath))));
+            dictSetByCString(mDict, "use_gpu", BOOL_VAL(useGpu));
+            dictSetByCString(mDict, "gpu_layers", INT_VAL(nGpu));
+            dictSetByCString(mDict, "n_ctx", INT_VAL(nCtx));
+            dictSetByCString(mDict, "n_batch", INT_VAL(nBatch));
+            dictSetByCString(mDict, "n_threads", INT_VAL(nThreads));
+            dictSetByCString(mDict, "fast_path", BOOL_VAL(fastPath));
             dictSetByCString(mDict, "__llama_model__", OBJ_VAL(lModel));
             if (lCtx) dictSetByCString(mDict, "__llama_ctx__", OBJ_VAL(lCtx));
             pop();
@@ -1573,16 +1665,10 @@ Value torchLoadModelNative(int argCount, Value* args) {
 
     if (IS_DICT(loaded)) {
         ObjDict* dict = AS_DICT(loaded);
-        if (argCount >= 2) {
-            if (IS_BOOL(args[1])) {
-                dictSetByCString(dict, "use_gpu", args[1]);
-            } else if (IS_DICT(args[1])) {
-                ObjDict* opt = AS_DICT(args[1]);
-                Value v;
-                if (dictGetByCString(opt, "gpu", &v)) dictSetByCString(dict, "use_gpu", v);
-                if (dictGetByCString(opt, "use_gpu", &v)) dictSetByCString(dict, "use_gpu", v);
-            }
-        }
+        dictSetByCString(dict, "use_gpu", BOOL_VAL(useGpu));
+        if (nCtx > 0) dictSetByCString(dict, "n_ctx", INT_VAL(nCtx));
+        if (nThreads > 0) dictSetByCString(dict, "n_threads", INT_VAL(nThreads));
+        dictSetByCString(dict, "fast_path", BOOL_VAL(fastPath));
 
         // Eagerly instantiate Transformer context and prime GPU Resident CUDA Graph
         // This eliminates the 0.5s lazy load latency spike on the first inference turn.
@@ -1591,16 +1677,11 @@ Value torchLoadModelNative(int argCount, Value* args) {
             strcmp(AS_CSTRING(typeVal), "Sequential") == 0) {
             Value ctxVal;
             if (!dictGetByCString(dict, "__rmdl_ctx__", &ctxVal)) {
-                RmdlTransformerContext* ctx = rmdlTransformerCreate(dict, 4096);
+                RmdlTransformerContext* ctx = rmdlTransformerCreate(dict, nCtx > 0 ? nCtx : 4096);
                 if (ctx != NULL) {
                     dictSetByCString(dict, "__rmdl_ctx__", INT_VAL((uintptr_t)ctx));
                     dictSetByCString(dict, "gpu_tensors", INT_VAL(ctx->n_gpu_tensors));
                     dictSetByCString(dict, "cpu_tensors", INT_VAL(ctx->n_cpu_tensors));
-                    // 1-token warm-up to pre-prime CUDA execution pipeline
-                    if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
-                        rmdlTransformerForwardToken(ctx, 1, 0, NULL);
-                        rmdlTransformerClearKV(ctx);
-                    }
                 }
             }
         }
@@ -1621,7 +1702,45 @@ Value torchCloseModelNative(int argCount, Value* args) {
         runtimeError("torch.close_model(model) requires a model dict.");
         return BOOL_VAL(false);
     }
-    return BOOL_VAL(rmdlUnmapModel(AS_DICT(args[0])));
+    ObjDict* modelDict = AS_DICT(args[0]);
+    bool ok = false;
+
+    // 1. Free RMDL Transformer Context & GPU VRAM if present
+    Value ctxVal;
+    if (dictGetByCString(modelDict, "__rmdl_ctx__", &ctxVal) && IS_INT(ctxVal)) {
+        RmdlTransformerContext* ctx = (RmdlTransformerContext*)(uintptr_t)AS_INT(ctxVal);
+        if (ctx) {
+            rmdlTransformerFree(ctx);
+            dictSetByCString(modelDict, "__rmdl_ctx__", NONE_VAL);
+            ok = true;
+        }
+    }
+
+    // 2. Free GGUF Llama Context if present
+    Value lCtxVal;
+    if (dictGetByCString(modelDict, "__llama_ctx__", &lCtxVal) && IS_OBJ(lCtxVal)) {
+        ObjLlamaContext* lCtx = (ObjLlamaContext*)AS_OBJ(lCtxVal);
+        closeLlamaContext(lCtx);
+        dictSetByCString(modelDict, "__llama_ctx__", NONE_VAL);
+        ok = true;
+    }
+
+    // 3. Free GGUF Llama Model if present
+    Value lModelVal;
+    if (dictGetByCString(modelDict, "__llama_model__", &lModelVal) && IS_OBJ(lModelVal)) {
+        ObjLlamaModel* lModel = (ObjLlamaModel*)AS_OBJ(lModelVal);
+        closeLlamaModel(lModel);
+        dictSetByCString(modelDict, "__llama_model__", NONE_VAL);
+        ok = true;
+    }
+
+    // 4. Unmap mmap memory if mapped
+    if (rmdlUnmapModel(modelDict)) {
+        ok = true;
+    }
+
+    dictSetByCString(modelDict, "is_closed", BOOL_VAL(true));
+    return BOOL_VAL(ok);
 }
 
 Value torchModelInfoNative(int argCount, Value* args) {

@@ -7,11 +7,14 @@
 
 // Public Constructor / Destructors
 ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers);
+void closeLlamaModel(ObjLlamaModel* model);
 void freeLlamaModel(ObjLlamaModel* model);
 
 ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int nThreads,
                                  double temp, double topP, int topK, double minP, double repeatPenalty);
+void closeLlamaContext(ObjLlamaContext* ctx);
 void freeLlamaContext(ObjLlamaContext* ctx);
+void llamaContextUpdateSampler(ObjLlamaContext* ctx, double temp, double topP, int topK, double minP, double repeatPenalty);
 
 // Module Initialization
 void initLlamaEngineModules(void);

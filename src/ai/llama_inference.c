@@ -78,7 +78,11 @@ static bool checkStopTokens(const char* buf, size_t bufLen, ObjList* stopTokens,
 
 Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTokens,
                              double temp, double topP, ObjList* stopTokens, const char* grammar) {
-    (void)temp; (void)topP;
+    if (temp > 0.0 || topP > 0.0) {
+        double useTemp = (temp > 0.0) ? temp : (ctx->temperature > 0.0 ? ctx->temperature : 0.7);
+        double useTopP = (topP > 0.0) ? topP : (ctx->topP > 0.0 ? ctx->topP : 0.9);
+        llamaContextUpdateSampler(ctx, useTemp, useTopP, ctx->topK, ctx->minP, ctx->repeatPenalty);
+    }
     if (maxTokens <= 0) maxTokens = 128;
 
     clock_t start = clock();

@@ -12,6 +12,8 @@
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/ai_pure_engine.h"
 #include "rudy/ai/ai_serving.h"
+#include "rudy/ai/llama_engine.h"
+#include "rudy/ai/ai_rmdl_engine.h"
 #include "rudy/web/web_framework.h"
 #include "rudy/web/web_features.h"
 #include "rudy/web/web_handlers.h"
@@ -284,6 +286,24 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 }
                 if (strcmp(methodName, "generate") == 0 || strcmp(methodName, "chat") == 0) {
                     return modelDispatchGenerate(dict, methodName, argCount, args, outResult);
+                }
+                if (strcmp(methodName, "close") == 0 || strcmp(methodName, "unload") == 0) {
+                    Value selfVal = receiver;
+                    *outResult = torchCloseModelNative(1, &selfVal);
+                    return true;
+                }
+                if (strcmp(methodName, "clear_cache") == 0 || strcmp(methodName, "reset") == 0) {
+                    Value ctxVal;
+                    if (dictGetByCString(dict, "__rmdl_ctx__", &ctxVal) && IS_INT(ctxVal)) {
+                        RmdlTransformerContext* ctx = (RmdlTransformerContext*)(uintptr_t)AS_INT(ctxVal);
+                        if (ctx) rmdlTransformerClearKV(ctx);
+                    }
+                    if (dictGetByCString(dict, "__llama_ctx__", &ctxVal) && IS_OBJ(ctxVal)) {
+                        ObjLlamaContext* lCtx = (ObjLlamaContext*)AS_OBJ(ctxVal);
+                        llamaContextClearKV(lCtx);
+                    }
+                    *outResult = BOOL_VAL(true);
+                    return true;
                 }
                 if (strcmp(methodName, "generate_pure") == 0) {
                     const char* prompt = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
