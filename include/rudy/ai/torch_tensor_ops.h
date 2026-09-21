@@ -87,6 +87,8 @@ Value torchSparseToDenseNative(int argCount, Value* args);
 Value torchGenerationApplyPenaltiesNative(int argCount, Value* args);
 Value torchGenerationConstrainedLogitsProcessorNative(int argCount, Value* args);
 Value torchGenerationStreamingLLMNative(int argCount, Value* args);
+Value torchGenerationMedusaHeadNative(int argCount, Value* args);
+Value torchGenerationGrammarConstraintNative(int argCount, Value* args);
 
 // AI Alignment & RL (torch.rl & nn)
 Value torchRlGaeNative(int argCount, Value* args);

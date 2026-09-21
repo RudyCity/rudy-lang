@@ -19,6 +19,10 @@
 #include "rudy/ai/autograd.h"
 #include "rudy/ai/nn.h"
 #include "rudy/ai/nn_extra.h"
+#include "rudy/ai/ai_multimodal.h"
+#include "rudy/ai/ai_ssm.h"
+#include "rudy/ai/ai_distributed.h"
+#include "rudy/ai/ai_safety.h"
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/runtime/gpu.h"
 #include "rudy/core/memory.h"
@@ -1100,5 +1104,9 @@ void registerTorchModule(void) {
     registerAiGenerationModules(torchMod);
     registerAiServingModules(torchMod);
     registerAiLoraModules(torchMod);
+    registerAiMultimodalModules(torchMod);
+    registerAiSsmModules(torchMod);
+    registerAiDistributedModules(torchMod);
+    registerAiSafetyModules(torchMod);
     registerTorchOpsModule(torchMod);
 }

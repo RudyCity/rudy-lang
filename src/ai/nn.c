@@ -8,6 +8,9 @@
 #include "rudy/ai/ai_dendritic_arch.h"
 #include "rudy/ai/ai_dendritic_transformer.h"
 #include "rudy/ai/ai_dendritic_lora.h"
+#include "rudy/ai/ai_multimodal.h"
+#include "rudy/ai/ai_ssm.h"
+#include "rudy/ai/ai_distributed.h"
 #include "rudy/ai/ai_quant_stream.h"
 #include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
@@ -950,6 +953,21 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     Value dendriticLoRAResult;
     if (nnForwardDendriticLoRA(typeName, dict, argCount, args, &dendriticLoRAResult)) {
         return dendriticLoRAResult;
+    }
+
+    Value multiResult;
+    if (nnForwardMultimodal(typeName, dict, argCount, args, &multiResult)) {
+        return multiResult;
+    }
+
+    Value ssmResult;
+    if (nnForwardSsm(typeName, dict, argCount, args, &ssmResult)) {
+        return ssmResult;
+    }
+
+    Value distResult;
+    if (nnForwardDistributed(typeName, dict, argCount, args, &distResult)) {
+        return distResult;
     }
 
     return args[0];

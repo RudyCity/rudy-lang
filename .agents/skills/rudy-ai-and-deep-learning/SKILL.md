@@ -2195,4 +2195,60 @@ Rudy v7.260.0 melengkapi ekosistem PyTorch parity dengan 6 pilar frontiers kompu
 - **Generalized Advantage Estimation (`torch.rl.gae`)**:
   - Mengestimasi keuntungan temporal difference multi-step $\text{GAE}(\gamma, \lambda)$ untuk algoritma PPO/A2C.
 
+---
+
+## 38. Next-Generation AI Frontiers Suite: Multimodal, SSMs, Distributed Primitives, Speculative Acceleration & Safety (v7.265.0)
+
+Rudy v7.265.0 melengkapi ekosistem AI dengan 5 pilar mutakhir berstandar industri:
+
+### 1. Multimodal Foundation & Vision-Language Engine (`torch.multimodal`)
+- **CLIP Dual-Encoder Architecture**:
+  - `CLIPVisionModel(image_size, patch_size, embed_dim)`: Vision transformer patch projection encoder.
+  - `CLIPTextModel(vocab_size, max_seq_len, embed_dim)`: Token embedding and sequence transformer encoder.
+  - `CLIPModel(vision_model, text_model)`: Dual-encoder model with projection heads returning normalized cosine `logits_per_image` and `logits_per_text`.
+- **Symmetric InfoNCE Loss (`torch.multimodal.clip_contrastive_loss`)**:
+  - Menghitung cross-entropy simetris antara text-to-image dan image-to-text logit matrices.
+- **Perceiver Resampler (`torch.multimodal.PerceiverResampler`)**:
+  - Mereduksi $N$ visual tokens ke $M$ fixed latent tokens via cross-attention pooling.
+- **Whisper Audio Encoder (`torch.multimodal.WhisperAudioEncoder`)**:
+  - Konvolusi 1D dan representasi audio speech mel-spectrogram.
+
+### 2. Linear-Time Sequence & Next-Gen State Space Models (`torch.ssm`)
+- **Selective Scan Recurrence (`torch.ssm.selective_scan` / `F.selective_scan`)**:
+  - Komputasi diskret $O(N)$ recurrence: $h_t = \bar{A}_t h_{t-1} + \bar{B}_t u_t$ dan $y_t = C_t h_t + D u_t$.
+- **Mamba Block & Stacked Backbone**:
+  - `MambaBlock(dim, d_state=16, d_conv=4, expand=2)`: Proyeksi input, konvolusi 1D kausal, SiLU gating, dan selective scan.
+  - `Mamba(dim, depth=2)`: Residual stacked backbone model.
+- **Mixture of Depths (`torch.ssm.MoD`)**:
+  - Dynamic top-$k$ routing per token dengan batas `capacity` eksplisit untuk memangkas FLOPs forward pass.
+- **Hybrid Attention (`torch.ssm.HybridAttention`)**:
+  - Mengombinasikan local sliding window self-attention dengan global landmark token attention.
+
+### 3. Distributed & Sharded Training Primitives (`torch.distributed`)
+- **Tensor Parallelism**:
+  - `ColumnParallelLinear(in_features, out_features, world_size, rank)`: Mempartisi matriks bobot per-kolom pada rank yang ditentukan.
+  - `RowParallelLinear(in_features, out_features, world_size, rank)`: Mempartisi matriks bobot per-baris dengan AllReduce summation across ranks.
+- **Fully Sharded Data Parallel (`torch.distributed.FSDP`)**:
+  - Mensimulasikan sharding parameter, gradien, dan optimizer ZeRO-3 dengan inspeksi `.memory_telemetry()`.
+- **Pipeline Parallelism (`torch.distributed.PipelineParallel`)**:
+  - Penjadwalan micro-batch 1F1B (One-Forward-One-Backward) untuk meminimalkan bubble latency overhead.
+
+### 4. Advanced LLM Serving & Speculative Acceleration (`torch.serving` & `torch.generation`)
+- **Medusa Draft-Free Speculative Decoding (`torch.generation.MedusaHead`)**:
+  - Memprediksi $K$ token masa depan secara paralel dari hidden state model dasar.
+  - `.evaluate_tree(candidates, ground_truth)`: Verifikasi pohon kandidat token multi-branch.
+- **Compressed Paged KV Cache (`torch.serving.PagedBlockPool(..., quant="int8"|"int4")`)**:
+  - Kuantisasi INT8 (mereduksi 50% footprint VRAM) dan INT4 (mereduksi 75% footprint VRAM) dengan telemetri `pool.stats()`.
+- **Grammar & Schema Constrained Generation (`torch.generation.GrammarConstraint`)**:
+  - State machine transisi token deterministic untuk JSON/EBNF schema logit filtering.
+
+### 5. AI Safety, Cryptographic Watermarking & Guardrails (`torch.safety`)
+- **Cryptographic Watermarking (`torch.safety.Watermarker`)**:
+  - Kirchenbauer pseudo-random green/red list biasing pada logit dan verifikasi statistical z-score.
+- **Entropy & Hallucination Scorer (`torch.safety.EntropyScorer`)**:
+  - Real-time Shannon entropy $H(p)$, perplexity $2^{H(p)}$, dan margin risiko halusinasi.
+- **Guardrail Filter (`torch.safety.GuardrailFilter`)**:
+  - Prompt injection, jailbreak detection, dan filtering payload berbahaya.
+
+
 

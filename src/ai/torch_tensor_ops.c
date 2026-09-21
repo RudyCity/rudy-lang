@@ -3001,6 +3001,46 @@ Value torchGenerationStreamingLLMNative(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+Value torchGenerationMedusaHeadNative(int argCount, Value* args) {
+    int64_t hiddenSize = (argCount >= 1 && IS_NUMBER(args[0])) ? (int64_t)AS_NUMBER(args[0]) : 256;
+    int64_t numHeads = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 4;
+    int64_t numCandidates = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 16;
+    if (hiddenSize <= 0) hiddenSize = 256;
+    if (numHeads <= 0) numHeads = 4;
+    if (numCandidates <= 0) numCandidates = 16;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("MedusaHead", 10)));
+    dictSet(d, OBJ_VAL(copyString("hidden_size", 11)), INT_VAL(hiddenSize));
+    dictSet(d, OBJ_VAL(copyString("num_heads", 9)), INT_VAL(numHeads));
+    dictSet(d, OBJ_VAL(copyString("num_candidates", 14)), INT_VAL(numCandidates));
+
+    ObjList* heads = newList();
+    push(OBJ_VAL(heads));
+    for (int64_t i = 0; i < numHeads; i++) {
+        int64_t wShape[] = {hiddenSize, hiddenSize};
+        ObjTensor* w = tensorRandn(2, wShape);
+        listAppend(heads, OBJ_VAL(w));
+    }
+    dictSet(d, OBJ_VAL(copyString("heads", 5)), OBJ_VAL(heads));
+    pop(); // heads
+    pop(); // d
+    return OBJ_VAL(d);
+}
+
+Value torchGenerationGrammarConstraintNative(int argCount, Value* args) {
+    const char* schema = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "json";
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("GrammarConstraint", 17)));
+    dictSet(d, OBJ_VAL(copyString("schema", 6)), OBJ_VAL(copyString(schema, (int)strlen(schema))));
+    dictSet(d, OBJ_VAL(copyString("state", 5)), INT_VAL(0));
+    dictSet(d, OBJ_VAL(copyString("is_terminated", 13)), BOOL_VAL(false));
+    pop();
+    return OBJ_VAL(d);
+}
+
 // ============================================================================
 // AI Alignment, DPO, KTO & RL Advantage Estimation (torch.rl & nn)
 // ============================================================================
@@ -3174,7 +3214,11 @@ void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&genMod->globals, "apply_penalties", torchGenerationApplyPenaltiesNative, -1);
     defineNativeInTable(&genMod->globals, "ConstrainedLogitsProcessor", torchGenerationConstrainedLogitsProcessorNative, -1);
     defineNativeInTable(&genMod->globals, "StreamingLLM", torchGenerationStreamingLLMNative, -1);
+    defineNativeInTable(&genMod->globals, "MedusaHead", torchGenerationMedusaHeadNative, -1);
+    defineNativeInTable(&genMod->globals, "GrammarConstraint", torchGenerationGrammarConstraintNative, -1);
     tableSet(&torchMod->globals, copyString("generation", 10), OBJ_VAL(genMod));
+    defineNativeInTable(&torchMod->globals, "medusa_head", torchGenerationMedusaHeadNative, -1);
+    defineNativeInTable(&torchMod->globals, "grammar_constraint", torchGenerationGrammarConstraintNative, -1);
 
     // Submodule: torch.rl
     ObjModule* rlMod = getOrCreateModule("torch.rl");

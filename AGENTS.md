@@ -51,6 +51,7 @@ rudy examples/142_gpu_sdpa_and_extended_features.rdy        # GPU SDPA, GEMM, Hu
 rudy examples/143_torch_comprehensive_advanced_suite.rdy    # Comprehensive CV, losses, schedulers, linalg & tensor wrangling
 rudy examples/144_torch_advanced_frontiers_suite.rdy        # Advanced CUDA AMP, Paged Serving, Vision, Audio FFT & Sparse Tensors
 rudy examples/145_torch_cutting_edge_frontiers_suite.rdy    # Cutting-edge LLM sampling, Adafactor, PEFT LoRA, GNN, PTQ NF4 & DPO/RLHF
+rudy examples/146_torch_nextgen_frontiers_suite.rdy         # Next-gen Multimodal CLIP/Whisper, SSM/Mamba/MoD, TP/FSDP/PP, Medusa/Paged INT4 & Safety/Guardrails
 rudy skills examples                                        # Re-sync examples to ./examples/
 rudy skills rudy-examples                                   # Re-sync examples to ./rudy-examples/
 ```
@@ -176,6 +177,12 @@ rudy skills rudy-examples                                   # Re-sync examples t
     - **Graph Neural Networks & Geometric Deep Learning (`torch.nn.geometric`)**: Message-passing convolutional layers `GCNConv` (Kipf & Welling spectral graph convolution dengan self-loop & derajat normalisasi simetris), `GATConv` (Graph Attention Network multi-head self-attention), `SAGEConv` (Hamilton Inductive Representation Learning via neighborhood aggregation), serta global readout pooling `global_mean_pool`, `global_max_pool`, dan `global_add_pool` yang mendukung batch graph assignment.
     - **Post-Training Quantization (PTQ) & 4-Bit NF4 / 8-Bit (`torch.quantization`)**: NormalFloat4 quantized linear layer `nn.Linear4bit` (QLoRA 16-quantile codebook lookup GEMM), INT8 linear layer `nn.Linear8bit`, dan `torch.quantization.quantize_dynamic` untuk dynamic post-training compression.
     - **AI Alignment, Direct Preference Optimization & RLHF**: Implicit reward loss function `nn.DPOLoss` (Direct Preference Optimization dengan parameter beta, label smoothing, reward margin, chosen/rejected implicit rewards), Kahneman-Tversky loss `nn.KTOLoss` (desirable & undesirable probability weighting), serta Generalized Advantage Estimation `torch.rl.gae(rewards, values, [dones], gamma, lambda)`.
+27. **Next-Generation AI Frontiers Suite: Multimodal, SSMs, Distributed Primitives, Speculative Acceleration & Safety**:
+    - **Multimodal Foundation & Vision-Language (`torch.multimodal`)**: `CLIPVisionModel`, `CLIPTextModel`, `CLIPModel` (joint dual-encoder contrastive learning), `clip_contrastive_loss` (symmetric InfoNCE cross-entropy), `PerceiverResampler` (cross-attention visual latent token query reduction), dan `WhisperAudioEncoder` (speech audio representations).
+    - **Linear-Time Sequence & Next-Gen State Space Models (`torch.ssm`)**: `torch.ssm.selective_scan` / `F.selective_scan` ($O(N)$ discrete state-space recurrence), `MambaBlock` dan `Mamba` stacked backbone, `MoD` (Mixture of Depths dynamic router dengan routing capacity budget), serta `HybridAttention` (sliding window local multi-head attention + global landmark tokens).
+    - **Distributed & Sharded Training Primitives (`torch.distributed`)**: `ColumnParallelLinear` & `RowParallelLinear` (Tensor Parallelism AllReduce), `FSDP` (Fully Sharded Data Parallel Zero-3 parameter, gradient, dan optimizer sharding), dan `PipelineParallel` (1F1B micro-batch scheduling execution engine).
+    - **Advanced LLM Serving & Speculative Acceleration (`torch.serving` & `torch.generation`)**: `MedusaHead` (draft-free multi-token candidate generation & tree verification), compressed Paged KV Cache via `torch.serving.PagedBlockPool(..., quant="int8"|"int4")` (50%–75% reduction in VRAM footprints), dan `GrammarConstraint` (EBNF/schema state-machine deterministic logit masking).
+    - **AI Safety, Cryptographic Watermarking & Guardrails (`torch.safety`)**: `Watermarker` (Kirchenbauer pseudo-random green/red list biasing & z-score verification), `EntropyScorer` (real-time Shannon entropy, perplexity, dan logit margin hallucination detector), dan `GuardrailFilter` (semantic prompt injection & jailbreak vulnerability defense).
 
 ---
 

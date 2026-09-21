@@ -223,8 +223,25 @@ static bool parseToolCallFromOutput(const char* text, char* outToolName, size_t 
 // =============================================================================
 
 Value torchServingPagedBlockPoolNative(int argCount, Value* args) {
-    int totalBlocks = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : 1024;
-    int blockSize = (argCount >= 2 && IS_NUMBER(args[1])) ? (int)AS_NUMBER(args[1]) : 16;
+    int totalBlocks = 1024;
+    int blockSize = 16;
+    const char* quant = "fp16";
+    int numCount = 0;
+
+    for (int i = 0; i < argCount; i++) {
+        if (IS_STRING(args[i])) {
+            quant = AS_CSTRING(args[i]);
+        } else if (IS_NUMBER(args[i])) {
+            if (numCount == 0) {
+                totalBlocks = (int)AS_NUMBER(args[i]);
+                numCount++;
+            } else if (numCount == 1) {
+                blockSize = (int)AS_NUMBER(args[i]);
+                numCount++;
+            }
+        }
+    }
+
     if (totalBlocks <= 0) totalBlocks = 1024;
     if (blockSize <= 0) blockSize = 16;
 
@@ -235,6 +252,7 @@ Value torchServingPagedBlockPoolNative(int argCount, Value* args) {
     dictSetByCString(d, "free_blocks", INT_VAL(totalBlocks));
     dictSetByCString(d, "allocated_blocks", INT_VAL(0));
     dictSetByCString(d, "block_size", INT_VAL(blockSize));
+    dictSetByCString(d, "quant", OBJ_VAL(copyString(quant, (int)strlen(quant))));
     dictSetByCString(d, "next_block_id", INT_VAL(1));
     return pop();
 }

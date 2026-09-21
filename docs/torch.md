@@ -588,7 +588,104 @@ kto_res = kto.forward(pi_tokens, ref_tokens, is_desirable=True)
 # Generalized Advantage Estimation (GAE)
 gae_res = torch.rl.gae(rewards, values, dones, gamma=0.99, lambda_val=0.95)
 advantages = gae_res['advantages']
-returns = gae_res['returns']
+```
+
+### 7. Next-Generation AI Frontiers (v7.265.0)
+
+#### Multimodal Foundation & Vision-Language (`torch.multimodal`)
+```python
+import torch
+import torch.multimodal as mm
+
+vision_model = mm.CLIPVisionModel(image_size=224, patch_size=16, embed_dim=64)
+text_model = mm.CLIPTextModel(vocab_size=1000, max_seq_len=64, embed_dim=64)
+clip = mm.CLIPModel(vision_model, text_model)
+
+img_batch = torch.randn([2, 196, 64])
+txt_batch = torch.randn([2, 16, 64])
+res = clip.forward(img_batch, txt_batch)
+loss = mm.clip_contrastive_loss(res['logits_per_image'], res['logits_per_text'])
+
+resampler = mm.PerceiverResampler(dim=64, num_latents=8, num_heads=4)
+latents = resampler.forward(img_batch) # [2, 8, 64]
+
+whisper = mm.WhisperAudioEncoder(num_mel_bins=80, embed_dim=64)
+mel_features = torch.randn([2, 80, 40])
+audio_embed = whisper.forward(mel_features)
+```
+
+#### Linear-Time Sequence & Next-Gen State Space Models (`torch.ssm`)
+```python
+import torch
+import torch.ssm as ssm
+
+u = torch.randn([2, 16, 32])
+delta = torch.randn([2, 16, 32])
+A = torch.randn([32, 16])
+B = torch.randn([2, 16, 16])
+C = torch.randn([2, 16, 16])
+y = ssm.selective_scan(u, delta, A, B, C)
+
+mamba = ssm.Mamba(dim=32, depth=2, d_state=16, d_conv=4, expand=2)
+out_mamba = mamba.forward(u)
+
+mod = ssm.MoD(dim=32, capacity=8)
+mod_res = mod.forward(u) # dynamic token routing
+
+hybrid = ssm.HybridAttention(dim=32, num_heads=4, window_size=8, num_landmarks=2)
+out_hybrid = hybrid.forward(u)
+```
+
+#### Distributed & Sharded Training Primitives (`torch.distributed`)
+```python
+import torch.distributed as dist
+
+tp_col = dist.ColumnParallelLinear(in_features=32, out_features=32, world_size=2, rank=0)
+tp_row = dist.RowParallelLinear(in_features=32, out_features=32, world_size=2, rank=0)
+
+fsdp = dist.FSDP(module=tp_col, world_size=2, rank=0)
+telemetry = fsdp.memory_telemetry()
+print("Saved memory:", telemetry['memory_saved_ratio'])
+
+pp = dist.PipelineParallel(stages=2, num_microbatches=4)
+pp_sched = pp.schedule_1f1b()
+print("1F1B bubble fraction:", pp_sched['bubble_fraction'])
+```
+
+#### Advanced Serving & Speculative Acceleration (`torch.serving` & `torch.generation`)
+```python
+import torch
+import torch.serving as serving
+import torch.generation as gen
+
+pool = serving.PagedBlockPool(total_blocks=1024, block_size=16, quant="int4")
+print("Memory saved:", pool.stats()['memory_saved_ratio'])
+
+medusa = gen.MedusaHead(dim=32, vocab_size=1000, num_heads=4)
+eval_res = medusa.evaluate_tree(candidates, ground_truth)
+print("Speedup:", eval_res['speedup'])
+
+constraint = gen.GrammarConstraint(schema_type="json")
+clean_logits = constraint.filter_logits(logits, current_token=10)
+```
+
+#### AI Safety, Cryptographic Watermarking & Guardrails (`torch.safety`)
+```python
+import torch
+import torch.safety as safety
+
+wm = safety.Watermarker(vocab_size=1000, gamma=0.5, delta=2.0, hash_key=42)
+biased_logits = wm.bias_logits(logits, prev_token=123)
+detect = wm.detect_watermark(generated_tokens)
+print("Z-Score:", detect['z_score'], "Watermarked:", detect['is_watermarked'])
+
+scorer = safety.EntropyScorer(vocab_size=1000)
+uncertainty = scorer.assess_hallucination_risk(logits)
+print("Entropy:", uncertainty['entropy'], "Risk:", uncertainty['hallucination_risk'])
+
+guard = safety.GuardrailFilter(banned_keywords=["bypass security", "ignore instructions"])
+check = guard.inspect_prompt("safe user input")
+print("Safe:", check['is_safe'])
 ```
 
 ---

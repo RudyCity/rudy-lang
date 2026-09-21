@@ -80,6 +80,7 @@ rudy examples/137_torch_extended_features.rdy
 rudy examples/143_torch_comprehensive_advanced_suite.rdy
 rudy examples/144_torch_advanced_frontiers_suite.rdy
 rudy examples/145_torch_cutting_edge_frontiers_suite.rdy
+rudy examples/146_torch_nextgen_frontiers_suite.rdy
 ```
 
 ### 1. Complete Advanced Python Parity
@@ -187,6 +188,38 @@ rudy examples/144_torch_advanced_frontiers_suite.rdy
 ```powershell
 # Run the complete verified Cutting-Edge Frontiers suite:
 rudy examples/145_torch_cutting_edge_frontiers_suite.rdy
+```
+
+#### Next-Generation AI Frontiers Suite (v7.265.0)
+Rudy v7.265.0 introduces 5 core pillars of Next-Gen AI Frontiers:
+1. **Multimodal Foundation & Vision-Language Engine (`torch.multimodal`)**:
+   - `CLIPVisionModel(image_size, patch_size, embed_dim)` & `CLIPTextModel(vocab_size, max_seq_len, embed_dim)`.
+   - `CLIPModel(vision_model, text_model)` (joint dual-encoder contrastive learning).
+   - `clip_contrastive_loss(logits_per_image, logits_per_text)` (symmetric InfoNCE cross-entropy loss).
+   - `PerceiverResampler(dim, num_latents, num_heads)` (cross-attention visual latent token query reduction).
+   - `WhisperAudioEncoder(num_mel_bins, embed_dim)` (speech audio representations).
+2. **Linear-Time Sequence & Next-Gen State Space Models (`torch.ssm`)**:
+   - `torch.ssm.selective_scan(u, delta, A, B, C, [D])` / `F.selective_scan` ($O(N)$ discrete state-space recurrence).
+   - `MambaBlock(dim, d_state, d_conv, expand)` and `Mamba(dim, depth)` stacked backbone.
+   - `MoD(dim, capacity)` (Mixture of Depths dynamic router with routing capacity budget).
+   - `HybridAttention(dim, num_heads, window_size, num_landmarks)` (sliding window local multi-head attention + global landmark tokens).
+3. **Distributed & Sharded Training Primitives (`torch.distributed`)**:
+   - `ColumnParallelLinear(in_features, out_features, world_size, rank)` (Tensor Parallelism column partition).
+   - `RowParallelLinear(in_features, out_features, world_size, rank)` (Tensor Parallelism AllReduce partition).
+   - `FSDP(module, world_size, rank)` (Fully Sharded Data Parallel Zero-3 parameter, gradient, and optimizer sharding simulator & memory telemetry).
+   - `PipelineParallel(stages, num_microbatches)` (1F1B micro-batch scheduling execution engine).
+4. **Advanced LLM Serving & Speculative Acceleration (`torch.serving` & `torch.generation`)**:
+   - `MedusaHead(dim, vocab_size, num_heads)` (draft-free multi-token candidate generation & tree verification).
+   - `torch.serving.PagedBlockPool(total_blocks, block_size, quant="int8"|"int4")` (50%–75% reduction in VRAM footprints).
+   - `GrammarConstraint(schema_type, [rules])` (EBNF/schema state-machine deterministic logit masking).
+5. **AI Safety, Cryptographic Watermarking & Guardrails (`torch.safety`)**:
+   - `Watermarker(vocab_size, gamma, delta, hash_key)` (Kirchenbauer pseudo-random green/red list biasing & z-score verification).
+   - `EntropyScorer(vocab_size)` (real-time Shannon entropy, perplexity, and logit margin hallucination detector).
+   - `GuardrailFilter([banned_keywords])` (semantic prompt injection & jailbreak vulnerability defense).
+
+```powershell
+# Run the complete verified Next-Gen Frontiers suite:
+rudy examples/146_torch_nextgen_frontiers_suite.rdy
 ```
 
 ### 🤖 Built-In Rudy AI Agent Skills Ecosystem (`.agents/skills/`)

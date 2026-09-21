@@ -224,6 +224,10 @@ set(RUDY_CORE_SOURCES
     src/ai/ai_rmdl_to_mlx.c
     src/ai/ai_rmdl_vocab.c
     src/ai/ai_serving.c
+    src/ai/ai_multimodal.c
+    src/ai/ai_ssm.c
+    src/ai/ai_distributed.c
+    src/ai/ai_safety.c
     src/ai/ai_trainer.c
     src/ai/ai_training.c
     src/ai/autograd.c
