@@ -1205,9 +1205,10 @@ static void pbWriteTensorProto(PbOut* graphOut, const char* name, ObjTensor* t) 
     pbWriteInt64(&tp, 2, 1); // 1 = FLOAT
     pbWriteString(&tp, 8, name);
     size_t nElems = (size_t)t->totalElements;
+    const double* srcData = t->data ? t->data : tensorGetDataOrDequant(t);
     float* fData = (float*)malloc(nElems * sizeof(float));
     if (fData) {
-        for (size_t i = 0; i < nElems; i++) fData[i] = (float)t->data[i];
+        for (size_t i = 0; i < nElems; i++) fData[i] = srcData ? (float)srcData[i] : 0.0f;
         pbWriteTag(&tp, 9, 2);
         pbWriteVarint(&tp, (uint64_t)(nElems * sizeof(float)));
         pbWriteRaw(&tp, fData, nElems * sizeof(float));

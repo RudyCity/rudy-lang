@@ -232,7 +232,15 @@ ObjTensor* tensorMatmul(ObjTensor* a, ObjTensor* b) {
     ObjTensor* out = newTensor(2, outShape);
     push(OBJ_VAL(out));
 
-    // Offload to GPU parallel compute kernel
+    // Direct in-VRAM CUDA GEMM acceleration if operands are on GPU or large matrix
+    if (cudaAutogradIsAvailable() && (a->onGpu || b->onGpu || ((int64_t)M * K * N >= 131072))) {
+        if (cudaLinearForward(a, b, NULL, out)) {
+            pop();
+            return out;
+        }
+    }
+
+    // Fallback: Offload to parallel compute kernel / multi-threaded CPU
     const double* aData = tensorGetDataOrDequant(a);
     const double* bData = tensorGetDataOrDequant(b);
     gpuMatMul(aData, bData, out->data, M, K, N);
@@ -669,6 +677,12 @@ ObjTensor* tensorUnsqueeze(ObjTensor* t, int dim) {
 
 double tensorNorm(ObjTensor* a, double p) {
     if (a == NULL || a->totalElements == 0) return 0.0;
+    if (a->onGpu && cudaAutogradIsAvailable()) {
+        double val = 0.0;
+        if (cudaNormForward(a, &val, p)) {
+            return val;
+        }
+    }
     if (p == 1.0) {
         double sum = 0.0;
         for (int64_t i = 0; i < a->totalElements; i++) sum += fabs(a->data[i]);

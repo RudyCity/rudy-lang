@@ -1658,8 +1658,19 @@ Value torchLoadModelNative(int argCount, Value* args) {
             pop();
             loaded = OBJ_VAL(mDict);
         } else {
-            runtimeError("torch.load_model failed to load GGUF model '%s'", filepath);
-            return NONE_VAL;
+            // Fallback for non-standard / custom synthetic GGUF architectures (e.g. 'transformer')
+            char tmpRmdl[512];
+            snprintf(tmpRmdl, sizeof(tmpRmdl), "%s.tmp_gguf_%u_%u.rmdl", filepath, (unsigned)clock(), (unsigned)rand());
+            GgufConvertStats st;
+            memset(&st, 0, sizeof(st));
+            if (convertGgufToRmdl(filepath, tmpRmdl, "q4_k_m", 0, &st)) {
+                loaded = rmdlLoadModel(tmpRmdl);
+                remove(tmpRmdl);
+            } else {
+                remove(tmpRmdl);
+                runtimeError("torch.load_model failed to load GGUF model '%s'", filepath);
+                return NONE_VAL;
+            }
         }
     }
     // 4. Check if Apple MLX Directory (contains config.json)

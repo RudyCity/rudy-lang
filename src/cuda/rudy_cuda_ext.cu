@@ -105,6 +105,27 @@ __global__ void activation_fwd_f64_kernel(const double* X, double* Y, int N, int
             y = 1.0 / (1.0 + exp(-x));
         } else if (act_type == 4) { // Tanh
             y = tanh(x);
+        } else if (act_type == 5) { // Mish: x * tanh(softplus(x))
+            double sp = (x > 20.0) ? x : log1p(exp(x));
+            y = x * tanh(sp);
+        } else if (act_type == 6) { // Softplus: ln(1 + exp(x))
+            y = (x > 20.0) ? x : log1p(exp(x));
+        } else if (act_type == 7) { // ELU: x > 0 ? x : (exp(x) - 1.0)
+            y = (x > 0.0) ? x : (exp(x) - 1.0);
+        } else if (act_type == 8) { // SELU: lambda * (x > 0 ? x : alpha * (exp(x) - 1.0))
+            const double selu_lambda = 1.0507009873554804934193349852946;
+            const double selu_alpha  = 1.6732632423543772848170429916717;
+            y = selu_lambda * ((x > 0.0) ? x : (selu_alpha * (exp(x) - 1.0)));
+        } else if (act_type == 9) { // Hardswish: x * clamp(x + 3, 0, 6) / 6
+            double lin = x + 3.0;
+            if (lin < 0.0) lin = 0.0;
+            else if (lin > 6.0) lin = 6.0;
+            y = x * lin / 6.0;
+        } else if (act_type == 10) { // Hardsigmoid: clamp(x + 3, 0, 6) / 6
+            double lin = x + 3.0;
+            if (lin < 0.0) lin = 0.0;
+            else if (lin > 6.0) lin = 6.0;
+            y = lin / 6.0;
         }
         Y[idx] = y;
     }
@@ -135,6 +156,28 @@ __global__ void activation_bwd_f64_kernel(const double* X, const double* dY, dou
         } else if (act_type == 4) { // Tanh
             double th = tanh(x);
             dx = dy * (1.0 - th * th);
+        } else if (act_type == 5) { // Mish derivative
+            double sp = (x > 20.0) ? x : log1p(exp(x));
+            double tsp = tanh(sp);
+            double sig = 1.0 / (1.0 + exp(-x));
+            double dmish = tsp + x * (1.0 - tsp * tsp) * sig;
+            dx = dy * dmish;
+        } else if (act_type == 6) { // Softplus derivative: sigmoid(x)
+            double sig = 1.0 / (1.0 + exp(-x));
+            dx = dy * sig;
+        } else if (act_type == 7) { // ELU derivative
+            dx = dy * ((x > 0.0) ? 1.0 : exp(x));
+        } else if (act_type == 8) { // SELU derivative
+            const double selu_lambda = 1.0507009873554804934193349852946;
+            const double selu_alpha  = 1.6732632423543772848170429916717;
+            dx = dy * (selu_lambda * ((x > 0.0) ? 1.0 : (selu_alpha * exp(x))));
+        } else if (act_type == 9) { // Hardswish derivative
+            if (x < -3.0) dx = 0.0;
+            else if (x > 3.0) dx = dy;
+            else dx = dy * (2.0 * x + 3.0) / 6.0;
+        } else if (act_type == 10) { // Hardsigmoid derivative
+            if (x >= -3.0 && x <= 3.0) dx = dy / 6.0;
+            else dx = 0.0;
         }
         dX[idx] += dx;
     }
@@ -258,6 +301,197 @@ __global__ void rope_fwd_f64_kernel(const double* X, const double* cos_tab, cons
 
     Y[i0] = x0 * c - x1 * s_val;
     Y[i1] = x0 * s_val + x1 * c;
+}
+
+// ------------------------------------------------------------------------------
+// 6. Scaled Dot-Product Attention (SDPA) Kernels
+// ------------------------------------------------------------------------------
+
+__global__ void sdpa_scores_f64_kernel(const double* Q, const double* K, const double* mask,
+                                       double* S, int B, int Sq, int Sk, int D,
+                                       double scale, int is_causal) {
+    int q_idx = blockIdx.x; // in [0, B * Sq)
+    if (q_idx >= B * Sq) return;
+
+    int b = q_idx / Sq;
+    int i = q_idx % Sq;
+
+    const double* q_row = Q + (b * Sq + i) * D;
+    double* s_row = S + (b * Sq + i) * Sk;
+
+    for (int j = threadIdx.x; j < Sk; j += blockDim.x) {
+        if (is_causal && j > i) {
+            s_row[j] = -1e30;
+        } else {
+            const double* k_row = K + (b * Sk + j) * D;
+            double dot = 0.0;
+            for (int d = 0; d < D; d++) {
+                dot += q_row[d] * k_row[d];
+            }
+            double score = dot * scale;
+            if (mask) {
+                score += mask[(b * Sq + i) * Sk + j];
+            }
+            s_row[j] = score;
+        }
+    }
+}
+
+__global__ void sdpa_softmax_and_pv_f64_kernel(const double* S, const double* V, double* O,
+                                               int B, int Sq, int Sk, int Dv) {
+    int q_idx = blockIdx.x; // in [0, B * Sq)
+    if (q_idx >= B * Sq) return;
+
+    int b = q_idx / Sq;
+    int i = q_idx % Sq;
+
+    const double* s_row = S + (b * Sq + i) * Sk;
+    const double* v_batch = V + (b * Sk) * Dv;
+    double* o_row = O + (b * Sq + i) * Dv;
+
+    double max_val = -1e30;
+    for (int j = 0; j < Sk; j++) {
+        if (s_row[j] > max_val) max_val = s_row[j];
+    }
+
+    double sum_exp = 0.0;
+    for (int j = 0; j < Sk; j++) {
+        sum_exp += exp(s_row[j] - max_val);
+    }
+    double inv_sum = sum_exp > 0.0 ? (1.0 / sum_exp) : 1.0;
+
+    for (int d = threadIdx.x; d < Dv; d += blockDim.x) {
+        double acc = 0.0;
+        for (int j = 0; j < Sk; j++) {
+            double p = exp(s_row[j] - max_val) * inv_sum;
+            acc += p * v_batch[j * Dv + d];
+        }
+        o_row[d] = acc;
+    }
+}
+
+// ------------------------------------------------------------------------------
+// 7. HuberLoss Kernels
+// ------------------------------------------------------------------------------
+
+__global__ void huber_loss_fwd_f64_kernel(const double* pred, const double* target,
+                                          double* loss, int N, double delta) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        double diff = pred[idx] - target[idx];
+        double abs_diff = fabs(diff);
+        double l = 0.0;
+        if (abs_diff <= delta) {
+            l = 0.5 * diff * diff;
+        } else {
+            l = delta * (abs_diff - 0.5 * delta);
+        }
+        rudy_atomic_add_f64(loss, l / (double)N);
+    }
+}
+
+__global__ void huber_loss_bwd_f64_kernel(const double* pred, const double* target,
+                                          const double* grad_loss, double* dX, int N, double delta) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        double diff = pred[idx] - target[idx];
+        double abs_diff = fabs(diff);
+        double g = grad_loss ? grad_loss[0] : 1.0;
+        double grad = 0.0;
+        if (abs_diff <= delta) {
+            grad = diff;
+        } else {
+            grad = delta * ((diff > 0.0) ? 1.0 : -1.0);
+        }
+        dX[idx] += g * grad / (double)N;
+    }
+}
+
+// ------------------------------------------------------------------------------
+// 8. Elementwise SIMD Math & Comparisons Kernels
+// ------------------------------------------------------------------------------
+
+__global__ void elem_math_fwd_f64_kernel(const double* X, double* Y, int N, int op_code, double scalar_param) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        double x = X[idx];
+        double y = 0.0;
+        switch (op_code) {
+            case 0: // rsqrt
+                y = (x > 0.0) ? rsqrt(x) : 0.0;
+                break;
+            case 1: // square
+                y = x * x;
+                break;
+            case 2: // reciprocal
+                y = (x != 0.0) ? (1.0 / x) : 0.0;
+                break;
+            case 3: // sign
+                y = (x > 0.0) ? 1.0 : ((x < 0.0) ? -1.0 : 0.0);
+                break;
+            case 4: // round
+                y = round(x);
+                break;
+            case 5: // floor
+                y = floor(x);
+                break;
+            case 6: // ceil
+                y = ceil(x);
+                break;
+            case 7: // trunc
+                y = trunc(x);
+                break;
+            case 8: // log1p
+                y = log1p(x);
+                break;
+            case 9: // expm1
+                y = expm1(x);
+                break;
+            case 10: // clamp_min
+                y = (x < scalar_param) ? scalar_param : x;
+                break;
+            case 11: // clamp_max
+                y = (x > scalar_param) ? scalar_param : x;
+                break;
+            case 12: // abs
+                y = fabs(x);
+                break;
+            default:
+                y = x;
+                break;
+        }
+        Y[idx] = y;
+    }
+}
+
+__global__ void elem_binary_fwd_f64_kernel(const double* A, const double* B, double* C, int N, int op_code) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        double a = A[idx];
+        double b = B[idx];
+        double c = 0.0;
+        switch (op_code) {
+            case 0: c = fmax(a, b); break;
+            case 1: c = fmin(a, b); break;
+            case 2: c = (a == b) ? 1.0 : 0.0; break;
+            case 3: c = (a != b) ? 1.0 : 0.0; break;
+            case 4: c = (a > b)  ? 1.0 : 0.0; break;
+            case 5: c = (a >= b) ? 1.0 : 0.0; break;
+            case 6: c = (a < b)  ? 1.0 : 0.0; break;
+            case 7: c = (a <= b) ? 1.0 : 0.0; break;
+            default: c = 0.0; break;
+        }
+        C[idx] = c;
+    }
+}
+
+__global__ void norm_fwd_f64_kernel(const double* X, double* out_sum, int N, double p) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < N) {
+        double val = fabs(X[idx]);
+        double term = (p == 2.0) ? (val * val) : pow(val, p);
+        rudy_atomic_add_f64(out_sum, term);
+    }
 }
 
 // ------------------------------------------------------------------------------
@@ -607,6 +841,255 @@ RUDY_CUDA_EXPORT int rudy_cuda_rope_forward_f64(const double* X, const double* c
     if (free_X) cudaFree(d_X);
     if (free_C) cudaFree(d_C);
     if (free_S) cudaFree(d_S);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_sdpa_forward_f64(const double* Q, const double* K, const double* V,
+                                                const double* mask, double* O,
+                                                int batches, int Sq, int Sk, int D, int Dv,
+                                                double scale, int is_causal) {
+    if (!Q || !K || !V || !O || batches <= 0 || Sq <= 0 || Sk <= 0 || D <= 0 || Dv <= 0) return 0;
+
+    size_t sz_Q = (size_t)batches * Sq * D * sizeof(double);
+    size_t sz_K = (size_t)batches * Sk * D * sizeof(double);
+    size_t sz_V = (size_t)batches * Sk * Dv * sizeof(double);
+    size_t sz_O = (size_t)batches * Sq * Dv * sizeof(double);
+    size_t sz_S = (size_t)batches * Sq * Sk * sizeof(double);
+    size_t sz_M = mask ? ((size_t)batches * Sq * Sk * sizeof(double)) : 0;
+
+    bool free_Q = false, free_K = false, free_V = false, free_O = false, free_M = false;
+    double *d_Q = (double*)Q, *d_K = (double*)K, *d_V = (double*)V, *d_O = O;
+    double *d_M = (double*)mask;
+
+    if (!is_cuda_device_ptr(Q)) {
+        if (cudaMalloc(&d_Q, sz_Q) != cudaSuccess) return 0;
+        cudaMemcpy(d_Q, Q, sz_Q, cudaMemcpyHostToDevice);
+        free_Q = true;
+    }
+    if (!is_cuda_device_ptr(K)) {
+        if (cudaMalloc(&d_K, sz_K) != cudaSuccess) { if (free_Q) cudaFree(d_Q); return 0; }
+        cudaMemcpy(d_K, K, sz_K, cudaMemcpyHostToDevice);
+        free_K = true;
+    }
+    if (!is_cuda_device_ptr(V)) {
+        if (cudaMalloc(&d_V, sz_V) != cudaSuccess) {
+            if (free_Q) cudaFree(d_Q); if (free_K) cudaFree(d_K); return 0;
+        }
+        cudaMemcpy(d_V, V, sz_V, cudaMemcpyHostToDevice);
+        free_V = true;
+    }
+    if (mask && !is_cuda_device_ptr(mask)) {
+        if (cudaMalloc(&d_M, sz_M) != cudaSuccess) {
+            if (free_Q) cudaFree(d_Q); if (free_K) cudaFree(d_K); if (free_V) cudaFree(d_V); return 0;
+        }
+        cudaMemcpy(d_M, mask, sz_M, cudaMemcpyHostToDevice);
+        free_M = true;
+    }
+    if (!is_cuda_device_ptr(O)) {
+        if (cudaMalloc(&d_O, sz_O) != cudaSuccess) {
+            if (free_Q) cudaFree(d_Q); if (free_K) cudaFree(d_K); if (free_V) cudaFree(d_V);
+            if (free_M) cudaFree(d_M); return 0;
+        }
+        free_O = true;
+    }
+
+    double* d_S = NULL;
+    if (cudaMalloc(&d_S, sz_S) != cudaSuccess) {
+        if (free_Q) cudaFree(d_Q); if (free_K) cudaFree(d_K); if (free_V) cudaFree(d_V);
+        if (free_M) cudaFree(d_M); if (free_O) cudaFree(d_O); return 0;
+    }
+
+    int grid_queries = batches * Sq;
+    int threads = (Sk < 256) ? (Sk > 32 ? Sk : 32) : 256;
+
+    sdpa_scores_f64_kernel<<<grid_queries, threads>>>(d_Q, d_K, d_M, d_S, batches, Sq, Sk, D, scale, is_causal);
+    cudaDeviceSynchronize();
+
+    threads = (Dv < 256) ? (Dv > 32 ? Dv : 32) : 256;
+    sdpa_softmax_and_pv_f64_kernel<<<grid_queries, threads>>>(d_S, d_V, d_O, batches, Sq, Sk, Dv);
+    cudaDeviceSynchronize();
+
+    cudaFree(d_S);
+
+    if (free_O) { cudaMemcpy(O, d_O, sz_O, cudaMemcpyDeviceToHost); cudaFree(d_O); }
+    if (free_Q) cudaFree(d_Q);
+    if (free_K) cudaFree(d_K);
+    if (free_V) cudaFree(d_V);
+    if (free_M) cudaFree(d_M);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_huber_loss_forward_f64(const double* pred, const double* target,
+                                                      double* loss, int N, double delta) {
+    if (!pred || !target || !loss || N <= 0) return 0;
+    size_t sz = (size_t)N * sizeof(double);
+    bool free_P = false, free_T = false, free_L = false;
+    double *d_P = (double*)pred, *d_T = (double*)target, *d_L = loss;
+
+    if (!is_cuda_device_ptr(pred)) {
+        if (cudaMalloc(&d_P, sz) != cudaSuccess) return 0;
+        cudaMemcpy(d_P, pred, sz, cudaMemcpyHostToDevice);
+        free_P = true;
+    }
+    if (!is_cuda_device_ptr(target)) {
+        if (cudaMalloc(&d_T, sz) != cudaSuccess) { if (free_P) cudaFree(d_P); return 0; }
+        cudaMemcpy(d_T, target, sz, cudaMemcpyHostToDevice);
+        free_T = true;
+    }
+    if (!is_cuda_device_ptr(loss)) {
+        if (cudaMalloc(&d_L, sizeof(double)) != cudaSuccess) {
+            if (free_P) cudaFree(d_P); if (free_T) cudaFree(d_T); return 0;
+        }
+        cudaMemset(d_L, 0, sizeof(double));
+        free_L = true;
+    } else {
+        cudaMemset(d_L, 0, sizeof(double));
+    }
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+    huber_loss_fwd_f64_kernel<<<blocks, threads>>>(d_P, d_T, d_L, N, delta);
+    cudaDeviceSynchronize();
+
+    if (free_L) { cudaMemcpy(loss, d_L, sizeof(double), cudaMemcpyDeviceToHost); cudaFree(d_L); }
+    if (free_P) cudaFree(d_P);
+    if (free_T) cudaFree(d_T);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_huber_loss_backward_f64(const double* pred, const double* target,
+                                                       const double* grad_loss, double* dX, int N, double delta) {
+    if (!pred || !target || !dX || N <= 0) return 0;
+    size_t sz = (size_t)N * sizeof(double);
+    bool free_P = false, free_T = false, free_G = false, free_dX = false;
+    double *d_P = (double*)pred, *d_T = (double*)target, *d_G = (double*)grad_loss, *d_dX = dX;
+
+    if (!is_cuda_device_ptr(pred)) {
+        if (cudaMalloc(&d_P, sz) != cudaSuccess) return 0;
+        cudaMemcpy(d_P, pred, sz, cudaMemcpyHostToDevice);
+        free_P = true;
+    }
+    if (!is_cuda_device_ptr(target)) {
+        if (cudaMalloc(&d_T, sz) != cudaSuccess) { if (free_P) cudaFree(d_P); return 0; }
+        cudaMemcpy(d_T, target, sz, cudaMemcpyHostToDevice);
+        free_T = true;
+    }
+    if (grad_loss && !is_cuda_device_ptr(grad_loss)) {
+        if (cudaMalloc(&d_G, sizeof(double)) != cudaSuccess) {
+            if (free_P) cudaFree(d_P); if (free_T) cudaFree(d_T); return 0;
+        }
+        cudaMemcpy(d_G, grad_loss, sizeof(double), cudaMemcpyHostToDevice);
+        free_G = true;
+    }
+    if (!is_cuda_device_ptr(dX)) {
+        if (cudaMalloc(&d_dX, sz) != cudaSuccess) {
+            if (free_P) cudaFree(d_P); if (free_T) cudaFree(d_T); if (free_G) cudaFree(d_G); return 0;
+        }
+        cudaMemcpy(d_dX, dX, sz, cudaMemcpyHostToDevice);
+        free_dX = true;
+    }
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+    huber_loss_bwd_f64_kernel<<<blocks, threads>>>(d_P, d_T, d_G, d_dX, N, delta);
+    cudaDeviceSynchronize();
+
+    if (free_dX) { cudaMemcpy(dX, d_dX, sz, cudaMemcpyDeviceToHost); cudaFree(d_dX); }
+    if (free_P) cudaFree(d_P);
+    if (free_T) cudaFree(d_T);
+    if (free_G) cudaFree(d_G);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_elem_math_f64(const double* X, double* Y, int N, int op_code, double scalar_param) {
+    if (!X || !Y || N <= 0) return 0;
+    size_t sz = (size_t)N * sizeof(double);
+    bool free_X = false, free_Y = false;
+    double *d_X = (double*)X, *d_Y = Y;
+
+    if (!is_cuda_device_ptr(X)) {
+        if (cudaMalloc(&d_X, sz) != cudaSuccess) return 0;
+        cudaMemcpy(d_X, X, sz, cudaMemcpyHostToDevice);
+        free_X = true;
+    }
+    if (!is_cuda_device_ptr(Y)) {
+        if (cudaMalloc(&d_Y, sz) != cudaSuccess) { if (free_X) cudaFree(d_X); return 0; }
+        free_Y = true;
+    }
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+    elem_math_fwd_f64_kernel<<<blocks, threads>>>(d_X, d_Y, N, op_code, scalar_param);
+    cudaDeviceSynchronize();
+
+    if (free_Y) { cudaMemcpy(Y, d_Y, sz, cudaMemcpyDeviceToHost); cudaFree(d_Y); }
+    if (free_X) cudaFree(d_X);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_elem_binary_f64(const double* A, const double* B, double* C, int N, int op_code) {
+    if (!A || !B || !C || N <= 0) return 0;
+    size_t sz = (size_t)N * sizeof(double);
+    bool free_A = false, free_B = false, free_C = false;
+    double *d_A = (double*)A, *d_B = (double*)B, *d_C = C;
+
+    if (!is_cuda_device_ptr(A)) {
+        if (cudaMalloc(&d_A, sz) != cudaSuccess) return 0;
+        cudaMemcpy(d_A, A, sz, cudaMemcpyHostToDevice);
+        free_A = true;
+    }
+    if (!is_cuda_device_ptr(B)) {
+        if (cudaMalloc(&d_B, sz) != cudaSuccess) { if (free_A) cudaFree(d_A); return 0; }
+        cudaMemcpy(d_B, B, sz, cudaMemcpyHostToDevice);
+        free_B = true;
+    }
+    if (!is_cuda_device_ptr(C)) {
+        if (cudaMalloc(&d_C, sz) != cudaSuccess) {
+            if (free_A) cudaFree(d_A); if (free_B) cudaFree(d_B); return 0;
+        }
+        free_C = true;
+    }
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+    elem_binary_fwd_f64_kernel<<<blocks, threads>>>(d_A, d_B, d_C, N, op_code);
+    cudaDeviceSynchronize();
+
+    if (free_C) { cudaMemcpy(C, d_C, sz, cudaMemcpyDeviceToHost); cudaFree(d_C); }
+    if (free_A) cudaFree(d_A);
+    if (free_B) cudaFree(d_B);
+    return 1;
+}
+
+RUDY_CUDA_EXPORT int rudy_cuda_norm_f64(const double* X, double* out_val, int N, double p) {
+    if (!X || !out_val || N <= 0) return 0;
+    size_t sz = (size_t)N * sizeof(double);
+    bool free_X = false;
+    double *d_X = (double*)X;
+
+    if (!is_cuda_device_ptr(X)) {
+        if (cudaMalloc(&d_X, sz) != cudaSuccess) return 0;
+        cudaMemcpy(d_X, X, sz, cudaMemcpyHostToDevice);
+        free_X = true;
+    }
+
+    double* d_out = NULL;
+    if (cudaMalloc(&d_out, sizeof(double)) != cudaSuccess) {
+        if (free_X) cudaFree(d_X); return 0;
+    }
+    cudaMemset(d_out, 0, sizeof(double));
+
+    int threads = 256;
+    int blocks = (N + threads - 1) / threads;
+    norm_fwd_f64_kernel<<<blocks, threads>>>(d_X, d_out, N, p);
+    cudaDeviceSynchronize();
+
+    double host_sum = 0.0;
+    cudaMemcpy(&host_sum, d_out, sizeof(double), cudaMemcpyDeviceToHost);
+    cudaFree(d_out);
+    if (free_X) cudaFree(d_X);
+
+    *out_val = (p == 2.0) ? sqrt(host_sum) : pow(host_sum, 1.0 / p);
     return 1;
 }
 

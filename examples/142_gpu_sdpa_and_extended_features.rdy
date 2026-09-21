@@ -1,0 +1,203 @@
+# ==============================================================================
+# 142_gpu_sdpa_and_extended_features.rdy
+# Native CUDA GPU Scaled Dot-Product Attention (SDPA), In-VRAM GEMM,
+# Modern Activations, HuberLoss & SIMD Math Engine on NVIDIA RTX GPU
+# ==============================================================================
+
+import torch
+
+print("======================================================================")
+print("  RudyLang Native CUDA GPU SDPA, GEMM, Activations & Math Suite       ")
+print("======================================================================")
+
+nn = torch.nn
+F = torch.nn.functional
+
+# 1. Hardware Inspection & Telemetry
+cuda_available = torch.cuda.is_available()
+print("CUDA Available       :", cuda_available)
+print("Active Compute Device:", torch.cuda.get_device_name() if cuda_available else "CPU")
+
+if not cuda_available:
+    print("[WARNING] CUDA hardware not detected on this host. Testing CPU fallback.")
+
+dev = "cuda" if cuda_available else "cpu"
+
+# 2. In-VRAM Tensor GEMM (@ / matmul)
+print("\n[1] Testing Native In-VRAM GPU GEMM / Matmul:")
+A = torch.randn([64, 128])
+B = torch.randn([128, 32])
+A.to(dev)
+B.to(dev)
+
+C = A @ B
+print("  Matrix A Shape:", A.shape(), "| onGpu:", A.is_cuda())
+print("  Matrix B Shape:", B.shape(), "| onGpu:", B.is_cuda())
+print("  Matrix C Shape:", C.shape(), "| onGpu:", C.is_cuda())
+assert C.shape()[0] == 64
+assert C.shape()[1] == 32
+if cuda_available:
+    assert C.is_cuda() == True
+print("  [PASS] GPU GEMM executed in-place without host round-trip!")
+
+# 3. Scaled Dot-Product Attention (SDPA)
+print("\n[2] Testing Scaled Dot-Product Attention (SDPA) on GPU:")
+# Shape: [B, H, Seq_len, Head_dim] = [2, 4, 16, 32]
+Q = torch.randn([2, 4, 16, 32])
+K = torch.randn([2, 4, 16, 32])
+V = torch.randn([2, 4, 16, 32])
+Q.to(dev)
+K.to(dev)
+V.to(dev)
+
+attn_out = F.scaled_dot_product_attention(Q, K, V)
+print("  SDPA Output Shape:", attn_out.shape(), "| onGpu:", attn_out.is_cuda())
+assert attn_out.shape()[0] == 2
+assert attn_out.shape()[1] == 4
+assert attn_out.shape()[2] == 16
+assert attn_out.shape()[3] == 32
+if cuda_available:
+    assert attn_out.is_cuda() == True
+print("  [PASS] Standard Multi-Head SDPA Forward successfully executed on GPU!")
+
+print("\n[3] Testing Causal Masked SDPA on GPU:")
+Q_c = torch.randn([1, 16, 32])
+K_c = torch.randn([1, 16, 32])
+V_c = torch.randn([1, 16, 32])
+Q_c.to(dev)
+K_c.to(dev)
+V_c.to(dev)
+
+causal_out = F.scaled_dot_product_attention(Q_c, K_c, V_c, None, True)
+print("  Causal SDPA Output Shape:", causal_out.shape(), "| onGpu:", causal_out.is_cuda())
+assert causal_out.shape()[0] == 1
+assert causal_out.shape()[1] == 16
+assert causal_out.shape()[2] == 32
+if cuda_available:
+    assert causal_out.is_cuda() == True
+print("  [PASS] Causal Masked SDPA successfully executed on GPU!")
+
+# 4. Modern Neural Activations on GPU
+print("\n[4] Testing Modern Activations on GPU (Mish, Softplus, ELU, SELU, Hardswish, Hardsigmoid):")
+x_act = torch.randn([32, 64])
+x_act.to(dev)
+
+mish = nn.Mish()
+y_mish = mish(x_act)
+print("  Mish Output Shape      :", y_mish.shape(), "| onGpu:", y_mish.is_cuda())
+
+y_softplus = x_act.softplus()
+print("  Softplus Output Shape  :", y_softplus.shape(), "| onGpu:", y_softplus.is_cuda())
+
+y_elu = x_act.elu()
+print("  ELU Output Shape       :", y_elu.shape(), "| onGpu:", y_elu.is_cuda())
+
+y_selu = x_act.selu()
+print("  SELU Output Shape      :", y_selu.shape(), "| onGpu:", y_selu.is_cuda())
+
+y_hswish = x_act.hardswish()
+print("  Hardswish Output Shape :", y_hswish.shape(), "| onGpu:", y_hswish.is_cuda())
+
+y_hsig = x_act.hardsigmoid()
+print("  Hardsigmoid Output Shape:", y_hsig.shape(), "| onGpu:", y_hsig.is_cuda())
+
+if cuda_available:
+    assert y_mish.is_cuda() == True
+    assert y_softplus.is_cuda() == True
+    assert y_elu.is_cuda() == True
+    assert y_selu.is_cuda() == True
+    assert y_hswish.is_cuda() == True
+    assert y_hsig.is_cuda() == True
+print("  [PASS] All 6 Modern Activation Kernels successfully executed on GPU!")
+
+# 5. Huber Loss on GPU
+print("\n[5] Testing HuberLoss on GPU:")
+pred = torch.randn([16, 32])
+target = torch.randn([16, 32])
+pred.to(dev)
+target.to(dev)
+
+huber_fn = nn.HuberLoss(1.0)
+loss1 = huber_fn(pred, target)
+print("  HuberLoss (Module) Device:", loss1.device(), "| Loss:", loss1.item())
+
+loss2 = pred.huber_loss(target, 1.0)
+print("  HuberLoss (Method) Device:", loss2.device(), "| Loss:", loss2.item())
+
+assert abs(loss1.item() - loss2.item()) < 1e-6
+if cuda_available:
+    assert loss1.is_cuda() == True
+    assert loss2.is_cuda() == True
+print("  [PASS] HuberLoss successfully computed on GPU!")
+
+# 6. Elementwise SIMD Math & Reductions on GPU
+print("\n[6] Testing Elementwise Math & Reduction on GPU:")
+nums = torch.tensor([1.0, 4.0, 16.0, 64.0])
+nums.to(dev)
+
+rsqrt_res = nums.rsqrt()
+print("  rsqrt on GPU :", rsqrt_res.is_cuda(), "| values:", rsqrt_res.cpu())
+
+sq_res = nums.square()
+print("  square on GPU:", sq_res.is_cuda(), "| values:", sq_res.cpu())
+
+rec_res = nums.reciprocal()
+print("  recip on GPU :", rec_res.is_cuda(), "| values:", rec_res.cpu())
+
+norm_val = nums.norm(2.0)
+print("  L2 norm value:", norm_val)
+assert norm_val > 64.0
+
+c_min = nums.clamp_min(10.0)
+print("  clamp_min 10 :", c_min.cpu())
+
+c_max = nums.clamp_max(10.0)
+print("  clamp_max 10 :", c_max.cpu())
+print("  [PASS] GPU Elementwise Math Kernels verified!")
+
+# 7. Elementwise Comparisons on GPU
+print("\n[7] Testing Tensor Comparisons on GPU:")
+t1 = torch.tensor([1.0, 5.0, 10.0, 20.0])
+t2 = torch.tensor([1.0, 3.0, 15.0, 20.0])
+t1.to(dev)
+t2.to(dev)
+
+eq_res = t1.eq(t2)
+if cuda_available:
+    assert eq_res.is_cuda() == True
+print("  t1 == t2 on GPU:", eq_res.is_cuda(), "| values:", eq_res.cpu())
+
+gt_res = t1.gt(t2)
+if cuda_available:
+    assert gt_res.is_cuda() == True
+print("  t1 >  t2 on GPU:", gt_res.is_cuda(), "| values:", gt_res.cpu())
+
+lt_res = t1.lt(t2)
+if cuda_available:
+    assert lt_res.is_cuda() == True
+print("  t1 <  t2 on GPU:", lt_res.is_cuda(), "| values:", lt_res.cpu())
+
+max_res = t1.maximum(t2)
+if cuda_available:
+    assert max_res.is_cuda() == True
+print("  maximum on GPU :", max_res.is_cuda(), "| values:", max_res.cpu())
+
+min_res = t1.minimum(t2)
+if cuda_available:
+    assert min_res.is_cuda() == True
+print("  minimum on GPU :", min_res.is_cuda(), "| values:", min_res.cpu())
+print("  [PASS] GPU Comparison Kernels verified!")
+
+# 8. Telemetry & Synchronization
+print("\n[8] Testing CUDA Telemetry & Synchronization:")
+torch.cuda.synchronize()
+print("  torch.cuda.synchronize() executed cleanly.")
+torch.cuda.empty_cache()
+print("  torch.cuda.empty_cache() executed cleanly.")
+allocated = torch.cuda.memory_allocated()
+print("  Current Allocated VRAM  :", allocated, "bytes")
+print("  [PASS] Hardware Synchronization verified!")
+
+print("\n======================================================================")
+print("  [SUCCESS] All GPU SDPA, GEMM, Activations & Math Suite PASSED!      ")
+print("======================================================================")

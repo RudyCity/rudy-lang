@@ -1,5 +1,6 @@
 #include "rudy/ai/nn.h"
 #include "rudy/ai/nn_extra.h"
+#include "rudy/ai/torch_ops.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_advanced_arch.h"
 #include "rudy/ai/ai_frontier_arch.h"
@@ -794,6 +795,27 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     }
     if (strcmp(typeName, "LeakyReLU") == 0) {
         return IS_TENSOR(args[0]) ? OBJ_VAL(autogradLeakyReLU(AS_TENSOR(args[0]), 0.01)) : args[0];
+    }
+    if (strcmp(typeName, "Mish") == 0) {
+        return nnMishNative(argCount, args);
+    }
+    if (strcmp(typeName, "Softplus") == 0) {
+        return nnSoftplusNative(argCount, args);
+    }
+    if (strcmp(typeName, "ELU") == 0) {
+        return nnELUNative(argCount, args);
+    }
+    if (strcmp(typeName, "SELU") == 0) {
+        return nnSELUNative(argCount, args);
+    }
+    if (strcmp(typeName, "Hardswish") == 0) {
+        return nnHardswishNative(argCount, args);
+    }
+    if (strcmp(typeName, "Hardsigmoid") == 0) {
+        return nnHardsigmoidNative(argCount, args);
+    }
+    if (strcmp(typeName, "HuberLoss") == 0 && argCount >= 2) {
+        return nnHuberLossNative(argCount, args);
     }
     Value trainingLayerRes;
     if (nnForwardTrainingLayers(typeName, dict, argCount, args, &trainingLayerRes)) {

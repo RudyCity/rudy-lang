@@ -57,4 +57,16 @@ bool nnForwardGpuRMSNorm(ObjTensor* x, ObjTensor* gamma, double eps, ObjTensor**
 bool nnForwardGpuLayerNorm(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, double eps, ObjTensor** outTensor);
 bool nnForwardGpuCrossEntropy(ObjTensor* logits, ObjTensor* target, ObjTensor** outLoss);
 
+// Scaled Dot-Product Attention (SDPA)
+bool cudaSDPAForward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* mask, ObjTensor* out, double scale, bool is_causal);
+
+// Huber Loss Forward & Backward
+bool cudaHuberLossForward(ObjTensor* pred, ObjTensor* target, ObjTensor* loss, double delta);
+bool cudaHuberLossBackward(ObjTensor* pred, ObjTensor* target, ObjTensor* grad_loss, ObjTensor* dx, double delta);
+
+// Elementwise Math & Binary Kernels
+bool cudaElemMathForward(ObjTensor* in, ObjTensor* out, int op_code, double scalar_param);
+bool cudaElemBinaryForward(ObjTensor* a, ObjTensor* b, ObjTensor* out, int op_code);
+bool cudaNormForward(ObjTensor* in, double* out_val, double p);
+
 #endif // RUDY_CUDA_AUTOGRAD_H

@@ -10,7 +10,9 @@
 #include "rudy/ai/ai_frontier_arch.h"
 #include "rudy/ai/ai_generation.h"
 #include "rudy/ai/ai_retrain_distill.h"
+#include "rudy/ai/ai_training.h"
 #include "rudy/ai/autograd.h"
+#include "rudy/ai/cuda_autograd.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -184,6 +186,14 @@ Value torchScaledDotProductAttentionNative(int argCount, Value* args) {
 
     ObjTensor* outT = newTensor(q->ndim, outShape);
     push(OBJ_VAL(outT));
+
+    // Direct GPU Scaled Dot-Product Attention (SDPA)
+    if (cudaAutogradIsAvailable() && (q->onGpu || k->onGpu || v->onGpu)) {
+        if (cudaSDPAForward(q, k, v, attn_mask, outT, scale, is_causal)) {
+            pop();
+            return OBJ_VAL(outT);
+        }
+    }
 
     const double* qData = tensorGetDataOrDequant(q);
     const double* kData = tensorGetDataOrDequant(k);
@@ -851,6 +861,660 @@ Value torchQuantizeTernarySTENative(int argCount, Value* args) {
     return OBJ_VAL(q);
 }
 
+// ==============================================================================
+// Math & Elementwise Operations
+// ==============================================================================
+
+Value torchRsqrtNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.rsqrt(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 0, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorRsqrt(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchSignNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.sign(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 3, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorSign(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchRoundNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.round(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 4, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorRound(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchFloorNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.floor(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 5, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorFloor(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchCeilNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.ceil(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 6, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorCeil(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchTruncNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.trunc(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 7, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorTrunc(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchLog1pNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.log1p(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 8, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        out->data[i] = log1p(src[i]);
+    }
+    return pop();
+}
+
+Value torchExpm1Native(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.expm1(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 9, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        out->data[i] = expm1(src[i]);
+    }
+    return pop();
+}
+
+Value torchSquareNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.square(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 1, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorSquare(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchReciprocalNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.reciprocal(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 2, 0.0);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorReciprocal(src, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchMaximumNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.maximum(a, b) requires at least two arguments, first must be a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    push(OBJ_VAL(out));
+
+    if (IS_TENSOR(args[1])) {
+        ObjTensor* b = AS_TENSOR(args[1]);
+        if (a->totalElements == b->totalElements && (a->onGpu || b->onGpu) && cudaAutogradIsAvailable()) {
+            if (cudaElemBinaryForward(a, b, out, 0)) {
+                return pop();
+            }
+        }
+        const double* aData = tensorGetDataOrDequant(a);
+        const double* bData = tensorGetDataOrDequant(b);
+        if (a->totalElements == b->totalElements) {
+            simdVectorMaxVec(aData, bData, out->data, (size_t)a->totalElements);
+        } else {
+            int64_t bCount = b->totalElements;
+            for (int64_t i = 0; i < a->totalElements; i++) {
+                double vb = bCount > 0 ? bData[i % bCount] : 0.0;
+                out->data[i] = aData[i] > vb ? aData[i] : vb;
+            }
+        }
+    } else if (IS_NUMBER(args[1])) {
+        double val = AS_NUMBER(args[1]);
+        const double* aData = tensorGetDataOrDequant(a);
+        for (int64_t i = 0; i < a->totalElements; i++) {
+            out->data[i] = aData[i] > val ? aData[i] : val;
+        }
+    } else {
+        runtimeError("torch.maximum: second argument must be a tensor or number.");
+        pop();
+        return NONE_VAL;
+    }
+    return pop();
+}
+
+Value torchMinimumNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.minimum(a, b) requires at least two arguments, first must be a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* a = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(a->ndim, a->shape);
+    push(OBJ_VAL(out));
+
+    if (IS_TENSOR(args[1])) {
+        ObjTensor* b = AS_TENSOR(args[1]);
+        if (a->totalElements == b->totalElements && (a->onGpu || b->onGpu) && cudaAutogradIsAvailable()) {
+            if (cudaElemBinaryForward(a, b, out, 1)) {
+                return pop();
+            }
+        }
+        const double* aData = tensorGetDataOrDequant(a);
+        const double* bData = tensorGetDataOrDequant(b);
+        if (a->totalElements == b->totalElements) {
+            simdVectorMinVec(aData, bData, out->data, (size_t)a->totalElements);
+        } else {
+            int64_t bCount = b->totalElements;
+            for (int64_t i = 0; i < a->totalElements; i++) {
+                double vb = bCount > 0 ? bData[i % bCount] : 0.0;
+                out->data[i] = aData[i] < vb ? aData[i] : vb;
+            }
+        }
+    } else if (IS_NUMBER(args[1])) {
+        double val = AS_NUMBER(args[1]);
+        const double* aData = tensorGetDataOrDequant(a);
+        for (int64_t i = 0; i < a->totalElements; i++) {
+            out->data[i] = aData[i] < val ? aData[i] : val;
+        }
+    } else {
+        runtimeError("torch.minimum: second argument must be a tensor or number.");
+        pop();
+        return NONE_VAL;
+    }
+    return pop();
+}
+
+Value torchClampMinNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("torch.clamp_min(input, min) requires a tensor and number.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    double minVal = AS_NUMBER(args[1]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 10, minVal);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorClamp(src, minVal, 1e18, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+Value torchClampMaxNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("torch.clamp_max(input, max) requires a tensor and number.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    double maxVal = AS_NUMBER(args[1]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    if (in->onGpu && cudaAutogradIsAvailable()) {
+        cudaElemMathForward(in, out, 11, maxVal);
+        return pop();
+    }
+    const double* src = tensorGetDataOrDequant(in);
+    simdVectorClamp(src, -1e18, maxVal, out->data, (size_t)in->totalElements);
+    return pop();
+}
+
+// ==============================================================================
+// Neural Network Activations & Layers
+// ==============================================================================
+
+Value nnMishNative(int argCount, Value* args) {
+    if (argCount == 0) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Mish", 4)));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* in = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(in->ndim, in->shape);
+        push(OBJ_VAL(out));
+        if (in->onGpu && cudaAutogradIsAvailable()) {
+            cudaActivationForward(in, out, 5);
+            return pop();
+        }
+        const double* src = tensorGetDataOrDequant(in);
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            double x = src[i];
+            double sp = (x > 20.0) ? x : log1p(exp(x));
+            out->data[i] = x * tanh(sp);
+        }
+        return pop();
+    } else if (IS_NUMBER(args[0])) {
+        double x = AS_NUMBER(args[0]);
+        double sp = (x > 20.0) ? x : log1p(exp(x));
+        return FLOAT_VAL(x * tanh(sp));
+    }
+    return args[0];
+}
+
+Value nnSoftplusNative(int argCount, Value* args) {
+    double beta = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    double threshold = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 20.0;
+    if (argCount == 0 || (argCount <= 2 && !IS_TENSOR(args[0]) && !IS_NUMBER(args[0]))) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Softplus", 8)));
+        dictSet(d, OBJ_VAL(copyString("beta", 4)), FLOAT_VAL(beta));
+        dictSet(d, OBJ_VAL(copyString("threshold", 9)), FLOAT_VAL(threshold));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* in = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(in->ndim, in->shape);
+        push(OBJ_VAL(out));
+        if (in->onGpu && cudaAutogradIsAvailable() && beta == 1.0 && threshold >= 20.0) {
+            cudaActivationForward(in, out, 6);
+            return pop();
+        }
+        const double* src = tensorGetDataOrDequant(in);
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            double bx = beta * src[i];
+            out->data[i] = (bx > threshold) ? src[i] : (log1p(exp(bx)) / beta);
+        }
+        return pop();
+    } else if (IS_NUMBER(args[0])) {
+        double x = AS_NUMBER(args[0]);
+        double bx = beta * x;
+        return FLOAT_VAL((bx > threshold) ? x : (log1p(exp(bx)) / beta));
+    }
+    return args[0];
+}
+
+Value nnELUNative(int argCount, Value* args) {
+    double alpha = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    if (argCount == 0 || (argCount == 1 && !IS_TENSOR(args[0]) && !IS_NUMBER(args[0]))) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("ELU", 3)));
+        dictSet(d, OBJ_VAL(copyString("alpha", 5)), FLOAT_VAL(alpha));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* in = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(in->ndim, in->shape);
+        push(OBJ_VAL(out));
+        if (in->onGpu && cudaAutogradIsAvailable() && alpha == 1.0) {
+            cudaActivationForward(in, out, 7);
+            return pop();
+        }
+        const double* src = tensorGetDataOrDequant(in);
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            double x = src[i];
+            out->data[i] = (x > 0.0) ? x : (alpha * expm1(x));
+        }
+        return pop();
+    } else if (IS_NUMBER(args[0])) {
+        double x = AS_NUMBER(args[0]);
+        return FLOAT_VAL((x > 0.0) ? x : (alpha * expm1(x)));
+    }
+    return args[0];
+}
+
+Value nnSELUNative(int argCount, Value* args) {
+    const double scale = 1.0507009873554804934193349852946;
+    const double alpha = 1.6732632423543772848170429916717;
+    if (argCount == 0) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("SELU", 4)));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* in = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(in->ndim, in->shape);
+        push(OBJ_VAL(out));
+        if (in->onGpu && cudaAutogradIsAvailable()) {
+            cudaActivationForward(in, out, 8);
+            return pop();
+        }
+        const double* src = tensorGetDataOrDequant(in);
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            double x = src[i];
+            out->data[i] = scale * ((x > 0.0) ? x : (alpha * expm1(x)));
+        }
+        return pop();
+    } else if (IS_NUMBER(args[0])) {
+        double x = AS_NUMBER(args[0]);
+        return FLOAT_VAL(scale * ((x > 0.0) ? x : (alpha * expm1(x))));
+    }
+    return args[0];
+}
+
+Value nnHardswishNative(int argCount, Value* args) {
+    if (argCount == 0) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Hardswish", 9)));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* in = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(in->ndim, in->shape);
+        push(OBJ_VAL(out));
+        if (in->onGpu && cudaAutogradIsAvailable()) {
+            cudaActivationForward(in, out, 9);
+            return pop();
+        }
+        const double* src = tensorGetDataOrDequant(in);
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            double x = src[i];
+            double relu6 = x + 3.0;
+            if (relu6 < 0.0) relu6 = 0.0;
+            else if (relu6 > 6.0) relu6 = 6.0;
+            out->data[i] = x * relu6 / 6.0;
+        }
+        return pop();
+    } else if (IS_NUMBER(args[0])) {
+        double x = AS_NUMBER(args[0]);
+        double relu6 = x + 3.0;
+        if (relu6 < 0.0) relu6 = 0.0;
+        else if (relu6 > 6.0) relu6 = 6.0;
+        return FLOAT_VAL(x * relu6 / 6.0);
+    }
+    return args[0];
+}
+
+Value nnHardsigmoidNative(int argCount, Value* args) {
+    if (argCount == 0) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("Hardsigmoid", 11)));
+        return pop();
+    }
+    if (IS_TENSOR(args[0])) {
+        ObjTensor* in = AS_TENSOR(args[0]);
+        ObjTensor* out = newTensor(in->ndim, in->shape);
+        push(OBJ_VAL(out));
+        if (in->onGpu && cudaAutogradIsAvailable()) {
+            cudaActivationForward(in, out, 10);
+            return pop();
+        }
+        const double* src = tensorGetDataOrDequant(in);
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            double relu6 = src[i] + 3.0;
+            if (relu6 < 0.0) relu6 = 0.0;
+            else if (relu6 > 6.0) relu6 = 6.0;
+            out->data[i] = relu6 / 6.0;
+        }
+        return pop();
+    } else if (IS_NUMBER(args[0])) {
+        double x = AS_NUMBER(args[0]);
+        double relu6 = x + 3.0;
+        if (relu6 < 0.0) relu6 = 0.0;
+        else if (relu6 > 6.0) relu6 = 6.0;
+        return FLOAT_VAL(relu6 / 6.0);
+    }
+    return args[0];
+}
+
+// ==============================================================================
+// Loss Functions
+// ==============================================================================
+
+Value nnHuberLossNative(int argCount, Value* args) {
+    double delta = 1.0;
+    if (argCount < 2) {
+        if (argCount >= 1 && IS_NUMBER(args[0])) delta = AS_NUMBER(args[0]);
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("HuberLoss", 9)));
+        dictSet(d, OBJ_VAL(copyString("delta", 5)), FLOAT_VAL(delta));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("HuberLoss requires two tensors (input, target).");
+        return NONE_VAL;
+    }
+    ObjTensor* input = AS_TENSOR(args[0]);
+    ObjTensor* target = AS_TENSOR(args[1]);
+    if (argCount >= 3 && IS_NUMBER(args[2])) delta = AS_NUMBER(args[2]);
+
+    if ((input->onGpu || target->onGpu) && cudaAutogradIsAvailable()) {
+        int64_t shape[] = {1};
+        ObjTensor* out = newTensor(1, shape);
+        push(OBJ_VAL(out));
+        if (cudaHuberLossForward(input, target, out, delta)) {
+            return pop();
+        }
+        pop();
+    }
+
+    const double* p = tensorGetDataOrDequant(input);
+    const double* t = tensorGetDataOrDequant(target);
+    int64_t count = input->totalElements < target->totalElements ? input->totalElements : target->totalElements;
+
+    double sumLoss = 0.0;
+    for (int64_t i = 0; i < count; i++) {
+        double diff = fabs(p[i] - t[i]);
+        if (diff < delta) {
+            sumLoss += 0.5 * diff * diff;
+        } else {
+            sumLoss += delta * (diff - 0.5 * delta);
+        }
+    }
+    double loss = count > 0 ? (sumLoss / (double)count) : 0.0;
+
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    out->data[0] = loss;
+    return OBJ_VAL(out);
+}
+
+// ==============================================================================
+// Functional Utilities
+// ==============================================================================
+
+Value functionalPadNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("F.pad(input, pad, [mode='constant', value=0.0]) requires tensor and pad list.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjList* padList = AS_LIST(args[1]);
+    double padVal = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
+
+    int padPairs = padList->items.count / 2;
+    int64_t outShape[8];
+    for (int i = 0; i < in->ndim; i++) outShape[i] = in->shape[i];
+
+    int64_t padBefore[8] = {0};
+    int64_t padAfter[8] = {0};
+
+    for (int p = 0; p < padPairs && p < in->ndim; p++) {
+        int dim = in->ndim - 1 - p;
+        int64_t p0 = IS_NUMBER(padList->items.values[p * 2]) ? (int64_t)AS_NUMBER(padList->items.values[p * 2]) : 0;
+        int64_t p1 = IS_NUMBER(padList->items.values[p * 2 + 1]) ? (int64_t)AS_NUMBER(padList->items.values[p * 2 + 1]) : 0;
+        padBefore[dim] = p0;
+        padAfter[dim] = p1;
+        outShape[dim] = in->shape[dim] + p0 + p1;
+    }
+
+    ObjTensor* out = newTensor(in->ndim, outShape);
+    push(OBJ_VAL(out));
+
+    for (int64_t i = 0; i < out->totalElements; i++) out->data[i] = padVal;
+
+    int64_t inStrides[8];
+    int64_t outStrides[8];
+    inStrides[in->ndim - 1] = 1;
+    outStrides[in->ndim - 1] = 1;
+    for (int d = in->ndim - 2; d >= 0; d--) {
+        inStrides[d] = inStrides[d + 1] * in->shape[d + 1];
+        outStrides[d] = outStrides[d + 1] * outShape[d + 1];
+    }
+
+    const double* src = tensorGetDataOrDequant(in);
+    double* dst = out->data;
+
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        int64_t rem = i;
+        int64_t outIdx = 0;
+        for (int d = 0; d < in->ndim; d++) {
+            int64_t coord = rem / inStrides[d];
+            rem %= inStrides[d];
+            outIdx += (coord + padBefore[d]) * outStrides[d];
+        }
+        dst[outIdx] = src[i];
+    }
+
+    return pop();
+}
+
+Value functionalOneHotNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("F.one_hot(tensor, [num_classes=-1]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t numClasses = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : -1;
+
+    const double* src = tensorGetDataOrDequant(in);
+    if (numClasses <= 0) {
+        double maxVal = 0.0;
+        for (int64_t i = 0; i < in->totalElements; i++) {
+            if (src[i] > maxVal) maxVal = src[i];
+        }
+        numClasses = (int64_t)maxVal + 1;
+        if (numClasses <= 0) numClasses = 1;
+    }
+
+    int outNdim = in->ndim + 1;
+    if (outNdim > 8) outNdim = 8;
+    int64_t outShape[8];
+    for (int i = 0; i < in->ndim; i++) outShape[i] = in->shape[i];
+    outShape[in->ndim] = numClasses;
+
+    ObjTensor* out = newTensor(outNdim, outShape);
+    push(OBJ_VAL(out));
+    memset(out->data, 0, sizeof(double) * (size_t)out->totalElements);
+
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        int64_t cls = (int64_t)src[i];
+        if (cls >= 0 && cls < numClasses) {
+            out->data[i * numClasses + cls] = 1.0;
+        }
+    }
+
+    return pop();
+}
+
+Value functionalLogSoftmaxNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("F.log_softmax(input, [dim=-1]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* sm = autogradSoftmax(AS_TENSOR(args[0]), argCount >= 2 && IS_NUMBER(args[1]) ? (int)AS_NUMBER(args[1]) : -1);
+    if (sm == NULL) return NONE_VAL;
+    push(OBJ_VAL(sm));
+    ObjTensor* out = autogradLog(sm);
+    pop();
+    return OBJ_VAL(out);
+}
+
 void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "split", torchSplitNative, -1);
     defineNativeInTable(&torchMod->globals, "chunk", torchChunkNative, -1);
@@ -861,7 +1525,23 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "cumsum", torchCumsumNative, -1);
     defineNativeInTable(&torchMod->globals, "quantize_ternary_ste", torchQuantizeTernarySTENative, 1);
 
-    // Register extended tensor manipulation operations (triu, tril, masked_fill, permute, gather, full)
+    // Math & Elementwise Operations
+    defineNativeInTable(&torchMod->globals, "rsqrt", torchRsqrtNative, 1);
+    defineNativeInTable(&torchMod->globals, "sign", torchSignNative, 1);
+    defineNativeInTable(&torchMod->globals, "round", torchRoundNative, 1);
+    defineNativeInTable(&torchMod->globals, "floor", torchFloorNative, 1);
+    defineNativeInTable(&torchMod->globals, "ceil", torchCeilNative, 1);
+    defineNativeInTable(&torchMod->globals, "trunc", torchTruncNative, 1);
+    defineNativeInTable(&torchMod->globals, "log1p", torchLog1pNative, 1);
+    defineNativeInTable(&torchMod->globals, "expm1", torchExpm1Native, 1);
+    defineNativeInTable(&torchMod->globals, "square", torchSquareNative, 1);
+    defineNativeInTable(&torchMod->globals, "reciprocal", torchReciprocalNative, 1);
+    defineNativeInTable(&torchMod->globals, "maximum", torchMaximumNative, 2);
+    defineNativeInTable(&torchMod->globals, "minimum", torchMinimumNative, 2);
+    defineNativeInTable(&torchMod->globals, "clamp_min", torchClampMinNative, 2);
+    defineNativeInTable(&torchMod->globals, "clamp_max", torchClampMaxNative, 2);
+
+    // Register extended tensor manipulation operations
     registerTorchTensorOpsModule(torchMod);
 
     ObjModule* nnMod = getOrCreateModule("torch.nn");
@@ -870,6 +1550,15 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&nnMod->globals, "BCEWithLogitsLoss", nnBCEWithLogitsLossNative, -1);
     defineNativeInTable(&nnMod->globals, "KVCache", torchKVCacheNative, -1);
     defineNativeInTable(&nnMod->globals, "SwiGLU", nnSwiGLUNative, -1);
+    defineNativeInTable(&nnMod->globals, "Mish", nnMishNative, -1);
+    defineNativeInTable(&nnMod->globals, "Softplus", nnSoftplusNative, -1);
+    defineNativeInTable(&nnMod->globals, "ELU", nnELUNative, -1);
+    defineNativeInTable(&nnMod->globals, "SELU", nnSELUNative, -1);
+    defineNativeInTable(&nnMod->globals, "Hardswish", nnHardswishNative, -1);
+    defineNativeInTable(&nnMod->globals, "Hardsigmoid", nnHardsigmoidNative, -1);
+    defineNativeInTable(&nnMod->globals, "KLDivLoss", nnKLDivLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "HuberLoss", nnHuberLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "SmoothL1Loss", nnSmoothL1LossNative, -1);
 
     ObjModule* functionalMod = getOrCreateModule("torch.nn.functional");
     defineNativeInTable(&functionalMod->globals, "silu", nnSiLUNative, 1);
@@ -879,6 +1568,18 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&functionalMod->globals, "swiglu", torchSwiGLUNative, 2);
     defineNativeInTable(&functionalMod->globals, "glu", torchGLUNative, -1);
     defineNativeInTable(&functionalMod->globals, "distill_step", torchDistillStepNative, -1);
+    defineNativeInTable(&functionalMod->globals, "mish", nnMishNative, 1);
+    defineNativeInTable(&functionalMod->globals, "softplus", nnSoftplusNative, -1);
+    defineNativeInTable(&functionalMod->globals, "elu", nnELUNative, -1);
+    defineNativeInTable(&functionalMod->globals, "selu", nnSELUNative, 1);
+    defineNativeInTable(&functionalMod->globals, "hardswish", nnHardswishNative, 1);
+    defineNativeInTable(&functionalMod->globals, "hardsigmoid", nnHardsigmoidNative, 1);
+    defineNativeInTable(&functionalMod->globals, "kl_div", nnKLDivLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "huber_loss", nnHuberLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "smooth_l1_loss", nnSmoothL1LossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "pad", functionalPadNative, -1);
+    defineNativeInTable(&functionalMod->globals, "one_hot", functionalOneHotNative, -1);
+    defineNativeInTable(&functionalMod->globals, "log_softmax", functionalLogSoftmaxNative, -1);
 
     ObjModule* quantMod = getOrCreateModule("torch.quant");
     defineNativeInTable(&quantMod->globals, "gemv", torchQuantGemvNative, -1);
@@ -890,4 +1591,5 @@ void registerTorchOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&genMod->globals, "generate", torchGenerationGenerateNative, -1);
     tableSet(&torchMod->globals, copyString("generation", 10), OBJ_VAL(genMod));
 }
+
 

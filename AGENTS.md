@@ -44,6 +44,10 @@ rudy examples/28_actor_model_concurrency.rdy                  # Lock-free actor 
 rudy examples/121_neural_assembly_inference.rdy              # Neural Assembly (.rasm) inference
 rudy examples/124_gguf_vs_rmdl_side_by_side_100_questions.rdy # GGUF vs RMDL 100 questions
 rudy examples/126_tri_benchmark_100_questions.rdy            # Tri-benchmark (GGUF, RMDL, RASM)
+rudy examples/137_torch_extended_features.rdy                # PyTorch parity, linalg, SIMD math, activations & losses
+rudy examples/140_gpu_autograd_neural_engine.rdy             # Native CUDA GPU Autograd, Linear, Embedding, RMSNorm & AdamW
+rudy examples/141_gpu_advanced_neural_architectures.rdy      # GPU LayerNorm, RoPE, Activations, SGD & CrossEntropy
+rudy examples/142_gpu_sdpa_and_extended_features.rdy         # GPU SDPA, GEMM, HuberLoss, SIMD math & CUDA telemetry
 rudy skills examples                                        # Re-sync examples to ./examples/
 rudy skills rudy-examples                                   # Re-sync examples to ./rudy-examples/
 ```
@@ -131,6 +135,24 @@ rudy skills rudy-examples                                   # Re-sync examples t
 21. **Zero-Convert In-Place GGUF Execution (`mmap`)**:
     - Eksekusi model `.gguf` baik melalui CLI (`rudy run-model <model.gguf> --prompt "<text>"`) maupun via skrip (`torch.load_model("<model.gguf>")`) wajib berjalan secara langsung (*in-place*) memanfaatkan memory mapping (`mmap`) dengan offload hardware CUDA secara otomatis tanpa konversi ke `.rmdl` dan tanpa menuliskan file temporary apapun ke disk (mencegah kehabisan ruang disk pada model besar seperti 27B+).
     - Objek model GGUF in-memory (`GGUFModule`) mengekspos metode standar `.generate(prompt, options)` dan `.chat(prompt, options)` dengan kecepatan inferensi penuh (~140–190 tok/s pada GPU CUDA RTX 3070).
+22. **Comprehensive PyTorch API Parity & Linear Algebra (`torch` & `torch.linalg`)**:
+    - Seluruh operasi tensor inti menyediakan kesetaraan API PyTorch modern dengan akselerasi AVX2 SIMD:
+      - **SIMD Elementary Math**: `torch.rsqrt`, `sign`, `round`, `floor`, `ceil`, `trunc`, `log1p`, `expm1`, `square`, `reciprocal`, `maximum`, `minimum`, `clamp_min`, `clamp_max`.
+      - **Tensor Comparisons & Booleans**: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `all`, `any`, `allclose`, `isnan`, `isinf`, `isfinite`, `nonzero`.
+      - **Advanced Indexing & Slicing**: `repeat`, `tile`, `expand`, `roll`, `flip`, `index_select`, `scatter`, `diag`, `diagonal`, `trace`, `sort`, `argsort`, `narrow`, `unbind`.
+      - **Dedicated Linear Algebra Engine**: `torch.linalg.norm`, `torch.linalg.inv`, `torch.linalg.det`, `torch.linalg.matrix_power`, `torch.linalg.cross`, serta `torch.outer`, `torch.inner`, `torch.kron`, `torch.cdist`.
+      - **Neural Network Activations & Losses**: `nn.Mish`, `nn.Softplus`, `nn.ELU`, `nn.SELU`, `nn.Hardswish`, `nn.Hardsigmoid`, `nn.HuberLoss`, serta functional utilities `torch.pad`, `torch.one_hot`, `torch.log_softmax`.
+      - **100% Object Method Dispatch**: Seluruh operasi dapat dipanggil langsung sebagai method pada instance tensor (`x.rsqrt()`, `x.repeat()`, `x.roll()`, `x.norm()`, `x.sort()`).
+23. **Native CUDA GPU Autograd Engine, SDPA, In-VRAM GEMM & Extended Math (`torch.cuda` / `sm_86`)**:
+    - Ekosistem `torch` terintegrasi 100% dengan akselerasi hardware NVIDIA CUDA (`rudy_cuda.dll` compute capability 8.6 / Ampere RTX 3070 Ti):
+      - **In-VRAM Zero-Round-Trip GEMM**: Operasi perkalian matriks (`@` / `tensorMatmul`) berjalan in-place pada VRAM via `cudaLinearForward` tanpa roundtrip D2H/H2D.
+      - **Hardware-Accelerated Scaled Dot-Product Attention (SDPA)**: `torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal)` mengeksekusi multi-head attention dan causal masking langsung di VRAM GPU.
+      - **Full Reverse Autograd DAG on GPU**: `loss.backward()` mempropagasi gradien analitis langsung pada memory GPU tanpa sinkronisasi host CPU, mendukung `nn.Linear`, `nn.Embedding`, `nn.RMSNorm`, `nn.LayerNorm`, `torch.apply_rotary_emb` (RoPE), dan `nn.CrossEntropyLoss`.
+      - **GPU Modern Activations**: Kernel CUDA terakselerasi untuk `nn.Mish`, `nn.Softplus`, `nn.ELU`, `nn.SELU`, `nn.Hardswish`, `nn.Hardsigmoid` (forward dan backward pass).
+      - **GPU Robust Loss**: `nn.HuberLoss(delta)` dan `.huber_loss()` berjalan langsung pada hardware CUDA dengan branchless quadratic/linear thresholding.
+      - **SIMD Vectorized GPU Elementwise Math & Comparisons**: `rsqrt`, `square`, `reciprocal`, `sign`, `round`, `floor`, `ceil`, `trunc`, `log1p`, `expm1`, `clamp_min`, `clamp_max`, `norm`, serta perbandingan tensor `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `maximum`, `minimum`.
+      - **GPU Telemetry & Device Control**: `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.synchronize()`, `torch.cuda.empty_cache()`, `torch.cuda.memory_allocated()`.
+      - **Deterministic Hardware Fallback**: Seluruh kernel GPU otomatis beralih (*fallback*) secara mulus ke AVX2 SIMD CPU jika CUDA tidak tersedia atau jika dipaksa via `RUDY_NO_GPU=1`.
 
 ---
 

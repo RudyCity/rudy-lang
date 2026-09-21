@@ -675,3 +675,133 @@ void simdVectorClamp(const double* in, double minVal, double maxVal, double* out
         out[i] = v;
     }
 }
+
+void simdVectorRsqrt(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d ones = _mm256_set1_pd(1.0);
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        __m256d sq = _mm256_sqrt_pd(v);
+        _mm256_storeu_pd(&out[i], _mm256_div_pd(ones, sq));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = (in[i] > 0.0) ? (1.0 / sqrt(in[i])) : 0.0;
+    }
+}
+
+void simdVectorSign(const double* in, double* out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        double v = in[i];
+        out[i] = (v > 0.0) ? 1.0 : ((v < 0.0) ? -1.0 : 0.0);
+    }
+}
+
+void simdVectorRound(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_round_pd(v, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = round(in[i]);
+    }
+}
+
+void simdVectorFloor(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_floor_pd(v));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = floor(in[i]);
+    }
+}
+
+void simdVectorCeil(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_ceil_pd(v));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = ceil(in[i]);
+    }
+}
+
+void simdVectorTrunc(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_round_pd(v, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = trunc(in[i]);
+    }
+}
+
+void simdVectorSquare(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_mul_pd(v, v));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = in[i] * in[i];
+    }
+}
+
+void simdVectorReciprocal(const double* in, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    __m256d ones = _mm256_set1_pd(1.0);
+    for (; i + 4 <= n; i += 4) {
+        __m256d v = _mm256_loadu_pd(&in[i]);
+        _mm256_storeu_pd(&out[i], _mm256_div_pd(ones, v));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = (in[i] != 0.0) ? (1.0 / in[i]) : 0.0;
+    }
+}
+
+void simdVectorMaxVec(const double* a, const double* b, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        _mm256_storeu_pd(&out[i], _mm256_max_pd(va, vb));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = (a[i] > b[i]) ? a[i] : b[i];
+    }
+}
+
+void simdVectorMinVec(const double* a, const double* b, double* out, size_t n) {
+    size_t i = 0;
+#if defined(RUDY_HAS_X86_INTRINSICS)
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(&a[i]);
+        __m256d vb = _mm256_loadu_pd(&b[i]);
+        _mm256_storeu_pd(&out[i], _mm256_min_pd(va, vb));
+    }
+#endif
+    for (; i < n; i++) {
+        out[i] = (a[i] < b[i]) ? a[i] : b[i];
+    }
+}
+

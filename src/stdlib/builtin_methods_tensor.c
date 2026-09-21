@@ -1,6 +1,7 @@
 #include "rudy/stdlib/builtin_internal.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/torch_tensor_ops.h"
+#include "rudy/ai/torch_ops.h"
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/ai/ai_quant_stream.h"
 
@@ -603,6 +604,275 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             if (argCount < 2) return false;
             Value fArgs[3] = { receiver, args[0], args[1] };
             *outResult = torchGatherNative(3, fArgs);
+            return true;
+        }
+
+        // Advanced Math & Elementwise Ops
+        if (strcmp(methodName, "rsqrt") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchRsqrtNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "sign") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchSignNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "round") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchRoundNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "floor") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchFloorNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "ceil") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchCeilNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "trunc") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchTruncNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "log1p") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchLog1pNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "expm1") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchExpm1Native(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "square") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchSquareNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "reciprocal") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchReciprocalNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "clamp_min") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchClampMinNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "clamp_max") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchClampMaxNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "maximum") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchMaximumNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "minimum") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchMinimumNative(2, fArgs);
+            return true;
+        }
+
+        // Boolean & Inspection Ops
+        if (strcmp(methodName, "isnan") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchIsNanNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "isinf") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchIsInfNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "isfinite") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchIsFiniteNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "all") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchAllNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "any") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchAnyNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "allclose") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[4];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 3; i++) fArgs[i + 1] = args[i];
+            *outResult = torchAllCloseNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "eq") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchEqNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "ne") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchNeNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "gt") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchGtNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "ge") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchGeNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "lt") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchLtNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "le") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchLeNative(2, fArgs);
+            return true;
+        }
+
+        // Tensor Manipulation, Indexing & Slicing
+        if (strcmp(methodName, "repeat") == 0 || strcmp(methodName, "tile") == 0) {
+            Value fArgs[9];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 8; i++) fArgs[i + 1] = args[i];
+            *outResult = torchRepeatNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "expand") == 0) {
+            Value fArgs[9];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 8; i++) fArgs[i + 1] = args[i];
+            *outResult = torchExpandNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "roll") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[3];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 2; i++) fArgs[i + 1] = args[i];
+            *outResult = torchRollNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "flip") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[2] = { receiver, args[0] };
+            *outResult = torchFlipNative(2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "index_select") == 0) {
+            if (argCount < 2) return false;
+            Value fArgs[3] = { receiver, args[0], args[1] };
+            *outResult = torchIndexSelectNative(3, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "scatter") == 0) {
+            if (argCount < 3) return false;
+            Value fArgs[4] = { receiver, args[0], args[1], args[2] };
+            *outResult = torchScatterNative(4, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "diag") == 0 || strcmp(methodName, "diagonal") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : INT_VAL(0) };
+            *outResult = torchDiagNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "trace") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchTraceNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "nonzero") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchNonzeroNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "sort") == 0) {
+            Value fArgs[3];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 2; i++) fArgs[i + 1] = args[i];
+            *outResult = torchSortNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "argsort") == 0) {
+            Value fArgs[3];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 2; i++) fArgs[i + 1] = args[i];
+            *outResult = torchArgsortNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "narrow") == 0) {
+            if (argCount < 3) return false;
+            Value fArgs[4] = { receiver, args[0], args[1], args[2] };
+            *outResult = torchNarrowNative(4, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "unbind") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : INT_VAL(0) };
+            *outResult = torchUnbindNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
+
+        // Activations as Methods
+        if (strcmp(methodName, "mish") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = nnMishNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "softplus") == 0) {
+            Value fArgs[3];
+            fArgs[0] = receiver;
+            for (int i = 0; i < argCount && i < 2; i++) fArgs[i + 1] = args[i];
+            *outResult = nnSoftplusNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "elu") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : FLOAT_VAL(1.0) };
+            *outResult = nnELUNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "selu") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = nnSELUNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "hardswish") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = nnHardswishNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "hardsigmoid") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = nnHardsigmoidNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "huber_loss") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[3] = { receiver, args[0], argCount >= 2 ? args[1] : FLOAT_VAL(1.0) };
+            *outResult = nnHuberLossNative(argCount >= 2 ? 3 : 2, fArgs);
             return true;
         }
     }

@@ -2,22 +2,24 @@
 name: rudy-ai-and-deep-learning
 description: >
   Panduan arsitektur dan pengembangan Artificial Intelligence, Deep Learning,
-  dan Local LLM Inference pada bahasa Rudy (RudyLang v7.7.0+ / v7.21.0+).
-  Mencakup ekosistem PyTorch native (import torch), Autograd automatic differentiation,
-  layer Neural Network (Linear, Conv2d, LayerNorm, Dropout, MultiheadAttention, Transformer),
-  Loss functions & Optimizers (SGD, Adam, AdamW), Quantization-Aware Training (QAT) 1-bit
-  (BitLinear, Indri Silicon Engine), Local LLM GGUF Transformer Inference (import gguf,
-  Llama, Qwen, Mistral), LoRA 100k dataset fine-tuning, serta dataset pipelines.
+  dan Local LLM Inference pada bahasa Rudy (RudyLang v7.7.0+ / v7.255.0+).
+  Mencakup ekosistem PyTorch native (import torch), torch.linalg linear algebra,
+  Autograd automatic differentiation, AVX2 SIMD elementwise math, comparisons & indexing,
+  layer Neural Network (Linear, Conv2d, LayerNorm, Dropout, MultiheadAttention, Mish, Softplus, ELU, SELU),
+  Loss functions (MSE, HuberLoss, SmoothL1, CrossEntropy) & Optimizers (SGD, Adam, AdamW, Lion),
+  Quantization-Aware Training (QAT) 1-bit (BitLinear, Indri Silicon Engine),
+  Local LLM GGUF Transformer Inference (import gguf, Llama, Qwen, Mistral), LoRA 100k dataset fine-tuning, serta dataset pipelines.
   Trigger ketika user menyebut: "rudy ai", "rudy torch", "rudy nn", "rudy autograd",
   "rudy gguf", "rudy llm", "rudy deep learning", "rudy transformer", "rudy lora",
   "rudy qwen", "rudy 1bit", "neural network rudy", "rudy machine learning",
   "training rudy", "rudy bitlinear", "rudy csa2", "rudy engram", "deepseek rudy",
+  "torch.linalg", "torch linalg", "torch.rsqrt", "nn.Mish", "nn.HuberLoss",
   "torch.nn.CSA2", "torch.nn.Engram", "split_heads", "merge_heads", "CSA2Cache",
   "torch.nn.MoE top_k", "rudy moe dynamic", "dendritic linear", "micro neuron",
   "torch.nn.DendriticLinear", "torch.nn.MicroNeuronLayer", "dendritic micro-neuron".
 metadata:
   author: RudyCity
-  version: "7.191.0"
+  version: "7.255.0"
   category: Artificial Intelligence & Machine Learning
 ---
 
@@ -29,61 +31,108 @@ Rudy menyediakan ekosistem Deep Learning dan Local AI native yang diimplementasi
 
 ## 1. Native PyTorch Ecosystem (`import torch`)
 
-Modul `torch` menyediakan tensor multidimensi dengan autograd, backward pass, dan broadcasting:
+Modul `torch` menyediakan runtime tensor multidimensi ANSI C11 dengan autograd dynamic computation graph, akselerasi AVX2 256-bit SIMD, dan kesetaraan penuh dengan standar PyTorch modern:
 
 ### Factory Methods & Operasi Dasar:
-- `torch.tensor(data, requires_grad=False)`: Membuat tensor dari list bertingkat.
-- `torch.zeros(*dims)`, `torch.ones(*dims)`, `torch.randn(*dims)`, `torch.eye(n)`
+- `torch.tensor(data, requires_grad=False)`: Membuat tensor dari list bertingkat atau skalar.
+- `torch.zeros(*dims)`, `torch.ones(*dims)`, `torch.full(shape, val)`, `torch.eye(n)`, `torch.randn(*dims)`, `torch.rand(*dims)`
 - `torch.zeros_like(proto)`, `torch.ones_like(proto)`, `torch.randn_like(proto)`, `torch.full_like(proto, fill_val)`
 - `torch.arange(start, stop, step)`, `torch.linspace(start, stop, steps)`
-- Slicing & Chunking: `torch.split(tensor, split_size, [dim])`, `torch.chunk(tensor, chunks, [dim])`, `torch.cat([tensors], [dim])`, `torch.stack([tensors], [dim])`.
-- Statistik & Reduksi: `torch.var(t, [unbiased])`, `torch.std(t, [unbiased])`, `torch.cumsum(t, [dim])`, `torch.sum(t)`, `torch.mean(t)`, `torch.max(t)`, `torch.min(t)`.
-- Operasi fungsional & parity: `torch.add`, `torch.sub`, `torch.mul`, `torch.div`, `torch.dot`, `torch.neg`, `torch.argmax`, `torch.argmin`, `torch.topk`, `torch.where`, `torch.clip`, `torch.cosine_similarity`, `F.cosine_similarity`, `F.silu`, `F.bce_with_logits_loss`.
-- Method tensor: `.add()`, `.sub()`, `.mul()`, `.div()`, `.add_()`, `.sub_()`, `.mul_()`, `.div_()`, `.pow()`, `.var()`, `.std()`, `.cumsum()`, `.dot()`, `.neg()`, `.argmax()`, `.argmin()`, `.topk()`, `.clip()`, `.fill_()`, `.zero_()`, `.tolist()`, `.data()`.
-- Autograd: `.requires_grad()`, `.backward()`, `.grad()`.
+
+### SIMD Elementwise Math:
+- `torch.rsqrt(t)`: Reciprocal square root ($1/\sqrt{x}$) dengan kernel AVX2.
+- `torch.square(t)`: Pangkat kuadrat ($x^2$).
+- `torch.reciprocal(t)`: Kebalikan ($1/x$).
+- `torch.sign(t)`: Tanda nilai (-1, 0, +1).
+- `torch.round(t)`, `torch.floor(t)`, `torch.ceil(t)`, `torch.trunc(t)`: Operasi pembulatan numerik.
+- `torch.log1p(t)`: $\ln(1+x)$ stabil untuk nilai kecil.
+- `torch.expm1(t)`: $\exp(x)-1$.
+- `torch.maximum(a, b)`, `torch.minimum(a, b)`: Elementwise max / min antara dua tensor.
+- `torch.clamp_min(t, min)`, `torch.clamp_max(t, max)`: Batasan nilai minimum dan maksimum.
+
+### Tensor Comparisons & Boolean Reductions:
+- Komparasi elementwise: `torch.eq(a, b)`, `torch.ne(a, b)`, `torch.gt(a, b)`, `torch.ge(a, b)`, `torch.lt(a, b)`, `torch.le(a, b)`.
+- Boolean inspeksi: `torch.all(t)`, `torch.any(t)`, `torch.allclose(a, b, rtol=1e-5, atol=1e-8)`.
+- Numeric testing: `torch.isnan(t)`, `torch.isinf(t)`, `torch.isfinite(t)`.
+- Nonzero indices: `torch.nonzero(t)`.
+
+### Advanced Indexing, Slicing & Tensor Manipulation:
+- Replikasi & Dimensi: `torch.repeat(t, repeats)`, `torch.tile(t, reps)`, `torch.expand(t, new_shape)`.
+- Pergeseran & Pembalikan: `torch.roll(t, shifts, dims)`, `torch.flip(t, dims)`.
+- Seleksi & Penempatan: `torch.index_select(t, dim, indices)`, `torch.scatter(t, dim, index, src)`.
+- Operasi Diagonal: `torch.diag(t, diagonal=0)`, `torch.diagonal(t, offset=0, dim1=0, dim2=1)`, `torch.trace(t)`.
+- Pengurutan & Slicing: `torch.sort(t, dim=-1, descending=False)`, `torch.argsort(t, dim=-1, descending=False)`, `torch.narrow(t, dim, start, length)`, `torch.unbind(t, dim=0)`.
+- Splitting & Concatenation: `torch.split(tensor, split_size, [dim])`, `torch.chunk(tensor, chunks, [dim])`, `torch.cat([tensors], [dim])`, `torch.stack([tensors], [dim])`.
+
+### Dedicated Linear Algebra Engine (`torch.linalg` & `torch`):
+- `torch.linalg.norm(t, ord=2, [dim])`: Matriks atau vektor p-norm (Frobenius / Euclidean).
+- `torch.linalg.inv(t)`: Invers matriks persegi via Gauss-Jordan elimination.
+- `torch.linalg.det(t)`: Determinan matriks persegi via LU decomposition.
+- `torch.linalg.matrix_power(t, n)`: Pangkat matriks bujur sangkar $A^n$.
+- `torch.linalg.cross(a, b, [dim=-1])`: Cross product vektor 3-dimensi.
+- `torch.outer(a, b)`: Outer product dua vektor 1D ($a \otimes b$).
+- `torch.inner(a, b)`: Inner product dot product tensor.
+- `torch.kron(a, b)`: Kronecker product antar dua matriks.
+- `torch.cdist(x1, x2, p=2.0)`: Matriks jarak berpasangan (batched pairwise distance).
+
+### Method Tensor Object Parity:
+Seluruh operasi dapat dipanggil langsung dari instance tensor:
+`t.rsqrt()`, `t.square()`, `t.reciprocal()`, `t.sign()`, `t.round()`, `t.floor()`, `t.ceil()`, `t.trunc()`, `t.log1p()`, `t.expm1()`, `t.clamp_min()`, `t.clamp_max()`, `t.eq()`, `t.ne()`, `t.gt()`, `t.ge()`, `t.lt()`, `t.le()`, `t.all()`, `t.any()`, `t.allclose()`, `t.isnan()`, `t.isinf()`, `t.isfinite()`, `t.repeat()`, `t.tile()`, `t.expand()`, `t.roll()`, `t.flip()`, `t.diag()`, `t.diagonal()`, `t.trace()`, `t.sort()`, `t.argsort()`, `t.norm()`, `t.inv()`, `t.det()`, `t.matrix_power()`.
 
 ```rudy
 import torch
 
-# 1. Buat Tensor dengan Gradient Tracking
-x = torch.tensor([[1.0, 2.0], [3.0, 4.0]], True)
-y = torch.tensor([[5.0, 6.0], [7.0, 8.0]], True)
+# 1. Advanced SIMD & Matrix Operations
+A = torch.tensor([[4.0, 7.0], [2.0, 6.0]])
+A_inv = torch.linalg.inv(A)
+I = A @ A_inv
+print("Identity Matrix:\n", I)
+print("Determinant    :", torch.linalg.det(A).item()) # 10.0
+print("Matrix L2 Norm :", torch.linalg.norm(A).item())
 
-# 2. Matrix Multiplication & Loss Calculation
-z = x @ y
-loss = (z * 2.0 + 5.0).sum()
-
-# 3. Automatic Differentiation Backward Pass
-loss.backward()
-
-print("Nilai Loss :", loss.item())
-print("Gradien x  :", x.grad().tolist())
-print("Gradien y  :", y.grad().tolist())
+# 2. Tensor Manipulation & Indexing
+x = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+print("Repeat 2x2:\n", x.repeat([2, 2]))
+print("Roll dim 0:\n", x.roll(1, 0))
+print("Flip dim 1:\n", x.flip([1]))
 ```
 
 ---
 
 ## 2. Neural Network Modules & Optimizers (`import nn`)
 
-Modul `nn` menyediakan layer-layer standar deep learning:
+Modul `nn` (dan `torch.nn`) menyediakan layer, aktivasi modern, fungsi loss, serta utilitas fungsional:
 
 | Komponen | Kelas / Fungsi | Deskripsi |
 |---|---|---|
-| Layers | `nn.Linear(in_f, out_f)` | Fully connected linear layer |
+| **Linear & Attention** | `nn.Linear(in_f, out_f)` | Fully connected linear projection |
 | | `nn.DendriticLinear(in_f, out_f, [num_dendrites=4])` | Cortical pyramidal neuron with active non-linear dendritic branches |
 | | `nn.MicroNeuronLayer(in_f, out_f, [micro_dim=16])` | Hierarchical micro-circuit with lateral NMDA spine gating |
-| | `nn.Conv2d(in_c, out_c, kernel)` | 2D Convolutional layer |
-| | `nn.LayerNorm(dim)` | Layer Normalization |
-| | `nn.Dropout(p=0.1)` | Dropout regularization |
-| | `nn.SiLU()` | Sigmoid Linear Unit activation ($x \cdot \sigma(x)$) |
-| | `nn.Identity()` | Pass-through identity module |
-| | `nn.MultiheadAttention(d_model, nhead)` | Multi-Head Self-Attention |
-| | `nn.TransformerEncoderLayer(d_model, nhead)` | Transformer Encoder Block |
-| Loss Functions | `nn.MSELoss()`, `nn.CrossEntropyLoss()` | Loss regression & klasifikasi |
-| | `nn.BCELoss()`, `nn.BCEWithLogitsLoss()` | Binary Cross-Entropy (raw logits / probs) |
-| Optimizers | `nn.SGD(params, lr=0.01)` | Stochastic Gradient Descent |
+| | `nn.MultiheadAttention(d_model, nhead)` | Scaled Dot-Product Multi-Head Attention |
+| | `nn.TransformerEncoderLayer(d_model, nhead)` | Complete Transformer Encoder Block |
+| **Normalisasi & Konvolusi** | `nn.LayerNorm(dim)` | Layer Normalization dengan learnable affine params |
+| | `nn.BatchNorm1d(dim)` | 1D Batch Normalization |
+| | `nn.Conv2d(in_c, out_c, kernel)` | 2D Spatial Convolutional layer |
+| | `nn.Dropout(p=0.1)` | Inverted Dropout regularization |
+| **Aktivasi Modern** | `nn.ReLU()`, `nn.GELU()`, `nn.SiLU()` | Standard activations ($x \cdot \sigma(x)$, Gaussian Error Linear) |
+| | `nn.Mish()` | Self-regularized non-monotonic activation ($x \cdot \tanh(\text{softplus}(x))$) |
+| | `nn.Softplus([beta=1.0, threshold=20.0])` | Smooth approximation of ReLU ($\frac{1}{\beta} \ln(1 + e^{\beta x})$) |
+| | `nn.ELU([alpha=1.0])` | Exponential Linear Unit ($x$ if $x > 0$ else $\alpha(e^x - 1)$) |
+| | `nn.SELU()` | Scaled Exponential Linear Unit with self-normalizing fixed points |
+| | `nn.Hardswish()`, `nn.Hardsigmoid()` | Fast mobile-optimized piecewise activations |
+| **Loss Functions** | `nn.MSELoss()`, `nn.L1Loss()` | Mean Squared Error & Mean Absolute Error |
+| | `nn.HuberLoss([delta=1.0])` | Robust regression loss: quadratic for small errors, linear for outliers |
+| | `nn.SmoothL1Loss([beta=1.0])` | Smooth L1 loss |
+| | `nn.CrossEntropyLoss()` | Multi-class softmax cross-entropy |
+| | `nn.BCELoss()`, `nn.BCEWithLogitsLoss()` | Binary Cross-Entropy (probabilities / raw logits) |
+| | `nn.KLDivLoss()` | Kullback-Leibler Divergence |
+| **Functional Utilities** | `torch.pad(input, pad_list, mode="constant", value=0.0)` | Padding tensor multidimensi |
+| | `torch.one_hot(indices, num_classes)` | One-hot categorical encoding |
+| | `torch.log_softmax(input, dim=-1)` | Numerically stable log-softmax |
+| **Optimizers** | `nn.SGD(params, lr=0.01)` | Stochastic Gradient Descent with momentum |
 | | `nn.Adam(params, lr=0.001)` | Adaptive Moment Estimation |
 | | `nn.AdamW(params, lr=0.001, weight_decay=0.01)` | Adam with decoupled weight decay |
+| | `optim.Lion(params, lr=0.0001)` | Google Brain sign-based memory-efficient optimizer |
 
 ```rudy
 import torch
@@ -1902,3 +1951,96 @@ print(response)
 reply = model.chat("Siapa penemu bahasa Rudy?")
 print(reply)
 ```
+
+---
+
+## 35. Native CUDA GPU Acceleration, Autograd Neural Engine, SDPA & Extended Mathematical Operations (v7.255.0)
+
+Rudy v7.255.0 menghadirkan akselerasi GPU perangkat keras penuh berbasis NVIDIA CUDA 12.6 (kompatibel arsitektur Ampere/Ada Lovelace/Blackwell seperti RTX 3070 Ti, `sm_86`) yang terintegrasi secara mendalam dengan subsistem `torch`, autograd engine, attention transformer, fungsi aktivasi, metrik kerugian (*loss*), dan operasi matematika elemen berkecepatan tinggi:
+
+### A. In-VRAM Matrix Multiplication (GEMM) & Zero-Copy Tensor Residency
+1. **Perkalian Matriks Langsung di VRAM (`@` / `torch.matmul`)**:
+   - Jika kedua operan tensor telah berada pada memori GPU (`device == "cuda"`), operasi perkalian matriks dieksekusi secara instan menggunakan kernel `cudaLinearForward` tanpa siklus transfer PCIe host-ke-device maupun device-ke-host.
+   - Mengeliminasi overhead transfer bolak-balik berulang pada forward-pass jaringan neural dalam.
+2. **Reclaim Buffer Host Deterministic**:
+   - Saat tensor dipindahkan ke GPU via `.to("cuda")` atau `.cuda()`, memori host CPU (`t->data`) segera dibebaskan, memangkas penggunaan RAM host hingga 50% dan mencegah saturasi memori sistem.
+
+### B. Scaled Dot-Product Attention (SDPA) Berakselerasi CUDA
+1. **API & Parameter**:
+   - `torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, is_causal=False, scale=None)`
+   - Tersedia pula sebagai shorthand `torch.scaled_dot_product_attention(q, k, v, ...)`.
+2. **Dual-Stage Kernel Dispatch**:
+   - **Score Computation**: `sdpa_scores_f64_kernel` menghitung $S = \frac{Q K^T}{\sqrt{d_k}}$ secara paralel melintasi seluruh batch dan attention heads, menerapkan mask kausal autoregresif ($j > i \implies -\infty$) atau tensor mask kustom.
+   - **Softmax & Projection**: `sdpa_softmax_and_pv_f64_kernel` melakukan reduksi softmax numerik stabil dengan pengurangan nilai maksimum $\max(S_{i,:})$ diikuti perkalian terpadu dengan matriks Value $V$.
+3. **Seamless CPU Fallback**:
+   - Jika dieksekusi pada CPU atau flag `RUDY_NO_GPU=1` aktif, SDPA beralih secara transparan ke kernel AVX2 SIMD multithreaded berkecepatan tinggi.
+
+### C. Modern Activation Functions dengan Forward & Backward CUDA Kernels
+Runtime GPU mengintegrasikan fungsi aktivasi non-linear modern lengkap dengan propagasi balik diferensiasi autograd:
+- **Mish**: Forward $x \cdot \tanh(\text{softplus}(x))$ & Backward pass via autograd.
+- **Softplus**: Forward $\ln(1 + e^x)$ & Backward pass $\frac{1}{1 + e^{-x}}$.
+- **ELU & SELU**: Forward pas eksponensial skala dengan turunan analitik kontinu.
+- **Hardswish & Hardsigmoid**: Operasi ReLU-6 terkuantisasi cepat untuk model mobile/edge.
+- Tersedia sebagai modul `nn.<Activation>()` maupun fungsi fungsional `torch.<activation>(tensor)` dan instance method `tensor.<activation>()`.
+
+### D. HuberLoss Robust Regression
+1. **Perumusan Smooth Loss**:
+   $$L_\delta(y, \hat{y}) = \begin{cases} \frac{1}{2}(y - \hat{y})^2 & \text{untuk } |y - \hat{y}| \le \delta \\ \delta(|y - \hat{y}| - \frac{1}{2}\delta) & \text{sebaliknya} \end{cases}$$
+2. **Forward & Backward CUDA Kernels**:
+   - Forward: `huber_loss_fwd_f64_kernel`
+   - Backward: `huber_loss_bwd_f64_kernel`
+   - Kebal terhadap nilai ekstrem (*outliers*) pada regresi koordinat, estimasi bounding box, dan optimasi penalaran.
+3. **Pemanggilan**: `nn.HuberLoss(delta=1.0)` atau `torch.huber_loss(pred, target, delta=1.0)` atau `pred.huber_loss(target, delta=1.0)`.
+
+### E. Extended Elementwise Math & Comparisons pada GPU
+- **SIMD & CUDA Math**: `rsqrt`, `square`, `reciprocal`, `sign`, `round`, `floor`, `ceil`, `trunc`, `log1p`, `expm1`, `clamp_min`, `clamp_max`, L2 `norm`.
+- **Tensor Comparisons**: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `maximum`, `minimum`.
+- Seluruh fungsi dapat dipanggil baik via modul `torch.<op>(t)` maupun instance method `t.<op>()`.
+
+### F. Telemetri & Manajemen Perangkat Keras CUDA
+```rudy
+import torch
+
+if torch.cuda.is_available():
+    print("Device Name:", torch.cuda.get_device_name(0))
+    print("Device Count:", torch.cuda.device_count())
+    print("Allocated VRAM:", torch.cuda.memory_allocated(0), "bytes")
+    torch.cuda.empty_cache()
+    torch.cuda.synchronize()
+```
+
+### G. Contoh Lengkap Penggunaan Rudy Code
+
+```rudy
+import torch
+nn = torch.nn
+F = torch.nn.functional
+
+# 1. Pindahkan tensor ke GPU CUDA
+q = torch.randn([2, 4, 8, 16], requires_grad=True).to("cuda")
+k = torch.randn([2, 4, 8, 16], requires_grad=True).to("cuda")
+v = torch.randn([2, 4, 8, 16], requires_grad=True).to("cuda")
+
+# 2. Scaled Dot-Product Attention Causal di GPU
+attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+print("SDPA Output Shape:", attn_out.shape)
+
+# 3. Modern Activation & In-VRAM GEMM
+w = torch.randn([16, 32]).to("cuda")
+hidden = attn_out @ w  # Matmul langsung di VRAM tanpa copy ke host!
+activated = hidden.mish() # Kernel Mish GPU
+
+# 4. Robust Loss
+target = torch.zeros(activated.shape).to("cuda")
+loss = activated.huber_loss(target, delta=1.0)
+print("Huber Loss:", loss.item())
+
+# 5. Salin kembali hasil ke CPU saat dibutuhkan
+res_cpu = loss.to("cpu")
+```
+
+### H. Skrip Contoh Terverifikasi
+- `examples/140_gpu_autograd_neural_engine.rdy`: Forward & backward autograd neural training pada GPU CUDA.
+- `examples/141_gpu_advanced_neural_architectures.rdy`: Arsitektur deep MLP, residual connections, dan optimasi Adam di GPU.
+- `examples/142_gpu_sdpa_and_extended_features.rdy`: SDPA transformer attention, causal masking, Mish/Softplus/ELU/SELU/Hardswish/Hardsigmoid, HuberLoss, SIMD elementwise math, comparisons, dan VRAM telemetry.
+

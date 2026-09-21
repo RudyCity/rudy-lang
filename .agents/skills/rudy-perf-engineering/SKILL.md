@@ -59,20 +59,21 @@ print(A.transpose())
 
 Gotcha: `tensor.from_list` flattens Python-like nested literals into a contiguous float64 buffer; shape is inferred at runtime and an inconsistent rank raises a runtime error. Mixed-shape arithmetic falls back to broadcasting rules, not implicit reshape.
 
-## GPU Acceleration
+## GPU Acceleration & Native CUDA Autograd (`import gpu`, `import torch`)
 
-The `gpu` module probes the device and exposes GPU-resident array construction. The `tensor` engine transparently dispatches ops to the device when a tensor's device tag is `gpu`. There is no separate `torch`-style runtime; Rudy's hybrid architecture means scalar code stays on the CPU interpreter and only tensor kernels run on the device.
+The `gpu` and `torch` modules probe the device and expose GPU-resident array construction, autograd backpropagation, and transformer acceleration. The tensor engine transparently dispatches ops to the device when a tensor's device tag is `cuda` or `gpu`. Rudy features direct in-VRAM GEMM (`@`), zero-copy host buffer reclaim, scaled dot-product attention (SDPA), modern activation kernels, robust losses, and hardware-accelerated elementwise math on CUDA 12.6.
 
 API:
 
-- `gpu.is_available()` -> bool - probe for a CUDA device.
-- `gpu.device_name()` -> str - e.g. `"NVIDIA GeForce RTX 4090"`.
-- `gpu.device_count()` -> int - number of visible devices.
-- `gpu.memory_info()` -> dict with `free`/`total` bytes.
-- GPU-native constructors: `gpu.zeros(shape)`, `gpu.ones(shape)`, `gpu.randn(shape)`, `gpu.from_list(nested)`.
-- Cross-device moves: `tensor.to_gpu(t)` (module form) or `t.to_gpu()` / `t.cuda()` (method form); reverse with `t.to_cpu()`.
+- `gpu.is_available()` / `torch.cuda.is_available()` -> bool - probe for a CUDA device.
+- `gpu.device_name()` / `torch.cuda.get_device_name(0)` -> str - e.g. `"NVIDIA GeForce RTX 3070 Ti Laptop GPU"`.
+- `gpu.device_count()` / `torch.cuda.device_count()` -> int - number of visible devices.
+- `gpu.memory_info()` -> dict with `free`/`total` bytes; `torch.cuda.memory_allocated()` -> int bytes.
+- GPU-native constructors: `gpu.zeros(shape)`, `gpu.ones(shape)`, `gpu.randn(shape)`, `gpu.from_list(nested)` or `torch.randn(shape).to("cuda")`.
+- Cross-device moves: `tensor.to_gpu(t)` or `t.to("cuda")` / `t.cuda()`; reverse with `t.to("cpu")` / `t.cpu()`.
+- GPU synchronization & memory clearing: `torch.cuda.synchronize()`, `torch.cuda.empty_cache()`.
 
-When GPU pays off: typically `N >= ~10000` elements per op, or matmul on `>= 256x256` matrices, or element-wise ops on `>= 1MB` tensors. Below those thresholds, host-device transfer (a PCIe copy) costs more than the kernel saves. The hybrid model keeps scalar Python-side accumulation free of GPU overhead.
+When GPU pays off: typically `N >= ~10000` elements per op, or matmul on `>= 256x256` matrices, or element-wise ops on `>= 1MB` tensors. In-VRAM chained operations (such as multi-layer neural forward/backward passes or SDPA attention) stay entirely in device VRAM without PCIe transfer overhead.
 
 Example:
 
@@ -210,4 +211,23 @@ Gotcha: small reductions (`.sum()` on a 100-element vector) cross the device bou
 Pada model generative `.rmdl` (`torch.load_model`):
 - **Auto-Detect CUDA GPU Offload by Default**: Runtime secara otomatis mendeteksi ketersediaan NVIDIA GPU VRAM (`rmdlCudaIsAvailable()`) dan mengunggah 295 tensor proyeksi kuantisasi ke VRAM dengan resident activations ON (~110–120 tok/s).
 - **Explicit CPU Fallback**: Jika ingin menguji arsitektur CPU AVX2 SIMD murni, lewatkan `gpu=False` (`torch.load_model("model.rmdl", False)`) atau gunakan environment variable `RUDY_NO_GPU=1`.
-- **Early Think Termination Heuristic**: Engine inferensi C (`ai_rmdl_cli_gen.c`) mendeteksi pencapaian kesimpulan jawaban pada fase berpikir (`<think>`) dan menyuntikkan token `</think>\n\n` secara anggun untuk mencegah runaway loop serta menghemat hingga 66–95% token komputasi.
+- **Early Think Termination Heuristic**: Engine inferensi C (`ai_rmdl_cli_gen.c`) mendeteksi pencapaian kesimpulan jawaban pada fase berpikir (`<think>`) dan menyuntikkan token `</think>\n\n` secara anggun untuk mencegah runaway loop serta menghemat hingga 66–95% token komputasi.
+
+---
+
+## Native CUDA 12.6 Autograd, In-VRAM GEMM & SDPA Attention (v7.255.0)
+
+Rudy v7.255.0 memperluas kapabilitas performa akselerasi perangkat keras GPU melalui runtime NVIDIA CUDA 12.6 dinamis (`rudy_cuda.dll` / `cuda_autograd.c`):
+
+1. **In-VRAM Matrix Multiplication (`@` / `torch.matmul`)**:
+   - Menghilangkan latensi PCIe transfer dengan mengeksekusi perkalian matriks langsung di dalam VRAM menggunakan kernel `cudaLinearForward` saat kedua operan berstatus GPU-resident (`device == "cuda"`).
+   - Zero-Copy Host Buffer Release: Menghapus alokasi `t->data` host begitu tensor dimigrasi ke GPU (`.to("cuda")`), memangkas footprint RAM host hingga 50%.
+2. **Scaled Dot-Product Attention (SDPA)**:
+   - `torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=None, is_causal=False, scale=None)` mengeksekusi kernel paralel `sdpa_scores_f64_kernel` dan `sdpa_softmax_and_pv_f64_kernel`.
+   - Mengombinasikan causal autoregressive masking dan stabilized softmax reduction dengan throughput tinggi pada GPU CUDA.
+3. **Fused CUDA Activations & Loss Functions**:
+   - Forward & Backward passes terakselerasi GPU untuk `Mish`, `Softplus`, `ELU`, `SELU`, `Hardswish`, `Hardsigmoid`, dan `HuberLoss`.
+4. **Hardware-Accelerated Elementwise Math & Comparisons**:
+   - `rsqrt`, `square`, `reciprocal`, `sign`, `round`, `floor`, `ceil`, `trunc`, `log1p`, `expm1`, `clamp_min`, `clamp_max`, `norm`.
+   - Perbandingan tensor paralel: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `maximum`, `minimum`.
+

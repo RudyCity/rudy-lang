@@ -4,13 +4,73 @@
 
 > Created & actively developed by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com))
 
-**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)** by **Rudy Hermawan**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Recursive Self-Improvement Framework (`rsi`)**, **Native OpenAI-Compatible Inference Server & Real-Time SSE (`rudy serve` & `import openai`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`rsi`, `asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`, `openai`, `pathlib`, `io`, `requests`, `copy`, `contextlib`, `subprocess`, `tempfile`, `functools`, `collections`, `statistics`, `logging`)**, and a **Standalone Binary Bundler**.
+**Rudy** is a dynamic, interpreted, and bytecode-compiled programming language written entirely from scratch in **pure ANSI C (C11)** by **Rudy Hermawan**. It features an elegant syntax, significant whitespace indentation, and dynamic semantics inspired by **Python**, with native **OOP**, **Generational Garbage Collection (Gen 0/1)**, **Multi-Core CPU Parallelism & 64-Byte Aligned SIMD**, **Near-C Performance In-Place Arithmetic Engine**, **Async / Await Coroutines (`asyncio`)**, **Lock-Free Isolated Actor Model (`actor`)**, **AOT C-Transpiler & WASM Target**, **Direct Memory JIT Compiler (x86-64 Machine Code)**, **GPU Compute Engine & Hybrid Tensor Acceleration (`gpu`)**, **Bytecode Super-Instructions**, **Embedded SQLite3 Database**, **Regular Expressions (`re`)**, **OS Multi-Threading (`threading`)**, **Data Codecs (`base64`, `csv`)**, **Interactive Terminal Debugger (`rdb`)**, **CLI Package Manager (`rudy pkg`)**, **Neural Assembly (.rasm) AOT Compiler & SIMD AVX2 Runner**, **Recursive Self-Improvement Framework (`rsi`)**, **Native OpenAI-Compatible Inference Server & Real-Time SSE (`rudy serve` & `import openai`)**, **Native PyTorch-Compatible Deep Learning & Tensor Engine (`torch`, `torch.linalg`, `nn`)**, **Context Managers (`with`)**, **Lambdas**, **Decorators**, **Multi-Assignment**, **Generators**, **Pattern Matching**, **C-FFI**, **Sockets/HTTP**, **Standard Modules (`rsi`, `asyncio`, `actor`, `gpu`, `tensor`, `random`, `hashlib`, `math`, `json`, `os`, `sys`, `time`, `jit`, `openai`, `pathlib`, `io`, `requests`, `copy`, `contextlib`, `subprocess`, `tempfile`, `functools`, `collections`, `statistics`, `logging`)**, and a **Standalone Binary Bundler**.
 
 ---
 
 ## 🚀 Key Features of Rudy v7.255.0
 
-### 0. Complete Advanced Python Parity
+### 0. Comprehensive PyTorch Parity & Advanced Tensor Linear Algebra Suite
+Rudy v7.255.0 establishes complete native PyTorch API parity with pure ANSI C11 kernels and AVX2 256-bit SIMD hardware acceleration:
+- **AVX2 SIMD Elementary Math Kernels**:
+  - `torch.rsqrt` (reciprocal square root $1/\sqrt{x}$ with 256-bit AVX2 vectorization), `torch.square` ($x^2$), `torch.reciprocal` ($1/x$), `torch.sign`, `torch.round`, `torch.floor`, `torch.ceil`, `torch.trunc`, `torch.log1p` ($\ln(1+x)$), `torch.expm1` ($\exp(x)-1$), `torch.maximum(a, b)`, `torch.minimum(a, b)`, `torch.clamp_min(t, min)`, and `torch.clamp_max(t, max)`.
+- **Tensor Comparisons & Boolean Reductions**:
+  - Elementwise comparisons: `torch.eq`, `torch.ne`, `torch.gt`, `torch.ge`, `torch.lt`, `torch.le`.
+  - Boolean reductions and assertions: `torch.all(t)`, `torch.any(t)`, `torch.allclose(a, b, rtol, atol)`.
+  - Float IEEE testing: `torch.isnan(t)`, `torch.isinf(t)`, `torch.isfinite(t)`, and non-zero coordinate extraction via `torch.nonzero(t)`.
+- **Advanced Tensor Manipulation, Slicing & Indexing**:
+  - Replication and multi-axis expansion: `torch.repeat(t, repeats)`, `torch.tile(t, reps)`, `torch.expand(t, new_shape)`.
+  - Transformations: `torch.roll(t, shifts, dims)` (multi-axis circular shift), `torch.flip(t, dims)` (tensor reversal).
+  - Advanced indexing and selection: `torch.index_select(t, dim, indices)`, `torch.scatter(t, dim, index, src)`, `torch.narrow(t, dim, start, length)`, `torch.unbind(t, dim)`.
+  - Diagonals & matrix traces: `torch.diag(t, diagonal)`, `torch.diagonal(t, offset, dim1, dim2)`, `torch.trace(t)`.
+  - Sorting: `torch.sort(t, dim, descending)` and `torch.argsort(t, dim, descending)`.
+- **Dedicated Linear Algebra Engine (`torch.linalg` & `torch`)**:
+  - Inverses: `torch.linalg.inv(A)` (full Gauss-Jordan elimination with row-swapping partial pivoting).
+  - Determinants: `torch.linalg.det(A)` (exact determinant computation via LU decomposition).
+  - Matrix powers: `torch.linalg.matrix_power(A, n)` ($A^n$ with exponentiation by squaring).
+  - Matrix & vector norms: `torch.linalg.norm(A, ord=2, dim=...)` (Frobenius, spectral, Euclidean).
+  - Vector products: `torch.linalg.cross(a, b)` (3D cross products), `torch.outer(a, b)` ($a \otimes b$), `torch.inner(a, b)`, `torch.kron(a, b)` (Kronecker tensor product), and `torch.cdist(x1, x2)` (batched pairwise Euclidean distance).
+- **Modern Neural Network Activations & Robust Losses (`nn` / `torch.nn`)**:
+  - Activations: `nn.Mish()`, `nn.Softplus(beta, threshold)`, `nn.ELU(alpha)`, `nn.SELU()`, `nn.Hardswish()`, `nn.Hardsigmoid()`.
+  - Robust loss: `nn.HuberLoss(delta=1.0)` combining quadratic convergence on near-zero errors with linear outlier attenuation.
+  - Functional utilities: `torch.pad(t, pad_list)`, `torch.one_hot(indices, num_classes)`, and numerically stabilized `torch.log_softmax(t, dim)`.
+- **100% Object Method Dispatch**:
+  - All tensor operations dispatch directly as instance methods: `t.rsqrt()`, `t.repeat(...)`, `t.roll(...)`, `t.flip(...)`, `t.diag(...)`, `t.trace()`, `t.norm()`, `t.inv()`, `t.det()`, `t.sort()`.
+
+#### 💻 PyTorch Parity Usage Example
+
+```python
+import torch
+import nn
+
+# 1. SIMD Elementary Math & Linear Algebra
+A = torch.tensor([[4.0, 7.0], [2.0, 6.0]])
+A_inv = torch.linalg.inv(A)
+I = A @ A_inv
+print("Identity Matrix:\n", I)
+print("Determinant    :", torch.linalg.det(A).item())     # 10.0
+print("Matrix L2 Norm :", torch.linalg.norm(A).item())
+
+# 2. Tensor Indexing, Rolling & Repeating
+x = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+print("Repeat 2x2     :\n", x.repeat([2, 2]))
+print("Roll along dim0:\n", x.roll(1, 0))
+
+# 3. Modern Mish Activation & Huber Loss
+mish = nn.Mish()
+huber = nn.HuberLoss(delta=1.0)
+y_pred = mish.forward(x)
+y_true = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+loss = huber.forward(y_pred, y_true)
+print("Huber Loss     :", loss.item())
+```
+
+```powershell
+# Run the complete verified PyTorch parity and extended feature suite:
+rudy examples/137_torch_extended_features.rdy
+```
+
+### 1. Complete Advanced Python Parity
 - **Python 3.12+ Standard Library**: Includes natively compiled pickle, ctypes, multiprocessing, frozenset, memoryview, divmod, compile, and help.
 - **Exception Groups (PEP 654)**: Full except* block syntax parsing and ExceptionGroup core classes natively integrated into the compiler.
 
@@ -38,6 +98,23 @@ Rudy v7.254.0 introduces end-to-end model format interoperability across the glo
 - **OpenAI Serving API Tools & Function Calling**: Native `/v1/chat/completions` parses `tools` arrays and emits structured OpenAI `tool_calls` schemas in HTTP JSON and SSE streaming chunks.
 - **Direct In-Place GGUF Execution (Zero Convert, Zero Disk Temp Files)**: `rudy run-model model.gguf --prompt "..."` and `torch.load_model("model.gguf")` execute directly in-place via native memory-mapped (`mmap`) runtime with CUDA hardware GPU acceleration (up to 99 layers). Loads 27B+ parameter models in under 3 seconds without creating large temporary files or needing intermediate conversions, generating at 140–190 tok/s on modern GPUs.
 
+#### Native CUDA GPU Acceleration & Autograd Neural Engine (v7.255.0)
+Rudy v7.255.0 delivers full hardware GPU acceleration across the entire `torch` neural network ecosystem powered by CUDA 12.6 (`sm_86` for NVIDIA RTX 3070 Ti / Ampere):
+- **In-VRAM Zero-Round-Trip GEMM (`@` / `tensorMatmul`)**: Matrix multiplication runs entirely in-place inside VRAM via high-performance `cudaLinearForward` without CPU-GPU synchronization overhead.
+- **Hardware-Accelerated Scaled Dot-Product Attention (SDPA)**: `torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal)` with native causal masking and multi-head parallel dispatch.
+- **Full Reverse Autograd DAG on GPU**: `loss.backward()` propagates exact analytical gradients across GPU memory without host syncs for `nn.Linear`, `nn.Embedding`, `nn.RMSNorm`, `nn.LayerNorm`, `torch.apply_rotary_emb` (RoPE), and `nn.CrossEntropyLoss`.
+- **GPU Modern Activations & Loss Kernels**: Native CUDA kernels for `nn.Mish`, `nn.Softplus`, `nn.ELU`, `nn.SELU`, `nn.Hardswish`, `nn.Hardsigmoid` (forward & backward), and `nn.HuberLoss(delta)`.
+- **High-Throughput GPU Elementwise Math & Comparisons**: Vectorized CUDA kernels for `rsqrt`, `square`, `reciprocal`, `sign`, `round`, `floor`, `ceil`, `trunc`, `log1p`, `expm1`, `clamp_min`, `clamp_max`, L2 `norm`, and tensor comparisons (`eq`, `ne`, `gt`, `ge`, `lt`, `le`, `maximum`, `minimum`).
+- **CUDA Telemetry & Memory Management**: `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.synchronize()`, `torch.cuda.empty_cache()`, `torch.cuda.memory_allocated()`.
+- **Seamless AVX2 SIMD CPU Fallback**: Every GPU kernel automatically and deterministically falls back to AVX2 SIMD CPU execution if CUDA hardware is absent or when forced with `RUDY_NO_GPU=1`.
+
+```powershell
+# Run the complete verified GPU suites:
+rudy examples/140_gpu_autograd_neural_engine.rdy
+rudy examples/141_gpu_advanced_neural_architectures.rdy
+rudy examples/142_gpu_sdpa_and_extended_features.rdy
+```
+
 ### 🤖 Built-In Rudy AI Agent Skills Ecosystem (`.agents/skills/`)
 Rudy comes with 14 first-class specialized skills natively integrated into the compiler and CLI tooling, allowing AI coding assistants (Cursor, Claude, Antigravity, GitHub Copilot) to automatically recognize and adhere to Rudy's architecture, stdlib APIs, concurrency models, and project workflows:
 
@@ -51,7 +128,7 @@ Rudy comes with 14 first-class specialized skills natively integrated into the c
 | `rudy-internals` | `internals` | Compiler & Virtual Machine Internals | When contributing to Rudy source code, adding new opcodes, extending the C runtime engine, or debugging VM internals. |
 | `rudy-enterprise` | `enterprise` | Enterprise Distributed Systems | When implementing production-grade observability, microservice resilience, rate limiting, distributed caching, or enterprise security. |
 | `rudy-edge` | `edge` | Serverless Edge & Cloudflare Workers | When building edge functions, serverless microservices, CDN edge caching, or Cloudflare Workers. |
-| `rudy-ai-and-deep-learning` | `ai` | AI, Deep Learning, Neural Assembly & OpenAI Serving | When designing or training neural models, running local LLMs, serving OpenAI-compatible APIs, compiling models to assembly, or building autonomous AI testing pipelines. |
+| `rudy-ai-and-deep-learning` | `ai` | PyTorch Parity, Linear Algebra, Deep Learning & LLMs | When designing or training neural models, running linear algebra, PyTorch parity APIs, local LLMs, serving OpenAI APIs, or building AI pipelines. |
 | `rudy-c-extension-embedding` | `c-ext` | Native C Extensions & Host Embedding | When writing native C extension modules, interfacing with C libraries, or embedding Rudy into existing C/C++ games or desktop engines. |
 | `rudy-mobile-and-crossplatform` | `mobile` | Mobile (Android/iOS) & Flutter Integration | When building or deploying mobile applications on Android or iOS, or integrating Rudy logic with Flutter / Dart user interfaces. |
 | `rudy-polyglot-and-web` | `polyglot` | Polyglot Web, JS/TS, React SSR & WebSocket | When executing JS/TS within Rudy, rendering React SSR on the server, building real-time WebSocket applications, or creating canvas GUI desktop windows. |

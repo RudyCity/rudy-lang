@@ -43,7 +43,7 @@ static const RudySkillInfo SKILLS[] = {
       "Cloudflare Workers runtime, Edge KV, D1 SQL database, R2 object storage, Vectorize vector DB, Workers AI inference, Queues, Cron triggers, SSE streaming, Durable Objects, and Hyperdrive.",
       "When building edge functions, serverless microservices, CDN edge caching, or Cloudflare Workers." },
     { "rudy-ai-and-deep-learning", "ai", "AI, Deep Learning & Neural Assembly",
-      "PyTorch native parity (torch), autograd differentiation with SIMD AVX2 acceleration, neural layers, loss functions, direct in-place GGUF LLM inference (zero-convert, zero temp files, auto GPU offload), native OpenAI-compatible server (rudy serve & openai.serve), 1-bit BitNet ternary quantization, semantic AST embedding, e2e testing, and Neural Assembly (.rasm) AOT compilation & training.",
+      "PyTorch native parity (torch & torch.linalg), SIMD AVX2 elementary math & comparisons, advanced tensor indexing & manipulation, modern activations (Mish/Softplus/ELU/SELU/Hardswish) & HuberLoss, autograd differentiation, direct in-place GGUF LLM inference (zero-convert, zero temp files, auto GPU offload), native OpenAI server (rudy serve & openai.serve), 1-bit BitNet ternary quantization, and Neural Assembly (.rasm) AOT compilation & training.",
       "When designing or training neural models, running local LLMs, serving OpenAI-compatible APIs, compiling models to assembly, or building autonomous AI testing pipelines." },
     { "rudy-c-extension-embedding", "c-ext", "Native C Extensions & Host Embedding",
       "Native C API SDK (include/rudy/), NativeFn signature, registerBuiltin() module registration, C data type conversions, GC safety discipline (push(OBJ_VAL(x))), and embedding Rudy into host C/C++ applications.",

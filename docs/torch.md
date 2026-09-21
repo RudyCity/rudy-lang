@@ -1,4 +1,4 @@
-﻿# PyTorch-Compatible Tensor Runtime in RudyLang
+# PyTorch-Compatible Tensor Runtime in RudyLang
 
 RudyLang provides a high-performance, native **`torch`** module written in ANSI C (C11) that mirrors the modern PyTorch tensor API with automatic hardware acceleration, dynamic autograd computation graphs, and native memory efficiency.
 
@@ -74,31 +74,77 @@ import torch
 t = torch.tensor([1.0, 2.0, 3.0, 4.0])
 
 # Elementary math
-print("Exp   :", torch.exp(t))
-print("Log   :", torch.log(t))
-print("Sqrt  :", torch.sqrt(t))
-print("Abs   :", torch.abs(t))
-print("Pow   :", torch.pow(t, 2.0))
+print("Exp       :", torch.exp(t))
+print("Log       :", torch.log(t))
+print("Sqrt      :", torch.sqrt(t))
+print("Rsqrt     :", torch.rsqrt(t))      # Reciprocal sqrt (1/sqrt(x))
+print("Square    :", torch.square(t))     # x^2
+print("Reciprocal:", torch.reciprocal(t)) # 1/x
+print("Abs       :", torch.abs(t))
+print("Sign      :", torch.sign(t))       # -1, 0, 1
+print("Pow       :", torch.pow(t, 2.0))
+print("Log1p     :", torch.log1p(t))      # ln(1+x)
+print("Expm1     :", torch.expm1(t))      # exp(x)-1
+
+# Rounding & Clamping
+print("Round     :", torch.round(t))
+print("Floor     :", torch.floor(t))
+print("Ceil      :", torch.ceil(t))
+print("Trunc     :", torch.trunc(t))
+print("ClampMin  :", torch.clamp_min(t, 2.0))
+print("ClampMax  :", torch.clamp_max(t, 3.0))
+
+# Elementwise Extremum
+a = torch.tensor([1.0, 5.0, 3.0])
+b = torch.tensor([4.0, 2.0, 3.0])
+print("Maximum   :", torch.maximum(a, b)) # [4, 5, 3]
+print("Minimum   :", torch.minimum(a, b)) # [1, 2, 3]
 
 # Trigonometric & Activations
-print("Sin    :", torch.sin(t))
-print("Cos    :", torch.cos(t))
-print("Tanh   :", torch.tanh(t))
-print("Sigmoid:", torch.sigmoid(t))
-print("ReLU   :", torch.relu(t))
-print("Softmax:", torch.softmax(t, dim=-1))
+print("Sin       :", torch.sin(t))
+print("Cos       :", torch.cos(t))
+print("Tanh      :", torch.tanh(t))
+print("Sigmoid   :", torch.sigmoid(t))
+print("ReLU      :", torch.relu(t))
+print("Softmax   :", torch.softmax(t, dim=-1))
 
-# Reductions
-print("Sum   :", torch.sum(t))
-print("Mean  :", torch.mean(t))
-print("Max   :", torch.max(t))
-print("Min   :", torch.min(t))
-print("Norm  :", torch.norm(t))
+# Reductions & Inspection
+print("Sum       :", torch.sum(t))
+print("Mean      :", torch.mean(t))
+print("Max       :", torch.max(t))
+print("Min       :", torch.min(t))
+print("Norm      :", torch.norm(t))
+print("All       :", torch.all(t))        # True if all non-zero
+print("Any       :", torch.any(t))        # True if any non-zero
+print("IsNaN     :", torch.isnan(t))
+print("IsInf     :", torch.isinf(t))
+print("IsFinite  :", torch.isfinite(t))
+print("AllClose  :", torch.allclose(t, t, rtol=1e-5, atol=1e-8))
 ```
 
 ---
 
-### 4. Tensor Shape Transformations
+### 4. Comparisons & Relational Operators
+
+Tensors support broadcasting comparisons returning 1.0/0.0 mask tensors:
+
+```python
+import torch
+
+a = torch.tensor([1.0, 4.0, 3.0])
+b = torch.tensor([2.0, 2.0, 3.0])
+
+print("Equal (eq)            :", torch.eq(a, b)) # [0.0, 0.0, 1.0]
+print("Not Equal (ne)        :", torch.ne(a, b)) # [1.0, 1.0, 0.0]
+print("Greater Than (gt)     :", torch.gt(a, b)) # [0.0, 1.0, 0.0]
+print("Greater or Equal (ge) :", torch.ge(a, b)) # [0.0, 1.0, 1.0]
+print("Less Than (lt)        :", torch.lt(a, b)) # [1.0, 0.0, 0.0]
+print("Less or Equal (le)    :", torch.le(a, b)) # [1.0, 0.0, 1.0]
+```
+
+---
+
+### 5. Tensor Shape Transformations & Advanced Indexing
 
 ```python
 import torch
@@ -114,10 +160,34 @@ viewed   = torch.view(t, [4, 6])    # Shape: [4, 6]
 t_unsqueezed = torch.unsqueeze(t, 0) # Shape: [1, 2, 3, 4]
 t_squeezed   = torch.squeeze(t_unsqueezed, 0) # Shape: [2, 3, 4]
 
-# Transposition
+# Transposition & Permutation
 t_t = torch.transpose(t, 0, 1) # Shape: [3, 2, 4]
-matrix = torch.randn([4, 8])
-print("Matrix Transpose:", matrix.T.shape()) # [8, 4]
+perm = torch.permute(t, [2, 0, 1]) # Shape: [4, 2, 3]
+
+# Repetition & Expansion
+rep = torch.repeat(t, [1, 2, 2]) # Shape: [2, 6, 8]
+exp = torch.zeros([1, 4]).expand([3, 4]) # Shape: [3, 4]
+
+# Roll & Flip
+rolled  = torch.roll(torch.tensor([1.0, 2.0, 3.0, 4.0]), shifts=1) # [4, 1, 2, 3]
+flipped = torch.flip(torch.tensor([1.0, 2.0, 3.0]), dims=0)        # [3, 2, 1]
+
+# Index Selection & Slicing
+indices = torch.tensor([0, 2])
+selected = torch.index_select(torch.tensor([[10, 20], [30, 40], [50, 60]]), dim=0, index=indices)
+narrowed = torch.narrow(t, dim=1, start=0, length=2) # Shape: [2, 2, 4]
+slices   = torch.unbind(t, dim=0) # List of 2 tensors of shape [3, 4]
+
+# Diagonal & Matrix Trace
+matrix = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+print("Diagonal :", torch.diag(matrix)) # [1.0, 4.0]
+print("Trace    :", torch.trace(matrix)) # 5.0
+
+# Nonzero Coordinates & Sorting
+nz = torch.nonzero(torch.tensor([[0.0, 1.0], [2.0, 0.0]])) # Coordinates of non-zero elements
+sorted_res = torch.sort(torch.tensor([40.0, 10.0, 30.0, 20.0]))
+print("Sorted values :", sorted_res["values"])
+print("Sorted indices:", sorted_res["indices"])
 
 # Concatenation & Stacking
 t1 = torch.ones([2, 3])
@@ -129,7 +199,80 @@ stacked  = torch.stack([t1, t2], dim=0) # Shape: [2, 2, 3]
 
 ---
 
-### 5. Hardware Acceleration (`torch.cuda`)
+### 6. Linear Algebra Submodule (`torch.linalg`) & Vector Products
+
+```python
+import torch
+
+a = torch.tensor([1.0, 2.0, 3.0])
+b = torch.tensor([4.0, 5.0])
+
+# Outer Product: (M,) x (N,) -> (M, N)
+outer = torch.outer(a, b) # Shape: [3, 2]
+
+# Inner Product & Kronecker Product
+inner = torch.inner(a, torch.tensor([2.0, 3.0, 4.0])) # Scalar dot product
+kron  = torch.kron(torch.eye(2), torch.ones([2, 2]))  # Shape: [4, 4]
+
+# Pairwise Euclidean Distance
+pts1 = torch.tensor([[0.0, 0.0], [1.0, 1.0]])
+pts2 = torch.tensor([[0.0, 0.0], [3.0, 4.0]])
+dists = torch.cdist(pts1, pts2) # Shape: [2, 2]
+
+# Matrix Inversion, Determinant & Powers
+A = torch.tensor([[4.0, 7.0], [2.0, 6.0]])
+det = torch.linalg.det(A)          # Determinant: 10.0
+A_inv = torch.linalg.inv(A)        # Matrix Inverse A^-1
+A_pow = torch.linalg.matrix_power(A, 2) # A^2
+
+# 3D Vector Cross Product
+cross = torch.linalg.cross(torch.tensor([1.0, 0.0, 0.0]), torch.tensor([0.0, 1.0, 0.0])) # [0, 0, 1]
+```
+
+---
+
+### 7. Modern Neural Network Activations & Losses (`torch.nn` & `torch.nn.functional`)
+
+```python
+import torch
+
+nn = torch.nn
+F  = torch.nn.functional
+
+# Modern Activations
+mish_layer       = nn.Mish()
+softplus_layer   = nn.Softplus(beta=1.0)
+elu_layer        = nn.ELU(alpha=1.0)
+selu_layer       = nn.SELU()
+hardswish_layer  = nn.Hardswish()
+hardsigmoid_layer = nn.Hardsigmoid()
+
+# Regression & Distillation Losses
+kl_loss_fn    = nn.KLDivLoss(reduction="batchmean")
+huber_loss_fn = nn.HuberLoss(delta=1.0)
+smooth_l1_fn  = nn.SmoothL1Loss()
+
+# Functional Utilities
+x = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+padded = F.pad(x, [1, 1, 1, 1], mode="constant", value=0.0) # Shape: [4, 4]
+labels = torch.tensor([0.0, 2.0, 1.0])
+one_hot = F.one_hot(labels, num_classes=3) # Shape: [3, 3]
+log_sm  = F.log_softmax(x, dim=-1)         # Stable log-softmax
+
+# Integration in Sequential Model
+model = nn.Sequential([
+    nn.Linear(10, 32),
+    nn.Mish(),
+    nn.Linear(32, 16),
+    nn.Softplus(),
+    nn.Linear(16, 2)
+])
+output = model(torch.randn([4, 10]))
+```
+
+---
+
+### 8. Hardware Acceleration (`torch.cuda`)
 
 RudyLang queries NVIDIA GPU drivers and WebGPU backends natively:
 
@@ -158,7 +301,7 @@ else:
 
 ---
 
-### 6. Persistence & Serialization
+### 9. Persistence & Serialization
 
 ```python
 import torch

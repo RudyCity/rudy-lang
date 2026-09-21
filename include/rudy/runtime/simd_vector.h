@@ -42,5 +42,15 @@ void simdVectorPow(const double* in, double exponent, double* out, size_t n);
 void simdVectorClamp(const double* in, double minVal, double maxVal, double* out, size_t n);
 void simdVectorMatMul(const double* A, const double* B, double* C, size_t M, size_t K, size_t N);
 void simdMatrixTranspose(const double* in, double* out, size_t rows, size_t cols);
+void simdVectorRsqrt(const double* in, double* out, size_t n);
+void simdVectorSign(const double* in, double* out, size_t n);
+void simdVectorRound(const double* in, double* out, size_t n);
+void simdVectorFloor(const double* in, double* out, size_t n);
+void simdVectorCeil(const double* in, double* out, size_t n);
+void simdVectorTrunc(const double* in, double* out, size_t n);
+void simdVectorSquare(const double* in, double* out, size_t n);
+void simdVectorReciprocal(const double* in, double* out, size_t n);
+void simdVectorMaxVec(const double* a, const double* b, double* out, size_t n);
+void simdVectorMinVec(const double* a, const double* b, double* out, size_t n);
 
 #endif // RUDY_SIMD_VECTOR_H

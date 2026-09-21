@@ -641,7 +641,7 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
 
         ctx->n_gpu_tensors = uploaded;
         ctx->n_cpu_tensors = skipped;
-        ctx->gpu_resident = (rmdlCudaResidentAvailable() && skipped == 0);
+        ctx->gpu_resident = (rmdlCudaResidentAvailable() && ctx->n_gpu_tensors > 0 && skipped == 0);
         ctx->gpu_fallback_cpu = (skipped > 0);
 
         if (skipped > 0) {
@@ -1133,7 +1133,7 @@ bool rmdlTransformerForwardToken(RmdlTransformerContext* ctx, int64_t tokenId, i
                 for (int64_t d = 0; d < dim; d++) ctx->h_buf[d] += ctx->ffn_out_buf[d];
             }
             if (do_prof) t_out += (rmdl_now_ms() - t0);
-        } else {
+        } else if (ctx->ssm_conv_state != NULL && ctx->ssm_qkv_buf != NULL) {
             /* ----------------------------------------------------------------
              * Type B: Gated Delta Net (GDN / Linear Attention / SSM)
              * ---------------------------------------------------------------- */

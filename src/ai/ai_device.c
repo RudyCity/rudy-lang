@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_device.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/runtime/gpu.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/table.h"
@@ -189,11 +190,17 @@ Value torchCudaResetPeakMemoryStatsNative(int argCount, Value* args) {
 Value torchCudaEmptyCacheNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     collectGarbage();
+    if (cudaAutogradIsAvailable()) {
+        cudaAutogradSync();
+    }
     return NONE_VAL;
 }
 
 Value torchCudaSynchronizeNative(int argCount, Value* args) {
     (void)argCount; (void)args;
+    if (cudaAutogradIsAvailable()) {
+        cudaAutogradSync();
+    }
     return NONE_VAL;
 }
 

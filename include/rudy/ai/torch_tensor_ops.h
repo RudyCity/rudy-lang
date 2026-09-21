@@ -12,6 +12,48 @@ Value torchMaskedFillNative(int argCount, Value* args);
 Value torchPermuteNative(int argCount, Value* args);
 Value torchGatherNative(int argCount, Value* args);
 
+// Comparisons & Boolean Inspection
+Value torchEqNative(int argCount, Value* args);
+Value torchNeNative(int argCount, Value* args);
+Value torchGtNative(int argCount, Value* args);
+Value torchGeNative(int argCount, Value* args);
+Value torchLtNative(int argCount, Value* args);
+Value torchLeNative(int argCount, Value* args);
+Value torchAllNative(int argCount, Value* args);
+Value torchAnyNative(int argCount, Value* args);
+Value torchAllCloseNative(int argCount, Value* args);
+Value torchIsNanNative(int argCount, Value* args);
+Value torchIsInfNative(int argCount, Value* args);
+Value torchIsFiniteNative(int argCount, Value* args);
+
+// Tensor Manipulation, Indexing & Slicing
+Value torchRepeatNative(int argCount, Value* args);
+Value torchTileNative(int argCount, Value* args);
+Value torchExpandNative(int argCount, Value* args);
+Value torchRollNative(int argCount, Value* args);
+Value torchFlipNative(int argCount, Value* args);
+Value torchIndexSelectNative(int argCount, Value* args);
+Value torchScatterNative(int argCount, Value* args);
+Value torchDiagNative(int argCount, Value* args);
+Value torchDiagonalNative(int argCount, Value* args);
+Value torchTraceNative(int argCount, Value* args);
+Value torchNonzeroNative(int argCount, Value* args);
+Value torchSortNative(int argCount, Value* args);
+Value torchArgsortNative(int argCount, Value* args);
+Value torchNarrowNative(int argCount, Value* args);
+Value torchUnbindNative(int argCount, Value* args);
+
+// Linear Algebra & Vector Products
+Value torchOuterNative(int argCount, Value* args);
+Value torchInnerNative(int argCount, Value* args);
+Value torchKronNative(int argCount, Value* args);
+Value torchCdistNative(int argCount, Value* args);
+Value torchLinalgNormNative(int argCount, Value* args);
+Value torchLinalgInvNative(int argCount, Value* args);
+Value torchLinalgDetNative(int argCount, Value* args);
+Value torchLinalgCrossNative(int argCount, Value* args);
+Value torchLinalgMatrixPowerNative(int argCount, Value* args);
+
 // Registration into torch module
 void registerTorchTensorOpsModule(ObjModule* torchMod);
 
