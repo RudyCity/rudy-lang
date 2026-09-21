@@ -466,6 +466,133 @@ spmm_out = torch.sparse.mm(sparse_coo, dense_matrix)
 
 ---
 
+## 🚀 Cutting-Edge Frontiers (v7.260.0)
+
+### 1. LLM Advanced Sampling, Penalties & Constrained Decoding (`torch.generation`)
+```python
+import torch
+
+logits = torch.randn([32000])
+
+# Multinomial sampling with temperature, top-p, top-k, and min-p filters
+token = torch.generation.sample(logits, temp=0.7, top_p=0.9, top_k=50, min_p=0.05)
+
+# Repetition, Presence, Frequency, and DRY n-gram penalties
+penalized = torch.generation.apply_penalties(
+    logits, context_tokens=[12, 45, 12, 99],
+    rep_penalty=1.2, presence=0.5, freq=0.5, dry=0.8
+)
+
+# Constrained decoding (trie/schema vocabulary restriction)
+processor = torch.generation.ConstrainedLogitsProcessor(allowed_tokens=[10, 20, 30], json_mode=True)
+constrained_logits = processor.process(logits)
+
+# StreamingLLM attention sinks (KV cache memory bounded streaming)
+sink = torch.generation.StreamingLLM(sink_size=4, local_window=16)
+kept_indices = sink.get_indices(seq_len=64)
+```
+
+### 2. Next-Gen Optimizers, Gradient Clipping & Advanced Schedulers
+```python
+import torch.nn as nn
+import torch.optim as optim
+
+model = nn.Linear(16, 8)
+params = model.parameters()
+
+# Memory-efficient factored optimizer
+opt = optim.Adafactor(params, lr=1e-3, beta2_decay=0.8)
+
+# Gradient clipping: norm & value
+norm = torch.nn.utils.clip_grad_norm_(params, max_norm=1.0)
+torch.nn.utils.clip_grad_value_(params, clip_value=0.5)
+
+# Cyclical and super-convergence schedulers
+sched_warm = optim.lr_scheduler.CosineAnnealingWarmRestarts(opt, T_0=5, T_mult=2)
+sched_one = optim.lr_scheduler.OneCycleLR(opt, max_lr=0.01, total_steps=10)
+```
+
+### 3. Native In-Memory PEFT & Dynamic LoRA Injection (`peft`)
+```python
+import peft
+import torch.nn as nn
+
+# Dynamic LoRA adapter injection
+cfg = peft.LoraConfig(r=8, lora_alpha=16.0)
+peft_model = peft.get_peft_model(dense_model, cfg)
+
+# Trainable parameter telemetry
+peft_model.print_trainable_parameters()
+
+# In-memory weight fusion (zero-copy diskless export)
+peft_model.merge_and_unload()
+
+# Native layer merging/unmerging
+lora_linear = nn.LoRALinear(16, 16, r=4, lora_alpha=8.0)
+lora_linear.merge()
+lora_linear.unmerge()
+```
+
+### 4. Graph Neural Networks & Geometric Deep Learning (`torch.nn.geometric`)
+```python
+import torch
+import torch.nn.geometric as geom
+
+# Convolutional message passing layers
+gcn = geom.GCNConv(in_features=16, out_features=32)
+gat = geom.GATConv(in_features=32, out_features=16, heads=4)
+sage = geom.SAGEConv(in_features=32, out_features=16, aggr="mean")
+
+h_gcn = gcn.forward(node_features, adjacency_matrix)
+h_gat = gat.forward(h_gcn, adjacency_matrix)
+
+# Graph-level readout pooling with batch assignments
+pooled_mean = geom.global_mean_pool(h_gcn, batch_tensor)
+pooled_max = geom.global_max_pool(h_gcn, batch_tensor)
+pooled_add = geom.global_add_pool(h_gcn, batch_tensor)
+```
+
+### 5. Post-Training Quantization (PTQ) & 4-Bit NF4 / 8-Bit (`torch.quantization`)
+```python
+import torch.nn as nn
+import torch.quantization as quant
+
+# NormalFloat4 (NF4) QLoRA 16-quantile quantized linear layer
+lin4 = nn.Linear4bit(in_features=32, out_features=16, block_size=64)
+out4 = lin4.forward(x)
+
+# INT8 Quantized linear layer
+lin8 = nn.Linear8bit(in_features=32, out_features=16)
+out8 = lin8.forward(x)
+
+# Dynamic post-training quantization
+quantized_model = quant.quantize_dynamic(dense_model)
+```
+
+### 6. AI Alignment, Direct Preference Optimization & RLHF
+```python
+import torch
+import torch.nn as nn
+
+# Direct Preference Optimization (DPO) implicit reward loss
+dpo = nn.DPOLoss(beta=0.1, label_smoothing=0.0)
+dpo_res = dpo.forward(pi_winner, pi_loser, ref_winner, ref_loser)
+loss = dpo_res['mean_loss']
+chosen_r = dpo_res['chosen_rewards']
+margin = dpo_res['margin']
+
+# Kahneman-Tversky Optimization (KTO)
+kto = nn.KTOLoss(beta=0.1)
+kto_res = kto.forward(pi_tokens, ref_tokens, is_desirable=True)
+
+# Generalized Advantage Estimation (GAE)
+gae_res = torch.rl.gae(rewards, values, dones, gamma=0.99, lambda_val=0.95)
+advantages = gae_res['advantages']
+returns = gae_res['returns']
+```
+
+---
+
 ## 🔒 Safety & Memory Model
 
 1. **GC Root Tracking**: When performing iterative tensor loops, intermediate tensors are automatically allocated through `newTensor()` and collected during Gen-0 sweep cycles.

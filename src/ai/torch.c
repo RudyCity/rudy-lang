@@ -925,7 +925,44 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "CTCLoss", nnCTCLossNative, -1);
     defineNativeInTable(&nnMod->globals, "SinusoidalPositionalEncoding", nnSinusoidalPositionalEncodingNative, -1);
     defineNativeInTable(&nnMod->globals, "ALiBi", nnALiBiNative, -1);
+    defineNativeInTable(&nnMod->globals, "Linear4bit", nnLinear4bitNative, -1);
+    defineNativeInTable(&nnMod->globals, "Linear8bit", nnLinear8bitNative, -1);
+    defineNativeInTable(&nnMod->globals, "GCNConv", nnGCNConvNative, -1);
+    defineNativeInTable(&nnMod->globals, "GATConv", nnGATConvNative, -1);
+    defineNativeInTable(&nnMod->globals, "SAGEConv", nnSAGEConvNative, -1);
+    defineNativeInTable(&nnMod->globals, "global_mean_pool", nnGlobalMeanPoolNative, -1);
+    defineNativeInTable(&nnMod->globals, "global_max_pool", nnGlobalMaxPoolNative, -1);
+    defineNativeInTable(&nnMod->globals, "global_add_pool", nnGlobalAddPoolNative, -1);
+    defineNativeInTable(&nnMod->globals, "DPOLoss", nnDPOLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "KTOLoss", nnKTOLossNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
+
+    // Submodules: torch.nn.geometric & torch.geometric
+    ObjModule* geometricMod = getOrCreateModule("torch.nn.geometric");
+    defineNativeInTable(&geometricMod->globals, "GCNConv", nnGCNConvNative, -1);
+    defineNativeInTable(&geometricMod->globals, "GATConv", nnGATConvNative, -1);
+    defineNativeInTable(&geometricMod->globals, "SAGEConv", nnSAGEConvNative, -1);
+    defineNativeInTable(&geometricMod->globals, "global_mean_pool", nnGlobalMeanPoolNative, -1);
+    defineNativeInTable(&geometricMod->globals, "global_max_pool", nnGlobalMaxPoolNative, -1);
+    defineNativeInTable(&geometricMod->globals, "global_add_pool", nnGlobalAddPoolNative, -1);
+    tableSet(&nnMod->globals, copyString("geometric", 9), OBJ_VAL(geometricMod));
+    tableSet(&torchMod->globals, copyString("geometric", 9), OBJ_VAL(geometricMod));
+
+    // Submodules: torch.quantization & torch.quant
+    ObjModule* quantMod = getOrCreateModule("torch.quantization");
+    defineNativeInTable(&quantMod->globals, "quantize_dynamic", torchQuantizeDynamicNative, -1);
+    defineNativeInTable(&quantMod->globals, "Linear4bit", nnLinear4bitNative, -1);
+    defineNativeInTable(&quantMod->globals, "Linear8bit", nnLinear8bitNative, -1);
+    tableSet(&torchMod->globals, copyString("quantization", 12), OBJ_VAL(quantMod));
+    tableSet(&torchMod->globals, copyString("quant", 5), OBJ_VAL(quantMod));
+
+    // Submodule: peft & torch.peft
+    ObjModule* peftMod = getOrCreateModule("peft");
+    defineNativeInTable(&peftMod->globals, "LoraConfig", peftLoraConfigNative, -1);
+    defineNativeInTable(&peftMod->globals, "get_peft_model", peftGetPeftModelNative, -1);
+    defineNativeInTable(&peftMod->globals, "LoRALinear", nnLoRALinearNative, -1);
+    tableSet(&torchMod->globals, copyString("peft", 4), OBJ_VAL(peftMod));
+
     registerDeepSeekArchModule(torchMod, nnMod);
     registerDendriticArchModule(torchMod, nnMod);
     tableSet(&torchMod->globals, copyString("nn", 2), OBJ_VAL(nnMod));
@@ -983,6 +1020,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&optimMod->globals, "RMSprop", optimRMSpropNative, -1);
     defineNativeInTable(&optimMod->globals, "Lion", optimLionNative, -1);
     defineNativeInTable(&optimMod->globals, "Muon", optimMuonNative, -1);
+    defineNativeInTable(&optimMod->globals, "Adafactor", optimAdafactorNative, -1);
     defineNativeInTable(&optimMod->globals, "step", optimStepNative, 1);
     defineNativeInTable(&optimMod->globals, "zero_grad", optimZeroGradNative, 1);
 
@@ -994,13 +1032,15 @@ void registerTorchModule(void) {
     defineNativeInTable(&schedMod->globals, "ExponentialLR", schedulerExponentialLRNative, -1);
     defineNativeInTable(&schedMod->globals, "MultiStepLR", schedulerMultiStepLRNative, -1);
     defineNativeInTable(&schedMod->globals, "ReduceLROnPlateau", schedulerReduceLROnPlateauNative, -1);
+    defineNativeInTable(&schedMod->globals, "CosineAnnealingWarmRestarts", schedulerCosineAnnealingWarmRestartsNative, -1);
+    defineNativeInTable(&schedMod->globals, "OneCycleLR", schedulerOneCycleLRNative, -1);
     defineNativeInTable(&schedMod->globals, "step", schedulerStepNative, -1);
     defineNativeInTable(&schedMod->globals, "get_last_lr", schedulerGetLastLRNative, 1);
     tableSet(&optimMod->globals, copyString("lr_scheduler", 12), OBJ_VAL(schedMod));
     tableSet(&torchMod->globals, copyString("lr_scheduler", 12), OBJ_VAL(schedMod));
     tableSet(&torchMod->globals, copyString("optim", 5), OBJ_VAL(optimMod));
 
-    // Submodules: torch.utils.data
+    // Submodules: torch.utils.data & torch.utils.nn
     ObjModule* dataMod = getOrCreateModule("torch.utils.data");
     defineNativeInTable(&dataMod->globals, "TensorDataset", torchDataTensorDatasetNative, 2);
     defineNativeInTable(&dataMod->globals, "DataLoader", torchDataDataLoaderNative, -1);
@@ -1009,7 +1049,14 @@ void registerTorchModule(void) {
 
     ObjModule* utilsMod = getOrCreateModule("torch.utils");
     tableSet(&utilsMod->globals, copyString("data", 4), OBJ_VAL(dataMod));
+    defineNativeInTable(&utilsMod->globals, "clip_grad_norm_", torchClipGradNormNative, -1);
+    defineNativeInTable(&utilsMod->globals, "clip_grad_value_", torchClipGradValueNative, -1);
     tableSet(&torchMod->globals, copyString("utils", 5), OBJ_VAL(utilsMod));
+
+    ObjModule* nnUtilsMod = getOrCreateModule("torch.nn.utils");
+    defineNativeInTable(&nnUtilsMod->globals, "clip_grad_norm_", torchClipGradNormNative, -1);
+    defineNativeInTable(&nnUtilsMod->globals, "clip_grad_value_", torchClipGradValueNative, -1);
+    tableSet(&nnMod->globals, copyString("utils", 5), OBJ_VAL(nnUtilsMod));
 
     // Submodules: torch.onnx
     ObjModule* onnxMod = getOrCreateModule("torch.onnx");

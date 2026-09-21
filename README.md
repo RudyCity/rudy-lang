@@ -79,6 +79,7 @@ print("Huber Loss     :", loss.item())
 rudy examples/137_torch_extended_features.rdy
 rudy examples/143_torch_comprehensive_advanced_suite.rdy
 rudy examples/144_torch_advanced_frontiers_suite.rdy
+rudy examples/145_torch_cutting_edge_frontiers_suite.rdy
 ```
 
 ### 1. Complete Advanced Python Parity
@@ -153,6 +154,39 @@ Rudy v7.255.0 introduces 6 cutting-edge deep learning pillars with full C11 & SI
 ```powershell
 # Run the complete verified Frontiers suite:
 rudy examples/144_torch_advanced_frontiers_suite.rdy
+```
+
+### 🚀 Cutting-Edge Frontiers: Advanced Generation, Next-Gen Optimizers, PEFT, GNN, PTQ & AI Alignment (v7.260.0)
+1. **LLM Advanced Sampling, Penalties & Constrained Decoding (`torch.generation`)**:
+   - `torch.generation.sample(logits, temp=0.7, top_p=0.9, top_k=50, min_p=0.05)` (multinomial sampling with temperature, top_k, top_p, and min_p filters).
+   - `torch.generation.apply_penalties(logits, context_tokens, rep_penalty=1.2, presence=0.5, freq=0.5, dry=0.8)` (repetition, presence, frequency, and DRY n-gram penalty).
+   - `torch.generation.ConstrainedLogitsProcessor(allowed_tokens, json_mode=True)` (token restriction & schema filtering).
+   - `torch.generation.StreamingLLM(sink_size=4, local_window=16)` (attention sinks & local sliding window cache management).
+2. **Next-Gen Optimizers, Gradient Clipping & Advanced Schedulers**:
+   - `optim.Adafactor(params, lr=1e-3, beta2_decay=0.8)` (memory-efficient factored optimizer).
+   - `torch.nn.utils.clip_grad_norm_(params, max_norm=1.0)` and `clip_grad_value_(params, clip_value=0.5)`.
+   - `optim.lr_scheduler.CosineAnnealingWarmRestarts(opt, T_0=5, T_mult=2)` and `OneCycleLR(opt, max_lr=0.01, total_steps=10)`.
+3. **Native In-Memory PEFT & Dynamic LoRA Injection (`peft` & `torch.peft`)**:
+   - `peft.LoraConfig(r=8, lora_alpha=16.0)` and `peft.get_peft_model(model, config)`.
+   - Model inspection `.print_trainable_parameters()` and in-memory fusing `.merge_and_unload()`.
+   - Native `nn.LoRALinear` layer with in-memory `.merge()` and `.unmerge()`.
+4. **Graph Neural Networks & Geometric Deep Learning (`torch.nn.geometric`)**:
+   - `GCNConv(in_features, out_features)` (spectral graph convolution).
+   - `GATConv(in_features, out_features, heads=4)` (graph attention network).
+   - `SAGEConv(in_features, out_features, aggr="mean")` (neighborhood aggregation).
+   - Graph readout pooling: `global_mean_pool`, `global_max_pool`, `global_add_pool` with multi-graph batch support.
+5. **Post-Training Quantization (PTQ) & 4-Bit NF4 / 8-Bit (`torch.quantization`)**:
+   - `nn.Linear4bit(in_features, out_features, block_size=64)` (NormalFloat4 QLoRA 16-quantile lookup GEMM).
+   - `nn.Linear8bit(in_features, out_features)` (INT8 quantized linear).
+   - `torch.quantization.quantize_dynamic(model)` (dynamic post-training quantization).
+6. **AI Alignment, Direct Preference Optimization & RLHF**:
+   - `nn.DPOLoss(beta=0.1, label_smoothing=0.0)` (Direct Preference Optimization loss with chosen/rejected rewards and margin).
+   - `nn.KTOLoss(beta=0.1)` (Kahneman-Tversky optimization).
+   - `torch.rl.gae(rewards, values, [dones], gamma=0.99, lambda=0.95)` (Generalized Advantage Estimation).
+
+```powershell
+# Run the complete verified Cutting-Edge Frontiers suite:
+rudy examples/145_torch_cutting_edge_frontiers_suite.rdy
 ```
 
 ### 🤖 Built-In Rudy AI Agent Skills Ecosystem (`.agents/skills/`)

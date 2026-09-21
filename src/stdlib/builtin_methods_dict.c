@@ -121,12 +121,13 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             if (strcmp(typeStr, "SGD") == 0 || strcmp(typeStr, "Adam") == 0 ||
                 strcmp(typeStr, "AdamW") == 0 || strcmp(typeStr, "RMSprop") == 0 ||
                 strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0 ||
+                strcmp(typeStr, "Adafactor") == 0 ||
                 strcmp(typeStr, "Muon") == 0) {
                 if (strcmp(methodName, "step") == 0) {
                     if (strcmp(typeStr, "Muon") == 0) {
                         optimStepMuon(dict);
                         *outResult = NONE_VAL;
-                    } else if (strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0) {
+                    } else if (strcmp(typeStr, "Lion") == 0 || strcmp(typeStr, "Adagrad") == 0 || strcmp(typeStr, "Adafactor") == 0) {
                         optimStepTraining(dict, typeStr);
                         *outResult = NONE_VAL;
                     } else {
@@ -142,6 +143,7 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             if (strcmp(typeStr, "StepLR") == 0 || strcmp(typeStr, "CosineAnnealingLR") == 0 ||
                 strcmp(typeStr, "LinearLR") == 0 || strcmp(typeStr, "WarmupCosineLR") == 0 ||
                 strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "MultiStepLR") == 0 ||
+                strcmp(typeStr, "CosineAnnealingWarmRestarts") == 0 || strcmp(typeStr, "OneCycleLR") == 0 ||
                 strcmp(typeStr, "ReduceLROnPlateau") == 0) {
                 if (strcmp(methodName, "step") == 0) {
                     if (strcmp(typeStr, "WarmupCosineLR") == 0 || strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "ReduceLROnPlateau") == 0) {
@@ -409,6 +411,244 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                     return true;
                 }
             }
+            if (strcmp(typeStr, "DPOLoss") == 0) {
+                if (strcmp(methodName, "forward") == 0 || strcmp(methodName, "__call__") == 0) {
+                    if (argCount >= 4 && IS_TENSOR(args[0]) && IS_TENSOR(args[1]) && IS_TENSOR(args[2]) && IS_TENSOR(args[3])) {
+                        ObjTensor* pi_w = AS_TENSOR(args[0]);
+                        ObjTensor* pi_l = AS_TENSOR(args[1]);
+                        ObjTensor* ref_w = AS_TENSOR(args[2]);
+                        ObjTensor* ref_l = AS_TENSOR(args[3]);
+                        Value bVal, lsVal;
+                        double beta = dictGetByCString(dict, "beta", &bVal) ? AS_NUMBER(bVal) : 0.1;
+                        double ls = dictGetByCString(dict, "label_smoothing", &lsVal) ? AS_NUMBER(lsVal) : 0.0;
+
+                        int64_t N = pi_w->totalElements;
+                        int64_t shape1[] = {N};
+                        ObjTensor* lossT = newTensor(1, shape1);
+                        ObjTensor* r_w = newTensor(1, shape1);
+                        ObjTensor* r_l = newTensor(1, shape1);
+                        ObjTensor* marginT = newTensor(1, shape1);
+
+                        double sumLoss = 0.0;
+                        for (int64_t i = 0; i < N; i++) {
+                            double delta_w = pi_w->data[i] - (i < ref_w->totalElements ? ref_w->data[i] : 0.0);
+                            double delta_l = (i < pi_l->totalElements ? pi_l->data[i] : 0.0) - (i < ref_l->totalElements ? ref_l->data[i] : 0.0);
+                            double rw = beta * delta_w;
+                            double rl = beta * delta_l;
+                            double u = rw - rl;
+                            double sig = 1.0 / (1.0 + exp(-u));
+                            double sig_neg = 1.0 - sig;
+                            double loss_i = -(1.0 - ls) * log(sig > 1e-12 ? sig : 1e-12) - ls * log(sig_neg > 1e-12 ? sig_neg : 1e-12);
+                            lossT->data[i] = loss_i;
+                            r_w->data[i] = rw;
+                            r_l->data[i] = rl;
+                            marginT->data[i] = rw - rl;
+                            sumLoss += loss_i;
+                        }
+
+                        ObjDict* res = newDict();
+                        push(OBJ_VAL(res));
+                        dictSet(res, OBJ_VAL(copyString("loss", 4)), OBJ_VAL(lossT));
+                        dictSet(res, OBJ_VAL(copyString("mean_loss", 9)), FLOAT_VAL(sumLoss / (double)(N > 0 ? N : 1)));
+                        dictSet(res, OBJ_VAL(copyString("chosen_rewards", 14)), OBJ_VAL(r_w));
+                        dictSet(res, OBJ_VAL(copyString("rejected_rewards", 16)), OBJ_VAL(r_l));
+                        dictSet(res, OBJ_VAL(copyString("reward_margin", 13)), OBJ_VAL(marginT));
+                        dictSet(res, OBJ_VAL(copyString("margin", 6)), OBJ_VAL(marginT));
+                        pop();
+                        *outResult = OBJ_VAL(res);
+                        return true;
+                    }
+                }
+            }
+            if (strcmp(typeStr, "KTOLoss") == 0) {
+                if (strcmp(methodName, "forward") == 0 || strcmp(methodName, "__call__") == 0) {
+                    if (argCount >= 3 && IS_TENSOR(args[0]) && IS_TENSOR(args[1]) && IS_BOOL(args[2])) {
+                        ObjTensor* pi = AS_TENSOR(args[0]);
+                        ObjTensor* ref = AS_TENSOR(args[1]);
+                        bool is_desirable = AS_BOOL(args[2]);
+                        Value bVal, dwVal, uwVal;
+                        double beta = dictGetByCString(dict, "beta", &bVal) ? AS_NUMBER(bVal) : 0.1;
+                        double dw = dictGetByCString(dict, "desirable_weight", &dwVal) ? AS_NUMBER(dwVal) : 1.0;
+                        double uw = dictGetByCString(dict, "undesirable_weight", &uwVal) ? AS_NUMBER(uwVal) : 1.0;
+
+                        int64_t N = pi->totalElements;
+                        int64_t shape1[] = {N};
+                        ObjTensor* lossT = newTensor(1, shape1);
+                        double sumLoss = 0.0;
+                        for (int64_t i = 0; i < N; i++) {
+                            double delta = beta * (pi->data[i] - (i < ref->totalElements ? ref->data[i] : 0.0));
+                            double loss_i = is_desirable ?
+                                (dw * (1.0 - (1.0 / (1.0 + exp(-delta))))) :
+                                (uw * (1.0 - (1.0 / (1.0 + exp(delta)))));
+                            lossT->data[i] = loss_i;
+                            sumLoss += loss_i;
+                        }
+                        ObjDict* res = newDict();
+                        push(OBJ_VAL(res));
+                        dictSet(res, OBJ_VAL(copyString("loss", 4)), OBJ_VAL(lossT));
+                        dictSet(res, OBJ_VAL(copyString("mean_loss", 9)), FLOAT_VAL(sumLoss / (double)(N > 0 ? N : 1)));
+                        pop();
+                        *outResult = OBJ_VAL(res);
+                        return true;
+                    }
+                }
+            }
+            if (strcmp(typeStr, "LoRALinear") == 0) {
+                if (strcmp(methodName, "merge") == 0) {
+                    Value wVal, aVal, bVal, sVal;
+                    if (dictGetByCString(dict, "weight", &wVal) && IS_TENSOR(wVal) &&
+                        dictGetByCString(dict, "lora_A", &aVal) && IS_TENSOR(aVal) &&
+                        dictGetByCString(dict, "lora_B", &bVal) && IS_TENSOR(bVal)) {
+                        ObjTensor* W = AS_TENSOR(wVal);
+                        ObjTensor* A = AS_TENSOR(aVal);
+                        ObjTensor* B = AS_TENSOR(bVal);
+                        double scaling = dictGetByCString(dict, "scaling", &sVal) ? AS_NUMBER(sVal) : 1.0;
+                        int64_t in_f = W->shape[0];
+                        int64_t out_f = W->shape[1];
+                        int64_t r = A->shape[1];
+                        for (int64_t i = 0; i < in_f; i++) {
+                            for (int64_t j = 0; j < out_f; j++) {
+                                double delta = 0.0;
+                                for (int64_t k = 0; k < r; k++) {
+                                    delta += A->data[i * r + k] * B->data[k * out_f + j];
+                                }
+                                W->data[i * out_f + j] += scaling * delta;
+                            }
+                        }
+                        dictSet(dict, OBJ_VAL(copyString("merged", 6)), BOOL_VAL(true));
+                    }
+                    *outResult = receiver;
+                    return true;
+                }
+                if (strcmp(methodName, "unmerge") == 0) {
+                    Value wVal, aVal, bVal, sVal;
+                    if (dictGetByCString(dict, "weight", &wVal) && IS_TENSOR(wVal) &&
+                        dictGetByCString(dict, "lora_A", &aVal) && IS_TENSOR(aVal) &&
+                        dictGetByCString(dict, "lora_B", &bVal) && IS_TENSOR(bVal)) {
+                        ObjTensor* W = AS_TENSOR(wVal);
+                        ObjTensor* A = AS_TENSOR(aVal);
+                        ObjTensor* B = AS_TENSOR(bVal);
+                        double scaling = dictGetByCString(dict, "scaling", &sVal) ? AS_NUMBER(sVal) : 1.0;
+                        int64_t in_f = W->shape[0];
+                        int64_t out_f = W->shape[1];
+                        int64_t r = A->shape[1];
+                        for (int64_t i = 0; i < in_f; i++) {
+                            for (int64_t j = 0; j < out_f; j++) {
+                                double delta = 0.0;
+                                for (int64_t k = 0; k < r; k++) {
+                                    delta += A->data[i * r + k] * B->data[k * out_f + j];
+                                }
+                                W->data[i * out_f + j] -= scaling * delta;
+                            }
+                        }
+                        dictSet(dict, OBJ_VAL(copyString("merged", 6)), BOOL_VAL(false));
+                    }
+                    *outResult = receiver;
+                    return true;
+                }
+            }
+            if (strcmp(typeStr, "PeftModel") == 0) {
+                if (strcmp(methodName, "print_trainable_parameters") == 0) {
+                    int64_t trainable = 0;
+                    int64_t total = 0;
+                    Value layersVal;
+                    if (dictGetByCString(dict, "layers", &layersVal) && IS_LIST(layersVal)) {
+                        ObjList* layers = AS_LIST(layersVal);
+                        for (int i = 0; i < layers->items.count; i++) {
+                            if (IS_DICT(layers->items.values[i])) {
+                                ObjDict* layer = AS_DICT(layers->items.values[i]);
+                                Value pVal;
+                                if (dictGetByCString(layer, "parameters", &pVal) && IS_LIST(pVal)) {
+                                    ObjList* plist = AS_LIST(pVal);
+                                    for (int j = 0; j < plist->items.count; j++) {
+                                        if (IS_TENSOR(plist->items.values[j])) {
+                                            ObjTensor* pt = AS_TENSOR(plist->items.values[j]);
+                                            total += pt->totalElements;
+                                            if (pt->requiresGrad) trainable += pt->totalElements;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    double pct = total > 0 ? ((double)trainable * 100.0 / (double)total) : 0.0;
+                    printf("trainable params: %lld || all params: %lld || trainable%%: %.4f%%\n",
+                           (long long)trainable, (long long)total, pct);
+                    ObjDict* stats = newDict();
+                    push(OBJ_VAL(stats));
+                    dictSet(stats, OBJ_VAL(copyString("trainable_params", 16)), INT_VAL(trainable));
+                    dictSet(stats, OBJ_VAL(copyString("all_params", 10)), INT_VAL(total));
+                    dictSet(stats, OBJ_VAL(copyString("trainable_pct", 13)), FLOAT_VAL(pct));
+                    pop();
+                    *outResult = OBJ_VAL(stats);
+                    return true;
+                }
+                if (strcmp(methodName, "merge_and_unload") == 0) {
+                    Value layersVal;
+                    if (dictGetByCString(dict, "layers", &layersVal) && IS_LIST(layersVal)) {
+                        ObjList* layers = AS_LIST(layersVal);
+                        for (int i = 0; i < layers->items.count; i++) {
+                            if (IS_DICT(layers->items.values[i])) {
+                                ObjDict* layer = AS_DICT(layers->items.values[i]);
+                                Value lType;
+                                if (dictGetByCString(layer, "type", &lType) && IS_STRING(lType) &&
+                                    strcmp(AS_CSTRING(lType), "LoRALinear") == 0) {
+                                    Value dummy;
+                                    callDictMethod(OBJ_VAL(layer), "merge", 0, NULL, &dummy);
+                                }
+                            }
+                        }
+                    }
+                    *outResult = receiver;
+                    return true;
+                }
+            }
+            if (strcmp(typeStr, "ConstrainedLogitsProcessor") == 0) {
+                if (strcmp(methodName, "process") == 0 && argCount >= 1 && IS_TENSOR(args[0])) {
+                    ObjTensor* logits = AS_TENSOR(args[0]);
+                    ObjTensor* out = tensorClone(logits);
+                    Value atVal;
+                    if (dictGetByCString(dict, "allowed_tokens", &atVal) && IS_LIST(atVal)) {
+                        ObjList* at = AS_LIST(atVal);
+                        int64_t V = out->totalElements;
+                        bool* allowed = (bool*)calloc(V > 0 ? V : 1, sizeof(bool));
+                        for (int i = 0; i < at->items.count; i++) {
+                            if (IS_NUMBER(at->items.values[i])) {
+                                int64_t idx = (int64_t)AS_NUMBER(at->items.values[i]);
+                                if (idx >= 0 && idx < V) allowed[idx] = true;
+                            }
+                        }
+                        for (int64_t i = 0; i < V; i++) {
+                            if (!allowed[i]) out->data[i] = -1e9;
+                        }
+                        free(allowed);
+                    }
+                    *outResult = OBJ_VAL(out);
+                    return true;
+                }
+            }
+            if (strcmp(typeStr, "StreamingLLM") == 0) {
+                if (strcmp(methodName, "get_indices") == 0 || strcmp(methodName, "evict_or_keep") == 0) {
+                    Value sVal, wVal;
+                    int64_t sink_size = dictGetByCString(dict, "sink_size", &sVal) ? (int64_t)AS_NUMBER(sVal) : 4;
+                    int64_t window_size = dictGetByCString(dict, "window_size", &wVal) ? (int64_t)AS_NUMBER(wVal) : 512;
+                    int64_t N = (argCount >= 1 && IS_NUMBER(args[0])) ? (int64_t)AS_NUMBER(args[0]) : (sink_size + window_size);
+
+                    ObjList* list = newList();
+                    push(OBJ_VAL(list));
+                    for (int64_t i = 0; i < sink_size && i < N; i++) {
+                        listAppend(list, INT_VAL(i));
+                    }
+                    int64_t winStart = N - window_size;
+                    if (winStart < sink_size) winStart = sink_size;
+                    for (int64_t i = winStart; i < N; i++) {
+                        listAppend(list, INT_VAL(i));
+                    }
+                    pop();
+                    *outResult = OBJ_VAL(list);
+                    return true;
+                }
+            }
             if (strcmp(typeStr, "Linear") == 0 || strcmp(typeStr, "Sequential") == 0 ||
                 strcmp(typeStr, "ReLU") == 0 || strcmp(typeStr, "Sigmoid") == 0 ||
                 strcmp(typeStr, "Tanh") == 0 || strcmp(typeStr, "GELU") == 0 ||
@@ -444,6 +684,10 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 strcmp(typeStr, "ComplexLinear") == 0 || strcmp(typeStr, "NGramEmbedding") == 0 ||
                 strcmp(typeStr, "CrossAttention") == 0 || strcmp(typeStr, "HybridModel") == 0 ||
                 strcmp(typeStr, "TextJEPA") == 0 || strcmp(typeStr, "AgenticToolCaller") == 0 ||
+                strcmp(typeStr, "GCNConv") == 0 || strcmp(typeStr, "GATConv") == 0 ||
+                strcmp(typeStr, "SAGEConv") == 0 || strcmp(typeStr, "Linear4bit") == 0 ||
+                strcmp(typeStr, "Linear8bit") == 0 || strcmp(typeStr, "PeftModel") == 0 ||
+                strcmp(typeStr, "DPOLoss") == 0 || strcmp(typeStr, "KTOLoss") == 0 ||
                 strcmp(typeStr, "GGUFModule") == 0) {
                 if (strcmp(methodName, "forward") == 0) {
                     *outResult = nnForwardDict(dict, argCount, args);

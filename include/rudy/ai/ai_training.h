@@ -22,12 +22,14 @@ Value nnKLDivLossNative(int argCount, Value* args);
 // Forward execution helper for AI training layers (BatchNorm, Identity, Dropout train vs eval)
 bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult);
 
-// Gradient Clipping (torch.nn.utils.clip_grad_norm_)
+// Gradient Clipping (torch.nn.utils.clip_grad_norm_ & clip_grad_value_)
 Value torchClipGradNormNative(int argCount, Value* args);
+Value torchClipGradValueNative(int argCount, Value* args);
 
-// Modern Optimizers: Lion (Google Brain) & Adagrad
+// Modern Optimizers: Lion, Adagrad & Adafactor
 Value optimLionNative(int argCount, Value* args);
 Value optimAdagradNative(int argCount, Value* args);
+Value optimAdafactorNative(int argCount, Value* args);
 bool optimStepTraining(ObjDict* opt, const char* typeStr);
 
 // Advanced Learning Rate Schedulers: WarmupCosineLR, ExponentialLR, ReduceLROnPlateau

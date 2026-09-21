@@ -83,6 +83,16 @@ Value torchSparseCsrTensorNative(int argCount, Value* args);
 Value torchSparseMmNative(int argCount, Value* args);
 Value torchSparseToDenseNative(int argCount, Value* args);
 
+// LLM Advanced Sampling, Penalties & Constrained Decoding (torch.generation)
+Value torchGenerationApplyPenaltiesNative(int argCount, Value* args);
+Value torchGenerationConstrainedLogitsProcessorNative(int argCount, Value* args);
+Value torchGenerationStreamingLLMNative(int argCount, Value* args);
+
+// AI Alignment & RL (torch.rl & nn)
+Value torchRlGaeNative(int argCount, Value* args);
+Value nnDPOLossNative(int argCount, Value* args);
+Value nnKTOLossNative(int argCount, Value* args);
+
 // Registration into torch module
 void registerTorchTensorOpsModule(ObjModule* torchMod);
 

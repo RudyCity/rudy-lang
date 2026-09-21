@@ -50,6 +50,7 @@ rudy examples/141_gpu_advanced_neural_architectures.rdy      # GPU LayerNorm, Ro
 rudy examples/142_gpu_sdpa_and_extended_features.rdy        # GPU SDPA, GEMM, HuberLoss, SIMD math & CUDA telemetry
 rudy examples/143_torch_comprehensive_advanced_suite.rdy    # Comprehensive CV, losses, schedulers, linalg & tensor wrangling
 rudy examples/144_torch_advanced_frontiers_suite.rdy        # Advanced CUDA AMP, Paged Serving, Vision, Audio FFT & Sparse Tensors
+rudy examples/145_torch_cutting_edge_frontiers_suite.rdy    # Cutting-edge LLM sampling, Adafactor, PEFT LoRA, GNN, PTQ NF4 & DPO/RLHF
 rudy skills examples                                        # Re-sync examples to ./examples/
 rudy skills rudy-examples                                   # Re-sync examples to ./rudy-examples/
 ```
@@ -168,6 +169,13 @@ rudy skills rudy-examples                                   # Re-sync examples t
     - **Audio & Signal Processing**: `torch.fft` Cooley-Tukey Radix-2 (`fft`, `ifft`, `rfft`, `irfft`), Short-Time Fourier Transform `torch.stft`, overlap-add synthesis `torch.istft`, and Mel filterbank `torchaudio.transforms.MelSpectrogram`.
     - **Time-Series, Sequential & Recurrent Networks**: Recurrent cells `nn.RNN`, `nn.LSTM`, `nn.GRU`, speech loss `nn.CTCLoss`, `nn.SinusoidalPositionalEncoding`, and geometric attention bias `nn.ALiBi`.
     - **Sparse Tensors & Graph Computation**: Coordinate list `torch.sparse_coo_tensor`, compressed sparse row `torch.sparse_csr_tensor`, Sparse-Dense matrix multiplication `torch.sparse.mm`, and de-sparsification `.to_dense()`.
+26. **Cutting-Edge Frontiers: Advanced Generation, Next-Gen Optimizers, PEFT, GNN, PTQ & AI Alignment**:
+    - **LLM Advanced Sampling, Penalties & Constrained Decoding (`torch.generation`)**: `torch.generation.sample` (temperature, top_k, top_p, min_p), `apply_penalties` (repetition, presence, frequency, dan DRY n-gram penalty), `ConstrainedLogitsProcessor` (token restriction & schema filtering), dan `StreamingLLM` (KV cache attention sinks & local window sliding).
+    - **Next-Gen Optimizers, Gradient Clipping & Advanced Schedulers**: Memory-efficient non-negative matrix factorization optimizer `optim.Adafactor`, gradient clipping via `torch.nn.utils.clip_grad_norm_` and `clip_grad_value_`, serta adaptive learning rate schedulers `CosineAnnealingWarmRestarts` (periodic cyclical restart) dan `OneCycleLR` (Leslie Smith super-convergence policy).
+    - **Native In-Memory PEFT & Dynamic LoRA Injection (`peft` & `torch.peft`)**: `peft.LoraConfig`, `peft.get_peft_model` (injeksi dinamis adapter LoRA ke model Dense tanpa mengubah checkpoint base), method dispatch `.print_trainable_parameters()`, `.merge_and_unload()`, serta layer native `nn.LoRALinear` dengan in-memory weight baking/unbaking (`.merge()` & `.unmerge()`).
+    - **Graph Neural Networks & Geometric Deep Learning (`torch.nn.geometric`)**: Message-passing convolutional layers `GCNConv` (Kipf & Welling spectral graph convolution dengan self-loop & derajat normalisasi simetris), `GATConv` (Graph Attention Network multi-head self-attention), `SAGEConv` (Hamilton Inductive Representation Learning via neighborhood aggregation), serta global readout pooling `global_mean_pool`, `global_max_pool`, dan `global_add_pool` yang mendukung batch graph assignment.
+    - **Post-Training Quantization (PTQ) & 4-Bit NF4 / 8-Bit (`torch.quantization`)**: NormalFloat4 quantized linear layer `nn.Linear4bit` (QLoRA 16-quantile codebook lookup GEMM), INT8 linear layer `nn.Linear8bit`, dan `torch.quantization.quantize_dynamic` untuk dynamic post-training compression.
+    - **AI Alignment, Direct Preference Optimization & RLHF**: Implicit reward loss function `nn.DPOLoss` (Direct Preference Optimization dengan parameter beta, label smoothing, reward margin, chosen/rejected implicit rewards), Kahneman-Tversky loss `nn.KTOLoss` (desirable & undesirable probability weighting), serta Generalized Advantage Estimation `torch.rl.gae(rewards, values, [dones], gamma, lambda)`.
 
 ---
 

@@ -600,6 +600,7 @@ void registerAiTrainingModules(ObjModule* torchMod) {
         // torch.nn.utils submodule
         ObjModule* utilsMod = getOrCreateModule("torch.nn.utils");
         defineNativeInTable(&utilsMod->globals, "clip_grad_norm_", torchClipGradNormNative, -1);
+        defineNativeInTable(&utilsMod->globals, "clip_grad_value_", torchClipGradValueNative, -1);
         tableSet(&nnMod->globals, copyString("utils", 5), OBJ_VAL(utilsMod));
     }
 
@@ -609,6 +610,7 @@ void registerAiTrainingModules(ObjModule* torchMod) {
         ObjModule* optMod = AS_MODULE(optVal);
         defineNativeInTable(&optMod->globals, "Lion", optimLionNative, -1);
         defineNativeInTable(&optMod->globals, "Adagrad", optimAdagradNative, -1);
+        defineNativeInTable(&optMod->globals, "Adafactor", optimAdafactorNative, -1);
 
         // Schedulers
         Value schedVal;

@@ -48,12 +48,31 @@ Value nnCTCLossNative(int argCount, Value* args);
 Value nnSinusoidalPositionalEncodingNative(int argCount, Value* args);
 Value nnALiBiNative(int argCount, Value* args);
 
+// Graph Neural Networks (torch.nn.geometric)
+Value nnGCNConvNative(int argCount, Value* args);
+Value nnGATConvNative(int argCount, Value* args);
+Value nnSAGEConvNative(int argCount, Value* args);
+Value nnGlobalMeanPoolNative(int argCount, Value* args);
+Value nnGlobalMaxPoolNative(int argCount, Value* args);
+Value nnGlobalAddPoolNative(int argCount, Value* args);
+
+// Post-Training Quantization (torch.quantization & nn.Linear4bit / 8bit)
+Value nnLinear4bitNative(int argCount, Value* args);
+Value nnLinear8bitNative(int argCount, Value* args);
+Value torchQuantizeDynamicNative(int argCount, Value* args);
+
+// PEFT & Parameter-Efficient Fine-Tuning (torch.peft / peft)
+Value peftLoraConfigNative(int argCount, Value* args);
+Value peftGetPeftModelNative(int argCount, Value* args);
+
 // Forward execution helper for extra layers
 bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult);
 
 // Learning Rate Schedulers (torch.optim.lr_scheduler)
 Value schedulerStepLRNative(int argCount, Value* args);
 Value schedulerCosineAnnealingLRNative(int argCount, Value* args);
+Value schedulerCosineAnnealingWarmRestartsNative(int argCount, Value* args);
+Value schedulerOneCycleLRNative(int argCount, Value* args);
 Value schedulerLinearLRNative(int argCount, Value* args);
 Value schedulerMultiStepLRNative(int argCount, Value* args);
 Value schedulerStepNative(int argCount, Value* args);

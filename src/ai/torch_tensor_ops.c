@@ -2898,6 +2898,181 @@ Value torchSparseMmNative(int argCount, Value* args) {
     return OBJ_VAL(out);
 }
 
+// ============================================================================
+// LLM Advanced Sampling, Penalties & Constrained Decoding (torch.generation)
+// ============================================================================
+
+Value torchGenerationApplyPenaltiesNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("torch.generation.apply_penalties(logits, context_tokens, [rep_penalty=1.0, presence=0.0, freq=0.0, dry=0.0, dry_base=1.75, dry_allowed=2])");
+        return NONE_VAL;
+    }
+    ObjTensor* src = AS_TENSOR(args[0]);
+    ObjList* ctx = AS_LIST(args[1]);
+
+    double rep_penalty = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 1.0;
+    double presence_penalty = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
+    double frequency_penalty = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 0.0;
+    double dry_penalty = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) : 0.0;
+    double dry_base = (argCount >= 7 && IS_NUMBER(args[6])) ? AS_NUMBER(args[6]) : 1.75;
+    int64_t dry_allowed = (argCount >= 8 && IS_NUMBER(args[7])) ? (int64_t)AS_NUMBER(args[7]) : 2;
+
+    ObjTensor* out = tensorClone(src);
+    int64_t vocab_size = out->totalElements;
+
+    // Token frequency count
+    int64_t n_ctx = ctx->items.count;
+    if (n_ctx > 0) {
+        int64_t* counts = (int64_t*)calloc(vocab_size > 0 ? vocab_size : 1, sizeof(int64_t));
+        for (int i = 0; i < n_ctx; i++) {
+            if (IS_NUMBER(ctx->items.values[i])) {
+                int64_t tok = (int64_t)AS_NUMBER(ctx->items.values[i]);
+                if (tok >= 0 && tok < vocab_size) counts[tok]++;
+            }
+        }
+
+        // Apply repetition, presence, frequency penalties
+        for (int64_t tok = 0; tok < vocab_size; tok++) {
+            if (counts[tok] > 0) {
+                if (rep_penalty != 1.0) {
+                    if (out->data[tok] > 0.0) out->data[tok] /= rep_penalty;
+                    else out->data[tok] *= rep_penalty;
+                }
+                if (presence_penalty != 0.0) {
+                    out->data[tok] -= presence_penalty;
+                }
+                if (frequency_penalty != 0.0) {
+                    out->data[tok] -= frequency_penalty * (double)counts[tok];
+                }
+            }
+        }
+
+        // DRY (Don't Repeat Yourself) n-gram pattern penalty
+        if (dry_penalty > 0.0 && n_ctx > dry_allowed) {
+            int64_t* tokens = (int64_t*)malloc(sizeof(int64_t) * n_ctx);
+            for (int i = 0; i < n_ctx; i++) tokens[i] = (int64_t)AS_NUMBER(ctx->items.values[i]);
+
+            for (int64_t i = 0; i < n_ctx - 1; i++) {
+                int64_t match_len = 0;
+                while (match_len <= i && match_len < n_ctx - 1 &&
+                       tokens[i - match_len] == tokens[n_ctx - 1 - match_len]) {
+                    match_len++;
+                }
+                if (match_len >= dry_allowed) {
+                    int64_t next_tok = tokens[i + 1];
+                    if (next_tok >= 0 && next_tok < vocab_size) {
+                        double penalty = dry_penalty * pow(dry_base, (double)(match_len - dry_allowed));
+                        out->data[next_tok] -= penalty;
+                    }
+                }
+            }
+            free(tokens);
+        }
+        free(counts);
+    }
+
+    return OBJ_VAL(out);
+}
+
+Value torchGenerationConstrainedLogitsProcessorNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("torch.generation.ConstrainedLogitsProcessor(allowed_tokens_list) requires list of allowed token IDs.");
+        return NONE_VAL;
+    }
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("ConstrainedLogitsProcessor", 26)));
+    dictSet(d, OBJ_VAL(copyString("allowed_tokens", 14)), args[0]);
+    pop();
+    return OBJ_VAL(d);
+}
+
+Value torchGenerationStreamingLLMNative(int argCount, Value* args) {
+    int64_t sink_size = (argCount >= 1 && IS_NUMBER(args[0])) ? (int64_t)AS_NUMBER(args[0]) : 4;
+    int64_t window_size = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 512;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("StreamingLLM", 12)));
+    dictSet(d, OBJ_VAL(copyString("sink_size", 9)), INT_VAL(sink_size));
+    dictSet(d, OBJ_VAL(copyString("window_size", 11)), INT_VAL(window_size));
+    dictSet(d, OBJ_VAL(copyString("total_tokens", 12)), INT_VAL(0));
+    pop();
+    return OBJ_VAL(d);
+}
+
+// ============================================================================
+// AI Alignment, DPO, KTO & RL Advantage Estimation (torch.rl & nn)
+// ============================================================================
+
+Value torchRlGaeNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.rl.gae(rewards, values, [dones=None, gamma=0.99, lambda=0.95]) requires at least rewards and values tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* rewards = AS_TENSOR(args[0]);
+    ObjTensor* values = AS_TENSOR(args[1]);
+    ObjTensor* dones = NULL;
+    int nextArg = 2;
+    if (argCount >= 3 && IS_TENSOR(args[2])) {
+        dones = AS_TENSOR(args[2]);
+        nextArg = 3;
+    }
+
+    double gamma = (argCount > nextArg && IS_NUMBER(args[nextArg])) ? AS_NUMBER(args[nextArg]) : 0.99;
+    double lambda_ = (argCount > nextArg + 1 && IS_NUMBER(args[nextArg + 1])) ? AS_NUMBER(args[nextArg + 1]) : 0.95;
+
+    int64_t T = rewards->totalElements;
+    int64_t shape[] = {T};
+    ObjTensor* advantages = newTensor(1, shape);
+    ObjTensor* returns = newTensor(1, shape);
+
+    double gae = 0.0;
+    for (int64_t t = T - 1; t >= 0; t--) {
+        double next_value = (t + 1 < values->totalElements) ? values->data[t + 1] : 0.0;
+        double done = (dones && t < dones->totalElements) ? dones->data[t] : 0.0;
+        double delta = rewards->data[t] + gamma * next_value * (1.0 - done) - values->data[t];
+        gae = delta + gamma * lambda_ * (1.0 - done) * gae;
+        advantages->data[t] = gae;
+        returns->data[t] = gae + values->data[t];
+    }
+
+    ObjDict* res = newDict();
+    push(OBJ_VAL(res));
+    dictSet(res, OBJ_VAL(copyString("advantages", 10)), OBJ_VAL(advantages));
+    dictSet(res, OBJ_VAL(copyString("returns", 7)), OBJ_VAL(returns));
+    pop();
+    return OBJ_VAL(res);
+}
+
+Value nnDPOLossNative(int argCount, Value* args) {
+    double beta = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.1;
+    double label_smoothing = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 0.0;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("DPOLoss", 7)));
+    dictSet(d, OBJ_VAL(copyString("beta", 4)), FLOAT_VAL(beta));
+    dictSet(d, OBJ_VAL(copyString("label_smoothing", 15)), FLOAT_VAL(label_smoothing));
+    pop();
+    return OBJ_VAL(d);
+}
+
+Value nnKTOLossNative(int argCount, Value* args) {
+    double beta = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.1;
+    double des_w = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1.0;
+    double undes_w = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 1.0;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(copyString("type", 4)), OBJ_VAL(copyString("KTOLoss", 7)));
+    dictSet(d, OBJ_VAL(copyString("beta", 4)), FLOAT_VAL(beta));
+    dictSet(d, OBJ_VAL(copyString("desirable_weight", 16)), FLOAT_VAL(des_w));
+    dictSet(d, OBJ_VAL(copyString("undesirable_weight", 18)), FLOAT_VAL(undes_w));
+    pop();
+    return OBJ_VAL(d);
+}
+
 void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "triu", torchTriuNative, -1);
     defineNativeInTable(&torchMod->globals, "tril", torchTrilNative, -1);
@@ -2993,5 +3168,25 @@ void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchaudioTransformsMod->globals, "MelSpectrogram", torchMelSpectrogramNative, -1);
     tableSet(&torchaudioMod->globals, copyString("transforms", 10), OBJ_VAL(torchaudioTransformsMod));
     defineNativeInTable(&torchMod->globals, "mel_spectrogram", torchMelSpectrogramNative, -1);
+
+    // Submodule: torch.generation additions
+    ObjModule* genMod = getOrCreateModule("torch.generation");
+    defineNativeInTable(&genMod->globals, "apply_penalties", torchGenerationApplyPenaltiesNative, -1);
+    defineNativeInTable(&genMod->globals, "ConstrainedLogitsProcessor", torchGenerationConstrainedLogitsProcessorNative, -1);
+    defineNativeInTable(&genMod->globals, "StreamingLLM", torchGenerationStreamingLLMNative, -1);
+    tableSet(&torchMod->globals, copyString("generation", 10), OBJ_VAL(genMod));
+
+    // Submodule: torch.rl
+    ObjModule* rlMod = getOrCreateModule("torch.rl");
+    defineNativeInTable(&rlMod->globals, "gae", torchRlGaeNative, -1);
+    tableSet(&torchMod->globals, copyString("rl", 2), OBJ_VAL(rlMod));
+
+    // Alignment Losses in torch.nn and nn
+    ObjModule* nnMod = getOrCreateModule("torch.nn");
+    defineNativeInTable(&nnMod->globals, "DPOLoss", nnDPOLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "KTOLoss", nnKTOLossNative, -1);
+    ObjModule* stdNnMod = getOrCreateModule("nn");
+    defineNativeInTable(&stdNnMod->globals, "DPOLoss", nnDPOLossNative, -1);
+    defineNativeInTable(&stdNnMod->globals, "KTOLoss", nnKTOLossNative, -1);
 }
 

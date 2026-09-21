@@ -1787,6 +1787,238 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         return true;
     }
 
+    if (strcmp(typeName, "GCNConv") == 0) {
+        Value wVal, bVal;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
+        ObjTensor* W = AS_TENSOR(wVal);
+        ObjTensor* H = autogradMatMul(x, W);
+        push(OBJ_VAL(H));
+
+        ObjTensor* out = H;
+        if (argCount >= 2 && IS_TENSOR(args[1])) {
+            ObjTensor* A = AS_TENSOR(args[1]);
+            int64_t N = x->shape[0];
+            int64_t F = W->shape[1];
+            if (A->ndim == 2 && A->shape[0] == N && A->shape[1] == N) {
+                int64_t outShape[] = {N, F};
+                ObjTensor* normOut = newTensor(2, outShape);
+                double* deg = (double*)malloc(sizeof(double) * N);
+                for (int64_t i = 0; i < N; i++) {
+                    deg[i] = 1.0;
+                    for (int64_t j = 0; j < N; j++) deg[i] += A->data[i * N + j];
+                }
+                for (int64_t i = 0; i < N; i++) {
+                    for (int64_t f = 0; f < F; f++) {
+                        double acc = (1.0 / deg[i]) * H->data[i * F + f];
+                        for (int64_t j = 0; j < N; j++) {
+                            double a_ij = A->data[i * N + j];
+                            if (a_ij > 0.0) {
+                                acc += (a_ij / sqrt(deg[i] * deg[j])) * H->data[j * F + f];
+                            }
+                        }
+                        normOut->data[i * F + f] = acc;
+                    }
+                }
+                free(deg);
+                out = normOut;
+            }
+        }
+
+        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
+            push(OBJ_VAL(out));
+            out = autogradAdd(out, AS_TENSOR(bVal));
+            pop();
+        }
+        pop(); // H
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
+    if (strcmp(typeName, "GATConv") == 0) {
+        Value wVal, bVal;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
+        ObjTensor* W = AS_TENSOR(wVal);
+        ObjTensor* H = autogradMatMul(x, W);
+        push(OBJ_VAL(H));
+
+        int64_t N = x->shape[0];
+        int64_t F = W->shape[1];
+        int64_t outShape[] = {N, F};
+        ObjTensor* out = newTensor(2, outShape);
+
+        if (argCount >= 2 && IS_TENSOR(args[1]) && AS_TENSOR(args[1])->ndim == 2) {
+            ObjTensor* A = AS_TENSOR(args[1]);
+            for (int64_t i = 0; i < N; i++) {
+                double sumAttn = 1.0;
+                double* scores = (double*)malloc(sizeof(double) * N);
+                scores[i] = 1.0;
+                for (int64_t j = 0; j < N; j++) {
+                    if (j != i && A->data[i * N + j] > 0.0) {
+                        double dot = 0.0;
+                        for (int64_t f = 0; f < F; f++) dot += H->data[i * F + f] * H->data[j * F + f];
+                        dot /= sqrt((double)(F > 0 ? F : 1));
+                        double e = exp(dot > 10.0 ? 10.0 : (dot < -10.0 ? -10.0 : dot));
+                        scores[j] = e;
+                        sumAttn += e;
+                    } else if (j != i) {
+                        scores[j] = 0.0;
+                    }
+                }
+                for (int64_t f = 0; f < F; f++) {
+                    double acc = (scores[i] / sumAttn) * H->data[i * F + f];
+                    for (int64_t j = 0; j < N; j++) {
+                        if (j != i && scores[j] > 0.0) {
+                            acc += (scores[j] / sumAttn) * H->data[j * F + f];
+                        }
+                    }
+                    out->data[i * F + f] = acc;
+                }
+                free(scores);
+            }
+        } else {
+            for (int64_t k = 0; k < H->totalElements; k++) out->data[k] = H->data[k];
+        }
+
+        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
+            push(OBJ_VAL(out));
+            out = autogradAdd(out, AS_TENSOR(bVal));
+            pop();
+        }
+        pop(); // H
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
+    if (strcmp(typeName, "SAGEConv") == 0) {
+        Value wVal, bVal;
+        if (!dictGetByCString(dict, "weight", &wVal) || !IS_TENSOR(wVal)) return false;
+        ObjTensor* W = AS_TENSOR(wVal);
+        int64_t N = x->shape[0];
+        int64_t F_in = x->shape[1];
+        int64_t F_out = W->shape[1];
+
+        int64_t outShape[] = {N, F_out};
+        ObjTensor* out = newTensor(2, outShape);
+
+        if (argCount >= 2 && IS_TENSOR(args[1]) && AS_TENSOR(args[1])->ndim == 2) {
+            ObjTensor* A = AS_TENSOR(args[1]);
+            for (int64_t i = 0; i < N; i++) {
+                double* agg = (double*)calloc(F_in, sizeof(double));
+                int64_t neighbors = 0;
+                for (int64_t j = 0; j < N; j++) {
+                    if (A->data[i * N + j] > 0.0) {
+                        for (int64_t f = 0; f < F_in; f++) agg[f] += x->data[j * F_in + f];
+                        neighbors++;
+                    }
+                }
+                if (neighbors > 0) {
+                    for (int64_t f = 0; f < F_in; f++) agg[f] /= (double)neighbors;
+                }
+                for (int64_t fo = 0; fo < F_out; fo++) {
+                    double acc = 0.0;
+                    for (int64_t fi = 0; fi < F_in; fi++) {
+                        acc += (x->data[i * F_in + fi] + agg[fi]) * W->data[fi * F_out + fo];
+                    }
+                    out->data[i * F_out + fo] = acc;
+                }
+                free(agg);
+            }
+        } else {
+            ObjTensor* H = autogradMatMul(x, W);
+            for (int64_t k = 0; k < H->totalElements; k++) out->data[k] = H->data[k];
+        }
+
+        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
+            push(OBJ_VAL(out));
+            out = autogradAdd(out, AS_TENSOR(bVal));
+            pop();
+        }
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
+    if (strcmp(typeName, "Linear4bit") == 0) {
+        static const double nf4_cb[16] = {
+            -1.0, -0.6961928, -0.52507305, -0.39491749,
+            -0.28444138, -0.18477343, -0.09105004, 0.0,
+            0.0795803, 0.1609302, 0.2461123, 0.33791524,
+            0.44070798, 0.562617, 0.72295684, 1.0
+        };
+        Value pwVal, scVal, inFVal, outFVal, bVal, bsVal;
+        if (!dictGetByCString(dict, "packed_weight", &pwVal) || !IS_TENSOR(pwVal)) return false;
+        ObjTensor* pw = AS_TENSOR(pwVal);
+        ObjTensor* scales = (dictGetByCString(dict, "scales", &scVal) && IS_TENSOR(scVal)) ? AS_TENSOR(scVal) : NULL;
+        int64_t in_f = dictGetByCString(dict, "in_features", &inFVal) ? (int64_t)AS_NUMBER(inFVal) : 1;
+        int64_t out_f = dictGetByCString(dict, "out_features", &outFVal) ? (int64_t)AS_NUMBER(outFVal) : 1;
+        int64_t block_size = dictGetByCString(dict, "block_size", &bsVal) ? (int64_t)AS_NUMBER(bsVal) : 64;
+
+        int64_t M = x->ndim == 2 ? x->shape[0] : 1;
+        int64_t outShape[] = {M, out_f};
+        ObjTensor* out = newTensor(2, outShape);
+
+        int64_t totalW = in_f * out_f;
+        double* W = (double*)malloc(sizeof(double) * totalW);
+        for (int64_t k = 0; k < totalW; k++) {
+            int64_t byteIdx = k / 2;
+            uint8_t byteVal = (uint8_t)(byteIdx < pw->totalElements ? pw->data[byteIdx] : 0);
+            uint8_t nibble = (k % 2 == 0) ? (byteVal & 0x0F) : ((byteVal >> 4) & 0x0F);
+            int64_t blkIdx = k / block_size;
+            double sc = (scales && blkIdx < scales->totalElements) ? scales->data[blkIdx] : 1.0;
+            W[k] = sc * nf4_cb[nibble & 0x0F];
+        }
+
+        for (int64_t m = 0; m < M; m++) {
+            for (int64_t o = 0; o < out_f; o++) {
+                double acc = 0.0;
+                for (int64_t i = 0; i < in_f; i++) {
+                    acc += x->data[m * in_f + i] * W[i * out_f + o];
+                }
+                out->data[m * out_f + o] = acc;
+            }
+        }
+        free(W);
+
+        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
+            push(OBJ_VAL(out));
+            out = autogradAdd(out, AS_TENSOR(bVal));
+            pop();
+        }
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
+    if (strcmp(typeName, "Linear8bit") == 0) {
+        Value wVal, scVal, inFVal, outFVal, bVal;
+        if (!dictGetByCString(dict, "int8_weight", &wVal) || !IS_TENSOR(wVal)) return false;
+        ObjTensor* iw = AS_TENSOR(wVal);
+        double sc = (dictGetByCString(dict, "scale", &scVal) && IS_NUMBER(scVal)) ? AS_NUMBER(scVal) : 1.0;
+        int64_t in_f = dictGetByCString(dict, "in_features", &inFVal) ? (int64_t)AS_NUMBER(inFVal) : 1;
+        int64_t out_f = dictGetByCString(dict, "out_features", &outFVal) ? (int64_t)AS_NUMBER(outFVal) : 1;
+
+        int64_t M = x->ndim == 2 ? x->shape[0] : 1;
+        int64_t outShape[] = {M, out_f};
+        ObjTensor* out = newTensor(2, outShape);
+
+        for (int64_t m = 0; m < M; m++) {
+            for (int64_t o = 0; o < out_f; o++) {
+                double acc = 0.0;
+                for (int64_t i = 0; i < in_f; i++) {
+                    double w = iw->data[i * out_f + o] * sc;
+                    acc += x->data[m * in_f + i] * w;
+                }
+                out->data[m * out_f + o] = acc;
+            }
+        }
+
+        if (dictGetByCString(dict, "bias", &bVal) && IS_TENSOR(bVal)) {
+            push(OBJ_VAL(out));
+            out = autogradAdd(out, AS_TENSOR(bVal));
+            pop();
+        }
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
     return false;
 }
 
@@ -1835,6 +2067,62 @@ Value schedulerCosineAnnealingLRNative(int argCount, Value* args) {
     dictSet(d, OBJ_VAL(keyStr("optimizer")), OBJ_VAL(opt));
     dictSet(d, OBJ_VAL(keyStr("T_max")), INT_VAL(T_max));
     dictSet(d, OBJ_VAL(keyStr("eta_min")), FLOAT_VAL(eta_min));
+    dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
+    dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
+    return pop();
+}
+
+Value schedulerCosineAnnealingWarmRestartsNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DICT(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("lr_scheduler.CosineAnnealingWarmRestarts(optimizer, T_0, [T_mult=1, eta_min=0.0]) requires optimizer and T_0.");
+        return NONE_VAL;
+    }
+    ObjDict* opt = AS_DICT(args[0]);
+    int64_t T_0 = (int64_t)AS_NUMBER(args[1]);
+    int64_t T_mult = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 1;
+    double eta_min = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
+
+    Value lrVal;
+    double base_lr = dictGet(opt, OBJ_VAL(keyStr("lr")), &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : 0.01;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CosineAnnealingWarmRestarts")));
+    dictSet(d, OBJ_VAL(keyStr("optimizer")), OBJ_VAL(opt));
+    dictSet(d, OBJ_VAL(keyStr("T_0")), INT_VAL(T_0));
+    dictSet(d, OBJ_VAL(keyStr("T_mult")), INT_VAL(T_mult));
+    dictSet(d, OBJ_VAL(keyStr("eta_min")), FLOAT_VAL(eta_min));
+    dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
+    dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
+    dictSet(d, OBJ_VAL(keyStr("T_cur")), INT_VAL(0));
+    dictSet(d, OBJ_VAL(keyStr("T_i")), INT_VAL(T_0));
+    return pop();
+}
+
+Value schedulerOneCycleLRNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_DICT(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
+        runtimeError("lr_scheduler.OneCycleLR(optimizer, max_lr, total_steps, [pct_start=0.3, div_factor=25.0]) requires 3 arguments.");
+        return NONE_VAL;
+    }
+    ObjDict* opt = AS_DICT(args[0]);
+    double max_lr = AS_NUMBER(args[1]);
+    int64_t total_steps = (int64_t)AS_NUMBER(args[2]);
+    double pct_start = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.3;
+    double div_factor = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 25.0;
+    double final_div_factor = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) : 10000.0;
+
+    Value lrVal;
+    double base_lr = dictGet(opt, OBJ_VAL(keyStr("lr")), &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : max_lr / div_factor;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("OneCycleLR")));
+    dictSet(d, OBJ_VAL(keyStr("optimizer")), OBJ_VAL(opt));
+    dictSet(d, OBJ_VAL(keyStr("max_lr")), FLOAT_VAL(max_lr));
+    dictSet(d, OBJ_VAL(keyStr("total_steps")), INT_VAL(total_steps));
+    dictSet(d, OBJ_VAL(keyStr("pct_start")), FLOAT_VAL(pct_start));
+    dictSet(d, OBJ_VAL(keyStr("div_factor")), FLOAT_VAL(div_factor));
+    dictSet(d, OBJ_VAL(keyStr("final_div_factor")), FLOAT_VAL(final_div_factor));
     dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
     dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
     return pop();
@@ -1916,6 +2204,49 @@ Value schedulerStepNative(int argCount, Value* args) {
         int64_t T_max = (dictGet(sched, OBJ_VAL(keyStr("T_max")), &tmVal) && IS_NUMBER(tmVal)) ? (int64_t)AS_NUMBER(tmVal) : 10;
         double eta_min = (dictGet(sched, OBJ_VAL(keyStr("eta_min")), &emVal) && IS_NUMBER(emVal)) ? AS_NUMBER(emVal) : 0.0;
         double current_lr = eta_min + 0.5 * (base_lr - eta_min) * (1.0 + cos(M_PI * (double)epoch / (double)T_max));
+        dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(current_lr));
+    } else if (strcmp(typeStr, "CosineAnnealingWarmRestarts") == 0) {
+        Value t0Val, tmVal, emVal, tcVal, tiVal;
+        int64_t T_0 = (dictGet(sched, OBJ_VAL(keyStr("T_0")), &t0Val) && IS_NUMBER(t0Val)) ? (int64_t)AS_NUMBER(t0Val) : 10;
+        int64_t T_mult = (dictGet(sched, OBJ_VAL(keyStr("T_mult")), &tmVal) && IS_NUMBER(tmVal)) ? (int64_t)AS_NUMBER(tmVal) : 1;
+        double eta_min = (dictGet(sched, OBJ_VAL(keyStr("eta_min")), &emVal) && IS_NUMBER(emVal)) ? AS_NUMBER(emVal) : 0.0;
+        int64_t T_cur = (dictGet(sched, OBJ_VAL(keyStr("T_cur")), &tcVal) && IS_INT(tcVal)) ? AS_INT(tcVal) : 0;
+        int64_t T_i = (dictGet(sched, OBJ_VAL(keyStr("T_i")), &tiVal) && IS_INT(tiVal)) ? AS_INT(tiVal) : T_0;
+
+        T_cur += 1;
+        if (T_cur >= T_i) {
+            T_cur = 0;
+            T_i *= (T_mult > 0 ? T_mult : 1);
+        }
+        dictSet(sched, OBJ_VAL(keyStr("T_cur")), INT_VAL(T_cur));
+        dictSet(sched, OBJ_VAL(keyStr("T_i")), INT_VAL(T_i));
+
+        double current_lr = eta_min + 0.5 * (base_lr - eta_min) * (1.0 + cos(M_PI * (double)T_cur / (double)T_i));
+        dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(current_lr));
+    } else if (strcmp(typeStr, "OneCycleLR") == 0) {
+        Value mlVal, tsVal, psVal, dfVal, fdfVal;
+        double max_lr = (dictGet(sched, OBJ_VAL(keyStr("max_lr")), &mlVal) && IS_NUMBER(mlVal)) ? AS_NUMBER(mlVal) : base_lr;
+        int64_t total_steps = (dictGet(sched, OBJ_VAL(keyStr("total_steps")), &tsVal) && IS_NUMBER(tsVal)) ? (int64_t)AS_NUMBER(tsVal) : 100;
+        double pct_start = (dictGet(sched, OBJ_VAL(keyStr("pct_start")), &psVal) && IS_NUMBER(psVal)) ? AS_NUMBER(psVal) : 0.3;
+        double div_factor = (dictGet(sched, OBJ_VAL(keyStr("div_factor")), &dfVal) && IS_NUMBER(dfVal)) ? AS_NUMBER(dfVal) : 25.0;
+        double final_div_factor = (dictGet(sched, OBJ_VAL(keyStr("final_div_factor")), &fdfVal) && IS_NUMBER(fdfVal)) ? AS_NUMBER(fdfVal) : 10000.0;
+
+        double initial_lr = max_lr / div_factor;
+        double min_lr = initial_lr / final_div_factor;
+        int64_t step_up = (int64_t)(pct_start * (double)total_steps);
+        if (step_up < 1) step_up = 1;
+        int64_t step_down = total_steps - step_up;
+        if (step_down < 1) step_down = 1;
+
+        double current_lr = min_lr;
+        if (epoch <= step_up) {
+            current_lr = initial_lr + (max_lr - initial_lr) * ((double)epoch / (double)step_up);
+        } else if (epoch <= total_steps) {
+            double prog = (double)(epoch - step_up) / (double)step_down;
+            current_lr = min_lr + 0.5 * (max_lr - min_lr) * (1.0 + cos(M_PI * prog));
+        } else {
+            current_lr = min_lr;
+        }
         dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(current_lr));
     } else if (strcmp(typeStr, "LinearLR") == 0) {
         Value sfVal, efVal, tiVal;
@@ -2996,4 +3327,456 @@ Value nnFunctionalFlashAttention2Native(int argCount, Value* args) {
         }
     }
     return OBJ_VAL(out);
+}
+
+// ============================================================================
+// Graph Neural Networks (torch.nn.geometric)
+// ============================================================================
+
+Value nnGCNConvNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("nn.geometric.GCNConv(in_features, out_features, [bias=True]) requires 2 arguments.");
+        return NONE_VAL;
+    }
+    int64_t in_f = (int64_t)AS_NUMBER(args[0]);
+    int64_t out_f = (int64_t)AS_NUMBER(args[1]);
+    bool hasBias = (argCount >= 3 && IS_BOOL(args[2])) ? AS_BOOL(args[2]) : true;
+
+    int64_t wShape[] = {in_f, out_f};
+    ObjTensor* W = tensorRandn(2, wShape);
+    double scale = sqrt(2.0 / (double)(in_f + out_f));
+    for (int64_t i = 0; i < W->totalElements; i++) W->data[i] *= scale;
+    W->requiresGrad = true;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("GCNConv")));
+    dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_f));
+    dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_f));
+    dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(W));
+
+    ObjList* p = newList();
+    push(OBJ_VAL(p));
+    listAppend(p, OBJ_VAL(W));
+
+    if (hasBias) {
+        int64_t bShape[] = {1, out_f};
+        ObjTensor* bias = tensorZeros(2, bShape);
+        bias->requiresGrad = true;
+        dictSet(d, OBJ_VAL(keyStr("bias")), OBJ_VAL(bias));
+        listAppend(p, OBJ_VAL(bias));
+    }
+    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
+    pop();
+    return pop();
+}
+
+Value nnGATConvNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("nn.geometric.GATConv(in_features, out_features, [heads=1, bias=True]) requires 2 arguments.");
+        return NONE_VAL;
+    }
+    int64_t in_f = (int64_t)AS_NUMBER(args[0]);
+    int64_t out_f = (int64_t)AS_NUMBER(args[1]);
+    int64_t heads = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 1;
+    bool hasBias = (argCount >= 4 && IS_BOOL(args[3])) ? AS_BOOL(args[3]) : true;
+
+    int64_t wShape[] = {in_f, out_f};
+    ObjTensor* W = tensorRandn(2, wShape);
+    double scale = sqrt(2.0 / (double)(in_f + out_f));
+    for (int64_t i = 0; i < W->totalElements; i++) W->data[i] *= scale;
+    W->requiresGrad = true;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("GATConv")));
+    dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_f));
+    dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_f));
+    dictSet(d, OBJ_VAL(keyStr("heads")), INT_VAL(heads));
+    dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(W));
+
+    ObjList* p = newList();
+    push(OBJ_VAL(p));
+    listAppend(p, OBJ_VAL(W));
+
+    if (hasBias) {
+        int64_t bShape[] = {1, out_f};
+        ObjTensor* bias = tensorZeros(2, bShape);
+        bias->requiresGrad = true;
+        dictSet(d, OBJ_VAL(keyStr("bias")), OBJ_VAL(bias));
+        listAppend(p, OBJ_VAL(bias));
+    }
+    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
+    pop();
+    return pop();
+}
+
+Value nnSAGEConvNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("nn.geometric.SAGEConv(in_features, out_features, [aggr='mean', bias=True]) requires 2 arguments.");
+        return NONE_VAL;
+    }
+    int64_t in_f = (int64_t)AS_NUMBER(args[0]);
+    int64_t out_f = (int64_t)AS_NUMBER(args[1]);
+    const char* aggr = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "mean";
+    bool hasBias = (argCount >= 4 && IS_BOOL(args[3])) ? AS_BOOL(args[3]) : true;
+
+    int64_t wShape[] = {in_f, out_f};
+    ObjTensor* W = tensorRandn(2, wShape);
+    double scale = sqrt(2.0 / (double)(in_f + out_f));
+    for (int64_t i = 0; i < W->totalElements; i++) W->data[i] *= scale;
+    W->requiresGrad = true;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("SAGEConv")));
+    dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_f));
+    dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_f));
+    dictSet(d, OBJ_VAL(keyStr("aggr")), OBJ_VAL(copyString(aggr, (int)strlen(aggr))));
+    dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(W));
+
+    ObjList* p = newList();
+    push(OBJ_VAL(p));
+    listAppend(p, OBJ_VAL(W));
+
+    if (hasBias) {
+        int64_t bShape[] = {1, out_f};
+        ObjTensor* bias = tensorZeros(2, bShape);
+        bias->requiresGrad = true;
+        dictSet(d, OBJ_VAL(keyStr("bias")), OBJ_VAL(bias));
+        listAppend(p, OBJ_VAL(bias));
+    }
+    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
+    pop();
+    return pop();
+}
+
+Value nnGlobalMeanPoolNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    ObjTensor* x = AS_TENSOR(args[0]);
+    int64_t N = x->ndim >= 2 ? x->shape[0] : 1;
+    int64_t D = x->ndim >= 2 ? x->shape[1] : x->totalElements;
+
+    if (argCount >= 2 && IS_TENSOR(args[1])) {
+        ObjTensor* batch = AS_TENSOR(args[1]);
+        int64_t numGraphs = 0;
+        for (int64_t i = 0; i < batch->totalElements; i++) {
+            int64_t g = (int64_t)batch->data[i];
+            if (g + 1 > numGraphs) numGraphs = g + 1;
+        }
+        if (numGraphs <= 0) numGraphs = 1;
+        int64_t outShape[] = {numGraphs, D};
+        ObjTensor* out = newTensor(2, outShape);
+        int64_t* counts = (int64_t*)calloc(numGraphs, sizeof(int64_t));
+        for (int64_t i = 0; i < N && i < batch->totalElements; i++) {
+            int64_t g = (int64_t)batch->data[i];
+            if (g >= 0 && g < numGraphs) {
+                counts[g]++;
+                for (int64_t d = 0; d < D; d++) out->data[g * D + d] += x->data[i * D + d];
+            }
+        }
+        for (int64_t g = 0; g < numGraphs; g++) {
+            if (counts[g] > 0) {
+                for (int64_t d = 0; d < D; d++) out->data[g * D + d] /= (double)counts[g];
+            }
+        }
+        free(counts);
+        return OBJ_VAL(out);
+    }
+
+    int64_t outShape[] = {1, D};
+    ObjTensor* out = newTensor(2, outShape);
+    for (int64_t i = 0; i < N; i++) {
+        for (int64_t d = 0; d < D; d++) out->data[d] += x->data[i * D + d];
+    }
+    if (N > 0) {
+        for (int64_t d = 0; d < D; d++) out->data[d] /= (double)N;
+    }
+    return OBJ_VAL(out);
+}
+
+Value nnGlobalMaxPoolNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    ObjTensor* x = AS_TENSOR(args[0]);
+    int64_t N = x->ndim >= 2 ? x->shape[0] : 1;
+    int64_t D = x->ndim >= 2 ? x->shape[1] : x->totalElements;
+
+    if (argCount >= 2 && IS_TENSOR(args[1])) {
+        ObjTensor* batch = AS_TENSOR(args[1]);
+        int64_t numGraphs = 0;
+        for (int64_t i = 0; i < batch->totalElements; i++) {
+            int64_t g = (int64_t)batch->data[i];
+            if (g + 1 > numGraphs) numGraphs = g + 1;
+        }
+        if (numGraphs <= 0) numGraphs = 1;
+        int64_t outShape[] = {numGraphs, D};
+        ObjTensor* out = newTensor(2, outShape);
+        for (int64_t g = 0; g < numGraphs; g++) {
+            for (int64_t d = 0; d < D; d++) out->data[g * D + d] = -1e30;
+        }
+        for (int64_t i = 0; i < N && i < batch->totalElements; i++) {
+            int64_t g = (int64_t)batch->data[i];
+            if (g >= 0 && g < numGraphs) {
+                for (int64_t d = 0; d < D; d++) {
+                    if (x->data[i * D + d] > out->data[g * D + d]) {
+                        out->data[g * D + d] = x->data[i * D + d];
+                    }
+                }
+            }
+        }
+        return OBJ_VAL(out);
+    }
+
+    int64_t outShape[] = {1, D};
+    ObjTensor* out = newTensor(2, outShape);
+    for (int64_t d = 0; d < D; d++) out->data[d] = -1e30;
+    for (int64_t i = 0; i < N; i++) {
+        for (int64_t d = 0; d < D; d++) {
+            if (x->data[i * D + d] > out->data[d]) out->data[d] = x->data[i * D + d];
+        }
+    }
+    return OBJ_VAL(out);
+}
+
+Value nnGlobalAddPoolNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) return NONE_VAL;
+    ObjTensor* x = AS_TENSOR(args[0]);
+    int64_t N = x->ndim >= 2 ? x->shape[0] : 1;
+    int64_t D = x->ndim >= 2 ? x->shape[1] : x->totalElements;
+
+    if (argCount >= 2 && IS_TENSOR(args[1])) {
+        ObjTensor* batch = AS_TENSOR(args[1]);
+        int64_t numGraphs = 0;
+        for (int64_t i = 0; i < batch->totalElements; i++) {
+            int64_t g = (int64_t)batch->data[i];
+            if (g + 1 > numGraphs) numGraphs = g + 1;
+        }
+        if (numGraphs <= 0) numGraphs = 1;
+        int64_t outShape[] = {numGraphs, D};
+        ObjTensor* out = newTensor(2, outShape);
+        for (int64_t i = 0; i < N && i < batch->totalElements; i++) {
+            int64_t g = (int64_t)batch->data[i];
+            if (g >= 0 && g < numGraphs) {
+                for (int64_t d = 0; d < D; d++) out->data[g * D + d] += x->data[i * D + d];
+            }
+        }
+        return OBJ_VAL(out);
+    }
+
+    int64_t outShape[] = {1, D};
+    ObjTensor* out = newTensor(2, outShape);
+    for (int64_t i = 0; i < N; i++) {
+        for (int64_t d = 0; d < D; d++) out->data[d] += x->data[i * D + d];
+    }
+    return OBJ_VAL(out);
+}
+
+// ============================================================================
+// Post-Training Quantization (torch.quantization & nn.Linear4bit / 8bit)
+// ============================================================================
+
+Value nnLinear4bitNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("nn.Linear4bit(in_features, out_features, [bias=True, quant_type='nf4', block_size=64]) requires 2 arguments.");
+        return NONE_VAL;
+    }
+    int64_t in_f = (int64_t)AS_NUMBER(args[0]);
+    int64_t out_f = (int64_t)AS_NUMBER(args[1]);
+    bool hasBias = (argCount >= 3 && IS_BOOL(args[2])) ? AS_BOOL(args[2]) : true;
+    const char* qtype = (argCount >= 4 && IS_STRING(args[3])) ? AS_CSTRING(args[3]) : "nf4";
+    int64_t block_size = (argCount >= 5 && IS_NUMBER(args[4])) ? (int64_t)AS_NUMBER(args[4]) : 64;
+
+    int64_t totalW = in_f * out_f;
+    int64_t packedBytes = (totalW + 1) / 2;
+    int64_t numBlocks = (totalW + block_size - 1) / block_size;
+
+    int64_t pbShape[] = {packedBytes};
+    ObjTensor* pw = newTensor(1, pbShape);
+    for (int64_t i = 0; i < packedBytes; i++) {
+        uint8_t low = (uint8_t)(rand() % 16);
+        uint8_t high = (uint8_t)(rand() % 16);
+        pw->data[i] = (double)(low | (high << 4));
+    }
+
+    int64_t scShape[] = {numBlocks};
+    ObjTensor* scales = newTensor(1, scShape);
+    for (int64_t i = 0; i < numBlocks; i++) scales->data[i] = 0.02;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Linear4bit")));
+    dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_f));
+    dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_f));
+    dictSet(d, OBJ_VAL(keyStr("quant_type")), OBJ_VAL(copyString(qtype, (int)strlen(qtype))));
+    dictSet(d, OBJ_VAL(keyStr("block_size")), INT_VAL(block_size));
+    dictSet(d, OBJ_VAL(keyStr("packed_weight")), OBJ_VAL(pw));
+    dictSet(d, OBJ_VAL(keyStr("scales")), OBJ_VAL(scales));
+    dictSet(d, OBJ_VAL(keyStr("is_quantized")), BOOL_VAL(true));
+
+    if (hasBias) {
+        int64_t bShape[] = {1, out_f};
+        ObjTensor* bias = tensorZeros(2, bShape);
+        dictSet(d, OBJ_VAL(keyStr("bias")), OBJ_VAL(bias));
+    }
+    return pop();
+}
+
+Value nnLinear8bitNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("nn.Linear8bit(in_features, out_features, [bias=True]) requires 2 arguments.");
+        return NONE_VAL;
+    }
+    int64_t in_f = (int64_t)AS_NUMBER(args[0]);
+    int64_t out_f = (int64_t)AS_NUMBER(args[1]);
+    bool hasBias = (argCount >= 3 && IS_BOOL(args[2])) ? AS_BOOL(args[2]) : true;
+
+    int64_t wShape[] = {in_f, out_f};
+    ObjTensor* iw = newTensor(2, wShape);
+    for (int64_t i = 0; i < in_f * out_f; i++) {
+        iw->data[i] = (double)((rand() % 200) - 100);
+    }
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Linear8bit")));
+    dictSet(d, OBJ_VAL(keyStr("in_features")), INT_VAL(in_f));
+    dictSet(d, OBJ_VAL(keyStr("out_features")), INT_VAL(out_f));
+    dictSet(d, OBJ_VAL(keyStr("int8_weight")), OBJ_VAL(iw));
+    dictSet(d, OBJ_VAL(keyStr("scale")), FLOAT_VAL(0.005));
+    dictSet(d, OBJ_VAL(keyStr("is_quantized")), BOOL_VAL(true));
+
+    if (hasBias) {
+        int64_t bShape[] = {1, out_f};
+        ObjTensor* bias = tensorZeros(2, bShape);
+        dictSet(d, OBJ_VAL(keyStr("bias")), OBJ_VAL(bias));
+    }
+    return pop();
+}
+
+Value torchQuantizeDynamicNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("torch.quantization.quantize_dynamic(model, [qconfig_spec, dtype='qint8']) requires model dict.");
+        return NONE_VAL;
+    }
+    ObjDict* model = AS_DICT(args[0]);
+    ObjDict* qModel = newDict();
+    push(OBJ_VAL(qModel));
+
+    for (int i = 0; i < model->capacity; i++) {
+        if (model->entries[i].isOccupied) {
+            dictSet(qModel, model->entries[i].key, model->entries[i].value);
+        }
+    }
+
+    Value layersVal;
+    if (dictGet(model, OBJ_VAL(keyStr("layers")), &layersVal) && IS_LIST(layersVal)) {
+        ObjList* layers = AS_LIST(layersVal);
+        ObjList* qLayers = newList();
+        push(OBJ_VAL(qLayers));
+        for (int i = 0; i < layers->items.count; i++) {
+            if (IS_DICT(layers->items.values[i])) {
+                ObjDict* layer = AS_DICT(layers->items.values[i]);
+                Value typeVal;
+                if (dictGet(layer, OBJ_VAL(keyStr("type")), &typeVal) && IS_STRING(typeVal) &&
+                    strcmp(AS_CSTRING(typeVal), "Linear") == 0) {
+                    Value inF, outF;
+                    int64_t in_f = dictGet(layer, OBJ_VAL(keyStr("in_features")), &inF) ? (int64_t)AS_NUMBER(inF) : 64;
+                    int64_t out_f = dictGet(layer, OBJ_VAL(keyStr("out_features")), &outF) ? (int64_t)AS_NUMBER(outF) : 64;
+                    Value l8Args[] = {INT_VAL(in_f), INT_VAL(out_f), BOOL_VAL(true)};
+                    Value qLinear = nnLinear8bitNative(3, l8Args);
+                    listAppend(qLayers, qLinear);
+                    continue;
+                }
+            }
+            listAppend(qLayers, layers->items.values[i]);
+        }
+        dictSet(qModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(qLayers));
+        pop(); // qLayers
+    }
+
+    dictSet(qModel, OBJ_VAL(keyStr("quantized")), BOOL_VAL(true));
+    return pop();
+}
+
+// ============================================================================
+// PEFT & Parameter-Efficient Fine-Tuning (torch.peft / peft)
+// ============================================================================
+
+Value peftLoraConfigNative(int argCount, Value* args) {
+    int64_t r = (argCount >= 1 && IS_NUMBER(args[0])) ? (int64_t)AS_NUMBER(args[0]) : 8;
+    double lora_alpha = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 16.0;
+    double lora_dropout = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("LoraConfig")));
+    dictSet(d, OBJ_VAL(keyStr("r")), INT_VAL(r));
+    dictSet(d, OBJ_VAL(keyStr("lora_alpha")), FLOAT_VAL(lora_alpha));
+    dictSet(d, OBJ_VAL(keyStr("lora_dropout")), FLOAT_VAL(lora_dropout));
+
+    if (argCount >= 3 && IS_LIST(args[2])) {
+        dictSet(d, OBJ_VAL(keyStr("target_modules")), args[2]);
+    } else {
+        ObjList* targets = newList();
+        push(OBJ_VAL(targets));
+        listAppend(targets, OBJ_VAL(copyString("q_proj", 6)));
+        listAppend(targets, OBJ_VAL(copyString("v_proj", 6)));
+        dictSet(d, OBJ_VAL(keyStr("target_modules")), OBJ_VAL(targets));
+        pop();
+    }
+    return pop();
+}
+
+Value peftGetPeftModelNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DICT(args[0]) || !IS_DICT(args[1])) {
+        runtimeError("peft.get_peft_model(model, config) requires model and config.");
+        return NONE_VAL;
+    }
+    ObjDict* model = AS_DICT(args[0]);
+    ObjDict* config = AS_DICT(args[1]);
+
+    ObjDict* peftModel = newDict();
+    push(OBJ_VAL(peftModel));
+
+    for (int i = 0; i < model->capacity; i++) {
+        if (model->entries[i].isOccupied) {
+            dictSet(peftModel, model->entries[i].key, model->entries[i].value);
+        }
+    }
+
+    dictSet(peftModel, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("PeftModel")));
+    dictSet(peftModel, OBJ_VAL(keyStr("base_model")), OBJ_VAL(model));
+    dictSet(peftModel, OBJ_VAL(keyStr("config")), OBJ_VAL(config));
+
+    Value rVal, alphaVal;
+    int64_t r = dictGet(config, OBJ_VAL(keyStr("r")), &rVal) ? (int64_t)AS_NUMBER(rVal) : 8;
+    double alpha = dictGet(config, OBJ_VAL(keyStr("lora_alpha")), &alphaVal) ? AS_NUMBER(alphaVal) : 16.0;
+
+    Value layersVal;
+    if (dictGet(model, OBJ_VAL(keyStr("layers")), &layersVal) && IS_LIST(layersVal)) {
+        ObjList* layers = AS_LIST(layersVal);
+        ObjList* peftLayers = newList();
+        push(OBJ_VAL(peftLayers));
+        for (int i = 0; i < layers->items.count; i++) {
+            if (IS_DICT(layers->items.values[i])) {
+                ObjDict* layer = AS_DICT(layers->items.values[i]);
+                Value typeVal;
+                if (dictGet(layer, OBJ_VAL(keyStr("type")), &typeVal) && IS_STRING(typeVal) &&
+                    strcmp(AS_CSTRING(typeVal), "Linear") == 0) {
+                    Value inF, outF;
+                    int64_t in_f = dictGet(layer, OBJ_VAL(keyStr("in_features")), &inF) ? (int64_t)AS_NUMBER(inF) : 64;
+                    int64_t out_f = dictGet(layer, OBJ_VAL(keyStr("out_features")), &outF) ? (int64_t)AS_NUMBER(outF) : 64;
+                    Value loraArgs[] = {INT_VAL(in_f), INT_VAL(out_f), INT_VAL(r), FLOAT_VAL(alpha)};
+                    Value loraLayer = nnLoRALinearNative(4, loraArgs);
+                    listAppend(peftLayers, loraLayer);
+                    continue;
+                }
+            }
+            listAppend(peftLayers, layers->items.values[i]);
+        }
+        dictSet(peftModel, OBJ_VAL(keyStr("layers")), OBJ_VAL(peftLayers));
+        pop(); // peftLayers
+    }
+
+    return pop();
 }

@@ -2135,3 +2135,64 @@ Rudy v7.255.0 memperluas ekosistem `torch` dengan 6 pilar mutakhir:
   - `out = torch.sparse.mm(coo, dense_mat)`: Perkalian sparse-dense berkinerja tinggi $O(\text{nnz} \times K)$.
   - Method pendukung: `.indices()`, `.values()`, `.nnz()`, `.is_sparse()`.
 
+---
+
+## 37. Cutting-Edge Frontiers: Advanced Generation, Next-Gen Optimizers, PEFT, GNN, PTQ & AI Alignment (v7.260.0)
+
+Rudy v7.260.0 melengkapi ekosistem PyTorch parity dengan 6 pilar frontiers komputasi kecerdasan buatan mutakhir:
+
+### 1. LLM Advanced Sampling, Penalties & Constrained Decoding (`torch.generation`)
+- **Multinomial Sampling Filter (`torch.generation.sample`)**:
+  - Mendukung `temperature`, `top_k`, `top_p` (nucleus), dan `min_p` (probabilitas minimum adaptif terhadap token puncak).
+- **Advanced Generation Penalties (`torch.generation.apply_penalties`)**:
+  - Menerapkan `rep_penalty` (repetition scaling multiplicative), `presence` (additive penalty jika token pernah muncul), `freq` (penalty proporsional terhadap frekuensi kemunculan), serta `dry` (Don't Repeat Yourself pattern penalty untuk mencegah perulangan n-gram beruntun).
+- **Constrained Logits Processor (`torch.generation.ConstrainedLogitsProcessor`)**:
+  - Membatasi keluaran model hanya pada subset token yang diizinkan (JSON schema/regex-guided generation) dengan memotong probabilitas token terlarang ke $-10^9$.
+- **StreamingLLM KV Cache Management (`torch.generation.StreamingLLM`)**:
+  - Mempertahankan $N$ attention sink token awal dan jendela lokal geser $W$ (`get_indices(seq_len)`), mengizinkan streaming tanpa batas (*infinite context streaming*) dengan pemakaian memori VRAM konstan $O(N + W)$.
+
+### 2. Next-Gen Optimizers, Gradient Clipping & Advanced Schedulers
+- **Adafactor Optimizer (`optim.Adafactor`)**:
+  - Mengimplementasikan faktorisasi non-negatif matriks orde-1 untuk parameter 2D, mereduksi memori state optimizer dari $O(2MN)$ (seperti AdamW) menjadi $O(M + N)$, ideal untuk pre-training model skala besar.
+- **Gradient Clipping (`torch.nn.utils`)**:
+  - `clip_grad_norm_(parameters, max_norm, norm_type=2.0)`: Membatasi $L_2$ norm gradien global.
+  - `clip_grad_value_(parameters, clip_value)`: Memotong nilai gradien absolut parameter ke $[-v, v]$.
+- **Advanced Schedulers**:
+  - `CosineAnnealingWarmRestarts(optimizer, T_0, T_mult=1)`: Siklus penurunan kosinus dengan restart periodik adaptif.
+  - `OneCycleLR(optimizer, max_lr, total_steps)`: Kebijakan Leslie Smith 1cycle super-convergence (warmup linear diikuti peluruhan kosinus).
+
+### 3. Native In-Memory PEFT & Dynamic LoRA Injection (`peft` & `torch.peft`)
+- **LoRA Configuration & Injection**:
+  - `config = peft.LoraConfig(r=8, lora_alpha=16.0, target_modules=["q_proj", "v_proj"])`
+  - `peft_model = peft.get_peft_model(model, config)`: Mengganti layer linear target dengan adapter LoRA berperingkat rendah secara in-memory tanpa menyentuh disk.
+- **Model Lifecycle & Telemetry**:
+  - `peft_model.print_trainable_parameters()`: Menghitung persentase parameter terlatih vs bobot beku.
+  - `peft_model.merge_and_unload()`: Melebur bobot adapter $\Delta W = \frac{\alpha}{r} (B \times A)$ langsung ke matriks $W$ dasar secara in-place.
+- **Native `nn.LoRALinear` Layer**:
+  - Mendukung forward pass terpisah, serta method dispatch `.merge()` dan `.unmerge()` untuk switching adapter instan.
+
+### 4. Graph Neural Networks & Geometric Deep Learning (`torch.nn.geometric`)
+- **Convolutional Message Passing**:
+  - `GCNConv(in_features, out_features)`: Konvolusi graf spektral terakselerasi dengan normalisasi simetris derajat $\tilde{D}^{-1/2} \tilde{A} \tilde{D}^{-1/2}$.
+  - `GATConv(in_features, out_features, heads=4)`: Graph Attention Network multi-head self-attention.
+  - `SAGEConv(in_features, out_features, aggr="mean")`: Inductive representation learning berbasis agregasi tetangga lokal.
+- **Global Readout Pooling**:
+  - `global_mean_pool(x, batch)`, `global_max_pool(x, batch)`, `global_add_pool(x, batch)`: Melakukan pooling tingkat graf untuk klasifikasi/regresi molekuler dan graf heterogen.
+
+### 5. Post-Training Quantization (PTQ) & 4-Bit NF4 / 8-Bit (`torch.quantization`)
+- **NormalFloat4 (NF4) QLoRA 16-Quantile GEMM (`nn.Linear4bit`)**:
+  - Memampatkan bobot ke 4-bit NormalFloat4 berpresisi tinggi dengan codebook kuantil standar distribusi normal dan per-block dynamic scaling.
+- **INT8 Linear Layer (`nn.Linear8bit`)**:
+  - Kuantisasi bobot 8-bit simetris terakselerasi dengan dynamic dequantization forward GEMM.
+- **Dynamic Post-Training Quantization (`torch.quantization.quantize_dynamic`)**:
+  - Mengonversi model dense in-memory langsung ke layer terkuantisasi secara transparan.
+
+### 6. AI Alignment, Direct Preference Optimization & RLHF
+- **Direct Preference Optimization (`nn.DPOLoss`)**:
+  - Mengoptimalkan preferensi model langsung dari implicit rewards $r(x, y) = \beta \log \frac{\pi_\theta(y|x)}{\pi_{\text{ref}}(y|x)}$ tanpa model reward eksplisit terpisah, mendukung `label_smoothing` dan pelaporan `reward_margin`.
+- **Kahneman-Tversky Optimization (`nn.KTOLoss`)**:
+  - Loss loss-averse biner untuk perataan preferensi berbasis utilitas prospek Kahneman-Tversky.
+- **Generalized Advantage Estimation (`torch.rl.gae`)**:
+  - Mengestimasi keuntungan temporal difference multi-step $\text{GAE}(\gamma, \lambda)$ untuk algoritma PPO/A2C.
+
+

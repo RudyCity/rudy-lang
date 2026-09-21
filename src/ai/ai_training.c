@@ -487,8 +487,38 @@ Value torchClipGradNormNative(int argCount, Value* args) {
     return FLOAT_VAL(totalNorm);
 }
 
+Value torchClipGradValueNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_NUMBER(args[1])) {
+        runtimeError("clip_grad_value_(parameters, clip_value) requires parameter list and clip_value.");
+        return NONE_VAL;
+    }
+    double clipVal = fabs(AS_NUMBER(args[1]));
+    ObjList* paramList = NULL;
+    if (IS_LIST(args[0])) {
+        paramList = AS_LIST(args[0]);
+    } else if (IS_DICT(args[0])) {
+        paramList = modelCollectParameters(AS_DICT(args[0]));
+    } else {
+        runtimeError("clip_grad_value_ expects a list of parameters or model dictionary.");
+        return NONE_VAL;
+    }
+
+    for (int i = 0; i < paramList->items.count; i++) {
+        if (IS_TENSOR(paramList->items.values[i])) {
+            ObjTensor* p = AS_TENSOR(paramList->items.values[i]);
+            if (p->grad != NULL) {
+                for (int64_t k = 0; k < p->totalElements; k++) {
+                    if (p->grad->data[k] > clipVal) p->grad->data[k] = clipVal;
+                    else if (p->grad->data[k] < -clipVal) p->grad->data[k] = -clipVal;
+                }
+            }
+        }
+    }
+    return NONE_VAL;
+}
+
 // ============================================================================
-// 4. Modern Optimizers: Lion (Google Brain) & Adagrad
+// 4. Modern Optimizers: Lion (Google Brain), Adagrad & Adafactor
 // ============================================================================
 
 Value optimLionNative(int argCount, Value* args) {
@@ -559,6 +589,46 @@ Value optimAdagradNative(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+Value optimAdafactorNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_LIST(args[0])) {
+        runtimeError("optim.Adafactor(params, [lr=1e-3, eps1=1e-30, eps2=1e-3, clip_threshold=1.0, decay_rate=-0.8, weight_decay=0.0]) requires params list.");
+        return NONE_VAL;
+    }
+    ObjList* params = AS_LIST(args[0]);
+    double lr = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-3;
+    double eps1 = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 1e-30;
+    double eps2 = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 1e-3;
+    double clip_th = (argCount >= 5 && IS_NUMBER(args[4])) ? AS_NUMBER(args[4]) : 1.0;
+    double decay_rate = (argCount >= 6 && IS_NUMBER(args[5])) ? AS_NUMBER(args[5]) : -0.8;
+    double wd = (argCount >= 7 && IS_NUMBER(args[6])) ? AS_NUMBER(args[6]) : 0.0;
+
+    ObjList* expAvgSqList = newList();
+    push(OBJ_VAL(expAvgSqList));
+    for (int i = 0; i < params->items.count; i++) {
+        if (IS_TENSOR(params->items.values[i])) {
+            ObjTensor* p = AS_TENSOR(params->items.values[i]);
+            listAppend(expAvgSqList, OBJ_VAL(tensorZeros(p->ndim, p->shape)));
+        }
+    }
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("Adafactor")));
+    dictSet(d, OBJ_VAL(kStr("parameters")), OBJ_VAL(params));
+    dictSet(d, OBJ_VAL(kStr("lr")), FLOAT_VAL(lr));
+    dictSet(d, OBJ_VAL(kStr("eps1")), FLOAT_VAL(eps1));
+    dictSet(d, OBJ_VAL(kStr("eps2")), FLOAT_VAL(eps2));
+    dictSet(d, OBJ_VAL(kStr("clip_threshold")), FLOAT_VAL(clip_th));
+    dictSet(d, OBJ_VAL(kStr("decay_rate")), FLOAT_VAL(decay_rate));
+    dictSet(d, OBJ_VAL(kStr("weight_decay")), FLOAT_VAL(wd));
+    dictSet(d, OBJ_VAL(kStr("step_count")), INT_VAL(0));
+    dictSet(d, OBJ_VAL(kStr("exp_avg_sq")), OBJ_VAL(expAvgSqList));
+
+    pop(); // d
+    pop(); // expAvgSqList
+    return OBJ_VAL(d);
+}
+
 bool optimStepTraining(ObjDict* opt, const char* typeStr) {
     Value paramsVal, lrVal;
     if (!dictGetByCString(opt, "parameters", &paramsVal) || !IS_LIST(paramsVal)) return false;
@@ -608,6 +678,38 @@ bool optimStepTraining(ObjDict* opt, const char* typeStr) {
                             double g = p->grad->data[k];
                             acc->data[k] += g * g;
                             p->data[k] -= lr * (g + wd * p->data[k]) / (sqrt(acc->data[k]) + eps);
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    if (strcmp(typeStr, "Adafactor") == 0) {
+        Value wdVal, eps1Val, eps2Val, clipVal, stepVal, expVal;
+        double wd = dictGetByCString(opt, "weight_decay", &wdVal) && IS_NUMBER(wdVal) ? AS_NUMBER(wdVal) : 0.0;
+        double eps1 = dictGetByCString(opt, "eps1", &eps1Val) && IS_NUMBER(eps1Val) ? AS_NUMBER(eps1Val) : 1e-30;
+        double eps2 = dictGetByCString(opt, "eps2", &eps2Val) && IS_NUMBER(eps2Val) ? AS_NUMBER(eps2Val) : 1e-3;
+        int64_t step_count = dictGetByCString(opt, "step_count", &stepVal) && IS_NUMBER(stepVal) ? (int64_t)AS_NUMBER(stepVal) + 1 : 1;
+        dictSet(opt, OBJ_VAL(kStr("step_count")), INT_VAL(step_count));
+
+        double beta2 = 1.0 - pow((double)step_count, -0.8);
+        if (beta2 < 0.0) beta2 = 0.0;
+        if (beta2 > 0.999) beta2 = 0.999;
+
+        if (dictGetByCString(opt, "exp_avg_sq", &expVal) && IS_LIST(expVal)) {
+            ObjList* expList = AS_LIST(expVal);
+            for (int i = 0; i < params->items.count && i < expList->items.count; i++) {
+                if (IS_TENSOR(params->items.values[i]) && IS_TENSOR(expList->items.values[i])) {
+                    ObjTensor* p = AS_TENSOR(params->items.values[i]);
+                    ObjTensor* v = AS_TENSOR(expList->items.values[i]);
+                    if (p->grad != NULL) {
+                        for (int64_t k = 0; k < p->totalElements; k++) {
+                            double g = p->grad->data[k];
+                            v->data[k] = beta2 * v->data[k] + (1.0 - beta2) * (g * g + eps1);
+                            double u = g / (sqrt(v->data[k]) + eps2);
+                            p->data[k] -= lr * (u + wd * p->data[k]);
                         }
                     }
                 }
