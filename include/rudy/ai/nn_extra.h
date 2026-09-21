@@ -13,8 +13,17 @@ Value nnMultiheadAttentionNative(int argCount, Value* args);
 Value nnConv2dNative(int argCount, Value* args);
 Value nnMaxPool2dNative(int argCount, Value* args);
 Value nnAvgPool2dNative(int argCount, Value* args);
+Value nnAdaptiveAvgPool2dNative(int argCount, Value* args);
+Value nnConv1dNative(int argCount, Value* args);
 Value nnLoRALinearNative(int argCount, Value* args);
 Value nnBitLinearNative(int argCount, Value* args);
+
+// Functional wrappers (torch.nn.functional)
+Value nnFunctionalConv2dNative(int argCount, Value* args);
+Value nnFunctionalConv1dNative(int argCount, Value* args);
+Value nnFunctionalMaxPool2dNative(int argCount, Value* args);
+Value nnFunctionalAvgPool2dNative(int argCount, Value* args);
+Value nnFunctionalAdaptiveAvgPool2dNative(int argCount, Value* args);
 
 // Forward execution helper for extra layers
 bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult);
@@ -23,6 +32,7 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
 Value schedulerStepLRNative(int argCount, Value* args);
 Value schedulerCosineAnnealingLRNative(int argCount, Value* args);
 Value schedulerLinearLRNative(int argCount, Value* args);
+Value schedulerMultiStepLRNative(int argCount, Value* args);
 Value schedulerStepNative(int argCount, Value* args);
 Value schedulerGetLastLRNative(int argCount, Value* args);
 

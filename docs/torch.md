@@ -189,17 +189,27 @@ sorted_res = torch.sort(torch.tensor([40.0, 10.0, 30.0, 20.0]))
 print("Sorted values :", sorted_res["values"])
 print("Sorted indices:", sorted_res["indices"])
 
-# Concatenation & Stacking
+# Concatenation, Stacking & Conditional Where
 t1 = torch.ones([2, 3])
 t2 = torch.zeros([2, 3])
 cat_dim0 = torch.cat([t1, t2], dim=0) # Shape: [4, 3]
 cat_dim1 = torch.cat([t1, t2], dim=1) # Shape: [2, 6]
 stacked  = torch.stack([t1, t2], dim=0) # Shape: [2, 2, 3]
+cond = torch.tensor([1, 0, 1])
+selected = torch.where(cond, torch.tensor([10.0, 20.0, 30.0]), torch.tensor([99.0, 99.0, 99.0])) # [10.0, 99.0, 30.0]
+
+# Splitting, Chunking & Math Sequences
+chunks = torch.chunk(torch.arange(0, 10, 1), 2) # 2 equal chunks
+splits = torch.split(torch.arange(0, 10, 1), 5) # chunks of size 5
+uniq_res = torch.unique(torch.tensor([3, 1, 2, 1, 3, 3])) # unique values & counts
+counts   = torch.bincount(torch.tensor([0, 1, 1, 2, 2, 2])) # [1, 2, 3]
+cum_prod = torch.cumprod(torch.tensor([1.0, 2.0, 3.0, 4.0]), dim=0) # [1.0, 2.0, 6.0, 24.0]
+erf_vals = torch.erf(torch.tensor([0.0, 0.5, 1.0])) # Gauss error function
 ```
 
 ---
 
-### 6. Linear Algebra Submodule (`torch.linalg`) & Vector Products
+### 6. Linear Algebra Submodule (`torch.linalg`) & Matrix Decompositions
 
 ```python
 import torch
@@ -227,11 +237,30 @@ A_pow = torch.linalg.matrix_power(A, 2) # A^2
 
 # 3D Vector Cross Product
 cross = torch.linalg.cross(torch.tensor([1.0, 0.0, 0.0]), torch.tensor([0.0, 1.0, 0.0])) # [0, 0, 1]
+
+# Advanced Matrix Decompositions
+# 1. QR Decomposition (Modified Gram-Schmidt): A = Q @ R
+qr_res = torch.linalg.qr(A)
+Q = qr_res["Q"]
+R = qr_res["R"]
+
+# 2. Cholesky Decomposition: SymPosDef = L @ L.T
+SPD = A @ A.t()
+L = torch.linalg.cholesky(SPD)
+
+# 3. Singular Value Decomposition (SVD): A = U @ diag(S) @ V.T
+svd_res = torch.linalg.svd(A)
+U = svd_res["U"]
+S = svd_res["S"]
+V = svd_res["V"]
+
+# 4. Moore-Penrose Pseudo-Inverse:
+A_pinv = torch.linalg.pinv(A)
 ```
 
 ---
 
-### 7. Modern Neural Network Activations & Losses (`torch.nn` & `torch.nn.functional`)
+### 7. Modern Neural Network Activations, Computer Vision & Losses (`torch.nn` & `torch.nn.functional`)
 
 ```python
 import torch
@@ -240,39 +269,88 @@ nn = torch.nn
 F  = torch.nn.functional
 
 # Modern Activations
-mish_layer       = nn.Mish()
-softplus_layer   = nn.Softplus(beta=1.0)
-elu_layer        = nn.ELU(alpha=1.0)
-selu_layer       = nn.SELU()
-hardswish_layer  = nn.Hardswish()
+mish_layer        = nn.Mish()
+softplus_layer    = nn.Softplus(beta=1.0)
+elu_layer         = nn.ELU(alpha=1.0)
+selu_layer        = nn.SELU()
+hardswish_layer   = nn.Hardswish()
 hardsigmoid_layer = nn.Hardsigmoid()
 
-# Regression & Distillation Losses
-kl_loss_fn    = nn.KLDivLoss(reduction="batchmean")
-huber_loss_fn = nn.HuberLoss(delta=1.0)
-smooth_l1_fn  = nn.SmoothL1Loss()
+# Computer Vision Layers & Functional Ops
+conv1d_layer = nn.Conv1d(in_channels=4, out_channels=8, kernel_size=3, stride=1, padding=1)
+conv2d_layer = nn.Conv2d(in_channels=3, out_channels=16, kernel_size=3)
+adap_pool    = nn.AdaptiveAvgPool2d([4, 4])
+
+# Functional CV wrappers
+img = torch.randn([1, 3, 32, 32])
+conv_out = F.conv2d(img, torch.randn([16, 3, 3, 3]))
+max_pool = F.max_pool2d(img, kernel_size=2, stride=2)
+avg_pool = F.avg_pool2d(img, kernel_size=2, stride=2)
+adap_out = F.adaptive_avg_pool2d(img, [8, 8])
+
+# Comprehensive Loss Functions with Reverse Autograd DAG
+smooth_l1_fn = nn.SmoothL1Loss(beta=1.0)
+kl_div_fn    = nn.KLDivLoss(reduction="batchmean")
+cos_emb_fn   = nn.CosineEmbeddingLoss(margin=0.0)
+triplet_fn   = nn.TripletMarginLoss(margin=1.0, p=2.0)
+nll_loss_fn  = nn.NLLLoss()
+huber_fn     = nn.HuberLoss(delta=1.0)
 
 # Functional Utilities
 x = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
-padded = F.pad(x, [1, 1, 1, 1], mode="constant", value=0.0) # Shape: [4, 4]
-labels = torch.tensor([0.0, 2.0, 1.0])
-one_hot = F.one_hot(labels, num_classes=3) # Shape: [3, 3]
-log_sm  = F.log_softmax(x, dim=-1)         # Stable log-softmax
-
-# Integration in Sequential Model
-model = nn.Sequential([
-    nn.Linear(10, 32),
-    nn.Mish(),
-    nn.Linear(32, 16),
-    nn.Softplus(),
-    nn.Linear(16, 2)
-])
-output = model(torch.randn([4, 10]))
+padded  = F.pad(x, [1, 1, 1, 1], mode="constant", value=0.0) # Shape: [4, 4]
+labels  = torch.tensor([0.0, 2.0, 1.0])
+one_hot = F.one_hot(labels, num_classes=3)                   # Shape: [3, 3]
+log_sm  = F.log_softmax(x, dim=-1)                           # Stable log-softmax
 ```
 
 ---
 
-### 8. Hardware Acceleration (`torch.cuda`)
+### 8. Training Pipelines, Schedulers & Data Loading (`optim` & `torch.utils.data`)
+
+```python
+import torch
+import nn
+import optim
+
+# 1. Model Lifecycle & Parameter Management
+model = nn.Sequential([
+    nn.Linear(8, 16),
+    nn.Mish(),
+    nn.Linear(16, 2)
+])
+model.train()      # Training mode
+model.zero_grad()  # Zero all parameter gradients
+params = model.parameters()
+print("Model parameter tensors:", len(params))
+
+# 2. Learning Rate Schedulers
+optimizer = optim.AdamW(params, lr=1e-3)
+exp_sched   = optim.lr_scheduler.ExponentialLR(optimizer, gamma=0.95)
+step_sched  = optim.lr_scheduler.MultiStepLR(optimizer, milestones=[10, 20], gamma=0.5)
+plat_sched  = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=2)
+
+exp_sched.step() # Decay learning rate
+
+# 3. Data Pipelines & Batching
+X_data = torch.randn([100, 8])
+Y_data = torch.randn([100, 2])
+dataset = torch.utils.data.TensorDataset(X_data, Y_data)
+
+# Split into train & validation
+train_set, val_set = torch.utils.data.random_split(dataset, [80, 20])
+
+# Mini-batch loader with shuffling
+loader = torch.utils.data.DataLoader(train_set, batch_size=16, shuffle=True)
+for batch in loader:
+    batch_x, batch_y = batch[0], batch[1]
+    out = model(batch_x)
+    # train step ...
+```
+
+---
+
+### 9. Hardware Acceleration (`torch.cuda`)
 
 RudyLang queries NVIDIA GPU drivers and WebGPU backends natively:
 
@@ -301,7 +379,7 @@ else:
 
 ---
 
-### 9. Persistence & Serialization
+### 10. Persistence & Serialization
 
 ```python
 import torch

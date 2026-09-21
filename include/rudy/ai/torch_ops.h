@@ -9,8 +9,6 @@
 void registerTorchOpsModule(ObjModule* torchMod);
 
 // Native function declarations
-Value torchSplitNative(int argCount, Value* args);
-Value torchChunkNative(int argCount, Value* args);
 Value torchVarNative(int argCount, Value* args);
 Value torchStdNative(int argCount, Value* args);
 Value torchCumsumNative(int argCount, Value* args);

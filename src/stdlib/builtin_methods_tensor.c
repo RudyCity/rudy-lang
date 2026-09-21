@@ -875,6 +875,58 @@ bool callTensorMethod(Value receiver, const char* methodName, int argCount, Valu
             *outResult = nnHuberLossNative(argCount >= 2 ? 3 : 2, fArgs);
             return true;
         }
+        if (strcmp(methodName, "split") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[3] = { receiver, args[0], argCount >= 2 ? args[1] : INT_VAL(0) };
+            *outResult = torchSplitNative(argCount >= 2 ? 3 : 2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "chunk") == 0) {
+            if (argCount < 1) return false;
+            Value fArgs[3] = { receiver, args[0], argCount >= 2 ? args[1] : INT_VAL(0) };
+            *outResult = torchChunkNative(argCount >= 2 ? 3 : 2, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "unique") == 0) {
+            Value fArgs[3] = { receiver, argCount >= 1 ? args[0] : BOOL_VAL(true), argCount >= 2 ? args[1] : BOOL_VAL(false) };
+            *outResult = torchUniqueNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "bincount") == 0) {
+            Value fArgs[3] = { receiver, argCount >= 1 ? args[0] : NONE_VAL, argCount >= 2 ? args[1] : INT_VAL(0) };
+            *outResult = torchBincountNative(argCount + 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "erf") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchErfNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "cumprod") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : INT_VAL(0) };
+            *outResult = torchCumprodNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "qr") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchLinalgQrNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "cholesky") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchLinalgCholeskyNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "svd") == 0) {
+            Value fArgs[1] = { receiver };
+            *outResult = torchLinalgSvdNative(1, fArgs);
+            return true;
+        }
+        if (strcmp(methodName, "pinv") == 0) {
+            Value fArgs[2] = { receiver, argCount >= 1 ? args[0] : FLOAT_VAL(1e-15) };
+            *outResult = torchLinalgPinvNative(argCount >= 1 ? 2 : 1, fArgs);
+            return true;
+        }
     }
 
     return false;

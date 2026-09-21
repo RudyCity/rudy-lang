@@ -47,7 +47,8 @@ rudy examples/126_tri_benchmark_100_questions.rdy            # Tri-benchmark (GG
 rudy examples/137_torch_extended_features.rdy                # PyTorch parity, linalg, SIMD math, activations & losses
 rudy examples/140_gpu_autograd_neural_engine.rdy             # Native CUDA GPU Autograd, Linear, Embedding, RMSNorm & AdamW
 rudy examples/141_gpu_advanced_neural_architectures.rdy      # GPU LayerNorm, RoPE, Activations, SGD & CrossEntropy
-rudy examples/142_gpu_sdpa_and_extended_features.rdy         # GPU SDPA, GEMM, HuberLoss, SIMD math & CUDA telemetry
+rudy examples/142_gpu_sdpa_and_extended_features.rdy        # GPU SDPA, GEMM, HuberLoss, SIMD math & CUDA telemetry
+rudy examples/143_torch_comprehensive_advanced_suite.rdy    # Comprehensive CV, losses, schedulers, linalg & tensor wrangling
 rudy skills examples                                        # Re-sync examples to ./examples/
 rudy skills rudy-examples                                   # Re-sync examples to ./rudy-examples/
 ```
@@ -153,6 +154,12 @@ rudy skills rudy-examples                                   # Re-sync examples t
       - **SIMD Vectorized GPU Elementwise Math & Comparisons**: `rsqrt`, `square`, `reciprocal`, `sign`, `round`, `floor`, `ceil`, `trunc`, `log1p`, `expm1`, `clamp_min`, `clamp_max`, `norm`, serta perbandingan tensor `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `maximum`, `minimum`.
       - **GPU Telemetry & Device Control**: `torch.cuda.is_available()`, `torch.cuda.device_count()`, `torch.cuda.get_device_name()`, `torch.cuda.synchronize()`, `torch.cuda.empty_cache()`, `torch.cuda.memory_allocated()`.
       - **Deterministic Hardware Fallback**: Seluruh kernel GPU otomatis beralih (*fallback*) secara mulus ke AVX2 SIMD CPU jika CUDA tidak tersedia atau jika dipaksa via `RUDY_NO_GPU=1`.
+24. **Comprehensive Deep Learning Expansion: Advanced Losses, Computer Vision, Linalg Decompositions, Schedulers & Data Pipelines**:
+    - **Advanced Matrix Decompositions (`torch.linalg`)**: `torch.linalg.qr` (Modified Gram-Schmidt orthogonalization), `torch.linalg.cholesky` (Cholesky $L L^T$ positive-definite decomposition), `torch.linalg.svd` (One-sided Jacobi singular value decomposition $U \Sigma V^T$), dan `torch.linalg.pinv` (Moore-Penrose pseudo-inverse dengan singular-value cutoff). Semua tersedia juga via direct method dispatch (`x.qr()`, `x.cholesky()`, `x.svd()`, `x.pinv()`).
+    - **Computer Vision & Functional Operators**: `nn.Conv1d`, `nn.AdaptiveAvgPool2d`, serta functional layer di `torch.nn.functional` (`F.conv2d`, `F.conv1d`, `F.max_pool2d`, `F.avg_pool2d`, `F.adaptive_avg_pool2d`).
+    - **Analytical Autograd Loss Functions**: Full reverse autograd DAG backward pass analitis presisi tinggi untuk `nn.SmoothL1Loss` (robust regression), `nn.KLDivLoss` (Kullback-Leibler divergence), `nn.CosineEmbeddingLoss` (directional metric learning), `nn.TripletMarginLoss` (relative distance ranking), dan `nn.NLLLoss` (negative log-likelihood).
+    - **Training Lifecycle & Learning Rate Schedulers**: Module state lifecycle (`model.train()`, `model.eval()`, `model.parameters()`, `model.zero_grad()`, `model.to(device)`), schedulers (`optim.lr_scheduler.ExponentialLR`, `MultiStepLR`, `ReduceLROnPlateau`), dan pipeline data `torch.utils.data` (`TensorDataset`, `random_split`, `DataLoader` dengan multi-batch chunking dan random shuffle).
+    - **Advanced Tensor Wrangling & Math**: `torch.where`, `torch.stack`, `torch.cat`/`torch.concat`, `torch.split`, `torch.chunk`, `torch.unique` (dengan inverse indices dan counts), `torch.bincount`, `torch.erf` (Gauss error function), dan `torch.cumprod` (cumulative product).
 
 ---
 

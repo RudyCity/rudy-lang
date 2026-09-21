@@ -1,5 +1,6 @@
 #include "rudy/ai/torch.h"
 #include "rudy/ai/torch_ops.h"
+#include "rudy/ai/torch_tensor_ops.h"
 #include "rudy/runtime/simd_vector.h"
 #include "rudy/ai/ai_device.h"
 #include "rudy/ai/ai_training.h"
@@ -215,43 +216,6 @@ Value torchMatmulNative(int argCount, Value* args) {
     return OBJ_VAL(tensorMatmul(a, b));
 }
 
-Value torchCatNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_LIST(args[0])) {
-        runtimeError("torch.cat(tensors_list, dim=0) requires a list of tensors.");
-        return NONE_VAL;
-    }
-    ObjList* list = AS_LIST(args[0]);
-    if (list->items.count == 0) {
-        int64_t shape[] = {0};
-        return OBJ_VAL(newTensor(1, shape));
-    }
-    int dim = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
-    (void)dim;
-
-    int64_t totalElements = 0;
-    for (int i = 0; i < list->items.count; i++) {
-        if (IS_TENSOR(list->items.values[i])) {
-            totalElements += AS_TENSOR(list->items.values[i])->totalElements;
-        }
-    }
-
-    int64_t outShape[] = {totalElements};
-    ObjTensor* out = newTensor(1, outShape);
-    int64_t offset = 0;
-    for (int i = 0; i < list->items.count; i++) {
-        if (IS_TENSOR(list->items.values[i])) {
-            ObjTensor* t = AS_TENSOR(list->items.values[i]);
-            memcpy(out->data + offset, t->data, sizeof(double) * (size_t)t->totalElements);
-            offset += t->totalElements;
-        }
-    }
-    return OBJ_VAL(out);
-}
-
-Value torchStackNative(int argCount, Value* args) {
-    return torchCatNative(argCount, args);
-}
-
 Value torchAddNative(int argCount, Value* args) {
     if (argCount < 2) { runtimeError("torch.add() requires 2 arguments."); return NONE_VAL; }
     if (IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
@@ -367,25 +331,6 @@ Value torchTopkNative(int argCount, Value* args) {
     dictSet(res, OBJ_VAL(copyString("indices", 7)), OBJ_VAL(idxList));
     pop(); pop(); pop();
     return OBJ_VAL(res);
-}
-
-Value torchWhereNative(int argCount, Value* args) {
-    if (argCount < 3 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
-        runtimeError("torch.where(condition, x, y) requires 3 tensor arguments.");
-        return NONE_VAL;
-    }
-    ObjTensor* cond = AS_TENSOR(args[0]);
-    ObjTensor* x = AS_TENSOR(args[1]);
-    ObjTensor* y = AS_TENSOR(args[2]);
-    int64_t count = cond->totalElements;
-    ObjTensor* out = newTensor(cond->ndim, cond->shape);
-    for (int64_t i = 0; i < count; i++) {
-        double c = cond->data[i];
-        double xv = i < x->totalElements ? x->data[i] : 0.0;
-        double yv = i < y->totalElements ? y->data[i] : 0.0;
-        out->data[i] = (c != 0.0) ? xv : yv;
-    }
-    return OBJ_VAL(out);
 }
 
 Value torchZerosLikeNative(int argCount, Value* args) {
@@ -761,6 +706,67 @@ Value torchDataDataLoaderNative(int argCount, Value* args) {
     return pop(); // batches
 }
 
+Value torchDataRandomSplitNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DICT(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("random_split(dataset, lengths) requires a dataset dictionary and a list of split lengths.");
+        return NONE_VAL;
+    }
+    ObjDict* ds = AS_DICT(args[0]);
+    ObjList* lengthsList = AS_LIST(args[1]);
+
+    Value xVal, yVal;
+    if (!dictGet(ds, OBJ_VAL(tKeyStr("x")), &xVal) || !IS_TENSOR(xVal) ||
+        !dictGet(ds, OBJ_VAL(tKeyStr("y")), &yVal) || !IS_TENSOR(yVal)) {
+        runtimeError("Dataset is missing feature or target tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* x = AS_TENSOR(xVal);
+    ObjTensor* y = AS_TENSOR(yVal);
+    int64_t total = x->ndim > 0 ? x->shape[0] : 0;
+    int64_t featureDim = x->ndim > 1 ? x->shape[1] : 1;
+    int64_t targetDim = y->ndim > 1 ? y->shape[1] : 1;
+
+    ObjList* subsets = newList();
+    push(OBJ_VAL(subsets));
+
+    int64_t offset = 0;
+    for (int i = 0; i < lengthsList->items.count; i++) {
+        Value lenVal = lengthsList->items.values[i];
+        int64_t splitLen = IS_NUMBER(lenVal) ? (int64_t)AS_NUMBER(lenVal) : 0;
+        if (splitLen < 0) splitLen = 0;
+        if (offset + splitLen > total) splitLen = total - offset;
+        if (splitLen < 0) splitLen = 0;
+
+        int64_t subXShape[] = {splitLen, featureDim};
+        int64_t subYShape[] = {splitLen, targetDim};
+        ObjTensor* subX = newTensor(2, subXShape);
+        push(OBJ_VAL(subX));
+        ObjTensor* subY = newTensor(2, subYShape);
+        push(OBJ_VAL(subY));
+
+        if (splitLen > 0) {
+            memcpy(subX->data, x->data + (offset * featureDim), sizeof(double) * (size_t)(splitLen * featureDim));
+            memcpy(subY->data, y->data + (offset * targetDim), sizeof(double) * (size_t)(splitLen * targetDim));
+        }
+
+        ObjDict* subDs = newDict();
+        push(OBJ_VAL(subDs));
+        dictSet(subDs, OBJ_VAL(tKeyStr("type")), OBJ_VAL(tKeyStr("TensorDataset")));
+        dictSet(subDs, OBJ_VAL(tKeyStr("x")), OBJ_VAL(subX));
+        dictSet(subDs, OBJ_VAL(tKeyStr("y")), OBJ_VAL(subY));
+        dictSet(subDs, OBJ_VAL(tKeyStr("length")), INT_VAL(splitLen));
+
+        listAppend(subsets, OBJ_VAL(subDs));
+        pop(); // subDs
+        pop(); // subY
+        pop(); // subX
+
+        offset += splitLen;
+    }
+
+    return pop(); // subsets
+}
+
 void registerTorchModule(void) {
     ObjModule* torchMod = getOrCreateModule("torch");
 
@@ -868,13 +874,20 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "CrossEntropyLoss", nnCrossEntropyLossNative, -1);
     defineNativeInTable(&nnMod->globals, "BCELoss", nnBCELossNative, -1);
     defineNativeInTable(&nnMod->globals, "L1Loss", nnL1LossNative, -1);
+    defineNativeInTable(&nnMod->globals, "SmoothL1Loss", nnSmoothL1LossNative, -1);
+    defineNativeInTable(&nnMod->globals, "KLDivLoss", nnKLDivLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "CosineEmbeddingLoss", nnCosineEmbeddingLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "TripletMarginLoss", nnTripletMarginLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "NLLLoss", nnNLLLossNative, -1);
     defineNativeInTable(&nnMod->globals, "Embedding", nnEmbeddingNative, -1);
     defineNativeInTable(&nnMod->globals, "LayerNorm", nnLayerNormNative, -1);
     defineNativeInTable(&nnMod->globals, "RMSNorm", nnRMSNormNative, -1);
     defineNativeInTable(&nnMod->globals, "MultiheadAttention", nnMultiheadAttentionNative, -1);
     defineNativeInTable(&nnMod->globals, "Conv2d", nnConv2dNative, -1);
+    defineNativeInTable(&nnMod->globals, "Conv1d", nnConv1dNative, -1);
     defineNativeInTable(&nnMod->globals, "MaxPool2d", nnMaxPool2dNative, -1);
     defineNativeInTable(&nnMod->globals, "AvgPool2d", nnAvgPool2dNative, -1);
+    defineNativeInTable(&nnMod->globals, "AdaptiveAvgPool2d", nnAdaptiveAvgPool2dNative, 1);
     defineNativeInTable(&nnMod->globals, "LoRALinear", nnLoRALinearNative, -1);
     defineNativeInTable(&nnMod->globals, "BitLinear", nnBitLinearNative, -1);
     defineNativeInTable(&nnMod->globals, "MLA", nnMLANative, -1);
@@ -913,6 +926,16 @@ void registerTorchModule(void) {
     defineNativeInTable(&functionalMod->globals, "cross_entropy", nnCrossEntropyLossNative, 2);
     defineNativeInTable(&functionalMod->globals, "bce_loss", nnBCELossNative, 2);
     defineNativeInTable(&functionalMod->globals, "l1_loss", nnL1LossNative, 2);
+    defineNativeInTable(&functionalMod->globals, "smooth_l1_loss", nnSmoothL1LossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "kl_div", nnKLDivLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "cosine_embedding_loss", nnCosineEmbeddingLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "triplet_margin_loss", nnTripletMarginLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "nll_loss", nnNLLLossNative, -1);
+    defineNativeInTable(&functionalMod->globals, "conv1d", nnFunctionalConv1dNative, -1);
+    defineNativeInTable(&functionalMod->globals, "conv2d", nnFunctionalConv2dNative, -1);
+    defineNativeInTable(&functionalMod->globals, "max_pool2d", nnFunctionalMaxPool2dNative, -1);
+    defineNativeInTable(&functionalMod->globals, "avg_pool2d", nnFunctionalAvgPool2dNative, -1);
+    defineNativeInTable(&functionalMod->globals, "adaptive_avg_pool2d", nnFunctionalAdaptiveAvgPool2dNative, -1);
     defineNativeInTable(&functionalMod->globals, "apply_rotary_emb", torchApplyRotaryEmbNative, -1);
     defineNativeInTable(&functionalMod->globals, "mrl_slice", torchMrlSliceNative, 2);
     defineNativeInTable(&functionalMod->globals, "vicreg_loss", nnVICRegLossNative, -1);
@@ -937,7 +960,10 @@ void registerTorchModule(void) {
     defineNativeInTable(&schedMod->globals, "StepLR", schedulerStepLRNative, -1);
     defineNativeInTable(&schedMod->globals, "CosineAnnealingLR", schedulerCosineAnnealingLRNative, -1);
     defineNativeInTable(&schedMod->globals, "LinearLR", schedulerLinearLRNative, -1);
-    defineNativeInTable(&schedMod->globals, "step", schedulerStepNative, 1);
+    defineNativeInTable(&schedMod->globals, "ExponentialLR", schedulerExponentialLRNative, -1);
+    defineNativeInTable(&schedMod->globals, "MultiStepLR", schedulerMultiStepLRNative, -1);
+    defineNativeInTable(&schedMod->globals, "ReduceLROnPlateau", schedulerReduceLROnPlateauNative, -1);
+    defineNativeInTable(&schedMod->globals, "step", schedulerStepNative, -1);
     defineNativeInTable(&schedMod->globals, "get_last_lr", schedulerGetLastLRNative, 1);
     tableSet(&optimMod->globals, copyString("lr_scheduler", 12), OBJ_VAL(schedMod));
     tableSet(&torchMod->globals, copyString("lr_scheduler", 12), OBJ_VAL(schedMod));
@@ -947,7 +973,12 @@ void registerTorchModule(void) {
     ObjModule* dataMod = getOrCreateModule("torch.utils.data");
     defineNativeInTable(&dataMod->globals, "TensorDataset", torchDataTensorDatasetNative, 2);
     defineNativeInTable(&dataMod->globals, "DataLoader", torchDataDataLoaderNative, -1);
+    defineNativeInTable(&dataMod->globals, "random_split", torchDataRandomSplitNative, 2);
     tableSet(&torchMod->globals, copyString("utils_data", 10), OBJ_VAL(dataMod));
+
+    ObjModule* utilsMod = getOrCreateModule("torch.utils");
+    tableSet(&utilsMod->globals, copyString("data", 4), OBJ_VAL(dataMod));
+    tableSet(&torchMod->globals, copyString("utils", 5), OBJ_VAL(utilsMod));
 
     // Submodules: torch.onnx
     ObjModule* onnxMod = getOrCreateModule("torch.onnx");

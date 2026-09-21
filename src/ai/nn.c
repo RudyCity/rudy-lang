@@ -321,6 +321,54 @@ Value nnL1LossNative(int argCount, Value* args) {
     return OBJ_VAL(autogradL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
 }
 
+Value nnCosineEmbeddingLossNative(int argCount, Value* args) {
+    if (argCount < 3) {
+        double margin = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 0.0;
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("CosineEmbeddingLoss")));
+        dictSet(d, OBJ_VAL(keyStr("margin")), FLOAT_VAL(margin));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
+        runtimeError("nn.cosine_embedding_loss(x1, x2, target, [margin=0.0]) requires 3 tensors.");
+        return NONE_VAL;
+    }
+    double margin = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 0.0;
+    return OBJ_VAL(autogradCosineEmbeddingLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), AS_TENSOR(args[2]), margin));
+}
+
+Value nnTripletMarginLossNative(int argCount, Value* args) {
+    if (argCount < 3) {
+        double margin = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 1.0;
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("TripletMarginLoss")));
+        dictSet(d, OBJ_VAL(keyStr("margin")), FLOAT_VAL(margin));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
+        runtimeError("nn.triplet_margin_loss(anchor, positive, negative, [margin=1.0]) requires 3 tensors.");
+        return NONE_VAL;
+    }
+    double margin = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 1.0;
+    return OBJ_VAL(autogradTripletMarginLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), AS_TENSOR(args[2]), margin));
+}
+
+Value nnNLLLossNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        ObjDict* d = newDict();
+        push(OBJ_VAL(d));
+        dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("NLLLoss")));
+        return pop();
+    }
+    if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("nn.nll_loss(log_probs, target) requires 2 tensors.");
+        return NONE_VAL;
+    }
+    return OBJ_VAL(autogradNLLLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+}
+
 Value nnModuleNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     ObjDict* d = newDict();
@@ -844,6 +892,29 @@ Value nnForwardDict(ObjDict* dict, int argCount, Value* args) {
     }
     if (strcmp(typeName, "L1Loss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
         return OBJ_VAL(autogradL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
+    }
+    if (strcmp(typeName, "SmoothL1Loss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        Value betaVal;
+        double beta = (dictGetByCString(dict, "beta", &betaVal) && IS_NUMBER(betaVal)) ? AS_NUMBER(betaVal) : 1.0;
+        return OBJ_VAL(autogradSmoothL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), beta));
+    }
+    if (strcmp(typeName, "KLDivLoss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        Value redVal;
+        const char* red = (dictGetByCString(dict, "reduction", &redVal) && IS_STRING(redVal)) ? AS_CSTRING(redVal) : "mean";
+        return OBJ_VAL(autogradKLDivLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), red));
+    }
+    if (strcmp(typeName, "CosineEmbeddingLoss") == 0 && argCount >= 3 && IS_TENSOR(args[0]) && IS_TENSOR(args[1]) && IS_TENSOR(args[2])) {
+        Value mVal;
+        double margin = (dictGetByCString(dict, "margin", &mVal) && IS_NUMBER(mVal)) ? AS_NUMBER(mVal) : 0.0;
+        return OBJ_VAL(autogradCosineEmbeddingLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), AS_TENSOR(args[2]), margin));
+    }
+    if (strcmp(typeName, "TripletMarginLoss") == 0 && argCount >= 3 && IS_TENSOR(args[0]) && IS_TENSOR(args[1]) && IS_TENSOR(args[2])) {
+        Value mVal;
+        double margin = (dictGetByCString(dict, "margin", &mVal) && IS_NUMBER(mVal)) ? AS_NUMBER(mVal) : 1.0;
+        return OBJ_VAL(autogradTripletMarginLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), AS_TENSOR(args[2]), margin));
+    }
+    if (strcmp(typeName, "NLLLoss") == 0 && argCount >= 2 && IS_TENSOR(args[0]) && IS_TENSOR(args[1])) {
+        return OBJ_VAL(autogradNLLLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1])));
     }
 
     Value extraResult;

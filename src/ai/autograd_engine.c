@@ -612,6 +612,83 @@ void autogradBackward(ObjTensor* root) {
                 }
                 break;
             }
+            case AUTOGRAD_SMOOTH_L1_LOSS: {
+                ObjTensor* pred = node->prev1;
+                ObjTensor* target = node->prev2;
+                if (pred && pred->requiresGrad) {
+                    ensureHostGrad(pred);
+                    syncHostData(pred);
+                    syncHostData(target);
+                    int64_t count = pred->totalElements < (target ? target->totalElements : pred->totalElements)
+                                  ? pred->totalElements : (target ? target->totalElements : pred->totalElements);
+                    double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
+                    double beta = node->scalarParam > 0.0 ? node->scalarParam : 1.0;
+                    double invN = count > 0 ? (g / (double)count) : 0.0;
+                    const double* pData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+                    const double* tData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+                    if (pData != NULL) {
+                        for (int64_t k = 0; k < count; k++) {
+                            double t = (tData && k < target->totalElements) ? tData[k] : 0.0;
+                            double diff = pData[k] - t;
+                            double dL;
+                            if (fabs(diff) < beta) {
+                                dL = diff / beta;
+                            } else {
+                                dL = (diff > 0.0) ? 1.0 : -1.0;
+                            }
+                            double grad_val = dL * invN;
+                            if (!isfinite(grad_val)) grad_val = 0.0;
+                            pred->grad->data[k] += grad_val;
+                        }
+                    }
+                    syncDeviceGrad(pred);
+                }
+                break;
+            }
+            case AUTOGRAD_KL_DIV_LOSS: {
+                ObjTensor* pred = node->prev1;
+                ObjTensor* target = node->prev2;
+                if (pred && pred->requiresGrad) {
+                    ensureHostGrad(pred);
+                    syncHostData(pred);
+                    syncHostData(target);
+                    int64_t count = pred->totalElements < (target ? target->totalElements : pred->totalElements)
+                                  ? pred->totalElements : (target ? target->totalElements : pred->totalElements);
+                    double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
+                    double invN = count > 0 ? (g / (double)count) : 0.0;
+                    const double* tData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+                    for (int64_t k = 0; k < count; k++) {
+                        double y = (tData && k < target->totalElements) ? tData[k] : 0.0;
+                        double grad_val = -y * invN;
+                        if (!isfinite(grad_val)) grad_val = 0.0;
+                        pred->grad->data[k] += grad_val;
+                    }
+                    syncDeviceGrad(pred);
+                }
+                break;
+            }
+            case AUTOGRAD_NLL_LOSS: {
+                ObjTensor* pred = node->prev1;
+                ObjTensor* target = node->prev2;
+                if (pred && pred->requiresGrad) {
+                    ensureHostGrad(pred);
+                    syncHostData(pred);
+                    syncHostData(target);
+                    int64_t N = pred->ndim >= 2 ? pred->shape[0] : 1;
+                    int64_t C = pred->ndim >= 2 ? pred->shape[1] : pred->totalElements;
+                    double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
+                    double invN = N > 0 ? (g / (double)N) : 0.0;
+                    const double* tgData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+                    for (int64_t i = 0; i < N; i++) {
+                        int64_t c = (tgData && i < target->totalElements) ? (int64_t)tgData[i] : 0;
+                        if (c >= 0 && c < C) {
+                            pred->grad->data[i * C + c] -= invN;
+                        }
+                    }
+                    syncDeviceGrad(pred);
+                }
+                break;
+            }
             case AUTOGRAD_SCALAR_ADD: {
                 if (node->prev1) autogradAccumulateGrad(node->prev1, node->grad->data, node->grad->totalElements);
                 break;

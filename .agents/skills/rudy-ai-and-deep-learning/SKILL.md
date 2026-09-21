@@ -62,9 +62,14 @@ Modul `torch` menyediakan runtime tensor multidimensi ANSI C11 dengan autograd d
 - Seleksi & Penempatan: `torch.index_select(t, dim, indices)`, `torch.scatter(t, dim, index, src)`.
 - Operasi Diagonal: `torch.diag(t, diagonal=0)`, `torch.diagonal(t, offset=0, dim1=0, dim2=1)`, `torch.trace(t)`.
 - Pengurutan & Slicing: `torch.sort(t, dim=-1, descending=False)`, `torch.argsort(t, dim=-1, descending=False)`, `torch.narrow(t, dim, start, length)`, `torch.unbind(t, dim=0)`.
-- Splitting & Concatenation: `torch.split(tensor, split_size, [dim])`, `torch.chunk(tensor, chunks, [dim])`, `torch.cat([tensors], [dim])`, `torch.stack([tensors], [dim])`.
+- Splitting & Concatenation: `torch.split(tensor, split_size, [dim])`, `torch.chunk(tensor, chunks, [dim])`, `torch.cat([tensors], [dim])`, `torch.stack([tensors], [dim])`, `torch.where(cond, x, y)`.
+- Histograms, Math & Reductions: `torch.unique(tensor, [return_counts])`, `torch.bincount(tensor)`, `torch.erf(tensor)`, `torch.cumprod(tensor, [dim])`.
 
-### Dedicated Linear Algebra Engine (`torch.linalg` & `torch`):
+### Dedicated Linear Algebra Engine & Decompositions (`torch.linalg` & `torch`):
+- `torch.linalg.qr(A)`: Modified Gram-Schmidt orthogonalization $A = QR$ (Q orthogonal, R upper triangular).
+- `torch.linalg.cholesky(A)`: Cholesky decomposition matriks simetris positif-definit $A = L L^T$.
+- `torch.linalg.svd(A)`: One-sided Jacobi singular value decomposition $A = U \Sigma V^T$.
+- `torch.linalg.pinv(A)`: Moore-Penrose pseudo-inverse dengan toleransi singular-value cutoff.
 - `torch.linalg.norm(t, ord=2, [dim])`: Matriks atau vektor p-norm (Frobenius / Euclidean).
 - `torch.linalg.inv(t)`: Invers matriks persegi via Gauss-Jordan elimination.
 - `torch.linalg.det(t)`: Determinan matriks persegi via LU decomposition.
@@ -77,7 +82,7 @@ Modul `torch` menyediakan runtime tensor multidimensi ANSI C11 dengan autograd d
 
 ### Method Tensor Object Parity:
 Seluruh operasi dapat dipanggil langsung dari instance tensor:
-`t.rsqrt()`, `t.square()`, `t.reciprocal()`, `t.sign()`, `t.round()`, `t.floor()`, `t.ceil()`, `t.trunc()`, `t.log1p()`, `t.expm1()`, `t.clamp_min()`, `t.clamp_max()`, `t.eq()`, `t.ne()`, `t.gt()`, `t.ge()`, `t.lt()`, `t.le()`, `t.all()`, `t.any()`, `t.allclose()`, `t.isnan()`, `t.isinf()`, `t.isfinite()`, `t.repeat()`, `t.tile()`, `t.expand()`, `t.roll()`, `t.flip()`, `t.diag()`, `t.diagonal()`, `t.trace()`, `t.sort()`, `t.argsort()`, `t.norm()`, `t.inv()`, `t.det()`, `t.matrix_power()`.
+`t.rsqrt()`, `t.square()`, `t.reciprocal()`, `t.sign()`, `t.round()`, `t.floor()`, `t.ceil()`, `t.trunc()`, `t.log1p()`, `t.expm1()`, `t.clamp_min()`, `t.clamp_max()`, `t.eq()`, `t.ne()`, `t.gt()`, `t.ge()`, `t.lt()`, `t.le()`, `t.all()`, `t.any()`, `t.allclose()`, `t.isnan()`, `t.isinf()`, `t.isfinite()`, `t.repeat()`, `t.tile()`, `t.expand()`, `t.roll()`, `t.flip()`, `t.diag()`, `t.diagonal()`, `t.trace()`, `t.sort()`, `t.argsort()`, `t.norm()`, `t.inv()`, `t.det()`, `t.matrix_power()`, `t.qr()`, `t.cholesky()`, `t.svd()`, `t.pinv()`, `t.split()`, `t.chunk()`, `t.unique()`, `t.bincount()`, `t.erf()`, `t.cumprod()`.
 
 ```rudy
 import torch
@@ -112,7 +117,9 @@ Modul `nn` (dan `torch.nn`) menyediakan layer, aktivasi modern, fungsi loss, ser
 | | `nn.TransformerEncoderLayer(d_model, nhead)` | Complete Transformer Encoder Block |
 | **Normalisasi & Konvolusi** | `nn.LayerNorm(dim)` | Layer Normalization dengan learnable affine params |
 | | `nn.BatchNorm1d(dim)` | 1D Batch Normalization |
+| | `nn.Conv1d(in_c, out_c, kernel, [stride, pad])` | 1D Temporal Convolutional layer |
 | | `nn.Conv2d(in_c, out_c, kernel)` | 2D Spatial Convolutional layer |
+| | `nn.AdaptiveAvgPool2d(output_size)` | 2D Adaptive Average Pooling layer |
 | | `nn.Dropout(p=0.1)` | Inverted Dropout regularization |
 | **Aktivasi Modern** | `nn.ReLU()`, `nn.GELU()`, `nn.SiLU()` | Standard activations ($x \cdot \sigma(x)$, Gaussian Error Linear) |
 | | `nn.Mish()` | Self-regularized non-monotonic activation ($x \cdot \tanh(\text{softplus}(x))$) |
@@ -125,14 +132,25 @@ Modul `nn` (dan `torch.nn`) menyediakan layer, aktivasi modern, fungsi loss, ser
 | | `nn.SmoothL1Loss([beta=1.0])` | Smooth L1 loss |
 | | `nn.CrossEntropyLoss()` | Multi-class softmax cross-entropy |
 | | `nn.BCELoss()`, `nn.BCEWithLogitsLoss()` | Binary Cross-Entropy (probabilities / raw logits) |
-| | `nn.KLDivLoss()` | Kullback-Leibler Divergence |
-| **Functional Utilities** | `torch.pad(input, pad_list, mode="constant", value=0.0)` | Padding tensor multidimensi |
+| | `nn.KLDivLoss([reduction="batchmean"])` | Kullback-Leibler Divergence |
+| | `nn.CosineEmbeddingLoss([margin=0.0])` | Directional similarity loss |
+| | `nn.TripletMarginLoss([margin=1.0, p=2.0])` | Triplet ranking metric learning loss |
+| | `nn.NLLLoss()` | Negative Log Likelihood loss |
+| **Functional CV & Ops** | `torch.nn.functional.conv2d / conv1d` | Pure functional 2D/1D convolution |
+| | `F.max_pool2d / avg_pool2d / adaptive_avg_pool2d` | Functional pooling operators |
+| | `torch.pad(input, pad_list, mode="constant", value=0.0)` | Padding tensor multidimensi |
 | | `torch.one_hot(indices, num_classes)` | One-hot categorical encoding |
 | | `torch.log_softmax(input, dim=-1)` | Numerically stable log-softmax |
-| **Optimizers** | `nn.SGD(params, lr=0.01)` | Stochastic Gradient Descent with momentum |
+| **Optimizers & Schedulers** | `nn.SGD(params, lr=0.01)` | Stochastic Gradient Descent with momentum |
 | | `nn.Adam(params, lr=0.001)` | Adaptive Moment Estimation |
 | | `nn.AdamW(params, lr=0.001, weight_decay=0.01)` | Adam with decoupled weight decay |
 | | `optim.Lion(params, lr=0.0001)` | Google Brain sign-based memory-efficient optimizer |
+| | `optim.lr_scheduler.ExponentialLR(opt, gamma)` | Decays LR exponentially by gamma each step |
+| | `optim.lr_scheduler.MultiStepLR(opt, milestones, gamma)` | Decays LR by gamma once milestones are hit |
+| | `optim.lr_scheduler.ReduceLROnPlateau(opt, [mode, factor, patience])` | Reduces LR when a monitored metric has stopped improving |
+| **Data Pipelines** | `torch.utils.data.TensorDataset(*tensors)` | Dataset wrapping multidimensional tensors |
+| | `torch.utils.data.random_split(dataset, lengths)` | Randomly split a dataset into non-overlapping sub-datasets |
+| | `torch.utils.data.DataLoader(dataset, batch_size, shuffle)` | Batch chunking and shuffling data loader |
 
 ```rudy
 import torch

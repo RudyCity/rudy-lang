@@ -53,6 +53,21 @@ Value torchLinalgInvNative(int argCount, Value* args);
 Value torchLinalgDetNative(int argCount, Value* args);
 Value torchLinalgCrossNative(int argCount, Value* args);
 Value torchLinalgMatrixPowerNative(int argCount, Value* args);
+Value torchLinalgQrNative(int argCount, Value* args);
+Value torchLinalgCholeskyNative(int argCount, Value* args);
+Value torchLinalgSvdNative(int argCount, Value* args);
+Value torchLinalgPinvNative(int argCount, Value* args);
+
+// Tensor Wrangling, Joining & Splitting
+Value torchWhereNative(int argCount, Value* args);
+Value torchStackNative(int argCount, Value* args);
+Value torchCatNative(int argCount, Value* args);
+Value torchSplitNative(int argCount, Value* args);
+Value torchChunkNative(int argCount, Value* args);
+Value torchUniqueNative(int argCount, Value* args);
+Value torchBincountNative(int argCount, Value* args);
+Value torchErfNative(int argCount, Value* args);
+Value torchCumprodNative(int argCount, Value* args);
 
 // Registration into torch module
 void registerTorchTensorOpsModule(ObjModule* torchMod);

@@ -267,79 +267,36 @@ Value nnIdentityNative(int argCount, Value* args) {
 
 Value nnSmoothL1LossNative(int argCount, Value* args) {
     if (argCount < 2) {
+        double beta = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 1.0;
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
         dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("SmoothL1Loss")));
+        dictSet(d, OBJ_VAL(kStr("beta")), FLOAT_VAL(beta));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
-        runtimeError("nn.smooth_l1_loss(pred, target) requires 2 tensors.");
+        runtimeError("nn.smooth_l1_loss(pred, target, [beta=1.0]) requires 2 tensors.");
         return NONE_VAL;
     }
-    ObjTensor* pred = AS_TENSOR(args[0]);
-    ObjTensor* target = AS_TENSOR(args[1]);
     double beta = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 1.0;
-    if (beta <= 0.0) beta = 1.0;
-
-    int64_t n = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
-    double totalLoss = 0.0;
-
-    for (int64_t i = 0; i < n; i++) {
-        double diff = fabs(pred->data[i] - target->data[i]);
-        if (diff < beta) {
-            totalLoss += 0.5 * (diff * diff) / beta;
-        } else {
-            totalLoss += diff - 0.5 * beta;
-        }
-    }
-    double meanLoss = n > 0 ? (totalLoss / (double)n) : 0.0;
-
-    int64_t shape[] = {1};
-    ObjTensor* out = newTensor(1, shape);
-    out->data[0] = meanLoss;
-
-    if (pred->requiresGrad) {
-        out->requiresGrad = true;
-        out->op = AUTOGRAD_SUB;
-        out->prev1 = pred;
-        out->prev2 = target;
-    }
-    return OBJ_VAL(out);
+    return OBJ_VAL(autogradSmoothL1Loss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), beta));
 }
 
 Value nnKLDivLossNative(int argCount, Value* args) {
     if (argCount < 2) {
+        const char* red = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "mean";
         ObjDict* d = newDict();
         push(OBJ_VAL(d));
         dictSet(d, OBJ_VAL(kStr("type")), OBJ_VAL(kStr("KLDivLoss")));
+        dictSet(d, OBJ_VAL(kStr("reduction")), OBJ_VAL(copyCString(red)));
         return pop();
     }
     if (!IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
-        runtimeError("nn.kl_div(pred, target) requires 2 tensors.");
+        runtimeError("nn.kl_div(pred, target, [reduction='mean']) requires 2 tensors.");
         return NONE_VAL;
     }
-    ObjTensor* pred = AS_TENSOR(args[0]);
-    ObjTensor* target = AS_TENSOR(args[1]);
-
-    int64_t n = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
-    double totalLoss = 0.0;
-    for (int64_t i = 0; i < n; i++) {
-        double y = target->data[i];
-        double log_p = pred->data[i];
-        if (y > 1e-12) {
-            totalLoss += y * (log(y) - log_p);
-        }
-    }
-    double meanLoss = n > 0 ? (totalLoss / (double)n) : 0.0;
-    int64_t shape[] = {1};
-    ObjTensor* out = newTensor(1, shape);
-    out->data[0] = meanLoss;
-    if (pred->requiresGrad) {
-        out->requiresGrad = true;
-        out->op = AUTOGRAD_SUB;
-        out->prev1 = pred;
-    }
-    return OBJ_VAL(out);
+    const char* red = (argCount >= 3 && IS_STRING(args[2])) ? AS_CSTRING(args[2]) : "mean";
+    return OBJ_VAL(autogradKLDivLoss(AS_TENSOR(args[0]), AS_TENSOR(args[1]), red));
 }
 
 bool nnForwardTrainingLayers(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult) {

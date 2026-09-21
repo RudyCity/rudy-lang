@@ -139,7 +139,8 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
             }
             if (strcmp(typeStr, "StepLR") == 0 || strcmp(typeStr, "CosineAnnealingLR") == 0 ||
                 strcmp(typeStr, "LinearLR") == 0 || strcmp(typeStr, "WarmupCosineLR") == 0 ||
-                strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "ReduceLROnPlateau") == 0) {
+                strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "MultiStepLR") == 0 ||
+                strcmp(typeStr, "ReduceLROnPlateau") == 0) {
                 if (strcmp(methodName, "step") == 0) {
                     if (strcmp(typeStr, "WarmupCosineLR") == 0 || strcmp(typeStr, "ExponentialLR") == 0 || strcmp(typeStr, "ReduceLROnPlateau") == 0) {
                         schedulerStepTraining(dict, typeStr, argCount, args);
@@ -168,10 +169,13 @@ bool callDictMethod(Value receiver, const char* methodName, int argCount, Value*
                 strcmp(typeStr, "MSELoss") == 0 || strcmp(typeStr, "CrossEntropyLoss") == 0 ||
                 strcmp(typeStr, "BCELoss") == 0 || strcmp(typeStr, "L1Loss") == 0 ||
                 strcmp(typeStr, "SmoothL1Loss") == 0 || strcmp(typeStr, "KLDivLoss") == 0 ||
+                strcmp(typeStr, "CosineEmbeddingLoss") == 0 || strcmp(typeStr, "TripletMarginLoss") == 0 ||
+                strcmp(typeStr, "NLLLoss") == 0 ||
                 strcmp(typeStr, "Embedding") == 0 || strcmp(typeStr, "LayerNorm") == 0 ||
                 strcmp(typeStr, "RMSNorm") == 0 || strcmp(typeStr, "MultiheadAttention") == 0 ||
-                strcmp(typeStr, "Conv2d") == 0 || strcmp(typeStr, "MaxPool2d") == 0 ||
-                strcmp(typeStr, "AvgPool2d") == 0 || strcmp(typeStr, "LoRALinear") == 0 ||
+                strcmp(typeStr, "Conv2d") == 0 || strcmp(typeStr, "Conv1d") == 0 ||
+                strcmp(typeStr, "MaxPool2d") == 0 || strcmp(typeStr, "AvgPool2d") == 0 ||
+                strcmp(typeStr, "AdaptiveAvgPool2d") == 0 || strcmp(typeStr, "LoRALinear") == 0 ||
                 strcmp(typeStr, "BitLinear") == 0 || strcmp(typeStr, "Module") == 0 ||
                 strcmp(typeStr, "MLA") == 0 || strcmp(typeStr, "MoE") == 0 ||
                 strcmp(typeStr, "RoPE") == 0 || strcmp(typeStr, "KDA") == 0 ||

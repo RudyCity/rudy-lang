@@ -13,29 +13,38 @@
 ### 0. Comprehensive PyTorch Parity & Advanced Tensor Linear Algebra Suite
 Rudy v7.255.0 establishes complete native PyTorch API parity with pure ANSI C11 kernels and AVX2 256-bit SIMD hardware acceleration:
 - **AVX2 SIMD Elementary Math Kernels**:
-  - `torch.rsqrt` (reciprocal square root $1/\sqrt{x}$ with 256-bit AVX2 vectorization), `torch.square` ($x^2$), `torch.reciprocal` ($1/x$), `torch.sign`, `torch.round`, `torch.floor`, `torch.ceil`, `torch.trunc`, `torch.log1p` ($\ln(1+x)$), `torch.expm1` ($\exp(x)-1$), `torch.maximum(a, b)`, `torch.minimum(a, b)`, `torch.clamp_min(t, min)`, and `torch.clamp_max(t, max)`.
+  - `torch.rsqrt` (reciprocal square root $1/\sqrt{x}$ with 256-bit AVX2 vectorization), `torch.square` ($x^2$), `torch.reciprocal` ($1/x$), `torch.sign`, `torch.round`, `torch.floor`, `torch.ceil`, `torch.trunc`, `torch.log1p` ($\ln(1+x)$), `torch.expm1` ($\exp(x)-1$), `torch.erf` (Gauss error function), `torch.cumprod` (cumulative product), `torch.maximum(a, b)`, `torch.minimum(a, b)`, `torch.clamp_min(t, min)`, and `torch.clamp_max(t, max)`.
 - **Tensor Comparisons & Boolean Reductions**:
   - Elementwise comparisons: `torch.eq`, `torch.ne`, `torch.gt`, `torch.ge`, `torch.lt`, `torch.le`.
   - Boolean reductions and assertions: `torch.all(t)`, `torch.any(t)`, `torch.allclose(a, b, rtol, atol)`.
   - Float IEEE testing: `torch.isnan(t)`, `torch.isinf(t)`, `torch.isfinite(t)`, and non-zero coordinate extraction via `torch.nonzero(t)`.
-- **Advanced Tensor Manipulation, Slicing & Indexing**:
+- **Advanced Tensor Manipulation, Slicing, Wrangling & Indexing**:
   - Replication and multi-axis expansion: `torch.repeat(t, repeats)`, `torch.tile(t, reps)`, `torch.expand(t, new_shape)`.
-  - Transformations: `torch.roll(t, shifts, dims)` (multi-axis circular shift), `torch.flip(t, dims)` (tensor reversal).
+  - Transformations & Slicing: `torch.roll(t, shifts, dims)` (multi-axis circular shift), `torch.flip(t, dims)` (tensor reversal), `torch.split(t, split_size, dim)`, `torch.chunk(t, chunks, dim)`.
+  - Stacking & Concatenation: `torch.stack(tensors, dim)`, `torch.cat`/`torch.concat(tensors, dim)`, and conditional selection `torch.where(condition, x, y)`.
   - Advanced indexing and selection: `torch.index_select(t, dim, indices)`, `torch.scatter(t, dim, index, src)`, `torch.narrow(t, dim, start, length)`, `torch.unbind(t, dim)`.
+  - Histogram & Counts: `torch.unique(t, return_counts=True)`, `torch.bincount(t)`.
   - Diagonals & matrix traces: `torch.diag(t, diagonal)`, `torch.diagonal(t, offset, dim1, dim2)`, `torch.trace(t)`.
   - Sorting: `torch.sort(t, dim, descending)` and `torch.argsort(t, dim, descending)`.
-- **Dedicated Linear Algebra Engine (`torch.linalg` & `torch`)**:
-  - Inverses: `torch.linalg.inv(A)` (full Gauss-Jordan elimination with row-swapping partial pivoting).
-  - Determinants: `torch.linalg.det(A)` (exact determinant computation via LU decomposition).
-  - Matrix powers: `torch.linalg.matrix_power(A, n)` ($A^n$ with exponentiation by squaring).
-  - Matrix & vector norms: `torch.linalg.norm(A, ord=2, dim=...)` (Frobenius, spectral, Euclidean).
+- **Dedicated Linear Algebra Engine & Decompositions (`torch.linalg` & `torch`)**:
+  - Matrix Decompositions: `torch.linalg.qr(A)` (Modified Gram-Schmidt orthogonalization $A = QR$), `torch.linalg.cholesky(A)` (Cholesky $L L^T$), `torch.linalg.svd(A)` (One-sided Jacobi SVD $U \Sigma V^T$), and `torch.linalg.pinv(A)` (Moore-Penrose pseudo-inverse).
+  - Inverses & Determinants: `torch.linalg.inv(A)` (full Gauss-Jordan elimination with partial pivoting) and `torch.linalg.det(A)` (exact determinant via LU decomposition).
+  - Matrix powers & norms: `torch.linalg.matrix_power(A, n)` ($A^n$) and `torch.linalg.norm(A, ord=2, dim=...)` (Frobenius, spectral, Euclidean).
   - Vector products: `torch.linalg.cross(a, b)` (3D cross products), `torch.outer(a, b)` ($a \otimes b$), `torch.inner(a, b)`, `torch.kron(a, b)` (Kronecker tensor product), and `torch.cdist(x1, x2)` (batched pairwise Euclidean distance).
-- **Modern Neural Network Activations & Robust Losses (`nn` / `torch.nn`)**:
+- **Computer Vision & Convolutional Operators (`nn` / `torch.nn.functional`)**:
+  - `nn.Conv1d(in_channels, out_channels, kernel_size, stride, padding)`.
+  - `nn.Conv2d` and `nn.AdaptiveAvgPool2d(output_size)`.
+  - Pure functional operators in `torch.nn.functional`: `F.conv2d`, `F.conv1d`, `F.max_pool2d`, `F.avg_pool2d`, `F.adaptive_avg_pool2d`.
+- **Modern Neural Network Activations & Full Analytical Autograd Losses**:
   - Activations: `nn.Mish()`, `nn.Softplus(beta, threshold)`, `nn.ELU(alpha)`, `nn.SELU()`, `nn.Hardswish()`, `nn.Hardsigmoid()`.
-  - Robust loss: `nn.HuberLoss(delta=1.0)` combining quadratic convergence on near-zero errors with linear outlier attenuation.
+  - Loss functions with reverse Autograd DAG: `nn.SmoothL1Loss(beta=1.0)`, `nn.KLDivLoss(reduction="batchmean")`, `nn.CosineEmbeddingLoss(margin=0.0)`, `nn.TripletMarginLoss(margin=1.0, p=2.0)`, `nn.NLLLoss()`, `nn.HuberLoss(delta=1.0)`, `nn.MSELoss()`, and `nn.CrossEntropyLoss()`.
   - Functional utilities: `torch.pad(t, pad_list)`, `torch.one_hot(indices, num_classes)`, and numerically stabilized `torch.log_softmax(t, dim)`.
+- **Training Lifecycle, Schedulers & Data Pipelines**:
+  - Module state management: `model.train()`, `model.eval()`, `model.parameters()`, `model.zero_grad()`, `model.to(device)`.
+  - Learning rate schedulers: `optim.lr_scheduler.ExponentialLR(optimizer, gamma)`, `MultiStepLR(optimizer, milestones, gamma)`, `ReduceLROnPlateau(optimizer, mode, factor, patience)`.
+  - Data pipelines in `torch.utils.data`: `TensorDataset(*tensors)`, `random_split(dataset, lengths)`, and `DataLoader(dataset, batch_size, shuffle)`.
 - **100% Object Method Dispatch**:
-  - All tensor operations dispatch directly as instance methods: `t.rsqrt()`, `t.repeat(...)`, `t.roll(...)`, `t.flip(...)`, `t.diag(...)`, `t.trace()`, `t.norm()`, `t.inv()`, `t.det()`, `t.sort()`.
+  - All tensor operations dispatch directly as instance methods: `t.rsqrt()`, `t.repeat(...)`, `t.roll(...)`, `t.flip(...)`, `t.diag(...)`, `t.trace()`, `t.norm()`, `t.inv()`, `t.det()`, `t.sort()`, `t.qr()`, `t.cholesky()`, `t.svd()`, `t.pinv()`, `t.split(...)`, `t.chunk(...)`, `t.unique()`, `t.cumprod()`, `t.erf()`.
 
 #### 💻 PyTorch Parity Usage Example
 
@@ -68,6 +77,7 @@ print("Huber Loss     :", loss.item())
 ```powershell
 # Run the complete verified PyTorch parity and extended feature suite:
 rudy examples/137_torch_extended_features.rdy
+rudy examples/143_torch_comprehensive_advanced_suite.rdy
 ```
 
 ### 1. Complete Advanced Python Parity

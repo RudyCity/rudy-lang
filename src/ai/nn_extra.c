@@ -232,6 +232,80 @@ Value nnAvgPool2dNative(int argCount, Value* args) {
     return OBJ_VAL(d);
 }
 
+Value nnAdaptiveAvgPool2dNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("nn.AdaptiveAvgPool2d(output_size) requires at least 1 argument.");
+        return NONE_VAL;
+    }
+    int64_t outH = 1;
+    int64_t outW = 1;
+    if (IS_NUMBER(args[0])) {
+        outH = (int64_t)AS_NUMBER(args[0]);
+        outW = outH;
+    } else if (IS_LIST(args[0])) {
+        ObjList* l = AS_LIST(args[0]);
+        if (l->items.count >= 1 && IS_NUMBER(l->items.values[0])) outH = (int64_t)AS_NUMBER(l->items.values[0]);
+        if (l->items.count >= 2 && IS_NUMBER(l->items.values[1])) outW = (int64_t)AS_NUMBER(l->items.values[1]);
+        else outW = outH;
+    }
+    if (outH <= 0) outH = 1;
+    if (outW <= 0) outW = 1;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("AdaptiveAvgPool2d")));
+    dictSet(d, OBJ_VAL(keyStr("output_h")), INT_VAL(outH));
+    dictSet(d, OBJ_VAL(keyStr("output_w")), INT_VAL(outW));
+    pop();
+    return OBJ_VAL(d);
+}
+
+Value nnConv1dNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1]) || !IS_NUMBER(args[2])) {
+        runtimeError("nn.Conv1d(in_channels, out_channels, kernel_size, [stride=1, padding=0, bias=True]) requires 3 arguments.");
+        return NONE_VAL;
+    }
+    int64_t in_channels = (int64_t)AS_NUMBER(args[0]);
+    int64_t out_channels = (int64_t)AS_NUMBER(args[1]);
+    int64_t kernel_size = (int64_t)AS_NUMBER(args[2]);
+    int64_t stride = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 1;
+    int64_t padding = (argCount >= 5 && IS_NUMBER(args[4])) ? (int64_t)AS_NUMBER(args[4]) : 0;
+    bool hasBias = (argCount >= 6 && IS_BOOL(args[5])) ? AS_BOOL(args[5]) : true;
+
+    int64_t wShape[] = {out_channels, in_channels, kernel_size};
+    ObjTensor* weight = tensorRandn(3, wShape);
+    double scale = sqrt(2.0 / (double)(in_channels * kernel_size));
+    for (int64_t i = 0; i < weight->totalElements; i++) weight->data[i] *= scale;
+    weight->requiresGrad = true;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Conv1d")));
+    dictSet(d, OBJ_VAL(keyStr("in_channels")), INT_VAL(in_channels));
+    dictSet(d, OBJ_VAL(keyStr("out_channels")), INT_VAL(out_channels));
+    dictSet(d, OBJ_VAL(keyStr("kernel_size")), INT_VAL(kernel_size));
+    dictSet(d, OBJ_VAL(keyStr("stride")), INT_VAL(stride));
+    dictSet(d, OBJ_VAL(keyStr("padding")), INT_VAL(padding));
+    dictSet(d, OBJ_VAL(keyStr("weight")), OBJ_VAL(weight));
+
+    ObjList* p = newList();
+    push(OBJ_VAL(p));
+    listAppend(p, OBJ_VAL(weight));
+
+    if (hasBias) {
+        int64_t bShape[] = {out_channels};
+        ObjTensor* bias = tensorZeros(1, bShape);
+        bias->requiresGrad = true;
+        dictSet(d, OBJ_VAL(keyStr("bias")), OBJ_VAL(bias));
+        listAppend(p, OBJ_VAL(bias));
+    }
+
+    dictSet(d, OBJ_VAL(keyStr("parameters")), OBJ_VAL(p));
+    pop(); // p
+    pop(); // d
+    return OBJ_VAL(d);
+}
+
 Value nnLoRALinearNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_NUMBER(args[0]) || !IS_NUMBER(args[1])) {
         runtimeError("nn.LoRALinear(in_features, out_features, [r=8, lora_alpha=16, bias=True]) requires 2 arguments.");
@@ -598,6 +672,95 @@ bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* ar
         return true;
     }
 
+    if (strcmp(typeName, "AdaptiveAvgPool2d") == 0) {
+        Value hVal, wVal;
+        int64_t H_out = (dictGetByCString(dict, "output_h", &hVal) && IS_NUMBER(hVal)) ? (int64_t)AS_NUMBER(hVal) : 1;
+        int64_t W_out = (dictGetByCString(dict, "output_w", &wVal) && IS_NUMBER(wVal)) ? (int64_t)AS_NUMBER(wVal) : 1;
+
+        int64_t N = (x->ndim == 4) ? x->shape[0] : 1;
+        int64_t C = (x->ndim == 4) ? x->shape[1] : ((x->ndim == 3) ? x->shape[0] : 1);
+        int64_t H = (x->ndim == 4) ? x->shape[2] : ((x->ndim == 3) ? x->shape[1] : x->shape[0]);
+        int64_t W = (x->ndim == 4) ? x->shape[3] : ((x->ndim == 3) ? x->shape[2] : x->shape[1]);
+
+        int64_t outShape[] = {N, C, H_out, W_out};
+        ObjTensor* out = newTensor(4, outShape);
+
+        for (int64_t b = 0; b < N; b++) {
+            for (int64_t c = 0; c < C; c++) {
+                for (int64_t oh = 0; oh < H_out; oh++) {
+                    int64_t h_start = (oh * H) / H_out;
+                    int64_t h_end = ((oh + 1) * H + H_out - 1) / H_out;
+                    if (h_end > H) h_end = H;
+                    for (int64_t ow = 0; ow < W_out; ow++) {
+                        int64_t w_start = (ow * W) / W_out;
+                        int64_t w_end = ((ow + 1) * W + W_out - 1) / W_out;
+                        if (w_end > W) w_end = W;
+
+                        double sum = 0.0;
+                        int64_t count = 0;
+                        for (int64_t ih = h_start; ih < h_end; ih++) {
+                            for (int64_t iw = w_start; iw < w_end; iw++) {
+                                int64_t in_idx = ((b * C + c) * H + ih) * W + iw;
+                                sum += x->data[in_idx];
+                                count++;
+                            }
+                        }
+                        int64_t out_idx = ((b * C + c) * H_out + oh) * W_out + ow;
+                        out->data[out_idx] = count > 0 ? (sum / (double)count) : 0.0;
+                    }
+                }
+            }
+        }
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
+    if (strcmp(typeName, "Conv1d") == 0) {
+        Value wVal, bVal, sVal, pVal;
+        if (!dictGet(dict, OBJ_VAL(keyStr("weight")), &wVal) || !IS_TENSOR(wVal)) return false;
+        ObjTensor* W = AS_TENSOR(wVal);
+        ObjTensor* bias = (dictGet(dict, OBJ_VAL(keyStr("bias")), &bVal) && IS_TENSOR(bVal)) ? AS_TENSOR(bVal) : NULL;
+
+        int64_t stride = (dictGet(dict, OBJ_VAL(keyStr("stride")), &sVal) && IS_NUMBER(sVal)) ? (int64_t)AS_NUMBER(sVal) : 1;
+        int64_t padding = (dictGet(dict, OBJ_VAL(keyStr("padding")), &pVal) && IS_NUMBER(pVal)) ? (int64_t)AS_NUMBER(pVal) : 0;
+
+        int64_t N = (x->ndim == 3) ? x->shape[0] : 1;
+        int64_t C_in = (x->ndim == 3) ? x->shape[1] : x->shape[0];
+        int64_t L_in = (x->ndim == 3) ? x->shape[2] : x->shape[1];
+
+        int64_t C_out = W->shape[0];
+        int64_t K = W->shape[2];
+
+        int64_t L_out = (L_in + 2 * padding - K) / stride + 1;
+        if (L_out <= 0) L_out = 1;
+
+        int64_t outShape[] = {N, C_out, L_out};
+        ObjTensor* out = newTensor(3, outShape);
+
+        for (int64_t b = 0; b < N; b++) {
+            for (int64_t co = 0; co < C_out; co++) {
+                double bValNum = bias ? bias->data[co] : 0.0;
+                for (int64_t ol = 0; ol < L_out; ol++) {
+                    double acc = bValNum;
+                    int64_t l_start = ol * stride - padding;
+                    for (int64_t ci = 0; ci < C_in; ci++) {
+                        for (int64_t k = 0; k < K; k++) {
+                            int64_t il = l_start + k;
+                            if (il < 0 || il >= L_in) continue;
+                            int64_t in_idx = (b * C_in + ci) * L_in + il;
+                            int64_t w_idx = (co * C_in + ci) * K + k;
+                            acc += x->data[in_idx] * W->data[w_idx];
+                        }
+                    }
+                    int64_t out_idx = (b * C_out + co) * L_out + ol;
+                    out->data[out_idx] = acc;
+                }
+            }
+        }
+        *outResult = OBJ_VAL(out);
+        return true;
+    }
+
     if (strcmp(typeName, "MultiheadAttention") == 0) {
         Value qVal, kVal, vVal, oVal;
         if (!dictGet(dict, OBJ_VAL(keyStr("q_weight")), &qVal) || !IS_TENSOR(qVal)) return false;
@@ -753,6 +916,29 @@ Value schedulerLinearLRNative(int argCount, Value* args) {
     return pop();
 }
 
+Value schedulerMultiStepLRNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DICT(args[0]) || !IS_LIST(args[1])) {
+        runtimeError("lr_scheduler.MultiStepLR(optimizer, milestones, [gamma=0.1]) requires optimizer and milestones list.");
+        return NONE_VAL;
+    }
+    ObjDict* opt = AS_DICT(args[0]);
+    ObjList* milestones = AS_LIST(args[1]);
+    double gamma = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.1;
+
+    Value lrVal;
+    double base_lr = dictGet(opt, OBJ_VAL(keyStr("lr")), &lrVal) && IS_NUMBER(lrVal) ? AS_NUMBER(lrVal) : 0.01;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MultiStepLR")));
+    dictSet(d, OBJ_VAL(keyStr("optimizer")), OBJ_VAL(opt));
+    dictSet(d, OBJ_VAL(keyStr("milestones")), OBJ_VAL(milestones));
+    dictSet(d, OBJ_VAL(keyStr("gamma")), FLOAT_VAL(gamma));
+    dictSet(d, OBJ_VAL(keyStr("base_lr")), FLOAT_VAL(base_lr));
+    dictSet(d, OBJ_VAL(keyStr("last_epoch")), INT_VAL(0));
+    return pop();
+}
+
 Value schedulerStepNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_DICT(args[0])) return NONE_VAL;
     ObjDict* sched = AS_DICT(args[0]);
@@ -789,6 +975,52 @@ Value schedulerStepNative(int argCount, Value* args) {
         int64_t total = (dictGet(sched, OBJ_VAL(keyStr("total_iters")), &tiVal) && IS_NUMBER(tiVal)) ? (int64_t)AS_NUMBER(tiVal) : 5;
         double factor = (epoch >= total) ? ef : (sf + (ef - sf) * ((double)epoch / (double)total));
         dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(base_lr * factor));
+    } else if (strcmp(typeStr, "ExponentialLR") == 0) {
+        Value gVal;
+        double gamma = (dictGet(sched, OBJ_VAL(keyStr("gamma")), &gVal) && IS_NUMBER(gVal)) ? AS_NUMBER(gVal) : 0.95;
+        double current_lr = base_lr * pow(gamma, (double)epoch);
+        dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(current_lr));
+    } else if (strcmp(typeStr, "MultiStepLR") == 0) {
+        Value msVal, gVal;
+        double gamma = (dictGet(sched, OBJ_VAL(keyStr("gamma")), &gVal) && IS_NUMBER(gVal)) ? AS_NUMBER(gVal) : 0.1;
+        int count = 0;
+        if (dictGet(sched, OBJ_VAL(keyStr("milestones")), &msVal) && IS_LIST(msVal)) {
+            ObjList* ms = AS_LIST(msVal);
+            for (int i = 0; i < ms->items.count; i++) {
+                if (IS_NUMBER(ms->items.values[i]) && epoch >= (int64_t)AS_NUMBER(ms->items.values[i])) {
+                    count++;
+                }
+            }
+        }
+        double current_lr = base_lr * pow(gamma, (double)count);
+        dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(current_lr));
+    } else if (strcmp(typeStr, "ReduceLROnPlateau") == 0) {
+        if (argCount >= 2 && IS_NUMBER(args[1])) {
+            double metric = AS_NUMBER(args[1]);
+            Value mVal, fVal, pVal, thVal, bVal, nVal;
+            const char* mode = (dictGet(sched, OBJ_VAL(keyStr("mode")), &mVal) && IS_STRING(mVal)) ? AS_CSTRING(mVal) : "min";
+            double factor = (dictGet(sched, OBJ_VAL(keyStr("factor")), &fVal) && IS_NUMBER(fVal)) ? AS_NUMBER(fVal) : 0.1;
+            int64_t patience = (dictGet(sched, OBJ_VAL(keyStr("patience")), &pVal) && IS_NUMBER(pVal)) ? (int64_t)AS_NUMBER(pVal) : 10;
+            double threshold = (dictGet(sched, OBJ_VAL(keyStr("threshold")), &thVal) && IS_NUMBER(thVal)) ? AS_NUMBER(thVal) : 1e-4;
+            double best = (dictGet(sched, OBJ_VAL(keyStr("best")), &bVal) && IS_NUMBER(bVal)) ? AS_NUMBER(bVal) : 1e12;
+            int64_t bad = (dictGet(sched, OBJ_VAL(keyStr("num_bad_epochs")), &nVal) && IS_NUMBER(nVal)) ? (int64_t)AS_NUMBER(nVal) : 0;
+
+            bool isBetter = (strcmp(mode, "min") == 0) ? (metric < best - threshold) : (metric > best + threshold);
+            if (isBetter) {
+                dictSet(sched, OBJ_VAL(keyStr("best")), FLOAT_VAL(metric));
+                dictSet(sched, OBJ_VAL(keyStr("num_bad_epochs")), INT_VAL(0));
+            } else {
+                bad++;
+                if (bad >= patience) {
+                    Value curLrVal;
+                    double curLr = (dictGet(opt, OBJ_VAL(keyStr("lr")), &curLrVal) && IS_NUMBER(curLrVal)) ? AS_NUMBER(curLrVal) : base_lr;
+                    curLr *= factor;
+                    dictSet(opt, OBJ_VAL(keyStr("lr")), FLOAT_VAL(curLr));
+                    bad = 0;
+                }
+                dictSet(sched, OBJ_VAL(keyStr("num_bad_epochs")), INT_VAL(bad));
+            }
+        }
     }
 
     return NONE_VAL;
@@ -1624,4 +1856,129 @@ Value plotLossNative(int argCount, Value* args) {
     printf("\n  Min: %.5f (Steps: %d)\n\n", minV, n);
 
     return NONE_VAL;
+}
+
+Value nnFunctionalConv2dNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("F.conv2d(input, weight, [bias=None, stride=1, padding=0]) requires input and weight tensors.");
+        return NONE_VAL;
+    }
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Conv2d")));
+    dictSet(d, OBJ_VAL(keyStr("weight")), args[1]);
+    if (argCount >= 3 && IS_TENSOR(args[2])) {
+        dictSet(d, OBJ_VAL(keyStr("bias")), args[2]);
+    }
+    int64_t stride = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 1;
+    int64_t padding = (argCount >= 5 && IS_NUMBER(args[4])) ? (int64_t)AS_NUMBER(args[4]) : 0;
+    dictSet(d, OBJ_VAL(keyStr("stride")), INT_VAL(stride));
+    dictSet(d, OBJ_VAL(keyStr("padding")), INT_VAL(padding));
+
+    Value res = NONE_VAL;
+    Value fwdArgs[1] = { args[0] };
+    nnForwardExtra("Conv2d", d, 1, fwdArgs, &res);
+    pop();
+    return res;
+}
+
+Value nnFunctionalConv1dNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("F.conv1d(input, weight, [bias=None, stride=1, padding=0]) requires input and weight tensors.");
+        return NONE_VAL;
+    }
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("Conv1d")));
+    dictSet(d, OBJ_VAL(keyStr("weight")), args[1]);
+    if (argCount >= 3 && IS_TENSOR(args[2])) {
+        dictSet(d, OBJ_VAL(keyStr("bias")), args[2]);
+    }
+    int64_t stride = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 1;
+    int64_t padding = (argCount >= 5 && IS_NUMBER(args[4])) ? (int64_t)AS_NUMBER(args[4]) : 0;
+    dictSet(d, OBJ_VAL(keyStr("stride")), INT_VAL(stride));
+    dictSet(d, OBJ_VAL(keyStr("padding")), INT_VAL(padding));
+
+    Value res = NONE_VAL;
+    Value fwdArgs[1] = { args[0] };
+    nnForwardExtra("Conv1d", d, 1, fwdArgs, &res);
+    pop();
+    return res;
+}
+
+Value nnFunctionalMaxPool2dNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("F.max_pool2d(input, [kernel_size=2, stride=None, padding=0]) requires input tensor.");
+        return NONE_VAL;
+    }
+    int64_t K = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 2;
+    int64_t stride = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : K;
+    int64_t padding = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 0;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("MaxPool2d")));
+    dictSet(d, OBJ_VAL(keyStr("kernel_size")), INT_VAL(K));
+    dictSet(d, OBJ_VAL(keyStr("stride")), INT_VAL(stride));
+    dictSet(d, OBJ_VAL(keyStr("padding")), INT_VAL(padding));
+
+    Value res = NONE_VAL;
+    Value fwdArgs[1] = { args[0] };
+    nnForwardExtra("MaxPool2d", d, 1, fwdArgs, &res);
+    pop();
+    return res;
+}
+
+Value nnFunctionalAvgPool2dNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("F.avg_pool2d(input, [kernel_size=2, stride=None, padding=0]) requires input tensor.");
+        return NONE_VAL;
+    }
+    int64_t K = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 2;
+    int64_t stride = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : K;
+    int64_t padding = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 0;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("AvgPool2d")));
+    dictSet(d, OBJ_VAL(keyStr("kernel_size")), INT_VAL(K));
+    dictSet(d, OBJ_VAL(keyStr("stride")), INT_VAL(stride));
+    dictSet(d, OBJ_VAL(keyStr("padding")), INT_VAL(padding));
+
+    Value res = NONE_VAL;
+    Value fwdArgs[1] = { args[0] };
+    nnForwardExtra("AvgPool2d", d, 1, fwdArgs, &res);
+    pop();
+    return res;
+}
+
+Value nnFunctionalAdaptiveAvgPool2dNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0])) {
+        runtimeError("F.adaptive_avg_pool2d(input, output_size) requires input tensor and output_size.");
+        return NONE_VAL;
+    }
+    int64_t outH = 1, outW = 1;
+    if (IS_NUMBER(args[1])) {
+        outH = (int64_t)AS_NUMBER(args[1]);
+        outW = outH;
+    } else if (IS_LIST(args[1])) {
+        ObjList* l = AS_LIST(args[1]);
+        if (l->items.count >= 1 && IS_NUMBER(l->items.values[0])) outH = (int64_t)AS_NUMBER(l->items.values[0]);
+        if (l->items.count >= 2 && IS_NUMBER(l->items.values[1])) outW = (int64_t)AS_NUMBER(l->items.values[1]);
+        else outW = outH;
+    }
+    if (outH <= 0) outH = 1;
+    if (outW <= 0) outW = 1;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(keyStr("type")), OBJ_VAL(keyStr("AdaptiveAvgPool2d")));
+    dictSet(d, OBJ_VAL(keyStr("output_h")), INT_VAL(outH));
+    dictSet(d, OBJ_VAL(keyStr("output_w")), INT_VAL(outW));
+
+    Value res = NONE_VAL;
+    Value fwdArgs[1] = { args[0] };
+    nnForwardExtra("AdaptiveAvgPool2d", d, 1, fwdArgs, &res);
+    pop();
+    return res;
 }

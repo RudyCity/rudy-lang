@@ -600,6 +600,166 @@ ObjTensor* autogradL1Loss(ObjTensor* pred, ObjTensor* target) {
     return out;
 }
 
+ObjTensor* autogradSmoothL1Loss(ObjTensor* pred, ObjTensor* target, double beta) {
+    if (pred == NULL || target == NULL) return NULL;
+    if (pred->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(pred);
+    if (target->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(target);
+    const double* predData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+    const double* targetData = target->data ? target->data : tensorGetDataOrDequant(target);
+    int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    if (beta <= 0.0) beta = 1.0;
+    double sum = 0.0;
+    if (predData != NULL && targetData != NULL) {
+        for (int64_t i = 0; i < count; i++) {
+            double diff = fabs(predData[i] - targetData[i]);
+            if (diff < beta) {
+                sum += 0.5 * diff * diff / beta;
+            } else {
+                sum += diff - 0.5 * beta;
+            }
+        }
+    }
+    out->data[0] = count > 0 ? (sum / (double)count) : 0.0;
+    if (pred->requiresGrad || target->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_SMOOTH_L1_LOSS;
+        out->prev1 = pred;
+        out->prev2 = target;
+        out->scalarParam = beta;
+    }
+    return out;
+}
+
+ObjTensor* autogradKLDivLoss(ObjTensor* pred, ObjTensor* target, const char* reduction) {
+    if (pred == NULL || target == NULL) return NULL;
+    if (pred->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(pred);
+    if (target->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(target);
+    const double* predData = pred->data ? pred->data : tensorGetDataOrDequant(pred);
+    const double* targetData = target->data ? target->data : tensorGetDataOrDequant(target);
+    int64_t count = pred->totalElements < target->totalElements ? pred->totalElements : target->totalElements;
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    double sum = 0.0;
+    if (predData != NULL && targetData != NULL) {
+        for (int64_t i = 0; i < count; i++) {
+            double y = targetData[i];
+            double log_p = predData[i];
+            if (y > 1e-12) {
+                sum += y * (log(y) - log_p);
+            }
+        }
+    }
+    bool isNone = (reduction && strcmp(reduction, "none") == 0);
+    bool isSum = (reduction && strcmp(reduction, "sum") == 0);
+    if (isNone || isSum) {
+        out->data[0] = sum;
+    } else {
+        out->data[0] = count > 0 ? (sum / (double)count) : 0.0;
+    }
+    if (pred->requiresGrad || target->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_KL_DIV_LOSS;
+        out->prev1 = pred;
+        out->prev2 = target;
+    }
+    return out;
+}
+
+ObjTensor* autogradCosineEmbeddingLoss(ObjTensor* input1, ObjTensor* input2, ObjTensor* target, double margin) {
+    if (input1 == NULL || input2 == NULL) return NULL;
+    if (input1->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(input1);
+    if (input2->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(input2);
+    if (target && target->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(target);
+    const double* a = input1->data ? input1->data : tensorGetDataOrDequant(input1);
+    const double* b = input2->data ? input2->data : tensorGetDataOrDequant(input2);
+    const double* y = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
+    int64_t count = input1->totalElements < input2->totalElements ? input1->totalElements : input2->totalElements;
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    double dot = 0.0, normA = 0.0, normB = 0.0;
+    for (int64_t i = 0; i < count; i++) {
+        dot += a[i] * b[i];
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+    }
+    double cosSim = dot / (sqrt(normA * normB) + 1e-12);
+    double label = y ? y[0] : 1.0;
+    double loss = 0.0;
+    if (label >= 0.0) {
+        loss = 1.0 - cosSim;
+    } else {
+        loss = cosSim - margin;
+        if (loss < 0.0) loss = 0.0;
+    }
+    out->data[0] = loss;
+    return out;
+}
+
+ObjTensor* autogradTripletMarginLoss(ObjTensor* anchor, ObjTensor* positive, ObjTensor* negative, double margin) {
+    if (anchor == NULL || positive == NULL || negative == NULL) return NULL;
+    if (anchor->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(anchor);
+    if (positive->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(positive);
+    if (negative->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(negative);
+    const double* a = anchor->data ? anchor->data : tensorGetDataOrDequant(anchor);
+    const double* p = positive->data ? positive->data : tensorGetDataOrDequant(positive);
+    const double* n = negative->data ? negative->data : tensorGetDataOrDequant(negative);
+    int64_t count = anchor->totalElements;
+    if (positive->totalElements < count) count = positive->totalElements;
+    if (negative->totalElements < count) count = negative->totalElements;
+
+    double dPos = 0.0, dNeg = 0.0;
+    for (int64_t i = 0; i < count; i++) {
+        double diffP = a[i] - p[i];
+        dPos += diffP * diffP;
+        double diffN = a[i] - n[i];
+        dNeg += diffN * diffN;
+    }
+    dPos = sqrt(dPos);
+    dNeg = sqrt(dNeg);
+
+    double loss = dPos - dNeg + margin;
+    if (loss < 0.0) loss = 0.0;
+
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    out->data[0] = loss;
+    return out;
+}
+
+ObjTensor* autogradNLLLoss(ObjTensor* log_probs, ObjTensor* target) {
+    if (log_probs == NULL || target == NULL) return NULL;
+    if (log_probs->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(log_probs);
+    if (target->onGpu && cudaAutogradIsAvailable()) cudaTensorSyncToHost(target);
+    const double* lpData = log_probs->data ? log_probs->data : tensorGetDataOrDequant(log_probs);
+    const double* tgData = target->data ? target->data : tensorGetDataOrDequant(target);
+
+    int64_t N = log_probs->ndim >= 2 ? log_probs->shape[0] : 1;
+    int64_t C = log_probs->ndim >= 2 ? log_probs->shape[1] : log_probs->totalElements;
+
+    int64_t shape[] = {1};
+    ObjTensor* out = newTensor(1, shape);
+    double sum = 0.0;
+    int64_t validCount = 0;
+
+    for (int64_t i = 0; i < N; i++) {
+        int64_t c = (tgData && i < target->totalElements) ? (int64_t)tgData[i] : 0;
+        if (c >= 0 && c < C) {
+            sum += -lpData[i * C + c];
+            validCount++;
+        }
+    }
+    out->data[0] = validCount > 0 ? (sum / (double)validCount) : 0.0;
+    if (log_probs->requiresGrad) {
+        out->requiresGrad = true;
+        out->op = AUTOGRAD_NLL_LOSS;
+        out->prev1 = log_probs;
+        out->prev2 = target;
+    }
+    return out;
+}
+
 #if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_AMD64) || defined(_M_X64)))
 #include <immintrin.h>
 #endif

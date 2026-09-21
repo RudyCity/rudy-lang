@@ -1454,6 +1454,776 @@ Value torchLinalgMatrixPowerNative(int argCount, Value* args) {
     return pop();
 }
 
+// ============================================================================
+// Advanced Linear Algebra (QR, Cholesky, SVD, Pinv)
+// ============================================================================
+
+Value torchLinalgQrNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.linalg.qr(A) requires a 2D tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* A = AS_TENSOR(args[0]);
+    if (A->ndim != 2) {
+        runtimeError("torch.linalg.qr: input must be a 2D tensor.");
+        return NONE_VAL;
+    }
+    int64_t m = A->shape[0];
+    int64_t n = A->shape[1];
+    if (m < n) {
+        runtimeError("torch.linalg.qr: leading dimension m must be >= trailing dimension n.");
+        return NONE_VAL;
+    }
+
+    const double* aData = tensorGetDataOrDequant(A);
+    int64_t qShape[] = {m, n};
+    int64_t rShape[] = {n, n};
+    ObjTensor* Q = newTensor(2, qShape);
+    push(OBJ_VAL(Q));
+    ObjTensor* R = newTensor(2, rShape);
+    push(OBJ_VAL(R));
+
+    double* v = (double*)malloc(sizeof(double) * (size_t)(m * n));
+    if (!v) {
+        pop(); pop();
+        runtimeError("torch.linalg.qr: out of memory.");
+        return NONE_VAL;
+    }
+    for (int64_t r = 0; r < m; r++) {
+        for (int64_t c = 0; c < n; c++) {
+            v[c * m + r] = aData[r * n + c];
+        }
+    }
+
+    memset(R->data, 0, sizeof(double) * (size_t)(n * n));
+
+    for (int64_t j = 0; j < n; j++) {
+        double* vj = v + (j * m);
+        double norm = 0.0;
+        for (int64_t i = 0; i < m; i++) norm += vj[i] * vj[i];
+        norm = sqrt(norm);
+        R->data[j * n + j] = norm;
+
+        double invNorm = norm > 1e-15 ? (1.0 / norm) : 0.0;
+        for (int64_t i = 0; i < m; i++) {
+            Q->data[i * n + j] = vj[i] * invNorm;
+        }
+
+        for (int64_t k = j + 1; k < n; k++) {
+            double* vk = v + (k * m);
+            double dot = 0.0;
+            for (int64_t i = 0; i < m; i++) {
+                dot += Q->data[i * n + j] * vk[i];
+            }
+            R->data[j * n + k] = dot;
+            for (int64_t i = 0; i < m; i++) {
+                vk[i] -= dot * Q->data[i * n + j];
+            }
+        }
+    }
+
+    free(v);
+
+    ObjList* result = newList();
+    push(OBJ_VAL(result));
+    listAppend(result, OBJ_VAL(Q));
+    listAppend(result, OBJ_VAL(R));
+    pop(); // result
+    pop(); // R
+    pop(); // Q
+    return OBJ_VAL(result);
+}
+
+Value torchLinalgCholeskyNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.linalg.cholesky(A) requires a 2D square tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* A = AS_TENSOR(args[0]);
+    if (A->ndim != 2 || A->shape[0] != A->shape[1]) {
+        runtimeError("torch.linalg.cholesky: matrix must be 2D square.");
+        return NONE_VAL;
+    }
+    int64_t n = A->shape[0];
+    const double* aData = tensorGetDataOrDequant(A);
+
+    ObjTensor* L = newTensor(2, A->shape);
+    push(OBJ_VAL(L));
+    memset(L->data, 0, sizeof(double) * (size_t)(n * n));
+
+    for (int64_t i = 0; i < n; i++) {
+        for (int64_t j = 0; j <= i; j++) {
+            double s = 0.0;
+            for (int64_t k = 0; k < j; k++) {
+                s += L->data[i * n + k] * L->data[j * n + k];
+            }
+            if (i == j) {
+                double val = aData[i * n + i] - s;
+                if (val < 0.0) val = 0.0;
+                L->data[i * n + i] = sqrt(val);
+            } else {
+                double diag = L->data[j * n + j];
+                L->data[i * n + j] = (diag > 1e-15) ? ((aData[i * n + j] - s) / diag) : 0.0;
+            }
+        }
+    }
+
+    return pop();
+}
+
+static void svdInternal(const double* A, int64_t m, int64_t n, double* U, double* S, double* Vh) {
+    double* B = (double*)malloc(sizeof(double) * (size_t)(m * n));
+    double* V = (double*)malloc(sizeof(double) * (size_t)(n * n));
+    if (!B || !V) {
+        if (B) free(B);
+        if (V) free(V);
+        return;
+    }
+    memcpy(B, A, sizeof(double) * (size_t)(m * n));
+    memset(V, 0, sizeof(double) * (size_t)(n * n));
+    for (int64_t i = 0; i < n; i++) V[i * n + i] = 1.0;
+
+    int maxSweeps = 30;
+    double tol = 1e-12;
+    for (int sweep = 0; sweep < maxSweeps; sweep++) {
+        double maxC = 0.0;
+        for (int64_t j = 0; j < n - 1; j++) {
+            for (int64_t k = j + 1; k < n; k++) {
+                double p = 0.0, q = 0.0, r = 0.0;
+                for (int64_t i = 0; i < m; i++) {
+                    double bj = B[i * n + j];
+                    double bk = B[i * n + k];
+                    p += bj * bk;
+                    q += bj * bj;
+                    r += bk * bk;
+                }
+                double denom = sqrt(q * r);
+                double err = denom > 1e-15 ? fabs(p) / denom : 0.0;
+                if (err > maxC) maxC = err;
+                if (err > tol) {
+                    double tau = (r - q) / (2.0 * p);
+                    double t = (tau >= 0.0 ? 1.0 : -1.0) / (fabs(tau) + sqrt(1.0 + tau * tau));
+                    double c = 1.0 / sqrt(1.0 + t * t);
+                    double s = t * c;
+                    for (int64_t i = 0; i < m; i++) {
+                        double bj = B[i * n + j];
+                        double bk = B[i * n + k];
+                        B[i * n + j] = c * bj - s * bk;
+                        B[i * n + k] = s * bj + c * bk;
+                    }
+                    for (int64_t i = 0; i < n; i++) {
+                        double vj = V[i * n + j];
+                        double vk = V[i * n + k];
+                        V[i * n + j] = c * vj - s * vk;
+                        V[i * n + k] = s * vj + c * vk;
+                    }
+                }
+            }
+        }
+        if (maxC < tol) break;
+    }
+
+    for (int64_t j = 0; j < n; j++) {
+        double norm = 0.0;
+        for (int64_t i = 0; i < m; i++) norm += B[i * n + j] * B[i * n + j];
+        norm = sqrt(norm);
+        S[j] = norm;
+        double invNorm = norm > 1e-15 ? (1.0 / norm) : 0.0;
+        for (int64_t i = 0; i < m; i++) {
+            U[i * n + j] = B[i * n + j] * invNorm;
+        }
+    }
+
+    for (int64_t i = 0; i < n - 1; i++) {
+        int64_t best = i;
+        for (int64_t j = i + 1; j < n; j++) {
+            if (S[j] > S[best]) best = j;
+        }
+        if (best != i) {
+            double tmpS = S[i]; S[i] = S[best]; S[best] = tmpS;
+            for (int64_t r = 0; r < m; r++) {
+                double tmpU = U[r * n + i]; U[r * n + i] = U[r * n + best]; U[r * n + best] = tmpU;
+            }
+            for (int64_t r = 0; r < n; r++) {
+                double tmpV = V[r * n + i]; V[r * n + i] = V[r * n + best]; V[r * n + best] = tmpV;
+            }
+        }
+    }
+
+    for (int64_t r = 0; r < n; r++) {
+        for (int64_t c = 0; c < n; c++) {
+            Vh[r * n + c] = V[c * n + r];
+        }
+    }
+
+    free(B);
+    free(V);
+}
+
+Value torchLinalgSvdNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.linalg.svd(A) requires a 2D tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* A = AS_TENSOR(args[0]);
+    if (A->ndim != 2) {
+        runtimeError("torch.linalg.svd: input must be a 2D tensor.");
+        return NONE_VAL;
+    }
+    int64_t m = A->shape[0];
+    int64_t n = A->shape[1];
+    const double* aData = tensorGetDataOrDequant(A);
+
+    if (m >= n) {
+        int64_t uShape[] = {m, n};
+        int64_t sShape[] = {n};
+        int64_t vhShape[] = {n, n};
+        ObjTensor* U = newTensor(2, uShape);
+        push(OBJ_VAL(U));
+        ObjTensor* S = newTensor(1, sShape);
+        push(OBJ_VAL(S));
+        ObjTensor* Vh = newTensor(2, vhShape);
+        push(OBJ_VAL(Vh));
+
+        svdInternal(aData, m, n, U->data, S->data, Vh->data);
+
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        listAppend(res, OBJ_VAL(U));
+        listAppend(res, OBJ_VAL(S));
+        listAppend(res, OBJ_VAL(Vh));
+        pop(); pop(); pop(); pop();
+        return OBJ_VAL(res);
+    } else {
+        double* aT = (double*)malloc(sizeof(double) * (size_t)(m * n));
+        for (int64_t r = 0; r < m; r++) {
+            for (int64_t c = 0; c < n; c++) {
+                aT[c * m + r] = aData[r * n + c];
+            }
+        }
+        double* U_t = (double*)malloc(sizeof(double) * (size_t)(n * m));
+        double* S_t = (double*)malloc(sizeof(double) * (size_t)(m));
+        double* Vh_t = (double*)malloc(sizeof(double) * (size_t)(m * m));
+
+        svdInternal(aT, n, m, U_t, S_t, Vh_t);
+
+        int64_t uShape[] = {m, m};
+        int64_t sShape[] = {m};
+        int64_t vhShape[] = {m, n};
+        ObjTensor* U = newTensor(2, uShape);
+        push(OBJ_VAL(U));
+        ObjTensor* S = newTensor(1, sShape);
+        push(OBJ_VAL(S));
+        ObjTensor* Vh = newTensor(2, vhShape);
+        push(OBJ_VAL(Vh));
+
+        for (int64_t r = 0; r < m; r++) {
+            for (int64_t c = 0; c < m; c++) {
+                U->data[r * m + c] = Vh_t[c * m + r];
+            }
+        }
+        memcpy(S->data, S_t, sizeof(double) * (size_t)m);
+        for (int64_t r = 0; r < m; r++) {
+            for (int64_t c = 0; c < n; c++) {
+                Vh->data[r * n + c] = U_t[c * m + r];
+            }
+        }
+
+        free(aT); free(U_t); free(S_t); free(Vh_t);
+
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        listAppend(res, OBJ_VAL(U));
+        listAppend(res, OBJ_VAL(S));
+        listAppend(res, OBJ_VAL(Vh));
+        pop(); pop(); pop(); pop();
+        return OBJ_VAL(res);
+    }
+}
+
+Value torchLinalgPinvNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.linalg.pinv(A, [rcond=1e-15]) requires a 2D tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* A = AS_TENSOR(args[0]);
+    if (A->ndim != 2) {
+        runtimeError("torch.linalg.pinv: input must be a 2D tensor.");
+        return NONE_VAL;
+    }
+    double rcond = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-15;
+
+    int64_t m = A->shape[0];
+    int64_t n = A->shape[1];
+    int64_t kDim = m < n ? m : n;
+
+    Value svdResVal = torchLinalgSvdNative(1, args);
+    if (!IS_LIST(svdResVal)) return NONE_VAL;
+    ObjList* svdList = AS_LIST(svdResVal);
+    ObjTensor* U = AS_TENSOR(svdList->items.values[0]);
+    ObjTensor* S = AS_TENSOR(svdList->items.values[1]);
+    ObjTensor* Vh = AS_TENSOR(svdList->items.values[2]);
+
+    double maxS = S->data[0];
+    double cutoff = rcond * maxS;
+
+    int64_t pinvShape[] = {n, m};
+    ObjTensor* pinv = newTensor(2, pinvShape);
+    push(OBJ_VAL(pinv));
+    memset(pinv->data, 0, sizeof(double) * (size_t)(n * m));
+
+    for (int64_t r = 0; r < n; r++) {
+        for (int64_t c = 0; c < m; c++) {
+            double sum = 0.0;
+            for (int64_t k = 0; k < kDim; k++) {
+                double sVal = S->data[k];
+                if (sVal > cutoff) {
+                    double vVal = Vh->data[k * n + r];
+                    double uVal = U->data[c * U->shape[1] + k];
+                    sum += vVal * (1.0 / sVal) * uVal;
+                }
+            }
+            pinv->data[r * m + c] = sum;
+        }
+    }
+
+    return pop();
+}
+
+// ============================================================================
+// Tensor Wrangling, Joining & Splitting
+// ============================================================================
+
+Value torchWhereNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.where(condition, x, y) requires condition tensor and 2 choices.");
+        return NONE_VAL;
+    }
+    ObjTensor* cond = AS_TENSOR(args[0]);
+    const double* cData = tensorGetDataOrDequant(cond);
+    int64_t total = cond->totalElements;
+
+    ObjTensor* xTensor = IS_TENSOR(args[1]) ? AS_TENSOR(args[1]) : NULL;
+    double xNum = IS_NUMBER(args[1]) ? AS_NUMBER(args[1]) : 0.0;
+    const double* xData = xTensor ? tensorGetDataOrDequant(xTensor) : NULL;
+
+    ObjTensor* yTensor = IS_TENSOR(args[2]) ? AS_TENSOR(args[2]) : NULL;
+    double yNum = IS_NUMBER(args[2]) ? AS_NUMBER(args[2]) : 0.0;
+    const double* yData = yTensor ? tensorGetDataOrDequant(yTensor) : NULL;
+
+    ObjTensor* out = newTensor(cond->ndim, cond->shape);
+    push(OBJ_VAL(out));
+
+    for (int64_t i = 0; i < total; i++) {
+        bool isTrue = (cData[i] != 0.0);
+        if (isTrue) {
+            out->data[i] = xData ? (i < xTensor->totalElements ? xData[i] : 0.0) : xNum;
+        } else {
+            out->data[i] = yData ? (i < yTensor->totalElements ? yData[i] : 0.0) : yNum;
+        }
+    }
+
+    return pop();
+}
+
+Value torchStackNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("torch.stack(tensors, [dim=0]) requires a list of tensors.");
+        return NONE_VAL;
+    }
+    ObjList* list = NULL;
+    int64_t dim = 0;
+    if (IS_LIST(args[0])) {
+        list = AS_LIST(args[0]);
+        if (argCount >= 2 && IS_NUMBER(args[1])) dim = (int64_t)AS_NUMBER(args[1]);
+    } else {
+        runtimeError("torch.stack: first argument must be a list of tensors.");
+        return NONE_VAL;
+    }
+    if (list->items.count == 0) {
+        runtimeError("torch.stack: cannot stack empty list.");
+        return NONE_VAL;
+    }
+    if (!IS_TENSOR(list->items.values[0])) {
+        runtimeError("torch.stack: items must be tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* first = AS_TENSOR(list->items.values[0]);
+    int inNdim = first->ndim;
+    int outNdim = inNdim + 1;
+    if (outNdim > 8) {
+        runtimeError("torch.stack: maximum ndim (8) exceeded.");
+        return NONE_VAL;
+    }
+    if (dim < 0) dim += outNdim;
+    if (dim < 0 || dim >= outNdim) dim = 0;
+
+    int64_t N = list->items.count;
+    int64_t outShape[8];
+    int curInDim = 0;
+    for (int d = 0; d < outNdim; d++) {
+        if (d == dim) {
+            outShape[d] = N;
+        } else {
+            outShape[d] = first->shape[curInDim++];
+        }
+    }
+
+    ObjTensor* out = newTensor(outNdim, outShape);
+    push(OBJ_VAL(out));
+
+    int64_t elemPerTensor = first->totalElements;
+    for (int64_t i = 0; i < N; i++) {
+        if (!IS_TENSOR(list->items.values[i])) {
+            pop();
+            runtimeError("torch.stack: all items must be tensors.");
+            return NONE_VAL;
+        }
+        ObjTensor* t = AS_TENSOR(list->items.values[i]);
+        if (t->totalElements != elemPerTensor) {
+            pop();
+            runtimeError("torch.stack: all tensors must have the same shape.");
+            return NONE_VAL;
+        }
+    }
+
+    if (dim == 0) {
+        for (int64_t i = 0; i < N; i++) {
+            ObjTensor* t = AS_TENSOR(list->items.values[i]);
+            const double* src = tensorGetDataOrDequant(t);
+            memcpy(out->data + (i * elemPerTensor), src, sizeof(double) * (size_t)elemPerTensor);
+        }
+    } else {
+        int64_t outerCount = 1;
+        for (int d = 0; d < dim; d++) outerCount *= outShape[d];
+        int64_t innerCount = 1;
+        for (int d = (int)dim + 1; d < outNdim; d++) innerCount *= outShape[d];
+
+        for (int64_t o = 0; o < outerCount; o++) {
+            for (int64_t i = 0; i < N; i++) {
+                ObjTensor* t = AS_TENSOR(list->items.values[i]);
+                const double* src = tensorGetDataOrDequant(t);
+                const double* srcSlice = src + (o * innerCount);
+                double* dstSlice = out->data + (o * N * innerCount + i * innerCount);
+                memcpy(dstSlice, srcSlice, sizeof(double) * (size_t)innerCount);
+            }
+        }
+    }
+
+    return pop();
+}
+
+Value torchCatNative(int argCount, Value* args) {
+    if (argCount < 1) {
+        runtimeError("torch.cat(tensors, [dim=0]) requires a list of tensors.");
+        return NONE_VAL;
+    }
+    ObjList* list = NULL;
+    int64_t dim = 0;
+    if (IS_LIST(args[0])) {
+        list = AS_LIST(args[0]);
+        if (argCount >= 2 && IS_NUMBER(args[1])) dim = (int64_t)AS_NUMBER(args[1]);
+    } else {
+        runtimeError("torch.cat: first argument must be a list of tensors.");
+        return NONE_VAL;
+    }
+    if (list->items.count == 0) {
+        runtimeError("torch.cat: cannot concatenate empty list.");
+        return NONE_VAL;
+    }
+    if (!IS_TENSOR(list->items.values[0])) {
+        runtimeError("torch.cat: items must be tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* first = AS_TENSOR(list->items.values[0]);
+    int ndim = first->ndim;
+    if (dim < 0) dim += ndim;
+    if (dim < 0 || dim >= ndim) dim = 0;
+
+    int64_t outShape[8];
+    for (int d = 0; d < ndim; d++) outShape[d] = first->shape[d];
+
+    int64_t totalDimSize = first->shape[dim];
+    for (int i = 1; i < list->items.count; i++) {
+        if (!IS_TENSOR(list->items.values[i])) {
+            runtimeError("torch.cat: all items must be tensors.");
+            return NONE_VAL;
+        }
+        ObjTensor* t = AS_TENSOR(list->items.values[i]);
+        if (t->ndim != ndim) {
+            runtimeError("torch.cat: all tensors must have same number of dimensions.");
+            return NONE_VAL;
+        }
+        for (int d = 0; d < ndim; d++) {
+            if (d != dim && t->shape[d] != first->shape[d]) {
+                runtimeError("torch.cat: sizes must match except along concatenation dimension.");
+                return NONE_VAL;
+            }
+        }
+        totalDimSize += t->shape[dim];
+    }
+    outShape[dim] = totalDimSize;
+
+    ObjTensor* out = newTensor(ndim, outShape);
+    push(OBJ_VAL(out));
+
+    int64_t outerCount = 1;
+    for (int d = 0; d < dim; d++) outerCount *= outShape[d];
+    int64_t innerCount = 1;
+    for (int d = (int)dim + 1; d < ndim; d++) innerCount *= outShape[d];
+
+    for (int64_t o = 0; o < outerCount; o++) {
+        int64_t dimOffset = 0;
+        for (int i = 0; i < list->items.count; i++) {
+            ObjTensor* t = AS_TENSOR(list->items.values[i]);
+            const double* src = tensorGetDataOrDequant(t);
+            int64_t tDimSize = t->shape[dim];
+            const double* srcSlice = src + (o * tDimSize * innerCount);
+            double* dstSlice = out->data + (o * totalDimSize * innerCount + dimOffset * innerCount);
+            memcpy(dstSlice, srcSlice, sizeof(double) * (size_t)(tDimSize * innerCount));
+            dimOffset += tDimSize;
+        }
+    }
+
+    return pop();
+}
+
+Value torchSplitNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.split(tensor, split_size_or_sections, [dim=0]) requires a tensor and split size/sections.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t dim = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 0;
+    if (dim < 0) dim += in->ndim;
+    if (dim < 0 || dim >= in->ndim) dim = 0;
+
+    int64_t dimSize = in->shape[dim];
+    ObjList* result = newList();
+    push(OBJ_VAL(result));
+
+    int64_t outerCount = 1;
+    for (int d = 0; d < dim; d++) outerCount *= in->shape[d];
+    int64_t innerCount = 1;
+    for (int d = (int)dim + 1; d < in->ndim; d++) innerCount *= in->shape[d];
+    const double* src = tensorGetDataOrDequant(in);
+
+    if (IS_NUMBER(args[1])) {
+        int64_t splitSize = (int64_t)AS_NUMBER(args[1]);
+        if (splitSize <= 0) splitSize = 1;
+
+        int64_t offset = 0;
+        while (offset < dimSize) {
+            int64_t curSize = (offset + splitSize <= dimSize) ? splitSize : (dimSize - offset);
+            int64_t subShape[8];
+            for (int d = 0; d < in->ndim; d++) subShape[d] = in->shape[d];
+            subShape[dim] = curSize;
+
+            ObjTensor* sub = newTensor(in->ndim, subShape);
+            push(OBJ_VAL(sub));
+            for (int64_t o = 0; o < outerCount; o++) {
+                const double* sSlice = src + (o * dimSize * innerCount + offset * innerCount);
+                double* dSlice = sub->data + (o * curSize * innerCount);
+                memcpy(dSlice, sSlice, sizeof(double) * (size_t)(curSize * innerCount));
+            }
+            listAppend(result, OBJ_VAL(sub));
+            pop(); // sub
+            offset += curSize;
+        }
+    } else if (IS_LIST(args[1])) {
+        ObjList* secList = AS_LIST(args[1]);
+        int64_t offset = 0;
+        for (int i = 0; i < secList->items.count; i++) {
+            int64_t curSize = IS_NUMBER(secList->items.values[i]) ? (int64_t)AS_NUMBER(secList->items.values[i]) : 0;
+            if (curSize < 0) curSize = 0;
+            if (offset + curSize > dimSize) curSize = dimSize - offset;
+            if (curSize <= 0) continue;
+
+            int64_t subShape[8];
+            for (int d = 0; d < in->ndim; d++) subShape[d] = in->shape[d];
+            subShape[dim] = curSize;
+
+            ObjTensor* sub = newTensor(in->ndim, subShape);
+            push(OBJ_VAL(sub));
+            for (int64_t o = 0; o < outerCount; o++) {
+                const double* sSlice = src + (o * dimSize * innerCount + offset * innerCount);
+                double* dSlice = sub->data + (o * curSize * innerCount);
+                memcpy(dSlice, sSlice, sizeof(double) * (size_t)(curSize * innerCount));
+            }
+            listAppend(result, OBJ_VAL(sub));
+            pop(); // sub
+            offset += curSize;
+        }
+    }
+
+    return pop(); // result
+}
+
+Value torchChunkNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_NUMBER(args[1])) {
+        runtimeError("torch.chunk(tensor, chunks, [dim=0]) requires a tensor and chunks count.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t chunks = (int64_t)AS_NUMBER(args[1]);
+    if (chunks <= 0) chunks = 1;
+    int64_t dim = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 0;
+    if (dim < 0) dim += in->ndim;
+    if (dim < 0 || dim >= in->ndim) dim = 0;
+
+    int64_t dimSize = in->shape[dim];
+    int64_t splitSize = (dimSize + chunks - 1) / chunks;
+    if (splitSize <= 0) splitSize = 1;
+
+    Value splitArgs[3] = { args[0], INT_VAL(splitSize), INT_VAL(dim) };
+    return torchSplitNative(3, splitArgs);
+}
+
+static int compDoubles(const void* a, const void* b) {
+    double diff = *(const double*)a - *(const double*)b;
+    return (diff > 0.0) ? 1 : ((diff < 0.0) ? -1 : 0);
+}
+
+Value torchUniqueNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.unique(input, [sorted=True, return_counts=False]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    bool retCounts = (argCount >= 3 && IS_BOOL(args[2])) ? AS_BOOL(args[2]) : false;
+    int64_t N = in->totalElements;
+    if (N == 0) {
+        int64_t zeroShape[] = {0};
+        return OBJ_VAL(newTensor(1, zeroShape));
+    }
+
+    const double* src = tensorGetDataOrDequant(in);
+    double* sorted = (double*)malloc(sizeof(double) * (size_t)N);
+    memcpy(sorted, src, sizeof(double) * (size_t)N);
+    qsort(sorted, (size_t)N, sizeof(double), compDoubles);
+
+    int64_t numUnique = 1;
+    for (int64_t i = 1; i < N; i++) {
+        if (fabs(sorted[i] - sorted[i - 1]) > 1e-12) numUnique++;
+    }
+
+    int64_t uShape[] = {numUnique};
+    ObjTensor* uniqueTensor = newTensor(1, uShape);
+    push(OBJ_VAL(uniqueTensor));
+    ObjTensor* countsTensor = retCounts ? newTensor(1, uShape) : NULL;
+    if (countsTensor) push(OBJ_VAL(countsTensor));
+
+    uniqueTensor->data[0] = sorted[0];
+    int64_t curCount = 1;
+    int64_t uIdx = 0;
+    for (int64_t i = 1; i < N; i++) {
+        if (fabs(sorted[i] - sorted[i - 1]) > 1e-12) {
+            if (countsTensor) countsTensor->data[uIdx] = (double)curCount;
+            uIdx++;
+            uniqueTensor->data[uIdx] = sorted[i];
+            curCount = 1;
+        } else {
+            curCount++;
+        }
+    }
+    if (countsTensor) countsTensor->data[uIdx] = (double)curCount;
+
+    free(sorted);
+
+    if (retCounts) {
+        ObjList* res = newList();
+        push(OBJ_VAL(res));
+        listAppend(res, OBJ_VAL(uniqueTensor));
+        listAppend(res, OBJ_VAL(countsTensor));
+        pop(); pop(); pop();
+        return OBJ_VAL(res);
+    }
+
+    return pop();
+}
+
+Value torchBincountNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.bincount(input, [weights=None, minlength=0]) requires a 1D tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* weights = (argCount >= 2 && IS_TENSOR(args[1])) ? AS_TENSOR(args[1]) : NULL;
+    int64_t minlength = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 0;
+
+    const double* src = tensorGetDataOrDequant(in);
+    const double* wData = weights ? tensorGetDataOrDequant(weights) : NULL;
+    int64_t maxVal = 0;
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        int64_t v = (int64_t)src[i];
+        if (v > maxVal) maxVal = v;
+    }
+
+    int64_t outLen = maxVal + 1;
+    if (outLen < minlength) outLen = minlength;
+    if (outLen <= 0) outLen = 1;
+
+    int64_t shape[] = {outLen};
+    ObjTensor* out = newTensor(1, shape);
+    memset(out->data, 0, sizeof(double) * (size_t)outLen);
+
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        int64_t idx = (int64_t)src[i];
+        if (idx >= 0 && idx < outLen) {
+            out->data[idx] += wData ? wData[i] : 1.0;
+        }
+    }
+
+    return OBJ_VAL(out);
+}
+
+Value torchErfNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.erf(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    const double* src = tensorGetDataOrDequant(in);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        out->data[i] = erf(src[i]);
+    }
+    return OBJ_VAL(out);
+}
+
+Value torchCumprodNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.cumprod(input, [dim=0]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t dim = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 0;
+    if (dim < 0) dim += in->ndim;
+    if (dim < 0 || dim >= in->ndim) dim = 0;
+
+    int64_t dimSize = in->shape[dim];
+    int64_t outerCount = 1;
+    for (int d = 0; d < dim; d++) outerCount *= in->shape[d];
+    int64_t innerCount = 1;
+    for (int d = (int)dim + 1; d < in->ndim; d++) innerCount *= in->shape[d];
+
+    const double* src = tensorGetDataOrDequant(in);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+
+    for (int64_t o = 0; o < outerCount; o++) {
+        for (int64_t inn = 0; inn < innerCount; inn++) {
+            double prod = 1.0;
+            for (int64_t k = 0; k < dimSize; k++) {
+                int64_t idx = o * dimSize * innerCount + k * innerCount + inn;
+                prod *= src[idx];
+                out->data[idx] = prod;
+            }
+        }
+    }
+
+    return OBJ_VAL(out);
+}
+
 void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "triu", torchTriuNative, -1);
     defineNativeInTable(&torchMod->globals, "tril", torchTrilNative, -1);
@@ -1492,6 +2262,18 @@ void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "narrow", torchNarrowNative, 4);
     defineNativeInTable(&torchMod->globals, "unbind", torchUnbindNative, -1);
 
+    // Tensor Wrangling, Joining & Splitting
+    defineNativeInTable(&torchMod->globals, "where", torchWhereNative, 3);
+    defineNativeInTable(&torchMod->globals, "stack", torchStackNative, -1);
+    defineNativeInTable(&torchMod->globals, "cat", torchCatNative, -1);
+    defineNativeInTable(&torchMod->globals, "concat", torchCatNative, -1);
+    defineNativeInTable(&torchMod->globals, "split", torchSplitNative, -1);
+    defineNativeInTable(&torchMod->globals, "chunk", torchChunkNative, -1);
+    defineNativeInTable(&torchMod->globals, "unique", torchUniqueNative, -1);
+    defineNativeInTable(&torchMod->globals, "bincount", torchBincountNative, -1);
+    defineNativeInTable(&torchMod->globals, "erf", torchErfNative, 1);
+    defineNativeInTable(&torchMod->globals, "cumprod", torchCumprodNative, -1);
+
     // Linear Algebra & Products
     defineNativeInTable(&torchMod->globals, "outer", torchOuterNative, 2);
     defineNativeInTable(&torchMod->globals, "inner", torchInnerNative, 2);
@@ -1505,6 +2287,10 @@ void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&linalgMod->globals, "det", torchLinalgDetNative, 1);
     defineNativeInTable(&linalgMod->globals, "cross", torchLinalgCrossNative, 2);
     defineNativeInTable(&linalgMod->globals, "matrix_power", torchLinalgMatrixPowerNative, 2);
+    defineNativeInTable(&linalgMod->globals, "qr", torchLinalgQrNative, 1);
+    defineNativeInTable(&linalgMod->globals, "cholesky", torchLinalgCholeskyNative, 1);
+    defineNativeInTable(&linalgMod->globals, "svd", torchLinalgSvdNative, 1);
+    defineNativeInTable(&linalgMod->globals, "pinv", torchLinalgPinvNative, -1);
     tableSet(&torchMod->globals, copyString("linalg", 6), OBJ_VAL(linalgMod));
 }
 
