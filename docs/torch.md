@@ -400,6 +400,72 @@ print("Loaded w1 shape:", loaded['w1'].shape())
 
 ---
 
+### 11. Advanced Frontiers: AMP, FlashAttention, Paged Serving, Vision, Audio & Sparse Computation
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+import torch.fft as fft
+import torch.sparse as sparse
+import torch.serving as serving
+import torchvision.transforms as transforms
+import torchaudio.transforms as audio_transforms
+
+# 1. Advanced CUDA Training & AMP
+scaler = torch.cuda.amp.GradScaler(65536.0)
+scaled_loss = scaler.scale(loss)
+scaler.step(optimizer)
+scaler.update()
+
+with_amp = torch.cuda.amp.autocast(True, "float16")
+out_fa2 = F.flash_attention_2(q, k, v, is_causal=True) # Online Softmax FlashAttention-2
+opt_fused = optim.FusedAdamW(model.parameters(), lr=1e-3)
+
+# 2. High-Concurrency Serving: PagedAttention & Continuous Batching
+pool = serving.PagedBlockPool(total_blocks=1024, block_size=16)
+alloc_blocks = pool.allocate(64) # Allocate 64 tokens across virtual blocks
+pool.free(alloc_blocks)
+sched = serving.ContinuousBatchScheduler(max_batch_size=32)
+sched.add_request(req_id=101, prompt_tokens=128, max_tokens=256)
+step_stats = sched.step() # Advance batch iteration
+
+# 3. Computer Vision & Generative Modules
+conv_t = nn.ConvTranspose2d(4, 8, kernel_size=3, stride=2, padding=1)
+upsample = nn.Upsample(scale_factor=2.0)
+pixel_shuffle = nn.PixelShuffle(upscale_factor=2)
+patch_embed = nn.PatchEmbed(img_size=224, patch_size=16, in_chans=3, embed_dim=768)
+pipeline = transforms.Compose([
+    transforms.ToTensor(),
+    transforms.Resize([64, 64]),
+    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+])
+
+# 4. Audio & Signal Processing
+fft_res = fft.fft(signal)
+ifft_res = fft.ifft(fft_res)
+spec = torch.stft(audio_signal, n_fft=32, hop_length=8)
+reconstructed = torch.istft(spec, hop_length=8)
+mel_spec = audio_transforms.MelSpectrogram(audio_signal, 16000, 32, 8, 16)
+
+# 5. Time-Series, Sequential & Recurrent Networks
+rnn_cell = nn.RNN(input_size=16, hidden_size=32)
+lstm_cell = nn.LSTM(input_size=16, hidden_size=32)
+gru_cell = nn.GRU(input_size=16, hidden_size=32)
+ctc_loss = nn.CTCLoss(blank=0)
+sin_pos = nn.SinusoidalPositionalEncoding(d_model=32, max_len=64)
+alibi = nn.ALiBi(num_heads=8, max_seq_len=64)
+
+# 6. Sparse Tensors & SpMM Graph Computation
+sparse_coo = torch.sparse_coo_tensor(indices, values, size=[4, 4])
+sparse_csr = torch.sparse_csr_tensor(crow, col, values, size=[4, 4])
+dense_res = sparse_coo.to_dense()
+spmm_out = torch.sparse.mm(sparse_coo, dense_matrix)
+```
+
+---
+
 ## 🔒 Safety & Memory Model
 
 1. **GC Root Tracking**: When performing iterative tensor loops, intermediate tensors are automatically allocated through `newTensor()` and collected during Gen-0 sweep cycles.

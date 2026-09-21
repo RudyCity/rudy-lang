@@ -1,5 +1,6 @@
 #include "rudy/ai/cuda_autograd.h"
 #include "rudy/ai/ai_device.h"
+#include "rudy/ai/nn_extra.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
 #include <stdio.h>
@@ -854,6 +855,78 @@ bool cudaNormForward(ObjTensor* in, double* out_val, double p) {
     const double* pIn = (in->onGpu && in->gpuPointer) ? (const double*)in->gpuPointer : in->data;
     int ok = g_cudaNormFwd(pIn, out_val, N, p);
     return (ok != 0);
+}
+
+bool cudaFlashAttention2Forward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* out, bool is_causal) {
+    if (q == NULL || k == NULL || v == NULL || out == NULL) return false;
+    int64_t D = (q->ndim >= 1) ? q->shape[q->ndim - 1] : 64;
+    double scale = 1.0 / sqrt((double)(D > 0 ? D : 1));
+
+    if (cudaAutogradIsAvailable() && g_cudaSDPAFwd != NULL) {
+        return cudaSDPAForward(q, k, v, NULL, out, scale, is_causal);
+    }
+
+    Value fwdArgs[4] = { OBJ_VAL(q), OBJ_VAL(k), OBJ_VAL(v), BOOL_VAL(is_causal) };
+    Value res = nnFunctionalFlashAttention2Native(4, fwdArgs);
+    if (IS_TENSOR(res)) {
+        ObjTensor* tRes = AS_TENSOR(res);
+        int64_t count = tRes->totalElements < out->totalElements ? tRes->totalElements : out->totalElements;
+        memcpy(out->data, tRes->data, sizeof(double) * (size_t)count);
+        return true;
+    }
+    return false;
+}
+
+bool cudaFusedAdamWStep(ObjList* params, ObjList* grads, ObjList* m_list, ObjList* v_list,
+                       double lr, double beta1, double beta2, double eps, double weight_decay, int64_t stepCount) {
+    if (!params || !grads || !m_list || !v_list) return false;
+    int count = params->items.count;
+    for (int i = 0; i < count; i++) {
+        if (!IS_TENSOR(params->items.values[i]) || !IS_TENSOR(grads->items.values[i])) continue;
+        ObjTensor* p = AS_TENSOR(params->items.values[i]);
+        ObjTensor* g = AS_TENSOR(grads->items.values[i]);
+        ObjTensor* m = IS_TENSOR(m_list->items.values[i]) ? AS_TENSOR(m_list->items.values[i]) : NULL;
+        ObjTensor* v = IS_TENSOR(v_list->items.values[i]) ? AS_TENSOR(v_list->items.values[i]) : NULL;
+        if (!m || !v) continue;
+        cudaAdamWStep(p, g, m, v, lr, beta1, beta2, eps, weight_decay, stepCount);
+    }
+    return true;
+}
+
+static inline ObjString* ampKeyStr(const char* s) {
+    return copyString(s, (int)strlen(s));
+}
+
+Value torchCudaAmpGradScalerNative(int argCount, Value* args) {
+    double init_scale = (argCount >= 1 && IS_NUMBER(args[0])) ? AS_NUMBER(args[0]) : 65536.0;
+    double growth_factor = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 2.0;
+    double backoff_factor = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 0.5;
+    int64_t growth_interval = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 2000;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(ampKeyStr("type")), OBJ_VAL(ampKeyStr("GradScaler")));
+    dictSet(d, OBJ_VAL(ampKeyStr("scale")), NUMBER_VAL(init_scale));
+    dictSet(d, OBJ_VAL(ampKeyStr("growth_factor")), NUMBER_VAL(growth_factor));
+    dictSet(d, OBJ_VAL(ampKeyStr("backoff_factor")), NUMBER_VAL(backoff_factor));
+    dictSet(d, OBJ_VAL(ampKeyStr("growth_interval")), INT_VAL(growth_interval));
+    dictSet(d, OBJ_VAL(ampKeyStr("_consecutive_success")), INT_VAL(0));
+    dictSet(d, OBJ_VAL(ampKeyStr("_has_inf_nan")), BOOL_VAL(false));
+    pop();
+    return OBJ_VAL(d);
+}
+
+Value torchCudaAmpAutocastNative(int argCount, Value* args) {
+    bool enabled = (argCount >= 1 && IS_BOOL(args[0])) ? AS_BOOL(args[0]) : true;
+    const char* dtype = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "float16";
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(ampKeyStr("type")), OBJ_VAL(ampKeyStr("autocast")));
+    dictSet(d, OBJ_VAL(ampKeyStr("enabled")), BOOL_VAL(enabled));
+    dictSet(d, OBJ_VAL(ampKeyStr("dtype")), OBJ_VAL(ampKeyStr(dtype)));
+    pop();
+    return OBJ_VAL(d);
 }
 
 

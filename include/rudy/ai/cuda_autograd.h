@@ -57,8 +57,9 @@ bool nnForwardGpuRMSNorm(ObjTensor* x, ObjTensor* gamma, double eps, ObjTensor**
 bool nnForwardGpuLayerNorm(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, double eps, ObjTensor** outTensor);
 bool nnForwardGpuCrossEntropy(ObjTensor* logits, ObjTensor* target, ObjTensor** outLoss);
 
-// Scaled Dot-Product Attention (SDPA)
+// Scaled Dot-Product Attention (SDPA) & FlashAttention-2
 bool cudaSDPAForward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* mask, ObjTensor* out, double scale, bool is_causal);
+bool cudaFlashAttention2Forward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* out, bool is_causal);
 
 // Huber Loss Forward & Backward
 bool cudaHuberLossForward(ObjTensor* pred, ObjTensor* target, ObjTensor* loss, double delta);
@@ -68,5 +69,11 @@ bool cudaHuberLossBackward(ObjTensor* pred, ObjTensor* target, ObjTensor* grad_l
 bool cudaElemMathForward(ObjTensor* in, ObjTensor* out, int op_code, double scalar_param);
 bool cudaElemBinaryForward(ObjTensor* a, ObjTensor* b, ObjTensor* out, int op_code);
 bool cudaNormForward(ObjTensor* in, double* out_val, double p);
+
+// Fused Optimizer & Automatic Mixed Precision (AMP)
+bool cudaFusedAdamWStep(ObjList* params, ObjList* grads, ObjList* m_list, ObjList* v_list,
+                       double lr, double beta1, double beta2, double eps, double weight_decay, int64_t stepCount);
+Value torchCudaAmpGradScalerNative(int argCount, Value* args);
+Value torchCudaAmpAutocastNative(int argCount, Value* args);
 
 #endif // RUDY_CUDA_AUTOGRAD_H

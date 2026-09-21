@@ -19,6 +19,7 @@
 #include "rudy/ai/autograd.h"
 #include "rudy/ai/nn.h"
 #include "rudy/ai/nn_extra.h"
+#include "rudy/ai/cuda_autograd.h"
 #include "rudy/runtime/gpu.h"
 #include "rudy/core/memory.h"
 #include "rudy/runtime/vm.h"
@@ -848,6 +849,11 @@ void registerTorchModule(void) {
     defineNativeInTable(&cudaMod->globals, "get_device_name", torchCudaDeviceNameNative, -1);
     defineNativeInTable(&cudaMod->globals, "empty_cache", torchCudaEmptyCacheNative, 0);
     defineNativeInTable(&cudaMod->globals, "memory_allocated", torchCudaMemoryAllocatedNative, 0);
+    ObjModule* ampMod = getOrCreateModule("torch.cuda.amp");
+    defineNativeInTable(&ampMod->globals, "GradScaler", torchCudaAmpGradScalerNative, -1);
+    defineNativeInTable(&ampMod->globals, "autocast", torchCudaAmpAutocastNative, -1);
+    tableSet(&cudaMod->globals, copyString("amp", 3), OBJ_VAL(ampMod));
+    tableSet(&torchMod->globals, copyString("amp", 3), OBJ_VAL(ampMod));
     tableSet(&torchMod->globals, copyString("cuda", 4), OBJ_VAL(cudaMod));
 
     // Submodules: torch.autograd
@@ -909,6 +915,16 @@ void registerTorchModule(void) {
     defineNativeInTable(&nnMod->globals, "HybridModel", nnHybridModelNative, -1);
     defineNativeInTable(&nnMod->globals, "TextJEPA", nnTextJEPANative, -1);
     defineNativeInTable(&nnMod->globals, "AgenticToolCaller", nnAgenticToolCallerNative, -1);
+    defineNativeInTable(&nnMod->globals, "ConvTranspose2d", nnConvTranspose2dNative, -1);
+    defineNativeInTable(&nnMod->globals, "Upsample", nnUpsampleNative, -1);
+    defineNativeInTable(&nnMod->globals, "PixelShuffle", nnPixelShuffleNative, -1);
+    defineNativeInTable(&nnMod->globals, "PatchEmbed", nnPatchEmbedNative, -1);
+    defineNativeInTable(&nnMod->globals, "RNN", nnRNNNative, -1);
+    defineNativeInTable(&nnMod->globals, "LSTM", nnLSTMNative, -1);
+    defineNativeInTable(&nnMod->globals, "GRU", nnGRUNative, -1);
+    defineNativeInTable(&nnMod->globals, "CTCLoss", nnCTCLossNative, -1);
+    defineNativeInTable(&nnMod->globals, "SinusoidalPositionalEncoding", nnSinusoidalPositionalEncodingNative, -1);
+    defineNativeInTable(&nnMod->globals, "ALiBi", nnALiBiNative, -1);
     defineNativeInTable(&nnMod->globals, "Module", nnModuleNative, 0);
     registerDeepSeekArchModule(torchMod, nnMod);
     registerDendriticArchModule(torchMod, nnMod);
@@ -936,6 +952,7 @@ void registerTorchModule(void) {
     defineNativeInTable(&functionalMod->globals, "max_pool2d", nnFunctionalMaxPool2dNative, -1);
     defineNativeInTable(&functionalMod->globals, "avg_pool2d", nnFunctionalAvgPool2dNative, -1);
     defineNativeInTable(&functionalMod->globals, "adaptive_avg_pool2d", nnFunctionalAdaptiveAvgPool2dNative, -1);
+    defineNativeInTable(&functionalMod->globals, "flash_attention_2", nnFunctionalFlashAttention2Native, -1);
     defineNativeInTable(&functionalMod->globals, "apply_rotary_emb", torchApplyRotaryEmbNative, -1);
     defineNativeInTable(&functionalMod->globals, "mrl_slice", torchMrlSliceNative, 2);
     defineNativeInTable(&functionalMod->globals, "vicreg_loss", nnVICRegLossNative, -1);
@@ -944,11 +961,25 @@ void registerTorchModule(void) {
     tableSet(&nnMod->globals, copyString("functional", 10), OBJ_VAL(functionalMod));
     tableSet(&torchMod->globals, copyString("F", 1), OBJ_VAL(functionalMod));
 
+    // Submodules: torchvision & torchvision.transforms
+    ObjModule* visionMod = getOrCreateModule("torchvision");
+    ObjModule* visionTransformsMod = getOrCreateModule("torchvision.transforms");
+    defineNativeInTable(&visionTransformsMod->globals, "Compose", nnTransformsComposeNative, -1);
+    defineNativeInTable(&visionTransformsMod->globals, "Resize", nnTransformsResizeNative, -1);
+    defineNativeInTable(&visionTransformsMod->globals, "Normalize", nnTransformsNormalizeNative, -1);
+    defineNativeInTable(&visionTransformsMod->globals, "RandomCrop", nnTransformsRandomCropNative, -1);
+    defineNativeInTable(&visionTransformsMod->globals, "RandomHorizontalFlip", nnTransformsRandomHorizontalFlipNative, -1);
+    defineNativeInTable(&visionTransformsMod->globals, "ToTensor", nnTransformsToTensorNative, -1);
+    tableSet(&visionMod->globals, copyString("transforms", 10), OBJ_VAL(visionTransformsMod));
+    tableSet(&torchMod->globals, copyString("vision", 6), OBJ_VAL(visionMod));
+    tableSet(&torchMod->globals, copyString("transforms", 10), OBJ_VAL(visionTransformsMod));
+
     // Submodules: torch.optim
     ObjModule* optimMod = getOrCreateModule("torch.optim");
     defineNativeInTable(&optimMod->globals, "SGD", optimSGDNative, -1);
     defineNativeInTable(&optimMod->globals, "Adam", optimAdamNative, -1);
     defineNativeInTable(&optimMod->globals, "AdamW", optimAdamWNative, -1);
+    defineNativeInTable(&optimMod->globals, "FusedAdamW", optimAdamWNative, -1);
     defineNativeInTable(&optimMod->globals, "RMSprop", optimRMSpropNative, -1);
     defineNativeInTable(&optimMod->globals, "Lion", optimLionNative, -1);
     defineNativeInTable(&optimMod->globals, "Muon", optimMuonNative, -1);

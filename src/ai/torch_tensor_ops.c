@@ -2224,6 +2224,680 @@ Value torchCumprodNative(int argCount, Value* args) {
     return OBJ_VAL(out);
 }
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+// ------------------------------------------------------------------------------
+// Audio & Signal Processing (torch.fft, STFT, Mel-Scale Filterbanks)
+// ------------------------------------------------------------------------------
+
+static void computeDft1D(const double* inReal, const double* inImag,
+                         double* outReal, double* outImag, int64_t n, bool inverse) {
+    if (n <= 0) return;
+    bool isPow2 = (n > 0) && ((n & (n - 1)) == 0);
+    if (isPow2 && n >= 2) {
+        for (int64_t i = 0; i < n; i++) {
+            outReal[i] = inReal ? inReal[i] : 0.0;
+            outImag[i] = inImag ? inImag[i] : 0.0;
+        }
+        int64_t j = 0;
+        for (int64_t i = 0; i < n - 1; i++) {
+            if (i < j) {
+                double tr = outReal[i]; outReal[i] = outReal[j]; outReal[j] = tr;
+                double ti = outImag[i]; outImag[i] = outImag[j]; outImag[j] = ti;
+            }
+            int64_t k = n / 2;
+            while (k <= j) {
+                j -= k;
+                k /= 2;
+            }
+            j += k;
+        }
+        double sign = inverse ? 1.0 : -1.0;
+        for (int64_t len = 2; len <= n; len <<= 1) {
+            double angle = sign * 2.0 * M_PI / (double)len;
+            double wlen_r = cos(angle);
+            double wlen_i = sin(angle);
+            for (int64_t i = 0; i < n; i += len) {
+                double w_r = 1.0;
+                double w_i = 0.0;
+                for (int64_t k = 0; k < len / 2; k++) {
+                    double u_r = outReal[i + k];
+                    double u_i = outImag[i + k];
+                    double v_r = outReal[i + k + len / 2] * w_r - outImag[i + k + len / 2] * w_i;
+                    double v_i = outReal[i + k + len / 2] * w_i + outImag[i + k + len / 2] * w_r;
+                    outReal[i + k] = u_r + v_r;
+                    outImag[i + k] = u_i + v_i;
+                    outReal[i + k + len / 2] = u_r - v_r;
+                    outImag[i + k + len / 2] = u_i - v_i;
+                    double next_w_r = w_r * wlen_r - w_i * wlen_i;
+                    double next_w_i = w_r * wlen_i + w_i * wlen_r;
+                    w_r = next_w_r;
+                    w_i = next_w_i;
+                }
+            }
+        }
+        if (inverse) {
+            double invN = 1.0 / (double)n;
+            for (int64_t i = 0; i < n; i++) {
+                outReal[i] *= invN;
+                outImag[i] *= invN;
+            }
+        }
+    } else {
+        double sign = inverse ? 1.0 : -1.0;
+        double factor = inverse ? (1.0 / (double)n) : 1.0;
+        for (int64_t k = 0; k < n; k++) {
+            double sumR = 0.0;
+            double sumI = 0.0;
+            for (int64_t t = 0; t < n; t++) {
+                double angle = sign * 2.0 * M_PI * (double)(k * t) / (double)n;
+                double c = cos(angle);
+                double s = sin(angle);
+                double xr = inReal ? inReal[t] : 0.0;
+                double xi = inImag ? inImag[t] : 0.0;
+                sumR += xr * c - xi * s;
+                sumI += xr * s + xi * c;
+            }
+            outReal[k] = sumR * factor;
+            outImag[k] = sumI * factor;
+        }
+    }
+}
+
+Value torchFftFftNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.fft.fft(input, [n]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t n = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) :
+                ((in->ndim == 2 && in->shape[1] == 2) ? in->shape[0] : (in->ndim >= 1 ? in->shape[in->ndim - 1] : in->totalElements));
+    if (n <= 0) n = 1;
+
+    double* inR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* inI = (double*)malloc(sizeof(double) * (size_t)n);
+    memset(inR, 0, sizeof(double) * (size_t)n);
+    memset(inI, 0, sizeof(double) * (size_t)n);
+
+    if (in->ndim == 2 && in->shape[1] == 2) {
+        int64_t copyLen = in->shape[0] < n ? in->shape[0] : n;
+        for (int64_t i = 0; i < copyLen; i++) {
+            inR[i] = in->data[i * 2];
+            inI[i] = in->data[i * 2 + 1];
+        }
+    } else {
+        int64_t copyLen = in->totalElements < n ? in->totalElements : n;
+        for (int64_t i = 0; i < copyLen; i++) {
+            inR[i] = in->data[i];
+        }
+    }
+
+    int64_t outShape[] = {n, 2};
+    ObjTensor* out = newTensor(2, outShape);
+    double* outR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* outI = (double*)malloc(sizeof(double) * (size_t)n);
+    computeDft1D(inR, inI, outR, outI, n, false);
+    for (int64_t i = 0; i < n; i++) {
+        out->data[i * 2] = outR[i];
+        out->data[i * 2 + 1] = outI[i];
+    }
+    free(inR); free(inI); free(outR); free(outI);
+    return OBJ_VAL(out);
+}
+
+Value torchFftIfftNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.fft.ifft(input, [n]) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t n = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) :
+                ((in->ndim == 2 && in->shape[1] == 2) ? in->shape[0] : (in->ndim >= 1 ? in->shape[in->ndim - 1] : in->totalElements));
+    if (n <= 0) n = 1;
+
+    double* inR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* inI = (double*)malloc(sizeof(double) * (size_t)n);
+    memset(inR, 0, sizeof(double) * (size_t)n);
+    memset(inI, 0, sizeof(double) * (size_t)n);
+
+    if (in->ndim == 2 && in->shape[1] == 2) {
+        int64_t copyLen = in->shape[0] < n ? in->shape[0] : n;
+        for (int64_t i = 0; i < copyLen; i++) {
+            inR[i] = in->data[i * 2];
+            inI[i] = in->data[i * 2 + 1];
+        }
+    } else {
+        int64_t copyLen = in->totalElements < n ? in->totalElements : n;
+        for (int64_t i = 0; i < copyLen; i++) {
+            inR[i] = in->data[i];
+        }
+    }
+
+    int64_t outShape[] = {n, 2};
+    ObjTensor* out = newTensor(2, outShape);
+    double* outR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* outI = (double*)malloc(sizeof(double) * (size_t)n);
+    computeDft1D(inR, inI, outR, outI, n, true);
+    for (int64_t i = 0; i < n; i++) {
+        out->data[i * 2] = outR[i];
+        out->data[i * 2 + 1] = outI[i];
+    }
+    free(inR); free(inI); free(outR); free(outI);
+    return OBJ_VAL(out);
+}
+
+Value torchFftRfftNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.fft.rfft(input, [n]) requires a 1D real tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t n = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : (in->ndim >= 1 ? in->shape[in->ndim - 1] : in->totalElements);
+    if (n <= 0) n = 1;
+
+    double* inR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* inI = (double*)malloc(sizeof(double) * (size_t)n);
+    memset(inR, 0, sizeof(double) * (size_t)n);
+    memset(inI, 0, sizeof(double) * (size_t)n);
+    int64_t copyLen = in->totalElements < n ? in->totalElements : n;
+    for (int64_t i = 0; i < copyLen; i++) inR[i] = in->data[i];
+
+    int64_t numOut = n / 2 + 1;
+    int64_t outShape[] = {numOut, 2};
+    ObjTensor* out = newTensor(2, outShape);
+
+    double* outR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* outI = (double*)malloc(sizeof(double) * (size_t)n);
+    computeDft1D(inR, inI, outR, outI, n, false);
+    for (int64_t i = 0; i < numOut; i++) {
+        out->data[i * 2] = outR[i];
+        out->data[i * 2 + 1] = outI[i];
+    }
+    free(inR); free(inI); free(outR); free(outI);
+    return OBJ_VAL(out);
+}
+
+Value torchFftIrfftNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.fft.irfft(input, [n]) requires a complex tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t numIn = (in->ndim == 2 && in->shape[1] == 2) ? in->shape[0] : (in->totalElements / 2);
+    int64_t n = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : (2 * (numIn - 1));
+    if (n <= 0) n = 1;
+
+    double* fullR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* fullI = (double*)malloc(sizeof(double) * (size_t)n);
+    memset(fullR, 0, sizeof(double) * (size_t)n);
+    memset(fullI, 0, sizeof(double) * (size_t)n);
+
+    int64_t limit = numIn < n ? numIn : n;
+    for (int64_t i = 0; i < limit; i++) {
+        fullR[i] = in->data[i * 2];
+        fullI[i] = in->data[i * 2 + 1];
+    }
+    // Conjugate symmetry for negative frequencies
+    for (int64_t i = 1; i < n - limit + 1 && i < limit; i++) {
+        int64_t negIdx = n - i;
+        if (negIdx < n && negIdx >= limit) {
+            fullR[negIdx] = in->data[i * 2];
+            fullI[negIdx] = -in->data[i * 2 + 1];
+        }
+    }
+
+    double* outR = (double*)malloc(sizeof(double) * (size_t)n);
+    double* outI = (double*)malloc(sizeof(double) * (size_t)n);
+    computeDft1D(fullR, fullI, outR, outI, n, true);
+
+    int64_t outShape[] = {n};
+    ObjTensor* out = newTensor(1, outShape);
+    for (int64_t i = 0; i < n; i++) out->data[i] = outR[i];
+
+    free(fullR); free(fullI); free(outR); free(outI);
+    return OBJ_VAL(out);
+}
+
+// ------------------------------------------------------------------------------
+// Short-Time Fourier Transform (torch.stft / torch.istft)
+// ------------------------------------------------------------------------------
+
+Value torchStftNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.stft(input, n_fft, [hop_length, win_length]) requires a 1D tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    int64_t L = in->totalElements;
+    int64_t n_fft = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : 400;
+    int64_t hop_length = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : (n_fft / 4);
+    int64_t win_length = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : n_fft;
+    if (hop_length <= 0) hop_length = 1;
+    if (win_length <= 0) win_length = n_fft;
+
+    int64_t num_frames = 1 + (L >= win_length ? (L - win_length) / hop_length : 0);
+    int64_t num_freqs = n_fft / 2 + 1;
+    int64_t outShape[] = {num_freqs, num_frames, 2};
+    ObjTensor* out = newTensor(3, outShape);
+
+    // Precompute Hann window
+    double* window = (double*)malloc(sizeof(double) * (size_t)win_length);
+    for (int64_t i = 0; i < win_length; i++) {
+        window[i] = 0.5 * (1.0 - cos(2.0 * M_PI * (double)i / (double)(win_length > 1 ? win_length - 1 : 1)));
+    }
+
+    double* frameR = (double*)malloc(sizeof(double) * (size_t)n_fft);
+    double* frameI = (double*)malloc(sizeof(double) * (size_t)n_fft);
+    double* specR = (double*)malloc(sizeof(double) * (size_t)n_fft);
+    double* specI = (double*)malloc(sizeof(double) * (size_t)n_fft);
+
+    for (int64_t f = 0; f < num_frames; f++) {
+        int64_t start = f * hop_length;
+        memset(frameR, 0, sizeof(double) * (size_t)n_fft);
+        memset(frameI, 0, sizeof(double) * (size_t)n_fft);
+        for (int64_t i = 0; i < win_length; i++) {
+            if (start + i < L) {
+                frameR[i] = in->data[start + i] * window[i];
+            }
+        }
+        computeDft1D(frameR, frameI, specR, specI, n_fft, false);
+        for (int64_t k = 0; k < num_freqs; k++) {
+            int64_t outIdx = (k * num_frames + f) * 2;
+            out->data[outIdx] = specR[k];
+            out->data[outIdx + 1] = specI[k];
+        }
+    }
+
+    free(window); free(frameR); free(frameI); free(specR); free(specI);
+    return OBJ_VAL(out);
+}
+
+Value torchIstftNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.istft(stft_tensor, n_fft, [hop_length, win_length]) requires a 3D STFT tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    if (in->ndim < 3 || in->shape[2] != 2) {
+        runtimeError("torch.istft requires tensor of shape [num_freqs, num_frames, 2].");
+        return NONE_VAL;
+    }
+    int64_t num_freqs = in->shape[0];
+    int64_t num_frames = in->shape[1];
+    int64_t n_fft = (argCount >= 2 && IS_NUMBER(args[1])) ? (int64_t)AS_NUMBER(args[1]) : (2 * (num_freqs - 1));
+    int64_t hop_length = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : (n_fft / 4);
+    int64_t win_length = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : n_fft;
+    if (hop_length <= 0) hop_length = 1;
+    if (win_length <= 0) win_length = n_fft;
+
+    int64_t totalLen = (num_frames - 1) * hop_length + win_length;
+    int64_t outShape[] = {totalLen};
+    ObjTensor* out = newTensor(1, outShape);
+    double* winWeight = (double*)calloc((size_t)totalLen, sizeof(double));
+
+    double* window = (double*)malloc(sizeof(double) * (size_t)win_length);
+    for (int64_t i = 0; i < win_length; i++) {
+        window[i] = 0.5 * (1.0 - cos(2.0 * M_PI * (double)i / (double)(win_length > 1 ? win_length - 1 : 1)));
+    }
+
+    double* fullR = (double*)malloc(sizeof(double) * (size_t)n_fft);
+    double* fullI = (double*)malloc(sizeof(double) * (size_t)n_fft);
+    double* timeR = (double*)malloc(sizeof(double) * (size_t)n_fft);
+    double* timeI = (double*)malloc(sizeof(double) * (size_t)n_fft);
+
+    for (int64_t f = 0; f < num_frames; f++) {
+        memset(fullR, 0, sizeof(double) * (size_t)n_fft);
+        memset(fullI, 0, sizeof(double) * (size_t)n_fft);
+        for (int64_t k = 0; k < num_freqs && k < n_fft; k++) {
+            int64_t inIdx = (k * num_frames + f) * 2;
+            fullR[k] = in->data[inIdx];
+            fullI[k] = in->data[inIdx + 1];
+        }
+        for (int64_t k = 1; k < num_freqs - 1; k++) {
+            int64_t negIdx = n_fft - k;
+            if (negIdx < n_fft && negIdx >= num_freqs) {
+                fullR[negIdx] = fullR[k];
+                fullI[negIdx] = -fullI[k];
+            }
+        }
+        computeDft1D(fullR, fullI, timeR, timeI, n_fft, true);
+
+        int64_t start = f * hop_length;
+        for (int64_t i = 0; i < win_length; i++) {
+            if (start + i < totalLen) {
+                out->data[start + i] += timeR[i] * window[i];
+                winWeight[start + i] += window[i] * window[i];
+            }
+        }
+    }
+
+    for (int64_t i = 0; i < totalLen; i++) {
+        if (winWeight[i] > 1e-8) {
+            out->data[i] /= winWeight[i];
+        }
+    }
+
+    free(winWeight); free(window); free(fullR); free(fullI); free(timeR); free(timeI);
+    return OBJ_VAL(out);
+}
+
+// ------------------------------------------------------------------------------
+// Mel-Scale Filterbanks & MelSpectrogram (torchaudio.transforms.MelSpectrogram)
+// ------------------------------------------------------------------------------
+
+static double hzToMel(double hz) {
+    return 2595.0 * log10(1.0 + hz / 700.0);
+}
+
+static double melToHz(double mel) {
+    return 700.0 * (pow(10.0, mel / 2595.0) - 1.0);
+}
+
+Value torchMelSpectrogramNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("MelSpectrogram(waveform, [sr=16000, n_fft=400, hop=160, n_mels=80]) requires 1D waveform.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    double sample_rate = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 16000.0;
+    int64_t n_fft = (argCount >= 3 && IS_NUMBER(args[2])) ? (int64_t)AS_NUMBER(args[2]) : 400;
+    int64_t hop_length = (argCount >= 4 && IS_NUMBER(args[3])) ? (int64_t)AS_NUMBER(args[3]) : 160;
+    int64_t n_mels = (argCount >= 5 && IS_NUMBER(args[4])) ? (int64_t)AS_NUMBER(args[4]) : 80;
+    double f_min = 0.0;
+    double f_max = sample_rate / 2.0;
+
+    // Compute STFT
+    Value stftArgs[4] = {OBJ_VAL(in), NUMBER_VAL(n_fft), NUMBER_VAL(hop_length), NUMBER_VAL(n_fft)};
+    Value stftVal = torchStftNative(4, stftArgs);
+    if (!IS_TENSOR(stftVal)) return NONE_VAL;
+    ObjTensor* stft = AS_TENSOR(stftVal);
+
+    int64_t num_freqs = stft->shape[0];
+    int64_t num_frames = stft->shape[1];
+
+    // Compute Power Spectrogram
+    double* power = (double*)malloc(sizeof(double) * (size_t)(num_freqs * num_frames));
+    for (int64_t k = 0; k < num_freqs; k++) {
+        for (int64_t f = 0; f < num_frames; f++) {
+            int64_t idx = (k * num_frames + f) * 2;
+            double r = stft->data[idx];
+            double im = stft->data[idx + 1];
+            power[k * num_frames + f] = r * r + im * im;
+        }
+    }
+
+    // Mel filterbank points
+    double min_mel = hzToMel(f_min);
+    double max_mel = hzToMel(f_max);
+    double* mel_points = (double*)malloc(sizeof(double) * (size_t)(n_mels + 2));
+    double* bin_points = (double*)malloc(sizeof(double) * (size_t)(n_mels + 2));
+    for (int64_t i = 0; i < n_mels + 2; i++) {
+        double m = min_mel + ((double)i / (double)(n_mels + 1)) * (max_mel - min_mel);
+        mel_points[i] = m;
+        double hz = melToHz(m);
+        bin_points[i] = floor((n_fft + 1) * hz / sample_rate);
+    }
+
+    int64_t outShape[] = {n_mels, num_frames};
+    ObjTensor* out = newTensor(2, outShape);
+
+    // Apply triangular filters
+    for (int64_t m = 0; m < n_mels; m++) {
+        int64_t left = (int64_t)bin_points[m];
+        int64_t center = (int64_t)bin_points[m + 1];
+        int64_t right = (int64_t)bin_points[m + 2];
+        if (right <= center) right = center + 1;
+        if (center <= left) center = left + 1;
+
+        for (int64_t f = 0; f < num_frames; f++) {
+            double mel_val = 0.0;
+            for (int64_t k = left; k < center && k < num_freqs; k++) {
+                double weight = (double)(k - left) / (double)(center - left);
+                mel_val += weight * power[k * num_frames + f];
+            }
+            for (int64_t k = center; k < right && k < num_freqs; k++) {
+                double weight = (double)(right - k) / (double)(right - center);
+                mel_val += weight * power[k * num_frames + f];
+            }
+            // Log-mel compression
+            out->data[m * num_frames + f] = log(mel_val > 1e-5 ? mel_val : 1e-5);
+        }
+    }
+
+    free(power); free(mel_points); free(bin_points);
+    return OBJ_VAL(out);
+}
+
+// ------------------------------------------------------------------------------
+// Sparse Tensors & Graph Computation (torch.sparse)
+// ------------------------------------------------------------------------------
+
+static inline ObjString* sparseKeyStr(const char* s) {
+    return copyString(s, (int)strlen(s));
+}
+
+Value torchSparseCooTensorNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.sparse_coo_tensor(indices, values, [size]) requires indices and values tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* indices = AS_TENSOR(args[0]);
+    ObjTensor* values = AS_TENSOR(args[1]);
+
+    int64_t nnz = values->totalElements;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(sparseKeyStr("type")), OBJ_VAL(sparseKeyStr("SparseCOO")));
+    dictSet(d, OBJ_VAL(sparseKeyStr("indices")), OBJ_VAL(indices));
+    dictSet(d, OBJ_VAL(sparseKeyStr("values")), OBJ_VAL(values));
+    dictSet(d, OBJ_VAL(sparseKeyStr("nnz")), INT_VAL(nnz));
+    dictSet(d, OBJ_VAL(sparseKeyStr("is_sparse")), BOOL_VAL(true));
+
+    ObjList* shapeList = newList();
+    push(OBJ_VAL(shapeList));
+    if (argCount >= 3 && IS_LIST(args[2])) {
+        ObjList* l = AS_LIST(args[2]);
+        for (int i = 0; i < l->items.count; i++) listAppend(shapeList, l->items.values[i]);
+    } else {
+        int64_t maxRow = 0, maxCol = 0;
+        if (indices->ndim == 2 && indices->shape[0] >= 2) {
+            for (int64_t i = 0; i < nnz; i++) {
+                int64_t r = (int64_t)indices->data[i];
+                int64_t c = (int64_t)indices->data[nnz + i];
+                if (r > maxRow) maxRow = r;
+                if (c > maxCol) maxCol = c;
+            }
+        }
+        listAppend(shapeList, INT_VAL(maxRow + 1));
+        listAppend(shapeList, INT_VAL(maxCol + 1));
+    }
+    dictSet(d, OBJ_VAL(sparseKeyStr("shape")), OBJ_VAL(shapeList));
+    pop(); // shapeList
+    pop(); // d
+
+    return OBJ_VAL(d);
+}
+
+Value torchSparseCsrTensorNative(int argCount, Value* args) {
+    if (argCount < 3 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1]) || !IS_TENSOR(args[2])) {
+        runtimeError("torch.sparse_csr_tensor(crow_indices, col_indices, values, [size]) requires 3 tensors.");
+        return NONE_VAL;
+    }
+    ObjTensor* crow = AS_TENSOR(args[0]);
+    ObjTensor* col = AS_TENSOR(args[1]);
+    ObjTensor* values = AS_TENSOR(args[2]);
+
+    int64_t numRows = crow->totalElements - 1;
+    if (numRows < 0) numRows = 0;
+    int64_t nnz = values->totalElements;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSet(d, OBJ_VAL(sparseKeyStr("type")), OBJ_VAL(sparseKeyStr("SparseCSR")));
+    dictSet(d, OBJ_VAL(sparseKeyStr("crow_indices")), OBJ_VAL(crow));
+    dictSet(d, OBJ_VAL(sparseKeyStr("col_indices")), OBJ_VAL(col));
+    dictSet(d, OBJ_VAL(sparseKeyStr("values")), OBJ_VAL(values));
+    dictSet(d, OBJ_VAL(sparseKeyStr("nnz")), INT_VAL(nnz));
+    dictSet(d, OBJ_VAL(sparseKeyStr("is_sparse")), BOOL_VAL(true));
+
+    ObjList* shapeList = newList();
+    push(OBJ_VAL(shapeList));
+    if (argCount >= 4 && IS_LIST(args[3])) {
+        ObjList* l = AS_LIST(args[3]);
+        for (int i = 0; i < l->items.count; i++) listAppend(shapeList, l->items.values[i]);
+    } else {
+        int64_t maxCol = 0;
+        for (int64_t i = 0; i < nnz; i++) {
+            if ((int64_t)col->data[i] > maxCol) maxCol = (int64_t)col->data[i];
+        }
+        listAppend(shapeList, INT_VAL(numRows));
+        listAppend(shapeList, INT_VAL(maxCol + 1));
+    }
+    dictSet(d, OBJ_VAL(sparseKeyStr("shape")), OBJ_VAL(shapeList));
+    pop();
+    pop();
+
+    return OBJ_VAL(d);
+}
+
+Value torchSparseToDenseNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_DICT(args[0])) {
+        runtimeError("to_dense() requires a sparse tensor dictionary.");
+        return NONE_VAL;
+    }
+    ObjDict* d = AS_DICT(args[0]);
+    Value typeVal;
+    if (!dictGetByCString(d, "type", &typeVal) || !IS_STRING(typeVal)) {
+        runtimeError("Invalid sparse tensor representation.");
+        return NONE_VAL;
+    }
+    const char* typeName = AS_CSTRING(typeVal);
+    Value shapeVal;
+    if (!dictGetByCString(d, "shape", &shapeVal) || !IS_LIST(shapeVal)) return NONE_VAL;
+    ObjList* sList = AS_LIST(shapeVal);
+    int64_t M = sList->items.count >= 1 ? (int64_t)AS_NUMBER(sList->items.values[0]) : 1;
+    int64_t N = sList->items.count >= 2 ? (int64_t)AS_NUMBER(sList->items.values[1]) : 1;
+
+    int64_t outShape[] = {M, N};
+    ObjTensor* out = newTensor(2, outShape);
+
+    if (strcmp(typeName, "SparseCOO") == 0) {
+        Value idxVal, valVal;
+        if (dictGetByCString(d, "indices", &idxVal) && IS_TENSOR(idxVal) &&
+            dictGetByCString(d, "values", &valVal) && IS_TENSOR(valVal)) {
+            ObjTensor* idxT = AS_TENSOR(idxVal);
+            ObjTensor* valT = AS_TENSOR(valVal);
+            int64_t nnz = valT->totalElements;
+            for (int64_t i = 0; i < nnz; i++) {
+                int64_t r = (int64_t)idxT->data[i];
+                int64_t c = (int64_t)idxT->data[nnz + i];
+                if (r >= 0 && r < M && c >= 0 && c < N) {
+                    out->data[r * N + c] = valT->data[i];
+                }
+            }
+        }
+    } else if (strcmp(typeName, "SparseCSR") == 0) {
+        Value crowVal, colVal, valVal;
+        if (dictGetByCString(d, "crow_indices", &crowVal) && IS_TENSOR(crowVal) &&
+            dictGetByCString(d, "col_indices", &colVal) && IS_TENSOR(colVal) &&
+            dictGetByCString(d, "values", &valVal) && IS_TENSOR(valVal)) {
+            ObjTensor* crowT = AS_TENSOR(crowVal);
+            ObjTensor* colT = AS_TENSOR(colVal);
+            ObjTensor* valT = AS_TENSOR(valVal);
+            for (int64_t r = 0; r < M && r + 1 < crowT->totalElements; r++) {
+                int64_t start = (int64_t)crowT->data[r];
+                int64_t end = (int64_t)crowT->data[r + 1];
+                for (int64_t k = start; k < end && k < valT->totalElements; k++) {
+                    int64_t c = (int64_t)colT->data[k];
+                    if (c >= 0 && c < N) {
+                        out->data[r * N + c] = valT->data[k];
+                    }
+                }
+            }
+        }
+    }
+    return OBJ_VAL(out);
+}
+
+Value torchSparseMmNative(int argCount, Value* args) {
+    if (argCount < 2) {
+        runtimeError("torch.sparse.mm(sparse_mat, dense_mat) requires 2 arguments.");
+        return NONE_VAL;
+    }
+    if (!IS_DICT(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.sparse.mm requires a sparse matrix dict and a dense tensor.");
+        return NONE_VAL;
+    }
+    ObjDict* sDict = AS_DICT(args[0]);
+    ObjTensor* dense = AS_TENSOR(args[1]);
+    if (dense->ndim != 2) {
+        runtimeError("dense matrix in torch.sparse.mm must be 2D.");
+        return NONE_VAL;
+    }
+    Value shapeVal;
+    if (!dictGetByCString(sDict, "shape", &shapeVal) || !IS_LIST(shapeVal)) return NONE_VAL;
+    ObjList* sList = AS_LIST(shapeVal);
+    int64_t M = sList->items.count >= 1 ? (int64_t)AS_NUMBER(sList->items.values[0]) : 1;
+    int64_t K = sList->items.count >= 2 ? (int64_t)AS_NUMBER(sList->items.values[1]) : 1;
+
+    if (dense->shape[0] != K) {
+        runtimeError("Shape mismatch in torch.sparse.mm: sparse [M, K] x dense [K, P].");
+        return NONE_VAL;
+    }
+    int64_t P = dense->shape[1];
+    int64_t outShape[] = {M, P};
+    ObjTensor* out = newTensor(2, outShape);
+
+    Value typeVal;
+    const char* typeName = (dictGetByCString(sDict, "type", &typeVal) && IS_STRING(typeVal)) ? AS_CSTRING(typeVal) : "";
+
+    if (strcmp(typeName, "SparseCOO") == 0) {
+        Value idxVal, valVal;
+        if (dictGetByCString(sDict, "indices", &idxVal) && IS_TENSOR(idxVal) &&
+            dictGetByCString(sDict, "values", &valVal) && IS_TENSOR(valVal)) {
+            ObjTensor* idxT = AS_TENSOR(idxVal);
+            ObjTensor* valT = AS_TENSOR(valVal);
+            int64_t nnz = valT->totalElements;
+            for (int64_t i = 0; i < nnz; i++) {
+                int64_t r = (int64_t)idxT->data[i];
+                int64_t c = (int64_t)idxT->data[nnz + i];
+                double v = valT->data[i];
+                if (r >= 0 && r < M && c >= 0 && c < K) {
+                    for (int64_t j = 0; j < P; j++) {
+                        out->data[r * P + j] += v * dense->data[c * P + j];
+                    }
+                }
+            }
+        }
+    } else if (strcmp(typeName, "SparseCSR") == 0) {
+        Value crowVal, colVal, valVal;
+        if (dictGetByCString(sDict, "crow_indices", &crowVal) && IS_TENSOR(crowVal) &&
+            dictGetByCString(sDict, "col_indices", &colVal) && IS_TENSOR(colVal) &&
+            dictGetByCString(sDict, "values", &valVal) && IS_TENSOR(valVal)) {
+            ObjTensor* crowT = AS_TENSOR(crowVal);
+            ObjTensor* colT = AS_TENSOR(colVal);
+            ObjTensor* valT = AS_TENSOR(valVal);
+            for (int64_t r = 0; r < M && r + 1 < crowT->totalElements; r++) {
+                int64_t start = (int64_t)crowT->data[r];
+                int64_t end = (int64_t)crowT->data[r + 1];
+                for (int64_t k = start; k < end && k < valT->totalElements; k++) {
+                    int64_t c = (int64_t)colT->data[k];
+                    double v = valT->data[k];
+                    if (c >= 0 && c < K) {
+                        for (int64_t j = 0; j < P; j++) {
+                            out->data[r * P + j] += v * dense->data[c * P + j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return OBJ_VAL(out);
+}
+
 void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&torchMod->globals, "triu", torchTriuNative, -1);
     defineNativeInTable(&torchMod->globals, "tril", torchTrilNative, -1);
@@ -2292,5 +2966,32 @@ void registerTorchTensorOpsModule(ObjModule* torchMod) {
     defineNativeInTable(&linalgMod->globals, "svd", torchLinalgSvdNative, 1);
     defineNativeInTable(&linalgMod->globals, "pinv", torchLinalgPinvNative, -1);
     tableSet(&torchMod->globals, copyString("linalg", 6), OBJ_VAL(linalgMod));
+
+    // Submodule: torch.fft
+    ObjModule* fftMod = getOrCreateModule("torch.fft");
+    defineNativeInTable(&fftMod->globals, "fft", torchFftFftNative, -1);
+    defineNativeInTable(&fftMod->globals, "ifft", torchFftIfftNative, -1);
+    defineNativeInTable(&fftMod->globals, "rfft", torchFftRfftNative, -1);
+    defineNativeInTable(&fftMod->globals, "irfft", torchFftIrfftNative, -1);
+    tableSet(&torchMod->globals, copyString("fft", 3), OBJ_VAL(fftMod));
+
+    // Audio & STFT in torch
+    defineNativeInTable(&torchMod->globals, "stft", torchStftNative, -1);
+    defineNativeInTable(&torchMod->globals, "istft", torchIstftNative, -1);
+
+    // Submodule: torch.sparse
+    ObjModule* sparseMod = getOrCreateModule("torch.sparse");
+    defineNativeInTable(&sparseMod->globals, "mm", torchSparseMmNative, 2);
+    defineNativeInTable(&sparseMod->globals, "to_dense", torchSparseToDenseNative, 1);
+    defineNativeInTable(&torchMod->globals, "sparse_coo_tensor", torchSparseCooTensorNative, -1);
+    defineNativeInTable(&torchMod->globals, "sparse_csr_tensor", torchSparseCsrTensorNative, -1);
+    tableSet(&torchMod->globals, copyString("sparse", 6), OBJ_VAL(sparseMod));
+
+    // Module: torchaudio & torchaudio.transforms
+    ObjModule* torchaudioMod = getOrCreateModule("torchaudio");
+    ObjModule* torchaudioTransformsMod = getOrCreateModule("torchaudio.transforms");
+    defineNativeInTable(&torchaudioTransformsMod->globals, "MelSpectrogram", torchMelSpectrogramNative, -1);
+    tableSet(&torchaudioMod->globals, copyString("transforms", 10), OBJ_VAL(torchaudioTransformsMod));
+    defineNativeInTable(&torchMod->globals, "mel_spectrogram", torchMelSpectrogramNative, -1);
 }
 

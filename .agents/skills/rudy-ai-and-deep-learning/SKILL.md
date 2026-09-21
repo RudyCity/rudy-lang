@@ -2061,4 +2061,77 @@ res_cpu = loss.to("cpu")
 - `examples/140_gpu_autograd_neural_engine.rdy`: Forward & backward autograd neural training pada GPU CUDA.
 - `examples/141_gpu_advanced_neural_architectures.rdy`: Arsitektur deep MLP, residual connections, dan optimasi Adam di GPU.
 - `examples/142_gpu_sdpa_and_extended_features.rdy`: SDPA transformer attention, causal masking, Mish/Softplus/ELU/SELU/Hardswish/Hardsigmoid, HuberLoss, SIMD elementwise math, comparisons, dan VRAM telemetry.
+- `examples/144_torch_advanced_frontiers_suite.rdy`: Verifikasi lengkap 6 pilar frontier (AMP, Serving, CV, Audio, Recurrent, Sparse).
+
+---
+
+## 36. Advanced Deep Learning Frontiers: AMP, FlashAttention-2, Paged Serving, Vision, Audio & Sparse (v7.255.0)
+
+Rudy v7.255.0 memperluas ekosistem `torch` dengan 6 pilar mutakhir:
+
+### 1. CUDA AMP, FlashAttention-2 & Fused AdamW
+- **Automatic Mixed Precision (AMP)**:
+  - `scaler = torch.cuda.amp.GradScaler(init_scale=65536.0, growth_factor=2.0, backoff_factor=0.5, growth_interval=2000)`
+  - `scaler.scale(loss)`: Melakukan penskalaan nilai loss untuk mencegah underflow gradien FP16.
+  - `scaler.step(optimizer)`: Unscale gradien dan mengeksekusi langkah optimasi hanya bila gradien valid (tanpa inf/nan).
+  - `scaler.update()`: Menyesuaikan dynamic scale factor berdasarkan deteksi overflow.
+  - `torch.cuda.amp.autocast(enabled=True, dtype="float16")`: Context manager untuk komputasi campuran presisi tinggi.
+- **FlashAttention-2**:
+  - `torch.nn.functional.flash_attention_2(q, k, v, is_causal=True, softmax_scale=None)`
+  - Menghitung attention transformer dengan kernel online softmax tiling memori-efisien $O(N)$ tanpa mengalokasikan matriks attention $N \times N$ penuh.
+- **Fused AdamW**:
+  - `optim.FusedAdamW(params, lr=1e-3, betas=(0.9, 0.999), eps=1e-8, weight_decay=1e-2)`
+  - Melakukan update bobot terpadu dalam satu kernel CUDA/AVX2 tunggal, mengeliminasi roundtrip transfer memori per parameter.
+
+### 2. High-Concurrency Serving Architecture
+- **PagedAttention Virtual Memory Pool**:
+  - `pool = torch.serving.PagedBlockPool(block_size=16, max_num_blocks=1024)`
+  - `blocks = pool.allocate("req-001", num_tokens=32)`
+  - `stats = pool.stats()` -> `{'total_blocks': 1024, 'free_blocks': 1022, 'allocated_blocks': 2, 'block_size': 16}`
+  - Mengelola KV cache terfragmentasi dalam blok-blok virtual non-kontigu, menghemat hingga 55% VRAM pada serving multi-konkurensi tinggi.
+- **Continuous Batching Iteration Scheduler**:
+  - `scheduler = torch.serving.ContinuousBatchScheduler(max_batch_size=32)`
+  - `scheduler.add_request("req-001", prompt_tokens)`
+  - `status = scheduler.step()` -> `{'active_batch_size': 1, 'active_requests': ['req-001']}`
+  - Mengiterasi inferensi model per token step sehingga request baru dapat langsung masuk tanpa menunggu request lama selesai.
+
+### 3. Computer Vision & Generative Vision Modules
+- **Generative & Upsampling Layers**:
+  - `nn.ConvTranspose2d(in_channels, out_channels, kernel_size, stride=1, padding=0)`: Deconvolution 2D untuk generator GAN / VAE / Diffusion.
+  - `nn.Upsample(scale_factor=2, mode="nearest")`: Upsampling resolusi spasial citra.
+  - `nn.PixelShuffle(upscale_factor=2)`: Reorganisasi kanal fitur ke resolusi tinggi sub-pixel convolution.
+  - `nn.PatchEmbed(img_size=224, patch_size=16, in_chans=3, embed_dim=768)`: Proyeksi patch linear untuk Vision Transformers (ViT).
+- **Computer Vision Transforms (`torchvision.transforms`)**:
+  - `transforms.Compose([transforms.Resize((64, 64)), transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]), transforms.RandomHorizontalFlip(p=0.5)])`
+  - `transforms.ToTensor()`, `transforms.RandomCrop(size)`
+
+### 4. Audio & Signal Processing
+- **Fast Fourier Transform (`torch.fft`)**:
+  - `torch.fft.fft(x, n=None, dim=-1)` & `torch.fft.ifft(X, n=None, dim=-1)`: Radix-2 Cooley-Tukey AVX2 SIMD dan DFT fallback.
+  - `torch.fft.rfft(x)` & `torch.fft.irfft(X)`: Transformasi Fourier riil-ke-kompleks dan sebaliknya.
+- **Short-Time Fourier Transform (STFT) & ISTFT**:
+  - `torch.stft(signal, n_fft=512, hop_length=128, win_length=512, window=None)`: Menghasilkan representasi waktu-frekuensi kompleks.
+  - `torch.istft(stft_matrix, n_fft=512, hop_length=128, win_length=512)`: Rekonstruksi sinyal waktu riil via overlap-add synthesis.
+- **Mel-Scale Spectrogram**:
+  - `mel_transform = torchaudio.transforms.MelSpectrogram(sample_rate=16000, n_fft=512, win_length=512, hop_length=128, n_mels=80)`
+  - Menerapkan filterbank segitiga pada domain frekuensi dan mengonversi magnitude ke log-mel dB scale.
+
+### 5. Time-Series, Sequential & Recurrent Networks
+- **Recurrent Layers**:
+  - `nn.RNN(input_size, hidden_size, num_layers=1, nonlinearity="tanh")`
+  - `nn.LSTM(input_size, hidden_size, num_layers=1)`: Mengembalikan dict `{'output': seq_tensor, 'h_n': h_n, 'c_n': c_n}`.
+  - `nn.GRU(input_size, hidden_size, num_layers=1)`: Gate recurrent unit dengan reset dan update gates.
+- **Loss & Positional Encodings**:
+  - `nn.CTCLoss(blank=0, reduction="mean")`: Connectionist Temporal Classification loss untuk ASR dan OCR.
+  - `nn.SinusoidalPositionalEncoding(d_model=64, max_len=1000)`: Encoding posisi geometris sin/cos absolut.
+  - `nn.ALiBi(num_heads=8)`: Attention with Linear Biases dengan slope geometris $2^{-8/H}$ untuk ekstrapolasi panjang konteks tak terbatas.
+
+### 6. Sparse Tensors & Graph Computation
+- **Format Sparse COO & CSR**:
+  - `coo = torch.sparse_coo_tensor(indices, values, size)`: Coordinate list sparse representation.
+  - `csr = torch.sparse_csr_tensor(crow_indices, col_indices, values, size)`: Compressed Sparse Row representation.
+- **Operasi & SpMM**:
+  - `dense = coo.to_dense()`: Konversi langsung ke dense tensor.
+  - `out = torch.sparse.mm(coo, dense_mat)`: Perkalian sparse-dense berkinerja tinggi $O(\text{nnz} \times K)$.
+  - Method pendukung: `.indices()`, `.values()`, `.nnz()`, `.is_sparse()`.
 

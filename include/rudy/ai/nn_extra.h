@@ -24,6 +24,29 @@ Value nnFunctionalConv1dNative(int argCount, Value* args);
 Value nnFunctionalMaxPool2dNative(int argCount, Value* args);
 Value nnFunctionalAvgPool2dNative(int argCount, Value* args);
 Value nnFunctionalAdaptiveAvgPool2dNative(int argCount, Value* args);
+Value nnFunctionalFlashAttention2Native(int argCount, Value* args);
+
+// Generative Vision & Convolutional Extensions
+Value nnConvTranspose2dNative(int argCount, Value* args);
+Value nnUpsampleNative(int argCount, Value* args);
+Value nnPixelShuffleNative(int argCount, Value* args);
+Value nnPatchEmbedNative(int argCount, Value* args);
+
+// Vision Transforms (torchvision.transforms)
+Value nnTransformsComposeNative(int argCount, Value* args);
+Value nnTransformsResizeNative(int argCount, Value* args);
+Value nnTransformsNormalizeNative(int argCount, Value* args);
+Value nnTransformsRandomCropNative(int argCount, Value* args);
+Value nnTransformsRandomHorizontalFlipNative(int argCount, Value* args);
+Value nnTransformsToTensorNative(int argCount, Value* args);
+
+// Recurrent & Time-Series Networks
+Value nnRNNNative(int argCount, Value* args);
+Value nnLSTMNative(int argCount, Value* args);
+Value nnGRUNative(int argCount, Value* args);
+Value nnCTCLossNative(int argCount, Value* args);
+Value nnSinusoidalPositionalEncodingNative(int argCount, Value* args);
+Value nnALiBiNative(int argCount, Value* args);
 
 // Forward execution helper for extra layers
 bool nnForwardExtra(const char* typeName, ObjDict* dict, int argCount, Value* args, Value* outResult);

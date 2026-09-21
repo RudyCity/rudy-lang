@@ -78,6 +78,7 @@ print("Huber Loss     :", loss.item())
 # Run the complete verified PyTorch parity and extended feature suite:
 rudy examples/137_torch_extended_features.rdy
 rudy examples/143_torch_comprehensive_advanced_suite.rdy
+rudy examples/144_torch_advanced_frontiers_suite.rdy
 ```
 
 ### 1. Complete Advanced Python Parity
@@ -123,6 +124,35 @@ Rudy v7.255.0 delivers full hardware GPU acceleration across the entire `torch` 
 rudy examples/140_gpu_autograd_neural_engine.rdy
 rudy examples/141_gpu_advanced_neural_architectures.rdy
 rudy examples/142_gpu_sdpa_and_extended_features.rdy
+```
+
+#### Advanced Deep Learning Frontiers: AMP, Serving, Vision, Audio, Recurrent & Sparse (v7.255.0)
+Rudy v7.255.0 introduces 6 cutting-edge deep learning pillars with full C11 & SIMD implementations:
+1. **CUDA High-Performance Training & Inference Acceleration**:
+   - `torch.cuda.amp.GradScaler` and `torch.cuda.amp.autocast`: Native automatic mixed precision for high-throughput FP16/BF16 training and dynamic gradient scaling.
+   - `torch.nn.functional.flash_attention_2(q, k, v, is_causal=True)`: Hardware-accelerated memory-efficient online softmax FlashAttention-2 tiling.
+   - `optim.FusedAdamW(params, lr=1e-3, weight_decay=1e-2)`: Single-kernel fused weight update directly in GPU memory.
+2. **High-Concurrency Serving Architecture**:
+   - `torch.serving.PagedBlockPool(block_size=16, max_num_blocks=1024)`: PagedAttention virtual block memory pool eliminating KV cache fragmentation.
+   - `torch.serving.ContinuousBatchScheduler(max_batch_size=32)`: Iteration-level scheduling and dynamic request batching.
+3. **Computer Vision & Generative Vision Modules**:
+   - Vision layers: `nn.ConvTranspose2d`, `nn.Upsample` (nearest/bilinear), `nn.PixelShuffle` (sub-pixel convolution), `nn.PatchEmbed` (Vision Transformer ViT patching).
+   - `torchvision.transforms`: `Compose`, `Resize`, `Normalize`, `RandomCrop`, `RandomHorizontalFlip`, `ToTensor`.
+4. **Audio & Signal Processing**:
+   - `torch.fft`: `fft`, `ifft`, `rfft`, `irfft` with Cooley-Tukey Radix-2 SIMD acceleration.
+   - Time-Frequency Analysis: `torch.stft` (Short-Time Fourier Transform) and `torch.istft` (Inverse STFT with overlap-add).
+   - `torchaudio.transforms.MelSpectrogram(sample_rate, n_fft, n_mels)`: Triangular Mel-scale filterbank spectrogram extraction.
+5. **Time-Series, Sequential & Recurrent Networks**:
+   - Recurrent architectures: `nn.RNN`, `nn.LSTM`, `nn.GRU` with multi-step sequence processing and hidden state persistence.
+   - Speech & Alignment: `nn.CTCLoss` (Connectionist Temporal Classification loss).
+   - Long-Context Attention: `nn.SinusoidalPositionalEncoding` and `nn.ALiBi` (Attention with Linear Biases).
+6. **Sparse Tensors & Graph Computation**:
+   - Sparse formats: `torch.sparse_coo_tensor(indices, values, size)` and `torch.sparse_csr_tensor(crow_indices, col_indices, values, size)`.
+   - Operations: `torch.sparse.mm(sparse, dense)` (SpMM matrix multiplication), `.to_dense()`, `.indices()`, `.values()`, `.nnz()`.
+
+```powershell
+# Run the complete verified Frontiers suite:
+rudy examples/144_torch_advanced_frontiers_suite.rdy
 ```
 
 ### 🤖 Built-In Rudy AI Agent Skills Ecosystem (`.agents/skills/`)

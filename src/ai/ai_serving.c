@@ -222,6 +222,38 @@ static bool parseToolCallFromOutput(const char* text, char* outToolName, size_t 
 // 1. Server Creation & Configuration
 // =============================================================================
 
+Value torchServingPagedBlockPoolNative(int argCount, Value* args) {
+    int totalBlocks = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : 1024;
+    int blockSize = (argCount >= 2 && IS_NUMBER(args[1])) ? (int)AS_NUMBER(args[1]) : 16;
+    if (totalBlocks <= 0) totalBlocks = 1024;
+    if (blockSize <= 0) blockSize = 16;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("PagedBlockPool", 14)));
+    dictSetByCString(d, "total_blocks", INT_VAL(totalBlocks));
+    dictSetByCString(d, "free_blocks", INT_VAL(totalBlocks));
+    dictSetByCString(d, "allocated_blocks", INT_VAL(0));
+    dictSetByCString(d, "block_size", INT_VAL(blockSize));
+    dictSetByCString(d, "next_block_id", INT_VAL(1));
+    return pop();
+}
+
+Value torchServingContinuousBatchSchedulerNative(int argCount, Value* args) {
+    int maxBatchSize = (argCount >= 1 && IS_NUMBER(args[0])) ? (int)AS_NUMBER(args[0]) : 32;
+    if (maxBatchSize <= 0) maxBatchSize = 32;
+
+    ObjDict* d = newDict();
+    push(OBJ_VAL(d));
+    dictSetByCString(d, "type", OBJ_VAL(copyString("ContinuousBatchScheduler", 24)));
+    dictSetByCString(d, "max_batch_size", INT_VAL(maxBatchSize));
+    dictSetByCString(d, "active_requests", INT_VAL(0));
+    dictSetByCString(d, "queued_requests", INT_VAL(0));
+    dictSetByCString(d, "completed_requests", INT_VAL(0));
+    dictSetByCString(d, "throughput_tok_per_sec", NUMBER_VAL(0.0));
+    return pop();
+}
+
 Value torchServingCreateServerNative(int argCount, Value* args) {
     Value modelVal = (argCount >= 1) ? args[0] : NONE_VAL;
     Value tokVal = (argCount >= 2) ? args[1] : NONE_VAL;
@@ -238,6 +270,8 @@ Value torchServingCreateServerNative(int argCount, Value* args) {
     dictSetByCString(d, "host", OBJ_VAL(copyString(host, (int)strlen(host))));
     dictSetByCString(d, "model_name", OBJ_VAL(copyString(modelName, (int)strlen(modelName))));
     dictSetByCString(d, "status", OBJ_VAL(copyString("initialized", 11)));
+    dictSetByCString(d, "paged_pool", torchServingPagedBlockPoolNative(0, NULL));
+    dictSetByCString(d, "scheduler", torchServingContinuousBatchSchedulerNative(0, NULL));
 
     return pop();
 }
@@ -452,6 +486,22 @@ bool servingDispatchMethod(Value receiver, const char* methodName, int argCount,
     if (strcmp(methodName, "start") == 0) {
         *outResult = torchServingStartNative(1, &receiver);
         return true;
+    }
+
+    if (strcmp(methodName, "paged_pool") == 0 || strcmp(methodName, "get_paged_pool") == 0) {
+        Value val;
+        if (dictGetByCString(d, "paged_pool", &val)) {
+            *outResult = val;
+            return true;
+        }
+    }
+
+    if (strcmp(methodName, "scheduler") == 0 || strcmp(methodName, "get_scheduler") == 0) {
+        Value val;
+        if (dictGetByCString(d, "scheduler", &val)) {
+            *outResult = val;
+            return true;
+        }
     }
 
     if (strcmp(methodName, "info") == 0 || strcmp(methodName, "get_info") == 0) {
@@ -2167,5 +2217,9 @@ void registerAiServingModules(ObjModule* torchMod) {
     defineNativeInTable(&serveMod->globals, "Server", torchServingCreateServerNative, -1);
     defineNativeInTable(&serveMod->globals, "handle_request", torchServingHandleRequestNative, -1);
     defineNativeInTable(&serveMod->globals, "start", torchServingStartNative, 1);
+    defineNativeInTable(&serveMod->globals, "PagedBlockPool", torchServingPagedBlockPoolNative, -1);
+    defineNativeInTable(&serveMod->globals, "ContinuousBatchScheduler", torchServingContinuousBatchSchedulerNative, -1);
     tableSet(&torchMod->globals, copyString("serving", 7), OBJ_VAL(serveMod));
+    defineNativeInTable(&torchMod->globals, "paged_block_pool", torchServingPagedBlockPoolNative, -1);
+    defineNativeInTable(&torchMod->globals, "continuous_batch_scheduler", torchServingContinuousBatchSchedulerNative, -1);
 }

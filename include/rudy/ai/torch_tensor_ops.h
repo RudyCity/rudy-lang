@@ -68,6 +68,20 @@ Value torchUniqueNative(int argCount, Value* args);
 Value torchBincountNative(int argCount, Value* args);
 Value torchErfNative(int argCount, Value* args);
 Value torchCumprodNative(int argCount, Value* args);
+// Audio & Signal Processing (torch.fft, STFT, Mel-Spectrogram)
+Value torchFftFftNative(int argCount, Value* args);
+Value torchFftIfftNative(int argCount, Value* args);
+Value torchFftRfftNative(int argCount, Value* args);
+Value torchFftIrfftNative(int argCount, Value* args);
+Value torchStftNative(int argCount, Value* args);
+Value torchIstftNative(int argCount, Value* args);
+Value torchMelSpectrogramNative(int argCount, Value* args);
+
+// Sparse Tensors & Graph Computation (torch.sparse)
+Value torchSparseCooTensorNative(int argCount, Value* args);
+Value torchSparseCsrTensorNative(int argCount, Value* args);
+Value torchSparseMmNative(int argCount, Value* args);
+Value torchSparseToDenseNative(int argCount, Value* args);
 
 // Registration into torch module
 void registerTorchTensorOpsModule(ObjModule* torchMod);

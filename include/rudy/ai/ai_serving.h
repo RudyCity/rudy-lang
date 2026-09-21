@@ -16,6 +16,8 @@ extern "C" {
 Value torchServingCreateServerNative(int argCount, Value* args);
 Value torchServingHandleRequestNative(int argCount, Value* args);
 Value torchServingStartNative(int argCount, Value* args);
+Value torchServingPagedBlockPoolNative(int argCount, Value* args);
+Value torchServingContinuousBatchSchedulerNative(int argCount, Value* args);
 Value openaiServeNative(int argCount, Value* args);
 
 bool servingDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult);

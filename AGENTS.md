@@ -49,6 +49,7 @@ rudy examples/140_gpu_autograd_neural_engine.rdy             # Native CUDA GPU A
 rudy examples/141_gpu_advanced_neural_architectures.rdy      # GPU LayerNorm, RoPE, Activations, SGD & CrossEntropy
 rudy examples/142_gpu_sdpa_and_extended_features.rdy        # GPU SDPA, GEMM, HuberLoss, SIMD math & CUDA telemetry
 rudy examples/143_torch_comprehensive_advanced_suite.rdy    # Comprehensive CV, losses, schedulers, linalg & tensor wrangling
+rudy examples/144_torch_advanced_frontiers_suite.rdy        # Advanced CUDA AMP, Paged Serving, Vision, Audio FFT & Sparse Tensors
 rudy skills examples                                        # Re-sync examples to ./examples/
 rudy skills rudy-examples                                   # Re-sync examples to ./rudy-examples/
 ```
@@ -160,6 +161,13 @@ rudy skills rudy-examples                                   # Re-sync examples t
     - **Analytical Autograd Loss Functions**: Full reverse autograd DAG backward pass analitis presisi tinggi untuk `nn.SmoothL1Loss` (robust regression), `nn.KLDivLoss` (Kullback-Leibler divergence), `nn.CosineEmbeddingLoss` (directional metric learning), `nn.TripletMarginLoss` (relative distance ranking), dan `nn.NLLLoss` (negative log-likelihood).
     - **Training Lifecycle & Learning Rate Schedulers**: Module state lifecycle (`model.train()`, `model.eval()`, `model.parameters()`, `model.zero_grad()`, `model.to(device)`), schedulers (`optim.lr_scheduler.ExponentialLR`, `MultiStepLR`, `ReduceLROnPlateau`), dan pipeline data `torch.utils.data` (`TensorDataset`, `random_split`, `DataLoader` dengan multi-batch chunking dan random shuffle).
     - **Advanced Tensor Wrangling & Math**: `torch.where`, `torch.stack`, `torch.cat`/`torch.concat`, `torch.split`, `torch.chunk`, `torch.unique` (dengan inverse indices dan counts), `torch.bincount`, `torch.erf` (Gauss error function), dan `torch.cumprod` (cumulative product).
+25. **Advanced Frontiers: High-Performance CUDA Training, Paged Serving, Vision Generative, Audio & Sparse Computation**:
+    - **Advanced CUDA Training & AMP**: FlashAttention-2 online softmax kernel via `F.flash_attention_2(q, k, v, is_causal=True)` with $O(1)$ SRAM-tiled working memory, Automatic Mixed Precision `torch.cuda.amp.GradScaler` and `torch.cuda.amp.autocast`, and `torch.optim.FusedAdamW`.
+    - **High-Concurrency Serving Architecture (`torch.serving` & `rudy serve`)**: PagedAttention virtual block pool memory management (`torch.serving.PagedBlockPool(total_blocks, block_size)`), continuous batching request iteration scheduling (`torch.serving.ContinuousBatchScheduler(max_batch_size)`), and request block table mapping.
+    - **Computer Vision & Generative Vision Modules**: `nn.ConvTranspose2d` (deconvolution), `nn.Upsample` (nearest & bilinear), `nn.PixelShuffle` (sub-pixel convolution), `nn.PatchEmbed` (ViT patch embeddings), and `torchvision.transforms` (`Compose`, `Resize`, `Normalize`, `RandomCrop`, `RandomHorizontalFlip`, `ToTensor`).
+    - **Audio & Signal Processing**: `torch.fft` Cooley-Tukey Radix-2 (`fft`, `ifft`, `rfft`, `irfft`), Short-Time Fourier Transform `torch.stft`, overlap-add synthesis `torch.istft`, and Mel filterbank `torchaudio.transforms.MelSpectrogram`.
+    - **Time-Series, Sequential & Recurrent Networks**: Recurrent cells `nn.RNN`, `nn.LSTM`, `nn.GRU`, speech loss `nn.CTCLoss`, `nn.SinusoidalPositionalEncoding`, and geometric attention bias `nn.ALiBi`.
+    - **Sparse Tensors & Graph Computation**: Coordinate list `torch.sparse_coo_tensor`, compressed sparse row `torch.sparse_csr_tensor`, Sparse-Dense matrix multiplication `torch.sparse.mm`, and de-sparsification `.to_dense()`.
 
 ---
 
