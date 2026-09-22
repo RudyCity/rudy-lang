@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -85,7 +85,7 @@ EOF
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -118,7 +118,7 @@ EOF
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -154,7 +154,7 @@ EOF
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo for metadata
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Download all binary artifacts
         uses: actions/download-artifact@v4
