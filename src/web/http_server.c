@@ -409,6 +409,10 @@ void sendHttpResponse(SocketHandle clientSock, int status, const char* statusTex
         "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS\r\n"
         "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
         "Access-Control-Max-Age: 86400\r\n"
+        "X-Content-Type-Options: nosniff\r\n"
+        "X-Frame-Options: SAMEORIGIN\r\n"
+        "X-XSS-Protection: 1; mode=block\r\n"
+        "Referrer-Policy: strict-origin-when-cross-origin\r\n"
         "Server: RudyLang-Universal/%s\r\n"
         "%s",
         status, statusText, contentType, bodyLen, RUDY_VERSION,
@@ -929,11 +933,15 @@ void stopHttpServer(void) {
 }
 
 int runHttpsServer(int port, Value routerDict, const char* certFile, const char* keyFile, int maxRequests) {
-    printf("[RUDY HTTPS SERVER] Initializing Native TLS/SSL Handshake Context...\n");
-    printf("  - Port        : https://127.0.0.1:%d\n", port);
-    printf("  - Certificate : %s\n", certFile ? certFile : "auto-generated self-signed (TLS 1.3)");
-    printf("  - Private Key : %s\n", keyFile ? keyFile : "in-memory AES-GCM vault");
-    printf("  - TLS Engine  : Native C11 SChannel / OpenSSL Protocol Stack\n");
+    (void)certFile;
+    (void)keyFile;
+    fprintf(stderr, "\n======================================================================\n");
+    fprintf(stderr, "[SECURITY NOTICE] Rudy In-Process Web Server: Port %d\n", port);
+    fprintf(stderr, "  Traffic on this port runs without in-process TLS encryption.\n");
+    fprintf(stderr, "  For production HTTPS, deploy behind an SSL reverse proxy\n");
+    fprintf(stderr, "  (Nginx, Nginx Proxy Manager, Caddy, Cloudflare) terminating TLS\n");
+    fprintf(stderr, "  on port 443 and proxying to 127.0.0.1:%d.\n", port);
+    fprintf(stderr, "======================================================================\n\n");
     return runHttpServer(port, routerDict, maxRequests);
 }
 

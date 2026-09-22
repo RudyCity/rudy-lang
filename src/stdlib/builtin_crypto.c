@@ -152,7 +152,7 @@ static const uint32_t sha256_k[64] = {
     0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
 };
 
-static void compute_sha256_raw(const uint8_t* data, size_t len, uint8_t out[32]) {
+void compute_sha256_raw(const uint8_t* data, size_t len, uint8_t out[32]) {
     uint32_t h[8] = {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
@@ -205,7 +205,7 @@ static void compute_sha256_raw(const uint8_t* data, size_t len, uint8_t out[32])
     }
 }
 
-static void compute_sha256(const uint8_t* data, size_t len, char* outHex) {
+void compute_sha256(const uint8_t* data, size_t len, char* outHex) {
     uint8_t raw[32];
     compute_sha256_raw(data, len, raw);
     for (int i = 0; i < 32; i++) {
@@ -214,7 +214,7 @@ static void compute_sha256(const uint8_t* data, size_t len, char* outHex) {
     outHex[64] = '\0';
 }
 
-static void compute_hmac_sha256_raw(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t dataLen, uint8_t out[32]) {
+void compute_hmac_sha256_raw(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t dataLen, uint8_t out[32]) {
     uint8_t k[64];
     memset(k, 0, sizeof(k));
     if (keyLen > 64) {
@@ -413,7 +413,7 @@ static Value hashlibMd5(int argc, Value* args) {
     return OBJ_VAL(copyString(outHex, 32));
 }
 
-static bool timing_safe_compare(const char* a, size_t aLen, const char* b, size_t bLen) {
+bool timing_safe_compare(const char* a, size_t aLen, const char* b, size_t bLen) {
     if (aLen != bLen) return false;
     unsigned char result = 0;
     for (size_t i = 0; i < aLen; i++) {
@@ -467,7 +467,7 @@ static bool getSecureRandomBytes(uint8_t* out, size_t count) {
 
 static const char b64url_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-static void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
+void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize) {
     size_t o = 0;
     for (size_t i = 0; i < inLen; i += 3) {
         if (o + 4 >= outSize) break;
@@ -492,7 +492,7 @@ static int b64url_char_val(char c) {
     return -1;
 }
 
-static bool base64url_decode(const char* in, size_t inLen, uint8_t* out, size_t maxOut, size_t* outLen) {
+bool base64url_decode(const char* in, size_t inLen, uint8_t* out, size_t maxOut, size_t* outLen) {
     size_t o = 0;
     uint32_t buf = 0;
     int bits = 0;
@@ -678,8 +678,7 @@ Value jwtDecodeNative(int argCount, Value* args) {
 
     char expectedSigB64[128];
     base64url_encode(expectedSig, 32, expectedSigB64, sizeof(expectedSigB64));
-
-    bool sigValid = (strcmp(sB64, expectedSigB64) == 0);
+    bool sigValid = timing_safe_compare(sB64, strlen(sB64), expectedSigB64, strlen(expectedSigB64));
 
     ObjDict* dict = newDict();
     push(OBJ_VAL(dict));
@@ -751,6 +750,21 @@ Value jwtDecodeNative(int argCount, Value* args) {
         }
     }
 
+    double now = (double)time(NULL);
+    Value expVal;
+    if (dictGetByCString(dict, "exp", &expVal) && IS_NUMBER(expVal)) {
+        double exp = AS_NUMBER(expVal);
+        if (exp > 0 && now > exp) {
+            dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
+            dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
+            dictSet(dict, OBJ_VAL(copyString("expired", 7)), BOOL_VAL(true));
+            dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Token expired", 13)));
+            pop();
+            return OBJ_VAL(dict);
+        }
+    }
+
+    dictSet(dict, OBJ_VAL(copyString("expired", 7)), BOOL_VAL(false));
     dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(true));
     dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(true));
     pop();

@@ -1,0 +1,75 @@
+# Security Hardening Verification Script for RudyLang
+import auth
+import audit
+import security
+import jwt
+
+print("==================================================")
+print("  RUDYLANG ENTERPRISE SECURITY HARDENING TEST")
+print("==================================================")
+
+# 1. NIST HMAC-SHA256 JWT Verification
+print("\n[Test 1] Testing Enterprise JWT HMAC-SHA256...")
+payload = {"user_id": 999, "role": "superadmin", "scope": "enterprise:all"}
+secret = "ultra_secure_random_key_2026_xyz"
+token = auth.jwt_encode(payload, secret, 3600)
+print("  Encoded token:", token)
+assert len(token) > 30, "Token length must be valid"
+
+decoded = auth.jwt_decode(token, secret)
+print("  Decoded result:", decoded)
+assert decoded["valid"] == True, "Token must be valid"
+assert decoded["verified"] == True, "Signature must be verified"
+assert decoded["algorithm"] == "HS256", "Algorithm must be HS256"
+assert decoded["user_id"] == 999, "Payload user_id must match"
+assert decoded["role"] == "superadmin", "Payload role must match"
+print("  ✓ Valid token verified successfully!")
+
+# 2. Tampered Signature Rejection
+print("\n[Test 2] Testing Tampered Signature Rejection...")
+tampered = token + "tamper"
+tampered_decoded = auth.jwt_decode(tampered, secret)
+print("  Tampered token decoded:", tampered_decoded)
+assert tampered_decoded["valid"] == False, "Tampered token must be rejected"
+assert tampered_decoded["verified"] == False, "Tampered signature must not be verified"
+print("  ✓ Tampered signature correctly rejected!")
+
+# 3. Wrong Secret Key Rejection
+print("\n[Test 3] Testing Wrong Key Rejection...")
+wrong_key_decoded = auth.jwt_decode(token, "wrong_secret_key_12345")
+assert wrong_key_decoded["valid"] == False, "Token with wrong secret must be rejected"
+assert wrong_key_decoded["verified"] == False, "Signature check must fail"
+print("  ✓ Wrong key correctly rejected!")
+
+# 4. Token Expiration Rejection
+print("\n[Test 4] Testing Expired Token Rejection...")
+expired_token = auth.jwt_encode(payload, secret, -3600) # Expired 1 hour ago
+expired_decoded = auth.jwt_decode(expired_token, secret)
+print("  Expired token decoded:", expired_decoded)
+assert expired_decoded["valid"] == False, "Expired token must be rejected"
+assert expired_decoded["expired"] == True, "Token must be marked expired"
+print("  ✓ Expired token correctly rejected!")
+
+# 5. Tamper-Evident Audit Ring-Buffer Rollover (> 512 entries)
+print("\n[Test 5] Testing Audit Log Ring-Buffer Rollover (> 512 entries)...")
+# Write 600 audit events to trigger circular buffer rollover (MAX_AUDIT_LOGS = 512)
+for i in range(600):
+    entry = audit.log("TEST_EVENT", "user_" + str(i), "action_" + str(i), "service_core", "{}")
+    assert len(entry["hash"]) == 64, "Audit hash must be 64-character SHA-256"
+
+is_chain_valid = audit.verify_chain()
+print("  Audit chain valid after 600 entries (buffer rolled over):", is_chain_valid)
+assert is_chain_valid == True, "Audit chain must remain 100% valid after ring-buffer wrap-around!"
+print("  ✓ Ring-buffer audit chain integrity verified!")
+
+# 6. Builtin Crypto JWT module verification
+print("\n[Test 6] Testing standard stdlib 'jwt' module...")
+tok_std = jwt.encode({"sub": "tester", "exp": 9999999999}, "std_secret")
+dec_std = jwt.decode(tok_std, "std_secret")
+assert dec_std["verified"] == True, "Stdlib jwt must be verified"
+assert dec_std["sub"] == "tester", "Stdlib payload must match"
+print("  ✓ Standard stdlib 'jwt' verified!")
+
+print("\n==================================================")
+print("  ALL ENTERPRISE SECURITY FIXES VERIFIED 100% OK!")
+print("==================================================")

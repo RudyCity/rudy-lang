@@ -10,6 +10,7 @@
 #include "rudy/ai/ai_mlx_converter.h"
 #include "rudy/ai/onnx_import.h"
 #include "rudy/stdlib/builtin.h"
+#include "rudy/stdlib/builtin_internal.h"
 #include "rudy/web/http_server.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/value.h"
@@ -1932,7 +1933,7 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     const char* eol = strchr(bearer, '\r');
                     if (!eol) eol = strchr(bearer, '\n');
                     size_t tokenLen = eol ? (size_t)(eol - bearer) : strlen(bearer);
-                    if (strlen(s_serveApiKey) == tokenLen && memcmp(bearer, s_serveApiKey, tokenLen) == 0) {
+                    if (timing_safe_compare(bearer, tokenLen, s_serveApiKey, strlen(s_serveApiKey))) {
                         authOk = true;
                     }
                 }
@@ -1948,7 +1949,7 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                         const char* eol = strchr(colon, '\r');
                         if (!eol) eol = strchr(colon, '\n');
                         size_t tokenLen = eol ? (size_t)(eol - colon) : strlen(colon);
-                        if (strlen(s_serveApiKey) == tokenLen && memcmp(colon, s_serveApiKey, tokenLen) == 0) {
+                        if (timing_safe_compare(colon, tokenLen, s_serveApiKey, strlen(s_serveApiKey))) {
                             authOk = true;
                         }
                     }

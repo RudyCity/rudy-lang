@@ -59,6 +59,14 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected);
 Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql);
 Value jwtDecodeNative(int argCount, Value* args);
 
+// Cryptographic and hashing primitives shared across runtime & enterprise
+void compute_sha256_raw(const uint8_t* data, size_t len, uint8_t out[32]);
+void compute_sha256(const uint8_t* data, size_t len, char* outHex);
+void compute_hmac_sha256_raw(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t dataLen, uint8_t out[32]);
+bool timing_safe_compare(const char* a, size_t aLen, const char* b, size_t bLen);
+void base64url_encode(const uint8_t* in, size_t inLen, char* out, size_t outSize);
+bool base64url_decode(const char* in, size_t inLen, uint8_t* out, size_t maxOut, size_t* outLen);
+
 static inline ObjList* newListWithCapacity(int capacity) {
     ObjList* list = newList();
     if (capacity > 0) {
