@@ -1,24 +1,91 @@
 name: CI
 
-# H-2: Continuous integration matrix enforcing zero warnings on all targets.
-# Triggered on every push and every pull request to master.
+# Lean & Quota-Optimized CI for Private Repositories.
+# - On every push to master/main: runs lightweight Linux (GCC) & version-sync (~2 mins total).
+# - On pull requests & manual dispatch: runs full matrix (Windows, macOS, ASan, Fuzz, Coverage).
 
 on:
   push:
-    branches: [master, main, develop]
+    branches: [master, main]
   pull_request:
-    branches: [master, main, develop]
+    branches: [master, main]
+  workflow_dispatch:
 
 jobs:
-  build:
+  # ---------------------------------------------------------------------------
+  # Fast Linux Core Build & Test (Runs on every push to master, ~2 mins)
+  # ---------------------------------------------------------------------------
+  build-linux:
+    name: Linux (GCC) - Core Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install Linux build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Configure (Release, -Werror)
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DRUDY_WERROR=ON
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run unit tests
+        shell: bash
+        run: ./build/rudy_test
+
+      - name: Run threading tests
+        shell: bash
+        run: ./build/rudy_test_threads
+
+      - name: Run socket tests
+        shell: bash
+        run: ./build/rudy_test_socket_posix
+
+      - name: "Smoke test: hello world"
+        shell: bash
+        run: ./build/rudy examples/01_hello.rdy
+
+  # ---------------------------------------------------------------------------
+  # Single Source of Truth guard (Sub-second runtime)
+  # ---------------------------------------------------------------------------
+  version-sync:
+    name: version-sync (single source of truth)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build rudy_version_check
+        run: |
+          gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -pedantic \
+              -Iinclude tests/test_version_sync.c \
+              tests/test_version_sync_runner.c \
+              -o rudy_version_check
+      - name: Run version-sync check
+        run: ./rudy_version_check
+      - name: Cross-check with tools/sync-version.sh
+        run: |
+          chmod +x tools/sync-version.sh
+          tools/sync-version.sh --check
+
+  # ---------------------------------------------------------------------------
+  # Heavy Cross-Platform Matrix (Windows 2x & macOS 10x quota multiplier)
+  # ONLY runs on PRs or manual workflow dispatch to protect private repo minutes.
+  # ---------------------------------------------------------------------------
+  build-cross-platform:
     name: ${{ matrix.os }} / ${{ matrix.compiler }}
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            compiler: gcc
           - os: ubuntu-latest
             compiler: clang
           - os: macos-latest
@@ -28,8 +95,6 @@ jobs:
 
     steps:
       - name: Checkout
-        # v5 ships with Node 24; v4 still uses Node 20 which is
-        # deprecated on GitHub-hosted runners as of 2025-09-19.
         uses: actions/checkout@v5
         with:
           submodules: recursive
@@ -38,7 +103,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake
+          sudo apt-get install -y build-essential cmake clang
 
       - name: Install macOS build deps
         if: runner.os == 'macOS'
@@ -62,7 +127,6 @@ jobs:
         shell: bash
         run: |
           if [ -f build/rudy_test ]; then
-            ./build/ruby_test || true   # guard typo
             ./build/rudy_test
           else
             ./build/Release/rudy_test.exe
@@ -95,8 +159,12 @@ jobs:
             ./build/Release/rudy.exe examples/01_hello.rdy
           fi
 
+  # ---------------------------------------------------------------------------
+  # Deep Quality & Diagnostics (PRs and manual dispatch only)
+  # ---------------------------------------------------------------------------
   clang-tidy:
     name: clang-tidy (Linux, GCC)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -110,41 +178,9 @@ jobs:
             clang-tidy "$f" -- -Iinclude $(pkg-config --cflags 2>/dev/null || true) || true
           done
 
-  # Single Source of Truth guard: RUDY_VERSION in include/rudy/common.h
-  # must match the README.md banner and the CHANGELOG.md top entry.
-  # This catches drift the version-bump workflow might miss. The test
-  # is a tiny standalone C binary (rudy_version_check) so this job
-  # is sub-second and runs in parallel with the heavy `build` job.
-  version-sync:
-    name: version-sync (single source of truth)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build rudy_version_check
-        run: |
-          gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -pedantic \
-              -Iinclude tests/test_version_sync.c \
-              tests/test_version_sync_runner.c \
-              -o rudy_version_check
-      - name: Run version-sync check
-        run: ./rudy_version_check
-      - name: Cross-check with tools/sync-version.sh
-        # Belt-and-suspenders: the shell script is the manual
-        # escape hatch, so it must also report "in sync".
-        run: |
-          chmod +x tools/sync-version.sh
-          tools/sync-version.sh --check
-
-  # G-8: AddressSanitizer + UndefinedBehaviorSanitizer on Linux.
-  # Catches:
-  #   - use-after-free, heap-buffer-overflow, stack-buffer-overflow
-  #   - integer overflow (UBSan), null deref, misaligned access
-  #   - leaks (LSan)
-  # Linux only: macOS ASan has known issues with mprotect in
-  # some versions, and Windows MSVC ASan requires a separate
-  # build configuration that we will add in a follow-up.
   asan:
     name: ASan + UBSan (Linux, Clang)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -158,11 +194,6 @@ jobs:
           sudo apt-get install -y build-essential cmake clang
 
       - name: Configure (Debug, ASan + UBSan)
-        # -fsanitize=address,undefined : enable both sanitizers
-        # -fno-omit-frame-pointer      : better stack traces
-        # -O1                          : best signal-to-noise for ASan
-        # -g                           : debug info for the report
-        # -fno-sanitize-recover=all    : make UB fatal (don't continue)
         run: |
           export CC=clang
           export CXX=clang++
@@ -176,9 +207,6 @@ jobs:
 
       - name: Run unit tests under ASan
         run: |
-          # ASan reports to stderr and exits with non-zero on finding.
-          # We want to capture the full log if it fails, so we save
-          # the output to a file and `tee` it to the workflow log.
           set +e
           ./build-asan/rudy_test 2>&1 | tee asan-rudy_test.log
           rc=${PIPESTATUS[0]}
@@ -197,10 +225,7 @@ jobs:
             exit "$rc"
           fi
 
-      - name: Run a 24-hour-looping stress example
-        # Run the existing benchmarks under ASan to catch allocator
-        # misuses that only show up under load. A short timeout keeps
-        # CI under 5 minutes.
+      - name: Run a stress example
         run: |
           set +e
           timeout 60 ./build-asan/rudy benchmarks/01_fib.rdy 2>&1 | tee asan-fib.log
@@ -209,7 +234,7 @@ jobs:
             echo "::error::benchmark 01_fib.rdy exited with $rc under ASan"
             exit "$rc"
           fi
-          echo "ASan run completed (rc=$rc, 124=timeout which is OK)"
+          echo "ASan run completed (rc=$rc)"
 
       - name: Upload ASan logs on failure
         if: failure()
@@ -219,17 +244,10 @@ jobs:
           path: asan-*.log
           retention-days: 7
 
-  # G-6: Code coverage in CI.
-  # Uses --coverage (gcc/clang), runs the full test suite, and
-  # generates a Cobertura XML report for codecov.io ingestion.
-  # Linux only: gcov/lcov are Linux-native.
   coverage:
     name: Coverage (Linux, gcc + lcov)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # Override the global push trigger: coverage only runs on
-    # pushes to master and on PRs. We don't need coverage on
-    # every feature branch push.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -242,10 +260,6 @@ jobs:
           sudo apt-get install -y build-essential cmake lcov
 
       - name: Configure (Debug, --coverage)
-        # --coverage is shorthand for -fprofile-arcs -ftest-coverage
-        # (linker) and -fprofile-arcs (compiler). Debug build, no
-        # optimization: the coverage report is more accurate when
-        # the compiler doesn't reorder branches.
         run: |
           cmake -B build-cov \
             -DCMAKE_BUILD_TYPE=Debug \
@@ -256,10 +270,7 @@ jobs:
         run: cmake --build build-cov --config Debug --parallel 2
 
       - name: Reset counters
-        # lcov needs a "baseline" of zero before the test run, so
-        # we don't accidentally include build-time coverage.
-        run: |
-          lcov --directory build-cov --zerocounters
+        run: lcov --directory build-cov --zerocounters
 
       - name: Run unit tests
         run: ./build-cov/rudy_test
@@ -284,8 +295,6 @@ jobs:
                --rc lcov_branch_coverage=1
 
       - name: Filter out non-source files
-        # lcov includes system headers and stdlib by default. Strip
-        # them so the report is "what's covered in *our* code".
         run: |
           lcov --remove coverage.info \
                '/usr/*' \
@@ -301,9 +310,8 @@ jobs:
                --output-file coverage.info \
                --rc lcov_branch_coverage=1 || true
 
-      - name: Generate Cobertura XML (for codecov.io)
+      - name: Generate Cobertura XML
         run: |
-          # genhtml also produces a human-readable HTML report.
           genhtml coverage.info \
                   --output-directory coverage-html \
                   --rc lcov_branch_coverage=1 \
@@ -311,8 +319,6 @@ jobs:
           genhtml coverage.info \
                   --output-directory coverage-html \
                   --rc lcov_branch_coverage=1 || true
-          # Cobertura XML is what codecov.io ingests. lcov
-          # doesn't emit it directly, but `lcov_cobertura` does.
           pip install lcov_cobertura
           lcov_cobertura coverage.info --output coverage.xml --base-dir .
 
@@ -336,10 +342,6 @@ jobs:
           path: coverage.xml
           retention-days: 14
 
-      # G-5: Send the report to codecov.io.
-      # The CODECOV_TOKEN secret must be set in the GitHub repo
-      # settings. The action works without a token for public
-      # repos; private repos need one.
       - name: Upload to codecov.io
         if: always()
         uses: codecov/codecov-action@v4
@@ -348,16 +350,12 @@ jobs:
           flags: linux-coverage
           fail_ci_if_error: false
           verbose: true
-          # The token, if set, comes from the repo secrets.
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  # G-7: libFuzzer harness for the compiler.
-  # Runs for 60 seconds per CI invocation. On crash, the
-  # reproducer is uploaded as a workflow artifact.
   fuzz:
     name: Fuzz (Linux, libFuzzer)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -373,12 +371,9 @@ jobs:
         run: chmod +x fuzz/build.sh
 
       - name: Build
-        # CC=clang is required: libFuzzer is a clang feature.
         run: CC=clang ./fuzz/build.sh
 
       - name: Run for 60 seconds
-        # libFuzzer exits with 0 on timeout, 77 on crash.
-        # The CI catches the crash and uploads the reproducer.
         run: |
           set +e
           mkdir -p fuzz/build
@@ -387,8 +382,6 @@ jobs:
             -print_final_stats=1 \
             -artifact_prefix=fuzz/build/ 2>&1 | tee fuzz.log
           rc=${PIPESTATUS[0]}
-          # Exit code 77 = libFuzzer-found crash. Save the
-          # reproducer (libFuzzer writes it to artifact_prefix).
           if [ "$rc" -eq 77 ] || grep -q '==.*ERROR' fuzz.log; then
             echo "::error::Fuzzer found a crash (rc=$rc)"
             exit 1

@@ -29,8 +29,6 @@ name: Auto-bump version
 on:
   schedule:
     - cron: "0 9 * * 1"   # Mondays at 09:00 UTC
-  push:
-    branches: [master]
   workflow_dispatch:        # manual trigger for ad-hoc bumps
 
 permissions:

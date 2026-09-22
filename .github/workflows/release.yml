@@ -1,0 +1,200 @@
+name: Release Prebuilt Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave blank to use RUDY_VERSION from common.h)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Configure CMake (Release)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Rudy
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Strip debug symbols
+        run: strip build/rudy
+
+      - name: Smoke test
+        run: ./build/rudy examples/01_hello.rdy
+
+      - name: Extract version
+        id: ver
+        run: |
+          VERSION=$(grep -oP 'RUDY_VERSION "\K[^"]+' include/rudy/common.h)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building packages for Rudy v$VERSION"
+
+      - name: Package tar.gz & deb
+        run: |
+          mkdir -p dist
+          # 1. Standalone archive
+          tar -czvf dist/rudy-linux-x86_64.tar.gz -C build rudy
+
+          # 2. Debian / Ubuntu package
+          RAW_VER="${{ steps.ver.outputs.version }}"
+          PKG_DIR="rudy-deb"
+          mkdir -p "$PKG_DIR/usr/local/bin"
+          mkdir -p "$PKG_DIR/DEBIAN"
+          cp build/rudy "$PKG_DIR/usr/local/bin/rudy"
+          chmod 755 "$PKG_DIR/usr/local/bin/rudy"
+          cat <<EOF > "$PKG_DIR/DEBIAN/control"
+Package: rudy
+Version: ${RAW_VER}
+Section: devel
+Priority: optional
+Architecture: amd64
+Maintainer: Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>
+Description: Modern dynamic programming language with ANSI C11 runtime, AI engine, and polyglot ecosystem.
+EOF
+          dpkg-deb --build "$PKG_DIR" "dist/rudy_${RAW_VER}_amd64.deb"
+          # Also symlink generic rudy_amd64.deb for simple download URLs
+          cp "dist/rudy_${RAW_VER}_amd64.deb" "dist/rudy_amd64.deb"
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-binaries
+          path: dist/*
+
+  build-windows:
+    name: Build Windows x86_64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: choco install -y cmake
+
+      - name: Configure CMake (Release)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Rudy
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Smoke test
+        run: .\build\Release\rudy.exe examples\01_hello.rdy
+
+      - name: Package ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Compress-Archive -Path build\Release\rudy.exe -DestinationPath dist\rudy-windows-x86_64.zip
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-binaries
+          path: dist/*
+
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: brew install cmake
+
+      - name: Configure CMake (Release)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Rudy
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Strip debug symbols
+        run: strip build/rudy
+
+      - name: Smoke test
+        run: ./build/rudy examples/01_hello.rdy
+
+      - name: Package tar.gz
+        run: |
+          mkdir -p dist
+          tar -czvf dist/rudy-macos-arm64.tar.gz -C build rudy
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-binaries
+          path: dist/*
+
+  publish-release:
+    name: Publish Release & Upload Assets
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo for metadata
+        uses: actions/checkout@v5
+
+      - name: Download all binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate Checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          ls -la
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Determine tag
+          TAG_NAME="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$TAG_NAME" ] || [[ ! "$TAG_NAME" =~ ^v[0-9] ]]; then
+            INPUT_TAG="${{ github.event.inputs.tag }}"
+            if [ -n "$INPUT_TAG" ]; then
+              TAG_NAME="$INPUT_TAG"
+            else
+              COMMON_VER=$(grep -oP 'RUDY_VERSION "\K[^"]+' include/rudy/common.h)
+              TAG_NAME="v$COMMON_VER"
+            fi
+          fi
+
+          echo "Publishing release for tag: $TAG_NAME"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME already exists. Updating release assets..."
+          else
+            gh release create "$TAG_NAME" \
+              --title "RudyLang Release $TAG_NAME" \
+              --notes "Automated prebuilt standalone binaries for RudyLang ($TAG_NAME)." \
+              --draft=false \
+              --prerelease=false
+          fi
+
+          gh release upload "$TAG_NAME" release-assets/* --clobber
+          echo "All release binaries successfully uploaded to GitHub Release $TAG_NAME!"

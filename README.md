@@ -2138,7 +2138,30 @@ rudy-lang\
 
 ---
 
-## ðŸ› ï¸ Build & Execution Guide
+## ⚡ Quick Install (Zero Build / Prebuilt Standalone Binary)
+
+Install precompiled Rudy binaries in seconds without installing compilers (`gcc`, `make`, `cmake`):
+
+#### Linux & macOS (1-Liner):
+```bash
+curl -fsSL https://raw.githubusercontent.com/RudyCity/rudy-lang/master/scripts/get-rudy.sh | sudo bash
+```
+*(Or run without `sudo` to install locally into `~/.local/bin`)*
+
+#### Windows (PowerShell 1-Liner):
+```powershell
+irm https://raw.githubusercontent.com/RudyCity/rudy-lang/master/scripts/get-rudy.ps1 | iex
+```
+
+#### Ubuntu / Debian (.deb Package):
+```bash
+wget https://github.com/RudyCity/rudy-lang/releases/latest/download/rudy_amd64.deb
+sudo dpkg -i rudy_amd64.deb
+```
+
+---
+
+## ðŸ› ï¸  Build & Execution Guide
 
 ### 1. Building with CMake (Windows / Linux / macOS)
 ```powershell
