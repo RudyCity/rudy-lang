@@ -2,6 +2,7 @@
 #include "rudy/web/web_features.h"
 #include "rudy/web/web_framework.h"
 #include "rudy/web/web_async.h"
+#include "rudy/web/http_server.h"
 #include "rudy/core/memory.h"
 #include "rudy/core/object.h"
 #include "rudy/core/value.h"
@@ -413,11 +414,44 @@ Value webStaticFileNative(int argc, Value* args) {
 }
 
 Value webOpenApiSpecNative(int argc, Value* args) {
-    (void)argc; (void)args;
     AsyncWebApp* app = createAsyncApp("RudyAPI", 8080);
-    asyncAppAddRoute(app, "GET", "/api/users", NONE_VAL);
-    asyncAppAddRoute(app, "POST", "/api/users", NONE_VAL);
-    asyncAppAddRoute(app, "GET", "/api/users/:id", NONE_VAL);
+    ObjDict* routerDict = NULL;
+
+    if (argc >= 1 && IS_DICT(args[0])) {
+        routerDict = AS_DICT(args[0]);
+    } else {
+        Value currentRouter = getHttpServerRouter();
+        if (IS_DICT(currentRouter)) {
+            routerDict = AS_DICT(currentRouter);
+        }
+    }
+
+    if (routerDict) {
+        Value routesVal;
+        if (dictGetByCString(routerDict, "routes", &routesVal) && IS_DICT(routesVal)) {
+            routerDict = AS_DICT(routesVal);
+        }
+        for (int i = 0; i < routerDict->capacity; i++) {
+            if (routerDict->entries[i].isOccupied && !routerDict->entries[i].isTombstone) {
+                if (IS_STRING(routerDict->entries[i].key)) {
+                    const char* key = AS_CSTRING(routerDict->entries[i].key);
+                    const char* space = strchr(key, ' ');
+                    if (space) {
+                        char method[16];
+                        size_t mLen = (size_t)(space - key);
+                        if (mLen >= sizeof(method)) mLen = sizeof(method) - 1;
+                        memcpy(method, key, mLen);
+                        method[mLen] = '\0';
+                        const char* path = space + 1;
+                        asyncAppAddRoute(app, method, path, routerDict->entries[i].value);
+                    } else if (key[0] == '/') {
+                        asyncAppAddRoute(app, "GET", key, routerDict->entries[i].value);
+                    }
+                }
+            }
+        }
+    }
+
     return generateOpenApiSpec(app);
 }
 

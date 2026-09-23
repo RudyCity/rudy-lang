@@ -1897,30 +1897,15 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             continue;
         }
 
-        if (strcmp(method, "GET") == 0 && (strcmp(path, "/health") == 0 || strcmp(path, "/v1/health") == 0)) {
-            time_t now = time(NULL);
-            char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (uptime: %llds) from %s\033[0m\n",
-                   timeBuf, path, (long long)(now - serverStartTime), clientIp);
-            fflush(stdout);
-            char respJson[512];
-            snprintf(respJson, sizeof(respJson),
-                "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
-                RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
-            sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-            free(rxBuf);
-            #ifdef _WIN32
-            shutdown(clientSock, SD_SEND);
-            #else
-            shutdown(clientSock, SHUT_WR);
-            #endif
-            CLOSE_SOCKET(clientSock);
-            continue;
-        }
-
-        // Check API key authentication if enabled
+        // Check API key authentication if enabled (SEC-11 & SEC-15)
         if (s_serveApiKey[0] != '\0') {
+            char* headerEnd = (char*)bodyStart;
+            char savedHdrChar = '\0';
+            if (headerEnd) {
+                savedHdrChar = *headerEnd;
+                *headerEnd = '\0';
+            }
+
             bool authOk = false;
             const char* authHdr = strstr(rxBuf, "Authorization:");
             if (!authHdr) authHdr = strstr(rxBuf, "authorization:");
@@ -1955,6 +1940,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     }
                 }
             }
+
+            if (headerEnd) {
+                *headerEnd = savedHdrChar;
+            }
+
             if (!authOk) {
                 char timeBuf[32];
                 getLogTimestamp(timeBuf, sizeof(timeBuf));
@@ -2019,6 +2009,29 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             s_reqTimestamps[s_reqHead] = now;
             s_reqHead = (s_reqHead + 1) % SERVE_MAX_TRACKED_REQS;
             if (s_reqCount < SERVE_MAX_TRACKED_REQS) s_reqCount++;
+        }
+
+        // Diagnostic health endpoint (authenticated if API key is active)
+        if (strcmp(method, "GET") == 0 && (strcmp(path, "/health") == 0 || strcmp(path, "/v1/health") == 0)) {
+            time_t now = time(NULL);
+            char timeBuf[32];
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (uptime: %llds) from %s\033[0m\n",
+                   timeBuf, path, (long long)(now - serverStartTime), clientIp);
+            fflush(stdout);
+            char respJson[512];
+            snprintf(respJson, sizeof(respJson),
+                "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
+                RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
+            sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+            free(rxBuf);
+            #ifdef _WIN32
+            shutdown(clientSock, SD_SEND);
+            #else
+            shutdown(clientSock, SHUT_WR);
+            #endif
+            CLOSE_SOCKET(clientSock);
+            continue;
         }
 
         if (strcmp(method, "GET") == 0 && (strcmp(path, "/v1/models") == 0 || strcmp(path, "/models") == 0)) {

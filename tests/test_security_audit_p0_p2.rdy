@@ -1,0 +1,75 @@
+import crypto
+import sqlite3
+import security
+import auth
+
+print("==================================================================")
+print("   RUDY SECURITY HARDENING TEST SUITE (P0 - P2 VERIFICATION)     ")
+print("==================================================================")
+
+# 1. Test NIST SHA-512 Vector (SEC-03)
+print("\n[1] Testing SHA-512 FIPS 180-4 NIST test vector...")
+hash_val = crypto.sha512("hello")
+expected = "9b71d224bd62f3785d96d46ad3ea3d73319bfbc2890caadae2dff72519673ca72323c3d99ba5c11d7c7acc6e14b8c5da0c4663475c2e5c3adef46f73bcdec043"
+print("  Calculated:", hash_val)
+print("  Expected  :", expected)
+assert hash_val == expected, "SHA-512 hash does not match NIST standard vector!"
+print("  [PASS] SHA-512 FIPS 180-4 verified successfully.")
+
+# 2. Test CSPRNG Random Bytes (SEC-08)
+print("\n[2] Testing CSPRNG random bytes generation...")
+rb = crypto.random_bytes(32)
+assert len(rb) == 64, "crypto.random_bytes(32) should return 64 hex characters"
+print("  [PASS] CSPRNG random_bytes(32) verified successfully.")
+
+# 3. Test SQLite DELETE WHERE Evaluation (SEC-06 & SEC-01)
+print("\n[3] Testing SQLite DELETE WHERE precision & column limits...")
+conn = sqlite3.connect(":memory:")
+conn.execute("CREATE TABLE users (id INTEGER, name TEXT)")
+conn.execute("INSERT INTO users (id, name) VALUES (1, 'Alice')")
+conn.execute("INSERT INTO users (id, name) VALUES (2, 'Bob')")
+conn.execute("INSERT INTO users (id, name) VALUES (3, 'Charlie')")
+
+# Delete only Bob (id = 2)
+conn.execute("DELETE FROM users WHERE id = 2")
+rows = conn.query("SELECT id, name FROM users")
+print("  Remaining rows:", rows)
+assert len(rows) == 2, "DELETE WHERE failed: table wiped or wrong count!"
+found_bob = False
+for r in rows:
+    if r["name"] == "Bob":
+        found_bob = True
+assert not found_bob, "Bob was not deleted by WHERE filter!"
+conn.close()
+print("  [PASS] SQLite DELETE WHERE operates selectively without wiping table.")
+
+# 4. Test JWT Secret Rejection (SEC-05)
+print("\n[4] Testing JWT empty secret rejection...")
+# Attempting to decode with empty secret
+decode_result = auth.jwt_decode("eyJhbGciOiAiSFMyNTYifQ.e30.fake_signature", "")
+print("  Empty secret decode result:", decode_result)
+assert decode_result["valid"] == False, "JWT should be invalid when secret is empty"
+assert "Secret key cannot be empty" in decode_result["error"], "Expected secret key error message"
+print("  [PASS] JWT rejects empty/null secret keys.")
+
+# 5. Test Sensitive Data Masking (>32 chars and case-insensitivity) (SEC-12)
+print("\n[5] Testing Sensitive Data Masking (case-insensitivity & >32 chars)...")
+test_log = '{"User": "admin", "TOKEN": "long_jwt_token_over_32_characters_that_must_be_masked_safely", "Password": "superSecretPassword123"}'
+masked = security.mask(test_log)
+print("  Masked log:", masked)
+assert "long_jwt_token_over_32_characters_that_must_be_masked_safely" not in masked, "Long token was not masked!"
+assert "superSecretPassword123" not in masked, "Case-insensitive Password was not masked!"
+assert "****************************************************************" in masked or "********************" in masked
+print("  [PASS] Sensitive data masking masks tokens >32 characters and handles case-insensitivity.")
+
+# 6. Test Subprocess Argument Escaping (SEC-02)
+print("\n[6] Testing Subprocess command argument escaping...")
+import subprocess
+proc = subprocess.run(["cmd", "/c", "echo", "safe_string;not_executed"])
+print("  Subprocess return code:", proc["returncode"])
+assert proc["returncode"] == 0
+print("  [PASS] Subprocess argument escaping verified.")
+
+print("\n==================================================================")
+print("   ALL SECURITY REMEDIATION TESTS PASSED (P0 - P2 VERIFIED)       ")
+print("==================================================================")

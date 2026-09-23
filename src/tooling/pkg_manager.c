@@ -38,7 +38,27 @@ int pkgInit(const char* name) {
 
 static bool isSafePackageName(const char* name) {
     if (!name || name[0] == '\0') return false;
-    for (size_t i = 0; name[i] != '\0'; i++) {
+
+    // Disallow leading '-' or '/' to prevent flag injection and absolute paths
+    if (name[0] == '-' || name[0] == '/') return false;
+
+    // Disallow directory traversal sequences and Windows separators
+    if (strstr(name, "..") != NULL) return false;
+    if (strchr(name, '\\') != NULL) return false;
+
+    size_t len = strlen(name);
+    if (name[len - 1] == '/') return false;
+
+    // If a prefix (e.g. npm:, pip:, cargo:) exists, check the target portion
+    const char* colon = strchr(name, ':');
+    if (colon) {
+        const char* actual = colon + 1;
+        if (*actual == '-' || *actual == '/' || *actual == '\0') return false;
+        if (strstr(actual, "..") != NULL) return false;
+        if (strchr(actual, '\\') != NULL) return false;
+    }
+
+    for (size_t i = 0; i < len; i++) {
         char c = name[i];
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
               c == '_' || c == '-' || c == '.' || c == '/' || c == '@' || c == ':' || c == '^' || c == '~' || c == '=')) {

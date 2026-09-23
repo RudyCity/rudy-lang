@@ -92,8 +92,33 @@ static Value subprocessRunNative(int argCount, Value* args) {
         for (int i = 0; i < list->items.count; i++) {
             if (IS_STRING(list->items.values[i])) {
                 const char* s = AS_CSTRING(list->items.values[i]);
-                int n = snprintf(cmdBuf + offset, sizeof(cmdBuf) - offset, "%s%s", (i > 0 ? " " : ""), s);
-                if (n > 0) offset += n;
+                if (i > 0 && offset < (int)sizeof(cmdBuf) - 1) {
+                    cmdBuf[offset++] = ' ';
+                    cmdBuf[offset] = '\0';
+                }
+                bool needQuote = false;
+                for (const char* cp = s; *cp; cp++) {
+                    if (*cp == ' ' || *cp == '\t' || *cp == '\"' || *cp == ';' || *cp == '&' ||
+                        *cp == '|' || *cp == '<' || *cp == '>' || *cp == '$' || *cp == '`' || *cp == '^') {
+                        needQuote = true;
+                        break;
+                    }
+                }
+                if (needQuote && offset < (int)sizeof(cmdBuf) - 1) {
+                    cmdBuf[offset++] = '\"';
+                }
+                for (const char* cp = s; *cp && offset < (int)sizeof(cmdBuf) - 2; cp++) {
+                    if (*cp == '\"') {
+                        cmdBuf[offset++] = '\\';
+                        cmdBuf[offset++] = '\"';
+                    } else {
+                        cmdBuf[offset++] = *cp;
+                    }
+                }
+                if (needQuote && offset < (int)sizeof(cmdBuf) - 1) {
+                    cmdBuf[offset++] = '\"';
+                }
+                cmdBuf[offset] = '\0';
             }
         }
     } else {

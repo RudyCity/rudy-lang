@@ -44,7 +44,11 @@ void initEnterpriseSecurity(void) {
 }
 
 Value jwtEncode(Value payloadDict, const char* secret, int expSeconds) {
-    const char* sec = (secret && secret[0] != '\0') ? secret : "default_secret";
+    if (!secret || secret[0] == '\0') {
+        runtimeError("ValueError: JWT secret key cannot be empty.");
+        return NONE_VAL;
+    }
+    const char* sec = secret;
     const char* headerJson = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
     char headerB64[128];
     base64url_encode((const uint8_t*)headerJson, strlen(headerJson), headerB64, sizeof(headerB64));
@@ -108,7 +112,15 @@ Value jwtDecode(const char* token, const char* secret) {
         return OBJ_VAL(dict);
     }
 
-    const char* sec = (secret && secret[0] != '\0') ? secret : "default_secret";
+    if (!secret || secret[0] == '\0') {
+        dictSet(dict, OBJ_VAL(copyString("valid", 5)), BOOL_VAL(false));
+        dictSet(dict, OBJ_VAL(copyString("verified", 8)), BOOL_VAL(false));
+        dictSet(dict, OBJ_VAL(copyString("error", 5)), OBJ_VAL(copyString("Secret key cannot be empty", 26)));
+        pop();
+        return OBJ_VAL(dict);
+    }
+
+    const char* sec = secret;
     char tokenCopy[4096];
     strncpy(tokenCopy, token, sizeof(tokenCopy) - 1);
     tokenCopy[sizeof(tokenCopy) - 1] = '\0';
@@ -411,30 +423,60 @@ Value auditVerifyChain(void) {
     return BOOL_VAL(true);
 }
 
+static const char* find_case_insensitive(const char* haystack, const char* needle) {
+    if (!haystack || !needle || !*needle) return NULL;
+    size_t needleLen = strlen(needle);
+    for (const char* h = haystack; *h; h++) {
+        size_t i = 0;
+        while (i < needleLen && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == needleLen) return h;
+    }
+    return NULL;
+}
+
 Value maskSensitiveData(const char* input) {
     if (!input) return OBJ_VAL(copyString("", 0));
-    char buf[1024];
-    strncpy(buf, input, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = '\0';
+    size_t inLen = strlen(input);
+    char* buf = (char*)malloc(inLen + 1);
+    if (!buf) return OBJ_VAL(copyString("", 0));
+    memcpy(buf, input, inLen + 1);
 
-    const char* sensitiveKeys[] = {"password", "secret", "token", "apikey", "bearer"};
-    for (int k = 0; k < 5; k++) {
-        char* pos = strstr(buf, sensitiveKeys[k]);
-        if (pos) {
+    const char* sensitiveKeys[] = {"password", "secret", "token", "apikey", "api_key", "bearer", "authorization"};
+    int numKeys = sizeof(sensitiveKeys) / sizeof(sensitiveKeys[0]);
+
+    for (int k = 0; k < numKeys; k++) {
+        char* searchStart = buf;
+        while (searchStart && *searchStart) {
+            char* pos = (char*)find_case_insensitive(searchStart, sensitiveKeys[k]);
+            if (!pos) break;
+
             char* valStart = strchr(pos, ':');
-            if (!valStart) valStart = strchr(pos, '=');
+            char* eqPos = strchr(pos, '=');
+            if (eqPos && (!valStart || eqPos < valStart)) {
+                valStart = eqPos;
+            }
             if (valStart) {
                 valStart++;
-                while (*valStart == ' ' || *valStart == '\"') valStart++;
+                while (*valStart == ' ' || *valStart == '\"' || *valStart == '\'') valStart++;
                 char* valEnd = valStart;
-                while (*valEnd && *valEnd != ' ' && *valEnd != '\"' && *valEnd != ',' && *valEnd != '}') valEnd++;
-                size_t valLen = valEnd - valStart;
-                if (valLen > 0 && valLen < 32) {
+                while (*valEnd && *valEnd != ' ' && *valEnd != '\"' && *valEnd != '\'' && 
+                       *valEnd != ',' && *valEnd != '}' && *valEnd != '\r' && *valEnd != '\n' && *valEnd != '&') {
+                    valEnd++;
+                }
+                size_t valLen = (size_t)(valEnd - valStart);
+                if (valLen > 0) {
                     memset(valStart, '*', valLen);
                 }
+                searchStart = valEnd;
+            } else {
+                searchStart = pos + strlen(sensitiveKeys[k]);
             }
         }
     }
 
-    return OBJ_VAL(copyString(buf, (int)strlen(buf)));
+    Value result = OBJ_VAL(copyString(buf, (int)strlen(buf)));
+    free(buf);
+    return result;
 }

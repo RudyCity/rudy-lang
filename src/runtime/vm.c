@@ -32,6 +32,9 @@ InterpretResult run(void) {
         if (UNLIKELY(vm.exceptionRaised)) {
             vm.exceptionRaised = false;
         }
+        if (UNLIKELY(vm.stackTop >= vm.stack + STACK_MAX - 4)) {
+            RUNTIME_ERROR("Stack overflow: Maximum stack depth exceeded (%d).", STACK_MAX);
+        }
         uint8_t instruction = READ_BYTE();
         switch (instruction) {
             case OP_CONSTANT: *vm.stackTop++ = READ_CONSTANT(); break;

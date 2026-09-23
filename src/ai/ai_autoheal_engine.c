@@ -519,7 +519,7 @@ Value autohealPredictNative(int argCount, Value* args) {
     Value anomVal = args[1];
 
     const char* cat = NULL;
-    const char* path = "/api/v1/auto_endpoint";
+    const char* path = "/";
     const char* method = "GET";
     const char* textContent = NULL;
 

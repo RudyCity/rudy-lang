@@ -520,7 +520,7 @@ int handleAuditCommand(int argc, const char* argv[]) {
     }
 
     if (autoHeal) {
-        executeAuditAutoHeal(targetDir, autoHealFile ? autoHealFile : "healed_server.rdy");
+        executeAuditAutoHealWithContext(ctx, targetDir, autoHealFile ? autoHealFile : "healed_server.rdy");
     }
 
     if (fixOutput || applyFix) {

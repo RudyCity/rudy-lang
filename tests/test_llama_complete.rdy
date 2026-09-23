@@ -16,67 +16,70 @@ assert "CUDA" in backends or "CPU" in backends
 print("\n=== [2] Model Loading & Extended Metadata ===")
 model_path = "a local models folder/Qwen3.8-4B_int4.rmdl"
 model = llama.load(model_path, 99)
-assert model.is_ready() == True
+if not model.is_ready():
+    print("[SKIP] Optional local model file not found on disk ('" + model_path + "'). Skipping inference benchmarks.")
+else:
+    assert model.is_ready() == True
 
-info = model.info()
-print("Model Path:", info["path"])
-print("Backend:", info["backend"])
-print("Vocab Size:", info["vocab_size"])
-print("Context Length:", info["context_length"])
-print("Layers:", info["layer_count"])
-print("Heads:", info["head_count"])
-if "param_count" in info:
-    print("Parameter Count:", info["param_count"])
-if "size_bytes" in info:
-    print("Size (Bytes):", info["size_bytes"])
+    info = model.info()
+    print("Model Path:", info["path"])
+    print("Backend:", info["backend"])
+    print("Vocab Size:", info["vocab_size"])
+    print("Context Length:", info["context_length"])
+    print("Layers:", info["layer_count"])
+    print("Heads:", info["head_count"])
+    if "param_count" in info:
+        print("Parameter Count:", info["param_count"])
+    if "size_bytes" in info:
+        print("Size (Bytes):", info["size_bytes"])
 
-print("\n=== [3] Tokenization & Detokenization ===")
-prompt = "Halo RudyLang!"
-tokens = model.tokenize(prompt)
-print("Tokens count:", len(tokens))
-assert len(tokens) > 0
+    print("\n=== [3] Tokenization & Detokenization ===")
+    prompt = "Halo RudyLang!"
+    tokens = model.tokenize(prompt)
+    print("Tokens count:", len(tokens))
+    assert len(tokens) > 0
 
-detok = model.detokenize(tokens)
-print("Detokenized text:", detok)
+    detok = model.detokenize(tokens)
+    print("Detokenized text:", detok)
 
-print("\n=== [4] Direct Model Generation Shortcut ===")
-gen_direct = model.generate("Halo siapa kamu?", 32, 0.7, 0.9)
-print("Direct generation output:")
-print(gen_direct)
-assert len(gen_direct) > 0
+    print("\n=== [4] Direct Model Generation Shortcut ===")
+    gen_direct = model.generate("Halo siapa kamu?", 32, 0.7, 0.9)
+    print("Direct generation output:")
+    print(gen_direct)
+    assert len(gen_direct) > 0
 
-print("\n=== [5] Context Creation & Real Token Streaming ===")
-ctx = model.context(2048, 512, 4, 0.7, 0.9, 40, 0.05, 1.1)
-assert ctx.is_ready() == True
+    print("\n=== [5] Context Creation & Real Token Streaming ===")
+    ctx = model.context(2048, 512, 4, 0.7, 0.9, 40, 0.05, 1.1)
+    assert ctx.is_ready() == True
 
-stream_tokens = ctx.stream("Sebutkan angka 1 sampai 5", 25)
-print("Stream token chunks received:", len(stream_tokens))
-print("First few token chunks:", stream_tokens[:5] if len(stream_tokens) >= 5 else stream_tokens)
-assert len(stream_tokens) > 0
+    stream_tokens = ctx.stream("Sebutkan angka 1 sampai 5", 25)
+    print("Stream token chunks received:", len(stream_tokens))
+    print("First few token chunks:", stream_tokens[:5] if len(stream_tokens) >= 5 else stream_tokens)
+    assert len(stream_tokens) > 0
 
-print("\n=== [6] Stop Tokens Early Termination ===")
-stop_res = ctx.generate("Hitung 1 sampai 10: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 30, 0.7, 0.9, ["5", "\n"])
-print("Generation with stop token '5':")
-print(stop_res)
+    print("\n=== [6] Stop Tokens Early Termination ===")
+    stop_res = ctx.generate("Hitung 1 sampai 10: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 30, 0.7, 0.9, ["5", "\n"])
+    print("Generation with stop token '5':")
+    print(stop_res)
 
-print("\n=== [7] Embeddings Extraction ===")
-emb = ctx.embeddings("Rudy AI Deep Learning")
-print("Embeddings vector dim:", len(emb))
-assert len(emb) > 0
+    print("\n=== [7] Embeddings Extraction ===")
+    emb = ctx.embeddings("Rudy AI Deep Learning")
+    print("Embeddings vector dim:", len(emb))
+    assert len(emb) > 0
 
-print("\n=== [8] Context Stats & KV Cache Reset ===")
-stats = ctx.stats()
-print("Total tokens generated:", stats["total_tokens"])
-print("Eval Latency (ms):", stats["eval_latency_ms"])
-print("Tokens/sec:", stats["tokens_per_sec"])
+    print("\n=== [8] Context Stats & KV Cache Reset ===")
+    stats = ctx.stats()
+    print("Total tokens generated:", stats["total_tokens"])
+    print("Eval Latency (ms):", stats["eval_latency_ms"])
+    print("Tokens/sec:", stats["tokens_per_sec"])
 
-cleared = ctx.clear_kv()
-assert cleared == True
-print("KV Cache cleared successfully!")
+    cleared = ctx.clear_kv()
+    assert cleared == True
+    print("KV Cache cleared successfully!")
 
-print("\n=== [9] LoRA Adapter Interface Test ===")
-lora_res = model.load_lora("non_existent_adapter.bin", 1.0)
-print("Graceful LoRA handling on missing adapter:", lora_res == False)
-assert lora_res == False
+    print("\n=== [9] LoRA Adapter Interface Test ===")
+    lora_res = model.load_lora("non_existent_adapter.bin", 1.0)
+    print("Graceful LoRA handling on missing adapter:", lora_res == False)
+    assert lora_res == False
 
-print("\n>>> ALL COMPLETED LLAMA.CPP FEATURES VERIFIED SUCCESSFULLY! <<<")
+    print("\n>>> ALL COMPLETED LLAMA.CPP FEATURES VERIFIED SUCCESSFULLY! <<<")

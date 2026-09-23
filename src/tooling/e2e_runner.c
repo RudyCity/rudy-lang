@@ -88,47 +88,8 @@ int e2eDiscoverJourneys(const char* dirPath, E2EJourney* outJourneys, int maxJou
         }
     }
 
-    // If no AST routes found in directory, supply standard default fullstack journeys
     if (jCount == 0) {
-        E2EJourney* j1 = &outJourneys[jCount++];
-        memset(j1, 0, sizeof(E2EJourney));
-        snprintf(j1->id, sizeof(j1->id), "JOURNEY_001");
-        snprintf(j1->title, sizeof(j1->title), "User Authentication Flow");
-        snprintf(j1->description, sizeof(j1->description), "Login submission, token receipt, and authenticated route check");
-        j1->stepCount = 2;
-
-        snprintf(j1->steps[0].name, sizeof(j1->steps[0].name), "Submit Login Credentials");
-        snprintf(j1->steps[0].component, sizeof(j1->steps[0].component), "LoginForm");
-        strcpy(j1->steps[0].method, "POST");
-        strcpy(j1->steps[0].path, "/api/v1/auth/login");
-        strcpy(j1->steps[0].payload, "{\"email\":\"user@rudy.lang\",\"password\":\"secret\"}");
-        j1->steps[0].expectedStatus = 200;
-
-        snprintf(j1->steps[1].name, sizeof(j1->steps[1].name), "Fetch Protected Dashboard");
-        snprintf(j1->steps[1].component, sizeof(j1->steps[1].component), "Dashboard");
-        strcpy(j1->steps[1].method, "GET");
-        strcpy(j1->steps[1].path, "/api/v1/dashboard");
-        j1->steps[1].expectedStatus = 200;
-
-        E2EJourney* j2 = &outJourneys[jCount++];
-        memset(j2, 0, sizeof(E2EJourney));
-        snprintf(j2->id, sizeof(j2->id), "JOURNEY_002");
-        snprintf(j2->title, sizeof(j2->title), "Entity Creation & List Hydration");
-        snprintf(j2->description, sizeof(j2->description), "Create entity via POST, then verify updated list query");
-        j2->stepCount = 2;
-
-        snprintf(j2->steps[0].name, sizeof(j2->steps[0].name), "Create Item");
-        snprintf(j2->steps[0].component, sizeof(j2->steps[0].component), "ItemCreateModal");
-        strcpy(j2->steps[0].method, "POST");
-        strcpy(j2->steps[0].path, "/api/v1/items/create");
-        strcpy(j2->steps[0].payload, "{\"title\":\"Test Item\",\"price\":49.9}");
-        j2->steps[0].expectedStatus = 201;
-
-        snprintf(j2->steps[1].name, sizeof(j2->steps[1].name), "Fetch Items List");
-        snprintf(j2->steps[1].component, sizeof(j2->steps[1].component), "ItemList");
-        strcpy(j2->steps[1].method, "GET");
-        strcpy(j2->steps[1].path, "/api/v1/items");
-        j2->steps[1].expectedStatus = 200;
+        printf("[E2E RUNNER] Zero testable journeys discovered from AST. No synthetic endpoints injected.\n");
     }
 
     astEmbedIndexFree(idx);

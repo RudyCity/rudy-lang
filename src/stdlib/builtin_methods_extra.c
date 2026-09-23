@@ -574,7 +574,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
         }
 
         if (strcmp(methodName, "is_ready") == 0) {
-            *outResult = BOOL_VAL(!lm->isClosed);
+            *outResult = BOOL_VAL(!lm->isClosed && (lm->nativeModel != NULL || lm->fallbackModel != NULL));
             return true;
         }
 
@@ -680,7 +680,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
         }
 
         if (strcmp(methodName, "is_ready") == 0) {
-            *outResult = BOOL_VAL(!lc->isClosed);
+            *outResult = BOOL_VAL(!lc->isClosed && lc->nativeContext != NULL);
             return true;
         }
 

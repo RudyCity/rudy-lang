@@ -80,14 +80,14 @@ static Value telemetryHealthCheckNative(int argCount, Value* args) {
 // -------------------------------------------------------------
 static Value authJwtEncodeNative(int argCount, Value* args) {
     Value payload = (argCount >= 1) ? args[0] : NONE_VAL;
-    const char* secret = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "secret";
+    const char* secret = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : NULL;
     int expSec = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 3600;
     return jwtEncode(payload, secret, expSec);
 }
 
 static Value authJwtDecodeNative(int argCount, Value* args) {
     const char* token = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
-    const char* secret = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : "secret";
+    const char* secret = (argCount >= 2 && IS_STRING(args[1])) ? AS_CSTRING(args[1]) : NULL;
     return jwtDecode(token, secret);
 }
 

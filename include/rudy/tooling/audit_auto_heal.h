@@ -14,7 +14,8 @@ Value reactSelfHealNative(int argCount, Value* args);
 // react.run_self_healing_cycle(routes, components, max_rounds) -> dict
 Value reactRunSelfHealingCycleNative(int argCount, Value* args);
 
-// CLI entrypoint for autonomous codebase self-healing
+struct AuditContext;
+int executeAuditAutoHealWithContext(const struct AuditContext* ctx, const char* targetDir, const char* outputFile);
 int executeAuditAutoHeal(const char* targetDir, const char* outputFile);
 
 // Registers self-healing functions into the react module

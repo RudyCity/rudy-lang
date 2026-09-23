@@ -774,8 +774,8 @@ Value rmdlLoadModel(const char* filepath) {
     }
 
     // Read tensor table
-    SerializedTensor* sTensors = (SerializedTensor*)malloc(header.tensorCount * sizeof(SerializedTensor));
-    if (sTensors == NULL) {
+    SerializedTensor* sTensors = (SerializedTensor*)calloc(header.tensorCount, sizeof(SerializedTensor));
+    if (sTensors == NULL && header.tensorCount > 0) {
         if (metaBuf) free(metaBuf);
         free(sLayers);
         fclose(f);
@@ -785,14 +785,33 @@ Value rmdlLoadModel(const char* filepath) {
     for (uint32_t t = 0; t < header.tensorCount; t++) {
         uint32_t nameLen = 0;
         if (fread(&nameLen, sizeof(uint32_t), 1, f) != 1 || nameLen >= sizeof(sTensors[t].name)) {
-            break;
+            if (metaBuf) free(metaBuf);
+            free(sLayers);
+            free(sTensors);
+            fclose(f);
+            runtimeError("Corrupted tensor metadata in model file '%s'", filepath);
+            return NONE_VAL;
         }
-        fread(sTensors[t].name, 1, (size_t)nameLen, f);
+        if (fread(sTensors[t].name, 1, (size_t)nameLen, f) != nameLen) {
+            if (metaBuf) free(metaBuf);
+            free(sLayers);
+            free(sTensors);
+            fclose(f);
+            runtimeError("Corrupted tensor name in model file '%s'", filepath);
+            return NONE_VAL;
+        }
         sTensors[t].name[nameLen] = '\0';
-        fread(&sTensors[t].ndim, sizeof(uint32_t), 1, f);
-        fread(sTensors[t].shape, sizeof(uint64_t), 8, f);
-        fread(&sTensors[t].totalElements, sizeof(uint64_t), 1, f);
-        fread(&sTensors[t].offset, sizeof(uint64_t), 1, f);
+        if (fread(&sTensors[t].ndim, sizeof(uint32_t), 1, f) != 1 ||
+            fread(sTensors[t].shape, sizeof(uint64_t), 8, f) != 8 ||
+            fread(&sTensors[t].totalElements, sizeof(uint64_t), 1, f) != 1 ||
+            fread(&sTensors[t].offset, sizeof(uint64_t), 1, f) != 1) {
+            if (metaBuf) free(metaBuf);
+            free(sLayers);
+            free(sTensors);
+            fclose(f);
+            runtimeError("Corrupted tensor header in model file '%s'", filepath);
+            return NONE_VAL;
+        }
     }
 
     // Instantiate and stream tensors directly into heap memory (Zero-Copy intermediate buffer)
@@ -928,7 +947,7 @@ Value rmdlLoadModelMmap(const char* filepath) {
     const SerializedLayer* sLayers = (const SerializedLayer*)((const uint8_t*)mf->addr + curOff);
     curOff += layersByteSize;
 
-    SerializedTensor* sTensors = (SerializedTensor*)malloc(header.tensorCount * sizeof(SerializedTensor));
+    SerializedTensor* sTensors = (SerializedTensor*)calloc(header.tensorCount, sizeof(SerializedTensor));
     if (sTensors == NULL && header.tensorCount > 0) {
         if (metaBuf) free(metaBuf);
         rmdlMmapClose(mf);
@@ -936,15 +955,33 @@ Value rmdlLoadModelMmap(const char* filepath) {
     }
 
     for (uint32_t t = 0; t < header.tensorCount; t++) {
-        if (curOff + sizeof(uint32_t) > mf->size) break;
+        if (curOff + sizeof(uint32_t) > mf->size) {
+            if (metaBuf) free(metaBuf);
+            free(sTensors);
+            rmdlMmapClose(mf);
+            runtimeError("Truncated tensor table in mmap model '%s'", filepath);
+            return NONE_VAL;
+        }
         uint32_t nameLen = *(const uint32_t*)((const uint8_t*)mf->addr + curOff);
         curOff += sizeof(uint32_t);
-        if (nameLen >= sizeof(sTensors[t].name) || curOff + nameLen > mf->size) break;
+        if (nameLen >= sizeof(sTensors[t].name) || curOff + nameLen > mf->size) {
+            if (metaBuf) free(metaBuf);
+            free(sTensors);
+            rmdlMmapClose(mf);
+            runtimeError("Corrupted tensor name in mmap model '%s'", filepath);
+            return NONE_VAL;
+        }
         memcpy(sTensors[t].name, (const char*)mf->addr + curOff, nameLen);
         sTensors[t].name[nameLen] = '\0';
         curOff += nameLen;
 
-        if (curOff + sizeof(uint32_t) + 10 * sizeof(uint64_t) > mf->size) break;
+        if (curOff + sizeof(uint32_t) + 10 * sizeof(uint64_t) > mf->size) {
+            if (metaBuf) free(metaBuf);
+            free(sTensors);
+            rmdlMmapClose(mf);
+            runtimeError("Truncated tensor dimensions in mmap model '%s'", filepath);
+            return NONE_VAL;
+        }
         sTensors[t].ndim = *(const uint32_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint32_t);
         memcpy(sTensors[t].shape, (const uint8_t*)mf->addr + curOff, 8 * sizeof(uint64_t)); curOff += 8 * sizeof(uint64_t);
         sTensors[t].totalElements = *(const uint64_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);

@@ -70,6 +70,10 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
             p++;
             while (*p && *p != ')') {
                 while (*p == ' ' || *p == ',') p++;
+                if (colCount >= 16) {
+                    runtimeError("sqlite3: maximum columns exceeded (limit: 16).");
+                    return false;
+                }
                 int clen = 0;
                 while (*p && *p != ' ' && *p != ',' && *p != ')' && clen < 63) {
                     cols[colCount][clen++] = *p++;
@@ -150,8 +154,48 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
         int count = 0;
         if (tableGet(&db->tables, tNameStr, &tblVal) && IS_LIST(tblVal)) {
             ObjList* l = AS_LIST(tblVal);
-            count = l->items.count;
-            l->items.count = 0;
+            const char* wherePos = strstr(p, "WHERE");
+            if (!wherePos) wherePos = strstr(p, "where");
+            if (!wherePos) {
+                count = l->items.count;
+                l->items.count = 0;
+            } else {
+                const char* wp = wherePos + 5;
+                while (*wp == ' ') wp++;
+                char condCol[64]; int clen = 0;
+                while (*wp && *wp != ' ' && *wp != '=' && clen < 63) condCol[clen++] = *wp++;
+                condCol[clen] = '\0';
+                while (*wp == ' ' || *wp == '=') wp++;
+                char condVal[128]; int vlen = 0;
+                bool isStr = (*wp == '\'');
+                if (isStr) wp++;
+                while (*wp && *wp != ';' && *wp != ' ' && (!isStr || *wp != '\'') && vlen < 127) {
+                    condVal[vlen++] = *wp++;
+                }
+                condVal[vlen] = '\0';
+
+                ObjList* retained = newList();
+                for (int i = 0; i < l->items.count; i++) {
+                    Value rowVal = l->items.values[i];
+                    bool match = false;
+                    if (IS_DICT(rowVal)) {
+                        ObjDict* d = AS_DICT(rowVal);
+                        Value colVal;
+                        if (dictGet(d, OBJ_VAL(copyString(condCol, clen)), &colVal)) {
+                            char* s = valueToStringAlloc(colVal);
+                            if (isStr && IS_STRING(colVal) && strcmp(AS_CSTRING(colVal), condVal) == 0) match = true;
+                            else if (!isStr && (strcmp(s, condVal) == 0 || (IS_INT(colVal) && AS_INT(colVal) == atoll(condVal)))) match = true;
+                            free(s);
+                        }
+                    }
+                    if (match) {
+                        count++;
+                    } else {
+                        listAppend(retained, rowVal);
+                    }
+                }
+                tableSet(&db->tables, tNameStr, OBJ_VAL(retained));
+            }
         }
         if (outAffected) *outAffected = count;
         return true;
@@ -216,7 +260,7 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
                         ObjDict* d = AS_DICT(rowVal);
                         Value colVal;
                         if (dictGet(d, OBJ_VAL(copyString(condCol, clen)), &colVal)) {
-                            char* s = objectToStringAlloc(colVal);
+                            char* s = valueToStringAlloc(colVal);
                             bool match = false;
                             if (isStr && IS_STRING(colVal) && strcmp(AS_CSTRING(colVal), condVal) == 0) match = true;
                             else if (!isStr && (strcmp(s, condVal) == 0 || (IS_INT(colVal) && AS_INT(colVal) == atoll(condVal)))) match = true;
