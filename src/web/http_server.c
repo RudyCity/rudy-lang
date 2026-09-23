@@ -161,13 +161,21 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
         const char* connHeader = strstr(buf, "Connection:");
         if (!connHeader) connHeader = strstr(buf, "connection:");
         if (connHeader && bodyStart && connHeader < bodyStart) {
-            if (strstr(connHeader, "close") || strstr(connHeader, "Close")) {
+            const char* eol = strchr(connHeader, '\n');
+            if (!eol || eol > bodyStart) eol = bodyStart;
+            size_t lineLen = (size_t)(eol - connHeader);
+            char hdrVal[128];
+            if (lineLen >= sizeof(hdrVal)) lineLen = sizeof(hdrVal) - 1;
+            memcpy(hdrVal, connHeader, lineLen);
+            hdrVal[lineLen] = '\0';
+            if (strstr(hdrVal, "close") || strstr(hdrVal, "Close")) {
                 keepAlive = false;
-            } else if (strstr(connHeader, "keep-alive") || strstr(connHeader, "Keep-Alive")) {
+            } else if (strstr(hdrVal, "keep-alive") || strstr(hdrVal, "Keep-Alive")) {
                 keepAlive = true;
             }
         } else {
-            if (bodyStart && (strstr(buf, "HTTP/1.0") < bodyStart)) keepAlive = false;
+            const char* http10 = strstr(buf, "HTTP/1.0");
+            if (http10 && bodyStart && http10 < bodyStart) keepAlive = false;
         }
 
         if (parseHttpRequest(buf, req)) {

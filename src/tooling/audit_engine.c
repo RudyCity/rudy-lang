@@ -281,10 +281,15 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
             AuditRoute* lastR = &ctx->routes[ctx->routeCount - 1];
             const char* bPos = strstr(lineBuf, "req.body.get(");
             if (!bPos) bPos = strstr(lineBuf, "req.json().get(");
+            if (!bPos) bPos = strstr(lineBuf, "request.json().get(");
+            if (!bPos) bPos = strstr(lineBuf, "request.body.get(");
             if (!bPos) bPos = strstr(lineBuf, "req[\"body\"].get(");
             if (!bPos) bPos = strstr(lineBuf, "c.req.json().get(");
+            if (!bPos) bPos = strstr(lineBuf, "req.json()[");
+            if (!bPos) bPos = strstr(lineBuf, "request.json()[");
             if (bPos && lastR->expectedCount < 8) {
                 const char* q = strchr(bPos, '(');
+                if (!q) q = strchr(bPos, '[');
                 if (q) {
                     extractFieldName(q + 1, lastR->expectedFields[lastR->expectedCount], sizeof(lastR->expectedFields[0]));
                     if (lastR->expectedFields[lastR->expectedCount][0]) lastR->expectedCount++;
@@ -347,8 +352,11 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
             AuditAction* lastA = &ctx->actions[ctx->actionCount - 1];
             const char* bPos = strstr(lineBuf, "JSON.stringify({");
             if (!bPos) bPos = strstr(lineBuf, "<input name=\"");
+            if (!bPos) bPos = strstr(lineBuf, "<input name='");
             if (bPos && lastA->payloadFieldCount < 8) {
-                const char* q = strchr(bPos, bPos[1] == 'i' ? '"' : '{');
+                const char* q = (strstr(bPos, "<input") != NULL) ?
+                    (strchr(bPos, '"') ? strchr(bPos, '"') : strchr(bPos, '\'')) :
+                    strchr(bPos, '{');
                 if (q) {
                     extractFieldName(q + 1, lastA->payloadFields[lastA->payloadFieldCount], sizeof(lastA->payloadFields[0]));
                     if (lastA->payloadFields[lastA->payloadFieldCount][0]) lastA->payloadFieldCount++;
