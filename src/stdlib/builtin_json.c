@@ -80,20 +80,8 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
         else fastJsonAppend(b, "false", 5);
     } else if (IS_INT(val)) {
         char buf[32];
-        int64_t v = AS_INT(val);
-        if (v == 0) {
-            fastJsonAppendChar(b, '0');
-        } else {
-            char* p = buf + 31;
-            bool neg = false;
-            if (v < 0) { neg = true; v = -v; }
-            while (v > 0) {
-                *--p = (char)('0' + (v % 10));
-                v /= 10;
-            }
-            if (neg) *--p = '-';
-            fastJsonAppend(b, p, (size_t)(buf + 31 - p));
-        }
+        int len = snprintf(buf, sizeof(buf), "%lld", (long long)AS_INT(val));
+        fastJsonAppend(b, buf, (size_t)len);
     } else if (IS_FLOAT(val)) {
         char buf[32];
         int len = sprintf(buf, "%.14g", AS_FLOAT(val));
@@ -260,15 +248,25 @@ static Value jsonDumps(int argc, Value* args) {
 }
 
 static Value jsonDumpFile(int argc, Value* args) {
-    if (argc < 2 || !IS_STRING(args[1])) return BOOL_VAL(false);
+    if (argc < 2) return BOOL_VAL(false);
     Value jsonStr = jsonDumps(1, &args[0]);
     if (!IS_STRING(jsonStr)) return BOOL_VAL(false);
-    FILE* f = fopen(AS_CSTRING(args[1]), "w");
-    if (!f) return BOOL_VAL(false);
     ObjString* s = AS_STRING(jsonStr);
-    fwrite(s->chars, 1, s->length, f);
-    fclose(f);
-    return BOOL_VAL(true);
+
+    if (IS_FILE(args[1])) {
+        ObjFile* file = AS_FILE(args[1]);
+        if (!file->isOpen || !file->handle) return BOOL_VAL(false);
+        fwrite(s->chars, 1, s->length, file->handle);
+        fflush(file->handle);
+        return BOOL_VAL(true);
+    } else if (IS_STRING(args[1])) {
+        FILE* f = fopen(AS_CSTRING(args[1]), "w");
+        if (!f) return BOOL_VAL(false);
+        fwrite(s->chars, 1, s->length, f);
+        fclose(f);
+        return BOOL_VAL(true);
+    }
+    return BOOL_VAL(false);
 }
 
 // Simple recursive-descent JSON parser
@@ -484,17 +482,38 @@ Value jsonLoads(int argc, Value* args) {
 
 
 static Value jsonLoadFile(int argc, Value* args) {
-    if (argc < 1 || !IS_STRING(args[0])) return NONE_VAL;
-    FILE* f = fopen(AS_CSTRING(args[0]), "rb");
-    if (!f) return NONE_VAL;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char* buf = (char*)malloc(size + 1);
-    if (!buf) { fclose(f); return NONE_VAL; }
-    size_t readBytes = fread(buf, 1, size, f);
-    buf[readBytes] = '\0';
-    fclose(f);
+    if (argc < 1) return NONE_VAL;
+    char* buf = NULL;
+    size_t readBytes = 0;
+
+    if (IS_FILE(args[0])) {
+        ObjFile* file = AS_FILE(args[0]);
+        if (!file->isOpen || !file->handle) return NONE_VAL;
+        long cur = ftell(file->handle);
+        fseek(file->handle, 0, SEEK_END);
+        long size = ftell(file->handle) - cur;
+        fseek(file->handle, cur, SEEK_SET);
+        if (size <= 0) return NONE_VAL;
+        buf = (char*)malloc(size + 1);
+        if (!buf) return NONE_VAL;
+        readBytes = fread(buf, 1, size, file->handle);
+        buf[readBytes] = '\0';
+    } else if (IS_STRING(args[0])) {
+        FILE* f = fopen(AS_CSTRING(args[0]), "rb");
+        if (!f) return NONE_VAL;
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size <= 0) { fclose(f); return NONE_VAL; }
+        buf = (char*)malloc(size + 1);
+        if (!buf) { fclose(f); return NONE_VAL; }
+        readBytes = fread(buf, 1, size, f);
+        buf[readBytes] = '\0';
+        fclose(f);
+    } else {
+        return NONE_VAL;
+    }
+
     JsonParser parser = { .src = buf, .pos = 0, .len = (int)readBytes };
     Value res = jsonParseValue(&parser);
     free(buf);

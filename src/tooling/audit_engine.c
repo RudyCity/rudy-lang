@@ -52,6 +52,105 @@ static void extractFieldName(const char* start, char* out, size_t maxLen) {
     out[idx] = '\0';
 }
 
+bool routePathMatches(const char* actPath, const char* routePath) {
+    if (!actPath || !routePath) return false;
+    if (strcmp(actPath, routePath) == 0) return true;
+
+    // Strip trailing query parameters from action path if present
+    char cleanAct[256];
+    strncpy(cleanAct, actPath, sizeof(cleanAct) - 1);
+    cleanAct[sizeof(cleanAct) - 1] = '\0';
+    char* q = strchr(cleanAct, '?');
+    if (q) *q = '\0';
+
+    if (strcmp(cleanAct, routePath) == 0) return true;
+
+    const char* p1 = cleanAct;
+    const char* p2 = routePath;
+
+    while (*p1 || *p2) {
+        while (*p1 == '/') p1++;
+        while (*p2 == '/') p2++;
+
+        if (!*p1 && !*p2) return true;
+        if (!*p1 || !*p2) return false;
+
+        const char* seg1_start = p1;
+        while (*p1 && *p1 != '/') p1++;
+        size_t len1 = (size_t)(p1 - seg1_start);
+
+        const char* seg2_start = p2;
+        while (*p2 && *p2 != '/') p2++;
+        size_t len2 = (size_t)(p2 - seg2_start);
+
+        bool isParam1 = (len1 > 0 && (seg1_start[0] == ':' ||
+                         (seg1_start[0] == '{' && seg1_start[len1 - 1] == '}') ||
+                         (seg1_start[0] == '<' && seg1_start[len1 - 1] == '>')));
+        bool isParam2 = (len2 > 0 && (seg2_start[0] == ':' ||
+                         (seg2_start[0] == '{' && seg2_start[len2 - 1] == '}') ||
+                         (seg2_start[0] == '<' && seg2_start[len2 - 1] == '>')));
+
+        if (isParam1 || isParam2) {
+            continue;
+        }
+
+        if (len1 != len2 || strncmp(seg1_start, seg2_start, len1) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void detectFrontendMethod(const char* lineBuf, char* outMethod, size_t outSize) {
+    if (strstr(lineBuf, "axios.post(") || strstr(lineBuf, "http.post(") || strstr(lineBuf, "api.post(")) {
+        strncpy(outMethod, "POST", outSize - 1);
+        outMethod[outSize - 1] = '\0';
+        return;
+    }
+    if (strstr(lineBuf, "axios.put(") || strstr(lineBuf, "http.put(") || strstr(lineBuf, "api.put(")) {
+        strncpy(outMethod, "PUT", outSize - 1);
+        outMethod[outSize - 1] = '\0';
+        return;
+    }
+    if (strstr(lineBuf, "axios.patch(") || strstr(lineBuf, "http.patch(") || strstr(lineBuf, "api.patch(")) {
+        strncpy(outMethod, "PATCH", outSize - 1);
+        outMethod[outSize - 1] = '\0';
+        return;
+    }
+    if (strstr(lineBuf, "axios.delete(") || strstr(lineBuf, "http.delete(") || strstr(lineBuf, "api.delete(")) {
+        strncpy(outMethod, "DELETE", outSize - 1);
+        outMethod[outSize - 1] = '\0';
+        return;
+    }
+    if (strstr(lineBuf, "axios.get(") || strstr(lineBuf, "http.get(") || strstr(lineBuf, "api.get(")) {
+        strncpy(outMethod, "GET", outSize - 1);
+        outMethod[outSize - 1] = '\0';
+        return;
+    }
+
+    const char* m = lineBuf;
+    while ((m = strstr(m, "method")) != NULL) {
+        bool boundaryBefore = (m == lineBuf || (!isalnum((unsigned char)*(m - 1)) && *(m - 1) != '_'));
+        const char* p = m + 6;
+        bool boundaryAfter = (*p == '\0' || !isalnum((unsigned char)*p));
+        if (boundaryBefore && boundaryAfter) {
+            while (*p == ' ' || *p == ':' || *p == '=') p++;
+            if (*p == '"' || *p == '\'') p++;
+            if (_strnicmp(p, "POST", 4) == 0) { strncpy(outMethod, "POST", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+            if (_strnicmp(p, "PUT", 3) == 0) { strncpy(outMethod, "PUT", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+            if (_strnicmp(p, "PATCH", 5) == 0) { strncpy(outMethod, "PATCH", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+            if (_strnicmp(p, "DELETE", 6) == 0) { strncpy(outMethod, "DELETE", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+            if (_strnicmp(p, "OPTIONS", 7) == 0) { strncpy(outMethod, "OPTIONS", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+            if (_strnicmp(p, "HEAD", 4) == 0) { strncpy(outMethod, "HEAD", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+            if (_strnicmp(p, "GET", 3) == 0) { strncpy(outMethod, "GET", outSize - 1); outMethod[outSize - 1] = '\0'; return; }
+        }
+        m += 6;
+    }
+
+    strncpy(outMethod, "GET", outSize - 1);
+    outMethod[outSize - 1] = '\0';
+}
+
 static void scanFileContent(AuditContext* ctx, const char* filePath, const char* content) {
     const char* line = content;
     int lineNum = 1;
@@ -94,31 +193,54 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
         const char* routePathStart = NULL;
 
         if (strstr(lineBuf, "@server.get(") || strstr(lineBuf, "@app.get(") ||
-            strstr(lineBuf, "@router.get(") || strstr(lineBuf, "server.get(") || strstr(lineBuf, "app.get(")) {
+            strstr(lineBuf, "@router.get(") || strstr(lineBuf, "server.get(") ||
+            strstr(lineBuf, "app.get(") || strstr(lineBuf, "router.get(")) {
             routeMethod = "GET";
             routePathStart = strchr(lineBuf, '(');
         } else if (strstr(lineBuf, "@server.post(") || strstr(lineBuf, "@app.post(") ||
-                   strstr(lineBuf, "@router.post(") || strstr(lineBuf, "server.post(") || strstr(lineBuf, "app.post(")) {
+                   strstr(lineBuf, "@router.post(") || strstr(lineBuf, "server.post(") ||
+                   strstr(lineBuf, "app.post(") || strstr(lineBuf, "router.post(")) {
             routeMethod = "POST";
             routePathStart = strchr(lineBuf, '(');
         } else if (strstr(lineBuf, "@server.put(") || strstr(lineBuf, "@app.put(") ||
-                   strstr(lineBuf, "@router.put(") || strstr(lineBuf, "server.put(") || strstr(lineBuf, "app.put(")) {
+                   strstr(lineBuf, "@router.put(") || strstr(lineBuf, "server.put(") ||
+                   strstr(lineBuf, "app.put(") || strstr(lineBuf, "router.put(")) {
             routeMethod = "PUT";
             routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.patch(") || strstr(lineBuf, "@app.patch(") ||
+                   strstr(lineBuf, "@router.patch(") || strstr(lineBuf, "server.patch(") ||
+                   strstr(lineBuf, "app.patch(") || strstr(lineBuf, "router.patch(")) {
+            routeMethod = "PATCH";
+            routePathStart = strchr(lineBuf, '(');
         } else if (strstr(lineBuf, "@server.delete(") || strstr(lineBuf, "@app.delete(") ||
-                   strstr(lineBuf, "@router.delete(") || strstr(lineBuf, "server.delete(") || strstr(lineBuf, "app.delete(")) {
+                   strstr(lineBuf, "@router.delete(") || strstr(lineBuf, "server.delete(") ||
+                   strstr(lineBuf, "app.delete(") || strstr(lineBuf, "router.delete(")) {
             routeMethod = "DELETE";
             routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.options(") || strstr(lineBuf, "@app.options(") ||
+                   strstr(lineBuf, "@router.options(") || strstr(lineBuf, "server.options(") ||
+                   strstr(lineBuf, "app.options(") || strstr(lineBuf, "router.options(")) {
+            routeMethod = "OPTIONS";
+            routePathStart = strchr(lineBuf, '(');
+        } else if (strstr(lineBuf, "@server.head(") || strstr(lineBuf, "@app.head(") ||
+                   strstr(lineBuf, "@router.head(") || strstr(lineBuf, "server.head(") ||
+                   strstr(lineBuf, "app.head(") || strstr(lineBuf, "router.head(")) {
+            routeMethod = "HEAD";
+            routePathStart = strchr(lineBuf, '(');
         } else if (strstr(lineBuf, "@server.route(") || strstr(lineBuf, "server.route(") ||
-                   strstr(lineBuf, "@app.route(") || strstr(lineBuf, "app.route(")) {
+                   strstr(lineBuf, "@app.route(") || strstr(lineBuf, "app.route(") ||
+                   strstr(lineBuf, "@router.route(") || strstr(lineBuf, "router.route(")) {
             const char* p = strchr(lineBuf, '(');
             if (p && ctx->routeCount < MAX_AUDIT_ROUTES) {
                 AuditRoute* r = &ctx->routes[ctx->routeCount++];
                 memset(r, 0, sizeof(*r));
                 char temp[64];
                 extractPathString(p + 1, temp, sizeof(temp));
-                if (strcmp(temp, "GET") == 0 || strcmp(temp, "POST") == 0 ||
-                    strcmp(temp, "PUT") == 0 || strcmp(temp, "DELETE") == 0) {
+                if (_stricmp(temp, "GET") == 0 || _stricmp(temp, "POST") == 0 ||
+                    _stricmp(temp, "PUT") == 0 || _stricmp(temp, "DELETE") == 0 ||
+                    _stricmp(temp, "PATCH") == 0 || _stricmp(temp, "OPTIONS") == 0 ||
+                    _stricmp(temp, "HEAD") == 0) {
+                    for (char* cp = temp; *cp; cp++) *cp = (char)toupper((unsigned char)*cp);
                     strcpy(r->method, temp);
                     const char* p2 = strchr(p + 1, ',');
                     extractPathString(p2 ? p2 + 1 : "", r->path, sizeof(r->path));
@@ -180,11 +302,19 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
         if (!fetchPos) fetchPos = strstr(lineBuf, "axios.get(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "axios.post(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "axios.put(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "axios.patch(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "axios.delete(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "axios(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "http.get(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "http.post(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "http.put(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "http.patch(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "http.delete(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "api.get(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "api.post(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "api.put(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "api.patch(");
+        if (!fetchPos) fetchPos = strstr(lineBuf, "api.delete(");
         if (!fetchPos) fetchPos = strstr(lineBuf, "<form action=\"");
         if (!fetchPos) fetchPos = strstr(lineBuf, "action=\"/api/");
         if (!fetchPos) fetchPos = strstr(lineBuf, "action: \"/api/");
@@ -200,18 +330,7 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
             snprintf(a->file, sizeof(a->file), "%s", filePath);
             a->line = lineNum;
 
-            if (strstr(lineBuf, "OPTIONS") || strstr(lineBuf, "options")) {
-                strcpy(a->method, "OPTIONS");
-            } else if (strstr(lineBuf, "DELETE") || strstr(lineBuf, "delete") || strstr(lineBuf, "axios.delete(")) {
-                strcpy(a->method, "DELETE");
-            } else if (strstr(lineBuf, "PUT") || strstr(lineBuf, "put") || strstr(lineBuf, "axios.put(")) {
-                strcpy(a->method, "PUT");
-            } else if (strstr(lineBuf, "POST") || strstr(lineBuf, "post") || strstr(lineBuf, "method=\"POST\"") ||
-                       strstr(lineBuf, "axios.post(") || strstr(lineBuf, "http.post(")) {
-                strcpy(a->method, "POST");
-            } else {
-                strcpy(a->method, "GET");
-            }
+            detectFrontendMethod(lineBuf, a->method, sizeof(a->method));
 
             const char* quote = strchr(fetchPos, '"');
             if (!quote) quote = strchr(fetchPos, '\'');
@@ -243,7 +362,7 @@ static void scanFileContent(AuditContext* ctx, const char* filePath, const char*
     }
 }
 
-static void scanDirectoryRecursive(AuditContext* ctx, const char* dir) {
+void auditScanDirectory(AuditContext* ctx, const char* dir) {
 #ifdef _WIN32
     char pattern[1024];
     snprintf(pattern, sizeof(pattern), "%s\\*.*", dir);
@@ -263,7 +382,7 @@ static void scanDirectoryRecursive(AuditContext* ctx, const char* dir) {
         snprintf(subPath, sizeof(subPath), "%s\\%s", dir, fd.cFileName);
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            scanDirectoryRecursive(ctx, subPath);
+            auditScanDirectory(ctx, subPath);
         } else {
             const char* ext = strrchr(fd.cFileName, '.');
             if (ext && (_stricmp(ext, ".rdy") == 0 || _stricmp(ext, ".jsx") == 0 ||
@@ -305,7 +424,7 @@ static void scanDirectoryRecursive(AuditContext* ctx, const char* dir) {
         struct stat st;
         if (stat(subPath, &st) == 0) {
             if (S_ISDIR(st.st_mode)) {
-                scanDirectoryRecursive(ctx, subPath);
+                auditScanDirectory(ctx, subPath);
             } else {
                 const char* ext = strrchr(ep->d_name, '.');
                 if (ext && (strcmp(ext, ".rdy") == 0 || strcmp(ext, ".jsx") == 0 ||
@@ -335,7 +454,7 @@ static void scanDirectoryRecursive(AuditContext* ctx, const char* dir) {
 #endif
 }
 
-static void triangulateIntegrity(AuditContext* ctx) {
+void auditTriangulateIntegrity(AuditContext* ctx) {
     ctx->missingCount = 0;
     ctx->methodMismatchCount = 0;
     ctx->payloadMismatchCount = 0;
@@ -351,7 +470,7 @@ static void triangulateIntegrity(AuditContext* ctx) {
 
         for (int r = 0; r < ctx->routeCount; r++) {
             AuditRoute* route = &ctx->routes[r];
-            if (strcmp(act->action, route->path) == 0) {
+            if (routePathMatches(act->action, route->path)) {
                 pathExists = true;
                 strcpy(existingMethod, route->method);
                 if (_stricmp(act->method, route->method) == 0 || _stricmp(act->method, "OPTIONS") == 0) {
@@ -407,8 +526,8 @@ Value auditRunAnalysis(const char* projectRoot) {
     AuditContext* ctx = (AuditContext*)calloc(1, sizeof(AuditContext));
     if (!ctx) return NONE_VAL;
 
-    scanDirectoryRecursive(ctx, projectRoot ? projectRoot : ".");
-    triangulateIntegrity(ctx);
+    auditScanDirectory(ctx, projectRoot ? projectRoot : ".");
+    auditTriangulateIntegrity(ctx);
 
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
@@ -483,8 +602,8 @@ int handleAuditCommand(int argc, const char* argv[]) {
         printf("Error: Out of memory allocating audit context.\n");
         return 1;
     }
-    scanDirectoryRecursive(ctx, targetDir);
-    triangulateIntegrity(ctx);
+    auditScanDirectory(ctx, targetDir);
+    auditTriangulateIntegrity(ctx);
 
     if (exportAi) {
         FILE* out = aiExportFile ? fopen(aiExportFile, "wb") : stdout;

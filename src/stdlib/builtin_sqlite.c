@@ -174,14 +174,17 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                 }
                 condVal[vlen] = '\0';
 
+                ObjString* condColObj = copyString(condCol, clen);
+                push(OBJ_VAL(condColObj));
                 ObjList* retained = newList();
+                push(OBJ_VAL(retained));
                 for (int i = 0; i < l->items.count; i++) {
                     Value rowVal = l->items.values[i];
                     bool match = false;
                     if (IS_DICT(rowVal)) {
                         ObjDict* d = AS_DICT(rowVal);
                         Value colVal;
-                        if (dictGet(d, OBJ_VAL(copyString(condCol, clen)), &colVal)) {
+                        if (dictGet(d, OBJ_VAL(condColObj), &colVal)) {
                             char* s = valueToStringAlloc(colVal);
                             if (isStr && IS_STRING(colVal) && strcmp(AS_CSTRING(colVal), condVal) == 0) match = true;
                             else if (!isStr && (strcmp(s, condVal) == 0 || (IS_INT(colVal) && AS_INT(colVal) == atoll(condVal)))) match = true;
@@ -195,6 +198,8 @@ bool sqliteExecuteInternal(ObjSqliteDb* db, const char* sql, int* outAffected) {
                     }
                 }
                 tableSet(&db->tables, tNameStr, OBJ_VAL(retained));
+                pop(); // retained
+                pop(); // condColObj
             }
         }
         if (outAffected) *outAffected = count;
@@ -253,13 +258,16 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
                 }
                 condVal[vlen] = '\0';
 
+                ObjString* condColObj = copyString(condCol, clen);
+                push(OBJ_VAL(condColObj));
                 ObjList* res = newList();
+                push(OBJ_VAL(res));
                 for (int i = 0; i < srcList->items.count; i++) {
                     Value rowVal = srcList->items.values[i];
                     if (IS_DICT(rowVal)) {
                         ObjDict* d = AS_DICT(rowVal);
                         Value colVal;
-                        if (dictGet(d, OBJ_VAL(copyString(condCol, clen)), &colVal)) {
+                        if (dictGet(d, OBJ_VAL(condColObj), &colVal)) {
                             char* s = valueToStringAlloc(colVal);
                             bool match = false;
                             if (isStr && IS_STRING(colVal) && strcmp(AS_CSTRING(colVal), condVal) == 0) match = true;
@@ -269,6 +277,8 @@ Value sqliteQueryInternal(ObjSqliteDb* db, const char* sql) {
                         }
                     }
                 }
+                pop(); // res
+                pop(); // condColObj
                 return OBJ_VAL(res);
             }
         }

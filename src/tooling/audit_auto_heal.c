@@ -270,6 +270,10 @@ Value reactRunSelfHealingCycleNative(int argCount, Value* args) {
 // -----------------------------------------------------------------------------
 
 int executeAuditAutoHealWithContext(const AuditContext* ctx, const char* targetDir, const char* outputFile) {
+    if (!ctx) {
+        return executeAuditAutoHeal(targetDir, outputFile);
+    }
+
     printf("[AUTO-HEAL ENGINE] Initiating dynamic autonomous remediation on '%s'...\n", targetDir);
 
     FILE* fp = fopen(outputFile, "w");
@@ -285,33 +289,31 @@ int executeAuditAutoHealWithContext(const AuditContext* ctx, const char* targetD
     fprintf(fp, "import server\n\n");
 
     int stubsCount = 0;
-    if (ctx) {
-        for (int a = 0; a < ctx->actionCount; a++) {
-            const AuditAction* act = &ctx->actions[a];
-            if (!act->matched) {
-                char fnName[128] = "handle";
-                size_t fi = 6;
-                const char* p = act->action;
-                if (strncmp(p, "/api/", 5) == 0) p += 5;
-                else if (*p == '/') p++;
+    for (int a = 0; a < ctx->actionCount; a++) {
+        const AuditAction* act = &ctx->actions[a];
+        if (!act->matched) {
+            char fnName[128] = "handle";
+            size_t fi = 6;
+            const char* p = act->action;
+            if (strncmp(p, "/api/", 5) == 0) p += 5;
+            else if (*p == '/') p++;
 
-                if (*p) fnName[fi++] = '_';
-                while (*p && fi < sizeof(fnName) - 1) {
-                    if (*p == '/' || *p == '-') {
-                        if (fi > 0 && fnName[fi - 1] != '_') fnName[fi++] = '_';
-                    } else if (isalnum((unsigned char)*p)) {
-                        fnName[fi++] = (char)tolower((unsigned char)*p);
-                    }
-                    p++;
+            if (*p) fnName[fi++] = '_';
+            while (*p && fi < sizeof(fnName) - 1) {
+                if (*p == '/' || *p == '-') {
+                    if (fi > 0 && fnName[fi - 1] != '_') fnName[fi++] = '_';
+                } else if (isalnum((unsigned char)*p)) {
+                    fnName[fi++] = (char)tolower((unsigned char)*p);
                 }
-                fnName[fi] = '\0';
-
-                fprintf(fp, "@server.route(\"%s\", \"%s\")\n", act->method, act->action);
-                fprintf(fp, "def %s(req, res):\n", fnName);
-                fprintf(fp, "    # Dynamically synthesized for %s in %s:%d\n", act->component, act->file, act->line);
-                fprintf(fp, "    return res.json({\"status\": \"success\", \"endpoint\": \"%s\"})\n\n", act->action);
-                stubsCount++;
+                p++;
             }
+            fnName[fi] = '\0';
+
+            fprintf(fp, "@server.route(\"%s\", \"%s\")\n", act->method, act->action);
+            fprintf(fp, "def %s(req, res):\n", fnName);
+            fprintf(fp, "    # Dynamically synthesized for %s in %s:%d\n", act->component, act->file, act->line);
+            fprintf(fp, "    return res.json({\"status\": \"success\", \"endpoint\": \"%s\"})\n\n", act->action);
+            stubsCount++;
         }
     }
 
@@ -327,7 +329,13 @@ int executeAuditAutoHealWithContext(const AuditContext* ctx, const char* targetD
 }
 
 int executeAuditAutoHeal(const char* targetDir, const char* outputFile) {
-    return executeAuditAutoHealWithContext(NULL, targetDir, outputFile);
+    AuditContext* ctx = (AuditContext*)calloc(1, sizeof(AuditContext));
+    if (!ctx) return 1;
+    auditScanDirectory(ctx, targetDir ? targetDir : ".");
+    auditTriangulateIntegrity(ctx);
+    int res = executeAuditAutoHealWithContext(ctx, targetDir ? targetDir : ".", outputFile);
+    free(ctx);
+    return res;
 }
 
 // -----------------------------------------------------------------------------

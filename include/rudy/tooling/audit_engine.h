@@ -59,6 +59,15 @@ int handleAuditCommand(int argc, const char* argv[]);
 // Run audit on a root directory and return a Rudy Dict result
 Value auditRunAnalysis(const char* projectRoot);
 
+// Scan directory recursively for routes and frontend actions
+void auditScanDirectory(AuditContext* ctx, const char* dir);
+
+// Triangulate backend routes against frontend actions
+void auditTriangulateIntegrity(AuditContext* ctx);
+
+// Match client action path against backend route pattern (exact or parameterized)
+bool routePathMatches(const char* actPath, const char* routePath);
+
 #ifdef __cplusplus
 }
 #endif

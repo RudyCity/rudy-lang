@@ -136,10 +136,10 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
 
         if (bytesRead <= 0) break;
 
-        // Re-read remaining body if Content-Length indicates more payload
+        // Re-read remaining body if Content-Length indicates more payload (headers only)
         const char* clHeader = strstr(buf, "Content-Length:");
         if (!clHeader) clHeader = strstr(buf, "content-length:");
-        if (clHeader && headerLen > 0) {
+        if (clHeader && bodyStart && clHeader < bodyStart && headerLen > 0) {
             int expectedLen = atoi(clHeader + 15);
             if (expectedLen > 0) {
                 int needed = headerLen + expectedLen + 1;
@@ -157,17 +157,17 @@ static void handleClientPooled(SocketHandle clientSock, HttpWorkerContext* ctx) 
             }
         }
 
-        // Check Connection header for keep-alive
+        // Check Connection header for keep-alive (headers only)
         const char* connHeader = strstr(buf, "Connection:");
         if (!connHeader) connHeader = strstr(buf, "connection:");
-        if (connHeader) {
+        if (connHeader && bodyStart && connHeader < bodyStart) {
             if (strstr(connHeader, "close") || strstr(connHeader, "Close")) {
                 keepAlive = false;
             } else if (strstr(connHeader, "keep-alive") || strstr(connHeader, "Keep-Alive")) {
                 keepAlive = true;
             }
         } else {
-            if (strstr(buf, "HTTP/1.0")) keepAlive = false;
+            if (bodyStart && (strstr(buf, "HTTP/1.0") < bodyStart)) keepAlive = false;
         }
 
         if (parseHttpRequest(buf, req)) {

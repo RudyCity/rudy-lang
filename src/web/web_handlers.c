@@ -72,12 +72,12 @@ bool verifyBasicAuthHeader(const char* authHdr, const char* expectedUser, const 
             stackB64[j++] = (i > pairLen) ? '=' : g_b64Table[triple & 0x3F];
         }
         stackB64[outLen] = '\0';
-        return (strcmp(authHdr + 6, stackB64) == 0);
+        return timing_safe_compare(authHdr + 6, strlen(authHdr + 6), stackB64, (size_t)outLen);
     }
 
     char* expB64 = base64EncodeString(expectedPair, pairLen);
     if (!expB64) return false;
-    bool match = (strcmp(authHdr + 6, expB64) == 0);
+    bool match = timing_safe_compare(authHdr + 6, strlen(authHdr + 6), expB64, strlen(expB64));
     free(expB64);
     return match;
 }

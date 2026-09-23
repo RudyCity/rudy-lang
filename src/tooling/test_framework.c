@@ -444,7 +444,9 @@ static void discoverTestFiles(const char* dir, const char* filter, char files[][
         } else {
             size_t len = strlen(fd.cFileName);
             bool isTest = (len > 4 && strcmp(fd.cFileName + len - 4, ".rdy") == 0) &&
-                          (strncmp(fd.cFileName, "test_", 5) == 0 || strstr(fd.cFileName, "_test") != NULL);
+                          (strncmp(fd.cFileName, "test_", 5) == 0 ||
+                           strncmp(fd.cFileName, "verify_", 7) == 0 ||
+                           strstr(fd.cFileName, "_test") != NULL);
             if (isTest) {
                 if (filter == NULL || strstr(full, filter) != NULL) {
                     if (*count < max) {
@@ -475,7 +477,9 @@ static void discoverTestFiles(const char* dir, const char* filter, char files[][
         } else {
             size_t len = strlen(entry->d_name);
             bool isTest = (len > 4 && strcmp(entry->d_name + len - 4, ".rdy") == 0) &&
-                          (strncmp(entry->d_name, "test_", 5) == 0 || strstr(entry->d_name, "_test") != NULL);
+                          (strncmp(entry->d_name, "test_", 5) == 0 ||
+                           strncmp(entry->d_name, "verify_", 7) == 0 ||
+                           strstr(entry->d_name, "_test") != NULL);
             if (isTest) {
                 if (filter == NULL || strstr(full, filter) != NULL) {
                     if (*count < max) {

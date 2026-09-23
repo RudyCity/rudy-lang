@@ -35,14 +35,14 @@ static Value mathGcd(int argCount, Value* args) {
     if (argCount < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) return INT_VAL(1);
     int64_t a = AS_INT(args[0]);
     int64_t b = AS_INT(args[1]);
-    if (a < 0) a = -a;
-    if (b < 0) b = -b;
-    while (b != 0) {
-        int64_t t = b;
-        b = a % b;
-        a = t;
+    uint64_t ua = (a < 0) ? (0ULL - (uint64_t)a) : (uint64_t)a;
+    uint64_t ub = (b < 0) ? (0ULL - (uint64_t)b) : (uint64_t)b;
+    while (ub != 0) {
+        uint64_t t = ub;
+        ub = ua % ub;
+        ua = t;
     }
-    return INT_VAL(a);
+    return INT_VAL((int64_t)ua);
 }
 
 static Value mathLcm(int argCount, Value* args) {

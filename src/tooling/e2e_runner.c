@@ -82,8 +82,11 @@ int e2eDiscoverJourneys(const char* dirPath, E2EJourney* outJourneys, int maxJou
         // If backend route missing, record failure expectation
         if (!server) {
             snprintf(s1->failureReason, sizeof(s1->failureReason), "No backend route handler defined for path '%s'", client->path);
+            snprintf(s2->failureReason, sizeof(s2->failureReason), "No backend route handler defined for path '%s'", client->path);
         } else if (strcmp(client->method, server->method) != 0) {
             snprintf(s1->failureReason, sizeof(s1->failureReason), "HTTP Verb mismatch: client requested %s but backend expects %s",
+                     client->method, server->method);
+            snprintf(s2->failureReason, sizeof(s2->failureReason), "HTTP Verb mismatch: client requested %s but backend expects %s",
                      client->method, server->method);
         }
     }
