@@ -209,7 +209,11 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
     if (pyHome && pyHome[0]) {
         strncpy(sysPrefix, pyHome, sizeof(sysPrefix) - 1);
     } else {
-        FILE* p = PY_POPEN("python -c \"import sys; print(sys.prefix)\"", "r");
+#ifdef _WIN32
+        FILE* p = PY_POPEN("python -c \"import sys; print(sys.prefix)\" 2>nul", "r");
+#else
+        FILE* p = PY_POPEN("python3 -c \"import sys; print(sys.prefix)\" 2>/dev/null", "r");
+#endif
         if (p) {
             if (fgets(sysPrefix, sizeof(sysPrefix), p)) {
                 size_t l = strlen(sysPrefix);
@@ -219,7 +223,7 @@ static void detectAndLoadCPython(CPythonRuntime* rt) {
         }
 #ifdef _WIN32
         if (!sysPrefix[0]) {
-            p = PY_POPEN("py -c \"import sys; print(sys.prefix)\"", "r");
+            p = PY_POPEN("py -c \"import sys; print(sys.prefix)\" 2>nul", "r");
             if (p) {
                 if (fgets(sysPrefix, sizeof(sysPrefix), p)) {
                     size_t l = strlen(sysPrefix);

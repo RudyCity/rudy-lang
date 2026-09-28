@@ -43,7 +43,7 @@ static const RudySkillInfo SKILLS[] = {
       "Cloudflare Workers runtime, Edge KV, D1 SQL database, R2 object storage, Vectorize vector DB, Workers AI inference, Queues, Cron triggers, SSE streaming, Durable Objects, and Hyperdrive.",
       "When building edge functions, serverless microservices, CDN edge caching, or Cloudflare Workers." },
     { "rudy-ai-and-deep-learning", "ai", "AI, Deep Learning & Neural Assembly",
-      "PyTorch native parity (torch & torch.linalg), SIMD AVX2 elementary math & comparisons, advanced tensor indexing & manipulation, modern activations (Mish/Softplus/ELU/SELU/Hardswish) & HuberLoss, autograd differentiation, direct in-place GGUF LLM inference (zero-convert, zero temp files, auto GPU offload), native OpenAI server (rudy serve & openai.serve), 1-bit BitNet ternary quantization, and Neural Assembly (.rasm) AOT compilation & training.",
+      "PyTorch native parity (torch & torch.linalg), SIMD AVX2 elementary math & comparisons, advanced tensor indexing & manipulation, modern activations (Mish/Softplus/ELU/SELU/Hardswish) & HuberLoss, native CUDA GPU autograd DAG & SDPA, direct in-place GGUF LLM inference (zero-convert, zero temp files, auto GPU offload), native OpenAI server (rudy serve & openai.serve), FlashAttention-2, multimodal CLIP/Whisper, SSM/Mamba, 1-bit BitNet ternary quantization, and Neural Assembly (.rasm) AOT compilation & training.",
       "When designing or training neural models, running local LLMs, serving OpenAI-compatible APIs, compiling models to assembly, or building autonomous AI testing pipelines." },
     { "rudy-c-extension-embedding", "c-ext", "Native C Extensions & Host Embedding",
       "Native C API SDK (include/rudy/), NativeFn signature, registerBuiltin() module registration, C data type conversions, GC safety discipline (push(OBJ_VAL(x))), and embedding Rudy into host C/C++ applications.",
@@ -426,6 +426,14 @@ static bool generateAgentsMd(const char* targetDir) {
         "rudy examples/121_neural_assembly_inference.rdy              # Neural Assembly (.rasm) inference\n"
         "rudy examples/124_gguf_vs_rmdl_side_by_side_100_questions.rdy # GGUF vs RMDL 100 questions\n"
         "rudy examples/126_tri_benchmark_100_questions.rdy            # Tri-benchmark (GGUF, RMDL, RASM)\n"
+        "rudy examples/137_torch_extended_features.rdy                # PyTorch parity, linalg, SIMD math, activations & losses\n"
+        "rudy examples/140_gpu_autograd_neural_engine.rdy             # Native CUDA GPU Autograd, Linear, Embedding, RMSNorm & AdamW\n"
+        "rudy examples/141_gpu_advanced_neural_architectures.rdy      # GPU LayerNorm, RoPE, Activations, SGD & CrossEntropy\n"
+        "rudy examples/142_gpu_sdpa_and_extended_features.rdy        # GPU SDPA, GEMM, HuberLoss, SIMD math & CUDA telemetry\n"
+        "rudy examples/143_torch_comprehensive_advanced_suite.rdy    # Comprehensive CV, losses, schedulers, linalg & tensor wrangling\n"
+        "rudy examples/144_torch_advanced_frontiers_suite.rdy        # Advanced CUDA AMP, Paged Serving, Vision, Audio FFT & Sparse Tensors\n"
+        "rudy examples/145_torch_cutting_edge_frontiers_suite.rdy    # Cutting-edge LLM sampling, Adafactor, PEFT LoRA, GNN, PTQ NF4 & DPO/RLHF\n"
+        "rudy examples/146_torch_nextgen_frontiers_suite.rdy         # Next-gen Multimodal CLIP/Whisper, SSM/Mamba/MoD, TP/FSDP/PP, Medusa/Paged INT4 & Safety/Guardrails\n"
         "rudy skills examples                                        # Re-sync examples to ./examples/\n"
         "rudy skills rudy-examples                                   # Re-sync examples to ./rudy-examples/\n"
         "```\n\n---\n\n"
@@ -435,9 +443,21 @@ static bool generateAgentsMd(const char* targetDir) {
         "- **Build standalone executable:** `rudy build main.rdy -o dist/app.exe`\n"
         "- **Manage dependencies:** `rudy pkg install <package>`\n"
         "- **Run tests:** `rudy test tests/`\n"
-        "- **Neural assembly runner:** `rudy run-asm model.rasm --bench`\n"
-        "- **Generative text inference:** `rudy run-model model.rmdl --prompt \"Hello\"`\n"
-        "- **Serve OpenAI-compatible API:** `rudy serve model.gguf --port 8000 --gpu-layers 42`\n"
+        "- **Generative text inference:** `rudy run-model <model.rmdl | model.gguf> --prompt \"Hello\"` *(Direct in-place inference for both RMDL and GGUF with zero conversion and zero disk temp files; optional `--lora <path>` for adapter, `--draft <draft.rmdl>` for speculative decoding)*\n"
+        "- **LoRA Direct Model Merger:** `rudy rsi merge --model base.rmdl --lora adapter.lora --out fused.rmdl` *(or GGUF base)*\n"
+        "- **LoRA Local Trainer & SVD Extractor:** `rudy train-lora model.rmdl -o adapter.lora` & `rudy svd-lora student.rmdl --teacher teacher.rmdl -o adapter.lora`\n"
+        "- **Unified Auto-Detect Converter:** `rudy convert input -o output [options]` *(bridges `.rmdl`, `.gguf`, `.safetensors`, `.onnx`, Apple MLX, and `.lora` <-> PEFT)*\n"
+        "- **GGUF to RMDL Converter:** `rudy gguf-to-rmdl input.gguf -o output.rmdl` *(default precision: `q4_k_m` / `k_m`)*\n"
+        "- **RMDL to GGUF Converter:** `rudy rmdl-to-gguf input.rmdl -o output.gguf -q q8_0`\n"
+        "- **Apple MLX & SafeTensors to RMDL:** `rudy mlx-to-rmdl input.safetensors -o output.rmdl`\n"
+        "- **RMDL to SafeTensors Exporter:** `rudy rmdl-to-safetensors model.rmdl -o model.safetensors [-q f16|bf16|f32]`\n"
+        "- **RMDL to Apple MLX Exporter:** `rudy rmdl-to-mlx model.rmdl -o mlx_model/ [-q f16|8bit|4bit|f32]`\n"
+        "- **ONNX to RMDL & RMDL to ONNX:** `rudy onnx-to-rmdl in.onnx -o out.rmdl` & `rudy rmdl-to-onnx model.rmdl -o model.onnx [--dynamic]`\n"
+        "- **Universal Model Loader (`torch.load_model`):** Auto-detects and loads `.rmdl`, `.onnx`, `.safetensors`, Apple MLX directories, and `.gguf` directly in Rudy code (`torch.load_model`, `onnx.load`, `mlx.load`, `safetensors.load`).\n"
+        "- **Model Inspector:** `rudy model info <model>` *(universal support for `.onnx`, `.safetensors`, Apple MLX directories, `.gguf`, `.rmdl`)*\n"
+        "- **Universal Model Benchmark CLI:** `rudy model bench <model> [--iterations N]` *(format-aware latency, throughput, and hardware telemetry across `.onnx`, `.safetensors`, Apple MLX, `.gguf`, `.rmdl`)*\n"
+        "- **Serve OpenAI-compatible API:** `rudy serve <model.gguf | model.rmdl | model.safetensors | mlx_dir/ | model.onnx> [--port 8000] [--gpu-layers 42] [--api-key <token>] [--rate-limit <rpm>] [--no-think]`\n"
+        "- **Symmetric Multi-Format Exporter:** `torch.export_model(model, filepath)` *(auto-detects `.onnx`, `.safetensors`, Apple MLX, `.gguf`, and `.rmdl`)*\n"
         "- **Install skills & examples:** `rudy skills install --examples` or `--rudy-examples`\n"
         "- **Download or set examples:** `rudy skills examples` or `rudy skills rudy-examples`\n\n---\n\n"
         "## 🐍 Python Syntax Compatibility Quick Reference\n\n"
@@ -534,7 +554,9 @@ static const EmbeddedExample EMBEDDED_EXAMPLES[] = {
     { "03_functions.rdy", "# 03_functions.rdy\ndef greet(name, greeting=\"Hello\"):\n    return f\"{greeting}, {name}!\"\nprint(greet(\"Rudy\"))\n" },
     { "04_data_structures.rdy", "# 04_data_structures.rdy\nsquares = [x * x for x in range(6)]\nprint(\"Squares:\", squares)\n" },
     { "07_oop_classes.rdy", "# 07_oop_classes.rdy\nclass Vector:\n    def __init__(self, x, y):\n        self.x = x\n        self.y = y\nv = Vector(3, 4)\nprint(f\"Vector: {v.x}, {v.y}\")\n" },
-    { "27_asyncio_coroutines.rdy", "# 27_asyncio_coroutines.rdy\nimport asyncio\nasync def main():\n    print(\"Async coroutine running\")\nasyncio.run(main())\n" }
+    { "27_asyncio_coroutines.rdy", "# 27_asyncio_coroutines.rdy\nimport asyncio\nasync def main():\n    print(\"Async coroutine running\")\nasyncio.run(main())\n" },
+    { "137_torch_extended_features.rdy", "# 137_torch_extended_features.rdy\nimport torch\nimport torch.linalg\nt = torch.tensor([1.0, 4.0, 9.0, 16.0])\nprint(\"Rsqrt:\", t.rsqrt())\nprint(\"Square:\", t.square())\nprint(\"Norm:\", torch.linalg.norm(t))\n" },
+    { "150_rust_like_result_option.rdy", "# 150_rust_like_result_option.rdy\ndef safe_div(a, b):\n    if b == 0:\n        return Err(\"division by zero\")\n    return Ok(a / b)\nres = safe_div(10, 2)\nprint(\"Result:\", res.unwrap())\n" }
 };
 static const int EMBEDDED_EXAMPLE_COUNT = (int)(sizeof(EMBEDDED_EXAMPLES) / sizeof(EMBEDDED_EXAMPLES[0]));
 
@@ -657,7 +679,13 @@ int setExamplesToProjectEx(const char* targetDir, bool forceDownload, bool asRud
         "15_networking_http.rdy", "27_asyncio_coroutines.rdy",
         "28_actor_model_concurrency.rdy", "34_simd_vectors_jwt_and_interactive_gui.rdy",
         "121_neural_assembly_inference.rdy", "124_gguf_vs_rmdl_side_by_side_100_questions.rdy",
-        "126_tri_benchmark_100_questions.rdy"
+        "126_tri_benchmark_100_questions.rdy", "137_torch_extended_features.rdy",
+        "140_gpu_autograd_neural_engine.rdy", "141_gpu_advanced_neural_architectures.rdy",
+        "142_gpu_sdpa_and_extended_features.rdy", "143_torch_comprehensive_advanced_suite.rdy",
+        "144_torch_advanced_frontiers_suite.rdy", "145_torch_cutting_edge_frontiers_suite.rdy",
+        "146_torch_nextgen_frontiers_suite.rdy", "147_five_pillar_model_compression.rdy",
+        "148_uniform_stride_pruning_and_teacher_rsi.rdy", "149_ste_ternary_and_dendritic_bridge.rdy",
+        "150_dendritic_injection_and_soft_distillation.rdy", "150_rust_like_result_option.rdy"
     };
     int remoteCount = (int)(sizeof(REMOTE_EXAMPLES) / sizeof(REMOTE_EXAMPLES[0]));
 

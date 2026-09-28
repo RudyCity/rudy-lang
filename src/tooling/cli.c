@@ -827,7 +827,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  doctor [options]    : Diagnose development environment, toolchains & project health\n"
            "  run <file>          : Execute JS, TS, ESM, or Rudy script\n"
            "  format [options] <f>: Format Rudy source code to canonical style\n"
-           "  skills [name|install: List or inspect 14 AI agent skills, or install to project\n"
+           "  skills [name|install]: List or inspect 14 AI agent skills, or install to project\n"
            "  examples [path]     : Install / sync verified Rudy examples into ./examples/\n"
            "  rudy-examples [path]: Install / sync verified Rudy examples into ./rudy-examples/\n"
            "  build <file> -o <e> : Build self-contained standalone binary (.exe)\n"
@@ -864,7 +864,7 @@ void printCliHelp(bool showEnv, bool showX, bool showAll) {
            "  flutter <file.dart> : Execute Flutter / Dart application\n"
            "  rn <file>           : Execute React Native mobile application\n"
            "  web                 : Micro-web framework, route guards & middlewares\n"
-           "  edge [init|build|dev: Serverless Edge & Cloudflare Workers runtime\n"
+           "  edge [init|build|dev]: Serverless Edge & Cloudflare Workers runtime\n"
            "  rsi <cmd> [options] : Recursive Self-Improvement (retrain, eval, tasks, benchmark)\n"
            "  unpack              : Tuple, sequence & extended star unpacking reference\n");
 
