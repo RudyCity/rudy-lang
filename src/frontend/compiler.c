@@ -13,6 +13,11 @@ ObjFunction* compile(const char* source) {
     while (!match(TOKEN_EOF)) {
         while (match(TOKEN_SEMICOLON) || match(TOKEN_NEWLINE));
         if (check(TOKEN_EOF)) break;
+        if (check(TOKEN_DEDENT)) {
+            errorAtCurrent("Unexpected dedent.");
+            advance();
+            continue;
+        }
         declaration();
         while (match(TOKEN_SEMICOLON) || match(TOKEN_NEWLINE));
     }

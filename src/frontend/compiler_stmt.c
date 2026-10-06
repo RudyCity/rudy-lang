@@ -716,6 +716,10 @@ void statement(void) {
     if (check(TOKEN_EOF) || check(TOKEN_DEDENT)) {
         return;
     }
+    if (check(TOKEN_INDENT)) {
+        errorAtCurrent("Unexpected indent.");
+        advance();
+    }
 
     if (match(TOKEN_AT)) {
         // Decorator syntax: support stacked multiple decorators @d1 \n @d2
