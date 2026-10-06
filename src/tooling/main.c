@@ -378,7 +378,10 @@ static int cmdRun(int argc, char** argv) {
         size_t got = fread(src, 1, (size_t)sz, f);
         src[got] = '\0';
         fclose(f);
+        diagnosticSetCurrentFile(fp);
+        diagnosticSetCurrentSource(src);
         ObjFunction* func = compile(src);
+        diagnosticSetCurrentSource(NULL);
         free(src);
         if (func == NULL) {
             fprintf(stderr, "Static syntax check failed for '%s'.\n", fp);

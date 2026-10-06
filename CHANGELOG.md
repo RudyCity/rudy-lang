@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **`rudy -n` diagnostic context**: `rudy -n <file>` now sets the diagnostic filename and in-memory source before compiling, so syntax errors show the actual source line (instead of "(source line unavailable)") and the correct `--> <file>:<line>:<col>` location.
 - **Parser infinite loops on malformed input**: `rudy -n` no longer hangs forever on (1) non-literal default parameter values (e.g. `def f(x=SOME_NAME):`) and (2) stray indentation at statement position (e.g. an indented `def` at the top level). Root cause was orphaned `DEDENT` tokens that no parse loop consumed, plus `INDENT` falling through to expression-statement recovery. The top-level compile loop now reports "Unexpected dedent." and consumes stray `DEDENT`s; `statement()` now reports "Unexpected indent." and consumes stray `INDENT`s before parsing normally. Both guarantee the parser always makes progress on invalid input.
 
 ## [7.255.0] - 2026-09-20
