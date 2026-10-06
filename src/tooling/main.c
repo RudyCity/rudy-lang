@@ -962,7 +962,10 @@ int main(int argc, const char* argv[]) {
         size_t got = fread(src, 1, size, f);
         src[got] = '\0';
         fclose(f);
+        diagnosticSetCurrentFile(argv[2]);
+        diagnosticSetCurrentSource(src);
         ObjFunction* func = compile(src);
+        diagnosticSetCurrentSource(NULL);
         free(src);
         if (func == NULL) {
             fprintf(stderr, "Static type and syntax check failed for '%s'.\n", argv[2]);
@@ -1005,7 +1008,10 @@ int main(int argc, const char* argv[]) {
         size_t got = fread(src, 1, size, f);
         src[got] = '\0';
         fclose(f);
+        diagnosticSetCurrentFile(argv[2]);
+        diagnosticSetCurrentSource(src);
         ObjFunction* func = compile(src);
+        diagnosticSetCurrentSource(NULL);
         free(src);
         if (func == NULL) {
             fprintf(stderr, "Failed to compile '%s' for disassembly.\n", argv[2]);

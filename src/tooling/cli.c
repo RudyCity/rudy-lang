@@ -705,7 +705,10 @@ int executeCli(const RudyCliOptions* opts) {
                 char* nl = strchr(src, '\n');
                 if (nl) memmove(src, nl + 1, strlen(nl + 1) + 1);
             }
+            diagnosticSetCurrentFile(opts->scriptFile);
+            diagnosticSetCurrentSource(src);
             ObjFunction* func = compile(src);
+            diagnosticSetCurrentSource(NULL);
             free(src);
             if (func == NULL) {
                 fprintf(stderr, "Static syntax check failed for '%s'.\n", opts->scriptFile);
