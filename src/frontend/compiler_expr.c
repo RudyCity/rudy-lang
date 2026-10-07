@@ -679,6 +679,7 @@ void fstring(bool canAssign) {
             Token savedCurr = parser.current;
 
             initLexer(exprStr);
+            lexer.parenDepth = 1; /* f-string interp: suppress NEWLINE */
             parser.current = scanToken();
             expression();
 

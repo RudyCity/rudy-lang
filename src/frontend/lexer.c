@@ -702,14 +702,18 @@ Token scanToken(void) {
             case '\r':
                 if (peek() == '\n') advance();
                 /* fallthrough */
-            case '\n':
+            case '\n': {
+                int nlLine = lexer.line;
                 lexer.line++;
                 lexer.column = 1;
                 if (lexer.parenDepth > 0) {
                     break;
                 }
                 lexer.atLineStart = true;
-                return makeToken(TOKEN_NEWLINE);
+                Token nlTok = makeToken(TOKEN_NEWLINE);
+                nlTok.line = nlLine;
+                return nlTok;
+           }
 
             case '(':
                 lexer.parenDepth++;

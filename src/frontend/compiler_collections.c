@@ -253,6 +253,7 @@ void listLiteral(bool canAssign) {
     Token innerCurr = parser.current;
 
     initLexer(exprStr);
+    lexer.parenDepth = 1; /* sub-lexed: suppress NEWLINE inside brackets */
     parser.current = scanToken();
     expression();
 
@@ -598,6 +599,7 @@ void dictOrSetLiteral(bool canAssign) {
     Token innerCurr = parser.current;
 
     initLexer(exprStr);
+    lexer.parenDepth = 1; /* sub-lexed: suppress NEWLINE inside brackets */
     parser.current = scanToken();
 
     if (hasColon) {

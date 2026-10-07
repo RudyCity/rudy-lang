@@ -6,6 +6,14 @@
 - **`rudy -n` diagnostic context**: `rudy -n <file>` now sets the diagnostic filename and in-memory source before compiling, so syntax errors show the actual source line (instead of "(source line unavailable)") and the correct `--> <file>:<line>:<col>` location.
 - **Parser infinite loops on malformed input**: `rudy -n` no longer hangs forever on (1) non-literal default parameter values (e.g. `def f(x=SOME_NAME):`) and (2) stray indentation at statement position (e.g. an indented `def` at the top level). Root cause was orphaned `DEDENT` tokens that no parse loop consumed, plus `INDENT` falling through to expression-statement recovery. The top-level compile loop now reports "Unexpected dedent." and consumes stray `DEDENT`s; `statement()` now reports "Unexpected indent." and consumes stray `INDENT`s before parsing normally. Both guarantee the parser always makes progress on invalid input.
 
+- **Multi-line comprehensions in `all()`/`any()`**: complex multi-line list/dict/set comprehensions inside `all()`/`any()` calls no longer fail with a misleading "Expected expression" error. Root cause: the sub-lexer used to re-parse comprehension element expressions was created with `parenDepth=0`, so newlines inside multi-line expressions were not suppressed. The parser now sets `parenDepth=1` after `initLexer(exprStr)` in list, dict/set comprehension handling and f-string interpolation.
+- **Wrong line numbers in error reporting**: syntax errors are now reported at the correct line. Root cause: `lexer.line++` ran before `makeToken(TOKEN_NEWLINE)` in the lexer newline case, so NEWLINE tokens carried line N+1 instead of N, causing wrong locations and "(source line unavailable)" messages. The lexer now captures the line before incrementing and assigns it to the NEWLINE token.
+### Added
+- **Subdirectory module imports**: modules are now resolved from immediate subdirectories as well as the script directory.
+  - Dotted imports: `import pkg.mod` loads `pkg/mod.rdy` and binds the top-level package name correctly (including `as` aliases).
+  - From-imports: `from pkg.mod import X` works.
+  - Flat imports: existing `import modname` statements keep working unchanged when the module file moves into a per-package subfolder (subdirectory search fallback).
+
 ## [7.255.0] - 2026-09-20
 
 ### Added

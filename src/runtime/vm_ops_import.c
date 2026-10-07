@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#if !defined(_WIN32) && !defined(_WIN64)
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
 
 #ifdef _WIN32
 #include <windows.h>
@@ -52,6 +56,51 @@ static char* readModuleFile(const char* path) {
     }
 
     return buffer;
+}
+
+// Search immediate subdirectories of `dir` for the module file.
+// Used as a fallback so flat `import modname` keeps working when modules
+// are organized into per-package subfolders.
+static bool findModuleInSubdirs(const char* dir, const char* relPath,
+                                char* outPath, size_t outPathSize) {
+#ifdef _WIN32
+    char pattern[1024];
+    snprintf(pattern, sizeof(pattern), "%s/*", dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA(pattern, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        const char* sub = fd.cFileName;
+        if (strcmp(sub, ".") == 0 || strcmp(sub, "..") == 0) continue;
+        snprintf(outPath, outPathSize, "%s/%s/%s.rdy", dir, sub, relPath);
+        if (fileExists(outPath)) { found = true; break; }
+        snprintf(outPath, outPathSize, "%s/%s/%s/__init__.rdy", dir, sub, relPath);
+        if (fileExists(outPath)) { found = true; break; }
+    } while (FindNextFileA(hFind, &fd));
+    FindClose(hFind);
+    return found;
+#else
+    DIR* d = opendir(dir);
+    if (d == NULL) return false;
+    struct dirent* entry;
+    char subPath[1024];
+    bool found = false;
+    while ((entry = readdir(d)) != NULL) {
+        const char* sub = entry->d_name;
+        if (strcmp(sub, ".") == 0 || strcmp(sub, "..") == 0) continue;
+        snprintf(subPath, sizeof(subPath), "%s/%s", dir, sub);
+        struct stat st;
+        if (stat(subPath, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        snprintf(outPath, outPathSize, "%s/%s.rdy", subPath, relPath);
+        if (fileExists(outPath)) { found = true; break; }
+        snprintf(outPath, outPathSize, "%s/__init__.rdy", subPath);
+        if (fileExists(outPath)) { found = true; break; }
+    }
+    closedir(d);
+    return found;
+#endif
 }
 
 static bool findModuleFile(const char* modName, char* outPath, size_t outPathSize) {
@@ -166,6 +215,16 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
         if (fileExists(outPath)) return true;
     }
 
+    // Fallback: search immediate subdirectories of the script dir and "."
+    // so flat imports keep working when modules live in per-package folders.
+    {
+        const char* scriptDir = getVmScriptDir();
+        if (scriptDir[0] != '\0' && strcmp(scriptDir, ".") != 0) {
+            if (findModuleInSubdirs(scriptDir, relPath, outPath, outPathSize)) return true;
+        }
+        if (findModuleInSubdirs(".", relPath, outPath, outPathSize)) return true;
+    }
+
     return false;
 }
 
@@ -272,22 +331,30 @@ bool vmExecuteImport(ObjString* name, ObjString* alias) {
                         ? vm.frames[vm.frameCount - 1].globals
                         : &vm.globals;
 
-    ObjString* targetName = (alias != NULL) ? alias : name;
+    // The compiler sets alias == name when no `as` clause is present,
+    // so detect an explicit alias by string inequality.
+    bool hasExplicitAlias = (alias != NULL && strcmp(alias->chars, name->chars) != 0);
+    ObjString* targetName = hasExplicitAlias ? alias : name;
 
     const char* dot = strchr(name->chars, '.');
-    if (dot != NULL && alias == NULL) {
+    if (dot != NULL && !hasExplicitAlias) {
         int prefixLen = (int)(dot - name->chars);
         ObjString* topName = copyString(name->chars, prefixLen);
         Value topModVal;
-        if (tableGet(&vm.modules, topName, &topModVal)) {
-            tableSet(curGlobals, topName, topModVal);
-        } else {
-            tableSet(curGlobals, topName, OBJ_VAL(module));
-        }
+        ObjModule* topMod;
         if (tableGet(&vm.modules, topName, &topModVal) && IS_MODULE(topModVal)) {
-            ObjString* subName = copyString(dot + 1, (int)strlen(dot + 1));
-            tableSet(&AS_MODULE(topModVal)->globals, subName, OBJ_VAL(module));
+            topMod = AS_MODULE(topModVal);
+        } else {
+            // No parent package module loaded (plain pkg/mod.rdy file):
+            // create a synthetic parent to hold the submodule attribute.
+            topMod = newModule(topName);
+            tableSet(&vm.modules, topName, OBJ_VAL(topMod));
         }
+        tableSet(curGlobals, topName, OBJ_VAL(topMod));
+        // Bind the last dotted component as attribute on the parent.
+        const char* lastDot = strrchr(name->chars, '.');
+        ObjString* subName = copyString(lastDot + 1, (int)strlen(lastDot + 1));
+        tableSet(&topMod->globals, subName, OBJ_VAL(module));
     } else {
         tableSet(curGlobals, targetName, OBJ_VAL(module));
     }
