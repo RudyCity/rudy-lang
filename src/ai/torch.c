@@ -772,6 +772,97 @@ Value torchDataRandomSplitNative(int argCount, Value* args) {
     return pop(); // subsets
 }
 
+// === RUDY NN OPTIMIZATION: native transformer ops ===
+Value torchRmsNormNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.rms_norm(input, weight, [eps]) requires 2 tensor arguments.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* w = AS_TENSOR(args[1]);
+    double eps = (argCount >= 3 && IS_NUMBER(args[2])) ? AS_NUMBER(args[2]) : 1e-6;
+    int64_t lastDim = in->shape[in->ndim - 1];
+    if (w->totalElements != lastDim) {
+        runtimeError("rms_norm: weight size must match last dim.");
+        return NONE_VAL;
+    }
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    const double* src = in->data;
+    const double* wdata = w->data;
+    double* dst = out->data;
+    int64_t rows = in->totalElements / lastDim;
+    for (int64_t r = 0; r < rows; r++) {
+        const double* srow = src + r * lastDim;
+        double* drow = dst + r * lastDim;
+        double sum = 0.0;
+        for (int64_t i = 0; i < lastDim; i++) sum += srow[i] * srow[i];
+        double inv = 1.0 / sqrt(sum / (double)lastDim + eps);
+        for (int64_t i = 0; i < lastDim; i++) drow[i] = srow[i] * inv * wdata[i];
+    }
+    return pop();
+}
+
+Value torchLinearNative(int argCount, Value* args) {
+    if (argCount < 2 || !IS_TENSOR(args[0]) || !IS_TENSOR(args[1])) {
+        runtimeError("torch.linear(input, weight, [bias]) requires tensor arguments.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* w = AS_TENSOR(args[1]);
+    ObjTensor* bias = (argCount >= 3 && IS_TENSOR(args[2])) ? AS_TENSOR(args[2]) : NULL;
+    if (w->ndim != 2) {
+        runtimeError("torch.linear: weight must be 2D [out_features, in_features].");
+        return NONE_VAL;
+    }
+    int64_t outFeat = w->shape[0];
+    int64_t inFeat = w->shape[1];
+    int64_t inLast = in->shape[in->ndim - 1];
+    if (inLast != inFeat) {
+        runtimeError("torch.linear: shape mismatch.");
+        return NONE_VAL;
+    }
+    int64_t outShape[8];
+    for (int i = 0; i < in->ndim; i++) outShape[i] = in->shape[i];
+    outShape[in->ndim - 1] = outFeat;
+    ObjTensor* out = newTensor(in->ndim, outShape);
+    push(OBJ_VAL(out));
+    const double* idata = in->data;
+    const double* wdata = w->data;
+    const double* bdata = bias ? bias->data : NULL;
+    double* odata = out->data;
+    int64_t rows = in->totalElements / inFeat;
+    for (int64_t r = 0; r < rows; r++) {
+        const double* irow = idata + r * inFeat;
+        double* orow = odata + r * outFeat;
+        for (int64_t o = 0; o < outFeat; o++) {
+            double sum = bdata ? bdata[o] : 0.0;
+            const double* wrow = wdata + o * inFeat;
+            for (int64_t i = 0; i < inFeat; i++) sum += irow[i] * wrow[i];
+            orow[o] = sum;
+        }
+    }
+    return pop();
+}
+
+Value torchSiluNative(int argCount, Value* args) {
+    if (argCount < 1 || !IS_TENSOR(args[0])) {
+        runtimeError("torch.silu(input) requires a tensor.");
+        return NONE_VAL;
+    }
+    ObjTensor* in = AS_TENSOR(args[0]);
+    ObjTensor* out = newTensor(in->ndim, in->shape);
+    push(OBJ_VAL(out));
+    const double* src = in->data;
+    double* dst = out->data;
+    for (int64_t i = 0; i < in->totalElements; i++) {
+        double x = src[i];
+        dst[i] = x / (1.0 + exp(-x));
+    }
+    return pop();
+}
+// === END RUDY NN OPTIMIZATION ===
+
 void registerTorchModule(void) {
     ObjModule* torchMod = getOrCreateModule("torch");
 
@@ -830,6 +921,9 @@ void registerTorchModule(void) {
     defineNativeInTable(&torchMod->globals, "sigmoid", torchSigmoidNative, 1);
     defineNativeInTable(&torchMod->globals, "relu", torchReLUNative, 1);
     defineNativeInTable(&torchMod->globals, "softmax", torchSoftmaxNative, -1);
+    defineNativeInTable(&torchMod->globals, "rms_norm", torchRmsNormNative, -1);
+    defineNativeInTable(&torchMod->globals, "linear", torchLinearNative, -1);
+    defineNativeInTable(&torchMod->globals, "silu", torchSiluNative, -1);
     defineNativeInTable(&torchMod->globals, "sum", torchSumNative, -1);
     defineNativeInTable(&torchMod->globals, "mean", torchMeanNative, -1);
     defineNativeInTable(&torchMod->globals, "max", torchMaxNative, -1);
