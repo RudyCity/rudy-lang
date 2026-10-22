@@ -89,6 +89,29 @@ static double jsonExtractNumber(const char* json, const char* key, double defaul
     return defaultVal;
 }
 
+static void sendAiHttpResponse(SocketHandle clientSock, int status, const char* statusText,
+                               const char* contentType, const char* body);
+
+// Validate the request "model" field against the served alias. Returns true when the
+// field is absent (accepted for compatibility, like the llama.cpp server) or matches
+// the served model. On mismatch, sends the OpenAI-style model_not_found error and
+// returns false so the caller can close the connection.
+static bool checkRequestModel(SocketHandle clientSock, const char* body, const char* alias) {
+    char reqModel[256];
+    if (!jsonExtractString(body, "model", reqModel, sizeof(reqModel))) {
+        return true;
+    }
+    if (strcmp(reqModel, alias) == 0) {
+        return true;
+    }
+    char err[512];
+    snprintf(err, sizeof(err),
+        "{\"error\":{\"message\":\"The model '%s' does not exist\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}}",
+        reqModel);
+    sendAiHttpResponse(clientSock, 404, "Not Found", "application/json", err);
+    return false;
+}
+
 static bool parseToolCallFromOutput(const char* text, char* outToolName, size_t maxNameLen, char* outToolArgs, size_t maxArgsLen) {
     if (!text || !outToolName || !outToolArgs) return false;
 
@@ -2056,6 +2079,16 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
                    timeBuf, path, resolvedAlias, clientIp);
             fflush(stdout);
+            if (!checkRequestModel(clientSock, reqBody, resolvedAlias)) {
+                free(rxBuf);
+                #ifdef _WIN32
+                shutdown(clientSock, SD_SEND);
+                #else
+                shutdown(clientSock, SHUT_WR);
+                #endif
+                CLOSE_SOCKET(clientSock);
+                continue;
+            }
             handleEmbeddingsRequest(clientSock, ctx, reqBody, resolvedAlias);
             int64_t tElapsed = getNowMs() - tStart;
             getLogTimestamp(timeBuf, sizeof(timeBuf));
@@ -2069,6 +2102,16 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
                    timeBuf, path, resolvedAlias, clientIp);
             fflush(stdout);
+            if (!checkRequestModel(clientSock, reqBody, resolvedAlias)) {
+                free(rxBuf);
+                #ifdef _WIN32
+                shutdown(clientSock, SD_SEND);
+                #else
+                shutdown(clientSock, SHUT_WR);
+                #endif
+                CLOSE_SOCKET(clientSock);
+                continue;
+            }
             handleCompletionsRequest(clientSock, ctx, reqBody, resolvedAlias);
             int64_t tElapsed = getNowMs() - tStart;
             getLogTimestamp(timeBuf, sizeof(timeBuf));
@@ -2076,6 +2119,16 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                    timeBuf, (long long)tElapsed);
             fflush(stdout);
         } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/chat/completions") == 0 || strcmp(path, "/chat/completions") == 0)) {
+            if (!checkRequestModel(clientSock, reqBody, resolvedAlias)) {
+                free(rxBuf);
+                #ifdef _WIN32
+                shutdown(clientSock, SD_SEND);
+                #else
+                shutdown(clientSock, SHUT_WR);
+                #endif
+                CLOSE_SOCKET(clientSock);
+                continue;
+            }
             char* chatml = (char*)malloc(131072);
             if (chatml) {
                 if (extractChatMLPrompt(reqBody, chatml, 131072)) {
