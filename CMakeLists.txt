@@ -40,6 +40,18 @@ else()
     else()
         add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer;-ffast-math>")
     endif()
+
+    # The MSVC build runs the AI kernels with /openmp; match that on GCC/Clang
+    # when the toolchain provides OpenMP. Without it (e.g. macOS without libomp)
+    # fall back to the single-threaded path silently instead of erroring on
+    # unknown pragmas.
+    find_package(OpenMP QUIET)
+    if(OpenMP_C_FOUND)
+        add_compile_options(${OpenMP_C_FLAGS})
+        add_link_options(${OpenMP_C_FLAGS})
+    else()
+        add_compile_options(-Wno-unknown-pragmas)
+    endif()
     add_link_options("$<$<CONFIG:Release>:-flto>")
     if(RUDY_WERROR)
         add_compile_options(-Werror)
