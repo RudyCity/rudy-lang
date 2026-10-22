@@ -1,7 +1,7 @@
 # ai_rsi/run_minicpm5_teacher_rsi.rdy
 # Authentic Teacher-Supervised Recursive Self-Improvement (RSI) Experiment (5 Generations)
 # Target Student Model : build/minicpm5_2b_pruned_uniform8l.rmdl (Uniform 8-Layer Stride)
-# Target Teacher Model : models\MiniCPM5-2B-GGUF\MiniCPM5-2B-Q4_K_M.gguf (Full 42-Layer Base)
+# Target Teacher Model : models/MiniCPM5-2B-GGUF\MiniCPM5-2B-Q4_K_M.gguf (Full 42-Layer Base)
 
 import os
 import sys
@@ -19,7 +19,7 @@ print("  Execution Engine  : AVX2 SIMD + OpenMP + Native Distillation Pipeline")
 print("=" * 80)
 
 student_path = "build/minicpm5_2b_pruned_uniform8l.rmdl"
-teacher_path = "models\\MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
+teacher_path = "models/MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
 out_model = "build/minicpm5_2b_teacher_rsi_5gen.rmdl"
 
 if not os.path.exists(student_path):

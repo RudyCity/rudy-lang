@@ -28,7 +28,7 @@ print('  - Process Initial RSS   :', proc_mem_init['rss_mb'], 'MB (Heap:', proc_
 
 # 2. Load Local Qwen 2.5 GGUF Model
 print('\n[2] Initializing Qwen 2.5 Engine & LoRA PEFT Weights:')
-model_path = 'a local models folder/Qwen3.8-4B-Q4_K_M.gguf'
+model_path = 'models/Qwen3.8-4B-Q4_K_M.gguf'
 model = gguf.load(model_path)
 print('  - Loaded Model File     :', model_path)
 print('  - Context Length        :', model.context_length())

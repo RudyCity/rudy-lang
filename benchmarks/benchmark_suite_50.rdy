@@ -12,7 +12,7 @@ print("=========================================================================
 print("          RUDY AI: 50-TASK COMPREHENSIVE BENCHMARK RUNNER (MMLU, GSM8K, ARC, HE, SWE)            ")
 print("=================================================================================================")
 
-MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+MODEL_PATH = "models/Qwen3.8-4B-Q4_K_M.gguf"
 target_suite = "all"
 limit_per_suite = 50
 run_all_models = False
@@ -32,15 +32,15 @@ for i in range(len(sys.argv)):
         run_all_models = True
 
 all_model_catalogue = [
-    {"name": "Qwen3.8-4B-Q4_K_M (GGUF)", "path": "a local models folder/Qwen3.8-4B-Q4_K_M.gguf", "prec": "4.5-bit K-Quant", "size": "2.65 GB"},
-    {"name": "Qwen3.8-4B-Q4_K_M (RMDL INT8)", "path": "a local models folder/Qwen3.8-4B-Q4_K_M.rmdl", "prec": "8-bit (INT8)", "size": "4.12 GB"},
-    {"name": "Qwen3.8-4B_int4 (RMDL INT4)", "path": "a local models folder/Qwen3.8-4B_int4.rmdl", "prec": "4-bit (INT4)", "size": "2.06 GB"},
-    {"name": "Qwen3.8-4B_ternary (RMDL Ternary)", "path": "a local models folder/Qwen3.8-4B_ternary.rmdl", "prec": "1.58-bit ({-1,0,1})", "size": "1.03 GB"},
-    {"name": "Qwen3.8-4B_int2 (RMDL INT2)", "path": "a local models folder/Qwen3.8-4B_int2.rmdl", "prec": "2-bit (INT2)", "size": "1.03 GB"},
-    {"name": "Qwen3.8-4B_bit1 (RMDL 1-bit)", "path": "a local models folder/Qwen3.8-4B_bit1.rmdl", "prec": "1-bit ({-1,1})", "size": "515 MB"},
-    {"name": "Qwen3.8-4B_bit0.5 (RMDL 0.5-bit)", "path": "a local models folder/Qwen3.8-4B_bit0.5.rmdl", "prec": "0.5-bit (16w/B VQ)", "size": "258 MB"},
-    {"name": "Qwen3.8-4B_bit0.25 (RMDL 0.25-bit)", "path": "a local models folder/Qwen3.8-4B_bit0.25.rmdl", "prec": "0.25-bit (32w/B VQ)", "size": "129 MB"},
-    {"name": "Qwen3.8-4B_bit0.125 (RMDL 0.125-bit)", "path": "a local models folder/Qwen3.8-4B_bit0.125.rmdl", "prec": "0.125-bit (64w/B VQ)", "size": "65 MB"}
+    {"name": "Qwen3.8-4B-Q4_K_M (GGUF)", "path": "models/Qwen3.8-4B-Q4_K_M.gguf", "prec": "4.5-bit K-Quant", "size": "2.65 GB"},
+    {"name": "Qwen3.8-4B-Q4_K_M (RMDL INT8)", "path": "models/Qwen3.8-4B-Q4_K_M.rmdl", "prec": "8-bit (INT8)", "size": "4.12 GB"},
+    {"name": "Qwen3.8-4B_int4 (RMDL INT4)", "path": "models/Qwen3.8-4B_int4.rmdl", "prec": "4-bit (INT4)", "size": "2.06 GB"},
+    {"name": "Qwen3.8-4B_ternary (RMDL Ternary)", "path": "models/Qwen3.8-4B_ternary.rmdl", "prec": "1.58-bit ({-1,0,1})", "size": "1.03 GB"},
+    {"name": "Qwen3.8-4B_int2 (RMDL INT2)", "path": "models/Qwen3.8-4B_int2.rmdl", "prec": "2-bit (INT2)", "size": "1.03 GB"},
+    {"name": "Qwen3.8-4B_bit1 (RMDL 1-bit)", "path": "models/Qwen3.8-4B_bit1.rmdl", "prec": "1-bit ({-1,1})", "size": "515 MB"},
+    {"name": "Qwen3.8-4B_bit0.5 (RMDL 0.5-bit)", "path": "models/Qwen3.8-4B_bit0.5.rmdl", "prec": "0.5-bit (16w/B VQ)", "size": "258 MB"},
+    {"name": "Qwen3.8-4B_bit0.25 (RMDL 0.25-bit)", "path": "models/Qwen3.8-4B_bit0.25.rmdl", "prec": "0.25-bit (32w/B VQ)", "size": "129 MB"},
+    {"name": "Qwen3.8-4B_bit0.125 (RMDL 0.125-bit)", "path": "models/Qwen3.8-4B_bit0.125.rmdl", "prec": "0.125-bit (64w/B VQ)", "size": "65 MB"}
 ]
 
 models_to_run = []

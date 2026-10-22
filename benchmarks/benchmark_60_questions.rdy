@@ -14,7 +14,7 @@ print("          RUDY DEEP LEARNING — 60 QUESTIONS NEURAL BENCHMARK HARNESS   
 print("=================================================================================================")
 
 # Default target model
-model_path = "a local models folder/Qwen3.8-4B_bit1.rmdl"
+model_path = "models/Qwen3.8-4B_bit1.rmdl"
 
 # Parse CLI arguments
 for i in range(len(sys.argv)):

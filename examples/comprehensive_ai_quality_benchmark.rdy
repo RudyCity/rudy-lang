@@ -9,7 +9,7 @@ print("=========================================================================
 print("  RUDY AI QUALITY BENCHMARK: MMLU, GSM8K, ARC, HumanEval, SWE-bench (LIVE TOKEN GENERATION)      ")
 print("=================================================================================================")
 
-MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+MODEL_PATH = "models/Qwen3.8-4B-Q4_K_M.gguf"
 print("Loading Model:", MODEL_PATH)
 
 t0 = time.clock()

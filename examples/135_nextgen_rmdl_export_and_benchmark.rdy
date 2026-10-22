@@ -14,7 +14,7 @@
 #    - INT8 Symmetric Quantization (75% Memory Reduction)
 #    - 1.58-Bit Ternary BitNet (~94% Memory Reduction)
 # 4. Melakukan Benchmarking Generatif Teks Autoregresif Side-by-Side vs GGUF:
-#    - 50 Pertanyaan Nyata dari data\data\jade_teacher_dataset.jsonl
+#    - 50 Pertanyaan Nyata dari data\jade_teacher_dataset.jsonl
 #    - Ketiga Engine Menghasilkan Teks Nyata Lengkap (Bukan Vektor Hidden!)
 # ==============================================================================
 
@@ -32,9 +32,9 @@ print("     NEXT-GEN RMDL BINARY EXPORT & GRAND BENCHMARKING (RUDY)     ")
 print("==================================================================")
 
 # ------------------------------------------------------------------------------
-# 1. Membaca Soal-Soal dari data\data\jade_teacher_dataset.jsonl
+# 1. Membaca Soal-Soal dari data\jade_teacher_dataset.jsonl
 # ------------------------------------------------------------------------------
-data_path = "data/data/jade_teacher_dataset.jsonl"
+data_path = "data/jade_teacher_dataset.jsonl"
 print("\n[1] Membaca 50 Pertanyaan Acak dari: " + data_path)
 
 f = open(data_path, "r")

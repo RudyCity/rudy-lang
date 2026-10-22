@@ -12,7 +12,7 @@ print("======================================================================")
 print("     Rudy AI — MiniCPM5-2B 5-Pillar Compression & Runtime Benchmark   ")
 print("======================================================================")
 
-gguf_path = "models\\MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
+gguf_path = "models/MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
 rmdl_path = "build\\minicpm5_2b_5pillar_compressed.rmdl"
 
 def format_mb(b):

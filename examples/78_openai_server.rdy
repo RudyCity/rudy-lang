@@ -20,10 +20,10 @@ import sys
 
 DEFAULT_MODEL = "models/MiniCPM5-2B-GGUF/MiniCPM5-2B-Q4_K_M.gguf"
 if not os.exists(DEFAULT_MODEL):
-    if os.exists("a local models folder/Qwen3.8-4B-Q4_K_M.gguf"):
-        DEFAULT_MODEL = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
-    elif os.exists("a local models folder/Bonsai-27B-Q1_0.gguf"):
-        DEFAULT_MODEL = "a local models folder/Bonsai-27B-Q1_0.gguf"
+    if os.exists("models/Qwen3.8-4B-Q4_K_M.gguf"):
+        DEFAULT_MODEL = "models/Qwen3.8-4B-Q4_K_M.gguf"
+    elif os.exists("models/Bonsai-27B-Q1_0.gguf"):
+        DEFAULT_MODEL = "models/Bonsai-27B-Q1_0.gguf"
 
 model_path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_MODEL
 port = int(sys.argv[2]) if len(sys.argv) > 2 else 8000

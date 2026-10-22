@@ -37,14 +37,14 @@ for i in range(len(sys.argv)):
         verbose = True
 
 all_rmdl_catalog = [
-    {"name": "Qwen3.8-4B (RMDL INT8)", "path": "a local models folder/Qwen3.8-4B-Q4_K_M.rmdl", "alias": "int8", "bits": "8-bit"},
-    {"name": "Qwen3.8-4B (RMDL INT4)", "path": "a local models folder/Qwen3.8-4B_int4.rmdl", "alias": "int4", "bits": "4-bit"},
-    {"name": "Qwen3.8-4B (RMDL Ternary)", "path": "a local models folder/Qwen3.8-4B_ternary.rmdl", "alias": "ternary", "bits": "1.58-bit"},
-    {"name": "Qwen3.8-4B (RMDL INT2)", "path": "a local models folder/Qwen3.8-4B_int2.rmdl", "alias": "int2", "bits": "2-bit"},
-    {"name": "Qwen3.8-4B (RMDL Bit1)", "path": "a local models folder/Qwen3.8-4B_bit1.rmdl", "alias": "bit1", "bits": "1-bit"},
-    {"name": "Qwen3.8-4B (RMDL Bit0.5)", "path": "a local models folder/Qwen3.8-4B_bit0.5.rmdl", "alias": "bit0.5", "bits": "0.5-bit"},
-    {"name": "Qwen3.8-4B (RMDL Bit0.25)", "path": "a local models folder/Qwen3.8-4B_bit0.25.rmdl", "alias": "bit0.25", "bits": "0.25-bit"},
-    {"name": "Qwen3.8-4B (RMDL Bit0.125)", "path": "a local models folder/Qwen3.8-4B_bit0.125.rmdl", "alias": "bit0.125", "bits": "0.125-bit"}
+    {"name": "Qwen3.8-4B (RMDL INT8)", "path": "models/Qwen3.8-4B-Q4_K_M.rmdl", "alias": "int8", "bits": "8-bit"},
+    {"name": "Qwen3.8-4B (RMDL INT4)", "path": "models/Qwen3.8-4B_int4.rmdl", "alias": "int4", "bits": "4-bit"},
+    {"name": "Qwen3.8-4B (RMDL Ternary)", "path": "models/Qwen3.8-4B_ternary.rmdl", "alias": "ternary", "bits": "1.58-bit"},
+    {"name": "Qwen3.8-4B (RMDL INT2)", "path": "models/Qwen3.8-4B_int2.rmdl", "alias": "int2", "bits": "2-bit"},
+    {"name": "Qwen3.8-4B (RMDL Bit1)", "path": "models/Qwen3.8-4B_bit1.rmdl", "alias": "bit1", "bits": "1-bit"},
+    {"name": "Qwen3.8-4B (RMDL Bit0.5)", "path": "models/Qwen3.8-4B_bit0.5.rmdl", "alias": "bit0.5", "bits": "0.5-bit"},
+    {"name": "Qwen3.8-4B (RMDL Bit0.25)", "path": "models/Qwen3.8-4B_bit0.25.rmdl", "alias": "bit0.25", "bits": "0.25-bit"},
+    {"name": "Qwen3.8-4B (RMDL Bit0.125)", "path": "models/Qwen3.8-4B_bit0.125.rmdl", "alias": "bit0.125", "bits": "0.125-bit"}
 ]
 
 models_to_run = []

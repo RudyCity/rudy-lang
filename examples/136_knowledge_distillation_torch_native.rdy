@@ -21,7 +21,7 @@ print("==================================================================")
 # ------------------------------------------------------------------------------
 # 1. Dataset Guru (Teacher Dataset dengan Penalaran Penuh / Thinking & Jawaban)
 # ------------------------------------------------------------------------------
-jade_path = "data/data/jade_teacher_dataset.jsonl"
+jade_path = "data/jade_teacher_dataset.jsonl"
 print("\n[1] Membaca Dataset Pengetahuan Guru dari: " + jade_path)
 
 teacher_records = []

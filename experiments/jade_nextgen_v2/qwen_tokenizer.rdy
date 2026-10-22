@@ -18,7 +18,7 @@ def _env(name, default):
 
 # GGUF model is read from the host path (3.5GB file not copied into repo).
 # Override via JADE_V2_TEACHER_GGUF env when the location differs.
-TEACHER_GGUF = _env("JADE_V2_TEACHER_GGUF", "a local models folder/Bonsai-27B-Q1_0.gguf")
+TEACHER_GGUF = _env("JADE_V2_TEACHER_GGUF", "models/Bonsai-27B-Q1_0.gguf")
 
 BONSAI_PATH = TEACHER_GGUF
 _qwen_model = None

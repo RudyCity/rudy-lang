@@ -54,7 +54,7 @@
 
 ## 8. Self-contained folder
 
-- Anyone cloning must run without `data|models|selfcode_models`.
+- Anyone cloning must run without the original external data and model directories.
 - MUST copy inside: `vendor/` (+`SOURCES.md`), `datasets/`, `docs/`,
   `tests/`, `tmp/`, `logs/`, `checkpoints/`.
 - MAY stay outside (too big): 3.5GB GGUF (`JADE_V2_TEACHER_GGUF`), parquet,

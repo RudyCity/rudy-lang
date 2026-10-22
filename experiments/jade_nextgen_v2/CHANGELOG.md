@@ -85,7 +85,7 @@
 
 ## [0.3.4] — 4KB Sector-Aligned Unified Trunk Container (.rtrunk) & Streaming Reader
 ### Added
-- `trunk_packer.rdy`: Unified 4KB sector-aligned trunk container packer and streaming engine adapted from RINA architecture (`a sibling project folder\rina\export\trunk_packer.rdy`).
+- `trunk_packer.rdy`: Unified 4KB sector-aligned trunk container packer and streaming engine adapted from RINA architecture (`the RINA project's trunk_packer.rdy`).
   - `QwenTrunkPacker`: Packs BitLoRA (`.bitlora.json`) and SafeTensors (`.safetensors`) layer chunks into a single unified binary file (`qwen27b_stream.rtrunk`) with a companion JSON manifest (`qwen27b_stream_manifest.json`). Enforces `offset % 4096 == 0` for all layer start positions with sector zero-padding.
   - `QwenTrunkReader`: High-speed zero-copy streaming reader with direct $O(1)$ byte-offset seek to any layer without loading or parsing preceding layers. Includes reader telemetry (`disk_reads`, `bytes_streamed`).
 - `stream_block.rdy`: Added `trunk_file()` detection and `is_trunk` status to `StreamLayer` for transparent integration with `.rtrunk`.

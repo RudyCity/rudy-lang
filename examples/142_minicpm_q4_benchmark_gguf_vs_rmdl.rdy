@@ -12,10 +12,10 @@ print("     Rudy AI — MiniCPM Q4 Benchmark: GGUF vs Native Rudy .rmdl        "
 print("======================================================================")
 
 # 1. Models Verification
-minicpm_v46_gguf = "models\\MiniCPM-V-4.6-gguf\\MiniCPM-V-4_6-Q4_0.gguf"
+minicpm_v46_gguf = "models/MiniCPM-V-4.6-gguf\\MiniCPM-V-4_6-Q4_0.gguf"
 minicpm_v46_rmdl = "build\\minicpm_v46_q4.rmdl"
 
-minicpm5_2b_gguf = "models\\MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
+minicpm5_2b_gguf = "models/MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
 minicpm5_2b_rmdl = "build\\minicpm5_2b_q4_full.rmdl"
 
 def format_mb(bytes_val):

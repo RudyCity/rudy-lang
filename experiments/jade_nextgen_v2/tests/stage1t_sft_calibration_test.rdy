@@ -1,7 +1,7 @@
 # =============================================================================
 # Stage 1t — Stage 3 SFT & Indonesian Adapter Calibration Unit Test (RTX 3070 Ti)
 # Tests:
-# 1. Dataset Discovery: data/data/jade_teacher_dataset.jsonl (262 Q&A pairs)
+# 1. Dataset Discovery: data/jade_teacher_dataset.jsonl (262 Q&A pairs)
 # 2. SFTAdapterCalibrator Initialization & Tokenizer Embedding Alignment
 # 3. BitLoRA Adapter Calibration across Indonesian Teacher Pairs (MSE Loss Reduction)
 # 4. Checkpoint Serialization: checkpoints/jade_adapter_sft.json
@@ -34,7 +34,7 @@ print("GPU Memory Baseline      :", minfo_start["free_mb"], "MB free /", minfo_s
 # 2. Dataset Verification
 print("\n--- 2. Dataset Discovery & Integrity ---")
 gold_path = "experiments/jade_nextgen_v2/data/jade_gold_sft.jsonl"
-dataset_path = gold_path if os.path.exists(gold_path) else "data/data/jade_teacher_dataset.jsonl"
+dataset_path = gold_path if os.path.exists(gold_path) else "data/jade_teacher_dataset.jsonl"
 assert os.path.exists(dataset_path), "Dataset not found: " + dataset_path
 ds_size = os.path.getsize(dataset_path)
 print("Dataset File             :", dataset_path, "(" + str(round(ds_size / 1024, 2)) + " KB)")

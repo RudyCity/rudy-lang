@@ -1,7 +1,7 @@
 # =============================================================================
 # JADE NextGen v2 — Stage 3: SFT & Indonesian Adapter Calibration Engine
 # Calibrates BitLoRA residual adapter matrices (A and B) using genuine Indonesian
-# teacher Q&A pairs from 'data/data/jade_teacher_dataset.jsonl'.
+# teacher Q&A pairs from 'data/jade_teacher_dataset.jsonl'.
 # Aligns semantic embedding projections into Qwen 248K vocabulary space.
 # Strictly complies with Anti-Fake Benchmark Standard ("Wajib Jujur Apa Adanya").
 # =============================================================================
@@ -207,7 +207,7 @@ class SFTAdapterCalibrator:
 def run_sft_calibration(dataset_path="experiments/jade_nextgen_v2/data/jade_gold_sft.jsonl",
                         limit=50, epochs=3, lr=0.5, out_ckpt="experiments/jade_nextgen_v2/checkpoints/jade_adapter_sft.json"):
     if not os.path.exists(dataset_path):
-        fallback = "data/data/jade_teacher_dataset.jsonl"
+        fallback = "data/jade_teacher_dataset.jsonl"
         if os.path.exists(fallback):
             print("[*] Note: Default gold dataset not found, falling back to:", fallback)
             dataset_path = fallback

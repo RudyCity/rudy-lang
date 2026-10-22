@@ -3,8 +3,8 @@
 # ==============================================================================
 # Melatih model Next-Gen Architecture (KDA SSM + MLA + MoE + BitNet + TTT)
 # secara nyata menggunakan dataset instruksi & reasoning dari:
-# "data\data\jade_teacher_dataset.jsonl"
-# serta sample CulturaX: "data\data\culturax_id_sample.jsonl"
+# "data\jade_teacher_dataset.jsonl"
+# serta sample CulturaX: "data\culturax_id_sample.jsonl"
 # ==============================================================================
 
 import torch
@@ -92,10 +92,10 @@ class NextGenLM:
         return logits, h2
 
 # ------------------------------------------------------------------------------
-# 2. Pemuatan Dataset dari data\data
+# 2. Pemuatan Dataset dari data
 # ------------------------------------------------------------------------------
-jade_path = "data/data/jade_teacher_dataset.jsonl"
-culturax_path = "data/data/culturax_id_sample.jsonl"
+jade_path = "data/jade_teacher_dataset.jsonl"
+culturax_path = "data/culturax_id_sample.jsonl"
 
 print("\n[1] Membaca Dataset dari: " + jade_path)
 t_data_0 = time.time()
@@ -256,7 +256,7 @@ final_loss = loss_history[len(loss_history) - 1]
 loss_reduction = (1.0 - (final_loss / max(0.0001, initial_loss))) * 100.0
 throughput = float(total_tokens_trained) / max(0.001, total_train_time)
 
-print("1. Dataset Sumber           : data\\data\\jade_teacher_dataset.jsonl")
+print("1. Dataset Sumber           : data\\jade_teacher_dataset.jsonl")
 print("2. Total Token Terlatih     :", total_tokens_trained, "tokens")
 print("3. Initial Loss (Epoch 1)   :", round(initial_loss, 4))
 print("4. Final Loss   (Epoch 4)   :", round(final_loss, 4))

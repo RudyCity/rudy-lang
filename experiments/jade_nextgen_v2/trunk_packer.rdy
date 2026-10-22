@@ -1,6 +1,6 @@
 # =============================================================================
 # JADE NextGen v2 — 4KB Sector-Aligned Trunk Packer & Streaming Engine (.rtrunk)
-# Adapts RINA RinaTrunkPacker architecture (a sibling project folder\rina\export\trunk_packer.rdy)
+# Adapts RINA RinaTrunkPacker architecture (the RINA project's trunk_packer.rdy)
 # for Qwen 27B hybrid streaming: packs all layer chunks into a single unified
 # binary file with exact 4KB sector offsets for zero-copy sequential DMA streaming.
 # =============================================================================

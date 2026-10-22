@@ -4,7 +4,7 @@
 # Menghasilkan respons teks bahasa Indonesia secara nyata (token-by-token decoding)
 # menggunakan arsitektur komposit Next-Gen:
 # SSM (KDA) + MLA + MoE + 1.58-Bit BitLinear + TTT
-# dilatih pada dataset: "data\data\jade_teacher_dataset.jsonl"
+# dilatih pada dataset: "data\jade_teacher_dataset.jsonl"
 # ==============================================================================
 
 import torch
@@ -136,9 +136,9 @@ def generate_text(model, prompt, max_new_tokens=64, use_system2=False, repetitio
     return "".join(generated_chars)
 
 # ------------------------------------------------------------------------------
-# 3. Pemuatan Data dari data\data\jade_teacher_dataset.jsonl
+# 3. Pemuatan Data dari data\jade_teacher_dataset.jsonl
 # ------------------------------------------------------------------------------
-data_path = "data/data/jade_teacher_dataset.jsonl"
+data_path = "data/jade_teacher_dataset.jsonl"
 print("\n[1] Membaca Dataset JADE Teacher dari:", data_path)
 
 f = open(data_path, "r")

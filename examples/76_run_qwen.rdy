@@ -8,7 +8,7 @@ print("Engine Version   :", llama.version())
 print("Hardware Backends:", llama.backends())
 print()
 
-model_path = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+model_path = "models/Qwen3.8-4B-Q4_K_M.gguf"
 print("Loading model from:", model_path)
 # Step 2: n_gpu_layers=99 = full GPU offload. The RTX 3070 Ti 8GB has
 # enough VRAM to host every transformer layer of this 4B Q4_K_M model.

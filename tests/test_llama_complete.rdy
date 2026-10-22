@@ -14,7 +14,7 @@ print("Backends:", backends)
 assert "CUDA" in backends or "CPU" in backends
 
 print("\n=== [2] Model Loading & Extended Metadata ===")
-model_path = "a local models folder/Qwen3.8-4B_int4.rmdl"
+model_path = "models/Qwen3.8-4B_int4.rmdl"
 model = llama.load(model_path, 99)
 if not model.is_ready():
     print("[SKIP] Optional local model file not found on disk ('" + model_path + "'). Skipping inference benchmarks.")

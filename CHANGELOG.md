@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Scrubbed machine-specific paths for portability and privacy: examples, benchmarks, and experiments now reference relative `models/` and `data/` directories, the CUDA and llama.cpp DLL discovery no longer probes hardcoded user-profile or local project folders, and `build_cuda.bat` now installs via `%LOCALAPPDATA%`/`%USERPROFILE%`.
+- Replaced the author contact email with the GitHub noreply address, dropped it from the license header, and corrected the RSI module repository URL.
+
 ### Fixed
 - **`rudy serve` crash on repeated identical requests**: the llama.cpp prefix-cache path could take a full cache hit and skip prompt decoding entirely; the sampler then read a logits state that `memory_seq_rm` had just invalidated, killing the server process on the second identical request. Cache reuse is now clamped so the final prompt token is always re-decoded and logits stay valid. Three identical requests in a row now all return 200 and get faster via the cache instead of crashing.
 - **`rudy serve` model validation**: `/v1/chat/completions`, `/v1/completions`, and `/v1/embeddings` now return the OpenAI-style `404 model_not_found` error for unknown model names instead of silently answering from the loaded model. Requests without a `model` field remain accepted for compatibility with the llama.cpp server.
@@ -860,7 +865,7 @@
   - Integrated real Qwen 27B token embeddings (`Shard 00`, 248K vocab) and real LM-head projection (`Shard 18`, top 8192 vocab) with Indonesian Engram entity memory and CSA2 cross-layer KV cache reuse.
   - Full end-to-end forward pass verified on RTX 3070 Ti with zero OOM and < 1.5 GB memory footprint.
 - **Stage 3 SFT & Indonesian Adapter Calibration Engine (`experiments/jade_nextgen_v2/sft_adapter_trainer.rdy`)**:
-  - Built standalone SFT adapter calibration engine trained on `data\data\jade_teacher_dataset.jsonl`.
+  - Built standalone SFT adapter calibration engine trained on `data\jade_teacher_dataset.jsonl`.
   - Calibrated rank-16 BitLoRA adapters $A$ and $B$ across Indonesian Q&A pairs via in-place SGD, saving checkpoint to `checkpoints/jade_adapter_sft.json`.
   - Integrated `--adapter` / `--sft` flag into `try_generate.rdy` for live text generation.
 
@@ -1074,7 +1079,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **Bonsai 27B-Q1_0 Knowledge Distillation Engine (`examples/136_knowledge_distillation_bonsai_27b_to_nextgen.rdy`)**:
-  - Implemented Teacher-Student Knowledge Distillation pipeline utilizing 27B-parameter `models\Bonsai-27B-Q1_0.gguf` as golden reasoning teacher.
+  - Implemented Teacher-Student Knowledge Distillation pipeline utilizing 27B-parameter `models/Bonsai-27B-Q1_0.gguf` as golden reasoning teacher.
   - Distills high-capacity knowledge into lightweight Next-Gen student model (`nn.KDA`, `nn.MLA`, `nn.MoE`, `nn.BitLinear`, `nn.TTTLinear`).
   - Exports trained student into `.rmdl` multi-bit containers (`fp32`, `int8`, `ternary`) with end-to-end autoregressive text verification.
 
@@ -1082,7 +1087,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 
 ### Added
 - **JADE Teacher Dataset & Qwen 2.5 Dialog Engine (`examples/133_jade_teacher_dialog_engine.rdy`)**:
-  - Connected prompts from `data\data\jade_teacher_dataset.jsonl` to pre-trained foundation model generating fluent Indonesian responses.
+  - Connected prompts from `data\jade_teacher_dataset.jsonl` to pre-trained foundation model generating fluent Indonesian responses.
   - Integrated native Next-Gen Adapter layer (`dim=896`, `heads=14`) featuring Multi-Head Latent Attention (`nn.MLA`), Mixture of Experts (`nn.MoE`), and 1.58-Bit Ternary BitNet (`nn.BitLinear`).
   - Reached generation throughput of up to 167.4 tokens/sec on local CPU.
 
@@ -1091,13 +1096,13 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ### Added
 - **Autoregressive Text Generation & Chat Engine (`examples/132_nextgen_autoregressive_chat.rdy`)**:
   - Implemented real autoregressive decoding loop converting predicted next-token logits to characters (`chr(best_tok)`) with sliding context window and repetition handling.
-  - Demonstrated dual-system generation: System 1 fast greedy path vs System 2 Test-Time Training (TTT) adaptation path on prompts from `data\data\jade_teacher_dataset.jsonl`.
+  - Demonstrated dual-system generation: System 1 fast greedy path vs System 2 Test-Time Training (TTT) adaptation path on prompts from `data\jade_teacher_dataset.jsonl`.
 
 ## [7.179.2] - 2026-09-09
 
 ### Added
 - **Adinda / JADE Dataset Real Training Pipeline (`examples/131_train_nextgen_llm_adinda.rdy`)**:
-  - Implemented end-to-end language model training pipeline on `data\data\jade_teacher_dataset.jsonl` (262 Q&A pairs) and CulturaX samples.
+  - Implemented end-to-end language model training pipeline on `data\jade_teacher_dataset.jsonl` (262 Q&A pairs) and CulturaX samples.
   - Demonstrated empirical loss reduction from 12.2068 to 7.1579 (-41.36%) across 4 epochs using Google Brain's Lion optimizer and universal byte tokenization.
   - Integrated dual-system Test-Time Training (`nn.TTTLinear`) and continuous latent space projection (`nn.TextJEPA`) achieving 1,280 tokens/sec throughput on CPU.
 
@@ -2250,7 +2255,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.116.0] - 2026-09-05
 
 ### Added
-- **Adoption of Frontier AI Architectures, Optimizers & Inference Engines from RINA (`a sibling project folder`) and Adinda (`data`) (`include/rudy/ai_frontier_arch.h`, `src/ai_frontier_arch.c`)**:
+- **Adoption of Frontier AI Architectures, Optimizers & Inference Engines from the RINA and Adinda projects (`include/rudy/ai_frontier_arch.h`, `src/ai_frontier_arch.c`)**:
   - **Gated Residual Connections (`nn.GatedResidual`)**: Dynamic learnable highway residual connection ($x + \sigma(W_g x) \odot F(x)$) preventing gradient saturation in deep networks.
   - **Log-Normal Scale Normalization (`nn.LNSNorm`)**: Statistical log-normal scale normalization for stable 1-bit and ternary quantized model representations.
   - **Complex-Valued Linear Projection (`nn.ComplexLinear`)**: Dual-phase projection layer operating in complex space $\mathbb{C}$ for phase-sensitive signal and quantum-inspired modeling.
@@ -2270,7 +2275,7 @@ All notable changes to the **Rudy (RudyLang)** project will be documented in thi
 ## [7.115.0] - 2026-09-05
 
 ### Added
-- **Adoption of Breakthrough AI Architectures from RINA (`a sibling project folder`) and Adinda (`data`) (`include/rudy/ai_advanced_arch.h`, `src/ai_advanced_arch.c`)**:
+- **Adoption of Breakthrough AI Architectures from the RINA and Adinda projects (`include/rudy/ai_advanced_arch.h`, `src/ai_advanced_arch.c`)**:
   - **Multi-Head Latent Attention (`nn.MLA`)**: DeepSeek-V2/V3 style low-rank KV compression attention layer, compressing keys and values into low-dimensional latent space ($c_{kv}$) to reduce memory bandwidth by 4x.
   - **Mixture of Experts (`nn.MoE`)**: Top-K sparse routing with learned gating weights and load balancing across expert feed-forward sub-networks.
   - **Rotary Position Embedding (`nn.RoPE` & `torch.apply_rotary_emb`)**: Native complex-valued rotary positional embeddings with geometric base frequencies for relative position encoding.

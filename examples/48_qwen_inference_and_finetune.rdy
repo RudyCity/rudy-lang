@@ -28,7 +28,7 @@ if os.exists(blob_config):
 
 # 2. Run Local Qwen Inference via Rudy's Native GGUF Engine
 print('\n[2] Executing Local Qwen Model Inference:')
-gguf_path = 'a local models folder/Qwen3.8-4B-Q4_K_M.gguf'
+gguf_path = 'models/Qwen3.8-4B-Q4_K_M.gguf'
 if os.exists(gguf_path):
     print('  - Verified GGUF Model File  :', gguf_path)
 qwen_model = gguf.create_mock(151936, 64, 4, 4, 128)

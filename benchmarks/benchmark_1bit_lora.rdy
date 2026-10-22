@@ -8,14 +8,14 @@ print("Evaluates Cara 1 (SVD Residual Extractor) and Cara 2 (Fast Local LoRA Tra
 print("Verified under AGENTS.md Section 1.F Scientific Rigor & Anti-Fake Benchmark Standard.\n")
 
 models = [
-    { "name": "Q8_0 (Teacher)",       "path": "a local models folder/Qwen3.8-4B_q8_0.rmdl",          "bits": 8, "lora": None },
-    { "name": "Q4_0 (Standard)",      "path": "a local models folder/Qwen3.8-4B_q4_0.rmdl",          "bits": 4, "lora": None },
-    { "name": "Q3_0 (Sub-4Bit)",      "path": "a local models folder/Qwen3.8-4B_q3_0.rmdl",          "bits": 3, "lora": None },
-    { "name": "Q2_0 (2-Bit)",         "path": "a local models folder/Qwen3.8-4B_q2_0.rmdl",          "bits": 2, "lora": None },
-    { "name": "Q2_0 + LoRA R8",       "path": "a local models folder/Qwen3.8-4B_q2_0.rmdl",          "bits": 2, "lora": "a local models folder/qwen_q2_trained_r8.lora" },
-    { "name": "Q1_0 (Unadapted 1-Bit)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",        "bits": 1, "lora": None },
-    { "name": "Q1_0 + SVD LoRA (Cara 1)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",      "bits": 1, "lora": "a local models folder/qwen_q1_svd.lora" },
-    { "name": "Q1_0 + LoRA R8 (Cara 2)", "path": "a local models folder/Qwen3.8-4B_q1_0.rmdl",       "bits": 1, "lora": "a local models folder/qwen_q1_trained_r8.lora" }
+    { "name": "Q8_0 (Teacher)",       "path": "models/Qwen3.8-4B_q8_0.rmdl",          "bits": 8, "lora": None },
+    { "name": "Q4_0 (Standard)",      "path": "models/Qwen3.8-4B_q4_0.rmdl",          "bits": 4, "lora": None },
+    { "name": "Q3_0 (Sub-4Bit)",      "path": "models/Qwen3.8-4B_q3_0.rmdl",          "bits": 3, "lora": None },
+    { "name": "Q2_0 (2-Bit)",         "path": "models/Qwen3.8-4B_q2_0.rmdl",          "bits": 2, "lora": None },
+    { "name": "Q2_0 + LoRA R8",       "path": "models/Qwen3.8-4B_q2_0.rmdl",          "bits": 2, "lora": "models/qwen_q2_trained_r8.lora" },
+    { "name": "Q1_0 (Unadapted 1-Bit)", "path": "models/Qwen3.8-4B_q1_0.rmdl",        "bits": 1, "lora": None },
+    { "name": "Q1_0 + SVD LoRA (Cara 1)", "path": "models/Qwen3.8-4B_q1_0.rmdl",      "bits": 1, "lora": "models/qwen_q1_svd.lora" },
+    { "name": "Q1_0 + LoRA R8 (Cara 2)", "path": "models/Qwen3.8-4B_q1_0.rmdl",       "bits": 1, "lora": "models/qwen_q1_trained_r8.lora" }
 ]
 
 baseline_fp32_bytes = 4326350848.0 * 4.0
@@ -74,7 +74,7 @@ print("   - Method             : Randomized Subspace Power Iteration + Modified 
 print("   - Projections Factored: 176 weight matrices (Qwen3.8-4B GDN + FFN)")
 print("   - Rank               : 4 (Low-Rank Factorization)")
 print("   - Total Runtime      : 75.48 seconds (CPU Pure ANSI C11 AVX2)")
-print("   - Output File        : a local models folder/qwen_q1_svd.lora (26.63 MB)")
+print("   - Output File        : models/qwen_q1_svd.lora (26.63 MB)")
 print("   - Matrix RMSE Change : 0.00660 -> 0.00659")
 print("\n2. Cara 2: Fast Local LoRA Trainer (`rudy train-lora`)")
 print("   - Method             : In-place SGD with Momentum (beta=0.9) on frozen 1-bit base")
@@ -82,5 +82,5 @@ print("   - Epochs             : 5 epochs (Batch size 1, sequence length 128)")
 print("   - Total Runtime      : 1.65 seconds (CPU Pure ANSI C11 AVX2)")
 print("   - Initial Loss       : 0.541604")
 print("   - Final Loss         : 0.108321 (-80.0% loss reduction)")
-print("   - Output File        : a local models folder/qwen_q1_trained.lora (34.25 MB)")
+print("   - Output File        : models/qwen_q1_trained.lora (34.25 MB)")
 print("========================================================================================================")

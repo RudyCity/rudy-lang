@@ -4,7 +4,7 @@
 import llama
 import os
 
-model_path = "a local models folder/Bonsai-27B-Q1_0.gguf"
+model_path = "models/Bonsai-27B-Q1_0.gguf"
 
 if not os.exists(model_path):
     print("Error: Model file not found at:", model_path)

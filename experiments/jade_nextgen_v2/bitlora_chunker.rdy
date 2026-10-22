@@ -2,7 +2,7 @@
 # JADE NextGen v2 — BitLoRA Residual Layer Quantizer & Trunk Streamer
 # Implements BitNet 1.58b {-1, 0, +1} base weights + Low-Rank Residual Adapter
 # (BitLoRA) to absorb 36% quantization noise, boosting SQNR from 4.4 dB to >25 dB.
-# Based on RINA (a sibling project folder) BitLinear and BitLoRA architecture.
+# Based on RINA BitLinear and BitLoRA architecture.
 # =============================================================================
 import math
 import random

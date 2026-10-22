@@ -35,9 +35,9 @@
 # Stage 2: coding pretraining (adinda_coding_corpus + code_alpaca) — TODO
 # Stage 3: SFT + distill (jade_teacher + bonsai Q&A) — TODO
 #
-# Data: data\data\ (jade_teacher 262, code 100K+, wikipedia parquet)
-# Vocab: vendor/qwen38_* (frozen copies of models\Qwen3.8-27B\)
-# Runtime: models\Bonsai-27B-Q1_0.gguf (same 248,320 vocab)
+# Data: data\ (jade_teacher 262, code 100K+, wikipedia parquet)
+# Vocab: vendor/qwen38_* (frozen copies of models/Qwen3.8-27B/)
+# Runtime: models/Bonsai-27B-Q1_0.gguf (same 248,320 vocab)
 #
 # QwenTiny: dim 384, 8 blocks [6 KDA+RoPE+MoE | 2 QwenHead-GQA-QKNorm-SwiGLU] +
 # per-block TTT, Qwen vocab 248320, no pos_emb.

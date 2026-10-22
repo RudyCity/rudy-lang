@@ -2,7 +2,7 @@
 Comprehensive evaluation covering **all 7 benchmark points** and **11 benchmark suites** (100 QUESTIONS (1,100 TOTAL)).
 
 ## Executive Summary
-- **Evaluated Model**: `models\Qwen3.8-4B_bit1.rmdl`
+- **Evaluated Model**: `models/Qwen3.8-4B_bit1.rmdl`
 - **Total Questions**: **55** (5 per suite across 11 suites)
 - **Total Passed**: **52 / 55**
 - **Overall Accuracy**: **94.5455%**

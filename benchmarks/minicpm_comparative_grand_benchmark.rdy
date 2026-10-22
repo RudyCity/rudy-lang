@@ -28,7 +28,7 @@ teacher_candidates = [
     "build/minicpm5_2b_q4_full.rmdl",
     "build/minicpm5_2b_dense_dendritic.rmdl",
     "build/minicpm5_2b_5pillar_compressed.rmdl",
-    "models\\MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
+    "models/MiniCPM5-2B-GGUF\\MiniCPM5-2B-Q4_K_M.gguf"
 ]
 
 pruned_candidates = [

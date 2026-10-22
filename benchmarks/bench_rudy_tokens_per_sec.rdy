@@ -2,7 +2,7 @@
 import llama
 import time
 
-model_path = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+model_path = "models/Qwen3.8-4B-Q4_K_M.gguf"
 prompt = "<|im_start|>user\nJelaskan secara singkat apa itu fotosintesis.<|im_end|>\n<|im_start|>assistant\n"
 n_tokens = 128
 

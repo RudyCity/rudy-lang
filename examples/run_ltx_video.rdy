@@ -1,6 +1,6 @@
 # ==============================================================================
 # Rudy LTX-2.5 Distilled GGUF Runner (Video & Audio Diffusion Transformer)
-# Model Path: models\LTX-2.5-Distilled-GGUF\LTX-2.5-Distilled-Q4_K_M.gguf
+# Model Path: models/LTX-2.5-Distilled-GGUF\LTX-2.5-Distilled-Q4_K_M.gguf
 # ==============================================================================
 import os
 import sys
@@ -14,7 +14,7 @@ print("     Rudy LTX-2.5 Distilled GGUF Runner & Video DiT Telemetry         ")
 print("======================================================================")
 
 # 1. Resolve Model Path
-model_dir = "models\\LTX-2.5-Distilled-GGUF"
+model_dir = "models/LTX-2.5-Distilled-GGUF"
 model_path = os.path.join(model_dir, "LTX-2.5-Distilled-Q4_K_M.gguf")
 
 if not os.path.exists(model_path):

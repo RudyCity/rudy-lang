@@ -8,7 +8,7 @@ print("=========================================================================
 print("          RUDY DEEP LEARNING -- LIVE AI BENCHMARK ON REAL MODEL (Qwen 3.8-4B Q4_K_M)             ")
 print("=================================================================================================")
 
-MODEL_PATH = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
+MODEL_PATH = "models/Qwen3.8-4B-Q4_K_M.gguf"
 print("Loading Model:", MODEL_PATH)
 
 t_load0 = time.clock()

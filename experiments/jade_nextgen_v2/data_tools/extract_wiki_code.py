@@ -1,8 +1,8 @@
 # =============================================================================
 # JADE NextGen v2 — Wikipedia ID & Code Alpaca SFT Extractor
 # Extracts untruncated, clean Q&A pairs from:
-# 1. Indonesian Wikipedia Parquet (data/data/wikipedia/20231101.id)
-# 2. Code Alpaca 20k JSON (data/data/code/code_alpaca_20k.json)
+# 1. Indonesian Wikipedia Parquet (data/wikipedia/20231101.id)
+# 2. Code Alpaca 20k JSON (data/code/code_alpaca_20k.json)
 # =============================================================================
 import json
 import os
@@ -10,8 +10,8 @@ import re
 import pyarrow.parquet as pq
 
 OUTPUT_DIR = "experiments/jade_nextgen_v2/data"
-WIKI_PARQUET = "data/data/wikipedia/20231101.id/train-00000-of-00003.parquet"
-CODE_ALPACA = "data/data/code/code_alpaca_20k.json"
+WIKI_PARQUET = "data/wikipedia/20231101.id/train-00000-of-00003.parquet"
+CODE_ALPACA = "data/code/code_alpaca_20k.json"
 OUTPUT_FILE = os.path.join(OUTPUT_DIR, "wiki_code_extracted_sft.jsonl")
 
 

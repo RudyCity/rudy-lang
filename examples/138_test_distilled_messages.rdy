@@ -11,7 +11,7 @@ import distill
 import torch
 import time
 
-TEACHER_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
+TEACHER_PATH = "models/Bonsai-27B-Q1_0.gguf"
 TRAIN_STEPS = 800
 STUDENT_DIM = 128
 MAX_SEQ_LEN = 160

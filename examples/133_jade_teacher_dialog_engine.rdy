@@ -2,7 +2,7 @@
 # Rudy AI & Deep Learning: JADE Teacher Dataset & Qwen 2.5 Dialog Engine
 # ==============================================================================
 # Menggunakan korpus nyata dari:
-# "data\data\jade_teacher_dataset.jsonl"
+# "data\jade_teacher_dataset.jsonl"
 # dan mengeksekusi inferensi teks bahasa Indonesia secara fasih, koheren, dan
 # berkecepatan tinggi menggunakan foundation model Qwen 2.5 dipadukan dengan
 # validasi arsitektur Next-Gen (MLA + MoE + BitNet).
@@ -20,9 +20,9 @@ print("     JADE TEACHER DATASET & PRE-TRAINED FOUNDATION DIALOG ENGINE  ")
 print("==================================================================")
 
 # ------------------------------------------------------------------------------
-# 1. Membaca Dataset JADE Teacher dari data\data
+# 1. Membaca Dataset JADE Teacher dari data
 # ------------------------------------------------------------------------------
-dataset_path = "data/data/jade_teacher_dataset.jsonl"
+dataset_path = "data/jade_teacher_dataset.jsonl"
 print("\n[1] Membaca Dataset JADE Teacher dari: " + dataset_path)
 
 f = open(dataset_path, "r")

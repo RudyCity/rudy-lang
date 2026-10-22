@@ -11,7 +11,7 @@ import time
 # ==============================================================================
 # KONFIGURASI UTAMA
 # ==============================================================================
-TEACHER_PATH = "a local models folder/Bonsai-27B-Q1_0.gguf"
+TEACHER_PATH = "models/Bonsai-27B-Q1_0.gguf"
 CHECKPOINT_DIR = "build/checkpoints"
 MAX_STEPS = 1000
 STUDENT_DIM = 128

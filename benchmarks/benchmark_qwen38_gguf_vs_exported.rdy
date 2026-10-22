@@ -11,9 +11,9 @@ print("=========================================================================
 print("             RUDY AI: BENCHMARK QWEN 3.8-4B ORIGINAL GGUF VS RMDL EXPORTED GGUF                  ")
 print("==================================================================================================")
 
-path_orig_gguf = "a local models folder/Qwen3.8-4B-Q4_K_M.gguf"
-path_rmdl_int4  = "a local models folder/Qwen3.8-4B_int4.rmdl"
-path_exp_gguf   = "a local models folder/Qwen3.8-4B-exported-from-rmdl-q4_0.gguf"
+path_orig_gguf = "models/Qwen3.8-4B-Q4_K_M.gguf"
+path_rmdl_int4  = "models/Qwen3.8-4B_int4.rmdl"
+path_exp_gguf   = "models/Qwen3.8-4B-exported-from-rmdl-q4_0.gguf"
 
 # Verify file presence
 for p in [path_orig_gguf, path_rmdl_int4, path_exp_gguf]:
