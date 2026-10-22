@@ -678,7 +678,8 @@ char* objectToStringAlloc(Value value) {
         }
         case OBJ_ARG_PARSER: {
             ObjArgParser* p = AS_ARG_PARSER(value);
-            char* buffer = (char*)malloc(128);
+            size_t progLen = p->prog ? p->prog->length : 0;
+            char* buffer = (char*)malloc(progLen + 32);
             sprintf(buffer, "<ArgumentParser prog='%s'>", p->prog ? p->prog->chars : "");
             return buffer;
         }
@@ -750,7 +751,7 @@ char* objectToStringAlloc(Value value) {
         }
         case OBJ_RECORD: {
             ObjRecord* rec = AS_RECORD(value);
-            size_t cap = 128;
+            size_t cap = rec->def->name->length + 32;
             char* buffer = (char*)malloc(cap);
             sprintf(buffer, "%s(", rec->def->name->chars);
             size_t len = strlen(buffer);
