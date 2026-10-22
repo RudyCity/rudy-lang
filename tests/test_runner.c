@@ -16,6 +16,9 @@
 #include <stdbool.h>
 #ifdef _WIN32
 #include <io.h>
+#include <direct.h>
+#else
+#include <unistd.h>
 #endif
 
 typedef struct {
@@ -267,8 +270,28 @@ static void printUsage(void) {
     printf("  <name or index>      Run specific suite by name substring or index\n");
 }
 
+/* Tests reference repo-relative paths such as examples/ and build/,
+ * so make the suite independent of the directory it was launched from
+ * by walking up to the repository root (marked by include/rudy/common.h). */
+static void ensureRepoRoot(void) {
+    const char* candidates[] = {
+        ".", "..", "../..", "../../..", "../../../..", "../../../../..", NULL
+    };
+    char marker[1024];
+    for (int i = 0; candidates[i] != NULL; i++) {
+        snprintf(marker, sizeof(marker), "%s/include/rudy/common.h", candidates[i]);
+        FILE* f = fopen(marker, "r");
+        if (f != NULL) {
+            fclose(f);
+            chdir(candidates[i]);
+            return;
+        }
+    }
+}
+
 int main(int argc, char* argv[]) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    ensureRepoRoot();
 
     // 1. Check for --list or -l
     for (int i = 1; i < argc; i++) {

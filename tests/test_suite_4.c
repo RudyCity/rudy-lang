@@ -19,6 +19,12 @@
 #include <math.h>
 #include <time.h>
 #ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+#ifdef _WIN32
 #include <io.h>
 #endif
 
@@ -719,16 +725,24 @@ void testIntrospectionBuiltins(void) {
 
 void testGlobModule(void) {
     printf("Running Glob Module test...\n");
+    /* Self-contained sandbox so the test passes from any working directory. */
+#ifdef _WIN32
+    _mkdir("rudy_glob_test_tmp");
+#else
+    mkdir("rudy_glob_test_tmp", 0777);
+#endif
+    FILE* fs = fopen("rudy_glob_test_tmp/sample.rdy", "w");
+    if (fs) { fputs("x = 1\n", fs); fclose(fs); }
     const char* code =
         "import glob\n"
-        "files = glob.glob('examples/*.rdy')\n"
+        "files = glob.glob('rudy_glob_test_tmp/*.rdy')\n"
         "assert len(files) > 0, 'Glob matches > 0'\n"
-        "assert files[0].startswith('examples/'), 'Prefix preserved in glob'\n"
+        "assert files[0].startswith('rudy_glob_test_tmp/'), 'Prefix preserved in glob'\n"
         "# Escape test\n"
         "esc = glob.escape('test*.rdy')\n"
         "assert esc == 'test[*].rdy', 'Glob escape match'\n"
         "# iglob test\n"
-        "ifiles = glob.iglob('examples/*.rdy')\n"
+        "ifiles = glob.iglob('rudy_glob_test_tmp/*.rdy')\n"
         "assert len(ifiles) == len(files), 'iglob length match'\n";
     initVM();
     InterpretResult r = interpret(code);
@@ -737,6 +751,8 @@ void testGlobModule(void) {
         exit(1);
     }
     freeVM();
+    remove("rudy_glob_test_tmp/sample.rdy");
+    remove("rudy_glob_test_tmp");
     printf("Passed!\n\n");
 }
 
