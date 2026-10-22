@@ -25,8 +25,13 @@ void testPythonCliFlags(void) {
     /* Clear warning-related environment variables so initCliOptions()'s
      * PYTHONWARNINGS/RUDYWARNINGS inheritance doesn't pollute the
      * deterministic warnOptionCount assertions below. */
+#ifdef _WIN32
     _putenv("PYTHONWARNINGS=");
     _putenv("RUDYWARNINGS=");
+#else
+    unsetenv("PYTHONWARNINGS");
+    unsetenv("RUDYWARNINGS");
+#endif
     printf("Running complete Python CLI flags and options test...\n");
 
     /* 1. Test initCliOptions */

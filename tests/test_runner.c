@@ -283,7 +283,11 @@ static void ensureRepoRoot(void) {
         FILE* f = fopen(marker, "r");
         if (f != NULL) {
             fclose(f);
+#ifdef _WIN32
+            _chdir(candidates[i]);
+#else
             chdir(candidates[i]);
+#endif
             return;
         }
     }

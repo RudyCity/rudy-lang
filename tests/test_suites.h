@@ -3,7 +3,7 @@
 
 #include "rudy/common.h"
 
-int testVersionSync(void);
+void testVersionSync(void);
 
 void testBasic(void);
 void testIsNotAndNotIn(void);

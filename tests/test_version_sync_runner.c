@@ -11,10 +11,11 @@
 
 #include <stdio.h>
 
-extern int testVersionSync(void);
+extern void testVersionSync(void);
 
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
-    return testVersionSync();
+    testVersionSync();
+    return 0;
 }

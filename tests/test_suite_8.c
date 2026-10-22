@@ -643,10 +643,10 @@ void testPythonSyntaxParity(void) {
         "    return prefix + ' ' + name + suffix\n"
         "r1 = greet('World')\n"
         "r2 = greet('World', 'Hi')\n"
-        "r3 = greet('World', 'Hey', '???')\n"
+        "r3 = greet('World', 'Hey', '??\?')\n"
         "print('Default params 1:', r1 == 'Hello World!')\n"
         "print('Default params 2:', r2 == 'Hi World!')\n"
-        "print('Default params 3:', r3 == 'Hey World???')\n";
+        "print('Default params 3:', r3 == 'Hey World??\?')\n";
     initVM();
     InterpretResult res = interpret(code);
     if (res != INTERPRET_OK) {

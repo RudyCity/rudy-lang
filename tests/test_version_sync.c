@@ -116,10 +116,10 @@ static int findVersion(const char* haystack, const char* prefix,
     return 0;
 }
 
-/* Public entry point. Returns 0 on success, calls exit(1) on drift
- * (matching the existing test_runner.c convention).
+/* Public entry point. Calls exit(1) on drift (matching the existing
+ * test_runner.c convention); returns normally on success.
  */
-int testVersionSync(void) {
+void testVersionSync(void) {
     printf("Running version-sync (single source of truth) test...\n");
 
     /* 1. RUDY_VERSION macro is the source of truth. */
@@ -155,5 +155,4 @@ int testVersionSync(void) {
 
     printf("  RUDY_VERSION = %s (matches README.md + CHANGELOG.md)\n", truth);
     printf("Version-sync test passed.\n");
-    return 0;
 }
