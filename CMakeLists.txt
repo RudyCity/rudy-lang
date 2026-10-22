@@ -61,11 +61,16 @@ if(RUDY_QUICKJS AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/quickjs/quickjs.c")
             /experimental:c11atomics
             /w /wd4018 /wd4061 /wd4100 /wd4101 /wd4102 /wd4189 /wd4200 /wd4242 /wd4244 /wd4245 /wd4267 /wd4388 /wd4389 /wd4456 /wd4457 /wd4710 /wd4711 /wd4820 /wd4996 /wd5045)
     else()
+        # Third-party sources are exempt from first-party -pedantic/-Werror
+        # policy (the GCC/Clang counterpart of the MSVC /w suppression above);
+        # quickjs.c JS_FreeCString* use "return void_expr;" in void functions,
+        # which GCC -Werror=pedantic rejects.
         target_compile_options(quickjs PRIVATE
             -Wno-unused-parameter -Wno-unused-but-set-variable
             -Wno-unused-variable -Wno-sign-compare
             -Wno-missing-field-initializers -Wno-implicit-fallthrough
-            -Wno-stringop-truncation -Wno-stringop-overread)
+            -Wno-stringop-truncation -Wno-stringop-overread
+            -Wno-pedantic -Wno-error)
     endif()
     message(STATUS "QuickJS-NG: enabled (vendored source)")
 else()
