@@ -37,7 +37,6 @@ void initLlamaDriver(void) {
     const char* winPaths[] = {
         "third_party\\llama_bin\\llama.dll",
         "third_party/llama_bin/llama.dll",
-        "llama_bin\\llama.dll",
         "llama.dll",
         "libllama.dll",
         "third_party/llama.cpp/build/bin/Release/llama.dll",
@@ -208,7 +207,6 @@ static bool resolveModelPath(const char* path, char* outResolved, size_t outCap,
                         return true;
                     }
                     static const char* kFallbacks[] = {
-                        "a local models folder/Qwen3.8-4B-Q4_K_M.gguf",
                         "models/qwen2.5-0.5b-instruct-q4_k_m.gguf",
                         "models/Qwen3.8-4B-Q4_K_M.gguf",
                         NULL

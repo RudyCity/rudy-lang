@@ -9,9 +9,9 @@ if %ERRORLEVEL% equ 0 (
         if not exist "%LOCALAPPDATA%\rudy\bin" mkdir "%LOCALAPPDATA%\rudy\bin"
         copy /Y build\Release\rudy_cuda.dll "%LOCALAPPDATA%\rudy\bin\rudy_cuda.dll"
     )
-    copy /Y build\Release\rudy_cuda.dll "C:\Users\<user>\AppData\Local\Programs\rudy\rudy_cuda.dll"
-    copy /Y build\Release\rudy_cuda.dll "a user-local bin\rudy_cuda.dll"
-    copy /Y build\Release\rudy_cuda.dll "C:\Users\<user>\bin\rudy_cuda.dll"
+    copy /Y build\Release\rudy_cuda.dll "%LOCALAPPDATA%\Programs\rudy\rudy_cuda.dll"
+    copy /Y build\Release\rudy_cuda.dll "%USERPROFILE%\.local\bin\rudy_cuda.dll"
+    copy /Y build\Release\rudy_cuda.dll "%USERPROFILE%\bin\rudy_cuda.dll"
 ) else (
     echo [ERROR] CUDA Compilation failed!
 )
@@ -20,9 +20,9 @@ echo Building rudy.exe with CMake...
 cmake --build build --config Release
 if %ERRORLEVEL% equ 0 (
     echo [SUCCESS] rudy.exe successfully built!
-    copy /Y build\Release\rudy.exe "C:\Users\<user>\AppData\Local\Programs\rudy\rudy.exe"
-    copy /Y build\Release\rudy.exe "a user-local bin\rudy.exe"
-    copy /Y build\Release\rudy.exe "C:\Users\<user>\bin\rudy.exe"
+    copy /Y build\Release\rudy.exe "%LOCALAPPDATA%\Programs\rudy\rudy.exe"
+    copy /Y build\Release\rudy.exe "%USERPROFILE%\.local\bin\rudy.exe"
+    copy /Y build\Release\rudy.exe "%USERPROFILE%\bin\rudy.exe"
 )
 
 

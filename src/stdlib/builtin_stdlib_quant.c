@@ -678,7 +678,6 @@ static void ensureCudaLoaded(void) {
     if (g_cuda_dll != NULL) return;
     g_cuda_dll = LoadLibraryA("rudy_cuda.dll");
     if (!g_cuda_dll) g_cuda_dll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
-    if (!g_cuda_dll) g_cuda_dll = LoadLibraryA("C:\\Users\\<user>\\.local\\bin\\rudy_cuda.dll");
     if (g_cuda_dll) {
         g_cuda_is_avail = (fn_cuda_is_avail)GetProcAddress(g_cuda_dll, "rudy_cuda_is_available");
         g_cuda_get_name = (fn_cuda_get_name)GetProcAddress(g_cuda_dll, "rudy_cuda_get_device_name");

@@ -97,8 +97,6 @@ bool cudaAutogradInit(void) {
 #ifdef _WIN32
     g_cudaDll = LoadLibraryA("rudy_cuda.dll");
     if (!g_cudaDll) g_cudaDll = LoadLibraryA("build\\Release\\rudy_cuda.dll");
-    if (!g_cudaDll) g_cudaDll = LoadLibraryA("C:\\Users\\<user>\\.local\\bin\\rudy_cuda.dll");
-    if (!g_cudaDll) g_cudaDll = LoadLibraryA("a sibling project folder\\rudy_cuda.dll");
 
     if (g_cudaDll != NULL) {
         g_cudaIsAvail = (fn_cuda_is_avail)GetProcAddress(g_cudaDll, "rudy_cuda_is_available");
