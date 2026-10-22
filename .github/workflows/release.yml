@@ -61,15 +61,15 @@ jobs:
           mkdir -p "$PKG_DIR/DEBIAN"
           cp build/rudy "$PKG_DIR/usr/local/bin/rudy"
           chmod 755 "$PKG_DIR/usr/local/bin/rudy"
-          cat <<EOF > "$PKG_DIR/DEBIAN/control"
-Package: rudy
-Version: ${RAW_VER}
-Section: devel
-Priority: optional
-Architecture: amd64
-Maintainer: Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>
-Description: Modern dynamic programming language with ANSI C11 runtime, AI engine, and polyglot ecosystem.
-EOF
+          {
+            echo "Package: rudy"
+            echo "Version: ${RAW_VER}"
+            echo "Section: devel"
+            echo "Priority: optional"
+            echo "Architecture: amd64"
+            echo "Maintainer: Rudy Hermawan <82188919+RudyCity@users.noreply.github.com>"
+            echo "Description: Modern dynamic programming language with ANSI C11 runtime, AI engine, and polyglot ecosystem."
+          } > "$PKG_DIR/DEBIAN/control"
           dpkg-deb --build "$PKG_DIR" "dist/rudy_${RAW_VER}_amd64.deb"
           # Also symlink generic rudy_amd64.deb for simple download URLs
           cp "dist/rudy_${RAW_VER}_amd64.deb" "dist/rudy_amd64.deb"
