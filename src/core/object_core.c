@@ -429,7 +429,6 @@ bool setSet(ObjSet* set, Value key) {
         int capacity = GROW_CAPACITY(set->capacity);
         SetEntry* entries = ALLOCATE(SetEntry, capacity);
         memset(entries, 0, sizeof(SetEntry) * (size_t)capacity);
-        int oldCount = set->count;
         set->count = 0;
         for (int i = 0; i < set->capacity; i++) {
             SetEntry* entry = &set->entries[i];
