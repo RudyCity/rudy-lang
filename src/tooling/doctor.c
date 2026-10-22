@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 #include "rudy/tooling/doctor.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/runtime/vm.h"

@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 #include "rudy/stdlib/builtin_internal.h"
 // ==========================================
 // 10. SQLite3 Embedded Database Engine

@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 #include "rudy/ai/ai_model_format.h"
 #include "rudy/ai/ai_rmdl_mmap.h"
 #include "rudy/ai/ai_rmdl_block_quant.h"

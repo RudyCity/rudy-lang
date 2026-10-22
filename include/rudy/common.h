@@ -39,15 +39,19 @@
 #  endif
 #endif
 
-// strncasecmp / _strnicmp: provide both names on all platforms
+// strncasecmp / _strnicmp and _stricmp / strcasecmp: provide both
+// names on all platforms
 #ifdef _MSC_VER
 #  ifndef strncasecmp
 #    define strncasecmp _strnicmp
 #  endif
 #else
-#  include <strings.h>   /* strncasecmp is POSIX, in <strings.h> */
+#  include <strings.h>   /* strncasecmp/strcasecmp are POSIX, in <strings.h> */
 #  ifndef _strnicmp
 #    define _strnicmp strncasecmp
+#  endif
+#  ifndef _stricmp
+#    define _stricmp(a, b) strcasecmp((a), (b))
 #  endif
 #endif
 

@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 #include "rudy/ai/ai_gguf_metadata.h"
 #include "rudy/ai/gguf.h"
 #include "rudy/core/path_util.h"
