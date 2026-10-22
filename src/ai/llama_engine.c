@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 #include "rudy/ai/llama_engine.h"
 #include "rudy/ai/llama_driver_internal.h"
 #include "rudy/ai/gguf.h"
@@ -128,6 +132,9 @@ void initLlamaDriver(void) {
             typedef void (*pfn_ggml_backend_load_all)(void);
             typedef void (*pfn_ggml_backend_load_all_from_path)(const char* dir_path);
 
+#ifdef _WIN32
+            /* Windows ships prebuilt ggml.dll beside llama.dll; point the
+             * backend loader at it. POSIX builds rely on system search paths. */
             char absGgmlPath[MAX_PATH] = {0};
             DllHandle hGgml = NULL;
             if (GetFullPathNameA("third_party\\llama_bin\\ggml.dll", MAX_PATH, absGgmlPath, NULL) > 0) {
@@ -149,6 +156,7 @@ void initLlamaDriver(void) {
                 pfn_ggml_backend_load_all fn_load_all = (pfn_ggml_backend_load_all)GET_SYM(hGgml, "ggml_backend_load_all");
                 if (fn_load_all) fn_load_all();
             }
+#endif
 
             pfn_ggml_backend_load_all fn_llama_load_all = (pfn_ggml_backend_load_all)GET_SYM(g_llama.dll, "ggml_backend_load_all");
             if (fn_llama_load_all) fn_llama_load_all();

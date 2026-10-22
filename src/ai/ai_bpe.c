@@ -242,7 +242,7 @@ Value torchTokenizerDefaultNative(int argCount, Value* args) {
 // =============================================================================
 
 static inline int byteToGpt2Unicode(uint8_t b) {
-    if ((b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174 && b <= 255)) {
+    if ((b >= 33 && b <= 126) || (b >= 161 && b <= 172) || b >= 174) {
         return (int)b;
     }
     if (b <= 32) {

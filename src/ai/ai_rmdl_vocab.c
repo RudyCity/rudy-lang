@@ -1251,6 +1251,7 @@ static bool resolveCompanionGgufPath(const char* modelFilepath, char* outPath, s
     if (!sl) sl = strrchr(outPath, '\\');
     if (sl) {
         *sl = '\0';
+#ifdef _WIN32
         char pat[1024];
         snprintf(pat, sizeof(pat), "%s\\*.gguf", outPath);
         WIN32_FIND_DATAA fd;
@@ -1260,6 +1261,22 @@ static bool resolveCompanionGgufPath(const char* modelFilepath, char* outPath, s
             FindClose(h2);
             if (fileExists(outPath)) return true;
         }
+#else
+        DIR* ggufDir = opendir(outPath);
+        if (ggufDir) {
+            struct dirent* de;
+            while ((de = readdir(ggufDir)) != NULL) {
+                size_t nameLen = strlen(de->d_name);
+                if (nameLen > 5 && strcmp(de->d_name + nameLen - 5, ".gguf") == 0) {
+                    snprintf(outPath, outSz, "%s/%s", outPath, de->d_name);
+                    closedir(ggufDir);
+                    if (fileExists(outPath)) return true;
+                    return false;
+                }
+            }
+            closedir(ggufDir);
+        }
+#endif
     }
     return false;
 }

@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 // =============================================================================
 // audit_engine.c — Deep Semantic Codebase Auditor & Self-Healing CLI
 // =============================================================================

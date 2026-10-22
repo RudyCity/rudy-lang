@@ -62,7 +62,6 @@ static void preScanFunctionLocals(void) {
     Token stmtLhsTokens[128];
     int stmtLhsCount = 0;
 
-    Token prev = parser.previous;
     Token curr = parser.current;
 
     for (;;) {
@@ -164,7 +163,6 @@ static void preScanFunctionLocals(void) {
             }
         }
 
-        prev = curr;
         curr = scanToken();
     }
 
@@ -628,7 +626,7 @@ void classDeclaration(void) {
             markInitialized();
             
             namedVariable(className, false);
-            emitBytes(OP_INHERIT, baseCount);
+            emitBytes(OP_INHERIT, (uint8_t)baseCount);
             classCompiler.hasSuperclass = true;
         }
     }

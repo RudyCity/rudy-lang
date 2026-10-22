@@ -27,6 +27,7 @@ typedef SOCKET SocketHandle;
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -53,7 +54,11 @@ static __declspec(thread) bool s_threadKeepAlive = false;
 static __thread bool s_threadKeepAlive = false;
 #endif
 
+#ifdef _WIN32
 static volatile LONG s_activeWorkers = 0;
+#else
+static volatile long s_activeWorkers = 0;
+#endif
 
 /* Global synchronization primitives */
 #ifdef _WIN32

@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 // src/tooling/audit_auto_heal.c
 // Rudy Codebase Autonomous Self-Healing & Convergence Remediation Engine
 #include "rudy/tooling/audit_auto_heal.h"

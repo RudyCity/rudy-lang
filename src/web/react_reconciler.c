@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 // src/web/react_reconciler.c
 // Rudy Native React Virtual DOM Reconciler, Differential Patching & In-Memory Test Client
 #include "rudy/web/react_reconciler.h"

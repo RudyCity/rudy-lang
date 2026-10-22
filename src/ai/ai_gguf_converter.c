@@ -436,7 +436,7 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         ap.head_dim > 0 ? ap.head_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_dim > 0 ? ap.rope_dim : (int32_t)(embeddingLength / (headCount > 0 ? headCount : 1)),
         ap.rope_theta > 0.0f ? ap.rope_theta : 10000.0f,
-        ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4),
+        (long long)(ap.intermediate_dim > 0 ? ap.intermediate_dim : (int64_t)(embeddingLength * 4)),
         vocabSize, ggufPath, optNoise ? "true" : "false",
         enableTopicIndex ? "true" : "false", enableCerebellum ? "true" : "false", gateRank, numTopics, coreRatio, topK, topicThreshold,
         enableDendritic ? "true" : "false", numDendrites,

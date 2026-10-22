@@ -100,11 +100,12 @@ bool matchRoute(const char* pattern, const char* path, ObjDict* paramsDict) {
     return (*p == '\0' && *u == '\0');
 }
 
-static AsyncWebApp g_defaultApp = {"RudyAsyncApp", "/", {{0}}, 0, 8000};
+static AsyncWebApp g_defaultApp;
 
 AsyncWebApp* createAsyncApp(const char* name, int port) {
     g_defaultApp.routeCount = 0;
     strncpy(g_defaultApp.name, name ? name : "RudyAsyncApp", sizeof(g_defaultApp.name) - 1);
+    strncpy(g_defaultApp.basePath, "/", sizeof(g_defaultApp.basePath) - 1);
     g_defaultApp.port = port > 0 ? port : 8000;
     return &g_defaultApp;
 }

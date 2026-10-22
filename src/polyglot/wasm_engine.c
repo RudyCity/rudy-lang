@@ -58,7 +58,7 @@ static int32_t readI32Leb128(const uint8_t** ptr, const uint8_t* end) {
         if ((byte & 0x80) == 0) break;
     }
     if ((shift < 32) && (byte & 0x40)) {
-        result |= (~0 << shift);
+        result |= (int32_t)(~0u << shift);
     }
     return result;
 }

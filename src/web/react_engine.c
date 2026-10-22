@@ -1,3 +1,7 @@
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp(a, b) strcasecmp((a), (b))
+#endif
 // =============================================================================
 // react_engine.c — Rudy Native React Engine & Fullstack Unified AI Bridge
 // =============================================================================

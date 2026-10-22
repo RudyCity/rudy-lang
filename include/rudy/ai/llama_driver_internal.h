@@ -24,7 +24,14 @@ typedef void* DllHandle;
 #ifdef GGUF_MAGIC
 #undef GGUF_MAGIC
 #endif
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4115) /* gguf_context: named type definition in parentheses in third-party llama.h */
+#endif
 #include "llama.h"
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 // =============================================================================
 // Function Pointer Types

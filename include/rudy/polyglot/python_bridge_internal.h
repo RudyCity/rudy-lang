@@ -24,6 +24,7 @@ typedef void* PyLibHandle;
 #define PY_LOAD_LIB(path) dlopen(path, RTLD_LAZY | RTLD_GLOBAL)
 #define PY_GET_SYM(lib, name) dlsym(lib, name)
 #define PY_CLOSE_LIB(lib) dlclose(lib)
+#define PY_FREE_LIB(lib) dlclose(lib)
 #define PY_POPEN popen
 #define PY_PCLOSE pclose
 #endif

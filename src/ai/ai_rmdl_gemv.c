@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #if defined(_OPENMP)
 #include <omp.h>
@@ -202,10 +203,10 @@ static void rmdlGemvInt8(const float* x, const int8_t* raw, float scale,
         y[j + 2] = d2 * scale; y[j + 3] = d3 * scale;
 #endif
     }
-    for (j = (long)((outDim / 4) * 4); j < nRows; j++) {
-        const int8_t* row = raw + (int64_t)j * inDim; float dot = 0.0f;
+    for (int64_t jr = (int64_t)((outDim / 4) * 4); jr < outDim; jr++) {
+        const int8_t* row = raw + (int64_t)jr * inDim; float dot = 0.0f;
         for (int64_t i = 0; i < inDim; i++) dot += x[i] * (float)row[i];
-        y[j] = dot * scale;
+        y[jr] = dot * scale;
     }
 }
 
