@@ -8,7 +8,7 @@
 
 ---
 
-## 🚀 Key Features of Rudy v7.255.0
+## 🚀 Key Features of Rudy v7.256.0
 
 ### 0. Comprehensive PyTorch Parity & Advanced Tensor Linear Algebra Suite
 Rudy v7.255.0 establishes complete native PyTorch API parity with pure ANSI C11 kernels and AVX2 256-bit SIMD hardware acceleration:

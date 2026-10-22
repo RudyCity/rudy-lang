@@ -2,7 +2,14 @@
 
 ## [Unreleased]
 
+## [7.256.0] - 2026-10-22
+
 ### Fixed
+- **Instance inline field capacity (4 to 64)**: instances silently capped inline fields at 4 slots; the cap is now `MAX_INSTANCE_FIELDS` (64), shared by `object.h` and `object_core.c`, so instances with many attributes no longer lose or corrupt fields.
+- **Print buffer overflows**: `repr()` of `ArgumentParser` and `record` values now derives its buffer size from the actual `prog`/type-name length instead of a fixed 128 bytes, eliminating heap overruns on long names.
+- **Safetensors reader hardening**: `torch.load_safetensors` validates the header length without integer wrap, NUL-terminates the file buffer, guards element-count multiplication against signed overflow, skips tensors with rank above 8, and rejects `data_offsets` that underflow or extend beyond the file payload (previously an out-of-bounds heap read on corrupt or malicious files).
+- **Test suite launch-directory independence**: the runner now changes to the repository root at startup and the glob test creates its own sandbox, so all 219 suites pass from any working directory, not just the repo root.
+- **Version-sync check**: the single-source-of-truth version test now skips non-numeric changelog headings such as `## [Unreleased]`.
 - **`rudy -n` diagnostic context**: `rudy -n <file>` now sets the diagnostic filename and in-memory source before compiling, so syntax errors show the actual source line (instead of "(source line unavailable)") and the correct `--> <file>:<line>:<col>` location.
 - **Parser infinite loops on malformed input**: `rudy -n` no longer hangs forever on (1) non-literal default parameter values (e.g. `def f(x=SOME_NAME):`) and (2) stray indentation at statement position (e.g. an indented `def` at the top level). Root cause was orphaned `DEDENT` tokens that no parse loop consumed, plus `INDENT` falling through to expression-statement recovery. The top-level compile loop now reports "Unexpected dedent." and consumes stray `DEDENT`s; `statement()` now reports "Unexpected indent." and consumes stray `INDENT`s before parsing normally. Both guarantee the parser always makes progress on invalid input.
 
@@ -13,6 +20,7 @@
   - Dotted imports: `import pkg.mod` loads `pkg/mod.rdy` and binds the top-level package name correctly (including `as` aliases).
   - From-imports: `from pkg.mod import X` works.
   - Flat imports: existing `import modname` statements keep working unchanged when the module file moves into a per-package subfolder (subdirectory search fallback).
+- **Native safetensors reader**: `torch.load_safetensors(path)` decodes F16/BF16/F32/I32/I64/U8 tensors into double tensors and `torch.list_safetensors(path)` lists tensor names. JSON headers are validated, `__metadata__` entries are skipped, and data offsets are bounds-checked against the file payload.
 
 ## [7.255.0] - 2026-09-20
 
