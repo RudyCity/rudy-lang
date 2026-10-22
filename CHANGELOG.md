@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- **`rudy serve` crash on repeated identical requests**: the llama.cpp prefix-cache path could take a full cache hit and skip prompt decoding entirely; the sampler then read a logits state that `memory_seq_rm` had just invalidated, killing the server process on the second identical request. Cache reuse is now clamped so the final prompt token is always re-decoded and logits stay valid. Three identical requests in a row now all return 200 and get faster via the cache instead of crashing.
+- **`rudy serve` model validation**: `/v1/chat/completions`, `/v1/completions`, and `/v1/embeddings` now return the OpenAI-style `404 model_not_found` error for unknown model names instead of silently answering from the loaded model. Requests without a `model` field remain accepted for compatibility with the llama.cpp server.
+
 ## [7.256.0] - 2026-10-22
 
 ### Fixed
