@@ -35,7 +35,7 @@ jobs:
 
       - name: Build
         shell: bash
-        run: cmake --build build --config Release --parallel 2
+        run: cmake --build build --config Release --parallel 2 -- -k
 
       - name: Run unit tests
         shell: bash

@@ -449,10 +449,10 @@ bool trainerDispatchMethod(Value receiver, const char* methodName, int argCount,
 
             if (!IS_NONE(valLoader)) {
                 printf("Epoch [%2lld/%2lld] | Train Loss: %8.4f | Val Loss: %8.4f | LR: %.6f\n",
-                    ep, epochs, AS_NUMBER(trainLoss), AS_NUMBER(valLoss), curLr);
+                    (long long)ep, (long long)epochs, AS_NUMBER(trainLoss), AS_NUMBER(valLoss), curLr);
             } else {
                 printf("Epoch [%2lld/%2lld] | Train Loss: %8.4f | LR: %.6f\n",
-                    ep, epochs, AS_NUMBER(trainLoss), curLr);
+                    (long long)ep, (long long)epochs, AS_NUMBER(trainLoss), curLr);
             }
         }
         printf("======================================================================\n\n");
