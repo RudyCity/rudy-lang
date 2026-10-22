@@ -679,10 +679,10 @@ void autogradBackward(ObjTensor* root) {
                     double g = (node->grad && node->grad->data) ? node->grad->data[0] : 1.0;
                     double invN = N > 0 ? (g / (double)N) : 0.0;
                     const double* tgData = target ? (target->data ? target->data : tensorGetDataOrDequant(target)) : NULL;
-                    for (int64_t i = 0; i < N; i++) {
-                        int64_t c = (tgData && i < target->totalElements) ? (int64_t)tgData[i] : 0;
+                    for (int64_t ri = 0; ri < N; ri++) {
+                        int64_t c = (tgData && ri < target->totalElements) ? (int64_t)tgData[ri] : 0;
                         if (c >= 0 && c < C) {
-                            pred->grad->data[i * C + c] -= invN;
+                            pred->grad->data[ri * C + c] -= invN;
                         }
                     }
                     syncDeviceGrad(pred);

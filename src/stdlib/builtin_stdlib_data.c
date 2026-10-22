@@ -562,6 +562,9 @@ static Value contextlibContextManager(int argCount, Value* args) {
 }
 
 bool contextlibDispatchMethod(Value receiver, const char* methodName, int argCount, Value* args, Value* outResult) {
+    /* Dispatch decision only; the call site owns the arguments. */
+    (void)argCount;
+    (void)args;
     if (!IS_DICT(receiver)) return false;
     ObjDict* d = AS_DICT(receiver);
     Value tVal;

@@ -526,7 +526,6 @@ Value builtinNext(int argc, Value* args) {
     if (argc < 1) { runtimeError("next() requires at least 1 argument."); return NONE_VAL; }
     if (IS_INSTANCE(args[0])) {
         ObjInstance* inst = AS_INSTANCE(args[0]);
-        ObjClass* k = inst->klass;
         ObjString* nextName = copyString("__next__", 8);
         Value m = NONE_VAL;
         for (int _i = 0; _i < inst->klass->mroCount; _i++) {

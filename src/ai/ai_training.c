@@ -687,7 +687,7 @@ bool optimStepTraining(ObjDict* opt, const char* typeStr) {
     }
 
     if (strcmp(typeStr, "Adafactor") == 0) {
-        Value wdVal, eps1Val, eps2Val, clipVal, stepVal, expVal;
+        Value wdVal, eps1Val, eps2Val, stepVal, expVal;
         double wd = dictGetByCString(opt, "weight_decay", &wdVal) && IS_NUMBER(wdVal) ? AS_NUMBER(wdVal) : 0.0;
         double eps1 = dictGetByCString(opt, "eps1", &eps1Val) && IS_NUMBER(eps1Val) ? AS_NUMBER(eps1Val) : 1e-30;
         double eps2 = dictGetByCString(opt, "eps2", &eps2Val) && IS_NUMBER(eps2Val) ? AS_NUMBER(eps2Val) : 1e-3;

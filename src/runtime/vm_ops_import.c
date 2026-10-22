@@ -163,10 +163,10 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
     static bool exeDirsInited = false;
     if (!exeDirsInited) {
         char exePath[512];
-        DWORD len = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
-        if (len > 0 && len < sizeof(exePath)) {
-            char* lastSlash = strrchr(exePath, '\\');
-            if (lastSlash != NULL) *lastSlash = '\0';
+        DWORD exeLen = GetModuleFileNameA(NULL, exePath, (DWORD)sizeof(exePath));
+        if (exeLen > 0 && exeLen < sizeof(exePath)) {
+            char* exeLastSlash = strrchr(exePath, '\\');
+            if (exeLastSlash != NULL) *exeLastSlash = '\0';
             snprintf(exeModulesDir, sizeof(exeModulesDir), "%s/modules", exePath);
             snprintf(exeRudyModulesDir, sizeof(exeRudyModulesDir), "%s/rudy_modules", exePath);
             snprintf(exeStdlibDir, sizeof(exeStdlibDir), "%s/stdlib", exePath);
@@ -218,9 +218,9 @@ static bool findModuleFile(const char* modName, char* outPath, size_t outPathSiz
     // Fallback: search immediate subdirectories of the script dir and "."
     // so flat imports keep working when modules live in per-package folders.
     {
-        const char* scriptDir = getVmScriptDir();
-        if (scriptDir[0] != '\0' && strcmp(scriptDir, ".") != 0) {
-            if (findModuleInSubdirs(scriptDir, relPath, outPath, outPathSize)) return true;
+        const char* vmScriptDir = getVmScriptDir();
+        if (vmScriptDir[0] != '\0' && strcmp(vmScriptDir, ".") != 0) {
+            if (findModuleInSubdirs(vmScriptDir, relPath, outPath, outPathSize)) return true;
         }
         if (findModuleInSubdirs(".", relPath, outPath, outPathSize)) return true;
     }

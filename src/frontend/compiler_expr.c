@@ -1056,6 +1056,7 @@ void awaitExpression(bool canAssign) {
     emitByte(OP_AWAIT);
 }
 void yieldExpression(bool canAssign) {
+    (void)canAssign;
     current->function->isGenerator = true;
 
     if (match(TOKEN_FROM)) {
