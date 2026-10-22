@@ -62,7 +62,6 @@ static void preScanFunctionLocals(void) {
     Token stmtLhsTokens[128];
     int stmtLhsCount = 0;
 
-    Token prev2 = {0};
     Token prev = parser.previous;
     Token curr = parser.current;
 
@@ -165,7 +164,6 @@ static void preScanFunctionLocals(void) {
             }
         }
 
-        prev2 = prev;
         prev = curr;
         curr = scanToken();
     }
