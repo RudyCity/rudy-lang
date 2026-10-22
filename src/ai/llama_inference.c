@@ -129,6 +129,15 @@ Value llamaContextGenerateEx(ObjLlamaContext* ctx, const char* prompt, int maxTo
                     while (nMatch < minCount && promptTokens[nMatch] == ctx->prevPromptTokens[nMatch]) {
                         nMatch++;
                     }
+                    /* Never take a full prefix hit: re-decode at least the final
+                     * prompt token so the context holds valid logits for the
+                     * sampler. Without this, repeating the previous request
+                     * skipped decoding entirely and sampler_sample() read a
+                     * logits state that memory_seq_rm had just invalidated,
+                     * crashing the server on the second identical request. */
+                    if (nMatch >= nPrompt && nPrompt > 0) {
+                        nMatch = nPrompt - 1;
+                    }
                     if (nMatch > 0) {
                         g_llama.memory_seq_rm(mem, -1, (llama_pos)nMatch, -1);
                     } else if (g_llama.memory_clear) {
