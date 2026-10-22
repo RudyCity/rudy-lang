@@ -204,12 +204,14 @@ typedef struct ObjClass {
     ObjClosure* initializer;
 } ObjClass;
 
+#define MAX_INSTANCE_FIELDS 64
+
 typedef struct {
     Obj obj;
     ObjClass* klass;
     Table fields;
-    ObjString* fieldKeys[4];
-    Value fieldVals[4];
+    ObjString* fieldKeys[MAX_INSTANCE_FIELDS];
+    Value fieldVals[MAX_INSTANCE_FIELDS];
     int fieldCount;
 } ObjInstance;
 

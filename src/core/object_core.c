@@ -693,7 +693,7 @@ ObjInstance* newInstance(ObjClass* klass) {
     instance->klass = klass;
     initTable(&instance->fields);
     instance->fieldCount = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MAX_INSTANCE_FIELDS; i++) {
         instance->fieldKeys[i] = NULL;
         instance->fieldVals[i] = NONE_VAL;
     }
