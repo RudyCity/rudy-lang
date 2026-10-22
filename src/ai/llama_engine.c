@@ -130,9 +130,9 @@ void initLlamaDriver(void) {
         if (g_llama.model_load_from_file && g_llama.init_from_model) {
             g_llama.isDllLoaded = true;
             typedef void (*pfn_ggml_backend_load_all)(void);
-            typedef void (*pfn_ggml_backend_load_all_from_path)(const char* dir_path);
 
 #ifdef _WIN32
+            typedef void (*pfn_ggml_backend_load_all_from_path)(const char* dir_path);
             /* Windows ships prebuilt ggml.dll beside llama.dll; point the
              * backend loader at it. POSIX builds rely on system search paths. */
             char absGgmlPath[MAX_PATH] = {0};
