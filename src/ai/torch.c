@@ -874,7 +874,10 @@ static double st_f16_to_f64(uint16_t h) {
     if (exp == 0) {
         v = mant * (1.0 / 16777216.0);
     } else if (exp == 31) {
-        v = mant ? NAN : INFINITY;
+        /* NaN / +Inf via bit patterns (avoids MSVC C4756 constant-folding). */
+        union { uint64_t bits; double d; } u;
+        u.bits = mant ? 0x7FF8000000000000ULL : 0x7FF0000000000000ULL;
+        v = u.d;
     } else {
         v = (1.0 + mant / 1024.0) * pow(2.0, (int)exp - 15);
     }
@@ -959,6 +962,12 @@ static int st_parse_header(const char* json, size_t len, STTensorMeta** out_meta
             metas[idx].shape[metas[idx].ndim++] = dim;
             sp = num_end;
         }
+        /* Skip tensors whose rank exceeds the 8-dim shape capacity. */
+        while (sp < end && *sp == ' ') sp++;
+        if (metas[idx].ndim == 8 && sp < end && *sp != ']') {
+            p = sp;
+            continue;
+        }
         const char* off_key = strstr(sp, "\"data_offsets\"");
         if (!off_key || off_key >= end) break;
         const char* off_start = strchr(off_key + 14, '[');
@@ -1001,23 +1010,26 @@ Value torchLoadSafetensorsNative(int argCount, Value* args) {
     long fsize = ftell(f);
     fseek(f, 0, SEEK_SET);
     if (fsize < 8) { fclose(f); runtimeError("File too small."); return NONE_VAL; }
-    uint8_t* buf = (uint8_t*)malloc(fsize);
+    uint8_t* buf = (uint8_t*)malloc((size_t)fsize + 1);
     if (!buf) { fclose(f); runtimeError("Out of memory."); return NONE_VAL; }
     if (fread(buf, 1, fsize, f) != (size_t)fsize) { free(buf); fclose(f); runtimeError("Read failed."); return NONE_VAL; }
     fclose(f);
+    buf[fsize] = '\0'; /* keep strstr/strchr bounded inside the buffer */
 
     uint64_t header_len = 0;
     for (int i = 0; i < 8; i++) header_len |= ((uint64_t)buf[i]) << (i * 8);
-    if (8 + header_len > (uint64_t)fsize) { free(buf); runtimeError("Invalid header length."); return NONE_VAL; }
+    if (header_len > (uint64_t)fsize - 8) { free(buf); runtimeError("Invalid header length."); return NONE_VAL; }
 
     STTensorMeta* metas = NULL;
     int count = 0;
     if (st_parse_header((const char*)(buf + 8), (size_t)header_len, &metas, &count) != 0 || count == 0) {
+        free(metas);
         free(buf);
         runtimeError("Failed to parse safetensors header.");
         return NONE_VAL;
     }
 
+    uint64_t payload_size = (uint64_t)fsize - 8 - header_len;
     uint8_t* tensor_data = buf + 8 + header_len;
     ObjDict* result = newDict();
     push(OBJ_VAL(result));
@@ -1025,9 +1037,15 @@ Value torchLoadSafetensorsNative(int argCount, Value* args) {
     for (int i = 0; i < count; i++) {
         STTensorMeta* m = &metas[i];
         int64_t n = 1;
-        for (int d = 0; d < m->ndim; d++) n *= m->shape[d];
+        for (int d = 0; d < m->ndim; d++) {
+            if (m->shape[d] <= 0 || n > INT64_MAX / m->shape[d]) { n = -1; break; }
+            n *= m->shape[d];
+        }
         size_t el_size = st_dtype_size(m->dtype);
         if (el_size == 0 || n <= 0) continue;
+        /* Reject segments that underflow, overflow, or extend past the payload. */
+        if (m->data_begin >= m->data_end) continue;
+        if (m->data_end > payload_size) continue;
         if (m->data_end - m->data_begin < (uint64_t)n * el_size) continue;
 
         ObjTensor* t = newTensor(m->ndim, m->shape);
@@ -1049,7 +1067,7 @@ Value torchLoadSafetensorsNative(int argCount, Value* args) {
             for (int64_t j = 0; j < n; j++) dst[j] = (double)src[j];
         }
 
-        dictSet(result, OBJ_VAL(copyString(m->name, strlen(m->name))), OBJ_VAL(t));
+        dictSet(result, OBJ_VAL(copyString(m->name, (int)strlen(m->name))), OBJ_VAL(t));
         pop(); // t (now referenced by dict)
     }
 
@@ -1091,7 +1109,7 @@ Value torchListSafetensorsNative(int argCount, Value* args) {
     ObjList* names = newList();
     push(OBJ_VAL(names));
     for (int i = 0; i < count; i++) {
-        listAppend(names, OBJ_VAL(copyString(metas[i].name, strlen(metas[i].name))));
+        listAppend(names, OBJ_VAL(copyString(metas[i].name, (int)strlen(metas[i].name))));
     }
     free(metas);
     return pop();
