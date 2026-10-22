@@ -97,15 +97,23 @@ static char* slurp(const char* path) {
 static int findVersion(const char* haystack, const char* prefix,
                        char* out, size_t outsz) {
     const char* p = strstr(haystack, prefix);
-    if (p == NULL) return 0;
-    p += strlen(prefix);
-    size_t i = 0;
-    while (i + 1 < outsz && *p != '\0' &&
-           ((*p >= '0' && *p <= '9') || *p == '.')) {
-        out[i++] = *p++;
+    while (p != NULL) {
+        p += strlen(prefix);
+        size_t i = 0;
+        const char* q = p;
+        while (i + 1 < outsz && *q != '\0' &&
+               ((*q >= '0' && *q <= '9') || *q == '.')) {
+            out[i++] = *q++;
+        }
+        if (i > 0) {
+            out[i] = '\0';
+            return 1;
+        }
+        /* Skip non-version entries such as '## [Unreleased]'. */
+        p = strstr(p, prefix);
     }
-    out[i] = '\0';
-    return i > 0;
+    out[0] = '\0';
+    return 0;
 }
 
 /* Public entry point. Returns 0 on success, calls exit(1) on drift
