@@ -273,6 +273,9 @@ int ggufInspectCli(const char* filePath) {
 }
 
 int ggufRunModelCli(const char* filePath, const char* prompt, bool benchMode, int iters) {
+    /* Reserved for the planned benchmark mode; not wired yet. */
+    (void)benchMode;
+    (void)iters;
     if (!filePath) return 1;
 
     printf("======================================================================\n");
