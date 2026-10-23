@@ -473,6 +473,7 @@ void closeLlamaContext(ObjLlamaContext* ctx) {
 
 void freeLlamaContext(ObjLlamaContext* ctx) {
     closeLlamaContext(ctx);
+    if (s_cachedRudyContext == ctx) s_cachedRudyContext = NULL;
     FREE(ObjLlamaContext, ctx);
 }
 
