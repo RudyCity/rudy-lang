@@ -61,7 +61,7 @@ void quantizeRowQ8_0(const float* x, void* vy, int64_t k) {
         const float id = (d > 1e-12f) ? (1.0f / d) : 0.0f;
         y[i].d = rmdlFloatToFp16(d);
         for (int j = 0; j < count; j++) {
-            int q = (int)roundf(src[j] * id);
+            float rq = src[j] * id; int q = isfinite(rq) ? (int)roundf(rq) : 0;
             if (q < -127) q = -127;
             if (q > 127) q = 127;
             y[i].qs[j] = (int8_t)q;

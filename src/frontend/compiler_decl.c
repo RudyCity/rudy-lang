@@ -443,14 +443,17 @@ void function(FunctionType type) {
             if (match(TOKEN_SLASH)) {
                 if (current->function->posOnlyCount > 0) {
                     errorAtCurrent("Duplicate '/' in parameter list.");
+                    current = current->enclosing;
                     return;
                 }
                 if (current->function->hasVarargs || current->function->hasKwargs || hasBareStar) {
                     errorAtCurrent("'/' must be ahead of '*' or '**'.");
+                    current = current->enclosing;
                     return;
                 }
                 if (current->function->arity == 0) {
                     errorAtCurrent("'/' must follow at least one positional parameter.");
+                    current = current->enclosing;
                     return;
                 }
                 current->function->posOnlyCount = current->function->arity;
@@ -459,6 +462,7 @@ void function(FunctionType type) {
             } else if (match(TOKEN_STAR_STAR)) {
                 if (current->function->hasKwargs) {
                     errorAtCurrent("Duplicate '**' in parameter list.");
+                    current = current->enclosing;
                     return;
                 }
                 isKwargs = true;
@@ -467,14 +471,17 @@ void function(FunctionType type) {
                 if (!check(TOKEN_IDENTIFIER)) {
                     if (hasBareStar) {
                         errorAtCurrent("Duplicate '*' in parameter list.");
+                        current = current->enclosing;
                         return;
                     }
                     if (current->function->hasVarargs) {
                         errorAtCurrent("'*' not allowed after *args.");
+                        current = current->enclosing;
                         return;
                     }
                     if (check(TOKEN_RPAREN)) {
                         errorAtCurrent("Named arguments must follow bare '*'.");
+                        current = current->enclosing;
                         return;
                     }
                     hasBareStar = true;
@@ -483,6 +490,7 @@ void function(FunctionType type) {
                 }
                 if (hasBareStar) {
                     errorAtCurrent("*args not allowed after bare '*'.");
+                    current = current->enclosing;
                     return;
                 }
                 isVarargs = true;
@@ -508,12 +516,14 @@ void function(FunctionType type) {
             if (!isVarargs && !isKwargs && match(TOKEN_EQUAL)) {
                 Value defaultVal = NONE_VAL;
                 if (!parseDefaultLiteral(&defaultVal)) {
+                    current = current->enclosing;
                     return;
                 }
                 if (current->function->defaultCount < MAX_FUNCTION_PARAMS) {
                     current->function->defaults[current->function->defaultCount++] = defaultVal;
                 } else {
                     errorAtCurrent("Exceeded maximum parameter defaults limit (128).");
+                    current = current->enclosing;
                     return;
                 }
             }
@@ -523,6 +533,7 @@ void function(FunctionType type) {
                     copyString(paramName.start, paramName.length);
             } else {
                 errorAtCurrent("Exceeded maximum parameter limit (128).");
+                current = current->enclosing;
                 return;
             }
 
