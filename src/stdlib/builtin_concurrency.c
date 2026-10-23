@@ -371,6 +371,8 @@ Value callRudyFunction(Value target, int argc, Value* args) {
 
 
 void registerBuiltinConcurrency(void) {
+    // Global debugger entry point (Python parity); the implementation lives above.
+    defineNativeInTable(&vm.globals, "breakpoint", builtinBreakpoint, 0);
 
     ObjModule* mpMod = getOrCreateModule("multiprocessing");
     defineNativeInTable(&mpMod->globals, "Process", threadingThreadNative, -1);

@@ -146,12 +146,6 @@ static void jsonStringifyRecursive(FastJsonBuffer* b, Value val, int depth) {
     }
 }
 
-static char* jsonStringifyValueAlloc(Value val) {
-    FastJsonBuffer b;
-    fastJsonInit(&b, 256);
-    jsonStringifyRecursive(&b, val, 0);
-    return b.data;
-}
 
 static void jsonStringifyRecursiveIndent(FastJsonBuffer* b, Value val, int depth, int indent) {
     if (depth > MAX_JSON_DEPTH) {

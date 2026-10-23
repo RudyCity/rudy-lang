@@ -35,9 +35,6 @@ static void dictSetStr(ObjDict* dict, const char* key, Value val) {
     dictSet(dict, OBJ_VAL(rStr(key)), val);
 }
 
-static bool dictGetStr(ObjDict* dict, const char* key, Value* out) {
-    return dictGet(dict, OBJ_VAL(rStr(key)), out);
-}
 
 static bool checkFileExists(const char* path) {
     if (!path) return false;
@@ -251,50 +248,6 @@ static bool fuseProjectionDeltaFloat(float* w, int inDim, int outDim, const Rmdl
     return true;
 }
 
-static bool fuseProjectionDelta(ObjTensor* targetTensor, const RmdlLoraProjection* proj, float userScaling) {
-    if (!targetTensor || !proj || proj->rank <= 0 || !proj->a || !proj->b) return false;
-
-    int outDim = proj->out_dim;
-    int inDim = proj->in_dim;
-    int rank = proj->rank;
-    double scale = (double)(proj->scale * userScaling);
-
-    if (targetTensor->totalElements != (int64_t)outDim * (int64_t)inDim) return false;
-    if (!targetTensor->data) return false;
-
-    double* w = targetTensor->data;
-
-#if defined(_OPENMP)
-    long nRows = (long)outDim;
-    long i;
-#pragma omp parallel for schedule(static)
-    for (i = 0; i < nRows; i++) {
-#else
-    for (int i = 0; i < outDim; i++) {
-#endif
-        const float* bRow = proj->b + (size_t)i * (size_t)rank;
-        double* wRow = w + (size_t)i * (size_t)inDim;
-        for (int k = 0; k < rank; k++) {
-            double bk = (double)bRow[k] * scale;
-            const float* aRow = proj->a + (size_t)k * (size_t)inDim;
-            int j = 0;
-#if defined(MERGE_HAS_AVX2)
-            __m256d vb = _mm256_set1_pd(bk);
-            for (; j + 4 <= inDim; j += 4) {
-                __m128 va_f = _mm_loadu_ps(aRow + j);
-                __m256d va_d = _mm256_cvtps_pd(va_f);
-                __m256d vw = _mm256_loadu_pd(wRow + j);
-                vw = _mm256_fmadd_pd(vb, va_d, vw);
-                _mm256_storeu_pd(wRow + j, vw);
-            }
-#endif
-            for (; j < inDim; j++) {
-                wRow[j] += bk * (double)aRow[j];
-            }
-        }
-    }
-    return true;
-}
 
 // -----------------------------------------------------------------------------
 // rsi.merge_lora(base_model_path, lora_adapter_path, out_model_path, [options])

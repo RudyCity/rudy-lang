@@ -102,11 +102,6 @@ static const char* const DEFAULT_TOPIC_NAMES[RMDL_MAX_TOPICS] = {
     "system_kernel_architecture"
 };
 
-static float fastSilu(float x) {
-    if (x < -20.0f) return 0.0f;
-    if (x > 20.0f) return x;
-    return x / (1.0f + expf(-x));
-}
 
 // Pseudo-random deterministic projection generation (stable across architectures)
 static float deterministicHashFloat(uint32_t seed, int i, int j) {

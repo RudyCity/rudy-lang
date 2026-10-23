@@ -2789,9 +2789,6 @@ static void pbWriteValueInfoProtoDynamic(PbOut* graphOut, uint32_t fieldNum, con
     pbOutFree(&vip);
 }
 
-static void pbWriteValueInfoProto(PbOut* graphOut, uint32_t fieldNum, const char* name, int elemType, const int64_t* shape, int ndim) {
-    pbWriteValueInfoProtoDynamic(graphOut, fieldNum, name, elemType, shape, ndim, NULL);
-}
 
 Value torchOnnxExportNative(int argCount, Value* args) {
     if (argCount < 3 || !IS_STRING(args[2])) {

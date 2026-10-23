@@ -75,34 +75,6 @@ static bool checkIsGguf(const char* path) {
     return (n == 4 && memcmp(magic, "GGUF", 4) == 0);
 }
 
-static double computeSoftmaxCrossEntropy(const float* logitsTeacher, const float* logitsStudent, int vocabSize, float temp) {
-    if (!logitsTeacher || !logitsStudent || vocabSize <= 0) return 0.0;
-    if (temp <= 0.01f) temp = 1.0f;
-
-    float maxT = -1e30f, maxS = -1e30f;
-    for (int i = 0; i < vocabSize; i++) {
-        if (logitsTeacher[i] > maxT) maxT = logitsTeacher[i];
-        if (logitsStudent[i] > maxS) maxS = logitsStudent[i];
-    }
-
-    double sumExpT = 0.0, sumExpS = 0.0;
-    for (int i = 0; i < vocabSize; i++) {
-        sumExpT += exp((double)(logitsTeacher[i] - maxT) / (double)temp);
-        sumExpS += exp((double)(logitsStudent[i] - maxS) / (double)temp);
-    }
-    if (sumExpT <= 0.0) sumExpT = 1.0;
-    if (sumExpS <= 0.0) sumExpS = 1.0;
-
-    double kl = 0.0;
-    for (int i = 0; i < vocabSize; i++) {
-        double pT = exp((double)(logitsTeacher[i] - maxT) / (double)temp) / sumExpT;
-        double pS = exp((double)(logitsStudent[i] - maxS) / (double)temp) / sumExpS;
-        if (pT > 1e-12 && pS > 1e-12) {
-            kl += pT * log(pT / pS);
-        }
-    }
-    return kl * (double)(temp * temp);
-}
 
 static int loadDatasetSamples(const char* path, RetrainSample* outSamples, int maxSamples) {
     if (!path || maxSamples <= 0) return 0;

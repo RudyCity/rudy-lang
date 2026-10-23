@@ -8,20 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#include <windows.h>
-#include <psapi.h>
-#pragma comment(lib, "psapi.lib")
-static double getProcMemMb(void) {
-    PROCESS_MEMORY_COUNTERS pmc;
-    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
-        return (double)pmc.WorkingSetSize / (1024.0 * 1024.0);
-    }
-    return 0.0;
-}
-#else
-static double getProcMemMb(void) { return 0.0; }
-#endif
 
 static void ensureGrad(ObjTensor* t) {
     if (t == NULL) return;

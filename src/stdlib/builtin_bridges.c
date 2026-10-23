@@ -17,13 +17,6 @@
 #include "rudy/runtime/hot_reload.h"
 #include "rudy/ai/llama_engine.h"
 // 21. js module
-static Value jsEvalNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("js.eval() requires a string argument.");
-        return NONE_VAL;
-    }
-    return jsEvalCode(AS_STRING(args[0])->chars);
-}
 
 static Value jsEvalJsxNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
@@ -49,26 +42,6 @@ static Value jsSsrNative(int argCount, Value* args) {
     return jsSsr(AS_STRING(args[0])->chars);
 }
 
-static Value jsRequireNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("js.require() requires a module name string.");
-        return NONE_VAL;
-    }
-    return jsRequireModule(AS_STRING(args[0])->chars);
-}
-
-static Value jsCallNative(int argCount, Value* args) {
-    if (argCount < 1 || !IS_STRING(args[0])) {
-        runtimeError("js.call() requires a function name string.");
-        return NONE_VAL;
-    }
-    return jsCallFunction(AS_STRING(args[0])->chars, argCount - 1, args + 1);
-}
-
-static Value jsIsAvailableNative(int argCount, Value* args) {
-    (void)argCount; (void)args;
-    return BOOL_VAL(isJsEngineAvailable());
-}
 
 // 21b. v8 native functions
 static Value v8EvalNative(int argCount, Value* args) {

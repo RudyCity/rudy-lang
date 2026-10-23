@@ -63,6 +63,11 @@ static int32_t readI32Leb128(const uint8_t** ptr, const uint8_t* end) {
     return result;
 }
 
+/* Retained unwired: the WASM execution core awaits a designed wasm.call()
+ * API surface (see the CMakeLists strictness notes). */
+#if defined(__GNUC__)
+__attribute__((unused))
+#endif
 static int32_t executeWasmBytecode(const WasmFunc* fn, int argc, int32_t* args) {
     int32_t stack[256];
     int sp = 0;

@@ -19,24 +19,24 @@ if(MSVC)
         add_compile_options(/WX)
     endif()
 else()
-    # Strictness debt status (first documented 2026-10-23): five of the six
-    # original warning classes are PAID DOWN at the source (113 sites: dead
-    # locals, tautological array-name checks, single-line if-chains, CUDA/
-    # OpenMP/AVX2-gated locals, unchecked fread/system returns) and their
-    # suppressions are gone: unused-variable, unused-but-set-variable,
-    # misleading-indentation, address, unused-result - all verified
-    # warning-free under -Wall -Wextra at -O3.
-    # One class still carries real debt and stays suppressed until paid:
-    #   -Wno-unused-function ~16 half-wired static natives (json/quant/polyglot)
-    #                         awaiting wiring review, e.g. jsonStringifyValueAlloc
-    # NOTE: -fsyntax-only enumeration is NOT a valid oracle for this class -
-    # unused-function only fires during real compilation at -O1+ (lesson from
-    # CI run 39936827832).
+    # Strictness debt status (first documented 2026-10-23, PAID IN FULL):
+    # all six original warning classes are fixed at the source (129 sites:
+    # dead locals, tautological array-name checks, single-line if-chains,
+    # CUDA/OpenMP/AVX2-gated locals, unchecked fread/system returns, dead or
+    # superseded statics) and every global -Wno-* suppression is gone:
+    # unused-variable, unused-but-set-variable, misleading-indentation,
+    # address, unused-result, unused-function - all verified warning-free
+    # under -Wall -Wextra at -O3.
+    # The single retained unwired static (executeWasmBytecode, the WASM
+    # execution core awaiting a designed wasm.call() API) is annotated
+    # __attribute__((unused)) at its definition instead of a global flag.
+    # NOTE: -fsyntax-only enumeration is NOT a valid warning oracle -
+    # unused-function/unused-result only fire during real compilation at
+    # -O1+ (lesson from CI run 39936827832).
     # -pedantic is dropped: it only ever fired on intentional POSIX dlsym
     # object<->function-pointer casts and long embedded test scripts, both
     # deliberate patterns that MSVC never flagged.
-    add_compile_options(-Wall -Wextra -Wno-unused-parameter
-        -Wno-unused-function)
+    add_compile_options(-Wall -Wextra -Wno-unused-parameter)
     # -ffast-math is deliberately NOT used: it implies -ffinite-math-only,
     # which makes isnan()/NaN self-comparisons constant-fold to false and
     # breaks the language runtime's NaN semantics (getNumberArg, NaN checks).

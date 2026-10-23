@@ -428,13 +428,6 @@ static int cmdRun(int argc, char** argv) {
     }
 }
 
-static void printHelp(void) {
-    printCliHelp(false, false, false);
-}
-
-static void printVersion(void) {
-    printCliVersion(false);
-}
 
 static int buildStandaloneExecutable(const char* exeSelf, const char* scriptPath, const char* outPath) {
     // 1. Read source and compile to bytecode
