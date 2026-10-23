@@ -4,8 +4,22 @@
 #include "rudy/common.h"
 #include "rudy/core/value.h"
 
+// Raw executable-page JITs are incompatible with sanitizer-instrumented
+// processes (AddressSanitizer's shadow mappings and interceptors); the
+// callers provide scalar fallbacks and the tests skip when !isJitSupported().
+#if defined(__has_feature)
+#  if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#    define RUDY_JIT_UNDER_SANITIZER 1
+#  endif
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#  define RUDY_JIT_UNDER_SANITIZER 1
+#endif
+#ifndef RUDY_JIT_UNDER_SANITIZER
+#  define RUDY_JIT_UNDER_SANITIZER 0
+#endif
+
 // Check if host CPU is x86-64 / AMD64
-#if defined(_M_X64) || defined(__x86_64__)
+#if (defined(_M_X64) || defined(__x86_64__)) && !RUDY_JIT_UNDER_SANITIZER
 #define RUDY_JIT_X86_64 1
 #else
 #define RUDY_JIT_X86_64 0
