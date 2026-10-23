@@ -10,6 +10,11 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers);
 void closeLlamaModel(ObjLlamaModel* model);
 void freeLlamaModel(ObjLlamaModel* model);
 
+/* Clear the static engine caches. VM teardown bulk-frees the heap without
+ * walking per-type close paths, so these caches would dangle into the next
+ * VM lifetime (found by ASan in the CI sanitizer run). */
+void llamaEngineResetCaches(void);
+
 ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int nThreads,
                                  double temp, double topP, int topK, double minP, double repeatPenalty);
 void closeLlamaContext(ObjLlamaContext* ctx);

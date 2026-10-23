@@ -361,6 +361,16 @@ void closeLlamaModel(ObjLlamaModel* model) {
     model->isClosed = true;
 }
 
+/* VM teardown releases heap objects (including the nursery arena) in bulk
+ * without walking every type-specific close path, so the static caches must
+ * be cleared here or they dangle into the next VM lifetime (found by ASan:
+ * closeLlamaModel read s_cachedRudyContext->model from a freed arena).
+ */
+void llamaEngineResetCaches(void) {
+    s_cachedRudyContext = NULL;
+    s_cachedContextModel = NULL;
+}
+
 void freeLlamaModel(ObjLlamaModel* model) {
     closeLlamaModel(model);
     FREE(ObjLlamaModel, model);

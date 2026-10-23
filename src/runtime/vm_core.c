@@ -3,6 +3,7 @@
 #include "rudy/core/diagnostic.h"
 #include "rudy/web/http_server.h"
 #include "rudy/polyglot/python_bridge.h"
+#include "rudy/ai/llama_engine.h"
 
 VM vm;
 
@@ -200,6 +201,9 @@ void freeVM(void) {
     }
     validateObjects("in freeVM before freeObjects");
     freeObjects();
+    /* The llama engine caches point into arena-allocated objects freed in
+     * bulk above; clear them or they dangle into the next VM lifetime. */
+    llamaEngineResetCaches();
     if (vm.nurseryArena != NULL) {
         free(vm.nurseryArena);
         vm.nurseryArena = NULL;
