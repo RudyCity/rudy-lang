@@ -3,6 +3,11 @@
 #endif
 
 #include "rudy/common.h"
+#ifdef _WIN32
+#include <direct.h>   /* _mkdir */
+#else
+#include <sys/stat.h> /* mkdir */
+#endif
 #include "rudy/tooling/cli.h"
 #include "rudy/frontend/compiler.h"
 #include "rudy/tooling/format.h"
@@ -291,6 +296,14 @@ static void ensureRepoRoot(void) {
             _chdir(candidates[i]);
 #else
             chdir(candidates[i]);
+#endif
+            /* Tests write artifacts into build/ (torch.save, model exports, dashboards).
+             * Sanitizer CI jobs build into build-asan/ or build-coverage/, so plain build/
+             * may not exist yet - create it so artifact saves never fail on dir absence. */
+#ifdef _WIN32
+            (void)_mkdir("build");
+#else
+            (void)mkdir("build", 0777);
 #endif
             return;
         }
