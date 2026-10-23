@@ -951,6 +951,10 @@ void freeObjects(void) {
     }
     free(vm.grayStack);
     clearObjFreelist();
+    /* Post-condition: the object list is gone. Leaving the (now dangling)
+     * head pointer set made any second freeVM() - including the new
+     * initVM() re-init reclaim - walk freed memory. */
+    vm.objects = NULL;
 }
 
 #ifdef DEBUG_VALIDATE_HEAP

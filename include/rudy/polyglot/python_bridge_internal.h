@@ -163,6 +163,7 @@ extern PyObjectPtr g_pyHandles[MAX_PY_HANDLES];
 extern int g_pyHandleCount;
 
 CPythonRuntime* getCPythonRuntime(void);
+CPythonRuntime* peekCPythonRuntime(void);  /* non-loading accessor for teardown paths */
 int registerPyHandle(CPythonRuntime* rt, PyObjectPtr obj);
 PyObjectPtr getPyHandle(int id);
 Value pyObjectToRudyValue(CPythonRuntime* rt, PyObjectPtr obj);

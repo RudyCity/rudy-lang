@@ -54,7 +54,11 @@ void pyMarkRoots(void) {
 }
 
 void pyResetHandles(void) {
-    CPythonRuntime* rt = getCPythonRuntime();
+    /* peek, not get: resetting handles must not LOAD the bridge. Handles
+     * only exist after a py.* native ran, so when the bridge was never
+     * loaded there is nothing to decref and the counter clear is all the
+     * work this function should do. */
+    CPythonRuntime* rt = peekCPythonRuntime();
     if (rt && rt->isInitialized && rt->Py_DecRef) {
         for (int i = 0; i < g_pyHandleCount; i++) {
             if (g_pyHandles[i]) {

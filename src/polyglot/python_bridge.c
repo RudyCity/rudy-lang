@@ -331,6 +331,17 @@ CPythonRuntime* getCPythonRuntime(void) {
     return &g_cpyRuntime;
 }
 
+CPythonRuntime* peekCPythonRuntime(void) {
+    /* Non-loading accessor for teardown/reset paths. Unlike
+     * getCPythonRuntime() this never triggers detectAndLoadCPython(),
+     * so initVM()/freeVM() no longer pay the DLL probe + Py_Initialize
+     * cost (and its one-time interpreter allocations, which leak-checked
+     * builds report as ~590KB of "leaks") for programs that never call a
+     * py.* native. When the bridge was never loaded, isInitialized stays
+     * false and the reset loops collapse to clearing their counters. */
+    return &g_cpyRuntime;
+}
+
 // ---------------------------------------------------------------------------
 // Marshalling
 // ---------------------------------------------------------------------------

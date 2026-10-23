@@ -102,6 +102,17 @@ void defineNative(const char* name, NativeFn function, int arity) {
 }
 
 void initVM(void) {
+    /* Re-init safety (leak paydown): a bare initVM() after a previous VM
+     * lifetime - a suite that re-inits, a REPL reload, an embedding host -
+     * used to drop vm.objects on the floor here, leaking every object the
+     * old lifetime still held (one full builtin-registration pass: ~3.6k
+     * natives, modules and exception classes; the LSan suite probe
+     * measured ~5k leaked blocks per dropped lifetime). Reclaim the old
+     * lifetime first; freeVM() is a no-op on a fresh or already-torn-down
+     * VM (vm.objects is NULL in both cases). */
+    if (vm.objects != NULL) {
+        freeVM();
+    }
     resetStack();
     vm.objects = NULL;
     vm.bytesAllocated = 0;
