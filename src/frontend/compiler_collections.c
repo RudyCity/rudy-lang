@@ -100,6 +100,14 @@ void listLiteral(bool canAssign) {
     }
     const char* exprEnd = parser.previous.start + parser.previous.length;
     int exprLen = (int)(exprEnd - exprStart);
+    if (exprLen < 0) {
+        /* The element scan stopped before it started (e.g. "[  for x in y]"):
+         * the element expression is missing entirely, leaving exprEnd before
+         * exprStart. Clamp to zero so the sub-lexer below reports a clean
+         * syntax error instead of allocating with a wrapped-around size
+         * (found by the libFuzzer CI run: allocation-size-too-big). */
+        exprLen = 0;
+    }
 
     consume(TOKEN_FOR, "Expected 'for' in list comprehension.");
     bool isParen = match(TOKEN_LPAREN);
@@ -444,6 +452,12 @@ void dictOrSetLiteral(bool canAssign) {
     }
     const char* exprEnd = parser.previous.start + parser.previous.length;
     int exprLen = (int)(exprEnd - exprStart);
+    if (exprLen < 0) {
+        /* Same missing-element case as the list comprehension (e.g.
+         * "{  for x in y}"): clamp so the sub-lexer reports a clean
+         * syntax error instead of allocating with a wrapped-around size. */
+        exprLen = 0;
+    }
 
     consume(TOKEN_FOR, "Expected 'for' in comprehension.");
 

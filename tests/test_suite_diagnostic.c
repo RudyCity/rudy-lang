@@ -109,6 +109,13 @@ void testAiErrorDiagnosticsSuite(void) {
     InterpretResult resRuntime = interpret("valid_num = 42\nres = valid_num + 8\n");
     TEST_ASSERT(resRuntime == INTERPRET_OK, "valid code interprets OK");
 
+    /* Malformed comprehensions with no element expression must report a
+     * clean compile error, never a wrapped-around allocation (fuzzer find). */
+    InterpretResult resBadListComp = interpret("x = [  for i in range(3)]\n");
+    TEST_ASSERT(resBadListComp == INTERPRET_COMPILE_ERROR, "empty list comprehension element reports a compile error");
+    InterpretResult resBadSetComp = interpret("x = {  for i in range(3)}\n");
+    TEST_ASSERT(resBadSetComp == INTERPRET_COMPILE_ERROR, "empty set comprehension element reports a compile error");
+
     /* Test JSON diagnostic generation mode */
     diagnosticSetFormat(DIAG_FORMAT_JSON);
     diagnosticReportCompileError("<test_json>", 5, 10, "dummy", 5, "Expected ':'");

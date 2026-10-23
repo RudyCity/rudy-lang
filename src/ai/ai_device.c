@@ -18,6 +18,10 @@
 #else
 #include <unistd.h>
 #include <sys/types.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_host.h>
+#endif
 #endif
 
 // ============================================================================
@@ -313,10 +317,23 @@ static void getRamStats(uint64_t* total, uint64_t* avail, uint64_t* procRss) {
     if (pages > 0 && page_size > 0) {
         *total = (uint64_t)pages * (uint64_t)page_size;
     }
-    long av_pages = sysconf(_SC_AVPHYS_PAGES);
+    long av_pages;
+#if defined(_SC_AVPHYS_PAGES)
+    av_pages = sysconf(_SC_AVPHYS_PAGES);
+#else
+    /* macOS lacks _SC_AVPHYS_PAGES; ask the kernel via Mach host statistics. */
+    av_pages = 0;
+    vm_statistics64_data_t vmStats;
+    mach_msg_type_number_t vmCount = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64,
+                          (host_info64_t)&vmStats, &vmCount) == KERN_SUCCESS) {
+        av_pages = (long)vmStats.free_count;
+    }
+#endif
     if (av_pages > 0 && page_size > 0) {
         *avail = (uint64_t)av_pages * (uint64_t)page_size;
     }
+
     FILE* f = fopen("/proc/self/statm", "r");
     if (f) {
         long rssPages = 0;
