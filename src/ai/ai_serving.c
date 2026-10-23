@@ -1501,19 +1501,87 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
     free(escFinal);
 }
 
-static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
-                                    const char* body, const char* modelName) {
-    char inputBuf[4096] = {0};
-    if (!jsonExtractString(body, "input", inputBuf, sizeof(inputBuf))) {
-        strncpy(inputBuf, "test", sizeof(inputBuf) - 1);
+// Dynamically extract a JSON string value for a key. Returns a heap-allocated
+// decoded copy (escape backslashes dropped, matching jsonExtractString), or
+// NULL when the key is absent or the value is not a string. Unlike the fixed
+// jsonExtractString there is no length cap on the extracted text.
+static char* jsonExtractStringDyn(const char* json, const char* key) {
+    char pattern[128];
+    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    const char* p = strstr(json, pattern);
+    if (!p) return NULL;
+    p += strlen(pattern);
+    while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p != '"') return NULL;
+    p++;
+    const char* q = p;
+    size_t rawLen = 0;
+    while (*q && *q != '"') {
+        if (*q == '\\' && *(q + 1)) q++;
+        q++;
+        rawLen++;
     }
+    char* out = (char*)malloc(rawLen + 1);
+    if (!out) return NULL;
+    size_t idx = 0;
+    while (*p && *p != '"') {
+        if (*p == '\\' && *(p + 1)) p++;
+        out[idx++] = *p++;
+    }
+    out[idx] = '\0';
+    return out;
+}
 
-    Value embVal = llamaContextEmbeddings(ctx, inputBuf);
+// Extract the string elements of a JSON array-of-strings value for a key
+// (OpenAI embeddings accept "input": ["a", "b", ...]). Returns the number of
+// extracted heap strings stored in out (caller frees each), or 0 when the
+// value is not an array. Non-string elements are skipped, not fatal.
+#define SERVE_EMBED_MAX_INPUTS 64
+static int jsonExtractStringArray(const char* json, const char* key, char** out, int maxItems) {
+    char pattern[128];
+    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    const char* p = strstr(json, pattern);
+    if (!p) return 0;
+    p += strlen(pattern);
+    while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p != '[') return 0;
+    p++;
+    int count = 0;
+    while (*p && *p != ']' && count < maxItems) {
+        while (*p == ' ' || *p == ',') p++;
+        if (*p != '"') {
+            while (*p && *p != ',' && *p != ']') p++;
+            continue;
+        }
+        p++;
+        size_t cap = 64;
+        size_t len = 0;
+        char* s = (char*)malloc(cap);
+        if (!s) break;
+        bool overflow = false;
+        while (*p && *p != '"') {
+            if (*p == '\\' && *(p + 1)) p++;
+            if (len + 2 >= cap) {
+                cap *= 2;
+                char* ns = (char*)realloc(s, cap);
+                if (!ns) { free(s); overflow = true; break; }
+                s = ns;
+            }
+            s[len++] = *p++;
+        }
+        if (overflow) break;
+        s[len] = '\0';
+        out[count++] = s;
+        if (*p == '"') p++;
+    }
+    return count;
+}
 
-    // Flatten the embedding source up front: the real vector from the engine,
-    // or a 16-element placeholder when the engine produced no usable list.
-    // NaN/Infinity are sanitized to 0.0 because "nan"/"inf" are not valid JSON
-    // numbers and would make the entire response unparseable.
+// Render one embedding vector as "[v1,v2,...]" into a heap string using the
+// two-pass exact-size technique. Returns NULL on allocation failure.
+// The vector source is flattened up front; NaN/Infinity are sanitized to 0.0
+// because "nan"/"inf" are not valid JSON numbers.
+static char* renderEmbeddingArray(Value embVal) {
     double placeholderVals[16];
     for (int i = 0; i < 16; i++) placeholderVals[i] = 0.01;
     const double* vals = placeholderVals;
@@ -1523,13 +1591,7 @@ static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ct
     if (IS_LIST(embVal) && AS_LIST(embVal)->items.count > 0) {
         ObjList* l = AS_LIST(embVal);
         heapVals = (double*)malloc((size_t)l->items.count * sizeof(double));
-        if (!heapVals) {
-            char err[192];
-            snprintf(err, sizeof(err),
-                "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
-            sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
-            return;
-        }
+        if (!heapVals) return NULL;
         valCount = (size_t)l->items.count;
         for (int i = 0; i < l->items.count; i++) {
             double val = IS_NUMBER(l->items.values[i]) ? AS_NUMBER(l->items.values[i]) : 0.0;
@@ -1538,28 +1600,15 @@ static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ct
         vals = heapVals;
     }
 
-    // Pass 1: measure the exact rendered length of the vector. The previous
-    // fixed 16 KB stack buffer silently truncated embeddings for models with
-    // roughly 1600+ dimensions (3072/4096-dim vectors render to 30-40 KB of
-    // text), corrupting downstream similarity search, and added snprintf
-    // return values to the write offset without bounds checks, which could
-    // push the closing bracket past the end of the buffer.
     size_t embLen = 2; /* '[' + ']' */
     for (size_t i = 0; i < valCount; i++) {
         embLen += (size_t)snprintf(NULL, 0, (i == 0) ? "%.6f" : ",%.6f", vals[i]);
     }
-
     char* embArray = (char*)malloc(embLen + 1);
     if (!embArray) {
         free(heapVals);
-        char err[192];
-        snprintf(err, sizeof(err),
-            "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
-        sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
-        return;
+        return NULL;
     }
-
-    // Pass 2: write into the exact-size buffer (cannot truncate or overflow).
     size_t offset = 0;
     embArray[offset++] = '[';
     for (size_t i = 0; i < valCount; i++) {
@@ -1569,27 +1618,89 @@ static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ct
     embArray[offset++] = ']';
     embArray[offset] = '\0';
     free(heapVals);
+    return embArray;
+}
 
-    // Match the chars/4 token heuristic used by the chat and completions
-    // endpoints instead of the previous hardcoded 8/8 usage.
-    int promptTokens = (int)(strlen(inputBuf) / 4) + 1;
-
-    size_t jsonCap = embLen + strlen(modelName) + 256;
-    char* respJson = (char*)malloc(jsonCap);
-    if (respJson) {
-        snprintf(respJson, jsonCap,
-            "{\"object\":\"list\",\"data\":[{\"object\":\"embedding\",\"index\":0,\"embedding\":%s}],"
-            "\"model\":\"%s\",\"usage\":{\"prompt_tokens\":%d,\"total_tokens\":%d}}",
-            embArray, modelName, promptTokens, promptTokens);
-        sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-        free(respJson);
+static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
+                                    const char* body, const char* modelName) {
+    // OpenAI parity: "input" accepts a single string or an array of strings;
+    // every buffer here is sized dynamically, so neither the input text nor
+    // the rendered vectors can be truncated (the old 4096-byte input cap and
+    // 16 KB vector buffer are gone).
+    char* inputs[SERVE_EMBED_MAX_INPUTS];
+    int inputCount = 0;
+    char* single = jsonExtractStringDyn(body, "input");
+    if (single) {
+        inputs[inputCount++] = single;
     } else {
+        inputCount = jsonExtractStringArray(body, "input", inputs, SERVE_EMBED_MAX_INPUTS);
+        if (inputCount == 0) {
+            inputs[0] = (char*)malloc(5);
+            if (!inputs[0]) {
+                char err[192];
+                snprintf(err, sizeof(err),
+                    "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
+                sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
+                return;
+            }
+            strcpy(inputs[0], "test");
+            inputCount = 1;
+        }
+    }
+
+    char* rendered[SERVE_EMBED_MAX_INPUTS];
+    long long totalTokens = 0;
+    bool oom = false;
+    for (int i = 0; i < inputCount; i++) {
+        totalTokens += (long long)(strlen(inputs[i]) / 4) + 1;
+        Value embVal = llamaContextEmbeddings(ctx, inputs[i]);
+        rendered[i] = renderEmbeddingArray(embVal);
+        if (!rendered[i]) {
+            oom = true;
+            for (int j = 0; j < i; j++) free(rendered[j]);
+            break;
+        }
+    }
+
+    if (oom) {
+        for (int i = 0; i < inputCount; i++) free(inputs[i]);
         char err[192];
         snprintf(err, sizeof(err),
             "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
         sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
+        return;
     }
-    free(embArray);
+
+    if (totalTokens > 2147483647) totalTokens = 2147483647;
+    int usageTokens = (int)totalTokens;
+
+    size_t jsonCap = 256 + strlen(modelName) + 96 * (size_t)inputCount;
+    for (int i = 0; i < inputCount; i++) jsonCap += strlen(rendered[i]);
+    char* respJson = (char*)malloc(jsonCap);
+    if (!respJson) {
+        for (int i = 0; i < inputCount; i++) { free(rendered[i]); free(inputs[i]); }
+        char err[192];
+        snprintf(err, sizeof(err),
+            "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
+        sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
+        return;
+    }
+
+    size_t offset = (size_t)snprintf(respJson, jsonCap,
+        "{\"object\":\"list\",\"data\":[");
+    for (int i = 0; i < inputCount; i++) {
+        offset += (size_t)snprintf(respJson + offset, jsonCap - offset,
+            "%s{\"object\":\"embedding\",\"index\":%d,\"embedding\":%s}",
+            (i == 0) ? "" : ",", i, rendered[i]);
+    }
+    offset += (size_t)snprintf(respJson + offset, jsonCap - offset,
+        "],\"model\":\"%s\",\"usage\":{\"prompt_tokens\":%d,\"total_tokens\":%d}}",
+        modelName, usageTokens, usageTokens);
+
+    sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+
+    free(respJson);
+    for (int i = 0; i < inputCount; i++) { free(rendered[i]); free(inputs[i]); }
 }
 
 static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
