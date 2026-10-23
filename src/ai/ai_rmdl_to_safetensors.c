@@ -122,8 +122,8 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
     if (header.metadataLen > 0) {
         metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
         if (metaBuf) {
-            fread(metaBuf, 1, (size_t)header.metadataLen, fIn);
-            metaBuf[header.metadataLen] = '\0';
+            size_t metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, fIn);
+            metaBuf[metaGot] = '\0';
         }
     }
 
@@ -146,12 +146,12 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
         uint32_t nameLen = 0;
         if (fread(&nameLen, sizeof(uint32_t), 1, fIn) != 1) break;
         if (nameLen >= sizeof(tensors[t].name)) nameLen = (uint32_t)(sizeof(tensors[t].name) - 1);
-        fread(tensors[t].name, 1, (size_t)nameLen, fIn);
+        if (fread(tensors[t].name, 1, (size_t)nameLen, fIn) != (size_t)nameLen) break;
         tensors[t].name[nameLen] = '\0';
-        fread(&tensors[t].ndim, sizeof(uint32_t), 1, fIn);
-        fread(tensors[t].shape, sizeof(uint64_t), 8, fIn);
-        fread(&tensors[t].totalElements, sizeof(uint64_t), 1, fIn);
-        fread(&tensors[t].offset, sizeof(uint64_t), 1, fIn);
+        if (fread(&tensors[t].ndim, sizeof(uint32_t), 1, fIn) != 1) break;
+        if (fread(tensors[t].shape, sizeof(uint64_t), 8, fIn) != 8) break;
+        if (fread(&tensors[t].totalElements, sizeof(uint64_t), 1, fIn) != 1) break;
+        if (fread(&tensors[t].offset, sizeof(uint64_t), 1, fIn) != 1) break;
         totalParamSum += tensors[t].totalElements;
     }
 

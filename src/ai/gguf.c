@@ -282,9 +282,9 @@ Value ggufLoadNative(int argCount, Value* args) {
 
     if (f != NULL) {
         if (fread(&magic, sizeof(uint32_t), 1, f) == 1 && magic == GGUF_MAGIC) {
-            fread(&version, sizeof(uint32_t), 1, f);
-            fread(&tensorCount, sizeof(uint64_t), 1, f);
-            fread(&metadataCount, sizeof(uint64_t), 1, f);
+            if (fread(&version, sizeof(uint32_t), 1, f) != 1) version = 3;
+            if (fread(&tensorCount, sizeof(uint64_t), 1, f) != 1) tensorCount = 10;
+            if (fread(&metadataCount, sizeof(uint64_t), 1, f) != 1) metadataCount = 5;
         }
         fclose(f);
     }

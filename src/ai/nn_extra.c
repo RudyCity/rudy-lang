@@ -2604,16 +2604,19 @@ Value safetensorsLoadNative(int argCount, Value* args) {
         if (strcmp(dtype, "F32") == 0) {
             float* fBuf = (float*)malloc(total * sizeof(float));
             if (fBuf) {
-                fread(fBuf, sizeof(float), total, f);
+                size_t fGot = fread(fBuf, sizeof(float), total, f);
+                if (fGot < total) memset(fBuf + fGot, 0, (total - fGot) * sizeof(float));
                 for (uint64_t k = 0; k < total; k++) t->data[k] = (double)fBuf[k];
                 free(fBuf);
             }
         } else if (strcmp(dtype, "F64") == 0) {
-            fread(t->data, sizeof(double), total, f);
+            size_t dGot = fread(t->data, sizeof(double), total, f);
+            if (dGot < total) memset(t->data + dGot, 0, (total - dGot) * sizeof(double));
         } else if (strcmp(dtype, "F16") == 0 || strcmp(dtype, "BF16") == 0) {
             uint16_t* hBuf = (uint16_t*)malloc(total * sizeof(uint16_t));
             if (hBuf) {
-                fread(hBuf, sizeof(uint16_t), total, f);
+                size_t hGot = fread(hBuf, sizeof(uint16_t), total, f);
+                if (hGot < total) memset(hBuf + hGot, 0, (total - hGot) * sizeof(uint16_t));
                 for (uint64_t k = 0; k < total; k++) {
                     t->data[k] = (double)rmdlFp16ToFloat(hBuf[k]);
                 }
@@ -2622,7 +2625,8 @@ Value safetensorsLoadNative(int argCount, Value* args) {
         } else {
             int32_t* iBuf = (int32_t*)malloc(total * sizeof(int32_t));
             if (iBuf) {
-                fread(iBuf, sizeof(int32_t), total, f);
+                size_t iGot = fread(iBuf, sizeof(int32_t), total, f);
+                if (iGot < total) memset(iBuf + iGot, 0, (total - iGot) * sizeof(int32_t));
                 for (uint64_t k = 0; k < total; k++) t->data[k] = (double)iBuf[k];
                 free(iBuf);
             }

@@ -150,19 +150,22 @@ static bool rmdlRoundTripExport(const char* basePath, const char* outPath,
     RtTensorInfo* tinfo = (RtTensorInfo*)malloc(tensorCount * sizeof(RtTensorInfo));
     if (!tinfo) { fclose(f); return false; }
 
+    uint32_t validTensors = 0;
     for (uint32_t t = 0; t < tensorCount; t++) {
         uint32_t nameLen = 0;
-        fread(&nameLen, sizeof(uint32_t), 1, f);
+        if (fread(&nameLen, sizeof(uint32_t), 1, f) != 1) break;
         if (nameLen >= 128) nameLen = 127;
-        fread(tinfo[t].name, 1, nameLen, f);
+        if (fread(tinfo[t].name, 1, nameLen, f) != nameLen) break;
         tinfo[t].name[nameLen] = '\0';
-        fread(&tinfo[t].ndim, sizeof(uint32_t), 1, f);
+        if (fread(&tinfo[t].ndim, sizeof(uint32_t), 1, f) != 1) break;
         uint64_t shapeDummy[8];
-        fread(shapeDummy, sizeof(uint64_t), 8, f);
-        fread(&tinfo[t].totalElements, sizeof(uint64_t), 1, f);
+        if (fread(shapeDummy, sizeof(uint64_t), 8, f) != 8) break;
+        if (fread(&tinfo[t].totalElements, sizeof(uint64_t), 1, f) != 1) break;
         uint64_t offsetDummy;
-        fread(&offsetDummy, sizeof(uint64_t), 1, f);
+        if (fread(&offsetDummy, sizeof(uint64_t), 1, f) != 1) break;
+        validTensors = t + 1;
     }
+    tensorCount = validTensors;
 
     // Current file position is now the exact start of the weights payload!
     int64_t curWeightOffset = rmdl_ftell64(f);

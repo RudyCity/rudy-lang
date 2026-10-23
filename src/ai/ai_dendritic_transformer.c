@@ -423,8 +423,8 @@ bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int
     if (memcmp(header.magic, "RMDL", 4) != 0) { fclose(src); return false; }
 
     char* oldMeta = (char*)malloc(header.metadataLen + 1);
-    fread(oldMeta, 1, header.metadataLen, src);
-    oldMeta[header.metadataLen] = '\0';
+    size_t metaGot = fread(oldMeta, 1, header.metadataLen, src);
+    oldMeta[metaGot] = '\0';
 
     long currentPos = ftell(src);
     fseek(src, 0, SEEK_END);
@@ -433,7 +433,7 @@ bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int
     fseek(src, currentPos, SEEK_SET);
 
     uint8_t* restBuf = (uint8_t*)malloc(restSz);
-    fread(restBuf, 1, restSz, src);
+    restSz = (long)fread(restBuf, 1, (size_t)restSz, src);
     fclose(src);
 
     char appendStr[256];
@@ -442,14 +442,14 @@ bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int
     if (strstr(oldMeta, "dendritic=true")) {
         FILE* dst = fopen(outPath, "wb");
         fwrite(&header, sizeof(RmdlHeader), 1, dst);
-        fwrite(oldMeta, 1, header.metadataLen, dst);
+        fwrite(oldMeta, 1, metaGot, dst);
         fwrite(restBuf, 1, restSz, dst);
         fclose(dst);
         free(oldMeta); free(restBuf);
         return true;
     }
 
-    uint32_t newMetaLen = header.metadataLen + (uint32_t)strlen(appendStr);
+    uint32_t newMetaLen = (uint32_t)metaGot + (uint32_t)strlen(appendStr);
     char* newMeta = (char*)malloc(newMetaLen + 1);
     strcpy(newMeta, oldMeta);
     strcat(newMeta, appendStr);

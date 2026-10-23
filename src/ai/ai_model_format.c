@@ -770,8 +770,8 @@ Value rmdlLoadModel(const char* filepath) {
     // Read metadata
     char* metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
     if (metaBuf && header.metadataLen > 0) {
-        fread(metaBuf, 1, (size_t)header.metadataLen, f);
-        metaBuf[header.metadataLen] = '\0';
+        size_t metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, f);
+        metaBuf[metaGot] = '\0';
     }
 
     // Read graph layers
@@ -1409,8 +1409,8 @@ Value rmdlGetModelInfo(const char* filepath) {
 
     char* metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
     if (metaBuf && header.metadataLen > 0) {
-        fread(metaBuf, 1, (size_t)header.metadataLen, f);
-        metaBuf[header.metadataLen] = '\0';
+        size_t metaGot = fread(metaBuf, 1, (size_t)header.metadataLen, f);
+        metaBuf[metaGot] = '\0';
     }
     fclose(f);
 

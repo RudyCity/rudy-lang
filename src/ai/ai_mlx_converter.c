@@ -722,12 +722,14 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
             uint8_t* sAll = (uint8_t*)malloc(sTotalBytes);
             if (sAll) {
                 FSEEK64(fS, sBase, SEEK_SET);
-                fread(sAll, 1, sTotalBytes, fS);
+                size_t sGot = fread(sAll, 1, sTotalBytes, fS);
+                if (sGot < sTotalBytes) memset(sAll + sGot, 0, sTotalBytes - sGot);
             }
             uint8_t* bAll = (bIdx >= 0 && bTotalBytes > 0) ? (uint8_t*)malloc(bTotalBytes) : NULL;
             if (bAll) {
                 FSEEK64(fB, bBase, SEEK_SET);
-                fread(bAll, 1, bTotalBytes, fB);
+                size_t bGot = fread(bAll, 1, bTotalBytes, fB);
+                if (bGot < bTotalBytes) memset(bAll + bGot, 0, bTotalBytes - bGot);
             }
 
             uint8_t* wRow = (uint8_t*)malloc(wRowBytes);
@@ -739,18 +741,21 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
             FSEEK64(fW, wBase, SEEK_SET);
 
             for (uint32_t r = 0; r < rows; r++) {
-                fread(wRow, 1, wRowBytes, fW);
+                size_t wGot = fread(wRow, 1, wRowBytes, fW);
+                if (wGot < wRowBytes) memset(wRow + wGot, 0, wRowBytes - wGot);
 
                 const uint8_t* sRowPtr = sAll ? (sAll + (r * sRowBytes)) : sRow;
                 const uint8_t* bRowPtr = bAll ? (bAll + (r * bRowBytes)) : bRow;
 
                 if (!sAll) {
                     FSEEK64(fS, sBase + (int64_t)(r * sRowBytes), SEEK_SET);
-                    fread(sRow, 1, sRowBytes, fS);
+                    size_t sRowGot = fread(sRow, 1, sRowBytes, fS);
+                    if (sRowGot < sRowBytes) memset(sRow + sRowGot, 0, sRowBytes - sRowGot);
                 }
                 if (bRow && !bAll) {
                     FSEEK64(fB, bBase + (int64_t)(r * bRowBytes), SEEK_SET);
-                    fread(bRow, 1, bRowBytes, fB);
+                    size_t bRowGot = fread(bRow, 1, bRowBytes, fB);
+                    if (bRowGot < bRowBytes) memset(bRow + bRowGot, 0, bRowBytes - bRowGot);
                 }
 
                 mlxDequantRowAffine(wRow, rowFp32, cols, sRowPtr, bRowPtr, wDType, sDType, bDType, quantBits, gSize);
@@ -795,7 +800,9 @@ bool convertMlxToRmdl(const char* inputPath, const char* rmdlPath, const char* p
                 uint64_t chunk = elems - processed;
                 if (chunk > kChunkElems) chunk = kChunkElems;
 
-                fread(rawChunkBuf, elemBytes, (size_t)chunk, fRaw);
+                size_t rawGot = fread(rawChunkBuf, elemBytes, (size_t)chunk, fRaw);
+                if (rawGot < (size_t)chunk)
+                    memset(rawChunkBuf + rawGot * elemBytes, 0, ((size_t)chunk - rawGot) * elemBytes);
 
                 for (uint64_t k = 0; k < chunk; k++) {
                     fp32Buf[k] = mlxDecodeFloatFast(rawChunkBuf, rawDType, (size_t)k);

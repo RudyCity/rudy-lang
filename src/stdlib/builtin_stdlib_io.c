@@ -53,13 +53,11 @@ static Value shutilRmtreeNative(int argCount, Value* args) {
 #if defined(_WIN32) || defined(_WIN64)
     char cmd[1024];
     snprintf(cmd, sizeof(cmd), "rmdir /S /Q \"%s\"", AS_CSTRING(args[0]));
-    system(cmd);
 #else
     char cmd[1024];
     snprintf(cmd, sizeof(cmd), "rm -rf \"%s\"", AS_CSTRING(args[0]));
-    system(cmd);
 #endif
-    return BOOL_VAL(true);
+    return BOOL_VAL(system(cmd) == 0);
 }
 
 

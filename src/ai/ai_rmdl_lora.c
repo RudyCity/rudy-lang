@@ -970,14 +970,16 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
             if (isF16 || isBF16) {
                 uint16_t* tmp = (uint16_t*)malloc(total * sizeof(uint16_t));
                 if (tmp) {
-                    fread(tmp, sizeof(uint16_t), total, fIn);
+                    size_t aTmpGot = fread(tmp, sizeof(uint16_t), total, fIn);
+                    if (aTmpGot < total) memset(tmp + aTmpGot, 0, (total - aTmpGot) * sizeof(uint16_t));
                     for (size_t k = 0; k < total; k++) {
                         proj->a[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
                     }
                     free(tmp);
                 }
             } else {
-                fread(proj->a, sizeof(float), total, fIn);
+                size_t aGot = fread(proj->a, sizeof(float), total, fIn);
+                if (aGot < total) memset(proj->a + aGot, 0, (total - aGot) * sizeof(float));
             }
         } else if (isB && d0 > 0 && d1 > 0) {
             int outDim = (int)d0;
@@ -990,14 +992,16 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
             if (isF16 || isBF16) {
                 uint16_t* tmp = (uint16_t*)malloc(total * sizeof(uint16_t));
                 if (tmp) {
-                    fread(tmp, sizeof(uint16_t), total, fIn);
+                    size_t bTmpGot = fread(tmp, sizeof(uint16_t), total, fIn);
+                    if (bTmpGot < total) memset(tmp + bTmpGot, 0, (total - bTmpGot) * sizeof(uint16_t));
                     for (size_t k = 0; k < total; k++) {
                         proj->b[k] = isBF16 ? rmdlBf16ToFloat(tmp[k]) : rmdlFp16ToFloat(tmp[k]);
                     }
                     free(tmp);
                 }
             } else {
-                fread(proj->b, sizeof(float), total, fIn);
+                size_t bGot = fread(proj->b, sizeof(float), total, fIn);
+                if (bGot < total) memset(proj->b + bGot, 0, (total - bGot) * sizeof(float));
             }
         }
     }
