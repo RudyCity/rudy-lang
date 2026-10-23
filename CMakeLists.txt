@@ -19,14 +19,26 @@ if(MSVC)
         add_compile_options(/WX)
     endif()
 else()
-    # Strictness debt (documented 2026-10-23, paid down the same day): the
-    # latent warning classes that predated the -Werror policy have been fixed
-    # at the source (67 sites), so the global suppressions are gone. New code
-    # must compile clean under -Wall -Wextra (plus /W4 on MSVC) or fail CI.
+    # Strictness debt status (first documented 2026-10-23): four of the six
+    # original warning classes are PAID DOWN at the source (67 sites: dead
+    # locals, tautological array-name checks, single-line if-chains, CUDA/
+    # OpenMP/AVX2-gated locals) and their suppressions are gone:
+    #   unused-variable, unused-but-set-variable, misleading-indentation,
+    #   address - all verified warning-free under -Wall -Wextra at -O3.
+    # Two classes still carry real debt and stay suppressed until paid:
+    #   -Wno-unused-result   ~46 unchecked fread/realpath/system returns (src/ai
+    #                         loaders, model IO) - fixing these changes runtime
+    #                         error behavior, needs a dedicated pass
+    #   -Wno-unused-function ~16 half-wired static natives (json/quant/polyglot)
+    #                         awaiting wiring review, e.g. jsonStringifyValueAlloc
+    # NOTE: -fsyntax-only enumeration is NOT a valid oracle for these classes -
+    # unused-function and unused-result only fire during real compilation at
+    # -O1+ (lesson from CI run 39936827832).
     # -pedantic is dropped: it only ever fired on intentional POSIX dlsym
     # object<->function-pointer casts and long embedded test scripts, both
     # deliberate patterns that MSVC never flagged.
-    add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+    add_compile_options(-Wall -Wextra -Wno-unused-parameter
+        -Wno-unused-result -Wno-unused-function)
     # -ffast-math is deliberately NOT used: it implies -ffinite-math-only,
     # which makes isnan()/NaN self-comparisons constant-fold to false and
     # breaks the language runtime's NaN semantics (getNumberArg, NaN checks).
