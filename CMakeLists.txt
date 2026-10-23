@@ -35,10 +35,15 @@ else()
     add_compile_options(-Wall -Wextra -Wno-unused-parameter
         -Wno-unused-result -Wno-unused-variable -Wno-unused-but-set-variable
         -Wno-unused-function -Wno-misleading-indentation -Wno-address)
+    # -ffast-math is deliberately NOT used: it implies -ffinite-math-only,
+    # which makes isnan()/NaN self-comparisons constant-fold to false and
+    # breaks the language runtime's NaN semantics (getNumberArg, NaN checks).
+    # MSVC /fp:fast does not take that liberty with the C library, so only
+    # GCC/Clang need this guard.
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|i[3-6]86)")
-        add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer;-mavx2;-mfma;-mf16c;-ffast-math>")
+        add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer;-mavx2;-mfma;-mf16c>")
     else()
-        add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer;-ffast-math>")
+        add_compile_options("$<$<CONFIG:Release>:-O3;-flto;-fomit-frame-pointer>")
     endif()
 
     # The MSVC build runs the AI kernels with /openmp; match that on GCC/Clang
