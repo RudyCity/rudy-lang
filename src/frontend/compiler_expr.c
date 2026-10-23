@@ -105,7 +105,7 @@ void binary(bool canAssign) {
             Chunk* chunk = currentChunk();
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
                 uint8_t cIdx = chunk->code[chunk->count - 1];
-                Value cVal = chunk->constants.values[cIdx];
+                Value cVal = cIdx < chunk->constants.count ? chunk->constants.values[cIdx] : NONE_VAL;
                 if (IS_INT(cVal) && cVal.as.integer == 1) {
                     chunk->count -= 2;
                     emitByte(OP_ADD_INT_1);
@@ -119,7 +119,7 @@ void binary(bool canAssign) {
             Chunk* chunk = currentChunk();
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
                 uint8_t cIdx = chunk->code[chunk->count - 1];
-                Value cVal = chunk->constants.values[cIdx];
+                Value cVal = cIdx < chunk->constants.count ? chunk->constants.values[cIdx] : NONE_VAL;
                 if (IS_INT(cVal)) {
                     if (cVal.as.integer == 1) {
                         chunk->count -= 2;

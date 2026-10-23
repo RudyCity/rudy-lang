@@ -22,7 +22,7 @@ static void emitComparisonOp(TokenType type) {
                 /* The tail two bytes are only a *presumed* OP_CONSTANT pair;
                  * bounds-check the operand before indexing the constant pool. */
                 if (cIdx < chunk->constants.count) {
-                    Value cVal = chunk->constants.values[cIdx];
+                    Value cVal = cIdx < chunk->constants.count ? chunk->constants.values[cIdx] : NONE_VAL;
                     if (IS_INT(cVal) && cVal.as.integer == 2) {
                         chunk->count -= 2;
                         emitByte(OP_LESS_INT_2);
@@ -38,7 +38,7 @@ static void emitComparisonOp(TokenType type) {
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
                 uint8_t cIdx = chunk->code[chunk->count - 1];
                 if (cIdx < chunk->constants.count) {
-                    Value cVal = chunk->constants.values[cIdx];
+                    Value cVal = cIdx < chunk->constants.count ? chunk->constants.values[cIdx] : NONE_VAL;
                     if (IS_INT(cVal) && cVal.as.integer == 1) {
                         chunk->count -= 2;
                         emitByte(OP_LESS_INT_2);
