@@ -14,6 +14,10 @@
 #include <unistd.h>
 #include <sys/resource.h>
 #include <sys/time.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_host.h>
+#endif
 #endif
 
 // ============================================================================
@@ -35,7 +39,19 @@ static Value psutilVirtualMemory(int argc, Value* args) {
     }
 #else
     long pages = sysconf(_SC_PHYS_PAGES);
-    long availPages = sysconf(_SC_AVPHYS_PAGES);
+    long availPages;
+#if defined(_SC_AVPHYS_PAGES)
+    availPages = sysconf(_SC_AVPHYS_PAGES);
+#else
+    /* macOS lacks _SC_AVPHYS_PAGES; ask the kernel via Mach host statistics. */
+    availPages = 0;
+    vm_statistics64_data_t vmStats;
+    mach_msg_type_number_t vmCount = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64,
+                          (host_info64_t)&vmStats, &vmCount) == KERN_SUCCESS) {
+        availPages = (long)vmStats.free_count;
+    }
+#endif
     long pageSize = sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && pageSize > 0) {
         total = (uint64_t)pages * (uint64_t)pageSize;

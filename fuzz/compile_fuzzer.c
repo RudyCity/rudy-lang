@@ -1,7 +1,7 @@
 /*
  * Rudy compiler fuzzer (libFuzzer target).
  *
- * The compiler is the only entry point for untrusted user input —
+ * The compiler is the only entry point for untrusted user input --
  * it consumes a NUL-terminated string and either returns a valid
  * `ObjFunction*` or NULL (compile error). A crash, hang, or UB in
  * this path is unambiguously a bug.
@@ -9,13 +9,13 @@
  * Build:
  *   clang -g -O1 -fsanitize=fuzzer,address,undefined \
  *         -Iinclude fuzz/compile_fuzzer.c \
- *         $(git ls-files 'src/*/*.c' | grep -v 'tooling/main.c' | grep -v 'tooling/repl.c') \
+ *         $(git ls-files 'src' | grep '[.]c$' | grep -v 'main[.]c' | grep -v 'repl[.]c') \
  *         -o fuzz/compile_fuzzer
  *
  * Run (60s):
  *   ./fuzz/compile_fuzzer fuzz/seed/ -max_total_time=60
  *
- * The harness does NOT execute the bytecode it produces — that
+ * The harness does NOT execute the bytecode it produces -- that
  * would require running arbitrary VM code, which is unsafe by
  * design. The boundary we fuzz is the parser + compiler.
  *
@@ -51,7 +51,7 @@
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     /* Cap the input size. libFuzzer will shrink long inputs
      * automatically, but we want a hard ceiling so a single
-     * invocation can't run for hours. 64 KB is generous — the
+     * invocation can't run for hours. 64 KB is generous -- the
      * largest example in `examples/` is under 4 KB. */
     if (size == 0 || size > 65536) {
         return 0;
@@ -62,7 +62,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
      * NUL, so the extra byte is required. */
     char* source = (char*)malloc(size + 1);
     if (source == NULL) {
-        return 0;  /* OOM — not a fuzzer bug */
+        return 0;  /* OOM -- not a fuzzer bug */
     }
     memcpy(source, data, size);
     source[size] = '\0';
@@ -73,8 +73,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     initVM();
 
     /* The actual fuzz target. Either:
-     *   - returns NULL (parse/compile error) — fine
-     *   - returns a non-NULL ObjFunction* — fine
+     *   - returns NULL (parse/compile error) -- fine
+     *   - returns a non-NULL ObjFunction* -- fine
      * Any other return value, or a crash/UB during the call, is
      * a bug. The compiler does its own internal cleanup via
      * `endCompiler()` when it succeeds; on failure it leaves the
@@ -86,7 +86,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
      * that leaks an ObjFunction would be caught by the next
      * collection. */
     if (function != NULL) {
-        /* No-op for now — the VM will collect it on freeVM().
+        /* No-op for now -- the VM will collect it on freeVM().
          * This comment is here to remind us that running the
          * bytecode (interpreting `function`) is INTENTIONALLY
          * not done: that would be unsafe. */

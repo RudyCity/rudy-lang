@@ -187,24 +187,20 @@ const double* tensorGetDataOrDequant(ObjTensor* t) {
             s_dequantScratch[i] = (double)sraw[i] * scale;
         }
     } else if (flags & RMDL_FLAG_FP16) {
-        const uint16_t* hraw = (const uint16_t*)raw;
         for (size_t i = 0; i < total; i++) {
-            s_dequantScratch[i] = (double)rmdlFp16ToFloat(hraw[i]);
+            uint16_t h16; memcpy(&h16, raw + i * sizeof(h16), sizeof(h16)); s_dequantScratch[i] = (double)rmdlFp16ToFloat(h16);
         }
     } else if (flags & RMDL_FLAG_BF16) {
-        const uint16_t* hraw = (const uint16_t*)raw;
         for (size_t i = 0; i < total; i++) {
-            s_dequantScratch[i] = (double)rmdlBf16ToFloat(hraw[i]);
+            uint16_t h16; memcpy(&h16, raw + i * sizeof(h16), sizeof(h16)); s_dequantScratch[i] = (double)rmdlBf16ToFloat(h16);
         }
     } else if (flags & RMDL_FLAG_FP32) {
-        const float* fraw = (const float*)raw;
         for (size_t i = 0; i < total; i++) {
-            s_dequantScratch[i] = (double)fraw[i];
+            float f32v; memcpy(&f32v, raw + i * sizeof(f32v), sizeof(f32v)); s_dequantScratch[i] = (double)f32v;
         }
     } else if (flags & RMDL_FLAG_FP64) {
-        const double* draw = (const double*)raw;
         for (size_t i = 0; i < total; i++) {
-            s_dequantScratch[i] = draw[i];
+            double f64v; memcpy(&f64v, raw + i * sizeof(f64v), sizeof(f64v)); s_dequantScratch[i] = f64v;
         }
     } else {
         // Generic N-bit
@@ -303,19 +299,16 @@ void tensorDequantSlice(ObjTensor* t, int64_t offset, int64_t count, double* out
             outDst[k] = (double)sraw[(offset + k) % totalEl] * scale;
         }
     } else if (flags & RMDL_FLAG_FP32) {
-        const float* fraw = (const float*)raw;
         for (int64_t k = 0; k < count; k++) {
-            outDst[k] = (double)fraw[(offset + k) % totalEl];
+            float f32v; memcpy(&f32v, raw + (size_t)((offset + k) % totalEl) * sizeof(f32v), sizeof(f32v)); outDst[k] = (double)f32v;
         }
     } else if (flags & RMDL_FLAG_FP16) {
-        const uint16_t* hraw = (const uint16_t*)raw;
         for (int64_t k = 0; k < count; k++) {
-            outDst[k] = (double)rmdlFp16ToFloat(hraw[(offset + k) % totalEl]);
+            uint16_t h16; memcpy(&h16, raw + (size_t)((offset + k) % totalEl) * sizeof(h16), sizeof(h16)); outDst[k] = (double)rmdlFp16ToFloat(h16);
         }
     } else if (flags & RMDL_FLAG_BF16) {
-        const uint16_t* hraw = (const uint16_t*)raw;
         for (int64_t k = 0; k < count; k++) {
-            outDst[k] = (double)rmdlBf16ToFloat(hraw[(offset + k) % totalEl]);
+            uint16_t h16; memcpy(&h16, raw + (size_t)((offset + k) % totalEl) * sizeof(h16), sizeof(h16)); outDst[k] = (double)rmdlBf16ToFloat(h16);
         }
     } else {
         int nBits = rmdlFlagToBits(flags);
