@@ -13,6 +13,12 @@
 #include <math.h>
 #include <time.h>
 #include <ctype.h>
+#ifdef _WIN32
+#include <sys/types.h>
+#include <sys/stat.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #ifdef _WIN32
 #define FSEEK64 _fseeki64
@@ -256,8 +262,17 @@ static bool resolveShardsAndConfig(const char* inPath, MlxShardSet* shards, char
     shards->count = 0;
     outConfigPath[0] = '\0';
 
-    // 1. Check if inPath is directly a .safetensors file
-    FILE* fDirect = fopen(inPath, "rb");
+    // 1. Check if inPath is directly a .safetensors file.
+    // fopen() on a directory SUCCEEDS on POSIX, so require a regular file first.
+    bool inIsRegular = false;
+#ifdef _WIN32
+    struct _stat stInfo;
+    if (_stat(inPath, &stInfo) == 0) inIsRegular = (stInfo.st_mode & _S_IFREG) != 0;
+#else
+    struct stat stInfo;
+    if (stat(inPath, &stInfo) == 0) inIsRegular = S_ISREG(stInfo.st_mode);
+#endif
+    FILE* fDirect = inIsRegular ? fopen(inPath, "rb") : NULL;
     if (fDirect) {
         fclose(fDirect);
         strncpy(shards->paths[0], inPath, sizeof(shards->paths[0]) - 1);
