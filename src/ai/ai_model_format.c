@@ -59,6 +59,13 @@ static int getHardwareThreadCount(void) {
 
 #define keyStr copyCString
 
+/* The .rmdl layout is packed, so scalar fields inside an mmap file can sit at
+ * any byte offset. Dereferencing cast pointers is undefined behavior on
+ * strict-alignment targets and trips UBSan even on x86; read via memcpy. */
+static uint32_t rmdlReadU32(const uint8_t* p) { uint32_t v; memcpy(&v, p, sizeof(v)); return v; }
+static uint64_t rmdlReadU64(const uint8_t* p) { uint64_t v; memcpy(&v, p, sizeof(v)); return v; }
+static float rmdlReadF32(const uint8_t* p) { float v; memcpy(&v, p, sizeof(v)); return v; }
+
 static uint32_t calcChecksum(const void* data, size_t len) {
     const uint8_t* bytes = (const uint8_t*)data;
     uint32_t a = 1, b = 0;
@@ -948,12 +955,22 @@ Value rmdlLoadModelMmap(const char* filepath) {
         runtimeError("Corrupted layer graph in mmap model '%s'", filepath);
         return NONE_VAL;
     }
-    const SerializedLayer* sLayers = (const SerializedLayer*)((const uint8_t*)mf->addr + curOff);
+    SerializedLayer* sLayers = (SerializedLayer*)calloc((size_t)header.layerCount + 1, sizeof(SerializedLayer));
+    if (sLayers == NULL) {
+        if (metaBuf) free(metaBuf);
+        rmdlMmapClose(mf);
+        runtimeError("Out of memory loading layer graph of %s", filepath);
+        return NONE_VAL;
+    }
+    for (uint32_t li = 0; li < header.layerCount; li++) {
+        memcpy(&sLayers[li], (const uint8_t*)mf->addr + curOff + (size_t)li * sizeof(SerializedLayer), sizeof(SerializedLayer));
+    }
     curOff += layersByteSize;
 
     SerializedTensor* sTensors = (SerializedTensor*)calloc(header.tensorCount, sizeof(SerializedTensor));
     if (sTensors == NULL && header.tensorCount > 0) {
         if (metaBuf) free(metaBuf);
+        free(sLayers);
         rmdlMmapClose(mf);
         return NONE_VAL;
     }
@@ -961,16 +978,16 @@ Value rmdlLoadModelMmap(const char* filepath) {
     for (uint32_t t = 0; t < header.tensorCount; t++) {
         if (curOff + sizeof(uint32_t) > mf->size) {
             if (metaBuf) free(metaBuf);
-            free(sTensors);
+            free(sLayers); free(sTensors);
             rmdlMmapClose(mf);
             runtimeError("Truncated tensor table in mmap model '%s'", filepath);
             return NONE_VAL;
         }
-        uint32_t nameLen = *(const uint32_t*)((const uint8_t*)mf->addr + curOff);
+        uint32_t nameLen = rmdlReadU32((const uint8_t*)mf->addr + curOff);
         curOff += sizeof(uint32_t);
         if (nameLen >= sizeof(sTensors[t].name) || curOff + nameLen > mf->size) {
             if (metaBuf) free(metaBuf);
-            free(sTensors);
+            free(sLayers); free(sTensors);
             rmdlMmapClose(mf);
             runtimeError("Corrupted tensor name in mmap model '%s'", filepath);
             return NONE_VAL;
@@ -981,21 +998,21 @@ Value rmdlLoadModelMmap(const char* filepath) {
 
         if (curOff + sizeof(uint32_t) + 10 * sizeof(uint64_t) > mf->size) {
             if (metaBuf) free(metaBuf);
-            free(sTensors);
+            free(sLayers); free(sTensors);
             rmdlMmapClose(mf);
             runtimeError("Truncated tensor dimensions in mmap model '%s'", filepath);
             return NONE_VAL;
         }
-        sTensors[t].ndim = *(const uint32_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint32_t);
+        sTensors[t].ndim = rmdlReadU32((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint32_t);
         memcpy(sTensors[t].shape, (const uint8_t*)mf->addr + curOff, 8 * sizeof(uint64_t)); curOff += 8 * sizeof(uint64_t);
-        sTensors[t].totalElements = *(const uint64_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
-        sTensors[t].offset = *(const uint64_t*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
+        sTensors[t].totalElements = rmdlReadU64((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
+        sTensors[t].offset = rmdlReadU64((const uint8_t*)mf->addr + curOff); curOff += sizeof(uint64_t);
     }
 
     ObjTensor** loadedTensors = (ObjTensor**)malloc(header.tensorCount * sizeof(ObjTensor*));
     if (loadedTensors == NULL && header.tensorCount > 0) {
         if (metaBuf) free(metaBuf);
-        free(sTensors);
+        free(sLayers); free(sTensors);
         rmdlMmapClose(mf);
         return NONE_VAL;
     }
@@ -1019,14 +1036,14 @@ Value rmdlLoadModelMmap(const char* filepath) {
             int bSize = rmdlBlockSize(tFlags);
             rawLen = ((size_t)sTensors[t].totalElements + (size_t)bSize - 1) / (size_t)bSize * rmdlBlockBytes(tFlags);
         } else if (tFlags & (RMDL_FLAG_BIT05 | RMDL_FLAG_BIT025 | RMDL_FLAG_BIT0125)) {
-            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            if (curOff + sizeof(float) <= mf->size) { qScale = rmdlReadF32((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
             int wPerByte = rmdlSubBitWeightsPerBit(tFlags) * 8;
             rawLen = ((size_t)sTensors[t].totalElements + (size_t)wPerByte - 1) / (size_t)wPerByte;
         } else if (tFlags & RMDL_FLAG_BIT1) {
-            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            if (curOff + sizeof(float) <= mf->size) { qScale = rmdlReadF32((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
             rawLen = ((size_t)sTensors[t].totalElements + 7) / 8;
         } else if (tFlags & RMDL_FLAG_TERNARY) {
-            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            if (curOff + sizeof(float) <= mf->size) { qScale = rmdlReadF32((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
             rawLen = ((size_t)sTensors[t].totalElements + 3) / 4;
         } else if (tFlags & (RMDL_FLAG_FP16 | RMDL_FLAG_BF16)) {
             rawLen = (size_t)sTensors[t].totalElements * sizeof(uint16_t);
@@ -1035,7 +1052,7 @@ Value rmdlLoadModelMmap(const char* filepath) {
         } else if (tFlags & RMDL_FLAG_FP64) {
             rawLen = (size_t)sTensors[t].totalElements * sizeof(double);
         } else {
-            if (curOff + sizeof(float) <= mf->size) { qScale = *(const float*)((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
+            if (curOff + sizeof(float) <= mf->size) { qScale = rmdlReadF32((const uint8_t*)mf->addr + curOff); curOff += sizeof(float); }
             int nBits = rmdlFlagToBits(tFlags);
             if (nBits <= 0) nBits = 4;
             rawLen = ((size_t)sTensors[t].totalElements * (size_t)nBits + 7) / 8;
