@@ -142,6 +142,7 @@ bool isMultiAssignment(void) {
     bool hasEqual = false;
     bool hasCommaRhs = false;
     bool hasStarLhs = (parser.current.type == TOKEN_STAR);
+    bool inLambda = false;
     bool startsBracket = (parser.current.type == TOKEN_LBRACKET);
     bool startsParen = (parser.current.type == TOKEN_LPAREN);
 
@@ -164,7 +165,8 @@ bool isMultiAssignment(void) {
                     hasEqual = true;
                 }
             } else {
-                if (tok.type == TOKEN_COMMA) hasCommaRhs = true;
+                if (tok.type == TOKEN_LAMBDA) inLambda = true;
+                else if (tok.type == TOKEN_COMMA && !inLambda) hasCommaRhs = true;
             }
         } else if (depth == 1 && (startsParen || startsBracket) && !hasEqual) {
             if (tok.type == TOKEN_COMMA) hasCommaLhs = true;
