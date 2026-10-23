@@ -21,11 +21,94 @@
 // Global driver instance
 LlamaDriver g_llama = {0};
 
-static struct llama_model* s_cachedNativeModel = NULL;
-static char s_cachedModelPath[1024] = {0};
-static struct llama_context* s_cachedNativeContext = NULL;
-static struct llama_model* s_cachedContextModel = NULL;
+// Multi-slot native model cache (LRU). Capacity 1 reproduces the historical
+// single-model behavior exactly; the multi-model serving registry raises the
+// capacity so hot models stay resident instead of reloading from disk on
+// every switch. Slots hold only native (non-GC) pointers plus a plain path
+// string, so they remain valid across VM lifetimes.
+#define LLAMA_MODEL_CACHE_MAX_SLOTS 8
+typedef struct {
+    struct llama_model* nativeModel;
+    struct llama_context* nativeContext; /* one context per cached model */
+    struct llama_model* contextModel;    /* model the context was built from */
+    char path[1024];
+    uint64_t lastUsed;
+} LlamaModelCacheSlot;
+static LlamaModelCacheSlot s_cacheSlots[LLAMA_MODEL_CACHE_MAX_SLOTS];
+static int s_cacheCapacity = 1;
+static uint64_t s_cacheTick = 0;
 static ObjLlamaContext* s_cachedRudyContext = NULL;
+
+static LlamaModelCacheSlot* findCacheSlotByPath(const char* resolvedPath) {
+    for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
+        if (s_cacheSlots[i].nativeModel && strcmp(s_cacheSlots[i].path, resolvedPath) == 0) {
+            return &s_cacheSlots[i];
+        }
+    }
+    return NULL;
+}
+
+static LlamaModelCacheSlot* findCacheSlotByModel(struct llama_model* m) {
+    if (!m) return NULL;
+    for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
+        if (s_cacheSlots[i].nativeModel == m) return &s_cacheSlots[i];
+    }
+    return NULL;
+}
+
+static void clearCacheSlotContext(LlamaModelCacheSlot* slot) {
+    if (slot->nativeContext && g_llama.context_free) {
+        g_llama.context_free(slot->nativeContext);
+    }
+    slot->nativeContext = NULL;
+    slot->contextModel = NULL;
+}
+
+static void freeCacheSlot(LlamaModelCacheSlot* slot) {
+    clearCacheSlotContext(slot);
+    if (slot->nativeModel && g_llama.model_free) {
+        g_llama.model_free(slot->nativeModel);
+    }
+    slot->nativeModel = NULL;
+    slot->path[0] = '\0';
+    slot->lastUsed = 0;
+}
+
+// Pick the slot to occupy for a new load: the first free slot within the
+// capacity, else the least-recently-used slot (which is evicted).
+static LlamaModelCacheSlot* acquireCacheSlot(void) {
+    int cap = s_cacheCapacity < LLAMA_MODEL_CACHE_MAX_SLOTS ? s_cacheCapacity : LLAMA_MODEL_CACHE_MAX_SLOTS;
+    for (int i = 0; i < cap; i++) {
+        if (!s_cacheSlots[i].nativeModel) return &s_cacheSlots[i];
+    }
+    LlamaModelCacheSlot* victim = &s_cacheSlots[0];
+    for (int i = 1; i < cap; i++) {
+        if (s_cacheSlots[i].lastUsed < victim->lastUsed) victim = &s_cacheSlots[i];
+    }
+    freeCacheSlot(victim);
+    return victim;
+}
+
+void llamaEngineSetCacheCapacity(int capacity) {
+    if (capacity < 1) capacity = 1;
+    if (capacity > LLAMA_MODEL_CACHE_MAX_SLOTS) capacity = LLAMA_MODEL_CACHE_MAX_SLOTS;
+    // Shrinking evicts the least-recently-used slots beyond the new capacity.
+    for (;;) {
+        int live = 0;
+        for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
+            if (s_cacheSlots[i].nativeModel) live++;
+        }
+        if (live <= capacity) break;
+        LlamaModelCacheSlot* victim = NULL;
+        for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
+            if (!s_cacheSlots[i].nativeModel) continue;
+            if (!victim || s_cacheSlots[i].lastUsed < victim->lastUsed) victim = &s_cacheSlots[i];
+        }
+        if (!victim) break;
+        freeCacheSlot(victim);
+    }
+    s_cacheCapacity = capacity;
+}
 
 void initLlamaDriver(void) {
     if (g_llama.isChecked) return;
@@ -268,8 +351,10 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
         model->fallbackModel = (void*)(uintptr_t)rmdlFlags;
     }
 
-    if (s_cachedNativeModel && strcmp(s_cachedModelPath, resolvedPath) == 0) {
-        model->nativeModel = s_cachedNativeModel;
+    LlamaModelCacheSlot* slot = findCacheSlotByPath(resolvedPath);
+    if (slot) {
+        model->nativeModel = slot->nativeModel;
+        slot->lastUsed = ++s_cacheTick;
         if (g_llama.model_get_vocab) {
             model->nativeVocab = (void*)g_llama.model_get_vocab(model->nativeModel);
             if (g_llama.vocab_n_tokens && model->nativeVocab) {
@@ -281,20 +366,6 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
             if (g_llama.model_n_head) model->headCount = (int64_t)g_llama.model_n_head(model->nativeModel);
         }
     } else {
-        // Free previously cached model and context when loading a different model to avoid VRAM leaks
-        if (s_cachedNativeModel) {
-            if (s_cachedNativeContext && g_llama.context_free) {
-                g_llama.context_free(s_cachedNativeContext);
-                s_cachedNativeContext = NULL;
-                s_cachedContextModel = NULL;
-            }
-            if (g_llama.model_free) {
-                g_llama.model_free(s_cachedNativeModel);
-            }
-            s_cachedNativeModel = NULL;
-            s_cachedModelPath[0] = '\0';
-        }
-
         if (g_llama.isDllLoaded && g_llama.model_load_from_file && g_llama.model_default_params) {
             struct llama_model_params mparams = g_llama.model_default_params();
             mparams.n_gpu_layers = nGpuLayers;
@@ -304,8 +375,11 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
             if (!model->nativeModel) {
                 fprintf(stderr, "[ERROR] llama_model_load_from_file returned NULL for: %s\n", resolvedPath);
             } else {
-                s_cachedNativeModel = model->nativeModel;
-                strncpy(s_cachedModelPath, resolvedPath, sizeof(s_cachedModelPath) - 1);
+                slot = acquireCacheSlot();
+                slot->nativeModel = model->nativeModel;
+                strncpy(slot->path, resolvedPath, sizeof(slot->path) - 1);
+                slot->path[sizeof(slot->path) - 1] = '\0';
+                slot->lastUsed = ++s_cacheTick;
             }
             if (model->nativeModel && g_llama.model_get_vocab) {
                 model->nativeVocab = (void*)g_llama.model_get_vocab(model->nativeModel);
@@ -342,17 +416,13 @@ ObjLlamaModel* newLlamaModel(const char* path, int nGpuLayers) {
 
 void closeLlamaModel(ObjLlamaModel* model) {
     if (!model || model->isClosed) return;
-    if (model->nativeModel && g_llama.model_free) {
-        if (model->nativeModel == s_cachedNativeModel) {
-            if (s_cachedNativeContext && g_llama.context_free) {
-                g_llama.context_free(s_cachedNativeContext);
-                s_cachedNativeContext = NULL;
-                s_cachedContextModel = NULL;
-            }
-            s_cachedNativeModel = NULL;
-            s_cachedModelPath[0] = '\0';
+    if (model->nativeModel) {
+        LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
+        if (slot) {
+            freeCacheSlot(slot);
+        } else if (g_llama.model_free) {
+            g_llama.model_free(model->nativeModel);
         }
-        g_llama.model_free(model->nativeModel);
         model->nativeModel = NULL;
     }
     if (s_cachedRudyContext && s_cachedRudyContext->model == model) {
@@ -368,7 +438,6 @@ void closeLlamaModel(ObjLlamaModel* model) {
  */
 void llamaEngineResetCaches(void) {
     s_cachedRudyContext = NULL;
-    s_cachedContextModel = NULL;
 }
 
 void freeLlamaModel(ObjLlamaModel* model) {
@@ -413,18 +482,21 @@ ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cparams.kv_unified = true;
 
-        if (s_cachedNativeContext && s_cachedContextModel == model->nativeModel) {
-            ctx->nativeContext = s_cachedNativeContext;
+        LlamaModelCacheSlot* slot = findCacheSlotByModel(model->nativeModel);
+        if (slot && slot->nativeContext && slot->contextModel == model->nativeModel) {
+            ctx->nativeContext = slot->nativeContext;
+            slot->lastUsed = ++s_cacheTick;
         } else {
-            if (s_cachedNativeContext && g_llama.context_free) {
-                g_llama.context_free(s_cachedNativeContext);
-                s_cachedNativeContext = NULL;
-                s_cachedContextModel = NULL;
+            if (slot && slot->nativeContext && g_llama.context_free) {
+                g_llama.context_free(slot->nativeContext);
+                slot->nativeContext = NULL;
+                slot->contextModel = NULL;
             }
             ctx->nativeContext = g_llama.init_from_model(model->nativeModel, cparams);
-            if (ctx->nativeContext) {
-                s_cachedNativeContext = ctx->nativeContext;
-                s_cachedContextModel = model->nativeModel;
+            if (ctx->nativeContext && slot) {
+                slot->nativeContext = ctx->nativeContext;
+                slot->contextModel = model->nativeModel;
+                slot->lastUsed = ++s_cacheTick;
             }
         }
 
@@ -464,9 +536,12 @@ void closeLlamaContext(ObjLlamaContext* ctx) {
         ctx->nativeSampler = NULL;
     }
     if (ctx->nativeContext && g_llama.context_free) {
-        if (ctx->nativeContext == s_cachedNativeContext) {
-            s_cachedNativeContext = NULL;
-            s_cachedContextModel = NULL;
+        for (int i = 0; i < LLAMA_MODEL_CACHE_MAX_SLOTS; i++) {
+            if (s_cacheSlots[i].nativeContext == ctx->nativeContext) {
+                s_cacheSlots[i].nativeContext = NULL;
+                s_cacheSlots[i].contextModel = NULL;
+                break;
+            }
         }
         g_llama.context_free(ctx->nativeContext);
         ctx->nativeContext = NULL;

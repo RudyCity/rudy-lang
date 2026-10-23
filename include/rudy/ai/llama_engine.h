@@ -14,6 +14,10 @@ void freeLlamaModel(ObjLlamaModel* model);
  * walking per-type close paths, so these caches would dangle into the next
  * VM lifetime (found by ASan in the CI sanitizer run). */
 void llamaEngineResetCaches(void);
+/* Set the native model cache capacity (1..8 slots, LRU eviction; default 1
+ * reproduces the historical single-model behavior). The multi-model serving
+ * registry raises this so hot models stay resident. */
+void llamaEngineSetCacheCapacity(int capacity);
 
 ObjLlamaContext* newLlamaContext(ObjLlamaModel* model, int nCtx, int nBatch, int nThreads,
                                  double temp, double topP, int topK, double minP, double repeatPenalty);

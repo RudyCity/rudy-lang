@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **The llama engine model cache is now a multi-slot LRU (groundwork for multi-model serving)**: the engine previously kept exactly one native model+context pair, so loading a second model silently freed the first behind the Rudy wrapper's back, making alternating `llm.load()` calls reload from disk every switch and dangling any stale wrapper. The cache is now an 8-slot LRU (`llamaEngineSetCacheCapacity()`, new public API); capacity 1 reproduces the previous behavior exactly, and the serving registry raises it so hot models stay resident. Explicit `closeLlamaModel()`/`closeLlamaContext()` still free immediately, slot contexts are freed with their models, and the cache holds only native pointers so it stays valid across VM lifetimes (same ASan-hardened discipline as the previous cache reset).
 - **`rudy serve` JSON parsing gained two dynamic helpers**: `jsonExtractStringDyn` and `jsonExtractStringArray` size their buffers to the actual request instead of fixed caps, shared by the embeddings path; embeddings rendering is factored into `renderEmbeddingArray` so the vector writer has a single two-pass implementation.
 
 ### Fixed
