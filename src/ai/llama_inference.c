@@ -440,8 +440,13 @@ Value llamaContextStream(ObjLlamaContext* ctx, const char* prompt, int maxTokens
 // =============================================================================
 
 Value llamaContextEmbeddings(ObjLlamaContext* ctx, const char* text) {
+    // Full model embedding dimension - the old 128 cap truncated real models
+    // (Qwen 2048-dim, Llama 4096-dim) down to their first 128 values, breaking
+    // OpenAI parity. Consumers size their buffers dynamically. Guards cover
+    // zero or corrupt metadata on a failed load.
     int dim = ctx->model ? (int)ctx->model->embeddingLength : 128;
-    if (dim > 128) dim = 128;
+    if (dim < 1) dim = 128;
+    if (dim > 65536) dim = 65536;
 
     ObjList* emb = newList();
     push(OBJ_VAL(emb));

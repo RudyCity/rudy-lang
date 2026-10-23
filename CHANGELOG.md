@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/v1/embeddings` silently truncated large-dimension vectors and could emit invalid JSON**: the endpoint rendered the embedding into a fixed 16 KB stack buffer, so any model with roughly 1600+ dimensions was cut to its first ~1600 values - well-formed JSON but the wrong vector, silently corrupting downstream similarity search. Two further hazards rode along: `offset += snprintf(...)` accumulated the would-be write length without bounds checking, so a pathological float could push the closing bracket past the buffer end, and NaN/Infinity components rendered as `nan`/`inf`, which are not JSON numbers at all. The handler now flattens the vector up front (sanitizing non-finite values to 0), measures the exact rendered length in a first `snprintf` pass, allocates exactly that, and writes in a second pass; the response envelope is heap-allocated to match, and `usage` follows the same chars/4 heuristic as the chat and completions endpoints instead of the hardcoded 8/8.
+- **The embedding engine capped every model at 128 dimensions**: `llamaContextEmbeddings()` clamped the vector length to 128 regardless of the model's real embedding length, so even a successfully loaded Qwen (2048-dim) or Llama (4096-dim) returned only its first 128 components through both `rudy serve` and the `llm.embed()` / `ctx.embeddings()` script APIs. The artificial cap is gone; the guards now only reject zero or corrupt metadata (dimension < 1 falls back to 128, corrupt values beyond 65536 clamp). Verified end-to-end: `rudy serve` with a 4096-dim configuration now returns the full 4096-component vector (39 KB of JSON, impossible before) as parseable JSON with consistent usage.
+
 ## [7.256.1] - 2026-10-23
 
 ### Changed
