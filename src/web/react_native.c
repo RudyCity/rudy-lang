@@ -234,7 +234,7 @@ Value createReactNativeModule(void) {
     dictSet(mod, OBJ_VAL(copyString("Button", 6)), OBJ_VAL(copyString("[ReactNativeComponent: Button]", 30)));
     dictSet(mod, OBJ_VAL(copyString("FlatList", 8)), OBJ_VAL(copyString("[ReactNativeComponent: FlatList]", 32)));
     dictSet(mod, OBJ_VAL(copyString("ActivityIndicator", 17)), OBJ_VAL(copyString("[ReactNativeComponent: ActivityIndicator]", 41)));
-    dictSet(mod, OBJ_VAL(copyString("StyleSheet", 10)), OBJ_VAL(copyString("[ReactNativeAPI: StyleSheet]", 27)));
+    dictSet(mod, OBJ_VAL(copyString("StyleSheet", 10)), OBJ_VAL(copyString("[ReactNativeAPI: StyleSheet]", 28)));
 
     return pop();
 }

@@ -376,7 +376,7 @@ bool edgeHyperdriveDispatchMethod(Value receiver, const char* methodName, int ar
     if (strcmp(methodName, "connect") == 0) {
         ObjDict* conn = newDict();
         push(OBJ_VAL(conn));
-        dictSet(conn, OBJ_VAL(copyString("connectionString", 16)), OBJ_VAL(copyString("postgres://hyperdrive.edge/db?sslmode=require", 46)));
+        dictSet(conn, OBJ_VAL(copyString("connectionString", 16)), OBJ_VAL(copyString("postgres://hyperdrive.edge/db?sslmode=require", 45)));
         dictSet(conn, OBJ_VAL(copyString("host", 4)), OBJ_VAL(copyString("hyperdrive.global", 17)));
         dictSet(conn, OBJ_VAL(copyString("port", 4)), INT_VAL(5432));
         dictSet(conn, OBJ_VAL(copyString("accelerated", 11)), BOOL_VAL(true));

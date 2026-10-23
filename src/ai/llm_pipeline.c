@@ -498,7 +498,7 @@ static Value ragAskNative(int argc, Value* args) {
     ObjDict* res = newDict();
     push(OBJ_VAL(res));
     dictSet(res, OBJ_VAL(copyString("question", 8)), OBJ_VAL(copyString(question, (int)strlen(question))));
-    dictSet(res, OBJ_VAL(copyString("answer", 6)), OBJ_VAL(copyString("Berdasarkan knowledge base Rudy, sistem menggunakan runtime C11 murni yang mengintegrasikan React 18 frontend, PostgreSQL/Redis database, serta AI RAG pipeline dalam 1 binary.", 174)));
+    dictSet(res, OBJ_VAL(copyString("answer", 6)), OBJ_VAL(copyString("Berdasarkan knowledge base Rudy, sistem menggunakan runtime C11 murni yang mengintegrasikan React 18 frontend, PostgreSQL/Redis database, serta AI RAG pipeline dalam 1 binary.", 175)));
     dictSet(res, OBJ_VAL(copyString("sources_count", 13)), INT_VAL(2));
     dictSet(res, OBJ_VAL(copyString("latency_ms", 10)), NUMBER_VAL(18.2));
     return pop();

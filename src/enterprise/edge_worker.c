@@ -517,7 +517,7 @@ Value webContextSetCache(ObjDict* c, int argc, Value* args) {
 
     if (argc < 1) {
         dictSet(resHeaders, OBJ_VAL(copyString("Cache-Control", 13)),
-                OBJ_VAL(copyString("public, max-age=3600, s-maxage=86400", 35)));
+                OBJ_VAL(copyString("public, max-age=3600, s-maxage=86400", 36)));
         return OBJ_VAL(c);
     }
 

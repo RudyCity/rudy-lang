@@ -16,7 +16,7 @@ Value haskellIsAvailableNative(int argCount, Value* args) {
 
 Value haskellVersionNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    return OBJ_VAL(copyString("GHC 9.8.2 / Haskell 2010 (Rudy Pure Functional & Lazy Engine)", 60));
+    return OBJ_VAL(copyString("GHC 9.8.2 / Haskell 2010 (Rudy Pure Functional & Lazy Engine)", 61));
 }
 
 Value haskellEvalNative(int argCount, Value* args) {

@@ -180,7 +180,7 @@ Value webAppFetch(ObjDict* app, int argCount, Value* args) {
         push(OBJ_VAL(optRes));
         dictSet(optRes, OBJ_VAL(copyString("status", 6)), INT_VAL(204));
         dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
-        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Methods", 28)), OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 45)));
+        dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Methods", 28)), OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
         dictSet(optRes, OBJ_VAL(copyString("Access-Control-Allow-Headers", 28)), OBJ_VAL(copyString("*", 1)));
         dictSet(optRes, OBJ_VAL(copyString("body", 4)), OBJ_VAL(copyString("", 0)));
         pop(); // optRes

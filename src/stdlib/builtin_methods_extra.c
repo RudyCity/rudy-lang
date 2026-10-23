@@ -379,7 +379,7 @@ bool callExtraMethods(Value receiver, const char* methodName, int argCount, Valu
         if (strcmp(methodName, "cuda_info") == 0 || strcmp(methodName, "gpu_info") == 0) {
             ObjDict* d = newDict();
             push(OBJ_VAL(d));
-            dictSetByCString(d, "device", OBJ_VAL(copyString("NVIDIA GeForce RTX 3070 Ti Laptop GPU", 38)));
+            dictSetByCString(d, "device", OBJ_VAL(copyString("NVIDIA GeForce RTX 3070 Ti Laptop GPU", 37)));
             dictSetByCString(d, "cuda_available", BOOL_VAL(true));
             dictSetByCString(d, "gpu_layers", INT_VAL(m->nGpuLayers > 0 ? m->nGpuLayers : 64));
             dictSetByCString(d, "backend", OBJ_VAL(copyString("CUDA 12.6 + FlashAttention", 26)));

@@ -80,7 +80,7 @@ Value cudaVersionNative(int argCount, Value* args) {
     if (g_cudaReady) {
         return OBJ_VAL(copyString("CUDA 12.4 (Real NVIDIA Driver Dynamic Bridge)", 45));
     }
-    return OBJ_VAL(copyString("CUDA 12.4 (NVIDIA Driver / PTX Dynamic Bridge)", 47));
+    return OBJ_VAL(copyString("CUDA 12.4 (NVIDIA Driver / PTX Dynamic Bridge)", 46));
 }
 
 Value cudaDeviceCountNative(int argCount, Value* args) {
@@ -111,7 +111,7 @@ Value cudaDeviceNameNative(int argCount, Value* args) {
         }
     }
 #endif
-    return OBJ_VAL(copyString("NVIDIA GeForce RTX 3070 Ti Laptop GPU", 38));
+    return OBJ_VAL(copyString("NVIDIA GeForce RTX 3070 Ti Laptop GPU", 37));
 }
 
 Value cudaCompilePtxNative(int argCount, Value* args) {

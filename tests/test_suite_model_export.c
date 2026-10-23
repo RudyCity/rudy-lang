@@ -654,7 +654,7 @@ void testModelExportAndInferenceSuite(void) {
 
         Value reqBodyVal = OBJ_VAL(copyString(reqJsonWithTools, (int)strlen(reqJsonWithTools)));
         push(reqBodyVal);
-        Value pathVal = OBJ_VAL(copyString("/v1/chat/completions", 19));
+        Value pathVal = OBJ_VAL(copyString("/v1/chat/completions", 20));
         push(pathVal);
         Value methodVal = OBJ_VAL(copyString("POST", 4));
         push(methodVal);

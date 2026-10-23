@@ -31,7 +31,7 @@ static Value baseExceptionInit(int argCount, Value* args) {
     pop();
 
     tableSet(&self->fields, copyString("__cause__", 9), NONE_VAL);
-    tableSet(&self->fields, copyString("__context__", 9), NONE_VAL);
+    tableSet(&self->fields, copyString("__context__", 11), NONE_VAL);
 
     return NONE_VAL;
 }

@@ -575,9 +575,9 @@ bool webEvaluateBuiltinMiddleware(ObjDict* mw, const char* method, const char* p
     if (strcmp(nameStr, "cors") == 0) {
         dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Origin", 27)), OBJ_VAL(copyString("*", 1)));
         dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Methods", 28)),
-                OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 45)));
+                OBJ_VAL(copyString("GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD", 44)));
         dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Allow-Headers", 28)),
-                OBJ_VAL(copyString("Content-Type, Authorization, X-Requested-With, X-CSRF-Token, X-Request-Id", 70)));
+                OBJ_VAL(copyString("Content-Type, Authorization, X-Requested-With, X-CSRF-Token, X-Request-Id", 73)));
         dictSet(resHeaders, OBJ_VAL(copyString("Access-Control-Max-Age", 22)), OBJ_VAL(copyString("86400", 5)));
         return true;
     }

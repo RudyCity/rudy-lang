@@ -400,7 +400,7 @@ static Value mongoClientConstructor(int argc, Value* args) {
     push(OBJ_VAL(client));
 
     dictSet(client, OBJ_VAL(copyString("uri", 3)), OBJ_VAL(copyString(uri, (int)strlen(uri))));
-    dictSet(client, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("MongoDB 7.0 (Rudy Native BSON Client)", 36)));
+    dictSet(client, OBJ_VAL(copyString("version", 7)), OBJ_VAL(copyString("MongoDB 7.0 (Rudy Native BSON Client)", 37)));
     dictSet(client, OBJ_VAL(copyString("get_database", 12)), OBJ_VAL(newNative(mongoGetDatabaseNative, "get_database", 1)));
 
     return pop();

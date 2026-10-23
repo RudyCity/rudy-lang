@@ -250,7 +250,7 @@ Value nodeCreateOsModule(void) {
     push(OBJ_VAL(cpusList));
     ObjDict* cpu0 = newDict();
     push(OBJ_VAL(cpu0));
-    dictSet(cpu0, OBJ_VAL(copyString("model", 5)), OBJ_VAL(copyString("Native x86_64 Processor", 25)));
+    dictSet(cpu0, OBJ_VAL(copyString("model", 5)), OBJ_VAL(copyString("Native x86_64 Processor", 23)));
     dictSet(cpu0, OBJ_VAL(copyString("speed", 5)), INT_VAL(3200));
     listAppend(cpusList, OBJ_VAL(cpu0));
     pop();
