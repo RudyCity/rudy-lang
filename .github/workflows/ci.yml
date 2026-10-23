@@ -225,9 +225,16 @@ jobs:
           fi
 
       - name: Run hello-world example under ASan
+        env:
+          # rudy's own allocations stay leak-checked; the embedded
+          # CPython runtime the bridge initializes at VM startup keeps
+          # one-time globals (interned strings, module dicts) at exit.
+          LSAN_OPTIONS: suppressions=lsan.supp
         run: |
+          printf 'leak:libpython\n' > lsan.supp
           set +e
           ./build-asan/rudy examples/01_hello.rdy 2>&1 | tee asan-hello.log
+
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::examples/01_hello.rdy exited with $rc under ASan"
@@ -235,9 +242,15 @@ jobs:
           fi
 
       - name: Run a stress example
+        env:
+          # Same embedded-CPython exemption as the hello-world step;
+          # rudy's own allocations remain leak-checked.
+          LSAN_OPTIONS: suppressions=lsan.supp
         run: |
+          printf 'leak:libpython\n' > lsan.supp
           set +e
           timeout 60 ./build-asan/rudy benchmarks/01_fib.rdy 2>&1 | tee asan-fib.log
+
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
             echo "::error::benchmark 01_fib.rdy exited with $rc under ASan"
