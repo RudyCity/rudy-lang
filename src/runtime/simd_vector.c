@@ -2,13 +2,13 @@
 #include <math.h>
 #include <string.h>
 
-#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+#if ((defined(__AVX2__) || defined(__AVX__)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))))
 #include <immintrin.h>
 #define RUDY_HAS_X86_INTRINSICS 1
 #endif
 
 bool simdIsAvx2Supported(void) {
-#if defined(__AVX2__) || defined(_M_X64) || defined(__x86_64__)
+#if defined(__AVX2__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)))
     return true;
 #else
     return false;
@@ -16,7 +16,7 @@ bool simdIsAvx2Supported(void) {
 }
 
 bool simdIsSse4Supported(void) {
-#if defined(__SSE4_1__) || defined(_M_X64) || defined(__x86_64__)
+#if defined(__SSE4_1__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)))
     return true;
 #else
     return false;
