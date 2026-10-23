@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [7.256.1] - 2026-10-23
+
 ### Changed
 
 - Scrubbed machine-specific paths for portability and privacy: examples, benchmarks, and experiments now reference relative `models/` and `data/` directories, the CUDA and llama.cpp DLL discovery no longer probes hardcoded user-profile or local project folders, and `build_cuda.bat` now installs via `%LOCALAPPDATA%`/`%USERPROFILE%`.
