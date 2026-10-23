@@ -19,11 +19,15 @@ static void emitComparisonOp(TokenType type) {
             Chunk* chunk = currentChunk();
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
                 uint8_t cIdx = chunk->code[chunk->count - 1];
-                Value cVal = chunk->constants.values[cIdx];
-                if (IS_INT(cVal) && cVal.as.integer == 2) {
-                    chunk->count -= 2;
-                    emitByte(OP_LESS_INT_2);
-                    return;
+                /* The tail two bytes are only a *presumed* OP_CONSTANT pair;
+                 * bounds-check the operand before indexing the constant pool. */
+                if (cIdx < chunk->constants.count) {
+                    Value cVal = chunk->constants.values[cIdx];
+                    if (IS_INT(cVal) && cVal.as.integer == 2) {
+                        chunk->count -= 2;
+                        emitByte(OP_LESS_INT_2);
+                        return;
+                    }
                 }
             }
             emitByte(OP_LESS);
@@ -33,11 +37,13 @@ static void emitComparisonOp(TokenType type) {
             Chunk* chunk = currentChunk();
             if (chunk->count >= 2 && chunk->code[chunk->count - 2] == OP_CONSTANT) {
                 uint8_t cIdx = chunk->code[chunk->count - 1];
-                Value cVal = chunk->constants.values[cIdx];
-                if (IS_INT(cVal) && cVal.as.integer == 1) {
-                    chunk->count -= 2;
-                    emitByte(OP_LESS_INT_2);
-                    return;
+                if (cIdx < chunk->constants.count) {
+                    Value cVal = chunk->constants.values[cIdx];
+                    if (IS_INT(cVal) && cVal.as.integer == 1) {
+                        chunk->count -= 2;
+                        emitByte(OP_LESS_INT_2);
+                        return;
+                    }
                 }
             }
             emitByte(OP_LESS_EQUAL);
