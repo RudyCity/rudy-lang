@@ -194,7 +194,15 @@ static bool tryLoadDll(CPythonRuntime* rt, const char* path, const char* home) {
         char* lastSlash = strrchr(rt->pythonHome, '\\');
         char* lastFwd = strrchr(rt->pythonHome, '/');
         if (lastFwd && (!lastSlash || lastFwd > lastSlash)) lastSlash = lastFwd;
-        if (lastSlash) *lastSlash = '\0';
+        if (lastSlash) {
+            *lastSlash = '\0';
+        } else {
+            /* Bare filename (system lib resolved via the loader search path):
+             * deriving a home from the file name itself produces garbage like
+             * PYTHONHOME='libpython3.12.so'. Leave it empty and let CPython
+             * figure out its own prefix. */
+            rt->pythonHome[0] = '\0';
+        }
     }
     return initCPython(rt);
 }
