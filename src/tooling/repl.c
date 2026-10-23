@@ -257,7 +257,10 @@ void replWithOptions(bool quiet) {
         // Check for empty line in multiline block to trigger execution
         if (buffer[0] != '\0' && (line[0] == '\n' || line[0] == '\r')) {
             appendHistory(buffer);
+            diagnosticSetCurrentFile("<repl>");
+            diagnosticSetCurrentSource(buffer);
             interpret(buffer);
+            diagnosticSetCurrentSource(NULL);
             buffer[0] = '\0';
             inBlock = false;
             continue;

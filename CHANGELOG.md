@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Inline code errors were attributed to whatever file ran before them**: `interpret()` never reset the diagnostic "current file" registry, so after any `runFile()` (or `use file.rdy` in the REPL) a runtime error in later inline code - REPL lines, test-suite snippets, synthetic runner code - was reported as coming from that stale file with a bogus line number, sending users hunting through a file that was not even involved. Bare `interpret()` calls now stage their own context (errors attribute to `<script>`, and the offending line can be quoted); callers that stage a file context (runFile, stdin, the REPL, the test runner) keep their attribution exactly as before, and REPL multiline blocks now consistently report `<repl>`.
+
 ### Added
 
 - **`rudy serve` multi-model registry**: `rudy serve --models models.json` (or a `.json` positional path) serves up to 8 models behind one port. The registry is a JSON file with a `"models"` array of `{ "id", "path", "ctx", "gpu_layers" }` entries (see `models.example.json`); every entry is loaded eagerly at startup so request routing is a pointer lookup, and the llama engine's LRU cache is sized to the registry so hot models stay resident. Requests route by their `"model"` field across chat, completions, and embeddings alike (a missing field routes to the first entry, matching the llama.cpp server), and unknown names receive the standard OpenAI `model_not_found` 404. `GET /v1/models` lists every registered model and `GET /health` reports the count; serving a single model without a registry behaves exactly as before.

@@ -230,8 +230,23 @@ void push(Value value) {
 }
 
 InterpretResult interpret(const char* source) {
+    /* Anonymous code (no file context staged by the caller): attribute
+     * errors to <script> instead of whatever file ran last, and stage the
+     * source so diagnostics can quote the offending line. File-backed
+     * callers (runFileWithOptions, runStdin, the REPL, the test runner)
+     * stage both the file name and the source before calling, so their
+     * attribution is untouched. */
+    bool stagedHere = false;
+    if (diagnosticGetCurrentSource() == NULL) {
+        diagnosticSetCurrentFile(NULL);
+        diagnosticSetCurrentSource(source);
+        stagedHere = true;
+    }
     ObjFunction* function = compile(source);
-    if (function == NULL) return INTERPRET_COMPILE_ERROR;
+    if (function == NULL) {
+        if (stagedHere) diagnosticSetCurrentSource(NULL);
+        return INTERPRET_COMPILE_ERROR;
+    }
 
     push(OBJ_VAL(function));
     ObjClosure* closure = newClosure(function);
@@ -239,7 +254,9 @@ InterpretResult interpret(const char* source) {
     push(OBJ_VAL(closure));
     vmCall(closure, 0);
 
-    return run();
+    InterpretResult result = run();
+    if (stagedHere) diagnosticSetCurrentSource(NULL);
+    return result;
 }
 
 void printProfileSummary(void) {

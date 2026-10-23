@@ -116,6 +116,25 @@ void testAiErrorDiagnosticsSuite(void) {
     InterpretResult resBadSetComp = interpret("x = {  for i in range(3)}\n");
     TEST_ASSERT(resBadSetComp == INTERPRET_COMPILE_ERROR, "empty set comprehension element reports a compile error");
 
+    /* Inline code must attribute errors to <script>, not to whatever file ran
+     * before it: runFile() leaves the diagnostic file set, and bare interpret()
+     * calls (tests, REPL blocks, synthetic runners) previously inherited that
+     * stale name in their error reports (misattribution found on CI macOS). */
+    diagnosticSetCurrentFile("examples/stale_attribution.rdy");
+    InterpretResult resInlineErr = interpret("undefined_stale_var\n");
+    TEST_ASSERT(resInlineErr == INTERPRET_RUNTIME_ERROR, "inline runtime error detected");
+    TEST_ASSERT(strcmp(diagnosticGetCurrentFile(), "<script>") == 0,
+                "inline code attributes errors to <script>, not the stale file");
+
+    /* File-backed code keeps its caller-staged attribution. */
+    diagnosticSetCurrentFile("examples/real_file.rdy");
+    diagnosticSetCurrentSource("print(1)\n");
+    InterpretResult resFileOk = interpret("print(1)\n");
+    TEST_ASSERT(resFileOk == INTERPRET_OK, "file-backed code interprets OK");
+    TEST_ASSERT(strcmp(diagnosticGetCurrentFile(), "examples/real_file.rdy") == 0,
+                "staged file attribution is preserved");
+    diagnosticSetCurrentSource(NULL);
+
     /* Test JSON diagnostic generation mode */
     diagnosticSetFormat(DIAG_FORMAT_JSON);
     diagnosticReportCompileError("<test_json>", 5, 10, "dummy", 5, "Expected ':'");
