@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`rudy serve` multi-model registry**: `rudy serve --models models.json` (or a `.json` positional path) serves up to 8 models behind one port. The registry is a JSON file with a `"models"` array of `{ "id", "path", "ctx", "gpu_layers" }` entries (see `models.example.json`); every entry is loaded eagerly at startup so request routing is a pointer lookup, and the llama engine's LRU cache is sized to the registry so hot models stay resident. Requests route by their `"model"` field across chat, completions, and embeddings alike (a missing field routes to the first entry, matching the llama.cpp server), and unknown names receive the standard OpenAI `model_not_found` 404. `GET /v1/models` lists every registered model and `GET /health` reports the count; serving a single model without a registry behaves exactly as before.
+
 ### Changed
 
 - **The llama engine model cache is now a multi-slot LRU (groundwork for multi-model serving)**: the engine previously kept exactly one native model+context pair, so loading a second model silently freed the first behind the Rudy wrapper's back, making alternating `llm.load()` calls reload from disk every switch and dangling any stale wrapper. The cache is now an 8-slot LRU (`llamaEngineSetCacheCapacity()`, new public API); capacity 1 reproduces the previous behavior exactly, and the serving registry raises it so hot models stay resident. Explicit `closeLlamaModel()`/`closeLlamaContext()` still free immediately, slot contexts are freed with their models, and the cache holds only native pointers so it stays valid across VM lifetimes (same ASan-hardened discipline as the previous cache reset).

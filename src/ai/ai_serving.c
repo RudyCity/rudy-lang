@@ -50,6 +50,7 @@
 // =============================================================================
 
 static void escapeJsonString(const char* in, size_t inLen, char* out, size_t outCap);
+static char* jsonExtractStringDyn(const char* json, const char* key); /* fwd: defined below */
 
 static bool jsonExtractString(const char* json, const char* key, char* out, size_t maxLen) {
     char pattern[128];
@@ -691,6 +692,175 @@ static int s_serveRateLimitRpm = 0;
 static time_t s_reqTimestamps[SERVE_MAX_TRACKED_REQS];
 static int s_reqCount = 0;
 static int s_reqHead = 0;
+
+// =============================================================================
+// Multi-model serving registry (--models models.json, or a .json positional
+// path). Entries are loaded eagerly at startup so request routing is a pure
+// pointer lookup; the llama engine's LRU native-model cache is sized to the
+// registry so hot models stay resident across requests.
+// =============================================================================
+
+#define SERVE_MAX_MODELS 8
+typedef struct {
+    char id[128];
+    char path[1024];
+    int nCtx;
+    int nGpuLayers;
+    ObjLlamaModel* model;
+    ObjLlamaContext* ctx;
+} ServeModelEntry;
+static ServeModelEntry s_serveModels[SERVE_MAX_MODELS];
+static int s_serveModelCount = 0;
+static char s_serveModelsJson[512] = {0};
+
+// Find the registry entry matching a request body's "model" field. A missing
+// field routes to the first registered model (lenient, like the llama.cpp
+// server). Returns NULL when the name is not registered.
+static ServeModelEntry* findServeModel(const char* body) {
+    if (s_serveModelCount <= 0) return NULL;
+    if (!body) return &s_serveModels[0];
+    char reqModel[256];
+    if (!jsonExtractString(body, "model", reqModel, sizeof(reqModel))) {
+        return &s_serveModels[0];
+    }
+    for (int i = 0; i < s_serveModelCount; i++) {
+        if (strcmp(s_serveModels[i].id, reqModel) == 0) return &s_serveModels[i];
+    }
+    return NULL;
+}
+
+// Resolve the inference context for a request. In single-model mode this is
+// the historical alias check; in registry mode the "model" field selects the
+// entry and unknown names receive the OpenAI model_not_found error.
+static bool routeRequestModel(SocketHandle clientSock, const char* body,
+                              ObjLlamaContext** outCtx, const char** outAlias) {
+    if (s_serveModelCount > 0) {
+        ServeModelEntry* e = findServeModel(body);
+        if (!e) {
+            char reqModel[256];
+            char err[512];
+            if (jsonExtractString(body, "model", reqModel, sizeof(reqModel))) {
+                snprintf(err, sizeof(err),
+                    "{\"error\":{\"message\":\"The model '%s' does not exist\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}}",
+                    reqModel);
+            } else {
+                snprintf(err, sizeof(err),
+                    "{\"error\":{\"message\":\"No registered model available\",\"type\":\"invalid_request_error\",\"param\":\"model\",\"code\":\"model_not_found\"}}");
+            }
+            sendAiHttpResponse(clientSock, 404, "Not Found", "application/json", err);
+            return false;
+        }
+        *outCtx = e->ctx;
+        *outAlias = e->id;
+        return true;
+    }
+    return checkRequestModel(clientSock, body, *outAlias);
+}
+
+// Read a whole file into a NUL-terminated heap buffer. Returns NULL on error.
+static char* readServeFile(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long size = ftell(f);
+    if (size < 0 || size > 8 * 1024 * 1024) { fclose(f); return NULL; }
+    rewind(f);
+    char* buf = (char*)malloc((size_t)size + 1);
+    if (!buf) { fclose(f); return NULL; }
+    size_t got = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    buf[got] = '\0';
+    return buf;
+}
+
+// Load the multi-model registry:
+//   { "models": [ { "id": "...", "path": "...", "ctx": 4096, "gpu_layers": 99 }, ... ] }
+// Models that fail to produce a context are skipped with a warning instead of
+// aborting the server. Returns the number of live entries.
+static int loadServeModelRegistry(const char* jsonPath, int nThreads) {
+    char* json = readServeFile(jsonPath);
+    if (!json) {
+        fprintf(stderr, "[ERROR] Cannot read model registry '%s'.\n", jsonPath);
+        return 0;
+    }
+    const char* arr = strstr(json, "\"models\"");
+    if (!arr) {
+        fprintf(stderr, "[ERROR] Model registry '%s' has no \"models\" array.\n", jsonPath);
+        free(json);
+        return 0;
+    }
+    arr = strchr(arr + 8, '[');
+    if (!arr) {
+        fprintf(stderr, "[ERROR] Model registry '%s': \"models\" is not an array.\n", jsonPath);
+        free(json);
+        return 0;
+    }
+    s_serveModelCount = 0;
+    const char* p = arr + 1;
+    int count = 0;
+    while (*p && count < SERVE_MAX_MODELS) {
+        while (*p && *p != '{' && *p != ']') p++;
+        if (!*p || *p == ']') break;
+        const char* objStart = p;
+        int depth = 0;
+        while (*p) {
+            if (*p == '{') depth++;
+            else if (*p == '}') { depth--; if (depth == 0) break; }
+            else if (*p == '"') { /* skip string literals so braces inside them do not count */
+                p++;
+                while (*p && *p != '"') {
+                    if (*p == '\\' && *(p + 1)) p++;
+                    p++;
+                }
+            }
+            p++;
+        }
+        if (!*p) break;
+        size_t objLen = (size_t)(p - objStart + 1);
+        char* obj = (char*)malloc(objLen + 1);
+        if (!obj) break;
+        memcpy(obj, objStart, objLen);
+        obj[objLen] = '\0';
+
+        char* id = jsonExtractStringDyn(obj, "id");
+        char* mpath = jsonExtractStringDyn(obj, "path");
+        if (id && id[0] != '\0' && mpath && mpath[0] != '\0') {
+            ServeModelEntry* e = &s_serveModels[count];
+            memset(e, 0, sizeof(*e));
+            strncpy(e->id, id, sizeof(e->id) - 1);
+            strncpy(e->path, mpath, sizeof(e->path) - 1);
+            e->nCtx = (int)jsonExtractNumber(obj, "ctx", 4096.0);
+            if (e->nCtx <= 0) e->nCtx = 4096;
+            e->nGpuLayers = (int)jsonExtractNumber(obj, "gpu_layers", 99.0);
+            e->model = newLlamaModel(e->path, e->nGpuLayers);
+            if (e->model) {
+                e->ctx = newLlamaContext(e->model, e->nCtx, 2048, nThreads, 0.7, 0.9, 40, 0.05, 1.1);
+            }
+            if (e->model && e->ctx) {
+                printf("[*] Registered model %d/%d: %s (ctx=%d) -> %s\n",
+                       count + 1, SERVE_MAX_MODELS, e->id, e->nCtx, e->path);
+                count++;
+            } else {
+                fprintf(stderr, "[WARN] Registry entry '%s' ('%s') failed to load - skipped.\n",
+                        e->id, e->path);
+                e->model = NULL;
+                e->ctx = NULL;
+            }
+        } else {
+            fprintf(stderr, "[WARN] Registry entry missing \"id\" or \"path\" - skipped.\n");
+        }
+        free(id);
+        free(mpath);
+        free(obj);
+        p++;
+    }
+    free(json);
+    s_serveModelCount = count;
+    if (count > 0) {
+        llamaEngineSetCacheCapacity(count);
+    }
+    return count;
+}
 
 static void aiServerSigintHandler(int sig) {
     (void)sig;
@@ -1749,7 +1919,18 @@ static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* c
 
 int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
                     int nGpuLayers, int nCtx, int nThreads) {
-    if (!modelPath || modelPath[0] == '\0') {
+    // A .json positional path (or an explicit --models file) selects the
+    // multi-model registry instead of a single model.
+    bool pathIsRegistry = false;
+    if (modelPath && modelPath[0] != '\0') {
+        const char* ext = strrchr(modelPath, '.');
+        pathIsRegistry = (ext && _stricmp(ext, ".json") == 0);
+        if (pathIsRegistry && s_serveModelsJson[0] == '\0') {
+            strncpy(s_serveModelsJson, modelPath, sizeof(s_serveModelsJson) - 1);
+            s_serveModelsJson[sizeof(s_serveModelsJson) - 1] = '\0';
+        }
+    }
+    if ((!modelPath || modelPath[0] == '\0') && s_serveModelsJson[0] == '\0') {
         fprintf(stderr, "[ERROR] runAiHttpServer: modelPath cannot be null or empty.\n");
         return 1;
     }
@@ -1759,8 +1940,25 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     if (nCtx <= 0) nCtx = 4096;
     if (nThreads <= 0) nThreads = 8;
 
+    bool registryMode = false;
+    if (s_serveModelsJson[0] != '\0') {
+        if (loadServeModelRegistry(s_serveModelsJson, nThreads) > 0) {
+            registryMode = true;
+        } else if (pathIsRegistry) {
+            fprintf(stderr, "[ERROR] Model registry '%s' produced no loadable models.\n", s_serveModelsJson);
+            return 1;
+        } else {
+            fprintf(stderr, "[WARN] Model registry '%s' produced no loadable models - falling back to single-model mode.\n",
+                    s_serveModelsJson);
+        }
+    }
+
     char resolvedAlias[128];
-    if (modelName && modelName[0] != '\0') {
+    if (registryMode) {
+        // In registry mode the aliases come from the registry itself.
+        strncpy(resolvedAlias, s_serveModels[0].id, sizeof(resolvedAlias) - 1);
+        resolvedAlias[sizeof(resolvedAlias) - 1] = '\0';
+    } else if (modelName && modelName[0] != '\0') {
         strncpy(resolvedAlias, modelName, sizeof(resolvedAlias) - 1);
         resolvedAlias[sizeof(resolvedAlias) - 1] = '\0';
     } else {
@@ -1777,7 +1975,16 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     printf("======================================================================\n");
     printf("   RudyLang -- Native OpenAI-Compatible HTTP & SSE Server (v%s)   \n", RUDY_VERSION);
     printf("======================================================================\n");
-    printf("[*] Loading Model: %s\n", modelPath);
+    if (registryMode) {
+        printf("[*] Model Registry : %s (%d model%s)\n", s_serveModelsJson, s_serveModelCount,
+               (s_serveModelCount == 1) ? "" : "s");
+        for (int i = 0; i < s_serveModelCount; i++) {
+            printf("    [%d] %-24s ctx=%-6d %s\n", i + 1, s_serveModels[i].id,
+                   s_serveModels[i].nCtx, s_serveModels[i].path);
+        }
+    } else {
+        printf("[*] Loading Model: %s\n", modelPath);
+    }
     printf("[*] GPU Layers   : %d\n", nGpuLayers);
     printf("[*] Context Size : %d\n", nCtx);
     printf("[*] Threads      : %d\n", nThreads);
@@ -1787,6 +1994,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
 
     s_ephemeralGguf[0] = '\0';
     s_ephemeralRmdl[0] = '\0';
+    ObjLlamaModel* model = NULL;
+    if (registryMode) {
+        // Registry mode: every entry was eagerly loaded with its own context.
+        model = s_serveModels[0].model;
+    } else {
     const char* modelToLoad = modelPath;
     const char* mExt = strrchr(modelPath, '.');
 
@@ -1867,17 +2079,21 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         modelToLoad = s_ephemeralGguf;
     }
 
-    ObjLlamaModel* model = newLlamaModel(modelToLoad, nGpuLayers);
+        model = newLlamaModel(modelToLoad, nGpuLayers);
+    }
     if (!model) {
-        fprintf(stderr, "[ERROR] Failed to load model from '%s'.\n", modelPath);
+        fprintf(stderr, "[ERROR] Failed to load model from '%s'.\n",
+                modelPath ? modelPath : s_serveModelsJson);
         if (s_ephemeralGguf[0] != '\0') { remove(s_ephemeralGguf); s_ephemeralGguf[0] = '\0'; }
         if (s_ephemeralRmdl[0] != '\0') { remove(s_ephemeralRmdl); s_ephemeralRmdl[0] = '\0'; }
         return 1;
     }
 
-    ObjLlamaContext* ctx = newLlamaContext(model, nCtx, 2048, nThreads, 0.7, 0.9, 40, 0.05, 1.1);
+    ObjLlamaContext* ctx = registryMode ? s_serveModels[0].ctx
+                                        : newLlamaContext(model, nCtx, 2048, nThreads, 0.7, 0.9, 40, 0.05, 1.1);
     if (!ctx) {
-        fprintf(stderr, "[ERROR] Failed to create inference context for model '%s'.\n", modelPath);
+        fprintf(stderr, "[ERROR] Failed to create inference context for model '%s'.\n",
+                modelPath ? modelPath : s_serveModelsJson);
         return 1;
     }
 
@@ -1945,7 +2161,8 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
     signal(SIGINT, aiServerSigintHandler);
 
     printf("======================================================================\n");
-    printf("  Model ID       : %s\n", resolvedAlias);
+    printf("  Model ID       : %s%s\n", resolvedAlias,
+           (s_serveModelCount > 1) ? " (+more, see GET /v1/models)" : "");
     printf("  Backend Engine : %s\n", backendName);
     printf("  Listening On   : http://%s:%d\n", host, port);
     printf("  API Protocols  : OpenAI v1 REST & Server-Sent Events (SSE)\n");
@@ -2210,9 +2427,15 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                    timeBuf, path, (long long)(now - serverStartTime), clientIp);
             fflush(stdout);
             char respJson[512];
-            snprintf(respJson, sizeof(respJson),
-                "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
-                RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
+            if (s_serveModelCount > 0) {
+                snprintf(respJson, sizeof(respJson),
+                    "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"models\":%d,\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
+                    RUDY_VERSION, resolvedAlias, s_serveModelCount, (long long)(now - serverStartTime), backendName);
+            } else {
+                snprintf(respJson, sizeof(respJson),
+                    "{\"status\":\"ok\",\"version\":\"%s\",\"model\":\"%s\",\"uptime_seconds\":%lld,\"backend\":\"%s\"}",
+                    RUDY_VERSION, resolvedAlias, (long long)(now - serverStartTime), backendName);
+            }
             sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
             free(rxBuf);
             #ifdef _WIN32
@@ -2227,26 +2450,44 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         if (strcmp(method, "GET") == 0 && (strcmp(path, "/v1/models") == 0 || strcmp(path, "/models") == 0)) {
             char timeBuf[32];
             getLogTimestamp(timeBuf, sizeof(timeBuf));
-            printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model: %s) from %s\033[0m\n",
-                   timeBuf, path, resolvedAlias, clientIp);
-            fflush(stdout);
-            time_t now = time(NULL);
-            char respJson[1024];
-            snprintf(respJson, sizeof(respJson),
-                "{\"object\":\"list\",\"data\":[{\"id\":\"%s\",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\","
-                "\"permission\":[{\"id\":\"modelperm-1\",\"object\":\"model_permission\",\"created\":%lld,\"allow_create_engine\":false,"
-                "\"allow_sampling\":true,\"allow_logprobs\":true,\"allow_search_indices\":false,\"allow_view\":true,"
-                "\"allow_fine_tuning\":false,\"organization\":\"*\",\"group\":null,\"is_blocking\":false}]}]}",
-                resolvedAlias, (long long)now, (long long)now);
-            sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+            if (s_serveModelCount > 0) {
+                time_t now = time(NULL);
+                size_t cap = 64 + (size_t)s_serveModelCount * 256;
+                char* respJson = (char*)malloc(cap);
+                if (respJson) {
+                    size_t off = (size_t)snprintf(respJson, cap, "{\"object\":\"list\",\"data\":[");
+                    for (int i = 0; i < s_serveModelCount; i++) {
+                        if (off >= cap) break;
+                        off += (size_t)snprintf(respJson + off, cap - off,
+                            "%s{\"id\":\"%s\",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}",
+                            (i == 0) ? "" : ",", s_serveModels[i].id, (long long)now);
+                    }
+                    if (off < cap) snprintf(respJson + off, cap - off, "]}");
+                    printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (%d models) from %s\033[0m\n",
+                           timeBuf, path, s_serveModelCount, clientIp);
+                    fflush(stdout);
+                    sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+                    free(respJson);
+                }
+            } else {
+                printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model: %s) from %s\033[0m\n",
+                       timeBuf, path, resolvedAlias, clientIp);
+                fflush(stdout);
+                time_t now = time(NULL);
+                char respJson[1024];
+                snprintf(respJson, sizeof(respJson),
+                    "{\"object\":\"list\",\"data\":[{\"id\":\"%s\",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\","
+                    "\"permission\":[{\"id\":\"modelperm-1\",\"object\":\"model_permission\",\"created\":%lld,\"allow_create_engine\":false,"
+                    "\"allow_sampling\":true,\"allow_logprobs\":true,\"allow_search_indices\":false,\"allow_view\":true,"
+                    "\"allow_fine_tuning\":false,\"organization\":\"*\",\"group\":null,\"is_blocking\":false}]}]}",
+                    resolvedAlias, (long long)now, (long long)now);
+                sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
+            }
         } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/embeddings") == 0 || strcmp(path, "/embeddings") == 0)) {
             char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            int64_t tStart = getNowMs();
-            printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
-                   timeBuf, path, resolvedAlias, clientIp);
-            fflush(stdout);
-            if (!checkRequestModel(clientSock, reqBody, resolvedAlias)) {
+            ObjLlamaContext* routeCtx = ctx;
+            const char* routeAlias = resolvedAlias;
+            if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
                 free(rxBuf);
                 #ifdef _WIN32
                 shutdown(clientSock, SD_SEND);
@@ -2256,7 +2497,12 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                 CLOSE_SOCKET(clientSock);
                 continue;
             }
-            handleEmbeddingsRequest(clientSock, ctx, reqBody, resolvedAlias);
+            int64_t tStart = getNowMs();
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
+                   timeBuf, path, routeAlias, clientIp);
+            fflush(stdout);
+            handleEmbeddingsRequest(clientSock, routeCtx, reqBody, routeAlias);
             int64_t tElapsed = getNowMs() - tStart;
             getLogTimestamp(timeBuf, sizeof(timeBuf));
             printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(embeddings, %lldms)\033[0m\n",
@@ -2264,12 +2510,9 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             fflush(stdout);
         } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/completions") == 0 || strcmp(path, "/completions") == 0)) {
             char timeBuf[32];
-            getLogTimestamp(timeBuf, sizeof(timeBuf));
-            int64_t tStart = getNowMs();
-            printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
-                   timeBuf, path, resolvedAlias, clientIp);
-            fflush(stdout);
-            if (!checkRequestModel(clientSock, reqBody, resolvedAlias)) {
+            ObjLlamaContext* routeCtx = ctx;
+            const char* routeAlias = resolvedAlias;
+            if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
                 free(rxBuf);
                 #ifdef _WIN32
                 shutdown(clientSock, SD_SEND);
@@ -2279,14 +2522,21 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                 CLOSE_SOCKET(clientSock);
                 continue;
             }
-            handleCompletionsRequest(clientSock, ctx, reqBody, resolvedAlias);
+            int64_t tStart = getNowMs();
+            getLogTimestamp(timeBuf, sizeof(timeBuf));
+            printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(model=%s) from %s\033[0m\n",
+                   timeBuf, path, routeAlias, clientIp);
+            fflush(stdout);
+            handleCompletionsRequest(clientSock, routeCtx, reqBody, routeAlias);
             int64_t tElapsed = getNowMs() - tStart;
             getLogTimestamp(timeBuf, sizeof(timeBuf));
             printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(text_completion, %lldms)\033[0m\n",
                    timeBuf, (long long)tElapsed);
             fflush(stdout);
         } else if (strcmp(method, "POST") == 0 && (strcmp(path, "/v1/chat/completions") == 0 || strcmp(path, "/chat/completions") == 0)) {
-            if (!checkRequestModel(clientSock, reqBody, resolvedAlias)) {
+            ObjLlamaContext* routeCtx = ctx;
+            const char* routeAlias = resolvedAlias;
+            if (!routeRequestModel(clientSock, reqBody, &routeCtx, &routeAlias)) {
                 free(rxBuf);
                 #ifdef _WIN32
                 shutdown(clientSock, SD_SEND);
@@ -2321,7 +2571,7 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     extractLastUserPromptSnippet(chatml, promptSnippet, sizeof(promptSnippet));
 
                     printf("\033[90m[%s]\033[0m \033[1;36m--> POST\033[0m \033[1m%s\033[0m \033[90m(stream=%s, model=%s, max_tokens=%d%s) from %s\033[0m\n",
-                           timeBuf, path, isStream ? "true" : "false", resolvedAlias, maxTokens,
+                           timeBuf, path, isStream ? "true" : "false", routeAlias, maxTokens,
                            isJsonMode ? ", json_mode" : "", clientIp);
                     if (promptSnippet[0] != '\0') {
                         printf("                      \033[33m[PROMPT]\033[0m %s\n", promptSnippet);
@@ -2329,9 +2579,9 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     fflush(stdout);
 
                     if (isStream) {
-                        handleChatCompletionsStream(clientSock, ctx, chatml, resolvedAlias, maxTokens, temp, topP, includeUsage);
+                        handleChatCompletionsStream(clientSock, routeCtx, chatml, routeAlias, maxTokens, temp, topP, includeUsage);
                     } else {
-                        handleChatCompletionsNonStream(clientSock, ctx, chatml, resolvedAlias, maxTokens, temp, topP, isJsonMode);
+                        handleChatCompletionsNonStream(clientSock, routeCtx, chatml, routeAlias, maxTokens, temp, topP, isJsonMode);
                     }
                 } else {
                     char timeBuf[32];
@@ -2379,16 +2629,19 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
 // CLI handler for `rudy serve <model_file> [options]`
 int handleServeCommand(int argc, const char** argv) {
     bool showHelp = (argc < 1);
+    bool hasModelsFlag = false;
     for (int i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "--models") == 0 && i + 1 < argc) hasModelsFlag = true;
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             showHelp = true;
             break;
         }
     }
-    if (showHelp) {
-        printf("Usage: rudy serve <model_file> [options]\n\n");
+    if (showHelp && !hasModelsFlag) {
+        printf("Usage: rudy serve <model_file | models.json> [options]\n\n");
         printf("Launch zero-dependency, OpenAI-compatible AI HTTP & SSE Streaming Inference Server.\n");
-        printf("Supports .gguf, .rmdl, .safetensors, Apple MLX directories, and .onnx models.\n\n");
+        printf("Supports .gguf, .rmdl, .safetensors, Apple MLX directories, .onnx models, or a\n");
+        printf("--models JSON registry serving up to 8 models behind one port.\n\n");
         printf("Options:\n");
         printf("  --port <num>         Port to listen on (default: 8000)\n");
         printf("  --host <addr>        Host address to bind (default: 127.0.0.1)\n");
@@ -2400,11 +2653,14 @@ int handleServeCommand(int argc, const char** argv) {
         printf("  --api-key <str>      Require Bearer token authentication for API requests\n");
         printf("  --rate-limit <rpm>   Enforce rate limit in requests per minute (default: unlimited)\n");
         printf("  --no-think           Pre-close thinking tags to force immediate direct responses\n");
+        printf("  --models <file>      Serve a multi-model registry: JSON with a \"models\" array of\n");
+        printf("                       { \"id\", \"path\", \"ctx\", \"gpu_layers\" } entries (up to 8);\n");
+        printf("                       requests route to the entry matching their \"model\" field\n");
         printf("  -h, --help           Show this help message\n");
         return 0;
     }
 
-    const char* modelFile = argv[0];
+    const char* modelFile = (argc >= 1 && argv[0][0] != '-') ? argv[0] : NULL;
     int port = 8000;
     const char* host = "127.0.0.1";
     const char* modelName = NULL;
@@ -2432,6 +2688,9 @@ int handleServeCommand(int argc, const char** argv) {
             s_serveRateLimitRpm = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--no-think") == 0 || strcmp(argv[i], "--disable-thinking") == 0) {
             s_serveNoThink = true;
+        } else if (strcmp(argv[i], "--models") == 0 && i + 1 < argc) {
+            strncpy(s_serveModelsJson, argv[++i], sizeof(s_serveModelsJson) - 1);
+            s_serveModelsJson[sizeof(s_serveModelsJson) - 1] = '\0';
         }
     }
 
