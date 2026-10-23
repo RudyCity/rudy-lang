@@ -610,7 +610,8 @@ Value llamaModelInfo(ObjLlamaModel* model) {
         dictSet(dict, OBJ_VAL(copyString("description", 11)), OBJ_VAL(copyString(desc, (int)strlen(desc))));
     }
 
-    dictSet(dict, OBJ_VAL(copyString("backend", 7)), OBJ_VAL(copyString(g_llama.isDllLoaded ? "llama.cpp native hardware C-ABI" : "Rudy C11 pure GGUF engine", g_llama.isDllLoaded ? 32 : 27)));
+    const char* backendDesc = g_llama.isDllLoaded ? "llama.cpp native hardware C-ABI" : "Rudy C11 pure GGUF engine";
+    dictSet(dict, OBJ_VAL(copyString("backend", 7)), OBJ_VAL(copyString(backendDesc, (int)strlen(backendDesc))));
     dictSet(dict, OBJ_VAL(copyString("is_closed", 9)), BOOL_VAL(model->isClosed));
 
     return pop();
