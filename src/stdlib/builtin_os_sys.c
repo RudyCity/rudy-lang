@@ -352,6 +352,10 @@ static Value osPathGetmtime(int argc, Value* args) {
     return FLOAT_VAL((double)st.st_mtime);
 }
 
+/* Darwin does not always expose PATH_MAX without sys/syslimits.h. */
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 static Value osPathAbspath(int argc, Value* args) {
     if (argc < 1 || !IS_STRING(args[0])) return (argc > 0) ? args[0] : NONE_VAL;
     const char* path = AS_CSTRING(args[0]);

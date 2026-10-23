@@ -627,10 +627,10 @@ RmdlVocab* rmdlVocabDeserialize(FILE* inF, uint32_t tokenCount, uint32_t byteLen
 RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCount, uint32_t byteLen) {
     if (!data || tokenCount == 0 || byteLen < 12) return NULL;
 
-    uint32_t magic = *(const uint32_t*)data;
+    uint32_t magic; memcpy(&magic, data, 4);
     if (magic != RMDL_VOCAB_MAGIC) return NULL;
-    int32_t eos = *(const int32_t*)(data + 4);
-    int32_t bos = *(const int32_t*)(data + 8);
+    int32_t eos; memcpy(&eos, data + 4, 4);
+    int32_t bos; memcpy(&bos, data + 8, 4);
     size_t cur = 12;
 
     RmdlVocab* vocab = (RmdlVocab*)calloc(1, sizeof(RmdlVocab));
@@ -648,7 +648,7 @@ RmdlVocab* rmdlVocabDeserializeFromMemory(const uint8_t* data, uint32_t tokenCou
 
     for (uint32_t i = 0; i < tokenCount; i++) {
         if (cur + 2 > byteLen) break;
-        uint16_t slen = *(const uint16_t*)(data + cur);
+        uint16_t slen; memcpy(&slen, data + cur, 2);
         cur += 2;
         if (cur + slen > byteLen) break;
 

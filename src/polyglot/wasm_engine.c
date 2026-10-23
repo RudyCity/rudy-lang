@@ -183,8 +183,8 @@ Value wasmDecodeModule(const uint8_t* bytes, size_t size) {
         return NONE_VAL;
     }
 
-    uint32_t magic = *(const uint32_t*)bytes;
-    uint32_t version = *(const uint32_t*)(bytes + 4);
+    uint32_t magic; memcpy(&magic, bytes, 4);
+    uint32_t version; memcpy(&version, bytes + 4, 4);
 
     if (magic != WASM_MAGIC || version != WASM_VERSION) {
         runtimeError("Invalid WebAssembly magic number or version.");
@@ -230,8 +230,8 @@ Value wasmInstantiateBytes(const uint8_t* bytes, size_t size) {
         return NONE_VAL;
     }
 
-    uint32_t magic = *(const uint32_t*)bytes;
-    uint32_t version = *(const uint32_t*)(bytes + 4);
+    uint32_t magic; memcpy(&magic, bytes, 4);
+    uint32_t version; memcpy(&version, bytes + 4, 4);
     if (magic != WASM_MAGIC || version != WASM_VERSION) {
         runtimeError("WebAssembly magic header mismatch.");
         return NONE_VAL;

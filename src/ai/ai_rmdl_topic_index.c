@@ -519,7 +519,7 @@ size_t rmdlTopicIndexSerialize(const RmdlTopicIndex* idx, uint8_t* buffer, size_
 
 RmdlTopicIndex* rmdlTopicIndexDeserialize(const uint8_t* data, size_t len) {
     if (!data || len < sizeof(uint32_t)) return NULL;
-    uint32_t magic = *(const uint32_t*)data;
+    uint32_t magic; memcpy(&magic, data, 4);
     if (magic != RMDL_TOPIC_INDEX_MAGIC) return NULL;
 
     size_t headerSize = sizeof(RmdlTopicIndex) - sizeof(float*) - sizeof(RmdlCerebellumGate*);

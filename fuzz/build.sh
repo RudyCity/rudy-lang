@@ -66,6 +66,7 @@ fi
     -I"$ROOT_DIR/third_party/llama.cpp/include" \
     -I"$ROOT_DIR/third_party/llama.cpp/ggml/include" \
     "$FUZZ_DIR/compile_fuzzer.c" \
+    "$FUZZ_DIR/stubs.c" \
     $SRC_FILES \
     $QJS_SOURCES \
     -lm -lpthread -ldl \
