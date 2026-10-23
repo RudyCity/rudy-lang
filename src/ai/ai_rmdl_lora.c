@@ -17,6 +17,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <sys/types.h>
+#include <sys/stat.h>
+#else
+#include <sys/stat.h>
+#endif
 #include <math.h>
 
 #ifdef _WIN32
@@ -810,7 +816,16 @@ RmdlLoraAdapter* rmdlLoraImportPeft(const char* inDirOrPath) {
     char safeFile[512] = {0};
     char cfgFile[512] = {0};
 
-    FILE* testF = fopen(inDirOrPath, "rb");
+    /* fopen() on a directory SUCCEEDS on POSIX, so require a regular file first. */
+    bool inIsRegular = false;
+#ifdef _WIN32
+    struct _stat stInfo;
+    if (_stat(inDirOrPath, &stInfo) == 0) inIsRegular = (stInfo.st_mode & _S_IFREG) != 0;
+#else
+    struct stat stInfo;
+    if (stat(inDirOrPath, &stInfo) == 0) inIsRegular = S_ISREG(stInfo.st_mode);
+#endif
+    FILE* testF = inIsRegular ? fopen(inDirOrPath, "rb") : NULL;
     if (testF) {
         fclose(testF);
         strncpy(safeFile, inDirOrPath, sizeof(safeFile) - 1);
