@@ -192,8 +192,14 @@ void rmdlGemvQ1_0(const float* x, const void* weightBlocks, float* y, int64_t in
             for (int k = 0; k < 4; k++) {
                 uint8_t byte = row[b].qs[k]; const float* p = px + k * 8;
                 sumAll += p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6] + p[7];
-                if (byte & 0x01) sumActive += p[0]; if (byte & 0x02) sumActive += p[1]; if (byte & 0x04) sumActive += p[2]; if (byte & 0x08) sumActive += p[3];
-                if (byte & 0x10) sumActive += p[4]; if (byte & 0x20) sumActive += p[5]; if (byte & 0x40) sumActive += p[6]; if (byte & 0x80) sumActive += p[7];
+                if (byte & 0x01) sumActive += p[0];
+                if (byte & 0x02) sumActive += p[1];
+                if (byte & 0x04) sumActive += p[2];
+                if (byte & 0x08) sumActive += p[3];
+                if (byte & 0x10) sumActive += p[4];
+                if (byte & 0x20) sumActive += p[5];
+                if (byte & 0x40) sumActive += p[6];
+                if (byte & 0x80) sumActive += p[7];
             }
             total += (2.0f * sumActive - sumAll) * d;
         }

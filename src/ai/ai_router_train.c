@@ -236,7 +236,9 @@ bool rmdlRouterTrainModel(ObjDict* model, int samples, int epochs, float lr) {
     int* assign = (int*)calloc((size_t)nSamp, sizeof(int));
     if (!proj || !cent || !assign) {
         free(samp);
-        if (proj) free(proj); if (cent) free(cent); if (assign) free(assign);
+        if (proj) free(proj);
+        if (cent) free(cent);
+        if (assign) free(assign);
         return false;
     }
     for (int s = 0; s < nSamp; s++)
@@ -317,7 +319,8 @@ bool rmdlRouterTrainModel(ObjDict* model, int samples, int epochs, float lr) {
             dictSet(sd, OBJ_VAL(copyString("cb_weightB", 10)), OBJ_VAL(tB));
             pop();
         }
-        if (wA) free(wA); if (wB) free(wB);
+        if (wA) free(wA);
+        if (wB) free(wB);
     }
 
     dictSet(model, OBJ_VAL(copyString("router_trained", 14)), OBJ_VAL(copyString("true", 4)));

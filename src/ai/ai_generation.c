@@ -446,7 +446,7 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
     double rep_penalty = 1.1;
     bool noThink = false;
     bool thinkingOnly = false;
-    bool fastPath = false;
+
     const char* grammarStr = NULL;
     ObjList* stopList = NULL;
 
@@ -471,9 +471,7 @@ bool modelDispatchGenerate(ObjDict* dict, const char* methodName, int argCount, 
         if (dictGetByCString(cfg, "thinking_only", &v) && IS_BOOL(v)) {
             thinkingOnly = AS_BOOL(v);
         }
-        if (dictGetByCString(cfg, "fast_path", &v) && IS_BOOL(v)) {
-            fastPath = AS_BOOL(v);
-        }
+
         if (dictGetByCString(cfg, "grammar", &v) && IS_STRING(v)) {
             grammarStr = AS_CSTRING(v);
         }

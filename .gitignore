@@ -46,3 +46,5 @@ wordpress_live.html
 wp_posts_api.json
 scratch/
 *.stackdump
+.rudy_history
+_bench_*

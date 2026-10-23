@@ -643,10 +643,8 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
         return callValue(OBJ_VAL(nat), total);
     } else if (strcmp(fnName, "ArgumentParser") == 0) {
         Value slots[3] = {NONE_VAL, NONE_VAL, NONE_VAL};
-        bool filled[3] = {false, false, false};
         for (int i = 0; i < posArgCount && i < 3; i++) {
             slots[i] = vm.stackTop[-posArgCount + i];
-            filled[i] = true;
         }
         for (int i = 0; i < kwDict->capacity; i++) {
             DictEntry* entry = &kwDict->entries[i];
@@ -658,7 +656,6 @@ static bool executeNativeCallKw(ObjNative* nat, ObjDict* kwDict, int posArgCount
             else if (strcmp(k->chars, "epilog") == 0) p = 2;
             if (p >= 0) {
                 slots[p] = entry->value;
-                filled[p] = true;
             }
         }
         vm.stackTop -= posArgCount;

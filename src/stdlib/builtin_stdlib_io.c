@@ -635,8 +635,8 @@ static Value tempfileNamedFileNative(int argCount, Value* args) {
 
 static Value tempfileGetTempDirNative(int argCount, Value* args) {
     (void)argCount; (void)args;
-    char path[1024] = {0};
 #ifdef _WIN32
+    char path[1024] = {0};
     DWORD len = GetTempPathA(sizeof(path), path);
     if (len > 0) {
         if (path[len - 1] == '\\' || path[len - 1] == '/') path[len - 1] = '\0';

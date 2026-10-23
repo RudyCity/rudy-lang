@@ -154,11 +154,13 @@ void rmdlQuantKvCacheStoreToken(RmdlQuantKvCache* qkv,
 
         for (int64_t d = 0; d < headDim; d++) {
             int valK = (int)roundf(kHead[d] * invScaleK);
-            if (valK > 127) valK = 127; if (valK < -127) valK = -127;
+            if (valK > 127) valK = 127;
+            if (valK < -127) valK = -127;
             kDst[d] = (int8_t)valK;
 
             int valV = (int)roundf(vHead[d] * invScaleV);
-            if (valV > 127) valV = 127; if (valV < -127) valV = -127;
+            if (valV > 127) valV = 127;
+            if (valV < -127) valV = -127;
             vDst[d] = (int8_t)valV;
         }
     }

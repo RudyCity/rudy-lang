@@ -700,7 +700,9 @@ int handleModelCommand(int argc, const char** argv) {
 
             const char* loraPath = NULL;
             const char* draftPath = NULL;
+#if defined(_OPENMP)
             int nThreads = 8;
+#endif
             bool fastFlag = false;
             bool gpuFlag = false;
             for (int j = 2; j < argc; j++) {
@@ -710,7 +712,9 @@ int handleModelCommand(int argc, const char** argv) {
                 else if (strcmp(argv[j], "--fast") == 0 || strcmp(argv[j], "--no-think") == 0) fastFlag = true;
                 else if (strcmp(argv[j], "--lora") == 0 && j + 1 < argc) loraPath = argv[++j];
                 else if (strcmp(argv[j], "--draft") == 0 && j + 1 < argc) draftPath = argv[++j];
+#if defined(_OPENMP)
                 else if ((strcmp(argv[j], "--threads") == 0 || strcmp(argv[j], "-t") == 0) && j + 1 < argc) nThreads = atoi(argv[++j]);
+#endif
                 else if (strcmp(argv[j], "--gpu") == 0 || strcmp(argv[j], "--cuda") == 0) gpuFlag = true;
             }
 #if defined(_WIN32)

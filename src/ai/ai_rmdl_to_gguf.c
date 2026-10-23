@@ -435,7 +435,7 @@ bool convertRmdlToGgufEx(const char* rmdlPath, const char* ggufPath, const char*
         }
 
         int layerIdx = -1;
-        if (tensors[t].name && strstr(tensors[t].name, "blk.")) {
+        if (strstr(tensors[t].name, "blk.")) {
             sscanf(tensors[t].name, "blk.%d.", &layerIdx);
         }
         int totalLayers = (header.layerCount > 2) ? (int)header.layerCount - 2 : (int)header.layerCount;

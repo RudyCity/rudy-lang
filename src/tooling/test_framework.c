@@ -568,6 +568,9 @@ int handleRudyTestCommand(int argc, const char** argv) {
         printf("Target Directory : %s\n", targetPath);
         printf("Test Files Found : %d\n\n", fileCount);
     }
+    if (verbose) {
+        for (int i = 0; i < fileCount; i++) printf("  [file] %s\n", testFiles[i]);
+    }
 
     int filesPassed = 0;
     int filesFailed = 0;

@@ -60,12 +60,14 @@ static float* allocDequant(ObjTensor* t, int64_t n) {
 }
 
 static inline float stable_sigmoid(float x) {
-    if (x <= -80.0f) return 0.0f; if (x >= 80.0f) return 1.0f;
+    if (x <= -80.0f) return 0.0f;
+    if (x >= 80.0f) return 1.0f;
     return 1.0f / (1.0f + expf(-x));
 }
 
 static inline float stable_silu(float x) {
-    if (x <= -80.0f) return 0.0f; if (x >= 80.0f) return x;
+    if (x <= -80.0f) return 0.0f;
+    if (x >= 80.0f) return x;
     return x / (1.0f + expf(-x));
 }
 

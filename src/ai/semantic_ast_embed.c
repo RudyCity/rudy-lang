@@ -498,7 +498,7 @@ Value astEmbedCorrelate(AstEmbedIndex* idx) {
 
         bool matched = false;
         float bestScore = 0.0f;
-        const AstEntity* bestRoute = NULL;
+
 
         for (int j = 0; j < idx->count; j++) {
             const AstEntity* server = &idx->entities[j];
@@ -507,7 +507,7 @@ Value astEmbedCorrelate(AstEmbedIndex* idx) {
             float sim = vectorCosineSimilarity(client->embedding, server->embedding, AST_EMBED_DIM);
             if (sim > bestScore) {
                 bestScore = sim;
-                bestRoute = server;
+
             }
 
             if (strcmp(client->path, server->path) == 0) {

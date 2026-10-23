@@ -836,7 +836,7 @@ Value rmdlLoadModel(const char* filepath) {
     }
 
     bool streamError = false;
-    uint32_t truncatedAt = header.tensorCount;
+
     int totalLayers = 0;
     if (metaBuf && strstr(metaBuf, "layers=")) {
         sscanf(strstr(metaBuf, "layers="), "layers=%d", &totalLayers);
@@ -854,7 +854,7 @@ Value rmdlLoadModel(const char* filepath) {
             void* rawBytes = NULL;
             size_t rawLen = 0;
             int layerIdx = -1;
-            if (sTensors[t].name && strstr(sTensors[t].name, "blk.")) {
+            if (strstr(sTensors[t].name, "blk.")) {
                 sscanf(sTensors[t].name, "blk.%d.", &layerIdx);
             }
             uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
@@ -862,12 +862,12 @@ Value rmdlLoadModel(const char* filepath) {
                 (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
             if (!rmdlReadQuantizedTensorData(f, tFlags, (int64_t)sTensors[t].totalElements, &qScale, &rawBytes, &rawLen)) {
                 /* Truncated file: zero-fill this and all remaining tensors */
-                truncatedAt = t;
+
                 for (uint32_t r = t; r < header.tensorCount; r++) {
                     int64_t rshape[8];
                     for (uint32_t d = 0; d < sTensors[r].ndim && d < 8; d++) rshape[d] = (int64_t)sTensors[r].shape[d];
                     int rLayerIdx = -1;
-                    if (sTensors[r].name && strstr(sTensors[r].name, "blk.")) sscanf(sTensors[r].name, "blk.%d.", &rLayerIdx);
+                    if (strstr(sTensors[r].name, "blk.")) sscanf(sTensors[r].name, "blk.%d.", &rLayerIdx);
                     uint32_t rtFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
                         rmdlGetTensorPrecisionEx(sTensors[r].name, header.flags, sTensors[r].ndim, sTensors[r].totalElements, rLayerIdx, totalLayers) :
                         (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);
@@ -1025,7 +1025,7 @@ Value rmdlLoadModelMmap(const char* filepath) {
         int64_t shape[8];
         for (uint32_t d = 0; d < sTensors[t].ndim && d < 8; d++) shape[d] = (int64_t)sTensors[t].shape[d];
         int layerIdx = -1;
-        if (sTensors[t].name && strstr(sTensors[t].name, "blk.")) sscanf(sTensors[t].name, "blk.%d.", &layerIdx);
+        if (strstr(sTensors[t].name, "blk.")) sscanf(sTensors[t].name, "blk.%d.", &layerIdx);
         uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
             rmdlGetTensorPrecisionEx(sTensors[t].name, header.flags, sTensors[t].ndim, sTensors[t].totalElements, layerIdx, totalLayers) :
             (header.flags & ~RMDL_FLAG_OPTIMIZED_MASK);

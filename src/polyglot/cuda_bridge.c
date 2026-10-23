@@ -192,9 +192,10 @@ Value cudaFreeDeviceNative(int argCount, Value* args) {
 Value cudaMemInfoNative(int argCount, Value* args) {
     (void)argCount; (void)args;
     initCudaDriver();
+#ifdef _WIN32
     size_t freeBytes = 0;
     size_t totalBytes = 0;
-#ifdef _WIN32
+
     if (g_cudaReady && g_cuMemGetInfo) {
         if (g_cuMemGetInfo(&freeBytes, &totalBytes) == 0 && totalBytes > 0) {
             double totalMb = (double)totalBytes / (1024.0 * 1024.0);

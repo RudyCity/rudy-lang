@@ -131,10 +131,14 @@ void rmdlGemv1Bit(const float* x, const uint8_t* raw, float scale,
             if (byte == 0xFF) {
                 sumActive += px[0] + px[1] + px[2] + px[3] + px[4] + px[5] + px[6] + px[7];
             } else {
-                if (byte & 0x01) sumActive += px[0]; if (byte & 0x02) sumActive += px[1];
-                if (byte & 0x04) sumActive += px[2]; if (byte & 0x08) sumActive += px[3];
-                if (byte & 0x10) sumActive += px[4]; if (byte & 0x20) sumActive += px[5];
-                if (byte & 0x40) sumActive += px[6]; if (byte & 0x80) sumActive += px[7];
+                if (byte & 0x01) sumActive += px[0];
+                if (byte & 0x02) sumActive += px[1];
+                if (byte & 0x04) sumActive += px[2];
+                if (byte & 0x08) sumActive += px[3];
+                if (byte & 0x10) sumActive += px[4];
+                if (byte & 0x20) sumActive += px[5];
+                if (byte & 0x40) sumActive += px[6];
+                if (byte & 0x80) sumActive += px[7];
             }
         }
         for (int64_t rem = b * 8; rem < inDim; rem++) {
@@ -401,6 +405,7 @@ void rmdlGemvQ8_0_Masked(const float* x, const void* weightBlocks, float* y, int
             memset(y + r, 0, 8 * sizeof(float));
             continue;
         }
+#if defined(RUDY_HAS_AVX2)
         const RmdlBlockQ8_0* row0 = wBlocks + (r + 0) * nb;
         const RmdlBlockQ8_0* row1 = wBlocks + (r + 1) * nb;
         const RmdlBlockQ8_0* row2 = wBlocks + (r + 2) * nb;
@@ -410,7 +415,6 @@ void rmdlGemvQ8_0_Masked(const float* x, const void* weightBlocks, float* y, int
         const RmdlBlockQ8_0* row6 = wBlocks + (r + 6) * nb;
         const RmdlBlockQ8_0* row7 = wBlocks + (r + 7) * nb;
 
-#if defined(RUDY_HAS_AVX2)
         __m256 acc0 = _mm256_setzero_ps(), acc1 = _mm256_setzero_ps();
         __m256 acc2 = _mm256_setzero_ps(), acc3 = _mm256_setzero_ps();
         __m256 acc4 = _mm256_setzero_ps(), acc5 = _mm256_setzero_ps();
@@ -559,6 +563,7 @@ void rmdlGemvQ4_0_Masked(const float* x, const void* weightBlocks, float* y, int
             memset(y + r, 0, 8 * sizeof(float));
             continue;
         }
+#if defined(RUDY_HAS_AVX2)
         const RmdlBlockQ4_0* row0 = wBlocks + (r + 0) * nb;
         const RmdlBlockQ4_0* row1 = wBlocks + (r + 1) * nb;
         const RmdlBlockQ4_0* row2 = wBlocks + (r + 2) * nb;
@@ -568,7 +573,6 @@ void rmdlGemvQ4_0_Masked(const float* x, const void* weightBlocks, float* y, int
         const RmdlBlockQ4_0* row6 = wBlocks + (r + 6) * nb;
         const RmdlBlockQ4_0* row7 = wBlocks + (r + 7) * nb;
 
-#if defined(RUDY_HAS_AVX2)
         __m256 acc0 = _mm256_setzero_ps(), acc1 = _mm256_setzero_ps();
         __m256 acc2 = _mm256_setzero_ps(), acc3 = _mm256_setzero_ps();
         __m256 acc4 = _mm256_setzero_ps(), acc5 = _mm256_setzero_ps();

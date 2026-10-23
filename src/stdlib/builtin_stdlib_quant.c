@@ -696,13 +696,12 @@ static void ensureCudaLoaded(void) {
 
 static Value cudaMatmulNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return OBJ_VAL(newList());
+#ifdef _WIN32
     ObjList* a = AS_LIST(args[0]);
     ObjList* b = AS_LIST(args[1]);
     int M = (argCount >= 3 && IS_INT(args[2])) ? (int)AS_INT(args[2]) : 1;
     int N = (argCount >= 4 && IS_INT(args[3])) ? (int)AS_INT(args[3]) : b->items.count;
     int K = (argCount >= 5 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : a->items.count;
-
-#ifdef _WIN32
     ensureCudaLoaded();
     if (g_cuda_matmul && a->items.count == M * K && b->items.count == K * N) {
         float* h_A = (float*)malloc(M * K * sizeof(float));
@@ -730,9 +729,8 @@ static Value cudaRmsNormNative(int argCount, Value* args) {
     ObjList* list = AS_LIST(args[0]);
     int count = list->items.count;
     if (count == 0) return OBJ_VAL(newList());
-    double eps = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-6;
-
 #ifdef _WIN32
+    double eps = (argCount >= 2 && IS_NUMBER(args[1])) ? AS_NUMBER(args[1]) : 1e-6;
     ensureCudaLoaded();
     if (g_cuda_rmsnorm) {
         float* h_x = (float*)malloc(count * sizeof(float));
@@ -755,11 +753,10 @@ static Value cudaRmsNormNative(int argCount, Value* args) {
 
 static Value cudaSwigluNative(int argCount, Value* args) {
     if (argCount < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) return NONE_VAL;
+#ifdef _WIN32
     ObjList* gate = AS_LIST(args[0]);
     ObjList* up = AS_LIST(args[1]);
     int count = gate->items.count < up->items.count ? gate->items.count : up->items.count;
-
-#ifdef _WIN32
     ensureCudaLoaded();
     if (g_cuda_swiglu) {
         float* h_gate = (float*)malloc(count * sizeof(float));
@@ -788,9 +785,9 @@ static Value cudaSwigluNative(int argCount, Value* args) {
 
 static Value cudaGeluNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+#ifdef _WIN32
     ObjList* x = AS_LIST(args[0]);
     int N = x->items.count;
-#ifdef _WIN32
     ensureCudaLoaded();
     if (g_cuda_gelu) {
         float* h_in = (float*)malloc(N * sizeof(float));
@@ -812,13 +809,12 @@ static Value cudaGeluNative(int argCount, Value* args) {
 
 static Value cudaRopeNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_LIST(args[0])) return OBJ_VAL(newList());
+#ifdef _WIN32
     ObjList* x = AS_LIST(args[0]);
     int dim = x->items.count;
     int pos = (argCount >= 2 && IS_INT(args[1])) ? (int)AS_INT(args[1]) : 0;
     if (argCount >= 3 && IS_INT(args[2])) dim = (int)AS_INT(args[2]);
     double theta = (argCount >= 4 && IS_NUMBER(args[3])) ? AS_NUMBER(args[3]) : 10000.0;
-
-#ifdef _WIN32
     ensureCudaLoaded();
     if (g_cuda_rope) {
         float* h_in = (float*)malloc(dim * sizeof(float));
@@ -883,13 +879,12 @@ static Value cudaTernaryGemmNative(int argCount, Value* args) {
     if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
         return OBJ_VAL(newList());
     }
+#ifdef _WIN32
     ObjList* x = AS_LIST(args[0]);
     ObjList* w = AS_LIST(args[1]);
     int M = (int)AS_INT(args[2]);
     int K = (int)AS_INT(args[3]);
     float gamma = (argCount >= 5 && IS_NUMBER(args[4])) ? (float)AS_NUMBER(args[4]) : 1.0f;
-
-#ifdef _WIN32
     ensureCudaLoaded();
     if (g_cuda_ternary_gemm && x->items.count >= K && w->items.count >= M * K) {
         float* h_x = (float*)malloc((size_t)K * sizeof(float));
@@ -925,13 +920,12 @@ static Value cudaTernaryGemm2BitNative(int argCount, Value* args) {
     if (argCount < 4 || !IS_LIST(args[0]) || !IS_LIST(args[1]) || !IS_INT(args[2]) || !IS_INT(args[3])) {
         return OBJ_VAL(newList());
     }
+#ifdef _WIN32
     ObjList* x = AS_LIST(args[0]);
     ObjList* w = AS_LIST(args[1]);
     int M = (int)AS_INT(args[2]);
     int K = (int)AS_INT(args[3]);
     float gamma = (argCount >= 5 && IS_NUMBER(args[4])) ? (float)AS_NUMBER(args[4]) : 1.0f;
-
-#ifdef _WIN32
     ensureCudaLoaded();
     int row_bytes = (K + 3) / 4;
     size_t total_w_bytes = (size_t)M * (size_t)row_bytes;

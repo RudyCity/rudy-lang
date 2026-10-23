@@ -19,22 +19,14 @@ if(MSVC)
         add_compile_options(/WX)
     endif()
 else()
-    # Strictness debt (documented 2026-10-23): enforcing -Werror on Linux for
-    # the first time surfaced latent warning classes that predate the policy
-    # (MSVC /W4 has no GCC equivalents for them). Suppressed globally until
-    # each class is paid down:
-    #   -Wno-unused-result            unchecked fread/realpath/system returns (~35 sites, src/ai loaders)
-    #   -Wno-unused-variable          dead debug locals (~20 sites)
-    #   -Wno-unused-but-set-variable  window/progress locals never read (~10 sites)
-    #   -Wno-unused-function          half-wired natives pending review (polyglot/tooling)
-    #   -Wno-misleading-indentation   if-guards that read wider than they guard (src/ai kernels)
-    #   -Wno-address                  tautological &buf != NULL checks (converters)
+    # Strictness debt (documented 2026-10-23, paid down the same day): the
+    # latent warning classes that predated the -Werror policy have been fixed
+    # at the source (67 sites), so the global suppressions are gone. New code
+    # must compile clean under -Wall -Wextra (plus /W4 on MSVC) or fail CI.
     # -pedantic is dropped: it only ever fired on intentional POSIX dlsym
     # object<->function-pointer casts and long embedded test scripts, both
     # deliberate patterns that MSVC never flagged.
-    add_compile_options(-Wall -Wextra -Wno-unused-parameter
-        -Wno-unused-result -Wno-unused-variable -Wno-unused-but-set-variable
-        -Wno-unused-function -Wno-misleading-indentation -Wno-address)
+    add_compile_options(-Wall -Wextra -Wno-unused-parameter)
     # -ffast-math is deliberately NOT used: it implies -ffinite-math-only,
     # which makes isnan()/NaN self-comparisons constant-fold to false and
     # breaks the language runtime's NaN semantics (getNumberArg, NaN checks).

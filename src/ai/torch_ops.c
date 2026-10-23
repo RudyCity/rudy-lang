@@ -1368,14 +1368,14 @@ Value functionalPadNative(int argCount, Value* args) {
     for (int i = 0; i < in->ndim; i++) outShape[i] = in->shape[i];
 
     int64_t padBefore[8] = {0};
-    int64_t padAfter[8] = {0};
+
 
     for (int p = 0; p < padPairs && p < in->ndim; p++) {
         int dim = in->ndim - 1 - p;
         int64_t p0 = IS_NUMBER(padList->items.values[p * 2]) ? (int64_t)AS_NUMBER(padList->items.values[p * 2]) : 0;
         int64_t p1 = IS_NUMBER(padList->items.values[p * 2 + 1]) ? (int64_t)AS_NUMBER(padList->items.values[p * 2 + 1]) : 0;
         padBefore[dim] = p0;
-        padAfter[dim] = p1;
+
         outShape[dim] = in->shape[dim] + p0 + p1;
     }
 

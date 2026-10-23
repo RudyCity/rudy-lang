@@ -67,10 +67,10 @@ static uint32_t adler32Checksum(const void* data, size_t len) {
 
 
 static inline void rmdlProcessTensorTransform(float* buf, uint64_t count, const GgufInternalTensor* t, float pruneRatio, int lowRankDim) {
-    if (pruneRatio > 0.0f && t->name && strstr(t->name, "weight") && !strstr(t->name, "norm")) {
+    if (pruneRatio > 0.0f && strstr(t->name, "weight") && !strstr(t->name, "norm")) {
         rmdlApplyMagnitudePruning(buf, (size_t)count, pruneRatio, NULL);
     }
-    if (lowRankDim > 0 && t->ndim == 2 && count == t->totalElements && t->name && strstr(t->name, "weight") && !strstr(t->name, "norm") && !strstr(t->name, "embd")) {
+    if (lowRankDim > 0 && t->ndim == 2 && count == t->totalElements && strstr(t->name, "weight") && !strstr(t->name, "norm") && !strstr(t->name, "embd")) {
         int rows = (int)t->shape[0];
         int cols = (int)t->shape[1];
         if (rows > 0 && cols > 0 && (size_t)rows * (size_t)cols == (size_t)count) {

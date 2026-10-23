@@ -262,7 +262,7 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
             FSEEK64(fIn, (int64_t)tensors[t].offset, SEEK_SET);
 
             int layerIdx = -1;
-            if (tensors[t].name && strstr(tensors[t].name, "blk.")) {
+            if (strstr(tensors[t].name, "blk.")) {
                 sscanf(tensors[t].name, "blk.%d.", &layerIdx);
             }
             uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?
@@ -418,7 +418,7 @@ bool convertRmdlToSafetensorsEx(const char* rmdlPath, const char* safetensorsPat
                 FSEEK64(fIn, (int64_t)tensors[t].offset, SEEK_SET);
 
                 int layerIdx = -1;
-                if (tensors[t].name && strstr(tensors[t].name, "blk.")) {
+                if (strstr(tensors[t].name, "blk.")) {
                     sscanf(tensors[t].name, "blk.%d.", &layerIdx);
                 }
                 uint32_t tFlags = (header.flags & RMDL_FLAG_MIXED_PRECISION) ?

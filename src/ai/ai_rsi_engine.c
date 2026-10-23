@@ -452,12 +452,10 @@ Value rsiStepNative(int argCount, Value* args) {
 
     Value vCfg = NONE_VAL;
     double regTol = 0.02;
-    double lr = 0.001;
     if (dictGetStr(session, "config", &vCfg) && IS_DICT(vCfg)) {
         ObjDict* cfg = AS_DICT(vCfg);
         Value v;
         if (dictGetStr(cfg, "regression_tolerance", &v) && IS_NUMBER(v)) regTol = AS_NUMBER(v);
-        if (dictGetStr(cfg, "learning_rate", &v) && IS_NUMBER(v)) lr = AS_NUMBER(v);
     }
 
     int nextGen = currentGen + 1;
