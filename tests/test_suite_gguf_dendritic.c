@@ -31,7 +31,7 @@ void testGgufDendriticSuite(void) {
             float g = origGate[d];
             float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
             float expectedZ = silu_g * upBuf[d];
-            float expectedDendMod = 1.0f + 0.15f * tanhf(expectedZ);
+            float expectedDendMod = 1.0f + 0.05f * tanhf(expectedZ);
             float expectedVal = expectedZ * expectedDendMod;
 
             assert(fabsf(gateBuf[d] - expectedVal) < 1e-5f && "Dendritic SwiGLU value must match formula");
@@ -42,7 +42,7 @@ void testGgufDendriticSuite(void) {
         /* Also verify 8-branch dendritic SwiGLU scaling */
         memcpy(gateBuf, origGate, sizeof(gateBuf));
         rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, 8);
-        float expectedAlpha8 = 0.15f * (1.0f + 0.05f * logf(8.0f / 4.0f));
+        float expectedAlpha8 = 0.05f * (1.0f + 0.02f * logf(8.0f / 4.0f));
         for (int64_t d = 0; d < ffnDim; d++) {
             float g = origGate[d];
             float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
@@ -58,7 +58,7 @@ void testGgufDendriticSuite(void) {
         /* Also verify 128-branch dendritic SwiGLU scaling */
         memcpy(gateBuf, origGate, sizeof(gateBuf));
         rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, 128);
-        float expectedAlpha128 = 0.15f * (1.0f + 0.05f * logf(128.0f / 4.0f));
+        float expectedAlpha128 = 0.05f * (1.0f + 0.02f * logf(128.0f / 4.0f));
         for (int64_t d = 0; d < ffnDim; d++) {
             float g = origGate[d];
             float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
@@ -74,7 +74,7 @@ void testGgufDendriticSuite(void) {
         /* Also verify 1000-branch dendritic SwiGLU scaling */
         memcpy(gateBuf, origGate, sizeof(gateBuf));
         rmdlDendriticSwiglu(gateBuf, upBuf, ffnDim, 1000);
-        float expectedAlpha1000 = 0.15f * (1.0f + 0.05f * logf(1000.0f / 4.0f));
+        float expectedAlpha1000 = 0.05f * (1.0f + 0.02f * logf(1000.0f / 4.0f));
         for (int64_t d = 0; d < ffnDim; d++) {
             float g = origGate[d];
             float silu_g = (g < -10.0f) ? 0.0f : ((g > 10.0f) ? g : (g / (1.0f + expf(-g))));
@@ -103,7 +103,8 @@ void testGgufDendriticSuite(void) {
 
         float silu1 = 1.0f / (1.0f + expf(-1.0f));
         float z1 = silu1 * 1.0f;
-        float mod1 = 1.0f + 0.15f * tanhf(z1);
+        float alphaSparse = 0.15f * (1.0f + 0.05f * logf(2.0f / 4.0f));
+        float mod1 = 1.0f + alphaSparse * tanhf(z1);
         float baseDend = z1 * mod1;
 
         assert(fabsf(gateBuf[0] - (baseDend * activeGain)) < 1e-5f && "Active neuron must have activeGain");

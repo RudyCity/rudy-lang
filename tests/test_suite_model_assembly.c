@@ -89,10 +89,15 @@ void testNeuralAssemblySuite(void) {
     // 8. C API Verification: Verify .rasm file on disk has valid assembly sections
     FILE* f = fopen("build/test_model.rasm", "r");
     assert(f != NULL && "build/test_model.rasm exists");
-    char buffer[4096];
-    size_t n = fread(buffer, 1, sizeof(buffer) - 1, f);
+    fseek(f, 0, SEEK_END);
+    long fsize = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    assert(fsize > 0 && "rasm file is not empty");
+    char* buffer = (char*)malloc((size_t)fsize + 1);
+    assert(buffer != NULL && "rasm read buffer allocated");
+    size_t n = fread(buffer, 1, (size_t)fsize, f);
     fclose(f);
-    buffer[n] = '\0';
+    buffer[n] = 0;
 
     assert(strstr(buffer, "; Rudy Neural Assembly (.rasm)") != NULL && "contains header banner");
     assert(strstr(buffer, "section .rodata align=32") != NULL && "contains .rodata section");
@@ -104,6 +109,7 @@ void testNeuralAssemblySuite(void) {
     assert(strstr(buffer, "rudy_model_backward:") != NULL && "contains backward label");
     assert(strstr(buffer, "rudy_model_step_sgd:") != NULL && "contains step_sgd label");
     assert(strstr(buffer, "vmovups") != NULL && "contains AVX2 SIMD instructions");
+    free(buffer);
 
     // 9. C API Verification: Convert .rmdl to .rasm
     bool convOk = rasmExportModelFromRmdl("build/test_model_export.rmdl", "build/test_converted.rasm", NULL);

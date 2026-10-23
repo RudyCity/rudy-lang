@@ -437,6 +437,17 @@ if(TARGET llama)
 endif()
 
 # H-1: Cross-platform test binaries.
+# assert() is the test oracle (279 call sites in tests/), and src/ has zero
+# assert() calls of its own, so strip the NDEBUG that CMAKE_*_FLAGS_RELEASE
+# injects project-wide. A broken test found live: swapped handle_request args
+# returned 404 yet passed 219/219 on Windows Release with NDEBUG.
+string(REPLACE "/DNDEBUG" "" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+string(REPLACE "-DNDEBUG" "" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+string(REPLACE "/DNDEBUG" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+string(REPLACE "-DNDEBUG" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+string(REPLACE "/DNDEBUG" "" CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO}")
+string(REPLACE "-DNDEBUG" "" CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO}")
+
 # Each test links only against the platform layer it needs, NOT the full interpreter,
 # so they remain focused regression tests for the OS abstraction boundary.
 if(WIN32)

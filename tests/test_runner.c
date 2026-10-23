@@ -1,3 +1,7 @@
+#ifdef NDEBUG
+#error "rudy_test must never be built with NDEBUG: assert() is the test oracle"
+#endif
+
 #include "rudy/common.h"
 #include "rudy/tooling/cli.h"
 #include "rudy/frontend/compiler.h"

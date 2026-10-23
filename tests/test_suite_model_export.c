@@ -659,7 +659,7 @@ void testModelExportAndInferenceSuite(void) {
         Value methodVal = OBJ_VAL(copyString("POST", 4));
         push(methodVal);
 
-        Value handleArgs[4] = { OBJ_VAL(server), pathVal, methodVal, reqBodyVal };
+        Value handleArgs[4] = { OBJ_VAL(server), methodVal, pathVal, reqBodyVal };
         Value respVal = torchServingHandleRequestNative(4, handleArgs);
         assert(IS_STRING(respVal) && "Server handle_request must return string");
         const char* respStr = AS_CSTRING(respVal);
