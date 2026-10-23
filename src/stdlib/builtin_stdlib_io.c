@@ -410,7 +410,7 @@ bool pathlibDispatchMethod(Value receiver, const char* methodName, int argCount,
 #ifdef _WIN32
         _fullpath(full, pStr, sizeof(full));
 #else
-        realpath(pStr, full);
+        { char* rp = realpath(pStr, NULL); if (rp != NULL) { snprintf(full, sizeof(full), "%s", rp); free(rp); } } /* realpath(NULL): glibc fortify aborts on sub-PATH_MAX buffers */
 #endif
         *outResult = makePathObj(copyString(full[0] ? full : pStr, (int)strlen(full[0] ? full : pStr)));
         return true;

@@ -613,11 +613,13 @@ int setExamplesToProjectEx(const char* targetDir, bool forceDownload, bool asRud
             isSame = true;
         }
 #else
-        char fullSrc[1024] = {0};
-        char fullDst[1024] = {0};
-        if (realpath(srcDir, fullSrc) && realpath(dstExamplesDir, fullDst)) {
-            if (strcmp(fullSrc, fullDst) == 0) isSame = true;
+        char* fullSrc = realpath(srcDir, NULL);
+        char* fullDst = realpath(dstExamplesDir, NULL);
+        if (fullSrc != NULL && fullDst != NULL && strcmp(fullSrc, fullDst) == 0) {
+            isSame = true;
         }
+        free(fullSrc);
+        free(fullDst);
 #endif
         if (isSame) {
             printf("  [✓] Verified Rudy examples already present at '%s'.\n", dstExamplesDir);
