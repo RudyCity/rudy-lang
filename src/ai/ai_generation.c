@@ -575,7 +575,16 @@ Value torchModelChatNative(int argCount, Value* args) {
 }
 
 static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* prompt, int maxTokens, double temp, bool pureMode, const char* loraPath, bool useMmap, int nvmeCacheMb, bool useGpu) {
-    initVM();
+    /* Embedded-safe CLI entry (memory paydown): this entry used to boot a VM
+     * unconditionally, which under 'rudy model run' (main.c already owns a
+     * live VM) tore the caller's heap down mid-run - the write barrier then
+     * dereferenced freed objects (gcWriteBarrierSlow UAF) and vocab strings
+     * parsed in that window outlived their owners (the measured 8.8KB LSan
+     * orphan). Adopt a live VM instead; only a bare caller (embedding host
+     * that never called rudy_init) boots one and tears it down - symmetric
+     * ownership, the same pattern as the doctor scan's local init/free. */
+    bool vmOwner = (vm.objects == NULL);
+    if (vmOwner) initVM();
     Value loaded = NONE_VAL;
     const char* ext = strrchr(modelPath, '.');
     if (ext && strcmp(ext, ".rasm") == 0) {
@@ -587,6 +596,7 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
     }
     if (IS_NONE(loaded) || !IS_DICT(loaded)) {
         fprintf(stderr, "Error: Failed to load model '%s' for text generation.\n", modelPath);
+        if (vmOwner) freeVM();
         return 1;
     }
     ObjDict* mDict = AS_DICT(loaded);
@@ -652,6 +662,7 @@ static int rmdlRunTextGenerationCliInternal(const char* modelPath, const char* p
            formatTitle, modelPath, prompt, outText, elapsedMs, modeTitle);
     if (useMmap) rmdlUnmapModel(mDict);
     pop(); // loaded
+    if (vmOwner) freeVM();
     return 0;
 }
 
@@ -672,11 +683,16 @@ int rmdlRunTextGenerationCliPure(const char* modelPath, const char* prompt, int 
 }
 
 int rmdlRunTextGenerationCliSpeculative(const char* modelPath, const char* draftPath, const char* prompt, int maxTokens, double temp, const char* loraPath, bool useGpu) {
-    initVM();
+    /* Same embedded-safe ownership contract as rmdlRunTextGenerationCliInternal
+     * above: adopt a live VM when the process already runs one, boot + free a
+     * own VM only when bare. */
+    bool vmOwner = (vm.objects == NULL);
+    if (vmOwner) initVM();
 
     Value targetLoaded = rmdlLoadModel(modelPath);
     if (IS_NONE(targetLoaded) || !IS_DICT(targetLoaded)) {
         fprintf(stderr, "Error: Failed to load target model '%s' for speculative decoding.\n", modelPath);
+        if (vmOwner) freeVM();
         return 1;
     }
     ObjDict* targetDict = AS_DICT(targetLoaded);
@@ -739,6 +755,7 @@ int rmdlRunTextGenerationCliSpeculative(const char* modelPath, const char* draft
 
     if (draftDict) pop(); // draftLoaded
     pop(); // targetLoaded
+    if (vmOwner) freeVM();
     return 0;
 }
 

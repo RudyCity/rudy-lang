@@ -7,11 +7,13 @@
 # exempted the same way the fuzz and example jobs exempt it.
 leak:libpython
 #
-# TEMPORARY - rmdl vocab orphans: the model-CLI entry points (rudy model
-# generate/inference, retrain) call initVM() while the caller's VM is
-# mid-interpret, freeing the live heap under the running interpreter (an
-# isolated ASan run reproduces a heap-use-after-free in gcWriteBarrierSlow).
-# Vocabs loaded by transformer contexts created in that window can outlive
-# their owners. Measured 2026-10-24: 8,832 bytes / 23 objects across 6
-# suites. Remove this rule when the embedded-safe CLI entry design lands.
+# TEMPORARY - rmdl companion-vocab orphans: suites export .rmdl models into
+# build/ next to .gguf conversion outputs, so eager transformer contexts
+# pick up a companion .gguf vocab (rmdlVocabParseFromGguf) whose owning
+# context is not reached by the suite teardown paths. Measured at the
+# embedded-safe-CLI-entry HEAD (which removed the mid-run initVM churn this
+# class used to ride on and shrank it from 8,832 bytes / 23 objects to
+# ~1.9KB / 5 objects, one per eager load in the model-export and
+# distill-retrain suites). Tracked follow-up: pin the companion-vocab owner
+# and free it with its context; remove this rule when that lands.
 leak:rmdlVocabParseFromGguf
