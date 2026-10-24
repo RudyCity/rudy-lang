@@ -710,8 +710,16 @@ static void freeObject(Obj* object) {
                 aiDeviceTrackCudaFree(bytes);
                 if (tensor->intParam3 == 1) {
                     cudaAutogradFree(tensor->gpuPointer);
-                } else if (tensor->intParam3 == 2) {
-                    rmdlCudaFreeWeights(tensor->gpuPointer);
+                } else if (tensor->intParam2) {
+                    /* Tag 2 is shared: rmdlTensorUploadToGpu keeps the raw
+                     * quantized host buffer (plain malloc, intParam2-tagged)
+                     * in gpuPointer for CPU fallback, while tensorToGpu's
+                     * host fallback stores a gpuAlloc'd FP64 buffer there.
+                     * Dispatch on the intParam2 discriminator the rest of
+                     * this file uses; the old rmdlCudaFreeWeights() call fed
+                     * a raw buffer to a weights-struct deallocator and
+                     * silently leaked both flavors when CUDA was absent. */
+                    free(tensor->gpuPointer);
                 } else {
                     gpuFree(tensor->gpuPointer);
                 }

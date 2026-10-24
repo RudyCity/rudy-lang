@@ -1,0 +1,17 @@
+# LeakSanitizer suppressions for the full-suite ASan job (ci.yml "asan").
+#
+# leak:libpython - the lazy CPython bridge holds the interpreter for the
+# process lifetime by design (pyResetBridge never finalizes; re-init after
+# Py_Finalize is unsupported with third-party extensions like numpy), so
+# the interpreter's one-time state (~590KB when py.* natives run) is
+# exempted the same way the fuzz and example jobs exempt it.
+leak:libpython
+#
+# TEMPORARY - rmdl vocab orphans: the model-CLI entry points (rudy model
+# generate/inference, retrain) call initVM() while the caller's VM is
+# mid-interpret, freeing the live heap under the running interpreter (an
+# isolated ASan run reproduces a heap-use-after-free in gcWriteBarrierSlow).
+# Vocabs loaded by transformer contexts created in that window can outlive
+# their owners. Measured 2026-10-24: 8,832 bytes / 23 objects across 6
+# suites. Remove this rule when the embedded-safe CLI entry design lands.
+leak:rmdlVocabParseFromGguf

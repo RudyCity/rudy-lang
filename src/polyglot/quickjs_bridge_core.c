@@ -65,9 +65,20 @@ void qjsRuntimeFree(QuickJSRuntime* qrt) {
     free(qrt);
 }
 
+/* Process-exit teardown for the lazily-created default runtime. LSan's
+ * own atexit hook is registered before main, so this user handler runs
+ * first: the JS heap (runtime + context + std handlers, ~220KB in the
+ * ASan suite probe) is freed before the leak check fires. */
+static void qjsDefaultRuntimeAtExit(void) {
+    if (g_defaultRuntime != NULL) {
+        qjsRuntimeFree(g_defaultRuntime);
+    }
+}
+
 QuickJSRuntime* qjsGetDefaultRuntime(void) {
     if (!g_defaultRuntime) {
         g_defaultRuntime = qjsRuntimeNew();
+        atexit(qjsDefaultRuntimeAtExit);
     }
     return g_defaultRuntime;
 }

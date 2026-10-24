@@ -172,6 +172,11 @@ static Value quickjsRuntimeNative(int argCount, Value* args) {
         runtimeError("Failed to create isolated QuickJS runtime.");
         return NONE_VAL;
     }
+    /* The isolated runtime escapes the GC object system (the dict keeps
+     * only the raw pointer as an int), so a dropped runtime dict used to
+     * leak the whole JS heap. Track it with the VM external-resource
+     * registry - freeVM() drains it with qjsRuntimeFree(). */
+    trackVmResource(rt, (VmResourceCloser)qjsRuntimeFree);
     if (memoryLimitMB > 0) {
         qjsSetMemoryLimit(rt, (size_t)memoryLimitMB * 1024 * 1024);
     }

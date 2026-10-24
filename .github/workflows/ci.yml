@@ -207,22 +207,23 @@ jobs:
 
       - name: Run unit tests under ASan
         env:
-          # Leak detection stays off HERE for now: the rmdl model-loader
-          # teardown class that dominated the suite's LSan report
-          # (~2.4GB: transformer/mmap state outside the GC object system,
-          # dropped when a suite's VM lifetime ends) is PAID DOWN - the VM
-          # external-resource registry tracks every mmap handle and
-          # transformer context from creation and drains them at
-          # freeVM()/re-init (fuzz/leak_driver_rmdl: all three modes exit
-          # LSan-clean; it measured 79.5MB/112 allocs on the ctx path
-          # before the fix). Turning detection ON for the whole suite is
-          # the natural follow-up once the remaining stragglers are
-          # measured. The compile() path and the VM init/teardown core
-          # ARE proven leak-clean (lazy CPython bridge, initVM re-init
-          # reclaim); the fuzz job below enforces leak detection for
-          # real, and the example steps keep it on.
+          # Leak detection is ON for the suite (flipped 2026-10-24 once the
+          # stragglers were measured and paid down: the full 219-suite ASan
+          # run went from 830,615 bytes / 590 objects to 594,951 bytes / 505;
+          # the tensor-destructor misdispatch and the never-freed QuickJS
+          # runtimes died in the same round). fuzz/lsan.supp documents the
+          # two measured remainders: the CPython interpreter's one-time
+          # state (~586KB - the lazy bridge holds the interpreter for the
+          # process lifetime by design; the same leak:libpython exemption
+          # the fuzz and example jobs use) and a TEMPORARY 8.8KB rmdl
+          # vocab-orphan class tied to the model-CLI paths re-initializing
+          # the VM mid-interpret (their initVM() frees the live heap under
+          # the running interpreter - an isolated ASan run reproduces a
+          # heap-use-after-free in gcWriteBarrierSlow; remove the rule when
+          # the embedded-safe CLI entry design lands).
           # The corruption hunt (this job's purpose) is unaffected.
-          ASAN_OPTIONS: detect_leaks=0
+          ASAN_OPTIONS: detect_leaks=1
+          LSAN_OPTIONS: suppressions=fuzz/lsan.supp
         run: |
           set +e
           ./build-asan/rudy_test 2>&1 | tee asan-rudy_test.log
