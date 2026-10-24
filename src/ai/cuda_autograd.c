@@ -82,6 +82,8 @@ static fn_cuda_huber_loss_bwd g_cudaHuberLossBwd = NULL;
 static fn_cuda_elem_math_fwd g_cudaElemMathFwd = NULL;
 static fn_cuda_elem_binary_fwd g_cudaElemBinaryFwd = NULL;
 static fn_cuda_norm_fwd g_cudaNormFwd = NULL;
+typedef int (*fn_cuda_total_mem_mb)(void);
+static fn_cuda_total_mem_mb g_cudaTotalMemMb = NULL;
 typedef int (*fn_cuda_device_memset)(void*, int, size_t);
 typedef int (*fn_cuda_transpose)(const double*, double*, int, int);
 static fn_cuda_device_memset g_cudaDeviceMemset = NULL;
@@ -129,6 +131,7 @@ bool cudaAutogradInit(void) {
         g_cudaHuberLossFwd = (fn_cuda_huber_loss_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_huber_loss_forward_f64");
         g_cudaHuberLossBwd = (fn_cuda_huber_loss_bwd)GetProcAddress(g_cudaDll, "rudy_cuda_huber_loss_backward_f64");
         g_cudaElemMathFwd = (fn_cuda_elem_math_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_elem_math_f64");
+        g_cudaTotalMemMb = (fn_cuda_total_mem_mb)GetProcAddress(g_cudaDll, "rudy_cuda_total_mem_mb");
         g_cudaElemBinaryFwd = (fn_cuda_elem_binary_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_elem_binary_f64");
         g_cudaNormFwd = (fn_cuda_norm_fwd)GetProcAddress(g_cudaDll, "rudy_cuda_norm_f64");
 
@@ -170,6 +173,7 @@ bool cudaAutogradInit(void) {
         g_cudaHuberLossBwd = (fn_cuda_huber_loss_bwd)dlsym(g_cudaDll, "rudy_cuda_huber_loss_backward_f64");
         g_cudaElemMathFwd = (fn_cuda_elem_math_fwd)dlsym(g_cudaDll, "rudy_cuda_elem_math_f64");
         g_cudaElemBinaryFwd = (fn_cuda_elem_binary_fwd)dlsym(g_cudaDll, "rudy_cuda_elem_binary_f64");
+        g_cudaTotalMemMb = (fn_cuda_total_mem_mb)dlsym(g_cudaDll, "rudy_cuda_total_mem_mb");
         g_cudaNormFwd = (fn_cuda_norm_fwd)dlsym(g_cudaDll, "rudy_cuda_norm_f64");
 
         if (g_cudaIsAvail != NULL && g_cudaLinearFwd != NULL) {
@@ -369,8 +373,9 @@ static bool cudaAutogradResidentEnabled(void) {
  * bytes of tracked device mirrors. When a new pin would exceed the budget the
  * least-recently-used mirror is evicted: device sync, host-mirror refresh
  * (D2H), flag detach, then free. An evicted tensor simply falls back to
- * per-call staging until its next CUDA op re-pins it. Budget 0/unset keeps
- * P2-2c behavior (pin until GC frees the tensor). */
+ * per-call staging until its next CUDA op re-pins it. P2-2e: an unset
+ * budget defaults to 25% of total VRAM (min 256 MB); an explicit 0 (or a
+ * DLL without the VRAM query) keeps the unlimited pin-until-GC behavior. */
 #define RUDY_RESIDENT_MAX_SLOTS 4096
 typedef struct ResidencyEntry {
     ObjTensor* t;                /* owning tensor (NULL = free slot) */
@@ -387,11 +392,27 @@ static int g_residencyBudgetCached = -1;
 
 static size_t residencyBudgetBytes(void) {
     if (g_residencyBudgetCached == -1) {
-        const char* s = getenv("RUDY_CUDA_RESIDENT_BUDGET");
         g_residencyBudgetCached = 1;
+        const char* s = getenv("RUDY_CUDA_RESIDENT_BUDGET");
         if (s != NULL && *s != '\0') {
             long v = atol(s);
-            if (v > 0) g_residencyBudgetBytes = (size_t)v * (size_t)(1024 * 1024);
+            if (v > 0) {
+                g_residencyBudgetBytes = (size_t)v * (size_t)(1024 * 1024);
+                return g_residencyBudgetBytes;
+            }
+            if (v == 0) return g_residencyBudgetBytes; /* explicit 0 = unlimited */
+        }
+        /* P2-2e: unset budget defaults to 25% of total VRAM (min 256 MB) so
+         * opt-in residency cannot OOM the device by pinning without bound.
+         * A DLL without rudy_cuda_total_mem_mb keeps the old unlimited
+         * behavior (g_cudaTotalMemMb == NULL). */
+        if (g_cudaTotalMemMb != NULL) {
+            int totalMb = g_cudaTotalMemMb();
+            if (totalMb > 0) {
+                size_t quarter = ((size_t)totalMb / 4) * (size_t)(1024 * 1024);
+                size_t floorBytes = (size_t)256 * (size_t)(1024 * 1024);
+                g_residencyBudgetBytes = (quarter > floorBytes) ? quarter : floorBytes;
+            }
         }
     }
     return g_residencyBudgetBytes;

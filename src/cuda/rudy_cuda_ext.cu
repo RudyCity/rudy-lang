@@ -456,6 +456,24 @@ __global__ void elem_math_fwd_f64_kernel(const double* X, double* Y, int N, int 
             case 12: // abs
                 y = fabs(x);
                 break;
+            case 13: // scalar_add (P2-2e/KI-21)
+                y = x + scalar_param;
+                break;
+            case 14: // scalar_sub (x - s)
+                y = x - scalar_param;
+                break;
+            case 15: // scalar_mul (x * s)
+                y = x * scalar_param;
+                break;
+            case 16: // scalar_div (x / s)
+                y = (scalar_param != 0.0) ? (x / scalar_param) : 0.0;
+                break;
+            case 17: // scalar_rsub (s - x)
+                y = scalar_param - x;
+                break;
+            case 18: // scalar_rdiv (s / x)
+                y = (x != 0.0) ? (scalar_param / x) : 0.0;
+                break;
             default:
                 y = x;
                 break;
@@ -479,6 +497,10 @@ __global__ void elem_binary_fwd_f64_kernel(const double* A, const double* B, dou
             case 5: c = (a >= b) ? 1.0 : 0.0; break;
             case 6: c = (a < b)  ? 1.0 : 0.0; break;
             case 7: c = (a <= b) ? 1.0 : 0.0; break;
+            case 8: c = a + b; break;   /* P2-2e/KI-21 */
+            case 9: c = a - b; break;
+            case 10: c = a * b; break;
+            case 11: c = (b != 0.0) ? (a / b) : 0.0; break;
             default: c = 0.0; break;
         }
         C[idx] = c;
@@ -1059,6 +1081,14 @@ RUDY_CUDA_EXPORT int rudy_cuda_elem_binary_f64(const double* A, const double* B,
     if (free_A) cudaFree(d_A);
     if (free_B) cudaFree(d_B);
     return 1;
+}
+
+/* P2-2e: total device memory in MB (residency budget default = 25% VRAM).
+ * Returns 0 when the query fails (engine then keeps the budget unlimited). */
+RUDY_CUDA_EXPORT int rudy_cuda_total_mem_mb(void) {
+    size_t freeBytes = 0, totalBytes = 0;
+    if (cudaMemGetInfo(&freeBytes, &totalBytes) != cudaSuccess) return 0;
+    return (int)(totalBytes / ((size_t)1024 * (size_t)1024));
 }
 
 RUDY_CUDA_EXPORT int rudy_cuda_norm_f64(const double* X, double* out_val, int N, double p) {

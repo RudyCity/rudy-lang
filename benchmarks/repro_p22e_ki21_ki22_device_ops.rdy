@@ -1,0 +1,166 @@
+# repro_p22e_ki21_ki22_device_ops.rdy - P2-2e: device elementwise paths
+# (KI-21) + flash_attention_2 device route and shape validation (KI-22).
+#
+# Run in DEFAULT mode; also part of the regression battery under
+# RUDY_CUDA_RESIDENT=1 (optionally + RUDY_CUDA_RESIDENT_BUDGET).
+#
+# Checks: every device-tensor result is compared against a host-tensor
+# reference computed with the same expression; the absolute difference of
+# the sums must stay under TOL. Pre-P2-2e this file SIGSEGVs at [1]
+# (q_c * 0.3) and at [3] (FA2 on device tensors).
+#
+# Style note (see KNOWN-ISSUES.md): bind every temporary to a named
+# variable - method-missing inside a binary expression crashes.
+import torch
+
+TOL = 1e-9
+worst = 0.0
+
+print("== [1] KI-21 scalar elementwise on device tensors ==")
+q = torch.randn([2, 4, 8])
+tq = q * 1.0
+q_c = q.to("cuda")
+
+r = q_c * 0.3
+rs = r.sum().item()
+th = tq * 0.3
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  scalar_mul   diff", d)
+if d > worst: worst = d
+
+r = q_c + 2.0
+rs = r.sum().item()
+th = tq + 2.0
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  scalar_add   diff", d)
+if d > worst: worst = d
+
+r = q_c - 1.5
+rs = r.sum().item()
+th = tq - 1.5
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  scalar_sub   diff", d)
+if d > worst: worst = d
+
+r = 1.5 - q_c
+rs = r.sum().item()
+th = 1.5 - tq
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  scalar_rsub  diff", d)
+if d > worst: worst = d
+
+r = q_c / 2.0
+rs = r.sum().item()
+th = tq / 2.0
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  scalar_div   diff", d)
+if d > worst: worst = d
+
+r = 8.0 / q_c
+rs = r.sum().item()
+th = 8.0 / tq
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  scalar_rdiv  diff", d)
+if d > worst: worst = d
+
+print("== [2] KI-21 binary elementwise on device tensors ==")
+b = torch.randn([2, 4, 8])
+tb = b * 1.0
+b_c = b.to("cuda")
+
+r = q_c * b_c
+rs = r.sum().item()
+th = tq * tb
+hs = th.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  binary_mul   diff", d)
+if d > worst: worst = d
+
+r2 = r + q_c
+rs = r2.sum().item()
+th2 = th + tq
+hs = th2.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  binary_add   diff", d)
+if d > worst: worst = d
+
+r3 = r2 - b_c
+rs = r3.sum().item()
+th3 = th2 - tb
+hs = th3.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  binary_sub   diff", d)
+if d > worst: worst = d
+
+r4 = r3 / b_c
+rs = r4.sum().item()
+th4 = th3 / tb
+hs = th4.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  binary_div   diff", d)
+if d > worst: worst = d
+
+print("== [3] mixed device/host binary ==")
+r5 = q_c * tb
+rs = r5.sum().item()
+th5 = tq * tb
+hs = th5.sum().item()
+d = rs - hs
+if d < 0.0: d = 0.0 - d
+print("  mixed_mul    diff", d)
+if d > worst: worst = d
+
+print("== [4] KI-22 flash_attention_2 ==")
+v = torch.randn([2, 4, 8])
+tv = v * 1.0
+v_c = v.to("cuda")
+
+o1 = torch.nn.functional.flash_attention_2(tq, tb, tv)
+o2 = torch.nn.functional.flash_attention_2(q_c, b_c, v_c)
+s1 = o1.sum().item()
+s2 = o2.sum().item()
+d = s1 - s2
+if d < 0.0: d = 0.0 - d
+print("  fa2_3d       diff", d)
+if d > worst: worst = d
+
+p = torch.randn([8, 4])
+tp = p * 1.0
+p_c = p.to("cuda")
+k2 = torch.randn([8, 4])
+tk2 = k2 * 1.0
+k2_c = k2.to("cuda")
+v2 = torch.randn([8, 4])
+tv2 = v2 * 1.0
+v2_c = v2.to("cuda")
+
+o3 = torch.nn.functional.flash_attention_2(tp, tk2, tv2)
+o4 = torch.nn.functional.flash_attention_2(p_c, k2_c, v2_c)
+s3 = o3.sum().item()
+s4 = o4.sum().item()
+d = s3 - s4
+if d < 0.0: d = 0.0 - d
+print("  fa2_2d       diff", d)
+if d > worst: worst = d
+
+print("WORST-DIFF", worst)
+if worst <= TOL:
+  print("P2E-ALL-PASS")
+else:
+  print("P2E-FAIL")

@@ -212,9 +212,43 @@ All of: hygiene done (P1-0); baseline + gate live (P1-1, P1-2); MIC complete and
 - **Approach:** the pieces exist individually (per README/v-series notes); wire end-to-end tests: load → serve → stream → embeddings for each quantization dtype on small models; assert output-shape and determinism properties (not quality numbers — quality belongs to the published report).
 - **Acceptance:** each supported dtype has a serving-path test that would catch a regression like the historical 128-dim cap.
 
+### 5.8 P2-2c/P2-2d/P2-2e — GPU residency persistence (delivered early)
+
+- **Status:** landed 2026-10-25 (commits 85a7f01, dffb95e, + P2-2e). Opt-in
+  `RUDY_CUDA_RESIDENT=1`: host tensors auto-pin to persistent device mirrors
+  on first CUDA-op contact (semantics identical to explicit `.cuda()`),
+  removing per-call cudaMalloc+H2D staging — 4.3x on small/medium training
+  loops (RTX 3070 Ti). P2-2d added a VRAM budget (`RUDY_CUDA_RESIDENT_BUDGET`)
+  with safe LRU eviction (host-mirror refresh before free), auto-pin on
+  SDPA/FA2-delegation/Embedding, and a device-resident RoPE table cache.
+  P2-2e defaulted the unset budget to 25% of total VRAM (min 256 MB) and
+  fixed the device-elementwise crash class (KI-21/KI-22). All modes
+  bit-identical by construction.
+- **Files:** `src/ai/cuda_autograd.c` + dispatch surfaces across `src/ai/`,
+  `src/cuda/rudy_cuda_ext.cu`; repros `repro_p22c_residency.rdy`,
+  `repro_p22d_residency_budget.rdy`, `repro_p22e_ki21_ki22_device_ops.rdy`.
+
+### 5.8 P2-2c/P2-2d/P2-2e — GPU residency persistence (delivered early)
+
+- **Status:** landed 2026-10-25 (commits 85a7f01, dffb95e, + P2-2e). Opt-in
+  `RUDY_CUDA_RESIDENT=1`: host tensors auto-pin to persistent device mirrors
+  on first CUDA-op contact (semantics identical to explicit `.cuda()`),
+  removing per-call cudaMalloc+H2D staging — 4.3x on small/medium training
+  loops (RTX 3070 Ti). P2-2d added a VRAM budget (`RUDY_CUDA_RESIDENT_BUDGET`)
+  with safe LRU eviction (host-mirror refresh before free), auto-pin on
+  SDPA/FA2-delegation/Embedding, and a device-resident RoPE table cache.
+  P2-2e defaulted the unset budget to 25% of total VRAM (min 256 MB) and
+  fixed the device-elementwise crash class (KI-21/KI-22) plus the
+  one-line-if silent-skip compiler bug (KI-23). All modes
+  bit-identical by construction.
+- **Files:** `src/ai/cuda_autograd.c` + dispatch surfaces across `src/ai/`,
+  `src/cuda/rudy_cuda_ext.cu`, `src/frontend/compiler_decl.c`; repros
+  `repro_p22c_residency.rdy`, `repro_p22d_residency_budget.rdy`,
+  `repro_p22e_ki21_ki22_device_ops.rdy`, `repro_ki23_oneline_if.rdy`.
+
 ### Phase 2 exit gate
 
-cuBLAS path live with fallback; RMDL spec frozen and enforced; hardened server behind the shared builder; portable artifact released; tri-benchmark published; quantization e2e green.
+cuBLAS path live with fallback; RMDL spec frozen and enforced; hardened server behind the shared builder; portable artifact released; tri-benchmark published; quantization e2e green. GPU residency (P2-2c/2-2d/2-2e) landed early under the same opt-in discipline. GPU residency (P2-2c/2-2d/2-2e) landed early under the same opt-in discipline.
 
 ---
 ## 6. Phase 3 (Months 7–9): Ecosystem & Tooling

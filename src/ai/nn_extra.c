@@ -3283,8 +3283,31 @@ Value nnFunctionalFlashAttention2Native(int argCount, Value* args) {
         S = q->shape[0]; D = q->shape[1];
     }
 
-    ObjTensor* out = tensorClone(q);
+    /* KI-22: the flat loops index k/v with q-derived offsets; require
+     * identical shapes up front so a mismatch is a clean error instead of
+     * a silent out-of-bounds read. */
+    if (k->ndim != q->ndim || v->ndim != q->ndim ||
+        k->totalElements != q->totalElements ||
+        v->totalElements != q->totalElements) {
+        runtimeError("F.flash_attention_2: q, k, v must have identical shapes (q %lld elems, k %lld, v %lld).",
+                     (long long)q->totalElements, (long long)k->totalElements,
+                     (long long)v->totalElements);
+        return NONE_VAL;
+    }
+
+    ObjTensor* out = newTensor(q->ndim, q->shape);
+    push(OBJ_VAL(out));
     double scale = 1.0 / sqrt((double)(D > 0 ? D : 1));
+
+    /* KI-22/P2-2e: device tensors may have no host mirror (freed by the
+     * device move) - run attention from the device buffers via the same
+     * CUDA route the SDPA native uses. */
+    if (cudaAutogradIsAvailable() && (q->onGpu || k->onGpu || v->onGpu)) {
+        if (cudaSDPAForward(q, k, v, NULL, out, scale, is_causal)) {
+            pop();
+            return OBJ_VAL(out);
+        }
+    }
 
     for (int64_t b = 0; b < B; b++) {
         for (int64_t h = 0; h < H; h++) {
@@ -3327,6 +3350,7 @@ Value nnFunctionalFlashAttention2Native(int argCount, Value* args) {
             }
         }
     }
+    pop();
     return OBJ_VAL(out);
 }
 

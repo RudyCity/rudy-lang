@@ -1,0 +1,27 @@
+# repro_ki23_oneline_if.rdy - KI-23: a one-line if whose condition is
+# FALSE used to compile the FOLLOWING statements into its then-branch
+# (block()'s one-line suite never stopped because statement() consumes
+# the line's NEWLINE), so a false condition silently skipped the rest
+# of the script with exit code 0 and no error.
+#
+# Pre-fix this file prints NOTHING (silent exit). Post-fix:
+#   hits 7
+#   KI23-ALL-PASS
+
+hits = 0
+if 1 == 2: hits = hits + 100
+hits = hits + 1
+if 0: hits = hits + 100
+hits = hits + 1
+x = 5
+if x == 5: hits = hits + 1
+if x == 4: hits = hits + 100
+hits = hits + 1
+if x == 4: print("never")
+hits = hits + 1
+if x == 5: hits = hits + 1; hits = hits + 1
+print("hits", hits)
+if hits == 7:
+  print("KI23-ALL-PASS")
+else:
+  print("KI23-FAIL")

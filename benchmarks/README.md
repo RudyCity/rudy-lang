@@ -232,3 +232,20 @@ python tools/dev/nightly_bench.py --build   # rebuild, gate, log history
   P1-7 step 2 and the wrong-binary gate false alarm (KI-8)
 - `benchmark_vs_python.py`, `run_comparison.ps1` — legacy suite (kept,
   independent of `run.py`)
+
+## P2-2e (2026-10-25) — device elementwise paths; KI-21/KI-22 fixed
+
+- KI-21: `q * 0.3` and the whole scalar/binary elementwise family now run
+  on the device when the inputs are device tensors (new kernel op codes
+  13-18 / 8-11); CPU fallback materializes freed host mirrors first.
+- KI-22: `F.flash_attention_2` validates q/k/v shapes and routes device
+  tensors through `cudaSDPAForward` (host tensors keep the CPU kernel).
+- Residency budget default: with `RUDY_CUDA_RESIDENT=1` and no explicit
+  `RUDY_CUDA_RESIDENT_BUDGET`, the budget defaults to 25% of total VRAM
+  (min 256 MB); explicit `0` keeps unlimited pin-until-GC.
+- KI-23: one-line `if` with a false condition no longer silently skips
+  the rest of the script (compiler one-line-suite line guard); scalar /
+  tensor division (`8.0 / q`) is now wired to the autograd rdiv path.
+- Repros: `repro_p22e_ki21_ki22_device_ops.rdy`,
+  `repro_ki23_oneline_if.rdy` (DEFAULT mode; also part of the
+  regression battery under residency).

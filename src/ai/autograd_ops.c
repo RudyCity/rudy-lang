@@ -15,9 +15,21 @@ ObjTensor* autogradAdd(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    const double* aData = tensorGetDataOrDequant(a);
-    const double* bData = tensorGetDataOrDequant(b);
-    simdVectorAdd(aData, bData, out->data, (size_t)count);
+    if (count > 0 && a->totalElements == b->totalElements &&
+        cudaAutogradIsAvailable() &&
+        ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
+        cudaElemBinaryForward(a, b, out, 8)) {
+        /* KI-21/P2-2e: device elementwise add (equal shapes only). */
+    } else {
+        if (cudaAutogradIsAvailable() &&
+            ((a->onGpu && a->data == NULL) || (b->onGpu && b->data == NULL))) {
+            if (a->onGpu && a->data == NULL) cudaTensorSyncToHost(a);
+            if (b->onGpu && b->data == NULL) cudaTensorSyncToHost(b);
+        }
+        const double* aData = tensorGetDataOrDequant(a);
+        const double* bData = tensorGetDataOrDequant(b);
+        simdVectorAdd(aData, bData, out->data, (size_t)count);
+    }
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_ADD;
@@ -34,9 +46,21 @@ ObjTensor* autogradSub(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    const double* aData = tensorGetDataOrDequant(a);
-    const double* bData = tensorGetDataOrDequant(b);
-    simdVectorSub(aData, bData, out->data, (size_t)count);
+    if (count > 0 && a->totalElements == b->totalElements &&
+        cudaAutogradIsAvailable() &&
+        ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
+        cudaElemBinaryForward(a, b, out, 9)) {
+        /* KI-21/P2-2e: device elementwise sub (equal shapes only). */
+    } else {
+        if (cudaAutogradIsAvailable() &&
+            ((a->onGpu && a->data == NULL) || (b->onGpu && b->data == NULL))) {
+            if (a->onGpu && a->data == NULL) cudaTensorSyncToHost(a);
+            if (b->onGpu && b->data == NULL) cudaTensorSyncToHost(b);
+        }
+        const double* aData = tensorGetDataOrDequant(a);
+        const double* bData = tensorGetDataOrDequant(b);
+        simdVectorSub(aData, bData, out->data, (size_t)count);
+    }
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_SUB;
@@ -53,9 +77,21 @@ ObjTensor* autogradMul(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    const double* aData = tensorGetDataOrDequant(a);
-    const double* bData = tensorGetDataOrDequant(b);
-    simdVectorMul(aData, bData, out->data, (size_t)count);
+    if (count > 0 && a->totalElements == b->totalElements &&
+        cudaAutogradIsAvailable() &&
+        ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
+        cudaElemBinaryForward(a, b, out, 10)) {
+        /* KI-21/P2-2e: device elementwise mul (equal shapes only). */
+    } else {
+        if (cudaAutogradIsAvailable() &&
+            ((a->onGpu && a->data == NULL) || (b->onGpu && b->data == NULL))) {
+            if (a->onGpu && a->data == NULL) cudaTensorSyncToHost(a);
+            if (b->onGpu && b->data == NULL) cudaTensorSyncToHost(b);
+        }
+        const double* aData = tensorGetDataOrDequant(a);
+        const double* bData = tensorGetDataOrDequant(b);
+        simdVectorMul(aData, bData, out->data, (size_t)count);
+    }
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_MUL;
@@ -72,9 +108,21 @@ ObjTensor* autogradDiv(ObjTensor* a, ObjTensor* b) {
     const int64_t* shape = a->ndim >= b->ndim ? a->shape : b->shape;
 
     ObjTensor* out = newTensor(ndim, shape);
-    const double* aData = tensorGetDataOrDequant(a);
-    const double* bData = tensorGetDataOrDequant(b);
-    simdVectorDiv(aData, bData, out->data, (size_t)count);
+    if (count > 0 && a->totalElements == b->totalElements &&
+        cudaAutogradIsAvailable() &&
+        ((a->onGpu && a->gpuPointer) || (b->onGpu && b->gpuPointer)) &&
+        cudaElemBinaryForward(a, b, out, 11)) {
+        /* KI-21/P2-2e: device elementwise div (equal shapes only). */
+    } else {
+        if (cudaAutogradIsAvailable() &&
+            ((a->onGpu && a->data == NULL) || (b->onGpu && b->data == NULL))) {
+            if (a->onGpu && a->data == NULL) cudaTensorSyncToHost(a);
+            if (b->onGpu && b->data == NULL) cudaTensorSyncToHost(b);
+        }
+        const double* aData = tensorGetDataOrDequant(a);
+        const double* bData = tensorGetDataOrDequant(b);
+        simdVectorDiv(aData, bData, out->data, (size_t)count);
+    }
     if (a->requiresGrad || b->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_DIV;
@@ -382,8 +430,14 @@ ObjTensor* autogradScalarAdd(ObjTensor* a, double scalar, bool scalarFirst) {
     (void)scalarFirst;
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = a->data[i] + scalar;
+    if (a->onGpu && a->gpuPointer && cudaAutogradIsAvailable() &&
+        cudaElemMathForward(a, out, 13, scalar)) {
+        /* KI-21/P2-2e: x + s is commutative; 13 = scalar_add. */
+    } else {
+        if (a->onGpu && a->data == NULL && cudaAutogradIsAvailable()) cudaTensorSyncToHost(a);
+        for (int64_t i = 0; i < a->totalElements; i++) {
+            out->data[i] = a->data[i] + scalar;
+        }
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -397,8 +451,14 @@ ObjTensor* autogradScalarAdd(ObjTensor* a, double scalar, bool scalarFirst) {
 ObjTensor* autogradScalarSub(ObjTensor* a, double scalar, bool scalarFirst) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = scalarFirst ? (scalar - a->data[i]) : (a->data[i] - scalar);
+    if (a->onGpu && a->gpuPointer && cudaAutogradIsAvailable() &&
+        cudaElemMathForward(a, out, scalarFirst ? 17 : 14, scalar)) {
+        /* KI-21/P2-2e: 17 = s - x (rsub), 14 = x - s. */
+    } else {
+        if (a->onGpu && a->data == NULL && cudaAutogradIsAvailable()) cudaTensorSyncToHost(a);
+        for (int64_t i = 0; i < a->totalElements; i++) {
+            out->data[i] = scalarFirst ? (scalar - a->data[i]) : (a->data[i] - scalar);
+        }
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -412,8 +472,14 @@ ObjTensor* autogradScalarSub(ObjTensor* a, double scalar, bool scalarFirst) {
 ObjTensor* autogradScalarMul(ObjTensor* a, double scalar) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        out->data[i] = a->data[i] * scalar;
+    if (a->onGpu && a->gpuPointer && cudaAutogradIsAvailable() &&
+        cudaElemMathForward(a, out, 15, scalar)) {
+        /* KI-21/P2-2e: computed on the device; wrapper refreshed the mirror. */
+    } else {
+        if (a->onGpu && a->data == NULL && cudaAutogradIsAvailable()) cudaTensorSyncToHost(a);
+        for (int64_t i = 0; i < a->totalElements; i++) {
+            out->data[i] = a->data[i] * scalar;
+        }
     }
     if (a->requiresGrad) {
         out->requiresGrad = true;
@@ -427,11 +493,17 @@ ObjTensor* autogradScalarMul(ObjTensor* a, double scalar) {
 ObjTensor* autogradScalarDiv(ObjTensor* a, double scalar, bool scalarFirst) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    for (int64_t i = 0; i < a->totalElements; i++) {
-        if (scalarFirst) {
-            out->data[i] = a->data[i] != 0.0 ? (scalar / a->data[i]) : 0.0;
-        } else {
-            out->data[i] = scalar != 0.0 ? (a->data[i] / scalar) : 0.0;
+    if (a->onGpu && a->gpuPointer && cudaAutogradIsAvailable() &&
+        cudaElemMathForward(a, out, scalarFirst ? 18 : 16, scalar)) {
+        /* KI-21/P2-2e: 18 = s / x (rdiv), 16 = x / s. */
+    } else {
+        if (a->onGpu && a->data == NULL && cudaAutogradIsAvailable()) cudaTensorSyncToHost(a);
+        for (int64_t i = 0; i < a->totalElements; i++) {
+            if (scalarFirst) {
+                out->data[i] = a->data[i] != 0.0 ? (scalar / a->data[i]) : 0.0;
+            } else {
+                out->data[i] = scalar != 0.0 ? (a->data[i] / scalar) : 0.0;
+            }
         }
     }
     if (a->requiresGrad) {
@@ -446,7 +518,13 @@ ObjTensor* autogradScalarDiv(ObjTensor* a, double scalar, bool scalarFirst) {
 ObjTensor* autogradNeg(ObjTensor* a) {
     if (a == NULL) return NULL;
     ObjTensor* out = newTensor(a->ndim, a->shape);
-    simdVectorScale(a->data, -1.0, out->data, (size_t)a->totalElements);
+    if (a->onGpu && a->gpuPointer && cudaAutogradIsAvailable() &&
+        cudaElemMathForward(a, out, 15, -1.0)) {
+        /* KI-21/P2-2e: negation as x * (-1) on the device. */
+    } else {
+        if (a->onGpu && a->data == NULL && cudaAutogradIsAvailable()) cudaTensorSyncToHost(a);
+        simdVectorScale(a->data, -1.0, out->data, (size_t)a->totalElements);
+    }
     if (a->requiresGrad) {
         out->requiresGrad = true;
         out->op = AUTOGRAD_NEG;

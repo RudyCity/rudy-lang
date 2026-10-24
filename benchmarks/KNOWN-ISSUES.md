@@ -362,7 +362,7 @@ minus (OPEN, highest-value find of the campaign)
   log names the exact owner context to pin next.
 
 
-## KI-21 — elem-math on a `.to("cuda")` tensor with freed host buffer segfaults — **OPEN** (found 2026-10-25, pre-existing)
+## KI-21 — elem-math on a `.to("cuda")` tensor with freed host buffer segfaults — **FIXED** (found 2026-10-25, fixed same day in P2-2e)
 
 - Symptom: `q = torch.randn([2, 4, 8]).to("cuda"); r = q * 0.3` (or any
   elementwise mul/add) crashes with SIGSEGV when the host mirror was
@@ -374,8 +374,15 @@ minus (OPEN, highest-value find of the campaign)
   HEAD (85a7f01+P2-2d) with residency DISABLED, so it is not a P2-2d
   regression. Fix direction: elem-math native should dispatch on
   `onGpu && gpuPointer` without dereferencing `data`.
+- **Fixed in P2-2e:** autograd scalar/binary elementwise ops now dispatch
+  to `cudaElemMathForward`/`cudaElemBinaryForward` when inputs are device
+  tensors (new kernel op codes: 13-18 scalar add/sub/mul/div/rsub/rdiv,
+  8-11 binary arithmetic); the CPU fallback materializes a freed host
+  mirror via `cudaTensorSyncToHost` first. Broadcast-shaped binary ops
+  stay on the CPU path (device broadcast kernels are not provided).
+- Repro: `repro_p22e_ki21_ki22_device_ops.rdy`.
 
-## KI-22 — `F.flash_attention_2` native segfaults on every call — **OPEN** (found 2026-10-25, pre-existing)
+## KI-22 — `F.flash_attention_2` native segfaults on device tensors — **FIXED** (found 2026-10-25, fixed same day in P2-2e)
 
 - Symptom: `F.flash_attention_2(q, k, v)` (2D or 3D, with or without an
   explicit `is_causal`) crashes with SIGSEGV in the native wrapper;
@@ -383,5 +390,32 @@ minus (OPEN, highest-value find of the campaign)
 - The crash is independent of P2-2d (residency disabled). The C-level
   `cudaFlashAttention2Forward` delegation to `cudaSDPAForward` is
   unaffected — only the script-facing native entry crashes.
-- Interim guidance: use `F.sdpa`; the P2-2d SDPA auto-pin covers the
-  FA2 delegation route inside `cudaSDPAForward`.
+- **Root cause (P2-2e):** the native read `q/k/v->data` unconditionally.
+  On tensors moved with `.to("cuda")` the host mirror is freed, so the
+  "every call" crash actually happened only for device tensors — host
+  tensor calls were always fine (verified by variant battery on HEAD).
+- **Fixed in P2-2e:** shape validation (q/k/v must match; a mismatch is
+  now a clean runtimeError instead of a silent OOB read for short k/v)
+  and a device route through `cudaSDPAForward` when any input is on the
+  GPU (covers the P2-2d auto-pin path too).
+- Repro: `repro_p22e_ki21_ki22_device_ops.rdy`.
+
+## KI-23 — one-line `if` with a false condition silently skips the rest of the script — **FIXED** (found 2026-10-25 during P2-2e verification)
+
+- Symptom: `if 1 == 2: print("no")` followed by any statements — the
+  statements after the one-line if were never executed and the script
+  ended with exit code 0 (no error). One-line if with a TRUE condition
+  worked, which masked the bug in earlier ad-hoc tests.
+- Root cause: `block()`'s one-line suite loop relied on
+  `check(TOKEN_NEWLINE)` to stop, but `expressionStatement()` consumes
+  the line's trailing NEWLINE — so after the first suite statement the
+  loop kept compiling the FOLLOWING lines' statements into the
+  then-branch (confirmed by `--disassemble`: the trailing statement sat
+  between the false-jump and the else-jump). A false condition jumped
+  past all of them.
+- **Fixed in P2-2e:** the one-line suite stops as soon as the parser
+  crosses to another source line (`parser.current.line` guard);
+  same-line ';'-separated statements still belong to the suite. The
+  indented-block path is untouched.
+- Repro: `repro_ki23_oneline_if.rdy` (pre-fix: silent exit 0 with no
+  output; post-fix: `KI23-ALL-PASS`).

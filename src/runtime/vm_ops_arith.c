@@ -527,6 +527,13 @@ bool vmExecuteDivide(void) {
         ObjTensor* res = autogradScalarDiv(AS_TENSOR(a), AS_NUMBER(b), false);
         vm.stackTop[-2] = OBJ_VAL(res);
         vm.stackTop--;
+    } else if (IS_NUMBER(a) && IS_TENSOR(b)) {
+        /* P2-2e: scalar / tensor (rdiv) - mirrors the scalar-sub dispatch
+         * and makes the kernel's scalar_rdiv op reachable. */
+        ObjTensor* res = autogradScalarDiv(AS_TENSOR(b), AS_NUMBER(a), true);
+        if (res == NULL) return false;
+        vm.stackTop[-2] = OBJ_VAL(res);
+        vm.stackTop--;
     } else {
         runtimeError("Operands must be numbers or tensors for /.");
         return false;

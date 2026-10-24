@@ -12,10 +12,19 @@ void block(void) {
         }
         consume(TOKEN_DEDENT, "Expected unindent after block.");
     } else {
+        /* KI-23: a one-line suite must stop at the end of its line.
+         * statement() consumes the line's trailing NEWLINE, so the loop's
+         * NEWLINE/DEDENT/EOF checks never fired for the FOLLOWING line's
+         * statements and they were compiled INTO the then-branch (a false
+         * condition then silently skipped the rest of the script). Stop as
+         * soon as the parser crosses to another source line; same-line
+         * ';'-separated statements still belong to the suite. */
+        int bodyLine = parser.current.line;
         for (;;) {
             statement();
             while (match(TOKEN_SEMICOLON));
             if (check(TOKEN_NEWLINE) || check(TOKEN_DEDENT) || check(TOKEN_EOF)) break;
+            if (parser.current.line != bodyLine) break;
         }
     }
 }
