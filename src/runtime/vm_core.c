@@ -110,6 +110,12 @@ void initVM(void) {
      * measured ~5k leaked blocks per dropped lifetime). Reclaim the old
      * lifetime first; freeVM() is a no-op on a fresh or already-torn-down
      * VM (vm.objects is NULL in both cases). */
+    /* External resources (model-loader mmap handles, transformer contexts)
+     * belong to the VM lifetime as well. Close them while the old
+     * lifetime's GC objects are still alive - their closers deref
+     * ObjTensors - before the object reclaim below tears the heap down.
+     * On a fresh boot this is a no-op (the static registry starts NULL). */
+    closeVmResources();
     if (vm.objects != NULL) {
         freeVM();
     }
@@ -210,6 +216,12 @@ void freeVM(void) {
     for (int i = 0; i < SMALL_INT_CACHE_MAX; i++) {
         vm.smallIntStrs[i] = NULL;
     }
+    /* Close raw external resources (model-loader mmap handles, transformer
+     * contexts, KV caches) BEFORE freeObjects(): their closers still
+     * dereference GC objects (a transformer context holds ObjTensor
+     * pointers), so they must run while the object heap is alive. A no-op
+     * when initVM()'s reclaim path already drained the registry. */
+    closeVmResources();
     validateObjects("in freeVM before freeObjects");
     freeObjects();
     /* The llama engine caches point into arena-allocated objects freed in

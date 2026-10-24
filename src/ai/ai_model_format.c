@@ -756,12 +756,14 @@ Value rmdlLoadModel(const char* filepath) {
 
     RmdlHeader header;
     if (fread(&header, sizeof(RmdlHeader), 1, f) != 1) {
+        if (streamBuf) free(streamBuf);
         fclose(f);
         runtimeError("Failed to read header from model file '%s'", filepath);
         return NONE_VAL;
     }
 
     if (memcmp(header.magic, RMDL_MAGIC, 4) != 0) {
+        if (streamBuf) free(streamBuf);
         fclose(f);
         runtimeError("Invalid model format in '%s': expected magic 'RMDL'", filepath);
         return NONE_VAL;
@@ -779,6 +781,7 @@ Value rmdlLoadModel(const char* filepath) {
     if (sLayers == NULL || fread(sLayers, sizeof(SerializedLayer), header.layerCount, f) != header.layerCount) {
         if (metaBuf) free(metaBuf);
         if (sLayers) free(sLayers);
+        if (streamBuf) free(streamBuf);
         fclose(f);
         runtimeError("Corrupted layer graph in model file '%s'", filepath);
         return NONE_VAL;
@@ -789,6 +792,7 @@ Value rmdlLoadModel(const char* filepath) {
     if (sTensors == NULL && header.tensorCount > 0) {
         if (metaBuf) free(metaBuf);
         free(sLayers);
+        if (streamBuf) free(streamBuf);
         fclose(f);
         return NONE_VAL;
     }
@@ -799,6 +803,7 @@ Value rmdlLoadModel(const char* filepath) {
             if (metaBuf) free(metaBuf);
             free(sLayers);
             free(sTensors);
+            if (streamBuf) free(streamBuf);
             fclose(f);
             runtimeError("Corrupted tensor metadata in model file '%s'", filepath);
             return NONE_VAL;
@@ -807,6 +812,7 @@ Value rmdlLoadModel(const char* filepath) {
             if (metaBuf) free(metaBuf);
             free(sLayers);
             free(sTensors);
+            if (streamBuf) free(streamBuf);
             fclose(f);
             runtimeError("Corrupted tensor name in model file '%s'", filepath);
             return NONE_VAL;
@@ -819,6 +825,7 @@ Value rmdlLoadModel(const char* filepath) {
             if (metaBuf) free(metaBuf);
             free(sLayers);
             free(sTensors);
+            if (streamBuf) free(streamBuf);
             fclose(f);
             runtimeError("Corrupted tensor header in model file '%s'", filepath);
             return NONE_VAL;
@@ -831,6 +838,7 @@ Value rmdlLoadModel(const char* filepath) {
         if (metaBuf) free(metaBuf);
         free(sLayers);
         free(sTensors);
+        if (streamBuf) free(streamBuf);
         fclose(f);
         return NONE_VAL;
     }
@@ -1071,6 +1079,7 @@ Value rmdlLoadModelMmap(const char* filepath) {
     Value resultModel = assembleModelDict(filepath, &header, sLayers, sTensors, loadedTensors, metaBuf, mf);
     free(loadedTensors);
     free(sTensors);
+    free(sLayers);
     return resultModel;
 }
 

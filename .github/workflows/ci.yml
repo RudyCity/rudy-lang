@@ -207,15 +207,20 @@ jobs:
 
       - name: Run unit tests under ASan
         env:
-          # Leak detection stays off HERE, for a now-measured reason: the
-          # rmdl model-loader teardown class (transformer/mmap state that
-          # lives outside the GC object system, dropped when a suite's VM
-          # lifetime ends) reports ~2.4GB across the full suite under LSan
-          # - a documented paydown item, sized by fuzz/leak_driver-style
-          # probes and the v7.256.2 session. The compile() path and the
-          # VM init/teardown core ARE proven leak-clean (lazy CPython
-          # bridge, initVM re-init reclaim); the fuzz job below enforces
-          # leak detection for real, and the example steps keep it on.
+          # Leak detection stays off HERE for now: the rmdl model-loader
+          # teardown class that dominated the suite's LSan report
+          # (~2.4GB: transformer/mmap state outside the GC object system,
+          # dropped when a suite's VM lifetime ends) is PAID DOWN - the VM
+          # external-resource registry tracks every mmap handle and
+          # transformer context from creation and drains them at
+          # freeVM()/re-init (fuzz/leak_driver_rmdl: all three modes exit
+          # LSan-clean; it measured 79.5MB/112 allocs on the ctx path
+          # before the fix). Turning detection ON for the whole suite is
+          # the natural follow-up once the remaining stragglers are
+          # measured. The compile() path and the VM init/teardown core
+          # ARE proven leak-clean (lazy CPython bridge, initVM re-init
+          # reclaim); the fuzz job below enforces leak detection for
+          # real, and the example steps keep it on.
           # The corruption hunt (this job's purpose) is unaffected.
           ASAN_OPTIONS: detect_leaks=0
         run: |

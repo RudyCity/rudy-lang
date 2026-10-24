@@ -738,6 +738,11 @@ RmdlTransformerContext* rmdlTransformerCreate(ObjDict* modelDict, int maxSeqLen)
         fprintf(stderr, "[RMDL CUDA] GPU requested (--gpu) but rudy_cuda backend unavailable; running on CPU (AVX2/OpenMP)\n");
     }
 
+    /* The context owns raw KV caches and work buffers invisible to the
+     * GC; register it with the VM so a dropped model dict cannot leak
+     * them past freeVM(). Explicit torch.close_model() unregisters on
+     * its own; freeVM() drains anything still tracked at teardown. */
+    trackVmResource(ctx, (VmResourceCloser)rmdlTransformerFree);
     return ctx;
 }
 
@@ -767,6 +772,9 @@ void rmdlTransformerClearKV(RmdlTransformerContext* ctx) {
 
 void rmdlTransformerFree(RmdlTransformerContext* ctx) {
     if (!ctx) return;
+    /* Explicit close (torch.close_model): drop the teardown-registry
+     * node so freeVM() will not free this context a second time. */
+    untrackVmResource(ctx);
     if (ctx->gpu_resident && rmdlCudaFullResidentAvailable()) {
         rmdlCudaFullResidentFree();
     }

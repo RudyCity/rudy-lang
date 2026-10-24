@@ -1,4 +1,5 @@
 #include "rudy/ai/ai_rmdl_mmap.h"
+#include "rudy/core/memory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,11 +90,19 @@ RmdlMmapFile* rmdlMmapOpen(const char* filepath) {
     mf->isMmap = true;
 #endif
 
+    /* The handle owns an OS mapping the GC cannot see; register it with
+     * the VM so a loader that dies without an explicit rmdlMmapClose
+     * (model dict dropped at VM teardown) still gets unmapped by
+     * freeVM() through the teardown registry. */
+    trackVmResource(mf, (VmResourceCloser)rmdlMmapClose);
     return mf;
 }
 
 void rmdlMmapClose(RmdlMmapFile* mf) {
     if (!mf) return;
+    /* Explicit close (torch.close_model, loader error paths): drop the
+     * teardown-registry node so freeVM() will not close it a second time. */
+    untrackVmResource(mf);
 
 #ifdef _WIN32
     if (mf->addr) UnmapViewOfFile(mf->addr);

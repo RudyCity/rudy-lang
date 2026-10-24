@@ -32,6 +32,21 @@ static inline void gcWriteBarrier(Obj* container, Value stored) {
 }
 void freeObjects(void);
 
+/* ---- VM external-resource registry ------------------------------------
+ * Raw C allocations that must not outlive the VM lifetime (model-loader
+ * mmap handles, transformer contexts with their KV caches) are invisible
+ * to the GC object system: model dicts smuggle them as plain ints under
+ * __rmdl_mmap__ / __rmdl_ctx__, so no marker ever walks them. The VM
+ * therefore tracks every such resource here. Creators register the handle
+ * plus its closer; explicit owners (torch.close_model, rmdlUnmapModel)
+ * unregister when they close early; freeVM()/initVM() drain whatever is
+ * still tracked when the lifetime ends or is re-initialized. */
+typedef struct VmResource VmResource;
+typedef void (*VmResourceCloser)(void* resource);
+void* trackVmResource(void* resource, VmResourceCloser closer);
+bool untrackVmResource(void* resource);
+void closeVmResources(void);
+
 // Fast object recycling freelist pool
 Obj* popObjFromFreelist(ObjType type);
 bool pushObjToFreelist(Obj* object);

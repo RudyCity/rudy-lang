@@ -47,6 +47,68 @@ void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
         exit(1);
     }
     return result;
+
+}
+
+/* ---- VM external-resource registry -------------------------------------
+ * Model-loader state (RmdlMmapFile mapping handles, RmdlTransformerContext
+ * KV caches and work buffers) lives outside the GC object system: the
+ * model dict keeps only the raw pointers as ints, so the GC never marks
+ * them and nothing reclaims them when the dict dies with the VM lifetime
+ * (the deterministic rmdl leak driver measured 79.5MB/112 allocs leaked
+ * per full-corpus pass). The VM owns this registry instead: creators
+ * register the handle plus its closer, explicit owners unregister when
+ * they close early, and freeVM()/initVM() drain whatever is still
+ * tracked. Nodes use plain malloc/free so the registry itself never
+ * feeds the GC allocator (no reentrancy, no collection skew). */
+struct VmResource {
+    struct VmResource* next;
+    void* resource;
+    VmResourceCloser closer;
+};
+
+static VmResource* s_vmResources = NULL;
+
+void* trackVmResource(void* resource, VmResourceCloser closer) {
+    if (resource == NULL) return NULL;
+    VmResource* node = (VmResource*)malloc(sizeof(VmResource));
+    if (node == NULL) {
+        fprintf(stderr, "Out of memory in Rudy runtime!\n");
+        exit(1);
+    }
+    node->resource = resource;
+    node->closer = closer;
+    node->next = s_vmResources;
+    s_vmResources = node;
+    return resource;
+}
+
+bool untrackVmResource(void* resource) {
+    VmResource** link = &s_vmResources;
+    while (*link != NULL) {
+        if ((*link)->resource == resource) {
+            VmResource* dead = *link;
+            *link = dead->next;
+            free(dead);
+            return true;
+        }
+        link = &(*link)->next;
+    }
+    return false;
+}
+
+void closeVmResources(void) {
+    VmResource* node = s_vmResources;
+    /* Detach before closing: a closer may explicitly close another tracked
+     * resource through its owner (torch.close_model chains ctx -> mmap),
+     * and those unlinks must not walk a half-drained list. */
+    s_vmResources = NULL;
+    while (node != NULL) {
+        VmResource* next = node->next;
+        node->closer(node->resource);
+        free(node);
+        node = next;
+    }
 }
 
 #define FREELIST_CAP 512
