@@ -425,3 +425,20 @@ minus (OPEN, highest-value find of the campaign)
   indented-block path is untouched.
 - Repro: `repro_ki23_oneline_if.rdy` (pre-fix: silent exit 0 with no
   output; post-fix: `KI23-ALL-PASS`).
+
+### KI-24 — byte literals compare unequal to strings and report type "object" (NEW, OPEN)
+
+- Symptom: `b1 = b"hello world"; b1 == "hello world"` -> False and
+  `type(b1)` prints `object` (not `bytes`), so the byte-literal section of
+  `tests/test_suite_syntax_ext.c` (#43) raises "FAIL: b1 byte literal" and
+  that suite cannot finish green. The `to_bytes` / `bit_length` /
+  `encode` / `decode` checks in the same section all pass.
+- Note: CPython also returns False for `b"..." == "..."`, so the
+  comparison itself may be correct-by-parity; the missing `bytes` type
+  name and the stale test expectation (written expecting string
+  coercion) are the real problems. Pre-existing since the byte-literal
+  landing (17e8b38); NOT a P1-7/P2-2f regression.
+- Fix direction: register the `bytes` type name for `type()`, then
+  reconcile test #43 with CPython semantics (`b1 != "hello world"` is
+  True; compare via `b1.decode()` instead), and add the full suite to the
+  regression gate once green.
