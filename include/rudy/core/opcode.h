@@ -178,6 +178,12 @@ typedef enum {
     OP_CLOSURE_16,
     OP_CLASS_16,
     OP_METHOD_16,
+
+    /* P1-7: fused string-concat chain, operands (slot, count).
+       Emitted only for flat `local = local + p1 + ...` / `local += ...`
+       chains by the compiler peephole; falls back to exact OP_ADD
+       semantics at runtime for anything but string concatenation. */
+    OP_CONCAT_LOCAL,
 } OpCode;
 
 #endif // RUDY_OPCODE_H

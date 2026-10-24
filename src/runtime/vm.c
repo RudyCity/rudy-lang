@@ -78,6 +78,16 @@ InterpretResult run(void) {
                 else if (IS_NUMBER(frame->slots[slot])) frame->slots[slot].as.number -= 1.0;
                 break;
             }
+            case OP_CONCAT_LOCAL: {
+                uint8_t slot = READ_BYTE();
+                uint8_t cnt = READ_BYTE();
+                if (!vmExecuteConcatLocal(frame->slots[slot], cnt)) {
+                    if (vm.frameCount == 0) return INTERPRET_RUNTIME_ERROR;
+                    frame = &vm.frames[vm.frameCount - 1];
+                    goto loop_start;
+                }
+                break;
+            }
             case OP_GET_GLOBAL_SLOT: { uint8_t slot = READ_BYTE(); push(vm.globalSlots[slot]); break; }
             case OP_SET_GLOBAL_SLOT: { uint8_t slot = READ_BYTE(); vm.globalSlots[slot] = peek(0); break; }
             case OP_GET_GLOBAL:

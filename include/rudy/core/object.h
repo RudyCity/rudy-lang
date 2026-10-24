@@ -91,6 +91,7 @@ typedef struct {
     int capacity;
     DictEntry* entries;
     bool isPyHandle;
+    uint8_t dequeState; /* P1-7: memoized _type=="deque" check; 0=unknown 1=no 2=yes */
 } ObjDict;
 
 typedef struct {

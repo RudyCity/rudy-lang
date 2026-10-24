@@ -815,3 +815,123 @@ bool vmExecuteShiftRight(void) {
     }
     return true;
 }
+
+/* ---- P1-7: fused string-concat chain ------------------------------------
+ * Runtime for OP_CONCAT_LOCAL (slot, count): the compiler fused
+ * `local = local + p1 + ... + pN` (or `local += ...`). The parts sit on the
+ * VM stack; the chain's left operand is read from the frame slot.
+ *
+ * Fast path: left is a string and every part is a string / int / plain
+ * value -> ONE buffer allocation and the growing prefix is copied ONCE
+ * (the unfused chain copied it once per intermediate). Non-string parts
+ * convert through valueToStringAlloc exactly like the OP_ADD generic
+ * branch; int parts format through fastIntToStr exactly like the OP_ADD
+ * string+int branch. Instance parts (possible __radd__) and non-string
+ * lefts fall back to running the real vmExecuteAdd per part in the
+ * original order, which reproduces unfused semantics bit-for-bit.
+ * GC: left is rooted in the frame slot, parts are on the stack, conv/buf
+ * are plain malloc memory invisible to the GC. */
+bool vmExecuteConcatLocal(Value left, int count) {
+    if (count <= 0 || count > 255) {
+        runtimeError("Internal: invalid concat chain length.");
+        return false;
+    }
+    Value* parts = vm.stackTop - count;
+
+    if (!IS_STRING(left)) goto fallback;
+
+    {
+        ObjString* acc = AS_STRING(left);
+        int64_t total = acc->length;
+        char* conv[256];
+        int j;
+
+        for (j = 0; j < count; j++) conv[j] = NULL;
+
+        for (j = 0; j < count; j++) {
+            Value p = parts[j];
+            if (IS_STRING(p)) {
+                total += AS_STRING(p)->length;
+            } else if (IS_INT(p)) {
+                char scratch[40];
+                total += fastIntToStr(AS_INT(p), scratch);
+            } else if (IS_INSTANCE(p)) {
+                int k;
+                for (k = 0; k < count; k++) { free(conv[k]); conv[k] = NULL; }
+                goto fallback; /* __radd__ dispatch must stay exact */
+            } else {
+                conv[j] = valueToStringAlloc(p);
+                total += (int64_t)strlen(conv[j]);
+            }
+        }
+        if (total > 2147483647LL) {
+            runtimeError("String result too long.");
+            return false;
+        }
+
+        char* buf = ALLOCATE(char, (size_t)total + 1);
+        int64_t off = 0;
+        if (acc->length > 0) {
+            memcpy(buf, acc->chars, (size_t)acc->length);
+            off = acc->length;
+        }
+        for (j = 0; j < count; j++) {
+            Value p = parts[j];
+            if (IS_STRING(p)) {
+                ObjString* sp = AS_STRING(p);
+                if (sp->length > 0) {
+                    memcpy(buf + off, sp->chars, (size_t)sp->length);
+                    off += sp->length;
+                }
+            } else if (IS_INT(p)) {
+                off += fastIntToStr(AS_INT(p), buf + off);
+            } else {
+                size_t l = strlen(conv[j]);
+                if (l > 0) memcpy(buf + off, conv[j], l);
+                off += (int64_t)l;
+                free(conv[j]);
+                conv[j] = NULL;
+            }
+        }
+        buf[total] = '\0';
+
+        ObjString* result = takeDynamicString(buf, (int)total);
+        vm.stackTop -= (count - 1);
+        vm.stackTop[-1] = OBJ_VAL(result);
+        return true;
+    }
+
+fallback:
+    /* Exact replication of the unfused chain: push the left operand, then
+       run the same arithmetic vm.c's OP_ADD performs once per part (int
+       and float fast paths first, then the full vmExecuteAdd). Part j sits
+       at stackTop[-1 - count + j] because each round restores the layout.
+       Afterwards the stack holds [p0..pN-1, T]; T is copied down over p0
+       and the N original parts are dropped, leaving exactly [T]. */
+    {
+        int j;
+        push(left);
+        for (j = 0; j < count; j++) {
+            Value p = vm.stackTop[-1 - count + j];
+            push(p);
+            Value b = vm.stackTop[-1];
+            Value a = vm.stackTop[-2];
+            /* mirror src/runtime/vm.c OP_ADD numeric fast paths exactly */
+            if (LIKELY(a.type == VAL_INT && b.type == VAL_INT)) {
+                vm.stackTop[-2].as.integer = a.as.integer + b.as.integer;
+                vm.stackTop--;
+            } else if (a.type == VAL_FLOAT && b.type == VAL_FLOAT) {
+                vm.stackTop[-2] = FLOAT_VAL(a.as.number + b.as.number);
+                vm.stackTop--;
+            } else if (IS_NUMBER(a) && IS_NUMBER(b)) {
+                vm.stackTop[-2] = FLOAT_VAL(AS_NUMBER(a) + AS_NUMBER(b));
+                vm.stackTop--;
+            } else if (!vmExecuteAdd()) {
+                return false;
+            }
+        }
+        vm.stackTop[-1 - count] = vm.stackTop[-1];
+        vm.stackTop -= count;
+        return true;
+    }
+}

@@ -3,6 +3,21 @@
 #include "rudy/polyglot/python_bridge.h"
 #include "rudy/ai/ai_quant_stream.h"
 
+/* P1-7: memoized deque-view check. The old code probed dict["_type"] on
+   EVERY dict subscript / membership op; the verdict is now cached in
+   ObjDict.dequeState and invalidated by dictSet / dictSetByCString /
+   dictDelete whenever "_type" is written. Behavior identical, one probe
+   saved per dict operation. */
+static bool dictIsDequeView(ObjDict* dict) {
+    if (dict->dequeState == 1) return false;
+    if (dict->dequeState == 2) return true;
+    Value typeVal;
+    bool isDeque = dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) &&
+                   strcmp(AS_CSTRING(typeVal), "deque") == 0;
+    dict->dequeState = isDeque ? 2 : 1;
+    return isDeque;
+}
+
 void vmExecuteBuildList(int count) {
     ObjList* list = newList();
     push(OBJ_VAL(list));
@@ -200,8 +215,7 @@ bool vmExecuteGetIndex(void) {
                 return true;
             }
         }
-        Value typeVal;
-        if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+        if (dictIsDequeView(dict)) {
             Value rbVal;
             if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
                 ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
@@ -411,8 +425,7 @@ bool vmExecuteSetIndex(void) {
         if (dict->isPyHandle) {
             pythonSetItemNative(receiver, indexVal, value);
         }
-        Value typeVal;
-        if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+        if (dictIsDequeView(dict)) {
             Value rbVal;
             if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
                 ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);
@@ -687,8 +700,7 @@ bool vmExecuteIn(void) {
         return true;
     } else if (IS_DICT(container)) {
         ObjDict* dict = AS_DICT(container);
-        Value typeVal;
-        if (dictGetByCString(dict, "_type", &typeVal) && IS_STRING(typeVal) && strcmp(AS_CSTRING(typeVal), "deque") == 0) {
+        if (dictIsDequeView(dict)) {
             Value rbVal;
             if (dictGetByCString(dict, "_rb", &rbVal) && IS_RING_BUFFER(rbVal)) {
                 ObjRingBuffer* rb = AS_RING_BUFFER(rbVal);

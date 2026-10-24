@@ -1,5 +1,6 @@
 #include "rudy/frontend/compiler_internal.h"
 #include <math.h>
+#include <string.h>
 
 static bool tryFoldBinary(TokenType op, Chunk* chunk, int lhsStartOffset, int rhsStartOffset) {
     int rhsEndOffset = chunk->count;
@@ -761,6 +762,126 @@ void fstring(bool canAssign) {
     }
 }
 
+
+/* ---- P1-7: fused string-concat chain peephole ---------------------------
+ * Patterns (flat chains only):
+ *   =  form: [GET_LOCAL k] P1 (ADD Pk)* ADD     (trailingAdd = true)
+ *   += form: [GET_LOCAL k] P1 (ADD Pk)*         (trailingAdd = false)
+ * A delimiter ADD is told apart from a nested ADD by simulating the
+ * expression stack depth: delimiters run at depth exactly 2. Parts allow
+ * only a whitelist of simple instructions; anything unknown aborts the
+ * fusion and the original bytecode is kept (zero semantic risk). On
+ * success the GET and the delimiter ADDs are deleted and chunk->count is
+ * left at the position where OP_CONCAT_LOCAL (slot, count) must be
+ * emitted. Returns the source slot k, or -1 (keep unfused bytecode). */
+static int concatPartOpSize(uint8_t op, int* delta) {
+    switch (op) {
+        case OP_CONSTANT:        *delta = 1; return 2;
+        case OP_CONSTANT_16:     *delta = 1; return 3;
+        case OP_NONE:            *delta = 1; return 1;
+        case OP_TRUE:            *delta = 1; return 1;
+        case OP_FALSE:           *delta = 1; return 1;
+        case OP_GET_LOCAL:       *delta = 1; return 2;
+        case OP_GET_LOCAL_0: case OP_GET_LOCAL_1: case OP_GET_LOCAL_2:
+        case OP_GET_LOCAL_3: case OP_GET_LOCAL_4: case OP_GET_LOCAL_5:
+        case OP_GET_LOCAL_6: case OP_GET_LOCAL_7:
+                                 *delta = 1; return 1;
+        case OP_GET_GLOBAL:      *delta = 1; return 2;
+        case OP_GET_GLOBAL_16:   *delta = 1; return 3;
+        case OP_GET_GLOBAL_SLOT: *delta = 1; return 2;
+        case OP_GET_UPVALUE:     *delta = 1; return 2;
+        case OP_DUP:             *delta = 1; return 1;
+        case OP_NEGATE:          *delta = 0; return 1;
+        case OP_NOT:             *delta = 0; return 1;
+        case OP_SWAP:            *delta = 0; return 1;
+        case OP_CALL_0:          *delta = 0; return 1;
+        case OP_CALL:            *delta = -1000; return 2; /* delta = -argc */
+        case OP_CALL_1:          *delta = -1; return 1;
+        case OP_CALL_2:          *delta = -2; return 1;
+        case OP_CALL_3:          *delta = -3; return 1;
+        case OP_BIT_OR: case OP_BIT_XOR: case OP_SHIFT_LEFT: case OP_SHIFT_RIGHT:
+                                 *delta = -1; return 1;
+        case OP_BIT_NOT:         *delta = 0; return 1;
+        case OP_SUBTRACT: case OP_MULTIPLY: case OP_DIVIDE:
+        case OP_FLOOR_DIVIDE: case OP_MODULO: case OP_POWER:
+        case OP_BIT_AND:
+        case OP_EQUAL: case OP_NOT_EQUAL: case OP_LESS: case OP_LESS_EQUAL:
+        case OP_GREATER: case OP_GREATER_EQUAL:
+        case OP_IN:
+                                 *delta = -1; return 1;
+        default:                 return -1;
+    }
+}
+
+static int tryFuseConcatChain(Chunk* chunk, int start, bool trailingAdd, int* outCount) {
+    *outCount = 0;
+    if (chunk == NULL || start < 0 || start + 1 >= chunk->count) return -1;
+    uint8_t* code = chunk->code;
+    int i = start;
+    int slot;
+    uint8_t op0 = code[i];
+    if (op0 == OP_GET_LOCAL && i + 1 < chunk->count) { slot = code[i + 1]; i += 2; }
+    else if (op0 >= OP_GET_LOCAL_0 && op0 <= OP_GET_LOCAL_7) { slot = op0 - OP_GET_LOCAL_0; i += 1; }
+    else return -1;
+
+    int addPos[256];
+    int delims = 0;
+    int depth = 1; /* the chain's left operand */
+    for (;;) {
+        int partStart = i;
+        while (i < chunk->count) {
+            uint8_t op = code[i];
+            if (op == OP_ADD) {
+                if (depth == 2) break;                            /* delimiter */
+                if (depth > 2) { depth -= 1; i += 1; continue; }  /* nested */
+                return -1;                                        /* underflow */
+            }
+            int delta = 0;
+            int sz = concatPartOpSize(op, &delta);
+            if (sz < 0 || i + sz > chunk->count) return -1;
+            if (delta == -1000) delta = -((int)code[i + 1]);      /* OP_CALL: -argc */
+            depth += delta;
+            if (depth < 1 || depth > 64) return -1;
+            i += sz;
+        }
+        if (i == partStart) return -1;            /* empty part */
+        if (i >= chunk->count) {
+            if (!trailingAdd) {
+                if (depth != 2) return -1;        /* must end as left+part */
+                break;                            /* += form: clean end */
+            }
+            return -1;                            /* = form missing final ADD */
+        }
+        addPos[delims++] = i;                     /* delimiter ADD */
+        i += 1;
+        depth = 1;
+        if (delims >= 256) return -1;
+        if (i >= chunk->count) {
+            if (trailingAdd) break;               /* = form: final ADD done */
+            return -1;                            /* += form: dangling ADD */
+        }
+    }
+
+    int nParts = trailingAdd ? delims : delims + 1;
+    if (nParts < 1 || nParts > 255) return -1;
+
+    /* Rewrite: drop final ADD (= form), then intermediate ADDs (desc), then GET. */
+    if (trailingAdd) {
+        chunk->count = addPos[delims - 1];
+    }
+    for (int j = delims - 2; j >= 0; j--) {
+        int p = addPos[j];
+        memmove(code + p, code + p + 1, (size_t)(chunk->count - p - 1));
+        chunk->count--;
+    }
+    int getLen = (code[start] == OP_GET_LOCAL) ? 2 : 1;
+    memmove(code + start, code + start + getLen, (size_t)(chunk->count - start - getLen));
+    chunk->count -= getLen;
+
+    *outCount = nParts;
+    return slot;
+}
+
 void namedVariable(Token name, bool canAssign) {
     uint8_t getOp, setOp;
     uint8_t getOp16 = 0, setOp16 = 0;
@@ -793,6 +914,7 @@ void namedVariable(Token name, bool canAssign) {
     }
 
     if (canAssign && match(TOKEN_EQUAL)) {
+        int rhsStart = currentChunk()->count;
         expression();
         Chunk* chunk = currentChunk();
         if (getOp == OP_GET_LOCAL && chunk->count >= 2 &&
@@ -814,6 +936,16 @@ void namedVariable(Token name, bool canAssign) {
             emitBytes(OP_DECR_LOCAL, (uint8_t)arg);
             current->lastOp = OP_DECR_LOCAL;
             return;
+        }
+        /* P1-7: fuse flat `s = s + p1 + ... + pN` chains into one opcode. */
+        if (getOp == OP_GET_LOCAL) {
+            int nParts = 0;
+            int fuseSlot = tryFuseConcatChain(chunk, rhsStart, true, &nParts);
+            if (fuseSlot >= 0) {
+                emitBytes(OP_CONCAT_LOCAL, (uint8_t)fuseSlot);
+                emitByte((uint8_t)nParts);
+                current->lastOp = OP_CONCAT_LOCAL;
+            }
         }
         if (setOp16 != 0) {
             emitConstOp(setOp, setOp16, arg);
@@ -842,6 +974,7 @@ void namedVariable(Token name, bool canAssign) {
             current->lastOp = OP_DECR_LOCAL;
             return;
         }
+        int augStart = currentChunk()->count;
         if (getOp16 != 0) {
             emitConstOp(getOp, getOp16, arg);
         } else if (getOp == OP_GET_LOCAL && arg >= 0 && arg <= 7) {
@@ -850,7 +983,19 @@ void namedVariable(Token name, bool canAssign) {
             emitBytes(getOp, (uint8_t)arg);
         }
         expression();
-        emitByte(augOp);
+        /* P1-7: fuse flat `s += p1 + ... + pN` chains into one opcode. */
+        bool fusedConcat = false;
+        if (augOp == OP_ADD && getOp == OP_GET_LOCAL) {
+            int nParts = 0;
+            int fuseSlot = tryFuseConcatChain(currentChunk(), augStart, false, &nParts);
+            if (fuseSlot >= 0) {
+                emitBytes(OP_CONCAT_LOCAL, (uint8_t)fuseSlot);
+                emitByte((uint8_t)nParts);
+                current->lastOp = OP_CONCAT_LOCAL;
+                fusedConcat = true;
+            }
+        }
+        if (!fusedConcat) emitByte(augOp);
         if (setOp16 != 0) {
             emitConstOp(setOp, setOp16, arg);
         } else if (setOp == OP_SET_LOCAL && arg >= 0 && arg <= 7) {

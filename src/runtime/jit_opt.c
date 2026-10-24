@@ -25,6 +25,9 @@ void jitOptimizeChunk(Chunk* chunk) {
     for (int i = 0; i < count; i++) {
         uint8_t op = code[i];
 
+        /* P1-7: skip fused concat chains (2 operand bytes follow). */
+        if (op == OP_CONCAT_LOCAL) { i += 3; continue; }  /* op + slot + count = 3 bytes */
+
         // Fuse OP_GET_LOCAL (slot 0..7) -> fast specialized opcodes
         if (op == OP_GET_LOCAL && (i + 1 < count)) {
             uint8_t slot = code[i + 1];

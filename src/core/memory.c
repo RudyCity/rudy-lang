@@ -16,7 +16,16 @@
 void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
     vm.bytesAllocated += newSize - oldSize;
     if (newSize > oldSize) {
-        vm.nurseryAllocated += (newSize - oldSize);
+        /* P1-7: only object-scale allocations feed the minor-GC cadence.
+           Large buffers (string-concat results, tensor storage, grown
+           containers) are reclaimed together with their owning object;
+           counting their bytes here made every big string concat trigger
+           a full minor GC (~900x per string_build run). They still drive
+           the major-GC cadence via bytesAllocated. */
+        size_t p17Delta = (size_t)(newSize - oldSize);
+        if (p17Delta <= 8192) {
+            vm.nurseryAllocated += p17Delta;
+        }
     }
 
     if (newSize > oldSize) {

@@ -358,6 +358,12 @@ int disassembleInstruction(Chunk* chunk, int offset) {
         case OP_SET_LOCAL_POP_7:
             return simpleInstruction("OP_SET_LOCAL_POP_N", offset);
         case OP_INCR_LOCAL: return byteInstruction("OP_INCR_LOCAL", chunk, offset);
+        case OP_CONCAT_LOCAL: {
+            uint8_t slot = chunk->code[offset + 1];
+            uint8_t cnt  = chunk->code[offset + 2];
+            printf("%-16s %4d %4d\n", "OP_CONCAT_LOCAL", slot, cnt);
+            return offset + 3;
+        }
         case OP_DECR_LOCAL: return byteInstruction("OP_DECR_LOCAL", chunk, offset);
         case OP_GET_GLOBAL: return constantInstruction("OP_GET_GLOBAL", chunk, offset);
         case OP_SET_GLOBAL: return constantInstruction("OP_SET_GLOBAL", chunk, offset);

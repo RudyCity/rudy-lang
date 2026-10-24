@@ -55,6 +55,7 @@ bool vmExecuteGreaterEqual(void);
 bool vmExecuteLess(void);
 bool vmExecuteLessEqual(void);
 bool vmExecuteAdd(void);
+bool vmExecuteConcatLocal(Value left, int count);
 bool vmExecuteSubtract(void);
 bool vmExecuteMultiply(void);
 bool vmExecuteDivide(void);

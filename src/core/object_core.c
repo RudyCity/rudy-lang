@@ -351,6 +351,7 @@ ObjDict* newDict(void) {
     dict->capacity = 0;
     dict->entries = NULL;
     dict->isPyHandle = false;
+    dict->dequeState = 0; /* P1-7: memoized deque-view check, unknown yet */
     return dict;
 }
 
@@ -525,6 +526,11 @@ bool setDelete(ObjSet* set, Value key) {
 }
 
 bool dictSet(ObjDict* dict, Value key, Value value) {
+    /* P1-7: writing "_type" may (un)become a deque view; drop the memo. */
+    if (IS_STRING(key)) {
+        ObjString* dk = AS_STRING(key);
+        if (dk->length == 5 && memcmp(dk->chars, "_type", 5) == 0) dict->dequeState = 0;
+    }
     if (dict->count + 1 > (dict->capacity * 3) / 4) {
         int capacity = GROW_CAPACITY(dict->capacity);
         adjustDictCapacity(dict, capacity);
@@ -579,6 +585,8 @@ bool dictGetByCString(ObjDict* dict, const char* strKey, Value* outValue) {
 
 bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
     if (dict == NULL || strKey == NULL) return false;
+    /* P1-7: "_type" writes invalidate the memoized deque-view check. */
+    if (strcmp(strKey, "_type") == 0) dict->dequeState = 0;
     if (dict->capacity > 0) {
         int len = (int)strlen(strKey);
         uint32_t hash = hashString(strKey, len);
@@ -609,6 +617,11 @@ bool dictSetByCString(ObjDict* dict, const char* strKey, Value value) {
 
 bool dictDelete(ObjDict* dict, Value key) {
     if (dict->count == 0) return false;
+    /* P1-7: "_type" deletes invalidate the memoized deque-view check. */
+    if (IS_STRING(key)) {
+        ObjString* dk = AS_STRING(key);
+        if (dk->length == 5 && memcmp(dk->chars, "_type", 5) == 0) dict->dequeState = 0;
+    }
 
     uint32_t hash = hashValue(key);
     DictEntry* entry = findDictEntry(dict->entries, dict->capacity, key, hash);

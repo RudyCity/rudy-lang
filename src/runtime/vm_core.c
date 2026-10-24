@@ -325,6 +325,7 @@ void printProfileSummary(void) {
         [OP_SET_LOCAL_7] = "OP_SET_LOCAL_7",
         [OP_SET_LOCAL_POP] = "OP_SET_LOCAL_POP",
         [OP_INCR_LOCAL] = "OP_INCR_LOCAL",
+        [OP_CONCAT_LOCAL] = "OP_CONCAT_LOCAL",
         [OP_DECR_LOCAL] = "OP_DECR_LOCAL",
         [OP_GET_GLOBAL] = "OP_GET_GLOBAL",
         [OP_SET_GLOBAL] = "OP_SET_GLOBAL",
