@@ -28,6 +28,7 @@
 #include <math.h>
 #include <time.h>
 #include <signal.h>
+#include <stdarg.h> /* P2-4: JsonBuf va-list appends */
 
 #ifdef _WIN32
 #ifndef _WINSOCK_DEPRECATED_NO_WARNINGS
@@ -40,6 +41,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <sys/time.h> /* P2-4: POSIX timeval for SO_RCVTIMEO */
 #define CLOSE_SOCKET close
 #define INVALID_SOCKET -1
 #define SOCKET_ERROR -1
@@ -102,6 +104,149 @@ static void sendAiHttpResponse(SocketHandle clientSock, int status, const char* 
 // field is absent (accepted for compatibility, like the llama.cpp server) or matches
 // the served model. On mismatch, sends the OpenAI-style model_not_found error and
 // returns false so the caller can close the connection.
+/* ==================================================================== */
+/* P2-4 shared growable JSON response builder                           */
+/*                                                                      */
+/* Generalizes the two-pass exact-length rendering pattern that fixed   */
+/* the /v1/embeddings buffer bugs into ONE implementation. Every append */
+/* measures first (vsnprintf(NULL, 0, ...)) and then writes into a      */
+/* buffer grown to fit, so truncation is structurally impossible: there */
+/* are no fixed stack buffers anywhere in the response path.            */
+/* Non-finite doubles are sanitized (nan/inf have no JSON literal).     */
+/* ==================================================================== */
+typedef struct JsonBuf {
+    char* buf;    /* NUL-terminated after every successful append */
+    size_t len;   /* current length, excluding NUL */
+    size_t cap;   /* allocated bytes (including room for NUL) */
+    bool oom;     /* sticky: once set, every append becomes a no-op */
+} JsonBuf;
+
+static void jbInit(JsonBuf* b) {
+    b->buf = NULL; b->len = 0; b->cap = 0; b->oom = false;
+}
+
+static bool jbReserve(JsonBuf* b, size_t extra) {
+    if (b->oom) return false;
+    if (b->len + extra + 1 <= b->cap) return true;
+    size_t newCap = b->cap ? b->cap : 256;
+    while (newCap < b->len + extra + 1) newCap *= 2;
+    char* grown = (char*)realloc(b->buf, newCap);
+    if (!grown) { b->oom = true; return false; }
+    b->buf = grown; b->cap = newCap;
+    return true;
+}
+
+static void jbAppendFmt(JsonBuf* b, const char* fmt, ...) {
+    /* the two-pass exact-length pattern, generalized: pass 1 measures,
+       pass 2 writes into a buffer guaranteed large enough */
+    if (b->oom) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int need = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    if (need < 0) return;
+    if (!jbReserve(b, (size_t)need)) return;
+    va_start(ap, fmt);
+    vsnprintf(b->buf + b->len, (size_t)need + 1, fmt, ap);
+    va_end(ap);
+    b->len += (size_t)need;
+}
+
+static void jbAppendStr(JsonBuf* b, const char* s) {
+    if (s) jbAppendFmt(b, "%s", s);
+}
+
+/* Append a JSON string literal (quotes included), escaping fully. Grows
+   instead of truncating: the output is always a complete, valid JSON
+   string no matter what the input contains. */
+static void jbAppendJsonString(JsonBuf* b, const char* s) {
+    if (b->oom || !jbReserve(b, 2)) return;
+    b->buf[b->len++] = '"';
+    b->buf[b->len] = '\0';
+    if (s) {
+        for (size_t i = 0; s[i] != '\0'; i++) {
+            unsigned char c = (unsigned char)s[i];
+            if (c == '"') jbAppendStr(b, "\\\"");
+            else if (c == '\\') jbAppendStr(b, "\\\\");
+            else if (c == '\n') jbAppendStr(b, "\\n");
+            else if (c == '\r') jbAppendStr(b, "\\r");
+            else if (c == '\t') jbAppendStr(b, "\\t");
+            else if (c < 0x20) {
+                char uni[8];
+                snprintf(uni, sizeof(uni), "\\u%04x", (unsigned)c);
+                jbAppendStr(b, uni);
+            } else if (jbReserve(b, 1)) {
+                b->buf[b->len++] = (char)c;
+                b->buf[b->len] = '\0';
+            }
+            if (b->oom) break;
+        }
+    }
+    if (!b->oom && jbReserve(b, 1)) {
+        b->buf[b->len++] = '"';
+        b->buf[b->len] = '\0';
+    }
+}
+
+/* Append a double as a JSON number. Non-finite values (which have no JSON
+   representation) are sanitized to null instead of emitting an invalid
+   nan/inf literal that would break strict clients. */
+static void jbAppendJsonDouble(JsonBuf* b, double v) {
+    if (isfinite(v)) jbAppendFmt(b, "%.6f", v);
+    else jbAppendStr(b, "null");
+}
+
+static void jbFree(JsonBuf* b) {
+    free(b->buf);
+    b->buf = NULL; b->len = 0; b->cap = 0; b->oom = false;
+}
+
+/* Detach the finished buffer (caller frees) or NULL on OOM. */
+static char* jbFinish(JsonBuf* b) {
+    if (b->oom || !b->buf) { jbFree(b); return NULL; }
+    char* out = b->buf;
+    b->buf = NULL; b->len = 0; b->cap = 0;
+    return out;
+}
+
+/* P2-4: one structured error envelope for every failure path
+   (OpenAI-compatible shape). Message/type/code are request- or system-
+   derived text and are JSON-escaped here - never interpolated raw (the
+   old snprintf error sites allowed malformed/injected JSON). */
+static void sendAiHttpError(SocketHandle clientSock, int status, const char* statusText,
+                            const char* type, const char* message, const char* code) {
+    JsonBuf b; jbInit(&b);
+    jbAppendStr(&b, "{\"error\":{\"message\":");
+    jbAppendJsonString(&b, message ? message : "internal error");
+    jbAppendStr(&b, ",\"type\":");
+    jbAppendJsonString(&b, type ? type : "server_error");
+    jbAppendStr(&b, ",\"param\":null,\"code\":");
+    if (code) jbAppendJsonString(&b, code);
+    else jbAppendStr(&b, "null");
+    jbAppendStr(&b, "}}");
+    char* body = jbFinish(&b);
+    if (!body) {
+        /* last-resort static envelope (fixed, bounded, all-literal) */
+        sendAiHttpResponse(clientSock, status, statusText, "application/json",
+            "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
+        return;
+    }
+    sendAiHttpResponse(clientSock, status, statusText, "application/json", body);
+    free(body);
+}
+
+/* P2-4: hard request size limit - bodies above this get a structured 413
+   instead of the old silent 512 KB receive-cap truncation. */
+#define SERVE_MAX_BODY_BYTES (16 * 1024 * 1024)
+
+/* P2-4: llamaContextEmbeddings decodes the whole input in ONE batch, so
+   inputs beyond the batch capacity abort the process (GGML_ASSERT
+   n_tokens_all <= cparams.n_batch -> SIGABRT). Cap each input at a
+   conservative batch-safe length (~2048 tokens, the llama.cpp default
+   batch size) and refuse larger ones with a structured 413 instead of
+   crashing the server. */
+#define SERVE_MAX_INPUT_CHARS 8192
+
 static bool checkRequestModel(SocketHandle clientSock, const char* body, const char* alias) {
     char reqModel[256];
     if (!jsonExtractString(body, "model", reqModel, sizeof(reqModel))) {
@@ -110,11 +255,19 @@ static bool checkRequestModel(SocketHandle clientSock, const char* body, const c
     if (strcmp(reqModel, alias) == 0) {
         return true;
     }
-    char err[512];
-    snprintf(err, sizeof(err),
-        "{\"error\":{\"message\":\"The model '%s' does not exist\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}}",
-        reqModel);
-    sendAiHttpResponse(clientSock, 404, "Not Found", "application/json", err);
+    /* P2-4: structured envelope via the shared builder. reqModel is
+       request-derived TEXT: build the human-readable message first, then
+       let sendAiHttpError JSON-escape the whole message exactly once
+       (the old snprintf interpolated it raw and could emit invalid JSON;
+       splicing a pre-quoted JSON literal here would double-wrap it). */
+    JsonBuf msg; jbInit(&msg);
+    jbAppendStr(&msg, "The model '");
+    jbAppendStr(&msg, reqModel);
+    jbAppendStr(&msg, "' does not exist");
+    char* msgText = jbFinish(&msg);
+    sendAiHttpError(clientSock, 404, "Not Found", "invalid_request_error",
+                    msgText ? msgText : "model not found", "model_not_found");
+    free(msgText);
     return false;
 }
 
@@ -1208,33 +1361,27 @@ static bool sendChatChunk(SocketHandle clientSock, const char* idStr, time_t now
         }
     }
 
-    size_t escCap = (strlen(text) + 1) * 4 + 256;
-    char* escaped = (char*)malloc(escCap);
-    if (!escaped) return true;
-    escapeJsonString(text, strlen(text), escaped, escCap);
-
-    size_t chunkCap = escCap * 2 + 512;
-    char* tokenChunk = (char*)malloc(chunkCap);
+    /* P2-4: chunk rendered by the shared builder - the old code malloc'd
+       two buffers per token (4x and 2x size estimates); now one
+       exact-length buffer, never truncated. */
+    JsonBuf b; jbInit(&b);
+    jbAppendStr(&b, "data: {\"id\":");
+    jbAppendJsonString(&b, idStr);
+    jbAppendFmt(&b, ",\"object\":\"chat.completion.chunk\",\"created\":%lld,\"model\":", (long long)now);
+    jbAppendJsonString(&b, modelName);
+    if (isReasoning) {
+        jbAppendStr(&b, ",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":");
+    } else {
+        jbAppendStr(&b, ",\"choices\":[{\"index\":0,\"delta\":{\"content\":");
+    }
+    jbAppendJsonString(&b, text);
+    jbAppendStr(&b, "},\"finish_reason\":null}]}\n\n");
+    char* tokenChunk = jbFinish(&b);
     bool ok = true;
     if (tokenChunk) {
-        int tLen = 0;
-        if (isReasoning) {
-            tLen = snprintf(tokenChunk, chunkCap,
-                "data: {\"id\":\"%s\",\"object\":\"chat.completion.chunk\",\"created\":%lld,\"model\":\"%s\","
-                "\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"%s\"},\"finish_reason\":null}]}\n\n",
-                idStr, (long long)now, modelName, escaped);
-        } else {
-            tLen = snprintf(tokenChunk, chunkCap,
-                "data: {\"id\":\"%s\",\"object\":\"chat.completion.chunk\",\"created\":%lld,\"model\":\"%s\","
-                "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
-                idStr, (long long)now, modelName, escaped);
-        }
-        if (sendAll(clientSock, tokenChunk, tLen) <= 0) {
-            ok = false;
-        }
+        if (sendAll(clientSock, tokenChunk, (int)strlen(tokenChunk)) <= 0) ok = false;
         free(tokenChunk);
     }
-    free(escaped);
     return ok;
 }
 
@@ -1579,97 +1726,95 @@ static void handleChatCompletionsNonStream(SocketHandle clientSock, ObjLlamaCont
         cleanSnippet(finalContent, contentPreview, sizeof(contentPreview));
     }
 
-    size_t escCap = (strlen(finalContent) + 1) * 3 + 256;
-    char* escFinal = (char*)malloc(escCap);
-    escapeJsonString(finalContent, strlen(finalContent), escFinal, escCap);
+    /* P2-4: response envelope via the shared growable builder. The old
+       code hand-estimated jsonCap and escaped tool arguments into a fixed
+       4096-byte stack buffer (silent truncation); every string now goes
+       through the builder, and an OOM still answers the client with a
+       structured 500 instead of hanging silently. */
+    int promptTokens = (int)(strlen(chatml) / 4) + 1;
+    int compTokens = (int)(genLen / 4) + 1;
 
-    char* escReason = NULL;
+    char toolName[128] = {0};
+    char toolArgs[2048] = {0}; /* bounded parse (documented in docs/serving.md) */
+    bool hasToolCall = parseToolCallFromOutput(finalContent, toolName, sizeof(toolName), toolArgs, sizeof(toolArgs));
+
+    JsonBuf escFinalB; jbInit(&escFinalB);
+    jbAppendJsonString(&escFinalB, finalContent);
+    JsonBuf escReasonB; jbInit(&escReasonB);
     if (reasoningContent) {
-        size_t rCap = (strlen(reasoningContent) + 1) * 3 + 256;
-        escReason = (char*)malloc(rCap);
-        escapeJsonString(reasoningContent, strlen(reasoningContent), escReason, rCap);
+        jbAppendJsonString(&escReasonB, reasoningContent);
         free(reasoningContent);
+        reasoningContent = NULL;
     }
 
-    size_t jsonCap = escCap + (escReason ? strlen(escReason) : 0) + 2048;
-    char* respJson = (char*)malloc(jsonCap);
-    if (respJson) {
-        int promptTokens = (int)(strlen(chatml) / 4) + 1;
-        int compTokens = (int)(genLen / 4) + 1;
+    JsonBuf rb; jbInit(&rb);
+    jbAppendStr(&rb, "{\"id\":");
+    jbAppendJsonString(&rb, idStr);
+    jbAppendFmt(&rb, ",\"object\":\"chat.completion\",\"created\":%lld,\"model\":", (long long)now);
+    jbAppendJsonString(&rb, modelName);
+    jbAppendStr(&rb, ",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",");
 
-        char toolName[128] = {0};
-        char toolArgs[2048] = {0};
-        bool hasToolCall = parseToolCallFromOutput(finalContent, toolName, sizeof(toolName), toolArgs, sizeof(toolArgs));
-
-        if (hasToolCall) {
-            char escArgs[4096];
-            escapeJsonString(toolArgs, strlen(toolArgs), escArgs, sizeof(escArgs));
-            if (escReason) {
-                snprintf(respJson, jsonCap,
-                    "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
-                    "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"%s\","
-                    "\"tool_calls\":[{\"id\":\"call_rudy_0\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}]},"
-                    "\"finish_reason\":\"tool_calls\"}],"
-                    "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
-                    idStr, (long long)now, modelName, escReason, toolName, escArgs,
-                    promptTokens, compTokens, promptTokens + compTokens);
-                free(escReason);
-            } else {
-                snprintf(respJson, jsonCap,
-                    "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
-                    "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,"
-                    "\"tool_calls\":[{\"id\":\"call_rudy_0\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}]},"
-                    "\"finish_reason\":\"tool_calls\"}],"
-                    "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
-                    idStr, (long long)now, modelName, toolName, escArgs,
-                    promptTokens, compTokens, promptTokens + compTokens);
-            }
-        } else if (escReason) {
-            snprintf(respJson, jsonCap,
-                "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
-                "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\",\"reasoning_content\":\"%s\"},"
-                "\"finish_reason\":\"stop\"}],"
-                "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
-                idStr, (long long)now, modelName, escFinal, escReason,
-                promptTokens, compTokens, promptTokens + compTokens);
-            free(escReason);
-        } else {
-            snprintf(respJson, jsonCap,
-                "{\"id\":\"%s\",\"object\":\"chat.completion\",\"created\":%lld,\"model\":\"%s\","
-                "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},"
-                "\"finish_reason\":\"stop\"}],"
-                "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
-                idStr, (long long)now, modelName, escFinal,
-                promptTokens, compTokens, promptTokens + compTokens);
+    if (hasToolCall) {
+        JsonBuf escArgsB; jbInit(&escArgsB);
+        jbAppendJsonString(&escArgsB, toolArgs);
+        jbAppendStr(&rb, "\"content\":null");
+        if (escReasonB.buf && escReasonB.len > 0) {
+            jbAppendStr(&rb, ",\"reasoning_content\":");
+            jbAppendStr(&rb, escReasonB.buf);
         }
+        jbAppendStr(&rb, ",\"tool_calls\":[{\"id\":\"call_rudy_0\",\"type\":\"function\",\"function\":{\"name\":");
+        jbAppendJsonString(&rb, toolName);
+        jbAppendStr(&rb, ",\"arguments\":");
+        jbAppendStr(&rb, (escArgsB.buf && !escArgsB.oom) ? escArgsB.buf : "\"\"");
+        jbAppendStr(&rb, "}}]},\"finish_reason\":\"tool_calls\"}],");
+        jbFree(&escArgsB);
+    } else {
+        jbAppendStr(&rb, "\"content\":");
+        jbAppendStr(&rb, (escFinalB.buf && !escFinalB.oom) ? escFinalB.buf : "null");
+        if (escReasonB.buf && escReasonB.len > 0) {
+            jbAppendStr(&rb, ",\"reasoning_content\":");
+            jbAppendStr(&rb, escReasonB.buf);
+        }
+        jbAppendStr(&rb, "},\"finish_reason\":\"stop\"}],");
+    }
 
+    jbAppendFmt(&rb, "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+                promptTokens, compTokens, promptTokens + compTokens);
+
+    jbFree(&escFinalB);
+    jbFree(&escReasonB);
+
+    char* respJson = jbFinish(&rb);
+    if (respJson) {
         sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
         free(respJson);
-
-        int64_t elapsedMs = getNowMs() - startMs;
-        double elapsedSec = (double)elapsedMs / 1000.0;
-        double tps = (elapsedSec > 0.05 && compTokens > 0) ? ((double)compTokens / elapsedSec) : 0.0;
-
-        char timeBuf[32];
-        getLogTimestamp(timeBuf, sizeof(timeBuf));
-
-        if (reasonPreview[0] != '\0') {
-            printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(%lldms, %d tokens, %.1f t/s)\033[0m\n",
-                   timeBuf, (long long)elapsedMs, compTokens, tps);
-            printf("                      \033[35m[THINK]\033[0m %s\n", reasonPreview);
-            printf("                      \033[32m[REPLY]\033[0m %s\n", contentPreview);
-        } else {
-            printf("\033[90m[%s]\033[0m \033[1;32m<-- 200 OK\033[0m \033[90m(%lldms, %d tokens, %.1f t/s)\033[0m\n",
-                   timeBuf, (long long)elapsedMs, compTokens, tps);
-            if (contentPreview[0] != '\0') {
-                printf("                      \033[32m[REPLY]\033[0m %s\n", contentPreview);
-            }
-        }
-        fflush(stdout);
+    } else {
+        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
     }
+
+    int64_t elapsedMs = getNowMs() - startMs;
+    double elapsedSec = (double)elapsedMs / 1000.0;
+    double tps = (elapsedSec > 0.05 && compTokens > 0) ? ((double)compTokens / elapsedSec) : 0.0;
+
+    char timeBuf[32];
+    getLogTimestamp(timeBuf, sizeof(timeBuf));
+
+    if (reasonPreview[0] != '\0') {
+        printf("\033[%s]\033 \033<-- 200 OK\033 \033(%lldms, %d tokens, %.1f t/s)\033\n",
+               timeBuf, (long long)elapsedMs, compTokens, tps);
+        printf("                      \033[THINK]\033 %s\n", reasonPreview);
+        printf("                      \033[REPLY]\033 %s\n", contentPreview);
+    } else {
+        printf("\033[%s]\033 \033<-- 200 OK\033 \033(%lldms, %d tokens, %.1f t/s)\033\n",
+               timeBuf, (long long)elapsedMs, compTokens, tps);
+        if (contentPreview[0] != '\0') {
+            printf("                      \033[REPLY]\033 %s\n", contentPreview);
+        }
+    }
+    fflush(stdout);
     if (jsonExtracted) free(jsonExtracted);
-    free(escFinal);
 }
+
 
 // Dynamically extract a JSON string value for a key. Returns a heap-allocated
 // decoded copy (escape backslashes dropped, matching jsonExtractString), or
@@ -1751,52 +1896,31 @@ static int jsonExtractStringArray(const char* json, const char* key, char** out,
 // two-pass exact-size technique. Returns NULL on allocation failure.
 // The vector source is flattened up front; NaN/Infinity are sanitized to 0.0
 // because "nan"/"inf" are not valid JSON numbers.
-static char* renderEmbeddingArray(Value embVal) {
-    double placeholderVals[16];
-    for (int i = 0; i < 16; i++) placeholderVals[i] = 0.01;
-    const double* vals = placeholderVals;
-    size_t valCount = 16;
-    double* heapVals = NULL;
-
+/* P2-4: render an embedding vector directly into the shared builder.
+   Contract kept from the two-pass version: non-finite entries map to 0.0
+   (vectors must stay numeric arrays for OpenAI-parity clients); the
+   builder additionally sanitizes anything non-finite to null. */
+static bool renderEmbeddingArrayJson(JsonBuf* b, Value embVal) {
+    jbAppendStr(b, "[");
     if (IS_LIST(embVal) && AS_LIST(embVal)->items.count > 0) {
         ObjList* l = AS_LIST(embVal);
-        heapVals = (double*)malloc((size_t)l->items.count * sizeof(double));
-        if (!heapVals) return NULL;
-        valCount = (size_t)l->items.count;
         for (int i = 0; i < l->items.count; i++) {
+            if (i > 0) jbAppendStr(b, ",");
             double val = IS_NUMBER(l->items.values[i]) ? AS_NUMBER(l->items.values[i]) : 0.0;
-            heapVals[i] = isfinite(val) ? val : 0.0;
+            if (!isfinite(val)) val = 0.0;
+            jbAppendJsonDouble(b, val);
         }
-        vals = heapVals;
     }
-
-    size_t embLen = 2; /* '[' + ']' */
-    for (size_t i = 0; i < valCount; i++) {
-        embLen += (size_t)snprintf(NULL, 0, (i == 0) ? "%.6f" : ",%.6f", vals[i]);
-    }
-    char* embArray = (char*)malloc(embLen + 1);
-    if (!embArray) {
-        free(heapVals);
-        return NULL;
-    }
-    size_t offset = 0;
-    embArray[offset++] = '[';
-    for (size_t i = 0; i < valCount; i++) {
-        offset += (size_t)snprintf(embArray + offset, embLen + 1 - offset,
-                                   (i == 0) ? "%.6f" : ",%.6f", vals[i]);
-    }
-    embArray[offset++] = ']';
-    embArray[offset] = '\0';
-    free(heapVals);
-    return embArray;
+    jbAppendStr(b, "]");
+    return !b->oom;
 }
 
 static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
                                     const char* body, const char* modelName) {
-    // OpenAI parity: "input" accepts a single string or an array of strings;
-    // every buffer here is sized dynamically, so neither the input text nor
-    // the rendered vectors can be truncated (the old 4096-byte input cap and
-    // 16 KB vector buffer are gone).
+    // OpenAI parity: "input" accepts a single string or an array of strings.
+    // P2-4: every buffer is dynamic and the response envelope is rendered by
+    // the shared growable builder, so neither the input text nor the
+    // rendered vectors can be truncated.
     char* inputs[SERVE_EMBED_MAX_INPUTS];
     int inputCount = 0;
     char* single = jsonExtractStringDyn(body, "input");
@@ -1807,10 +1931,7 @@ static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ct
         if (inputCount == 0) {
             inputs[0] = (char*)malloc(5);
             if (!inputs[0]) {
-                char err[192];
-                snprintf(err, sizeof(err),
-                    "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
-                sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
+                sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
                 return;
             }
             strcpy(inputs[0], "test");
@@ -1818,65 +1939,53 @@ static void handleEmbeddingsRequest(SocketHandle clientSock, ObjLlamaContext* ct
         }
     }
 
-    char* rendered[SERVE_EMBED_MAX_INPUTS];
-    long long totalTokens = 0;
-    bool oom = false;
     for (int i = 0; i < inputCount; i++) {
-        totalTokens += (long long)(strlen(inputs[i]) / 4) + 1;
-        Value embVal = llamaContextEmbeddings(ctx, inputs[i]);
-        rendered[i] = renderEmbeddingArray(embVal);
-        if (!rendered[i]) {
-            oom = true;
-            for (int j = 0; j < i; j++) free(rendered[j]);
-            break;
+        if (strlen(inputs[i]) > SERVE_MAX_INPUT_CHARS) {
+            for (int j = 0; j < inputCount; j++) free(inputs[j]);
+            sendAiHttpError(clientSock, 413, "Payload Too Large", "invalid_request_error",
+                            "embedding input exceeds the per-input limit", "input_too_long");
+            return;
         }
     }
 
-    if (oom) {
-        for (int i = 0; i < inputCount; i++) free(inputs[i]);
-        char err[192];
-        snprintf(err, sizeof(err),
-            "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
-        sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
+    JsonBuf rb; jbInit(&rb);
+    jbAppendStr(&rb, "{\"object\":\"list\",\"data\":[");
+    bool oom = rb.oom;
+    long long totalTokens = 0;
+    for (int i = 0; i < inputCount && !oom; i++) {
+        totalTokens += (long long)(strlen(inputs[i]) / 4) + 1;
+        Value embVal = llamaContextEmbeddings(ctx, inputs[i]);
+        if (i > 0) jbAppendStr(&rb, ",");
+        jbAppendFmt(&rb, "{\"object\":\"embedding\",\"index\":%d,\"embedding\":", i);
+        if (!renderEmbeddingArrayJson(&rb, embVal)) oom = true;
+        jbAppendStr(&rb, "}");
+    }
+    if (!oom) {
+        if (totalTokens > 2147483647LL) totalTokens = 2147483647LL;
+        int usageTokens = (int)totalTokens;
+        jbAppendStr(&rb, "],\"model\":");
+        jbAppendJsonString(&rb, modelName);
+        jbAppendFmt(&rb, ",\"usage\":{\"prompt_tokens\":%d,\"total_tokens\":%d}}", usageTokens, usageTokens);
+    }
+    for (int i = 0; i < inputCount; i++) free(inputs[i]);
+
+    char* respJson = jbFinish(&rb);
+    if (oom || !respJson) {
+        free(respJson);
+        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
         return;
     }
-
-    if (totalTokens > 2147483647) totalTokens = 2147483647;
-    int usageTokens = (int)totalTokens;
-
-    size_t jsonCap = 256 + strlen(modelName) + 96 * (size_t)inputCount;
-    for (int i = 0; i < inputCount; i++) jsonCap += strlen(rendered[i]);
-    char* respJson = (char*)malloc(jsonCap);
-    if (!respJson) {
-        for (int i = 0; i < inputCount; i++) { free(rendered[i]); free(inputs[i]); }
-        char err[192];
-        snprintf(err, sizeof(err),
-            "{\"error\":{\"message\":\"out of memory\",\"type\":\"server_error\",\"param\":null,\"code\":null}}");
-        sendAiHttpResponse(clientSock, 500, "Internal Server Error", "application/json", err);
-        return;
-    }
-
-    size_t offset = (size_t)snprintf(respJson, jsonCap,
-        "{\"object\":\"list\",\"data\":[");
-    for (int i = 0; i < inputCount; i++) {
-        offset += (size_t)snprintf(respJson + offset, jsonCap - offset,
-            "%s{\"object\":\"embedding\",\"index\":%d,\"embedding\":%s}",
-            (i == 0) ? "" : ",", i, rendered[i]);
-    }
-    offset += (size_t)snprintf(respJson + offset, jsonCap - offset,
-        "],\"model\":\"%s\",\"usage\":{\"prompt_tokens\":%d,\"total_tokens\":%d}}",
-        modelName, usageTokens, usageTokens);
-
     sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
-
     free(respJson);
-    for (int i = 0; i < inputCount; i++) { free(rendered[i]); free(inputs[i]); }
 }
 
 static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* ctx,
                                      const char* body, const char* modelName) {
-    char promptBuf[8192] = {0};
-    jsonExtractString(body, "prompt", promptBuf, sizeof(promptBuf));
+    /* P2-4: the prompt is extracted dynamically (the old fixed 8 KB stack
+       buffer silently truncated long prompts) and the envelope is built
+       by the shared growable builder (no truncation, OOM still answers). */
+    char* promptDyn = jsonExtractStringDyn(body, "prompt");
+    const char* prompt = promptDyn ? promptDyn : "";
 
     int maxTokens = (int)jsonExtractNumber(body, "max_tokens", 256.0);
     double temp = jsonExtractNumber(body, "temperature", 0.7);
@@ -1886,7 +1995,7 @@ static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* c
     char idStr[64];
     snprintf(idStr, sizeof(idStr), "cmpl-%lld", (long long)now);
 
-    Value genVal = llamaContextGenerate(ctx, promptBuf, maxTokens, temp, topP, NULL);
+    Value genVal = llamaContextGenerate(ctx, prompt, maxTokens, temp, topP, NULL);
     const char* generated = "";
     int genLen = 0;
     if (IS_STRING(genVal)) {
@@ -1895,26 +2004,28 @@ static void handleCompletionsRequest(SocketHandle clientSock, ObjLlamaContext* c
         genLen = s->length;
     }
 
-    size_t escCap = (strlen(generated) + 1) * 3 + 256;
-    char* escGen = (char*)malloc(escCap);
-    escapeJsonString(generated, strlen(generated), escGen, escCap);
+    int promptTokens = (int)(strlen(prompt) / 4) + 1;
+    int compTokens = (int)(genLen / 4) + 1;
 
-    size_t jsonCap = escCap + 1024;
-    char* respJson = (char*)malloc(jsonCap);
+    JsonBuf rb; jbInit(&rb);
+    jbAppendStr(&rb, "{\"id\":");
+    jbAppendJsonString(&rb, idStr);
+    jbAppendFmt(&rb, ",\"object\":\"text_completion\",\"created\":%lld,\"model\":", (long long)now);
+    jbAppendJsonString(&rb, modelName);
+    jbAppendStr(&rb, ",\"choices\":[{\"text\":");
+    jbAppendJsonString(&rb, generated);
+    jbAppendStr(&rb, ",\"index\":0,\"finish_reason\":\"stop\"}],");
+    jbAppendFmt(&rb, "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
+                promptTokens, compTokens, promptTokens + compTokens);
+
+    char* respJson = jbFinish(&rb);
     if (respJson) {
-        int promptTokens = (int)(strlen(promptBuf) / 4) + 1;
-        int compTokens = (int)(genLen / 4) + 1;
-        snprintf(respJson, jsonCap,
-            "{\"id\":\"%s\",\"object\":\"text_completion\",\"created\":%lld,\"model\":\"%s\","
-            "\"choices\":[{\"text\":\"%s\",\"index\":0,\"finish_reason\":\"stop\"}],"
-            "\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}",
-            idStr, (long long)now, modelName, escGen,
-            promptTokens, compTokens, promptTokens + compTokens);
-
         sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
         free(respJson);
+    } else {
+        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
     }
-    free(escGen);
+    if (promptDyn) free(promptDyn);
 }
 
 int runAiHttpServer(const char* modelPath, int port, const char* host, const char* modelName,
@@ -2210,6 +2321,11 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
         DWORD timeoutMs = 60000;
         setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
         setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+        #else
+        /* P2-4: read/write timeouts on POSIX too (was Windows-only) */
+        struct timeval tvTimeout = { 60, 0 };
+        setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tvTimeout, sizeof(tvTimeout));
+        setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tvTimeout, sizeof(tvTimeout));
         #endif
 
         int rxCap = 524288;
@@ -2247,16 +2363,49 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             continue;
         }
 
+        /* P2-4: explicit request size limit + growable receive buffer.
+           Old behavior: bodies bigger than the initial 512 KB cap were
+           silently truncated mid-JSON and then parsed anyway. Now: under
+           the limit the buffer grows and the body arrives whole; over the
+           limit the request is refused with a structured 413; a client
+           that disconnects before delivering the declared body gets a
+           clean 400 instead of a half-body parse. */
         const char* clHeader = strstr(rxBuf, "Content-Length:");
         if (!clHeader) clHeader = strstr(rxBuf, "content-length:");
+        long long expectedLen = 0;
+        bool bodyComplete = true;
         if (clHeader && headerLen > 0) {
-            int expectedLen = atoi(clHeader + 15);
+            expectedLen = atoll(clHeader + 15);
             if (expectedLen > 0) {
-                int needed = headerLen + expectedLen + 1;
-                if (needed > rxCap) needed = rxCap;
-                int currentBodyLen = bytesRead - headerLen;
-                while (currentBodyLen < expectedLen && bytesRead < needed - 1) {
-                    int toRead = (needed - 1) - bytesRead;
+                if (expectedLen > (long long)SERVE_MAX_BODY_BYTES) {
+                    char timeBuf413[32];
+                    getLogTimestamp(timeBuf413, sizeof(timeBuf413));
+                    printf("\033[%s]\033 \033--413\033 \033body %lld bytes > %d MB limit from %s\033\n",
+                           timeBuf413, expectedLen,
+                           (int)(SERVE_MAX_BODY_BYTES / (1024 * 1024)), clientIp);
+                    fflush(stdout);
+                    sendAiHttpError(clientSock, 413, "Payload Too Large", "invalid_request_error",
+                                    "request body exceeds the server limit", "body_size_limit");
+                    free(rxBuf);
+                    CLOSE_SOCKET(clientSock);
+                    continue;
+                }
+                long long needed = (long long)headerLen + expectedLen + 1;
+                if (needed > (long long)rxCap) {
+                    char* grown = (char*)realloc(rxBuf, (size_t)needed);
+                    if (!grown) {
+                        sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error",
+                                        "out of memory", NULL);
+                        free(rxBuf);
+                        CLOSE_SOCKET(clientSock);
+                        continue;
+                    }
+                    rxBuf = grown;
+                    rxCap = (int)needed;
+                }
+                long long currentBodyLen = (long long)(bytesRead - headerLen);
+                while (currentBodyLen < expectedLen && (long long)bytesRead < needed - 1) {
+                    int toRead = (int)((needed - 1) - (long long)bytesRead);
                     if (toRead <= 0) break;
                     int more = recv(clientSock, rxBuf + bytesRead, toRead, 0);
                     if (more <= 0) break;
@@ -2264,7 +2413,20 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
                     rxBuf[bytesRead] = '\0';
                     currentBodyLen += more;
                 }
+                if (currentBodyLen < expectedLen) bodyComplete = false;
             }
+        }
+        if (!bodyComplete) {
+            char timeBuf400[32];
+            getLogTimestamp(timeBuf400, sizeof(timeBuf400));
+            printf("\033[%s]\033 \033--400\033 \033incomplete body (declared %lld bytes) from %s\033\n",
+                   timeBuf400, expectedLen, clientIp);
+            fflush(stdout);
+            sendAiHttpError(clientSock, 400, "Bad Request", "invalid_request_error",
+                            "incomplete request body", "incomplete_body");
+            free(rxBuf);
+            CLOSE_SOCKET(clientSock);
+            continue;
         }
 
         char method[16] = {0};
@@ -2285,7 +2447,17 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             }
         }
 
-        const char* reqBody = bodyStart ? (bodyStart + (strstr(rxBuf, "\r\n\r\n") ? 4 : 2)) : "";
+        /* P2-4: re-derive the body pointer from the CURRENT buffer - the
+           receive buffer may have been realloc'd while completing a large
+           body, which would leave the old bodyStart dangling. */
+        const char* sepHdr = strstr(rxBuf, "\r\n\r\n");
+        const char* reqBody = "";
+        if (sepHdr) {
+            reqBody = sepHdr + 4;
+        } else {
+            sepHdr = strstr(rxBuf, "\n\n");
+            if (sepHdr) reqBody = sepHdr + 2;
+        }
 
         if (strcmp(method, "OPTIONS") == 0) {
             char timeBuf[32];
@@ -2452,22 +2624,26 @@ int runAiHttpServer(const char* modelPath, int port, const char* host, const cha
             getLogTimestamp(timeBuf, sizeof(timeBuf));
             if (s_serveModelCount > 0) {
                 time_t now = time(NULL);
-                size_t cap = 64 + (size_t)s_serveModelCount * 256;
-                char* respJson = (char*)malloc(cap);
+                /* P2-4: registry listing via the shared builder (the old
+                   hand-estimated cap could silently drop trailing models) */
+                JsonBuf mb; jbInit(&mb);
+                jbAppendStr(&mb, "{\"object\":\"list\",\"data\":[");
+                for (int i = 0; i < s_serveModelCount; i++) {
+                    if (i > 0) jbAppendStr(&mb, ",");
+                    jbAppendStr(&mb, "{\"id\":");
+                    jbAppendJsonString(&mb, s_serveModels[i].id);
+                    jbAppendFmt(&mb, ",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}", (long long)now);
+                }
+                jbAppendStr(&mb, "]}");
+                char* respJson = jbFinish(&mb);
                 if (respJson) {
-                    size_t off = (size_t)snprintf(respJson, cap, "{\"object\":\"list\",\"data\":[");
-                    for (int i = 0; i < s_serveModelCount; i++) {
-                        if (off >= cap) break;
-                        off += (size_t)snprintf(respJson + off, cap - off,
-                            "%s{\"id\":\"%s\",\"object\":\"model\",\"created\":%lld,\"owned_by\":\"rudy\"}",
-                            (i == 0) ? "" : ",", s_serveModels[i].id, (long long)now);
-                    }
-                    if (off < cap) snprintf(respJson + off, cap - off, "]}");
-                    printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (%d models) from %s\033[0m\n",
+                    printf("\033[%s]\033 \033GET\033 \033%s\033 \033-> 200 OK (%d models) from %s\033\n",
                            timeBuf, path, s_serveModelCount, clientIp);
                     fflush(stdout);
                     sendAiHttpResponse(clientSock, 200, "OK", "application/json", respJson);
                     free(respJson);
+                } else {
+                    sendAiHttpError(clientSock, 500, "Internal Server Error", "server_error", "out of memory", NULL);
                 }
             } else {
                 printf("\033[90m[%s]\033[0m \033[36mGET\033[0m \033[1m%s\033[0m \033[90m-> 200 OK (model: %s) from %s\033[0m\n",

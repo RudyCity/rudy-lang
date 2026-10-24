@@ -271,6 +271,11 @@ bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {
     return false;
 }
 
+/* KI-7 sweep: generic kernel-output mirror, declared here because
+   cudaTranspose precedes the helper definition below (KI-1/KI-1b family).
+   See benchmarks/KNOWN-ISSUES.md (KI-7). */
+static void cudaAutogradMirrorBackwardOutput(ObjTensor* t, const double* dstUsed);
+
 bool cudaTranspose(ObjTensor* in, ObjTensor* out) {
     if (!cudaAutogradIsAvailable() || g_cudaTranspose == NULL) return false;
     if (in == NULL || out == NULL || in->ndim != 2) return false;
@@ -281,6 +286,8 @@ bool cudaTranspose(ObjTensor* in, ObjTensor* out) {
     double* pOut = (out->onGpu && out->gpuPointer) ? (double*)out->gpuPointer : out->data;
     int ok = g_cudaTranspose(pIn, pOut, rows, cols);
     if (!ok) return false;
+    /* KI-7: refresh the host mirror for the GPU-written destination. */
+    cudaAutogradMirrorBackwardOutput(out, pOut);
     out->onGpu = true;
     return true;
 }
@@ -303,8 +310,48 @@ bool cudaLinearForward(ObjTensor* x, ObjTensor* w, ObjTensor* b, ObjTensor* out)
     int ok = g_cudaLinearFwd(pX, pW, pB, pY, M, K, N, has_bias);
     if (!ok) return false;
 
+    /* KI-1 fix (Grand Plan P1-1 bring-up): keep the authoritative result on
+       the GPU, but refresh the host mirror so CPU-side consumers (sum/print/
+       indexing) never read the stale pre-kernel buffer.
+       tensorGetDataOrDequant() short-circuits on t->data != NULL, so without
+       this copyback every matmul with M*K*N >= 131072 silently returned
+       zeros. See benchmarks/KNOWN-ISSUES.md (KI-1). */
+    if (out->onGpu && out->gpuPointer != NULL && pY == (double*)out->gpuPointer) {
+        size_t outBytes = (size_t)out->totalElements * sizeof(double);
+        if (out->data == NULL && out->totalElements > 0) {
+            out->data = ALLOCATE(double, out->totalElements);
+        }
+        if (out->data != NULL && outBytes > 0) {
+            cudaAutogradMemcpyD2H(out->data, out->gpuPointer, outBytes);
+        }
+    }
+
     out->onGpu = true;
     return true;
+}
+
+/* KI-1b fix (Grand Plan P1 follow-up): keep backward outputs coherent.
+   The .cu backward wrapper writes either the tensor's GPU buffer (when it
+   has one) or stages a device temp and copies back into t->data (host
+   destination). Only in the first case can t->data go stale, and only in
+   the second case may onGpu stay false: tensorGetDataOrDequant()
+   short-circuits on t->data != NULL, so an unrefreshed mirror silently
+   feeds CPU consumers old values after grad accumulation. Mirror of the
+   KI-1 forward fix; since the KI-7 sweep every backward/optimizer output
+   and every forward destination in this file routes through this helper.
+   See benchmarks/KNOWN-ISSUES.md (KI-1b, KI-7). */
+static void cudaAutogradMirrorBackwardOutput(ObjTensor* t, const double* dstUsed) {
+    if (t == NULL || dstUsed == NULL) return;
+    if (!(t->onGpu && t->gpuPointer != NULL)) return;
+    if (dstUsed != (const double*)t->gpuPointer) return;
+    size_t outBytes = (size_t)t->totalElements * sizeof(double);
+    if (outBytes == 0) return;
+    if (t->data == NULL && t->totalElements > 0) {
+        t->data = ALLOCATE(double, t->totalElements);
+    }
+    if (t->data != NULL) {
+        cudaAutogradMemcpyD2H(t->data, t->gpuPointer, outBytes);
+    }
 }
 
 bool cudaLinearBackward(ObjTensor* x, ObjTensor* w, ObjTensor* dy,
@@ -328,9 +375,13 @@ bool cudaLinearBackward(ObjTensor* x, ObjTensor* w, ObjTensor* dy,
     int ok = g_cudaLinearBwd(pX, pW, pdY, pdX, pdW, pdB, M, K, N, has_bias);
     if (!ok) return false;
 
-    if (dx) dx->onGpu = true;
-    if (dw) dw->onGpu = true;
-    if (db) db->onGpu = true;
+    /* KI-1b fix: refresh host mirrors for GPU-written outputs instead of
+       unconditionally claiming onGpu (a host-written output has no valid
+       device copy behind it and must not be flagged onGpu).
+       See benchmarks/KNOWN-ISSUES.md (KI-1b). */
+    cudaAutogradMirrorBackwardOutput(dx, pdX);
+    cudaAutogradMirrorBackwardOutput(dw, pdW);
+    cudaAutogradMirrorBackwardOutput(db, pdB);
     return true;
 }
 
@@ -351,6 +402,8 @@ bool cudaRMSNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* out, double e
     int ok = g_cudaRMSNormFwd(pX, pG, pY, batches, D, eps);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pY);
     out->onGpu = true;
     return true;
 }
@@ -375,8 +428,9 @@ bool cudaRMSNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
     int ok = g_cudaRMSNormBwd(pX, pG, pdY, pdX, pdG, batches, D, eps);
     if (!ok) return false;
 
-    if (dx) dx->onGpu = true;
-    if (dgamma) dgamma->onGpu = true;
+    /* KI-7: mirror refresh replaces the unconditional onGpu claims. */
+    cudaAutogradMirrorBackwardOutput(dx, pdX);
+    cudaAutogradMirrorBackwardOutput(dgamma, pdG);
     return true;
 }
 
@@ -397,6 +451,8 @@ bool cudaEmbeddingForward(ObjTensor* w, ObjTensor* indices, ObjTensor* out) {
     int ok = g_cudaEmbeddingFwd(pW, pIdx, pY, num_indices, D, V);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pY);
     out->onGpu = true;
     return true;
 }
@@ -417,7 +473,8 @@ bool cudaEmbeddingBackward(ObjTensor* dy, ObjTensor* indices, ObjTensor* dw) {
     int ok = g_cudaEmbeddingBwd(pdY, pIdx, pdW, num_indices, D, V);
     if (!ok) return false;
 
-    dw->onGpu = true;
+    /* KI-7: mirror refresh replaces the unconditional onGpu claim. */
+    cudaAutogradMirrorBackwardOutput(dw, pdW);
     return true;
 }
 
@@ -438,9 +495,12 @@ bool cudaAdamWStep(ObjTensor* p, ObjTensor* g, ObjTensor* m, ObjTensor* v,
     int ok = g_cudaAdamWStep(pdP, pdG, pdM, pdV, N, lr, beta1, beta2, eps, weight_decay, (int)stepCount);
     if (!ok) return false;
 
-    p->onGpu = true;
-    m->onGpu = true;
-    v->onGpu = true;
+    /* KI-7: optimizer state written by the kernel must refresh its host
+       mirror (a stale p mirror makes checkpoint/save and any CPU-side read
+       observe pre-step values); host-written state no longer claims onGpu. */
+    cudaAutogradMirrorBackwardOutput(p, pdP);
+    cudaAutogradMirrorBackwardOutput(m, pdM);
+    cudaAutogradMirrorBackwardOutput(v, pdV);
     return true;
 }
 
@@ -513,6 +573,8 @@ bool cudaLayerNormForward(ObjTensor* x, ObjTensor* gamma, ObjTensor* beta, ObjTe
     int ok = g_cudaLayerNormFwd(pX, pG, pB, pY, batches, D, eps, has_beta);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pY);
     out->onGpu = true;
     return true;
 }
@@ -539,9 +601,10 @@ bool cudaLayerNormBackward(ObjTensor* x, ObjTensor* gamma, ObjTensor* dy,
     int ok = g_cudaLayerNormBwd(pX, pG, pdY, pdX, pdG, pdB, batches, D, eps, has_beta);
     if (!ok) return false;
 
-    if (dx) dx->onGpu = true;
-    if (dgamma) dgamma->onGpu = true;
-    if (dbeta) dbeta->onGpu = true;
+    /* KI-7: mirror refresh replaces the unconditional onGpu claims. */
+    cudaAutogradMirrorBackwardOutput(dx, pdX);
+    cudaAutogradMirrorBackwardOutput(dgamma, pdG);
+    cudaAutogradMirrorBackwardOutput(dbeta, pdB);
     return true;
 }
 
@@ -559,6 +622,8 @@ bool cudaActivationForward(ObjTensor* x, ObjTensor* out, int act_type) {
     int ok = g_cudaActivationFwd(pX, pY, N, act_type);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pY);
     out->onGpu = true;
     return true;
 }
@@ -577,7 +642,8 @@ bool cudaActivationBackward(ObjTensor* x, ObjTensor* dy, ObjTensor* dx, int act_
     int ok = g_cudaActivationBwd(pX, pdY, pdX, N, act_type);
     if (!ok) return false;
 
-    dx->onGpu = true;
+    /* KI-7: mirror refresh replaces the unconditional onGpu claim. */
+    cudaAutogradMirrorBackwardOutput(dx, pdX);
     return true;
 }
 
@@ -620,7 +686,8 @@ bool cudaCrossEntropyBackward(ObjTensor* x, ObjTensor* target, ObjTensor* grad_l
     int ok = g_cudaCrossEntropyBwd(pX, pT, pG, pdX, B, C);
     if (!ok) return false;
 
-    dx->onGpu = true;
+    /* KI-7: mirror refresh replaces the unconditional onGpu claim. */
+    cudaAutogradMirrorBackwardOutput(dx, pdX);
     return true;
 }
 
@@ -639,8 +706,9 @@ bool cudaSGDStep(ObjTensor* p, ObjTensor* g, ObjTensor* v,
     int ok = g_cudaSGDStep(pdP, pdG, pdV, N, lr, momentum, weight_decay, has_v ? 1 : 0);
     if (!ok) return false;
 
-    p->onGpu = true;
-    if (has_v && v) v->onGpu = true;
+    /* KI-7: optimizer state mirror refresh (same contract as AdamW). */
+    cudaAutogradMirrorBackwardOutput(p, pdP);
+    cudaAutogradMirrorBackwardOutput(v, pdV);
     return true;
 }
 
@@ -657,6 +725,8 @@ bool cudaRoPEForward(ObjTensor* x, ObjTensor* cos_tab, ObjTensor* sin_tab, ObjTe
     int ok = g_cudaRoPEFwd(pX, pC, pS, pY, batches, seq_len, num_heads, head_dim);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pY);
     out->onGpu = true;
     return true;
 }
@@ -760,6 +830,8 @@ bool cudaSDPAForward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* mask, 
     int ok = g_cudaSDPAFwd(pQ, pK, pV, pM, pO, batches, Sq, Sk, D, Dv, scale, is_causal ? 1 : 0);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pO);
     out->onGpu = true;
     return true;
 }
@@ -779,6 +851,8 @@ bool cudaHuberLossForward(ObjTensor* pred, ObjTensor* target, ObjTensor* loss, d
     int ok = g_cudaHuberLossFwd(pP, pT, pL, N, delta);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(loss, pL);
     loss->onGpu = true;
     return true;
 }
@@ -799,7 +873,8 @@ bool cudaHuberLossBackward(ObjTensor* pred, ObjTensor* target, ObjTensor* grad_l
     int ok = g_cudaHuberLossBwd(pP, pT, pG, pdX, N, delta);
     if (!ok) return false;
 
-    dx->onGpu = true;
+    /* KI-7: mirror refresh replaces the unconditional onGpu claim. */
+    cudaAutogradMirrorBackwardOutput(dx, pdX);
     return true;
 }
 
@@ -817,6 +892,8 @@ bool cudaElemMathForward(ObjTensor* in, ObjTensor* out, int op_code, double scal
     int ok = g_cudaElemMathFwd(pIn, pOut, N, op_code, scalar_param);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pOut);
     out->onGpu = true;
     return true;
 }
@@ -836,6 +913,8 @@ bool cudaElemBinaryForward(ObjTensor* a, ObjTensor* b, ObjTensor* out, int op_co
     int ok = g_cudaElemBinaryFwd(pA, pB, pC, N, op_code);
     if (!ok) return false;
 
+    /* KI-7: refresh the host mirror (KI-1 contract, cudaLinearForward). */
+    cudaAutogradMirrorBackwardOutput(out, pC);
     out->onGpu = true;
     return true;
 }

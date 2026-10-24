@@ -420,7 +420,7 @@ bool rmdlInjectDendriticBridgesFile(const char* inPath, const char* outPath, int
 
     RmdlHeader header;
     if (fread(&header, sizeof(RmdlHeader), 1, src) != 1) { fclose(src); return false; }
-    if (memcmp(header.magic, "RMDL", 4) != 0) { fclose(src); return false; }
+    if (memcmp(header.magic, "RMDL", 4) != 0) { fclose(src); return false; }    if (header.version > RMDL_VERSION) { fprintf(stderr, "[Dendritic] Error: '%s' is RMDL v%u; this build supports v%d (refusing future version)\n", inPath, header.version, RMDL_VERSION); fclose(src); return false; }
 
     char* oldMeta = (char*)malloc(header.metadataLen + 1);
     size_t metaGot = fread(oldMeta, 1, header.metadataLen, src);

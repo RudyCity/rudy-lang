@@ -196,6 +196,13 @@ static int rmdlInspectCli(const char* modelPath) {
         fclose(f);
         return 1;
     }
+    /* P2-3 spec enforcement: refuse-future (docs/rmdl-spec.md section 10) */
+    if (h.version > RMDL_VERSION) {
+        fprintf(stderr, "Error: '%s' is RMDL version %u; this build supports v%d (refusing future version)\n",
+                modelPath, h.version, RMDL_VERSION);
+        fclose(f);
+        return 1;
+    }
 
     const char* precStr = getPrecisionDescription(h.flags);
     printf("======================================================================\n"

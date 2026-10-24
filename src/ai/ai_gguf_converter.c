@@ -547,6 +547,10 @@ bool convertGgufToRmdl(const char* ggufPath, const char* rmdlPath, const char* p
         if (fp32Buf) free(fp32Buf);
         if (writeBuf) free(writeBuf);
         if (sampleBuf) free(sampleBuf);
+        /* Companion vocab was parsed above (rmdlVocabParseFromGguf) but is
+         * only freed on the happy path after serialization; the conversion
+         * buffers failing must not strand it (LSan-visible orphan). */
+        if (vocab) rmdlVocabFree(vocab);
         free(tensors);
         fclose(fIn); fclose(fOut);
         if (inStreamBuf) free(inStreamBuf);

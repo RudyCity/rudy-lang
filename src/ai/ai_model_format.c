@@ -768,6 +768,14 @@ Value rmdlLoadModel(const char* filepath) {
         runtimeError("Invalid model format in '%s': expected magic 'RMDL'", filepath);
         return NONE_VAL;
     }
+    /* P2-3 spec enforcement: refuse-future (docs/rmdl-spec.md section 10) */
+    if (header.version > RMDL_VERSION) {
+        if (streamBuf) free(streamBuf);
+        fclose(f);
+        runtimeError("Unsupported future RMDL version %u in '%s' (this build supports v%d); refusing to load",
+                     header.version, filepath, RMDL_VERSION);
+        return NONE_VAL;
+    }
 
     // Read metadata
     char* metaBuf = (char*)malloc((size_t)header.metadataLen + 1);
@@ -941,6 +949,14 @@ Value rmdlLoadModelMmap(const char* filepath) {
     if (memcmp(pHeader->magic, RMDL_MAGIC, 4) != 0) {
         rmdlMmapClose(mf);
         runtimeError("Invalid model format in '%s': expected magic 'RMDL'", filepath);
+        return NONE_VAL;
+    }
+    /* P2-3 spec enforcement: refuse-future (docs/rmdl-spec.md section 10) */
+    if (pHeader->version > RMDL_VERSION) {
+        uint32_t badVer = pHeader->version; /* copy BEFORE unmapping */
+        rmdlMmapClose(mf);
+        runtimeError("Unsupported future RMDL version %u in '%s' (this build supports v%d); refusing to load",
+                     badVer, filepath, RMDL_VERSION);
         return NONE_VAL;
     }
     RmdlHeader header = *pHeader;

@@ -203,6 +203,14 @@ bool convertRmdlToGgufEx(const char* rmdlPath, const char* ggufPath, const char*
         fclose(fIn);
         return false;
     }
+    /* P2-3 spec enforcement: refuse-future (docs/rmdl-spec.md section 10) */
+    if (header.version > RMDL_VERSION) {
+        fprintf(stderr, "[RMDL->GGUF] Error: '%s' is RMDL v%u; this build supports v%d (refusing future version)\n",
+                rmdlPath, header.version, RMDL_VERSION);
+        if (inBuf) free(inBuf);
+        fclose(fIn);
+        return false;
+    }
 
     char* metaBuf = NULL;
     if (header.metadataLen > 0) {

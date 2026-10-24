@@ -7,12 +7,103 @@
 #include <device_launch_parameters.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
+#if defined(_WIN32)
+#include <windows.h>
+#include <cublas_v2.h> /* types only; functions resolved at runtime */
+#endif
 
 #ifdef _WIN32
 #define RUDY_CUDA_EXPORT __declspec(dllexport)
 #else
 #define RUDY_CUDA_EXPORT
 #endif
+
+// ------------------------------------------------------------------------------
+// P2-1 cuBLAS dynamic-load backend
+// ------------------------------------------------------------------------------
+// Policy (grand-plan risk item R3): NEVER statically link cuBLAS. The library
+// is probed at first GEMM; when present we route float GEMM through
+// cublasSgemm, when absent the naive kernel below stays as the documented
+// fallback so toolkit-less machines still work. RUDY_NO_CUBLAS=1 in the
+// environment forces the naive path (A/B benchmarking kill-switch).
+
+#if defined(_WIN32)
+static HMODULE g_cublas_dll = NULL;
+static cublasHandle_t g_cublas_handle = NULL;
+/* tri-state: 0 = not probed yet, 1 = ready, -1 = unavailable / kill-switched */
+static int g_cublas_state = 0;
+
+typedef cublasStatus_t (*fn_cublasCreate_v2)(cublasHandle_t*);
+typedef cublasStatus_t (*fn_cublasSgemm)(cublasHandle_t, cublasOperation_t,
+                                         cublasOperation_t, int, int, int,
+                                         const float*, const float*, int,
+                                         const float*, int, const float*,
+                                         float*, int);
+static fn_cublasCreate_v2 p_cublasCreate_v2 = NULL;
+static fn_cublasSgemm      p_cublasSgemm    = NULL;
+typedef cublasStatus_t (*fn_cublasDgemm)(cublasHandle_t, cublasOperation_t,
+                                         cublasOperation_t, int, int, int,
+                                         const double*, const double*, int,
+                                         const double*, int, const double*,
+                                         double*, int);
+static fn_cublasDgemm      p_cublasDgemm    = NULL;
+static int g_cublas_last = 0; /* last cublasSgemm status (diag) */
+
+static int ensureCublas(void) {
+    if (g_cublas_state != 0) return (g_cublas_state > 0) ? 1 : 0;
+    g_cublas_state = -1; /* pessimistic until proven otherwise */
+    if (getenv("RUDY_NO_CUBLAS") != NULL) return 0;
+
+    /* Probe order mirrors the rudy_cuda.dll discovery convention:
+     * 1. bare name -> whatever is on PATH (toolkit bin, the staged copy in
+     *    %LOCALAPPDATA%\Programs\rudy, ...) - covers most installs;
+     * 2. explicit %CUDA_PATH%\bin\<name> - the Toolkit installer sets
+     *    CUDA_PATH machine-wide even when its bin dir is not on PATH;
+     * 3. the CUDA 11 name as a last resort for older installs. */
+    const char* versions[] = { "cublas64_12.dll", "cublas64_11.dll" };
+    char path[MAX_PATH];
+    for (int v = 0; v < 2 && !g_cublas_dll; v++) {
+        g_cublas_dll = LoadLibraryA(versions[v]);
+        if (!g_cublas_dll) {
+            const char* cudaPath = getenv("CUDA_PATH");
+            if (cudaPath && strlen(cudaPath) < MAX_PATH - 32) {
+                snprintf(path, sizeof(path), "%s\\bin\\%s", cudaPath, versions[v]);
+                g_cublas_dll = LoadLibraryA(path);
+            }
+        }
+    }
+    if (!g_cublas_dll) return 0;
+
+    p_cublasCreate_v2 = (fn_cublasCreate_v2)GetProcAddress(g_cublas_dll, "cublasCreate_v2");
+    p_cublasSgemm     = (fn_cublasSgemm)GetProcAddress(g_cublas_dll, "cublasSgemm_v2");
+    /* P2-2: the _v2 suffix is load-bearing on Windows - the bare
+     * "cublasDgemm" export is the Fortran-ABI wrapper (by-reference
+     * args, no handle), the exact trap P2-1 hit with cublasSgemm. */
+    p_cublasDgemm     = (fn_cublasDgemm)GetProcAddress(g_cublas_dll, "cublasDgemm_v2");
+    if (!p_cublasCreate_v2 || !p_cublasSgemm || !p_cublasDgemm) return 0;
+    if (p_cublasCreate_v2(&g_cublas_handle) != CUBLAS_STATUS_SUCCESS) return 0;
+
+    g_cublas_state = 1;
+    return 1;
+}
+#else
+/* Non-Windows builds of this DLL do not exist today (nvcc -shared is the only
+ * build path); keep the stub so the .cu still compiles everywhere. */
+static int ensureCublas(void) { return 0; }
+#endif
+
+/* P2-2 perf finding (RTX 3070 Ti, zero-copy ctypes A/B, random data,
+ * best-of-20): cuBLAS DGEMM loses to the naive kernel by 3-9% at every
+ * probed size on GeForce (FP64 = 1/64 FP32 rate, no DP tensor cores,
+ * DGEMM tuned for datacenter parts). Default therefore stays naive;
+ * RUDY_CUBLAS_F64=1 opts in to the cuBLAS f64 route for machines with
+ * strong FP64. RUDY_NO_CUBLAS=1 still kills every cuBLAS route. */
+static int cublasF64Enabled(void) {
+    static int cached = -1;
+    if (cached == -1) cached = (getenv("RUDY_CUBLAS_F64") != NULL) ? 1 : 0;
+    return cached;
+}
 
 // ------------------------------------------------------------------------------
 // CUDA Kernels
@@ -70,6 +161,27 @@ extern "C" {
 
 static char g_device_name[256] = "No CUDA Device";
 
+/* Introspection for the harness / A/B scripts: 1 = cuBLAS GEMM will be
+ * used by rudy_cuda_matmul_f32 (P2-1) and rudy_cuda_linear_forward_f64
+ * (P2-2), 0 = naive kernel path. Probes lazily. */
+RUDY_CUDA_EXPORT int rudy_cuda_cublas_available(void) {
+    return ensureCublas();
+}
+
+/* 1 = the f64 linear forward AND backward GEMMs will route through
+ * cublasDgemm (requires cuBLAS present AND RUDY_CUBLAS_F64=1; default
+ * is the naive kernels per the P2-2 perf finding). */
+RUDY_CUDA_EXPORT int rudy_cuda_cublas_f64_available(void) {
+    return (ensureCublas() && cublasF64Enabled()) ? 1 : 0;
+}
+
+/* Diagnostics: low 16 bits = last cuBLAS gemm status (Sgemm or Dgemm,
+ * 0 = success once attempted), bits 16+ = loader tri-state
+ * (1 ready / -1 unavailable). */
+RUDY_CUDA_EXPORT int rudy_cuda_cublas_diag(void) {
+    return (g_cublas_last & 0xFFFF) | (g_cublas_state << 16);
+}
+
 RUDY_CUDA_EXPORT int rudy_cuda_is_available() {
     int count = 0;
     cudaError_t err = cudaGetDeviceCount(&count);
@@ -104,7 +216,32 @@ RUDY_CUDA_EXPORT int rudy_cuda_matmul_f32(const float* h_A, const float* h_B, fl
     dim3 threads(16, 16);
     dim3 blocks((N + threads.x - 1) / threads.x, (M + threads.y - 1) / threads.y);
 
-    matmul_f32_kernel<<<blocks, threads>>>(d_A, d_B, d_C, M, N, K);
+    /* ---- GEMM dispatch (P2-1) ------------------------------------------
+     * Rudy tensors are ROW-MAJOR: A[M,K] ld K, B[K,N] ld N, C[M,N] ld N.
+     * cuBLAS is COLUMN-MAJOR. Instead of ever transposing data, use the
+     * classic identity: a row-major MxK buffer viewed as column-major is
+     * its own transpose (KxM). Hence
+     *         C_row = A_row x B_row
+     * is exactly
+     *         C_col(NxM) = B_col(NxK) x A_col(KxM)
+     * - a single NON-transposed gemm with m=N, n=M, k=K, the B buffer as
+     * the first operand (lda = N), the A buffer as the second (ldb = K),
+     * and C written with ldc = N. No extra buffers, no copies; this
+     * adapter comment is the only place layout is handled. */
+    int gemmDone = 0;
+    if (ensureCublas()) {
+        const float alpha = 1.0f, beta = 0.0f;
+        cublasStatus_t st = p_cublasSgemm(g_cublas_handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                                          N, M, K, &alpha, d_B, N, d_A, K, &beta, d_C, N);
+        g_cublas_last = (int)st;
+        if (st == CUBLAS_STATUS_SUCCESS) {
+            gemmDone = 1;
+        }
+        /* any cuBLAS failure falls through to the naive kernel below */
+    }
+    if (!gemmDone) {
+        matmul_f32_kernel<<<blocks, threads>>>(d_A, d_B, d_C, M, N, K);
+    }
     cudaDeviceSynchronize();
 
     cudaMemcpy(h_C, d_C, size_C, cudaMemcpyDeviceToHost);
@@ -413,6 +550,15 @@ __global__ void linear_fwd_f64_kernel(const double* X, const double* W, const do
     }
 }
 
+/* P2-2: broadcast bias add applied after the cuBLAS f64 GEMM.
+ * Y[row*N+col] += B[col], matching the fused naive kernel semantics. */
+__global__ void bias_add_f64_kernel(double* Y, const double* B, int total, int N) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < total) {
+        Y[idx] += B[idx % N];
+    }
+}
+
 // 2. Linear Backward: dX = dY @ W^T, dW = X^T @ dY, dB = sum(dY, dim=0)
 __global__ void linear_bwd_dx_f64_kernel(const double* dY, const double* W, double* dX,
                                          int M, int K, int N) {
@@ -679,7 +825,38 @@ RUDY_CUDA_EXPORT int rudy_cuda_linear_forward_f64(const double* X, const double*
 
     dim3 threads(16, 16);
     dim3 blocks((N + threads.x - 1) / threads.x, (M + threads.y - 1) / threads.y);
-    linear_fwd_f64_kernel<<<blocks, threads>>>(d_X, d_W, d_B, d_Y, M, K, N, has_bias);
+
+    /* ---- P2-2 f64 cuBLAS routing (mirrors P2-1) -----------------------
+     * Row-major identity (see rudy_cuda_matmul_f32): Y[M,N] = X[M,K] x W[K,N]
+     * is exactly the single NON-transposed gemm
+     *         Y_col(NxM) = W_col(NxK) x X_col(KxM)
+     * with m=N, n=M, k=K, the W buffer as first operand (lda=N), the X
+     * buffer as second (ldb=K), Y written with ldc=N. Optional bias is a
+     * broadcast row-add applied by the tiny kernel above; when cuBLAS is
+     * absent (RUDY_NO_CUBLAS) or fails, the naive fused kernel below stays
+     * as the documented fallback (risk R3 policy). */
+    int gemmDone = 0;
+    if (ensureCublas() && cublasF64Enabled()) {
+        const double alpha = 1.0, beta = 0.0;
+        cublasStatus_t st = p_cublasDgemm(g_cublas_handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                                          N, M, K, &alpha, d_W, N, d_X, K, &beta, d_Y, N);
+        g_cublas_last = (int)st;
+        if (st == CUBLAS_STATUS_SUCCESS) {
+            if (has_bias && d_B != NULL) {
+                int total = M * N;
+                if (total > 0) {
+                    int bt = 256;
+                    int bb = (total + bt - 1) / bt;
+                    bias_add_f64_kernel<<<bb, bt>>>(d_Y, d_B, total, N);
+                }
+            }
+            gemmDone = 1;
+        }
+        /* any cuBLAS failure falls through to the naive kernel below */
+    }
+    if (!gemmDone) {
+        linear_fwd_f64_kernel<<<blocks, threads>>>(d_X, d_W, d_B, d_Y, M, K, N, has_bias);
+    }
     cudaDeviceSynchronize();
 
     if (free_Y) {
@@ -742,19 +919,51 @@ RUDY_CUDA_EXPORT int rudy_cuda_linear_backward_f64(const double* X, const double
 
     dim3 threads(16, 16);
 
-    // 1. dX = dY @ W^T
-    if (dX != NULL && d_W != NULL && d_dY != NULL) {
+    /* ---- P2-2b backward cuBLAS routing (opt-in, same RUDY_CUBLAS_F64=1)
+     * Grad-accumulation semantics: the naive kernels do `+=`, so the
+     * cuBLAS path must use beta=1.0 on both gemms (KI-1b grad-doubling
+     * depends on it). Row-major adapters (master identity, see
+     * rudy_cuda_matmul_f32):
+     *   dX[M,K] = dY[M,N] x W[K,N]^T
+     *     -> dX'(KxM) = (W')^T(KxN) x dY'(NxM): gemm(OP_T, OP_N,
+     *        K,M,N; d_W lda=N, d_dY ldb=N, d_dX ldc=K)
+     *   dW[K,N] = dY[M,N]^T x X[M,K]
+     *     -> dW'(NxK) = dY'(NxM) x (X')^T(MxK): gemm(OP_N, OP_T,
+     *        N,K,M; d_dY lda=N, d_X ldb=K, d_dW ldc=N)
+     * dB stays on the shared column-reduction kernel; any cuBLAS
+     * failure falls back to the naive kernel for that output only. */
+    int useCublasBwd = ensureCublas() && cublasF64Enabled();
+    int dxDone = 0, dwDone = 0;
+    if (useCublasBwd) {
+        const double alpha = 1.0, beta = 1.0; /* += like the naive kernels */
+        cublasStatus_t st1 = CUBLAS_STATUS_SUCCESS;
+        cublasStatus_t st2 = CUBLAS_STATUS_SUCCESS;
+        if (dX != NULL && d_W != NULL && d_dY != NULL) {
+            st1 = p_cublasDgemm(g_cublas_handle, CUBLAS_OP_T, CUBLAS_OP_N,
+                                K, M, N, &alpha, d_W, N, d_dY, N, &beta, d_dX, K);
+        }
+        if (st1 == CUBLAS_STATUS_SUCCESS && dW != NULL && d_X != NULL && d_dY != NULL) {
+            st2 = p_cublasDgemm(g_cublas_handle, CUBLAS_OP_N, CUBLAS_OP_T,
+                                N, K, M, &alpha, d_dY, N, d_X, K, &beta, d_dW, N);
+        }
+        g_cublas_last = (int)(st1 != CUBLAS_STATUS_SUCCESS ? st1 : st2);
+        dxDone = (st1 == CUBLAS_STATUS_SUCCESS);
+        dwDone = (st2 == CUBLAS_STATUS_SUCCESS);
+    }
+
+    // 1. dX = dY @ W^T (naive fallback when the cuBLAS route did not run)
+    if (!dxDone && dX != NULL && d_W != NULL && d_dY != NULL) {
         dim3 blocks_dx((K + threads.x - 1) / threads.x, (M + threads.y - 1) / threads.y);
         linear_bwd_dx_f64_kernel<<<blocks_dx, threads>>>(d_dY, d_W, d_dX, M, K, N);
     }
 
-    // 2. dW = X^T @ dY
-    if (dW != NULL && d_X != NULL && d_dY != NULL) {
+    // 2. dW = X^T @ dY (naive fallback when the cuBLAS route did not run)
+    if (!dwDone && dW != NULL && d_X != NULL && d_dY != NULL) {
         dim3 blocks_dw((N + threads.x - 1) / threads.x, (K + threads.y - 1) / threads.y);
         linear_bwd_dw_f64_kernel<<<blocks_dw, threads>>>(d_X, d_dY, d_dW, M, K, N);
     }
 
-    // 3. dB = sum(dY, dim=0)
+    // 3. dB = sum(dY, dim=0)  (shared column reduction, both routes)
     if (has_bias && dB != NULL && d_dY != NULL) {
         int threads_db = 256;
         int blocks_db = (N + threads_db - 1) / threads_db;
