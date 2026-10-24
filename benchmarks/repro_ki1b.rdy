@@ -1,0 +1,50 @@
+# repro_ki1b.rdy - differential repro for KI-1b (GPU backward host-mirror staleness)
+#
+# Case A: one forward+backward on the GPU path, read grads (this caches the
+#         host mirror in t->data via tensorGetDataOrDequant -> cudaTensorSyncToHost).
+# Case B: second forward+backward WITHOUT zero_grad (grad accumulation
+#         semantics, same as PyTorch). The GPU buffer doubles (kernel does
+#         dW += ...); the host mirror must follow.
+#
+# PASS condition: gw2 == 2 * gw1 and gb2 == 2 * gb1, all non-zero.
+# Pre-fix failure mode: gw2 == gw1 (stale mirror short-circuits on
+# t->data != NULL in tensorGetDataOrDequant), because cudaLinearBackward
+# never refreshed t->data after writing the GPU buffer.
+#
+# Ratio check is deterministic: same layer, same inputs -> the per-backward
+# gradient is identical, so accumulation must exactly double the sum.
+import torch
+nn = torch.nn
+
+lin = nn.Linear(16, 32)
+lin.to("cuda")
+x = torch.ones([8, 16])
+x.to("cuda")
+t = torch.ones([8, 32])
+t.to("cuda")
+
+# --- backward #1
+loss1 = nn.MSELoss()(lin(x), t)
+loss1.backward()
+gw1 = lin["weight"].grad().sum().item()
+gb1 = lin["bias"].grad().sum().item()
+print("ki1b_gw1 =", gw1)
+print("ki1b_gb1 =", gb1)
+
+# --- backward #2 (accumulation, no zero_grad in between)
+loss2 = nn.MSELoss()(lin(x), t)
+loss2.backward()
+gw2 = lin["weight"].grad().sum().item()
+gb2 = lin["bias"].grad().sum().item()
+print("ki1b_gw2 =", gw2)
+print("ki1b_gb2 =", gb2)
+
+print("ki1b_w_ratio =", gw2 / gw1)
+print("ki1b_b_ratio =", gb2 / gb1)
+
+if gw1 == 0.0 or gb1 == 0.0:
+    print("ki1b_result = FAIL_ZERO")
+elif abs(gw2 / gw1 - 2.0) < 1e-9 and abs(gb2 / gb1 - 2.0) < 1e-9:
+    print("ki1b_result = PASS")
+else:
+    print("ki1b_result = STALE_MIRROR")

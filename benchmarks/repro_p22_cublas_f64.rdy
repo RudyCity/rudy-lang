@@ -1,0 +1,41 @@
+# repro_p22_cublas_f64.rdy - P2-2 verification: tensor @ f64 routed via cuBLAS
+#
+# Route under test: tensorMatmul (OP_MATMUL, f64) -> cudaLinearForward ->
+# rudy_cuda_linear_forward_f64 -> cublasDgemm_v2 (P2-2), naive kernel fallback.
+# GPU path triggers at M*K*N >= 131072 (tensorMatmul size gate), so every
+# case below uses all-ones matrices: A@B of ones[MxK]x ones[KxN] gives EVERY
+# entry = K, so max == min == K proves the whole matrix in two exact reads.
+# (C.sum() returns an autograd tensor object, not a float - max/min are the
+# scalar-valued reductions.)
+#
+# Run twice for the A/B evidence:
+#   ./build/Release/rudy.exe benchmarks/repro_p22_cublas_f64.rdy          (cuBLAS)
+#   RUDY_NO_CUBLAS=1 ./build/Release/rudy.exe benchmarks/repro_p22_cublas_f64.rdy
+# Both runs must print PASS on all three checks; gemm512_ms carries the perf.
+import tensor
+import time
+
+# 1. 64^3 = 262144 >= 131072 -> GPU path; every entry = 64
+A = tensor.ones([64, 64])
+B = tensor.ones([64, 64])
+C = A @ B
+ok1 = abs(C.max() - 64.0) < 1e-9 and abs(C.min() - 64.0) < 1e-9
+print("gemm64_exact:", "PASS" if ok1 else "FAIL", C.max(), C.min())
+
+# 2. 256^3 -> every entry = 256
+A2 = tensor.ones([256, 256])
+B2 = tensor.ones([256, 256])
+C2 = A2 @ B2
+ok2 = abs(C2.max() - 256.0) < 1e-9 and abs(C2.min() - 256.0) < 1e-9
+print("gemm256_exact:", "PASS" if ok2 else "FAIL", C2.max(), C2.min())
+
+# 3. 512^3 exact + single-shot perf (info only; H2D/D2H included)
+A3 = tensor.ones([512, 512])
+B3 = tensor.ones([512, 512])
+C3 = A3 @ B3  # warmup + prime the GPU route
+t0 = time.time()
+C3 = A3 @ B3
+t1 = time.time()
+ok3 = abs(C3.max() - 512.0) < 1e-9 and abs(C3.min() - 512.0) < 1e-9
+print("gemm512_exact:", "PASS" if ok3 else "FAIL", C3.max(), C3.min())
+print("gemm512_ms:", (t1 - t0) * 1000.0)

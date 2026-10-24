@@ -1,0 +1,4 @@
+x = 2 ** 40
+print(x)
+y = x * x
+print(y)

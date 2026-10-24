@@ -1,0 +1,23 @@
+# string_build.rdy - string concatenation churn (Grand Plan P1-1)
+# Measures: repeated string concat + str() conversion + allocator/GC churn.
+#
+# KNOWN SCALE PATHOLOGY (feeds Grand Plan P1-7 string fast-paths):
+#   N=1_000   -> ~20 ms        N=10_000 -> ~1.8 s  (~90x for 10x N)
+#   N=100_000 -> does not complete in 90 s (blocked, ~0% CPU observed)
+#   CPython's in-place str += optimization keeps the same workload linear.
+#   N pinned to 10_000 so the bench completes in seconds; revisit after P1-7.
+import time
+
+N = 10000
+
+start = time.time()
+
+s = ""
+for i in range(N):
+    s = s + "item-" + str(i) + ";"
+
+elapsed = time.time() - start
+
+# len("item-")*N + digits(0..9999) + N separators = 60000 + 38890
+print("result =", len(s))
+print("elapsed_ms =", elapsed * 1000.0)

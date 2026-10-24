@@ -1,0 +1,5 @@
+s = "alphabravo"
+d = {}
+d["beta"] = 5
+print(10 >= -(len(s)) < d["beta"])
+print(10 >= -10 < d["beta"])

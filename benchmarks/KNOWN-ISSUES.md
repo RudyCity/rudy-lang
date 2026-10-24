@@ -1,0 +1,362 @@
+
+# Known Issues — surfaced by the P1-1 micro-suite
+
+Issues found while bringing up the benchmark harness and executing the first
+Grand Plan fixes (2026-10-23, rudy 7.256.x, Windows x64, RTX 3070 Ti). Each
+item is reproducible with a script under 10 lines. Statuses are updated as
+fixes land; re-verify on engine changes.
+
+## KI-1 — tensor matmul silently returned zeros for N >= 64 — **FIXED**
+
+- Symptom: `(A @ B).sum()` was `0` for N=64/96/128 (correct for N<=32), even
+  for a single matmul, no error raised.
+- Root cause chain: `autogradMatMul()` routes `M*K*N >= 131072` to
+  `cudaLinearForward()`; the kernel computed correctly into GPU memory, but
+  the host mirror `out->data` was never refreshed, and
+  `tensorGetDataOrDequant()` short-circuits on `t->data != NULL` — so every
+  consumer read the stale pre-kernel zeros.
+- Fix: `cudaLinearForward()` now copies the finished result D2H into
+  `out->data` right after the kernel succeeds (result stays on GPU too).
+  Patch: `tools/dev/patch_p1_ki1_p17.py`.
+- Verified side-by-side (old vs new binary): N=64 -> 64, N=96 -> 96,
+  N=128 -> 128 (mean of all-ones matmul). Regression gate green.
+
+### KI-1b — same pattern in `cudaLinearBackward()` — **FIXED**
+
+- Symptom: after a second `loss.backward()` WITHOUT `zero_grad()` (grad
+  accumulation, same semantics as PyTorch), `weight.grad().sum()` returned
+  the FIRST backward's value — the GPU buffer doubled (`dW += ...` in the
+  kernel) but the host mirror stayed stale; reads short-circuit on
+  `t->data != NULL` (`tensorGetDataOrDequant()` caches via
+  `cudaTensorSyncToHost()` on first read). Additionally `dx`/`dw`/`db` got
+  `onGpu = true` forced even when the kernel destination was the host
+  buffer (no valid device copy behind the flag).
+- Repro: `benchmarks/repro_ki1b.rdy` — CPU-free, deterministic ratio check
+  (same layer/inputs => accumulated grad must exactly double).
+- Before: gw2/gw1 = 1.0 (`STALE_MIRROR`); after: 2.0 (`PASS`).
+- Fix: `cudaAutogradMirrorBackwardOutput()` refreshes the host mirror when
+  the GPU buffer was the kernel destination and no longer forces `onGpu`
+  for host-written outputs. Patch: `tools/dev/patch_p1_ki1b.py`.
+- Regression: `examples/140_gpu_autograd_neural_engine.rdy` converges
+  (initial 4.57 -> final 0.15), full bench gate green.
+
+## KI-2 — "tensor scalar-multiply ignores the scalar" — **RETRACTED**
+
+Tester arithmetic error during bring-up: 128x128 ones = 16,384 elements, so
+`sum(A * 2.0)` = 32,768 is CORRECT (I wrongly expected 65,536). The engine
+was right; `autogradScalarMul` is fine.
+
+## KI-3 — string concat scales super-quadratically — **PARTIALLY FIXED**
+
+| N | before | after (lazy hash) |
+|---|---|---|
+| 10,000 | ~1,720 ms | ~270 ms (6.4x faster) |
+
+- First fix landed (P1-7 step 1): dynamic strings no longer hash eagerly on
+  every concatenation (`takeDynamicString`/`copyDynamicString` now hash
+  lazily via `objStringHash()`; `hashValue()` resolves on first use). This
+  removed the O(n^2) hash term.
+- GC cadence investigated and VALIDATED AS CORRECT (2026-10-23): with
+  `RUDY_GC_DEBUG=1` instrumentation, the 10k-iteration concat loop fires
+  ~1,312 minor + ~55 major collections (~one per 7 concats). Counter-
+  intuitively this is the FAST configuration: the heap is tiny (live set is
+  just the accumulator string), so each minor GC is cheap and incremental
+  cleanup keeps the working set small. Raising the GC floors
+  (nextGC 4->16MB, nextMinor 1->4MB) or exempting large realloc growth from
+  nursery accounting REDUCED collections ~10x but INCREASED wall time
+  ~1.7x — more garbage alive => worse locality. Experiments kept as
+  `tools/dev/patch_p1_gc.py` (stages: instrument / policy / floors); do not
+  land without a workload sweep.
+- Allocator block-cache experiment also measured a LOSS: parking freed
+  large blocks in pow2 size classes (with fresh allocations rounded up so
+  parking stays honest) went 271ms -> ~820ms; bisected to the pow2
+  ROUNDING itself (exact-size mallocs pack/reuse better under the Windows
+  heap; `RUDY_BLOCK_NOPARK` knob isolated it). Patch kept as
+  `tools/dev/patch_p1_alloc.py` for reference; not landed.
+- Remaining cost is the O(n^2) copy from immutable concat (CPython's
+  `s = s + x` fast-path reuses the left operand's buffer when its refcount
+  is 1 — a tracing GC cannot know uniqueness, so the equivalent fix needs
+  either refcounted strings, a compiler-linear accumulator pattern, or
+  ropes: a language-semantics decision for the author (RFC), parked in
+  Grand Plan P1-7 full.
+- The N=100,000 case (process blocked at ~0% CPU) is still unexplained;
+  with the GC counts now observable via `RUDY_GC_DEBUG=1` the next step is
+  a debugger session (suspect: page-fault/commit storm from ~30GB churn,
+  which shows as ~0% CPU).
+
+## KI-4 — tensor scalar rendering is inconsistent — **OPEN**
+
+- `print(t)` shows the value (`tensor([16])`), `str(t)` shows a placeholder
+  (`<tensor 1 elements>`), large values render in scientific notation.
+- Consequence: benchmark correctness tokens cannot rely on tensor output
+  strings; the harness registry uses `expected=None` for tensor benches.
+
+## KI-5 — (from P1-0) stdlib tempfile leaks into CWD — **OPEN**
+
+`src/stdlib/builtin_stdlib_io.c:622` `tempfileNamedFileNative()` writes
+`rudy_tmp_<clock>.tmp` into the current working directory and never unlinks
+it — a per-run leak. Deviates from Python's
+`NamedTemporaryFile(delete=True, dir=gettempdir())`. Fix belongs in the
+stdlib module; `tools/dev/clean_ws.py` mitigates the symptom.
+
+## KI-6 — lazy hashes must be resolved by every hash reader — **FIXED** (lesson)
+
+Found during P1-7 verification: after dynamic strings started hashing
+lazily, `hashValue()` still read the stored `->hash` (0), so every dict/set
+probe degenerated to index 0 — O(n) per lookup, dict_churn appeared to hang.
+Fixed centrally in the `hashValue()` inline (`include/rudy/core/object.h`):
+strings resolve their hash on first use. Rule going forward: never read
+`ObjString->hash` directly for probing/comparison — use `objStringHash()` or
+`hashValue()` so lazily-hashed strings resolve.
+
+## KI-7 — stale-mirror / forced-`onGpu` pattern is systemic in GPU autograd wrappers — **FIXED**
+
+`cudaLinearBackward()` was the first member of this family with a repro and a
+landed fix (KI-1b); the audit then confirmed the same shape across every
+remaining wrapper in `src/ai/cuda_autograd.c` — 18 sites in two classes:
+
+- **Class A (backward/optimizer outputs)** — kernel writes the tensor's GPU
+  buffer, host mirror never refreshed, and `x->onGpu = true` claimed
+  unconditionally even for host-written destinations: RMSNorm backward
+  (`dx`/`dgamma`), LayerNorm backward (`dx`/`dgamma`/`dbeta`), embedding
+  backward (`dw`), activation backward, cross-entropy backward, Huber
+  backward, AdamW state (`p`/`m`/`v`), SGD state (`p`/`v`).
+- **Class B (forward destinations)** — `cudaTensorEnsureGpuBuffer(out)` plus a
+  GPU write with no mirror refresh: transpose, RMSNorm, embedding,
+  LayerNorm, activation, RoPE, SDPA, Huber, elem-math, elem-binary forwards
+  (the KI-1 shape, one CPU read away from silent zeros).
+
+Fix: one sweep, `tools/dev/patch_p1_ki7.py` (idempotent, 20 edits, +96/−17):
+every site now routes through the audited `cudaAutogradMirrorBackwardOutput()`
+helper — GPU-written outputs get their host mirror refreshed, host-written
+outputs no longer claim `onGpu`. No kernel or dispatch changes.
+
+Deterministic repro `benchmarks/repro_ki7.rdy` (RMSNorm forward read + grad
+accumulation ratio, AdamW step visibility, embedding forward read + grad
+accumulation ratio), pre-fix vs post-fix on the same machine:
+
+| check          | pre-fix | post-fix |
+|----------------|---------|----------|
+| rms_fwd_sum    | 0.0     | 127.9999 |
+| rms_grad_ratio | 1.0     | 2.0      |
+| adamw_delta    | 0.0     | 3.1998   |
+| emb_fwd_sum    | 0.0     | 1.6655   |
+| emb_grad_ratio | 1.0     | 2.0      |
+
+Regression: `repro_ki1b.rdy` still PASS, `examples/140` GPU training loop
+converges (4.42 -> 0.31), full benchmark gate PASS. The remaining policy
+question (a per-forward D2H costs bandwidth on training-heavy workloads) is
+deferred to Grand Plan P2-2 (GPU engine policy) — coherence first, tuning
+later.
+
+## KI-8 — benchmark harness silently measured the wrong binary — **FIXED** (harness)
+
+`benchmarks/run.py` `find_rudy()` preferred `ROOT/rudy.exe` (the author's
+released binary, dated Oct 22, pre-everything) over `build/Release/rudy.exe`.
+Any gate/benchmark invocation without an explicit `--rudy` therefore measured
+the stale root binary against a baseline captured with the fixed build — a
+gate run reported `string_build +504.6% REGRESSED` purely from binary
+selection; the same tree measured 274 ms once the right binary was pinned.
+Fix: candidate order now prefers `build/Release/rudy.exe` (the artifact under
+development), then `build/rudy.exe`, then the root binaries, then PATH
+(`tools/dev/patch_runpy_findrudy.py`). Nightly/gate wrappers should still pin
+`--rudy` explicitly; `tools/dev/nightly_bench.py` does.
+
+---
+
+## P1-5 Differential campaign findings (rudy 7.256.1 vs CPython 3.12.7, 2026-10-24)
+
+Source: fuzz/differential/ harness (400 seeded random twin programs, seeds
+1000-1399) + 30 feature probes (probes/p*.rdy, q*.rdy). Parity 97.5%
+(390/400 PASS). Every item below has a deterministic repro under
+fuzz/differential/out/fail_s<seed>.rdy or fuzz/differential/probes/.
+
+### KI-9 — `%` uses C-style truncated remainder for negative operands (OPEN)
+- Rudy: `-7 % 3` = -1, `7 % -3` = 1, `(0-7) % 3` = -1 (sign follows DIVIDEND, C99)
+- Python: 2 / -2 / 2 (sign follows DIVISOR)
+- Note: `//` floors (-7 // 3 = -3, matches Python) but the pair is then
+  mathematically inconsistent: a == (a // b) * b + a % b does NOT hold
+  (-7 == (-3)*3 + (-1) is false). Python satisfies it by construction.
+- Repro: probes/p16_negmod.rdy, probes/q03_mod_runtime.rdy
+
+### KI-10 — `int * str` order unsupported (OPEN)
+- `"ab" * 3` works (matches Python); `3 * "ab"` raises TypeError E0201.
+- Python allows both orders. Repro: probes/p17_strmul.rdy
+
+### KI-11 — dict printing/iteration is hash-ordered, not insertion-ordered (OPEN)
+- `print(d)` after a,b,c inserts -> `{'c': 3, 'a': 1, 'b': 2}` (hash order)
+- Python 3.7+: insertion order. Breaks any diff-test that prints dicts and
+  any user code relying on deterministic dict order.
+- Repro: probes/p18_printdict.rdy
+
+### KI-12 — int64 overflow silently produces 0, no bignum (OPEN, by design?)
+- `x = 2 ** 40; y = x * x` -> y prints `0` (expected 1208925819614629174706176).
+- Silent wrap-to-zero is worse than an overflow error. Repro: probes/p19_bigint.rdy
+
+### KI-13 — relational comparison of strings raises TypeError (OPEN)
+- `"abc" < "abd"` -> TypeError E0201 "Operands must be numbers".
+- Python compares lexicographically. Equality `==` on strings works.
+- Repro: probes/p20_strcmp.rdy
+
+### KI-14 — `range()` with negative step iterates zero times (OPEN)
+- `for i in range(5, 0, -1)` runs 0 iterations (sum 0 vs Python 15).
+- Repro: probes/p29_negrange.rdy
+
+### KI-15 — `//` truncates toward zero when the dividend passes through unary
+minus (OPEN, highest-value find of the campaign)
+- `(5 + -(30)) // 2` -> Rudy -12, Python -13 (floor).
+- Constant/literal and binary-subtraction paths floor CORRECTLY:
+  `-25 // 2` = -13, `b = 0 - 25; b // 2` = -13. Only the unary-minus result
+  truncates: `-(6) // 9` = 0 (Python -1), `-(8) // 7` = -1 (Python -2),
+  `-(15) // 8` = -1 (Python -2).
+- Consequence: SILENT EXECUTION-PATH DIVERGENCE. In seed 1085 the condition
+  `(-(8) // 7) == v18` is True under Rudy, False under CPython -> the two
+  runtimes take different branches of the same program.
+- Organic hits: 4/5 OUTPUT_DIFF cases (1021, 1154, 1171, 1380) reduce to
+  exactly this pattern. Likely a neg-result type/tag feeding a C-style div.
+- Repro: probes/q02_floordiv_runtime.rdy, out/fail_s1171.rdy line 75,
+  out/fail_s1380.rdy line 79, out/fail_s1021.rdy line 64,
+  out/fail_s1085.rdy line 40 (path divergence).
+
+### KI-16 — `for-in` over a list of strings crashes (NEW, OPEN)
+- seed 1122, exit code 70 (unhandled exception), line 128: `for v50 in v49`
+  where v49 is a 1-element list of strings built via str concat.
+- Python iterates fine. Repro: out/fail_s1122.rdy (line 123-131)
+
+### KI-17 — TypeError crash (exit 70) in valid program near a range-loop (NEW, OPEN)
+- seed 1279, exit 70, "[0] line 178": `for v58 in range(1, 2, 2)` region,
+  AI-Remediation hints operand-type error; twin program is valid CPython.
+- Needs a minimal repro (reduce from out/fail_s1279.rdy). Feed P2-1.
+
+### KI-3 UPDATE — the 0%-CPU mystery reproduced organically (still OPEN)
+- Three campaign cases (1140, 1300, 1334) HANG rudy on programs CPython
+  completes. Live diagnosis on 1334: rudy.exe stays ALIVE at ~10 MB RSS,
+  0% CPU -> a genuine BLOCK/deadlock, NOT a crash dialog and NOT OOM.
+- 1334 also organically rebuilds the KI-3 trigger: lines 116-119 double a
+  string in a loop up to ~141k chars (`v48 += (v48 * 2).lower()` x4) — the
+  same size zone where KI-3 first appeared (N=100k). Rudy printed output
+  up to the near-end of the program, then froze in a silent tail region.
+- Action: bisect out/fail_s1334.rdy / 1140 / 1300 to a minimal hang repro;
+  check for a blocking syscall/GC interaction (10 MB flat, 0% CPU).
+
+### KI-18 — stale method caches after class monkey-patching (NEW, FIXED in P1-3)
+- The shared 1-entry `lastGetProp*` memo and the 4-slot `picTable` were never
+  invalidated when a class method table mutated (`OP_METHOD`, `A.m = f`,
+  reflect `setattr`, inheritance `tableAddAll`). Repro (pre-fix): call
+  `a.m()` once, then `A.m = m2`, then `a.m()` again -> Rudy silently returned
+  the OLD method's result (printed `1 1`; Python prints `1 2`).
+- Also latent-GC-unsafe: memo/PIC values were never rooted in `markRoots()`.
+- FIXED in P1-3: all method resolution now routes through a generation-guarded
+  monomorphic cache (`MicMethodEntry vm.micMethods[512]`, key = (class,
+  interned name), valid iff `entry.gen == vm.methodGen`); every mutation site
+  bumps the generation (`defineMethod`, SET-property on a class, inherit,
+  reflect setattr). The same repro now re-resolves the rebound method
+  deterministically — it then surfaces the KI-19 arity convention error
+  (consistent with the cold path) instead of a silent stale value.
+- GC hardening included: `markRoots()` now roots micMethods plus the legacy
+  memo/PIC entries.
+
+### KI-19 — functions assigned to class attributes don't get the method-calling convention (NEW, OPEN, feed P2-1)
+- Rudy compiles class-body `def m(self)` with arity 0 (implicit receiver in
+  frame slot 0) but a top-level `def m2(self)` with arity 1 (self is a normal
+  parameter). A callable assigned to a class attribute (`B.m = m2` /
+  `setattr(B, "m", m2)`) keeps the function convention, so:
+  - `b.m()`   -> invoke passes 0 args -> "Expected at least 1 arguments but
+    got 0" (exit 70).
+  - `f = b.m; f()` -> GET does return a bound method (`print(b.m)` shows
+    `<bound method m2 of <B object>>`) and explicit `m2(b)` works, but the
+    bound call lands in `vmCall(m2, 0)` -> same arity error.
+- Python: `B.m = m2; b.m()` -> 2. Repro: `benchmarks/repro_ki19.rdy`
+  (expected to exit 70 until fixed — the file documents the bug, the last
+  line is the failing call).
+- Fix direction (P2-1): bind the receiver as the self argument for callables
+  reached through instance GET/INVOKE whose function arity expects it
+  (descriptor-style adaptation), or normalize the arity convention at method
+  definition time. Either way, add the parity case to the P1-5 grammar.
+
+## KI-20 — copy/deepcopy silently dropped attributes beyond the 4th field — **FIXED**
+
+- Symptom: `copy.deepcopy(obj)` on an instance with more than 4 fields
+  returned a copy missing every table-mode field. The define path routed
+  fields 5+ into `instance->fields` (the inline fast path capped at 4), but
+  the copy/deepcopy loops only carried the inline array — attributes 5..N
+  vanished without an error. Same silent loss in `copy.copy`.
+- Repro: 10-field instance -> deepcopy -> read field 5..10 (see
+  `_smoke` history in the P1-4 session; now covered by the
+  `attribute_wide`/`instance_create` bench correctness tokens plus the
+  07/09/25/41 OOP examples).
+- Fix: landed together with P1-4 — the copy loops go through
+  `instanceDefineField()` (exact-fit storage) and the new
+  `copyInstanceTableFields()` carries table-mode overflow entries across.
+  Patches: `tools/dev/patch_p1_4_shapes.py`, `tools/dev/fix_p1_4_tableset.py`.
+
+## P1-4 — hidden-classes-lite for instance attributes — **LANDED (step 1)**
+
+- What changed: `ObjInstance` embedded a fixed `fieldKeys[64]` +
+  `fieldVals[64]` blob (~1.6KB per instance) plus a hash table, while the
+  define path only ever used the first 4 slots. Storage is now exact-fit
+  heap arrays (`fieldKeys`/`fieldVals`/`fieldCap`) grown on demand through
+  the new `instanceDefineField()`; the inline threshold rose 4 -> 64 and the
+  hash table remains as dictionary mode beyond that. The Namespace
+  kwargs/dict constructor paths route through the same helper (they used to
+  SILENTLY DROP attributes past 64 — now they fall back to the table).
+- Numbers (RTX 3070 Ti, commit b649fdb5): `attribute_wide` (10-field hot
+  get/set) 11.7 ms vs CPython 27.6 ms (**Rudy 2.36x**) — pre-P1-4 those
+  accesses hit the hash table. `instance_create` ~51 ms vs CPython ~49 ms
+  (near parity; the Oct-22 root binary measured ~54-55 ms, but that binary
+  also predates P1-3 MIC, so the isolated representation win is smaller
+  than the delta). Headline is memory: a 2-field instance now costs ~80B of
+  field storage instead of ~1.6KB (20x less). `attribute_heavy`
+  (2 fields) unchanged, as expected — the scan it relies on is untouched.
+- Descope note (transition tree / per-site property IC): full V8-style
+  hidden classes were deliberately NOT implemented. Rudy's stated parity
+  target is CPython, which itself uses shared key layouts rather than
+  transition trees; the exact-fit layout preserves every member name, so
+  all 13 files touching instance fields compile unchanged, and per-site
+  shape-guarded ICs stay available as a P2 follow-up on top of the P1-3 MIC
+  infrastructure. Semantics fully preserved: differential fuzz parity
+  unchanged (98.0% on seeds 1000 and 5000, failures = pre-existing KI-15
+  class only), OOP examples 07/09/25/41 green, GPU repros ki1b/ki7 PASS,
+  example 140 "ALL MODULES VERIFIED".
+- GC safety: grow relies on the collect-before-realloc ordering (the
+  instance keeps pointing at the old, reachable arrays until the new
+  pointers are stored); deepcopy roots freshly deep-copied values on the VM
+  stack across the grow; the instance free path releases both arrays;
+  `nightly_bench.py` gate PASS on the new binary.
+
+## P1-6 (LeakSanitizer) — coordination session (2026-10-24)
+
+- Author-side infra now owns the LSR story permanently: `fuzz/build_leak.sh`
+  + `fuzz/leak_driver.c` / `leak_driver_cli.c` / `leak_driver_rmdl.c`
+  (deterministic one-process-per-snippet probes), `fuzz/lsan.supp`
+  (2 measured rules), and the ci.yml `asan` job running the full 219-suite
+  with `detect_leaks=1`.
+- Static ownership audit of the companion-vocab class at this HEAD
+  (0425984): every primary path is correct - engine eager ctx keeps
+  `ctx->vocab` and `rmdlTransformerFree` releases it (ai_rmdl_engine.c:781);
+  the `to_gguf` / `to_mlx` export paths free their `rmdlVocabLoad` result
+  with no early return in between; `rmdlTransformerCreate` tracks every ctx
+  in the VM registry and both `initVM()` and `freeVM()` drain it via
+  `closeVmResources()`; `rmdlVocabFree` covers id_to_token + entries +
+  merges.
+- One real leak found & fixed in this session: the GGUF->RMDL converter
+  (`src/ai/ai_gguf_converter.c`) parsed the companion vocab via
+  `rmdlVocabParseFromGguf` (~line 420) but only freed it on the happy path
+  after serialization - the conversion-buffer allocation-failure exit
+  (~line 554) stranded it (LSan-visible orphan, same suppression class).
+  Patch: `rmdlVocabFree(vocab)` on that exit path (+4 lines). Build
+  Release OK; `testModelExportAndInferenceSuite` (10.8s) and
+  `testDistillRetrainSuite` PASS on the rebuilt binary.
+- The `leak:rmdlVocabParseFromGguf` suppression is NOT removed: live LSan
+  verification is still required before the rule can go.
+- CI BLOCKER (found while trying to verify live): GitHub Actions billing
+  failed ("recent account payments have failed or your spending limit
+  needs to be increased") - no workflow on this repo has started since
+  2026-10-24 ~06:41Z, including the ASan/LSan suite, the bench nightly
+  gate (P1-2) and the differential fuzz nightly (P1-5). Owner action
+  needed in Settings > Billing & plans before the P1 exit gate ("LSR
+  permanently green") can be re-verified in CI.
+- Suppression-removal recipe (when CI is back): trigger the asan job; if
+  the ~1.9KB / 5-object rmdl orphan class is gone, delete the TEMPORARY
+  rule from `fuzz/lsan.supp`; if it survives, the LSan stack in the job
+  log names the exact owner context to pin next.

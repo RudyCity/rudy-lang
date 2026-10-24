@@ -1,0 +1,85 @@
+name: Nightly Differential Fuzz (P1-5)
+
+# Grand Plan P1-5: semantic differential testing vs CPython.
+# Builds the Linux binary (no CUDA), runs N seeded twin programs under both
+# runtimes and compares stdout. Fails when parity drops below the recorded
+# baseline (new semantic divergences / crashes / hangs). Failing twin
+# programs are uploaded as artifacts for triage (fuzz/differential/triage.py).
+
+on:
+  schedule:
+    - cron: "30 18 * * *" # 18:30 UTC, right after the bench gate
+  workflow_dispatch:
+    inputs:
+      update_baseline:
+        description: "Record current parity as the new baseline"
+        type: boolean
+        default: false
+
+jobs:
+  differential:
+    name: Differential parity (Linux, CPU-only)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Configure & build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 2
+
+      - name: Run differential campaign
+        id: campaign
+        run: |
+          SEED=$(( $(date +%s) / 86400 ))   # stable per-day seed
+          set +e
+          python3 fuzz/differential/run.py --rudy build/rudy \
+            --n 300 --seed $SEED --quiet
+          echo "exitcode=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Parity regression check
+        run: |
+          python3 - <<'EOF'
+          import glob, json, sys
+          reports = sorted(glob.glob("fuzz/differential/out/report_s*.json"))
+          if not reports:
+              sys.exit("no differential report found")
+          r = json.load(open(reports[-1]))
+          parity = float(r["parity_pct"])
+          base = float(open("fuzz/differential/parity_baseline.txt").read().strip())
+          print("parity %.2f%% vs baseline %.2f%%" % (parity, base))
+          if parity < base - 1.0:
+              sys.exit("PARITY REGRESSION: %.2f < %.2f - 1.0" % (parity, base))
+          EOF
+
+      - name: Upload failing twins + report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: differential-results
+          path: |
+            fuzz/differential/out/report_*.json
+            fuzz/differential/out/fail_*
+          retention-days: 30
+
+      - name: Roll parity baseline (manual, on success)
+        if: ${{ inputs.update_baseline == true && success() }}
+        run: |
+          PARITY=$(python3 -c "import glob,json;print(json.load(open(sorted(glob.glob('fuzz/differential/out/report_s*.json'))[-1]))['parity_pct'])")
+          echo "$PARITY" > fuzz/differential/parity_baseline.txt
+          git config user.name "rudy-fuzz-bot"
+          git config user.email "fuzz@users.noreply.github.com"
+          git add fuzz/differential/parity_baseline.txt
+          git diff --cached --quiet || git commit -m "fuzz: roll parity baseline to $PARITY [skip ci]"
+          git push

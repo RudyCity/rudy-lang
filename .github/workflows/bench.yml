@@ -1,0 +1,65 @@
+name: Nightly Benchmark Gate
+
+# Grand Plan P1-2: nightly regression gate.
+# Builds the Linux binary (no CUDA in CI -> CPU benches only) and gates it
+# against the per-platform baseline (benchmarks/results/baseline_Linux.json).
+# First successful run seeds the Linux baseline and commits it back so every
+# later night has a same-platform anchor. A gate failure exits 1 -> red job.
+
+on:
+  schedule:
+    - cron: "0 18 * * *" # 18:00 UTC = 01:00 WIB, after the work day
+  workflow_dispatch: {}
+
+jobs:
+  bench-gate:
+    name: Nightly bench gate (Linux, CPU-only)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake python3-numpy
+
+      - name: Configure & build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 2
+
+      - name: Seed Linux baseline (first run only)
+        if: ${{ !hashFiles('benchmarks/results/baseline_Linux.json') }}
+        run: |
+          python3 benchmarks/run.py --rudy build/rudy \
+            --skip matmul_tensor --save-baseline
+          cp benchmarks/results/baseline.json benchmarks/results/baseline_Linux.json
+
+      - name: Gate against Linux baseline
+        if: ${{ hashFiles('benchmarks/results/baseline_Linux.json') }}
+        run: |
+          python3 benchmarks/run.py --rudy build/rudy \
+            --skip matmul_tensor \
+            --baseline benchmarks/results/baseline_Linux.json
+
+      - name: Upload run reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: benchmarks/results/run_*.json
+          retention-days: 30
+
+      - name: Commit updated Linux baseline
+        if: success()
+        run: |
+          git config user.name "rudy-bench-bot"
+          git config user.email "bench@users.noreply.github.com"
+          git add benchmarks/results/baseline_Linux.json
+          git diff --cached --quiet || git commit -m "bench: roll Linux baseline [skip ci]"
+          git push

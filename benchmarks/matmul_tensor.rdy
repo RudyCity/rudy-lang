@@ -1,0 +1,33 @@
+# matmul_tensor.rdy - tensor engine GEMM throughput (Grand Plan P1-1)
+# Measures: dense matmul via the tensor engine, 2000 iterations at 32x32.
+#
+# WHY N=32 (see benchmarks/KNOWN-ISSUES.md):
+#   matmul results are verified correct for N<=32; N>=64 silently returns
+#   all zeros (engine bug, filed). The bench pins to the largest known-good
+#   size so the baseline stays meaningful and correctness is preserved.
+#   Revisit size after the P2-1/P2-2 GEMM work.
+#
+# A @ B of all-ones: every output entry = N, so sum = N^3 = 32768.
+# Note: tensor scalar printing uses scientific notation (3.277e+04), so the
+# harness registry carries no string token for this bench (expected=None);
+# correctness at N=32 was verified manually during P1-1 bring-up.
+import time
+import tensor
+
+N = 32
+ITERS = 2000
+
+A = tensor.ones([N, N])
+B = tensor.ones([N, N])
+
+C = A @ B  # warmup + shape check, untimed
+
+start = time.time()
+
+for i in range(ITERS):
+    C = A @ B
+
+elapsed = time.time() - start
+
+print("result =", C.sum())
+print("elapsed_ms =", elapsed * 1000.0)

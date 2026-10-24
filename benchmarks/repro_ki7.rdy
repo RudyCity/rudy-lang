@@ -1,0 +1,109 @@
+# repro_ki7.rdy - differential repro for KI-7 (stale-mirror / forced-onGpu
+# pattern across CUDA autograd wrappers).
+#
+# Each check reads a tensor through the CPU consumer path (sum/item), which
+# short-circuits on t->data != NULL in tensorGetDataOrDequant. Any wrapper
+# that writes the GPU buffer without refreshing the host mirror (or claims
+# onGpu for a host-written buffer) makes these reads stale.
+#
+# Checks:
+#   [1] rms_fwd_sum      : nn.RMSNorm forward output read from CPU - must be
+#                          non-zero (stale zeros -> 0.0)
+#   [2] rms_grad_ratio   : RMSNorm weight grad accumulated twice (no zero_grad,
+#                          read in between) - ratio must be exactly 2.0
+#                          (stale mirror -> 1.0, the KI-1b signature)
+#   [3] adamw_delta      : weight sum before vs after one AdamW step - the
+#                          step must be visible to CPU readers (stale -> 0.0)
+#   [4] emb_fwd_sum      : nn.Embedding forward output read from CPU - the
+#                          rows for the chosen indices must be non-zero
+#   [5] emb_grad_ratio   : Embedding weight grad accumulated twice - ratio
+#                          must be exactly 2.0 (stale mirror -> 1.0)
+#
+# Deterministic: fixed inputs, fixed init -> identical per-backward grads,
+# so accumulation must exactly double each sum.
+import torch
+nn = torch.nn
+optim = torch.optim
+
+dev = "cuda" if torch.cuda.is_available() else "cpu"
+print("ki7_device =", dev)
+
+crit = nn.MSELoss()
+
+# --- [1]+[2] RMSNorm forward read + grad accumulation -----------------
+norm = nn.RMSNorm(16)
+norm.to(dev)
+x = torch.ones([8, 16])
+x.to(dev)
+t = torch.ones([8, 16])
+t.to(dev)
+
+y = norm(x)
+s_fwd = y.sum().item()
+print("ki7_rms_fwd_sum =", s_fwd)
+
+y1 = norm(x)
+l1 = crit(y1, t)
+l1.backward()
+g1 = norm["weight"].grad().sum().item()
+y2 = norm(x)
+l2 = crit(y2, t)
+l2.backward()
+g2 = norm["weight"].grad().sum().item()
+r_rms = g2 / g1
+print("ki7_rms_grad_ratio =", r_rms)
+
+# --- [3] AdamW parameter update visible to CPU readers -----------------
+lin = nn.Linear(16, 8)
+lin.to(dev)
+t8 = torch.ones([8, 8])
+t8.to(dev)
+
+w0 = lin["weight"].sum().item()
+pred = lin(x)
+loss = crit(pred, t8)
+loss.backward()
+opt = optim.AdamW([lin["weight"], lin["bias"]], 0.05, 0.9, 0.999, 1e-8, 0.01)
+opt.step()
+w1 = lin["weight"].sum().item()
+d_adamw = w1 - w0
+print("ki7_adamw_delta =", d_adamw)
+
+# --- [4]+[5] Embedding forward read + grad accumulation ----------------
+emb = nn.Embedding(50, 16)
+emb.to(dev)
+idx = torch.tensor([1.0, 7.0, 24.0, 42.0])
+idx.to(dev)
+te = torch.ones([4, 16])
+te.to(dev)
+
+eo = emb(idx)
+s_emb = eo.sum().item()
+print("ki7_emb_fwd_sum =", s_emb)
+
+e1 = emb(idx)
+le1 = crit(e1, te)
+le1.backward()
+eg1 = emb["weight"].grad().sum().item()
+e2 = emb(idx)
+le2 = crit(e2, te)
+le2.backward()
+eg2 = emb["weight"].grad().sum().item()
+r_emb = eg2 / eg1
+print("ki7_emb_grad_ratio =", r_emb)
+
+# --- verdict ------------------------------------------------------------
+c1 = s_fwd != 0.0
+c2 = abs(r_rms - 2.0) < 1e-6
+c3 = d_adamw != 0.0
+c4 = s_emb != 0.0
+c5 = abs(r_emb - 2.0) < 1e-6
+print("ki7_c1_rms_fwd_nonzero =", c1)
+print("ki7_c2_rms_ratio_2x   =", c2)
+print("ki7_c3_adamw_visible  =", c3)
+print("ki7_c4_emb_fwd_nonzero=", c4)
+print("ki7_c5_emb_ratio_2x   =", c5)
+if c1 and c2 and c3 and c4 and c5:
+    print("ki7_result = PASS")
+else:
+    print("ki7_result = FAIL")

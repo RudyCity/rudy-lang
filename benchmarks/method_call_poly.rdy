@@ -1,0 +1,34 @@
+# method_call_poly.rdy - polymorphic method dispatch fan-out (Grand Plan P1-3)
+# Measures: method resolution under 3-way receiver fan-out. A 1-entry memo
+# thrashes here (every call evicts the previous class); a hashed generation-
+# guarded MIC keeps hitting.
+import time
+
+class A:
+    def m(self):
+        return 1
+
+class B:
+    def m(self):
+        return 2
+
+class C:
+    def m(self):
+        return 3
+
+a = A()
+b = B()
+c = C()
+
+start = time.time()
+
+total = 0
+for i in range(333334):
+    total = total + a.m()
+    total = total + b.m()
+    total = total + c.m()
+
+elapsed = time.time() - start
+
+print("result =", total)
+print("elapsed_ms =", elapsed * 1000.0)

@@ -1,0 +1,13 @@
+d = {}
+d["alpha"] = 1
+d["beta"] = 2
+print(d["alpha"])
+print(len(d))
+print("beta" in d)
+print("gamma" in d)
+d["alpha"] = d["alpha"] + 10
+print(d["alpha"])
+t = 0
+for k in d:
+    t = t + d[k]
+print(t)

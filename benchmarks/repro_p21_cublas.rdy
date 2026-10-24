@@ -1,0 +1,45 @@
+# P2-1 cuBLAS verification: correctness + perf (explicit loops)
+from cuda import matmul
+import time
+
+# 1. small exact check: 4x3 @ 3x2 all-ones -> every entry = 3
+M, K, N = 4, 3, 2
+A = [1.0] * (M * K)
+B = [1.0] * (K * N)
+C = matmul(A, B, M, N, K)
+ok1 = True
+for i in range(M * N):
+    if abs(C[i] - K) > 1e-5:
+        ok1 = False
+print("small_exact:", "PASS" if ok1 else "FAIL", C[0], C[M*N-1])
+
+# 2. identity check: 8x8 A @ I -> A back
+M2 = 8
+A2 = []
+for i in range(M2):
+    for j in range(M2):
+        A2.append(float(i * M2 + j))
+I = []
+for i in range(M2):
+    for j in range(M2):
+        if i == j:
+            I.append(1.0)
+        else:
+            I.append(0.0)
+C2 = matmul(A2, I, M2, M2, M2)
+ok2 = True
+for i in range(M2 * M2):
+    if abs(C2[i] - A2[i]) > 1e-3:
+        ok2 = False
+print("identity:", "PASS" if ok2 else "FAIL")
+
+# 3. perf: 1024^3 GEMM (C[i] = K * 2.0)
+S = 1024
+Ap = [1.0] * (S * S)
+Bp = [2.0] * (S * S)
+t0 = time.time()
+Cp = matmul(Ap, Bp, S, S, S)
+t1 = time.time()
+ok3 = abs(Cp[0] - 2.0 * S) < 1e-2 and abs(Cp[S*S-1] - 2.0 * S) < 1e-2
+print("big_exact:", "PASS" if ok3 else "FAIL", "center:", Cp[S*S//2])
+print("gemm_1024_ms:", (t1 - t0) * 1000.0)

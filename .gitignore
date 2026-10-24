@@ -48,3 +48,7 @@ scratch/
 *.stackdump
 .rudy_history
 _bench_*
+fuzz/differential/out/
+
+# Local benchmark result files carry machine metadata (hostname/CPU); keep untracked
+benchmarks/results/

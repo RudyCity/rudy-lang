@@ -1,0 +1,5 @@
+s = "Hello World"
+print(s.lower())
+print(s.find("World"))
+print(s.replace("l", "L"))
+print(s.find("xyz"))

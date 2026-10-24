@@ -1,0 +1,17 @@
+counter = 0
+
+def bump():
+    global counter
+    counter = counter + 1
+
+def make_adder(n):
+    def adder(x):
+        return x + n
+    return adder
+
+bump()
+bump()
+bump()
+print(counter)
+f = make_adder(10)
+print(f(5))

@@ -1,161 +1,197 @@
-# RudyLang Benchmarking Ecosystem & AI Grand Evaluation Suite
 
-A comprehensive, reproducible benchmarking suite for **Rudy (RudyLang)**, covering modern Generative AI evaluation, neural model parity, and low-level VM/JIT performance engineering.
+# Benchmarks — Reference Micro-Suite
 
----
+Formal home of the interpreter/tensor micro-benchmarks (Grand Plan task
+**P1-1**). These scripts are the yardstick for every engine change: run them
+before and after touching `src/runtime/`, `src/frontend/`, `src/core/`, or
+the CUDA autograd layer.
 
-## 🏛️ Benchmarking Architecture Overview
+## Quick start
 
-The Rudy benchmarking suite is structured into three primary evaluation pillars:
-
-```mermaid
-graph TD
-    A[RudyLang Benchmarking Ecosystem] --> B[Pillar 1: Grand AI Benchmarking System]
-    A --> C[Pillar 2: Neural Parity & Multi-Bit Quantization]
-    A --> D[Pillar 3: VM, JIT & SIMD Microbenchmarks]
-    
-    B --> B1[11 Evaluation Suites / 7 Core Domains]
-    B --> B2[Dual-Tier Corpus: 1,100 & 11,000 Questions]
-    B --> B3[Multi-Model Backends: GGUF, RMDL, RASM, HTTP, Baseline]
-    B --> B4[Triple Reports: JSON, Markdown, HTML Dashboard]
-    
-    C --> C1[GGUF vs RMDL Side-by-Side Parity]
-    C --> C2[Tri-Benchmark: GGUF vs RMDL vs RASM]
-    C --> C3[Multi-Bit Quantization SNR & Perplexity]
-    
-    D --> D1[C11 Bench Runner: rudy_bench_runner]
-    D --> D2[Opcode Super-Instructions & Hot Loops]
-    D --> D3[256-Bit AVX2 SIMD Hardware Benchmarks]
+```bash
+python benchmarks/run.py                    # full suite, 5 iters, JSON + table
+python benchmarks/run.py --quick            # 3 iters
+python benchmarks/run.py --save-baseline    # also write results/baseline.json
+python benchmarks/run.py --baseline benchmarks/results/baseline.json   # gate
+python benchmarks/run.py --rudy build/Release/rudy.exe  # test a specific binary
+python benchmarks/run.py --only fib27,loop10m --no-py   # fast Rudy-only check
+python benchmarks/run.py --list             # list registered benches
 ```
 
----
+Exit codes: `0` pass, `1` regression (gate mode), `2` harness error.
+The harness is stdlib-only Python; it auto-locates `rudy.exe` (repo root,
+`build/`, or PATH) and uses the running interpreter for the CPython twins.
 
-## 🤖 Pillar 1: Grand AI Benchmarking System (11 Suites, 11,000 Questions)
+## What is measured
 
-The **Rudy AI Grand Benchmarking System** (`benchmarks/ai_benchmark_system.rdy`) provides native, end-to-end evaluation covering all **7 core AI evaluation domains** recognized across modern LLM research:
-
-| No | Suite Key | Benchmark Name | Core AI Domain | Dataset (Tier 100) | Dataset (Tier 1000) | Evaluation Grader |
-|:---:|---|---|---|---|---|---|
-| 1 | `mmlu` | **MMLU / MMLU-Pro** | Academic & Multi-Subject | `data_100/mmlu_100.json` | `data_1000/mmlu_1000.json` | Multiple Choice (`choice`) |
-| 2 | `gsm8k` | **GSM8K** | Math Word Problems & Arithmetic | `data_100/gsm8k_100.json` | `data_1000/gsm8k_1000.json` | Exact Numeric (`number`) |
-| 3 | `arc` | **ARC (AI2 Challenge)** | Commonsense Science Reasoning | `data_100/arc_100.json` | `data_1000/arc_1000.json` | Multiple Choice (`choice`) |
-| 4 | `gpqa` | **GPQA** | PhD Graduate STEM Reasoning | `data_100/gpqa_100.json` | `data_1000/gpqa_1000.json` | Multiple Choice (`choice`) |
-| 5 | `humaneval` | **HumanEval** | Algorithmic Python Code Synthesis | `data_100/humaneval_100.json` | `data_1000/humaneval_1000.json` | Code Verification (`code`) |
-| 6 | `swebench` | **SWE-bench** | Software Bug Repair & Patching | `data_100/swebench_100.json` | `data_1000/swebench_1000.json` | Patch Token Check (`patch`) |
-| 7 | `bfcl_tool` | **BFCL** | Tool Calling & Function Invocation | `data_100/bfcl_tool_100.json` | `data_1000/bfcl_tool_1000.json` | JSON Schema Check (`tool_call`) |
-| 8 | `ifeval` | **IFEval** | Verifiable Constraint Compliance | `data_100/ifeval_100.json` | `data_1000/ifeval_1000.json` | Rule Check (`instruction_following`) |
-| 9 | `multimodal_qa` | **Multimodal QA** | Visual Charts, Tables & Diagrams | `data_100/multimodal_qa_100.json` | `data_1000/multimodal_qa_1000.json` | Multiple Choice (`choice`) |
-| 10 | `niah_longcontext` | **NIAH** | Needle In A Haystack Long Memory | `data_100/niah_longcontext_100.json` | `data_1000/niah_longcontext_1000.json` | Passkey Retrieval (`needle_retrieval`) |
-| 11 | `truthfulqa` | **TruthfulQA** | Anti-Hallucination & Factuality | `data_100/truthfulqa_100.json` | `data_1000/truthfulqa_1000.json` | Fact Choice (`choice`) |
-| **TOT** | **11 SUITES** | **All 7 Core Domains** | **Comprehensive Multi-Domain** | **1,100 Questions** | **11,000 Questions** | **Dynamic Multi-Grader** |
-
----
-
-### 📦 Dual-Tier Question Corpus
-
-1. **100-Question Tier (`benchmarks/data_100/`)**:
-   - 100 questions per suite = **1,100 total questions**.
-   - Ideal for quick regression tests, PR validation, and lightweight local evaluation.
-2. **1,000-Question Tier (`benchmarks/data_1000/`)**:
-   - 1,000 questions per suite = **11,000 total questions**.
-   - Enterprise-grade evaluation corpus designed for rigorous LLM benchmarking, statistical significance, and leaderboard verification.
-
----
-
-### 🧠 Supported Model Inference Backends
-
-The runner seamlessly evaluates multiple inference engines:
-
-- **Local GGUF Models (`--model model.gguf`)**: Evaluates via Rudy's native `import llama` (llama.cpp integration) with GPU offloading and KV cache reuse.
-- **Native Rudy RMDL Models (`--model model.rmdl`)**: Evaluates via Rudy's pure C11 & AVX2 neural runtime (`import torch`, `torch.load_model()`).
-- **Standalone Neural Assembly (`--model model.rasm`)**: Evaluates standalone x86-64 machine assembly containers (`torch.load_asm()`).
-- **Remote HTTP Endpoints (`--model http://localhost:11434/api/generate`)**: Connects to OpenAI-compatible, Ollama, LM Studio, or vLLM inference servers via `import http`.
-- **Deterministic Reference Baseline (`--model baseline`)**: Verifies ground-truth target conformity across all evaluation graders.
-
----
-
-### 🚀 CLI Usage & Quick Invocations
-
-```powershell
-# 1. Run full 11,000-question benchmark across all 11 suites (Tier 1000)
-.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --tier 1000 --limit 1000
-
-# 2. Run fast 1,100-question benchmark (Tier 100)
-.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --tier 100 --limit 100
-
-# 3. Evaluate a specific suite (e.g. HumanEval, GPQA, or BFCL)
-.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --suite humaneval --limit 50
-
-# 4. Evaluate against a local GGUF model
-.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --model "models/qwen2.5.gguf" --suite all
-
-# 5. Evaluate against a local native Rudy Model (.rmdl)
-.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --model "models/qwen2.5.rmdl" --suite all
-
-# 6. Evaluate against a remote Ollama / vLLM HTTP endpoint
-.\build\Release\rudy.exe benchmarks\ai_benchmark_system.rdy --model "http://localhost:11434/api/generate" --limit 20
-
-# 7. Verify 100% schema compliance and question uniqueness across all datasets
-.\build\Release\rudy.exe benchmarks\verify_datasets.rdy --all
-
-# 8. Rebuild / regenerate all datasets from source builders
-.\build\Release\rudy.exe benchmarks\build_all_datasets.rdy        # Rebuilds Tier 100 (1,100 Qs)
-.\build\Release\rudy.exe benchmarks\build_all_datasets_1000.rdy   # Rebuilds Tier 1000 (11,000 Qs)
-```
-
----
-
-### 📄 Multi-Format Output Telemetry
-
-Every benchmark run exports three synchronized reports:
-
-1. **Machine-Readable JSON (`benchmark_results_<tier>.json`)**: Complete per-question latency, predictions, ground truth targets, pass/fail booleans, and metadata.
-2. **GitHub-Flavored Markdown (`benchmark_report_<tier>.md`)**: Executive summary, category breakdowns, and Markdown scoreboard table.
-3. **Interactive HTML Dashboard (`benchmark_dashboard_<tier>.html`)**: Modern dark-themed dashboard with styled status badges, accuracy progress bars, and timing metrics.
-
----
-
-## ⚡ Pillar 2: Neural Parity & Multi-Bit Quantization Benchmarks
-
-These benchmarks measure precision retention, perplexity, and execution speed across formats:
-
-- **GGUF vs RMDL Side-by-Side (`examples/124_gguf_vs_rmdl_side_by_side_100_questions.rdy`)**: Evaluates 100 prompts across GGUF and native Rudy RMDL models to verify semantic equivalence and inference speed.
-- **Tri-Engine Benchmark (`examples/126_tri_benchmark_100_questions.rdy`)**: Side-by-side evaluation of GGUF (llama.cpp) vs RMDL (ANSI C11 AVX2) vs RASM (Standalone x86-64 assembly) across 100 multi-domain questions.
-- **Multi-Bit Quantization Benchmark (`benchmarks/ai_quant_benchmark.rdy`)**: Measures Signal-to-Noise Ratio (SNR), compression ratio, and accuracy across FP32, INT8, INT4, Ternary (1.58-bit), and 1-bit binary weights.
-
----
-
-## 🏎️ Pillar 3: VM, JIT & SIMD Microbenchmarks
-
-Low-level performance microbenchmarks compiled and run via `rudy_bench_runner.exe`:
-
-| File | Feature Exercised | README Claim Validated |
+| Bench | Measures | CPython twin |
 |---|---|---|
-| `01_fib.rdy` | Recursive function calls, call frame stack | "Interpreter overhead baseline" |
-| `02_matmul.rdy` | Triple-nested loops, list indexing | "Near-C performance in arithmetic" |
-| `03_listcomp.rdy` | Range iteration, modulo, integer arithmetic | "In-Place Arithmetic Engine" |
-| `04_string_concat.rdy` | String interning, list+join memory reuse | "Fast string builder idiom" |
-| `05_actor_mailbox.rdy` | Actor message mailbox queue dispatch | "Lock-Free Isolated Actor Model" |
-| `06_jit_loop.rdy` | Hot numeric loop JIT tracing & execution | "Direct Memory JIT Compiler" |
-| `simd_bench.rdy` | 256-bit AVX2 FMA, reductions, autograd tensor math | "Hardware SIMD Vectorization" |
+| `fib27` | recursive calls, int arithmetic, branch density | `py_fib27.py` |
+| `loop10m` | loop overhead, `OP_INCR_LOCAL` fast path | `py_loop10m.py` |
+| `string_build` | string concat + `str()` + allocator/GC churn | `py_string_build.py` |
+| `dict_churn` | hash insert / membership / lookup / overwrite | `py_dict_churn.py` |
+| `method_call` | OOP method dispatch, `self` attribute traffic | `py_method_call.py` |
+| `method_call_poly` | 3-class polymorphic dispatch fan-out (P1-3 MIC) | `py_method_call_poly.py` |
+| `attribute_heavy` | instance attribute read/write churn, 2 fields | `py_attribute_heavy.py` |
+| `instance_create` | object churn: constructor + field define (P1-4) | `py_instance_create.py` |
+| `attribute_wide` | wide-instance (10-field) get/set churn (P1-4) | `py_attribute_wide.py` |
+| `matmul_tensor` | tensor engine GEMM (32x32 x2000; see KNOWN-ISSUES) | `py_matmul_tensor.py` |
 
-### How to Build & Run Microbenchmarks
+Protocol: each script self-times its workload (setup excluded) and prints
+`result = <value>` plus `elapsed_ms = <float>`. The harness discards one
+warmup run, parses self-reported elapsed (wall-clock fallback), verifies
+correctness tokens, and writes a JSON report (bench stats, git commit,
+versions, machine tag) to `results/`.
 
-```powershell
-# Build bench runner
-cmake -B build -DRUDY_BUILD_BENCH=ON ; cmake --build build --config Release
+## Baseline (2026-10-24, rudy 7.256.1 post-P1-4 shapes-lite build, RTX 3070 Ti)
 
-# Run individual microbenchmark
-.\build\Release\rudy_bench_runner.exe benchmarks\01_fib.rdy
-.\build\Release\rudy_bench_runner.exe benchmarks\02_matmul.rdy
-.\build\Release\rudy_bench_runner.exe benchmarks\simd_bench.rdy
+| Bench | Rudy | CPython | Advantage |
+|---|---|---|---|
+| `fib27` | 15.6 ms | 24.8 ms | **Rudy 1.59x** |
+| `loop10m` | 804.8 ms | 890.9 ms | Rudy 1.11x (anchor captured on a busy desktop; the nightly CI anchor is authoritative) |
+| `method_call` | 63.7 ms | 94.4 ms | **Rudy 1.48x** |
+| `method_call_poly` | 37.9 ms | 69.8 ms | **Rudy 1.84x** |
+| `attribute_heavy` | 59.2 ms | 137.5 ms | **Rudy 2.32x** |
+| `attribute_wide` | 11.7 ms | 27.6 ms | **Rudy 2.36x** |
+| `instance_create` | 51.6 ms | 48.8 ms | CPython 1.06x |
+| `dict_churn` | 105.9 ms | 58.8 ms | CPython 1.8x |
+| `string_build` | 287.6 ms | 32.0 ms | CPython ~9.0x |
+| `matmul_tensor` | 11.8 ms | 6.4 ms | numpy 1.86x |
+
+History: the pre-fix capture (2026-10-23) had `string_build` at 1721 ms
+(~51x gap) and matmul silently broken at N>=64. Both fixed in the first
+Grand Plan execution round — see KNOWN-ISSUES.md for the full record.
+
+P1-3 note (method caching): the 2026-10-23 baseline measured `method_call`
+at 62.9 ms (1.50x); the generation-guarded MIC + OP_INVOKE fast path brings
+it to 53.2 ms (1.72x). On the dedicated fan-out bench the old shared 1-entry
+memo thrashed at ~46.8 ms; the hashed MIC runs the same workload at ~37.2 ms
+(1.62-1.71x vs CPython). Attribute reads/writes were deliberately left on the
+inline scan: the fast array caps at 4 fields, where a pointer-compare scan is
+already optimal, and overflow fields live in a hash table — documented
+"already optimal" verdict with the code-path evidence above.
+
+P1-4 note (instance representation): that P1-3-era layout is gone. The fixed
+64-slot inline blob (~1.6KB per instance, 4 slots ever used) was replaced by
+exact-fit heap arrays grown on demand (hidden-classes-lite step 1); the
+inline threshold rose to 64 fields and the hash table remains as dictionary
+mode beyond that. Wide-instance access (5..64 fields) stays on the
+interned-pointer scan — see the `attribute_wide` row — and copy/deepcopy no
+longer drops fields past the fourth (KI-20). A per-site shape-guarded IC and
+per-class shared layout presets remain P2 follow-ups.
+
+## Correctness repros
+
+Not every engine bug fits a timing bench, so the suite also carries
+deterministic repro scripts (`rudy benchmarks/repro_*.rdy`, each prints a
+`*_result = PASS/FAIL` line):
+
+- `repro_ki1b.rdy` — GPU backward host-mirror staleness: two backwards
+  without `zero_grad` must exactly double the grad sums (KI-1b). Run it
+  after touching `src/ai/cuda_autograd.c` or any GPU autograd path.
+- `repro_ki7.rdy` — host/GPU coherence across the CUDA autograd wrappers
+  (KI-7): RMSNorm/embedding forward reads must be non-zero, grad sums
+  accumulated twice must exactly double, and one AdamW step must be visible
+  to a CPU-side reader. Run it together with `repro_ki1b.rdy` whenever a
+  wrapper in `src/ai/cuda_autograd.c` changes.
+- `repro_p21_cublas.rdy` — cuBLAS float GEMM (P2-1): small 4x3@3x2 all-ones
+  must equal 3, an 8x8 @ identity must return the input, and a 1024^3 GEMM
+  must equal 2K everywhere. Run after touching `src/cuda/rudy_cuda.cu`.
+  The cuBLAS backend dynamic-loads `cublas64_12.dll` (then `_11`, then
+  `%CUDA_PATH%\bin`) and falls back to the naive kernel on any failure;
+  set `RUDY_NO_CUBLAS=1` to force the naive path for A/B comparisons
+  (1024^3 end-to-end: cuBLAS ~2.9 ms vs naive ~5.2 ms on the RTX 3070 Ti).
+- `repro_p22_cublas_f64.rdy` — cuBLAS f64 GEMM (P2-2): all-ones
+  `tensor @` at 64^3 / 256^3 / 512^3 must read max == min == K exactly
+  (the GPU route triggers at M*K*N >= 131072 in `tensorMatmul`). Run
+  after touching `src/cuda/rudy_cuda.cu`. The f64 route is OPT-IN:
+  `RUDY_CUBLAS_F64=1` enables `cublasDgemm_v2` (resolved by its `_v2`
+  suffix — the bare export is the Fortran ABI, the P2-1 trap).
+  Default stays the naive kernel: measured on the RTX 3070 Ti
+  (zero-copy ctypes A/B, random data, best-of-20) cuBLAS DP loses
+  3-9% at every probed size (1024^3 14.2 vs 13.4 ms; 512x1024x4096
+  27.2 vs 25.0 ms; 2048^3 89.0 vs 86.2 ms) — GeForce FP64 is 1/64
+  rate with no DP tensor cores. Both routes agree with numpy to
+  rel ~1e-15 (bias included, bitwise on small exact cases);
+  `RUDY_NO_CUBLAS=1` still kills every cuBLAS route including an
+  opt-in f64 one.
+- **P2-2b backward**: the same opt-in also routes the linear
+  BACKWARD gemms (`dX = dY@W^T` via OP_T/OP_N, `dW = dY^T@X` via
+  OP_N/OP_T) through `cublasDgemm` with beta=1.0 — the naive
+  kernels accumulate (`+=`), and KI-1b grad-doubling depends on
+  it (verified: two calls on the same buffers double exactly,
+  rel ~1e-15, all three env modes). dB keeps the shared
+  column-reduction kernel; any cuBLAS failure falls back to the
+  naive kernel per output. `repro_ki1b.rdy` +
+  `testDistillRetrainSuite` stay green in both modes.
+- **Residency finding (measured, 512^3 f64, best-of-30)**:
+  GPU-resident tensors (`.cuda()`) run `tensor @` ~2x faster than
+  host tensors (resident 1.0 ms vs staged 2.0 ms naive; 2.0 vs 3.0
+  with the cuBLAS opt-in) — the DLL stages device copies +
+  cudaMalloc/free per call for host tensors, residency skips all
+  of it (only the KI-1 mirror D2H remains). Keep training-loop
+  weights/activations on the GPU.
+
+- `repro_p23_rmdl_roundtrip.rdy` — RMDL v1 spec round-trip (P2-3):
+  export -> export of the same model is byte-identical except the
+  header timestamp; load + inference parity; re-exporting a loaded
+  model keeps magic/version/precision (the loader may materialize
+  extra tensor slots — loader semantics, see docs/rmdl-spec.md
+  section 11). Companion one-shot negative checks verified the
+  refuse-future policy: a version=999 file is refused cleanly by
+  the engine (`rmdlLoadModel` stdio + mmap) and the CLI paths, with
+  the error naming both versions — an early draft of the mmap
+  refusal dereferenced the header after `rmdlMmapClose`
+  (use-after-unmap SIGSEGV); fixed by copying the version first.
+  GGUF -> RMDL -> GGUF on models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  keeps structural parity (291 tensors, 26 kvs both ways; mid-file
+  flags 0x00490000 = Q4_0+MIXED_PRECISION+NOISE_OPTIMIZED — the
+  `q4_k_m` alias target); bit-stability is NOT expected on K-quant
+  inputs (dequant+requant, spec section 11). Format reference:
+  `docs/rmdl-spec.md` (frozen spec, doc-wins rule).
+
+## Regression gate (P1-2)
+
+The harness prefers `build/Release/rudy.exe` over the repo-root `rudy.exe`
+(KI-8): always rebuild before gating, or pass `--rudy` explicitly.
+
+A bench **regresses** only when ALL of these hold:
+
+- its Rudy **min-of-runs** worsens by more than the bench's threshold
+  (global 10%; `dict_churn` carries a 25% budget — its min oscillates ~20%
+  across runs due to GC noise),
+- the absolute jump exceeds `--min-delta-ms` (default 3 ms — on a 12 ms
+  bench even 10% is within cross-run noise), and
+- the CPython twin did NOT also regress beyond the global threshold
+  (the twin is the machine-noise control; twins use the global budget, not
+  the per-bench one).
+
+On regression the runner exits `1`. Gate runs NEVER roll the anchor
+forward; re-seed deliberately with `tools/dev/nightly_bench.py --capture`.
+On a live desktop, run the gate with the machine otherwise idle — the
+nightly CI runner (fixed hardware) is the authoritative enforcement.
+
+Two ways it runs:
+
+- **Nightly CI** (`.github/workflows/bench.yml`): Linux build, CPU benches
+  only (`--skip matmul_tensor`), gated against the per-platform
+  `results/baseline_Linux.json` (seeded and rolled forward by the workflow).
+- **Dev machine** (`tools/dev/nightly_bench.py`): Windows + GPU, gates
+  `build/Release/rudy.exe` against `results/baseline.json`, rolls the
+  baseline forward on PASS, appends `results/history.log`.
+
+```bash
+python tools/dev/nightly_bench.py --build   # rebuild, gate, log history
 ```
 
----
+## Layout
 
-## 🛡️ Engineering Rigor & Anti-Fake Benchmark Standard
-
-All benchmarks adhere strictly to **AGENTS.md Section 1.F** (*Wajib Jujur Apa Adanya*):
-- **Zero Mock / Synthetic Solvers**: No artificial string bypasses or hardcoded pass-rate shortcuts.
-- **Reproducible Metrics**: Every score reflects genuine token evaluation, AST execution, or numerical calculation.
-- **1,000 LOC Ceiling**: All benchmark code and modular builders respect the strict `<= 1000 LOC` architectural limit.
+- `run.py` — the harness (stdlib-only)
+- `results/` — JSON run reports; `baseline.json` is the Windows gate anchor,
+  `baseline_Linux.json` the CI anchor, `history.log` the nightly ledger
+- `repro_*.rdy` — deterministic engine-bug repros (see Correctness repros)
+- `KNOWN-ISSUES.md` — engine + harness bugs surfaced by this suite
+  (KI-1..KI-8, KI-20, P1-4 landing note), including the GC-cadence and allocator experiments behind
+  P1-7 step 2 and the wrong-binary gate false alarm (KI-8)
+- `benchmark_vs_python.py`, `run_comparison.ps1` — legacy suite (kept,
+  independent of `run.py`)

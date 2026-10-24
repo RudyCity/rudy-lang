@@ -1,0 +1,8 @@
+def inc(x):
+    return x + 1
+
+def add3(a, b, c):
+    return a + b + c
+
+print(inc(inc(3)))
+print(add3(inc(1), 2, inc(3)))

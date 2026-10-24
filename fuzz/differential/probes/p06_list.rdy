@@ -1,0 +1,14 @@
+a = []
+a.append(3)
+a.append(1)
+a.append(4)
+print(len(a))
+print(a[0])
+print(a[2])
+a[1] = 100
+print(a[1])
+s = 0
+for x in a:
+    s = s + x
+print(s)
+print(a)

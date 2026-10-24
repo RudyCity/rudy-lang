@@ -1,0 +1,6 @@
+m = ["a", "b"]
+print(m)
+print(m[1])
+m.append("c")
+print(len(m))
+print(m)

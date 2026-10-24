@@ -1,0 +1,9 @@
+def maybe(n):
+    if n > 5:
+        return n
+    return None
+
+r = maybe(10)
+print(r)
+r = maybe(3)
+print(r == None)

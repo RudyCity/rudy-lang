@@ -1,0 +1,22 @@
+# instance_create.rdy - object churn: constructor + field definition (P1-4)
+# Measures: per-instance allocation + define cost. Pre-P1-4 every instance
+# embedded a fixed 64-slot key/value blob (~1.6KB) plus a hash table; post
+# P1-4 storage is exact-fit heap arrays grown on demand.
+import time
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+start = time.time()
+
+acc = 0
+for i in range(200000):
+    p = Point(i, i + 1)
+    acc += p.x
+
+elapsed = time.time() - start
+
+print("result =", acc)
+print("elapsed_ms =", elapsed * 1000.0)

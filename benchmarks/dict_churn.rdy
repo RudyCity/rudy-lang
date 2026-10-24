@@ -1,0 +1,26 @@
+# dict_churn.rdy - hash map insert/lookup/overwrite churn (Grand Plan P1-1)
+# Measures: dict display creation, hashed key insert, membership test,
+#           lookup-heavy read pass, overwrite pass.
+import time
+
+N = 50000
+
+start = time.time()
+
+d = {}
+for i in range(N):
+    d["key" + str(i)] = i
+
+total = 0
+for i in range(N):
+    if "key" + str(i) in d:
+        total += d["key" + str(i)]
+
+for i in range(0, N, 2):
+    d["key" + str(i)] = -i
+
+elapsed = time.time() - start
+
+# sum(0..N-1) = N*(N-1)/2 = 1249975000
+print("result =", total)
+print("elapsed_ms =", elapsed * 1000.0)

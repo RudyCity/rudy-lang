@@ -1,0 +1,24 @@
+# attribute_heavy.rdy - instance attribute read/write churn (Grand Plan P1-3)
+# Measures: fast-array field access via the inline GET/SET_PROPERTY scan
+# (2 fields, inside the <=4 fast-array representation).
+import time
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+p = Point(0, 0)
+
+start = time.time()
+
+total = 0
+for i in range(1000000):
+    p.x = p.x + 1
+    p.y = p.y + 2
+    total = p.x + p.y
+
+elapsed = time.time() - start
+
+print("result =", total)
+print("elapsed_ms =", elapsed * 1000.0)

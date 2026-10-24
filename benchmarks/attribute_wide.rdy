@@ -1,0 +1,31 @@
+# attribute_wide.rdy - 10-field instance get/set churn (Grand Plan P1-4)
+# Measures: field access on a WIDE instance. Pre-P1-4 the 5th+ field fell to
+# the per-instance hash table; post-P1-4 the exact-fit array layout keeps all
+# <=64 fields on the linear interned-name scan.
+import time
+
+class Wide:
+    def __init__(self):
+        self.a1 = 0
+        self.a2 = 1
+        self.a3 = 2
+        self.a4 = 3
+        self.a5 = 4
+        self.a6 = 5
+        self.a7 = 6
+        self.a8 = 7
+        self.a9 = 8
+        self.a10 = 9
+
+w = Wide()
+
+start = time.time()
+
+for i in range(300000):
+    w.a1 = w.a1 + 1
+    w.a5 = w.a5 + 2
+
+elapsed = time.time() - start
+
+print("result =", w.a1 + w.a5)
+print("elapsed_ms =", elapsed * 1000.0)

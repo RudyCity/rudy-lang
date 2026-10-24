@@ -2450,8 +2450,43 @@ weekly scheduled runs and on every push to `master`. See
 [`AGENTS.md`](AGENTS.md) Â§0.1 for the full single-source-of-truth
 rules.
 
+## 🙏 Credits & Attribution
+
+Rudy is written from scratch in pure ANSI C11 — **no source code is copied** from the
+projects below. Their designs and ideas inspired Rudy's direction, and this project is
+grateful for them:
+
+* **Python** (© Python Software Foundation, [PSF License](https://docs.python.org/3/license.html)) —
+  dynamic semantics, significant-whitespace syntax, and the standard-library module naming
+  (`sys`, `os`, `json`, `asyncio`, ...). Rudy is an independent project: it is **not** affiliated
+  with, certified by, or endorsed by the Python Software Foundation; "Python" and the Python
+  logos are trademarks of the PSF.
+* **Crafting Interpreters (clox) — Robert Nystrom** ([MIT](https://github.com/munificent/craftinginterpreters)) —
+  the classic bytecode-compiler + stack-VM architecture tradition that Rudy's core interpreter
+  follows.
+* **PyTorch** (BSD-3-Clause) & **NumPy** (BSD-3-Clause) — the `torch`, `torch.linalg`, and `nn`
+  APIs mirror their well-known interfaces so Python users feel at home; every kernel underneath
+  is 100% native C11 / CUDA / AVX2.
+* **QuickJS-NG** (MIT) — the embedded JavaScript engine behind `import quickjs` / `import js`
+  and the React SSR bridge, vendored as a git submodule at `third_party/quickjs` under its own
+  license.
+* **llama.cpp** (MIT) — GGUF model loading and local LLM inference, vendored as a git submodule
+  at `third_party/llama.cpp` under its own license.
+* **SQLite3** (Public Domain) — the embedded SQL database engine.
+* **flutter doctor / npm doctor** — the inspiration for the `rudy doctor` environment auditor.
+
+Vendored third-party components (`third_party/quickjs`, `third_party/llama.cpp`) keep their own
+licenses and copyright notices and are not part of the MIT-licensed Rudy source tree; see each
+submodule for details. Node.js packages under `examples/*/node_modules/` are local build-time
+dependencies of those examples only and are never committed. PyTorch, NumPy, QuickJS, llama.cpp,
+SQLite, Flutter, npm, and other product names referenced in this repository belong to their
+respective owners and are used for identification and interoperability purposes only.
+
 ## ðŸ“œ License & Author
 RudyLang is created and maintained by **Rudy Hermawan** ([82188919+RudyCity@users.noreply.github.com](mailto:82188919+RudyCity@users.noreply.github.com)).
 Released under the **MIT License**. Copyright (c) 2025-2026 Rudy Hermawan.
+
+Third-party trademarks belong to their respective owners; see the **Credits & Attribution** section for the vendored-component licensing summary.
+
 
 

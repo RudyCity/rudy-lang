@@ -1,0 +1,3 @@
+print("abc" < "abd")
+print("abc" == "abc")
+print("b" > "a")

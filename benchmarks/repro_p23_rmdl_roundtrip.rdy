@@ -1,0 +1,59 @@
+# P2-3 — RMDL v1 round-trip parity (docs/rmdl-spec.md section 11)
+# 1) export -> export of the same in-memory model is deterministic serialization
+#    (byte-identical except header.timestamp; verified byte-level by _p23_check.py)
+# 2) load -> inference parity
+# 3) load -> re-export keeps magic/version/precision/layer structure (loader
+#    materializes the module dict, so tensor_count may grow; that is loader
+#    semantics, not a format violation).
+import torch
+nn = torch.nn
+
+m = nn.Sequential([
+    nn.Linear(8, 32),
+    nn.ReLU(),
+    nn.Linear(32, 4)
+])
+m.eval()
+
+x = torch.zeros([2, 8])
+pred_a = m(x)
+assert pred_a != None, 'prediction before round trip'
+
+pa = 'build/_p23_rt_a.rmdl'
+pc = 'build/_p23_rt_c.rmdl'
+pb = 'build/_p23_rt_b.rmdl'
+
+ok1 = m.export(pa, 'fp64')
+assert ok1 == True, 'export A succeeded'
+ok3 = m.export(pc, 'fp64')
+assert ok3 == True, 'export C (same model again) succeeded'
+
+m2 = torch.load_model(pa)
+assert m2 != None, 'reload A succeeded'
+assert m2['type'] == 'Sequential', 'reloaded type kept'
+
+pred_b = m2(x)
+assert pred_b != None, 'prediction after load'
+
+ok2 = m2.export(pb, 'fp64')
+assert ok2 == True, 're-export B succeeded'
+torch.close_model(m2)
+
+ia = torch.model_info(pa)
+ic = torch.model_info(pc)
+ib = torch.model_info(pb)
+for f in ['magic', 'version', 'tensor_count', 'layer_count',
+          'total_parameters', 'weights_bytes', 'precision']:
+    assert ia[f] == ic[f], 'export->export parity: ' + f
+assert ia['magic'] == 'RMDL', 'magic is RMDL'
+assert ia['version'] == 1, 'version is 1'
+assert ib['magic'] == 'RMDL', 're-export magic is RMDL'
+assert ib['version'] == 1, 're-export version is 1'
+assert ib['precision'] == ia['precision'], 're-export precision parity'
+assert ib['layer_count'] == ia['layer_count'], 're-export layer parity'
+
+print('P2-3 RMDL round-trip: export->export deterministic OK')
+print('P2-3 RMDL round-trip: load + inference parity OK')
+print('tensor_count A', ia['tensor_count'])
+print('tensor_count reloaded-export B', ib['tensor_count'])
+print('RESULT PASS')

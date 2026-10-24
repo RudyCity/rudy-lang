@@ -1,0 +1,11 @@
+i = 0
+total = 0
+while i < 20:
+    i = i + 1
+    if i % 2 == 0:
+        continue
+    if i > 12:
+        break
+    total = total + i
+print(total)
+print(i)

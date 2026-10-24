@@ -1,0 +1,4 @@
+x = 12
+y = "big" if x > 10 else "small"
+print(y)
+print(1 < x and x < 20)
