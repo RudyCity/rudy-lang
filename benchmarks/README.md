@@ -149,6 +149,26 @@ deterministic repro scripts (`rudy benchmarks/repro_*.rdy`, each prints a
   hold VRAM until freed; `RUDY_NO_CUBLAS` interacts only with the
   cuBLAS route, not with residency.
 
+### P2-2d — residency budget + LRU eviction + wrapper auto-pin (`repro_p22d_residency_budget.rdy`)
+
+  Extends P2-2c with a hard VRAM cap for pinned mirrors and auto-pins on
+  the remaining dispatch surfaces. `RUDY_CUDA_RESIDENT_BUDGET` (MB, needs
+  `RUDY_CUDA_RESIDENT=1`) caps total tracked mirror bytes; when a new pin
+  would exceed the budget, the least-recently-used mirror is evicted
+  (device sync, host-mirror refresh, detach, free) and that tensor simply
+  falls back to per-call staging until its next CUDA op re-pins it.
+  Budget 0/unset keeps P2-2c behavior. SDPA (and the FA2 delegation
+  path) auto-pin q/k/v/mask; embedding forward auto-pins the weight
+  mirror; `torch.apply_rotary_emb` serves cos/sin tables from a
+  device-resident cache (4 round-robin slots, bytes accounted into the
+  budget) instead of rebuilding + staging them per call.
+  `repro_p22d_residency_budget.rdy` runs three modes (DEFAULT /
+  RESIDENT / RESIDENT+BUDGET=1MB) and requires every metric
+  bit-identical across modes — eviction changes placement, never
+  results (loss 0.912 -> 0.0137 identical in all three; LRU evictions
+  visible with `RUDY_CUDA_RESIDENT_DEBUG=1`; budget mode pays ~10%
+  eviction overhead in the churn loop).
+
 - `repro_p23_rmdl_roundtrip.rdy` — RMDL v1 spec round-trip (P2-3):
   export -> export of the same model is byte-identical except the
   header timestamp; load + inference parity; re-exporting a loaded

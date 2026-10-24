@@ -195,8 +195,16 @@ void* cudaAutogradAlloc(size_t bytes) {
     return ptr;
 }
 
+/* P2-2d residency registry forward decls (definitions live near Pin1). */
+static int residencyActive(void);
+static void residencyRemoveDev(const void* dev);
+static void residencyTouch(ObjTensor* t);
+static void residencyEnforceBudget(size_t incomingBytes);
+static void residencyInsert(ObjTensor* t, void* dev, size_t bytes);
+
 void cudaAutogradFree(void* ptr) {
     if (ptr == NULL) return;
+    if (residencyActive()) residencyRemoveDev(ptr); /* P2-2d */
     if (g_cudaDeviceFree != NULL) {
         g_cudaDeviceFree(ptr);
     }
@@ -229,16 +237,18 @@ void cudaAutogradSync(void) {
 bool cudaTensorEnsureGpuBuffer(ObjTensor* t) {
     if (t == NULL) return false;
     if (!cudaAutogradIsAvailable()) return false;
-    if (t->gpuPointer != NULL && t->onGpu) return true;
+    if (t->gpuPointer != NULL && t->onGpu) { residencyTouch(t); return true; } /* P2-2d */
 
     size_t bytes = (size_t)(t->totalElements * sizeof(double));
     if (bytes == 0) bytes = sizeof(double);
 
+    residencyEnforceBudget(bytes); /* P2-2d */
     t->gpuPointer = cudaAutogradAlloc(bytes);
     if (t->gpuPointer != NULL) {
         cudaAutogradMemcpyH2D(t->gpuPointer, t->data, bytes);
         t->onGpu = true;
         t->intParam3 = 1;
+        residencyInsert(t, t->gpuPointer, bytes); /* P2-2d */
         return true;
     }
     return false;
@@ -263,7 +273,7 @@ bool cudaTensorSyncToDevice(ObjTensor* t) {
     return cudaAutogradMemcpyH2D(t->gpuPointer, t->data, bytes);
 }
 
-bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {
+bool cudaAutogradMemset(void* dptr, int value, size_t bytes) {
     if (!dptr || bytes == 0) return true;
     if (g_cudaDeviceMemset != NULL) {
         return g_cudaDeviceMemset(dptr, value, bytes) != 0;
@@ -354,10 +364,169 @@ static bool cudaAutogradResidentEnabled(void) {
     return cached == 1;
 }
 
+/* ---- P2-2d residency registry: budget + LRU eviction ------------------------------
+ * RUDY_CUDA_RESIDENT_BUDGET (MB, requires RUDY_CUDA_RESIDENT=1) caps the total
+ * bytes of tracked device mirrors. When a new pin would exceed the budget the
+ * least-recently-used mirror is evicted: device sync, host-mirror refresh
+ * (D2H), flag detach, then free. An evicted tensor simply falls back to
+ * per-call staging until its next CUDA op re-pins it. Budget 0/unset keeps
+ * P2-2c behavior (pin until GC frees the tensor). */
+#define RUDY_RESIDENT_MAX_SLOTS 4096
+typedef struct ResidencyEntry {
+    ObjTensor* t;                /* owning tensor (NULL = free slot) */
+    void* dev;                  /* device buffer (== t->gpuPointer) */
+    size_t bytes;
+    unsigned long long lastUse; /* LRU stamp */
+} ResidencyEntry;
+static ResidencyEntry g_residency[RUDY_RESIDENT_MAX_SLOTS];
+static int g_residencyCount = 0;
+static unsigned long long g_residencyClock = 0;
+static size_t g_residencyBytes = 0;
+static size_t g_residencyBudgetBytes = 0;
+static int g_residencyBudgetCached = -1;
+
+static size_t residencyBudgetBytes(void) {
+    if (g_residencyBudgetCached == -1) {
+        const char* s = getenv("RUDY_CUDA_RESIDENT_BUDGET");
+        g_residencyBudgetCached = 1;
+        if (s != NULL && *s != '\0') {
+            long v = atol(s);
+            if (v > 0) g_residencyBudgetBytes = (size_t)v * (size_t)(1024 * 1024);
+        }
+    }
+    return g_residencyBudgetBytes;
+}
+
+bool cudaAutogradResidencyEnabled(void) {
+    return cudaAutogradResidentEnabled();
+}
+
+static int residencyActive(void) {
+    return g_residencyCount > 0;
+}
+
+void cudaAutogradResidencyAdoptExternal(size_t bytes) {
+    if (cudaAutogradResidentEnabled()) g_residencyBytes += bytes;
+}
+
+void cudaAutogradResidencyReleaseExternal(size_t bytes) {
+    if (cudaAutogradResidentEnabled()) {
+        g_residencyBytes = (bytes > g_residencyBytes) ? 0 : g_residencyBytes - bytes;
+    }
+}
+
+static void residencyDebugEvict(const ObjTensor* t, size_t bytes) {
+    if (getenv("RUDY_CUDA_RESIDENT_DEBUG") != NULL) {
+        fprintf(stderr, "[rudy] residency: evicted %zu bytes (tensor %p)\n",
+                bytes, (const void*)t);
+    }
+}
+
+static void residencyTouch(ObjTensor* t) {
+    if (t == NULL || residencyBudgetBytes() == 0) return;
+    for (int i = 0; i < RUDY_RESIDENT_MAX_SLOTS; i++) {
+        if (g_residency[i].t == t) {
+            g_residency[i].lastUse = ++g_residencyClock;
+            return;
+        }
+    }
+}
+
+static void residencyRemoveDev(const void* dev) {
+    if (dev == NULL) return;
+    for (int i = 0; i < RUDY_RESIDENT_MAX_SLOTS; i++) {
+        if (g_residency[i].t != NULL && g_residency[i].dev == dev) {
+            g_residencyBytes -= g_residency[i].bytes;
+            g_residency[i].t = NULL;
+            g_residency[i].dev = NULL;
+            g_residency[i].bytes = 0;
+            g_residency[i].lastUse = 0;
+            g_residencyCount--;
+            return;
+        }
+    }
+}
+
+static bool residencyEvictOldest(void) {
+    int idx = -1;
+    unsigned long long best = 0;
+    for (int i = 0; i < RUDY_RESIDENT_MAX_SLOTS; i++) {
+        if (g_residency[i].t == NULL) continue;
+        if (idx == -1 || g_residency[i].lastUse < best) {
+            idx = i;
+            best = g_residency[i].lastUse;
+        }
+    }
+    if (idx == -1) return false;
+    ResidencyEntry* e = &g_residency[idx];
+    ObjTensor* t = e->t;
+    void* dev = e->dev;
+    size_t bytes = e->bytes;
+    cudaAutogradSync();          /* queued kernels must finish before free */
+    cudaTensorSyncToHost(t);     /* refresh host mirror before detach */
+    t->gpuPointer = NULL;
+    t->onGpu = false;
+    t->intParam3 = 0;
+    e->t = NULL;
+    e->dev = NULL;
+    e->bytes = 0;
+    e->lastUse = 0;
+    g_residencyCount--;
+    g_residencyBytes -= bytes;
+    residencyDebugEvict(t, bytes);
+    cudaAutogradFree(dev);       /* single free path (already unregistered) */
+    return true;
+}
+
+static void residencyEnforceBudget(size_t incomingBytes) {
+    size_t budget = residencyBudgetBytes();
+    if (budget == 0) return;
+    while (g_residencyCount > 0 && g_residencyBytes + incomingBytes > budget) {
+        if (!residencyEvictOldest()) break;
+    }
+}
+
+static void residencyInsert(ObjTensor* t, void* dev, size_t bytes) {
+    if (!cudaAutogradResidentEnabled() || t == NULL || dev == NULL) return;
+    for (int i = 0; i < RUDY_RESIDENT_MAX_SLOTS; i++) {
+        if (g_residency[i].t == t) { /* refresh in place (defensive) */
+            g_residency[i].dev = dev;
+            g_residency[i].bytes = bytes;
+            g_residency[i].lastUse = ++g_residencyClock;
+            return;
+        }
+    }
+    if (g_residencyCount >= RUDY_RESIDENT_MAX_SLOTS) {
+        if (!residencyEvictOldest()) return;
+    }
+    for (int i = 0; i < RUDY_RESIDENT_MAX_SLOTS; i++) {
+        if (g_residency[i].t == NULL) {
+            g_residency[i].t = t;
+            g_residency[i].dev = dev;
+            g_residency[i].bytes = bytes;
+            g_residency[i].lastUse = ++g_residencyClock;
+            g_residencyCount++;
+            g_residencyBytes += bytes;
+            return;
+        }
+    }
+}
+
+void cudaAutogradResidentPin4(ObjTensor* a, ObjTensor* b, ObjTensor* c, ObjTensor* d) {
+    cudaAutogradResidentPin1(a);
+    cudaAutogradResidentPin1(b);
+    cudaAutogradResidentPin1(c);
+    cudaAutogradResidentPin1(d);
+}
+
 void cudaAutogradResidentPin1(ObjTensor* t) {
     if (t == NULL || t->onGpu || t->data == NULL || t->totalElements <= 0) return;
     if (t->gpuPointer != NULL) return; /* RMDL quant buffers: never touch */
     if (!cudaAutogradResidentEnabled() || !cudaAutogradIsAvailable()) return;
+    if (residencyBudgetBytes() > 0 /* P2-2d */
+        && (size_t)t->totalElements * sizeof(double) > residencyBudgetBytes()) {
+        return; /* single tensor larger than budget: keep per-call staging */
+    }
     cudaTensorEnsureGpuBuffer(t);
 }
 
@@ -476,6 +645,7 @@ bool cudaEmbeddingForward(ObjTensor* w, ObjTensor* indices, ObjTensor* out) {
     int D = (w->ndim >= 2) ? (int)w->shape[1] : (int)w->totalElements;
     int num_indices = (int)indices->totalElements;
     if (V <= 0 || D <= 0 || num_indices <= 0) return false;
+    cudaAutogradResidentPin2(w, indices); /* P2-2d: embedding weight auto-pin */
     cudaTensorEnsureGpuBuffer(out);
 
     const double* pW = (w->onGpu && w->gpuPointer) ? (const double*)w->gpuPointer : w->data;
@@ -815,6 +985,30 @@ bool nnForwardGpuCrossEntropy(ObjTensor* logits, ObjTensor* target, ObjTensor** 
     return true;
 }
 
+/* P2-2d: RoPE forward whose cos/sin tables live on the device already
+ * (device-resident table cache in ai_advanced_arch.c). Mirrors the KI-7
+ * contract of cudaRoPEForward for the output tensor. */
+bool cudaRoPERawForward(ObjTensor* x, const void* cosDev, const void* sinDev,
+                        ObjTensor* out, int batches, int seq_len, int num_heads,
+                        int head_dim) {
+    if (!cudaAutogradIsAvailable() || g_cudaRoPEFwd == NULL) return false;
+    if (x == NULL || out == NULL || cosDev == NULL || sinDev == NULL) return false;
+    if (!(x->onGpu && x->gpuPointer)) return false;
+
+    cudaTensorEnsureGpuBuffer(out);
+    const double* pX = (const double*)x->gpuPointer;
+    const double* pC = (const double*)cosDev;
+    const double* pS = (const double*)sinDev;
+    double* pY = (out->onGpu && out->gpuPointer) ? (double*)out->gpuPointer : out->data;
+
+    int ok = g_cudaRoPEFwd(pX, pC, pS, pY, batches, seq_len, num_heads, head_dim);
+    if (!ok) return false;
+
+    cudaAutogradMirrorBackwardOutput(out, pY);
+    out->onGpu = true;
+    return true;
+}
+
 bool cudaSDPAForward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* mask, ObjTensor* out, double scale, bool is_causal) {
     if (!cudaAutogradIsAvailable() || g_cudaSDPAFwd == NULL) return false;
     if (q == NULL || k == NULL || v == NULL || out == NULL) return false;
@@ -853,6 +1047,7 @@ bool cudaSDPAForward(ObjTensor* q, ObjTensor* k, ObjTensor* v, ObjTensor* mask, 
         scale = (D > 0) ? (1.0 / sqrt((double)D)) : 1.0;
     }
 
+    cudaAutogradResidentPin4(q, k, v, mask); /* P2-2d: SDPA/FA2 wrapper auto-pin */
     cudaTensorEnsureGpuBuffer(out);
 
     const double* pQ = (q->onGpu && q->gpuPointer) ? (const double*)q->gpuPointer : q->data;

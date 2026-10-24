@@ -84,3 +84,13 @@ Value torchCudaAmpAutocastNative(int argCount, Value* args);
 void cudaAutogradResidentPin1(ObjTensor* t);
 void cudaAutogradResidentPin2(ObjTensor* a, ObjTensor* b);
 void cudaAutogradResidentPin3(ObjTensor* a, ObjTensor* b, ObjTensor* c);
+void cudaAutogradResidentPin4(ObjTensor* a, ObjTensor* b, ObjTensor* c, ObjTensor* d);
+/* P2-2d: RoPE forward from device-resident cos/sin tables (raw device pointers). */
+bool cudaRoPERawForward(ObjTensor* x, const void* cosDev, const void* sinDev,
+                        ObjTensor* out, int batches, int seq_len, int num_heads, int head_dim);
+/* P2-2d: account non-ObjTensor device buffers (RoPE table cache) in the budget. */
+void cudaAutogradResidencyAdoptExternal(size_t bytes);
+void cudaAutogradResidencyReleaseExternal(size_t bytes);
+/* P2-2d: true when RUDY_CUDA_RESIDENT opted in. */
+bool cudaAutogradResidencyEnabled(void);
+

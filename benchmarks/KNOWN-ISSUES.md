@@ -360,3 +360,28 @@ minus (OPEN, highest-value find of the campaign)
   the ~1.9KB / 5-object rmdl orphan class is gone, delete the TEMPORARY
   rule from `fuzz/lsan.supp`; if it survives, the LSan stack in the job
   log names the exact owner context to pin next.
+
+
+## KI-21 — elem-math on a `.to("cuda")` tensor with freed host buffer segfaults — **OPEN** (found 2026-10-25, pre-existing)
+
+- Symptom: `q = torch.randn([2, 4, 8]).to("cuda"); r = q * 0.3` (or any
+  elementwise mul/add) crashes with SIGSEGV when the host mirror was
+  freed by the device move; ops fed through wrappers with a KI-7 mirror
+  refresh (norm/linear/sdpa) are unaffected.
+- Workaround: materialize once after the move — `w = q.sum().item()` —
+  which re-allocates the host buffer (`cudaTensorSyncToHost`).
+- Found while writing `repro_p22d_residency_budget.rdy`; reproducible on
+  HEAD (85a7f01+P2-2d) with residency DISABLED, so it is not a P2-2d
+  regression. Fix direction: elem-math native should dispatch on
+  `onGpu && gpuPointer` without dereferencing `data`.
+
+## KI-22 — `F.flash_attention_2` native segfaults on every call — **OPEN** (found 2026-10-25, pre-existing)
+
+- Symptom: `F.flash_attention_2(q, k, v)` (2D or 3D, with or without an
+  explicit `is_causal`) crashes with SIGSEGV in the native wrapper;
+  `F.sdpa` with identical tensors works and is bit-stable.
+- The crash is independent of P2-2d (residency disabled). The C-level
+  `cudaFlashAttention2Forward` delegation to `cudaSDPAForward` is
+  unaffected — only the script-facing native entry crashes.
+- Interim guidance: use `F.sdpa`; the P2-2d SDPA auto-pin covers the
+  FA2 delegation route inside `cudaSDPAForward`.

@@ -1,0 +1,107 @@
+# repro_p22d_residency_budget.rdy - P2-2d verification: residency budget +
+# LRU eviction + attention-wrapper auto-pin + RoPE device table cache.
+#
+# In-run checks (identical in every mode):
+#   [1] sdpa is linear in v: sdpa(q,k,v1+v2) == sdpa(q,k,v1)+sdpa(q,k,v2)
+#       (attention weights do not depend on v) - exercises the Pin4 auto-pin
+#       inside cudaSDPAForward (also covers the FA2 delegation path)
+#   [2] rope preserves total norm (rotation) and is bit-stable across calls
+#       (device-resident cos/sin table cache)
+#   [3] embedding forward through the pinned weight mirror
+#   [4] 20-step training loop with registry churn: bit-identical loss/wsum
+#       across ALL modes - LRU eviction may change memory placement,
+#       never results.
+#
+# Harness: run this file three times.
+#   DEFAULT                                              -> per-call staging
+#   RUDY_CUDA_RESIDENT=1                                 -> P2-2c pin, no budget
+#   RUDY_CUDA_RESIDENT=1 RUDY_CUDA_RESIDENT_BUDGET=1     -> 1MB budget,
+#       forces LRU evictions during the churn loop (add
+#       RUDY_CUDA_RESIDENT_DEBUG=1 to watch evictions on stderr).
+#
+# Style notes (see KNOWN-ISSUES.md): never call elem-math on the direct
+# result of .to("cuda") without materializing the host mirror first
+# (t.sum().item()); always bind temporaries to named variables.
+import torch
+import time
+
+F = torch.nn.functional
+nn = torch.nn
+optim = torch.optim
+
+torch.manual_seed(4242)
+
+# --- [1] sdpa linearity in v (2D; Pin4 auto-pin site) ---------------------
+q2 = torch.randn([4, 8]).to("cuda")
+w = q2.sum().item()
+k2 = torch.randn([4, 8]).to("cuda")
+w = k2.sum().item()
+v1 = torch.randn([4, 8]).to("cuda")
+w = v1.sum().item()
+v2 = torch.randn([4, 8]).to("cuda")
+w = v2.sum().item()
+o_all = F.sdpa(q2, k2, v1 + v2)
+o_a = F.sdpa(q2, k2, v1)
+o_b = F.sdpa(q2, k2, v2)
+print("p22d_sdpa_lin_v     =", (o_all - (o_a + o_b)).abs().sum().item())
+
+# --- [2] rope: norm preservation + table-cache bit stability ---------------
+xr0 = torch.randn([2, 128, 64])
+xr = xr0.to("cuda")
+w = xr.sum().item()
+r1 = torch.apply_rotary_emb(xr)
+r2 = torch.apply_rotary_emb(xr)
+print("p22d_rope_normdiff  =", abs((r1 * r1).sum().item() - (xr * xr).sum().item()))
+print("p22d_rope_stability =", (r1 - r2).abs().sum().item())
+
+# --- [3] embedding forward through the pinned weight mirror -----------------
+emb = nn.Embedding(256, 32)
+emb.to("cuda")
+idx0 = torch.tensor([1.0, 7.0, 24.0, 42.0, 255.0])
+idx = idx0.to("cuda")
+w = idx.sum().item()
+eo = emb(idx)
+print("p22d_emb_sum        =", eo.sum().item())
+
+# --- [4] training loop with registry churn (budget pressure) ----------------
+lin1 = nn.Linear(64, 64)
+lin2 = nn.Linear(64, 64)
+x0 = torch.ones([32, 64]) * 0.5
+target = torch.ones([32, 64]) * 0.25
+params = [lin1["weight"], lin1["bias"], lin2["weight"], lin2["bias"]]
+optimizer = optim.AdamW(params, 0.02, 0.9, 0.999, 1e-8, 0.0)
+criterion = nn.MSELoss()
+losses = []
+t0 = time.time()
+for step in range(20):
+    churn = 0.0
+    for i in range(24):
+        a = torch.randn([128, 128])
+        b = torch.randn([128, 128])
+        churn = churn + (a @ b).sum().item()
+    h = lin1(x0)
+    y = lin2(h)
+    loss = criterion(y, target)
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+    losses.append(loss.item())
+elapsed_ms = (time.time() - t0) * 1000.0
+wsum = 0.0
+for p in params:
+    wsum = wsum + p.sum().item()
+
+print("p22d_churn_abs      =", abs(churn))
+print("p22d_loss_first     =", losses[0])
+print("p22d_loss_last      =", losses[-1])
+print("p22d_wsum           =", wsum)
+print("p22d_elapsed_ms     =", elapsed_ms)
+finite = True
+for l in losses:
+    if l != l or l > 1e30 or l < -1e30:
+        finite = False
+print("p22d_finite         =", "yes" if finite else "no")
+if finite and len(losses) == 20 and losses[-1] < losses[0]:
+    print("repro_p22d = PASS")
+else:
+    print("repro_p22d = FAIL")

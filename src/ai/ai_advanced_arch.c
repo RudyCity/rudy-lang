@@ -171,6 +171,95 @@ Value nnRoPENative(int argCount, Value* args) {
     return pop();
 }
 
+/* ---- P2-2d: device-resident RoPE cos/sin table cache ------------------------------
+ * torch.apply_rotary_emb rebuilds cos/sin tables on the host every call and
+ * stages them H2D per call. With RUDY_CUDA_RESIDENT=1 the tables are built
+ * once per (seq, half, dim, offset, base) key and served from device memory;
+ * the kernel runs through cudaRoPERawForward. Cache adopts its bytes into the
+ * residency budget accounting (it is never LRU-evicted; slots are round-robin). */
+#define RUDY_ROPE_TAB_SLOTS 4
+typedef struct RudyRopeTab {
+    int valid;
+    int64_t seq, half, dim, offset;
+    double base;
+    void* devCos;
+    void* devSin;
+    size_t bytes;
+} RudyRopeTab;
+static RudyRopeTab g_ropeTabs[RUDY_ROPE_TAB_SLOTS];
+static int g_ropeTabClock = 0;
+
+static RudyRopeTab* ropeTabLookup(int64_t seq, int64_t half, int64_t dim,
+                                  int64_t offset, double base) {
+    for (int i = 0; i < RUDY_ROPE_TAB_SLOTS; i++) {
+        RudyRopeTab* e = &g_ropeTabs[i];
+        if (e->valid && e->seq == seq && e->half == half && e->dim == dim
+            && e->offset == offset && e->base == base) {
+            return e;
+        }
+    }
+    return NULL;
+}
+
+static RudyRopeTab* ropeTabBuild(int64_t seq, int64_t half, int64_t dim,
+                                 int64_t offset, double base) {
+    size_t tabBytes = (size_t)(seq * half) * sizeof(double);
+    if (tabBytes == 0) return NULL;
+    void* dc = cudaAutogradAlloc(tabBytes);
+    void* ds = cudaAutogradAlloc(tabBytes);
+    if (dc == NULL || ds == NULL) {
+        if (dc != NULL) cudaAutogradFree(dc);
+        if (ds != NULL) cudaAutogradFree(ds);
+        return NULL;
+    }
+    double* hc = (double*)malloc(tabBytes);
+    double* hs = (double*)malloc(tabBytes);
+    if (hc == NULL || hs == NULL) {
+        free(hc);
+        free(hs);
+        cudaAutogradFree(dc);
+        cudaAutogradFree(ds);
+        return NULL;
+    }
+    for (int64_t m = 0; m < seq; m++) {
+        double pos = (double)(m + offset);
+        for (int64_t d = 0; d < half; d++) {
+            double theta = pow(base, -((double)(2 * d) / (double)dim));
+            double angle = pos * theta;
+            hc[m * half + d] = cos(angle);
+            hs[m * half + d] = sin(angle);
+        }
+    }
+    bool okc = cudaAutogradMemcpyH2D(dc, hc, tabBytes);
+    bool oks = cudaAutogradMemcpyH2D(ds, hs, tabBytes);
+    free(hc);
+    free(hs);
+    if (!okc || !oks) {
+        cudaAutogradFree(dc);
+        cudaAutogradFree(ds);
+        return NULL;
+    }
+    RudyRopeTab* e = &g_ropeTabs[g_ropeTabClock % RUDY_ROPE_TAB_SLOTS];
+    g_ropeTabClock++;
+    if (e->valid) {
+        cudaAutogradFree(e->devCos);
+        cudaAutogradFree(e->devSin);
+        cudaAutogradResidencyReleaseExternal(e->bytes);
+        e->valid = 0;
+    }
+    e->valid = 1;
+    e->seq = seq;
+    e->half = half;
+    e->dim = dim;
+    e->offset = offset;
+    e->base = base;
+    e->devCos = dc;
+    e->devSin = ds;
+    e->bytes = 2 * tabBytes;
+    cudaAutogradResidencyAdoptExternal(e->bytes);
+    return e;
+}
+
 Value torchApplyRotaryEmbNative(int argCount, Value* args) {
     if (argCount < 1 || !IS_TENSOR(args[0])) {
         runtimeError("torch.apply_rotary_emb(x, [offset=0], [base=10000.0]) requires a Tensor.");
@@ -185,6 +274,26 @@ Value torchApplyRotaryEmbNative(int argCount, Value* args) {
     int64_t dim = x->shape[x->ndim - 1];
     if (dim % 2 != 0) dim--; // ensure even
 
+    /* P2-2d: serve rotation tables from the device cache when residency is on. */
+    if (x->onGpu && cudaAutogradIsAvailable() && cudaAutogradResidencyEnabled()) {
+        int64_t dimE = x->shape[x->ndim - 1];
+        if (dimE % 2 != 0) dimE--;
+        int64_t halfE = dimE / 2;
+        int64_t seqE = x->shape[x->ndim - 2];
+        if (seqE > 0 && halfE > 0) {
+            RudyRopeTab* e = ropeTabLookup(seqE, halfE, dimE, offset, base);
+            if (e == NULL) e = ropeTabBuild(seqE, halfE, dimE, offset, base);
+            if (e != NULL) {
+                int batchesE = (int)(x->totalElements / (seqE * dimE));
+                ObjTensor* ropeOut = newTensor(x->ndim, x->shape);
+                if (ropeOut != NULL
+                    && cudaRoPERawForward(x, e->devCos, e->devSin, ropeOut,
+                                          batchesE, (int)seqE, 1, (int)dimE)) {
+                    return OBJ_VAL(ropeOut);
+                }
+            }
+        }
+    }
     if (x->onGpu && cudaAutogradIsAvailable()) {
         int64_t half_dim = dim / 2;
         int64_t tab_shape[] = {seq_len, half_dim};
